@@ -18,6 +18,13 @@ updates:
           - "@react-three/drei"
       patch-and-minor:
         update-types: [minor, patch]
+    ignore:
+      # The web app configures the troika-three-text instance that drei renders
+      # labels with (troikaFallbackFonts.test.ts asserts they are the same copy).
+      # It must stay on the 0.x line drei declares (^0.52.4 as of drei 10.7.9);
+      # a 0.x minor bump installs a second copy. Move it together with drei.
+      - dependency-name: troika-three-text
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
   - package-ecosystem: github-actions
     directory: /
     schedule:
