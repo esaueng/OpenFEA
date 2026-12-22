@@ -26,7 +26,7 @@ export const BEARING_LOAD_POLICY = Object.freeze({
   minimumLoadedShare: 0.01,
   /** Half of a symmetric part may reach this far past the plane through the axis and the load. */
   halfModelAngleDegrees: 1,
-  /** And end this far short of it, relative to the radius, as the halves of a clamp do. */
+  /** And end this far short of it, relative to the radius, when the cut runs along the load, as the halves of a clamp do. */
   halfModelGap: 0.1,
   /** A pressure whose resultant is further from the load than this, relative to it, does not carry the load. */
   forceBalanceRelativeTolerance: 1e-9
@@ -98,7 +98,7 @@ export function bearingPressure(
   const lean = axial / load;
   const points = facets.map(({ nodes }) => pressurePoints(coordinates, nodes, cylinder, along, across));
 
-  const found = bearingAmplitude(points.flat(), load, isHalfModel(coordinates, cylinder, across));
+  const found = bearingAmplitude(points.flat(), load, isHalfModel(coordinates, cylinder, along, across));
   if (found === "faces-away") {
     return refuse("bearing-load-faces-away", "points away from the face, so nothing presses on it. Reverse the direction, or pick the side of the hole that the load presses on");
   }
@@ -161,18 +161,30 @@ export function bearingAmplitude(
   return balanced ? { amplitude: balanced, sideways: 0 } : "one-sided";
 }
 
-/** Whether the mesh ends at the plane through the axis and the load, as half of a symmetric part does. */
-function isHalfModel(coordinates: ArrayLike<number>, { center, radius }: BearingCylinder, across: Vec3): boolean {
+/**
+ * Whether the mesh ends at the plane through the axis and the load, as half of
+ * a symmetric part does. Where it ends short of the plane, the cut has to run
+ * along the load. The edge of a seat that the load points past does not.
+ */
+function isHalfModel(coordinates: ArrayLike<number>, { center, radius }: BearingCylinder, along: Vec3, across: Vec3): boolean {
   const slope = Math.sin(BEARING_LOAD_POLICY.halfModelAngleDegrees * Math.PI / 180);
+  const farthestGap = BEARING_LOAD_POLICY.halfModelGap * radius;
   return [1, -1].some((side) => {
-    let gap = Infinity;
+    let [gap, nearest] = [Infinity, 0];
     for (let node = 0; node < coordinates.length / 3; node += 1) {
       const offset = subtract(nodePoint(coordinates, node), center);
       const past = side * dot(offset, across);
       if (past > slope * Math.max(radius, Math.hypot(...offset))) return false;
-      gap = Math.min(gap, -past);
+      if (-past < gap) [gap, nearest] = [-past, dot(offset, along)];
     }
-    return gap <= BEARING_LOAD_POLICY.halfModelGap * radius;
+    if (gap > farthestGap) return false;
+    if (gap <= slope * radius) return true;
+    for (let node = 0; node < coordinates.length / 3; node += 1) {
+      const offset = subtract(nodePoint(coordinates, node), center);
+      const apart = Math.abs(dot(offset, along) - nearest);
+      if (apart > farthestGap && -side * dot(offset, across) - gap <= slope * apart) return true;
+    }
+    return false;
   });
 }
 

@@ -82,8 +82,9 @@ export function bearingPeakPressureMpa(faces: readonly DisplayFace[], direction:
 
 /**
  * The highest pressure of a unit force, or why Core refuses the load. Null when
- * the faces do not say. Faces that end at the plane through the axis and the
- * load are taken for half of a symmetric part; the mesh shows whether they are.
+ * the faces do not say. Faces on one side of the plane through the axis and the
+ * load are taken for half of a symmetric part, whose wall may start at a keyway.
+ * Core refuses the load if the mesh does not end at that plane.
  */
 function pressureOn(faces: readonly DisplayFace[], direction: Vec3, axis: Vec3): number | "faces-away" | "one-sided" | null {
   const arcs: Array<{ middle: number; halfAngle: number }> = [];

@@ -363,6 +363,26 @@ describe("bearing load", () => {
 
     expect(errors).toEqual([]);
     expect(load.bearing!.sidewaysForce![1]).toBeGreaterThan(300);
+    // A quarter with a straight cut 0.5 mm short of the plane has only one such edge.
+    const [short, start] = [0.5, Math.asin(0.5 / BORE)];
+    const onCut = ([x, y, z]: Point): Point => (Math.abs(Math.atan2(y, x) - start) < 1e-9 ? [x, short, z] : [x, y, z]);
+    const quarter = bearing(pipe({ angles: unevenAngles(start, Math.PI / 2, 12), order: "Tet10", place: onCut }), [500, 0, 0]);
+
+    expect(quarter.errors).toEqual([]);
+    expect(quarter.load.bearing!.sidewaysForce![1]).toBeGreaterThan(300);
+  });
+
+  test("a load that points just past the edge of a seat does not make it a half model", () => {
+    const saddle = pipe({ angles: unevenAngles(-60 * DEGREE, 60 * DEGREE, 16), order: "Tet10" });
+    const quarter = pipe({ angles: unevenAngles(0, Math.PI / 2, 12), order: "Tet10" });
+    for (const [part, degrees] of [[saddle, 61.5], [saddle, -65], [saddle, 115], [quarter, -2], [quarter, 95]] as const) {
+      expect(bearing(part, inDirection(degrees, 1000)).errors, `${degrees}°`).toEqual([expect.objectContaining({
+        code: "bearing-load-faces-away",
+        message: expect.stringContaining("presses on one side of its direction only")
+      })]);
+    }
+    // In line with its edge the quarter is one, as before.
+    expect(bearing(quarter, [1000, 0, 0]).load.bearing!.sidewaysForce![1]).toBeCloseTo(2000 / Math.PI, 0);
   });
 
   test("balances a hole with a notch in it, where part of the loaded side is missing", () => {
