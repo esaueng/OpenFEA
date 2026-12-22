@@ -1,4 +1,5 @@
 /* The direction of a load: a side of the face, a global axis, or typed components. */
+import { useState } from "react";
 import { AXIS_DIRECTION_VECTORS, LOAD_DIRECTION_LABELS, type LoadDirection, type LoadDirectionChoice, type LoadDirectionLabel } from "../../loadPreview";
 import { handleRadioGroupKeyDown, radioTabIndex } from "../radioGroupKeyboard";
 import { directionOptionLabel, HelpLabel } from "./PanelChrome";
@@ -39,6 +40,12 @@ export function DirectionField({ faceSides, value, invalid, isAxisUsable = () =>
 }) {
   const alongFaceNormal = faceSides === "only";
   const typed = !alongFaceNormal && Array.isArray(value) ? value : null;
+  // A look at another choice does not lose what was typed.
+  const [lastTyped, setLastTyped] = useState<LoadDirection | null>(null);
+  const choose = (direction: LoadDirectionChoice) => {
+    if (typed) setLastTyped(typed);
+    onChange(direction);
+  };
   const axis = alongFaceNormal ? undefined : AXIS_DIRECTIONS.find((label) => label === value);
   const options = alongFaceNormal
     ? PRESSURE_OPTIONS
@@ -57,7 +64,7 @@ export function DirectionField({ faceSides, value, invalid, isAxisUsable = () =>
             tabIndex={radioTabIndex(chosen ? option === chosen : index === 0)}
             className={option === chosen ? "active" : ""}
             title={option.title}
-            onClick={() => { if (option !== chosen) onChange(option.direction); }}
+            onClick={() => { if (option !== chosen) choose(option.direction); }}
           >
             {option.label}
           </button>
@@ -68,7 +75,7 @@ export function DirectionField({ faceSides, value, invalid, isAxisUsable = () =>
           aria-label="Axis direction"
           aria-invalid={invalid || undefined}
           value={axis ?? TYPED}
-          onChange={(event) => onChange(event.currentTarget.value === TYPED ? [...AXIS_DIRECTION_VECTORS[axis ?? "-Z"]] : event.currentTarget.value as AxisLabel)}
+          onChange={(event) => choose(event.currentTarget.value === TYPED ? [...(lastTyped ?? AXIS_DIRECTION_VECTORS[axis ?? "-Z"])] : event.currentTarget.value as AxisLabel)}
         >
           {AXIS_DIRECTIONS.map((option) => <option key={option} value={option} disabled={!isAxisUsable(option)}>{directionOptionLabel(option)}{isAxisUsable(option) ? "" : " (along the hole or pin)"}</option>)}
           <option value={TYPED}>Other: type X, Y and Z</option>
@@ -80,6 +87,7 @@ export function DirectionField({ faceSides, value, invalid, isAxisUsable = () =>
 }
 
 function TypedDirection({ value, onChange }: { value: LoadDirection; onChange: (direction: LoadDirection) => void }) {
+  const zero = value.every((component) => component === 0);
   return (
     <>
       <div className="probe-fields" role="group" aria-label="Direction components">
@@ -90,7 +98,7 @@ function TypedDirection({ value, onChange }: { value: LoadDirection; onChange: (
             kind="ratio"
             value={value[index]!}
             unitSystem="SI"
-            invalid={!Number.isFinite(value[index])}
+            invalid={zero || !Number.isFinite(value[index])}
             onChange={(component) => onChange(value.map((current, position) => position === index ? component : current) as LoadDirection)}
           />
         ))}

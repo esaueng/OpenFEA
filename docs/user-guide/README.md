@@ -167,7 +167,9 @@ needs at least one of the two.
 - The form and every row say what the solver does with the value: a pressure
   shows the total force it makes, a force shows its average pressure.
 - A direction is a side of the face, a global axis, or any direction you give as
-  X, Y and Z along the global axes. Its length does not matter.
+  X, Y and Z along the global axes. Its length does not matter, so an editor shows
+  the largest of the three as 1. When you move the load to another face, a side
+  of the face turns with it, and an axis or a direction you typed stays.
 - A bearing load has to point across the axis of its hole or pin. The form offers
   only directions that do, and can turn one you typed to the nearest of them. Many
   CAD programs split a hole into two halves; the form finds the other half and

@@ -148,12 +148,42 @@ describe("a direction in X, Y and Z", () => {
     render(<Loads selectedFace={top} draftLoadType="force" draftLoadDirection={[0, 0, -1]} />);
     type("Z", "0");
     expect(screen.getByText("X, Y and Z cannot all be zero.")).toBeTruthy();
+    expect(["X", "Y", "Z"].map((axis) => component(axis).getAttribute("aria-invalid"))).toEqual(["true", "true", "true"]);
     expect(button("Add load").disabled).toBe(true);
     type("Z", "");
     expect(screen.getByText("Enter X, Y and Z for the direction.")).toBeTruthy();
     expect(component("Z").getAttribute("aria-invalid")).toBe("true");
+    expect(component("X").getAttribute("aria-invalid")).toBeNull();
     type("Z", "2");
     expect(button("Add load").disabled).toBe(false);
+  });
+
+  test("keeps what was typed while the user looks at another choice", () => {
+    render(<Loads selectedFace={top} draftLoadType="force" draftLoadDirection={[0.3, 0.4, -0.5]} />);
+    fireEvent.click(radio("Into face"));
+    fireEvent.click(radio("Along axis"));
+    fireEvent.change(screen.getByLabelText("Axis direction"), { target: { value: "typed" } });
+    expect(["X", "Y", "Z"].map((axis) => component(axis).value)).toEqual(["0.3", "0.4", "-0.5"]);
+  });
+
+  test("stays as it is when it matches the face and the load moves to another one", () => {
+    const down = load("L1", "force", { value: 500, units: "N", direction: [0, 0, -1] });
+    const onUpdateLoad = vi.fn();
+    const panel = (parameters: Record<string, unknown>, selectedFace: DisplayFace | null) => <Loads study={studyWith({ loads: [{ ...down, parameters: { ...down.parameters, ...parameters } }] })} selectedFace={selectedFace} openEntryId="L1" onUpdateLoad={onUpdateLoad} />;
+    const { rerender, unmount } = render(panel({ directionMode: "XYZ" }, null));
+    expect(screen.getByText("Top face · along (0, 0, -1)")).toBeTruthy();
+    const form = within(screen.getByRole("group", { name: "L1 load editor" }));
+    expect(["X", "Y", "Z"].map((axis) => form.getByRole<HTMLInputElement>("textbox", { name: axis }).value)).toEqual(["0", "0", "-1"]);
+    rerender(panel({ directionMode: "XYZ" }, side));
+    fireEvent.click(form.getByRole("button", { name: "Save" }));
+    expect(onUpdateLoad.mock.lastCall?.[0].parameters).toMatchObject({ direction: [0, 0, -1], directionMode: "XYZ" });
+    expect(onUpdateLoad.mock.lastCall?.[1]).toBe(side);
+    unmount();
+    // Without a stored choice, as in the samples, the load still follows its face.
+    const older = render(panel({}, null));
+    older.rerender(panel({}, side));
+    fireEvent.click(button("Save"));
+    expect(onUpdateLoad.mock.lastCall?.[0].parameters).toMatchObject({ direction: [-1, 0, 0], directionMode: "Opposite normal" });
   });
 
   test("a stored load shows its components, not a side of the face, and keeps them when only the value changes", () => {
@@ -162,13 +192,13 @@ describe("a direction in X, Y and Z", () => {
     expect(screen.getByText("Top face · along (0.71, 0, -0.71)")).toBeTruthy();
     fireEvent.click(button("Edit L1 force load"));
     const form = within(screen.getByRole("group", { name: "L1 load editor" }));
-    expect(["X", "Y", "Z"].map((axis) => form.getByRole<HTMLInputElement>("textbox", { name: axis }).value)).toEqual(["0.7071", "0", "-0.7071"]);
+    expect(["X", "Y", "Z"].map((axis) => form.getByRole<HTMLInputElement>("textbox", { name: axis }).value)).toEqual(["1", "0", "-1"]);
     fireEvent.change(form.getByRole("textbox", { name: "Force" }), { target: { value: "700" } });
     fireEvent.click(button("Save"));
     expect(onUpdateLoad.mock.lastCall?.[0].parameters).toEqual({ ...slanted.parameters, value: 700 });
   });
 
-  test("an edited component is stored at length 1, without a named mode", () => {
+  test("an edited component is stored at length 1, as a direction that was typed", () => {
     const onUpdateLoad = vi.fn();
     render(<Loads study={studyWith({ loads: [load("L1", "force", { value: 500, units: "N", direction: [0, 0, -1], directionMode: "-Z" })] })} onUpdateLoad={onUpdateLoad} />);
     fireEvent.click(button("Edit L1 force load"));
@@ -181,7 +211,7 @@ describe("a direction in X, Y and Z", () => {
     expect(direction[0]).toBe(0);
     expect(direction[1]).toBeCloseTo(Math.SQRT1_2, 12);
     expect(direction[2]).toBeCloseTo(-Math.SQRT1_2, 12);
-    expect(directionMode).toBeUndefined();
+    expect(directionMode).toBe("XYZ");
   });
 });
 
@@ -239,7 +269,7 @@ describe("a bearing load", () => {
     render(<Bearing selectedFace={right} draftLoadDirection={[3, 1, 1]} />);
     expect(screen.getByRole("alert").textContent).toMatch(/has to point across its axis/);
     fireEvent.click(button("Use the nearest direction across the axis"));
-    expect(["X", "Y", "Z"].map((name) => screen.getByRole<HTMLInputElement>("textbox", { name }).value)).toEqual(["0.9487", "0.3162", "0"]);
+    expect(["X", "Y", "Z"].map((name) => screen.getByRole<HTMLInputElement>("textbox", { name }).value)).toEqual(["1", "0.3333", "0"]);
     expect(screen.queryByRole("alert")).toBeNull();
     expect(screen.queryByRole("button", { name: /nearest direction/ })).toBeNull();
   });

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { DisplayFace, DisplayModel, Load, NamedSelection, Study } from "@openfea/schema";
-import { createViewerLoadMarkers, directionChoiceForVector, directionChoiceText, directionLabelForVector, directionParametersFor, directionVectorFor, loadMagnitudeError, loadMarkerDisplayLabel, loadMarkerFromLoad, loadMarkerViewportPresentation, payloadObjectForLoad, unitsForLoadType } from "./loadPreview";
+import { componentsForFields, createViewerLoadMarkers, directionChoiceForVector, directionChoiceText, directionLabelForVector, directionParametersFor, directionVectorFor, loadMagnitudeError, loadMarkerDisplayLabel, loadMarkerFromLoad, loadMarkerViewportPresentation, payloadObjectForLoad, typedLoadDirection, unitsForLoadType } from "./loadPreview";
 
 test("labels thermal inputs as heat rather than force in viewer and report captures", () => {
   const marker = { id: "heat", faceId: "face", value: 10, units: "W/m²", direction: [0, 0, -1] as [number, number, number], directionLabel: "-Z", labelIndex: 0, stackIndex: 0 };
@@ -95,8 +95,23 @@ describe("load preview helpers", () => {
     expect(directionLabelForVector(stored, legacySampleDisplayModel, face)).toBeNull();
     const shown = directionChoiceForVector(stored, legacySampleDisplayModel, face);
     expect(directionChoiceText(shown)).toBe("(0.6, 0, -0.8)");
-    expect(directionParametersFor([0, 2, 0], face)).toEqual({ direction: [0, 1, 0] });
+    expect(directionParametersFor([0, 2, 0], face)).toEqual({ direction: [0, 1, 0], directionMode: "XYZ" });
     expect(directionParametersFor("-Z", face)).toEqual({ direction: [0, 0, -1], directionMode: "-Z" });
+  });
+
+  test("knows typed components from a side of the face that they match", () => {
+    const parameters = directionParametersFor([0, 0, -2], face, legacySampleDisplayModel);
+    expect(parameters).toEqual({ direction: [0, -1, 0], directionMode: "XYZ" });
+    expect(typedLoadDirection({ parameters }, legacySampleDisplayModel)).toEqual([0, 0, -1]);
+    // A load that does not say how its direction was given may follow its face, as the samples do.
+    expect(typedLoadDirection({ parameters: { direction: [0, 0, -1] } })).toBeNull();
+    expect(typedLoadDirection({ parameters: { direction: [0, 0, -1], directionMode: "-Z" } })).toBeNull();
+  });
+
+  test("shows a stored direction with its largest component at 1", () => {
+    expect(componentsForFields(directionVectorFor([1, 0, -1], face))).toEqual([1, 0, -1]);
+    expect(componentsForFields(directionVectorFor([-3, 1.5, 0], face))).toEqual([-1, 0.5, 0]);
+    expect(componentsForFields([0, 0, 0])).toEqual([0, 0, 0]);
   });
 
   test("uses a picked face point for saved load markers", () => {

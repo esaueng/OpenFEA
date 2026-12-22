@@ -111,12 +111,27 @@ export function storedLoadDirectionVector(load: Pick<Load, "parameters">): LoadD
   return isDirection(load.parameters.direction) ? load.parameters.direction : undefined;
 }
 
-/** The parameters that store a direction. Typed components are no named mode. */
-export function directionParametersFor(choice: LoadDirectionChoice, face: DisplayFace, displayModel?: DisplayModel): { direction: LoadDirection; directionMode?: LoadDirectionLabel } {
+/** The stored mode of typed components. Earlier versions do not know it and name the direction after the vector. */
+const TYPED_DIRECTION_MODE = "XYZ";
+
+/** The parameters that store a direction, and how it was chosen. */
+export function directionParametersFor(choice: LoadDirectionChoice, face: DisplayFace, displayModel?: DisplayModel): { direction: LoadDirection; directionMode: LoadDirectionLabel | typeof TYPED_DIRECTION_MODE } {
   return {
     direction: directionVectorFor(choice, face, displayModel),
-    ...(typeof choice === "string" ? { directionMode: choice } : {})
+    directionMode: typeof choice === "string" ? choice : TYPED_DIRECTION_MODE
   };
+}
+
+/** The components of a direction that was typed, along the global axes. They stay typed when they happen to be square to the face. */
+export function typedLoadDirection(load: Pick<Load, "parameters">, displayModel?: DisplayModel): LoadDirection | null {
+  const direction = load.parameters.directionMode === TYPED_DIRECTION_MODE ? storedLoadDirectionVector(load) : undefined;
+  return direction ? globalComponents(direction, displayModel) : null;
+}
+
+/** Components for the form's fields. A direction is stored at length 1; with the largest of them at 1, a typed 1, 0, -1 reads the same again. */
+export function componentsForFields(direction: LoadDirection): LoadDirection {
+  const largest = Math.max(...direction.map(Math.abs));
+  return largest > 0 ? direction.map((component) => Number((component / largest).toFixed(4)) || 0) as LoadDirection : direction;
 }
 
 export function directionVectorFor(choice: LoadDirectionChoice, face: DisplayFace, displayModel?: DisplayModel): LoadDirection {
@@ -154,6 +169,10 @@ export function directionLabelForVector(direction: unknown, displayModel?: Displ
 export function directionChoiceForVector(direction: unknown, displayModel?: DisplayModel, face?: DisplayFace): LoadDirectionChoice {
   const label = directionLabelForVector(direction, displayModel, face);
   if (label || !isDirection(direction)) return label ?? "-Z";
+  return globalComponents(direction, displayModel);
+}
+
+function globalComponents(direction: LoadDirection, displayModel?: DisplayModel): LoadDirection {
   const modelDirection = new THREE.Vector3(...direction);
   return vectorToLoadDirection(displayModel ? modelDirectionToViewerSpace(modelDirection, displayModel) : modelDirection);
 }

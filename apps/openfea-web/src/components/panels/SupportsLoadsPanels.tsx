@@ -10,7 +10,7 @@ import { massKgForPayloadMaterial, payloadMaterialForId, payloadMaterials, type 
 import { assertNever, isSupportedConstraintType, isSupportedLoadType, SUPPORT_COMPONENTS, type Constraint, type DisplayFace, type DisplayModel, type Load, type LoadCase, type LoadCombination, type Project, type Study, type SupportComponent, type SupportedConstraintType, type SupportedLoadType } from "@openfea/schema";
 import { CONSTRAINT_DEFINITIONS, LOAD_DEFINITIONS, parameterProblems, selectionRefsFor, STUDY_TYPES, type BoundaryControl, type BoundaryDefinition } from "@openfea/study-core";
 
-import { axisCrossesFace, createViewerLoadMarkers, directionChoiceForVector, directionForLoadType, directionLabelForVector, directionParametersFor, directionVectorFor, equivalentForceForLoad, LOAD_DIRECTION_LABELS, loadMagnitudeError, loadMarkerOrdinalLabel, payloadObjectForLoad, storedLoadDirectionVector, unitsForLoadType, type LoadApplicationPoint, type LoadDirection, type LoadDirectionChoice, type LoadDirectionLabel, type LoadType, type PayloadLoadMetadata, type PayloadMassMode } from "../../loadPreview";
+import { axisCrossesFace, componentsForFields, createViewerLoadMarkers, directionChoiceForVector, directionForLoadType, directionLabelForVector, directionParametersFor, directionVectorFor, equivalentForceForLoad, LOAD_DIRECTION_LABELS, loadMagnitudeError, loadMarkerOrdinalLabel, payloadObjectForLoad, storedLoadDirectionVector, typedLoadDirection, unitsForLoadType, type LoadApplicationPoint, type LoadDirection, type LoadDirectionChoice, type LoadDirectionLabel, type LoadType, type PayloadLoadMetadata, type PayloadMassMode } from "../../loadPreview";
 import { type PayloadObjectSelection } from "../../workspaceViewTypes";
 
 import { supportBlocking } from "../../supportEntries";
@@ -486,13 +486,15 @@ function sameDirection(left: readonly number[], right: readonly number[]): boole
 }
 
 /**
- * The direction the user chose for a load: its stored directionMode when that
- * still matches the stored vector, else the label derived from the vector
- * (legacy loads carry no mode). Deriving alone named an Add made with
- * "Along axis -Z" as "into the face" whenever -Z was also the face's inward
- * normal, contradicting the form that created it.
+ * The direction the user chose for a load: the components that were typed, or
+ * its stored directionMode when that still matches the stored vector, else the
+ * label derived from the vector (legacy loads carry no mode). Deriving alone
+ * named an Add made with "Along axis -Z" as "into the face" whenever -Z was also
+ * the face's inward normal, contradicting the form that created it.
  */
 export function storedLoadDirection(load: Load, displayModel: DisplayModel, face?: DisplayFace): LoadDirectionChoice {
+  const typed = typedLoadDirection(load, displayModel);
+  if (typed) return typed;
   const mode = load.parameters.directionMode;
   const vector = load.parameters.direction;
   const derived = directionChoiceForVector(vector, displayModel, face);
@@ -593,7 +595,7 @@ function NearestDirectionButton({ faces, direction, displayModel, onChange }: { 
   const axis = bearingAxis(faces);
   const nearest = axis && direction && runsAlongAxis(direction, axis) ? nearestDirectionAcross(direction, axis) : null;
   if (!nearest) return null;
-  return <button className="text-button" type="button" onClick={() => onChange(roundedDirection(directionChoiceForVector(nearest, displayModel)))}>Use the nearest direction across the axis</button>;
+  return <button className="text-button" type="button" onClick={() => onChange(choiceForForm(directionChoiceForVector(nearest, displayModel)))}>Use the nearest direction across the axis</button>;
 }
 
 type LoadEntry = Pick<Load, "type" | "parameters">;
@@ -1244,7 +1246,7 @@ export function LoadEditForm({ load, study, thermalStudies = [], displayModel, u
   const pressureAction = alongFaceNormal ? pressureActionOnFaces(previewLoad, faces) : null;
   const shownDirection: LoadDirectionChoice | null = !pressureAction
     // Components show as typed, not at the length they are stored at.
-    ? Array.isArray(chosenDirection) ? chosenDirection : roundedDirection(storedLoadDirection(previewLoad, displayModel, definition.acrossCylinder ? undefined : directionFace))
+    ? Array.isArray(chosenDirection) ? chosenDirection : choiceForForm(storedLoadDirection(previewLoad, displayModel, definition.acrossCylinder ? undefined : directionFace))
     : pressureAction.kind === "traction" ? null : pressureAction.sense > 0 ? "Opposite normal" : "Normal";
   const magnitudeError = loadMagnitudeError(editedValue, type);
   const extrasErrors = loadExtrasErrors(definition, editedValue, extras);
@@ -1338,9 +1340,8 @@ function sameEntry(left: Load | Constraint, right: Load | Constraint): boolean {
   return JSON.stringify(left) === JSON.stringify(right);
 }
 
-/** A direction is stored at length 1, so its components have more digits than a field can show. */
-function roundedDirection(choice: LoadDirectionChoice): LoadDirectionChoice {
-  return typeof choice === "string" ? choice : choice.map((component) => Number(component.toFixed(4))) as typeof choice;
+function choiceForForm(choice: LoadDirectionChoice): LoadDirectionChoice {
+  return typeof choice === "string" ? choice : componentsForFields(choice);
 }
 
 /** A load's stored direction, and whether that direction moves with the face. */
