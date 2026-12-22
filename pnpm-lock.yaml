@@ -52,6 +52,9 @@ importers:
       '@openfea/core-adapter':
         specifier: workspace:*
         version: link:../../libs/openfea-core-adapter
+      '@openfea/kernel':
+        specifier: workspace:*
+        version: link:../../packages/kernel
       '@openfea/materials':
         specifier: workspace:*
         version: link:../../libs/openfea-materials
@@ -158,6 +161,10 @@ importers:
       '@openfea/units':
         specifier: workspace:*
         version: link:../openfea-units
+    devDependencies:
+      '@openfea/kernel':
+        specifier: workspace:*
+        version: link:../../packages/kernel
 
   libs/openfea-materials:
     dependencies:

@@ -593,7 +593,11 @@ export async function createKernel(options: CreateKernelOptions = {}): Promise<K
     if (block === 0) break;
     const stackTop = (block + HELPER_STACK_BYTES) & ~15;
     const tlsBase = (stackTop + 127) & ~127;
-    helpers.push(options.spawnHelper({ module, memory, stackTop, tlsBase }));
+    try {
+      helpers.push(options.spawnHelper({ module, memory, stackTop, tlsBase }));
+    } catch {
+      break; // The platform refuses another worker; use those that started.
+    }
   }
   const deadline = Date.now() + (options.helperTimeoutMs ?? 5_000);
   while (kernel.threadCount <= helpers.length && Date.now() < deadline) {

@@ -13,25 +13,25 @@ import { buildReportData } from "./reportData";
 const PROJECTION_LINE = "Mesh projection for solve: Tet10 → Tet4 (local-modal-performance). Results are computed on the projected mesh.";
 
 /**
- * A 40 mm aluminum cube, 13 Kuhn-split cells per side, elevated to Tet10: just
- * above the 50,000-DOF threshold where the local modal solve projects to Tet4
- * (~8k solve DOFs, so the real solve stays quick). The x = 0 face carries the
- * bracket demo's fixed-support selection.
+ * An aluminum bar with a 10 mm square section, Kuhn-split and elevated to
+ * Tet10: just above the 50,000 DOFs where earlier releases solved modes on a
+ * Tet4 projection. The x = 0 face carries the bracket demo's fixed-support
+ * selection.
  */
-function projectedModalCubeModel(): OpenFEAModelJson {
-  const cells = 13;
-  const side = 0.04;
-  const nodeIndex = (i: number, j: number, k: number) => (i * (cells + 1) + j) * (cells + 1) + k;
+function largeModalBarModel(): OpenFEAModelJson {
+  const [length, width] = [0.275, 0.01];
+  const [along, across] = [110, 4];
+  const nodeIndex = (i: number, j: number, k: number) => (i * (across + 1) + j) * (across + 1) + k;
   const coordinates: number[] = [];
-  for (let i = 0; i <= cells; i += 1) {
-    for (let j = 0; j <= cells; j += 1) {
-      for (let k = 0; k <= cells; k += 1) coordinates.push((side * i) / cells, (side * j) / cells, (side * k) / cells);
+  for (let i = 0; i <= along; i += 1) {
+    for (let j = 0; j <= across; j += 1) {
+      for (let k = 0; k <= across; k += 1) coordinates.push((length * i) / along, (width * j) / across, (width * k) / across);
     }
   }
   const tet4: number[][] = [];
-  for (let i = 0; i < cells; i += 1) {
-    for (let j = 0; j < cells; j += 1) {
-      for (let k = 0; k < cells; k += 1) {
+  for (let i = 0; i < along; i += 1) {
+    for (let j = 0; j < across; j += 1) {
+      for (let k = 0; k < across; k += 1) {
         const c = [
           nodeIndex(i, j, k), nodeIndex(i + 1, j, k), nodeIndex(i + 1, j + 1, k), nodeIndex(i, j + 1, k),
           nodeIndex(i, j, k + 1), nodeIndex(i + 1, j, k + 1), nodeIndex(i + 1, j + 1, k + 1), nodeIndex(i, j + 1, k + 1)
@@ -108,51 +108,51 @@ function reportDiagnostics(study: Study, resultSummary: ResultSummary, resultFie
 }
 
 describe("modal Tet10 → Tet4 mesh projection in saved results and reports", () => {
-  // Regression: the projection lived only in the run-level Core diagnostics, which are
-  // not saved with the results, so the report's projection line never printed. The
-  // summary diagnostic now carries the line and the structured payload, and both persist.
-  test("a projected local modal solve persists the projection and its report prints the line", { timeout: 60_000 }, () => {
-    const model = projectedModalCubeModel();
-    expect(model.nodes.coordinates.length).toBeGreaterThan(50_000);
+  test("a large quadratic mesh is solved at full order, and a projection saved by an earlier release still reports", { timeout: 60_000 }, () => {
+    const model = largeModalBarModel();
+    const dofs = model.nodes.coordinates.length;
+    expect(dofs).toBeGreaterThan(50_000);
     const study = modalStudyWithStoredMesh(model);
 
-    const outcome = trySolveOpenFeaCoreStudy({ study, runId: "run-modal-projected", displayModel: bracketDisplayModel });
+    const outcome = trySolveOpenFeaCoreStudy({ study, runId: "run-modal", displayModel: bracketDisplayModel });
     expect(outcome.ok, outcome.ok ? undefined : outcome.reason).toBe(true);
     if (!outcome.ok) return;
     expect(outcome.solverBackend).toBe("opencae-core-modal-tet");
     const summary = outcome.result.summary;
     if (!isModalResultSummary(summary)) throw new Error("Expected a modal summary.");
-    expect(summary.massParticipation?.computedOnProjectedModel).toBe(true);
-    // Provenance tier is unchanged: still computed Core FEA on the stored volume mesh.
+    expect(summary.massParticipation?.computedOnProjectedModel).toBe(false);
     expect(summary.provenance).toMatchObject({ kind: "opencae_core_fea", resultSource: "computed", meshSource: "actual_volume_mesh" });
-    const projectionDiagnostic = summary.diagnostics?.find((diagnostic) => diagnostic.meshProjection);
-    expect(projectionDiagnostic).toMatchObject({
+    expect(summary.diagnostics?.some((diagnostic) => diagnostic.meshProjection) ?? false).toBe(false);
+    // Euler-Bernoulli first bending frequency of the clamped bar.
+    const expected = (1.8751 ** 2 / (2 * Math.PI)) * Math.sqrt((68.9e9 * 0.01 ** 2) / (12 * 2700 * 0.275 ** 4));
+    expect(Math.abs(summary.modes[0]!.frequencyHz / expected - 1)).toBeLessThan(0.02);
+
+    const stamped = withFieldRunIds("run-modal", outcome.result as ResultsResponse);
+    // What earlier releases stored for the same model.
+    const projectionDiagnostic = {
       id: "modal-mesh-projection",
       severity: "warning",
       source: "solver",
       message: PROJECTION_LINE,
-      meshProjection: {
-        sourceElementOrder: "Tet10",
-        solveElementOrder: "Tet4",
-        sourceDofs: model.nodes.coordinates.length,
-        reason: "local-modal-performance"
-      }
-    });
-    expect(projectionDiagnostic?.meshProjection?.solveDofs).toBeLessThan(projectionDiagnostic!.meshProjection!.sourceDofs);
-
-    // Save and reopen the results the way the workspace autosave does, after the run stamps its fields.
-    const stamped = withFieldRunIds("run-modal-projected", outcome.result as ResultsResponse);
-    const saved = JSON.parse(JSON.stringify({ completedRunId: "run-modal-projected", summary: stamped.summary, fields: stamped.fields }));
+      suggestedActions: [],
+      meshProjection: { sourceElementOrder: "Tet10", solveElementOrder: "Tet4", sourceDofs: dofs, solveDofs: 8_325, reason: "local-modal-performance" }
+    };
+    const earlierSummary = {
+      ...stamped.summary,
+      diagnostics: [projectionDiagnostic],
+      massParticipation: { ...summary.massParticipation, computedOnProjectedModel: true }
+    };
+    const saved = JSON.parse(JSON.stringify({ completedRunId: "run-modal", summary: earlierSummary, fields: stamped.fields }));
     const reopened = parseResultBundle(saved, { provenance: "keep" });
     expect(reopened).toBeDefined();
     expect(reopened!.summary.diagnostics?.find((diagnostic) => diagnostic.id === "modal-mesh-projection")?.meshProjection)
-      .toEqual(projectionDiagnostic!.meshProjection);
+      .toEqual(projectionDiagnostic.meshProjection);
 
     for (const unitSystem of ["SI", "US"] as const) {
+      expect(reportDiagnostics(study, stamped.summary, stamped.fields, unitSystem)).not.toContain(PROJECTION_LINE);
       const diagnostics = reportDiagnostics(study, reopened!.summary, reopened!.fields, unitSystem);
       // Printed once, though both the message and the payload produce it.
       expect(diagnostics.filter((line) => line === PROJECTION_LINE)).toHaveLength(1);
-      expect(diagnostics).toContain(summary.warning);
     }
   });
 

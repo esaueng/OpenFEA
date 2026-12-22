@@ -1,4 +1,5 @@
-import { describe, expect, test } from "vitest";
+import { createKernelSync, KernelMemoryError } from "@openfea/kernel";
+import { describe, expect, test, vi } from "vitest";
 import { solverSurfaceMeshFromModel, type OpenFEAModelJson, type SolverSurfaceMesh, type SurfaceFacetJson, type SurfaceSetJson } from "@openfea/core";
 import { solveCoreStatic } from "@openfea/solver-cpu";
 import { createStructuredCantileverModel } from "../../../packages/solver-cpu/tests/helpers";
@@ -617,10 +618,18 @@ describe("per-model solver backend resolution", () => {
       loadCombinations: [{ id: "combination", name: "Combination", enabled: true, factors: [{ caseId: "case-default", factor: 2 }] }]
     });
 
-    const outcome = trySolveOpenFeaCoreStudy({ study, displayModel, runId: "slender" });
+    // Conjugate gradients stall on this beam. They are only used when the factor does not fit.
+    const kernel = createKernelSync();
+    vi.spyOn(kernel, "analyze").mockImplementation(() => { throw new KernelMemoryError(2 ** 32); });
+    const outcome = trySolveOpenFeaCoreStudy({ study, displayModel, runId: "slender", kernel });
     expect(outcome.ok).toBe(true);
     if (!outcome.ok) return;
     expect(outcome.result.variants?.map((variant) => variant.kind)).toEqual(["case", "combination", "envelope"]);
+    expect(outcome.result.variants?.[0]?.summary.diagnostics).toContainEqual(expect.objectContaining({ id: "iterative-solver" }));
+
+    const direct = trySolveOpenFeaCoreStudy({ study, displayModel, runId: "slender-direct" });
+    if (!direct.ok) throw new Error(direct.reason);
+    for (const variant of direct.result.variants ?? []) expect(variant.summary.diagnostics ?? []).toEqual([]);
     for (const variant of outcome.result.variants ?? []) {
       expect(ResultSummarySchema.parse(variant.summary).diagnostics).toContainEqual(expect.objectContaining({
         id: "partial-convergence",

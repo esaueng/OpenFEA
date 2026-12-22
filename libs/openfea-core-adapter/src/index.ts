@@ -16,7 +16,7 @@ import {
   type SurfaceFacetJson,
   type SurfaceSetJson
 } from "@openfea/core";
-import { solveSteadyStateThermal, type DynamicLoadProfile } from "@openfea/solver-cpu";
+import { solveSteadyStateThermal, type CpuSolverOptions, type DynamicLoadProfile } from "@openfea/solver-cpu";
 import { foundationModulusToSolverUnits, pressureToPascals, pressureToSolverStress } from "@openfea/units";
 import { CPU_TET_DOF_THRESHOLD, MAX_WEBGPU_TET4_DOFS, WEBGPU_TET4_AUTOMATIC_ENABLED, solveStaticTet4ModelWebGpu } from "@openfea/solver-webgpu";
 import {
@@ -418,12 +418,14 @@ export function openFeaCoreEligibility(
  * surfaceForce/pressure loads, and solver-frame rotation) and the local
  * pipeline in @openfea/solve-pipeline under BROWSER_SOLVE_LIMITS.
  */
-export function trySolveOpenFeaCoreStudy({ study, runId, displayModel, customMaterials = [], hooks, onVariantComplete }: {
+export function trySolveOpenFeaCoreStudy({ study, runId, displayModel, customMaterials = [], hooks, kernel, onVariantComplete }: {
   study: Study;
   runId: string;
   displayModel?: DisplayModel;
   customMaterials?: readonly CustomMaterial[];
   hooks?: SolverHooks;
+  /** Numerical kernel to solve with, for example one with helper threads. */
+  kernel?: CpuSolverOptions["kernel"];
   onVariantComplete?: (variant: RunVariantResult, surfaceMesh?: unknown) => void;
 }): OpenFeaCoreSolveOutcome {
   const eligibility = openFeaCoreEligibility(study, displayModel, undefined, customMaterials);
@@ -439,7 +441,7 @@ export function trySolveOpenFeaCoreStudy({ study, runId, displayModel, customMat
           ? "steady_state_thermal"
           : "static_stress";
     if (study.type === "steady_state_thermal") {
-      const solved = solveSteadyStateThermal(coreBuild.model, { maxDofs: BROWSER_SOLVE_LIMITS.maxDofs, maxIterations: BROWSER_SOLVE_LIMITS.maxIterations, tolerance: BROWSER_SOLVE_LIMITS.tolerance, hooks });
+      const solved = solveSteadyStateThermal(coreBuild.model, { maxDofs: BROWSER_SOLVE_LIMITS.maxDofs, maxIterations: BROWSER_SOLVE_LIMITS.maxIterations, tolerance: BROWSER_SOLVE_LIMITS.tolerance, hooks, kernel });
       if (!solved.ok) return { ok: false, code: solved.error.code, reason: `OpenFEA Core thermal solve failed: ${solved.error.message}` };
       const surfaceMesh = solverSurfaceMeshFromModel(coreBuild.model, `${runId}-surface`);
       const nodeMap = surfaceMesh.nodeMap ?? [];
@@ -466,7 +468,7 @@ export function trySolveOpenFeaCoreStudy({ study, runId, displayModel, customMat
             reactionHeat: solved.diagnostics.reactionHeatW,
             heatRateUnits: "W",
             energyBalanceRelativeError: solved.diagnostics.energyBalanceRelativeError,
-            ...convergenceWarningSummary([solved.diagnostics]),
+            ...solverWarningSummary([solved.diagnostics]),
             provenance
           },
           fields: [
@@ -493,7 +495,8 @@ export function trySolveOpenFeaCoreStudy({ study, runId, displayModel, customMat
         combinations: enabledCombinations.map((combination) => ({ id: combination.id, factors: combination.factors })),
         solverSettings: pipelineSolverSettingsForStudy(study),
         limits: BROWSER_SOLVE_LIMITS,
-        hooks
+        hooks,
+        kernel
       });
       if (!solved.ok) {
         return {
@@ -560,6 +563,7 @@ export function trySolveOpenFeaCoreStudy({ study, runId, displayModel, customMat
         solverSettings: pipelineSolverSettingsForStudy(study),
         limits: BROWSER_SOLVE_LIMITS,
         hooks,
+        kernel,
         onCaseComplete: (entry) => {
           const loadCase = loadCases.find((candidate) => candidate.id === entry.id)!;
           const variant = runVariantFromCoreResult({
@@ -614,7 +618,8 @@ export function trySolveOpenFeaCoreStudy({ study, runId, displayModel, customMat
       analysisType: analysisType as "static_stress" | "dynamic_structural" | "modal_analysis",
       solverSettings: pipelineSolverSettingsForStudy(study),
       limits: BROWSER_SOLVE_LIMITS,
-      hooks
+      hooks,
+      kernel
     });
     if (!solved.ok) {
       return {
@@ -637,7 +642,7 @@ export function trySolveOpenFeaCoreStudy({ study, runId, displayModel, customMat
           : "opencae-core-sparse-tet",
       result: {
         ...result,
-        summary: { ...result.summary, ...modalDiagnosticSummary(result.diagnostics ?? []) },
+        summary: { ...result.summary, ...solverWarningSummary(result.diagnostics ?? []) },
         artifacts: {
           ...(result.artifacts ?? {}),
           ...(coreBuild.meshConnectivity ? { meshConnectivity: coreBuild.meshConnectivity } : {}),
@@ -659,6 +664,8 @@ export async function trySolveOpenFeaCoreStudyAutomatic(args: {
   displayModel?: DisplayModel;
   customMaterials?: readonly CustomMaterial[];
   hooks?: SolverHooks;
+  /** Numerical kernel to solve with, for example one with helper threads. */
+  kernel?: CpuSolverOptions["kernel"];
   onVariantComplete?: (variant: RunVariantResult, surfaceMesh?: unknown) => void;
 }): Promise<OpenFeaCoreSolveOutcome> {
   const { study, runId, displayModel, customMaterials = [], hooks, onVariantComplete } = args;
@@ -1419,47 +1426,32 @@ function coreStepIndexForLoadCase(model: OpenFEAModelJson, caseId: string): numb
   return index;
 }
 
-function convergenceWarningSummary(entries: readonly unknown[]): { diagnostics?: Diagnostic[] } {
-  const warnings = new Set<string>();
+function solverWarningSummary(entries: readonly unknown[]): { diagnostics?: Diagnostic[] } {
+  const warnings = new Map<string, Diagnostic>();
+  const add = (id: string, message: unknown): void => {
+    if (typeof message === "string" && message) warnings.set(message, solverWarning(id, message));
+  };
   for (const entry of entries) {
-    if (entry && typeof entry === "object" && "partialConvergenceWarning" in entry && typeof entry.partialConvergenceWarning === "string") {
-      warnings.add(entry.partialConvergenceWarning);
+    if (!entry || typeof entry !== "object") continue;
+    const { id, partialConvergenceWarning, precisionLimitWarning, linearSolver } = entry as {
+      id?: unknown;
+      partialConvergenceWarning?: unknown;
+      precisionLimitWarning?: unknown;
+      linearSolver?: { unconstrainedMotionWarning?: unknown; fallbackReason?: unknown };
+    };
+    // A modal summary already states missing modes in its own warning.
+    if (id !== "modal-solve-diagnostics") add("partial-convergence", partialConvergenceWarning);
+    add("modal-precision-limit", precisionLimitWarning);
+    add("unconstrained-motion", linearSolver?.unconstrainedMotionWarning);
+    if (linearSolver?.fallbackReason === "factor-exceeds-memory") {
+      add("iterative-solver", "The model is too large for the direct solver in this browser, so an iterative solver was used. Slender parts are less accurate with it.");
     }
   }
-  if (!warnings.size) return {};
-  return { diagnostics: [...warnings].map((message) => solverWarning("partial-convergence", message)) };
+  return warnings.size ? { diagnostics: [...warnings.values()] } : {};
 }
 
 function solverWarning(id: string, message: string): Diagnostic {
   return { id, severity: "warning", source: "solver", message, suggestedActions: [] };
-}
-
-function modalDiagnosticSummary(entries: readonly unknown[]): { diagnostics?: Diagnostic[] } {
-  const modal = entries.find((entry) => entry && typeof entry === "object" && "id" in entry && entry.id === "modal-solve-diagnostics");
-  if (!modal) return {};
-  const { precisionLimitWarning, meshProjection } = modal as {
-    precisionLimitWarning?: string;
-    meshProjection?: { sourceElementOrder: string; solveElementOrder: string; sourceDofs?: unknown; solveDofs?: unknown; reason: string };
-  };
-  const diagnostics: Diagnostic[] = [];
-  if (precisionLimitWarning) diagnostics.push(solverWarning("modal-precision-limit", precisionLimitWarning));
-  if (meshProjection) {
-    const { sourceElementOrder, solveElementOrder, sourceDofs, solveDofs, reason } = meshProjection;
-    diagnostics.push({
-      ...solverWarning("modal-mesh-projection",
-        `Mesh projection for solve: ${sourceElementOrder} → ${solveElementOrder} (${reason}). Results are computed on the projected mesh.`),
-      // The structured payload persists with the summary (schema field
-      // `meshProjection`), so a reopened project still knows the solved order.
-      ...(sourceElementOrder === "Tet10" && solveElementOrder === "Tet4" && isNonNegativeInteger(sourceDofs) && isNonNegativeInteger(solveDofs)
-        ? { meshProjection: { sourceElementOrder, solveElementOrder, sourceDofs, solveDofs, reason } }
-        : {})
-    });
-  }
-  return diagnostics.length ? { diagnostics } : {};
-}
-
-function isNonNegativeInteger(value: unknown): value is number {
-  return typeof value === "number" && Number.isInteger(value) && value >= 0;
 }
 
 function runVariantFromCoreResult({ id, name, kind, caseId, combinationId, result, runId, convergenceInputs = [] }: {
@@ -1478,7 +1470,7 @@ function runVariantFromCoreResult({ id, name, kind, caseId, combinationId, resul
     kind,
     ...(caseId ? { caseId } : {}),
     ...(combinationId ? { combinationId } : {}),
-    summary: { ...result.summary, ...convergenceWarningSummary([...result.diagnostics, ...convergenceInputs]) } as unknown as ResultSummary,
+    summary: { ...result.summary, ...solverWarningSummary([...result.diagnostics, ...convergenceInputs]) } as unknown as ResultSummary,
     fields: result.fields.map((field) => ({ ...field, runId, variantId: id })) as unknown as ResultField[]
   };
 }

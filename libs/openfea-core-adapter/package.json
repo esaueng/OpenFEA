@@ -16,5 +16,8 @@
     "@openfea/study-core": "workspace:*",
     "@openfea/units": "workspace:*"
   },
-  "license": "Apache-2.0"
+  "license": "Apache-2.0",
+  "devDependencies": {
+    "@openfea/kernel": "workspace:*"
+  }
 }

@@ -29,6 +29,7 @@ import {
   solveCoreModal,
   solveCoreStatic,
   solveStaticLinearTetLoadCases,
+  type CpuSolverOptions,
   type SolverHooks
 } from "@openfea/solver-cpu";
 import { BROWSER_SOLVE_LIMITS, CLOUD_SOLVER_LIMITS, type SolveLimits } from "./limits";
@@ -145,6 +146,8 @@ export type SolveStudyModelWithCorePipelineInput = {
   /** Resource limits; defaults to BROWSER_SOLVE_LIMITS. Parity tests pass CLOUD_SOLVER_LIMITS. */
   limits?: SolveLimits;
   hooks?: SolverHooks;
+  /** Numerical kernel to solve with, for example one with helper threads. */
+  kernel?: CpuSolverOptions["kernel"];
   /** Provenance runnerVersion stamp; defaults to BROWSER_RUNNER_VERSION. */
   runnerVersion?: string;
   /**
@@ -214,10 +217,10 @@ export function solveStudyModelWithCorePipeline(input: SolveStudyModelWithCorePi
   }
 
   const result = input.analysisType === "static_stress"
-    ? solveCoreStatic(model, { ...solverSettings, method: "sparse", solverMode: "sparse", hooks: input.hooks })
+    ? solveCoreStatic(model, { ...solverSettings, method: "sparse", solverMode: "sparse", hooks: input.hooks, kernel: input.kernel })
     : input.analysisType === "dynamic_structural"
-      ? solveCoreDynamic(model, { ...solverSettings, hooks: input.hooks })
-      : solveCoreModal(model, { ...solverSettings, hooks: input.hooks });
+      ? solveCoreDynamic(model, { ...solverSettings, hooks: input.hooks, kernel: input.kernel })
+      : solveCoreModal(model, { ...solverSettings, hooks: input.hooks, kernel: input.kernel });
 
   if (!result.ok) {
     appendPreparedPhase(prepared, phaseDiagnostic("solve", "failed", result.error.message, {
@@ -267,9 +270,8 @@ export function solveStudyModelWithCorePipeline(input: SolveStudyModelWithCorePi
 }
 
 /**
- * Static multi-case pipeline. The solver owns one prepared Kff and reuses the
- * previous case displacement as the next CG initial guess; combinations are
- * formed from raw vectors/tensors before any derived stress scalar is rebuilt.
+ * Static multi-case pipeline. All cases share one prepared and factored
+ * stiffness matrix; combinations are formed from raw vectors/tensors before any derived stress scalar is rebuilt.
  */
 export function solveStaticVariantsWithCorePipeline(input: {
   model: OpenFEAModelJson;
@@ -278,6 +280,8 @@ export function solveStaticVariantsWithCorePipeline(input: {
   solverSettings?: CorePipelineSolverSettings;
   limits?: SolveLimits;
   hooks?: SolverHooks;
+  /** Numerical kernel to solve with, for example one with helper threads. */
+  kernel?: CpuSolverOptions["kernel"];
   runnerVersion?: string;
 }): StaticVariantPipelineOutcome {
   const validation = validateModelJson(input.model);
@@ -313,7 +317,8 @@ export function solveStaticVariantsWithCorePipeline(input: {
       maxDofs: settings.maxDofs,
       maxIterations: settings.maxIterations,
       tolerance: settings.tolerance,
-      hooks: input.hooks
+      hooks: input.hooks,
+      kernel: input.kernel
     }
   );
   if (!batch.ok) {
@@ -359,6 +364,8 @@ export function solveDynamicVariantsWithCorePipeline(input: {
   solverSettings?: CorePipelineSolverSettings;
   limits?: SolveLimits;
   hooks?: SolverHooks;
+  /** Numerical kernel to solve with, for example one with helper threads. */
+  kernel?: CpuSolverOptions["kernel"];
   runnerVersion?: string;
   onCaseComplete?: (entry: { id: string; result: CoreStructuralSolveResult }) => void;
 }): DynamicVariantPipelineOutcome {
@@ -386,6 +393,7 @@ export function solveDynamicVariantsWithCorePipeline(input: {
     {
       ...settings,
       hooks: input.hooks,
+      kernel: input.kernel,
       maxDofs: settings.maxDofs,
       maxIterations: settings.maxIterations,
       tolerance: settings.tolerance

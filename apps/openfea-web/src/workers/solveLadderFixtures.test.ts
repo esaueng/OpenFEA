@@ -70,11 +70,12 @@ describe("solve-ladder fixtures", () => {
     expect(ladderTimoshenkoTipDeflection("slender")).toBeCloseTo(12.5038, 3);
   });
 
-  it("solves the cheapest rung through the production static path in equilibrium", () => {
-    const result = runLadderCase({ shape: "block", order: "Tet4", rung: "30k", analysis: "static" });
+  it.each(["auto", "iterative"] as const)("solves the cheapest rung with the %s solver in equilibrium", (linearSolver) => {
+    const result = runLadderCase({ shape: "block", order: "Tet4", rung: "30k", analysis: "static", linearSolver });
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    expect(result.settings.preconditioner).toBe("ssor");
+    expect(result.solver.linearSolver?.method).toBe(linearSolver === "auto" ? "direct" : "iterative");
+    expect(result.settings.preconditioner).toBe(linearSolver === "auto" ? "none (direct)" : "ssor");
     expect(result.parity?.reactionBalanceRelError).toBeLessThan(1e-6);
     expect(result.coreResultValid).toBe(true);
   }, 60_000);

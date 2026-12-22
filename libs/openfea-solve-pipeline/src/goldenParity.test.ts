@@ -254,6 +254,7 @@ type DeltaStats = {
   maxRelDelta: number;
   maxAbsPath: string;
   maxRelPath: string;
+  matrixNonZeros?: { actual: number; recorded: number };
   /** Solver telemetry pairs held out of the physical-value comparison. */
   telemetry: Array<{ path: string; actual: number; expected: number; containerScale: number }>;
 };
@@ -274,10 +275,12 @@ function additiveKeysAfterRecordedRunner(path: string): string[] {
   // CG true-residual diagnostics (the recomputed ‖b − Ax‖/‖b‖, the recursive
   // residual CG stopped on, restart count and a partial-convergence warning)
   // are additive too; `converged` and the recorded values are still compared.
+  // linearSolver says how the system was solved: runner 0.1.6 only had CG.
   if (/^response\.diagnostics\[\d+\]$/u.test(path)) {
     return [
       "estimatedMatrixBytes",
       "preconditioner",
+      "linearSolver",
       "connections",
       "truncation",
       "trueRelativeResidual",
@@ -330,6 +333,11 @@ function compareStructures(
 ): void {
   if (mismatches.length > 25) return;
   if (typeof expected === "number" && typeof actual === "number") {
+    if (path.endsWith(".matrixNonZeros")) {
+      // Asserted separately, against the count that follows from the mesh.
+      stats.matrixNonZeros = { actual, recorded: expected };
+      return;
+    }
     if (SOLVER_TELEMETRY_PATH.test(path)) {
       stats.telemetry.push({ path, actual, expected, containerScale });
       return;
@@ -461,6 +469,20 @@ function solverTelemetryFailures(telemetry: DeltaStats["telemetry"]): string[] {
   return failures;
 }
 
+/** Entries of the global stiffness matrix: a 3×3 block per pair of nodes that share an element. */
+function stiffnessPatternSize(model: OpenFEAModelJson): number {
+  const pairs = new Set<number>();
+  const nodeCount = model.nodes.coordinates.length / 3;
+  for (const { type, connectivity } of model.elementBlocks) {
+    const size = type === "Tet10" ? 10 : 4;
+    for (let offset = 0; offset < connectivity.length; offset += size) {
+      const nodes = connectivity.slice(offset, offset + size);
+      for (const row of nodes) for (const column of nodes) pairs.add(row * nodeCount + column);
+    }
+  }
+  return pairs.size * 9;
+}
+
 function collectRunnerVersions(value: unknown, out: Set<string>): void {
   if (!value || typeof value !== "object") return;
   if (Array.isArray(value)) {
@@ -536,6 +558,12 @@ describe("golden parity: local browser pipeline vs historical fixtures", () => {
     );
     expect(mismatches, mismatches.slice(0, 10).join("\n")).toEqual([]);
     expect(stats.maxRelDelta).toBeLessThanOrEqual(RELATIVE_TOLERANCE);
+    if (stats.matrixNonZeros) {
+      // Runner 0.1.6 dropped entries that happened to cancel to zero in its own
+      // summation order. The pattern now follows from the mesh alone.
+      expect(stats.matrixNonZeros.actual).toBe(stiffnessPatternSize(model));
+      expect(stats.matrixNonZeros.recorded).toBeLessThanOrEqual(stats.matrixNonZeros.actual);
+    }
     const telemetryFailures = solverTelemetryFailures(stats.telemetry);
     expect(telemetryFailures, telemetryFailures.slice(0, 10).join("\n")).toEqual([]);
 

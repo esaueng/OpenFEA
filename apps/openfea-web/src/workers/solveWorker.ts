@@ -1,5 +1,6 @@
 import type { SolveProgressEvent } from "@openfea/solve-pipeline";
 import { normalizeSolverBackend, trySolveOpenFeaCoreStudyAutomatic } from "./openfeaCoreSolve";
+import { acquireSolveKernel, releaseSolveKernel } from "./solveKernel";
 import {
   isSolveWorkerResult,
   normalizeSolveWorkerError,
@@ -74,6 +75,7 @@ async function handleSolve(id: string, payload: SolveWorkerSolvePayload): Promis
         onProgress,
         shouldCancel: () => cancelledRequestIds.has(id)
       },
+      kernel: await acquireSolveKernel(),
       onVariantComplete: (variant, surfaceMesh) => {
         workerScope.postMessage({ kind: "variant", id, variant, surfaceMesh } satisfies SolveWorkerResponse, transferablesForVariant(variant));
       }
@@ -97,6 +99,7 @@ async function handleSolve(id: string, payload: SolveWorkerSolvePayload): Promis
     postResponse({ kind: "result", id, ok: false, error: normalizeSolveWorkerError(error) });
   } finally {
     cancelledRequestIds.delete(id);
+    await releaseSolveKernel().catch(() => undefined);
   }
 }
 

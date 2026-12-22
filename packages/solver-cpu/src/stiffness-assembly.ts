@@ -29,7 +29,11 @@ export function solidMeshForKernel(model: NormalizedOpenFEAModel): SolidMeshResu
   return { ok: true, mesh: { coordinates: model.nodes.coordinates, blocks } };
 }
 
-/** Element stiffness of the whole model, without connections or elastic supports. */
+/**
+ * Element stiffness of the whole model, without connections or elastic
+ * supports. Its pattern depends only on the mesh: entries that cancel to zero
+ * stay.
+ */
 export function assembleElementStiffness(model: NormalizedOpenFEAModel, kernel: Kernel = sharedKernel()):
   | { ok: true; stiffness: CsrMatrix }
   | { ok: false; error: CpuSolverError } {

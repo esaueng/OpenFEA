@@ -13,6 +13,7 @@
   "dependencies": {
     "@openfea/core": "workspace:*",
     "@openfea/core-adapter": "workspace:*",
+    "@openfea/kernel": "workspace:*",
     "@openfea/materials": "workspace:*",
     "@openfea/mesh-intake": "workspace:*",
     "@openfea/samples": "workspace:*",
