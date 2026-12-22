@@ -20,6 +20,10 @@ export type ContactPairResult = {
 
 /** Contact stiffness relative to E / facet size. Augmentation makes the answer independent of it. */
 const PENALTY = 10;
+/** Pressures below this share of contact stiffness times displacement are rounding errors. */
+const ROUNDING = 1e-12;
+/** Friction of one pair, as a share of all friction, that matters to the result. */
+const SMALL_PAIR = 1e-3;
 
 /** Contact tractions carried between passes and load steps. */
 type ContactState = { pressure: Float64Array; shear: Float64Array; bound: Float64Array; slipOrigin: Float64Array };
@@ -48,7 +52,6 @@ export class ContactForces {
     this.pressure = new Float64Array(points.count);
     this.shear = new Float64Array(points.count * 3);
     this.slipOrigin = new Float64Array(points.count * 3);
-    // No pressure is known yet, so friction starts as strong as it takes.
     this.bound = Float64Array.from(points.pair, (pair, point) => ((pairs[pair].friction ?? 0) > 0 && points.gap[point] <= 0 ? Infinity : 0));
   }
 
@@ -61,6 +64,11 @@ export class ContactForces {
     this.shear.set(state.shear);
     this.bound.set(state.bound);
     this.slipOrigin.set(state.slipOrigin);
+  }
+
+  /** The pressure under the next load is not known yet, so surfaces that touch hold as strong as it takes until the first pass finds it. */
+  startStep(): void {
+    this.bound = this.bound.map((bound) => bound > 0 ? Infinity : 0);
   }
 
   /** Slip of the next load step counts from `displacement`. */
@@ -181,31 +189,43 @@ export class ContactForces {
     return true;
   }
 
-  /** Carries the tractions into the next pass and reports how far the pass was from exact contact. */
-  augment(displacement: Float64Array): { penetration: number; boundChange: number } {
+  /**
+   * Carries the tractions into the next pass and reports how far the pass was
+   * from exact contact: the deepest penetration, and the pair whose friction
+   * changed most for its size. The friction bound moves by `share` of its change.
+   */
+  augment(displacement: Float64Array, share = 1): { penetration: number; boundChange: number } {
     const { points } = this;
+    const moved = displacement.reduce((most, value) => Math.max(most, Math.abs(value)), 0);
     const relative = this.relativeDisplacement(displacement);
     const traction = [0, 0, 0];
     let penetration = 0;
-    let change = 0;
-    let size = 0;
+    const change = new Float64Array(this.pairs.length);
+    const size = new Float64Array(this.pairs.length);
+    const rounding = new Float64Array(this.pairs.length);
     for (let point = 0; point < points.count; point += 1) {
       const offset = point * 3;
+      const pair = points.pair[point];
       const pressure = this.traction(point, relative[offset], relative[offset + 1], relative[offset + 2], traction);
       const gap = points.gap[point] + dot3(points.normal, offset, relative, offset);
       if (pressure > 0) penetration = Math.max(penetration, -gap);
       this.pressure[point] = pressure;
-      const friction = this.pairs[points.pair[point]].friction ?? 0;
+      const friction = this.pairs[pair].friction ?? 0;
       if (friction > 0) {
         for (let axis = 0; axis < 3; axis += 1) this.shear[offset + axis] = traction[axis] - pressure * points.normal[offset + axis];
         const bound = friction * pressure;
-        change += points.area[point] * Math.abs(bound - Math.min(this.bound[point], 1e300));
-        size += points.area[point] * bound;
-        this.bound[point] = bound;
+        const before = Math.min(this.bound[point], 1e300);
+        change[pair] += points.area[point] * Math.abs(bound - before);
+        size[pair] += points.area[point] * bound;
+        rounding[pair] += points.area[point] * friction * ROUNDING * this.penalty[point] * moved;
+        this.bound[point] = share < 1 ? before + share * (bound - before) : bound;
       }
     }
+    // A pair that hardly touches counts against a small share of all friction.
     // Where all contact is lost, the friction of the last pass still has to go.
-    return { penetration, boundChange: size > 0 ? change / size : change > 0 ? Infinity : 0 };
+    const least = SMALL_PAIR * size.reduce((sum, value) => sum + value, 0);
+    const boundChange = change.reduce((most, value, pair) => Math.max(most, value > rounding[pair] ? value / Math.max(size[pair], least) : 0), 0);
+    return { penetration, boundChange };
   }
 
   results(displacement: Float64Array): { pairs: ContactPairResult[]; nodalPressure: Float64Array } {
