@@ -15,6 +15,7 @@ import {
 } from "./facetFaceAttribution";
 import { mapSelectionToSurfaceSet, type SelectionMappingDiagnostic } from "./coreModelFromMesh";
 import { parseGmshMeshToCoreVolumeMesh } from "./gmshMeshParser";
+import { generateSmallBossStep } from "./stepFixtures";
 import { meshStepToMshV2 } from "./wasmMesher";
 import type { CoreVolumeMeshArtifact } from "./types";
 
@@ -38,21 +39,7 @@ let report: FacetAttributionReport;
 beforeAll(async () => {
   const stepBytes = readFileSync(fixtureUrl);
 
-  // Display tessellation via occt-import-js (same wasm the app ships).
-  const { default: occtimportjs } = await import("occt-import-js");
-  const occt = await occtimportjs();
-  const imported = occt.ReadStepFile(new Uint8Array(stepBytes), null);
-  expect(imported.success).toBe(true);
-  const meshes = (imported.meshes ?? []).map((mesh: {
-    attributes?: { position?: { array: ArrayLike<number> } };
-    index?: { array: ArrayLike<number> };
-    brep_faces?: Array<{ first: number; last: number }>;
-  }) => ({
-    positions: mesh.attributes?.position?.array ?? [],
-    indices: mesh.index?.array ?? [],
-    brepFaces: mesh.brep_faces ?? []
-  }));
-  tessellation = buildStepAttributionTessellation(meshes, { unitScale: 0.001 });
+  tessellation = await tessellate(new Uint8Array(stepBytes));
   occtFaces = faceInfos(tessellation);
 
   // Volume mesh of the SAME file via gmsh-wasm.
@@ -115,6 +102,28 @@ describe("attributeFacetsToStepFaces (whole-set voting)", () => {
       // Facet centroids of a tessellated cylinder sit slightly inside r.
       expect(Math.hypot(dx, dy)).toBeLessThanOrEqual(radius * 1.02);
       expect(Math.hypot(dx, dy)).toBeGreaterThan(radius * 0.85);
+    }
+  });
+});
+
+describe("faces a coarse mesh covers with two triangles", () => {
+  it("attributes every side of a small boss", { timeout: 240_000 }, async () => {
+    const step = await generateSmallBossStep(2);
+    const bossTessellation = await tessellate(new TextEncoder().encode(step));
+    const meshed = await meshStepToMshV2(step, { elementOrder: 1, meshSizeMm: 18 });
+    const bossArtifact = parseGmshMeshToCoreVolumeMesh(meshed.msh, { units: "mm" });
+    const bossReport = attributeFacetsToStepFaces(bossArtifact, bossTessellation);
+
+    // The premise: this mesh really has two-triangle faces.
+    expect(Math.min(...bossReport.sets.map((set) => set.facetCount))).toBe(2);
+    expect(bossReport.sets.filter((set) => !set.faceId)).toEqual([]);
+
+    const areaByFace = new Map<string, number>();
+    for (const facet of bossArtifact.surfaceFacets) {
+      areaByFace.set(facet.sourceFaceId!, (areaByFace.get(facet.sourceFaceId!) ?? 0) + facet.area! * 1e6);
+    }
+    for (const face of faceInfos(bossTessellation)) {
+      expect(areaByFace.get(face.faceId), face.faceId).toBeCloseTo(face.area, 6);
     }
   });
 });
@@ -187,6 +196,24 @@ describe("selection mapping acceptance gate (byFace, never geometric)", () => {
     expect(diagnostics).toHaveLength(0);
   }, 240_000);
 });
+
+/** Display tessellation via occt-import-js (same wasm the app ships). */
+async function tessellate(stepBytes: Uint8Array): Promise<StepAttributionTessellation> {
+  const { default: occtimportjs } = await import("occt-import-js");
+  const occt = await occtimportjs();
+  const imported = occt.ReadStepFile(stepBytes, null);
+  expect(imported.success).toBe(true);
+  const meshes = (imported.meshes ?? []).map((mesh: {
+    attributes?: { position?: { array: ArrayLike<number> } };
+    index?: { array: ArrayLike<number> };
+    brep_faces?: Array<{ first: number; last: number }>;
+  }) => ({
+    positions: mesh.attributes?.position?.array ?? [],
+    indices: mesh.index?.array ?? [],
+    brepFaces: mesh.brep_faces ?? []
+  }));
+  return buildStepAttributionTessellation(meshes, { unitScale: 0.001 });
+}
 
 function faceInfos(input: StepAttributionTessellation): OcctFaceInfo[] {
   const faces: OcctFaceInfo[] = input.faceIds.map((faceId) => ({

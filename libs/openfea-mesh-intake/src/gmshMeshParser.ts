@@ -21,6 +21,8 @@ type ParsedElement = {
   nodes: number[];
 };
 
+type OwnerFace = { element: number; elementFace: number; nodes: number[] };
+
 const MAX_GMSH_TEXT_CHARACTERS = 64 * 1024 * 1024;
 const MAX_GMSH_NODES = 500_000;
 const MAX_GMSH_ELEMENTS = 2_000_000;
@@ -83,16 +85,14 @@ export function parseGmshMeshToCoreVolumeMesh(meshFile: string, options: ParseOp
     coordinates.push(...coordinate);
   }
 
-  const ownerFaces = new Map<string, { element: number; elementFace: number; nodes: number[] }>();
+  // null marks a face shared by two tetrahedra: inside the solid, so not a surface.
+  const ownerFaces = new Map<string, OwnerFace | null>();
   const coreElements = volumeElements.map((element, elementIndex) => {
     const type = elementType(element.typeCode)!;
     const connectivity = remapGmshConnectivity(type, element.nodes.map((node) => mappedNode(nodeMap, node)));
     for (const face of elementFaces(type, connectivity)) {
-      ownerFaces.set(faceKey(face.nodes), {
-        element: elementIndex,
-        elementFace: face.elementFace,
-        nodes: face.nodes
-      });
+      const key = faceKey(face.nodes);
+      ownerFaces.set(key, ownerFaces.has(key) ? null : { element: elementIndex, elementFace: face.elementFace, nodes: face.nodes });
     }
     const physicalName = physicalNameFor(physicalByKey, 3, element.physicalTag) ?? "solid";
     return {
@@ -105,26 +105,33 @@ export function parseGmshMeshToCoreVolumeMesh(meshFile: string, options: ParseOp
 
   const surfaceFacets: SurfaceFacetJson[] = [];
   const surfaceFacetsByPhysicalName = new Map<string, number[]>();
+  const facetByFaceKey = new Map<string, SurfaceFacetJson>();
   const surfaceElements = elements.filter((element) => surfaceElementType(element.typeCode) !== undefined);
   for (const surfaceElement of surfaceElements) {
-    const surfaceNodes = surfaceElement.nodes.map((node) => mappedNode(nodeMap, node));
-    const owner = ownerFaces.get(faceKey(surfaceNodes));
+    const key = faceKey(surfaceElement.nodes.map((node) => mappedNode(nodeMap, node)));
+    const owner = ownerFaces.get(key);
     if (!owner) continue;
     const physicalName = physicalNameFor(physicalByKey, 2, surfaceElement.physicalTag) ?? `surface_${surfaceElement.physicalTag ?? surfaceElement.geometricTag ?? surfaceElement.id}`;
     const source = options.sourceSelectionRefs?.[physicalName] ?? {};
-    const geometry = triangleGeometry(coordinates, surfaceNodes);
-    const facet: SurfaceFacetJson = {
-      id: surfaceFacets.length,
-      element: owner.element,
-      elementFace: owner.elementFace,
-      nodes: surfaceNodes,
-      area: geometry.area,
-      normal: geometry.normal,
-      center: geometry.center,
-      sourceFaceId: source.sourceFaceId,
-      sourceSelectionRef: source.sourceSelectionRef
-    };
-    surfaceFacets.push(facet);
+    // msh 2.2 repeats a triangle for every physical group it belongs to. The
+    // groups share one facet, so a union of sets never counts its area twice.
+    let facet = facetByFaceKey.get(key);
+    if (!facet) {
+      facet = {
+        id: surfaceFacets.length,
+        element: owner.element,
+        elementFace: owner.elementFace,
+        // The owner's face winding points out of the solid; the file's may not.
+        nodes: owner.nodes,
+        ...triangleGeometry(coordinates, owner.nodes),
+        sourceFaceId: undefined,
+        sourceSelectionRef: undefined
+      };
+      surfaceFacets.push(facet);
+      facetByFaceKey.set(key, facet);
+    }
+    facet.sourceFaceId ??= source.sourceFaceId;
+    facet.sourceSelectionRef ??= source.sourceSelectionRef;
     const group = surfaceFacetsByPhysicalName.get(physicalName);
     if (group) group.push(facet.id);
     else surfaceFacetsByPhysicalName.set(physicalName, [facet.id]);
