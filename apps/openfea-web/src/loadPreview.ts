@@ -314,8 +314,9 @@ function isDirection(value: unknown): value is LoadDirection {
 }
 
 function vectorToLoadDirection(vector: THREE.Vector3): LoadDirection {
-  const normalized = vector.clone();
-  if (normalized.lengthSq() > 0) normalized.normalize();
+  // The square of a very large or very small component is out of range.
+  const largest = Math.max(Math.abs(vector.x), Math.abs(vector.y), Math.abs(vector.z));
+  const normalized = largest > 0 ? new THREE.Vector3(vector.x / largest, vector.y / largest, vector.z / largest).normalize() : vector;
   return [
     normalizedAxisValue(normalized.x),
     normalizedAxisValue(normalized.y),

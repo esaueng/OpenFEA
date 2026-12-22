@@ -80,6 +80,14 @@ describe("load preview helpers", () => {
     expect(directionLabelForVector([0, -1, 0], legacySampleDisplayModel)).toBe("-Z");
   });
 
+  test("only the direction of typed components counts, however large or small they are", () => {
+    for (const size of [1e200, 1e155, 1e-200, 1e-310]) {
+      expect(directionVectorFor([size, 0, 0], face)).toEqual([1, 0, 0]);
+      directionVectorFor([0, 3 * size, -4 * size], face).forEach((value, axis) => expect(value).toBeCloseTo([0, 0.6, -0.8][axis]!, 9));
+    }
+    expect(directionVectorFor([0, 0, 0], face)).toEqual([0, 0, 0]);
+  });
+
   test("keeps typed components in the global axes, and never calls them a side of the face", () => {
     const stored = directionVectorFor([3, 0, -4], face, legacySampleDisplayModel);
     // Global -Z is the sample's own -Y.
