@@ -162,8 +162,12 @@ export function fakeLocks() {
   };
 }
 
-/** Gives fake-indexeddb room for `room.left` characters in all. A write beyond that fails the way browsers report it. */
-export function limitStorage(room: { left: number }) {
+/**
+ * Gives fake-indexeddb room for `room.left` characters in all. A write beyond
+ * that fails the way browsers report it: when the transaction ends, or at the
+ * request itself with `atRequest`. What it replaces makes no room for it.
+ */
+export function limitStorage(room: { left: number; atRequest?: boolean }) {
   const { put, delete: remove } = IDBObjectStore.prototype;
   const sizes = new Map<string, number>();
   function resize(store: IDBObjectStore, key: string, size: number): void {
@@ -177,10 +181,13 @@ export function limitStorage(room: { left: number }) {
     store.transaction.addEventListener("abort", () => change(before - size));
   }
   IDBObjectStore.prototype.put = function (value: Record<string, string>, ...rest) {
+    const size = JSON.stringify(value).length;
+    const fits = size <= room.left;
+    const transaction = this.transaction as unknown as { _abort: (name: string) => void; _execRequestAsync: (request: { source: IDBObjectStore; operation: () => void }) => IDBRequest<IDBValidKey> };
+    if (!fits && room.atRequest) return transaction._execRequestAsync({ source: this, operation: () => { throw new DOMException("Not enough room.", "QuotaExceededError"); } });
     const request = put.call(this, value, ...rest);
-    resize(this, value[this.keyPath as string]!, JSON.stringify(value).length);
-    const { transaction } = this;
-    if (room.left < 0) request.addEventListener("success", () => (transaction as unknown as { _abort: (name: string) => void })._abort("QuotaExceededError"));
+    resize(this, value[this.keyPath as string]!, size);
+    if (!fits) request.addEventListener("success", () => transaction._abort("QuotaExceededError"));
     return request;
   };
   IDBObjectStore.prototype.delete = function (key) {

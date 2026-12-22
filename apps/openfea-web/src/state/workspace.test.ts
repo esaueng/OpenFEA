@@ -917,7 +917,7 @@ describe("when the browser cannot store the project", () => {
       const studies = Array.from({ length: studyCount }, (_item, index) => ({ ...sample.study, id: `study-${index}`, name: `Study ${index}` }));
       const results = studies.slice(0, resultCount).map(({ id }, index) => {
         const bundle = staticResults(`run-elsewhere-${index}`);
-        const diagnostics = [{ id: "note", severity: "info", source: "solver", message: "x".repeat(20_000), suggestedActions: [] }];
+        const diagnostics = [{ id: "note", severity: "info", source: "solver", message: "x".repeat(100_000), suggestedActions: [] }];
         return { ...bundle, studyId: id, summary: { ...bundle.summary, diagnostics } as LocalResultBundle["summary"] };
       });
       return new File([JSON.stringify(buildLocalProjectFile({ ...sample.project, name, studies }, sample.displayModel, undefined, results[0], { studyResults: results.slice(1) }))], `${name}.json`);
@@ -940,7 +940,8 @@ describe("when the browser cannot store the project", () => {
       const file = fileWith("Shared", 6);
       const size = await sizeOf(file);
       const storedResults = () => Math.round(6 * disk.used(RESULTS) / size.results);
-      room.left = size.setup * 1.1 + size.results * (fitting + 0.7) / 6;
+      // Without results that could give way, the edit below has to fit beside what is stored.
+      room.left = size.setup * 1.1 + size.results * (fitting + (fitting ? 0.3 : 0.7)) / 6;
       const { workspace } = start({ recovery });
       await workspace.projects.openFile(file);
       await workspace.persistence.flush();
@@ -1017,6 +1018,67 @@ describe("when the browser cannot store the project", () => {
       await workspace.persistence.flush();
       expect(workspace.store.getState().storage.saveFailed).toBe(true);
       expect(disk.used(RESULTS)).toBe(stored);
+    });
+
+    test("results that another tab's version of the project shows do not give way", async () => {
+      // They made room for the copy that this tab goes on with, and the version of the other tab had lost them.
+      const { workspace } = start({ recovery });
+      await workspace.projects.openFile(fileWith("Shared", 2));
+      await workspace.persistence.flush();
+      const { workspace: second } = start({ opened: await createProjectStorage().openLast(), recovery });
+      second.documents.renameProject("Edited there");
+      await second.persistence.flush();
+      const stored = disk.used(RESULTS);
+      room.left = 100;
+      workspace.documents.renameProject("Edited here");
+      await workspace.persistence.flush();
+      expect(await names()).toEqual(["Edited there"]);
+      expect(disk.used(RESULTS)).toBe(stored);
+    });
+
+    test("an edit takes no more of the results than it needs", async () => {
+      // All of them were removed and stored again with every save, as replacing the setup takes room for two of it.
+      const { workspace } = start({ recovery });
+      await workspace.projects.openFile(fileWith("Shared", 6));
+      await workspace.persistence.flush();
+      const stored = disk.used(RESULTS);
+      room.left = 100;
+      const removed = vi.spyOn(IDBObjectStore.prototype, "delete");
+      workspace.documents.renameProject("Edited");
+      await workspace.persistence.flush();
+      expect(await names()).toEqual(["Edited"]);
+      expect(removed.mock.calls.filter(([key]) => String(key).startsWith("file-"))).toHaveLength(1);
+      expect(disk.used(RESULTS)).toBeGreaterThan(0.8 * stored);
+    });
+
+    test("an edit is saved where the browser reports the full disk at the request", async () => {
+      // By the standard, a request that fails names the reason before its transaction does. It was lost, and the results kept the room.
+      const { workspace } = start({ recovery });
+      await workspace.projects.openFile(fileWith("Shared", 2));
+      await workspace.persistence.flush();
+      Object.assign(room, { left: 100, atRequest: true });
+      workspace.documents.renameProject("Edited");
+      await workspace.persistence.flush();
+      expect(await names()).toEqual(["Edited"]);
+    });
+
+    test("results stored late stay when the project is left, as another tab's version shows them", async () => {
+      // This tab had nothing to save but its look, so it took them for results that no saved project shows.
+      const file = fileWith("Shared", 2);
+      const size = await sizeOf(file);
+      room.left = size.setup * 1.1 + size.results * 0.7;
+      const { workspace } = start({ recovery });
+      await workspace.projects.openFile(file);
+      await workspace.persistence.flush();
+      const { workspace: second } = start({ opened: await createProjectStorage().openLast(), recovery });
+      room.left = Infinity;
+      second.documents.renameProject("Edited there");
+      await second.persistence.flush();
+      workspace.selection.goToStep("mesh");
+      expect(await workspace.persistence.unsavedWork()).toBeNull();
+      expect(disk.used(RESULTS)).toBeGreaterThan(0.99 * size.results);
+      await workspace.persistence.leaveProject();
+      expect(disk.used(RESULTS)).toBeGreaterThan(0.99 * size.results);
     });
 
     describe("results that wait for their project", () => {

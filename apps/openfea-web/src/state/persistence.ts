@@ -127,37 +127,43 @@ export function createPersistence(runtime: WorkspaceRuntime, storage: ProjectSto
    * the store for it, but never in room that the project itself needs.
    */
   async function saveProject(target: OpenSlot, state: WorkspaceState, attempt: () => Promise<SaveOutcome>): Promise<SaveOutcome> {
+    let failure: unknown;
     try {
       return await attempt();
     } catch (error) {
-      if (!isStorageFull(error)) {
-        await storeFileResults(target, state).catch(() => undefined);
-        throw error;
-      }
-      const listed = new Set([...target.storedResults].flatMap(([key, storedTime]) => (storedTime === LISTED ? key : [])));
-      if (!await makeRoom(target, state)) throw error;
+      failure = error;
+    }
+    if (!isStorageFull(failure)) {
+      await storeFileResults(target, state).catch(() => undefined);
+      throw failure;
+    }
+    const listed = new Set([...target.storedResults].flatMap(([key, storedTime]) => (storedTime === LISTED ? key : [])));
+    // One at a time: while a setup is replaced, the old and the new one both take room, so this can happen at every save.
+    for (const key of await resultsThatCanGo(target, state)) {
+      await deleteLocalRunResults([key]);
+      target.storedResults.delete(key);
       try {
         return await attempt();
-      } catch (stillFull) {
-        // The library has the project as it was before, and lists these results with it.
-        const results = Object.fromEntries(Object.entries(state.results).filter(([, { storedAs }]) => storedAs && listed.has(storedAs)));
-        await storeFileResults(target, { ...state, results }).catch(() => undefined);
-        for (const key of listed) if (target.storedResults.has(key)) target.storedResults.set(key, LISTED);
-        throw stillFull;
+      } catch (error) {
+        failure = error;
       }
+      if (!isStorageFull(failure)) break;
     }
+    // The library has the project as it was before, and lists these results with it.
+    const results = Object.fromEntries(Object.entries(state.results).filter(([, { storedAs }]) => storedAs && listed.has(storedAs)));
+    await storeFileResults(target, { ...state, results }).catch(() => undefined);
+    for (const key of listed) if (target.storedResults.has(key)) target.storedResults.set(key, LISTED);
+    throw failure;
   }
 
-  /** Removes stored results of a file that are in memory too. They are stored again after the project, as far as they fit. */
-  async function makeRoom(target: OpenSlot, { results }: WorkspaceState): Promise<boolean> {
-    const shownElsewhere = new Set((await shelf.list()).filter(({ id }) => id !== target.slot.id).flatMap(({ resultKeys }) => resultKeys));
-    const removed = Object.values(results).flatMap(({ storedAs, data }) => {
-      const canGo = storedAs && data && target.storedResults.has(storedAs) && resultsCameWithFile({ storedAs }) && !shownElsewhere.has(storedAs);
+  /** Stored results of a file that are in memory too, the last study's first. They are stored again after the project, as far as they fit. */
+  async function resultsThatCanGo({ slot, storedResults }: OpenSlot, { results }: WorkspaceState): Promise<string[]> {
+    // A version of this project that another tab saved counts as another project.
+    const shownElsewhere = new Set((await shelf.list()).filter(({ id, revision }) => id !== slot.id || revision !== slot.revision).flatMap(({ resultKeys }) => resultKeys));
+    return Object.values(results).flatMap(({ storedAs, data }) => {
+      const canGo = storedAs && data && storedResults.has(storedAs) && resultsCameWithFile({ storedAs }) && !shownElsewhere.has(storedAs);
       return canGo ? storedAs : [];
-    });
-    await deleteLocalRunResults(removed);
-    for (const key of removed) target.storedResults.delete(key);
-    return removed.length > 0;
+    }).reverse();
   }
 
   /** Results that came with a file have no run behind them that stored them. Returns whether any were left to store. */
@@ -239,8 +245,10 @@ export function createPersistence(runtime: WorkspaceRuntime, storage: ProjectSto
         queue = queue.then(() => removeUntouched(target.slot)).catch(() => undefined);
       } else {
         void flush();
-        // If that fails, the project cannot be opened again, and results that wait for it only take room.
-        queue = queue.then(() => deleteLocalRunResults([...target.storedResults].flatMap(([storedAs, storedTime]) => (storedTime !== LISTED && resultsCameWithFile({ storedAs }) ? storedAs : [])))).catch(() => undefined);
+        queue = queue.then(async () => {
+          // A project the library never got cannot be opened again, and results that wait for it only take room.
+          if (target.slot.revision === 0) await deleteLocalRunResults([...target.storedResults].flatMap(([storedAs, storedTime]) => (storedTime !== LISTED && resultsCameWithFile({ storedAs }) ? storedAs : [])));
+        }).catch(() => undefined);
       }
       open = null;
       return queue;

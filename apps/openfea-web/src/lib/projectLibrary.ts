@@ -192,7 +192,7 @@ function requestResult<Result>(request: IDBRequest<Result>): Promise<Result> {
 
 function settleTransaction(transaction: IDBTransaction, resolve: () => void, reject: (error: Error) => void): void {
   transaction.oncomplete = () => resolve();
-  transaction.onerror = () => reject(storageError(transaction.error, "write"));
+  // A request that fails aborts its transaction, which names the reason only then.
   transaction.onabort = () => reject(storageError(transaction.error, "write"));
 }
 
