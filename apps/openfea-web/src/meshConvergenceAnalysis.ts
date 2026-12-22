@@ -20,6 +20,12 @@ export interface ConvergenceAnalysis {
   extrapolated?: number;
   /** Distance of the fine value from the extrapolated one, relative to it. */
   estimatedError?: number;
+  /**
+   * The steps shrink faster than the element can converge, so the last one is
+   * small by luck. `extrapolated` and `estimatedError` then assume the best the
+   * element can do: good enough to hold a run against, too optimistic to state.
+   */
+  uneven?: true;
 }
 
 /**
@@ -64,7 +70,7 @@ function analyzeQuantity(
   values: number[]
 ): ConvergenceAnalysis {
   const base = { quantity, label, units };
-  const sizes = rungs.map((rung) => (rung.actualElementCount ?? 0) ** (-1 / 3));
+  const sizes = rungs.map(elementSize);
   const elementType = rungs[0]?.elementType;
   if (
     values.length !== 3
@@ -91,18 +97,22 @@ function analyzeQuantity(
     const stillClimbing = quantity === "peak_stress" && fine > medium && medium > coarse;
     return { ...measured, observedOrder: order, verdict: stillClimbing ? "singular_suspected" : "not_converged" };
   }
-  const extrapolated = richardsonExtrapolation(medium, fine, sizes[1]! / sizes[2]!, Math.min(order, orderLimit(quantity, elementType)));
+  const limit = orderLimit(quantity, elementType);
+  const extrapolated = richardsonExtrapolation(medium, fine, sizes[1]! / sizes[2]!, Math.min(order, limit));
   const estimatedError = extrapolated === 0 ? Number.POSITIVE_INFINITY : Math.abs(fine - extrapolated) / Math.abs(extrapolated);
   return {
     ...measured,
     observedOrder: order,
     extrapolated,
     estimatedError,
+    ...(order > limit + ORDER_SCATTER && coarse !== fine ? { uneven: true as const } : {}),
     verdict: estimatedError <= CONVERGED_WITHIN[quantity] || lastChange <= SETTLED_CHANGE ? "converged" : "not_converged"
   };
 }
 
 const MAXIMUM_FITTED_ORDER = 12;
+/** The order is shown with one decimal; less than that above the limit is not above it. */
+const ORDER_SCATTER = 0.1;
 
 /**
  * Solves (f1 - f2) / (f2 - f3) = (h1^p - h2^p) / (h2^p - h3^p) for p, the general
@@ -140,6 +150,11 @@ export function richardsonExtrapolation(medium: number, fine: number, refinement
   return fine + (fine - medium) / (refinementRatio ** order - 1);
 }
 
+/** The mesh-independent estimate, where the trend is steady enough to state one. */
+export function statedEstimate({ extrapolated, uneven }: ConvergenceAnalysis): number | undefined {
+  return uneven ? undefined : extrapolated;
+}
+
 /** What the extrapolated value is, for anywhere it is printed. */
 export const EXTRAPOLATION_NOTE =
   "Mesh-independent estimate: the value the three meshes are heading towards as elements shrink to zero size (Richardson extrapolation). It is an estimate from the trend, not a solved result.";
@@ -157,20 +172,66 @@ const VERDICT_PHRASE: Record<ConvergenceVerdict, string> = {
   inconclusive: "inconclusive"
 };
 
+export interface InconclusiveAdvice {
+  message: string;
+  remedy: "finer_mesh" | "convergence_check";
+}
+
+/**
+ * Why the meshes cannot be judged and what to do about it; null when they can.
+ * It is about the ladder, so it is said once and not for each quantity.
+ */
+export function inconclusiveAdvice({ rungs }: Pick<MeshConvergenceRecord, "rungs">): InconclusiveAdvice | null {
+  const unsolved = rungs.find((rung) => rung.status !== "complete");
+  if (unsolved) {
+    const message = unsolved.status === "skipped"
+      ? `The ${unsolved.requestedPreset} mesh is too large to solve in the browser. Simplify the part and check again.`
+      : `The ${unsolved.requestedPreset} mesh did not solve, for the reason listed with it. Correct that and check again.`;
+    return { message, remedy: "convergence_check" };
+  }
+  if (rungs.some((rung) => rung.elementType !== rungs[0]?.elementType)) {
+    return { message: "The meshes were solved with different element types, so they cannot be compared. Check again.", remedy: "convergence_check" };
+  }
+  const step = rungs.findIndex((rung, index) => index > 0 && !(refinementRatio(rungs[index - 1]!, rung) >= MINIMUM_REFINEMENT_RATIO));
+  if (step < 0) return null;
+  const [coarser, finer] = [rungs[step - 1]!, rungs[step]!];
+  return {
+    message: `The ${finer.requestedPreset} mesh is hardly finer than the ${coarser.requestedPreset} one (${elementCount(finer)} against ${elementCount(coarser)} elements), so a trend cannot be told from scatter. Small details such as engraved text usually cause this, because they need small elements at every preset. Remove details that carry no load and check again, or run the study with smaller elements and compare the results.`,
+    remedy: "finer_mesh"
+  };
+}
+
+function refinementRatio(coarser: MeshConvergenceRung, finer: MeshConvergenceRung): number {
+  return elementSize(coarser) / elementSize(finer);
+}
+
+function elementSize(rung: MeshConvergenceRung): number {
+  return (rung.actualElementCount ?? 0) ** (-1 / 3);
+}
+
+function elementCount(rung: MeshConvergenceRung): string {
+  return (rung.actualElementCount ?? 0).toLocaleString();
+}
+
 /** One or two plain sentences on what the ladder showed for a quantity. */
 export function describeConvergence(
   analysis: ConvergenceAnalysis,
   unitSystem: UnitSystem,
   peakStressSite?: MeshConvergenceRung["peakStressSite"]
 ): string {
-  const { label, verdict, lastChange, extrapolated, estimatedError } = analysis;
-  const estimate = extrapolated !== undefined ? formatConvergenceValue(analysis, extrapolated, unitSystem) : null;
+  const { label, verdict, lastChange, estimatedError, uneven } = analysis;
+  const stated = statedEstimate(analysis);
+  const estimate = stated !== undefined ? formatConvergenceValue(analysis, stated, unitSystem) : null;
   switch (verdict) {
     case "inconclusive":
-      return `${label} cannot be judged: it needs three completed meshes of the same element type, each clearly finer than the last.`;
+      // The last change is only taken between meshes that can be compared.
+      return lastChange !== undefined
+        ? `${label} cannot be judged: it is zero on the fine mesh but not on a coarser one.`
+        : `${label} cannot be judged: it needs three completed meshes of the same element type, each clearly finer than the last.`;
     case "converged":
-      return estimate && estimatedError !== undefined
-        ? `${label} is mesh independent to ${estimatedError < 0.001 ? "" : "about "}${formatPercent(estimatedError)}. It is heading to ${estimate}.`
+      if (estimate && estimatedError !== undefined) return `${label} is mesh independent to ${estimatedError < 0.001 ? "" : "about "}${formatPercent(estimatedError)}. It is heading to ${estimate}.`;
+      return uneven
+        ? `${label} passes this check: the last step changed it by ${formatPercent(lastChange ?? 0)}. The steps shrink too unevenly to say how close it is to the value on an infinitely fine mesh.`
         : `${label} is mesh independent: the last step changed it by ${formatPercent(lastChange ?? 0)}.`;
     case "not_converged":
       return estimate && estimatedError !== undefined

@@ -707,6 +707,7 @@ describe("buildReportData", () => {
     const capped = report({ project: withRecord({ ...record, rungs: [rungs[0]!, { requestedPreset: "medium", status: "skipped", skipReason: "150k DOF ceiling" }, rungs[2]!] }) }).meshConvergence!;
     expect(capped.rows[1]).toEqual(["Medium", "--", "--", "--", "--", "Skipped: 150k DOF ceiling"]);
     expect(capped.footnote).toMatch(/^Inconclusive\./);
+    expect(capped.footnote).toContain("The medium mesh is too large to solve in the browser. Simplify the part and check again.");
     expect(report({ project: withRecord({ ...record, studyId: "another-study" }) }).meshConvergence).toBeNull();
 
     // A combination or an envelope never borrows the numbers of one of its cases.

@@ -36,11 +36,11 @@ export function useOpenEdit<Form extends HTMLElement = HTMLElement>(edit: OpenEd
 
 /**
  * The form for something new is in use from the first field changed until
- * `entries` changes, which is when it was added. A run goes on without what
- * it `adds`, and says so.
+ * `entries` changes, which is when it was added, and while it holds a `placed`
+ * pick that was not added. A run goes on without what it `adds`, and says so.
  */
-export function useNewEntryEdit(entries: unknown, adds?: NewEntry): { onChange: () => void } {
+export function useNewEntryEdit(entries: unknown, adds?: NewEntry, placed = false): { onChange: () => void } {
   const [changedAt, setChangedAt] = useState<{ entries: unknown } | null>(null);
-  useOpenEdit(changedAt && Object.is(changedAt.entries, entries) ? { adds } : null);
+  useOpenEdit(placed || (changedAt && Object.is(changedAt.entries, entries)) ? { adds } : null);
   return { onChange: () => setChangedAt({ entries }) };
 }

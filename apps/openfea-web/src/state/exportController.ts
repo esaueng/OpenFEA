@@ -255,9 +255,13 @@ export function createExportController(runtime: WorkspaceRuntime, services: Expo
   async function captureFigures(shown: ShownResult): Promise<ResultViewCaptures> {
     const { study, displayModel, data } = shown;
     const setViewer = (patch: Partial<WorkspaceState["viewer"]>) => store.update((state) => patchSlice(state, "viewer", patch));
-    store.update((state) => patchSlice(state, "exports", { capturing: true }));
+    // Set in its turn: a PNG export still ahead in the queue shows the view as the user has it, section cut included.
+    const inReportView = <T>(photograph: () => Promise<T>) => captureQueue.enqueue(() => {
+      store.update((state) => patchSlice(state, "exports", { capturing: true }));
+      return photograph();
+    });
     try {
-      return await captureQueue.enqueue(() => services.captureResultViews({
+      return await inReportView(() => services.captureResultViews({
         getViewMode: () => store.getState().viewer.viewMode,
         getResultMode: () => store.getState().viewer.resultMode,
         setResultMode: (resultMode) => setViewer({ resultMode }),

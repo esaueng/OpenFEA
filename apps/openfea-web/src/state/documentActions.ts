@@ -124,23 +124,30 @@ export function createDocumentActions(runtime: WorkspaceRuntime) {
       editStudy("Remove support", (study) => removeSupportFromStudy(study, supportId));
     },
 
-    addLoad(type: SupportedLoadType, value: number, selectionRef: string | undefined, direction: LoadDirectionLabel, metadata?: PayloadLoadMetadata): void {
+    /** Returns the id of the new load, if one was added. */
+    addLoad(type: SupportedLoadType, value: number, selectionRef: string | undefined, direction: LoadDirectionLabel, metadata?: PayloadLoadMetadata): string | undefined {
+      let addedId: string | undefined;
       editStudy(
         "Add load",
-        (study, state) => state.document.displayModel && addLoadToStudy(study, {
-          type,
-          value,
-          selectionRef,
-          direction,
-          metadata,
-          boundNamedSelectionId: state.selection.namedSelectionId,
-          selectedFace: runtime.select.selectedFace(state),
-          selectedLoadPoint: state.selection.loadPoint,
-          selectedPayloadObject: state.selection.payloadObject,
-          displayModel: state.document.displayModel
-        }),
+        (study, state) => {
+          const added = state.document.displayModel && addLoadToStudy(study, {
+            type,
+            value,
+            selectionRef,
+            direction,
+            metadata,
+            boundNamedSelectionId: state.selection.namedSelectionId,
+            selectedFace: runtime.select.selectedFace(state),
+            selectedLoadPoint: state.selection.loadPoint,
+            selectedPayloadObject: state.selection.payloadObject,
+            displayModel: state.document.displayModel
+          });
+          addedId = added?.study.loads.at(-1)?.id;
+          return added;
+        },
         (state) => patchSlice(state, "selection", { loadPoint: null, ...(type === "gravity" ? { payloadObject: null } : {}) })
       );
+      return addedId;
     },
 
     updateLoad(load: Load, targetFace?: DisplayFace): void {

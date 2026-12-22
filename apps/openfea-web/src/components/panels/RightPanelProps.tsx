@@ -164,7 +164,8 @@ export interface RightPanelProps {
   onDraftSupportTemperatureChange?: (value: number) => void;
   onDraftLoadDirectionChange: (direction: LoadDirectionLabel) => void;
   onDraftPayloadPreviewChange?: (preview: { value: number; metadata: PayloadLoadMetadata } | null) => void;
-  onAddLoad: (type: SupportedLoadType, value: number, selectionRef: string | undefined, direction: LoadDirectionLabel, payloadMetadata?: PayloadLoadMetadata) => void;
+  /** Returns the id of the new load, if one was added. */
+  onAddLoad: (type: SupportedLoadType, value: number, selectionRef: string | undefined, direction: LoadDirectionLabel, payloadMetadata?: PayloadLoadMetadata) => string | undefined;
   /** `targetFace` moves the load to a newly picked face (2026-09 review D3). */
   onUpdateLoad: (load: Load, targetFace?: DisplayFace) => void;
   onPreviewLoadEdit: (load: Load | null) => void;

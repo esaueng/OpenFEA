@@ -114,6 +114,25 @@ describe("exports", () => {
 });
 
 describe("the report", () => {
+  test("waits with its own view until a PNG asked for before it is taken", async () => {
+    const { store, exports, services } = await workspace();
+    const takenWhileCapturing: boolean[] = [];
+    let release = () => {};
+    exports.registerViewerCapture(async () => {
+      await new Promise<void>((resolve) => { release = resolve; });
+      takenWhileCapturing.push(store.getState().exports.capturing);
+      return PNG;
+    });
+    const png = exports.exportPng();
+    const report = exports.generateReport();
+    await vi.waitFor(() => expect(services.prepareBlobSaveToDisk).toHaveBeenCalledTimes(2));
+    await settled();
+    release();
+    await Promise.all([png, report]);
+    expect(takenWhileCapturing).toEqual([false]);
+    expect(services.captureResultViews).toHaveBeenCalledOnce();
+  });
+
   test("photographs the current results when it is made, not before", async () => {
     const { store, exports, services, saved } = await workspace();
     const stop = exports.start();

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { MeshConvergenceRung } from "@openfea/schema";
-import { analyzeConvergence, convergenceHeadline, describeConvergence, observedOrder, richardsonExtrapolation } from "./meshConvergenceAnalysis";
+import { analyzeConvergence, convergenceHeadline, describeConvergence, inconclusiveAdvice, observedOrder, richardsonExtrapolation, statedEstimate } from "./meshConvergenceAnalysis";
 
 const ELEMENTS = [360, 1242, 2880] as const;
 const SIZES = ELEMENTS.map((count) => count ** (-1 / 3)) as [number, number, number];
@@ -67,6 +67,24 @@ describe("mesh convergence analysis", () => {
     expect(linear.estimatedError!).toBeGreaterThan(1e5 * SIZES[2] ** 8);
   });
 
+  test("states no estimate when the steps shrink faster than the element can converge", () => {
+    // A drilled plate: the ultra mesh of 15,226 elements gave 0.03999 mm, 0.3% above the fine one.
+    const solved = [[1128, 0.0395, 74.64], [2215, 0.0398, 78.92], [5301, 0.03986, 81.65]] as const;
+    const plate = { rungs: ladder(() => 1, () => 1).rungs.map((rung, index) => ({ ...rung, actualElementCount: solved[index]![0], maxDisplacement: solved[index]![1], rawElementPeakVonMises: solved[index]![2] })) };
+    const { displacement, peak_stress: stress } = analyzeConvergence(plate);
+    expect(displacement.observedOrder!).toBeGreaterThan(7);
+    expect(displacement.verdict).toBe("converged");
+    expect(statedEstimate(displacement)).toBeUndefined();
+    expect(describeConvergence(displacement, "SI")).toBe("Max displacement passes this check: the last step changed it by 0.2%. The steps shrink too unevenly to say how close it is to the value on an infinitely fine mesh.");
+    expect(stress).toMatchObject({ verdict: "converged", uneven: true });
+    expect(describeConvergence(stress, "SI")).toMatch(/^Peak von Mises stress passes this check: the last step changed it by 3\.3%\./);
+    // An order at the limit but for rounding is steady.
+    const atLimit = analyzeConvergence(ladder((h) => 1 - 0.5 * h ** 2, () => 10, { elementType: "Tet4" }));
+    expect(statedEstimate(atLimit.displacement)).toBeCloseTo(1, 6);
+    // Three equal values have no steps to be uneven.
+    expect(statedEstimate(atLimit.peak_stress)).toBe(10);
+  });
+
   test("calls a stress that keeps climbing singular, and says where", () => {
     const { displacement, peak_stress: stress } = analyzeConvergence(ladder((h) => 1 - 0.2 * h ** 2, (h) => 12 * h ** -0.45));
     expect(displacement.verdict).toBe("converged");
@@ -91,6 +109,34 @@ describe("mesh convergence analysis", () => {
     expect(analyzeConvergence(mixed).displacement.verdict).toBe("inconclusive");
     const barely = { rungs: good.rungs.map((rung, index) => ({ ...rung, actualElementCount: 1000 + index * 50 })) };
     expect(analyzeConvergence(barely).displacement.verdict).toBe("inconclusive");
+
+    expect(inconclusiveAdvice(good)).toBeNull();
+    expect(inconclusiveAdvice(skipped)).toEqual({ message: "The fine mesh is too large to solve in the browser. Simplify the part and check again.", remedy: "convergence_check" });
+    expect(inconclusiveAdvice(mixed)?.message).toContain("different element types");
+  });
+
+  test("does not blame the meshes for a value that falls to zero", () => {
+    const { displacement } = analyzeConvergence(ladder((h) => (h === SIZES[2] ? 0 : h), () => 10));
+    expect(displacement.verdict).toBe("inconclusive");
+    expect(describeConvergence(displacement, "SI")).toBe("Max displacement cannot be judged: it is zero on the fine mesh but not on a coarser one.");
+  });
+
+  test("blames the meshes when they cannot be compared, also for a value that is zero", () => {
+    const mixed = ladder((h) => h, () => 0).rungs.map((rung, index) => ({ ...rung, elementType: index ? "Tet10" as const : "Tet4" as const }));
+    const { peak_stress: stress } = analyzeConvergence({ rungs: mixed });
+    expect(stress.verdict).toBe("inconclusive");
+    expect(describeConvergence(stress, "SI")).toBe("Peak von Mises stress cannot be judged: it needs three completed meshes of the same element type, each clearly finer than the last.");
+  });
+
+  test("says which meshes are too alike, why, and what to do", () => {
+    // A part with engraved text: the small letters set the element count of the quick presets.
+    const counts = [8104, 10_543, 17_137];
+    const engraved = { rungs: ladder(() => 1, () => 10).rungs.map((rung, index) => ({ ...rung, actualElementCount: counts[index] })) };
+    expect(convergenceHeadline(engraved)).toBe("Inconclusive");
+    const advice = inconclusiveAdvice(engraved)!;
+    expect(advice.message).toMatch(/^The medium mesh is hardly finer than the coarse one \(10,543 against 8,104 elements\)/);
+    expect(advice.message).toContain("Remove details that carry no load and check again, or run the study with smaller elements and compare the results.");
+    expect(advice.remedy).toBe("finer_mesh");
   });
 
   test("reads a record from before peak displacement was tracked as a probe study", () => {
