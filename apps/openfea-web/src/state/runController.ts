@@ -4,6 +4,7 @@ import { durationBucket, isAnalyticsEnabled, trackDetail, trackUsage } from "../
 import type { RunSubscription } from "../lib/api";
 import type { LocalResultBundle } from "../projectFile";
 import { hasDynamicPlaybackFrames, resultModesForSummary } from "../resultFields";
+import { createRunRecord, withRunRecord } from "../runHistory";
 import { resolveSolverBackend } from "@openfea/core-adapter";
 import { openStep } from "./navigation";
 import { amendProject, replaceStudy, studyById } from "./projectDocument";
@@ -237,7 +238,9 @@ function completeRun(state: WorkspaceState, { runId, inputs, bundle, elapsedMs }
     currentSignature: runInputsSignature(project, study, displayModel),
     elapsedMs
   });
-  const finished: WorkspaceState = { ...state, results, run: IDLE_RUN };
+  const record = createRunRecord({ runId, project: inputs.project, study: inputs.study, displayModel: inputs.displayModel, bundle });
+  const document = record ? { ...state.document, project: withRunRecord(project, record) } : state.document;
+  const finished: WorkspaceState = { ...state, document, results, run: IDLE_RUN };
   if (study.id !== activeStudyId) return withMessage(finished, `Results for ${study.name} are ready.`);
   const data = results[study.id]?.data ?? null;
   return openStep({

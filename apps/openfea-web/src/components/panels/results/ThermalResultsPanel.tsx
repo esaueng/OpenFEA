@@ -5,11 +5,13 @@ import { boundaryHeatReadout } from "../../../resultHeadlineLabels";
 import { solverMethodLabel } from "../../../resultProvenance";
 import { assessResultQuality } from "../../../resultQuality";
 import { formatResultMetric, solverMethodForResult } from "../../../unitDisplay";
-import { Headline, Info, Panel, SectionTitle } from "../PanelChrome";
+import { Collapsible, Headline, Info, Panel, SectionTitle } from "../PanelChrome";
 import { ResultQualityCard } from "../ResultQualityCard";
 import type { RightPanelProps } from "../RightPanelProps";
+import { ElementEdgesToggle } from "./ModelDisplayControls";
 import { ResultExportMenu, resultExportMenuItems } from "./ResultExportMenu";
 import { PartialConvergenceWarnings, REPORT_CAPTURE_BUSY_TITLE, ResultActionsSlot, ResultAnswer, ResultTierBadge, resultSourceLabelForPanel } from "./ResultPanelParts";
+import { RunHistory } from "./RunHistory";
 
 export function ThermalResultsPanelContent({
   footerSlot,
@@ -19,7 +21,9 @@ export function ThermalResultsPanelContent({
   resultMode,
   resultControlsBusy = false,
   resultsOutdated = false,
+  showElementEdges,
   onResultModeChange,
+  onShowElementEdgesChange,
   onGenerateReport,
   onExportResultPng,
   onExportResultHtml,
@@ -55,19 +59,24 @@ export function ThermalResultsPanelContent({
         <button type="button" className={resultMode === "temperature" ? "active" : ""} aria-pressed={resultMode === "temperature"} disabled={resultControlsBusy} onClick={() => onResultModeChange("temperature")}>Temperature</button>
         <button type="button" className={resultMode === "heat_flux" ? "active" : ""} aria-pressed={resultMode === "heat_flux"} disabled={resultControlsBusy} onClick={() => onResultModeChange("heat_flux")}>Heat flux</button>
       </div>
-      {project.unitSystem === "US" && (
-        <p className="muted">Heat rates are shown in W.</p>
-      )}
-      <div className="summary-box">
-        <Info label="Heat balance error" value={formatPercent(resultSummary.energyBalanceRelativeError)} />
-      </div>
+      <ElementEdgesToggle showElementEdges={showElementEdges} onShowElementEdgesChange={onShowElementEdgesChange} />
+      <SectionTitle>Heat balance</SectionTitle>
       <div className="summary-box">
         <Info label="Applied surface heat" value={formatResultMetric(resultSummary.appliedHeat, "W")} />
         <Info label="Generated heat" value={formatResultMetric(resultSummary.generatedHeat, "W")} />
         <Info label={boundaryHeat.label} value={formatResultMetric(boundaryHeat.value, "W")} />
-        <Info label="Solver method" value={solverMethodLabel(solverMethodForResult(resultSummary, study))} />
-        <Info label="Result source" value={resultSourceLabelForPanel(resultSummary)} />
+        <Info label="Heat balance error" value={formatPercent(resultSummary.energyBalanceRelativeError)} />
       </div>
+      {project.unitSystem === "US" && (
+        <p className="muted">Heat rates are shown in W.</p>
+      )}
+      <RunHistory key={study.id} project={project} study={study} />
+      <Collapsible title="Run details" subtitle={solverMethodLabel(solverMethodForResult(resultSummary, study))}>
+        <div className="summary-box">
+          <Info label="Solver method" value={solverMethodLabel(solverMethodForResult(resultSummary, study))} />
+          <Info label="Result source" value={resultSourceLabelForPanel(resultSummary)} />
+        </div>
+      </Collapsible>
       <ResultActionsSlot slot={footerSlot}>
       <div className="result-actions">
         {onGenerateReport && (

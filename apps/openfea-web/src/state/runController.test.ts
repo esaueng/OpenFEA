@@ -2,7 +2,7 @@ import { describe, expect, test, vi } from "vitest";
 import { createDocumentActions } from "./documentActions";
 import { EDITED_DURING_RUN_REASON } from "./resultSession";
 import { createRunController, messageWithEta, truncationMessageForDiagnostics } from "./runController";
-import { activeStudyOf, dynamicResults, fakeSolver, logOf, runEvent, runtimeFor, sampleWorkspace, sessionFor, staticResults, withGeneratedMesh } from "./testSupport";
+import { activeStudyOf, computedResults, dynamicResults, fakeSolver, logOf, runEvent, runtimeFor, sampleWorkspace, sessionFor, staticResults, withGeneratedMesh } from "./testSupport";
 import { patchSlice } from "./workspaceState";
 
 async function workspace({ type, results }: { type?: Parameters<typeof sampleWorkspace>[0]; results?: Parameters<typeof fakeSolver>[0] } = {}) {
@@ -120,6 +120,56 @@ describe("the results a study had before", () => {
     expect(solver.cancelled).toEqual(["run-local-1"]);
     expect(solver.isListening()).toBe(false);
     expect(store.getState().run.active).toBeNull();
+  });
+});
+
+describe("the run history", () => {
+  const solved = async () => {
+    const context = await workspace({ results: (runId, call) => computedResults(runId, call === 1 ? 100 : 60) });
+    const run = async () => {
+      await context.runs.start();
+      await context.solver.emit({ type: "complete" });
+    };
+    const history = () => context.store.getState().document.project?.runHistory ?? [];
+    return { ...context, run, history };
+  };
+
+  test("records each finished run without an undo step", async () => {
+    const { store, run, history, select, documents } = await solved();
+    await run();
+    documents.assignMaterial("mat-steel");
+    await run();
+    expect(history().map((record) => [record.runId, record.figures[0]!.value])).toEqual([["run-local-1", 100], ["run-local-2", 60]]);
+    expect(store.getState().document.undo).toHaveLength(1);
+    expect(sessionFor({ store })?.outdatedBy).toBeNull();
+    expect(select.resultsOutdatedBy(store.getState())).toBeNull();
+  });
+
+  test("describes the setup that was solved, not the one edited meanwhile", async () => {
+    const { store, runs, solver, history, documents } = await solved();
+    await runs.start();
+    solver.calls[0]!.options?.onStudyMeshed?.(withGeneratedMesh(solver.calls[0]!.study, 9999));
+    documents.updateLoad({ ...activeStudyOf({ store }).loads[0]!, parameters: { ...activeStudyOf({ store }).loads[0]!.parameters, value: 5000 } });
+    await solver.emit({ type: "complete" });
+    expect(history()[0]!.setup.find((item) => item.label === "L1")!.parts[0]).toBe("Force 500 N");
+  });
+
+  test("stays when the edit before a run is undone, and when that is redone", async () => {
+    const { run, history, documents } = await solved();
+    await run();
+    documents.assignMaterial("mat-steel");
+    await run();
+    documents.undo();
+    expect(history()).toHaveLength(2);
+    documents.redo();
+    expect(history().map((record) => record.runId)).toEqual(["run-local-1", "run-local-2"]);
+  });
+
+  test("a stopped run leaves none", async () => {
+    const { runs, history } = await solved();
+    await runs.start();
+    await runs.stop();
+    expect(history()).toEqual([]);
   });
 });
 

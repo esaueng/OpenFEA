@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { ChevronDown, Eye, Grid3x3, Maximize2, RotateCcw, Ruler, ScanLine, X } from "lucide-react";
 import type { ProjectionMode, SectionPlaneState } from "../workspaceViewTypes";
+import "../styles/results.css";
 
 export type CameraView = "x" | "y" | "z" | "iso";
 

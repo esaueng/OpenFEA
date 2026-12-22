@@ -83,18 +83,22 @@ export function renameStudyInDocument(document: DocumentState, studyId: string, 
   return commitProject(document, { label: "Rename study" }, withStudies(project, project.studies.map((item) => item.id === studyId ? { ...item, name: nextName } : item), now));
 }
 
-/** Removes a study and its convergence records. The study next to it becomes active. */
+/** Removes a study and the records of its runs. The study next to it becomes active. */
 export function deleteStudyFromDocument(document: DocumentState, studyId: string, now = new Date().toISOString()): DocumentState {
   const { project } = document;
   const index = project?.studies.findIndex((item) => item.id === studyId) ?? -1;
   if (!project || index < 0) return document;
   const studies = project.studies.filter((item) => item.id !== studyId);
   const neighbour = studies[Math.min(index, studies.length - 1)]?.id ?? null;
-  const convergenceRecords = project.convergenceRecords?.filter((record) => record.studyId !== studyId);
+  const ofOtherStudies = (record: { studyId: string }) => record.studyId !== studyId;
   return commitProject(
     document,
     { label: "Delete study" },
-    { ...withStudies(project, studies, now), ...(convergenceRecords ? { convergenceRecords } : {}) },
+    {
+      ...withStudies(project, studies, now),
+      ...(project.convergenceRecords ? { convergenceRecords: project.convergenceRecords.filter(ofOtherStudies) } : {}),
+      ...(project.runHistory ? { runHistory: project.runHistory.filter(ofOtherStudies) } : {})
+    },
     document.activeStudyId === studyId ? neighbour : document.activeStudyId
   );
 }

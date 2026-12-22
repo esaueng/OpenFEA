@@ -3,6 +3,7 @@
 import { useEffect, useLayoutEffect } from "react";
 
 import type { Constraint, CustomMaterial, DisplayFace, DisplayModel, DynamicSolverSettings, Load, LoadCase, LoadCombination, MeshConnection, MeshLocalSize, MeshQuality, ModalSolverSettings, Project, ResultField, ResultSummary, RunTimingEstimate, RunVariantRef, SafetyFactorBasis, Study, SupportedLoadType, SupportedStudyType } from "@openfea/schema";
+import type { DeformationScaleMode } from "../../resultDeformation";
 import type { ResolvedSafetyFactorBasis } from "../../safetyFactorBasis";
 
 import type { ModelBody } from "../../modelBodies";
@@ -25,7 +26,6 @@ import { type ResolvedResultColorScale, type ResultColorScaleSetting } from "../
 export const useIsomorphicLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
 export const DEFAULT_DYNAMIC_OUTPUT_INTERVAL_SECONDS = 0.005;
 export const MIN_DYNAMIC_OUTPUT_INTERVAL_SECONDS = 0.001;
-export const STRESS_EXAGGERATION_COMMIT_DELAY_MS = 120;
 export const DYNAMIC_LOAD_PROFILE_OPTIONS: Array<{ value: DynamicSolverSettings["loadProfile"]; label: string; helper: string }> = [
   { value: "ramp", label: "Ramp to full load", helper: "Ramp: load starts at 0 and reaches full value at end time." },
   { value: "step", label: "Step load", helper: "Step: full load is applied immediately." },
@@ -47,7 +47,12 @@ export interface RightPanelProps {
   showDeformed: boolean;
   showDimensions: boolean;
   sectionPlane?: SectionPlaneState;
+  /** Amplitude of a drawn mode shape. */
   stressExaggeration: number;
+  deformationScaleMode?: DeformationScaleMode;
+  /** What the automatic scale enlarges the shape by, or null while no deformed shape is drawn. */
+  automaticDeformationFactor?: number | null;
+  showElementEdges?: boolean;
   resultSummary: ResultSummary | null;
   resultFields?: ResultField[];
   /** What the safety factor in `resultSummary`/`resultFields` divides by (plan 036 R3.4); yield when absent. */
@@ -128,6 +133,8 @@ export interface RightPanelProps {
   onToggleDimensions: () => void;
   onSectionPlaneChange?: (state: SectionPlaneState) => void;
   onStressExaggerationChange: (value: number) => void;
+  onDeformationScaleModeChange?: (mode: DeformationScaleMode) => void;
+  onShowElementEdgesChange?: (show: boolean) => void;
   /** `bodyId` scopes the assignment to one body of a multi-body model; omitted means the whole model. */
   onAssignMaterial: (materialId: string, parameters?: Record<string, unknown>, options?: { bodyId?: string }) => void;
   /** Solid bodies of a multi-body model; empty or one body keeps the single-material panel. */

@@ -1,6 +1,6 @@
 /* The Results panel of static, dynamic and frequency-response studies, and the choice of
    panel for the others. Each analysis has its own file in ./results. */
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
 import { AlertTriangle, ChevronLeft, ChevronRight, FileDown, Pause, Play, X } from "lucide-react";
 
 import { estimateAllowableLoadForSafetyFactor, isBucklingResultSummary, isModalResultSummary, isThermalResultSummary } from "@openfea/schema";
@@ -23,15 +23,17 @@ import {
 import { YIELD_SAFETY_FACTOR_BASIS, safetyFactorLimitPhrase, type ResolvedSafetyFactorBasis } from "../../safetyFactorBasis";
 
 import type { RightPanelProps } from "./RightPanelProps";
-import { STRESS_EXAGGERATION_COMMIT_DELAY_MS, stressComponentLabel } from "./RightPanelProps";
+import { stressComponentLabel } from "./RightPanelProps";
 import { Callout, Collapsible, Headline, HelpLabel, Info, Panel, SectionTitle, formatLoadCapacity, formatProbeReading, interpolatedFrameTimeSeconds, peakDisplacementFrame } from "./PanelChrome";
 import { ResultQualityCard } from "./ResultQualityCard";
 import { SafetyFactorBasisControl } from "./SafetyFactorBasisControl";
 import { FrequencyResponseChart } from "./results/FrequencyResponseChart";
 import { BucklingResultsPanelContent, ModalResultsPanelContent } from "./results/ModeShapeResultsPanels";
+import { DeformedShapeControls, ElementEdgesToggle } from "./results/ModelDisplayControls";
 import { NonlinearResultDetails } from "./results/NonlinearResultDetails";
 import { ResultExportMenu, resultExportMenuItems } from "./results/ResultExportMenu";
 import { AssessmentCard, PartialConvergenceWarnings, REPORT_CAPTURE_BUSY_TITLE, ResultActionsSlot, ResultAnswer, ResultTierBadge, rangeProgressPercent, resultSourceLabelForPanel } from "./results/ResultPanelParts";
+import { RunHistory } from "./results/RunHistory";
 import { ThermalResultsPanelContent } from "./results/ThermalResultsPanel";
 
 export function ResultsPanel(props: RightPanelProps) {
@@ -65,7 +67,9 @@ export function ResultsPanelContent({
   resultMode,
   stressComponent = "von_mises",
   showDeformed,
-  stressExaggeration,
+  deformationScaleMode,
+  automaticDeformationFactor,
+  showElementEdges,
   resultSummary,
   resultFields = [],
   resultColorScale,
@@ -93,7 +97,8 @@ export function ResultsPanelContent({
   onRemoveResultProbe,
   onClearResultProbes,
   onToggleDeformed,
-  onStressExaggerationChange,
+  onDeformationScaleModeChange,
+  onShowElementEdgesChange,
   onGenerateReport,
   onExportResultPng,
   onExportResultHtml,
@@ -110,11 +115,8 @@ export function ResultsPanelContent({
   dataExportError
 }: RightPanelProps & { resultSummary: StructuralResultSummary }) {
   const [targetSafetyFactor, setTargetSafetyFactor] = useState(1.5);
-  const [draftStressExaggeration, setDraftStressExaggeration] = useState(stressExaggeration);
   const [draftScaleMin, setDraftScaleMin] = useState(() => String(resultColorScaleControl?.displayMin ?? 0));
   const [draftScaleMax, setDraftScaleMax] = useState(() => String(resultColorScaleControl?.displayMax ?? 1));
-  const stressExaggerationCommitTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const committedStressExaggerationRef = useRef(stressExaggeration);
   // Callers re-base the summary and fields to the study's basis before they get here;
   // without one (older embeddings, tests) the solver's yield basis is what they hold.
   const safetyFactorBasis: ResolvedSafetyFactorBasis = safetyFactorBasisProp ?? YIELD_SAFETY_FACTOR_BASIS;
@@ -149,42 +151,9 @@ export function ResultsPanelContent({
   const resultModes = resultModesForSummary(resultSummary);
 
   useEffect(() => {
-    committedStressExaggerationRef.current = stressExaggeration;
-    setDraftStressExaggeration(stressExaggeration);
-  }, [stressExaggeration]);
-
-  useEffect(() => {
     setDraftScaleMin(String(resultColorScaleControl?.displayMin ?? 0));
     setDraftScaleMax(String(resultColorScaleControl?.displayMax ?? 1));
   }, [resultColorScaleControl?.displayMax, resultColorScaleControl?.displayMin, resultColorScaleControl?.units]);
-
-  useEffect(() => () => {
-    if (stressExaggerationCommitTimerRef.current) clearTimeout(stressExaggerationCommitTimerRef.current);
-  }, []);
-
-  function commitStressExaggeration(value: number) {
-    const nextValue = Number(value.toFixed(1));
-    if (stressExaggerationCommitTimerRef.current) {
-      clearTimeout(stressExaggerationCommitTimerRef.current);
-      stressExaggerationCommitTimerRef.current = null;
-    }
-    if (Math.abs(nextValue - committedStressExaggerationRef.current) < 0.001) return;
-    committedStressExaggerationRef.current = nextValue;
-    onStressExaggerationChange(nextValue);
-  }
-
-  function scheduleStressExaggerationCommit(value: number) {
-    if (stressExaggerationCommitTimerRef.current) clearTimeout(stressExaggerationCommitTimerRef.current);
-    stressExaggerationCommitTimerRef.current = setTimeout(() => {
-      commitStressExaggeration(value);
-    }, STRESS_EXAGGERATION_COMMIT_DELAY_MS);
-  }
-
-  function updateDraftStressExaggeration(value: number) {
-    const nextValue = Number(value.toFixed(1));
-    setDraftStressExaggeration(nextValue);
-    scheduleStressExaggerationCommit(nextValue);
-  }
 
   const parsedScaleMin = draftScaleMin.trim() ? Number(draftScaleMin) : Number.NaN;
   const parsedScaleMax = draftScaleMax.trim() ? Number(draftScaleMax) : Number.NaN;
@@ -239,6 +208,10 @@ export function ResultsPanelContent({
       {/* Where the numbers came from, one line under them. The full run details fold away
           below; preview, estimate and legacy results keep their warnings in view. */}
       <p className="result-provenance">{resultSourceLabelForPanel(resultSummary)} · {formatMeshSourceLabel(resultProvenance?.meshSource, displayModel)}</p>
+      {blockPreviewResults && <p className="panel-warning">{PREVIEW_GEOMETRY_WARNING}</p>}
+      {legacyResultWarning && <p className="panel-warning">{legacyResultWarning}</p>}
+      {reactionForceInvalid && <p className="panel-warning">{INVALID_REACTION_WARNING}</p>}
+      {unitMissingDiagnostic && <p className="panel-warning">{unitMissingDiagnostic}</p>}
       {resultSummary.frequencyResponse?.warning && <p className="panel-warning" role="status"><AlertTriangle size={16} />{resultSummary.frequencyResponse.warning}</p>}
       {resultSummary.frequencyResponse && (
         <>
@@ -247,7 +220,15 @@ export function ResultsPanelContent({
           <p className="panel-copy">{`The model shows the amplitudes at ${formatResultMetric(resultSummary.frequencyResponse.peakFrequencyHz, "Hz")}, where the part moves most. Stress from steady loads, and fatigue, are not included.`}</p>
         </>
       )}
-      {resultSummary.nonlinear && <NonlinearResultDetails nonlinear={resultSummary.nonlinear} unitSystem={project.unitSystem} surfaceName={(surface) => contactSurfaceName(study, surface)} />}
+      <SectionTitle helpId="resultMode">Show on model</SectionTitle>
+      <div className="segmented result-mode" role="group" aria-label="Result mode" aria-busy={resultControlsBusy || undefined} title={resultControlsBusy ? REPORT_CAPTURE_BUSY_TITLE : undefined}>
+        {resultModes.map((mode) => (
+          <button key={mode} type="button" className={resultMode === mode ? "active" : ""} aria-pressed={resultMode === mode} disabled={resultControlsBusy} onClick={() => onResultModeChange(mode)}>{RESULT_FIELDS[mode].label}</button>
+        ))}
+      </div>
+      <p className="panel-copy">{resultModeExplanation(resultMode, safetyFactorBasis)}</p>
+      <DeformedShapeControls showDeformed={showDeformed} disabled={blockPreviewResults} deformationScaleMode={deformationScaleMode} automaticDeformationFactor={automaticDeformationFactor} onToggleDeformed={onToggleDeformed} onDeformationScaleModeChange={onDeformationScaleModeChange} />
+      <ElementEdgesToggle showElementEdges={showElementEdges} onShowElementEdgesChange={onShowElementEdgesChange} />
       {hasPlayback && (
         <div className="dynamic-playback">
           <SectionTitle helpId="resultFrame">Frame</SectionTitle>
@@ -314,17 +295,6 @@ export function ResultsPanelContent({
           <Info label="Peak displacement" value={peakDisplacement ? `${formatDisplayNumber(peakDisplacement.value)} ${peakDisplacement.units} at ${peakDisplacement.timeSeconds.toFixed(4)} s` : "Unavailable"} />
         </div>
       )}
-      <SectionTitle helpId="resultMode">Show on model</SectionTitle>
-      <div className="segmented result-mode" role="group" aria-label="Result mode" aria-busy={resultControlsBusy || undefined} title={resultControlsBusy ? REPORT_CAPTURE_BUSY_TITLE : undefined}>
-        {resultModes.map((mode) => (
-          <button key={mode} type="button" className={resultMode === mode ? "active" : ""} aria-pressed={resultMode === mode} disabled={resultControlsBusy} onClick={() => onResultModeChange(mode)}>{RESULT_FIELDS[mode].label}</button>
-        ))}
-      </div>
-      <p className="panel-copy">{resultModeExplanation(resultMode, safetyFactorBasis)}</p>
-      {blockPreviewResults && <p className="panel-warning">{PREVIEW_GEOMETRY_WARNING}</p>}
-      {legacyResultWarning && <p className="panel-warning">{legacyResultWarning}</p>}
-      {reactionForceInvalid && <p className="panel-warning">{INVALID_REACTION_WARNING}</p>}
-      {unitMissingDiagnostic && <p className="panel-warning">{unitMissingDiagnostic}</p>}
       {(resultProbes.length > 0 || resultProbeLimitReached) && (
         <section className="result-probe-list" aria-label="Pinned result probes">
           <div className="result-probe-list-header">
@@ -348,7 +318,7 @@ export function ResultsPanelContent({
           )}
         </section>
       )}
-      <Collapsible title="Display options" subtitle={resultMode === "stress" ? "Measure, color scale, deformation" : "Color scale, deformation"}>
+      <Collapsible title="Display options" subtitle={resultMode === "stress" ? "Stress measure, color scale" : "Color scale"}>
       {resultMode === "stress" && stressComponents.length > 0 && (
         <div className="field">
           <SectionTitle helpId="stressMeasure">Stress measure</SectionTitle>
@@ -403,65 +373,53 @@ export function ResultsPanelContent({
           <small>{`Automatic run range: ${formatDisplayNumber(resultColorScaleControl.automaticMin)}–${formatDisplayNumber(resultColorScaleControl.automaticMax)}${resultColorScaleControl.units ? ` ${resultColorScaleControl.units}` : ""}`}</small>
         </section>
       )}
-      {/* One deformation control in every structural mode; it used to render only in Stress (2026-09 review D25). */}
-      {(
-        <label className="field range-field">
-          <span className="range-label"><HelpLabel helpId="stressExaggeration">Deformation scale</HelpLabel><strong>{draftStressExaggeration.toFixed(1)}x · multiplies the legend factor</strong></span>
-          <input
-            type="range"
-            min="1"
-            max="4"
-            step="0.1"
-            value={draftStressExaggeration}
-            style={{ "--range-progress": `${rangeProgressPercent(draftStressExaggeration, 1, 4)}%` } as CSSProperties}
-            onChange={(event) => updateDraftStressExaggeration(Number(event.currentTarget.value))}
-            onPointerUp={() => commitStressExaggeration(draftStressExaggeration)}
-            onKeyUp={() => commitStressExaggeration(draftStressExaggeration)}
-            onBlur={() => commitStressExaggeration(draftStressExaggeration)}
-          />
-        </label>
-      )}
-      <label className="toggle"><input type="checkbox" aria-label="Deformed shape" checked={showDeformed && !blockPreviewResults} disabled={blockPreviewResults} onChange={onToggleDeformed} /> <HelpLabel helpId="deformedShape">Deformed shape</HelpLabel></label>
       <div className="legend"><small>Low</small><span style={resultColorScale ? { background: resultScaleCssGradient(resultColorScale) } : undefined} /><small>High</small></div>
       </Collapsible>
-      {safetyFactorBasisProp && <SafetyFactorBasisControl basis={safetyFactorBasisProp} unitSystem={project.unitSystem} onChange={onSafetyFactorBasisChange} />}
-      {canEstimateLoad && (
-        <Collapsible title="Reverse check" subtitle="Load for a target safety factor" helpId="targetSafetyFactor">
-          {/* The linearity caveat used to appear only in the PDF (2026-09 review F9). */}
-          <p className="muted">{`Linear scaling of this result against ${safetyFactorLimitPhrase(safetyFactorBasis.strength)}. Verify with a run at the target load.`}</p>
-          <div className="load-capacity-tool">
-            <label className="field">
-              <HelpLabel helpId="targetSafetyFactor">Target factor of safety</HelpLabel>
-              <span className="input-with-unit">
-                <input
-                  type="number"
-                  min="0.1"
-                  step="0.1"
-                  value={targetSafetyFactor}
-                  onChange={(event) => {
-                    const next = Number(event.currentTarget.value);
-                    setTargetSafetyFactor(Number.isFinite(next) && next > 0 ? next : 1.5);
-                  }}
-                />
-                <span>FoS</span>
-              </span>
-            </label>
-            {!reactionIsAppliedLoad(resultSummary, activeVariant?.kind) ? (
-              <div className="capacity-readout">
-                <span>Load multiplier</span>
-                <strong>{`${formatLoadCapacity(loadCapacity.loadScale)}x`}</strong>
-                <small>Scale every load by this factor to reach the target.</small>
-                <small>{`At 1.0 FoS · ${formatLoadCapacity(loadCapacityAtOne.loadScale)}x`}</small>
+      {resultSummary.nonlinear && <NonlinearResultDetails nonlinear={resultSummary.nonlinear} unitSystem={project.unitSystem} surfaceName={(surface) => contactSurfaceName(study, surface)} />}
+      <RunHistory key={study.id} project={project} study={study} />
+      {(safetyFactorBasisProp || canEstimateLoad) && (
+        <Collapsible title="Safety factor" subtitle={safetyFactorBasis.description} helpId="safetyFactorBasis">
+          {safetyFactorBasisProp && <SafetyFactorBasisControl basis={safetyFactorBasisProp} unitSystem={project.unitSystem} onChange={onSafetyFactorBasisChange} />}
+          {canEstimateLoad && (
+            <>
+              <SectionTitle helpId="targetSafetyFactor">Load for a target safety factor</SectionTitle>
+              {/* The linearity caveat used to appear only in the PDF (2026-09 review F9). */}
+              <p className="muted">{`Linear scaling of this result against ${safetyFactorLimitPhrase(safetyFactorBasis.strength)}. Verify with a run at the target load.`}</p>
+              <div className="load-capacity-tool">
+                <label className="field">
+                  <span>Target factor of safety</span>
+                  <span className="input-with-unit">
+                    <input
+                      type="number"
+                      min="0.1"
+                      step="0.1"
+                      value={targetSafetyFactor}
+                      onChange={(event) => {
+                        const next = Number(event.currentTarget.value);
+                        setTargetSafetyFactor(Number.isFinite(next) && next > 0 ? next : 1.5);
+                      }}
+                    />
+                    <span>FoS</span>
+                  </span>
+                </label>
+                {!reactionIsAppliedLoad(resultSummary, activeVariant?.kind) ? (
+                  <div className="capacity-readout">
+                    <span>Load multiplier</span>
+                    <strong>{`${formatLoadCapacity(loadCapacity.loadScale)}x`}</strong>
+                    <small>Scale every load by this factor to reach the target.</small>
+                    <small>{`At 1.0 FoS · ${formatLoadCapacity(loadCapacityAtOne.loadScale)}x`}</small>
+                  </div>
+                ) : (
+                  <div className="capacity-readout">
+                    <span>Max total load</span>
+                    <strong>{`${formatLoadCapacity(loadCapacity.allowableLoad)} ${loadCapacity.loadUnits}`}</strong>
+                    <small>{`Current ${formatLoadCapacity(loadCapacity.currentLoad)} ${loadCapacity.loadUnits} · ${formatLoadCapacity(loadCapacity.loadScale)}x`}</small>
+                    <small>{`Max force at 1.0 FoS · ${formatLoadCapacity(loadCapacityAtOne.allowableLoad)} ${loadCapacityAtOne.loadUnits}`}</small>
+                  </div>
+                )}
               </div>
-            ) : (
-              <div className="capacity-readout">
-                <span>Max total load</span>
-                <strong>{`${formatLoadCapacity(loadCapacity.allowableLoad)} ${loadCapacity.loadUnits}`}</strong>
-                <small>{`Current ${formatLoadCapacity(loadCapacity.currentLoad)} ${loadCapacity.loadUnits} · ${formatLoadCapacity(loadCapacity.loadScale)}x`}</small>
-                <small>{`Max force at 1.0 FoS · ${formatLoadCapacity(loadCapacityAtOne.allowableLoad)} ${loadCapacityAtOne.loadUnits}`}</small>
-              </div>
-            )}
-          </div>
+            </>
+          )}
         </Collapsible>
       )}
       <Collapsible title="Run details" subtitle={solverMethodLabel(solverMethodForResult(resultSummary, study))}>

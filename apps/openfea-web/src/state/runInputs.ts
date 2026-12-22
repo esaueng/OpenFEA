@@ -14,12 +14,7 @@ export function runInputsSignature(project: Pick<Project, "customMaterials" | "g
   if (cached && thermalStudies.length === cached.thermalStudies.length && thermalStudies.every((thermal, index) => thermal === cached.thermalStudies[index]) && cached.customMaterials === project.customMaterials && cached.geometryFiles === project.geometryFiles && cached.coreCloudGeometry === displayModel?.coreCloudGeometry) return cached.signature;
   const signature = stableStringify({
     type: study.type,
-    geometry: project.geometryFiles.map((geometry) => ({
-      id: geometry.id,
-      model: contentKey(geometry.metadata.embeddedModel),
-      source: geometrySourceKey(geometry.metadata.coreCloudGeometry)
-    })),
-    displayGeometry: geometrySourceKey(displayModel?.coreCloudGeometry),
+    ...geometryInputs(project, displayModel),
     materials: study.materialAssignments.map(({ materialId, selectionRef, bodyId, parameters }) => ({
       materialId,
       selectionRef,
@@ -52,8 +47,20 @@ export function runInputsSignature(project: Pick<Project, "customMaterials" | "g
   return signature;
 }
 
+/** The model that is solved, with file contents reduced to an identity. */
+export function geometryInputs(project: Pick<Project, "geometryFiles">, displayModel?: Pick<DisplayModel, "coreCloudGeometry"> | null) {
+  return {
+    geometry: project.geometryFiles.map((geometry) => ({
+      id: geometry.id,
+      model: contentKey(geometry.metadata.embeddedModel),
+      source: geometrySourceKey(geometry.metadata.coreCloudGeometry)
+    })),
+    displayGeometry: geometrySourceKey(displayModel?.coreCloudGeometry)
+  };
+}
+
 /** The thermal studies whose temperatures this study's loads take. */
-function thermalStudiesRead(project: Pick<Project, "studies">, study: Study): Study[] {
+export function thermalStudiesRead(project: Pick<Project, "studies">, study: Study): Study[] {
   const sources = new Set(study.loads.map(thermalSourceOf));
   return project.studies.filter((candidate) => candidate.type === "steady_state_thermal" && sources.has(candidate.id));
 }
@@ -100,19 +107,28 @@ function contentKey(model: unknown): string | undefined {
   if (typeof content !== "string") return undefined;
   let key = contentKeys.get(model);
   if (!key) {
-    let hash = 0x811c9dc5;
-    for (let index = 0; index < content.length; index += 1) {
-      hash = Math.imul(hash ^ content.charCodeAt(index), 0x01000193);
-    }
-    key = `${content.length}:${(hash >>> 0).toString(16)}`;
+    key = textDigest(content);
     contentKeys.set(model, key);
   }
   return key;
 }
 
+/** A short stand-in for any part of the inputs: equal inputs have equal digests. */
+export function inputsDigest(value: unknown): string {
+  return textDigest(stableStringify(value));
+}
+
+function textDigest(text: string): string {
+  let hash = 0x811c9dc5;
+  for (let index = 0; index < text.length; index += 1) {
+    hash = Math.imul(hash ^ text.charCodeAt(index), 0x01000193);
+  }
+  return `${text.length}:${(hash >>> 0).toString(16)}`;
+}
+
 /** JSON with sorted keys, so an object rebuilt in another key order compares equal. */
 function stableStringify(value: unknown): string {
-  return JSON.stringify(value, (_key, item: unknown) => item && typeof item === "object" && !Array.isArray(item)
+  return JSON.stringify(value ?? null, (_key, item: unknown) => item && typeof item === "object" && !Array.isArray(item)
     ? Object.fromEntries(Object.entries(item).sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0)))
     : item);
 }

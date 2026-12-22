@@ -1,4 +1,5 @@
 import type { DisplayModel, Project, Study } from "@openfea/schema";
+import { withRunHistory } from "../runHistory";
 
 export const HISTORY_LIMIT = 30;
 
@@ -78,7 +79,7 @@ export function undoDocument(document: DocumentState): DocumentState {
   if (!entry || !document.project) return document;
   return {
     ...document,
-    project: withConvergenceRecords(entry.project, document.project),
+    project: withLaterRecords(entry.project, document.project),
     activeStudyId: resolveActiveStudyId(entry.project, entry.activeStudyId),
     undo: document.undo.slice(0, -1),
     redo: [...document.redo, { label: entry.label, project: document.project, activeStudyId: document.activeStudyId }],
@@ -91,7 +92,7 @@ export function redoDocument(document: DocumentState): DocumentState {
   if (!entry || !document.project) return document;
   return {
     ...document,
-    project: withConvergenceRecords(entry.project, document.project),
+    project: withLaterRecords(entry.project, document.project),
     activeStudyId: resolveActiveStudyId(entry.project, entry.activeStudyId),
     undo: [...document.undo, { label: entry.label, project: document.project, activeStudyId: document.activeStudyId }].slice(-HISTORY_LIMIT),
     redo: document.redo.slice(0, -1),
@@ -99,11 +100,17 @@ export function redoDocument(document: DocumentState): DocumentState {
   };
 }
 
-/** A convergence record is a finished computation, not an edit, so stepping through history keeps it. */
-function withConvergenceRecords(restored: Project, current: Project): Project {
-  const known = new Set(restored.convergenceRecords?.map((record) => record.id));
-  const later = current.convergenceRecords?.filter((record) => !known.has(record.id) && restored.studies.some((study) => study.id === record.studyId)) ?? [];
-  return later.length ? { ...restored, convergenceRecords: [...(restored.convergenceRecords ?? []), ...later] } : restored;
+/** The records of finished computations are not edits, so stepping through history keeps them. */
+function withLaterRecords(restored: Project, current: Project): Project {
+  const convergence = recordsMissingFrom(restored, restored.convergenceRecords, current.convergenceRecords, (record) => record.id);
+  const runs = recordsMissingFrom(restored, restored.runHistory, current.runHistory, (record) => record.runId);
+  const project = convergence.length ? { ...restored, convergenceRecords: [...(restored.convergenceRecords ?? []), ...convergence] } : restored;
+  return runs.length ? withRunHistory(project, [...(restored.runHistory ?? []), ...runs]) : project;
+}
+
+function recordsMissingFrom<Entry extends { studyId: string }>(project: Project, known: readonly Entry[] = [], current: readonly Entry[] = [], idOf: (record: Entry) => string): Entry[] {
+  const ids = new Set(known.map(idOf));
+  return current.filter((record) => !ids.has(idOf(record)) && project.studies.some((study) => study.id === record.studyId));
 }
 
 export function replaceStudy(project: Project, study: Study): Project {

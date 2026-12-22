@@ -14,6 +14,7 @@ import { playbackOrdinalForSolverFramePosition } from "../resultPlaybackTimeline
 import { automaticResultFieldRange, DEFAULT_RESULT_COLOR_SCALE_SETTING } from "../resultColorScale";
 import { derivedStressFieldsForComponent, governingVariantIdForProbe, resolveResultProbe, selectActiveResultField, semanticResultFieldKey, type ResolvedResultProbe } from "../resultSelection";
 import { blockingReadinessItems, readinessForStudy, readinessItemText } from "../runReadiness";
+import { resolvedDeformation } from "../resultDeformation";
 import { rebaseSafetyFactorFields, rebaseSafetyFactorSummary, resolveSafetyFactorBasis } from "../safetyFactorBasis";
 import { sectionContours as sectionContoursFor } from "../sectionContours";
 import { stepGeometryNeedsRepair } from "../stepGeometryState";
@@ -216,6 +217,20 @@ export function createWorkspaceSelectors() {
       : null)
   );
 
+  /** What the automatic scale enlarges the shown deformed shape by. */
+  const automaticDeformationFactor = createSelector(
+    (state: WorkspaceState) => [
+      state.viewer.showDeformed ? resultData(state)?.surfaceMesh : undefined,
+      resultFieldsForUi(state),
+      state.viewer.resultMode,
+      state.viewer.stressExaggeration
+    ],
+    (surfaceMesh, resultFields, resultMode, deformationScale) => {
+      const deformation = resolvedDeformation({ surfaceMesh, resultFields, resultMode, deformationScale, showDeformed: true });
+      return deformation?.kind === "displacement" ? deformation.factor : null;
+    }
+  );
+
   const modelBodyIds = createSelector(
     (state: WorkspaceState) => [state.viewer.modelBodies],
     (bodies) => (bodies.length > 1 ? bodies.map((body) => body.id) : undefined)
@@ -296,7 +311,7 @@ export function createWorkspaceSelectors() {
     displayModelForUi, selectedFace, workingFaceIds, additionalFaceIds,
     safetyFactorBasis, basisSummary, basisFields, resultSummaryForUi, resultFieldsForUi, resultPeaks,
     frameIndexes, visualFramePosition, visualOrdinalPosition, visibleFields, playbackCacheKey,
-    activeResultSelection, resultDisplayEligible, canonicalField, colorScaleKey, colorScale, resolvedProbes, sectionContours,
+    activeResultSelection, resultDisplayEligible, canonicalField, colorScaleKey, colorScale, resolvedProbes, sectionContours, automaticDeformationFactor,
     modelBodyIds, readiness, missingRunItems, canRun, canUndo, canRedo, runError, meshError, runProgress, notice,
     assignedFaceTints, loadMarkers, supportMarkers, printLayerOrientation, meshPreviewSurface
   };
