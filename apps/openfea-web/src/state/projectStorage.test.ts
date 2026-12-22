@@ -2,8 +2,10 @@ import { IDBFactory } from "fake-indexeddb";
 import "fake-indexeddb/auto";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { AUTOSAVE_STORAGE_KEY, AUTOSAVE_UI_STORAGE_KEY, writeWorkspacePointer } from "../autosaveStorage";
+import { saveLocalRunResults } from "../lib/localResultsStore";
 import { createProjectLibrary } from "../lib/projectLibrary";
 import { projectJournalKey } from "../lib/projectShelf";
+import { unlistedResults } from "../lib/unlistedResults";
 import type { LocalResultBundle } from "../projectFile";
 import { commitProject, openDocument } from "./projectDocument";
 import { PartRegistry } from "./projectParts";
@@ -11,7 +13,7 @@ import { projectRecordOf, restoredWorkspaceState, type ProjectRecord } from "./p
 import { createProjectStorage, type ProjectStorageOptions } from "./projectStorage";
 import { resultSessionReducer } from "./resultSession";
 import { deriveStudyForType } from "./studyCommands";
-import { fakeLocks, legacyAutosave, memoryStorage, sampleProject, staticResults } from "./testSupport";
+import { fakeLocks, legacyAutosave, memoryStorage, sampleProject, settled, staticResults } from "./testSupport";
 import { initialWorkspaceState, patchSlice } from "./workspaceState";
 
 const { project, displayModel, study } = await sampleProject();
@@ -19,6 +21,7 @@ const cadModel = { ...displayModel, nativeCad: { format: "step", filename: "part
 
 beforeEach(() => {
   vi.stubGlobal("indexedDB", new IDBFactory());
+  return () => vi.unstubAllGlobals();
 });
 
 function setup(initial: Record<string, string> = {}, { locks }: Pick<ProjectStorageOptions, "locks"> = {}) {
@@ -484,6 +487,42 @@ describe("the project of an earlier version", () => {
     });
   });
 
+  describe("while its results cannot be stored, edited in two tabs", () => {
+    async function copied() {
+      const context = setup({ [AUTOSAVE_STORAGE_KEY]: autosave });
+      const { projects, open } = context;
+      const opened = (await projects.openLast())!;
+      await projects.save(opened.slot, opened.record, false);
+      const second = open();
+      const secondTab = (await second.openLast())!;
+      const edited = (name: string) => ({ ...opened.record, project: { ...opened.record.project, name } });
+      expect(await projects.save(opened.slot, edited("First tab"), false)).toBe("saved");
+      expect(await second.save(secondTab.slot, edited("Second tab"), false)).toEqual({ copy: "Second tab" });
+      return { ...context, opened, copyId: secondTab.slot.id, key: opened.record.results[study.id]!.storedAs! };
+    }
+
+    test("the copy brings the results too, however it is opened", async () => {
+      const { storage, open, copyId, opened } = await copied();
+      expect(copyId).not.toBe(opened.slot.id);
+      writeWorkspacePointer({ projectId: copyId, themeMode: "dark" }, storage, null);
+      for (const again of [await open().open(copyId), await open().openLast()]) {
+        expect(again?.record.project.name).toBe("Second tab");
+        expect(again?.bundles[study.id]).toMatchObject({ completedRunId: "run-old", summary: { maxStress: 3 } });
+      }
+    });
+
+    test("the old place keeps results that only one of the two still shows", async () => {
+      const { projects, storage, results, open, opened, copyId, key } = await copied();
+      const rerun = { ...opened.record, results: { [study.id]: { runId: "run-new", inputsSignature: null, elapsedMs: null, outdatedBy: null } } };
+      await projects.save(opened.slot, rerun, false);
+      expect(storage.getItem(AUTOSAVE_STORAGE_KEY)).toBe(autosave);
+      const again = (await open().open(copyId))!;
+      results.set(key, again.bundles[study.id]!);
+      await open().save(again.slot, again.record, false, false);
+      expect(storage.getItem(AUTOSAVE_STORAGE_KEY)).toBeNull();
+    });
+  });
+
   test("a newer autosave written by another tab of the earlier version is not removed", async () => {
     const { projects, storage, results } = setup({ [AUTOSAVE_STORAGE_KEY]: autosave });
     const opened = (await projects.openLast())!;
@@ -508,6 +547,25 @@ describe("the project of an earlier version", () => {
     expect(opened.record.ui.activeStep).toBe("mesh");
     await projects.save(opened.slot, opened.record, false);
     expect([...storage.items.keys()]).toEqual([]);
+  });
+});
+
+describe("results of a project the library does not hold yet", () => {
+  test("stay when other results are stored before it is saved, and count as listed after", async () => {
+    vi.stubGlobal("navigator", { locks: fakeLocks() });
+    const projects = createProjectStorage({ storage: memoryStorage() });
+    const keys = ["file-1", "file-2", "file-3", "file-4", "file-5", "file-6"];
+    for (const key of keys) await projects.saveResults(key, staticResults(key));
+    await saveLocalRunResults("unrelated", staticResults("unrelated"));
+    const stored = async () => (await Promise.all(keys.map((key) => projects.loadResults(key)))).filter(Boolean);
+    expect(await stored()).toHaveLength(6);
+    expect(await unlistedResults()).toEqual(expect.arrayContaining(keys));
+    const record = recordOf();
+    const results = Object.fromEntries(keys.map((storedAs) => [storedAs, { runId: storedAs, storedAs, inputsSignature: null, elapsedMs: null, outdatedBy: null }]));
+    await projects.save(projects.newSlot(), { ...record, results }, false);
+    await settled();
+    expect(await unlistedResults()).toEqual([]);
+    expect(await stored()).toHaveLength(6);
   });
 });
 

@@ -12,6 +12,7 @@
 import { packNumericArrays, unpackNumericArrays } from "./numericPacking";
 import { withoutVolume, type VolumeHolder } from "../resultVolume";
 import { createProjectLibrary } from "./projectLibrary";
+import { holdUnlistedResults, unlistedResults } from "./unlistedResults";
 
 const DB_NAME = "opencae-local-results";
 const DB_VERSION = 2;
@@ -48,19 +49,24 @@ async function withoutVolumeOnFailure(content: object, save: (content: object) =
   }
 }
 
-/** `alsoShown` names stored results that the project being saved shows, before the library lists it. */
-export function saveLocalRunResults(runId: string, results: object, alsoShown: readonly string[] = []): Promise<void> {
-  return withoutVolumeOnFailure(results, (content) => putRunResults(runId, content, alsoShown));
+export function saveLocalRunResults(runId: string, results: object): Promise<void> {
+  return withoutVolumeOnFailure(results, (content) => putRunResults(runId, content));
 }
 
-async function putRunResults(runId: string, results: object, alsoShown: readonly string[]): Promise<void> {
+/** For a project that is saved after its results. No tab removes them until `releaseListedResults` says that the library lists them. */
+export async function saveUnlistedRunResults(runId: string, results: object): Promise<void> {
+  await holdUnlistedResults(runId);
+  await saveLocalRunResults(runId, results);
+}
+
+async function putRunResults(runId: string, results: object): Promise<void> {
   const packed = packNumericArrays(results);
   const db = await openResultsDb();
   try {
     await runTransaction(db, "readwrite", (store) => {
       store.put({ runId, savedAt: Date.now(), results: packed } satisfies StoredLocalRunResults);
     });
-    await pruneOldEntries(db, alsoShown);
+    await pruneOldEntries(db);
   } finally {
     db.close();
   }
@@ -133,16 +139,18 @@ export async function deleteLocalRunResults(runIds: readonly string[]): Promise<
 }
 
 /**
- * Old runs go once no project in the library shows them. When the library
+ * Old runs go once no project in the library, or about to be in it, shows them. When the library
  * cannot be read nothing is removed: a full disk is a visible error, a deleted
  * result is not.
  */
-async function pruneOldEntries(db: IDBDatabase, alsoShown: readonly string[]): Promise<void> {
+async function pruneOldEntries(db: IDBDatabase): Promise<void> {
   const runIds = await storeResult(db, (store) => store.getAllKeys());
   if (runIds.length <= MAX_UNREFERENCED_RESULTS) return;
   let referenced: Set<string>;
   try {
-    referenced = new Set([...alsoShown, ...(await createProjectLibrary().list()).flatMap((entry) => entry.resultKeys)]);
+    // In this order: results stop counting as unlisted once the library lists them.
+    const unlisted = await unlistedResults();
+    referenced = new Set([...unlisted, ...(await createProjectLibrary().list()).flatMap((entry) => entry.resultKeys)]);
   } catch {
     return;
   }

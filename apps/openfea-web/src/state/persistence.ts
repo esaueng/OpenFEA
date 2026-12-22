@@ -116,15 +116,13 @@ export function createPersistence(runtime: WorkspaceRuntime, storage: ProjectSto
 
   /** Results that came with a file have no run behind them that stored them. */
   async function storeFileResults(target: OpenSlot, state: WorkspaceState): Promise<void> {
-    // The library lists them only once the project itself is saved, which comes after.
-    const shown = Object.values(state.results).flatMap(({ storedAs }) => storedAs ?? []);
     for (const session of Object.values(state.results)) {
       const { storedAs, data } = session;
       if (!storedAs || !data) continue;
       if (target.storedResults.has(storedAs)) continue;
       const bundle = resultBundleForSession(session);
       if (!bundle) continue;
-      await storage.saveResults(storedAs, bundle, shown);
+      await storage.saveResults(storedAs, bundle);
       target.storedResults.add(storedAs);
     }
   }

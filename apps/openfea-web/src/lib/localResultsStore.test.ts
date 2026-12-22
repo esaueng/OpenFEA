@@ -3,9 +3,11 @@ import "fake-indexeddb/auto";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { deleteLocalRunResults, deleteLocalRunVariantResults, loadLocalRunResults, loadLocalRunVariantResult, saveLocalRunResults, saveLocalRunVariantResult } from "./localResultsStore";
 import { createProjectLibrary, type LibrarySave } from "./projectLibrary";
+import { fakeLocks } from "../state/testSupport";
 
 beforeEach(() => {
   vi.stubGlobal("indexedDB", new IDBFactory());
+  return () => vi.unstubAllGlobals();
 });
 
 /** A project in the library that shows the given results. */
@@ -68,13 +70,50 @@ describe("stored runs", () => {
     expect(await storedRuns("shown", "a", "b", "c", "d", "e")).toEqual(["shown", "b", "c", "d", "e"]);
   });
 
-  test("results of the project being saved are not removed before the library lists them", async () => {
+  describe("of a project that is saved after them", () => {
     const shown = ["a", "b", "c", "d", "e", "f"];
-    for (const [index, runId] of shown.entries()) {
-      vi.setSystemTime(index * 1000);
-      await saveLocalRunResults(runId, { summary: runId }, shown);
+
+    /** The store as another tab loads it. */
+    async function otherTab() {
+      vi.resetModules();
+      return { ...await import("./localResultsStore"), ...await import("./unlistedResults") };
     }
-    expect(await storedRuns(...shown)).toEqual(shown);
+
+    async function storeWith({ saveUnlistedRunResults }: Pick<Awaited<ReturnType<typeof otherTab>>, "saveUnlistedRunResults">) {
+      for (const [index, runId] of shown.entries()) {
+        vi.setSystemTime(index * 1000);
+        await saveUnlistedRunResults(runId, { summary: runId });
+      }
+    }
+
+    test.each(["with", "without"])("are all kept, %s a lock manager", async (locks) => {
+      vi.stubGlobal("navigator", locks === "with" ? { locks: fakeLocks() } : {});
+      await storeWith(await otherTab());
+      expect(await storedRuns(...shown)).toEqual(shown);
+    });
+
+    test("are not removed by another tab that stores a run meanwhile", async () => {
+      vi.stubGlobal("navigator", { locks: fakeLocks() });
+      const [importing, running] = [await otherTab(), await otherTab()];
+      await storeWith(importing);
+      vi.setSystemTime(10_000);
+      await running.saveLocalRunResults("unrelated", { summary: "unrelated" });
+      expect(await storedRuns(...shown, "unrelated")).toEqual([...shown, "unrelated"]);
+    });
+
+    test("go like others once the library listed them and no project shows them any more", async () => {
+      vi.stubGlobal("navigator", { locks: fakeLocks() });
+      const [importing, running] = [await otherTab(), await otherTab()];
+      await storeWith(importing);
+      await createProjectLibrary().save(projectShowing(shown));
+      importing.releaseListedResults(shown);
+      await running.saveLocalRunResults("g", { summary: "g" });
+      expect(await storedRuns(...shown, "g")).toHaveLength(7);
+      await createProjectLibrary().remove("project-1");
+      vi.setSystemTime(10_000);
+      await running.saveLocalRunResults("h", { summary: "h" });
+      expect(await storedRuns(...shown, "g", "h")).toHaveLength(4);
+    });
   });
 
   test("nothing is removed while the library cannot be read", async () => {
