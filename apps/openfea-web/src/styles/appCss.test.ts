@@ -88,7 +88,7 @@ describe("app CSS", () => {
     // readable in one place. Bare z-index values are still allowed for ordering
     // siblings inside a single component's stacking context.
     const scale = ["--z-base", "--z-viewer-overlay", "--z-sticky-topbar", "--z-log-drawer", "--z-viewer-import-overlay",
-      "--z-modal-backdrop", "--z-popover", "--z-gallery-backdrop",
+      "--z-popover-backdrop", "--z-popover", "--z-modal-backdrop", "--z-gallery-backdrop",
       "--z-tooltip", "--z-skip-link"];
     const depths = scale.map((name) => {
       const match = tokens.match(new RegExp(`${name}:\\s*(\\d+);`));
@@ -100,6 +100,14 @@ describe("app CSS", () => {
 
     const bareDepths = [...css.matchAll(/z-index:\s*(\d+);/gu)].map((match) => Number(match[1]));
     expect(bareDepths.every((depth) => depth === 1), `unnamed app layer depth in app.css: ${bareDepths.filter((depth) => depth !== 1).join(", ")}`).toBe(true);
+  });
+
+  test("modal dialogs cover every popover, the storage card included", () => {
+    const depth = (name: string) => Number(tokens.match(new RegExp(`${name}:\\s*(\\d+);`))?.[1]);
+    expect(baseRule(".storage-recovery-card")).toMatch(/z-index:\s*var\(--z-popover\)/);
+    expect(baseRule(".workflow-modal-backdrop")).toMatch(/z-index:\s*var\(--z-modal-backdrop\)/);
+    expect(depth("--z-modal-backdrop")).toBeGreaterThan(depth("--z-popover"));
+    expect(depth("--z-popover")).toBeGreaterThan(depth("--z-popover-backdrop"));
   });
 
   test("does not ship the removed viewer reset HUD button styles", () => {
@@ -177,7 +185,7 @@ describe("app CSS", () => {
     expect(shortcutPopover).toMatch(/box-shadow:\s*var\(--shadow-panel\)/);
     expect(shortcutBackdrop).toMatch(/position:\s*fixed/);
     expect(shortcutBackdrop).toMatch(/inset:\s*0/);
-    expect(shortcutBackdrop).toMatch(/z-index:\s*var\(--z-modal-backdrop\)/);
+    expect(shortcutBackdrop).toMatch(/z-index:\s*var\(--z-popover-backdrop\)/);
   });
 
   test("keeps compact interactive controls at least 24px high", () => {
