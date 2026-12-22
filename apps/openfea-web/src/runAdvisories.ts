@@ -44,7 +44,7 @@ const ANALYSIS_LABEL: Record<EstimateAnalysis, string> = {
 };
 
 /** Whether the Tet4 bending-locking caveat applies: structural static or modal, Tet4, slender or thin by the bounding-box heuristic. */
-export function tet4BendingLockingApplies(input: { analysis: EstimateAnalysis; elementOrder: EstimateElementOrder; aspectRatio: number | null }): boolean {
+export function tet4BendingLockingApplies(input: { analysis: EstimateAnalysis | null; elementOrder: EstimateElementOrder; aspectRatio: number | null }): boolean {
   return (input.analysis === "static" || input.analysis === "modal") && input.elementOrder === "Tet4" && isSlenderAspectRatio(input.aspectRatio);
 }
 
@@ -57,7 +57,7 @@ export function runAdvisoriesForStudy(study: Study, displayModel: Pick<DisplayMo
   const aspectRatio = estimate?.aspectRatio ?? boundingBoxAspectRatio(displayModel?.dimensions);
   const analysis = estimate?.analysis ?? estimateAnalysisForStudy(study);
 
-  if (slenderLongRunApplies(estimate)) {
+  if (analysis && slenderLongRunApplies(estimate)) {
     const shorter = analysis === "modal" ? "try a coarser mesh preset or request fewer modes" : "try a coarser mesh preset";
     advisories.push({
       id: "slender-long-run",

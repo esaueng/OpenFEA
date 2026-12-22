@@ -1,5 +1,5 @@
-import { validateStudy, type StudyValidationContext } from "@openfea/study-core";
-import type { CustomMaterial, Diagnostic, Study } from "@openfea/schema";
+import { STUDY_TYPES, validateStudy, type StudyStep, type StudyTerms, type StudyValidationContext } from "@openfea/study-core";
+import type { CustomMaterial, Study } from "@openfea/schema";
 
 export interface RunReadinessItem {
   /** Stable row key (the stepper maps rows to steps by it); not always the copy shown. */
@@ -44,43 +44,32 @@ export function studyHasGeneratedMesh(study: Pick<Study, "meshSettings">): boole
   return Boolean(artifacts?.actualCoreModel);
 }
 
-const THERMAL_LABELS: Record<string, string> = {
-  "Support added": "Fixed temperature added",
-  "Load added": "Heat load added"
-};
-
 /**
- * Readiness groups, most specific prefix first — the first group that claims a
- * diagnostic owns it. Order matters: `validation-dynamic-support` is a support
- * problem, not a solver-settings problem, so the support group must be tried
- * before the settings group.
- */
-/**
+ * One row per workflow step that can hold a problem. A diagnostic names its own
+ * step (`StudyDiagnostic.step`), so a new validator rule cannot miss its row.
+ *
  * Ownership contract for the three validation layers:
  * - @openfea/schema (zod Study/Project shape): rejects malformed payloads at
  *   parse time; never emits readiness diagnostics.
- * - @openfea/study-core validateStudy (domain readiness): every diagnostic id
- *   below must be claimed by exactly one group here, or surface as a "Study
- *   valid" blocker. Adding a validator rule without a group fails the
- *   cross-layer test in runReadiness.test.ts — update the groups, not the gate.
+ * - @openfea/study-core validateStudy (domain readiness): every problem a user
+ *   can fix before the run, shown in the rows below.
  * - @openfea/core validateModelJson (Core-model validity) + adapter
  *   openFeaCoreEligibility/buildOpenFeaCoreModelForStudy (routing): their
  *   throws surface at run time via the run-error path, not readiness. Every
  *   builder throw for user-fixable input must have a corresponding
  *   study-core/eligibility diagnostic; the adapter test pins the mapping.
  */
-const READINESS_GROUPS: ReadonlyArray<{ label: string; prefixes: readonly string[] }> = [
-  { label: "Material assigned", prefixes: ["validation-material"] },
-  {
-    label: "Support added",
-    prefixes: ["validation-support", "validation-modal-support", "validation-dynamic-support", "validation-thermal-support"]
-  },
-  { label: "Load added", prefixes: ["validation-load", "validation-thermal-load", "validation-combination", "validation-load-case"] },
-  { label: "Mesh generated", prefixes: ["validation-mesh"] },
-  { label: "Run settings valid", prefixes: ["validation-dynamic", "validation-modal-mode-count"] }
-];
+const READINESS_ROWS = [
+  { step: "material", label: "Material assigned" },
+  { step: "supports", label: "Support added" },
+  { step: "loads", label: "Load added" },
+  { step: "mesh", label: "Mesh generated" },
+  { step: "run", label: "Run settings valid" }
+] as const satisfies ReadonlyArray<{ step: StudyStep; label: string }>;
 
-const ALWAYS_SHOWN = new Set(["Material assigned", "Support added", "Load added", "Mesh generated"]);
+type ReadinessRow = (typeof READINESS_ROWS)[number];
+
+const ROW_FOR_STEP: Partial<Record<StudyStep, ReadinessRow>> = Object.fromEntries(READINESS_ROWS.map((row) => [row.step, row]));
 
 /**
  * The Run gate, derived from the domain validator rather than from a parallel
@@ -92,41 +81,42 @@ const ALWAYS_SHOWN = new Set(["Material assigned", "Support added", "Load added"
  * what keeps the two from drifting apart again.
  */
 export function readinessForStudy(study: Study | null, customMaterials: readonly CustomMaterial[] = [], context: StudyValidationContext = {}): RunReadinessItem[] {
-  if (!study) return READINESS_GROUPS.filter((group) => ALWAYS_SHOWN.has(group.label)).map((group) => ({ label: group.label, done: false, blockers: [] }));
+  if (!study) return READINESS_ROWS.filter((row) => row.step !== "run").map((row) => ({ label: row.label, done: false, blockers: [] }));
 
   const diagnostics = validateStudy(study, customMaterials, context);
-  const claimed = new Map<string, string[]>();
-  const unclaimed: string[] = [];
-  for (const diagnostic of diagnostics) {
-    const group = READINESS_GROUPS.find((candidate) => candidate.prefixes.some((prefix) => matchesPrefix(diagnostic, prefix)));
-    if (!group) {
-      unclaimed.push(diagnostic.message);
-      continue;
-    }
-    claimed.set(group.label, [...(claimed.get(group.label) ?? []), diagnostic.message]);
+  if (study.type === "unsupported") {
+    return [{ label: "Study valid", displayLabel: "Analysis type supported", done: false, blockers: diagnostics.map((item) => item.message) }];
   }
-
-  const items = READINESS_GROUPS.flatMap((group) => {
-    // Modal analysis runs on stiffness and mass alone; a load row would always
-    // read as done and tell the user nothing.
-    if (group.label === "Load added" && study.type === "modal_analysis") return [];
-    const blockers = claimed.get(group.label) ?? [];
-    // Settings rows only earn a place in the checklist once they have something
-    // to say; the four core steps are always part of the workflow.
-    if (!ALWAYS_SHOWN.has(group.label) && !blockers.length) return [];
-    const displayLabel = study.type === "steady_state_thermal" ? THERMAL_LABELS[group.label] : undefined;
-    const item: RunReadinessItem = { label: group.label, ...(displayLabel ? { displayLabel } : {}), done: blockers.length === 0, blockers };
+  const definition = STUDY_TYPES[study.type];
+  const items = READINESS_ROWS.filter((row) => definition.steps.includes(row.step)).flatMap((row) => {
+    const blockers = diagnostics.filter((item) => item.step === row.step).map((item) => item.message);
+    // The settings row only earns a place in the checklist once it has something
+    // to say; the other steps are always part of the workflow.
+    if (row.step === "run" && !blockers.length) return [];
+    const displayLabel = rowText(row, study, definition.terms, blockers.length === 0);
+    const item: RunReadinessItem = { label: row.label, ...(displayLabel === row.label ? {} : { displayLabel }), done: blockers.length === 0, blockers };
     // Marked meshed, but nothing a mesher produced: do not tick it, and do not
     // block the run either, which builds the mesh it needs on demand.
-    if (group.label === "Mesh generated" && item.done && !studyHasGeneratedMesh(study)) {
+    if (row.step === "mesh" && item.done && !studyHasGeneratedMesh(study)) {
       return [{ ...item, done: false, pending: MESH_BUILT_ON_RUN_NOTE }];
     }
     return [item];
   });
 
-  // A diagnostic no group claims must still block the run — silently dropping
-  // it would let a new validator rule pass the gate it was written to close.
-  return unclaimed.length ? [...items, { label: "Study valid", done: false, blockers: unclaimed }] : items;
+  // A problem outside the listed steps must still block the run.
+  const unclaimed = diagnostics.filter((item) => !ROW_FOR_STEP[item.step] || !definition.steps.includes(item.step));
+  return unclaimed.length ? [...items, { label: "Study valid", done: false, blockers: unclaimed.map((item) => item.message) }] : items;
+}
+
+function rowText(row: ReadinessRow, study: Study, terms: StudyTerms, done: boolean): string {
+  if (row.step === "supports") return `${capitalize(terms.support)} added`;
+  if (row.step !== "loads") return row.label;
+  // Imposed motion or two temperatures can drive a study that has no load.
+  return done && !study.loads.length ? `No ${terms.load} needed` : `${capitalize(terms.load)} added`;
+}
+
+function capitalize(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
 /**
@@ -136,13 +126,6 @@ export function readinessForStudy(study: Study | null, customMaterials: readonly
  * Mirrors the stepper's own row-to-step map in StepNav.
  */
 export function readinessItemStep(label: string): { step: "material" | "supports" | "loads" | "mesh"; stepLabel: string } | null {
-  if (label === "Material assigned") return { step: "material", stepLabel: "Material" };
-  if (label === "Support added") return { step: "supports", stepLabel: "Supports" };
-  if (label === "Load added") return { step: "loads", stepLabel: "Loads" };
-  if (label === "Mesh generated") return { step: "mesh", stepLabel: "Mesh" };
-  return null;
-}
-
-function matchesPrefix(diagnostic: Diagnostic, prefix: string): boolean {
-  return diagnostic.id === prefix || diagnostic.id.startsWith(`${prefix}-`);
+  const row = READINESS_ROWS.find((candidate) => candidate.label === label);
+  return row && row.step !== "run" ? { step: row.step, stepLabel: capitalize(row.step) } : null;
 }

@@ -9,6 +9,7 @@ import {
   installAutosavePageHideFlush,
   localRunIdForResultsRestore,
   parseAutosavedWorkspacePayload,
+  parseResultBundle,
   readAutosavedWorkspace,
   scheduleAutosavedUiSnapshotWrite,
   scheduleAutosavedWorkspaceWrite,
@@ -1110,5 +1111,40 @@ describe("autosave quota fallback", () => {
     const undoArtifacts = snapshot.ui.undoStack[0]!.studies[0]!.meshSettings.summary?.artifacts as Record<string, unknown>;
     expect(undoArtifacts.actualCoreModel).toBeUndefined();
     expect(undoArtifacts.meshConnectivity).toEqual({ connectedComponents: 1 });
+  });
+});
+
+describe("thermal workspace restore", () => {
+  const thermalSummary = {
+    analysisType: "steady_state_thermal" as const,
+    minTemperature: 20, maxTemperature: 80, temperatureUnits: "°C" as const, maxHeatFlux: 1000, heatFluxUnits: "W/m^2",
+    appliedHeat: 1, generatedHeat: 0, reactionHeat: -1, heatRateUnits: "W" as const, energyBalanceRelativeError: 0,
+    provenance: { kind: "opencae_core_fea" as const, solver: "opencae-core-steady-thermal", solverVersion: "1", meshSource: "actual_volume_mesh" as const, resultSource: "computed" as const, units: "m-N-s-Pa" as const }
+  };
+  const thermalFields = [{ id: "t", runId: "run-1", type: "temperature" as const, location: "node" as const, values: [20, 80], min: 20, max: 80, units: "°C" }];
+
+  test("keeps the draft heat load and the heat-flux view across a reload", () => {
+    // Regression: both values were missing from the restore lists, so a reload
+    // silently went back to a 500 N force and the stress view.
+    for (const [draftLoadType, resultMode] of [["heat_flux", "heat_flux"], ["heat_generation", "temperature"]] as const) {
+      const payload = JSON.stringify(buildAutosavedWorkspace({ project, displayModel, ui: { ...baseUi, draftLoadType, resultMode } as WorkspaceUiSnapshot }));
+      expect(parseAutosavedWorkspacePayload(payload)?.ui).toMatchObject({ draftLoadType, resultMode });
+    }
+  });
+
+  test("does not restore a stand-in type as the draft load", () => {
+    const payload = JSON.stringify(buildAutosavedWorkspace({ project, displayModel, ui: { ...baseUi, draftLoadType: "unsupported" } as WorkspaceUiSnapshot }));
+    expect(parseAutosavedWorkspacePayload(payload)?.ui.draftLoadType).toBe("force");
+  });
+
+  test("does not invent a load case for a thermal result", () => {
+    // Regression: only modal results were excluded, so a thermal result came
+    // back with a "Default" structural load case it never had.
+    const bundle = parseResultBundle({ activeRunId: "run-1", completedRunId: "run-1", summary: thermalSummary, fields: thermalFields }, { provenance: "keep" });
+    expect(bundle?.summary).toMatchObject({ analysisType: "steady_state_thermal" });
+    expect(bundle?.variants).toBeUndefined();
+    expect(bundle?.variantRefs).toBeUndefined();
+    expect(bundle?.activeVariantId).toBeUndefined();
+    expect(bundle?.fields[0]?.variantId).toBeUndefined();
   });
 });

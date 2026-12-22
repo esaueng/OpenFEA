@@ -1,4 +1,5 @@
 import type { DisplayFace, DisplayModel, Load, Study } from "@openfea/schema";
+import { LOAD_DEFINITIONS, STUDY_TYPES } from "@openfea/study-core";
 import { STANDARD_GRAVITY } from "@openfea/units";
 import * as THREE from "three";
 import { modelDirectionToViewerSpace as importedModelDirectionToViewerSpace, viewerDirectionToModelSpace as importedViewerDirectionToModelSpace } from "./modelOrientation";
@@ -37,12 +38,7 @@ const DIRECTION_VECTORS: Record<Exclude<LoadDirectionLabel, "Normal" | "Opposite
 };
 
 export function unitsForLoadType(type: LoadType) {
-  if (type === "heat_flux") return "W/m²";
-  if (type === "heat_generation") return "W/m³";
-  if (type === "pressure" || type === "surface_traction") return "kPa";
-  if (type === "volume_force") return "N/m^3";
-  if (type === "gravity") return "kg";
-  return "N";
+  return LOAD_DEFINITIONS[type].storedUnits ?? "";
 }
 
 /**
@@ -60,7 +56,7 @@ export function unitsForLoadType(type: LoadType) {
 export function loadMagnitudeError(valueSi: number, studyType: Study["type"]): string | null {
   if (!Number.isFinite(valueSi)) return "Enter a number.";
   if (valueSi === 0) return "Magnitude cannot be zero.";
-  if (studyType !== "steady_state_thermal" && valueSi < 0) {
+  if (STUDY_TYPES[studyType].physics !== "thermal" && valueSi < 0) {
     return "Magnitude must be greater than zero. Use Direction to reverse the load.";
   }
   return null;

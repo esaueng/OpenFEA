@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { validateStudy } from "@openfea/study-core";
-import type { Study } from "@openfea/schema";
+import { StudySchema, type Study } from "@openfea/schema";
 import { MESH_BUILT_ON_RUN_NOTE, blockingReadinessItems, readinessForStudy, readinessItemStep, readinessItemText, studyHasGeneratedMesh } from "./runReadiness";
 
 describe("readinessItemStep", () => {
@@ -88,6 +88,47 @@ describe("thermal readiness wording", () => {
     expect(items.map(readinessItemText)).not.toContain("Support added");
     expect(items.map(readinessItemText)).not.toContain("Load added");
     expect(readinessForStudy(readyStaticStudy).map(readinessItemText)).toEqual(["Material assigned", "Support added", "Load added", "Mesh generated"]);
+  });
+});
+
+describe("readiness rows own every problem of their step", () => {
+  test("an elastic support that cannot hold the part leaves the support row open", () => {
+    // Regression: the diagnostic's id matched no row prefix, so "Support added"
+    // was ticked while a separate "Study valid" row blocked the run.
+    const study = {
+      ...readyStaticStudy,
+      constraints: [{ id: "es", type: "elastic_support", selectionRef: "selection-fixed", parameters: { normalStiffness: 5e7, tangentialStiffness: 0, units: "N/m^3" }, status: "complete" }]
+    } as unknown as Study;
+    const readiness = readinessForStudy(study);
+    expect(readiness.find((item) => item.label === "Support added")).toMatchObject({ done: false, blockers: [expect.stringContaining("cannot hold the part")] });
+    expect(readiness.some((item) => item.label === "Study valid")).toBe(false);
+  });
+
+  test("a study of an unknown type shows one row and ticks nothing", () => {
+    const study = StudySchema.parse({ ...readyStaticStudy, type: "linear_buckling" });
+    const readiness = readinessForStudy(study);
+    expect(readiness.map((item) => [readinessItemText(item), item.done])).toEqual([["Analysis type supported", false]]);
+    expect(blockingReadinessItems(readiness)).toHaveLength(1);
+  });
+
+  test("an unknown load blocks the load row of its study", () => {
+    const study = StudySchema.parse({ ...readyStaticStudy, loads: [...readyStaticStudy.loads, { id: "conv", type: "convection", selectionRef: "selection-face", parameters: {}, status: "complete" }] });
+    expect(readinessForStudy(study).filter((item) => !item.done).map((item) => item.label)).toEqual(["Load added"]);
+  });
+
+  test("a run driven without a load says so instead of claiming one was added", () => {
+    const thermal = {
+      ...readyStaticStudy,
+      type: "steady_state_thermal",
+      constraints: [
+        { id: "hot", type: "prescribed_temperature", selectionRef: "selection-face", parameters: { value: 80, units: "°C" }, status: "complete" },
+        { id: "cold", type: "prescribed_temperature", selectionRef: "selection-fixed", parameters: { value: 20, units: "°C" }, status: "complete" }
+      ],
+      loads: []
+    } as unknown as Study;
+    const readiness = readinessForStudy(thermal);
+    expect(blockingReadinessItems(readiness)).toEqual([]);
+    expect(readinessItemText(readiness.find((item) => item.label === "Load added")!)).toBe("No heat load needed");
   });
 });
 

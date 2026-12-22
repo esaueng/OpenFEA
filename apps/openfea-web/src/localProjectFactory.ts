@@ -1,5 +1,5 @@
 import type { Constraint, DisplayModel, Load, Project } from "@openfea/schema";
-import { safeParseLocalProject } from "@openfea/schema";
+import { STUDY_ANALYSIS_TYPES, safeParseLocalProject } from "@openfea/schema";
 import { bracketDemoProject, bracketDisplayModel } from "@openfea/samples";
 import { stlDimensionsFromBase64 } from "@openfea/units";
 import { parseDisplayModel, parseResultBundle } from "./appPersistence";
@@ -13,7 +13,7 @@ const BEAM_RENDER_HEIGHT = 0.28;
 const BEAM_RENDER_DEPTH = 0.36;
 const BEAM_PHYSICAL_LENGTH_MM = 160;
 const BEAM_PAYLOAD_VOLUME_M3 = 0.00018432;
-const SAMPLE_ANALYSIS_TYPES: readonly SampleAnalysisType[] = ["static_stress", "dynamic_structural", "modal_analysis", "steady_state_thermal"];
+const SAMPLE_ANALYSIS_TYPES: readonly SampleAnalysisType[] = STUDY_ANALYSIS_TYPES;
 const BEAM_STRUCTURAL_DIMENSIONS: NonNullable<DisplayModel["dimensions"]> = {
   x: BEAM_PHYSICAL_LENGTH_MM,
   y: BEAM_PHYSICAL_LENGTH_MM * (BEAM_RENDER_HEIGHT / BEAM_RENDER_LENGTH),

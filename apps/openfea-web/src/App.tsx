@@ -2,12 +2,12 @@ import { trackUsage } from "./analytics";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { hasAutosavedWorkspace, readAutosavedThemeMode } from "./autosaveStorage";
 import { StartScreen } from "./components/StartScreen";
+import type { StudyAnalysisType } from "@openfea/schema";
 
 type SampleModelId = "bracket" | "plate" | "cantilever";
-type SampleAnalysisType = "static_stress" | "dynamic_structural" | "modal_analysis" | "steady_state_thermal";
 
 export type WorkspaceInitialAction =
-  | { type: "loadSample"; sample?: SampleModelId; analysisType?: SampleAnalysisType }
+  | { type: "loadSample"; sample?: SampleModelId; analysisType?: StudyAnalysisType }
   | { type: "createProject" }
   | { type: "openProject"; file: File };
 

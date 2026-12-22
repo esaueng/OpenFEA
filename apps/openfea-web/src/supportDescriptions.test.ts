@@ -1,7 +1,9 @@
 import { describe, expect, test } from "vitest";
 import type { Constraint, DisplayFace } from "@openfea/schema";
 import { ConstraintSchema } from "@openfea/schema";
-import { elasticSupportParameters, fixedSupportParameters, foundationModulusForDisplay, foundationModulusFromDisplay, isPartialFixedSupport, structuralSupportDescription, symmetryCheckForDisplayFace, symmetryCheckForFaces } from "./supportDescriptions";
+import { quantityFromText } from "./components/panels/QuantityField";
+import { fixedSupportParameters, isPartialFixedSupport, supportDescription, symmetryCheckForDisplayFace, symmetryCheckForFaces } from "./supportDescriptions";
+import { newSupport } from "./supportEntries";
 
 function face(label: string, normal: [number, number, number], surfaceType: DisplayFace["surfaceType"] = "planar"): DisplayFace {
   return { id: label, label, color: "#888", center: [0, 0, 0], normal, stressValue: 0, surfaceType };
@@ -13,15 +15,15 @@ function support(type: Constraint["type"], parameters: Record<string, unknown> =
 
 describe("support descriptions (plan 036 R1.4)", () => {
   test("rows name every component a fixed support holds and the ones it leaves free", () => {
-    expect(structuralSupportDescription(support("fixed"))).toBe("Fixed support (X, Y, Z)");
-    expect(structuralSupportDescription(support("fixed", { components: ["x", "z"] }))).toBe("Fixed support (X, Z; Y free)");
-    expect(structuralSupportDescription(support("fixed", { components: ["y"] }))).toBe("Fixed support (Y; X, Z free)");
-    expect(structuralSupportDescription(support("prescribed_displacement", { value: 1, component: "x" }))).toBeUndefined();
+    expect(supportDescription(support("fixed"))).toBe("Fixed support (X, Y, Z)");
+    expect(supportDescription(support("fixed", { components: ["x", "z"] }))).toBe("Fixed support (X, Z; Y free)");
+    expect(supportDescription(support("fixed", { components: ["y"] }))).toBe("Fixed support (Y; X, Z free)");
+    expect(supportDescription(support("prescribed_displacement", { value: 1, component: "x" }))).toBe("Prescribed displacement (1\u00a0mm x)");
   });
 
   test("symmetry rows name the face-normal axis when the faces are known", () => {
-    expect(structuralSupportDescription(support("symmetry"), [face("Top", [0, 0, 1])])).toBe("Symmetry / roller (holds Z, the face normal)");
-    expect(structuralSupportDescription(support("symmetry"))).toBe("Symmetry / roller (holds the face normal)");
+    expect(supportDescription(support("symmetry"), [face("Top", [0, 0, 1])])).toBe("Symmetry / roller (holds Z, the face normal)");
+    expect(supportDescription(support("symmetry"))).toBe("Symmetry / roller (holds the face normal)");
   });
 
   test("the panel pre-check accepts axis-aligned flat faces and refuses tilted or curved ones explicitly", () => {
@@ -48,12 +50,12 @@ describe("support descriptions (plan 036 R1.4)", () => {
   });
 
   test("elastic support rows show both stiffnesses in project units; the study keeps N/m^3 (plan 036 R1.5)", () => {
-    const elastic = support("elastic_support", elasticSupportParameters({ label: "ES 1" }, 5e7, 2.714471e5));
+    const elastic = newSupport([], { type: "elastic_support", normalStiffness: 5e7, tangentialStiffness: 2.714471e5 }, "selection-a").constraint;
     expect(elastic.parameters).toEqual({ label: "ES 1", normalStiffness: 5e7, tangentialStiffness: 2.714471e5, units: "N/m^3" });
-    expect(structuralSupportDescription(elastic, [], "SI")).toBe("Elastic support (normal 0.05 N/mm³, tangential 0.0002714 N/mm³)");
-    expect(structuralSupportDescription(elastic, [], "US")).toMatch(/^Elastic support \(normal 184(\.\d+)? lbf\/in³, tangential 1 lbf\/in³\)$/);
-    expect(foundationModulusFromDisplay(foundationModulusForDisplay(5e7, "US"), "US")).toBeCloseTo(5e7, 3);
-    expect(foundationModulusFromDisplay(0.05, "SI")).toBeCloseTo(5e7, 3);
+    expect(supportDescription(elastic, [], "SI")).toBe("Elastic support (normal 0.05 N/mm³, tangential 0.0002714 N/mm³)");
+    expect(supportDescription(elastic, [], "US")).toMatch(/^Elastic support \(normal 184(\.\d+)? lbf\/in³, tangential 1 lbf\/in³\)$/);
+    expect(quantityFromText("184.2", "foundation_modulus", "US")).toBeCloseTo(184.2 * 271_447.14, -3);
+    expect(quantityFromText("0.05", "foundation_modulus", "SI")).toBeCloseTo(5e7, 3);
     expect(ConstraintSchema.safeParse(elastic).success).toBe(true);
     for (const parameters of [{ normalStiffness: 0, tangentialStiffness: 0 }, { normalStiffness: -1, tangentialStiffness: 1 }, { normalStiffness: 1, tangentialStiffness: 1, units: "N/mm^3" }, {}]) {
       expect(ConstraintSchema.safeParse(support("elastic_support", parameters)).success, JSON.stringify(parameters)).toBe(false);

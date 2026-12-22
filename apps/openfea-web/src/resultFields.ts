@@ -5,7 +5,7 @@ import { semanticResultFieldKey, stressComponentForField } from "./resultSelecti
 import { formatDisplayNumber } from "./formatDisplayNumber";
 import type { ResultMode } from "./workspaceViewTypes";
 
-export type ResultFieldMode = "stress" | "displacement" | "safety_factor" | "velocity" | "acceleration" | "mode_shape" | "temperature" | "heat_flux";
+export type ResultFieldMode = ResultMode;
 
 export function compatibleResultModeForSummary(summary: ResultSummary | null | undefined, currentMode: ResultMode): ResultMode {
   if (!summary) return currentMode;

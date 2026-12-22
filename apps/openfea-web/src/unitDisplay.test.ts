@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
-import { KG_PER_M3_PER_LB_PER_IN3, defaultSolverMethodForStudy, displayUnitText, densityForUnits, displayModelForUnits, formatDensity, formatDisplayNumber, formatForce, formatLength, formatMass, formatMaterialStress, formatResultMetric, formatResultNumber, formatResultProvenanceLabel, formatStress, formatUnitSystemLabel, formatVolume, loadValueForUnits, massForUnits, resultFieldForUnits, resultSummaryForUnits, resultValueForUnits, resultValueFromDisplayUnits, volumeForUnits } from "./unitDisplay";
+import type { ThermalResultSummary } from "@openfea/schema";
+import { KG_PER_M3_PER_LB_PER_IN3, defaultSolverMethodForStudy, displayUnitText, densityForUnits, displayModelForUnits, formatDensity, formatDisplayNumber, formatForce, formatLength, formatMass, formatMaterialStress, formatResultMetric, formatResultNumber, formatResultProvenanceLabel, formatStress, formatUnitSystemLabel, formatVolume, loadValueForUnits, massForUnits, resultFieldForUnits, resultSummaryForUnits, resultValueForUnits, resultValueFromDisplayUnits, storedLoadValue, volumeForUnits } from "./unitDisplay";
 
 describe("unit display formatting", () => {
   test("uses one canonical solver method for each study type", () => {
@@ -279,5 +280,56 @@ describe("displayUnitText", () => {
   test("leaves text without carets, including exponent notation, untouched", () => {
     expect(displayUnitText("6.585e+8")).toBe("6.585e+8");
     expect(displayUnitText("Static Stress")).toBe("Static Stress");
+  });
+});
+
+describe("heat quantities", () => {
+  const BTU_PER_HOUR_FT2 = 3.1545907;
+
+  test("a US project reads heat flux in the unit its legend names", () => {
+    // Regression: the legend said BTU/(h·ft²) while the values stayed in W/m²,
+    // so the number was 3.15 times too large for the unit beside it.
+    const field = { id: "f", runId: "r", type: "heat_flux" as const, location: "node" as const, values: [0, 1000], min: 0, max: 1000, units: "W/m^2", vectors: [[0, 0, 0], [1000, 0, 0]] as [number, number, number][] };
+    const shown = resultFieldForUnits(field, "US");
+    expect(shown.units).toBe("BTU/(h·ft²)");
+    expect(shown.max).toBeCloseTo(1000 / BTU_PER_HOUR_FT2, 3);
+    expect(shown.vectors?.[1]?.[0]).toBeCloseTo(shown.max, 9);
+    expect(resultFieldForUnits(field, "SI")).toMatchObject({ units: "W/m²", max: 1000 });
+    expect(resultValueFromDisplayUnits(field, shown.max, "US")).toBeCloseTo(1000, 6);
+  });
+
+  test("a result from a mesh in millimetres reads in W/m²", () => {
+    expect(resultValueForUnits({ type: "heat_flux", units: "W/mm^2" }, 0.01, "SI")).toEqual({ value: 10_000, units: "W/m²" });
+    expect(resultValueForUnits({ type: "heat_flux", units: "W/mm^2" }, 0.01, "US").value).toBeCloseTo(10_000 / BTU_PER_HOUR_FT2, 2);
+  });
+
+  test("heat loads convert both ways", () => {
+    const flux = loadValueForUnits(10_000, "W/m²", "US");
+    expect(flux).toMatchObject({ units: "BTU/(h·ft²)" });
+    expect(flux.value).toBeCloseTo(3169.98, 1);
+    expect(loadValueForUnits(flux.value, flux.units, "SI").value).toBeCloseTo(10_000, 6);
+    const generation = loadValueForUnits(1e6, "W/m³", "US");
+    expect(generation).toMatchObject({ units: "BTU/(h·ft³)" });
+    expect(generation.value).toBeCloseTo(96_621.1, 0);
+    expect(loadValueForUnits(generation.value, generation.units, "SI").value).toBeCloseTo(1e6, 3);
+  });
+
+  test("loads stored in a unit older files used read in the project's unit", () => {
+    // Regression: 1 MPa was listed as "1 MPa" and opened in the edit form as 1 kPa.
+    expect(loadValueForUnits(1, "MPa", "SI")).toEqual({ value: 1000, units: "kPa" });
+    expect(loadValueForUnits(1, "MPa", "US").value).toBeCloseTo(145.038, 2);
+    expect(storedLoadValue(1, "MPa")).toBe(1000);
+    expect(storedLoadValue(2, "N/mm^3")).toBe(2e9);
+    expect(storedLoadValue(5, undefined)).toBe(5);
+  });
+
+  test("the thermal summary converts its peak flux with its temperatures", () => {
+    const summary = {
+      analysisType: "steady_state_thermal" as const, minTemperature: 0, maxTemperature: 100, temperatureUnits: "°C" as const, maxHeatFlux: 1000, heatFluxUnits: "W/m^2",
+      appliedHeat: 1, generatedHeat: 0, reactionHeat: -1, heatRateUnits: "W" as const, energyBalanceRelativeError: 0
+    };
+    const shown = resultSummaryForUnits(summary as unknown as ThermalResultSummary, "US");
+    expect(shown).toMatchObject({ minTemperature: 32, maxTemperature: 212, temperatureUnits: "°F", heatFluxUnits: "BTU/(h·ft²)" });
+    expect(shown.maxHeatFlux).toBeCloseTo(316.998, 2);
   });
 });
