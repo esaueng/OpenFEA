@@ -7,7 +7,7 @@ The solve ladder runs the CPU solver on generated test parts from about 30,000 t
 - **Kernel memory, factor sizes, residuals and reactions** are final. They do not depend on what else the machine does, and the displacements and reactions from Chromium equal those from Node bit for bit.
 - **JavaScript and process memory** vary a little between runs with garbage collection. The JavaScript figures are samples, so they can miss a short peak.
 - **Times are provisional.** They were taken in Node on 2026-12-22 on a machine shared with other work (4 virtual cores, Intel Xeon at 2.3 GHz, 16 GB). Expect a quiet machine to be faster.
-- **Chromium has run 7 of the 42 cases with this build**, among them the largest ones (table below). An earlier build of the same solver ran all 20 cases up to 150,000 DOF ([below](#chromium-up-to-150000-dof)). WebKit and Firefox have not run at all.
+- **Chromium has run all 42 cases** with this solver, and every one passed its gates ([below](#in-chromium)). WebKit and Firefox have not run at all.
 
 To replace the provisional times, run this on a quiet machine:
 
@@ -60,15 +60,54 @@ A thermal study has one unknown per node, so its factor is about a ninth of the 
 
 **One thread or several.** Browsers without shared memory use the single-threaded kernel. Ten Tet10 cases, from 75k up to the block and the bracket at 300k and the slender bar at 500k, gave the same bits in displacement, reaction and residual with it, and the kernel memory differed by 1% or less. The Tet4 cases have only run with three threads.
 
-**In Chromium.** All cases below passed every gate and gave the same bits as Node. Process is the largest single browser process, the one that runs the page and the solver.
+### In Chromium
 
-| Part and element | DOF | Solver | Kernel GB | JavaScript GB | Process GB | Seconds, provisional |
+All 42 cases ran in Chromium 159 on 2026-12-22 with three threads. Every case passed its gates and gave the same displacement, reaction or frequencies as Node, bit for bit. *Process* is the largest single browser process, the one that runs the page and the solver. *Seconds* is the whole solver call, from normalization to recovered stresses; tests ran on the same machine, so read it as an upper bound. Raw results: [`solve-ladder/2026-12-22-chromium.json`](solve-ladder/2026-12-22-chromium.json).
+
+| Case | DOF | Solver | Kernel GB | JavaScript GB | Process GB | Seconds, provisional |
 |---|---:|---|---:|---:|---:|---:|
-| Block Tet10 | 299,811 | direct | 3.74 | 0.68 | 4.80 | 85 |
-| Bracket Tet4 | 495,378 | direct | 3.75 | 1.34 | 5.42 | 95 |
-| Slender Tet10 | 498,825 | direct | 3.24 | 1.18 | 4.71 | 34 |
-| Bracket Tet10 | 499,317 | iterative | 0.65 | 1.18 | 2.15 | 551 |
-| Slender Tet4 | 499,500 | direct | 2.73 | 1.37 | 4.41 | 42 |
+| `block-tet4-30k-static` | 29,478 | direct | 0.14 | 0.09 | 0.83 | 1.7 |
+| `block-tet4-30k-modal` | 29,478 | direct | 0.16 | 0.10 | 0.88 | 2.8 |
+| `block-tet4-30k-dynamic` | 29,478 | direct | 0.14 | 0.12 | 0.87 | 5.4 |
+| `block-tet10-30k-static` | 28,611 | direct | 0.16 | 0.07 | 0.74 | 1.7 |
+| `block-tet10-30k-modal` | 28,611 | direct | 0.18 | 0.09 | 0.81 | 2.6 |
+| `block-tet10-30k-dynamic` | 28,611 | direct | 0.16 | 0.11 | 0.78 | 5.3 |
+| `bracket-tet4-30k-static` | 29,325 | direct | 0.08 | 0.07 | 0.70 | 1.1 |
+| `bracket-tet4-30k-modal` | 29,325 | direct | 0.09 | 0.10 | 0.73 | 1.2 |
+| `bracket-tet4-30k-dynamic` | 29,325 | direct | 0.08 | 0.15 | 0.77 | 4.2 |
+| `bracket-tet10-30k-static` | 29,325 | direct | 0.10 | 0.06 | 0.58 | 1.0 |
+| `bracket-tet10-30k-modal` | 29,325 | direct | 0.11 | 0.08 | 0.62 | 2.2 |
+| `bracket-tet10-30k-dynamic` | 29,325 | direct | 0.10 | 0.11 | 0.66 | 3.9 |
+| `slender-tet4-30k-static` | 29,916 | direct | 0.07 | 0.08 | 0.64 | 1.2 |
+| `slender-tet4-30k-modal` | 29,916 | direct | 0.08 | 0.08 | 0.66 | 1.1 |
+| `slender-tet4-30k-dynamic` | 29,916 | direct | 0.07 | 0.12 | 0.79 | 3.0 |
+| `slender-tet10-30k-static` | 29,841 | direct | 0.10 | 0.06 | 0.58 | 1.0 |
+| `slender-tet10-30k-modal` | 29,841 | direct | 0.11 | 0.07 | 0.64 | 1.3 |
+| `slender-tet10-30k-dynamic` | 29,841 | direct | 0.10 | 0.10 | 0.68 | 4.1 |
+| `block-tet4-75k-static` | 74,589 | direct | 0.48 | 0.20 | 1.71 | 5.1 |
+| `block-tet10-75k-static` | 74,589 | direct | 0.59 | 0.19 | 1.78 | 5.1 |
+| `bracket-tet4-75k-static` | 74,865 | direct | 0.29 | 0.19 | 1.32 | 3.4 |
+| `bracket-tet10-75k-static` | 74,865 | direct | 0.34 | 0.17 | 1.36 | 3.0 |
+| `slender-tet4-75k-static` | 74,880 | direct | 0.22 | 0.19 | 1.13 | 2.9 |
+| `slender-tet10-75k-static` | 74,601 | direct | 0.30 | 0.16 | 1.27 | 2.8 |
+| `block-tet4-150k-static` | 148,857 | direct | 1.28 | 0.43 | 2.35 | 16.5 |
+| `block-tet10-150k-static` | 148,857 | direct | 1.48 | 0.37 | 2.70 | 16.0 |
+| `bracket-tet4-150k-static` | 146,718 | direct | 0.73 | 0.40 | 1.70 | 8.9 |
+| `bracket-tet10-150k-static` | 148,473 | direct | 0.87 | 0.35 | 2.00 | 7.1 |
+| `slender-tet4-150k-static` | 150,000 | direct | 0.53 | 0.38 | 1.60 | 6.2 |
+| `slender-tet10-150k-static` | 149,919 | direct | 0.73 | 0.36 | 1.88 | 5.7 |
+| `block-tet4-300k-static` | 299,811 | direct | 3.29 | 0.88 | 4.67 | 49.9 |
+| `block-tet10-300k-static` | 299,811 | direct | 3.74 | 0.70 | 4.80 | 62.7 |
+| `bracket-tet4-300k-static` | 299,145 | direct | 1.87 | 0.68 | 3.15 | 23.4 |
+| `bracket-tet10-300k-static` | 295,911 | direct | 2.14 | 0.66 | 3.17 | 19.6 |
+| `slender-tet4-300k-static` | 299,637 | direct | 1.43 | 0.79 | 2.73 | 16.1 |
+| `slender-tet10-300k-static` | 299,637 | direct | 1.68 | 0.67 | 2.72 | 15.5 |
+| `block-tet4-500k-static` | 499,488 | iterative, 560 steps | 0.35 | 1.41 | 2.08 | 137 |
+| `block-tet10-500k-static` | 493,683 | iterative, 716 steps | 0.69 | 1.19 | 3.74 | 340 |
+| `bracket-tet4-500k-static` | 495,378 | direct | 3.75 | 1.35 | 5.47 | 49.0 |
+| `bracket-tet10-500k-static` | 499,317 | iterative, 1,203 steps | 0.65 | 1.16 | 3.55 | 517 |
+| `slender-tet4-500k-static` | 499,500 | direct | 2.73 | 1.36 | 4.44 | 40.2 |
+| `slender-tet10-500k-static` | 498,825 | direct | 3.24 | 1.17 | 4.72 | 39.0 |
 
 ## The limits that follow
 
@@ -122,36 +161,9 @@ Run the Node reference again only when the solver or the parts change. It takes 
 
 It is manual and not part of CI: the large cases need more memory than a CI runner should spend, and times on shared runners vary too much to gate on.
 
-## Chromium up to 150,000 DOF
+## What the times show
 
-An earlier build of the direct solver ran the 20 cases of the first ladder in Chromium 159 on 2026-12-22, with three threads. Every case passed its gates and matched the Node reference of that time within 1e-6. Raw results: [`solve-ladder/2026-12-22-chromium.json`](solve-ladder/2026-12-22-chromium.json).
-
-Other jobs shared the machine (load average about 6 to 12 on 4 virtual cores), so read the times as an upper bound. *Solve* is factorization and solution. *Total* is the whole solver call, from normalization or assembly to recovered stresses.
-
-| Case | DOF | Solve s | Total s | Gates |
-|---|---|---|---|---|
-| `block-tet4-30k-static` | 29,478 | 1.3 | 2.4 | pass |
-| `block-tet4-30k-modal` | 29,478 | – | 3.8 | pass |
-| `block-tet4-30k-dynamic` | 29,478 | – | 5.7 | pass |
-| `block-tet10-30k-static` | 28,611 | 3.2 | 5.0 | pass |
-| `block-tet10-30k-modal` | 28,611 | – | 2.8 | pass |
-| `block-tet10-30k-dynamic` | 28,611 | – | 5.6 | pass |
-| `slender-tet4-30k-static` | 29,916 | 0.4 | 1.2 | pass |
-| `slender-tet4-30k-modal` | 29,916 | – | 1.2 | pass |
-| `slender-tet4-30k-dynamic` | 29,916 | – | 3.2 | pass |
-| `slender-tet10-30k-static` | 29,841 | 0.6 | 1.1 | pass |
-| `slender-tet10-30k-modal` | 29,841 | – | 2.2 | pass |
-| `slender-tet10-30k-dynamic` | 29,841 | – | 4.0 | pass |
-| `block-tet4-75k-static` | 74,589 | 5.3 | 8.2 | pass |
-| `block-tet10-75k-static` | 74,589 | 9.2 | 11.7 | pass |
-| `slender-tet4-75k-static` | 74,880 | 1.5 | 4.6 | pass |
-| `slender-tet10-75k-static` | 74,601 | 3.2 | 6.2 | pass |
-| `block-tet4-150k-static` | 148,857 | 21.8 | 30.0 | pass |
-| `block-tet10-150k-static` | 148,857 | 33.8 | 38.8 | pass |
-| `slender-tet4-150k-static` | 150,000 | 3.2 | 9.8 | pass |
-| `slender-tet10-150k-static` | 149,919 | 4.7 | 8.8 | pass |
-
-- **Slender parts are the fast ones.** The 50:1 bar took 0.2 to 0.8 times as long as the block of the same size, because a long thin part fills in less when it is factorized. With the iterative solver it took 9 to 37 times as long.
+- **Slender parts are the fast ones.** Where both were solved directly, the 50:1 bar took 0.25 to 0.7 times as long as the block of the same size, because a long thin part fills in less when it is factorized. With the iterative solver it took 9 to 37 times as long.
 - **Extra work is cheap once the matrix is factorized.** Measured in Node on `block-tet10-30k`, one run each, on the same busy machine:
 
   | Study | Time |
