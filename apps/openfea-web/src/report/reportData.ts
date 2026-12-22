@@ -546,7 +546,7 @@ function analysisAssumptions(type: Study["type"], summary: ResultSummary): strin
     case "unsupported": return MISSING;
     case "dynamic_structural": return "Linear elastic material, small displacements";
     case "modal_analysis": return "Linear elastic material, no damping, loads not used";
-    case "steady_state_thermal": return "Conduction only, constant conductivity";
+    case "steady_state_thermal": return "Settled temperatures, constant conductivity, no radiation, no heat through faces without a thermal boundary";
   }
 }
 

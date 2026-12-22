@@ -91,6 +91,8 @@ describe("buildReportData", () => {
     } });
     expect(data.materials.headers).toEqual(["Material / target", `Thermal conductivity (${unitSystem === "US" ? "BTU/(h·ft·°F)" : "W/(m·K)"})`]);
     expect(Number(data.materials.rows[0]?.[1])).toBeCloseTo(unitSystem === "US" ? 167 / 1.730735 : 167, 1);
+    // A fixed temperature and convection carry heat away too, so not "conduction only".
+    expect(data.solver.find((row) => row.label === "Assumptions")?.value).toContain("no radiation");
     expect(data.boundaryFigure.title).toBe("Thermal boundary conditions on the model");
     expect(data.boundaryFigure.caption).toBe("Undeformed model. Labels match the Supports and Loads tables below.");
     expect(data.supports.rows[0]?.slice(0, 2)).toEqual(["T 1", unitSystem === "US" ? "Fixed temperature (68\u00a0°F)" : "Fixed temperature (20\u00a0°C)"]);
