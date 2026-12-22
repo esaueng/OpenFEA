@@ -38,6 +38,27 @@ test("the row after a removed one takes its place, or the last one left", async 
   await waitFor(() => expect(focused()).toBe(button("Remove one")));
 });
 
+test("the face list, which opens over the part when it has the focus, does not take the place of a notice", async () => {
+  function Viewer({ notice = true }: { notice?: boolean }) {
+    const root = useRef<HTMLDivElement>(null);
+    const main = useRef<HTMLElement>(null);
+    useKeepFocus(root, main);
+    return (
+      <div ref={root}>
+        <main ref={main} tabIndex={-1}>
+          {notice && <button type="button">Dismiss</button>}
+          <div className="viewer-a11y-faces"><button type="button">Top face</button></div>
+          <button type="button">Fit</button>
+        </main>
+      </div>
+    );
+  }
+  const { rerender } = render(<Viewer />);
+  button("Dismiss").focus();
+  rerender(<Viewer notice={false} />);
+  await waitFor(() => expect(focused()).toBe(button("Fit")));
+});
+
 test("the page takes the focus when a whole part of it goes away", async () => {
   const { rerender } = render(<Page />);
   button("Remove two").focus();
