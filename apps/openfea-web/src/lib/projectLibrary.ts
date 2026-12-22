@@ -43,6 +43,8 @@ export interface LibrarySave extends LibraryRecord {
   viewOnly?: boolean;
   /** Every part the setup refers to. `parts` only has to hold the ones not stored yet. */
   partIds: readonly string[];
+  /** Parts the setup no longer refers to stay, because an older version of the project is still in use. */
+  keepParts?: boolean;
 }
 
 export type LibrarySaveOutcome = { status: "saved"; revision: number } | { status: "conflict" };
@@ -87,7 +89,7 @@ export function createProjectLibrary(): ProjectLibrary {
       });
     },
 
-    async save({ entry, setup, parts, partIds, baseRevision, viewOnly = false }) {
+    async save({ entry, setup, parts, partIds, baseRevision, viewOnly = false, keepParts = false }) {
       return withDatabase((db) => new Promise<LibrarySaveOutcome>((resolve, reject) => {
         const transaction = db.transaction([ENTRY_STORE, SETUP_STORE, PART_STORE], "readwrite");
         const entries = transaction.objectStore(ENTRY_STORE);
@@ -100,12 +102,13 @@ export function createProjectLibrary(): ProjectLibrary {
           entries.put({ ...entry, revision, ...(viewOnly ? { savedBy: current.result?.savedBy } : {}) } satisfies LibraryEntry);
           transaction.objectStore(SETUP_STORE).put({ id: entry.id, setup } satisfies StoredSetup);
           for (const [partId, value] of parts) partStore.put({ key: partKey(entry.id, partId), projectId: entry.id, partId, value } satisfies StoredPart);
+          outcome = { status: "saved", revision };
+          if (keepParts) return;
           const needed = new Set(partIds.map((partId) => partKey(entry.id, partId)));
           const stored = partStore.index("projectId").getAllKeys(entry.id);
           stored.onsuccess = () => {
             for (const key of stored.result) if (!needed.has(String(key))) partStore.delete(key);
           };
-          outcome = { status: "saved", revision };
         };
         settleTransaction(transaction, () => resolve(outcome), reject);
       }));

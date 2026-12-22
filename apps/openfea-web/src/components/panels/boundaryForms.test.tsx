@@ -1,13 +1,16 @@
 // @vitest-environment happy-dom
 
 import { useState } from "react";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { StudySchema, type Constraint, type DisplayFace, type DisplayModel, type Load, type Project, type Study } from "@openfea/schema";
 import type { LoadDirectionLabel, LoadType } from "../../loadPreview";
+import { createOpenEdits } from "../../state/openEdits";
 import { sampleProject } from "../../state/testSupport";
+import { createWorkspaceStore } from "../../state/workspaceState";
 import type { RightPanelProps } from "./RightPanelProps";
 import { LoadsPanel, SupportsPanel } from "./SupportsLoadsPanels";
+import { OpenEditsContext } from "./useOpenEdit";
 
 afterEach(cleanup);
 
@@ -17,6 +20,8 @@ const side = face("side", "Side face", [1, 0, 0]);
 const bore = face("bore", "Bore", [1e-17, 0, 0], { surfaceType: "cylindrical" });
 const displayModel: DisplayModel = { id: "display-uploaded", name: "part.step", bodyCount: 1, faces: [top, side, bore] };
 const project = { id: "p", name: "P", unitSystem: "SI", studies: [] } as unknown as Project;
+
+const beam = await sampleProject("static_stress", "cantilever");
 
 const load = (id: string, type: LoadType, parameters: Record<string, unknown>, selectionRef = "s-top"): Load => ({ id, type, selectionRef, parameters: { label: id, ...parameters }, status: "complete" });
 const support = (id: string, type: Constraint["type"], parameters: Record<string, unknown> = {}, selectionRef = "s-top"): Constraint => ({ id, type, selectionRef, parameters: { label: id, ...parameters }, status: "complete" });
@@ -258,6 +263,34 @@ describe("the point of a remote force", () => {
     fireEvent.change(coordinate("Z"), { target: { value: "" } });
     expect(button("Add load").disabled).toBe(true);
     expect(screen.getByRole("alert").textContent).toBe("Enter X, Y and Z for the point where the force acts.");
+  });
+});
+
+describe("an edit that cannot be used takes the focus to what is wrong", () => {
+  const boltPreload = load("L1", "bolt_preload", { value: 5000, units: "N", direction: [0, 0, 1], secondarySelectionRef: "s-side" });
+  const force = load("L1", "force", { value: 500, units: "N", direction: [0, 0, -1], directionMode: "-Z" }, "s-bore");
+  const cases: Array<[string, () => Partial<RightPanelProps>, () => void, () => HTMLElement, string]> = [
+    ["the opposing face", () => ({ study: studyWith({ loads: [boltPreload] }) }),
+      () => fireEvent.change(screen.getByLabelText("Opposing face"), { target: { value: "" } }),
+      () => screen.getByLabelText("Opposing face"), "Choose a different opposing face."],
+    ["the direction", () => ({ study: studyWith({ loads: [force] }) }),
+      () => fireEvent.click(radio("Into face")),
+      () => within(screen.getByRole("radiogroup", { name: "Direction" })).getByRole("radio", { checked: true }), "Choose Along axis."],
+    ["a coordinate", () => ({ study: { ...beam.study, loads: [{ ...beam.study.loads[0]!, id: "L1", type: "remote_force", parameters: { label: "L1", ...intoTop, value: 500, units: "N", remotePoint: [0, 0, 0] } }] }, displayModel: beam.displayModel }),
+      () => fireEvent.change(coordinateField("Y"), { target: { value: "" } }),
+      () => coordinateField("Y"), "Enter X, Y and Z for the point where the force acts."]
+  ];
+  const coordinateField = (axis: string) => within(screen.getByRole("group", { name: "Point where the force acts" })).getByRole<HTMLInputElement>("textbox", { name: axis });
+
+  test.each(cases)("%s", async (_name, overrides, spoil, field, reason) => {
+    const store = createWorkspaceStore();
+    const edits = createOpenEdits({ store });
+    render(<OpenEditsContext value={edits}><Loads openEntryId="L1" {...overrides()} /></OpenEditsContext>);
+    spoil();
+    expect(edits.commit()).toBe(false);
+    expect(store.getState().messages.status).toContain(reason);
+    await waitFor(() => expect(document.activeElement).toBe(field()));
+    expect(field().closest('[aria-invalid="true"]')).not.toBeNull();
   });
 });
 

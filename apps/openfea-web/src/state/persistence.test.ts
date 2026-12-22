@@ -22,6 +22,7 @@ async function workspace() {
     newSlot: (id = "slot"): ProjectSlot => ({ id, revision: 0, openedAt: 0, storedParts: new Set() }),
     save: vi.fn(async (_slot: ProjectSlot, record: ProjectRecord) => { saves.push(record); return "saved" as const; }),
     writeJournal: vi.fn(() => true),
+    showOpen: vi.fn(),
     saveResults: vi.fn(async () => undefined)
   };
   const shelf = { remove: vi.fn(async () => undefined) };

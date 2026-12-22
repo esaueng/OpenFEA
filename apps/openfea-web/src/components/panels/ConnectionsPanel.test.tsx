@@ -6,6 +6,9 @@ import { newConnection } from "../../connections";
 import type { ModelBody } from "../../modelBodies";
 import { ConnectionsPanel } from "./ConnectionsPanel";
 import type { RightPanelProps } from "./RightPanelProps";
+import { createOpenEdits } from "../../state/openEdits";
+import { createWorkspaceStore } from "../../state/workspaceState";
+import { OpenEditsContext } from "./useOpenEdit";
 
 afterEach(cleanup);
 
@@ -19,8 +22,9 @@ const studyOf = (type: Study["type"], contacts: Study["contacts"] = []) => ({ ty
 function show(study: Study, connectionPair?: RightPanelProps["connectionPair"]) {
   const onConnectionsChange = vi.fn<NonNullable<RightPanelProps["onConnectionsChange"]>>();
   const onConnectionPairChange = vi.fn();
-  render(<ConnectionsPanel {...{ project: { unitSystem: "SI" } as Project, displayModel: { faces: [], bodyCount: 2 } as unknown as DisplayModel, study, modelBodies, connectionPair, onConnectionsChange, onConnectionPairChange } as unknown as RightPanelProps} />);
-  return { onConnectionsChange, onConnectionPairChange };
+  const edits = createOpenEdits({ store: createWorkspaceStore() });
+  render(<OpenEditsContext value={edits}><ConnectionsPanel {...{ project: { unitSystem: "SI" } as Project, displayModel: { faces: [], bodyCount: 2 } as unknown as DisplayModel, study, modelBodies, connectionPair, onConnectionsChange, onConnectionPairChange } as unknown as RightPanelProps} /></OpenEditsContext>);
+  return { onConnectionsChange, onConnectionPairChange, edits };
 }
 
 test("adds a connection between the two chosen faces", () => {
@@ -49,6 +53,24 @@ test("changes, shows and removes a connection the study has", () => {
   expect(onConnectionPairChange).toHaveBeenCalledWith(["top", "bottom"]);
   fireEvent.click(screen.getByRole("button", { name: `Remove the connection between ${between}` }));
   expect(onConnectionsChange).toHaveBeenLastCalledWith([]);
+});
+
+test("looking at the faces of a connection the study has is not setting up another one", () => {
+  // A finished run did not open its results then, and said that something was not saved.
+  const tie = newConnection("tie", "top", "bottom");
+  const { edits } = show(studyOf("static_stress", [tie]), ["bottom", "top"]);
+  expect(screen.getByText("These faces are already connected.")).toBeTruthy();
+  expect(edits.any()).toBe(false);
+  expect(edits.newEntry()).toBeNull();
+});
+
+test("a chosen pair is a new connection until it is added, and can only be missed once it is complete", () => {
+  const half = show(studyOf("static_stress"), ["top", null]).edits;
+  expect([half.any(), half.newEntry()]).toEqual([true, null]);
+  cleanup();
+  const { edits } = show(studyOf("static_stress"), ["top", "bottom"]);
+  fireEvent.change(screen.getByLabelText("Type"), { target: { value: "contact" } });
+  expect(edits.newEntry()).toEqual({ noun: "contact", button: "Add contact" });
 });
 
 // Moved from the mesh panel, where connections used to be.

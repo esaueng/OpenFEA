@@ -4530,7 +4530,7 @@ button:disabled,
   margin: var(--sp-2) 0 0;
 }
 
-input[aria-invalid="true"] {
+:is(input, select, .segmented)[aria-invalid="true"] {
   border-color: var(--color-error);
 }
 

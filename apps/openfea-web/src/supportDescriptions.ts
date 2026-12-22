@@ -31,12 +31,13 @@ export function isPartialFixedSupport(support: Pick<Constraint, "type" | "parame
 /**
  * The parameters to store for a fixed support holding `components`. Holding
  * all three omits the field, so the saved support is byte-identical to one
- * made before per-component supports existed.
+ * made before per-component supports existed. An empty list stays: leaving it
+ * out would hold all three, and the user chose none.
  */
 export function fixedSupportParameters(parameters: Record<string, unknown>, components: readonly SupportComponent[]): Record<string, unknown> {
   const { components: _previous, ...rest } = parameters;
   const ordered = SUPPORT_COMPONENTS.filter((component) => components.includes(component));
-  return ordered.length && ordered.length < SUPPORT_COMPONENTS.length ? { ...rest, components: ordered } : rest;
+  return ordered.length < SUPPORT_COMPONENTS.length ? { ...rest, components: ordered } : rest;
 }
 
 export type SymmetryFaceCheck =

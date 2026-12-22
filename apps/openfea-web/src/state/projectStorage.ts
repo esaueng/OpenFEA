@@ -8,6 +8,7 @@ import type { LocalResultBundle } from "../projectFile";
 import { withProjectName } from "./projectDocument";
 import { PartRegistry } from "./projectParts";
 import { parseProjectRecord, recordFromAutosave, type ProjectRecord } from "./projectRecord";
+import { createProjectTabs, type TabLocks } from "./projectTabs";
 
 /** The place an open project is saved to. */
 export interface ProjectSlot {
@@ -15,9 +16,12 @@ export interface ProjectSlot {
   /** The library's save count this tab last saw; 0 until the first save. */
   revision: number;
   openedAt: number;
+  /** The parts the library holds of it. */
   storedParts: ReadonlySet<string>;
   /** The page whose journal this project was continued from. */
   continuedFrom?: string;
+  /** What that journal held, until this tab has saved. */
+  continued?: ProjectRecord;
   /** The autosave of an earlier version this project came from, removed once the library holds it. */
   legacy?: LegacyAutosave;
 }
@@ -37,6 +41,8 @@ export interface OpenedProject {
   unsaved: boolean;
   /** Names of the projects made from edits that another tab's save had overtaken. */
   copies: string[];
+  /** Edits that a closed tab had not saved could not be read any more. */
+  unreadable: boolean;
 }
 
 /** "outdated": another tab saved a newer version, and there was nothing but the look of the workspace to save. */
@@ -58,6 +64,8 @@ export interface ProjectStorageOptions {
   library?: ProjectLibrary;
   storage?: EditableStorage | null;
   results?: { save: (key: string, bundle: LocalResultBundle) => Promise<void>; load: (key: string) => Promise<LocalResultBundle | null> };
+  /** Null in a browser without a lock manager. */
+  locks?: TabLocks | null;
 }
 
 export type ProjectStorage = ReturnType<typeof createProjectStorage>;
@@ -66,11 +74,13 @@ export type ProjectStorage = ReturnType<typeof createProjectStorage>;
 export function createProjectStorage({
   library = createProjectLibrary(),
   storage = getEditableStorage(),
-  results = { save: saveLocalRunResults, load: (key) => loadLocalRunResults<LocalResultBundle>(key) }
+  results = { save: saveLocalRunResults, load: (key) => loadLocalRunResults<LocalResultBundle>(key) },
+  locks = globalThis.navigator?.locks ?? null
 }: ProjectStorageOptions = {}) {
   const registry = new PartRegistry();
   /** Names this page; the storage is created once per page. */
   const writer = crypto.randomUUID();
+  const tabs = createProjectTabs(writer, locks);
 
   function newSlot(id: string = crypto.randomUUID()): ProjectSlot {
     return { id, revision: 0, openedAt: Date.now(), storedParts: new Set() };
@@ -114,9 +124,9 @@ export function createProjectStorage({
   const isOwn = (journal: Journal, slot: ProjectSlot) => journal.writer === writer || journal.writer === slot.continuedFrom;
 
   /**
-   * A journal leaves out the parts the library held. If another tab's save has
-   * removed one since, what needs it is left out: first the undo history, then
-   * the meshes, which can be made again.
+   * A journal leaves out the parts the library held. If one is gone all the
+   * same, what needs it is left out: first the undo history, then the meshes,
+   * which can be made again.
    */
   function readJournalled({ setup, parts }: Journal, stored: ReadonlyMap<string, unknown> | undefined): ProjectRecord | null {
     const known = new Map([...(stored ?? []), ...parts]);
@@ -124,9 +134,16 @@ export function createProjectStorage({
     return readSetup(setup, known) ?? readSetup(present, known) ?? readSetup({ ...present, project: withoutMeshes(present.project) }, known);
   }
 
+  /** Whether another tab, or a journal that one left, may still need parts this tab's version no longer has. */
+  async function isOlderVersionInUse(slot: ProjectSlot): Promise<boolean> {
+    return readJournals(slot.id).some((journal) => journal.changed && !isOwn(journal, slot)) || await tabs.isOpenElsewhere(slot.id);
+  }
+
   /** Writes a record and takes over the revision it got. */
   async function write(slot: ProjectSlot, record: ProjectRecord, untouched: boolean, viewOnly = false): Promise<"saved" | "conflict"> {
     const { setup, parts } = registry.split(record);
+    const leavesParts = [...slot.storedParts].some((partId) => !parts.has(partId));
+    const keepParts = leavesParts && await isOlderVersionInUse(slot);
     const outcome = await library.save({
       entry: {
         id: slot.id,
@@ -142,12 +159,28 @@ export function createProjectStorage({
       parts: new Map([...parts].filter(([partId]) => !slot.storedParts.has(partId))),
       partIds: [...parts.keys()],
       baseRevision: slot.revision,
-      viewOnly
+      viewOnly,
+      keepParts
     });
     if (outcome.status === "conflict") return "conflict";
     slot.revision = outcome.revision;
-    slot.storedParts = new Set(parts.keys());
+    slot.storedParts = new Set([...(keepParts ? slot.storedParts : []), ...parts.keys()]);
+    delete slot.continued;
     return "saved";
+  }
+
+  /**
+   * A browser restores several tabs at once, so another one may have continued
+   * the same journal and saved it first. While the library still holds just
+   * that, both tabs are on one version, as if they had opened it from there.
+   */
+  async function writeOverSameJournal(slot: ProjectSlot, record: ProjectRecord, untouched: boolean): Promise<"saved" | "conflict"> {
+    const { continued } = slot;
+    const stored = continued && await library.load(slot.id);
+    if (!stored || !isSameVersion(stored.setup, registry.split(continued).setup)) return "conflict";
+    slot.revision = stored.entry.revision;
+    slot.storedParts = new Set(stored.parts.keys());
+    return write(slot, record, untouched, isSameVersion(stored.setup, registry.split(record).setup));
   }
 
   async function openStored(id: string, stored: { entry: LibraryEntry; setup: unknown; parts: ReadonlyMap<string, unknown> } | null): Promise<OpenedProject | null> {
@@ -160,9 +193,11 @@ export function createProjectStorage({
       if (journal.writer === stored.entry.savedBy) return true;
       return journal.baseRevision === stored.entry.revision && (journal.changed || record.savedAt > saved.savedAt);
     };
+    const lost: Journal[] = [];
     const journals = readJournals(id)
       .flatMap((journal) => {
         const record = readJournalled(journal, stored?.parts);
+        if (!record) lost.push(journal);
         return record ? [{ journal, record }] : [];
       })
       .sort((left, right) => Number(right.journal.changed) - Number(left.journal.changed) || right.record.savedAt.localeCompare(left.record.savedAt));
@@ -174,8 +209,14 @@ export function createProjectStorage({
       if (copy) copies.push(copy);
       if (copy !== null) forgetJournals(id, ({ writer: left }) => left === entry.journal.writer);
     }
-    if (continued) return { slot: { ...slot, continuedFrom: continued.journal.writer }, record: continued.record, bundles: {}, untouched: !continued.journal.changed && Boolean(stored?.entry.untouched), unsaved: continued.journal.changed, copies };
-    return saved ? { slot, record: saved, bundles: {}, untouched: stored.entry.untouched, unsaved: false, copies } : null;
+    // While the project itself cannot be read either, the journal may only be waiting for the same thing.
+    if (saved) forgetJournals(id, ({ writer: left }) => lost.some((journal) => journal.writer === left));
+    const unreadable = saved !== null && lost.some((journal) => journal.changed);
+    if (continued) {
+      const { journal: { writer: continuedFrom, changed }, record } = continued;
+      return { slot: { ...slot, continuedFrom, continued: record }, record, bundles: {}, untouched: !changed && Boolean(stored?.entry.untouched), unsaved: changed, copies, unreadable };
+    }
+    return saved ? { slot, record: saved, bundles: {}, untouched: stored.entry.untouched, unsaved: false, copies, unreadable } : null;
   }
 
   /** Stores what a journal holds as a project of its own. Null when that failed. */
@@ -210,7 +251,7 @@ export function createProjectStorage({
     }
     const slot = { ...newSlot(known ? undefined : id), legacy };
     const refs = Object.fromEntries(Object.entries(record.results).map(([studyId, ref]) => [studyId, bundles[studyId] ? { ...ref, storedAs: `${slot.id}:${studyId}` } : ref]));
-    return { slot, record: { ...record, results: refs }, bundles, untouched: false, unsaved: true, copies: [] };
+    return { slot, record: { ...record, results: refs }, bundles, untouched: false, unsaved: true, copies: [], unreadable: false };
   }
 
   async function removeMigratedAutosave(slot: ProjectSlot, record: ProjectRecord): Promise<void> {
@@ -233,6 +274,9 @@ export function createProjectStorage({
   return {
     newSlot,
 
+    /** Which project this tab has open, for the saves of other tabs. */
+    showOpen: tabs.showOpen,
+
     async open(id: string): Promise<OpenedProject | null> {
       return openStored(id, await library.load(id));
     },
@@ -252,8 +296,10 @@ export function createProjectStorage({
     async save(slot: ProjectSlot, record: ProjectRecord, untouched: boolean, changed = true): Promise<SaveOutcome> {
       const { id } = slot;
       let stored = record;
-      if (await write(slot, record, untouched, !changed) === "conflict") {
-        if (!changed) return "outdated";
+      let outcome = await write(slot, record, untouched, !changed);
+      if (outcome === "conflict" && !changed) return "outdated";
+      if (outcome === "conflict") outcome = await writeOverSameJournal(slot, record, untouched);
+      if (outcome === "conflict") {
         // Another tab saved this project since it was opened here. Neither
         // version may be lost, so this tab continues with a project of its own.
         // One that was deleted there is stored again in its place.
@@ -301,6 +347,15 @@ function freeName(name: string, entries: readonly LibraryEntry[]): string {
   let candidate = name;
   for (let index = 1; taken.has(candidate); index += 1) candidate = `${name} copy${index > 1 ? ` ${index}` : ""}`;
   return candidate;
+}
+
+/** Whether two stored setups are one version of a project, whatever the workspace looked like. */
+function isSameVersion(left: unknown, right: unknown): boolean {
+  const content = (setup: unknown) => {
+    const { project, displayModel, results } = setup as ProjectRecord;
+    return [project, displayModel.orientation, Object.entries(results).map(([studyId, { runId }]) => [studyId, runId])];
+  };
+  return sameContent(content(left), content(right));
 }
 
 function withoutMeshes(project: ProjectRecord["project"]): ProjectRecord["project"] {

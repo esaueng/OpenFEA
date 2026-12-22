@@ -16,6 +16,7 @@ import type { PreparedPlaybackFrameCache } from "../resultPlaybackCache";
 import { availableStressComponents, resultProbeTopologySignature, type ResultProbePin } from "../resultSelection";
 import { DEFAULT_SECTION_PLANE, type PayloadObjectSelection, type PrintLayerOrientation, type ProjectionMode, type ResultMode, type SectionPlaneState, type StressComponent, type ThemeMode, type ViewMode } from "../workspaceViewTypes";
 import { activeStudy, EMPTY_DOCUMENT, studyById, type DocumentState } from "./projectDocument";
+import type { NewEntry } from "./openEdits";
 import type { EntryKind } from "./outline";
 import { resultSessionReducer, type ResultSession, type ResultSessions } from "./resultSession";
 import { runInputsSignature } from "./runInputs";
@@ -112,6 +113,8 @@ export interface RunState {
   phase: string;
   timing: RunTimingEstimate | null;
   failure: StudyFailure | null;
+  /** What was still being set up when the active run started, so it is not solved. */
+  leftOut: NewEntry | null;
 }
 
 export interface MeshState {
@@ -158,10 +161,14 @@ export interface PendingReplacement {
   actionLabel: string;
   /** The setup another model clears. */
   losses: string[];
-  /** The open project's name, when it goes too and this browser could not store it. */
+  /** The open project's name, when it goes too and this browser could not store all of it. */
   unsavedProject?: string;
+  /** What of it only this page holds, e.g. `its latest changes`. */
+  unsaved?: string;
   /** Why it could not be saved to a file either. */
   problem?: string;
+  /** What the file it was saved to does not hold, and why. */
+  incompleteFile?: string;
   proceed: () => void;
 }
 
@@ -202,7 +209,7 @@ export interface WorkspaceState {
 }
 
 export const EMPTY_SELECTION: SelectionState = { primaryFaceId: null, extraRefs: [], namedSelectionId: null, loadPoint: null, payloadObject: null };
-export const IDLE_RUN: RunState = { active: null, progress: 0, phase: "", timing: null, failure: null };
+export const IDLE_RUN: RunState = { active: null, progress: 0, phase: "", timing: null, failure: null, leftOut: null };
 export const IDLE_MESH: MeshState = { active: null, failure: null, convergence: null };
 
 export type WorkspaceSeed = { [Slice in keyof WorkspaceState]?: Partial<WorkspaceState[Slice]> | null };

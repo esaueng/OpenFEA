@@ -44,6 +44,8 @@ describe("support descriptions (plan 036 R1.4)", () => {
   test("holding all three components stores no list, so the support is byte-identical to a legacy one", () => {
     expect(fixedSupportParameters({ label: "FS 1" }, ["x", "y", "z"])).toEqual({ label: "FS 1" });
     expect(fixedSupportParameters({ label: "FS 1", components: ["x"] }, ["z", "x"])).toEqual({ label: "FS 1", components: ["x", "z"] });
+    // An empty list is a choice still to be made. Left out, it would hold all three.
+    expect(fixedSupportParameters({ label: "FS 1", components: ["x"] }, [])).toEqual({ label: "FS 1", components: [] });
     expect(isPartialFixedSupport(support("fixed"))).toBe(false);
     expect(isPartialFixedSupport(support("fixed", { components: ["x"] }))).toBe(true);
     expect(isPartialFixedSupport(support("symmetry"))).toBe(false);

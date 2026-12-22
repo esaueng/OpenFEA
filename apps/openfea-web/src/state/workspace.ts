@@ -136,7 +136,7 @@ export function createWorkspace({ opened = null, storage = createProjectStorage(
           undo: documents.undo,
           redo: documents.redo,
           fitView: viewer.fitDefaultView,
-          commitEdits: edits.commit,
+          finishStep: edits.finishStep,
           goToStep: selection.goToStep
         })
       ];

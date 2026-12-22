@@ -13,10 +13,12 @@ import { sampleOptionFor, sampleStudiesFor } from "../sampleOptions";
 import { Callout, Collapsible, HelpLabel, Info, Panel, SectionTitle, materialForId } from "./PanelChrome";
 import type { RightPanelProps } from "./RightPanelProps";
 import { SampleChooser } from "./SampleChooser";
+import { useNewEntryEdit } from "./useOpenEdit";
 
 /** The part itself: what was loaded, how big it is, and how to replace it. Samples and built parts come after. */
 export function ModelPanel({ project, displayModel, study, sampleModel, sampleAnalysisType = "static_stress", onRotateModel, onResetModelOrientation, onLoadSample, onUploadModel, onRepairModel, isRepairingModel = false, modelBodies = [] }: RightPanelProps) {
   const uploadInputRef = useRef<HTMLInputElement | null>(null);
+  const newPart = useNewEntryEdit(project.geometryFiles);
   const geometry = project.geometryFiles[0];
   const isSample = isSampleProject(project);
   const hasPart = Boolean(geometry) || displayModel.faces.length > 0;
@@ -79,7 +81,9 @@ export function ModelPanel({ project, displayModel, study, sampleModel, sampleAn
         </Collapsible>
       )}
       <Collapsible title="Build a simple part" subtitle="From a few dimensions">
-        <ParametricPartBuilder unitSystem={project.unitSystem} onCreatePart={onUploadModel} />
+        <div {...newPart}>
+          <ParametricPartBuilder unitSystem={project.unitSystem} onCreatePart={onUploadModel} />
+        </div>
       </Collapsible>
     </Panel>
   );

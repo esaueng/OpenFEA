@@ -43,7 +43,7 @@ type Props = {
 export function MeshLocalSizingSection({ study, displayModel, selectedFace, unitSystem, meshPlan, disabled, onChange }: Props) {
   const rules = study.meshSettings.localSizing ?? [];
   const [typedMm, setTypedMm] = useState<number | null>(null);
-  const newSize = useNewEntryEdit(study.meshSettings.localSizing);
+  const newSize = useNewEntryEdit(study.meshSettings.localSizing, { noun: "local mesh size", button: "Add to selected face" });
 
   if (displayModel.nativeCad?.format !== "step") {
     return rules.length ? <p className="panel-copy">Local mesh sizes apply to STEP models only; they are ignored for this geometry.</p> : null;

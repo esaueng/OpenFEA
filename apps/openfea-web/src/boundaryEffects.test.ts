@@ -85,6 +85,7 @@ describe("pressure direction", () => {
 describe("support effects", () => {
   test("names the directions a support holds and leaves free", () => {
     expect(supportEffect({ type: "fixed", parameters: {} }, [top], displayModel, "SI")).toBe("The face cannot move or turn.");
+    expect(supportEffect({ type: "fixed", parameters: { components: [] } }, [top], displayModel, "SI")).toBeNull();
     expect(supportEffect({ type: "fixed", parameters: { components: ["x", "z"] } }, [top], displayModel, "SI")).toBe("Holds X and Z. Y stays free.");
     expect(supportEffect({ type: "symmetry", parameters: {} }, [side], displayModel, "SI")).toBe("Holds X. Y and Z stay free.");
     expect(supportEffect({ type: "prescribed_displacement", parameters: { value: 0, component: "y" } }, [top], displayModel, "SI")).toBe("Holds Y. X and Z stay free.");

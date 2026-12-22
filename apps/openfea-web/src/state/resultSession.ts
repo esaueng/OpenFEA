@@ -46,6 +46,8 @@ export interface ResultSession extends ResultSessionRef {
   comparedSignature: string;
   /** Counts outdating edits, so repeating a dismissed one raises the notice again. */
   outdatedSequence: number;
+  /** This browser could not store the finished run: only this page has its fields. */
+  unstored: boolean;
   /** Null until the stored fields are read back. */
   data: ResultData | null;
 }
@@ -78,6 +80,7 @@ export function resultSessionReducer(sessions: ResultSessions, action: ResultSes
           comparedSignature: action.currentSignature,
           outdatedBy: action.inputsSignature === action.currentSignature ? null : EDITED_DURING_RUN_REASON,
           outdatedSequence: (sessions[action.studyId]?.outdatedSequence ?? 0) + 1,
+          unstored: isUnstoredRun(action.bundle),
           ...withData(resultDataFromBundle(action.bundle))
         }
       };
@@ -92,6 +95,7 @@ export function resultSessionReducer(sessions: ResultSessions, action: ResultSes
           inputsSignature: action.session.outdatedBy === null ? action.currentSignature : action.session.inputsSignature,
           comparedSignature: action.currentSignature,
           outdatedSequence: 0,
+          unstored: false,
           data: null
         }
       };
@@ -135,6 +139,11 @@ export function resultSessionReducer(sessions: ResultSessions, action: ResultSes
     case "reset":
       return Object.keys(sessions).length ? {} : sessions;
   }
+}
+
+/** Whether a run that just finished could not be stored in this browser. */
+export function isUnstoredRun({ summary }: LocalResultBundle): boolean {
+  return summary.diagnostics?.some(({ id }) => id === "local-results-persistence") ?? false;
 }
 
 function reconcileSession(session: ResultSession, signature: string, reason: string): ResultSession {

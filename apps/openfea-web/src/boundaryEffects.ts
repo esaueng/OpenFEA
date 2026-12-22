@@ -114,6 +114,8 @@ export function supportEffect(support: Pick<Constraint, "type" | "parameters">, 
   const area = facesAreaMm2(faces);
   switch (support.type) {
     case "fixed": {
+      // An empty list is a choice still to be made.
+      if (Array.isArray(support.parameters.components) && !support.parameters.components.length) return null;
       const held = fixedSupportComponents(supportInGlobalAxes(support, displayModel));
       return held.length === SUPPORT_COMPONENTS.length ? "The face cannot move or turn." : heldText(held);
     }

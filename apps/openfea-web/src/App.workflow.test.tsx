@@ -169,6 +169,25 @@ describe("a project this browser cannot store", () => {
     await screen.findByRole("button", { name: "Untitled Project" });
     expect(save).toHaveBeenCalledOnce();
   });
+
+  test("is not closed by a file that leaves its results out", async () => {
+    defaultWorkspaceServices.prepareBlobSaveToDisk = async () => ({ save: async () => "saved" as const });
+    await openSample();
+    await startRun();
+    await finishRun();
+    removeLoad();
+    vi.spyOn(indexedDB, "open").mockImplementation(() => { throw new Error("Browser storage is full."); });
+    fireEvent.click(screen.getByRole("button", { name: "Back to start menu" }));
+    fireEvent.click(screen.getByRole("button", { name: /^New study/ }));
+    const question = await screen.findByRole("dialog", { name: "Save this project first?" });
+    expect(question.textContent).toContain("This browser could not store its latest changes, so they are lost unless you save the project to a file.");
+    fireEvent.click(within(question).getByRole("button", { name: "Save to file" }));
+    const second = await screen.findByRole("dialog", { name: "Close this project?" });
+    expect(second.textContent).toMatch(/The results of .* are not in the file because they are outdated\..* What is not in the file is lost when the project closes\./);
+    expect(within(second).queryByRole("button", { name: "Save to file" })).toBeNull();
+    fireEvent.click(within(second).getByRole("button", { name: "Close anyway" }));
+    await screen.findByRole("button", { name: "Untitled Project" });
+  });
 });
 
 describe("setting up a study", () => {
@@ -317,6 +336,25 @@ describe("an edit that is still open in its form", () => {
     expect(screen.getByRole<HTMLButtonElement>("button", { name: "Undo last change" }).disabled).toBe(true);
   });
 
+  test("a support that holds no direction is not solved as one that holds all", async () => {
+    await openSample();
+    goTo("FS 1");
+    fireEvent.click(screen.getByRole("radio", { name: "Chosen components" }));
+    const direction = (name: string) => screen.getByRole<HTMLInputElement>("checkbox", { name });
+    for (const name of ["X", "Y", "Z"]) fireEvent.click(direction(name));
+    for (const act of [() => fireEvent.click(runButton()), next]) {
+      (document.activeElement as HTMLElement).blur();
+      act();
+      await waitFor(() => expect(document.activeElement).toBe(direction("X")));
+      expect(openItem()).toBe("FS 1");
+      expect(statusBar()).toContain("Correct the open edit first. Support FS 1 must hold at least one of x, y and z.");
+    }
+    expect(solver.calls).toHaveLength(0);
+    fireEvent.click(direction("X"));
+    await startRun();
+    expect(solvedStudy().constraints[0]!.parameters.components).toEqual(["x"]);
+  });
+
   test("covers supports, materials, mesh sizes and solver settings", async () => {
     await openSample();
     goTo("FS 1");
@@ -420,6 +458,67 @@ describe("an edit that is still open in its form", () => {
     await act(async () => { await solver.emit({ type: "complete", message: "Simulation complete.", elapsedMs: 900 }); });
     await screen.findByText("Results are ready");
     expect(screen.getByRole("dialog", { name: "Material library" })).toBeTruthy();
+  });
+});
+
+describe("a new entry that is still being set up", () => {
+  const complete = async () => {
+    const runId = `run-local-${solver.calls.length}`;
+    await saveLocalRunResults(runId, staticResults(runId, 3));
+    await act(async () => { await solver.emit({ type: "complete", message: "Simulation complete.", elapsedMs: 900 }); });
+  };
+  const newLoad = () => {
+    goTo("Loads");
+    act(() => viewerProps().onSelectFace(face("face-web-front")));
+    fireEvent.change(screen.getByRole("textbox", { name: "Force" }), { target: { value: "9000" } });
+  };
+
+  test("is not solved, and that is said while the run can still be stopped", async () => {
+    await openSample();
+    newLoad();
+    await startRun();
+    expect(solver.calls[0]!.study.loads.map((load) => load.parameters.value)).toEqual([1000]);
+    const notice = (await screen.findByText("Not part of this run")).parentElement!;
+    expect(notice.textContent).toContain("The new load was not added before the run started. To include it, press Add load and run again.");
+    fireEvent.click(within(notice.parentElement!).getByRole("button", { name: /Dismiss/ }));
+    expect(screen.queryByText("Not part of this run")).toBeNull();
+    fireEvent.click(within(screen.getByRole("banner")).getByRole("button", { name: /^Stop simulation/ }));
+
+    // Dismissing it was about that run, not about the next one.
+    await startRun();
+    expect(screen.getByText("Not part of this run")).toBeTruthy();
+    await complete();
+    expect(await screen.findByText("Results are ready")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Add load" }));
+    await startRun();
+    expect(screen.queryByText("Not part of this run")).toBeNull();
+    expect(solver.calls[2]!.study.loads.map((load) => load.parameters.value)).toEqual([1000, 9000]);
+  });
+
+  test("is named when Next leaves it behind", async () => {
+    await openSample();
+    newLoad();
+    fireEvent.click(screen.getByRole("button", { name: /^Next:/ }));
+    expect(openItem()).toBe("Mesh");
+    expect(statusBar()).toContain("The new load was not added. To include it, go back and press Add load.");
+    goTo("Supports");
+    fireEvent.click(screen.getByRole("radio", { name: "Chosen components" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "X" }));
+    fireEvent.keyDown(document.body, { key: "n" });
+    expect(openItem()).toBe("Loads");
+    expect(statusBar()).toContain("The new fixed support was not added. To include it, go back and press Add fixed support.");
+  });
+
+  test("a part being built is not lost to a finished run", async () => {
+    await openSample();
+    await startRun();
+    goTo("Geometry");
+    const lengths = () => within(screen.getByText("Build a simple part").closest("details")!).getAllByRole<HTMLInputElement>("spinbutton");
+    fireEvent.change(lengths()[0]!, { target: { value: "77" } });
+    await complete();
+    expect(await screen.findByText("Results are ready")).toBeTruthy();
+    expect(openItem()).toBe("Geometry");
+    expect(lengths()[0]!.value).toBe("77");
   });
 });
 

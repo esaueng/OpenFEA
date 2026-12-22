@@ -278,14 +278,15 @@ export function createWorkspaceSelectors() {
   const runProgress = (state: WorkspaceState) => (isSolverRunning(state) ? state.run.progress : resultFields(state).length ? 100 : 0);
 
   const notice = createSelector(
-    (state: WorkspaceState) => [state.notices, meshError(state), state.mesh.active !== null, runError(state), state.run.failure?.step, study(state), isSolverRunning(state), resultsOutdatedBy(state), sessionOf(state)?.outdatedSequence, canRun(state), state.storage, runId(state)],
-    (notices, meshFailure, meshing, runFailure, runFailureStep, current, solverRunning, outdatedBy, outdatedSequence, runnable, storage, shownRunId) => workspaceNoticeFor({
+    (state: WorkspaceState) => [state.notices, meshError(state), state.mesh.active !== null, runError(state), state.run.failure?.step, study(state), isSolverRunning(state), state.run.leftOut, resultsOutdatedBy(state), sessionOf(state)?.outdatedSequence, canRun(state), state.storage, runId(state)],
+    (notices, meshFailure, meshing, runFailure, runFailureStep, current, solverRunning, leftOut, outdatedBy, outdatedSequence, runnable, storage, shownRunId) => workspaceNoticeFor({
       importError: notices.importError,
       meshError: meshFailure,
       meshing,
       runError: runFailure,
       runErrorStep: runFailureStep && current ? { step: runFailureStep, stepLabel: stepLabel(runFailureStep, current) } : null,
       solverRunning,
+      leftOut,
       resultsOutdatedBy: outdatedBy,
       resultsOutdatedSequence: outdatedSequence,
       canRun: runnable,
