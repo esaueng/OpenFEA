@@ -1,4 +1,5 @@
 import {
+  MAX_MODE_COUNT,
   OPENFEA_LEGACY_MODEL_SCHEMA_VERSION,
   OPENFEA_MODEL_SCHEMA,
   OPENFEA_MODEL_SCHEMA_VERSION,
@@ -814,8 +815,8 @@ function validateSteps(
       validateOptionalNonNegative(step.rayleighBeta, `${path}.rayleighBeta`, "invalid-rayleigh-beta", errors);
     }
     if (step.type === "modal") {
-      if (!isInteger(step.modeCount) || step.modeCount < 1 || step.modeCount > 10) {
-        errors.push(issue("invalid-modal-mode-count", "Modal modeCount must be an integer from 1 through 10.", `${path}.modeCount`));
+      if (!isInteger(step.modeCount) || step.modeCount < 1 || step.modeCount > MAX_MODE_COUNT) {
+        errors.push(issue("invalid-modal-mode-count", `Modal modeCount must be an integer from 1 through ${MAX_MODE_COUNT}.`, `${path}.modeCount`));
       }
       if (!Array.isArray(step.boundaryConditions) || step.boundaryConditions.length === 0) {
         errors.push(issue("missing-modal-support", "Modal analysis requires at least one support in the supports step.", `${path}.boundaryConditions`));

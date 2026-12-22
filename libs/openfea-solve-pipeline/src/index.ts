@@ -14,6 +14,7 @@
  * differs by design: the browser stamps "browser-<web app version>").
  */
 import {
+  MAX_MODE_COUNT,
   OPENFEA_CORE_VERSION,
   validateCoreResult,
   validateModelJson,
@@ -24,11 +25,16 @@ import {
 } from "@openfea/core";
 import {
   combineStaticLinearTetResults,
+  needsNonlinearSolve,
   solveDynamicLinearTetLoadCases,
+  solveCoreBuckling,
   solveCoreDynamic,
+  solveCoreHarmonic,
   solveCoreModal,
+  solveCoreNonlinear,
   solveCoreStatic,
   solveStaticLinearTetLoadCases,
+  stageHooks,
   type CpuSolverOptions,
   type SolverHooks
 } from "@openfea/solver-cpu";
@@ -46,7 +52,9 @@ export const SOLVER_CPU_VERSION = "0.1.5";
  */
 export const BROWSER_RUNNER_VERSION = "browser-0.1.0";
 
-export type CorePipelineAnalysisType = "static_stress" | "dynamic_structural" | "modal_analysis";
+export type CorePipelineAnalysisType = "static_stress" | "dynamic_structural" | "modal_analysis" | "linear_buckling" | "harmonic_response";
+
+const DEFAULT_BUCKLING_MODES = 3;
 
 export type CorePipelineSolverSettings = Record<string, unknown> & {
   stepIndex?: number;
@@ -60,6 +68,12 @@ export type CorePipelineSolverSettings = Record<string, unknown> & {
   outputInterval?: number;
   allowPreview?: boolean;
   modeCount?: number;
+  /** Steps a nonlinear static solve applies the load in. */
+  loadSteps?: number;
+  /** Sweep of a frequency response, in Hz. */
+  minimumFrequency?: number;
+  maximumFrequency?: number;
+  frequencyCount?: number;
   /**
    * Populated by boundedSolverSettings whenever a requested dynamic setting was
    * clamped by resource limits. Each entry records { requested, applied } so
@@ -216,11 +230,7 @@ export function solveStudyModelWithCorePipeline(input: SolveStudyModelWithCorePi
     }
   }
 
-  const result = input.analysisType === "static_stress"
-    ? solveCoreStatic(model, { ...solverSettings, method: "sparse", solverMode: "sparse", hooks: input.hooks, kernel: input.kernel })
-    : input.analysisType === "dynamic_structural"
-      ? solveCoreDynamic(model, { ...solverSettings, hooks: input.hooks, kernel: input.kernel })
-      : solveCoreModal(model, { ...solverSettings, hooks: input.hooks, kernel: input.kernel });
+  const result = solveAnalysis(input.analysisType, model, { ...solverSettings, hooks: input.hooks, kernel: input.kernel });
 
   if (!result.ok) {
     appendPreparedPhase(prepared, phaseDiagnostic("solve", "failed", result.error.message, {
@@ -269,6 +279,29 @@ export function solveStudyModelWithCorePipeline(input: SolveStudyModelWithCorePi
   return { ok: true, result: stamped };
 }
 
+function solveAnalysis(analysisType: CorePipelineAnalysisType, model: OpenFEAModelJson, settings: CorePipelineSolverSettings & Pick<CpuSolverOptions, "hooks" | "kernel">) {
+  switch (analysisType) {
+    case "static_stress":
+      return needsNonlinearSolve(model)
+        ? solveCoreNonlinear(model, { ...settings })
+        : solveCoreStatic(model, { ...settings, method: "sparse", solverMode: "sparse" });
+    case "dynamic_structural":
+      return solveCoreDynamic(model, settings);
+    case "modal_analysis":
+      return solveCoreModal(model, settings);
+    case "linear_buckling":
+      return solveCoreBuckling(model, { ...settings, modeCount: settings.modeCount ?? DEFAULT_BUCKLING_MODES });
+    case "harmonic_response":
+      return solveCoreHarmonic(model, {
+        ...settings,
+        minimumHz: finiteNumber(settings.minimumFrequency) ?? 0,
+        maximumHz: finiteNumber(settings.maximumFrequency) ?? Number.NaN,
+        pointCount: positiveInteger(settings.frequencyCount),
+        dampingRatio: finiteNumber(settings.dampingRatio) ?? Number.NaN
+      });
+  }
+}
+
 /**
  * Static multi-case pipeline. All cases share one prepared and factored
  * stiffness matrix; combinations are formed from raw vectors/tensors before any derived stress scalar is rebuilt.
@@ -307,6 +340,7 @@ export function solveStaticVariantsWithCorePipeline(input: {
     resourceLimitsDiagnostic("static_stress", settings),
     ...(limitsDeviation ? [limitsDeviation] : [])
   ];
+  if (needsNonlinearSolve(input.model)) return solveNonlinearVariants(input, staticSteps.map(({ loadCase, step }) => ({ ...loadCase, loads: step.loads })), settings, diagnostics);
   const batch = solveStaticLinearTetLoadCases(
     input.model,
     boundaryConditions,
@@ -355,6 +389,44 @@ export function solveStaticVariantsWithCorePipeline(input: {
     });
   }
   return { ok: true, cases, combinations };
+}
+
+/**
+ * Contact that opens and materials that yield do not superpose, so every case
+ * and every combination is a solve of its own with its loads scaled.
+ */
+function solveNonlinearVariants(
+  input: Pick<Parameters<typeof solveStaticVariantsWithCorePipeline>[0], "model" | "combinations" | "hooks" | "kernel" | "runnerVersion">,
+  cases: Array<StaticPipelineCase & { loads: string[] }>,
+  settings: CorePipelineSolverSettings,
+  diagnostics: unknown[]
+): StaticVariantPipelineOutcome {
+  const caseById = new Map(cases.map((loadCase) => [loadCase.id, loadCase]));
+  const runnerVersion = input.runnerVersion ?? BROWSER_RUNNER_VERSION;
+  const variants = [
+    ...cases.map(({ id }) => ({ id, owner: { caseId: id }, factors: [{ caseId: id, factor: 1 }] })),
+    ...(input.combinations ?? []).map(({ id, factors }) => ({ id, owner: { combinationId: id }, factors }))
+  ];
+  const solved: Array<{ id: string; result: CoreStructuralSolveResult }> = [];
+  for (const { id, owner, factors } of variants) {
+    if (factors.some((factor) => !caseById.has(factor.caseId))) {
+      return { ok: false, status: 422, ...owner, error: { code: "unknown-combination-case", message: `Load combination ${id} references an unsolved or disabled case.` } };
+    }
+    const outcome = solveCoreNonlinear(input.model, {
+      stepIndex: cases[0]!.stepIndex,
+      loads: factors.flatMap(({ caseId, factor }) => caseById.get(caseId)!.loads.map((name) => ({ name, factor }))),
+      loadSteps: positiveInteger(settings.loadSteps),
+      maxDofs: settings.maxDofs,
+      visualizationSmoothing: settings.visualizationSmoothing as CpuSolverOptions["visualizationSmoothing"],
+      kernel: input.kernel,
+      hooks: stageHooks(input.hooks, solved.length / variants.length, (solved.length + 1) / variants.length)
+    });
+    if (!outcome.ok) {
+      return { ok: false, status: outcome.error.code === "max-dofs-exceeded" ? 422 : 500, ...owner, error: outcome.error, diagnostics };
+    }
+    solved.push({ id, result: stampAndValidateStaticVariant(outcome.result, runnerVersion, diagnostics) });
+  }
+  return { ok: true, cases: solved.slice(0, cases.length), combinations: solved.slice(cases.length) };
 }
 
 /** Dynamic cases share K/M and stream each completed case without retaining the aggregate transient payload. */
@@ -545,12 +617,10 @@ export function boundedSolverSettings(
       };
     }
   }
-  if (analysisType === "modal_analysis") {
+  if (analysisType === "modal_analysis" || analysisType === "linear_buckling") {
     const modalStep = selectedStep?.type === "modal" ? selectedStep : undefined;
-    settings.modeCount = Math.min(
-      Math.max(positiveInteger(input?.modeCount) ?? positiveInteger(modalStep?.modeCount) ?? 6, 1),
-      10
-    );
+    const fallback = analysisType === "modal_analysis" ? positiveInteger(modalStep?.modeCount) ?? 6 : DEFAULT_BUCKLING_MODES;
+    settings.modeCount = Math.min(positiveInteger(input?.modeCount) ?? fallback, MAX_MODE_COUNT);
   }
   return settings;
 }
@@ -591,7 +661,7 @@ function resourceLimitsDiagnostic(
           outputInterval: settings.outputInterval,
           ...(settings.truncation ? { truncation: settings.truncation } : {})
         }
-      : analysisType === "modal_analysis"
+      : settings.modeCount !== undefined
         ? { modeCount: settings.modeCount }
         : {})
   };
@@ -670,29 +740,14 @@ export function stampLocalBrowserProvenance(
         runnerVersion
       };
     })];
-  if (result.analysisType === "modal_analysis") {
-    return {
-      ...result,
-      analysisType: "modal_analysis",
-      summary: {
-        ...result.summary,
-        provenance
-      },
-      provenance,
-      artifacts: stampedArtifacts,
-      diagnostics: stampedDiagnostics
-    };
-  }
+  // Spreading a union loses which summary goes with which analysis.
   return {
     ...result,
-    summary: {
-      ...result.summary,
-      provenance
-    },
+    summary: { ...result.summary, provenance },
     provenance,
     artifacts: stampedArtifacts,
     diagnostics: stampedDiagnostics
-  };
+  } as CoreSolveResult;
 }
 
 function positiveInteger(value: unknown): number | undefined {

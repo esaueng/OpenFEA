@@ -4,6 +4,7 @@ import { describe, expect, test } from "vitest";
 import {
   deriveFixedSupportNodeSetFromSurface,
   elevateTet4MeshToTet10,
+  MAX_MODE_COUNT,
   volumeMeshToModelJson,
   type OpenFEAModelJson
 } from "@openfea/core";
@@ -108,8 +109,8 @@ describe("browser solve limits", () => {
       loads: [],
       steps: [{ name: "modes", type: "modal", boundaryConditions: step.boundaryConditions, modeCount: 2 }]
     };
-    const settings = boundedSolverSettings("modal_analysis", { maxDofs: 250_000, modeCount: 20 }, model, BROWSER_SOLVE_LIMITS);
-    expect(settings).toMatchObject({ maxDofs: 150_000, modeCount: 10 });
+    const settings = boundedSolverSettings("modal_analysis", { maxDofs: 250_000, modeCount: MAX_MODE_COUNT + 10 }, model, BROWSER_SOLVE_LIMITS);
+    expect(settings).toMatchObject({ maxDofs: 150_000, modeCount: MAX_MODE_COUNT });
     const outcome = solveStudyModelWithCorePipeline({ model, analysisType: "modal_analysis", solverSettings: { modeCount: 2 }, limits: BROWSER_SOLVE_LIMITS });
     expect(outcome.ok, outcome.ok ? undefined : outcome.error.message).toBe(true);
     if (!outcome.ok) return;
@@ -192,6 +193,29 @@ describe("dynamic runtime guards", () => {
   });
 });
 
+describe("analyses of a static load step", () => {
+  test("buckling returns the requested modes with local provenance", () => {
+    const outcome = solveStudyModelWithCorePipeline({ model: fixtureModel("beam-static"), analysisType: "linear_buckling", solverSettings: { modeCount: 2 }, limits: BROWSER_SOLVE_LIMITS });
+    if (!outcome.ok) throw new Error(outcome.error.message);
+    expect(outcome.result.summary).toMatchObject({ analysisType: "linear_buckling", requestedModeCount: 2 });
+    expect(outcome.result.provenance.solver).toBe("opencae-core-buckling-tet");
+    expect(outcome.result.diagnostics).toContainEqual(expect.objectContaining({ id: "core-local-resource-limits", modeCount: 2 }));
+  });
+
+  test("a frequency response sweeps the requested range and needs its settings", () => {
+    const model = fixtureModel("beam-dynamic");
+    const step = model.steps[0];
+    if (step?.type !== "dynamicLinear") throw new Error("Expected the dynamic golden fixture.");
+    model.steps = [{ name: "sweep", type: "staticLinear", boundaryConditions: step.boundaryConditions, loads: step.loads }];
+    const solve = (solverSettings: Record<string, number>) => solveStudyModelWithCorePipeline({ model, analysisType: "harmonic_response", solverSettings, limits: BROWSER_SOLVE_LIMITS });
+    const outcome = solve({ minimumFrequency: 10, maximumFrequency: 400, dampingRatio: 0.03, frequencyCount: 9 });
+    if (!outcome.ok) throw new Error(outcome.error.message);
+    expect(outcome.result.summary).toMatchObject({ frequencyResponse: { minimumHz: 10, maximumHz: 400, dampingRatio: 0.03 } });
+    expect(solve({ dampingRatio: 0.03 }).ok).toBe(false);
+    expect(solve({ maximumFrequency: 400 }).ok).toBe(false);
+  });
+});
+
 describe("run variant pipelines", () => {
   test("solves static cases once and derives signed combinations from tensor fields", () => {
     const model = fixtureModel("beam-static");
@@ -218,6 +242,52 @@ describe("run variant pipelines", () => {
     expect(outcome.combinations).toHaveLength(1);
     expect(outcome.cases[0]?.result.diagnostics.some((entry) => (entry as { id?: unknown }).id === "browser-solve-limits")).toBe(true);
     expect(outcome.combinations[0]?.result.fields.map((field) => field.component)).toEqual(expect.arrayContaining(["von_mises", "principal_max", "principal_min", "max_shear"]));
+  });
+
+  test("solves every case and combination on its own when the material can yield", () => {
+    const model = fixtureModel("beam-static");
+    const baseStep = model.steps[0];
+    const load = model.loads[0];
+    if (!baseStep || baseStep.type !== "staticLinear" || load?.type !== "surfaceForce") throw new Error("Expected static fixture step and surface force.");
+    const elasticModel = { ...model, loads: [load, { ...load, name: "second" }], steps: ["a", "b"].map((id) => ({ ...baseStep, name: `loadCase:${id}`, loads: [id === "a" ? load.name : "second"] })) };
+    const request = {
+      cases: [{ id: "a", stepIndex: 0 }, { id: "b", stepIndex: 1 }],
+      combinations: [{ id: "both", factors: [{ caseId: "a", factor: 1.5 }, { caseId: "b", factor: -0.5 }] }],
+      limits: BROWSER_SOLVE_LIMITS
+    };
+    const elastic = solveStaticVariantsWithCorePipeline({ model: elasticModel, ...request });
+    if (!elastic.ok) throw new Error(elastic.error.message);
+    const peak = elastic.cases[0]!.result.summary.maxStress;
+    const yieldingAt = (yieldStrength: number) => solveStaticVariantsWithCorePipeline({
+      model: { ...elasticModel, materials: model.materials.map((material) => ({ ...material, yieldStrength, hardening: [[0, yieldStrength]] as Array<[number, number]> })) },
+      ...request
+    });
+
+    // Far below yield the loads of a combination still add up.
+    const strong = yieldingAt(peak * 1e6 * 20);
+    if (!strong.ok) throw new Error(strong.error.message);
+    expect(strong.cases.map(({ id }) => id)).toEqual(["a", "b"]);
+    for (const [got, want] of [[strong.cases[0]!, elastic.cases[0]!], [strong.combinations[0]!, elastic.combinations[0]!]] as const) {
+      expect(got.id).toBe(want.id);
+      expect(got.result.summary.maxDisplacement / want.result.summary.maxDisplacement).toBeCloseTo(1, 6);
+      expect(got.result.summary.maxStress / want.result.summary.maxStress).toBeCloseTo(1, 4);
+      expect(got.result.summary.nonlinear).toMatchObject({ loadFraction: 1, plasticity: { yieldedElements: 0 } });
+      expect(got.result.diagnostics.some((entry) => (entry as { id?: unknown }).id === "core-local-resource-limits")).toBe(true);
+    }
+  });
+
+  test("reports which combination names an unknown case, linear or not", () => {
+    const model = fixtureModel("beam-static");
+    const yielding = { ...model, materials: model.materials.map((material) => ({ ...material, hardening: [[0, material.yieldStrength!]] as Array<[number, number]> })) };
+    for (const candidate of [model, yielding]) {
+      const outcome = solveStaticVariantsWithCorePipeline({
+        model: candidate,
+        cases: [{ id: "a", stepIndex: 0 }],
+        combinations: [{ id: "bad", factors: [{ caseId: "missing", factor: 1 }] }],
+        limits: BROWSER_SOLVE_LIMITS
+      });
+      expect(outcome).toMatchObject({ ok: false, combinationId: "bad", error: { code: "unknown-combination-case" } });
+    }
   });
 
   test("streams dynamic cases in order while retaining only the first completed payload", () => {

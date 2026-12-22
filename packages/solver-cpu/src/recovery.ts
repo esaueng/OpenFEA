@@ -1,5 +1,6 @@
 import type { NormalizedElementBlock, NormalizedOpenFEAModel } from "@openfea/core";
 import { collectTetCoordinates, computeTet4Geometry, computeVonMisesStress, recoverStress, recoverTet4Strain } from "./element";
+import { cyclicVonMises } from "./cycle";
 import { computeTet10Volume, recoverTet10CentroidStrain, recoverTet10GaussStrains, TET10_NODE_COUNT, TET10_NODE_FROM_GAUSS } from "./element-tet10";
 import { computeLinearElasticDMatrix } from "./material";
 import { collectElementCoordinates } from "./solver";
@@ -118,6 +119,42 @@ export function recoverElementResults(
     } : {}),
     nodalVonMises
   };
+}
+
+/** Largest von Mises stress of each element over a cycle, laid out like the static measures of `ElementResultRecovery`. */
+export type CyclicElementStress = { vonMises: Float64Array; vonMisesPeak: Float64Array; vonMisesPeakNode: Int32Array };
+
+/** Element stress of the motion `real` cos θ + `quadrature` sin θ, each element at its own worst moment. */
+export function recoverCyclicElementStress(model: NormalizedOpenFEAModel, real: Float64Array, quadrature: Float64Array):
+  | ({ ok: true } & CyclicElementStress)
+  | { ok: false; error: CpuSolverError } {
+  const elements = model.counts.elements;
+  // Every element's stress in phase with the load: at its centroid, then at its nodes.
+  const samples = TET10_NODE_COUNT + 1;
+  const inPhase = new Float64Array(elements * samples * COMPONENTS);
+  const first = visitElementStress(model, real, {}, (element) => {
+    const start = element.index * samples * COMPONENTS;
+    inPhase.set(element.stress, start);
+    inPhase.set(element.nodeStress, start + COMPONENTS);
+  });
+  if (!first.ok) return first;
+  const vonMises = new Float64Array(elements);
+  const vonMisesPeak = new Float64Array(elements);
+  const vonMisesPeakNode = new Int32Array(elements).fill(-1);
+  const second = visitElementStress(model, quadrature, {}, (element) => {
+    const start = element.index * samples * COMPONENTS;
+    const own = (sample: number) => inPhase.subarray(start + sample * COMPONENTS, start + (sample + 1) * COMPONENTS);
+    let peak = cyclicVonMises(own(0), element.stress);
+    vonMises[element.index] = peak;
+    for (let local = 0; local < element.nodeCount; local += 1) {
+      const value = cyclicVonMises(own(local + 1), element.nodeStress.subarray(local * COMPONENTS, (local + 1) * COMPONENTS));
+      if (value < peak || (value === peak && vonMisesPeakNode[element.index] >= 0)) continue;
+      peak = value;
+      vonMisesPeakNode[element.index] = element.block.connectivity[element.offset + local];
+    }
+    vonMisesPeak[element.index] = peak;
+  });
+  return second.ok ? { ok: true, vonMises, vonMisesPeak, vonMisesPeakNode } : second;
 }
 
 /** Consistent P1 and P2 mass matrices of a straight-sided tetrahedron, times 20 / V and 420 / V. */

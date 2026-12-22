@@ -75,6 +75,21 @@ describe("harmonic response", () => {
     }
   });
 
+  test.each([0.7, 0.45])("amplifies a mode above a sweep that ends at %d of its frequency", (share) => {
+    const model = loadedBar({ cells: [5, 1, 1], order: "Tet4" });
+    const [first] = respond(model).diagnostics.modeFrequenciesHz;
+    const maximumHz = share * first;
+    const { fields, points, diagnostics } = respond(model, { dampingRatio: 1e-7, maximumHz, fieldFrequenciesHz: [maximumHz] });
+    // At 0.45 the mode is too far above the sweep to be solved for on its own.
+    expect(diagnostics.modeFrequenciesHz.length > 0).toBe(share > 0.5);
+    const { real } = fields.find((field) => field.frequencyHz === maximumHz)!;
+    const reference = directAmplitude(model, maximumHz);
+    const scale = Math.max(...reference.map(Math.abs));
+    expect(Math.max(...real.map((value, dof) => Math.abs(value - reference[dof]))) / scale).toBeLessThan(2e-3);
+    expect(points.at(-1)!.peakDisplacement).toBeGreaterThan(1.2 * points[0].peakDisplacement);
+    expect(diagnostics.warning).toBeUndefined();
+  });
+
   test("amplifies the first resonance by 1/(2ζ) of its modal share", () => {
     const model = loadedBar();
     const { points, diagnostics } = respond(model, { maximumHz: 800, dampingRatio: 0.01 });

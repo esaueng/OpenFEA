@@ -4,6 +4,9 @@ export const OPENFEA_PREVIOUS_MODEL_SCHEMA_VERSION = "0.3.0";
 export const OPENFEA_LEGACY_MODEL_SCHEMA_VERSION = "0.2.0";
 export const OPENFEA_OLDEST_MODEL_SCHEMA_VERSION = "0.1.0";
 
+/** Most vibration or buckling modes one solve reports. */
+export const MAX_MODE_COUNT = 30;
+
 export type OpenFEAModelSchemaVersion =
   | typeof OPENFEA_MODEL_SCHEMA_VERSION
   | typeof OPENFEA_PREVIOUS_MODEL_SCHEMA_VERSION

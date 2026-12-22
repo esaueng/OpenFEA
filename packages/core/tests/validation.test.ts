@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import type { BodyGravityLoadJson, DynamicLinearStepJson } from "../src/model-json";
 import { extractBoundarySurfaceFacets } from "../src/mesh";
+import { MAX_MODE_COUNT } from "../src/model-json";
 import { preflightCoreModel, validateModelJson } from "../src/validation";
 import { createSingleTetModel, createTwoTetModel } from "./fixtures";
 
@@ -896,7 +897,7 @@ describe("validateModelJson", () => {
 
     const missingDensity = { ...modal, materials: base.materials };
     expect(preflightCoreModel(missingDensity).errors.map((issue) => issue.code)).toContain("missing-inertial-material-density");
-    const invalidCount = { ...modal, steps: [{ ...modal.steps[0], modeCount: 11 }] };
+    const invalidCount = { ...modal, steps: [{ ...modal.steps[0], modeCount: MAX_MODE_COUNT + 1 }] };
     expect(validateModelJson(invalidCount).errors.map((issue) => issue.code)).toContain("invalid-modal-mode-count");
   });
 

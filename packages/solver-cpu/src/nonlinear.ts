@@ -1,4 +1,4 @@
-import type { NormalizedOpenFEAModel } from "@openfea/core";
+import type { NormalizedOpenFEAModel, OpenFEAModelJson } from "@openfea/core";
 import { KernelMemoryError, KernelStoppedError, KernelTrapError, type Kernel, type SolidOperators, type SparseFactor } from "@openfea/kernel";
 import { separableContacts } from "./connections";
 import { ContactForces, type ContactPairResult } from "./contact";
@@ -28,7 +28,8 @@ import type { CpuSolverDiagnostics, CpuSolverError, CpuSolverInput, CpuSolverOpt
  */
 export type NonlinearRequest = {
   boundaryConditions: string[];
-  loads: string[];
+  /** Loads by name, in full or multiplied by a factor. */
+  loads: Array<string | { name: string; factor: number }>;
   /** Equal parts the load is applied in. Friction and yielding depend on the path; the default is 10 when a material yields and 1 otherwise. */
   loadSteps?: number;
 };
@@ -78,6 +79,13 @@ const DEFAULT_PLASTIC_STEPS = 10;
 /** Smallest part of the load tried before the part counts as given way. */
 const SMALLEST_STEP = 1 / 500;
 
+/** Whether a model has contact that opens or a material that yields, which the linear solvers refuse or ignore. */
+export function needsNonlinearSolve(model: Pick<OpenFEAModelJson, "elementBlocks" | "materials" | "meshConnections">): boolean {
+  const used = new Set(model.elementBlocks.map((block) => block.material));
+  return model.materials.some((material) => used.has(material.name) && material.hardening !== undefined)
+    || (model.meshConnections ?? []).some((connection) => connection.type === "contact" && connection.separation === true);
+}
+
 export function solveStaticNonlinear(input: CpuSolverInput, request: NonlinearRequest, options: CpuSolverOptions = {}): NonlinearSolveResult {
   const normalized = getNormalizedModel(input);
   if (!normalized.ok) return normalized;
@@ -96,7 +104,7 @@ export function solveStaticNonlinear(input: CpuSolverInput, request: NonlinearRe
   if (found && !found.ok) return found;
   const prepared = prepareStaticLinearTetSystem(model, request.boundaryConditions, options, "omit");
   if (!prepared.ok) return prepared;
-  const loads = assembleNodalForcesWithDiagnostics(model, request.loads, options.kernel);
+  const loads = combinedLoads(model, request.loads, options.kernel);
   if (!loads.ok) return loads;
   const steps = request.loadSteps ?? (yields ? DEFAULT_PLASTIC_STEPS : 1);
   if (!Number.isInteger(steps) || steps < 1) return failure("invalid-load-steps", "The number of load steps must be a positive whole number.");
@@ -111,6 +119,26 @@ export function solveStaticNonlinear(input: CpuSolverInput, request: NonlinearRe
   } finally {
     problem.dispose();
   }
+}
+
+/** Assembles the loads that share a factor together. */
+function combinedLoads(model: NormalizedOpenFEAModel, loads: NonlinearRequest["loads"], kernel: Kernel | undefined): ({ ok: true } & AppliedLoads) | { ok: false; error: CpuSolverError } {
+  const namesByFactor = new Map<number, string[]>();
+  for (const load of loads) {
+    const { name, factor } = typeof load === "string" ? { name: load, factor: 1 } : load;
+    namesByFactor.set(factor, [...(namesByFactor.get(factor) ?? []), name]);
+  }
+  const forces = new Float64Array(model.counts.nodes * 3);
+  let temperatureChange: Float64Array | undefined;
+  for (const [factor, names] of namesByFactor) {
+    const part = assembleNodalForcesWithDiagnostics(model, names, kernel);
+    if (!part.ok) return part;
+    for (let dof = 0; dof < forces.length; dof += 1) forces[dof] += factor * part.forces[dof];
+    if (!part.temperatureChange) continue;
+    temperatureChange ??= new Float64Array(model.counts.nodes);
+    for (let node = 0; node < temperatureChange.length; node += 1) temperatureChange[node] += factor * part.temperatureChange[node];
+  }
+  return { ok: true, forces, temperatureChange };
 }
 
 /** Plastic strain in the kernel, and how it softens the tangent. */

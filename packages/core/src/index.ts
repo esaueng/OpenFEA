@@ -55,6 +55,7 @@ export type {
   ValidationReport
 } from "./model-json";
 export {
+  MAX_MODE_COUNT,
   OPENFEA_LEGACY_MODEL_SCHEMA_VERSION,
   OPENFEA_MODEL_SCHEMA,
   OPENFEA_MODEL_SCHEMA_VERSION,
@@ -150,6 +151,12 @@ export {
   assembleNodalLoadVectorWithDiagnostics
 } from "./loads";
 export type {
+  CoreBucklingModeSummary,
+  CoreBucklingSolveResult,
+  CoreBucklingSolveSummary,
+  CoreContactPairSummary,
+  CoreFrequencyResponse,
+  CoreNonlinearSummary,
   CoreResultField,
   CoreResultValidationIssue,
   CoreResultValidationReport,

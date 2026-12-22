@@ -1,5 +1,6 @@
 import { elementNodeCount, extractBoundarySurfaceFacets } from "./mesh";
 import { finiteExtrema } from "./numeric";
+import { MAX_MODE_COUNT } from "./model-json";
 import type {
   ElementBlockJson,
   NormalizedOpenFEAModel,
@@ -20,7 +21,7 @@ export type SolverSurfaceMesh = {
 
 export type CoreResultField = {
   id: string;
-  type: "stress" | "displacement" | "velocity" | "acceleration" | "safety_factor" | "mode_shape";
+  type: "stress" | "displacement" | "velocity" | "acceleration" | "safety_factor" | "mode_shape" | "contact_pressure" | "plastic_strain";
   component?: "von_mises" | "principal_max" | "principal_min" | "max_shear";
   location: "node" | "element" | "integration_point";
   values: number[];
@@ -38,6 +39,8 @@ export type CoreResultField = {
   modeIndex?: number;
   frequencyHz?: number;
   eigenvalue?: number;
+  /** Multiplier on the applied loads at which this buckling mode appears. */
+  loadFactor?: number;
   scaledResidual?: number;
   visualizationSource?: string;
   engineeringSource?: string;
@@ -57,6 +60,49 @@ export type CoreTransientSummary = {
   peakDisplacementTimeSeconds: number;
   peakVelocity?: number;
   peakAcceleration?: number;
+};
+
+/**
+ * Steady vibration under loads that vary at one frequency. The summary's
+ * stress and displacement, and the fields, are amplitudes at `peakFrequencyHz`.
+ */
+export type CoreFrequencyResponse = {
+  analysisType: "harmonic_response";
+  method: "mode_superposition";
+  dampingRatio: number;
+  minimumHz: number;
+  maximumHz: number;
+  /** Swept frequencies, ascending, and the largest displacement amplitude at each. */
+  frequenciesHz: number[];
+  displacementAmplitudes: number[];
+  displacementUnits: "mm";
+  peakFrequencyHz: number;
+  /** Natural frequencies whose modes respond dynamically. */
+  modeFrequenciesHz: number[];
+  warning?: string;
+};
+
+export type CoreContactPairSummary = {
+  source: string;
+  target: string;
+  /** Force the target puts on the source, in N. */
+  force: [number, number, number];
+  /** Areas in mm², pressure in MPa, gap in mm. */
+  areaInContact: number;
+  totalArea: number;
+  maximumPressure: number;
+  maximumGap: number;
+  slidingFraction?: number;
+};
+
+/** What contact that opens and slides, and materials that yield, did to a static solution. */
+export type CoreNonlinearSummary = {
+  loadSteps: number;
+  /** Share of the load the part carries. Below 1 it gave way, and every result is at that share. */
+  loadFraction: number;
+  contacts?: CoreContactPairSummary[];
+  plasticity?: { maxPlasticStrain: number; yieldedElements: number; elementCount: number };
+  warning?: string;
 };
 
 /** A reported peak's position as a node of the solver surface mesh it was computed on. */
@@ -83,6 +129,8 @@ export type CoreStructuralSolveSummary = {
   reactionForceUnits: "N";
   provenance: CoreSolveProvenance;
   transient?: CoreTransientSummary;
+  frequencyResponse?: CoreFrequencyResponse;
+  nonlinear?: CoreNonlinearSummary;
   peakLocations?: CoreResultPeakLocations;
 };
 
@@ -134,11 +182,48 @@ export type CoreModalSolveSummary = {
   provenance: CoreSolveProvenance;
 };
 
-export type CoreSolveSummary = CoreStructuralSolveSummary | CoreModalSolveSummary;
+export type CoreBucklingModeSummary = {
+  modeIndex: number;
+  /** Multiplier on every applied load at which this mode appears. */
+  loadFactor: number;
+  scaledResidual: number;
+  fieldId: string;
+};
+
+export type CoreBucklingSolveSummary = {
+  analysisType: "linear_buckling";
+  requestedModeCount: number;
+  convergedModeCount: number;
+  modes: CoreBucklingModeSummary[];
+  /** The linear static solution under the applied loads, which the factors multiply. */
+  reference: {
+    maxStress: number;
+    maxStressUnits: "MPa";
+    maxDisplacement: number;
+    maxDisplacementUnits: "mm";
+    /** Load factor at which the peak stress reaches yield; absent without a yield strength. */
+    yieldLoadFactor?: number;
+  };
+  warning?: string;
+  provenance: CoreSolveProvenance;
+};
+
+export type CoreSolveSummary = CoreStructuralSolveSummary | CoreModalSolveSummary | CoreBucklingSolveSummary;
+
+const CORE_SOLVERS = [
+  "opencae-core-cloud",
+  "opencae-core-sparse-tet",
+  "opencae-core-nonlinear-tet",
+  "opencae-core-mdof-tet",
+  "opencae-core-modal-tet",
+  "opencae-core-buckling-tet",
+  "opencae-core-harmonic-tet",
+  "opencae-core-webgpu-matrix-free-tet4"
+] as const;
 
 export type CoreSolveProvenance = {
   kind: "opencae_core_fea";
-  solver: "opencae-core-cloud" | "opencae-core-sparse-tet" | "opencae-core-mdof-tet" | "opencae-core-modal-tet" | "opencae-core-webgpu-matrix-free-tet4";
+  solver: (typeof CORE_SOLVERS)[number];
   coreSolver?: string;
   resultSource: "computed";
   meshSource: "actual_volume_mesh" | "structured_block_core";
@@ -201,7 +286,7 @@ type CoreSolveResultBase = {
 };
 
 export type CoreStructuralSolveResult = CoreSolveResultBase & {
-  analysisType?: "static_stress" | "dynamic_structural";
+  analysisType?: "static_stress" | "dynamic_structural" | "harmonic_response";
   summary: CoreStructuralSolveSummary;
 };
 
@@ -210,7 +295,12 @@ export type CoreModalSolveResult = CoreSolveResultBase & {
   summary: CoreModalSolveSummary;
 };
 
-export type CoreSolveResult = CoreStructuralSolveResult | CoreModalSolveResult;
+export type CoreBucklingSolveResult = CoreSolveResultBase & {
+  analysisType: "linear_buckling";
+  summary: CoreBucklingSolveSummary;
+};
+
+export type CoreSolveResult = CoreStructuralSolveResult | CoreModalSolveResult | CoreBucklingSolveResult;
 
 export type CoreResultValidationIssue = {
   code: string;
@@ -337,6 +427,7 @@ export function createCoreResultField(
 
 export function validateCoreResult(result: CoreSolveResult): CoreResultValidationReport {
   if (result.analysisType === "modal_analysis") return validateModalCoreResult(result);
+  if (result.analysisType === "linear_buckling") return validateBucklingCoreResult(result);
   const errors: CoreResultValidationIssue[] = [];
   validateSummary(result.summary, errors);
   validateProvenance(result.provenance, errors);
@@ -636,13 +727,7 @@ function validateProvenance(provenance: CoreSolveProvenance, errors: CoreResultV
   if (provenance.resultSource !== "computed") {
     errors.push(issue("invalid-provenance", "Production Core result provenance must be computed.", "provenance.resultSource"));
   }
-  if (
-    provenance.solver !== "opencae-core-cloud" &&
-    provenance.solver !== "opencae-core-sparse-tet" &&
-    provenance.solver !== "opencae-core-mdof-tet" &&
-    provenance.solver !== "opencae-core-modal-tet" &&
-    provenance.solver !== "opencae-core-webgpu-matrix-free-tet4"
-  ) {
+  if (!CORE_SOLVERS.includes(provenance.solver)) {
     errors.push(issue("invalid-provenance", "Production Core result solver must be an OpenFEA Core solver.", "provenance.solver"));
   }
   if (provenance.meshSource !== "actual_volume_mesh" && provenance.meshSource !== "structured_block_core") {
@@ -698,6 +783,10 @@ function validateSummary(summary: CoreStructuralSolveSummary, errors: CoreResult
   if (summary.reactionForceUnits !== "N") {
     errors.push(issue("missing-summary-units", "Summary reactionForceUnits must be N.", "summary.reactionForceUnits"));
   }
+  if (summary.frequencyResponse) validateFrequencyResponse(summary.frequencyResponse, errors);
+  if (summary.nonlinear && !(summary.nonlinear.loadFraction > 0 && summary.nonlinear.loadFraction <= 1)) {
+    errors.push(issue("invalid-load-fraction", "The solved share of the load must be above 0 and at most 1.", "summary.nonlinear.loadFraction"));
+  }
   if (!summary.provenance) {
     errors.push(issue("missing-summary-provenance", "Summary provenance must be present.", "summary.provenance"));
   } else {
@@ -705,42 +794,81 @@ function validateSummary(summary: CoreStructuralSolveSummary, errors: CoreResult
   }
 }
 
+function validateFrequencyResponse(response: CoreFrequencyResponse, errors: CoreResultValidationIssue[]): void {
+  const path = "summary.frequencyResponse";
+  const { frequenciesHz, displacementAmplitudes, peakFrequencyHz } = response;
+  if (!frequenciesHz.length || displacementAmplitudes.length !== frequenciesHz.length) {
+    errors.push(issue("frequency-response-mismatch", "A frequency response needs one amplitude per swept frequency.", path));
+  }
+  if (!displacementAmplitudes.every((value) => value >= 0 && Number.isFinite(value)) || frequenciesHz.some((value, index) => !(value >= 0) || value <= (frequenciesHz[index - 1] ?? -1))) {
+    errors.push(issue("invalid-frequency-response", "Swept frequencies must ascend from 0 or above, with finite amplitudes.", path));
+  }
+  if (!frequenciesHz.includes(peakFrequencyHz)) {
+    errors.push(issue("invalid-frequency-response", "The peak frequency must be one of the swept frequencies.", `${path}.peakFrequencyHz`));
+  }
+}
+
 function validateModalCoreResult(result: CoreModalSolveResult): CoreResultValidationReport {
   const errors: CoreResultValidationIssue[] = [];
+  validateModes(result, "modal_analysis", "Modal", errors, (field) => field.frequencyHz! > 0 && field.eigenvalue! > 0);
+  if (result.summary.massParticipation) validateModalMassParticipation(result.summary, errors);
+  return { ok: errors.length === 0, errors, warnings: [] };
+}
+
+function validateBucklingCoreResult(result: CoreBucklingSolveResult): CoreResultValidationReport {
+  const errors: CoreResultValidationIssue[] = [];
+  validateModes(result, "linear_buckling", "Buckling", errors, (field) => field.loadFactor! > 0);
+  const { maxStress, maxDisplacement, yieldLoadFactor } = result.summary.reference;
+  if (![maxStress, maxDisplacement].every(Number.isFinite) || (yieldLoadFactor !== undefined && !(yieldLoadFactor > 0))) {
+    errors.push(issue("non-finite-summary", "The buckling reference solution must be finite.", "summary.reference"));
+  }
+  return { ok: errors.length === 0, errors, warnings: [] };
+}
+
+/** What natural frequencies and buckling modes have in common: one normalized shape per reported mode. */
+function validateModes(
+  result: CoreModalSolveResult | CoreBucklingSolveResult,
+  analysisType: CoreModalSolveResult["analysisType"] | CoreBucklingSolveResult["analysisType"],
+  label: "Modal" | "Buckling",
+  errors: CoreResultValidationIssue[],
+  hasPositiveEigenvalue: (field: CoreResultField) => boolean
+): void {
+  const { summary, fields, surfaceMesh } = result;
+  const kind = label.toLowerCase();
   validateProvenance(result.provenance, errors);
-  if (result.summary.analysisType !== "modal_analysis") {
-    errors.push(issue("invalid-modal-summary", "Modal result summary must identify modal_analysis.", "summary.analysisType"));
+  if (summary.analysisType !== analysisType) {
+    errors.push(issue(`invalid-${kind}-summary`, `${label} result summary must identify ${analysisType}.`, "summary.analysisType"));
   }
-  if (!Number.isInteger(result.summary.requestedModeCount) || result.summary.requestedModeCount < 1 || result.summary.requestedModeCount > 10) {
-    errors.push(issue("invalid-modal-mode-count", "Modal requestedModeCount must be an integer from 1 through 10.", "summary.requestedModeCount"));
+  if (!Number.isInteger(summary.requestedModeCount) || summary.requestedModeCount < 1 || summary.requestedModeCount > MAX_MODE_COUNT) {
+    errors.push(issue(`invalid-${kind}-mode-count`, `${label} requestedModeCount must be an integer from 1 through ${MAX_MODE_COUNT}.`, "summary.requestedModeCount"));
   }
-  if (result.summary.convergedModeCount !== result.summary.modes.length || result.fields.length !== result.summary.modes.length) {
-    errors.push(issue("modal-mode-count-mismatch", "Modal fields and mode summaries must match convergedModeCount.", "summary.convergedModeCount"));
+  if (summary.convergedModeCount !== summary.modes.length || fields.length !== summary.modes.length) {
+    errors.push(issue(`${kind}-mode-count-mismatch`, `${label} fields and mode summaries must match convergedModeCount.`, "summary.convergedModeCount"));
   }
-  if (result.summary.convergedModeCount < result.summary.requestedModeCount && !result.summary.warning) {
-    errors.push(issue("missing-partial-convergence-warning", "Partially converged modal results require an explicit warning.", "summary.warning"));
+  if (summary.convergedModeCount < summary.requestedModeCount && !summary.warning) {
+    errors.push(issue("missing-partial-convergence-warning", `Partially converged ${kind} results require an explicit warning.`, "summary.warning"));
   }
-  if (!result.surfaceMesh) {
-    errors.push(issue("missing-surface-mesh", "Modal results must include the solver surface mesh.", "surfaceMesh"));
+  if (!surfaceMesh) {
+    errors.push(issue("missing-surface-mesh", `${label} results must include the solver surface mesh.`, "surfaceMesh"));
   } else {
-    validateSurfaceMesh(result.surfaceMesh, errors);
+    validateSurfaceMesh(surfaceMesh, errors);
   }
-  result.fields.forEach((field, index) => {
-    validateField(field, index, result.surfaceMesh, errors);
+  fields.forEach((field, index) => {
+    validateField(field, index, surfaceMesh, errors);
     if (field.type !== "mode_shape" || field.location !== "node" || field.units !== "normalized") {
-      errors.push(issue("invalid-modal-field", "Modal fields must be normalized node-located mode_shape vectors.", `fields[${index}]`));
+      errors.push(issue(`invalid-${kind}-field`, `${label} fields must be normalized node-located mode_shape vectors.`, `fields[${index}]`));
     }
-    if (!field.vectors || field.vectors.length !== result.surfaceMesh?.nodes.length) {
-      errors.push(issue("missing-modal-vectors", "Modal mode_shape fields require one vector per solver surface node.", `fields[${index}].vectors`));
+    if (!field.vectors || field.vectors.length !== surfaceMesh?.nodes.length) {
+      errors.push(issue(`missing-${kind}-vectors`, `${label} mode_shape fields require one vector per solver surface node.`, `fields[${index}].vectors`));
     }
-    if (!Number.isInteger(field.modeIndex) || !(field.frequencyHz! > 0) || !(field.eigenvalue! > 0) || !(field.scaledResidual! >= 0)) {
-      errors.push(issue("invalid-modal-metadata", "Modal fields require finite positive frequency/eigenvalue and non-negative scaled residual metadata.", `fields[${index}]`));
+    if (!Number.isInteger(field.modeIndex) || !hasPositiveEigenvalue(field) || !(field.scaledResidual! >= 0)) {
+      errors.push(issue(`invalid-${kind}-metadata`, `${label} fields require a mode number, a positive eigenvalue and a non-negative scaled residual.`, `fields[${index}]`));
     }
   });
-  if (result.summary.massParticipation) validateModalMassParticipation(result.summary, errors);
-  const diagnostic = result.diagnostics.find((candidate) => candidate && typeof candidate === "object" && (candidate as { id?: unknown }).id === "modal-solve-diagnostics");
-  if (!diagnostic) errors.push(issue("missing-modal-diagnostics", "Modal results require modal-solve-diagnostics.", "diagnostics"));
-  return { ok: errors.length === 0, errors, warnings: [] };
+  const diagnosticId = `${kind}-solve-diagnostics`;
+  if (!result.diagnostics.some((candidate) => candidate && typeof candidate === "object" && (candidate as { id?: unknown }).id === diagnosticId)) {
+    errors.push(issue(`missing-${kind}-diagnostics`, `${label} results require ${diagnosticId}.`, "diagnostics"));
+  }
 }
 
 function validateModalMassParticipation(summary: CoreModalSolveSummary, errors: CoreResultValidationIssue[]): void {

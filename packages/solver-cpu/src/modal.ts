@@ -1,4 +1,4 @@
-import type { NormalizedOpenFEAModel } from "@openfea/core";
+import { MAX_MODE_COUNT, type NormalizedOpenFEAModel } from "@openfea/core";
 import { modalMassParticipation, solverMassUnits } from "./modal-participation";
 import { modalCoreResultFromSolve } from "./results";
 import { KernelStoppedError, type Kernel } from "@openfea/kernel";
@@ -780,7 +780,7 @@ function dot(left: Float64Array, right: Float64Array): number {
 }
 
 function clampModeCount(value: number): number {
-  return Math.min(10, Math.max(1, Math.floor(Number.isFinite(value) ? value : DEFAULT_MODE_COUNT)));
+  return Math.min(MAX_MODE_COUNT, Math.max(1, Math.floor(Number.isFinite(value) ? value : DEFAULT_MODE_COUNT)));
 }
 
 function positiveInteger(value: unknown): number | undefined {
