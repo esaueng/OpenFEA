@@ -203,7 +203,7 @@ export function createPersistence(runtime: WorkspaceRuntime, storage: ProjectSto
         if (ref.storedAs && !project.bundles[studyId]) open.storedResults.set(ref.storedAs, LISTED);
       }
       unsaved = false;
-      if (project.unsaved) scheduleSave();
+      if (project.unsaved || Object.keys(project.bundles).length) scheduleSave();
       writePointer();
       if (project.copies.length) say(runtime, `This project was changed in two tabs. Changes that were not saved when their tab closed are kept as a copy, ${project.copies.map((name) => `“${name}”`).join(", ")}, listed under Recent.`);
       if (project.unreadable) say(runtime, "This project was changed in two tabs. The last changes made in the tab that was closed could not be recovered, because this browser no longer holds the model they belong to.");

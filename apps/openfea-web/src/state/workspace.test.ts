@@ -54,10 +54,10 @@ function start(options: WorkspaceOptions = {}) {
 }
 
 /** What a reload of the page does. */
-async function reload() {
-  const opened = await createProjectStorage().openLast();
+async function reload(options: WorkspaceOptions = {}) {
+  const opened = await (options.storage ?? createProjectStorage()).openLast();
   await closePage();
-  return start({ opened });
+  return start({ ...options, opened });
 }
 
 async function solve(workspace: Workspace, solver: ReturnType<typeof fakeSolver>, maxStress = 3) {
@@ -129,6 +129,82 @@ describe("reloading the page", () => {
     expect(await names()).toEqual([sample.project.name]);
     const { workspace: reloaded } = await reload();
     await vi.waitFor(() => expect(sessionFor(reloaded)?.data?.summary).toMatchObject({ maxStress: 7 }));
+  });
+});
+
+describe("the project of an earlier version whose results cannot be stored", () => {
+  /** A reload in which the browser has no room for results. */
+  const reloadWithoutRoom = () => reload({
+    storage: createProjectStorage({ results: { save: async () => { throw new Error("Browser storage is full."); }, load: loadLocalRunResults } }),
+    recovery: { requestPersistentStorage: async () => false }
+  });
+
+  /** It is in the library, and a project opened since is the one that opens after a reload. */
+  async function leftForNewer() {
+    const { workspace } = await reloadWithoutRoom();
+    const id = workspace.persistence.openProjectId()!;
+    await workspace.projects.create();
+    workspace.projects.confirmPending();
+    await vi.waitFor(() => expect(project(workspace).name).toBe("Untitled Project"));
+    workspace.documents.renameProject("Newer");
+    await workspace.persistence.flush();
+    return { id, workspace };
+  }
+
+  /** Makes the project a copy of its own, as an edit in a second tab does. */
+  async function copyOf(id: string) {
+    const storage = createProjectStorage();
+    const [first, second] = [(await storage.open(id))!, (await storage.open(id))!];
+    const edited = (name: string) => ({ ...first.record, project: { ...first.record.project, name } });
+    await storage.save(first.slot, edited("First"), false);
+    await storage.save(second.slot, edited("Second"), false);
+    return second.slot.id;
+  }
+
+  beforeEach(() => {
+    localStorage.setItem(AUTOSAVE_STORAGE_KEY, legacyAutosave(sample.project, sample.displayModel, { results: staticResults("run-old", 7) }));
+  });
+
+  test("still has them when it is opened under Recent, and so has a copy of it", async () => {
+    // They were said to be gone, although they were still in the old place.
+    const { id } = await leftForNewer();
+    const copyId = await copyOf(id);
+    const { workspace } = await reloadWithoutRoom();
+    expect(project(workspace).name).toBe("Newer");
+    for (const [stored, name] of [[id, "First"], [copyId, "Second"]] as const) {
+      await workspace.projects.openStored(stored);
+      if (workspace.store.getState().imports.pendingReplacement) workspace.projects.confirmPending();
+      await vi.waitFor(() => expect(project(workspace).name).toBe(name));
+      expect(sessionFor(workspace)?.data?.summary).toMatchObject({ maxStress: 7 });
+    }
+  });
+
+  test("stores them once there is room, without an edit", async () => {
+    const { id } = await leftForNewer();
+    const { workspace } = await reload();
+    await workspace.projects.openStored(id);
+    await vi.waitFor(async () => {
+      await workspace.persistence.flush();
+      expect(localStorage.getItem(AUTOSAVE_STORAGE_KEY)).toBeNull();
+    }, { timeout: 3000 });
+    const { workspace: reloaded } = await reload();
+    await vi.waitFor(() => expect(sessionFor(reloaded)?.data?.summary).toMatchObject({ maxStress: 7 }));
+  });
+
+  test("does not come back after it was deleted", async () => {
+    const { id, workspace } = await leftForNewer();
+    await workspace.library.remove(id);
+    const { workspace: reloaded } = await reload();
+    expect(project(reloaded).name).toBe("Newer");
+    expect(await names()).toEqual(["Newer"]);
+  });
+
+  test("leaves them to its copy when it is deleted", async () => {
+    const { id, workspace } = await leftForNewer();
+    const copyId = await copyOf(id);
+    await workspace.library.remove(id);
+    await workspace.projects.openStored(copyId);
+    expect(sessionFor(workspace)?.data?.summary).toMatchObject({ maxStress: 7 });
   });
 });
 

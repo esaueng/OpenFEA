@@ -93,7 +93,7 @@ export function createProjectActions(runtime: WorkspaceRuntime, services: Projec
     runs.abandon();
     meshes.abandon("The project was closed.");
     void persistence.leaveProject();
-    const restored = restoredWorkspaceState(opened.record);
+    const restored = restoredWorkspaceState(opened.record, opened.bundles);
     store.update((state) => withMessage(withDefaultView({
       ...restored,
       navigation: { ...restored.navigation, homeRequested: false },

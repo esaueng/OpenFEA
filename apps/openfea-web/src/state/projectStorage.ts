@@ -1,5 +1,5 @@
 import { readAutosavedWorkspace } from "../appPersistence";
-import { AUTOSAVE_STORAGE_KEY, AUTOSAVE_UI_STORAGE_KEY, getEditableStorage, readStorageItem, readWorkspacePointer, type EditableStorage } from "../autosaveStorage";
+import { AUTOSAVE_STORAGE_KEY, AUTOSAVE_UI_STORAGE_KEY, autosavedProjectId, getEditableStorage, readStorageItem, readWorkspacePointer, type EditableStorage } from "../autosaveStorage";
 import { loadLocalRunResults, saveUnlistedRunResults } from "../lib/localResultsStore";
 import { createProjectLibrary, type LibraryEntry, type ProjectLibrary } from "../lib/projectLibrary";
 import { projectJournalKey } from "../lib/projectShelf";
@@ -264,7 +264,7 @@ export function createProjectStorage({
     const { record, bundles } = recordFromAutosave(workspace);
     // Named after the autosave, so the project it was moved to, its results,
     // and edits journalled while it could not be moved, are found again.
-    const id = `autosave-${record.savedAt}`;
+    const id = autosavedProjectId(record.savedAt);
     const refs = Object.fromEntries(Object.entries(record.results).map(([studyId, ref]) => [studyId, bundles[studyId] ? { ...ref, storedAs: `${id}:${studyId}` } : ref]));
     const legacy: LegacyAutosave = {
       id,
