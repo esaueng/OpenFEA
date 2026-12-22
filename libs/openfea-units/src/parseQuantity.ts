@@ -76,6 +76,9 @@ function foldCase(name: string): string {
   return name.replace(/[^mM]/g, (letter) => letter.toLowerCase());
 }
 
+/** Matches the start only. Matching what follows as well took seconds on long pasted text with line breaks. */
+const LEADING_NUMBER = /^[+-]?(?:\d{1,3}(?: \d{3})+(?!\d)|[\d.,]*)(?:[.,]\d+)?(?:[eE][+-]?\d+)?/;
+
 export type ParsedQuantity =
   | { ok: true; /** In the kind's stored unit. */ stored: number; /** The unit as typed; null for a number alone. */ unit: string | null }
   | { ok: false; empty: boolean; error: string };
@@ -88,7 +91,8 @@ export type ParsedQuantity =
 export function parseQuantity(text: string, kind: UnitKind, unitSystem: ProjectUnitSystem): ParsedQuantity {
   const trimmed = text.replace(/[\u00a0\u2009\u202f]/g, " ").replace(/\u2212/g, "-").trim();
   if (!trimmed) return { ok: false, empty: true, error: "Enter a value." };
-  const [, numberText = "", unitText = ""] = /^([+-]?(?:\d{1,3}(?: \d{3})+(?!\d)|[\d.,]*)(?:[.,]\d+)?(?:[eE][+-]?\d+)?)\s*(.*)$/.exec(trimmed) ?? [];
+  const numberText = LEADING_NUMBER.exec(trimmed)?.[0] ?? "";
+  const unitText = trimmed.slice(numberText.length).trimStart();
   const number = parseNumber(numberText);
   if ("error" in number) return refuse(number.error);
   if (!unitText) return { ok: true, stored: fromDisplayUnit(number.value, kind, unitSystem), unit: null };
@@ -156,6 +160,8 @@ function storedValue(value: number, unitText: string, kind: UnitKind, unitSystem
 
 function normalizeUnitText(text: string): string {
   return text
+    // First, so that no later pattern has to try a long gap from each of its characters.
+    .replace(/\s+/g, " ")
     .replace(/℃/g, "°C").replace(/℉/g, "°F").replace(/º/g, "°")
     .replace(/\bdeg\s*(?=[CFcf]\b)/gi, "°").replace(/°\s+/g, "°")
     .replace(/μ/g, "µ")

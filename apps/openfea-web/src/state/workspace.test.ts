@@ -14,7 +14,6 @@ import { createProjectStorage } from "./projectStorage";
 import { projectFileBlob } from "./projectActions";
 import { activeStudyOf, computedResults, fakeSolver, legacyAutosave, logOf, sampleProject, sessionFor, staticResults, withGeneratedMesh } from "./testSupport";
 import { createWorkspace, type Workspace, type WorkspaceOptions } from "./workspace";
-import { patchSlice } from "./workspaceState";
 
 const sample = await sampleProject();
 const running: Array<{ workspace: Workspace; stop: () => void }> = [];

@@ -159,6 +159,18 @@ describe("typed quantities", () => {
     expect(parseQuantity(text, text.includes("°") ? "temperature" : "force", "SI").ok).toBe(false);
   });
 
+  it.each([
+    ["a gap before a line break", `1${"\t".repeat(80_000)}a\nb`],
+    ["a gap inside the unit", `1 a${"\t".repeat(80_000)}b`],
+    ["digits before a line break", `${"1".repeat(80_000)}a\nb`],
+    ["dots before a line break", `${"1.".repeat(40_000)}a\nb`]
+  ])("refuses long pasted text at once: %s", (_name, text) => {
+    const start = performance.now();
+    expect(parseQuantity(text, "force", "SI").ok).toBe(false);
+    // Takes milliseconds, and took seconds while a pattern was tried again from every character.
+    expect(performance.now() - start).toBeLessThan(1000);
+  });
+
   it("tells an empty field from a wrong one", () => {
     expect(parseQuantity(" ", "force", "SI")).toMatchObject({ ok: false, empty: true });
     expect(parseQuantity("N", "force", "SI")).toMatchObject({ ok: false, empty: false });
