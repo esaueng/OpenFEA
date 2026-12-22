@@ -12,7 +12,7 @@ export type QualityStatus = "pass" | "check" | "concern";
 export type QualityRemedy = "finer_mesh" | "convergence_check";
 
 export interface QualityLine {
-  id: "source" | "record" | "mesh" | "shape" | "equilibrium" | "residual" | "displacement_size" | "stress_jump" | "energy_error" | "convergence" | "peak_location" | "time_step" | "modes" | "effective_mass" | "load_carried" | "contact" | "peak_in_sweep";
+  id: "source" | "record" | "mesh" | "shape" | "equilibrium" | "residual" | "displacement_size" | "stress_jump" | "energy_error" | "convergence" | "peak_location" | "time_step" | "modes" | "effective_mass" | "load_carried" | "contact" | "contact_settled" | "peak_in_sweep";
   label: string;
   value: string;
   status: QualityStatus;
@@ -325,7 +325,7 @@ function modesLine(requested: number, converged: number): QualityLine {
   };
 }
 
-function nonlinearLines({ loadFraction, contacts }: NonlinearSummary): QualityLine[] {
+function nonlinearLines({ loadFraction, contacts, warning }: NonlinearSummary): QualityLine[] {
   const lines: QualityLine[] = [{
     id: "load_carried",
     label: "Load carried",
@@ -347,6 +347,8 @@ function nonlinearLines({ loadFraction, contacts }: NonlinearSummary): QualityLi
         : "Every contact pair carries load."
     });
   }
+  // A part that gave way says so above. Under the full load, only contact leaves a warning.
+  if (warning && loadFraction >= 1) lines.push({ id: "contact_settled", label: "Contact forces", value: "Approximate", status: "check", detail: warning });
   return lines;
 }
 
