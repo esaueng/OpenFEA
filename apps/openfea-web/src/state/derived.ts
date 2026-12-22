@@ -239,8 +239,8 @@ export function createWorkspaceSelectors() {
     (bodies) => (bodies.length > 1 ? bodies.map((body) => body.id) : undefined)
   );
   const readiness = createSelector(
-    (state: WorkspaceState) => [study(state), project(state)?.customMaterials, modelBodyIds(state)],
-    (current, customMaterials, bodyIds) => readinessForStudy(current, customMaterials, { bodyIds })
+    (state: WorkspaceState) => [study(state), project(state)?.customMaterials, modelBodyIds(state), displayModel(state)],
+    (current, customMaterials, bodyIds, model) => readinessForStudy(current, customMaterials, { bodyIds, displayModel: model })
   );
   const runningStudy = createSelector((state: WorkspaceState) => [state.run.active?.studyId], (studyId) => (studyId ? { studyId } : null));
   const meshingStudy = createSelector((state: WorkspaceState) => [state.mesh.active?.studyId], (studyId) => (studyId ? { studyId } : null));
