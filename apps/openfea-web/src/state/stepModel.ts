@@ -65,21 +65,25 @@ export function watchStepModel({ store }: WorkspaceRuntime, readRegistry: StepRe
     }, shallowEqual),
 
     // A fixed support saved on the bottom of a blind hole belongs on its wall.
-    // Each distinct set of supports is checked once.
+    // Each distinct set of supports is checked once. Earlier versions also saved
+    // faces without their surface type, or without the axis of a part of a hole.
     watch(store, openModel, ({ project, displayModel }) => {
       const contentBase64 = stepContent(displayModel);
       if (!project || !displayModel || !contentBase64) return;
       if ((displayModel.faces.length > 0 && displayModel.faces.every((face) => face.id.startsWith("face-upload-"))) || hasUnresolvedStepFaceSelections(project, displayModel)) return;
       const supportFaceIds = supportedFaceIds(project);
       const metadataMissing = displayModel.faces.some((face) => face.id.startsWith("step-face-") && !face.surfaceType);
-      if (!supportFaceIds.length && !metadataMissing) return;
-      const audit = [displayModel.id, displayModel.nativeCad?.filename, contentBase64.length, metadataMissing, ...supportFaceIds].join(":");
+      // Cones and fillets never get an axis, so this can stay true.
+      const axisMissing = displayModel.faces.some((face) => face.id.startsWith("step-face-") && face.surfaceType === "curved" && !face.surfaceAxis);
+      if (!supportFaceIds.length && !metadataMissing && !axisMissing) return;
+      const audit = [displayModel.id, displayModel.nativeCad?.filename, contentBase64.length, metadataMissing, axisMissing, ...supportFaceIds].join(":");
       if (auditedSupports === audit) return;
       readRegistry(contentBase64).then((registry) => {
         if (!registry.displayFaces.length || !isOpen(project, displayModel)) return;
         auditedSupports = audit;
         const heal = healStepHoleSupportSelections(project, displayModel, registry);
-        if (!heal.remapped.length && !metadataMissing) return;
+        const axisFound = registry.displayFaces.some((face) => face.surfaceAxis && displayModel.faces.some(({ id, surfaceAxis }) => id === face.id && !surfaceAxis));
+        if (!heal.remapped.length && !metadataMissing && !axisFound) return;
         const message = `Updated ${heal.remapped.map((item) => `${item.selectionName} to ${item.toLabel}`).join(", ")}.`;
         store.update((state) => {
           const next = withHealedModel(state, heal, message);
