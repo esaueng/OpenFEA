@@ -3,26 +3,32 @@ import { createDocumentActions } from "./documentActions";
 import { harmonicSummary } from "../newAnalysisFixtures";
 import { selectedCanonicalResultFields, selectedResultExportFilename } from "../report/selectedResultExport";
 import { createExportController, STALE_RESULTS_EXPORT_MESSAGE, nearestFrameIndex, selectedStateForExport } from "./exportController";
+import { buildReportData } from "./exportTools";
 import { resultSessionReducer } from "./resultSession";
 import { runInputsSignature } from "./runInputs";
-import { activeStudyOf, logOf, runtimeFor, sampleWorkspace, settled, staticResults } from "./testSupport";
+import { activeStudyOf, dynamicResults, logOf, runtimeFor, sampleWorkspace, settled, staticResults } from "./testSupport";
 import { patchSlice, studyOf } from "./workspaceState";
+
+vi.mock("./exportTools", async (importOriginal) => {
+  const tools = await importOriginal<typeof import("./exportTools")>();
+  return { ...tools, buildReportData: vi.fn(tools.buildReportData) };
+});
 
 const PNG = `data:image/png;base64,${btoa("png")}`;
 
-async function workspace() {
-  const opened = await sampleWorkspace("static_stress", { navigation: { activeStep: "results" }, viewer: { viewMode: "results" } });
+async function workspace({ dynamic = false } = {}) {
+  const opened = await sampleWorkspace(dynamic ? "dynamic_structural" : "static_stress", { navigation: { activeStep: "results" }, viewer: { viewMode: "results" } });
   const study = studyOf(opened)!;
   const signature = runInputsSignature(opened.document.project!, study, opened.document.displayModel);
   const session = { runId: "run-1", elapsedMs: 900, inputsSignature: signature, outdatedBy: null };
   const referenced = resultSessionReducer({}, { type: "referenced", studyId: study.id, session, currentSignature: signature });
-  const runtime = runtimeFor({ ...opened, results: resultSessionReducer(referenced, { type: "loaded", studyId: study.id, runId: "run-1", bundle: staticResults("run-1") }) });
+  const runtime = runtimeFor({ ...opened, results: resultSessionReducer(referenced, { type: "loaded", studyId: study.id, runId: "run-1", bundle: dynamic ? dynamicResults("run-1") : staticResults("run-1") }) });
   const saved: Array<{ name: string; blob: Blob }> = [];
   const services = {
     captureResultViews: vi.fn(async () => ({})),
     prepareBlobSaveToDisk: vi.fn(async (name: string) => ({ save: async (blob: Blob) => { saved.push({ name, blob }); } }))
   };
-  const playback = { showFrame: vi.fn(), setPlaying: vi.fn() };
+  const playback = { showFrame: vi.fn(), setPlaying: vi.fn((playing: boolean) => runtime.store.update((state) => patchSlice(state, "playback", { playing }))) };
   return { ...runtime, services, saved, documents: createDocumentActions(runtime), exports: createExportController(runtime, services as never, playback) };
 }
 
@@ -54,6 +60,50 @@ describe("exports", () => {
     expect(store.getState().exports.png.error).toBe("The 3D result view is still loading. Wait for it to appear, then export again.");
   });
 
+  describe("while the place for a PNG is chosen", () => {
+    /** The name is chosen first. What the viewer showed once the place was chosen used to go into that file. */
+    async function exporting(meanwhile: (context: Awaited<ReturnType<typeof workspace>>) => void) {
+      const context = await workspace({ dynamic: true });
+      const { store, exports, services, saved } = context;
+      store.update((state) => patchSlice(state, "playback", { playing: true, frameIndex: 1, framePosition: 1.4 }));
+      vi.stubGlobal("requestAnimationFrame", (callback: () => void) => setTimeout(callback));
+      const drawn: unknown[] = [];
+      exports.registerViewerCapture(async () => {
+        const { playback } = store.getState();
+        drawn.push({ playing: playback.playing, frameIndex: playback.frameIndex });
+        return PNG;
+      });
+      services.prepareBlobSaveToDisk.mockImplementation(async (name) => {
+        meanwhile(context);
+        return { save: async (blob: Blob) => { saved.push({ name, blob }); } };
+      });
+      await exports.exportPng();
+      vi.unstubAllGlobals();
+      return { ...context, drawn };
+    }
+
+    test("an animation waits at the frame in the name", async () => {
+      const { store, saved, drawn } = await exporting(({ store: { getState } }) => expect(getState().playback.playing).toBe(false));
+      expect(saved.map(({ name }) => name)).toEqual([expect.stringContaining("frame-0001_t-0p005s")]);
+      expect(drawn).toEqual([{ playing: false, frameIndex: 1 }]);
+      expect(store.getState().playback.playing).toBe(true);
+    });
+
+    test.each<[string, Parameters<typeof exporting>[0]]>([
+      ["another result", ({ store }) => store.update((state) => patchSlice(state, "viewer", { resultMode: "displacement" }))],
+      ["another frame", ({ store }) => store.update((state) => patchSlice(state, "playback", { frameIndex: 3, framePosition: 3 }))],
+      ["the model", ({ store }) => store.update((state) => patchSlice(state, "viewer", { viewMode: "model" }))],
+      ["a new run", ({ store }) => {
+        const studyId = activeStudyOf({ store }).id;
+        store.update((state) => ({ ...state, results: resultSessionReducer(state.results, { type: "completed", studyId, runId: "run-2", bundle: dynamicResults("run-2"), inputsSignature: "A", currentSignature: "A", elapsedMs: 1 }) }));
+      }]
+    ])("no picture of %s is saved under the name", async (_name, change) => {
+      const { store, saved } = await exporting(change);
+      expect(saved).toEqual([]);
+      expect(store.getState().exports.png).toEqual({ busy: false, error: "The 3D view changed before the image was taken. Export it again." });
+    });
+  });
+
   test("a closed save picker is not an error", async () => {
     const { store, exports, services } = await workspace();
     services.prepareBlobSaveToDisk.mockResolvedValue("cancelled" as never);
@@ -79,6 +129,19 @@ describe("the report", () => {
     expect(store.getState().exports.capturing).toBe(false);
     expect(saved.map((file) => file.name)).toEqual([expect.stringMatching(/\.pdf$/)]);
     stop();
+  });
+
+  test("states the safety factor as it was asked for, also when another strength is chosen while it is made", async () => {
+    // The new strength was applied to the results, next to the setup the report was asked for.
+    const { store, select, exports, services, documents } = await workspace();
+    exports.registerViewerCapture(async () => PNG);
+    services.captureResultViews.mockImplementation(async () => {
+      documents.setSafetyFactorBasis({ strength: "allowable", allowableStress: 1e8 });
+      return {};
+    });
+    await exports.generateReport();
+    expect(select.safetyFactorBasis(store.getState()).strength).toBe("allowable");
+    expect(vi.mocked(buildReportData).mock.lastCall?.[0]).toMatchObject({ safetyFactorBasis: { strength: "yield", factor: 1 }, resultSummary: { safetyFactor: 92 } });
   });
 
   test("tells the capture when another study or run has taken the view, and gives the view back", async () => {
