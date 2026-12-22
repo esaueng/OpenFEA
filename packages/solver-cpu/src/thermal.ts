@@ -105,9 +105,15 @@ export function solveSteadyStateThermal(
   const flux = recoverNodalHeatFlux(model, temperature);
   if (!flux.ok) return flux;
   let reactionHeatW = 0;
-  for (const node of constraints.values.keys()) reactionHeatW += reactionHeat[node];
+  let exchangedHeatW = 0;
+  for (const node of constraints.values.keys()) {
+    reactionHeatW += reactionHeat[node];
+    exchangedHeatW += Math.abs(reactionHeat[node]);
+  }
   const appliedHeatW = loads.appliedSurfaceHeatW + loads.generatedHeatW;
-  const balanceDenominator = Math.max(Math.abs(appliedHeatW), 1e-12);
+  // Heat conducted from one fixed temperature to another enters and leaves through
+  // the constraints, so with no applied heat it is the only scale there is.
+  const balanceDenominator = Math.max(Math.abs(appliedHeatW), exchangedHeatW / 2, 1e-12);
   const units = model.coordinateSystem.solverUnits === "m-N-s-Pa" ? "W/m^2" as const : "W/mm^2" as const;
   return {
     ok: true,

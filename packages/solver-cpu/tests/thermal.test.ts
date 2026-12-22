@@ -100,6 +100,16 @@ describe("Tet10 nodal heat-flux recovery", () => {
     expect(solved.diagnostics.energyBalanceRelativeError).toBeLessThan(1e-12);
   });
 
+  test("measures the heat balance against the heat conducted through when nothing is applied", () => {
+    const mesh = elevateTet4MeshToTet10({ coordinates: UNIT_CORNERS.flat(), elements: [[0, 1, 2, 3]] });
+    const model = prescribedTet10Model(mesh.coordinates, mesh.elements, nodePoints(mesh.coordinates).map(([x, y]) => 300 * x + 40 * y));
+    const solved = solveSteadyStateThermal(model);
+    expect(solved.ok).toBe(true);
+    if (!solved.ok) return;
+    expect(Math.max(...solved.result.reactionHeat)).toBeGreaterThan(1);
+    expect(solved.diagnostics.energyBalanceRelativeError).toBeLessThan(1e-12);
+  });
+
   test("recovers off-axis quadratic gradients on an affine skewed element", () => {
     const corners = [[0.3, -0.2, 0.1], [2, 0.25, 0.1], [0.4, 1.5, 0.3], [0.2, 0.1, 1.8]];
     const mesh = elevateTet4MeshToTet10({ coordinates: corners.flat(), elements: [[0, 1, 2, 3]] });
