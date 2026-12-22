@@ -462,17 +462,12 @@ export function duplicateFeedback(duplicateId: string | undefined, justAdded: Ju
 
 /** Right after an Add the face is still selected, so the new entry blocks its own draft. That is no error. */
 function useDuplicateFeedback(entries: ReadonlyArray<{ id: string }>, draftKey: string, duplicateId: string | undefined): ReturnType<typeof duplicateFeedback> {
-  return duplicateFeedback(duplicateId, useJustAdded(entries, draftKey), draftKey);
-}
-
-/** The entry added from the draft that is still in the form. */
-function useJustAdded(entries: ReadonlyArray<{ id: string }>, draftKey: string): JustAdded {
   const ids = entries.map((entry) => entry.id);
   const [tracking, setTracking] = useState<{ ids: string[]; draftKey: string; justAdded: JustAdded }>(() => ({ ids, draftKey, justAdded: null }));
   const justAdded = justAddedAfterChange(tracking.ids, ids, draftKey, tracking.justAdded);
   // Updated during render, not in an effect, so the error never flashes for one frame.
   if (tracking.draftKey !== draftKey || tracking.ids.join("\n") !== ids.join("\n")) setTracking({ ids, draftKey, justAdded });
-  return justAdded;
+  return duplicateFeedback(duplicateId, justAdded, draftKey);
 }
 
 const AXIS_DIRECTION_LABELS: readonly LoadDirectionLabel[] = ["+X", "-X", "+Y", "-Y", "+Z", "-Z"];
@@ -679,11 +674,16 @@ export function LoadsPanel({
   const targetCase = loadCases.find(({ id }) => id === chosenCaseId) ?? loadCases.find(({ enabled, loadIds }) => enabled && !loadIds.length) ?? loadCases[0];
   // The same load in another case is no duplicate, and does not stand in for one still to be added: the cases are solved apart.
   const loadsOfTargetCase = targetCase ? study.loads.filter((load) => targetCase.loadIds.includes(load.id)) : study.loads;
-  // An Add can fill the case that waited for it, and the pick it leaves behind then has another target case.
-  const justPlaced = useJustAdded(study.loads, [carriesPayload ? selectedPayloadObject?.id : selectedFace?.id, ...extraLoadRefsForAdd].join("|"));
-  const notPlacedYet = !justPlaced && (carriesPayload
-    ? selectedPayloadObject !== null && !loadsOfTargetCase.some((load) => payloadObjectForLoad(load)?.id === selectedPayloadObject.id)
-    : !actsOnBody && facesNotUsedYet(study, loadsOfTargetCase, selectedFace, extraLoadRefsForAdd));
+  // An Add, a move to the picked face and a change of a load's case can all leave the pick behind while the form
+  // aims at a case without that load. The load that took the pick, one not among the others, then counts in any case.
+  const pickedId = carriesPayload ? selectedPayloadObject?.id : selectedFace?.id;
+  const [taken, setTaken] = useState<{ pickedId: string | undefined; otherLoadIds: string[] } | null>(null);
+  if (taken && taken.pickedId !== pickedId) setTaken(null);
+  const takePick = (loadId?: string) => setTaken({ pickedId, otherLoadIds: study.loads.map(({ id }) => id).filter((id) => id !== loadId) });
+  const loadsForPick = study.loads.filter((load) => loadsOfTargetCase.includes(load) || (taken !== null && !taken.otherLoadIds.includes(load.id)));
+  const notPlacedYet = carriesPayload
+    ? selectedPayloadObject !== null && !loadsForPick.some((load) => payloadObjectForLoad(load)?.id === selectedPayloadObject.id)
+    : !actsOnBody && facesNotUsedYet(study, loadsForPick, selectedFace, extraLoadRefsForAdd);
   const newLoad = useNewEntryEdit(study.loads.length, { noun, button: `Add ${noun}` }, editingLoadId === null && notPlacedYet);
   // A second click on Add stacked an identical load on the same face and
   // silently doubled the applied force (2026-09 review D2). Refuse the exact
@@ -732,6 +732,7 @@ export function LoadsPanel({
   const loadCombinations = study.type === "static_stress" ? study.loadCombinations ?? [] : [];
   function assignLoadToCase(loadId: string, caseId: string) {
     if (!onLoadCasesChange) return;
+    takePick(loadId);
     onLoadCasesChange(loadCases.map((loadCase) => ({
       ...loadCase,
       loadIds: loadCase.id === caseId
@@ -739,8 +740,31 @@ export function LoadsPanel({
         : loadCase.loadIds.filter((id) => id !== loadId)
     })), loadCombinations);
   }
+  function addDraftLoad() {
+    if (!canAddDraftLoad || !loadType) return;
+    takePick();
+    // selectionRefs and loadCaseId travel in payloadMetadata and are split out by the workspace handler.
+    onAddLoad(
+      loadType,
+      effectiveDraftValue,
+      placementSelection?.id,
+      direction,
+      {
+        ...payloadMetadata,
+        ...extras,
+        ...(needsRemotePoint ? { remotePoint } : {}),
+        ...(needsOpposingFace ? { secondarySelectionRef } : {}),
+        ...(loadCases.length > 1 && targetCase ? { loadCaseId: targetCase.id } : {}),
+        ...(extraLoadRefsForAdd.length ? { selectionRefs: extraLoadRefsForAdd } : {})
+      }
+    );
+  }
+  function updateLoad(load: Load, targetFace?: DisplayFace) {
+    if (targetFace) takePick(load.id);
+    onUpdateLoad(load, targetFace);
+  }
   const list = (
-    <LoadEditorList thermalStudies={thermalStudies} editingId={editingLoadId} onEditingIdChange={setEditingLoadId} study={study} displayModel={displayModel} unitSystem={unitSystem} loadCases={loadCases} retargetFace={selectedFace} onAssignLoadToCase={assignLoadToCase} onUpdateLoad={onUpdateLoad} onPreviewLoadEdit={onPreviewLoadEdit} onRemoveLoad={onRemoveLoad} />
+    <LoadEditorList thermalStudies={thermalStudies} editingId={editingLoadId} onEditingIdChange={setEditingLoadId} study={study} displayModel={displayModel} unitSystem={unitSystem} loadCases={loadCases} retargetFace={selectedFace} onAssignLoadToCase={assignLoadToCase} onUpdateLoad={updateLoad} onPreviewLoadEdit={onPreviewLoadEdit} onRemoveLoad={onRemoveLoad} />
   );
   if (!loadType) return <UnsupportedStudyPanel study={study} step="loads">{list}</UnsupportedStudyPanel>;
   const placementHelp = carriesPayload
@@ -802,27 +826,17 @@ export function LoadsPanel({
       )}
       {loadCases.length > 1 && targetCase && (
         <label className="field">Load case
-          <select value={targetCase.id} onChange={(event) => setChosenCaseId(event.currentTarget.value)}>
+          <select value={targetCase.id} onChange={(event) => {
+            setChosenCaseId(event.currentTarget.value);
+            setTaken(null);
+          }}>
             {loadCases.map((loadCase) => <option key={loadCase.id} value={loadCase.id}>{loadCase.name}</option>)}
           </select>
         </label>
       )}
       {hasDraftPlacement && formError && <p className="field-error" role="alert">{formError}</p>}
       {/* Not disabled right after an Add, or the keyboard would lose its place. */}
-      <button className="outline-action wide" disabled={!draftIsComplete} aria-disabled={justAddedNotice ? true : undefined} title={draftAddError ?? justAddedNotice ?? undefined} onClick={() => canAddDraftLoad && onAddLoad(
-        loadType,
-        effectiveDraftValue,
-        placementSelection?.id,
-        direction,
-        {
-          ...payloadMetadata,
-          ...extras,
-          ...(needsRemotePoint ? { remotePoint } : {}),
-          ...(needsOpposingFace ? { secondarySelectionRef } : {}),
-          ...(loadCases.length > 1 && targetCase ? { loadCaseId: targetCase.id } : {}),
-          ...(extraLoadRefsForAdd.length ? { selectionRefs: extraLoadRefsForAdd } : {})
-        }
-      )}>{/* selectionRefs and loadCaseId travel in payloadMetadata and are split out by the workspace handler. */}<Plus size={18} />Add {noun}{extraLoadRefsForAdd.length ? ` (${extraLoadRefsForAdd.length + 1} faces)` : ""}</button>
+      <button className="outline-action wide" disabled={!draftIsComplete} aria-disabled={justAddedNotice ? true : undefined} title={draftAddError ?? justAddedNotice ?? undefined} onClick={addDraftLoad}><Plus size={18} />Add {noun}{extraLoadRefsForAdd.length ? ` (${extraLoadRefsForAdd.length + 1} faces)` : ""}</button>
       {draftIsComplete && justAddedNotice && <p className="field-note" role="status">{justAddedNotice}</p>}
       </div>
       {structuralStudy && (

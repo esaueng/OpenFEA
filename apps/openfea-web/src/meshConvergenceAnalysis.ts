@@ -224,8 +224,9 @@ export function describeConvergence(
   const estimate = stated !== undefined ? formatConvergenceValue(analysis, stated, unitSystem) : null;
   switch (verdict) {
     case "inconclusive":
-      return analysis.values.at(-1) === 0
-        ? `${label} cannot be judged: it is zero on the fine mesh but not on the others.`
+      // The last change is only taken between meshes that can be compared.
+      return lastChange !== undefined
+        ? `${label} cannot be judged: it is zero on the fine mesh but not on a coarser one.`
         : `${label} cannot be judged: it needs three completed meshes of the same element type, each clearly finer than the last.`;
     case "converged":
       if (estimate && estimatedError !== undefined) return `${label} is mesh independent to ${estimatedError < 0.001 ? "" : "about "}${formatPercent(estimatedError)}. It is heading to ${estimate}.`;

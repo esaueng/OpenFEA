@@ -118,7 +118,14 @@ describe("mesh convergence analysis", () => {
   test("does not blame the meshes for a value that falls to zero", () => {
     const { displacement } = analyzeConvergence(ladder((h) => (h === SIZES[2] ? 0 : h), () => 10));
     expect(displacement.verdict).toBe("inconclusive");
-    expect(describeConvergence(displacement, "SI")).toBe("Max displacement cannot be judged: it is zero on the fine mesh but not on the others.");
+    expect(describeConvergence(displacement, "SI")).toBe("Max displacement cannot be judged: it is zero on the fine mesh but not on a coarser one.");
+  });
+
+  test("blames the meshes when they cannot be compared, also for a value that is zero", () => {
+    const mixed = ladder((h) => h, () => 0).rungs.map((rung, index) => ({ ...rung, elementType: index ? "Tet10" as const : "Tet4" as const }));
+    const { peak_stress: stress } = analyzeConvergence({ rungs: mixed });
+    expect(stress.verdict).toBe("inconclusive");
+    expect(describeConvergence(stress, "SI")).toBe("Peak von Mises stress cannot be judged: it needs three completed meshes of the same element type, each clearly finer than the last.");
   });
 
   test("says which meshes are too alike, why, and what to do", () => {
