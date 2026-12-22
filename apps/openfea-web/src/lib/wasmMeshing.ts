@@ -7,18 +7,15 @@
 // The heavyweight pieces (@openfea/mesh-intake and, transitively, the gmsh
 // WASM module inside the worker) are loaded via dynamic import only after the
 // flag check passes, so default builds and the initial bundle stay untouched.
-import type { DisplayModel, MeshQuality, Study } from "@openfea/schema";
-import type { CloudAnalysisType, CoreVolumeMeshArtifact, ElementOrderFallbackMetadata } from "@openfea/mesh-intake";
+import type { DisplayModel, Study } from "@openfea/schema";
+import type { CoreVolumeMeshArtifact, MeshBudgetCoarsening } from "@openfea/mesh-intake";
+import { mapStudySelections, type DisplayFrameTransform, type PayloadContact } from "@openfea/core-adapter";
 import { hasPerBodyMaterialAssignments } from "@openfea/materials";
-import { BROWSER_SOLVE_LIMITS } from "@openfea/solve-pipeline/limits";
 import {
   MeshLocalSizingPreflightError,
-  meshLocalSizingWarnings,
-  planMeshLocalSizing,
-  type MeshLocalSizingPlan
+  meshLocalSizingWarnings
 } from "../meshLocalSizing";
-import { inferGlobalCriticalPrintAxis } from "@openfea/study-core";
-import { geometrySourceForStudy, studyForCoreGeometryDispatch, type CoreCloudGeometrySource } from "../workers/openfeaCoreSolve";
+import { geometrySourceForStudy, type CoreCloudGeometrySource } from "../workers/openfeaCoreSolve";
 import { unpackCoreVolumeMeshArtifact } from "../workers/meshProtocol";
 import type { MeshProgressListener } from "../workers/meshWorkerClient";
 
@@ -100,18 +97,12 @@ function messageWithAttempt(message: string, attempt: WasmMeshPhaseProgress["att
 
 export type WasmMeshStudyResult = { study: Study; message: string } | null;
 
-export function coreAnalysisTypeForStudy(study: Pick<Study, "type">): CloudAnalysisType {
-  if (study.type === "dynamic_structural") return "dynamic_structural";
-  if (study.type === "modal_analysis") return "modal_analysis";
-  if (study.type === "steady_state_thermal") return "steady_state_thermal";
-  return "static_stress";
-}
-
 /**
- * Mesh the study's geometry with gmsh-wasm in a worker, build the Core model
- * with the mirrored cloud builder, and return an updated study whose
- * meshSettings.summary carries real counts plus the actualCoreModel artifact
- * that @openfea/core-adapter's actualCoreVolumeMeshArtifact() consumes.
+ * Mesh the study's geometry with gmsh-wasm in a worker and return an updated
+ * study whose meshSettings.summary carries real counts plus the
+ * actualCoreModel artifact @openfea/core-adapter applies the study to on every
+ * run. Fails when the mesh lacks a face one of the study's loads, supports or
+ * connections needs.
  */
 export async function generateWasmMeshForStudy(options: WasmMeshOptions): Promise<WasmMeshStudyResult> {
   // The dynamic imports live inside this statically replaced branch so
@@ -126,13 +117,10 @@ export async function generateWasmMeshForStudy(options: WasmMeshOptions): Promis
 }
 
 type WasmMeshOptions = {
-  preset: MeshQuality;
   study: Study;
   displayModel?: DisplayModel;
-  /** Preset-sized geometry source (api.ts applies the cloud meshSize override). */
+  /** Geometry source; a procedural sample carries its element size in the descriptor. */
   geometry: CoreCloudGeometrySource | null;
-  /** Characteristic length for STEP uploads (mm), mirroring the cloud preset map. */
-  meshSizeMm?: number;
   onProgress?: (message: string) => void;
   /** Structured phase progress for UI indicators (onProgress keeps feeding the log). */
   onPhaseProgress?: (progress: WasmMeshPhaseProgress) => void;
@@ -160,7 +148,8 @@ async function meshWorkerRun(options: WasmMeshOptions): Promise<WasmMeshStudyRes
 }
 
 async function meshWorkerRunExclusive(options: WasmMeshOptions, cancellationGeneration: number): Promise<WasmMeshStudyResult> {
-  const { preset, study, displayModel, geometry } = options;
+  const { study, displayModel, geometry } = options;
+  const { preset } = study.meshSettings;
   if (!geometry) return null;
   throwIfMeshingCancelled(cancellationGeneration);
 
@@ -195,16 +184,18 @@ async function meshWorkerRunExclusive(options: WasmMeshOptions, cancellationGene
   let refinementNote: string | undefined;
   let geometryRepairNote: string | undefined;
   let multiBodyFusionNote: string | undefined;
-  let elementOrderFallbackNote: string | undefined;
-  let attributionNote: string | undefined;
+  let budgetNote: string | undefined;
   let structuralBodyNote: string | undefined;
+  let thinWallNote: string | undefined;
   let requestedMeshSizeMm: number | undefined;
   let actualMeshSizeMm: number | undefined;
   let stepFaceRegistry: import("../stepFaces").StepFaceRegistry | undefined;
-  let stepStructuralBodyPlan: import("../stepStructuralBodies").StepStructuralBodyPlan | undefined;
-  let stepFuseBodyGroups: import("@openfea/mesh-intake").StepBodyBounds[][] | undefined;
-  let stepBodyIdentities: import("@openfea/mesh-intake").StepBodyIdentity[] | undefined;
-  let localSizingPlan: MeshLocalSizingPlan | null = null;
+  // The study with viewport picks made before the STEP faces were ready
+  // ("face-upload-picked-*") resolved to the faces they landed on.
+  let meshedStudy = study;
+  let displayFrame: DisplayFrameTransform | undefined;
+  let payloadContacts: PayloadContact[] = [];
+  let stepPlan: import("../stepMeshPlan").StepMeshPlan | undefined;
   let localSizingReport: import("@openfea/mesh-intake").LocalSizingReport | undefined;
   let localSizingNotes: string[] = [];
 
@@ -228,63 +219,36 @@ async function meshWorkerRunExclusive(options: WasmMeshOptions, cancellationGene
     elementOrder = elementOrders.requestedElementOrder(study.solverSettings as Record<string, unknown> | undefined);
     // A-M3: send the STEP display tessellation + faceIds so the worker can
     // stamp every boundary facet's sourceFaceId (facet -> B-rep face
-    // attribution). Meshing proceeds without it if the registry fails.
-    let attribution: import("@openfea/mesh-intake").StepAttributionTessellation | undefined;
+    // attribution). A bare geometry check can mesh without it.
+    const [stepFaces, { remapStepFaceSelectionsInStudy }, structuralBodies, { planStepMesh }] = await Promise.all([
+      import("../stepFaces"),
+      import("../stepFaceHealing"),
+      import("../stepStructuralBodies"),
+      import("../stepMeshPlan")
+    ]);
+    let registry: import("../stepFaces").StepFaceRegistry;
     try {
-      const stepFaces = await import("../stepFaces");
-      const registry = await stepFaces.stepFaceRegistryFromBase64(geometry.contentBase64);
-      const [{ remapStepFaceSelectionsInStudy }, structuralBodies] = await Promise.all([
-        import("../stepFaceHealing"),
-        import("../stepStructuralBodies")
-      ]);
-      const planningStudy = remapStepFaceSelectionsInStudy(study, displayModel, registry);
-      stepStructuralBodyPlan = structuralBodies.planStepStructuralBodies(planningStudy, registry) ?? undefined;
-      const fuseBodyGroups = structuralBodies.stepFuseBodyGroups(planningStudy, registry);
-      attribution = stepFaces.stepAttributionForRegistry(registry, stepStructuralBodyPlan?.structuralMeshIndices);
-      stepFaceRegistry = registry;
-      if (stepStructuralBodyPlan) structuralBodyNote = structuralBodies.stepStructuralBodyWarning(stepStructuralBodyPlan);
-      if (fuseBodyGroups.length) {
-        // Keep the resolved groups on the local plan object without persisting
-        // derived preview bounds into the editable study.
-        stepFuseBodyGroups = fuseBodyGroups;
-      }
-      if (hasPerBodyMaterialAssignments(planningStudy.materialAssignments)) {
-        try {
-          stepBodyIdentities = structuralBodies.stepMaterialBodyIdentities(planningStudy, registry);
-        } catch (error) {
-          throw new PerBodyMaterialPlanError(error instanceof Error ? error.message : String(error));
-        }
-      }
+      registry = await stepFaces.stepFaceRegistryFromBase64(geometry.contentBase64);
     } catch (error) {
-      if (error instanceof PerBodyMaterialPlanError) throw new Error(error.message);
-      if (study.contacts.some((connection) => connection.type === "fuse")) {
-        throw new Error(`Boolean fuse requires stable STEP body selections: ${error instanceof Error ? error.message : "STEP face registry unavailable."}`);
-      }
-      attribution = undefined;
-      stepFaceRegistry = undefined;
-      stepStructuralBodyPlan = undefined;
-      stepFuseBodyGroups = undefined;
-      structuralBodyNote = undefined;
+      throw new Error(`The faces of this STEP file could not be read, so materials, supports and loads cannot be placed on a mesh: ${error instanceof Error ? error.message : String(error)}`);
     }
-    // Plan 036 R2.2: resolve local sizes by B-rep face id + fingerprint and
-    // run the DOF preflight BEFORE any gmsh work, so an over-limit refinement
-    // is refused in milliseconds instead of after a long mesh.
-    const localSizingRules = study.meshSettings.localSizing ?? [];
-    if (localSizingRules.length && stepFaceRegistry && options.meshSizeMm) {
-      localSizingPlan = planMeshLocalSizing({
-        rules: localSizingRules,
-        registry: stepFaceRegistry,
-        globalSizeMm: options.meshSizeMm,
-        elementOrder,
-        maxDofs: BROWSER_SOLVE_LIMITS.maxDofs,
-        meshIndices: stepStructuralBodyPlan?.structuralMeshIndices
-      });
-      if (localSizingPlan?.preflight.status === "block") {
-        throw new MeshLocalSizingPreflightError(localSizingPlan.preflight.message ?? "Local sizing exceeds the browser solver DOF limit.");
-      }
-      if (localSizingPlan?.preflight.message) localSizingNotes.push(localSizingPlan.preflight.message);
-    } else if (localSizingRules.length) {
-      localSizingNotes.push("Local mesh sizes were not applied: they need the STEP face registry, which is unavailable for this model.");
+    meshedStudy = remapStepFaceSelectionsInStudy(study, displayModel, registry);
+    displayFrame = registry.normalization;
+    // The plan includes the DOF preflight of the local sizes, so an over-limit
+    // refinement is refused in milliseconds instead of after a long mesh.
+    stepPlan = planStepMesh(meshedStudy, registry);
+    const { sizing, localSizing: localSizingPlan, structuralBodies: structuralPlan } = stepPlan;
+    if (structuralPlan) {
+      payloadContacts = structuralBodies.stepPayloadContacts(meshedStudy, structuralPlan);
+      structuralBodyNote = structuralBodies.stepStructuralBodyWarning(structuralPlan);
+    }
+    const fuseBodyGroups = structuralBodies.stepFuseBodyGroups(meshedStudy, registry);
+    if (localSizingPlan?.preflight.status === "block") {
+      throw new MeshLocalSizingPreflightError(localSizingPlan.preflight.message ?? "Local sizing exceeds the browser solver DOF limit.");
+    }
+    if (localSizingPlan?.preflight.message) localSizingNotes.push(localSizingPlan.preflight.message);
+    if (sizing.size > THIN_WALL_NOTE_RATIO * stepPlan.part.thinnestSection) {
+      thinWallNote = `The thinnest walls (about ${formatMeshSizeMm(stepPlan.part.thinnestSection)} mm) get one layer of ${formatMeshSizeMm(sizing.size)} mm elements. Use a finer preset or local sizes where their bending stress matters.`;
     }
     throwIfMeshingCancelled(cancellationGeneration);
     const stepResult = await client.meshStepFileInWorker(
@@ -292,25 +256,29 @@ async function meshWorkerRunExclusive(options: WasmMeshOptions, cancellationGene
         stepContent: base64ToArrayBuffer(geometry.contentBase64),
         elementOrder,
         units: geometry.units ?? "mm",
-        meshSizeMm: options.meshSizeMm,
-        structuralBodyBounds: stepStructuralBodyPlan?.structuralBodyBounds,
-        fuseBodyGroups: stepFuseBodyGroups,
-        bodyIdentities: stepBodyIdentities,
+        meshSizeMm: sizing.size,
+        curvatureSegments: sizing.curvatureSegments,
+        structuralBodies: structuralPlan?.structuralBodies,
+        ...(fuseBodyGroups.length ? { fuseBodyGroups } : {}),
+        ...(hasPerBodyMaterialAssignments(study.materialAssignments) ? { bodyIdentities: structuralBodies.stepMaterialBodyIdentities(meshedStudy, registry) } : {}),
         preservePartIdentity: study.contacts.some((connection) => connection.type === "tie" || connection.type === "contact"),
-        attribution,
+        attribution: stepFaces.stepAttributionForRegistry(registry, structuralPlan?.structuralMeshIndices),
         ...(localSizingPlan?.targets.length ? { localSizing: localSizingPlan.targets } : {})
       },
       onWorkerProgress
     );
     localSizingReport = stepResult.localSizing;
     if (localSizingPlan) {
-      localSizingNotes = [...localSizingNotes, ...meshLocalSizingWarnings(localSizingRules, localSizingPlan.unresolved, localSizingReport)];
+      localSizingNotes = [...localSizingNotes, ...meshLocalSizingWarnings(study.meshSettings.localSizing ?? [], localSizingPlan.unresolved, localSizingReport)];
     }
-    requestedMeshSizeMm = finitePositive(options.meshSizeMm);
-    actualMeshSizeMm = stepResult.qualityRefinement?.usedMeshSizeMm ?? requestedMeshSizeMm;
+    requestedMeshSizeMm = sizing.size;
+    actualMeshSizeMm = stepResult.qualityRefinement?.usedMeshSizeMm ?? stepResult.budgetCoarsening?.usedMeshSizeMm ?? requestedMeshSizeMm;
     meshedPacked = stepResult;
     if (stepResult.algorithm3D === "frontal") {
       algorithmNote = "The Delaunay attempt could not produce an acceptable mesh; the Frontal 3D algorithm produced this mesh.";
+    }
+    if (stepResult.elevation === "partly_straight") {
+      elevationNote = `Curving the element edges turned some elements inside out on this geometry, so ${(stepResult.straightenedEdgeCount ?? 0).toLocaleString()} edges were kept straight (slightly less accurate there).`;
     }
     if (stepResult.elevation === "straight_edge") {
       elevationNote = "Curved Tet10 elevation produced near-degenerate elements on this geometry; mid-side nodes were placed on straight edges instead (slightly less accurate on curved boundaries).";
@@ -318,8 +286,8 @@ async function meshWorkerRunExclusive(options: WasmMeshOptions, cancellationGene
     if (stepResult.qualityRefinement) {
       const { requestedMeshSizeMm, usedMeshSizeMm, direction } = stepResult.qualityRefinement;
       refinementNote = direction === "finer"
-        ? `Mesh quality at the ${formatMeshSizeMm(requestedMeshSizeMm)} mm preset size missed the quality floor on this geometry; the mesh was automatically refined to ${formatMeshSizeMm(usedMeshSizeMm)} mm.`
-        : `Mesh quality at the ${formatMeshSizeMm(requestedMeshSizeMm)} mm preset size missed the quality floor on this geometry; the mesh was automatically adjusted to ${formatMeshSizeMm(usedMeshSizeMm)} mm (coarser) to remove near-degenerate elements. Local stress resolution may be lower than the selected preset.`;
+        ? `Mesh quality at the ${formatMeshSizeMm(requestedMeshSizeMm)} mm size missed the quality floor on this geometry; the mesh was automatically refined to ${formatMeshSizeMm(usedMeshSizeMm)} mm.`
+        : `Mesh quality at the ${formatMeshSizeMm(requestedMeshSizeMm)} mm size missed the quality floor on this geometry; the mesh was automatically adjusted to ${formatMeshSizeMm(usedMeshSizeMm)} mm (coarser) to remove near-degenerate elements. Local stress resolution may be lower than the selected preset.`;
     }
     if (stepResult.multiBodyFusion) {
       const { inputVolumeCount, fusedVolumeCount } = stepResult.multiBodyFusion;
@@ -333,11 +301,8 @@ async function meshWorkerRunExclusive(options: WasmMeshOptions, cancellationGene
         ? `Tiny or sliver STEP features were automatically healed before meshing (repair tolerance ${formatMeshSizeMm(toleranceMm)} mm); the original quality floor remained enforced. Review the repaired geometry before relying on results.`
         : `Open or invalid STEP boundaries were automatically sewn before meshing (repair tolerance ${formatMeshSizeMm(toleranceMm)} mm). Review the repaired geometry before relying on results.`;
     }
-    if (stepResult.elementOrderFallback) {
-      elementOrderFallbackNote = formatElementOrderFallbackWarning(stepResult.elementOrderFallback);
-    }
-    if (!attribution) {
-      attributionNote = "STEP face registry unavailable; selections fall back to geometric matching.";
+    if (stepResult.budgetCoarsening) {
+      budgetNote = formatBudgetCoarseningNote(stepResult.budgetCoarsening, { elementOrder, localSizes: Boolean(localSizingPlan?.targets.length) });
     }
   } else {
     // Structured blocks and the cantilever/beam samples keep their existing
@@ -347,51 +312,15 @@ async function meshWorkerRunExclusive(options: WasmMeshOptions, cancellationGene
 
   throwIfMeshingCancelled(cancellationGeneration);
   const artifact = unpackCoreVolumeMeshArtifact(meshedPacked.packed);
-  // The mesher may intentionally retain a linear mesh when Tet10 would exceed
-  // the browser solver's DOF budget. The artifact is authoritative: carrying
-  // the requested order into the model would misconfigure a Tet4 solve.
   const actualElementOrder = actualElementOrderForArtifact(artifact);
-  const analysisType = coreAnalysisTypeForStudy(study);
-  // The mirrored builder applies study load directions verbatim in the solver
-  // frame (same contract as the cloud container), so hand it a solver-frame study.
-  let dispatchStudy = studyForCoreGeometryDispatch(study, displayModel);
-  if (stepFaceRegistry) {
-    // Viewport picks made before the STEP face registry loaded reference
-    // "face-upload-picked-*" placeholders that no meshed facet carries; the
-    // workspace heal normally rewrites them, but meshing can start first —
-    // resolve them here too so the artifact build never dies on a stale pick.
-    const { remapStepFaceSelectionsInStudy } = await import("../stepFaceHealing");
-    dispatchStudy = remapStepFaceSelectionsInStudy(dispatchStudy, displayModel, stepFaceRegistry);
-    if (stepStructuralBodyPlan) {
-      const { studyWithStepPayloadContacts } = await import("../stepStructuralBodies");
-      dispatchStudy = studyWithStepPayloadContacts(dispatchStudy, stepFaceRegistry, stepStructuralBodyPlan);
-    }
-  }
-  throwIfMeshingCancelled(cancellationGeneration);
-  const criticalLayerAxis = inferGlobalCriticalPrintAxis(study, (displayModel?.faces ?? []).map((face) => ({
-    entityId: face.id,
-    center: face.center,
-    ...(face.area ? { areaM2: face.area * 1e-6 } : {})
-  })), displayModel);
-  const mappingDiagnostics: import("@openfea/mesh-intake").SelectionMappingDiagnostic[] = [];
-  const model = coreModelFromMesh.buildCoreModelFromCloudMesh({
-    study: {
-      id: dispatchStudy.id,
-      type: analysisType,
-      materialAssignments: dispatchStudy.materialAssignments,
-      namedSelections: dispatchStudy.namedSelections,
-      constraints: dispatchStudy.constraints,
-      loads: dispatchStudy.loads,
-      contacts: dispatchStudy.contacts,
-      solverSettings: dispatchStudy.solverSettings as Record<string, unknown> | undefined
-    },
-    displayModel,
-    volumeMesh: artifact,
-    analysisType,
-    solverSettings: { ...(study.solverSettings as Record<string, unknown> | undefined ?? {}), elementOrder: actualElementOrder },
-    criticalLayerAxis,
-    mappingDiagnostics
-  });
+  const model = coreModelFromMesh.coreMeshModelFromVolumeMesh(artifact);
+  const actualCoreModel = {
+    model,
+    // Registry coordinates are millimetres; the mesh is in solver units.
+    ...(displayFrame ? { displayFrame: { ...displayFrame, scale: displayFrame.scale * (artifact.metadata.units === "m" ? 1000 : 1) } } : {}),
+    ...(payloadContacts.length ? { payloadContacts } : {})
+  };
+  const selectionMapping = mapStudySelections(meshedStudy, actualCoreModel);
 
   const nodes = artifact.metadata.nodeCount;
   const elements = artifact.metadata.elementCount;
@@ -399,7 +328,7 @@ async function meshWorkerRunExclusive(options: WasmMeshOptions, cancellationGene
   const summary: NonNullable<Study["meshSettings"]["summary"]> = {
     nodes,
     elements,
-    warnings: [structuralBodyNote, multiBodyFusionNote, algorithmNote, elevationNote, refinementNote, geometryRepairNote, elementOrderFallbackNote, attributionNote, ...localSizingNotes].filter((note): note is string => Boolean(note)),
+    warnings: [structuralBodyNote, multiBodyFusionNote, algorithmNote, elevationNote, refinementNote, geometryRepairNote, budgetNote, thinWallNote, ...localSizingNotes].filter((note): note is string => Boolean(note)),
     quality: preset,
     source: "wasm_gmsh",
     units: "m",
@@ -409,13 +338,14 @@ async function meshWorkerRunExclusive(options: WasmMeshOptions, cancellationGene
       elementOrder: actualElementOrder,
       // Plan 036 R2.2: which rules reached the mesh, and the pre-mesh estimate
       // they were admitted on (sizes in STEP model mm).
-      ...(localSizingPlan
+      ...(stepPlan ? { sizeBasis: stepPlan.sizing.basis, curvatureSegments: stepPlan.sizing.curvatureSegments } : {}),
+      ...(stepPlan?.localSizing
         ? {
             localSizing: {
               requested: study.meshSettings.localSizing?.length ?? 0,
               applied: (localSizingReport?.applied ?? []).map((entry) => ({ id: entry.targetId, faceId: entry.faceId, sizeMm: entry.size })),
-              estimatedDofs: localSizingPlan.preflight.estimatedDofs,
-              estimatedElements: localSizingPlan.preflight.estimatedElements
+              estimatedDofs: stepPlan.localSizing.preflight.estimatedDofs,
+              estimatedElements: stepPlan.localSizing.preflight.estimatedElements
             }
           }
         : {})
@@ -423,23 +353,21 @@ async function meshWorkerRunExclusive(options: WasmMeshOptions, cancellationGene
     solverCoordinateSpace: "solver",
     ...(meshedPacked.qualityMetrics ? { qualityMetrics: meshedPacked.qualityMetrics } : {}),
     artifacts: {
-      actualCoreModel: { model },
+      actualCoreModel,
       meshConnectivity: { connectedComponents: artifact.metadata.connectedComponentCount },
-      // A-M3 diagnostics: which mapSelectionToSurfaceSet branch resolved each
-      // selection. For STEP uploads with a healthy face registry this must be
-      // bySelection/byFace — never the geometric fallback.
-      ...(mappingDiagnostics.length ? { selectionMapping: mappingDiagnostics } : {})
+      ...(selectionMapping.length ? { selectionMapping } : {})
     }
   };
   throwIfMeshingCancelled(cancellationGeneration);
 
   return {
     study: {
-      ...study,
+      ...meshedStudy,
       meshSettings: {
         preset,
         status: "complete",
         meshRef: `${study.projectId}/mesh/wasm-gmsh-mesh.json`,
+        ...(study.meshSettings.targetSizeMm !== undefined ? { targetSizeMm: study.meshSettings.targetSizeMm } : {}),
         ...(study.meshSettings.localSizing?.length ? { localSizing: study.meshSettings.localSizing } : {}),
         summary
       }
@@ -448,11 +376,8 @@ async function meshWorkerRunExclusive(options: WasmMeshOptions, cancellationGene
   };
 }
 
-/** A per-body material conflict is the user's to fix, not a registry failure to fall back from. */
-class PerBodyMaterialPlanError extends Error {}
-
 function formatMeshSizeMm(value: number): string {
-  return Number.isInteger(value) ? String(value) : value.toFixed(1);
+  return String(Number(value.toPrecision(3)));
 }
 
 function finitePositive(value: unknown): number | undefined {
@@ -463,10 +388,15 @@ export function actualElementOrderForArtifact(artifact: Pick<CoreVolumeMeshArtif
   return artifact.elements[0]?.type === "Tet10" ? 2 : 1;
 }
 
-export function formatElementOrderFallbackWarning(fallback: ElementOrderFallbackMetadata): string {
-  const quadraticDofCount = fallback.quadraticNodeCount * 3;
-  return `The requested Tet10 mesh would require ${fallback.quadraticNodeCount.toLocaleString()} quadratic nodes (${quadraticDofCount.toLocaleString()} displacement DOFs), exceeding the browser solver limit. A safe linear Tet4 mesh is used instead; the mesh quality floor remains enforced.`;
+export function formatBudgetCoarseningNote(coarsening: MeshBudgetCoarsening, mesh: { elementOrder: 1 | 2; localSizes: boolean }): string {
+  const dofs = (nodes: number) => (nodes * 3).toLocaleString("en-US");
+  const quadratic = mesh.elementOrder === 2 ? " Elements stay quadratic (Tet10)." : "";
+  const local = mesh.localSizes ? ` Local sizes were increased by the same factor (${coarsening.sizeFactor.toFixed(2)}).` : "";
+  return `A mesh at ${formatMeshSizeMm(coarsening.requestedMeshSizeMm)} mm would need about ${dofs(coarsening.requestedNodeCount)} DOF, above the ${dofs(coarsening.maxNodeCount)} DOF limit, so the element size was increased to ${formatMeshSizeMm(coarsening.usedMeshSizeMm)} mm.${local}${quadratic}`;
 }
+
+/** Above this size-to-wall ratio a wall gets a single, stretched layer of elements. */
+const THIN_WALL_NOTE_RATIO = 2;
 
 function base64ToArrayBuffer(contentBase64: string): ArrayBuffer {
   const binary = atob(contentBase64);

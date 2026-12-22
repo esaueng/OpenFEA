@@ -21,6 +21,36 @@ const SAMPLE_BRACKET: BracketGeometryDescriptor = {
   meshSize: 18
 };
 
+describe("bracket display faces", () => {
+  it("gives every face the viewer shows its own mesh surface", { timeout: 180_000 }, async () => {
+    const meshed = await meshGeoScriptToMshV2(bracketGeoScript(SAMPLE_BRACKET), { elementOrder: 1 });
+    const artifact = parseGmshMeshToCoreVolumeMesh(meshed.msh, { units: "mm", sourceSelectionRefs: bracketGeometrySourceMetadata() });
+    const facets = new Map(artifact.surfaceFacets.map((facet) => [facet.id, facet]));
+    const surface = (name: string) => {
+      const own = artifact.surfaceSets.find((set) => set.name === name)!.facets.map((id) => facets.get(id)!);
+      return { areaMm2: own.reduce((total, facet) => total + facet.area! * 1e6, 0), normals: own.map((facet) => facet.normal!) };
+    };
+    const ribFootprint = 40 * 12;
+    // [area in mm^2, relative tolerance for polygonal bores, outward normal]
+    const expected: Record<string, [number, number, [number, number, number]]> = {
+      "face-base-bottom": [102 * 34 - ribFootprint - 2 * Math.PI * 36, 0.01, [0, 0, 1]],
+      "face-base-end": [34 * 10, 1e-9, [1, 0, 0]],
+      "face-base-front": [120 * 10, 1e-9, [0, -1, 0]],
+      "face-upright-front": [18 * 78 - Math.PI * 25, 0.01, [0, -1, 0]],
+      "face-upright-left": [34 * 78, 1e-9, [-1, 0, 0]],
+      "face-upright-right": [34 * 78 - ribFootprint, 1e-9, [1, 0, 0]],
+      "face-web-front": [40 * 40 / 2, 1e-9, [0, -1, 0]],
+      "face-rib-side": [40 * 40 / 2, 1e-9, [0, -1, 0]]
+    };
+    for (const [name, [area, tolerance, normal]] of Object.entries(expected)) {
+      const { areaMm2, normals } = surface(name);
+      expect(Math.abs(areaMm2 / area - 1), name).toBeLessThan(tolerance);
+      for (const facetNormal of normals) expect(facetNormal[0] * normal[0] + facetNormal[1] * normal[1] + facetNormal[2] * normal[2], name).toBeCloseTo(1, 9);
+    }
+    expect(Math.abs(surface("face-upright-hole").areaMm2 / (Math.PI * 10 * 34) - 1)).toBeLessThan(0.1);
+  });
+});
+
 describe("bracket solid volume", () => {
   it("sums base, upright and rib, minus the bores", () => {
     const expected = 120 * 34 * 10 + 18 * 34 * 78 + (40 * 40 / 2) * 12 - 2 * Math.PI * 36 * 10 - Math.PI * 25 * 34;

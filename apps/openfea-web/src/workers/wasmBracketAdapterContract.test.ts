@@ -1,27 +1,22 @@
-// A-M2 adapter contract, corrected for the coordinate-frame boundary (plan 016):
-// the adapter's trySolveOpenFeaCoreStudy expects the app's DISPLAY-FRAME study and
-// applies displayDirectionToSolverFrame itself, while the stored actualCoreModel
-// artifact is built from the DISPATCHED (solver-frame) study — exactly what
-// lib/wasmMeshing.ts does. Feeding the adapter a golden request study (already
-// dispatched) double-remaps the load and skews results ~2.8x, which is what the
-// earlier version of this test did from libs/openfea-mesh-intake.
+// A-M2 adapter contract at the coordinate-frame boundary (plan 016): the app's
+// study is in the DISPLAY frame and only the adapter turns its directions into
+// the mesh's solver frame, so the sample bracket meshed in the browser must
+// reproduce the recorded result.
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isStructuralResultSummary } from "@openfea/schema";
 import type { DisplayModel, Study } from "@openfea/schema";
-import { hasActualCoreVolumeMesh, openFeaCoreEligibility, trySolveOpenFeaCoreStudy } from "@openfea/core-adapter";
+import { buildOpenFeaCoreModelForStudy, hasActualCoreVolumeMesh, openFeaCoreEligibility, trySolveOpenFeaCoreStudy } from "@openfea/core-adapter";
 import {
   bracketGeoScript,
   bracketGeometrySourceMetadata,
-  buildCoreModelFromCloudMesh,
   meshGeoScriptToMshV2,
-  parseGmshMeshToCoreVolumeMesh,
-  type CoreVolumeMeshArtifact
+  parseGmshMeshToCoreVolumeMesh
 } from "@openfea/mesh-intake";
 import { beforeAll, describe, expect, it } from "vitest";
 import { createLocalSampleProject } from "../localProjectFactory";
-import { studyForCoreGeometryDispatch } from "./openfeaCoreSolve";
+import { studyWithWasmMeshSummary } from "./stepProofScenario";
 
 type GoldenFixture = {
   request: {
@@ -44,8 +39,7 @@ describe("wasm-meshed bracket through the adapter (display-frame contract)", () 
   let golden: GoldenFixture;
   let displayStudy: Study;
   let displayModel: DisplayModel;
-  let artifact: CoreVolumeMeshArtifact;
-  let model: ReturnType<typeof buildCoreModelFromCloudMesh>;
+  let study: Study;
 
   beforeAll(async () => {
     golden = JSON.parse(readFileSync(goldenPath, "utf8")) as GoldenFixture;
@@ -58,49 +52,31 @@ describe("wasm-meshed bracket through the adapter (display-frame contract)", () 
     displayStudy = baseStudy;
     displayModel = sample.displayModel;
 
-    // Artifact + model exactly as lib/wasmMeshing.ts stores them: mesh with the
-    // golden's recorded settings, build the model from the DISPATCHED study.
-    const meshed = await meshGeoScriptToMshV2(bracketGeoScript(golden.request.geometry.descriptor), {
+    // Mesh with the golden's recorded settings, stored as lib/wasmMeshing.ts does.
+    // The recorded run merged the coplanar sides of base and upright; the
+    // product keeps their seam (bracketGoldenParity.test.ts compares the two).
+    const recordedScript = bracketGeoScript(golden.request.geometry.descriptor).replace("Geometry.OCCUnionUnify = 0;", "Geometry.OCCUnionUnify = 1;");
+    const meshed = await meshGeoScriptToMshV2(recordedScript, {
       elementOrder: golden.request.solverSettings.elementOrder as 1
     });
-    artifact = parseGmshMeshToCoreVolumeMesh(meshed.msh, {
+    const artifact = parseGmshMeshToCoreVolumeMesh(meshed.msh, {
       units: golden.request.geometry.units ?? "mm",
       sourceSelectionRefs: bracketGeometrySourceMetadata(),
       diagnostics: ["A-M2 adapter contract test"]
     });
-    const dispatchStudy = studyForCoreGeometryDispatch(displayStudy, displayModel);
-    model = buildCoreModelFromCloudMesh({
-      study: dispatchStudy as unknown as Record<string, unknown>,
-      displayModel: displayModel as unknown as Record<string, unknown>,
-      volumeMesh: artifact,
-      analysisType: "static_stress",
-      solverSettings: golden.request.solverSettings
-    });
+    study = studyWithWasmMeshSummary({ study: displayStudy, artifact });
   }, 180_000);
 
-  it("solves the stored artifact within 2 percent of the golden summary", { timeout: 120_000 }, () => {
-    const study: Study = {
-      ...displayStudy,
-      meshSettings: {
-        preset: "medium",
-        status: "complete",
-        meshRef: `${displayStudy.projectId}/mesh/wasm-gmsh-mesh.json`,
-        summary: {
-          nodes: artifact.metadata.nodeCount,
-          elements: artifact.metadata.elementCount,
-          warnings: [],
-          quality: "medium",
-          source: "wasm_gmsh",
-          units: "m",
-          solverCoordinateSpace: "solver",
-          artifacts: {
-            actualCoreModel: { model },
-            meshConnectivity: { connectedComponents: artifact.metadata.connectedComponentCount }
-          }
-        }
-      }
-    };
+  it("turns the sample's viewer-down load into the mesh's -Z and leaves the study alone", () => {
+    const before = structuredClone(displayStudy);
+    expect(displayStudy.loads[0]!.parameters.direction).toEqual([0, -1, 0]);
+    const [load] = buildOpenFeaCoreModelForStudy(study, displayModel).model.loads;
+    if (load?.type !== "surfaceForce") throw new Error(`Expected a surface force, got ${load?.type}.`);
+    expect(load.totalForce.map((value) => value + 0)).toEqual([0, 0, -Number(displayStudy.loads[0]!.parameters.value)]);
+    expect(displayStudy).toEqual(before);
+  });
 
+  it("solves the stored artifact within 2 percent of the golden summary", { timeout: 120_000 }, () => {
     expect(hasActualCoreVolumeMesh(study, displayModel)).toBe(true);
     const eligibility = openFeaCoreEligibility(study, displayModel);
     expect(eligibility.ok, eligibility.ok ? undefined : eligibility.reason).toBe(true);

@@ -1,283 +1,133 @@
 import { describe, expect, it } from "vitest";
-import { buildCoreModelFromCloudMesh, mapSelectionToSurfaceSet, type SelectionMappingDiagnostic } from "./coreModelFromMesh";
+import { coreMeshModelFromVolumeMesh, UNASSIGNED_MATERIAL_NAME } from "./coreModelFromMesh";
+import { coreModelOnMesh, faceSelection, studyFixture } from "./testStudy";
 import type { CoreVolumeMeshArtifact } from "./types";
 
-describe("mapSelectionToSurfaceSet", () => {
-  it("maps a temporary STEP picked-point face from preview space onto the mesh surface", () => {
-    const selectionRef = "selection-face-upload-picked-m0p72-0p48-0p00-0p00-1p00-0p00";
-    const faceId = "face-upload-picked-m0p72-0p48-0p00-0p00-1p00-0p00";
-    const diagnostics: SelectionMappingDiagnostic[] = [];
-
-    const mapped = mapSelectionToSurfaceSet({
-      study: {
-        namedSelections: [{
-          id: selectionRef,
-          name: "FS 1",
-          entityType: "face",
-          geometryRefs: [{ entityType: "face", entityId: faceId }]
-        }]
-      },
-      displayModel: {
-        faces: [{ id: faceId, center: [-0.72, 0.48, 0], normal: [0, 1, 0] }]
-      },
-      volumeMesh: boxSurfaceArtifact(),
-      selectionRef,
-      role: "fixed_support",
-      diagnostics
-    });
-
-    expect(mapped.name).toBe("surface_top");
-    expect(diagnostics).toEqual([{
-      selectionRef,
-      role: "fixed_support",
-      mode: "geometric",
-      surfaceSet: "surface_top",
-      matchedFacetCount: 2
-    }]);
+describe("coreMeshModelFromVolumeMesh", () => {
+  it("returns the mesh alone, with nothing a study has to supply", () => {
+    const artifact = singleTetArtifact();
+    const model = coreMeshModelFromVolumeMesh(artifact);
+    expect(model).toMatchObject({ materials: [], nodeSets: [], boundaryConditions: [], loads: [], steps: [] });
+    expect(model.elementBlocks).toEqual([{ name: "solid", type: "Tet4", material: UNASSIGNED_MATERIAL_NAME, connectivity: [0, 1, 2, 3] }]);
+    expect(model.surfaceSets).toEqual(artifact.surfaceSets);
+    expect(model.surfaceFacets).toEqual(artifact.surfaceFacets);
+    expect(model.meshProvenance).toMatchObject({ meshSource: "actual_volume_mesh" });
+    // A copy: later edits to the model must not reach the artifact.
+    model.surfaceFacets![0]!.nodes = [];
+    expect(artifact.surfaceFacets[0]!.nodes).toHaveLength(3);
   });
 
-  it("does not guess between equally close coplanar picked-point surfaces", () => {
-    const artifact = boxSurfaceArtifact();
-    artifact.surfaceSets = [
-      { name: "top_a", facets: [0, 1] },
-      { name: "top_b", facets: [0, 1] }
+  it("makes one block per body and moves every facet's owner with its element", () => {
+    const artifact = twoTetAssemblyArtifact();
+    artifact.elements = [
+      { ...artifact.elements[0]!, physicalName: "body:b" },
+      { ...artifact.elements[1]!, physicalName: "body:a" },
+      { type: "Tet4", connectivity: [8, 9, 10, 11], physicalName: "body:b" }
     ];
-    expect(() => mapSelectionToSurfaceSet({
-      displayModel: {
-        faces: [{ id: "face-upload-picked-ambiguous", center: [-0.72, 0.48, 0], normal: [0, 1, 0] }]
-      },
-      volumeMesh: artifact,
-      selectionRef: "face-upload-picked-ambiguous",
-      role: "fixed_support"
-    })).toThrow(/could not map selection/);
+    artifact.nodes.coordinates.push(...singleTetArtifact().nodes.coordinates.map((value) => value + 1));
+    artifact.surfaceFacets.push({ id: 8, element: 2, elementFace: 0, nodes: [9, 10, 11] });
+    artifact.metadata.connectedComponentCount = 3;
+    const model = coreMeshModelFromVolumeMesh(artifact);
+    expect(model.elementBlocks.map((block) => [block.name, block.connectivity])).toEqual([
+      ["body:b", [0, 1, 2, 3, 8, 9, 10, 11]],
+      ["body:a", [4, 5, 6, 7]]
+    ]);
+    const ownerNodes = (facetId: number) => {
+      const element = model.surfaceFacets!.find((facet) => facet.id === facetId)!.element!;
+      return model.elementBlocks.flatMap((block) => block.connectivity).slice(element * 4, element * 4 + 4);
+    };
+    expect(ownerNodes(0)).toEqual([0, 1, 2, 3]);
+    expect(ownerNodes(4)).toEqual([4, 5, 6, 7]);
+    expect(ownerNodes(8)).toEqual([8, 9, 10, 11]);
+    expect(model.elementSets).toEqual([
+      { name: "allElements", elements: [0, 1, 2] },
+      { name: "body:b", elements: [0, 1] },
+      { name: "body:a", elements: [2] }
+    ]);
+  });
+
+  it("refuses a mesh whose stored piece count does not match its connectivity", () => {
+    const artifact = twoTetAssemblyArtifact();
+    artifact.metadata.connectedComponentCount = 1;
+    expect(() => coreMeshModelFromVolumeMesh(artifact)).toThrow(/reported 1 components, but connectivity contains 2/);
   });
 });
 
-describe("buildCoreModelFromCloudMesh", () => {
-  it("builds modal models without inventing a fallback L1 load surface", () => {
-    const model = buildCoreModelFromCloudMesh({
-      study: {
-        id: "modal-study",
-        type: "modal_analysis",
-        materialAssignments: [{ materialId: "mat-aluminum-6061" }],
-        namedSelections: [
-          { id: "bottom", name: "Bottom", entityType: "face", geometryRefs: [{ entityType: "face", entityId: "step-face-4" }] }
-        ],
-        constraints: [{ id: "fixed", type: "fixed", selectionRef: "bottom", parameters: {} }],
-        loads: [],
-        solverSettings: { modeCount: 4 }
-      },
-      volumeMesh: singleTetArtifact(),
-      analysisType: "modal_analysis",
-      solverSettings: {}
-    });
+describe("a study on a parsed mesh", () => {
+  const faces = [faceSelection("bottom", "step-face-4"), faceSelection("load", "step-face-9")];
+  const fixedBottom = { id: "fixed", type: "fixed", selectionRef: "bottom", parameters: {}, status: "complete" };
 
-    expect(model.loads).toEqual([]);
-    expect(model.meshProvenance?.solver).toBe("opencae-core-local");
-    expect(model.steps).toEqual([{
-      name: "modalStep",
-      type: "modal",
-      boundaryConditions: ["fixedSupport0"],
-      modeCount: 4
-    }]);
-  });
-
-  it("rejects an explicit dangling material assignment instead of substituting aluminum", () => {
-    expect(() => buildCoreModelFromCloudMesh({
-      study: {
-        id: "study-unknown-material",
-        type: "static_stress",
-        materialAssignments: [{ materialId: "deleted-custom-material", parameters: {} }],
-        namedSelections: [],
-        constraints: [],
-        loads: []
-      },
-      volumeMesh: singleTetArtifact(),
-      analysisType: "static_stress",
-      solverSettings: {}
-    })).toThrow('Unknown material "deleted-custom-material".');
-  });
-
-  it("shares one node set when two supports resolve to the same face", () => {
-    // Two picks on the same face (e.g. both supports healed onto the tray
-    // bottom) must not emit duplicate node-set names — the model validator
-    // rejects those with "Names must be unique".
-    const model = buildCoreModelFromCloudMesh({
-      study: {
-        id: "study-1",
-        type: "static_stress",
-        materialAssignments: [{ materialId: "mat-aluminum-6061", parameters: {} }],
-        namedSelections: [
-          { id: "selection-fs-a", name: "FS 1", entityType: "face", geometryRefs: [{ entityType: "face", entityId: "step-face-4" }] },
-          { id: "selection-fs-b", name: "FS 2", entityType: "face", geometryRefs: [{ entityType: "face", entityId: "step-face-4" }] },
-          { id: "selection-l1", name: "L 1", entityType: "face", geometryRefs: [{ entityType: "face", entityId: "step-face-9" }] }
-        ],
-        constraints: [
-          { id: "constraint-1", type: "fixed", selectionRef: "selection-fs-a", parameters: {} },
-          { id: "constraint-2", type: "fixed", selectionRef: "selection-fs-b", parameters: {} }
-        ],
-        loads: [
-          { id: "load-1", type: "force", selectionRef: "selection-l1", parameters: { value: 5, units: "N", direction: [0, 0, -1] } }
-        ]
-      },
-      volumeMesh: singleTetArtifact(),
-      analysisType: "static_stress",
-      solverSettings: {}
-    });
-
-    const bottomNodeSets = model.nodeSets.filter((set) => set.name === "surface_bottom_nodes");
-    expect(bottomNodeSets).toHaveLength(1);
-    expect(model.boundaryConditions.map((condition) => ("nodeSet" in condition ? condition.nodeSet : undefined))).toEqual([
-      "surface_bottom_nodes",
-      "surface_bottom_nodes"
-    ]);
+  it("lets two supports share one face", () => {
+    const model = coreModelOnMesh(singleTetArtifact(), studyFixture({
+      namedSelections: [faceSelection("fs-a", "step-face-4"), faceSelection("fs-b", "step-face-4"), faceSelection("load", "step-face-9")],
+      constraints: [{ ...fixedBottom, selectionRef: "fs-a" }, { ...fixedBottom, id: "fixed-2", selectionRef: "fs-b" }],
+      loads: [{ id: "load-1", type: "force", selectionRef: "load", parameters: { value: 5, units: "N", direction: [0, 0, -1] }, status: "complete" }]
+    }));
     expect(model.surfaceSets).toEqual(expect.arrayContaining([
-      { name: "selection-fs-a", facets: [3] },
-      { name: "selection-fs-b", facets: [3] },
-      { name: "selection-l1", facets: [2] }
+      { name: "fs-a", facets: [3] },
+      { name: "fs-b", facets: [3] },
+      { name: "load", facets: [2] }
     ]));
+    expect(model.boundaryConditions).toHaveLength(2);
+    expect(new Set(model.nodeSets.map((set) => set.name)).size).toBe(2);
+    for (const nodeSet of model.nodeSets) expect(nodeSet.nodes).toEqual([0, 1, 2]);
   });
 
-  it("persists selection aliases when a face only resolves geometrically", () => {
-    const selectionRef = "selection-step-face-3";
-    const faceId = "step-face-3";
-    const artifact = singleTetArtifact();
-    delete artifact.surfaceFacets[2]!.sourceFaceId;
-
-    const model = buildCoreModelFromCloudMesh({
-      study: {
-        id: "picked-step-face-study",
-        type: "modal_analysis",
-        materialAssignments: [{ materialId: "mat-aluminum-6061" }],
-        namedSelections: [{
-          id: selectionRef,
-          name: "FS 1",
-          entityType: "face",
-          geometryRefs: [{ entityType: "face", entityId: faceId }]
-        }],
-        constraints: [{ id: "fixed", type: "fixed", selectionRef, parameters: {} }],
-        loads: []
-      },
-      displayModel: {
-        faces: [{ id: faceId, center: [0.0133, 0, 0.0133], normal: [0, -1, 0] }]
-      },
-      volumeMesh: artifact,
-      analysisType: "modal_analysis",
-      solverSettings: {}
-    });
-
-    expect(model.boundaryConditions[0]).toMatchObject({ nodeSet: "surface_load_nodes" });
-    expect(model.surfaceSets).toContainEqual({ name: selectionRef, facets: [2] });
-  });
-
-  it("accepts disconnected assembly bodies only when tie/contact definitions connect every component", () => {
-    const volumeMesh = twoTetAssemblyArtifact();
-    const study = {
-      id: "two-body-assembly",
-      type: "static_stress" as const,
-      materialAssignments: [{ materialId: "mat-aluminum-6061" }],
+  it("accepts separate bodies only when ties or contacts join every piece", () => {
+    const artifact = twoTetAssemblyArtifact();
+    const study = (contacts: unknown[]) => studyFixture({
       namedSelections: [
-        { id: "support", name: "Support", entityType: "face", geometryRefs: [{ entityType: "face", entityId: "body-a-support" }] },
-        { id: "load", name: "Load", entityType: "face", geometryRefs: [{ entityType: "face", entityId: "body-b-load" }] },
-        { id: "interface-a", name: "Interface A", entityType: "face", geometryRefs: [{ entityType: "face", entityId: "body-a-interface" }] },
-        { id: "interface-b", name: "Interface B", entityType: "face", geometryRefs: [{ entityType: "face", entityId: "body-b-interface" }] }
+        faceSelection("support", "body-a-support"),
+        faceSelection("load", "body-b-load"),
+        faceSelection("interface-a", "body-a-interface"),
+        faceSelection("interface-b", "body-b-interface")
       ],
-      constraints: [{ id: "fixed", type: "fixed", selectionRef: "support", parameters: {} }],
-      loads: [{ id: "force", type: "force", selectionRef: "load", parameters: { value: 10, units: "N", direction: [1, 0, 0] } }],
-      contacts: [{ id: "tie", type: "tie" as const, source: "interface-a", target: "interface-b", searchTolerance: 0.01 }]
-    };
-
-    const model = buildCoreModelFromCloudMesh({ study, volumeMesh, analysisType: "static_stress", solverSettings: {} });
-    expect(model.meshConnections).toEqual([expect.objectContaining({ type: "tie", source: "surface_interface_a", target: "surface_interface_b" })]);
-
-    expect(() => buildCoreModelFromCloudMesh({
-      study: { ...study, contacts: [] },
-      volumeMesh,
-      analysisType: "static_stress",
-      solverSettings: {}
-    })).toThrow(/one fused solid or explicit tie\/contact connections are required/);
+      constraints: [{ ...fixedBottom, selectionRef: "support" }],
+      loads: [{ id: "force", type: "force", selectionRef: "load", parameters: { value: 10, units: "N", direction: [1, 0, 0] }, status: "complete" }],
+      contacts
+    });
+    const tie = { id: "tie", type: "tie", source: "interface-a", target: "interface-b", searchTolerance: 0.01 };
+    expect(coreModelOnMesh(artifact, study([tie])).meshConnections).toEqual([
+      { type: "tie", source: "interface-a", target: "interface-b", searchTolerance: 0.01 }
+    ]);
+    expect(() => coreModelOnMesh(artifact, study([{ ...tie, target: "support" }]))).toThrow(/^Tie 1: both sides lie on the same body/);
+    expect(() => coreModelOnMesh(artifact, study([{ ...tie, target: "missing-face" }]))).toThrow(/^Tie 1: the mesh has no surface for "missing-face"/);
+    expect(() => coreModelOnMesh(artifact, study([]))).toThrow(/connected or explicitly joined assembly/);
   });
 
-  it("round-trips advanced load primitives through the meshed-model contract", () => {
-    const volumeMesh = singleTetArtifact();
-    volumeMesh.surfaceFacets[2]!.normal = [0, 0, 1];
-    const model = buildCoreModelFromCloudMesh({
-      study: {
-        id: "advanced-loads",
-        type: "static_stress",
-        materialAssignments: [{ materialId: "mat-aluminum-6061" }],
-        namedSelections: [
-          { id: "body", name: "Body", entityType: "body", geometryRefs: [{ entityType: "body", entityId: "body" }] },
-          { id: "bottom", name: "Bottom", entityType: "face", geometryRefs: [{ entityType: "face", entityId: "step-face-4" }] },
-          { id: "load", name: "Load", entityType: "face", geometryRefs: [{ entityType: "face", entityId: "step-face-9" }] }
-        ],
-        constraints: [{ id: "fixed", type: "fixed", selectionRef: "bottom", parameters: {} }],
-        loads: [
-          { id: "traction", type: "surface_traction", selectionRef: "load", parameters: { value: 2, units: "kPa", direction: [1, 0, 0] } },
-          { id: "body-force", type: "volume_force", selectionRef: "body", parameters: { value: 3, units: "kN/m^3", direction: [0, 1, 0] } },
-          { id: "remote", type: "remote_force", selectionRef: "load", parameters: { value: 4, units: "N", direction: [0, 0, -1], remotePoint: [0.1, 0.2, 0.3] } }
-        ]
-      },
-      displayModel: { bodyCount: 1 },
-      volumeMesh,
-      analysisType: "static_stress",
-      solverSettings: {}
-    });
-
-    expect(model.loads).toEqual(expect.arrayContaining([
-      expect.objectContaining({ type: "surfaceTraction", traction: [2000, 0, 0] }),
-      expect.objectContaining({ type: "bodyForceDensity", elementSet: "allElements", forceDensity: [0, 3000, 0] }),
-      expect.objectContaining({ type: "remoteForce", totalForce: [0, 0, -4], remotePoint: [0.1, 0.2, 0.3] })
-    ]));
+  it("carries traction and body force to the meshed surfaces and elements", () => {
+    const model = coreModelOnMesh(singleTetArtifact(), studyFixture({
+      namedSelections: [...faces, { id: "body", name: "Body", entityType: "body", geometryRefs: [{ bodyId: "body", entityType: "body", entityId: "body", label: "Body" }], fingerprint: "body" }],
+      constraints: [fixedBottom],
+      loads: [
+        { id: "traction", type: "surface_traction", selectionRef: "load", parameters: { value: 2, units: "kPa", direction: [1, 0, 0] }, status: "complete" },
+        { id: "body-force", type: "volume_force", selectionRef: "body", parameters: { value: 3, units: "kN/m^3", direction: [0, 1, 0] }, status: "complete" }
+      ]
+    }));
+    expect(model.loads).toEqual([
+      { name: "surfaceTraction0", type: "surfaceTraction", surfaceSet: "load", traction: [2000, 0, 0] },
+      { name: "bodyForceDensity1", type: "bodyForceDensity", elementSet: "allElements", forceDensity: [0, 3000, 0] }
+    ]);
   });
 
-  it("emits pressure and traction in the mesh's solver stress unit (Pa for m, MPa for mm)", () => {
-    const buildWith = (volumeMesh: CoreVolumeMeshArtifact, value: number, units: string) => buildCoreModelFromCloudMesh({
-      study: {
-        id: "pressure-units",
-        type: "static_stress",
-        materialAssignments: [{ materialId: "mat-aluminum-6061" }],
-        namedSelections: [
-          { id: "bottom", name: "Bottom", entityType: "face", geometryRefs: [{ entityType: "face", entityId: "step-face-4" }] },
-          { id: "load", name: "Load", entityType: "face", geometryRefs: [{ entityType: "face", entityId: "step-face-9" }] }
-        ],
-        constraints: [{ id: "fixed", type: "fixed", selectionRef: "bottom", parameters: {} }],
-        loads: [
-          { id: "pressure", type: "pressure", selectionRef: "load", parameters: { value, units, direction: [0, 1, 0] } },
-          { id: "traction", type: "surface_traction", selectionRef: "load", parameters: { value, units, direction: [1, 0, 0] } }
-        ]
-      },
-      volumeMesh,
-      analysisType: "static_stress",
-      solverSettings: {}
-    });
-
+  it("emits pressure in the mesh's solver stress unit (Pa for m, MPa for mm)", () => {
     for (const { value, units, pascals } of [
       { value: 250, units: "Pa", pascals: 250 },
       { value: 2, units: "kPa", pascals: 2_000 },
       { value: 1.5, units: "MPa", pascals: 1_500_000 },
       { value: 10, units: "psi", pascals: 68_947.57293168 }
     ]) {
-      const metres = buildWith(singleTetArtifact(), value, units);
-      const millimetres = buildWith(singleTetArtifactMm(), value, units);
-      const pressureOf = (model: typeof metres) => {
-        const load = model.loads.find((candidate) => candidate.type === "pressure");
+      const pressureOn = (artifact: CoreVolumeMeshArtifact) => {
+        const [load] = coreModelOnMesh(artifact, studyFixture({
+          namedSelections: faces,
+          constraints: [fixedBottom],
+          loads: [{ id: "pressure", type: "pressure", selectionRef: "load", parameters: { value, units, direction: [0, 1, 0] }, status: "complete" }]
+        })).loads;
         if (load?.type !== "pressure") throw new Error(`Expected a pressure load for ${units}.`);
         return load.pressure;
       };
-      const tractionOf = (model: typeof metres) => {
-        const load = model.loads.find((candidate) => candidate.type === "surfaceTraction");
-        if (load?.type !== "surfaceTraction") throw new Error(`Expected a surface traction load for ${units}.`);
-        return load.traction;
-      };
-
-      expect(millimetres.coordinateSystem?.solverUnits).toBe("mm-N-s-MPa");
-      expect(pressureOf(metres)).toBeCloseTo(pascals, 6);
-      expect(tractionOf(metres)[0]).toBeCloseTo(pascals, 6);
-      // MPa = Pa / 1e6: the same physical load, not a 1e6x overload.
-      expect(pressureOf(millimetres)).toBeCloseTo(pascals / 1_000_000, 9);
-      expect(tractionOf(millimetres)[0]).toBeCloseTo(pascals / 1_000_000, 9);
-      expect(tractionOf(millimetres).slice(1)).toEqual([0, 0]);
+      expect(pressureOn(singleTetArtifact())).toBeCloseTo(pascals, 6);
+      expect(pressureOn(singleTetArtifactMm())).toBeCloseTo(pascals / 1_000_000, 9);
     }
   });
 });
@@ -367,46 +217,6 @@ function twoTetAssemblyArtifact(): CoreVolumeMeshArtifact {
       elementCount: 2,
       surfaceFacetCount: 8,
       connectedComponentCount: 2
-    }
-  };
-}
-
-function boxSurfaceArtifact(): CoreVolumeMeshArtifact {
-  return {
-    nodes: {
-      coordinates: [
-        0, 0.04, 0,
-        0.1, 0.04, 0,
-        0.1, 0.04, 0.02,
-        0, 0.04, 0.02,
-        0, 0, 0,
-        0.1, 0, 0,
-        0.1, 0, 0.02,
-        0, 0, 0.02
-      ]
-    },
-    elements: [],
-    surfaceFacets: [
-      { id: 0, element: 0, elementFace: 0, nodes: [0, 1, 2], center: [0.066, 0.04, 0.006], normal: [0, 1, 0] },
-      { id: 1, element: 0, elementFace: 1, nodes: [0, 2, 3], center: [0.033, 0.04, 0.013], normal: [0, 1, 0] },
-      { id: 2, element: 1, elementFace: 0, nodes: [4, 6, 5], center: [0.066, 0, 0.006], normal: [0, -1, 0] },
-      { id: 3, element: 1, elementFace: 1, nodes: [4, 7, 6], center: [0.033, 0, 0.013], normal: [0, -1, 0] }
-    ],
-    surfaceSets: [
-      { name: "surface_top", facets: [0, 1] },
-      { name: "surface_bottom", facets: [2, 3] }
-    ],
-    coordinateSystem: { solverUnits: "m-N-s-Pa", renderCoordinateSpace: "solver" },
-    metadata: {
-      source: "gmsh",
-      nodeCount: 8,
-      elementCount: 0,
-      surfaceFacetCount: 4,
-      physicalGroups: [],
-      connectedComponentCount: 1,
-      meshQuality: { minTetVolume: 1, maxTetVolume: 1, invertedElementCount: 0 },
-      diagnostics: [],
-      units: "m"
     }
   };
 }

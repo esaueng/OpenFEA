@@ -4,23 +4,19 @@ import { useEffect, useState } from "react";
 
 import { AlertTriangle, Plus, X } from "lucide-react";
 
-import type { DisplayModel, MeshLocalSize, MeshQuality, Study } from "@openfea/schema";
-import { BROWSER_SOLVE_LIMITS } from "@openfea/solve-pipeline/limits";
+import type { DisplayModel, MeshLocalSize, Study } from "@openfea/schema";
 
-import { meshTargetSizeMmForPreset } from "../../lib/meshEstimates";
 import {
   MIN_LOCAL_MESH_SIZE_MM,
   isLocalSizableFace,
   isValidLocalMeshSizeMm,
-  planMeshLocalSizing,
-  studyRequestedElementOrder,
   upsertMeshLocalSizes
 } from "../../meshLocalSizing";
-import type { StepFaceRegistry } from "../../stepFaces";
 import { formatLength, lengthForUnits, type UnitSystem } from "../../unitDisplay";
 
 import { Callout, Collapsible } from "./PanelChrome";
 import type { RightPanelProps } from "./RightPanelProps";
+import type { StepMeshPlanState } from "./useStepMeshPlan";
 
 /**
  * Validation scope shown with the controls. Plan 036 kept local sizing
@@ -35,7 +31,8 @@ type Props = {
   displayModel: DisplayModel;
   selectedFace: RightPanelProps["selectedFace"];
   unitSystem: UnitSystem;
-  preset: MeshQuality;
+  /** Null until the part's faces are read. */
+  meshPlan: StepMeshPlanState | null;
   disabled: boolean;
   onChange?: (rules: MeshLocalSize[]) => void;
 };
@@ -58,63 +55,34 @@ function roundForInput(value: number): string {
   return String(Number(value.toPrecision(4)));
 }
 
-export function MeshLocalSizingSection({ study, displayModel, selectedFace, unitSystem, preset, disabled, onChange }: Props) {
+export function MeshLocalSizingSection({ study, displayModel, selectedFace, unitSystem, meshPlan, disabled, onChange }: Props) {
   const rules = study.meshSettings.localSizing ?? [];
   const unit = displayUnit(unitSystem);
-  const contentBase64 = displayModel.nativeCad?.format === "step" ? displayModel.nativeCad.contentBase64 : undefined;
-  const [registry, setRegistry] = useState<StepFaceRegistry | null>(null);
-  const globalSizeMm = meshTargetSizeMmForPreset(preset);
-  const [draft, setDraft] = useState(() => roundForInput(toDisplay(Math.max(MIN_LOCAL_MESH_SIZE_MM, globalSizeMm / 4), unitSystem)));
+  const [typedDraft, setDraft] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (!contentBase64) {
-      setRegistry(null);
-      return;
-    }
-    let cancelled = false;
-    // The registry module (occt-import-js) stays out of the main bundle.
-    void import("../../stepFaces")
-      .then((module) => module.peekStepFaceRegistryForBase64(contentBase64) ?? module.stepFaceRegistryFromBase64(contentBase64))
-      .then((loaded) => {
-        if (!cancelled) setRegistry(loaded);
-      })
-      .catch(() => {
-        if (!cancelled) setRegistry(null);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [contentBase64]);
-
-  if (!contentBase64) {
+  if (displayModel.nativeCad?.format !== "step") {
     return rules.length ? <p className="panel-copy">Local mesh sizes apply to STEP models only; they are ignored for this geometry.</p> : null;
   }
 
+  const globalSizeMm = meshPlan?.plan.sizing.size;
+  const draft = typedDraft ?? (globalSizeMm === undefined ? "" : roundForInput(toDisplay(Math.max(MIN_LOCAL_MESH_SIZE_MM, globalSizeMm / 4), unitSystem)));
   const draftMm = localSizeInputToMm(Number(draft), unitSystem);
   const draftValid = draft.trim() !== "" && isValidLocalMeshSizeMm(draftMm);
   const sizableFace = isLocalSizableFace(selectedFace) ? selectedFace : null;
   const existingForFace = sizableFace ? rules.find((rule) => rule.faceId === sizableFace.id) : undefined;
-  const plan = registry
-    ? planMeshLocalSizing({
-        rules,
-        registry,
-        globalSizeMm,
-        elementOrder: studyRequestedElementOrder(study.solverSettings as Record<string, unknown> | undefined),
-        maxDofs: BROWSER_SOLVE_LIMITS.maxDofs
-      })
-    : null;
+  const plan = meshPlan?.plan.localSizing ?? null;
   const unresolvedIds = new Set(plan?.unresolved.map((entry) => entry.rule.id) ?? []);
   const minimumLabel = formatLength(MIN_LOCAL_MESH_SIZE_MM, "mm", unitSystem);
 
   function addToSelectedFace() {
     if (!sizableFace || !draftValid || !onChange) return;
-    onChange(upsertMeshLocalSizes(rules, [sizableFace], draftMm, registry));
+    onChange(upsertMeshLocalSizes(rules, [sizableFace], draftMm, meshPlan?.registry ?? null));
   }
 
   return (
     <Collapsible title="Local sizing" subtitle={rules.length ? `${rules.length} ${rules.length === 1 ? "face" : "faces"}` : "Per face"} defaultOpen={rules.length > 0}>
       <section className="local-sizing-card" aria-label="Local mesh sizing">
-        <p className="panel-copy">Use a smaller element size on chosen faces, such as a hole wall, and keep the preset size elsewhere. The size grows back to the preset size away from the face.</p>
+        <p className="panel-copy">Use a smaller element size on chosen faces, such as a hole wall, and keep the part's element size elsewhere. The size grows back away from the face.</p>
         <p className="result-tier-chip approximation">{LOCAL_SIZING_MATURITY_NOTE}</p>
         {rules.length > 0 && (
           <ul className="local-sizing-list" aria-label="Faces with a local size">
@@ -126,7 +94,7 @@ export function MeshLocalSizingSection({ study, displayModel, selectedFace, unit
                 unit={unit}
                 disabled={disabled || !onChange}
                 unresolved={unresolvedIds.has(rule.id)}
-                notFiner={rule.sizeMm >= globalSizeMm}
+                notFiner={globalSizeMm !== undefined && rule.sizeMm >= globalSizeMm}
                 onCommit={(sizeMm) => onChange?.(rules.map((candidate) => candidate.id === rule.id ? { ...candidate, sizeMm } : candidate))}
                 onRemove={() => onChange?.(rules.filter((candidate) => candidate.id !== rule.id))}
               />
@@ -143,7 +111,7 @@ export function MeshLocalSizingSection({ study, displayModel, selectedFace, unit
               step="any"
               value={draft}
               disabled={disabled}
-              aria-invalid={!draftValid}
+              aria-invalid={draft !== "" && !draftValid}
               aria-describedby="local-sizing-add-hint"
               onChange={(event) => setDraft(event.currentTarget.value)}
               onKeyDown={(event) => {
@@ -173,7 +141,7 @@ export function MeshLocalSizingSection({ study, displayModel, selectedFace, unit
             )}
           </>
         )}
-        <Callout>Local sizes are stored per CAD face. Faces that change shape in a new model version are reported and left at the preset size.</Callout>
+        <Callout>Local sizes are stored per CAD face. Faces that change shape in a new model version are reported and left at the part's element size.</Callout>
       </section>
     </Collapsible>
   );
@@ -209,7 +177,7 @@ function LocalSizeRow({ rule, unitSystem, unit, disabled, unresolved, notFiner, 
       <span>
         <strong>{label}</strong>
         {unresolved && <small className="panel-warning"><AlertTriangle size={14} aria-hidden="true" />Face changed or missing; pick it again.</small>}
-        {!unresolved && notFiner && <small>Not finer than the preset size; no refinement.</small>}
+        {!unresolved && notFiner && <small>Not finer than the part's element size; no refinement.</small>}
       </span>
       <label className="local-sizing-value">
         <span className="visually-hidden">Local size for {label} ({unit})</span>

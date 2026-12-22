@@ -3,8 +3,7 @@
 // occt-import-js, so uploads fell back to the legacy generic box faces).
 // Those projects persist supports/loads that reference "face-upload-*"
 // placeholders, which can never map onto the meshed STEP geometry — every
-// mesh generation dies at the Core-artifact step with "could not map
-// selection ...". Once the registry works again we rebuild the real faces,
+// mesh generation refuses them as faces the mesh does not carry. Once the registry works again we rebuild the real faces,
 // remap selections whose placeholder normal dominantly matches one real
 // B-rep face, and name anything ambiguous for manual re-selection instead of
 // silently guessing at physics.
@@ -238,9 +237,9 @@ export function healStepHoleSupportSelections(
 }
 
 /**
- * Same placeholder resolution applied to a single study without touching
- * persisted state — used by the mesh dispatch path so meshing succeeds even
- * when it starts before the workspace heal effect has landed.
+ * Same placeholder resolution applied to a single study. Mesh generation uses
+ * it so it can start before the workspace heal effect has landed, and returns
+ * the resolved study so the next run applies the faces the mesh was made for.
  */
 export function remapStepFaceSelectionsInStudy<S extends Pick<Project["studies"][number], "namedSelections" | "constraints">>(
   study: S,
@@ -261,7 +260,8 @@ export function remapStepFaceSelectionsInStudy<S extends Pick<Project["studies"]
         ...selection,
         geometryRefs: selection.geometryRefs.map((ref) =>
           ref === placeholderRef ? { ...ref, entityId: match.id, label: match.label } : ref
-        )
+        ),
+        fingerprint: `${match.id}-${match.center.map((value) => value.toFixed(3)).join("-")}`
       } : selection;
       if (!supportSelectionIds.has(selection.id) || isManagedNamedSelection(selection)) return healedSelection;
       const faceRef = healedSelection.geometryRefs.find((ref) => ref.entityType === "face");
@@ -274,7 +274,8 @@ export function remapStepFaceSelectionsInStudy<S extends Pick<Project["studies"]
         ...healedSelection,
         geometryRefs: healedSelection.geometryRefs.map((ref) =>
           ref === faceRef ? { ...ref, entityId: targetFace.id, label: targetFace.label } : ref
-        )
+        ),
+        fingerprint: `${targetFace.id}-${targetFace.center.map((value) => value.toFixed(3)).join("-")}`
       };
     })
   };

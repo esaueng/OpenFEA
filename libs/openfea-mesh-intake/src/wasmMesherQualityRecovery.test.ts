@@ -1,13 +1,14 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
 
 const fake = vi.hoisted(() => {
-  type Scenario = "algorithm_fallback" | "coarser_size" | "deep_refinement" | "quality_repair" | "complex_seams" | "complex_seams_completed" | "complex_seams_repair_loses_volume" | "surface_only" | "dof_fallback" | "curved_recovery" | "curved_alternate" | "curved_unrecoverable";
+  type Scenario = "algorithm_fallback" | "coarser_size" | "deep_refinement" | "quality_repair" | "complex_seams" | "complex_seams_completed" | "complex_seams_repair_loses_volume" | "surface_only" | "dof_budget" | "curved_recovery" | "curved_alternate" | "curved_local" | "curved_unrecoverable";
   const state = {
     scenario: "algorithm_fallback" as Scenario,
     attempts: [] as Array<{ algorithm: "delaunay" | "frontal"; sizeMm: number }>,
     qualityRepairAttempts: [] as number[],
     moduleCount: 0,
-    optimizedOrders: [] as number[]
+    optimizedOrders: [] as number[],
+    straightenedNodes: [] as number[]
   };
 
   const qualityFor = (algorithm: "delaunay" | "frontal", sizeMm: number, qualityRepair: boolean, optimized: boolean): number => {
@@ -15,7 +16,7 @@ const fake = vi.hoisted(() => {
     if (state.scenario === "quality_repair" || state.scenario === "complex_seams" || state.scenario === "complex_seams_completed" || state.scenario === "complex_seams_repair_loses_volume" || state.scenario === "surface_only") {
       return qualityRepair && optimized && sizeMm <= 6 ? 0.08 : (algorithm === "frontal" ? 0.02 : 0.01);
     }
-    if (state.scenario === "dof_fallback") return 0.2;
+    if (state.scenario === "dof_budget") return 0.2;
     if (state.scenario === "deep_refinement") return sizeMm <= 2 ? 0.2 : 0.01;
     if (sizeMm >= 12) return 0.2;
     return algorithm === "frontal" ? 0.02 : 0.01;
@@ -38,17 +39,8 @@ const fake = vi.hoisted(() => {
     return {
       initialize() {},
       finalize() {},
-      write() {},
       FS: {
-        writeFile() {},
-        readFile() {
-          if (!hasVolumeElements()) {
-            return "$PhysicalNames\n2\n2 4 \"surface_4\"\n2 11 \"surface_11\"\n$EndPhysicalNames\n$Elements\n1\n1 9 0 1 2 3 4 5 6\n$EndElements\n";
-          }
-          const typeCode = elementOrder === 2 ? 11 : 4;
-          const nodeTags = elementOrder === 2 ? "1 2 3 4 5 6 7 8 9 10" : "1 2 3 4";
-          return `$Elements\n1\n1 ${typeCode} 0 ${nodeTags}\n$EndElements\n`;
-        }
+        writeFile() {}
       },
       option: {
         setNumber(name: string, value: number) {
@@ -81,6 +73,9 @@ const fake = vi.hoisted(() => {
           return 1;
         },
         setPhysicalName() {},
+        getPhysicalGroups() {
+          return { dimTags: [] };
+        },
         occ: {
           importShapes() {},
           synchronize() {},
@@ -124,17 +119,30 @@ const fake = vi.hoisted(() => {
             elementOrder = order;
           },
           getNodes() {
-            const nodeCount = state.scenario === "dof_fallback" && elementOrder === 2 ? 60_000 : 4;
+            const nodeCount = state.scenario === "dof_budget" ? Math.round(MAX_MESH_NODES * (8 / sizeMm) ** 3) : 4;
             return { nodeTags: new Array(nodeCount), coord: [], parametricCoord: [] };
+          },
+          getNode(node: number) {
+            return { coord: [node, 0, 0], parametricCoord: [], dim: 3, tag: 1 };
+          },
+          setNode(node: number) {
+            state.straightenedNodes.push(node);
+          },
+          getElements(dimension: number) {
+            if (dimension !== 3) return { elementTypes: [], elementTags: [], nodeTags: [] };
+            return elementOrder === 2
+              ? { elementTypes: [11], elementTags: [[1]], nodeTags: [[1, 2, 3, 4, 5, 6, 7, 8, 9, 10]] }
+              : { elementTypes: [4], elementTags: [[1]], nodeTags: [[1, 2, 3, 4]] };
           },
           getElementsByType(typeCode: number) {
             if (!hasVolumeElements()) return { elementTags: [], nodeTags: [] };
             const activeType = elementOrder === 2 ? 11 : 4;
-            return { elementTags: typeCode === activeType ? [1] : [], nodeTags: [] };
+            return { elementTags: typeCode === activeType ? [1] : [], nodeTags: typeCode === activeType ? [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] : [] };
           },
           getElementQualities() {
             if (state.scenario.startsWith("curved_")) {
               const quality = elementOrder === 1 || straightEdges ? 0.8
+                : state.scenario === "curved_local" ? (state.straightenedNodes.length ? 0.4 : -0.1)
                 : optimized && state.scenario !== "curved_unrecoverable" ? 0.3 : -0.1;
               return { elementsQuality: [quality] };
             }
@@ -152,6 +160,7 @@ vi.mock("@loumalouomega/gmsh-wasm", () => ({
   default: async () => fake.createGmsh()
 }));
 
+import { MAX_MESH_NODES } from "./meshSizing";
 import { meshStepToMshV2 } from "./wasmMesher";
 
 describe("STEP quality recovery orchestration", () => {
@@ -160,6 +169,7 @@ describe("STEP quality recovery orchestration", () => {
     fake.state.qualityRepairAttempts.length = 0;
     fake.state.moduleCount = 0;
     fake.state.optimizedOrders.length = 0;
+    fake.state.straightenedNodes.length = 0;
   });
 
   test("repairs the linear mesh before abandoning curved Tet10", async () => {
@@ -178,6 +188,15 @@ describe("STEP quality recovery orchestration", () => {
     expect(fake.state.optimizedOrders).toEqual([1, 1]);
     expect(fake.state.moduleCount).toBe(3);
     expect(result.qualityRefinement).toBeUndefined();
+  });
+
+  test("straightens only the elements that curving inverted when that is enough", async () => {
+    fake.state.scenario = "curved_local";
+    const result = await meshStepToMshV2(new Uint8Array([1]), { elementOrder: 2, meshSizeMm: 8 });
+    expect(result).toMatchObject({ elevation: "partly_straight", straightenedEdgeCount: 6, qualityMinSICN: 0.4 });
+    // The mid-side nodes; the corners stay.
+    expect(fake.state.straightenedNodes).toEqual([5, 6, 7, 8, 9, 10]);
+    expect(fake.state.moduleCount).toBe(1);
   });
 
   test("retains the safe straight-edge rescue when both curved candidates miss the floor", async () => {
@@ -348,18 +367,20 @@ describe("STEP quality recovery orchestration", () => {
     expect(fake.state.qualityRepairAttempts).toEqual([6]);
   });
 
-  test("retains Tet4 when the safe quadratic mesh would exceed the 150,000-DOF browser ceiling", async () => {
-    fake.state.scenario = "dof_fallback";
+  test("keeps quadratic elements and enlarges them when the mesh would exceed the DOF budget", async () => {
+    fake.state.scenario = "dof_budget";
 
     const result = await meshStepToMshV2(new Uint8Array([1]), { elementOrder: 2, meshSizeMm: 8 });
 
-    expect(result.elementOrderFallback).toEqual({
-      requested: 2,
-      used: 1,
-      reason: "browser_dof_limit",
-      quadraticNodeCount: 60_000
-    });
-    expect(result.elevation).toBeUndefined();
-    expect(result.msh).toContain("1 4 0 1 2 3 4");
+    // The fake mesh has twice MAX_MESH_NODES quadratic nodes at 8 mm.
+    expect(result.budgetCoarsening).toMatchObject({ requestedMeshSizeMm: 8, requestedNodeCount: 2 * MAX_MESH_NODES + 1, maxNodeCount: MAX_MESH_NODES });
+    const { usedMeshSizeMm, sizeFactor } = result.budgetCoarsening!;
+    expect(usedMeshSizeMm).toBeGreaterThan(8 * Math.cbrt(2));
+    expect(usedMeshSizeMm).toBeLessThan(16);
+    expect(sizeFactor).toBeCloseTo(usedMeshSizeMm / 8, 9);
+    expect(fake.state.attempts.at(-1)).toEqual({ algorithm: "delaunay", sizeMm: usedMeshSizeMm });
+    expect(result.elevation).toBe("curved");
+    expect(result.msh.blocks).toEqual([{ typeCode: 11, physicalTag: 0, geometricTag: 1, nodes: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] }]);
+    expect(result.qualityRefinement).toBeUndefined();
   });
 });

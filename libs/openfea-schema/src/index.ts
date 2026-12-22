@@ -469,6 +469,9 @@ export const MeshSettingsSchema = z.object({
   // Optional and additive: projects saved before local sizing have none. An
   // unreadable list is dropped rather than failing the whole project load.
   localSizing: z.array(MeshLocalSizeSchema).max(MAX_MESH_LOCAL_SIZES).optional().catch(undefined),
+  // An element size that replaces the preset's, in model millimetres. An
+  // unreadable one is dropped, which leaves the preset in charge.
+  targetSizeMm: finiteNumber.positive().optional().catch(undefined),
   summary: z
     .object({
       nodes: z.number(),

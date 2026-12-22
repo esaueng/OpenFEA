@@ -115,12 +115,12 @@ describe("pre-mesh estimate and preflight", () => {
     expect(estimate.elements).toBe(estimate.uniformElements);
   });
 
-  it("blocks when even Tet4 exceeds the ceiling, warns when only Tet10 does", () => {
+  it("blocks when the sizes are far beyond the ceiling, warns when the mesher can enlarge them to fit", () => {
     const estimate = estimateMeshSize({ ...plate, faces: [hole] });
     expect(localSizingPreflight(estimate, { elementOrder: 2, maxDofs: 150_000 }).status).toBe("ok");
     const warn = localSizingPreflight(estimate, { elementOrder: 2, maxDofs: Math.floor((estimate.tet4Dofs + estimate.tet10Dofs) / 2) });
     expect(warn.status).toBe("warn");
-    expect(warn.message).toMatch(/linear Tet4/);
+    expect(warn.message).toMatch(/will use larger elements, local sizes included/);
     expect(localSizingPreflight(estimate, { elementOrder: 1, maxDofs: estimate.tet4Dofs + 1 }).status).toBe("ok");
     const block = localSizingPreflight(estimate, { elementOrder: 2, maxDofs: estimate.tet4Dofs - 1 });
     expect(block.status).toBe("block");

@@ -13,7 +13,6 @@ export {
   OPENFEA_CORE_MESH_REQUIRED_REASON,
   openFeaCoreEligibility,
   resolveSolverBackend,
-  studyForCoreGeometryDispatch,
   trySolveOpenFeaCoreStudy,
   trySolveOpenFeaCoreStudyAutomatic,
   type CoreCloudGeometrySource,

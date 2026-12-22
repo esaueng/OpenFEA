@@ -10,6 +10,7 @@ import type { AnalysisMesh, MeshQuality, Study } from "@openfea/schema";
 
 export const MESH_PRESET_ESTIMATE_WARNING = "Node and element counts are preset planning estimates, not a generated finite-element mesh. Surface analysis samples are heuristic; the solver reports actual mesh statistics with computed FEA results.";
 
+/** Element sizes of the procedural bracket sample, whose dimensions are fixed. STEP parts get theirs from stepMeshPlan.ts. */
 export const PROCEDURAL_MESH_SIZE_MM: Record<MeshQuality, number> = {
   coarse: 18,
   medium: 12,
@@ -17,7 +18,7 @@ export const PROCEDURAL_MESH_SIZE_MM: Record<MeshQuality, number> = {
   ultra: 6
 };
 
-/** The target element size a preset asks the browser mesher for (shown in the Mesh panel). */
+/** The target element size a preset asks for on the bracket sample (shown in the Mesh panel). */
 export function meshTargetSizeMmForPreset(preset: MeshQuality): number {
   return PROCEDURAL_MESH_SIZE_MM[preset] ?? PROCEDURAL_MESH_SIZE_MM.medium;
 }

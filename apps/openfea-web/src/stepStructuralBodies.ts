@@ -1,10 +1,11 @@
 import type { Study } from "@openfea/schema";
-import type { StepBodyBounds, StepBodyIdentity } from "@openfea/mesh-intake";
+import { payloadContactKey, type PayloadContact } from "@openfea/core-adapter";
+import type { StepBodyBounds, StepBodyIdentity, StepBodyShape } from "@openfea/mesh-intake";
 import { bodyElementBlockName, bodyLabelForId, materialAssignmentForBody } from "@openfea/materials";
 import { payloadObjectForLoad } from "./loadPreview";
 import {
   nearestStepFaceIdOnMeshes,
-  stepBodyBoundsForMesh,
+  stepBodyShapeForMesh,
   stepFaceRecordForId,
   stepMeshIndexFromObjectId,
   type StepFaceRegistry
@@ -18,7 +19,7 @@ import {
  */
 export type StepStructuralBodyPlan = {
   structuralMeshIndices: number[];
-  structuralBodyBounds: StepBodyBounds[];
+  structuralBodies: StepBodyShape[];
   excludedBodyCount: number;
   payloadContactFaceByLoadId: Record<string, string>;
 };
@@ -29,11 +30,11 @@ export type StepStructuralBodyPlan = {
  * the mesher can perform one deterministic OCC union per requested assembly
  * component without touching unrelated bodies.
  */
-export function stepFuseBodyGroups(study: Study, registry: StepFaceRegistry): StepBodyBounds[][] {
+export function stepFuseBodyGroups(study: Study, registry: StepFaceRegistry): StepBodyShape[][] {
   return stepFuseMeshIndexGroups(study, registry).map((meshIndices) => meshIndices.map((meshIndex) => {
-    const bounds = stepBodyBoundsForMesh(registry, meshIndex);
-    if (!bounds) throw new Error(`Could not determine STEP body bounds for Boolean fuse body ${meshIndex + 1}.`);
-    return bounds;
+    const shape = stepBodyShapeForMesh(registry, meshIndex);
+    if (!shape) throw new Error(`Could not measure STEP body ${meshIndex + 1} for its Boolean fuse.`);
+    return shape;
   }));
 }
 
@@ -54,8 +55,8 @@ export function stepMaterialBodyIdentities(study: Study, registry: StepFaceRegis
     }
   }
   return registry.meshes.flatMap((_mesh, meshIndex) => {
-    const bounds = stepBodyBoundsForMesh(registry, meshIndex);
-    return bounds ? [{ name: bodyElementBlockName(`step-object-${meshIndex + 1}`), bounds }] : [];
+    const shape = stepBodyShapeForMesh(registry, meshIndex);
+    return shape ? [{ name: bodyElementBlockName(`step-object-${meshIndex + 1}`), shape }] : [];
   });
 }
 
@@ -150,10 +151,10 @@ export function planStepStructuralBodies(study: Study, registry: StepFaceRegistr
   // failure, so activate this workflow only when the study identifies one.
   if (structuralMeshIndices.size !== 1) return null;
   const structural = [...structuralMeshIndices];
-  const structuralBodyBounds = structural
-    .map((meshIndex) => stepBodyBoundsForMesh(registry, meshIndex))
-    .filter((bounds): bounds is StepBodyBounds => Boolean(bounds));
-  if (structuralBodyBounds.length !== structural.length) return null;
+  const structuralBodies = structural
+    .map((meshIndex) => stepBodyShapeForMesh(registry, meshIndex))
+    .filter((shape): shape is StepBodyShape => Boolean(shape));
+  if (structuralBodies.length !== structural.length) return null;
 
   const payloadContactFaceByLoadId: Record<string, string> = {};
   for (const load of study.loads) {
@@ -170,7 +171,7 @@ export function planStepStructuralBodies(study: Study, registry: StepFaceRegistr
       continue;
     }
     if (structuralMeshIndices.has(payloadMeshIndex)) continue;
-    const bounds = stepBodyBoundsForMesh(registry, payloadMeshIndex);
+    const bounds = stepBodyShapeForMesh(registry, payloadMeshIndex);
     if (!bounds) return null;
     const direction = normalizedDirection(load.parameters.direction);
     const contactPoint = supportPointOnBounds(bounds, direction);
@@ -183,46 +184,18 @@ export function planStepStructuralBodies(study: Study, registry: StepFaceRegistr
   if (Object.keys(payloadContactFaceByLoadId).length === 0) return null;
   return {
     structuralMeshIndices: structural,
-    structuralBodyBounds,
+    structuralBodies,
     excludedBodyCount: nonEmptyMeshIndices.length - structural.length,
     payloadContactFaceByLoadId
   };
 }
 
-/** Apply contact-face substitutions only to the study used to build the Core model. */
-export function studyWithStepPayloadContacts(
-  study: Study,
-  registry: StepFaceRegistry,
-  plan: StepStructuralBodyPlan
-): Study {
-  const occupiedSelectionIds = new Set(study.namedSelections.map((selection) => selection.id));
-  const contactSelectionIdByLoadId = new Map<string, string>();
-  const contactSelections = Object.entries(plan.payloadContactFaceByLoadId).map(([loadId, faceId]) => {
-    const displayFace = registry.displayFaces.find((face) => face.id === faceId);
-    const selectionId = availablePayloadContactSelectionId(loadId, occupiedSelectionIds);
-    occupiedSelectionIds.add(selectionId);
-    contactSelectionIdByLoadId.set(loadId, selectionId);
-    return {
-      id: selectionId,
-      name: `Payload contact · ${displayFace?.label ?? faceId}`,
-      entityType: "face" as const,
-      geometryRefs: [{
-        bodyId: "body-uploaded",
-        entityType: "face" as const,
-        entityId: faceId,
-        label: displayFace?.label ?? faceId
-      }],
-      fingerprint: `payload-contact:${faceId}`
-    };
+/** The contact faces the plan found, for the run to rest each payload on. The study keeps the user's own selections. */
+export function stepPayloadContacts(study: Study, plan: StepStructuralBodyPlan): PayloadContact[] {
+  return study.loads.flatMap((load) => {
+    const faceId = plan.payloadContactFaceByLoadId[load.id];
+    return faceId ? [{ loadId: load.id, payloadKey: payloadContactKey(load), faceId }] : [];
   });
-  return {
-    ...study,
-    namedSelections: [...study.namedSelections, ...contactSelections],
-    loads: study.loads.map((load) => {
-      if (!plan.payloadContactFaceByLoadId[load.id]) return load;
-      return { ...load, selectionRef: contactSelectionIdByLoadId.get(load.id)! };
-    })
-  };
 }
 
 export function stepStructuralBodyWarning(plan: StepStructuralBodyPlan): string {
@@ -271,19 +244,4 @@ function supportPointOnBounds(bounds: StepBodyBounds, direction: [number, number
     center[1] + direction[1] * distance,
     center[2] + direction[2] * distance
   ];
-}
-
-function payloadContactSelectionId(loadId: string): string {
-  return `selection-payload-contact-${loadId}`;
-}
-
-function availablePayloadContactSelectionId(loadId: string, occupiedIds: ReadonlySet<string>): string {
-  const baseId = payloadContactSelectionId(loadId);
-  let candidate = baseId;
-  let suffix = 2;
-  while (occupiedIds.has(candidate)) {
-    candidate = `${baseId}-${suffix}`;
-    suffix += 1;
-  }
-  return candidate;
 }

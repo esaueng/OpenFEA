@@ -19,8 +19,8 @@
 // stepPreview's shared importer and caches registries per STEP content.
 import type { OcctMesh } from "occt-import-js";
 import type { DisplayFace } from "@openfea/schema";
-import type { StepBodyBounds } from "@openfea/mesh-intake";
 import { buildStepAttributionTessellation, type StepAttributionTessellation } from "@openfea/mesh-intake/facetFaceAttribution";
+import { enclosedVolume, type StepBodyShape } from "@openfea/mesh-intake/stepBodyMatching";
 import {
   loadStepSurfacePreviewFallback,
   occtMeshesFromStepSurfacePreview,
@@ -295,8 +295,8 @@ export function stepMeshIndexFromObjectId(objectId: string | null | undefined): 
   return Number.isSafeInteger(oneBasedIndex) && oneBasedIndex > 0 ? oneBasedIndex - 1 : null;
 }
 
-/** Exact model-space bounds for one preview body, used to identify the same OCC volume in gmsh. */
-export function stepBodyBoundsForMesh(registry: StepFaceRegistry, meshIndex: number): StepBodyBounds | null {
+/** Model-space bounds, volume and centroid of one preview body, used to identify the same OCC volume in gmsh. */
+export function stepBodyShapeForMesh(registry: StepFaceRegistry, meshIndex: number): StepBodyShape | null {
   const mesh = registry.meshes[meshIndex];
   if (!mesh || mesh.positions.length < 3) return null;
   const min: [number, number, number] = [Infinity, Infinity, Infinity];
@@ -308,7 +308,7 @@ export function stepBodyBoundsForMesh(registry: StepFaceRegistry, meshIndex: num
       if (value > max[axis]!) max[axis] = value;
     }
   }
-  return Number.isFinite(min[0]) ? { min, max } : null;
+  return Number.isFinite(min[0]) ? { min, max, ...enclosedVolume(mesh.positions, mesh.indices) } : null;
 }
 
 /**

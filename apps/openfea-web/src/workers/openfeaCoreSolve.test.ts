@@ -13,7 +13,6 @@ import {
   normalizeSolverBackend,
   OPENFEA_CORE_MESH_REQUIRED_REASON,
   openFeaCoreEligibility,
-  studyForCoreGeometryDispatch,
   trySolveOpenFeaCoreStudy
 } from "./openfeaCoreSolve";
 
@@ -360,16 +359,19 @@ describe("OpenFEA Core browser solver adapter", () => {
     });
   });
 
-  test("converts pressure loads to Core pressure loads", () => {
-    const pressureStudy = {
-      ...staticStudy,
-      loads: [{ id: "load-pressure", type: "pressure", selectionRef: "selection-load", parameters: { value: 12, units: "kPa", direction: [0, 0, -1] }, status: "complete" }]
-    } satisfies Study;
+  test("converts a pressure into the face to a Core normal pressure and one along the face to a traction", () => {
+    const loadsFor = (direction: [number, number, number]) => {
+      const { model } = buildOpenFeaCoreModelForStudy({
+        ...staticStudy,
+        loads: [{ id: "load-pressure", type: "pressure", selectionRef: "selection-load", parameters: { value: 12, units: "kPa", direction }, status: "complete" }]
+      }, displayModel);
+      expect(validateModelJson(model).ok).toBe(true);
+      return model.loads;
+    };
 
-    const result = buildOpenFeaCoreModelForStudy(pressureStudy, displayModel);
-
-    expect(validateModelJson(result.model).ok).toBe(true);
-    expect(result.model.loads[0]).toMatchObject({ type: "pressure", surfaceSet: "selection-load", pressure: 12000, direction: [0, 1, 0] });
+    // The loaded face looks along +X.
+    expect(loadsFor([-1, 0, 0])).toEqual([{ name: "pressure0", type: "pressure", surfaceSet: "selection-load", pressure: 12000 }]);
+    expect(loadsFor([0, 0, -1])).toEqual([{ name: "pressure0", type: "surfaceTraction", surfaceSet: "selection-load", traction: [0, 12000, 0] }]);
   });
 
   test("converts payload gravity loads to equivalent Core surface force loads", () => {
@@ -388,7 +390,7 @@ describe("OpenFEA Core browser solver adapter", () => {
 
     expect(validateModelJson(result.model).ok).toBe(true);
     // Display-space -Y (down) gravity rotates into the upright solver frame as -Z.
-    expect(result.model.loads[0]).toMatchObject({ type: "surfaceForce", surfaceSet: "selection-load", totalForce: [0, 0, -24.516625] });
+    expect(result.model.loads[0]).toMatchObject({ type: "surfaceForce", surfaceSet: "selection-load", totalForce: [0, 0, -2.5 * 9.80665] });
   });
 
   test("applies effective printed material properties to the Core material", () => {
@@ -530,26 +532,3 @@ function actualCoreModelFixture() {
     }
   };
 }
-
-// Ported from the retired api.cloudSolveRequest.test.ts (B4a): the solver-frame
-// dispatch physics guard. The wasm meshing path hands the mirrored Core model
-// builder a solver-frame study (studyForCoreGeometryDispatch), so the seeded
-// display-frame load direction must remap and the source study must not mutate.
-describe("solver-frame geometry dispatch (ported cloud-solve request physics)", () => {
-  const seededBracketStudy = bracketDemoProject.studies[0]! as Study;
-
-  test("remaps stored sample load directions into the solver global frame", () => {
-    const prepared = studyForCoreGeometryDispatch(seededBracketStudy, bracketDisplayModel);
-
-    // Seeded "Global -Z" load is stored viewer-down [0, -1, 0]; the mesher
-    // builds the bracket Z-up, so the solver-frame study must carry [0, 0, -1].
-    expect(seededBracketStudy.loads[0]!.parameters.direction).toEqual([0, -1, 0]);
-    expect(prepared.loads[0]!.parameters.direction).toEqual([0, 0, -1]);
-  });
-
-  test("does not mutate the source study", () => {
-    const direction = seededBracketStudy.loads[0]!.parameters.direction;
-    studyForCoreGeometryDispatch(seededBracketStudy, bracketDisplayModel);
-    expect(seededBracketStudy.loads[0]!.parameters.direction).toBe(direction);
-  });
-});

@@ -18,20 +18,18 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import {
   attributeFacetsToStepFaces,
-  buildCoreModelFromCloudMesh,
   enforceWasmMeshQualityGate,
   generateBoxWithBoreStep,
   meshStepToMshV2,
-  parseGmshMeshToCoreVolumeMesh,
-  type SelectionMappingDiagnostic
+  parseGmshMeshToCoreVolumeMesh
 } from "@openfea/mesh-intake";
 import { BROWSER_SOLVE_LIMITS, solveStudyModelWithCorePipeline } from "@openfea/solve-pipeline";
 import type { MeshLocalSize, Study } from "@openfea/schema";
 import { buildStepFaceRegistry, stepAttributionForRegistry, type StepFaceRecord, type StepFaceRegistry } from "../stepFaces";
 import { meshLocalSizeForFace, planMeshLocalSizing } from "../meshLocalSizing";
 import { sectionAverage } from "../validation/surfaceSection";
-import { studyForCoreGeometryDispatch } from "./openfeaCoreSolve";
-import { stepProofScenario } from "./stepProofScenario";
+import { buildOpenFeaCoreModelForStudy } from "./openfeaCoreSolve";
+import { stepProofScenario, studyWithWasmMeshSummary } from "./stepProofScenario";
 
 const PLATE = { lengthMm: 120, widthMm: 60, thicknessMm: 6, holeDiameterMm: 15 };
 const APPLIED_FORCE_N = 1000;
@@ -136,26 +134,8 @@ describe("plate-with-hole Kt: local hole-wall sizing vs uniform refinement at eq
     const artifact = parseGmshMeshToCoreVolumeMesh(meshed.msh, { units: "mm", diagnostics: [`R2.2 Kt ${label}`] });
     enforceWasmMeshQualityGate(artifact, meshed.qualityMinSICN, "R2.2 Kt benchmark");
     attributeFacetsToStepFaces(artifact, stepAttributionForRegistry(registry));
-    const dispatchStudy = studyForCoreGeometryDispatch(study, scenario.displayModel);
-    const mappingDiagnostics: SelectionMappingDiagnostic[] = [];
     const elementOrder = artifact.elements[0]?.type === "Tet10" ? 2 : 1;
-    const model = buildCoreModelFromCloudMesh({
-      study: {
-        id: dispatchStudy.id,
-        type: "static_stress",
-        materialAssignments: dispatchStudy.materialAssignments,
-        namedSelections: dispatchStudy.namedSelections,
-        constraints: dispatchStudy.constraints,
-        loads: dispatchStudy.loads,
-        solverSettings: dispatchStudy.solverSettings as Record<string, unknown>
-      },
-      displayModel: scenario.displayModel,
-      volumeMesh: artifact,
-      analysisType: "static_stress",
-      solverSettings: { elementOrder },
-      mappingDiagnostics
-    });
-    expect(mappingDiagnostics.map((diagnostic) => diagnostic.mode).every((mode) => mode === "bySelection" || mode === "byFace")).toBe(true);
+    const { model } = buildOpenFeaCoreModelForStudy(studyWithWasmMeshSummary({ study, artifact }), scenario.displayModel);
     const outcome = solveStudyModelWithCorePipeline({ model, analysisType: "static_stress", solverSettings: { elementOrder }, limits: BROWSER_SOLVE_LIMITS });
     expect(outcome.ok, outcome.ok ? undefined : JSON.stringify(outcome.error)).toBe(true);
     if (!outcome.ok) throw new Error("solve failed");

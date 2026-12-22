@@ -1,8 +1,5 @@
-// Mirrored from openfea-core@5fff277 services/openfea-core-cloud/src/geometry/bracket.ts — pure .geo generation only.
-// Upstream extraction into a shared package is planned (plan 016, A-M2). Do not diverge without syncing.
-//
-// Excluded from the mirror: generateBracketCoreVolumeMesh (drives the Node gmsh
-// runner in mesh/gmsh.ts; the browser path drives gmsh-wasm instead).
+// The bracket sample's analytic solid as a gmsh .geo script (solver frame, mm:
+// X along the base, Y through the depth, Z up).
 import type { SourceSelectionMetadata } from "./types";
 
 export type BracketGeometryDescriptor = {
@@ -97,6 +94,26 @@ export function bracketGeoScript(descriptor: BracketGeometryDescriptor = {}): st
   const holes = bracketHoles(descriptor, { baseLength, baseDepth, baseHeight, uprightWidth, uprightDepth, uprightHeight });
   const dims = { baseHeight, uprightDepth };
 
+  const ribEndX = Math.min(baseLength, uprightWidth + gussetLength);
+  const front = "-eps, -eps";
+  const back = `${fmt(baseDepth)} + eps`;
+  // One surface group per display face, named by its id, so a load or support
+  // reaches exactly the face the viewer shows. Boxes pick whole CAD surfaces.
+  const displayFaces: Array<[faceId: string, box: string]> = [
+    ["face-base-bottom", `${fmt(uprightWidth)} - eps, -eps, ${fmt(baseHeight)} - eps, ${fmt(baseLength)} + eps, ${back}, ${fmt(baseHeight)} + eps`],
+    ["face-base-end", `${fmt(baseLength)} - eps, -eps, -eps, ${fmt(baseLength)} + eps, ${back}, ${fmt(baseHeight)} + eps`],
+    ["face-base-front", `${front}, -eps, ${fmt(baseLength)} + eps, eps, ${fmt(baseHeight)} + eps`],
+    ["face-upright-front", `${front}, ${fmt(baseHeight)} - eps, ${fmt(uprightWidth)} + eps, eps, ${fmt(uprightHeight)} + eps`],
+    ["face-upright-left", `${front}, ${fmt(baseHeight)} - eps, eps, ${back}, ${fmt(uprightHeight)} + eps`],
+    ["face-upright-right", `${fmt(uprightWidth)} - eps, -eps, ${fmt(baseHeight)} - eps, ${fmt(uprightWidth)} + eps, ${back}, ${fmt(uprightHeight)} + eps`],
+    // The viewer lists the rib's front side under two ids.
+    ...["face-web-front", "face-rib-side"].map((faceId): [string, string] => [
+      faceId,
+      `${fmt(uprightWidth)} - eps, ${fmt(gussetOffset)} - eps, ${fmt(baseHeight)} - eps, ${fmt(ribEndX)} + eps, ${fmt(gussetOffset)} + eps, ${fmt(uprightHeight)} + eps`
+    ])
+  ];
+  const uprightHoles = holes.filter((hole) => hole.center[2] > baseHeight);
+
   // Without holes, keep the long-standing conformal-glue topology (three
   // volumes joined by Coherence). With holes, fuse the solids and subtract
   // the bore cylinders so each hole cuts cleanly through the fused part.
@@ -119,6 +136,9 @@ export function bracketGeoScript(descriptor: BracketGeometryDescriptor = {}): st
 
   return [
     'SetFactory("OpenCASCADE");',
+    // Keep the seam where the base and the upright meet: a merged side face
+    // could not be told apart into the two faces the viewer shows.
+    "Geometry.OCCUnionUnify = 0;",
     "Mesh.MshFileVersion = 2.2;",
     // No Mesh.ElementOrder here: gmsh defaults to order 1 and the runner's
     // -order flag must stay in control (a script value overrides the CLI).
@@ -130,7 +150,7 @@ export function bracketGeoScript(descriptor: BracketGeometryDescriptor = {}): st
     `Box(2) = {0, 0, ${fmt(baseHeight)}, ${fmt(uprightWidth)}, ${fmt(uprightDepth)}, ${fmt(uprightHeight - baseHeight)}};`,
     `Point(101) = {${fmt(uprightWidth)}, ${fmt(gussetOffset)}, ${fmt(baseHeight)}, ${fmt(meshSize)}};`,
     `Point(102) = {${fmt(uprightWidth)}, ${fmt(gussetOffset)}, ${fmt(Math.min(uprightHeight, baseHeight + gussetHeight))}, ${fmt(meshSize)}};`,
-    `Point(103) = {${fmt(Math.min(baseLength, uprightWidth + gussetLength))}, ${fmt(gussetOffset)}, ${fmt(baseHeight)}, ${fmt(meshSize)}};`,
+    `Point(103) = {${fmt(ribEndX)}, ${fmt(gussetOffset)}, ${fmt(baseHeight)}, ${fmt(meshSize)}};`,
     "Line(101) = {101, 102};",
     "Line(102) = {102, 103};",
     "Line(103) = {103, 101};",
@@ -143,7 +163,7 @@ export function bracketGeoScript(descriptor: BracketGeometryDescriptor = {}): st
     `load[] = Surface In BoundingBox{-eps, -eps, ${fmt(uprightHeight)} - eps, ${fmt(uprightWidth)} + eps, ${fmt(baseDepth)} + eps, ${fmt(uprightHeight)} + eps};`,
     `base[] = Surface In BoundingBox{-eps, -eps, -eps, ${fmt(baseLength)} + eps, ${fmt(baseDepth)} + eps, ${fmt(baseHeight)} + eps};`,
     `upright[] = Surface In BoundingBox{-eps, -eps, ${fmt(baseHeight)} - eps, ${fmt(uprightWidth)} + eps, ${fmt(baseDepth)} + eps, ${fmt(uprightHeight)} + eps};`,
-    `gusset[] = Surface In BoundingBox{${fmt(uprightWidth)} - eps, ${fmt(gussetOffset)} - eps, ${fmt(baseHeight)} - eps, ${fmt(Math.min(baseLength, uprightWidth + gussetLength))} + eps, ${fmt(gussetOffset + gussetThickness)} + eps, ${fmt(Math.min(uprightHeight, baseHeight + gussetHeight))} + eps};`,
+    `gusset[] = Surface In BoundingBox{${fmt(uprightWidth)} - eps, ${fmt(gussetOffset)} - eps, ${fmt(baseHeight)} - eps, ${fmt(ribEndX)} + eps, ${fmt(gussetOffset + gussetThickness)} + eps, ${fmt(Math.min(uprightHeight, baseHeight + gussetHeight))} + eps};`,
     ...holeSurfaceLines,
     holes.length ? 'Physical Volume("solid") = {part[]};' : 'Physical Volume("solid") = {1, 2, rib[1]};',
     "Physical Surface(\"fixed_support\") = {fixed[]};",
@@ -152,6 +172,10 @@ export function bracketGeoScript(descriptor: BracketGeometryDescriptor = {}): st
     "Physical Surface(\"upright_surfaces\") = {upright[]};",
     "Physical Surface(\"gusset_surfaces\") = {gusset[]};",
     ...(holes.length ? ['Physical Surface("hole_surfaces") = {holeSurfaces[]};'] : []),
+    ...displayFaces.map(([faceId, box]) => `Physical Surface("${faceId}") = {Surface In BoundingBox{${box}}};`),
+    ...(uprightHoles.length
+      ? [`Physical Surface("face-upright-hole") = {${uprightHoles.map((hole) => `Surface In BoundingBox{${holeBoundingBox(hole, dims)}}`).join(", ")}};`]
+      : []),
     ""
   ].join("\n");
 }
@@ -214,8 +238,7 @@ function fmt(value: number): string {
   return Number.isInteger(value) ? String(value) : value.toFixed(6).replace(/0+$/, "").replace(/\.$/, "");
 }
 
-// OpenFEA addition (not part of the upstream mirror above): the analytic volume
-// of the solid bracketGeoScript describes, so the UI can report the mass of the
+// The analytic volume of the solid bracketGeoScript describes, so the UI can report the mass of the
 // geometry that is actually meshed and solved. It resolves dimensions and bores
 // with the same defaults and fit rules as bracketGeoScript. Exact for the
 // shipped descriptors, whose rib and bores do not overlap one another; the

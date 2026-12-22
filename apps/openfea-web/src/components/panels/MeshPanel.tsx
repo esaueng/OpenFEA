@@ -21,12 +21,16 @@ import { formatDisplayNumber, formatLength, lengthForUnits, stressForUnits, type
 import type { RightPanelProps } from "./RightPanelProps";
 import { MeshQualityCard } from "./MeshQualityCard";
 import { MeshLocalSizingSection } from "./MeshLocalSizingSection";
+import { useStepMeshPlan } from "./useStepMeshPlan";
 import { Panel, meshPresetDescription, structuralLoadCasesForPanel } from "./PanelChrome";
 import { MESH_PRESETS } from "./RightPanelProps";
 import { Callout, Collapsible, HelpLabel, Info, SectionTitle, capitalize, selectionLabelForPanel } from "./PanelChrome";
 export function MeshPanel({ project, displayModel, study, selectedFace, viewMode, onViewModeChange, onGenerateMesh, onConnectionsChange, onMeshLocalSizingChange, onCancelMesh, meshPhaseProgress, showWorstMeshElements = false, onShowWorstMeshElementsChange, meshError, onRepairModel, isRepairingModel = false, onRunMeshConvergence, onCancelMeshConvergence, convergenceBusy = false, convergenceProgress = "" }: RightPanelProps) {
   const unitSystem = project.unitSystem;
   const [preset, setPreset] = useState<MeshQuality>(study.meshSettings.preset);
+  const meshPlan = useStepMeshPlan(study, displayModel, preset);
+  const stepPart = displayModel.nativeCad?.format === "step";
+  const targetSizeMm = stepPart ? meshPlan?.plan.sizing.size : meshTargetSizeMmForPreset(preset);
   const meshing = Boolean(meshPhaseProgress);
   const meshSummary = study.meshSettings.summary;
   const hasVerifiedMeshSummary = meshSummary?.source === "core_solver" || meshSummary?.source === "wasm_gmsh";
@@ -69,7 +73,7 @@ export function MeshPanel({ project, displayModel, study, selectedFace, viewMode
         displayModel={displayModel}
         selectedFace={selectedFace}
         unitSystem={unitSystem}
-        preset={preset}
+        meshPlan={meshPlan}
         disabled={meshing || convergenceBusy}
         onChange={onMeshLocalSizingChange}
       />
@@ -144,7 +148,7 @@ export function MeshPanel({ project, displayModel, study, selectedFace, viewMode
           <p className="panel-copy mesh-progress-message" aria-live="polite">{meshPhaseProgress.message}</p>
         </>
       )}
-      <Callout>{capitalize(preset)} creates {meshPresetDescription(preset)} (target element size {formatLength(meshTargetSizeMmForPreset(preset), "mm", unitSystem)}).</Callout>
+      <Callout>{capitalize(preset)} creates {meshPresetDescription(preset)}{targetSizeMm === undefined ? "" : ` (target element size ${formatLength(targetSizeMm, "mm", unitSystem)})`}.{meshPlan && !meshPlan.plan.localSizing ? ` For this part that is about ${meshPlan.plan.sizing.estimate.elements.toLocaleString()} elements before meshing (estimate).` : ""}</Callout>
       {meshSummary && (
         <div className="summary-box">
           {hasVerifiedMeshSummary ? (
@@ -161,7 +165,9 @@ export function MeshPanel({ project, displayModel, study, selectedFace, viewMode
             </>
           )}
           {/* "Analysis samples" meant nothing to a user; the element size does (2026-09 review F5). */}
-          <Info label="Target element size" value={formatLength(typeof meshSummary.density?.requestedMeshSizeMm === "number" ? meshSummary.density.requestedMeshSizeMm : meshTargetSizeMmForPreset(preset), "mm", unitSystem)} />
+          {(typeof meshSummary.density?.requestedMeshSizeMm === "number" || targetSizeMm !== undefined) && (
+            <Info label="Target element size" value={formatLength(typeof meshSummary.density?.requestedMeshSizeMm === "number" ? meshSummary.density.requestedMeshSizeMm : targetSizeMm!, "mm", unitSystem)} />
+          )}
           {typeof meshSummary.density?.actualMeshSizeMm === "number" && meshSummary.density.actualMeshSizeMm !== meshSummary.density.requestedMeshSizeMm && (
             <Info label="Meshed at" value={formatLength(meshSummary.density.actualMeshSizeMm, "mm", unitSystem)} />
           )}

@@ -479,11 +479,9 @@ export async function generateMesh(studyId: string, preset: MeshQuality, current
       const presetStudy: Study = { ...currentStudy, meshSettings: { ...currentStudy.meshSettings, preset } };
       const geometry = geometrySourceForStudy(presetStudy, displayModel);
       const wasmMeshed = await generateWasmMeshForStudy({
-        preset,
         study: presetStudy,
         displayModel,
         geometry: geometry ? geometryWithMeshPreset(geometry, presetStudy) : null,
-        meshSizeMm: meshTargetSizeMmForPreset(preset),
         onProgress,
         onPhaseProgress
       });
@@ -513,6 +511,7 @@ export async function generateMesh(studyId: string, preset: MeshQuality, current
           preset,
           status: "complete" as const,
           meshRef: `${currentStudy.projectId}/mesh/mesh-summary.json`,
+          ...(currentStudy.meshSettings.targetSizeMm !== undefined ? { targetSizeMm: currentStudy.meshSettings.targetSizeMm } : {}),
           ...(currentStudy.meshSettings.localSizing?.length ? { localSizing: currentStudy.meshSettings.localSizing } : {}),
           summary
         }
@@ -887,12 +886,12 @@ function messageFromUnknownError(error: unknown): string {
 
 // Gmsh characteristic length (mm) per mesh preset for procedural sample
 // geometry (bracket). Shared by the mesh step and the run flow's mesh-first
-// path; STEP uploads use the same map as a characteristic-length hint.
+// path; STEP uploads get their size from the part (stepMeshPlan.ts).
 export { meshTargetSizeMmForPreset, PROCEDURAL_MESH_SIZE_MM } from "./meshEstimates";
 
 export function geometryWithMeshPreset(geometry: NonNullable<ReturnType<typeof geometrySourceForStudy>>, study: Study) {
   if (geometry.kind !== "sample_procedural" || !geometry.descriptor) return geometry;
-  const meshSize = PROCEDURAL_MESH_SIZE_MM[study.meshSettings.preset] ?? PROCEDURAL_MESH_SIZE_MM.medium;
+  const meshSize = study.meshSettings.targetSizeMm ?? meshTargetSizeMmForPreset(study.meshSettings.preset);
   return { ...geometry, descriptor: { ...geometry.descriptor, meshSize } };
 }
 
@@ -1058,7 +1057,6 @@ function runSimulationLocally(study: Study, displayModel?: DisplayModel, options
  * volume mesh — a run never falls back to estimates.
  */
 async function meshStudyForLocalRun(record: LocalRunRecord, study: Study, displayModel?: DisplayModel): Promise<Study> {
-  const preset = study.meshSettings.preset;
   emitLocalRunEvent(record, {
     type: "progress",
     progress: 2,
@@ -1067,11 +1065,9 @@ async function meshStudyForLocalRun(record: LocalRunRecord, study: Study, displa
   let meshPhaseCount = 0;
   const geometry = geometrySourceForStudy(study, displayModel);
   const meshed = await generateWasmMeshForStudy({
-    preset,
     study,
     displayModel,
     geometry: geometry ? geometryWithMeshPreset(geometry, study) : null,
-    meshSizeMm: PROCEDURAL_MESH_SIZE_MM[preset] ?? PROCEDURAL_MESH_SIZE_MM.medium,
     onProgress: (message) => {
       if (record.status !== "running") return;
       meshPhaseCount += 1;

@@ -12,10 +12,8 @@ import { isStructuralResultSummary } from "@openfea/schema";
 import {
   attributeFacetsToStepFaces,
   meshStepToMshV2,
-  parseGmshMeshToCoreVolumeMesh,
-  type SelectionMappingDiagnostic
+  parseGmshMeshToCoreVolumeMesh
 } from "@openfea/mesh-intake";
-import { buildCoreModelFromCloudMesh } from "@openfea/mesh-intake";
 import { BROWSER_SOLVE_LIMITS } from "@openfea/solve-pipeline";
 import { trySolveOpenFeaCoreStudy } from "@openfea/core-adapter";
 import { buildStepFaceRegistry, stepAttributionForRegistry } from "../stepFaces";
@@ -41,30 +39,12 @@ describe("100k-DOF target-scale solve smoke (production browser limits)", () => 
     const artifact = parseGmshMeshToCoreVolumeMesh(meshed.msh, { units: "mm", diagnostics: ["100k scale smoke"] });
     attributeFacetsToStepFaces(artifact, stepAttributionForRegistry(registry));
 
-    const mappingDiagnostics: SelectionMappingDiagnostic[] = [];
-    const model = buildCoreModelFromCloudMesh({
-      study: {
-        id: scenario.study.id,
-        type: "static_stress",
-        materialAssignments: scenario.study.materialAssignments,
-        namedSelections: scenario.study.namedSelections,
-        constraints: scenario.study.constraints,
-        loads: scenario.study.loads,
-        solverSettings: scenario.study.solverSettings as Record<string, unknown>
-      },
-      displayModel: scenario.displayModel,
-      volumeMesh: artifact,
-      analysisType: "static_stress",
-      solverSettings: { elementOrder: 2 },
-      mappingDiagnostics
-    });
-
     // Target scale: inside the 90k..100k band the browser bench certifies.
-    const dofs = model.nodes.coordinates.length;
+    const dofs = artifact.nodes.coordinates.length;
     expect(dofs).toBeGreaterThan(90000);
     expect(dofs).toBeLessThanOrEqual(BROWSER_SOLVE_LIMITS.maxDofs);
 
-    const solvableStudy = studyWithWasmMeshSummary({ study: scenario.study, artifact, model, mappingDiagnostics });
+    const solvableStudy = studyWithWasmMeshSummary({ study: scenario.study, artifact });
     const startedAt = performance.now();
     const outcome = trySolveOpenFeaCoreStudy({
       study: solvableStudy,

@@ -39,10 +39,16 @@ geometry, mesh, load, or result is sent to a server for computation.
   use automatic SSOR preconditioning.
 - `@openfea/solver-webgpu` provides the matrix-free WebGPU Tet4 static route for
   eligible large models.
-- `@openfea/mesh-intake` and the browser meshing adapter provide WebAssembly
-  Gmsh geometry-to-volume-mesh execution. (This is the only WebAssembly
+- `@openfea/mesh-intake` provides WebAssembly Gmsh geometry-to-volume-mesh
+  execution. It returns the mesh with the CAD face id of every boundary facet
+  and knows nothing about materials, supports or loads. (This is the only WebAssembly
   subsystem: the never-implemented `@openfea/solver-wasm` placeholder package
   was removed in July 2026.)
+- `@openfea/core-adapter` is the only place a study becomes a Core model. It
+  applies materials, supports, loads and connections to the stored mesh on
+  every run, so changes made after meshing count. Faces are found by their id
+  alone; a face the mesh does not carry is an error that names the load or
+  support, never a nearest match.
 - The web application (`apps/openfea-web`, `solverSurfaceFields.ts` and
   `components/viewer/results`) renders the returned solver surface mesh and
   aligned result fields. The unused `@openfea/viewer` package was removed in
