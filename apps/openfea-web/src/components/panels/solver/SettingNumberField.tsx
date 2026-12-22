@@ -11,9 +11,11 @@ import { acceptedNumber, numberText, refusedNumberMessage } from "./numberSettin
  * digit. A draft that cannot be stored stays on screen with the reason, and no
  * run starts until it is corrected or given up.
  */
-export function SettingNumberField({ label, helpId, unit, value, automatic, limits, integer, step, onCommit }: {
+export function SettingNumberField({ label, helpId, className = "field", unit, value, automatic, limits, integer, step, onCommit }: {
   label: string;
-  helpId: SettingHelpId;
+  /** Absent where the section around the field already explains it. */
+  helpId?: SettingHelpId;
+  className?: string;
   unit?: string;
   value: number | undefined;
   /** The value the solver takes when the field is empty; absent, the field needs a number. */
@@ -57,8 +59,8 @@ export function SettingNumberField({ label, helpId, unit, value, automatic, limi
   const form = useOpenEdit<HTMLLabelElement>(draft !== null && (problem !== null || next !== value) ? { commit, problem: problem && `${label}: ${problem}`, showProblem: () => setRefused(true) } : null);
 
   return (
-    <label className="field" ref={form}>
-      <HelpLabel helpId={helpId}>{label}</HelpLabel>
+    <label className={className} ref={form}>
+      {helpId ? <HelpLabel helpId={helpId}>{label}</HelpLabel> : <span>{label}</span>}
       <span className="input-with-unit">
         <input
           type="number"

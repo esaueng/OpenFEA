@@ -88,4 +88,10 @@ describe("meshInputsSignature", () => {
     expect(new Set(signatures).size).toBe(signatures.length);
     expect(meshInputs(patched({ loads: [carried(9, "step-object-1")] }))).toBe(signatures[6]);
   });
+
+  test("does not change with a payload that leaves no body out of the mesh", () => {
+    // Connected bodies are all meshed, and the parts that are no STEP file have one body.
+    expect(meshInputs(patched({ contacts: [contact], loads: [carried(5, "step-object-1")] }))).toBe(meshInputs(patched({ contacts: [contact], loads: [] })));
+    expect(meshInputs(patched({ loads: [carried(5, "payload-display-plate")] }))).toBe(meshInputs(patched({ loads: [] })));
+  });
 });

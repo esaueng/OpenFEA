@@ -431,3 +431,46 @@ describe("the load case of a new load", () => {
     expect(screen.getByRole("alert").textContent).toContain("already applied to Top face");
   });
 });
+
+describe("the factors of a load combination", () => {
+  function show() {
+    const stored = vi.fn<(factors: number[]) => void>();
+    function Combinations() {
+      const [study, setStudy] = useState(() => ({
+        ...studyWith({ loads: [load("dead", "force", { value: 1 }), load("wind", "force", { value: 1 })] }),
+        loadCases: ["dead", "wind"].map((id) => ({ id: `case-${id}`, name: id, enabled: true, loadIds: [id] })),
+        loadCombinations: [{ id: "sum", name: "Sum", enabled: true, factors: [{ caseId: "case-dead", factor: 1 }, { caseId: "case-wind", factor: 1 }] }]
+      }) as Study);
+      return <LoadsPanel {...props({ study, onLoadCasesChange: (loadCases, loadCombinations) => {
+        stored(loadCombinations[0]!.factors.map(({ factor }) => factor));
+        setStudy({ ...study, loadCases, loadCombinations } as Study);
+      } })} />;
+    }
+    const edits = createOpenEdits({ store: createWorkspaceStore() });
+    render(<OpenEditsContext value={edits}><Combinations /></OpenEditsContext>);
+    return { stored, edits, factor: screen.getByRole<HTMLInputElement>("spinbutton", { name: "wind" }) };
+  }
+
+  test("a minus sign typed first is not replaced by a zero", () => {
+    const { stored, factor } = show();
+    // A number field reports "-" as no value until a digit follows. It was stored as 0 and the
+    // field rewritten to "0", so the digits typed next became a positive factor.
+    fireEvent.change(factor, { target: { value: "-" } });
+    expect(factor.value).toBe("");
+    expect(stored).not.toHaveBeenCalled();
+    fireEvent.change(factor, { target: { value: "-1.5" } });
+    fireEvent.blur(factor);
+    expect(stored.mock.calls).toEqual([[[1, -1.5]]]);
+    expect(factor.value).toBe("-1.5");
+  });
+
+  test("no run starts with a factor that is only half typed", () => {
+    const { stored, edits, factor } = show();
+    fireEvent.change(factor, { target: { value: "-" } });
+    expect(edits.commit()).toBe(false);
+    expect(stored).not.toHaveBeenCalled();
+    fireEvent.change(factor, { target: { value: "-0.5" } });
+    expect(edits.commit()).toBe(true);
+    expect(stored.mock.calls).toEqual([[[1, -0.5]]]);
+  });
+});

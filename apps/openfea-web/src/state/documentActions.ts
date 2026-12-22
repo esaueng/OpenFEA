@@ -4,6 +4,7 @@ import type { LoadDirectionLabel, PayloadLoadMetadata } from "../loadPreview";
 import { createLocalStudy } from "../localProjectFactory";
 import { meshSettingsWithoutMesh } from "../meshLocalSizing";
 import { resetDisplayModelOrientation } from "../modelOrientation";
+import { studyHasGeneratedMesh } from "../runReadiness";
 import { isStructuralStudy } from "../safetyFactorBasis";
 import { notCopied } from "../studyTypeSwitch";
 import type { SupportOptions } from "../supportEntries";
@@ -40,6 +41,17 @@ export function createDocumentActions(runtime: WorkspaceRuntime) {
       const next = withMessage({ ...state, document: commitProject(state.document, { label, change: result.message }, replaceStudy(project, result.study)) }, result.message);
       return after ? after(next) : next;
     });
+  }
+
+  /** An edit of a support or load. Those can decide which bodies are meshed, and a mesh of other bodies does not fit any more. */
+  function editBoundary(...[label, edit, after]: Parameters<typeof editStudy>): void {
+    editStudy(label, (study, state) => {
+      const { project } = state.document;
+      const result = edit(study, state);
+      if (!project || !result || "rejected" in result || !studyHasGeneratedMesh(study)) return result;
+      if (meshInputsSignature(project, result.study) === meshInputsSignature(project, study)) return result;
+      return { study: patchedStudy(result.study, { meshSettings: meshSettingsWithoutMesh(study.meshSettings) }), message: `${result.message} The next run builds a new mesh.` };
+    }, after);
   }
 
   function editProject(label: string, edit: (project: Project) => { project: Project; message: string } | { rejected: string } | null): void {
@@ -108,7 +120,7 @@ export function createDocumentActions(runtime: WorkspaceRuntime) {
     },
 
     addSupport(selectionRef: string | undefined, options?: SupportOptions, extras?: { selectionRefs?: string[] }): void {
-      editStudy("Add support", (study, state) => addSupportToStudy(study, {
+      editBoundary("Add support", (study, state) => addSupportToStudy(study, {
         selectionRef,
         selectionRefs: extras?.selectionRefs,
         boundNamedSelectionId: state.selection.namedSelectionId,
@@ -117,15 +129,15 @@ export function createDocumentActions(runtime: WorkspaceRuntime) {
     },
 
     updateSupport(support: Constraint, targetFace?: DisplayFace): void {
-      editStudy(targetFace ? "Move support" : "Edit support", (study) => updateSupportInStudy(study, support, targetFace));
+      editBoundary(targetFace ? "Move support" : "Edit support", (study) => updateSupportInStudy(study, support, targetFace));
     },
 
     removeSupport(supportId: string): void {
-      editStudy("Remove support", (study) => removeSupportFromStudy(study, supportId));
+      editBoundary("Remove support", (study) => removeSupportFromStudy(study, supportId));
     },
 
     addLoad(type: SupportedLoadType, value: number, selectionRef: string | undefined, direction: LoadDirectionLabel, metadata?: PayloadLoadMetadata): void {
-      editStudy(
+      editBoundary(
         "Add load",
         (study, state) => state.document.displayModel && addLoadToStudy(study, {
           type,
@@ -144,11 +156,11 @@ export function createDocumentActions(runtime: WorkspaceRuntime) {
     },
 
     updateLoad(load: Load, targetFace?: DisplayFace): void {
-      editStudy(targetFace ? "Move load" : "Edit load", (study) => updateLoadInStudy(study, load, targetFace));
+      editBoundary(targetFace ? "Move load" : "Edit load", (study) => updateLoadInStudy(study, load, targetFace));
     },
 
     removeLoad(loadId: string): void {
-      editStudy("Remove load", (study) => removeLoadFromStudy(study, loadId));
+      editBoundary("Remove load", (study) => removeLoadFromStudy(study, loadId));
     },
 
     setLoadCases(loadCases: LoadCase[], loadCombinations: LoadCombination[]): void {

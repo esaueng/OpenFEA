@@ -1,4 +1,8 @@
+import type { DisplayFace, Load, Study } from "@openfea/schema";
+import type { OcctMesh } from "occt-import-js";
 import { describe, expect, test } from "vitest";
+import { buildStepFaceRegistry } from "../stepFaces";
+import { planStepStructuralBodies } from "../stepStructuralBodies";
 import { createDocumentActions } from "./documentActions";
 import { activeStudyOf, logOf, runtimeFor, sampleWorkspace } from "./testSupport";
 import { patchSlice } from "./workspaceState";
@@ -106,5 +110,70 @@ describe("connections", () => {
       expect(study().meshSettings.status).toBe("not_started");
       expect(logOf({ store })[0]).toContain("builds a new mesh");
     }
+  });
+});
+
+describe("loads and supports that decide which bodies are meshed", () => {
+  /** A tray (step-face-0) that carries a motor (step-face-1). Only the tray is meshed: it has the support, and the motor is a payload. */
+  async function meshedTray(payloadId = "step-object-2") {
+    const { documents, store } = await workspace();
+    const box = (z: number) => ({ attributes: { position: { array: [-2, -2, z, 2, -2, z, 0, 2, z, 0, 0, z + 1] } }, index: { array: [0, 1, 2] }, brep_faces: [{ first: 0, last: 0 }] }) as unknown as OcctMesh;
+    const registry = buildStepFaceRegistry([box(0), box(2)]);
+    const [tray, motor] = registry.displayFaces as [DisplayFace, DisplayFace];
+    const selection = (face: DisplayFace): Study["namedSelections"][number] => ({ id: `selection-${face.id}`, name: face.label, entityType: "face", geometryRefs: [{ bodyId: "body", entityType: "face", entityId: face.id, label: face.label }], fingerprint: face.id });
+    const load = (id: string, type: Load["type"], face: DisplayFace, parameters: Load["parameters"]): Load => ({ id, type, selectionRef: `selection-${face.id}`, parameters: { direction: [0, 0, -1], ...parameters }, status: "complete" });
+    store.update((state) => {
+      const { project, displayModel } = state.document;
+      const study = {
+        ...project!.studies[0]!,
+        namedSelections: [selection(tray), selection(motor)],
+        constraints: [{ id: "support", type: "fixed", selectionRef: `selection-${tray.id}`, parameters: {}, status: "complete" }],
+        loads: [
+          load("payload", "gravity", motor, { value: 5, units: "kg", payloadObject: { id: payloadId, label: "Motor", center: motor.center } }),
+          load("push", "force", tray, { value: 100, units: "N" })
+        ]
+      } as Study;
+      return patchSlice(state, "document", { project: { ...project!, studies: [study] }, displayModel: { ...displayModel!, faces: registry.displayFaces } });
+    });
+    const study = () => activeStudyOf({ store });
+    return { documents, store, study, tray, motor, load: (id: string) => study().loads.find((item) => item.id === id)!, meshedBodies: () => planStepStructuralBodies(study(), registry)?.structuralMeshIndices ?? "all" };
+  }
+  type Tray = Awaited<ReturnType<typeof meshedTray>>;
+
+  test.each<[string, (tray: Tray) => void]>([
+    ["moving a load to a body that was only carried", ({ documents, load, motor }) => documents.updateLoad(load("push"), motor)],
+    ["saving a load on another selection", ({ documents, load, motor }) => documents.updateLoad({ ...load("push"), selectionRef: `selection-${motor.id}` })],
+    ["adding a load to it", ({ documents, motor }) => documents.addLoad("force", 10, `selection-${motor.id}`, "-Z")],
+    ["removing the payload", ({ documents }) => documents.removeLoad("payload")],
+    ["adding a support to it", ({ documents, motor }) => documents.addSupport(`selection-${motor.id}`)],
+    ["moving the support to it", ({ documents, study, motor }) => documents.updateSupport(study().constraints[0]!, motor)],
+    ["removing the support and the load of the meshed body", ({ documents }) => { documents.removeLoad("push"); documents.removeSupport("support"); }]
+  ])("%s discards the mesh, and undo brings it back", async (_name, edit) => {
+    const tray = await meshedTray();
+    const { meshSettings } = tray.study();
+    expect(tray.meshedBodies()).toEqual([0]);
+
+    edit(tray);
+
+    expect(tray.meshedBodies()).not.toEqual([0]);
+    expect(tray.study().meshSettings).toEqual({ preset: meshSettings.preset, status: "not_started" });
+    expect(logOf(tray).join()).toContain("The next run builds a new mesh.");
+    while (tray.study().meshSettings.status !== "complete") tray.documents.undo();
+    expect(tray.study().meshSettings).toBe(meshSettings);
+    expect(tray.meshedBodies()).toEqual([0]);
+  });
+
+  test("another size of a load keeps the mesh, and so does every edit where no body is left out", async () => {
+    const tray = await meshedTray();
+    const { meshSettings } = tray.study();
+    for (const id of ["push", "payload"]) tray.documents.updateLoad({ ...tray.load(id), parameters: { ...tray.load(id).parameters, value: 7 } });
+    expect(tray.study().meshSettings).toBe(meshSettings);
+    expect(logOf(tray)[0]).toBe("Load updated.");
+
+    // The payload of the beam sample is drawn, but it is no body of a STEP part: the beam's mesh never depends on it.
+    const beam = await meshedTray("payload-display-plate");
+    beam.documents.updateLoad(beam.load("push"), beam.motor);
+    beam.documents.removeLoad("payload");
+    expect(beam.study().meshSettings.status).toBe("complete");
   });
 });

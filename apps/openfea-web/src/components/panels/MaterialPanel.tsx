@@ -6,6 +6,8 @@ import { AlertTriangle, Atom, Check, ChevronRight, Factory, Layers3, Wrench } fr
 
 import { compatibleManufacturingProcessesFor, defaultManufacturingParametersFor, defaultManufacturingProcessIdFor, effectiveMaterialProperties, fdmPropertyFactorsFor, isManufacturingProcessCompatible, manufacturingParametersForAssignment, manufacturingProcessForId, materialAssignmentForBody, materialCatalog, materialCategoryLabel, normalizeManufacturingParameters, type ManufacturingParameters, type ManufacturingProcessId } from "@openfea/materials";
 
+import type { Study } from "@openfea/schema";
+
 import { inferGlobalCriticalPrintAxis, MATERIAL_PROPERTIES, STUDY_TYPES, type MaterialProperty } from "@openfea/study-core";
 
 import { displayUnitText, formatDensity, formatMaterialProperty, formatMaterialStress } from "../../unitDisplay";
@@ -22,6 +24,19 @@ import { Callout, HelpLabel, Info, SectionTitle, materialForId } from "./PanelCh
 /** What the card shows: the properties each kind of analysis reads, then the ones that help choose. */
 const THERMAL_CARD: readonly MaterialProperty[] = ["thermalConductivity", "density", "thermalExpansionCoefficient"];
 const STRUCTURAL_CARD: readonly MaterialProperty[] = ["youngsModulus", "density", "yieldStrength", "poissonRatio", "thermalExpansionCoefficient"];
+
+type MaterialAssignment = Study["materialAssignments"][number];
+
+/** A material and process that are chosen but not applied, for one body or, without one, the whole model. */
+interface MaterialChoice {
+  studyId: string;
+  bodyId: string | undefined;
+  /** The assignment it would replace. The choice ends when that body gets another one. */
+  replaces: MaterialAssignment | undefined;
+  materialId: string;
+  parameters: ManufacturingParameters;
+  compatibilityNote: string | null;
+}
 
 export function MaterialPanel({ project, displayModel, study, onAssignMaterial, onSaveCustomMaterial, onDeleteCustomMaterial, onPreviewPrintLayerOrientation, modelBodies = [], selectedBodyId, onHighlightBody }: RightPanelProps) {
   const materials = useMemo(() => materialCatalog(project.customMaterials), [project.customMaterials]);
@@ -40,7 +55,6 @@ export function MaterialPanel({ project, displayModel, study, onAssignMaterial, 
   // The first material on a multi-body model covers every body; later
   // choices override one body at a time.
   const assignTargetBodyId = activeBody && study.materialAssignments.length > 0 ? activeBody.id : undefined;
-  const assignTarget = useMemo(() => (assignTargetBodyId ? { bodyId: assignTargetBodyId } : undefined), [assignTargetBodyId]);
   useEffect(() => {
     if (!multiBody) return undefined;
     onHighlightBody?.(hoveredBodyId ?? activeBody?.id ?? null);
@@ -49,20 +63,23 @@ export function MaterialPanel({ project, displayModel, study, onAssignMaterial, 
   const current = currentAssignment?.materialId ?? "mat-aluminum-6061";
   const currentParameters = currentAssignment?.parameters ?? EMPTY_PARAMETERS;
   const initialMaterial = materialForId(current, materials) ?? defaultMaterial;
-  const [selectedMaterialId, setSelectedMaterialId] = useState(initialMaterial.id);
-  const [manufacturingParameters, setManufacturingParameters] = useState<ManufacturingParameters>(() =>
-    normalizeManufacturingParameters(initialMaterial, currentParameters)
-  );
+  const [choices, setChoices] = useState<readonly MaterialChoice[]>([]);
+  const openChoices = choices.filter(({ studyId, bodyId, replaces, materialId }) => studyId === study.id
+    && replaces === (bodyId ? materialAssignmentForBody(study.materialAssignments, bodyId) : study.materialAssignments[0])
+    && materialForId(materialId, materials));
+  const choice: MaterialChoice = openChoices.find(({ bodyId }) => bodyId === assignTargetBodyId) ?? {
+    studyId: study.id,
+    bodyId: assignTargetBodyId,
+    replaces: currentAssignment,
+    materialId: initialMaterial.id,
+    parameters: normalizeManufacturingParameters(initialMaterial, currentParameters),
+    compatibilityNote: null
+  };
+  const { materialId: selectedMaterialId, parameters: manufacturingParameters, compatibilityNote } = choice;
+  const change = (patch: Pick<MaterialChoice, "parameters"> & Partial<MaterialChoice>) =>
+    setChoices([...openChoices.filter(({ bodyId }) => bodyId !== choice.bodyId), { ...choice, ...patch }]);
   const [showLibrary, setShowLibrary] = useState(false);
   useOpenEdit(showLibrary ? {} : null);
-  const [compatibilityNote, setCompatibilityNote] = useState<string | null>(null);
-
-  useEffect(() => {
-    const material = materialForId(current, materials) ?? defaultMaterial;
-    setSelectedMaterialId(material.id);
-    setManufacturingParameters(normalizeManufacturingParameters(material, currentParameters));
-    setCompatibilityNote(null);
-  }, [current, currentParameters, defaultMaterial, materials]);
 
   const selectedMaterial = materialForId(selectedMaterialId, materials) ?? defaultMaterial;
   const resolvedAssignedMaterial = materialForId(current, materials);
@@ -86,11 +103,7 @@ export function MaterialPanel({ project, displayModel, study, onAssignMaterial, 
   const assignedSelectionLabel = activeBody
     ? `${activeBody.label}${inheritsModelMaterial ? " (model material)" : ""}`
     : multiBody ? "all bodies" : study.geometryScope[0]?.label ?? displayModel.name;
-  const pendingParameters = manufacturingParametersForAssignment(selectedMaterial, manufacturingParameters);
-  // Both sides go through the assignment normalizer: stored parameters may
-  // predate a derived field (e.g. `printed`) that the normalizer adds today.
-  const selectionMatchesAssignment = Boolean(currentAssignment) && selectedMaterialId === current
-    && sameManufacturingParameters(pendingParameters, manufacturingParametersForAssignment(assignedMaterial, currentParameters));
+  const selectionMatchesAssignment = isApplied(choice, materials);
   // Only processes that change the properties earn a second table; for solid
   // stock the effective values are the base values and repeating them was noise.
   const processAltersProperties = Boolean(fdmFactors)
@@ -107,7 +120,15 @@ export function MaterialPanel({ project, displayModel, study, onAssignMaterial, 
 
   // Leaving without Apply used to be silent and only surfaced at Run as
   // "Material assigned" (2026-09 review F3).
-  useOpenEdit(selectionMatchesAssignment ? null : { commit: () => onAssignMaterial(selectedMaterialId, pendingParameters, assignTarget) });
+  const unapplied = [...openChoices.filter((item) => item.bodyId !== choice.bodyId), choice].filter((item) => !isApplied(item, materials));
+  useOpenEdit(unapplied.length ? { commit: () => apply(unapplied) } : null);
+
+  function apply(chosen: readonly MaterialChoice[]) {
+    setChoices(openChoices.filter((item) => !chosen.includes(item)));
+    for (const { materialId, parameters, bodyId } of chosen) {
+      onAssignMaterial(materialId, manufacturingParametersForAssignment(materialForId(materialId, materials)!, parameters), bodyId ? { bodyId } : undefined);
+    }
+  }
 
   useEffect(() => {
     onPreviewPrintLayerOrientation?.(processUsesBuildDirection ? manufacturingParameters.layerOrientation ?? "z" : null);
@@ -123,15 +144,14 @@ export function MaterialPanel({ project, displayModel, study, onAssignMaterial, 
     const nextParameters = canKeepProcess
       ? normalizeManufacturingParameters(material, { ...manufacturingParameters, manufacturingProcessId: nextProcessId })
       : defaultManufacturingParametersFor(material, nextProcessId);
-    setSelectedMaterialId(materialId);
-    setManufacturingParameters(nextParameters);
-    if (previousProcessId && !canKeepProcess) {
-      const previousProcess = manufacturingProcessForId(previousProcessId);
-      const nextProcess = manufacturingProcessForId(nextProcessId);
-      setCompatibilityNote(`${previousProcess?.label ?? "The selected process"} is not available for ${material.name}. Switched to ${nextProcess?.label ?? "a compatible process"}.`);
-    } else {
-      setCompatibilityNote(null);
-    }
+    const switchedProcess = previousProcessId && !canKeepProcess;
+    change({
+      materialId,
+      parameters: nextParameters,
+      compatibilityNote: switchedProcess
+        ? `${manufacturingProcessForId(previousProcessId)?.label ?? "The selected process"} is not available for ${material.name}. Switched to ${manufacturingProcessForId(nextProcessId)?.label ?? "a compatible process"}.`
+        : null
+    });
   }
 
   function handleBodyMaterialPick(bodyId: string, materialId: string) {
@@ -144,16 +164,16 @@ export function MaterialPanel({ project, displayModel, study, onAssignMaterial, 
       ? normalizeManufacturingParameters(material, existing.parameters ?? {})
       : defaultManufacturingParametersFor(material, processId);
     setActiveBodyId(bodyId);
+    setChoices(openChoices.filter((item) => item.bodyId !== bodyId));
     onAssignMaterial(materialId, manufacturingParametersForAssignment(material, parameters), { bodyId });
   }
 
   function handleProcessChange(processId: ManufacturingProcessId) {
-    setManufacturingParameters(defaultManufacturingParametersFor(selectedMaterial, processId));
-    setCompatibilityNote(null);
+    change({ parameters: defaultManufacturingParametersFor(selectedMaterial, processId), compatibilityNote: null });
   }
 
   function updateManufacturingParameters(patch: Partial<ManufacturingParameters>) {
-    setManufacturingParameters((previous) => normalizeManufacturingParameters(selectedMaterial, { ...previous, ...patch }));
+    change({ parameters: normalizeManufacturingParameters(selectedMaterial, { ...manufacturingParameters, ...patch }) });
   }
 
   return (
@@ -169,6 +189,8 @@ export function MaterialPanel({ project, displayModel, study, onAssignMaterial, 
               const summary = !assignment
                 ? "No material"
                 : `${assigned?.name ?? `Unknown “${assignment.materialId}”`}${assignment.bodyId ? "" : " · model material"}`;
+              const waiting = unapplied.find((item) => item.bodyId === body.id);
+              const waitingText = waiting && `Not applied: ${materialForId(waiting.materialId, materials)?.name}`;
               return (
                 <li
                   key={body.id}
@@ -179,13 +201,13 @@ export function MaterialPanel({ project, displayModel, study, onAssignMaterial, 
                     className="material-body-select"
                     type="button"
                     aria-pressed={active}
-                    aria-label={`Edit ${body.label} material. Current: ${summary}`}
+                    aria-label={`Edit ${body.label} material. Current: ${summary}${waitingText ? `. ${waitingText}` : ""}`}
                     onClick={() => setActiveBodyId(body.id)}
                     onFocus={() => setHoveredBodyId(body.id)}
                     onBlur={() => setHoveredBodyId(null)}
                   >
                     <strong>{body.label}</strong>
-                    <small>{summary}</small>
+                    <small>{waitingText ?? summary}</small>
                   </button>
                   <select
                     aria-label={`Material for ${body.label}`}
@@ -324,12 +346,15 @@ export function MaterialPanel({ project, displayModel, study, onAssignMaterial, 
       )}
 
       {!selectionMatchesAssignment && (
-        <button className="primary wide material-apply-button" type="button" onClick={() => onAssignMaterial(selectedMaterialId, pendingParameters, assignTarget)}>
-          {assignTarget ? <>Apply to {activeBody!.label}</> : <>Apply material &amp; process</>}
+        <button className="primary wide material-apply-button" type="button" onClick={() => apply([choice])}>
+          {choice.bodyId ? <>Apply to {activeBody!.label}</> : <>Apply material &amp; process</>}
         </button>
       )}
       {multiBody && study.materialAssignments.some((assignment) => assignment.bodyId) ? (
-        <button className="secondary wide material-apply-all-button" type="button" onClick={() => onAssignMaterial(selectedMaterialId, pendingParameters)}>
+        <button className="secondary wide material-apply-all-button" type="button" onClick={() => {
+          setChoices([]);
+          onAssignMaterial(selectedMaterialId, manufacturingParametersForAssignment(selectedMaterial, manufacturingParameters));
+        }}>
           Use {selectedMaterial.name} for all bodies
         </button>
       ) : null}
@@ -352,6 +377,14 @@ export function MaterialPanel({ project, displayModel, study, onAssignMaterial, 
       {currentAssignment && !resolvedAssignedMaterial ? <Callout>Unknown material “{currentAssignment.materialId}”. Choose a valid material before solving.</Callout> : null}
     </Panel>
   );
+}
+
+/** Both sides go through the assignment normalizer: stored parameters may predate a derived field (e.g. `printed`) that it adds today. */
+function isApplied({ replaces, materialId, parameters }: MaterialChoice, materials: ReturnType<typeof materialCatalog>): boolean {
+  const material = materialForId(materialId, materials);
+  if (!material || materialId !== replaces?.materialId) return false;
+  const stored = (value: ManufacturingParameters) => manufacturingParametersForAssignment(material, value);
+  return sameManufacturingParameters(stored(parameters), stored(replaces.parameters ?? EMPTY_PARAMETERS));
 }
 
 function differs(a: number, b: number) {
