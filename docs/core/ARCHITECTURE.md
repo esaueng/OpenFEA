@@ -80,8 +80,8 @@ dependency. See [cloud-retirement.md](../cloud-retirement.md).
 - Small-strain linear elasticity with Tet4 and Tet10 elements.
 - Static, transient dynamic, and modal structural studies.
 - Steady-state conduction on the same tetrahedral mesh.
-- Surface force, pressure, traction, body-force density, remote force, and
-  bonded-linear equivalent bolt preload.
+- Surface force, pressure, traction, body-force density, bearing load, remote
+  force, and bonded-linear equivalent bolt preload.
 - Tied and initially closed frictionless small-sliding assembly connections
   through a mortar penalty method.
 - Nonlinear statics in `nonlinear.ts`: contact that can open, close and slide

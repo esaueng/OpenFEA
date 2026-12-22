@@ -27,7 +27,7 @@ Supported mesh-native primitives:
 - Tet4 and Tet10 volume elements for CPU solving and recovery.
 - Surface facets and surface sets for load application and result surface extraction.
 - Node sets, element sets, fixed and prescribed-displacement boundary conditions.
-- Nodal force, total surface force, pressure, surface traction, body gravity, body force density, remote force, and equivalent bolt preload loads.
+- Nodal force, total surface force, pressure, surface traction, body gravity, body force density, bearing load, remote force, and equivalent bolt preload loads.
 - Static linear, dynamic linear, and modal steps. Equivalent bolt preload is static-only.
 - Material density and yield strength metadata.
 - Solver coordinate metadata using `m-N-s-Pa` or `mm-N-s-MPa`.
@@ -60,6 +60,7 @@ The static validation suite covers:
 - Body gravity: total reaction is checked as `density * volume * acceleration`.
 - Surface traction: Tri3/Tri6 integration is checked against `traction * selected surface area`.
 - Body force density: Tet4/Tet10 integration is checked against `force density * selected volume`, and its nodal weights against the exact work on quadratic displacements.
+- Bearing load: resultant and moment about the axis are checked at rounding level on whole and partial cylinders, holes and pins, Tet4 and Tet10, and a loaded ring against its exact solution (`packages/solver-cpu/tests/bearing-load.test.ts`).
 - Remote force: nodal distribution is checked against the requested resultant and remote-point moment; deficient selections must fail the 6x6 rank check.
 - Equivalent bolt preload: the opposing traction pair is checked for zero net force and moment and for static-only validation.
 
@@ -129,6 +130,7 @@ The former container runner is retired and is not an execution path. Its fixture
 ## Known Limitations
 
 - CPU solving supports Tet4 and Tet10, but both remain small-strain linear elements and require valid, non-inverted Jacobians.
+- A bearing load assumes a cosine pressure over the loaded half of a cylinder. It does not solve the contact with the pin.
 - Remote force is a distributed wrench rather than rigid MPC coupling. Equivalent bolt preload is a bonded-linear load pair rather than contact or a fastener element.
 - Every CPU solver factors its matrix directly and expects a symmetric positive-definite constrained system. A solution counts as converged by its backward error (at most 1e-13), because the relative residual of slender parts stalls near 1e-7 whatever the solver. Conjugate gradients with SSOR preconditioning take over for a single static load case or a thermal study whose factor does not fit in memory, and serve as an independent check in the tests.
 - The number of unknowns is limited to 500,000 DOF (166,666 nodes for a thermal study). Below that the memory of the factorization decides, and it depends on the shape of the part: see [solve-ladder.md](../../validation/solve-ladder.md).

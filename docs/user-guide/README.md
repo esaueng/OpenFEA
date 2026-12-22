@@ -155,6 +155,7 @@ needs at least one of the two.
 | - | - |
 | Force | A total, spread over the face. Where you click only places the arrow |
 | Pressure | Force per area at right angles to the face everywhere, also on a curved one: into the face, or out of it (suction) |
+| Bearing load | A pin or hub that presses on one side of a round hole or pin. The pressure is highest where the force points and fades to zero a quarter turn away. Static, dynamic and buckling studies |
 | Surface traction | Force per area in one fixed direction |
 | Body force | Force per volume over a whole body |
 | Remote force | A force at a point away from the face. The solver applies the equal force and moment to the face; nothing rigid connects the two |
@@ -167,6 +168,11 @@ needs at least one of the two.
   shows the total force it makes, a force shows its average pressure.
 - A direction is a side of the face, a global axis, or any direction you give as
   X, Y and Z along the global axes. Its length does not matter.
+- A bearing load has to point across the axis of its hole or pin. The form offers
+  only directions that do, and can turn one you typed to the nearest of them. Many
+  CAD programs split a hole into two halves; the form finds the other half and
+  adds it with one click. The shape of the pressure is assumed: for a tight fit,
+  a loose pin or friction, model the pin and use contact instead.
 - A remote force is placed in the project's length unit along the global axes,
   measured from the origin of the CAD file, or from the lowest corner of a
   sample.

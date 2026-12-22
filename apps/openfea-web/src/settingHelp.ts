@@ -241,7 +241,7 @@ export const SETTING_HELP: Record<SettingHelpId, SettingHelp> = {
   },
   loadType: {
     title: "Load type",
-    body: "Force is a total, shared over the face by area. Pressure and surface traction are force per area. Payload mass is the weight of a carried object. Body force is force per volume. Remote force acts at a point away from the face. Bolt preload clamps two faces together. Thermal studies use heat flux through a face and heat generation inside a body.",
+    body: "Force is a total, shared over the face by area. Pressure and surface traction are force per area. Payload mass is the weight of a carried object. Body force is force per volume. A bearing load is a pin that presses on one side of a round hole. Remote force acts at a point away from the face. Bolt preload clamps two faces together. Thermal studies use heat flux through a face and heat generation inside a body.",
     visual: "load"
   },
   loadMagnitude: {

@@ -100,7 +100,7 @@ Taken from vendor documentation in December 2026.
 
 | # | Item | State |
 | - | - | - |
-| D1 | Bearing load, cylindrical coordinate systems, remote displacement (036 R1.6–R1.8). | Next. These are the core of lug and pin models. |
+| D1 | Bearing load, cylindrical coordinate systems, remote displacement (036 R1.6–R1.8). | Bearing load **done**, with directions typed as X, Y and Z for every load. The other two are next. |
 | D2 | S-N fatigue as post-processing, labelled strictly. | After D1. |
 | D3 | Tabulated hardening curves with a stated source per material. | After A4 has users. |
 
@@ -151,6 +151,6 @@ Project
 
 | # | Question | Recommendation |
 | - | - | - |
-| 1 | Accept the outline and inspector in place of the stepper of plan 035? | Yes, for the reasons above. |
+| 1 | Accept the outline and inspector in place of the stepper of plan 035? | Yes, for the reasons above. **Accepted.** |
 | 2 | Is the audience engineers who know what a load case is, or people new to analysis? | Engineers first. Plain wording serves both. |
-| 3 | What comes first after this plan: larger models (A10), large displacement (A11) or shells (A12)? | D1 and B3 before any of them, then A11. |
+| 3 | What comes first after this plan: larger models (A10), large displacement (A11) or shells (A12)? | D1 and B3 before any of them, then A11. **Started with the bearing load of D1.** |

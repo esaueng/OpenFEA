@@ -50,9 +50,10 @@ The Core adapter preserves the study load's physical meaning and converts only a
 - `volume_force` is force per volume over an explicit body/element set. Nodal forces are the consistent integral of each shape function: a quarter of the element force per Tet4 node; −1/20 per vertex and +1/5 per midside node of a straight-sided Tet10. Ambiguous multi-body mapping is rejected.
 - `gravity` payload mass in `kg` is converted to equivalent force with `massKg * 9.80665`.
 - `remote_force` is an area-weighted minimum-norm distributed wrench. A scaled, rank-checked 6x6 solve must reproduce both total force and remote-point moment; it is not a rigid MPC coupling.
+- `bearing_load` is a total force that a pin or hub presses into one side of a cylinder: a pressure `p₀ cos θ` within a quarter turn of the load direction and none on the far side, scaled so that its resultant is the load. The shape is assumed, not solved: the pin's stiffness, clearance and friction are left out. A load along the axis, a face that is not one circular cylinder and a face that the load points away from are rejected. See [Bearing load](#bearing-load).
 - `bolt_preload` is static-only. It validates two opposing faces and applies equal/opposite distributed tractions as an explicitly bonded-linear approximation without contact, slip, or fastener stiffness.
 
-Surface traction, volume force, and remote force are supported in static and dynamic cases. Load diagnostics record integrated area/volume, resultant and moment, and balance errors where applicable.
+Surface traction, volume force, remote force, and bearing load are supported in static and dynamic cases. Load diagnostics record integrated area/volume, resultant and moment, and balance errors where applicable.
 
 Unsupported or incomplete studies must fail with clear Core diagnostics instead of publishing generated fallback results.
 
@@ -201,6 +202,21 @@ The pre-R1.5 fixture (`pre-elastic-supports-study.json`: base held in Z, symmetr
 
 Tet10 stiffness uses a four-point rule. It is exact for straight edges and approximate for curved ones, which is why the curved patch does not reach rounding level.
 
+### Bearing load
+
+The gate is a ring in plane strain: inner radius 10 mm, outer radius 30 mm, thickness 5 mm, E = 210 GPa, ν = 0.3, rim held, and 10 kN on the hole towards +X. The peak pressure is `2F / (π r t)` = 127.32 MPa. The exact answer is a Fourier series of the Airy stress function; a separate p-version finite element solution agrees with it to 4e-8 in displacement and energy and 7e-7 in stress.
+
+| Quantity | Exact | Tet10, 6 × 24 cells over half the ring |
+| --- | --- | --- |
+| Displacement of the hole along the load at 0°, 90°, 180° | 5.72105, 1.20325, 0.121723 µm | 0.02%, 0.03%, 0.09% off |
+| Displacement across the load at 90° | 0.380346 µm | 0.05% off |
+| Hoop stress on the hole at 0°, 45°, 90°, 135° | 25.391, 27.285, 49.942, 9.797 MPa | 0.6%, 0.6%, 7.8%, 0.8% off |
+| Strain energy | 28.2449 N·mm | 0.004% low |
+
+The hoop stress has a kink at 90°, where the pressure ends, so a mesh rounds its highest value off: 15% on a mesh half as fine. Tet4 strain energy is 4.3% low on 5 × 20 cells and 1.2% low on 10 × 40.
+
+The nodal forces add up to the load within 1e-11 and have no moment about the axis within 1e-10. On a face that ends within the loaded half, such as half a hole on a symmetry plane, the sideways part of the pressure stays, because the other half would balance it. The bearing pressure of a real pin also depends on its fit: a tight or stiff pin spreads the load differently, and a loose one concentrates it.
+
 ## Stress Recovery and Error Estimate
 
 Tet10 stress is evaluated at the Gauss points and extrapolated linearly to the element's nodes. Nodal stress is the volume-weighted average of the elements around a node, taken within one material. The surface von Mises, principal, maximum shear and safety-factor fields are all computed from that averaged tensor. Where two materials meet, each side of the surface has its own nodes and shows its own stress and yield strength. Reported peak stress and minimum safety factor still use the highest unaveraged element value.
@@ -222,6 +238,7 @@ Dynamic analysis moves supports with a prescribed displacement along the load pr
 | Surface traction patch | Connected Tet4/Tet10 block | Linear elastic validation material | Vector traction on one surface | Tri3/Tri6 integration balances `traction * surface area` and conserves direction. |
 | Volume force | Connected Tet4/Tet10 body | Linear elastic validation material | Vector force density on an explicit element set | Tet4/Tet10 nodal forces balance `force density * volume` and do the exact work on quadratic displacements. |
 | Remote wrench | Nondegenerate selected surface | Linear elastic validation material | Total force and explicit remote point | Rank-checked distribution balances requested resultant and remote-point moment; degenerate selections fail. |
+| Bearing load | Whole and split bores, pins, half models and slanted axes, Tet4 and Tet10; a half ring in plane strain | Linear elastic validation material | Total force across the axis of a hole or pin | Resultant equals the load within 1e-11 and the moment about the axis is zero within 1e-10; the ring matches its exact solution; flat and conical faces and axial loads fail. |
 | Equivalent bolt preload | One connected static model with opposing faces | Linear elastic validation material | Axis and positive preload force | Equal/opposite tractions have zero net force and moment; invalid normals/centroids and dynamic use fail. |
 | Payload mass | Connected Tet4 block | Linear elastic validation material with density | Body gravity equivalent of payload mass | Reaction force balances `mass * 9.80665`; no preview or local estimate fallback is used. |
 | Bracket actual mesh static | Connected bracket Tet4 Core mesh artifact | Steel fixture material | Fixed base-mount surface and load on upright surface | Static result uses `actual_volume_mesh`, has connected surface output, finite stress/displacement/safety/reaction values, and non-empty fields. |
