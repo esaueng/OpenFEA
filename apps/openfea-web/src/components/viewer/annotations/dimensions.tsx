@@ -6,7 +6,7 @@ import * as THREE from "three";
 import { dimensionValuesForDisplayModel } from "../../../modelDimensions";
 import type { ViewMode } from "../../../workspaceViewTypes";
 import { SceneLabelText } from "../../SceneLabelText";
-import { boundaryMarkerScale, dimensionBoundsForDisplayModel, modelKindForDisplayModel } from "../model/displayModelBounds";
+import { boundaryMarkerScale, dimensionBoundsForDisplayModel, modelKindForDisplayModel, solverSurfaceDisplayBoundsForDisplayModel } from "../model/displayModelBounds";
 import { SceneThemeContext } from "../viewerContexts";
 import { sceneLabelColors } from "./sceneLabels";
 
@@ -23,19 +23,24 @@ export function ModelDimensionOverlay({ displayModel, uploadedPreviewBounds }: {
   const dimensions = displayModel.dimensions;
   const dimensionValues = dimensionValuesForDisplayModel(displayModel);
   const uploaded = modelKindForDisplayModel(displayModel) === "uploaded";
-  const bounds = uploaded && uploadedPreviewBounds ? uploadedPreviewBounds : dimensionBoundsForDisplayModel(displayModel);
-  if (!dimensions || !dimensionValues || !bounds) return null;
+  // The body that the sizes describe: a payload that rests on it is not part of it.
+  const bounds = solverSurfaceDisplayBoundsForDisplayModel(displayModel, uploadedPreviewBounds);
+  // The lines stay clear of everything that is drawn, the payload included.
+  const drawn = uploaded && uploadedPreviewBounds ? uploadedPreviewBounds : dimensionBoundsForDisplayModel(displayModel);
+  if (!dimensions || !dimensionValues || !bounds || !drawn) return null;
 
-  const scale = boundaryMarkerScale(bounds);
+  const scale = boundaryMarkerScale(drawn);
   const min = bounds.min;
   const max = bounds.max;
   const xOffset = Math.max(0.16 * scale, (max.x - min.x) * 0.04);
   const yOffset = Math.max(0.16 * scale, (max.y - min.y) * 0.08);
   const zOffset = Math.max(0.16 * scale, (max.z - min.z) * 0.18);
   const xLineY = min.y - yOffset;
-  const xLineZ = min.z - zOffset;
+  const xLineZ = drawn.min.z - zOffset;
   const axisLineX = max.x + xOffset;
-  const annotationScale = dimensionAnnotationScale(bounds);
+  // A payload and its label are in the way at the end that carries it, so the height goes past the support's label at the other end.
+  const [heightX, heightZ] = drawn.max.y > max.y ? [min.x - 3 * xOffset, xLineZ] : [axisLineX, max.z + zOffset];
+  const annotationScale = dimensionAnnotationScale(drawn);
 
   // The overlay renders in the model's local frame. Samples sit inside the
   // legacy Y-up base rotation with y/z-swapped dimension values, so local z
@@ -64,8 +69,8 @@ export function ModelDimensionOverlay({ displayModel, uploadedPreviewBounds }: {
         scale={annotationScale}
       />
       <DimensionLine
-        start={[axisLineX, min.y, max.z + zOffset]}
-        end={[axisLineX, max.y, max.z + zOffset]}
+        start={[heightX, min.y, heightZ]}
+        end={[heightX, max.y, heightZ]}
         label={ySpanLabel}
         scale={annotationScale}
       />

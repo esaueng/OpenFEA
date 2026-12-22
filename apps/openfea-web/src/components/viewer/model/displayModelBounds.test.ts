@@ -3,7 +3,8 @@ import { describe, expect, test } from "vitest";
 import type { OcctMesh } from "occt-import-js";
 import { createLocalSampleProject } from "../../../localProjectFactory";
 import { buildStepFaceRegistry, stepRegistryDimensions } from "../../../stepFaces";
-import { faceSnapAxesForDisplayModel, solverSurfaceDisplayBoundsForDisplayModel } from "./displayModelBounds";
+import { dimensionBoundsForDisplayModel, faceSnapAxesForDisplayModel, solverSurfaceDisplayBoundsForDisplayModel } from "./displayModelBounds";
+import { createBeamPayloadGeometry, createBlockGeometry, createBracketGeometry } from "./sampleGeometry";
 
 describe("display model bounds", () => {
   test("derives whole-unit snap axes from displayed model dimensions", () => {
@@ -54,6 +55,26 @@ describe("display model bounds", () => {
     expect(spans[1]).toBeCloseTo(20);
     // The preview is drawn at one scale in every direction.
     for (const axis of axes) expect(axis.unitsPerWorld).toBeCloseTo(1 / registry.normalization.scale);
+  });
+
+  test.each([
+    ["plate", () => [createBlockGeometry("plate"), createBeamPayloadGeometry()]],
+    ["cantilever", () => [createBlockGeometry("cantilever")]],
+    ["column", () => [createBlockGeometry("column")]],
+    ["bracket", () => [createBracketGeometry()]]
+  ] as const)("holds everything that is drawn of the %s sample, and no more", async (sample, bodies) => {
+    const { displayModel } = await createLocalSampleProject(sample);
+    const drawn = new THREE.Box3();
+    for (const body of bodies()) {
+      body.computeBoundingBox();
+      drawn.union(body.boundingBox!);
+    }
+
+    const bounds = dimensionBoundsForDisplayModel(displayModel)!;
+
+    for (const corner of ["min", "max"] as const) {
+      for (const axis of [0, 1, 2]) expect(bounds[corner].getComponent(axis), `${corner} ${"xyz"[axis]}`).toBeCloseTo(drawn[corner].getComponent(axis), 5);
+    }
   });
 
   test("measures the samples, which are drawn Y up, at one scale in every direction", async () => {
