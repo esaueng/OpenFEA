@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { bearingPressureOnModel, type OpenFEAModelJson } from "@openfea/core";
 import type { DisplayFace } from "@openfea/schema";
-import { bearingAxis, bearingPeakPressureMpa, bearingProblem, nearestDirectionAcross, otherFacesOfCylinder, runsAlongAxis } from "./bearingFaces";
+import { bearingAxis, bearingPeakPressureMpa, bearingProblem, isApartFromCylinder, nearestDirectionAcross, otherFacesOfCylinder, runsAlongAxis } from "./bearingFaces";
 import type { LoadDirection } from "./loadPreview";
 
 const RADIUS_MM = 10;
@@ -63,6 +63,17 @@ describe("the faces of a bearing load", () => {
     expect(otherFacesOfCylinder([right], part)).toEqual([left]);
     expect(otherFacesOfCylinder([right, left], part)).toEqual([]);
     expect(otherFacesOfCylinder([flat], part)).toEqual([]);
+  });
+
+  test("are left behind for a face that is not part of the hole", () => {
+    expect(isApartFromCylinder([right, left], arc("next", 0, 90, { center: [2, 0, 0] }))).toBe(true);
+    expect(isApartFromCylinder([right, left], flat)).toBe(true);
+    expect(isApartFromCylinder([right, left], right)).toBe(false);
+    expect(isApartFromCylinder([right], left)).toBe(false);
+    // Faces that are no hole yet, or that an older file does not describe, may be meant for this one.
+    expect(isApartFromCylinder([], bore)).toBe(false);
+    expect(isApartFromCylinder([right, flat], left)).toBe(false);
+    expect(isApartFromCylinder([{ ...right, surfaceAxis: undefined }], left)).toBe(false);
   });
 
   test("do not lead to another hole on the same axis", () => {

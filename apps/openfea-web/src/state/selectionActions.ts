@@ -1,4 +1,6 @@
 import type { DisplayFace, Study } from "@openfea/schema";
+import { LOAD_DEFINITIONS } from "@openfea/study-core";
+import { isApartFromCylinder } from "../bearingFaces";
 import type { NamedSelectionManagerActions } from "../components/panels/NamedSelectionsDialog";
 import { EMPTY_CONNECTION_PAIR, pickConnectionFace, type ConnectionPair } from "../connections";
 import { applyFacePick, selectionCountLabel, toggleAdditionalRef, workingSelectionFaceIds, type PickIntent } from "../components/viewer/selection";
@@ -146,12 +148,20 @@ function pickedFace(state: WorkspaceState, face: DisplayFace, point: Point | und
   const working = study ? applyFacePick(state.selection, face.id, "replace", faceSelectionLookup(study)).selection : state.selection;
   const picked = patchSelection(withDisplayFace(state, face), {
     primaryFaceId: face.id,
-    extraRefs: working.extraRefs,
+    extraRefs: startsAnotherBearingLoad(state, face) ? [] : working.extraRefs,
     namedSelectionId: working.namedSelectionId,
     payloadObject: nextSelectedPayloadObject({ activeStep, draftLoadType: state.drafts.loadType, current: state.selection.payloadObject, payloadObject }),
     loadPoint: activeStep !== "loads" ? null : (isPayloadPick ? payloadObject?.center ?? state.selection.payloadObject?.center : undefined) ?? point ?? face.center
   });
   return withMessage(picked, `${face.label} selected.`);
+}
+
+/** A bearing load acts on one hole or pin, so a pick on another one leaves the rest of the first behind. */
+function startsAnotherBearingLoad(state: WorkspaceState, face: DisplayFace): boolean {
+  const study = studyOf(state);
+  if (!study || state.navigation.activeStep !== "loads" || !LOAD_DEFINITIONS[state.drafts.loadType].acrossCylinder) return false;
+  const chosenIds = workingSelectionFaceIds(state.selection, faceSelectionLookup(study));
+  return isApartFromCylinder((state.document.displayModel?.faces ?? []).filter(({ id }) => chosenIds.includes(id)), face);
 }
 
 function withConnectionPair(state: WorkspaceState, pair: ConnectionPair): WorkspaceState {

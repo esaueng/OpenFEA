@@ -45,6 +45,24 @@ describe("picking a face", () => {
     expect(selected().loadPoint).toEqual(face("face-load-top").center);
   });
 
+  test("on another hole leaves the rest of the first behind while a bearing load is placed", async () => {
+    const { store, selection, select, face } = await workspace("loads");
+    const half = (x: number, side: 1 | -1) => ({ surfaceType: "curved" as const, surfaceAxis: [0, 1, 0] as [number, number, number], surfaceRadius: 0.5, surfaceLength: 1, interiorSurface: true, center: [x + side / Math.PI, 0, 0] as [number, number, number], normal: [-side * 2 / Math.PI, 0, 0] as [number, number, number] });
+    const halves: Record<string, ReturnType<typeof half>> = { "face-web-front": half(0, 1), "face-load-top": half(0, -1), "face-base-left": half(5, 1) };
+    store.update((state) => patchSlice(state, "document", { displayModel: { ...state.document.displayModel!, faces: state.document.displayModel!.faces.map((item) => ({ ...item, ...halves[item.id] })) } }));
+    const pickedAfterWholeHole = (loadType: "bearing_load" | "force", next: string) => {
+      store.update((state) => patchSlice(state, "drafts", { loadType }));
+      selection.pickFace(face("face-web-front"));
+      if (select.workingFaceIds(store.getState()).length === 1) selection.pickFace(face("face-load-top"), undefined, undefined, { intent: "toggle" });
+      selection.pickFace(face(next));
+      return select.workingFaceIds(store.getState());
+    };
+    expect(pickedAfterWholeHole("bearing_load", "face-base-left")).toEqual(["face-base-left"]);
+    expect(pickedAfterWholeHole("bearing_load", "face-web-front")).toEqual(["face-web-front", "face-load-top"]);
+    // Another load may act on faces anywhere on the part.
+    expect(pickedAfterWholeHole("force", "face-base-left")).toEqual(["face-base-left", "face-load-top"]);
+  });
+
   test("a face the model did not list yet is kept with it", async () => {
     const { store, selection, face } = await workspace();
     selection.pickFace({ ...face("face-load-top"), id: "face-new", label: "New" });
