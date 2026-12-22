@@ -10,6 +10,8 @@ export type BarOptions = {
   youngModulus?: number;
   poissonRatio?: number;
   density?: number;
+  /** Moves the corner nodes, for graded or bent meshes. Midside nodes stay halfway between them. */
+  place?: (x: number, y: number, z: number) => [number, number, number];
 };
 
 /**
@@ -35,6 +37,11 @@ export function barModel(options: BarOptions): OpenFEAModelJson {
         ];
         for (const tet of KUHN_TETS) elements.push(tet.map((corner) => corners[corner]));
       }
+    }
+  }
+  if (options.place) {
+    for (let index = 0; index < coordinates.length; index += 3) {
+      coordinates.splice(index, 3, ...options.place(coordinates[index], coordinates[index + 1], coordinates[index + 2]));
     }
   }
   const order = options.order ?? "Tet10";
@@ -73,4 +80,32 @@ export function barModel(options: BarOptions): OpenFEAModelJson {
     boundaryConditions: [{ name: "clamp", type: "fixed", nodeSet: "leftNodes", components: ["x", "y", "z"] }],
     steps: [{ name: "reference", type: "modal", boundaryConditions: ["clamp"], modeCount: 1 }]
   };
+}
+
+/** Puts parts into one model. Names get the part's prefix; positions its offset. */
+export function assembly(parts: Array<{ prefix: string; offset: [number, number, number]; model: OpenFEAModelJson }>): OpenFEAModelJson {
+  const [{ model: first }] = parts;
+  const whole: OpenFEAModelJson = {
+    ...first, nodes: { coordinates: [] }, materials: [], elementBlocks: [], nodeSets: [], elementSets: [], boundaryConditions: [], loads: [], surfaceFacets: [], surfaceSets: []
+  };
+  let elements = 0;
+  for (const { prefix, offset, model } of parts) {
+    const nodes = whole.nodes.coordinates.length / 3;
+    const facets = whole.surfaceFacets!.length;
+    const facetId = new Map(model.surfaceFacets!.map((facet, index) => [facet.id, facets + index]));
+    whole.nodes.coordinates.push(...model.nodes.coordinates.map((value, index) => value + offset[index % 3]));
+    whole.materials.push(...model.materials.map((material) => ({ ...material, name: prefix + material.name })));
+    whole.elementBlocks.push(...model.elementBlocks.map((block) => ({
+      ...block, name: prefix + block.name, material: prefix + block.material, connectivity: block.connectivity.map((node) => node + nodes)
+    })));
+    whole.surfaceFacets!.push(...model.surfaceFacets!.map((facet) => ({
+      id: facetId.get(facet.id)!, element: facet.element + elements, elementFace: facet.elementFace, nodes: facet.nodes.map((node) => node + nodes)
+    })));
+    whole.surfaceSets!.push(...model.surfaceSets!.map((set) => ({ name: prefix + set.name, facets: set.facets.map((id) => facetId.get(id)!) })));
+    whole.nodeSets.push(...model.nodeSets.map((set) => ({ name: prefix + set.name, nodes: set.nodes.map((node) => node + nodes) })));
+    elements += model.elementBlocks.reduce((sum, block) => sum + block.connectivity.length / (block.type === "Tet4" ? 4 : 10), 0);
+  }
+  whole.elementSets = [{ name: "all", elements: Array.from({ length: elements }, (_, index) => index) }];
+  whole.steps = [];
+  return whole;
 }

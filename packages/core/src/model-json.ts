@@ -120,6 +120,13 @@ export type MeshConnectionJson = {
   penaltyScale?: number;
   formulation?: "frictionless";
   kinematics?: "small_sliding";
+  /**
+   * Contact only: the surfaces may come apart, close gaps and slide. Without
+   * it a contact holds in both directions, which keeps the model linear.
+   */
+  separation?: boolean;
+  /** Coulomb coefficient of a separable contact. */
+  frictionCoefficient?: number;
 };
 
 export type PhysicalGroupJson = {

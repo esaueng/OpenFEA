@@ -1,0 +1,323 @@
+import type { NormalizedOpenFEAModel } from "@openfea/core";
+import { facetIndex, trianglesNear, type Bounds, type Triangle } from "./facet-index";
+
+type Vec3 = [number, number, number];
+
+export type ContactPair = {
+  /** Surface sets that may touch. Each must face the other. */
+  source: string;
+  target: string;
+  /** Coulomb coefficient; 0 or omitted means frictionless. */
+  friction?: number;
+  /** Points farther apart than this never touch. Defaults to a tenth of the model's diagonal. */
+  searchDistance?: number;
+  /** Gaps and overlaps up to this size count as touching. Defaults to 0.01% of the facet size, which only absorbs rounding. */
+  adjustDistance?: number;
+};
+
+/**
+ * Contact constraints, one per corner node of the source surface. Pressure is
+ * linear between those nodes, and each node sees the gap and the relative
+ * displacement averaged over its surroundings (mortar method). Enforcing
+ * contact at single points instead makes the pressure oscillate.
+ *
+ * The averaged relative displacement of a constraint is Σ weights·u over its
+ * `nodes`, positive on the source and negative on the target.
+ */
+export type ContactPoints = {
+  count: number;
+  pair: Int32Array;
+  /** Source node that carries the constraint's pressure. */
+  owner: Int32Array;
+  nodes: Int32Array[];
+  weights: Float64Array[];
+  /** Unit normal out of the target surface. */
+  normal: Float64Array;
+  /** Share of the surface that belongs to the constraint. */
+  area: Float64Array;
+  gap: Float64Array;
+  facetSize: Float64Array;
+  /** Corner nodes of the target surface with the constraints whose pressure they see, and how much of it. */
+  targetPressure: Array<{ node: number; point: number; share: number }>;
+  /** Midside nodes of both surfaces with the corners they lie between. */
+  midsides: Array<{ node: number; ends: [number, number] }>;
+  /** Largest gap or overlap that was treated as touching, per pair. */
+  largestAdjustment: Float64Array;
+  /** Corner nodes of the source surfaces that face nothing. */
+  uncoveredNodes: number;
+};
+
+type Constraint = { pair: number; owner: number; area: number; gap: number; size: number; normal: Vec3; weights: Map<number, number> };
+
+type Facet = Triangle & { nodes: number[]; normal: Vec3; size: number };
+
+const LINEAR_RULE = symmetricPoints(1 / 6, 1 / 3);
+const QUADRATIC_RULE = [
+  ...symmetricPoints(0.445948490915965, 0.223381589678011),
+  ...symmetricPoints(0.091576213509771, 0.109951743655322)
+];
+
+export function findContactPoints(model: NormalizedOpenFEAModel, pairs: ContactPair[]):
+  | { ok: true; points: ContactPoints }
+  | { ok: false; error: { code: string; message: string } } {
+  const surfaceSets = new Map(model.surfaceSets.map((surface) => [surface.name, surface]));
+  const facetsById = new Map(model.surfaceFacets.map((facet) => [facet.id, facet]));
+  const coordinates = model.nodes.coordinates;
+  const diagonal = modelDiagonal(coordinates);
+  const constraints: Constraint[] = [];
+  const targetShares: Array<Map<number, Map<number, number>>> = [];
+  const midsides = new Map<number, [number, number]>();
+  const largestAdjustment = new Float64Array(pairs.length);
+  let uncoveredNodes = 0;
+
+  const readFacets = (name: string): Facet[] => Array.from(surfaceSets.get(name)?.facets ?? [], (id) => {
+    const facet = facetsById.get(id)!;
+    const nodes = Array.from(facet.nodes);
+    const [a, b, c] = nodes.map((node) => pointAt(coordinates, node));
+    const scaled = cross(subtract(b, a), subtract(c, a));
+    if (facet.normal && dot(facet.normal, scaled) < 0) {
+      // Wound inward: swap two corners, and the midsides next to the third.
+      const [n0, n1, n2, n01, n12, n20] = nodes;
+      nodes.splice(0, nodes.length, ...(nodes.length === 6 ? [n0, n2, n1, n20, n12, n01] : [n0, n2, n1]));
+      return { nodes, a, b: c, c: b, normal: unit(scale(scaled, -1)), size: Math.sqrt(norm(scaled) / 2) };
+    }
+    return { nodes, a, b, c, normal: unit(scaled), size: Math.sqrt(norm(scaled) / 2) };
+  });
+
+  for (const [pairIndex, definition] of pairs.entries()) {
+    let source = readFacets(definition.source);
+    let target = readFacets(definition.target);
+    if (!source.length || !target.length) {
+      return failure("missing-contact-surface", `${definition.source} to ${definition.target}: a surface is missing or empty.`);
+    }
+    // The finer surface integrates the pressure; a coarse one would let the
+    // finer mesh pass through between its points.
+    if (meanSize(source) > meanSize(target)) [source, target] = [target, source];
+    const spatial = facetIndex(target);
+    const search = definition.searchDistance ?? diagonal / 10;
+    const before = constraints.length;
+    const constraintOf = new Map<number, number>();
+    const shares = new Map<number, Map<number, number>>();
+    targetShares.push(shares);
+    for (const { nodes } of [...source, ...target]) {
+      for (let side = 3; side < nodes.length; side += 1) midsides.set(nodes[side], [nodes[side - 3], nodes[(side - 2) % 3]]);
+    }
+    for (const facet of source) {
+      const rule = facet.nodes.length === 6 ? QUADRATIC_RULE : LINEAR_RULE;
+      for (const candidate of trianglesNear(spatial, boundsOf(facet), search)) {
+        const partner = target[candidate];
+        if (dot(facet.normal, partner.normal) > -0.2) continue;
+        for (const { barycentric, weight } of overlapPoints(facet, partner, rule)) {
+          const own = surfacePoint(coordinates, facet.nodes, barycentric);
+          const facing = projectOnto(coordinates, partner.nodes, own.position);
+          if (!facing) continue;
+          const separation = subtract(own.position, facing.position);
+          const gap = dot(separation, facing.normal);
+          const sideways = norm(subtract(separation, scale(facing.normal, gap)));
+          // The nearest point lies on the rim: this point has nothing to touch.
+          if (sideways > 0.02 * facet.size || Math.abs(gap) > search) continue;
+          const pointArea = own.area * weight;
+          const targetShare = clampBarycentric(facing.barycentric);
+          for (let corner = 0; corner < 3; corner += 1) {
+            const owner = facet.nodes[corner];
+            const share = pointArea * barycentric[corner];
+            let index = constraintOf.get(owner);
+            if (index === undefined) {
+              constraintOf.set(owner, (index = constraints.length));
+              constraints.push({ pair: pairIndex, owner, area: 0, gap: 0, size: 0, normal: [0, 0, 0], weights: new Map() });
+            }
+            const constraint = constraints[index];
+            constraint.area += share;
+            constraint.gap += share * gap;
+            constraint.size += share * facet.size;
+            for (let axis = 0; axis < 3; axis += 1) constraint.normal[axis] += share * facing.normal[axis];
+            facet.nodes.forEach((node, local) => addTo(constraint.weights, node, share * own.shape[local]));
+            partner.nodes.forEach((node, local) => addTo(constraint.weights, node, -share * facing.shape[local]));
+            for (let targetCorner = 0; targetCorner < 3; targetCorner += 1) {
+              const node = partner.nodes[targetCorner];
+              let seen = shares.get(node);
+              if (!seen) shares.set(node, (seen = new Map()));
+              addTo(seen, index, share * targetShare[targetCorner]);
+            }
+          }
+        }
+      }
+    }
+    uncoveredNodes += new Set(source.flatMap(({ nodes }) => nodes.slice(0, 3))).size - (constraints.length - before);
+    if (constraints.length === before) {
+      return failure("contact-surfaces-apart", `${definition.source} and ${definition.target} do not face each other within ${search.toPrecision(3)} solver units.`);
+    }
+  }
+  // A sliver at the rim holds too little of the surface to average over.
+  for (const constraint of constraints) {
+    const adjust = pairs[constraint.pair].adjustDistance ?? (1e-4 * constraint.size) / constraint.area;
+    const gap = Math.abs(constraint.gap / constraint.area);
+    if (gap === 0 || gap > adjust) continue;
+    largestAdjustment[constraint.pair] = Math.max(largestAdjustment[constraint.pair], gap);
+    constraint.gap = 0;
+  }
+  const largestArea = constraints.reduce((largest, constraint) => Math.max(largest, constraint.area), 0);
+  const kept = constraints.map((constraint) => constraint.area > 1e-6 * largestArea);
+  const keptIndex = Int32Array.from(kept);
+  for (let index = 0, next = 0; index < kept.length; index += 1) keptIndex[index] = kept[index] ? next++ : -1;
+  const used = constraints.filter((_, index) => kept[index]);
+  return {
+    ok: true,
+    points: {
+      count: used.length,
+      pair: Int32Array.from(used, (constraint) => constraint.pair),
+      owner: Int32Array.from(used, (constraint) => constraint.owner),
+      nodes: used.map((constraint) => Int32Array.from(constraint.weights.keys())),
+      weights: used.map((constraint) => Float64Array.from(constraint.weights.values(), (weight) => weight / constraint.area)),
+      normal: Float64Array.from(used.flatMap((constraint) => unit(constraint.normal))),
+      area: Float64Array.from(used, (constraint) => constraint.area),
+      gap: Float64Array.from(used, (constraint) => constraint.gap / constraint.area),
+      facetSize: Float64Array.from(used, (constraint) => constraint.size / constraint.area),
+      targetPressure: targetShares.flatMap((shares) => [...shares].flatMap(([node, seen]) => {
+        const total = [...seen.values()].reduce((sum, share) => sum + share, 0);
+        return [...seen].flatMap(([index, share]) => (keptIndex[index] >= 0 && total > 0 ? [{ node, point: keptIndex[index], share: share / total }] : []));
+      })),
+      midsides: [...midsides].map(([node, ends]) => ({ node, ends })),
+      largestAdjustment,
+      uncoveredNodes
+    }
+  };
+}
+
+function addTo<Key>(sums: Map<Key, number>, key: Key, value: number): void {
+  sums.set(key, (sums.get(key) ?? 0) + value);
+}
+
+export function modelDiagonal(coordinates: ArrayLike<number>): number {
+  const low = [Infinity, Infinity, Infinity];
+  const high = [-Infinity, -Infinity, -Infinity];
+  for (let index = 0; index < coordinates.length; index += 1) {
+    low[index % 3] = Math.min(low[index % 3], coordinates[index]);
+    high[index % 3] = Math.max(high[index % 3], coordinates[index]);
+  }
+  return Math.hypot(high[0] - low[0], high[1] - low[1], high[2] - low[2]);
+}
+
+type SurfacePoint = { position: Vec3; normal: Vec3; area: number; shape: number[]; barycentric: Vec3 };
+
+function surfacePoint(coordinates: ArrayLike<number>, nodes: number[], barycentric: Vec3): SurfacePoint {
+  const { shape, dXi, dEta } = facetShape(nodes.length, barycentric);
+  const position = combine(coordinates, nodes, shape);
+  const scaled = cross(combine(coordinates, nodes, dXi), combine(coordinates, nodes, dEta));
+  return { position, normal: unit(scaled), area: norm(scaled) / 2, shape, barycentric };
+}
+
+/**
+ * Integration points on the part of a source facet that a target facet covers,
+ * seen along the source normal. Integrating overlap by overlap keeps the forces
+ * on both surfaces exact when their meshes do not match.
+ */
+function overlapPoints(facet: Facet, partner: Facet, rule: Array<{ barycentric: Vec3; weight: number }>): Array<{ barycentric: Vec3; weight: number }> {
+  const edgeB = subtract(facet.b, facet.a);
+  const edgeC = subtract(facet.c, facet.a);
+  const scaled = cross(edgeB, edgeC);
+  const twiceArea = norm(scaled);
+  const onFacet = (point: Vec3): Vec3 => {
+    const offset = subtract(point, facet.a);
+    const b = dot(cross(offset, edgeC), facet.normal) / twiceArea;
+    const c = dot(cross(edgeB, offset), facet.normal) / twiceArea;
+    return [1 - b - c, b, c];
+  };
+  let polygon = [partner.a, partner.b, partner.c].map(onFacet);
+  for (let corner = 0; corner < 3 && polygon.length > 0; corner += 1) {
+    polygon = polygon.flatMap((point, index) => {
+      const next = polygon[(index + 1) % polygon.length];
+      const kept = point[corner] >= 0 ? [point] : [];
+      if ((point[corner] >= 0) === (next[corner] >= 0)) return kept;
+      const share = point[corner] / (point[corner] - next[corner]);
+      return [...kept, point.map((value, axis) => value + share * (next[axis] - value)) as Vec3];
+    });
+  }
+  const points: Array<{ barycentric: Vec3; weight: number }> = [];
+  for (let index = 1; index + 1 < polygon.length; index += 1) {
+    const [p, q, r] = [polygon[0], polygon[index], polygon[index + 1]];
+    // Barycentric coordinates b and c span a triangle of area 1/2.
+    const share = Math.abs((q[1] - p[1]) * (r[2] - p[2]) - (q[2] - p[2]) * (r[1] - p[1]));
+    if (share < 1e-9) continue;
+    for (const { barycentric: [u, v, w], weight } of rule) {
+      points.push({ barycentric: [0, 1, 2].map((axis) => u * p[axis] + v * q[axis] + w * r[axis]) as Vec3, weight: weight * share });
+    }
+  }
+  return points;
+}
+
+function boundsOf({ a, b, c }: Facet): Bounds {
+  return {
+    min: [0, 1, 2].map((axis) => Math.min(a[axis], b[axis], c[axis])) as Vec3,
+    max: [0, 1, 2].map((axis) => Math.max(a[axis], b[axis], c[axis])) as Vec3
+  };
+}
+
+/**
+ * Foot of the perpendicular on the curved facet, by Gauss-Newton. The foot may lie slightly past the edge, where a
+ * neighbouring facet continues the surface.
+ */
+function projectOnto(coordinates: ArrayLike<number>, nodes: number[], point: Vec3): SurfacePoint | undefined {
+  let [xi, eta] = [1 / 3, 1 / 3];
+  for (let iteration = 0; iteration < 12; iteration += 1) {
+    const { shape, dXi, dEta } = facetShape(nodes.length, [1 - xi - eta, xi, eta]);
+    const offset = subtract(point, combine(coordinates, nodes, shape));
+    const u = combine(coordinates, nodes, dXi);
+    const v = combine(coordinates, nodes, dEta);
+    const [uu, uv, vv, ou, ov] = [dot(u, u), dot(u, v), dot(v, v), dot(offset, u), dot(offset, v)];
+    const determinant = uu * vv - uv * uv;
+    if (!(determinant > 0)) return undefined;
+    const nextXi = Math.min(1.1, Math.max(-0.1, xi + (vv * ou - uv * ov) / determinant));
+    const nextEta = Math.min(1.1, Math.max(-0.1, eta + (uu * ov - uv * ou) / determinant));
+    const moved = Math.abs(nextXi - xi) + Math.abs(nextEta - eta);
+    [xi, eta] = [nextXi, nextEta];
+    if (moved < 1e-12) break;
+  }
+  const excess = Math.max(-xi, -eta, xi + eta - 1);
+  if (excess > 0.05) [, xi, eta] = clampBarycentric([1 - xi - eta, xi, eta]);
+  return surfacePoint(coordinates, nodes, [1 - xi - eta, xi, eta]);
+}
+
+/** Shape functions and their derivatives by the second and third barycentric coordinates. */
+function facetShape(nodeCount: number, [a, b, c]: Vec3): { shape: number[]; dXi: number[]; dEta: number[] } {
+  if (nodeCount < 6) return { shape: [a, b, c], dXi: [-1, 1, 0], dEta: [-1, 0, 1] };
+  return {
+    shape: [a * (2 * a - 1), b * (2 * b - 1), c * (2 * c - 1), 4 * a * b, 4 * b * c, 4 * c * a],
+    dXi: [1 - 4 * a, 4 * b - 1, 0, 4 * (a - b), 4 * c, -4 * c],
+    dEta: [1 - 4 * a, 0, 4 * c - 1, -4 * b, 4 * b, 4 * (a - c)]
+  };
+}
+
+function clampBarycentric(barycentric: Vec3): Vec3 {
+  const clamped = barycentric.map((value) => Math.max(0, value));
+  const sum = clamped[0] + clamped[1] + clamped[2];
+  return [clamped[0] / sum, clamped[1] / sum, clamped[2] / sum];
+}
+
+function symmetricPoints(t: number, weight: number): Array<{ barycentric: Vec3; weight: number }> {
+  const s = 1 - 2 * t;
+  return ([[s, t, t], [t, s, t], [t, t, s]] as Vec3[]).map((barycentric) => ({ barycentric, weight }));
+}
+
+function combine(coordinates: ArrayLike<number>, nodes: number[], weights: number[]): Vec3 {
+  const sum: Vec3 = [0, 0, 0];
+  for (let local = 0; local < nodes.length; local += 1) {
+    for (let axis = 0; axis < 3; axis += 1) sum[axis] += weights[local] * coordinates[nodes[local] * 3 + axis];
+  }
+  return sum;
+}
+
+function meanSize(facets: Facet[]): number {
+  return facets.reduce((sum, facet) => sum + facet.size, 0) / facets.length;
+}
+
+function pointAt(coordinates: ArrayLike<number>, node: number): Vec3 {
+  return [coordinates[node * 3], coordinates[node * 3 + 1], coordinates[node * 3 + 2]];
+}
+function subtract(a: Vec3, b: Vec3): Vec3 { return [a[0] - b[0], a[1] - b[1], a[2] - b[2]]; }
+function scale(a: Vec3, factor: number): Vec3 { return [a[0] * factor, a[1] * factor, a[2] * factor]; }
+function dot(a: Vec3, b: Vec3): number { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+function norm(a: Vec3): number { return Math.hypot(a[0], a[1], a[2]); }
+function unit(a: Vec3): Vec3 { return scale(a, 1 / (norm(a) || 1)); }
+function cross(a: Vec3, b: Vec3): Vec3 { return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]; }
+function failure(code: string, message: string): { ok: false; error: { code: string; message: string } } { return { ok: false, error: { code, message } }; }

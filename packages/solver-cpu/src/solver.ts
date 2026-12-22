@@ -14,7 +14,7 @@ import { solveDenseLinearSystem } from "./linear-solve";
 import { LinearSystem, nodesOfFreeDofs, type LinearSolveResult, type LinearSystemOptions } from "./linear-system";
 import { boundedStructuralMaxDofs, structuralDofCount, structuralDofLimitError } from "./limits";
 import { computeLinearElasticDMatrix } from "./material";
-import { assembleMeshConnectionStiffness, type ConnectionAssemblyDiagnostics } from "./connections";
+import { assembleMeshConnectionStiffness, separableContacts, type ConnectionAssemblyDiagnostics } from "./connections";
 import { assembleElasticSupportStiffness, elasticSupportForce, type ElasticSupportDiagnostics } from "./elastic-support";
 import { staticCoreResultFromSolve } from "./results";
 import { SPARSE_ALGEBRA_POLICY } from "./sparse-policy";
@@ -133,6 +133,8 @@ export function solveStaticLinearTet4Cpu(
   }
   const loads = loadAssembly.forces;
   const reportedLoadAssembly = hasAdvancedLoadPrimitives(model, step.loads) ? loadAssembly.diagnostics : undefined;
+  const refused = refuseSeparableContacts(model);
+  if (refused) return failure(refused.code, refused.message, { dofs });
   const solverMode = selectSolverMode(dofs, options, model, step.loads);
 
   if (solverMode === "dense") {
@@ -167,15 +169,27 @@ export function solveStaticLinearTet(
   });
 }
 
+/** What a linear solve does with contacts that can come apart: refuse them, hold them closed, or leave them out. */
+export type SeparableContactHandling = "refuse" | "hold" | "omit";
+
+function refuseSeparableContacts(model: NormalizedOpenFEAModel): CpuSolverError | undefined {
+  return separableContacts(model).length
+    ? { code: "nonlinear-contact", message: "This model has contacts that can come apart. Solve it with solveStaticContact." }
+    : undefined;
+}
+
 /** Assemble and reduce the shared stiffness matrix once for a family of load cases. */
 export function prepareStaticLinearTetSystem(
   input: CpuSolverInput,
   boundaryConditionNames: string[],
-  options: CpuSolverOptions = {}
+  options: CpuSolverOptions = {},
+  contacts: SeparableContactHandling = "refuse"
 ): PreparedStaticLinearTetResult {
   const modelResult = getNormalizedModel(input);
   if (!modelResult.ok) return modelResult;
   const model = modelResult.model;
+  const refused = contacts === "refuse" ? refuseSeparableContacts(model) : undefined;
+  if (refused) return preparedFailure(refused.code, refused.message);
   const dofs = structuralDofCount(model);
   const maxDofs = boundedStructuralMaxDofs(options.maxDofs);
   const limitError = structuralDofLimitError(dofs, maxDofs);
@@ -190,7 +204,7 @@ export function prepareStaticLinearTetSystem(
       freeDofs: 0
     });
   }
-  const assembled = assembleSparseStiffness(model, options.hooks, boundaryConditionNames, options.kernel);
+  const assembled = assembleSparseStiffness(model, options.hooks, boundaryConditionNames, options.kernel, contacts === "omit");
   if (!assembled.ok) return preparedFailure(assembled.error.code, assembled.error.message, { dofs });
   const reduced = reduceCsrSystem(assembled.stiffness, new Float64Array(dofs), free, constraints.values);
   return {
@@ -448,7 +462,8 @@ export function assembleSparseStiffness(
   model: NormalizedOpenFEAModel,
   hooks?: SolverHooks,
   boundaryConditionNames?: readonly string[],
-  kernel?: Kernel
+  kernel?: Kernel,
+  omitSeparableContacts = false
 ):
   | { ok: true; stiffness: CsrMatrix; connections?: ConnectionAssemblyDiagnostics; elasticSupport?: AssembledElasticSupport }
   | { ok: false; error: CpuSolverError } {
@@ -464,7 +479,7 @@ export function assembleSparseStiffness(
   let stiffness = elements.stiffness;
 
   const builder = createSparseMatrixBuilder(dofs, dofs, connectionTripletCapacity(model));
-  const connections = assembleMeshConnectionStiffness(builder, model);
+  const connections = assembleMeshConnectionStiffness(builder, model, omitSeparableContacts);
   if (!connections.ok) return connections;
   if (builder.entryCount > 0) stiffness = addCsrMatrices(stiffness, toCsrMatrix(builder));
   if (elasticSupport) stiffness = addCsrMatrices(stiffness, elasticSupport.matrix);
@@ -726,6 +741,25 @@ function resolvePreconditioner(options: CpuSolverOptions): "none" | "jacobi" | "
   return options.preconditioner === "none" || options.preconditioner === "jacobi" || options.preconditioner === "ssor"
     ? options.preconditioner
     : "ssor";
+}
+
+/** Reactions, stresses and diagnostics of a known displacement on a prepared system. */
+export function finishStaticSolve(
+  prepared: PreparedStaticLinearTetSystem,
+  loads: Float64Array,
+  displacement: Float64Array,
+  diagnostics: Parameters<typeof finishSolve>[6]
+): StaticLinearTet4CpuSolveResult {
+  return finishSolve(
+    prepared.model,
+    loads,
+    prepared.constraints,
+    prepared.free,
+    Float64Array.from(prepared.free, (dof) => displacement[dof]),
+    (full) => csrMatVec(prepared.stiffness, full),
+    diagnostics,
+    prepared.supportStiffness
+  );
 }
 
 function finishSolve(

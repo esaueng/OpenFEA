@@ -979,6 +979,15 @@ function validateMeshConnections(meshConnections: unknown, surfaceSetNames: Set<
       errors.push(issue("invalid-mesh-connection-penalty", "Mesh connection penaltyScale must be positive.", `${path}.penaltyScale`));
     }
     if (connection.formulation !== undefined && connection.formulation !== "frictionless") errors.push(issue("invalid-contact-formulation", "Only frictionless contact is supported.", `${path}.formulation`));
+    if (connection.separation !== undefined && typeof connection.separation !== "boolean") errors.push(issue("invalid-contact-separation", "Contact separation must be true or false.", `${path}.separation`));
+    if (connection.separation === true && connection.type !== "contact") errors.push(issue("invalid-contact-separation", "Only a contact can separate.", `${path}.separation`));
+    if (connection.frictionCoefficient !== undefined) {
+      if (!isFiniteNumber(connection.frictionCoefficient) || connection.frictionCoefficient < 0) {
+        errors.push(issue("invalid-friction-coefficient", "The friction coefficient must be zero or positive.", `${path}.frictionCoefficient`));
+      } else if (connection.frictionCoefficient > 0 && connection.separation !== true) {
+        errors.push(issue("invalid-friction-coefficient", "Friction needs a contact that can separate.", `${path}.frictionCoefficient`));
+      }
+    }
     if (connection.kinematics !== undefined && connection.kinematics !== "small_sliding") errors.push(issue("invalid-contact-kinematics", "Only small_sliding contact is supported.", `${path}.kinematics`));
   });
 }

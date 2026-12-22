@@ -54,7 +54,7 @@ export function solveLinearBuckling(input: CpuSolverInput, request: BucklingRequ
   const { model } = normalized;
   // Without a factorization there is no eigensolver.
   const solving: CpuSolverOptions = { ...options, linearSolver: "direct" };
-  const prepared = prepareStaticLinearTetSystem(model, request.boundaryConditions, solving);
+  const prepared = prepareStaticLinearTetSystem(model, request.boundaryConditions, solving, "hold");
   if (!prepared.ok) return prepared;
   const { system } = prepared;
   try {

@@ -38,7 +38,7 @@ export type PreparedStructuralSystem = {
     connectionCount: number;
     equationCount: number;
     unmatchedSourceNodes: number;
-    formulation: "node-to-surface-penalty-mpc";
+    formulation: "mortar-penalty";
     kinematics: "small_sliding";
   };
   free: Int32Array;

@@ -72,7 +72,8 @@ dependency. See [cloud-retirement.md](../cloud-retirement.md).
 - Surface force, pressure, traction, body-force density, remote force, and
   bonded-linear equivalent bolt preload.
 - Tied and initially closed frictionless small-sliding assembly connections
-  through node-to-surface penalty MPCs.
+  through a mortar penalty method. Contacts that can
+  separate use an augmented Lagrangian in `contact.ts`.
 - Browser-local WebAssembly meshing for supported CAD, uploaded mesh, and
   procedural geometry inputs.
 
