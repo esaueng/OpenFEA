@@ -116,6 +116,8 @@ pointed out.
 
 Pick a material from the library. A 3D-printing material also has print
 settings; layer orientation changes the effective properties the solver uses.
+The material shown before you pick one is a suggestion: it is assigned by
+**Apply material & process** or by choosing it in the library.
 
 - **Duplicate & edit** makes a material for this project only. Ultimate
   strength, thermal conductivity and thermal expansion are optional: leave a

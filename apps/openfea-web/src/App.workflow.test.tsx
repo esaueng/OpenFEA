@@ -65,6 +65,15 @@ function choose(name: string, action: string) {
   fireEvent.contextMenu(item(name));
   fireEvent.click(within(screen.getByRole("menu")).getByRole("menuitem", { name: new RegExp(`^${action}`) }));
 }
+function addStudy(name: RegExp, { copy = true } = {}) {
+  fireEvent.click(screen.getByRole("button", { name: "New study" }));
+  const dialog = within(screen.getByRole("dialog", { name: "New study" }));
+  fireEvent.click(dialog.getByRole("radio", { name }));
+  if (!copy) fireEvent.click(dialog.getByRole("checkbox", { name: /^Copy the setup/ }));
+  fireEvent.click(dialog.getByRole("button", { name: "Add study" }));
+  expect(screen.queryByRole("dialog", { name: "New study" })).toBeNull();
+}
+
 const runButton = () => within(screen.getByRole("banner")).getByRole<HTMLButtonElement>("button", { name: "Run simulation" });
 const face = (id: string): DisplayFace => sample.displayModel.faces.find((item) => item.id === id)!;
 const statusBar = () => document.querySelector("footer")!.textContent;
@@ -486,15 +495,31 @@ describe("an edit that is still open in its form", () => {
     await finishRun();
   });
 
+  const preview = (name: RegExp) => {
+    goTo("Material");
+    fireEvent.click(screen.getByRole("button", { name: /^Change base material/ }));
+    const library = within(screen.getByRole("dialog", { name: "Material library" }));
+    fireEvent.click(library.getByRole("button", { name }));
+    fireEvent.click(library.getByRole("button", { name: "Select material" }));
+  };
+
+  test("a material nobody chose is not assigned by leaving Material", async () => {
+    // Aluminum 6061 is what the panel shows first, and Next used to assign it.
+    await openSample();
+    addStudy(/^Modal/, { copy: false });
+    for (const leave of [next, () => goTo("Mesh")]) {
+      goTo("Material");
+      leave();
+      expect(item("Material").getAttribute("aria-label")).toContain("Choose a material");
+    }
+    // The same material counts once it is chosen, and the outline keeps the choice as Next does.
+    preview(/^Aluminum 6061/);
+    goTo("Mesh");
+    expect(item("Material").textContent).toContain("Aluminum 6061");
+  });
+
   test("a material that was only previewed is stored by Next and by Run", async () => {
     await openSample();
-    const preview = (name: RegExp) => {
-      goTo("Material");
-      fireEvent.click(screen.getByRole("button", { name: /^Change base material/ }));
-      const library = within(screen.getByRole("dialog", { name: "Material library" }));
-      fireEvent.click(library.getByRole("button", { name }));
-      fireEvent.click(library.getByRole("button", { name: "Select material" }));
-    };
     preview(/^Steel/);
     expect(item("Material").textContent).toContain("Aluminum 6061");
     next();
@@ -871,15 +896,6 @@ describe("results after an edit", () => {
 });
 
 describe("studies", () => {
-  function addStudy(name: RegExp, { copy = true } = {}) {
-    fireEvent.click(screen.getByRole("button", { name: "New study" }));
-    const dialog = within(screen.getByRole("dialog", { name: "New study" }));
-    fireEvent.click(dialog.getByRole("radio", { name }));
-    if (!copy) fireEvent.click(dialog.getByRole("checkbox", { name: /^Copy the setup/ }));
-    fireEvent.click(dialog.getByRole("button", { name: "Add study" }));
-    expect(screen.queryByRole("dialog", { name: "New study" })).toBeNull();
-  }
-
   test("another analysis is another study, and the first keeps its setup and results", async () => {
     await solveSample();
     addStudy(/^Steady-State Thermal/);

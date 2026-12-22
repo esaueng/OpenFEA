@@ -1,6 +1,6 @@
 /* Step panel extracted from RightPanel.tsx: file move only, no behavior change.
    Shared contracts live in ./RightPanelProps; panels never import each other. */
-import { useEffect, useMemo, useState } from "react";
+import { useContext, useEffect, useMemo, useState } from "react";
 
 import { AlertTriangle, Atom, Check, ChevronRight, Factory, Layers3, Wrench } from "lucide-react";
 
@@ -14,7 +14,7 @@ import { MaterialLibraryModal } from "../SimulationWorkflow";
 import { handleRadioGroupKeyDown, radioTabIndex } from "../radioGroupKeyboard";
 
 import type { RightPanelProps } from "./RightPanelProps";
-import { useOpenEdit } from "./useOpenEdit";
+import { OpenEditsContext, useOpenEdit } from "./useOpenEdit";
 import { Panel } from "./PanelChrome";
 import { EMPTY_PARAMETERS } from "./RightPanelProps";
 import { Callout, HelpLabel, Info, SectionTitle, materialForId } from "./PanelChrome";
@@ -35,9 +35,11 @@ export function MaterialPanel({ project, displayModel, study, onAssignMaterial, 
   const multiBody = modelBodies.length > 1;
   const [activeBodyId, setActiveBodyId] = useState<string | undefined>(undefined);
   const [hoveredBodyId, setHoveredBodyId] = useState<string | null>(null);
+  const edits = useContext(OpenEditsContext);
+  // What was chosen for one body is stored before the panel shows another.
   useEffect(() => {
-    if (selectedBodyId && modelBodies.some((body) => body.id === selectedBodyId)) setActiveBodyId(selectedBodyId);
-  }, [modelBodies, selectedBodyId]);
+    if (selectedBodyId && modelBodies.some((body) => body.id === selectedBodyId) && edits?.commit() !== false) setActiveBodyId(selectedBodyId);
+  }, [edits, modelBodies, selectedBodyId]);
   const activeBody = multiBody ? modelBodies.find((body) => body.id === activeBodyId) ?? modelBodies[0] : undefined;
   const currentAssignment = activeBody ? materialAssignmentForBody(study.materialAssignments, activeBody.id) : study.materialAssignments[0];
   const inheritsModelMaterial = Boolean(activeBody && currentAssignment && !currentAssignment.bodyId);
@@ -57,6 +59,8 @@ export function MaterialPanel({ project, displayModel, study, onAssignMaterial, 
   const [manufacturingParameters, setManufacturingParameters] = useState<ManufacturingParameters>(() =>
     normalizeManufacturingParameters(initialMaterial, currentParameters)
   );
+  // What the panel shows before a choice is only a suggestion.
+  const [chosen, setChosen] = useState(false);
   const [showLibrary, setShowLibrary] = useState(false);
   useOpenEdit(showLibrary ? {} : null);
   const [compatibilityNote, setCompatibilityNote] = useState<string | null>(null);
@@ -66,7 +70,8 @@ export function MaterialPanel({ project, displayModel, study, onAssignMaterial, 
     setSelectedMaterialId(material.id);
     setManufacturingParameters(normalizeManufacturingParameters(material, currentParameters));
     setCompatibilityNote(null);
-  }, [current, currentParameters, defaultMaterial, materials]);
+    setChosen(false);
+  }, [activeBody?.id, current, currentParameters, defaultMaterial, materials]);
 
   const selectedMaterial = materialForId(selectedMaterialId, materials) ?? defaultMaterial;
   const resolvedAssignedMaterial = materialForId(current, materials);
@@ -109,9 +114,8 @@ export function MaterialPanel({ project, displayModel, study, onAssignMaterial, 
         ? `Not applied yet · assigned material “${currentAssignment.materialId}” is unknown`
         : "Not applied yet · no material assigned";
 
-  // Leaving without Apply used to be silent and only surfaced at Run as
-  // "Material assigned" (2026-09 review F3).
-  useOpenEdit(selectionMatchesAssignment ? null : { commit: () => onAssignMaterial(selectedMaterialId, pendingParameters, assignTarget) });
+  // A choice is kept without Apply, but nothing is assigned that nobody chose.
+  useOpenEdit(selectionMatchesAssignment || !chosen ? null : { commit: () => onAssignMaterial(selectedMaterialId, pendingParameters, assignTarget) });
 
   useEffect(() => {
     onPreviewPrintLayerOrientation?.(processUsesBuildDirection ? manufacturingParameters.layerOrientation ?? "z" : null);
@@ -127,6 +131,7 @@ export function MaterialPanel({ project, displayModel, study, onAssignMaterial, 
     const nextParameters = canKeepProcess
       ? normalizeManufacturingParameters(material, { ...manufacturingParameters, manufacturingProcessId: nextProcessId })
       : defaultManufacturingParametersFor(material, nextProcessId);
+    setChosen(true);
     setSelectedMaterialId(materialId);
     setManufacturingParameters(nextParameters);
     if (previousProcessId && !canKeepProcess) {
@@ -138,25 +143,32 @@ export function MaterialPanel({ project, displayModel, study, onAssignMaterial, 
     }
   }
 
+  function openBody(bodyId: string): boolean {
+    if (bodyId !== activeBody?.id && edits?.commit() === false) return false;
+    setActiveBodyId(bodyId);
+    return true;
+  }
+
   function handleBodyMaterialPick(bodyId: string, materialId: string) {
     const material = materialForId(materialId, materials);
-    if (!material) return;
+    if (!material || !openBody(bodyId)) return;
     const existing = study.materialAssignments.find((assignment) => assignment.bodyId === bodyId);
     const previousProcessId = existing?.materialId === materialId ? undefined : normalizeManufacturingParameters(material, existing?.parameters ?? {}).manufacturingProcessId;
     const processId = previousProcessId && isManufacturingProcessCompatible(material, previousProcessId) ? previousProcessId : defaultManufacturingProcessIdFor(material);
     const parameters = existing?.materialId === materialId
       ? normalizeManufacturingParameters(material, existing.parameters ?? {})
       : defaultManufacturingParametersFor(material, processId);
-    setActiveBodyId(bodyId);
     onAssignMaterial(materialId, manufacturingParametersForAssignment(material, parameters), { bodyId });
   }
 
   function handleProcessChange(processId: ManufacturingProcessId) {
+    setChosen(true);
     setManufacturingParameters(defaultManufacturingParametersFor(selectedMaterial, processId));
     setCompatibilityNote(null);
   }
 
   function updateManufacturingParameters(patch: Partial<ManufacturingParameters>) {
+    setChosen(true);
     setManufacturingParameters((previous) => normalizeManufacturingParameters(selectedMaterial, { ...previous, ...patch }));
   }
 
@@ -184,7 +196,7 @@ export function MaterialPanel({ project, displayModel, study, onAssignMaterial, 
                     type="button"
                     aria-pressed={active}
                     aria-label={`Edit ${body.label} material. Current: ${summary}`}
-                    onClick={() => setActiveBodyId(body.id)}
+                    onClick={() => openBody(body.id)}
                     onFocus={() => setHoveredBodyId(body.id)}
                     onBlur={() => setHoveredBodyId(null)}
                   >
