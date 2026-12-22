@@ -164,6 +164,7 @@ export function createExportController(runtime: WorkspaceRuntime, services: Expo
           model: buildOpenFeaCoreModelForStudy(shown.study, shown.displayModel, shown.project.customMaterials).model,
           surfaceMesh,
           fields: select.basisFields(state),
+          provenance: shown.data.summary.provenance,
           ...(isStructuralResultSummary(shown.data.summary) ? { safetyFactorBasis: select.safetyFactorBasis(state).description } : {})
         };
         const { buildSelectedResultExport, selectedResultExportFilename } = await exportTools();
@@ -216,7 +217,6 @@ export function createExportController(runtime: WorkspaceRuntime, services: Expo
       variant: data.variantRefs.find((variant) => variant.id === data.activeVariantId),
       safetyFactorBasis,
       solverMeshSummary: data.solverMeshSummary,
-      convergenceRecords: project.convergenceRecords?.filter((record) => record.studyId === study.id),
       runTiming: session.elapsedMs === null ? null : { elapsedMs: session.elapsedMs },
       unitSystem: select.unitSystem(state),
       captures,

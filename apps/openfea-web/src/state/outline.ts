@@ -7,7 +7,7 @@ import { isSampleProject } from "../modelPanelState";
 import { studyHasGeneratedMesh } from "../runReadiness";
 import { loadDisplayLabels, supportDisplayLabels } from "../supportLabels";
 import { formatDisplayNumber, type UnitSystem } from "../unitDisplay";
-import type { ResultSession, ResultSessions } from "./resultSession";
+import { resultsCameWithFile, type ResultSession, type ResultSessions } from "./resultSession";
 import { stepLabel, visibleSteps, type StepId } from "./steps";
 
 /**
@@ -85,7 +85,8 @@ function studyRow({ results, running, meshing }: OutlineInput, study: Study, sec
     if (running?.studyId === study.id) return ["busy", "Running"];
     if (meshing?.studyId === study.id) return ["busy", "Meshing"];
     if (open) return [sections.some(({ row }) => row.status === "problem") ? "problem" : "todo", `${open} to complete`];
-    if (session) return session.outdatedBy ? ["outdated", "Results outdated"] : ["done", "Results current"];
+    if (session?.outdatedBy) return ["outdated", "Results outdated"];
+    if (session) return ["done", resultsCameWithFile(session) ? "Results from file" : "Results current"];
     return ["none", "Ready to run"];
   })();
   const { label } = STUDY_TYPES[study.type];
@@ -172,7 +173,7 @@ function resultsRow({ results, running, runFailure }: OutlineInput, study: Study
   if (runFailure?.studyId === study.id) return section(study, "results", { status: "problem", note: runFailure.message }, "Run failed");
   if (!session) return section(study, "results", { status: "none" }, "None yet");
   if (session.outdatedBy) return section(study, "results", { status: "outdated", note: `Outdated: ${session.outdatedBy}` }, "Outdated");
-  return section(study, "results", { status: "done" }, "Current");
+  return section(study, "results", { status: "done" }, resultsCameWithFile(session) ? "From file" : "Current");
 }
 
 function entryRows(kind: EntryKind, study: Study, unitSystem: UnitSystem, diagnostics: readonly StudyDiagnostic[]): OutlineRow[] {

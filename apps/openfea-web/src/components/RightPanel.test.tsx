@@ -531,6 +531,7 @@ describe("RightPanel payload mass controls", () => {
         maxDisplacementUnits: "mm",
         safetyFactor: 1.8,
         reactionForce: 500,
+        loadSummary: { appliedLoadMagnitude: 500 },
         reactionForceUnits: "N",
         provenance: {
           kind: "opencae_core_fea",
@@ -1926,7 +1927,7 @@ describe("RightPanel payload mass controls", () => {
       caseId: "case-default",
       createdAt: "2026-07-14T12:00:00.000Z",
       completedAt: "2026-07-14T12:01:00.000Z",
-      setupFingerprint: convergenceSetupFingerprint(convergenceStudy, "case-default"),
+      setupFingerprint: convergenceSetupFingerprint({ project, study: convergenceStudy, caseId: "case-default", displayModel }),
       classification: "apparent_convergence" as const,
       rungs
     };
@@ -1941,7 +1942,7 @@ describe("RightPanel payload mass controls", () => {
     expect(html).not.toContain("Run it again");
 
     const edited = { ...convergenceStudy, loads: convergenceStudy.loads.map((load) => ({ ...load, parameters: { ...load.parameters, value: 20 } })) } as Study;
-    expect(renderPanel("mesh", { project: { ...project, convergenceRecords: [record] }, study: edited, onRunMeshConvergence: vi.fn() })).toContain("Run it again for the current material, supports and loads.");
+    expect(renderPanel("mesh", { project: { ...project, convergenceRecords: [record] }, study: edited, onRunMeshConvergence: vi.fn() })).toContain("Run it again for the study as it is now.");
   });
 
   test("requires a selected face before adding a face force", () => {
@@ -2528,6 +2529,12 @@ describe("run readiness, tier labels and result capture locks", () => {
     expect(html).not.toContain("Max total load");
   });
 
+  test("loads that push against each other are scaled by a factor, not by what is left of them at the supports", () => {
+    const html = renderPanel("results", { resultSummary: { ...resultSummary, maxStress: 46.2, safetyFactor: 6, reactionForce: 50, loadSummary: { appliedLoadMagnitude: 1950 }, provenance: computedProvenance } });
+    expect(html).toContain("<span>Load multiplier</span><strong>4x</strong><small>Multiply every load by this factor to reach the target.</small>");
+    expect(html).not.toContain("Max total load");
+  });
+
   test("shows a visible tier chip beside the verdict, mapped from the provenance tier", () => {
     const computed = renderPanel("results", { resultSummary: { ...resultSummary, provenance: computedProvenance } });
     expect(computed).toContain('<span class="result-tier-chip computed">Computed FEA</span>');
@@ -2540,6 +2547,12 @@ describe("run readiness, tier labels and result capture locks", () => {
     const preview = renderPanel("results", { resultSummary: { ...resultSummary, provenance: previewProvenance } });
     expect(preview).toContain('<span class="result-tier-chip approximation">Preview (coarse proxy)</span>');
     expect(preview).not.toContain("Computed FEA");
+
+    const imported = renderPanel("results", { resultSummary: { ...resultSummary, provenance: { ...computedProvenance, importedFromFile: true } } });
+    expect(imported).toContain('<span class="result-tier-chip unknown">From project file</span>');
+    expect(imported).toContain("Run the study again to confirm them.");
+    expect(imported).not.toContain("Computed FEA");
+    expect(imported).not.toMatch(/estimate, not/i);
 
     const unlabeled = renderPanel("results");
     expect(unlabeled).toContain('<span class="result-tier-chip unknown">Unverified source</span>');

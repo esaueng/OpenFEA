@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { convergenceDisplacements, CoreCloudResultProvenanceSchema, CustomMaterialSchema, DisplayModelSchema, DynamicSolverSettingsSchema, MAX_LOAD_COMBINATIONS, MAX_PROJECT_NAME_LENGTH, MaterialSchema, MeshConvergenceRecordSchema, ProjectSchema, ResultFieldSchema, ResultSummarySchema, RunEventSchema, RunVariantResultSchema, SolverBackendSchema, StudyRunSchema, classifyResultProvenance, runStatusForResultProvenance, type StructuralResultSummary } from "./index";
+import { convergenceDisplacements, CoreCloudResultProvenanceSchema, CustomMaterialSchema, DisplayModelSchema, DynamicSolverSettingsSchema, MAX_LOAD_COMBINATIONS, MAX_PROJECT_NAME_LENGTH, MaterialSchema, MeshConvergenceRecordSchema, ProjectSchema, ResultFieldSchema, ResultSummarySchema, RunEventSchema, RunVariantResultSchema, SolverBackendSchema, StudyRunSchema, classifyResultProvenance, runStatusForResultProvenance, type ResultProvenance, type StructuralResultSummary } from "./index";
 
 describe("ProjectSchema", () => {
   it("accepts the minimum local project shape", () => {
@@ -704,6 +704,18 @@ describe("ProjectSchema", () => {
       resultSource: "computed",
       units: "mm-N-s-MPa"
     })).toBe("imported_legacy");
+  });
+
+  it("gives a finite element claim from a project file its own tier and never raises a lower one", () => {
+    const computed: ResultProvenance = { kind: "opencae_core_fea", solver: "opencae-core-sparse-tet", meshSource: "actual_volume_mesh", resultSource: "computed", units: "mm-N-s-MPa" };
+    const tier = (patch: Partial<ResultProvenance>) => classifyResultProvenance({ ...computed, importedFromFile: true, ...patch });
+    expect(tier({})).toBe("imported_file");
+    expect(tier({ importedFromFile: false })).toBe("production_fea");
+    expect(tier({ kind: "local_estimate" })).toBe("local_estimate");
+    expect(tier({ meshSource: "structured_block_proxy" })).toBe("core_preview");
+    expect(tier({ solver: ["cloudflare-fea", "calculix"].join("-") })).toBe("imported_legacy");
+    // Earlier versions replaced what the file said with this record.
+    expect(tier({ kind: "local_estimate", solver: "imported-project", meshSource: "unknown", resultSource: "generated", importedFromFile: undefined })).toBe("imported_file");
   });
 
   it("accepts explicit non-production terminal run statuses", () => {

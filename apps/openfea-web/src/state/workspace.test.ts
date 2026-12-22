@@ -10,7 +10,7 @@ import { createProjectShelf, projectJournalKey } from "../lib/projectShelf";
 import { buildLocalProjectFile, type LocalProjectFile, type LocalResultBundle } from "../projectFile";
 import { createProjectStorage } from "./projectStorage";
 import { projectFileBlob } from "./projectActions";
-import { activeStudyOf, fakeSolver, legacyAutosave, logOf, sampleProject, sessionFor, staticResults, withGeneratedMesh } from "./testSupport";
+import { activeStudyOf, computedResults, fakeSolver, legacyAutosave, logOf, sampleProject, sessionFor, staticResults, withGeneratedMesh } from "./testSupport";
 import { createWorkspace, type Workspace, type WorkspaceOptions } from "./workspace";
 import { patchSlice } from "./workspaceState";
 
@@ -238,6 +238,22 @@ describe("a project file", () => {
     await workspace.persistence.flush();
     const { workspace: reloaded } = await reload();
     await vi.waitFor(() => expect(sessionFor(reloaded)?.data?.summary).toMatchObject({ maxStress: 6 }));
+  });
+
+  test("results that came with a file are not called current until a run here confirms them", async () => {
+    const { workspace } = start();
+    const studyNote = ({ store, select }: Workspace) => select.outline(store.getState()).find((row) => row.target.kind === "study")?.note;
+    const resultsRow = ({ store, select }: Workspace) => select.outline(store.getState()).find((row) => row.id === "step:results");
+    const file = buildLocalProjectFile(sample.project, sample.displayModel, undefined, computedResults("run-elsewhere", 6));
+    await workspace.projects.openFile(new File([JSON.stringify(file)], "shared.json"));
+    expect(studyNote(workspace)).toBe("Results from file");
+    expect(resultsRow(workspace)).toMatchObject({ status: "done", detail: "From file" });
+    await workspace.persistence.flush();
+    const { workspace: reloaded, solver } = await reload();
+    expect(studyNote(reloaded)).toBe("Results from file");
+    await vi.waitFor(() => expect(sessionFor(reloaded)?.data?.summary.provenance).toMatchObject({ kind: "opencae_core_fea", importedFromFile: true }));
+    await solve(reloaded, solver, 5);
+    expect(studyNote(reloaded)).toBe("Results current");
   });
 
   test("results of the old bracket shape open as outdated, from a file and from an autosave", async () => {

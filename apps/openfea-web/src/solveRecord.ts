@@ -1,4 +1,5 @@
 import { computeTetMeshQuality, type OpenFEAModelJson, type SolverSurfaceMesh } from "@openfea/core";
+import { bodyIdFromElementBlockName, bodyLabelForId, materialAssignmentForBody, resolveMaterial } from "@openfea/materials";
 import { isModeShapeResultSummary, isStructuralResultSummary, isThermalResultSummary } from "@openfea/schema";
 import type { CustomMaterial, DisplayModel, ResultField, ResultSummary, RunVariantResult, SolveRecord, Study } from "@openfea/schema";
 import { locatePeakStress, peakStressNode } from "./peakStressSite";
@@ -31,7 +32,8 @@ export function createSolveRecorder(input: SolveRecordInput): SolveRecorder {
     model: model ??= buildOpenFeaCoreModelForStudy(input.study, input.displayModel, input.customMaterials).model,
     surfaceMesh: surfaceMesh as SolverSurfaceMesh | undefined,
     entries: (diagnostics ?? []).filter((entry): entry is SolverEntry => Boolean(entry) && typeof entry === "object"),
-    study: input.study
+    study: input.study,
+    customMaterials: input.customMaterials
   });
   return {
     variant: (variant, surfaceMesh, diagnostics) => stampVariant(variant, context(surfaceMesh, diagnostics)),
@@ -40,7 +42,7 @@ export function createSolveRecorder(input: SolveRecordInput): SolveRecorder {
       return {
         ...result,
         summary: stampSummary(result.summary, result.fields, shared),
-        ...(result.variants ? { variants: result.variants.map((variant) => stampVariant(variant, shared)) } : {})
+        ...(result.variants ? { variants: withEnvelopeBody(result.variants.map((variant) => stampVariant(variant, shared))) } : {})
       };
     }
   };
@@ -51,6 +53,7 @@ type RecordContext = {
   surfaceMesh?: SolverSurfaceMesh;
   entries: SolverEntry[];
   study: Study;
+  customMaterials?: readonly CustomMaterial[];
   timing?: { solvedAt: string; solveMs: number };
 };
 
@@ -61,6 +64,7 @@ function stampVariant(variant: RunVariantResult, context: RecordContext): RunVar
 function stampSummary(summary: ResultSummary, fields: readonly ResultField[], context: RecordContext): ResultSummary {
   const { entries, timing } = context;
   const stress = isStructuralResultSummary(summary) ? stressRecord(summary, fields, context) : undefined;
+  const body = governingBody(fields, context);
   const fundamentalFrequencyHz = firstPositive(entries.map((entry) => numberAt(entry.rayleighCalibration, "fundamentalFrequencyHz")));
   const solveRecord: SolveRecord = {
     version: 1,
@@ -68,6 +72,7 @@ function stampSummary(summary: ResultSummary, fields: readonly ResultField[], co
     mesh: meshRecord(context, summary),
     equations: equationRecord(summary, entries),
     ...(stress ? { stress } : {}),
+    ...(body ? { governingBody: body } : {}),
     ...(fundamentalFrequencyHz !== undefined ? { fundamentalFrequencyHz } : {})
   };
   return { ...summary, solveRecord };
@@ -159,6 +164,41 @@ function stressRecord(
       ...(located.distanceToSupportMm !== undefined ? { distanceToSupportMm: located.distanceToSupportMm } : {})
     } : {})
   };
+}
+
+/**
+ * The body with the lowest safety factor of the run. Only recorded where bodies
+ * differ in strength: with one strength it is where the stress is highest.
+ */
+function governingBody(fields: readonly ResultField[], { model, study, customMaterials }: RecordContext): SolveRecord["governingBody"] {
+  const strengthOf = new Map(model.materials.map((material) => [material.name, material.yieldStrength]));
+  if (new Set(model.elementBlocks.map((block) => strengthOf.get(block.material))).size < 2) return undefined;
+  let lowest = Number.POSITIVE_INFINITY;
+  let element = -1;
+  for (const field of fields) {
+    if (field.type !== "safety_factor" || field.location !== "element") continue;
+    field.values.forEach((value, index) => {
+      if (value > 0 && value < lowest) [lowest, element] = [value, index];
+    });
+  }
+  if (element < 0) return undefined;
+  let end = 0;
+  const block = model.elementBlocks.find(({ connectivity, type }) => element < (end += connectivity.length / (type === "Tet10" ? 10 : 4)));
+  const bodyId = block && bodyIdFromElementBlockName(block.name);
+  const assignment = bodyId ? materialAssignmentForBody(study.materialAssignments, bodyId) : undefined;
+  return bodyId && assignment ? { body: bodyLabelForId(bodyId), material: resolveMaterial(assignment.materialId, customMaterials).name } : undefined;
+}
+
+/** The envelope has no element values of its own; its safety factor is the lowest of its cases. */
+function withEnvelopeBody(variants: RunVariantResult[]): RunVariantResult[] {
+  const factorOf = ({ summary }: RunVariantResult) => isStructuralResultSummary(summary) && summary.safetyFactor > 0 ? summary.safetyFactor : Number.POSITIVE_INFINITY;
+  const cases = variants.filter((variant) => variant.kind !== "envelope");
+  const governing = cases.reduce<RunVariantResult | undefined>((worst, variant) => !worst || factorOf(variant) < factorOf(worst) ? variant : worst, undefined);
+  const body = governing?.summary.solveRecord?.governingBody;
+  if (!body) return variants;
+  return variants.map((variant) => variant.kind === "envelope"
+    ? { ...variant, summary: { ...variant.summary, solveRecord: { ...variant.summary.solveRecord!, governingBody: body } } }
+    : variant);
 }
 
 /**

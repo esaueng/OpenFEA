@@ -1,4 +1,4 @@
-import { classifyResultProvenance, isPreviewResultProvenance, isStructuralResultSummary } from "@openfea/schema";
+import { IMPORTED_PROJECT_SOLVER, classifyResultProvenance, isPreviewResultProvenance, isStructuralResultSummary } from "@openfea/schema";
 import type { DisplayModel, ResultField, ResultProvenance, ResultSummary, Study } from "@openfea/schema";
 import { isComplexGeometry } from "@openfea/core-adapter";
 
@@ -31,6 +31,10 @@ export function resultTierChip(provenance: ResultProvenance | undefined): Result
   if (tier === "core_preview") return { label: "Preview (coarse proxy)", tone: "approximation", description: "Solved on a coarse block proxy of the geometry, not on a volume mesh of the real part. Use it for orientation only." };
   if (tier === "local_estimate") return { label: "Estimate, not FEA", tone: "approximation", description: "Approximate estimate, not a finite-element solve. Do not use it for design decisions." };
   if (tier === "analytical_benchmark") return { label: "Analytical benchmark", tone: "reference", description: "Closed-form reference solution used to check the solver, not a solve of this part." };
+  if (tier === "imported_file") {
+    const origin = provenance?.solver === IMPORTED_PROJECT_SOLVER ? "and how they were computed is not recorded" : "which says that the finite-element solver computed them";
+    return { label: "From project file", tone: "unknown", description: `These results came with a project file, ${origin}. Run the study again to confirm them.` };
+  }
   if (tier === "imported_legacy") return { label: "Legacy result", tone: "historical", description: "Historical result from a retired backend. Re-run to get a current result." };
   return { label: "Unverified source", tone: "unknown", description: "The result does not state how it was produced." };
 }

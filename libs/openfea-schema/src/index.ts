@@ -319,8 +319,13 @@ export const ResultProvenanceSchema = z.object({
   loadProfile: z.string().optional(),
   dynamicProfile: z.string().optional(),
   accelerationSource: z.string().optional(),
-  coreSolver: z.string().optional()
+  coreSolver: z.string().optional(),
+  /** Set when a project file is opened, whatever the file says: the rest of this record is then the file's own claim. */
+  importedFromFile: z.boolean().optional()
 });
+
+/** The solver of a result from a project file that does not say what computed it. Earlier versions wrote it for every such result. */
+export const IMPORTED_PROJECT_SOLVER = "imported-project";
 
 /** Historical validator retained only for restoring results from the retired runner. */
 export const CoreCloudResultProvenanceSchema = ResultProvenanceSchema.superRefine((provenance, context) => {
@@ -341,7 +346,7 @@ export const CoreCloudResultProvenanceSchema = ResultProvenanceSchema.superRefin
   }
 });
 
-export const ResultProvenanceTierSchema = z.enum(["production_fea", "core_preview", "local_estimate", "analytical_benchmark", "imported_legacy", "unknown"]);
+export const ResultProvenanceTierSchema = z.enum(["production_fea", "core_preview", "local_estimate", "analytical_benchmark", "imported_file", "imported_legacy", "unknown"]);
 export const StudyRunStatusSchema = z.enum(["queued", "running", "complete", "complete_preview", "complete_estimate", "complete_benchmark", "complete_legacy", "failed", "cancelled"]);
 const terminalRunResultStatuses = new Set(["complete", "complete_preview", "complete_estimate", "complete_benchmark", "complete_legacy"]);
 
@@ -860,7 +865,7 @@ export const MeshConvergenceRecordSchema = z.object({
     coordinateSpace: z.literal("solver").optional(),
     units: z.literal("mm").optional()
   }).optional(),
-  /** Digest of the material, supports and loads the ladder solved; see `convergenceSetupFingerprint` in the web app. */
+  /** Digest of everything the ladder solved but the mesh; see `convergenceSetupFingerprint` in the web app. */
   setupFingerprint: z.string().max(64).optional(),
   rungs: z.array(MeshConvergenceRungSchema).length(3),
   classification: z.enum(["apparent_convergence", "unconverged", "inconclusive"]),
@@ -1066,6 +1071,8 @@ export const SolveRecordSchema = z.object({
     peakSite: z.enum(["support_edge", "inside_corner", "elsewhere"]).optional(),
     distanceToSupportMm: z.number().nonnegative().optional()
   }).optional(),
+  /** The body with the lowest safety factor and its material, where the bodies differ in strength. */
+  governingBody: z.object({ body: z.string().max(256), material: z.string().max(256) }).optional(),
   /** First natural frequency the transient solver used to set its damping. */
   fundamentalFrequencyHz: z.number().positive().optional()
 });
@@ -1139,6 +1146,7 @@ export const StructuralResultSummarySchema = z.object({
   diagnostics: z.array(DiagnosticSchema).optional().default([]),
   loadSummary: z
     .object({
+      /** Magnitudes of the applied forces added up, in `reactionForceUnits`. Absent where something other than a force stresses the part too. */
       appliedLoadMagnitude: z.number().optional(),
       peakReactionForce: z.number().optional(),
       currentFrameReactionForce: z.number().optional(),
@@ -1235,7 +1243,7 @@ export const BucklingResultSummarySchema = z.object({
     maxStressUnits: z.string().max(MAX_RESULT_UNIT_LENGTH),
     maxDisplacement: finiteNumber,
     maxDisplacementUnits: z.string().max(MAX_RESULT_UNIT_LENGTH),
-    /** Load factor at which the peak stress reaches yield. */
+    /** Load factor at which the part first reaches yield. */
     yieldLoadFactor: finiteNumber.positive().optional()
   }),
   warning: z.string().max(2_048).optional(),
@@ -1393,6 +1401,13 @@ export type SafetyFactorBasis = z.infer<typeof SafetyFactorBasisSchema>;
 export type RunTimingEstimate = Pick<RunEvent, "elapsedMs" | "estimatedDurationMs" | "estimatedRemainingMs">;
 
 export function classifyResultProvenance(provenance: ResultProvenance | undefined): ResultProvenanceTier {
+  if (provenance?.solver === IMPORTED_PROJECT_SOLVER) return "imported_file";
+  const tier = claimedProvenanceTier(provenance);
+  // A file can claim a finite element solve; only a run here can show it.
+  return tier === "production_fea" && provenance?.importedFromFile ? "imported_file" : tier;
+}
+
+function claimedProvenanceTier(provenance: ResultProvenance | undefined): ResultProvenanceTier {
   if (!provenance) return "unknown";
   if (isLegacyResultProvenance(provenance)) return "imported_legacy";
   if (provenance.kind === "analytical_benchmark") return "analytical_benchmark";
@@ -1471,7 +1486,7 @@ const FAILURE_ASSESSMENT_WORDING: Record<SafetyFactorStrength, { limit: string; 
  * the study's basis after re-basing the summary. It defaults to yield.
  */
 export function assessResultFailure(
-  summary: Pick<StructuralResultSummary, "safetyFactor" | "maxStress" | "maxStressUnits">,
+  summary: Pick<StructuralResultSummary, "safetyFactor" | "maxStress" | "maxStressUnits" | "solveRecord">,
   strength: SafetyFactorStrength = "yield"
 ): FailureAssessment {
   const wording = FAILURE_ASSESSMENT_WORDING[strength] ?? FAILURE_ASSESSMENT_WORDING.yield;
@@ -1484,12 +1499,14 @@ export function assessResultFailure(
     };
   }
 
-  const stressText = `${formatAssessmentNumber(summary.maxStress)} ${summary.maxStressUnits}`;
+  // The highest stress of a part with several materials can sit in a stronger body than the one that yields.
+  const governing = summary.solveRecord?.governingBody;
+  const factorText = `Safety factor is ${formatAssessmentNumber(safetyFactor)}${governing ? `, lowest in ${governing.body} (${governing.material})` : ""}.`;
   if (safetyFactor < 1) {
     return {
       status: "fail",
       title: wording.failTitle,
-      message: `Peak stress is ${stressText}, which exceeds ${wording.limit}.`
+      message: `${factorText} ${governing ? "The stress there" : "Where it is lowest, the stress"} exceeds ${wording.limit}.`
     };
   }
 
@@ -1497,14 +1514,14 @@ export function assessResultFailure(
     return {
       status: "warning",
       title: "Low safety margin",
-      message: `Safety factor is ${formatAssessmentNumber(safetyFactor)}. Increase material strength, section size, or reduce load.`
+      message: `${factorText} Increase material strength, section size, or reduce load.`
     };
   }
 
   return {
     status: "pass",
     title: wording.passTitle,
-    message: `Safety factor is ${formatAssessmentNumber(safetyFactor)}. Peak stress is below ${wording.limit}.`
+    message: `${factorText} Peak stress is below ${wording.limit}.`
   };
 }
 

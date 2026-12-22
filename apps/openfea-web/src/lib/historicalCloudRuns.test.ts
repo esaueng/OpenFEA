@@ -9,7 +9,7 @@
 //    historical cloud run id fails with a clear explanation, and subscribeToRun
 //    delivers a terminal synthetic event instead of opening an EventSource.
 import { afterEach, describe, expect, test, vi } from "vitest";
-import type { ResultField, ResultSummary } from "@openfea/schema";
+import { classifyResultProvenance, type ResultField, type ResultSummary } from "@openfea/schema";
 import { openLocalProjectPayload, createLocalSampleProject } from "../localProjectFactory";
 import { getResults, subscribeToRun } from "./api";
 import type { RunEvent } from "@openfea/schema";
@@ -77,12 +77,12 @@ describe("historical cloud runs from pre-B4a project files", () => {
     const reopened = openLocalProjectPayload(JSON.parse(JSON.stringify(opened)));
     expect(reopened.project.studies[0]?.solverSettings.backend).toBe("auto");
 
-    // Historical fields still parse, but imported provenance is deliberately
-    // demoted so an untrusted project file cannot assert production FEA.
+    // Historical fields still parse, but an untrusted project file cannot
+    // assert production FEA: its claim stays readable in a tier of its own.
     expect(opened.results?.completedRunId).toBe(HISTORICAL_CLOUD_RUN_ID);
     expect(opened.results?.fields[0]?.runId).toBe(HISTORICAL_CLOUD_RUN_ID);
-    expect(opened.results?.summary.provenance?.solver).toBe("imported-project");
-    expect(opened.results?.summary.provenance?.resultSource).toBe("generated");
+    expect(opened.results?.summary.provenance).toMatchObject({ solver: "opencae-core-cloud", importedFromFile: true });
+    expect(classifyResultProvenance(opened.results?.summary.provenance)).toBe("imported_file");
   });
 
   test("getResults on a historical cloud run id fails clearly without touching dead endpoints", async () => {

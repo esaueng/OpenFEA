@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { ThermalResultSummary } from "@openfea/schema";
-import { KG_PER_M3_PER_LB_PER_IN3, defaultSolverMethodForStudy, displayUnitText, densityForUnits, displayModelForUnits, formatDensity, formatDisplayNumber, formatForce, formatLength, formatMass, formatMaterialStress, formatResultMetric, formatResultNumber, formatResultProvenanceLabel, formatStress, formatUnitSystemLabel, formatVolume, loadValueForUnits, massForUnits, resultFieldForUnits, resultSummaryForUnits, resultValueForUnits, resultValueFromDisplayUnits, storedLoadValue, volumeForUnits } from "./unitDisplay";
+import { KG_PER_M3_PER_LB_PER_IN3, defaultSolverMethodForStudy, displayUnitText, densityForUnits, displayModelForUnits, formatDensity, formatDisplayNumber, formatForce, formatLength, formatMass, formatMaterialStress, formatResultMetric, formatResultNumber, formatResultProvenanceLabel, solverRunnerLabelForResult, formatStress, formatUnitSystemLabel, formatVolume, loadValueForUnits, massForUnits, resultFieldForUnits, resultSummaryForUnits, resultValueForUnits, resultValueFromDisplayUnits, storedLoadValue, volumeForUnits } from "./unitDisplay";
 
 describe("unit display formatting", () => {
   test("uses one canonical solver method for each study type", () => {
@@ -253,7 +253,13 @@ describe("unit display formatting", () => {
     expect(formatResultProvenanceLabel({ kind: "local_estimate", solver: "opencae-core-preview-sdof", solverVersion: "0.1.0", meshSource: "structured_block_proxy", resultSource: "computed_preview", units: "mm-N-s-MPa" })).toBe("OpenFEA Core Preview (coarse block proxy)");
     expect(formatResultProvenanceLabel({ kind: "local_estimate", solver: "openfea-local-dynamic-newmark", solverVersion: "0.1.0", meshSource: "mock", resultSource: "generated", units: "mm-N-s-MPa" })).toBe("Estimate (not FEA)");
     expect(formatResultProvenanceLabel({ kind: "analytical_benchmark", solver: "openfea-euler-bernoulli", solverVersion: "0.1.0", meshSource: "structured_block", resultSource: "generated", units: "mm-N-s-MPa" })).toBe("Analytical benchmark");
+    expect(formatResultProvenanceLabel({ kind: "opencae_core_fea", solver: "opencae-core-sparse-tet", runnerVersion: "browser-0.2.0", meshSource: "actual_volume_mesh", resultSource: "computed", units: "mm-N-s-MPa", importedFromFile: true })).toBe("OpenFEA Core Local (according to a project file, not confirmed by a new run)");
+    expect(formatResultProvenanceLabel({ kind: "local_estimate", solver: "imported-project", meshSource: "unknown", resultSource: "generated", units: "mm-N-s-MPa" })).toBe("Project file, solver not recorded");
     expect(formatResultProvenanceLabel(undefined)).toBe("Unknown result source");
+  });
+
+  test("names no runner for a result whose file does not say what computed it", () => {
+    expect(solverRunnerLabelForResult({ kind: "local_estimate", solver: "imported-project", meshSource: "unknown", resultSource: "generated", units: "mm-N-s-MPa" })).toBe("--");
   });
 
   test("converts display model dimensions", () => {

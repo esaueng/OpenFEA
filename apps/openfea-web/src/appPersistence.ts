@@ -1,5 +1,6 @@
 import {
   DisplayModelSchema,
+  IMPORTED_PROJECT_SOLVER,
   MAX_RESULT_FIELDS,
   MAX_RESULT_VARIANTS,
   safeParseLocalProject,
@@ -308,18 +309,18 @@ export function parseStudyResults(value: unknown, project: Project, options: Par
 
 export interface ParseResultBundleOptions {
   /**
-   * `imported` (default) rewrites provenance to the unverified imported tier —
-   * right for a project file from disk, whose solver we cannot vouch for.
-   * `keep` is for this browser's own autosave: the same computed results were
-   * being relabelled "Estimate (not FEA)" after a plain page reload
-   * (2026-09 review D9).
+   * `imported` (default) marks the provenance as the claim of a project file,
+   * whose solver we cannot vouch for. `keep` is for this browser's own autosave,
+   * whose results were computed or marked here.
    */
   provenance?: "imported" | "keep";
 }
 
 export function parseResultBundle(value: unknown, options: ParseResultBundleOptions = {}): LocalResultBundle | undefined {
   if (!isRecord(value)) return undefined;
-  const normalizeSummary = options.provenance === "keep" ? (summary: ResultSummary) => summary : normalizeImportedResultSummary;
+  const imported = options.provenance !== "keep";
+  const normalizeSummary = imported ? normalizeImportedResultSummary : (summary: ResultSummary) => summary;
+  const normalizeField = imported ? (field: ResultField) => ({ ...withFieldRange(field), provenance: importedResultProvenance(field.provenance) }) : withFieldRange;
   const summary = safeParseLocalPayload(ResultSummarySchema, value.summary);
   const fields = safeParseLocalPayload(ResultFieldSchema.array().max(MAX_RESULT_FIELDS), value.fields);
   const surfaceMesh = parseSolverSurfaceMesh(value.surfaceMesh);
@@ -327,12 +328,12 @@ export function parseResultBundle(value: unknown, options: ParseResultBundleOpti
   const variants = safeParseLocalPayload(RunVariantResultSchema.array().max(MAX_RESULT_VARIANTS), value.variants);
   const variantRefs = safeParseLocalPayload(RunVariantRefSchema.array().max(MAX_RESULT_VARIANTS), value.variantRefs);
   if (!summary.success || !fields.success || fields.data.length === 0) return undefined;
-  const normalizedFields = fields.data.map(normalizeImportedResultField);
+  const normalizedFields = fields.data.map(normalizeField);
   const parsedVariants = variants.success
     ? variants.data.map((variant) => ({
         ...variant,
         summary: normalizeSummary(variant.summary),
-        fields: variant.fields.map(normalizeImportedResultField)
+        fields: variant.fields.map(normalizeField)
       }))
     : [];
   if (importedResultNumericCount(normalizedFields, parsedVariants) > MAX_IMPORTED_RESULT_NUMBERS) return undefined;
@@ -393,7 +394,6 @@ function normalizeImportedResultSummary(summary: ResultSummary): ResultSummary {
       }];
   const normalized = {
     ...summary,
-    resultTier: "imported_legacy" as const,
     provenance: importedResultProvenance(summary.provenance),
     diagnostics
   };
@@ -402,7 +402,8 @@ function normalizeImportedResultSummary(summary: ResultSummary): ResultSummary {
     : normalized;
 }
 
-function normalizeImportedResultField(field: ResultField): ResultField {
+/** The range of the values themselves, whatever range was stored with them. */
+function withFieldRange(field: ResultField): ResultField {
   let min = Number.POSITIVE_INFINITY;
   let max = Number.NEGATIVE_INFINITY;
   const consider = (value: number) => {
@@ -411,21 +412,12 @@ function normalizeImportedResultField(field: ResultField): ResultField {
   };
   for (const value of field.values) consider(value);
   for (const sample of field.samples ?? []) consider(sample.value);
-  return {
-    ...field,
-    ...(min <= max ? { min, max } : {}),
-    provenance: importedResultProvenance(field.provenance)
-  };
+  return { ...field, ...(min <= max ? { min, max } : {}) };
 }
 
 function importedResultProvenance(original: ResultProvenance | undefined): ResultProvenance {
-  return {
-    kind: "local_estimate",
-    solver: "imported-project",
-    meshSource: "unknown",
-    resultSource: "generated",
-    units: original?.units ?? "unknown"
-  };
+  const unrecorded: ResultProvenance = { kind: "local_estimate", solver: IMPORTED_PROJECT_SOLVER, meshSource: "unknown", resultSource: "generated", units: "unknown" };
+  return { ...(original ?? unrecorded), importedFromFile: true };
 }
 
 function importedResultNumericCount(fields: ResultField[], variants: RunVariantResult[]): number {

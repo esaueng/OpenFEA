@@ -1,5 +1,5 @@
 /** Solves a study. Kept apart from `studyModel.ts`, so the page can describe a study without loading the solvers. */
-import { finiteExtrema, solverSurfaceMeshFromModel, solverVolumeWithOwners, type CoreVolumeResult, type OpenFEAModelJson, type CoreStructuralSolveResult } from "@openfea/core";
+import { assembleNodalLoadVectorWithDiagnostics, finiteExtrema, solverSurfaceMeshFromModel, solverVolumeWithOwners, type CoreVolumeResult, type OpenFEAModelJson, type CoreStructuralSolveResult } from "@openfea/core";
 import { outOfMemoryError, solveSteadyStateThermal, type CpuSolverOptions, type DynamicLoadProfile, type LinearSolverDiagnostics } from "@openfea/solver-cpu";
 import { SMALLER_MESH } from "@openfea/solver-cpu/limits";
 import { CPU_TET_DOF_THRESHOLD, MAX_WEBGPU_TET4_DOFS, WEBGPU_TET4_AUTOMATIC_ENABLED, solveStaticTet4ModelWebGpu } from "@openfea/solver-webgpu";
@@ -128,7 +128,8 @@ export function trySolveOpenFeaCoreStudy({ study, sourceStudies = [], runId, dis
             caseId: entry.id,
             result: entry.result,
             runId,
-            loadDiagnostics: loadDiagnosticsForCases(coreBuild, caseById.get(entry.id))
+            loadDiagnostics: loadDiagnosticsForCases(coreBuild, caseById.get(entry.id)),
+            appliedForce: appliedForceMagnitude(coreBuild.model, [{ caseId: entry.id, factor: 1 }])
           })),
         ...solved.combinations.map((entry) => runVariantFromCoreResult({
           id: `combination:${entry.id}`,
@@ -142,7 +143,8 @@ export function trySolveOpenFeaCoreStudy({ study, sourceStudies = [], runId, dis
             return factor !== 0 && input ? input.diagnostics : [];
           }),
           loadDiagnostics: loadDiagnosticsForCases(coreBuild, ...(combinationById.get(entry.id)?.factors ?? [])
-            .map(({ caseId, factor }) => factor !== 0 ? caseById.get(caseId) : undefined))
+            .map(({ caseId, factor }) => factor !== 0 ? caseById.get(caseId) : undefined)),
+          appliedForce: appliedForceMagnitude(coreBuild.model, combinationById.get(entry.id)?.factors ?? [])
         }))
       ];
       if (variants.length > 1) variants.push(staticEnvelopeVariant(variants, runId));
@@ -521,7 +523,31 @@ function loadDiagnosticsForCases(coreBuild: CoreStudyModel, ...loadCases: Array<
   return [...loadIds].flatMap((loadId) => coreBuild.diagnosticsByLoadId.get(loadId) ?? []);
 }
 
-function runVariantFromCoreResult({ id, name, kind, caseId, combinationId, result, runId, convergenceInputs = [], loadDiagnostics }: {
+/**
+ * The magnitudes of the applied forces added up, each case times its factor. The
+ * reaction equals it only where all of them push the same way. Undefined when a
+ * temperature, a bolt preload or an imposed displacement stresses the part too:
+ * no force stands for those.
+ */
+function appliedForceMagnitude(model: OpenFEAModelJson, factors: readonly { caseId: string; factor: number }[]): number | undefined {
+  let total = 0;
+  for (const { caseId, factor } of factors) {
+    if (factor === 0) continue;
+    const step = model.steps[coreStepIndexForLoadCase(model, caseId)]!;
+    const moved = model.boundaryConditions.some((condition) => condition.type === "prescribedDisplacement" && condition.value !== 0 && step.boundaryConditions.includes(condition.name));
+    const applied = assembleNodalLoadVectorWithDiagnostics(model, "loads" in step ? step.loads : []).diagnostics.perLoad;
+    if (moved || applied.some((load) => load.type === "temperature" || load.type === "equivalentBoltPreload")) return undefined;
+    for (const load of applied) {
+      const source = model.loads.find(({ name }) => name === load.name);
+      // Pressure on a curved face partly cancels in its resultant, so it counts with the area it acts on.
+      const force = source?.type === "pressure" ? Math.abs(source.pressure) * (load.surfaceArea ?? 0) : load.totalAppliedForceMagnitude;
+      total += Math.abs(factor) * force;
+    }
+  }
+  return total;
+}
+
+function runVariantFromCoreResult({ id, name, kind, caseId, combinationId, result, runId, convergenceInputs = [], loadDiagnostics, appliedForce }: {
   id: string;
   name: string;
   kind: "case" | "combination";
@@ -531,6 +557,7 @@ function runVariantFromCoreResult({ id, name, kind, caseId, combinationId, resul
   runId: string;
   convergenceInputs?: unknown[];
   loadDiagnostics: readonly Diagnostic[];
+  appliedForce?: number;
 }): RunVariantResult {
   const diagnostics = [...solverWarnings([...result.diagnostics, ...convergenceInputs]), ...loadDiagnostics];
   return {
@@ -539,7 +566,11 @@ function runVariantFromCoreResult({ id, name, kind, caseId, combinationId, resul
     kind,
     ...(caseId ? { caseId } : {}),
     ...(combinationId ? { combinationId } : {}),
-    summary: { ...result.summary, ...(diagnostics.length ? { diagnostics } : {}) } as unknown as ResultSummary,
+    summary: {
+      ...result.summary,
+      ...(appliedForce !== undefined ? { loadSummary: { appliedLoadMagnitude: appliedForce } } : {}),
+      ...(diagnostics.length ? { diagnostics } : {})
+    } as unknown as ResultSummary,
     fields: result.fields.map((field) => ({ ...field, runId, variantId: id })) as unknown as ResultField[],
     ...(result.volume ? { volumeStates: result.volume.states } : {})
   };
@@ -585,7 +616,6 @@ export function staticEnvelopeVariant(variants: RunVariantResult[], runId: strin
   }
   const referenceStress = stressFields[0]!;
   const referenceDisplacement = displacementFields[0]!;
-  const safetyFactorField = envelopeSafetyFactorField(variants, runId);
   const structuralSummaries = variants.map((variant) => variant.summary).filter((summary): summary is Extract<ResultSummary, { maxStress: number }> => "maxStress" in summary);
   const stressExtent = finiteExtrema(stress) ?? { min: 0, max: 0 };
   const displacementExtent = finiteExtrema(displacement) ?? { min: 0, max: 0 };
@@ -627,6 +657,8 @@ export function staticEnvelopeVariant(variants: RunVariantResult[], runId: strin
         runId,
         variantId: "envelope",
         component: "von_mises",
+        // Each node comes from its own case, so no case's stress tensor belongs to the envelope.
+        tensorValues: undefined,
         values: stress,
         min: stressExtent.min,
         max: maxFieldStress
@@ -641,7 +673,7 @@ export function staticEnvelopeVariant(variants: RunVariantResult[], runId: strin
         min: displacementExtent.min,
         max: maxDisplacement
       },
-      ...(safetyFactorField ? [safetyFactorField] : [])
+      ...envelopeSurfaceFields(variants, runId)
     ],
     ...envelopeVolume(variants),
     governingVariantIndices: {
@@ -653,17 +685,27 @@ export function staticEnvelopeVariant(variants: RunVariantResult[], runId: strin
 }
 
 /**
- * The smallest safety factor at each surface node. Each variant's field uses the
- * strength of the node's own material, which one peak stress and one safety
- * factor for the whole envelope cannot give back.
+ * The worst value of each other surface measure, node by node over the variants.
+ * The safety factor uses the strength of the node's own material, which one peak
+ * stress for the whole envelope cannot give back; the principal stresses of one
+ * case say nothing about another case at the same node.
  */
-function envelopeSafetyFactorField(variants: RunVariantResult[], runId: string): ResultField | undefined {
-  const fields = variants.map((variant) => variant.fields.find((field) => field.type === "safety_factor" && field.location === "node"));
-  const [reference] = fields;
-  if (!reference || fields.some((field) => field?.values.length !== reference.values.length)) return undefined;
-  const values = reference.values.map((_, node) => fields.reduce((least, field) => Math.min(least, field!.values[node]!), Number.POSITIVE_INFINITY));
-  const { min, max } = finiteExtrema(values) ?? { min: 0, max: 0 };
-  return { ...reference, id: "envelope-safety-factor-surface", runId, variantId: "envelope", values, min, max };
+const ENVELOPE_SURFACE_MEASURES: Array<{ id: string; type: ResultField["type"]; component?: ResultField["component"]; worst: (a: number, b: number) => number }> = [
+  { id: "envelope-stress-principal-max-surface", type: "stress", component: "principal_max", worst: Math.max },
+  { id: "envelope-stress-principal-min-surface", type: "stress", component: "principal_min", worst: Math.min },
+  { id: "envelope-stress-max-shear-surface", type: "stress", component: "max_shear", worst: Math.max },
+  { id: "envelope-safety-factor-surface", type: "safety_factor", worst: Math.min }
+];
+
+function envelopeSurfaceFields(variants: RunVariantResult[], runId: string): ResultField[] {
+  return ENVELOPE_SURFACE_MEASURES.flatMap(({ id, type, component, worst }) => {
+    const fields = variants.map((variant) => variant.fields.find((field) => field.type === type && field.component === component && field.location === "node"));
+    const [reference] = fields;
+    if (!reference || fields.some((field) => field?.values.length !== reference.values.length)) return [];
+    const values = reference.values.map((first, node) => fields.reduce((value, field) => worst(value, field!.values[node]!), first));
+    const { min, max } = finiteExtrema(values) ?? { min: 0, max: 0 };
+    return [{ ...reference, id, runId, variantId: "envelope", values, min, max }];
+  });
 }
 
 /** The envelope inside the part, node by node by the same rule as on the surface. */

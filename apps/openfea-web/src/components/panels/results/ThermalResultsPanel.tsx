@@ -17,6 +17,7 @@ export function ThermalResultsPanelContent({
   footerSlot,
   project,
   study,
+  displayModel,
   resultSummary,
   resultMode,
   resultControlsBusy = false,
@@ -40,7 +41,7 @@ export function ThermalResultsPanelContent({
   dataExportError,
   reportDisabled = false
 }: RightPanelProps & { resultSummary: ThermalResultSummary }) {
-  const quality = assessResultQuality({ summary: resultSummary, study, convergenceRecords: project.convergenceRecords, unitSystem: project.unitSystem });
+  const quality = assessResultQuality({ summary: resultSummary, project, study, displayModel, unitSystem: project.unitSystem });
   const boundaryHeat = boundaryHeatReadout(resultSummary);
   return (
     <Panel title="Thermal results" helper="Inspect steady temperature and conductive heat-flux fields on the solved mesh.">

@@ -8,16 +8,16 @@ import {
   isThermalResultSummary,
   studyTypeOfResult
 } from "@openfea/schema";
-import type { BucklingResultSummary, DisplayModel, FrequencyResponseSummary, MeshConvergenceRecord, ModalMassParticipation, ModalResultSummary, NonlinearSummary, Project, ResultField, ResultSummary, RunTimingEstimate, RunVariantRef, StructuralResultSummary, Study, ThermalResultSummary } from "@openfea/schema";
+import type { BucklingResultSummary, DisplayModel, FrequencyResponseSummary, ModalMassParticipation, ModalResultSummary, NonlinearSummary, Project, ResultField, ResultSummary, RunTimingEstimate, RunVariantRef, StructuralResultSummary, Study, ThermalResultSummary } from "@openfea/schema";
 import { STUDY_TYPES, inferGlobalCriticalPrintAxis, loadProfileLabel } from "@openfea/study-core";
 import { responseAtModes, responseCurve } from "../frequencyResponseCurve";
-import { convergenceRecordForStudy } from "../meshConvergence";
+import { convergenceRecordForCase, solvedLoadCaseId } from "../meshConvergence";
 import { EXTRAPOLATION_NOTE, analyzeConvergence, convergenceHeadline, describeConvergence, formatPercent } from "../meshConvergenceAnalysis";
 import { meshQualityElementLabel, meshQualityReportRows } from "../meshQualityDisplay";
 import { MODAL_DIRECTIONS, PROJECTED_PARTICIPATION_NOTE, cumulativeParticipation, formatMassKg, formatMassPercent, formatMassTripleKg } from "../modalMassParticipation";
-import { resultColorForValue } from "../resultColorScale";
+import { outOfRangeSide, resultColorForValue, type ResolvedResultColorScale } from "../resultColorScale";
 import { formatDeformationFactor } from "../resultDeformation";
-import { BUCKLING_LIMIT_NOTE, assessBuckling, assessStructuralResult, formatPlasticStrain, reactionIsAppliedLoad } from "../resultAssessment";
+import { BUCKLING_LIMIT_NOTE, assessBuckling, assessStructuralResult, formatPlasticStrain, reactionIsAppliedLoad, scaledLoads } from "../resultAssessment";
 import { boundaryHeatReadout, structuralHeadlineLabels } from "../resultHeadlineLabels";
 import {
   INVALID_REACTION_WARNING,
@@ -89,8 +89,6 @@ export interface BuildReportDataInput {
    * passes the summary already re-based to it; absent means the solver's yield basis.
    */
   safetyFactorBasis?: ResolvedSafetyFactorBasis;
-  /** Mesh-convergence ladder records of this project, newest last. */
-  convergenceRecords?: MeshConvergenceRecord[];
 }
 
 const FOOTER_DISCLAIMER = "Development-grade analysis. Not a substitute for professional engineering review.";
@@ -101,9 +99,10 @@ export function buildReportData(input: BuildReportDataInput): ReportData {
   const fields = input.resultFields.map((field) => resultFieldForUnits(field, input.unitSystem));
   const quality = assessResultQuality({
     summary: input.resultSummary,
+    project: input.project,
     study: input.study,
+    displayModel: input.displayModel,
     variant: input.variant,
-    convergenceRecords: input.convergenceRecords,
     unitSystem: input.unitSystem
   });
   const shared = sharedReportData(input, summary, fields, quality);
@@ -563,11 +562,12 @@ function loadCapacityRows(input: BuildReportDataInput, summary: StructuralResult
     return [];
   }
   const limitLabel = `at FoS 1.0, ${(input.safetyFactorBasis ?? YIELD_SAFETY_FACTOR_BASIS).shortLabel}`;
-  if (!reactionIsAppliedLoad(summary, input.variant?.kind)) {
+  if (!reactionIsAppliedLoad(summary)) {
+    const loads = scaledLoads(input.study);
     return [
-      { label: `Load multiplier ${limitLabel}`, value: `${formatResultNumber(atLimit.loadScale)}x every load` },
+      { label: `Load multiplier ${limitLabel}`, value: `${formatResultNumber(atLimit.loadScale)}x ${loads}` },
       { label: "Target factor of safety", value: formatResultNumber(target) },
-      { label: "Load multiplier at target FoS", value: `${formatResultNumber(atTarget.loadScale)}x every load` }
+      { label: "Load multiplier at target FoS", value: `${formatResultNumber(atTarget.loadScale)}x ${loads}` }
     ];
   }
   return [
@@ -614,7 +614,7 @@ function figureData(
       `${title}${field?.units ? ` (${field.units})` : ""}.`,
       frameCaption,
       options.undeformed ? "Undeformed geometry." : capture ? deformationCaption(capture) : "",
-      field && scale && clipsRange(field, scale) ? "Values outside the color range take the end colors." : "",
+      field && scale ? outOfRangeCaption(field, scale) : "",
       options.note ?? ""
     ].filter(Boolean).join(" ")
   };
@@ -633,9 +633,18 @@ function legendData(type: ResultMode, field: ResultField | undefined, scale: Non
   };
 }
 
-function clipsRange(field: ResultField, { min, max }: { min: number; max: number }): boolean {
+/** What the figure paints where the field leaves the scale, or nothing where it does not. */
+function outOfRangeCaption(field: ResultField, scale: ResolvedResultColorScale): string {
+  const { min, max } = scale;
+  if (scale.markOutOfRange) {
+    const sides = [
+      ...(outOfRangeSide(field.min, scale) === "below" ? [`grey is below ${legendValueWithUnits(min, field.units)}`] : []),
+      ...(outOfRangeSide(field.max, scale) === "above" ? [`magenta is above ${legendValueWithUnits(max, field.units)}`] : [])
+    ];
+    return sides.length ? `${capitalize(sides.join(", "))}.` : "";
+  }
   const tolerance = 1e-6 * Math.max(Math.abs(min), Math.abs(max));
-  return field.min < min - tolerance || field.max > max + tolerance;
+  return field.min < min - tolerance || field.max > max + tolerance ? "Values outside the color range take the end colors." : "";
 }
 
 function legendValueWithUnits(value: number, units: string): string {
@@ -784,9 +793,11 @@ function massParticipationTable(summary: ModalResultSummary, participation: Moda
   };
 }
 
-/** The newest convergence ladder for the solved case, with what it shows. Null when none has run. */
-function meshConvergenceTable({ study, variant, convergenceRecords, unitSystem }: BuildReportDataInput): ReportTable | null {
-  const found = convergenceRecordForStudy(convergenceRecords, study, variant?.caseId);
+/** The newest convergence ladder for the solved case, with what it shows. Null when none has run, and for a combination or envelope, which no ladder covers. */
+function meshConvergenceTable({ project, study, displayModel, variant, unitSystem }: BuildReportDataInput): ReportTable | null {
+  if (study.type !== "static_stress") return null;
+  const caseId = solvedLoadCaseId(study, variant);
+  const found = caseId === undefined ? null : convergenceRecordForCase({ project, study, caseId, displayModel });
   if (!found) return null;
   const { record, current } = found;
   const { displacement, peak_stress: stress } = analyzeConvergence(record);

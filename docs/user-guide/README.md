@@ -23,7 +23,8 @@ The start page offers three ways in:
   and its card says what that is.
 - **New study** asks for the analysis type and then for your part.
 - **Open a project file** loads a saved `.openfea.json` file with its geometry
-  and results.
+  and results. The results are labeled **From project file**, because a file can
+  be changed outside OpenFEA. Run the study again to confirm them.
 
 Every project you open or create is a project of its own. Earlier ones stay
 under **Recent**, where you can rename or delete them.
@@ -241,7 +242,11 @@ still depends on the mesh and estimates where it is heading. A displacement
 counts as settled within 2% of that estimate, a stress within 5%. A stress peak
 at a support edge or a sharp inside corner cannot settle, and the check says so.
 It uses the presets without your typed or local sizes, and does not change the
-study's mesh or results.
+study's mesh or results. The check counts for that load case only, not for a
+combination or the envelope, and it is out of date once anything but the mesh
+changes: a load, a support, a material and its properties, the geometry, a
+connection or a solver setting. A run passes when its own displacement and peak
+stress are both that close to the estimates.
 
 ### Solver settings
 
@@ -333,6 +338,12 @@ report and export names the basis.
 - No library material lists an ultimate strength, so that choice needs a
   material of your own that has one.
 - A part whose bodies have different materials or print settings stays on yield.
+  The verdict then names the body with the lowest factor, which need not be the
+  one with the highest stress.
+- **Load for a target safety factor** says how far the loads can grow until the
+  safety factor falls to the value you type. It is a force when all forces push
+  the same way. Where they push against each other, or a temperature or an
+  imposed displacement also stresses the part, it is a factor for every load.
 
 ### Run history
 

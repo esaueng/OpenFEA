@@ -13,7 +13,7 @@ import { openDocument, studyById } from "./projectDocument";
 import { restoredWorkspaceState } from "./projectRecord";
 import type { OpenedProject, ProjectStorage } from "./projectStorage";
 import type { ResultLoader } from "./resultLoader";
-import { firstModeIndex, resultBundleForSession, resultSessionReducer, type ResultSessions } from "./resultSession";
+import { firstModeIndex, newFileResultsKey, resultBundleForSession, resultSessionReducer, type ResultSessions } from "./resultSession";
 import { runInputsSignature } from "./runInputs";
 import type { RunController } from "./runController";
 import { errorMessage, isAbortError, say, type WorkspaceRuntime } from "./runtime";
@@ -311,7 +311,7 @@ function importedSessions(project: Project, response: SampleProjectResponse): Re
     const study = studyById(project, studyId);
     if (!study || !bundle.fields.length) return sessions;
     const runId = bundle.completedRunId ?? bundle.activeRunId ?? "";
-    const session = { runId, storedAs: `file-${crypto.randomUUID()}`, elapsedMs: null, inputsSignature: null, outdatedBy: response.resultsOutdatedBy ?? null };
+    const session = { runId, storedAs: newFileResultsKey(), elapsedMs: null, inputsSignature: null, outdatedBy: response.resultsOutdatedBy ?? null };
     const referenced = resultSessionReducer(sessions, { type: "referenced", studyId, session, currentSignature: runInputsSignature(project, study, response.displayModel) });
     return resultSessionReducer(referenced, { type: "loaded", studyId, runId, bundle });
   }, {});

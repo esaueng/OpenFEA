@@ -1,20 +1,22 @@
 import { describe, expect, test, vi } from "vitest";
 import { MeshConvergenceRecordSchema } from "@openfea/schema";
-import type { MeshConvergenceRung, ResultField, StructuralResultSummary, Study } from "@openfea/schema";
+import type { MeshConvergenceRung, Project, ResultField, StructuralResultSummary, Study } from "@openfea/schema";
 import { runMeshConvergence } from "./lib/api";
-import { createLocalSampleProject } from "./localProjectFactory";
+import { createLocalSampleProject, openLocalProjectPayload } from "./localProjectFactory";
 import {
   classifyConvergenceRungs,
-  convergenceRecordForStudy,
+  convergenceRecordForCase,
   convergenceSetupFingerprint,
   convergenceStudyForCase,
   isConvergenceCancelled,
   nearestSurfacePoint,
   runStaticMeshConvergence,
+  solvedLoadCaseId,
   solverFrameExtentsMm,
   type ConvergenceMeshStatistics
 } from "./meshConvergence";
 import { analyzeConvergence, convergenceHeadline, describeConvergence } from "./meshConvergenceAnalysis";
+import { buildLocalProjectFile } from "./projectFile";
 
 const study: Extract<Study, { type: "static_stress" }> = {
   id: "study-static",
@@ -43,6 +45,8 @@ const study: Extract<Study, { type: "static_stress" }> = {
   validation: [],
   runs: [{ id: "old-run", studyId: "study-static", status: "complete", jobId: "job", solverBackend: "local", solverVersion: "1", diagnostics: [] }]
 };
+
+const project: Pick<Project, "customMaterials" | "geometryFiles" | "studies"> = { geometryFiles: [], studies: [study] };
 
 const surfaceMesh = {
   id: "solver-surface",
@@ -112,6 +116,7 @@ describe("static mesh convergence", () => {
     });
 
     const record = await runStaticMeshConvergence({
+      project,
       study,
       caseId: "case-a",
       recordId: "convergence-test",
@@ -142,6 +147,7 @@ describe("static mesh convergence", () => {
   test("skips a generated rung above the pipeline limit before solving", async () => {
     const solve = vi.fn(async () => solveResult(1, 10));
     const record = await runStaticMeshConvergence({
+      project,
       study,
       caseId: "case-a",
       prepareMesh: async (preset, isolatedStudy) => ({
@@ -159,6 +165,7 @@ describe("static mesh convergence", () => {
   test("continues after a rung failure and reports an inconclusive record", async () => {
     const solved: string[] = [];
     const record = await runStaticMeshConvergence({
+      project,
       study,
       caseId: "case-a",
       prepareMesh: async (preset, isolatedStudy) => {
@@ -181,6 +188,7 @@ describe("static mesh convergence", () => {
     const prepared: string[] = [];
     const solved: string[] = [];
     const run = runStaticMeshConvergence({
+      project,
       study,
       caseId: "case-a",
       signal: controller.signal,
@@ -210,6 +218,7 @@ describe("static mesh convergence", () => {
     controller.abort();
     const prepareMesh = vi.fn();
     await expect(runStaticMeshConvergence({
+      project,
       study,
       caseId: "case-a",
       signal: controller.signal,
@@ -248,6 +257,7 @@ describe("static mesh convergence", () => {
   test("records the optional probe beside the peaks and never fails a rung for it", async () => {
     const presetIndex = new Map(["coarse", "medium", "fine"].map((preset, index) => [preset, index]));
     const run = (point: [number, number, number], rawUnits?: string) => runStaticMeshConvergence({
+      project,
       study,
       caseId: "case-a",
       probe: { point },
@@ -272,20 +282,68 @@ describe("static mesh convergence", () => {
 
   test("isolates one case and notices when the setup it solved has changed", () => {
     expect(convergenceStudyForCase(study, "case-b").loads.map((load) => load.id)).toEqual(["load-b"]);
-    const fingerprint = convergenceSetupFingerprint(study, "case-a");
+    const fingerprint = (changed: typeof study, caseId = "case-a") => convergenceSetupFingerprint({ project, study: changed, caseId });
+    const original = fingerprint(study);
     const reordered = { ...study, loads: study.loads.map((load) => ({ ...load, parameters: Object.fromEntries(Object.entries(load.parameters).reverse()) })) };
-    expect(convergenceSetupFingerprint(reordered, "case-a")).toBe(fingerprint);
+    expect(fingerprint(reordered)).toBe(original);
     const heavier = { ...study, loads: study.loads.map((load) => ({ ...load, parameters: { ...load.parameters, value: 11 } })) };
-    expect(convergenceSetupFingerprint(heavier, "case-a")).not.toBe(fingerprint);
-    // Loads of another case do not enter this one.
-    const otherCase = { ...study, loads: study.loads.map((load) => load.id === "load-b" ? { ...load, parameters: { ...load.parameters, value: 99 } } : load) };
-    expect(convergenceSetupFingerprint(otherCase, "case-a")).toBe(fingerprint);
+    expect(fingerprint(heavier)).not.toBe(original);
+    // Loads of another case, the name of this one, the combinations and the working mesh do not enter it.
+    const elsewhere = {
+      ...study,
+      loads: study.loads.map((load) => load.id === "load-b" ? { ...load, parameters: { ...load.parameters, value: 99 } } : load),
+      loadCases: study.loadCases!.map((loadCase) => ({ ...loadCase, name: `${loadCase.name} renamed` })),
+      loadCombinations: [],
+      meshSettings: { preset: "coarse" as const, status: "not_started" as const }
+    };
+    expect(fingerprint(elsewhere)).toBe(original);
 
-    const record = { id: "r", studyId: study.id, caseId: "case-a", createdAt: "", completedAt: "", setupFingerprint: fingerprint, rungs: [], classification: "inconclusive" as const };
-    expect(convergenceRecordForStudy([record], study)).toEqual({ record, current: true });
-    expect(convergenceRecordForStudy([record], heavier)?.current).toBe(false);
-    expect(convergenceRecordForStudy([{ ...record, setupFingerprint: undefined }], study)?.current).toBe(false);
-    expect(convergenceRecordForStudy([record], { ...study, loadCases: study.loadCases!.slice(1) })?.current).toBe(false);
+    const record = { id: "r", studyId: study.id, caseId: "case-a", createdAt: "", completedAt: "", setupFingerprint: original, rungs: [], classification: "inconclusive" as const };
+    const found = (changed: typeof study, setupFingerprint: string | undefined = original) => convergenceRecordForCase({ project: { ...project, convergenceRecords: [{ ...record, setupFingerprint }] }, study: changed, caseId: "case-a" });
+    expect(found(study)).toEqual({ record, current: true });
+    expect(found(heavier)?.current).toBe(false);
+    expect(found({ ...study, loadCases: study.loadCases!.slice(1) })?.current).toBe(false);
+    // The fingerprint of versions that covered the material, supports and loads only, and records from before it.
+    expect(found(study, "setup-0a1b2c3d")?.current).toBe(false);
+    expect(convergenceRecordForCase({ project: { ...project, convergenceRecords: [{ ...record, setupFingerprint: undefined }] }, study, caseId: "case-a" })?.current).toBe(false);
+    expect(convergenceRecordForCase({ project: { ...project, convergenceRecords: [record] }, study, caseId: "case-b" })).toBeNull();
+  });
+
+  test("a record is out of date after any edit that changes the answer, wherever the project keeps it", async () => {
+    const sample = await createLocalSampleProject("bracket", "static_stress");
+    const custom = { id: "custom-1", name: "My alloy", category: "metal", youngsModulus: 7e10, poissonRatio: 0.33, density: 2700, yieldStrength: 2e8 } as unknown as NonNullable<Project["customMaterials"]>[number];
+    const thermal = { ...study, id: "thermal", type: "steady_state_thermal", loads: [{ id: "heat", type: "heat_flux", selectionRef: "load-selection", parameters: { value: 5 }, status: "complete" }] } as unknown as Study;
+    const solved = {
+      ...study,
+      materialAssignments: [{ ...study.materialAssignments[0]!, materialId: custom.id }],
+      loads: [{ id: "load-a", type: "temperature", selectionRef: "body-selection", parameters: { sourceStudyId: "thermal" }, status: "complete" }]
+    } as unknown as typeof study;
+    const base = { customMaterials: [custom], geometryFiles: sample.project.geometryFiles, studies: [solved, thermal] };
+    const digest = (changes: Partial<typeof base> = {}, changed: typeof study = solved, displayModel = sample.displayModel) => convergenceSetupFingerprint({ project: { ...base, ...changes }, study: changed, caseId: "case-a", displayModel });
+    const original = digest();
+    expect(digest()).toBe(original);
+    const edited = {
+      materialDefinition: digest({ customMaterials: [{ ...custom, youngsModulus: 2e11 }] }),
+      geometry: digest({ geometryFiles: sample.project.geometryFiles.map((file) => ({ ...file, metadata: { ...file.metadata, coreCloudGeometry: { kind: "structured_block" } } })) as never }),
+      displayGeometry: digest({}, solved, { ...sample.displayModel, coreCloudGeometry: { kind: "structured_block" } as never }),
+      connections: digest({}, { ...solved, contacts: [{ id: "tie", type: "tie", source: "body-selection", target: "load-selection" }] as never }),
+      solverSettings: digest({}, { ...solved, solverSettings: { nonlinear: true } as never }),
+      thermalLoads: digest({ studies: [solved, { ...thermal, loads: thermal.loads.map((load) => ({ ...load, parameters: { value: 9 } })) } as Study] }),
+      selectedFaces: digest({}, { ...solved, namedSelections: solved.namedSelections.map((selection) => ({ ...selection, geometryRefs: [{ ...selection.geometryRefs[0]!, entityId: "elsewhere" }] })) })
+    };
+    for (const [what, changed] of Object.entries(edited)) expect(changed, what).not.toBe(original);
+  });
+
+  test("a record is still current after its project was saved to a file and opened again", async () => {
+    for (const name of ["bracket", "cantilever"] as const) {
+      const { project: saved, displayModel } = await createLocalSampleProject(name, "static_stress");
+      const study = saved.studies[0] as Extract<Study, { type: "static_stress" }>;
+      const caseId = solvedLoadCaseId(study, undefined)!;
+      const record = { id: "r", studyId: study.id, caseId, createdAt: "2026-09-01T00:00:00.000Z", completedAt: "2026-09-01T00:01:00.000Z", setupFingerprint: convergenceSetupFingerprint({ project: saved, study, caseId, displayModel }), rungs: (["coarse", "medium", "fine"] as const).map((requestedPreset) => ({ requestedPreset, status: "failed" as const, skipReason: "no mesh" })), classification: "inconclusive" as const };
+      const file = buildLocalProjectFile({ ...saved, convergenceRecords: [record] }, displayModel, "2026-09-01T00:02:00.000Z");
+      const opened = openLocalProjectPayload(JSON.parse(JSON.stringify(file)));
+      expect(convergenceRecordForCase({ project: opened.project, study: opened.project.studies[0] as typeof study, caseId, displayModel: opened.displayModel })?.current, name).toBe(true);
+    }
   });
 
   test("the cantilever sample converges on its 0.513 mm tip displacement and flags the clamped root", { timeout: 120000 }, async () => {
@@ -294,7 +352,7 @@ describe("static mesh convergence", () => {
     if (sample.type !== "static_stress") throw new Error("Expected the static sample.");
     expect(solverFrameExtentsMm(sample, displayModel)).toEqual({ min: [0, 0, 0], max: [180, 24, 24] });
 
-    const record = await runMeshConvergence(sample, sample.loadCases?.[0]?.id ?? "case-default", { point: [180, 12, 12] }, displayModel);
+    const record = await runMeshConvergence(sample, sample.loadCases?.[0]?.id ?? "case-default", { point: [180, 12, 12] }, displayModel, { project });
     expect(record.rungs.map((rung) => rung.status)).toEqual(["complete", "complete", "complete"]);
     expect(record.rungs[2]!.maxDisplacement).toBeCloseTo(0.5133, 3);
     // The middle of the loaded face, not a point of the viewer's own space near the clamp.

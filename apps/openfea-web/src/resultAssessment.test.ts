@@ -46,8 +46,13 @@ describe("strength verdict of a nonlinear result", () => {
   });
 });
 
-test("only a single steady case ties its reaction to its peak stress", () => {
-  expect(reactionIsAppliedLoad(nonlinearSummary)).toBe(true);
-  expect(reactionIsAppliedLoad(nonlinearSummary, "envelope")).toBe(false);
-  expect(reactionIsAppliedLoad(harmonicSummary)).toBe(false);
+test("the reaction is the applied load only where the applied forces add up to it", () => {
+  const applied = (reactionForce: number, appliedLoadMagnitude: number) => reactionIsAppliedLoad({ reactionForce, loadSummary: { appliedLoadMagnitude } });
+  expect(applied(500, 500)).toBe(true);
+  expect(applied(499.9999, 500)).toBe(true);
+  expect(applied(50, 1950)).toBe(false);
+  expect(applied(1e-10, 2000)).toBe(false);
+  // Resonance amplifies the reaction, and a result of an earlier version records no applied load.
+  expect(reactionIsAppliedLoad({ ...harmonicSummary, loadSummary: { appliedLoadMagnitude: harmonicSummary.reactionForce } })).toBe(false);
+  expect(reactionIsAppliedLoad({ reactionForce: 500 })).toBe(false);
 });

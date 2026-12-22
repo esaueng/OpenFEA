@@ -11,7 +11,7 @@ import { isCancelledSolveError, LocalSolveError, startLocalSolve } from "../work
 import { deleteLocalRunVariantResults, loadLocalRunResults, loadLocalRunVariantResult, saveLocalRunResults, saveLocalRunVariantResult } from "./localResultsStore";
 import { cancelWasmMeshing, canMeshStudyOnDemand, formatBudgetCoarseningNote, generateWasmMeshForStudy, type WasmMeshPhaseProgress } from "./wasmMeshing";
 import { coreMeshStatisticsForStudy, structuredBlockGrid, geometrySourceForStudy, hasActualCoreVolumeMesh, isComplexGeometry, openFeaCoreEligibility, thermalSourceOf, OPENFEA_CORE_MESH_REQUIRED_REASON } from "@openfea/core-adapter";
-import { runStaticMeshConvergence, type ConvergenceProbe } from "../meshConvergence";
+import { runStaticMeshConvergence, type ConvergenceProbe, type ConvergenceSetup } from "../meshConvergence";
 import { meshSettingsWithoutMesh } from "../meshLocalSizing";
 import { SUPPORTED_GEOMETRY_FORMAT_LABEL, isSupportedGeometryExtension } from "../geometryFormats";
 import {
@@ -97,8 +97,8 @@ export interface RunSimulationOptions {
 }
 
 export interface RunMeshConvergenceOptions {
-  customMaterials?: CustomMaterial[];
-  projectStudies?: readonly Study[];
+  /** The project of the study: its materials, geometry and thermal studies enter the solve. */
+  project: ConvergenceSetup["project"];
   onProgress?: (message: string) => void;
   /** Aborting stops the in-flight mesh or solve worker and rejects with an AbortError. */
   signal?: AbortSignal;
@@ -533,12 +533,15 @@ export async function runMeshConvergence(
   caseId: string,
   probe: ConvergenceProbe | undefined,
   displayModel: DisplayModel,
-  options: RunMeshConvergenceOptions = {}
+  options: RunMeshConvergenceOptions
 ): Promise<MeshConvergenceRecord> {
   if (currentStudy.type !== "static_stress") throw new Error("Mesh convergence is available for static load cases only.");
+  const { project } = options;
   return runStaticMeshConvergence({
+    project,
     study: currentStudy,
     caseId,
+    displayModel,
     ...(probe ? { probe } : {}),
     ...(options.signal ? { signal: options.signal } : {}),
     onProgress: (preset, phase) => options.onProgress?.(`${capitalizeWord(preset)} convergence rung: ${phase}.`),
@@ -557,7 +560,7 @@ export async function runMeshConvergence(
         { localOnly: true, allowEstimateFallback: true }
       ).finally(() => options.signal?.removeEventListener("abort", stopMeshing));
       if (generated.study.type !== "static_stress") throw new Error("Convergence meshing changed the static study type unexpectedly.");
-      const coreStatistics = coreMeshStatisticsForStudy(generated.study, displayModel, options.customMaterials);
+      const coreStatistics = coreMeshStatisticsForStudy(generated.study, displayModel, project.customMaterials);
       const { density, source } = generated.study.meshSettings.summary ?? {};
       // Records of block grids compare mean edge lengths, not cell sizes.
       const actualMeshSizeMm = (source === "core_solver" ? undefined : finitePositiveNumber(density?.actualMeshSizeMm)) ?? coreStatistics.representativeElementSizeMm;
@@ -575,7 +578,7 @@ export async function runMeshConvergence(
     solve: async (isolatedStudy, preset) => {
       const runId = `run-convergence-${preset}-${randomUuid()}`;
       const handle = startLocalSolve(
-        { runId, study: studyWithLocalBackend(isolatedStudy), sourceStudies: thermalSourceStudies(isolatedStudy, options.projectStudies), displayModel, customMaterials: options.customMaterials },
+        { runId, study: studyWithLocalBackend(isolatedStudy), sourceStudies: thermalSourceStudies(isolatedStudy, project.studies), displayModel, customMaterials: project.customMaterials },
         (event) => options.onProgress?.(`${capitalizeWord(preset)} solve: ${event.phase}.`)
       );
       const stopSolve = () => handle.cancel();

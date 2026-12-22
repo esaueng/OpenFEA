@@ -1,6 +1,9 @@
 import type { OpenFEAModelJson } from "@openfea/core";
-import type { ResultField } from "@openfea/schema";
+import { buildOpenFeaCoreModelForStudy } from "@openfea/core-adapter";
+import { trySolveOpenFeaCoreStudy } from "@openfea/core-adapter/solve";
+import type { ResultField, StructuralResultSummary, Study } from "@openfea/schema";
 import { describe, expect, test } from "vitest";
+import { createLocalSampleProject } from "../localProjectFactory";
 import type { SolverSurfaceMesh } from "../projectFile";
 import {
   buildSelectedResultExport,
@@ -79,6 +82,7 @@ function input(overrides: Partial<SelectedResultExportInput> = {}): SelectedResu
     state: { kind: "dynamic_frame", frameIndex: 2, timeSeconds: 0.02 },
     model,
     surfaceMesh,
+    provenance: undefined,
     fields: [
       displacement,
       elementStress,
@@ -160,9 +164,45 @@ describe("selected-state raw result export", () => {
     const lines = (fields: ResultField[]) => text(buildSelectedResultExport({ ...input(), fields }, "csv")).split("\n").filter((line) => line.startsWith("#"));
     const preview = { kind: "opencae_core_fea", solver: "opencae-core-preview-tet4", meshSource: "display_bounds_proxy", resultSource: "computed_preview", units: "mm-N-s-MPa" } as const;
     const nodalStress: ResultField = { ...displacement, id: "stress-surface", type: "stress", units: "MPa", vectors: undefined };
-    expect(lines([{ ...displacement, provenance: preview }]).find((line) => line.startsWith("# result_provenance"))).toMatch(/preview/i);
+    const source = (overrides: Partial<SelectedResultExportInput>) => text(buildSelectedResultExport(input(overrides), "csv")).split("\n").find((line) => line.startsWith("# result_provenance"));
+    expect(source({ provenance: preview })).toMatch(/preview/i);
+    expect(source({ provenance: undefined })).toBe("# result_provenance,Unknown result source");
     expect(lines([displacement]).join()).not.toContain("nodal_stress_basis");
     expect(lines([displacement, nodalStress]).join()).toContain("nodal_stress_basis,average of the elements at each node");
+  });
+
+  test("a solved result names its source, and its element stress column is what its safety factor divides by", async () => {
+    const { project, displayModel } = await createLocalSampleProject("cantilever", "static_stress");
+    const study = { ...project.studies[0]!, meshSettings: { preset: "coarse", status: "complete" } } as Study;
+    const solved = trySolveOpenFeaCoreStudy({ study, runId: "run", displayModel });
+    if (!solved.ok) throw new Error(solved.reason);
+    const { summary, fields, surfaceMesh: solvedSurface, activeVariantId } = solved.result;
+    const exported: SelectedResultExportInput = {
+      ...input(),
+      state: { kind: "static" },
+      variant: { id: activeVariantId!, name: "Case" },
+      model: buildOpenFeaCoreModelForStudy(study, displayModel).model,
+      surfaceMesh: solvedSurface as SolverSurfaceMesh,
+      fields,
+      provenance: summary.provenance
+    };
+    const lines = text(buildSelectedResultExport(exported, "csv")).split("\n");
+    expect(lines).toContain("# result_provenance,OpenFEA Core Local (in-browser)");
+    expect(lines).toContain("# element_stress_basis,highest von Mises stress in each element; the safety factor of the element divides by it");
+    expect(text(buildSelectedResultExport(exported, "vtu"))).toContain("OpenFEA.Metadata.UTF8");
+
+    const header = lines.find((line) => line.startsWith("entity_kind,"))!.split(",");
+    const column = (id: string) => header.findIndex((name) => name.startsWith(`field:${id}|`));
+    const elements = lines.filter((line) => line.startsWith("element,")).map((line) => line.split(","));
+    const [stress, factor] = [column("stress-von-mises-element"), column("safety-factor")];
+    expect(Math.max(...elements.map((cells) => Number(cells[stress])))).toBeCloseTo((summary as StructuralResultSummary).maxStress, 6);
+    const strengths = elements.map((cells) => Number(cells[stress]) * Number(cells[factor]));
+    expect(Math.min(...strengths) / Math.max(...strengths)).toBeCloseTo(1, 6);
+  });
+
+  test("a result of an earlier version says its element stress is an average, below its peak", () => {
+    const lines = text(buildSelectedResultExport(input(), "csv")).split("\n");
+    expect(lines).toContain("# element_stress_basis,average over each element; the highest stress in it can be higher. Run the study again to export that");
   });
 
   test("writes a canonical VTU volume grid and maps surface-node fields without inventing interior values", () => {
@@ -192,6 +232,15 @@ describe("selected-state raw result export", () => {
     ]);
     expect(numericDataArray(vtu, "stress-element")).toEqual([100, 200]);
     expect(numericDataArray(vtu, "stress-element.tensor")).toEqual(elementStress.tensorValues);
+  });
+
+  test("leaves out the tensor an older envelope copied from its first load case", () => {
+    const stress: ResultField = { ...displacement, id: "envelope-stress-surface", variantId: "envelope", type: "stress", component: "von_mises", units: "MPa", vectors: undefined, tensorValues: new Array<number>(24).fill(5) };
+    const exported = input({ variant: { id: "envelope", name: "Envelope" }, fields: [stress] });
+    expect(text(buildSelectedResultExport(exported, "csv"))).not.toContain("component=xx");
+    const vtu = text(buildSelectedResultExport(exported, "vtu"));
+    expect(vtu).not.toContain("envelope-stress-surface.tensor");
+    expect(numericDataArray(vtu, "envelope-stress-surface")).toEqual([0, 1, 2, 3, Number.NaN]);
   });
 
   test("writes one value at a node that the surface repeats on a material interface", () => {

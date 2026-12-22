@@ -316,7 +316,7 @@ export const SETTING_HELP: Record<SettingHelpId, SettingHelp> = {
   },
   targetSafetyFactor: {
     title: "Target safety factor",
-    body: "Reverse-checks the current result to estimate the maximum load for the safety factor you want. Higher targets allow less load.",
+    body: "Reverse-checks the current result to estimate how far the loads can grow for the safety factor you want. Higher targets allow less load. It gives a force when all forces push the same way, and otherwise the factor every load can be multiplied by.",
     visual: "results"
   },
   safetyFactorBasis: {

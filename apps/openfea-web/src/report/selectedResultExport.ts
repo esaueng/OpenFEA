@@ -1,6 +1,7 @@
 import type { OpenFEAModelJson } from "@openfea/core";
-import type { ResultField } from "@openfea/schema";
+import type { ResultField, ResultProvenance } from "@openfea/schema";
 import type { SolverSurfaceMesh } from "../projectFile";
+import { stressTensorOf } from "../resultSelection";
 import { formatResultProvenanceLabel } from "../unitDisplay";
 
 export const SELECTED_RESULT_EXPORT_SCHEMA_VERSION = "1.0.0";
@@ -23,6 +24,8 @@ export interface SelectedResultExportInput {
   model: Pick<OpenFEAModelJson, "schemaVersion" | "nodes" | "elementBlocks" | "coordinateSystem">;
   surfaceMesh: SolverSurfaceMesh;
   fields: ResultField[];
+  /** The source of the result, as its summary states it. */
+  provenance: ResultProvenance | undefined;
   /**
    * What the exported safety-factor fields divide by, e.g. "Yield strength over
    * von Mises stress" (plan 036 R3.4). Written as `safety_factor_basis` metadata
@@ -120,7 +123,7 @@ function exportContext(input: SelectedResultExportInput): ExportContext {
   const nodeCount = coordinates.length / 3;
   const cells = volumeCells(input.model.elementBlocks, nodeCount);
   if (!cells.length) throw new Error("Result export requires canonical volume-element connectivity.");
-  const fields = selectedCanonicalResultFields(input);
+  const fields = selectedCanonicalResultFields(input).map((field) => ({ ...field, tensorValues: stressTensorOf(field) }));
   if (!fields.length) throw new Error("No canonical result fields match the selected result state.");
   const surfaceNodeByVolumeNode = validateSurfaceTopology(input.surfaceMesh, coordinates, nodeCount);
   validateFields(fields, input.surfaceMesh, nodeCount, cells.length);
@@ -430,10 +433,11 @@ function exportMetadata(context: ExportContext): Array<[string, string]> {
     ["coordinate_system", "right-handed Z-up"],
     ["length_units", context.lengthUnits],
     ["value_basis", "canonical result contract"],
-    ["result_provenance", [...new Set(context.fields.map((field) => formatResultProvenanceLabel(field.provenance)))].join("; ")],
+    ["result_provenance", formatResultProvenanceLabel(input.provenance)],
     ...(context.fields.some((field) => field.type === "stress" && field.location === "node")
       ? [["nodal_stress_basis", "average of the elements at each node; lower than the unaveraged element peak"] as [string, string]]
       : []),
+    ...elementStressMetadata(context.fields),
     ["selection_scope", "selected state only"],
     ["variant_id", input.variant?.id ?? "default"],
     ["variant_name", input.variant?.name ?? "Default"],
@@ -448,6 +452,15 @@ function exportMetadata(context: ExportContext): Array<[string, string]> {
       ? [["material_interface_nodes", "one material's surface value per node"] as [string, string]]
       : [])
   ];
+}
+
+/** Which stress of each element its column holds: results of earlier versions stored the average, and the peak only in the summary. */
+function elementStressMetadata(fields: readonly ResultField[]): Array<[string, string]> {
+  const stress = fields.find((field) => field.type === "stress" && field.location === "element");
+  if (!stress) return [];
+  return [["element_stress_basis", stress.engineeringSource === "element_peak_von_mises"
+    ? "highest von Mises stress in each element; the safety factor of the element divides by it"
+    : "average over each element; the highest stress in it can be higher. Run the study again to export that"]];
 }
 
 function stateMetadata(state: SelectedResultState): Array<[string, string]> {

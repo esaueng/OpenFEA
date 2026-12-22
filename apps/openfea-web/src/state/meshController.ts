@@ -106,8 +106,7 @@ export function createMeshController(runtime: WorkspaceRuntime, services: MeshSe
       ));
       try {
         const record = await services.runMeshConvergence(study, caseId, probe, displayModel, {
-          customMaterials: project.customMaterials,
-          projectStudies: project.studies,
+          project,
           onProgress: setProgress,
           signal: abort.signal
         });

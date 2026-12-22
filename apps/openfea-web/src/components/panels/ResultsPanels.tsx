@@ -10,7 +10,7 @@ import { RESULT_FIELDS } from "@openfea/study-core";
 import { type ResultMode } from "../../workspaceViewTypes";
 import { availableStressComponents } from "../../resultSelection";
 import { formatDisplayNumber, formatMeshSourceLabel, formatResultMetric, formatResultNumber, hasResultUnit, legacyResultWarningForProvenance, solverMethodForResult, solverRunnerLabelForResult } from "../../unitDisplay";
-import { assessStructuralResult, reactionIsAppliedLoad } from "../../resultAssessment";
+import { assessStructuralResult, reactionIsAppliedLoad, scaledLoads } from "../../resultAssessment";
 import { dynamicPlaybackFrames, resultModesForSummary } from "../../resultFields";
 import { structuralHeadlineLabels } from "../../resultHeadlineLabels";
 import { assessResultQuality, conditionalAssessment } from "../../resultQuality";
@@ -124,7 +124,7 @@ export function ResultsPanelContent({
   // without one (older embeddings, tests) the solver's yield basis is what they hold.
   const safetyFactorBasis: ResolvedSafetyFactorBasis = safetyFactorBasisProp ?? YIELD_SAFETY_FACTOR_BASIS;
   const activeVariant = resultVariants.find((variant) => variant.id === activeResultVariantId);
-  const quality = assessResultQuality({ summary: resultSummary, study, variant: activeVariant, convergenceRecords: project.convergenceRecords, unitSystem: project.unitSystem });
+  const quality = assessResultQuality({ summary: resultSummary, project, study, displayModel, variant: activeVariant, unitSystem: project.unitSystem });
   const assessment = conditionalAssessment(assessStructuralResult(resultSummary, safetyFactorBasis.strength), quality);
   const loadCapacity = estimateAllowableLoadForSafetyFactor(resultSummary, targetSafetyFactor);
   const loadCapacityAtOne = estimateAllowableLoadForSafetyFactor(resultSummary, 1);
@@ -405,11 +405,11 @@ export function ResultsPanelContent({
                     <span>FoS</span>
                   </span>
                 </label>
-                {!reactionIsAppliedLoad(resultSummary, activeVariant?.kind) ? (
+                {!reactionIsAppliedLoad(resultSummary) ? (
                   <div className="capacity-readout">
                     <span>Load multiplier</span>
                     <strong>{`${formatLoadCapacity(loadCapacity.loadScale)}x`}</strong>
-                    <small>Scale every load by this factor to reach the target.</small>
+                    <small>{`Multiply ${scaledLoads(study)} by this factor to reach the target.`}</small>
                     <small>{`At 1.0 FoS · ${formatLoadCapacity(loadCapacityAtOne.loadScale)}x`}</small>
                   </div>
                 ) : (

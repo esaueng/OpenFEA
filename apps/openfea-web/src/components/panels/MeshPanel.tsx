@@ -10,7 +10,7 @@ import type { MeshConvergenceRecord, MeshConvergenceRung } from "@openfea/schema
 
 import { PREVIEW_ONLY_GEOMETRY_NOTICE, isPreviewOnlyGeometry } from "../../geometryFormats";
 
-import { convergenceRecordForStudy, solverFrameExtentsMm, type SolverFrameExtents } from "../../meshConvergence";
+import { convergenceRecordForCase, solverFrameExtentsMm, type SolverFrameExtents } from "../../meshConvergence";
 import { EXTRAPOLATION_NOTE, analyzeConvergence, convergenceHeadline, describeConvergence, formatConvergenceValue, formatPercent, type ConvergenceAnalysis } from "../../meshConvergenceAnalysis";
 import { stepGeometryMetadataForProject } from "../../stepGeometryState";
 
@@ -42,7 +42,7 @@ export function MeshPanel({ project, displayModel, study, selectedFace, viewMode
   const [probePointMm, setProbePointMm] = useState<[number, number, number]>([Number.NaN, Number.NaN, Number.NaN]);
   const validProbe = probePointMm.every(Number.isFinite);
   const extents = useMemo(() => probeEnabled ? solverFrameExtentsMm(study, displayModel) : null, [probeEnabled, study, displayModel]);
-  const latestConvergence = convergenceRecordForStudy(project.convergenceRecords, study, convergenceCaseId);
+  const latestConvergence = staticStudy && convergenceRecordForCase({ project, study: staticStudy, caseId: convergenceCaseId, displayModel });
 
   function runConvergence() {
     if (!staticStudy || !convergenceCaseId || (probeEnabled && !validProbe)) return;
@@ -233,7 +233,7 @@ function ConvergenceRecordCard({ record, current, unitSystem }: { record: MeshCo
   return (
     <div className="convergence-record">
       <strong>{convergenceHeadline(record)}</strong>
-      {!current && <p className="panel-warning"><AlertTriangle size={16} />This check was made for another setup or by an earlier version. Run it again for the current material, supports and loads.</p>}
+      {!current && <p className="panel-warning"><AlertTriangle size={16} />This check was made for another setup or by an earlier version. Run it again for the study as it is now.</p>}
       <ConvergenceQuantityCard analysis={analysis.displacement} unitSystem={unitSystem} />
       <ConvergenceQuantityCard analysis={analysis.peak_stress} unitSystem={unitSystem} site={finest?.peakStressSite} />
       {(analysis.displacement.extrapolated !== undefined || analysis.peak_stress.extrapolated !== undefined) && <p className="panel-copy">{EXTRAPOLATION_NOTE}</p>}

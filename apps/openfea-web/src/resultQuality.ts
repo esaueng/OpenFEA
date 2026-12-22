@@ -1,10 +1,10 @@
 import { SIGNIFICANT_RELATIVE_RESIDUAL, classifyResultProvenance, isBucklingResultSummary, isModalResultSummary, isModeShapeResultSummary, isStructuralResultSummary, isThermalResultSummary } from "@openfea/schema";
-import type { FailureAssessment, FrequencyResponseSummary, MeshConvergenceRecord, ModalMassParticipation, NonlinearSummary, ResultSummary, RunVariantRef, SolveRecord, StructuralResultSummary, Study } from "@openfea/schema";
-import { convergenceRecordForStudy } from "./meshConvergence";
-import { CONVERGED_WITHIN, analyzeConvergence, convergenceHeadline, formatPercent } from "./meshConvergenceAnalysis";
+import type { FailureAssessment, FrequencyResponseSummary, ModalMassParticipation, NonlinearSummary, Project, ResultSummary, RunVariantRef, SolveRecord, StructuralResultSummary, Study } from "@openfea/schema";
+import { convergenceRecordForCase, solvedLoadCaseId, type ConvergenceSetup } from "./meshConvergence";
+import { CONVERGED_WITHIN, analyzeConvergence, convergenceHeadline, formatPercent, type ConvergenceAnalysis } from "./meshConvergenceAnalysis";
 import { MODAL_DIRECTIONS, cumulativeParticipation } from "./modalMassParticipation";
 import { resultTierChip } from "./resultProvenance";
-import { formatResultMetric, formatResultNumber, lengthForUnits, type UnitSystem } from "./unitDisplay";
+import { formatResultMetric, formatResultNumber, lengthForUnits, stressForUnits, type UnitSystem } from "./unitDisplay";
 
 export type QualityStatus = "pass" | "check" | "concern";
 
@@ -29,9 +29,10 @@ export interface ResultQuality {
 
 export interface ResultQualityInput {
   summary: ResultSummary;
+  project: ConvergenceSetup["project"] & Pick<Project, "convergenceRecords">;
   study: Study;
+  displayModel: ConvergenceSetup["displayModel"];
   variant?: Pick<RunVariantRef, "kind" | "caseId">;
-  convergenceRecords?: readonly MeshConvergenceRecord[];
   unitSystem: UnitSystem;
 }
 
@@ -57,13 +58,15 @@ export const REQUIRED_EFFECTIVE_MASS = 0.9;
 export function assessResultQuality(input: ResultQualityInput): ResultQuality {
   const { summary } = input;
   const tier = classifyResultProvenance(summary.provenance);
-  if (tier !== "production_fea") {
-    // Mesh and solver checks say nothing about a result that is not a solve of this part.
+  const sourceLine = (status: QualityStatus): QualityLine => {
     const chip = resultTierChip(summary.provenance);
-    return finish([{ id: "source", label: "Result source", value: chip.label, status: "concern", detail: chip.description }]);
-  }
+    return { id: "source", label: "Result source", value: chip.label, status, detail: chip.description };
+  };
+  // Mesh and solver checks say nothing about a result that is not a solve of this part.
+  if (tier !== "production_fea" && tier !== "imported_file") return finish([sourceLine("concern")]);
   const record = summary.solveRecord;
   return finish([
+    ...(tier === "imported_file" ? [sourceLine("check")] : []),
     ...(record ? recordLines(record, summary, input.study, input.unitSystem) : [missingRecordLine()]),
     ...(isModeShapeResultSummary(summary) ? [modesLine(summary.requestedModeCount, summary.convergedModeCount)] : []),
     ...(isModalResultSummary(summary) && summary.massParticipation?.modes.length ? [effectiveMassLine(summary.massParticipation)] : []),
@@ -364,31 +367,51 @@ function effectiveMassLine(participation: ModalMassParticipation): QualityLine {
   };
 }
 
-function convergenceLine({ summary, study, variant, convergenceRecords, unitSystem }: ResultQualityInput): QualityLine {
+function convergenceLine({ summary, project, study, displayModel, variant }: ResultQualityInput): QualityLine {
   const base = { id: "convergence" as const, label: "Mesh convergence" };
-  if (study.type !== "static_stress") {
+  if (study.type !== "static_stress" || !isStructuralResultSummary(summary)) {
     return { ...base, value: "Not checked", status: "check", detail: convergenceUnchecked(summary), remedy: "finer_mesh" };
   }
-  const found = convergenceRecordForStudy(convergenceRecords, study, variant?.kind === "case" ? variant.caseId : undefined);
+  if (variant?.kind === "combination") {
+    return { ...base, value: "Not checked for this combination", status: "check", detail: "A mesh convergence check covers one load case and says nothing about a combination. Check the load cases it adds up under Mesh.", remedy: "convergence_check" };
+  }
+  if (variant?.kind === "envelope") {
+    return { ...base, value: "Not checked for the envelope", status: "check", detail: "A mesh convergence check covers one load case and says nothing about the envelope. Check the load cases behind it under Mesh.", remedy: "convergence_check" };
+  }
+  const caseId = solvedLoadCaseId(study, variant);
+  const found = caseId === undefined ? null : convergenceRecordForCase({ project, study, caseId, displayModel });
   if (!found) return { ...base, value: "Not checked", status: "check", detail: "One mesh cannot show its own error. Run Mesh convergence under Mesh.", remedy: "convergence_check" };
   if (!found.current) return { ...base, value: "Out of date", status: "check", detail: "The convergence check was made for another setup. Run it again under Mesh.", remedy: "convergence_check" };
   const { displacement, peak_stress: stress } = analyzeConvergence(found.record);
   const value = convergenceHeadline(found.record);
   if (displacement.verdict === "inconclusive") return { ...base, value, status: "check", detail: "The convergence check did not finish on three usable meshes. Look at its reasons under Mesh." };
-  // The ladder judges its own fine mesh; the working mesh may be coarser.
-  const shortfall = isStructuralResultSummary(summary) && displacement.extrapolated
-    ? Math.abs(lengthForUnits(summary.maxDisplacement, summary.maxDisplacementUnits, "SI").value - displacement.extrapolated) / displacement.extrapolated
-    : undefined;
   if (displacement.verdict !== "converged") return { ...base, value, status: "concern", detail: "Displacement still changes with the mesh, so stress does too. Use a finer mesh.", remedy: "finer_mesh" };
-  if (shortfall !== undefined && shortfall > CONVERGED_WITHIN.displacement) {
-    return { ...base, value, status: "check", detail: `The part converges on a finer mesh, but this run's displacement is ${formatPercent(shortfall)} from that value. Run with the fine preset.`, remedy: "finer_mesh" };
-  }
+  // The ladder judges its own fine mesh; this run's mesh may be coarser.
+  const displacementGap = distanceFromConverged(displacement, lengthForUnits(summary.maxDisplacement, summary.maxDisplacementUnits, "SI").value);
+  const displacementUse = displacementGap > CONVERGED_WITHIN.displacement
+    ? `This run's displacement is ${formatPercent(displacementGap)} from the value finer meshes reach, so run with the fine preset before using it.`
+    : "Displacement can be used.";
   switch (stress.verdict) {
-    case "converged": return { ...base, value, status: "pass", detail: "Displacement and peak stress no longer depend on the mesh." };
-    case "singular_suspected": return { ...base, value, status: "concern", detail: "Peak stress keeps rising with every refinement, so its value, and any safety factor from it, is set by the mesh. Displacement can be used." };
+    case "singular_suspected": return { ...base, value, status: "concern", detail: `Peak stress keeps rising with every refinement, so its value, and any safety factor from it, is set by the mesh. ${displacementUse}` };
     case "not_converged":
-    case "inconclusive": return { ...base, value, status: "concern", detail: "Displacement can be used, but peak stress still changes with the mesh. Refine around the peak.", remedy: "finer_mesh" };
+    case "inconclusive": return { ...base, value, status: "concern", detail: `${displacementUse} Peak stress still changes with the mesh. Refine around the peak.`, remedy: "finer_mesh" };
+    case "converged": {
+      const stressGap = distanceFromConverged(stress, stressForUnits(summary.maxStress, summary.maxStressUnits, "SI").value);
+      const gaps = [
+        ...(displacementGap > CONVERGED_WITHIN.displacement ? [`displacement is ${formatPercent(displacementGap)}`] : []),
+        ...(stressGap > CONVERGED_WITHIN.peak_stress ? [`peak stress is ${formatPercent(stressGap)}`] : [])
+      ];
+      return gaps.length
+        ? { ...base, value, status: "check", detail: `The part converges on a finer mesh, but this run's ${joinWords(gaps)} from that value. Run with the fine preset.`, remedy: "finer_mesh" }
+        : { ...base, value, status: "pass", detail: "Displacement and peak stress no longer depend on the mesh." };
+    }
   }
+}
+
+/** How far a run's own value is from the mesh-independent one, relative to it. */
+function distanceFromConverged({ extrapolated, values }: ConvergenceAnalysis, value: number): number {
+  const target = extrapolated ?? values.at(-1)!;
+  return Math.abs(value - target) / Math.abs(target);
 }
 
 function convergenceUnchecked(summary: ResultSummary): string {
@@ -414,7 +437,7 @@ export function conditionalAssessment(assessment: FailureAssessment, quality: Re
   if (assessment.status === "unknown" || quality.status === "pass") return assessment;
   const list = openCheckNames(quality);
   const source = quality.lines.find((line) => line.id === "source");
-  if (source) {
+  if (source?.status === "concern") {
     return { ...assessment, status: assessment.status === "pass" ? "warning" : assessment.status, title: "Safety factor not reliable", message: `${assessment.message} ${source.detail}` };
   }
   if (assessment.status !== "pass") {

@@ -1,10 +1,11 @@
 import { convergenceDisplacements, isStructuralResultSummary } from "@openfea/schema";
-import type { DisplayModel, MeshConvergenceRecord, MeshConvergenceRung, ResultField, ResultSummary, RunVariantResult, StructuralResultSummary, Study } from "@openfea/schema";
+import type { DisplayModel, MeshConvergenceRecord, MeshConvergenceRung, Project, ResultField, ResultSummary, RunVariantRef, RunVariantResult, StructuralResultSummary, Study } from "@openfea/schema";
 import { displayDirectionToSolverFrame } from "@openfea/core-adapter";
 import { BROWSER_SOLVE_LIMITS } from "@openfea/solve-pipeline/limits";
 import { solverUnitsToMm } from "./peakStressSite";
 import { barycentricVector } from "./resultSelection";
 import type { SolverSurfaceMesh } from "./projectFile";
+import { inputsDigest, runInputsSignature } from "./state/runInputs";
 
 export const CONVERGENCE_PRESETS = ["coarse", "medium", "fine"] as const;
 export const CONVERGENCE_DISPLACEMENT_THRESHOLD = 0.05;
@@ -47,9 +48,7 @@ export type ConvergenceProbe = {
   label?: string;
 };
 
-export type MeshConvergenceRunInput = {
-  study: StaticStudy;
-  caseId: string;
+export type MeshConvergenceRunInput = ConvergenceSetup & {
   probe?: ConvergenceProbe;
   prepareMesh: (preset: ConvergencePreset, isolatedStudy: StaticStudy) => Promise<PreparedConvergenceMesh>;
   solve: (study: StaticStudy, preset: ConvergencePreset) => Promise<ConvergenceSolveResult>;
@@ -138,7 +137,7 @@ export async function runStaticMeshConvergence(input: MeshConvergenceRunInput): 
     createdAt,
     completedAt: now(),
     ...(input.probe ? { probe: { ...input.probe, source: "explicit" as const, coordinateSpace: "solver" as const, units: "mm" as const } } : {}),
-    setupFingerprint: convergenceSetupFingerprint(input.study, input.caseId),
+    setupFingerprint: convergenceSetupFingerprint(input),
     rungs,
     classification: classification.classification,
     ...(classification.lastStepChanges ? { lastStepChanges: classification.lastStepChanges } : {})
@@ -164,48 +163,41 @@ export function convergenceStudyForCase(study: StaticStudy, caseId: string): Sta
   };
 }
 
+/** One static load case, and the parts of the project its answer depends on. */
+export interface ConvergenceSetup {
+  project: Pick<Project, "customMaterials" | "geometryFiles" | "studies">;
+  study: StaticStudy;
+  caseId: string;
+  displayModel?: Pick<DisplayModel, "coreCloudGeometry"> | null;
+}
+
 /**
- * Digest of what a ladder solved for one case: its material, supports and loads.
- * A result set up differently is not covered by the ladder's verdict.
+ * Digest of what a ladder solved: every input of a run of its load case but the
+ * mesh, which the ladder chooses itself. A result with another digest is not
+ * covered by the ladder's verdict.
  */
-export function convergenceSetupFingerprint(study: StaticStudy, caseId: string): string {
-  const isolated = convergenceStudyForCase(study, caseId);
-  const text = canonicalJson({
-    materials: isolated.materialAssignments.map(({ materialId, bodyId, parameters }) => ({ materialId, bodyId, parameters })),
-    supports: isolated.constraints.map(({ type, selectionRef, selectionRefs, parameters }) => ({ type, selectionRef, selectionRefs, parameters })),
-    loads: isolated.loads.map(({ type, selectionRef, selectionRefs, parameters }) => ({ type, selectionRef, selectionRefs, parameters }))
-  });
-  // FNV-1a; this only has to notice an edit, not resist one.
-  let hash = 0x811c9dc5;
-  for (let index = 0; index < text.length; index += 1) {
-    hash = Math.imul(hash ^ text.charCodeAt(index), 0x01000193) >>> 0;
-  }
-  return `setup-${hash.toString(16).padStart(8, "0")}`;
+export function convergenceSetupFingerprint({ project, study, caseId, displayModel }: ConvergenceSetup): string {
+  // The isolated study holds the loads of the case, so the name of the case does not matter.
+  return inputsDigest(runInputsSignature(project, { ...convergenceStudyForCase(study, caseId), loadCases: [] }, displayModel));
 }
 
-function canonicalJson(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
-  if (value && typeof value === "object") {
-    return `{${Object.entries(value)
-      .filter(([, entry]) => entry !== undefined)
-      .sort(([left], [right]) => (left < right ? -1 : 1))
-      .map(([key, entry]) => `${JSON.stringify(key)}:${canonicalJson(entry)}`)
-      .join(",")}}`;
-  }
-  return JSON.stringify(value) ?? "null";
+/**
+ * The load case a result answers for. A combination or an envelope has none; a
+ * result that does not say which it is has the study's own, if there is only one.
+ */
+export function solvedLoadCaseId(study: StaticStudy, variant: Pick<RunVariantRef, "kind" | "caseId"> | undefined): string | undefined {
+  if (variant) return variant.kind === "case" ? variant.caseId : undefined;
+  if (!study.loadCases?.length) return "case-default";
+  const enabled = study.loadCases.filter((loadCase) => loadCase.enabled);
+  return enabled.length === 1 ? enabled[0]!.id : undefined;
 }
 
-/** The newest ladder for a study, and whether it solved the setup the study has now. */
-export function convergenceRecordForStudy(
-  records: readonly MeshConvergenceRecord[] | undefined,
-  study: Study,
-  caseId?: string
-): { record: MeshConvergenceRecord; current: boolean } | null {
-  if (study.type !== "static_stress") return null;
-  const record = [...(records ?? [])].reverse().find((candidate) => candidate.studyId === study.id && (!caseId || candidate.caseId === caseId));
+/** The newest ladder for a load case, and whether it solved the setup the case has now. */
+export function convergenceRecordForCase({ project, study, caseId, displayModel }: ConvergenceSetup & { project: Pick<Project, "convergenceRecords"> }): { record: MeshConvergenceRecord; current: boolean } | null {
+  const record = project.convergenceRecords?.findLast((candidate) => candidate.studyId === study.id && candidate.caseId === caseId);
   if (!record) return null;
   try {
-    return { record, current: record.setupFingerprint === convergenceSetupFingerprint(study, record.caseId) };
+    return { record, current: record.setupFingerprint === convergenceSetupFingerprint({ project, study, caseId, displayModel }) };
   } catch {
     // The case it solved has since been removed or emptied.
     return { record, current: false };

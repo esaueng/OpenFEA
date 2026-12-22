@@ -203,6 +203,9 @@ type StructuralSolution = {
   diagnostics: object;
 };
 
+/** Marks element fields made from the highest von Mises stress in each element, not from its average. */
+const ELEMENT_PEAK_SOURCE = "element_peak_von_mises";
+
 function structuralCoreResult(
   model: NormalizedOpenFEAModel,
   { surfaceMesh, surfaceMaterials }: { surfaceMesh: SolverSurfaceMesh; surfaceMaterials: number[] },
@@ -256,10 +259,10 @@ function structuralCoreResult(
       type: "stress",
       component: "von_mises",
       location: "element",
-      values: scaleValues(elementStress.vonMises, stressScale),
+      values: scaleValues(peakStress, stressScale),
       units: "MPa",
       meshRef: "solver-volume",
-      engineeringSource: "raw_element_von_mises"
+      engineeringSource: ELEMENT_PEAK_SOURCE
     })
   ];
   if (hasYieldStrength(model)) {
@@ -271,7 +274,7 @@ function structuralCoreResult(
         values: safetyFactor,
         units: "ratio",
         meshRef: "solver-volume",
-        engineeringSource: "raw_element_von_mises"
+        engineeringSource: ELEMENT_PEAK_SOURCE
       }),
       createCoreResultField({
         id: "safety-factor-surface",
@@ -449,12 +452,12 @@ export function dynamicCoreResultFromSolve(
         type: "stress",
         component: "von_mises",
         location: "element",
-        values: scaleValues(frame.vonMises.values, stressScale),
+        values: scaleValues((frame.vonMisesPeak ?? frame.vonMises).values, stressScale),
         units: "MPa",
         meshRef: "solver-volume",
         frameIndex: frame.frameIndex,
         timeSeconds: frame.timeSeconds,
-        engineeringSource: "raw_element_von_mises"
+        engineeringSource: ELEMENT_PEAK_SOURCE
       })
     );
     if (surfaceYield !== undefined) {
@@ -468,7 +471,7 @@ export function dynamicCoreResultFromSolve(
           meshRef: "solver-volume",
           frameIndex: frame.frameIndex,
           timeSeconds: frame.timeSeconds,
-          engineeringSource: "raw_element_von_mises"
+          engineeringSource: ELEMENT_PEAK_SOURCE
         }),
         createCoreResultField({
           id: `frame-${frame.frameIndex}-safety-factor-surface`,

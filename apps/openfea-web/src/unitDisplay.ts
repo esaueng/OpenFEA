@@ -1,5 +1,5 @@
 import { formatDisplayNumber, SIGNIFICANT_DIGITS } from "./formatDisplayNumber";
-import { assertNever, classifyResultProvenance, isBucklingResultSummary, isModalResultSummary, isStructuralResultSummary, isThermalResultSummary, studyTypeOfResult } from "@openfea/schema";
+import { IMPORTED_PROJECT_SOLVER, assertNever, classifyResultProvenance, isBucklingResultSummary, isModalResultSummary, isStructuralResultSummary, isThermalResultSummary, studyTypeOfResult } from "@openfea/schema";
 import type { BucklingResultSummary, DisplayModel, Material, ModalResultSummary, Project, ResultField, ResultProvenance, ResultSummary, StructuralResultSummary, Study, ThermalResultSummary } from "@openfea/schema";
 
 import { MATERIAL_PROPERTIES, STUDY_TYPES, type MaterialProperty } from "@openfea/study-core";
@@ -204,7 +204,10 @@ export function resultSummaryForUnits(summary: ResultSummary, unitSystem: UnitSy
     maxDisplacement: displacement.value,
     maxDisplacementUnits: displacement.units,
     reactionForce: reaction.value,
-    reactionForceUnits: reaction.units
+    reactionForceUnits: reaction.units,
+    ...(summary.loadSummary?.appliedLoadMagnitude !== undefined ? {
+      loadSummary: { ...summary.loadSummary, appliedLoadMagnitude: forceForUnits(summary.loadSummary.appliedLoadMagnitude, summary.reactionForceUnits, unitSystem).value }
+    } : {})
   };
 }
 
@@ -280,10 +283,9 @@ export function formatResultProvenanceLabel(provenance: ResultProvenance | undef
   if (tier === "core_preview") return "OpenFEA Core Preview (coarse block proxy)";
   if (tier === "local_estimate") return "Estimate (not FEA)";
   if (tier === "analytical_benchmark") return "Analytical benchmark";
-  if (tier === "production_fea") {
-    if (provenance?.runnerVersion?.startsWith("browser-")) return "OpenFEA Core Local (in-browser)";
-    return provenance?.solver === "opencae-core-cloud" ? "OpenCAE Core Cloud" : "OpenFEA Core Local";
-  }
+  const solver = provenance?.solver === "opencae-core-cloud" ? "OpenCAE Core Cloud" : "OpenFEA Core Local";
+  if (tier === "imported_file") return provenance?.solver === IMPORTED_PROJECT_SOLVER ? "Project file, solver not recorded" : `${solver} (according to a project file, not confirmed by a new run)`;
+  if (tier === "production_fea") return provenance?.runnerVersion?.startsWith("browser-") ? "OpenFEA Core Local (in-browser)" : solver;
   return "Unknown result source";
 }
 
@@ -318,6 +320,7 @@ export function defaultSolverMethodForStudy(study: Pick<Study, "type">): string 
 }
 
 export function solverRunnerLabelForResult(provenance: ResultProvenance | undefined): string {
+  if (provenance?.solver === IMPORTED_PROJECT_SOLVER) return "--";
   if (provenance?.runnerVersion?.startsWith("browser-")) return "in-browser solve worker";
   return provenance?.solver === "opencae-core-cloud" ? "cloud container" : "local core worker";
 }

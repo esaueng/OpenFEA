@@ -71,17 +71,19 @@ export function nearestCurvePoint(curve: ResponseCurve, x: number): number {
 
 export interface ResponseModeReading {
   frequencyHz: number;
-  /** Largest amplitude within three damping bandwidths of the mode; absent for a mode outside the sweep. */
+  /** Amplitude at the mode's own frequency; absent for a mode outside the sweep. */
   amplitude?: number;
 }
 
 /** What the sweep reaches at each natural frequency: the table view of the curve. */
-export function responseAtModes({ frequenciesHz, displacementAmplitudes, modeFrequenciesHz, dampingRatio }: FrequencyResponseSummary): ResponseModeReading[] {
-  const [start, end] = [frequenciesHz[0]!, frequenciesHz.at(-1)!];
+export function responseAtModes({ frequenciesHz, displacementAmplitudes: amplitudes, modeFrequenciesHz }: Pick<FrequencyResponseSummary, "frequenciesHz" | "displacementAmplitudes" | "modeFrequenciesHz">): ResponseModeReading[] {
   return modeFrequenciesHz.map((frequencyHz) => {
-    if (frequencyHz < start || frequencyHz > end) return { frequencyHz };
-    const reach = frequencyHz * dampingRatio * 3;
-    const nearby = displacementAmplitudes.filter((_, index) => Math.abs(frequenciesHz[index]! - frequencyHz) <= reach);
-    return nearby.length ? { frequencyHz, amplitude: Math.max(...nearby) } : { frequencyHz };
+    // The sweep solves the peak of every mode, so the solved frequencies on either side are close.
+    const above = frequenciesHz.findIndex((solved) => solved >= frequencyHz);
+    if (above < 0 || frequencyHz < frequenciesHz[0]!) return { frequencyHz };
+    const below = Math.max(above - 1, 0);
+    const gap = frequenciesHz[above]! - frequenciesHz[below]!;
+    const share = gap > 0 ? (frequencyHz - frequenciesHz[below]!) / gap : 1;
+    return { frequencyHz, amplitude: amplitudes[below]! + share * (amplitudes[above]! - amplitudes[below]!) };
   });
 }

@@ -23,6 +23,7 @@ const MODE_SHAPE_LEGEND_GRADIENT = resultScaleCssGradient({ type: "displacement"
 export function ModalResultsPanelContent({
   project,
   study,
+  displayModel,
   resultSummary,
   resultControlsBusy = false,
   resultsOutdated = false,
@@ -34,7 +35,7 @@ export function ModalResultsPanelContent({
   const participation = resultSummary.massParticipation;
   const activeParticipation = participation?.modes.find((mode) => mode.modeIndex === activeMode?.modeIndex);
   const resultProvenance = resultSummary.provenance;
-  const quality = assessResultQuality({ summary: resultSummary, study, convergenceRecords: project.convergenceRecords, unitSystem: project.unitSystem });
+  const quality = assessResultQuality({ summary: resultSummary, project, study, displayModel, unitSystem: project.unitSystem });
   const lowMassDirections = participation?.modes.length ? lowEffectiveMassDirections(participation) : [];
   return (
     <Panel title="Results" helper="Inspect converged natural frequencies and normalized mode shapes.">
@@ -131,6 +132,7 @@ export function ModalResultsPanelContent({
 export function BucklingResultsPanelContent({
   project,
   study,
+  displayModel,
   resultSummary,
   resultControlsBusy = false,
   resultsOutdated = false,
@@ -139,7 +141,7 @@ export function BucklingResultsPanelContent({
   ...shared
 }: RightPanelProps & { resultSummary: BucklingResultSummary }) {
   const { modes, reference } = resultSummary;
-  const quality = assessResultQuality({ summary: resultSummary, study, convergenceRecords: project.convergenceRecords, unitSystem: project.unitSystem });
+  const quality = assessResultQuality({ summary: resultSummary, project, study, displayModel, unitSystem: project.unitSystem });
   return (
     <Panel title="Results" helper="How many times the applied load the part takes before it buckles, and the shape it buckles into.">
       {resultSummary.warning && <p className="panel-warning" role="status"><AlertTriangle size={16} />{resultSummary.warning}</p>}

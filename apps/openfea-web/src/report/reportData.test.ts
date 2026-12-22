@@ -10,7 +10,7 @@ import { resolveResultColorScale } from "../resultColorScale";
 import { formatDeformationFactor, resolvedDeformation } from "../resultDeformation";
 import { TET4_BENDING_LOCKING_NOTE } from "../runAdvisories";
 import { rebaseSafetyFactorSummary, resolveSafetyFactorBasis } from "../safetyFactorBasis";
-import { stressPascalsFromProjectUnits } from "../unitDisplay";
+import { resultSummaryForUnits, stressPascalsFromProjectUnits } from "../unitDisplay";
 
 const productionSummary: StructuralResultSummary = {
   maxStress: 142,
@@ -20,6 +20,7 @@ const productionSummary: StructuralResultSummary = {
   safetyFactor: 1.8,
   reactionForce: 500,
   reactionForceUnits: "N",
+  loadSummary: { appliedLoadMagnitude: 500 },
   provenance: {
     kind: "opencae_core_fea",
     solver: "opencae-core-sparse-tet",
@@ -205,6 +206,16 @@ describe("buildReportData", () => {
     expect(resolvedDeformation({ ...common, resultFields: [real], resultMode: "mode_shape" })).toBeNull();
   });
 
+  test("a report of results from a project file says so and keeps their checks", () => {
+    const own = report();
+    const data = report({ resultSummary: { ...productionSummary, provenance: { ...productionSummary.provenance!, importedFromFile: true } } });
+    const label = "OpenFEA Core Local (according to a project file, not confirmed by a new run)";
+    expect(data).toMatchObject({ provenanceTier: "imported_file", provenanceLabel: label });
+    expect(data.coverMeta).toContainEqual({ label: "Solver", value: label });
+    expect(data.resultQuality.rows[0]).toEqual(["Result source", "From project file", expect.anything(), expect.stringContaining("Run the study again")]);
+    expect(data.resultQuality.rows.slice(1)).toEqual(own.resultQuality.rows);
+  });
+
   test("preserves honest panel formatting and estimated mesh labels", () => {
     const data = report();
 
@@ -283,9 +294,22 @@ describe("buildReportData", () => {
     const [figure] = report({ captures: drawnAs({ showDeformed: false, colorScale }) }).figures;
     expect(figure!.legend).toMatchObject({ min: "0 MPa", max: "60 MPa" });
     expect(new Set(figure!.legend.colors).size).toBe(8);
-    expect(figure!.caption).toContain("Values outside the color range take the end colors.");
+    expect(figure!.caption).toContain("Magenta is above 60 MPa.");
+    expect(figure!.caption).not.toMatch(/end colors|grey/i);
     expect(figure!.caption).toContain("Undeformed shape.");
     expect(figure!.caption).toContain("Contours show nodal averages. The max stress is the highest unaveraged element value, 142 MPa.");
+  });
+
+  test("explains the colors of values outside a typed range as the figure paints them", () => {
+    const caption = (min: number, max: number) => {
+      const stress = { ...fields[0]!, values: [min, max], min, max };
+      const colorScale = resolveResultColorScale({ type: "stress", automaticRange: stress, setting: { rangeMode: "manual", manualMin: 10, manualMax: 20, bands: "continuous" } });
+      return report({ resultFields: [stress, fields[1]!], captures: drawnAs({ colorScale }) }).figures[0]!.caption;
+    };
+    expect(caption(0, 142)).toContain("Grey is below 10 MPa, magenta is above 20 MPa.");
+    expect(caption(12, 142)).toContain("Magenta is above 20 MPa.");
+    expect(caption(0, 18)).toContain("Grey is below 10 MPa.");
+    expect(caption(12, 18)).not.toMatch(/grey|magenta|end colors/i);
   });
 
   test("names the case a result belongs to and scales an envelope by a factor, not a force", () => {
@@ -295,7 +319,7 @@ describe("buildReportData", () => {
     expect(lift.results[0]).toEqual({ label: "Load case", value: "Lift" });
     expect(lift.loads.headers.at(-1)).toBe("Load case");
     expect(lift.loads.rows[0]?.at(-1)).toBe("Lift");
-    const envelope = report({ study: cases, variant: { name: "Envelope", kind: "envelope" }, targetSafetyFactor: 2 });
+    const envelope = report({ study: cases, variant: { name: "Envelope", kind: "envelope" }, resultSummary: { ...productionSummary, loadSummary: undefined }, targetSafetyFactor: 2 });
     expect(envelope.keyResults[0]).toEqual({ label: "Max von Mises stress, any case", value: "142 MPa" });
     expect(envelope.loadCapacity).toEqual([
       { label: "Load multiplier at FoS 1.0, yield, von Mises", value: "1.8x every load" },
@@ -462,6 +486,28 @@ describe("buildReportData", () => {
     ]);
   });
 
+  test("states a multiplier where the reaction is not the applied load", () => {
+    // 1000 N against 950 N: the supports carry 50 N of the 1950 N on the part.
+    const balanced = { ...productionSummary, reactionForce: 50, loadSummary: { appliedLoadMagnitude: 1950 } };
+    expect(report({ resultSummary: balanced, targetSafetyFactor: 2 }).loadCapacity).toEqual([
+      { label: "Load multiplier at FoS 1.0, yield, von Mises", value: "1.8x every load" },
+      { label: "Target factor of safety", value: "2" },
+      { label: "Load multiplier at target FoS", value: "0.9x every load" }
+    ]);
+    // A result of an earlier version does not say what was applied.
+    const { loadSummary: _applied, ...earlier } = balanced;
+    expect(report({ resultSummary: earlier }).loadCapacity[0]!.label).toContain("Load multiplier");
+    // The comparison holds in either unit system.
+    const inPounds = resultSummaryForUnits(productionSummary, "US");
+    expect(report({ unitSystem: "US", resultSummary: inPounds }).loadCapacity[0]).toEqual({ label: "Current applied load", value: "112.4 lbf" });
+  });
+
+  test("an imposed displacement has to grow with the loads", () => {
+    const study = bracketDemoProject.studies[0]!;
+    const moved = { ...study, constraints: [...study.constraints, { ...study.constraints[0]!, id: "pd", type: "prescribed_displacement", parameters: { value: 0.5, units: "mm", component: "x" } }] } as Study;
+    expect(report({ study: moved, resultSummary: { ...productionSummary, loadSummary: undefined } }).loadCapacity[0]!.value).toBe("1.8x every load and imposed displacement");
+  });
+
   test("defaults the reverse-check target to 1.5 and omits it when the reaction force is invalid", () => {
     const data = report();
     expect(data.loadCapacity).toContainEqual({ label: "Target factor of safety", value: "1.5" });
@@ -623,7 +669,8 @@ describe("buildReportData", () => {
       createdAt: "2026-09-01T00:00:00.000Z", completedAt: "2026-09-01T00:01:00.000Z",
       rungs, classification: "unconverged", lastStepChanges: { displacement: 0.04, stress: 0.26 }
     };
-    const table = report({ convergenceRecords: [record] }).meshConvergence!;
+    const withRecord = (stored: MeshConvergenceRecord) => ({ ...bracketDemoProject, convergenceRecords: [stored] });
+    const table = report({ project: withRecord(record) }).meshConvergence!;
     expect(table.headers).toEqual(["Mesh", "Elements", "DOFs", "Max displacement", "Peak von Mises stress", "Status"]);
     expect(table.rows[2]).toEqual(["Fine", "64,000", "150,000", "0.4938 mm", "190 MPa", "Solved"]);
     // Second-order: 0.4, 0.475, 0.49375 halve the element size each time and head to 0.5.
@@ -633,10 +680,17 @@ describe("buildReportData", () => {
     // The fixture carries no setup fingerprint, so it cannot be claimed for this setup.
     expect(table.footnote).toContain("does not cover this result");
 
-    const capped = report({ convergenceRecords: [{ ...record, rungs: [rungs[0]!, { requestedPreset: "medium", status: "skipped", skipReason: "150k DOF ceiling" }, rungs[2]!] }] }).meshConvergence!;
+    const capped = report({ project: withRecord({ ...record, rungs: [rungs[0]!, { requestedPreset: "medium", status: "skipped", skipReason: "150k DOF ceiling" }, rungs[2]!] }) }).meshConvergence!;
     expect(capped.rows[1]).toEqual(["Medium", "--", "--", "--", "--", "Skipped: 150k DOF ceiling"]);
     expect(capped.footnote).toMatch(/^Inconclusive\./);
-    expect(report({ convergenceRecords: [{ ...record, studyId: "another-study" }] }).meshConvergence).toBeNull();
+    expect(report({ project: withRecord({ ...record, studyId: "another-study" }) }).meshConvergence).toBeNull();
+
+    // A combination or an envelope never borrows the numbers of one of its cases.
+    for (const kind of ["combination", "envelope"] as const) {
+      const shown = report({ project: withRecord(record), variant: { name: "All loads", kind } });
+      expect(shown.meshConvergence).toBeNull();
+      expect(shown.resultQuality.rows.find(([label]) => label === "Mesh convergence")![1]).toMatch(kind === "combination" ? /^Not checked for this combination$/ : /^Not checked for the envelope$/);
+    }
   });
 
   test("renders multi-face supports/loads as joined targets (Decision 2)", () => {
