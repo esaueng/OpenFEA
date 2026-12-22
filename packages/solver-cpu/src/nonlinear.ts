@@ -3,7 +3,7 @@ import type { Kernel, SolidOperators, SparseFactor } from "@openfea/kernel";
 import { separableContacts } from "./connections";
 import { ContactForces, type ContactPairResult } from "./contact";
 import { findContactPoints, modelDiagonal, type ContactPair } from "./contact-geometry";
-import { nodesOfFreeDofs, sharedKernel } from "./linear-system";
+import { hasVanishingPivot, nodesOfFreeDofs, sharedKernel } from "./linear-system";
 import { DEFAULT_LOAD_STEPS } from "./limits";
 import { interruptionError, isMemoryShortage, memoryShortage, shortageError } from "./memory";
 import { averageAtNodes } from "./recovery";
@@ -319,7 +319,7 @@ class NonlinearProblem {
   private leavesPartFree(): boolean {
     if (!this.proximal || !this.factor) return false;
     const matrix = this.assembly.matrix(this.displacement, { touching: false, proximal: 0, softening: undefined });
-    return this.factor.factorize(matrix.values).perturbedPivots > 0;
+    return hasVanishingPivot(this.factor.factorize(matrix.values));
   }
 
   /** Forces of contact and of the stress that yielding relieves. */
@@ -340,7 +340,7 @@ class NonlinearProblem {
         if (shortage) return shortageError(shortage);
       }
       const info = this.factor.factorize(matrix.values, stop);
-      if (info.perturbedPivots === 0) return { solution: this.factor.solveRefined(residual).solution };
+      if (!hasVanishingPivot(info)) return { solution: this.factor.solveRefined(residual).solution };
       if (this.proximal) return { code: "singular-system", message: "The supports and contacts leave part of the model free to move." };
       this.proximal = true;
     }

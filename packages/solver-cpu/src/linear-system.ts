@@ -83,10 +83,28 @@ const SINGULAR_ERROR: CpuSolverError = {
 };
 
 /**
+ * A pivot this far below its diagonal is rounding, not stiffness. Free motion
+ * leaves pivots of 1e-13 to 5e-13 on meshes of 20,000 to 70,000 unknowns. A held
+ * strip 2,000 times as long as it is thick still has 1e-10.
+ */
+const SINGULAR_PIVOT_RATIO = 1e-12;
+
+/**
+ * Rounding can hide free motion from the pivots, most of all on large meshes.
+ * The solution then fails to balance the load by about the whole load, where
+ * the strip above is within 0.3%.
+ */
+const UNBALANCED_RELATIVE_RESIDUAL = 1e-2;
+
+/**
  * A refined direct solve has a backward error near 1e-16. Anything above this
  * level means the factorization itself lost accuracy.
  */
 const CONVERGED_BACKWARD_ERROR = 1e-13;
+
+export function hasVanishingPivot({ perturbedPivots, minPivotRatio }: Pick<FactorInfo, "perturbedPivots" | "minPivotRatio">): boolean {
+  return perturbedPivots > 0 || minPivotRatio < SINGULAR_PIVOT_RATIO;
+}
 
 /** Above this the mode-count check would add minutes, about as long as the factorization itself. */
 const MAX_COUNT_CHECK_FLOPS = 2e11;
@@ -136,7 +154,7 @@ export class LinearSystem {
   get singular(): boolean {
     // The matrix is positive definite by construction, so a negative pivot is a
     // vanishing one that rounding pushed below zero.
-    return this.info !== undefined && (this.info.perturbedPivots > 0 || this.info.negativePivots > 0);
+    return this.info !== undefined && (hasVanishingPivot(this.info) || this.info.negativePivots > 0);
   }
 
   /** `initialGuess` and `tolerance` only affect the iterative method. */
@@ -156,7 +174,7 @@ export class LinearSystem {
     this.worstBackwardError = Math.max(this.worstBackwardError, refined.backwardError);
     this.refinementSteps += refined.refinementSteps;
     const { solution, relativeResidual } = refined;
-    if (this.singular && !(relativeResidual <= SINGULAR_RELATIVE_RESIDUAL)) {
+    if (!(relativeResidual <= (this.singular ? SINGULAR_RELATIVE_RESIDUAL : UNBALANCED_RELATIVE_RESIDUAL))) {
       return { ok: false, error: SINGULAR_ERROR, iterations: 0, residualNorm: relativeResidual * euclideanNorm(rhs), relativeResidual };
     }
     return {

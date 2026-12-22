@@ -5,6 +5,7 @@ import { assembleDenseStiffness, assembleSparseStiffness } from "../src/solver";
 import { LinearSystem } from "../src/linear-system";
 import { addCsrMatrices } from "../src/stiffness-assembly";
 import { CooAccumulator, csrMatVec, type CsrMatrix } from "../src/sparse";
+import { barModel } from "./bar-model";
 import { createStructuredCantileverModel } from "./helpers";
 
 function matrix(rows: number[][]): CsrMatrix {
@@ -90,5 +91,40 @@ describe("kernel assembly", () => {
     expect(Array.from({ length: 3 }, (_, column) => Array.from(csrMatVec(sum, Float64Array.from([0, 1, 2], (i) => (i === column ? 1 : 0))))))
       .toEqual([[2, 5, 2], [5, 3, 0], [2, 0, 5]]);
     expect(Array.from(sum.colInd)).toEqual([0, 1, 2, 0, 1, 0, 2]);
+  });
+});
+
+describe("parts that are free to move", () => {
+  const cells: [number, number, number] = [12, 8, 8];
+  const block = barModel({ size: [120, 80, 80], cells, order: "Tet10" });
+  const nodesWhere = (holds: (x: number, z: number) => boolean) => Array.from({ length: block.nodes.coordinates.length / 3 }, (_, node) => node)
+    .filter((node) => holds(block.nodes.coordinates[node * 3], block.nodes.coordinates[node * 3 + 2]));
+  const heldBy = (nodes: number[], components: Array<"x" | "y" | "z">, totalForce: [number, number, number]) => solveStaticLinearTet({
+    ...block,
+    nodeSets: [...block.nodeSets, { name: "held", nodes }],
+    boundaryConditions: [{ name: "held", type: "fixed", nodeSet: "held", components }],
+    loads: [{ name: "push", type: "surfaceForce", surfaceSet: "right", totalForce }],
+    steps: [{ name: "static", type: "staticLinear", boundaryConditions: ["held"], loads: ["push"] }]
+  }, { method: "sparse" });
+
+  // On a mesh this size, rounding leaves the vanishing pivots just large enough to divide by.
+  test.each([
+    ["sliding on rollers", nodesWhere((_, z) => z < 1e-9), ["z"], [1000, 0, 0]],
+    ["turning on a hinge", nodesWhere((x, z) => x < 1e-9 && z < 1e-9), ["x", "y", "z"], [0, 0, -1000]]
+  ] as const)("refuses a block %s", (_, nodes, components, force) => {
+    expect(heldBy(nodes, [...components], [...force])).toMatchObject({ ok: false, error: { code: "singular-system" } });
+  });
+
+  test("solves a strip 2,000 times as long as it is thick", () => {
+    const strip = barModel({ size: [6000, 3, 3], cells: [1000, 1, 1], order: "Tet10" });
+    const bent = solved(solveStaticLinearTet({
+      ...strip,
+      loads: [{ name: "tip", type: "surfaceForce", surfaceSet: "right", totalForce: [0, 0, 1e-3] }],
+      steps: [{ name: "static", type: "staticLinear", boundaryConditions: ["clamp"], loads: ["tip"] }]
+    }, { method: "sparse" }));
+    const youngModulus = strip.materials[0].youngModulus;
+    const beam = (1e-3 * 6000 ** 3) / (3 * youngModulus * (3 * 3 ** 3 / 12));
+    expect(bent.diagnostics.maxDisplacement / beam).toBeCloseTo(1, 2);
+    expect(bent.diagnostics.linearSolver?.unconstrainedMotionWarning).toBeUndefined();
   });
 });
