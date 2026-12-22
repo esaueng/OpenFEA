@@ -53,9 +53,9 @@ describe("what the viewer and the panels are given", () => {
     const { state, documents, store } = await solved("dynamic_structural");
     expect(state().playback).toMatchObject({ frameIndex: 3, framePosition: 3 });
     const { id } = activeStudyOf({ store });
-    documents.openStudyOfType("static_stress");
+    documents.createStudyFromActive("static_stress");
     expect(state().playback.frameIndex).toBe(0);
-    documents.openStudyOfType("dynamic_structural");
+    documents.activateStudy(id);
     expect(state().playback.frameIndex).toBe(3);
   });
 
@@ -70,7 +70,7 @@ describe("what the viewer and the panels are given", () => {
   test("results are never shown for another study", async () => {
     const { select, state, documents } = await solved();
     expect(select.resultDisplayEligible(state())).toBe(true);
-    documents.openStudyOfType("modal_analysis");
+    documents.createStudyFromActive("modal_analysis");
     expect(select.resultDisplayEligible(state())).toBe(false);
     expect(select.visibleFields(state())).toEqual([]);
   });

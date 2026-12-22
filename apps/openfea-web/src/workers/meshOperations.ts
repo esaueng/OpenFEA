@@ -34,7 +34,9 @@ export async function runMeshOperation(
       packed,
       timings: meshed.timings,
       totalMs: meshed.totalMs,
-      ...(qualityMetrics ? { qualityMetrics } : {})
+      ...(qualityMetrics ? { qualityMetrics } : {}),
+      ...(meshed.elevation ? { elevation: meshed.elevation } : {}),
+      ...(meshed.straightenedEdgeCount !== undefined ? { straightenedEdgeCount: meshed.straightenedEdgeCount } : {})
     };
   }
 

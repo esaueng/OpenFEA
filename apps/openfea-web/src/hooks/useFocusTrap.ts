@@ -4,7 +4,8 @@ const FOCUSABLE_SELECTOR =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 /**
- * Makes a dialog accessible: when `active`, moves focus into the container,
+ * Makes a dialog accessible: when `active`, moves focus into the container
+ * (to `[data-initial-focus]`, or else its first control),
  * traps Tab/Shift+Tab inside it, closes on Escape, and restores focus to the
  * previously focused element on deactivate.
  *
@@ -33,9 +34,9 @@ export function useFocusTrap<T extends HTMLElement = HTMLElement>(
     const getFocusable = (): HTMLElement[] =>
       Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR));
 
-    const focusable = getFocusable();
-    if (focusable[0]) {
-      focusable[0].focus();
+    const initial = container.querySelector<HTMLElement>("[data-initial-focus]") ?? getFocusable()[0];
+    if (initial) {
+      initial.focus();
     } else {
       if (!container.hasAttribute("tabindex")) container.tabIndex = -1;
       container.focus();

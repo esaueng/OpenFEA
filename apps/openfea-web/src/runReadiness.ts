@@ -26,8 +26,8 @@ export function blockingReadinessItems<T extends RunReadinessItem>(items: readon
   return items.filter((item) => !item.done && !item.pending);
 }
 
-/** Message shown on the mesh row when the study is marked meshed but no mesh exists. */
-export const MESH_BUILT_ON_RUN_NOTE = "No mesh yet: one is built when you run, or generate it now on the Mesh step to check it first.";
+/** Message shown on the mesh row while the study has no mesh for its current inputs. */
+export const MESH_BUILT_ON_RUN_NOTE = "No mesh yet. One is built when you run. Generate it now to check it first.";
 
 /**
  * Whether a real mesh exists for the study's current inputs. A study can carry
@@ -88,19 +88,15 @@ export function readinessForStudy(study: Study | null, customMaterials: readonly
     return [{ label: "Study valid", displayLabel: "Analysis type supported", done: false, blockers: diagnostics.map((item) => item.message) }];
   }
   const definition = STUDY_TYPES[study.type];
-  const items = READINESS_ROWS.filter((row) => definition.steps.includes(row.step)).flatMap((row) => {
+  const items = READINESS_ROWS.filter((row) => definition.steps.includes(row.step)).flatMap((row): RunReadinessItem[] => {
     const blockers = diagnostics.filter((item) => item.step === row.step).map((item) => item.message);
+    // A missing mesh is work the run does itself, so it never keeps Run disabled.
+    if (row.step === "mesh" && !blockers.length && !studyHasGeneratedMesh(study)) return [{ label: row.label, done: false, blockers, pending: MESH_BUILT_ON_RUN_NOTE }];
     // The settings row only earns a place in the checklist once it has something
     // to say; the other steps are always part of the workflow.
     if (row.step === "run" && !blockers.length) return [];
     const displayLabel = rowText(row, study, definition.terms, blockers.length === 0);
-    const item: RunReadinessItem = { label: row.label, ...(displayLabel === row.label ? {} : { displayLabel }), done: blockers.length === 0, blockers };
-    // Marked meshed, but nothing a mesher produced: do not tick it, and do not
-    // block the run either, which builds the mesh it needs on demand.
-    if (row.step === "mesh" && item.done && !studyHasGeneratedMesh(study)) {
-      return [{ ...item, done: false, pending: MESH_BUILT_ON_RUN_NOTE }];
-    }
-    return [item];
+    return [{ label: row.label, ...(displayLabel === row.label ? {} : { displayLabel }), done: blockers.length === 0, blockers }];
   });
 
   // A problem outside the listed steps must still block the run.

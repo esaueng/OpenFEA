@@ -189,7 +189,6 @@ export function openFeaCoreEligibility(
   if (study.constraints.some((constraint) => constraint.type === "unsupported") || (usesLoads && study.loads.some((load) => load.type === "unsupported"))) {
     return { ok: false, reason: "This study has a support or load made by a newer version of OpenFEA. Remove it before solving here." };
   }
-  if (study.meshSettings.status !== "complete") return { ok: false, reason: "OpenFEA Core requires a completed mesh step." };
   if (!displayModel?.dimensions || !positiveDimensions(displayModel.dimensions)) {
     return { ok: false, reason: "OpenFEA Core requires usable block-like display dimensions." };
   }

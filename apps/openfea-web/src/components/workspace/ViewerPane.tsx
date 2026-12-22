@@ -131,10 +131,10 @@ function useWorstElementsOverlay(study: Study): ReactNode {
 }
 
 function WorkspaceNoticeOverlay() {
-  const { select, dismissNotice, selection } = useWorkspace();
+  const { select, dismissNotice, selection, runs } = useWorkspace();
   const notice = useWorkspaceState(select.notice);
   const activeStep = useWorkspaceState((state) => state.navigation.activeStep);
-  return notice ? <WorkspaceNoticeBanner notice={notice} activeStep={activeStep} onDismiss={() => dismissNotice(notice.key)} onGoToStep={selection.goToStep} /> : null;
+  return notice ? <WorkspaceNoticeBanner notice={notice} activeStep={activeStep} onDismiss={() => dismissNotice(notice.key)} onGoToStep={selection.goToStep} onRerun={() => void runs.start()} /> : null;
 }
 
 function SolveOverlay() {

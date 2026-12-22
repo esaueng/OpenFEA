@@ -166,7 +166,7 @@ export function restoredWorkspaceState(record: ProjectRecord): WorkspaceState {
   const displayModel = bracket.displayModel ?? record.displayModel;
   const state = initialWorkspaceState({
     document: { project: bracket.project, displayModel, activeStudyId: record.activeStudyId, undo: refreshHistory(record.undo), redo: refreshHistory(record.redo), lastChange: "" },
-    navigation: { homeRequested: ui.homeRequested, activeStep: ui.activeStep },
+    navigation: { homeRequested: ui.homeRequested, activeStep: ui.activeStep, openEntry: null },
     selection: { primaryFaceId: ui.selectedFaceId, loadPoint: ui.selectedLoadPoint, payloadObject: ui.selectedPayloadObject },
     drafts: { loadType: ui.draftLoadType, loadValue: ui.draftLoadValue, loadDirection: ui.draftLoadDirection, sampleModel: ui.sampleModel, sampleAnalysisType: ui.sampleAnalysisType },
     viewer: {

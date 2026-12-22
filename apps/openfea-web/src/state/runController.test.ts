@@ -150,7 +150,7 @@ describe("edits while a run is running", () => {
     const { store, runs, solver, documents } = await workspace();
     const solvedStudy = activeStudyOf({ store }).id;
     await runs.start();
-    documents.openStudyOfType("modal_analysis");
+    documents.createStudyFromActive("modal_analysis");
     await solver.emit({ type: "complete" });
     expect(store.getState().navigation.activeStep).toBe("model");
     expect(sessionFor({ store }, solvedStudy)?.data).not.toBeNull();

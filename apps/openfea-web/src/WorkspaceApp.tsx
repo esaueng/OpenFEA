@@ -4,13 +4,15 @@ import type { WorkspaceInitialAction } from "./App";
 import { shouldShowStartScreen } from "./appShellState";
 import { readAutosavedThemeMode } from "./autosaveStorage";
 import { BottomPanel, studySummaryLine } from "./components/BottomPanel";
-import { CreateSimulationScreen } from "./components/SimulationWorkflow";
 import { StartScreen } from "./components/StartScreen";
 import { InspectorPane } from "./components/workspace/InspectorPane";
-import { TopBar, WorkflowSteps } from "./components/workspace/TopBar";
+import { OutlinePane } from "./components/workspace/OutlinePane";
+import { FirstStudyScreen } from "./components/workspace/StudyTypePicker";
+import { OUTLINE_DRAWER_QUERY, TopBar } from "./components/workspace/TopBar";
 import { ViewerPane } from "./components/workspace/ViewerPane";
 import { WorkspaceDialogs } from "./components/workspace/WorkspaceDialogs";
 import { WorkspaceRestoringShell } from "./components/WorkspaceRestoringShell";
+import { useMediaQuery } from "./hooks/useMediaQuery";
 import { createProjectStorage, type OpenedProject } from "./state/projectStorage";
 import { createWorkspace, useWorkspace, useWorkspaceState, WorkspaceContext, type Workspace } from "./state/workspace";
 import { isSolverRunning, patchSlice, studyOf, withMessage, type WorkspaceState } from "./state/workspaceState";
@@ -112,17 +114,11 @@ function WorkspaceStart() {
 
 /** A project whose studies were all deleted, or that was saved without one. */
 function NoStudyWorkspace({ project }: { project: Project }) {
-  const { documents } = useWorkspace();
   const themeMode = useWorkspaceState((state) => state.preferences.themeMode);
   return (
-    <div className={`app-shell theme-${themeMode} simulation-type-shell`}>
-      <TopBar project={project} study={null} />
-      <CreateSimulationScreen
-        onCreateStatic={() => documents.createStudy("static_stress")}
-        onCreateDynamic={() => documents.createStudy("dynamic_structural")}
-        onCreateModal={() => documents.createStudy("modal_analysis")}
-        onCreateThermal={() => documents.createStudy("steady_state_thermal")}
-      />
+    <div className={`app-shell theme-${themeMode}`}>
+      <TopBar project={project} hasStudy={false} />
+      <FirstStudyScreen />
       <StatusBar study={null} />
       <WorkspaceDialogs />
     </div>
@@ -131,6 +127,8 @@ function NoStudyWorkspace({ project }: { project: Project }) {
 
 function StudyWorkspace({ project, displayModel, study }: { project: Project; displayModel: DisplayModel; study: Study }) {
   const themeMode = useWorkspaceState((state) => state.preferences.themeMode);
+  const narrow = useMediaQuery(OUTLINE_DRAWER_QUERY);
+  const outlineDocked = useWorkspaceState((state) => state.preferences.outlineDocked) && !narrow;
   const mainRef = useRef<HTMLElement>(null);
 
   function skipToMain(event: MouseEvent<HTMLAnchorElement>) {
@@ -142,12 +140,10 @@ function StudyWorkspace({ project, displayModel, study }: { project: Project; di
   return (
     <div className={`app-shell theme-${themeMode}`}>
       <a className="skip-link" href="#workspace-main" onClick={skipToMain}>Skip to main content</a>
-      <TopBar project={project} study={study} />
-      <main ref={mainRef} className="workspace" id="workspace-main" tabIndex={-1}>
+      <TopBar project={project} hasStudy />
+      <main ref={mainRef} className={outlineDocked ? "workspace with-outline" : "workspace"} id="workspace-main" tabIndex={-1}>
         <h1 className="visually-hidden">{project.name ? `OpenFEA: ${project.name}` : "OpenFEA workspace"}</h1>
-        {/* Below 980px the top bar has no room for the stepper, so this strip carries it
-            instead; CSS shows exactly one of the two. */}
-        <div className="step-nav-strip"><WorkflowSteps study={study} /></div>
+        {outlineDocked ? <aside className="outline-dock" id="workspace-outline" aria-label="Project outline"><OutlinePane /></aside> : null}
         <ViewerPane displayModel={displayModel} study={study} />
         <InspectorPane project={project} displayModel={displayModel} study={study} />
       </main>

@@ -2,7 +2,7 @@
    Shared contracts live in ./RightPanelProps; panels never import each other. */
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { AlertTriangle, Anchor, ChevronDown, CircleHelp, X } from "lucide-react";
+import { AlertTriangle, Anchor, ArrowRight, Check, ChevronDown, CircleHelp, X } from "lucide-react";
 import { finiteExtrema } from "@openfea/core";
 
 import type { DisplayModel, DynamicSolverSettings, LoadCase, Material, MeshQuality, ResultField, StructuralResultSummary, Study } from "@openfea/schema";
@@ -21,7 +21,7 @@ import { SETTING_HELP, type SettingHelpId, type SettingHelpVisual } from "../../
 
 import { getViewportTooltipPosition } from "../../tooltipPosition";
 import { displayUnitText, forceForUnits, formatDisplayNumber, type UnitSystem } from "../../unitDisplay";
-import { canNavigateToStep } from "../../appShellState";
+import type { NextSection } from "../../state/outline";
 
 export const useIsomorphicLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
 
@@ -38,7 +38,7 @@ export function themedPortalRoot(anchor: Element | null): Element {
 
 import { DEFAULT_DYNAMIC_OUTPUT_INTERVAL_SECONDS, MIN_DYNAMIC_OUTPUT_INTERVAL_SECONDS } from "./RightPanelProps";
 import { faceSelectionForFace } from "../../namedSelections";
-export function WorkspaceNoticeBanner({ notice, activeStep, onDismiss, onGoToStep }: { notice: WorkspaceNotice; activeStep: StepId; onDismiss?: () => void; onGoToStep?: (step: StepId) => void }) {
+export function WorkspaceNoticeBanner({ notice, activeStep, onDismiss, onGoToStep, onRerun }: { notice: WorkspaceNotice; activeStep: StepId; onDismiss?: () => void; onGoToStep?: (step: StepId) => void; onRerun?: () => void }) {
   const showStepLink = Boolean(notice.step && notice.step !== activeStep && onGoToStep);
   return (
     <div className={`workspace-notice ${notice.tone}`} role={notice.tone === "error" ? "alert" : "status"}>
@@ -46,6 +46,7 @@ export function WorkspaceNoticeBanner({ notice, activeStep, onDismiss, onGoToSte
       <div className="workspace-notice-body">
         <strong>{notice.title}</strong>
         <p>{notice.message}</p>
+        {notice.rerun && onRerun && <button type="button" className="text-button" onClick={onRerun}>Run again</button>}
         {showStepLink && (
           <button type="button" className="text-button" onClick={() => notice.step && onGoToStep?.(notice.step)}>
             Go to {notice.stepLabel ?? notice.step}
@@ -67,17 +68,15 @@ export function selectionLabelForPanel(study: Study, selectionRef: string): stri
 }
 
 /**
- * Each step leads with the question it answers (plan 035, increment 2). The step's
- * name moves into the small line above; a panel without a question (Results, where the
- * verdict is the answer) keeps its title as the heading.
+ * Each section leads with the question it answers, under its name in the outline.
+ * A panel without a question (Results, where the verdict is the answer) keeps its
+ * title as the heading.
  */
-export function Panel({ title, question, step, helper, study, children }: { title: string; question?: string; step: StepId; helper: string; study: Study; children: ReactNode }) {
-  const workflowSteps = workflowStepsForStudy(study);
-  const stepNumber = workflowSteps.findIndex((workflowStep) => workflowStep.id === step) + 1;
+export function Panel({ title, question, helper, children }: { title: string; question?: string; helper: string; step?: StepId; study?: Study; children: ReactNode }) {
   return (
     <div className="panel-section">
       <div className="panel-header">
-        <div className="panel-eyebrow">Step {stepNumber} of {workflowSteps.length}{question ? ` · ${title}` : ""}</div>
+        {question ? <div className="panel-eyebrow">{title}</div> : null}
         <h2 className={question ? "panel-question" : undefined}>{question ?? title}</h2>
         <p className="helper">{helper}</p>
       </div>
@@ -111,49 +110,20 @@ export function structuralLoadCasesForPanel(study: Extract<Study, { type: "stati
     : [{ id: "case-default", name: "Default", enabled: true, loadIds: study.loads.map((load) => load.id) }];
 }
 
-export const WORKFLOW_STEPS: Array<{ id: StepId; label: string }> = [
-  { id: "model", label: "Model" },
-  { id: "material", label: "Material" },
-  { id: "supports", label: "Supports" },
-  { id: "loads", label: "Loads" },
-  { id: "mesh", label: "Mesh" },
-  { id: "run", label: "Run" },
-  { id: "results", label: "Results" }
-];
-
-export function workflowStepsForStudy(study: Study) {
-  const { steps } = STUDY_TYPES[study.type];
-  return WORKFLOW_STEPS.filter((step) => steps.includes(step.id));
-}
-
-export function WorkflowNav({ activeStep, study, onStepSelect, slotRef }: { activeStep: StepId; study: Study; onStepSelect: (step: StepId) => void; slotRef?: (element: HTMLDivElement | null) => void }) {
-  const workflowSteps = workflowStepsForStudy(study);
-  const index = workflowSteps.findIndex((step) => step.id === activeStep);
-  const previousStep = index > 0 ? workflowSteps[index - 1] : undefined;
-  const nextStep = index >= 0 && index < workflowSteps.length - 1 ? workflowSteps[index + 1] : undefined;
-  const canGoNext = Boolean(nextStep && canNavigateToStep(nextStep.id, { meshStatus: study.meshSettings.status }));
-  // Back is the quiet way out; the one primary action says where it goes.
-  const backLabel = "Back";
-  const nextLabel = nextStep ? `Continue to ${nextStep.label.toLowerCase()}` : "Continue";
-  const backAriaLabel = previousStep ? `Previous workflow step: ${previousStep.label}. Shortcut B` : "Previous workflow step. Shortcut B";
-  const nextAriaLabel = nextStep ? `Next workflow step: ${nextStep.label}. Shortcut N` : "Next workflow step. Shortcut N";
-
-  return (
-    <div className="workflow-nav" aria-label="Workflow navigation">
-      <button className="workflow-nav-back" type="button" title="Previous workflow step (B)" aria-label={backAriaLabel} disabled={!previousStep} onClick={() => previousStep && onStepSelect(previousStep.id)}>
-        <span className="workflow-nav-label">{backLabel}</span>
-        <kbd>B</kbd>
-      </button>
-      {/* The last step has nowhere to continue to; Results puts its own primary action
-          (Download report, Export) here instead of a permanently disabled button. */}
-      {!nextStep && slotRef ? <div className="workflow-nav-slot" ref={slotRef} /> : (
-        <button className="primary" type="button" title="Next workflow step (N)" aria-label={nextAriaLabel} disabled={!canGoNext} onClick={() => nextStep && canGoNext && onStepSelect(nextStep.id)}>
-          <span className="workflow-nav-label">{nextLabel}</span>
-          <kbd>N</kbd>
+/** What to do next, at the foot of the panel. Results puts its own actions here instead. */
+export function PanelFooter({ next, ready, onNext, slotRef }: { next: NextSection | null; ready: boolean; onNext: () => void; slotRef?: (element: HTMLDivElement | null) => void }) {
+  if (slotRef) return <div className="panel-footer" ref={slotRef} />;
+  if (next) {
+    return (
+      <div className="panel-footer">
+        <button className={next.missing ? "secondary panel-next missing" : "secondary panel-next"} type="button" onClick={onNext}>
+          <span>Next: {next.label}</span>
+          <ArrowRight size={16} aria-hidden="true" />
         </button>
-      )}
-    </div>
-  );
+      </div>
+    );
+  }
+  return ready ? <div className="panel-footer"><p className="panel-ready"><Check size={15} aria-hidden="true" />Ready to run</p></div> : null;
 }
 
 export function HelpLabel({ children, helpId }: { children: ReactNode; helpId: SettingHelpId }) {

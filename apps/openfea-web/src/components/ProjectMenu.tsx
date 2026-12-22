@@ -1,7 +1,6 @@
 import { useRef } from "react";
 import { FilePlus2, FlaskConical, FolderOpen, Keyboard, Menu, Moon, Save, Sun, X } from "lucide-react";
 import { useFocusTrap } from "../hooks/useFocusTrap";
-import { useMediaQuery } from "../hooks/useMediaQuery";
 import { useProjectLibrary } from "../hooks/useProjectLibrary";
 import type { ProjectShelf } from "../lib/projectShelf";
 import { handleRadioGroupKeyDown, radioTabIndex } from "./radioGroupKeyboard";
@@ -25,15 +24,11 @@ interface ProjectMenuProps {
   unitSystem: UnitSystem;
   onThemeModeChange: (mode: ThemeMode) => void;
   onUnitSystemChange: (unitSystem: UnitSystem) => void;
-  /** Top-bar tools hidden at phone width; the menu lists them there instead. */
   onOpenValidationGallery: () => void;
   onOpenShortcutGuide: () => void;
 }
 
 const MAX_MENU_RECENTS = 5;
-
-/** Matches the app.css breakpoint that hides the validation gallery and shortcut buttons. */
-export const PHONE_TOPBAR_QUERY = "(max-width: 640px)";
 
 /** New, open, save and recent projects, then theme, units and project links. */
 export function ProjectMenu({ open, onToggle, onClose, ...menu }: ProjectMenuProps) {
@@ -58,7 +53,6 @@ export function ProjectMenu({ open, onToggle, onClose, ...menu }: ProjectMenuPro
 function ProjectMenuPopover({ onClose, library, openProjectId, onNewProject, onOpenProjectFile, onOpenStored, onSaveToFile, themeMode, unitSystem, onThemeModeChange, onUnitSystemChange, onOpenValidationGallery, onOpenShortcutGuide }: Omit<ProjectMenuProps, "open" | "onToggle">) {
   const popoverRef = useFocusTrap<HTMLDivElement>(true, onClose);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const phoneTopbar = useMediaQuery(PHONE_TOPBAR_QUERY);
   const recent = useProjectLibrary(library).entries?.filter((entry) => entry.id !== openProjectId).slice(0, MAX_MENU_RECENTS) ?? [];
   const thenClose = (act: () => void) => () => { onClose(); act(); };
 
@@ -121,7 +115,7 @@ function ProjectMenuPopover({ onClose, library, openProjectId, onNewProject, onO
             </button>
           </div>
         </div>
-        {phoneTopbar ? <ProjectMenuTools onOpenValidationGallery={onOpenValidationGallery} onOpenShortcutGuide={onOpenShortcutGuide} /> : null}
+        <ProjectMenuTools onOpenValidationGallery={onOpenValidationGallery} onOpenShortcutGuide={onOpenShortcutGuide} />
         <ProjectMenuLinks />
       </div>
     </>
@@ -129,9 +123,8 @@ function ProjectMenuPopover({ onClose, library, openProjectId, onNewProject, onO
 }
 
 /**
- * The validation gallery and keyboard guide, which the top bar drops below 640px
- * (only undo and redo keep their buttons there). Choosing one closes this menu
- * and opens that dialog, whose focus trap returns focus to the Project button.
+ * The validation gallery and keyboard guide. Choosing one closes this menu and
+ * opens that dialog, whose focus trap returns focus to the Project button.
  */
 export function ProjectMenuTools({ onOpenValidationGallery, onOpenShortcutGuide }: { onOpenValidationGallery: () => void; onOpenShortcutGuide: () => void }) {
   return (

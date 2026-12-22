@@ -1,6 +1,4 @@
 import { useCallback, useRef, useState } from "react";
-import type { StepId } from "./StepNav";
-import type { Study } from "@openfea/schema";
 import type { RightPanelProps } from "./panels/RightPanelProps";
 import { ModelPanel } from "./panels/ModelPanel";
 import { MaterialPanel } from "./panels/MaterialPanel";
@@ -8,7 +6,7 @@ import { SupportsPanel, LoadsPanel } from "./panels/SupportsLoadsPanels";
 import { MeshPanel } from "./panels/MeshPanel";
 import { RunPanel } from "./panels/RunPanel";
 import { ResultsPanel } from "./panels/ResultsPanels";
-import { WorkflowNav } from "./panels/PanelChrome";
+import { PanelFooter } from "./panels/PanelChrome";
 
 export type { RightPanelProps, SolverSettingsPatch } from "./panels/RightPanelProps";
 export { dynamicSettingConstraintMessage, editableNumberCommitValue } from "./panels/RunPanel";
@@ -16,16 +14,17 @@ export { playbackPeakMarkerPercent, resultModeExplanation } from "./panels/Resul
 export { rangeProgressPercent } from "./panels/results/ResultPanelParts";
 export function RightPanel(props: RightPanelProps) {
   // A panel may register work to commit when Next is pressed (Material applies
-  // the previewed selection). The N shortcut and the rail bypass it on purpose:
-  // only the in-panel Next reads as "finish this step".
+  // the previewed selection). The N shortcut and the outline bypass it on
+  // purpose: only the button in the panel reads as "finish this".
   const beforeNextRef = useRef<(() => void) | null>(null);
   const registerBeforeNext = useCallback((handler: (() => void) | null) => {
     beforeNextRef.current = handler;
   }, []);
-  const handleStepSelect = useCallback((step: StepId) => {
+  const { next = null, onStepSelect } = props;
+  const goToNext = () => {
     beforeNextRef.current?.();
-    props.onStepSelect(step);
-  }, [props.onStepSelect]);
+    if (next) onStepSelect(next.step);
+  };
   const [footerSlot, setFooterSlot] = useState<HTMLDivElement | null>(null);
   return (
     <aside className="side-panel">
@@ -36,7 +35,7 @@ export function RightPanel(props: RightPanelProps) {
       {props.activeStep === "mesh" && <MeshPanel {...props} />}
       {props.activeStep === "run" && <RunPanel {...props} />}
       {props.activeStep === "results" && <ResultsPanel {...props} footerSlot={footerSlot} />}
-      <WorkflowNav activeStep={props.activeStep} study={props.study} onStepSelect={handleStepSelect} slotRef={setFooterSlot} />
+      <PanelFooter next={next} ready={props.canRunSimulation} onNext={goToNext} slotRef={props.activeStep === "results" ? setFooterSlot : undefined} />
     </aside>
   );
 }

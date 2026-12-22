@@ -7,7 +7,8 @@ import { nextSelectedPayloadObject, shouldClearPayloadSelectionOnViewerMiss } fr
 import { peekStepFaceRegistryForBase64, stepFaceRecordForId } from "../stepFaces";
 import type { PayloadObjectSelection } from "../workspaceViewTypes";
 import type { DocumentActions } from "./documentActions";
-import { navigateToStep, trackStep } from "./navigation";
+import { navigateToEntry, navigateToStep, trackStep } from "./navigation";
+import type { EntryKind } from "./outline";
 import type { WorkspaceRuntime } from "./runtime";
 import { patchedStudy } from "./studyEdit";
 import { patchSlice, studyOf, withMessage, type SelectionState, type WorkspaceState } from "./workspaceState";
@@ -21,9 +22,20 @@ export function createSelectionActions(runtime: WorkspaceRuntime, documentAction
 
   return {
     goToStep(step: StepId): void {
-      if (step === store.getState().navigation.activeStep) return;
-      trackStep(step);
+      if (step !== store.getState().navigation.activeStep) trackStep(step);
       store.update((state) => navigateToStep(state, step));
+    },
+
+    /** Opens the editor of a support or load, and marks the faces it acts on. */
+    openEntry(kind: EntryKind, id: string): void {
+      store.update((state) => {
+        const study = studyOf(state);
+        return study ? navigateToEntry(state, study, kind, id) : state;
+      });
+    },
+
+    closeEntry(): void {
+      store.update((state) => (state.navigation.openEntry ? navigateToStep(state, state.navigation.activeStep) : state));
     },
 
     /**

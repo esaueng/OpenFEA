@@ -40,7 +40,7 @@ img {
   align-items: safe center;
   justify-content: center;
   overflow: auto;
-  /* From the theme tokens, like .simulation-type-screen: the fixed dark gradient kept the
+  /* From the theme tokens: the fixed dark gradient kept the
      start screen dark with the light theme chosen. */
   background:
     radial-gradient(ellipse 80% 50% at 50% 0%, rgba(77, 163, 255, 0.06), transparent 70%),
@@ -55,33 +55,7 @@ img {
   display: contents;
 }
 
-.simulation-type-screen {
-  position: relative;
-  min-height: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  overflow: hidden;
-  background:
-    radial-gradient(ellipse 80% 50% at 50% 0%, rgba(77, 163, 255, 0.06), transparent 70%),
-    linear-gradient(var(--color-bg), color-mix(in srgb, var(--color-bg) 92%, #000));
-  padding: var(--sp-5);
-}
-
 .start-screen::before {
-  position: absolute;
-  inset: 0;
-  content: "";
-  background:
-    linear-gradient(rgba(77, 163, 255, 0.055) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(77, 163, 255, 0.055) 1px, transparent 1px);
-  background-size: 42px 42px;
-  background-position: 50% 50%;
-  mask-image: radial-gradient(circle at center, black 0%, black 36%, transparent 72%);
-  pointer-events: none;
-}
-
-.simulation-type-screen::before {
   position: absolute;
   inset: 0;
   content: "";
@@ -141,7 +115,6 @@ img {
    own colour and layout, but the type treatment lives here so changing it is one edit.
    Every class name is unchanged — the pinned CSS tests look selectors up literally, and
    RightPanel.test.tsx pins .panel-eyebrow's exact markup. */
-.simulation-type-header small,
 .storage-recovery-header small,
 .app-crash-eyebrow,
 .app-crash-detail span {
@@ -763,18 +736,6 @@ img {
   font-size: var(--fs-sm);
 }
 
-.simulation-type-card {
-  position: relative;
-  z-index: 1;
-}
-
-.simulation-type-header small {
-  display: block;
-  margin-bottom: 3px;
-  color: var(--color-text-muted);
-}
-
-.simulation-picker-layout,
 .material-library-layout {
   min-height: 0;
   display: grid;
@@ -782,7 +743,6 @@ img {
   overflow: hidden;
 }
 
-.simulation-choice-list,
 .material-list-pane {
   min-height: 0;
   overflow: auto;
@@ -790,7 +750,6 @@ img {
   background: var(--color-surface-2);
 }
 
-.simulation-choice-list h3,
 .material-list-pane h3 {
   padding: var(--sp-25) var(--sp-4);
   color: var(--color-text-muted);
@@ -800,7 +759,6 @@ img {
   border-bottom: var(--border-thin);
 }
 
-.simulation-choice-card,
 .material-list button {
   width: 100%;
   display: flex;
@@ -813,192 +771,20 @@ img {
   text-align: left;
 }
 
-.simulation-choice-card {
-  min-height: 168px;
-  flex-direction: column;
-  align-items: stretch;
-  gap: var(--sp-3);
-  padding: var(--sp-4);
-}
-
-.simulation-choice-card span {
-  display: grid;
-  gap: var(--sp-1);
-}
-
-.simulation-choice-card strong {
-  color: var(--color-text);
-  font-size: var(--fs-md);
-}
-
-.simulation-choice-card small {
-  color: var(--color-text-muted);
-  font-size: var(--fs-sm);
-}
-
-.simulation-choice-card:hover:not(.active),
-.simulation-choice-card:focus-visible:not(.active),
 .material-list button:hover:not(.active),
 .material-list button:focus-visible:not(.active) {
   background: var(--color-surface-hover);
 }
 
-.simulation-choice-card.active,
 .material-list button.active {
   background: color-mix(in srgb, var(--color-accent) 16%, transparent);
   color: var(--color-accent);
 }
 
-.analysis-description,
 .material-preview-pane {
   min-height: 0;
   overflow: auto;
   padding: var(--sp-5);
-}
-
-.analysis-showcase {
-  position: relative;
-  width: 100%;
-  aspect-ratio: 2 / 1;
-  overflow: hidden;
-  margin: 0;
-  background: #080d14;
-  border: var(--border-thin);
-  border-radius: var(--radius-sm);
-}
-
-.simulation-choice-card.active .analysis-showcase {
-  border-color: color-mix(in srgb, var(--color-accent) 72%, transparent);
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--color-accent) 36%, transparent);
-}
-
-.analysis-showcase::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background:
-    linear-gradient(180deg, rgba(5, 9, 16, 0.3), transparent 26%, transparent 68%, rgba(5, 9, 16, 0.42));
-  pointer-events: none;
-}
-
-.analysis-showcase img {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-.analysis-showcase-overlay {
-  position: absolute;
-  inset: 0;
-  z-index: 1;
-  width: 100%;
-  height: 100%;
-  pointer-events: none;
-  overflow: visible;
-}
-
-.showcase-support-post,
-.showcase-support-hatch,
-.showcase-load-shaft,
-.showcase-load-chevron,
-.showcase-callout-leader,
-.showcase-callout-anchor,
-.showcase-frame-cross {
-  fill: none;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
-.showcase-support-post {
-  stroke: rgba(159, 195, 232, 0.85);
-  stroke-width: 1.5;
-}
-
-.showcase-support-hatch {
-  stroke: rgba(159, 195, 232, 0.55);
-  stroke-width: 1.25;
-}
-
-.showcase-load-shaft,
-.showcase-load-chevron {
-  stroke: rgba(159, 195, 232, 0.9);
-  stroke-width: 1.5;
-}
-
-.showcase-callout-leader {
-  stroke: rgba(159, 195, 232, 0.6);
-  stroke-width: 1.25;
-}
-
-.showcase-callout-anchor {
-  stroke: rgba(159, 195, 232, 0.85);
-  stroke-width: 1.25;
-}
-
-.showcase-frame-cross {
-  stroke: rgba(159, 195, 232, 0.8);
-  stroke-width: 1.25;
-}
-
-.showcase-label,
-.showcase-frame-label {
-  fill: #c8dcf2;
-  font-family: var(--font-ui);
-  font-size: 13px;
-  font-weight: var(--fw-semibold);
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  paint-order: stroke;
-  stroke: rgba(6, 10, 17, 0.7);
-  stroke-width: 3px;
-  stroke-linejoin: round;
-}
-
-.showcase-label--load {
-  fill: #f0d49c;
-}
-
-.analysis-showcase--compact .showcase-callout,
-.analysis-showcase--compact .showcase-frame-label {
-  display: none;
-}
-
-.analysis-description p {
-  max-width: 620px;
-  color: var(--color-text-muted);
-  line-height: var(--lh-loose);
-}
-
-.selected-analysis-summary {
-  display: flex;
-  flex-direction: column;
-}
-
-.selected-analysis-summary .analysis-showcase--large {
-  width: calc(100% + var(--sp-5) * 2);
-  margin: calc(var(--sp-5) * -1) calc(var(--sp-5) * -1) var(--sp-5);
-  border-top: 0;
-  border-right: 0;
-  border-bottom: var(--border-thin);
-  border-left: 0;
-  border-radius: 0;
-}
-
-.analysis-tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--sp-2);
-}
-
-.analysis-tags span {
-  padding: 5px 9px;
-  color: var(--color-text-muted);
-  background: var(--color-surface-2);
-  border: var(--border-thin);
-  border-radius: 999px;
-  font-size: var(--fs-xs);
-  text-transform: uppercase;
 }
 
 .material-search {
@@ -1158,12 +944,10 @@ img {
 }
 
 @media (max-width: 860px) {
-  .simulation-picker-layout,
   .material-library-layout {
     grid-template-columns: 1fr;
   }
 
-  .simulation-choice-list,
   .material-list-pane {
     max-height: 280px;
     border-right: 0;
@@ -1294,385 +1078,12 @@ img {
   box-shadow: 0 0 0 2px var(--color-accent-dim);
 }
 
-.topbar-no-study {
-  color: var(--color-text-subtle);
-  font-size: var(--fs-sm);
-  white-space: nowrap;
-}
-
-/* The open study and its menu. Beside .breadcrumb rather than in it, because the
-   breadcrumb clips what overflows and the menu hangs below the bar. */
-.study-switcher {
-  position: relative;
-  display: flex;
-  min-width: 0;
-}
-
-.study-switcher-button {
-  display: inline-flex;
-  min-width: 0;
-  align-items: center;
-  gap: var(--sp-1);
-  max-width: 200px;
-  min-height: var(--control-h-sm);
-  padding: 1px 7px;
-  color: var(--color-text);
-  background: transparent;
-  border: var(--border-thin);
-  border-radius: var(--radius-sm);
-  font-size: var(--fs-xs);
-}
-
-.study-switcher-button > span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.study-switcher-button svg {
-  flex: none;
-  color: var(--color-text-muted);
-}
-
-.study-switcher-button:hover,
-.study-switcher-button[aria-expanded="true"] {
-  border-color: var(--color-accent-border);
-  background: var(--color-accent-dim);
-}
-
-.study-menu {
-  position: absolute;
-  z-index: var(--z-popover);
-  top: calc(100% + 10px);
-  left: 0;
-  display: grid;
-  gap: var(--sp-3);
-  width: min(340px, calc(100vw - 24px));
-  padding: var(--sp-3);
-  color: var(--color-text-muted);
-  background: var(--color-surface);
-  border: var(--border-thin);
-  border-radius: var(--radius-overlay);
-  box-shadow: var(--shadow-panel);
-}
-
-.study-menu-list {
-  display: grid;
-  max-height: 40vh;
-  margin: 0;
-  padding: 0;
-  overflow-y: auto;
-  list-style: none;
-}
-
-.study-menu-list button {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-2);
-  width: 100%;
-  padding: var(--sp-15) var(--sp-2);
-  color: var(--color-text-muted);
-  border-radius: var(--radius-sm);
-  text-align: left;
-}
-
-.study-menu-list button:hover,
-.study-menu-list button.active {
-  color: var(--color-text);
-  background: var(--color-surface-hover);
-}
-
-.study-menu-mark {
-  display: inline-flex;
-  flex: 0 0 14px;
-  color: var(--color-accent);
-}
-
-.study-menu-name {
-  display: grid;
-  min-width: 0;
-}
-
-.study-menu-name strong {
-  overflow: hidden;
-  color: var(--color-text);
-  font-size: var(--fs-sm);
-  font-weight: var(--fw-medium);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.study-menu-name small {
-  color: var(--color-text-subtle);
-  font-size: var(--fs-mini);
-}
-
-.study-menu-actions,
-.study-menu-add > div {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--sp-15);
-}
-
-.study-menu-actions button,
-.study-menu-add button {
-  min-height: var(--control-h-md);
-  padding: 0 var(--sp-2);
-  gap: var(--sp-1);
-  font-size: var(--fs-xs);
-}
-
-.study-menu-add {
-  display: grid;
-  gap: var(--sp-15);
-  padding-top: var(--sp-3);
-  border-top: var(--border-thin);
-}
-
-.study-menu-rename {
-  display: grid;
-  gap: var(--sp-2);
-}
-
-.study-menu-rename label {
-  display: grid;
-  gap: var(--sp-1);
-}
-
 .topbar-tools {
   position: relative;
   display: flex;
   align-items: center;
   gap: var(--sp-2);
   margin-left: auto;
-}
-
-/* The workflow stepper (plan 035, increment 1): the step names, each over a short
-   bar that fills in as the workflow progresses. It replaced the 124px left rail, so
-   the viewer gets that width back. The rail's state rules carry over: a bar means
-   present and valid, a warning glyph means blocked, never colour alone. */
-/* The stepper keeps its measured width and the project-name chip (which ellipsizes)
-   gives way. Shrinking alongside the name used to clip the list: the thermal labels
-   ("Temperatures", "Heat loads") overflowed by 7px at 1024px with Temperatures current
-   and by ~32px just above 1180px, where every label shows. */
-.step-nav {
-  flex: none;
-  min-width: 0;
-  margin: 0 auto;
-}
-
-.step-nav-list {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-1);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.step-nav-item {
-  display: flex;
-}
-
-.step-nav-step {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--sp-1);
-  min-width: var(--control-h-sm);
-  min-height: var(--control-h-md);
-  padding: 0 var(--sp-25);
-  color: var(--color-text-subtle);
-  border-radius: var(--radius-md);
-  font-size: var(--fs-base);
-  white-space: nowrap;
-  transition: background-color 120ms ease, color 120ms ease;
-}
-
-/* The progress bar: a 1px track for a step still to do, a 2px bar once it is done
-   or current, so thickness carries the state as well as colour. */
-.step-nav-step::after {
-  content: "";
-  position: absolute;
-  right: var(--sp-25);
-  bottom: 0;
-  left: var(--sp-25);
-  height: 1px;
-  border-radius: 1px;
-  background: var(--color-border-strong);
-}
-
-.step-nav-step.done {
-  color: var(--color-text-muted);
-}
-
-.step-nav-step.done::after {
-  height: 2px;
-  background: var(--color-success);
-}
-
-/* The done state's shape cue: a small tick badge in the button's top-right corner, so
-   completion does not rest on the bar's green alone. Absolutely placed so it takes no
-   width: the stepper's tiers are measured to the pixel. */
-.step-nav-check {
-  position: absolute;
-  top: 0;
-  right: 0;
-  width: 9px;
-  height: 9px;
-  flex: none;
-  color: var(--color-success);
-  pointer-events: none;
-}
-
-.step-nav-step.active {
-  color: var(--color-text);
-  font-weight: var(--fw-semibold);
-}
-
-.step-nav-step.active::after {
-  height: 2px;
-  background: var(--color-accent);
-}
-
-.step-nav-step:hover:not(:disabled) {
-  color: var(--color-text);
-  background: var(--color-surface-2);
-}
-
-.step-nav-step:disabled {
-  cursor: not-allowed;
-  opacity: 0.45;
-}
-
-/* Shown only in the compact tiers, where the names give way. */
-.step-nav-icon {
-  display: none;
-  flex: none;
-}
-
-.step-nav-flag {
-  flex: none;
-  color: var(--color-warning);
-}
-
-.step-nav-flag.error {
-  color: var(--color-error);
-}
-
-/* At laptop widths the study name shortens to make room for the stepper, whose labels
-   need ~700px. The full name stays in the button's tooltip and in the menu. */
-@media (max-width: 1520px) {
-  .study-switcher-button {
-    max-width: 110px;
-  }
-}
-
-@media (max-width: 1280px) {
-  .topbar .step-nav-list {
-    gap: 2px;
-  }
-
-  .topbar .step-nav-step {
-    padding: 0 var(--sp-2);
-  }
-
-  .topbar .step-nav-step::after {
-    right: var(--sp-2);
-    left: var(--sp-2);
-  }
-}
-
-/* Measured: every label needs ~400px (~452px with the thermal labels), which the bar
-   has down to 1181px, the project name giving way for the rest. Below that
-   the other steps show an icon over their bar and only the current step keeps its
-   name (measured: 247px against 241px at 981px with an icon as well).
-   The labels are clipped, not removed, so each keeps its accessible name (and a
-   title on hover). */
-@media (max-width: 1180px) {
-  .step-nav-step:not(.active) .step-nav-icon {
-    display: block;
-  }
-
-  .step-nav-step:not(.active) {
-    padding: 0 var(--sp-1);
-  }
-
-  .step-nav-step:not(.active)::after {
-    right: var(--sp-1);
-    left: var(--sp-1);
-  }
-
-  .step-nav-step:not(.active) .step-nav-label {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip: rect(0 0 0 0);
-    white-space: nowrap;
-  }
-
-  /* An icon alone does not say where Tab has landed: the focused step shows its name. */
-  .step-nav-step:not(.active):focus-visible .step-nav-label {
-    position: static;
-    width: auto;
-    height: auto;
-    overflow: visible;
-    clip: auto;
-  }
-}
-
-/* Narrow: the top bar has no room, so a sticky strip under it carries the stepper.
-   Only one of the two copies is ever displayed (display:none also drops the hidden
-   copy from the accessibility tree, so there is one "Simulation workflow" landmark). */
-.step-nav-strip {
-  display: none;
-}
-
-@media (max-width: 980px) {
-  .topbar .step-nav {
-    display: none;
-  }
-
-  .step-nav-strip {
-    position: sticky;
-    top: var(--topbar-h);
-    z-index: 1;
-    display: block;
-    padding: var(--sp-1) var(--sp-3);
-    overflow-x: auto;
-    background: var(--color-surface);
-    border-bottom: var(--border-thin);
-  }
-
-  .step-nav-strip .step-nav {
-    margin: 0;
-  }
-}
-
-/* The strip is full width, so from 480px every label fits again. */
-@media (min-width: 480px) and (max-width: 980px) {
-  .step-nav-strip .step-nav-step:not(.active) {
-    padding: 0 var(--sp-25);
-  }
-
-  .step-nav-strip .step-nav-step:not(.active)::after {
-    right: var(--sp-25);
-    left: var(--sp-25);
-  }
-
-  .step-nav-strip .step-nav-icon {
-    display: none;
-  }
-
-  .step-nav-strip .step-nav-step:not(.active) .step-nav-label {
-    position: static;
-    width: auto;
-    height: auto;
-    overflow: visible;
-    clip: auto;
-  }
 }
 
 /* Theme and units moved here from the rail footer. Outside .topbar-tools on
@@ -2340,7 +1751,10 @@ img {
   }
 }
 
-.topbar-action.running {
+/* Also hovered: the pointer is still on the button just after it started the run. */
+.topbar-action.running,
+.topbar-action.running:hover,
+.theme-light .topbar-action.running:hover {
   color: var(--color-text);
   background: var(--color-surface-2);
   border-color: var(--color-accent-border);
@@ -2359,10 +1773,6 @@ img {
     color-mix(in srgb, var(--color-accent) 32%, var(--color-surface-2))
   );
   transition: width 160ms linear;
-}
-
-.theme-light .topbar-action.running {
-  color: var(--color-text);
 }
 
 .workspace {
@@ -2552,22 +1962,19 @@ img {
   border-radius: 50%;
 }
 
+/* Centred above the toolbar, so it never slides under it as the panes beside the viewer
+   take width. */
 .viewer-orbit-hint {
   position: absolute;
-  left: var(--sp-4);
-  bottom: var(--sp-4);
+  left: 50%;
+  bottom: calc(var(--sp-4) + var(--control-h-xl) + var(--sp-2));
+  transform: translateX(-50%);
+  white-space: nowrap;
   z-index: var(--z-viewer-overlay);
   margin: 0;
   color: var(--color-text-muted);
   font-size: var(--fs-sm);
   pointer-events: none;
-}
-
-/* Below 1100px the hint would sit under the toolbar. */
-@media (max-width: 1100px) {
-  .viewer-orbit-hint {
-    display: none;
-  }
 }
 
 .viewer-shell canvas {
@@ -3077,68 +2484,6 @@ img {
   min-height: 0;
   padding: 14px var(--sp-4);
   overflow-y: auto;
-}
-
-.workflow-nav {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  gap: var(--sp-2);
-  padding: var(--sp-3) var(--sp-4);
-  border-top: var(--border-thin);
-  background: var(--color-surface);
-}
-
-.workflow-nav button {
-  min-width: 0;
-  min-height: var(--control-h-touch);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--sp-2);
-}
-
-/* Back is a quiet text action beside the one primary button. It keeps its place
-   (disabled, not hidden) on the first step so Continue never moves. */
-.workflow-nav-back {
-  padding: 0 var(--sp-3);
-  color: var(--color-text-muted);
-  border-radius: var(--radius-md);
-  font-weight: var(--fw-medium);
-}
-
-.workflow-nav-back:hover:not(:disabled) {
-  color: var(--color-text);
-  background: var(--color-surface-2);
-}
-
-.workflow-nav-back:disabled {
-  cursor: not-allowed;
-  opacity: 0.45;
-}
-
-.workflow-nav-label {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.workflow-nav kbd {
-  min-width: 18px;
-  padding: 1px 5px;
-  color: var(--color-text-muted);
-  background: color-mix(in srgb, var(--color-text) 5%, transparent);
-  border: var(--border-thin);
-  border-radius: var(--radius-sm);
-  font-family: var(--font-mono);
-  font-size: var(--fs-mini);
-  font-weight: var(--fw-medium);
-  line-height: var(--lh-tight);
-  text-align: center;
-}
-
-.workflow-nav .primary kbd {
-  color: inherit;
 }
 
 .field {
@@ -4312,10 +3657,6 @@ button:disabled {
 /* On Results the footer's last slot holds the report and export actions (plan 035,
    increment 4): the step has nowhere to continue to, and the primary action stays in
    view however long the panel scrolls. */
-.workflow-nav-slot {
-  min-width: 0;
-}
-
 .result-actions-footer {
   display: grid;
   gap: var(--sp-2);
@@ -6172,8 +5513,7 @@ input[aria-invalid="true"] {
     background: var(--color-surface);
   }
 
-  /* One layer above the sticky step strip (z-index 1, later in the DOM), which
-     otherwise painted over the top bar's Project menu and shortcut popovers. */
+  /* Above the workspace, so that the menus it opens are not painted over. */
   .topbar {
     top: 0;
     z-index: var(--z-sticky-topbar);
@@ -6185,7 +5525,7 @@ input[aria-invalid="true"] {
 
   .workspace {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto minmax(440px, 58vh) auto;
+    grid-template-rows: minmax(440px, 58vh) auto;
   }
 
   .side-panel {
@@ -6231,6 +5571,11 @@ input[aria-invalid="true"] {
 }
 
 @media (max-width: 640px) {
+  /* A phone's viewer has no line to spare between the part and the toolbar. */
+  .viewer-orbit-hint {
+    display: none;
+  }
+
   /* The viewer toolbar drops its words and keeps each name as an accessible label. */
   .viewer-toolbar-label {
     position: absolute;
@@ -6302,22 +5647,10 @@ input[aria-invalid="true"] {
     display: none;
   }
 
-  /* Undo and redo stay: hiding the whole group left a phone with no way to take back a
-     change. The validation gallery and keyboard-guide buttons give way and move into
-     the Project menu (ProjectMenuTools); the group's gap goes with them. The guide's
-     popover still lives here, so it is exempt, and it pins to the viewport because the
-     narrowed group no longer reaches the bar's right edge. */
-  .topbar-tools {
-    gap: 0;
-  }
-
-  .topbar-tools > :not(.history-tools, .shortcut-popover, .shortcut-popover-backdrop) {
-    display: none;
-  }
-
+  /* The guide and the menus pin to the viewport because their buttons no longer
+     reach the bar's right edge. */
   .topbar-tools > .shortcut-popover,
-  .project-menu-popover,
-  .study-menu {
+  .project-menu-popover {
     position: fixed;
     top: calc(var(--topbar-h) + var(--sp-2));
     right: var(--sp-3);
@@ -6327,6 +5660,7 @@ input[aria-invalid="true"] {
     overflow-y: auto;
   }
 
+  .topbar-tools,
   .history-tools {
     gap: 0;
   }
@@ -6400,8 +5734,7 @@ input[aria-invalid="true"] {
   .topbar-action,
   .storage-status-button,
   .start-action,
-  .start-analysis-type button,
-  .workflow-nav button {
+  .start-analysis-type button {
     min-height: var(--control-h-touch);
   }
 
@@ -6439,7 +5772,7 @@ input[aria-invalid="true"] {
   }
 
   .workspace {
-    grid-template-rows: auto minmax(240px, 44vh) minmax(0, 1fr);
+    grid-template-rows: minmax(240px, 44vh) minmax(0, 1fr);
     min-height: 0;
   }
 
@@ -6892,10 +6225,11 @@ input[aria-invalid="true"] {
 }
 
 /* Solve progress over the viewer on every step; the notice keeps the top-right corner. */
+/* Stands on the toolbar, which stays usable during a run. */
 .solve-progress-overlay {
   position: absolute;
   left: 50%;
-  bottom: var(--sp-3);
+  bottom: calc(var(--sp-4) + var(--control-h-xl) + var(--sp-2));
   z-index: var(--z-viewer-overlay);
   transform: translateX(-50%);
   width: min(420px, calc(100% - 2 * var(--sp-3)));

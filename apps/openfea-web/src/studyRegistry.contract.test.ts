@@ -106,7 +106,6 @@ describe.each(STUDY_ANALYSIS_TYPES)("study type %s", (type) => {
     const rows = readinessForStudy(empty);
     const steps = new Set(validateStudy(empty).map((problem) => problem.step));
     expect(steps).toContain("material");
-    expect(steps).toContain("mesh");
     for (const step of steps) expect(definition.steps).toContain(step);
     expect(rows.flatMap((row) => row.blockers).length).toBe(validateStudy(empty).length);
     expect(rows.map((row) => row.label)).not.toContain("Study valid");

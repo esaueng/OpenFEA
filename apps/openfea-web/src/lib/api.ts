@@ -16,6 +16,7 @@ import { SUPPORTED_GEOMETRY_FORMAT_LABEL, isSupportedGeometryExtension } from ".
 import {
   meshSummaryForPreset,
   meshTargetSizeMmForPreset,
+  PROCEDURAL_BORE_SEGMENTS,
   PROCEDURAL_MESH_SIZE_MM
 } from "./meshEstimates";
 import {
@@ -762,7 +763,7 @@ export { meshTargetSizeMmForPreset, PROCEDURAL_MESH_SIZE_MM } from "./meshEstima
 export function geometryWithMeshPreset(geometry: NonNullable<ReturnType<typeof geometrySourceForStudy>>, study: Study) {
   if (geometry.kind !== "sample_procedural" || !geometry.descriptor) return geometry;
   const meshSize = study.meshSettings.targetSizeMm ?? meshTargetSizeMmForPreset(study.meshSettings.preset);
-  return { ...geometry, descriptor: { ...geometry.descriptor, meshSize } };
+  return { ...geometry, descriptor: { ...geometry.descriptor, meshSize, boreSegments: PROCEDURAL_BORE_SEGMENTS[study.meshSettings.preset] } };
 }
 
 /** The thermal studies this study's temperature loads read. They are solved on this study's mesh, so their own stays behind. */

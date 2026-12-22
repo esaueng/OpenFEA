@@ -9,6 +9,7 @@ import type { ModelBody } from "../../modelBodies";
 import type { RunReadinessItem } from "../../runReadiness";
 
 import type { StepId } from "../StepNav";
+import type { NextSection } from "../../state/outline";
 import type { SupportOptions } from "../../supportEntries";
 import { type LoadApplicationPoint, type LoadDirectionLabel, type LoadType, type PayloadLoadMetadata } from "../../loadPreview";
 import { type PayloadObjectSelection, type ResultMode, type SectionPlaneState, type StressComponent, type ViewMode } from "../../workspaceViewTypes";
@@ -36,6 +37,8 @@ export const DEFAULT_DYNAMIC_LOAD_PROFILE_HELPER = DYNAMIC_LOAD_PROFILE_OPTIONS[
 
 export interface RightPanelProps {
   activeStep: StepId;
+  /** What the footer offers to do next. */
+  next?: NextSection | null;
   project: Project;
   displayModel: DisplayModel;
   study: Study;

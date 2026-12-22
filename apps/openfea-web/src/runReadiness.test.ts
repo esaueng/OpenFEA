@@ -70,12 +70,11 @@ describe("mesh readiness reflects a mesh that actually exists", () => {
     expect(studyHasGeneratedMesh({ meshSettings: { preset: "medium", status: "not_started", summary: { nodes: 1, elements: 1, warnings: [], source: "core_solver" } } })).toBe(false);
   });
 
-  test("an ungenerated mesh still blocks the run", () => {
+  test("a mesh that was never generated does not keep Run disabled, because the run builds it", () => {
     const study = { ...readyStaticStudy, meshSettings: { preset: "medium", status: "not_started" } } as Study;
     const mesh = readinessForStudy(study).find((item) => item.label === "Mesh generated");
-    expect(mesh).toMatchObject({ done: false, blockers: ["Generate the mesh before running."] });
-    expect(mesh?.pending).toBeUndefined();
-    expect(blockingReadinessItems(readinessForStudy(study)).map((item) => item.label)).toEqual(["Mesh generated"]);
+    expect(mesh).toMatchObject({ done: false, blockers: [], pending: MESH_BUILT_ON_RUN_NOTE });
+    expect(blockingReadinessItems(readinessForStudy(study))).toEqual([]);
   });
 });
 
@@ -204,7 +203,6 @@ describe("run readiness", () => {
       "validation-combination",
       "validation-load-case-required",
       "validation-load-case-enabled",
-      "validation-mesh",
       "validation-dynamic-end-time",
       "validation-dynamic-time-step",
       "validation-dynamic-output-interval",

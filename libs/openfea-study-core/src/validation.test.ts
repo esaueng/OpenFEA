@@ -32,7 +32,7 @@ describe("validateStaticStressStudy", () => {
     expect(validateStaticStressStudy(readyStudy)).toEqual([]);
   });
 
-  it("returns friendly setup messages for missing setup", () => {
+  it("returns friendly setup messages for missing setup, and none for the mesh, which the run builds", () => {
     const study = {
       ...readyStudy,
       materialAssignments: [],
@@ -44,8 +44,7 @@ describe("validateStaticStressStudy", () => {
     expect(validateStaticStressStudy(study).map((item) => item.message)).toEqual([
       "Choose what the part is made of.",
       "Choose where the part is held fixed.",
-      "Choose where force, pressure, or payload weight is applied.",
-      "Generate the mesh before running."
+      "Choose where force, pressure, or payload weight is applied."
     ]);
   });
 
@@ -472,7 +471,6 @@ describe("validateStaticStressStudy", () => {
     expect(validateStudy(dynamicStudy).map((item) => item.message)).toEqual([
       "Choose what the part is made of.",
       "Choose where force, pressure, or payload weight is applied.",
-      "Generate the mesh before running.",
       "Add at least one support or enable free motion for the dynamic run.",
       "Dynamic end time must be greater than start time.",
       "Dynamic time step must be greater than zero.",

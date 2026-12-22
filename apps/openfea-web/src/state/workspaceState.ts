@@ -16,6 +16,7 @@ import type { PreparedPlaybackFrameCache } from "../resultPlaybackCache";
 import { availableStressComponents, resultProbeTopologySignature, type ResultProbePin } from "../resultSelection";
 import { DEFAULT_SECTION_PLANE, type PayloadObjectSelection, type PrintLayerOrientation, type ProjectionMode, type ResultMode, type SectionPlaneState, type StressComponent, type ThemeMode, type ViewMode } from "../workspaceViewTypes";
 import { activeStudy, EMPTY_DOCUMENT, type DocumentState } from "./projectDocument";
+import type { EntryKind } from "./outline";
 import { resultSessionReducer, type ResultSession, type ResultSessions } from "./resultSession";
 import { runInputsSignature } from "./runInputs";
 import { createStore, type Store } from "./store";
@@ -26,6 +27,8 @@ export interface NavigationState {
   /** The user left the workspace for the start screen; the project stays open behind it. */
   homeRequested: boolean;
   activeStep: StepId;
+  /** The support or load whose editor is open in the active step. */
+  openEntry: { kind: EntryKind; id: string } | null;
 }
 
 export interface SelectionState extends WorkingFaceSelection {
@@ -151,6 +154,8 @@ export interface StorageState {
 export interface PreferenceState {
   themeMode: ThemeMode;
   singleKeyShortcuts: boolean;
+  /** Whether the outline is docked beside the viewer on wide screens. */
+  outlineDocked: boolean;
 }
 
 export interface WorkspaceState {
@@ -171,7 +176,7 @@ export interface WorkspaceState {
   storage: StorageState;
   preferences: PreferenceState;
   /** What is open over the workspace. One value, so two can never be open together. */
-  popover: "project" | "studies" | "shortcuts" | "storage" | "gallery" | null;
+  popover: "project" | "outline" | "commands" | "newStudy" | "shortcuts" | "storage" | "gallery" | null;
 }
 
 export const EMPTY_SELECTION: SelectionState = { primaryFaceId: null, extraRefs: [], namedSelectionId: null, loadPoint: null, payloadObject: null };
@@ -184,7 +189,7 @@ export function initialWorkspaceState(seed: WorkspaceSeed = {}): WorkspaceState 
   const slice = <Value extends object>(defaults: Value, overrides: Partial<Value> | null | undefined): Value => ({ ...defaults, ...overrides });
   return {
     document: slice(EMPTY_DOCUMENT, seed.document),
-    navigation: slice({ homeRequested: true, activeStep: "model" }, seed.navigation),
+    navigation: slice({ homeRequested: true, activeStep: "model", openEntry: null }, seed.navigation),
     selection: slice(EMPTY_SELECTION, seed.selection),
     drafts: slice({
       loadType: "force",
@@ -234,7 +239,7 @@ export function initialWorkspaceState(seed: WorkspaceSeed = {}): WorkspaceState 
     messages: slice({ status: "Ready", logs: [{ message: "Ready | Local Mode", at: Date.now() }] }, seed.messages),
     notices: slice({ importError: null, openNote: null, startError: null, dismissedKey: null }, seed.notices),
     storage: slice({ preference: null, recoveryNeeded: false, backupBusy: false, saveFailed: false }, seed.storage),
-    preferences: slice({ themeMode: "dark", singleKeyShortcuts: true }, seed.preferences),
+    preferences: slice({ themeMode: "dark", singleKeyShortcuts: true, outlineDocked: true }, seed.preferences),
     popover: null
   };
 }
@@ -277,6 +282,7 @@ export function settleWorkspace(previous: WorkspaceState, next: WorkspaceState):
   const switchedStudy = study?.id !== previousStudy?.id;
   if (switchedStudy) state = settleStudySwitch(state, study);
   if (switchedStudy || sessionOf(state)?.data !== sessionOf(previous)?.data) state = settleOpeningFrame(settleResultView(state));
+  if (state.navigation.openEntry) state = settleOpenEntry(state, study);
   if (state.selection !== EMPTY_SELECTION) state = settleSelection(previous, state, study, previousStudy);
   if (state.navigation.activeStep !== "loads" && state.drafts.loadEdit) state = { ...state, drafts: { ...state.drafts, loadEdit: null } };
   if (state.viewer.probes.length && probeTopology(state) !== probeTopology(previous)) {
@@ -318,6 +324,15 @@ function settleStudySwitch(state: WorkspaceState, study: Study | null): Workspac
   };
 }
 
+/** An editor cannot outlive its entry, or its step. */
+function settleOpenEntry(state: WorkspaceState, study: Study | null): WorkspaceState {
+  const { activeStep, openEntry } = state.navigation;
+  const entries: ReadonlyArray<{ id: string }> = (activeStep === "supports" ? study?.constraints : activeStep === "loads" ? study?.loads : undefined) ?? [];
+  const kind = activeStep === "supports" ? "support" : "load";
+  if (openEntry?.kind === kind && entries.some((entry) => entry.id === openEntry.id)) return state;
+  return { ...state, navigation: { ...state.navigation, openEntry: null } };
+}
+
 /** Results that appear without a chosen frame start at the one they were run for. */
 function settleOpeningFrame(state: WorkspaceState): WorkspaceState {
   const data = sessionOf(state)?.data;
@@ -343,7 +358,7 @@ function settleSelection(previous: WorkspaceState, state: WorkspaceState, study:
   let { selection } = state;
   const entryCount = (item: Study | null) => (item?.constraints.length ?? 0) + (item?.loads.length ?? 0);
   // An Add used the additional faces, and another step starts its own list.
-  const listSpent = state.navigation.activeStep !== previous.navigation.activeStep
+  const listSpent = (state.navigation.activeStep !== previous.navigation.activeStep && !state.navigation.openEntry)
     || (study?.id === previousStudy?.id && entryCount(study) > entryCount(previousStudy));
   if (listSpent && (selection.extraRefs.length || selection.namedSelectionId)) selection = { ...selection, extraRefs: [], namedSelectionId: null };
   if (state.drafts.loadType !== "gravity" && selection.payloadObject) selection = { ...selection, payloadObject: null };

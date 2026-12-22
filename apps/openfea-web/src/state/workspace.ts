@@ -18,7 +18,7 @@ import { createRunController } from "./runController";
 import type { WorkspaceRuntime } from "./runtime";
 import { createSelectionActions } from "./selectionActions";
 import { defaultWorkspaceServices, type WorkspaceServices } from "./services";
-import { listenForShortcuts, readSingleKeyShortcuts, rememberSingleKeyShortcuts } from "./shortcuts";
+import { listenForShortcuts, readOutlineDocked, readSingleKeyShortcuts, rememberOutlineDocked, rememberSingleKeyShortcuts } from "./shortcuts";
 import { watchStepModel } from "./stepModel";
 import { createStorageRecovery, defaultRecoveryServices, type RecoveryServices } from "./storageRecovery";
 import { useStore } from "./store";
@@ -96,6 +96,12 @@ export function createWorkspace({ opened = null, storage = createProjectStorage(
       store.update((state) => patchSlice(state, "preferences", { singleKeyShortcuts }));
     },
 
+    toggleOutline(): void {
+      const outlineDocked = !store.getState().preferences.outlineDocked;
+      rememberOutlineDocked(outlineDocked);
+      store.update((state) => patchSlice(state, "preferences", { outlineDocked }));
+    },
+
     togglePopover(popover: NonNullable<WorkspaceState["popover"]>): void {
       store.update((state) => ({ ...state, popover: state.popover === popover ? null : popover }));
     },
@@ -121,6 +127,7 @@ export function createWorkspace({ opened = null, storage = createProjectStorage(
         playback.start(),
         exports.start(),
         listenForShortcuts(runtime, {
+          openCommands: () => store.update((state) => ({ ...state, popover: "commands" })),
           saveToFile: () => void projects.saveToFile(),
           undo: documents.undo,
           redo: documents.redo,
@@ -134,14 +141,14 @@ export function createWorkspace({ opened = null, storage = createProjectStorage(
 }
 
 function startingState(opened: OpenedProject | null): WorkspaceState {
-  const preferences = { preference: readCloudBackupPreference(), singleKeyShortcuts: readSingleKeyShortcuts() };
+  const preferences = { singleKeyShortcuts: readSingleKeyShortcuts(), outlineDocked: readOutlineDocked() };
   const state = opened ? withDefaultView(restoredWorkspaceState(opened.record)) : initialWorkspaceState();
   const results = Object.entries(opened?.bundles ?? {}).reduce((sessions, [studyId, bundle]) => resultSessionReducer(sessions, { type: "loaded", studyId, runId: sessions[studyId]?.runId ?? "", bundle }), state.results);
   return {
     ...state,
     results,
-    storage: { ...state.storage, preference: preferences.preference },
-    preferences: { ...state.preferences, singleKeyShortcuts: preferences.singleKeyShortcuts }
+    storage: { ...state.storage, preference: readCloudBackupPreference() },
+    preferences: { ...state.preferences, ...preferences }
   };
 }
 

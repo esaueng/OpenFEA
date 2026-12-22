@@ -1,0 +1,213 @@
+import type { Constraint, CustomMaterial, DisplayModel, Load, Project, Study } from "@openfea/schema";
+import { CONSTRAINT_DEFINITIONS, LOAD_DEFINITIONS, STUDY_TYPES, validateStudy, type StudyDiagnostic, type StudyTerms } from "@openfea/study-core";
+import { materialCatalog } from "@openfea/materials";
+import type { StepId } from "../components/StepNav";
+import { studyHasGeneratedMesh } from "../runReadiness";
+import { loadDisplayLabels, supportDisplayLabels } from "../supportLabels";
+import { formatDisplayNumber, type UnitSystem } from "../unitDisplay";
+import type { ResultSession, ResultSessions } from "./resultSession";
+
+/**
+ * `todo` is something still to add, `problem` something present but wrong.
+ * `none` carries no mark: nothing is wrong and nothing is expected yet.
+ */
+export type OutlineStatus = "done" | "todo" | "problem" | "outdated" | "busy" | "none";
+export type EntryKind = "support" | "load";
+
+export type OutlineTarget =
+  | { kind: "step"; step: StepId }
+  | { kind: "study"; studyId: string }
+  | { kind: EntryKind; entryId: string };
+
+export interface OutlineRow {
+  id: string;
+  level: 1 | 2 | 3;
+  label: string;
+  /** The value of the item: a material's name, a load's magnitude, the mesh size. */
+  detail?: string;
+  status: OutlineStatus;
+  /** What the status means here, in words. */
+  note?: string;
+  target: OutlineTarget;
+}
+
+export interface OutlineInput {
+  project: Project;
+  displayModel: DisplayModel;
+  activeStudyId: string | null;
+  bodyIds?: string[];
+  unitSystem: UnitSystem;
+  results: ResultSessions;
+  running: { studyId: string } | null;
+  meshing: { studyId: string } | null;
+  runFailure: { studyId: string; message: string } | null;
+  meshFailure: { studyId: string; message: string } | null;
+}
+
+type SectionRow = OutlineRow & { level: 2 };
+
+/** The project as rows: its geometry, then each study. Only the open study shows what it holds. */
+export function outlineRows(input: OutlineInput): OutlineRow[] {
+  return [geometryRow(input), ...input.project.studies.flatMap((study) => {
+    const sections = studySections(input, study);
+    const row = studyRow(input, study, sections);
+    return study.id === input.activeStudyId ? [row, ...sections.flatMap((section) => [section.row, ...section.entries])] : [row];
+  })];
+}
+
+function geometryRow({ displayModel, bodyIds, project }: OutlineInput): OutlineRow {
+  const geometry = project.geometryFiles[0];
+  const present = displayModel.bodyCount > 0;
+  const bodies = bodyIds && bodyIds.length > 1 ? `${bodyIds.length} bodies` : undefined;
+  return {
+    id: "geometry",
+    level: 1,
+    label: "Geometry",
+    detail: present ? [geometry?.filename ?? displayModel.name, bodies].filter(Boolean).join(" · ") : undefined,
+    status: present ? "done" : "todo",
+    note: present ? undefined : "Add a part to analyze.",
+    target: { kind: "step", step: "model" }
+  };
+}
+
+function studyRow({ results, running, meshing }: OutlineInput, study: Study, sections: Array<{ row: SectionRow }>): OutlineRow {
+  const session = results[study.id];
+  const open = sections.filter(({ row }) => row.status === "todo" || row.status === "problem").length;
+  const [status, note] = ((): [OutlineStatus, string] => {
+    if (running?.studyId === study.id) return ["busy", "Running"];
+    if (meshing?.studyId === study.id) return ["busy", "Meshing"];
+    if (open) return [sections.some(({ row }) => row.status === "problem") ? "problem" : "todo", `${open} to complete`];
+    if (session) return session.outdatedBy ? ["outdated", "Results outdated"] : ["done", "Results current"];
+    return ["none", "Ready to run"];
+  })();
+  const { label } = STUDY_TYPES[study.type];
+  const typed = study.name.toLowerCase().includes(label.toLowerCase()) ? undefined : label;
+  return { id: `study:${study.id}`, level: 1, label: study.name, detail: typed, status, note, target: { kind: "study", studyId: study.id } };
+}
+
+function studySections(input: OutlineInput, study: Study): Array<{ row: SectionRow; entries: OutlineRow[] }> {
+  const { steps, terms } = STUDY_TYPES[study.type];
+  const diagnostics = validateStudy(study, input.project.customMaterials, { bodyIds: input.bodyIds });
+  const messages = (step: StepId) => diagnostics.filter((item) => item.step === step).map((item) => item.message);
+  const setup = (step: "supports" | "loads", kind: EntryKind, label: string, noun: string, entries: ReadonlyArray<Constraint | Load>) => {
+    const rows = entryRows(kind, study, input.unitSystem, diagnostics);
+    return { row: section(step, label, setupStatus(messages(step), entries.length), entries.length ? undefined : `Add a ${noun}`), entries: rows };
+  };
+  const builders: Record<StepId, () => { row: SectionRow; entries: OutlineRow[] } | null> = {
+    model: () => null,
+    material: () => ({ row: section("material", "Material", setupStatus(messages("material"), study.materialAssignments.length), materialDetail(study, input.project.customMaterials)), entries: [] }),
+    supports: () => setup("supports", "support", terms.supportsTitle, terms.support, study.constraints),
+    loads: () => setup("loads", "load", terms.loadsTitle, terms.load, study.loads),
+    mesh: () => ({ row: meshRow(input, study), entries: [] }),
+    run: () => ({ row: section("run", "Solver settings", problemStatus([...messages("run"), ...messages("model")], "none"), solverDetail(study)), entries: [] }),
+    results: () => ({ row: resultsRow(input, study), entries: [] })
+  };
+  return steps.flatMap((step) => builders[step]() ?? []);
+}
+
+type RowState = Pick<OutlineRow, "status" | "note">;
+
+function section(step: StepId, label: string, state: RowState, detail?: string): SectionRow {
+  return { id: `step:${step}`, level: 2, label, detail, ...state, target: { kind: "step", step } };
+}
+
+function problemStatus(messages: readonly string[], otherwise: OutlineStatus): RowState {
+  return messages.length ? { status: "problem", note: messages.join(" ") } : { status: otherwise };
+}
+
+function setupStatus(messages: readonly string[], count: number): RowState {
+  if (!messages.length) return { status: count ? "done" : "none" };
+  return { status: count ? "problem" : "todo", note: messages.join(" ") };
+}
+
+function materialDetail(study: Study, customMaterials: readonly CustomMaterial[] = []): string | undefined {
+  const catalog = materialCatalog(customMaterials);
+  const names = new Set(study.materialAssignments.map(({ materialId }) => catalog.find((material) => material.id === materialId)?.name ?? materialId));
+  return names.size > 1 ? `${names.size} materials` : [...names][0] ?? "Choose a material";
+}
+
+function meshRow({ meshing, meshFailure }: OutlineInput, study: Study): SectionRow {
+  if (meshing?.studyId === study.id) return section("mesh", "Mesh", { status: "busy", note: "Meshing" }, "Building…");
+  const preset = study.meshSettings.preset;
+  const name = preset.charAt(0).toUpperCase() + preset.slice(1);
+  if (meshFailure?.studyId === study.id) return section("mesh", "Mesh", { status: "problem", note: meshFailure.message }, name);
+  if (!studyHasGeneratedMesh(study)) return section("mesh", "Mesh", { status: "none", note: "Built when you run." }, name);
+  const nodes = study.meshSettings.summary?.nodes;
+  return section("mesh", "Mesh", { status: "done" }, nodes ? `${name} · ${nodes.toLocaleString()} nodes` : name);
+}
+
+function solverDetail(study: Study): string | undefined {
+  switch (study.type) {
+    case "modal_analysis":
+    case "linear_buckling":
+      return `${study.solverSettings.modeCount} mode${study.solverSettings.modeCount === 1 ? "" : "s"}`;
+    case "harmonic_response":
+      return `${formatDisplayNumber(study.solverSettings.minimumFrequency)}–${formatDisplayNumber(study.solverSettings.maximumFrequency)} Hz`;
+    case "dynamic_structural":
+      return `${formatDisplayNumber(study.solverSettings.endTime)} s`;
+    case "static_stress":
+    case "steady_state_thermal":
+    case "unsupported":
+      return undefined;
+  }
+}
+
+function resultsRow({ results, running, runFailure }: OutlineInput, study: Study): SectionRow {
+  const session: ResultSession | undefined = results[study.id];
+  if (running?.studyId === study.id) return section("results", "Results", { status: "busy", note: "Running" }, "Solving…");
+  if (runFailure?.studyId === study.id) return section("results", "Results", { status: "problem", note: runFailure.message }, "Run failed");
+  if (!session) return section("results", "Results", { status: "none" }, "None yet");
+  if (session.outdatedBy) return section("results", "Results", { status: "outdated", note: `Outdated: ${session.outdatedBy}` }, "Outdated");
+  return section("results", "Results", { status: "done" }, "Current");
+}
+
+function entryRows(kind: EntryKind, study: Study, unitSystem: UnitSystem, diagnostics: readonly StudyDiagnostic[]): OutlineRow[] {
+  const context = { unitSystem, formatNumber: formatDisplayNumber };
+  const row = (entry: Constraint | Load, name: string, value: string): OutlineRow => ({
+    id: `${kind}:${entry.id}`,
+    level: 3,
+    label: name,
+    detail: value,
+    ...problemStatus(diagnostics.filter((item) => item.entryId === entry.id).map((item) => item.message), "none"),
+    target: { kind, entryId: entry.id }
+  });
+  if (kind === "support") {
+    const labels = supportDisplayLabels(study.constraints);
+    return study.constraints.map((support) => row(support, labels.get(support.id) ?? support.id, CONSTRAINT_DEFINITIONS[support.type].describe(support, context)));
+  }
+  const labels = loadDisplayLabels(study.loads);
+  return study.loads.map((load) => row(load, labels.get(load.id) ?? load.id, LOAD_DEFINITIONS[load.type].describe(load, context)));
+}
+
+const SETUP_ORDER: readonly StepId[] = ["model", "material", "supports", "loads", "mesh", "run"];
+
+export interface NextSection {
+  step: StepId;
+  label: string;
+  /** Whether the run waits for it. */
+  missing: boolean;
+}
+
+/** What the inspector's footer offers: the first thing the study still lacks, or else the section after this one. */
+export function nextSection(rows: readonly OutlineRow[], study: Study, activeStep: StepId): NextSection | null {
+  const { steps, terms } = STUDY_TYPES[study.type];
+  const section = (step: StepId) => rows.find((row) => row.target.kind === "step" && row.target.step === step);
+  const unmet = SETUP_ORDER.find((step) => step !== activeStep && steps.includes(step) && ["todo", "problem"].includes(section(step)?.status ?? "none"));
+  if (unmet) return { step: unmet, label: missingPhrase(unmet, section(unmet)!.status, terms), missing: true };
+  const following = steps[steps.indexOf(activeStep) + 1];
+  if (!following || (following === "results" && ["none", "busy"].includes(section("results")?.status ?? "none"))) return null;
+  return { step: following, label: (section(following)?.label ?? following).toLowerCase(), missing: false };
+}
+
+function missingPhrase(step: StepId, status: OutlineStatus, terms: StudyTerms): string {
+  const adding = status === "todo";
+  switch (step) {
+    case "model": return "add a part";
+    case "material": return adding ? "choose a material" : "check the material";
+    case "supports": return adding ? `add a ${terms.support}` : `check the ${terms.supports}`;
+    case "loads": return adding ? `add a ${terms.load}` : `check the ${terms.loads}`;
+    case "mesh": return "check the mesh";
+    case "run": return "check the solver settings";
+    case "results": return "results";
+  }
+}

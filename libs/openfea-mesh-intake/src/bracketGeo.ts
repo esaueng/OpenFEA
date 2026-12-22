@@ -40,6 +40,8 @@ export type BracketGeometryDescriptor = {
   loadFaceId?: string;
   supportFaceId?: string;
   meshSize?: number;
+  /** Mesh points around each bore. */
+  boreSegments?: number;
   holeDiameters?: number[];
   holeCenters?: Array<[number, number, number]>;
 };
@@ -145,7 +147,7 @@ export function bracketGeoScript(descriptor: BracketGeometryDescriptor = {}): st
     `Mesh.CharacteristicLengthMin = ${fmt(meshSize * 0.45)};`,
     `Mesh.CharacteristicLengthMax = ${fmt(meshSize)};`,
     // Keep drilled holes round even when the global mesh size exceeds the bore.
-    ...(holes.length ? ["Mesh.MinimumCirclePoints = 12;"] : []),
+    ...(holes.length ? [`Mesh.MinimumCirclePoints = ${fmt(positive(descriptor.boreSegments, 12))};`] : []),
     `Box(1) = {0, 0, 0, ${fmt(baseLength)}, ${fmt(baseDepth)}, ${fmt(baseHeight)}};`,
     `Box(2) = {0, 0, ${fmt(baseHeight)}, ${fmt(uprightWidth)}, ${fmt(uprightDepth)}, ${fmt(uprightHeight - baseHeight)}};`,
     `Point(101) = {${fmt(uprightWidth)}, ${fmt(gussetOffset)}, ${fmt(baseHeight)}, ${fmt(meshSize)}};`,

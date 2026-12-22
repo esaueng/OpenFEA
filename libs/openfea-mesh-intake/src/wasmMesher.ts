@@ -73,20 +73,9 @@ export type StepBodyIdentity = {
   shape: StepBodyShape;
 };
 
-export type GeoMeshResult = {
-  /** The mesh in msh 2.2 terms: what parseGmshMeshToCoreVolumeMesh reads. */
-  msh: GmshMesh;
-  timings: MeshTimings;
-  totalMs: number;
+export type QuadraticMeshQuality = {
   /** Min signed inverse condition number over all volume elements (gmsh minSICN). */
   qualityMinSICN?: number;
-  /** Which local size rules were applied to which gmsh surfaces (present when localSizing was requested). */
-  localSizing?: LocalSizingReport;
-};
-
-export type StepMeshResult = GeoMeshResult & {
-  /** Which 3D algorithm produced the mesh: gmsh default Delaunay, or the Frontal fallback. */
-  algorithm3D: "delaunay" | "frontal";
   /**
    * How Tet10 mid-side nodes were placed (order-2 meshes only). "curved"
    * snaps them onto the CAD surface (gmsh default). "partly_straight" puts
@@ -97,6 +86,20 @@ export type StepMeshResult = GeoMeshResult & {
   elevation?: "curved" | "partly_straight" | "straight_edge";
   /** Edges straightened by "partly_straight". */
   straightenedEdgeCount?: number;
+};
+
+export type GeoMeshResult = QuadraticMeshQuality & {
+  /** The mesh in msh 2.2 terms: what parseGmshMeshToCoreVolumeMesh reads. */
+  msh: GmshMesh;
+  timings: MeshTimings;
+  totalMs: number;
+  /** Which local size rules were applied to which gmsh surfaces (present when localSizing was requested). */
+  localSizing?: LocalSizingReport;
+};
+
+export type StepMeshResult = GeoMeshResult & {
+  /** Which 3D algorithm produced the mesh: gmsh default Delaunay, or the Frontal fallback. */
+  algorithm3D: "delaunay" | "frontal";
   /**
    * Present when gmsh's Netgen optimizer repaired linear slivers or the
    * corner-node mesh needed for safe curved elevation (splitting/smoothing).
@@ -279,16 +282,21 @@ export async function meshGeoScriptToMshV2(geoScript: string, options: MeshWasmO
     });
     timePhaseSync(timings, options, "mesh2d", totalStart, () => gmsh.model.mesh.generate(2));
     timePhaseSync(timings, options, "mesh3d", totalStart, () => gmsh.model.mesh.generate(3));
+    let quality: QuadraticMeshQuality = {};
     if (options.elementOrder === 2) {
-      timePhaseSync(timings, options, "order2", totalStart, () => gmsh.model.mesh.setOrder(2));
+      timePhaseSync(timings, options, "order2", totalStart, () => {
+        gmsh.model.mesh.setOrder(2);
+        quality = straightenWhereCurvingFails(gmsh, minSICNQuality(gmsh));
+      });
+    } else {
+      quality.qualityMinSICN = minSICNQuality(gmsh);
     }
-    const qualityMinSICN = minSICNQuality(gmsh);
     const msh = timePhaseSync(timings, options, "write", totalStart, () => readMesh(gmsh));
     return {
       msh,
       timings,
       totalMs: now() - totalStart,
-      ...(qualityMinSICN !== undefined ? { qualityMinSICN } : {}),
+      ...quality,
       ...(localSizing ? { localSizing } : {})
     };
   } finally {
@@ -860,8 +868,7 @@ function meshStepSession(
       linearQuality = minSICNQuality(gmsh);
     }
 
-    let elevation: StepMeshResult["elevation"];
-    let straightenedEdgeCount: number | undefined;
+    let elevation: "curved" | undefined;
     if (
       options.elementOrder === 2 &&
       !(preferQualityRepair && linearQuality !== undefined && linearQuality < MESH_QUALITY_REJECT_MIN_SICN)
@@ -887,42 +894,18 @@ function meshStepSession(
       gmsh.model.mesh.setOrder(2);
       qualityMinSICN = minSICNQuality(gmsh);
     }
-    if (
-      elevation === "curved" &&
-      qualityMinSICN !== undefined &&
-      qualityMinSICN < MESH_QUALITY_REJECT_MIN_SICN
-    ) {
-      // Curved elevation snaps Tet10 mid-side nodes onto the CAD surface,
-      // which inverts elements on thin or bent regions (measured minSICN
-      // -0.29 on a 3 mm bent shell whose linear mesh scores +0.31). Straight
-      // edges keep quadratic elements with the linear mesh's quality at the
-      // cost of linearized curved boundaries, so only the elements that need
-      // them lose the curve.
-      straightenedEdgeCount = straightenFailingElements(gmsh);
-      qualityMinSICN = minSICNQuality(gmsh);
-      elevation = "partly_straight";
-      if (qualityMinSICN === undefined || qualityMinSICN < MESH_QUALITY_REJECT_MIN_SICN) {
-        straightenedEdgeCount = undefined;
-        gmsh.model.mesh.setOrder(1);
-        gmsh.option.setNumber("Mesh.SecondOrderLinear", 1);
-        gmsh.model.mesh.setOrder(2);
-        qualityMinSICN = minSICNQuality(gmsh);
-        elevation = "straight_edge";
-      }
-    }
+    const straightened = elevation === "curved" ? straightenWhereCurvingFails(gmsh, qualityMinSICN) : { qualityMinSICN };
     const msh = timePhaseSync(timings, options, "write", totalStart, () => readMesh(gmsh));
     return {
       msh,
       timings,
       algorithm3D,
       ...(optimizer !== undefined ? { optimizer } : {}),
-      ...(elevation !== undefined ? { elevation } : {}),
+      ...straightened,
       ...(geometryRepair !== undefined ? { geometryRepair } : {}),
       ...(multiBodyFusion !== undefined ? { multiBodyFusion } : {}),
-      ...(straightenedEdgeCount !== undefined ? { straightenedEdgeCount } : {}),
       ...(localSizing !== undefined ? { localSizing } : {}),
-      ...(preferQualityRepair ? { preferQualityRepair: true } : {}),
-      ...(qualityMinSICN !== undefined ? { qualityMinSICN } : {})
+      ...(preferQualityRepair ? { preferQualityRepair: true } : {})
     };
   } catch (error) {
     if (preferQualityRepair) throw qualityRepairRecommendedError(error);
@@ -1817,6 +1800,26 @@ function partMeasure(gmsh: GmshApi): { volume: number; surfaceArea: number } {
 const TET10_MIDSIDE_CORNERS = [[0, 1], [1, 2], [0, 2], [0, 3], [2, 3], [1, 3]] as const;
 /** Straightening an edge changes the elements around it, so a few passes may follow. */
 const MAX_STRAIGHTENING_PASSES = 4;
+
+/**
+ * Curved elevation snaps Tet10 mid-side nodes onto the CAD surface, which
+ * inverts elements on thin or bent regions (measured minSICN -0.29 on a 3 mm
+ * bent shell whose linear mesh scores +0.31). Straight edges keep quadratic
+ * elements with the linear mesh's quality at the cost of linearized curved
+ * boundaries, so only the elements that need them lose the curve, and the
+ * whole mesh does only when that is not enough.
+ */
+function straightenWhereCurvingFails(gmsh: GmshApi, qualityMinSICN: number | undefined): QuadraticMeshQuality {
+  if (qualityMinSICN === undefined || qualityMinSICN >= MESH_QUALITY_REJECT_MIN_SICN) return { elevation: "curved", ...(qualityMinSICN !== undefined ? { qualityMinSICN } : {}) };
+  const straightenedEdgeCount = straightenFailingElements(gmsh);
+  const partly = minSICNQuality(gmsh);
+  if (partly !== undefined && partly >= MESH_QUALITY_REJECT_MIN_SICN) return { elevation: "partly_straight", straightenedEdgeCount, qualityMinSICN: partly };
+  gmsh.model.mesh.setOrder(1);
+  gmsh.option.setNumber("Mesh.SecondOrderLinear", 1);
+  gmsh.model.mesh.setOrder(2);
+  const straight = minSICNQuality(gmsh);
+  return { elevation: "straight_edge", ...(straight !== undefined ? { qualityMinSICN: straight } : {}) };
+}
 
 /** Move the mid-side nodes of every element under the quality floor back onto straight edges; returns how many moved. */
 function straightenFailingElements(gmsh: GmshApi): number {

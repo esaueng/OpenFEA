@@ -1,0 +1,181 @@
+import type { Study } from "@openfea/schema";
+import { describe, expect, test } from "vitest";
+import { createDocumentActions } from "./documentActions";
+import { nextSection, outlineRows, type OutlineRow } from "./outline";
+import { resultSessionReducer } from "./resultSession";
+import { createSelectionActions } from "./selectionActions";
+import { runInputsSignature } from "./runInputs";
+import { activeStudyOf, runtimeFor, sampleWorkspace, staticResults } from "./testSupport";
+import { patchSlice, studyOf } from "./workspaceState";
+
+async function outlined(type: Parameters<typeof sampleWorkspace>[0] = "static_stress") {
+  const runtime = runtimeFor(await sampleWorkspace(type));
+  const documents = createDocumentActions(runtime);
+  const rows = () => runtime.select.outline(runtime.store.getState());
+  const row = (id: string) => rows().find((item) => item.id === id)!;
+  const edit = (change: (study: Study) => Partial<Study>) => documents.editStudy("Edit", (study) => ({ study: { ...study, ...change(study) } as Study, message: "Edited." }));
+  return { ...runtime, documents, selection: createSelectionActions(runtime, documents), rows, row, edit, study: () => activeStudyOf(runtime) };
+}
+
+// Values and their units are joined by a no-break space.
+const shape = (rows: readonly OutlineRow[]) => rows.map(({ level, label, detail, status }) => [level, label, detail?.replaceAll("\u00a0", " "), status]);
+
+describe("the outline", () => {
+  test("lists the geometry and what the open study holds, with values and what is complete", async () => {
+    const { rows } = await outlined();
+    expect(shape(rows())).toEqual([
+      [1, "Geometry", "bracket-demo.step", "done"],
+      [1, "Static Stress", undefined, "none"],
+      [2, "Material", "Aluminum 6061", "done"],
+      [2, "Supports", undefined, "done"],
+      [3, "FS 1", "Fixed support (X, Y, Z)", "none"],
+      [2, "Loads", undefined, "done"],
+      [3, "L1", "Force 500 N", "none"],
+      [2, "Mesh", "Medium · 557 nodes", "done"],
+      [2, "Solver settings", undefined, "none"],
+      [2, "Results", "None yet", "none"]
+    ]);
+    expect(rows()[1]!.note).toBe("Ready to run");
+  });
+
+  test("follows the analysis type: a modal study has no loads, and a thermal one has heat", async () => {
+    const { documents, rows } = await outlined();
+    documents.createStudyFromActive("modal_analysis");
+    expect(rows().filter((row) => row.level === 2).map((row) => row.label)).toEqual(["Material", "Supports", "Mesh", "Solver settings", "Results"]);
+    documents.createStudy("steady_state_thermal");
+    const thermal = rows().filter((row) => row.level === 2).map((row) => row.label);
+    expect(thermal[1]).toMatch(/thermal|temperature/i);
+    expect(thermal[2]).toMatch(/heat/i);
+    // Every study keeps a row, and only the open one is expanded.
+    expect(rows().filter((row) => row.target.kind === "study")).toHaveLength(3);
+  });
+
+  test("says what is still missing, on the section and on its study", async () => {
+    const { row, edit, rows } = await outlined();
+    edit(() => ({ loads: [], materialAssignments: [] }));
+    expect(row("step:loads")).toMatchObject({ status: "todo", detail: "Add a load" });
+    expect(row("step:material")).toMatchObject({ status: "todo", detail: "Choose a material" });
+    expect(row("step:loads").note).toBeTruthy();
+    expect(rows()[1]).toMatchObject({ status: "todo", note: "2 to complete" });
+  });
+
+  test("marks the one entry that is wrong", async () => {
+    const { row, edit, study, rows } = await outlined();
+    edit(({ loads }) => ({ loads: [...loads, { ...loads[0]!, id: "bad", parameters: { ...loads[0]!.parameters, value: -1 } }] }));
+    expect(row("load:bad")).toMatchObject({ status: "problem" });
+    expect(row("load:bad").note).toMatch(/positive/i);
+    expect(row(`load:${study().loads[0]!.id}`).status).toBe("none");
+    expect(row("step:loads").status).toBe("problem");
+    expect(rows().find((item) => item.target.kind === "study")).toMatchObject({ status: "problem", note: "1 to complete" });
+  });
+
+  test("a mesh that is not there yet is not something to complete: the run builds it", async () => {
+    const { row, edit, rows } = await outlined();
+    edit(({ meshSettings }) => ({ meshSettings: { preset: meshSettings.preset, status: "not_started" } }));
+    expect(row("step:mesh")).toMatchObject({ status: "none", detail: "Medium", note: "Built when you run." });
+    expect(rows()[1]!.note).toBe("Ready to run");
+  });
+
+  test("shows a run, its results, and when an edit makes them outdated", async () => {
+    const { row, store, documents, study } = await outlined();
+    const { id } = study();
+    store.update((state) => patchSlice(state, "run", { active: { studyId: id, runId: "run-1" } as never }));
+    expect(row(`study:${id}`)).toMatchObject({ status: "busy", note: "Running" });
+    expect(row("step:results").status).toBe("busy");
+    store.update((state) => {
+      const signature = runInputsSignature(state.document.project!, studyOf(state)!, state.document.displayModel);
+      return { ...patchSlice(state, "run", { active: null }), results: resultSessionReducer({}, { type: "completed", studyId: id, runId: "run-1", bundle: staticResults("run-1"), inputsSignature: signature, currentSignature: signature, elapsedMs: 1 }) };
+    });
+    expect(row(`study:${id}`)).toMatchObject({ status: "done", note: "Results current" });
+    documents.updateLoad({ ...study().loads[0]!, parameters: { ...study().loads[0]!.parameters, value: 750 } });
+    expect(row("step:results")).toMatchObject({ status: "outdated", detail: "Outdated" });
+    expect(row(`study:${id}`).note).toBe("Results outdated");
+  });
+
+  test("does not change while a run only progresses", async () => {
+    const { rows, store } = await outlined();
+    const before = rows();
+    store.update((state) => patchSlice(state, "run", { progress: 40 }));
+    expect(rows()).toBe(before);
+  });
+
+  test("a material that no longer exists is shown by its id instead of failing", async () => {
+    const { row, edit } = await outlined();
+    edit(({ materialAssignments }) => ({ materialAssignments: materialAssignments.map((assignment) => ({ ...assignment, materialId: "gone" })) }));
+    expect(row("step:material")).toMatchObject({ detail: "gone", status: "problem" });
+  });
+});
+
+describe("what to do next", () => {
+  test("is the first thing the study lacks, wherever the user is, and else the next section", async () => {
+    const { rows, edit, study } = await outlined();
+    const next = (step: Parameters<typeof nextSection>[2]) => nextSection(rows(), study(), step);
+    expect(next("model")).toEqual({ step: "material", label: "material", missing: false });
+    edit(() => ({ loads: [] }));
+    expect(next("model")).toEqual({ step: "loads", label: "add a load", missing: true });
+    expect(next("mesh")).toEqual({ step: "loads", label: "add a load", missing: true });
+    // The open section says for itself what it lacks.
+    expect(next("loads")).toEqual({ step: "mesh", label: "mesh", missing: false });
+  });
+
+  test("ends at the solver settings until there are results to see", async () => {
+    const { rows, study, store } = await outlined();
+    expect(nextSection(rows(), study(), "run")).toBeNull();
+    store.update((state) => ({ ...state, results: resultSessionReducer({}, { type: "completed", studyId: study().id, runId: "run-1", bundle: staticResults("run-1"), inputsSignature: "a", currentSignature: "a", elapsedMs: 1 }) }));
+    expect(nextSection(rows(), study(), "run")).toEqual({ step: "results", label: "results", missing: false });
+  });
+});
+
+describe("opening a row", () => {
+  test("an entry opens its section with its faces marked, and closing it clears them", async () => {
+    const { store, selection, study, documents, select } = await outlined();
+    const [load] = study().loads;
+    selection.openEntry("load", load!.id);
+    expect(store.getState().navigation).toMatchObject({ activeStep: "loads", openEntry: { kind: "load", id: load!.id } });
+    expect(select.workingFaceIds(store.getState())).toEqual(["face-load-top"]);
+    selection.closeEntry();
+    expect(store.getState().navigation).toMatchObject({ activeStep: "loads", openEntry: null });
+    expect(select.workingFaceIds(store.getState())).toEqual([]);
+
+    selection.openEntry("load", load!.id);
+    documents.removeLoad(load!.id);
+    expect(store.getState().navigation.openEntry).toBeNull();
+  });
+
+  test("the section itself closes the entry open in it, and another step too", async () => {
+    const { store, selection, study } = await outlined();
+    const [support] = study().constraints;
+    selection.openEntry("support", support!.id);
+    selection.goToStep("supports");
+    expect(store.getState().navigation.openEntry).toBeNull();
+    selection.openEntry("support", support!.id);
+    selection.goToStep("mesh");
+    expect(store.getState().navigation).toMatchObject({ activeStep: "mesh", openEntry: null });
+  });
+
+  test("an entry on several faces marks all of them", async () => {
+    const { store, selection, documents, select, study } = await outlined();
+    const face = (id: string) => store.getState().document.displayModel!.faces.find((item) => item.id === id)!;
+    selection.goToStep("supports");
+    selection.pickFace(face("face-web-front"));
+    selection.pickFace(face("face-load-top"), undefined, undefined, { intent: "toggle" });
+    documents.addSupport("selection-web-face", undefined, { selectionRefs: ["selection-load-face"] });
+    selection.goToStep("loads");
+    selection.openEntry("support", study().constraints.at(-1)!.id);
+    expect(select.workingFaceIds(store.getState())).toEqual(["face-web-front", "face-load-top"]);
+  });
+
+  test("an entry that is not there leaves everything as it was", async () => {
+    const { store, selection } = await outlined();
+    const before = store.getState();
+    selection.openEntry("load", "missing");
+    expect(store.getState()).toBe(before);
+  });
+});
+
+test("a project without a study outlines its geometry alone", async () => {
+  const state = await sampleWorkspace();
+  const project = { ...state.document.project!, studies: [] };
+  const rows = outlineRows({ project, displayModel: state.document.displayModel!, activeStudyId: null, unitSystem: "SI", results: {}, running: null, meshing: null, runFailure: null, meshFailure: null });
+  expect(rows.map((row) => row.id)).toEqual(["geometry"]);
+});

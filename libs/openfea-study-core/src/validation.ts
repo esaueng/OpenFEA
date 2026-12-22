@@ -29,10 +29,12 @@ export interface StudyEntryRules {
 /** A problem that keeps a study from running, and the workflow step that resolves it. */
 export interface StudyDiagnostic extends Diagnostic {
   step: StudyStep;
+  /** The support or load with the problem; absent when the problem is not in one entry. */
+  entryId?: string;
 }
 
-export function diagnostic(step: StudyStep, id: string, message: string): StudyDiagnostic {
-  return { id, severity: "warning", source: "validation", message, suggestedActions: [], step };
+export function diagnostic(step: StudyStep, id: string, message: string, entryId?: string): StudyDiagnostic {
+  return { id, severity: "warning", source: "validation", message, suggestedActions: [], step, ...(entryId ? { entryId } : {}) };
 }
 
 export function unsupportedStudyDiagnostic(study: { type: string; unsupportedType?: string }): StudyDiagnostic {
@@ -45,7 +47,7 @@ const STEP_OF_GROUP = { support: "supports", load: "loads" } as const;
 function unsupportedEntryDiagnostic(group: "support" | "load", entry: Constraint | Load): StudyDiagnostic {
   const type = entry.unsupportedType ? ` (${entry.unsupportedType})` : "";
   const noun = group === "support" ? "Support" : "Load";
-  return diagnostic(STEP_OF_GROUP[group], `validation-${group}-unsupported-${entry.id}`, `${noun} ${boundaryEntryName(entry)} was made by a newer version of OpenFEA${type}. Remove it, or solve this study in that version.`);
+  return diagnostic(STEP_OF_GROUP[group], `validation-${group}-unsupported-${entry.id}`, `${noun} ${boundaryEntryName(entry)} was made by a newer version of OpenFEA${type}. Remove it, or solve this study in that version.`, entry.id);
 }
 
 export function materialDiagnostics(study: Study, rules: StudyEntryRules, customMaterials: readonly CustomMaterial[], context: StudyValidationContext): StudyDiagnostic[] {
@@ -74,7 +76,7 @@ export function loadDiagnostics(study: Study, rules: StudyEntryRules): StudyDiag
     const selection = study.namedSelections.find((item) => item.id === opposingFace);
     if (selection?.entityType === "face" && !selectionRefsFor(load).includes(opposingFace)) return diagnostics;
     const problem = LOAD_DEFINITIONS.bolt_preload.problems.secondarySelectionRef!;
-    return [...diagnostics, diagnostic("loads", `validation-load-${problem.id}-${load.id}`, problem.message(boundaryEntryName(load)))];
+    return [...diagnostics, diagnostic("loads", `validation-load-${problem.id}-${load.id}`, problem.message(boundaryEntryName(load)), load.id)];
   });
 }
 
@@ -83,23 +85,19 @@ function entryDiagnostics(group: "support" | "load", entry: Constraint | Load, d
   const noun = group === "support" ? "Support" : "Load";
   if (!accepted) {
     return [definition.restriction
-      ? diagnostic(STEP_OF_GROUP[group], `validation-${group}-${definition.restriction.id}-${entry.id}`, definition.restriction.message(name))
-      : diagnostic(STEP_OF_GROUP[group], `validation-${group}-type-${entry.id}`, `${noun} ${name} (${definition.label.toLowerCase()}) does not apply to ${rules.studyPhrase}. Remove it.`)];
+      ? diagnostic(STEP_OF_GROUP[group], `validation-${group}-${definition.restriction.id}-${entry.id}`, definition.restriction.message(name), entry.id)
+      : diagnostic(STEP_OF_GROUP[group], `validation-${group}-type-${entry.id}`, `${noun} ${name} (${definition.label.toLowerCase()}) does not apply to ${rules.studyPhrase}. Remove it.`, entry.id)];
   }
   const diagnostics: StudyDiagnostic[] = [];
   const refs = selectionRefsFor(entry);
   const missing = refs.some((ref) => study.namedSelections.find((item) => item.id === ref)?.entityType !== definition.selection);
   if (missing || !refs.length) {
-    diagnostics.push(diagnostic(STEP_OF_GROUP[group], `validation-${group}-selection-${entry.id}`, `${noun} ${name} must reference a ${definition.selection} selection.`));
+    diagnostics.push(diagnostic(STEP_OF_GROUP[group], `validation-${group}-selection-${entry.id}`, `${noun} ${name} must reference a ${definition.selection} selection.`, entry.id));
   }
   for (const problem of parameterProblems(definition, entry.parameters)) {
-    diagnostics.push(diagnostic(STEP_OF_GROUP[group], `validation-${group}-${problem.id}-${entry.id}`, problem.message(name)));
+    diagnostics.push(diagnostic(STEP_OF_GROUP[group], `validation-${group}-${problem.id}-${entry.id}`, problem.message(name), entry.id));
   }
   return diagnostics;
-}
-
-export function meshDiagnostics(study: Study): StudyDiagnostic[] {
-  return study.meshSettings.status === "complete" ? [] : [diagnostic("mesh", "validation-mesh", "Generate the mesh before running.")];
 }
 
 /**

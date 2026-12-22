@@ -141,6 +141,7 @@
   --statusbar-h: 30px;
   /* Grows past 1560px wide so the panel keeps pace with a large viewer; at
      1920 the fixed 344px left it 18% of the screen and wrapped its headline. */
+  --outline-w: 248px;
   --context-w: clamp(344px, 22vw, 420px);
 
   /* ── Motion ───────────────────────────────────────────── */

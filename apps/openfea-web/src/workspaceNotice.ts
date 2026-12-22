@@ -13,9 +13,11 @@ export interface WorkspaceNotice {
   tone: WorkspaceNoticeTone;
   title: string;
   message: string;
-  /** Step that can resolve the notice; rendered as a "Go to …" link and a rail badge. */
+  /** Section that can resolve the notice; rendered as a "Go to …" link. */
   step?: StepId;
   stepLabel?: string;
+  /** Running again resolves it; rendered as a "Run again" button. */
+  rerun?: boolean;
 }
 
 export interface WorkspaceNoticeInputs {
@@ -32,12 +34,8 @@ export interface WorkspaceNoticeInputs {
    * new key so the banner re-appears instead of staying suppressed.
    */
   resultsOutdatedSequence?: number;
-  /**
-   * Whether the study's mesh is complete. An edit that clears the mesh leaves
-   * nothing to re-run until it is regenerated, so the outdated-results notice
-   * then points at Mesh rather than Run. Omitted means "assume complete".
-   */
-  meshReady?: boolean;
+  /** Whether the study is complete enough to run. The run builds a missing mesh itself. */
+  canRun: boolean;
   /** A consequence of opening a file the user must act on, e.g. a mesh that was not restored. */
   openNote?: string | null;
   /** What this browser could not keep, so the user can save a file before closing the page. */
@@ -51,7 +49,7 @@ export function workspaceNoticeFor(inputs: WorkspaceNoticeInputs): WorkspaceNoti
   return notice;
 }
 
-function rawNoticeFor({ importError, meshError, meshing, runError, solverRunning, resultsOutdatedBy, resultsOutdatedSequence, meshReady = true, openNote, storageWarning }: WorkspaceNoticeInputs): WorkspaceNotice | null {
+function rawNoticeFor({ importError, meshError, meshing, runError, solverRunning, resultsOutdatedBy, resultsOutdatedSequence, canRun, openNote, storageWarning }: WorkspaceNoticeInputs): WorkspaceNotice | null {
   if (importError) {
     return { key: `import:${importError}`, tone: "error", title: "Model import failed", message: importError, step: "model", stepLabel: "Model" };
   }
@@ -59,7 +57,7 @@ function rawNoticeFor({ importError, meshError, meshing, runError, solverRunning
     return { key: `mesh:${meshError}`, tone: "error", title: "Mesh generation failed", message: meshError, step: "mesh", stepLabel: "Mesh" };
   }
   if (runError && !solverRunning) {
-    return { key: `run:${runError}`, tone: "error", title: "Simulation did not complete", message: runError, step: "run", stepLabel: "Run" };
+    return { key: `run:${runError}`, tone: "error", title: "Simulation did not complete", message: runError, step: "run", stepLabel: "Solver settings" };
   }
   if (storageWarning) {
     return { key: `storage:${storageWarning}`, tone: "warning", title: "Not saved in this browser", message: storageWarning };
@@ -72,9 +70,8 @@ function rawNoticeFor({ importError, meshError, meshing, runError, solverRunning
       key: `outdated:${resultsOutdatedSequence ?? 0}:${resultsOutdatedBy}`,
       tone: "warning",
       title: "Results outdated",
-      message: `${resultsOutdatedBy.replace(/\.?$/, ".")} The results shown are from before this change and cannot be reported or exported. ${meshReady ? "Re-run to update them." : "Regenerate the mesh, then re-run to update them."}`,
-      // "Go to Run" dead-ended when the same edit had also cleared the mesh.
-      ...(meshReady ? { step: "run" as const, stepLabel: "Run" } : { step: "mesh" as const, stepLabel: "Mesh" })
+      message: `${resultsOutdatedBy.replace(/\.?$/, ".")} The results shown are from before this change and cannot be reported or exported.`,
+      rerun: canRun
     };
   }
   return null;

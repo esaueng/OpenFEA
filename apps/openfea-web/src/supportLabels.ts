@@ -40,10 +40,14 @@ export function nextSupportLabel(constraints: readonly Constraint[], type: Const
   return nextFreeLabel([...supportDisplayLabels(constraints).values()], `${supportLabelPrefix(type)} `);
 }
 
+/** Every load's label by id: the stored one, or its place in the list for loads older than stored labels. */
+export function loadDisplayLabels(loads: readonly Load[]): Map<string, string> {
+  return new Map(loads.map((load, index) => [load.id, storedEntryLabel(load) ?? `L${index + 1}`]));
+}
+
 /** The next free load label (`L1`, `L2`, …), never reusing one already on the study. */
 export function nextLoadLabel(loads: readonly Load[]): string {
-  const used = loads.map((load, index) => storedEntryLabel(load) ?? `L${index + 1}`);
-  return nextFreeLabel(used, "L");
+  return nextFreeLabel([...loadDisplayLabels(loads).values()], "L");
 }
 
 function nextFreeLabel(used: readonly string[], prefix: string): string {

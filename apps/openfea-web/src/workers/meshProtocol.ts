@@ -96,6 +96,10 @@ export type MeshWorkerResults = {
     totalMs: number;
     /** Display-only element-quality summary of the packed (solved) mesh; absent when it could not be computed. */
     qualityMetrics?: MeshQualityMetricsSummary;
+    /** Tet10 mid-side node placement: gmsh's curved default, or straight edges where curving inverts elements. */
+    elevation?: "curved" | "partly_straight" | "straight_edge";
+    /** Edges kept straight by "partly_straight". */
+    straightenedEdgeCount?: number;
   };
   meshStepFile: {
     packed: PackedCoreVolumeMeshArtifact;
@@ -104,7 +108,7 @@ export type MeshWorkerResults = {
     algorithm3D: "delaunay" | "frontal";
     /** Display-only element-quality summary of the packed (solved) mesh; absent when it could not be computed. */
     qualityMetrics?: MeshQualityMetricsSummary;
-    /** Tet10 mid-side node placement: gmsh's curved default, or the straight-edge rescue for thin/bent geometry. */
+    /** Tet10 mid-side node placement: gmsh's curved default, or straight edges where curving inverts elements. */
     elevation?: "curved" | "partly_straight" | "straight_edge";
     /** Edges kept straight by "partly_straight". */
     straightenedEdgeCount?: number;

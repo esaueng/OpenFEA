@@ -12,7 +12,6 @@ import {
   loadCaseDiagnostics,
   loadDiagnostics,
   materialDiagnostics,
-  meshDiagnostics,
   modeCountDiagnostics,
   openingContactDiagnostics,
   supportDiagnostics,
@@ -232,8 +231,7 @@ export function validateStaticStressStudy(study: Study, customMaterials: readonl
     ...elasticRestraintDiagnostics(study),
     ...(study.loads.length || drivenByImposedMotion(study) ? [] : [diagnostic("loads", "validation-load", "Choose where force, pressure, or payload weight is applied.")]),
     ...loadCaseDiagnostics(study, rules.usesLoadCombinations),
-    ...loadDiagnostics(study, rules),
-    ...meshDiagnostics(study)
+    ...loadDiagnostics(study, rules)
   ];
 }
 
@@ -245,7 +243,6 @@ export function validateDynamicStructuralStudy(study: Study, customMaterials: re
     ...loadDiagnostics(study, rules),
     ...(study.loads.length ? [] : [diagnostic("loads", "validation-load", "Choose where force, pressure, or payload weight is applied.")]),
     ...loadCaseDiagnostics(study, rules.usesLoadCombinations),
-    ...meshDiagnostics(study),
     ...(study.constraints.length || settings.allowFreeMotion === true ? [] : [diagnostic("supports", "validation-dynamic-support", "Add at least one support or enable free motion for the dynamic run.")]),
     ...supportDiagnostics(study, rules),
     ...elasticRestraintDiagnostics(study),
@@ -262,7 +259,6 @@ export function validateModalStudy(study: Study, customMaterials: readonly Custo
     ...supportDiagnostics(study, rules),
     ...elasticRestraintDiagnostics(study),
     ...openingContactDiagnostics(study, rules),
-    ...meshDiagnostics(study),
     ...modeCountDiagnostics((study.solverSettings as ModalSolverSettings).modeCount, "validation-modal-mode-count", "Modal")
   ];
 }
@@ -277,7 +273,6 @@ export function validateBucklingStudy(study: Study, customMaterials: readonly Cu
     ...(study.loads.length || drivenByImposedMotion(study) ? [] : [diagnostic("loads", "validation-load", "Choose the load that could buckle the part.")]),
     ...loadDiagnostics(study, rules),
     ...openingContactDiagnostics(study, rules),
-    ...meshDiagnostics(study),
     ...modeCountDiagnostics((study.solverSettings as BucklingSolverSettings).modeCount, "validation-buckling-mode-count", "Buckling")
   ];
 }
@@ -294,7 +289,6 @@ export function validateHarmonicStudy(study: Study, customMaterials: readonly Cu
     ...(study.loads.length ? [] : [diagnostic("loads", "validation-load", "Choose the load that repeats, such as an unbalanced motor or a shaking force.")]),
     ...loadDiagnostics(study, rules),
     ...openingContactDiagnostics(study, rules),
-    ...meshDiagnostics(study),
     ...harmonicSettingsDiagnostics(study.solverSettings as HarmonicSolverSettings)
   ];
 }
@@ -309,8 +303,7 @@ export function validateSteadyStateThermalStudy(study: Study, customMaterials: r
     ...(held ? [] : [diagnostic("supports", "validation-thermal-support", "Fix the temperature of at least one face, or let one exchange heat by convection.")]),
     ...supportDiagnostics(study, rules),
     ...(hasHeatFlowDriver(study) ? [] : [diagnostic("loads", "validation-thermal-load", "Add a heat load, or two different temperatures so heat flows between them.")]),
-    ...loadDiagnostics(study, rules),
-    ...meshDiagnostics(study)
+    ...loadDiagnostics(study, rules)
   ];
 }
 

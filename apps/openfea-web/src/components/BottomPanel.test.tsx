@@ -190,8 +190,9 @@ describe("BottomPanel", () => {
 
   test("defines the active workspace shortcuts shown in the tips drawer", () => {
     expect(WORKSPACE_SHORTCUT_GUIDE).toEqual([
-      { keys: ["N"], label: "Next workflow step" },
-      { keys: ["B"], label: "Previous workflow step" },
+      { keys: ["Ctrl/Cmd", "K"], label: "Search commands" },
+      { keys: ["N"], label: "Next section" },
+      { keys: ["B"], label: "Previous section" },
       { keys: ["H"], label: "Fit view / home view" },
       { keys: ["Ctrl/Cmd", "S"], label: "Save project" },
       { keys: ["Ctrl/Cmd", "Z"], label: "Undo" },
@@ -205,7 +206,7 @@ describe("BottomPanel", () => {
     expect(html).toContain('class="shortcut-guide"');
     expect(html).toContain("Keyboard shortcuts");
     expect(html).toContain("<kbd>N</kbd>");
-    expect(html).toContain("Next workflow step");
+    expect(html).toContain("Next section");
     expect(html).toContain("<kbd>Ctrl/Cmd</kbd>");
     expect(html).toContain("Save project");
   });

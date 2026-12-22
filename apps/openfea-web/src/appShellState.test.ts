@@ -1,9 +1,7 @@
 import { describe, expect, test } from "vitest";
 import {
-  canNavigateToStep,
   isEditableShortcutTarget,
   printLayerOrientationForViewer,
-  workflowStepForShortcut,
   shouldShowStartScreen
 } from "./appShellState";
 
@@ -14,29 +12,6 @@ describe("app shell state", () => {
 
   test("keeps the workspace open when a project exists before simulation creation", () => {
     expect(shouldShowStartScreen({ homeRequested: false, hasProject: true, hasDisplayModel: true })).toBe(false);
-  });
-
-  test("opens Run before the mesh exists so the readiness checklist can explain the block", () => {
-    // Run used to stay locked until the mesh was complete, which hid the one panel
-    // that says why the run is blocked. The Run button itself stays disabled.
-    expect(canNavigateToStep("run", { meshStatus: "not_started" })).toBe(true);
-    expect(canNavigateToStep("run", { meshStatus: "ready" })).toBe(true);
-    expect(canNavigateToStep("run", { meshStatus: "complete" })).toBe(true);
-    expect(canNavigateToStep("mesh", { meshStatus: "not_started" })).toBe(true);
-  });
-
-  test("maps workflow keyboard shortcuts to adjacent allowed steps", () => {
-    expect(workflowStepForShortcut("n", "model", { meshStatus: "not_started" })).toBe("material");
-    expect(workflowStepForShortcut("b", "material", { meshStatus: "not_started" })).toBe("model");
-    // Modal studies have no Loads step; N from Supports must land on Mesh (2026-09 review D17).
-    expect(workflowStepForShortcut("n", "supports", { meshStatus: "not_started", studyType: "modal_analysis" })).toBe("mesh");
-    expect(workflowStepForShortcut("b", "mesh", { meshStatus: "not_started", studyType: "modal_analysis" })).toBe("supports");
-    expect(workflowStepForShortcut("n", "supports", { meshStatus: "not_started", studyType: "static_stress" })).toBe("loads");
-    expect(workflowStepForShortcut("n", "mesh", { meshStatus: "complete" })).toBe("run");
-    // N from Mesh opens Run even before meshing, where the checklist explains the block.
-    expect(workflowStepForShortcut("n", "mesh", { meshStatus: "ready" })).toBe("run");
-    expect(workflowStepForShortcut("b", "model", { meshStatus: "complete" })).toBeNull();
-    expect(workflowStepForShortcut("n", "results", { meshStatus: "complete" })).toBeNull();
   });
 
   test("ignores single-key shortcuts while editing form fields", () => {

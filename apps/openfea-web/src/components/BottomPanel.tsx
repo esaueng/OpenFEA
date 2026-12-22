@@ -20,8 +20,9 @@ interface BottomPanelProps {
 }
 
 export const WORKSPACE_SHORTCUT_GUIDE: Array<{ keys: string[]; label: string }> = [
-  { keys: ["N"], label: "Next workflow step" },
-  { keys: ["B"], label: "Previous workflow step" },
+  { keys: ["Ctrl/Cmd", "K"], label: "Search commands" },
+  { keys: ["N"], label: "Next section" },
+  { keys: ["B"], label: "Previous section" },
   { keys: ["H"], label: "Fit view / home view" },
   { keys: ["Ctrl/Cmd", "S"], label: "Save project" },
   { keys: ["Ctrl/Cmd", "Z"], label: "Undo" },

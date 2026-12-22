@@ -1,18 +1,21 @@
-import type { CSSProperties } from "react";
-import { CloudUpload, FlaskConical, HardDrive, Keyboard, RotateCcw, X } from "lucide-react";
-import type { Project, Study } from "@openfea/schema";
+import { useMemo, type CSSProperties } from "react";
+import { CloudUpload, HardDrive, PanelLeft, RotateCcw, Search, X } from "lucide-react";
+import type { Project } from "@openfea/schema";
 import type { CloudBackupPreference } from "../../cloudBackup";
 import { useFocusTrap } from "../../hooks/useFocusTrap";
+import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { useWorkspace, useWorkspaceState } from "../../state/workspace";
 import { isSolverRunning } from "../../state/workspaceState";
 import { KeyboardShortcutGuide } from "../BottomPanel";
 import { OpenFeaLogoMark } from "../OpenFeaLogoMark";
 import { ProjectMenu } from "../ProjectMenu";
-import { StepNav } from "../StepNav";
+import { currentPlace } from "./OutlinePane";
 import { ProjectNameChip } from "./ProjectNameChip";
-import { StudySwitcher } from "./StudySwitcher";
 
-export function TopBar({ project, study }: { project: Project; study: Study | null }) {
+/** Below this width the outline opens over the viewer instead of beside it. Matches shell.css. */
+export const OUTLINE_DRAWER_QUERY = "(max-width: 1180px)";
+
+export function TopBar({ project, hasStudy }: { project: Project; hasStudy: boolean }) {
   const workspace = useWorkspace();
   const { documents, projects, library, persistence, select, openPopover, togglePopover } = workspace;
   const popover = useWorkspaceState((state) => state.popover);
@@ -23,6 +26,7 @@ export function TopBar({ project, study }: { project: Project; study: Study | nu
   const redoLabel = useWorkspaceState((state) => state.document.redo.at(-1)?.label);
   return (
     <header className="topbar">
+      {hasStudy ? <OutlineButton /> : null}
       <button className="brand brand-button" type="button" onClick={projects.showStart} title="Back to start menu" aria-label="Back to start menu">
         <OpenFeaLogoMark />OpenFEA <span className="beta-tag">Beta</span>
       </button>
@@ -30,8 +34,11 @@ export function TopBar({ project, study }: { project: Project; study: Study | nu
       <div className="breadcrumb">
         <ProjectNameChip name={project.name} onRename={documents.renameProject} />
       </div>
-      {study ? <StudySwitcher studies={project.studies} study={study} /> : <span className="topbar-no-study">No simulation</span>}
-      {study ? <WorkflowSteps study={study} /> : null}
+      {hasStudy ? (
+        <button className="command-search" type="button" aria-label="Search commands" aria-haspopup="dialog" title="Search commands (Ctrl/Cmd K)" onClick={() => openPopover("commands")}>
+          <Search size={15} aria-hidden="true" /><span>Search commands</span><kbd>Ctrl K</kbd>
+        </button>
+      ) : null}
       <div className="topbar-tools" aria-label="Workspace tools">
         <div className="history-tools" role="group" aria-label="Undo and redo">
           <button className="icon-button history-button" type="button" title={undoLabel ? `Undo: ${undoLabel}` : "Undo last change"} aria-label="Undo last change" disabled={!canUndo} onClick={documents.undo}>
@@ -41,20 +48,6 @@ export function TopBar({ project, study }: { project: Project; study: Study | nu
             <RotateCcw className="redo-icon" size={18} aria-hidden="true" />
           </button>
         </div>
-        <button className="icon-button" type="button" title="Open validation gallery" aria-label="Open validation gallery" aria-expanded={popover === "gallery"} onClick={() => openPopover("gallery")}>
-          <FlaskConical size={17} aria-hidden="true" />
-        </button>
-        <button
-          className="icon-button"
-          type="button"
-          aria-expanded={popover === "shortcuts"}
-          aria-controls="workspace-shortcut-guide"
-          title="Show keyboard shortcuts"
-          aria-label="Show keyboard shortcuts"
-          onClick={() => togglePopover("shortcuts")}
-        >
-          <Keyboard size={17} aria-hidden="true" />
-        </button>
         {popover === "shortcuts" ? <ShortcutPopover /> : null}
       </div>
       <div className="project-menu-anchor">
@@ -77,27 +70,30 @@ export function TopBar({ project, study }: { project: Project; study: Study | nu
         />
       </div>
       <StorageButton open={popover === "storage"} onToggle={() => togglePopover("storage")} />
-      {study ? <RunButton /> : null}
+      {hasStudy ? <RunButton /> : null}
     </header>
   );
 }
 
-/** The workflow stepper. The bar and the strip below it (under 980px) each show one; CSS picks. */
-export function WorkflowSteps({ study }: { study: Study }) {
-  const { select, selection } = useWorkspace();
-  const activeStep = useWorkspaceState((state) => state.navigation.activeStep);
-  const hasCurrentResults = useWorkspaceState((state) => select.resultDisplayEligible(state) && !select.resultsOutdatedBy(state));
-  const readiness = useWorkspaceState(select.readiness);
-  const notice = useWorkspaceState(select.notice);
+/** Shows and hides the outline. Where it does not fit beside the viewer, the button also says what is open. */
+function OutlineButton() {
+  const workspace = useWorkspace();
+  const drawer = useMediaQuery(OUTLINE_DRAWER_QUERY);
+  const open = useWorkspaceState((state) => (drawer ? state.popover === "outline" : state.preferences.outlineDocked));
+  const place = useWorkspaceState(useMemo(() => currentPlace(workspace), [workspace]));
   return (
-    <StepNav
-      activeStep={activeStep}
-      study={study}
-      hasResults={hasCurrentResults}
-      readiness={readiness}
-      notices={notice?.step ? { [notice.step]: notice.tone } : {}}
-      onSelect={selection.goToStep}
-    />
+    <button
+      className="outline-button"
+      type="button"
+      aria-label={drawer ? `Project outline: ${place}` : "Project outline"}
+      aria-expanded={open}
+      aria-controls="workspace-outline"
+      title={drawer ? place : open ? "Hide the outline" : "Show the outline"}
+      onClick={() => (drawer ? workspace.togglePopover("outline") : workspace.toggleOutline())}
+    >
+      <PanelLeft size={18} aria-hidden="true" />
+      {drawer ? <span>{place}</span> : null}
+    </button>
   );
 }
 

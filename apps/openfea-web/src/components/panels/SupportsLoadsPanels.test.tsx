@@ -192,9 +192,9 @@ describe("imperial project walk-through: supports, loads and mesh read in projec
   });
 
   test("mesh element sizes and convergence rungs read in project units", () => {
-    expect(renderPanel("mesh")).toContain("target element size 0.472 in");
-    expect(renderPanel("mesh")).not.toContain("element size 12 mm");
-    expect(renderPanel("mesh", { project: metricProject })).toContain("target element size 12 mm");
+    expect(renderPanel("mesh")).toContain("target element size 0.295 in");
+    expect(renderPanel("mesh")).not.toContain("element size 7.5 mm");
+    expect(renderPanel("mesh", { project: metricProject })).toContain("target element size 7.5 mm");
 
     const meshed: Study = {
       ...study,

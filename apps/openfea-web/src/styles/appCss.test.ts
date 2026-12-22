@@ -4,6 +4,7 @@ import { describe, expect, test } from "vitest";
 import { STRESS_RAMP } from "../resultColorScale";
 
 const css = readFileSync(resolve(__dirname, "app.css"), "utf8").replace(/\r\n/g, "\n");
+const shellCss = readFileSync(resolve(__dirname, "shell.css"), "utf8");
 const tokens = readFileSync(resolve(__dirname, "../theme/tokens.css"), "utf8");
 const cadViewer = readFileSync(resolve(__dirname, "../components/CadViewer.tsx"), "utf8");
 const viewerPane = readFileSync(resolve(__dirname, "../components/workspace/ViewerPane.tsx"), "utf8");
@@ -44,9 +45,11 @@ function cssRule(selector: string) {
 
 /** The rule whose selector list starts a line with exactly `selector`, so a longer
  *  selector that merely ends the same way (a theme override) cannot shadow it. */
-function baseRule(selector: string) {
-  return css.match(new RegExp(`^${selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*\\{(?<body>[\\s\\S]*?)\\n\\}`, "m"))?.groups?.body ?? "";
+function baseRule(selector: string, sheet = css) {
+  return sheet.match(new RegExp(`^${selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*\\{(?<body>[\\s\\S]*?)\\n\\}`, "m"))?.groups?.body ?? "";
 }
+
+const shellRule = (selector: string) => baseRule(selector, shellCss);
 
 /** A control dimension in px, resolving `var(--control-h-*)` through tokens.css. */
 function resolvedControlPx(rule: string, property: "min-height" | "height" | "width"): number {
@@ -160,8 +163,6 @@ describe("app CSS", () => {
   });
 
   test("styles workspace keyboard shortcut hints", () => {
-    const workflowNavButton = cssRule(".workflow-nav button");
-    const workflowNavKbd = cssRule(".workflow-nav kbd");
     const shortcutGuide = cssRule(".shortcut-guide");
     const shortcutList = cssRule(".shortcut-list");
     const shortcutItem = cssRule(".shortcut-item");
@@ -169,10 +170,6 @@ describe("app CSS", () => {
     const shortcutPopover = cssRule(".shortcut-popover");
     const shortcutBackdrop = cssRule(".shortcut-popover-backdrop");
 
-    expect(workflowNavButton).toMatch(/display:\s*flex/);
-    expect(workflowNavButton).toMatch(/justify-content:\s*space-between/);
-    expect(workflowNavKbd).toMatch(/font-family:\s*var\(--font-mono\)/);
-    expect(workflowNavKbd).toMatch(/border:\s*var\(--border-thin\)/);
     expect(shortcutGuide).toMatch(/border:\s*var\(--border-thin\)/);
     expect(shortcutList).toMatch(/grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\)/);
     expect(shortcutItem).toMatch(/grid-template-columns:\s*auto\s+minmax\(0,\s*1fr\)/);
@@ -187,7 +184,8 @@ describe("app CSS", () => {
   test("keeps compact interactive controls at least 24px high", () => {
     // Resolved through the control tier, so the guarantee holds whether a rule states
     // the size or takes --control-h-sm.
-    expect(resolvedControlPx(baseRule(".step-nav-step"), "min-height")).toBeGreaterThanOrEqual(24);
+    expect(resolvedControlPx(shellRule(".outline-row.level-3"), "min-height")).toBeGreaterThanOrEqual(24);
+    expect(resolvedControlPx(shellRule(".outline-row-menu"), "height")).toBeGreaterThanOrEqual(24);
     expect(resolvedControlPx(baseRule(".tooltip-trigger"), "width")).toBeGreaterThanOrEqual(24);
     expect(resolvedControlPx(baseRule(".tooltip-trigger"), "height")).toBeGreaterThanOrEqual(24);
     expect(resolvedControlPx(baseRule(".status-tabs button"), "min-height")).toBeGreaterThanOrEqual(24);
@@ -289,29 +287,6 @@ describe("app CSS", () => {
     expect(sectionTitle).toMatch(/font-size:\s*var\(--fs-md\)/);
     expect(sectionTitle).not.toMatch(/text-transform/);
     expect(baseRule(".recent-projects h2")).not.toMatch(/text-transform:\s*uppercase/);
-  });
-
-  test("uses the start screen background for the required simulation type screen", () => {
-    const simulationTypeScreen = cssRule(".simulation-type-screen");
-    const simulationTypeGrid = cssRule(".simulation-type-screen::before");
-
-    expect(simulationTypeScreen).toMatch(/radial-gradient\(ellipse\s+80%\s+50%\s+at\s+50%\s+0%/);
-    expect(simulationTypeGrid).toMatch(/background-size:\s*42px\s+42px/);
-  });
-
-  test("frames simulation showcase renders with native overlays", () => {
-    const showcase = cssRule(".analysis-showcase");
-    const showcaseImg = cssRule(".analysis-showcase img");
-    const overlay = cssRule(".analysis-showcase-overlay");
-    const activeShowcase = cssRule(".simulation-choice-card.active .analysis-showcase");
-
-    expect(showcase).toMatch(/position:\s*relative/);
-    expect(showcase).toMatch(/aspect-ratio:\s*2\s*\/\s*1/);
-    expect(showcase).toMatch(/overflow:\s*hidden/);
-    expect(showcaseImg).toMatch(/object-fit:\s*cover/);
-    expect(overlay).toMatch(/position:\s*absolute/);
-    expect(overlay).toMatch(/pointer-events:\s*none/);
-    expect(activeShowcase).toMatch(/border-color:\s*color-mix\(in srgb,\s*var\(--color-accent\)\s*72%,\s*transparent\)/);
   });
 
   test("keeps the start screen footer in the column, local status left and credits right", () => {
@@ -519,7 +494,6 @@ describe("app CSS", () => {
       [".brand-button", "min-height"], [".breadcrumb-button", "min-height"], [".breadcrumb-input", "min-height"],
       [".icon-button", "height"], [".icon-button", "width"], [".topbar-action", "min-height"],
       [".storage-status-button", "min-height"], [".storage-recovery-close", "height"], [".shortcut-popover-close", "height"],
-      [".step-nav-step", "min-height"],
       [".tooltip-trigger", "height"], [".segmented button", "min-height"], [".text-button", "min-height"],
       [".remove-glyph", "height"], [".status-tabs button", "min-height"], [".status-link", "min-height"],
       [".log-copy-button,\n.log-clear-button", "min-height"], [".viewer-toolbar button,\n.viewer-toolbar-icon", "min-height"],
@@ -695,7 +669,7 @@ describe("app CSS", () => {
     }
     expect(baseRule(".result-headline-item span")).not.toMatch(/text-transform/);
 
-    // The step navigation is the panel's primary action and gets the touch-size floor.
-    expect(baseRule(".workflow-nav button")).toMatch(/min-height:\s*var\(--control-h-touch\);/);
+    // The next step is the panel's way on and gets the touch-size floor.
+    expect(shellRule(".panel-next")).toMatch(/min-height:\s*var\(--control-h-touch\);/);
   });
 });

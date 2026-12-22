@@ -53,7 +53,7 @@ describe("saving and opening", () => {
     expect(opened).toMatchObject({ unsaved: false, untouched: false });
     expect(opened?.record).toEqual(JSON.parse(JSON.stringify(record)));
     const state = restoredWorkspaceState(opened!.record);
-    expect(state.navigation).toEqual({ homeRequested: false, activeStep: "loads" });
+    expect(state.navigation).toEqual({ homeRequested: false, activeStep: "loads", openEntry: null });
     expect(state.viewer.resultMode).toBe("temperature");
     expect(state.document.undo.map((entry) => entry.label)).toEqual(["Rename project"]);
   });

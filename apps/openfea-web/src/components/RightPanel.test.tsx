@@ -797,7 +797,6 @@ describe("RightPanel payload mass controls", () => {
     });
 
     expect(html).toContain("Thermal results");
-    expect(html).toContain("Step 7 of 7");
     expect(html).toContain('class="active" aria-pressed="true">Temperature</button>');
     expect(html).toContain('aria-pressed="false">Heat flux</button>');
     expect(html).toContain("24.83 °C");
@@ -845,35 +844,22 @@ describe("RightPanel payload mass controls", () => {
     expect(markup).not.toContain("selection-readout");
   });
 
-  test("counts modal steps against the rail the user can actually see", () => {
-    // A modal study has no loads step: StepNav and the Back/Next pair both filter it out,
-    // but the eyebrow counted the unfiltered list against a hardcoded 7, so the Mesh
-    // panel read "Step 5 of 7" beside a six-item rail.
-    const modalStudy: Study = { ...study, name: "Modal", type: "modal_analysis", solverSettings: { modeCount: 6 } };
-
-    expect(renderPanel("mesh", { study: modalStudy })).toContain(">Step 4 of 6 · Mesh<");
-    expect(renderPanel("run", { study: modalStudy })).toContain(">Step 5 of 6 · Run<");
-    expect(renderPanel("supports", { study: modalStudy })).toContain(">Step 3 of 6</div><h2>Supports</h2>");
-    // Everything that keeps its loads step still counts to seven.
-    expect(renderPanel("mesh")).toContain(">Step 5 of 7 · Mesh<");
-  });
-
   test("heads the material, supports and loads steps with their standard names, and the others with a question", () => {
-    const steps: Array<{ id: StepId; title: string; question?: string; step: number }> = [
-      { id: "model", title: "Model", question: "Is this the right part?", step: 1 },
-      { id: "material", title: "Material", step: 2 },
-      { id: "supports", title: "Supports", step: 3 },
-      { id: "loads", title: "Loads", step: 4 },
-      { id: "mesh", title: "Mesh", question: "How finely should it be divided?", step: 5 },
-      { id: "run", title: "Run", question: "Ready to solve?", step: 6 },
-      { id: "results", title: "Results", step: 7 }
+    const steps: Array<{ id: StepId; title: string; question?: string }> = [
+      { id: "model", title: "Model", question: "Is this the right part?" },
+      { id: "material", title: "Material" },
+      { id: "supports", title: "Supports" },
+      { id: "loads", title: "Loads" },
+      { id: "mesh", title: "Mesh", question: "How finely should it be divided?" },
+      { id: "run", title: "Run", question: "Ready to solve?" },
+      { id: "results", title: "Results" }
     ];
 
     for (const item of steps) {
       const html = renderPanel(item.id);
       expect(html).toContain(item.question
-        ? `<div class="panel-header"><div class="panel-eyebrow">Step ${item.step} of 7 · ${item.title}</div><h2 class="panel-question">${item.question}</h2>`
-        : `<div class="panel-header"><div class="panel-eyebrow">Step ${item.step} of 7</div><h2>${item.title}</h2>`);
+        ? `<div class="panel-header"><div class="panel-eyebrow">${item.title}</div><h2 class="panel-question">${item.question}</h2>`
+        : `<div class="panel-header"><h2>${item.title}</h2>`);
     }
     // Thermal studies talk about temperature and heat, not supports and force.
     const thermalStudy: Study = { ...study, name: "Steady Thermal", type: "steady_state_thermal" };
@@ -1061,7 +1047,7 @@ describe("RightPanel payload mass controls", () => {
     // The heuristic sample count meant nothing to a user; the element size does (2026-09 review F5).
     expect(meshHtml).not.toContain("Analysis samples");
     expect(meshHtml).toContain("Target element size");
-    expect(meshHtml).toContain("6 mm");
+    expect(meshHtml).toContain("3.5 mm");
   });
 
   test("does not present preset fallback counts as geometry-specific mesh estimates", () => {
@@ -1953,61 +1939,11 @@ describe("RightPanel payload mass controls", () => {
     expect(html).toContain("Part 8 · Silicon");
   });
 
-  test("disables next run navigation until mesh generation is complete", () => {
-    const html = renderToStaticMarkup(
-      <RightPanel
-        activeStep="mesh"
-        project={project}
-        displayModel={displayModel}
-        study={{ ...study, meshSettings: { preset: "medium", status: "not_started" } }}
-        runReadiness={readinessForStudy(study)}
-        selectedFace={displayModel.faces[0] ?? null}
-        viewMode="model"
-        resultMode="stress"
-        showDeformed={false}
-        showDimensions={false}
-        stressExaggeration={1}
-        resultSummary={resultSummary}
-        runProgress={0}
-        sampleModel="bracket"
-        draftLoadType="force"
-        draftLoadValue={500}
-        draftLoadDirection="-Z"
-        selectedLoadPoint={null}
-        selectedPayloadObject={null}
-        onFitView={vi.fn()}
-        onRotateModel={vi.fn()}
-        onResetModelOrientation={vi.fn()}
-        onLoadSample={vi.fn()}
-        onUploadModel={vi.fn()}
-        onSampleModelChange={vi.fn()}
-        onViewModeChange={vi.fn()}
-        onResultModeChange={vi.fn()}
-        onToggleDeformed={vi.fn()}
-        onToggleDimensions={vi.fn()}
-        onStressExaggerationChange={vi.fn()}
-        onAssignMaterial={vi.fn()}
-        onAddSupport={vi.fn()}
-        onUpdateSupport={vi.fn()}
-        onRemoveSupport={vi.fn()}
-        onDraftLoadTypeChange={vi.fn()}
-        onDraftLoadValueChange={vi.fn()}
-        onDraftLoadDirectionChange={vi.fn()}
-        onAddLoad={vi.fn()}
-        onUpdateLoad={vi.fn()}
-        onPreviewLoadEdit={vi.fn()}
-        onRemoveLoad={vi.fn()}
-        onGenerateMesh={vi.fn()}
-        onRunSimulation={vi.fn()}
-        canRunSimulation={false}
-        missingRunItems={["Mesh generated"]}
-        onStepSelect={vi.fn()}
-      />
-    );
-
-    expect(html).toContain('title="Next workflow step (N)"');
-    expect(html).toContain('aria-label="Next workflow step: Run. Shortcut N"');
-    expect(html).toContain('<span class="workflow-nav-label">Continue to run</span><kbd>N</kbd>');
+  test("names what is still missing as the way on, and says when the study can run", () => {
+    const missing = renderPanel("mesh", { next: { step: "loads", label: "add a load", missing: true } });
+    expect(missing).toContain("<span>Next: add a load</span>");
+    expect(renderPanel("run", { next: null, canRunSimulation: true })).toContain("Ready to run");
+    expect(renderPanel("run", { next: null, canRunSimulation: false })).not.toContain("Ready to run");
   });
 
   test("turns the active meshing button into an enabled stop action", () => {
@@ -2123,17 +2059,6 @@ describe("RightPanel payload mass controls", () => {
     expect(renderPanel("mesh", { project: { ...project, convergenceRecords: [record] }, study: edited, onRunMeshConvergence: vi.fn() })).toContain("Run it again for the current material, supports and loads.");
   });
 
-  test("shows Back and Next hotkey hints on workflow navigation buttons", () => {
-    const html = renderPanel("loads", { study: { ...study, meshSettings: { preset: "medium", status: "complete" } } });
-
-    expect(html).toContain('title="Previous workflow step (B)"');
-    expect(html).toContain('aria-label="Previous workflow step: Supports. Shortcut B"');
-    expect(html).toContain('<button class="workflow-nav-back" type="button" title="Previous workflow step (B)" aria-label="Previous workflow step: Supports. Shortcut B"><span class="workflow-nav-label">Back</span><kbd>B</kbd>');
-    expect(html).toContain('title="Next workflow step (N)"');
-    expect(html).toContain('aria-label="Next workflow step: Mesh. Shortcut N"');
-    expect(html).toContain('<span class="workflow-nav-label">Continue to mesh</span><kbd>N</kbd>');
-  });
-
   test("requires a selected face before adding a face force", () => {
     const markup = renderPanel("loads");
 
@@ -2203,16 +2128,12 @@ describe("RightPanel payload mass controls", () => {
     expect(markup).not.toContain("<span>Failure check</span>");
   });
 
-  test("gives the last step's footer slot to the results actions instead of a dead Continue", () => {
-    // Results has nowhere to continue to. The footer keeps Back and hands its second slot
-    // to Download report and Export, which portal into it on screen. In static markup
-    // the slot is empty and the actions stay inline, so neither copy is ever lost.
+  test("gives the footer of Results to its own actions", () => {
+    // Download report and Export portal into it on screen. In static markup the
+    // slot is empty and the actions stay inline, so neither copy is ever lost.
     const html = renderPanel("results", { onGenerateReport: vi.fn() });
-    expect(html).toContain('<div class="workflow-nav-slot"></div>');
-    expect(html).not.toContain('<span class="workflow-nav-label">Continue</span>');
+    expect(html).toContain('<div class="panel-footer"></div>');
     expect(html).toContain("Download report");
-    // Every other step keeps its Continue button.
-    expect(renderPanel("run")).toContain('<span class="workflow-nav-label">Continue to results</span>');
   });
 
   test("offers one-click report generation with busy and error states", () => {
@@ -2572,19 +2493,21 @@ describe("2026-09 interaction review stage 0 guards", () => {
 
 describe("workspace notice and readiness text (2026-09 review D7, F7)", () => {
   test("renders the workspace notice with a link to the step that can fix it", () => {
-    const notice = { key: "outdated:Load updated.", tone: "warning" as const, title: "Results outdated", message: "Load updated. Re-run to update them.", step: "run" as const, stepLabel: "Run" };
+    const notice = { key: "mesh:Bad element.", tone: "warning" as const, title: "Mesh generation failed", message: "Bad element.", step: "mesh" as const, stepLabel: "Mesh" };
     const banner = (activeStep: StepId, overrides: Partial<WorkspaceNotice> = {}) => renderToStaticMarkup(
-      <WorkspaceNoticeBanner notice={{ ...notice, ...overrides }} activeStep={activeStep} onDismiss={vi.fn()} onGoToStep={vi.fn()} />
+      <WorkspaceNoticeBanner notice={{ ...notice, ...overrides }} activeStep={activeStep} onDismiss={vi.fn()} onGoToStep={vi.fn()} onRerun={vi.fn()} />
     );
     const html = banner("material");
 
     expect(html).toContain('class="workspace-notice warning"');
-    expect(html).toContain("Results outdated");
-    expect(html).toContain("Go to Run");
+    expect(html).toContain("Mesh generation failed");
+    expect(html).toContain("Go to Mesh");
+    expect(html).not.toContain("Run again");
+    expect(banner("material", { step: undefined, rerun: true })).toContain("Run again");
     expect(html).toContain('aria-label="Dismiss notice"');
     // On the step itself the link is redundant.
-    expect(banner("run")).not.toContain("Go to Run");
-    expect(banner("run", { tone: "error" })).toContain('role="alert"');
+    expect(banner("mesh")).not.toContain("Go to Mesh");
+    expect(banner("mesh", { tone: "error" })).toContain('role="alert"');
   });
 
   test("the notice floats over the viewer instead of heading the side panel", () => {
@@ -2627,7 +2550,7 @@ describe("select-then-act and re-targeting (2026-09 review F1, D3, F3)", () => {
 describe("mesh step shows the size it asks for and the mesh it made (2026-09 review D13, F5)", () => {
   test("states the target element size for the preset", () => {
     const html = renderPanel("mesh");
-    expect(html).toContain("target element size 12 mm");
+    expect(html).toContain("target element size 7.5 mm");
   });
 
   test("offers to show the generated mesh only when a real volume mesh exists", () => {
@@ -2847,7 +2770,7 @@ describe("live review follow-ups: mesh tick, outdated verdict, thermal wording, 
     const seeded = { ...configured, meshSettings: { preset: "medium", status: "complete", summary: { nodes: 42381, elements: 26944, warnings: [] } } } as Study;
     const html = renderPanel("run", { study: seeded, runReadiness: readinessForStudy(seeded) });
     expect(html).toContain('<div class="check pending"><span class="check-mark" aria-hidden="true"></span><span class="check-copy">Mesh generated');
-    expect(html).toContain("No mesh yet: one is built when you run");
+    expect(html).toContain("No mesh yet. One is built when you run.");
     expect(html).toContain(">Go to Mesh</button>");
 
     const meshed = { ...configured, meshSettings: { preset: "medium", status: "complete", summary: { nodes: 10, elements: 4, warnings: [], source: "core_solver" } } } as Study;

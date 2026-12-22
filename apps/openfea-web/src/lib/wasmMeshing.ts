@@ -200,13 +200,12 @@ async function meshWorkerRunExclusive(options: WasmMeshOptions, cancellationGene
   let localSizingNotes: string[] = [];
 
   if (geometry.kind === "sample_procedural" && geometry.sampleId === "bracket") {
-    // Native curved Gmsh Tet10 elements can invert around the bracket's
-    // drilled holes, so the bracket meshes with linear elements (the same
-    // policy the retired cloud dispatch used).
-    elementOrder = 1;
+    // The mesher repairs or straightens the few curved elements that would
+    // invert around the drilled holes.
+    elementOrder = elementOrders.requestedElementOrder(study.solverSettings as Record<string, unknown> | undefined);
     requestedMeshSizeMm = finitePositive(geometry.descriptor?.meshSize);
     actualMeshSizeMm = requestedMeshSizeMm;
-    meshedPacked = await client.meshGeoScriptInWorker(
+    const bracketResult = await client.meshGeoScriptInWorker(
       {
         geoScript: bracketGeo.bracketGeoScript(geometry.descriptor ?? {}),
         elementOrder,
@@ -215,6 +214,8 @@ async function meshWorkerRunExclusive(options: WasmMeshOptions, cancellationGene
       },
       onWorkerProgress
     );
+    meshedPacked = bracketResult;
+    elevationNote = formatElevationNote(bracketResult);
   } else if (geometry.kind === "uploaded_cad" && geometry.format === "step" && geometry.contentBase64) {
     elementOrder = elementOrders.requestedElementOrder(study.solverSettings as Record<string, unknown> | undefined);
     // A-M3: send the STEP display tessellation + faceIds so the worker can
@@ -277,12 +278,7 @@ async function meshWorkerRunExclusive(options: WasmMeshOptions, cancellationGene
     if (stepResult.algorithm3D === "frontal") {
       algorithmNote = "The Delaunay attempt could not produce an acceptable mesh; the Frontal 3D algorithm produced this mesh.";
     }
-    if (stepResult.elevation === "partly_straight") {
-      elevationNote = `Curving the element edges turned some elements inside out on this geometry, so ${(stepResult.straightenedEdgeCount ?? 0).toLocaleString()} edges were kept straight (slightly less accurate there).`;
-    }
-    if (stepResult.elevation === "straight_edge") {
-      elevationNote = "Curved Tet10 elevation produced near-degenerate elements on this geometry; mid-side nodes were placed on straight edges instead (slightly less accurate on curved boundaries).";
-    }
+    elevationNote = formatElevationNote(stepResult);
     if (stepResult.qualityRefinement) {
       const { requestedMeshSizeMm, usedMeshSizeMm, direction } = stepResult.qualityRefinement;
       refinementNote = direction === "finer"
@@ -386,6 +382,16 @@ function finitePositive(value: unknown): number | undefined {
 
 export function actualElementOrderForArtifact(artifact: Pick<CoreVolumeMeshArtifact, "elements">): 1 | 2 {
   return artifact.elements[0]?.type === "Tet10" ? 2 : 1;
+}
+
+export function formatElevationNote(result: Pick<import("../workers/meshProtocol").MeshWorkerResults["meshGeoScript"], "elevation" | "straightenedEdgeCount">): string | undefined {
+  if (result.elevation === "partly_straight") {
+    return `Curving the element edges turned some elements inside out on this geometry, so ${(result.straightenedEdgeCount ?? 0).toLocaleString()} edges were kept straight (slightly less accurate there).`;
+  }
+  if (result.elevation === "straight_edge") {
+    return "Curving the element edges turned elements inside out on this geometry, so every edge was kept straight (slightly less accurate on curved boundaries).";
+  }
+  return undefined;
 }
 
 export function formatBudgetCoarseningNote(coarsening: MeshBudgetCoarsening, mesh: { elementOrder: 1 | 2; localSizes: boolean }): string {

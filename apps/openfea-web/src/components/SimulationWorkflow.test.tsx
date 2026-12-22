@@ -2,63 +2,12 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { CustomMaterialSchema } from "@openfea/schema";
 import { describe, expect, test, vi } from "vitest";
 import {
-  CreateSimulationScreen,
   MaterialLibraryModal,
   customMaterialFromDraft
 } from "./SimulationWorkflow";
 import { quantityFromText, quantityText } from "./panels/QuantityField";
 
-describe("static simulation workflow components", () => {
-  test("renders static, dynamic, and modal simulation choices", () => {
-    const html = renderToStaticMarkup(<CreateSimulationScreen onCreateStatic={vi.fn()} onCreateDynamic={vi.fn()} onCreateModal={vi.fn()} onCreateThermal={vi.fn()} />);
-
-    expect(html).toContain(">Choose simulation type</h2>");
-    expect(html).toContain("Need help?");
-    expect(html).not.toMatch(/Create Simulation|Choose Simulation Type|Need Help\?/);
-    expect(html).toContain("Static Analysis");
-    expect(html).toContain("Dynamic Analysis");
-    expect(html).toContain("Modal Analysis");
-    expect(html).toContain("Steady Thermal");
-    expect(html).toContain("Static stress example");
-    expect(html).toContain("Dynamic stress frame sequence example");
-    expect(html).toContain("Time-dependent");
-    expect(html).toContain("Choose simulation type");
-    expect(html).toContain(">Create simulation</button>");
-    expect(html).not.toContain("Incompressible");
-    expect(html).not.toContain("Coming soon");
-    expect(html).not.toContain("Create Dynamic");
-  });
-
-  test("renders simulation showcase renders with native overlays instead of inline SVG images", () => {
-    const html = renderToStaticMarkup(<CreateSimulationScreen onCreateStatic={vi.fn()} onCreateDynamic={vi.fn()} onCreateModal={vi.fn()} onCreateThermal={vi.fn()} />);
-
-    expect(html).toContain("analysis-showcase analysis-showcase--compact analysis-showcase--static");
-    expect(html).toContain("analysis-showcase analysis-showcase--large analysis-showcase--static");
-    expect(html).toContain("analysis-showcase analysis-showcase--compact analysis-showcase--dynamic");
-    expect(html).toContain("Static stress example");
-    expect(html).toContain("Dynamic stress frame sequence example");
-    expect(html).toContain("500 N");
-    expect(html).toContain("Fixed support");
-    expect(html).toContain("Static peak stress");
-    expect(html).toContain("Impulse load");
-    expect(html).toContain("Frame 1");
-    expect(html).toContain("Frame 2");
-    expect(html).toContain("Frame 3");
-    expect(html).not.toContain("data:image/svg+xml");
-  });
-
-  test("renders a required simulation type screen without a close action", () => {
-    const html = renderToStaticMarkup(<CreateSimulationScreen onCreateStatic={vi.fn()} onCreateDynamic={vi.fn()} onCreateModal={vi.fn()} onCreateThermal={vi.fn()} />);
-
-    expect(html).toContain("Choose simulation type");
-    expect(html).toContain("Static Analysis");
-    expect(html).toContain("Dynamic Analysis");
-    expect(html).toContain("Modal Analysis");
-    expect(html).toContain("Steady Thermal");
-    expect(html).toContain(">Create simulation</button>");
-    expect(html).not.toContain("Close create simulation");
-  });
-
+describe("material library", () => {
   test("renders grouped material categories with compatible-process preview and select action", () => {
     const html = renderToStaticMarkup(
       <MaterialLibraryModal

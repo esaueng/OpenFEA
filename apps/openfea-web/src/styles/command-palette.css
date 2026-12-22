@@ -1,0 +1,100 @@
+.command-palette-backdrop {
+  position: fixed;
+  z-index: var(--z-modal-backdrop);
+  inset: 0;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: min(12vh, 96px) var(--sp-4) var(--sp-4);
+  background: rgba(0, 0, 0, 0.4);
+}
+
+.command-palette {
+  width: min(560px, 100%);
+  max-height: min(480px, 100%);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  color: var(--color-text);
+  background: var(--color-surface);
+  border: var(--border-thin);
+  border-radius: var(--radius-overlay);
+  box-shadow: var(--shadow-panel);
+}
+
+.command-palette-search {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: 0 var(--sp-4);
+  color: var(--color-text-muted);
+  border-bottom: var(--border-thin);
+}
+
+/* The caret shows the focus: the field is the only control in the dialog. */
+.command-palette .command-palette-search input,
+.command-palette .command-palette-search input:focus-visible {
+  flex: 1;
+  min-width: 0;
+  height: 48px;
+  padding: 0;
+  color: var(--color-text);
+  background: transparent;
+  border: 0;
+  outline: none;
+  font-size: var(--fs-md);
+}
+
+.command-palette-list {
+  min-height: 0;
+  margin: 0;
+  padding: var(--sp-2);
+  overflow-y: auto;
+  list-style: none;
+}
+
+.command-palette-list li {
+  min-height: 34px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-4);
+  padding: var(--sp-1) var(--sp-3);
+  border-radius: var(--radius-md);
+  font-size: var(--fs-base);
+  cursor: pointer;
+}
+
+.command-palette-list li[aria-selected="true"] {
+  background: var(--color-accent-dim);
+}
+
+.command-palette-list li[aria-disabled="true"] {
+  color: var(--color-text-muted);
+  cursor: not-allowed;
+}
+
+.command-palette-label small {
+  display: block;
+  color: var(--color-text-muted);
+  font-size: var(--fs-xs);
+}
+
+.command-palette-group,
+.command-palette-list kbd {
+  flex: none;
+  color: var(--color-text-muted);
+  font-size: var(--fs-xs);
+}
+
+.command-palette-list kbd {
+  font-family: var(--font-mono);
+}
+
+.command-palette-empty {
+  margin: 0;
+  padding: var(--sp-4);
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+}

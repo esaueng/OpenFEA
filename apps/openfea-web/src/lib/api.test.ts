@@ -980,12 +980,12 @@ describe("mesh preset sizing for procedural geometry", () => {
     expect(geometry).not.toBeNull();
 
     const medium = geometryWithMeshPreset(geometry!, bracketStudy);
-    expect((medium.descriptor as { meshSize?: number }).meshSize).toBe(12);
+    expect(medium.descriptor).toMatchObject({ meshSize: 7.5, boreSegments: 16 });
 
     const fineStudy = { ...bracketStudy, meshSettings: { ...bracketStudy.meshSettings, preset: "fine" as const } };
-    expect((geometryWithMeshPreset(geometry!, fineStudy).descriptor as { meshSize?: number }).meshSize).toBe(8);
+    expect(geometryWithMeshPreset(geometry!, fineStudy).descriptor).toMatchObject({ meshSize: 5, boreSegments: 20 });
 
     const coarseStudy = { ...bracketStudy, meshSettings: { ...bracketStudy.meshSettings, preset: "coarse" as const } };
-    expect((geometryWithMeshPreset(geometry!, coarseStudy).descriptor as { meshSize?: number }).meshSize).toBe(18);
+    expect(geometryWithMeshPreset(geometry!, coarseStudy).descriptor).toMatchObject({ meshSize: 12.5, boreSegments: 12 });
   });
 });

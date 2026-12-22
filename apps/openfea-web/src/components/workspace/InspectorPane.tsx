@@ -43,6 +43,7 @@ function panelData({ select }: Workspace): (state: WorkspaceState) => Omit<Panel
     const data = select.resultData(state);
     return {
       activeStep: navigation.activeStep,
+      next: select.next(state),
       selectedFace: select.selectedFace(state),
       viewMode: viewer.viewMode,
       resultMode: viewer.resultMode,
@@ -129,7 +130,7 @@ function panelHandlers({ documents, selection, viewer, runs, meshes, playback, e
     onConnectionsChange: documents.setConnections,
     onMeshLocalSizingChange: documents.setMeshLocalSizing,
     onUpdateSolverSettings: documents.updateSolverSettings,
-    onChangeStudyType: documents.openStudyOfType,
+    onChangeStudyType: documents.createStudyFromActive,
     onResetModelOrientation: documents.resetModelOrientation,
 
     onDraftLoadTypeChange: (loadType) => viewer.setDraft({ loadType }),

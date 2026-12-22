@@ -171,19 +171,8 @@ export function createDocumentActions(runtime: WorkspaceRuntime) {
 
     createStudy,
 
-    /**
-     * Shows a study of this analysis type: the project's own when it has one,
-     * otherwise a new one set up from the active study. The active study keeps
-     * its setup and results either way.
-     */
-    openStudyOfType(type: SupportedStudyType): void {
-      const { document } = stateOf(runtime);
-      const source = activeStudy(document);
-      if (!document.project) return;
-      if (!source) return createStudy(type);
-      if (source.type === type) return;
-      const existing = document.project.studies.find((study) => study.type === type);
-      if (existing) return activateStudy(existing.id);
+    /** Adds a study set up from the active one, which keeps its setup and results. */
+    createStudyFromActive(type: SupportedStudyType): void {
       store.update((state) => {
         const { project } = state.document;
         const from = activeStudy(state.document);

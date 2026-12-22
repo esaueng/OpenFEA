@@ -21,6 +21,7 @@ import { workspaceNoticeFor } from "../workspaceNotice";
 import type { PrintLayerOrientation, ResultMode } from "../workspaceViewTypes";
 import { resultColorScaleFor } from "./colorScale";
 import type { ResultData } from "./resultSession";
+import { nextSection, outlineRows, type OutlineRow } from "./outline";
 import { createSelector } from "./store";
 import { draftLoadPreviewFor, loadMarkersFor, supportMarkersFor } from "./viewerMarkers";
 import { isSolverRunning, sessionOf, studyOf, type WorkspaceState } from "./workspaceState";
@@ -28,6 +29,7 @@ import { isSolverRunning, sessionOf, studyOf, type WorkspaceState } from "./work
 export type WorkspaceSelectors = ReturnType<typeof createWorkspaceSelectors>;
 
 const EMPTY_FIELDS: ResultField[] = [];
+const NO_ROWS: OutlineRow[] = [];
 
 type MeshArtifacts = { actualCoreModel?: { model?: Parameters<typeof solverSurfaceMeshFromModel>[0] } } | undefined;
 
@@ -206,6 +208,19 @@ export function createWorkspaceSelectors() {
     (state: WorkspaceState) => [study(state), project(state)?.customMaterials, modelBodyIds(state)],
     (current, customMaterials, bodyIds) => readinessForStudy(current, customMaterials, { bodyIds })
   );
+  const runningStudy = createSelector((state: WorkspaceState) => [state.run.active?.studyId], (studyId) => (studyId ? { studyId } : null));
+  const meshingStudy = createSelector((state: WorkspaceState) => [state.mesh.active?.studyId], (studyId) => (studyId ? { studyId } : null));
+  const outline = createSelector(
+    (state: WorkspaceState) => [project(state), displayModel(state), state.document.activeStudyId, modelBodyIds(state), unitSystem(state), state.results, runningStudy(state), meshingStudy(state), state.run.failure, state.mesh.failure],
+    (current, model, activeStudyId, bodyIds, units, results, running, meshing, runFailure, meshFailure) => (current && model
+      ? outlineRows({ project: current, displayModel: model, activeStudyId, bodyIds, unitSystem: units, results, running, meshing, runFailure, meshFailure })
+      : NO_ROWS)
+  );
+  const next = createSelector(
+    (state: WorkspaceState) => [outline(state), study(state), state.navigation.activeStep],
+    (rows, active, activeStep) => (active ? nextSection(rows, active, activeStep) : null)
+  );
+
   /** What still blocks a run, in the words of the Readiness list. */
   const missingRunItems = createSelector(
     (state: WorkspaceState) => [readiness(state), project(state), displayModel(state), study(state)],
@@ -230,8 +245,8 @@ export function createWorkspaceSelectors() {
   const runProgress = (state: WorkspaceState) => (isSolverRunning(state) ? state.run.progress : resultFields(state).length ? 100 : 0);
 
   const notice = createSelector(
-    (state: WorkspaceState) => [state.notices, meshError(state), state.mesh.active !== null, runError(state), isSolverRunning(state), resultsOutdatedBy(state), sessionOf(state)?.outdatedSequence, study(state)?.meshSettings.status === "complete", state.storage],
-    (notices, meshFailure, meshing, runFailure, solverRunning, outdatedBy, outdatedSequence, meshReady, storage) => workspaceNoticeFor({
+    (state: WorkspaceState) => [state.notices, meshError(state), state.mesh.active !== null, runError(state), isSolverRunning(state), resultsOutdatedBy(state), sessionOf(state)?.outdatedSequence, canRun(state), state.storage],
+    (notices, meshFailure, meshing, runFailure, solverRunning, outdatedBy, outdatedSequence, runnable, storage) => workspaceNoticeFor({
       importError: notices.importError,
       meshError: meshFailure,
       meshing,
@@ -239,7 +254,7 @@ export function createWorkspaceSelectors() {
       solverRunning,
       resultsOutdatedBy: outdatedBy,
       resultsOutdatedSequence: outdatedSequence,
-      meshReady,
+      canRun: runnable,
       openNote: notices.openNote,
       storageWarning: storageWarningFor(storage),
       dismissedKey: notices.dismissedKey
@@ -279,7 +294,7 @@ export function createWorkspaceSelectors() {
     safetyFactorBasis, basisSummary, basisFields, resultSummaryForUi, resultFieldsForUi, resultPeaks,
     frameIndexes, visualFramePosition, visualOrdinalPosition, visibleFields, playbackCacheKey,
     activeResultSelection, resultDisplayEligible, canonicalField, colorScaleKey, colorScale, resolvedProbes,
-    modelBodyIds, readiness, missingRunItems, canRun, canUndo, canRedo, runError, meshError, runProgress, notice,
+    modelBodyIds, readiness, outline, next, missingRunItems, canRun, canUndo, canRedo, runError, meshError, runProgress, notice,
     assignedFaceTints, loadMarkers, supportMarkers, printLayerOrientation, meshPreviewSurface
   };
 }

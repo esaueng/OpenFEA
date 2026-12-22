@@ -20,7 +20,7 @@ export function withGeneratedMesh(study: Study, nodes = 557): Study {
 
 export async function sampleWorkspace(type: SampleAnalysisType = "static_stress", seed: WorkspaceSeed = {}): Promise<WorkspaceState> {
   const { project, displayModel } = await sampleProject(type);
-  return initialWorkspaceState({ ...seed, document: openDocument(project, displayModel), navigation: { homeRequested: false, activeStep: "model", ...seed.navigation } });
+  return initialWorkspaceState({ ...seed, document: openDocument(project, displayModel), navigation: { homeRequested: false, activeStep: "model", openEntry: null, ...seed.navigation } });
 }
 
 export function runtimeFor(state: WorkspaceState): WorkspaceRuntime {

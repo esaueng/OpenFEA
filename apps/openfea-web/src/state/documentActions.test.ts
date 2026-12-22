@@ -15,19 +15,18 @@ describe("analysis types are studies of their own", () => {
     // and results of the first analysis were gone.
     const { documents, studies, ...runtime } = await workspace();
     const original = activeStudyOf(runtime);
-    documents.openStudyOfType("steady_state_thermal");
+    documents.createStudyFromActive("steady_state_thermal");
     expect(studies()[0]).toBe(original);
     expect(activeStudyOf(runtime)).toMatchObject({ type: "steady_state_thermal", name: "Steady-State Thermal", constraints: [], loads: [] });
     expect(logOf(runtime)[0]).toBe("Steady-State Thermal study added from Static Stress. Supports and loads were not copied because they do not apply to this analysis.");
   });
 
-  test("choosing a type the project has opens that study instead of adding another", async () => {
-    const { documents, studies, ...runtime } = await workspace();
-    const first = activeStudyOf(runtime).id;
-    documents.openStudyOfType("modal_analysis");
-    documents.openStudyOfType("static_stress");
-    expect(activeStudyOf(runtime).id).toBe(first);
-    expect(studies()).toHaveLength(2);
+  test("a second study of a type gets a name of its own", async () => {
+    const { documents, studies } = await workspace();
+    documents.createStudyFromActive("modal_analysis");
+    documents.activateStudy(studies()[0]!.id);
+    documents.createStudyFromActive("modal_analysis");
+    expect(studies().map((study) => study.name)).toEqual(["Static Stress", "Modal Analysis", "Modal Analysis 2"]);
   });
 });
 

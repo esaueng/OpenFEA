@@ -13,7 +13,7 @@ function solved(state: WorkspaceState, bundle = staticResults("run-1")): Workspa
   const signature = runInputsSignature(project!, study, displayModel);
   return {
     ...state,
-    navigation: { homeRequested: false, activeStep: "results" },
+    navigation: { homeRequested: false, activeStep: "results", openEntry: null },
     results: resultSessionReducer(state.results, { type: "completed", studyId: study.id, runId: "run-1", bundle, inputsSignature: signature, currentSignature: signature, elapsedMs: 900 })
   };
 }
@@ -137,7 +137,7 @@ describe("what holds between the parts of the workspace", () => {
 
   test("a modal study opened from the Loads step shows Supports, because it has no loads", async () => {
     const runtime = runtimeFor(await sampleWorkspace("static_stress", { navigation: { activeStep: "loads" } }));
-    createDocumentActions(runtime).openStudyOfType("modal_analysis");
+    createDocumentActions(runtime).createStudyFromActive("modal_analysis");
     expect(runtime.store.getState().navigation.activeStep).toBe("supports");
   });
 });

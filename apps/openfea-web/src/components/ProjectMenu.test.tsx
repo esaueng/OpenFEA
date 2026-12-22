@@ -6,7 +6,7 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { afterEach, describe, expect, test, vi } from "vitest";
 import type { LibraryEntry } from "../lib/projectLibrary";
 import { GITHUB_URL, KOFI_URL } from "./KofiLink";
-import { PHONE_TOPBAR_QUERY, ProjectMenu } from "./ProjectMenu";
+import { ProjectMenu } from "./ProjectMenu";
 
 afterEach(() => {
   cleanup();
@@ -81,18 +81,8 @@ describe("ProjectMenu", () => {
     expect([KOFI_URL, GITHUB_URL]).toEqual(["https://ko-fi.com/esau", "https://github.com/esaueng/OpenFEA"]);
     for (const link of links) expect([link.target, link.rel]).toEqual(["_blank", "noreferrer"]);
   });
-});
 
-describe("ProjectMenu at phone width", () => {
-  const css = readFileSync(resolve(__dirname, "../styles/app.css"), "utf8");
-  const atWidth = (matches: boolean) => vi.stubGlobal("matchMedia", (query: string) => ({ matches: matches && query === PHONE_TOPBAR_QUERY, media: query, addEventListener: () => undefined, removeEventListener: () => undefined }));
-
-  test("lists the tools the top bar drops there, and only there", () => {
-    atWidth(false);
-    renderMenu();
-    expect(screen.queryByRole("group", { name: "Tools" })).toBeNull();
-    cleanup();
-    atWidth(true);
+  test("opens the validation gallery and the keyboard guide in its place", () => {
     const calls = renderMenu();
     const tools = within(screen.getByRole("group", { name: "Tools" }));
     fireEvent.click(tools.getByRole("button", { name: "Validation gallery" }));
@@ -101,14 +91,9 @@ describe("ProjectMenu at phone width", () => {
     expect(calls).toEqual(["gallery", "shortcuts"]);
   });
 
-  test("uses the width at which the top bar drops those buttons", () => {
-    expect(PHONE_TOPBAR_QUERY).toBe("(max-width: 640px)");
-    // The phone rule hides the buttons but not the guide's popover, which the menu opens.
+  test("pins to the viewport on a phone, where its button no longer reaches the bar's edge", () => {
+    const css = readFileSync(resolve(__dirname, "../styles/app.css"), "utf8");
     const phone = css.slice(css.indexOf("@media (max-width: 640px) {"));
-    expect(phone).toContain(".topbar-tools > :not(.history-tools, .shortcut-popover, .shortcut-popover-backdrop) {\n    display: none;");
-    // The popovers pin to the viewport: their anchors no longer reach the bar's right edge.
-    expect(phone).toMatch(/\.topbar-tools > \.shortcut-popover,\s*\.project-menu-popover,\s*\.study-menu \{\s*position: fixed;/);
-    // The sticky top bar sits above the sticky step strip, so the strip cannot cover them.
-    expect(css).toMatch(/@media \(max-width: 980px\) \{[\s\S]*?\n  \.topbar \{\s*top: 0;\s*z-index: var\(--z-sticky-topbar\);/);
+    expect(phone).toMatch(/\.topbar-tools > \.shortcut-popover,\s*\.project-menu-popover \{\s*position: fixed;/);
   });
 });

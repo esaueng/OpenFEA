@@ -35,6 +35,8 @@ let solver: ReturnType<typeof fakeSolver>;
 
 beforeEach(() => {
   vi.stubGlobal("indexedDB", new IDBFactory());
+  // Wide enough for the outline to stay docked beside the viewer.
+  (window as unknown as { happyDOM: { setViewport: (size: { width: number; height: number }) => void } }).happyDOM.setViewport({ width: 1440, height: 900 });
   localStorage.clear();
   sessionStorage.clear();
   viewer.props = null;
@@ -54,9 +56,15 @@ async function openSample() {
   return view;
 }
 
-const steps = () => within(screen.getAllByRole("navigation", { name: "Simulation workflow" })[0]!);
-const goTo = (step: string) => fireEvent.click(steps().getByRole("button", { name: new RegExp(`^${step}\\b`) }));
-const currentStep = () => steps().getAllByRole("button").find((button) => button.getAttribute("aria-current") === "step")?.textContent;
+const outline = () => within(screen.getByRole("tree", { name: "Project outline" }));
+const item = (name: string) => outline().getByRole("treeitem", { name: new RegExp(`^${name}\\b`) });
+const goTo = (section: string) => fireEvent.click(item(section));
+const openItem = () => outline().getByRole("treeitem", { selected: true }).querySelector(".outline-row-label")!.textContent;
+/** Chooses from the menu of an outline row. */
+function choose(name: string, action: string) {
+  fireEvent.contextMenu(item(name));
+  fireEvent.click(within(screen.getByRole("menu")).getByRole("menuitem", { name: new RegExp(`^${action}`) }));
+}
 const runButton = () => within(screen.getByRole("banner")).getByRole<HTMLButtonElement>("button", { name: "Run simulation" });
 const face = (id: string): DisplayFace => sample.displayModel.faces.find((item) => item.id === id)!;
 const statusBar = () => document.querySelector("footer")!.textContent;
@@ -76,7 +84,7 @@ async function finishRun(maxStress = 3) {
   const runId = `run-local-${solver.calls.length}`;
   await saveLocalRunResults(runId, staticResults(runId, maxStress));
   await act(async () => { await solver.emit({ type: "complete", message: "Simulation complete.", elapsedMs: 900 }); });
-  await waitFor(() => expect(currentStep()).toBe("Results"));
+  await waitFor(() => expect(openItem()).toBe("Results"));
 }
 
 async function solveSample() {
@@ -93,11 +101,10 @@ function removeLoad() {
 }
 
 describe("opening the workspace", () => {
-  test("a sample opens on the model step with the stepper in the top bar", async () => {
+  test("a sample opens on its geometry with the outline beside the viewer", async () => {
     await openSample();
-    expect(currentStep()).toBe("Model");
+    expect(openItem()).toBe("Geometry");
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("OpenFEA: Bracket Demo");
-    expect(within(screen.getByRole("banner")).getByRole("navigation", { name: "Simulation workflow" })).toBeTruthy();
     expect(within(screen.getByRole("banner")).getByRole("button", { name: "Back to start menu" }).textContent).toContain("Beta");
   });
 
@@ -118,7 +125,7 @@ describe("opening the workspace", () => {
     render(<App />);
     expect(screen.getByRole("status").textContent).toContain("Restoring your workspace");
     await waitFor(() => expect(viewerProps()?.resultsEligible).toBe(true));
-    expect(currentStep()).toBe("Results");
+    expect(openItem()).toBe("Results");
     expect(viewerProps().resultsStale).toBe(false);
   });
 
@@ -127,12 +134,12 @@ describe("opening the workspace", () => {
     const { container } = render(<App />);
     await screen.findByRole("button", { name: /Try a sample/ });
     fireEvent.change(container.querySelector("input[type=file]")!, { target: { files: [new File([JSON.stringify(file)], "empty.json")] } });
-    const create = await screen.findByRole("button", { name: "Create simulation" });
-    fireEvent.click(screen.getByRole("button", { name: /^Modal/ }));
-    fireEvent.click(create);
+    const add = await screen.findByRole("button", { name: "Add study" });
+    fireEvent.click(screen.getByRole("radio", { name: /^Modal/ }));
+    fireEvent.click(add);
     await screen.findByRole("region", { name: "3D view" });
-    expect(screen.getByRole("button", { name: "Study: Modal Analysis" })).toBeTruthy();
-    expect(currentStep()).toBe("Material");
+    expect(item("Modal Analysis").getAttribute("aria-expanded")).toBe("true");
+    expect(openItem()).toBe("Material");
   });
 
   test("a file that cannot be read says why on the start screen", async () => {
@@ -200,7 +207,7 @@ describe("running", () => {
     defaultWorkspaceServices.runSimulation = async () => { throw new Error("The mesh is too large for this device."); };
     await openSample();
     await generateMesh();
-    goTo("Run");
+    goTo("Solver settings");
     fireEvent.click(runButton());
     await waitFor(() => expect(screen.getAllByText(/The mesh is too large for this device\./).length).toBeGreaterThan(0));
     expect(runButton().disabled).toBe(false);
@@ -229,44 +236,136 @@ describe("results after an edit", () => {
 });
 
 describe("studies", () => {
-  const openStudies = () => fireEvent.click(screen.getByRole("button", { name: /^Study: / }));
+  function addStudy(name: RegExp, { copy = true } = {}) {
+    fireEvent.click(screen.getByRole("button", { name: "New study" }));
+    const dialog = within(screen.getByRole("dialog", { name: "New study" }));
+    fireEvent.click(dialog.getByRole("radio", { name }));
+    if (!copy) fireEvent.click(dialog.getByRole("checkbox", { name: /^Copy the setup/ }));
+    fireEvent.click(dialog.getByRole("button", { name: "Add study" }));
+    expect(screen.queryByRole("dialog", { name: "New study" })).toBeNull();
+  }
 
-  test("another analysis type is another study, and the first keeps its setup and results", async () => {
+  test("another analysis is another study, and the first keeps its setup and results", async () => {
     await solveSample();
-    goTo("Run");
-    fireEvent.click(screen.getByRole("button", { name: "Thermal" }));
-    expect(screen.getByRole("button", { name: "Study: Steady-State Thermal" })).toBeTruthy();
+    addStudy(/^Steady-State Thermal/);
+    expect(item("Steady-State Thermal").getAttribute("aria-expanded")).toBe("true");
+    expect(item("Static Stress").getAttribute("aria-label")).toContain("Results current");
     expect(viewerProps().resultsEligible).toBe(false);
-    openStudies();
-    const menu = within(screen.getByRole("dialog", { name: "Studies" }));
-    fireEvent.click(menu.getByRole("button", { name: /^Static Stress/ }));
+    goTo("Static Stress");
     goTo("Results");
     expect(viewerProps()).toMatchObject({ resultsEligible: true, resultsStale: false });
   });
 
-  test("can be renamed, duplicated and deleted from the top bar", async () => {
+  test("are renamed in place, duplicated and deleted from their menu", async () => {
     await openSample();
-    openStudies();
-    const menu = () => within(screen.getByRole("dialog", { name: "Studies" }));
-    fireEvent.click(menu().getByRole("button", { name: "Rename" }));
-    fireEvent.change(menu().getByRole("textbox", { name: "Study name" }), { target: { value: " " } });
-    fireEvent.click(menu().getByRole("button", { name: "Save name" }));
-    expect(menu().getByRole("alert").textContent).toBe("Enter a study name.");
-    fireEvent.change(menu().getByRole("textbox", { name: "Study name" }), { target: { value: "Lift case" } });
-    fireEvent.click(menu().getByRole("button", { name: "Save name" }));
-    fireEvent.click(menu().getByRole("button", { name: "Duplicate" }));
-    expect(screen.getByRole("button", { name: "Study: Lift case copy" })).toBeTruthy();
-    fireEvent.click(menu().getByRole("button", { name: "Delete" }));
-    expect(screen.getByRole("button", { name: "Study: Lift case" })).toBeTruthy();
+    choose("Static Stress", "Rename");
+    const field = () => screen.getByRole("textbox", { name: "Study name" });
+    fireEvent.change(field(), { target: { value: " " } });
+    fireEvent.keyDown(field(), { key: "Enter" });
+    expect(outline().getByRole("alert").textContent).toBe("Enter a study name.");
+    fireEvent.change(field(), { target: { value: "Lift case" } });
+    fireEvent.keyDown(field(), { key: "Enter" });
+    expect(screen.queryByRole("textbox", { name: "Study name" })).toBeNull();
+    choose("Lift case", "Duplicate");
+    expect(item("Lift case copy").getAttribute("aria-expanded")).toBe("true");
+    choose("Lift case copy", "Delete");
+    expect(item("Lift case").getAttribute("aria-expanded")).toBe("true");
   });
 
-  test("a shared mesh is not offered as solved for the new study", async () => {
+  test("an empty study starts at its material and says what it lacks", async () => {
     await openSample();
-    openStudies();
-    fireEvent.click(screen.getByRole("button", { name: "Add Modal study" }));
-    expect(screen.queryByRole("dialog", { name: "Studies" })).toBeNull();
-    expect(currentStep()).toBe("Material");
+    addStudy(/^Modal/, { copy: false });
+    expect(openItem()).toBe("Material");
+    expect(item("Modal Analysis").getAttribute("aria-label")).toContain("2 to complete");
     expect(runButton().disabled).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Next: add a support" }));
+    expect(openItem()).toBe("Supports");
+  });
+});
+
+describe("the outline", () => {
+  const press = (key: string, init = {}) => fireEvent.keyDown(document.activeElement!, { key, ...init });
+  const focused = () => document.activeElement?.getAttribute("data-row");
+
+  test("is one tab stop, and the arrow keys walk through it", async () => {
+    await openSample();
+    const items = outline().getAllByRole("treeitem");
+    expect(items.filter((element) => element.tabIndex === 0)).toHaveLength(1);
+    items[0]!.focus();
+    press("ArrowDown");
+    press("ArrowDown");
+    expect(focused()).toBe("step:material");
+    press("ArrowLeft");
+    expect(focused()).toMatch(/^study:/);
+    press("ArrowRight");
+    expect(focused()).toBe("step:material");
+    press("End");
+    expect(focused()).toBe("step:results");
+    press("Enter");
+    expect(openItem()).toBe("Results");
+  });
+
+  test("Delete removes the entry and leaves the focus above it", async () => {
+    await openSample();
+    item("L1").focus();
+    press("Delete");
+    expect(outline().queryByRole("treeitem", { name: /^L1/ })).toBeNull();
+    expect(focused()).toBe("step:loads");
+    expect(item("Loads").getAttribute("aria-label")).toContain("Add a load");
+  });
+
+  test("an entry marks its face in the viewer", async () => {
+    await openSample();
+    goTo("L1");
+    expect(openItem()).toBe("L1");
+    expect(viewerProps().selectedFaceId).toBe("face-load-top");
+    goTo("Loads");
+    expect(viewerProps().selectedFaceId).toBeNull();
+  });
+
+  test("the menu opens from the keyboard and gives the focus back", async () => {
+    await openSample();
+    item("L1").focus();
+    press("F10", { shiftKey: true });
+    expect(document.activeElement?.textContent).toContain("Edit L1");
+    press("ArrowDown");
+    expect(document.activeElement?.textContent).toContain("Remove L1");
+    press("Escape");
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(focused()).toMatch(/^load:/);
+  });
+
+  test("can be hidden, which is remembered", async () => {
+    await openSample();
+    fireEvent.click(screen.getByRole("button", { name: "Project outline" }));
+    expect(screen.queryByRole("tree")).toBeNull();
+    cleanup();
+    await openSample();
+    expect(screen.queryByRole("tree")).toBeNull();
+  });
+});
+
+describe("searching for a command", () => {
+  test("Ctrl K finds and runs one from the keyboard", async () => {
+    await openSample();
+    fireEvent.keyDown(document.body, { key: "k", ctrlKey: true });
+    const field = await screen.findByRole("combobox", { name: "Search commands" });
+    expect(document.activeElement).toBe(field);
+    fireEvent.change(field, { target: { value: "pressure" } });
+    expect(within(screen.getByRole("listbox", { name: "Commands" })).getByRole("option", { selected: true }).textContent).toContain("Add a pressure");
+    fireEvent.keyDown(field, { key: "Enter" });
+    expect(screen.queryByRole("combobox", { name: "Search commands" })).toBeNull();
+    expect(openItem()).toBe("Loads");
+  });
+
+  test("a command that cannot run now stays open and says why", async () => {
+    await openSample();
+    fireEvent.click(screen.getByRole("button", { name: "Search commands" }));
+    const field = await screen.findByRole("combobox", { name: "Search commands" });
+    fireEvent.change(field, { target: { value: "redo" } });
+    expect(within(screen.getByRole("listbox", { name: "Commands" })).getByRole("option", { selected: true }).textContent).toContain("Nothing to redo.");
+    fireEvent.keyDown(field, { key: "Enter" });
+    expect(screen.getByRole("combobox", { name: "Search commands" })).toBe(field);
   });
 });
 
@@ -274,7 +373,8 @@ describe("the top bar", () => {
   test("only one of its panels is open at a time, and Escape closes it", async () => {
     await openSample();
     const dialogs = () => screen.queryAllByRole("dialog").map((dialog) => dialog.getAttribute("aria-label") ?? dialog.id);
-    fireEvent.click(screen.getByRole("button", { name: "Show keyboard shortcuts" }));
+    fireEvent.click(screen.getByRole("button", { name: "Project" }));
+    fireEvent.click(screen.getByRole("button", { name: "Keyboard shortcuts" }));
     expect(dialogs()).toEqual(["Keyboard shortcuts"]);
     fireEvent.click(screen.getByRole("button", { name: /^Project storage/ }));
     expect(screen.queryByRole("dialog", { name: "Keyboard shortcuts" })).toBeNull();
