@@ -93,7 +93,7 @@ export const VALIDATION_BENCHMARKS: readonly ValidationBenchmarkDefinition[] = [
         { id: "reaction", label: "Reaction", value: 500, units: "N", reference: 500, tolerancePercent: 0.1 },
         { id: "solve-time", label: "Solve time", value: 12.545, units: "s" }
       ],
-      details: ["33,115 Tet10 nodes", "21,273 elements", "Below the 150k CPU guard"]
+      details: ["33,115 Tet10 nodes", "21,273 elements", "Below the 500,000 DOF limit"]
     }
   }
 ] as const;

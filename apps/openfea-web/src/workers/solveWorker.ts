@@ -1,5 +1,6 @@
 import type { SolveProgressEvent } from "@openfea/solve-pipeline";
 import { normalizeSolverBackend } from "@openfea/core-adapter";
+import { outOfMemoryError } from "@openfea/core-adapter/solve";
 import { solveRecorded } from "./recordedSolve";
 import { acquireSolveKernel, releaseSolveKernel } from "./solveKernel";
 import {
@@ -93,7 +94,9 @@ async function handleSolve(id: string, payload: SolveWorkerSolvePayload): Promis
     };
     workerScope.postMessage(message, transferablesForSolveResult(outcome.result));
   } catch (error) {
-    postResponse({ kind: "result", id, ok: false, error: normalizeSolveWorkerError(error) });
+    // A large result can also fail to be copied to the page.
+    const outOfMemory = outOfMemoryError(error);
+    postResponse({ kind: "result", id, ok: false, error: normalizeSolveWorkerError(outOfMemory?.message ?? error, outOfMemory?.code) });
   } finally {
     cancelledRequestIds.delete(id);
     await releaseSolveKernel().catch(() => undefined);

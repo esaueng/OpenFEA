@@ -8,7 +8,6 @@ import {
   boundingBoxAspectRatio,
   elementOrderForStudy,
   estimateAnalysisForStudy,
-  formatAspectRatio,
   formatSolveTimeRange,
   isSlenderAspectRatio,
   solveTimeEstimateForStudy
@@ -20,7 +19,7 @@ import {
  * cost or where the element choice limits accuracy, before they wait for it.
  */
 export interface RunAdvisory {
-  id: "slender-long-run" | "tet4-bending-locking";
+  id: "long-run" | "tet4-bending-locking";
   tone: "warning" | "note";
   title: string;
   text: string;
@@ -48,33 +47,33 @@ export function tet4BendingLockingApplies(input: { analysis: EstimateAnalysis | 
   return (input.analysis === "static" || input.analysis === "modal") && input.elementOrder === "Tet4" && isSlenderAspectRatio(input.aspectRatio);
 }
 
-export function slenderLongRunApplies(estimate: SolveTimeEstimate | null): estimate is SolveTimeEstimate {
-  return Boolean(estimate && estimate.slender && estimate.centralSeconds > LONG_RUN_WARNING_SECONDS);
-}
-
 export function runAdvisoriesForStudy(study: Study, displayModel: Pick<DisplayModel, "dimensions"> | null | undefined, estimate: SolveTimeEstimate | null = solveTimeEstimateForStudy(study, displayModel)): RunAdvisory[] {
   const advisories: RunAdvisory[] = [];
-  const aspectRatio = estimate?.aspectRatio ?? boundingBoxAspectRatio(displayModel?.dimensions);
-  const analysis = estimate?.analysis ?? estimateAnalysisForStudy(study);
+  const analysis = estimateAnalysisForStudy(study);
 
-  if (analysis && slenderLongRunApplies(estimate)) {
-    const shorter = analysis === "modal" ? "try a coarser mesh preset or request fewer modes" : "try a coarser mesh preset";
+  if (estimate && estimate.centralSeconds > LONG_RUN_WARNING_SECONDS) {
     advisories.push({
-      id: "slender-long-run",
+      id: "long-run",
       tone: "warning",
       title: "Long solve expected",
-      text: `This part is slender (bounding box about ${formatAspectRatio(estimate.aspectRatio!)}), and the ${ANALYSIS_LABEL[analysis]} solve is projected to take ${formatSolveTimeRange(estimate)}. ` +
-        "Slender, bending-dominated parts need far more solver iterations than compact ones (17–23x on the benchmark). " +
-        `For a first look, ${shorter}. The estimate is approximate and depends on your browser and device.`
+      text: `The ${ANALYSIS_LABEL[estimate.analysis]} solve is expected to take ${formatSolveTimeRange(estimate)}. ` +
+        `For a first look, ${shorterRun(estimate.analysis)}. The estimate is approximate and depends on your browser and device.`
     });
   }
 
-  const elementOrder = estimate?.elementOrder ?? elementOrderForStudy(study);
-  if (tet4BendingLockingApplies({ analysis, elementOrder, aspectRatio })) {
-    const projected = estimate?.modalProjectedToTet4
-      ? " This modal solve runs on a Tet4 projection of the quadratic mesh (above 50k DOF), so the same applies."
-      : "";
-    advisories.push({ id: "tet4-bending-locking", tone: "note", title: "Tet4 bending stiffness", text: `${TET4_BENDING_LOCKING_NOTE}${projected}` });
+  if (tet4BendingLockingApplies({ analysis, elementOrder: elementOrderForStudy(study), aspectRatio: boundingBoxAspectRatio(displayModel?.dimensions) })) {
+    advisories.push({ id: "tet4-bending-locking", tone: "note", title: "Tet4 bending stiffness", text: TET4_BENDING_LOCKING_NOTE });
   }
   return advisories;
+}
+
+function shorterRun(analysis: EstimateAnalysis): string {
+  switch (analysis) {
+    case "modal":
+      return "use a coarser mesh or request fewer modes";
+    case "dynamic":
+      return "use a coarser mesh, a longer time step or a longer output interval";
+    default:
+      return "use a coarser mesh";
+  }
 }

@@ -1,9 +1,30 @@
+import { deviceMemoryBytes, kernelMemoryBudget } from "@openfea/kernel/memory";
 import type { CpuSolverError } from "./types";
 
-export const DEFAULT_STRUCTURAL_MAX_DOFS = 150_000;
-// Thermal has one scalar temperature DOF per node; this is intentionally
-// separate from the structural translation-DOF product contract.
-export const DEFAULT_THERMAL_MAX_DOFS = 150_000;
+/** What to do about a model that is too large. */
+export const SMALLER_MESH = "a coarser mesh, or a fine mesh only where it matters (local sizes)";
+
+/**
+ * The most unknowns any model may have. The memory of the factorization is the
+ * real limit and depends on the shape (`memoryShortage`); this one protects
+ * what comes before and after it. At this size the mesh, the matrices and the
+ * results take about 1.3 GB outside the kernel with Tet10 elements, and the
+ * factor of the most slender part still fits in 4 GB. Measurements:
+ * docs/validation/solve-ladder.md.
+ */
+const LARGEST_MODEL_DOFS = 500_000;
+const SMALL_DEVICE_DOFS = 150_000;
+/** Below this a device gets its share of `LARGEST_MODEL_DOFS`. */
+const FULL_SIZE_DEVICE_BYTES = 8 * 2 ** 30;
+
+export const DEFAULT_STRUCTURAL_MAX_DOFS = structuralDofCeiling();
+/** Temperature has one unknown per node, so this is the same mesh as the largest structural model. */
+export const DEFAULT_THERMAL_MAX_DOFS = Math.floor(LARGEST_MODEL_DOFS / 3);
+
+function structuralDofCeiling(): number {
+  const share = (deviceMemoryBytes() ?? FULL_SIZE_DEVICE_BYTES) / FULL_SIZE_DEVICE_BYTES;
+  return Math.min(LARGEST_MODEL_DOFS, Math.max(SMALL_DEVICE_DOFS, share * LARGEST_MODEL_DOFS));
+}
 
 type StructuralNodeModel = {
   nodes: {
@@ -37,8 +58,70 @@ export function boundedThermalMaxDofs(
 
 export function structuralDofLimitError(dofs: number, maxDofs: number): CpuSolverError | undefined {
   return dofs > maxDofs
-    ? { code: "max-dofs-exceeded", message: `Model has ${dofs} DOFs, which exceeds maxDofs ${maxDofs}.` }
+    ? { code: "max-dofs-exceeded", message: `The model has ${count(dofs)} degrees of freedom, more than the ${count(maxDofs)} allowed here. Use ${SMALLER_MESH}.` }
     : undefined;
+}
+
+/** What factoring the stiffness matrix of a mesh costs. */
+export type FactorCost = { factorBytes: number; factorFlops: number };
+
+/** A row index and a value per matrix entry. */
+const BYTES_PER_ENTRY = 12;
+/** Ordering, solution vectors and scratch; measured 60 to 250 bytes. */
+const WORKING_BYTES_PER_UNKNOWN = 256;
+
+/** Kernel memory for one factorization: the factor, the kernel's copy of the matrix and working arrays. */
+export function directSolveBytes(factorBytes: number, unknowns: number, matrixEntries: number): number {
+  return factorBytes + BYTES_PER_ENTRY * matrixEntries + WORKING_BYTES_PER_UNKNOWN * unknowns;
+}
+
+/** Size of a part, in any one length unit. */
+export type PartShape = { volume: number; surfaceArea: number; diagonal: number };
+
+/** V/(S·D) of a cube and of a sphere; no solid part has more. */
+const MOST_COMPACT = 0.0962;
+
+/**
+ * Cost of a structural mesh before it exists. The factor holds the coupling
+ * across cuts through the part, so a long or thin part, whose cuts are small,
+ * needs far less than a block with as many unknowns. For bars, plates and
+ * blocks alike the operations go with N²·V/(S·D). Fitted on kernel plans of
+ * eleven shapes from 30,000 to 600,000 unknowns: the memory is within a third,
+ * the operations within a factor of 2.2 (most within 1.3). Meshes of nine STEP
+ * parts needed 0.7 to 1.03 times the memory and 0.55 to 1.03 times the
+ * operations.
+ */
+export function estimateFactorCost(dofs: number, { volume, surfaceArea, diagonal }: PartShape): FactorCost {
+  const compactness = Math.min(volume / (surfaceArea * diagonal), MOST_COMPACT);
+  const shape = compactness > 0 ? compactness : MOST_COMPACT;
+  return {
+    factorBytes: 381 * dofs ** (4 / 3) * shape ** 0.353,
+    factorFlops: 148 * dofs ** 2 * shape ** 0.885
+  };
+}
+
+/** Nonzeros per row of a Tet10 stiffness matrix. */
+const TET10_ENTRIES_PER_ROW = 80;
+/** Room for the error of `estimateFactorCost`. */
+const ESTIMATE_MARGIN = 0.8;
+
+/** The most unknowns a part can be meshed with so that the direct solver should still fit. */
+export function structuralDofBudget(part: PartShape): number {
+  const available = ESTIMATE_MARGIN * kernelMemoryBudget();
+  const fits = (dofs: number) => directSolveBytes(estimateFactorCost(dofs, part).factorBytes, dofs, TET10_ENTRIES_PER_ROW * dofs) <= available;
+  let low = 0;
+  let high = DEFAULT_STRUCTURAL_MAX_DOFS;
+  if (fits(high)) return high;
+  while (high - low > 100) {
+    const middle = Math.round((low + high) / 2);
+    if (fits(middle)) low = middle;
+    else high = middle;
+  }
+  return low;
+}
+
+function count(value: number): string {
+  return value.toLocaleString("en-US");
 }
 
 function positiveInteger(value: unknown): number | undefined {

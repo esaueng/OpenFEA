@@ -38,10 +38,9 @@ function fakeGpu(options: { lostReason?: string; oom?: boolean; mapAsync?: () =>
 
 describe("matrix-free Tet4 backend", () => {
   test("keeps the readback-heavy WebGPU CG route out of automatic execution", () => {
-    expect(automaticTetSolverBackend({ elementType: "Tet4", dofs: 150_000, webGpuAvailable: true })).toBe("cpu");
-    expect(automaticTetSolverBackend({ elementType: "Tet4", dofs: 150_001, webGpuAvailable: true })).toBe("unsupported");
+    expect(automaticTetSolverBackend({ elementType: "Tet4", dofs: 500_000, webGpuAvailable: true })).toBe("cpu");
     expect(automaticTetSolverBackend({ elementType: "Tet4", dofs: 500_001, webGpuAvailable: true })).toBe("unsupported");
-    expect(automaticTetSolverBackend({ elementType: "Tet10", dofs: 200_000, webGpuAvailable: true })).toBe("unsupported");
+    expect(automaticTetSolverBackend({ elementType: "Tet10", dofs: 500_001, webGpuAvailable: true })).toBe("unsupported");
   });
 
   test("matches symmetry and positive energy without assembling a global matrix", () => {
@@ -114,7 +113,7 @@ describe("matrix-free Tet4 backend", () => {
       ok: false,
       error: {
         code: "max-dofs-exceeded",
-        message: "Model has 12 DOFs, which exceeds maxDofs 3."
+        message: "The model has 12 degrees of freedom, more than the 3 allowed here. Use a coarser mesh, or a fine mesh only where it matters (local sizes)."
       }
     });
   });

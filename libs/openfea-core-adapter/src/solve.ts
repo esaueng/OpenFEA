@@ -1,6 +1,7 @@
 /** Solves a study. Kept apart from `studyModel.ts`, so the page can describe a study without loading the solvers. */
 import { finiteExtrema, solverSurfaceMeshFromModel, type OpenFEAModelJson, type CoreStructuralSolveResult } from "@openfea/core";
-import { solveSteadyStateThermal, type CpuSolverOptions, type DynamicLoadProfile } from "@openfea/solver-cpu";
+import { outOfMemoryError, solveSteadyStateThermal, type CpuSolverOptions, type DynamicLoadProfile, type LinearSolverDiagnostics } from "@openfea/solver-cpu";
+import { SMALLER_MESH } from "@openfea/solver-cpu/limits";
 import { CPU_TET_DOF_THRESHOLD, MAX_WEBGPU_TET4_DOFS, WEBGPU_TET4_AUTOMATIC_ENABLED, solveStaticTet4ModelWebGpu } from "@openfea/solver-webgpu";
 import {
   BROWSER_SOLVE_LIMITS,
@@ -40,6 +41,8 @@ import {
   type CoreMeshStatistics,
   type CoreStudyModel
 } from "./studyModel";
+
+export { outOfMemoryError };
 
 export type LocalSolveResult = {
   summary: ResultSummary;
@@ -239,6 +242,8 @@ export function trySolveOpenFeaCoreStudy({ study, sourceStudies = [], runId, dis
       }
     };
   } catch (error) {
+    const outOfMemory = outOfMemoryError(error);
+    if (outOfMemory) return solveFailure(outOfMemory);
     return { ok: false, reason: error instanceof Error ? error.message : "OpenFEA Core solve failed." };
   }
 }
@@ -328,7 +333,7 @@ function thermalOutcome(coreBuild: CoreStudyModel, { result, diagnostics }: Extr
   };
 }
 
-/** Automatic browser route: CPU through 150k DOFs. The experimental WebGPU
+/** Automatic browser route: the CPU solver. The experimental WebGPU
  * matrix-free operator is gated until its CG loop is GPU-resident and the
  * end-to-end large-model route has a benchmark-derived release ceiling. */
 export async function trySolveOpenFeaCoreStudyAutomatic(args: {
@@ -343,20 +348,13 @@ export async function trySolveOpenFeaCoreStudyAutomatic(args: {
   onVariantComplete?: (variant: RunVariantResult, surfaceMesh?: unknown, diagnostics?: unknown[]) => void;
 }): Promise<OpenFeaCoreSolveOutcome> {
   const { study, runId, displayModel, customMaterials = [], hooks, onVariantComplete } = args;
-  if (study.type !== "static_stress") return trySolveOpenFeaCoreStudy(args);
+  if (study.type !== "static_stress" || !WEBGPU_TET4_AUTOMATIC_ENABLED) return trySolveOpenFeaCoreStudy(args);
   const eligibility = openFeaCoreEligibility(study, displayModel, undefined, customMaterials);
   if (!eligibility.ok) return eligibility;
   try {
     const coreBuild = buildOpenFeaCoreModelForStudy(study, displayModel, customMaterials);
     const dofs = coreBuild.model.nodes.coordinates.length;
     if (dofs <= CPU_TET_DOF_THRESHOLD) return trySolveOpenFeaCoreStudy(args);
-    if (!WEBGPU_TET4_AUTOMATIC_ENABLED) {
-      return {
-        ok: false,
-        code: "webgpu-automatic-route-disabled",
-        reason: `Model has ${dofs.toLocaleString()} DOFs, above the verified ${CPU_TET_DOF_THRESHOLD.toLocaleString()}-DOF browser CPU ceiling. Automatic WebGPU CG is disabled until its iteration loop is GPU-resident and benchmarked end to end.`
-      };
-    }
     if (dofs > MAX_WEBGPU_TET4_DOFS) {
       return { ok: false, code: "max-dofs-exceeded", reason: `Model has ${dofs.toLocaleString()} DOFs, above the WebGPU Tet4 ceiling of ${MAX_WEBGPU_TET4_DOFS.toLocaleString()}.` };
     }
@@ -460,7 +458,7 @@ export function solverWarnings(entries: readonly unknown[]): Diagnostic[] {
       partialConvergenceWarning?: unknown;
       trueRelativeResidual?: unknown;
       precisionLimitWarning?: unknown;
-      linearSolver?: { unconstrainedMotionWarning?: unknown; fallbackReason?: unknown };
+      linearSolver?: Partial<LinearSolverDiagnostics>;
     };
     const negligible = typeof trueRelativeResidual === "number" && trueRelativeResidual <= SIGNIFICANT_RELATIVE_RESIDUAL;
     // A modal summary already states missing modes in its own warning.
@@ -468,10 +466,16 @@ export function solverWarnings(entries: readonly unknown[]): Diagnostic[] {
     add("modal-precision-limit", precisionLimitWarning);
     add("unconstrained-motion", linearSolver?.unconstrainedMotionWarning);
     if (linearSolver?.fallbackReason === "factor-exceeds-memory") {
-      add("iterative-solver", "The model is too large for the direct solver in this browser, so an iterative solver was used. Slender parts are less accurate with it.");
+      add("iterative-solver", `${directSolverShortage(linearSolver)} An iterative solver was used instead. It is slower and less accurate on slender parts. To avoid it, use ${SMALLER_MESH}.`);
     }
   }
   return [...warnings.values()];
+}
+
+function directSolverShortage({ requiredBytes, availableBytes }: Partial<LinearSolverDiagnostics>): string {
+  return requiredBytes && availableBytes
+    ? `The direct solver needs about ${(requiredBytes / 1e9).toFixed(1)} GB of memory for this mesh, and this browser can use ${(availableBytes / 1e9).toFixed(1)} GB for it.`
+    : "The browser did not give the direct solver the memory it needs for this mesh.";
 }
 
 function solverWarning(id: string, message: string): Diagnostic {

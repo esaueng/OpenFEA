@@ -31,34 +31,21 @@ function study(type: Study["type"], options: { nodes?: number; elementOrder?: 1 
 
 const ids = (advisories: ReturnType<typeof runAdvisoriesForStudy>) => advisories.map((advisory) => advisory.id);
 
-describe("slender long-run warning", () => {
-  test("appears for a slender part whose projected run is long, with the range and the first-look advice", () => {
-    // 50k nodes = 150k DOF Tet10 static on a 50:1 bar: the ladder's 22-minute case.
-    const advisories = runAdvisoriesForStudy(study("static_stress", { nodes: 50_000, elementOrder: 2 }), SLENDER);
-    const warning = advisories.find((advisory) => advisory.id === "slender-long-run");
+describe("long-run warning", () => {
+  test("gives the range and what shortens the run", () => {
+    const warning = runAdvisoriesForStudy(study("modal_analysis", { nodes: 90_000, elementOrder: 2, modeCount: 30 }), BLOCK).find((advisory) => advisory.id === "long-run");
     expect(warning?.tone).toBe("warning");
-    expect(warning?.text).toContain("bounding box about 50:1");
-    expect(warning?.text).toMatch(/projected to take about \d+–\d+ min/);
-    expect(warning?.text).toContain("try a coarser mesh preset.");
+    expect(warning?.text).toMatch(/^The modal solve is expected to take about \d+–\d+ min\./);
+    expect(warning?.text).toContain("use a coarser mesh or request fewer modes");
     expect(warning?.text).toContain("approximate and depends on your browser and device");
   });
 
-  test("suggests fewer modes for a slender modal study", () => {
-    const warning = runAdvisoriesForStudy(study("modal_analysis", { nodes: 10_000, elementOrder: 2, modeCount: 6 }), SLENDER).find((advisory) => advisory.id === "slender-long-run");
-    expect(warning?.text).toContain("request fewer modes");
+  test.each([["compact", BLOCK], ["slender", SLENDER]] as const)("does not appear for an ordinary static study of a %s part", (_name, model) => {
+    expect(ids(runAdvisoriesForStudy(study("static_stress", { nodes: 50_000, elementOrder: 2 }), model))).not.toContain("long-run");
   });
 
-  test.each(["static_stress", "modal_analysis", "dynamic_structural", "steady_state_thermal"] as const)("does not appear for a compact part (%s)", (type) => {
-    expect(ids(runAdvisoriesForStudy(study(type, { nodes: 50_000, elementOrder: 2 }), BLOCK))).not.toContain("slender-long-run");
-  });
-
-  test("does not appear for a slender part whose run is short", () => {
-    // 2k nodes Tet4 static: well under the long-run threshold even at 50:1.
-    expect(ids(runAdvisoriesForStudy(study("static_stress", { nodes: 2_000, elementOrder: 1 }), SLENDER))).not.toContain("slender-long-run");
-  });
-
-  test("does not appear before a mesh exists (no DOF count to project from)", () => {
-    expect(ids(runAdvisoriesForStudy(study("static_stress"), SLENDER))).not.toContain("slender-long-run");
+  test("does not appear before a mesh exists", () => {
+    expect(ids(runAdvisoriesForStudy(study("static_stress"), SLENDER))).not.toContain("long-run");
   });
 });
 
@@ -78,11 +65,6 @@ describe("Tet4 bending-locking note", () => {
     expect(ids(runAdvisoriesForStudy(study("static_stress", { elementOrder: 1 }), SLENDER))).toContain("tet4-bending-locking");
     // Default request is quadratic.
     expect(ids(runAdvisoriesForStudy(study("static_stress"), SLENDER))).not.toContain("tet4-bending-locking");
-  });
-
-  test("covers a large quadratic modal mesh that the solver projects to Tet4", () => {
-    const note = runAdvisoriesForStudy(study("modal_analysis", { nodes: 40_000, elementOrder: 2 }), SLENDER).find((advisory) => advisory.id === "tet4-bending-locking");
-    expect(note?.text).toContain("Tet4 projection of the quadratic mesh");
   });
 
   test.each([

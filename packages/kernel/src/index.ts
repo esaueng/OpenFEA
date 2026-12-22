@@ -1,5 +1,6 @@
 import type { KernelHelperStart } from "./helper";
 import * as singleThreadedCode from "./generated/single";
+import { kernelMemoryBudget } from "./memory";
 
 export type { KernelHelperStart } from "./helper";
 
@@ -116,7 +117,7 @@ export class InvalidElementError extends Error {
 
 export class KernelMemoryError extends Error {
   constructor(readonly requiredBytes: number) {
-    super(`The sparse factor needs ${(requiredBytes / 2 ** 20).toFixed(0)} MB, more than the browser provides to WebAssembly.`);
+    super(`The numerical kernel could not get ${(requiredBytes / 2 ** 20).toFixed(0)} MB of memory from the browser.`);
     this.name = "KernelMemoryError";
   }
 }
@@ -196,6 +197,24 @@ type KernelExports = {
   __tls_align?: WebAssembly.Global;
 };
 
+/** The exports with every trap reported to `onTrap` and thrown as a `KernelTrapError`. */
+function guardExports(exports: WebAssembly.Exports, onTrap: () => void): KernelExports {
+  const guarded = Object.entries(exports).map(([name, value]) => {
+    if (typeof value !== "function") return [name, value];
+    const call = value as (...values: number[]) => number;
+    return [name, (...values: number[]) => {
+      try {
+        return call(...values);
+      } catch (error) {
+        if (!(error instanceof WebAssembly.RuntimeError)) throw error;
+        onTrap();
+        throw new KernelTrapError(error);
+      }
+    }];
+  });
+  return Object.fromEntries(guarded) as KernelExports;
+}
+
 /**
  * One instance of the numerical kernel. Calls are synchronous and block the
  * calling thread, so create it in a worker.
@@ -205,16 +224,23 @@ export class Kernel {
   private readonly memory: WebAssembly.Memory;
   private readonly helpers: KernelHelper[];
   private disposed = false;
+  /** The kernel should not be asked for more than this in total. The browser may still give less. */
+  readonly maxMemoryBytes: number;
 
   /** @internal Use `createKernel` or `createKernelSync`. */
   constructor(
     instance: WebAssembly.Instance,
     private readonly host: KernelHost,
-    memory?: WebAssembly.Memory,
+    shared?: SharedKernelMemory,
     helpers: KernelHelper[] = []
   ) {
-    this.exports = instance.exports as unknown as KernelExports;
-    this.memory = memory ?? this.exports.memory!;
+    // Helpers may be parked inside the abandoned job; only termination frees them.
+    this.exports = guardExports(instance.exports, () => {
+      this.disposed = true;
+      for (const helper of this.helpers) helper.terminate();
+    });
+    this.memory = shared?.memory ?? this.exports.memory!;
+    this.maxMemoryBytes = shared?.maximumBytes ?? kernelMemoryBudget();
     this.helpers = helpers;
     const abi = this.exports.kernel_abi_version();
     if (abi !== ABI_VERSION) throw new Error(`OpenFEA kernel ABI ${abi} does not match its bindings (${ABI_VERSION}).`);
@@ -256,16 +282,10 @@ export class Kernel {
   }
 
   /** @internal Makes one long kernel call, reporting to `onProgress`. */
-  run<T>(call: () => T, onProgress?: KernelProgress): T {
+  run<T>(call: () => T, onProgress: KernelProgress | undefined): T {
     this.host.onProgress = onProgress;
     try {
       return call();
-    } catch (error) {
-      if (!(error instanceof WebAssembly.RuntimeError)) throw error;
-      // Helpers may be parked inside the abandoned job; only termination frees them.
-      this.disposed = true;
-      for (const helper of this.helpers) helper.terminate();
-      throw new KernelTrapError(error);
     } finally {
       this.host.onProgress = undefined;
     }
@@ -278,14 +298,15 @@ export class Kernel {
   }
 
   // Memory growth detaches buffers, so views are created per use and never kept.
+  // WebAssembly hands out addresses as signed integers: those past 2 GiB arrive negative.
   /** @internal */
   f64(pointer: number, length: number): Float64Array {
-    return new Float64Array(this.memory.buffer, pointer, length);
+    return new Float64Array(this.memory.buffer, pointer >>> 0, length);
   }
 
   /** @internal */
   u32(pointer: number, length: number): Uint32Array {
-    return new Uint32Array(this.memory.buffer, pointer, length);
+    return new Uint32Array(this.memory.buffer, pointer >>> 0, length);
   }
 
   /** @internal Runs `use` with scratch memory of `bytes` that is freed afterwards. */
@@ -314,7 +335,7 @@ export class Kernel {
   downloadMatrix(handle: number, rowCount: number): SymmetricCsr {
     const entries = this.exports.matrix_entries(handle);
     // Indices stay below 2³¹, so reading them as signed integers is exact.
-    const i32 = (pointer: number, length: number) => new Int32Array(this.memory.buffer, pointer, length).slice();
+    const i32 = (pointer: number, length: number) => new Int32Array(this.memory.buffer, pointer >>> 0, length).slice();
     const matrix = {
       rowCount,
       rowPtr: i32(this.exports.matrix_row_offsets(handle), rowCount + 1),
@@ -368,7 +389,7 @@ export class SolidOperators {
 
   /** Elastic stiffness ∫BᵀDB dV. The pattern keeps every coupled pair, zeros included. */
   stiffness(): SymmetricCsr {
-    return this.take(this.kernel.run(() => this.kernel.raw.solid_stiffness(this.solid)));
+    return this.take(this.kernel.raw.solid_stiffness(this.solid));
   }
 
   /**
@@ -377,7 +398,7 @@ export class SolidOperators {
    */
   geometricStiffness(displacement: Float64Array, temperatureChange?: Float64Array): SymmetricCsr {
     return this.withFields(displacement, temperatureChange, (displacementAt, temperatureAt) =>
-      this.take(this.kernel.run(() => this.kernel.raw.solid_geometric_stiffness(this.solid, displacementAt, temperatureAt))));
+      this.take(this.kernel.raw.solid_geometric_stiffness(this.solid, displacementAt, temperatureAt)));
   }
 
   /**
@@ -402,7 +423,7 @@ export class SolidOperators {
     this.requireYielding();
     const { kernel } = this;
     return this.withFields(displacement, temperatureChange, (displacementAt, temperatureAt) => {
-      const matrix = kernel.run(() => kernel.raw.solid_plastic_tangent(this.solid, displacementAt, temperatureAt));
+      const matrix = kernel.raw.solid_plastic_tangent(this.solid, displacementAt, temperatureAt);
       if (matrix === 0) throw new InvalidElementError(kernel.raw.solid_invalid_element(this.solid));
       const values = kernel.f64(kernel.raw.matrix_values(matrix), kernel.raw.matrix_entries(matrix)).slice();
       kernel.raw.matrix_free(matrix);
@@ -505,7 +526,7 @@ export class SparseFactor {
     const { blocks, count } = denseBlocks(blockOf, matrix.rowCount);
     this.ldlt = kernel.withScratch(Math.max(blocks.length, 1) * 4, (pointer) => {
       kernel.u32(pointer, blocks.length).set(blocks);
-      return kernel.run(() => kernel.raw.ldlt_new(this.matrix, pointer, count));
+      return kernel.raw.ldlt_new(this.matrix, pointer, count);
     });
     this.plan = kernel.withScratch(32, (pointer) => {
       kernel.raw.ldlt_stats(this.ldlt, pointer);
@@ -686,15 +707,16 @@ export async function createKernel(options: CreateKernelOptions = {}): Promise<K
   await loadKernel();
   const helperCount = Math.max(0, Math.floor(options.threads ?? 1) - 1);
   if (helperCount === 0 || !options.spawnHelper || !sharedMemoryAvailable()) return createKernelSync();
-  const memory = allocateSharedMemory();
-  if (!memory) return createKernelSync();
+  const shared = allocateSharedMemory();
+  if (!shared) return createKernelSync();
+  const { memory } = shared;
   const module = await WebAssembly.compile(await codeOf(await import("./generated/threads")));
   const host: KernelHost = {};
   const instance = await WebAssembly.instantiate(module, { env: { memory, ...hostImports(host) } });
   const exports = instance.exports as unknown as KernelExports;
   const tlsBytes = Number(exports.__tls_size?.value ?? 0);
   const helpers: KernelHelper[] = [];
-  const kernel = new Kernel(instance, host, memory, helpers);
+  const kernel = new Kernel(instance, host, shared, helpers);
   for (let index = 0; index < helperCount; index += 1) {
     // Stack grows down from its top; thread-local storage sits above it.
     const block = exports.kernel_alloc(HELPER_STACK_BYTES + tlsBytes + 256);
@@ -725,11 +747,15 @@ function sharedMemoryAvailable(): boolean {
   return isolated !== false;
 }
 
-function allocateSharedMemory(): WebAssembly.Memory | undefined {
+type SharedKernelMemory = { memory: WebAssembly.Memory; maximumBytes: number };
+
+function allocateSharedMemory(): SharedKernelMemory | undefined {
   // Shared memory reserves its maximum up front; some devices refuse 4 GiB.
-  for (const gibibytes of [4, 2, 1]) {
+  for (const gibibytes of [4, 2, 1, 0.5]) {
+    const maximumBytes = gibibytes * 2 ** 30;
+    if (maximumBytes > kernelMemoryBudget()) continue;
     try {
-      return new WebAssembly.Memory({ initial: 32, maximum: (gibibytes * 2 ** 30) / PAGE_BYTES, shared: true });
+      return { memory: new WebAssembly.Memory({ initial: 32, maximum: maximumBytes / PAGE_BYTES, shared: true }), maximumBytes };
     } catch {
       continue;
     }

@@ -12,7 +12,7 @@ import { studyTypeSwitchHint } from "../../studyTypeSwitch";
 import { type SettingHelpId } from "../../settingHelp";
 import { readinessItemStep, readinessItemText } from "../../runReadiness";
 import { runAdvisoriesForStudy } from "../../runAdvisories";
-import { formatAspectRatio, formatSolveTimeRange, solveTimeEstimateForStudy } from "../../lib/runTimeEstimate";
+import { formatSolveTimeRange, solveTimeEstimateForStudy } from "../../lib/runTimeEstimate";
 
 import { defaultSolverMethodForStudy } from "../../unitDisplay";
 
@@ -52,7 +52,6 @@ export function RunPanel({ project, study, displayModel, runProgress, runError, 
   const loadProfile = isDynamicLoadProfile(dynamic?.loadProfile) ? dynamic.loadProfile : "ramp";
   const loadProfileHelper = DYNAMIC_LOAD_PROFILE_OPTIONS.find((option) => option.value === loadProfile)?.helper ?? DEFAULT_DYNAMIC_LOAD_PROFILE_HELPER;
   // Pre-run solve-time range and non-blocking warnings (plan 036 Release A).
-  // Both are heuristics fitted to the browser solve ladder; see lib/runTimeEstimate.ts.
   const solveEstimate = solveTimeEstimateForStudy(study, displayModel);
   const runAdvisories = runAdvisoriesForStudy(study, displayModel, solveEstimate);
   return (
@@ -192,9 +191,8 @@ export function RunPanel({ project, study, displayModel, runProgress, runError, 
       </div>
       {!isRunning && solveEstimate && (
         <p className="panel-copy run-time-estimate-note">
-          Approximate range from in-browser benchmark solves, scaled for {solveEstimate.solveDofs.toLocaleString()} DOF, {solveEstimate.elementOrder}
-          {solveEstimate.aspectRatio !== null ? ` and a ${formatAspectRatio(solveEstimate.aspectRatio)} bounding box` : ""}. Actual time depends on your browser and device; meshing is not included.
-          {solveEstimate.extrapolated ? ` Wider range: ${solveEstimate.extrapolationReasons.join(" ")}` : ""}
+          Approximate range for {solveEstimate.dofs.toLocaleString()} DOF and the shape of this part, with the solver on {solveEstimate.threads === 1 ? "1 thread" : `${solveEstimate.threads} threads`}. Actual time depends on your browser and device; meshing is not included.
+          {solveEstimate.uncertainties.length ? ` The range is wider because of this: ${solveEstimate.uncertainties.join(" ")}` : ""}
         </p>
       )}
     </Panel>

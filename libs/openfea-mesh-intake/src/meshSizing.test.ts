@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { parseGmshMeshToCoreVolumeMesh } from "./gmshMeshParser";
 import { estimateMeshSize } from "./localSizing";
-import { curvatureRadius, MAX_MESH_NODES, measurePart, MESH_DOF_BUDGET, meshSizingForPart, sizeWithinNodeBudget, type MeshSizePreset, type PartMeasure, type SurfaceTriangles } from "./meshSizing";
+import { structuralDofBudget } from "@openfea/solve-pipeline/limits";
+import { curvatureRadius, measurePart, meshNodeBudget, meshSizingForPart, sizeWithinNodeBudget, type MeshSizePreset, type PartMeasure, type SurfaceTriangles } from "./meshSizing";
 import { generateBoxWithBoreStep, meshStepToMshV2 } from "./wasmMesher";
 
 const PRESETS: MeshSizePreset[] = ["coarse", "medium", "fine", "ultra"];
-const BUDGET_SHARES = { coarse: 0.1, medium: 0.25, fine: 0.5, ultra: 0.85 };
+const BUDGET_SHARES = { coarse: 0.1, medium: 0.25, fine: 0.3, ultra: 0.8 };
 
 function box(x: number, y: number, z: number): SurfaceTriangles {
   return {
@@ -75,12 +76,23 @@ describe("preset sizes", () => {
   it.each(Object.entries(parts))("get finer with every preset and stay inside its DOF share: %s", (_name, part) => {
     const sizings = PRESETS.map((preset) => meshSizingForPart({ part, preset }));
     sizings.forEach((sizing, index) => {
-      expect(sizing.estimate.tet10Dofs).toBeLessThanOrEqual(1.02 * BUDGET_SHARES[PRESETS[index]!] * MESH_DOF_BUDGET);
+      expect(sizing.estimate.tet10Dofs).toBeLessThanOrEqual(1.02 * BUDGET_SHARES[PRESETS[index]!] * structuralDofBudget(part));
       if (index > 0) {
         expect(sizing.size).toBeLessThan(sizings[index - 1]!.size);
         expect(sizing.estimate.tet10Dofs).toBeGreaterThan(sizings[index - 1]!.estimate.tet10Dofs);
       }
     });
+  });
+
+  it("let a slender part have a finer mesh than a block, and keep the quick presets as quick", () => {
+    const dofs = (part: PartMeasure, preset: MeshSizePreset) => meshSizingForPart({ part, preset }).estimate.tet10Dofs;
+    const wire = measurePart([box(1000, 10, 10)]);
+    const cube = measurePart([box(100, 100, 100)]);
+    const thin = measurePart([box(100, 100, 1)]);
+    expect(meshNodeBudget(wire)).toBeGreaterThan(1.5 * meshNodeBudget(cube));
+    expect(dofs(thin, "coarse")).toBeLessThanOrEqual(1.02 * 15_000);
+    expect(dofs(thin, "medium")).toBeLessThanOrEqual(1.02 * 37_500);
+    expect(dofs(thin, "ultra")).toBeGreaterThan(200_000);
   });
 
   it("scale with the part", () => {
@@ -111,11 +123,12 @@ describe("preset sizes", () => {
 
 describe("the DOF budget", () => {
   it("retries with a size that should fit, calibrated by the mesh that did not", () => {
-    const part = { volume: 60_000, surfaceArea: 12_000 };
+    const part = { volume: 60_000, surfaceArea: 12_000, diagonal: 75 };
+    const maxNodes = meshNodeBudget(part);
     const estimated = estimateMeshSize({ ...part, globalSize: 1 }).tet10Nodes;
     const size = sizeWithinNodeBudget(part, 1, 2, 2 * estimated);
-    expect(2 * estimateMeshSize({ ...part, globalSize: size }).tet10Nodes).toBeLessThan(0.92 * MAX_MESH_NODES);
-    expect(sizeWithinNodeBudget(part, 1, 2, MAX_MESH_NODES + 1)).toBeGreaterThan(1.04);
+    expect(2 * estimateMeshSize({ ...part, globalSize: size }).tet10Nodes).toBeLessThan(0.92 * maxNodes);
+    expect(sizeWithinNodeBudget(part, 1, 2, maxNodes + 1)).toBeGreaterThan(1.04);
   });
 
   it("keeps a real mesh quadratic and enlarges its elements", { timeout: 240_000 }, async () => {
@@ -123,11 +136,14 @@ describe("the DOF budget", () => {
     const meshed = await meshStepToMshV2(step, { elementOrder: 2, meshSizeMm: 0.4, curvatureSegments: 12 });
     const artifact = parseGmshMeshToCoreVolumeMesh(meshed.msh, { units: "mm" });
     expect(artifact.elements.every((element) => element.type === "Tet10")).toBe(true);
-    expect(artifact.metadata.nodeCount).toBeLessThanOrEqual(MAX_MESH_NODES);
+    const { maxNodeCount } = meshed.budgetCoarsening!;
+    const bored = { volume: 60 * 40 * 20 - Math.PI * 25 * 20, surfaceArea: 8_800 + Math.PI * 10 * 20 - 2 * Math.PI * 25, diagonal: Math.hypot(60, 40, 20) };
+    expect(Math.abs(maxNodeCount - meshNodeBudget(bored))).toBeLessThan(100);
+    expect(artifact.metadata.nodeCount).toBeLessThanOrEqual(maxNodeCount);
     // The budget is used, not abandoned.
-    expect(artifact.metadata.nodeCount).toBeGreaterThan(0.6 * MAX_MESH_NODES);
-    expect(meshed.budgetCoarsening).toMatchObject({ requestedMeshSizeMm: 0.4, maxNodeCount: MAX_MESH_NODES });
-    expect(meshed.budgetCoarsening!.requestedNodeCount).toBeGreaterThan(10 * MAX_MESH_NODES);
+    expect(artifact.metadata.nodeCount).toBeGreaterThan(0.6 * maxNodeCount);
+    expect(meshed.budgetCoarsening).toMatchObject({ requestedMeshSizeMm: 0.4 });
+    expect(meshed.budgetCoarsening!.requestedNodeCount).toBeGreaterThan(5 * maxNodeCount);
     expect(meshed.qualityRefinement).toBeUndefined();
   });
 });

@@ -338,7 +338,7 @@ async function meshWorkerRunExclusive(options: WasmMeshOptions, cancellationGene
       elementOrder: actualElementOrder,
       // Plan 036 R2.2: which rules reached the mesh, and the pre-mesh estimate
       // they were admitted on (sizes in STEP model mm).
-      ...(stepPlan ? { sizeBasis: stepPlan.sizing.basis, curvatureSegments: stepPlan.sizing.curvatureSegments } : {}),
+      ...(stepPlan ? { sizeBasis: stepPlan.sizing.basis, curvatureSegments: stepPlan.sizing.curvatureSegments, part: stepPlan.part } : {}),
       ...(stepPlan?.localSizing
         ? {
             localSizing: {

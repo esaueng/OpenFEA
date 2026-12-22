@@ -1,9 +1,10 @@
 import { MAX_MODE_COUNT, type NormalizedOpenFEAModel } from "@openfea/core";
 import { modalMassParticipation, solverMassUnits } from "./modal-participation";
 import { modalCoreResultFromSolve } from "./results";
-import { KernelStoppedError, type Kernel } from "@openfea/kernel";
-import { LinearSystem, nodesOfFreeDofs, stageHooks, type LinearSolverDiagnostics, type LinearSolverMethod } from "./linear-system";
+import type { Kernel } from "@openfea/kernel";
+import { directUnlessIterative, LinearSystem, nodesOfFreeDofs, stageHooks, type LinearSolverDiagnostics, type LinearSolverMethod } from "./linear-system";
 import { boundedStructuralMaxDofs, structuralDofCount, structuralDofLimitError } from "./limits";
+import { interruptionError } from "./memory";
 import { getNormalizedModel } from "./solver";
 import { csrDiagonal, csrMatVec, norm, type CsrMatrix } from "./sparse";
 import { sparseRoundingGamma } from "./sparse-policy";
@@ -208,23 +209,30 @@ export function solveModalSubspace(
     });
   }
   const created = LinearSystem.create(system.stiffness, nodesOfFreeDofs(system.free), {
-    linearSolver: options.linearSolver,
+    linearSolver: directUnlessIterative(options.linearSolver),
     kernel: options.kernel,
     maxIterations: options.maxCgIterations,
     preconditioner: options.preconditioner ?? "jacobi",
     ssorOmega: options.ssorOmega,
-    hooks: stageHooks(options.hooks, 0, FACTORED)
+    hooks: stageHooks(options.hooks, 0, FACTORED),
+    modeCount: iteratedModes(target, size)
   });
   if (!created.ok) return created;
   const linearSystem = created.system;
   try {
     return iterateSubspace(system, linearSystem, target, options);
   } catch (error) {
-    if (error instanceof KernelStoppedError) return failureResult("cancelled", "Solve cancelled.");
-    throw error;
+    const interrupted = interruptionError(error);
+    if (!interrupted) throw error;
+    return { ok: false, error: interrupted };
   } finally {
     linearSystem.dispose();
   }
+}
+
+/** The last modes of a block converge slowly, so two more are iterated than asked for. */
+function iteratedModes(target: number, size: number): number {
+  return Math.min(target + 2, size);
 }
 
 type SubspaceOptions = NonNullable<Parameters<typeof solveModalSubspace>[2]>;
@@ -238,7 +246,7 @@ function iterateSubspace(
   if (linearSystem.singular) return insufficientConstraints();
   const direct = linearSystem.method === "direct";
   const size = system.free.length;
-  const blockSize = Math.min(target + 2, size);
+  const blockSize = iteratedModes(target, size);
   const tolerance = finitePositive(options.tolerance) ?? DEFAULT_MODAL_TOLERANCE;
   const maxSubspaceIterations = positiveInteger(options.maxSubspaceIterations) ?? DEFAULT_SUBSPACE_ITERATIONS;
   // The eigensolver leaves the passes below to check its modes; without a
@@ -480,7 +488,7 @@ function solveFrequencyEstimate(
   options: { iterations: number; maxCgIterations?: number; linearSolver?: LinearSolverMethod; kernel?: Kernel; hooks?: ModalCpuOptions["hooks"] }
 ): ModalSubspaceResult {
   const created = LinearSystem.create(system.stiffness, nodesOfFreeDofs(system.free), {
-    linearSolver: options.linearSolver,
+    linearSolver: directUnlessIterative(options.linearSolver),
     kernel: options.kernel,
     tolerance: FREQUENCY_ESTIMATE_INNER_TOLERANCE,
     maxIterations: options.maxCgIterations,

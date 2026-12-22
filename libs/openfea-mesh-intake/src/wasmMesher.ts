@@ -15,9 +15,10 @@ import {
   type LocalSizeTarget,
   type LocalSizingReport
 } from "./localSizing";
+import type { PartShape } from "@openfea/solve-pipeline/limits";
 import type { GmshElementBlock, GmshMesh, GmshPhysicalName } from "./gmshMeshParser";
 import { MESH_QUALITY_REJECT_MIN_SICN } from "./meshQualityGate";
-import { CURVATURE_MIN_SIZE_RATIO, MAX_MESH_NODES, sizeWithinNodeBudget } from "./meshSizing";
+import { CURVATURE_MIN_SIZE_RATIO, meshNodeBudget, sizeWithinNodeBudget } from "./meshSizing";
 import { matchStepBodies, StepBodyMatchError, type StepBodyBounds, type StepBodyShape } from "./stepBodyMatching";
 
 type GmshWasmModule = typeof import("@loumalouomega/gmsh-wasm");
@@ -383,7 +384,7 @@ export async function meshStepToMshV2(stepContent: Uint8Array | string, options:
       } catch (error) {
         if (!(error instanceof MeshNodeBudgetError)) throw error;
         if (attempt === MAX_BUDGET_ATTEMPTS) {
-          throw new StepGeometryError(`This part needs more than ${MAX_MESH_NODES.toLocaleString("en-US")} nodes at any usable element size, because of its small features or local sizes. Remove small features, or use larger local sizes.`);
+          throw new StepGeometryError(`This part needs more than ${error.maxNodeCount.toLocaleString("en-US")} nodes at any usable element size, because of its small features or local sizes. Remove small features, or use larger local sizes.`);
         }
         size = error.fittingSizeMm;
         budget = {
@@ -391,7 +392,7 @@ export async function meshStepToMshV2(stepContent: Uint8Array | string, options:
           usedMeshSizeMm: size,
           sizeFactor: (budget?.sizeFactor ?? 1) * size / error.sizeMm,
           requestedNodeCount: budget?.requestedNodeCount ?? error.nodeCount,
-          maxNodeCount: MAX_MESH_NODES
+          maxNodeCount: error.maxNodeCount
         };
       }
     }
@@ -514,7 +515,7 @@ function qualityRepairSizes(requestedSizeMm: number | undefined): number[] {
 /** The mesh needs more nodes than the solver takes; `fittingSizeMm` should not. */
 class MeshNodeBudgetError extends Error {
   override name = "MeshNodeBudgetError";
-  constructor(readonly nodeCount: number, readonly sizeMm: number, readonly fittingSizeMm: number) {
+  constructor(readonly nodeCount: number, readonly maxNodeCount: number, readonly sizeMm: number, readonly fittingSizeMm: number) {
     super(`The mesh needs about ${nodeCount.toLocaleString("en-US")} nodes.`);
   }
 }
@@ -1787,9 +1788,10 @@ function optimizeLinearMeshWithNetgen(gmsh: GmshApi): void {
 
 /** Refuses before meshing only what the estimate puts well past the budget; the generated mesh decides the rest. */
 function assertEstimateWithinNodeBudget(gmsh: GmshApi, sizeMm: number, elementOrder: 1 | 2): void {
-  const estimate = estimateMeshSize({ ...partMeasure(gmsh), globalSize: sizeMm });
+  const part = partShape(gmsh);
+  const estimate = estimateMeshSize({ ...part, globalSize: sizeMm });
   const nodeCount = elementOrder === 2 ? estimate.tet10Nodes : estimate.tet4Nodes;
-  if (nodeCount > BUDGET_ESTIMATE_TOLERANCE * MAX_MESH_NODES) throw nodeBudgetError(gmsh, nodeCount, sizeMm, elementOrder);
+  if (nodeCount > BUDGET_ESTIMATE_TOLERANCE * meshNodeBudget(part)) throw nodeBudgetError(part, nodeCount, sizeMm, elementOrder);
 }
 
 function assertWithinNodeBudget(gmsh: GmshApi, sizeMm: number | undefined, elementOrder: 1 | 2): void {
@@ -1799,18 +1801,19 @@ function assertWithinNodeBudget(gmsh: GmshApi, sizeMm: number | undefined, eleme
   const nodeCount = elementOrder === 1
     ? cornerNodes
     : 2 * cornerNodes + tetElementCount(gmsh) + Math.round(gmsh.model.mesh.getElementsByType(2).elementTags.length / 2);
-  if (nodeCount > MAX_MESH_NODES) throw nodeBudgetError(gmsh, nodeCount, sizeMm ?? modelBoundingBoxDiagonal(gmsh) / 10, elementOrder);
+  const part = partShape(gmsh);
+  if (nodeCount > meshNodeBudget(part)) throw nodeBudgetError(part, nodeCount, sizeMm ?? part.diagonal / 10, elementOrder);
 }
 
 const BUDGET_ESTIMATE_TOLERANCE = 1.3;
 
-function nodeBudgetError(gmsh: GmshApi, nodeCount: number, sizeMm: number, elementOrder: 1 | 2): MeshNodeBudgetError {
-  return new MeshNodeBudgetError(nodeCount, sizeMm, sizeWithinNodeBudget(partMeasure(gmsh), sizeMm, elementOrder, nodeCount));
+function nodeBudgetError(part: PartShape, nodeCount: number, sizeMm: number, elementOrder: 1 | 2): MeshNodeBudgetError {
+  return new MeshNodeBudgetError(nodeCount, meshNodeBudget(part), sizeMm, sizeWithinNodeBudget(part, sizeMm, elementOrder, nodeCount));
 }
 
-function partMeasure(gmsh: GmshApi): { volume: number; surfaceArea: number } {
+function partShape(gmsh: GmshApi): PartShape {
   const total = (dimension: 2 | 3) => entityTags(gmsh, dimension).reduce((sum, tag) => sum + Math.abs(gmsh.model.occ.getMass(dimension, tag).mass), 0);
-  return { volume: total(3), surfaceArea: total(2) };
+  return { volume: total(3), surfaceArea: total(2), diagonal: modelBoundingBoxDiagonal(gmsh) };
 }
 
 /** Gmsh's Tet10 numbering: which two corners each mid-side node lies between. */

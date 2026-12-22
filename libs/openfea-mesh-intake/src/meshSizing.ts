@@ -1,20 +1,20 @@
 // Element size from the part itself: presets are relative to the part's length
 // and wall thickness, so a 10 mm bracket and a 500 mm frame both get a usable
-// mesh, and every preset stays inside its share of the solver's DOF budget.
+// mesh, and every preset stays inside its share of the DOF the solver can take
+// for a part of this shape.
 //
 // Pure helpers, like localSizing.ts: the app calls them on the main thread to
 // show the size before meshing, and nothing here imports gmsh. All lengths are
 // in one consistent model unit (mm for STEP).
-import { BROWSER_SOLVE_LIMITS } from "@openfea/solve-pipeline/limits";
+import { structuralDofBudget, type PartShape } from "@openfea/solve-pipeline/limits";
 import { estimateMeshSize, type LocalSizeEstimateFace, type MeshSizeEstimate } from "./localSizing";
 
 export type MeshSizePreset = "coarse" | "medium" | "fine" | "ultra";
 
-/** Structural DOF the direct solver handles in a browser tab, about 100k Tet10 nodes. */
-const STRUCTURAL_DOF_BUDGET = 300_000;
-/** The one cap on what the mesher may produce: never more than the solver accepts. */
-export const MESH_DOF_BUDGET = Math.min(STRUCTURAL_DOF_BUDGET, BROWSER_SOLVE_LIMITS.maxDofs);
-export const MAX_MESH_NODES = Math.floor(MESH_DOF_BUDGET / 3);
+/** The one cap on what the mesher may produce: no more than the direct solver should have memory for. */
+export function meshNodeBudget(part: PartShape): number {
+  return Math.floor(structuralDofBudget(part) / 3);
+}
 
 /**
  * With curvature sizing the size may drop to this fraction of the target
@@ -33,22 +33,20 @@ type PresetRule = {
   elementsThroughSection: number;
   /** Elements around a full circle. */
   curvatureSegments: number;
-  /** Share of the DOF budget the preset may use. */
+  /** Share of the part's DOF budget the preset may use. */
   budgetShare: number;
+  /** Keeps the quick presets quick on parts with a large budget. */
+  maxDofs?: number;
 };
 
 const PRESET_RULES: Record<MeshSizePreset, PresetRule> = {
-  coarse: { elementsAlongDiagonal: 12, elementsThroughSection: 2 / 3, curvatureSegments: 8, budgetShare: 0.1 },
-  medium: { elementsAlongDiagonal: 20, elementsThroughSection: 1, curvatureSegments: 10, budgetShare: 0.25 },
-  fine: { elementsAlongDiagonal: 30, elementsThroughSection: 1.5, curvatureSegments: 12, budgetShare: 0.5 },
-  ultra: { elementsAlongDiagonal: 45, elementsThroughSection: 2, curvatureSegments: 16, budgetShare: 0.85 }
+  coarse: { elementsAlongDiagonal: 12, elementsThroughSection: 2 / 3, curvatureSegments: 8, budgetShare: 0.1, maxDofs: 15_000 },
+  medium: { elementsAlongDiagonal: 20, elementsThroughSection: 1, curvatureSegments: 10, budgetShare: 0.25, maxDofs: 37_500 },
+  fine: { elementsAlongDiagonal: 30, elementsThroughSection: 1.5, curvatureSegments: 12, budgetShare: 0.3 },
+  ultra: { elementsAlongDiagonal: 45, elementsThroughSection: 2, curvatureSegments: 16, budgetShare: 0.8 }
 };
 
-export type PartMeasure = {
-  volume: number;
-  surfaceArea: number;
-  /** Bounding-box diagonal. */
-  diagonal: number;
+export type PartMeasure = PartShape & {
   /** Wall thickness that 90% of the surface exceeds (an estimate from sampled rays). */
   thinnestSection: number;
 };
@@ -89,9 +87,13 @@ export function meshSizingForPart(input: {
   const byLength = part.diagonal / rule.elementsAlongDiagonal;
   const bySection = part.thinnestSection / rule.elementsThroughSection;
   const wanted = Math.min(byLength, bySection);
-  const affordable = sizeForCount((size) => estimateAt(size).tet10Dofs, rule.budgetShare * MESH_DOF_BUDGET, wanted);
+  const affordable = sizeForCount((size) => estimateAt(size).tet10Dofs, presetDofs(rule, part), wanted);
   if (affordable > wanted) return sizing(roundSize(affordable), "dof_budget");
   return sizing(roundSize(wanted), bySection < byLength ? "section" : "length");
+}
+
+function presetDofs({ budgetShare, maxDofs = Infinity }: PresetRule, part: PartShape): number {
+  return Math.min(budgetShare * structuralDofBudget(part), maxDofs);
 }
 
 /** The size curvature sizing gives a curved face. */
@@ -123,12 +125,12 @@ function sizeForCount(count: (size: number) => number, limit: number, from: numb
  * The size to retry with after `size` gave `nodeCount` nodes: the estimate,
  * calibrated by what the mesher actually produced, inverted for the budget.
  */
-export function sizeWithinNodeBudget(part: Pick<PartMeasure, "volume" | "surfaceArea">, size: number, elementOrder: 1 | 2, nodeCount: number): number {
+export function sizeWithinNodeBudget(part: PartShape, size: number, elementOrder: 1 | 2, nodeCount: number): number {
   const estimateAt = (globalSize: number) => {
     const estimate = estimateMeshSize({ volume: part.volume, surfaceArea: part.surfaceArea, globalSize });
     return elementOrder === 2 ? estimate.tet10Nodes : estimate.tet4Nodes;
   };
-  const target = estimateAt(size) * NODE_BUDGET_MARGIN * MAX_MESH_NODES / nodeCount;
+  const target = estimateAt(size) * NODE_BUDGET_MARGIN * meshNodeBudget(part) / nodeCount;
   return roundSize(sizeForCount(estimateAt, target, size * MINIMUM_COARSENING_STEP));
 }
 

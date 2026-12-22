@@ -2057,7 +2057,7 @@ describe("RightPanel payload mass controls", () => {
         rungs: [
           { ...completeRung, requestedPreset: "coarse" },
           { ...completeRung, requestedPreset: "medium", totalDofs: 600 },
-          { requestedPreset: "fine", status: "skipped", actualNodeCount: 55_000, actualElementCount: 165_000, totalDofs: 165_000, freeDofs: 164_970, actualMeshSizeMm: 8, skipReason: "Generated mesh exceeds the 150,000 DOF cap." }
+          { requestedPreset: "fine", status: "skipped", actualNodeCount: 170_000, actualElementCount: 510_000, totalDofs: 510_000, freeDofs: 509_970, actualMeshSizeMm: 8, skipReason: "Generated mesh exceeds the 500,000 DOF cap." }
         ]
       }]
     };
@@ -2069,8 +2069,8 @@ describe("RightPanel payload mass controls", () => {
     expect(html).toContain('<input type="checkbox"/><span>Also track displacement at a point</span>');
     expect(html).not.toContain("Point on the surface");
     expect(html).toContain("Inconclusive");
-    expect(html).toContain("165,000 total · 164,970 free DOF");
-    expect(html).toContain("55,000 nodes · 165,000 elements · 8.000 mm");
+    expect(html).toContain("510,000 total · 509,970 free DOF");
+    expect(html).toContain("170,000 nodes · 510,000 elements · 8.000 mm");
     expect(html).toContain("chart-skipped");
     expect(html).toContain("Displacement and peak stress versus degrees of freedom, each scaled to its own range.");
   });

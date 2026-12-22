@@ -1,240 +1,81 @@
 import type { DisplayModel, Study } from "@openfea/schema";
+import { estimateFactorCost, structuralDofBudget, type PartShape } from "@openfea/solve-pipeline/limits";
 
 import { studyHasGeneratedMesh } from "../runReadiness";
+import { solveThreadCount } from "./solveThreads";
 
 /**
- * Pre-run solve-time estimate (plan 036 Release A).
+ * Pre-run solve-time estimate.
  *
- * APPROXIMATION. Every number this module produces is a heuristic fitted to the
- * browser solve ladder in docs/validation/solve-ladder.md (2026-10-21, Chromium
- * 141, 4-core Xeon @ 2.10 GHz container). It is a planning range, not a
- * measurement of this device: browser engine, CPU, thermal state and other tabs
- * all move the real time. It covers assembly and solve only; meshing, result
- * recovery and result upload are not included.
- *
- * Model, per analysis type and element order:
- *
- *   solveSeconds = c_block * (DOF / 30k) ^ DOF_EXPONENT * slenderness(A) * work
- *   slenderness(A) = (max(A, A_block) / A_block) ^ q
- *
- * - `c_block` is the ladder's well-conditioned (block, A = 2) time at 30k DOF.
- * - `q` is fitted so slenderness(A_slender = 50) reproduces the ladder's
- *   slender/block time ratio at the same rung.
- * - `A` is the bounding-box aspect ratio of the display model (longest over
- *   shortest extent). HEURISTIC: it sees a straight bar or a flat plate as
- *   slender, but not a thin-walled part whose bounding box is compact (an
- *   L-bracket of thin plates) or a bar running diagonally across its box.
- *   Bending-dominated slender geometry is what makes CG slow (condition number
- *   grows with L/H), so A is a proxy for conditioning, nothing more.
- * - `work` scales the ladder's workload to the study's: load cases (static),
- *   requested modes (modal) and time steps (dynamic).
+ * APPROXIMATION. The solver first factors the stiffness matrix, then solves
+ * once per time step or mode vector, and recovers stresses once per result.
+ * What the factorization costs follows from the unknowns and the shape of the
+ * part (`estimateFactorCost`, within a factor of about two). The speeds below
+ * are PROVISIONAL: they come from runs in Node on a shared 4-core Xeon
+ * (docs/validation/solve-ladder.md) and are not yet confirmed in a browser on a
+ * quiet machine. Meshing is not included.
  */
 
-/** One measured ladder row: total DOF and the "Solve s" column. */
-interface LadderRow {
-  /** Case id as it appears in the solve-ladder table. */
-  case: string;
-  dofs: number;
-  solveSeconds: number;
-}
-
-type LadderShape = "block" | "slender";
 export type EstimateAnalysis = "static" | "modal" | "dynamic" | "thermal";
 export type EstimateElementOrder = "Tet4" | "Tet10";
 
-/**
- * Rows copied from the "Full table" of docs/validation/solve-ladder.md
- * (DOF total, Solve s). Static solve is SSOR-CG only; modal and dynamic are the
- * whole solveCore* call with the Jacobi preconditioner (3 modes; 20 Newmark steps).
- */
-export const SOLVE_LADDER_ROWS: Record<"static" | "modal" | "dynamic", Record<EstimateElementOrder, Record<LadderShape, readonly LadderRow[]>>> = {
-  static: {
-    Tet4: {
-      block: [
-        { case: "block-tet4-30k-static", dofs: 29_478, solveSeconds: 1.6 },
-        { case: "block-tet4-75k-static", dofs: 74_589, solveSeconds: 6.9 },
-        { case: "block-tet4-150k-static", dofs: 148_857, solveSeconds: 18.5 }
-      ],
-      slender: [
-        { case: "slender-tet4-30k-static", dofs: 29_916, solveSeconds: 27.1 },
-        { case: "slender-tet4-75k-static", dofs: 74_880, solveSeconds: 99.2 },
-        { case: "slender-tet4-150k-static", dofs: 150_000, solveSeconds: 295 }
-      ]
-    },
-    Tet10: {
-      block: [
-        { case: "block-tet10-30k-static", dofs: 28_611, solveSeconds: 4.7 },
-        { case: "block-tet10-75k-static", dofs: 74_589, solveSeconds: 22.0 },
-        { case: "block-tet10-150k-static", dofs: 148_857, solveSeconds: 59.2 }
-      ],
-      slender: [
-        { case: "slender-tet10-30k-static", dofs: 29_841, solveSeconds: 114 },
-        { case: "slender-tet10-75k-static", dofs: 74_601, solveSeconds: 467 },
-        { case: "slender-tet10-150k-static", dofs: 149_919, solveSeconds: 1_325 }
-      ]
-    }
-  },
-  modal: {
-    Tet4: {
-      block: [{ case: "block-tet4-30k-modal", dofs: 29_478, solveSeconds: 62.5 }],
-      slender: [{ case: "slender-tet4-30k-modal", dofs: 29_916, solveSeconds: 1_530 }]
-    },
-    Tet10: {
-      block: [{ case: "block-tet10-30k-modal", dofs: 28_611, solveSeconds: 103 }],
-      slender: [{ case: "slender-tet10-30k-modal", dofs: 29_841, solveSeconds: 4_077 }]
-    }
-  },
-  dynamic: {
-    Tet4: {
-      block: [{ case: "block-tet4-30k-dynamic", dofs: 29_478, solveSeconds: 40.0 }],
-      slender: [{ case: "slender-tet4-30k-dynamic", dofs: 29_916, solveSeconds: 373 }]
-    },
-    Tet10: {
-      block: [{ case: "block-tet10-30k-dynamic", dofs: 28_611, solveSeconds: 86.6 }],
-      slender: [{ case: "slender-tet10-30k-dynamic", dofs: 29_841, solveSeconds: 883 }]
-    }
-  }
-};
+const FACTOR_OPERATIONS_PER_THREAD_SECOND = 8e9;
+/** A solve reads the factor twice, and memory sets its speed. */
+const FACTOR_BYTES_READ_PER_SECOND = 4e9;
+const START_SECONDS = 1;
+const PREPARE_SECONDS_PER_DOF = 3e-5;
+const RECOVER_SECONDS_PER_DOF = 3e-5;
 
-/** Reference rung the constants are normalised to. */
-export const LADDER_REFERENCE_DOFS = 30_000;
-/** Ladder block fixture, 200 x 100 x 100 mm: bounding-box aspect 2. */
-export const LADDER_BLOCK_ASPECT_RATIO = 2;
-/** Ladder slender fixture, 1000 x 20 x 20 mm (L/H = 50). */
-export const LADDER_SLENDER_ASPECT_RATIO = 50;
-/**
- * Time grows as DOF^1.5. Fitted from the static rows: 30k → 150k (5x DOF) costs
- * 10.9–12.6x time, i.e. exponents 1.48–1.58 across all four static variants.
- * Modal and dynamic were measured at 30k only; using the same exponent for them
- * is an extrapolation (flagged in the estimate).
- */
-export const LADDER_DOF_EXPONENT = 1.5;
-/** Ladder static DOF span; outside it the DOF scaling is extrapolated. */
-export const LADDER_MIN_DOFS = 28_000;
-export const LADDER_MAX_DOFS = 150_000;
-/**
- * Assembly ("Assemble s" column): 0.4–1.2 s at 30k, 4.3–6.9 s at 150k, so about
- * 4.5e-5 s per DOF, roughly linear.
- */
-export const ASSEMBLY_SECONDS_PER_DOF = 4.5e-5;
-/** The ladder's modal cases requested 3 modes; the subspace block is modes + 2 (solver-cpu modal.ts). */
-export const LADDER_MODAL_BLOCK_SIZE = 5;
-/** The ladder's dynamic cases ran 20 Newmark steps. */
-export const LADDER_DYNAMIC_STEPS = 20;
-/**
- * Mirror of DEFAULT_TET10_PROJECTION_DOF_THRESHOLD in packages/solver-cpu/src/modal.ts:
- * above it a quadratic mesh is solved for modes on its corner-node Tet4 projection.
- */
-export const MODAL_TET10_PROJECTION_DOF_THRESHOLD = 50_000;
-/**
- * APPROXIMATION: a Tet10 mesh has about 8x the nodes of its Tet4 corner mesh
- * (one per vertex plus one per edge; a tet mesh has ~7 edges per vertex, exactly
- * 7 on the ladder's Kuhn grid).
- */
-export const TET10_TO_TET4_NODE_RATIO = 8;
-/**
- * Range around the central value. The ladder's own repeat noise was ~7%; the
- * spread here is for device and browser variation, which the ladder did not
- * measure (one machine, Chromium only). A fast desktop can be ~2x faster than
- * the ladder container and a laptop on battery or a phone several times slower.
- */
-export const ESTIMATE_RANGE_LOW_FACTOR = 0.5;
-export const ESTIMATE_RANGE_HIGH_FACTOR = 2;
-/** Wider spread when any input lies outside what the ladder measured. */
-export const EXTRAPOLATED_RANGE_LOW_FACTOR = 0.33;
-export const EXTRAPOLATED_RANGE_HIGH_FACTOR = 3;
+/** Range around the central value, for the error of the cost estimate and the speed of the device. */
+const LOW_FACTOR = 0.4;
+const HIGH_FACTOR = 2.5;
+/** Range when `uncertainties` lists something the estimate cannot account for. */
+const UNCERTAIN_LOW_FACTOR = 0.25;
+const UNCERTAIN_HIGH_FACTOR = 5;
 
-/**
- * HEURISTIC: bounding-box aspect ratio at or above which a part is treated as
- * slender (or thin) for warnings. At 20 the fitted model already puts static
- * solves at ~8–10x a compact part of the same DOF count.
- */
+/** Bounding-box aspect ratio at or above which a part counts as slender or thin. */
 export const SLENDER_ASPECT_RATIO_THRESHOLD = 20;
-/** Projected runs longer than this, on a slender part, earn a warning. */
+/** Runs expected to take longer than this earn a warning. */
 export const LONG_RUN_WARNING_SECONDS = 120;
 
-interface Calibration {
-  /** Seconds at LADDER_REFERENCE_DOFS for the block fixture. */
-  blockSeconds: number;
-  /** Slenderness exponent q. */
-  slendernessExponent: number;
-}
-
-/** Mean of T / (DOF / 30k)^p over the rows: the time at the 30k reference rung. */
-function referenceSeconds(rows: readonly LadderRow[]): number {
-  const normalised = rows.map((row) => row.solveSeconds / (row.dofs / LADDER_REFERENCE_DOFS) ** LADDER_DOF_EXPONENT);
-  return normalised.reduce((sum, value) => sum + value, 0) / normalised.length;
-}
-
-function calibrate(rows: Record<LadderShape, readonly LadderRow[]>): Calibration {
-  const blockSeconds = referenceSeconds(rows.block);
-  const slenderSeconds = referenceSeconds(rows.slender);
-  return {
-    blockSeconds,
-    slendernessExponent: Math.log(slenderSeconds / blockSeconds) / Math.log(LADDER_SLENDER_ASPECT_RATIO / LADDER_BLOCK_ASPECT_RATIO)
-  };
-}
-
-/**
- * Fitted constants (computed from SOLVE_LADDER_ROWS, so the table stays the
- * single source). Approximate values:
- *
- * | analysis | order | c_block (s @ 30k) | q    | slender/block |
- * |----------|-------|-------------------|------|---------------|
- * | static   | Tet4  | 1.7               | 0.85 | 15.5x         |
- * | static   | Tet10 | 5.3               | 0.96 | 22x           |
- * | modal    | Tet4  | 64                | 0.99 | 24x           |
- * | modal    | Tet10 | 111               | 1.12 | 37x           |
- * | dynamic  | Tet4  | 41                | 0.69 | 9.1x          |
- * | dynamic  | Tet10 | 93                | 0.70 | 9.6x          |
- */
-export const SOLVE_TIME_CALIBRATION: Record<"static" | "modal" | "dynamic", Record<EstimateElementOrder, Calibration>> = {
-  static: { Tet4: calibrate(SOLVE_LADDER_ROWS.static.Tet4), Tet10: calibrate(SOLVE_LADDER_ROWS.static.Tet10) },
-  modal: { Tet4: calibrate(SOLVE_LADDER_ROWS.modal.Tet4), Tet10: calibrate(SOLVE_LADDER_ROWS.modal.Tet10) },
-  dynamic: { Tet4: calibrate(SOLVE_LADDER_ROWS.dynamic.Tet4), Tet10: calibrate(SOLVE_LADDER_ROWS.dynamic.Tet10) }
-};
+/** The shape that costs the most, for a part whose size is unknown. */
+const CUBE: PartShape = { volume: 1, surfaceArea: 6, diagonal: Math.sqrt(3) };
 
 export interface SolveTimeInput {
   analysis: EstimateAnalysis;
-  elementOrder: EstimateElementOrder;
   /** Mesh node count from a generated mesh. */
   nodes: number;
-  /** Bounding-box aspect ratio (longest / shortest extent); null when unknown. */
-  aspectRatio: number | null;
-  /** Static: enabled load cases (each is one CG solve). */
+  part: PartShape | null;
+  /** Threads the solver may use. */
+  threads: number;
+  /** Static: enabled load cases, which share one factorization. */
   loadCaseCount?: number;
-  /** Modal: requested modes. */
+  /** Modal: requested modes; undefined when the frequency range decides. */
   modeCount?: number;
-  /** Dynamic: Newmark time steps. */
+  /** Dynamic: time steps, and how many of them are saved with stresses. */
   timeSteps?: number;
+  frames?: number;
+  /** Static with contact that can open, or yielding. */
+  nonlinear?: boolean;
 }
 
 export interface SolveTimeEstimate {
   analysis: EstimateAnalysis;
-  /** Element order the solve actually runs on (modal may project Tet10 to Tet4). */
-  elementOrder: EstimateElementOrder;
-  /** Unknowns of the mesh as generated (3 per node structural, 1 per node thermal). */
+  /** Unknowns: 3 per node, 1 per node for thermal. */
   dofs: number;
-  /** Unknowns the solver works on, after any modal Tet4 projection. */
-  solveDofs: number;
-  modalProjectedToTet4: boolean;
-  aspectRatio: number | null;
-  slender: boolean;
-  /** Multiplier the slenderness heuristic applied (1 for a compact part). */
-  slendernessFactor: number;
+  threads: number;
   centralSeconds: number;
   lowSeconds: number;
   highSeconds: number;
-  /** True when an input lies outside the measured ladder; the range is then wider. */
-  extrapolated: boolean;
-  extrapolationReasons: string[];
+  /** What the estimate cannot account for; the range is wider when there is any. */
+  uncertainties: string[];
 }
 
 /** Longest over shortest bounding-box extent. HEURISTIC proxy for slenderness; null when unknown. */
 export function boundingBoxAspectRatio(dimensions: DisplayModel["dimensions"] | undefined): number | null {
   if (!dimensions) return null;
   const extents = [dimensions.x, dimensions.y, dimensions.z];
-  if (!extents.every((value) => Number.isFinite(value) && value > 0)) return null;
+  if (!extents.every(isPositive)) return null;
   return Math.max(...extents) / Math.min(...extents);
 }
 
@@ -243,59 +84,56 @@ export function isSlenderAspectRatio(aspectRatio: number | null): boolean {
 }
 
 export function estimateSolveTime(input: SolveTimeInput): SolveTimeEstimate | null {
-  if (!Number.isFinite(input.nodes) || input.nodes <= 0) return null;
-  const extrapolationReasons: string[] = [];
-  const thermal = input.analysis === "thermal";
-  const dofs = Math.round(input.nodes * (thermal ? 1 : 3));
-  let solveDofs = dofs;
-  let elementOrder = input.elementOrder;
-  const modalProjectedToTet4 = input.analysis === "modal" && elementOrder === "Tet10" && dofs > MODAL_TET10_PROJECTION_DOF_THRESHOLD;
-  if (modalProjectedToTet4) {
-    elementOrder = "Tet4";
-    solveDofs = Math.max(1, Math.round(dofs / TET10_TO_TET4_NODE_RATIO));
-  }
+  const { analysis, nodes, threads } = input;
+  if (!Number.isFinite(nodes) || nodes <= 0) return null;
+  const thermal = analysis === "thermal";
+  const dofs = Math.round(nodes * (thermal ? 1 : 3));
+  const structural = estimateFactorCost(3 * nodes, input.part ?? CUBE);
+  // With one unknown per node instead of three, every block of the factor is a third as wide and as high.
+  const factorBytes = structural.factorBytes / (thermal ? 9 : 1);
+  const factorFlops = structural.factorFlops / (thermal ? 27 : 1);
+  const { solves, results } = workOf(input);
 
-  // Thermal was not on the ladder: reuse the static SSOR constants per unknown.
-  const calibration = SOLVE_TIME_CALIBRATION[input.analysis === "thermal" ? "static" : input.analysis][elementOrder];
-  if (thermal) extrapolationReasons.push("Thermal solves were not benchmarked; the static structural fit is reused per unknown.");
-  if (input.analysis === "modal" || input.analysis === "dynamic") {
-    if (Math.abs(solveDofs - LADDER_REFERENCE_DOFS) / LADDER_REFERENCE_DOFS > 0.1) {
-      extrapolationReasons.push("Modal and dynamic solves were benchmarked at about 30k DOF only.");
-    }
-  } else if (solveDofs < LADDER_MIN_DOFS || solveDofs > LADDER_MAX_DOFS) {
-    extrapolationReasons.push("Model size is outside the benchmarked 30k–150k DOF range.");
-  }
-
-  const aspectRatio = input.aspectRatio;
-  if (aspectRatio === null) extrapolationReasons.push("Model extents are unknown, so slenderness is not accounted for.");
-  else if (aspectRatio > LADDER_SLENDER_ASPECT_RATIO) extrapolationReasons.push("The part is more slender than the benchmarked 50:1 bar.");
-  const slendernessFactor = aspectRatio === null
-    ? 1
-    : (Math.max(aspectRatio, LADDER_BLOCK_ASPECT_RATIO) / LADDER_BLOCK_ASPECT_RATIO) ** calibration.slendernessExponent;
-
-  let work = 1;
-  if (input.analysis === "static" || thermal) work = Math.max(1, Math.round(input.loadCaseCount ?? 1));
-  if (input.analysis === "modal") work = (Math.max(1, Math.round(input.modeCount ?? 3)) + 2) / LADDER_MODAL_BLOCK_SIZE;
-  if (input.analysis === "dynamic") work = Math.max(1, Math.round(input.timeSteps ?? LADDER_DYNAMIC_STEPS)) / LADDER_DYNAMIC_STEPS;
-
-  const solveSeconds = calibration.blockSeconds * (solveDofs / LADDER_REFERENCE_DOFS) ** LADDER_DOF_EXPONENT * slendernessFactor * work;
-  const centralSeconds = solveSeconds + ASSEMBLY_SECONDS_PER_DOF * solveDofs;
-  const extrapolated = extrapolationReasons.length > 0;
+  const centralSeconds = START_SECONDS
+    + PREPARE_SECONDS_PER_DOF * dofs
+    + factorFlops / (FACTOR_OPERATIONS_PER_THREAD_SECOND * threads)
+    + solves * 2 * factorBytes / FACTOR_BYTES_READ_PER_SECOND
+    + results * RECOVER_SECONDS_PER_DOF * dofs;
+  const uncertainties = uncertaintiesOf(input);
   return {
-    analysis: input.analysis,
-    elementOrder,
+    analysis,
     dofs,
-    solveDofs,
-    modalProjectedToTet4,
-    aspectRatio,
-    slender: isSlenderAspectRatio(aspectRatio),
-    slendernessFactor,
+    threads,
     centralSeconds,
-    lowSeconds: centralSeconds * (extrapolated ? EXTRAPOLATED_RANGE_LOW_FACTOR : ESTIMATE_RANGE_LOW_FACTOR),
-    highSeconds: centralSeconds * (extrapolated ? EXTRAPOLATED_RANGE_HIGH_FACTOR : ESTIMATE_RANGE_HIGH_FACTOR),
-    extrapolated,
-    extrapolationReasons
+    lowSeconds: centralSeconds * (uncertainties.length ? UNCERTAIN_LOW_FACTOR : LOW_FACTOR),
+    highSeconds: centralSeconds * (uncertainties.length ? UNCERTAIN_HIGH_FACTOR : HIGH_FACTOR),
+    uncertainties
   };
+}
+
+/** Solves with the finished factor, and results whose stresses are recovered. */
+function workOf({ analysis, loadCaseCount = 1, modeCount = 6, timeSteps = 1, frames = 1 }: SolveTimeInput): { solves: number; results: number } {
+  switch (analysis) {
+    case "modal":
+      // The eigenvalue solver needed 32 to 35 vectors for 3 modes, 165 to 247 for 20.
+      return { solves: 10 + 10 * modeCount, results: 1 };
+    case "dynamic":
+      return { solves: timeSteps, results: frames };
+    default:
+      return { solves: loadCaseCount, results: loadCaseCount };
+  }
+}
+
+function uncertaintiesOf({ analysis, nodes, part, modeCount, nonlinear }: SolveTimeInput): string[] {
+  const uncertainties: string[] = [];
+  if (analysis === "thermal") uncertainties.push("Thermal runs have not been timed; the estimate is derived from structural ones.");
+  if (analysis === "modal" && modeCount === undefined) uncertainties.push("The number of modes depends on the frequency range.");
+  if (nonlinear) uncertainties.push("Contact that can open and yielding repeat the solve until it settles, and how often is not known beforehand.");
+  if (!part) uncertainties.push("The size of the part is unknown, so its shape is not accounted for.");
+  if (analysis !== "thermal" && 3 * nodes > structuralDofBudget(part ?? CUBE)) {
+    uncertainties.push("The model may need more memory than the browser has. The run is then refused, or a slower solver takes over.");
+  }
+  return uncertainties;
 }
 
 const ESTIMATE_ANALYSIS: Record<Study["type"], EstimateAnalysis | null> = {
@@ -333,16 +171,40 @@ export function elementOrderForStudy(study: Pick<Study, "meshSettings" | "solver
   return requested === 1 || requested === "1" ? "Tet4" : "Tet10";
 }
 
-function dynamicTimeSteps(study: Study): number | undefined {
-  if (study.type !== "dynamic_structural") return undefined;
-  const { startTime, endTime, timeStep } = study.solverSettings;
-  if (![startTime, endTime, timeStep].every(Number.isFinite) || timeStep <= 0 || endTime <= startTime) return undefined;
-  return Math.ceil((endTime - startTime) / timeStep - 1e-9);
+type StudyWork = Pick<SolveTimeInput, "loadCaseCount" | "modeCount" | "timeSteps" | "frames" | "nonlinear">;
+
+function workOfStudy(study: Study): StudyWork {
+  switch (study.type) {
+    case "static_stress":
+      return {
+        loadCaseCount: study.loadCases?.filter((loadCase) => loadCase.enabled !== false).length || 1,
+        nonlinear: study.solverSettings.yielding === true || study.contacts.some((connection) => connection.type === "contact" && connection.separation === true)
+      };
+    case "modal_analysis":
+    case "linear_buckling":
+      return { modeCount: study.solverSettings.modeCount };
+    case "dynamic_structural": {
+      const { startTime, endTime, timeStep, outputInterval } = study.solverSettings;
+      const duration = endTime - startTime;
+      if (![duration, timeStep, outputInterval].every(isPositive)) return {};
+      return { timeSteps: Math.ceil(duration / timeStep), frames: Math.floor(duration / outputInterval) + 1 };
+    }
+    default:
+      return {};
+  }
 }
 
-function enabledLoadCaseCount(study: Study): number {
-  if (study.type !== "static_stress" && study.type !== "dynamic_structural") return 1;
-  return study.loadCases?.filter((loadCase) => loadCase.enabled !== false).length || 1;
+/** The shape recorded when the part was meshed; otherwise its bounding box, which overstates the cost of a hollow part. */
+function partShapeForStudy(study: Study, dimensions: DisplayModel["dimensions"] | undefined): PartShape | null {
+  const recorded = study.meshSettings.summary?.density?.part as Partial<PartShape> | undefined;
+  if (recorded && [recorded.volume, recorded.surfaceArea, recorded.diagonal].every(isPositive)) return recorded as PartShape;
+  if (!dimensions || ![dimensions.x, dimensions.y, dimensions.z].every(isPositive)) return null;
+  const { x, y, z } = dimensions;
+  return { volume: x * y * z, surfaceArea: 2 * (x * y + y * z + x * z), diagonal: Math.hypot(x, y, z) };
+}
+
+function isPositive(value: unknown): boolean {
+  return typeof value === "number" && Number.isFinite(value) && value > 0;
 }
 
 /**
@@ -353,17 +215,14 @@ function enabledLoadCaseCount(study: Study): number {
 export function solveTimeEstimateForStudy(study: Study, displayModel: Pick<DisplayModel, "dimensions"> | null | undefined): SolveTimeEstimate | null {
   if (!studyHasGeneratedMesh(study)) return null;
   const nodes = study.meshSettings.summary?.nodes;
-  if (typeof nodes !== "number") return null;
   const analysis = estimateAnalysisForStudy(study);
-  if (!analysis) return null;
+  if (typeof nodes !== "number" || !analysis) return null;
   return estimateSolveTime({
     analysis,
-    elementOrder: elementOrderForStudy(study),
     nodes,
-    aspectRatio: boundingBoxAspectRatio(displayModel?.dimensions),
-    loadCaseCount: enabledLoadCaseCount(study),
-    ...(study.type === "modal_analysis" || study.type === "linear_buckling" ? { modeCount: study.solverSettings.modeCount } : {}),
-    ...(study.type === "dynamic_structural" ? { timeSteps: dynamicTimeSteps(study) } : {})
+    part: partShapeForStudy(study, displayModel?.dimensions),
+    threads: solveThreadCount(),
+    ...workOfStudy(study)
   });
 }
 
@@ -386,8 +245,4 @@ export function formatSolveTimeRange(estimate: Pick<SolveTimeEstimate, "lowSecon
     return low.value === high.value ? `about ${low.value} ${low.unit}` : `about ${low.value}–${high.value} ${high.unit}`;
   }
   return `about ${low.value} ${low.unit} – ${high.value} ${high.unit}`;
-}
-
-export function formatAspectRatio(aspectRatio: number): string {
-  return `${Math.round(aspectRatio)}:1`;
 }

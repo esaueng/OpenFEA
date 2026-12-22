@@ -156,7 +156,7 @@ describe("CG true-residual verification", () => {
 describe("static solve convergence diagnostics", () => {
   test("labels a slender cantilever whose true residual stays above tolerance instead of claiming convergence", () => {
     // 40:1 slender Tet4 cantilever: SSOR-CG's recursive residual reaches the
-    // default tolerance while ‖Ku − f‖/‖f‖ stays above it (docs/validation/solve-ladder.md finding 3).
+    // default tolerance while ‖Ku − f‖/‖f‖ stays above it (docs/validation/solve-ladder.md, Before the kernel).
     const model = createStructuredCantileverModel({ length: 40, width: 1, height: 1, force: 100, xDivisions: 40, yDivisions: 1, zDivisions: 1 });
     const result = solveStaticLinearTet(model, { method: "sparse", linearSolver: "iterative" });
 

@@ -1,4 +1,5 @@
-import { createKernelSync, KernelMemoryError, KernelStoppedError, KernelTrapError, type FactorInfo, type Kernel, type SparseFactor } from "@openfea/kernel";
+import { createKernelSync, KernelStoppedError, type FactorInfo, type Kernel, type SparseFactor } from "@openfea/kernel";
+import { interruptionError, memoryShortage, outOfMemoryError, shortageError } from "./memory";
 import {
   conjugateGradient,
   conjugateGradientConvergenceDiagnostics,
@@ -17,11 +18,22 @@ import type { CpuSolverError, SolverHooks } from "./types";
  */
 export type LinearSolverMethod = "auto" | "direct" | "iterative";
 
+/**
+ * The method for studies that solve many times with one matrix. Iterating
+ * every time would take hours, so they refuse a model that `auto` would hand
+ * to the iterative solver.
+ */
+export function directUnlessIterative(method: LinearSolverMethod | undefined): LinearSolverMethod {
+  return method === "iterative" ? "iterative" : "direct";
+}
+
 export type LinearSystemOptions = {
   linearSolver?: LinearSolverMethod;
   /** Kernel to use, for example one with helper threads. Defaults to a shared single-threaded one. */
   kernel?: Kernel;
   hooks?: SolverHooks;
+  /** How many eigenvectors the caller will ask for; finding them takes memory next to the factor. */
+  modeCount?: number;
   /** Conjugate gradients only. */
   tolerance?: number;
   maxIterations?: number;
@@ -49,17 +61,14 @@ export type LinearSolverDiagnostics = {
   unconstrainedMotionWarning?: string;
   /** Why `auto` fell back to the iterative solver. */
   fallbackReason?: "factor-exceeds-memory";
+  /** Memory the direct solver would have needed, and had. */
+  requiredBytes?: number;
+  availableBytes?: number;
 };
 
 export type LinearSolveResult = ConjugateGradientResult;
 
 type Create = { ok: true; system: LinearSystem } | { ok: false; error: CpuSolverError };
-
-/**
- * A 32-bit WebAssembly memory ends at 4 GiB and also holds the matrix, the
- * assembly and the solution vectors, so a larger factor is not attempted.
- */
-export const MAX_FACTOR_BYTES = 3.3 * 2 ** 30;
 
 /**
  * A singular system still has a solution when the load does not drive the free
@@ -98,7 +107,7 @@ export class LinearSystem {
   private info?: FactorInfo;
   private worstBackwardError = 0;
   private refinementSteps = 0;
-  private fallbackReason?: LinearSolverDiagnostics["fallbackReason"];
+  private fallback?: Pick<LinearSolverDiagnostics, "fallbackReason" | "requiredBytes" | "availableBytes">;
 
   private constructor(readonly matrix: CsrMatrix, private readonly options: LinearSystemOptions) {}
 
@@ -198,7 +207,7 @@ export class LinearSystem {
 
   diagnostics(): LinearSolverDiagnostics {
     if (!this.factor || !this.info) {
-      return { method: "iterative", ...(this.fallbackReason ? { fallbackReason: this.fallbackReason } : {}) };
+      return { method: "iterative", ...this.fallback };
     }
     const { factorBytes, factorEntries, factorFlops } = this.factor.plan;
     return {
@@ -247,11 +256,18 @@ export class LinearSystem {
   }
 
   private prepareFactor(nodeOfUnknown: Int32Array | undefined, method: "auto" | "direct"): CpuSolverError | undefined {
+    const { kernel, matrix } = this;
+    const { hooks } = this.options;
     let factor: SparseFactor | undefined;
     try {
-      factor = this.kernel.analyze(this.matrix, nodeOfUnknown);
-      if (factor.plan.factorBytes > MAX_FACTOR_BYTES) throw new KernelMemoryError(factor.plan.factorBytes);
-      const { hooks } = this.options;
+      factor = kernel.analyze(matrix, nodeOfUnknown);
+      const shortage = memoryShortage(kernel, factor.plan, matrix, this.options.modeCount);
+      if (shortage) {
+        factor.dispose();
+        if (method === "direct") return shortageError(shortage);
+        this.fallback = { fallbackReason: "factor-exceeds-memory", ...shortage };
+        return undefined;
+      }
       hooks?.onProgress?.({ phase: "solve", completed: 0, total: 1 });
       if (hooks?.shouldCancel?.()) throw new KernelStoppedError();
       const info = factor.factorize(undefined, (fraction) => {
@@ -263,16 +279,12 @@ export class LinearSystem {
       this.info = info;
       return undefined;
     } catch (error) {
-      if (error instanceof KernelStoppedError) {
-        factor?.dispose();
-        return { code: "cancelled", message: "Solve cancelled." };
-      }
-      if (!(error instanceof KernelMemoryError) && !(error instanceof KernelTrapError)) throw error;
       factor?.dispose();
-      if (method === "direct") {
-        return { code: "factor-exceeds-memory", message: "The model is too large for the direct solver in this browser. Use a coarser mesh or the iterative solver." };
-      }
-      this.fallbackReason = "factor-exceeds-memory";
+      const failure = interruptionError(error);
+      if (!failure) throw error;
+      if (method === "direct" || failure.code === "cancelled") return failure;
+      // The browser gave less memory than it promised.
+      this.fallback = { fallbackReason: "factor-exceeds-memory" };
       return undefined;
     }
   }
@@ -287,11 +299,11 @@ export function countNegativePivots(matrix: CsrMatrix, free: Int32Array, options
   let factor: SparseFactor | undefined;
   try {
     factor = kernel.analyze(matrix, nodesOfFreeDofs(free));
-    if (factor.plan.factorFlops > MAX_COUNT_CHECK_FLOPS || factor.plan.factorBytes > MAX_FACTOR_BYTES) return undefined;
+    if (factor.plan.factorFlops > MAX_COUNT_CHECK_FLOPS || memoryShortage(kernel, factor.plan, matrix)) return undefined;
     const { negativePivots, perturbedPivots } = factor.factorize(undefined, () => options.hooks?.shouldCancel?.() ?? false);
     return perturbedPivots === 0 ? negativePivots : undefined;
   } catch (error) {
-    if (error instanceof KernelMemoryError || error instanceof KernelTrapError) return undefined;
+    if (outOfMemoryError(error)) return undefined;
     throw error;
   } finally {
     factor?.dispose();

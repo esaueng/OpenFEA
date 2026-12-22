@@ -1,7 +1,6 @@
 import { createKernel, type Kernel } from "@openfea/kernel";
+import { solveThreadCount } from "../lib/solveThreads";
 
-/** Beyond this the factorization gains little and a laptop has no core left for the page. */
-const MAX_THREADS = 8;
 /** WebAssembly memory never shrinks, so a kernel that grew past this is dropped after the solve. */
 const RETAINED_BYTES = 512 * 2 ** 20;
 
@@ -26,8 +25,7 @@ export async function releaseSolveKernel(): Promise<void> {
 
 function start(): Promise<Kernel> {
   return createKernel({
-    // Leave a core for the page, which keeps rendering during the solve.
-    threads: Math.min(MAX_THREADS, Math.max(1, (navigator.hardwareConcurrency || 2) - 1)),
+    threads: solveThreadCount(),
     spawnHelper: (start) => {
       const helper = new Worker(new URL("./kernelHelperWorker.ts", import.meta.url), { type: "module", name: "openfea-kernel-helper" });
       helper.postMessage(start);

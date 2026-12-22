@@ -1,7 +1,7 @@
 import { type NormalizedOpenFEAModel } from "@openfea/core";
 import { recoverElementResults } from "./recovery";
 import { dynamicCoreResultFromSolve } from "./results";
-import { LinearSystem, nodesOfFreeDofs } from "./linear-system";
+import { directUnlessIterative, LinearSystem, nodesOfFreeDofs } from "./linear-system";
 import { boundedStructuralMaxDofs, structuralDofCount, structuralDofLimitError } from "./limits";
 import {
   assembleNodalForcesWithDiagnostics,
@@ -574,7 +574,7 @@ class EffectiveSystems {
     const a1 = 0.5 / (0.25 * dt);
     const matrix = effectiveMatrix(system.stiffness, system.mass, a0 + a1 * alpha, 1 + a1 * beta);
     const created = LinearSystem.create(matrix, nodesOfFreeDofs(system.free), {
-      linearSolver: options.linearSolver,
+      linearSolver: directUnlessIterative(options.linearSolver),
       kernel: options.kernel,
       tolerance: options.tolerance ?? SPARSE_ALGEBRA_POLICY.defaultRelativeResidualTolerance,
       maxIterations: options.maxIterations,

@@ -1,9 +1,10 @@
 import type { NormalizedOpenFEAModel } from "@openfea/core";
-import { InvalidElementError, type Kernel, type SolidElementBlock, type SolidMesh } from "@openfea/kernel";
+import { InvalidElementError, type Kernel, type SolidElementBlock, type SolidMesh, type SolidOperators } from "@openfea/kernel";
 import { computeTet10ElementStiffness } from "./element-tet10";
 import { computeTet4Geometry } from "./geometry";
 import { sharedKernel } from "./linear-system";
 import { computeLinearElasticDMatrix } from "./material";
+import { outOfMemoryError } from "./memory";
 import type { CsrMatrix } from "./sparse";
 import type { CpuSolverError } from "./types";
 
@@ -41,20 +42,28 @@ export function assembleElementStiffness(model: NormalizedOpenFEAModel, kernel: 
   | { ok: false; error: CpuSolverError } {
   const solidMesh = solidMeshForKernel(model);
   if (!solidMesh.ok) return solidMesh;
-  const solid = kernel.createSolid(solidMesh.mesh);
+  let solid: SolidOperators | undefined;
   try {
+    solid = kernel.createSolid(solidMesh.mesh);
     const { rowCount, rowPtr, colInd, values } = solid.stiffness();
     return { ok: true, stiffness: { rowCount, colCount: rowCount, rowPtr, colInd, values } };
   } catch (error) {
-    if (!(error instanceof InvalidElementError)) throw error;
-    return { ok: false, error: explainInvalidElement(solidMesh.mesh, error.elementIndex) };
+    return { ok: false, error: assemblyError(error, solidMesh.mesh) };
   } finally {
-    solid.dispose();
+    solid?.dispose();
   }
 }
 
+/** The failure behind an error of a kernel assembly. Throws what is neither a bad element nor a lack of memory. */
+export function assemblyError(error: unknown, mesh: SolidMesh): CpuSolverError {
+  if (error instanceof InvalidElementError) return explainInvalidElement(mesh, error.elementIndex);
+  const outOfMemory = outOfMemoryError(error);
+  if (!outOfMemory) throw error;
+  return outOfMemory;
+}
+
 /** Runs the reference element routine on a rejected element for its reason. */
-export function explainInvalidElement(mesh: SolidMesh, elementIndex: number): CpuSolverError {
+function explainInvalidElement(mesh: SolidMesh, elementIndex: number): CpuSolverError {
   let remaining = elementIndex;
   for (const block of mesh.blocks) {
     const count = block.connectivity.length / block.nodesPerElement;

@@ -235,16 +235,16 @@ describe("steady-state thermal", () => {
   test("honors a lower maxDofs request but cannot raise the thermal ceiling", () => {
     const lowered = solveSteadyStateThermal(singleTetThermalModel(), { maxDofs: 3 });
     expect(lowered.ok).toBe(false);
-    if (!lowered.ok) expect(lowered.error.message).toBe("Thermal model has 4 DOFs, which exceeds maxDofs 3.");
+    if (!lowered.ok) expect(lowered.error.message).toBe("The thermal model has 4 nodes, more than the 3 allowed here. Use a coarser mesh.");
 
-    // One node past the 150k ceiling; only the DOF count matters because the cap is checked before assembly.
+    // One node past the ceiling; only the DOF count matters because the cap is checked before assembly.
     const oversized = singleTetThermalModel();
-    oversized.nodes.coordinates = new Array(150_001 * 3).fill(0).map((_, index) => index < 12 ? oversized.nodes.coordinates[index]! : index);
+    oversized.nodes.coordinates = new Array(166_667 * 3).fill(0).map((_, index) => index < 12 ? oversized.nodes.coordinates[index]! : index);
     const raised = solveSteadyStateThermal(oversized, { maxDofs: 1_000_000 });
     expect(raised.ok).toBe(false);
     if (!raised.ok) {
       expect(raised.error.code).toBe("max-dofs-exceeded");
-      expect(raised.error.message).toBe("Thermal model has 150001 DOFs, which exceeds maxDofs 150000.");
+      expect(raised.error.message).toBe("The thermal model has 166,667 nodes, more than the 166,666 allowed here. Use a coarser mesh.");
     }
   });
 });

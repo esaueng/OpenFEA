@@ -4,7 +4,7 @@
 //
 // Static solves split the production solveCoreStatic path into its two public
 // halves (prepareStaticLinearTetSystem + solvePreparedStaticLoadCase) so that
-// assembly and CG time are measured directly instead of inferred from
+// assembly and solve time are measured directly instead of inferred from
 // throttled progress events. Options are the ones the solve pipeline would
 // pass (boundedSolverSettings + sparse mode), so the linear solver is the
 // production choice unless a caller overrides it.
@@ -77,13 +77,13 @@ export type LadderCaseResult =
       };
       solver: {
         cgIterations?: number;
-        /** True residual ||K u - f|| / ||f|| over free DOFs, recomputed after CG (static). */
+        /** True residual ||K u - f|| / ||f|| over free DOFs (static). */
         finalRelativeResidual?: number;
         matrixNonZeros?: number;
         estimatedMatrixBytes?: number;
         /** Direct solver: factor size and work, and the worst backward error over the solves. */
         linearSolver?: LinearSolverDiagnostics;
-        /** Modal: block subspace iterations; inner CG solves are not individually reported. */
+        /** Modal: block subspace iterations. */
         subspaceIterations?: number;
         convergedModeCount?: number;
         frequenciesHz?: number[];
@@ -96,6 +96,8 @@ export type LadderCaseResult =
       parity?: LadderParity;
       coreResultValid: boolean;
       heap: { method: string; peakBytes?: number };
+      /** WebAssembly memory of the kernel. It never shrinks, so this is its peak. */
+      kernelBytes?: number;
     }
   | { ok: false; caseId: string; analysis: LadderAnalysis; error: string; code?: string; timings?: Record<string, number> };
 
@@ -198,7 +200,7 @@ export function runLadderCase(request: LadderCaseRequest, kernel?: CpuSolverOpti
     prepared.system.linearSystem?.dispose();
     heap.sample();
     if (!solved.ok) return fail(solved.error.message, solved.error.code, { generateMs, normalizeMs, assembleMs, solveMs: solveEnd - solveStart });
-    const cgEnd = progress.solveLast ?? solveEnd;
+    const lastSolveEvent = progress.solveLast ?? solveEnd;
     const diagnostics = solved.diagnostics;
     const coreResult = solved.result.coreResult;
     return {
@@ -212,8 +214,8 @@ export function runLadderCase(request: LadderCaseRequest, kernel?: CpuSolverOpti
         generateMs,
         normalizeMs,
         assembleMs,
-        solveMs: cgEnd - solveStart,
-        recoverMs: solveEnd - cgEnd,
+        solveMs: lastSolveEvent - solveStart,
+        recoverMs: solveEnd - lastSolveEvent,
         totalSolveMs: normalizeMs + assembleMs + (solveEnd - solveStart)
       },
       solver: {
@@ -225,7 +227,8 @@ export function runLadderCase(request: LadderCaseRequest, kernel?: CpuSolverOpti
       },
       parity: staticParity(fixture, solved.result.displacement, solved.result.reactionForce),
       coreResultValid: coreResult ? validateCoreResult(coreResult).ok : false,
-      heap: { method: heap.method, peakBytes: heap.peak() }
+      heap: { method: heap.method, peakBytes: heap.peak() },
+      kernelBytes: kernel?.memoryBytes
     };
   }
 
@@ -253,7 +256,8 @@ export function runLadderCase(request: LadderCaseRequest, kernel?: CpuSolverOpti
       },
       // solveCoreModal already rejects results that fail validateCoreResult.
       coreResultValid: true,
-      heap: { method: heap.method, peakBytes: heap.peak() }
+      heap: { method: heap.method, peakBytes: heap.peak() },
+      kernelBytes: kernel?.memoryBytes
     };
   }
 
@@ -280,7 +284,8 @@ export function runLadderCase(request: LadderCaseRequest, kernel?: CpuSolverOpti
       linearSolver: diagnostics.linearSolver
     },
     coreResultValid: true,
-    heap: { method: heap.method, peakBytes: heap.peak() }
+    heap: { method: heap.method, peakBytes: heap.peak() },
+    kernelBytes: kernel?.memoryBytes
   };
 }
 

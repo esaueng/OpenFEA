@@ -1,6 +1,6 @@
 import type { NormalizedOpenFEAModel } from "@openfea/core";
-import { KernelStoppedError } from "@openfea/kernel";
 import { countNegativePivots, sharedKernel, stageHooks, type LinearSolverDiagnostics } from "./linear-system";
+import { interruptionError } from "./memory";
 import { getNormalizedModel, prepareStaticLinearTetSystem, solvePreparedStaticLoadCase, type PreparedStaticLinearTetSystem } from "./solver";
 import { reduceCsrSystem, type CsrMatrix } from "./sparse";
 import { addCsrMatrices, solidMeshForKernel } from "./stiffness-assembly";
@@ -62,8 +62,9 @@ export function solveLinearBuckling(input: CpuSolverInput, request: BucklingRequ
     if (!reference.ok) return reference;
     return solveModes(model, system, reference.result, request.modeCount, options);
   } catch (error) {
-    if (error instanceof KernelStoppedError) return failure("cancelled", "Solve cancelled.");
-    throw error;
+    const interrupted = interruptionError(error);
+    if (!interrupted) throw error;
+    return { ok: false, error: interrupted };
   } finally {
     system.linearSystem?.dispose();
     system.linearSystem = undefined;
@@ -79,7 +80,7 @@ function solveModes(
 ): BucklingSolveResult {
   const linearSystem = system.linearSystem;
   const factor = linearSystem?.sparseFactor;
-  if (!linearSystem || !factor) return failure("factor-exceeds-memory", "Buckling needs the direct solver, and this model is too large for it. Use a coarser mesh.");
+  if (!linearSystem || !factor) throw new Error("Buckling analysis needs a factorization.");
   if (linearSystem.singular) {
     return failure("insufficient-buckling-constraints", "The supports leave part of the model free to move. Buckling analysis needs a fully supported part.");
   }

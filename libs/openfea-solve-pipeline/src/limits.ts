@@ -1,5 +1,7 @@
 import { DEFAULT_STRUCTURAL_MAX_DOFS } from "@openfea/solver-cpu/limits";
 
+export { estimateFactorCost, structuralDofBudget, type FactorCost, type PartShape } from "@openfea/solver-cpu/limits";
+
 /**
  * Resource limits applied by the browser pipeline's bounded solver settings.
  * The first seven entries mirror the retired deployed runner; transient bytes
@@ -35,9 +37,10 @@ export const CLOUD_SOLVER_LIMITS: SolveLimits = {
 };
 
 /**
- * Active CPU browser limits. maxDofs is the guarded 150k product ceiling. The
- * cross-engine scale benchmark exercises the real solve worker at about 100k
- * DOF in Chromium and WebKit; it does not performance-certify the 150k ceiling.
+ * Active CPU browser limits. maxDofs only protects the browser while it holds
+ * the mesh, the matrices and the results; the solver itself refuses a model
+ * whose factorization needs more memory than there is, which can happen far
+ * below this count (docs/validation/solve-ladder.md).
  * Memory and integration-step ceilings remain tighter than the retired runner
  * because the browser has no external wall-clock supervisor.
  *
