@@ -793,7 +793,7 @@ function massParticipationTable(summary: ModalResultSummary, participation: Moda
   };
 }
 
-/** The newest convergence ladder for the solved case, with what it shows. Null when none has run, and for a combination or envelope, which no ladder covers. */
+/** The convergence ladder that covers the solved case, or else its newest one, with what it shows. Null when none has run, and for a combination or envelope, which no ladder covers. */
 function meshConvergenceTable({ project, study, displayModel, variant, unitSystem }: BuildReportDataInput): ReportTable | null {
   if (study.type !== "static_stress") return null;
   const caseId = solvedLoadCaseId(study, variant);

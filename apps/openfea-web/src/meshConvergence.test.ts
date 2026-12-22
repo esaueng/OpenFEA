@@ -17,6 +17,7 @@ import {
 } from "./meshConvergence";
 import { analyzeConvergence, convergenceHeadline, describeConvergence } from "./meshConvergenceAnalysis";
 import { buildLocalProjectFile } from "./projectFile";
+import { amendProject, commitProject, openDocument, redoDocument, undoDocument } from "./state/projectDocument";
 
 const study: Extract<Study, { type: "static_stress" }> = {
   id: "study-static",
@@ -307,6 +308,31 @@ describe("static mesh convergence", () => {
     expect(found(study, "setup-0a1b2c3d")?.current).toBe(false);
     expect(convergenceRecordForCase({ project: { ...project, convergenceRecords: [{ ...record, setupFingerprint: undefined }] }, study, caseId: "case-a" })?.current).toBe(false);
     expect(convergenceRecordForCase({ project: { ...project, convergenceRecords: [record] }, study, caseId: "case-b" })).toBeNull();
+
+  });
+
+  test("after an undo, the check made for the restored setup counts again", async () => {
+    const { project: sample, displayModel } = await createLocalSampleProject("cantilever", "static_stress");
+    const caseId = solvedLoadCaseId(sample.studies[0] as typeof study, undefined)!;
+    const withLoad = (target: Project, value: number): Project => ({ ...target, studies: target.studies.map((item) => ({ ...item, loads: item.loads.map((load) => ({ ...load, parameters: { ...load.parameters, value } })) }) as Study) });
+    const checked = (target: Project, id: string): Project => ({
+      ...target,
+      convergenceRecords: [...(target.convergenceRecords ?? []), { id, studyId: target.studies[0]!.id, caseId, createdAt: "", completedAt: "", setupFingerprint: convergenceSetupFingerprint({ project: target, study: target.studies[0] as typeof study, caseId, displayModel }), rungs: [], classification: "inconclusive" }]
+    });
+    const shown = ({ project: open }: { project: Project | null }) => {
+      const found = convergenceRecordForCase({ project: open!, study: open!.studies[0] as typeof study, caseId, displayModel });
+      return [found?.record.id, found?.current];
+    };
+    const before = openDocument(checked(checked(sample, "first"), "repeated"), displayModel);
+    const after = amendProject(commitProject(before, { label: "Edit load" }, withLoad(before.project!, 999)), "Mesh convergence recorded.", (target) => checked(target, "after the edit"));
+    expect(shown(before)).toEqual(["repeated", true]);
+    expect(shown(after)).toEqual(["after the edit", true]);
+    const undone = undoDocument(after);
+    expect(undone.project!.convergenceRecords).toHaveLength(3);
+    expect(shown(undone)).toEqual(["repeated", true]);
+    expect(shown(redoDocument(undone))).toEqual(["after the edit", true]);
+    // A setup that no check covers keeps the newest one, as out of date.
+    expect(shown({ project: withLoad(undone.project!, 12) })).toEqual(["after the edit", false]);
   });
 
   test("a record is out of date after any edit that changes the answer, wherever the project keeps it", async () => {

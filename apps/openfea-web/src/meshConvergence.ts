@@ -192,15 +192,21 @@ export function solvedLoadCaseId(study: StaticStudy, variant: Pick<RunVariantRef
   return enabled.length === 1 ? enabled[0]!.id : undefined;
 }
 
-/** The newest ladder for a load case, and whether it solved the setup the case has now. */
+/**
+ * The newest ladder that solved the setup the case has now, or else its newest
+ * one. An undo keeps later ladders, so the newest need not be the one that fits.
+ */
 export function convergenceRecordForCase({ project, study, caseId, displayModel }: ConvergenceSetup & { project: Pick<Project, "convergenceRecords"> }): { record: MeshConvergenceRecord; current: boolean } | null {
-  const record = project.convergenceRecords?.findLast((candidate) => candidate.studyId === study.id && candidate.caseId === caseId);
-  if (!record) return null;
+  const records = project.convergenceRecords?.filter((candidate) => candidate.studyId === study.id && candidate.caseId === caseId) ?? [];
+  const newest = records.at(-1);
+  if (!newest) return null;
   try {
-    return { record, current: record.setupFingerprint === convergenceSetupFingerprint({ project, study, caseId, displayModel }) };
+    const fingerprint = convergenceSetupFingerprint({ project, study, caseId, displayModel });
+    const fitting = records.findLast((record) => record.setupFingerprint === fingerprint);
+    return { record: fitting ?? newest, current: fitting !== undefined };
   } catch {
-    // The case it solved has since been removed or emptied.
-    return { record, current: false };
+    // The case they solved has since been removed or emptied.
+    return { record: newest, current: false };
   }
 }
 
