@@ -27,10 +27,11 @@ function expectMonotonicCompleted(events: SolveProgressEvent[]): void {
 }
 
 describe("solver progress hooks", () => {
-  test("static solve emits assemble then solve events with monotonic completed", () => {
+  test.each(["direct", "iterative"] as const)("static %s solve emits assemble then solve events with monotonic completed", (linearSolver) => {
     const events: SolveProgressEvent[] = [];
     const result = solveStaticLinearTet(cantileverModel(), {
       method: "sparse",
+      linearSolver,
       tolerance: 1e-10,
       maxIterations: 20000,
       hooks: { onProgress: (event) => events.push(event) }
@@ -48,8 +49,12 @@ describe("solver progress hooks", () => {
     expect(events.findIndex((event) => event.phase === "solve")).toBeGreaterThan(
       events.map((event) => event.phase).lastIndexOf("assemble")
     );
-    // Final solve event reports the converged iteration and residual.
     const finalSolve = solve.at(-1)!;
+    if (linearSolver === "direct") {
+      expect(finalSolve.completed).toBe(finalSolve.total);
+      return;
+    }
+    // Final solve event reports the converged iteration and residual.
     expect(finalSolve.iteration).toBeGreaterThan(0);
     expect(finalSolve.relativeResidual).toBeLessThanOrEqual(1e-10);
     expect(finalSolve.completed).toBe(finalSolve.iteration);
@@ -100,10 +105,11 @@ describe("solver progress hooks", () => {
 });
 
 describe("solver cancellation hooks", () => {
-  test("static solve cancels cleanly after N shouldCancel calls without throwing", () => {
+  test("iterative static solve cancels cleanly after N shouldCancel calls without throwing", () => {
     let calls = 0;
     const result = solveStaticLinearTet(cantileverModel(), {
       method: "sparse",
+      linearSolver: "iterative",
       tolerance: 1e-10,
       maxIterations: 20000,
       hooks: {

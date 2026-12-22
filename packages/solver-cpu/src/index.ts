@@ -107,8 +107,9 @@ export type {
 export { solvePreviewSdofTet4Cpu } from "./dynamic";
 export { solveDynamicLinearTetLoadCases, solveDynamicLinearTetMDOF, solveDynamicMdofTet4Cpu } from "./dynamic-mdof";
 export type { DynamicLoadCaseBatchSolveResult, DynamicLoadCaseInput, DynamicLoadCaseSolve } from "./dynamic-mdof";
-export { linearizeTet10ModelForModal, solveModalLinearTet, solveModalSubspace } from "./modal";
-export type { ModalMeshProjection } from "./modal";
+export { solveModalLinearTet, solveModalSubspace } from "./modal";
+export type { ModeCountCheck } from "./modal";
+export type { LinearSolverDiagnostics, LinearSolverMethod } from "./linear-system";
 export { modalMassParticipation, solverMassUnits } from "./modal-participation";
 export {
   assembleNodalForcesWithDiagnostics,

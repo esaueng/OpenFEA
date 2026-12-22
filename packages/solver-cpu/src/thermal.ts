@@ -8,16 +8,15 @@ import {
   TET10_NODE_BARYCENTRIC,
   TET10_NODE_COUNT
 } from "./element-tet10";
+import { LinearSystem, type LinearSolverDiagnostics } from "./linear-system";
 import { boundedThermalMaxDofs } from "./limits";
 import { collectElementCoordinates, elementNodeCountForBlock } from "./solver";
 import {
   addSparseEntry,
-  conjugateGradientConvergenceDiagnostics,
   createSparseMatrixBuilder,
   csrMatVec,
   estimateCsrMemoryBytes,
   reduceCsrSystem,
-  solveConjugateGradient,
   toCsrMatrix,
   type ConjugateGradientConvergenceDiagnostics
 } from "./sparse";
@@ -41,11 +40,13 @@ export type SteadyStateThermalDiagnostics = {
   freeDofs: number;
   constrainedDofs: number;
   iterations: number;
-  /** True relative residual ‖b − Ax‖/‖b‖ of the reduced CG system, recomputed after CG. */
+  /** True relative residual ‖b − Ax‖/‖b‖ of the reduced system. */
   relativeResidual: number;
   matrixNonZeros: number;
   estimatedMatrixBytes: number;
-  preconditioner: "ssor" | "jacobi" | "none";
+  /** Conjugate gradients only. */
+  preconditioner?: "ssor" | "jacobi" | "none";
+  linearSolver?: LinearSolverDiagnostics;
   appliedSurfaceHeatW: number;
   generatedHeatW: number;
   reactionHeatW: number;
@@ -81,13 +82,21 @@ export function solveSteadyStateThermal(
   const free = enumerateFreeNodes(nodeCount, constraints.values);
   const reduced = reduceCsrSystem(assembled.matrix, loads.vector, free, constraints.values);
   const preconditioner = options.preconditioner === "none" || options.preconditioner === "jacobi" ? options.preconditioner : "ssor";
-  const solved = solveConjugateGradient(reduced.matrix, reduced.rhs, {
+  const created = LinearSystem.create(reduced.matrix, undefined, {
+    linearSolver: options.linearSolver,
+    kernel: options.kernel,
     tolerance: options.tolerance ?? SPARSE_ALGEBRA_POLICY.defaultRelativeResidualTolerance,
     maxIterations: options.maxIterations,
     preconditioner,
     ssorOmega: options.ssorOmega,
     hooks: options.hooks
   });
+  if (!created.ok) return fail(created.error.code, created.error.message, { dofs: nodeCount, freeDofs: free.length, constrainedDofs: constraints.values.size });
+  const linearSystem = created.system;
+  const solved = linearSystem.solve(reduced.rhs);
+  const linearSolver = linearSystem.diagnostics();
+  const convergence = solved.ok ? linearSystem.convergence([solved], "Steady thermal") : undefined;
+  linearSystem.dispose();
   if (!solved.ok) return fail(solved.error.code, solved.error.message, {
     dofs: nodeCount,
     freeDofs: free.length,
@@ -126,13 +135,14 @@ export function solveSteadyStateThermal(
       relativeResidual: solved.relativeResidual,
       matrixNonZeros: assembled.matrix.values.length,
       estimatedMatrixBytes: estimateCsrMemoryBytes(assembled.matrix),
-      preconditioner,
+      ...(linearSolver.method === "iterative" ? { preconditioner } : {}),
+      linearSolver,
       appliedSurfaceHeatW: loads.appliedSurfaceHeatW,
       generatedHeatW: loads.generatedHeatW,
       reactionHeatW,
       energyBalanceRelativeError: Math.abs(reactionHeatW + appliedHeatW) / balanceDenominator,
       solver: "opencae-core-steady-thermal-cg",
-      ...conjugateGradientConvergenceDiagnostics([solved], "Steady thermal CG")
+      ...convergence!
     }
   };
 }

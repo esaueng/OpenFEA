@@ -6,7 +6,7 @@ import {
   type OpenFEAModelJson
 } from "@openfea/core";
 import { singleTetStaticFixture } from "@openfea/examples";
-import { linearizeTet10ModelForModal, solveModalLinearTet, solveModalSubspace, toCsrMatrix, createSparseMatrixBuilder, addSparseEntry } from "../src";
+import { solveModalLinearTet, solveModalSubspace, toCsrMatrix, createSparseMatrixBuilder, addSparseEntry } from "../src";
 import { assembleLumpedMass, prepareStructuralSystem, type PreparedStructuralSystem } from "../src/structural-system";
 import { createSlenderSquareCantileverModal } from "./helpers";
 
@@ -93,7 +93,7 @@ describe("block shift-invert modal solver", () => {
 
   test("accepts a tolerance below machine precision at the rounding floor instead of dropping every mode", () => {
     const system = diagonalSystem([4, 18, 48, 100, 300], [1, 2, 3, 1, 1]);
-    const solved = solveModalSubspace(system, 3, { tolerance: 1e-17 });
+    const solved = solveModalSubspace(system, 3, { tolerance: 1e-17, linearSolver: "iterative" });
 
     expect(solved.ok).toBe(true);
     if (!solved.ok) return;
@@ -202,6 +202,7 @@ describe("block shift-invert modal solver", () => {
   test("reports nested CG work against the enclosing modal workload", () => {
     const progress: Array<{ completed: number; total: number; iteration?: number }> = [];
     const solved = solveModalSubspace(diagonalSystem([4, 9, 16], [1, 1, 1]), 2, {
+      linearSolver: "iterative",
       maxCgIterations: 10_000,
       hooks: { onProgress: (event) => progress.push(event) }
     });
@@ -260,31 +261,38 @@ describe("block shift-invert modal solver", () => {
     expect(tet10Mass.totalMass).toBeCloseTo(tet4Mass.totalMass, 10);
   });
 
-  test("projects oversized Tet10 modal meshes to explicit corner-node Tet4 models", () => {
-    const elevated = elevateTet4MeshToTet10({
-      coordinates: modalFixture.nodes.coordinates,
-      elements: [modalFixture.elementBlocks[0].connectivity]
-    });
-    const normalized = normalizeModelJson({
-      ...modalFixture,
-      nodes: { coordinates: elevated.coordinates },
-      elementBlocks: [{ ...modalFixture.elementBlocks[0], type: "Tet10", connectivity: elevated.elements.flat() }]
-    });
-    expect(normalized.ok).toBe(true);
-    if (!normalized.ok) return;
+  test("direct solves report rising progress over one unit of work", () => {
+    const progress: Array<{ completed: number; total: number }> = [];
+    const solved = solveModalSubspace(diagonalSystem([4, 9, 16], [1, 1, 1]), 2, { hooks: { onProgress: (event) => progress.push(event) } });
 
-    const projected = linearizeTet10ModelForModal(normalized.model, 1);
-    expect(projected.projection).toEqual({
-      sourceElementOrder: "Tet10",
-      solveElementOrder: "Tet4",
-      sourceDofs: normalized.model.counts.nodes * 3,
-      solveDofs: modalFixture.nodes.coordinates.length,
-      reason: "local-modal-performance"
-    });
-    expect(projected.model.elementBlocks[0].type).toBe("Tet4");
-    expect(Array.from(projected.model.elementBlocks[0].connectivity)).toEqual(modalFixture.elementBlocks[0].connectivity);
-    expect(projected.model.surfaceFacets.every((facet) => facet.nodes.length === 3)).toBe(true);
-    expect(projected.model.counts.elements).toBe(normalized.model.counts.elements);
+    expect(solved.ok).toBe(true);
+    expect(progress.length).toBeGreaterThan(2);
+    expect(progress.every((event) => event.total === 1)).toBe(true);
+    expect(progress.map((event) => event.completed)).toEqual(progress.map((event) => event.completed).sort((a, b) => a - b));
+    expect(progress.at(-1)?.completed).toBe(1);
+  });
+
+  test("counts the modes below the highest reported one", () => {
+    const system = diagonalSystem([4, 9, 9, 9, 25, 100], [1, 1, 1, 1, 1, 1]);
+    const solved = solveModalSubspace(system, 2);
+    if (!solved.ok) throw new Error(solved.error.message);
+    // The triple eigenvalue 9 straddles the request, so the check moves up to
+    // the next gap, which the two guard vectors do not reach.
+    expect(solved.modes.map((mode) => mode.eigenvalue)).toEqual([expect.closeTo(4, 9), expect.closeTo(9, 9)]);
+    expect(solved.modeCountCheck).toBeUndefined();
+
+    const separated = solveModalSubspace(system, 4);
+    if (!separated.ok) throw new Error(separated.error.message);
+    expect(separated.modeCountCheck).toMatchObject({ counted: 4, reported: 4 });
+    expect(separated.warning).toBeUndefined();
+  });
+
+  test("matches the iterative solver on repeated and clustered frequencies", () => {
+    const system = diagonalSystem([4, 9, 9.0001, 16, 25, 36, 49, 64], [1, 1, 1, 1, 1, 1, 1, 1]);
+    const direct = solveModalSubspace(system, 4);
+    const iterative = solveModalSubspace(system, 4, { linearSolver: "iterative" });
+    if (!direct.ok || !iterative.ok) throw new Error("solve");
+    direct.modes.forEach((mode, index) => expect(mode.eigenvalue).toBeCloseTo(iterative.modes[index].eigenvalue, 6));
   });
 
   test("reports source and solved DOFs and applies the shared cap to the solved model", () => {

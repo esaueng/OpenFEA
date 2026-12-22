@@ -1,5 +1,9 @@
 import type { CoreModalMassParticipation, CoreModalSolveResult as CoreModalFeaResult, CoreSolveResult, CoreStructuralSolveResult, LoadAssemblyDiagnostics, NormalizedOpenFEAModel, OpenFEAModelJson, ValidationReport } from "@openfea/core";
 
+import type { Kernel } from "@openfea/kernel";
+import type { LinearSolverDiagnostics, LinearSolverMethod } from "./linear-system";
+import type { ModeCountCheck } from "./modal";
+
 export type CpuSolverInput = OpenFEAModelJson | NormalizedOpenFEAModel;
 
 export type SolveProgressEvent = {
@@ -22,6 +26,11 @@ export type CpuSolverOptions = {
   singularTolerance?: number;
   solverMode?: "auto" | "dense" | "sparse";
   method?: "auto" | "dense" | "sparse";
+  /** How sparse systems are solved. Defaults to "auto": direct unless the factor does not fit in memory. */
+  linearSolver?: LinearSolverMethod;
+  /** Numerical kernel to use, for example one with helper threads. Defaults to a shared single-threaded one. */
+  kernel?: Kernel;
+  /** Relative residual tolerance of the iterative solver. */
   tolerance?: number;
   maxIterations?: number;
   /** Symmetric preconditioners preserve CG's SPD requirement. Auto selects SSOR for sparse structural solves. */
@@ -89,14 +98,8 @@ export type ModalCpuDiagnostics = {
    */
   precisionLimitedModes?: Array<{ modeIndex: number; scaledResidual: number; residualFloor: number }>;
   precisionLimitWarning?: string;
-  approximationWarning?: string;
-  meshProjection?: {
-    sourceElementOrder: "Tet10";
-    solveElementOrder: "Tet4";
-    sourceDofs: number;
-    solveDofs: number;
-    reason: "local-modal-performance";
-  };
+  linearSolver?: LinearSolverDiagnostics;
+  modeCountCheck?: ModeCountCheck;
   solver: "opencae-core-block-shift-invert";
 };
 
@@ -147,6 +150,8 @@ export type CpuSolverDiagnostics = {
   trueResidualRestarts?: number;
   /** Present when the true residual stayed above tolerance; results are usable but less accurate than requested. */
   partialConvergenceWarning?: string;
+  /** How the sparse system was solved, and how accurately. Absent for dense solves. */
+  linearSolver?: LinearSolverDiagnostics;
   matrixRows?: number;
   matrixNonZeros?: number;
   preconditioner?: "none" | "jacobi" | "ssor";

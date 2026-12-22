@@ -1,5 +1,6 @@
 import { type NormalizedOpenFEAModel } from "@openfea/core";
 import { dynamicCoreResultFromSolve } from "./results";
+import { LinearSystem, nodesOfFreeDofs } from "./linear-system";
 import { boundedStructuralMaxDofs, structuralDofCount, structuralDofLimitError } from "./limits";
 import {
   assembleNodalForcesWithDiagnostics,
@@ -9,13 +10,8 @@ import {
   recoverElementResults
 } from "./solver";
 import {
-  addSparseEntry,
-  conjugateGradient,
-  conjugateGradientConvergenceDiagnostics,
-  createSparseMatrixBuilder,
   csrMatVec,
   reduceCsrRhs,
-  toCsrMatrix,
   type ConjugateGradientConvergenceSample,
   type CsrMatrix
 } from "./sparse";
@@ -99,9 +95,14 @@ export function solveDynamicMdofTet4Cpu(
   }
 
   const hooks = options.hooks;
-  const prepared = prepareStructuralSystem(model, step.boundaryConditions, step.loads, hooks);
+  const prepared = prepareStructuralSystem(model, step.boundaryConditions, step.loads, hooks, "Dynamic", undefined, options.kernel);
   if (!prepared.ok) return prepared;
-  return solveDynamicPreparedSystem(model, prepared.system, settings, options);
+  const effectiveSystems = new EffectiveSystems(prepared.system, options);
+  try {
+    return solveDynamicPreparedSystem(model, prepared.system, settings, options, effectiveSystems);
+  } finally {
+    effectiveSystems.dispose();
+  }
 }
 
 /** Batch dynamic cases share K/M and supports while every case starts from rest. */
@@ -132,27 +133,32 @@ export function solveDynamicLinearTetLoadCases(
   if (dynamicSteps.some(({ step }) => !sameDynamicStepSettings(step, firstStep))) {
     return { ok: false, error: { code: "case-solver-settings-mismatch", message: "Dynamic load cases must share identical time integration and damping settings." } };
   }
-  const prepared = prepareStructuralSystem(model, firstStep.boundaryConditions, firstStep.loads, options.hooks);
+  const prepared = prepareStructuralSystem(model, firstStep.boundaryConditions, firstStep.loads, options.hooks, "Dynamic", undefined, options.kernel);
   if (!prepared.ok) return prepared;
   const sharedSettings = dynamicSettings(model, { ...options, stepIndex: cases[0]!.stepIndex });
   const sharedDamping = resolveRayleighDamping(prepared.system, sharedSettings, options);
   const solvedCases: DynamicLoadCaseSolve[] = [];
-  for (const { loadCase, step } of dynamicSteps) {
-    const loadAssembly = assembleNodalForcesWithDiagnostics(model, step.loads);
-    if (!loadAssembly.ok) return { ok: false, error: loadAssembly.error, caseId: loadCase.id };
-    const fullLoad = loadAssembly.forces;
-    const system: PreparedStructuralSystem = {
-      ...prepared.system,
-      fullLoad,
-      load: reduceCsrRhs(prepared.system.fullStiffness, fullLoad, prepared.system.free, prepared.system.constraints),
-      loadAssembly: hasAdvancedLoadPrimitives(model, step.loads) ? loadAssembly.diagnostics : undefined
-    };
-    const settings = dynamicSettings(model, { ...options, stepIndex: loadCase.stepIndex });
-    const solved = solveDynamicPreparedSystem(model, system, settings, { ...options, stepIndex: loadCase.stepIndex }, sharedDamping);
-    if (!solved.ok) return { ...solved, caseId: loadCase.id };
-    const entry = { id: loadCase.id, result: solved.result, diagnostics: solved.diagnostics };
-    onCaseComplete?.(entry);
-    if (retainCompletedCases) solvedCases.push(entry);
+  const effectiveSystems = new EffectiveSystems(prepared.system, options);
+  try {
+    for (const { loadCase, step } of dynamicSteps) {
+      const loadAssembly = assembleNodalForcesWithDiagnostics(model, step.loads);
+      if (!loadAssembly.ok) return { ok: false, error: loadAssembly.error, caseId: loadCase.id };
+      const fullLoad = loadAssembly.forces;
+      const system: PreparedStructuralSystem = {
+        ...prepared.system,
+        fullLoad,
+        load: reduceCsrRhs(prepared.system.fullStiffness, fullLoad, prepared.system.free, prepared.system.constraints),
+        loadAssembly: hasAdvancedLoadPrimitives(model, step.loads) ? loadAssembly.diagnostics : undefined
+      };
+      const settings = dynamicSettings(model, { ...options, stepIndex: loadCase.stepIndex });
+      const solved = solveDynamicPreparedSystem(model, system, settings, { ...options, stepIndex: loadCase.stepIndex }, effectiveSystems, sharedDamping);
+      if (!solved.ok) return { ...solved, caseId: loadCase.id };
+      const entry = { id: loadCase.id, result: solved.result, diagnostics: solved.diagnostics };
+      onCaseComplete?.(entry);
+      if (retainCompletedCases) solvedCases.push(entry);
+    }
+  } finally {
+    effectiveSystems.dispose();
   }
   return { ok: true, cases: solvedCases };
 }
@@ -162,6 +168,7 @@ function solveDynamicPreparedSystem(
   system: PreparedStructuralSystem,
   settings: DynamicSettings,
   options: DynamicTet4CpuOptions,
+  effectiveSystems: EffectiveSystems,
   sharedDamping?: RayleighResolution
 ): DynamicTet4CpuSolveResult {
   if (settings.endTime <= settings.startTime) return failure("invalid-time-range", "Dynamic solve endTime must be greater than startTime.");
@@ -201,23 +208,15 @@ function solveDynamicPreparedSystem(
   if (initialFrameError) return { ok: false, error: initialFrameError };
 
   const maxSteps = Math.ceil((settings.endTime - settings.startTime) / settings.timeStep) + 2;
-  let effectiveCache: { dt: number; matrix: CsrMatrix } | undefined;
   for (let stepIndex = 0; stepIndex < maxSteps && timeIsBeforeTarget(time, settings.endTime); stepIndex += 1) {
     if (hooks?.shouldCancel?.()) {
       return failure("cancelled", "Solve cancelled.");
     }
     const nextTime = Math.min(time + settings.timeStep, settings.endTime);
     const dt = nextTime - time;
-    if (!effectiveCache || !timeValuesMatch(effectiveCache.dt, dt)) {
-      // The effective Newmark matrix only depends on dt, so it is factor-free reusable across steps.
-      const a0 = 1 / (0.25 * dt * dt);
-      const a1 = 0.5 / (0.25 * dt);
-      effectiveCache = {
-        dt,
-        matrix: effectiveMatrix(system.stiffness, system.mass, a0 + a1 * rayleighAlpha, 1 + a1 * rayleighBeta)
-      };
-    }
-    const next = newmarkStep(system, effectiveCache.matrix, u, v, a, loadScaleAt(nextTime, settings), dt, rayleighAlpha, rayleighBeta, options);
+    const effective = effectiveSystems.forTimeStep(dt, rayleighAlpha, rayleighBeta);
+    if (!effective.ok) return effective;
+    const next = newmarkStep(system, effective.system, u, v, a, loadScaleAt(nextTime, settings), dt, rayleighAlpha, rayleighBeta);
     if (!next.ok) return { ok: false, error: next.error };
     cgConvergence.push(next.convergence);
     u.set(next.u);
@@ -254,7 +253,8 @@ function solveDynamicPreparedSystem(
     maxDisplacement: peakDisplacement,
     maxVonMisesStress: Math.max(...frames.map((frame) => maxAbs((frame.vonMisesPeak ?? frame.vonMises).values)), 0),
     solverMode: "sparse",
-    ...conjugateGradientConvergenceDiagnostics(cgConvergence, "Dynamic Newmark CG"),
+    ...effectiveSystems.current?.convergence(cgConvergence, "Dynamic Newmark"),
+    ...(effectiveSystems.current ? { linearSolver: effectiveSystems.current.diagnostics() } : {}),
     ...(system.loadAssembly ? { loadAssembly: system.loadAssembly } : {}),
     ...(system.connections ? { connections: system.connections } : {}),
     frameCount: frames.length,
@@ -399,6 +399,8 @@ function resolveRayleighDamping(
 
   const modal = solveModalSubspace(system, 1, {
     maxCgIterations: options.maxIterations,
+    linearSolver: options.linearSolver,
+    kernel: options.kernel,
     hooks: options.hooks,
     frequencyEstimateSeed: system.load,
     frequencyEstimateIterations: 4
@@ -446,15 +448,14 @@ function averageMass(mass: Float64Array): number {
 
 function newmarkStep(
   system: ReducedSystem,
-  effective: CsrMatrix,
+  effective: LinearSystem,
   u: Float64Array,
   v: Float64Array,
   a: Float64Array,
   loadScale: number,
   dt: number,
   rayleighAlpha: number,
-  rayleighBeta: number,
-  options: DynamicTet4CpuOptions
+  rayleighBeta: number
 ): {
   ok: true;
   u: Float64Array;
@@ -486,18 +487,9 @@ function newmarkStep(
   for (let i = 0; i < rhs.length; i += 1) {
     rhs[i] = loadScale * system.load[i] + historyMass[i] + dampingHistory[i];
   }
-  const solve = conjugateGradient(effective, rhs, {
-    tolerance: options.tolerance ?? SPARSE_ALGEBRA_POLICY.defaultRelativeResidualTolerance,
-    maxIterations: options.maxIterations,
-    preconditioner: options.preconditioner === "none" || options.preconditioner === "jacobi" || options.preconditioner === "ssor"
-      ? options.preconditioner
-      : "jacobi",
-    ssorOmega: options.ssorOmega,
-    hooks: options.hooks,
-    // The previous displacement is an excellent predictor for the next one, so CG
-    // typically converges in a small fraction of the cold-start iteration count.
-    initialGuess: u
-  });
+  // The previous displacement is an excellent predictor for the next one, so CG
+  // typically converges in a small fraction of the cold-start iteration count.
+  const solve = effective.solve(rhs, { initialGuess: u });
   if (!solve.ok) return { ok: false, error: solve.error };
   const nextU = solve.solution;
   const nextA = new Float64Array(u.length);
@@ -540,19 +532,54 @@ function initialAcceleration(
   return acceleration;
 }
 
+/**
+ * The Newmark matrix (1 + a1·β)K + (a0 + a1·α)M, prepared once per step length.
+ * Load cases share it; a shorter final step replaces it.
+ */
+class EffectiveSystems {
+  current?: LinearSystem;
+  private key?: { dt: number; alpha: number; beta: number };
+
+  constructor(private readonly system: ReducedSystem, private readonly options: DynamicTet4CpuOptions) {}
+
+  forTimeStep(dt: number, alpha: number, beta: number): { ok: true; system: LinearSystem } | { ok: false; error: CpuSolverError } {
+    const { key, options, system } = this;
+    if (this.current && key && timeValuesMatch(key.dt, dt) && key.alpha === alpha && key.beta === beta) {
+      return { ok: true, system: this.current };
+    }
+    this.dispose();
+    const a0 = 1 / (0.25 * dt * dt);
+    const a1 = 0.5 / (0.25 * dt);
+    const matrix = effectiveMatrix(system.stiffness, system.mass, a0 + a1 * alpha, 1 + a1 * beta);
+    const created = LinearSystem.create(matrix, nodesOfFreeDofs(system.free), {
+      linearSolver: options.linearSolver,
+      kernel: options.kernel,
+      tolerance: options.tolerance ?? SPARSE_ALGEBRA_POLICY.defaultRelativeResidualTolerance,
+      maxIterations: options.maxIterations,
+      preconditioner: options.preconditioner === "none" || options.preconditioner === "ssor" ? options.preconditioner : "jacobi",
+      ssorOmega: options.ssorOmega,
+      hooks: options.hooks
+    });
+    if (!created.ok) return created;
+    this.current = created.system;
+    this.key = { dt, alpha, beta };
+    return created;
+  }
+
+  dispose(): void {
+    this.current?.dispose();
+    this.current = undefined;
+  }
+}
+
 function effectiveMatrix(stiffness: CsrMatrix, mass: Float64Array, massScale: number, stiffnessScale: number): CsrMatrix {
-  const builder = createSparseMatrixBuilder(
-    stiffness.rowCount,
-    stiffness.colCount,
-    stiffness.values.length + mass.length
-  );
+  const values = stiffness.values.map((value) => value * stiffnessScale);
   for (let row = 0; row < stiffness.rowCount; row += 1) {
     for (let entry = stiffness.rowPtr[row]; entry < stiffness.rowPtr[row + 1]; entry += 1) {
-      addSparseEntry(builder, row, stiffness.colInd[entry], stiffness.values[entry] * stiffnessScale);
+      if (stiffness.colInd[entry] === row) values[entry] += mass[row] * massScale;
     }
-    addSparseEntry(builder, row, row, mass[row] * massScale);
   }
-  return toCsrMatrix(builder);
+  return { ...stiffness, values };
 }
 
 function dampingProduct(system: ReducedSystem, vector: Float64Array, alpha: number, beta: number): Float64Array {

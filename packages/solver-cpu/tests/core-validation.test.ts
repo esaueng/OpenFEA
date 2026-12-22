@@ -572,15 +572,15 @@ describe("Core validation suite static benchmarks", () => {
 });
 
 describe("Core validation suite sparse solver", () => {
-  test("dense and sparse match on a constrained small mesh", () => {
+  test.each(["direct", "iterative"] as const)("dense and %s sparse match on a constrained small mesh", (linearSolver) => {
     const dense = solveStaticLinearTet(singleTetStaticFixture, { method: "dense" });
-    const sparse = solveStaticLinearTet(singleTetStaticFixture, { method: "sparse", tolerance: 1e-12 });
+    const sparse = solveStaticLinearTet(singleTetStaticFixture, { method: "sparse", linearSolver, tolerance: 1e-12 });
 
     expect(dense.ok).toBe(true);
     expect(sparse.ok).toBe(true);
     if (!dense.ok || !sparse.ok) return;
     expect(sparse.diagnostics.converged).toBe(true);
-    expect(sparse.diagnostics.iterations).toBeGreaterThan(0);
+    if (linearSolver === "iterative") expect(sparse.diagnostics.iterations).toBeGreaterThan(0);
     for (let index = 0; index < dense.result.displacement.length; index += 1) {
       expect(sparse.result.displacement[index]).toBeCloseTo(dense.result.displacement[index], 8);
     }

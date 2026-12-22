@@ -5,6 +5,7 @@ import {
   type LoadAssemblyDiagnostics,
   type NormalizedOpenFEAModel
 } from "@openfea/core";
+import type { Kernel } from "@openfea/kernel";
 import { computeTet4Geometry } from "./geometry";
 import {
   computeTet10Volume,
@@ -50,9 +51,10 @@ export function prepareStructuralSystem(
   loadNames: string[] = [],
   hooks?: SolverHooks,
   analysisLabel: "Dynamic" | "Modal" = "Dynamic",
-  massFloor = analysisLabel === "Dynamic" ? 1e-12 : 0
+  massFloor = analysisLabel === "Dynamic" ? 1e-12 : 0,
+  kernel?: Kernel
 ): { ok: true; system: PreparedStructuralSystem } | { ok: false; error: CpuSolverError } {
-  const stiffness = assembleSparseStiffness(model, hooks, boundaryConditionNames);
+  const stiffness = assembleSparseStiffness(model, hooks, boundaryConditionNames, kernel);
   if (!stiffness.ok) return stiffness;
   const constraints = collectConstraints(model, boundaryConditionNames);
   if (!constraints.ok) return constraints;

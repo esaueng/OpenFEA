@@ -158,13 +158,16 @@ describe("static solve convergence diagnostics", () => {
     // 40:1 slender Tet4 cantilever: SSOR-CG's recursive residual reaches the
     // default tolerance while ‖Ku − f‖/‖f‖ stays above it (docs/validation/solve-ladder.md finding 3).
     const model = createStructuredCantileverModel({ length: 40, width: 1, height: 1, force: 100, xDivisions: 40, yDivisions: 1, zDivisions: 1 });
-    const result = solveStaticLinearTet(model, { method: "sparse" });
+    const result = solveStaticLinearTet(model, { method: "sparse", linearSolver: "iterative" });
 
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     const diagnostics = result.diagnostics;
     const tolerance = SPARSE_ALGEBRA_POLICY.defaultRelativeResidualTolerance;
-    expect(diagnostics.recursiveRelativeResidual).toBeLessThanOrEqual(tolerance);
+    // A restart happens only when the recursive residual meets tolerance and the
+    // true one does not. The restarted cycle may end at its iteration limit, so
+    // the recursive value reported last depends on rounding.
+    expect(diagnostics.trueResidualRestarts).toBeGreaterThanOrEqual(1);
     expect(diagnostics.trueRelativeResidual).toBeGreaterThan(tolerance);
     // No prescribed displacements, so the full-model and reduced-system true residuals agree.
     expect(diagnostics.relativeResidual).toBeCloseTo(diagnostics.trueRelativeResidual ?? Number.NaN, 15);
@@ -173,6 +176,18 @@ describe("static solve convergence diagnostics", () => {
     // The warning travels with the solver diagnostics in the Core result, where reports read it.
     const coreDiagnostics = result.result.coreResult?.diagnostics as Array<{ partialConvergenceWarning?: string }>;
     expect(coreDiagnostics.some((entry) => entry.partialConvergenceWarning === diagnostics.partialConvergenceWarning)).toBe(true);
+  });
+
+  test("solves the same slender cantilever to rounding level with the direct solver", () => {
+    const model = createStructuredCantileverModel({ length: 40, width: 1, height: 1, force: 100, xDivisions: 40, yDivisions: 1, zDivisions: 1 });
+    const result = solveStaticLinearTet(model, { method: "sparse" });
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.diagnostics.linearSolver?.method).toBe("direct");
+    expect(result.diagnostics.linearSolver?.backwardError).toBeLessThan(1e-15);
+    expect(result.diagnostics.converged).toBe(true);
+    expect(result.diagnostics.partialConvergenceWarning).toBeUndefined();
   });
 
   test("keeps well-conditioned static solves converged without a warning", () => {
