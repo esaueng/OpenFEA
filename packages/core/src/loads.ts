@@ -1,6 +1,7 @@
 import type {
   BodyForceDensityLoadJson,
   BodyGravityLoadJson,
+  ElementType,
   EquivalentBoltPreloadLoadJson,
   LoadJson,
   NormalizedOpenFEAModel,
@@ -13,14 +14,13 @@ import type {
   SurfaceTractionLoadJson,
   SurfaceSetJson
 } from "./model-json";
+import { integrateFacet, type FacetIntegration } from "./facet-integration";
 import {
   connectedComponents,
   elementNodeCount,
   extractBoundarySurfaceFacets,
-  TET10_HRZ_EDGE_MASS_FRACTION,
-  TET10_HRZ_VERTEX_MASS_FRACTION,
   tet4Volume,
-  tet10Volume
+  tet10ShapeVolumes
 } from "./mesh";
 import {
   centroidSeparationTolerance,
@@ -38,6 +38,11 @@ type LoadSurfaceFacet = Omit<SurfaceFacetJson, "nodes"> & {
 type LoadSurfaceSet = Omit<SurfaceSetJson, "facets"> & {
   facets: ArrayLike<number> & Iterable<number>;
 };
+
+type SelectedFacet = { facet: LoadSurfaceFacet; integral: FacetIntegration };
+
+/** Nodes whose share of the selected area is rounding noise take no part in a remote wrench. */
+const MIN_NODE_AREA_FRACTION = 1e-12;
 
 export type LoadAssemblyError = {
   code: string;
@@ -60,7 +65,7 @@ export type LoadAssemblyPerLoadDiagnostics = {
   totalAppliedMoment?: [number, number, number];
   forceBalanceError?: number;
   momentBalanceError?: number;
-  distribution?: "consistent_surface" | "hrz_volume" | "area_weighted_minimum_norm" | "bonded_linear_preload";
+  distribution?: "consistent_surface" | "consistent_volume" | "area_weighted_minimum_norm" | "bonded_linear_preload";
   approximation?: string;
 };
 
@@ -146,7 +151,7 @@ export function assembleNodalLoadVectorWithDiagnostics(
       const assembled = assembleBodyForceDensity(model, vector, load, loadTotal, diagnostics);
       loadDiagnostics.volume = assembled.volume;
       loadDiagnostics.loadCentroid = assembled.centroid;
-      loadDiagnostics.distribution = "hrz_volume";
+      loadDiagnostics.distribution = "consistent_volume";
     } else if (load.type === "remoteForce") {
       const assembled = assembleRemoteForce(model, vector, load, loadTotal, diagnostics);
       loadDiagnostics.surfaceArea = assembled.area;
@@ -230,12 +235,7 @@ function assembleSurfaceForce(
     return selection.area;
   }
 
-  for (const facet of selection.facets) {
-    const area = facetArea(model, facet);
-    if (area <= 0) continue;
-    const facetForce = scaleVector(load.totalForce, area / selection.area);
-    distributeToFacet(vector, facet, facetForce, loadTotal);
-  }
+  for (const selected of selection.facets) distributeTraction(vector, selected, load.totalForce, loadTotal, selection.area);
   return selection.area;
 }
 
@@ -257,9 +257,12 @@ function assemblePressure(
     return selection.area;
   }
 
-  for (const facet of selection.facets) {
-    const geometry = facetGeometry(model, facet);
-    if (geometry.area <= 0) {
+  const explicit = load.direction;
+  const direction = explicit ? normalizeVector(explicit) : undefined;
+  const elementNodesAt = elementNodesLookup(model);
+  for (const selected of selection.facets) {
+    const { facet, integral } = selected;
+    if (integral.area <= 0) {
       diagnostics.errors.push({
         code: "zero-surface-facet-area",
         loadName: load.name,
@@ -267,9 +270,7 @@ function assemblePressure(
       });
       continue;
     }
-    const explicit = load.direction;
-    const direction = explicit ? normalizeVector(explicit) : geometry.normal;
-    if (!direction) {
+    if (explicit ? !direction : !(vectorMagnitude(integral.areaVector) > 0)) {
       diagnostics.errors.push({
         code: explicit ? "zero-pressure-direction" : "degenerate-facet-normal",
         loadName: load.name,
@@ -279,8 +280,20 @@ function assemblePressure(
       });
       continue;
     }
-    const facetForce = scaleVector(direction, load.pressure * geometry.area);
-    distributeToFacet(vector, facet, facetForce, loadTotal);
+    if (direction) {
+      distributeTraction(vector, selected, scaleVector(direction, load.pressure), loadTotal);
+      continue;
+    }
+    // Positive pressure pushes against the outward normal.
+    const scale = -load.pressure * outwardWindingSign(model, selected, elementNodesAt(facet.element));
+    for (let local = 0; local < facet.nodes.length; local += 1) {
+      addToNode(vector, facet.nodes[local], scaleVector([
+        integral.shapeAreaVectors[local * 3],
+        integral.shapeAreaVectors[local * 3 + 1],
+        integral.shapeAreaVectors[local * 3 + 2]
+      ], scale));
+    }
+    addVector(loadTotal, scaleVector(integral.areaVector, scale));
   }
   return selection.area;
 }
@@ -302,17 +315,16 @@ function assembleSurfaceTraction(
     });
     return selection.area;
   }
-  for (const facet of selection.facets) {
-    const area = facetArea(model, facet);
-    if (!(area > 0)) {
+  for (const selected of selection.facets) {
+    if (!(selected.integral.area > 0)) {
       diagnostics.errors.push({
         code: "zero-surface-facet-area",
         loadName: load.name,
-        message: `Load ${load.name} references zero area surface facet ${facet.id}.`
+        message: `Load ${load.name} references zero area surface facet ${selected.facet.id}.`
       });
       continue;
     }
-    distributeToFacet(vector, facet, scaleVector(load.traction, area), loadTotal);
+    distributeTraction(vector, selected, load.traction, loadTotal);
   }
   return selection.area;
 }
@@ -341,9 +353,7 @@ function assembleBodyGravity(
     const nodesPerElement = elementNodeCount(block.type);
     for (let offset = 0; offset + nodesPerElement <= block.connectivity.length; offset += nodesPerElement) {
       const nodes = block.connectivity.slice(offset, offset + nodesPerElement);
-      const volume = block.type === "Tet10"
-        ? tet10Volume(model.nodes.coordinates, nodes)
-        : tet4Volume(model.nodes.coordinates, nodes);
+      const { volume, nodeVolumes } = elementNodeVolumes(model, block.type, nodes);
       if (!Number.isFinite(volume) || volume <= 0) {
         diagnostics.errors.push({
           code: "non-positive-element-volume",
@@ -352,18 +362,8 @@ function assembleBodyGravity(
         });
         continue;
       }
-      const mass = material.density * volume;
-      const elementForce = scaleVector(load.acceleration, mass);
-      // Tet10 uses the same HRZ lumped-mass fractions as the inertial mass
-      // path so gravity and dynamics agree on nodal mass distribution.
-      const fractions = block.type === "Tet10"
-        ? nodes.map((_node, localNode) => localNode < 4 ? TET10_HRZ_VERTEX_MASS_FRACTION : TET10_HRZ_EDGE_MASS_FRACTION)
-        : new Array<number>(nodes.length).fill(1 / nodes.length);
-      massTotal += mass;
-      for (let localNode = 0; localNode < nodes.length; localNode += 1) {
-        addToNode(vector, nodes[localNode], scaleVector(elementForce, fractions[localNode]!));
-      }
-      addVector(loadTotal, elementForce);
+      massTotal += material.density * volume;
+      distributeBodyForce(vector, nodes, nodeVolumes, scaleVector(load.acceleration, material.density), loadTotal);
     }
   }
 
@@ -404,9 +404,7 @@ function assembleBodyForceDensity(
     for (let offset = 0; offset + nodesPerElement <= block.connectivity.length; offset += nodesPerElement, globalElement += 1) {
       if (!selected.has(globalElement)) continue;
       const nodes = block.connectivity.slice(offset, offset + nodesPerElement);
-      const volume = block.type === "Tet10"
-        ? tet10Volume(model.nodes.coordinates, nodes)
-        : tet4Volume(model.nodes.coordinates, nodes);
+      const { volume, nodeVolumes } = elementNodeVolumes(model, block.type, nodes);
       if (!Number.isFinite(volume) || volume <= 0) {
         diagnostics.errors.push({
           code: "non-positive-element-volume",
@@ -415,19 +413,9 @@ function assembleBodyForceDensity(
         });
         continue;
       }
-      const elementForce = scaleVector(load.forceDensity, volume);
+      distributeBodyForce(vector, nodes, nodeVolumes, load.forceDensity, loadTotal);
       for (let localNode = 0; localNode < nodes.length; localNode += 1) {
-        const fraction = block.type === "Tet10"
-          ? localNode < 4 ? TET10_HRZ_VERTEX_MASS_FRACTION : TET10_HRZ_EDGE_MASS_FRACTION
-          : 1 / 4;
-        addToNode(vector, nodes[localNode], scaleVector(elementForce, fraction));
-      }
-      addVector(loadTotal, elementForce);
-      const centroid = centroidForNodes(model, Array.from(nodes).slice(0, 4));
-      if (centroid) {
-        weightedCentroid[0] += centroid[0] * volume;
-        weightedCentroid[1] += centroid[1] * volume;
-        weightedCentroid[2] += centroid[2] * volume;
+        addVector(weightedCentroid, scaleVector(nodePoint(model, nodes[localNode]), nodeVolumes[localNode]));
       }
       volumeTotal += volume;
     }
@@ -438,6 +426,34 @@ function assembleBodyForceDensity(
       centroid: [weightedCentroid[0] / volumeTotal, weightedCentroid[1] / volumeTotal, weightedCentroid[2] / volumeTotal] as [number, number, number]
     } : {})
   };
+}
+
+/** Element volume and the integral of each shape function over it. */
+function elementNodeVolumes(
+  model: LoadAssemblyModel,
+  type: ElementType,
+  nodes: ArrayLike<number>
+): { volume: number; nodeVolumes: Float64Array } {
+  if (type === "Tet4") {
+    const volume = tet4Volume(model.nodes.coordinates, nodes);
+    return { volume, nodeVolumes: new Float64Array(4).fill(volume / 4) };
+  }
+  const nodeVolumes = tet10ShapeVolumes(model.nodes.coordinates, nodes);
+  return { volume: nodeVolumes.reduce((sum, value) => sum + value, 0), nodeVolumes };
+}
+
+function distributeBodyForce(
+  vector: Float64Array,
+  nodes: ArrayLike<number>,
+  nodeVolumes: Float64Array,
+  forceDensity: [number, number, number],
+  loadTotal: [number, number, number]
+): void {
+  for (let localNode = 0; localNode < nodes.length; localNode += 1) {
+    const nodalForce = scaleVector(forceDensity, nodeVolumes[localNode]);
+    addToNode(vector, nodes[localNode], nodalForce);
+    addVector(loadTotal, nodalForce);
+  }
 }
 
 function assembleRemoteForce(
@@ -465,8 +481,8 @@ function assembleRemoteForce(
     });
     return { area: geometry.area, centroid: geometry.centroid };
   }
-  const nodeWeights = consistentSurfaceNodeWeights(model, selection.facets);
-  const active = [...nodeWeights].filter((entry) => entry[1] > 0);
+  const nodeWeights = consistentSurfaceNodeWeights(selection.facets);
+  const active = [...nodeWeights].filter((entry) => entry[1] > MIN_NODE_AREA_FRACTION * geometry.area);
   if (active.length < 3) {
     diagnostics.errors.push({
       code: "degenerate-remote-selection",
@@ -644,7 +660,7 @@ function resolveSurfaceSelection(
   surfaceSetName: string,
   loadName: string,
   diagnostics: LoadAssemblyDiagnostics
-): { surfaceSet: LoadSurfaceSet; facets: LoadSurfaceFacet[]; area: number } | undefined {
+): { facets: SelectedFacet[]; area: number } | undefined {
   const surfaceSet = model.surfaceSets?.find((set) => set.name === surfaceSetName) as LoadSurfaceSet | undefined;
   if (!surfaceSet) {
     diagnostics.errors.push({
@@ -657,7 +673,7 @@ function resolveSurfaceSelection(
 
   const surfaceFacets = (model.surfaceFacets ?? extractBoundarySurfaceFacets(model as OpenFEAModelJson)) as LoadSurfaceFacet[];
   const facetById = new Map(surfaceFacets.map((facet) => [facet.id, facet]));
-  const facets: LoadSurfaceFacet[] = [];
+  const facets: SelectedFacet[] = [];
   let area = 0;
 
   for (const facetId of surfaceSet.facets) {
@@ -670,33 +686,27 @@ function resolveSurfaceSelection(
       });
       continue;
     }
-    facets.push(facet);
-    area += facetArea(model, facet);
+    const integral = facetIntegral(model, facet);
+    facets.push({ facet, integral });
+    area += integral.area;
   }
 
-  return { surfaceSet, facets, area };
+  return { facets, area };
 }
 
 function surfaceSelectionGeometry(
   model: LoadAssemblyModel,
-  facets: LoadSurfaceFacet[]
+  facets: SelectedFacet[]
 ): { area: number; centroid?: [number, number, number]; normal?: [number, number, number]; characteristicLength: number } {
   let area = 0;
   const centroidAccumulator: [number, number, number] = [0, 0, 0];
   const normalAccumulator: [number, number, number] = [0, 0, 0];
   const nodes = new Set<number>();
-  for (const facet of facets) {
-    const facetGeometryResult = facetGeometry(model, facet);
-    if (!(facetGeometryResult.area > 0)) continue;
-    const center = facet.center ?? centroidForNodes(model, Array.from(facet.nodes).slice(0, 3));
-    if (!center) continue;
-    area += facetGeometryResult.area;
-    centroidAccumulator[0] += center[0] * facetGeometryResult.area;
-    centroidAccumulator[1] += center[1] * facetGeometryResult.area;
-    centroidAccumulator[2] += center[2] * facetGeometryResult.area;
-    normalAccumulator[0] += facetGeometryResult.normal[0] * facetGeometryResult.area;
-    normalAccumulator[1] += facetGeometryResult.normal[1] * facetGeometryResult.area;
-    normalAccumulator[2] += facetGeometryResult.normal[2] * facetGeometryResult.area;
+  for (const { facet, integral } of facets) {
+    if (!(integral.area > 0)) continue;
+    area += integral.area;
+    addVector(centroidAccumulator, scaleVector(integral.centroid, integral.area));
+    addVector(normalAccumulator, facet.normal ? scaleVector(facet.normal, integral.area) : integral.areaVector);
     for (const node of facet.nodes) nodes.add(node);
   }
   if (!(area > 0)) return { area, characteristicLength: 0 };
@@ -713,21 +723,14 @@ function surfaceSelectionGeometry(
   return { area, centroid, ...(normal ? { normal } : {}), characteristicLength };
 }
 
-/** Tributary areas matching the uniform Tri3/Tri6 consistent surface vector. */
-function consistentSurfaceNodeWeights(model: LoadAssemblyModel, facets: LoadSurfaceFacet[]): Map<number, number> {
+/** Integral of each node's shape function over the selected facets. */
+function consistentSurfaceNodeWeights(facets: SelectedFacet[]): Map<number, number> {
   const weights = new Map<number, number>();
-  for (const facet of facets) {
-    const area = facetArea(model, facet);
-    if (!(area > 0)) continue;
-    if (facet.nodes.length === 6) {
-      for (let local = 3; local < 6; local += 1) {
-        const node = facet.nodes[local];
-        weights.set(node, (weights.get(node) ?? 0) + area / 3);
-      }
-      continue;
+  for (const { facet, integral } of facets) {
+    for (let local = 0; local < facet.nodes.length; local += 1) {
+      const node = facet.nodes[local];
+      weights.set(node, (weights.get(node) ?? 0) + integral.shapeAreas[local]);
     }
-    const weight = area / facet.nodes.length;
-    for (const node of facet.nodes) weights.set(node, (weights.get(node) ?? 0) + weight);
   }
   return weights;
 }
@@ -735,12 +738,12 @@ function consistentSurfaceNodeWeights(model: LoadAssemblyModel, facets: LoadSurf
 function distributeTotalSurfaceForce(
   model: LoadAssemblyModel,
   vector: Float64Array,
-  facets: LoadSurfaceFacet[],
+  facets: SelectedFacet[],
   totalForce: [number, number, number],
   loadTotal: [number, number, number],
   appliedMoment: [number, number, number]
 ): void {
-  const weights = consistentSurfaceNodeWeights(model, facets);
+  const weights = consistentSurfaceNodeWeights(facets);
   let area = 0;
   for (const weight of weights.values()) area += weight;
   if (!(area > 0)) return;
@@ -803,66 +806,72 @@ function solveRankChecked6x6(matrix: Float64Array, rightHandSide: Float64Array):
   return [...solution].every(Number.isFinite) ? solution : null;
 }
 
-function distributeToFacet(
+/** Adds `force` per `referenceArea` of facet through the facet's shape functions. */
+function distributeTraction(
   vector: Float64Array,
-  facet: LoadSurfaceFacet,
-  facetForce: [number, number, number],
-  loadTotal: [number, number, number]
+  { facet, integral }: SelectedFacet,
+  force: [number, number, number],
+  loadTotal: [number, number, number],
+  referenceArea = 1
 ): void {
-  if (facet.nodes.length === 6) {
-    // Consistent load vector for a quadratic (Tri6) face under uniform traction:
-    // corner nodes receive zero, midside nodes receive one third each.
-    const midsideForce = scaleVector(facetForce, 1 / 3);
-    for (let local = 3; local < 6; local += 1) {
-      addToNode(vector, facet.nodes[local], midsideForce);
-    }
-    addVector(loadTotal, facetForce);
-    return;
+  for (let local = 0; local < facet.nodes.length; local += 1) {
+    addToNode(vector, facet.nodes[local], scaleVector(force, integral.shapeAreas[local] / referenceArea));
   }
-  const nodalForce = scaleVector(facetForce, 1 / facet.nodes.length);
-  for (const node of facet.nodes) {
-    addToNode(vector, node, nodalForce);
-  }
-  addVector(loadTotal, facetForce);
+  addVector(loadTotal, scaleVector(force, integral.area / referenceArea));
 }
 
-function facetArea(model: LoadAssemblyModel, facet: LoadSurfaceFacet): number {
-  return facet.area ?? facetGeometry(model, facet).area;
+/** Integrals over the facet as meshed. A facet stored without area, or one that is no triangle, carries no load. */
+function facetIntegral(model: LoadAssemblyModel, facet: LoadSurfaceFacet): FacetIntegration {
+  const isTriangle = facet.nodes.length === 3 || facet.nodes.length === 6;
+  if (!isTriangle || (facet.area !== undefined && !(facet.area > 0))) {
+    return {
+      area: 0,
+      areaVector: [0, 0, 0],
+      centroid: centroidForNodes(model, Array.from(facet.nodes)) ?? [0, 0, 0],
+      shapeAreas: new Float64Array(facet.nodes.length),
+      shapeAreaVectors: new Float64Array(facet.nodes.length * 3)
+    };
+  }
+  return integrateFacet(model.nodes.coordinates, facet.nodes);
 }
 
-function facetGeometry(
+/**
+ * +1 when the facet's node winding points out of the material, −1 when it
+ * points in. Mesh generators orient surface triangles by the CAD face, which
+ * can face into the solid, so the owning element decides; the stored normal
+ * counts only for a facet that is not on its element.
+ */
+function outwardWindingSign(
   model: LoadAssemblyModel,
-  facet: LoadSurfaceFacet
-): { area: number; normal: [number, number, number] } {
-  const normal = facet.normal;
-  const area = facet.area;
-  if (area !== undefined && normal !== undefined) {
-    return { area, normal };
-  }
+  { facet, integral }: SelectedFacet,
+  elementNodes: ArrayLike<number> | undefined
+): 1 | -1 {
+  const elementCorners = Array.from(elementNodes ?? []).slice(0, 4);
+  const facetCorners = Array.from(facet.nodes).slice(0, 3);
+  const elementCentroid = centroidForNodes(model, elementCorners);
+  const facetCentroid = centroidForNodes(model, facetCorners);
+  const onElement = facetCorners.every((node) => elementCorners.includes(node));
+  const outward = elementCentroid && facetCentroid && onElement
+    ? subtractVector(facetCentroid, elementCentroid)
+    : facet.normal ?? integral.areaVector;
+  return dotVector(outward, integral.areaVector) < 0 ? -1 : 1;
+}
 
-  const coordinates = model.nodes.coordinates;
-  const ax = coordinateAt(coordinates, facet.nodes[0], 0);
-  const ay = coordinateAt(coordinates, facet.nodes[0], 1);
-  const az = coordinateAt(coordinates, facet.nodes[0], 2);
-  const bx = coordinateAt(coordinates, facet.nodes[1], 0);
-  const by = coordinateAt(coordinates, facet.nodes[1], 1);
-  const bz = coordinateAt(coordinates, facet.nodes[1], 2);
-  const cx = coordinateAt(coordinates, facet.nodes[2], 0);
-  const cy = coordinateAt(coordinates, facet.nodes[2], 1);
-  const cz = coordinateAt(coordinates, facet.nodes[2], 2);
-  const ux = bx - ax;
-  const uy = by - ay;
-  const uz = bz - az;
-  const vx = cx - ax;
-  const vy = cy - ay;
-  const vz = cz - az;
-  const nx = uy * vz - uz * vy;
-  const ny = uz * vx - ux * vz;
-  const nz = ux * vy - uy * vx;
-  const length = Math.hypot(nx, ny, nz);
-  return {
-    area: area ?? length / 2,
-    normal: normal ?? (length > 0 ? [nx / length, ny / length, nz / length] : [0, 0, 0])
+/** Connectivity of an element by its index through all blocks. */
+function elementNodesLookup(model: LoadAssemblyModel): (element: number) => ArrayLike<number> | undefined {
+  const blocks: Array<{ first: number; count: number; nodesPerElement: number; connectivity: ArrayLike<number> & { slice(start: number, end: number): ArrayLike<number> } }> = [];
+  let first = 0;
+  for (const block of model.elementBlocks) {
+    const nodesPerElement = elementNodeCount(block.type);
+    const count = Math.floor(block.connectivity.length / nodesPerElement);
+    blocks.push({ first, count, nodesPerElement, connectivity: block.connectivity });
+    first += count;
+  }
+  return (element) => {
+    const block = blocks.find((candidate) => element >= candidate.first && element < candidate.first + candidate.count);
+    if (!block) return undefined;
+    const offset = (element - block.first) * block.nodesPerElement;
+    return block.connectivity.slice(offset, offset + block.nodesPerElement);
   };
 }
 

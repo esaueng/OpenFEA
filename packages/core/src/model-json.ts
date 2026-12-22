@@ -222,8 +222,9 @@ export type PressureLoadJson = {
   pressure: number;
   /**
    * Optional load direction. Must be a nonzero vector when present; the solver
-   * normalizes it, so any nonzero magnitude is accepted. Omitted means
-   * pressure acts along each facet's outward normal.
+   * normalizes it, so any nonzero magnitude is accepted. Omitted means true
+   * pressure: a positive value pushes into the material against the local
+   * outward normal, following the curvature of quadratic facets.
    */
   direction?: [number, number, number];
 };

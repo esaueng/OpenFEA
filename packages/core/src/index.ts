@@ -118,8 +118,11 @@ export {
   TET10_HRZ_VERTEX_MASS_FRACTION,
   tet10JacobianDeterminant,
   tet4Volume,
+  tet10ShapeVolumes,
   tet10Volume
 } from "./mesh";
+export type { FacetIntegration } from "./facet-integration";
+export { integrateFacet } from "./facet-integration";
 export type {
   LoadAssemblyDiagnostics,
   LoadAssemblyError,
