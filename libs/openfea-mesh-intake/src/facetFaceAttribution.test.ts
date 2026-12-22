@@ -172,6 +172,27 @@ describe("studies on an attributed mesh", () => {
 });
 
 /** Display tessellation via occt-import-js (same wasm the app ships). */
+describe("faces of two bodies at the same place", () => {
+  const corners = [0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0];
+  const up = [0, 1, 2, 0, 2, 3];
+  const down = [0, 2, 1, 0, 3, 2];
+  const whole = [{ first: 0, last: 1 }];
+  const facetsOf = (triangles: number[], normal: [number, number, number], firstId: number) => [0, 1].map((index) => ({
+    id: firstId + index, element: 0, elementFace: 0, nodes: triangles.slice(index * 3, index * 3 + 3), normal, area: 0.5
+  }));
+
+  it.each([["top first", [up, down], ["top", "bottom"]], ["bottom first", [down, up], ["bottom", "top"]]] as const)("tells them apart by the way they face, %s", (_, windings, faceIds) => {
+    const flush = {
+      nodes: { coordinates: corners },
+      surfaceFacets: [...facetsOf(up, [0, 0, 1], 0), ...facetsOf(down, [0, 0, -1], 2)],
+      surfaceSets: [{ name: "surface_1", facets: [0, 1] }, { name: "surface_2", facets: [2, 3] }]
+    } as unknown as CoreVolumeMeshArtifact;
+    const touching = buildStepAttributionTessellation(windings.map((indices) => ({ positions: corners, indices, brepFaces: whole })), { faceIds: [...faceIds], unitScale: 1 });
+
+    expect(attributeFacetsToStepFaces(flush, touching).sets.map((set) => [set.faceId, set.agreement])).toEqual([["top", 1], ["bottom", 1]]);
+  });
+});
+
 async function tessellate(stepBytes: Uint8Array): Promise<StepAttributionTessellation> {
   const { default: occtimportjs } = await import("occt-import-js");
   const occt = await occtimportjs();

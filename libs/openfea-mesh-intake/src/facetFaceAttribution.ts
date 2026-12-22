@@ -299,7 +299,15 @@ function buildTriangleGrid(soup: TriangleSoup): TriangleGrid {
   return { cellSize, cells };
 }
 
-/** Nearest tessellation triangle whose plane agrees with the sample's normal (either winding). */
+/**
+ * Where two bodies touch, the faces of both lie at the same place and only their
+ * direction tells them apart. A triangle that faces the other way counts as this
+ * much farther, as a share of the model's diagonal: more than the display
+ * tessellation strays from a curved face, so touching curved faces are told apart too.
+ */
+const OPPOSED_FACE_PENALTY = 5e-3;
+
+/** Nearest tessellation triangle whose plane agrees with the sample's normal, one facing the same way first. */
 function nearestTriangle(
   soup: TriangleSoup,
   grid: TriangleGrid,
@@ -315,6 +323,7 @@ function nearestTriangle(
 
   let bestTriangle = -1;
   let bestDistance = Infinity;
+  let bestRanking = Infinity;
   const seen = new Set<number>();
   for (let ring = 0; ring <= maxRing; ring += 1) {
     // Once a hit exists, finish the next ring (a nearer triangle can live one
@@ -328,14 +337,15 @@ function nearestTriangle(
           for (const triangle of bucket) {
             if (seen.has(triangle)) continue;
             seen.add(triangle);
-            const agreement = Math.abs(
+            const agreement =
               normal[0] * soup.normals[triangle * 3]! +
               normal[1] * soup.normals[triangle * 3 + 1]! +
-              normal[2] * soup.normals[triangle * 3 + 2]!
-            );
-            if (agreement < normalAgreementMin) continue;
+              normal[2] * soup.normals[triangle * 3 + 2]!;
+            if (Math.abs(agreement) < normalAgreementMin) continue;
             const distance = pointTriangleDistance(soup.vertices, triangle, point);
-            if (distance < bestDistance) {
+            const ranking = agreement > 0 ? distance : distance + OPPOSED_FACE_PENALTY * soup.bboxDiagonal;
+            if (ranking < bestRanking) {
+              bestRanking = ranking;
               bestDistance = distance;
               bestTriangle = triangle;
             }
