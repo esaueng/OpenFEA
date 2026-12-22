@@ -5,7 +5,6 @@ import { AUTOSAVE_STORAGE_KEY, AUTOSAVE_UI_STORAGE_KEY, writeWorkspacePointer } 
 import { saveLocalRunResults } from "../lib/localResultsStore";
 import { createProjectLibrary } from "../lib/projectLibrary";
 import { projectJournalKey } from "../lib/projectShelf";
-import { unlistedResults } from "../lib/unlistedResults";
 import type { LocalResultBundle } from "../projectFile";
 import { commitProject, openDocument } from "./projectDocument";
 import { PartRegistry } from "./projectParts";
@@ -13,7 +12,7 @@ import { projectRecordOf, restoredWorkspaceState, type ProjectRecord } from "./p
 import { createProjectStorage, type ProjectStorageOptions } from "./projectStorage";
 import { resultSessionReducer } from "./resultSession";
 import { deriveStudyForType } from "./studyCommands";
-import { fakeLocks, legacyAutosave, memoryStorage, sampleProject, settled, staticResults } from "./testSupport";
+import { fakeLocks, legacyAutosave, memoryStorage, sampleProject, staticResults } from "./testSupport";
 import { initialWorkspaceState, patchSlice } from "./workspaceState";
 
 const { project, displayModel, study } = await sampleProject();
@@ -439,7 +438,7 @@ describe("the project of an earlier version", () => {
 
   describe("while its results cannot be stored", () => {
     async function moved() {
-      const context = setup({ [AUTOSAVE_STORAGE_KEY]: autosave });
+      const context = setup({ [AUTOSAVE_STORAGE_KEY]: autosave }, { locks: fakeLocks() });
       const opened = (await context.projects.openLast())!;
       await context.projects.save(opened.slot, opened.record, false);
       expect(context.storage.getItem(AUTOSAVE_STORAGE_KEY)).toBe(autosave);
@@ -488,37 +487,72 @@ describe("the project of an earlier version", () => {
   });
 
   describe("while its results cannot be stored, edited in two tabs", () => {
-    async function copied() {
-      const context = setup({ [AUTOSAVE_STORAGE_KEY]: autosave });
-      const { projects, open } = context;
-      const opened = (await projects.openLast())!;
-      await projects.save(opened.slot, opened.record, false);
-      const second = open();
+    async function twoTabs() {
+      const context = setup({ [AUTOSAVE_STORAGE_KEY]: autosave }, { locks: fakeLocks() });
+      const [first, second] = [context.projects, context.open()];
+      const firstTab = (await first.openLast())!;
+      first.showOpen(firstTab.slot.id);
+      await first.save(firstTab.slot, firstTab.record, false);
       const secondTab = (await second.openLast())!;
-      const edited = (name: string) => ({ ...opened.record, project: { ...opened.record.project, name } });
-      expect(await projects.save(opened.slot, edited("First tab"), false)).toBe("saved");
-      expect(await second.save(secondTab.slot, edited("Second tab"), false)).toEqual({ copy: "Second tab" });
-      return { ...context, opened, copyId: secondTab.slot.id, key: opened.record.results[study.id]!.storedAs! };
+      second.showOpen(secondTab.slot.id);
+      const edited = (name: string) => ({ ...firstTab.record, project: { ...firstTab.record.project, name } });
+      const rerun = { ...edited("First tab"), results: { [study.id]: { runId: "run-new", inputsSignature: null, elapsedMs: null, outdatedBy: null } } };
+      const key = firstTab.record.results[study.id]!.storedAs!;
+      return { ...context, first, second, firstTab, secondTab, edited, rerun, key };
     }
+    const oldResults = { completedRunId: "run-old", summary: { maxStress: 3 } };
 
     test("the copy brings the results too, however it is opened", async () => {
-      const { storage, open, copyId, opened } = await copied();
-      expect(copyId).not.toBe(opened.slot.id);
+      const { first, second, firstTab, secondTab, edited, storage, open } = await twoTabs();
+      expect(await first.save(firstTab.slot, edited("First tab"), false)).toBe("saved");
+      expect(await second.save(secondTab.slot, edited("Second tab"), false)).toEqual({ copy: "Second tab" });
+      const copyId = secondTab.slot.id;
+      expect(copyId).not.toBe(firstTab.slot.id);
       writeWorkspacePointer({ projectId: copyId, themeMode: "dark" }, storage, null);
       for (const again of [await open().open(copyId), await open().openLast()]) {
         expect(again?.record.project.name).toBe("Second tab");
-        expect(again?.bundles[study.id]).toMatchObject({ completedRunId: "run-old", summary: { maxStress: 3 } });
+        expect(again?.bundles[study.id]).toMatchObject(oldResults);
       }
     });
 
-    test("the old place keeps results that only one of the two still shows", async () => {
-      const { projects, storage, results, open, opened, copyId, key } = await copied();
-      const rerun = { ...opened.record, results: { [study.id]: { runId: "run-new", inputsSignature: null, elapsedMs: null, outdatedBy: null } } };
-      await projects.save(opened.slot, rerun, false);
+    test("the old place keeps what only the copy still shows", async () => {
+      const { first, second, firstTab, secondTab, edited, rerun, storage, results, open, key } = await twoTabs();
+      await first.save(firstTab.slot, edited("First tab"), false);
+      await second.save(secondTab.slot, edited("Second tab"), false);
+      second.showOpen(null);
+      await first.save(firstTab.slot, rerun, false);
       expect(storage.getItem(AUTOSAVE_STORAGE_KEY)).toBe(autosave);
-      const again = (await open().open(copyId))!;
+      const third = open();
+      const again = (await third.open(secondTab.slot.id))!;
       results.set(key, again.bundles[study.id]!);
-      await open().save(again.slot, again.record, false, false);
+      await third.save(again.slot, again.record, false, false);
+      expect(storage.getItem(AUTOSAVE_STORAGE_KEY)).toBeNull();
+    });
+
+    test("the old place keeps what the other tab has not saved a copy of yet", async () => {
+      const { first, second, firstTab, secondTab, edited, rerun, storage, open } = await twoTabs();
+      await first.save(firstTab.slot, rerun, false);
+      expect(storage.getItem(AUTOSAVE_STORAGE_KEY)).toBe(autosave);
+      await second.save(secondTab.slot, edited("Second tab"), false);
+      expect((await open().open(secondTab.slot.id))!.bundles[study.id]).toMatchObject(oldResults);
+    });
+
+    test("the old place keeps what the journal of a closed tab still shows", async () => {
+      const { first, second, firstTab, secondTab, edited, rerun, library, storage, open } = await twoTabs();
+      second.writeJournal(secondTab.slot, edited("Second tab"));
+      second.showOpen(null);
+      await first.save(firstTab.slot, rerun, false);
+      expect(storage.getItem(AUTOSAVE_STORAGE_KEY)).toBe(autosave);
+      await open().open(firstTab.slot.id);
+      const copy = (await library.list()).find((entry) => entry.name === "Second tab")!;
+      expect((await open().open(copy.id))!.bundles[study.id]).toMatchObject(oldResults);
+    });
+
+    test("the old place goes once nothing shows the results any more", async () => {
+      const { first, second, firstTab, rerun, storage } = await twoTabs();
+      second.showOpen(null);
+      await Promise.resolve();
+      await first.save(firstTab.slot, rerun, false);
       expect(storage.getItem(AUTOSAVE_STORAGE_KEY)).toBeNull();
     });
   });
@@ -551,20 +585,16 @@ describe("the project of an earlier version", () => {
 });
 
 describe("results of a project the library does not hold yet", () => {
-  test("stay when other results are stored before it is saved, and count as listed after", async () => {
-    vi.stubGlobal("navigator", { locks: fakeLocks() });
+  test("stay when other results are stored before it is saved", async () => {
     const projects = createProjectStorage({ storage: memoryStorage() });
     const keys = ["file-1", "file-2", "file-3", "file-4", "file-5", "file-6"];
     for (const key of keys) await projects.saveResults(key, staticResults(key));
     await saveLocalRunResults("unrelated", staticResults("unrelated"));
     const stored = async () => (await Promise.all(keys.map((key) => projects.loadResults(key)))).filter(Boolean);
     expect(await stored()).toHaveLength(6);
-    expect(await unlistedResults()).toEqual(expect.arrayContaining(keys));
     const record = recordOf();
     const results = Object.fromEntries(keys.map((storedAs) => [storedAs, { runId: storedAs, storedAs, inputsSignature: null, elapsedMs: null, outdatedBy: null }]));
     await projects.save(projects.newSlot(), { ...record, results }, false);
-    await settled();
-    expect(await unlistedResults()).toEqual([]);
     expect(await stored()).toHaveLength(6);
   });
 });

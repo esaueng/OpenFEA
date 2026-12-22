@@ -12,7 +12,6 @@
 import { packNumericArrays, unpackNumericArrays } from "./numericPacking";
 import { withoutVolume, type VolumeHolder } from "../resultVolume";
 import { createProjectLibrary } from "./projectLibrary";
-import { holdUnlistedResults, unlistedResults } from "./unlistedResults";
 
 const DB_NAME = "opencae-local-results";
 const DB_VERSION = 2;
@@ -20,10 +19,14 @@ const STORE_NAME = "results";
 const VARIANT_STORE_NAME = "variants";
 /** Runs kept although no saved project shows them (consistent with RUN_BOOKKEEPING_LIMIT). */
 const MAX_UNREFERENCED_RESULTS = 4;
+/** How long results wait for the project they were stored for. Saving it takes seconds, unless the browser refuses. */
+const UNLISTED_RESULTS_KEPT_MS = 24 * 60 * 60 * 1000;
 
 type StoredLocalRunResults = {
   runId: string;
   savedAt: number;
+  /** Stored for a project that the library lists only later. */
+  unlisted?: boolean;
   results: unknown;
 };
 
@@ -53,18 +56,17 @@ export function saveLocalRunResults(runId: string, results: object): Promise<voi
   return withoutVolumeOnFailure(results, (content) => putRunResults(runId, content));
 }
 
-/** For a project that is saved after its results. No tab removes them until `releaseListedResults` says that the library lists them. */
-export async function saveUnlistedRunResults(runId: string, results: object): Promise<void> {
-  await holdUnlistedResults(runId);
-  await saveLocalRunResults(runId, results);
+/** For a project that is saved after its results. No tab makes room by removing them meanwhile. */
+export function saveUnlistedRunResults(runId: string, results: object): Promise<void> {
+  return withoutVolumeOnFailure(results, (content) => putRunResults(runId, content, { unlisted: true }));
 }
 
-async function putRunResults(runId: string, results: object): Promise<void> {
+async function putRunResults(runId: string, results: object, mark: Pick<StoredLocalRunResults, "unlisted"> = {}): Promise<void> {
   const packed = packNumericArrays(results);
   const db = await openResultsDb();
   try {
     await runTransaction(db, "readwrite", (store) => {
-      store.put({ runId, savedAt: Date.now(), results: packed } satisfies StoredLocalRunResults);
+      store.put({ runId, savedAt: Date.now(), ...mark, results: packed } satisfies StoredLocalRunResults);
     });
     await pruneOldEntries(db);
   } finally {
@@ -132,14 +134,14 @@ export async function deleteLocalRunResults(runIds: readonly string[]): Promise<
   if (!runIds.length) return;
   const db = await openResultsDb();
   try {
-    await deleteRuns(db, new Set(runIds));
+    await deleteRuns(db, runIds.map((runId) => ({ runId })));
   } finally {
     db.close();
   }
 }
 
 /**
- * Old runs go once no project in the library, or about to be in it, shows them. When the library
+ * Old runs go once no project in the library shows them. When the library
  * cannot be read nothing is removed: a full disk is a visible error, a deleted
  * result is not.
  */
@@ -148,9 +150,7 @@ async function pruneOldEntries(db: IDBDatabase): Promise<void> {
   if (runIds.length <= MAX_UNREFERENCED_RESULTS) return;
   let referenced: Set<string>;
   try {
-    // In this order: results stop counting as unlisted once the library lists them.
-    const unlisted = await unlistedResults();
-    referenced = new Set([...unlisted, ...(await createProjectLibrary().list()).flatMap((entry) => entry.resultKeys)]);
+    referenced = new Set((await createProjectLibrary().list()).flatMap((entry) => entry.resultKeys));
   } catch {
     return;
   }
@@ -160,10 +160,15 @@ async function pruneOldEntries(db: IDBDatabase): Promise<void> {
   // One at a time: each stored run can hold hundreds of megabytes of fields.
   for (const runId of unreferenced) {
     const entry = await storeResult(db, (store) => store.get(runId) as IDBRequest<StoredLocalRunResults | undefined>);
-    if (entry) ages.push({ runId, savedAt: entry.savedAt });
+    if (entry && !isAwaitingProject(entry)) ages.push({ runId, savedAt: entry.savedAt });
   }
   const stale = ages.sort((left, right) => right.savedAt - left.savedAt).slice(MAX_UNREFERENCED_RESULTS);
-  if (stale.length) await deleteRuns(db, new Set(stale.map((entry) => entry.runId)));
+  for (const run of stale) await deleteRuns(db, [run]);
+}
+
+function isAwaitingProject({ unlisted, savedAt }: StoredLocalRunResults): boolean {
+  // Either way, so a clock that was set back does not keep them for good.
+  return Boolean(unlisted) && Math.abs(Date.now() - savedAt) < UNLISTED_RESULTS_KEPT_MS;
 }
 
 function storeResult<Result>(db: IDBDatabase, read: (store: IDBObjectStore) => IDBRequest<Result>): Promise<Result> {
@@ -174,18 +179,30 @@ function storeResult<Result>(db: IDBDatabase, read: (store: IDBObjectStore) => I
   });
 }
 
-function deleteRuns(db: IDBDatabase, runIds: ReadonlySet<string>): Promise<void> {
+/** With `savedAt`, a run is left alone when another tab has stored it again since. */
+function deleteRuns(db: IDBDatabase, runs: ReadonlyArray<{ runId: string; savedAt?: number }>): Promise<void> {
   return new Promise((resolve, reject) => {
     const transaction = db.transaction([STORE_NAME, VARIANT_STORE_NAME], "readwrite");
     transaction.oncomplete = () => resolve();
     transaction.onerror = () => reject(requestError(transaction.error, "write"));
     transaction.onabort = () => reject(requestError(transaction.error, "write"));
+    const results = transaction.objectStore(STORE_NAME);
     const variants = transaction.objectStore(VARIANT_STORE_NAME);
-    for (const runId of runIds) {
-      transaction.objectStore(STORE_NAME).delete(runId);
+    const remove = (runId: string) => {
+      results.delete(runId);
       const keys = variants.index("runId").getAllKeys(IDBKeyRange.only(runId));
       keys.onsuccess = () => {
         for (const key of keys.result) variants.delete(key);
+      };
+    };
+    for (const { runId, savedAt } of runs) {
+      if (savedAt === undefined) {
+        remove(runId);
+        continue;
+      }
+      const current = results.get(runId) as IDBRequest<StoredLocalRunResults | undefined>;
+      current.onsuccess = () => {
+        if (current.result?.savedAt === savedAt) remove(runId);
       };
     }
   });

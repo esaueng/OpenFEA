@@ -3,7 +3,6 @@ import { AUTOSAVE_STORAGE_KEY, AUTOSAVE_UI_STORAGE_KEY, getEditableStorage, read
 import { loadLocalRunResults, saveUnlistedRunResults } from "../lib/localResultsStore";
 import { createProjectLibrary, type LibraryEntry, type ProjectLibrary } from "../lib/projectLibrary";
 import { projectJournalKey } from "../lib/projectShelf";
-import { releaseListedResults } from "../lib/unlistedResults";
 import { meshSettingsWithoutMesh } from "../meshLocalSizing";
 import type { LocalResultBundle } from "../projectFile";
 import { withProjectName } from "./projectDocument";
@@ -34,6 +33,8 @@ interface StoredProject {
 }
 
 interface LegacyAutosave {
+  /** Of the project it is moved to. */
+  id: string;
   workspace: string;
   ui: string | null;
   /** What its results are stored under. */
@@ -41,8 +42,6 @@ interface LegacyAutosave {
 }
 
 interface MovableAutosave {
-  /** Of the project it is moved to. */
-  id: string;
   record: ProjectRecord;
   bundles: Record<string, LocalResultBundle>;
   legacy: LegacyAutosave;
@@ -80,12 +79,7 @@ interface Journal {
 export interface ProjectStorageOptions {
   library?: ProjectLibrary;
   storage?: EditableStorage | null;
-  results?: {
-    save: (key: string, bundle: LocalResultBundle) => Promise<void>;
-    load: (key: string) => Promise<LocalResultBundle | null>;
-    /** Told once the library holds a project that shows them. */
-    listed?: (keys: readonly string[]) => void;
-  };
+  results?: { save: (key: string, bundle: LocalResultBundle) => Promise<void>; load: (key: string) => Promise<LocalResultBundle | null> };
   /** Null in a browser without a lock manager. */
   locks?: TabLocks | null;
 }
@@ -96,7 +90,7 @@ export type ProjectStorage = ReturnType<typeof createProjectStorage>;
 export function createProjectStorage({
   library = createProjectLibrary(),
   storage = getEditableStorage(),
-  results = { save: saveUnlistedRunResults, load: (key) => loadLocalRunResults<LocalResultBundle>(key), listed: releaseListedResults },
+  results = { save: saveUnlistedRunResults, load: (key) => loadLocalRunResults<LocalResultBundle>(key) },
   locks = globalThis.navigator?.locks ?? null
 }: ProjectStorageOptions = {}) {
   const registry = new PartRegistry();
@@ -167,7 +161,6 @@ export function createProjectStorage({
     const { setup, parts } = registry.split(record);
     const leavesParts = [...slot.storedParts].some((partId) => !parts.has(partId));
     const keepParts = leavesParts && await isOlderVersionInUse(slot);
-    const resultKeys = Object.values(record.results).map((ref) => ref.storedAs ?? ref.runId);
     const outcome = await library.save({
       entry: {
         id: slot.id,
@@ -176,7 +169,7 @@ export function createProjectStorage({
         savedBy: writer,
         lastOpenedAt: slot.openedAt,
         studyCount: record.project.studies.length,
-        resultKeys,
+        resultKeys: Object.values(record.results).map((ref) => ref.storedAs ?? ref.runId),
         untouched
       },
       setup,
@@ -190,7 +183,6 @@ export function createProjectStorage({
     slot.revision = outcome.revision;
     slot.storedParts = new Set([...(keepParts ? slot.storedParts : []), ...parts.keys()]);
     delete slot.continued;
-    results.listed?.(resultKeys);
     return "saved";
   }
 
@@ -275,11 +267,12 @@ export function createProjectStorage({
     const id = `autosave-${record.savedAt}`;
     const refs = Object.fromEntries(Object.entries(record.results).map(([studyId, ref]) => [studyId, bundles[studyId] ? { ...ref, storedAs: `${id}:${studyId}` } : ref]));
     const legacy: LegacyAutosave = {
+      id,
       workspace: workspacePayload,
       ui: readStorageItem(storage, AUTOSAVE_UI_STORAGE_KEY),
       resultKeys: Object.values(refs).flatMap(({ storedAs }) => storedAs ?? [])
     };
-    return { id, record: { ...record, results: refs }, bundles, legacy };
+    return { record: { ...record, results: refs }, bundles, legacy };
   }
 
   /**
@@ -289,16 +282,16 @@ export function createProjectStorage({
   function withAutosavedResults(opened: OpenedProject | null, autosave: MovableAutosave | null): OpenedProject | null {
     if (!opened || !autosave) return opened;
     const shown = Object.entries(autosave.bundles).filter(([studyId]) => opened.record.results[studyId]?.storedAs === autosave.record.results[studyId]?.storedAs);
-    if (!shown.length && opened.slot.id !== autosave.id) return opened;
+    if (!shown.length && opened.slot.id !== autosave.legacy.id) return opened;
     return { ...opened, slot: { ...opened.slot, legacy: autosave.legacy }, bundles: Object.fromEntries(shown) };
   }
 
   async function openLegacyAutosave(autosave: MovableAutosave, stored: StoredProject | null): Promise<OpenedProject> {
-    const { id, record, bundles, legacy } = autosave;
+    const { record, bundles, legacy } = autosave;
     // It may have been edited since it was moved.
-    const continued = withAutosavedResults(await openStored(id, stored), autosave);
+    const continued = withAutosavedResults(await openStored(legacy.id, stored), autosave);
     if (continued) return continued;
-    return { slot: { ...newSlot(stored ? undefined : id), legacy, continued: record }, record, bundles, untouched: false, unsaved: true, copies: [], unreadable: false };
+    return { slot: { ...newSlot(stored ? undefined : legacy.id), legacy, continued: record }, record, bundles, untouched: false, unsaved: true, copies: [], unreadable: false };
   }
 
   async function removeMigratedAutosave(slot: ProjectSlot, record: ProjectRecord): Promise<void> {
@@ -308,10 +301,16 @@ export function createProjectStorage({
     if (!stored || !readSetup(stored.setup, stored.parts)) return;
     const written = registry.join(stored.setup, stored.parts) as ProjectRecord | null;
     if (!written || !sameContent(written.project, record.project) || !sameContent(written.displayModel, record.displayModel)) return;
-    // A copy of this project may show results that this one does not show any more.
-    const shown = new Set((await library.list()).flatMap(({ resultKeys }) => resultKeys));
+    // Another project moved from there may show results that this one does not
+    // show any more. In this order: a tab counts as open until the library
+    // lists the copy it makes, or its journal is written.
+    const isOpenElsewhere = await tabs.isOpenElsewhere();
+    const entries = await library.list();
+    const journalled = [legacy.id, ...entries.map((entry) => entry.id)].flatMap(readJournals)
+      .flatMap(({ setup }) => Object.values((setup as Partial<ProjectRecord> | null)?.results ?? {}).map((ref) => ref.storedAs));
+    const shown = new Set([...entries.flatMap((entry) => entry.resultKeys), ...journalled]);
     for (const key of legacy.resultKeys) {
-      if (shown.has(key) && !(await results.load(key))) return;
+      if ((isOpenElsewhere || shown.has(key)) && !(await results.load(key))) return;
     }
     delete slot.legacy;
     // Another tab may still run the earlier version and have written a newer autosave.
@@ -329,7 +328,7 @@ export function createProjectStorage({
     async open(id: string): Promise<OpenedProject | null> {
       const stored = await library.load(id);
       const autosave = readLegacyAutosave();
-      return stored && autosave?.id === id ? openLegacyAutosave(autosave, stored) : withAutosavedResults(await openStored(id, stored), autosave);
+      return stored && autosave?.legacy.id === id ? openLegacyAutosave(autosave, stored) : withAutosavedResults(await openStored(id, stored), autosave);
     },
 
     /** The project that was open when the page closed. */
@@ -337,9 +336,9 @@ export function createProjectStorage({
       const projectId = readWorkspacePointer(storage)?.projectId;
       const autosave = readLegacyAutosave();
       if (autosave) {
-        const moved = await library.load(autosave.id).catch(() => null);
+        const moved = await library.load(autosave.legacy.id).catch(() => null);
         // Once it is moved, it is a project like the others.
-        if (!moved || !projectId || projectId === autosave.id) return openLegacyAutosave(autosave, moved);
+        if (!moved || !projectId || projectId === autosave.legacy.id) return openLegacyAutosave(autosave, moved);
       }
       if (!projectId) return null;
       // Without IndexedDB the journal alone may still hold the project.

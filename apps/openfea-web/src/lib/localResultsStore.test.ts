@@ -1,9 +1,8 @@
 import { IDBFactory } from "fake-indexeddb";
 import "fake-indexeddb/auto";
 import { beforeEach, describe, expect, test, vi } from "vitest";
-import { deleteLocalRunResults, deleteLocalRunVariantResults, loadLocalRunResults, loadLocalRunVariantResult, saveLocalRunResults, saveLocalRunVariantResult } from "./localResultsStore";
+import { deleteLocalRunResults, deleteLocalRunVariantResults, loadLocalRunResults, loadLocalRunVariantResult, saveLocalRunResults, saveLocalRunVariantResult, saveUnlistedRunResults } from "./localResultsStore";
 import { createProjectLibrary, type LibrarySave } from "./projectLibrary";
-import { fakeLocks } from "../state/testSupport";
 
 beforeEach(() => {
   vi.stubGlobal("indexedDB", new IDBFactory());
@@ -72,47 +71,51 @@ describe("stored runs", () => {
 
   describe("of a project that is saved after them", () => {
     const shown = ["a", "b", "c", "d", "e", "f"];
+    const day = 24 * 60 * 60 * 1000;
 
-    /** The store as another tab loads it. */
-    async function otherTab() {
-      vi.resetModules();
-      return { ...await import("./localResultsStore"), ...await import("./unlistedResults") };
-    }
-
-    async function storeWith({ saveUnlistedRunResults }: Pick<Awaited<ReturnType<typeof otherTab>>, "saveUnlistedRunResults">) {
+    async function importResults() {
       for (const [index, runId] of shown.entries()) {
         vi.setSystemTime(index * 1000);
         await saveUnlistedRunResults(runId, { summary: runId });
       }
     }
 
-    test.each(["with", "without"])("are all kept, %s a lock manager", async (locks) => {
-      vi.stubGlobal("navigator", locks === "with" ? { locks: fakeLocks() } : {});
-      await storeWith(await otherTab());
-      expect(await storedRuns(...shown)).toEqual(shown);
+    async function storeRunAt(time: number, runId: string) {
+      vi.setSystemTime(time);
+      await saveLocalRunResults(runId, { summary: runId });
+    }
+
+    test("are all kept, also when another tab stores runs meanwhile", async () => {
+      await importResults();
+      // Nothing here names the imported results: another tab does not know them.
+      for (const [index, runId] of ["1", "2", "3", "4", "5"].entries()) await storeRunAt(10_000 + index, runId);
+      expect(await storedRuns(...shown, "1", "2", "3", "4", "5")).toEqual([...shown, "2", "3", "4", "5"]);
     });
 
-    test("are not removed by another tab that stores a run meanwhile", async () => {
-      vi.stubGlobal("navigator", { locks: fakeLocks() });
-      const [importing, running] = [await otherTab(), await otherTab()];
-      await storeWith(importing);
-      vi.setSystemTime(10_000);
-      await running.saveLocalRunResults("unrelated", { summary: "unrelated" });
-      expect(await storedRuns(...shown, "unrelated")).toEqual([...shown, "unrelated"]);
+    test("go like others when the project was not saved within a day", async () => {
+      await importResults();
+      await storeRunAt(day + 10_000, "later");
+      expect(await storedRuns(...shown, "later")).toEqual(["d", "e", "f", "later"]);
     });
 
-    test("go like others once the library listed them and no project shows them any more", async () => {
-      vi.stubGlobal("navigator", { locks: fakeLocks() });
-      const [importing, running] = [await otherTab(), await otherTab()];
-      await storeWith(importing);
-      await createProjectLibrary().save(projectShowing(shown));
-      importing.releaseListedResults(shown);
-      await running.saveLocalRunResults("g", { summary: "g" });
-      expect(await storedRuns(...shown, "g")).toHaveLength(7);
-      await createProjectLibrary().remove("project-1");
-      vi.setSystemTime(10_000);
-      await running.saveLocalRunResults("h", { summary: "h" });
-      expect(await storedRuns(...shown, "g", "h")).toHaveLength(4);
+    test("stay when they are stored again while another tab is removing them", async () => {
+      await importResults();
+      // The other tab has seen how old "a" is, and is about to remove it.
+      const { transaction } = IDBDatabase.prototype;
+      let storedAgain: Promise<void> | undefined;
+      vi.spyOn(IDBDatabase.prototype, "transaction").mockImplementation(function (this: IDBDatabase, stores, mode, options) {
+        if (Array.isArray(stores) && !storedAgain) {
+          const again = transaction.call(this, "results", "readwrite");
+          storedAgain = new Promise((resolve) => { again.oncomplete = () => resolve(); });
+          again.objectStore("results").put({ runId: "a", savedAt: Date.now(), unlisted: true, results: { summary: "again" } });
+        }
+        return transaction.call(this, stores, mode, options);
+      });
+      await storeRunAt(day + 10_000, "later");
+      await storedAgain;
+      vi.restoreAllMocks();
+      expect(await loadLocalRunResults("a")).toEqual({ summary: "again" });
+      expect(await storedRuns("b", "c", "later")).toEqual(["later"]);
     });
   });
 

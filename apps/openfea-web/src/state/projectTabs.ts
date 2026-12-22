@@ -10,7 +10,8 @@ export interface TabLocks {
  */
 export function createProjectTabs(page: string, locks: TabLocks | null) {
   let shown: { id: string; release: () => void } | null = null;
-  const locksOf = (id: string) => `openfea.project/${id}/`;
+  const allLocks = "openfea.project/";
+  const locksOf = (id: string) => `${allLocks}${id}/`;
 
   return {
     /** This tab now has the project open, or none. */
@@ -23,12 +24,12 @@ export function createProjectTabs(page: string, locks: TabLocks | null) {
       locks.request(`${locksOf(id)}${page}`, () => left).catch(() => undefined);
     },
 
-    /** Whether another tab has the project open. Where that cannot be known it may have: extra data is easier to bear than lost work. */
-    async isOpenElsewhere(id: string): Promise<boolean> {
+    /** Whether another tab has the project open, or without an id any project. Where that cannot be known it may have: extra data is easier to bear than lost work. */
+    async isOpenElsewhere(id?: string): Promise<boolean> {
       if (!locks) return true;
       try {
         const { held = [] } = await locks.query();
-        return held.some(({ name }) => name?.startsWith(locksOf(id)) && name !== `${locksOf(id)}${page}`);
+        return held.some(({ name }) => name?.startsWith(id === undefined ? allLocks : locksOf(id)) && !name.endsWith(`/${page}`));
       } catch {
         return true;
       }

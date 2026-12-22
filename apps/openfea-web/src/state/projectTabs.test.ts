@@ -15,6 +15,8 @@ describe("which tab has a project open", () => {
     await Promise.resolve();
     expect(await second.isOpenElsewhere("bracket")).toBe(false);
     expect(await second.isOpenElsewhere("beam")).toBe(true);
+    // Without an id, any project of another tab counts.
+    expect([await first.isOpenElsewhere(), await second.isOpenElsewhere()]).toEqual([false, true]);
     first.showOpen(null);
     await Promise.resolve();
     expect(await second.isOpenElsewhere("beam")).toBe(false);
