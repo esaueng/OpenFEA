@@ -103,6 +103,27 @@ describe("meshing", () => {
   });
 });
 
+test("a size still open in its field is stored before the mesher or the convergence check starts", async () => {
+  const { store, edits, meshes, requests, documents, services } = await workspace();
+  const open = (targetSizeMm: number, problem: string | null) => edits.register({ commit: () => documents.setMeshSizing({ preset: "medium", targetSizeMm }), problem });
+  const close = open(-1, "Element size: Enter a size above zero.");
+  void meshes.generate();
+  void meshes.runConvergence("default");
+  expect(services.generateMesh).not.toHaveBeenCalled();
+  expect(services.runMeshConvergence).not.toHaveBeenCalled();
+  expect(store.getState().messages.status).toBe("Correct the open edit first. Element size: Enter a size above zero.");
+  close();
+  const closeValid = open(6, null);
+  void meshes.generate();
+  closeValid();
+  expect(requests[0]!.study.meshSettings.targetSizeMm).toBe(6);
+  await requests[0]!.finish();
+  services.runMeshConvergence.mockReturnValue(new Promise(() => {}));
+  open(5, null);
+  void meshes.runConvergence("default");
+  expect((services.runMeshConvergence.mock.calls[0]![0] as Study).meshSettings.targetSizeMm).toBe(5);
+});
+
 describe("mesh convergence", () => {
   const record = (studyId: string) => ({ id: "c1", studyId, classification: "apparent_convergence", rungs: [] });
 
