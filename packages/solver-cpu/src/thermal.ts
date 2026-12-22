@@ -1,4 +1,5 @@
 import { facetQuadrature, integrateFacet, normalizeModelJson, type NormalizedOpenFEAModel } from "@openfea/core";
+import { assembleMeshConnectionConductance, type ConnectionAssemblyDiagnostics } from "./connections";
 import { computeTet4Geometry } from "./geometry";
 import {
   computeTet10PhysicalGradients,
@@ -55,6 +56,8 @@ export type SteadyStateThermalDiagnostics = {
   /** Heat the fluid gives to the body, when a convection condition acts. */
   convectionHeatW?: number;
   energyBalanceRelativeError: number;
+  /** Ties and contacts, which conduct as if the parts were one. */
+  connections?: Pick<ConnectionAssemblyDiagnostics, "connectionCount" | "unmatchedSourceNodes">;
   solver: "opencae-core-steady-thermal-cg";
 } & ConjugateGradientConvergenceDiagnostics;
 
@@ -164,6 +167,7 @@ export function solveSteadyStateThermal(
       reactionHeatW,
       ...(film ? { convectionHeatW } : {}),
       energyBalanceRelativeError: Math.abs(reactionHeatW + appliedHeatW + convectionHeatW) / balanceDenominator,
+      ...(assembled.connections ? { connections: assembled.connections } : {}),
       solver: "opencae-core-steady-thermal-cg",
       ...convergence!
     }
@@ -171,7 +175,7 @@ export function solveSteadyStateThermal(
 }
 
 function assembleThermalConductivity(model: NormalizedOpenFEAModel, options: CpuSolverOptions):
-  | { ok: true; matrix: ReturnType<typeof toCsrMatrix> }
+  | { ok: true; matrix: ReturnType<typeof toCsrMatrix>; connections?: SteadyStateThermalDiagnostics["connections"] }
   | { ok: false; error: CpuSolverError } {
   const builder = createSparseMatrixBuilder(model.counts.nodes);
   let elementOrdinal = 0;
@@ -197,7 +201,9 @@ function assembleThermalConductivity(model: NormalizedOpenFEAModel, options: Cpu
       if (elementOrdinal % 100 === 0 || elementOrdinal + 1 === total) options.hooks?.onProgress?.({ phase: "assemble", completed: elementOrdinal + 1, total });
     }
   }
-  return { ok: true, matrix: toCsrMatrix(builder) };
+  const joined = assembleMeshConnectionConductance(builder, model);
+  if (!joined.ok) return joined;
+  return { ok: true, matrix: toCsrMatrix(builder), connections: joined.diagnostics };
 }
 
 function tet4Conductivity(coordinates: Float64Array, conductivity: number): { ok: true; matrix: Float64Array; volume: number } | { ok: false; error: CpuSolverError } {
