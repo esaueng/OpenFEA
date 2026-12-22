@@ -14,7 +14,7 @@ import type { ResultViewCaptures } from "../report/captureResultViews";
 import { isCancelledSolveError, startLocalSolve } from "../workers/solveWorkerClient";
 import { deleteLocalRunVariantResults, loadLocalRunResults, loadLocalRunVariantResult, saveLocalRunResults, saveLocalRunVariantResult } from "./localResultsStore";
 import { cancelWasmMeshing, canMeshStudyOnDemand, generateWasmMeshForStudy, type WasmMeshPhaseProgress } from "./wasmMeshing";
-import { coreMeshStatisticsForStudy, structuredBlockMeshCounts, geometrySourceForStudy, hasActualCoreVolumeMesh, isComplexGeometry, normalizeSolverBackend, openFeaCoreEligibility, OPENFEA_CORE_MESH_REQUIRED_REASON, type NormalizedBrowserSolverBackend } from "../workers/openfeaCoreSolve";
+import { coreMeshStatisticsForStudy, structuredBlockMeshCounts, geometrySourceForStudy, hasActualCoreVolumeMesh, isComplexGeometry, openFeaCoreEligibility, OPENFEA_CORE_MESH_REQUIRED_REASON } from "../workers/openfeaCoreSolve";
 import { runStaticMeshConvergence, type ConvergenceProbe } from "../meshConvergence";
 import { SUPPORTED_GEOMETRY_FORMAT_LABEL, isSupportedGeometryExtension } from "../geometryFormats";
 import {
@@ -929,7 +929,6 @@ const MESH_FIRST_SOLVE_PROGRESS_OFFSET = 20;
 
 function runSimulationLocally(study: Study, displayModel?: DisplayModel, options: RunSimulationOptions = {}): { run: StudyRun; message: string } {
   const runId = `run-local-${crypto.randomUUID()}`;
-  const backend = simulationBackend(study);
   // A-M4 local-first meshing: complex geometry without a stored Core volume
   // mesh is meshed in-browser (real gmsh-wasm) before the solve; mesh and
   // solve are strictly sequential — both are memory-heavy.
@@ -1069,7 +1068,7 @@ function runSimulationLocally(study: Study, displayModel?: DisplayModel, options
       status: "queued",
       jobId: `job-${runId}`,
       meshRef: study.meshSettings.meshRef,
-      solverBackend: localSolverBackendForRun(study, backend, coreEligibility),
+      solverBackend: localSolverBackendForStudyType(study.type),
       solverVersion: "0.1.0",
       startedAt: now,
       diagnostics: []
@@ -1220,35 +1219,22 @@ function lerp(min: number, max: number, t: number): number {
 
 export { MESH_PRESET_ESTIMATE_WARNING } from "./meshEstimates";
 
-function simulationBackend(study: Study): NormalizedBrowserSolverBackend {
-  return normalizeSolverBackend(study);
-}
-
-function localSolverBackendForRun(study: Study, backend: NormalizedBrowserSolverBackend, coreEligibility?: ReturnType<typeof openFeaCoreEligibility>): string {
-  if (backend === "opencae_core_local" && coreEligibility?.ok) {
-    // Structured-block and actual-mesh studies both run the full production
-    // Core pipeline in the browser now; the preview solver tier is retired.
-    return study.type === "dynamic_structural" ? "opencae-core-mdof-tet" : "opencae-core-sparse-tet";
+/** The Core solver that will run this study; the finished summary's provenance names the same one. */
+export function localSolverBackendForStudyType(studyType: Study["type"]): string {
+  switch (studyType) {
+    case "static_stress": return "opencae-core-sparse-tet";
+    case "dynamic_structural": return "opencae-core-mdof-tet";
+    case "modal_analysis": return "opencae-core-modal-tet";
+    case "steady_state_thermal": return "opencae-core-steady-thermal";
+    default: {
+      const unhandled: never = studyType;
+      throw new Error(`No browser solver is registered for analysis type ${String(unhandled)}.`);
+    }
   }
-  if (study.type === "dynamic_structural") return "local-dynamic-newmark";
-  if (isBeamDemoStudyForLocalRun(study)) return "local-beam-demo-euler-bernoulli";
-  return "local-heuristic-surface";
 }
 
 function debugResultsEnabled(): boolean {
   return typeof window !== "undefined" && new URLSearchParams(window.location.search).get("debugResults") === "1";
-}
-
-function isBeamDemoStudyForLocalRun(study: Study): boolean {
-  const entityIds = new Set(study.namedSelections.flatMap((selection) => selection.geometryRefs.map((ref) => ref.entityId)));
-  const hasBeamFaces = ["face-base-left", "face-load-top", "face-web-front", "face-base-bottom"].every((id) => entityIds.has(id));
-  if (!hasBeamFaces) return false;
-  const selectionText = study.namedSelections
-    .flatMap((selection) => [selection.name, ...selection.geometryRefs.map((ref) => ref.label)])
-    .join(" ")
-    .toLowerCase();
-  const projectText = `${study.projectId} ${study.name}`.toLowerCase();
-  return selectionText.includes("payload") || selectionText.includes("beam body") || projectText.includes("beam");
 }
 
 async function fileToBase64(file: File): Promise<string> {

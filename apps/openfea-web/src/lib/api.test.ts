@@ -811,6 +811,25 @@ describe("api", () => {
     expect(terminal.message).not.toContain("Euler-Bernoulli");
   });
 
+  test.each(["static_stress", "modal_analysis", "steady_state_thermal"] as const)("stamps a %s run with the solver its results name", { timeout: 60000 }, async (analysisType) => {
+    const sample = await loadSampleProject("cantilever", analysisType);
+    const base = sample.project.studies[0]!;
+    const study = { ...base, meshSettings: { preset: "coarse", status: "complete", meshRef: "mesh.json" } } as Study;
+    const response = await runSimulation(study.id, study, sample.displayModel);
+    const terminal = await new Promise<RunEvent>((resolve) => {
+      const source = subscribeToRun(response.run.id, (event) => {
+        if (event.type === "complete" || event.type === "error") {
+          source.close();
+          resolve(event);
+        }
+      });
+    });
+    expect(terminal.type, terminal.message).toBe("complete");
+    const results = await getResults(response.run.id);
+    expect(results.summary.provenance?.solver).toBeTruthy();
+    expect((response.run as { solverBackend?: string }).solverBackend).toBe(results.summary.provenance?.solver);
+  });
+
   test("runs explicit local backend selections in browser OpenFEA Core without cloud route calls", { timeout: 60000 }, async () => {
     const coreDisplayModel: DisplayModel = {
       ...displayModel,
