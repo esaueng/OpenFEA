@@ -68,6 +68,15 @@ describe("stored runs", () => {
     expect(await storedRuns("shown", "a", "b", "c", "d", "e")).toEqual(["shown", "b", "c", "d", "e"]);
   });
 
+  test("results of the project being saved are not removed before the library lists them", async () => {
+    const shown = ["a", "b", "c", "d", "e", "f"];
+    for (const [index, runId] of shown.entries()) {
+      vi.setSystemTime(index * 1000);
+      await saveLocalRunResults(runId, { summary: runId }, shown);
+    }
+    expect(await storedRuns(...shown)).toEqual(shown);
+  });
+
   test("nothing is removed while the library cannot be read", async () => {
     await saveRuns("a", "b", "c", "d");
     const open = indexedDB.open.bind(indexedDB);

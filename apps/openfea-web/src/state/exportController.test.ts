@@ -1,6 +1,8 @@
 import { describe, expect, test, vi } from "vitest";
 import { createDocumentActions } from "./documentActions";
-import { createExportController, STALE_RESULTS_EXPORT_MESSAGE, nearestFrameIndex } from "./exportController";
+import { harmonicSummary } from "../newAnalysisFixtures";
+import { selectedCanonicalResultFields, selectedResultExportFilename } from "../report/selectedResultExport";
+import { createExportController, STALE_RESULTS_EXPORT_MESSAGE, nearestFrameIndex, selectedStateForExport } from "./exportController";
 import { resultSessionReducer } from "./resultSession";
 import { runInputsSignature } from "./runInputs";
 import { activeStudyOf, logOf, runtimeFor, sampleWorkspace, settled, staticResults } from "./testSupport";
@@ -98,6 +100,15 @@ describe("the report", () => {
     expect(store.getState()).toMatchObject({ viewer: { captureViewMode: null }, exports: { capturing: false, report: { busy: false, error: "The results changed while the report was made." } } });
     expect(logOf({ store })[0]).toBe("The results changed while the report was made.");
   });
+});
+
+test("a frequency response exports its fields under the frequency they belong to", () => {
+  const { fields } = staticResults("run-1");
+  const state = selectedStateForExport(harmonicSummary, fields, 1, 0);
+  expect(state).toEqual({ kind: "harmonic_frequency", frequencyHz: 120 });
+  expect(selectedCanonicalResultFields({ state, fields })).toEqual(fields);
+  expect(selectedResultExportFilename({ projectName: "Bracket", analysisType: "harmonic_response", state, model: {} as never }, "csv")).toContain("frequency-120-hz");
+  expect(selectedStateForExport({ ...harmonicSummary, frequencyResponse: undefined }, fields, 1, 0)).toEqual({ kind: "static" });
 });
 
 test("a paused position between frames exports the nearest computed one", () => {

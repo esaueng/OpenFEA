@@ -36,9 +36,8 @@ export function createResultLoader({ store }: WorkspaceRuntime, sources: ResultS
   }
 
   return {
-    /** Reads a study's results without showing them, for a file that includes every study's. */
-    async read(studyId: string): Promise<LocalResultBundle | null> {
-      const { results, document } = store.getState();
+    /** Reads a study's results as of the given state without showing them, for a file that includes every study's. */
+    async read(studyId: string, { results, document }: Pick<WorkspaceState, "results" | "document">): Promise<LocalResultBundle | null> {
       const session = results[studyId];
       return session && document.project ? (await readBundle(studyId, session, document.project.id)).bundle : null;
     },

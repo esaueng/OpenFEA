@@ -212,7 +212,7 @@ export function createProjectActions(runtime: WorkspaceRuntime, services: Projec
         continue;
       }
       try {
-        const bundle = resultBundleForSession(session) ?? await results.read(studyId);
+        const bundle = resultBundleForSession(session) ?? await results.read(studyId, state);
         if (!bundle?.fields.length) throw new Error("The stored results are empty.");
         bundles[studyId] = await portableResultBundle(bundle, services.getRunVariant);
       } catch {

@@ -1,6 +1,7 @@
 import type { ResultField } from "@openfea/schema";
 import * as THREE from "three";
 import type { SolverSurfaceMesh } from "../../../projectFile";
+import { reciprocalSafetyFactor } from "../../../resultSelection";
 import { buildSurfaceTopology, type SurfaceTopology } from "./surfaceTopology";
 
 export function finiteOr0(value: number | undefined): number {
@@ -11,9 +12,6 @@ export function finiteOr0(value: number | undefined): number {
 export type NodeVectors =
   | readonly (readonly [number, number, number])[]
   | { array: ArrayLike<number>; offset: number };
-
-/** A surface vertex shows a safety factor through its reciprocal; this stands in for 1/0. */
-const MAX_RECIPROCAL = 1e6;
 
 /**
  * GPU buffers for one solver surface, shared by the contour surface, its outline and its
@@ -222,12 +220,6 @@ function areaNormals(positions: Float32Array, indices: Uint32Array): { normals: 
     normals[base + 2]! /= length;
   }
   return { normals, lengths };
-}
-
-export function reciprocalSafetyFactor(value: number | undefined): number {
-  if (value === undefined || Number.isNaN(value)) return MAX_RECIPROCAL;
-  if (!Number.isFinite(value)) return value > 0 ? 0 : MAX_RECIPROCAL;
-  return value > 1 / MAX_RECIPROCAL ? 1 / value : MAX_RECIPROCAL;
 }
 
 /** Computed fields are only drawn on the mesh they were solved on, node for node. */

@@ -28,8 +28,10 @@ type MaterialEditorDraft = {
   id: string;
   name: string;
   category: NonNullable<Material["category"]>;
-  /** In stored units. NaN while a field is empty, which leaves an optional property unspecified. */
+  /** In stored units. NaN while a field is empty, which leaves an optional property unspecified, and while its text cannot be read. */
   values: Record<MaterialProperty, number>;
+  /** The fields whose text cannot be read. */
+  unreadable?: readonly MaterialProperty[];
   printProfile?: Material["printProfile"];
 };
 
@@ -189,6 +191,8 @@ export function customMaterialFromDraft(draft: MaterialEditorDraft): { material:
   const name = draft.name.trim();
   const { youngsModulus, poissonRatio, density, yieldStrength, ultimateStrength, thermalConductivity, thermalExpansionCoefficient } = draft.values;
   if (!name) return { error: "Enter a material name." };
+  const [unreadable] = draft.unreadable ?? [];
+  if (unreadable) return { error: `${MATERIAL_PROPERTIES[unreadable].label} cannot be read. Correct it${OPTIONAL_PROPERTIES.includes(unreadable) ? " or clear the field" : ""}.` };
   if (![youngsModulus, density, yieldStrength].every((value) => value > 0 && Number.isFinite(value))) {
     return { error: "Modulus, density, and yield strength must be finite positive values." };
   }
@@ -246,7 +250,10 @@ function MaterialEditor({ draft, unitSystem, error, onChange, onCancel, onSave }
           kind={MATERIAL_PROPERTIES[property].kind}
           value={draft.values[property]}
           unitSystem={unitSystem}
-          onChange={(value) => onChange({ values: { ...draft.values, [property]: value } })}
+          onChange={(value, empty) => onChange({
+            values: { ...draft.values, [property]: value },
+            unreadable: [...(draft.unreadable ?? []).filter((other) => other !== property), ...(Number.isNaN(value) && !empty ? [property] : [])]
+          })}
         />
       ))}
       {draft.printProfile ? <p className="material-editor-profile">Copied {draft.printProfile.process} print profile retained.</p> : <p className="material-editor-profile">No additive profile. CNC/bulk use is unvalidated.</p>}

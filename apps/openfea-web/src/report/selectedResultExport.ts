@@ -111,7 +111,9 @@ export function selectedCanonicalResultFields(input: Pick<SelectedResultExportIn
     }
     if (input.state.kind === "dynamic_frame") return field.frameIndex === input.state.frameIndex;
     if (input.state.kind === "modal_mode" || input.state.kind === "buckling_mode") return field.modeIndex === input.state.modeIndex;
-    return field.frequencyHz !== undefined && nearlyEqual(field.frequencyHz, input.state.frequencyHz);
+    // The solver keeps the fields of one frequency only, and its summary says which.
+    if (field.frequencyHz === undefined) return field.modeIndex === undefined && field.frameIndex === undefined;
+    return nearlyEqual(field.frequencyHz, input.state.frequencyHz);
   });
 }
 

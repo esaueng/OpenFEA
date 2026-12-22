@@ -4,7 +4,8 @@ import { createDocumentActions } from "./documentActions";
 import { createPersistence } from "./persistence";
 import type { ProjectRecord } from "./projectRecord";
 import type { ProjectSlot } from "./projectStorage";
-import { runtimeFor, sampleWorkspace } from "./testSupport";
+import { resultSessionReducer } from "./resultSession";
+import { runtimeFor, sampleWorkspace, staticResults } from "./testSupport";
 import { patchSlice } from "./workspaceState";
 
 beforeEach(() => {
@@ -23,7 +24,7 @@ async function workspace() {
     save: vi.fn(async (_slot: ProjectSlot, record: ProjectRecord) => { saves.push(record); return "saved" as const; }),
     writeJournal: vi.fn(() => true),
     showOpen: vi.fn(),
-    saveResults: vi.fn(async () => undefined)
+    saveResults: vi.fn(async (_key: string, _bundle: unknown, _alsoShown: readonly string[]) => undefined)
   };
   const shelf = { remove: vi.fn(async () => undefined) };
   const persistence = createPersistence(runtime, storage as never, shelf as never);
@@ -109,6 +110,22 @@ describe("autosave", () => {
     await vi.advanceTimersByTimeAsync(0);
     window.dispatchEvent(new Event("pagehide"));
     expect(storage.writeJournal).not.toHaveBeenCalled();
+  });
+
+  test("results that came with a file are stored with the names of all of them, as the library lists none yet", async () => {
+    const { store, storage, persistence } = await workspace();
+    const keys = ["file-1", "file-2", "file-3"];
+    store.update((state) => ({
+      ...state,
+      results: keys.reduce((results, storedAs, index) => {
+        const studyId = `study-${index}`;
+        const session = { runId: `run-${index}`, storedAs, elapsedMs: null, inputsSignature: null, outdatedBy: null };
+        const referenced = resultSessionReducer(results, { type: "referenced", studyId, session, currentSignature: "x" });
+        return resultSessionReducer(referenced, { type: "loaded", studyId, runId: session.runId, bundle: staticResults(session.runId) });
+      }, state.results)
+    }));
+    await persistence.flush();
+    expect(storage.saveResults.mock.calls.map(([key, , alsoShown]) => [key, alsoShown])).toEqual(keys.map((key) => [key, keys]));
   });
 
   test("goes on after a project could not be deleted", async () => {

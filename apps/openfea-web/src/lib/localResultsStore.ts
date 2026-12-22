@@ -48,18 +48,19 @@ async function withoutVolumeOnFailure(content: object, save: (content: object) =
   }
 }
 
-export function saveLocalRunResults(runId: string, results: object): Promise<void> {
-  return withoutVolumeOnFailure(results, (content) => putRunResults(runId, content));
+/** `alsoShown` names stored results that the project being saved shows, before the library lists it. */
+export function saveLocalRunResults(runId: string, results: object, alsoShown: readonly string[] = []): Promise<void> {
+  return withoutVolumeOnFailure(results, (content) => putRunResults(runId, content, alsoShown));
 }
 
-async function putRunResults(runId: string, results: object): Promise<void> {
+async function putRunResults(runId: string, results: object, alsoShown: readonly string[]): Promise<void> {
   const packed = packNumericArrays(results);
   const db = await openResultsDb();
   try {
     await runTransaction(db, "readwrite", (store) => {
       store.put({ runId, savedAt: Date.now(), results: packed } satisfies StoredLocalRunResults);
     });
-    await pruneOldEntries(db);
+    await pruneOldEntries(db, alsoShown);
   } finally {
     db.close();
   }
@@ -136,12 +137,12 @@ export async function deleteLocalRunResults(runIds: readonly string[]): Promise<
  * cannot be read nothing is removed: a full disk is a visible error, a deleted
  * result is not.
  */
-async function pruneOldEntries(db: IDBDatabase): Promise<void> {
+async function pruneOldEntries(db: IDBDatabase, alsoShown: readonly string[]): Promise<void> {
   const runIds = await storeResult(db, (store) => store.getAllKeys());
   if (runIds.length <= MAX_UNREFERENCED_RESULTS) return;
   let referenced: Set<string>;
   try {
-    referenced = new Set((await createProjectLibrary().list()).flatMap((entry) => entry.resultKeys));
+    referenced = new Set([...alsoShown, ...(await createProjectLibrary().list()).flatMap((entry) => entry.resultKeys)]);
   } catch {
     return;
   }

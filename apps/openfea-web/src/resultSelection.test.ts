@@ -117,6 +117,17 @@ describe("result probes", () => {
     expect(resolveResultProbe({ id: "probe-1", anchor: { kind: "surface", surfaceMeshId: surfaceMesh.id, triangle: [0, 1, 2], barycentric: weights } }, field(), surfaceMesh)).toMatchObject({ value: 28, point: [0.3, 0.5, 0] });
   });
 
+  test("reads a safety factor between nodes from the stress, as the contour does", () => {
+    const halfway = (values: number[], weights: [number, number, number] = [0.5, 0.5, 0]) =>
+      resolveResultProbe({ id: "probe-1", anchor: { kind: "surface", surfaceMeshId: surfaceMesh.id, triangle: [0, 1, 2], barycentric: weights } }, field({ type: "safety_factor", component: undefined, values }), surfaceMesh)?.value;
+    // Stresses of 200 and 50 MPa under a strength of 100 average to 125 MPa.
+    expect(halfway([0.5, 2, 2])).toBeCloseTo(0.8, 12);
+    expect(halfway([0.5, 2, 7], [0, 1, 0])).toBeCloseTo(2, 12);
+    // Without stress at one node, the other gives all of it.
+    expect(halfway([3, Number.POSITIVE_INFINITY, 1])).toBeCloseTo(6, 12);
+    expect(halfway([3, Number.NaN, 1])).toBeUndefined();
+  });
+
   test("maps compact envelope indices to the barycentrically governing variant", () => {
     const pin = {
       id: "probe-envelope",

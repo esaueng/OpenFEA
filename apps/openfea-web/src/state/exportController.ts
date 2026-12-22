@@ -276,7 +276,7 @@ export function createExportController(runtime: WorkspaceRuntime, services: Expo
   }
 }
 
-function selectedStateForExport(summary: ResultSummary, fields: readonly ResultField[], modeIndex: number, frameIndex: number): SelectedResultState {
+export function selectedStateForExport(summary: ResultSummary, fields: readonly ResultField[], modeIndex: number, frameIndex: number): SelectedResultState {
   if (isModalResultSummary(summary)) {
     const mode = summary.modes.find((candidate) => candidate.modeIndex === modeIndex) ?? summary.modes[0];
     if (!mode) throw new Error("The selected modal result has no converged mode to export.");
@@ -291,6 +291,7 @@ function selectedStateForExport(summary: ResultSummary, fields: readonly ResultF
     const timeSeconds = fields.find((field) => field.frameIndex === frameIndex && field.timeSeconds !== undefined)?.timeSeconds;
     return { kind: "dynamic_frame", frameIndex, ...(timeSeconds === undefined ? {} : { timeSeconds }) };
   }
+  if (isStructuralResultSummary(summary) && summary.frequencyResponse) return { kind: "harmonic_frequency", frequencyHz: summary.frequencyResponse.peakFrequencyHz };
   return { kind: "static" };
 }
 

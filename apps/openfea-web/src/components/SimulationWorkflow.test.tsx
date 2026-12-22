@@ -1,11 +1,15 @@
+// @vitest-environment happy-dom
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { CustomMaterialSchema } from "@openfea/schema";
-import { describe, expect, test, vi } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import {
   MaterialLibraryModal,
   customMaterialFromDraft
 } from "./SimulationWorkflow";
 import { quantityFromText, quantityText } from "./panels/QuantityField";
+
+afterEach(cleanup);
 
 describe("material library", () => {
   test("renders grouped material categories with compatible-process preview and select action", () => {
@@ -72,6 +76,24 @@ describe("material library", () => {
     expect(refused({ poissonRatio: 0.5 })).toHaveProperty("error");
     expect(refused({ ultimateStrength: 200e6 })).toEqual({ error: "Ultimate strength cannot be below the yield strength." });
     expect(refused({ thermalConductivity: 0 })).toHaveProperty("error");
+    // Text that cannot be read is no empty field: the property would be gone without a word.
+    expect(customMaterialFromDraft({ ...draft, unreadable: ["ultimateStrength"] })).toEqual({ error: "Ultimate strength cannot be read. Correct it or clear the field." });
+  });
+
+  test("a custom material is not saved while a field holds text that cannot be read", () => {
+    const save = vi.fn();
+    render(<MaterialLibraryModal open selectedMaterialId="mat-steel" assignedSelectionLabel="root" unitSystem="SI" onApply={vi.fn()} onSaveCustomMaterial={save} onClose={vi.fn()} />);
+    fireEvent.click(screen.getByText(/Duplicate/));
+    const expansion = screen.getByLabelText(/Thermal expansion/);
+    const submit = () => fireEvent.click(screen.getByText("Save custom material"));
+    fireEvent.change(expansion, { target: { value: "12 kN" } });
+    submit();
+    expect(save).not.toHaveBeenCalled();
+    expect(screen.getByText("Thermal expansion cannot be read. Correct it or clear the field.")).toBeTruthy();
+    fireEvent.change(expansion, { target: { value: "" } });
+    submit();
+    expect(save).toHaveBeenCalledOnce();
+    expect(save.mock.calls[0]![0]).not.toHaveProperty("thermalExpansionCoefficient");
   });
 
   test("the library shows each property in the project's unit", () => {

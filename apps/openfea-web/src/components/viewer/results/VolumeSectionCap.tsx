@@ -4,7 +4,7 @@ import * as THREE from "three";
 import type { ResolvedResultColorScale } from "../../../resultColorScale";
 import { SectionPlaneContext } from "../../sectionView";
 import { applyResultColorScale, createContourMaterial, createResultSurfaceUniforms } from "./resultMaterials";
-import { reciprocalSafetyFactor } from "./resultSurfaceGeometry";
+import { reciprocalSafetyFactor } from "../../../resultSelection";
 import { sliceVolumeField, type ResultVolumeField, type SectionPlaneEquation } from "./volumeSection";
 
 /** The section plane expressed in the coordinates of a mesh drawn with `meshToWorld`. */

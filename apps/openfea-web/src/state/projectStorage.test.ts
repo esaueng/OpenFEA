@@ -1,7 +1,7 @@
 import { IDBFactory } from "fake-indexeddb";
 import "fake-indexeddb/auto";
 import { beforeEach, describe, expect, test, vi } from "vitest";
-import { AUTOSAVE_STORAGE_KEY, AUTOSAVE_UI_STORAGE_KEY } from "../autosaveStorage";
+import { AUTOSAVE_STORAGE_KEY, AUTOSAVE_UI_STORAGE_KEY, writeWorkspacePointer } from "../autosaveStorage";
 import { createProjectLibrary } from "../lib/projectLibrary";
 import { projectJournalKey } from "../lib/projectShelf";
 import type { LocalResultBundle } from "../projectFile";
@@ -432,6 +432,56 @@ describe("the project of an earlier version", () => {
     // Edits made meanwhile are in the journal, and are what opens next time.
     projects.writeJournal(opened.slot, { ...opened.record, savedAt: new Date().toISOString(), project: { ...opened.record.project, name: "Edited" } });
     expect((await open().openLast())?.record.project.name).toBe("Edited");
+  });
+
+  describe("while its results cannot be stored", () => {
+    async function moved() {
+      const context = setup({ [AUTOSAVE_STORAGE_KEY]: autosave });
+      const opened = (await context.projects.openLast())!;
+      await context.projects.save(opened.slot, opened.record, false);
+      expect(context.storage.getItem(AUTOSAVE_STORAGE_KEY)).toBe(autosave);
+      const names = async () => (await context.library.list()).map((entry) => entry.name);
+      return { ...context, opened, names, key: opened.record.results[study.id]!.storedAs! };
+    }
+
+    test("opens with the edits made since, not as it was then", async () => {
+      const { projects, open, opened, names } = await moved();
+      const edited = { ...opened.record, project: { ...opened.record.project, name: "Edited" } };
+      await projects.save(opened.slot, edited, false);
+      const again = (await open().openLast())!;
+      expect(again.record.project.name).toBe("Edited");
+      expect(again.slot.id).toBe(opened.slot.id);
+      expect(again.unsaved).toBe(false);
+      expect(await names()).toEqual(["Edited"]);
+    });
+
+    test("brings the results again, and goes from its old place once they are stored", async () => {
+      const { storage, results, open, key } = await moved();
+      const projects = open();
+      const again = (await projects.openLast())!;
+      expect(again.bundles[study.id]).toMatchObject({ completedRunId: "run-old", summary: { maxStress: 3 } });
+      results.set(key, again.bundles[study.id]!);
+      await projects.save(again.slot, again.record, false, false);
+      expect(storage.getItem(AUTOSAVE_STORAGE_KEY)).toBeNull();
+      expect((await open().open(again.slot.id))!.bundles).toEqual({});
+    });
+
+    test("is not needed any more once the study was run again", async () => {
+      const { projects, storage, open, opened } = await moved();
+      const rerun = { ...opened.record, results: { [study.id]: { runId: "run-new", inputsSignature: null, elapsedMs: null, outdatedBy: null } } };
+      await projects.save(opened.slot, rerun, false);
+      expect(storage.getItem(AUTOSAVE_STORAGE_KEY)).toBeNull();
+      expect((await open().open(opened.slot.id))!.record.results[study.id]!.runId).toBe("run-new");
+    });
+
+    test("does not take the place of the project that was open last, and still opens with its results", async () => {
+      const { projects, storage, open, opened } = await moved();
+      const other = projects.newSlot("other");
+      await projects.save(other, recordOf("Other"), false);
+      writeWorkspacePointer({ projectId: "other", themeMode: "dark" }, storage, null);
+      expect((await open().openLast())?.record.project.name).toBe("Other");
+      expect((await open().open(opened.slot.id))?.bundles[study.id]).toMatchObject({ completedRunId: "run-old" });
+    });
   });
 
   test("a newer autosave written by another tab of the earlier version is not removed", async () => {

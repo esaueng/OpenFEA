@@ -333,7 +333,7 @@ function nonlinearLines({ loadFraction, contacts }: NonlinearSummary): QualityLi
     status: loadFraction >= 1 ? "pass" : "concern",
     detail: loadFraction >= 1
       ? "The part reached balance under the full load."
-      : "The part could not be brought into balance under more load than this. Every result is at this share of the load, not at the full load."
+      : "The part could not be brought into balance under more load than this. Results are at the share of the load that it carried, not at the full load."
   }];
   if (contacts?.length) {
     const open = contacts.filter((contact) => contact.areaInContact === 0).length;

@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { describe, expect, test, vi } from "vitest";
-import { reciprocalSafetyFactor, ResultSurfaceGeometry } from "./resultSurfaceGeometry";
+import { reciprocalSafetyFactor } from "../../../resultSelection";
+import { ResultSurfaceGeometry } from "./resultSurfaceGeometry";
 
 type Vector = [number, number, number];
 

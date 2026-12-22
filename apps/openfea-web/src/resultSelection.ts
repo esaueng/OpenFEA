@@ -194,7 +194,7 @@ export function resolveResultProbe(
     if (!surfaceMesh || pin.anchor.surfaceMeshId !== surfaceMesh.id) return null;
     if (!isAlignedSurfaceNodeField(scalarField, surfaceMesh)) return null;
     const point = barycentricPoint(surfaceMesh.nodes, pin.anchor.triangle, pin.anchor.barycentric);
-    const value = barycentricScalar(scalarField.values, pin.anchor.triangle, pin.anchor.barycentric);
+    const value = surfaceValue(scalarField, pin.anchor.triangle, pin.anchor.barycentric);
     if (!point || !Number.isFinite(value)) return null;
     return { id: pin.id, anchor: pin.anchor, point, value, units: scalarField.units };
   }
@@ -203,6 +203,26 @@ export function resolveResultProbe(
   const value = interpolateScalarFromSamples(pin.anchor.point, samples);
   if (!Number.isFinite(value)) return null;
   return { id: pin.id, anchor: pin.anchor, point: pin.anchor.point, value, units: scalarField.units };
+}
+
+/**
+ * Stress runs in a straight line across a triangle and the safety factor
+ * divides by it, so the factor follows its reciprocal. The contour draws it so too.
+ */
+function surfaceValue(field: ResultField, triangle: [number, number, number], barycentric: [number, number, number]): number {
+  if (field.type !== "safety_factor") return barycentricScalar(field.values, triangle, barycentric);
+  const corners = triangle.map((node) => field.values[node]);
+  if (corners.some((corner) => corner === undefined || Number.isNaN(corner))) return Number.NaN;
+  return 1 / barycentricScalar(corners.map(reciprocalSafetyFactor), [0, 1, 2], barycentric);
+}
+
+/** Stands in for 1/0 in a reciprocal safety factor. */
+const MAX_RECIPROCAL = 1e6;
+
+export function reciprocalSafetyFactor(value: number | undefined): number {
+  if (value === undefined || Number.isNaN(value)) return MAX_RECIPROCAL;
+  if (!Number.isFinite(value)) return value > 0 ? 0 : MAX_RECIPROCAL;
+  return value > 1 / MAX_RECIPROCAL ? 1 / value : MAX_RECIPROCAL;
 }
 
 /** Resolve the compact envelope index near a barycentric surface probe. */

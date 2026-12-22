@@ -14,7 +14,7 @@ import { solveCoreStatic } from "@openfea/solver-cpu";
 import type { ResultField } from "@openfea/schema";
 import { surfaceDeformation } from "../resultDeformation";
 import { solverSurfaceResultFields } from "../solverSurfaceFields";
-import { reciprocalSafetyFactor } from "./viewer/results/resultSurfaceGeometry";
+import { reciprocalSafetyFactor } from "../resultSelection";
 import { ResultSurfaceView } from "./viewer/results/resultSurfaceView";
 import type { SolverSurfaceMesh } from "../projectFile";
 import type { ResultMode, StressComponent } from "../workspaceViewTypes";
