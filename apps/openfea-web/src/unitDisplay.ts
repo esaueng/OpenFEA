@@ -204,7 +204,10 @@ export function resultSummaryForUnits(summary: ResultSummary, unitSystem: UnitSy
     maxDisplacement: displacement.value,
     maxDisplacementUnits: displacement.units,
     reactionForce: reaction.value,
-    reactionForceUnits: reaction.units
+    reactionForceUnits: reaction.units,
+    ...(summary.loadSummary?.appliedLoadMagnitude !== undefined ? {
+      loadSummary: { ...summary.loadSummary, appliedLoadMagnitude: forceForUnits(summary.loadSummary.appliedLoadMagnitude, summary.reactionForceUnits, unitSystem).value }
+    } : {})
   };
 }
 

@@ -1139,6 +1139,7 @@ export const StructuralResultSummarySchema = z.object({
   diagnostics: z.array(DiagnosticSchema).optional().default([]),
   loadSummary: z
     .object({
+      /** Magnitudes of the applied forces added up, in `reactionForceUnits`. Absent where something other than a force stresses the part too. */
       appliedLoadMagnitude: z.number().optional(),
       peakReactionForce: z.number().optional(),
       currentFrameReactionForce: z.number().optional(),

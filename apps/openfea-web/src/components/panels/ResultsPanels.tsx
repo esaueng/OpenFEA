@@ -10,7 +10,7 @@ import { RESULT_FIELDS } from "@openfea/study-core";
 import { type ResultMode } from "../../workspaceViewTypes";
 import { availableStressComponents } from "../../resultSelection";
 import { formatDisplayNumber, formatMeshSourceLabel, formatResultMetric, formatResultNumber, hasResultUnit, legacyResultWarningForProvenance, solverMethodForResult, solverRunnerLabelForResult } from "../../unitDisplay";
-import { assessStructuralResult, reactionIsAppliedLoad } from "../../resultAssessment";
+import { assessStructuralResult, reactionIsAppliedLoad, scaledLoads } from "../../resultAssessment";
 import { dynamicPlaybackFrames, resultModesForSummary } from "../../resultFields";
 import { structuralHeadlineLabels } from "../../resultHeadlineLabels";
 import { assessResultQuality, conditionalAssessment } from "../../resultQuality";
@@ -405,11 +405,11 @@ export function ResultsPanelContent({
                     <span>FoS</span>
                   </span>
                 </label>
-                {!reactionIsAppliedLoad(resultSummary, activeVariant?.kind) ? (
+                {!reactionIsAppliedLoad(resultSummary) ? (
                   <div className="capacity-readout">
                     <span>Load multiplier</span>
                     <strong>{`${formatLoadCapacity(loadCapacity.loadScale)}x`}</strong>
-                    <small>Scale every load by this factor to reach the target.</small>
+                    <small>{`Multiply ${scaledLoads(study)} by this factor to reach the target.`}</small>
                     <small>{`At 1.0 FoS · ${formatLoadCapacity(loadCapacityAtOne.loadScale)}x`}</small>
                   </div>
                 ) : (

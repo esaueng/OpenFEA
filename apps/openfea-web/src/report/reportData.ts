@@ -17,7 +17,7 @@ import { meshQualityElementLabel, meshQualityReportRows } from "../meshQualityDi
 import { MODAL_DIRECTIONS, PROJECTED_PARTICIPATION_NOTE, cumulativeParticipation, formatMassKg, formatMassPercent, formatMassTripleKg } from "../modalMassParticipation";
 import { resultColorForValue } from "../resultColorScale";
 import { formatDeformationFactor } from "../resultDeformation";
-import { BUCKLING_LIMIT_NOTE, assessBuckling, assessStructuralResult, formatPlasticStrain, reactionIsAppliedLoad } from "../resultAssessment";
+import { BUCKLING_LIMIT_NOTE, assessBuckling, assessStructuralResult, formatPlasticStrain, reactionIsAppliedLoad, scaledLoads } from "../resultAssessment";
 import { boundaryHeatReadout, structuralHeadlineLabels } from "../resultHeadlineLabels";
 import {
   INVALID_REACTION_WARNING,
@@ -562,11 +562,12 @@ function loadCapacityRows(input: BuildReportDataInput, summary: StructuralResult
     return [];
   }
   const limitLabel = `at FoS 1.0, ${(input.safetyFactorBasis ?? YIELD_SAFETY_FACTOR_BASIS).shortLabel}`;
-  if (!reactionIsAppliedLoad(summary, input.variant?.kind)) {
+  if (!reactionIsAppliedLoad(summary)) {
+    const loads = scaledLoads(input.study);
     return [
-      { label: `Load multiplier ${limitLabel}`, value: `${formatResultNumber(atLimit.loadScale)}x every load` },
+      { label: `Load multiplier ${limitLabel}`, value: `${formatResultNumber(atLimit.loadScale)}x ${loads}` },
       { label: "Target factor of safety", value: formatResultNumber(target) },
-      { label: "Load multiplier at target FoS", value: `${formatResultNumber(atTarget.loadScale)}x every load` }
+      { label: "Load multiplier at target FoS", value: `${formatResultNumber(atTarget.loadScale)}x ${loads}` }
     ];
   }
   return [

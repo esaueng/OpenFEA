@@ -531,6 +531,7 @@ describe("RightPanel payload mass controls", () => {
         maxDisplacementUnits: "mm",
         safetyFactor: 1.8,
         reactionForce: 500,
+        loadSummary: { appliedLoadMagnitude: 500 },
         reactionForceUnits: "N",
         provenance: {
           kind: "opencae_core_fea",
@@ -2576,6 +2577,12 @@ describe("run readiness, tier labels and result capture locks", () => {
     const transient = { analysisType: "dynamic_structural" as const, startTime: 0, endTime: 0.1, timeStep: 0.005, outputInterval: 0.005, frameCount: 21, peakDisplacementTimeSeconds: 0.1, peakDisplacement: 1 };
     const html = renderPanel("results", { resultSummary: { ...resultSummary, maxStress: 48.4, safetyFactor: 5.7, reactionForce: 500, provenance: computedProvenance, transient } });
     expect(html).toContain("Load multiplier");
+    expect(html).not.toContain("Max total load");
+  });
+
+  test("loads that push against each other are scaled by a factor, not by what is left of them at the supports", () => {
+    const html = renderPanel("results", { resultSummary: { ...resultSummary, maxStress: 46.2, safetyFactor: 6, reactionForce: 50, loadSummary: { appliedLoadMagnitude: 1950 }, provenance: computedProvenance } });
+    expect(html).toContain("<span>Load multiplier</span><strong>4x</strong><small>Multiply every load by this factor to reach the target.</small>");
     expect(html).not.toContain("Max total load");
   });
 

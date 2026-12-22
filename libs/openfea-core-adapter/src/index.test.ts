@@ -3,7 +3,7 @@ import { describe, expect, test, vi } from "vitest";
 import { MAX_CORE_MODEL_ELEMENTS, solverSurfaceMeshFromModel, type OpenFEAModelJson, type SolverSurfaceMesh, type SurfaceFacetJson, type SurfaceSetJson } from "@openfea/core";
 import { solveCoreStatic } from "@openfea/solver-cpu";
 import { createStructuredCantileverModel } from "../../../packages/solver-cpu/tests/helpers";
-import { MAX_RESULT_FIELD_VALUES, ResultSummarySchema, StudySchema, type DisplayModel, type RunVariantResult, type Study } from "@openfea/schema";
+import { MAX_RESULT_FIELD_VALUES, ResultSummarySchema, StudySchema, type DisplayModel, type Load, type RunVariantResult, type StructuralResultSummary, type Study } from "@openfea/schema";
 import { autoSolverBackend, bracketMeshSizeMmForPreset, buildOpenFeaCoreModelForStudy, geometrySourceForStudy, displayComponentToSolverFrame, displayPointToSolverFrame, displayDirectionToSolverFrame, explicitSolverBackend, openFeaCoreEligibility, resolveSolverBackend, topologySpanIsUsable, type CoreMeshStatistics } from "./index";
 import { solverWarnings, staticEnvelopeVariant, trySolveOpenFeaCoreStudy } from "./solve";
 
@@ -435,6 +435,52 @@ describe("local core solve mesh statistics", () => {
     expect(stats!.freeDofs).toBeLessThan(stats!.totalDofs);
     expect(stats!.constrainedDofs).toBe(stats!.totalDofs - stats!.freeDofs);
     expect(stats!.representativeElementSizeMm).toBeGreaterThan(0);
+  });
+});
+
+describe("the force a static result was loaded with", () => {
+  const tip = (id: string, type: Load["type"], parameters: Record<string, unknown>) => ({ id, type, selectionRef: "selection-load-face", parameters, status: "complete" }) as Load;
+  const force = (id: string, value: number, direction: number[]) => tip(id, "force", { value, units: "N", direction });
+  const down = [0, -1, 0];
+  const up = [0, 1, 0];
+
+  function variantsOf(overrides: Partial<Study>) {
+    const solved = trySolveOpenFeaCoreStudy({ study: studyFixture({ meshSettings: { preset: "coarse", status: "complete" }, ...overrides } as Partial<Study>), runId: "run", displayModel: cantileverDisplayModel() });
+    if (!solved.ok) throw new Error(solved.reason);
+    return solved.result.variants!.map((variant) => variant.summary as StructuralResultSummary);
+  }
+
+  test("adds up the magnitudes of the applied forces, also where they cancel in the reaction", () => {
+    const [balanced] = variantsOf({ loads: [force("a", 1000, down), force("b", 950, up)] });
+    expect(balanced!.reactionForce).toBeCloseTo(50, 3);
+    expect(balanced!.loadSummary?.appliedLoadMagnitude).toBeCloseTo(1950, 6);
+    const [aligned] = variantsOf({ loads: [force("a", 1000, down), force("b", 950, down)] });
+    expect(aligned!.loadSummary?.appliedLoadMagnitude).toBeCloseTo(aligned!.reactionForce, 3);
+    // A pressure counts with its area: 2 MPa on the 24 x 24 mm end face.
+    const [pressed] = variantsOf({ loads: [tip("p", "pressure", { value: 2, units: "MPa" })] });
+    expect(pressed!.loadSummary?.appliedLoadMagnitude).toBeCloseTo(1152, 6);
+  });
+
+  test("scales each case of a combination with its factor", () => {
+    const [, , combined, envelope] = variantsOf({
+      loads: [force("a", 500, down), force("b", 250, down)],
+      loadCases: [{ id: "a", name: "A", enabled: true, loadIds: ["a"] }, { id: "b", name: "B", enabled: true, loadIds: ["b"] }],
+      loadCombinations: [{ id: "c", name: "C", enabled: true, factors: [{ caseId: "a", factor: 1 }, { caseId: "b", factor: -0.5 }] }]
+    });
+    expect(combined!.reactionForce).toBeCloseTo(375, 3);
+    expect(combined!.loadSummary?.appliedLoadMagnitude).toBeCloseTo(625, 6);
+    expect(envelope!.loadSummary).toBeUndefined();
+  });
+
+  test("names no force where something else loads the part too", () => {
+    const [heated] = variantsOf({ loads: [force("a", 500, down), tip("t", "temperature", { value: 80, referenceTemperature: 20, units: "degC" })] });
+    expect(heated!.loadSummary).toBeUndefined();
+    const study = studyFixture();
+    const [moved] = variantsOf({
+      loads: [force("a", 500, down)],
+      constraints: [...study.constraints, { id: "pd", type: "prescribed_displacement", selectionRef: "selection-load-face", parameters: { value: 0.5, units: "mm", component: "x" }, status: "complete" }]
+    } as Partial<Study>);
+    expect(moved!.loadSummary).toBeUndefined();
   });
 });
 

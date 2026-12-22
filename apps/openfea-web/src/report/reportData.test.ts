@@ -10,7 +10,7 @@ import { resolveResultColorScale } from "../resultColorScale";
 import { formatDeformationFactor, resolvedDeformation } from "../resultDeformation";
 import { TET4_BENDING_LOCKING_NOTE } from "../runAdvisories";
 import { rebaseSafetyFactorSummary, resolveSafetyFactorBasis } from "../safetyFactorBasis";
-import { stressPascalsFromProjectUnits } from "../unitDisplay";
+import { resultSummaryForUnits, stressPascalsFromProjectUnits } from "../unitDisplay";
 
 const productionSummary: StructuralResultSummary = {
   maxStress: 142,
@@ -20,6 +20,7 @@ const productionSummary: StructuralResultSummary = {
   safetyFactor: 1.8,
   reactionForce: 500,
   reactionForceUnits: "N",
+  loadSummary: { appliedLoadMagnitude: 500 },
   provenance: {
     kind: "opencae_core_fea",
     solver: "opencae-core-sparse-tet",
@@ -295,7 +296,7 @@ describe("buildReportData", () => {
     expect(lift.results[0]).toEqual({ label: "Load case", value: "Lift" });
     expect(lift.loads.headers.at(-1)).toBe("Load case");
     expect(lift.loads.rows[0]?.at(-1)).toBe("Lift");
-    const envelope = report({ study: cases, variant: { name: "Envelope", kind: "envelope" }, targetSafetyFactor: 2 });
+    const envelope = report({ study: cases, variant: { name: "Envelope", kind: "envelope" }, resultSummary: { ...productionSummary, loadSummary: undefined }, targetSafetyFactor: 2 });
     expect(envelope.keyResults[0]).toEqual({ label: "Max von Mises stress, any case", value: "142 MPa" });
     expect(envelope.loadCapacity).toEqual([
       { label: "Load multiplier at FoS 1.0, yield, von Mises", value: "1.8x every load" },
@@ -460,6 +461,28 @@ describe("buildReportData", () => {
       { label: "Target factor of safety", value: "2" },
       { label: "Max load at target FoS", value: "450 N (0.9x current)" }
     ]);
+  });
+
+  test("states a multiplier where the reaction is not the applied load", () => {
+    // 1000 N against 950 N: the supports carry 50 N of the 1950 N on the part.
+    const balanced = { ...productionSummary, reactionForce: 50, loadSummary: { appliedLoadMagnitude: 1950 } };
+    expect(report({ resultSummary: balanced, targetSafetyFactor: 2 }).loadCapacity).toEqual([
+      { label: "Load multiplier at FoS 1.0, yield, von Mises", value: "1.8x every load" },
+      { label: "Target factor of safety", value: "2" },
+      { label: "Load multiplier at target FoS", value: "0.9x every load" }
+    ]);
+    // A result of an earlier version does not say what was applied.
+    const { loadSummary: _applied, ...earlier } = balanced;
+    expect(report({ resultSummary: earlier }).loadCapacity[0]!.label).toContain("Load multiplier");
+    // The comparison holds in either unit system.
+    const inPounds = resultSummaryForUnits(productionSummary, "US");
+    expect(report({ unitSystem: "US", resultSummary: inPounds }).loadCapacity[0]).toEqual({ label: "Current applied load", value: "112.4 lbf" });
+  });
+
+  test("an imposed displacement has to grow with the loads", () => {
+    const study = bracketDemoProject.studies[0]!;
+    const moved = { ...study, constraints: [...study.constraints, { ...study.constraints[0]!, id: "pd", type: "prescribed_displacement", parameters: { value: 0.5, units: "mm", component: "x" } }] } as Study;
+    expect(report({ study: moved, resultSummary: { ...productionSummary, loadSummary: undefined } }).loadCapacity[0]!.value).toBe("1.8x every load and imposed displacement");
   });
 
   test("defaults the reverse-check target to 1.5 and omits it when the reaction force is invalid", () => {

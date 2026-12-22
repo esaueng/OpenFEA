@@ -1,5 +1,6 @@
 import { assessResultFailure } from "@openfea/schema";
-import type { BucklingResultSummary, FailureAssessment, RunVariantRef, SafetyFactorStrength, StructuralResultSummary } from "@openfea/schema";
+import type { BucklingResultSummary, FailureAssessment, SafetyFactorStrength, StructuralResultSummary, Study } from "@openfea/schema";
+import { drivenByImposedMotion } from "@openfea/study-core";
 import { formatPercent } from "./meshConvergenceAnalysis";
 import { formatResultNumber } from "./unitDisplay";
 
@@ -61,12 +62,23 @@ export function formatPlasticStrain(strain: number): string {
   return `${formatResultNumber(strain * 100)}%`;
 }
 
+/** Two forces two degrees apart add up to within this of their magnitudes. */
+const SAME_DIRECTION_TOLERANCE = 1e-3;
+
 /**
- * Whether the reaction in the summary is the load behind its peak stress. A
- * transient reports the last frame's, an envelope the largest of several cases,
- * and a vibrating part one amplified by resonance, so there only a factor on
- * the load holds and not a load.
+ * Whether the reaction in the summary is the whole load on the part. It is not
+ * where loads push against each other, in a transient, which reports its last
+ * frame, and in a vibration, which resonance amplifies. Nothing is recorded
+ * where a temperature or an imposed displacement stresses the part too, for an
+ * envelope and in results of earlier versions. There only a factor on the loads
+ * holds.
  */
-export function reactionIsAppliedLoad(summary: Pick<StructuralResultSummary, "transient" | "frequencyResponse">, variantKind?: RunVariantRef["kind"]): boolean {
-  return !summary.transient && !summary.frequencyResponse && variantKind !== "envelope";
+export function reactionIsAppliedLoad({ reactionForce, loadSummary, transient, frequencyResponse }: Pick<StructuralResultSummary, "reactionForce" | "loadSummary" | "transient" | "frequencyResponse">): boolean {
+  const applied = loadSummary?.appliedLoadMagnitude;
+  return applied !== undefined && !transient && !frequencyResponse && Math.abs(reactionForce - applied) <= applied * SAME_DIRECTION_TOLERANCE;
+}
+
+/** What a load multiplier multiplies: stress is in proportion to all of it together. */
+export function scaledLoads(study: Study): string {
+  return drivenByImposedMotion(study) ? "every load and imposed displacement" : "every load";
 }

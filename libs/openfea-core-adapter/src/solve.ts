@@ -1,5 +1,5 @@
 /** Solves a study. Kept apart from `studyModel.ts`, so the page can describe a study without loading the solvers. */
-import { finiteExtrema, solverSurfaceMeshFromModel, solverVolumeWithOwners, type CoreVolumeResult, type OpenFEAModelJson, type CoreStructuralSolveResult } from "@openfea/core";
+import { assembleNodalLoadVectorWithDiagnostics, finiteExtrema, solverSurfaceMeshFromModel, solverVolumeWithOwners, type CoreVolumeResult, type OpenFEAModelJson, type CoreStructuralSolveResult } from "@openfea/core";
 import { outOfMemoryError, solveSteadyStateThermal, type CpuSolverOptions, type DynamicLoadProfile, type LinearSolverDiagnostics } from "@openfea/solver-cpu";
 import { SMALLER_MESH } from "@openfea/solver-cpu/limits";
 import { CPU_TET_DOF_THRESHOLD, MAX_WEBGPU_TET4_DOFS, WEBGPU_TET4_AUTOMATIC_ENABLED, solveStaticTet4ModelWebGpu } from "@openfea/solver-webgpu";
@@ -128,7 +128,8 @@ export function trySolveOpenFeaCoreStudy({ study, sourceStudies = [], runId, dis
             caseId: entry.id,
             result: entry.result,
             runId,
-            loadDiagnostics: loadDiagnosticsForCases(coreBuild, caseById.get(entry.id))
+            loadDiagnostics: loadDiagnosticsForCases(coreBuild, caseById.get(entry.id)),
+            appliedForce: appliedForceMagnitude(coreBuild.model, [{ caseId: entry.id, factor: 1 }])
           })),
         ...solved.combinations.map((entry) => runVariantFromCoreResult({
           id: `combination:${entry.id}`,
@@ -142,7 +143,8 @@ export function trySolveOpenFeaCoreStudy({ study, sourceStudies = [], runId, dis
             return factor !== 0 && input ? input.diagnostics : [];
           }),
           loadDiagnostics: loadDiagnosticsForCases(coreBuild, ...(combinationById.get(entry.id)?.factors ?? [])
-            .map(({ caseId, factor }) => factor !== 0 ? caseById.get(caseId) : undefined))
+            .map(({ caseId, factor }) => factor !== 0 ? caseById.get(caseId) : undefined)),
+          appliedForce: appliedForceMagnitude(coreBuild.model, combinationById.get(entry.id)?.factors ?? [])
         }))
       ];
       if (variants.length > 1) variants.push(staticEnvelopeVariant(variants, runId));
@@ -520,7 +522,31 @@ function loadDiagnosticsForCases(coreBuild: CoreStudyModel, ...loadCases: Array<
   return [...loadIds].flatMap((loadId) => coreBuild.diagnosticsByLoadId.get(loadId) ?? []);
 }
 
-function runVariantFromCoreResult({ id, name, kind, caseId, combinationId, result, runId, convergenceInputs = [], loadDiagnostics }: {
+/**
+ * The magnitudes of the applied forces added up, each case times its factor. The
+ * reaction equals it only where all of them push the same way. Undefined when a
+ * temperature, a bolt preload or an imposed displacement stresses the part too:
+ * no force stands for those.
+ */
+function appliedForceMagnitude(model: OpenFEAModelJson, factors: readonly { caseId: string; factor: number }[]): number | undefined {
+  let total = 0;
+  for (const { caseId, factor } of factors) {
+    if (factor === 0) continue;
+    const step = model.steps[coreStepIndexForLoadCase(model, caseId)]!;
+    const moved = model.boundaryConditions.some((condition) => condition.type === "prescribedDisplacement" && condition.value !== 0 && step.boundaryConditions.includes(condition.name));
+    const applied = assembleNodalLoadVectorWithDiagnostics(model, "loads" in step ? step.loads : []).diagnostics.perLoad;
+    if (moved || applied.some((load) => load.type === "temperature" || load.type === "equivalentBoltPreload")) return undefined;
+    for (const load of applied) {
+      const source = model.loads.find(({ name }) => name === load.name);
+      // Pressure on a curved face partly cancels in its resultant, so it counts with the area it acts on.
+      const force = source?.type === "pressure" ? Math.abs(source.pressure) * (load.surfaceArea ?? 0) : load.totalAppliedForceMagnitude;
+      total += Math.abs(factor) * force;
+    }
+  }
+  return total;
+}
+
+function runVariantFromCoreResult({ id, name, kind, caseId, combinationId, result, runId, convergenceInputs = [], loadDiagnostics, appliedForce }: {
   id: string;
   name: string;
   kind: "case" | "combination";
@@ -530,6 +556,7 @@ function runVariantFromCoreResult({ id, name, kind, caseId, combinationId, resul
   runId: string;
   convergenceInputs?: unknown[];
   loadDiagnostics: readonly Diagnostic[];
+  appliedForce?: number;
 }): RunVariantResult {
   const diagnostics = [...solverWarnings([...result.diagnostics, ...convergenceInputs]), ...loadDiagnostics];
   return {
@@ -538,7 +565,11 @@ function runVariantFromCoreResult({ id, name, kind, caseId, combinationId, resul
     kind,
     ...(caseId ? { caseId } : {}),
     ...(combinationId ? { combinationId } : {}),
-    summary: { ...result.summary, ...(diagnostics.length ? { diagnostics } : {}) } as unknown as ResultSummary,
+    summary: {
+      ...result.summary,
+      ...(appliedForce !== undefined ? { loadSummary: { appliedLoadMagnitude: appliedForce } } : {}),
+      ...(diagnostics.length ? { diagnostics } : {})
+    } as unknown as ResultSummary,
     fields: result.fields.map((field) => ({ ...field, runId, variantId: id })) as unknown as ResultField[],
     ...(result.volume ? { volumeStates: result.volume.states } : {})
   };
