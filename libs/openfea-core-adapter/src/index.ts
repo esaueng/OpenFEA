@@ -1540,8 +1540,14 @@ export function staticEnvelopeVariant(variants: RunVariantResult[], runId: strin
     return Number.isFinite(value) && value > 0 ? value : Number.NaN;
   })?.min ?? Number.POSITIVE_INFINITY;
   const reactionForce = finiteExtrema(structuralSummaries, (summary) => summary.reactionForce)?.max ?? 0;
-  const maxStress = Math.max(stressExtent.max, 0);
+  // The surface field is nodally averaged; the reported peak and the safety factor
+  // beside it are the unaveraged element values of the governing variant.
+  const governing = structuralSummaries.reduce((worst, summary) => summary.maxStress > worst.maxStress ? summary : worst, structuralSummaries[0]!);
+  const maxFieldStress = Math.max(stressExtent.max, 0);
+  const maxStress = Math.max(maxFieldStress, governing?.maxStress ?? 0);
   const maxDisplacement = Math.max(displacementExtent.max, 0);
+  const peakLocations = envelopePeakLocations(referenceStress, stress, maxFieldStress, referenceDisplacement, displacement, maxDisplacement);
+  const governingPeak = governing && governing.maxStress >= maxFieldStress ? governing.peakLocations?.stress : undefined;
   return {
     id: "envelope",
     name: "Envelope",
@@ -1558,7 +1564,7 @@ export function staticEnvelopeVariant(variants: RunVariantResult[], runId: strin
       diagnostics: [...new Map(structuralSummaries.flatMap((summary) => (summary.diagnostics ?? [])
         .filter((diagnostic) => diagnostic.id === "partial-convergence")
         .map((diagnostic) => [diagnostic.message, diagnostic] as const))).values()],
-      ...envelopePeakLocations(referenceStress, stress, maxStress, referenceDisplacement, displacement, maxDisplacement)
+      ...(governingPeak ? { peakLocations: { ...peakLocations.peakLocations, stress: governingPeak } } : peakLocations)
     },
     fields: [
       {
@@ -1569,7 +1575,7 @@ export function staticEnvelopeVariant(variants: RunVariantResult[], runId: strin
         component: "von_mises",
         values: stress,
         min: stressExtent.min,
-        max: maxStress
+        max: maxFieldStress
       },
       {
         ...referenceDisplacement,

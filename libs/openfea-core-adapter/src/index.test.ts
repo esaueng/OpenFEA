@@ -1024,6 +1024,25 @@ describe("static result envelopes", () => {
     expect(envelope?.summary).not.toHaveProperty("peakLocations");
   });
 
+  test("reports the governing case's unaveraged peak, the one its safety factor is based on", () => {
+    const variant = (id: string, maxStress: number, safetyFactor: number, node: number): RunVariantResult => ({
+      id,
+      name: id,
+      kind: "case",
+      summary: {
+        maxStress, maxStressUnits: "MPa", maxDisplacement: 1, maxDisplacementUnits: "mm", safetyFactor, reactionForce: 1, reactionForceUnits: "N",
+        peakLocations: { stress: { surfaceMeshId: "solver-surface", surfaceNodeIndex: node } }
+      },
+      fields: [
+        { id: `${id}-stress`, runId: "run", type: "stress", component: "von_mises", location: "node", values: [30, 32], min: 30, max: 32, units: "MPa", surfaceMeshRef: "solver-surface" },
+        { id: `${id}-displacement`, runId: "run", type: "displacement", location: "node", values: [1, 1], vectors: [[0, 0, 1], [0, 0, 1]], min: 1, max: 1, units: "mm", surfaceMeshRef: "solver-surface" }
+      ]
+    } as RunVariantResult);
+    const envelope = staticEnvelopeVariant([variant("case-a", 45, 2, 0), variant("case-b", 40, 2.25, 1)], "run");
+    expect(envelope.summary).toMatchObject({ maxStress: 45, safetyFactor: 2, peakLocations: { stress: { surfaceNodeIndex: 0 } } });
+    expect(envelope.fields[0]).toMatchObject({ values: [30, 32], max: 32 });
+  });
+
   test("locates envelope peaks at their solver surface nodes", () => {
     const variant = (id: string, stress: number[], displacement: number[]): RunVariantResult => ({
       id,
