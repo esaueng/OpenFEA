@@ -30,6 +30,9 @@ const TRIANGLE_QUADRATURE: ReadonlyArray<{ barycentric: readonly [number, number
 
 /** The centroid rule is exact for the linear shape functions of a flat triangle. */
 const TRI3_POINTS: FacetShapePoint[] = [{ shape: [1 / 3, 1 / 3, 1 / 3], dXi: [-1, 1, 0], dEta: [-1, 0, 1], weight: 1 / 2 }];
+const TRI3_PRODUCT_POINTS = TRIANGLE_QUADRATURE.map(({ barycentric, weight }): FacetShapePoint => ({
+  shape: [...barycentric], dXi: [-1, 1, 0], dEta: [-1, 0, 1], weight
+}));
 const TRI6_POINTS = TRIANGLE_QUADRATURE.map(({ barycentric, weight }) => tri6Point(barycentric, weight));
 
 /** Integrals a distributed surface load needs, on the isoparametric Tri3 or Tri6 facet. */
@@ -60,6 +63,22 @@ export function integrateFacet(coordinates: ArrayLike<number>, nodes: ArrayLike<
     }
   }
   return { area, areaVector, centroid, shapeAreas, shapeAreaVectors };
+}
+
+/**
+ * Quadrature points of a facet with their shape functions, unit normal and
+ * share of the area. Products of two shape functions integrate exactly on a
+ * flat facet.
+ */
+export function facetQuadrature(
+  coordinates: ArrayLike<number>,
+  nodes: ArrayLike<number>
+): Array<{ shape: number[]; normal: [number, number, number]; area: number }> {
+  return (nodes.length === 3 ? TRI3_PRODUCT_POINTS : pointsFor(nodes.length)).map((point) => {
+    const [x, y, z] = scaledNormal(coordinates, nodes, point);
+    const area = Math.hypot(x, y, z);
+    return { shape: point.shape, normal: area > 0 ? [x / area, y / area, z / area] : [0, 0, 0], area };
+  });
 }
 
 /** x,ξ × x,η times the quadrature weight. */

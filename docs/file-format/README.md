@@ -66,6 +66,9 @@ Schema `0.4.0` adds steady-state conduction and solved assembly connections:
 
 - `isotropicLinearElastic` materials may carry `thermalConductivity`. It is `W/(m·K)` in `m-N-s-Pa` models and `W/(mm·K)` in `mm-N-s-MPa` models; adapters convert catalog values explicitly.
 - `prescribedTemperature` fixes a node or surface set in degrees Celsius. `surfaceHeatFlux` is positive heat entering a surface in `W/m²` or `W/mm²`. `volumetricHeatGeneration` is positive internally generated heat in `W/m³` or `W/mm³`.
+- `convection` exchanges heat `h (T∞ − T)` with a fluid through a surface set; `coefficient` is in `W/(m²·K)` or `W/(mm²·K)`. A thermal step needs a prescribed temperature or convection.
+- A `temperature` load applies thermal strain `α (T − T_ref)` in `staticLinear` steps. `temperature` is one value or one value per node, and every solved material needs `thermalExpansion` in `1/K`.
+- A `contact` connection with `separation: true` can open, close and slide. `frictionCoefficient` adds Coulomb friction. Linear solvers refuse such a model; solve it with `solveStaticContact`.
 - `steadyStateThermal` references the temperature boundary conditions and heat loads. Thermal results report Celsius temperatures, heat-flux vectors, and relative energy-balance error.
 - `meshConnections` records `fuse`, `tie`, or `contact`. Tie and contact reference source/target surface sets and may provide positive search tolerance and penalty scale. Contact is `frictionless` and `small_sliding`.
 

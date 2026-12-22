@@ -238,3 +238,46 @@ describe("steady-state thermal", () => {
     }
   });
 });
+
+describe("convection", () => {
+  /** A slab from x = 0 to 0.6 m, y = 0 to 1 m. */
+  function slab(order: "Tet4" | "Tet10", divisions: [number, number, number]) {
+    const mesh = structuredTetMesh({ divisions, order, map: (u, v, w) => [0.6 * u, v, 0.05 * w] });
+    const model = structuredModel(mesh, { material: { youngModulus: 1, poissonRatio: 0 }, supports: [], loads: [] });
+    return { mesh, model: { ...model, materials: [{ ...model.materials[0], thermalConductivity: 52 }] } };
+  }
+
+  test("reaches 18.3 °C at the target point of NAFEMS T4", () => {
+    const { mesh, model } = slab("Tet10", [12, 20, 1]);
+    const film = (name: string, surfaceSet: string) => ({ name, type: "convection" as const, surfaceSet, coefficient: 750, ambientTemperature: 0 });
+    const solved = solveSteadyStateThermal({
+      ...model,
+      boundaryConditions: [{ name: "hot", type: "prescribedTemperature", surfaceSet: "v0", value: 100 }, film("side", "u1"), film("top", "v1")],
+      steps: [{ name: "heat", type: "steadyStateThermal", boundaryConditions: ["hot", "side", "top"], loads: [] }]
+    });
+    if (!solved.ok) throw new Error(solved.error.message);
+    const [target] = mesh.nodesWhere(([u, v]) => near(u, 1) && near(v, 0.2));
+    expect(Math.abs(solved.result.temperature[target] - 18.3)).toBeLessThan(0.1);
+    expect(solved.diagnostics.energyBalanceRelativeError).toBeLessThan(1e-9);
+    expect(solved.diagnostics.convectionHeatW).toBeLessThan(0);
+  });
+
+  test.each(["Tet4", "Tet10"] as const)("holds a %s wall between two fluids without a prescribed temperature", (order) => {
+    const { mesh, model } = slab(order, [4, 2, 1]);
+    const solved = solveSteadyStateThermal({
+      ...model,
+      boundaryConditions: [
+        { name: "inside", type: "convection", surfaceSet: "u0", coefficient: 100, ambientTemperature: 80 },
+        { name: "outside", type: "convection", surfaceSet: "u1", coefficient: 25, ambientTemperature: 10 }
+      ],
+      steps: [{ name: "heat", type: "steadyStateThermal", boundaryConditions: ["inside", "outside"], loads: [] }]
+    });
+    if (!solved.ok) throw new Error(solved.error.message);
+    const flux = 70 / (1 / 100 + 0.6 / 52 + 1 / 25);
+    mesh.parameters.forEach(([u], node) => {
+      expect(solved.result.temperature[node]).toBeCloseTo(80 - flux / 100 - (flux * 0.6 * u) / 52, 8);
+      expect(solved.result.heatFluxMagnitude[node]).toBeCloseTo(flux, 6);
+    });
+    expect(solved.diagnostics.energyBalanceRelativeError).toBeLessThan(1e-9);
+  });
+});

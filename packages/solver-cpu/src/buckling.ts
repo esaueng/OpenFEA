@@ -83,7 +83,7 @@ function solveModes(
   if (linearSystem.singular) {
     return failure("insufficient-buckling-constraints", "The supports leave part of the model free to move. Buckling analysis needs a fully supported part.");
   }
-  const destabilizing = reducedDestabilizingStiffness(model, system, reference.displacement, options);
+  const destabilizing = reducedDestabilizingStiffness(model, system, reference, options);
   const free = system.free.length;
   const count = Math.min(requestedModeCount + GUARD_MODES, free);
   const solved = destabilizing.values.some((value) => value !== 0)
@@ -145,7 +145,7 @@ function solveModes(
 function reducedDestabilizingStiffness(
   model: NormalizedOpenFEAModel,
   system: PreparedStaticLinearTetSystem,
-  displacement: Float64Array,
+  { displacement, temperatureChange }: StaticLinearTet4CpuResult,
   options: CpuSolverOptions
 ): CsrMatrix {
   const mesh = solidMeshForKernel(model);
@@ -153,7 +153,7 @@ function reducedDestabilizingStiffness(
   const kernel = options.kernel?.usable ? options.kernel : sharedKernel();
   const solid = kernel.createSolid(mesh.mesh);
   try {
-    const { rowCount, rowPtr, colInd, values } = solid.geometricStiffness(displacement);
+    const { rowCount, rowPtr, colInd, values } = solid.geometricStiffness(displacement, temperatureChange);
     for (let entry = 0; entry < values.length; entry += 1) values[entry] = -values[entry];
     return reduceCsrSystem({ rowCount, colCount: rowCount, rowPtr, colInd, values }, new Float64Array(rowCount), system.free, new Map()).matrix;
   } finally {

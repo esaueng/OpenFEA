@@ -174,6 +174,8 @@ export function assembleNodalLoadVectorWithDiagnostics(
       loadDiagnostics.momentBalanceError = assembled.momentBalanceError;
       loadDiagnostics.distribution = "bonded_linear_preload";
       loadDiagnostics.approximation = "Bonded-linear approximation without contact, slip, or fastener stiffness.";
+    } else if (load.type === "temperature") {
+      loadDiagnostics.approximation = "Thermal strain adds no external force; the solver applies it.";
     } else {
       const unsupportedLoad = load as unknown as { name?: string; type?: string };
       diagnostics.errors.push({

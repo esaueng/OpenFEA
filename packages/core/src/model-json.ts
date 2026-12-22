@@ -49,6 +49,8 @@ export type IsotropicLinearElasticMaterialJson = {
   density?: number;
   /** Isotropic conductivity in W/(m*K) for m-N-s-Pa or W/(mm*K) for mm-N-s-MPa. */
   thermalConductivity?: number;
+  /** Secant coefficient of linear thermal expansion, per kelvin. */
+  thermalExpansion?: number;
 };
 
 export type ElementBlockJson = {
@@ -143,6 +145,7 @@ export type BoundaryConditionJson =
   | FixedBoundaryConditionJson
   | PrescribedDisplacementBoundaryConditionJson
   | PrescribedTemperatureBoundaryConditionJson
+  | ConvectionBoundaryConditionJson
   | ElasticSupportBoundaryConditionJson;
 
 /**
@@ -193,6 +196,20 @@ export type PrescribedTemperatureBoundaryConditionJson = {
   | { surfaceSet: string; nodeSet?: never }
 );
 
+/**
+ * Heat exchange with a fluid, q = h (T∞ − T) into the body. The film
+ * coefficient is in W/(m²·K) for m-N-s-Pa or W/(mm²·K) for mm-N-s-MPa.
+ * Thermal steps only.
+ */
+export type ConvectionBoundaryConditionJson = {
+  name: string;
+  type: "convection";
+  surfaceSet: string;
+  coefficient: number;
+  /** Fluid temperature in degrees Celsius. */
+  ambientTemperature: number;
+};
+
 export type DisplacementComponent = "x" | "y" | "z";
 
 export type LoadJson =
@@ -204,6 +221,7 @@ export type LoadJson =
   | BodyForceDensityLoadJson
   | RemoteForceLoadJson
   | EquivalentBoltPreloadLoadJson
+  | TemperatureLoadJson
   | SurfaceHeatFluxLoadJson
   | VolumetricHeatGenerationLoadJson;
 
@@ -279,6 +297,19 @@ export type EquivalentBoltPreloadLoadJson = {
   surfaceSetB: string;
   axis: [number, number, number];
   preloadForce: number;
+};
+
+/**
+ * Thermal strain α (T − T_ref) of the whole model. The temperature is uniform,
+ * or given at every node, for example by a steady thermal solve on the same mesh.
+ */
+export type TemperatureLoadJson = {
+  name: string;
+  type: "temperature";
+  /** Degrees Celsius. */
+  temperature: number | number[];
+  /** Temperature at which the model is free of thermal strain, in degrees Celsius. */
+  referenceTemperature: number;
 };
 
 /** Positive heat flux enters the body; units follow coordinateSystem solver length. */

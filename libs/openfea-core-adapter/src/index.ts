@@ -1764,8 +1764,9 @@ function meshStatisticsForCoreModel(coreModel: CoreStudyModel): CoreMeshStatisti
   const componentIndex = new Map([["x", 0], ["y", 1], ["z", 2]] as const);
   const constrained = new Set<number>();
   for (const boundaryCondition of model.boundaryConditions) {
-    // Elastic supports add stiffness, not constrained DOFs.
-    if (!activeBoundaryConditions.has(boundaryCondition.name) || boundaryCondition.type === "elasticSupport") continue;
+    // Elastic supports add stiffness and convection acts on temperature; neither constrains a displacement.
+    if (!activeBoundaryConditions.has(boundaryCondition.name)) continue;
+    if (boundaryCondition.type === "elasticSupport" || boundaryCondition.type === "convection") continue;
     const constrainedNodes = typeof boundaryCondition.nodeSet === "string"
       ? nodeSetByName.get(boundaryCondition.nodeSet)
       : boundaryCondition.type === "fixed" && typeof boundaryCondition.surfaceSet === "string"

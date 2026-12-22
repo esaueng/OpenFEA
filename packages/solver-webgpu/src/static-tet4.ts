@@ -56,6 +56,9 @@ export async function solveStaticTet4ModelWebGpu(
   if (model.boundaryConditions.some((condition) => condition.type === "elasticSupport" && activeConditions.has(condition.name))) {
     return { ok: false, error: { code: "unsupported-elastic-support", message: "WebGPU matrix-free execution does not yet include elastic-support foundation operators; use the CPU route." } };
   }
+  if (model.loads.some((load) => load.type === "temperature" && step.loads.includes(load.name))) {
+    return { ok: false, error: { code: "unsupported-temperature-load", message: "WebGPU matrix-free execution does not include thermal strain; use the CPU route." } };
+  }
   const constraints = collectConstraints(model, step.boundaryConditions);
   if (!constraints.ok) return { ok: false, error: constraints.error };
   for (const value of constraints.values.values()) {

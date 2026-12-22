@@ -5,6 +5,7 @@ export type {
   BodyGravityLoadJson,
   CoordinateSystemJson,
   DisplacementComponent,
+  ConvectionBoundaryConditionJson,
   ElasticSupportBoundaryConditionJson,
   DynamicLinearStepJson,
   DynamicLoadProfileJson,
@@ -14,6 +15,7 @@ export type {
   ElementType,
   FixedBoundaryConditionJson,
   EquivalentBoltPreloadLoadJson,
+  TemperatureLoadJson,
   IsotropicLinearElasticMaterialJson,
   LoadJson,
   MeshConnectionJson,
@@ -122,7 +124,7 @@ export {
   tet10Volume
 } from "./mesh";
 export type { FacetIntegration } from "./facet-integration";
-export { integrateFacet } from "./facet-integration";
+export { facetQuadrature, integrateFacet } from "./facet-integration";
 export type {
   LoadAssemblyDiagnostics,
   LoadAssemblyError,

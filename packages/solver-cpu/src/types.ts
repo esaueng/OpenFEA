@@ -205,6 +205,8 @@ export type StaticLinearTet4CpuResult = {
   vonMises: Float64Array;
   /** Von Mises stress of `nodalStress`. */
   nodalVonMises: Float64Array;
+  /** T − T_ref at every node when a temperature load acts; `stress` excludes its thermal strain. */
+  temperatureChange?: Float64Array;
   /**
    * Nodal stress tensors in [xx, yy, zz, xy, yz, xz] order, averaged by volume
    * over the elements of one material. A node on a material interface holds the

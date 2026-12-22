@@ -3,7 +3,7 @@ import { KernelMemoryError, KernelStoppedError, KernelTrapError, type SparseFact
 import { findContactPoints, modelDiagonal, type ContactPair, type ContactPoints } from "./contact-geometry";
 import { separableContacts } from "./connections";
 import { MAX_FACTOR_BYTES, nodesOfFreeDofs, sharedKernel } from "./linear-system";
-import { assembleNodalForcesWithDiagnostics, finishStaticSolve, getNormalizedModel, prepareStaticLinearTetSystem, type PreparedStaticLinearTetSystem } from "./solver";
+import { assembleNodalForcesWithDiagnostics, finishStaticSolve, getNormalizedModel, prepareStaticLinearTetSystem, type AppliedLoads, type PreparedStaticLinearTetSystem } from "./solver";
 import { csrMatVec, type CsrMatrix } from "./sparse";
 import type { CpuSolverError, CpuSolverInput, CpuSolverOptions, StaticLinearTet4CpuResult, CpuSolverDiagnostics } from "./types";
 
@@ -88,9 +88,9 @@ export function solveStaticContact(input: CpuSolverInput, request: ContactReques
   if (!found.ok) return found;
   const prepared = prepareStaticLinearTetSystem(model, request.boundaryConditions, options, "omit");
   if (!prepared.ok) return prepared;
-  const loads = assembleNodalForcesWithDiagnostics(model, request.loads);
+  const loads = assembleNodalForcesWithDiagnostics(model, request.loads, options.kernel);
   if (!loads.ok) return loads;
-  const problem = new ContactProblem(model, prepared.system, loads.forces, pairs, found.points, options);
+  const problem = new ContactProblem(model, prepared.system, loads, pairs, found.points, options);
   try {
     const failed = problem.solve();
     if (failed) return { ok: false, error: failed };
@@ -126,7 +126,7 @@ class ContactProblem {
   constructor(
     private readonly model: NormalizedOpenFEAModel,
     private readonly system: PreparedStaticLinearTetSystem,
-    private readonly loads: Float64Array,
+    private readonly applied: AppliedLoads,
     private readonly pairs: ContactPair[],
     private readonly points: ContactPoints,
     private readonly options: CpuSolverOptions
@@ -174,8 +174,8 @@ class ContactProblem {
       const residual = new Float64Array(free.length);
       let scale = 0;
       free.forEach((dof, index) => {
-        residual[index] = this.loads[dof] - internal[dof] + contactForce[dof];
-        scale = Math.max(scale, Math.abs(this.loads[dof]), Math.abs(contactForce[dof]), Math.abs(internal[dof]));
+        residual[index] = this.applied.forces[dof] - internal[dof] + contactForce[dof];
+        scale = Math.max(scale, Math.abs(this.applied.forces[dof]), Math.abs(contactForce[dof]), Math.abs(internal[dof]));
       });
       this.relativeResidual = scale > 0 ? norm(residual) / (scale * Math.sqrt(free.length)) : 0;
       // The first step also has to find out which touching points stay closed.
@@ -185,7 +185,7 @@ class ContactProblem {
       const direction = new Float64Array(this.system.dofs);
       free.forEach((dof, index) => { direction[dof] = solved.solution[index]; });
       const change = csrMatVec(stiffness, direction);
-      const length = this.lineSearch(direction, dot(internal, direction) - dot(this.loads, direction), dot(change, direction));
+      const length = this.lineSearch(direction, dot(internal, direction) - dot(this.applied.forces, direction), dot(change, direction));
       if (length === undefined) {
         return {
           code: "contact-unconstrained",
@@ -425,7 +425,7 @@ class ContactProblem {
 
     // Contact forces cancel between the parts, so adding them to the loads
     // leaves the balance of loads and reactions unchanged.
-    const loads = this.loads.map((value, dof) => value + this.forces[dof]);
+    const forces = this.applied.forces.map((value, dof) => value + this.forces[dof]);
     const contact: ContactDiagnostics = {
       formulation: "mortar-augmented-lagrangian",
       kinematics: "small_sliding",
@@ -435,7 +435,7 @@ class ContactProblem {
       relativeResidual: this.relativeResidual,
       ...(this.warning ? { warning: this.warning } : {})
     };
-    const finished = finishStaticSolve(system, loads, this.displacement, {
+    const finished = finishStaticSolve(system, { ...this.applied, forces }, this.displacement, {
       solverMode: "sparse",
       iterations: this.iterations,
       converged: this.warning === undefined,

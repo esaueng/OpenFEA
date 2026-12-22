@@ -23,7 +23,8 @@ export function solidMeshForKernel(model: NormalizedOpenFEAModel): SolidMeshResu
     blocks.push({
       nodesPerElement: block.type === "Tet10" ? 10 : 4,
       connectivity: block.connectivity,
-      elasticity: computeLinearElasticDMatrix(material)
+      elasticity: computeLinearElasticDMatrix(material),
+      thermalExpansion: material.thermalExpansion
     });
   }
   return { ok: true, mesh: { coordinates: model.nodes.coordinates, blocks } };
@@ -52,7 +53,7 @@ export function assembleElementStiffness(model: NormalizedOpenFEAModel, kernel: 
 }
 
 /** Runs the reference element routine on a rejected element for its reason. */
-function explainInvalidElement(mesh: SolidMesh, elementIndex: number): CpuSolverError {
+export function explainInvalidElement(mesh: SolidMesh, elementIndex: number): CpuSolverError {
   let remaining = elementIndex;
   for (const block of mesh.blocks) {
     const count = block.connectivity.length / block.nodesPerElement;
