@@ -1,5 +1,6 @@
 import type { DisplayModel, Project, ResultField, ResultSummary, ResultVolumeMesh, ResultVolumeState, RunVariantRef, RunVariantResult } from "@openfea/schema";
-import { withFileVolume, withoutVolume, type FileResultVolume } from "./resultVolumeFile";
+import { withoutVolume } from "./resultVolume";
+import { withFileVolume, type FileResultVolume } from "./resultVolumeFile";
 
 export interface SolverSurfaceMesh {
   id: string;

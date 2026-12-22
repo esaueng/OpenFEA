@@ -6,7 +6,7 @@ import { geometryReplacementLosses } from "../geometryReplacement";
 import { MAX_LOCAL_PROJECT_FILE_BYTES, type SampleAnalysisType, type SampleModelId, type SampleProjectResponse } from "../lib/api";
 import { buildLocalProjectFile, portableResultBundle, projectFileResults, resultBundlesByStudy, suggestedProjectFilename, type LocalProjectFile, type LocalResultBundle } from "../projectFile";
 import type { MeshController } from "./meshController";
-import { withoutVolume } from "../resultVolumeFile";
+import { withoutVolume } from "../resultVolume";
 import { openStep, withDefaultView } from "./navigation";
 import type { PersistenceController } from "./persistence";
 import { openDocument, studyById } from "./projectDocument";

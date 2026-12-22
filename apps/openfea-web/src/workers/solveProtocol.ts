@@ -1,6 +1,6 @@
 import type { CustomMaterial, DisplayModel, RunVariantResult, Study } from "@openfea/schema";
 import type { SolveProgressEvent } from "@openfea/solve-pipeline";
-import { volumeBuffers } from "../resultVolumeFile";
+import { volumeBuffers } from "../resultVolume";
 import type { LocalSolveResult } from "./performanceProtocol";
 
 /**

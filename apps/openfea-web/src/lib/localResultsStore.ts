@@ -10,7 +10,7 @@
  */
 
 import { packNumericArrays, unpackNumericArrays } from "./numericPacking";
-import { withoutVolume, type VolumeHolder } from "../resultVolumeFile";
+import { withoutVolume, type VolumeHolder } from "../resultVolume";
 import { createProjectLibrary } from "./projectLibrary";
 
 const DB_NAME = "opencae-local-results";

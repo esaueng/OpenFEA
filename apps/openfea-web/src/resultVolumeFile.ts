@@ -1,5 +1,6 @@
 import { isResultFieldType, StressComponentSchema, type ResultVolumeMesh, type ResultVolumeState } from "@openfea/schema";
 import type { LocalResultBundle } from "./projectFile";
+import { stateArrays, withoutVolume } from "./resultVolume";
 
 /**
  * Values inside the part as a project file holds them. Typed arrays have no
@@ -26,16 +27,6 @@ interface FileVolumeState {
 
 /** A file is read into memory as one string, so more than this is left out and needs a new run. */
 export const MAX_FILE_VOLUME_BYTES = 24e6;
-
-/** The bundle without values inside the part, for storage that holds JSON only. */
-export function withoutVolume<Holder extends VolumeHolder>(holder: Holder): Holder {
-  const { volumeMesh, volumeStates, volume, ...rest } = holder;
-  if (!volumeMesh && !volumeStates && !volume && !rest.variants?.some((variant) => variant.volumeStates)) return holder;
-  return { ...rest, ...(rest.variants ? { variants: rest.variants.map(withoutVolume) } : {}) } as Holder;
-}
-
-/** A result bundle, or one load case of it. */
-export type VolumeHolder = Partial<Pick<LocalResultBundle, "volumeMesh" | "volumeStates" | "volume" | "variants">>;
 
 /** The bundle as a project file holds it, with the values inside the part when they are small enough. */
 export function withFileVolume<Bundle extends LocalResultBundle>(bundle: Bundle, limit = MAX_FILE_VOLUME_BYTES): Bundle {
@@ -77,17 +68,6 @@ export function withReadVolume(bundle: LocalResultBundle, stored: unknown): Loca
   });
   const shown = variants?.find((variant) => variant.id === bundle.activeVariantId)?.volumeStates ?? statesOf(undefined);
   return { ...bundle, ...(variants ? { variants } : {}), volumeMesh: mesh, volumeStates: shown };
-}
-
-/** Every buffer of the volume, once each, to hand over instead of copying. */
-export function volumeBuffers({ volumeMesh, volumeStates, variants }: Pick<LocalResultBundle, "volumeMesh" | "volumeStates" | "variants">): ArrayBuffer[] {
-  const states = [...(volumeStates ?? []), ...(variants ?? []).flatMap((variant) => variant.volumeStates ?? [])];
-  const arrays = [volumeMesh?.nodePositions, volumeMesh?.connectivity, volumeMesh?.yieldStrengths, ...states.flatMap(stateArrays)];
-  return [...new Set(arrays.flatMap((array) => (array ? [array.buffer as ArrayBuffer] : [])))];
-}
-
-function stateArrays({ displacement, fields }: ResultVolumeState): Array<Float32Array | undefined> {
-  return [displacement, ...fields.map((field) => field.values)];
 }
 
 function readVolume(stored: unknown): { mesh: ResultVolumeMesh; states: Array<{ variantId?: string; state: ResultVolumeState }> } | null {
