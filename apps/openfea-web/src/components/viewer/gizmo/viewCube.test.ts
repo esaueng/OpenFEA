@@ -1,7 +1,8 @@
 import * as THREE from "three";
 import { describe, expect, test } from "vitest";
 import { VIEWER_ISOMETRIC_GIZMO_VIEW, gizmoViewTargetToRequest } from "../camera/cameraPoses";
-import { VIEWER_AXIS_HEAD_RADIUS, VIEWER_AXIS_LABEL_BADGE_COLOR, VIEWER_AXIS_LABEL_BADGE_RADIUS, VIEWER_AXIS_LABEL_COLOR, VIEWER_AXIS_LABEL_FONT_SIZE, VIEWER_AXIS_LABEL_FONT_WEIGHT, VIEWER_AXIS_LABEL_OUTLINE_COLOR, VIEWER_AXIS_LABEL_OUTLINE_WIDTH, VIEWER_COMPACT_QUERY, VIEWER_GIZMO_ALIGNMENT, VIEWER_GIZMO_AXIS_LENGTH, VIEWER_GIZMO_COMPACT_MARGIN, VIEWER_GIZMO_COMPACT_SCALE, VIEWER_GIZMO_LABEL_DISTANCE, VIEWER_GIZMO_MARGIN, VIEWER_GIZMO_SCALE, VIEWER_VIEW_CUBE_BODY_OPACITY, VIEWER_VIEW_CUBE_CORNER_HIT_RADIUS, VIEWER_VIEW_CUBE_CORNER_RADIUS, VIEWER_VIEW_CUBE_EDGE_COLOR, VIEWER_VIEW_CUBE_FACE_HOVER_OPACITY, VIEWER_VIEW_CUBE_FACE_LABEL_FONT_SIZE, VIEWER_VIEW_CUBE_FACE_OPACITY, VIEWER_VIEW_CUBE_SIZE, getViewCubeCornerDescriptors, getViewCubeFaceDescriptors, shouldShowViewCubeFaceLabel, viewCubeFaceToGizmoTarget, viewCubePalette, viewerGizmoLayout } from "./viewCubeLayout";
+import { SCENE_COLORS } from "../sceneColors";
+import { VIEWER_AXIS_HEAD_RADIUS, VIEWER_AXIS_LABEL_BADGE_RADIUS, VIEWER_AXIS_LABEL_FONT_SIZE, VIEWER_AXIS_LABEL_FONT_WEIGHT, VIEWER_AXIS_LABEL_OUTLINE_WIDTH, VIEWER_COMPACT_QUERY, VIEWER_GIZMO_ALIGNMENT, VIEWER_GIZMO_AXIS_LENGTH, VIEWER_GIZMO_COMPACT_MARGIN, VIEWER_GIZMO_COMPACT_SCALE, VIEWER_GIZMO_LABEL_DISTANCE, VIEWER_GIZMO_MARGIN, VIEWER_GIZMO_SCALE, VIEWER_VIEW_CUBE_BODY_OPACITY, VIEWER_VIEW_CUBE_CORNER_HIT_RADIUS, VIEWER_VIEW_CUBE_CORNER_RADIUS, VIEWER_VIEW_CUBE_FACE_HOVER_OPACITY, VIEWER_VIEW_CUBE_FACE_LABEL_FONT_SIZE, VIEWER_VIEW_CUBE_FACE_OPACITY, VIEWER_VIEW_CUBE_SIZE, getViewCubeCornerDescriptors, getViewCubeFaceDescriptors, shouldShowViewCubeFaceLabel, viewCubeFaceToGizmoTarget, viewCubePalette, viewerGizmoLayout } from "./viewCubeLayout";
 
 function expectVectorCloseTo(actual: THREE.Vector3, expected: number[]) {
   expect(actual.x).toBeCloseTo(expected[0] ?? 0);
@@ -31,11 +32,8 @@ describe("view gizmo layout", () => {
     expect(VIEWER_GIZMO_SCALE).toBe(40);
     expect(VIEWER_AXIS_HEAD_RADIUS).toBe(0.26);
     expect(VIEWER_AXIS_LABEL_BADGE_RADIUS).toBe(0.18);
-    expect(VIEWER_AXIS_LABEL_BADGE_COLOR).toBe("#07111d");
     expect(VIEWER_AXIS_LABEL_FONT_SIZE).toBe(0.24);
     expect(VIEWER_AXIS_LABEL_FONT_WEIGHT).toBe(800);
-    expect(VIEWER_AXIS_LABEL_COLOR).toBe("#ffffff");
-    expect(VIEWER_AXIS_LABEL_OUTLINE_COLOR).toBe("#07111d");
     expect(VIEWER_AXIS_LABEL_OUTLINE_WIDTH).toBe(0.028);
   });
 });
@@ -60,7 +58,6 @@ describe("view cube", () => {
       z: [0, 0, 1.9]
     });
     expect(VIEWER_GIZMO_LABEL_DISTANCE).toBeGreaterThan(VIEWER_VIEW_CUBE_SIZE);
-    expect(VIEWER_VIEW_CUBE_EDGE_COLOR).toBe("#8fb4d8");
     expect(VIEWER_VIEW_CUBE_FACE_LABEL_FONT_SIZE).toBe(0.32);
   });
 
@@ -157,10 +154,19 @@ describe("view cube", () => {
   });
 });
 
-describe("view cube label outline", () => {
+describe("view cube palette", () => {
   test("haloes the lettering in the ground colour of each theme", () => {
     // A near-black outline around the dark light-theme lettering merged the two.
-    expect(viewCubePalette("light").labelOutline).toBe("#eef3f8");
-    expect(viewCubePalette("dark").labelOutline).toBe("#07111d");
+    expect(viewCubePalette("light").labelOutline).toBe(SCENE_COLORS.light.ground);
+    expect(viewCubePalette("dark").labelOutline).toBe(SCENE_COLORS.dark.ground);
+  });
+
+  test("is grey, so that a colour in the view means a load or a result", () => {
+    for (const themeMode of ["dark", "light"] as const) {
+      for (const [part, color] of Object.entries(viewCubePalette(themeMode))) {
+        const channels = [1, 3, 5].map((offset) => Number.parseInt(color.slice(offset, offset + 2), 16));
+        expect(Math.max(...channels) - Math.min(...channels), `${themeMode} ${part}`).toBeLessThanOrEqual(20);
+      }
+    }
   });
 });

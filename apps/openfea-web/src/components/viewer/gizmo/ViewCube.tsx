@@ -5,7 +5,7 @@ import * as THREE from "three";
 import { SceneLabelText } from "../../SceneLabelText";
 import { type GizmoViewRequest, type GizmoViewTarget, gizmoViewTargetToRequest, type ViewCubeCornerDirection, type ViewCubeFaceLabel } from "../camera/cameraPoses";
 import { SceneThemeContext } from "../viewerContexts";
-import { getViewCubeCornerDescriptors, getViewCubeFaceDescriptors, GIZMO_AXES, shouldShowViewCubeFaceLabel, viewCubeFaceToGizmoTarget, viewCubePalette, VIEWER_AXIS_HEAD_RADIUS, VIEWER_AXIS_LABEL_BADGE_COLOR, VIEWER_AXIS_LABEL_BADGE_RADIUS, VIEWER_AXIS_LABEL_COLOR, VIEWER_AXIS_LABEL_FONT_SIZE, VIEWER_AXIS_LABEL_FONT_WEIGHT, VIEWER_AXIS_LABEL_OUTLINE_COLOR, VIEWER_AXIS_LABEL_OUTLINE_WIDTH, VIEWER_GIZMO_AXIS_LENGTH, VIEWER_GIZMO_LABEL_DISTANCE, VIEWER_GIZMO_SCALE, VIEWER_VIEW_CUBE_BODY_OPACITY, VIEWER_VIEW_CUBE_CORNER_HIT_RADIUS, VIEWER_VIEW_CUBE_CORNER_RADIUS, VIEWER_VIEW_CUBE_FACE_HOVER_OPACITY, VIEWER_VIEW_CUBE_FACE_LABEL_FONT_SIZE, VIEWER_VIEW_CUBE_FACE_OPACITY, VIEWER_VIEW_CUBE_SIZE, viewerGizmoLayout } from "./viewCubeLayout";
+import { getViewCubeCornerDescriptors, getViewCubeFaceDescriptors, GIZMO_AXES, shouldShowViewCubeFaceLabel, viewCubeFaceToGizmoTarget, viewCubePalette, VIEWER_AXIS_HEAD_RADIUS, VIEWER_AXIS_LABEL_BADGE_RADIUS, VIEWER_AXIS_LABEL_FONT_SIZE, VIEWER_AXIS_LABEL_FONT_WEIGHT, VIEWER_AXIS_LABEL_OUTLINE_WIDTH, VIEWER_GIZMO_AXIS_LENGTH, VIEWER_GIZMO_LABEL_DISTANCE, VIEWER_GIZMO_SCALE, VIEWER_VIEW_CUBE_BODY_OPACITY, VIEWER_VIEW_CUBE_CORNER_HIT_RADIUS, VIEWER_VIEW_CUBE_CORNER_RADIUS, VIEWER_VIEW_CUBE_FACE_HOVER_OPACITY, VIEWER_VIEW_CUBE_FACE_LABEL_FONT_SIZE, VIEWER_VIEW_CUBE_FACE_OPACITY, VIEWER_VIEW_CUBE_SIZE, viewerGizmoLayout } from "./viewCubeLayout";
 
 export function CleanAxisGizmo({ onSelectView, scale = VIEWER_GIZMO_SCALE }: { onSelectView: (view: GizmoViewRequest) => void; scale?: number }) {
   const layout = viewerGizmoLayout();
@@ -25,28 +25,26 @@ export function CleanAxisGizmo({ onSelectView, scale = VIEWER_GIZMO_SCALE }: { o
 
 function GizmoAxis({
   label,
-  color,
   target,
   direction,
   onSelectView
 }: {
   label: "X" | "Y" | "Z";
-  color: string;
   target: GizmoViewTarget;
   direction: [number, number, number];
   onSelectView: (view: GizmoViewRequest) => void;
 }) {
   const [hovered, setHovered] = useState(false);
+  const palette = viewCubePalette(useContext(SceneThemeContext));
   const origin = viewerGizmoLayout().origin;
   const lineEnd = direction.map((value) => value * VIEWER_GIZMO_AXIS_LENGTH) as [number, number, number];
   const capPosition = direction.map((value) => value * VIEWER_GIZMO_LABEL_DISTANCE) as [number, number, number];
 
   return (
     <group>
-      <Line points={[origin, lineEnd]} color={color} lineWidth={hovered ? 4 : 3} transparent opacity={hovered ? 1 : 0.85} depthTest={false} />
+      <Line points={[origin, lineEnd]} color={palette.axis} lineWidth={hovered ? 4 : 3} transparent opacity={hovered ? 1 : 0.85} depthTest={false} />
       <AxisCap
         label={label}
-        color={color}
         position={capPosition}
         target={target}
         hovered={hovered}
@@ -59,7 +57,6 @@ function GizmoAxis({
 
 function AxisCap({
   label,
-  color,
   position,
   target,
   hovered,
@@ -67,7 +64,6 @@ function AxisCap({
   onSelectView
 }: {
   label: "X" | "Y" | "Z";
-  color: string;
   position: [number, number, number];
   target: GizmoViewTarget;
   hovered: boolean;
@@ -75,6 +71,7 @@ function AxisCap({
   onSelectView: (view: GizmoViewRequest) => void;
 }) {
   const title = `View +${label}`;
+  const palette = viewCubePalette(useContext(SceneThemeContext));
 
   return (
     <Billboard
@@ -101,25 +98,25 @@ function AxisCap({
       {hovered && (
         <mesh position={[0, 0, -0.002]}>
           <ringGeometry args={[VIEWER_AXIS_HEAD_RADIUS * 1.02, VIEWER_AXIS_HEAD_RADIUS * 1.18, 40]} />
-          <meshBasicMaterial color="#f8fbff" depthTest={false} transparent opacity={0.38} toneMapped={false} />
+          <meshBasicMaterial color={palette.label} depthTest={false} transparent opacity={0.38} toneMapped={false} />
         </mesh>
       )}
       <mesh>
         <ringGeometry args={[VIEWER_AXIS_LABEL_BADGE_RADIUS, VIEWER_AXIS_HEAD_RADIUS, 40]} />
-        <meshBasicMaterial color={color} depthTest={false} toneMapped={false} />
+        <meshBasicMaterial color={palette.axis} depthTest={false} toneMapped={false} />
       </mesh>
       <mesh position={[0, 0, 0.004]}>
         <circleGeometry args={[VIEWER_AXIS_LABEL_BADGE_RADIUS, 36]} />
-        <meshBasicMaterial color={VIEWER_AXIS_LABEL_BADGE_COLOR} depthTest={false} toneMapped={false} />
+        <meshBasicMaterial color={palette.labelOutline} depthTest={false} toneMapped={false} />
       </mesh>
       <SceneLabelText
         anchorX="center"
         anchorY="middle"
-        color={VIEWER_AXIS_LABEL_COLOR}
+        color={palette.label}
         fontSize={VIEWER_AXIS_LABEL_FONT_SIZE}
         fontWeight={VIEWER_AXIS_LABEL_FONT_WEIGHT}
         letterSpacing={0}
-        outlineColor={VIEWER_AXIS_LABEL_OUTLINE_COLOR}
+        outlineColor={palette.labelOutline}
         outlineWidth={VIEWER_AXIS_LABEL_OUTLINE_WIDTH}
         position={[0, 0, 0.01]}
       >
@@ -128,10 +125,10 @@ function AxisCap({
       <SceneLabelText
         anchorX="center"
         anchorY="middle"
-        color="#d7e3ee"
+        color={palette.label}
         fontSize={0.105}
         letterSpacing={0}
-        outlineColor={VIEWER_AXIS_LABEL_OUTLINE_COLOR}
+        outlineColor={palette.labelOutline}
         outlineWidth={0.01}
         position={[0, -0.095, 0.011]}
       >
@@ -165,7 +162,7 @@ function PositiveOctantViewCube({ onSelectView }: { onSelectView: (view: GizmoVi
   );
 }
 
-function ViewCubeEdges({ active = false }: { active?: boolean }) {
+function ViewCubeEdges() {
   const palette = viewCubePalette(useContext(SceneThemeContext));
   const cubeSize = VIEWER_VIEW_CUBE_SIZE;
   const edgeInset = 0.004;
@@ -192,10 +189,10 @@ function ViewCubeEdges({ active = false }: { active?: boolean }) {
         <Line
           key={index}
           points={segment}
-          color={active ? palette.edgeActive : palette.edge}
-          lineWidth={active ? 2 : 1}
+          color={palette.edge}
+          lineWidth={1}
           transparent
-          opacity={active ? 0.82 : 0.56}
+          opacity={0.56}
           depthTest={true}
         />
       ))}
@@ -264,7 +261,7 @@ function ViewCubeFace({
       </mesh>
       <group ref={labelRef} position={[0, 0, 0.075]} renderOrder={4}>
         <GizmoTextLabel
-          color={hovered ? palette.labelHover : palette.label}
+          color={palette.label}
           outlineColor={palette.labelOutline}
           fontSize={VIEWER_VIEW_CUBE_FACE_LABEL_FONT_SIZE}
           opacity={hovered ? 1 : 0.95}
@@ -289,6 +286,7 @@ function ViewCubeCorner({
   onSelectView: (view: GizmoViewRequest) => void;
 }) {
   const [hovered, setHovered] = useState(false);
+  const palette = viewCubePalette(useContext(SceneThemeContext));
 
   return (
     <Billboard
@@ -318,12 +316,12 @@ function ViewCubeCorner({
       </mesh>
       <mesh renderOrder={5}>
         <sphereGeometry args={[VIEWER_VIEW_CUBE_CORNER_RADIUS, 18, 18]} />
-        <meshBasicMaterial color={hovered ? "#f8fbff" : "#a9c9e8"} depthTest={false} transparent opacity={hovered ? 0.96 : 0.78} toneMapped={false} />
+        <meshBasicMaterial color={hovered ? palette.label : palette.axis} depthTest={false} transparent opacity={hovered ? 0.96 : 0.78} toneMapped={false} />
       </mesh>
       {hovered && (
         <mesh renderOrder={4}>
           <sphereGeometry args={[VIEWER_VIEW_CUBE_CORNER_RADIUS * 1.7, 18, 18]} />
-          <meshBasicMaterial color="#f8fbff" depthTest={false} transparent opacity={0.22} toneMapped={false} />
+          <meshBasicMaterial color={palette.label} depthTest={false} transparent opacity={0.22} toneMapped={false} />
         </mesh>
       )}
     </Billboard>
@@ -333,6 +331,7 @@ function ViewCubeCorner({
 function IsoOriginButton({ onSelectView }: { onSelectView: (view: GizmoViewRequest) => void }) {
   const [hovered, setHovered] = useState(false);
   const half = VIEWER_VIEW_CUBE_SIZE / 2;
+  const palette = viewCubePalette(useContext(SceneThemeContext));
 
   return (
     <Billboard
@@ -358,15 +357,15 @@ function IsoOriginButton({ onSelectView }: { onSelectView: (view: GizmoViewReque
       {hovered && (
         <mesh>
           <ringGeometry args={[0.075, 0.105, 28]} />
-          <meshBasicMaterial color="#f8fbff" depthTest={false} transparent opacity={0.42} toneMapped={false} />
+          <meshBasicMaterial color={palette.label} depthTest={false} transparent opacity={0.42} toneMapped={false} />
         </mesh>
       )}
       <mesh>
         <sphereGeometry args={[0.065, 18, 18]} />
-        <meshBasicMaterial color="#d9e8f6" depthTest={false} toneMapped={false} />
+        <meshBasicMaterial color={palette.label} depthTest={false} toneMapped={false} />
       </mesh>
       {hovered && (
-        <GizmoTextLabel color="#f8fbff" fontSize={0.095} position={[0, -0.16, 0.01]}>
+        <GizmoTextLabel color={palette.label} outlineColor={palette.labelOutline} fontSize={0.095} position={[0, -0.16, 0.01]}>
           Iso
         </GizmoTextLabel>
       )}
@@ -381,12 +380,12 @@ function GizmoTextLabel({
   depthTest = false,
   opacity = 1,
   position = [0, 0, 0.01],
-  outlineColor = "#07111d"
+  outlineColor
 }: {
   children: string;
   color: string;
   fontSize: number;
-  outlineColor?: string;
+  outlineColor: string;
   depthTest?: boolean;
   opacity?: number;
   position?: [number, number, number];

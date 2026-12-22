@@ -7,8 +7,8 @@ import { createResultSurfaceUniforms, deformWithResult } from "./resultMaterials
 import { assertSurfaceFieldAligned, ResultSurfaceGeometry } from "./resultSurfaceGeometry";
 import { ResultSurfaceMesh } from "./ResultSurfaceMesh";
 
-const FEATURE_EDGE_COLOR = "#43556a";
-const ELEMENT_EDGE_COLOR = "#1b2733";
+const FEATURE_EDGE_COLOR = "#4d555d";
+const ELEMENT_EDGE_COLOR = "#1c1f22";
 
 /** Everything the GPU holds for one solver surface; created and released as a unit. */
 export class ResultSurfaceView {

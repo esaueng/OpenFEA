@@ -7,8 +7,7 @@ import { dimensionValuesForDisplayModel } from "../../../modelDimensions";
 import type { ViewMode } from "../../../workspaceViewTypes";
 import { SceneLabelText } from "../../SceneLabelText";
 import { boundaryMarkerScale, dimensionBoundsForDisplayModel, modelKindForDisplayModel } from "../model/displayModelBounds";
-import { SceneThemeContext } from "../viewerContexts";
-import { sceneLabelColors } from "./sceneLabels";
+import { useSceneColors } from "../viewerContexts";
 
 export function shouldShowDimensionOverlay(showDimensions: boolean, viewMode: ViewMode) {
   return showDimensions && viewMode !== "results";
@@ -112,6 +111,7 @@ export function dimensionLineSegments(
 }
 
 function DimensionLine({ start, end, label, scale }: { start: [number, number, number]; end: [number, number, number]; label: string; scale: number }) {
+  const { text: color } = useSceneColors();
   const startVec = new THREE.Vector3(...start);
   const endVec = new THREE.Vector3(...end);
   const tangent = endVec.clone().sub(startVec);
@@ -129,7 +129,7 @@ function DimensionLine({ start, end, label, scale }: { start: [number, number, n
   return (
     <group>
       {segments.map((points, index) => (
-        <Line key={index} points={points} color="#4da3ff" lineWidth={1.3} transparent opacity={0.9} />
+        <Line key={index} points={points} color={color} lineWidth={1.3} transparent opacity={0.9} />
       ))}
       <DimensionArrowhead position={startVec} direction={tangent.clone().negate()} scale={scale} />
       <DimensionArrowhead position={endVec} direction={tangent} scale={scale} />
@@ -141,6 +141,7 @@ function DimensionLine({ start, end, label, scale }: { start: [number, number, n
 // Slender cone pointing outward along the dimension line, replacing the old
 // sphere endpoints — reads as a standard CAD dimension arrow.
 function DimensionArrowhead({ position, direction, scale }: { position: THREE.Vector3; direction: THREE.Vector3; scale: number }) {
+  const { text: color } = useSceneColors();
   const length = 0.075 * scale;
   const unit = direction.clone().normalize();
   const quaternion = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), unit);
@@ -148,7 +149,7 @@ function DimensionArrowhead({ position, direction, scale }: { position: THREE.Ve
   return (
     <mesh position={conePosition.toArray()} quaternion={quaternion}>
       <coneGeometry args={[0.02 * scale, length, 12]} />
-      <meshBasicMaterial color="#4da3ff" depthTest={false} toneMapped={false} transparent opacity={0.92} />
+      <meshBasicMaterial color={color} depthTest={false} toneMapped={false} transparent opacity={0.92} />
     </mesh>
   );
 }
@@ -187,7 +188,7 @@ export function dimensionLabelFlipped(
 function DimensionLineLabel({ label, position, tangent, scale }: { label: string; position: [number, number, number]; tangent: [number, number, number]; scale: number }) {
   const groupRef = useRef<THREE.Group>(null);
   const flippedRef = useRef<boolean | null>(null);
-  const colors = sceneLabelColors("dimension", useContext(SceneThemeContext));
+  const colors = useSceneColors();
   useFrame(({ camera }) => {
     const group = groupRef.current;
     if (!group?.parent) return;
@@ -224,7 +225,7 @@ function DimensionLineLabel({ label, position, tangent, scale }: { label: string
         material-toneMapped={false}
         fontSize={DIMENSION_LABEL_FONT_SIZE * scale}
         letterSpacing={0.01}
-        outlineColor={colors.outline}
+        outlineColor={colors.ground}
         outlineOpacity={0.65}
         outlineWidth={0.009 * scale}
       >

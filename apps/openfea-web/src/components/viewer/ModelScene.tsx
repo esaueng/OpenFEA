@@ -20,9 +20,6 @@ import { hasLiveStepFaceRegistry, stepFaceHitFromEvent, uploadedFaceHitFromEvent
 import { isPickClick, type PickIntent, pickIntentForModifiers, shouldCreateUploadedFacePlaceholder } from "./selection";
 import type { CadViewerProps, ModelPickHandlers, ModelSelectionHit } from "./viewerTypes";
 
-/** Neutral body colour; contours are the only place colour means a value. */
-const MODEL_BODY_COLOR = "#9aa7b4";
-
 type ModelSceneProps = Pick<CadViewerProps,
   | "displayModel"
   | "activeStep"
@@ -186,7 +183,6 @@ export function ModelScene({
           <SampleSolid
             kind={modelKind}
             displayModel={displayModel}
-            color={MODEL_BODY_COLOR}
             pickHandlers={canPickFaces ? pickHandlers : undefined}
             enableHoleWallPicking={holeWallPicking}
             activePayloadObjectId={activePayloadObjectId}
@@ -212,14 +208,14 @@ export function ModelScene({
         return (
           <SectionCulled key={marker.id} anchor={loadMarkerAnchor(marker, face)}>
             {marker.preview
-              ? <PickedLoadLocationMarker marker={marker} face={face} active={activeStep === "loads"} scale={markerScale} />
-              : <LoadGlyph marker={marker} face={face} active={activeStep === "loads"} labelPosition={boundaryLabelPositions.get(boundaryLabelKey("load", marker.id))} scale={markerScale} />}
+              ? <PickedLoadLocationMarker marker={marker} face={face} scale={markerScale} />
+              : <LoadGlyph marker={marker} face={face} labelPosition={boundaryLabelPositions.get(boundaryLabelKey("load", marker.id))} scale={markerScale} />}
           </SectionCulled>
         );
       })}
       {showBoundaryMarkers && supportMarkers.map((marker) => {
         const face = displayModel.faces.find((item) => item.id === marker.faceId);
-        return face ? <SectionCulled key={marker.id} anchor={face.center}><SupportGlyph kind={modelKind} marker={marker} face={face} active={activeStep === "supports"} labelPosition={boundaryLabelPositions.get(boundaryLabelKey("support", marker.id))} scale={markerScale * SUPPORT_GLYPH_EMPHASIS} /></SectionCulled> : null;
+        return face ? <SectionCulled key={marker.id} anchor={face.center}><SupportGlyph kind={modelKind} marker={marker} face={face} labelPosition={boundaryLabelPositions.get(boundaryLabelKey("support", marker.id))} scale={markerScale * SUPPORT_GLYPH_EMPHASIS} /></SectionCulled> : null;
       })}
     </group>
   );

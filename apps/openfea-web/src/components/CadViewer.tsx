@@ -31,6 +31,7 @@ import { solverSurfaceDisplayFootprint } from "./viewer/results/surfaceFootprint
 import { VolumeSectionCap } from "./viewer/results/VolumeSectionCap";
 import { ResultPeakCallout, resultPeakLocationForMode, SurfaceResultProbeMarkers } from "./viewer/results/surfaceProbes";
 import { OpenSectionLabel, SECTION_CAP_COLOR_DARK, SECTION_CAP_COLOR_LIGHT, SectionClippingController, sectionPlaneForBounds } from "./viewer/section/sectionClipping";
+import { SCENE_COLORS } from "./viewer/sceneColors";
 import { ResultColorScaleContext, SceneThemeContext, StressComponentContext } from "./viewer/viewerContexts";
 import { isViewerRendererStatsEnabled, SCENE_LOADING_REVEAL_MS, SCENE_LOADING_TIMEOUT_MS, SceneFirstFrameSignal, VIEWER_ACTIVE_DPR_RANGE, VIEWER_IDLE_DPR_RANGE, ViewerInvalidator, ViewerRendererStatsProbe } from "./viewer/viewerRuntime";
 import { MISSING_RESULT_SURFACE_NOTE, viewerOrbitHint } from "./viewer/viewerText";
@@ -98,7 +99,6 @@ export function CadViewer(props: CadViewerProps) {
   const viewerDpr = props.resultPlaybackPlaying || viewerInteracting ? VIEWER_ACTIVE_DPR_RANGE : VIEWER_IDLE_DPR_RANGE;
   const isLightTheme = props.themeMode === "light";
   const lights = effectiveViewMode === "results" ? RESULT_LIGHTS : isLightTheme ? LIGHT_THEME_LIGHTS : DARK_THEME_LIGHTS;
-  const viewportBackground = isLightTheme ? "#f7f9fc" : "#070b10";
   const projectionMode = props.projectionMode ?? "perspective";
   const modelRotation = useMemo(() => modelRotationRadians(props.displayModel), [props.displayModel]);
   const baseModelRotation = useMemo(() => baseModelRotationRadians(props.displayModel), [props.displayModel]);
@@ -168,7 +168,8 @@ export function CadViewer(props: CadViewerProps) {
 
   return (
     <ResultColorScaleContext.Provider value={resultColorScale}>
-      <SceneThemeContext.Provider value={props.themeMode}>
+      {/* A report figure is drawn on white, so its text and supports have to be the dark ones. */}
+      <SceneThemeContext.Provider value={props.captureBusy ? "light" : props.themeMode}>
       <StressComponentContext.Provider value={stressComponent}>
       <SectionPlaneContext.Provider value={sectionClipPlane}>
     <section
@@ -212,7 +213,7 @@ export function CadViewer(props: CadViewerProps) {
           viewAxisSignal={props.viewAxisSignal}
         />
         <CaptureBridge register={props.onRegisterCapture} />
-        <color attach="background" args={[viewportBackground]} />
+        <color attach="background" args={[SCENE_COLORS[props.themeMode].ground]} />
         <ambientLight intensity={lights.ambient} />
         <directionalLight position={lights.position} intensity={lights.directional} />
         {/* Only measures. Its own `fit` and `observe` would move the camera on resize, on a

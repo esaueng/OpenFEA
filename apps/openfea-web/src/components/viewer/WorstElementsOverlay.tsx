@@ -4,10 +4,10 @@ import { useEffect, useMemo } from "react";
 import * as THREE from "three";
 
 import type { WorstElementOverlayGeometry } from "../../meshQualityOverlay";
-
-const HIGHLIGHT_COLOR = "#ff5a4f";
+import { useSceneColors } from "./viewerContexts";
 
 export default function WorstElementsOverlay({ geometry }: { geometry: WorstElementOverlayGeometry }) {
+  const { warning } = useSceneColors();
   const built = useMemo(() => {
     const triangles = new THREE.BufferGeometry();
     triangles.setAttribute("position", new THREE.BufferAttribute(geometry.triangles, 3));
@@ -27,13 +27,13 @@ export default function WorstElementsOverlay({ geometry }: { geometry: WorstElem
   return (
     <group userData={{ openfeaSectionClippable: true, openfeaWorstElements: true }}>
       <mesh geometry={built.triangles} renderOrder={7}>
-        <meshBasicMaterial color={HIGHLIGHT_COLOR} transparent opacity={0.75} depthTest={false} depthWrite={false} side={THREE.DoubleSide} toneMapped={false} />
+        <meshBasicMaterial color={warning} transparent opacity={0.75} depthTest={false} depthWrite={false} side={THREE.DoubleSide} toneMapped={false} />
       </mesh>
       <lineSegments geometry={built.edges} renderOrder={8}>
-        <lineBasicMaterial color={HIGHLIGHT_COLOR} depthTest={false} toneMapped={false} />
+        <lineBasicMaterial color={warning} depthTest={false} toneMapped={false} />
       </lineSegments>
       <points geometry={built.centroids} renderOrder={9}>
-        <pointsMaterial color={HIGHLIGHT_COLOR} size={9} sizeAttenuation={false} depthTest={false} toneMapped={false} />
+        <pointsMaterial color={warning} size={9} sizeAttenuation={false} depthTest={false} toneMapped={false} />
       </points>
     </group>
   );

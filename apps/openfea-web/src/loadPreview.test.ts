@@ -207,9 +207,7 @@ describe("load preview helpers", () => {
     expect(marker && loadMarkerViewportPresentation(marker)).toEqual({
       label: "L1 Part 2",
       showArrow: false,
-      showLeader: true,
-      tone: "payload-mass",
-      color: "#34d399"
+      showLeader: true
     });
   });
 
@@ -458,8 +456,10 @@ describe("load preview helpers", () => {
       direction: [0, 1, 0],
       directionLabel: "+Y",
       labelIndex: 0,
-      stackIndex: 0
+      stackIndex: 0,
+      edited: true
     });
+    expect(createViewerLoadMarkers({ study: { ...study, loads: [savedLoad] } as unknown as Study, loadPreviews: [] })[0]).not.toHaveProperty("edited");
   });
 
   test("formats the viewport load label for reuse in the sidebar", () => {

@@ -1,20 +1,21 @@
 import type { DisplayModel } from "@openfea/schema";
 import { Edges } from "@react-three/drei";
 import { Html } from "../Html";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { OBJLoader } from "three/examples/jsm/loaders/OBJLoader.js";
 import { SUPPORTED_GEOMETRY_FORMAT_LABEL } from "../../../geometryFormats";
 import { highlightPayloadObjectMeshes } from "../../../payloadObjectHighlight";
 import { stepPreviewFromBase64 } from "../../../stepPreview";
-import { ASSIGNED_FACE_OPACITY, createStepFaceHighlightMesh, stepFacesApi, warmStepFaceRegistry } from "../picking/stepPicking";
+import { createStepFaceHighlightMesh, stepFacesApi, warmStepFaceRegistry } from "../picking/stepPicking";
 import { highlightedSelectionFaceIds } from "../selection";
+import { PART_COLOR, PART_EDGE_COLOR } from "../sceneColors";
+import { SceneThemeContext, useSceneColors } from "../viewerContexts";
 import type { ModelPickHandlers, ViewerFaceTint } from "../viewerTypes";
 import { base64ToArrayBuffer, disposeObjectTree, uploadedStlGeometryFromBase64, volumeM3FromThreeGeometry } from "./threeGeometry";
 
 export function UploadedSolid({
   displayModel,
-  color,
   pickHandlers,
   enableHoleWallPicking,
   activePayloadObjectId,
@@ -25,7 +26,6 @@ export function UploadedSolid({
   onUploadedPreviewBounds
 }: {
   displayModel?: DisplayModel;
-  color: string;
   pickHandlers?: ModelPickHandlers;
   enableHoleWallPicking?: boolean;
   activePayloadObjectId?: string;
@@ -39,7 +39,6 @@ export function UploadedSolid({
     return (
       <UploadedNativeCadModel
         displayModel={displayModel}
-        color={color}
         pickHandlers={pickHandlers}
         enableHoleWallPicking={enableHoleWallPicking}
         activePayloadObjectId={activePayloadObjectId}
@@ -53,12 +52,11 @@ export function UploadedSolid({
   }
   if (!displayModel?.visualMesh) return <UnsupportedUploadedModelNotice filename={displayModel?.name ?? "Uploaded model"} />;
   if (displayModel.visualMesh.format === "obj") return <UploadedObjModel displayModel={displayModel} pickHandlers={pickHandlers} activePayloadObjectId={activePayloadObjectId} />;
-  return <UploadedStlModel displayModel={displayModel} color={color} pickHandlers={pickHandlers} activePayloadObjectId={activePayloadObjectId} />;
+  return <UploadedStlModel displayModel={displayModel} pickHandlers={pickHandlers} activePayloadObjectId={activePayloadObjectId} />;
 }
 
 function UploadedNativeCadModel({
   displayModel,
-  color,
   pickHandlers,
   enableHoleWallPicking,
   activePayloadObjectId,
@@ -69,7 +67,6 @@ function UploadedNativeCadModel({
   onUploadedPreviewBounds
 }: {
   displayModel: DisplayModel;
-  color: string;
   pickHandlers?: ModelPickHandlers;
   enableHoleWallPicking?: boolean;
   activePayloadObjectId?: string;
@@ -80,6 +77,8 @@ function UploadedNativeCadModel({
   onUploadedPreviewBounds?: (bounds: THREE.Box3) => void;
 }) {
   const filename = displayModel.nativeCad?.filename ?? displayModel.name;
+  const themeMode = useContext(SceneThemeContext);
+  const { load: payloadColor } = useSceneColors();
   const [preview, setPreview] = useState<{ status: "loading" | "ready" | "error"; object?: THREE.Group; message?: string }>({ status: "loading" });
   const [stepRegistryVersion, setStepRegistryVersion] = useState(0);
 
@@ -103,73 +102,45 @@ function UploadedNativeCadModel({
     };
   }, [nativeCadContentBase64]);
 
-  // Faces that carry a support or load stay tinted in the marker colour, so
-  // an assignment is visible on the model itself and not only as a callout
+  // Faces that carry a support or load stay marked, so an assignment is
+  // visible on the model itself and not only as a callout
   // label; before, only the transient selection was highlighted (2026-09 review F2).
   // Every face in the working selection (the primary pick plus Ctrl/Cmd-click
-  // and checklist additions) is highlighted; its assignment tint steps aside.
+  // and checklist additions) is highlighted; its assignment mark steps aside.
   const selectedFaceIds = useMemo(
     () => highlightedSelectionFaceIds(selectedFaceId, additionalSelectedFaceIds),
     [additionalSelectedFaceIds, selectedFaceId]
   );
-  const selectedFaceIdsKey = selectedFaceIds.join("\n");
   useEffect(() => {
     const api = stepFacesApi;
     const target = preview.object;
-    if (!api || !nativeCadContentBase64 || !target || !assignedFaceTints?.length) return undefined;
+    if (!api || !nativeCadContentBase64 || !target) return undefined;
     const registry = api.peekStepFaceRegistryForBase64(nativeCadContentBase64);
     if (!registry) return undefined;
-    const selected = new Set(selectedFaceIdsKey ? selectedFaceIdsKey.split("\n") : []);
-    const attached: Array<{ parent: THREE.Mesh; highlight: THREE.Mesh }> = [];
-    for (const tint of assignedFaceTints) {
-      if (!api.isStepFaceId(tint.faceId) || selected.has(tint.faceId)) continue;
-      const record = api.stepFaceRecordForId(registry, tint.faceId);
-      if (!record) continue;
-      const parent = target.children[record.meshIndex];
-      if (!(parent instanceof THREE.Mesh)) continue;
-      const highlight = createStepFaceHighlightMesh(registry, record, tint.color, ASSIGNED_FACE_OPACITY);
+    const marks = [
+      ...(assignedFaceTints ?? []).filter(({ faceId }) => !selectedFaceIds.includes(faceId)),
+      ...selectedFaceIds.map((faceId) => ({ faceId, kind: "picked" as const }))
+    ];
+    const attached = marks.flatMap(({ faceId, kind }) => {
+      const record = api.isStepFaceId(faceId) ? api.stepFaceRecordForId(registry, faceId) : undefined;
+      const parent = record && target.children[record.meshIndex];
+      if (!record || !(parent instanceof THREE.Mesh)) return [];
+      const highlight = createStepFaceHighlightMesh(registry, record, kind, themeMode);
       parent.add(highlight);
-      attached.push({ parent, highlight });
-    }
+      return [highlight];
+    });
     return () => {
-      for (const { parent, highlight } of attached) {
-        parent.remove(highlight);
-        highlight.geometry.dispose();
-        (highlight.material as THREE.Material).dispose();
+      for (const highlight of attached) {
+        highlight.removeFromParent();
+        disposeObjectTree(highlight);
       }
     };
-  }, [assignedFaceTints, nativeCadContentBase64, preview.object, selectedFaceIdsKey, stepRegistryVersion]);
-
-  useEffect(() => {
-    const api = stepFacesApi;
-    const target = preview.object;
-    if (!api || !nativeCadContentBase64 || !target || !selectedFaceIdsKey) return undefined;
-    const registry = api.peekStepFaceRegistryForBase64(nativeCadContentBase64);
-    if (!registry) return undefined;
-    const attached: Array<{ parent: THREE.Mesh; highlight: THREE.Mesh }> = [];
-    for (const faceId of selectedFaceIdsKey.split("\n")) {
-      if (!api.isStepFaceId(faceId)) continue;
-      const record = api.stepFaceRecordForId(registry, faceId);
-      if (!record) continue;
-      const parent = target.children[record.meshIndex];
-      if (!(parent instanceof THREE.Mesh)) continue;
-      const highlight = createStepFaceHighlightMesh(registry, record);
-      parent.add(highlight);
-      attached.push({ parent, highlight });
-    }
-    return () => {
-      for (const { parent, highlight } of attached) {
-        parent.remove(highlight);
-        highlight.geometry.dispose();
-        (highlight.material as THREE.Material).dispose();
-      }
-    };
-  }, [nativeCadContentBase64, preview.object, selectedFaceIdsKey, stepRegistryVersion]);
+  }, [assignedFaceTints, nativeCadContentBase64, preview.object, selectedFaceIds, stepRegistryVersion, themeMode]);
 
   useEffect(() => {
     let cancelled = false;
     setPreview({ status: "loading" });
-    stepPreviewFromBase64(displayModel.nativeCad?.contentBase64 ?? "", color)
+    stepPreviewFromBase64(displayModel.nativeCad?.contentBase64 ?? "", PART_COLOR)
       .then((nextPreview) => {
         if (cancelled) return;
         setPreview({ status: "ready", object: nextPreview.object });
@@ -183,11 +154,11 @@ function UploadedNativeCadModel({
     return () => {
       cancelled = true;
     };
-  }, [color, displayModel.nativeCad?.contentBase64, onMeasureDisplayModelDimensions, onUploadedPreviewBounds]);
+  }, [displayModel.nativeCad?.contentBase64, onMeasureDisplayModelDimensions, onUploadedPreviewBounds]);
 
   useEffect(() => {
-    if (preview.object) highlightPayloadObjectMeshes(preview.object, activePayloadObjectId, { baseColor: color, highlightColor: "#34d399" });
-  }, [activePayloadObjectId, color, preview.object]);
+    if (preview.object) highlightPayloadObjectMeshes(preview.object, activePayloadObjectId, payloadColor);
+  }, [activePayloadObjectId, payloadColor, preview.object]);
 
   const previewObject = preview.object;
   useEffect(() => {
@@ -245,8 +216,9 @@ function StepHoleWallPickTarget({ disk }: { disk: import("../../../stepFaces").S
   );
 }
 
-function UploadedStlModel({ displayModel, color, pickHandlers, activePayloadObjectId }: { displayModel: DisplayModel; color: string; pickHandlers?: ModelPickHandlers; activePayloadObjectId?: string }) {
+function UploadedStlModel({ displayModel, pickHandlers, activePayloadObjectId }: { displayModel: DisplayModel; pickHandlers?: ModelPickHandlers; activePayloadObjectId?: string }) {
   const meshRef = useRef<THREE.Mesh | null>(null);
+  const { load: payloadColor } = useSceneColors();
   const geometry = useMemo(() => {
     const nextGeometry = uploadedStlGeometryFromBase64(displayModel.visualMesh?.contentBase64 ?? "");
     if (!nextGeometry) return null;
@@ -256,8 +228,8 @@ function UploadedStlModel({ displayModel, color, pickHandlers, activePayloadObje
   }, [displayModel.visualMesh?.contentBase64]);
 
   useEffect(() => {
-    if (meshRef.current) highlightPayloadObjectMeshes(meshRef.current, activePayloadObjectId, { baseColor: color, highlightColor: "#34d399" });
-  }, [activePayloadObjectId, color]);
+    if (meshRef.current) highlightPayloadObjectMeshes(meshRef.current, activePayloadObjectId, payloadColor);
+  }, [activePayloadObjectId, payloadColor]);
 
   useEffect(() => {
     if (!geometry) return undefined;
@@ -268,13 +240,14 @@ function UploadedStlModel({ displayModel, color, pickHandlers, activePayloadObje
 
   return (
     <mesh ref={meshRef} geometry={geometry} userData={geometry.userData} {...pickHandlers}>
-      <meshStandardMaterial color={color} metalness={0.18} roughness={0.54} />
-      <Edges color="#c8d3df" threshold={15} />
+      <meshStandardMaterial color={PART_COLOR} metalness={0.18} roughness={0.54} />
+      <Edges color={PART_EDGE_COLOR} threshold={15} />
     </mesh>
   );
 }
 
 function UploadedObjModel({ displayModel, pickHandlers, activePayloadObjectId }: { displayModel: DisplayModel; pickHandlers?: ModelPickHandlers; activePayloadObjectId?: string }) {
+  const { load: payloadColor } = useSceneColors();
   const object = useMemo(() => {
     let parsed: THREE.Group;
     try {
@@ -308,7 +281,7 @@ function UploadedObjModel({ displayModel, pickHandlers, activePayloadObjectId }:
           child.userData.openfeaVolumeSource = "mesh";
           child.userData.openfeaVolumeStatus = "available";
         }
-        child.material = new THREE.MeshStandardMaterial({ color: "#9aa7b4", metalness: 0.18, roughness: 0.54 });
+        child.material = new THREE.MeshStandardMaterial({ color: PART_COLOR, metalness: 0.18, roughness: 0.54 });
         child.castShadow = true;
         child.receiveShadow = true;
       }
@@ -317,8 +290,8 @@ function UploadedObjModel({ displayModel, pickHandlers, activePayloadObjectId }:
   }, [displayModel.visualMesh?.contentBase64]);
 
   useEffect(() => {
-    if (object) highlightPayloadObjectMeshes(object, activePayloadObjectId, { baseColor: "#9aa7b4", highlightColor: "#34d399" });
-  }, [activePayloadObjectId, object]);
+    if (object) highlightPayloadObjectMeshes(object, activePayloadObjectId, payloadColor);
+  }, [activePayloadObjectId, object, payloadColor]);
 
   useEffect(() => {
     if (!object) return undefined;

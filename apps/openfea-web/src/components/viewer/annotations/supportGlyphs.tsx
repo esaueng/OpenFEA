@@ -3,6 +3,7 @@ import * as THREE from "three";
 import { BRACKET_DISPLAY } from "../../../bracketDisplayGeometry";
 import type { SampleModelKind } from "../../../modelSelection";
 import type { ViewerSupportMarker } from "../../../workspaceViewTypes";
+import { useSceneColors } from "../viewerContexts";
 import { BoundaryLabelLeader, rotationForNormal, SceneLabel } from "./sceneLabels";
 
 /** Supports drew at the load arrows' scale but are flat bursts, so they read as specks
@@ -86,15 +87,8 @@ export function holeSupportGlyphGeometry(face: DisplayFace, scale = 1): HoleSupp
   };
 }
 
-// Constraint teal keeps fixed supports visually distinct from amber loads,
-// matching the load/constraint color split of mainstream CAE tools.
-const SUPPORT_COLOR = "#2dd4bf";
-
-function supportGlyphColor(active: boolean) {
-  return active ? "#4da3ff" : SUPPORT_COLOR;
-}
-
-export function SupportGlyph({ kind, marker, face, active, labelPosition, scale = 1 }: { kind: SampleModelKind; marker: ViewerSupportMarker; face: DisplayFace; active: boolean; labelPosition?: [number, number, number]; scale?: number }) {
+export function SupportGlyph({ kind, marker, face, labelPosition, scale = 1 }: { kind: SampleModelKind; marker: ViewerSupportMarker; face: DisplayFace; labelPosition?: [number, number, number]; scale?: number }) {
+  const { text: color } = useSceneColors();
   if (isBracketBaseSupport(kind, face.id)) {
     const height = 0.13 * scale;
     const drop = Math.min(marker.stackIndex, 2) * height;
@@ -104,11 +98,11 @@ export function SupportGlyph({ kind, marker, face, active, labelPosition, scale 
         {BRACKET_BASE_SUPPORT_POINTS.map(([x, y, z]) => (
           <mesh key={`${x},${z}`} position={[x, y - height / 2 - drop, z]}>
             <coneGeometry args={[height * 0.42, height, 4]} />
-            <meshBasicMaterial color={supportGlyphColor(active)} toneMapped={false} />
+            <meshBasicMaterial color={color} toneMapped={false} />
           </mesh>
         ))}
-        <BoundaryLabelLeader anchor={BRACKET_BASE_SUPPORT_ANCHOR} labelPosition={position} color={supportGlyphColor(active)} scale={scale} />
-        <SceneLabel label={supportLabel(marker)} position={position} tone={active ? "active-load" : "support"} scale={scale} />
+        <BoundaryLabelLeader anchor={BRACKET_BASE_SUPPORT_ANCHOR} labelPosition={position} color={color} scale={scale} />
+        <SceneLabel label={supportLabel(marker)} position={position} scale={scale} />
       </group>
     );
   }
@@ -125,8 +119,6 @@ export function SupportGlyph({ kind, marker, face, active, labelPosition, scale 
       .addScaledVector(axis, holeGeometry.shaftLength / 2 + 0.16 * scale)
       .add(new THREE.Vector3(0, 0.12 * scale, 0))
       .toArray() as [number, number, number];
-    const color = supportGlyphColor(active);
-    const brightColor = active ? "#8cc8ff" : "#7fe7db";
     return (
       <group renderOrder={24}>
         <mesh position={holeGeometry.center} quaternion={quaternion}>
@@ -136,11 +128,11 @@ export function SupportGlyph({ kind, marker, face, active, labelPosition, scale 
         {[negativeCollar, positiveCollar].map((collarPosition, index) => (
           <mesh key={`${marker.id}-hole-collar-${index}`} position={collarPosition} quaternion={quaternion}>
             <cylinderGeometry args={[holeGeometry.collarRadius, holeGeometry.collarRadius, holeGeometry.collarThickness, 32]} />
-            <meshStandardMaterial color={brightColor} emissive={color} emissiveIntensity={0.35} metalness={0.62} roughness={0.3} depthTest={false} depthWrite={false} />
+            <meshStandardMaterial color={color} emissive={color} emissiveIntensity={0.35} metalness={0.62} roughness={0.3} depthTest={false} depthWrite={false} />
           </mesh>
         ))}
         <BoundaryLabelLeader anchor={holeGeometry.positiveEnd} labelPosition={position} color={color} scale={scale} />
-        <SceneLabel label={supportLabel(marker)} position={position} tone={active ? "active-load" : "support"} scale={scale} />
+        <SceneLabel label={supportLabel(marker)} position={position} scale={scale} />
       </group>
     );
   }
@@ -152,24 +144,24 @@ export function SupportGlyph({ kind, marker, face, active, labelPosition, scale 
     <group>
       <mesh position={anchor.toArray()} rotation={rotationForNormal(face.normal)}>
         <ringGeometry args={[0.088 * scale, 0.108 * scale, 40]} />
-        <meshBasicMaterial color={supportGlyphColor(active)} transparent opacity={0.92} side={THREE.DoubleSide} toneMapped={false} />
+        <meshBasicMaterial color={color} transparent opacity={0.92} side={THREE.DoubleSide} toneMapped={false} />
       </mesh>
       <mesh position={anchor.toArray()} rotation={rotationForNormal(face.normal)}>
         <circleGeometry args={[0.026 * scale, 24]} />
-        <meshBasicMaterial color={supportGlyphColor(active)} transparent opacity={0.85} side={THREE.DoubleSide} toneMapped={false} />
+        <meshBasicMaterial color={color} transparent opacity={0.85} side={THREE.DoubleSide} toneMapped={false} />
       </mesh>
-      <SupportBurstAt position={anchor.toArray()} normal={normal} active={active} scale={scale} />
-      <BoundaryLabelLeader anchor={anchor.toArray()} labelPosition={position} color={supportGlyphColor(active)} scale={scale} />
-      <SceneLabel label={supportLabel(marker)} position={position} tone={active ? "active-load" : "support"} scale={scale} />
+      <SupportBurstAt position={anchor.toArray()} normal={normal} scale={scale} />
+      <BoundaryLabelLeader anchor={anchor.toArray()} labelPosition={position} color={color} scale={scale} />
+      <SceneLabel label={supportLabel(marker)} position={position} scale={scale} />
     </group>
   );
 }
 
-function SupportBurstAt({ position, normal, active, scale = 1 }: { position: [number, number, number]; normal: THREE.Vector3; active: boolean; scale?: number }) {
+function SupportBurstAt({ position, normal, scale = 1 }: { position: [number, number, number]; normal: THREE.Vector3; scale?: number }) {
   const quaternion = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), normal.clone().normalize());
   return (
     <group position={position} quaternion={quaternion}>
-      <SupportBurst radius={0.11 * scale} active={active} scale={scale} />
+      <SupportBurst radius={0.11 * scale} scale={scale} />
     </group>
   );
 }
@@ -178,7 +170,8 @@ function supportLabel(marker: ViewerSupportMarker) {
   return marker.displayLabel;
 }
 
-function SupportBurst({ radius, active = false, scale = 1 }: { radius: number; active?: boolean; scale?: number }) {
+function SupportBurst({ radius, scale = 1 }: { radius: number; scale?: number }) {
+  const { text: color } = useSceneColors();
   return (
     <group>
       {[0, Math.PI / 2, Math.PI, Math.PI * 1.5].map((angle) => {
@@ -187,7 +180,7 @@ function SupportBurst({ radius, active = false, scale = 1 }: { radius: number; a
         return (
           <mesh key={angle} position={[x, y, 0.03 * scale]} rotation={[0, 0, angle - Math.PI / 2]}>
             <coneGeometry args={[0.03 * scale, 0.09 * scale, 3]} />
-            <meshBasicMaterial color={supportGlyphColor(active)} toneMapped={false} />
+            <meshBasicMaterial color={color} toneMapped={false} />
           </mesh>
         );
       })}

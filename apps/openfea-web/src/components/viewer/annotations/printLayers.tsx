@@ -4,6 +4,7 @@ import { Line } from "@react-three/drei";
 import { useMemo } from "react";
 import * as THREE from "three";
 import type { PrintLayerOrientation } from "../../../workspaceViewTypes";
+import { useSceneColors } from "../viewerContexts";
 
 interface PrintLayerVisualization {
   axis: THREE.Vector3;
@@ -57,11 +58,12 @@ export function PrintLayerOverlay({ bounds, orientation, displayModel }: { bound
     () => printLayerVisualizationForBounds(bounds, orientation, displayModel),
     [bounds, displayModel, orientation]
   );
+  const { text: color } = useSceneColors();
   if (!visualization) return null;
   return (
     <group renderOrder={18}>
       {visualization.planes.map((plane, index) => (
-        <Line key={`${orientation}-layer-${index}`} points={plane} color="#63e6be" transparent opacity={0.34} lineWidth={1.15} />
+        <Line key={`${orientation}-layer-${index}`} points={plane} color={color} transparent opacity={0.34} lineWidth={1.15} />
       ))}
     </group>
   );

@@ -5,7 +5,7 @@ import { queryHoveredEntity } from "./geometryQuery";
 import { generateSnapCandidates } from "./snapGenerator";
 import { getSnapSuggestion, smoothSnapPoint } from "./snapController";
 import { selectBestSnapCandidate } from "./snapScoring";
-import { disableSnapOverlayRaycast, isSnapOverlayObject, snapConstructionGuides, snapIndicatorStyle, snapMeasurementGuides, snapMeasurementRuler, snapOverlayUserData, snapPreviewArrowStyle } from "./Visualization";
+import { SNAP_INDICATOR, SNAP_PREVIEW_ARROW, disableSnapOverlayRaycast, isSnapOverlayObject, snapConstructionGuides, snapMeasurementGuides, snapMeasurementRuler, snapOverlayUserData } from "./Visualization";
 import type { CursorRay, HoveredEntity, SnapCandidate } from "./types";
 
 function rayToward(point: [number, number, number]): CursorRay {
@@ -214,16 +214,15 @@ describe("snap visualization guides", () => {
   });
 
   test("keeps the cursor placement marker visually compact", () => {
-    expect(snapIndicatorStyle({ candidateKind: "face-unit" })).toMatchObject({
+    expect(SNAP_INDICATOR).toMatchObject({
       ringInnerRadius: 0.032,
       ringOuterRadius: 0.044,
       dotRadius: 0.013
     });
-    expect(snapPreviewArrowStyle()).toMatchObject({
+    expect(SNAP_PREVIEW_ARROW).toEqual({
       length: 0.28,
       lineWidth: 1.45,
-      opacity: 0.58,
-      showHead: false
+      opacity: 0.58
     });
   });
 
@@ -239,8 +238,8 @@ describe("snap visualization guides", () => {
     });
 
     expect(guides).toEqual([
-      { kind: "centerline", points: [[-0.46, 0, 1], [0.46, 0, 1]], color: "#4da3ff", lineWidth: 2.2, opacity: 0.72 },
-      { kind: "centerline", points: [[0, -0.46, 1], [0, 0.46, 1]], color: "#4da3ff", lineWidth: 2.2, opacity: 0.72 }
+      { kind: "centerline", points: [[-0.46, 0, 1], [0.46, 0, 1]], lineWidth: 2.2, opacity: 0.72 },
+      { kind: "centerline", points: [[0, -0.46, 1], [0, 0.46, 1]], lineWidth: 2.2, opacity: 0.72 }
     ]);
   });
 
@@ -269,7 +268,7 @@ describe("snap visualization guides", () => {
     expect(ruler.lineWidth).toBeLessThan(1.3);
     expect(ruler.opacity).toBeLessThan(0.7);
     expect(ruler.fontSize).toBeLessThan(0.06);
-    expect(ruler.outlineWidth).toBeLessThan(0.006);
+    expect(ruler.outlineWidth).toBeCloseTo(0.01);
     expect(ruler.line[0][2]).toBeCloseTo(1.014);
     expect(ruler.labelPosition[1]).toBeLessThan(0);
   });
@@ -293,8 +292,8 @@ describe("snap visualization guides", () => {
     });
 
     expect(guides).toEqual([
-      { kind: "alignment", points: [[-1, 0, 0], [1, 0, 0]], color: "#63e6be", lineWidth: 3.4, opacity: 0.88 },
-      { kind: "midpoint-tick", points: [[0, -0.14, 0], [0, 0.14, 0]], color: "#f8d77b", lineWidth: 3, opacity: 0.96 }
+      { kind: "alignment", points: [[-1, 0, 0], [1, 0, 0]], lineWidth: 3.4, opacity: 0.88 },
+      { kind: "midpoint-tick", points: [[0, -0.14, 0], [0, 0.14, 0]], lineWidth: 3, opacity: 0.96 }
     ]);
   });
 });

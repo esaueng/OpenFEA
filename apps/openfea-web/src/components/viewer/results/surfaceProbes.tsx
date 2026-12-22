@@ -12,7 +12,7 @@ import { solverSurfaceResultFields } from "../../../solverSurfaceFields";
 import type { ResultMode, ResultPlaybackFrameController, StressComponent } from "../../../workspaceViewTypes";
 import { SectionCulled } from "../../sectionView";
 import { SceneLabel } from "../annotations/sceneLabels";
-import { ResultColorScaleContext, SceneThemeContext } from "../viewerContexts";
+import { ResultColorScaleContext, useSceneColors } from "../viewerContexts";
 import type { CadViewerProps } from "../viewerTypes";
 import { usePlaybackProbeFields } from "./playbackProbeFields";
 import { finiteOr0 } from "./resultSurfaceGeometry";
@@ -208,10 +208,10 @@ export function ResultPeakCallout({
 
 function UserResultProbeMarker({ reading, point, index }: { reading: ResolvedResultProbe; point: [number, number, number]; index: number }) {
   const resultColorScale = useContext(ResultColorScaleContext);
-  const markerColor = resultColorScale ? colorForScaleValue(reading.value, resultColorScale) : "#4da3ff";
+  const { text: ring } = useSceneColors();
+  const markerColor = resultColorScale ? colorForScaleValue(reading.value, resultColorScale) : ring;
   const label = `P${index + 1}: ${formatResultValue(reading.value)}${reading.units ? ` ${reading.units}` : ""}`;
   const labelPosition = [point[0] + 0.18, point[1] + 0.18, point[2] + 0.22] as [number, number, number];
-  const ring = useContext(SceneThemeContext) === "light" ? "#0b1a2a" : "#f8fbff";
   // The marker, leader and label were all drawn in the contour colour under them, so a
   // probe on a yellow or green region had no visible dot (measured 1.2:1). The core keeps
   // the value colour; a neutral ring and leader carry the contrast.

@@ -99,8 +99,8 @@ export type ModelPickHandlers = {
   onClick?: (event: ThreeEvent<MouseEvent>) => void;
 };
 
-/** A face that carries a support or load, tinted in its marker colour (2026-09 review F2). */
+/** A face that carries a support or load (2026-09 review F2). */
 export interface ViewerFaceTint {
   faceId: string;
-  color: string;
+  kind: "load" | "support";
 }
