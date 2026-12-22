@@ -3,6 +3,7 @@ import { safeParseLocalProject } from "@openfea/schema";
 import { bracketDemoProject, bracketDisplayModel } from "@openfea/samples";
 import { stlDimensionsFromBase64 } from "@openfea/units";
 import { parseDisplayModel, parseResultBundle } from "./appPersistence";
+import { BRACKET_DISPLAY_FACES } from "./bracketDisplayGeometry";
 import { BRACKET_CORE_CLOUD_GEOMETRY, BRACKET_GEOMETRY_MIGRATION_NOTE, refreshBracketSampleGeometry } from "./bracketGeometryMigration";
 import type { EmbeddedModelFile, LocalResultBundle } from "./projectFile";
 import { meshSettingsWithoutMesh } from "./meshLocalSizing";
@@ -454,27 +455,18 @@ export function createLocalUploadResponse(project: Project, embeddedModel: Embed
 function sampleDisplayModelFor(sample: SampleModelId): DisplayModel {
   const meta = SAMPLE_META[sample];
   const facesBySample: Record<SampleModelId, DisplayModel["faces"]> = {
-    bracket: [
-      ...bracketDisplayModel.faces,
-      { id: "face-upright-hole", label: "Upright through hole", color: "#4da3ff", center: [-1.2, 1.48, 0.58], normal: [0, 0, 1], stressValue: 76 },
-      { id: "face-upright-front", label: "Upright front face", color: "#64748b", center: [-1.18, 1.42, 0.58], normal: [0, 0, 1], stressValue: 78 },
-      { id: "face-upright-left", label: "Upright outer side", color: "#64748b", center: [-1.57, 1.18, 0], normal: [-1, 0, 0], stressValue: 68 },
-      { id: "face-upright-right", label: "Upright inner side", color: "#64748b", center: [-0.76, 1.22, 0], normal: [1, 0, 0], stressValue: 86 },
-      { id: "face-base-front", label: "Base front face", color: "#64748b", center: [0.68, -0.24, 0.58], normal: [0, -1, 0], stressValue: 52 },
-      { id: "face-base-end", label: "Base end face", color: "#64748b", center: [2.36, 0, 0], normal: [1, 0, 0], stressValue: 44 },
-      { id: "face-rib-side", label: "Rib side face", color: "#22c55e", center: [-0.26, 0.78, 0.22], normal: [0, 0, 1], stressValue: 92 }
-    ],
+    bracket: BRACKET_DISPLAY_FACES,
     plate: [
       { id: "face-base-left", label: "Fixed end face", color: "#4da3ff", center: [-1.9, 0.14, 0], normal: [-1, 0, 0], stressValue: 82 },
       { id: "face-load-top", label: "End payload mass", color: "#f59e0b", center: [1.48, 0.49, 0], normal: [0, 1, 0], stressValue: 118 },
-      { id: "face-web-front", label: "Beam top face", color: "#22c55e", center: [0.0, 0.38, 0], normal: [0, 1, 0], stressValue: 92 },
+      { id: "face-web-front", label: "Beam top face", color: "#22c55e", center: [0.0, 0.28, 0], normal: [0, 1, 0], stressValue: 92 },
       { id: "face-base-bottom", label: "Beam body", color: "#8b949e", center: [0.0, 0.14, 0.0], normal: [0, 0, 1], stressValue: 58 }
     ],
     cantilever: [
       { id: "face-base-left", label: "Fixed end face", color: "#4da3ff", center: [-1.9, 0.18, 0], normal: [-1, 0, 0], stressValue: 132 },
       { id: "face-load-top", label: "Free end load face", color: "#f59e0b", center: [1.9, 0.18, 0], normal: [1, 0, 0], stressValue: 96 },
-      { id: "face-web-front", label: "Top beam face", color: "#22c55e", center: [0.0, 0.42, 0], normal: [0, 1, 0], stressValue: 74 },
-      { id: "face-base-bottom", label: "Beam bottom face", color: "#8b949e", center: [0.0, -0.08, 0], normal: [0, -1, 0], stressValue: 46 }
+      { id: "face-web-front", label: "Top beam face", color: "#22c55e", center: [0.0, 0.4333, 0], normal: [0, 1, 0], stressValue: 74 },
+      { id: "face-base-bottom", label: "Beam bottom face", color: "#8b949e", center: [0.0, -0.0733, 0], normal: [0, -1, 0], stressValue: 46 }
     ]
   };
   return {
