@@ -76,8 +76,12 @@ const FRICTION_TOLERANCE = 1e-2;
 const FORCE_TOLERANCE = 1e-8;
 /** Forces below this share of stiffness times displacement are rounding errors. They are all that is left in a part that moves without stress. */
 const ROUNDING = 1e-14;
+/** Rounding errors count as such only up to this share of the loads. A part that nothing holds is out of balance by the load on it. */
+const ROUNDING_OF_LOAD = 1e-3;
 const MAX_NEWTON_STEPS = 60;
 const MAX_AUGMENTATIONS = 40;
+/** Times per load step that friction is eased back after a pass let a part go. */
+const MAX_EASED = 6;
 /** Added stiffness, relative to the diagonal, that holds parts nothing else holds. It vanishes from the converged solution. */
 const PROXIMAL = 1e-7;
 /** Smallest part of the load tried before the part counts as given way. */
@@ -268,13 +272,22 @@ class NonlinearProblem {
   }
 
   private solveStep(): CpuSolverError | undefined {
+    let eased = 0;
     for (let pass = 1; ; pass += 1) {
+      const before = this.displacement.slice();
       const failed = this.equilibrate();
+      if (failed && this.contact && pass > 1 && eased < MAX_EASED && !isMemoryShortage(failed)) {
+        // Friction that is still being found may let go a part that it holds in the end.
+        eased += 1;
+        this.displacement = before;
+        this.contact.ease();
+        continue;
+      }
       if (failed || !this.contact) return failed;
       const { penetration, boundChange } = this.contact.augment(this.displacement, this.moved());
       this.augmentations += 1;
       if (penetration <= PENETRATION_TOLERANCE * largest(this.displacement) && boundChange <= FRICTION_TOLERANCE) return undefined;
-      if (pass === MAX_AUGMENTATIONS) {
+      if (pass >= MAX_AUGMENTATIONS) {
         this.warning = boundChange > FRICTION_TOLERANCE
           ? "The friction forces did not settle. Treat the contact results as approximate."
           : "Some penetration remains between the contact surfaces. Refine the mesh there.";
@@ -288,6 +301,13 @@ class NonlinearProblem {
     return Math.min(largest(this.displacement), this.size);
   }
 
+  /** Unbalanced force per direction that rounding errors explain. */
+  private roundingForce(): number {
+    const { forces } = this.applied;
+    const load = Math.sqrt(dot(forces, forces) / this.system.free.length);
+    return Math.min(ROUNDING * this.largestStiffness * this.moved(), load > 0 ? ROUNDING_OF_LOAD * load : Infinity);
+  }
+
   /** Finds the displacement that balances all forces for the current pass. */
   private equilibrate(): CpuSolverError | undefined {
     const { free, stiffness } = this.system;
@@ -296,7 +316,7 @@ class NonlinearProblem {
       const internal = csrMatVec(stiffness, this.displacement);
       const correction = this.correction = this.correctionAt(this.displacement);
       const residual = new Float64Array(free.length);
-      let scale = (ROUNDING / FORCE_TOLERANCE) * this.largestStiffness * this.moved();
+      let scale = this.roundingForce() / FORCE_TOLERANCE;
       free.forEach((dof, index) => {
         residual[index] = forces[dof] - internal[dof] + correction[dof];
         scale = Math.max(scale, Math.abs(forces[dof]), Math.abs(correction[dof]), Math.abs(internal[dof]));

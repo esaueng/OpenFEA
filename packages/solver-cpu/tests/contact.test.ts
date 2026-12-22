@@ -280,6 +280,44 @@ describe("contact that can separate", () => {
     expect(solve(model, loadSteps)).toMatchObject({ ok: false, error: { code: "unconstrained" } });
   });
 
+  test("reports a small part that slides off a large one under a tiny load", () => {
+    const model: OpenFEAModelJson = {
+      ...assembly([
+        { prefix: "base.", offset: [0, 0, 0], model: barModel({ size: [200, 1_000, 1_000], cells: [2, 4, 4], order: "Tet4" }) },
+        { prefix: "top.", offset: [200, 500, 500], model: barModel({ size: [4, 10, 10], cells: [2, 2, 2], order: "Tet4" }) }
+      ]),
+      boundaryConditions: [{ name: "clamp", type: "fixed", nodeSet: "base.leftNodes", components: ["x", "y", "z"] }],
+      meshConnections: [{ type: "contact", source: "top.left", target: "base.right", separation: true, frictionCoefficient: 0.3 }]
+    };
+    expect(solve(push(model, [-1e-3, 0.48e-3, 0.36e-3]))).toMatchObject({ ok: false, error: { code: "unconstrained" } });
+  });
+
+  test.each([1, 10])("finds the friction that holds a part between two contacts in %s load steps", (loadSteps) => {
+    const block = (length: number, cells: [number, number, number], youngModulus = E) => barModel({ size: [length, 10, 10], cells, order: "Tet4", poissonRatio: 0, youngModulus });
+    const model: OpenFEAModelJson = {
+      ...assembly([
+        { prefix: "pad.", offset: [0, 0, 0], model: block(20, [2, 2, 2], 1) },
+        { prefix: "mid.", offset: [20, 0, 0], model: block(10, [2, 3, 3]) },
+        { prefix: "ram.", offset: [30, 0, 0], model: block(10, [2, 2, 2]) }
+      ]),
+      boundaryConditions: [
+        { name: "clamp", type: "fixed", nodeSet: "pad.leftNodes", components: ["x", "y", "z"] },
+        ...(["x", "y", "z"] as const).map((component, axis) => ({ name: `ram-${component}`, type: "prescribedDisplacement" as const, nodeSet: "ram.rightNodes", component, value: [-0.003, 0, 0][axis] }))
+      ],
+      loads: [
+        { name: "mid", type: "surfaceForce", surfaceSet: "mid.right", totalForce: [0, 0, 0.01] },
+        { name: "pad", type: "surfaceForce", surfaceSet: "pad.right", totalForce: [0, 0.008, 0.0085] }
+      ],
+      meshConnections: [
+        { type: "contact", source: "mid.left", target: "pad.right", separation: true, frictionCoefficient: 0.1 },
+        { type: "contact", source: "ram.left", target: "mid.right", separation: true, frictionCoefficient: 1 }
+      ]
+    };
+    const { maxDisplacement, nonlinear } = solved(model, loadSteps).diagnostics;
+    expect(nonlinear.warning).toBeUndefined();
+    expect(maxDisplacement).toBeCloseTo(0.01005, 4);
+  });
+
   test("settles where friction and pressure build each other up", () => {
     const strut = barModel({ size: [40, 10, 10], cells: [4, 2, 2], order: "Tet10", poissonRatio: 0.3, place: (x, y, z) => [x, y, z + 0.5 * x] });
     const model: OpenFEAModelJson = {

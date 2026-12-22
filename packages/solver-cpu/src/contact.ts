@@ -53,6 +53,8 @@ export class ContactForces {
   private readonly share: Float64Array;
   private readonly swings: Float64Array;
   private readonly lastChange: Float64Array;
+  /** Limit under which the last pass held, or the friction it took where there was none. */
+  private readonly heldLimit: Float64Array;
   private readonly nodeCount: number;
 
   constructor(model: NormalizedOpenFEAModel, private readonly pairs: ContactPair[], readonly points: ContactPoints) {
@@ -66,6 +68,7 @@ export class ContactForces {
     this.share = new Float64Array(pairs.length).fill(1);
     this.swings = new Float64Array(pairs.length);
     this.lastChange = new Float64Array(points.count);
+    this.heldLimit = new Float64Array(points.count);
     this.bound = Float64Array.from(points.pair, (pair, point) => ((pairs[pair].friction ?? 0) > 0 && points.gap[point] <= 0 ? Infinity : 0));
   }
 
@@ -235,7 +238,9 @@ export class ContactForces {
         for (let axis = 0; axis < 3; axis += 1) this.shear[offset + axis] = traction[axis] - pressure * points.normal[offset + axis];
         const bound = friction * pressure;
         const limit = this.bound[point];
-        this.sliding[point] = pressure > 0 && Math.hypot(this.shear[offset], this.shear[offset + 1], this.shear[offset + 2]) >= limit * (1 - 1e-6) ? 1 : 0;
+        const shear = Math.hypot(this.shear[offset], this.shear[offset + 1], this.shear[offset + 2]);
+        this.sliding[point] = pressure > 0 && shear >= limit * (1 - 1e-6) ? 1 : 0;
+        this.heldLimit[point] = limit < Infinity ? limit : Math.max(bound, shear);
         const before = Math.min(limit, 1e300);
         change[pair] += points.area[point] * Math.abs(bound - before);
         const step = limit < Infinity ? bound - limit : 0;
@@ -252,6 +257,11 @@ export class ContactForces {
     const least = SMALL_PAIR * size.reduce((sum, value) => sum + value, 0);
     const boundChange = change.reduce((most, value, pair) => Math.max(most, value > rounding[pair] ? value / Math.max(size[pair], least) : 0), 0);
     return { penetration, boundChange };
+  }
+
+  /** Moves the friction limit halfway back to the one that held, after a pass in which it let a part go. */
+  ease(): void {
+    this.bound = this.bound.map((bound, point) => (bound + this.heldLimit[point]) / 2);
   }
 
   private damp(turned: Float64Array): void {
