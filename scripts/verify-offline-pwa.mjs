@@ -17,7 +17,7 @@
 //    run the bracket study end-to-end (wasm mesh -> local solve) while
 //    logging every network event. Pass requires zero successful fetches from
 //    the network (every response served by the SW) and the solve's reaction
-//    matching the applied 500 N.
+//    matching the 1,000 N the bracket sample applies.
 //
 // Usage (Node >= 22 for global WebSocket + fetch; Chrome installed):
 //   VITE_BROWSER_PROOF=1 pnpm --filter @openfea/web build
@@ -34,7 +34,8 @@ import { fileURLToPath } from "node:url";
 const PORT = Number(process.env.PORT ?? 5200);
 const CDP_PORT = Number(process.env.CDP_PORT ?? 9334);
 const TIMEOUT_MS = Number(process.env.PROOF_TIMEOUT_MS ?? 240_000);
-const APPLIED_NEWTONS = 500;
+// The load of the bracket sample (apps/openfea-web/src/sampleStudies.ts).
+const APPLIED_NEWTONS = 1_000;
 
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
 const distDir = join(repoRoot, "apps/openfea-web/dist");
