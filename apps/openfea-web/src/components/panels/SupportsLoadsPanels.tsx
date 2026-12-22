@@ -751,7 +751,7 @@ export function LoadsPanel({
     ? `A ${definition.noun} of ${formatDisplayNumber(displayDraftLoad.value)} ${displayDraftLoad.units} is already applied to ${placementSelection?.name ?? "this face"}. Edit it to change the magnitude.`
     : null;
   const justAddedNotice = feedback === "just_added"
-    ? `Added to ${placementSelection ? selectionDisplayName(study, displayModel, placementSelection.id, unitSystem) : "this face"}. Pick another face, or change the magnitude${directed ? " or direction" : ""}, to add another load.`
+    ? `Added to ${placementSelection ? selectionDisplayName(study, displayModel, placementSelection.id, unitSystem) : "this face"}. Pick another face, or change the magnitude${directed ? " or direction" : ""}, to add another ${definition.noun}.`
     : null;
   const formError = (needsRemotePoint ? remotePointProblem(remotePoint) : null) ?? directionError ?? duplicateLoadError;
   const draftAddError = magnitudeError ?? Object.values(extrasErrors)[0] ?? formError;

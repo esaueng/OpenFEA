@@ -1,10 +1,11 @@
 import { describe, expect, test } from "vitest";
 import { commitProject, replaceStudy } from "./projectDocument";
 import { createDocumentActions } from "./documentActions";
+import { projectRecordOf } from "./projectRecord";
 import { resultSessionReducer } from "./resultSession";
 import { runInputsSignature } from "./runInputs";
 import { activeStudyOf, dynamicResults, logOf, runtimeFor, sampleWorkspace, sessionFor, staticResults } from "./testSupport";
-import { patchSlice, studyOf, type WorkspaceState } from "./workspaceState";
+import { NEW_LOAD, patchSlice, studyOf, type WorkspaceState } from "./workspaceState";
 
 /** The workspace with a finished run of the open study. */
 function solved(state: WorkspaceState, bundle = staticResults("run-1")): WorkspaceState {
@@ -134,6 +135,58 @@ describe("what holds between the parts of the workspace", () => {
     createDocumentActions(runtime).addSupport("selection-web-face", undefined, { selectionRefs: ["selection-base-face"] });
     expect(activeStudyOf(runtime).constraints.at(-1)?.selectionRefs).toEqual(["selection-base-face"]);
     expect(runtime.store.getState().selection).toMatchObject({ primaryFaceId: "face-web-front", extraRefs: [] });
+  });
+
+  describe("the settings of a load", () => {
+    const remote = { loadType: "remote_force", loadValue: 2000, loadDirection: "+X" } as const;
+    async function inLoads() {
+      const runtime = runtimeFor(await sampleWorkspace("static_stress", { navigation: { activeStep: "loads" } }));
+      const { store } = runtime;
+      const documents = createDocumentActions(runtime);
+      return {
+        store,
+        documents,
+        study: () => activeStudyOf(runtime),
+        set: (draft: Partial<WorkspaceState["drafts"]>) => store.update((state) => patchSlice(state, "drafts", draft)),
+        add: () => expect(documents.addLoad(remote.loadType, remote.loadValue, "selection-web-face", remote.loadDirection)).toBeTruthy(),
+        open: (activeStep: "loads" | "mesh") => store.update((state) => patchSlice(state, "navigation", { activeStep })),
+        stored: () => projectRecordOf(store.getState())!.ui
+      };
+    }
+
+    test("stay in the form for one more load beside it, and are gone once the form is left", async () => {
+      const { store, set, add, open, stored } = await inLoads();
+      set(remote);
+      add();
+      expect(store.getState().drafts).toMatchObject(remote);
+      // Nor does the project open with them the next time.
+      expect(stored()).toMatchObject({ draftLoadType: "force", draftLoadValue: 500, draftLoadDirection: "-Z" });
+      open("mesh");
+      open("loads");
+      expect(store.getState().drafts).toMatchObject(NEW_LOAD);
+    });
+
+    test("are gone in another study too", async () => {
+      const { store, documents, study, set, add } = await inLoads();
+      set(remote);
+      add();
+      documents.duplicateStudy(study().id);
+      expect(store.getState().navigation.activeStep).toBe("loads");
+      expect(store.getState().drafts).toMatchObject(NEW_LOAD);
+    });
+
+    test("are kept while the load was not added, also when the form was used for one before", async () => {
+      const { store, set, add, open, stored } = await inLoads();
+      set(remote);
+      open("mesh");
+      expect(store.getState().drafts).toMatchObject(remote);
+      open("loads");
+      add();
+      set({ loadValue: 700 });
+      open("mesh");
+      expect(store.getState().drafts).toMatchObject({ ...remote, loadValue: 700 });
+      expect(stored()).toMatchObject({ draftLoadType: "remote_force", draftLoadValue: 700 });
+    });
   });
 
   test("a modal study opened from the Loads step shows Supports, because it has no loads", async () => {

@@ -147,7 +147,7 @@ export function createDocumentActions(runtime: WorkspaceRuntime) {
           addedId = added?.study.loads.at(-1)?.id;
           return added;
         },
-        (state) => patchSlice(state, "selection", { loadPoint: null, ...(type === "gravity" ? { payloadObject: null } : {}) })
+        (state) => patchSlice(patchSlice(state, "selection", { loadPoint: null, ...(type === "gravity" ? { payloadObject: null } : {}) }), "drafts", { loadAdded: true })
       );
       return addedId;
     },

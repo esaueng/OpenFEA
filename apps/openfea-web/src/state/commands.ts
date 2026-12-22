@@ -3,7 +3,7 @@ import { LOAD_DEFINITIONS, RESULT_FIELDS, STUDY_TYPES } from "@openfea/study-cor
 import { resultModesForSummary } from "../resultFields";
 import type { EntryKind, OutlineRow } from "./outline";
 import type { StepId } from "./steps";
-import { isSolverRunning, studyOf, type WorkspaceState } from "./workspaceState";
+import { isSolverRunning, NEW_LOAD, studyOf, type WorkspaceState } from "./workspaceState";
 import type { Workspace } from "./workspace";
 
 export type CommandGroup = "Study" | "Go to" | "Add" | "View" | "Results" | "Project";
@@ -161,7 +161,7 @@ function additionCommands({ selection, viewer }: Workspace, study: Study): Works
         group: "Add",
         keywords: `load ${help}`,
         run: () => {
-          if (selection.goToStep("loads")) viewer.setDraft({ loadType: type, ...(quantities[0] ? { loadValue: quantities[0].defaultValue } : {}) });
+          if (selection.goToStep("loads")) viewer.setDraft({ ...NEW_LOAD, loadType: type, ...(quantities[0] ? { loadValue: quantities[0].defaultValue } : {}) });
         }
       };
     })

@@ -42,6 +42,8 @@ export interface DraftState {
   loadType: LoadType;
   loadValue: number;
   loadDirection: LoadDirectionChoice;
+  /** The load set up here was added, so these settings belong to the study and are no unfinished work. */
+  loadAdded: boolean;
   /** Prescribed temperature in °C. */
   supportTemperature: number;
   payloadPreview: { value: number; metadata: PayloadLoadMetadata } | null;
@@ -210,6 +212,8 @@ export interface WorkspaceState {
   popover: "project" | "outline" | "commands" | "newStudy" | "shortcuts" | "storage" | "gallery" | null;
 }
 
+/** What the form for a new load starts with. */
+export const NEW_LOAD: Pick<DraftState, "loadType" | "loadValue" | "loadDirection" | "loadAdded"> = { loadType: "force", loadValue: 500, loadDirection: "-Z", loadAdded: false };
 export const EMPTY_SELECTION: SelectionState = { primaryFaceId: null, extraRefs: [], namedSelectionId: null, loadPoint: null, payloadObject: null };
 export const IDLE_RUN: RunState = { active: null, progress: 0, phase: "", timing: null, failure: null, leftOut: null };
 export const IDLE_MESH: MeshState = { active: null, failure: null, convergence: null };
@@ -223,9 +227,7 @@ export function initialWorkspaceState(seed: WorkspaceSeed = {}): WorkspaceState 
     navigation: slice({ homeRequested: true, activeStep: "model", openEntry: null }, seed.navigation),
     selection: slice(EMPTY_SELECTION, seed.selection),
     drafts: slice({
-      loadType: "force",
-      loadValue: 500,
-      loadDirection: "-Z",
+      ...NEW_LOAD,
       supportTemperature: 20,
       payloadPreview: null,
       connectionPair: EMPTY_CONNECTION_PAIR,
@@ -322,6 +324,7 @@ export function settleWorkspace(previous: WorkspaceState, next: WorkspaceState):
   if (state.navigation.openEntry) state = settleOpenEntry(state, study);
   if (state.selection !== EMPTY_SELECTION) state = settleSelection(previous, state, study, previousStudy);
   if (state.navigation.activeStep !== "loads" && state.drafts.loadEdit) state = { ...state, drafts: { ...state.drafts, loadEdit: null } };
+  if (state.drafts.loadAdded) state = settleAddedLoad(previous, state, switchedStudy);
   if (state.viewer.probes.length && probeTopology(state) !== probeTopology(previous)) {
     state = { ...state, viewer: { ...state.viewer, probes: [], probeLimitReached: false } };
   }
@@ -360,6 +363,18 @@ function settleResultCurrency(state: WorkspaceState): WorkspaceState {
   const [latest, ...older] = state.messages.logs;
   const logs = [...(latest ? [latest] : []), { message: "Results are now outdated: the study changed since the last run.", at: Date.now() }, ...older].slice(0, WORKSPACE_LOG_LIMIT);
   return { ...state, results, messages: { ...state.messages, logs } };
+}
+
+/**
+ * After a load was added the form keeps its settings for one more like it. Once
+ * the form is left it starts anew, or the next load would take a type and value
+ * that nobody chose for it.
+ */
+function settleAddedLoad(previous: WorkspaceState, state: WorkspaceState, switchedStudy: boolean): WorkspaceState {
+  const [was, is] = [previous.drafts, state.drafts];
+  if (switchedStudy || state.navigation.activeStep !== "loads") return { ...state, drafts: { ...is, ...NEW_LOAD } };
+  const changed = is.loadType !== was.loadType || is.loadValue !== was.loadValue || is.loadDirection !== was.loadDirection;
+  return changed ? { ...state, drafts: { ...is, loadAdded: false } } : state;
 }
 
 /** Not every study has loads, and only an assembly has connections. */
