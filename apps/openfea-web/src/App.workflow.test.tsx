@@ -535,6 +535,10 @@ describe("a new entry that is still being set up", () => {
     // happy-dom does not keep selectedOptions up to date.
     const formAimsAt = () => caseSelect().options[caseSelect().selectedIndex]!.textContent;
     const caseId = (name: string) => [...caseSelect().options].find((option) => option.textContent === name)!.value;
+    const giveCase = (load: string, name: string) => {
+      const row = screen.getByRole("button", { name: `Edit ${load} force load` }).closest<HTMLElement>(".editable-item")!;
+      fireEvent.change(within(row).getByRole("combobox", { name: "Case" }), { target: { value: caseId(name) } });
+    };
     const saysNotAdded = () => {
       click(/^Next:/);
       return statusBar().includes("The new load was not added.");
@@ -602,11 +606,58 @@ describe("a new entry that is still being set up", () => {
       expect(saysNotAdded()).toBe(false);
     });
 
+    test("an Add keeps its picked face when a load moved there as well is put back", async () => {
+      await openWithTwoCases();
+      pick("face-web-front");
+      click("Add load");
+      click("Edit L1 force load");
+      click(/^Move it to/);
+      click("Save");
+      click("Undo last change");
+      expect(statusBar()).toContain("Undid: Move load.");
+      expect(viewerProps().selectedFaceId).toBe("face-web-front");
+      expect(saysNotAdded()).toBe(false);
+    });
+
     test("a load on the picked face takes it when it is given the case the form aims at", async () => {
       await openWithTwoCases();
       pick(loadedFace());
-      fireEvent.change(screen.getByRole("combobox", { name: "Case" }), { target: { value: caseId("Case 2") } });
+      giveCase("L1", "Case 2");
       expect(formAimsAt()).toBe("Default");
+      expect(saysNotAdded()).toBe(false);
+    });
+
+    test("a load given another case than the form aims at does not take the pick", async () => {
+      await openWithTwoCases();
+      click("Add load case");
+      expect(formAimsAt()).toBe("Case 2");
+      pick(loadedFace());
+      giveCase("L1", "Case 3");
+      expect(saysNotAdded()).toBe(true);
+    });
+
+    test.each([
+      ["undone", () => click("Undo last change")],
+      ["taken back by hand", () => giveCase("L1", "Default")]
+    ])("the pick waits again when the change of case is %s", async (_how, takeBack) => {
+      await openWithTwoCases();
+      pick(loadedFace());
+      giveCase("L1", "Case 2");
+      takeBack();
+      expect(formAimsAt()).toBe("Case 2");
+      expect(viewerProps().selectedFaceId).toBe(loadedFace());
+      expect(saysNotAdded()).toBe(true);
+    });
+
+    test.each([
+      ["the added load", "L2", "Default"],
+      ["another load", "L1", "Case 2"]
+    ])("an Add keeps its picked face when %s is given another case", async (_which, load, loadCase) => {
+      await openWithTwoCases();
+      pick("face-web-front");
+      click("Add load");
+      giveCase(load, loadCase);
+      expect(viewerProps().selectedFaceId).toBe("face-web-front");
       expect(saysNotAdded()).toBe(false);
     });
   });

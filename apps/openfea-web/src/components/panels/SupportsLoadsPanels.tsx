@@ -674,13 +674,16 @@ export function LoadsPanel({
   const targetCase = loadCases.find(({ id }) => id === chosenCaseId) ?? loadCases.find(({ enabled, loadIds }) => enabled && !loadIds.length) ?? loadCases[0];
   // The same load in another case is no duplicate, and does not stand in for one still to be added: the cases are solved apart.
   const loadsOfTargetCase = targetCase ? study.loads.filter((load) => targetCase.loadIds.includes(load.id)) : study.loads;
-  // An Add, a move to the picked face and a change of a load's case can all leave the pick behind while the form
-  // aims at a case without that load. The load that took the pick, one not among the others, then counts in any case.
+  // A load that is added to the pick, moved to it, or given the case that waited for it takes the pick, but leaves it
+  // picked while the form goes on to aim at another case. That load still counts: in any case it was added or moved
+  // in, and otherwise in the case it was given.
   const pickedId = carriesPayload ? selectedPayloadObject?.id : selectedFace?.id;
-  const [taken, setTaken] = useState<{ pickedId: string | undefined; otherLoadIds: string[] } | null>(null);
+  const [taken, setTaken] = useState<{ pickedId: string | undefined; by: Array<{ loadId: string; caseId?: string }> } | null>(null);
   if (taken && taken.pickedId !== pickedId) setTaken(null);
-  const takePick = (loadId?: string) => setTaken({ pickedId, otherLoadIds: study.loads.map(({ id }) => id).filter((id) => id !== loadId) });
-  const loadsForPick = study.loads.filter((load) => loadsOfTargetCase.includes(load) || (taken !== null && !taken.otherLoadIds.includes(load.id)));
+  const takePick = (loadId: string, caseId?: string) => setTaken((current) => ({ pickedId, by: [...(current?.by ?? []), { loadId, caseId }] }));
+  const tookPick = (load: Load) => Boolean(taken?.by.some(({ loadId, caseId }) => loadId === load.id
+    && (caseId === undefined || loadCases.some(({ id, loadIds }) => id === caseId && loadIds.includes(loadId)))));
+  const loadsForPick = study.loads.filter((load) => loadsOfTargetCase.includes(load) || tookPick(load));
   const notPlacedYet = carriesPayload
     ? selectedPayloadObject !== null && !loadsForPick.some((load) => payloadObjectForLoad(load)?.id === selectedPayloadObject.id)
     : !actsOnBody && facesNotUsedYet(study, loadsForPick, selectedFace, extraLoadRefsForAdd);
@@ -732,7 +735,7 @@ export function LoadsPanel({
   const loadCombinations = study.type === "static_stress" ? study.loadCombinations ?? [] : [];
   function assignLoadToCase(loadId: string, caseId: string) {
     if (!onLoadCasesChange) return;
-    takePick(loadId);
+    if (notPlacedYet && caseId === targetCase?.id) takePick(loadId, caseId);
     onLoadCasesChange(loadCases.map((loadCase) => ({
       ...loadCase,
       loadIds: loadCase.id === caseId
@@ -742,9 +745,8 @@ export function LoadsPanel({
   }
   function addDraftLoad() {
     if (!canAddDraftLoad || !loadType) return;
-    takePick();
     // selectionRefs and loadCaseId travel in payloadMetadata and are split out by the workspace handler.
-    onAddLoad(
+    const addedId = onAddLoad(
       loadType,
       effectiveDraftValue,
       placementSelection?.id,
@@ -758,6 +760,7 @@ export function LoadsPanel({
         ...(extraLoadRefsForAdd.length ? { selectionRefs: extraLoadRefsForAdd } : {})
       }
     );
+    if (addedId) takePick(addedId);
   }
   function updateLoad(load: Load, targetFace?: DisplayFace) {
     if (targetFace) takePick(load.id);
