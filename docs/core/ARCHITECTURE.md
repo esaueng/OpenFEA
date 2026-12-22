@@ -43,8 +43,8 @@ geometry, mesh, load, or result is sent to a server for computation.
   Gmsh geometry-to-volume-mesh execution. (This is the only WebAssembly
   subsystem: the never-implemented `@openfea/solver-wasm` placeholder package
   was removed in July 2026.)
-- The web application (`apps/openfea-web`, `CadViewer.tsx` and
-  `solverSurfaceFields.ts`) renders the returned solver surface mesh and
+- The web application (`apps/openfea-web`, `solverSurfaceFields.ts` and
+  `components/viewer/results`) renders the returned solver surface mesh and
   aligned result fields. The unused `@openfea/viewer` package was removed in
   November 2026 after parity tests
   (`apps/openfea-web/src/components/solverSurfaceRenderParity.test.ts`)
