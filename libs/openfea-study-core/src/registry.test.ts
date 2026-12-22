@@ -96,10 +96,10 @@ describe("validateStudy by study type", () => {
       loadCases: undefined
     } as unknown as Study;
     expect(validateStudy(ready)).toEqual([]);
-    expect(ids({ ...ready, type: "linear_buckling" } as unknown as Study)).toEqual(["validation-unsupported-study"]);
+    expect(ids({ ...ready, type: "fatigue_v9" } as unknown as Study)).toEqual(["validation-unsupported-study"]);
     expect(ids({ ...ready, type: "constructor" } as unknown as Study)).toEqual(["validation-unsupported-study"]);
-    const parsed = StudySchema.parse({ ...ready, type: "linear_buckling" });
-    expect(validateStudy(parsed)[0]!.message).toContain("linear_buckling");
+    const parsed = StudySchema.parse({ ...ready, type: "fatigue_v9" });
+    expect(validateStudy(parsed)[0]!.message).toContain("fatigue_v9");
   });
 
   it("blocks only the study that holds an unknown support or load", () => {

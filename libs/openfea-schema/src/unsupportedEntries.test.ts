@@ -35,7 +35,7 @@ const staticStudy = {
   runs: []
 };
 
-/** What a version that knows convection and buckling could have written. */
+/** What a newer version could have written. */
 const convection = {
   id: "convection",
   type: "convection",
@@ -44,14 +44,14 @@ const convection = {
   status: "complete",
   schedule: [{ time: 0, factor: 1 }]
 };
-const bucklingStudy = {
+const futureStudy = {
   ...staticStudy,
-  id: "study-buckling",
-  name: "Buckling",
-  type: "linear_buckling",
+  id: "study-fatigue",
+  name: "Fatigue",
+  type: "fatigue_v9",
   loads: [...staticStudy.loads, convection],
   solverSettings: { modeCount: 3, shift: 0.5 },
-  bucklingOptions: { shift: 1, nested: { a: [1, 2] } }
+  fatigueOptions: { shift: 1, nested: { a: [1, 2] } }
 };
 
 function project(studies: unknown[]) {
@@ -78,26 +78,26 @@ describe("entries written by a newer version", () => {
       loads: [...staticStudy.loads, convection],
       loadCases: [{ id: "case-default", name: "Default", enabled: true, loadIds: ["force", "convection"] }]
     };
-    const parsed = parse(project([withUnknownBoundaries, bucklingStudy, { ...staticStudy, id: "study-plain" }]));
+    const parsed = parse(project([withUnknownBoundaries, futureStudy, { ...staticStudy, id: "study-plain" }]));
     expect(parsed.success, parsed.error?.message).toBe(true);
-    const [mixed, buckling, plain] = parsed.data!.studies;
+    const [mixed, future, plain] = parsed.data!.studies;
     expect(mixed!.type).toBe("static_stress");
     expect(mixed!.constraints[1]).toMatchObject({ id: "spring", type: "unsupported", unsupportedType: "bolt_spring", parameters: { k: 1 } });
     expect(mixed!.loads[1]).toMatchObject({ id: "convection", type: "unsupported", unsupportedType: "convection", selectionRef: "selection-face" });
-    expect(buckling).toMatchObject({ id: "study-buckling", name: "Buckling", type: "unsupported", unsupportedType: "linear_buckling" });
-    expect(buckling!.loads.map((load) => load.type)).toEqual(["force", "unsupported"]);
+    expect(future).toMatchObject({ id: "study-fatigue", name: "Fatigue", type: "unsupported", unsupportedType: "fatigue_v9" });
+    expect(future!.loads.map((load) => load.type)).toEqual(["force", "unsupported"]);
     expect(plain!.type).toBe("static_stress");
   });
 
   it("restores the original entries for a version that knows the types, after any number of saves", () => {
-    const once = JSON.parse(JSON.stringify(ProjectSchema.parse(project([bucklingStudy]))));
+    const once = JSON.parse(JSON.stringify(ProjectSchema.parse(project([futureStudy]))));
     const twice = JSON.parse(JSON.stringify(ProjectSchema.parse(once)));
     expect(twice).toEqual(once);
 
-    const restore = carryUnsupportedEntry(["linear_buckling", "convection"], {}, () => ({}));
-    const restored = restore(twice.studies[0]) as typeof bucklingStudy;
+    const restore = carryUnsupportedEntry(["fatigue_v9", "convection"], {}, () => ({}));
+    const restored = restore(twice.studies[0]) as typeof futureStudy;
     expect({ ...restored, loads: restored.loads.map(restore) }).toEqual({
-      ...bucklingStudy,
+      ...futureStudy,
       loads: [staticStudy.loads[0], convection].map(restore)
     });
     expect(restored.loads.map(restore)[1]).toEqual(convection);

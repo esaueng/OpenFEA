@@ -42,7 +42,8 @@ const LOAD_CONTROL_PARAMETERS: Record<BoundaryDefinition["controls"][number], Re
   direction: {},
   payload_object: {},
   remote_point: { remotePoint: [0, 0, 100] },
-  opposing_face: { secondarySelectionRef: "selection-a" }
+  opposing_face: { secondarySelectionRef: "selection-a" },
+  temperature_source: {}
 };
 
 function loadOf(type: SupportedLoadType, id = `load-${type}`) {

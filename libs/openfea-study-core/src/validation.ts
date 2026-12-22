@@ -1,4 +1,4 @@
-import type { Constraint, CustomMaterial, Diagnostic, DynamicSolverSettings, Load, Material, Study, SupportedConstraintType, SupportedLoadType } from "@openfea/schema";
+import { MAX_MODE_COUNT, type Constraint, type CustomMaterial, type Diagnostic, type DynamicSolverSettings, type HarmonicSolverSettings, type Load, type Material, type Study, type SupportedConstraintType, type SupportedLoadType } from "@openfea/schema";
 import { bodyLabelForId, hasPerBodyMaterialAssignments, manufacturingProcessCompatibilityError, materialAssignmentForBody, resolveMaterial } from "@openfea/materials";
 import { boundaryEntryName, parameterProblems, type BoundaryDefinition } from "./boundaryDefinition";
 import { selectionRefsFor } from "./boundaryEntries";
@@ -122,13 +122,39 @@ export function drivenByImposedMotion(study: Study): boolean {
 }
 
 /**
- * Heat flows with a heat load, or between two different fixed temperatures.
- * One temperature alone gives a part at that temperature everywhere.
+ * Heat flows with a heat load, or between two different temperatures of held
+ * faces or surrounding fluids. One temperature alone gives a part at that
+ * temperature everywhere.
  */
 export function hasHeatFlowDriver(study: Study): boolean {
   if (study.loads.length) return true;
-  const temperatures = study.constraints.flatMap((constraint) => constraint.type === "prescribed_temperature" ? [Number(constraint.parameters.value)] : []);
+  const temperatures = study.constraints.flatMap(({ type, parameters }) =>
+    type === "prescribed_temperature" ? [Number(parameters.value)] : type === "convection" ? [Number(parameters.ambientTemperature)] : []);
   return new Set(temperatures.filter(Number.isFinite)).size > 1;
+}
+
+export function modeCountDiagnostics(modeCount: unknown, id: string, subject: string): StudyDiagnostic[] {
+  return Number.isInteger(modeCount) && Number(modeCount) >= 1 && Number(modeCount) <= MAX_MODE_COUNT
+    ? []
+    : [diagnostic("run", id, `${subject} mode count must be from 1 through ${MAX_MODE_COUNT}.`)];
+}
+
+export function harmonicSettingsDiagnostics(settings: HarmonicSolverSettings): StudyDiagnostic[] {
+  const { minimumFrequency, maximumFrequency, dampingRatio } = settings;
+  return [
+    ...(minimumFrequency >= 0 && maximumFrequency > minimumFrequency
+      ? []
+      : [diagnostic("run", "validation-harmonic-range", "The highest frequency must be above the lowest, and neither can be negative.")]),
+    // Without damping the response at a resonance is infinite.
+    ...(dampingRatio > 0 && dampingRatio < 1 ? [] : [diagnostic("run", "validation-harmonic-damping", "The damping ratio must be above 0 and below 1.")])
+  ];
+}
+
+/** Only a static solve can follow contact as it opens and slides; the others need faces that stay together. */
+export function openingContactDiagnostics(study: Study, rules: StudyEntryRules): StudyDiagnostic[] {
+  return study.contacts
+    .filter((connection) => connection.type === "contact" && connection.separation)
+    .map((connection) => diagnostic("model", `validation-contact-separation-${connection.id}`, `Contact ${connection.id} may open, which ${rules.studyPhrase} cannot follow. Set it to stay together, or tie the faces.`));
 }
 
 export function dynamicSettingsDiagnostics(settings: DynamicSolverSettings): StudyDiagnostic[] {
@@ -228,11 +254,16 @@ function materialProcessDiagnostics(study: Study, rules: StudyEntryRules, custom
         error instanceof Error ? error.message : `Unknown material "${assignment.materialId}".`
       )];
     }
-    const diagnostics = missingMaterialProperties(material, rules.requiredMaterialProperties).map((property) => diagnostic(
+    const missing = (properties: readonly MaterialProperty[], user: string) => missingMaterialProperties(material, properties).map((property) => diagnostic(
       "material",
       `validation-material-property-${assignment.id}-${property}`,
-      `${material.name} has no ${MATERIAL_PROPERTIES[property].label.toLowerCase()}, which ${rules.studyPhrase} needs. Add it to the material or choose another.`
+      `${material.name} has no ${MATERIAL_PROPERTIES[property].label.toLowerCase()}, which ${user} needs. Add it to the material or choose another.`
     ));
+    const demanding = [...new Set(study.loads.map((load) => LOAD_DEFINITIONS[load.type]))].filter((definition) => definition.requiredMaterialProperties);
+    const diagnostics = [
+      ...missing(rules.requiredMaterialProperties, rules.studyPhrase),
+      ...demanding.flatMap((definition) => missing(definition.requiredMaterialProperties!, `a ${definition.noun} load`))
+    ];
     const processId = assignment.parameters?.manufacturingProcessId;
     if (processId === undefined) return diagnostics;
     const error = manufacturingProcessCompatibilityError(assignment.materialId, processId, customMaterials);

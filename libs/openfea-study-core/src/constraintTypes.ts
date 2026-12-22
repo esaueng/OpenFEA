@@ -4,8 +4,15 @@ import { defaultQuantities, describeQuantity, type BoundaryDefinition, type Quan
 /** 0.05 N/mm^3 (50 MN/m^3), a stiff rubber pad or firm soil; both directions positive so the part is held. */
 export const DEFAULT_FOUNDATION_MODULUS_N_PER_M3 = 5e7;
 
+/** Still air around a warm part, W/(m²·K). */
+export const DEFAULT_CONVECTION_W_PER_M2K = 10;
+
 const displacement: readonly QuantityInput[] = [{ key: "value", label: "Displacement", kind: "length", defaultValue: 0, signed: true }];
 const temperature: readonly QuantityInput[] = [{ key: "value", label: "Temperature", kind: "temperature", defaultValue: 20, signed: true }];
+const convection: readonly QuantityInput[] = [
+  { key: "coefficient", label: "Heat transfer coefficient", kind: "heat_transfer_coefficient", defaultValue: DEFAULT_CONVECTION_W_PER_M2K },
+  { key: "ambientTemperature", label: "Fluid temperature", kind: "temperature", defaultValue: 20, signed: true }
+];
 const foundation: readonly QuantityInput[] = [
   { key: "normalStiffness", label: "Normal stiffness", kind: "foundation_modulus", defaultValue: DEFAULT_FOUNDATION_MODULUS_N_PER_M3 },
   { key: "tangentialStiffness", label: "Tangential stiffness", kind: "foundation_modulus", defaultValue: DEFAULT_FOUNDATION_MODULUS_N_PER_M3 }
@@ -106,6 +113,27 @@ export const CONSTRAINT_DEFINITIONS: Record<ConstraintType, BoundaryDefinition> 
     problems: { value: { id: "value", message: (name) => `Fixed temperature ${name} needs a value above absolute zero.` } },
     defaultParameters: () => defaultQuantities(temperature, "°C"),
     describe: (entry, context) => `Fixed temperature (${describeQuantity(Number(entry.parameters.value ?? 20), "temperature", context)})`
+  },
+  convection: {
+    label: "Convection",
+    noun: "convection",
+    help: "Lets the face exchange heat with a fluid, such as air or cooling water.",
+    caution: "One coefficient holds for the whole face at every temperature. Typical values: still air 5–25, moving air 25–250, water 500–10,000 W/(m²·K).",
+    physics: "thermal",
+    selection: "face",
+    labelPrefix: "CV",
+    storedUnits: "W/(m²·K)",
+    quantities: convection,
+    controls: [],
+    multiFace: "each",
+    parameters: CONSTRAINT_PARAMETER_SCHEMAS.convection,
+    problems: {
+      coefficient: { id: "coefficient", message: (name) => `Convection ${name} needs a positive heat transfer coefficient.` },
+      ambientTemperature: { id: "ambient-temperature", message: (name) => `Convection ${name} needs a fluid temperature above absolute zero.` }
+    },
+    defaultParameters: () => defaultQuantities(convection, "W/(m²·K)"),
+    describe: (entry, context) =>
+      `Convection (${describeQuantity(entry.parameters.coefficient, "heat_transfer_coefficient", context)}, fluid at ${describeQuantity(entry.parameters.ambientTemperature, "temperature", context)})`
   },
   unsupported: {
     label: "Not supported",

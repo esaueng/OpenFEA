@@ -3,11 +3,11 @@
    Shared contracts live in ./RightPanelProps; panels never import each other. */
 import { useEffect, useId, useMemo, useReducer, useRef, useState, type ReactNode } from "react";
 
-import { Gauge, Plus, ScanLine, Weight, X } from "lucide-react";
+import { Gauge, Plus, ScanLine, Thermometer, Weight, X } from "lucide-react";
 
 import { massKgForPayloadMaterial, payloadMaterialForId, payloadMaterials, type PayloadMaterialCategory } from "@openfea/materials";
 
-import { assertNever, isSupportedConstraintType, isSupportedLoadType, SUPPORT_COMPONENTS, type Constraint, type DisplayFace, type DisplayModel, type Load, type LoadCase, type LoadCombination, type Study, type SupportComponent, type SupportedConstraintType, type SupportedLoadType } from "@openfea/schema";
+import { assertNever, isSupportedConstraintType, isSupportedLoadType, SUPPORT_COMPONENTS, type Constraint, type DisplayFace, type DisplayModel, type Load, type LoadCase, type LoadCombination, type Project, type Study, type SupportComponent, type SupportedConstraintType, type SupportedLoadType } from "@openfea/schema";
 import { CONSTRAINT_DEFINITIONS, LOAD_DEFINITIONS, parameterProblems, selectionRefsFor, STUDY_TYPES, type BoundaryControl, type BoundaryDefinition } from "@openfea/study-core";
 
 import { createViewerLoadMarkers, directionLabelForLoad, directionLabelForVector, directionVectorForLabel, equivalentForceForLoad, LOAD_DIRECTION_LABELS, loadMagnitudeError, loadMarkerOrdinalLabel, payloadObjectForLoad, unitsForLoadType, type LoadApplicationPoint, type LoadDirectionLabel, type LoadType, type PayloadLoadMetadata, type PayloadMassMode } from "../../loadPreview";
@@ -218,6 +218,7 @@ function SupportControl({ control, parameters, onChange }: { control: BoundaryCo
     case "payload_object":
     case "remote_point":
     case "opposing_face":
+    case "temperature_source":
       return null;
     default:
       return assertNever(control, "support control");
@@ -565,7 +566,10 @@ export function LoadsPanel({
   const effectiveDraftValue = carriesPayload && payloadMassMode === "material" && calculatedPayloadMass > 0 ? calculatedPayloadMass : draftLoadValue;
   const displayDraftLoad = loadValueForUnits(effectiveDraftValue, units, unitSystem);
   const canAddPayloadMass = payloadMassMode === "manual" ? draftLoadValue > 0 : calculatedPayloadMass > 0;
-  const draftMagnitudeError = loadMagnitudeError(effectiveDraftValue, study.type);
+  const [extraDrafts, setExtraDrafts] = useState<Partial<Record<LoadType, LoadExtras>>>({});
+  const extras = { ...defaultLoadExtras(definition), ...(loadType ? extraDrafts[loadType] : undefined) };
+  const thermalStudies = thermalStudiesOf(project);
+  const draftMagnitudeError = loadMagnitudeError(effectiveDraftValue, loadType ?? "unsupported") ?? loadExtrasError(definition, effectiveDraftValue, extras);
   const hasDraftPlacement = carriesPayload
     ? Boolean(selectedPayloadObject) && canAddPayloadMass
     : actsOnBody ? Boolean(bodySelection) : Boolean(selectedFace) && (!needsOpposingFace || Boolean(secondarySelectionRef));
@@ -639,7 +643,7 @@ export function LoadsPanel({
     })), loadCombinations);
   }
   const list = (
-    <LoadEditorList editingId={editingLoadId} onEditingIdChange={setEditingLoadId} study={study} displayModel={displayModel} unitSystem={unitSystem} loadCases={loadCases} retargetFace={selectedFace} onAssignLoadToCase={assignLoadToCase} onUpdateLoad={onUpdateLoad} onPreviewLoadEdit={onPreviewLoadEdit} onRemoveLoad={onRemoveLoad} />
+    <LoadEditorList thermalStudies={thermalStudies} editingId={editingLoadId} onEditingIdChange={setEditingLoadId} study={study} displayModel={displayModel} unitSystem={unitSystem} loadCases={loadCases} retargetFace={selectedFace} onAssignLoadToCase={assignLoadToCase} onUpdateLoad={onUpdateLoad} onPreviewLoadEdit={onPreviewLoadEdit} onRemoveLoad={onRemoveLoad} />
   );
   if (!loadType) return <UnsupportedStudyPanel study={study} step="loads">{list}</UnsupportedStudyPanel>;
   const placementHelp = carriesPayload
@@ -683,7 +687,7 @@ export function LoadsPanel({
           onManualMassChange={onDraftLoadValueChange}
         />
       ) : quantity ? (
-        <QuantityField label={<HelpLabel helpId="loadMagnitude">{quantity.label}</HelpLabel>} kind={quantity.kind} value={effectiveDraftValue} unitSystem={unitSystem} onChange={onDraftLoadValueChange} />
+        <LoadQuantityFields definition={definition} value={effectiveDraftValue} extras={extras} thermalStudies={thermalStudies} unitSystem={unitSystem} onValueChange={onDraftLoadValueChange} onExtrasChange={(next) => setExtraDrafts((current) => ({ ...current, [loadType]: next }))} />
       ) : null}
       {needsRemotePoint && <RemotePointField point={remotePoint} unitSystem={unitSystem} onChange={setRemotePoint} />}
       {needsOpposingFace && <OpposingFaceField value={secondarySelectionRef} options={secondaryFaceOptions} onChange={setSecondarySelectionRef} />}
@@ -706,6 +710,7 @@ export function LoadsPanel({
         draftLoadDirection,
         {
           ...payloadMetadata,
+          ...extras,
           ...(needsRemotePoint ? { remotePoint } : {}),
           ...(needsOpposingFace ? { secondarySelectionRef } : {}),
           ...(extraLoadRefsForAdd.length ? { selectionRefs: extraLoadRefsForAdd } : {})
@@ -978,7 +983,7 @@ function LoadCasesEditor({ studyType, loadCases, loadCombinations, onChange }: {
   );
 }
 
-function LoadEditorList({ editingId, onEditingIdChange, study, displayModel, unitSystem, loadCases, retargetFace, onAssignLoadToCase, onUpdateLoad, onPreviewLoadEdit, onRemoveLoad }: { editingId: string | null; onEditingIdChange: (loadId: string | null) => void; study: Study; displayModel: DisplayModel; unitSystem: UnitSystem; loadCases: LoadCase[]; retargetFace?: DisplayFace | null; onAssignLoadToCase: (loadId: string, caseId: string) => void; onUpdateLoad: (load: Load, targetFace?: DisplayFace) => void; onPreviewLoadEdit: (load: Load | null) => void; onRemoveLoad: (loadId: string) => void }) {
+function LoadEditorList({ thermalStudies, editingId, onEditingIdChange, study, displayModel, unitSystem, loadCases, retargetFace, onAssignLoadToCase, onUpdateLoad, onPreviewLoadEdit, onRemoveLoad }: { thermalStudies: readonly Study[]; editingId: string | null; onEditingIdChange: (loadId: string | null) => void; study: Study; displayModel: DisplayModel; unitSystem: UnitSystem; loadCases: LoadCase[]; retargetFace?: DisplayFace | null; onAssignLoadToCase: (loadId: string, caseId: string) => void; onUpdateLoad: (load: Load, targetFace?: DisplayFace) => void; onPreviewLoadEdit: (load: Load | null) => void; onRemoveLoad: (loadId: string) => void }) {
   const loadItemRefs = useRef(new Map<string, HTMLButtonElement>());
   if (!study.loads.length) return null;
   const { terms } = STUDY_TYPES[study.type];
@@ -1019,7 +1024,7 @@ function LoadEditorList({ editingId, onEditingIdChange, study, displayModel, uni
             key={load.id}
             name={`${loadLabel} ${definition.noun}${supported ? " load" : ""}`}
             icon={<span className={`item-icon load-type-icon ${load.type}`}><LoadTypeIcon type={load.type} /></span>}
-            title={`${loadLabel} · ${supported ? `${loadTypeLabel(load.type)} · ${formatNumber(displayLoad.value)} ${displayLoad.units}` : definition.describe(load, { unitSystem, formatNumber })}`}
+            title={`${loadLabel} · ${supported && definition.quantities.length === 1 ? `${loadTypeLabel(load.type)} · ${formatNumber(displayLoad.value)} ${displayLoad.units}` : definition.describe(load, { unitSystem, formatNumber })}`}
             detail={supported ? `${placement}${pointLabel}${direction}${equivalentForce}` : UNSUPPORTED_ENTRY_NOTE}
             editing={editing}
             triggerRef={(node) => {
@@ -1045,6 +1050,7 @@ function LoadEditorList({ editingId, onEditingIdChange, study, displayModel, uni
                 displayModel={displayModel}
                 unitSystem={unitSystem}
                 accessibleName={`${loadLabel} load editor`}
+                thermalStudies={thermalStudies}
                 retargetFace={retargetFace}
                 onPreviewChange={onPreviewLoadEdit}
                 onCancel={() => finishEditing(load.id)}
@@ -1072,7 +1078,7 @@ function editableLoadTypes(study: Study, load: Load, bodySelected: boolean): Sup
   return isSupportedLoadType(load.type) && !types.includes(load.type) ? [load.type, ...types] : types;
 }
 
-export function LoadEditForm({ load, study, displayModel, unitSystem, accessibleName, retargetFace, onSave, onCancel, onPreviewChange }: { load: Load; study: Study; displayModel: DisplayModel; unitSystem: UnitSystem; accessibleName: string; retargetFace?: DisplayFace | null; onSave: (load: Load, targetFace?: DisplayFace) => void; onCancel: () => void; onPreviewChange: (load: Load | null) => void }) {
+export function LoadEditForm({ load, study, thermalStudies = [], displayModel, unitSystem, accessibleName, retargetFace, onSave, onCancel, onPreviewChange }: { load: Load; study: Study; thermalStudies?: readonly Study[]; displayModel: DisplayModel; unitSystem: UnitSystem; accessibleName: string; retargetFace?: DisplayFace | null; onSave: (load: Load, targetFace?: DisplayFace) => void; onCancel: () => void; onPreviewChange: (load: Load | null) => void }) {
   const [type, setType] = useState<LoadType>(load.type);
   const definition = LOAD_DEFINITIONS[type];
   const quantity = definition.quantities[0];
@@ -1084,6 +1090,7 @@ export function LoadEditForm({ load, study, displayModel, unitSystem, accessible
   // the new target; the direction preview follows it.
   const [moveToPicked, setMoveToPicked] = useState(false);
   const [value, setValue] = useState(() => storedLoadValue(Number(load.parameters.value ?? defaultValueForLoadType(load.type)), load.parameters.units));
+  const [extras, setExtras] = useState<LoadExtras>(() => ({ ...defaultLoadExtras(LOAD_DEFINITIONS[load.type]), ...storedLoadExtras(load.parameters) }));
   const selectedRef = study.namedSelections.find((selection) => selection.id === load.selectionRef);
   const selectionIsBody = selectedRef?.entityType === "body";
   const selectedFace = selectedRef?.geometryRefs[0];
@@ -1123,14 +1130,15 @@ export function LoadEditForm({ load, study, displayModel, unitSystem, accessible
     ...load,
     type,
     parameters: {
-      ...(type === load.type ? load.parameters : parametersForNewLoadType(load.parameters)),
+      ...(type === load.type ? withoutLoadExtras(load.parameters) : parametersForNewLoadType(load.parameters)),
+      ...extras,
       value: editedValue,
       units: unitsForLoadType(type),
       ...(directed ? { direction: directionVectorForLabel(direction, directionFace, displayModel), directionMode: direction } : {}),
       ...metadata
     }
-  }), [directed, direction, directionFace, displayModel, editedValue, load, metadata, type]);
-  const magnitudeError = loadMagnitudeError(editedValue, study.type);
+  }), [directed, direction, directionFace, displayModel, editedValue, extras, load, metadata, type]);
+  const magnitudeError = loadMagnitudeError(editedValue, type) ?? loadExtrasError(definition, editedValue, extras);
   const opposingFaceError = needsOpposingFace && (!secondarySelectionRef || secondarySelectionRef === load.selectionRef)
     ? "Choose a different opposing face."
     : null;
@@ -1157,6 +1165,7 @@ export function LoadEditForm({ load, study, displayModel, unitSystem, accessible
           onChange={(next) => {
             // A number means nothing in another unit: 500 N is not 500 kPa.
             if (LOAD_DEFINITIONS[next].quantities[0]?.kind !== quantity?.kind) setValue(defaultValueForLoadType(next));
+            setExtras(defaultLoadExtras(LOAD_DEFINITIONS[next]));
             setType(next);
           }}
         />
@@ -1175,7 +1184,7 @@ export function LoadEditForm({ load, study, displayModel, unitSystem, accessible
           onManualMassChange={setValue}
         />
       ) : quantity ? (
-        <QuantityField label={<HelpLabel helpId="loadMagnitude">{quantity.label}</HelpLabel>} kind={quantity.kind} value={value} unitSystem={unitSystem} onChange={setValue} errorId={magnitudeError ? magnitudeErrorId : undefined} />
+        <LoadQuantityFields definition={definition} value={value} extras={extras} thermalStudies={thermalStudies} unitSystem={unitSystem} onValueChange={setValue} onExtrasChange={setExtras} errorId={magnitudeError ? magnitudeErrorId : undefined} />
       ) : null}
       {magnitudeError && <p className="field-error" id={magnitudeErrorId} role="alert">{magnitudeError}</p>}
       <PlacementReadout selectedRef={selectedRef} label={selectedRef ? selectionDisplayName(study, displayModel, selectedRef.id, unitSystem) : undefined} />
@@ -1202,6 +1211,80 @@ export function LoadEditForm({ load, study, displayModel, unitSystem, accessible
         <button className="secondary" type="button" onClick={onCancel}>Cancel</button>
       </div>
     </div>
+  );
+}
+
+/** What a load asks for besides its magnitude: more quantities, and where temperatures come from. */
+type LoadExtras = Pick<PayloadLoadMetadata, "referenceTemperature" | "sourceStudyId">;
+
+function defaultLoadExtras(definition: BoundaryDefinition): LoadExtras {
+  return Object.fromEntries(definition.quantities.slice(1).map(({ key, defaultValue }) => [key, defaultValue]));
+}
+
+function storedLoadExtras({ referenceTemperature, sourceStudyId }: EntryParameters): LoadExtras {
+  return {
+    ...(typeof referenceTemperature === "number" ? { referenceTemperature } : {}),
+    ...(typeof sourceStudyId === "string" ? { sourceStudyId } : {})
+  };
+}
+
+function withoutLoadExtras({ referenceTemperature: _reference, sourceStudyId: _source, ...parameters }: EntryParameters): EntryParameters {
+  return parameters;
+}
+
+function loadExtrasError(definition: BoundaryDefinition, value: number, extras: LoadExtras): string | null {
+  return definition.quantities.length > 1 ? parameterProblems(definition, { value, ...extras })[0]?.message("load") ?? null : null;
+}
+
+function thermalStudiesOf(project: Project): Study[] {
+  return project.studies.filter((candidate) => STUDY_TYPES[candidate.type].physics === "thermal");
+}
+
+function LoadQuantityFields({ definition, value, extras, thermalStudies, unitSystem, onValueChange, onExtrasChange, errorId }: {
+  definition: BoundaryDefinition;
+  value: number;
+  extras: LoadExtras;
+  thermalStudies: readonly Study[];
+  unitSystem: UnitSystem;
+  onValueChange: (value: number) => void;
+  onExtrasChange: (extras: LoadExtras) => void;
+  errorId?: string;
+}) {
+  const [magnitude, ...others] = definition.quantities;
+  const choosesSource = definition.controls.includes("temperature_source");
+  return (
+    <>
+      {choosesSource && (
+        <label className="field">
+          Temperature from
+          <select
+            value={extras.sourceStudyId ?? ""}
+            onChange={(event) => {
+              const { sourceStudyId: _source, ...rest } = extras;
+              onExtrasChange(event.currentTarget.value ? { ...rest, sourceStudyId: event.currentTarget.value } : rest);
+            }}
+          >
+            <option value="">One value for the whole body</option>
+            {thermalStudies.map((candidate) => <option key={candidate.id} value={candidate.id}>{candidate.name}</option>)}
+            {extras.sourceStudyId && !thermalStudies.some((candidate) => candidate.id === extras.sourceStudyId) && <option value={extras.sourceStudyId}>Deleted study</option>}
+          </select>
+          {!thermalStudies.length && <span className="field-note">Add a thermal study to this project to use the temperatures it finds.</span>}
+        </label>
+      )}
+      {magnitude && !extras.sourceStudyId && (
+        <QuantityField label={<HelpLabel helpId="loadMagnitude">{magnitude.label}</HelpLabel>} kind={magnitude.kind} value={value} unitSystem={unitSystem} onChange={onValueChange} errorId={errorId} />
+      )}
+      {others.map((quantity) => (
+        <QuantityField
+          key={quantity.key}
+          label={quantity.label}
+          kind={quantity.kind}
+          value={Number(extras[quantity.key as keyof LoadExtras] ?? quantity.defaultValue)}
+          unitSystem={unitSystem}
+          onChange={(next) => onExtrasChange({ ...extras, [quantity.key]: next })}
+        />
+      ))}
+    </>
   );
 }
 
@@ -1283,6 +1366,7 @@ function LoadTypeIcon({ type }: { type: LoadType }) {
   const kind = LOAD_DEFINITIONS[type].quantities[0]?.kind;
   if (kind === "pressure") return <Gauge size={16} />;
   if (kind === "mass") return <Weight size={16} />;
+  if (kind === "temperature") return <Thermometer size={16} />;
   return <ScanLine size={16} />;
 }
 

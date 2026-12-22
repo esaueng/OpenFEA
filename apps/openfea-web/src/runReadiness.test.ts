@@ -83,7 +83,7 @@ describe("thermal readiness wording", () => {
   test("names thermal boundary conditions in thermal terms while keeping the stable row keys", () => {
     const thermal = { ...readyStaticStudy, type: "steady_state_thermal", constraints: [], loads: [] } as unknown as Study;
     const items = readinessForStudy(thermal);
-    expect(items.find((item) => item.label === "Support added")?.displayLabel).toBe("Fixed temperature added");
+    expect(items.find((item) => item.label === "Support added")?.displayLabel).toBe("Thermal boundary added");
     expect(items.find((item) => item.label === "Load added")?.displayLabel).toBe("Heat load added");
     expect(items.map(readinessItemText)).not.toContain("Support added");
     expect(items.map(readinessItemText)).not.toContain("Load added");
@@ -105,7 +105,7 @@ describe("readiness rows own every problem of their step", () => {
   });
 
   test("a study of an unknown type shows one row and ticks nothing", () => {
-    const study = StudySchema.parse({ ...readyStaticStudy, type: "linear_buckling" });
+    const study = StudySchema.parse({ ...readyStaticStudy, type: "fatigue_v9" });
     const readiness = readinessForStudy(study);
     expect(readiness.map((item) => [readinessItemText(item), item.done])).toEqual([["Analysis type supported", false]]);
     expect(blockingReadinessItems(readiness)).toHaveLength(1);

@@ -289,6 +289,6 @@ describe("BottomPanel", () => {
     expect(studySummaryLine({ type: "static_stress", constraints: bc(1), loads: bc(1) })).toBe("1 support, 1 load");
     expect(studySummaryLine({ type: "dynamic_structural", constraints: bc(2), loads: bc(0) })).toBe("2 supports, 0 loads");
     expect(studySummaryLine({ type: "modal_analysis", constraints: bc(3), loads: bc(0) })).toBe("3 supports");
-    expect(studySummaryLine({ type: "steady_state_thermal", constraints: bc(1), loads: bc(2) })).toBe("1 fixed temperature, 2 heat loads");
+    expect(studySummaryLine({ type: "steady_state_thermal", constraints: bc(1), loads: bc(2) })).toBe("1 thermal boundary, 2 heat loads");
   });
 });

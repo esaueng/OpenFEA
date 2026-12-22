@@ -1,5 +1,5 @@
 import type { DisplayFace, DisplayModel, Load, Study } from "@openfea/schema";
-import { LOAD_DEFINITIONS, STUDY_TYPES } from "@openfea/study-core";
+import { LOAD_DEFINITIONS } from "@openfea/study-core";
 import { STANDARD_GRAVITY } from "@openfea/units";
 import * as THREE from "three";
 import { modelDirectionToViewerSpace as importedModelDirectionToViewerSpace, viewerDirectionToModelSpace as importedViewerDirectionToModelSpace } from "./modelOrientation";
@@ -19,6 +19,9 @@ export interface PayloadLoadMetadata {
   payloadMassMode?: PayloadMassMode;
   remotePoint?: LoadApplicationPoint;
   secondarySelectionRef?: string;
+  /** Temperature loads: where the body is free of stress, and the thermal study its temperatures come from. */
+  referenceTemperature?: number;
+  sourceStudyId?: string;
   /** Multi-face loads (Decision 2): extra face selection ids sharing this load. */
   selectionRefs?: string[];
 }
@@ -53,12 +56,14 @@ export function unitsForLoadType(type: LoadType) {
  * Thermal flux is signed on purpose: a negative inward surface heat flux is
  * cooling, and rejecting it would refuse a legitimate model.
  */
-export function loadMagnitudeError(valueSi: number, studyType: Study["type"]): string | null {
+export function loadMagnitudeError(valueSi: number, type: LoadType): string | null {
+  const quantity = LOAD_DEFINITIONS[type].quantities[0];
+  if (!quantity) return null;
   if (!Number.isFinite(valueSi)) return "Enter a number.";
+  // 0 °C is a temperature like any other.
+  if (quantity.kind === "temperature") return null;
   if (valueSi === 0) return "Magnitude cannot be zero.";
-  if (STUDY_TYPES[studyType].physics !== "thermal" && valueSi < 0) {
-    return "Magnitude must be greater than zero. Use Direction to reverse the load.";
-  }
+  if (!quantity.signed && valueSi < 0) return "Magnitude must be greater than zero. Use Direction to reverse the load.";
   return null;
 }
 
@@ -137,6 +142,7 @@ export function loadMarkerFromLoad(load: Load, study: Study, stackIndex: number,
     units: String(load.parameters.units ?? unitsForLoadType(load.type)),
     direction,
     directionLabel: directionLabelForLoad(load, displayModel, face),
+    ...(typeof load.parameters.sourceStudyId === "string" ? { fromStudy: true } : {}),
     labelIndex: stackIndex,
     stackIndex,
     ...(typeof load.parameters.label === "string" && load.parameters.label.trim() ? { label: load.parameters.label.trim() } : {}),
@@ -185,9 +191,10 @@ export function loadMarkerOrdinalLabel(marker: ViewerLoadMarker) {
 }
 
 export function loadMarkerDisplayLabel(marker: ViewerLoadMarker) {
-  if (marker.type === "heat_flux" || marker.type === "heat_generation") {
-    const kind = marker.type === "heat_flux" ? "Heat flux" : "Heat generation";
-    return `${loadMarkerOrdinalLabel(marker)} ${kind} ${formatLoadMarkerValue(marker.value)} ${marker.units}`;
+  const { controls, label: kindLabel } = LOAD_DEFINITIONS[marker.type];
+  if (marker.fromStudy) return `${loadMarkerOrdinalLabel(marker)} ${kindLabel} from a thermal study`;
+  if (!controls.includes("direction")) {
+    return `${loadMarkerOrdinalLabel(marker)} ${kindLabel} ${formatLoadMarkerValue(marker.value)} ${marker.units}`;
   }
   const kind = marker.type === "pressure" || marker.type === "surface_traction" ? "P" : marker.type === "gravity" ? "G" : "F";
   return `${loadMarkerOrdinalLabel(marker)} ${kind} ${formatLoadMarkerValue(marker.value)} ${marker.units} ${markerDirectionText(marker.directionLabel)}`;
@@ -216,7 +223,7 @@ export function loadMarkerViewportPresentation(marker: ViewerLoadMarker) {
   }
   return {
     label: loadMarkerDisplayLabel(marker),
-    showArrow: true,
+    showArrow: marker.type !== "temperature",
     showLeader: false,
     tone: "load" as const,
     color: "#f59e0b"

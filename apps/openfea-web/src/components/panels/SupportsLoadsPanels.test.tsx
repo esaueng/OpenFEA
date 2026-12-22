@@ -626,6 +626,34 @@ describe("the panels follow the study, support and load registries", () => {
     expect(form("SI")).not.toContain('disabled=""');
   });
 
+  test("a temperature load asks for both temperatures, or takes them from a thermal study", () => {
+    const form = (parameters: Record<string, unknown>, unitSystem: "SI" | "US" = "SI", thermalStudies: Study[] = []) => {
+      const heated = parsed({ loads: [load("temperature", { value: 80, referenceTemperature: 20, units: "°C", ...parameters })] });
+      return renderToStaticMarkup(<LoadEditForm load={heated.loads[0]!} study={heated} thermalStudies={thermalStudies} displayModel={displayModel} unitSystem={unitSystem} accessibleName="Load 1" onSave={vi.fn()} onCancel={vi.fn()} onPreviewChange={vi.fn()} />);
+    };
+    expect(form({})).toMatch(/value="80"[\s\S]*Stress-free temperature[\s\S]*value="20"/);
+    expect(form({})).not.toContain("Direction");
+    expect(form({})).toContain("Add a thermal study to this project");
+    expect(form({}, "US")).toMatch(/value="176"[\s\S]*value="68"/);
+    // Freezing is a temperature, not a missing magnitude.
+    expect(form({ value: 0 })).not.toContain('disabled=""');
+    expect(form({ value: 20 })).toMatch(/differs from the stress-free temperature[\s\S]*disabled=""/);
+    const thermal = { ...parsed({ type: "steady_state_thermal" }), id: "heat", name: "Heat flow" };
+    const linked = form({ sourceStudyId: "heat", value: 20 }, "SI", [thermal]);
+    expect(linked).toContain('<option value="heat" selected="">Heat flow</option>');
+    expect(linked.match(/type="number"/g)).toHaveLength(1);
+    expect(linked).not.toContain('disabled=""');
+    expect(form({ sourceStudyId: "gone" }, "SI", [thermal])).toContain('<option value="gone" selected="">Deleted study</option>');
+  });
+
+  test("convection asks for its coefficient and fluid temperature in the project's units", () => {
+    const cooled = parsed({ type: "steady_state_thermal", constraints: [support("convection", { coefficient: 25, ambientTemperature: 20, units: "W/(m²·K)" })] });
+    const html = renderPanel("supports", { project: metricProject, study: cooled });
+    expect(html).toContain("CV 1 · Convection (25\u00a0W/(m²·K), fluid at 20\u00a0°C)");
+    const edit = renderToStaticMarkup(<SupportEditForm support={cooled.constraints[0]!} study={cooled} displayModel={displayModel} unitSystem="US" onSave={vi.fn()} onCancel={vi.fn()} />);
+    expect(edit).toMatch(/Heat transfer coefficient[\s\S]*value="4\.4\d*"[\s\S]*Fluid temperature[\s\S]*value="68"/);
+  });
+
   test("a payload mass keeps its type in the edit form", () => {
     // Regression: the list left payload mass out on a face, so the select showed Force.
     const carrying = parsed({ loads: [load("gravity", { value: 5, units: "kg", direction: [0, 0, -1], payloadMassMode: "manual" })] });

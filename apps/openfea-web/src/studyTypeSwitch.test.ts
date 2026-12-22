@@ -14,7 +14,7 @@ describe("studyTypeSwitchConsequence", () => {
 
   test("thermal to structural uses the thermal study's own words", () => {
     expect(studyTypeSwitchConsequence({ type: "steady_state_thermal", constraints: [constraint], loads: [] }, "static_stress")?.message)
-      .toBe("Switching to Static clears 1 fixed temperature.");
+      .toBe("Switching to Static clears 1 thermal boundary.");
   });
 
   test("switches among structural types lose nothing, so there is no warning", () => {

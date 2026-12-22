@@ -61,6 +61,8 @@ export const UNIT_KINDS = {
   thermal_expansion: { label: "Thermal expansion", stored: "1/K", SI: { symbol: "µm/(m·°C)", storedPerUnit: 1e-6 }, US: { symbol: "µin/(in·°F)", storedPerUnit: 1e-6 / KELVINS_PER_FAHRENHEIT_DEGREE } },
   frequency: { label: "Frequency", stored: "Hz", SI: same("Hz"), US: same("Hz") },
   time: { label: "Time", stored: "s", SI: same("s"), US: same("s") },
+  /** Stored as length per length. */
+  strain: { label: "Strain", stored: "", SI: { symbol: "%", storedPerUnit: 0.01 }, US: { symbol: "%", storedPerUnit: 0.01 } },
   /** A true ratio, such as a safety factor or a mode shape scaled to 1. */
   ratio: { label: "Ratio", stored: "", SI: same(""), US: same("") }
 } as const satisfies Record<string, UnitKindDefinition>;

@@ -5,6 +5,11 @@ const MAGNITUDE: ParameterProblem = { id: "value", message: (name) => `Load ${na
 const SIGNED_MAGNITUDE: ParameterProblem = { id: "value", message: (name) => `Load ${name} needs a finite non-zero magnitude.` };
 const DIRECTION: ParameterProblem = { id: "direction", message: (name) => `Load ${name} needs a 3D direction vector.` };
 
+const bodyTemperature: readonly QuantityInput[] = [
+  { key: "value", label: "Temperature", kind: "temperature", defaultValue: 80, signed: true },
+  { key: "referenceTemperature", label: "Stress-free temperature", kind: "temperature", defaultValue: 20, signed: true }
+];
+
 type LoadShape = Pick<BoundaryDefinition, "label" | "help" | "caution" | "multiFace" | "multiFaceNote" | "restriction"> & {
   storedUnits: string;
   quantity: Omit<QuantityInput, "key">;
@@ -103,6 +108,33 @@ export const LOAD_DEFINITIONS: Record<LoadType, BoundaryDefinition> = {
     restriction: { id: "static-only", message: (name) => `Load ${name} is an equivalent bolt preload and is static-only.` },
     multiFace: false
   }),
+  temperature: {
+    label: "Temperature",
+    noun: "temperature",
+    help: "Heats or cools the body, which makes it expand or shrink.",
+    caution: "One-way coupling: temperature strains the part, but deformation does not change the temperature. Properties stay constant with temperature.",
+    physics: "structural",
+    selection: "body",
+    labelPrefix: "L",
+    storedUnits: "°C",
+    quantities: bodyTemperature,
+    controls: ["temperature_source"],
+    multiFace: false,
+    parameters: LOAD_PARAMETER_SCHEMAS.temperature,
+    requiredMaterialProperties: ["thermalExpansionCoefficient"],
+    problems: {
+      value: { id: "value", message: (name) => `Temperature ${name} needs a value above absolute zero that differs from the stress-free temperature.` },
+      referenceTemperature: { id: "reference-temperature", message: (name) => `Temperature ${name} needs a stress-free temperature above absolute zero.` }
+    },
+    restriction: { id: "steady-only", message: (name) => `Temperature ${name} is steady, so it applies to static and buckling studies only.` },
+    defaultParameters: () => defaultQuantities(bodyTemperature, "°C"),
+    describe: (entry, context) => {
+      const reference = describeQuantity(entry.parameters.referenceTemperature, "temperature", context);
+      return typeof entry.parameters.sourceStudyId === "string"
+        ? `Temperature from a thermal study (stress-free at ${reference})`
+        : `Temperature ${describeQuantity(entry.parameters.value, "temperature", context)} (stress-free at ${reference})`;
+    }
+  },
   heat_flux: loadDefinition("heat_flux", "thermal", {
     label: "Heat flux",
     help: "Heat entering through the face. A negative value takes heat out.",

@@ -1,4 +1,4 @@
-export { isModalResultSummary, isStructuralResultSummary, isThermalResultSummary } from "./resultKinds";
+export { isBucklingResultSummary, isModalResultSummary, isStructuralResultSummary, isThermalResultSummary } from "./resultKinds";
 import { z } from "zod";
 export { ELASTIC_SUPPORT_STIFFNESS_UNITS, SUPPORT_COMPONENTS, elasticSupportStiffness, fixedSupportComponents } from "./supports";
 export type { SupportComponent } from "./supports";
@@ -12,8 +12,8 @@ export type { ConstraintParameters, LoadParameters } from "./boundaryParameters"
 import { boundedLocalInput, firstIssueOnly, safeParseLocalPayload } from "./localPayloadValidation";
 export { safeParseLocalPayload } from "./localPayloadValidation";
 
-import { MAX_PROJECT_NAME_LENGTH, MAX_LOAD_CASES, MAX_LOAD_COMBINATIONS, MAX_LOAD_COMBINATION_FACTORS, MAX_DISPLAY_MODEL_FACES, MAX_EMBEDDED_MODEL_BYTES, MAX_VISUAL_MESH_BYTES, MAX_RESULT_FIELD_VALUES, MAX_RESULT_FIELD_SAMPLES, MAX_RESULT_FIELDS, MAX_RESULT_UNIT_LENGTH } from "./limits";
-export { MAX_PROJECT_NAME_LENGTH, MAX_LOAD_CASES, MAX_LOAD_COMBINATIONS, MAX_LOAD_COMBINATION_FACTORS, MAX_DISPLAY_MODEL_FACES, MAX_EMBEDDED_MODEL_BYTES, MAX_VISUAL_MESH_BYTES, MAX_RESULT_FIELD_VALUES, MAX_RESULT_FIELD_SAMPLES, MAX_RESULT_FIELDS, MAX_RESULT_VARIANTS, MAX_RESULT_UNIT_LENGTH } from "./limits";
+import { MAX_LOAD_STEPS, MAX_MODE_COUNT, MAX_PROJECT_NAME_LENGTH, MAX_SWEEP_FREQUENCIES, MAX_LOAD_CASES, MAX_LOAD_COMBINATIONS, MAX_LOAD_COMBINATION_FACTORS, MAX_DISPLAY_MODEL_FACES, MAX_EMBEDDED_MODEL_BYTES, MAX_VISUAL_MESH_BYTES, MAX_RESULT_FIELD_VALUES, MAX_RESULT_FIELD_SAMPLES, MAX_RESULT_FIELDS, MAX_RESULT_UNIT_LENGTH } from "./limits";
+export { MAX_LOAD_STEPS, MAX_MODE_COUNT, MAX_PROJECT_NAME_LENGTH, MAX_SWEEP_FREQUENCIES, MAX_LOAD_CASES, MAX_LOAD_COMBINATIONS, MAX_LOAD_COMBINATION_FACTORS, MAX_DISPLAY_MODEL_FACES, MAX_EMBEDDED_MODEL_BYTES, MAX_VISUAL_MESH_BYTES, MAX_RESULT_FIELD_VALUES, MAX_RESULT_FIELD_SAMPLES, MAX_RESULT_FIELDS, MAX_RESULT_VARIANTS, MAX_RESULT_UNIT_LENGTH } from "./limits";
 
 const MAX_EMBEDDED_MODEL_BASE64_LENGTH = Math.ceil(MAX_EMBEDDED_MODEL_BYTES / 3) * 4;
 const MAX_VISUAL_MESH_BASE64_LENGTH = Math.ceil(MAX_VISUAL_MESH_BYTES / 3) * 4;
@@ -242,8 +242,38 @@ export const DynamicSolverSettingsSchema = z.object({
 export const ModalSolverSettingsSchema = z.object({
   backend: SolverBackendSchema.optional(),
   fidelity: SimulationFidelitySchema.optional(),
-  modeCount: z.number().int().min(1).max(10).default(6)
+  modeCount: z.number().int().min(1).max(MAX_MODE_COUNT).default(6)
 });
+
+export const BucklingSolverSettingsSchema = z.object({
+  backend: SolverBackendSchema.optional(),
+  fidelity: SimulationFidelitySchema.optional(),
+  modeCount: z.number().int().min(1).max(MAX_MODE_COUNT).default(3)
+});
+
+/** Loosely bounded, like the dynamic settings: `validateStudy` reports what is unusable. */
+export const HarmonicSolverSettingsSchema = z.object({
+  backend: SolverBackendSchema.optional(),
+  fidelity: SimulationFidelitySchema.optional(),
+  minimumFrequency: z.number().default(0),
+  maximumFrequency: z.number().default(2_000),
+  /** Share of critical damping, the same in every mode. */
+  dampingRatio: z.number().default(0.02),
+  /** Evenly spaced frequencies; the solver adds the resonances between them. */
+  frequencyCount: z.number().int().min(2).max(MAX_SWEEP_FREQUENCIES).default(120)
+});
+
+export const StaticSolverSettingsSchema = z.object({
+  backend: SolverBackendSchema.optional(),
+  fidelity: SimulationFidelitySchema.optional(),
+  /**
+   * Materials flow at their yield strength and carry no more stress (elastic,
+   * perfectly plastic). Without it stress keeps rising past yield.
+   */
+  yielding: z.boolean().optional(),
+  /** Steps a nonlinear solve applies the load in; absent, the solver decides. */
+  loadSteps: z.number().int().min(1).max(MAX_LOAD_STEPS).optional()
+}).passthrough();
 
 export const AnalysisSampleSchema = z.object({
   point: Vec3Schema,
@@ -340,6 +370,8 @@ export const ResultFieldSchema = z.object({
   modeIndex: z.number().int().min(1).optional(),
   frequencyHz: finiteNumber.positive().optional(),
   eigenvalue: finiteNumber.positive().optional(),
+  /** Multiplier on the applied loads at which this buckling mode appears. */
+  loadFactor: finiteNumber.positive().optional(),
   scaledResidual: finiteNumber.nonnegative().optional(),
   provenance: ResultProvenanceSchema.optional()
 }).superRefine((field, context) => {
@@ -508,6 +540,10 @@ export const MeshConnectionSchema = z.object({
   target: z.string(),
   formulation: z.literal("frictionless").optional(),
   kinematics: z.literal("small_sliding").default("small_sliding"),
+  /** Contact only, static studies only: the faces may come apart, close gaps and slide. Absent, they stay together. */
+  separation: z.boolean().optional(),
+  /** Coulomb friction of a contact that may separate; absent, it slides freely. */
+  frictionCoefficient: z.number().nonnegative().optional(),
   searchTolerance: z.number().positive().optional(),
   penaltyScale: z.number().positive().optional(),
   status: z.enum(["not_started", "ready", "warning", "complete"]).default("ready")
@@ -562,10 +598,7 @@ const StructuralVariantSchema = z.object({
 
 const StaticStudyBaseSchema = StudyBaseSchema.merge(StructuralVariantSchema).merge(StructuralResultSettingsSchema).extend({
   type: z.literal("static_stress"),
-  solverSettings: z.object({
-    backend: SolverBackendSchema.optional(),
-    fidelity: SimulationFidelitySchema.optional()
-  }).passthrough()
+  solverSettings: StaticSolverSettingsSchema
 });
 export const StaticStudySchema = StaticStudyBaseSchema.superRefine((study, context) => validateStructuralVariants(study, context, true));
 
@@ -578,6 +611,16 @@ export const DynamicStudySchema = DynamicStudyBaseSchema.superRefine((study, con
 export const ModalStudySchema = StudyBaseSchema.extend({
   type: z.literal("modal_analysis"),
   solverSettings: ModalSolverSettingsSchema
+});
+
+export const BucklingStudySchema = StudyBaseSchema.extend({
+  type: z.literal("linear_buckling"),
+  solverSettings: BucklingSolverSettingsSchema
+});
+
+export const HarmonicStudySchema = StudyBaseSchema.merge(StructuralResultSettingsSchema).extend({
+  type: z.literal("harmonic_response"),
+  solverSettings: HarmonicSolverSettingsSchema
 });
 
 export const ThermalStudySchema = StudyBaseSchema.extend({
@@ -613,7 +656,7 @@ const carryUnsupportedStudy = carryUnsupportedEntry(STUDY_ANALYSIS_TYPES, Unsupp
   runs: []
 }));
 
-const StudyUnionSchema = z.union([StaticStudySchema, DynamicStudySchema, ModalStudySchema, ThermalStudySchema, UnsupportedStudySchema]);
+const StudyUnionSchema = z.union([StaticStudySchema, DynamicStudySchema, ModalStudySchema, BucklingStudySchema, HarmonicStudySchema, ThermalStudySchema, UnsupportedStudySchema]);
 export const StudySchema = z.preprocess(prepareStoredStudy, StudyUnionSchema);
 
 function prepareStoredStudy(value: unknown): unknown {
@@ -877,6 +920,8 @@ const LocalStudySchema = z.preprocess(prepareStoredStudy, z.union([
   StaticStudyBaseSchema.superRefine(firstIssueOnly((study, context) => validateStructuralVariants(study, context, true))),
   DynamicStudyBaseSchema.superRefine(firstIssueOnly((study, context) => validateStructuralVariants(study, context, false))),
   ModalStudySchema,
+  BucklingStudySchema,
+  HarmonicStudySchema,
   ThermalStudySchema,
   UnsupportedStudySchema
 ]));
@@ -902,6 +947,47 @@ export const ResultPeakLocationSchema = z.object({
   surfaceMeshId: boundedId,
   surfaceNodeIndex: z.number().int().min(0),
   elementIndex: z.number().int().min(0).optional()
+});
+
+/** Mirrors @openfea/core CoreFrequencyResponse. */
+export const FrequencyResponseSummarySchema = z.object({
+  analysisType: z.literal("harmonic_response"),
+  method: z.literal("mode_superposition"),
+  dampingRatio: finiteNumber.positive(),
+  minimumHz: finiteNumber.nonnegative(),
+  maximumHz: finiteNumber.positive(),
+  frequenciesHz: z.array(finiteNumber.nonnegative()).min(1),
+  displacementAmplitudes: z.array(finiteNumber.nonnegative()).min(1),
+  displacementUnits: z.string().max(MAX_RESULT_UNIT_LENGTH),
+  peakFrequencyHz: finiteNumber.nonnegative(),
+  modeFrequenciesHz: z.array(finiteNumber.positive()),
+  warning: z.string().max(2_048).optional()
+}).refine((response) => response.displacementAmplitudes.length === response.frequenciesHz.length, {
+  message: "A frequency response needs one amplitude per swept frequency.",
+  path: ["displacementAmplitudes"]
+});
+
+/** Mirrors @openfea/core CoreNonlinearSummary: forces in N, areas in mm², pressures in MPa, gaps in mm. */
+export const NonlinearSummarySchema = z.object({
+  loadSteps: z.number().int().min(1),
+  /** Share of the load the part carries. Below 1 it gave way, and every result is at that share. */
+  loadFraction: finiteNumber.positive().max(1),
+  contacts: z.array(z.object({
+    source: z.string(),
+    target: z.string(),
+    force: Vec3Schema,
+    areaInContact: finiteNumber.nonnegative(),
+    totalArea: finiteNumber.nonnegative(),
+    maximumPressure: finiteNumber.nonnegative(),
+    maximumGap: finiteNumber.nonnegative(),
+    slidingFraction: finiteNumber.min(0).max(1).optional()
+  })).optional(),
+  plasticity: z.object({
+    maxPlasticStrain: finiteNumber.nonnegative(),
+    yieldedElements: z.number().int().nonnegative(),
+    elementCount: z.number().int().nonnegative()
+  }).optional(),
+  warning: z.string().max(2_048).optional()
 });
 
 export const StructuralResultSummarySchema = z.object({
@@ -946,6 +1032,10 @@ export const StructuralResultSummarySchema = z.object({
       peakDisplacement: z.number()
     })
     .optional(),
+  /** Present for a frequency response, whose stress and displacement are amplitudes at `peakFrequencyHz`. */
+  frequencyResponse: FrequencyResponseSummarySchema.optional(),
+  /** Present when contact could open or slide, or materials could yield. */
+  nonlinear: NonlinearSummarySchema.optional(),
   /** Reported peaks located on the solver surface mesh; absent when a peak is not on it. */
   peakLocations: z
     .object({
@@ -970,20 +1060,20 @@ export const ModalMassParticipationSchema = z.object({
     effectiveMass: FiniteTripleSchema,
     effectiveMassRatio: FiniteTripleSchema,
     cumulativeEffectiveMassRatio: FiniteTripleSchema
-  })).max(10)
+  })).max(MAX_MODE_COUNT)
 });
 
 export const ModalResultSummarySchema = z.object({
   analysisType: z.literal("modal_analysis"),
-  requestedModeCount: z.number().int().min(1).max(10),
-  convergedModeCount: z.number().int().min(0).max(10),
+  requestedModeCount: z.number().int().min(1).max(MAX_MODE_COUNT),
+  convergedModeCount: z.number().int().min(0).max(MAX_MODE_COUNT),
   modes: z.array(z.object({
     modeIndex: z.number().int().min(1),
     frequencyHz: z.number().positive(),
     eigenvalue: z.number().positive(),
     scaledResidual: z.number().nonnegative(),
     fieldId: z.string()
-  })).max(10),
+  })).max(MAX_MODE_COUNT),
   /** Optional: modal results saved before participation was reported omit it. */
   massParticipation: ModalMassParticipationSchema.optional(),
   warning: z.string().optional(),
@@ -993,6 +1083,37 @@ export const ModalResultSummarySchema = z.object({
 }).superRefine((summary, context) => {
   if (summary.modes.length !== summary.convergedModeCount) {
     context.addIssue({ code: z.ZodIssueCode.custom, path: ["modes"], message: "Modal mode entries must match the converged mode count." });
+  }
+});
+
+/** Mirrors @openfea/core CoreBucklingSolveSummary. */
+export const BucklingResultSummarySchema = z.object({
+  analysisType: z.literal("linear_buckling"),
+  requestedModeCount: z.number().int().min(1).max(MAX_MODE_COUNT),
+  convergedModeCount: z.number().int().min(0).max(MAX_MODE_COUNT),
+  modes: z.array(z.object({
+    modeIndex: z.number().int().min(1),
+    /** Multiplier on every applied load at which this mode appears. */
+    loadFactor: finiteNumber.positive(),
+    scaledResidual: z.number().nonnegative(),
+    fieldId: z.string()
+  })).max(MAX_MODE_COUNT),
+  /** The linear static solution under the applied loads, which the factors multiply. */
+  reference: z.object({
+    maxStress: finiteNumber,
+    maxStressUnits: z.string().max(MAX_RESULT_UNIT_LENGTH),
+    maxDisplacement: finiteNumber,
+    maxDisplacementUnits: z.string().max(MAX_RESULT_UNIT_LENGTH),
+    /** Load factor at which the peak stress reaches yield. */
+    yieldLoadFactor: finiteNumber.positive().optional()
+  }),
+  warning: z.string().max(2_048).optional(),
+  resultTier: ResultProvenanceTierSchema.optional(),
+  provenance: ResultProvenanceSchema.optional(),
+  diagnostics: z.array(DiagnosticSchema).optional().default([])
+}).superRefine((summary, context) => {
+  if (summary.modes.length !== summary.convergedModeCount) {
+    context.addIssue({ code: z.ZodIssueCode.custom, path: ["modes"], message: "Buckling mode entries must match the converged mode count." });
   }
 });
 
@@ -1013,7 +1134,7 @@ export const ThermalResultSummarySchema = z.object({
   diagnostics: z.array(DiagnosticSchema).optional().default([])
 });
 
-export const ResultSummarySchema = z.union([StructuralResultSummarySchema, ModalResultSummarySchema, ThermalResultSummarySchema]);
+export const ResultSummarySchema = z.union([StructuralResultSummarySchema, ModalResultSummarySchema, BucklingResultSummarySchema, ThermalResultSummarySchema]);
 
 export const RunVariantKindSchema = z.enum(["case", "combination", "envelope"]);
 export const GoverningVariantIndexSchema = z.object({
@@ -1062,6 +1183,9 @@ export type SolverBackend = z.infer<typeof SolverBackendSchema>;
 export type SimulationFidelity = z.infer<typeof SimulationFidelitySchema>;
 export type DynamicSolverSettings = z.infer<typeof DynamicSolverSettingsSchema>;
 export type ModalSolverSettings = z.infer<typeof ModalSolverSettingsSchema>;
+export type BucklingSolverSettings = z.infer<typeof BucklingSolverSettingsSchema>;
+export type HarmonicSolverSettings = z.infer<typeof HarmonicSolverSettingsSchema>;
+export type StaticSolverSettings = z.infer<typeof StaticSolverSettingsSchema>;
 export type MeshConnection = z.infer<typeof MeshConnectionSchema>;
 export type MeshLocalSize = z.infer<typeof MeshLocalSizeSchema>;
 export type Material =z.infer<typeof MaterialSchema>;
@@ -1087,8 +1211,11 @@ export type MeshQualityMetrics = z.infer<typeof MeshQualityMetricsSchema>;
 export type StructuralResultSummary = Omit<z.infer<typeof StructuralResultSummarySchema>, "diagnostics"> & { diagnostics?: Diagnostic[] };
 export type ModalMassParticipation = z.infer<typeof ModalMassParticipationSchema>;
 export type ModalResultSummary = Omit<z.infer<typeof ModalResultSummarySchema>, "diagnostics"> & { diagnostics?: Diagnostic[] };
+export type BucklingResultSummary = Omit<z.infer<typeof BucklingResultSummarySchema>, "diagnostics"> & { diagnostics?: Diagnostic[] };
+export type FrequencyResponseSummary = z.infer<typeof FrequencyResponseSummarySchema>;
+export type NonlinearSummary = z.infer<typeof NonlinearSummarySchema>;
 export type ThermalResultSummary = Omit<z.infer<typeof ThermalResultSummarySchema>, "diagnostics"> & { diagnostics?: Diagnostic[] };
-export type ResultSummary = StructuralResultSummary | ModalResultSummary | ThermalResultSummary;
+export type ResultSummary = StructuralResultSummary | ModalResultSummary | BucklingResultSummary | ThermalResultSummary;
 export type RunVariantKind = z.infer<typeof RunVariantKindSchema>;
 export type GoverningVariantIndex = z.infer<typeof GoverningVariantIndexSchema>;
 export type RunVariantResult = Omit<z.infer<typeof RunVariantResultSchema>, "summary"> & { summary: ResultSummary };

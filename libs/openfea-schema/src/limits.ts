@@ -9,4 +9,8 @@ export const MAX_RESULT_FIELD_VALUES = 500_000;
 export const MAX_RESULT_FIELD_SAMPLES = 50_000;
 export const MAX_RESULT_FIELDS = 8_192;
 export const MAX_RESULT_VARIANTS = 64;
+/** Most vibration or buckling modes one study may ask for; the solvers share it as `MAX_MODE_COUNT` in `@openfea/core`. */
+export const MAX_MODE_COUNT = 30;
+export const MAX_SWEEP_FREQUENCIES = 2_000;
+export const MAX_LOAD_STEPS = 200;
 export const MAX_RESULT_UNIT_LENGTH = 32;

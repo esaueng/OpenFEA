@@ -240,8 +240,10 @@ const HATCH = ["M-40 110 L20 -10", "M-26 110 L34 -10", "M-12 110 L48 -10", "M2 1
 
 const ART_KIND: Record<SampleAnalysisType, ArtKind> = {
   static_stress: "static",
-  dynamic_structural: "dynamic",
+  linear_buckling: "modal",
   modal_analysis: "modal",
+  harmonic_response: "dynamic",
+  dynamic_structural: "dynamic",
   steady_state_thermal: "thermal"
 };
 

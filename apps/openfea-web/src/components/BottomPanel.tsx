@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from "react";
 import { MessageSquare } from "lucide-react";
 import type { Study } from "@openfea/schema";
+import { STUDY_TYPES } from "@openfea/study-core";
 import { REQUIRED_SETTING_HELP_IDS, SETTING_HELP, type SettingHelpVisual } from "../settingHelp";
 
 export interface WorkspaceLogEntry {
@@ -401,18 +402,15 @@ export function liveStatusMessage(status: string, solverStatus: string, solveOut
 }
 
 /**
- * The status bar's one-line study summary. Counts only what the user placed;
- * modal studies take no loads, so their load count is left out.
+ * The status bar's one-line study summary. Counts only what the user placed,
+ * and leaves out loads for a study type that takes none.
  */
 export function studySummaryLine(study: Pick<Study, "type" | "constraints" | "loads"> | null | undefined): string {
   if (!study) return "";
-  const count = (n: number, singular: string, plural = `${singular}s`) => `${n} ${n === 1 ? singular : plural}`;
-  if (study.type === "steady_state_thermal") {
-    return `${count(study.constraints.length, "fixed temperature")}, ${count(study.loads.length, "heat load")}`;
-  }
-  const supports = count(study.constraints.length, "support");
-  if (study.type === "modal_analysis") return supports;
-  return `${supports}, ${count(study.loads.length, "load")}`;
+  const { terms, usesLoads } = STUDY_TYPES[study.type];
+  const count = (n: number, singular: string, plural: string) => `${n} ${n === 1 ? singular : plural}`;
+  const supports = count(study.constraints.length, terms.support, terms.supports);
+  return usesLoads ? `${supports}, ${count(study.loads.length, terms.load, terms.loads)}` : supports;
 }
 
 /**

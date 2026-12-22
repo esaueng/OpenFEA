@@ -422,7 +422,7 @@ describe("advanced load adapter contracts", () => {
     });
     const eligibility = openFeaCoreEligibility(study, cantileverDisplayModel());
     expect(eligibility.ok ? "" : eligibility.reason).toMatch(/newer version of OpenFEA/);
-    const buckling = StudySchema.parse({ ...studyFixture(), type: "linear_buckling" });
+    const buckling = StudySchema.parse({ ...studyFixture(), type: "fatigue_v9" });
     expect(openFeaCoreEligibility(buckling, cantileverDisplayModel()).ok).toBe(false);
     expect(() => buildOpenFeaCoreModelForStudy(buckling, cantileverDisplayModel())).toThrow(/does not support this analysis type/);
   });

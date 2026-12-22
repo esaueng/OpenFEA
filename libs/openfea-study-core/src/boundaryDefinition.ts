@@ -1,3 +1,4 @@
+import type { MaterialProperty } from "./materialProperties";
 import { displayUnit, toDisplayUnit, type ProjectUnitSystem, type UnitKind } from "@openfea/units";
 
 export type Physics = "structural" | "thermal";
@@ -21,7 +22,8 @@ export type BoundaryControl =
   | "direction"
   | "payload_object"
   | "remote_point"
-  | "opposing_face";
+  | "opposing_face"
+  | "temperature_source";
 
 export interface DescribeContext {
   unitSystem: ProjectUnitSystem;
@@ -73,6 +75,8 @@ export interface BoundaryDefinition {
   /** Absent only for the unsupported stand-in, whose parameters are not ours to read. */
   parameters?: ParameterSchema;
   problems: Record<string, ParameterProblem>;
+  /** Properties this entry needs the material to have, besides those of the study type. */
+  requiredMaterialProperties?: readonly MaterialProperty[];
   /** What to say when a study type does not accept this entry, if the default sentence is not enough. */
   restriction?: ParameterProblem;
   /** Parameters of a new entry, before its label. */

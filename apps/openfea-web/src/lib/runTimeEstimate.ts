@@ -300,8 +300,12 @@ export function estimateSolveTime(input: SolveTimeInput): SolveTimeEstimate | nu
 
 const ESTIMATE_ANALYSIS: Record<Study["type"], EstimateAnalysis | null> = {
   static_stress: "static",
-  dynamic_structural: "dynamic",
+  // A static solve and an eigenvalue solve with the same factorization as modal.
+  linear_buckling: "modal",
   modal_analysis: "modal",
+  // The sweep costs little next to the modes it is built from.
+  harmonic_response: "modal",
+  dynamic_structural: "dynamic",
   steady_state_thermal: "thermal",
   unsupported: null
 };

@@ -21,6 +21,8 @@ const units = z.string().optional();
 const ELASTIC_STIFFNESS_MESSAGE = "Elastic support stiffnesses must be finite, non-negative numbers in N/m^3, with at least one positive.";
 export const ABSOLUTE_ZERO_CELSIUS = -273.15;
 
+const temperature = finite.min(ABSOLUTE_ZERO_CELSIUS);
+
 function isComponentList(value: unknown): value is SupportComponent[] {
   return Array.isArray(value) && value.length > 0
     && value.every((item) => SUPPORT_COMPONENTS.includes(item as SupportComponent))
@@ -41,7 +43,9 @@ export const CONSTRAINT_PARAMETER_SCHEMAS = {
     units: z.literal(ELASTIC_SUPPORT_STIFFNESS_UNITS, `Elastic support stiffness is stored in ${ELASTIC_SUPPORT_STIFFNESS_UNITS}.`).optional()
   }).refine((parameters) => parameters.normalStiffness > 0 || parameters.tangentialStiffness > 0, { path: ["normalStiffness"], message: ELASTIC_STIFFNESS_MESSAGE }),
   /** `value` is in °C. */
-  prescribed_temperature: z.looseObject({ value: finite.min(ABSOLUTE_ZERO_CELSIUS), units })
+  prescribed_temperature: z.looseObject({ value: temperature, units }),
+  /** `coefficient` is in W/(m²·K); `ambientTemperature`, that of the fluid, in °C. */
+  convection: z.looseObject({ coefficient: z.number().positive(), ambientTemperature: temperature, units })
 } as const satisfies Record<SupportedConstraintType, z.ZodType>;
 
 export type ConstraintParameters<K extends SupportedConstraintType> = z.output<(typeof CONSTRAINT_PARAMETER_SCHEMAS)[K]>;
@@ -60,6 +64,13 @@ export const LOAD_PARAMETER_SCHEMAS = {
   volume_force: structuralLoad,
   remote_force: structuralLoad.extend({ remotePoint: vec3 }),
   bolt_preload: structuralLoad.extend({ secondarySelectionRef: z.string().min(1) }),
+  /**
+   * The temperature of the body in °C, and the one at which it is free of
+   * stress. With a `sourceStudyId` the temperatures come from that thermal
+   * study instead, solved on the same mesh, and `value` is not used.
+   */
+  temperature: z.looseObject({ value: temperature, referenceTemperature: temperature, sourceStudyId: z.string().min(1).optional(), units })
+    .refine((parameters) => parameters.sourceStudyId !== undefined || parameters.value !== parameters.referenceTemperature, { path: ["value"], message: "The temperature must differ from the stress-free temperature." }),
   heat_flux: heatLoad,
   heat_generation: heatLoad
 } as const satisfies Record<SupportedLoadType, z.ZodType>;
