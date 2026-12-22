@@ -15,6 +15,7 @@ export type {
   DynamicTet4CpuOptions,
   DynamicTet4CpuResult,
   DynamicTet4CpuSolveResult,
+  InterfaceNodalStress,
   ModalCpuDiagnostics,
   ModalCpuOptions,
   ModalCpuResult,
@@ -26,6 +27,7 @@ export type {
   SolverHooks,
   StaticLinearTet4CpuResult,
   StaticLinearTet4CpuSolveResult,
+  StressErrorEstimate,
   Tet4ElementStiffnessResult,
   Tet4GeometryResult
 } from "./types";
@@ -44,8 +46,7 @@ export {
   computeTet4BMatrix,
   computeTet4ElementStiffness,
   computePrincipalStressMeasures,
-  computeVonMisesStress,
-  smoothNodalScalarField
+  computeVonMisesStress
 } from "./element";
 export {
   computeTet10BMatrix,
@@ -58,7 +59,8 @@ export {
   TET10_GAUSS_WEIGHT,
   TET10_NODE_COUNT
 } from "./element-tet10";
-export { recoverNodalStressTensorsFromElements, recoverNodalVonMisesFromElements } from "./recovery";
+export { estimateStressError, recoverElementResults } from "./recovery";
+export type { ElementResultRecovery } from "./recovery";
 export { solveDenseLinearSystem } from "./linear-solve";
 export {
   addSparseEntry,
@@ -115,7 +117,6 @@ export {
   assembleNodalForcesWithDiagnostics,
   collectConstraints,
   combineStaticLinearTetResults,
-  recoverElementResults,
   prepareStaticLinearTetSystem,
   solvePreparedStaticLoadCase,
   solveStaticLinearTet,

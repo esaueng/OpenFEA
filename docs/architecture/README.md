@@ -38,7 +38,7 @@ The orchestrator retains only compact rung metrics: requested preset, actual mes
 
 ## Advanced Load Assembly
 
-All surface loads share one facet-integration boundary. Total face force, pressure, and surface traction are converted to a physical facet resultant and integrated with Tri3/Tri6-consistent nodal weights. Body force density is integrated over the selected element set using equal Tet4 weights or positive HRZ Tet10 lumping. Each path records the actual area or volume and assembled resultant so force conservation is observable at the solver boundary.
+All surface loads share one facet-integration boundary. Total face force, pressure, and surface traction are converted to a physical facet resultant and integrated with Tri3/Tri6-consistent nodal weights. Facet integrals follow the curve of quadratic facets, and a pressure without a direction pushes into the material along the local normal. Gravity and body force density are integrated over the selected elements with consistent shape-function weights; positive HRZ lumping is used for mass only. Each path records the actual area or volume and assembled resultant so force conservation is observable at the solver boundary.
 
 Remote force assembly treats the selected face as a distributed wrench. It solves the area-weighted minimum-norm nodal distribution subject to three resultant-force and three remote-point-moment constraints. Constraint rows are geometry-scaled before a pivoted 6x6 rank check; a degenerate selection fails instead of dropping moment equations. Diagnostics report requested and assembled force/moment plus their balance errors. The formulation does not create rigid MPC kinematics.
 

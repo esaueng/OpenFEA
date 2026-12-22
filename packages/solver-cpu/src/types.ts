@@ -172,10 +172,29 @@ export type CpuSolverDiagnostics = {
   };
   /** Present when elastic (foundation) supports were assembled (plan 036 R1.5). */
   elasticSupports?: ElasticSupportDiagnostics;
+  /** Static results: discretization error estimated from the jumps in raw stress between elements. */
+  stressErrorEstimate?: StressErrorEstimate;
   visualizationSmoothing?: {
     iterations?: number;
     alpha?: number;
   };
+};
+
+export type StressErrorEstimate = {
+  method: "zienkiewicz_zhu_nodal_average";
+  /** 100 ‖e‖ / √(‖u‖² + ‖e‖²) in the energy norm. */
+  relativeErrorPercent: number;
+  /** ‖e‖ and ‖u‖: square roots of twice the strain energy, in √(force × length) of the model units. */
+  errorEnergyNorm: number;
+  solutionEnergyNorm: number;
+};
+
+/** Averaged stress at nodes that several materials share, for each material `nodalStress` does not hold. */
+export type InterfaceNodalStress = {
+  nodes: Int32Array;
+  materialIndices: Int32Array;
+  /** Six components per entry, ordered like `nodalStress`. */
+  stress: Float64Array;
 };
 
 export type StaticLinearTet4CpuResult = {
@@ -184,10 +203,16 @@ export type StaticLinearTet4CpuResult = {
   strain: Float64Array;
   stress: Float64Array;
   vonMises: Float64Array;
-  /** Volume-weighted nodal von Mises recovered from element node samples (Tet10: linear in-element field). */
-  nodalVonMises?: Float64Array;
-  /** Volume-weighted nodal stress tensors in [xx, yy, zz, xy, yz, xz] order. */
-  nodalStress?: Float64Array;
+  /** Von Mises stress of `nodalStress`. */
+  nodalVonMises: Float64Array;
+  /**
+   * Nodal stress tensors in [xx, yy, zz, xy, yz, xz] order, averaged by volume
+   * over the elements of one material. A node on a material interface holds the
+   * material of the first element block that touches it; `interfaceNodalStress`
+   * holds the others.
+   */
+  nodalStress: Float64Array;
+  interfaceNodalStress?: InterfaceNodalStress;
   /** Per-element peak von Mises over the element's node samples; conservative basis for safety factors. */
   vonMisesPeak?: Float64Array;
   /** Volume node index carrying each element's peak sample (-1 when the centroid governs). */
@@ -223,8 +248,9 @@ export type DynamicTet4CpuFrame = {
   strain: DynamicResultField;
   stress: DynamicResultField;
   vonMises: DynamicResultField;
-  nodalVonMises?: DynamicResultField;
-  nodalStress?: DynamicResultField;
+  nodalVonMises: DynamicResultField;
+  nodalStress: DynamicResultField;
+  interfaceNodalStress?: InterfaceNodalStress;
   vonMisesPeak?: DynamicResultField;
   safety_factor: DynamicResultField;
   /** MDOF solves report constrained support forces here, with zero at free DOFs. */

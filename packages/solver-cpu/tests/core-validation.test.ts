@@ -6,16 +6,18 @@ import {
   normalizeModelJson,
   solverSurfaceMeshFromModel,
   surfaceArea,
+  tet4Volume,
+  type NormalizedOpenFEAModel,
   type OpenFEAModelJson,
   type SolverSurfaceMesh,
   type SurfaceSetJson
 } from "@openfea/core";
 import { createHexBarModel, createStructuredCantileverModel, dynamicLoadedModel } from "./helpers";
 import {
+  computeVonMisesStress,
   solveDynamicLinearTetMDOF,
   solveModalLinearTet,
   solveSteadyStateThermal,
-  recoverNodalVonMisesFromElements,
   solveStaticLinearTet,
   solveStaticLinearTet4Cpu
 } from "../src";
@@ -350,7 +352,7 @@ describe("Core validation suite static benchmarks", () => {
     const normalized = normalizeModelJson(model);
     expect(normalized.ok).toBe(true);
     if (!normalized.ok || !surfaceMesh || !stressField || !displacementField) return;
-    const recoveredNodalVonMises = recoverNodalVonMisesFromElements(normalized.model, result.result.vonMises);
+    const recoveredNodalVonMises = vonMisesOfAveragedStress(normalized.model, result.result.stress);
     const expectedSurfaceStress = surfaceMesh.nodeMap.map((volumeNode) => recoveredNodalVonMises[volumeNode] / 1_000_000);
     const expectedSurfaceDisplacement = surfaceMesh.nodeMap.map((volumeNode) => {
       const offset = volumeNode * 3;
@@ -881,4 +883,20 @@ function isCoreSolveDiagnostic(value: unknown): value is {
     "id" in value &&
     (value as { id?: unknown }).id === "core-solve-diagnostics"
   );
+}
+
+/** Reference recovery for a one-material Tet4 mesh: average the element tensors by volume, then take von Mises. */
+function vonMisesOfAveragedStress(model: NormalizedOpenFEAModel, elementStress: Float64Array): Float64Array {
+  const sums = new Float64Array(model.counts.nodes * 6);
+  const volumes = new Float64Array(model.counts.nodes);
+  const { connectivity } = model.elementBlocks[0]!;
+  for (let element = 0; element < connectivity.length / 4; element += 1) {
+    const nodes = connectivity.slice(element * 4, element * 4 + 4);
+    const volume = tet4Volume(model.nodes.coordinates, nodes);
+    for (const node of nodes) {
+      volumes[node] += volume;
+      for (let component = 0; component < 6; component += 1) sums[node * 6 + component] += volume * elementStress[element * 6 + component]!;
+    }
+  }
+  return volumes.map((volume, node) => computeVonMisesStress(sums.subarray(node * 6, node * 6 + 6).map((sum) => sum / volume)));
 }

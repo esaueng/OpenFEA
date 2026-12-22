@@ -7,6 +7,7 @@ import {
   OPENFEA_CORE_VERSION,
   nodesPerElement,
   solverSurfaceMeshFromModel,
+  solverSurfaceWithOwners,
   validateProductionSurfaceFieldInvariant,
   type BoundaryConditionJson,
   type CoreResultField,
@@ -19,9 +20,9 @@ import {
   type NormalizedOpenFEAModel,
   type SolverSurfaceMesh
 } from "@openfea/core";
-import { computePrincipalStressMeasures, smoothNodalScalarField } from "./element";
-import { recoverNodalStressTensorsFromElements, recoverNodalVonMisesFromElements } from "./recovery";
-import type { DynamicTet4CpuResult, DynamicTet4CpuDiagnostics, ModalCpuDiagnostics, ModalCpuResult, StaticLinearTet4CpuResult, CpuSolverDiagnostics } from "./types";
+import { computePrincipalStressMeasures, computeVonMisesStress } from "./element";
+import { nodalStressReader, smoothNodalStress } from "./recovery";
+import type { DynamicTet4CpuResult, DynamicTet4CpuDiagnostics, InterfaceNodalStress, ModalCpuDiagnostics, ModalCpuResult, StaticLinearTet4CpuResult, CpuSolverDiagnostics } from "./types";
 
 export const SOLVER_CPU_VERSION = "0.1.5";
 
@@ -30,14 +31,13 @@ export function staticCoreResultFromSolve(
   result: StaticLinearTet4CpuResult,
   diagnostics: CpuSolverDiagnostics
 ): CoreStructuralSolveResult {
-  const surfaceMesh = solverSurfaceMeshFromModel(model);
+  const { surfaceMesh, surfaceMaterials } = surfaceByMaterial(model);
   const safetyFactor = computeSafetyFactor(model, result.vonMisesPeak ?? result.vonMises);
   const provenance = coreProvenance(model, "opencae-core-sparse-tet");
   const rawMaxDisplacement = maxNodeVectorNorm(result.displacement);
   const reactionForce = vectorSumMagnitude(result.reactionForce);
   const displacementScale = lengthToMmScale(model);
   const stressScale = stressToMpaScale(model);
-  const recoveredNodalVonMises = result.nodalVonMises ?? recoverNodalVonMisesFromElements(model, result.vonMises);
   // Report the unaveraged element-peak von Mises: for Tet4 this is the centroid value
   // (legacy behavior); for Tet10 the in-element field is linear and node sampling
   // recovers the outer-fiber stress that centroid-only maxima clip on coarse meshes.
@@ -46,15 +46,7 @@ export function staticCoreResultFromSolve(
   const displayMaxDisplacement = rawMaxDisplacement * displacementScale;
   const surfaceDisplacement = surfaceVectorMagnitudes(surfaceMesh, result.displacement, displacementScale);
   const surfaceDisplacementVectors = surfaceNodeVectors(surfaceMesh, result.displacement, displacementScale);
-  const visualizationStress = visualizationStressValues(model, recoveredNodalVonMises, diagnostics.visualizationSmoothing);
-  const surfaceVonMises = surfaceNodeScalars(
-    surfaceMesh,
-    visualizationStress.values,
-    stressScale
-  );
-  const surfaceStressTensors = result.nodalStress
-    ? surfaceNodeTensors(surfaceMesh, result.nodalStress, stressScale)
-    : undefined;
+  const surfaceStress = recoverSurfaceStress(model, surfaceMesh, surfaceMaterials, result, diagnostics.visualizationSmoothing);
   const displacementSurfaceField = createCoreResultField({
     id: "displacement-surface",
     type: "displacement",
@@ -70,17 +62,17 @@ export function staticCoreResultFromSolve(
     type: "stress",
     component: "von_mises",
     location: "node",
-    values: surfaceVonMises,
-    tensorValues: surfaceStressTensors,
+    values: scaleValues(surfaceStress.vonMises, stressScale),
+    tensorValues: scaleValues(surfaceStress.tensors, stressScale),
     units: "MPa",
     surfaceMeshRef: surfaceMesh.id,
-    visualizationSource: visualizationStress.source,
+    visualizationSource: surfaceStress.source,
     engineeringSource: "raw_element_von_mises"
   });
   const fields: CoreResultField[] = [
     displacementSurfaceField,
     stressSurfaceField,
-    ...principalStressSurfaceFields(model, surfaceMesh, result.stress, stressScale),
+    ...principalStressSurfaceFields(surfaceMesh, surfaceStress.tensors, stressScale),
     createCoreResultField({
       id: "stress-von-mises-element",
       type: "stress",
@@ -93,7 +85,6 @@ export function staticCoreResultFromSolve(
     })
   ];
   if (hasYieldStrength(model)) {
-    const nodalYield = recoverNodalVonMisesFromElements(model, elementYieldStrengths(model));
     fields.push(
       createCoreResultField({
         id: "safety-factor",
@@ -108,11 +99,7 @@ export function staticCoreResultFromSolve(
         id: "safety-factor-surface",
         type: "safety_factor",
         location: "node",
-        values: surfaceNodeScalars(
-          surfaceMesh,
-          nodalSafetyFactorValues(nodalYield, visualizationStress.values),
-          1
-        ),
+        values: nodalSafetyFactorValues(yieldStrengths(model, surfaceMaterials), surfaceStress.vonMises),
         units: "ratio",
         surfaceMeshRef: surfaceMesh.id,
         visualizationSource: "nodal_yield_over_recovered_von_mises",
@@ -158,7 +145,7 @@ export function staticCoreResultFromSolve(
       reactionForce,
       reactionForceUnits: "N",
       provenance,
-      ...peakLocationsEntry(staticPeakSurfaceLocations(model, surfaceMesh, result))
+      ...peakLocationsEntry(staticPeakSurfaceLocations(model, surfaceMesh, result, surfaceMaterials))
     },
     fields,
     surfaceMesh,
@@ -180,7 +167,7 @@ export function dynamicCoreResultFromSolve(
   result: DynamicTet4CpuResult,
   diagnostics: DynamicTet4CpuDiagnostics
 ): CoreStructuralSolveResult {
-  const surfaceMesh = solverSurfaceMeshFromModel(model);
+  const { surfaceMesh, surfaceMaterials } = surfaceByMaterial(model);
   const provenance = coreProvenance(model, "opencae-core-mdof-tet");
   const fields: CoreResultField[] = [];
   let latestSurfaceVonMises: number[] = [];
@@ -189,24 +176,20 @@ export function dynamicCoreResultFromSolve(
   let latestDisplacementSurfaceField: CoreResultField | undefined;
   const displacementScale = lengthToMmScale(model);
   const stressScale = stressToMpaScale(model);
-  const nodalYield = hasYieldStrength(model)
-    ? recoverNodalVonMisesFromElements(model, elementYieldStrengths(model))
-    : undefined;
+  const surfaceYield = hasYieldStrength(model) ? yieldStrengths(model, surfaceMaterials) : undefined;
   for (const frame of result.frames) {
     const surfaceDisplacement = surfaceVectorMagnitudes(surfaceMesh, frame.displacement.values, displacementScale);
     const surfaceDisplacementVectors = surfaceNodeVectors(surfaceMesh, frame.displacement.values, displacementScale);
     const surfaceVelocity = surfaceVectorMagnitudes(surfaceMesh, frame.velocity.values, displacementScale);
     const surfaceAcceleration = surfaceVectorMagnitudes(surfaceMesh, frame.acceleration.values, displacementScale);
-    const recoveredNodalVonMises = frame.nodalVonMises?.values ?? recoverNodalVonMisesFromElements(model, frame.vonMises.values);
-    const visualizationStress = visualizationStressValues(model, recoveredNodalVonMises, diagnostics.visualizationSmoothing);
-    const surfaceVonMises = surfaceNodeScalars(
+    const surfaceStress = recoverSurfaceStress(
+      model,
       surfaceMesh,
-      visualizationStress.values,
-      stressScale
+      surfaceMaterials,
+      { nodalStress: frame.nodalStress.values, interfaceNodalStress: frame.interfaceNodalStress },
+      diagnostics.visualizationSmoothing
     );
-    const surfaceStressTensors = frame.nodalStress
-      ? surfaceNodeTensors(surfaceMesh, frame.nodalStress.values, stressScale)
-      : undefined;
+    const surfaceVonMises = scaleValues(surfaceStress.vonMises, stressScale);
     latestSurfaceVonMises = surfaceVonMises;
     latestSurfaceDisplacement = surfaceDisplacement;
     const displacementSurfaceField = createCoreResultField({
@@ -227,12 +210,12 @@ export function dynamicCoreResultFromSolve(
       component: "von_mises",
       location: "node",
       values: surfaceVonMises,
-      tensorValues: surfaceStressTensors,
+      tensorValues: scaleValues(surfaceStress.tensors, stressScale),
       units: "MPa",
       surfaceMeshRef: surfaceMesh.id,
       frameIndex: frame.frameIndex,
       timeSeconds: frame.timeSeconds,
-      visualizationSource: visualizationStress.source,
+      visualizationSource: surfaceStress.source,
       engineeringSource: "raw_element_von_mises"
     });
     latestDisplacementSurfaceField = displacementSurfaceField;
@@ -262,7 +245,7 @@ export function dynamicCoreResultFromSolve(
         visualizationSource: "surface_acceleration_magnitude"
       }),
       stressSurfaceField,
-      ...principalStressSurfaceFields(model, surfaceMesh, frame.stress.values, stressScale, {
+      ...principalStressSurfaceFields(surfaceMesh, surfaceStress.tensors, stressScale, {
         idPrefix: `frame-${frame.frameIndex}-`,
         frameIndex: frame.frameIndex,
         timeSeconds: frame.timeSeconds
@@ -280,7 +263,7 @@ export function dynamicCoreResultFromSolve(
         engineeringSource: "raw_element_von_mises"
       })
     );
-    if (nodalYield !== undefined) {
+    if (surfaceYield !== undefined) {
       fields.push(
         createCoreResultField({
           id: `frame-${frame.frameIndex}-safety-factor`,
@@ -297,11 +280,7 @@ export function dynamicCoreResultFromSolve(
           id: `frame-${frame.frameIndex}-safety-factor-surface`,
           type: "safety_factor",
           location: "node",
-          values: surfaceNodeScalars(
-            surfaceMesh,
-            nodalSafetyFactorValues(nodalYield, visualizationStress.values),
-            1
-          ),
+          values: nodalSafetyFactorValues(surfaceYield, surfaceStress.vonMises),
           units: "ratio",
           surfaceMeshRef: surfaceMesh.id,
           frameIndex: frame.frameIndex,
@@ -397,23 +376,55 @@ export function dynamicCoreResultFromSolve(
   return coreResult;
 }
 
-function principalStressSurfaceFields(
+/** The solver surface mesh and the material index of each of its nodes. */
+function surfaceByMaterial(model: NormalizedOpenFEAModel): { surfaceMesh: SolverSurfaceMesh; surfaceMaterials: number[] } {
+  const { surfaceMesh, nodeBlocks } = solverSurfaceWithOwners(model);
+  return { surfaceMesh, surfaceMaterials: nodeBlocks.map((block) => model.elementBlocks[block].materialIndex) };
+}
+
+/** Stress of each surface node in solver units, from which every surface measure is derived. */
+type SurfaceStress = {
+  tensors: Float64Array;
+  vonMises: Float64Array;
+  source: "volume_weighted_nodal_recovery" | "volume_weighted_nodal_recovery_laplacian_smoothed";
+};
+
+function recoverSurfaceStress(
   model: NormalizedOpenFEAModel,
   surfaceMesh: SolverSurfaceMesh,
-  elementStress: ArrayLike<number>,
+  surfaceMaterials: number[],
+  nodal: { nodalStress: Float64Array; interfaceNodalStress?: InterfaceNodalStress },
+  smoothing: CpuSolverDiagnostics["visualizationSmoothing"]
+): SurfaceStress {
+  const displayed = smoothNodalStress(model, nodal, smoothing);
+  const stressAt = nodalStressReader(model, displayed);
+  const tensors = new Float64Array(surfaceMesh.nodeMap.length * 6);
+  const vonMises = new Float64Array(surfaceMesh.nodeMap.length);
+  surfaceMesh.nodeMap.forEach((volumeNode, surfaceNode) => {
+    assertValidSurfaceVolumeNode(surfaceMesh, volumeNode, surfaceNode);
+    const stress = stressAt(volumeNode, surfaceMaterials[surfaceNode]);
+    if (stress.length !== 6 || !stress.every(Number.isFinite)) {
+      throw new Error(`Surface stress cannot read volume node ${volumeNode} for surface node ${surfaceNode}.`);
+    }
+    tensors.set(stress, surfaceNode * 6);
+    vonMises[surfaceNode] = computeVonMisesStress(stress);
+  });
+  return {
+    tensors,
+    vonMises,
+    source: displayed.smoothed ? "volume_weighted_nodal_recovery_laplacian_smoothed" : "volume_weighted_nodal_recovery"
+  };
+}
+
+function principalStressSurfaceFields(
+  surfaceMesh: SolverSurfaceMesh,
+  surfaceTensors: Float64Array,
   stressScale: number,
   metadata: { idPrefix?: string; frameIndex?: number; timeSeconds?: number } = {}
 ): CoreResultField[] {
-  const nodalStress = recoverNodalStressTensorsFromElements(model, elementStress);
-  const principalMax = new Float64Array(model.counts.nodes);
-  const principalMin = new Float64Array(model.counts.nodes);
-  const maxShear = new Float64Array(model.counts.nodes);
-  for (let node = 0; node < model.counts.nodes; node += 1) {
-    const measures = computePrincipalStressMeasures(nodalStress.subarray(node * 6, node * 6 + 6));
-    principalMax[node] = measures.principalMax;
-    principalMin[node] = measures.principalMin;
-    maxShear[node] = measures.maxShear;
-  }
+  const measures = surfaceMesh.nodeMap.map((_volumeNode, surfaceNode) =>
+    computePrincipalStressMeasures(surfaceTensors.subarray(surfaceNode * 6, surfaceNode * 6 + 6))
+  );
   const shared = {
     type: "stress" as const,
     location: "node" as const,
@@ -426,9 +437,9 @@ function principalStressSurfaceFields(
   };
   const idPrefix = metadata.idPrefix ?? "";
   return [
-    createCoreResultField({ ...shared, id: `${idPrefix}stress-principal-max-surface`, component: "principal_max", values: surfaceNodeScalars(surfaceMesh, principalMax, stressScale) }),
-    createCoreResultField({ ...shared, id: `${idPrefix}stress-principal-min-surface`, component: "principal_min", values: surfaceNodeScalars(surfaceMesh, principalMin, stressScale) }),
-    createCoreResultField({ ...shared, id: `${idPrefix}stress-max-shear-surface`, component: "max_shear", values: surfaceNodeScalars(surfaceMesh, maxShear, stressScale) })
+    createCoreResultField({ ...shared, id: `${idPrefix}stress-principal-max-surface`, component: "principal_max", values: measures.map((measure) => measure.principalMax * stressScale) }),
+    createCoreResultField({ ...shared, id: `${idPrefix}stress-principal-min-surface`, component: "principal_min", values: measures.map((measure) => measure.principalMin * stressScale) }),
+    createCoreResultField({ ...shared, id: `${idPrefix}stress-max-shear-surface`, component: "max_shear", values: measures.map((measure) => measure.maxShear * stressScale) })
   ];
 }
 
@@ -500,19 +511,9 @@ function hasYieldStrength(model: NormalizedOpenFEAModel): boolean {
   return model.materials.some((material) => (material.yieldStrength ?? 0) > 0);
 }
 
-function elementYieldStrengths(model: NormalizedOpenFEAModel): Float64Array {
-  const values = new Float64Array(model.counts.elements);
-  let element = 0;
-  for (const block of model.elementBlocks) {
-    const yieldStrength = model.materials[block.materialIndex]?.yieldStrength ?? 0;
-    const elementNodeCount = block.type === "Tet10" ? 10 : 4;
-    const elementCount = Math.floor(block.connectivity.length / elementNodeCount);
-    for (let index = 0; index < elementCount; index += 1) {
-      values[element] = yieldStrength;
-      element += 1;
-    }
-  }
-  return values;
+/** Yield strength of each listed material, or 0 where it has none. */
+function yieldStrengths(model: NormalizedOpenFEAModel, materialIndices: number[]): Float64Array {
+  return Float64Array.from(materialIndices, (material) => model.materials[material].yieldStrength ?? 0);
 }
 
 // Display clamp for the node-located safety-factor contour fields, matching the web
@@ -523,7 +524,7 @@ function elementYieldStrengths(model: NormalizedOpenFEAModel): Float64Array {
 export const SAFETY_FACTOR_DISPLAY_CAP = 10000;
 export const SAFETY_FACTOR_DISPLAY_FLOOR = 0.01;
 
-// Nodal safety factor for contour rendering: volume-weighted nodal yield strength over
+// Nodal safety factor for contour rendering: yield strength of the node's material over
 // the SAME recovered/smoothed nodal von Mises used for the stress-surface field, so the
 // two contours stay consistent. Nodes where the ratio is undefined or unbounded — zero
 // recovered stress (e.g. an unloaded/disconnected body, or frame 0 of a ramp load) or no
@@ -588,11 +589,14 @@ function peakDisplacementTime(result: DynamicTet4CpuResult): number {
 export function staticPeakSurfaceLocations(
   model: NormalizedOpenFEAModel,
   surfaceMesh: SolverSurfaceMesh,
-  result: Pick<StaticLinearTet4CpuResult, "displacement" | "vonMises" | "vonMisesPeak" | "vonMisesPeakNode">
+  result: Pick<StaticLinearTet4CpuResult, "displacement" | "vonMises" | "vonMisesPeak" | "vonMisesPeakNode">,
+  surfaceMaterials?: number[]
 ): CoreResultPeakLocations {
-  const surfaceIndexByVolumeNode = new Map<number, number>();
+  const surfaceIndicesByVolumeNode = new Map<number, number[]>();
   surfaceMesh.nodeMap.forEach((volumeNode, surfaceIndex) => {
-    if (!surfaceIndexByVolumeNode.has(volumeNode)) surfaceIndexByVolumeNode.set(volumeNode, surfaceIndex);
+    const indices = surfaceIndicesByVolumeNode.get(volumeNode);
+    if (indices) indices.push(surfaceIndex);
+    else surfaceIndicesByVolumeNode.set(volumeNode, [surfaceIndex]);
   });
   const locations: CoreResultPeakLocations = {};
 
@@ -609,8 +613,10 @@ export function staticPeakSurfaceLocations(
       // node samples did not exceed it: either way every node of the element carries it.
       const candidates = entry.type === "Tet4" || peakNode < 0 ? entry.nodes : [peakNode];
       for (const node of candidates) {
-        const surfaceNodeIndex = surfaceIndexByVolumeNode.get(node);
-        if (surfaceNodeIndex === undefined) continue;
+        const surfaceIndices = surfaceIndicesByVolumeNode.get(node);
+        if (!surfaceIndices) continue;
+        // At a material interface, mark the side whose material carries the peak.
+        const surfaceNodeIndex = surfaceIndices.find((index) => surfaceMaterials?.[index] === entry.materialIndex) ?? surfaceIndices[0]!;
         locations.stress = { surfaceMeshId: surfaceMesh.id, surfaceNodeIndex, elementIndex: element };
         break;
       }
@@ -622,7 +628,7 @@ export function staticPeakSurfaceLocations(
     for (let node = 0; node < result.displacement.length / 3; node += 1) {
       const magnitude = Math.hypot(result.displacement[node * 3]!, result.displacement[node * 3 + 1]!, result.displacement[node * 3 + 2]!);
       if (magnitude !== peakDisplacement) continue;
-      const surfaceNodeIndex = surfaceIndexByVolumeNode.get(node);
+      const surfaceNodeIndex = surfaceIndicesByVolumeNode.get(node)?.[0];
       if (surfaceNodeIndex === undefined) continue;
       locations.displacement = { surfaceMeshId: surfaceMesh.id, surfaceNodeIndex };
       break;
@@ -635,20 +641,20 @@ function peakLocationsEntry(locations: CoreResultPeakLocations): { peakLocations
   return locations.stress || locations.displacement ? { peakLocations: locations } : {};
 }
 
-function elementNodeLookup(model: NormalizedOpenFEAModel): (element: number) => { type: "Tet4" | "Tet10"; nodes: number[] } | undefined {
-  const blocks: { start: number; count: number; nodeCount: number; type: "Tet4" | "Tet10"; connectivity: ArrayLike<number> }[] = [];
+function elementNodeLookup(model: NormalizedOpenFEAModel): (element: number) => { type: "Tet4" | "Tet10"; materialIndex: number; nodes: number[] } | undefined {
+  const blocks: { start: number; count: number; nodeCount: number; type: "Tet4" | "Tet10"; materialIndex: number; connectivity: ArrayLike<number> }[] = [];
   let start = 0;
   for (const block of model.elementBlocks) {
     const nodeCount = nodesPerElement(block.type);
     const count = Math.floor(block.connectivity.length / nodeCount);
-    blocks.push({ start, count, nodeCount, type: block.type, connectivity: block.connectivity });
+    blocks.push({ start, count, nodeCount, type: block.type, materialIndex: block.materialIndex, connectivity: block.connectivity });
     start += count;
   }
   return (element) => {
     const block = blocks.find((candidate) => element >= candidate.start && element < candidate.start + candidate.count);
     if (!block) return undefined;
     const offset = (element - block.start) * block.nodeCount;
-    return { type: block.type, nodes: Array.from({ length: block.nodeCount }, (_, local) => block.connectivity[offset + local]!) };
+    return { type: block.type, materialIndex: block.materialIndex, nodes: Array.from({ length: block.nodeCount }, (_, local) => block.connectivity[offset + local]!) };
   };
 }
 
@@ -672,29 +678,6 @@ function scaleValues(values: ArrayLike<number>, scale: number): number[] {
   return Array.from(values, (value) => value * scale);
 }
 
-function visualizationStressValues(
-  model: NormalizedOpenFEAModel,
-  recoveredNodalVonMises: Float64Array,
-  smoothing: CpuSolverDiagnostics["visualizationSmoothing"]
-): { values: Float64Array; source: string } {
-  const iterations = Math.max(0, Math.floor(smoothing?.iterations ?? 0));
-  const alpha = Math.max(0, Math.min(1, smoothing?.alpha ?? 0));
-  if (iterations <= 0 || alpha <= 0) {
-    return { values: recoveredNodalVonMises, source: "volume_weighted_nodal_recovery" };
-  }
-
-  let current = Float64Array.from(recoveredNodalVonMises);
-  for (let iteration = 0; iteration < iterations; iteration += 1) {
-    const averaged = smoothNodalScalarField(model, current, 1);
-    const next = new Float64Array(current.length);
-    for (let index = 0; index < current.length; index += 1) {
-      next[index] = (1 - alpha) * current[index] + alpha * averaged[index];
-    }
-    current = next;
-  }
-  return { values: current, source: "volume_weighted_nodal_recovery_laplacian_smoothed" };
-}
-
 function surfaceVectorMagnitudes(surfaceMesh: SolverSurfaceMesh, vector: Float64Array, scale: number): number[] {
   return surfaceMesh.nodeMap.map((volumeNode, surfaceNode) => {
     const [x, y, z] = vectorComponentsForVolumeNode(vector, volumeNode, surfaceNode, "vector");
@@ -715,32 +698,6 @@ function surfaceNodeVectors(
       z * scale
     ];
   });
-}
-
-function surfaceNodeScalars(surfaceMesh: SolverSurfaceMesh, nodalValues: Float64Array, scale: number): number[] {
-  return surfaceMesh.nodeMap.map((volumeNode, surfaceNode) => {
-    assertValidSurfaceVolumeNode(surfaceMesh, volumeNode, surfaceNode);
-    const value = nodalValues[volumeNode];
-    if (!Number.isFinite(value)) {
-      throw new Error(`Surface scalar field cannot read volume node ${volumeNode} for surface node ${surfaceNode}.`);
-    }
-    return value * scale;
-  });
-}
-
-function surfaceNodeTensors(surfaceMesh: SolverSurfaceMesh, nodalValues: Float64Array, scale: number): number[] {
-  const values = new Array<number>(surfaceMesh.nodeMap.length * 6);
-  surfaceMesh.nodeMap.forEach((volumeNode, surfaceNode) => {
-    assertValidSurfaceVolumeNode(surfaceMesh, volumeNode, surfaceNode);
-    for (let component = 0; component < 6; component += 1) {
-      const value = nodalValues[volumeNode * 6 + component];
-      if (!Number.isFinite(value)) {
-        throw new Error(`Surface stress tensor cannot read volume node ${volumeNode}, component ${component}.`);
-      }
-      values[surfaceNode * 6 + component] = value * scale;
-    }
-  });
-  return values;
 }
 
 function vectorComponentsForVolumeNode(

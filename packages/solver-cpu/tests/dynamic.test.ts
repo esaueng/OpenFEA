@@ -97,7 +97,7 @@ describe("solveDynamicLinearTetMDOF", () => {
       type: "bodyForceDensity",
       volume: 1 / 6,
       totalAppliedForce: [0, 0, -100],
-      distribution: "hrz_volume"
+      distribution: "consistent_volume"
     });
   });
 

@@ -74,7 +74,7 @@ export function tet4Volume(coordinates: ArrayLike<number>, nodeIds: ArrayLike<nu
   return (bx * (cy * dz - cz * dy) - cx * (by * dz - bz * dy) + dx * (by * cz - bz * cy)) / 6;
 }
 
-/** Four-point quadratic-tetrahedron volume integration, exact for the Tet10 Jacobian determinant. */
+/** Tet10 volume by the solver's four-point rule; exact for straight-sided elements. */
 export function tet10Volume(coordinates: ArrayLike<number>, nodeIds: ArrayLike<number>): number {
   if (nodeIds.length < 10) return Number.NaN;
   let volume = 0;
@@ -82,6 +82,27 @@ export function tet10Volume(coordinates: ArrayLike<number>, nodeIds: ArrayLike<n
     volume += tet10JacobianDeterminant(coordinates, nodeIds, barycentric) / 24;
   }
   return volume;
+}
+
+/**
+ * Integral of each Tet10 shape function over the element: the consistent nodal
+ * weights of a uniform body force. Straight-sided elements give −1/20 of the
+ * volume per vertex and +1/5 per midside node. Uses the rule of `tet10Volume`,
+ * so the weights always sum to that volume.
+ */
+export function tet10ShapeVolumes(coordinates: ArrayLike<number>, nodeIds: ArrayLike<number>): Float64Array {
+  const weights = new Float64Array(10);
+  for (const barycentric of TET10_GAUSS_POINTS) {
+    const pointVolume = tet10JacobianDeterminant(coordinates, nodeIds, barycentric) / 24;
+    for (let vertex = 0; vertex < 4; vertex += 1) {
+      weights[vertex] += barycentric[vertex] * (2 * barycentric[vertex] - 1) * pointVolume;
+    }
+    for (let edge = 0; edge < TET10_EDGE_VERTICES.length; edge += 1) {
+      const [left, right] = TET10_EDGE_VERTICES[edge];
+      weights[4 + edge] += 4 * barycentric[left] * barycentric[right] * pointVolume;
+    }
+  }
+  return weights;
 }
 
 /** det(∂x/∂ξ) of the Tet10 isoparametric map at a barycentric point; NaN when a node id is missing. */
