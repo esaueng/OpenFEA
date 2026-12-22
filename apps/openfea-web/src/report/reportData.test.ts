@@ -623,7 +623,8 @@ describe("buildReportData", () => {
       createdAt: "2026-09-01T00:00:00.000Z", completedAt: "2026-09-01T00:01:00.000Z",
       rungs, classification: "unconverged", lastStepChanges: { displacement: 0.04, stress: 0.26 }
     };
-    const table = report({ convergenceRecords: [record] }).meshConvergence!;
+    const withRecord = (stored: MeshConvergenceRecord) => ({ ...bracketDemoProject, convergenceRecords: [stored] });
+    const table = report({ project: withRecord(record) }).meshConvergence!;
     expect(table.headers).toEqual(["Mesh", "Elements", "DOFs", "Max displacement", "Peak von Mises stress", "Status"]);
     expect(table.rows[2]).toEqual(["Fine", "64,000", "150,000", "0.4938 mm", "190 MPa", "Solved"]);
     // Second-order: 0.4, 0.475, 0.49375 halve the element size each time and head to 0.5.
@@ -633,10 +634,17 @@ describe("buildReportData", () => {
     // The fixture carries no setup fingerprint, so it cannot be claimed for this setup.
     expect(table.footnote).toContain("does not cover this result");
 
-    const capped = report({ convergenceRecords: [{ ...record, rungs: [rungs[0]!, { requestedPreset: "medium", status: "skipped", skipReason: "150k DOF ceiling" }, rungs[2]!] }] }).meshConvergence!;
+    const capped = report({ project: withRecord({ ...record, rungs: [rungs[0]!, { requestedPreset: "medium", status: "skipped", skipReason: "150k DOF ceiling" }, rungs[2]!] }) }).meshConvergence!;
     expect(capped.rows[1]).toEqual(["Medium", "--", "--", "--", "--", "Skipped: 150k DOF ceiling"]);
     expect(capped.footnote).toMatch(/^Inconclusive\./);
-    expect(report({ convergenceRecords: [{ ...record, studyId: "another-study" }] }).meshConvergence).toBeNull();
+    expect(report({ project: withRecord({ ...record, studyId: "another-study" }) }).meshConvergence).toBeNull();
+
+    // A combination or an envelope never borrows the numbers of one of its cases.
+    for (const kind of ["combination", "envelope"] as const) {
+      const shown = report({ project: withRecord(record), variant: { name: "All loads", kind } });
+      expect(shown.meshConvergence).toBeNull();
+      expect(shown.resultQuality.rows.find(([label]) => label === "Mesh convergence")![1]).toMatch(kind === "combination" ? /^Not checked for this combination$/ : /^Not checked for the envelope$/);
+    }
   });
 
   test("renders multi-face supports/loads as joined targets (Decision 2)", () => {

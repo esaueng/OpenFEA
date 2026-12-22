@@ -95,6 +95,8 @@ With three completed rungs of one element type, each at least 10% finer than the
 - **Not converging**: a peak stress that keeps rising with `p < 0.5`. Linear elasticity has no finite stress at a sharp inside corner, at the edge of a rigid support or under a point load, so refining cannot settle it. The verdict names the site when the peak was located on one.
 - **Inconclusive**: a missing, skipped or failed rung, mixed element types, or too little refinement.
 
+A run passes the mesh-convergence check of its result card only when the record is of its own load case, the record's `setupFingerprint` equals that of the case now, both quantities converged, and the run's own maximum displacement and peak stress lie within the same 2% and 5% of the estimates (of the finest value where the three meshes show no trend). The fingerprint is a digest of every input of a run but the mesh (`runInputsSignature`), so an edited custom material, geometry, connection, thermal study or solver setting makes the record out of date. Records of versions that hashed the material assignment, supports and loads only are out of date too. A combination or an envelope has no such check.
+
 The estimate is labelled as an estimate everywhere, never as a solved result. The stored `classification` keeps its earlier definition (last-step change at most 5% for displacement and 10% for peak stress) so that saved records stay valid; it is not shown. `apps/openfea-web/src/meshConvergence.test.ts` runs the cantilever sample's ladder: tip displacement 0.5106, 0.5126 and 0.5133 mm, observed order 2.0, estimate 0.514 mm, and a root stress that is reported as not converging.
 
 ## Local Mesh Sizing

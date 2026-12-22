@@ -8,10 +8,10 @@ import {
   isThermalResultSummary,
   studyTypeOfResult
 } from "@openfea/schema";
-import type { BucklingResultSummary, DisplayModel, FrequencyResponseSummary, MeshConvergenceRecord, ModalMassParticipation, ModalResultSummary, NonlinearSummary, Project, ResultField, ResultSummary, RunTimingEstimate, RunVariantRef, StructuralResultSummary, Study, ThermalResultSummary } from "@openfea/schema";
+import type { BucklingResultSummary, DisplayModel, FrequencyResponseSummary, ModalMassParticipation, ModalResultSummary, NonlinearSummary, Project, ResultField, ResultSummary, RunTimingEstimate, RunVariantRef, StructuralResultSummary, Study, ThermalResultSummary } from "@openfea/schema";
 import { STUDY_TYPES, inferGlobalCriticalPrintAxis, loadProfileLabel } from "@openfea/study-core";
 import { responseAtModes, responseCurve } from "../frequencyResponseCurve";
-import { convergenceRecordForStudy } from "../meshConvergence";
+import { convergenceRecordForCase, solvedLoadCaseId } from "../meshConvergence";
 import { EXTRAPOLATION_NOTE, analyzeConvergence, convergenceHeadline, describeConvergence, formatPercent } from "../meshConvergenceAnalysis";
 import { meshQualityElementLabel, meshQualityReportRows } from "../meshQualityDisplay";
 import { MODAL_DIRECTIONS, PROJECTED_PARTICIPATION_NOTE, cumulativeParticipation, formatMassKg, formatMassPercent, formatMassTripleKg } from "../modalMassParticipation";
@@ -89,8 +89,6 @@ export interface BuildReportDataInput {
    * passes the summary already re-based to it; absent means the solver's yield basis.
    */
   safetyFactorBasis?: ResolvedSafetyFactorBasis;
-  /** Mesh-convergence ladder records of this project, newest last. */
-  convergenceRecords?: MeshConvergenceRecord[];
 }
 
 const FOOTER_DISCLAIMER = "Development-grade analysis. Not a substitute for professional engineering review.";
@@ -101,9 +99,10 @@ export function buildReportData(input: BuildReportDataInput): ReportData {
   const fields = input.resultFields.map((field) => resultFieldForUnits(field, input.unitSystem));
   const quality = assessResultQuality({
     summary: input.resultSummary,
+    project: input.project,
     study: input.study,
+    displayModel: input.displayModel,
     variant: input.variant,
-    convergenceRecords: input.convergenceRecords,
     unitSystem: input.unitSystem
   });
   const shared = sharedReportData(input, summary, fields, quality);
@@ -784,9 +783,11 @@ function massParticipationTable(summary: ModalResultSummary, participation: Moda
   };
 }
 
-/** The newest convergence ladder for the solved case, with what it shows. Null when none has run. */
-function meshConvergenceTable({ study, variant, convergenceRecords, unitSystem }: BuildReportDataInput): ReportTable | null {
-  const found = convergenceRecordForStudy(convergenceRecords, study, variant?.caseId);
+/** The newest convergence ladder for the solved case, with what it shows. Null when none has run, and for a combination or envelope, which no ladder covers. */
+function meshConvergenceTable({ project, study, displayModel, variant, unitSystem }: BuildReportDataInput): ReportTable | null {
+  if (study.type !== "static_stress") return null;
+  const caseId = solvedLoadCaseId(study, variant);
+  const found = caseId === undefined ? null : convergenceRecordForCase({ project, study, caseId, displayModel });
   if (!found) return null;
   const { record, current } = found;
   const { displacement, peak_stress: stress } = analyzeConvergence(record);

@@ -1977,7 +1977,7 @@ describe("RightPanel payload mass controls", () => {
       caseId: "case-default",
       createdAt: "2026-07-14T12:00:00.000Z",
       completedAt: "2026-07-14T12:01:00.000Z",
-      setupFingerprint: convergenceSetupFingerprint(convergenceStudy, "case-default"),
+      setupFingerprint: convergenceSetupFingerprint({ project, study: convergenceStudy, caseId: "case-default", displayModel }),
       classification: "apparent_convergence" as const,
       rungs
     };
@@ -1992,7 +1992,7 @@ describe("RightPanel payload mass controls", () => {
     expect(html).not.toContain("Run it again");
 
     const edited = { ...convergenceStudy, loads: convergenceStudy.loads.map((load) => ({ ...load, parameters: { ...load.parameters, value: 20 } })) } as Study;
-    expect(renderPanel("mesh", { project: { ...project, convergenceRecords: [record] }, study: edited, onRunMeshConvergence: vi.fn() })).toContain("Run it again for the current material, supports and loads.");
+    expect(renderPanel("mesh", { project: { ...project, convergenceRecords: [record] }, study: edited, onRunMeshConvergence: vi.fn() })).toContain("Run it again for the study as it is now.");
   });
 
   test("requires a selected face before adding a face force", () => {

@@ -234,7 +234,11 @@ still depends on the mesh and estimates where it is heading. A displacement
 counts as settled within 2% of that estimate, a stress within 5%. A stress peak
 at a support edge or a sharp inside corner cannot settle, and the check says so.
 It uses the presets without your typed or local sizes, and does not change the
-study's mesh or results.
+study's mesh or results. The check counts for that load case only, not for a
+combination or the envelope, and it is out of date once anything but the mesh
+changes: a load, a support, a material and its properties, the geometry, a
+connection or a solver setting. A run passes when its own displacement and peak
+stress are both that close to the estimates.
 
 ### Solver settings
 

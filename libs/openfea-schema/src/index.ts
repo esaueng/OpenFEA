@@ -860,7 +860,7 @@ export const MeshConvergenceRecordSchema = z.object({
     coordinateSpace: z.literal("solver").optional(),
     units: z.literal("mm").optional()
   }).optional(),
-  /** Digest of the material, supports and loads the ladder solved; see `convergenceSetupFingerprint` in the web app. */
+  /** Digest of everything the ladder solved but the mesh; see `convergenceSetupFingerprint` in the web app. */
   setupFingerprint: z.string().max(64).optional(),
   rungs: z.array(MeshConvergenceRungSchema).length(3),
   classification: z.enum(["apparent_convergence", "unconverged", "inconclusive"]),

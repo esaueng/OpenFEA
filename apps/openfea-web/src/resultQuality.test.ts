@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import { assessResultFailure } from "@openfea/schema";
 import type { MeshConvergenceRecord, MeshConvergenceRung, ModalResultSummary, ResultProvenance, SolveRecord, StructuralResultSummary, Study, ThermalResultSummary } from "@openfea/schema";
 import { convergenceSetupFingerprint } from "./meshConvergence";
-import { assessResultQuality, conditionalAssessment, lowEffectiveMassDirections, type QualityLine, type ResultQuality, openCheckNames } from "./resultQuality";
+import { assessResultQuality, conditionalAssessment, lowEffectiveMassDirections, type QualityLine, type ResultQuality, type ResultQualityInput, openCheckNames } from "./resultQuality";
 
 const provenance: ResultProvenance = { kind: "opencae_core_fea", solver: "opencae-core-sparse-tet", meshSource: "actual_volume_mesh", resultSource: "computed", units: "mm-N-s-MPa" };
 
@@ -37,14 +37,16 @@ function structural(patch: Partial<StructuralResultSummary> = {}, record: SolveR
   return { maxStress: 40, maxStressUnits: "MPa", maxDisplacement: 0.5133, maxDisplacementUnits: "mm", safetyFactor: 6.9, reactionForce: 500, reactionForceUnits: "N", provenance, ...(record ? { solveRecord: record } : {}), ...patch };
 }
 
-function convergence(displacement: [number, number, number], stress: [number, number, number], setup: Extract<Study, { type: "static_stress" }> = study): MeshConvergenceRecord {
+const project = { geometryFiles: [], studies: [study] };
+
+function convergence(displacement: [number, number, number], stress: [number, number, number], setup: Extract<Study, { type: "static_stress" }> = study, caseId = "case-default"): MeshConvergenceRecord {
   return {
     id: "ladder",
     studyId: study.id,
-    caseId: "case-default",
+    caseId,
     createdAt: "",
     completedAt: "",
-    setupFingerprint: convergenceSetupFingerprint(setup, "case-default"),
+    setupFingerprint: convergenceSetupFingerprint({ project, study: setup, caseId }),
     classification: "apparent_convergence",
     rungs: (["coarse", "medium", "fine"] as const).map((requestedPreset, index): MeshConvergenceRung => ({
       requestedPreset,
@@ -72,8 +74,8 @@ function line(quality: ResultQuality, id: QualityLine["id"]): QualityLine {
   return found;
 }
 
-const assess = (summary: StructuralResultSummary, records?: MeshConvergenceRecord[], unitSystem: "SI" | "US" = "SI") =>
-  assessResultQuality({ summary, study, convergenceRecords: records, unitSystem });
+const assess = (summary: StructuralResultSummary, records?: MeshConvergenceRecord[], unitSystem: "SI" | "US" = "SI", rest: Partial<ResultQualityInput> = {}) =>
+  assessResultQuality({ summary, study, project: { ...project, convergenceRecords: records }, displayModel: null, unitSystem, ...rest });
 
 describe("result quality", () => {
   test("a clean solve passes only once its mesh convergence is shown", () => {
@@ -135,12 +137,44 @@ describe("result quality", () => {
     expect(line(assess(structural(), [convergence([1, 1, 1], [1, 1, 1], heavier)]), "convergence")).toMatchObject({ status: "check", value: "Out of date" });
   });
 
+  test("passes only when both displacement and peak stress of this run are at their converged values", () => {
+    // The plate sample: its coarse mesh has the displacement to 0.5%, but its peak stress to 8% only.
+    const plate = [convergence([2.4211, 2.4327, 2.4332], [6.849, 7.213, 7.311])];
+    const run = (maxDisplacement: number, maxStress: number, maxStressUnits = "MPa") => line(assess(structural({ maxDisplacement, maxStress, maxStressUnits }), plate), "convergence");
+    expect(run(2.4211, 6.849)).toMatchObject({ status: "check", detail: expect.stringMatching(/this run's peak stress is 8\.0% from that value/), remedy: "finer_mesh" });
+    expect(run(2.3, 6.849).detail).toMatch(/displacement is 5\.\d% and peak stress is 8\.0% from that value/);
+    expect(run(2.4332, 7.311)).toMatchObject({ status: "pass" });
+    expect(run(2.4332, 7.311 * 0.1450377, "ksi")).toMatchObject({ status: "pass" });
+    // Three meshes that agree have no trend to extrapolate; the finest is then the reference.
+    expect(line(assess(structural({ maxStress: 30 }), [convergence([0.5133, 0.512, 0.5133], [40.1, 39.9, 40])]), "convergence").status).toBe("check");
+  });
+
+  test("does not vouch for a displacement that this run's mesh has not reached", () => {
+    const coarse = line(assess(structural({ maxDisplacement: 0.47 }), [singular]), "convergence");
+    expect(coarse).toMatchObject({ status: "concern", detail: expect.stringContaining("This run's displacement is 8.6% from the value finer meshes reach") });
+    expect(coarse.detail).not.toContain("Displacement can be used");
+    expect(line(assess(structural(), [singular]), "convergence").detail).toContain("Displacement can be used.");
+  });
+
+  test("one load case's check says nothing about another case, a combination or an envelope", () => {
+    const cases = { ...study, loadCases: [{ id: "case-default", name: "Default", enabled: true, loadIds: ["l"] }, { id: "side", name: "Side", enabled: true, loadIds: ["l"] }] };
+    const shown = (variant?: ResultQualityInput["variant"]) => line(assess(structural(), [convergence([0.5106, 0.5126, 0.5133], [38, 39.6, 40], cases)], "SI", { study: cases, variant }), "convergence");
+    expect(shown({ kind: "case", caseId: "case-default" }).status).toBe("pass");
+    expect(shown({ kind: "case", caseId: "side" })).toMatchObject({ status: "check", value: "Not checked" });
+    expect(shown({ kind: "combination" })).toMatchObject({ status: "check", value: "Not checked for this combination", detail: expect.stringContaining("Check the load cases it adds up under Mesh."), remedy: "convergence_check" });
+    expect(shown({ kind: "envelope" })).toMatchObject({ status: "check", value: "Not checked for the envelope", remedy: "convergence_check" });
+    // A result that does not say which case it is cannot borrow one of several.
+    expect(shown()).toMatchObject({ status: "check", value: "Not checked" });
+  });
+
   test("a time step longer than a twentieth of the first period is called out", () => {
     const transient = { analysisType: "dynamic_structural" as const, startTime: 0, endTime: 0.1, timeStep: 0.005, outputInterval: 0.005, frameCount: 21, peakDisplacementTimeSeconds: 0.1, peakDisplacement: 1 };
     const dynamic = { ...study, type: "dynamic_structural" } as unknown as Study;
     const at = (timeStep: number, outputInterval: number, fundamentalFrequencyHz?: number, loadProfile = "step") => assessResultQuality({
       summary: structural({ provenance: { ...provenance, loadProfile }, transient: { ...transient, timeStep, outputInterval } }, { ...solveRecord, ...(fundamentalFrequencyHz ? { fundamentalFrequencyHz } : {}) }),
+      project,
       study: dynamic,
+      displayModel: null,
       unitSystem: "SI"
     });
     // The bracket sample: a 4 kHz first mode solved with the default 5 ms step.
@@ -168,7 +202,7 @@ describe("result quality", () => {
         modes: [{ modeIndex: 1, participationFactor: [0, 0, 1], effectiveMass: [0, 0, 1], effectiveMassRatio: [0.1, 0.95, 0.61], cumulativeEffectiveMassRatio: [0.1, 0.95, 0.61] }]
       }
     };
-    const quality = assessResultQuality({ summary, study: { ...study, type: "modal_analysis" } as unknown as Study, unitSystem: "SI" });
+    const quality = assessResultQuality({ summary, project, displayModel: null, study: { ...study, type: "modal_analysis" } as unknown as Study, unitSystem: "SI" });
     expect(quality.lines.map((entry) => entry.id)).toEqual(["mesh", "shape", "residual", "modes", "effective_mass", "convergence"]);
     expect(line(quality, "modes")).toMatchObject({ status: "concern", value: "1 of 2" });
     expect(line(quality, "effective_mass")).toMatchObject({ status: "check", value: "X 10%, Y 95%, Z 61%", detail: expect.stringContaining("in X and Z.") });
@@ -184,7 +218,7 @@ describe("result quality", () => {
       appliedHeat: 1, generatedHeat: 0, reactionHeat: -1, heatRateUnits: "W", energyBalanceRelativeError: 0, provenance,
       solveRecord: { version: 1, mesh: solveRecord.mesh, equations: { residual: 1e-12, residualKind: "relative_residual", equilibriumError: 0 } }
     };
-    const quality = assessResultQuality({ summary, study: { ...study, type: "steady_state_thermal" } as unknown as Study, unitSystem: "SI" });
+    const quality = assessResultQuality({ summary, project, displayModel: null, study: { ...study, type: "steady_state_thermal" } as unknown as Study, unitSystem: "SI" });
     expect(line(quality, "equilibrium")).toMatchObject({ label: "Heat balance error", status: "pass" });
     expect(quality.lines.some((entry) => entry.id === "stress_jump" || entry.id === "peak_location")).toBe(false);
     expect(quality.lines.map((entry) => entry.detail).join(" ")).not.toMatch(/stress|bending|displacement/i);

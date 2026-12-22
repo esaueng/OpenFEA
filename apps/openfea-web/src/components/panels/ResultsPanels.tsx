@@ -124,7 +124,7 @@ export function ResultsPanelContent({
   // without one (older embeddings, tests) the solver's yield basis is what they hold.
   const safetyFactorBasis: ResolvedSafetyFactorBasis = safetyFactorBasisProp ?? YIELD_SAFETY_FACTOR_BASIS;
   const activeVariant = resultVariants.find((variant) => variant.id === activeResultVariantId);
-  const quality = assessResultQuality({ summary: resultSummary, study, variant: activeVariant, convergenceRecords: project.convergenceRecords, unitSystem: project.unitSystem });
+  const quality = assessResultQuality({ summary: resultSummary, project, study, displayModel, variant: activeVariant, unitSystem: project.unitSystem });
   const assessment = conditionalAssessment(assessStructuralResult(resultSummary, safetyFactorBasis.strength), quality);
   const loadCapacity = estimateAllowableLoadForSafetyFactor(resultSummary, targetSafetyFactor);
   const loadCapacityAtOne = estimateAllowableLoadForSafetyFactor(resultSummary, 1);
