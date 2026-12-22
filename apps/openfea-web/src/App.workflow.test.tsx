@@ -509,6 +509,41 @@ describe("a new entry that is still being set up", () => {
     expect(statusBar()).toContain("The new fixed support was not added. To include it, go back and add it.");
   });
 
+  test("a picked face is named too, though no field was changed, and an added one is not", async () => {
+    await openSample();
+    for (const [step, noun] of [["Supports", "fixed support"], ["Loads", "load"]] as const) {
+      goTo(step);
+      act(() => viewerProps().onSelectFace(face("face-web-front")));
+      fireEvent.click(screen.getByRole("button", { name: /^Next:/ }));
+      expect(statusBar()).toContain(`The new ${noun} was not added. To include it, go back and add it.`);
+
+      goTo(step);
+      act(() => viewerProps().onSelectFace(face("face-web-front")));
+      fireEvent.click(screen.getByRole("button", { name: `Add ${noun}` }));
+      // The face stays picked after an Add.
+      expect(viewerProps().selectedFaceId).toBe("face-web-front");
+      fireEvent.click(screen.getByRole("button", { name: /^Next:/ }));
+      expect(statusBar()).not.toContain("was not added");
+    }
+  });
+
+  test("a face picked to move an entry that is being edited is not a new entry", async () => {
+    await openSample();
+    goTo("L1");
+    act(() => viewerProps().onSelectFace(face("face-web-front")));
+    fireEvent.click(screen.getByRole("button", { name: /^Next:/ }));
+    expect(statusBar()).not.toContain("was not added");
+  });
+
+  test("a run says that it goes on without a picked face", async () => {
+    await openSample();
+    goTo("Loads");
+    act(() => viewerProps().onSelectFace(face("face-web-front")));
+    await startRun();
+    expect(solver.calls[0]!.study.loads).toHaveLength(1);
+    expect((await screen.findByText("Not part of this run")).parentElement!.textContent).toContain("press Add load and run again");
+  });
+
   test("a part being built is not lost to a finished run", async () => {
     await openSample();
     await startRun();

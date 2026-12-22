@@ -8,7 +8,7 @@ import { baseModelRotationRadians, modelRotationRadians } from "../modelOrientat
 import { shouldBlockPreviewResultsForDisplayModel } from "../resultProvenance";
 import { surfaceDeformation } from "../resultDeformation";
 import { solverSurfaceResultFields } from "../solverSurfaceFields";
-import type { ViewMode } from "../workspaceViewTypes";
+import { DEFAULT_SECTION_PLANE, type ViewMode } from "../workspaceViewTypes";
 import { SectionCap, SectionPlaneContext } from "./sectionView";
 import { ModelDimensionOverlay, shouldShowDimensionOverlay } from "./viewer/annotations/dimensions";
 import { viewerFaceLabel } from "./viewer/annotations/sceneLabels";
@@ -109,7 +109,9 @@ export function CadViewer(props: CadViewerProps) {
     const base = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(baseModelRotation[0], baseModelRotation[1], baseModelRotation[2]));
     return localBounds.clone().applyMatrix4(outer.multiply(base));
   }, [baseModelRotation, modelRotation, props.displayModel, uploadedPreviewBounds]);
-  const sectionClipPlane = useMemo(() => sectionPlaneForBounds(props.sectionPlane, sectionBounds), [props.sectionPlane, sectionBounds]);
+  // Report figures show the whole part. The cut is the user's own way of looking, and comes back after them.
+  const sectionPlane = props.captureBusy ? DEFAULT_SECTION_PLANE : props.sectionPlane;
+  const sectionClipPlane = useMemo(() => sectionPlaneForBounds(sectionPlane, sectionBounds), [sectionPlane, sectionBounds]);
   const resultFields = props.resultFields;
   const stressComponent = props.stressComponent ?? "von_mises";
   const effectiveShowDeformed = props.showDeformed && !shouldBlockPreviewResultsForDisplayModel(props.displayModel, undefined, resultFields);
@@ -176,7 +178,7 @@ export function CadViewer(props: CadViewerProps) {
       <Canvas frameloop="demand" dpr={viewerDpr} gl={VIEWER_GL_OPTIONS} camera={{ position: [4.8, 4.8, 4.8], up: ISO_CAMERA_UP.toArray(), fov: DEFAULT_CAMERA_FOV }} onCreated={({ gl }) => { gl.localClippingEnabled = true; watchWebGlContextLoss(gl); }} onPointerMissed={props.onViewerMiss}>
         <SceneFirstFrameSignal onPainted={handleScenePainted} />
         <ProjectionCameraController projectionMode={projectionMode} controlsRef={controlsRef} />
-        <SectionClippingController state={props.sectionPlane} bounds={sectionBounds} />
+        <SectionClippingController state={sectionPlane} bounds={sectionBounds} />
         <ViewerInvalidator
           activeStep={props.activeStep}
           displayModel={props.displayModel}
@@ -193,7 +195,7 @@ export function CadViewer(props: CadViewerProps) {
           additionalSelectedFaceIds={props.additionalSelectedFaceIds}
           assignedFaceTints={props.assignedFaceTints}
           selectedPayloadObject={props.selectedPayloadObject}
-          sectionPlane={props.sectionPlane}
+          sectionPlane={sectionPlane}
           showDeformed={effectiveShowDeformed}
           showDimensions={props.showDimensions}
           showElementEdges={props.showElementEdges}
@@ -295,7 +297,7 @@ export function CadViewer(props: CadViewerProps) {
           <BoundsCameraReset contentFitKey={viewerContentFitKey(props.displayModel, uploadedPreviewBounds)} signal={props.fitSignal} viewAxis={props.viewAxis} viewAxisSignal={props.viewAxisSignal} controlsRef={controlsRef} />
           <GizmoCameraReset view={gizmoViewRequest.view} signal={gizmoViewRequest.signal} controlsRef={controlsRef} />
         </Bounds>
-        {props.sectionPlane.enabled && sectionBounds ? <OpenSectionLabel bounds={sectionBounds} state={props.sectionPlane} /> : null}
+        {sectionPlane.enabled && sectionBounds ? <OpenSectionLabel bounds={sectionBounds} state={sectionPlane} /> : null}
         <SectionCap bounds={sectionBounds} color={isLightTheme ? SECTION_CAP_COLOR_LIGHT : SECTION_CAP_COLOR_DARK} />
         <DemandOrbitControls controlsRef={controlsRef} onInteractionChange={handleViewerInteractionChange} reducedMotion={prefersReducedMotion} />
         <ShiftPanControls controlsRef={controlsRef} onInteractionChange={handleViewerInteractionChange} />

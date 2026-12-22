@@ -88,12 +88,12 @@ Each rung records actual generated node/element counts, element type, total/free
 
 The approximately 100,000-DOF Chromium/WebKit benchmark is the existing cross-browser validation checkpoint. It does not establish a runtime or memory envelope at the 500,000-DOF product ceiling.
 
-With three completed rungs of one element type, each at least 10% finer than the last, element size is taken as (element count)^(-1/3) and the observed order `p` is solved from `(f1 - f2) / (f2 - f3) = (h1^p - h2^p) / (h2^p - h3^p)`. The Richardson estimate is `f3 + (f3 - f2) / ((h2/h3)^p - 1)`, with `p` limited to the element's theoretical order. The verdicts are:
+With three completed rungs of one element type, each at least 10% finer than the last, element size is taken as (element count)^(-1/3) and the observed order `p` is solved from `(f1 - f2) / (f2 - f3) = (h1^p - h2^p) / (h2^p - h3^p)`. The Richardson estimate is `f3 + (f3 - f2) / ((h2/h3)^p - 1)`, with `p` limited to the element's theoretical order. A fitted `p` more than 0.1 above that limit means that the steps shrink faster than the element can converge, so the last one is small by luck. The verdict and the check of a run still use the limited estimate, but no estimate is printed, and a converged value is only said to be within the 2% or 5%. The verdicts are:
 
 - **Converged**: the fine value is within 2% (displacement) or 5% (peak stress) of the estimate, or the last step changed it by no more than 0.2%.
 - **Not converged**: outside that, or the values rise and fall by more than it.
 - **Not converging**: a peak stress that keeps rising with `p < 0.5`. Linear elasticity has no finite stress at a sharp inside corner, at the edge of a rigid support or under a point load, so refining cannot settle it. The verdict names the site when the peak was located on one.
-- **Inconclusive**: a missing, skipped or failed rung, mixed element types, or too little refinement.
+- **Inconclusive**: a missing, skipped or failed rung, mixed element types, or too little refinement. The Mesh step, the report and the result card say which of these it was and what to do. Too little refinement is common on parts with small details such as engraved text, which need small elements at every preset.
 
 A run passes the mesh-convergence check of its result card only when the record is of its own load case, the record's `setupFingerprint` equals that of the case now, both quantities converged, and the run's own maximum displacement and peak stress lie within the same 2% and 5% of the estimates (of the finest value where the three meshes show no trend). The fingerprint is a digest of every input of a run but the mesh (`runInputsSignature`), so an edited custom material, geometry, connection, thermal study or solver setting makes the record out of date. Records of versions that hashed the material assignment, supports and loads only are out of date too. A combination or an envelope has no such check.
 

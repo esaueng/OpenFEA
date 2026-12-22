@@ -12,7 +12,7 @@ import type { BucklingResultSummary, DisplayModel, FrequencyResponseSummary, Mod
 import { STUDY_TYPES, inferGlobalCriticalPrintAxis, loadProfileLabel } from "@openfea/study-core";
 import { responseAtModes, responseCurve } from "../frequencyResponseCurve";
 import { CHECK_FROM_FILE_NOTE, convergenceRecordForCase, solvedLoadCaseId } from "../meshConvergence";
-import { EXTRAPOLATION_NOTE, analyzeConvergence, convergenceHeadline, describeConvergence, formatPercent } from "../meshConvergenceAnalysis";
+import { EXTRAPOLATION_NOTE, analyzeConvergence, convergenceHeadline, describeConvergence, formatPercent, inconclusiveAdvice, statedEstimate } from "../meshConvergenceAnalysis";
 import { meshQualityElementLabel, meshQualityReportRows } from "../meshQualityDisplay";
 import { MODAL_DIRECTIONS, PROJECTED_PARTICIPATION_NOTE, cumulativeParticipation, formatMassPercent, formatModalMass, formatModalMassTriple } from "../modalMassParticipation";
 import { outOfRangeSide, resultColorForValue, type ResolvedResultColorScale } from "../resultColorScale";
@@ -823,7 +823,8 @@ function meshConvergenceTable({ project, study, displayModel, variant, unitSyste
       !current ? "This check was made for another setup or by an earlier version, so it does not cover this result." : record.importedFromFile ? CHECK_FROM_FILE_NOTE : "",
       describeConvergence(displacement, unitSystem),
       describeConvergence(stress, unitSystem, finest?.peakStressSite),
-      displacement.extrapolated !== undefined || stress.extrapolated !== undefined ? EXTRAPOLATION_NOTE : ""
+      inconclusiveAdvice(record)?.message ?? "",
+      statedEstimate(displacement) !== undefined || statedEstimate(stress) !== undefined ? EXTRAPOLATION_NOTE : ""
     ].filter(Boolean).join(" ")
   };
 }

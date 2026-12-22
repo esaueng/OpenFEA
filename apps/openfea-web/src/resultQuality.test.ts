@@ -153,6 +153,9 @@ describe("result quality", () => {
     // The ladder converged on a finer mesh than this run used.
     expect(line(assess(structural({ maxDisplacement: 0.47 }), [settled]), "convergence")).toMatchObject({ status: "check", detail: expect.stringContaining("fine preset") });
     expect(line(assess(structural({ maxDisplacement: 0.5133 / 25.4, maxDisplacementUnits: "in" }), [settled], "US"), "convergence").status).toBe("pass");
+    // Meshes too alike to judge: the reason and what to do about it.
+    const alike = { ...settled, rungs: settled.rungs.map((rung, index) => ({ ...rung, actualElementCount: [8104, 10_543, 17_137][index]! })) };
+    expect(line(assess(structural(), [alike]), "convergence")).toMatchObject({ status: "check", value: "Inconclusive", detail: expect.stringContaining("The medium mesh is hardly finer than the coarse one"), remedy: "finer_mesh" });
     const heavier = { ...study, loads: study.loads.map((load) => ({ ...load, parameters: { ...load.parameters, value: 20 } })) } as typeof study;
     expect(line(assess(structural(), [convergence([1, 1, 1], [1, 1, 1], heavier)]), "convergence")).toMatchObject({ status: "check", value: "Out of date" });
   });

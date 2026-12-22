@@ -244,6 +244,8 @@ displacement at a point if you give one. For each it says whether the value
 still depends on the mesh and estimates where it is heading. A displacement
 counts as settled within 2% of that estimate, a stress within 5%. A stress peak
 at a support edge or a sharp inside corner cannot settle, and the check says so.
+When the three meshes are too alike to judge, as on a part with engraved text,
+it says so and what to do instead.
 It uses the presets without your typed or local sizes, and does not change the
 study's mesh or results. The check counts for that load case only, not for a
 combination or the envelope, and it is out of date once anything but the mesh
@@ -366,7 +368,8 @@ history is saved in the project file, and undo does not remove it.
 ## Reports and exports
 
 - **Download report** builds a PDF with the setup, mesh, solver record, figures,
-  result-quality checks and the mesh-convergence check of the load case.
+  result-quality checks and the mesh-convergence check of the load case. The
+  figures show the whole part, even while **Section** cuts it open on screen.
 - **Offline HTML** is one file with the solved surface and its values that a
   colleague can open without OpenFEA.
 - **CSV and VTU** hold the raw values of the state you are looking at (one case,

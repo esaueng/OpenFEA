@@ -53,7 +53,6 @@ export function SupportsPanel({ project, displayModel, selectedFace, study, draf
   // clears once a support is added, so the next Add starts from one face.
   const [extraSelectionRefs, toggleExtraRef] = useAdditionalFaces(study.constraints.length, additionalSelectionRefs, onToggleAdditionalSelectionRef);
   const definition = CONSTRAINT_DEFINITIONS[type ?? "unsupported"];
-  const newSupport = useNewEntryEdit(study.constraints.length, { noun: definition.noun, button: `Add ${definition.noun}` });
   const list = (
     <SupportEditorList editingId={editingId} onEditingIdChange={setEditingId} study={study} displayModel={displayModel} unitSystem={unitSystem} retargetFace={selectedFace} onUpdateSupport={onUpdateSupport} onRemoveSupport={onRemoveSupport} />
   );
@@ -73,6 +72,7 @@ export function SupportsPanel({ project, displayModel, selectedFace, study, draf
   // A face checked here and then picked in the viewer is the primary face, not an extra.
   const extraRefsForAdd = definition.multiFace ? extraSelectionRefs.filter((ref) => ref !== selectedFromViewport?.id) : [];
   const faceCount = extraRefsForAdd.length + (selectedFromViewport ? 1 : 0);
+  const newSupport = useNewEntryEdit(study.constraints.length, { noun: definition.noun, button: `Add ${definition.noun}` }, editingId === null && facesNotUsedYet(study, study.constraints, selectedFace, extraRefsForAdd));
   // The panel button used to stack a second support on a face that already
   // had one; the viewer-click path already refused that (2026-09 review D2).
   const existingOnSelection = selectedFromViewport && type ? supportBlocking(study.constraints, selectedFromViewport.id, { ...parameters, type }) : undefined;
@@ -379,6 +379,19 @@ function useAdditionalFaces(entryCount: number, controlledRefs?: readonly string
 }
 
 /**
+ * Whether faces are picked that no one entry acts on. They stay picked after an
+ * Add, and the entry that was added then covers them.
+ */
+function facesNotUsedYet(study: Study, entries: ReadonlyArray<{ selectionRef: string; selectionRefs?: string[] }>, pickedFace: DisplayFace | null, extraRefs: readonly string[]): boolean {
+  if (!pickedFace) return false;
+  const picked = [pickedFace.id, ...extraRefs.flatMap((ref) => selectionFaceIds(study, ref))];
+  return !entries.some((entry) => {
+    const used = new Set(selectionRefsFor(entry).flatMap((ref) => selectionFaceIds(study, ref)));
+    return picked.every((faceId) => used.has(faceId));
+  });
+}
+
+/**
  * The faces offered as "Additional faces": the automatic per-face selections.
  * Managed named selections are reused whole through the manager, not ticked
  * here face by face.
@@ -606,7 +619,6 @@ export function LoadsPanel({
   const definition = LOAD_DEFINITIONS[loadType ?? "unsupported"];
   const carriesPayload = definition.controls.includes("payload_object");
   const noun = carriesPayload ? definition.noun : terms.load;
-  const newLoad = useNewEntryEdit(study.loads.length, { noun, button: `Add ${noun}` });
   const quantity = definition.quantities[0];
   const directed = definition.controls.includes("direction");
   const alongFaceNormal = definition.alongFaceNormal === true;
@@ -632,6 +644,10 @@ export function LoadsPanel({
   const [extraLoadRefs, toggleExtraLoadRef] = useAdditionalFaces(study.loads.length, additionalSelectionRefs, onToggleAdditionalSelectionRef);
   const faceOptions = definition.multiFace ? additionalFaceOptions(study).filter((selection) => selection.id !== placementSelection?.id) : [];
   const extraLoadRefsForAdd = definition.multiFace ? extraLoadRefs.filter((ref) => ref !== placementSelection?.id) : [];
+  const notPlacedYet = carriesPayload
+    ? selectedPayloadObject !== null && !study.loads.some((load) => payloadObjectForLoad(load)?.id === selectedPayloadObject.id)
+    : !actsOnBody && facesNotUsedYet(study, study.loads, selectedFace, extraLoadRefsForAdd);
+  const newLoad = useNewEntryEdit(study.loads.length, { noun, button: `Add ${noun}` }, editingLoadId === null && notPlacedYet);
   const draftMultiFaceNote = multiFaceLoadNote(loadType ?? "unsupported", extraLoadRefsForAdd.length + 1);
   const [secondarySelectionRef, setSecondarySelectionRef] = useState(secondaryFaceOptions[0]?.id ?? "");
   const payloadVolumeM3 = selectedPayloadObject?.volumeM3;
