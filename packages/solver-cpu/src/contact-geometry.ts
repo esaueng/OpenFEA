@@ -11,7 +11,7 @@ export type ContactPair = {
   friction?: number;
   /** Points farther apart than this never touch. Defaults to a tenth of the model's diagonal. */
   searchDistance?: number;
-  /** Gaps and overlaps up to this size count as touching. Defaults to 0.01% of the facet size, which only absorbs rounding. */
+  /** Gaps and overlaps up to this size count as touching. Defaults to 0.01% of the facet size, which only absorbs rounding, plus what curved facets stray from the true surface. */
   adjustDistance?: number;
 };
 
@@ -47,9 +47,9 @@ export type ContactPoints = {
   uncoveredNodes: number;
 };
 
-type Constraint = { pair: number; owner: number; area: number; gap: number; size: number; normal: Vec3; weights: Map<number, number> };
+type Constraint = { pair: number; owner: number; area: number; gap: number; size: number; stray: number; normal: Vec3; weights: Map<number, number> };
 
-type Facet = Triangle & { nodes: number[]; normal: Vec3; size: number };
+type Facet = Triangle & { nodes: number[]; normal: Vec3; size: number; stray: number };
 
 const LINEAR_RULE = symmetricPoints(1 / 6, 1 / 3);
 const QUADRATIC_RULE = [
@@ -79,9 +79,9 @@ export function findContactPoints(model: NormalizedOpenFEAModel, pairs: ContactP
       // Wound inward: swap two corners, and the midsides next to the third.
       const [n0, n1, n2, n01, n12, n20] = nodes;
       nodes.splice(0, nodes.length, ...(nodes.length === 6 ? [n0, n2, n1, n20, n12, n01] : [n0, n2, n1]));
-      return { nodes, a, b: c, c: b, normal: unit(scale(scaled, -1)), size: Math.sqrt(norm(scaled) / 2) };
+      return { nodes, a, b: c, c: b, normal: unit(scale(scaled, -1)), size: Math.sqrt(norm(scaled) / 2), stray: strayOf(coordinates, nodes) };
     }
-    return { nodes, a, b, c, normal: unit(scaled), size: Math.sqrt(norm(scaled) / 2) };
+    return { nodes, a, b, c, normal: unit(scaled), size: Math.sqrt(norm(scaled) / 2), stray: strayOf(coordinates, nodes) };
   });
 
   for (const [pairIndex, definition] of pairs.entries()) {
@@ -124,12 +124,13 @@ export function findContactPoints(model: NormalizedOpenFEAModel, pairs: ContactP
             let index = constraintOf.get(owner);
             if (index === undefined) {
               constraintOf.set(owner, (index = constraints.length));
-              constraints.push({ pair: pairIndex, owner, area: 0, gap: 0, size: 0, normal: [0, 0, 0], weights: new Map() });
+              constraints.push({ pair: pairIndex, owner, area: 0, gap: 0, size: 0, stray: 0, normal: [0, 0, 0], weights: new Map() });
             }
             const constraint = constraints[index];
             constraint.area += share;
             constraint.gap += share * gap;
             constraint.size += share * facet.size;
+            constraint.stray += share * (facet.stray + partner.stray);
             for (let axis = 0; axis < 3; axis += 1) constraint.normal[axis] += share * facing.normal[axis];
             facet.nodes.forEach((node, local) => addTo(constraint.weights, node, share * own.shape[local]));
             partner.nodes.forEach((node, local) => addTo(constraint.weights, node, -share * facing.shape[local]));
@@ -150,7 +151,7 @@ export function findContactPoints(model: NormalizedOpenFEAModel, pairs: ContactP
   }
   // A sliver at the rim holds too little of the surface to average over.
   for (const constraint of constraints) {
-    const adjust = pairs[constraint.pair].adjustDistance ?? (1e-4 * constraint.size) / constraint.area;
+    const adjust = pairs[constraint.pair].adjustDistance ?? (1e-4 * constraint.size + constraint.stray) / constraint.area;
     const gap = Math.abs(constraint.gap / constraint.area);
     if (gap === 0 || gap > adjust) continue;
     largestAdjustment[constraint.pair] = Math.max(largestAdjustment[constraint.pair], gap);
@@ -182,6 +183,22 @@ export function findContactPoints(model: NormalizedOpenFEAModel, pairs: ContactP
       uncoveredNodes
     }
   };
+}
+
+/**
+ * How far a quadratic facet strays from the arc its nodes lie on: δ³/s² for an
+ * edge of length s that bulges by δ. Two meshes of one curved surface leave gaps
+ * and overlaps of this size where their nodes do not match.
+ */
+function strayOf(coordinates: ArrayLike<number>, nodes: number[]): number {
+  let largest = 0;
+  for (let side = 3; side < nodes.length; side += 1) {
+    const [start, end, middle] = [nodes[side - 3], nodes[(side - 2) % 3], nodes[side]].map((node) => pointAt(coordinates, node));
+    const chord = subtract(end, start);
+    const bulge = norm(subtract(middle, scale([start[0] + end[0], start[1] + end[1], start[2] + end[2]], 0.5)));
+    largest = Math.max(largest, bulge ** 3 / dot(chord, chord));
+  }
+  return largest;
 }
 
 function addTo<Key>(sums: Map<Key, number>, key: Key, value: number): void {
