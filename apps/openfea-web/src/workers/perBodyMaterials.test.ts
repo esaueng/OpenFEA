@@ -102,6 +102,25 @@ describe("per-body materials: two bars in series", () => {
     }
   });
 
+  test("one fixed temperature and one heat flux act in full on each of their faces", () => {
+    const base = perBodyStudy("steady_state_thermal");
+    const fluxWPerM2 = 5000;
+    for (const units of ["m", "mm"] as const) {
+      const result = solve({
+        ...base,
+        constraints: [{ ...base.constraints[0]!, selectionRefs: ["selection-xL"] }],
+        loads: [{ id: "flux", type: "heat_flux", selectionRef: "selection-y0", selectionRefs: ["selection-yB"], parameters: { value: fluxWPerM2, units: "W/m²" }, status: "complete" }]
+      } as Study, units);
+      const ends = surfaceNodeValues(result, "temperature", (point) => near(point[0], 0) || near(point[0], L1_MM + L2_MM)).map((value) => value[0]!);
+      expect(ends.length).toBeGreaterThan(0);
+      for (const temperature of ends) expectRelative(temperature, HOT_C, CLOSED_FORM_RELATIVE_TOLERANCE);
+      const sideAreaM2 = (L1_MM + L2_MM) * SIDE_MM * 1e-6;
+      const { appliedHeat, reactionHeat } = result.summary as unknown as { appliedHeat: number; reactionHeat: number };
+      expectRelative(appliedHeat, 2 * fluxWPerM2 * sideAreaM2, CLOSED_FORM_RELATIVE_TOLERANCE);
+      expectRelative(reactionHeat, -2 * fluxWPerM2 * sideAreaM2, CLOSED_FORM_RELATIVE_TOLERANCE);
+    }
+  });
+
   test("gate 3: a mm-N-s-MPa mesh solves to the same per-body answer as m-N-s-Pa", () => {
     for (const type of ["static_stress", "steady_state_thermal"] as const) {
       const metre = solve(perBodyStudy(type), "m");
