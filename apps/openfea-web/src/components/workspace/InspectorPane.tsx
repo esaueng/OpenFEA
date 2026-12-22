@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import type { DisplayModel, Project, Study } from "@openfea/schema";
 import { bodyIdForFace } from "../../modelBodies";
 import { isStructuralStudy } from "../../safetyFactorBasis";
+import { finerMeshSizing } from "../../state/meshCommands";
 import { playbackCacheLabel } from "../../state/playbackController";
 import { namedSelectionManager } from "../../state/selectionActions";
 import { shallowEqual } from "../../state/store";
@@ -117,7 +118,7 @@ function panelData({ select }: Workspace): (state: WorkspaceState) => Omit<Panel
 
 const NO_FIELDS: NonNullable<RightPanelProps["resultFields"]> = [];
 
-function panelHandlers({ documents, selection, viewer, runs, meshes, playback, exports, projects }: Workspace): Omit<PanelHandlers, "registerBeforeNext" | "onSampleModelChange" | "onSampleAnalysisTypeChange"> {
+function panelHandlers({ store, documents, selection, viewer, runs, meshes, playback, exports, projects }: Workspace): Omit<PanelHandlers, "registerBeforeNext" | "onSampleModelChange" | "onSampleAnalysisTypeChange"> {
   return {
     onStepSelect: selection.goToStep,
     onEntryClosed: selection.closeEntry,
@@ -138,6 +139,14 @@ function panelHandlers({ documents, selection, viewer, runs, meshes, playback, e
     onConnectionPairChange: selection.setConnectionPair,
     onConnectTouchingFaces: documents.connectTouchingFaces,
     onMeshSizingChange: documents.setMeshSizing,
+    onQualityRemedy: (remedy) => {
+      if (remedy === "convergence_check") return selection.goToStep("mesh");
+      const study = studyOf(store.getState());
+      const finer = study && finerMeshSizing(study.meshSettings);
+      if (!finer) return selection.goToStep("mesh");
+      documents.setMeshSizing(finer);
+      void runs.start();
+    },
     onMeshLocalSizingChange: documents.setMeshLocalSizing,
     onUpdateSolverSettings: documents.updateSolverSettings,
     onChangeStudyType: documents.createStudyFromActive,

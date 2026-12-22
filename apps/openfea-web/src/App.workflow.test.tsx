@@ -10,7 +10,7 @@ import type { CadViewer } from "./components/CadViewer";
 import { loadLocalRunResults, saveLocalRunResults } from "./lib/localResultsStore";
 import { buildLocalProjectFile, type LocalResultBundle } from "./projectFile";
 import { defaultWorkspaceServices } from "./state/services";
-import { fakeSolver, sampleProject, staticResults, withGeneratedMesh } from "./state/testSupport";
+import { computedResults, fakeSolver, sampleProject, staticResults, withGeneratedMesh } from "./state/testSupport";
 
 // The first test also loads the whole workspace, which takes seconds on a busy machine.
 configure({ asyncUtilTimeout: 15_000 });
@@ -80,9 +80,9 @@ async function startRun() {
   await waitFor(() => expect(solver.isListening()).toBe(true));
 }
 
-async function finishRun(maxStress = 3) {
+async function finishRun(maxStress = 3, results = staticResults) {
   const runId = `run-local-${solver.calls.length}`;
-  await saveLocalRunResults(runId, staticResults(runId, maxStress));
+  await saveLocalRunResults(runId, results(runId, maxStress));
   await act(async () => { await solver.emit({ type: "complete", message: "Simulation complete.", elapsedMs: 900 }); });
   await waitFor(() => expect(openItem()).toBe("Results"));
 }
@@ -217,6 +217,29 @@ describe("running", () => {
     await solveSample();
     expect(viewerProps()).toMatchObject({ viewMode: "results", resultsEligible: true, resultsStale: false });
     expect(viewerProps().surfaceMesh?.id).toBe("surface");
+  });
+});
+
+describe("the first thing to do about a result", () => {
+  const coarsely = (runId: string): LocalResultBundle => {
+    const bundle = computedResults(runId);
+    const mesh = { elementType: "Tet10", elements: 900, nodes: 2_000, flaggedElements: 0 };
+    return { ...bundle, summary: { ...bundle.summary, solveRecord: { mesh, equations: {}, stress: { elementPeak: 3, nodalAverageAtPeak: 2, peakSite: "elsewhere" } } } as unknown as LocalResultBundle["summary"] };
+  };
+
+  test("is one button: a finer mesh, solved again", async () => {
+    await openSample();
+    await startRun();
+    await finishRun(3, coarsely);
+    fireEvent.click(screen.getByRole("button", { name: "Run again with the fine mesh" }));
+    await waitFor(() => expect(solver.calls).toHaveLength(2));
+    expect(solver.calls[1]!.study.meshSettings.preset).toBe("fine");
+    await finishRun(3, coarsely);
+    expect(screen.getByRole("button", { name: "Run again with the ultra mesh" })).toBeTruthy();
+    // For results that no longer belong to the study, the run button is the thing to press.
+    removeLoad();
+    goTo("Results");
+    expect(screen.queryByRole("button", { name: /Run again with/ })).toBeNull();
   });
 });
 

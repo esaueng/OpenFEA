@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import { assessResultFailure } from "@openfea/schema";
 import type { MeshConvergenceRecord, MeshConvergenceRung, ModalResultSummary, ResultProvenance, SolveRecord, StructuralResultSummary, Study, ThermalResultSummary } from "@openfea/schema";
 import { convergenceSetupFingerprint } from "./meshConvergence";
-import { assessResultQuality, conditionalAssessment, lowEffectiveMassDirections, type QualityLine, type ResultQuality } from "./resultQuality";
+import { assessResultQuality, conditionalAssessment, lowEffectiveMassDirections, type QualityLine, type ResultQuality, openCheckNames } from "./resultQuality";
 
 const provenance: ResultProvenance = { kind: "opencae_core_fea", solver: "opencae-core-sparse-tet", meshSource: "actual_volume_mesh", resultSource: "computed", units: "mm-N-s-MPa" };
 
@@ -105,6 +105,18 @@ describe("result quality", () => {
     expect(line(quality, "stress_jump")).toMatchObject({ status: "concern", value: "30%" });
     expect(line(quality, "energy_error")).toMatchObject({ status: "check", value: "8.0%" });
     expect(line(quality, "peak_location").value).toBe("Away from sharp corners");
+    expect(quality.lines.filter((entry) => entry.remedy === "finer_mesh").map((entry) => entry.id)).toEqual(["mesh", "stress_jump", "energy_error"]);
+  });
+
+  test("does not ask for a finer mesh where refining cannot settle the peak", () => {
+    for (const peakSite of ["support_edge", "inside_corner"] as const) {
+      const quality = assess(structural({}, { ...solveRecord, stress: { elementPeak: 40, nodalAverageAtPeak: 28, peakSite } }), [settled]);
+      expect(line(quality, "stress_jump")).toMatchObject({ status: "check", detail: expect.stringContaining("A finer mesh does not settle that here") });
+      expect(line(quality, "stress_jump").remedy).toBeUndefined();
+      // The place is the concern, so that is what the headline names.
+      expect(line(quality, "peak_location").status).toBe("concern");
+      expect(openCheckNames(quality)).toBe("peak stress location");
+    }
   });
 
   test("names a peak that has no finite value, in the project's units", () => {

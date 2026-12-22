@@ -29,6 +29,7 @@ export function ThermalResultsPanelContent({
   onExportResultHtml,
   onExportResultData,
   onSaveProject,
+  onQualityRemedy,
   reportBusy = false,
   pngExportBusy = false,
   htmlExportBusy = false,
@@ -51,7 +52,7 @@ export function ThermalResultsPanelContent({
         { label: "Max temperature", value: formatResultMetric(resultSummary.maxTemperature, resultSummary.temperatureUnits) },
         { label: "Peak heat flux", value: formatResultMetric(resultSummary.maxHeatFlux, resultSummary.heatFluxUnits) }
       ]} />
-      <ResultQualityCard quality={quality} />
+      <ResultQualityCard quality={quality} study={study} unitSystem={project.unitSystem} onRemedy={resultsOutdated ? undefined : onQualityRemedy} />
       </ResultAnswer>
       {/* Answer first, then what to colour the model by (plan 035, increment 4). */}
       <SectionTitle>Show on model</SectionTitle>

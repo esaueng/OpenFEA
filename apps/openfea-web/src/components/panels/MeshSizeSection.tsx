@@ -2,12 +2,11 @@
 import { useMemo, useState } from "react";
 import type { DisplayModel, Study } from "@openfea/schema";
 import { meshPlanForStudy, type MeshPlan } from "../../meshPlan";
-import type { MeshSizing } from "../../state/meshCommands";
+import { MESH_PRESETS, type MeshSizing } from "../../state/meshCommands";
 import { formatLength, type UnitSystem } from "../../unitDisplay";
 import { EffectLine } from "./BoundaryFields";
 import { capitalize, HelpLabel, meshPresetDescription } from "./PanelChrome";
 import { quantityText, QuantityField } from "./QuantityField";
-import { MESH_PRESETS } from "./RightPanelProps";
 import { useStepMeshPlan, type StepMeshPlanState } from "./useStepMeshPlan";
 
 type TypedSize = { mm: number; empty: boolean };

@@ -20,6 +20,7 @@ import { type ResolvedResultProbe } from "../../resultSelection";
 import { type SampleAnalysisType, type SampleModelId } from "../../lib/api";
 import type { WasmMeshPhaseProgress } from "../../lib/wasmMeshing";
 import { type ConvergenceProbe } from "../../meshConvergence";
+import type { QualityRemedy } from "../../resultQuality";
 import type { MeshSizing } from "../../state/meshCommands";
 import type { NamedSelectionManagerActions } from "./NamedSelectionsDialog";
 import type { NaturalFrequencies } from "../../state/naturalFrequencies";
@@ -173,6 +174,8 @@ export interface RightPanelProps {
   onGenerateMesh: (preset: MeshQuality) => void;
   /** Sets the preset or a typed element size of the study (a mesh made at another size is discarded). */
   onMeshSizingChange?: (sizing: MeshSizing) => void;
+  /** Does what an open line of the result-quality card asks for. */
+  onQualityRemedy?: (remedy: QualityRemedy) => void;
   onConnectionsChange?: (connections: MeshConnection[]) => void;
   onConnectTouchingFaces?: (type: ConnectionType) => void;
   connectionPair?: ConnectionPair;
@@ -220,7 +223,6 @@ export interface RightPanelProps {
 export const EMPTY_PARAMETERS: Record<string, unknown> = {};
 export const noopDraftPayloadPreviewChange = () => undefined;
 export type { SolverSettingsPatch };
-export const MESH_PRESETS: MeshQuality[] = ["coarse", "medium", "fine", "ultra"];
 
 export function stressComponentLabel(component: StressComponent): string {
   if (component === "principal_max") return "σ₁";

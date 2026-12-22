@@ -87,3 +87,7 @@
   grid-column: 2 / -1;
   display: grid;
 }
+
+.result-quality > button {
+  margin-top: var(--sp-2);
+}

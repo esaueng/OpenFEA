@@ -298,12 +298,15 @@ was in balance. The panel says how much of the load that is.
 ### How far to trust them
 
 **Result quality** under the headline gives a measured value, a verdict and what
-to do about it for element type and count, badly shaped elements, balance of
+to do about it, for element type and count, badly shaped elements, balance of
 forces or heat, the solver's residual, how much neighbouring elements disagree
 at the stress peak, mesh convergence, and whether the peak sits at a support
 edge or a sharp inside corner, where the theory has no finite stress. Dynamic
 runs add time steps per period; modal runs add the share of the mass the modes
 cover. The safety-factor statement is withdrawn while one of these is a concern.
+When a finer mesh would help, a button under the list makes one and solves
+again. It does not help a peak at a support edge or a sharp inside corner: model
+the real fillet, or judge the part by the stress a few elements away.
 
 **Compare the solver with known answers** in the Project menu lists published
 and closed-form cases. **Run live** solves one of them on your computer and shows

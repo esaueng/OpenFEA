@@ -106,6 +106,7 @@ export function ResultsPanelContent({
   onExportResultHtml,
   onExportResultData,
   onSaveProject,
+  onQualityRemedy,
   reportBusy = false,
   reportError,
   reportDisabled = false,
@@ -205,7 +206,7 @@ export function ResultsPanelContent({
         { label: headlineLabels.safetyFactor, value: formatResultNumber(resultSummary.safetyFactor) },
         { label: headlineLabels.reactionForce, value: formatResultMetric(resultSummary.reactionForce, resultSummary.reactionForceUnits) }
       ]} />
-      <ResultQualityCard quality={quality} />
+      <ResultQualityCard quality={quality} study={study} unitSystem={project.unitSystem} onRemedy={resultsOutdated ? undefined : onQualityRemedy} />
       </ResultAnswer>
       {/* Where the numbers came from, one line under them. The full run details fold away
           below; preview, estimate and legacy results keep their warnings in view. */}
