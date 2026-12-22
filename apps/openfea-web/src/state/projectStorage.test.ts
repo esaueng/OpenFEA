@@ -548,6 +548,24 @@ describe("the project of an earlier version", () => {
       expect((await open().open(copy.id))!.bundles[study.id]).toMatchObject(oldResults);
     });
 
+    test("the old place keeps what a journal shows that becomes a copy at that moment", async () => {
+      const { first, second, firstTab, secondTab, edited, rerun, library, storage, open } = await twoTabs();
+      second.writeJournal(secondTab.slot, edited("Second tab"));
+      second.showOpen(null);
+      // Another tab restores the journal while this one looks for what still shows the results.
+      const list = library.list.bind(library);
+      vi.spyOn(library, "list").mockImplementationOnce(async () => {
+        const before = await list();
+        await open().open(firstTab.slot.id);
+        return before;
+      });
+      await first.save(firstTab.slot, rerun, false);
+      expect(storage.getItem(projectJournalKey(firstTab.slot.id))).toBeNull();
+      expect(storage.getItem(AUTOSAVE_STORAGE_KEY)).toBe(autosave);
+      const copy = (await library.list()).find((entry) => entry.name === "Second tab")!;
+      expect((await open().open(copy.id))!.bundles[study.id]).toMatchObject(oldResults);
+    });
+
     test("the old place goes once nothing shows the results any more", async () => {
       const { first, second, firstTab, rerun, storage } = await twoTabs();
       second.showOpen(null);

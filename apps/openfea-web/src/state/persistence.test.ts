@@ -4,7 +4,8 @@ import { createDocumentActions } from "./documentActions";
 import { createPersistence } from "./persistence";
 import type { ProjectRecord } from "./projectRecord";
 import type { ProjectSlot } from "./projectStorage";
-import { runtimeFor, sampleWorkspace } from "./testSupport";
+import { resultSessionReducer } from "./resultSession";
+import { runtimeFor, sampleWorkspace, staticResults } from "./testSupport";
 import { patchSlice } from "./workspaceState";
 
 beforeEach(() => {
@@ -92,6 +93,33 @@ describe("autosave", () => {
     store.update((state) => patchSlice(state, "navigation", { activeStep: "loads" }));
     await vi.advanceTimersByTimeAsync(900);
     expect((storage.save.mock.lastCall as unknown[] | undefined)?.[3]).toBe(true);
+  });
+
+  test("results that waited long for a project that could not be saved are stored again with it", async () => {
+    // The browser removes them after a day, and the project was then saved with results that are gone.
+    const { store, documents, storage } = await workspace();
+    const hour = 60 * 60 * 1000;
+    const session = { runId: "run-1", storedAs: "file-1", elapsedMs: null, inputsSignature: null, outdatedBy: null };
+    const edit = async (name: string) => {
+      documents.renameProject(name);
+      await vi.advanceTimersByTimeAsync(900);
+    };
+    storage.save.mockRejectedValue(new Error("Browser storage is full."));
+    store.update((state) => {
+      const referenced = resultSessionReducer(state.results, { type: "referenced", studyId: "study-1", session, currentSignature: "x" });
+      return { ...state, results: resultSessionReducer(referenced, { type: "loaded", studyId: "study-1", runId: "run-1", bundle: staticResults("run-1") }) };
+    });
+    await vi.advanceTimersByTimeAsync(900);
+    await edit("Soon after");
+    expect(storage.saveResults).toHaveBeenCalledTimes(1);
+    vi.setSystemTime(Date.now() + 25 * hour);
+    storage.save.mockResolvedValue("saved");
+    await edit("A day later");
+    expect(storage.saveResults).toHaveBeenCalledTimes(2);
+    // The library lists them now, so they stay.
+    vi.setSystemTime(Date.now() + 25 * hour);
+    await edit("Another day later");
+    expect(storage.saveResults).toHaveBeenCalledTimes(2);
   });
 
   test("an edit whose save was still running when the page closed is in the journal", async () => {

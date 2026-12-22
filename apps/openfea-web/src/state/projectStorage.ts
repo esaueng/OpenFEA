@@ -302,13 +302,12 @@ export function createProjectStorage({
     const written = registry.join(stored.setup, stored.parts) as ProjectRecord | null;
     if (!written || !sameContent(written.project, record.project) || !sameContent(written.displayModel, record.displayModel)) return;
     // Another project moved from there may show results that this one does not
-    // show any more. In this order: a tab counts as open until the library
-    // lists the copy it makes, or its journal is written.
+    // show any more. In this order: a tab counts as open until it has written
+    // its journal, and a journal stays until the library lists the copy made of it.
     const isOpenElsewhere = await tabs.isOpenElsewhere();
-    const entries = await library.list();
-    const journalled = [legacy.id, ...entries.map((entry) => entry.id)].flatMap(readJournals)
+    const journalled = [legacy.id, ...(await library.list()).map((entry) => entry.id)].flatMap(readJournals)
       .flatMap(({ setup }) => Object.values((setup as Partial<ProjectRecord> | null)?.results ?? {}).map((ref) => ref.storedAs));
-    const shown = new Set([...entries.flatMap((entry) => entry.resultKeys), ...journalled]);
+    const shown = new Set([...journalled, ...(await library.list()).flatMap((entry) => entry.resultKeys)]);
     for (const key of legacy.resultKeys) {
       if ((isOpenElsewhere || shown.has(key)) && !(await results.load(key))) return;
     }

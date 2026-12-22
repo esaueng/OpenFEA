@@ -20,7 +20,7 @@ const VARIANT_STORE_NAME = "variants";
 /** Runs kept although no saved project shows them (consistent with RUN_BOOKKEEPING_LIMIT). */
 const MAX_UNREFERENCED_RESULTS = 4;
 /** How long results wait for the project they were stored for. Saving it takes seconds, unless the browser refuses. */
-const UNLISTED_RESULTS_KEPT_MS = 24 * 60 * 60 * 1000;
+export const UNLISTED_RESULTS_KEPT_MS = 24 * 60 * 60 * 1000;
 
 type StoredLocalRunResults = {
   runId: string;

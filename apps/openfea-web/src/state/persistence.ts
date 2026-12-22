@@ -1,6 +1,7 @@
 import { writeWorkspacePointer } from "../autosaveStorage";
-import { resultBundleForSession } from "./resultSession";
+import { UNLISTED_RESULTS_KEPT_MS } from "../lib/localResultsStore";
 import type { ProjectShelf } from "../lib/projectShelf";
+import { resultBundleForSession } from "./resultSession";
 import { studyById, withProjectName } from "./projectDocument";
 import { projectRecordOf } from "./projectRecord";
 import type { OpenedProject, ProjectSlot, ProjectStorage } from "./projectStorage";
@@ -22,8 +23,11 @@ interface OpenSlot {
   stored: ProjectContent | null;
   /** What a file on the user's disk holds in full; null when there is none. */
   inFile: ProjectContent | null;
-  storedResults: Set<string>;
+  /** When results were stored, by their key; `LISTED` once the library lists them. */
+  storedResults: Map<string, number>;
 }
+
+const LISTED = Infinity;
 
 type ProjectContent = ReturnType<typeof projectContent>;
 
@@ -90,6 +94,7 @@ export function createPersistence(runtime: WorkspaceRuntime, storage: ProjectSto
       const outcome = await storage.save(target.slot, record, isUntouched(target, state), changed);
       if (typeof outcome === "object") continueWithCopy(target, record.project.name, outcome.copy);
       target.stored = projectContent(state);
+      if (outcome !== "outdated") for (const key of target.storedResults.keys()) target.storedResults.set(key, LISTED);
       if (resultsFailure) throw resultsFailure.error;
       if (store.getState().storage.saveFailed) store.update((current) => patchSlice(current, "storage", { saveFailed: false }));
     } catch (error) {
@@ -119,11 +124,13 @@ export function createPersistence(runtime: WorkspaceRuntime, storage: ProjectSto
     for (const session of Object.values(state.results)) {
       const { storedAs, data } = session;
       if (!storedAs || !data) continue;
-      if (target.storedResults.has(storedAs)) continue;
+      // The browser does not keep them for good while the project cannot be saved.
+      const storedTime = target.storedResults.get(storedAs);
+      if (storedTime !== undefined && storedTime > Date.now() - UNLISTED_RESULTS_KEPT_MS / 2) continue;
       const bundle = resultBundleForSession(session);
       if (!bundle) continue;
       await storage.saveResults(storedAs, bundle);
-      target.storedResults.add(storedAs);
+      target.storedResults.set(storedAs, Date.now());
     }
   }
 
@@ -146,10 +153,10 @@ export function createPersistence(runtime: WorkspaceRuntime, storage: ProjectSto
 
     /** Continues saving a project that was just read from storage. */
     adopt(project: OpenedProject): void {
-      open = { slot: project.slot, untouchedProject: project.untouched ? project.record.project : null, stored: project.unsaved ? null : projectContent(store.getState()), inFile: null, storedResults: new Set() };
+      open = { slot: project.slot, untouchedProject: project.untouched ? project.record.project : null, stored: project.unsaved ? null : projectContent(store.getState()), inFile: null, storedResults: new Map() };
       // Results read back from storage need no second copy; those that arrived in memory do.
       for (const [studyId, ref] of Object.entries(project.record.results)) {
-        if (ref.storedAs && !project.bundles[studyId]) open.storedResults.add(ref.storedAs);
+        if (ref.storedAs && !project.bundles[studyId]) open.storedResults.set(ref.storedAs, LISTED);
       }
       unsaved = false;
       if (project.unsaved) scheduleSave();
@@ -209,7 +216,7 @@ export function createPersistence(runtime: WorkspaceRuntime, storage: ProjectSto
 
     /** The document now holds a project the library does not know. */
     enterNewProject({ untouched }: { untouched: boolean }): string {
-      open = { slot: storage.newSlot(), untouchedProject: untouched ? store.getState().document.project : null, stored: null, inFile: null, storedResults: new Set() };
+      open = { slot: storage.newSlot(), untouchedProject: untouched ? store.getState().document.project : null, stored: null, inFile: null, storedResults: new Map() };
       unsaved = false;
       scheduleSave();
       writePointer();
