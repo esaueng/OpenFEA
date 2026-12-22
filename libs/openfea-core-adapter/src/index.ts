@@ -36,6 +36,7 @@ import {
   resolveMaterial
 } from "@openfea/materials";
 import {
+  SIGNIFICANT_RELATIVE_RESIDUAL,
   type Constraint,
   type CustomMaterial,
   type Diagnostic,
@@ -424,7 +425,7 @@ export function trySolveOpenFeaCoreStudy({ study, runId, displayModel, customMat
   displayModel?: DisplayModel;
   customMaterials?: readonly CustomMaterial[];
   hooks?: SolverHooks;
-  onVariantComplete?: (variant: RunVariantResult, surfaceMesh?: unknown) => void;
+  onVariantComplete?: (variant: RunVariantResult, surfaceMesh?: unknown, diagnostics?: unknown[]) => void;
 }): OpenFeaCoreSolveOutcome {
   const eligibility = openFeaCoreEligibility(study, displayModel, undefined, customMaterials);
   if (!eligibility.ok) return eligibility;
@@ -571,7 +572,7 @@ export function trySolveOpenFeaCoreStudy({ study, runId, displayModel, customMat
             runId
           });
           if (!firstCompleted) firstCompleted = variant;
-          onVariantComplete?.(variant, entry.result.surfaceMesh);
+          onVariantComplete?.(variant, entry.result.surfaceMesh, entry.result.diagnostics);
         }
       });
       if (!solved.ok) {
@@ -659,7 +660,7 @@ export async function trySolveOpenFeaCoreStudyAutomatic(args: {
   displayModel?: DisplayModel;
   customMaterials?: readonly CustomMaterial[];
   hooks?: SolverHooks;
-  onVariantComplete?: (variant: RunVariantResult, surfaceMesh?: unknown) => void;
+  onVariantComplete?: (variant: RunVariantResult, surfaceMesh?: unknown, diagnostics?: unknown[]) => void;
 }): Promise<OpenFeaCoreSolveOutcome> {
   const { study, runId, displayModel, customMaterials = [], hooks, onVariantComplete } = args;
   if (study.type !== "static_stress") return trySolveOpenFeaCoreStudy(args);
@@ -705,7 +706,7 @@ export async function trySolveOpenFeaCoreStudyAutomatic(args: {
       firstCore ??= solved.result;
       const variant = runVariantFromCoreResult({ id: `case:${loadCase.id}`, name: loadCase.name, kind: "case", caseId: loadCase.id, result: solved.result, runId });
       variants.push(variant);
-      onVariantComplete?.(variant, solved.result.surfaceMesh);
+      onVariantComplete?.(variant, solved.result.surfaceMesh, solved.result.diagnostics);
     }
     const active = variants[0];
     if (!active || !firstCore) return { ok: false, code: "missing-load-cases", reason: "WebGPU solve returned no completed load case." };
@@ -1419,10 +1420,18 @@ function coreStepIndexForLoadCase(model: OpenFEAModelJson, caseId: string): numb
   return index;
 }
 
-function convergenceWarningSummary(entries: readonly unknown[]): { diagnostics?: Diagnostic[] } {
+/**
+ * Lifts a solver's partial-convergence warning into the result summary, but only
+ * when the residual can matter: a solve that stopped at 1.2e-10 against a 1e-10
+ * target is converged for every engineering purpose. The measured value always
+ * stays in the solver diagnostics.
+ */
+export function convergenceWarningSummary(entries: readonly unknown[]): { diagnostics?: Diagnostic[] } {
   const warnings = new Set<string>();
   for (const entry of entries) {
     if (entry && typeof entry === "object" && "partialConvergenceWarning" in entry && typeof entry.partialConvergenceWarning === "string") {
+      const residual = "trueRelativeResidual" in entry ? entry.trueRelativeResidual : undefined;
+      if (typeof residual === "number" && residual <= SIGNIFICANT_RELATIVE_RESIDUAL) continue;
       warnings.add(entry.partialConvergenceWarning);
     }
   }

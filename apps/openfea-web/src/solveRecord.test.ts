@@ -1,0 +1,80 @@
+import { describe, expect, test } from "vitest";
+import { ResultSummarySchema, isStructuralResultSummary, type Study } from "@openfea/schema";
+import { createLocalSampleProject } from "./localProjectFactory";
+import { createSolveRecorder } from "./solveRecord";
+import { trySolveOpenFeaCoreStudy } from "./workers/openfeaCoreSolve";
+import type { LocalSolveResult } from "./workers/performanceProtocol";
+
+const timing = { solvedAt: "2026-07-14T12:00:00.000Z", solveMs: 1234 };
+
+async function solvedSample(analysisType: Parameters<typeof createLocalSampleProject>[1], patch: (study: Study) => Study = (study) => study) {
+  const { project, displayModel } = await createLocalSampleProject("cantilever", analysisType);
+  const study = patch({ ...project.studies[0]!, meshSettings: { preset: "coarse", status: "complete", meshRef: "mesh" } } as Study);
+  const outcome = trySolveOpenFeaCoreStudy({ study, runId: "run", displayModel });
+  if (!outcome.ok) throw new Error(outcome.reason);
+  const result = outcome.result as unknown as LocalSolveResult;
+  return { result: createSolveRecorder({ study, displayModel }).result(result, timing), bare: result };
+}
+
+describe("solve record", () => {
+  test("a static solve records its own mesh, equation and peak-stress facts", async () => {
+    const { result, bare } = await solvedSample("static_stress");
+    const { summary } = result;
+    if (!isStructuralResultSummary(summary)) throw new Error("Expected a structural summary.");
+    const record = summary.solveRecord!;
+    expect(record).toMatchObject({ version: 1, ...timing });
+    // The 15 x 2 x 2 structured grid the solver used, not a preset estimate.
+    expect(record.mesh).toMatchObject({ elementType: "Tet10", nodes: 775, elements: 360, totalDofs: 2325, freeDofs: 2250, preset: "coarse", flaggedElements: 0 });
+    expect(record.equations.residual).toBeLessThan(1e-6);
+    expect(record.equations.equilibriumError).toBeLessThan(1e-6);
+    // The clamped root is singular: the peak sits in the first 12 mm row of elements.
+    expect(record.stress).toMatchObject({ elementPeak: summary.maxStress, peakSite: "support_edge" });
+    expect(record.stress!.distanceToSupportMm!).toBeLessThanOrEqual(12 + 1e-9);
+    expect(record.stress!.peakPointMm![0]).toBeCloseTo(record.stress!.distanceToSupportMm!, 9);
+    expect(record.stress!.nodalAverageAtPeak!).toBeLessThan(record.stress!.elementPeak);
+    expect(result.variants?.every((variant) => variant.summary.solveRecord)).toBe(true);
+    expect(ResultSummarySchema.parse(summary).solveRecord).toEqual(record);
+    expect(bare.summary.solveRecord).toBeUndefined();
+  });
+
+  test("a modal solve records the order it was solved with and its worst mode residual", { timeout: 60000 }, async () => {
+    const { result } = await solvedSample("modal_analysis");
+    const projected = result.summary.diagnostics?.some((diagnostic) => diagnostic.meshProjection);
+    const record = result.summary.solveRecord!;
+    expect(record.mesh.elementType).toBe(projected ? "Tet4" : "Tet10");
+    expect(record.mesh.totalDofs).toBe(record.mesh.nodes * 3);
+    expect(record.equations.residual).toBeGreaterThan(0);
+    expect(record.stress).toBeUndefined();
+  });
+
+  test("a thermal solve has one unknown per node and an energy balance, not a force balance", { timeout: 60000 }, async () => {
+    const { result } = await solvedSample("steady_state_thermal");
+    const record = result.summary.solveRecord!;
+    expect(record.mesh.totalDofs).toBe(record.mesh.nodes);
+    expect(record.mesh.freeDofs).toBeLessThan(record.mesh.totalDofs);
+    expect(record.equations.equilibriumError).toBe((result.summary as { energyBalanceRelativeError: number }).energyBalanceRelativeError);
+  });
+
+  test("a dynamic solve keeps the first frequency its damping was set from", { timeout: 60000 }, async () => {
+    const { result } = await solvedSample("dynamic_structural", (study) => ({
+      ...study,
+      solverSettings: { ...study.solverSettings, endTime: 0.02 }
+    } as Study));
+    const record = result.summary.solveRecord!;
+    // Euler-Bernoulli first bending mode of the 180 x 24 x 24 mm aluminium bar.
+    const analytic = (1.8751 ** 2 / (2 * Math.PI)) * Math.sqrt((68.9e9 * 0.024 ** 4 / 12) / (2700 * 0.024 ** 2 * 0.18 ** 4));
+    expect(record.fundamentalFrequencyHz).toBeGreaterThan(analytic * 0.8);
+    expect(record.fundamentalFrequencyHz).toBeLessThan(analytic * 1.25);
+    expect(record.equations.residual).toBeLessThan(1e-6);
+    expect(record.stress?.peakSite).toBe("support_edge");
+  });
+
+  test("an unreadable record is dropped instead of losing the saved result", async () => {
+    const { result } = await solvedSample("static_stress");
+    const parsed = ResultSummarySchema.parse({ ...result.summary, solveRecord: { version: 99 } });
+    expect(parsed.solveRecord).toBeUndefined();
+    expect(isStructuralResultSummary(parsed)).toBe(true);
+    const { solveRecord: _omitted, ...before } = result.summary;
+    expect(ResultSummarySchema.parse(before).solveRecord).toBeUndefined();
+  });
+});

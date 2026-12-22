@@ -7,6 +7,7 @@ import {
   autoSolverBackend,
   bracketMeshSizeMmForPreset,
   buildOpenFeaCoreModelForStudy,
+  convergenceWarningSummary,
   geometrySourceForStudy,
   displayComponentToSolverFrame,
   displayDirectionToSolverFrame,
@@ -598,7 +599,16 @@ describe("per-model solver backend resolution", () => {
     } as Study["meshSettings"];
   }
 
-  test("preserves a slender static solve's convergence warning in saved variant summaries", () => {
+  test("warns about partial convergence only when the residual is large enough to matter", () => {
+    const entry = (trueRelativeResidual?: number) => ({ partialConvergenceWarning: "partially converged", ...(trueRelativeResidual === undefined ? {} : { trueRelativeResidual }) });
+    expect(convergenceWarningSummary([entry(1.17e-10)])).toEqual({});
+    expect(convergenceWarningSummary([entry(1e-6)])).toEqual({});
+    expect(convergenceWarningSummary([entry(1.17e-10), entry(3e-5)]).diagnostics).toEqual([expect.objectContaining({ id: "partial-convergence", severity: "warning" })]);
+    // An unmeasured residual is not assumed to be small.
+    expect(convergenceWarningSummary([entry()]).diagnostics).toHaveLength(1);
+  });
+
+  test("keeps a slender static solve's harmless residual in the diagnostics, not in a warning", () => {
     const displayModel = cantileverDisplayModel();
     const model = createStructuredCantileverModel({ length: 40, width: 1, height: 1, force: 100, xDivisions: 40, yDivisions: 1, zDivisions: 1 });
     for (const [surfaceIndex, sourceSelectionRef, sourceFaceId] of [
@@ -621,12 +631,11 @@ describe("per-model solver backend resolution", () => {
     expect(outcome.ok).toBe(true);
     if (!outcome.ok) return;
     expect(outcome.result.variants?.map((variant) => variant.kind)).toEqual(["case", "combination", "envelope"]);
+    const residuals = (outcome.result.diagnostics as Array<{ relativeResidual?: number }>).flatMap((entry) => entry.relativeResidual ?? []);
+    expect(residuals.length).toBeGreaterThan(0);
+    expect(Math.max(...residuals)).toBeLessThan(1e-6);
     for (const variant of outcome.result.variants ?? []) {
-      expect(ResultSummarySchema.parse(variant.summary).diagnostics).toContainEqual(expect.objectContaining({
-        id: "partial-convergence",
-        source: "solver",
-        message: expect.stringContaining("recomputed true relative residual")
-      }));
+      expect(ResultSummarySchema.parse(variant.summary).diagnostics).toEqual([]);
     }
   });
 
