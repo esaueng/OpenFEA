@@ -275,6 +275,16 @@ export function createProjectActions(runtime: WorkspaceRuntime, services: Projec
     pendingReplacement?.proceed();
   }
 
+  /** Back to the open project. Another one that is still being read does not replace it; a model that is read for it does. */
+  function returnToWorkspace(): void {
+    const { active, repairing } = store.getState().imports;
+    if (!active && !repairing) {
+      current?.abort();
+      current = null;
+    }
+    store.update((state) => patchSlice(state, "navigation", { homeRequested: false }));
+  }
+
   return {
     showStored,
 
@@ -289,10 +299,7 @@ export function createProjectActions(runtime: WorkspaceRuntime, services: Projec
     openFile: (file: File): Promise<void> => leaveFor(`Opening ${file.name}`, () => openFileNow(file)),
 
     async openStored(id: string): Promise<void> {
-      if (id === persistence.openProjectId() && store.getState().document.project) {
-        store.update((state) => patchSlice(state, "navigation", { homeRequested: false }));
-        return;
-      }
+      if (id === persistence.openProjectId() && store.getState().document.project) return returnToWorkspace();
       await leaveFor("Opening another project", () => openStoredNow(id));
     },
 
@@ -362,9 +369,7 @@ export function createProjectActions(runtime: WorkspaceRuntime, services: Projec
       store.update((state) => ({ ...patchSlice(patchSlice(state, "navigation", { homeRequested: true }), "notices", { startError: null }), popover: null }));
     },
 
-    returnToWorkspace(): void {
-      store.update((state) => patchSlice(state, "navigation", { homeRequested: false }));
-    }
+    returnToWorkspace
   };
 }
 

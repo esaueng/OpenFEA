@@ -310,6 +310,16 @@ describe("opening a project under Recent that takes long to read", () => {
     expect(project(workspace).name).toBe(name);
   });
 
+  test("does not replace the open one when that is chosen after it", async () => {
+    // Its row under Recent only closed the start screen, and the other project then took its place.
+    const { workspace, finish } = await readingLater();
+    const { name } = project(workspace);
+    await workspace.projects.openStored(workspace.persistence.openProjectId()!);
+    await finish();
+    expect(project(workspace).name).toBe(name);
+    expect(workspace.store.getState().notices.startError).toBeNull();
+  });
+
   test("does not take over while the open one is edited, and that is said", async () => {
     const { workspace, finish } = await readingLater();
     workspace.documents.renameProject("Edited");
@@ -625,6 +635,14 @@ describe("a confirmed import", () => {
     return { workspace, solver, ...answers[0]! };
   }
   const importError = (workspace: Workspace) => workspace.store.getState().notices.importError;
+
+  test("arrives although the start screen was shown meanwhile", async () => {
+    const { workspace, load } = await importing();
+    workspace.projects.showStart();
+    await workspace.projects.openStored(workspace.persistence.openProjectId()!);
+    load();
+    await vi.waitFor(() => expect(project(workspace).name).toBe("Replaced"));
+  });
 
   test("stops the run of the project it replaces", async () => {
     const { workspace, solver, load } = await importing((opened) => opened.runs.start());
