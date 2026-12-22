@@ -1384,6 +1384,10 @@ function localStepsForStudy(
   if (study.type === "steady_state_thermal") {
     return [{ name: "thermalStep", type: "steadyStateThermal", boundaryConditions, loads: [...coreLoadNameByStudyLoadId.values()] }];
   }
+  if (study.type === "linear_buckling" || study.type === "harmonic_response") {
+    // The static solution of all loads together: the preload to scale, or the amplitude to swing.
+    return [{ name: "loadStep", type: "staticLinear", boundaryConditions, loads: [...coreLoadNameByStudyLoadId.values()] }];
+  }
   if (study.type !== "dynamic_structural") {
     return structuralLoadCases(study).map((loadCase) => ({
       name: `loadCase:${loadCase.id}`,

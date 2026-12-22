@@ -1,5 +1,5 @@
-import { SIGNIFICANT_RELATIVE_RESIDUAL, classifyResultProvenance, isModalResultSummary, isStructuralResultSummary, isThermalResultSummary } from "@openfea/schema";
-import type { FailureAssessment, MeshConvergenceRecord, ModalMassParticipation, ResultSummary, RunVariantRef, SolveRecord, StructuralResultSummary, Study } from "@openfea/schema";
+import { SIGNIFICANT_RELATIVE_RESIDUAL, classifyResultProvenance, isBucklingResultSummary, isModalResultSummary, isModeShapeResultSummary, isStructuralResultSummary, isThermalResultSummary } from "@openfea/schema";
+import type { FailureAssessment, FrequencyResponseSummary, MeshConvergenceRecord, ModalMassParticipation, NonlinearSummary, ResultSummary, RunVariantRef, SolveRecord, StructuralResultSummary, Study } from "@openfea/schema";
 import { convergenceRecordForStudy } from "./meshConvergence";
 import { CONVERGED_WITHIN, analyzeConvergence, convergenceHeadline, formatPercent } from "./meshConvergenceAnalysis";
 import { MODAL_DIRECTIONS, cumulativeParticipation } from "./modalMassParticipation";
@@ -9,7 +9,7 @@ import { formatResultMetric, formatResultNumber, lengthForUnits, type UnitSystem
 export type QualityStatus = "pass" | "check" | "concern";
 
 export interface QualityLine {
-  id: "source" | "record" | "mesh" | "shape" | "equilibrium" | "residual" | "stress_jump" | "energy_error" | "convergence" | "peak_location" | "time_step" | "modes" | "effective_mass";
+  id: "source" | "record" | "mesh" | "shape" | "equilibrium" | "residual" | "stress_jump" | "energy_error" | "convergence" | "peak_location" | "time_step" | "modes" | "effective_mass" | "load_carried" | "contact" | "peak_in_sweep";
   label: string;
   value: string;
   status: QualityStatus;
@@ -61,7 +61,10 @@ export function assessResultQuality(input: ResultQualityInput): ResultQuality {
   const record = summary.solveRecord;
   return finish([
     ...(record ? recordLines(record, summary, input.study, input.unitSystem) : [missingRecordLine()]),
-    ...(isModalResultSummary(summary) ? modalLines(summary.requestedModeCount, summary.convergedModeCount, summary.massParticipation) : []),
+    ...(isModeShapeResultSummary(summary) ? [modesLine(summary.requestedModeCount, summary.convergedModeCount)] : []),
+    ...(isModalResultSummary(summary) && summary.massParticipation?.modes.length ? [effectiveMassLine(summary.massParticipation)] : []),
+    ...(isStructuralResultSummary(summary) && summary.nonlinear ? nonlinearLines(summary.nonlinear) : []),
+    ...(isStructuralResultSummary(summary) && summary.frequencyResponse ? [sweepLine(summary.frequencyResponse)] : []),
     convergenceLine(input)
   ]);
 }
@@ -86,7 +89,7 @@ function recordLines(record: SolveRecord, summary: ResultSummary, study: Study, 
   const lines: QualityLine[] = [meshLine(record.mesh, affected)];
   if (record.mesh.flaggedElements !== undefined) lines.push(shapeLine(record.mesh.flaggedElements, record.mesh.elements, affected));
   if (record.equations.equilibriumError !== undefined) lines.push(equilibriumLine(record.equations.equilibriumError, isThermalResultSummary(summary)));
-  if (record.equations.residual !== undefined) lines.push(residualLine(record.equations.residual, record.equations.residualKind, isModalResultSummary(summary)));
+  if (record.equations.residual !== undefined) lines.push(residualLine(record.equations.residual, record.equations.residualKind, isModeShapeResultSummary(summary)));
   if (isStructuralResultSummary(summary)) {
     if (summary.transient) {
       const profile = summary.provenance?.loadProfile ?? (study.type === "dynamic_structural" ? study.solverSettings.loadProfile : undefined);
@@ -109,6 +112,11 @@ function meshAffects(summary: ResultSummary): MeshAffects {
   if (isModalResultSummary(summary)) return {
     linearElements: "Linear elements are too stiff in bending, so frequencies read high on a coarse mesh.",
     quadraticElements: "Quadratic elements follow bending mode shapes well.",
+    quantity: "stiffness"
+  };
+  if (isBucklingResultSummary(summary)) return {
+    linearElements: "Linear elements are too stiff in bending, so buckling factors read high on a coarse mesh, which is unsafe.",
+    quadraticElements: "Quadratic elements follow the bending of a buckling part well.",
     quantity: "stiffness"
   };
   if (isThermalResultSummary(summary)) return {
@@ -266,16 +274,52 @@ function peakLocationLine(site: NonNullable<NonNullable<SolveRecord["stress"]>["
   }
 }
 
-function modalLines(requested: number, converged: number, participation: ModalMassParticipation | undefined): QualityLine[] {
-  const lines: QualityLine[] = [{
+function modesLine(requested: number, converged: number): QualityLine {
+  return {
     id: "modes",
     label: "Modes found",
     value: `${converged} of ${requested}`,
     status: converged >= requested ? "pass" : "concern",
     detail: converged >= requested ? "Every requested mode converged." : "Some requested modes did not converge and are missing. Request fewer modes or improve the mesh."
+  };
+}
+
+function nonlinearLines({ loadFraction, contacts }: NonlinearSummary): QualityLine[] {
+  const lines: QualityLine[] = [{
+    id: "load_carried",
+    label: "Load carried",
+    value: formatPercent(loadFraction),
+    status: loadFraction >= 1 ? "pass" : "concern",
+    detail: loadFraction >= 1
+      ? "The part reached balance under the full load."
+      : "The part could not be brought into balance under more load than this. Every result is at this share of the load, not at the full load."
   }];
-  if (participation?.modes.length) lines.push(effectiveMassLine(participation));
+  if (contacts?.length) {
+    const open = contacts.filter((contact) => contact.areaInContact === 0).length;
+    lines.push({
+      id: "contact",
+      label: "Surfaces in contact",
+      value: `${contacts.length - open} of ${contacts.length} pairs`,
+      status: open ? "check" : "pass",
+      detail: open
+        ? "A pair that never touches carries no load. Check that the faces are the ones that should meet, and the gap between them."
+        : "Every contact pair carries load."
+    });
+  }
   return lines;
+}
+
+/** Share of the swept range within which a peak counts as sitting on its edge. */
+const SWEEP_EDGE_SHARE = 0.01;
+
+/** A peak at the edge of the sweep means the true one may lie outside it. */
+function sweepLine({ peakFrequencyHz, minimumHz, maximumHz, modeFrequenciesHz }: FrequencyResponseSummary): QualityLine {
+  const margin = SWEEP_EDGE_SHARE * (maximumHz - minimumHz);
+  const value = formatResultMetric(peakFrequencyHz, "Hz");
+  const base = { id: "peak_in_sweep" as const, label: "Largest response at", value };
+  if (peakFrequencyHz >= maximumHz - margin) return { ...base, status: "check", detail: "The response is still growing at the end of the sweep. Raise the highest frequency to see where it peaks." };
+  if (minimumHz > 0 && peakFrequencyHz <= minimumHz + margin) return { ...base, status: "check", detail: "The response is largest where the sweep starts. Lower the lowest frequency to see where it peaks." };
+  return { ...base, status: "pass", detail: modeFrequenciesHz.length ? "The peak lies inside the sweep, and the sweep has points at every natural frequency in it." : "The peak lies inside the sweep." };
 }
 
 /**
@@ -338,6 +382,7 @@ function convergenceLine({ summary, study, variant, convergenceRecords, unitSyst
 
 function convergenceUnchecked(summary: ResultSummary): string {
   if (isModalResultSummary(summary)) return "Frequencies change with the mesh, usually falling as it is refined. Solve again with a finer mesh and compare before relying on them.";
+  if (isBucklingResultSummary(summary)) return "Buckling factors change with the mesh, usually falling as it is refined. Solve again with a finer mesh and compare before relying on them.";
   if (isThermalResultSummary(summary)) return "Peak heat flux changes with the mesh. Solve again with a finer mesh and compare before relying on it.";
   return "Peak stress changes with the mesh. Solve again with a finer mesh and compare before relying on it.";
 }

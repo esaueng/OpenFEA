@@ -11,6 +11,7 @@ export type SelectedResultState =
   | { kind: "static" }
   | { kind: "dynamic_frame"; frameIndex: number; timeSeconds?: number }
   | { kind: "modal_mode"; modeIndex: number; frequencyHz?: number }
+  | { kind: "buckling_mode"; modeIndex: number; loadFactor: number }
   | { kind: "harmonic_frequency"; frequencyHz: number };
 
 export interface SelectedResultExportInput {
@@ -106,7 +107,7 @@ export function selectedCanonicalResultFields(input: Pick<SelectedResultExportIn
       return field.modeIndex === undefined && (field.frameIndex === undefined || field.frameIndex === 0);
     }
     if (input.state.kind === "dynamic_frame") return field.frameIndex === input.state.frameIndex;
-    if (input.state.kind === "modal_mode") return field.modeIndex === input.state.modeIndex;
+    if (input.state.kind === "modal_mode" || input.state.kind === "buckling_mode") return field.modeIndex === input.state.modeIndex;
     return field.frequencyHz !== undefined && nearlyEqual(field.frequencyHz, input.state.frequencyHz);
   });
 }
@@ -461,6 +462,11 @@ function stateMetadata(state: SelectedResultState): Array<[string, string]> {
     ["mode_index", String(state.modeIndex)],
     ["frequency_hz", state.frequencyHz === undefined ? "unknown" : numberText(state.frequencyHz)]
   ];
+  if (state.kind === "buckling_mode") return [
+    ["state_kind", "buckling_mode"],
+    ["mode_index", String(state.modeIndex)],
+    ["load_factor", numberText(state.loadFactor)]
+  ];
   return [["state_kind", "harmonic_frequency"], ["frequency_hz", numberText(state.frequencyHz)]];
 }
 
@@ -516,7 +522,7 @@ function fieldColumnHeader(field: ResultField, component: string): string {
 function stateFilenamePart(state: SelectedResultState): string {
   if (state.kind === "static") return "static";
   if (state.kind === "dynamic_frame") return `frame-${state.frameIndex}`;
-  if (state.kind === "modal_mode") return `mode-${state.modeIndex}`;
+  if (state.kind === "modal_mode" || state.kind === "buckling_mode") return `mode-${state.modeIndex}`;
   return `frequency-${Number(state.frequencyHz.toPrecision(8))}-hz`;
 }
 

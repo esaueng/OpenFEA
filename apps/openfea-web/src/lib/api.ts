@@ -1,5 +1,6 @@
 import { finiteExtrema } from "@openfea/core";
 import { MAX_EMBEDDED_MODEL_BYTES, MAX_VISUAL_MESH_BYTES, isStructuralResultSummary } from "@openfea/schema";
+import { STUDY_TYPES } from "@openfea/study-core";
 import type { AnalysisMesh, CustomMaterial, DisplayModel, DynamicSolverSettings, MeshConvergenceRecord, MeshQuality, Project, ResultField, ResultRenderBounds, ResultSummary, RunEvent, RunVariantRef, RunVariantResult, Study, StudyAnalysisType, StudyRun } from "@openfea/schema";
 import type { StepGeometryInspection, StepGeometryRepairReport } from "@openfea/mesh-intake";
 import { assertCompatibleManufacturingProcess, bodyIdFromElementBlockName, bodyLabelForId, resolveMaterial } from "@openfea/materials";
@@ -717,11 +718,7 @@ export async function runSimulation(studyId: string, currentStudy: Study, displa
 
 function studyWithLocalBackend(study: Study): Study {
   if (study.solverSettings.backend === "opencae_core_local") return study;
-  // The identical-looking branches keep the static/dynamic study union narrowed
-  // so each spread pairs solverSettings with its own study variant.
-  if (study.type === "dynamic_structural") return { ...study, solverSettings: { ...study.solverSettings, backend: "opencae_core_local" } };
-  if (study.type === "modal_analysis") return { ...study, solverSettings: { ...study.solverSettings, backend: "opencae_core_local" } };
-  return { ...study, solverSettings: { ...study.solverSettings, backend: "opencae_core_local" } };
+  return { ...study, solverSettings: { ...study.solverSettings, backend: "opencae_core_local" } } as Study;
 }
 
 export async function getResults(runId: string, expectedOwner?: ResultsResponse["owner"]): Promise<ResultsResponse> {
@@ -1194,18 +1191,11 @@ function lerp(min: number, max: number, t: number): number {
 
 export { MESH_PRESET_ESTIMATE_WARNING } from "./meshEstimates";
 
-/** The Core solver that will run this study; the finished summary's provenance names the same one. */
+/** The Core solver a run of this study starts with; the finished summary's provenance names the one that solved it. */
 export function localSolverBackendForStudyType(studyType: Study["type"]): string {
-  switch (studyType) {
-    case "static_stress": return "opencae-core-sparse-tet";
-    case "dynamic_structural": return "opencae-core-mdof-tet";
-    case "modal_analysis": return "opencae-core-modal-tet";
-    case "steady_state_thermal": return "opencae-core-steady-thermal";
-    default: {
-      const unhandled: never = studyType;
-      throw new Error(`No browser solver is registered for analysis type ${String(unhandled)}.`);
-    }
-  }
+  const solver = STUDY_TYPES[studyType].solver;
+  if (!solver) throw new Error(`No browser solver is registered for analysis type ${studyType}.`);
+  return solver.id;
 }
 
 function debugResultsEnabled(): boolean {

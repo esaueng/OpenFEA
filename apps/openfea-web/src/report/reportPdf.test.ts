@@ -2,10 +2,21 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { deflateSync, inflateSync } from "node:zlib";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import type { ReportData } from "./reportTypes";
+import { responseCurve } from "../frequencyResponseCurve";
+import { frequencyResponse } from "../newAnalysisFixtures";
+import type { ReportChart, ReportData } from "./reportTypes";
 import { boundaryFrameHeight, renderReportPdf } from "./reportPdf";
 
 const ONE_PIXEL_PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4XmOQz7/wHwAEbQJe8AlDgQAAAABJRU5ErkJggg==";
+
+const responseChart: ReportChart = {
+  title: "Frequency response",
+  curve: responseCurve(frequencyResponse),
+  xLabel: "Frequency (Hz)",
+  yLabel: "Displacement amplitude (mm)",
+  peakLabel: "0.505 mm at 120 Hz",
+  caption: "Largest displacement amplitude anywhere on the part when every load varies as a sine wave at the same frequency; the vertical scale is logarithmic."
+};
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -49,8 +60,19 @@ describe("renderReportPdf", () => {
     variant.provenanceTier = "core_preview";
     variant.provenanceLabel = "OpenFEA Core preview (coarse mesh, not production FEA)";
     variant.failureAssessment = { status: "fail", title: "Exceeds allowable limit", message: "The reported factor of safety is below 1.0, so the part is expected to yield under this load case. Reduce the load or stiffen the section and re-run." };
+    variant.charts = [responseChart];
     variant.keyResults = [...variant.keyResults, { label: "Peak displacement", value: "0.0072 in" }];
     writeFileSync(qaOutput.replace(/\.pdf$/, "") + "-nonproduction.pdf", new Uint8Array(await (await render(variant)).arrayBuffer()));
+  });
+
+  test("draws a response curve with its peak named, on the page of its caption", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline fixture")));
+    const pages = await placedText(await renderReportPdf({ ...fixtureReport(), charts: [responseChart] }));
+    const page = pages.find((entries) => entries.some(({ text }) => text === "Frequency response"))!;
+    const at = (start: string) => page.find(({ text }) => text.startsWith(start))!;
+    // PDF y runs up the page: title, peak, frequency labels, caption.
+    const heights = [at("Frequency response"), at("0.505 mm at 120 Hz"), at("600"), at("Largest displacement amplitude")].map(({ y }) => y);
+    expect(heights).toEqual([...heights].sort((a, b) => b - a));
   });
 
   test("renders the modal mass participation table when present", async () => {
@@ -259,7 +281,7 @@ function fixtureReport(): ReportData {
     materials: { headers: ["Material / target", "Young's modulus", "Poisson ratio", "Density", "Yield strength"], rows: [["Aluminum 6061 / Body", "68,900 MPa", "0.33", "2,700 kg/m^3", "276 MPa"]] },
     manufacturing: { headers: ["Material / target", "Process", "Process settings"], rows: [["Aluminum 6061 / Body", "CNC machining", "Solid stock · Isotropic"]] },
     supports: { headers: ["Label", "Support", "Target"], rows: [["FS 1", "Fixed support (X, Y, Z)", "Fixed end"]] },
-    loads: { headers: ["Label", "Load", "Magnitude", "Direction", "Target"], rows: [["L1", "Face force (total)", "500 N", "Global -Z", "Free end"]] },
+    loads: { headers: ["Label", "Load", "Magnitude", "Direction", "Target"], rows: [["L1", "Force (total over the face)", "500 N", "Global -Z", "Free end"]] },
     boundaryFigure: {
       title: "Boundary conditions on model",
       png: ONE_PIXEL_PNG,

@@ -1,19 +1,23 @@
 import {
-  assessResultFailure,
   classifyResultProvenance,
   estimateAllowableLoadForSafetyFactor,
+  isBucklingResultSummary,
   isModalResultSummary,
+  isModeShapeResultSummary,
   isStructuralResultSummary,
-  isThermalResultSummary
+  isThermalResultSummary,
+  studyTypeOfResult
 } from "@openfea/schema";
-import type { DisplayModel, MeshConvergenceRecord, ModalMassParticipation, ModalResultSummary, Project, ResultField, ResultSummary, RunTimingEstimate, RunVariantRef, StructuralResultSummary, Study, ThermalResultSummary } from "@openfea/schema";
-import { inferGlobalCriticalPrintAxis } from "@openfea/study-core";
+import type { BucklingResultSummary, DisplayModel, FrequencyResponseSummary, MeshConvergenceRecord, ModalMassParticipation, ModalResultSummary, NonlinearSummary, Project, ResultField, ResultSummary, RunTimingEstimate, RunVariantRef, StructuralResultSummary, Study, ThermalResultSummary } from "@openfea/schema";
+import { STUDY_TYPES, inferGlobalCriticalPrintAxis } from "@openfea/study-core";
+import { responseAtModes, responseCurve } from "../frequencyResponseCurve";
 import { convergenceRecordForStudy } from "../meshConvergence";
 import { EXTRAPOLATION_NOTE, analyzeConvergence, convergenceHeadline, describeConvergence, formatPercent } from "../meshConvergenceAnalysis";
 import { meshQualityElementLabel, meshQualityReportRows } from "../meshQualityDisplay";
 import { MODAL_DIRECTIONS, PROJECTED_PARTICIPATION_NOTE, cumulativeParticipation, formatMassKg, formatMassPercent, formatMassTripleKg } from "../modalMassParticipation";
 import { resultColorForValue } from "../resultColorScale";
 import { formatDeformationFactor } from "../resultDeformation";
+import { BUCKLING_LIMIT_NOTE, assessBuckling, assessStructuralResult, formatPlasticStrain, reactionIsAppliedLoad } from "../resultAssessment";
 import { boundaryHeatReadout, structuralHeadlineLabels } from "../resultHeadlineLabels";
 import {
   INVALID_REACTION_WARNING,
@@ -31,6 +35,7 @@ import { YIELD_SAFETY_FACTOR_BASIS, safetyFactorLimitPhrase, type ResolvedSafety
 import { boundingBoxAspectRatio, elementOrderForStudy, estimateAnalysisForStudy, type EstimateElementOrder } from "../lib/runTimeEstimate";
 import {
   displayModelForUnits,
+  forceForUnits,
   formatDisplayNumber,
   formatMeshSourceLabel,
   formatResultMetric,
@@ -59,7 +64,7 @@ import {
   supportTable,
   thermalMaterialTable
 } from "./reportModelSections";
-import { MISSING, type ReportData, type ReportFigure, type ReportLegend, type ReportRow, type ReportTable } from "./reportTypes";
+import { MISSING, type ReportAnalysisTable, type ReportChart, type ReportData, type ReportFigure, type ReportLegend, type ReportRow, type ReportTable } from "./reportTypes";
 
 export interface BuildReportDataInput {
   project: Project;
@@ -104,11 +109,12 @@ export function buildReportData(input: BuildReportDataInput): ReportData {
   const shared = sharedReportData(input, summary, fields, quality);
   if (isModalResultSummary(summary)) return { ...shared, ...modalReportData(input, summary, fields, quality) };
   if (isThermalResultSummary(summary)) return { ...shared, ...thermalReportData(input, summary, fields, quality) };
+  if (isBucklingResultSummary(summary)) return { ...shared, ...bucklingReportData(input, summary, fields, quality) };
   return { ...shared, ...structuralReportData(input, summary, fields, quality) };
 }
 
 type AnalysisReportData = Pick<ReportData, "title" | "keyResults" | "failureAssessment" | "figures" | "results">
-  & Partial<Pick<ReportData, "loadCapacity" | "loadCapacityNote" | "transientResults" | "naturalFrequencies" | "massParticipation" | "footerDisclaimer">>;
+  & Partial<Pick<ReportData, "loadCapacity" | "loadCapacityNote" | "transientResults" | "naturalFrequencies" | "massParticipation" | "charts" | "analysisTables" | "footerDisclaimer">>;
 
 /** Everything a report states the same way for every analysis. */
 function sharedReportData(input: BuildReportDataInput, summary: ResultSummary, fields: ResultField[], quality: ResultQuality): Omit<ReportData, keyof AnalysisReportData> & Pick<ReportData, "loadCapacity" | "transientResults" | "footerDisclaimer"> {
@@ -163,7 +169,7 @@ function sharedReportData(input: BuildReportDataInput, summary: ResultSummary, f
 function structuralReportData(input: BuildReportDataInput, summary: StructuralResultSummary, fields: ResultField[], quality: ResultQuality): AnalysisReportData {
   const basis = input.safetyFactorBasis ?? YIELD_SAFETY_FACTOR_BASIS;
   const labels = structuralHeadlineLabels(summary, basis.shortLabel, input.variant?.kind);
-  const assessment = conditionalAssessment(assessResultFailure(summary, basis.strength), quality);
+  const assessment = conditionalAssessment(assessStructuralResult(summary, basis.strength), quality);
   const keyResults: ReportRow[] = [
     { label: labels.stress.replace("stress", "von Mises stress"), value: formatResultMetric(summary.maxStress, summary.maxStressUnits) },
     { label: labels.displacement, value: formatResultMetric(summary.maxDisplacement, summary.maxDisplacementUnits) },
@@ -171,7 +177,7 @@ function structuralReportData(input: BuildReportDataInput, summary: StructuralRe
     { label: labels.reactionForce, value: formatResultMetric(summary.reactionForce, summary.reactionForceUnits) }
   ];
   return {
-    title: input.study.type === "dynamic_structural" ? "Dynamic Structural Simulation Report" : "Structural Simulation Report",
+    title: STRUCTURAL_REPORT_TITLES[studyTypeOfResult(summary) as keyof typeof STRUCTURAL_REPORT_TITLES] ?? "Structural Simulation Report",
     keyResults,
     failureAssessment: assessment,
     figures: [
@@ -180,9 +186,18 @@ function structuralReportData(input: BuildReportDataInput, summary: StructuralRe
       }),
       figureData("Displacement magnitude", "displacement", input.captures.displacement, fields)
     ],
+    ...(summary.frequencyResponse ? { charts: [frequencyResponseChart(summary.frequencyResponse)] } : {}),
+    analysisTables: [
+      ...(summary.frequencyResponse ? [frequencyResponseTable(summary.frequencyResponse)] : []),
+      ...(summary.nonlinear ? nonlinearTables(summary.nonlinear, input.unitSystem) : [])
+    ],
     results: [
       ...caseRow(input),
       ...keyResults,
+      ...(summary.frequencyResponse ? [
+        { label: "Frequency of the largest response", value: formatFrequency(summary.frequencyResponse.peakFrequencyHz) },
+        { label: "Not included", value: "Stress from steady loads, and fatigue" }
+      ] : []),
       { label: "Safety factor basis", value: basis.description },
       { label: "Failure check", value: assessment.title },
       ...peakStressRows(input)
@@ -193,6 +208,112 @@ function structuralReportData(input: BuildReportDataInput, summary: StructuralRe
       quality.status === "concern" ? "The safety factor behind this estimate is not reliable yet: see Result quality." : ""
     ].filter(Boolean).join(" "),
     transientResults: transientRows(summary)
+  };
+}
+
+const STRUCTURAL_REPORT_TITLES = {
+  dynamic_structural: "Dynamic Structural Simulation Report",
+  harmonic_response: "Frequency Response Simulation Report"
+};
+
+function frequencyResponseChart(response: FrequencyResponseSummary): ReportChart {
+  const curve = responseCurve(response);
+  const amplitude = response.displacementAmplitudes[curve.peak]!;
+  return {
+    title: "Frequency response",
+    curve,
+    xLabel: "Frequency (Hz)",
+    yLabel: `Displacement amplitude (${response.displacementUnits})`,
+    peakLabel: `${formatResultMetric(amplitude, response.displacementUnits)} at ${formatFrequency(response.peakFrequencyHz)}`,
+    caption: `Largest displacement amplitude anywhere on the part when every load varies as a sine wave at the same frequency${curve.logarithmic ? "; the vertical scale is logarithmic" : ""}.`
+  };
+}
+
+function frequencyResponseTable(response: FrequencyResponseSummary): ReportAnalysisTable {
+  return {
+    title: "Response at natural frequencies",
+    table: {
+      headers: ["Natural frequency", "Displacement amplitude"],
+      rows: responseAtModes(response).map(({ frequencyHz, amplitude }) => [
+        formatFrequency(frequencyHz),
+        amplitude === undefined ? "Outside the sweep" : formatResultMetric(amplitude, response.displacementUnits)
+      ]),
+      emptyMessage: "No natural frequency near the sweep."
+    }
+  };
+}
+
+/** Contact forces and yielding of a nonlinear static result, whose quantities are stored in N, mm and MPa. */
+function nonlinearTables({ loadSteps, loadFraction, contacts, plasticity }: NonlinearSummary, unitSystem: UnitSystem): ReportAnalysisTable[] {
+  const inUnits = ({ value, units }: { value: number; units: string }) => formatResultMetric(value, units);
+  const tables: ReportAnalysisTable[] = [{
+    title: "Nonlinear solution",
+    table: {
+      headers: ["Item", "Value"],
+      rows: [
+        ["Load carried", formatPercent(loadFraction)],
+        ["Load steps", String(loadSteps)],
+        ...(plasticity ? [
+          ["Largest plastic strain", formatPlasticStrain(plasticity.maxPlasticStrain)],
+          ["Yielded elements", `${plasticity.yieldedElements.toLocaleString()} of ${plasticity.elementCount.toLocaleString()}`]
+        ] : [])
+      ]
+    }
+  }];
+  if (contacts?.length) {
+    tables.push({
+      title: "Contact",
+      table: {
+        headers: ["Pair", "Force", "Area touching", "Highest pressure", "Largest gap", "Sliding"],
+        rows: contacts.map((contact) => [
+          `${humanize(contact.source)} on ${humanize(contact.target)}`,
+          inUnits(forceForUnits(Math.hypot(...contact.force), "N", unitSystem)),
+          contact.totalArea > 0 ? formatPercent(contact.areaInContact / contact.totalArea) : MISSING,
+          inUnits(stressForUnits(contact.maximumPressure, "MPa", unitSystem)),
+          inUnits(lengthForUnits(contact.maximumGap, "mm", unitSystem)),
+          contact.slidingFraction === undefined ? MISSING : formatPercent(contact.slidingFraction)
+        ])
+      }
+    });
+  }
+  return tables;
+}
+
+function bucklingReportData(input: BuildReportDataInput, summary: BucklingResultSummary, fields: ResultField[], quality: ResultQuality): AnalysisReportData {
+  const [first] = summary.modes;
+  const { reference } = summary;
+  const shown = fields.find((field) => field.id === input.captures.displacement?.fieldId) ?? fields.find((field) => field.type === "mode_shape");
+  const shownMode = summary.modes.find((mode) => mode.modeIndex === shown?.modeIndex);
+  const stressAtBuckling = first && reference.maxStress * first.loadFactor;
+  return {
+    title: "Linear Buckling Report",
+    keyResults: [
+      { label: "Lowest buckling load factor", value: first ? formatResultNumber(first.loadFactor) : MISSING },
+      { label: "Load factor at yield", value: reference.yieldLoadFactor === undefined ? MISSING : formatResultNumber(reference.yieldLoadFactor) },
+      { label: "Modes converged", value: `${summary.convergedModeCount} of ${summary.requestedModeCount}` }
+    ],
+    failureAssessment: conditionalAssessment(assessBuckling(summary), quality),
+    figures: [
+      figureData(shownMode ? `Buckling mode ${shownMode.modeIndex}, load factor ${formatResultNumber(shownMode.loadFactor)}` : "Buckling mode", "mode_shape", input.captures.displacement, fields, {
+        note: "Colors show relative motion, scaled so the largest is 1. A buckling mode has no physical size or sign."
+      })
+    ],
+    results: [
+      { label: "Load factor", value: "Multiplies every load in the study together" },
+      { label: "Max stress under the applied load", value: formatResultMetric(reference.maxStress, reference.maxStressUnits) },
+      { label: "Max displacement under the applied load", value: formatResultMetric(reference.maxDisplacement, reference.maxDisplacementUnits) },
+      ...(stressAtBuckling ? [{ label: "Max stress at the lowest buckling load", value: formatResultMetric(stressAtBuckling, reference.maxStressUnits) }] : []),
+      { label: "Limitation", value: BUCKLING_LIMIT_NOTE }
+    ],
+    analysisTables: [{
+      title: "Buckling modes",
+      table: {
+        headers: ["Mode", "Load factor", "Relative residual"],
+        rows: summary.modes.map((mode) => [String(mode.modeIndex), formatResultNumber(mode.loadFactor), mode.scaledResidual.toExponential(1)]),
+        emptyMessage: "No converged modes."
+      }
+    }],
+    footerDisclaimer: `${FOOTER_DISCLAIMER} ${BUCKLING_LIMIT_NOTE}`
   };
 }
 
@@ -379,8 +500,8 @@ function solverRows(input: BuildReportDataInput, summary: ResultSummary): Report
   const solveMs = solveRecord?.solveMs ?? input.runTiming?.elapsedMs;
   const equations = solveRecord?.equations;
   const rows: ReportRow[] = [
-    { label: "Analysis type", value: analysisTypeLabel(study.type) },
-    { label: "Assumptions", value: analysisAssumptions(study.type) },
+    { label: "Analysis type", value: sentenceCase(STUDY_TYPES[study.type].fullLabel) },
+    { label: "Assumptions", value: analysisAssumptions(study.type, summary) },
     { label: "Solver", value: [formatResultProvenanceLabel(provenance), solverVersion(summary)].filter((part) => part !== MISSING).join(", version ") },
     { label: "Solver method", value: solverMethodLabel(solverMethodForResult(summary, study)) },
     ...(solveRecord?.solvedAt ? [{ label: "Solved on", value: localIsoDateTime(new Date(solveRecord.solvedAt)) }] : []),
@@ -400,21 +521,30 @@ function solverRows(input: BuildReportDataInput, summary: ResultSummary): Report
     );
     if (solveRecord?.fundamentalFrequencyHz) rows.push({ label: "First natural frequency", value: formatFrequency(solveRecord.fundamentalFrequencyHz) });
   }
+  const response = isStructuralResultSummary(summary) ? summary.frequencyResponse : undefined;
+  if (response) {
+    rows.push(
+      { label: "Frequency range", value: `${formatResultNumber(response.minimumHz)} to ${formatFrequency(response.maximumHz)}` },
+      { label: "Frequencies solved", value: String(response.frequenciesHz.length) },
+      { label: "Damping ratio", value: String(response.dampingRatio) }
+    );
+  }
   return rows;
 }
 
-function analysisTypeLabel(type: Study["type"]): string {
+function analysisAssumptions(type: Study["type"], summary: ResultSummary): string {
   switch (type) {
-    case "static_stress": return "Static stress";
-    case "dynamic_structural": return "Dynamic structural";
-    case "modal_analysis": return "Modal analysis";
-    case "steady_state_thermal": return "Steady-state thermal";
-  }
-}
-
-function analysisAssumptions(type: Study["type"]): string {
-  switch (type) {
-    case "static_stress":
+    case "static_stress": {
+      const nonlinear = isStructuralResultSummary(summary) ? summary.nonlinear : undefined;
+      return [
+        nonlinear?.plasticity ? "Elastic, perfectly plastic material" : "Linear elastic material",
+        "small displacements",
+        ...(nonlinear?.contacts ? ["contact that can open and slide"] : [])
+      ].join(", ");
+    }
+    case "linear_buckling": return "Linear elastic, perfectly shaped part, small displacements before it buckles";
+    case "harmonic_response": return "Linear elastic material, small displacements, every load in phase at one frequency";
+    case "unsupported": return MISSING;
     case "dynamic_structural": return "Linear elastic material, small displacements";
     case "modal_analysis": return "Linear elastic material, no damping, loads not used";
     case "steady_state_thermal": return "Conduction only, constant conductivity";
@@ -433,8 +563,7 @@ function loadCapacityRows(input: BuildReportDataInput, summary: StructuralResult
     return [];
   }
   const limitLabel = `at FoS 1.0, ${(input.safetyFactorBasis ?? YIELD_SAFETY_FACTOR_BASIS).shortLabel}`;
-  if (summary.transient || input.variant?.kind === "envelope") {
-    // The reaction is the last frame's or another case's, not the load behind the peak; only the factor holds.
+  if (!reactionIsAppliedLoad(summary, input.variant?.kind)) {
     return [
       { label: `Load multiplier ${limitLabel}`, value: `${formatResultNumber(atLimit.loadScale)}x every load` },
       { label: "Target factor of safety", value: formatResultNumber(target) },
@@ -577,7 +706,10 @@ function addSolverDiagnosticEntries(entries: Set<string>, storedSummary: ResultS
 function collectDiagnostics(input: BuildReportDataInput, summary: ResultSummary, fields: ResultField[]): string[] {
   const entries = new Set<string>();
   addSolverDiagnosticEntries(entries, input.resultSummary);
-  if (isModalResultSummary(summary) && summary.warning) entries.add(summary.warning);
+  for (const warning of [
+    isStructuralResultSummary(summary) ? summary.frequencyResponse?.warning ?? summary.nonlinear?.warning : undefined,
+    isModeShapeResultSummary(summary) ? summary.warning : undefined
+  ]) if (warning) entries.add(warning);
   if (input.displayModel && shouldBlockPreviewResultsForDisplayModel(input.displayModel, summary, fields, input.study)) entries.add(PREVIEW_GEOMETRY_WARNING);
   const legacyWarning = legacyResultWarningForProvenance(summary.provenance);
   if (legacyWarning) entries.add(legacyWarning);
@@ -699,6 +831,11 @@ function formatDuration(elapsedMs: number): string {
 
 function lowercaseFirst(value: string): string {
   return value ? `${value[0]!.toLowerCase()}${value.slice(1)}` : value;
+}
+
+/** "Steady-State Thermal" as running text: "Steady-state thermal". */
+function sentenceCase(value: string): string {
+  return capitalize(value.toLowerCase());
 }
 
 function capitalize(value: string): string {

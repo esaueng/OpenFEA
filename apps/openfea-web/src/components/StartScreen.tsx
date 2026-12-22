@@ -239,6 +239,8 @@ export function StartScreen({ onLoadSample, onCreateProject, onOpenProject, busy
 /** The start screen's sentence-case names; the Model panel keeps its compact labels. */
 const START_ANALYSIS_LABELS: Record<SampleAnalysisType, string> = {
   static_stress: "Static stress",
+  linear_buckling: "Buckling",
+  harmonic_response: "Frequency response",
   dynamic_structural: "Dynamic",
   modal_analysis: "Modal",
   steady_state_thermal: "Thermal"

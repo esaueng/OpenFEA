@@ -1,5 +1,5 @@
 import { computeTetMeshQuality, type OpenFEAModelJson, type SolverSurfaceMesh } from "@openfea/core";
-import { isModalResultSummary, isStructuralResultSummary, isThermalResultSummary } from "@openfea/schema";
+import { isModeShapeResultSummary, isStructuralResultSummary, isThermalResultSummary } from "@openfea/schema";
 import type { CustomMaterial, DisplayModel, ResultField, ResultSummary, RunVariantResult, SolveRecord, Study } from "@openfea/schema";
 import { locatePeakStress, peakStressNode } from "./peakStressSite";
 import { buildOpenFeaCoreModelForStudy } from "./workers/openfeaCoreSolve";
@@ -116,7 +116,7 @@ const BACKWARD_ERROR_KEYS = ["backwardError", "relativeBackwardError"] as const;
 const RESIDUAL_KEYS = ["trueRelativeResidual", "relativeResidual"] as const;
 
 function equationRecord(summary: ResultSummary, entries: readonly SolverEntry[]): SolveRecord["equations"] {
-  if (isModalResultSummary(summary)) {
+  if (isModeShapeResultSummary(summary)) {
     return summary.modes.length ? { residual: Math.max(...summary.modes.map((mode) => mode.scaledResidual)), residualKind: "relative_residual" } : {};
   }
   const worst = (keys: readonly string[]) => largest(entries.map((entry) => firstFinite(keys.map((key) => entry[key]))));
@@ -148,7 +148,7 @@ function stressRecord(
   const peakIndex = summary.peakLocations ? peakStressNode(model, surfaceMesh, summary.peakLocations.stress, nodal?.values) : indexOfLargest(nodal?.values);
   const located = surfaceMesh && peakIndex !== undefined ? locatePeakStress(model, surfaceMesh, peakIndex) : null;
   const nodalAverageAtPeak = peakIndex !== undefined ? finiteAtLeast(nodal?.values[peakIndex], 0) : undefined;
-  const energyNormError = energyNormErrorOf(summary, entries);
+  const energyNormError = energyNormErrorOf(entries);
   return {
     elementPeak: Math.abs(summary.maxStress),
     ...(nodalAverageAtPeak !== undefined ? { nodalAverageAtPeak } : {}),
@@ -162,24 +162,12 @@ function stressRecord(
 }
 
 /**
- * The energy-norm error estimate is an optional solver diagnostic. It is taken
- * only from a field that names both the energy norm and that it is relative.
+ * The solver's estimate of the stress error the mesh leaves, as a share of the
+ * whole stress field. Several cases report one each; the largest stands for all.
  */
-function energyNormErrorOf(summary: ResultSummary, entries: readonly SolverEntry[]): number | undefined {
-  const sources: unknown[] = [summary, ...entries];
-  for (const source of sources) {
-    if (!source || typeof source !== "object") continue;
-    const record = source as SolverEntry;
-    for (const holder of [record, record.errorEstimate, record.discretizationError]) {
-      const value = firstFinite([
-        numberAt(holder, "relativeEnergyNormError"),
-        numberAt(holder, "energyNormRelativeError"),
-        numberAt(holder, "relativeEnergyError")
-      ]);
-      if (value !== undefined) return value;
-    }
-  }
-  return undefined;
+function energyNormErrorOf(entries: readonly SolverEntry[]): number | undefined {
+  const percent = largest(entries.map((entry) => numberAt(entry.stressErrorEstimate, "relativeErrorPercent")));
+  return percent === undefined ? undefined : percent / 100;
 }
 
 function indexOfLargest(values: ArrayLike<number> | undefined): number | undefined {

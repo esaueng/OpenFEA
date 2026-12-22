@@ -1,4 +1,4 @@
-export { isBucklingResultSummary, isModalResultSummary, isStructuralResultSummary, isThermalResultSummary } from "./resultKinds";
+export { isBucklingResultSummary, isModalResultSummary, isModeShapeResultSummary, isStructuralResultSummary, isThermalResultSummary, studyTypeOfResult } from "./resultKinds";
 import { z } from "zod";
 export { ELASTIC_SUPPORT_STIFFNESS_UNITS, SUPPORT_COMPONENTS, elasticSupportStiffness, fixedSupportComponents } from "./supports";
 export type { SupportComponent } from "./supports";
@@ -1198,6 +1198,7 @@ export const BucklingResultSummarySchema = z.object({
   warning: z.string().max(2_048).optional(),
   resultTier: ResultProvenanceTierSchema.optional(),
   provenance: ResultProvenanceSchema.optional(),
+  solveRecord: SolveRecordSchema.optional().catch(undefined),
   diagnostics: z.array(DiagnosticSchema).optional().default([])
 }).superRefine((summary, context) => {
   if (summary.modes.length !== summary.convergedModeCount) {
@@ -1353,8 +1354,11 @@ export function isRunResultReadyStatus(status: StudyRun["status"]): boolean {
 const CORE_VOLUME_SOLVERS: ReadonlySet<string> = new Set([
   "opencae-core-cloud",
   "opencae-core-sparse-tet",
+  "opencae-core-nonlinear-tet",
   "opencae-core-mdof-tet",
   "opencae-core-modal-tet",
+  "opencae-core-buckling-tet",
+  "opencae-core-harmonic-tet",
   "opencae-core-steady-thermal"
 ]);
 

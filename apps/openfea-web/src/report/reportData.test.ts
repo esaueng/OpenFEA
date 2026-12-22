@@ -4,6 +4,7 @@ import type { MeshConvergenceRecord, Project, ResultField, ResultSummary, SolveR
 import { buildReportData, suggestedReportFilename } from "./reportData";
 import { coverContextLine } from "./reportModelSections";
 import type { CapturedFigureView, ResultViewCaptures } from "./captureResultViews";
+import { bucklingSummary, harmonicSummary, nonlinearSummary } from "../newAnalysisFixtures";
 import { resolveResultColorScale } from "../resultColorScale";
 import { formatDeformationFactor, resolvedDeformation } from "../resultDeformation";
 import { TET4_BENDING_LOCKING_NOTE } from "../runAdvisories";
@@ -89,8 +90,8 @@ describe("buildReportData", () => {
     expect(data.materials.rows[0]?.[1]).toBe("167");
     expect(data.boundaryFigure.title).toBe("Thermal boundary conditions on the model");
     expect(data.boundaryFigure.caption).toBe("Undeformed model. Labels match the Supports and Loads tables below.");
-    expect(data.supports.rows[0]?.slice(0, 2)).toEqual(["T 1", unitSystem === "US" ? "Fixed temperature (68 °F)" : "Fixed temperature (20 °C)"]);
-    expect(data.loads.rows[0]?.slice(1, 2)).toEqual(["Surface heat flux"]);
+    expect(data.supports.rows[0]?.slice(0, 2)).toEqual(["T 1", unitSystem === "US" ? "Fixed temperature (68\u00a0°F)" : "Fixed temperature (20\u00a0°C)"]);
+    expect(data.loads.rows[0]?.slice(1, 2)).toEqual(["Heat flux"]);
     expect(data.loads.rows[0]?.[3]).toBe("Into the part");
     expect(data.figures[0]!.caption).toContain("Undeformed geometry");
     expect(data.figures[1]!.caption).not.toContain("Deformed shape");
@@ -803,5 +804,44 @@ describe("safety factor basis in the report (plan 036 R3.4)", () => {
     const basis = resolveSafetyFactorBasis({ study, displayModel: bracketDisplayModel, unitSystem: "US" });
     const data = report({ study, unitSystem: "US", resultSummary: rebaseSafetyFactorSummary(productionSummary, basis.factor), safetyFactorBasis: basis });
     expect(data.results).toContainEqual({ label: "Safety factor basis", value: "Allowable stress (20 ksi) over von Mises stress" });
+  });
+});
+
+describe("report sections of the newer analyses", () => {
+  const base = bracketDemoProject.studies[0]!;
+  const rows = (data: ReturnType<typeof report>) => [...data.keyResults, ...data.results].map(({ label, value }) => `${label}: ${value}`);
+
+  test("buckling reports load factors, the solution they multiply and what the method leaves out", () => {
+    const study: Study = { ...base, type: "linear_buckling", solverSettings: { modeCount: 2 } };
+    const data = report({ study, resultSummary: bucklingSummary, resultFields: [], captures: {} });
+    expect(data.title).toBe("Linear Buckling Report");
+    expect(data.failureAssessment?.message).toContain("buckles at 4.2 times");
+    expect(rows(data)).toEqual(expect.arrayContaining([
+      "Lowest buckling load factor: 4.2",
+      "Load factor at yield: 3.5",
+      "Max stress at the lowest buckling load: 252 MPa"
+    ]));
+    expect(data.analysisTables?.[0]?.table.rows).toEqual([["1", "4.2", "2.0e-9"], ["2", "9.6", "4.0e-9"]]);
+    expect(data.footerDisclaimer).toContain("real parts buckle at a lower load");
+  });
+
+  test("a frequency response is drawn, tabulated at its resonances and gives no load capacity", () => {
+    const study: Study = { ...base, type: "harmonic_response", solverSettings: { minimumFrequency: 0, maximumFrequency: 600, dampingRatio: 0.02, frequencyCount: 120 } };
+    const data = report({ study, resultSummary: harmonicSummary });
+    expect(data.title).toBe("Frequency Response Simulation Report");
+    expect(data.charts).toHaveLength(1);
+    expect(data.charts![0]!.peakLabel).toContain("at 120 Hz");
+    expect(data.analysisTables?.[0]?.table.rows.at(-1)).toEqual(["900 Hz", "Outside the sweep"]);
+    expect(rows(data)).toContain("Not included: Stress from steady loads, and fatigue");
+    expect(rows(data).join("\n")).not.toMatch(/Load capacity|Allowable load:.* N/);
+  });
+
+  test("a nonlinear static result states contact and yielding, and does not scale its load", () => {
+    const data = report({ study: base, resultSummary: nonlinearSummary });
+    expect(data.failureAssessment?.title).toBe("Yields in places, carries the full load");
+    const [solution, contact] = data.analysisTables!;
+    expect(solution!.table.rows).toEqual([["Load carried", "100%"], ["Load steps", "8"], ["Largest plastic strain", "1.2%"], ["Yielded elements", "14 of 9,000"]]);
+    expect(contact!.table.rows[0]!.slice(1)).toEqual(["480 N", "25%", "42 MPa", "0.05 mm", "20%"]);
+    expect(rows(data).some((row) => /allowable|capacity/i.test(row) && /\d N/.test(row))).toBe(false);
   });
 });

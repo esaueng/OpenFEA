@@ -1,4 +1,5 @@
 import type { MeshSummary, ResultField } from "@openfea/schema";
+import { RESULT_FIELDS } from "@openfea/study-core";
 import { type ResolvedResultColorScale, SAFETY_FACTOR_FIXED_RANGE, SAFETY_FACTOR_LIMIT } from "../../../resultColorScale";
 import { formatDeformationFactor, type SurfaceDeformation } from "../../../resultDeformation";
 import { formatResultValue } from "../../../resultFields";
@@ -77,10 +78,11 @@ export function resultLegendBasis(surfaceAveraged: boolean, field: Pick<ResultFi
 }
 
 export function resultLegendFallbackUnit(resultMode: ResultMode, unitSystem: UnitSystem): string {
-  if (resultMode === "stress") return stressForUnits(0, "MPa", unitSystem).units;
+  if (resultMode === "stress" || resultMode === "contact_pressure") return stressForUnits(0, "MPa", unitSystem).units;
   if (resultMode === "displacement") return lengthForUnits(0, "mm", unitSystem).units;
   if (resultMode === "velocity") return lengthForUnits(0, "mm/s", unitSystem).units;
   if (resultMode === "acceleration") return lengthForUnits(0, "mm/s^2", unitSystem).units;
+  if (resultMode === "plastic_strain") return "%";
   if (resultMode === "mode_shape") return "normalized";
   if (resultMode === "temperature") return unitSystem === "US" ? "°F" : "°C";
   if (resultMode === "heat_flux") return unitSystem === "US" ? "BTU/(h·ft²)" : "W/m²";
@@ -126,13 +128,9 @@ export function resultLegendTitle(resultMode: ResultMode, stressComponent: Stres
     if (stressComponent === "max_shear") return "Maximum shear stress";
     return "Von Mises stress";
   }
-  if (resultMode === "displacement") return "Displacement";
-  if (resultMode === "velocity") return "Velocity";
-  if (resultMode === "acceleration") return "Acceleration";
   if (resultMode === "mode_shape") return "Normalized mode shape";
-  if (resultMode === "temperature") return "Temperature";
-  if (resultMode === "heat_flux") return "Heat flux";
-  return safetyFactorBasis ? `Safety factor (${safetyFactorBasis.shortLabel})` : "Safety factor";
+  const { label } = RESULT_FIELDS[resultMode];
+  return resultMode === "safety_factor" && safetyFactorBasis ? `${label} (${safetyFactorBasis.shortLabel})` : label;
 }
 
 export function legendMeshStats(meshSummary: MeshSummary | undefined) {
@@ -157,18 +155,7 @@ export function legendDeformationLabel(deformation: SurfaceDeformation, resultMo
 
 /** Results the solver has at the nodes. The rest are computed inside elements and averaged. */
 function isNodalResult(resultMode: ResultMode): boolean {
-  switch (resultMode) {
-    case "displacement":
-    case "velocity":
-    case "acceleration":
-    case "mode_shape":
-    case "temperature":
-      return true;
-    case "stress":
-    case "safety_factor":
-    case "heat_flux":
-      return false;
-  }
+  return RESULT_FIELDS[resultMode].computedAt === "node";
 }
 
 /** The headline peak with where it was taken: element peaks are not averaged, so for those

@@ -1,5 +1,6 @@
 import { finiteExtrema, type FiniteExtrema } from "@openfea/core";
-import { isModalResultSummary, isStructuralResultSummary, isThermalResultSummary } from "@openfea/schema/resultKinds";
+import { isStructuralResultSummary, studyTypeOfResult } from "@openfea/schema/resultKinds";
+import { STUDY_TYPES } from "@openfea/study-core";
 import type { ResultField, ResultSummary, StructuralResultSummary } from "@openfea/schema";
 import { semanticResultFieldKey, stressComponentForField } from "./resultSelection";
 import { formatDisplayNumber } from "./formatDisplayNumber";
@@ -7,16 +8,19 @@ import type { ResultMode } from "./workspaceViewTypes";
 
 export function compatibleResultModeForSummary(summary: ResultSummary | null | undefined, currentMode: ResultMode): ResultMode {
   if (!summary) return currentMode;
-  if (isThermalResultSummary(summary)) {
-    return currentMode === "temperature" || currentMode === "heat_flux" ? currentMode : "temperature";
-  }
-  if (isModalResultSummary(summary)) return "mode_shape";
-  if (summary.transient) {
-    return currentMode === "stress" || currentMode === "displacement" || currentMode === "safety_factor" || currentMode === "velocity" || currentMode === "acceleration"
-      ? currentMode
-      : "stress";
-  }
-  return currentMode === "stress" || currentMode === "displacement" || currentMode === "safety_factor" ? currentMode : "stress";
+  const modes = resultModesForSummary(summary);
+  return modes.includes(currentMode) ? currentMode : modes[0]!;
+}
+
+/** The plots a result has, the one a finished run opens on first. */
+export function resultModesForSummary(summary: ResultSummary): readonly ResultMode[] {
+  const modes: readonly ResultMode[] = STUDY_TYPES[studyTypeOfResult(summary)].resultFields;
+  if (!isStructuralResultSummary(summary)) return modes;
+  return modes.filter((mode) => {
+    if (mode === "contact_pressure") return Boolean(summary.nonlinear?.contacts?.length);
+    if (mode === "plastic_strain") return Boolean(summary.nonlinear?.plasticity);
+    return true;
+  });
 }
 
 export function resultFrameIndexes(fields: ResultField[]): number[] {

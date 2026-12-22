@@ -362,7 +362,7 @@ export function solveTimeEstimateForStudy(study: Study, displayModel: Pick<Displ
     nodes,
     aspectRatio: boundingBoxAspectRatio(displayModel?.dimensions),
     loadCaseCount: enabledLoadCaseCount(study),
-    ...(study.type === "modal_analysis" ? { modeCount: study.solverSettings.modeCount } : {}),
+    ...(study.type === "modal_analysis" || study.type === "linear_buckling" ? { modeCount: study.solverSettings.modeCount } : {}),
     ...(study.type === "dynamic_structural" ? { timeSteps: dynamicTimeSteps(study) } : {})
   });
 }

@@ -1,4 +1,5 @@
 import type { Study } from "@openfea/schema";
+import { STUDY_TYPES } from "@openfea/study-core";
 import { AlertTriangle, Anchor, ArrowDownToLine, Box, ChartColumn, Check, Grid3x3, Layers3, Play, type LucideIcon } from "lucide-react";
 import { canNavigateToStep } from "../appShellState";
 import { studyHasGeneratedMesh, type RunReadinessItem } from "../runReadiness";
@@ -82,13 +83,13 @@ export function StepNav({ activeStep, study, hasResults, readiness = [], notices
     model: true,
     material: study.materialAssignments.length > 0 && !blockersByStep.material,
     supports: study.constraints.length > 0 && !blockersByStep.supports,
-    loads: (study.type === "modal_analysis" || study.loads.length > 0) && !blockersByStep.loads,
+    loads: (!STUDY_TYPES[study.type].usesLoads || study.loads.length > 0) && !blockersByStep.loads,
     mesh: studyHasGeneratedMesh(study) && !blockersByStep.mesh,
     run: hasResults,
     results: hasResults
   };
   const visibleSteps = steps
-    .filter((step) => study.type !== "modal_analysis" || step.id !== "loads")
+    .filter((step) => STUDY_TYPES[study.type].steps.includes(step.id))
     .map((step) => ({ ...step, label: stepLabelForStudy(step.id, step.label, study.type) }));
 
   return (

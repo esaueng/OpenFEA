@@ -12,7 +12,8 @@ import { WorkflowNav } from "./panels/PanelChrome";
 
 export type { RightPanelProps, SolverSettingsPatch } from "./panels/RightPanelProps";
 export { dynamicSettingConstraintMessage, editableNumberCommitValue } from "./panels/RunPanel";
-export { rangeProgressPercent, playbackPeakMarkerPercent, resultModeExplanation } from "./panels/ResultsPanels";
+export { playbackPeakMarkerPercent, resultModeExplanation } from "./panels/ResultsPanels";
+export { rangeProgressPercent } from "./panels/results/ResultPanelParts";
 export function RightPanel(props: RightPanelProps) {
   // A panel may register work to commit when Next is pressed (Material applies
   // the previewed selection). The N shortcut and the rail bypass it on purpose:

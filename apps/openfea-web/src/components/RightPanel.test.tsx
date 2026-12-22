@@ -8,7 +8,8 @@ import { dynamicSettingConstraintMessage, editableNumberCommitValue, playbackPea
 import { SupportEditForm } from "./panels/SupportsLoadsPanels";
 import { StudyTypeSwitchDialog, confirmUnlessRepeatClick } from "./panels/RunPanel";
 import type { StepId } from "./StepNav";
-import { exportMenuFocusIndex, resultExportMenuItems } from "./panels/ResultsPanels";
+import { bucklingSummary, harmonicSummary, nonlinearSummary } from "../newAnalysisFixtures";
+import { exportMenuFocusIndex, resultExportMenuItems } from "./panels/results/ResultExportMenu";
 import { WorkspaceNoticeBanner } from "./panels/PanelChrome";
 import type { WorkspaceNotice } from "../workspaceNotice";
 import { readinessForStudy } from "../runReadiness";
@@ -28,6 +29,10 @@ const rightPanelSource = [
   "panels/MeshPanel.tsx",
   "panels/RunPanel.tsx",
   "panels/ResultsPanels.tsx",
+  "panels/results/ResultPanelParts.tsx",
+  "panels/results/ResultExportMenu.tsx",
+  "panels/results/ModeShapeResultsPanels.tsx",
+  "panels/results/ThermalResultsPanel.tsx",
   "panels/PanelChrome.tsx",
   "panels/RightPanelProps.tsx"
 ].map((relative) => readFileSync(resolve(__dirname, relative), "utf8")).join("\n");
@@ -2492,7 +2497,7 @@ test("hides the add-load workflow while editing and restores load-row focus", ()
   // focus fell to <body> instead of returning to Edit support.
   expect(rightPanelSource).toContain("window.requestAnimationFrame(() => editButtonRefs.current.get(supportId)?.focus())");
   expect(rightPanelSource).toContain('aria-pressed={viewMode === "mesh"}');
-  expect(rightPanelSource).toContain('aria-pressed={resultMode === "stress"}');
+  expect(rightPanelSource).toContain("aria-pressed={resultMode === mode}");
 });
 
 describe("2026-09 interaction review stage 0 guards", () => {
@@ -2748,6 +2753,7 @@ describe("run readiness, tier labels and result capture locks", () => {
     const html = renderPanel("results", {
       resultControlsBusy: true,
       resultMode: "stress",
+      resultSummary: { ...nonlinearSummary, nonlinear: undefined, transient: { analysisType: "dynamic_structural", startTime: 0, endTime: 0.1, timeStep: 0.01, outputInterval: 0.01, frameCount: 11, peakDisplacementTimeSeconds: 0.05, peakDisplacement: 1.2 } },
       resultFields: [field("stress"), field("displacement"), field("velocity"), field("acceleration")]
     });
     const modeGroup = html.match(/<div class="segmented result-mode"[\s\S]*?<\/div>/)?.[0] ?? "";
@@ -2854,7 +2860,7 @@ describe("live review follow-ups: mesh tick, outdated verdict, thermal wording, 
   test("uses thermal wording in the Run checklist for thermal studies", () => {
     const thermal = StudySchema.parse({ ...study, type: "steady_state_thermal" });
     const html = renderPanel("run", { study: thermal, runReadiness: readinessForStudy(thermal) });
-    expect(html).toContain("Fixed temperature added");
+    expect(html).toContain("Thermal boundary added");
     expect(html).toContain("Heat load added");
     expect(html).not.toMatch(/class="check-copy">Support added/);
     expect(html).not.toMatch(/class="check-copy">Load added/);
@@ -2947,5 +2953,32 @@ describe("safety factor basis in the Results panel (plan 036 R3.4)", () => {
     const html = renderPanel("results", { resultSummary: solved });
     expect(html).toContain("Unlikely to yield");
     expect(html).not.toContain("Divide by");
+  });
+});
+
+describe("results of the newer analyses", () => {
+  const results = (type: Study["type"], resultSummary: ResultSummary) =>
+    renderPanel("results", { study: StudySchema.parse({ ...study, type, solverSettings: {} }), resultSummary, resultFields: [] });
+
+  test("buckling leads with its load factor and offers no strength verdict or load capacity", () => {
+    const html = results("linear_buckling", bucklingSummary);
+    expect(html).toContain("Lowest buckling load factor");
+    expect(html).toContain('aria-label="Mode 2, load factor 9.6"');
+    expect(html).toContain("real parts buckle at a lower load");
+    expect(html).not.toContain("Safety factor");
+    expect(html).not.toMatch(/\bHz\b/);
+  });
+
+  test("a frequency response shows its curve with a keyboard-readable value", () => {
+    const html = results("harmonic_response", harmonicSummary);
+    expect(html).toContain('role="slider"');
+    expect(html).toMatch(/aria-valuetext="[^"]+ at 120.Hz"/);
+    expect(html).toContain("Outside the sweep");
+  });
+
+  test("a nonlinear static result shows contact, yielding and their fields", () => {
+    const html = results("static_stress", nonlinearSummary);
+    expect(html).toContain("Yields in places, carries the full load");
+    for (const label of ["Contact pressure", "Plastic strain", "Highest pressure", "Yielded elements"]) expect(html).toContain(label);
   });
 });

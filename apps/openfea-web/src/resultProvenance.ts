@@ -61,7 +61,8 @@ export function hasUnavailableReactionDiagnostic(summary: ResultSummary | undefi
 }
 
 export function canShowReverseLoadCapacity(summary: ResultSummary, displayModel: DisplayModel, fields: ResultField[], study: Study): boolean {
-  if (!isStructuralResultSummary(summary)) return false;
+  // Stress grows in proportion to the load only while nothing opens, slides or yields.
+  if (!isStructuralResultSummary(summary) || summary.nonlinear) return false;
   if (summary.provenance?.kind !== "opencae_core_fea" || summary.provenance.resultSource !== "computed") return false;
   if (shouldBlockPreviewResultsForDisplayModel(displayModel, summary, fields, study)) return false;
   if (hasInvalidReactionForce(summary, study)) return false;
@@ -73,30 +74,12 @@ export function canShowReverseLoadCapacity(summary: ResultSummary, displayModel:
 export function solverMethodLabel(method: string): string {
   switch (method) {
     case "sparse_static": return "Linear static";
+    case "nonlinear_static": return "Nonlinear static, load applied in steps";
+    case "shift_invert_buckling": return "Linear buckling eigensolver";
+    case "modal_superposition": return "Mode superposition";
     case "mdof_dynamic": return "Linear transient, Newmark average acceleration";
     case "block_shift_invert_modal": return "Block shift-invert eigensolver";
     case "sparse_steady_thermal": return "Steady heat conduction";
     default: return method.replaceAll("_", " ");
-  }
-}
-
-/**
- * Fields are averaged at nodes for the contour, while the reported stress and
- * safety-factor peaks are unaveraged element values. Displacement, velocity,
- * acceleration, temperature and mode shape are solved at the nodes themselves.
- */
-export function peakQualifier(fieldType: ResultField["type"]): string {
-  switch (fieldType) {
-    case "stress":
-    case "safety_factor":
-      return "element, unaveraged";
-    case "displacement":
-    case "velocity":
-    case "acceleration":
-    case "temperature":
-    case "mode_shape":
-      return "nodal";
-    case "heat_flux":
-      return "nodal average";
   }
 }

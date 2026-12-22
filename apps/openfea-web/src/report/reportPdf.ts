@@ -4,7 +4,7 @@ import regularFontUrl from "./fonts/IBMPlexSans-Regular.ttf?url";
 import semiBoldFontUrl from "./fonts/IBMPlexSans-SemiBold.ttf?url";
 import { QUALITY_STATUS_LABEL, type ConditionalAssessment } from "../resultQuality";
 import { displayUnitText } from "../unitDisplay";
-import type { ReportBoundaryFigure, ReportData, ReportFigure, ReportRow, ReportTable } from "./reportTypes";
+import type { ReportBoundaryFigure, ReportChart, ReportData, ReportFigure, ReportRow, ReportTable } from "./reportTypes";
 import { REPORT_LAYOUT, REPORT_THEME, REPORT_TYPE } from "./reportTheme";
 
 const FONT_FAMILY = "IBMPlexSans";
@@ -12,6 +12,10 @@ const BUILTIN_FONT = "helvetica";
 const FOOTER_GAP = 7;
 /** Mesh / solver / study lines above the page footer on the cover. */
 const COVER_FOOTER_HEIGHT = 15;
+/** Plot area of a curve, the room its value labels take on the left and its frequency labels below. */
+const CHART_HEIGHT = 58;
+const CHART_LABEL_WIDTH = 14;
+const CHART_AXIS_SPACE = 11;
 
 const VERDICT_COLORS: Record<ConditionalAssessment["status"], { color: string; fill: string }> = {
   pass: { color: REPORT_THEME.success, fill: REPORT_THEME.successSoft },
@@ -137,11 +141,14 @@ class PdfReport {
       this.figure(figure, 82);
     }
 
+    for (const chart of this.data.charts ?? []) this.chart(chart);
+
     this.section("Results", keyValues(this.data.results));
     if (this.data.loadCapacity.length) {
       this.subsection("Load capacity (reverse check)", { ...keyValues(this.data.loadCapacity), footnote: this.data.loadCapacityNote });
     }
     if (this.data.transientResults.length) this.subsection("Transient results", keyValues(this.data.transientResults));
+    for (const { title, table } of this.data.analysisTables ?? []) this.subsection(title, table);
     if (this.data.naturalFrequencies) this.subsection("Natural frequencies", this.data.naturalFrequencies);
     if (this.data.massParticipation) this.subsection("Modal mass participation", this.data.massParticipation, { compact: true });
 
@@ -284,6 +291,47 @@ class PdfReport {
   private section(title: string, table: ReportTable, options?: TableOptions): void {
     this.sectionHeading(title, this.tableKeepTogether(table, options) + 13);
     this.table(table, options);
+  }
+
+  /** One curve on plain axes: grid lines at the value ticks, and the peak named at its point. */
+  private chart({ title, curve, xLabel, yLabel, peakLabel, caption }: ReportChart): void {
+    const captionLines = this.splitText(caption, this.contentWidth, REPORT_TYPE.caption);
+    this.ensureSpace(CHART_HEIGHT + CHART_AXIS_SPACE + captionLines.length * 3.5 + 16);
+    this.text(title, REPORT_LAYOUT.margin, this.y, 10, REPORT_THEME.ink, "bold");
+    this.y += 5;
+    this.text(yLabel, REPORT_LAYOUT.margin, this.y, REPORT_TYPE.caption, REPORT_THEME.inkMuted);
+    this.y += 3;
+
+    const left = REPORT_LAYOUT.margin + CHART_LABEL_WIDTH;
+    const width = this.contentWidth - CHART_LABEL_WIDTH;
+    const bottom = this.y + CHART_HEIGHT;
+    const place = (point: { x: number; y: number }) => [left + point.x * width, bottom - point.y * CHART_HEIGHT] as const;
+    this.doc.setDrawColor(REPORT_THEME.hairline);
+    this.doc.setLineWidth(0.15);
+    for (const { at, label } of curve.yTicks) {
+      const y = bottom - at * CHART_HEIGHT;
+      this.doc.line(left, y, left + width, y);
+      this.text(label, left - 2, y + 1, REPORT_TYPE.caption, REPORT_THEME.inkMuted, "normal", "right");
+    }
+    for (const { at, label } of curve.xTicks) this.text(label, left + at * width, bottom + 4.5, REPORT_TYPE.caption, REPORT_THEME.inkMuted, "normal", "center");
+    this.text(xLabel, left + width, bottom + 9, REPORT_TYPE.caption, REPORT_THEME.inkMuted, "normal", "right");
+
+    this.doc.setDrawColor(REPORT_THEME.accent);
+    this.doc.setLineWidth(0.5);
+    for (let index = 1; index < curve.points.length; index += 1) {
+      const [x1, y1] = place(curve.points[index - 1]!);
+      const [x2, y2] = place(curve.points[index]!);
+      this.doc.line(x1, y1, x2, y2);
+    }
+    const peak = curve.points[curve.peak]!;
+    const [peakX, peakY] = place(peak);
+    this.doc.setFillColor(REPORT_THEME.accent);
+    this.doc.circle(peakX, peakY, 1, "F");
+    this.text(peakLabel, peakX + (peak.x > 0.5 ? -2.5 : 2.5), peakY + 1, REPORT_TYPE.caption, REPORT_THEME.ink, "bold", peak.x > 0.5 ? "right" : "left");
+
+    this.y = bottom + CHART_AXIS_SPACE + 3;
+    this.text(captionLines, REPORT_LAYOUT.margin, this.y, REPORT_TYPE.caption, REPORT_THEME.inkMuted);
+    this.y += captionLines.length * 3.5 + 6;
   }
 
   private subsection(title: string, table: ReportTable, options?: TableOptions): void {

@@ -1,6 +1,6 @@
 import { formatDisplayNumber, SIGNIFICANT_DIGITS } from "./formatDisplayNumber";
-import { assertNever, classifyResultProvenance, isModalResultSummary, isThermalResultSummary } from "@openfea/schema";
-import type { DisplayModel, Material, ModalResultSummary, Project, ResultField, ResultProvenance, ResultSummary, StructuralResultSummary, Study, ThermalResultSummary } from "@openfea/schema";
+import { assertNever, classifyResultProvenance, isBucklingResultSummary, isModalResultSummary, isStructuralResultSummary, isThermalResultSummary, studyTypeOfResult } from "@openfea/schema";
+import type { BucklingResultSummary, DisplayModel, Material, ModalResultSummary, Project, ResultField, ResultProvenance, ResultSummary, StructuralResultSummary, Study, ThermalResultSummary } from "@openfea/schema";
 
 import { MATERIAL_PROPERTIES, STUDY_TYPES, type MaterialProperty } from "@openfea/study-core";
 import { KILOGRAMS_PER_POUND, KPA_PER_PSI, MM_PER_INCH, NEWTONS_PER_LBF, UNIT_KINDS, displayUnit, toDisplayUnit, type UnitKind } from "@openfea/units";
@@ -150,6 +150,7 @@ export function storedLoadValue(value: number, units: unknown): number {
 
 export function resultSummaryForUnits(summary: StructuralResultSummary, unitSystem: UnitSystem): StructuralResultSummary;
 export function resultSummaryForUnits(summary: ModalResultSummary, unitSystem: UnitSystem): ModalResultSummary;
+export function resultSummaryForUnits(summary: BucklingResultSummary, unitSystem: UnitSystem): BucklingResultSummary;
 export function resultSummaryForUnits(summary: ThermalResultSummary, unitSystem: UnitSystem): ThermalResultSummary;
 export function resultSummaryForUnits(summary: ResultSummary, unitSystem: UnitSystem): ResultSummary;
 export function resultSummaryForUnits(summary: ResultSummary, unitSystem: UnitSystem): ResultSummary {
@@ -166,6 +167,14 @@ export function resultSummaryForUnits(summary: ResultSummary, unitSystem: UnitSy
       heatFluxUnits: heatFlux.units
     };
   }
+  if (isBucklingResultSummary(summary)) {
+    const stress = stressForUnits(summary.reference.maxStress, summary.reference.maxStressUnits, unitSystem);
+    const displacement = lengthForUnits(summary.reference.maxDisplacement, summary.reference.maxDisplacementUnits, unitSystem);
+    return {
+      ...summary,
+      reference: { ...summary.reference, maxStress: stress.value, maxStressUnits: stress.units, maxDisplacement: displacement.value, maxDisplacementUnits: displacement.units }
+    };
+  }
   const stress = stressForUnits(summary.maxStress, summary.maxStressUnits, unitSystem);
   const displacement = lengthForUnits(summary.maxDisplacement, summary.maxDisplacementUnits, unitSystem);
   const reaction = forceForUnits(summary.reactionForce, summary.reactionForceUnits, unitSystem);
@@ -177,10 +186,19 @@ export function resultSummaryForUnits(summary: ResultSummary, unitSystem: UnitSy
       peakDisplacement: lengthForUnits(summary.transient.peakDisplacement, summary.maxDisplacementUnits, unitSystem).value
     }
     : undefined;
+  const response = summary.frequencyResponse;
+  const frequencyResponse = response
+    ? {
+      ...response,
+      displacementAmplitudes: response.displacementAmplitudes.map((amplitude) => lengthForUnits(amplitude, response.displacementUnits, unitSystem).value),
+      displacementUnits: lengthForUnits(0, response.displacementUnits, unitSystem).units
+    }
+    : undefined;
   return {
     ...summary,
     failureAssessment: undefined,
     ...(transient ? { transient } : {}),
+    ...(frequencyResponse ? { frequencyResponse } : {}),
     maxStress: stress.value,
     maxStressUnits: stress.units,
     maxDisplacement: displacement.value,
@@ -238,7 +256,10 @@ function resultValueConverter(field: Pick<ResultField, "type" | "units">, unitSy
     case "temperature":
       return (value) => temperatureForUnits(value, field.units, unitSystem);
     case "stress":
+    case "contact_pressure":
       return (value) => stressForUnits(value, field.units, unitSystem);
+    case "plastic_strain":
+      return (value) => ({ value: field.units === "ratio" ? value * 100 : value, units: "%" });
     case "displacement":
     case "velocity":
     case "acceleration":
@@ -286,10 +307,9 @@ export function formatResultNumber(value: number): string {
 export function solverMethodForResult(resultSummary: ResultSummary, study: Study): string {
   const provenanceMethod = (resultSummary.provenance as Record<string, unknown> | undefined)?.coreSolver;
   if (typeof provenanceMethod === "string" && provenanceMethod) return provenanceMethod;
-  if (isModalResultSummary(resultSummary)) return "block_shift_invert_modal";
-  if (isThermalResultSummary(resultSummary)) return "sparse_steady_thermal";
-  if (resultSummary.transient) return "mdof_dynamic";
-  return defaultSolverMethodForStudy(study);
+  if (isStructuralResultSummary(resultSummary) && resultSummary.nonlinear) return "nonlinear_static";
+  const type = studyTypeOfResult(resultSummary);
+  return defaultSolverMethodForStudy(type === "static_stress" ? study : { type });
 }
 
 /** "--" for a study this version cannot solve. */

@@ -1,0 +1,39 @@
+import { describe, expect, test } from "vitest";
+import { nearestCurvePoint, responseAtModes, responseCurve } from "./frequencyResponseCurve";
+import { frequencyResponse } from "./newAnalysisFixtures";
+
+describe("frequency response curve", () => {
+  test("keeps every point inside the plot and marks the largest amplitude", () => {
+    const curve = responseCurve(frequencyResponse);
+    expect(curve.points.every(({ x, y }) => x >= 0 && x <= 1 && y >= 0 && y <= 1)).toBe(true);
+    expect(frequencyResponse.frequenciesHz[curve.peak]).toBe(120);
+    expect(curve.xTicks.map((tick) => tick.label)).toEqual(["0", "200", "400", "600"]);
+  });
+
+  test("uses a logarithmic scale only when the amplitudes spread too far for a linear one", () => {
+    expect(responseCurve(frequencyResponse).logarithmic).toBe(true);
+    const flat = responseCurve({ frequenciesHz: [0, 50, 100], displacementAmplitudes: [1, 1.5, 1.2] });
+    expect(flat.logarithmic).toBe(false);
+    expect(flat.yTicks[0]!.label).toBe("0");
+    // A silent end of the sweep has no logarithm, so the scale stays linear.
+    expect(responseCurve({ frequenciesHz: [0, 50, 100], displacementAmplitudes: [0, 1, 0.001] }).logarithmic).toBe(false);
+  });
+
+  test("survives a sweep that never moves the part", () => {
+    const still = responseCurve({ frequenciesHz: [10, 20], displacementAmplitudes: [0, 0] });
+    expect(still.points).toEqual([{ x: 0, y: 0 }, { x: 1, y: 0 }]);
+  });
+
+  test("reads the nearest solved frequency", () => {
+    const curve = responseCurve(frequencyResponse);
+    expect(frequencyResponse.frequenciesHz[nearestCurvePoint(curve, 0.5)]).toBe(300);
+    expect(nearestCurvePoint(curve, -3)).toBe(0);
+  });
+
+  test("reads the resonance at each natural frequency and none outside the sweep", () => {
+    const [first, second, beyond] = responseAtModes(frequencyResponse);
+    expect(first!.amplitude).toBe(Math.max(...frequencyResponse.displacementAmplitudes));
+    expect(second!.amplitude).toBeGreaterThan(0);
+    expect(beyond).toEqual({ frequencyHz: 900 });
+  });
+});

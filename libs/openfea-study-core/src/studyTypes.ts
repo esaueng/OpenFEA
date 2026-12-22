@@ -56,8 +56,8 @@ export interface StudyTypeDefinition<K extends StudyType> extends StudyEntryRule
   resultFields: readonly ResultFieldType[];
   defaultSettings: () => StudyOf<K>["solverSettings"];
   validate: Validate;
-  /** Names the numerical method. The run's provenance stays the record of what actually ran. */
-  solver: { method: string; label: string } | null;
+  /** Names the numerical method and the solver a run starts with. The run's provenance stays the record of what actually ran. */
+  solver: { method: string; label: string; id: string } | null;
 }
 
 const STRUCTURAL_TERMS: StudyTerms = { support: "support", supports: "supports", load: "load", loads: "loads", supportsTitle: "Supports", loadsTitle: "Loads" };
@@ -82,7 +82,7 @@ export const STUDY_TYPES: { [K in StudyType]: StudyTypeDefinition<K> } = {
     resultFields: ["stress", "displacement", "safety_factor", "contact_pressure", "plastic_strain"],
     defaultSettings: () => ({ analysisType: "linear_static", smallDisplacement: true }),
     validate: validateStaticStressStudy,
-    solver: { method: "sparse_static", label: "Sparse linear static" }
+    solver: { method: "sparse_static", label: "Sparse linear static", id: "opencae-core-sparse-tet" }
   },
   linear_buckling: {
     type: "linear_buckling",
@@ -101,7 +101,7 @@ export const STUDY_TYPES: { [K in StudyType]: StudyTypeDefinition<K> } = {
     resultFields: ["mode_shape"],
     defaultSettings: () => ({ modeCount: 3 }),
     validate: validateBucklingStudy,
-    solver: { method: "shift_invert_buckling", label: "Linear eigenvalue buckling" }
+    solver: { method: "shift_invert_buckling", label: "Linear eigenvalue buckling", id: "opencae-core-buckling-tet" }
   },
   harmonic_response: {
     type: "harmonic_response",
@@ -121,7 +121,7 @@ export const STUDY_TYPES: { [K in StudyType]: StudyTypeDefinition<K> } = {
     resultFields: ["displacement", "stress", "safety_factor"],
     defaultSettings: () => ({ minimumFrequency: 0, maximumFrequency: 2_000, dampingRatio: 0.02, frequencyCount: 120 }),
     validate: validateHarmonicStudy,
-    solver: { method: "modal_superposition", label: "Mode superposition" }
+    solver: { method: "modal_superposition", label: "Mode superposition", id: "opencae-core-harmonic-tet" }
   },
   dynamic_structural: {
     type: "dynamic_structural",
@@ -147,7 +147,7 @@ export const STUDY_TYPES: { [K in StudyType]: StudyTypeDefinition<K> } = {
       loadProfile: "ramp"
     }),
     validate: validateDynamicStructuralStudy,
-    solver: { method: "mdof_dynamic", label: "Newmark time integration" }
+    solver: { method: "mdof_dynamic", label: "Newmark time integration", id: "opencae-core-mdof-tet" }
   },
   modal_analysis: {
     type: "modal_analysis",
@@ -168,7 +168,7 @@ export const STUDY_TYPES: { [K in StudyType]: StudyTypeDefinition<K> } = {
     resultFields: ["mode_shape"],
     defaultSettings: () => ({ modeCount: 6 }),
     validate: validateModalStudy,
-    solver: { method: "block_shift_invert_modal", label: "Shift-invert eigenvalue" }
+    solver: { method: "block_shift_invert_modal", label: "Shift-invert eigenvalue", id: "opencae-core-modal-tet" }
   },
   steady_state_thermal: {
     type: "steady_state_thermal",
@@ -186,7 +186,7 @@ export const STUDY_TYPES: { [K in StudyType]: StudyTypeDefinition<K> } = {
     resultFields: ["temperature", "heat_flux"],
     defaultSettings: () => ({ backend: "auto", fidelity: "standard" }),
     validate: validateSteadyStateThermalStudy,
-    solver: { method: "sparse_steady_thermal", label: "Sparse steady conduction" }
+    solver: { method: "sparse_steady_thermal", label: "Sparse steady conduction", id: "opencae-core-steady-thermal" }
   },
   unsupported: {
     type: "unsupported",

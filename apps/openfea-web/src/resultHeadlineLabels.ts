@@ -17,11 +17,12 @@ export type StructuralHeadlineLabels = {
  * Demo) the peak is the end-of-ramp, full-load frame, so it legitimately
  * matches the static answer to display precision; the label has to say it is a
  * peak over time so it is not read as the static result shown for a dynamic run.
+ * A frequency response reports amplitudes at the frequency with the largest one.
  * An envelope mixes cases: its stress, displacement and reaction can each come
  * from a different one.
  */
 export function structuralHeadlineLabels(
-  summary: Pick<StructuralResultSummary, "transient">,
+  summary: Pick<StructuralResultSummary, "transient" | "frequencyResponse">,
   safetyFactorBasis?: string,
   variantKind?: RunVariantRef["kind"]
 ): StructuralHeadlineLabels {
@@ -35,6 +36,15 @@ export function structuralHeadlineLabels(
       safetyFactor: `Min safety factor, any case${basis}`,
       reactionForce: "Largest reaction force",
       peak: "Peak, any case"
+    };
+  }
+  if (summary.frequencyResponse) {
+    return {
+      stress: "Peak stress amplitude",
+      displacement: "Peak displacement amplitude",
+      safetyFactor: `Min safety factor on the amplitude${basis}`,
+      reactionForce: "Reaction force amplitude",
+      peak: "Peak amplitude"
     };
   }
   if (!summary.transient) {

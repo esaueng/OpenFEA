@@ -1,7 +1,8 @@
 import { lazy, startTransition, Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent } from "react";
-import { isModalResultSummary, isRunResultReadyStatus, isStructuralResultSummary, isThermalResultSummary, ModalSolverSettingsSchema } from "@openfea/schema";
+import { BucklingSolverSettingsSchema, HarmonicSolverSettingsSchema, isBucklingResultSummary, isModalResultSummary, isModeShapeResultSummary, isRunResultReadyStatus, isStructuralResultSummary, isThermalResultSummary, ModalSolverSettingsSchema } from "@openfea/schema";
 import type { Constraint, CustomMaterial, DisplayFace, DisplayModel, DynamicSolverSettings, Load, MeshQuality, ModalSolverSettings, NamedSelection, Project, ResultField, ResultRenderBounds, ResultSummary, RunEvent, RunTimingEstimate, RunVariantRef, RunVariantResult, SafetyFactorBasis, SimulationFidelity, Study } from "@openfea/schema";
 import { CloudUpload, FlaskConical, HardDrive, Keyboard, RotateCcw, X } from "lucide-react";
+import { STUDY_TYPES } from "@openfea/study-core";
 import { addLoad, addSupport, assignMaterial, cancelRun, createProject, generateMesh, getResults, getRunVariant, importLocalProject, loadSampleProject, renameProject, repairUploadedStepModel, runMeshConvergence, runSimulation, subscribeToRun, updateStudy as saveStudyPatch, uploadModel, type RunSubscription, type SampleAnalysisType, type SampleModelId } from "./lib/api";
 import { cancelWasmMeshing, type WasmMeshPhaseProgress } from "./lib/wasmMeshing";
 import { buildOpenFeaCoreModelForStudy, resolveSolverBackend } from "./workers/openfeaCoreSolve";
@@ -70,7 +71,7 @@ import { nextSelectedPayloadObject, shouldClearPayloadSelectionOnViewerMiss } fr
 import { hasLegacyStepUploadFaces, hasUnresolvedStepFaceSelections, healStepFaceSelections, healStepHoleSupportSelections, legacyStepFaceHealMessage } from "./stepFaceHealing";
 import { stepGeometryNeedsRepair } from "./stepGeometryState";
 import { createLocalDynamicStructuralStudy, createLocalModalStudy, createLocalStaticStressStudy, createLocalThermalStudy } from "./localProjectFactory";
-import { compatibleResultModeForSummary, createPackedResultPlaybackCache, createResultFrameCache, hasDynamicPlaybackFrames, openingResultFrameIndex, solverMeshSummaryFromResults, synthesizeModalPhaseFields, withDerivedSurfaceSafetyFactorFields, type SolverMeshSummary } from "./resultFields";
+import { compatibleResultModeForSummary, createPackedResultPlaybackCache, createResultFrameCache, hasDynamicPlaybackFrames, openingResultFrameIndex, resultModesForSummary, solverMeshSummaryFromResults, synthesizeModalPhaseFields, withDerivedSurfaceSafetyFactorFields, type SolverMeshSummary } from "./resultFields";
 import { structuralHeadlineLabels } from "./resultHeadlineLabels";
 import { isStructuralStudy, rebaseSafetyFactorFields, rebaseSafetyFactorSummary, resolveSafetyFactorBasis } from "./safetyFactorBasis";
 import { appendResultProbe, availableStressComponents, derivedStressFieldsForComponent, governingVariantIdForProbe, MAX_RESULT_PROBES, resolveResultProbe, resultProbeTopologySignature, selectActiveResultField, semanticResultFieldKey, type ResultProbeAnchor, type ResultProbePin } from "./resultSelection";
@@ -404,7 +405,7 @@ export function WorkspaceApp({ initialAction = null, restoredWorkspace: provided
   const resultPeakLocations = resultSummary && isStructuralResultSummary(resultSummary) ? resultSummary.peakLocations : undefined;
   const resultFieldsForUi = useMemo(() => {
     const converted = basisResultFields.map((field) => resultFieldForUnits(field, displayUnitSystem));
-    return resultSummary && isModalResultSummary(resultSummary)
+    return resultSummary && isModeShapeResultSummary(resultSummary)
       ? synthesizeModalPhaseFields(converted, selectedModeIndex)
       : converted;
   }, [basisResultFields, displayUnitSystem, resultSummary, selectedModeIndex]);
@@ -1026,9 +1027,8 @@ export function WorkspaceApp({ initialAction = null, restoredWorkspace: provided
   }, [activeStep, displayModel, draftLoadDirection, draftLoadType, draftLoadValue, draftPayloadPreview, selectedFace, selectedLoadPoint, selectedPayloadObject, study]);
 
   const loadMarkers = useMemo<ViewerLoadMarker[]>(() => {
-    // Modal analysis ignores loads and hides the Loads step; drawing their
-    // arrows anyway implied they mattered (2026-09 review D17).
-    const markerStudy: Study | null = study?.type === "modal_analysis" ? { ...study, loads: [] } as Study : study;
+    // A modal study ignores the loads it keeps; drawing their arrows would imply they matter.
+    const markerStudy: Study | null = study && !STUDY_TYPES[study.type].usesLoads ? { ...study, loads: [] } as Study : study;
     const markers = createViewerLoadMarkers({ study: markerStudy, loadPreviews: previewLoadEdit ? [previewLoadEdit] : [], draftLoadPreview, displayModel: displayModel ?? undefined });
     return markers.map((marker) => {
       const converted = loadValueForUnits(marker.value, marker.units, displayUnitSystem);
@@ -2367,6 +2367,10 @@ export function WorkspaceApp({ initialAction = null, restoredWorkspace: provided
       ? normalizedDynamicSolverSettings(study.solverSettings, { ...study.solverSettings, ...settings }, settings)
       : study.type === "modal_analysis"
         ? ModalSolverSettingsSchema.parse({ ...study.solverSettings, ...settings })
+        : study.type === "linear_buckling"
+          ? BucklingSolverSettingsSchema.parse({ ...study.solverSettings, ...settings })
+          : study.type === "harmonic_response"
+            ? HarmonicSolverSettingsSchema.parse({ ...study.solverSettings, ...settings })
         : { ...study.solverSettings, ...settings };
     invalidateCompletedRunState();
     void updateStudy(
@@ -2626,11 +2630,9 @@ export function WorkspaceApp({ initialAction = null, restoredWorkspace: provided
           setReportCaptures(results.reportCaptures ? { runId: response.run.id, captures: results.reportCaptures } : null);
           setResultFrameIndex(openingResultFrameIndex(results.summary, results.fields));
           setResultPlaybackPlaying(false);
-          if (study.type === "dynamic_structural") setResultMode("stress");
-          if (isThermalResultSummary(results.summary)) setResultMode("temperature");
-          if (isModalResultSummary(results.summary)) {
+          setResultMode(resultModesForSummary(results.summary)[0]!);
+          if (isModeShapeResultSummary(results.summary)) {
             setSelectedModeIndex(results.summary.modes[0]?.modeIndex ?? 1);
-            setResultMode("mode_shape");
             setShowDeformed(true);
           }
           setCompletedRunId(response.run.id);
@@ -3405,6 +3407,11 @@ function selectedResultStateForExport({
     const mode = summary.modes.find((candidate) => candidate.modeIndex === selectedModeIndex) ?? summary.modes[0];
     if (!mode) throw new Error("The selected modal result has no converged mode to export.");
     return { kind: "modal_mode", modeIndex: mode.modeIndex, frequencyHz: mode.frequencyHz };
+  }
+  if (isBucklingResultSummary(summary)) {
+    const mode = summary.modes.find((candidate) => candidate.modeIndex === selectedModeIndex) ?? summary.modes[0];
+    if (!mode) throw new Error("The selected buckling result has no converged mode to export.");
+    return { kind: "buckling_mode", modeIndex: mode.modeIndex, loadFactor: mode.loadFactor };
   }
   if (isStructuralResultSummary(summary) && summary.transient) {
     const frameField = fields.find((field) => field.frameIndex === selectedFrameIndex && field.timeSeconds !== undefined);

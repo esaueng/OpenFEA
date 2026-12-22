@@ -1,4 +1,5 @@
 import type { ResultProvenanceTier } from "@openfea/schema";
+import type { ResponseCurve } from "../frequencyResponseCurve";
 import type { ConditionalAssessment } from "../resultQuality";
 
 /** Printed where the study or the result does not hold the value. */
@@ -29,6 +30,21 @@ export interface ReportFigure {
   unavailableLabel: string;
   legend: ReportLegend;
   caption: string;
+}
+
+export interface ReportChart {
+  title: string;
+  curve: ResponseCurve;
+  xLabel: string;
+  yLabel: string;
+  /** Printed beside the highest point. */
+  peakLabel: string;
+  caption: string;
+}
+
+export interface ReportAnalysisTable {
+  title: string;
+  table: ReportTable;
 }
 
 export interface ReportBoundaryFigure {
@@ -79,6 +95,10 @@ export interface ReportData {
   naturalFrequencies?: ReportTable;
   /** Modal effective mass per global direction; absent for other analyses and older modal results. */
   massParticipation?: ReportTable;
+  /** Curves drawn above the results tables. */
+  charts?: ReportChart[];
+  /** Tables only this kind of analysis has, in print order. */
+  analysisTables?: ReportAnalysisTable[];
   diagnostics: string[];
   footerDisclaimer: string;
 }

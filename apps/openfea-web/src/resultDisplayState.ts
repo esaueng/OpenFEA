@@ -1,4 +1,4 @@
-import { isModalResultSummary, isStructuralResultSummary, isThermalResultSummary } from "@openfea/schema";
+import { isModeShapeResultSummary, studyTypeOfResult } from "@openfea/schema";
 import type { ResultField, ResultSummary, StressComponent, Study } from "@openfea/schema";
 import type { SolverSurfaceMesh } from "./projectFile";
 import { selectActiveResultField } from "./resultSelection";
@@ -17,10 +17,7 @@ export interface ResultDisplayEligibilityInput {
 }
 
 export function resultSummaryMatchesStudy(summary: ResultSummary, studyType: Study["type"]): boolean {
-  if (isThermalResultSummary(summary)) return studyType === "steady_state_thermal";
-  if (isModalResultSummary(summary)) return studyType === "modal_analysis";
-  if (!isStructuralResultSummary(summary)) return false;
-  return summary.transient ? studyType === "dynamic_structural" : studyType === "static_stress";
+  return studyTypeOfResult(summary) === studyType;
 }
 
 export function isResultDisplayEligible({
@@ -35,9 +32,9 @@ export function isResultDisplayEligible({
   modeIndex
 }: ResultDisplayEligibilityInput): boolean {
   if (!summary || !completedRunId || !resultSummaryMatchesStudy(summary, studyType)) return false;
-  if (isModalResultSummary(summary)) {
+  if (isModeShapeResultSummary(summary)) {
     if (resultMode !== "mode_shape") return false;
-    // Modal fields are produced as one immutable bundle and then expanded into
+    // Mode shapes are produced as one immutable bundle and then expanded into
     // phase frames in memory. A stale upstream field runId must not hide an
     // otherwise valid completed modal result; the run start clears old fields
     // before this bundle is installed.

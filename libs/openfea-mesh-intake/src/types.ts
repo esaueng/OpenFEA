@@ -7,7 +7,7 @@
 // @openfea/solver-cpu, which the browser intake path must not depend on.
 import type { ElementType, SurfaceFacetJson, SurfaceSetJson } from "@openfea/core";
 
-export type CloudAnalysisType = "static_stress" | "dynamic_structural" | "modal_analysis" | "steady_state_thermal";
+export type CloudAnalysisType = "static_stress" | "linear_buckling" | "harmonic_response" | "dynamic_structural" | "modal_analysis" | "steady_state_thermal";
 
 export type CloudStudyLike = {
   id?: string;
