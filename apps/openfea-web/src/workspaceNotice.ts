@@ -1,3 +1,4 @@
+import type { NewEntry } from "./state/openEdits";
 import type { StepId } from "./state/steps";
 
 export type WorkspaceNoticeTone = "error" | "warning" | "success";
@@ -28,6 +29,8 @@ export interface WorkspaceNoticeInputs {
   /** The section where the failed run can be put right; the solver settings when it is not known. */
   runErrorStep?: { step: StepId; stepLabel: string } | null;
   solverRunning: boolean;
+  /** What was still being set up when the active run started. */
+  leftOut?: NewEntry | null;
   /** The edit message that cleared the last results, e.g. `Load updated.` */
   resultsOutdatedBy: string | null;
   /**
@@ -53,7 +56,7 @@ export function workspaceNoticeFor(inputs: WorkspaceNoticeInputs): WorkspaceNoti
   return notice;
 }
 
-function rawNoticeFor({ importError, meshError, meshing, runError, runErrorStep, solverRunning, resultsOutdatedBy, resultsOutdatedSequence, canRun, openNote, storageWarning, readyRunId }: WorkspaceNoticeInputs): WorkspaceNotice | null {
+function rawNoticeFor({ importError, meshError, meshing, runError, runErrorStep, solverRunning, leftOut, resultsOutdatedBy, resultsOutdatedSequence, canRun, openNote, storageWarning, readyRunId }: WorkspaceNoticeInputs): WorkspaceNotice | null {
   if (importError) {
     return { key: `import:${importError}`, tone: "error", title: "Model import failed", message: importError, step: "model", stepLabel: "Geometry" };
   }
@@ -62,6 +65,14 @@ function rawNoticeFor({ importError, meshError, meshing, runError, runErrorStep,
   }
   if (runError && !solverRunning) {
     return { key: `run:${runError}`, tone: "error", title: "Simulation did not complete", message: runError, ...(runErrorStep ?? { step: "run", stepLabel: "Solver settings" }) };
+  }
+  if (leftOut && solverRunning) {
+    return {
+      key: `left-out:${leftOut.noun}`,
+      tone: "warning",
+      title: "Not part of this run",
+      message: `The new ${leftOut.noun} was not added before the run started. To include it, press ${leftOut.button} and run again.`
+    };
   }
   if (storageWarning) {
     return { key: `storage:${storageWarning}`, tone: "warning", title: "Not saved in this browser", message: storageWarning };

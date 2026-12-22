@@ -1,7 +1,7 @@
 import { writeWorkspacePointer } from "../autosaveStorage";
 import { resultBundleForSession } from "./resultSession";
 import type { ProjectShelf } from "../lib/projectShelf";
-import { withProjectName } from "./projectDocument";
+import { studyById, withProjectName } from "./projectDocument";
 import { projectRecordOf } from "./projectRecord";
 import type { OpenedProject, ProjectSlot, ProjectStorage } from "./projectStorage";
 import { errorMessage, say, type WorkspaceRuntime } from "./runtime";
@@ -20,6 +20,8 @@ interface OpenSlot {
   untouchedProject: WorkspaceState["document"]["project"];
   /** What the library holds of it; null before the first save. */
   stored: ProjectContent | null;
+  /** What a file on the user's disk holds in full; null when there is none. */
+  inFile: ProjectContent | null;
   storedResults: Set<string>;
 }
 
@@ -47,7 +49,9 @@ export function createPersistence(runtime: WorkspaceRuntime, storage: ProjectSto
   const isChanged = (target: OpenSlot, state: WorkspaceState) => !shallowEqual<ProjectContent | null>(projectContent(state), target.stored);
 
   function writePointer(): void {
-    writeWorkspacePointer({ projectId: open?.slot.id ?? null, themeMode: store.getState().preferences.themeMode });
+    const projectId = open?.slot.id ?? null;
+    storage.showOpen(projectId);
+    writeWorkspacePointer({ projectId, themeMode: store.getState().preferences.themeMode });
   }
 
   function cancelTimer(): void {
@@ -85,8 +89,8 @@ export function createPersistence(runtime: WorkspaceRuntime, storage: ProjectSto
       const resultsFailure = await storeFileResults(target, state).then(() => null, (error: unknown) => ({ error }));
       const outcome = await storage.save(target.slot, record, isUntouched(target, state), changed);
       if (typeof outcome === "object") continueWithCopy(target, record.project.name, outcome.copy);
-      if (resultsFailure) throw resultsFailure.error;
       target.stored = projectContent(state);
+      if (resultsFailure) throw resultsFailure.error;
       if (store.getState().storage.saveFailed) store.update((current) => patchSlice(current, "storage", { saveFailed: false }));
     } catch (error) {
       if (open === target) unsaved = true;
@@ -123,6 +127,14 @@ export function createPersistence(runtime: WorkspaceRuntime, storage: ProjectSto
     }
   }
 
+  /** The studies whose current results are in this page only. Outdated ones do not count: no file would take them either. */
+  function studiesWithUnstoredResults(target: OpenSlot, { document, results }: WorkspaceState): string[] {
+    return Object.entries(results).flatMap(([studyId, { storedAs, unstored, data, outdatedBy }]) => {
+      const lost = data && !outdatedBy && (storedAs ? !target.storedResults.has(storedAs) : unstored);
+      return (lost && studyById(document.project, studyId)?.name) || [];
+    });
+  }
+
   async function removeUntouched({ id, revision }: ProjectSlot): Promise<void> {
     const entry = (await shelf.list()).find((item) => item.id === id);
     // Another tab may have changed it since.
@@ -134,7 +146,7 @@ export function createPersistence(runtime: WorkspaceRuntime, storage: ProjectSto
 
     /** Continues saving a project that was just read from storage. */
     adopt(project: OpenedProject): void {
-      open = { slot: project.slot, untouchedProject: project.untouched ? project.record.project : null, stored: project.unsaved ? null : projectContent(store.getState()), storedResults: new Set() };
+      open = { slot: project.slot, untouchedProject: project.untouched ? project.record.project : null, stored: project.unsaved ? null : projectContent(store.getState()), inFile: null, storedResults: new Set() };
       // Results read back from storage need no second copy; those that arrived in memory do.
       for (const [studyId, ref] of Object.entries(project.record.results)) {
         if (ref.storedAs && !project.bundles[studyId]) open.storedResults.add(ref.storedAs);
@@ -143,13 +155,24 @@ export function createPersistence(runtime: WorkspaceRuntime, storage: ProjectSto
       if (project.unsaved) scheduleSave();
       writePointer();
       if (project.copies.length) say(runtime, `This project was changed in two tabs. Changes that were not saved when their tab closed are kept as a copy, ${project.copies.map((name) => `“${name}”`).join(", ")}, listed under Recent.`);
+      if (project.unreadable) say(runtime, "This project was changed in two tabs. The last changes made in the tab that was closed could not be recovered, because this browser no longer holds the model they belong to.");
     },
 
-    /** Saves what is open. True when that failed, and leaving the project now would lose what the user did in it. */
-    async wouldLoseWork(): Promise<boolean> {
+    /** Saves what is open, and names what only this page holds all the same: leaving the project now would lose it. */
+    async unsavedWork(): Promise<string | null> {
       await flush();
       const state = store.getState();
-      return state.storage.saveFailed && open !== null && !isUntouched(open, state) && isChanged(open, state);
+      if (!open || isUntouched(open, state) || shallowEqual<ProjectContent | null>(projectContent(state), open.inFile)) return null;
+      const studies = studiesWithUnstoredResults(open, state);
+      return [
+        ...(state.storage.saveFailed && isChanged(open, state) ? ["its latest changes"] : []),
+        ...(studies.length ? [`the results of ${studies.join(", ")}`] : [])
+      ].join(" and ") || null;
+    },
+
+    /** A file the user has holds the project in full, as it is in this state. */
+    noteFile(state: WorkspaceState): void {
+      if (open) open.inFile = projectContent(state);
     },
 
     /**
@@ -183,7 +206,7 @@ export function createPersistence(runtime: WorkspaceRuntime, storage: ProjectSto
 
     /** The document now holds a project the library does not know. */
     enterNewProject({ untouched }: { untouched: boolean }): string {
-      open = { slot: storage.newSlot(), untouchedProject: untouched ? store.getState().document.project : null, stored: null, storedResults: new Set() };
+      open = { slot: storage.newSlot(), untouchedProject: untouched ? store.getState().document.project : null, stored: null, inFile: null, storedResults: new Set() };
       unsaved = false;
       scheduleSave();
       writePointer();

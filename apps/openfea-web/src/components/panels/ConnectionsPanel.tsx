@@ -23,7 +23,10 @@ export function ConnectionsPanel({ project, study, displayModel, modelBodies = [
   const problem = connectionProblem(study, modelBodies, connectionPair);
   const connected = isConnected(study, connectionPair);
   const [first, second] = connectionPair;
-  useOpenEdit(first || second ? {} : null);
+  const { noun } = CONNECTION_DEFINITIONS[type];
+  const adds = first && second && !problem ? { noun, button: `Add ${noun}` } : undefined;
+  // The faces of a connection the study has are only being looked at.
+  useOpenEdit((first || second) && !connected ? { adds } : null);
   const replace = (changed: MeshConnection) => onConnectionsChange?.(study.contacts.map((connection) => (connection.id === changed.id ? changed : connection)));
 
   return (
@@ -71,7 +74,7 @@ export function ConnectionsPanel({ project, study, displayModel, modelBodies = [
       {connected && <p className="field-note">These faces are already connected.</p>}
       <button className="outline-action wide" type="button" disabled={!first || !second || connected || Boolean(problem) || !onConnectionsChange} onClick={() => {
         if (first && second) onConnectionsChange?.([...study.contacts, newConnection(type, first, second)]);
-      }}><Plus size={18} />Add {CONNECTION_DEFINITIONS[type].noun}</button>
+      }}><Plus size={18} />Add {noun}</button>
       {!thermal && <p className="field-note connection-method">Ties and contacts are held by very stiff springs between the faces, so a tiny gap or overlap remains. The two meshes do not have to match.</p>}
     </Panel>
   );

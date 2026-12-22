@@ -21,7 +21,7 @@ export function quantityFromText(text: string, kind: UnitKind, unitSystem: UnitS
  * project's. It also takes another unit, such as "5 kN" or "2 in": the unit box
  * then shows the converted value, and leaving the field writes it in.
  */
-export function QuantityField({ label, kind, value, unitSystem, onChange, onCommit, error, placeholder, disabled }: {
+export function QuantityField({ label, kind, value, unitSystem, onChange, onCommit, error, invalid = false, placeholder, disabled }: {
   label: ReactNode;
   kind: UnitKind;
   value: number;
@@ -32,6 +32,8 @@ export function QuantityField({ label, kind, value, unitSystem, onChange, onComm
   onCommit?: (stored: number | null) => void;
   /** Why the form refuses the value. Text that cannot be read gives its own reason. */
   error?: string | null;
+  /** The form refuses the value and gives the reason itself. */
+  invalid?: boolean;
   placeholder?: string;
   disabled?: boolean;
 }) {
@@ -60,7 +62,7 @@ export function QuantityField({ label, kind, value, unitSystem, onChange, onComm
             disabled={disabled}
             autoComplete="off"
             spellCheck={false}
-            aria-invalid={message ? true : undefined}
+            aria-invalid={message || invalid ? true : undefined}
             aria-describedby={[unit ? unitId : "", message ? errorId : ""].filter(Boolean).join(" ") || undefined}
             onChange={(event) => {
               const text = event.currentTarget.value;

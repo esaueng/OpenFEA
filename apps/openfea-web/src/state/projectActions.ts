@@ -120,11 +120,12 @@ export function createProjectActions(runtime: WorkspaceRuntime, services: Projec
 
   /**
    * Opens another project. The open one stays in the library, so it is only at
-   * risk when this browser could not store it; then the user decides first.
+   * risk when this browser could not store all of it; then the user decides first.
    */
   async function leaveFor(actionLabel: string, proceed: () => Promise<void>): Promise<void> {
-    if (!await persistence.wouldLoseWork()) return proceed();
-    ask({ actionLabel, losses: [], unsavedProject: store.getState().document.project?.name, proceed: () => void proceed() });
+    const unsaved = await persistence.unsavedWork();
+    if (!unsaved) return proceed();
+    ask({ actionLabel, losses: [], unsavedProject: store.getState().document.project?.name, unsaved, proceed: () => void proceed() });
   }
 
   async function openSample(sample: SampleModelId, analysisType: SampleAnalysisType): Promise<void> {
@@ -140,7 +141,10 @@ export function createProjectActions(runtime: WorkspaceRuntime, services: Projec
   async function openFileNow(file: File): Promise<void> {
     trackDetail("feature_category", "import");
     try {
-      const outcome = await replace(() => services.importLocalProject(file), (response) => show(response, { replaces: "new project" }));
+      const outcome = await replace(() => services.importLocalProject(file), (response) => {
+        show(response, { replaces: "new project" });
+        persistence.noteFile(store.getState());
+      });
       if (outcome === "edited") failToOpen(notOpened(file.name));
     } catch (error) {
       trackDetail("error_import");
@@ -216,8 +220,8 @@ export function createProjectActions(runtime: WorkspaceRuntime, services: Projec
     return { bundles, outdated, unreadable };
   }
 
-  /** Says how it went; null when the user closed the file picker. */
-  async function writeProjectFile(): Promise<{ saved: boolean; message: string } | null> {
+  /** Says how it went; null when the user closed the file picker. A file can be written without everything the project has. */
+  async function writeProjectFile(): Promise<{ saved: "all" | "part" | "nothing"; message: string } | null> {
     const state = store.getState();
     const { project, displayModel, activeStudyId } = state.document;
     if (!project || !displayModel) return null;
@@ -241,19 +245,21 @@ export function createProjectActions(runtime: WorkspaceRuntime, services: Projec
       trackDetail("feature_category", "export");
       trackUsage("export_completed");
       const volumesLeftOut = volumeCount < Object.values(bundles).filter((bundle) => bundle.volumeMesh).length;
-      const message = [
+      const [headline, ...leftOut] = [
         resultsIncluded
           ? "Project saved to local disk."
           : `Project setup saved to local disk without its results: with them the file would exceed the ${MAX_LOCAL_PROJECT_FILE_BYTES / 1024 / 1024} MiB that OpenFEA can open.`,
         resultsIncluded && volumesLeftOut && "The values inside the parts were too large for the file. After opening it, run the simulation again to see contours on a section.",
         outdated.length > 0 && resultsLeftOut(outdated, "they are outdated"),
         unreadable.length > 0 && resultsLeftOut(unreadable, "they could not be read from this browser")
-      ].filter(Boolean).join(" ");
-      return { saved: true, message };
+      ].filter((sentence) => sentence !== false);
+      const complete = resultsIncluded && !leftOut.length;
+      if (complete) persistence.noteFile(state);
+      return { saved: complete ? "all" : "part", message: [headline, ...leftOut].join(" ") };
     } catch (error) {
       if (isAbortError(error)) return null;
       trackDetail("error_storage");
-      return { saved: false, message: errorMessage(error, "Could not save project.") };
+      return { saved: "nothing", message: errorMessage(error, "Could not save project.") };
     }
   }
 
@@ -306,14 +312,14 @@ export function createProjectActions(runtime: WorkspaceRuntime, services: Projec
 
     confirmPending,
 
-    /** Writes the unsaved project to a file, then goes on. Without the file the question stays. */
+    /** Writes the unsaved project to a file, then goes on. The question stays while the file does not hold all of it. */
     async savePendingFirst(): Promise<void> {
       const pending = store.getState().imports.pendingReplacement;
       const outcome = pending && await writeProjectFile();
       if (!outcome || store.getState().imports.pendingReplacement !== pending) return;
       say(runtime, outcome.message);
-      if (outcome.saved) confirmPending();
-      else ask({ ...pending, problem: outcome.message });
+      if (outcome.saved === "all") confirmPending();
+      else ask({ ...pending, problem: undefined, [outcome.saved === "part" ? "incompleteFile" : "problem"]: outcome.message });
     },
 
     cancelPending(): void {

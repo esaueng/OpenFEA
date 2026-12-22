@@ -9,7 +9,7 @@ import { resolveSolverBackend } from "@openfea/core-adapter";
 import { describeRunFailure } from "../runFailure";
 import { openStep } from "./navigation";
 import { amendProject, replaceStudy, studyById } from "./projectDocument";
-import { firstModeIndex, resultSessionReducer, type ResultData } from "./resultSession";
+import { firstModeIndex, isUnstoredRun, resultSessionReducer, type ResultData } from "./resultSession";
 import { meshInputsSignature, runInputsSignature } from "./runInputs";
 import { errorMessage, say, type WorkspaceRuntime } from "./runtime";
 import type { WorkspaceServices } from "./services";
@@ -70,12 +70,15 @@ export function createRunController(runtime: WorkspaceRuntime, services: RunServ
     detach();
     const run = generation;
     const inputs: RunInputs = { project, study, displayModel };
+    const leftOut = edits.newEntry();
     const startedAt = isAnalyticsEnabled() ? performance.now() : null;
     trackDetail("feature_category", "solve");
     store.update((current) => withMessage(withMessage({
       ...current,
       playback: { ...current.playback, playing: false },
-      run: { ...IDLE_RUN, active: { studyId: study.id, runId: null }, phase: "Starting simulation run." }
+      // Dismissing the notice for an earlier run was not about this one.
+      notices: leftOut ? { ...current.notices, dismissedKey: null } : current.notices,
+      run: { ...IDLE_RUN, active: { studyId: study.id, runId: null }, phase: "Starting simulation run.", leftOut }
     }, "Starting simulation run."), runDiagnosticsMessage(study, displayModel)));
 
     let runId: string;
@@ -164,9 +167,9 @@ export function createRunController(runtime: WorkspaceRuntime, services: RunServ
     }
     const stay = edits.any();
     store.update((state) => completeRun(state, { runId, inputs, bundle, elapsedMs: timing?.elapsedMs ?? null, stay }));
-    if (diagnosticIds(bundle).includes("local-results-persistence")) {
+    if (isUnstoredRun(bundle)) {
       trackDetail("error_storage");
-      say(runtime, "These results are too large for this browser's storage and will be lost when the page closes. Save the project to a file to keep them.");
+      say(runtime, "These results are too large for this browser's storage. They are lost when you close this page or open another project. Save the project to a file to keep them.");
       hooks.onResultsNotStored?.();
     }
     const truncation = truncationMessageForDiagnostics(bundle.summary.diagnostics);
@@ -282,10 +285,6 @@ function runDiagnosticsMessage(study: Study, displayModel: DisplayModel): string
     `loads=${study.loads.length}`,
     `mesh=${study.meshSettings.status}`
   ].join("; ") + ".";
-}
-
-function diagnosticIds(bundle: LocalResultBundle): string[] {
-  return bundle.summary.diagnostics?.map((diagnostic) => diagnostic.id) ?? [];
 }
 
 /**

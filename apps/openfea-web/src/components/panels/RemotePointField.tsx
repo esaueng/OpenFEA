@@ -43,7 +43,7 @@ function PointFields({ point, frame, unitSystem, onChange }: { point: LoadApplic
   return (
     <div className="probe-fields">
       {(["X", "Y", "Z"] as const).map((axis, index) => (
-        <QuantityField key={axis} label={axis} kind="length" value={mm[index]!} unitSystem={unitSystem} onChange={(value) => change(index, value)} />
+        <QuantityField key={axis} label={axis} kind="length" value={mm[index]!} unitSystem={unitSystem} invalid={!Number.isFinite(mm[index])} onChange={(value) => change(index, value)} />
       ))}
     </div>
   );

@@ -26,7 +26,7 @@ const PRESSURE_CHOICES: readonly DirectionChoice[] = [{ ...INTO, label: "Into th
  * global axis. `value` is null for an older pressure that keeps a fixed
  * direction, which matches neither choice.
  */
-export function DirectionField({ alongFaceNormal, value, onChange }: { alongFaceNormal: boolean; value: LoadDirectionLabel | null; onChange: (direction: LoadDirectionLabel) => void }) {
+export function DirectionField({ alongFaceNormal, value, invalid, onChange }: { alongFaceNormal: boolean; value: LoadDirectionLabel | null; invalid: boolean; onChange: (direction: LoadDirectionLabel) => void }) {
   const axis = AXIS_DIRECTIONS.find((label) => label === value);
   const choices = alongFaceNormal
     ? PRESSURE_CHOICES
@@ -35,7 +35,7 @@ export function DirectionField({ alongFaceNormal, value, onChange }: { alongFace
   return (
     <div className="field direction-field">
       <HelpLabel helpId="loadDirection">Direction</HelpLabel>
-      <div className={`segmented direction-choice${alongFaceNormal ? " pressure-direction" : ""}`} role="radiogroup" aria-label="Direction" onKeyDown={handleRadioGroupKeyDown}>
+      <div className={`segmented direction-choice${alongFaceNormal ? " pressure-direction" : ""}`} aria-invalid={invalid || undefined} role="radiogroup" aria-label="Direction" onKeyDown={handleRadioGroupKeyDown}>
         {choices.map((choice, index) => (
           <button
             key={choice.id}

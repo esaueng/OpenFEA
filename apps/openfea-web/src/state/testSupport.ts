@@ -146,6 +146,22 @@ export function memoryStorage(initial: Record<string, string> = {}) {
   };
 }
 
+/** The browser's lock manager, shared by the tabs of one test. */
+export function fakeLocks() {
+  const held = new Set<string>();
+  return {
+    async request<Result>(name: string, work: () => Promise<Result>): Promise<Result> {
+      held.add(name);
+      try {
+        return await work();
+      } finally {
+        held.delete(name);
+      }
+    },
+    query: async () => ({ held: [...held].map((name) => ({ name })) })
+  };
+}
+
 /** The autosave of the versions that kept one project, with one study, in localStorage. */
 export function legacyAutosave(project: Project, displayModel: DisplayModel, { results, ui = {}, savedAt = "2026-01-02T03:04:05.000Z" }: { results?: LocalResultBundle; ui?: Record<string, unknown>; savedAt?: string } = {}): string {
   return JSON.stringify({

@@ -51,13 +51,13 @@ export function SupportsPanel({ project, displayModel, selectedFace, study, draf
   // additional faces toggle on from the selection list below. The checklist
   // clears once a support is added, so the next Add starts from one face.
   const [extraSelectionRefs, toggleExtraRef] = useAdditionalFaces(study.constraints.length, additionalSelectionRefs, onToggleAdditionalSelectionRef);
-  const newSupport = useNewEntryEdit(study.constraints.length);
+  const definition = CONSTRAINT_DEFINITIONS[type ?? "unsupported"];
+  const newSupport = useNewEntryEdit(study.constraints.length, { noun: definition.noun, button: `Add ${definition.noun}` });
   const list = (
     <SupportEditorList editingId={editingId} onEditingIdChange={setEditingId} study={study} displayModel={displayModel} unitSystem={unitSystem} retargetFace={selectedFace} onUpdateSupport={onUpdateSupport} onRemoveSupport={onRemoveSupport} />
   );
   if (!type) return <UnsupportedStudyPanel study={study} step="supports">{list}</UnsupportedStudyPanel>;
 
-  const definition = CONSTRAINT_DEFINITIONS[type];
   // The draft temperature lives in the workspace so a viewer pick uses the
   // typed value too (2026-09 review D12).
   const parameters: EntryParameters = {
@@ -303,6 +303,7 @@ export function FixedComponentsField({ components, onChange }: { components: rea
             <label className="toggle" key={component}>
               <input
                 type="checkbox"
+                aria-invalid={components.length === 0 || undefined}
                 checked={components.includes(component)}
                 onChange={() => onChange(components.includes(component)
                   ? components.filter((candidate) => candidate !== component)
@@ -585,14 +586,15 @@ export function LoadsPanel({
   const { loadTypes, terms, physics } = STUDY_TYPES[study.type];
   const offeredTypes: readonly SupportedLoadType[] = loadTypes;
   const [editingLoadId, setEditingLoadId] = useOpenEntry(study.loads.filter(({ type }) => isSupportedLoadType(type)), openEntryId, onEntryClosed);
-  const newLoad = useNewEntryEdit(study.loads.length);
   const loadType = offeredTypes.find((type) => type === draftLoadType) ?? offeredTypes[0];
   const definition = LOAD_DEFINITIONS[loadType ?? "unsupported"];
+  const carriesPayload = definition.controls.includes("payload_object");
+  const noun = carriesPayload ? definition.noun : terms.load;
+  const newLoad = useNewEntryEdit(study.loads.length, { noun, button: `Add ${noun}` });
   const quantity = definition.quantities[0];
   const directed = definition.controls.includes("direction");
   const alongFaceNormal = definition.alongFaceNormal === true;
   const direction = directionForLoadType(loadType ?? "unsupported", draftLoadDirection);
-  const carriesPayload = definition.controls.includes("payload_object");
   const needsRemotePoint = definition.controls.includes("remote_point");
   const needsOpposingFace = definition.controls.includes("opposing_face");
   const actsOnBody = definition.selection === "body";
@@ -744,6 +746,7 @@ export function LoadsPanel({
           manualMassKg={draftLoadValue}
           calculatedMassKg={calculatedPayloadMass}
           massKg={effectiveDraftValue}
+          error={magnitudeError}
           onPayloadMaterialChange={setPayloadMaterialId}
           onPayloadMassModeChange={setPayloadMassMode}
           onManualMassChange={onDraftLoadValueChange}
@@ -751,7 +754,7 @@ export function LoadsPanel({
       ) : quantity ? (
         <LoadQuantityFields definition={definition} value={effectiveDraftValue} extras={extras} thermalStudies={thermalStudies} unitSystem={unitSystem} error={magnitudeError} extrasErrors={extrasErrors} onValueChange={onDraftLoadValueChange} onExtrasChange={(next) => setExtraDrafts((current) => ({ ...current, [loadType]: next }))} />
       ) : null}
-      {directed && <DirectionField alongFaceNormal={alongFaceNormal} value={direction} onChange={onDraftLoadDirectionChange} />}
+      {directed && <DirectionField alongFaceNormal={alongFaceNormal} value={direction} invalid={directionError !== null} onChange={onDraftLoadDirectionChange} />}
       <EffectLine text={draftEffect} />
       {needsRemotePoint && <RemotePointField point={remotePoint} displayModel={displayModel} unitSystem={unitSystem} onChange={(point) => setTypedRemotePoint({ point, pick: selectedLoadPoint })} />}
       {needsOpposingFace && <OpposingFaceField value={secondarySelectionRef} options={secondaryFaceOptions} onChange={setSecondarySelectionRef} />}
@@ -777,7 +780,7 @@ export function LoadsPanel({
           ...(needsOpposingFace ? { secondarySelectionRef } : {}),
           ...(extraLoadRefsForAdd.length ? { selectionRefs: extraLoadRefsForAdd } : {})
         }
-      )}>{/* selectionRefs travel in payloadMetadata and are split out by the workspace handler. */}<Plus size={18} />Add {carriesPayload ? definition.noun : terms.load}{extraLoadRefsForAdd.length ? ` (${extraLoadRefsForAdd.length + 1} faces)` : ""}</button>
+      )}>{/* selectionRefs travel in payloadMetadata and are split out by the workspace handler. */}<Plus size={18} />Add {noun}{extraLoadRefsForAdd.length ? ` (${extraLoadRefsForAdd.length + 1} faces)` : ""}</button>
       {hasDraftPlacement && !draftAddError && justAddedNotice && <p className="field-note" role="status">{justAddedNotice}</p>}
       </div>
       {structuralStudy && (
@@ -799,10 +802,10 @@ export function LoadsPanel({
   );
 }
 
-function OpposingFaceField({ value, options, onChange }: { value: string; options: Study["namedSelections"]; onChange: (selectionRef: string) => void }) {
+function OpposingFaceField({ value, options, invalid, onChange }: { value: string; options: Study["namedSelections"]; invalid?: boolean; onChange: (selectionRef: string) => void }) {
   return (
     <label className="field">Opposing face
-      <select value={value} onChange={(event) => onChange(event.currentTarget.value)}>
+      <select value={value} aria-invalid={invalid || undefined} onChange={(event) => onChange(event.currentTarget.value)}>
         <option value="">Choose a different face</option>
         {options.map((selection) => <option key={selection.id} value={selection.id}>{selection.name}</option>)}
       </select>
@@ -820,6 +823,7 @@ function PayloadMassControls({
   manualMassKg,
   calculatedMassKg,
   massKg,
+  error,
   onPayloadMaterialChange,
   onPayloadMassModeChange,
   onManualMassChange
@@ -833,6 +837,7 @@ function PayloadMassControls({
   calculatedMassKg: number;
   /** The mass the load applies. */
   massKg: number;
+  error: string | null;
   onPayloadMaterialChange: (materialId: string) => void;
   onPayloadMassModeChange: (mode: PayloadMassMode) => void;
   onManualMassChange: (massKg: number) => void;
@@ -887,7 +892,7 @@ function PayloadMassControls({
           <small>Use a measured mass instead of material density times model volume.</small>
         </span>
       </label>
-      {payloadMassMode === "manual" && <QuantityField label={<HelpLabel helpId="loadMagnitude">Payload mass</HelpLabel>} kind="mass" value={manualMassKg} unitSystem={unitSystem} onChange={onManualMassChange} />}
+      {payloadMassMode === "manual" && <QuantityField label={<HelpLabel helpId="loadMagnitude">Payload mass</HelpLabel>} kind="mass" value={manualMassKg} unitSystem={unitSystem} error={error} onChange={onManualMassChange} />}
       <Info label="Selected density" value={formatDensity(selectedPayloadMaterial.density, "kg/m^3", unitSystem)} />
       <Info label="Calculated mass" value={formatMass(calculatedMassKg, "kg", unitSystem)} />
       <Callout>{formatEquivalentForce(equivalentForceForLoad({ type: "gravity", parameters: { value: massKg } }), unitSystem)} equivalent weight.</Callout>
@@ -1198,6 +1203,7 @@ export function LoadEditForm({ load, study, thermalStudies = [], displayModel, u
           manualMassKg={value}
           calculatedMassKg={calculatedPayloadMass}
           massKg={editedValue}
+          error={magnitudeError}
           onPayloadMaterialChange={setPayloadMaterialId}
           onPayloadMassModeChange={setPayloadMassMode}
           onManualMassChange={setValue}
@@ -1205,13 +1211,13 @@ export function LoadEditForm({ load, study, thermalStudies = [], displayModel, u
       ) : quantity ? (
         <LoadQuantityFields definition={definition} value={value} extras={extras} thermalStudies={thermalStudies} unitSystem={unitSystem} error={magnitudeError} extrasErrors={extrasErrors} onValueChange={setValue} onExtrasChange={setExtras} />
       ) : null}
-      {directed && <DirectionField alongFaceNormal={alongFaceNormal} value={shownDirection} onChange={setChosenDirection} />}
+      {directed && <DirectionField alongFaceNormal={alongFaceNormal} value={shownDirection} invalid={directionError !== null} onChange={setChosenDirection} />}
       {pressureAction?.kind === "traction" && (
         <Callout>This pressure keeps the fixed direction {fixedDirectionText(pressureAction.direction, displayModel)}, which is not square to its face. The solver applies it as a traction in that direction. Choose a side above to make it act square to the face.</Callout>
       )}
       <EffectLine text={loadEffect(previewLoad, faces, unitSystem, sampleSolidVolumeMm3(displayModel.coreCloudGeometry)) ?? pendingLoadEffect(type, faces)} />
       {needsRemotePoint && <RemotePointField point={remotePoint} displayModel={displayModel} unitSystem={unitSystem} onChange={setRemotePoint} />}
-      {needsOpposingFace && <OpposingFaceField value={secondarySelectionRef} options={secondaryFaceOptions} onChange={setSecondarySelectionRef} />}
+      {needsOpposingFace && <OpposingFaceField value={secondarySelectionRef} options={secondaryFaceOptions} invalid={opposingFaceError !== null} onChange={setSecondarySelectionRef} />}
       {definition.caution && <Callout>{definition.caution}</Callout>}
       <PlacementReadout selectedRef={selectedRef} label={selectedRef ? selectionDisplayName(study, displayModel, selectedRef.id, unitSystem) : undefined} />
       {!selectionIsBody && !carriesPayload && <MoveToPickedFace face={pickedElsewhere} checked={moveToPicked} unitSystem={unitSystem} onChange={setMoveToPicked} />}
@@ -1427,7 +1433,7 @@ export function SupportEditForm({ support, study, displayModel, unitSystem, reta
     ? displayFacesWithFirst(study, displayModel, targetFace, support.selectionRefs)
     : displayFacesForEntry(study, displayModel, support);
   const faceError = type === "symmetry" ? symmetryError(symmetryCheckForFaces(facesInGlobalAxes(faces, displayModel))) : null;
-  const parameterErrors = parameterErrorsByKey(definition, parameters, storedEntryLabel(support) ?? "");
+  const parameterErrors = parameterErrorsByKey(definition, parameters, supportDisplayLabels(study.constraints).get(support.id) ?? "");
   const formError = faceError ?? otherParameterError(definition, parameterErrors);
   const error = formError ?? Object.values(parameterErrors)[0];
   function savedParameters(): EntryParameters {

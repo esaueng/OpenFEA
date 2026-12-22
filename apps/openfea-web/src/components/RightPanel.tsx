@@ -19,7 +19,7 @@ export function RightPanel(props: RightPanelProps) {
   // Next reads as "finish this", so it stores what is open in the panel's
   // forms. The outline only leaves.
   const goToNext = () => {
-    if (next && openEdits?.commit() !== false) onStepSelect(next.step);
+    if (next && openEdits?.finishStep() !== false) onStepSelect(next.step);
   };
   const [footerSlot, setFooterSlot] = useState<HTMLDivElement | null>(null);
   return (

@@ -8,10 +8,10 @@ import type { LocalResultBundle } from "../projectFile";
 import { commitProject, openDocument } from "./projectDocument";
 import { PartRegistry } from "./projectParts";
 import { projectRecordOf, restoredWorkspaceState, type ProjectRecord } from "./projectRecord";
-import { createProjectStorage } from "./projectStorage";
+import { createProjectStorage, type ProjectStorageOptions } from "./projectStorage";
 import { resultSessionReducer } from "./resultSession";
 import { deriveStudyForType } from "./studyCommands";
-import { legacyAutosave, memoryStorage, sampleProject, staticResults } from "./testSupport";
+import { fakeLocks, legacyAutosave, memoryStorage, sampleProject, staticResults } from "./testSupport";
 import { initialWorkspaceState, patchSlice } from "./workspaceState";
 
 const { project, displayModel, study } = await sampleProject();
@@ -21,13 +21,14 @@ beforeEach(() => {
   vi.stubGlobal("indexedDB", new IDBFactory());
 });
 
-function setup(initial: Record<string, string> = {}) {
+function setup(initial: Record<string, string> = {}, { locks }: Pick<ProjectStorageOptions, "locks"> = {}) {
   const storage = memoryStorage(initial);
   const results = new Map<string, LocalResultBundle>();
   const library = createProjectLibrary();
   const open = () => createProjectStorage({
     library,
     storage,
+    locks,
     results: { save: async (key, bundle) => void results.set(key, bundle), load: async (key) => results.get(key) ?? null }
   });
   return { storage, results, library, open, projects: open() };
@@ -171,8 +172,8 @@ describe("edits in the last moments before the page closes", () => {
 
 describe("the journal of one tab and the saves of another", () => {
   /** Two tabs on one saved project. */
-  async function twoTabs() {
-    const context = setup();
+  async function twoTabs(options?: Pick<ProjectStorageOptions, "locks">) {
+    const context = setup({}, options);
     const slot = context.projects.newSlot();
     await context.projects.save(slot, recordOf("Bracket", "2026-01-01T00:00:00.000Z"), false);
     const [first, second] = [context.open(), context.open()];
@@ -263,6 +264,100 @@ describe("the journal of one tab and the saves of another", () => {
     const copy = (await library.list()).find((entry) => entry.name === "Edited in B")!;
     const { meshSettings } = (await open().open(copy.id))!.record.project.studies[0]!;
     expect(meshSettings).toEqual({ preset: study.meshSettings.preset, status: "not_started" });
+  });
+
+  describe("when the other tab gave the project another model", () => {
+    /** What a tab has after an edit: the model it read from the library is the same object still. */
+    const edited = ({ record }: { record: ProjectRecord }, name: string, savedAt: string): ProjectRecord => ({ ...record, savedAt, project: { ...record.project, name } });
+    const other = { format: "step", filename: "other.step", contentBase64: "T1RIRVI=" } as const;
+    const otherModel = (name: string, savedAt: string): ProjectRecord => {
+      const record = recordOf(name, savedAt);
+      return { ...record, displayModel: { ...record.displayModel, nativeCad: other } };
+    };
+    const parts = async (library: ReturnType<typeof createProjectLibrary>, id: string) => [...(await library.load(id))!.parts.values()].map((part) => (part as { filename?: string }).filename).filter(Boolean).sort();
+
+    test("edits made on the model it replaced are still kept as a copy", async () => {
+      // The journal leaves out what the library holds, and the other tab's save had removed it.
+      const { id, first, second, firstSlot, secondTab, secondSlot, reopen, names, library, storage, open } = await twoTabs();
+      await first.save(firstSlot, otherModel("Edited in A", "2026-01-01T00:00:05.000Z"), false);
+      second.writeJournal(secondSlot, edited(secondTab, "Edited in B", "2026-01-01T00:00:09.000Z"));
+      expect(await reopen()).toMatchObject({ copies: ["Edited in B"], unreadable: false, record: { project: { name: "Edited in A" }, displayModel: { nativeCad: { filename: "other.step" } } } });
+      expect(await names()).toEqual(["Edited in A", "Edited in B"]);
+      const copy = (await library.list()).find((entry) => entry.name === "Edited in B")!;
+      expect((await open().open(copy.id))?.record.displayModel.nativeCad?.filename).toBe("part.step");
+      expect(storage.getItem(projectJournalKey(id))).toBeNull();
+    });
+
+    test("the replaced model goes once no other tab and no journal needs it", async () => {
+      const locks = fakeLocks();
+      const { id, first, second, firstSlot, secondTab, secondSlot, reopen, library } = await twoTabs({ locks });
+      first.showOpen(id);
+      second.showOpen(id);
+      await first.save(firstSlot, otherModel("Edited in A", "2026-01-01T00:00:05.000Z"), false);
+      expect(await parts(library, id)).toEqual(["other.step", "part.step"]);
+      second.writeJournal(secondSlot, edited(secondTab, "Edited in B", "2026-01-01T00:00:07.000Z"));
+      second.showOpen(null);
+      await first.save(firstSlot, otherModel("Edited again", "2026-01-01T00:00:08.000Z"), false);
+      expect(await parts(library, id)).toEqual(["other.step", "part.step"]);
+      expect((await reopen()).copies).toEqual(["Edited in B"]);
+      await first.save(firstSlot, otherModel("Edited in the end", "2026-01-01T00:00:09.000Z"), false);
+      expect(await parts(library, id)).toEqual(["other.step"]);
+    });
+
+    test("edits that can no longer be read are reported once", async () => {
+      const { id, first, second, firstSlot, secondTab, secondSlot, reopen, names, storage } = await twoTabs({ locks: fakeLocks() });
+      await first.save(firstSlot, otherModel("Edited in A", "2026-01-01T00:00:05.000Z"), false);
+      second.writeJournal(secondSlot, edited(secondTab, "Edited in B", "2026-01-01T00:00:09.000Z"));
+      expect(await reopen()).toMatchObject({ copies: [], unreadable: true, record: { project: { name: "Edited in A" } } });
+      expect(await names()).toEqual(["Edited in A"]);
+      expect(storage.getItem(projectJournalKey(id))).toBeNull();
+      expect((await reopen()).unreadable).toBe(false);
+    });
+
+    test("a journal is not given up while the library cannot be read", async () => {
+      const { id, second, secondTab, secondSlot, storage, open, library } = await twoTabs();
+      second.writeJournal(secondSlot, edited(secondTab, "Edited in B", "2026-01-01T00:00:09.000Z"));
+      storage.setItem("openfea.workspace.open-project.v1", JSON.stringify({ version: 1, projectId: id, themeMode: "dark" }));
+      const load = vi.spyOn(library, "load").mockRejectedValueOnce(new Error("Project storage is blocked by another tab."));
+      expect(await open().openLast()).toBeNull();
+      load.mockRestore();
+      expect((await open().openLast())?.record.project.name).toBe("Edited in B");
+    });
+  });
+
+  describe("when two tabs continue the same journal", () => {
+    async function bothContinue() {
+      const context = await twoTabs();
+      context.first.writeJournal(context.firstSlot, recordOf("Edited", "2026-01-01T00:00:05.000Z"));
+      const [third, fourth] = [context.open(), context.open()];
+      return { ...context, third, fourth, thirdTab: (await third.open(context.id))!, fourthTab: (await fourth.open(context.id))! };
+    }
+
+    test("and nobody edits, there is still one project", async () => {
+      const { third, fourth, thirdTab, fourthTab, names, library } = await bothContinue();
+      expect(await third.save(thirdTab.slot, thirdTab.record, false)).toBe("saved");
+      expect(await fourth.save(fourthTab.slot, { ...fourthTab.record, savedAt: "2026-01-01T00:00:09.000Z" }, false)).toBe("saved");
+      expect(await names()).toEqual(["Edited"]);
+      // Neither has overtaken the other, so the first to edit goes on with the project.
+      expect((await library.list())[0]?.revision).toBe(thirdTab.slot.revision);
+      expect(await third.save(thirdTab.slot, recordOf("Edited again"), false)).toBe("saved");
+      expect(await names()).toEqual(["Edited again"]);
+    });
+
+    test("and one edits first, it goes on with the project", async () => {
+      const { third, fourth, thirdTab, fourthTab, names } = await bothContinue();
+      await third.save(thirdTab.slot, thirdTab.record, false);
+      expect(await fourth.save(fourthTab.slot, recordOf("Edited in the fourth"), false)).toBe("saved");
+      expect(await names()).toEqual(["Edited in the fourth"]);
+      expect(await third.save(thirdTab.slot, recordOf("Edited in the third"), false)).toEqual({ copy: "Edited in the third" });
+    });
+
+    test("and both edit, both versions are kept", async () => {
+      const { third, fourth, thirdTab, fourthTab, names } = await bothContinue();
+      await third.save(thirdTab.slot, recordOf("Edited in the third"), false);
+      expect(await fourth.save(fourthTab.slot, recordOf("Edited in the fourth"), false)).toEqual({ copy: "Edited in the fourth" });
+      expect(await names()).toEqual(["Edited in the fourth", "Edited in the third"]);
+    });
   });
 
   test("a copy that cannot be stored yet stays in the journal", async () => {
