@@ -178,14 +178,16 @@ export function assembleLumpedMass(model: NormalizedOpenFEAModel, analysisLabel:
   return { ok: true, dofMass, totalMass };
 }
 
+/** Full vector from free values, with `constraintScale` times the prescribed value at each constrained DOF. */
 export function expandFreeVector(
   dofs: number,
   free: Int32Array,
   reduced: Float64Array,
-  constraints?: Map<number, number>
+  constraints?: Map<number, number>,
+  constraintScale = 1
 ): Float64Array {
   const full = new Float64Array(dofs);
-  for (const [dof, value] of constraints ?? []) full[dof] = value;
+  for (const [dof, value] of constraints ?? []) if (value !== 0) full[dof] = constraintScale * value;
   for (let index = 0; index < free.length; index += 1) full[free[index]] = reduced[index];
   return full;
 }

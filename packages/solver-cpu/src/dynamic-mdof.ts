@@ -181,15 +181,16 @@ function solveDynamicPreparedSystem(
   const cgConvergence: ConjugateGradientConvergenceSample[] = [];
   const u = new Float64Array(free.length);
   const v = new Float64Array(free.length);
-  let a = initialAcceleration(system, settings, rayleighAlpha, rayleighBeta);
+  const supportCoupling = supportCouplingForce(system);
+  let a = initialAcceleration(system, effectiveLoad(system, supportCoupling, profileAt(settings.startTime, settings), rayleighBeta));
   let time = settings.startTime;
   let frameIndex = 0;
   let nextOutputTime = settings.startTime + settings.outputInterval;
-  const pushFrame = (loadScale: number): CpuSolverError | undefined => {
-    const created = createFrame(model, system, free, u, v, a, frameIndex, round(time, 9), loadScale, rayleighAlpha, rayleighBeta);
+  const pushFrame = (profile: ProfilePoint): CpuSolverError | undefined => {
+    const created = createFrame(model, system, free, u, v, a, frameIndex, round(time, 9), profile, rayleighAlpha, rayleighBeta);
     if (!created.ok) return created.error;
     frames.push(created.frame);
-    reactionBalance.push({ frameIndex, timeSeconds: round(time, 9), loadScale, relativeImbalance: created.relativeImbalance });
+    reactionBalance.push({ frameIndex, timeSeconds: round(time, 9), loadScale: profile.scale, relativeImbalance: created.relativeImbalance });
     if (convergence.length < frameIndex + 1) {
       convergence.push({ frameIndex, timeSeconds: round(time, 9), iterations: 0, residualNorm: 0, relativeResidual: 0 });
     }
@@ -197,7 +198,7 @@ function solveDynamicPreparedSystem(
     hooks?.onProgress?.({ phase: "frames", completed: frameIndex, total: expectedFrameCount });
     return undefined;
   };
-  const initialFrameError = pushFrame(loadScaleAt(time, settings));
+  const initialFrameError = pushFrame(profileAt(time, settings));
   if (initialFrameError) return { ok: false, error: initialFrameError };
 
   const maxSteps = Math.ceil((settings.endTime - settings.startTime) / settings.timeStep) + 2;
@@ -217,7 +218,8 @@ function solveDynamicPreparedSystem(
         matrix: effectiveMatrix(system.stiffness, system.mass, a0 + a1 * rayleighAlpha, 1 + a1 * rayleighBeta)
       };
     }
-    const next = newmarkStep(system, effectiveCache.matrix, u, v, a, loadScaleAt(nextTime, settings), dt, rayleighAlpha, rayleighBeta, options);
+    const load = effectiveLoad(system, supportCoupling, profileAt(nextTime, settings), rayleighBeta);
+    const next = newmarkStep(system, effectiveCache.matrix, u, v, a, load, dt, rayleighAlpha, rayleighBeta, options);
     if (!next.ok) return { ok: false, error: next.error };
     cgConvergence.push(next.convergence);
     u.set(next.u);
@@ -232,7 +234,7 @@ function solveDynamicPreparedSystem(
         residualNorm: next.residualNorm,
         relativeResidual: next.relativeResidual
       });
-      const frameError = pushFrame(loadScaleAt(time, settings));
+      const frameError = pushFrame(profileAt(time, settings));
       if (frameError) return { ok: false, error: frameError };
       while (timeHasReachedTarget(time, nextOutputTime)) nextOutputTime += settings.outputInterval;
     }
@@ -451,7 +453,7 @@ function newmarkStep(
   u: Float64Array,
   v: Float64Array,
   a: Float64Array,
-  loadScale: number,
+  load: Float64Array,
   dt: number,
   rayleighAlpha: number,
   rayleighBeta: number,
@@ -485,7 +487,7 @@ function newmarkStep(
   const dampingHistory = dampingProduct(system, dampingHistoryVector, rayleighAlpha, rayleighBeta);
   const rhs = new Float64Array(u.length);
   for (let i = 0; i < rhs.length; i += 1) {
-    rhs[i] = loadScale * system.load[i] + historyMass[i] + dampingHistory[i];
+    rhs[i] = load[i] + historyMass[i] + dampingHistory[i];
   }
   const solve = conjugateGradient(effective, rhs, {
     tolerance: options.tolerance ?? SPARSE_ALGEBRA_POLICY.defaultRelativeResidualTolerance,
@@ -525,20 +527,39 @@ function newmarkStep(
   };
 }
 
-function initialAcceleration(
+/** Acceleration at rest: M a = f. */
+function initialAcceleration(system: ReducedSystem, load: Float64Array): Float64Array {
+  return load.map((force, index) => force / system.mass[index]);
+}
+
+/**
+ * Force on the free DOFs from the supports' full prescribed displacement,
+ * K_fc ū, or undefined when every support stands still.
+ */
+function supportCouplingForce(system: ReducedSystem): Float64Array | undefined {
+  if (![...system.constraints.values()].some((value) => value !== 0)) return undefined;
+  return system.load.map((reduced, index) => system.fullLoad[system.free[index]] - reduced);
+}
+
+/**
+ * Right-hand side of the free equations of motion. The supports follow the load
+ * profile s(t), so they displace by s ū, with velocity ṡ ū. Moving them to the
+ * right-hand side of M ü + C u̇ + K u = s F with C = αM + βK leaves
+ *
+ *   s (F_f − K_fc ū) − β ṡ K_fc ū.
+ *
+ * The lumped mass couples no DOFs, so M and αM add nothing. A step profile
+ * moves the supports before the solve starts, without a damping impulse.
+ */
+function effectiveLoad(
   system: ReducedSystem,
-  settings: DynamicSettings,
-  rayleighAlpha: number,
+  supportCoupling: Float64Array | undefined,
+  profile: ProfilePoint,
   rayleighBeta: number
 ): Float64Array {
-  const acceleration = new Float64Array(system.free.length);
-  const forceScale = loadScaleAt(settings.startTime, settings);
-  const damping = dampingProduct(system, new Float64Array(system.free.length), rayleighAlpha, rayleighBeta);
-  const stiffness = csrMatVec(system.stiffness, new Float64Array(system.free.length));
-  for (let i = 0; i < acceleration.length; i += 1) {
-    acceleration[i] = (forceScale * system.load[i] - damping[i] - stiffness[i]) / system.mass[i];
-  }
-  return acceleration;
+  return system.load.map((force, index) =>
+    profile.scale * force - (supportCoupling ? rayleighBeta * profile.rate * supportCoupling[index] : 0)
+  );
 }
 
 function effectiveMatrix(stiffness: CsrMatrix, mass: Float64Array, massScale: number, stiffnessScale: number): CsrMatrix {
@@ -574,13 +595,15 @@ function createFrame(
   reducedA: Float64Array,
   frameIndex: number,
   timeSeconds: number,
-  loadScale: number,
+  profile: ProfilePoint,
   rayleighAlpha: number,
   rayleighBeta: number
 ): { ok: true; frame: DynamicTet4CpuFrame; relativeImbalance: number } | { ok: false; error: CpuSolverError } {
-  const displacement = expandFreeVector(model.counts.nodes * 3, free, reducedU, system.constraints);
-  const velocity = expandFreeVector(model.counts.nodes * 3, free, reducedV);
-  const acceleration = expandFreeVector(model.counts.nodes * 3, free, reducedA);
+  const loadScale = profile.scale;
+  const dofs = model.counts.nodes * 3;
+  const displacement = expandFreeVector(dofs, free, reducedU, system.constraints, profile.scale);
+  const velocity = expandFreeVector(dofs, free, reducedV, system.constraints, profile.rate);
+  const acceleration = expandFreeVector(dofs, free, reducedA, system.constraints, profile.curvature);
   const recovery = recoverElementResults(model, displacement);
   if (!recovery.ok) {
     // A silently zero-filled frame renders as a flat contour, which is exactly the class
@@ -712,12 +735,24 @@ function estimateFrameCount(settings: DynamicSettings): number {
 }
 
 
-function loadScaleAt(time: number, settings: DynamicSettings): number {
-  const s = clamp((time - settings.startTime) / Math.max(settings.endTime - settings.startTime, settings.timeStep), 0, 1);
-  if (settings.loadProfile === "ramp") return s;
-  if (settings.loadProfile === "quasi_static") return 3 * s * s - 2 * s * s * s;
-  if (settings.loadProfile === "half_sine") return Math.sin(Math.PI * s);
-  return 1;
+/** Load profile s(t) with its first and second time derivatives. */
+type ProfilePoint = { scale: number; rate: number; curvature: number };
+
+function profileAt(time: number, settings: DynamicSettings): ProfilePoint {
+  const duration = Math.max(settings.endTime - settings.startTime, settings.timeStep);
+  const s = clamp((time - settings.startTime) / duration, 0, 1);
+  switch (settings.loadProfile) {
+    case "ramp":
+      return { scale: s, rate: 1 / duration, curvature: 0 };
+    case "quasi_static":
+      return { scale: 3 * s * s - 2 * s * s * s, rate: 6 * s * (1 - s) / duration, curvature: 6 * (1 - 2 * s) / duration ** 2 };
+    case "half_sine": {
+      const omega = Math.PI / duration;
+      return { scale: Math.sin(Math.PI * s), rate: omega * Math.cos(Math.PI * s), curvature: -(omega ** 2) * Math.sin(Math.PI * s) };
+    }
+    case "step":
+      return { scale: 1, rate: 0, curvature: 0 };
+  }
 }
 
 function canonicalDynamicLoadProfile(value: unknown): Exclude<DynamicLoadProfile, "quasiStatic" | "sinusoidal"> {
