@@ -18,15 +18,18 @@ export type ContactPairResult = {
   initialAdjustment: number;
 };
 
-/** Contact stiffness relative to E / facet size. Augmentation makes the answer independent of it. */
+/** Contact stiffness relative to E / facet size, with E of the softer of the two parts. Augmentation makes the answer independent of it. */
 const PENALTY = 10;
 /** Pressures below this share of contact stiffness times displacement are rounding errors. */
 const ROUNDING = 1e-12;
 /** Friction of one pair, as a share of all friction, that matters to the result. */
 const SMALL_PAIR = 1e-3;
+/** Friction of a pair that turned back in several of this many passes swings between two states. It then changes by half as much. */
+const PASSES_PER_DAMPING = 8;
+const SWINGS_TO_DAMP = 3;
 
 /** Contact tractions carried between passes and load steps. */
-type ContactState = { pressure: Float64Array; shear: Float64Array; bound: Float64Array; slipOrigin: Float64Array };
+type ContactState = { pressure: Float64Array; shear: Float64Array; bound: Float64Array; slipOrigin: Float64Array; sliding: Uint8Array };
 
 /**
  * Forces between surfaces that can close, open and slide.
@@ -43,20 +46,31 @@ export class ContactForces {
   private bound: Float64Array;
   /** Tangential offset at the start of the load step, from which slip counts. */
   private slipOrigin: Float64Array;
+  /** 1 where friction reached its limit in the last pass. */
+  private sliding: Uint8Array;
+  /** Passes of the load step, and per pair how much of its change the friction bound takes and how often it turned back. */
+  private passes = 0;
+  private readonly share: Float64Array;
+  private readonly swings: Float64Array;
+  private readonly lastChange: Float64Array;
   private readonly nodeCount: number;
 
   constructor(model: NormalizedOpenFEAModel, private readonly pairs: ContactPair[], readonly points: ContactPoints) {
-    const modulus = model.materials.reduce((least, material) => Math.min(least, material.youngModulus), Infinity);
+    const modulus = softestAtNodes(model);
     this.nodeCount = model.counts.nodes;
-    this.penalty = points.facetSize.map((size) => (PENALTY * modulus) / size);
+    this.penalty = points.facetSize.map((size, point) => (PENALTY * points.nodes[point].reduce((least, node) => Math.min(least, modulus[node]), Infinity)) / size);
     this.pressure = new Float64Array(points.count);
     this.shear = new Float64Array(points.count * 3);
     this.slipOrigin = new Float64Array(points.count * 3);
+    this.sliding = new Uint8Array(points.count);
+    this.share = new Float64Array(pairs.length).fill(1);
+    this.swings = new Float64Array(pairs.length);
+    this.lastChange = new Float64Array(points.count);
     this.bound = Float64Array.from(points.pair, (pair, point) => ((pairs[pair].friction ?? 0) > 0 && points.gap[point] <= 0 ? Infinity : 0));
   }
 
   save(): ContactState {
-    return { pressure: this.pressure.slice(), shear: this.shear.slice(), bound: this.bound.slice(), slipOrigin: this.slipOrigin.slice() };
+    return { pressure: this.pressure.slice(), shear: this.shear.slice(), bound: this.bound.slice(), slipOrigin: this.slipOrigin.slice(), sliding: this.sliding.slice() };
   }
 
   restore(state: ContactState): void {
@@ -64,11 +78,16 @@ export class ContactForces {
     this.shear.set(state.shear);
     this.bound.set(state.bound);
     this.slipOrigin.set(state.slipOrigin);
+    this.sliding.set(state.sliding);
   }
 
   /** The pressure under the next load is not known yet, so surfaces that touch hold as strong as it takes until the first pass finds it. */
   startStep(): void {
     this.bound = this.bound.map((bound) => bound > 0 ? Infinity : 0);
+    this.passes = 0;
+    this.share.fill(1);
+    this.swings.fill(0);
+    this.lastChange.fill(0);
   }
 
   /** Slip of the next load step counts from `displacement`. */
@@ -192,17 +211,18 @@ export class ContactForces {
   /**
    * Carries the tractions into the next pass and reports how far the pass was
    * from exact contact: the deepest penetration, and the pair whose friction
-   * changed most for its size. The friction bound moves by `share` of its change.
+   * changed most for its size. `moved` is the size of the motion that rounding
+   * errors grow with.
    */
-  augment(displacement: Float64Array, share = 1): { penetration: number; boundChange: number } {
+  augment(displacement: Float64Array, moved: number): { penetration: number; boundChange: number } {
     const { points } = this;
-    const moved = displacement.reduce((most, value) => Math.max(most, Math.abs(value)), 0);
     const relative = this.relativeDisplacement(displacement);
     const traction = [0, 0, 0];
     let penetration = 0;
     const change = new Float64Array(this.pairs.length);
     const size = new Float64Array(this.pairs.length);
     const rounding = new Float64Array(this.pairs.length);
+    const turned = new Float64Array(this.pairs.length);
     for (let point = 0; point < points.count; point += 1) {
       const offset = point * 3;
       const pair = points.pair[point];
@@ -214,18 +234,32 @@ export class ContactForces {
       if (friction > 0) {
         for (let axis = 0; axis < 3; axis += 1) this.shear[offset + axis] = traction[axis] - pressure * points.normal[offset + axis];
         const bound = friction * pressure;
-        const before = Math.min(this.bound[point], 1e300);
+        const limit = this.bound[point];
+        this.sliding[point] = pressure > 0 && Math.hypot(this.shear[offset], this.shear[offset + 1], this.shear[offset + 2]) >= limit * (1 - 1e-6) ? 1 : 0;
+        const before = Math.min(limit, 1e300);
         change[pair] += points.area[point] * Math.abs(bound - before);
+        const step = limit < Infinity ? bound - limit : 0;
+        turned[pair] += points.area[point] * step * this.lastChange[point];
+        this.lastChange[point] = step;
         size[pair] += points.area[point] * bound;
         rounding[pair] += points.area[point] * friction * ROUNDING * this.penalty[point] * moved;
-        this.bound[point] = share < 1 ? before + share * (bound - before) : bound;
+        this.bound[point] = this.share[pair] < 1 && limit < Infinity ? limit + this.share[pair] * (bound - limit) : bound;
       }
     }
+    this.damp(turned);
     // A pair that hardly touches counts against a small share of all friction.
     // Where all contact is lost, the friction of the last pass still has to go.
     const least = SMALL_PAIR * size.reduce((sum, value) => sum + value, 0);
     const boundChange = change.reduce((most, value, pair) => Math.max(most, value > rounding[pair] ? value / Math.max(size[pair], least) : 0), 0);
     return { penetration, boundChange };
+  }
+
+  private damp(turned: Float64Array): void {
+    this.passes += 1;
+    turned.forEach((value, pair) => { if (value < 0) this.swings[pair] += 1; });
+    if (this.passes % PASSES_PER_DAMPING !== 0) return;
+    this.swings.forEach((swings, pair) => { if (swings >= SWINGS_TO_DAMP) this.share[pair] /= 2; });
+    this.swings.fill(0);
   }
 
   results(displacement: Float64Array): { pairs: ContactPairResult[]; nodalPressure: Float64Array } {
@@ -259,8 +293,7 @@ export class ContactForces {
         result.areaInContact += area;
         result.maximumPressure = Math.max(result.maximumPressure, pressure);
         result.maximumPenetration = Math.max(result.maximumPenetration, -gap);
-        const shear = Math.hypot(this.shear[offset], this.shear[offset + 1], this.shear[offset + 2]);
-        if (result.slidingFraction !== undefined && shear >= this.bound[point] * (1 - 1e-6)) result.slidingFraction += area;
+        if (result.slidingFraction !== undefined && this.sliding[point]) result.slidingFraction += area;
       }
       contactPressure[points.owner[point]] = Math.max(contactPressure[points.owner[point]], pressure);
     }
@@ -271,6 +304,16 @@ export class ContactForces {
     for (const { node, ends } of points.midsides) contactPressure[node] = (contactPressure[ends[0]] + contactPressure[ends[1]]) / 2;
     return { pairs: results, nodalPressure: contactPressure };
   }
+}
+
+/** Young's modulus of the softest element at each node. */
+function softestAtNodes(model: NormalizedOpenFEAModel): Float64Array {
+  const softest = new Float64Array(model.counts.nodes).fill(Infinity);
+  for (const block of model.elementBlocks) {
+    const { youngModulus } = model.materials[block.materialIndex];
+    for (const node of block.connectivity) softest[node] = Math.min(softest[node], youngModulus);
+  }
+  return softest;
 }
 
 function dot3(left: Float64Array, leftOffset: number, right: Float64Array, rightOffset: number): number {

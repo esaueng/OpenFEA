@@ -275,6 +275,66 @@ describe("contact that can separate", () => {
     expect(diagnostics.nonlinear.contact!.augmentations).toBeLessThan(30);
   });
 
+  test.each([1, 10])("reports a part that tips off in %s load steps instead of a result far away", (loadSteps) => {
+    const model = push(stack({ topLength: 40, poissonRatio: 0.3, contact: { frictionCoefficient: 0.3 } }), [-1_000, 200, 100]);
+    expect(solve(model, loadSteps)).toMatchObject({ ok: false, error: { code: "unconstrained" } });
+  });
+
+  test("settles where friction and pressure build each other up", () => {
+    const strut = barModel({ size: [40, 10, 10], cells: [4, 2, 2], order: "Tet10", poissonRatio: 0.3, place: (x, y, z) => [x, y, z + 0.5 * x] });
+    const model: OpenFEAModelJson = {
+      ...assembly([
+        { prefix: "base.", offset: [0, -5, -10], model: barModel({ size: [10, 20, 30], cells: [1, 3, 4], order: "Tet10", poissonRatio: 0.3 }) },
+        { prefix: "top.", offset: [10, 0, 0], model: strut }
+      ]),
+      boundaryConditions: (["x", "y", "z"] as const).flatMap((component, axis) => [
+        { name: `base-${component}`, type: "prescribedDisplacement" as const, nodeSet: "base.leftNodes", component, value: [0, 0, 0.2][axis] },
+        { name: `top-${component}`, type: "prescribedDisplacement" as const, nodeSet: "top.rightNodes", component, value: [-0.01, 0, 0][axis] }
+      ]),
+      loads: [],
+      meshConnections: [{ type: "contact", source: "top.left", target: "base.right", separation: true, frictionCoefficient: 0.5 }]
+    };
+    const { warning, contact } = solved(model).diagnostics.nonlinear;
+    expect(warning).toBeUndefined();
+    const [pressing, ...sideways] = contact!.pairs[0].force;
+    expect(Math.hypot(...sideways) / Math.abs(pressing)).toBeCloseTo(0.5, 2);
+  });
+
+  test("friction does not depend on a softer part elsewhere", () => {
+    const block = (length: number, youngModulus = E) => barModel({ size: [length, 10, 10], cells: [2, 2, 2], poissonRatio: 0.3, youngModulus });
+    const friction = (softer?: number) => {
+      const model: OpenFEAModelJson = {
+        ...assembly([
+          { prefix: "base.", offset: [0, 0, 0], model: block(20) },
+          { prefix: "top.", offset: [20, 0, 0], model: block(10) },
+          ...(softer ? [{ prefix: "soft.", offset: [-10, 0, 0] as [number, number, number], model: block(10, softer) }] : [])
+        ]),
+        boundaryConditions: [
+          { name: "clamp", type: "fixed", nodeSet: "base.leftNodes", components: ["x", "y", "z"] },
+          { name: "slide", type: "prescribedDisplacement", nodeSet: "top.rightNodes", component: "z", value: 0.01 }
+        ],
+        meshConnections: [
+          { type: "contact", source: "top.left", target: "base.right", separation: true, frictionCoefficient: 0.5 },
+          ...(softer ? [{ type: "tie" as const, source: "soft.right", target: "base.left" }] : [])
+        ]
+      };
+      const pushed = push(model, [-10_000, 0, 0]);
+      if (softer) pushed.loads.push({ name: "soft", type: "surfaceForce", surfaceSet: "soft.left", totalForce: [20 * softer, 0, 0] });
+      return solved(pushed).diagnostics.nonlinear.contact!.pairs[0].force[2];
+    };
+    expect(friction(500) / friction()).toBeCloseTo(1, 3);
+  });
+
+  test("a part that slides as a whole slides over its whole contact", () => {
+    const model = push(stack({ topLength: 10, poissonRatio: 0.3, contact: { frictionCoefficient: 0.1 } }), [-10_000, 0, 0]);
+    const [pair] = solved({ ...model, boundaryConditions: [
+      ...model.boundaryConditions,
+      { name: "slide", type: "prescribedDisplacement", nodeSet: "top.rightNodes", component: "z", value: 1 }
+    ] }).diagnostics.nonlinear.contact!.pairs;
+    expect(Math.abs(pair.force[2])).toBeCloseTo(1_000, 0);
+    expect(pair.slidingFraction).toBeCloseTo(1, 6);
+  });
+
   test("the linear solvers refuse a contact they would hold together", () => {
     const model = push(stack(), [-1_000, 0, 0]);
     expect(solveStaticLinearTetLoadCases(model, ["clamp"], [{ id: "case", loadNames: ["push"] }])).toMatchObject({ ok: false, error: { code: "nonlinear-contact" } });

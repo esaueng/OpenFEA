@@ -78,8 +78,6 @@ const FORCE_TOLERANCE = 1e-8;
 const ROUNDING = 1e-14;
 const MAX_NEWTON_STEPS = 60;
 const MAX_AUGMENTATIONS = 40;
-/** Friction that has not settled after this many passes may swing between two states. From then on it changes by half as much, and after as many again by half of that. */
-const PASSES_PER_DAMPING = 8;
 /** Added stiffness, relative to the diagonal, that holds parts nothing else holds. It vanishes from the converged solution. */
 const PROXIMAL = 1e-7;
 /** Smallest part of the load tried before the part counts as given way. */
@@ -192,6 +190,7 @@ class NonlinearProblem {
   private loadFraction = 0;
   private readonly steps: LoadStepRecord[] = [];
   private readonly largestStiffness: number;
+  private readonly size: number;
 
   constructor(
     private readonly model: NormalizedOpenFEAModel,
@@ -204,6 +203,7 @@ class NonlinearProblem {
     this.displacement = new Float64Array(system.dofs);
     this.correction = new Float64Array(system.dofs);
     this.largestStiffness = largest(system.stiffness.values);
+    this.size = modelDiagonal(model.nodes.coordinates);
     this.applied = fullLoads;
     this.kernel = options.kernel?.usable ? options.kernel : sharedKernel();
     if (yields) this.yielding = new Yielding(model, this.kernel, system, contact);
@@ -271,7 +271,7 @@ class NonlinearProblem {
     for (let pass = 1; ; pass += 1) {
       const failed = this.equilibrate();
       if (failed || !this.contact) return failed;
-      const { penetration, boundChange } = this.contact.augment(this.displacement, 0.5 ** Math.floor((pass - 1) / PASSES_PER_DAMPING));
+      const { penetration, boundChange } = this.contact.augment(this.displacement, this.moved());
       this.augmentations += 1;
       if (penetration <= PENETRATION_TOLERANCE * largest(this.displacement) && boundChange <= FRICTION_TOLERANCE) return undefined;
       if (pass === MAX_AUGMENTATIONS) {
@@ -283,6 +283,11 @@ class NonlinearProblem {
     }
   }
 
+  /** The motion that rounding errors grow with. A part that flies off moves without limit, and must not count as balanced for it. */
+  private moved(): number {
+    return Math.min(largest(this.displacement), this.size);
+  }
+
   /** Finds the displacement that balances all forces for the current pass. */
   private equilibrate(): CpuSolverError | undefined {
     const { free, stiffness } = this.system;
@@ -291,7 +296,7 @@ class NonlinearProblem {
       const internal = csrMatVec(stiffness, this.displacement);
       const correction = this.correction = this.correctionAt(this.displacement);
       const residual = new Float64Array(free.length);
-      let scale = (ROUNDING / FORCE_TOLERANCE) * this.largestStiffness * largest(this.displacement);
+      let scale = (ROUNDING / FORCE_TOLERANCE) * this.largestStiffness * this.moved();
       free.forEach((dof, index) => {
         residual[index] = forces[dof] - internal[dof] + correction[dof];
         scale = Math.max(scale, Math.abs(forces[dof]), Math.abs(correction[dof]), Math.abs(internal[dof]));
@@ -372,7 +377,7 @@ class NonlinearProblem {
     let slopeHigh = slopeAt(high);
     let low = 0;
     let slopeLow = start;
-    const limit = (10 * modelDiagonal(this.model.nodes.coordinates)) / largest(direction);
+    const limit = (10 * this.size) / largest(direction);
     while (slopeHigh < -accepted) {
       if (high > limit) return undefined;
       [low, slopeLow] = [high, slopeHigh];
