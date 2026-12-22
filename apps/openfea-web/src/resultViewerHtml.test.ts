@@ -1,11 +1,12 @@
 import { Buffer } from "node:buffer";
 import { describe, expect, test } from "vitest";
 import { bracketDemoProject, bracketDisplayModel } from "@openfea/samples";
-import type { ResultField, ResultSummary } from "@openfea/schema";
+import type { ResultField, StructuralResultSummary } from "@openfea/schema";
+import { buildReportData } from "./report/reportData";
 import { buildResultViewerHtml, resultViewerPayloadFromHtml, suggestedResultHtmlFilename } from "./resultViewerHtml";
 import { resultRampFloatStops, safetyFactorColor, STRESS_RAMP, stressRampFloatStops } from "./resultColorScale";
 
-const summary: ResultSummary = {
+const summary: StructuralResultSummary = {
   maxStress: 142,
   maxStressUnits: "MPa",
   maxDisplacement: 0.184,
@@ -30,9 +31,29 @@ const fields: ResultField[] = [
   }
 ];
 
+const surfaceMesh = { id: "surface", nodes: [[0, 0, 0], [1, 0, 0], [0, 1, 0]] as Array<[number, number, number]>, triangles: [[0, 1, 2]] as Array<[number, number, number]>, coordinateSpace: "model-mm" };
+
+function viewerHtml(overrides: Partial<Parameters<typeof buildResultViewerHtml>[0]> = {}): string {
+  const project = overrides.project ?? bracketDemoProject;
+  const study = overrides.study ?? project.studies[0]!;
+  const unitSystem = overrides.unitSystem ?? "SI";
+  return buildResultViewerHtml({
+    project,
+    study,
+    displayModel: bracketDisplayModel,
+    summary,
+    fields,
+    surfaceMesh,
+    unitSystem,
+    statement: buildReportData({ project, study, displayModel: bracketDisplayModel, resultSummary: summary, resultFields: fields, solverMeshSummary: null, runTiming: null, unitSystem, captures: {}, generatedAt: new Date("2026-07-14T12:00:00.000Z") }),
+    exportedAt: "2026-07-14T12:00:00.000Z",
+    ...overrides
+  });
+}
+
 describe("self-contained result viewer", () => {
   test("reads historical result HTML while emitting OpenFEA branding", () => {
-    const html = buildResultViewerHtml({ project: bracketDemoProject, study: bracketDemoProject.studies[0]!, displayModel: bracketDisplayModel, summary, fields, surfaceMesh: { id: "surface", nodes: [[0, 0, 0], [1, 0, 0], [0, 1, 0]], triangles: [[0, 1, 2]], coordinateSpace: "model-mm" } });
+    const html = viewerHtml();
     expect(html).toContain("OpenFEA result viewer");
     const payload = resultViewerPayloadFromHtml(html)!;
     expect(payload.format).toBe("openfea-result-viewer");
@@ -45,15 +66,7 @@ describe("self-contained result viewer", () => {
 
   test("embeds geometry and results without external dependencies", () => {
     const project = { ...bracketDemoProject, name: "Bracket </script><script>alert(1)</script>" };
-    const html = buildResultViewerHtml({
-      project,
-      study: project.studies[0]!,
-      displayModel: bracketDisplayModel,
-      summary,
-      fields,
-      surfaceMesh: { id: "surface", nodes: [[0, 0, 0], [1, 0, 0], [0, 1, 0]], triangles: [[0, 1, 2]], coordinateSpace: "model-mm" },
-      exportedAt: "2026-07-14T12:00:00.000Z"
-    });
+    const html = viewerHtml({ project });
 
     expect(html).toContain("Content-Security-Policy");
     expect(html).toContain("Self-contained · offline");
@@ -72,32 +85,61 @@ describe("self-contained result viewer", () => {
   });
 
   test("rejects unit markup before generating the offline viewer", () => {
-    expect(() => buildResultViewerHtml({
-      project: bracketDemoProject,
-      study: bracketDemoProject.studies[0]!,
-      displayModel: bracketDisplayModel,
-      summary: { ...summary, maxStressUnits: "</strong><svg onload=alert(1)>" },
-      fields,
-      surfaceMesh: { id: "surface", nodes: [[0, 0, 0], [1, 0, 0], [0, 1, 0]], triangles: [[0, 1, 2]], coordinateSpace: "model-mm" }
-    })).toThrow("unsafe HTML characters");
+    expect(() => viewerHtml({ summary: { ...summary, maxStressUnits: "</strong><svg onload=alert(1)>" } })).toThrow("unsafe HTML characters");
   });
 
   test("renders metrics through text-only DOM, with no innerHTML sink", () => {
     // The export-time unit check above fails closed, but the generated viewer
     // is a standalone file a recipient could edit. Metric values and units
     // must be written with textContent so no payload string can become markup.
-    const html = buildResultViewerHtml({
-      project: bracketDemoProject,
-      study: bracketDemoProject.studies[0]!,
-      displayModel: bracketDisplayModel,
-      summary,
-      fields,
-      surfaceMesh: { id: "surface", nodes: [[0, 0, 0], [1, 0, 0], [0, 1, 0]], triangles: [[0, 1, 2]], coordinateSpace: "model-mm" }
-    });
+    const html = viewerHtml();
 
     expect(html).not.toContain("innerHTML");
     expect(html).toContain("metrics.replaceChildren(");
-    expect(html).toContain("st.textContent=fmt(v)+' '+u");
+    expect(html).toContain("st.textContent=v;");
+  });
+
+  test("states the same labels, verdict and checks as the report", () => {
+    const dynamic = { ...summary, transient: { analysisType: "dynamic_structural" as const, integrationMethod: "newmark_average_acceleration" as const, startTime: 0, endTime: 0.1, timeStep: 0.005, outputInterval: 0.005, dampingRatio: 0.02, frameCount: 21, peakDisplacementTimeSeconds: 0.1, peakDisplacement: 0.184 } };
+    const statement = buildReportData({ project: bracketDemoProject, study: bracketDemoProject.studies[0]!, displayModel: bracketDisplayModel, resultSummary: dynamic, resultFields: fields, solverMeshSummary: null, runTiming: null, unitSystem: "SI", captures: {}, generatedAt: new Date() });
+    const payload = resultViewerPayloadFromHtml(viewerHtml({ summary: dynamic, statement }))!;
+    expect(payload.statement.headline.map(({ label }) => label)).toEqual(["Peak von Mises stress over time", "Peak displacement over time", expect.stringMatching(/^Min safety factor over time/), "Reaction force, final frame"]);
+    expect(payload.statement.verdict).toEqual({ status: statement.failureAssessment.status, title: statement.failureAssessment.title, message: statement.failureAssessment.message });
+    expect(payload.statement.quality).toHaveLength(statement.resultQuality.rows.length);
+  });
+
+  test("draws the deformed shape at the exaggeration it names, in either unit system", () => {
+    // Solver surfaces are in metres and displacements in millimetres. "1.0x" used to add
+    // the millimetres to the metres, a thousand times what it said.
+    const bar = { ...surfaceMesh, nodes: [[0, 0, 0], [0.18, 0, 0], [0.18, 0.024, 0]] as Array<[number, number, number]>, coordinateSpace: "solver" };
+    const onSurface = fields.map((field) => ({ ...field, surfaceMeshRef: "surface" }));
+    const drawnTip = (unitSystem: "SI" | "US") => {
+      const { deformation, fields: shown } = resultViewerPayloadFromHtml(viewerHtml({ surfaceMesh: bar, fields: onSurface, unitSystem }))!;
+      if (deformation?.kind !== "displacement") throw new Error("Expected a displacement shape.");
+      const tip = shown.find((field) => field.type === "displacement")!.vectors![2]![1];
+      return { exaggeration: deformation.factor, metres: tip * deformation.factor * deformation.meshUnitsPerFieldUnit };
+    };
+    for (const unitSystem of ["SI", "US"] as const) {
+      const { exaggeration, metres } = drawnTip(unitSystem);
+      expect(metres / 0.000184).toBeCloseTo(exaggeration, 6);
+      // Visible, and still recognisable as the part.
+      expect(metres).toBeGreaterThan(0.18 * 0.02);
+      expect(metres).toBeLessThan(0.18 * 0.25);
+    }
+  });
+
+  test("gives a mode shape no physical size, and hides the control when nothing moves", () => {
+    const shape: ResultField = { ...fields[1]!, id: "mode-1", type: "mode_shape", units: "normalized", modeIndex: 1, surfaceMeshRef: "surface" };
+    expect(resultViewerPayloadFromHtml(viewerHtml({ fields: [shape] }))!.deformation).toEqual({ kind: "mode_shape", shareOfPart: 0.1 });
+    expect(resultViewerPayloadFromHtml(viewerHtml({ fields: [fields[0]!] }))!.deformation).toBeNull();
+  });
+
+  test("names every field, and shows it in the units of the headline values", () => {
+    const html = viewerHtml({ unitSystem: "US" });
+    const payload = resultViewerPayloadFromHtml(html)!;
+    expect(payload.fields[0]!.units).toBe("ksi");
+    expect(payload.statement.headline[0]!.value).toMatch(/ksi$/);
+    expect(html).toContain('"stress:principal_max":"Max principal stress, nodal average"');
   });
 
   test("emits the shared stress ramp rather than its own copy of the stops", () => {
@@ -111,15 +153,7 @@ describe("self-contained result viewer", () => {
     expect(stops[0]).toEqual([0.027, 0.349, 0.839]);
     expect(stops[stops.length - 1]).toEqual([0.937, 0.267, 0.267]);
 
-    const html = buildResultViewerHtml({
-      project: bracketDemoProject,
-      study: bracketDemoProject.studies[0]!,
-      displayModel: bracketDisplayModel,
-      summary,
-      fields,
-      surfaceMesh: { id: "surface", nodes: [[0, 0, 0], [1, 0, 0], [0, 1, 0]], triangles: [[0, 1, 2]], coordinateSpace: "model-mm" },
-      exportedAt: "2026-07-14T12:00:00.000Z"
-    });
+    const html = viewerHtml();
     expect(html).toContain(JSON.stringify(stops));
     // The interpolation actually ran: no literal expression survives into the output.
     expect(html).not.toContain("stressRampFloatStops()");
@@ -129,15 +163,7 @@ describe("self-contained result viewer", () => {
   test("colours safety factor on the workspace's fixed absolute scale, not the stress ramp", () => {
     // Every field used to be drawn with the stress ramp relative to its own range, so a
     // high (safe) factor of safety rendered red in the exported viewer.
-    const html = buildResultViewerHtml({
-      project: bracketDemoProject,
-      study: bracketDemoProject.studies[0]!,
-      displayModel: bracketDisplayModel,
-      summary,
-      fields,
-      surfaceMesh: { id: "surface", nodes: [[0, 0, 0], [1, 0, 0], [0, 1, 0]], triangles: [[0, 1, 2]], coordinateSpace: "model-mm" },
-      exportedAt: "2026-07-14T12:00:00.000Z"
-    });
+    const html = viewerHtml();
     const script = html.match(/const SF_BANDS=[\s\S]*?function sf\(v\)\{[\s\S]*?\}(?=function rampStops)/)?.[0];
     expect(script).toBeTruthy();
     const sf = new Function(`${script}; return sf;`)() as (value: number) => number[];

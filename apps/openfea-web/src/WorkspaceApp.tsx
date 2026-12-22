@@ -1745,6 +1745,33 @@ export function WorkspaceApp({ initialAction = null, restoredWorkspace: provided
     }
   }
 
+  /** What the report and the offline viewer state about the active result. */
+  function reportDataFor(
+    source: Pick<Parameters<typeof buildReportData>[0], "project" | "study" | "resultSummary">,
+    captures: ResultViewCaptures,
+    generatedAt: Date,
+    targetSafetyFactor?: number
+  ) {
+    return buildReportData({
+      ...source,
+      displayModel,
+      bodyIds: modelBodyIds,
+      resultSummary: rebaseSafetyFactorSummary(source.resultSummary, safetyFactorBasis.factor),
+      resultFields: basisResultFields,
+      variant: resultVariantRefs.find((variant) => variant.id === activeResultVariantId),
+      safetyFactorBasis,
+      solverMeshSummary,
+      convergenceRecords: source.project.convergenceRecords,
+      // A report is always generated after the run finished, so runTiming is null by
+      // then; the completed elapsed time is what the "Solve wall time" row needs.
+      runTiming: runTiming ?? (solveElapsedMs === null ? null : { elapsedMs: solveElapsedMs }),
+      unitSystem: displayUnitSystem,
+      captures,
+      generatedAt,
+      targetSafetyFactor
+    });
+  }
+
   async function handleExportResultHtml() {
     if (!project || !study || !displayModel || !resultSummary || !resultFields.length || !resultSurfaceMesh) {
       setHtmlExportError("Run a result with a solver surface mesh before exporting the offline viewer.");
@@ -1768,6 +1795,8 @@ export function WorkspaceApp({ initialAction = null, restoredWorkspace: provided
         study,
         displayModel,
         summary: basisResultSummary ?? resultSummary,
+        statement: reportDataFor({ project, study, resultSummary }, {}, new Date()),
+        unitSystem: displayUnitSystem,
         fields: basisResultFields,
         surfaceMesh: resultSurfaceMesh,
         ...(isStructuralResultSummary(resultSummary) ? { safetyFactorBasis: safetyFactorBasis.shortLabel } : {})
@@ -1907,25 +1936,7 @@ export function WorkspaceApp({ initialAction = null, restoredWorkspace: provided
       });
       if (saveTarget === "cancelled") return;
       const captures = await captureReportFigures(sourceSummary, sourceRunId);
-      const reportData = buildReportData({
-        project,
-        study,
-        displayModel,
-        bodyIds: modelBodyIds,
-        resultSummary: rebaseSafetyFactorSummary(sourceSummary, safetyFactorBasis.factor),
-        resultFields: basisResultFields,
-        variant: resultVariantRefs.find((variant) => variant.id === activeResultVariantId),
-        safetyFactorBasis,
-        solverMeshSummary,
-        convergenceRecords: project.convergenceRecords,
-        // A report is always generated after the run finished, so runTiming is null by
-        // then; the completed elapsed time is what the "Solve wall time" row needs.
-        runTiming: runTiming ?? (solveElapsedMs === null ? null : { elapsedMs: solveElapsedMs }),
-        unitSystem: displayUnitSystem,
-        captures,
-        generatedAt,
-        targetSafetyFactor: options?.targetSafetyFactor
-      });
+      const reportData = reportDataFor({ project, study, resultSummary: sourceSummary }, captures, generatedAt, options?.targetSafetyFactor);
       const { renderReportPdf } = await import("./report/reportPdf");
       const blob = await renderReportPdf(reportData);
       await saveTarget.save(blob);
