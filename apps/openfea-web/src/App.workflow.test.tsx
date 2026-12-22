@@ -513,7 +513,7 @@ describe("a new entry that is still being set up", () => {
     await openSample();
     await startRun();
     goTo("Geometry");
-    const lengths = () => within(screen.getByText("Build a simple part").closest("details")!).getAllByRole<HTMLInputElement>("spinbutton");
+    const lengths = () => within(screen.getByText("Build a simple part").closest("details")!).getAllByRole<HTMLInputElement>("textbox");
     fireEvent.change(lengths()[0]!, { target: { value: "77" } });
     await complete();
     expect(await screen.findByText("Results are ready")).toBeTruthy();
@@ -537,7 +537,7 @@ describe("the first thing to do about a result", () => {
     await waitFor(() => expect(solver.calls).toHaveLength(2));
     expect(solver.calls[1]!.study.meshSettings.preset).toBe("fine");
     await finishRun(3, coarsely);
-    expect(screen.getByRole("button", { name: "Run again with the ultra mesh" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Run again with the ultra mesh" })).toBeTruthy();
     // For results that no longer belong to the study, the run button is the thing to press.
     removeLoad();
     goTo("Results");
