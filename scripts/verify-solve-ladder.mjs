@@ -2,21 +2,23 @@
 // Manual, not CI — see docs/validation/solve-ladder.md for why.
 //
 // Drives the ?solveLadder=1 harness (apps/openfea-web/src/workers/solveLadderHarness.ts)
-// through deterministic structured fixtures at ~30k / ~75k / <=150k total DOF,
-// block (well-conditioned) and slender (ill-conditioned) variants, Tet4 and
-// Tet10 static, plus modal + dynamic at 30k. Every case runs in a FRESH browser
+// through deterministic structured fixtures at about 30k, 75k, 150k, 300k and
+// 500k total DOF: a stocky block, an L-bracket and a slender bar, Tet4 and Tet10
+// static, plus modal and dynamic at 30k. Every case runs in a FRESH browser
 // process so the kernel peak-RSS reading belongs to that case alone.
 //
-// Per case it records assembly / CG / recovery time, CG iterations,
-// preconditioner, true final relative residual, memory (each value labeled with
-// the method that produced it) and parity against the Node reference
+// Per case it records assembly / solve / recovery time, the solver that was
+// used, the true relative residual, memory (each value labeled with the method
+// that produced it) and parity against the Node reference
 // (docs/validation/solve-ladder/reference-node.json, produced by
 // scripts/solve-ladder-node.ts) within LADDER_PARITY_REL_TOL.
 //
-// Usage:
-//   VITE_BROWSER_PROOF=1 pnpm --filter @openfea/web build
-//   pnpm verify:solve-ladder [--rungs=30k,75k] [--cases=block-tet4-30k-static,...] [--engines=chromium,webkit]
-// Env: CHROME_BIN, PORT (5201), CDP_PORT (9338), LADDER_CASE_TIMEOUT_MS (7200000), LADDER_HEAP_POLL_MS (250; 0 = off),
+// Usage, everything in one command:
+//   pnpm verify:solve-ladder --build
+// Without --build it uses the dist of an earlier
+//   pnpm build:core && VITE_BROWSER_PROOF=1 pnpm --filter @openfea/web build
+// Subsets: [--rungs=30k,75k] [--cases=block-tet4-30k-static,...] [--engines=chromium,webkit]
+// Env: CHROME_BIN, PORT (5201), CDP_PORT (9338), LADDER_CASE_TIMEOUT_MS (3600000), LADDER_HEAP_POLL_MS (250; 0 = off),
 //      LADDER_OUT (results JSON path; default docs/validation/solve-ladder/<date>-<engine>.json),
 //      PLAYWRIGHT_WEBKIT_DIR (scratch dir holding playwright-webkit; never a repo dependency).
 // Exit codes: 0 every executed case passed its gates, 1 a case failed or a gate tripped.
@@ -29,19 +31,21 @@ import { fileURLToPath } from "node:url";
 
 const PORT = Number(process.env.PORT ?? 5201);
 const CDP_PORT = Number(process.env.CDP_PORT ?? 9338);
-// Slender Tet10 30k modal (Jacobi inner CG) measured ~68 min in Node on a 2.1 GHz Xeon.
-const CASE_TIMEOUT_MS = Number(process.env.LADDER_CASE_TIMEOUT_MS ?? 120 * 60_000);
+// The slowest cases are the largest blocks, which the iterative solver takes over.
+const CASE_TIMEOUT_MS = Number(process.env.LADDER_CASE_TIMEOUT_MS ?? 60 * 60_000);
 /** Worker heap poll interval; 0 disables polling (timing-only runs). */
 const HEAP_POLL_MS = Number(process.env.LADDER_HEAP_POLL_MS ?? 250);
 /** Same-code parity: browser vs Node V8 reference on displacement, reaction, frequencies. */
 const LADDER_PARITY_REL_TOL = 1e-6;
 /** Equilibrium: clamp reaction must cancel the applied tip load. */
 const LADDER_REACTION_BALANCE_REL_TOL = 1e-6;
+/** True residual of the static solve; slender bars reach about 1e-7, the rounding floor of their matrix. */
+const LADDER_RESIDUAL_REL_TOL = 1e-6;
 /** Slender Tet10 tip deflection vs Timoshenko beam theory (L/H = 50; clamp end effects < 1%). */
 const LADDER_BEAM_THEORY_REL_TOL = 0.01;
-/** Memory budget, matching scripts/verify-100k-solve.mjs stop lines. */
-const MEMORY_BUDGET_HEAP_BYTES = 1.5e9;
-const MEMORY_BUDGET_PROCESS_BYTES = 2e9;
+/** JavaScript values and arrays, and the whole process: those, the kernel's 4.3 GB and the page. */
+const MEMORY_BUDGET_HEAP_BYTES = 2.5e9;
+const MEMORY_BUDGET_PROCESS_BYTES = 7e9;
 
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
 const distDir = join(repoRoot, "apps/openfea-web/dist");
@@ -49,9 +53,9 @@ const referencePath = join(repoRoot, "docs/validation/solve-ladder/reference-nod
 const argument = (name) => process.argv.find((arg) => arg.startsWith(`--${name}=`))?.slice(name.length + 3).split(",").filter(Boolean);
 
 // Mirrors ladderCases() in apps/openfea-web/src/workers/solveLadderFixtures.ts.
-const RUNGS = ["30k", "75k", "150k"];
+const RUNGS = ["30k", "75k", "150k", "300k", "500k"];
 const ALL_CASES = RUNGS.flatMap((rung) =>
-  ["block", "slender"].flatMap((shape) =>
+  ["block", "bracket", "slender"].flatMap((shape) =>
     ["tet4", "tet10"].flatMap((order) =>
       (rung === "30k" ? ["static", "modal", "dynamic"] : ["static"]).map((analysis) => ({
         id: `${shape}-${order}-${rung}-${analysis}`,
@@ -103,6 +107,12 @@ async function waitFor(label, probe, timeoutMs, intervalMs = 1000) {
     await sleep(intervalMs);
   }
   throw new Error(`Timed out waiting for ${label}`);
+}
+
+function runStep(command, args, env = {}) {
+  console.log(`[build] ${command} ${args.join(" ")}`);
+  const { status } = spawnSync(command, args, { cwd: repoRoot, stdio: "inherit", env: { ...process.env, ...env } });
+  if (status !== 0) process.exit(1);
 }
 
 function chromeBinary() {
@@ -160,12 +170,17 @@ function processRole(pid) {
   }
 }
 
-/** Polls the browser's process tree; returns the largest process peak at stop(). */
+/** Polls the browser's process tree for the largest peak of any one process. */
 function processMemoryTracker(rootPid) {
-  let peakRss = { pid: undefined, bytes: 0 };
+  const peaks = { hwm: { bytes: 0 }, rss: { bytes: 0 } };
+  const raise = (kind, pid, bytes = 0) => {
+    if (bytes > peaks[kind].bytes) peaks[kind] = { bytes, role: processRole(pid) };
+  };
+  // The peak the system keeps for a renderer can drop during a run, so it is read all along and not only at the end.
   const poll = () => {
-    for (const entry of descendants(rootPid)) {
-      if (entry.rssBytes > peakRss.bytes) peakRss = { pid: entry.pid, bytes: entry.rssBytes };
+    for (const { pid, rssBytes } of descendants(rootPid)) {
+      raise("hwm", pid, vmHwmBytes(pid));
+      raise("rss", pid, rssBytes);
     }
   };
   const timer = setInterval(poll, 500);
@@ -173,14 +188,10 @@ function processMemoryTracker(rootPid) {
     stop() {
       clearInterval(timer);
       poll();
-      let hwm = { pid: undefined, bytes: 0 };
-      for (const entry of descendants(rootPid)) {
-        const bytes = vmHwmBytes(entry.pid);
-        if (bytes !== undefined && bytes > hwm.bytes) hwm = { pid: entry.pid, bytes };
-      }
+      const { hwm, rss } = peaks;
       return hwm.bytes > 0
-        ? { method: "largest child process VmHWM (Linux kernel peak RSS)", peakBytes: hwm.bytes, role: processRole(hwm.pid) }
-        : { method: "largest child process RSS (ps, polled 500 ms)", peakBytes: peakRss.bytes, role: processRole(peakRss.pid) };
+        ? { method: "largest child process VmHWM (Linux kernel peak RSS, polled 500 ms)", peakBytes: hwm.bytes, role: hwm.role }
+        : { method: "largest child process RSS (ps, polled 500 ms)", peakBytes: rss.bytes, role: rss.role };
     }
   };
 }
@@ -271,8 +282,8 @@ async function connectCdp(webSocketUrl) {
 /**
  * Polls Runtime.getHeapUsage on every attached worker target every HEAP_POLL_MS. Chromium answers
  * it via a V8 interrupt, so it samples even while the worker thread is inside
- * the synchronous solve. backingStorageSize covers ArrayBuffer stores (the CSR
- * matrix and CG vectors), which performance.memory never includes.
+ * the synchronous solve. backingStorageSize covers ArrayBuffer stores (the mesh,
+ * the matrix and the kernel), which performance.memory never includes.
  */
 function workerHeapTracker(cdp) {
   const sessions = new Set();
@@ -453,6 +464,8 @@ function evaluate(run, reference) {
   if (result.analysis === "static") {
     const balance = result.parity.reactionBalanceRelError;
     checks.push(`${balance <= LADDER_REACTION_BALANCE_REL_TOL ? "ok" : "FAIL"} reaction balance ${balance.toExponential(2)} (tol ${LADDER_REACTION_BALANCE_REL_TOL})`);
+    const residual = result.solver.finalRelativeResidual;
+    checks.push(`${residual <= LADDER_RESIDUAL_REL_TOL ? "ok" : "FAIL"} residual ${residual.toExponential(2)} (tol ${LADDER_RESIDUAL_REL_TOL})`);
     if (sameFixture) {
       compare("tip uz vs Node", result.parity.tipMeanUz, ref.parity.tipMeanUz, LADDER_PARITY_REL_TOL);
       compare("max |u| vs Node", result.parity.maxDisplacement, ref.parity.maxDisplacement, LADDER_PARITY_REL_TOL);
@@ -466,7 +479,8 @@ function evaluate(run, reference) {
   } else if (result.analysis === "dynamic" && sameFixture) {
     compare("peak |u| vs Node", result.solver.peakDisplacement, ref.solver.peakDisplacement, LADDER_PARITY_REL_TOL);
   }
-  const heapPeak = Math.max(result.heap.peakBytes ?? 0, run.workerHeap?.peakBytes ?? 0, run.uaMemory?.peakBytes ?? 0);
+  // The browser-wide reading is left out: it counts the kernel as well.
+  const heapPeak = Math.max(result.heap.peakBytes ?? 0, run.workerHeap?.peakBytes ?? 0);
   if (heapPeak > MEMORY_BUDGET_HEAP_BYTES) checks.push(`FAIL JS heap ${mb(heapPeak)} over ${mb(MEMORY_BUDGET_HEAP_BYTES)} budget`);
   if ((run.processMemory?.peakBytes ?? 0) > MEMORY_BUDGET_PROCESS_BYTES) {
     checks.push(`FAIL process peak ${mb(run.processMemory.peakBytes)} over ${mb(MEMORY_BUDGET_PROCESS_BYTES)} budget`);
@@ -479,16 +493,13 @@ const seconds = (ms) => (ms === undefined ? "–" : (ms / 1000).toFixed(1));
 
 function tableRow(run) {
   const result = run.result;
-  if (!result.ok) return `| ${result.caseId} | ${run.engine} | – | – | – | – | – | – | – | – | – | **FAIL**: ${result.error.split("\n")[0].slice(0, 80)} |`;
-  const iterations = result.analysis === "dynamic"
-    ? `${result.solver.cgIterationsTotal} (max ${result.solver.cgIterationsMaxPerStep}/step)`
-    : result.analysis === "modal"
-      ? `${result.solver.subspaceIterations} subspace`
-      : String(result.solver.cgIterations);
+  if (!result.ok) return `| ${result.caseId} | ${run.engine} |${" – |".repeat(10)} **FAIL**: ${result.error.split("\n")[0].slice(0, 80)} |`;
+  const { linearSolver } = result.solver;
+  const solver = linearSolver.method === "direct" ? `direct, ${linearSolver.threads} threads` : `iterative, ${result.solver.cgIterations ?? "?"} iterations`;
   const residual = result.solver.finalRelativeResidual?.toExponential(1) ?? "–";
-  const solveMs = result.analysis === "static" ? result.timings.solveMs : result.timings.totalSolveMs;
-  return `| ${result.caseId} | ${run.engine} | ${result.fixture.totalDofs.toLocaleString("en-US")} / ${result.fixture.freeDofs.toLocaleString("en-US")} | ` +
-    `${seconds(result.timings.assembleMs)} | ${seconds(solveMs)} | ${iterations} | ${result.settings.preconditioner.split(" ")[0]} | ${residual} | ` +
+  const balance = result.parity?.reactionBalanceRelError.toExponential(1) ?? "–";
+  return `| ${result.caseId} | ${run.engine} | ${result.fixture.totalDofs.toLocaleString("en-US")} / ${result.fixture.freeDofs.toLocaleString("en-US")} | ${solver} | ` +
+    `${seconds(result.timings.totalSolveMs)} | ${residual} | ${balance} | ${mb(linearSolver.factorBytes)} | ${mb(result.kernelBytes)} | ` +
     `${mb(run.workerHeap?.peakBytes ?? result.heap.peakBytes)} | ${mb(run.uaMemory?.peakBytes)} | ${mb(run.processMemory?.peakBytes)} | ${run.evaluation.passed ? "pass" : "**FAIL**"} |`;
 }
 
@@ -498,12 +509,16 @@ const caseFilter = argument("cases");
 const engines = argument("engines") ?? ["chromium", "webkit"];
 const selected = ALL_CASES.filter((entry) => (!rungFilter || rungFilter.includes(entry.rung)) && (!caseFilter || caseFilter.includes(entry.id)));
 
+if (process.argv.includes("--build")) {
+  runStep("pnpm", ["build:core"]);
+  runStep("pnpm", ["--filter", "@openfea/web", "build"], { VITE_BROWSER_PROOF: "1" });
+}
 if (!existsSync(join(distDir, "index.html"))) {
-  console.error("apps/openfea-web/dist is missing; run `VITE_BROWSER_PROOF=1 pnpm --filter @openfea/web build` first.");
+  console.error("apps/openfea-web/dist is missing; add --build.");
   process.exit(1);
 }
 if (!readdirSync(join(distDir, "assets")).some((file) => file.startsWith("solveLadderWorker"))) {
-  console.error("dist has no solve-ladder worker chunk; rebuild with VITE_BROWSER_PROOF=1.");
+  console.error("dist has no solve-ladder worker chunk; add --build.");
   process.exit(1);
 }
 const reference = existsSync(referencePath) ? JSON.parse(readFileSync(referencePath, "utf8")) : undefined;
@@ -542,8 +557,8 @@ for (const engine of engines) {
     mkdirSync(dirname(outPath), { recursive: true });
     writeFileSync(outPath, `${JSON.stringify({ generatedBy: "scripts/verify-solve-ladder.mjs", date, machine, engine, runs }, null, 2)}\n`);
   }
-  console.log(`\n| Case | Engine | DOF total / free | Assemble s | Solve s | CG iterations | Precond | Final rel. residual | Worker heap | UA memory | Process peak | Gates |`);
-  console.log(`|---|---|---|---|---|---|---|---|---|---|---|---|`);
+  console.log(`\n| Case | Engine | DOF total / free | Solver | Total s | Residual | Reaction balance | Factor | Kernel | Worker heap | UA memory | Process peak | Gates |`);
+  console.log(`|${"---|".repeat(13)}`);
   for (const run of runs) console.log(tableRow(run));
 }
 server.close();

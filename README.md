@@ -24,7 +24,7 @@ Import CAD or create an analytic STEP part, assign materials and boundary condit
 | Results | Stress, displacement, safety factor, dynamic playback, natural frequencies and mode shapes, temperature, and heat flux as applicable. |
 | Sharing | Portable `.openfea.json` projects with geometry and saved results, an offline HTML result viewer, selected-state CSV/VTU, and PDF reports. |
 
-The [user guide](docs/user-guide/README.md) explains each workflow and its limits, including the initially closed linear contact approximation, equivalent bolt preload, and the guarded 150,000-DOF browser solve ceiling. The WebGPU package supports development benchmarks; automatic large-model GPU routing is currently disabled.
+The [user guide](docs/user-guide/README.md) explains each workflow and its limits, including the initially closed linear contact approximation, equivalent bolt preload, and the size limits of browser solves. The WebGPU package supports development benchmarks; automatic large-model GPU routing is currently disabled.
 
 ## Quick start
 

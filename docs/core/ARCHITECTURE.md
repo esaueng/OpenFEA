@@ -16,8 +16,8 @@ geometry / saved project
                                      v
                            dedicated browser solve worker
                               |                  |
-                              |                  +-- WebGPU matrix-free Tet4 CG
-                              +-- CPU Core solvers
+                              |                  +-- WebGPU matrix-free Tet4 CG (experiments only)
+                              +-- CPU Core solvers --> Rust kernel (WebAssembly, threads)
                                      |
                                      v
                       local result fields + solver provenance
@@ -35,15 +35,20 @@ geometry, mesh, load, or result is sent to a server for computation.
 - `@openfea/core` owns the versioned model schema, topology, validation, load
   definitions, result schemas, and Tet4-to-Tet10 elevation.
 - `@openfea/solver-cpu` owns sparse static elasticity, implicit Newmark MDOF
-  dynamics, modal analysis, and steady-state conduction. Static and thermal CG
-  use automatic SSOR preconditioning.
+  dynamics, modal analysis, buckling, harmonic response, nonlinear statics and
+  steady-state conduction. They factor the stiffness or conductivity matrix
+  directly with the kernel. SSOR-preconditioned conjugate gradients remain for
+  single static load cases and thermal studies whose factor does not fit in
+  memory.
+- `@openfea/kernel` is a Rust crate compiled to WebAssembly, with a
+  single-threaded and a multithreaded build. It holds the sparse factorization,
+  the eigenvalue solver and the element matrices. See
+  [numerical-kernel.md](../architecture/numerical-kernel.md).
 - `@openfea/solver-webgpu` provides the matrix-free WebGPU Tet4 static route for
   eligible large models.
 - `@openfea/mesh-intake` provides WebAssembly Gmsh geometry-to-volume-mesh
   execution. It returns the mesh with the CAD face id of every boundary facet
-  and knows nothing about materials, supports or loads. (This is the only WebAssembly
-  subsystem: the never-implemented `@openfea/solver-wasm` placeholder package
-  was removed in July 2026.)
+  and knows nothing about materials, supports or loads.
 - `@openfea/core-adapter` is the only place a study becomes a Core model. It
   applies materials, supports, loads and connections to the stored mesh on
   every run, so changes made after meshing count. Faces are found by their id
@@ -88,11 +93,45 @@ dependency. See [cloud-retirement.md](../cloud-retirement.md).
 
 ## Resource boundaries and limitations
 
-The guarded automatic browser ceiling is 150,000 DOF on CPU. The experimental
-WebGPU operator supports connection-free static Tet4 models with zero prescribed
-displacement, but automatic routing is disabled until CG vectors/reductions stay
-GPU-resident and benchmark-derived browser limits replace the provisional cap.
-Models above the verified CPU ceiling fail preflight with an explicit error.
+Two limits decide whether a model is solved.
+
+**Memory of the factorization.** Once the matrix is assembled, the kernel
+analyzes its pattern and knows the size of the factor before computing it.
+`memoryShortage` (`packages/solver-cpu/src/memory.ts`) adds the matrix copy, the
+working arrays and the eigenvectors, and compares the sum with what the kernel
+may use: 4 GiB, the WebAssembly address space, or half the memory the browser
+reports for the device if that is less. A model that does not fit
+
+- is solved by conjugate gradients if it is a linear static study with one load
+  case or a thermal study, with a warning that names both numbers;
+- is refused otherwise (`factor-exceeds-memory`), with both numbers and what
+  helps: a coarser mesh or local sizes.
+
+The need depends on the shape. A block reaches 4 GiB just above 300,000 DOF, an
+L-bracket just below 500,000, a 50:1 bar above that.
+
+**Number of unknowns.** `DEFAULT_STRUCTURAL_MAX_DOFS`
+(`packages/solver-cpu/src/limits.ts`) stops at 500,000 DOF, or 166,666 nodes for
+a thermal study, because the mesh, the matrices and the results also need
+memory outside the kernel, up to about 2 GB with Tet4 elements. On a device that
+reports less than 8 GB the structural limit shrinks in proportion, to 150,000
+DOF at the least; Firefox and Safari do not report it. A larger model is
+refused with `max-dofs-exceeded`.
+
+An allocation the browser refuses at any other point ends the solve with
+`out-of-memory` and a message in words. Only a tab that the operating system
+closes cannot report anything. Measurements:
+[solve-ladder.md](../validation/solve-ladder.md).
+
+The mesher plans with the same limits. `structuralDofBudget` estimates from the
+volume, surface and length of the part how many unknowns the direct solver has
+room for, less a fifth for the error of the estimate. `fine` and `ultra` meshes
+use a share of that; `coarse` and `medium` do not grow with it and stay quick.
+
+The experimental WebGPU operator supports connection-free static Tet4 models
+with zero prescribed displacement, but automatic routing is disabled until CG
+vectors/reductions stay GPU-resident and benchmark-derived browser limits
+replace the provisional cap.
 
 Strains, rotations and sliding are taken as small, so contact normals never
 change. Radiation, transient thermal response, large deformation, kinematic

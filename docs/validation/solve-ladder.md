@@ -1,167 +1,140 @@
-# Solve ladder: browser CPU solver envelope
+# Solve ladder: how large a model the browser can solve
 
-Plan 036 R5.1. This is the measurement step for plan 024 Release 4. It measures the browser CPU solver at about 30k, 75k and 150k DOF, including the guarded 150,000-DOF product ceiling (`DEFAULT_STRUCTURAL_MAX_DOFS` in `packages/solver-cpu/src/limits.ts`). Before this, only the approximately 100k checkpoint had ever been measured (`scripts/verify-100k-solve.mjs`).
+The solve ladder runs the CPU solver on generated test parts from about 30,000 to 500,000 degrees of freedom (DOF, three per mesh node). It records memory, accuracy and time, and it is the evidence for the size limits in `packages/solver-cpu/src/limits.ts`.
 
-This document records measurements. **It does not change the ceiling or any solver default.**
+## State of the numbers
 
-## Measured envelope (2026-10-21, Chromium 141, Linux x64)
+- **Kernel memory, factor sizes, residuals and reactions** are final. They do not depend on what else the machine does, and the displacements and reactions from Chromium equal those from Node bit for bit.
+- **JavaScript and process memory** vary a little between runs with garbage collection. The JavaScript figures are samples, so they can miss a short peak.
+- **Times are provisional.** They were taken in Node on 2026-12-22 on a machine shared with other work (4 virtual cores, Intel Xeon at 2.3 GHz, 16 GB). Expect a quiet machine to be faster.
+- **Chromium has run 7 of the 42 cases with this solver**, among them the largest ones (table below). WebKit and Firefox have not run at all.
 
-**Rungs run:** all 20 cases, Chromium only. **Rungs failed:** none (every gate passed). **Not run:** WebKit. The Playwright WebKit download (`cdn.playwright.dev`) is blocked by the network policy of the environment that produced these numbers, so no JavaScriptCore numbers exist for this ladder yet.
+To replace the provisional times, run this on a quiet machine:
 
-**Machine:** cloud container, Intel Xeon @ 2.10 GHz, 4 logical CPUs, 16 GB RAM, no swap, Linux 6.18 x64, Node 22.22.0. **Browser:** Chromium 141.0.7390.37, headless (`--headless=new --disable-gpu`; `--no-sandbox` because the container runs as root). Each case got a fresh browser process, and nothing else ran on the machine during the measurements. Raw results: [`solve-ladder/2026-10-21-chromium.json`](solve-ladder/2026-10-21-chromium.json).
+```sh
+pnpm verify:solve-ladder --build --engines=chromium
+```
 
-**Measured envelope.** At the 150k ceiling the solver completes, within budget and in equilibrium:
+## Results
 
-| Variant at ≤150k DOF | Solve time | CG iterations | Worker heap | Renderer peak |
-|---|---|---|---|---|
-| Well-conditioned (block), Tet4 / Tet10 | 18.5 s / 59 s | 369 / 479 | 0.92 / 1.00 GB | 1.35 / 1.08 GB |
-| Ill-conditioned (slender L/H = 50), Tet4 / Tet10 | 4.9 min / 22 min | 6,240 / 11,221 | 1.13 / 0.97 GB | 1.09 / 1.06 GB |
+Static solves with three threads. *Factor* is the size of the factorized stiffness matrix. *Kernel* is all WebAssembly memory, *JavaScript* is what the worker holds next to it, *process* is the peak of the whole Node process.
 
-The 1.5 GB JS-heap and 2 GB process budgets held at every rung. The largest readings were 1.13 GB worker heap (slender Tet4 150k) and 1.35 GB renderer peak (block Tet4 150k). Neither includes gmsh meshing, which `verify-100k-solve.mjs` measured at about 1.1 GB on its own. Wall time, not memory, is what limits ill-conditioned models.
+| Part and element | DOF | Solver | Factor GB | Operations (10⁹) | Kernel GB | JavaScript GB | Process GB | Residual | Reaction error | Seconds, provisional |
+|---|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Block Tet4 | 74,589 | direct | 0.44 | 82 | 0.48 | 0.30 | 0.93 | 2e-12 | 8e-13 | 21 |
+| Block Tet10 | 74,589 | direct | 0.49 | 104 | 0.59 | 0.21 | 0.92 | 3e-12 | 3e-13 | 21 |
+| Bracket Tet4 | 74,865 | direct | 0.24 | 18 | 0.29 | 0.29 | 0.70 | 7e-11 | 4e-10 | 10 |
+| Bracket Tet10 | 74,865 | direct | 0.25 | 20 | 0.34 | 0.19 | 0.68 | 1e-10 | 1e-12 | 8 |
+| Slender Tet4 | 74,880 | direct | 0.17 | 7 | 0.22 | 0.28 | 0.63 | 3e-8 | 4e-8 | 7 |
+| Slender Tet10 | 74,601 | direct | 0.21 | 10 | 0.30 | 0.20 | 0.64 | 5e-8 | 2e-8 | 6 |
+| Block Tet4 | 148,857 | direct | 1.18 | 366 | 1.28 | 0.59 | 2.00 | 2e-12 | 2e-12 | 82 |
+| Block Tet10 | 148,857 | direct | 1.31 | 438 | 1.48 | 0.34 | 2.02 | 5e-12 | 4e-14 | 81 |
+| Bracket Tet4 | 146,718 | direct | 0.63 | 80 | 0.73 | 0.56 | 1.44 | 6e-11 | 2e-10 | 32 |
+| Bracket Tet10 | 148,473 | direct | 0.70 | 91 | 0.87 | 0.40 | 1.37 | 1e-10 | 2e-11 | 23 |
+| Slender Tet4 | 150,000 | direct | 0.45 | 26 | 0.53 | 0.54 | 1.25 | 3e-8 | 9e-8 | 10 |
+| Slender Tet10 | 149,919 | direct | 0.55 | 39 | 0.73 | 0.33 | 1.25 | 7e-8 | 2e-8 | 11 |
+| Block Tet4 | 299,811 | direct | 3.11 | 1,482 | 3.29 | 1.20 | 4.69 | 3e-12 | 2e-12 | 76 |
+| Block Tet10 | 299,811 | direct | 3.40 | 1,691 | 3.74 | 0.82 | 4.69 | 7e-12 | 8e-13 | 90 |
+| Bracket Tet4 | 299,145 | direct | 1.70 | 332 | 1.87 | 1.15 | 3.21 | 8e-11 | 4e-10 | 43 |
+| Bracket Tet10 | 295,911 | direct | 1.82 | 360 | 2.14 | 0.68 | 3.03 | 2e-10 | 3e-11 | 62 |
+| Slender Tet4 | 299,637 | direct | 1.24 | 120 | 1.43 | 1.08 | 2.68 | 4e-8 | 2e-7 | 35 |
+| Slender Tet10 | 299,637 | direct | 1.34 | 132 | 1.68 | 0.78 | 2.62 | 9e-8 | 5e-9 | 23 |
+| Block Tet4 | 499,488 | iterative, 560 steps | needs 6.7 in all | – | 0.35 | 1.91 | 2.43 | 7e-11 | 7e-12 | 144 |
+| Block Tet10 | 493,683 | iterative, 716 steps | needs 7.5 in all | – | 0.69 | 1.17 | 2.11 | 7e-11 | 2e-12 | 289 |
+| Bracket Tet4 | 495,378 | direct | 3.48 | 950 | 3.75 | 0.84 | 5.83 | 1e-10 | 5e-10 | 89 |
+| Bracket Tet10 | 499,317 | iterative, 1,203 steps | needs 4.4 in all | – | 0.65 | 1.30 | 2.07 | 2e-10 | 9e-11 | 504 |
+| Slender Tet4 | 499,500 | direct | 2.45 | 313 | 2.73 | 1.90 | 4.78 | 5e-8 | 3e-7 | 72 |
+| Slender Tet10 | 498,825 | direct | 2.68 | 352 | 3.24 | 1.32 | 4.68 | 1e-7 | 4e-8 | 79 |
 
-Full table. *Solve* is CG only for static, and the whole `solveCore*` call for modal and dynamic. *Final rel. residual* for dynamic is the last Newmark step.
+*Residual* is ‖Ku − f‖/‖f‖ over the free DOF. *Reaction error* is the difference between load and reaction, relative to the load. On the slender bar both stop near 1e-7, the rounding floor of its matrix; the backward error, which measures what a solver can control, is below 1e-15 in every direct solve. The tip of the slender Tet10 bar moves 12.486 mm at 500k, against 12.504 mm from Timoshenko beam theory.
 
-| Case | DOF total / free | Assemble s | Solve s | Iterations | Precond | Final rel. residual | Worker heap MB | Process peak MB | Parity / gates |
-|---|---|---|---|---|---|---|---|---|---|
-| `block-tet4-30k-static` | 29,478 / 28,611 | 0.9 | 1.6 | 213 CG | ssor | 8.4e-11 | 199 | 652 | pass |
-| `block-tet4-30k-modal` | 29,478 / 28,611 | 0.5 | 62.5 | 12 subspace, 3/3 modes | jacobi | – | 260 | 337 | pass |
-| `block-tet4-30k-dynamic` | 29,478 / 28,611 | 0.5 | 40.0 | 2,413 CG (613 max/step) | jacobi | 9.9e-11 | 246 | 669 | pass |
-| `block-tet10-30k-static` | 28,611 / 27,744 | 1.2 | 4.7 | 275 CG | ssor | 8.6e-11 | 219 | 578 | pass |
-| `block-tet10-30k-modal` | 28,611 / 27,744 | 0.6 | 103 | 10 subspace, 3/3 modes | jacobi | – | 220 | 274 | pass |
-| `block-tet10-30k-dynamic` | 28,611 / 27,744 | 0.6 | 86.6 | 2,853 CG (723 max/step) | jacobi | 9.6e-11 | 169 | 368 | pass |
-| `slender-tet4-30k-static` | 29,916 / 29,808 | 1.0 | 27.1 | 3,612 CG | ssor | 1.9e-07 | 144 | 615 | pass |
-| `slender-tet4-30k-modal` | 29,916 / 29,808 | 0.4 | 1,530 | 30 subspace, 1/3 modes | jacobi | – | 263 | 337 | pass |
-| `slender-tet4-30k-dynamic` | 29,916 / 29,808 | 0.4 | 373 | 21,386 CG (5,596 max/step) | jacobi | 9.7e-11 | 183 | 398 | pass |
-| `slender-tet10-30k-static` | 29,841 / 29,694 | 1.1 | 114 | 6,225 CG | ssor | 4.1e-07 | 273 | 277 | pass |
-| `slender-tet10-30k-modal` | 29,841 / 29,694 | 0.6 | 4,077 | 30 subspace, 1/3 modes | jacobi | – | 200 | 214 | pass |
-| `slender-tet10-30k-dynamic` | 29,841 / 29,694 | 0.5 | 883 | 27,301 CG (7,164 max/step) | jacobi | 9.9e-11 | 200 | 367 | pass |
-| `block-tet4-75k-static` | 74,589 / 73,002 | 3.0 | 6.9 | 293 CG | ssor | 8.6e-11 | 550 | 1,023 | pass |
-| `block-tet10-75k-static` | 74,589 / 73,002 | 3.7 | 22.0 | 379 CG | ssor | 9.4e-11 | 586 | 1,046 | pass |
-| `slender-tet4-75k-static` | 74,880 / 74,688 | 2.1 | 99.2 | 4,678 CG | ssor | 3.7e-07 | 626 | 928 | pass |
-| `slender-tet10-75k-static` | 74,601 / 74,358 | 3.5 | 467 | 8,433 CG | ssor | 7.3e-07 | 688 | 411 | pass |
-| `block-tet4-150k-static` | 148,857 / 146,334 | 4.7 | 18.5 | 369 CG | ssor | 9.0e-11 | 923 | 1,346 | pass |
-| `block-tet10-150k-static` | 148,857 / 146,334 | 6.9 | 59.2 | 479 CG | ssor | 9.5e-11 | 1,004 | 1,077 | pass |
-| `slender-tet4-150k-static` | 150,000 / 149,700 | 4.3 | 295 | 6,240 CG | ssor | 6.4e-07 | 1,132 | 1,090 | pass |
-| `slender-tet10-150k-static` | 149,919 / 149,556 | 6.8 | 1,325 | 11,221 CG | ssor | 1.1e-06 | 972 | 1,058 | pass |
+Modal analysis needs the same factor and the vectors of the eigenvalue solver. These three were measured once in Node and are not cases of the ladder:
 
+| Three modes | DOF | Kernel GB | Process GB | Frequencies, Hz |
+|---|---:|---:|---:|---|
+| Slender Tet10 | 299,637 | 1.84 | 3.04 | 16.319, 16.319, 102.08 |
+| Slender Tet10 | 498,825 | 3.51 | 5.01 | 16.318, 16.318, 102.07 |
+| Block Tet10 | 299,811 | 3.94 | 4.92 | 1767.1, 1767.2, 3619.3 |
 
-## Re-measured rungs after the CG and modal fixes (2026-11-13, Chromium, same machine class)
+A thermal study has one unknown per node, so its factor is about a ninth of the size. Blocks just below the thermal limit of 166,666 nodes needed 0.5 GB (Tet4, 166,496 nodes) and 0.9 GB (Tet10, 164,561 nodes) in the kernel.
 
-After the true-residual CG change and the slender modal fix, the six affected 30k rungs were re-run in Chromium (Node 22.23.4, same container class as above, `--no-sandbox`). All six pass and match the regenerated Node reference within 1e-9 relative. Raw results: [`solve-ladder/2026-11-13-chromium.json`](solve-ladder/2026-11-13-chromium.json). WebKit was not run.
+**One thread or several.** Browsers without shared memory use the single-threaded kernel. Ten Tet10 cases, from 75k up to the block and the bracket at 300k and the slender bar at 500k, gave the same bits in displacement, reaction and residual with it, and the kernel memory differed by 1% or less. The Tet4 cases have only run with three threads.
 
-| Case | Solve s | Iterations | Final rel. residual | Gates |
-|---|---|---|---|---|
-| `block-tet4-30k-modal` | 44.7 | 12 subspace | – | pass |
-| `block-tet10-30k-modal` | 86.7 | 10 subspace | – | pass |
-| `slender-tet4-30k-static` | 32.3 | 4,515 CG | 1.1e-7 (true residual; reported as partially converged) | pass |
-| `slender-tet4-30k-modal` | 304.5 | 7 subspace, 3 of 3 modes | – | pass |
-| `slender-tet10-30k-static` | 125.6 | 7,782 CG | 2.8e-7 (true residual; reported as partially converged) | pass |
-| `slender-tet10-30k-modal` | 1,175.9 | 7 subspace, 3 of 3 modes | – | pass |
+**In Chromium.** All cases below passed every gate and gave the same bits as Node. Process is the largest single browser process, the one that runs the page and the solver.
 
-The 75k and 150k rungs in the table above predate both fixes and were not re-measured.
+| Part and element | DOF | Solver | Kernel GB | JavaScript GB | Process GB | Seconds, provisional |
+|---|---:|---|---:|---:|---:|---:|
+| Block Tet10 | 299,811 | direct | 3.74 | 0.68 | 4.80 | 85 |
+| Bracket Tet4 | 495,378 | direct | 3.75 | 1.34 | 5.42 | 95 |
+| Slender Tet10 | 498,825 | direct | 3.24 | 1.18 | 4.71 | 34 |
+| Bracket Tet10 | 499,317 | iterative | 0.65 | 1.18 | 2.15 | 551 |
+| Slender Tet4 | 499,500 | direct | 2.73 | 1.37 | 4.41 | 42 |
+
+## The limits that follow
+
+**Memory of the factorization.** WebAssembly addresses 4 GiB (4.3 GB). The kernel knows the size of the factor once it has analyzed the matrix, before it computes anything. The solver adds the matrix copy (12 bytes per entry), 256 bytes per unknown of working arrays and the eigenvectors, and compares the sum with what the kernel may use. The sum was 1% to 4% above the measured memory in every case from 300k up. The kernel may use 4 GiB, or half the memory the browser reports for the device if that is less. What happens to a model that does not fit is described in [Architecture](../core/ARCHITECTURE.md#resource-boundaries-and-limitations).
+
+**Number of unknowns.** The ceiling of 500,000 DOF protects the memory outside the kernel, which the solver cannot predict as well: 1.3 GB with Tet10 and 1.9 GB with Tet4 elements at that size. A study with a stored mesh of that size, solved the way the app does it and checked against the result schema, peaked at 5.0 GB for the whole process with either element. The 50:1 bar, the cheapest shape tested, would reach 4 GiB near 610,000 DOF with Tet10 elements, so a higher ceiling would gain little.
+
+**What this does not cover.** A browser can refuse memory it has promised, and the solver then says so. The operating system can also close a tab that uses too much. No code can report that, and it is most likely with 8 GB of memory or less and Ultra meshes of compact parts.
+
+## Predicting the cost from the shape
+
+The mesh presets and the time estimate need the cost before there is a matrix. `estimateFactorCost` takes it from the number of unknowns N and one number for the shape, s = volume / (surface × bounding-box diagonal). It is 0.096 for a cube and smaller for anything longer, thinner or more hollow.
+
+- Factor memory: 381 · N^(4/3) · s^0.353 bytes
+- Operations: 148 · N² · s^0.885
+
+| Compared with | Memory, estimate / actual | Operations, estimate / actual |
+|---|---|---|
+| 11 generated shapes, 30,000 to 600,000 DOF (the fit) | 0.83 to 1.33 | 0.47 to 1.54 |
+| 9 STEP parts, Fine and Ultra meshes from Gmsh (not in the fit) | 0.97 to 1.44 | 0.97 to 1.78 |
+
+The presets plan with 80% of the memory. With 4.3 GB that allows a cube 280,000 DOF, an L-bracket 376,000, a thin tray 460,000 and a 50:1 bar the full 500,000. Fine uses up to 30% of the allowance and Ultra up to 80%. Meshed at Ultra, the nine STEP parts came to 198,000 to 396,000 DOF and needed 1.9 to 2.3 GB.
 
 ## What is measured
 
-- **Fixtures** come from `apps/openfea-web/src/workers/solveLadderFixtures.ts`. They are generated deterministically from a few integers, so no mesh binaries are committed.
-  - Structured hex grids are split into six tets (Kuhn split, which is conforming). Tet10 is made by midside elevation.
-  - Each fixture has an FNV-1a fingerprint, so a parity reference applies only to bit-identical input.
-  - Units are mm-N-s-MPa. The material is steel: E = 200 GPa, ν = 0.3, ρ = 7.85e-9 t/mm³. The x = 0 face is clamped, and a consistent surface force is applied to the x = L face (−z direction).
-  - **block** (well-conditioned): 200 × 100 × 100 mm, 10 kN tip shear.
-  - **slender** (ill-conditioned): 1000 × 20 × 20 mm (L/H = 50), 100 N tip shear. This is bending-dominated, and the stiffness condition number grows with the aspect ratio.
-  - Grid cells stay within a 2:1 edge ratio. The geometry drives conditioning, not element distortion.
-  - Rung targets are **total** DOF, because the product ceiling counts constrained DOF too. The 150k rung therefore lands at 148,857–150,000 total DOF and 146,334–149,700 free DOF.
-- **Solver path** is `apps/openfea-web/src/workers/solveLadderRun.ts`, running in a dedicated worker.
-  - It uses the production `BROWSER_SOLVE_LIMITS` with `boundedSolverSettings`: maxIterations 50,000, tolerance 1e-10, and the production auto preconditioner (SSOR for static).
-  - Static solves call the two public halves of `solveCoreStatic`, `prepareStaticLinearTetSystem` then `solvePreparedStaticLoadCase`. This lets assembly and CG time be measured directly.
-  - Modal and dynamic go through `solveCoreModal` and `solveCoreDynamic`. Both default to the Jacobi preconditioner.
-  - The ladder skips STEP import, gmsh meshing and study adaptation. Those are covered by `scripts/verify-100k-solve.mjs`. Meshing memory (about 1.1 GB, per that script) is not included here.
-- **Timings:**
-  - *Assemble* is normalization excluded: element loop, CSR build and constraint reduction.
-  - *Solve* runs from the RHS reduction to the final CG progress event.
-  - Recovery (stress, reactions, Core result build) is in the JSON but not in this table.
-- **CG iterations and final relative residual** come from solver diagnostics. The residual is the true ‖Ku − f‖/‖f‖ over free DOF, recomputed after CG, not CG's recursively updated residual.
-- **Memory**, each labelled with its method:
-  - *Worker heap*: CDP `Runtime.getHeapUsage` on the worker target (`usedSize + backingStorageSize`), polled every 250 ms. Chromium answers through a V8 interrupt, so it samples during the synchronous solve. It includes ArrayBuffer stores (CSR matrix, CG vectors). Chromium does not expose `performance.memory` inside workers.
-  - *Process peak*: Linux `VmHWM` (kernel lifetime peak RSS) of the largest browser child process. In every run that was the renderer that hosts the page and the worker. A fresh browser is launched for each case. This number includes the whole app shell that the harness page loads.
-  - `performance.measureUserAgentSpecificMemory()` is sampled from the main thread under COOP/COEP. It returned only 1–23 point samples per case, all under 6 MB, and never captured the busy worker. It is kept in the JSON but is **not** a usable peak metric.
-- **Parity gates**, applied per case by `scripts/verify-solve-ladder.mjs`:
-  - Reaction equilibrium: |ΣR_z + F_z| / |F_z| ≤ 1e-6.
-  - Browser vs the Node V8 reference (`solve-ladder/reference-node.json`, same code and settings, produced by `scripts/solve-ladder-node.ts`) within `LADDER_PARITY_REL_TOL = 1e-6`. Static compares tip mean u_z, max |u| and reaction; modal compares frequencies; dynamic compares peak |u|.
-  - Slender Tet10 tip mean u_z vs Timoshenko beam theory (12.504 mm) within 1%. Tet4 is excluded because it locks in bending: 10.8–11.9 mm across the rungs, converging from below.
-  - Memory budget, matching the stop lines of `verify-100k-solve.mjs`: JS heap ≤ 1.5 GB and process ≤ 2 GB.
-
-## Findings
-
-1. **The 150k ceiling is reachable in Chromium.** All four 150k static cases pass every gate. The block variant solves in under a minute. The slender Tet10 variant takes 22 min of CG, which is past what most users will wait for, but it does finish.
-2. **Results are bit-identical to Node.** Chromium matched the Node V8 reference exactly (relative delta 0) on every static and dynamic quantity, and modal frequencies agree within 4e-11. The 1e-6 parity tolerance is therefore conservative for V8 and is meant to absorb JavaScriptCore `Math` differences once WebKit runs.
-3. **Slender static solves stop short of the requested tolerance.** CG reports convergence at its recursive relative residual of 1e-10. The true residual recomputed afterwards, ‖Ku − f‖/‖f‖, is only 1.9e-7 at 30k Tet4, rising to 1.1e-6 at 150k Tet10. This is residual drift in long, ill-conditioned SSOR-CG runs. The block variant reaches 8–9.5e-11 at every rung.
-
-   The answers are still physically sound. Reactions balance the load to 1.2e-7 or better, and slender Tet10 tip deflection is within 0.16–0.21% of Timoshenko beam theory at every rung.
-
-   From 30k to 150k the iteration count grows about 1.7–1.8× for both variants. Slender needs 17–23× more iterations at every rung (6,240 and 11,221 at 150k, against 369 and 479 for block). That absolute gap is what R5.2 (preconditioner evaluation) should close. The diagnostics' `converged: true` does not reflect the true residual.
-
-   *Follow-up:* CPU sparse CG now recomputes the true residual after convergence, restarts from it a bounded number of times, and reports `trueRelativeResidual` and `recursiveRelativeResidual`. `converged` is now gated on the true residual; a solve that stays above tolerance is returned with `converged: false` and a `partialConvergenceWarning` rather than failing. The numbers above predate this change and have not been re-measured.
-4. **Slender modal dropped the fundamental modes at 30k (fixed in the modal solver).** As first measured, it requested 3 modes and converged 1 after hitting the 30-iteration subspace cap.
-
-   The solver labelled it correctly as **mode 3** (Tet4 107.3 Hz, Tet10 102.1 Hz) and set `partialConvergenceWarning`. Modes 1 and 2 stalled at scaled residuals of 2.5e-6 and 2.0e-6, just above the 1e-6 tolerance, so they were dropped from the result. These are the near-degenerate first bending pair (y and z), about 16.3 Hz by beam theory, and the second bending mode is about 102 Hz.
-
-   The same fixture at about 10k DOF converged all three in 8 iterations: 18.2, 20.4 and 114 Hz, with Tet4 stiffening the values. So on slender parts, convergence of the near-degenerate pair degraded as the mesh was refined.
-
-   **Cause.** The stall was a floating-point floor, not slow subspace convergence. An instrumented Node run of the old code on `slender-tet4-30k` showed the following:
-   - The pair's frequencies were settled by pass 3, and the residuals sat at 2.0–2.6e-6 from pass 4 to the cap.
-   - For the lowest bending modes of a slender, fine mesh, Kφ is a heavy cancellation of large terms. The stored vector cannot have a residual below about ε‖|K||φ|‖/‖Kφ‖, which was 4.3e-7 and 3.9e-7 for this pair.
-   - The inner Jacobi-CG was asked for a 1e-9 recursive residual, far below that floor. The extra iterations only widened the gap to the true residual: CG reported 1e-9 while ‖Ky − Mv‖/‖Mv‖ was 2.1–2.6e-6. That gap is the plateau.
-
-   The floor grows roughly with (L/H)²(L/h)², so more passes, a larger block or a tighter inner solve could not get under it.
-
-   **Fix.** `packages/solver-cpu/src/modal.ts` makes three changes:
-   - Inner solves stop at each vector's own representation floor instead of pushing past it.
-   - A mode whose residual is within its γₙ rounding bound and has stopped improving is accepted. It is labelled in `precisionLimitedModes` and `precisionLimitWarning`, and its measured residual is still exported.
-   - The projected Rayleigh–Ritz problem is solved to a relative off-diagonal criterion.
-
-   **Measured after the fix.** Node 22.23.4 on this machine (Intel Xeon @ 2.10 GHz, 4 vCPU), `scripts/solve-ladder-node.ts`, 30k modal. The "before" column is the committed Node reference for the old code (same CPU model, Node 22.22.0). Chromium was not re-run.
-
-   | Case | Before: passes, modes, solve time | After: passes, modes, solve time | After: frequencies (Hz) |
-   | --- | --- | --- | --- |
-   | slender-tet4-30k | 30, 1/3, 1,448 s | 7, 3/3, 412 s | 17.155, 18.028, 107.300 |
-   | slender-tet10-30k | 30, 1/3, 4,107 s | 7, 3/3, 886 s | 16.324, 16.325, 102.107 |
-   | block-tet4-30k | 12, 3/3, 64 s | 12, 3/3, 62 s | unchanged (≤ 3e-14 relative change) |
-   | block-tet10-30k | 10, 3/3, 111 s | 10, 3/3, 98 s | unchanged (≤ 9e-14 relative change) |
-
-   - A re-run of the old code for slender-tet4-30k on this machine reproduced 30 passes and 1/3 modes. It took 2,103 s, slowed by other jobs running at the same time.
-   - After the fix, the pair reaches scaled residuals of 4.2e-7 and 3.6e-7 (Tet4) and 9.1e-7 and 6.8e-7 (Tet10). Both meet the 1e-6 tolerance outright, so at 30k no mode needs the precision-limited path. Tet10 is already close to the line, so that path is the safety net for finer rungs and tighter tolerances. `packages/solver-cpu/tests/modal.test.ts` exercises it at test size. Finer slender modal rungs were not run.
-   - Slender Tet10 is within 0.1% of Euler–Bernoulli (16.31 and 102.20 Hz). Tet4 is 5% stiff in bending, as noted under the parity gates. Mode 3 moved by under 4e-11 relative.
-5. **The Jacobi baseline for R5.2 at 30k:**
-   - Modal: block 62–103 s; slender 25.5 min (Tet4) and 68 min (Tet10).
-   - Dynamic, 20 Newmark steps: block 2,413–2,853 CG iterations in total, 40–87 s. Slender 21,386–27,301 iterations, with up to 7,164 in one step, taking 6.2–14.7 min.
-   - Static uses SSOR. Modal and dynamic still use Jacobi.
-6. **Memory is dominated by ArrayBuffers and scales linearly.**
-   - Worker heap is 92–99% ArrayBuffer storage: the CSR matrix plus CG and recovery vectors. The V8 object heap stays at 26 MB or less.
-   - The peak is roughly 6.2–7.5 KB per DOF at 150k, and 7.4–9.2 KB per DOF at 75k.
-   - Renderer peaks add up to about 0.45 GB on top of the worker heap for the app shell the harness page loads.
-7. **Open measurement question.** On three runs (slender Tet10 30k, slender Tet10 75k and slender Tet4 150k), the renderer's `VmHWM` came out at or below the V8-accounted worker `backingStorageSize` (for example 277 MB process vs 270 MB ArrayBuffers). Either V8 accounts for ArrayBuffer memory that is not resident, or the kernel peak is attributed differently for long runs. Treat both columns as estimates. The budget gate uses the larger of the two.
-8. **Timing noise.** Three repeats of `slender-tet4-30k-static` with heap polling off, at 1000 ms and at 250 ms gave 30.6 s, 28.6 s and 30.2 s. That is about 7% spread, with no measurable polling cost.
+- **Parts** come from `apps/openfea-web/src/workers/solveLadderFixtures.ts`. They are generated from a few integers, so no meshes are committed, and each has a fingerprint, so a reference value only applies to the same mesh. Units are mm-N-s-MPa, the material is steel, one end is fixed and the other carries a shear load.
+  - *Block*, 200 × 100 × 100 mm, 10 kN: large cross-sections, the most expensive to factor.
+  - *Bracket*, an L with legs of 120 mm, 12 mm thick and 60 mm wide, 500 N.
+  - *Slender*, 1000 × 20 × 20 mm, 100 N: cheap to factor, and the worst conditioned.
+- **Cases**: static at every size, modal (3 modes) and transient (20 steps) at 30k.
+- **Solver path**: `solveLadderRun.ts` calls the production solver with the production limits, in a worker with one thread per core less one for the page. STEP import and meshing are not included.
+- **Gates**, applied by `scripts/verify-solve-ladder.mjs`:
+  - load and reaction agree within 1e-6, and the residual is at most 1e-6;
+  - the browser agrees with Node within 1e-6 (`solve-ladder/reference-node.json`);
+  - the slender Tet10 tip is within 1% of beam theory. Tet4 is too stiff in bending: 14% at 30k, 8% at 75k, 2% at 500k;
+  - JavaScript memory stays under 2.5 GB and the largest process under 7 GB.
+- **Memory methods**: *kernel* is the size of the WebAssembly memory, which never shrinks. In Chromium the worker's memory comes from `Runtime.getHeapUsage`, polled during the solve, and the process peak is the highest Linux `VmHWM` of any one process of a browser started for that case alone, read twice a second. Runs before December 2026 read it once at the end, which can miss the peak, so the process memory in their raw results may be too low.
 
 ## Running it
 
 ```sh
-pnpm build:core
-VITE_BROWSER_PROOF=1 pnpm --filter @openfea/web build
-pnpm verify:solve-ladder                      # all 20 cases, Chromium + WebKit if available
-pnpm verify:solve-ladder -- --rungs=30k       # subset by rung
-pnpm verify:solve-ladder -- --cases=block-tet4-150k-static
-# Refresh the Node reference only when the solver or fixtures change:
-pnpm exec tsx scripts/solve-ladder-node.ts [--cases=...] [--rungs=...]
+pnpm verify:solve-ladder --build --engines=chromium      # everything
+pnpm verify:solve-ladder --rungs=30k,75k                 # some sizes, with the last build
+pnpm verify:solve-ladder --cases=block-tet10-300k-static
+pnpm exec tsx scripts/solve-ladder-node.ts               # the Node reference, after `pnpm build:core`
 ```
 
-`CHROME_BIN` overrides browser discovery. The default is `/opt/pw-browsers/chromium` in cloud containers. For WebKit, set `PLAYWRIGHT_WEBKIT_DIR` to a scratch directory that has `playwright-webkit` and its browser installed. It is never a repo dependency. Results are written to `docs/validation/solve-ladder/<date>-<engine>.json` (override with `LADDER_OUT`), and the Markdown table is printed. The script exits non-zero when any executed case fails a gate.
+Run the Node reference again only when the solver or the parts change. It takes `--cases`, `--rungs` and `--threads`, and each case runs in its own process. The largest cases need 6 GB of free memory.
 
-## Why it is manual, not CI
+`CHROME_BIN` overrides browser discovery, and `PORT` and `CDP_PORT` the ports. For WebKit, set `PLAYWRIGHT_WEBKIT_DIR` to a scratch directory that has `playwright-webkit` and its browser. Results go to `docs/validation/solve-ladder/<date>-<engine>.json` (`LADDER_OUT`), a table is printed, and the script fails when a case misses a gate.
 
-- **Runtime.** The full ladder takes about 2.7 h of solver time on the machine above. Slender Tet10 30k modal alone takes over an hour, and slender Tet10 150k static takes 22 min. That is far beyond a CI budget.
-- **Timing noise.** Wall time depends on the runner's CPU. Repeated runs of one case differed by about 7% here (28.6–30.6 s for slender Tet4 30k). Shared CI runners would turn timing gates into flakes. The gates the ladder does enforce (parity, equilibrium, memory budget) do not need the large rungs to catch regressions; the unit suite already covers solver correctness.
-- **Browser binaries.** WebKit needs a Playwright browser download that is not available in every environment.
+It is manual and not part of CI: the large cases need more memory than a CI runner should spend, and times on shared runners vary too much to gate on.
 
-## Proposed CI smoke rung (not wired)
+## Before the kernel
 
-`block-tet4-30k-static` solves in 1.6 s of CG, about 4 s in the solver end to end and 15–25 s of wall time including browser start-up. It converges to 8.4e-11 in a fixed 213 iterations and is deterministic. Its gates are parity with Node, equilibrium and the memory budget, which are not timing gates, so it would be stable on shared runners. A good candidate is a `pnpm verify:solve-ladder -- --cases=block-tet4-30k-static --engines=chromium` step in the `browser` job, next to `verify:step-selection-browser`. That decision belongs in a separate PR.
+Until December 2026 the solver was iterative (conjugate gradients). The number of iterations grew with slenderness, which is why the product stopped at 150,000 DOF whatever the shape. Chromium 141 on a quiet 4-core Xeon needed, for the static solve at 150k:
+
+| Part | Tet4 | Tet10 |
+|---|---:|---:|
+| Block | 18.5 s, 369 iterations | 59 s, 479 iterations |
+| Slender | 295 s, 6,240 iterations | 1,325 s, 11,221 iterations |
+
+Three findings from then still matter:
+
+- **Results do not depend on the engine.** Chromium matched Node exactly in static and transient cases, and within 4e-11 in frequencies.
+- **Conjugate gradients stop short of their tolerance on slender parts.** They reported a residual of 1e-10 while the true one was between 1.9e-7 and 1.1e-6. The solver has recomputed the true residual since then, restarts from it a few times, and says when the tolerance was not reached. This applies today when the iterative solver takes over.
+- **The lowest pair of modes of a slender part was once lost** to rounding in the inner solves. Vectors now stop at their own rounding floor, and a mode accepted there is marked in `precisionLimitedModes`.
+
+Raw results: [2026-10-21](solve-ladder/2026-10-21-chromium.json) and, after the fixes, [2026-11-13](solve-ladder/2026-11-13-chromium.json).
