@@ -12,6 +12,7 @@ import { CONSTRAINT_DEFINITIONS, LOAD_DEFINITIONS, parameterProblems, selectionR
 
 import { axisCrossesFace, componentsForFields, createViewerLoadMarkers, directionChoiceForVector, directionForLoadType, directionLabelForVector, directionParametersFor, directionVectorFor, equivalentForceForLoad, LOAD_DIRECTION_LABELS, loadMagnitudeError, loadMarkerOrdinalLabel, payloadObjectForLoad, storedLoadDirectionVector, typedLoadDirection, unitsForLoadType, type LoadApplicationPoint, type LoadDirection, type LoadDirectionChoice, type LoadDirectionLabel, type LoadType, type PayloadLoadMetadata, type PayloadMassMode } from "../../loadPreview";
 import { type PayloadObjectSelection } from "../../workspaceViewTypes";
+import { NEW_LOAD } from "../../state/workspaceState";
 
 import { supportBlocking } from "../../supportEntries";
 import { nextSupportLabel, storedEntryLabel, supportDisplayLabels } from "../../supportLabels";
@@ -769,7 +770,8 @@ export function LoadsPanel({
     if (!loadType || loadType === draftLoadType) return;
     onDraftLoadTypeChange(loadType);
     onDraftLoadValueChange(defaultValueForLoadType(loadType));
-  }, [draftLoadType, loadType, onDraftLoadTypeChange, onDraftLoadValueChange]);
+    onDraftLoadDirectionChange(NEW_LOAD.loadDirection);
+  }, [draftLoadType, loadType, onDraftLoadDirectionChange, onDraftLoadTypeChange, onDraftLoadValueChange]);
   useEffect(() => {
     onDraftPayloadPreviewChange(
       carriesPayload

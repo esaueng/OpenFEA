@@ -721,8 +721,11 @@ describe("an edit that is still open in its form", () => {
     expect(field("Force").value).toBe("2500");
     expect(openItem()).toBe("L1");
     expect(statusBar()).toContain("Results are ready. Go to Results to see the finished run.");
+    expect(notice.parentElement!.textContent).toContain("An edit is saved when you go to Results and makes them outdated");
     fireEvent.click(within(notice.parentElement!).getByRole("button", { name: "Go to Results" }));
     expect(openItem()).toBe("Results");
+    expect(viewerProps().resultsStale).toBe(true);
+    expect(item("L1").textContent).toMatch(/2,500\sN/);
     goTo("Loads");
     expect(screen.queryByText("Results are ready")).toBeNull();
   });
@@ -813,6 +816,43 @@ describe("a new entry that is still being set up", () => {
       fireEvent.click(screen.getByRole("button", { name: /^Next:/ }));
       expect(statusBar()).not.toContain("was not added");
     }
+  });
+
+  test("is there as it was when the user goes back for it, also after another one was added", async () => {
+    await openSample();
+    newLoad();
+    fireEvent.click(screen.getByRole("button", { name: "Add load" }));
+    act(() => viewerProps().onSelectFace(face("face-base-left")));
+    goTo("Mesh");
+    expect(statusBar()).toContain("The new load was not added. To include it, go back and add it.");
+    goTo("Loads");
+    expect(screen.getByRole<HTMLInputElement>("textbox", { name: "Force" }).value).toBe("9000");
+  });
+
+  test.each<[string, () => void]>([
+    ["a copy of the study", () => choose("Static Stress(?! copy)", "Duplicate")],
+    ["a new study", () => addStudy(/^Modal/)],
+    ["another study", () => goTo("Static Stress copy")]
+  ])("is named on leaving for %s, after which the message is not replaced", async (_name, leave) => {
+    await openSample();
+    choose("Static Stress", "Duplicate");
+    goTo("Static Stress(?! copy)");
+    newLoad();
+    leave();
+    expect(statusBar()).toContain("The new load was not added. To include it, go back and add it.");
+  });
+
+  test("leaves no direction behind for a load of another type", async () => {
+    await openSample();
+    addStudy(/^Steady-State Thermal/, { copy: false });
+    goTo("Static Stress");
+    newLoad();
+    fireEvent.change(screen.getByRole("combobox", { name: "Axis direction" }), { target: { value: "+X" } });
+    // A thermal study takes no force, so its form starts with a heat load.
+    goTo("Steady-State Thermal");
+    goTo("Static Stress");
+    expect(screen.getByRole<HTMLInputElement>("textbox", { name: "Force" }).value).toBe("500");
+    expect(screen.getByRole<HTMLInputElement>("combobox", { name: "Axis direction" }).value).toBe("-Z");
   });
 
   describe("with two load cases", () => {

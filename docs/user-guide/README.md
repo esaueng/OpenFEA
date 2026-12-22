@@ -175,7 +175,9 @@ needs at least one of the two.
 - The form and every row say what the solver does with the value: a pressure
   shows the total force it makes, a force shows its average pressure.
 - After you add a load, the form keeps its type and size for one more like it. It
-  starts again from a force of 500 N once you leave the section or the study.
+  starts again from a force of 500 N once you leave the section or the study,
+  unless a face was already picked for the next one: OpenFEA then says that this
+  load was not added, and the form keeps what you entered.
 - A direction is a side of the face, a global axis, or any direction you give as
   X, Y and Z along the global axes. Its length does not matter, so an editor shows
   the largest of the three as 1. When you move the load to another face, a side

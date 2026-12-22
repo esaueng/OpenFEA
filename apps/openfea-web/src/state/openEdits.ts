@@ -1,5 +1,5 @@
 import { say } from "./runtime";
-import type { WorkspaceStore } from "./workspaceState";
+import { patchSlice, type WorkspaceStore } from "./workspaceState";
 
 /** Something being added to the study, which is no part of it before its button is pressed. */
 export interface NewEntry {
@@ -90,6 +90,8 @@ export function createOpenEdits(runtime: { store: WorkspaceStore }) {
       const left = newEntry();
       if (!commit()) return false;
       editors.forEach((close) => close());
+      // The user is told to go back for it, so what the form holds stays, also after another load was added.
+      if (left) runtime.store.update((state) => patchSlice(state, "drafts", { loadAdded: false }));
       open();
       // Last, so that it is what the user reads.
       if (left) say(runtime, `The new ${left.noun} was not added. To include it, go back and add it.`);
