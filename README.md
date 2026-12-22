@@ -22,7 +22,7 @@ Import CAD or create an analytic STEP part, assign materials and boundary condit
 | Structural loads | Total face force, pressure, surface traction, volume force, remote force, payload mass, and static equivalent bolt preload. Load cases, static combinations, and envelopes. |
 | Meshing | Browser WebAssembly volume meshing, coarse through ultra presets, multi-body connections, and a static mesh-convergence ladder. |
 | Results | Stress, displacement, safety factor, dynamic playback, natural frequencies and mode shapes, temperature, and heat flux as applicable. |
-| Sharing | Portable `.openfea.json` projects with geometry and saved results, an offline HTML result viewer, selected-state CSV/VTU, and HTML/PDF reports. |
+| Sharing | Portable `.openfea.json` projects with geometry and saved results, an offline HTML result viewer, selected-state CSV/VTU, and PDF reports. |
 
 The [user guide](docs/user-guide/README.md) explains each workflow and its limits, including the initially closed linear contact approximation, equivalent bolt preload, and the guarded 150,000-DOF browser solve ceiling. The WebGPU package supports development benchmarks; automatic large-model GPU routing is currently disabled.
 

@@ -2,7 +2,7 @@ import { lazy, startTransition, Suspense, useCallback, useEffect, useMemo, useRe
 import { DynamicSolverSettingsSchema, isModalResultSummary, isRunResultReadyStatus, isStructuralResultSummary, isThermalResultSummary, ModalSolverSettingsSchema } from "@openfea/schema";
 import type { Constraint, CustomMaterial, DisplayFace, DisplayModel, DynamicSolverSettings, Load, MeshQuality, ModalSolverSettings, NamedSelection, Project, ResultField, ResultRenderBounds, ResultSummary, RunEvent, RunTimingEstimate, RunVariantRef, RunVariantResult, SafetyFactorBasis, SimulationFidelity, Study } from "@openfea/schema";
 import { CloudUpload, FlaskConical, HardDrive, Keyboard, RotateCcw, X } from "lucide-react";
-import { addLoad, addSupport, assignMaterial, cancelRun, createProject, generateMesh, getResults, getRunVariant, importLocalProject, loadSampleProject, renameProject, repairUploadedStepModel, runMeshConvergence, runSimulation, saveRunReportCaptures, subscribeToRun, updateStudy as saveStudyPatch, uploadModel, type RunSubscription, type SampleAnalysisType, type SampleModelId } from "./lib/api";
+import { addLoad, addSupport, assignMaterial, cancelRun, createProject, generateMesh, getResults, getRunVariant, importLocalProject, loadSampleProject, renameProject, repairUploadedStepModel, runMeshConvergence, runSimulation, subscribeToRun, updateStudy as saveStudyPatch, uploadModel, type RunSubscription, type SampleAnalysisType, type SampleModelId } from "./lib/api";
 import { cancelWasmMeshing, type WasmMeshPhaseProgress } from "./lib/wasmMeshing";
 import { buildOpenFeaCoreModelForStudy, resolveSolverBackend } from "./workers/openfeaCoreSolve";
 import { manufacturingProcessForId, normalizeManufacturingParameters, resolveMaterial } from "@openfea/materials";
@@ -37,7 +37,7 @@ import { buildLocalProjectFile, portableResultBundle, suggestedProjectFilename, 
 import type { ConvergenceProbe } from "./meshConvergence";
 import { convergenceHeadline } from "./meshConvergenceAnalysis";
 import { prepareBlobSaveToDisk, type SaveFilePickerHandle } from "./lib/fileSave";
-import { reportCapturesAreCurrent, captureResultViews, createCaptureQueue, type CaptureQueue, type ResultViewCaptures } from "./report/captureResultViews";
+import { captureResultViews, createCaptureQueue, type CaptureQueue, type FigureSettings, type ResultViewCaptures } from "./report/captureResultViews";
 import { isPreviewOnlyGeometry } from "./geometryFormats";
 import { workspaceNoticeFor, type WorkspaceNoticeTone } from "./workspaceNotice";
 import { geometryReplacementLosses } from "./geometryReplacement";
@@ -87,7 +87,6 @@ import {
 } from "./resultPlaybackTimeline";
 import { preparePlaybackFramesInWorker } from "./workers/performanceClient";
 import type { WorkspaceInitialAction } from "./App";
-import { resolvedDeformation } from "./resultDeformation";
 import { DEFAULT_SECTION_PLANE, type PayloadObjectSelection, type PrintLayerOrientation, type ProjectionMode, type ResultMode, type ResultPlaybackFrameController, type SectionPlaneState, type StressComponent, type ThemeMode, type ViewerLoadMarker, type ViewerSupportMarker, type ViewMode } from "./workspaceViewTypes";
 import { defaultRecentProjectService, isRecentProjectsSupported } from "./recentProjects";
 import { useFocusTrap } from "./hooks/useFocusTrap";
@@ -144,6 +143,18 @@ type MutableResultPlaybackFrameController = ResultPlaybackFrameController & {
   setPackedFrame: (cache: PackedPreparedPlaybackCache, framePosition: number) => void;
   clear: () => void;
 };
+
+/** What a report capture reads back to see that the viewer has taken a setting. */
+interface ReportCaptureState {
+  viewMode: ViewMode;
+  captureViewMode: ViewMode | null;
+  resultMode: ResultMode;
+  stressComponent: StressComponent;
+  resultSummary: ResultSummary | null;
+  completedRunId: string | null;
+  resultPlaybackPlaying: boolean;
+  figureSettings: FigureSettings;
+}
 
 type ProjectActionHandle = {
   clientId: string;
@@ -276,7 +287,6 @@ export function WorkspaceApp({ initialAction = null, restoredWorkspace: provided
     const restoredRunId = restoredResults?.completedRunId ?? restoredResults?.activeRunId;
     return restoredRunId && restoredResults?.reportCaptures ? { runId: restoredRunId, captures: restoredResults.reportCaptures } : null;
   });
-  const [viewerCaptureRevision, setViewerCaptureRevision] = useState(0);
   const [resultFrameIndex, setResultFrameIndex] = useState(restoredUi?.resultFrameIndex ?? 0);
   const [resultPlaybackFramePosition, setResultPlaybackFramePosition] = useState(0);
   const [resultPlaybackOrdinalPosition, setResultPlaybackOrdinalPosition] = useState(0);
@@ -332,13 +342,11 @@ export function WorkspaceApp({ initialAction = null, restoredWorkspace: provided
   const viewerInteractingRef = useRef(false);
   const viewerCaptureRef = useRef<(() => Promise<string>) | null>(null);
   const captureQueueRef = useRef<CaptureQueue | null>(null);
-  const reportCaptureInFlightRef = useRef<string | null>(null);
   // Viewer-only view-mode override for the report's boundary-conditions
-  // capture. Kept separate from viewMode so flipping the viewer to model view
-  // mid-capture does not re-trigger (and cancel) the capture effect.
+  // capture. Kept separate from viewMode, which stays the user's own.
   const [captureViewMode, setCaptureViewMode] = useState<ViewMode | null>(null);
   const stepPreviewMeasureWaitersRef = useRef<Array<() => void>>([]);
-  const reportStateRef = useRef({ viewMode, resultMode, stressComponent, resultSummary, completedRunId, resultPlaybackPlaying });
+  const reportStateRef = useRef<ReportCaptureState>(null!);
   const initialActionConsumedRef = useRef(false);
   if (!resultPlaybackFrameControllerRef.current) {
     resultPlaybackFrameControllerRef.current = createResultPlaybackFrameController();
@@ -593,7 +601,10 @@ export function WorkspaceApp({ initialAction = null, restoredWorkspace: provided
   }, [resultPlaybackCacheState]);
   const solverRunning = Boolean(processingRunId) || (runProgress > 0 && runProgress < 100);
   const runButtonProgress = Math.min(100, Math.max(0, Math.round(runProgress)));
-  reportStateRef.current = { viewMode, resultMode, stressComponent, resultSummary, completedRunId, resultPlaybackPlaying };
+  reportStateRef.current = {
+    viewMode, captureViewMode, resultMode, stressComponent, resultSummary, completedRunId, resultPlaybackPlaying,
+    figureSettings: { showDeformed, emphasis: stressExaggeration, colorScale: activeResultColorScale }
+  };
   const modelBodies = useModelBodies(displayModel);
   const modelBodyIds = useMemo(() => (modelBodies.length > 1 ? modelBodies.map((body) => body.id) : undefined), [modelBodies]);
   const [highlightedBodyId, setHighlightedBodyId] = useState<string | null>(null);
@@ -1688,7 +1699,6 @@ export function WorkspaceApp({ initialAction = null, restoredWorkspace: provided
 
   const handleRegisterViewerCapture = useCallback((capture: (() => Promise<string>) | null) => {
     viewerCaptureRef.current = capture;
-    if (capture) setViewerCaptureRevision((revision) => revision + 1);
   }, []);
 
   async function handleExportResultPng() {
@@ -1829,77 +1839,47 @@ export function WorkspaceApp({ initialAction = null, restoredWorkspace: provided
     }
   }
 
-  const boundaryConditionCount = (study?.constraints.length ?? 0) + (study?.loads.length ?? 0);
-  const hasNativeCadModel = Boolean(displayModel?.nativeCad);
-  useEffect(() => {
-    const runId = completedRunId;
-    if (!runId || !resultSummary || !resultFields.length || viewMode !== "results" || !viewerCaptureRef.current) return;
-    const captureBoundaryView = boundaryConditionCount > 0;
-    // Recapture when the run predates the boundary-conditions figure (or a
-    // framing revision of it) so older saved results gain the current figure
-    // the next time their results view is open.
-    const capturesComplete = reportCaptures?.runId === runId && reportCapturesAreCurrent(reportCaptures.captures, resultFields, captureBoundaryView);
-    if (capturesComplete || reportCaptureInFlightRef.current === runId) return;
-    const sourceSummary = resultSummary;
-    const capture = viewerCaptureRef.current;
-    let cancelled = false;
-    reportCaptureInFlightRef.current = runId;
+  /** The figures a report shows, photographed from the current results; the view returns to what the user had. */
+  async function captureReportFigures(sourceSummary: ResultSummary, sourceRunId: string | null): Promise<ResultViewCaptures> {
     setReportCaptureBusy(true);
-    void captureQueueRef.current!.enqueue(() => captureResultViews({
-      getViewMode: () => reportStateRef.current.viewMode,
-      getResultMode: () => reportStateRef.current.resultMode,
-      setResultMode,
-      getStressComponent: () => reportStateRef.current.stressComponent,
-      setStressComponent,
-      getResultFrameIndex: () => resultFrameIndexRef.current,
-      setResultFrameIndex: handleResultFrameChange,
-      getPlaybackPlaying: () => reportStateRef.current.resultPlaybackPlaying,
-      setPlaybackPlaying: setResultPlaybackPlaying,
-      resultFields,
-      surfaceMeshRef: resultSurfaceMesh?.id,
-      capture,
-      isCurrent: () => reportStateRef.current.resultSummary === sourceSummary && reportStateRef.current.completedRunId === runId,
-      setCaptureViewMode,
-      captureBoundaryView,
-      // Uploaded STEP previews re-tessellate when the viewer leaves the
-      // results view; wait for that (with a fallback timeout) before shooting.
-      ...(hasNativeCadModel
-        ? {
-            waitForBoundaryViewReady: () => new Promise<void>((resolve) => {
-              const timer = window.setTimeout(() => resolve(), 10000);
-              stepPreviewMeasureWaitersRef.current.push(() => {
-                window.clearTimeout(timer);
-                resolve();
-              });
-            })
-          }
-        : {})
-    })).then(async (captures) => {
-      if (cancelled || reportStateRef.current.completedRunId !== runId) return;
-      setReportCaptures({ runId, captures });
-      setReportError(null);
-      try {
-        await saveRunReportCaptures(runId, captures);
-        if (reportStateRef.current.completedRunId === runId) pushMessage("Report images saved with simulation results.");
-      } catch {
-        // Portable projects have their fields in memory even when the original
-        // run is absent from this browser's IndexedDB. Their report stays usable.
-        if (reportStateRef.current.completedRunId === runId) pushMessage("Report images are ready in this session. Save the project file to keep them.");
-      }
-    }).catch((error) => {
-      if (cancelled) return;
-      const message = errorMessage(error, "Could not save report images with the simulation results.");
-      setReportError(message);
-      pushMessage(message);
-    }).finally(() => {
-      if (reportCaptureInFlightRef.current === runId) reportCaptureInFlightRef.current = null;
+    try {
+      return await captureQueueRef.current!.enqueue(() => captureResultViews({
+        getViewMode: () => reportStateRef.current.viewMode,
+        getResultMode: () => reportStateRef.current.resultMode,
+        setResultMode,
+        getStressComponent: () => reportStateRef.current.stressComponent,
+        setStressComponent,
+        getResultFrameIndex: () => resultFrameIndexRef.current,
+        setResultFrameIndex: handleResultFrameChange,
+        getPlaybackPlaying: () => reportStateRef.current.resultPlaybackPlaying,
+        setPlaybackPlaying: setResultPlaybackPlaying,
+        getFigureSettings: () => reportStateRef.current.figureSettings,
+        resultFields,
+        surfaceMesh: resultSurfaceMesh,
+        modeIndex: selectedModeIndex,
+        capture: viewerCaptureRef.current,
+        isCurrent: () => reportStateRef.current.resultSummary === sourceSummary && reportStateRef.current.completedRunId === sourceRunId,
+        setCaptureViewMode,
+        getCaptureViewMode: () => reportStateRef.current.captureViewMode,
+        captureBoundaryView: (study?.constraints.length ?? 0) + (study?.loads.length ?? 0) > 0,
+        // Uploaded STEP previews re-tessellate when the viewer leaves the
+        // results view; wait for that (with a fallback timeout) before shooting.
+        ...(displayModel?.nativeCad
+          ? {
+              waitForBoundaryViewReady: () => new Promise<void>((resolve) => {
+                const timer = window.setTimeout(() => resolve(), 10000);
+                stepPreviewMeasureWaitersRef.current.push(() => {
+                  window.clearTimeout(timer);
+                  resolve();
+                });
+              })
+            }
+          : {})
+      }));
+    } finally {
       setReportCaptureBusy(false);
-    });
-    return () => {
-      cancelled = true;
-      setCaptureViewMode(null);
-    };
-  }, [boundaryConditionCount, completedRunId, hasNativeCadModel, reportCaptures, resultFields, resultSummary, resultSurfaceMesh?.id, viewMode, viewerCaptureRevision]);
+    }
+  }
 
   async function handleGenerateReport(options?: { targetSafetyFactor?: number }) {
     if (!project || !study || !resultSummary) {
@@ -1917,11 +1897,6 @@ export function WorkspaceApp({ initialAction = null, restoredWorkspace: provided
 
     const sourceSummary = resultSummary;
     const sourceRunId = completedRunId;
-    const captures = reportCaptures?.runId === sourceRunId ? reportCaptures.captures : null;
-    if (!captures || !reportCapturesAreCurrent(captures, resultFields, boundaryConditionCount > 0)) {
-      setReportError("Report images are still being saved with this simulation. Wait for image preparation to finish, then generate the report again.");
-      return;
-    }
     const generatedAt = new Date();
     setReportBusy(true);
     setReportError(null);
@@ -1931,6 +1906,7 @@ export function WorkspaceApp({ initialAction = null, restoredWorkspace: provided
         accept: { "application/pdf": [".pdf"] }
       });
       if (saveTarget === "cancelled") return;
+      const captures = await captureReportFigures(sourceSummary, sourceRunId);
       const reportData = buildReportData({
         project,
         study,
@@ -1938,6 +1914,7 @@ export function WorkspaceApp({ initialAction = null, restoredWorkspace: provided
         bodyIds: modelBodyIds,
         resultSummary: rebaseSafetyFactorSummary(sourceSummary, safetyFactorBasis.factor),
         resultFields: basisResultFields,
+        variant: resultVariantRefs.find((variant) => variant.id === activeResultVariantId),
         safetyFactorBasis,
         solverMeshSummary,
         convergenceRecords: project.convergenceRecords,
@@ -1947,22 +1924,6 @@ export function WorkspaceApp({ initialAction = null, restoredWorkspace: provided
         unitSystem: displayUnitSystem,
         captures,
         generatedAt,
-        exaggeration: stressExaggeration,
-        // The slider is an emphasis multiplier on an auto-fit, so the report caption needs
-        // the factor the viewport actually applied, not the control's value.
-        //
-        // capFraction is left at the production default deliberately. CadViewer widens its
-        // own cap to 1 under ?debugResults=1, but that flag is import.meta.env.DEV-gated and
-        // exists to inspect the viewport, not to change what a report asserts — a exported
-        // PDF should carry the factor a real user would see.
-        resolvedDeformation: resolvedDeformation({
-          surfaceMesh: resultSurfaceMesh,
-          resultFields,
-          resultMode,
-          deformationScale: stressExaggeration,
-          showDeformed
-        }),
-        showDeformed,
         targetSafetyFactor: options?.targetSafetyFactor
       });
       const { renderReportPdf } = await import("./report/reportPdf");

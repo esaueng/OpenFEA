@@ -783,7 +783,7 @@ describe("RightPanel payload mass controls", () => {
     expect(html).toContain('aria-pressed="false">Heat flux</button>');
     expect(html).toContain("24.83 °C");
     expect(html).toContain("19,208 W/m²");
-    expect(html).toContain("5.956e-9 %");
+    expect(html).toMatch(/Heat balance error<\/span><strong>less than 0\.1%/);
     // The solver's signed reaction read as an unexplained negative heat.
     expect(html).toContain("Heat out at fixed temperatures");
     expect(html).toContain("6.12 W");

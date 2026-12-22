@@ -17,6 +17,7 @@ import { useFocusTrap } from "../../hooks/useFocusTrap";
 
 import { dynamicPlaybackFrames } from "../../resultFields";
 import { boundaryHeatReadout, structuralHeadlineLabels } from "../../resultHeadlineLabels";
+import { formatPercent } from "../../meshConvergenceAnalysis";
 import { assessResultQuality, conditionalAssessment, lowEffectiveMassDirections, type ConditionalAssessment } from "../../resultQuality";
 import { MODAL_DIRECTIONS, PROJECTED_PARTICIPATION_NOTE, cumulativeParticipation, formatMassKg, formatMassPercent, formatMassTripleKg } from "../../modalMassParticipation";
 import { resultScaleCssGradient, validManualResultRange, type ResultColorScaleSetting } from "../../resultColorScale";
@@ -99,7 +100,7 @@ export function ThermalResultsPanelContent({
         <p className="muted">Imperial display converts temperatures only. Heat flux and heat rates stay in {resultSummary.heatFluxUnits} and W.</p>
       )}
       <div className="summary-box">
-        <Info label="Energy balance error" value={formatResultMetric(resultSummary.energyBalanceRelativeError * 100, "%")} />
+        <Info label="Heat balance error" value={formatPercent(resultSummary.energyBalanceRelativeError)} />
       </div>
       <div className="summary-box">
         <Info label="Applied surface heat" value={formatResultMetric(resultSummary.appliedHeat, "W")} />

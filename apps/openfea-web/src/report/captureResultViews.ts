@@ -1,7 +1,11 @@
 import type { ResultField } from "@openfea/schema";
+import type { SolverSurfaceMesh } from "../projectFile";
+import type { ResolvedResultColorScale } from "../resultColorScale";
+import { resolvedDeformation, type ResolvedDeformation } from "../resultDeformation";
 import type { ResultMode, StressComponent, ViewMode } from "../workspaceViewTypes";
 
 export interface ResultViewCaptures {
+  /** Only in projects saved while report images were stored with the run. */
   revision?: number;
   stress?: CapturedResultView;
   displacement?: CapturedResultView;
@@ -14,19 +18,31 @@ export interface CapturedResultView {
   selection: "peak" | "static";
   frameIndex?: number;
   timeSeconds?: number;
+  /** How the image was drawn, so its caption and legend describe this image. */
+  view?: CapturedFigureView;
+}
+
+export interface CapturedFigureView {
+  showDeformed: boolean;
+  /** The exaggeration applied; null when undeformed or when it could not be resolved. */
+  deformation: ResolvedDeformation | null;
+  /** The scale the colors were taken from, in the units on screen. */
+  colorScale: ResolvedResultColorScale;
 }
 
 export interface CapturedBoundaryView {
   png: string;
-  /** Bump BOUNDARY_CAPTURE_REVISION when the figure's framing/styling changes so saved runs recapture. */
+  /** Only in projects saved while report images were stored with the run. */
   revision?: number;
 }
 
-// Revision 4: thermal input labels identify heat instead of force. Preserve
-// the hidden dimensions and content crop introduced in revision 3.
-export const BOUNDARY_CAPTURE_REVISION = 4;
-// Older captures can contain neutral contours from a discarded surface mesh.
-export const REPORT_CAPTURE_REVISION = 1;
+/** What the viewer is drawing with right now. */
+export interface FigureSettings {
+  showDeformed: boolean;
+  /** The deformation slider: a multiplier on the automatic exaggeration. */
+  emphasis: number;
+  colorScale: ResolvedResultColorScale;
+}
 
 export interface CaptureQueue {
   enqueue: <T>(task: () => T | Promise<T>) => Promise<T>;
@@ -53,13 +69,17 @@ export interface CaptureResultViewsOptions {
   setResultFrameIndex: (frameIndex: number) => void;
   getPlaybackPlaying: () => boolean;
   setPlaybackPlaying: (playing: boolean) => void;
+  getFigureSettings?: () => FigureSettings;
   resultFields: ResultField[];
-  surfaceMeshRef?: string;
+  surfaceMesh?: SolverSurfaceMesh;
+  /** The mode a modal result shows; its shape is captured at full amplitude. */
+  modeIndex?: number;
   capture: (() => string | Promise<string>) | null;
   isCurrent: () => boolean;
   waitForAnimationFrame?: () => Promise<void>;
   /** Temporary report-only override; clearing it reveals the user's current view. */
   setCaptureViewMode?: (mode: "model" | null) => void;
+  getCaptureViewMode?: () => ViewMode | null;
   /** Capture a model-view snapshot of the support/load markers for the report's boundary-conditions figure. */
   captureBoundaryView?: boolean;
   /**
@@ -76,15 +96,62 @@ const REPORT_RESULT_CAPTURES = [
   // The report data contract has two primary figure slots. Thermal reports
   // intentionally reuse them for temperature and heat flux respectively.
   { mode: "temperature", slot: "stress" },
-  { mode: "heat_flux", slot: "displacement" }
+  { mode: "heat_flux", slot: "displacement" },
+  { mode: "mode_shape", slot: "displacement" }
 ] as const satisfies ReadonlyArray<{ mode: ResultMode; slot: "stress" | "displacement" }>;
 
-export function reportCapturesAreCurrent(captures: ResultViewCaptures | null | undefined, fields: ResultField[], includeBoundary: boolean): boolean {
-  return captures?.revision === REPORT_CAPTURE_REVISION
-    && REPORT_RESULT_CAPTURES.every(({ mode, slot }) => !fields.some((field) => field.type === mode) || Boolean(captures[slot]))
-    && (!includeBoundary || captures.boundary?.revision === BOUNDARY_CAPTURE_REVISION);
+type CaptureMode = typeof REPORT_RESULT_CAPTURES[number]["mode"];
+
+/** Phase zero of the modal animation, where the shape stands at full amplitude. */
+const MODE_SHAPE_FULL_AMPLITUDE_FRAME = 0;
+
+/** Longest wait for the viewer to take a requested setting, in rendered frames. */
+const MAX_FRAMES_TO_APPLY = 300;
+
+/**
+ * One viewer setting a capture borrows. A change is applied on the viewer's next
+ * render, so until it is seen once the old value means "not applied yet" and not
+ * "the user changed it back".
+ */
+class BorrowedSetting<T> {
+  private readonly original: T;
+  private before: T;
+  private wanted: { value: T } | null = null;
+  private applied = false;
+
+  constructor(private readonly read: () => T, private readonly write: (value: T) => void) {
+    this.original = read();
+    this.before = this.original;
+  }
+
+  borrow(value: T): void {
+    this.before = this.read();
+    this.wanted = { value };
+    this.applied = false;
+    if (this.before !== value) this.write(value);
+  }
+
+  state(): "free" | "pending" | "held" | "taken" {
+    if (!this.wanted) return "free";
+    const current = this.read();
+    if (current === this.wanted.value) {
+      this.applied = true;
+      return "held";
+    }
+    return !this.applied && current === this.before ? "pending" : "taken";
+  }
+
+  /** Gives the setting back unless someone else has changed it since. */
+  restore(): void {
+    if (this.state() === "free" || this.state() === "taken") return;
+    if (this.wanted!.value !== this.original || this.state() === "pending") this.write(this.original);
+  }
 }
 
+/**
+ * Photographs the figures a report needs, on request, and leaves the viewer as it
+ * was: the result shown, the stress measure, the frame and playback all return.
+ */
 export async function captureResultViews(options: CaptureResultViewsOptions): Promise<ResultViewCaptures> {
   if (options.getViewMode() !== "results") {
     throw new Error("Open the Results view before generating a report.");
@@ -96,91 +163,111 @@ export async function captureResultViews(options: CaptureResultViewsOptions): Pr
     throw new Error("The 3D result view is still loading. Wait for it to appear, then generate the report again.");
   }
 
-  const originalMode = options.getResultMode();
-  const originalStressComponent = options.getStressComponent?.();
-  const originalFrameIndex = options.getResultFrameIndex();
-  const originalPlaybackPlaying = options.getPlaybackPlaying();
   const waitForFrame = options.waitForAnimationFrame ?? nextAnimationFrame;
-  const captures: ResultViewCaptures = { revision: REPORT_CAPTURE_REVISION };
-  let capturedMode: ResultMode | undefined;
-  let capturedStressComponent: StressComponent | undefined;
-  let capturedFrameIndex: number | undefined;
-  let pausedPlayback = false;
-  const assertCaptureOwned = () => {
+  const captures: ResultViewCaptures = {};
+  const playback = new BorrowedSetting(options.getPlaybackPlaying, options.setPlaybackPlaying);
+  const frameIndex = new BorrowedSetting(options.getResultFrameIndex, options.setResultFrameIndex);
+  const resultMode = new BorrowedSetting(options.getResultMode, options.setResultMode);
+  const { getStressComponent, setStressComponent } = options;
+  const stressComponent = getStressComponent && setStressComponent ? new BorrowedSetting(getStressComponent, setStressComponent) : null;
+  const borrowed: ReadonlyArray<BorrowedSetting<never>> = [frameIndex, resultMode, ...(stressComponent ? [stressComponent] : []), playback] as unknown as BorrowedSetting<never>[];
+
+  const assertOwned = () => {
     assertCurrent(options);
-    if ((capturedMode !== undefined && options.getResultMode() !== capturedMode)
-      || (capturedStressComponent !== undefined && options.getStressComponent?.() !== capturedStressComponent)
-      || (capturedFrameIndex !== undefined && options.getResultFrameIndex() !== capturedFrameIndex)
-      || (capturedMode !== undefined && options.getPlaybackPlaying())) {
-      throw staleResultsError();
+    if (borrowed.some((setting) => setting.state() === "taken")) throw staleResultsError();
+  };
+  const settle = async () => {
+    assertOwned();
+    for (let frame = 0; borrowed.some((setting) => setting.state() === "pending"); frame += 1) {
+      if (frame === MAX_FRAMES_TO_APPLY) throw new Error("The 3D view did not switch to the report figure. Wait for it to respond, then generate the report again.");
+      await waitForFrame();
+      assertOwned();
     }
+  };
+  // One frame commits the viewer's scene, the next has it drawn.
+  const photograph = async () => {
+    await settle();
+    await waitForFrame();
+    assertOwned();
+    await waitForFrame();
+    assertOwned();
+    const png = await options.capture!();
+    assertOwned();
+    return png;
   };
 
   try {
     assertCurrent(options);
-    if (originalPlaybackPlaying && availableCaptures.length) {
-      options.setPlaybackPlaying(false);
-      pausedPlayback = true;
-    }
+    if (availableCaptures.length) playback.borrow(false);
     for (const { mode, slot } of availableCaptures) {
       assertCurrent(options);
-      const peakField = peakResultField(options.resultFields, mode, options.surfaceMeshRef);
-      if (!peakField) continue;
-      options.setResultMode(mode);
-      capturedMode = mode;
-      if (mode === "stress" && options.setStressComponent) {
-        options.setStressComponent("von_mises");
-        if (options.getStressComponent) capturedStressComponent = "von_mises";
+      const shown = mode === "mode_shape"
+        ? options.resultFields.find((field) => field.type === mode && (options.modeIndex === undefined || field.modeIndex === options.modeIndex))
+        : peakResultField(options.resultFields, mode, options.surfaceMesh?.id);
+      if (!shown) continue;
+      resultMode.borrow(mode);
+      if (mode === "stress") {
+        if (stressComponent) stressComponent.borrow("von_mises");
+        else setStressComponent?.("von_mises");
       }
-      if (peakField.frameIndex !== undefined) {
-        options.setResultFrameIndex(peakField.frameIndex);
-        capturedFrameIndex = peakField.frameIndex;
-      }
-      await waitForFrame();
-      assertCaptureOwned();
-      await waitForFrame();
-      assertCaptureOwned();
-      const png = await options.capture!();
-      assertCaptureOwned();
+      if (mode === "mode_shape") frameIndex.borrow(MODE_SHAPE_FULL_AMPLITUDE_FRAME);
+      else if (shown.frameIndex !== undefined) frameIndex.borrow(shown.frameIndex);
+      const png = await photograph();
+      const view = figureView(options, mode);
       captures[slot] = {
         png,
-        fieldId: peakField.id,
-        selection: peakField.frameIndex === undefined ? "static" : "peak",
-        ...(peakField.frameIndex === undefined ? {} : { frameIndex: peakField.frameIndex }),
-        ...(peakField.timeSeconds === undefined ? {} : { timeSeconds: peakField.timeSeconds })
+        fieldId: shown.id,
+        selection: shown.frameIndex === undefined ? "static" : "peak",
+        ...(shown.frameIndex === undefined ? {} : { frameIndex: shown.frameIndex }),
+        ...(shown.timeSeconds === undefined ? {} : { timeSeconds: shown.timeSeconds }),
+        ...(view ? { view } : {})
       };
     }
-    if (captureBoundary) {
-      captures.boundary = await captureBoundaryView(options, waitForFrame, assertCaptureOwned);
-    }
+    if (captureBoundary) captures.boundary = await captureBoundaryView(options, waitForFrame, assertOwned);
     return captures;
   } finally {
-    // A capture may span user input or a new run. Restore only settings this
-    // capture changed and still owns; boundary-only captures own no selection.
+    // A capture may span user input or a new run, whose settings are not ours to change.
     if (options.isCurrent() && options.getViewMode() === "results") {
-      if (capturedFrameIndex !== undefined && options.getResultFrameIndex() === capturedFrameIndex) options.setResultFrameIndex(originalFrameIndex);
-      if (capturedMode !== undefined && options.getResultMode() === capturedMode) options.setResultMode(originalMode);
-      if (capturedStressComponent !== undefined && options.getStressComponent?.() === capturedStressComponent && originalStressComponent) options.setStressComponent?.(originalStressComponent);
-      if (pausedPlayback && !options.getPlaybackPlaying()) options.setPlaybackPlaying(true);
+      for (const setting of borrowed) setting.restore();
     }
   }
 }
 
+function figureView(options: CaptureResultViewsOptions, mode: CaptureMode): CapturedFigureView | undefined {
+  const settings = options.getFigureSettings?.();
+  if (!settings) return undefined;
+  return {
+    showDeformed: settings.showDeformed,
+    colorScale: settings.colorScale,
+    deformation: resolvedDeformation({
+      surfaceMesh: options.surfaceMesh,
+      resultFields: options.resultFields,
+      resultMode: mode,
+      deformationScale: settings.emphasis,
+      showDeformed: settings.showDeformed
+    })
+  };
+}
+
 // The boundary markers (supports + loads) only render outside the results
 // view, so temporarily override the viewer without changing the user's view.
-async function captureBoundaryView(options: CaptureResultViewsOptions, waitForFrame: () => Promise<void>, assertCaptureOwned: () => void): Promise<CapturedBoundaryView> {
-  assertCaptureOwned();
+async function captureBoundaryView(options: CaptureResultViewsOptions, waitForFrame: () => Promise<void>, assertOwned: () => void): Promise<CapturedBoundaryView> {
+  assertOwned();
   options.setCaptureViewMode!("model");
   try {
+    for (let frame = 0; options.getCaptureViewMode && options.getCaptureViewMode() !== "model" && frame < MAX_FRAMES_TO_APPLY; frame += 1) {
+      await waitForFrame();
+      assertOwned();
+    }
     await options.waitForBoundaryViewReady?.();
-    assertCaptureOwned();
+    assertOwned();
     await waitForFrame();
-    assertCaptureOwned();
+    assertOwned();
     await waitForFrame();
-    assertCaptureOwned();
+    assertOwned();
     const png = await options.capture!();
-    assertCaptureOwned();
-    return { png, revision: BOUNDARY_CAPTURE_REVISION };
+    assertOwned();
+    return { png };
   } finally {
     options.setCaptureViewMode!(null);
   }

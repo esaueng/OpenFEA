@@ -769,19 +769,6 @@ function resultsForOwner(results: ResultsResponse, expectedOwner?: ResultsRespon
   return results;
 }
 
-export function withReportCaptures(results: ResultsResponse, reportCaptures: ResultViewCaptures): ResultsResponse {
-  return { ...results, reportCaptures };
-}
-
-export async function saveRunReportCaptures(runId: string, reportCaptures: ResultViewCaptures): Promise<void> {
-  let results = localResultsByRunId.get(runId);
-  if (!results) results = await loadLocalRunResults<ResultsResponse>(runId) ?? undefined;
-  if (!results) throw new Error("Simulation results are no longer available; report images could not be saved.");
-  const next = withReportCaptures(results, reportCaptures);
-  await saveLocalRunResults(runId, next);
-  setCappedRunEntry(localResultsByRunId, runId, next);
-}
-
 // Deployed Core Cloud runners omit runId on result fields; the schema (and
 // autosave restore) requires it, so stamp the owning run before use.
 export function withFieldRunIds(runId: string, results: ResultsResponse): ResultsResponse {

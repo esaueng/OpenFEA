@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import { isStructuralResultSummary } from "@openfea/schema";
 import type { DisplayModel, Project, RunEvent, Study } from "@openfea/schema";
 import { coreMeshStatisticsForStudy } from "../workers/openfeaCoreSolve";
-import { addLoad, addSupport, assignMaterial, cancelRun, createProject, dynamicOutputFrameEstimate, generateMesh, geometryWithMeshPreset, getResults, importLocalProject, loadSampleProject, renameProject, runSimulation, subscribeToRun, updateStudy, uploadModel, withDerivedSafetyFactorSurfaceField, withFieldRunIds, withReportCaptures } from "./api";
+import { addLoad, addSupport, assignMaterial, cancelRun, createProject, dynamicOutputFrameEstimate, generateMesh, geometryWithMeshPreset, getResults, importLocalProject, loadSampleProject, renameProject, runSimulation, subscribeToRun, updateStudy, uploadModel, withDerivedSafetyFactorSurfaceField, withFieldRunIds } from "./api";
 
 const TestFile = globalThis.File ?? class extends Blob {
   name: string;
@@ -147,22 +147,6 @@ describe("api", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();
-  });
-
-  test("attaches immutable report captures to a completed result bundle", () => {
-    const results = {
-      summary: { maxStress: 1, maxStressUnits: "MPa", maxDisplacement: 0.1, maxDisplacementUnits: "mm", safetyFactor: 2, reactionForce: 5, reactionForceUnits: "N" },
-      fields: []
-    };
-    const reportCaptures = {
-      stress: { png: "data:image/png;base64,stress", fieldId: "stress-peak", selection: "peak" as const, frameIndex: 3, timeSeconds: 0.03 }
-    };
-
-    const stored = withReportCaptures(results, reportCaptures);
-
-    expect(stored).not.toBe(results);
-    expect(stored.reportCaptures).toBe(reportCaptures);
-    expect(results).not.toHaveProperty("reportCaptures");
   });
 
   test("keeps uploaded model bytes on the project returned from upload", async () => {

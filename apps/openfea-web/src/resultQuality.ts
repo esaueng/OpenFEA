@@ -356,8 +356,7 @@ export interface ConditionalAssessment {
  */
 export function conditionalAssessment(assessment: FailureAssessment, quality: ResultQuality): ConditionalAssessment {
   if (assessment.status === "unknown" || quality.status === "pass") return assessment;
-  const open = quality.lines.filter((line) => line.status === (quality.status === "concern" ? "concern" : "check")).map((line) => lowerFirst(line.label));
-  const list = joinWords(open);
+  const list = openCheckNames(quality);
   const source = quality.lines.find((line) => line.id === "source");
   if (source) {
     return { ...assessment, status: assessment.status === "pass" ? "warning" : assessment.status, title: "Safety factor not reliable", message: `${assessment.message} ${source.detail}` };
@@ -368,6 +367,11 @@ export function conditionalAssessment(assessment: FailureAssessment, quality: Re
   return quality.status === "concern"
     ? { status: "warning", title: "Safety factor not reliable yet", message: `${assessment.message} That stress cannot be relied on until this is resolved: ${list}.` }
     : { status: "conditional", title: `${assessment.title}, if the checks below hold`, message: `${assessment.message} Still to check: ${list}.` };
+}
+
+/** The checks behind the quality status, worst first: every concern, or else every open check. */
+export function openCheckNames(quality: ResultQuality): string {
+  return joinWords(quality.lines.filter((line) => line.status === quality.status).map((line) => lowerFirst(line.label)));
 }
 
 function grade(value: number, [pass, check]: readonly [number, number]): QualityStatus {
