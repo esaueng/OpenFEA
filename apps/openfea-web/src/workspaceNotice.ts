@@ -83,7 +83,7 @@ function rawNoticeFor({ importError, meshError, meshing, runError, runErrorStep,
       key: `ready:${readyRunId}`,
       tone: "success",
       title: "Results are ready",
-      message: "They do not include what you are entering here. Save or add it before you go to Results, or it is discarded.",
+      message: "They do not include what is still open in a form. Save or add it before you go to Results, or it is discarded.",
       step: "results",
       stepLabel: "Results"
     };
