@@ -21,8 +21,6 @@ export function printLayerVisualizationForBounds(
   const axis = new THREE.Vector3(axisIndex === 0 ? 1 : 0, axisIndex === 1 ? 1 : 0, axisIndex === 2 ? 1 : 0);
   const min = bounds.min.toArray() as [number, number, number];
   const max = bounds.max.toArray() as [number, number, number];
-  const size = bounds.getSize(new THREE.Vector3());
-  const span = Math.max(size.x, size.y, size.z, 0.001);
   const layerCount = 7;
   const planes = Array.from({ length: layerCount }, (_, index) => {
     const t = index / (layerCount - 1);

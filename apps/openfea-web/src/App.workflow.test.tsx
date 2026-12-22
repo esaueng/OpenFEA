@@ -323,6 +323,24 @@ describe("the outline", () => {
     expect(viewerProps().selectedFaceId).toBeNull();
   });
 
+  test("an entry opens for editing, and closing it goes back to its section", async () => {
+    await openSample();
+    const editor = () => screen.queryByRole("group", { name: /^L1 load editor/ });
+    goTo("L1");
+    expect(editor()).toBeTruthy();
+    fireEvent.click(within(editor()!).getByRole("button", { name: "Cancel" }));
+    expect(editor()).toBeNull();
+    expect(openItem()).toBe("Loads");
+    // The same entry opens again, also from its menu.
+    choose("L1", "Edit L1");
+    expect(editor()).toBeTruthy();
+    goTo("FS 1");
+    expect(screen.getByRole("button", { name: "Save" })).toBeTruthy();
+    expect(openItem()).toBe("FS 1");
+    goTo("Loads");
+    expect(editor()).toBeNull();
+  });
+
   test("the menu opens from the keyboard and gives the focus back", async () => {
     await openSample();
     item("L1").focus();

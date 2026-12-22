@@ -209,11 +209,6 @@ export function safetyFactorLimitPhrase(strength: SafetyFactorStrength): string 
   return strength === "allowable" ? "the allowable stress" : "the material yield limit";
 }
 
-/** "Min safety factor (yield, von Mises)". */
-export function safetyFactorLabelWithBasis(label: string, basis: Pick<ResolvedSafetyFactorBasis, "shortLabel">): string {
-  return `${label} (${basis.shortLabel})`;
-}
-
 /**
  * Re-bases a structural summary's minimum safety factor. Non-positive values
  * mean "no safety factor" (no stress or no strength) and stay as they are. The

@@ -1,7 +1,6 @@
 import * as THREE from "three";
-import type { RotationAxis } from "../../../modelOrientation";
 import type { ThemeMode } from "../../../workspaceViewTypes";
-import { type GizmoViewTarget, gizmoViewTargetToRequest, type ViewCubeCornerDirection, type ViewCubeFaceLabel } from "../camera/cameraPoses";
+import { type GizmoViewTarget, type ViewCubeCornerDirection, type ViewCubeFaceLabel } from "../camera/cameraPoses";
 
 export const VIEWER_GIZMO_ALIGNMENT = "bottom-right";
 export const VIEWER_GIZMO_MARGIN: [number, number] = [112, 112];

@@ -5,7 +5,7 @@ import { isDestructive, openRow, rowCommands, type WorkspaceCommand } from "../.
 import type { OutlineRow, OutlineStatus } from "../../state/outline";
 import { useWorkspace, useWorkspaceState, type Workspace } from "../../state/workspace";
 import type { WorkspaceState } from "../../state/workspaceState";
-import type { StepId } from "../StepNav";
+import type { StepId } from "../../state/steps";
 import { PopupMenu } from "../ui/PopupMenu";
 
 const SECTION_ICONS: Record<StepId, LucideIcon> = {

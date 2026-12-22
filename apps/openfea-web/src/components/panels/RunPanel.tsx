@@ -20,7 +20,7 @@ export function RunPanel({ project, study, displayModel, runProgress, runError, 
   // Fitted to benchmark solves in the browser; see lib/runTimeEstimate.ts.
   const estimate = solveTimeEstimateForStudy(study);
   return (
-    <Panel title="Solver settings" step="run" helper={solverSettingsDefinition(study).purpose} study={study}>
+    <Panel title="Solver settings" helper={solverSettingsDefinition(study).purpose}>
       {runError && !running && <p className="panel-warning" role="alert"><AlertTriangle size={16} aria-hidden="true" />The last run failed. {runError}</p>}
       <RunBlockers study={study} items={[...runReadiness, ...geometryBlockers(project, displayModel, study)]} running={running} onStepSelect={onStepSelect} />
       <SolverSettingsForm

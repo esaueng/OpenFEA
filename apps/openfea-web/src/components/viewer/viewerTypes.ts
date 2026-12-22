@@ -10,7 +10,7 @@ import type { ResultProbeAnchor, ResultProbePin } from "../../resultSelection";
 import type { SnapResult } from "../../snapping/types";
 import type { UnitSystem } from "../../unitDisplay";
 import type { PayloadObjectSelection, PrintLayerOrientation, ProjectionMode, ResultMode, ResultPlaybackFrameController, SectionPlaneState, StressComponent, ThemeMode, ViewerLoadMarker, ViewerSupportMarker, ViewMode } from "../../workspaceViewTypes";
-import type { StepId } from "../StepNav";
+import type { StepId } from "../../state/steps";
 import type { SafetyFactorLegendBasis } from "./legend/legendMath";
 import type { ResultVolumeField } from "./results/volumeSection";
 import type { PickIntent } from "./selection";

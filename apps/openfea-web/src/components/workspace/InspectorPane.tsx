@@ -43,6 +43,7 @@ function panelData({ select }: Workspace): (state: WorkspaceState) => Omit<Panel
     const data = select.resultData(state);
     return {
       activeStep: navigation.activeStep,
+      openEntryId: navigation.openEntry?.id ?? null,
       next: select.next(state),
       selectedFace: select.selectedFace(state),
       viewMode: viewer.viewMode,
@@ -119,6 +120,7 @@ const NO_FIELDS: NonNullable<RightPanelProps["resultFields"]> = [];
 function panelHandlers({ documents, selection, viewer, runs, meshes, playback, exports, projects }: Workspace): Omit<PanelHandlers, "registerBeforeNext" | "onSampleModelChange" | "onSampleAnalysisTypeChange"> {
   return {
     onStepSelect: selection.goToStep,
+    onEntryClosed: selection.closeEntry,
     onToggleAdditionalSelectionRef: selection.toggleAdditionalRef,
 
     onAssignMaterial: documents.assignMaterial,
@@ -171,8 +173,6 @@ function panelHandlers({ documents, selection, viewer, runs, meshes, playback, e
     onCancelMesh: meshes.cancel,
     onRunMeshConvergence: (caseId, probe) => void meshes.runConvergence(caseId, probe),
     onCancelMeshConvergence: meshes.cancelConvergence,
-    onRunSimulation: () => void runs.start(),
-    onCancelSimulation: () => void runs.stop(),
     onResultVariantChange: runs.showVariant,
 
     onResultFrameChange: playback.showFrame,

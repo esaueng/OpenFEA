@@ -1,6 +1,6 @@
 import type { Project } from "@openfea/schema";
 import { durationBucket, isAnalyticsEnabled, trackDetail, trackParts, trackSize, trackUsage } from "../analytics";
-import type { StepId } from "../components/StepNav";
+import type { StepId } from "./steps";
 import { sampleOptionFor } from "../components/sampleOptions";
 import { geometryReplacementLosses } from "../geometryReplacement";
 import { MAX_LOCAL_PROJECT_FILE_BYTES, type SampleAnalysisType, type SampleModelId, type SampleProjectResponse } from "../lib/api";

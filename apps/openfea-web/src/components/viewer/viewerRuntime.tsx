@@ -7,7 +7,7 @@ import type { DeformationScaleMode } from "../../resultDeformation";
 import type { PackedPreparedPlaybackCache } from "../../resultPlaybackCache";
 import type { UnitSystem } from "../../unitDisplay";
 import type { PayloadObjectSelection, PrintLayerOrientation, ResultMode, ResultPlaybackFrameController, SectionPlaneState, ThemeMode, ViewerLoadMarker, ViewerSupportMarker, ViewMode } from "../../workspaceViewTypes";
-import type { StepId } from "../StepNav";
+import type { StepId } from "../../state/steps";
 import type { ResultVolumeField } from "./results/volumeSection";
 import type { ViewerFaceTint } from "./viewerTypes";
 

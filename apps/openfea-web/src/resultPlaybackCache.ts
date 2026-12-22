@@ -491,24 +491,6 @@ function resultFieldsForPackedPreparedCacheFrame(cache: PackedPreparedPlaybackCa
   });
 }
 
-export function preparedPlaybackFrameForPosition(cache: PreparedPlaybackFrameCache | null | undefined, framePosition: number): PreparedPlaybackFrame | null {
-  if (!cache?.frames.length) return null;
-  let low = 0;
-  let high = cache.frames.length - 1;
-  while (low <= high) {
-    const mid = Math.floor((low + high) / 2);
-    const frame = cache.frames[mid]!;
-    if (Math.abs(frame.framePosition - framePosition) < 1e-9) return frame;
-    if (frame.framePosition < framePosition) low = mid + 1;
-    else high = mid - 1;
-  }
-  const before = cache.frames[Math.max(0, high)];
-  const after = cache.frames[Math.min(cache.frames.length - 1, low)];
-  if (!before) return after ?? null;
-  if (!after) return before;
-  return Math.abs(before.framePosition - framePosition) <= Math.abs(after.framePosition - framePosition) ? before : after;
-}
-
 export function preparedPlaybackTransferables(cache: PreparedPlaybackFrameCache): Transferable[] {
   if (!cache.packed) return [];
   return [

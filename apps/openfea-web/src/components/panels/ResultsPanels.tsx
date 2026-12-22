@@ -24,7 +24,7 @@ import { YIELD_SAFETY_FACTOR_BASIS, safetyFactorLimitPhrase, type ResolvedSafety
 
 import type { RightPanelProps } from "./RightPanelProps";
 import { stressComponentLabel } from "./RightPanelProps";
-import { Callout, Collapsible, Headline, HelpLabel, Info, Panel, SectionTitle, formatLoadCapacity, formatProbeReading, interpolatedFrameTimeSeconds, peakDisplacementFrame } from "./PanelChrome";
+import { Callout, Collapsible, Headline, Info, Panel, SectionTitle, formatLoadCapacity, formatProbeReading, interpolatedFrameTimeSeconds, peakDisplacementFrame } from "./PanelChrome";
 import { ResultQualityCard } from "./ResultQualityCard";
 import { SafetyFactorBasisControl } from "./SafetyFactorBasisControl";
 import { FrequencyResponseChart } from "./results/FrequencyResponseChart";
@@ -39,7 +39,7 @@ import { ThermalResultsPanelContent } from "./results/ThermalResultsPanel";
 export function ResultsPanel(props: RightPanelProps) {
   if (!props.resultSummary) {
     return (
-      <Panel title="Results" step="results" helper="View stress and displacement directly on the 3D model." study={props.study}>
+      <Panel title="Results" helper="View stress and displacement directly on the 3D model.">
         {props.runError
           ? <p className="panel-warning" role="alert"><AlertTriangle size={16} aria-hidden="true" />The last run failed. {props.runError}</p>
           : <Callout>Run a simulation to see results.</Callout>}
@@ -183,7 +183,7 @@ export function ResultsPanelContent({
   const exportMenuItems = resultExportMenuItems({ onExportResultPng, onExportResultHtml, onExportResultData, onSaveProject, pngExportBusy, htmlExportBusy, dataExportBusy, reportDisabled }, "state");
 
   return (
-    <Panel title="Results" step="results" helper="View stress and displacement directly on the 3D model." study={study}>
+    <Panel title="Results" helper="View stress and displacement directly on the 3D model.">
       {resultVariants.length > 1 && (
         <label className="field result-variant-selector">
           <span>Run variant</span>

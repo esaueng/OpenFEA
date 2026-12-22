@@ -158,7 +158,7 @@ export function MaterialPanel({ project, displayModel, study, onAssignMaterial, 
   }
 
   return (
-    <Panel title="Material" step="material" helper="Choose the material, then how it is made." study={study}>
+    <Panel title="Material" helper="Choose the material, then how it is made.">
       {multiBody ? (
         <>
           <SectionTitle helpId="bodyMaterials">Bodies</SectionTitle>

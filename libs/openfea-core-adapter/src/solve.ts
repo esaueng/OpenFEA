@@ -20,7 +20,6 @@ import {
   type ResultVolumeMesh,
   type ResultVolumeState,
   type LoadCase,
-  type LoadCombination,
   type RunVariantResult,
   type RunVariantRef,
   type Study,

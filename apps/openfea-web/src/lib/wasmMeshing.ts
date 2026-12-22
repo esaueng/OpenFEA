@@ -190,7 +190,6 @@ async function meshWorkerRunExclusive(options: WasmMeshOptions, cancellationGene
   let thinWallNote: string | undefined;
   let requestedMeshSizeMm: number | undefined;
   let actualMeshSizeMm: number | undefined;
-  let stepFaceRegistry: import("../stepFaces").StepFaceRegistry | undefined;
   // The study with viewport picks made before the STEP faces were ready
   // ("face-upload-picked-*") resolved to the faces they landed on.
   let meshedStudy = study;

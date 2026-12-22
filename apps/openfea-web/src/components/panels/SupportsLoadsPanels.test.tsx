@@ -6,7 +6,7 @@ import { STUDY_ANALYSIS_TYPES, StudySchema } from "@openfea/schema";
 import { STUDY_TYPES } from "@openfea/study-core";
 import { RightPanel } from "../RightPanel";
 import { QuantityField, quantityFromText, quantityText } from "./QuantityField";
-import type { StepId } from "../StepNav";
+import type { StepId } from "../../state/steps";
 import { readinessForStudy } from "../../runReadiness";
 import { assignedFaceTintsForStudy, LOAD_FACE_TINT, SUPPORT_FACE_TINT } from "../../assignedFaceTints";
 import { stepFaceLabelForUnits } from "../../stepFaceLabels";
@@ -113,8 +113,6 @@ function renderPanel(activeStep: StepId, overrides: Partial<Parameters<typeof Ri
       onRemoveLoad={vi.fn()}
       onGenerateMesh={vi.fn()}
       onCancelMesh={vi.fn()}
-      onRunSimulation={vi.fn()}
-      onCancelSimulation={vi.fn()}
       canRunSimulation={false}
       missingRunItems={[]}
       resultPlaybackPlaying={false}

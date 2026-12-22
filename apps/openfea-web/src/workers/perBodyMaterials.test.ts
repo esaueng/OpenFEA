@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 import { coreMeshModelFromVolumeMesh, parseGmshMeshToCoreVolumeMesh, type CoreVolumeMeshArtifact } from "@openfea/mesh-intake";
 import { buildOpenFeaCoreModelForStudy, openFeaCoreEligibility } from "@openfea/core-adapter";
-import { StudySchema, type CustomMaterial, type DisplayModel, type ResultField, type Study, type StudyAnalysisType } from "@openfea/schema";
+import { StudySchema, type CustomMaterial, type DisplayModel, type ResultField, type Study } from "@openfea/schema";
 import { trySolveOpenFeaCoreStudy } from "@openfea/core-adapter/solve";
 
 /** Relative tolerance for closed-form agreement (exact for Tet4 up to linear-solve round-off). */

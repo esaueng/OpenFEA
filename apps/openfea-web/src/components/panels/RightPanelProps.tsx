@@ -11,7 +11,7 @@ import type { ConnectionPair } from "../../connections";
 import type { ModelBody } from "../../modelBodies";
 import type { RunReadinessItem } from "../../runReadiness";
 
-import type { StepId } from "../StepNav";
+import type { StepId } from "../../state/steps";
 import type { NextSection } from "../../state/outline";
 import type { SupportOptions } from "../../supportEntries";
 import { type LoadApplicationPoint, type LoadDirectionLabel, type LoadType, type PayloadLoadMetadata } from "../../loadPreview";
@@ -191,8 +191,6 @@ export interface RightPanelProps {
   convergenceProgress?: string;
   onUpdateSolverSettings?: (settings: SolverSettingsPatch) => void;
   onChangeStudyType?: (type: SupportedStudyType) => void;
-  onRunSimulation: () => void;
-  onCancelSimulation?: () => void;
   canCancelSimulation?: boolean;
   canRunSimulation: boolean;
   missingRunItems: string[];

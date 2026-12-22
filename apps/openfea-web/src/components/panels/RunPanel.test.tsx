@@ -102,8 +102,6 @@ function renderRun(study: Study, displayModel: DisplayModel, overrides: Partial<
       onRemoveLoad={vi.fn()}
       onGenerateMesh={vi.fn()}
       onCancelMesh={vi.fn()}
-      onRunSimulation={vi.fn()}
-      onCancelSimulation={vi.fn()}
       canRunSimulation={true}
       missingRunItems={[]}
       resultPlaybackPlaying={false}

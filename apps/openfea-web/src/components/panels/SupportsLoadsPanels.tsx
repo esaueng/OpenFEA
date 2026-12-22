@@ -25,7 +25,8 @@ import { handleRadioGroupKeyDown, radioTabIndex } from "../radioGroupKeyboard";
 
 import type { RightPanelProps } from "./RightPanelProps";
 import { WorkingSelectionBar } from "./NamedSelectionsDialog";
-import { isManagedNamedSelection, selectionFaceIds } from "../../namedSelections";
+import { isManagedNamedSelection } from "../../namedSelections";
+import { selectionDisplayName } from "../../selectionLabels";
 import { QuantityField } from "./QuantityField";
 import { RemotePointField, remotePointProblem } from "./RemotePointField";
 import { DirectionField, EffectLine, MoveToPickedFace, useOpenEntry } from "./BoundaryFields";
@@ -40,7 +41,7 @@ const ORIGIN: LoadApplicationPoint = [0, 0, 0];
 export function SupportsPanel({ project, displayModel, selectedFace, study, draftSupportTemperature, onDraftSupportTemperatureChange, onAddSupport, onUpdateSupport, onRemoveSupport, additionalSelectionRefs, onToggleAdditionalSelectionRef, namedSelectionManager, openEntryId, onEntryClosed }: RightPanelProps) {
   const unitSystem = project.unitSystem;
   const { constraintTypes, terms, physics } = STUDY_TYPES[study.type];
-  const [editingId, setEditingId] = useOpenEntry(study.constraints, openEntryId, onEntryClosed);
+  const [editingId, setEditingId] = useOpenEntry(study.constraints.filter(({ type }) => isSupportedConstraintType(type)), openEntryId, onEntryClosed);
   const [chosenType, setChosenType] = useState<SupportedConstraintType | null>(null);
   const type = chosenType && constraintTypes.includes(chosenType) ? chosenType : constraintTypes[0];
   // One draft per type, so trying another type does not lose what was typed.
@@ -89,11 +90,9 @@ export function SupportsPanel({ project, displayModel, selectedFace, study, draf
   return (
     <Panel
       title={terms.supportsTitle}
-      step="supports"
       helper={physics === "thermal"
         ? "Keep faces at a set temperature. A steady study needs at least one."
         : "Hold the part where it is fixed or guided. Choose a type, then select a face."}
-      study={study}
     >
       {list}
       <div hidden={editingId !== null}>
@@ -140,7 +139,7 @@ function symmetryError(check: SymmetryFaceCheck | undefined): string | null {
 function UnsupportedStudyPanel({ study, step, children }: { study: Study; step: "supports" | "loads"; children: ReactNode }) {
   const { terms, description } = STUDY_TYPES[study.type];
   return (
-    <Panel title={step === "supports" ? terms.supportsTitle : terms.loadsTitle} step={step} helper={description} study={study}>
+    <Panel title={step === "supports" ? terms.supportsTitle : terms.loadsTitle} helper={description}>
       {children}
     </Panel>
   );
@@ -379,20 +378,6 @@ function additionalFaceOptions(study: Study) {
   return study.namedSelections.filter((selection) => selection.entityType === "face" && !isManagedNamedSelection(selection));
 }
 
-/** One selection's display name: its face label, with a STEP area suffix in project units. */
-function selectionDisplayName(study: Study, displayModel: DisplayModel, selectionRef: string, unitSystem: UnitSystem): string {
-  const selection = study.namedSelections.find((candidate) => candidate.id === selectionRef);
-  if (!selection) return "selected face";
-  if (isManagedNamedSelection(selection)) {
-    const count = selectionFaceIds(study, selection.id).length;
-    return `${selection.name} (${count} face${count === 1 ? "" : "s"})`;
-  }
-  const geometryRef = selection.geometryRefs[0];
-  const label = geometryRef?.label ?? selection.name;
-  const face = geometryRef?.entityType === "face" ? displayModel.faces.find((candidate) => candidate.id === geometryRef.entityId) : undefined;
-  return stepFaceLabelForUnits(label, face?.area, unitSystem);
-}
-
 /**
  * Every face a support or load acts on, primary first. Same refs, order and
  * de-duplication the adapter (and the report's selectionLabels) use.
@@ -597,7 +582,7 @@ export function LoadsPanel({
   const unitSystem = project.unitSystem;
   const { loadTypes, terms, physics } = STUDY_TYPES[study.type];
   const offeredTypes: readonly SupportedLoadType[] = loadTypes;
-  const [editingLoadId, setEditingLoadId] = useOpenEntry(study.loads, openEntryId, onEntryClosed);
+  const [editingLoadId, setEditingLoadId] = useOpenEntry(study.loads.filter(({ type }) => isSupportedLoadType(type)), openEntryId, onEntryClosed);
   const loadType = offeredTypes.find((type) => type === draftLoadType) ?? offeredTypes[0];
   const definition = LOAD_DEFINITIONS[loadType ?? "unsupported"];
   const quantity = definition.quantities[0];
@@ -724,7 +709,7 @@ export function LoadsPanel({
     ? "Choose the object the part carries, then add its weight as a load."
     : actsOnBody ? "This load acts on the whole body." : `Select a face on the model, then add the ${terms.load}.`;
   return (
-    <Panel title={terms.loadsTitle} step="loads" helper={`${physics === "thermal" ? "Heat going in or out of the part." : "What pushes, pulls or weighs on the part."} ${placementHelp}`} study={study}>
+    <Panel title={terms.loadsTitle} helper={`${physics === "thermal" ? "Heat going in or out of the part." : "What pushes, pulls or weighs on the part."} ${placementHelp}`}>
       {list}
       <div hidden={editingLoadId !== null}>
       <SectionTitle>Add a {terms.load}</SectionTitle>

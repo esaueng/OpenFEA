@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Search, X } from "lucide-react";
 import { compatibleManufacturingProcessesFor, materialCategoryLabel, starterMaterials } from "@openfea/materials";
 import { MAX_THERMAL_EXPANSION_PER_KELVIN, type CustomMaterial, type Material } from "@openfea/schema";

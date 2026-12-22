@@ -5,17 +5,16 @@ import { createPortal } from "react-dom";
 import { AlertTriangle, Anchor, ArrowRight, Check, ChevronDown, CircleHelp, X } from "lucide-react";
 import { finiteExtrema } from "@openfea/core";
 
-import type { DisplayModel, DynamicSolverSettings, LoadCase, Material, MeshQuality, ResultField, StructuralResultSummary, Study } from "@openfea/schema";
-import { LOAD_DEFINITIONS, STUDY_TYPES } from "@openfea/study-core";
+import type { DynamicSolverSettings, LoadCase, Material, MeshQuality, ResultField, StructuralResultSummary, Study } from "@openfea/schema";
+import { LOAD_DEFINITIONS } from "@openfea/study-core";
 
 import type { WorkspaceNotice } from "../../workspaceNotice";
 
-import type { StepId } from "../StepNav";
+import type { StepId } from "../../state/steps";
 import { type LoadDirectionLabel, type LoadType } from "../../loadPreview";
 
 import { type ResolvedResultProbe } from "../../resultSelection";
 
-import { dimensionValuesForDisplayModel } from "../../modelDimensions";
 
 import { SETTING_HELP, type SettingHelpId, type SettingHelpVisual } from "../../settingHelp";
 
@@ -72,7 +71,7 @@ export function selectionLabelForPanel(study: Study, selectionRef: string): stri
  * A panel without a question (Results, where the verdict is the answer) keeps its
  * title as the heading.
  */
-export function Panel({ title, question, helper, children }: { title: string; question?: string; helper: string; step?: StepId; study?: Study; children: ReactNode }) {
+export function Panel({ title, question, helper, children }: { title: string; question?: string; helper: string; children: ReactNode }) {
   return (
     <div className="panel-section">
       <div className="panel-header">
@@ -282,27 +281,6 @@ export function Headline({ items }: { items: Array<{ label: string; value: strin
   );
 }
 
-export function ModelDimensions({ displayModel }: { displayModel: DisplayModel }) {
-  const dimensions = dimensionValuesForDisplayModel(displayModel);
-  if (!dimensions) {
-    return (
-      <div className="summary-box dimension-box">
-        <Info label="Dimensions" value="Unavailable" />
-        <p>Real model extents are not available for this imported preview.</p>
-      </div>
-    );
-  }
-
-  return (
-    <div className="summary-box dimension-box">
-      <Info label="Overall" value={`${formatDimension(dimensions.x)} x ${formatDimension(dimensions.y)} x ${formatDimension(dimensions.z)} ${dimensions.units}`} />
-      <Info label="X length" value={`${formatDimension(dimensions.x)} ${dimensions.units}`} />
-      <Info label="Y depth" value={`${formatDimension(dimensions.y)} ${dimensions.units}`} />
-      <Info label="Z height" value={`${formatDimension(dimensions.z)} ${dimensions.units}`} />
-    </div>
-  );
-}
-
 export function SectionTitle({ children, helpId }: { children: ReactNode; helpId?: SettingHelpId }) {
   return <h3 className="section-title">{helpId ? <HelpLabel helpId={helpId}>{children}</HelpLabel> : children}</h3>;
 }
@@ -332,18 +310,6 @@ export function Collapsible({ title, subtitle, helpId, defaultOpen = false, chil
       {details}
       <span className="collapsible-help">
         <SettingHelpTrigger helpId={helpId} />
-      </span>
-    </div>
-  );
-}
-
-export function ConceptCard({ icon, title, detail, tone = "accent" }: { icon: ReactNode; title: string; detail: string; tone?: "accent" | "warning" }) {
-  return (
-    <div className="concept-card">
-      <span className={`concept-icon ${tone}`}>{icon}</span>
-      <span>
-        <strong>{title}</strong>
-        <small>{detail}</small>
       </span>
     </div>
   );

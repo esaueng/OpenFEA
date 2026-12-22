@@ -37,7 +37,7 @@ export function ModalResultsPanelContent({
   const quality = assessResultQuality({ summary: resultSummary, study, convergenceRecords: project.convergenceRecords, unitSystem: project.unitSystem });
   const lowMassDirections = participation?.modes.length ? lowEffectiveMassDirections(participation) : [];
   return (
-    <Panel title="Results" step="results" helper="Inspect converged natural frequencies and normalized mode shapes." study={study}>
+    <Panel title="Results" helper="Inspect converged natural frequencies and normalized mode shapes.">
       {resultSummary.warning && <p className="panel-warning" role="status"><AlertTriangle size={16} />{resultSummary.warning}</p>}
       <ResultAnswer outdated={resultsOutdated}>
       <ResultTierBadge summary={resultSummary} />
@@ -141,7 +141,7 @@ export function BucklingResultsPanelContent({
   const { modes, reference } = resultSummary;
   const quality = assessResultQuality({ summary: resultSummary, study, convergenceRecords: project.convergenceRecords, unitSystem: project.unitSystem });
   return (
-    <Panel title="Results" step="results" helper="How many times the applied load the part takes before it buckles, and the shape it buckles into." study={study}>
+    <Panel title="Results" helper="How many times the applied load the part takes before it buckles, and the shape it buckles into.">
       {resultSummary.warning && <p className="panel-warning" role="status"><AlertTriangle size={16} />{resultSummary.warning}</p>}
       <ResultAnswer outdated={resultsOutdated}>
       <ResultTierBadge summary={resultSummary} />

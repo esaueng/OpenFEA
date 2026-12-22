@@ -1,6 +1,6 @@
 import type { Study } from "@openfea/schema";
 import { selectionRefsFor } from "@openfea/study-core";
-import type { StepId } from "../components/StepNav";
+import type { StepId } from "./steps";
 import { trackUsage } from "../analytics";
 import { selectionFaceIds, workingSelectionForNamedSelection } from "../namedSelections";
 import type { EntryKind } from "./outline";

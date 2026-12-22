@@ -1,19 +1,6 @@
 import type { Study, SupportedStudyType } from "@openfea/schema";
 import { STUDY_TYPES } from "@openfea/study-core";
 
-/**
- * What choosing another analysis type does. Each type is a study of its own,
- * so the open study is never changed: the project's study of that type opens,
- * or a new one is added from the open study.
- */
-export function studyTypeSwitchHint(study: Study, target: SupportedStudyType, studies: readonly Study[]): string | null {
-  if (study.type === target) return null;
-  const existing = studies.find((item) => item.type === target);
-  if (existing) return `Opens the ${existing.name} study.`;
-  const dropped = notCopied(study, target);
-  return `Adds a ${STUDY_TYPES[target].label} study that starts from this one.${dropped ? ` The ${dropped} here do not apply to it and are not copied.` : ""}`;
-}
-
 /** Supports a study of `target` can use, including those it applies but does not offer. */
 export function supportsFor(study: Pick<Study, "constraints">, target: SupportedStudyType): Study["constraints"] {
   const { constraintTypes, carriedConstraintTypes = [] } = STUDY_TYPES[target];

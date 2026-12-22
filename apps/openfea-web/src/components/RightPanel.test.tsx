@@ -6,7 +6,7 @@ import { bracketDisplayModel } from "@openfea/samples";
 import type { DisplayModel, Project, ResultField, ResultSummary, Study } from "@openfea/schema";
 import { dynamicSettingConstraintMessage, editableNumberCommitValue, playbackPeakMarkerPercent, resultModeExplanation, RightPanel, rangeProgressPercent } from "./RightPanel";
 import { SupportEditForm } from "./panels/SupportsLoadsPanels";
-import type { StepId } from "./StepNav";
+import type { StepId } from "../state/steps";
 import { bucklingSummary, harmonicSummary, nonlinearSummary } from "../newAnalysisFixtures";
 import { exportMenuFocusIndex, resultExportMenuItems } from "./panels/results/ResultExportMenu";
 import { WorkspaceNoticeBanner } from "./panels/PanelChrome";
@@ -138,8 +138,6 @@ function renderPanel(activeStep: StepId, overrides: Partial<Parameters<typeof Ri
       onRemoveLoad={vi.fn()}
       onGenerateMesh={vi.fn()}
       onCancelMesh={vi.fn()}
-      onRunSimulation={vi.fn()}
-      onCancelSimulation={vi.fn()}
       canRunSimulation={false}
       missingRunItems={[]}
       resultPlaybackPlaying={false}
@@ -1719,7 +1717,6 @@ describe("RightPanel payload mass controls", () => {
           onPreviewLoadEdit={vi.fn()}
           onRemoveLoad={vi.fn()}
           onGenerateMesh={vi.fn()}
-          onRunSimulation={vi.fn()}
           canRunSimulation={false}
           missingRunItems={[]}
           onStepSelect={vi.fn()}
@@ -1797,7 +1794,6 @@ describe("RightPanel payload mass controls", () => {
         onPreviewLoadEdit={vi.fn()}
         onRemoveLoad={vi.fn()}
         onGenerateMesh={vi.fn()}
-        onRunSimulation={vi.fn()}
         canRunSimulation={false}
         missingRunItems={[]}
         onStepSelect={vi.fn()}
@@ -1872,7 +1868,6 @@ describe("RightPanel payload mass controls", () => {
         onPreviewLoadEdit={vi.fn()}
         onRemoveLoad={vi.fn()}
         onGenerateMesh={vi.fn()}
-        onRunSimulation={vi.fn()}
         canRunSimulation={false}
         missingRunItems={[]}
         onStepSelect={vi.fn()}

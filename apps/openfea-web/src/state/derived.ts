@@ -1,7 +1,7 @@
 import { solverSurfaceMeshFromModel } from "@openfea/core";
 import { manufacturingProcessForId, normalizeManufacturingParameters, resolveMaterial } from "@openfea/materials";
 import { isModeShapeResultSummary, isStructuralResultSummary } from "@openfea/schema";
-import type { Project, ResultField, ResultSummary, Study } from "@openfea/schema";
+import type { Project, ResultField, Study } from "@openfea/schema";
 import { printLayerOrientationForViewer } from "../appShellState";
 import { assignedFaceTintsForStudy } from "../assignedFaceTints";
 import { workingSelectionFaceIds } from "../components/viewer/selection";

@@ -1,8 +1,7 @@
 import { isEditableShortcutTarget } from "../appShellState";
 import type { WorkspaceRuntime } from "./runtime";
-import { visibleSteps } from "./steps";
+import { visibleSteps, type StepId } from "./steps";
 import { studyOf } from "./workspaceState";
-import type { StepId } from "../components/StepNav";
 
 export interface ShortcutActions {
   openCommands: () => void;

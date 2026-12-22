@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, test } from "vitest";
 import { type ResolvedResultColorScale, resolveResultColorScale, RESULT_ABOVE_RANGE_COLOR, RESULT_BELOW_RANGE_COLOR, resultScaleCssGradient } from "../../../resultColorScale";
 import { ResultColorScaleContext } from "../viewerContexts";
-import { legendDeformationLabel, legendPeakText, resultLegendBasis } from "./legendMath";
+import { displayedLegendTickLabels, legendDeformationLabel, legendPeakText, resultLegendBasis } from "./legendMath";
 import { ResultLegend } from "./ResultLegend";
 
 const stressField: ResultField = { id: "s", runId: "run", type: "stress", location: "face", values: [2, 80], min: 2, max: 80, units: "MPa" };
@@ -36,6 +36,12 @@ describe("result legend", () => {
     expect(describedBy).toBeTruthy();
     expect(html).toContain(`<span id="${describedBy}" class="legend-resize-help">Arrow keys resize the legend`);
     expect(html).toContain('title="Double-click to reset legend size"');
+  });
+
+  test("writes a value far below the scale short, so it does not run into the next label", () => {
+    expect(displayedLegendTickLabels(0.00004291, 1.692)).toEqual(["4.3e-5", "0.423", "0.846", "1.269", "1.692"]);
+    expect(displayedLegendTickLabels(0, 1.692)[0]).toBe("0");
+    expect(displayedLegendTickLabels(0.05, 276)[0]).toBe("0.05");
   });
 
   test("shows a dash when no field backs it", () => {

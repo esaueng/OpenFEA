@@ -1,7 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { validateStudy } from "@openfea/study-core";
 import { StudySchema, type DisplayModel, type Project, type Study } from "@openfea/schema";
-import { sampleProject } from "./state/testSupport";
 import { MESH_BUILT_ON_RUN_NOTE, blockingReadinessItems, geometryBlockers, readinessForStudy, readinessItemStep, readinessItemText, studyHasGeneratedMesh } from "./runReadiness";
 
 describe("readinessItemStep", () => {

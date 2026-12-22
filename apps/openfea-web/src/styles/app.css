@@ -284,16 +284,6 @@ img {
   font-weight: var(--fw-medium);
 }
 
-.segmented.start-analysis-type {
-  flex: 0 0 auto;
-  grid-template-columns: repeat(4, auto);
-}
-
-.start-analysis-type button {
-  padding: 0 var(--sp-3);
-  white-space: nowrap;
-}
-
 .recent-projects li:first-child {
   border-top: 0;
 }
@@ -384,10 +374,6 @@ img {
 .sample-option-grid {
   display: grid;
   gap: var(--sp-25);
-}
-
-.start-sample-grid {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
 .panel-sample-grid {
@@ -935,12 +921,6 @@ img {
 .material-editor-error {
   margin: 0;
   color: var(--color-error);
-}
-
-.section-plane-controls {
-  display: grid;
-  gap: var(--sp-3);
-  margin: var(--sp-3) 0 var(--sp-4);
 }
 
 @media (max-width: 860px) {
@@ -2429,18 +2409,6 @@ img {
   line-height: var(--lh-snug);
 }
 
-.study-type-warning {
-  margin-top: var(--sp-2);
-}
-
-.study-type-warning .text-button {
-  display: inline;
-  padding: 0;
-  min-height: 0;
-  color: inherit;
-  text-decoration: underline;
-}
-
 .panel-warning > svg {
   display: inline-block;
   margin-right: 7px;
@@ -2986,34 +2954,6 @@ img {
   background: var(--color-bg);
   border: var(--border-thin);
   border-radius: var(--radius-md);
-}
-
-.segmented.analysis-type {
-  grid-template-columns: repeat(3, 1fr);
-}
-
-.segmented.sample-analysis-type-grid {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
-.segmented.sample-analysis-type-grid button:nth-child(2n) {
-  border-right: 0;
-}
-
-.segmented.sample-analysis-type-grid button:nth-child(-n + 2) {
-  border-bottom: var(--border-thin);
-}
-
-.segmented.run-analysis-type {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
-.segmented.run-analysis-type button:nth-child(2n) {
-  border-right: 0;
-}
-
-.segmented.run-analysis-type button:nth-child(-n + 2) {
-  border-bottom: var(--border-thin);
 }
 
 /* Result mode: three per row, wrapping to a second row for the dynamic
@@ -3772,8 +3712,7 @@ button:disabled {
   cursor: not-allowed;
 }
 
-.button-grid,
-.result-buttons {
+.button-grid {
   grid-template-columns: 1fr;
 }
 
@@ -3887,17 +3826,6 @@ button:disabled {
 
 .editable-list {
   margin-top: 14px;
-}
-
-.dimension-box {
-  margin-bottom: 14px;
-}
-
-.dimension-box p {
-  margin: var(--sp-2) 0 0;
-  color: var(--color-text-muted);
-  font-size: var(--fs-sm);
-  line-height: var(--lh-loose);
 }
 
 .editable-list h3,
@@ -4174,21 +4102,6 @@ button:disabled {
   color: var(--color-warning);
 }
 
-/* Assembly connection rows: kind, approximation chip (contact), then the face pair. */
-.connection-row > span {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--sp-1) var(--sp-2);
-  min-width: 0;
-}
-
-.connection-row > span > small {
-  flex-basis: 100%;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
 .load-combination-row {
   grid-template-columns: minmax(0, 1fr) auto;
 }
@@ -4303,25 +4216,6 @@ button:disabled {
 
 .convergence-card h3 {
   margin: 0;
-}
-
-.convergence-probe-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--sp-2);
-}
-
-.convergence-probe-grid label {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: center;
-  gap: 5px;
-  min-width: 0;
-}
-
-.convergence-probe-grid input {
-  min-width: 0;
-  width: 100%;
 }
 
 .convergence-record {
@@ -4632,44 +4526,6 @@ input[aria-invalid="true"] {
   border-color: var(--color-error);
 }
 
-.checklist {
-  display: grid;
-  gap: var(--sp-25);
-  margin-top: 0;
-  padding: var(--sp-1) 0 var(--sp-3);
-}
-
-.check {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--sp-25);
-  color: var(--color-text-muted);
-  font-size: var(--fs-md);
-  line-height: var(--lh-tight);
-}
-
-/* The tick box only. `.check > span` used to style every child span, so the
-   done state painted the label itself green-on-green (2026-09 refinement). */
-.check-mark {
-  flex: none;
-  width: 18px;
-  height: 18px;
-  display: grid;
-  place-items: center;
-  border: var(--border-strong);
-  border-radius: var(--radius-md);
-}
-
-.check.done {
-  color: var(--color-text);
-}
-
-.check.done > .check-mark {
-  color: var(--color-success);
-  background: color-mix(in srgb, var(--color-success) 14%, transparent);
-  border-color: var(--color-success);
-}
-
 .placement-chip {
   color: var(--color-text-muted);
   font-size: var(--fs-xs);
@@ -4677,35 +4533,6 @@ input[aria-invalid="true"] {
 }
 
 .placement-field .placement-chip {
-  margin: 0;
-}
-
-/* Model step view tools: four peers in one grid instead of four lone rows. */
-.view-tool-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--sp-2);
-}
-
-.view-tool-grid button {
-  min-width: 0;
-  justify-content: flex-start;
-  padding-inline: var(--sp-25);
-}
-
-.view-tool-detail {
-  display: grid;
-  gap: var(--sp-2);
-  margin-top: var(--gap-block);
-}
-
-.view-tool-detail > .field-label-with-help {
-  color: var(--color-text-muted);
-  font-size: var(--fs-sm);
-  font-weight: var(--fw-medium);
-}
-
-.view-tool-detail .dimension-box {
   margin: 0;
 }
 
@@ -4757,24 +4584,6 @@ input[aria-invalid="true"] {
 }
 
 /* Additional faces for multi-face supports and loads. */
-.face-picker {
-  min-width: 0;
-  padding: 0;
-  border: 0;
-}
-
-.face-picker > legend {
-  display: flex;
-  justify-content: space-between;
-  width: 100%;
-  padding: 0;
-  margin-bottom: var(--sp-15);
-}
-
-.face-picker-meta {
-  color: var(--color-text-subtle);
-  font-weight: var(--fw-regular);
-}
 
 .face-picker-list {
   display: grid;
@@ -4832,52 +4641,6 @@ input[aria-invalid="true"] {
 .legend span {
   height: 10px;
   border-radius: var(--radius-sm);
-}
-
-.concept-card-list {
-  display: grid;
-  gap: var(--sp-25);
-}
-
-.concept-card {
-  display: grid;
-  align-items: center;
-  min-height: 54px;
-  padding: var(--sp-25) var(--sp-3);
-  background: var(--color-surface-2);
-  border: var(--border-thin);
-  border-radius: var(--radius-md);
-}
-
-.concept-card {
-  grid-template-columns: 24px minmax(0, 1fr);
-  gap: var(--sp-25);
-}
-
-.concept-icon {
-  display: grid;
-  place-items: center;
-  color: var(--color-accent);
-}
-
-.concept-icon.warning {
-  color: var(--color-warning);
-}
-
-.concept-card strong,
-.concept-card small {
-  display: block;
-}
-
-.concept-card strong {
-  color: var(--color-text);
-  font-weight: var(--fw-medium);
-}
-
-.concept-card small {
-  margin-top: 2px;
-  color: var(--color-text-muted);
-  font-size: var(--fs-xs);
 }
 
 .bottom-panel {
@@ -5548,8 +5311,7 @@ input[aria-invalid="true"] {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .start-action-grid,
-  .start-sample-grid {
+  .start-action-grid {
     grid-template-columns: minmax(0, 1fr);
   }
 
@@ -5690,15 +5452,6 @@ input[aria-invalid="true"] {
     gap: var(--sp-5);
   }
 
-  .segmented.start-analysis-type {
-    width: 100%;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
-
-  .start-analysis-type button {
-    padding: 0;
-  }
-
   .start-footer {
     flex-direction: column;
     align-items: center;
@@ -5733,8 +5486,7 @@ input[aria-invalid="true"] {
      on a phone. 40px is the floor here; desktop keeps its compact sizes. */
   .topbar-action,
   .storage-status-button,
-  .start-action,
-  .start-analysis-type button {
+  .start-action {
     min-height: var(--control-h-touch);
   }
 
@@ -6128,28 +5880,6 @@ input[aria-invalid="true"] {
   text-decoration: underline;
 }
 
-.check-copy {
-  display: grid;
-  gap: 2px;
-  min-width: 0;
-  padding-top: 1px;
-}
-
-.check-blockers {
-  color: var(--color-warning);
-  font-size: var(--fs-xs);
-  line-height: var(--lh-snug);
-}
-
-/* Run opens before setup is complete; each unmet readiness row links to its step. */
-.check-go-to {
-  justify-self: start;
-  padding: 0;
-  font-size: var(--fs-xs);
-  text-decoration: underline;
-  text-underline-offset: 2px;
-}
-
 /* The status bar's latest message; it gives way before the state word does. */
 .status-message {
   min-width: 0;
@@ -6192,13 +5922,6 @@ input[aria-invalid="true"] {
 .result-tier-chip.historical,
 .result-tier-chip.unknown {
   border-color: var(--color-warning);
-}
-
-/* A readiness row the run itself completes (a mesh built on demand): unticked, not blocking. */
-.check-pending {
-  color: var(--color-text-subtle);
-  font-size: var(--fs-xs);
-  line-height: var(--lh-snug);
 }
 
 /* Results computed before the latest study change: the verdict and headline stay

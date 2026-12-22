@@ -31,11 +31,9 @@ export function ModelPanel({ project, displayModel, study, sampleModel, sampleAn
     <Panel
       title="Geometry"
       question={lesson ? "What does this sample show?" : hasPart ? "Is this the right part?" : "Which part do you want to check?"}
-      step="model"
       helper={lesson
         ? "Press Run simulation to see it, or go through the steps first to see how it is set up."
         : hasPart ? "Compare its size and shape with the real part before you go on." : "Upload your own, build a simple one, or open a sample."}
-      study={study}
     >
       <StepGeometryNotice project={project} study={study} onRepairModel={onRepairModel} isRepairingModel={isRepairingModel} />
       {lesson && <Callout>{lesson}</Callout>}

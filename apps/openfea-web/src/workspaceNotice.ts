@@ -1,4 +1,4 @@
-import type { StepId } from "./components/StepNav";
+import type { StepId } from "./state/steps";
 
 export type WorkspaceNoticeTone = "error" | "warning";
 

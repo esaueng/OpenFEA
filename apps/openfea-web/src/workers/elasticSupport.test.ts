@@ -12,7 +12,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 import { coreMeshModelFromVolumeMesh, elevateVolumeMeshArtifactToTet10, parseGmshMeshToCoreVolumeMesh, type CoreVolumeMeshArtifact } from "@openfea/mesh-intake";
 import { buildOpenFeaCoreModelForStudy, openFeaCoreEligibility } from "@openfea/core-adapter";
-import { StudySchema, type Constraint, type CustomMaterial, type DisplayModel, type Study, type StudyAnalysisType } from "@openfea/schema";
+import { StudySchema, type Constraint, type CustomMaterial, type DisplayModel, type Study } from "@openfea/schema";
 import { trySolveOpenFeaCoreStudy } from "@openfea/core-adapter/solve";
 
 /** Relative tolerance against F/(kA) + Fh/(EA); limited by the CG relative residual (1e-10). */

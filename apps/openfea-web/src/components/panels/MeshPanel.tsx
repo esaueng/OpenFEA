@@ -22,7 +22,7 @@ import { MeshLocalSizingSection } from "./MeshLocalSizingSection";
 import { MeshSizeSection, useMeshSizeForm } from "./MeshSizeSection";
 import { QuantityField } from "./QuantityField";
 import { Panel, structuralLoadCasesForPanel } from "./PanelChrome";
-import { Callout, Collapsible, Info, capitalize } from "./PanelChrome";
+import { Collapsible, Info, capitalize } from "./PanelChrome";
 export function MeshPanel({ project, displayModel, study, selectedFace, viewMode, onViewModeChange, onGenerateMesh, onMeshSizingChange, onMeshLocalSizingChange, onCancelMesh, meshPhaseProgress, showWorstMeshElements = false, onShowWorstMeshElementsChange, meshError, onRepairModel, isRepairingModel = false, onRunMeshConvergence, onCancelMeshConvergence, convergenceBusy = false, convergenceProgress = "" }: RightPanelProps) {
   const unitSystem = project.unitSystem;
   const { preset } = study.meshSettings;
@@ -50,7 +50,7 @@ export function MeshPanel({ project, displayModel, study, selectedFace, viewMode
   }
 
   return (
-    <Panel title="Mesh" question="How finely should it be divided?" step="mesh" helper="The mesh breaks the model into small pieces so OpenFEA can calculate results." study={study}>
+    <Panel title="Mesh" question="How finely should it be divided?" helper="The mesh breaks the model into small pieces so OpenFEA can calculate results.">
       <MeshSizeSection study={study} unitSystem={unitSystem} form={sizeForm} meshed={hasVerifiedMeshSummary} disabled={meshing || convergenceBusy} onChange={onMeshSizingChange} />
       <MeshLocalSizingSection
         study={study}

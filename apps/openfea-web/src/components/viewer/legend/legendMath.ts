@@ -6,8 +6,15 @@ import { formatResultValue } from "../../../resultFields";
 import { lengthForUnits, stressForUnits, type UnitSystem } from "../../../unitDisplay";
 import type { ResultMode, StressComponent } from "../../../workspaceViewTypes";
 
+/** Below this share of the scale's largest value, a tick is written "4.3e-5": all its zeros do not fit under the bar. */
+const SMALL_TICK_SHARE = 1e-3;
+
 export function legendTickLabels(minValue: number, maxValue: number) {
-  return [0, 0.25, 0.5, 0.75, 1].map((tick) => formatResultValue(minValue + (maxValue - minValue) * tick));
+  const small = SMALL_TICK_SHARE * Math.max(Math.abs(minValue), Math.abs(maxValue));
+  return [0, 0.25, 0.5, 0.75, 1].map((tick) => {
+    const value = minValue + (maxValue - minValue) * tick;
+    return value !== 0 && Math.abs(value) < Math.min(small, 1e-2) ? value.toExponential(1) : formatResultValue(value);
+  });
 }
 
 /** Shown in place of the scale's numbers when there is no result range to label. */

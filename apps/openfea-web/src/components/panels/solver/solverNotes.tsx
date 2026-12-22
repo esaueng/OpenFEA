@@ -6,7 +6,7 @@ import { effectiveAssignedMaterial } from "../../../safetyFactorBasis";
 import type { NaturalFrequencies } from "../../../state/naturalFrequencies";
 import type { SolverSettingsPatch } from "../../../state/solverSettings";
 import { formatMaterialStress, formatResultMetric } from "../../../unitDisplay";
-import type { StepId } from "../../StepNav";
+import type { StepId } from "../../../state/steps";
 import { dynamicFrameEstimate, formatSeconds, Info, normalizedDynamicOutputInterval, selectionLabelForPanel } from "../PanelChrome";
 import { numberText } from "./numberSetting";
 

@@ -6,7 +6,6 @@ import { STRESS_RAMP } from "../resultColorScale";
 const css = readFileSync(resolve(__dirname, "app.css"), "utf8").replace(/\r\n/g, "\n");
 const shellCss = readFileSync(resolve(__dirname, "shell.css"), "utf8");
 const tokens = readFileSync(resolve(__dirname, "../theme/tokens.css"), "utf8");
-const cadViewer = readFileSync(resolve(__dirname, "../components/CadViewer.tsx"), "utf8");
 const viewerPane = readFileSync(resolve(__dirname, "../components/workspace/ViewerPane.tsx"), "utf8");
 const rightPanel = [
   "RightPanel.tsx",
@@ -200,26 +199,6 @@ describe("app CSS", () => {
     expect(floatingExportMenu).toMatch(/overflow-y:\s*auto/);
   });
 
-  test("balances the four Run analysis types in a two-column grid", () => {
-    const runAnalysisType = cssRule(".segmented.run-analysis-type");
-    const evenButtons = cssRule(".segmented.run-analysis-type button:nth-child(2n)");
-    const firstRowButtons = cssRule(".segmented.run-analysis-type button:nth-child(-n + 2)");
-
-    expect(runAnalysisType).toMatch(/grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/);
-    expect(evenButtons).toMatch(/border-right:\s*0/);
-    expect(firstRowButtons).toMatch(/border-bottom:\s*var\(--border-thin\)/);
-  });
-
-  test("balances the four sample analysis types in a two-column grid", () => {
-    const sampleAnalysisType = cssRule(".segmented.sample-analysis-type-grid");
-    const evenButtons = cssRule(".segmented.sample-analysis-type-grid button:nth-child(2n)");
-    const firstRowButtons = cssRule(".segmented.sample-analysis-type-grid button:nth-child(-n + 2)");
-
-    expect(sampleAnalysisType).toMatch(/grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/);
-    expect(evenButtons).toMatch(/border-right:\s*0/);
-    expect(firstRowButtons).toMatch(/border-bottom:\s*var\(--border-thin\)/);
-  });
-
   test("keeps light mode shared text colors above contrast requirements", () => {
     const lightSurface = lightToken("--color-surface");
     const textTokens = ["--color-text", "--color-text-muted", "--color-text-subtle", "--color-accent", "--color-warning", "--color-error", "--color-success"];
@@ -262,10 +241,9 @@ describe("app CSS", () => {
     expect(alignments).toEqual(["center", "safe center"]);
   });
 
-  test("lays the start screen out as one column with three-up actions and samples (plan 035, 5)", () => {
+  test("lays the start screen out as one column with three-up actions (plan 035, 5)", () => {
     const startColumn = cssRule(".start-column");
     const actionGrid = cssRule(".start-action-grid");
-    const sampleGrid = cssRule(".start-sample-grid");
     const recentEmpty = cssRule(".recent-projects-empty");
     // Every 980px block, not the first: the top-bar stepper has its own one earlier in the file.
     const narrowTier = [...css.matchAll(/@media \(max-width: 980px\) \{(?<body>[\s\S]*?)\n\}/g)].map((match) => match.groups?.body ?? "").join("\n");
@@ -273,8 +251,7 @@ describe("app CSS", () => {
     expect(startColumn).toMatch(/width:\s*min\(880px,\s*100%\)/);
     expect(startColumn).toMatch(/z-index:\s*1/);
     expect(actionGrid).toMatch(/grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\)/);
-    expect(sampleGrid).toMatch(/grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\)/);
-    expect(narrowTier).toMatch(/\.start-action-grid,\n\s*\.start-sample-grid \{\n\s*grid-template-columns:\s*minmax\(0,\s*1fr\)/);
+    expect(narrowTier).toMatch(/\.start-action-grid \{\n\s*grid-template-columns:\s*minmax\(0,\s*1fr\)/);
     expect(recentEmpty).toMatch(/border:\s*1px dashed var\(--color-border-strong\)/);
     // The sample-menu page and its Back/Load controls are gone.
     expect(css).not.toContain(".start-brand.sample-menu-open");

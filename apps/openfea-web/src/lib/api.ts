@@ -16,9 +16,7 @@ import { meshSettingsWithoutMesh } from "../meshLocalSizing";
 import { SUPPORTED_GEOMETRY_FORMAT_LABEL, isSupportedGeometryExtension } from "../geometryFormats";
 import {
   meshSummaryForPreset,
-  meshTargetSizeMmForPreset,
-  bracketDescriptorForMesh,
-  PROCEDURAL_MESH_SIZE_MM
+  bracketDescriptorForMesh
 } from "./meshEstimates";
 import {
   createLocalRunStore,

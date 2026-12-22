@@ -1,6 +1,6 @@
 import { describe, expect, test, vi } from "vitest";
 import { MeshConvergenceRecordSchema } from "@openfea/schema";
-import type { DisplayModel, MeshConvergenceRung, ResultField, StructuralResultSummary, Study } from "@openfea/schema";
+import type { MeshConvergenceRung, ResultField, StructuralResultSummary, Study } from "@openfea/schema";
 import { runMeshConvergence } from "./lib/api";
 import { createLocalSampleProject } from "./localProjectFactory";
 import {

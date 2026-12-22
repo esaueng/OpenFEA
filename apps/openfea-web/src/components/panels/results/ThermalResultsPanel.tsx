@@ -42,7 +42,7 @@ export function ThermalResultsPanelContent({
   const quality = assessResultQuality({ summary: resultSummary, study, convergenceRecords: project.convergenceRecords, unitSystem: project.unitSystem });
   const boundaryHeat = boundaryHeatReadout(resultSummary);
   return (
-    <Panel title="Thermal results" step="results" helper="Inspect steady temperature and conductive heat-flux fields on the solved mesh." study={study}>
+    <Panel title="Thermal results" helper="Inspect steady temperature and conductive heat-flux fields on the solved mesh.">
       <PartialConvergenceWarnings summary={resultSummary} />
       <ResultAnswer outdated={resultsOutdated}>
       <ResultTierBadge summary={resultSummary} />

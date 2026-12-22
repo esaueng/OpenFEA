@@ -4,7 +4,7 @@ import * as THREE from "three";
 import { modelToViewerMatrix, viewerNormalToModelSpace, viewerPointToModelSpace } from "../../../modelOrientation";
 import { getSnapSuggestion } from "../../../snapping/snapController";
 import type { CursorRay, SnapMeasurement, SnapResult, Vec3 } from "../../../snapping/types";
-import type { StepId } from "../../StepNav";
+import type { StepId } from "../../../state/steps";
 import { faceSnapAxesForDisplayModel } from "../model/displayModelBounds";
 
 export function pointForPlacementSnap(point: [number, number, number], snapResult: SnapResult | null | undefined, freePlacement = false): [number, number, number] {
