@@ -44,7 +44,6 @@ export function bearingLoadArrow(marker: ViewerLoadMarker, face: DisplayFace, sc
     const end = center.addScaledVector(axis, along).addScaledVector(direction, -radius - 0.03 * scale);
     return { start: end.clone().sub(arrow), end, outward: direction.clone().negate() };
   }
-  // Without a length the face is described at its mouth, and its axis leads out of the part.
   const outward = length && picked < 0 ? axis.clone().negate() : axis;
   const mouth = center.addScaledVector(outward, (length ?? 0) / 2 + 0.08 * scale);
   const end = mouth.addScaledVector(direction, Math.max(radius, ARROW_LENGTH * scale));
