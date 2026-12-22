@@ -143,6 +143,11 @@ export function MaterialPanel({ project, displayModel, study, onAssignMaterial, 
     }
   }
 
+  /** While a number below cannot be read, the parameters still hold the last one that could, or the digits before a wrong unit. */
+  function apply(target?: { bodyId: string }) {
+    if (edits?.check() !== false) onAssignMaterial(selectedMaterialId, pendingParameters, target);
+  }
+
   function openBody(bodyId: string): boolean {
     if (bodyId !== activeBody?.id && edits?.commit() === false) return false;
     setActiveBodyId(bodyId);
@@ -316,12 +321,12 @@ export function MaterialPanel({ project, displayModel, study, onAssignMaterial, 
       )}
 
       {!selectionMatchesAssignment && (
-        <button className="primary wide material-apply-button" type="button" onClick={() => onAssignMaterial(selectedMaterialId, pendingParameters, assignTarget)}>
+        <button className="primary wide material-apply-button" type="button" onClick={() => apply(assignTarget)}>
           {assignTarget ? <>Apply to {activeBody!.label}</> : <>Apply material &amp; process</>}
         </button>
       )}
       {multiBody && study.materialAssignments.some((assignment) => assignment.bodyId) ? (
-        <button className="secondary wide material-apply-all-button" type="button" onClick={() => onAssignMaterial(selectedMaterialId, pendingParameters)}>
+        <button className="secondary wide material-apply-all-button" type="button" onClick={() => apply()}>
           Use {selectedMaterial.name} for all bodies
         </button>
       ) : null}

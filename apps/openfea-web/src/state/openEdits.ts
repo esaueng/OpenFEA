@@ -30,16 +30,19 @@ export type OpenEdits = ReturnType<typeof createOpenEdits>;
 export function createOpenEdits(runtime: { store: WorkspaceStore }) {
   const edits = new Set<OpenEdit>();
 
-  /** Stores the open edits. False when one cannot be used: nothing is stored then, and the user is at its field. */
+  /** False when an open edit cannot be used: the user is at its field then, and reads why. */
+  function check(): boolean {
+    const refused = [...edits].find((edit) => edit.commit && edit.problem);
+    if (!refused) return true;
+    refused.showProblem?.();
+    say(runtime, `Correct the open edit first. ${refused.problem}`);
+    return false;
+  }
+
+  /** Stores the open edits, or none of them when one cannot be used. */
   function commit(): boolean {
-    const open = [...edits].filter((edit) => edit.commit);
-    const refused = open.find((edit) => edit.problem);
-    if (refused) {
-      refused.showProblem?.();
-      say(runtime, `Correct the open edit first. ${refused.problem}`);
-      return false;
-    }
-    open.forEach(store);
+    if (!check()) return false;
+    [...edits].filter((edit) => edit.commit).forEach(store);
     return true;
   }
 
@@ -59,6 +62,9 @@ export function createOpenEdits(runtime: { store: WorkspaceStore }) {
     },
 
     any: () => edits.size > 0,
+
+    /** For a button that stores the form by itself. */
+    check,
 
     commit,
 

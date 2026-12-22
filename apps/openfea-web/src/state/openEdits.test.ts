@@ -90,3 +90,12 @@ test("a page that closes stores what can be used, and says nothing about the res
   expect(refused).not.toHaveBeenCalled();
   expect(logOf(open)).toHaveLength(log + 1);
 });
+
+test("a button that stores the form by itself is refused for the same reason, and stores nothing else", async () => {
+  const open = await editing();
+  expect(open.edits.check()).toBe(true);
+  open.edits.register({ commit: vi.fn(), problem: "Infill density: mm measures length." });
+  expect(open.edits.check()).toBe(false);
+  expect(logOf(open)[0]).toBe("Correct the open edit first. Infill density: mm measures length.");
+  expect(open.storedForce()).toBe(open.load.parameters.value);
+});

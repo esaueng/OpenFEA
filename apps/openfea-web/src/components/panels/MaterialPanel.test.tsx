@@ -51,3 +51,17 @@ describe("a material that is not assigned yet", () => {
     expect(screen.queryByRole("button", { name: /^Apply/ })).toBeNull();
   });
 });
+
+test.each(["Apply to Body A", "Use PLA Plastic for all bodies"])("%s takes no number whose unit was refused", (button) => {
+  const printed = { materialId: "mat-pla", parameters: { manufacturingProcessId: "fdm", infillDensity: 80, wallCount: 3, layerOrientation: "z" } };
+  const materialAssignments = [{ ...study.materialAssignments[0]!, ...printed }, { ...study.materialAssignments[0]!, ...printed, id: "b", bodyId: "b" }];
+  const { onAssignMaterial } = show({ modelBodies: bodies, study: { ...study, materialAssignments } as typeof study });
+  const infill = screen.getByRole("spinbutton", { name: /^Infill density/ });
+  // Typed one key after the other: the digits alone are a good number.
+  for (const text of ["2", "20", "20 m", "20 mm"]) fireEvent.change(infill, { target: { value: text } });
+  fireEvent.click(screen.getByRole("button", { name: button }));
+  expect(onAssignMaterial).not.toHaveBeenCalled();
+  fireEvent.change(infill, { target: { value: "20 %" } });
+  fireEvent.click(screen.getByRole("button", { name: button }));
+  expect(onAssignMaterial.mock.calls).toEqual([["mat-pla", expect.objectContaining({ infillDensity: 20 }), button.startsWith("Use") ? undefined : { bodyId: "a" }]]);
+});
