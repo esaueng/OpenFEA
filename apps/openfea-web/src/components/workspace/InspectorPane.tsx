@@ -2,8 +2,8 @@ import { useMemo } from "react";
 import type { DisplayModel, Project, Study } from "@openfea/schema";
 import { bodyIdForFace } from "../../modelBodies";
 import { isStructuralStudy } from "../../safetyFactorBasis";
-import { finerMeshSizing } from "../../state/meshCommands";
 import { playbackCacheLabel } from "../../state/playbackController";
+import { applyQualityRemedy } from "../../state/qualityRemedy";
 import { namedSelectionManager } from "../../state/selectionActions";
 import { shallowEqual } from "../../state/store";
 import { useWorkspace, useWorkspaceState, type Workspace } from "../../state/workspace";
@@ -118,7 +118,8 @@ function panelData({ select }: Workspace): (state: WorkspaceState) => Omit<Panel
 
 const NO_FIELDS: NonNullable<RightPanelProps["resultFields"]> = [];
 
-function panelHandlers({ store, documents, selection, viewer, runs, meshes, playback, exports, projects }: Workspace): Omit<PanelHandlers, "registerBeforeNext" | "onSampleModelChange" | "onSampleAnalysisTypeChange"> {
+function panelHandlers(workspace: Workspace): Omit<PanelHandlers, "registerBeforeNext" | "onSampleModelChange" | "onSampleAnalysisTypeChange"> {
+  const { documents, selection, viewer, runs, meshes, playback, exports, projects } = workspace;
   return {
     onStepSelect: selection.goToStep,
     onEntryClosed: selection.closeEntry,
@@ -139,14 +140,7 @@ function panelHandlers({ store, documents, selection, viewer, runs, meshes, play
     onConnectionPairChange: selection.setConnectionPair,
     onConnectTouchingFaces: documents.connectTouchingFaces,
     onMeshSizingChange: documents.setMeshSizing,
-    onQualityRemedy: (remedy) => {
-      if (remedy === "convergence_check") return selection.goToStep("mesh");
-      const study = studyOf(store.getState());
-      const finer = study && finerMeshSizing(study.meshSettings);
-      if (!finer) return selection.goToStep("mesh");
-      documents.setMeshSizing(finer);
-      void runs.start();
-    },
+    onQualityRemedy: (remedy) => applyQualityRemedy(workspace, remedy),
     onMeshLocalSizingChange: documents.setMeshLocalSizing,
     onUpdateSolverSettings: documents.updateSolverSettings,
     onChangeStudyType: documents.createStudyFromActive,

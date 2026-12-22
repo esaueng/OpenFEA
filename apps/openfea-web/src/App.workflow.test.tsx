@@ -241,6 +241,26 @@ describe("the first thing to do about a result", () => {
     goTo("Results");
     expect(screen.queryByRole("button", { name: /Run again with/ })).toBeNull();
   });
+
+  test("can be started only when the run button can, and changes nothing before that", async () => {
+    let checking = 0;
+    defaultWorkspaceServices.runMeshConvergence = () => { checking += 1; return new Promise(() => {}); };
+    await openSample();
+    await generateMesh();
+    await startRun();
+    await finishRun(3, coarsely);
+    const again = () => screen.getByRole<HTMLButtonElement>("button", { name: "Run again with the fine mesh" });
+    expect(again().disabled).toBe(false);
+    goTo("Mesh");
+    fireEvent.click(screen.getByRole("button", { name: "Check convergence" }));
+    await waitFor(() => expect(checking).toBe(1));
+    goTo("Results");
+    expect(runButton().disabled).toBe(true);
+    expect(again().disabled).toBe(true);
+    fireEvent.click(again());
+    expect(viewerProps().resultsStale).toBe(false);
+    expect(item("Mesh").getAttribute("aria-label")).toContain("Medium · 557 nodes, complete");
+  });
 });
 
 describe("results after an edit", () => {
