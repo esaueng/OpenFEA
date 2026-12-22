@@ -96,7 +96,7 @@ describe("solver settings", () => {
       const { step } = numberSettings(run).find((setting) => setting.key === key)!;
       return typeof step === "function" ? step(run) : step;
     };
-    expect(press("timeStep")).toBeCloseTo(1e-6, 12);
+    expect(press("timeStep")).toBe(1e-6);
     expect(press("outputInterval")).toBe(1.2e-5);
   });
 

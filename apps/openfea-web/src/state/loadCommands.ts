@@ -30,7 +30,7 @@ export function addLoadToStudy(study: Study, input: AddLoadInput): StudyEdit | n
     : namedSelectionAssignmentTarget(study, input.boundNamedSelectionId, input.selectionRef, input.metadata?.selectionRefs);
   const pickedRef = target?.selectionRef ?? input.selectionRef;
   const { controls } = LOAD_DEFINITIONS[type];
-  const { selectionRefs: metadataRefs, ...metadata } = input.metadata ?? {};
+  const { selectionRefs: metadataRefs, loadCaseId, ...metadata } = input.metadata ?? {};
   const pickedExtraRefs = target ? target.selectionRefs : metadataRefs;
 
   const pickedSelection = study.namedSelections.find((item) => item.id === pickedRef);
@@ -66,7 +66,10 @@ export function addLoadToStudy(study: Study, input: AddLoadInput): StudyEdit | n
     study: patchedStudy(study, {
       namedSelections: placement.namedSelections,
       loads: [...study.loads, load],
-      ...loadCasesPatch(study, (loadCases) => loadCases.map((loadCase, index) => index === 0 ? { ...loadCase, loadIds: [...loadCase.loadIds, load.id] } : loadCase))
+      ...loadCasesPatch(study, (loadCases) => {
+        const target = loadCases.find(({ id }) => id === loadCaseId) ?? loadCases[0];
+        return loadCases.map((loadCase) => loadCase === target ? { ...loadCase, loadIds: [...loadCase.loadIds, load.id] } : loadCase);
+      })
     }),
     message: extraRefs.length ? `Load added on ${extraRefs.length + 1} faces.` : "Load added."
   };

@@ -12,6 +12,7 @@ import { OUTLINE_DRAWER_QUERY, TopBar } from "./components/workspace/TopBar";
 import { ViewerPane } from "./components/workspace/ViewerPane";
 import { WorkspaceDialogs } from "./components/workspace/WorkspaceDialogs";
 import { WorkspaceRestoringShell } from "./components/WorkspaceRestoringShell";
+import { useKeepFocus } from "./hooks/useKeepFocus";
 import { useMediaQuery } from "./hooks/useMediaQuery";
 import { createProjectStorage, type OpenedProject } from "./state/projectStorage";
 import { createWorkspace, useWorkspace, useWorkspaceState, WorkspaceContext, type Workspace } from "./state/workspace";
@@ -130,6 +131,8 @@ function StudyWorkspace({ project, displayModel, study }: { project: Project; di
   const narrow = useMediaQuery(OUTLINE_DRAWER_QUERY);
   const outlineDocked = useWorkspaceState((state) => state.preferences.outlineDocked) && !narrow;
   const mainRef = useRef<HTMLElement>(null);
+  const shellRef = useRef<HTMLDivElement>(null);
+  useKeepFocus(shellRef, mainRef);
 
   function skipToMain(event: MouseEvent<HTMLAnchorElement>) {
     event.preventDefault();
@@ -138,7 +141,7 @@ function StudyWorkspace({ project, displayModel, study }: { project: Project; di
   }
 
   return (
-    <div className={`app-shell theme-${themeMode}`}>
+    <div ref={shellRef} className={`app-shell theme-${themeMode}`}>
       <a className="skip-link" href="#workspace-main" onClick={skipToMain}>Skip to main content</a>
       <TopBar project={project} hasStudy />
       <main ref={mainRef} className={outlineDocked ? "workspace with-outline" : "workspace"} id="workspace-main" tabIndex={-1}>

@@ -1241,70 +1241,19 @@ describe("RightPanel payload mass controls", () => {
     expect(renderPanel("run", { study: dynamicStudy })).toContain("<span>Stored frames</span><strong>101, every 0.005 s</strong>");
   });
 
-  test("normalizes legacy dense dynamic output cadence to avoid huge local frame writes", () => {
-    const dynamicStudy: Study = {
-      ...study,
-      name: "Dynamic",
-      type: "dynamic_structural",
-      solverSettings: {
-        startTime: 0,
-        endTime: 0.5,
-        timeStep: 0.001,
-        outputInterval: 0.001,
-        dampingRatio: 0.02,
-        integrationMethod: "newmark_average_acceleration",
-        loadProfile: "ramp"
+  test("stores a frame at every step when the output interval asks for it", () => {
+    const at = (endTime: number, timeStep: number, outputInterval: number) => renderPanel("run", {
+      study: {
+        ...study,
+        name: "Dynamic",
+        type: "dynamic_structural",
+        solverSettings: { startTime: 0, endTime, timeStep, outputInterval, dampingRatio: 0.02, integrationMethod: "newmark_average_acceleration", loadProfile: "ramp" }
       }
-    };
-    const html = renderPanel("run", { study: dynamicStudy });
-
-    expect(html).toContain("<span>Stored frames</span><strong>101, every 0.005 s</strong>");
-  });
-
-  test("normalizes fine OpenFEA Core dynamic output cadence", () => {
-    const dynamicStudy: Study = {
-      ...study,
-      name: "Dynamic",
-      type: "dynamic_structural",
-      solverSettings: {
-        backend: "opencae_core_local",
-        startTime: 0,
-        endTime: 0.1,
-        timeStep: 0.001,
-        outputInterval: 0.001,
-        dampingRatio: 0.02,
-        integrationMethod: "newmark_average_acceleration",
-        loadProfile: "ramp"
-      }
-    };
-
-    const html = renderPanel("run", { study: dynamicStudy });
-
-    expect(html).toContain("Output interval");
-    expect(html).toContain("<span>Stored frames</span><strong>21, every 0.005 s</strong>");
-  });
-
-  test("normalizes dense OpenFEA Core dynamic output before estimating frame budget", () => {
-    const dynamicStudy: Study = {
-      ...study,
-      name: "Dynamic",
-      type: "dynamic_structural",
-      solverSettings: {
-        backend: "opencae_core_local",
-        startTime: 0,
-        endTime: 0.2,
-        timeStep: 0.0005,
-        outputInterval: 0.0005,
-        dampingRatio: 0.02,
-        integrationMethod: "newmark_average_acceleration",
-        loadProfile: "ramp"
-      }
-    };
-
-    const html = renderPanel("run", { study: dynamicStudy });
-
-    expect(html).toContain("<span>Stored frames</span><strong>41, every 0.005 s</strong>");
-    expect(html).not.toContain("dynamic output would exceed frame budget");
+    });
+    expect(at(0.1, 0.001, 0.001)).toContain("<span>Stored frames</span><strong>101, every 0.001 s</strong>");
+    expect(at(0.002, 0.00001, 0.00002)).toContain("<span>Stored frames</span><strong>101, every 0.00002 s</strong>");
+    // Never more often than the solver steps.
+    expect(at(0.1, 0.005, 0.001)).toContain("<span>Stored frames</span><strong>21, every 0.005 s</strong>");
   });
 
   test("renders playback controls for dynamic result frames", () => {

@@ -169,8 +169,9 @@ needs at least one of the two.
   so. Choosing a side in its editor makes it an ordinary pressure.
 
 **Load cases.** A static or dynamic study starts with one enabled **Default**
-case. Add cases, rename or disable them, and give each load to one case. Static
-studies can also combine cases with signed factors.
+case. Add cases, rename or disable them, and give each load to one case: the form
+asks for it once there are several. Static studies can also combine cases with
+signed factors.
 
 **Several faces.** Click a face, then Ctrl-click (⌘-click on macOS) others to
 add or remove them. From the keyboard, Tab to the face list at the top left of

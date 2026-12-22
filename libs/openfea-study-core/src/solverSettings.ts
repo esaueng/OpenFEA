@@ -104,7 +104,7 @@ export function storedFrames({ startTime, endTime, timeStep, outputInterval }: D
 }
 
 /** One press of an arrow key on a time: a tenth of its leading digit. */
-const fineStep = (value: number) => 10 ** (Math.floor(Math.log10(value)) - 1);
+const fineStep = (value: number) => Number(`1e${Math.floor(Math.log10(value)) - 1}`);
 
 /** Sums of decimal seconds without their rounding dust, so 0.1 s + 0.2 s allows 0.3 s. */
 const seconds = (value: number) => Number(value.toPrecision(12));

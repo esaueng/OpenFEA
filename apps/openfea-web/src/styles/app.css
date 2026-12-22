@@ -3549,7 +3549,8 @@ input {
   background: color-mix(in srgb, var(--color-error) 12%, transparent);
 }
 
-button:disabled {
+button:disabled,
+.outline-action[aria-disabled="true"] {
   cursor: not-allowed;
   opacity: 0.45;
 }
@@ -4091,6 +4092,17 @@ button:disabled {
   color: var(--color-text-muted);
   font-size: var(--fs-xs);
   white-space: nowrap;
+}
+
+/* A toggle and a remove glyph elsewhere stand in taller, three-column rows. */
+.load-case-row .compact-toggle,
+.load-combination-row .compact-toggle {
+  margin: 0;
+}
+
+.load-case-row > .remove-glyph {
+  grid-column: 4;
+  grid-row: 1;
 }
 
 .load-case-row > small.load-case-empty {

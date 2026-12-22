@@ -12,7 +12,7 @@ import { assignedFaceTintsForStudy, LOAD_FACE_TINT, SUPPORT_FACE_TINT } from "..
 import { stepFaceLabelForUnits } from "../../stepFaceLabels";
 import { areaForUnits, formatArea, temperatureForUnits } from "../../unitDisplay";
 import { directionVectorForLabel } from "../../loadPreview";
-import { additionalFacesReducer, duplicateLoadFeedback, justAddedLoadAfterChange, LoadEditForm, loadDirectionDescription, multiFaceLoadNote, storedLoadDirectionLabel, SupportEditForm } from "./SupportsLoadsPanels";
+import { additionalFacesReducer, duplicateFeedback, justAddedAfterChange, LoadEditForm, loadDirectionDescription, multiFaceLoadNote, storedLoadDirectionLabel, SupportEditForm } from "./SupportsLoadsPanels";
 
 // An imperial (US) project on an imported STEP part. Face labels carry the
 // importer's mm² area suffix, exactly as stepFaces.ts writes and saves them.
@@ -412,18 +412,18 @@ describe("load rows and the add flow agree with the form that created them (live
   test("right after Add the still-selected face reads as added, not as a duplicate; a genuine duplicate is still refused", () => {
     const draftKey = [topSelection.id, "force", 500, "-Z"].join("|");
     // Before the Add: nothing to compare against.
-    let justAdded = justAddedLoadAfterChange([], [], draftKey, null);
-    expect(duplicateLoadFeedback(undefined, justAdded, draftKey)).toBeNull();
+    let justAdded = justAddedAfterChange([], [], draftKey, null);
+    expect(duplicateFeedback(undefined, justAdded, draftKey)).toBeNull();
     // The Add succeeds: one new load from the unchanged draft is the one just created.
-    justAdded = justAddedLoadAfterChange([], ["load-2"], draftKey, justAdded);
-    expect(duplicateLoadFeedback("load-2", justAdded, draftKey)).toBe("just_added");
+    justAdded = justAddedAfterChange([], ["load-2"], draftKey, justAdded);
+    expect(duplicateFeedback("load-2", justAdded, draftKey)).toBe("just_added");
     // Change the magnitude and come back: that is a real duplicate again.
     const otherKey = [topSelection.id, "force", 600, "-Z"].join("|");
-    justAdded = justAddedLoadAfterChange(["load-2"], ["load-2"], otherKey, justAdded);
+    justAdded = justAddedAfterChange(["load-2"], ["load-2"], otherKey, justAdded);
     expect(justAdded).toBeNull();
-    expect(duplicateLoadFeedback("load-2", justAddedLoadAfterChange(["load-2"], ["load-2"], draftKey, justAdded), draftKey)).toBe("duplicate");
+    expect(duplicateFeedback("load-2", justAddedAfterChange(["load-2"], ["load-2"], draftKey, justAdded), draftKey)).toBe("duplicate");
     // An older identical load is always a duplicate.
-    expect(duplicateLoadFeedback("load-1", { loadId: "load-2", draftKey }, draftKey)).toBe("duplicate");
+    expect(duplicateFeedback("load-1", { entryId: "load-2", draftKey }, draftKey)).toBe("duplicate");
 
     // Rendered: a face that already carries the identical load still shows the red error and a disabled Add.
     const html = renderPanel("loads", { project: metricProject, displayModel: bracketDisplayModel, study: { ...bracketStudy, loads: [added] }, selectedFace: topFace, draftLoadValue: 500, draftLoadDirection: "-Z" });

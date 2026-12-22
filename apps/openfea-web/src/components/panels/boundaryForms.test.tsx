@@ -279,3 +279,51 @@ describe("supports", () => {
     expect(onUpdateSupport.mock.lastCall?.[0].parameters.components).toEqual(["x", "y"]);
   });
 });
+
+describe("right after adding", () => {
+  test("a support is confirmed, not refused as a duplicate of itself", () => {
+    const { rerender } = render(<SupportsPanel {...props({ selectedFace: top })} />);
+    button("Add fixed support").focus();
+    rerender(<SupportsPanel {...props({ selectedFace: top, study: studyWith({ constraints: [support("fs-1", "fixed", { fixed: true })] }) })} />);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByRole("status").textContent).toBe("Added to Top face. Pick another face to add another support.");
+    // The button rests, but keeps the keyboard's place.
+    expect(document.activeElement).toBe(button("Add fixed support"));
+    expect(button("Add fixed support").disabled).toBe(false);
+    expect(button("Add fixed support").getAttribute("aria-disabled")).toBe("true");
+  });
+
+  test("a face that already had a support is still refused", () => {
+    render(<SupportsPanel {...props({ selectedFace: top, study: studyWith({ constraints: [support("fs-1", "fixed", { fixed: true })] }) })} />);
+    expect(screen.getByRole("alert").textContent).toContain("A support already exists on Top face");
+    expect(button("Add fixed support").disabled).toBe(true);
+  });
+});
+
+describe("the load case of a new load", () => {
+  const cases = (...loadIds: string[][]) => loadIds.map((ids, index) => ({ id: `case-${index + 1}`, name: `Case ${index + 1}`, enabled: true, loadIds: ids }));
+  const force = load("l-1", "force", { value: 500, units: "N", direction: [0, 0, -1], directionMode: "-Z" });
+  const withCases = (...loadIds: string[][]) => ({ ...studyWith({ loads: [force] }), loadCases: cases(...loadIds) }) as Study;
+
+  test("is not asked for while there is only one", () => {
+    render(<Loads draftLoadType="force" selectedFace={side} study={withCases(["l-1"])} />);
+    expect(screen.queryByLabelText("Load case")).toBeNull();
+  });
+
+  test("starts at the case that has no load yet, and can be chosen", () => {
+    const onAddLoad = vi.fn();
+    render(<Loads draftLoadType="force" draftLoadValue={200} selectedFace={side} study={withCases(["l-1"], [])} onAddLoad={onAddLoad} />);
+    expect(screen.getByLabelText("Load case")).toHaveProperty("value", "case-2");
+    fireEvent.change(screen.getByLabelText("Load case"), { target: { value: "case-1" } });
+    fireEvent.click(button("Add load"));
+    expect(onAddLoad).toHaveBeenLastCalledWith("force", 200, "s-side", "-Z", { loadCaseId: "case-1" });
+  });
+
+  test("the same load may stand in two cases, but not twice in one", () => {
+    render(<Loads draftLoadType="force" draftLoadValue={500} selectedFace={top} study={withCases(["l-1"], [])} />);
+    expect(button("Add load").disabled).toBe(false);
+    fireEvent.change(screen.getByLabelText("Load case"), { target: { value: "case-1" } });
+    expect(button("Add load").disabled).toBe(true);
+    expect(screen.getByRole("alert").textContent).toContain("already applied to Top face");
+  });
+});

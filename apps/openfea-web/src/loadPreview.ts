@@ -24,6 +24,8 @@ export interface PayloadLoadMetadata {
   sourceStudyId?: string;
   /** Multi-face loads (Decision 2): extra face selection ids sharing this load. */
   selectionRefs?: string[];
+  /** The case the load joins; the first one when absent. */
+  loadCaseId?: string;
 }
 export interface DraftLoadPreview {
   load: Load;

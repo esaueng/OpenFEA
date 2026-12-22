@@ -53,14 +53,12 @@ export function SupportsPanel({ project, displayModel, selectedFace, study, draf
   const list = (
     <SupportEditorList editingId={editingId} onEditingIdChange={setEditingId} study={study} displayModel={displayModel} unitSystem={unitSystem} retargetFace={selectedFace} onUpdateSupport={onUpdateSupport} onRemoveSupport={onRemoveSupport} />
   );
-  if (!type) return <UnsupportedStudyPanel study={study} step="supports">{list}</UnsupportedStudyPanel>;
-
-  const definition = CONSTRAINT_DEFINITIONS[type];
+  const definition = CONSTRAINT_DEFINITIONS[type ?? "unsupported"];
   // The draft temperature lives in the workspace so a viewer pick uses the
   // typed value too (2026-09 review D12).
   const parameters: EntryParameters = {
     ...definition.defaultParameters(),
-    ...drafts[type],
+    ...(type && drafts[type]),
     ...(type === "prescribed_temperature" && draftSupportTemperature !== undefined ? { value: draftSupportTemperature } : {})
   };
   function changeParameters(next: EntryParameters) {
@@ -74,8 +72,12 @@ export function SupportsPanel({ project, displayModel, selectedFace, study, draf
   const faceCount = extraRefsForAdd.length + (selectedFromViewport ? 1 : 0);
   // The panel button used to stack a second support on a face that already
   // had one; the viewer-click path already refused that (2026-09 review D2).
-  const existingOnSelection = selectedFromViewport ? supportBlocking(study.constraints, selectedFromViewport.id, { ...parameters, type }) : undefined;
-  const duplicateSupportError = existingOnSelection
+  const existingOnSelection = selectedFromViewport && type ? supportBlocking(study.constraints, selectedFromViewport.id, { ...parameters, type }) : undefined;
+  const feedback = useDuplicateFeedback(study.constraints, JSON.stringify([selectedFromViewport?.id, type, parameters]), existingOnSelection?.id);
+  const justAddedNotice = selectedFromViewport && feedback === "just_added"
+    ? `Added to ${selectionDisplayName(study, displayModel, selectedFromViewport.id, unitSystem)}. Pick another face to add another ${terms.support}.`
+    : null;
+  const duplicateSupportError = feedback === "duplicate"
     ? `A ${terms.support} already exists on ${selectedFromViewport?.name ?? "this face"}. Edit or remove it above.`
     : null;
   // A symmetry face is pre-checked on the display normal; the solve repeats
@@ -83,10 +85,11 @@ export function SupportsPanel({ project, displayModel, selectedFace, study, draf
   const faces = selectedFace ? displayFacesWithFirst(study, displayModel, selectedFace, extraRefsForAdd) : [];
   const symmetryCheck = type === "symmetry" ? symmetryCheckForFaces(facesInGlobalAxes(faces, displayModel)) : undefined;
   const faceError = duplicateSupportError ?? symmetryError(symmetryCheck);
+  if (!type) return <UnsupportedStudyPanel study={study} step="supports">{list}</UnsupportedStudyPanel>;
   const parameterErrors = parameterErrorsByKey(definition, parameters, nextSupportLabel(study.constraints, type));
   const formError = faceError ?? otherParameterError(definition, parameterErrors);
   const addError = faceError ?? Object.values(parameterErrors)[0];
-  const addDisabled = !selectedFromViewport || Boolean(addError);
+  const draftIsComplete = Boolean(selectedFromViewport) && !addError;
   return (
     <Panel
       title={terms.supportsTitle}
@@ -112,14 +115,16 @@ export function SupportsPanel({ project, displayModel, selectedFace, study, draf
         {formError && <p className="field-error" role="alert">{formError}</p>}
         <button
           className="outline-action wide"
-          disabled={addDisabled}
-          title={addError}
+          disabled={!draftIsComplete}
+          aria-disabled={justAddedNotice ? true : undefined}
+          title={addError ?? justAddedNotice ?? undefined}
           onClick={() => {
-            if (!selectedFromViewport || addDisabled) return;
+            if (!selectedFromViewport || !draftIsComplete || justAddedNotice) return;
             const { units: _units, ...values } = parameters;
             onAddSupport(selectedFromViewport.id, { ...values, type }, extraRefsForAdd.length ? { selectionRefs: extraRefsForAdd } : undefined);
           }}
         ><Plus size={18} />Add {definition.noun}{faceCount > 1 ? ` (${faceCount} faces)` : ""}</button>
+        {draftIsComplete && justAddedNotice && <p className="field-note" role="status">{justAddedNotice}</p>}
       </div>
       {(type === "symmetry" || isPartialFixedSupport({ type, parameters }) || study.constraints.some((support) => support.type === "symmetry" || isPartialFixedSupport(support))) && (
         <p className="field-note new-support-note">{SUPPORT_COMPONENT_DEVELOPMENT_NOTE}</p>
@@ -418,24 +423,34 @@ export function multiFaceLoadNote(type: LoadType, faceCount: number): string | n
   return faceCount < 2 ? null : LOAD_DEFINITIONS[type].multiFaceNote?.form(faceCount) ?? null;
 }
 
-/** The load this panel just added, and the draft that added it. */
-export type JustAddedLoad = { loadId: string; draftKey: string } | null;
+/** The entry this panel just added, and the draft that added it. */
+export type JustAdded = { entryId: string; draftKey: string } | null;
 
 /**
- * Tracks the load an Add just created. A single new load id marks it; any
- * change of the draft (face, type, magnitude, direction) forgets it, so a draft
- * that later returns to an existing load is refused as a duplicate again.
+ * Tracks the entry an Add just created. A single new id marks it; any change of
+ * the draft (face, type, magnitude, direction) forgets it, so a draft that later
+ * returns to an existing entry is refused as a duplicate again.
  */
-export function justAddedLoadAfterChange(previousIds: readonly string[], nextIds: readonly string[], draftKey: string, current: JustAddedLoad): JustAddedLoad {
+export function justAddedAfterChange(previousIds: readonly string[], nextIds: readonly string[], draftKey: string, current: JustAdded): JustAdded {
   const added = nextIds.filter((id) => !previousIds.includes(id));
-  if (nextIds.length > previousIds.length && added.length === 1) return { loadId: added[0]!, draftKey };
-  if (current && (current.draftKey !== draftKey || !nextIds.includes(current.loadId))) return null;
+  if (nextIds.length > previousIds.length && added.length === 1) return { entryId: added[0]!, draftKey };
+  if (current && (current.draftKey !== draftKey || !nextIds.includes(current.entryId))) return null;
   return current;
 }
 
-export function duplicateLoadFeedback(duplicateLoadId: string | undefined, justAdded: JustAddedLoad, draftKey: string): "duplicate" | "just_added" | null {
-  if (!duplicateLoadId) return null;
-  return justAdded?.loadId === duplicateLoadId && justAdded.draftKey === draftKey ? "just_added" : "duplicate";
+export function duplicateFeedback(duplicateId: string | undefined, justAdded: JustAdded, draftKey: string): "duplicate" | "just_added" | null {
+  if (!duplicateId) return null;
+  return justAdded?.entryId === duplicateId && justAdded.draftKey === draftKey ? "just_added" : "duplicate";
+}
+
+/** Right after an Add the face is still selected, so the new entry blocks its own draft. That is no error. */
+function useDuplicateFeedback(entries: ReadonlyArray<{ id: string }>, draftKey: string, duplicateId: string | undefined): ReturnType<typeof duplicateFeedback> {
+  const ids = entries.map((entry) => entry.id);
+  const [tracking, setTracking] = useState<{ ids: string[]; draftKey: string; justAdded: JustAdded }>(() => ({ ids, draftKey, justAdded: null }));
+  const justAdded = justAddedAfterChange(tracking.ids, ids, draftKey, tracking.justAdded);
+  // Updated during render, not in an effect, so the error never flashes for one frame.
+  if (tracking.draftKey !== draftKey || tracking.ids.join("\n") !== ids.join("\n")) setTracking({ ids, draftKey, justAdded });
+  return duplicateFeedback(duplicateId, justAdded, draftKey);
 }
 
 const AXIS_DIRECTION_LABELS: readonly LoadDirectionLabel[] = ["+X", "-X", "+Y", "-Y", "+Z", "-Z"];
@@ -634,36 +649,32 @@ export function LoadsPanel({
   const hasDraftPlacement = carriesPayload
     ? Boolean(selectedPayloadObject) && canAddPayloadMass
     : actsOnBody ? Boolean(bodySelection) : Boolean(selectedFace) && (!needsOpposingFace || Boolean(secondarySelectionRef));
+  const structuralStudy = study.type === "static_stress" || study.type === "dynamic_structural" ? study : null;
+  const loadCases = structuralStudy ? structuralLoadCasesForPanel(structuralStudy) : [];
+  // Unless one is chosen, a load goes to a case that waits for its first one.
+  const [chosenCaseId, setChosenCaseId] = useState<string | null>(null);
+  const targetCase = loadCases.find(({ id }) => id === chosenCaseId) ?? loadCases.find(({ enabled, loadIds }) => enabled && !loadIds.length) ?? loadCases[0];
   // A second click on Add stacked an identical load on the same face and
   // silently doubled the applied force (2026-09 review D2). Refuse the exact
-  // duplicate and point at the edit form instead.
+  // duplicate and point at the edit form instead. The same load in another
+  // case is no duplicate: the cases are solved apart.
   const duplicateLoad = placementSelection
     ? study.loads.find((load) => load.selectionRef === placementSelection.id && load.type === loadType
+        && (!targetCase || targetCase.loadIds.includes(load.id))
         && (!directionVector || (alongFaceNormal ? samePressureSide(load, draftLoad, draftFaces) : sameLoadDirection(load.parameters.direction, directionVector)))
         && Number(load.parameters.value) === effectiveDraftValue)
     : undefined;
-  // Right after a successful Add the face is still selected and the draft
-  // still matches, so the guard above would flag the load just created as a
-  // duplicate. Say it was added instead; the guard (and the disabled Add) stay,
-  // and the red error returns once the draft changes and comes back to it.
-  const draftKey = [placementSelection?.id ?? "", loadType, effectiveDraftValue, direction].join("|");
-  // Updated during render (not in an effect) so the red error never flashes
-  // for one frame between the Add and the bookkeeping.
-  const loadIds = study.loads.map((load) => load.id);
-  const [loadTracking, setLoadTracking] = useState<{ ids: string[]; draftKey: string; justAdded: JustAddedLoad }>(() => ({ ids: loadIds, draftKey, justAdded: null }));
-  if (loadTracking.draftKey !== draftKey || loadTracking.ids.join("\n") !== loadIds.join("\n")) {
-    setLoadTracking({ ids: loadIds, draftKey, justAdded: justAddedLoadAfterChange(loadTracking.ids, loadIds, draftKey, loadTracking.justAdded) });
-  }
-  const duplicateFeedback = duplicateLoadFeedback(duplicateLoad?.id, justAddedLoadAfterChange(loadTracking.ids, loadIds, draftKey, loadTracking.justAdded), draftKey);
-  const duplicateLoadError = duplicateFeedback === "duplicate"
+  const feedback = useDuplicateFeedback(study.loads, [placementSelection?.id ?? "", loadType, effectiveDraftValue, direction].join("|"), duplicateLoad?.id);
+  const duplicateLoadError = feedback === "duplicate"
     ? `A ${definition.noun} of ${formatDisplayNumber(displayDraftLoad.value)} ${displayDraftLoad.units} is already applied to ${placementSelection?.name ?? "this face"}. Edit it to change the magnitude.`
     : null;
-  const justAddedNotice = duplicateFeedback === "just_added"
+  const justAddedNotice = feedback === "just_added"
     ? `Added to ${placementSelection ? selectionDisplayName(study, displayModel, placementSelection.id, unitSystem) : "this face"}. Pick another face, or change the magnitude${directed ? " or direction" : ""}, to add another load.`
     : null;
   const formError = (needsRemotePoint ? remotePointProblem(remotePoint) : null) ?? directionError ?? duplicateLoadError;
   const draftAddError = magnitudeError ?? Object.values(extrasErrors)[0] ?? formError;
-  const canAddDraftLoad = hasDraftPlacement && !draftAddError && !justAddedNotice;
+  const draftIsComplete = hasDraftPlacement && !draftAddError;
+  const canAddDraftLoad = draftIsComplete && !justAddedNotice;
   const payloadMetadata: PayloadLoadMetadata = carriesPayload
     ? {
       payloadMaterialId,
@@ -689,8 +700,6 @@ export function LoadsPanel({
       setSecondarySelectionRef(secondaryFaceOptions[0]?.id ?? "");
     }
   }, [secondaryFaceOptions, secondarySelectionRef]);
-  const structuralStudy = study.type === "static_stress" || study.type === "dynamic_structural" ? study : null;
-  const loadCases = structuralStudy ? structuralLoadCasesForPanel(structuralStudy) : [];
   const loadCombinations = study.type === "static_stress" ? study.loadCombinations ?? [] : [];
   function assignLoadToCase(loadId: string, caseId: string) {
     if (!onLoadCasesChange) return;
@@ -761,8 +770,16 @@ export function LoadsPanel({
           onToggle={toggleExtraLoadRef}
         />
       )}
+      {loadCases.length > 1 && targetCase && (
+        <label className="field">Load case
+          <select value={targetCase.id} onChange={(event) => setChosenCaseId(event.currentTarget.value)}>
+            {loadCases.map((loadCase) => <option key={loadCase.id} value={loadCase.id}>{loadCase.name}</option>)}
+          </select>
+        </label>
+      )}
       {hasDraftPlacement && formError && <p className="field-error" role="alert">{formError}</p>}
-      <button className="outline-action wide" disabled={!canAddDraftLoad} title={draftAddError ?? justAddedNotice ?? undefined} onClick={() => canAddDraftLoad && onAddLoad(
+      {/* Not disabled right after an Add, or the keyboard would lose its place. */}
+      <button className="outline-action wide" disabled={!draftIsComplete} aria-disabled={justAddedNotice ? true : undefined} title={draftAddError ?? justAddedNotice ?? undefined} onClick={() => canAddDraftLoad && onAddLoad(
         loadType,
         effectiveDraftValue,
         placementSelection?.id,
@@ -772,10 +789,11 @@ export function LoadsPanel({
           ...extras,
           ...(needsRemotePoint ? { remotePoint } : {}),
           ...(needsOpposingFace ? { secondarySelectionRef } : {}),
+          ...(loadCases.length > 1 && targetCase ? { loadCaseId: targetCase.id } : {}),
           ...(extraLoadRefsForAdd.length ? { selectionRefs: extraLoadRefsForAdd } : {})
         }
-      )}>{/* selectionRefs travel in payloadMetadata and are split out by the workspace handler. */}<Plus size={18} />Add {carriesPayload ? definition.noun : terms.load}{extraLoadRefsForAdd.length ? ` (${extraLoadRefsForAdd.length + 1} faces)` : ""}</button>
-      {hasDraftPlacement && !draftAddError && justAddedNotice && <p className="field-note" role="status">{justAddedNotice}</p>}
+      )}>{/* selectionRefs and loadCaseId travel in payloadMetadata and are split out by the workspace handler. */}<Plus size={18} />Add {carriesPayload ? definition.noun : terms.load}{extraLoadRefsForAdd.length ? ` (${extraLoadRefsForAdd.length + 1} faces)` : ""}</button>
+      {draftIsComplete && justAddedNotice && <p className="field-note" role="status">{justAddedNotice}</p>}
       </div>
       {structuralStudy && (
         <Collapsible

@@ -112,6 +112,18 @@ describe("loads", () => {
     expect(addLoadToStudy(study, input({ selectionRef: "missing" }))).toBeNull();
   });
 
+  test("a load joins the case chosen for it, and the first one otherwise", () => {
+    const study2 = { ...study, loadCases: ["a", "b"].map((id) => ({ id, name: id, enabled: true, loadIds: [] })) } as Study;
+    const joined = (metadata?: AddLoadInput["metadata"]) => {
+      const next = addLoadToStudy(study2, input({ metadata }))!.study;
+      return { cases: next.loadCases!.map(({ loadIds }) => loadIds.length), parameters: next.loads.at(-1)!.parameters };
+    };
+    expect(joined({ loadCaseId: "b" }).cases).toEqual([0, 1]);
+    expect(joined({ loadCaseId: "b" }).parameters).not.toHaveProperty("loadCaseId");
+    expect(joined({ loadCaseId: "gone" }).cases).toEqual([1, 0]);
+    expect(joined().cases).toEqual([1, 0]);
+  });
+
   test("a thermal study gets a heat load and no load cases", () => {
     const thermal = deriveStudyForType(study, "steady_state_thermal", { id: "t", name: "T" });
     const next = addLoadToStudy(thermal, input({ type: "heat_flux", value: 1200 }))!.study;
