@@ -210,7 +210,7 @@ describe("selected-state raw result export", () => {
     const metadata = JSON.parse(new TextDecoder().decode(Uint8Array.from(numericDataArray(vtu, "OpenFEA.Metadata.UTF8")))) as Record<string, unknown>;
     expect(vtu).toContain('<Piece NumberOfPoints="5" NumberOfCells="2">');
     expect(metadata).toMatchObject({
-      openfea_export_schema_version: "1.0.0",
+      openfea_export_schema_version: "2.0.0",
       analysis_type: "dynamic_structural",
       coordinate_system: "right-handed Z-up",
       length_units: "mm",
@@ -225,13 +225,23 @@ describe("selected-state raw result export", () => {
     expect(numericDataArray(vtu, "types")).toEqual([10, 10]);
     expect(numericDataArray(vtu, "OpenFEA.NodeId")).toEqual([1, 2, 3, 4, 5]);
     expect(numericDataArray(vtu, "OpenFEA.ElementId")).toEqual([1, 2]);
-    expect(numericDataArray(vtu, "displacement-surface")).toEqual([0, 1, 2, 3, Number.NaN]);
-    expect(numericDataArray(vtu, "displacement-surface.vector")).toEqual([
+    expect(numericDataArray(vtu, "displacement-surface [mm]")).toEqual([0, 1, 2, 3, Number.NaN]);
+    expect(numericDataArray(vtu, "displacement-surface.vector [mm]")).toEqual([
       0, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0, 3,
       Number.NaN, Number.NaN, Number.NaN
     ]);
-    expect(numericDataArray(vtu, "stress-element")).toEqual([100, 200]);
-    expect(numericDataArray(vtu, "stress-element.tensor")).toEqual(elementStress.tensorValues);
+    expect(numericDataArray(vtu, "stress-element [MPa]")).toEqual([100, 200]);
+    expect(numericDataArray(vtu, "stress-element.tensor [MPa]")).toEqual(elementStress.tensorValues);
+  });
+
+  test("writes displacement vectors in the unit of the points, so that they can move them", () => {
+    const meters: typeof model = { ...model, nodes: { coordinates: model.nodes.coordinates.map((value) => value / 1000) }, coordinateSystem: { solverUnits: "m-N-s-Pa", renderCoordinateSpace: "solver" } };
+    const surface = { ...surfaceMesh, nodes: surfaceMesh.nodes.map(([x, y, z]) => [x / 1000, y / 1000, z / 1000] as [number, number, number]) };
+    const vtu = text(buildSelectedResultExport(input({ model: meters, surfaceMesh: surface }), "vtu"));
+    expect(numericDataArray(vtu, "displacement-surface.vector [m]").slice(0, 6)).toEqual([0, 0, 0, 0.001, 0, 0]);
+    expect(numericDataArray(vtu, "displacement-surface [mm]").slice(0, 2)).toEqual([0, 1]);
+    const metadata = JSON.parse(new TextDecoder().decode(Uint8Array.from(numericDataArray(vtu, "OpenFEA.Metadata.UTF8")))) as Record<string, unknown>;
+    expect(metadata.fields).toContainEqual(expect.objectContaining({ id: "displacement-surface", units: "mm", vector_units: "m" }));
   });
 
   test("leaves out the tensor an older envelope copied from its first load case", () => {
@@ -240,7 +250,7 @@ describe("selected-state raw result export", () => {
     expect(text(buildSelectedResultExport(exported, "csv"))).not.toContain("component=xx");
     const vtu = text(buildSelectedResultExport(exported, "vtu"));
     expect(vtu).not.toContain("envelope-stress-surface.tensor");
-    expect(numericDataArray(vtu, "envelope-stress-surface")).toEqual([0, 1, 2, 3, Number.NaN]);
+    expect(numericDataArray(vtu, "envelope-stress-surface [MPa]")).toEqual([0, 1, 2, 3, Number.NaN]);
   });
 
   test("writes one value at a node that the surface repeats on a material interface", () => {
@@ -249,7 +259,7 @@ describe("selected-state raw result export", () => {
     const exported = (surface: SolverSurfaceMesh, fields: ResultField[]) => {
       const vtu = text(buildSelectedResultExport(input({ surfaceMesh: surface, fields }), "vtu"));
       const metadata = JSON.parse(new TextDecoder().decode(Uint8Array.from(numericDataArray(vtu, "OpenFEA.Metadata.UTF8")))) as Record<string, unknown>;
-      return { values: numericDataArray(vtu, "displacement-surface"), note: metadata.material_interface_nodes };
+      return { values: numericDataArray(vtu, "displacement-surface [mm]"), note: metadata.material_interface_nodes };
     };
     expect(exported(split, [field])).toEqual({ values: [0, 1, 2, 3, Number.NaN], note: "one material's surface value per node" });
     expect(exported(surfaceMesh, [displacement]).note).toBeUndefined();

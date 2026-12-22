@@ -23,6 +23,11 @@ describe("assessResultFailure", () => {
     });
   });
 
+  test("says that nothing is strained instead of asking for a valid setup", () => {
+    expect(assessResultFailure({ safetyFactor: undefined as never, maxStress: 0, maxStressUnits: "MPa" })).toMatchObject({ status: "unknown", title: "No stress in the part" });
+    expect(assessResultFailure({ safetyFactor: undefined as never, maxStress: 12, maxStressUnits: "MPa" })).toMatchObject({ status: "unknown", title: "Failure check unavailable" });
+  });
+
   test("names the safety-factor basis it was given, yield by default (plan 036 R3.4)", () => {
     const passing = { safetyFactor: 1.8, maxStress: 142, maxStressUnits: "MPa" };
     const failing = { safetyFactor: 0.82, maxStress: 338, maxStressUnits: "MPa" };

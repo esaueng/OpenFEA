@@ -90,3 +90,26 @@ describe("Tet4 bending-locking note", () => {
     expect(tet4BendingLockingApplies({ analysis: "static", elementOrder: "Tet4", aspectRatio: null })).toBe(false);
   });
 });
+
+describe("a load that goes straight into a support", () => {
+  const face = (id: string) => ({ id: `s-${id}`, name: id, entityType: "face" as const, geometryRefs: [{ bodyId: "body", entityType: "face" as const, entityId: id, label: id }], fingerprint: id });
+  const load = (id: string, type: Study["loads"][number]["type"], ...faces: string[]) => ({ id, type, selectionRef: `s-${faces[0]}`, selectionRefs: faces.slice(1).map((name) => `s-${name}`), parameters: { label: id.toUpperCase(), value: 1, direction: [0, 0, -1] }, status: "complete" as const });
+  const advice = (patch: Partial<Study>, type: Study["type"] = "static_stress") => runAdvisoriesForStudy({
+    ...study(type),
+    namedSelections: ["base", "end"].map(face),
+    constraints: [{ id: "c", type: "fixed", selectionRef: "s-base", parameters: {}, status: "complete" }],
+    ...patch
+  } as Study, BLOCK).find(({ id }) => id === "load-on-support")?.text;
+
+  test("is named, in static and dynamic studies", () => {
+    expect(advice({ loads: [load("l1", "force", "base"), load("l2", "force", "end")] })).toMatch(/^L1 acts on a face that is fixed/);
+    expect(advice({ loads: [load("l1", "pressure", "base")] }, "dynamic_structural")).toMatch(/^L1 /);
+    expect(advice({ loads: [load("l1", "force", "base"), load("l2", "pressure", "base")] })).toMatch(/^L1, L2 act on faces/);
+  });
+
+  test("is not a load that also acts elsewhere, or one the support holds in some directions only", () => {
+    expect(advice({ loads: [load("l1", "force", "base", "end")] })).toBeUndefined();
+    expect(advice({ loads: [load("l1", "bolt_preload", "base")] })).toBeUndefined();
+    expect(advice({ loads: [load("l1", "force", "base")], constraints: [{ id: "c", type: "prescribed_displacement", selectionRef: "s-base", parameters: { component: "z", value: 0 }, status: "complete" }] as Study["constraints"] })).toBeUndefined();
+  });
+});

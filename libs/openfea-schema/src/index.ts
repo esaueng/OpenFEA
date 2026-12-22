@@ -1491,6 +1491,13 @@ export function assessResultFailure(
 ): FailureAssessment {
   const wording = FAILURE_ASSESSMENT_WORDING[strength] ?? FAILURE_ASSESSMENT_WORDING.yield;
   const safetyFactor = Number(summary.safetyFactor);
+  if (summary.maxStress === 0) {
+    return {
+      status: "unknown",
+      title: "No stress in the part",
+      message: "The loads do not strain the part. A load on a face that is fixed goes straight into the support. Check where the loads and supports are."
+    };
+  }
   if (!Number.isFinite(safetyFactor) || safetyFactor <= 0) {
     return {
       status: "unknown",

@@ -302,8 +302,9 @@ export function formatResultMetric(value: number, units: string | undefined): st
  * precision of `formatDisplayNumber` so every readout in the app and in the
  * PDF report rounds at one place and by one rule.
  */
-export function formatResultNumber(value: number): string {
-  return formatDisplayNumber(value);
+/** "–" for a figure the result does not have, such as the safety factor of a part without stress. */
+export function formatResultNumber(value: number | undefined): string {
+  return Number.isFinite(value) ? formatDisplayNumber(value!) : "–";
 }
 
 export function solverMethodForResult(resultSummary: ResultSummary, study: Study): string {

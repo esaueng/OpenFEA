@@ -1,4 +1,5 @@
-import type { DisplayModel, Study } from "@openfea/schema";
+import type { DisplayModel, Load, Study } from "@openfea/schema";
+import { LOAD_DEFINITIONS, selectionRefsFor } from "@openfea/study-core";
 
 import {
   type EstimateAnalysis,
@@ -12,6 +13,8 @@ import {
   isSlenderAspectRatio,
   solveTimeEstimateForStudy
 } from "./lib/runTimeEstimate";
+import { selectionFaceIds } from "./namedSelections";
+import { loadDisplayLabels } from "./supportLabels";
 
 /**
  * Non-blocking Run-panel warnings (plan 036 Release A). Unlike readiness rows
@@ -19,7 +22,7 @@ import {
  * cost or where the element choice limits accuracy, before they wait for it.
  */
 export interface RunAdvisory {
-  id: "long-run" | "tet4-bending-locking";
+  id: "long-run" | "load-on-support" | "tet4-bending-locking";
   tone: "warning" | "note";
   title: string;
   text: string;
@@ -50,6 +53,19 @@ export function tet4BendingLockingApplies(input: { analysis: EstimateAnalysis | 
 
 export function runAdvisoriesForStudy(study: Study, displayModel: Pick<DisplayModel, "dimensions"> | null | undefined, estimate: SolveTimeEstimate | null = solveTimeEstimateForStudy(study, displayModel)): RunAdvisory[] {
   const advisories: RunAdvisory[] = [];
+  const lost = loadsOnFixedFaces(study);
+  if (lost.length) {
+    const labels = loadDisplayLabels(study.loads);
+    const names = lost.map((load) => labels.get(load.id)).join(", ");
+    advisories.push({
+      id: "load-on-support",
+      tone: "warning",
+      title: "Load on a fixed face",
+      text: lost.length === 1
+        ? `${names} acts on a face that is fixed, so the support takes it and the part does not feel it. Move the load or the support to another face.`
+        : `${names} act on faces that are fixed, so the supports take them and the part does not feel them. Move the loads or the supports to other faces.`
+    });
+  }
   if (estimate && estimate.centralSeconds > LONG_RUN_WARNING_SECONDS) {
     advisories.push({
       id: "long-run",
@@ -64,13 +80,15 @@ export function runAdvisoriesForStudy(study: Study, displayModel: Pick<DisplayMo
   return advisories;
 }
 
-function shorterRun(analysis: EstimateAnalysis): string {
-  switch (analysis) {
-    case "modal":
-      return "use a coarser mesh or request fewer modes";
-    case "dynamic":
-      return "use a coarser mesh, a longer time step or a longer output interval";
-    default:
-      return "use a coarser mesh";
-  }
+/** Loads whose faces are all held in every direction: they go straight into the support. */
+function loadsOnFixedFaces(study: Study): Load[] {
+  if (study.type !== "static_stress" && study.type !== "dynamic_structural") return [];
+  const facesOf = (entry: Parameters<typeof selectionRefsFor>[0]) => selectionRefsFor(entry).flatMap((ref) => selectionFaceIds(study, ref));
+  const fixed = new Set(study.constraints.filter(({ type }) => type === "fixed").flatMap(facesOf));
+  return study.loads.filter((load) => {
+    const { selection, controls } = LOAD_DEFINITIONS[load.type];
+    const faces = facesOf(load);
+    // Loads on a body, and preload between two faces, strain the part all the same.
+    return selection === "face" && !controls.includes("opposing_face") && faces.length > 0 && faces.every((face) => fixed.has(face));
+  });
 }

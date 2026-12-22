@@ -362,7 +362,8 @@ history is saved in the project file, and undo does not remove it.
   colleague can open without OpenFEA.
 - **CSV and VTU** hold the raw values of the state you are looking at (one case,
   frame or mode), with units, coordinate system and origin. VTU opens in
-  ParaView. Values that exist only on the surface are `NaN` inside the part. A
+  ParaView; its displacement vectors are in the unit of the points, so **Warp By
+  Vector** with a factor of 1 is the true shape. Values that exist only on the surface are `NaN` inside the part. A
   file that would need more than 128 MB of memory is refused, not shortened.
 - **PNG** is a picture of the view.
 

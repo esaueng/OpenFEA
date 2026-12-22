@@ -4,7 +4,7 @@ import type { SolverSurfaceMesh } from "../projectFile";
 import { stressTensorOf } from "../resultSelection";
 import { formatResultProvenanceLabel } from "../unitDisplay";
 
-export const SELECTED_RESULT_EXPORT_SCHEMA_VERSION = "1.0.0";
+export const SELECTED_RESULT_EXPORT_SCHEMA_VERSION = "2.0.0";
 export const SELECTED_RESULT_EXPORT_MEMORY_BUDGET_BYTES = 128 * 1024 * 1024;
 export const SELECTED_RESULT_EXPORT_CHUNK_CHARACTERS = 256 * 1024;
 
@@ -349,7 +349,7 @@ function buildVtuParts(context: ExportContext): BlobPart[] {
       component: field.component ?? "scalar",
       units: field.units,
       ...(field.surfaceMeshRef ? { support: "solver_surface_nodes", surface_mesh_ref: field.surfaceMeshRef } : {}),
-      ...(field.vectors ? { vector_components: ["x", "y", "z"] } : {}),
+      ...(field.vectors ? { vector_components: ["x", "y", "z"], vector_units: vtuVectorUnits(context, field) } : {}),
       ...(field.tensorValues ? { tensor_components: ["xx", "yy", "zz", "xy", "yz", "xz"] } : {})
     }))
   });
@@ -376,16 +376,32 @@ function buildVtuParts(context: ExportContext): BlobPart[] {
   return writer.finish();
 }
 
+const METERS_PER_UNIT: Partial<Record<string, number>> = { m: 1, mm: 1e-3 };
+
+/** Tools that move the points by a displacement take both in one unit, so its vectors are written in that of the points. */
+function vtuVectorUnits(context: ExportContext, field: ResultField): string {
+  return field.type === "displacement" && METERS_PER_UNIT[field.units] ? context.lengthUnits : field.units;
+}
+
 function writeVtuField(writer: ChunkedTextWriter, context: ExportContext, field: ResultField, target: "point" | "cell"): void {
   const tupleCount = target === "point" ? context.nodeCount : context.cells.length;
   const scalarValues = expandedFieldValues(context, field, 1, tupleCount, (index) => field.values[index]);
-  writeNumericDataArray(writer, "Float64", field.id, 1, scalarValues, 8);
+  writeNumericDataArray(writer, "Float64", vtuArrayName(field.id, field.units), 1, scalarValues, 8);
   if (field.vectors) {
-    writeNumericDataArray(writer, "Float64", `${field.id}.vector`, 3, expandedFieldValues(context, field, 3, tupleCount, (index, component) => field.vectors?.[index]?.[component]), 8);
+    const units = vtuVectorUnits(context, field);
+    const scale = units === field.units ? 1 : METERS_PER_UNIT[field.units]! / METERS_PER_UNIT[units]!;
+    writeNumericDataArray(writer, "Float64", vtuArrayName(`${field.id}.vector`, units), 3, expandedFieldValues(context, field, 3, tupleCount, (index, component) => {
+      const value = field.vectors?.[index]?.[component];
+      return value === undefined ? undefined : value * scale;
+    }), 8);
   }
   if (field.tensorValues) {
-    writeNumericDataArray(writer, "Float64", `${field.id}.tensor`, 6, expandedFieldValues(context, field, 6, tupleCount, (index, component) => field.tensorValues?.[index * 6 + component]), 8);
+    writeNumericDataArray(writer, "Float64", vtuArrayName(`${field.id}.tensor`, field.units), 6, expandedFieldValues(context, field, 6, tupleCount, (index, component) => field.tensorValues?.[index * 6 + component]), 8);
   }
+}
+
+function vtuArrayName(name: string, units: string): string {
+  return units ? `${name} [${units}]` : name;
 }
 
 function expandedFieldValues(

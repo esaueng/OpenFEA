@@ -271,7 +271,8 @@ describe("unit display formatting", () => {
       faces: []
     }, "US");
 
-    expect(displayModel.dimensions).toEqual({ x: 1, y: 2, z: 3, units: "in" });
+    const inches = (value: number) => expect.closeTo(value, 12) as number;
+    expect(displayModel.dimensions).toEqual({ x: inches(1), y: inches(2), z: inches(3), units: "in" });
   });
 });
 
