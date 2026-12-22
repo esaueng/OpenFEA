@@ -299,15 +299,26 @@ class NonlinearProblem {
       free.forEach((dof, index) => { direction[dof] = solved.solution[index]; });
       const length = this.lineSearch(direction, dot(internal, direction) - dot(forces, direction), dot(csrMatVec(stiffness, direction), direction));
       if (length === undefined) {
-        return {
-          code: "unconstrained",
-          message: "A part can move away without limit: contact does not hold it in the direction of the load. Add a support, or friction if the parts really stick."
-        };
+        return UNCONSTRAINED;
       }
       for (let dof = 0; dof < direction.length; dof += 1) this.displacement[dof] += length * direction[dof];
       this.iterations += 1;
     }
-    return { code: "not-converged", message: "The solution did not converge. Check for parts that only touch at an edge, and refine the mesh at the contact." };
+    // A part that slips or tips away for good never balances either.
+    if (this.leavesPartFree()) return UNCONSTRAINED;
+    return {
+      code: "not-converged",
+      message: this.contact
+        ? "The solution did not converge. Check that something holds every part where a contact opens or slides, that parts do not only touch at an edge, and refine the mesh at the contact."
+        : "The solution did not converge. Check that the supports hold the part, and that the load is not far beyond what it can carry."
+    };
+  }
+
+  /** Whether nothing but the numerical spring holds some part in the present state. */
+  private leavesPartFree(): boolean {
+    if (!this.proximal || !this.factor) return false;
+    const matrix = this.assembly.matrix(this.displacement, { touching: false, proximal: 0, softening: undefined });
+    return this.factor.factorize(matrix.values).perturbedPivots > 0;
   }
 
   /** Forces of contact and of the stress that yielding relieves. */
@@ -437,6 +448,11 @@ function largestLength(vectors: Float64Array): number {
 function tooLarge(): { ok: false; error: CpuSolverError } {
   return failure("factor-exceeds-memory", "This analysis needs the direct solver, and the model is too large for it. Use a coarser mesh.");
 }
+
+const UNCONSTRAINED: CpuSolverError = {
+  code: "unconstrained",
+  message: "A part can move away without limit: contact does not hold it in the direction of the load. Add a support, or friction if the parts really stick."
+};
 
 function failure(code: string, message: string): { ok: false; error: CpuSolverError } {
   return { ok: false, error: { code, message } };

@@ -67,10 +67,9 @@ export function createLocalRunStore(limit = 4): {
   };
 }
 
-export function emitLocalRunEvent(
-  record: LocalRunRecord,
-  event: { type: RunEvent["type"]; progress?: number; message: string; estimatedRemainingMs?: number }
-): void {
+type LocalRunEvent = Pick<RunEvent, "type" | "progress" | "message" | "code" | "estimatedRemainingMs">;
+
+export function emitLocalRunEvent(record: LocalRunRecord, event: LocalRunEvent): void {
   const progress = typeof event.progress === "number"
     ? Math.max(record.lastProgress, Math.min(100, Math.max(0, Math.round(event.progress))))
     : record.lastProgress;
@@ -80,6 +79,7 @@ export function emitLocalRunEvent(
     type: event.type,
     progress,
     message: event.message,
+    ...(event.code ? { code: event.code } : {}),
     elapsedMs: Math.max(0, Date.now() - record.startedAtMs),
     ...(event.estimatedRemainingMs !== undefined ? { estimatedRemainingMs: Math.max(0, Math.round(event.estimatedRemainingMs)) } : {}),
     timestamp: new Date().toISOString()
@@ -95,7 +95,7 @@ export function emitLocalRunEvent(
 export function finishLocalRun(
   record: LocalRunRecord,
   status: Exclude<LocalRunStatus, "running">,
-  event: { type: RunEvent["type"]; progress?: number; message: string; estimatedRemainingMs?: number }
+  event: LocalRunEvent
 ): void {
   if (record.status !== "running") return;
   record.status = status;

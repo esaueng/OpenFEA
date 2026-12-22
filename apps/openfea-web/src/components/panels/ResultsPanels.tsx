@@ -40,7 +40,9 @@ export function ResultsPanel(props: RightPanelProps) {
   if (!props.resultSummary) {
     return (
       <Panel title="Results" step="results" helper="View stress and displacement directly on the 3D model." study={props.study}>
-        <Callout>Run a simulation to see results.</Callout>
+        {props.runError
+          ? <p className="panel-warning" role="alert"><AlertTriangle size={16} aria-hidden="true" />The last run failed. {props.runError}</p>
+          : <Callout>Run a simulation to see results.</Callout>}
       </Panel>
     );
   }

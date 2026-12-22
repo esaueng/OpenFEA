@@ -2020,6 +2020,12 @@ describe("RightPanel payload mass controls", () => {
     expect(markup).not.toContain('<button class="outline-action wide" disabled="">');
   });
 
+  test("says why the last run left no results", () => {
+    const html = renderPanel("results", { resultSummary: null, runError: "Part of the model is free to move." });
+    expect(html).toContain("The last run failed. Part of the model is free to move.");
+    expect(html).not.toContain("Run a simulation to see results.");
+  });
+
   test("shows an empty results state instead of fabricated numbers when no run has completed", () => {
     const html = renderPanel("results", { resultSummary: null });
 

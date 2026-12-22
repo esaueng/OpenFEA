@@ -1,5 +1,6 @@
+import type { RunEvent } from "@openfea/schema";
 import { describe, expect, test } from "vitest";
-import { createLocalRunStore, emitLocalRunEvent, finishLocalRun, LOCAL_RUN_EVENT_BUFFER_LIMIT } from "./localRunStore";
+import { createLocalRunStore, emitLocalRunEvent, finishLocalRun, LOCAL_RUN_EVENT_BUFFER_LIMIT, subscribeToLocalRunRecord } from "./localRunStore";
 
 describe("localRunStore", () => {
   test("creates records with capped bookkeeping and single-flight lookup", () => {
@@ -23,6 +24,13 @@ describe("localRunStore", () => {
     const terminals = record.events.filter((event) => event.type === "complete" || event.type === "error" || event.type === "cancelled");
     expect(terminals).toHaveLength(1);
     expect(record.status).toBe("complete");
+  });
+
+  test("tells a subscriber why the run failed, in the solver's own code", async () => {
+    const record = createLocalRunStore().createRecord("run-1");
+    finishLocalRun(record, "failed", { type: "error", message: "The matrix is singular.", code: "singular-system" });
+    const event = await new Promise<RunEvent>((resolve) => { subscribeToLocalRunRecord(record, resolve); });
+    expect(event).toMatchObject({ type: "error", message: "The matrix is singular.", code: "singular-system" });
   });
 
   test("bounds the replay buffer while keeping the initial event", () => {

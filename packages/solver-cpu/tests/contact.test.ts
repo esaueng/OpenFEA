@@ -69,6 +69,18 @@ describe("contact that can separate", () => {
     expect(solve(push(stack(), [1_000, 0, 0]))).toMatchObject({ ok: false, error: { code: "unconstrained" } });
   });
 
+  test("reports a part that slides off slowly, whatever the size of the load", () => {
+    for (const force of [1, 1_000]) {
+      const model = push(stack({ order: "Tet10", topLength: 60 }), [0, 0, -force]);
+      expect(solve(model)).toMatchObject({ ok: false, error: { code: "unconstrained" } });
+    }
+  });
+
+  test("never blames only the mesh when friction cannot stop a part from tipping over", () => {
+    const failed = solve(push(stack({ order: "Tet10", topLength: 60, contact: { frictionCoefficient: 0.3 } }), [0, 0, -1]));
+    expect(failed.ok ? "solved" : failed.error.message).toMatch(/holds? (every part|it)/);
+  });
+
   test("matches Hertz pressure under a crowned punch", () => {
     // Plane strain, half of the width by symmetry at y = 0.
     const [radius, force, poissonRatio] = [100, 400, 0.3];

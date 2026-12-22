@@ -11,6 +11,11 @@ test("a part that is free to move is sent to its supports, or to the contacts th
   expect(describeRunFailure(study(newConnection("contact", "a", "b")), "singular", "singular-system")).toMatchObject({ step: "connections", message: expect.stringContaining("tie them") });
 });
 
+test("a solve that did not settle is sent to its contacts, or to the supports when it has none", () => {
+  expect(describeRunFailure(study(newConnection("contact", "a", "b")), "No.", "not-converged")).toEqual({ step: "connections", message: "No." });
+  expect(describeRunFailure(study(), "No.", "not-converged")).toEqual({ step: "supports", message: "No." });
+});
+
 test("other failures keep the solver's words, with the section to go to when there is one", () => {
   expect(describeRunFailure(study(), "Too large.", "factor-exceeds-memory")).toEqual({ step: "mesh", message: "Too large." });
   expect(describeRunFailure(study(), "Unknown.", undefined)).toEqual({ message: "Unknown." });
