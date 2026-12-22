@@ -6,11 +6,11 @@
 }
 
 /* Where two boxes share a row, a converted value beside the text would cover it. */
-:is(.result-scale-range-inputs, .parametric-part-fields) .input-with-unit:has(.quantity-converted) {
+:is(.legend-end-field, .parametric-part-fields) .input-with-unit:has(.quantity-converted) {
   grid-template-columns: minmax(0, 1fr);
 }
 
-:is(.result-scale-range-inputs, .parametric-part-fields) .input-with-unit > .quantity-converted {
+:is(.legend-end-field, .parametric-part-fields) .input-with-unit > .quantity-converted {
   white-space: normal;
 }
 

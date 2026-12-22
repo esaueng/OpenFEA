@@ -10,12 +10,14 @@ import type { ResultProbeAnchor, ResultProbePin } from "../../resultSelection";
 import type { SnapResult } from "../../snapping/types";
 import type { UnitSystem } from "../../unitDisplay";
 import type { PayloadObjectSelection, PrintLayerOrientation, ProjectionMode, ResultMode, ResultPlaybackFrameController, SectionPlaneState, StressComponent, ThemeMode, ViewerLoadMarker, ViewerSupportMarker, ViewMode } from "../../workspaceViewTypes";
+import type { ResultColorScaleControl } from "../../state/colorScale";
 import type { StepId } from "../../state/steps";
+import type { LegendScaleActions } from "./legend/LegendScaleControls";
 import type { SafetyFactorLegendBasis } from "./legend/legendMath";
 import type { ResultVolumeField } from "./results/volumeSection";
 import type { PickIntent } from "./selection";
 
-export interface CadViewerProps {
+export interface CadViewerProps extends Partial<LegendScaleActions> {
   displayModel: DisplayModel;
   importingModelFilename?: string;
   activeStep: StepId;
@@ -66,6 +68,8 @@ export interface CadViewerProps {
   resultPeaks?: Partial<Record<ResultMode, string>>;
   /** What the safety factor divides by (plan 036 R3.4); the legend names it. Yield when absent. */
   safetyFactorBasis?: SafetyFactorLegendBasis;
+  /** What the scale of the shown result can end at, and what it ends at now. */
+  colorScaleControl?: ResultColorScaleControl;
   /** Where the solver located those peaks on the result surface mesh, when it did. */
   resultPeakLocations?: Partial<Record<"stress" | "displacement", ResultPeakLocation>>;
   resultPlaybackBufferCache?: PackedPreparedPlaybackCache | null;

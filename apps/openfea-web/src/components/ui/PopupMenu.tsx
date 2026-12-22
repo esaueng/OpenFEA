@@ -1,9 +1,15 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
+import { Check } from "lucide-react";
 
 export interface PopupMenuItem {
   id: string;
   label: string;
+  /** What the label alone does not say, on a second line. */
+  detail?: string;
+  /** One of several choices, or a switch of its own; `checked` is its state. */
+  role?: "menuitemradio" | "menuitemcheckbox";
+  checked?: boolean;
   shortcut?: string;
   /** Why it cannot be chosen now. */
   unavailable?: string;
@@ -23,7 +29,7 @@ interface PopupMenuProps {
 
 const VIEWPORT_MARGIN = 8;
 
-/** A menu opened at a point. Focus goes to its first item and back to where it was when it closes. */
+/** A menu opened at a point. Focus goes to the chosen item, or else the first, and back to where it was when it closes. */
 export function PopupMenu({ label, items, at, anchor, onClose }: PopupMenuProps) {
   const menuRef = useRef<HTMLDivElement>(null);
   const [position, setPosition] = useState(at);
@@ -38,7 +44,8 @@ export function PopupMenu({ label, items, at, anchor, onClose }: PopupMenuProps)
 
   useEffect(() => {
     const previous = document.activeElement;
-    menuItems(menuRef.current)[0]?.focus();
+    const buttons = menuItems(menuRef.current);
+    (buttons.find((button) => button.matches('[role="menuitemradio"][aria-checked="true"]')) ?? buttons[0])?.focus();
     return () => {
       // An item that moved focus itself, such as Rename, keeps it.
       if (previous instanceof HTMLElement && (document.activeElement === document.body || document.activeElement === null)) previous.focus();
@@ -67,7 +74,8 @@ export function PopupMenu({ label, items, at, anchor, onClose }: PopupMenuProps)
           <button
             key={item.id}
             type="button"
-            role="menuitem"
+            role={item.role ?? "menuitem"}
+            aria-checked={item.role ? item.checked === true : undefined}
             tabIndex={-1}
             className={item.destructive ? "destructive" : undefined}
             aria-disabled={item.unavailable ? true : undefined}
@@ -78,7 +86,8 @@ export function PopupMenu({ label, items, at, anchor, onClose }: PopupMenuProps)
               item.run();
             }}
           >
-            <span>{item.label}</span>
+            {item.role ? <Check className="popup-menu-check" size={14} aria-hidden="true" /> : null}
+            <span>{item.label}{item.detail ? <small>{item.detail}</small> : null}</span>
             {item.shortcut ? <kbd>{item.shortcut}</kbd> : null}
           </button>
         ))}
@@ -89,5 +98,5 @@ export function PopupMenu({ label, items, at, anchor, onClose }: PopupMenuProps)
 }
 
 function menuItems(menu: HTMLElement | null): HTMLButtonElement[] {
-  return menu ? [...menu.querySelectorAll<HTMLButtonElement>("[role=menuitem]")] : [];
+  return menu ? [...menu.querySelectorAll<HTMLButtonElement>("[role^=menuitem]")] : [];
 }

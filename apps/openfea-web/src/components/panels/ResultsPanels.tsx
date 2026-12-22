@@ -1,40 +1,33 @@
 /* The Results panel of static, dynamic and frequency-response studies, and the choice of
    panel for the others. Each analysis has its own file in ./results. */
-import { useEffect, useState, type CSSProperties } from "react";
+import { useState, type CSSProperties } from "react";
 import { AlertTriangle, ChevronLeft, ChevronRight, FileDown, Pause, Play, X } from "lucide-react";
 
 import { estimateAllowableLoadForSafetyFactor, isBucklingResultSummary, isModalResultSummary, isThermalResultSummary } from "@openfea/schema";
 import type { ResultField, StructuralResultSummary, Study } from "@openfea/schema";
-import { RESULT_FIELDS, type NumberLimits } from "@openfea/study-core";
+import type { NumberLimits } from "@openfea/study-core";
 
-import { type ResultMode } from "../../workspaceViewTypes";
-import { availableStressComponents } from "../../resultSelection";
 import { formatDisplayNumber, formatMeshSourceLabel, formatResultMetric, formatResultNumber, hasResultUnit, legacyResultWarningForProvenance, solverMethodForResult, solverRunnerLabelForResult } from "../../unitDisplay";
 import { assessStructuralResult, reactionIsAppliedLoad, scaledLoads } from "../../resultAssessment";
-import { dynamicPlaybackFrames, resultModesForSummary } from "../../resultFields";
+import { dynamicPlaybackFrames } from "../../resultFields";
 import { structuralHeadlineLabels } from "../../resultHeadlineLabels";
 import { assessResultQuality, conditionalAssessment } from "../../resultQuality";
-import { resultScaleCssGradient, validManualResultRange, type ResultColorScaleSetting } from "../../resultColorScale";
 import { INVALID_REACTION_WARNING, PREVIEW_GEOMETRY_WARNING, canShowReverseLoadCapacity, hasInvalidReactionForce, hasUnavailableReactionDiagnostic, shouldBlockPreviewResultsForDisplayModel, solverMethodLabel } from "../../resultProvenance";
 import {
   frameIndexForRoundedPlaybackOrdinal,
   playbackOrdinalForSolverFramePosition
 } from "../../resultPlaybackTimeline";
-import { typedNumber } from "../../state/typedNumber";
 import { YIELD_SAFETY_FACTOR_BASIS, safetyFactorLimitPhrase, type ResolvedSafetyFactorBasis } from "../../safetyFactorBasis";
 
 import type { RightPanelProps } from "./RightPanelProps";
-import { stressComponentLabel } from "./RightPanelProps";
 import { Callout, Collapsible, Headline, Info, Panel, SectionTitle, formatLoadCapacity, formatProbeReading, interpolatedFrameTimeSeconds, peakDisplacementFrame } from "./PanelChrome";
-import { NumberInput } from "./NumberInput";
 import { ResultQualityCard } from "./ResultQualityCard";
 import { SafetyFactorBasisControl } from "./SafetyFactorBasisControl";
 import { FrequencyResponseChart } from "./results/FrequencyResponseChart";
 import { BucklingResultsPanelContent, ModalResultsPanelContent } from "./results/ModeShapeResultsPanels";
-import { DeformedShapeControls, ElementEdgesToggle } from "./results/ModelDisplayControls";
 import { NonlinearResultDetails } from "./results/NonlinearResultDetails";
 import { ResultExportMenu, resultExportMenuItems } from "./results/ResultExportMenu";
-import { AssessmentCard, PartialConvergenceWarnings, REPORT_CAPTURE_BUSY_TITLE, ResultActionsSlot, ResultAnswer, ResultTierBadge, rangeProgressPercent, resultSourceLabelForPanel } from "./results/ResultPanelParts";
+import { AssessmentCard, PartialConvergenceWarnings, ResultActionsSlot, ResultAnswer, ResultTierBadge, rangeProgressPercent, resultSourceLabelForPanel } from "./results/ResultPanelParts";
 import { RunHistory } from "./results/RunHistory";
 import { ThermalResultsPanelContent } from "./results/ThermalResultsPanel";
 import { SettingNumberField } from "./solver/SettingNumberField";
@@ -69,18 +62,9 @@ export function ResultsPanelContent({
   displayModel,
   safetyFactorBasis: safetyFactorBasisProp,
   onSafetyFactorBasisChange,
-  resultControlsBusy = false,
   resultsOutdated = false,
-  resultMode,
-  stressComponent = "von_mises",
-  showDeformed,
-  deformationScaleMode,
-  automaticDeformationFactor,
-  showElementEdges,
   resultSummary,
   resultFields = [],
-  resultColorScale,
-  resultColorScaleControl,
   resultVariants = [],
   activeResultVariantId = resultVariants[0]?.id ?? "",
   resultProbes = [],
@@ -97,15 +81,8 @@ export function ResultsPanelContent({
   onResultPlaybackToggle,
   onResultPlaybackFpsChange,
   onResultPlaybackReverseLoopChange,
-  onResultModeChange,
-  onStressComponentChange,
-  onResultColorScaleSettingChange,
-  onResultVariantChange,
   onRemoveResultProbe,
   onClearResultProbes,
-  onToggleDeformed,
-  onDeformationScaleModeChange,
-  onShowElementEdgesChange,
   onGenerateReport,
   onExportResultPng,
   onExportResultHtml,
@@ -124,8 +101,6 @@ export function ResultsPanelContent({
   dataExportError
 }: RightPanelProps & { resultSummary: StructuralResultSummary }) {
   const [targetSafetyFactor, setTargetSafetyFactor] = useState(1.5);
-  const [draftScaleMin, setDraftScaleMin] = useState(() => String(resultColorScaleControl?.displayMin ?? 0));
-  const [draftScaleMax, setDraftScaleMax] = useState(() => String(resultColorScaleControl?.displayMax ?? 1));
   // Callers re-base the summary and fields to the study's basis before they get here;
   // without one (older embeddings, tests) the solver's yield basis is what they hold.
   const safetyFactorBasis: ResolvedSafetyFactorBasis = safetyFactorBasisProp ?? YIELD_SAFETY_FACTOR_BASIS;
@@ -156,54 +131,11 @@ export function ResultsPanelContent({
   const peakMarkerLabel = peakDisplacement ? `Peak displacement at ${peakDisplacement.timeSeconds.toFixed(4)} s` : "";
   const resultProvenance = resultSummary.provenance;
   const legacyResultWarning = legacyResultWarningForProvenance(resultProvenance);
-  const stressComponents = availableStressComponents(resultFields);
-  const resultModes = resultModesForSummary(resultSummary);
-
-  useEffect(() => {
-    setDraftScaleMin(String(resultColorScaleControl?.displayMin ?? 0));
-    setDraftScaleMax(String(resultColorScaleControl?.displayMax ?? 1));
-  }, [resultColorScaleControl?.displayMax, resultColorScaleControl?.displayMin, resultColorScaleControl?.units]);
-
-  const typedScaleMin = typedNumber(draftScaleMin, resultColorScaleControl?.units, project.unitSystem);
-  const typedScaleMax = typedNumber(draftScaleMax, resultColorScaleControl?.units, project.unitSystem);
-  const parsedScaleMin = typedScaleMin.ok ? typedScaleMin.value : Number.NaN;
-  const parsedScaleMax = typedScaleMax.ok ? typedScaleMax.value : Number.NaN;
-  const unreadBound = [typedScaleMin, typedScaleMax].flatMap((typed) => (typed.ok || typed.empty ? [] : [typed.error]))[0];
-  const manualScaleValid = validManualResultRange(parsedScaleMin, parsedScaleMax);
-
-  function updateColorScaleSetting(patch: Partial<ResultColorScaleSetting>) {
-    if (!resultColorScaleControl || !onResultColorScaleSettingChange) return;
-    onResultColorScaleSettingChange({ ...resultColorScaleControl.setting, ...patch });
-  }
-
-  function enableManualScale() {
-    if (!resultColorScaleControl) return;
-    const min = manualScaleValid ? parsedScaleMin : resultColorScaleControl.automaticMin;
-    const max = manualScaleValid ? parsedScaleMax : resultColorScaleControl.automaticMax;
-    setDraftScaleMin(String(min));
-    setDraftScaleMax(String(max));
-    updateColorScaleSetting({ rangeMode: "manual", manualMin: min, manualMax: max });
-  }
-
-  function commitManualScale() {
-    if (!manualScaleValid) return;
-    updateColorScaleSetting({ rangeMode: "manual", manualMin: parsedScaleMin, manualMax: parsedScaleMax });
-  }
 
   const exportMenuItems = resultExportMenuItems({ onExportResultPng, onExportResultHtml, onExportResultData, onSaveProject, pngExportBusy, htmlExportBusy, dataExportBusy, reportDisabled }, "state");
 
   return (
     <Panel title="Results" helper="View stress and displacement directly on the 3D model.">
-      {resultVariants.length > 1 && (
-        <label className="field result-variant-selector">
-          <span>Load case</span>
-          <select value={activeResultVariantId} onChange={(event) => void onResultVariantChange?.(event.currentTarget.value)}>
-            {resultVariants.map((variant) => (
-              <option key={variant.id} value={variant.id}>{variant.name}{variant.kind === "envelope" && !/envelope/i.test(variant.name) ? " · envelope" : ""}</option>
-            ))}
-          </select>
-        </label>
-      )}
       <PartialConvergenceWarnings summary={resultSummary} />
       <ResultAnswer outdated={resultsOutdated}>
       {/* The verdict below reads the same for every tier; the chip says which tier it is. */}
@@ -232,15 +164,6 @@ export function ResultsPanelContent({
           <p className="panel-copy">{`The model shows the amplitudes at ${formatResultMetric(resultSummary.frequencyResponse.peakFrequencyHz, "Hz")}, where the part moves most. Stress from steady loads, and fatigue, are not included.`}</p>
         </>
       )}
-      <SectionTitle helpId="resultMode">Show on model</SectionTitle>
-      <div className="segmented result-mode" role="group" aria-label="Result mode" aria-busy={resultControlsBusy || undefined} title={resultControlsBusy ? REPORT_CAPTURE_BUSY_TITLE : undefined}>
-        {resultModes.map((mode) => (
-          <button key={mode} type="button" className={resultMode === mode ? "active" : ""} aria-pressed={resultMode === mode} disabled={resultControlsBusy} onClick={() => onResultModeChange(mode)}>{RESULT_FIELDS[mode].label}</button>
-        ))}
-      </div>
-      <p className="panel-copy">{resultModeExplanation(resultMode, safetyFactorBasis)}</p>
-      <DeformedShapeControls showDeformed={showDeformed} disabled={blockPreviewResults} deformationScaleMode={deformationScaleMode} automaticDeformationFactor={automaticDeformationFactor} onToggleDeformed={onToggleDeformed} onDeformationScaleModeChange={onDeformationScaleModeChange} />
-      <ElementEdgesToggle showElementEdges={showElementEdges} onShowElementEdgesChange={onShowElementEdgesChange} />
       {hasPlayback && (
         <div className="dynamic-playback">
           <SectionTitle helpId="resultFrame">Frame</SectionTitle>
@@ -330,63 +253,6 @@ export function ResultsPanelContent({
           )}
         </section>
       )}
-      <Collapsible title="Display options" subtitle={resultMode === "stress" ? "Stress measure, color scale" : "Color scale"}>
-      {resultMode === "stress" && stressComponents.length > 0 && (
-        <div className="field">
-          <SectionTitle helpId="stressMeasure">Stress measure</SectionTitle>
-          <div className="segmented stress-measure" role="group" aria-label="Stress measure" aria-busy={resultControlsBusy || undefined}>
-            {stressComponents.map((component) => (
-              <button
-                key={component}
-                className={stressComponent === component ? "active" : ""}
-                type="button"
-                aria-pressed={stressComponent === component}
-                disabled={resultControlsBusy}
-                onClick={() => onStressComponentChange?.(component)}
-              >{stressComponentLabel(component)}</button>
-            ))}
-          </div>
-        </div>
-      )}
-      {resultMode === "stress" && (
-        <p className="panel-copy">Max stress reports the solver&apos;s peak von Mises stress. Surface averaging or smoothing can lower the legend maximum; changing the stress measure or color range does not change Max stress.</p>
-      )}
-      {resultColorScaleControl && (
-        <section className="result-scale-controls" aria-label="Result color scale">
-          <div className="result-probe-list-header">
-            <SectionTitle helpId="colorScale">Color scale</SectionTitle>
-            <button className="text-button" type="button" onClick={() => {
-              setDraftScaleMin(String(resultColorScaleControl.automaticMin));
-              setDraftScaleMax(String(resultColorScaleControl.automaticMax));
-              updateColorScaleSetting({ rangeMode: "auto", manualMin: undefined, manualMax: undefined });
-            }}>Reset</button>
-          </div>
-          <div className="segmented" role="group" aria-label="Color range mode">
-            <button className={resultColorScaleControl.setting.rangeMode === "auto" ? "active" : ""} type="button" aria-pressed={resultColorScaleControl.setting.rangeMode === "auto"} onClick={() => updateColorScaleSetting({ rangeMode: "auto" })}>Auto</button>
-            <button className={resultColorScaleControl.setting.rangeMode === "manual" ? "active" : ""} type="button" aria-pressed={resultColorScaleControl.setting.rangeMode === "manual"} onClick={enableManualScale}>Manual</button>
-          </div>
-          {resultColorScaleControl.setting.rangeMode === "manual" && (
-            <div className="result-scale-range-inputs">
-              <label className="field">
-                <span>Minimum</span>
-                <NumberInput aria-label="Color scale minimum" text={draftScaleMin} onText={setDraftScaleMin} unit={resultColorScaleControl.units} unitSystem={project.unitSystem} step={1} onBlur={commitManualScale} />
-              </label>
-              <label className="field">
-                <span>Maximum</span>
-                <NumberInput aria-label="Color scale maximum" text={draftScaleMax} onText={setDraftScaleMax} unit={resultColorScaleControl.units} unitSystem={project.unitSystem} step={1} onBlur={commitManualScale} />
-              </label>
-              {!manualScaleValid && <p className="panel-warning" role="alert">{unreadBound ?? "Minimum and maximum must be finite, distinct values with minimum below maximum."}</p>}
-            </div>
-          )}
-          <div className="segmented" role="group" aria-label="Color scale bands">
-            <button className={resultColorScaleControl.setting.bands === "continuous" ? "active" : ""} type="button" aria-pressed={resultColorScaleControl.setting.bands === "continuous"} onClick={() => updateColorScaleSetting({ bands: "continuous" })}>Continuous</button>
-            <button className={resultColorScaleControl.setting.bands === "bands8" ? "active" : ""} type="button" aria-pressed={resultColorScaleControl.setting.bands === "bands8"} onClick={() => updateColorScaleSetting({ bands: "bands8" })}>8 bands</button>
-          </div>
-          <small>{`Automatic run range: ${formatDisplayNumber(resultColorScaleControl.automaticMin)}–${formatDisplayNumber(resultColorScaleControl.automaticMax)}${resultColorScaleControl.units ? ` ${resultColorScaleControl.units}` : ""}`}</small>
-        </section>
-      )}
-      <div className="legend"><small>Low</small><span style={resultColorScale ? { background: resultScaleCssGradient(resultColorScale) } : undefined} /><small>High</small></div>
-      </Collapsible>
       {resultSummary.nonlinear && <NonlinearResultDetails nonlinear={resultSummary.nonlinear} unitSystem={project.unitSystem} surfaceName={(surface) => contactSurfaceName(study, surface)} />}
       <RunHistory key={study.id} project={project} study={study} />
       {(safetyFactorBasisProp || canEstimateLoad) && (
@@ -478,20 +344,3 @@ export function playbackPeakMarkerPercent(frames: Array<{ frameIndex: number; ti
   return 0;
 }
 
-const FIELD_PHRASES: Partial<Record<ResultMode, string>> = {
-  displacement: "displacement magnitude",
-  velocity: "velocity magnitude",
-  acceleration: "acceleration magnitude",
-  mode_shape: "normalized mode-shape amplitude"
-};
-
-export function resultModeExplanation(resultMode: ResultMode, basis?: Pick<ResolvedSafetyFactorBasis, "strength" | "shortLabel">): string {
-  // Safety factor uses fixed absolute bands (SAFETY_FACTOR_BANDS), not a low-to-high ramp.
-  if (resultMode === "safety_factor") {
-    if (!basis || basis.strength === "yield") return "Red areas yield (safety factor below 1). Orange and yellow areas have a thin margin (1 to 2). Blue areas are safe (2 or more).";
-    const exceeded = basis.strength === "ultimate" ? "exceed the ultimate strength" : "exceed the allowable stress";
-    return `Safety factor basis: ${basis.shortLabel}. Red areas ${exceeded} (safety factor below 1). Orange and yellow areas have a thin margin (1 to 2). Blue areas are safe (2 or more).`;
-  }
-  const field = FIELD_PHRASES[resultMode] ?? RESULT_FIELDS[resultMode].label.toLowerCase();
-  return `Red areas have higher ${field}. Blue areas have lower ${field}.`;
-}

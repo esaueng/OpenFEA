@@ -74,10 +74,7 @@ function renderPanel(activeStep: StepId, overrides: Partial<Parameters<typeof Ri
       study={study}
       selectedFace={null}
       viewMode="model"
-      resultMode="stress"
-      showDeformed={false}
       showDimensions={false}
-      stressExaggeration={1}
       resultSummary={resultSummary}
       runProgress={0}
       runTiming={null}
@@ -96,10 +93,7 @@ function renderPanel(activeStep: StepId, overrides: Partial<Parameters<typeof Ri
       onSampleModelChange={vi.fn()}
       onSampleAnalysisTypeChange={vi.fn()}
       onViewModeChange={vi.fn()}
-      onResultModeChange={vi.fn()}
-      onToggleDeformed={vi.fn()}
       onToggleDimensions={vi.fn()}
-      onStressExaggerationChange={vi.fn()}
       onAssignMaterial={vi.fn()}
       onAddSupport={vi.fn()}
       onUpdateSupport={vi.fn()}

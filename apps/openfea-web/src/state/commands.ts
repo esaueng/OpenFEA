@@ -1,7 +1,7 @@
 import { STUDY_ANALYSIS_TYPES, type Study } from "@openfea/schema";
-import { LOAD_DEFINITIONS, RESULT_FIELDS, STUDY_TYPES } from "@openfea/study-core";
-import { resultModesForSummary } from "../resultFields";
+import { LOAD_DEFINITIONS, STUDY_TYPES } from "@openfea/study-core";
 import type { EntryKind, OutlineRow } from "./outline";
+import { REPORT_CAPTURE_BUSY_TITLE, type ResultCase } from "./resultView";
 import type { StepId } from "./steps";
 import { isSolverRunning, NEW_LOAD, studyOf, type WorkspaceState } from "./workspaceState";
 import type { Workspace } from "./workspace";
@@ -46,6 +46,7 @@ export function workspaceCommands(workspace: Workspace, state: WorkspaceState): 
     ...(study ? studyCommands(workspace, state, study) : []),
     ...(study ? navigationCommands(workspace, state) : []),
     ...(study ? additionCommands(workspace, study) : []),
+    ...resultViewCommands(workspace, state),
     ...resultCommands(workspace, state),
     ...viewCommands(workspace, state),
     ...projectCommands(workspace, state)
@@ -168,20 +169,44 @@ function additionCommands({ selection, viewer }: Workspace, study: Study): Works
   ];
 }
 
-function resultCommands({ exports, playback, select, selection, viewer }: Workspace, state: WorkspaceState): WorkspaceCommand[] {
-  const data = select.resultData(state);
-  if (!data) return [];
+/** What the bar over the part does. Their keys act while a result is on the part. */
+export function resultViewCommands({ runs, select, selection, viewer }: Pick<Workspace, "runs" | "select" | "selection" | "viewer">, state: WorkspaceState): WorkspaceCommand[] {
+  if (!select.resultFields(state).length) return [];
+  const { stressComponent, showDeformed, showElementEdges, viewMode } = state.viewer;
+  const unavailable = state.exports.capturing ? REPORT_CAPTURE_BUSY_TITLE : undefined;
+  const command = ({ run, ...rest }: Omit<WorkspaceCommand, "group">): WorkspaceCommand => ({ group: "Results", unavailable, ...rest, run: () => { if (selection.goToStep("results")) run(); } });
+  const quantities = select.quantities(state);
+  const stresses = quantities.filter(({ resultMode }) => resultMode === "stress");
+  const stress = stresses.find((quantity) => quantity.stressComponent === stressComponent) ?? stresses[0];
+  const cases = select.cases(state);
+  const active = cases.findIndex(({ id }) => id === select.resultData(state)?.activeVariantId);
+  const caseBeside = (id: string, label: string, shortcut: string, target: ResultCase | undefined, end: string) =>
+    command({ id, label, shortcut, keywords: "combination envelope", unavailable: unavailable ?? (target ? undefined : end), run: () => { if (target) void runs.showVariant(target.id); } });
+  const { control } = select.colorScale(state);
+  const toLimit = Boolean(control?.limitLabel) && control?.range !== "limit";
+  const scaleSettled = !toLimit && control?.range === "result" ? "The colors already span this result" : undefined;
+  const hidden = viewMode !== "results";
+  return [
+    ...quantities.map((quantity) => {
+      const { id, label, resultMode } = quantity;
+      return command({ id: `show:${id}`, label: `Show ${label.charAt(0).toLowerCase()}${label.slice(1)}`, keywords: "plot contour field", shortcut: quantity === stress ? "1" : resultMode === "displacement" ? "2" : undefined, run: () => viewer.showQuantity(quantity) });
+    }),
+    ...(cases.length ? [
+      caseBeside("previous-case", "Previous load case", ",", cases[active - 1], "This is the first load case"),
+      caseBeside("next-case", "Next load case", ".", cases[active + 1], "This is the last load case")
+    ] : []),
+    ...(select.bentShape(state) === "available" ? [command({ id: "deformed", label: showDeformed ? "Hide the bent shape" : "Show the bent shape", keywords: "deformed deformation displacement", shortcut: "B", run: viewer.toggleDeformed })] : []),
+    command({ id: "result-mesh", label: showElementEdges ? "Hide the mesh on the result" : "Show the mesh on the result", keywords: "element edges wireframe", shortcut: "E", run: () => viewer.setViewer({ showElementEdges: !showElementEdges }) }),
+    command({ id: "scale-end", label: toLimit ? "Color up to the limit of the material" : "Color the range of this result", keywords: "scale legend strength yield", shortcut: "R", unavailable: unavailable ?? scaleSettled, run: () => viewer.setScaleEnd(toLimit ? "limit" : "result") }),
+    command({ id: "hide-result", label: hidden ? "Show the result" : "Hide the result", keywords: "plain part", run: () => viewer.setViewer({ viewMode: hidden ? "results" : "model" }) })
+  ];
+}
+
+function resultCommands({ exports, playback, select, selection }: Workspace, state: WorkspaceState): WorkspaceCommand[] {
+  if (!select.resultData(state)) return [];
   const show = (act: () => void) => () => { if (selection.goToStep("results")) act(); };
   const outdated = select.resultsOutdatedBy(state) ? "The results are outdated. Run the simulation again" : undefined;
   return [
-    ...resultModesForSummary(data.summary).map((mode): WorkspaceCommand => ({
-      id: `show:${mode}`,
-      label: `Show ${RESULT_FIELDS[mode].label.toLowerCase()}`,
-      group: "Results",
-      keywords: "plot contour field",
-      run: show(() => viewer.setViewer({ resultMode: mode }))
-    })),
-    { id: "deformed", label: state.viewer.showDeformed ? "Hide deformation" : "Show deformation", group: "Results", keywords: "deformed shape displacement", run: show(viewer.toggleDeformed) },
     ...(select.frameIndexes(state).length > 1 ? [{ id: "play", label: state.playback.playing ? "Pause animation" : "Play animation", group: "Results", run: show(playback.toggle) } as const] : []),
     { id: "report", label: "Download report (PDF)", group: "Results", keywords: "export document", unavailable: outdated, run: show(() => void exports.generateReport()) },
     { id: "export-png", label: "Export picture (PNG)", group: "Results", keywords: "image screenshot", run: show(() => void exports.exportPng()) },
@@ -189,14 +214,14 @@ function resultCommands({ exports, playback, select, selection, viewer }: Worksp
   ];
 }
 
-function viewCommands({ viewer }: Workspace, state: WorkspaceState): WorkspaceCommand[] {
+function viewCommands({ select, viewer }: Workspace, state: WorkspaceState): WorkspaceCommand[] {
   const { showDimensions, projectionMode, sectionPlane, viewMode } = state.viewer;
   return [
     { id: "fit", label: "Fit the part in the view", group: "View", keywords: "home reset zoom isometric", shortcut: "H", run: viewer.fitDefaultView },
     ...(["x", "y", "z"] as const).map((axis): WorkspaceCommand => ({ id: `view:${axis}`, label: `Look along ${axis.toUpperCase()}`, group: "View", keywords: "front side top camera", run: () => viewer.viewAlong(axis) })),
     { id: "projection", label: projectionMode === "perspective" ? "Use parallel projection" : "Use perspective", group: "View", keywords: "orthographic camera", run: () => viewer.setViewer({ projectionMode: projectionMode === "perspective" ? "orthographic" : "perspective" }) },
     { id: "section", label: sectionPlane.enabled ? "Remove the section cut" : "Cut the part open", group: "View", keywords: "section plane inside clip", run: () => viewer.setViewer({ sectionPlane: { ...sectionPlane, enabled: !sectionPlane.enabled } }) },
-    { id: "mesh-view", label: viewMode === "mesh" ? "Hide the mesh" : "Show the mesh", group: "View", keywords: "elements wireframe", run: () => viewer.setViewer({ viewMode: viewMode === "mesh" ? "model" : "mesh" }) },
+    ...(select.resultOnPart(state) ? [] : [{ id: "mesh-view", label: viewMode === "mesh" ? "Hide the mesh" : "Show the mesh", group: "View", keywords: "elements wireframe", run: () => viewer.setViewer({ viewMode: viewMode === "mesh" ? "model" : "mesh" }) } as const]),
     { id: "dimensions", label: showDimensions ? "Hide dimensions" : "Show dimensions", group: "View", keywords: "size measure", run: viewer.toggleDimensions }
   ];
 }

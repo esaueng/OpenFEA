@@ -35,12 +35,7 @@ export type SettingHelpId =
   | "dynamicTimeStep"
   | "dynamicOutputInterval"
   | "dynamicLoadProfile"
-  | "resultMode"
-  | "deformedShape"
-  | "elementEdges"
   | "runHistory"
-  | "stressMeasure"
-  | "colorScale"
   | "modalModes"
   | "modalMassParticipation"
   | "modePhase"
@@ -69,16 +64,6 @@ export interface SettingHelp {
 }
 
 export const SETTING_HELP: Record<SettingHelpId, SettingHelp> = {
-  stressMeasure: {
-    title: "Stress measure",
-    body: "Chooses which single number is pulled out of the stress tensor and plotted. Von Mises rolls all six components into one never-negative value and is the standard yield check for ductile metals. σ₁ is the largest (most tensile) principal stress and σ₃ the smallest (most compressive). Use these when sign matters, as with brittle materials, bonded joints, or crack-opening checks. Max shear is (σ₁ − σ₃)/2, the Tresca half-range. Only the measures the loaded run can supply are offered: von Mises whenever the run has any stress field, and σ₁, σ₃, and max shear when the run either stored those fields directly or stored full stress tensors they can be worked out from. σ₁ and σ₃ use a diverging ramp: white sits at the zero crossing when the range spans tension and compression, so a range with no compression in it simply runs white to red.",
-    visual: "results"
-  },
-  colorScale: {
-    title: "Color scale range",
-    body: "Sets the value range that colors map to. Auto spans the smallest and largest value across every frame of the run for the current measure, so colors stay comparable while you scrub playback. That span is the \"Automatic run range\" readout below, which keeps showing even while Manual is active. Manual pins the range to values you type in the units shown; anything outside clamps to the end colors instead of dropping out, which helps when one sharp corner dominates the plot. The setting is kept per run, variant, and measure, so switching von Mises to σ₁ swaps in that measure's own range. Reset returns to Auto and clears the typed values, but leaves the banding choice alone.",
-    visual: "results"
-  },
   modalModes: {
     title: "Modes",
     body: "Lists the modes that converged, each with its natural frequency in Hz. Selecting one shows that shape in the viewer. Mode shapes are normalized: every shape is scaled so the largest nodal motion is exactly 1, so the amplitudes and colours show relative motion (where the part moves most and least) and are not physical displacements. Only the frequencies are physical quantities. Scaled residual reports how well each mode satisfies the eigenproblem; smaller is better.",
@@ -293,21 +278,6 @@ export const SETTING_HELP: Record<SettingHelpId, SettingHelp> = {
     title: "Load profile",
     body: "Controls how the applied load changes over the simulated time, such as arriving gradually, immediately, slowly, or as one pulse.",
     visual: "load"
-  },
-  resultMode: {
-    title: "Show on model",
-    body: "Switches the color plot between stress, displacement, and safety factor so you can inspect different failure and deflection views.",
-    visual: "results"
-  },
-  deformedShape: {
-    title: "Deformed shape",
-    body: "Draws the part the way it moves under load; the white outline is the original shape. Real movements are usually far too small to see, so Automatic enlarges them until the shape is easy to read. True scale draws the real movement, and Factor enlarges it by a number you type, which keeps two runs comparable. The factor in use is always written in the legend on the view. It changes the picture only, never a number in the result.",
-    visual: "results"
-  },
-  elementEdges: {
-    title: "Element edges",
-    body: "Draws the edges of the solved mesh over the colors, so you can see how many elements cover a hole, a fillet or the place where the stress peaks. A peak that sits on one or two elements needs a finer mesh there before you rely on its value.",
-    visual: "mesh"
   },
   runHistory: {
     title: "Run history",

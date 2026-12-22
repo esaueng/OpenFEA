@@ -57,6 +57,7 @@ export function workspaceUiSnapshot(state: WorkspaceState): WorkspaceUiSnapshot 
     selectedModeIndex: viewer.modeIndex,
     stressComponent: viewer.stressComponent,
     resultColorScaleSettings: viewer.colorScaleSettings,
+    scaleToLimit: viewer.scaleToLimit,
     showDeformed: viewer.showDeformed,
     showDimensions: viewer.showDimensions,
     sectionPlane: viewer.sectionPlane,
@@ -184,6 +185,7 @@ export function restoredWorkspaceState(record: ProjectRecord, bundles: Record<st
         modeIndex: ui.selectedModeIndex,
         stressComponent: ui.stressComponent,
         colorScaleSettings: ui.resultColorScaleSettings,
+        scaleToLimit: ui.scaleToLimit,
         sectionPlane: ui.sectionPlane,
         deformationScaleMode: ui.deformationScaleMode,
         showElementEdges: ui.showElementEdges

@@ -11,7 +11,7 @@ interface ViewerToolbarProps {
   sectionPlane: SectionPlaneState;
   /** Why the cut face shows no result, when it does not. */
   sectionNote?: string;
-  /** Null hides the mesh toggle (on Results the viewer owns its own view mode). */
+  /** Null hides the mesh toggle: with a result on the part the bar above it has one. */
   meshShown: boolean | null;
   onCameraView: (view: CameraView) => void;
   onProjectionModeChange?: (mode: ProjectionMode) => void;

@@ -6,8 +6,6 @@ import { resultTierChip } from "../../../resultProvenance";
 import type { ConditionalAssessment } from "../../../resultQuality";
 import { formatResultProvenanceLabel } from "../../../unitDisplay";
 
-export const REPORT_CAPTURE_BUSY_TITLE = "Preparing report figures; the view switches briefly.";
-
 export function PartialConvergenceWarnings({ summary }: { summary: ResultSummary }) {
   return summary.diagnostics?.filter((diagnostic) => diagnostic.id === "partial-convergence").map((diagnostic) => (
     <p key={diagnostic.message} className="panel-warning" role="status"><AlertTriangle size={16} />{diagnostic.message}</p>

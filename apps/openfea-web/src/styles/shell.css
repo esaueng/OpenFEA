@@ -489,6 +489,40 @@
   background: var(--color-surface-2);
 }
 
+.popup-menu button > span {
+  flex: 1;
+}
+
+.popup-menu button small {
+  display: block;
+  max-width: 280px;
+  padding-bottom: var(--sp-1);
+  color: var(--color-text-muted);
+  font-size: var(--fs-xs);
+}
+
+.popup-menu button:has(small) {
+  padding-top: var(--sp-1);
+}
+
+.popup-menu button:has(> .popup-menu-check) {
+  gap: var(--sp-2);
+}
+
+/* In line with the items that carry a check mark. */
+.popup-menu:has(.popup-menu-check) button:not(:has(> .popup-menu-check)) {
+  padding-left: calc(2 * var(--sp-2) + 14px);
+}
+
+.popup-menu button:not([aria-checked="true"]) > .popup-menu-check {
+  visibility: hidden;
+}
+
+.popup-menu-check {
+  flex: none;
+  color: var(--color-accent);
+}
+
 .popup-menu button.destructive {
   color: var(--color-error);
 }
@@ -534,13 +568,15 @@
   }
 }
 
-@media (pointer: coarse) {
-  .outline-row,
-  .outline-row.level-3,
+@media (max-width: 640px), (pointer: coarse) {
   .popup-menu button {
     min-height: var(--control-h-touch);
   }
+}
 
+@media (pointer: coarse) {
+  .outline-row,
+  .outline-row.level-3,
   .outline-button,
   .command-search {
     min-height: var(--control-h-touch);

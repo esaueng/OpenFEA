@@ -8,9 +8,8 @@ import { formatResultMetric, solverMethodForResult } from "../../../unitDisplay"
 import { Collapsible, Headline, Info, Panel, SectionTitle } from "../PanelChrome";
 import { ResultQualityCard } from "../ResultQualityCard";
 import type { RightPanelProps } from "../RightPanelProps";
-import { ElementEdgesToggle } from "./ModelDisplayControls";
 import { ResultExportMenu, resultExportMenuItems } from "./ResultExportMenu";
-import { PartialConvergenceWarnings, REPORT_CAPTURE_BUSY_TITLE, ResultActionsSlot, ResultAnswer, ResultTierBadge, resultSourceLabelForPanel } from "./ResultPanelParts";
+import { PartialConvergenceWarnings, ResultActionsSlot, ResultAnswer, ResultTierBadge, resultSourceLabelForPanel } from "./ResultPanelParts";
 import { RunHistory } from "./RunHistory";
 
 export function ThermalResultsPanelContent({
@@ -19,12 +18,7 @@ export function ThermalResultsPanelContent({
   study,
   displayModel,
   resultSummary,
-  resultMode,
-  resultControlsBusy = false,
   resultsOutdated = false,
-  showElementEdges,
-  onResultModeChange,
-  onShowElementEdgesChange,
   onGenerateReport,
   onExportResultPng,
   onExportResultHtml,
@@ -56,13 +50,6 @@ export function ThermalResultsPanelContent({
       ]} />
       <ResultQualityCard quality={quality} study={study} unitSystem={project.unitSystem} canRun={canRunSimulation} onRemedy={resultsOutdated ? undefined : onQualityRemedy} />
       </ResultAnswer>
-      {/* Answer first, then what to colour the model by (plan 035, increment 4). */}
-      <SectionTitle>Show on model</SectionTitle>
-      <div className="segmented" role="group" aria-label="Thermal result field" aria-busy={resultControlsBusy || undefined} title={resultControlsBusy ? REPORT_CAPTURE_BUSY_TITLE : undefined}>
-        <button type="button" className={resultMode === "temperature" ? "active" : ""} aria-pressed={resultMode === "temperature"} disabled={resultControlsBusy} onClick={() => onResultModeChange("temperature")}>Temperature</button>
-        <button type="button" className={resultMode === "heat_flux" ? "active" : ""} aria-pressed={resultMode === "heat_flux"} disabled={resultControlsBusy} onClick={() => onResultModeChange("heat_flux")}>Heat flux</button>
-      </div>
-      <ElementEdgesToggle showElementEdges={showElementEdges} onShowElementEdgesChange={onShowElementEdgesChange} />
       <SectionTitle>Heat balance</SectionTitle>
       <div className="summary-box">
         <Info label="Applied surface heat" value={formatResultMetric(resultSummary.appliedHeat, "W")} />

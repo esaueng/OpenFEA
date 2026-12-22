@@ -9,6 +9,7 @@ import { useWorkspace, useWorkspaceState, type Workspace } from "../../state/wor
 import { studyOf, type WorkspaceState } from "../../state/workspaceState";
 import { SolveProgressOverlay } from "../SolveProgressOverlay";
 import { WorkspaceNoticeBanner } from "../panels/PanelChrome";
+import { ResultBar } from "./ResultBar";
 
 const lazyCadViewerImport = () => import("../CadViewer").then((module) => ({ default: module.CadViewer }));
 const CadViewer = lazy(lazyCadViewerImport);
@@ -26,20 +27,23 @@ export function ViewerPane({ displayModel, study }: { displayModel: DisplayModel
   return (
     // The notice floats over the viewer's top-right corner rather than heading the
     // side panel, so showing or dismissing it never shifts the panel's controls.
-    <div className="viewer-column">
-      <WorkspaceNoticeOverlay />
-      <SolveOverlay />
-      <Suspense fallback={(
-        <section className="viewer-shell viewer-loading" aria-label="3D CAD viewer loading">
-          <div className="viewer-import-card" role="status" aria-live="polite">
-            <span className="viewer-import-spinner" aria-hidden="true" />
-            <strong>Preparing the 3D view…</strong>
-            <small>Loading the viewer. The model appears as soon as it is ready.</small>
-          </div>
-        </section>
-      )}>
-        <CadViewer {...data} {...handlers} displayModel={displayModel} meshSummary={data.meshSummary ?? study.meshSettings.summary} meshPreviewOverlay={useWorstElementsOverlay(study)} />
-      </Suspense>
+    <div className="viewer-pane">
+      <ResultBar />
+      <div className="viewer-column">
+        <WorkspaceNoticeOverlay />
+        <SolveOverlay />
+        <Suspense fallback={(
+          <section className="viewer-shell viewer-loading" aria-label="3D CAD viewer loading">
+            <div className="viewer-import-card" role="status" aria-live="polite">
+              <span className="viewer-import-spinner" aria-hidden="true" />
+              <strong>Preparing the 3D view…</strong>
+              <small>Loading the viewer. The model appears as soon as it is ready.</small>
+            </div>
+          </section>
+        )}>
+          <CadViewer {...data} {...handlers} displayModel={displayModel} meshSummary={data.meshSummary ?? study.meshSettings.summary} meshPreviewOverlay={useWorstElementsOverlay(study)} />
+        </Suspense>
+      </div>
     </div>
   );
 }
@@ -74,6 +78,7 @@ function viewerData({ select, playback: player }: Workspace) {
       sectionNote: select.sectionContours(state)?.note,
       resultFields: select.visibleFields(state),
       resultColorScale: select.colorScale(state).scale,
+      colorScaleControl: select.colorScale(state).control,
       sectionPlane: viewer.sectionPlane,
       resultProbes: viewer.probes as ViewerProps["resultProbes"],
       surfaceMesh: data?.surfaceMesh,
@@ -107,6 +112,8 @@ function viewerHandlers({ viewer, selection, playback, exports }: Workspace) {
     onAddResultProbe: viewer.addProbe,
     onFitView: viewer.fitDefaultView,
     onToggleDimensions: viewer.toggleDimensions,
+    onColorScaleChange: viewer.setColorScale,
+    onScaleEnd: viewer.setScaleEnd,
     onViewModeChange: (viewMode) => viewer.setViewer({ viewMode }),
     onSectionPlaneChange: (sectionPlane) => viewer.setViewer({ sectionPlane }),
     onProjectionModeChange: (projectionMode) => viewer.setViewer({ projectionMode }),

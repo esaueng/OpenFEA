@@ -358,7 +358,7 @@ export function CadViewer(props: CadViewerProps) {
         showDimensions={props.showDimensions}
         sectionPlane={props.sectionPlane}
         sectionNote={effectiveViewMode === "results" ? props.sectionNote : undefined}
-        meshShown={effectiveViewMode === "results" ? null : props.viewMode === "mesh"}
+        meshShown={props.activeStep === "results" ? null : props.viewMode === "mesh"}
         onCameraView={(view) => setGizmoViewRequest((request) => ({ view: view === "iso" ? VIEWER_ISOMETRIC_GIZMO_VIEW : view, signal: request.signal + 1 }))}
         onProjectionModeChange={props.onProjectionModeChange}
         onFitView={props.onFitView}
@@ -377,6 +377,12 @@ export function CadViewer(props: CadViewerProps) {
           peakLabel={props.resultPeaks?.[props.resultMode]}
           stale={props.resultsStale}
           safetyFactorBasis={props.safetyFactorBasis}
+          scaleControls={props.colorScaleControl && props.onColorScaleChange && props.onScaleEnd ? {
+            control: props.colorScaleControl,
+            busy: props.captureBusy === true,
+            onColorScaleChange: props.onColorScaleChange,
+            onScaleEnd: props.onScaleEnd
+          } : undefined}
         />
       )}
     </section>

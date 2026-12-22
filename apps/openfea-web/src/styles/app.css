@@ -2251,18 +2251,18 @@ img {
   line-height: 1.15;
 }
 
-.legend-values span {
+.legend-values > span {
   position: absolute;
   top: 0;
   white-space: nowrap;
   transform: translateX(-50%);
 }
 
-.legend-values span:first-child {
+.legend-values > span:first-child {
   transform: none;
 }
 
-.legend-values span:last-child {
+.legend-values > span:last-child {
   transform: translateX(-100%);
 }
 
@@ -2900,43 +2900,6 @@ img {
   font-family: var(--font-mono);
 }
 
-.result-scale-controls {
-  display: grid;
-  gap: var(--sp-25);
-  padding: var(--card-pad);
-  border: var(--border-thin);
-  border-radius: var(--card-radius);
-  background: var(--color-surface-2);
-}
-
-.result-scale-controls .segmented {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
-.result-scale-controls > small {
-  color: var(--color-text-muted);
-  font-family: var(--font-mono);
-  line-height: 1.4;
-}
-
-.result-scale-range-inputs {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--sp-2);
-}
-
-.result-scale-range-inputs .field {
-  min-width: 0;
-  margin: 0;
-}
-
-.result-scale-range-inputs .input-with-unit input {
-  min-width: 0;
-}
-
-.result-scale-range-inputs .panel-warning {
-  grid-column: 1 / -1;
-}
 .segmented {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
@@ -2946,44 +2909,10 @@ img {
   border-radius: var(--radius-md);
 }
 
-/* Result mode: three per row, wrapping to a second row for the dynamic
-   velocity/acceleration fields. Every button not in the last row gets the
-   row divider; the last column and the last button drop the column divider. */
-.segmented.result-mode {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  margin: var(--sp-25) 0 14px;
-}
-
-.segmented.result-mode button:nth-child(3n),
-.segmented.result-mode button:last-child {
-  border-right: 0;
-}
-
-.segmented.result-mode button:nth-last-child(n + 4) {
-  border-bottom: var(--border-thin);
-}
-
-/* Count-aware layouts. The base grid is three columns, so a two-option control
-   (thermal Temperature / Heat flux) left a dead third of its width, and the five
-   dynamic result modes laid out 3+2 with an empty cell. */
+/* The base grid is three columns, so a two-option control would leave a dead third of
+   its width. */
 .segmented:has(> button:nth-child(2):last-child) {
   grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
-.segmented.result-mode:has(> button:nth-child(5):last-child) {
-  grid-template-columns: repeat(6, minmax(0, 1fr));
-}
-
-.segmented.result-mode:has(> button:nth-child(5):last-child) > button {
-  grid-column: span 2;
-}
-
-.segmented.result-mode:has(> button:nth-child(5):last-child) > button:nth-child(n + 4) {
-  grid-column: span 3;
-}
-
-.segmented.result-mode:has(> button:nth-child(5):last-child) > button:nth-child(-n + 3) {
-  border-bottom: var(--border-thin);
 }
 
 .modal-mode-table {
@@ -3064,15 +2993,6 @@ img {
 
 .segmented.mesh-quality {
   grid-template-columns: repeat(4, minmax(0, 1fr));
-}
-
-.segmented.stress-measure {
-  display: flex;
-}
-
-.segmented.stress-measure button {
-  flex: 1 1 0;
-  min-width: 0;
 }
 
 .segmented button {
@@ -3157,13 +3077,8 @@ input {
   font-family: var(--font-mono);
 }
 
-/* Section boundaries measure --gap-section (28px) everywhere else. These two titles sit
-   inside grid containers, where the block above's margin cannot collapse into theirs,
-   so they read 42px and 36px. */
-.segmented.result-mode + .field > .section-title:first-child {
-  margin-top: calc(var(--gap-section) - 14px);
-}
-
+/* Section boundaries measure --gap-section (28px) everywhere else. This title sits
+   inside a grid container, where the block above's margin cannot collapse into its own. */
 .load-case-editor > .section-title {
   margin-top: calc(var(--gap-section) - var(--sp-2));
 }
@@ -4065,10 +3980,6 @@ button:disabled,
   margin-bottom: 0;
 }
 
-.result-variant-selector {
-  margin-bottom: var(--sp-3);
-}
-
 .load-case-editor {
   display: grid;
   gap: var(--sp-2);
@@ -4633,22 +4544,6 @@ button:disabled,
 
 .toggle input {
   width: auto;
-}
-
-.legend {
-  display: grid;
-  grid-template-columns: auto 1fr auto;
-  align-items: center;
-  gap: var(--sp-2);
-  margin: 14px 0;
-  color: var(--color-text-muted);
-  font-family: var(--font-mono);
-  font-size: var(--fs-xs);
-}
-
-.legend span {
-  height: 10px;
-  border-radius: var(--radius-sm);
 }
 
 .bottom-panel {

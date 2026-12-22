@@ -1,6 +1,6 @@
 import { solverSurfaceMeshFromModel } from "@openfea/core";
 import { manufacturingProcessForId, normalizeManufacturingParameters, resolveMaterial } from "@openfea/materials";
-import { isModeShapeResultSummary, isStructuralResultSummary } from "@openfea/schema";
+import { isModeShapeResultSummary, isStructuralResultSummary, isThermalResultSummary } from "@openfea/schema";
 import type { Project, ResultField, Study } from "@openfea/schema";
 import { LOAD_DEFINITIONS } from "@openfea/study-core";
 import { printLayerOrientationForViewer } from "../appShellState";
@@ -15,7 +15,8 @@ import { automaticResultFieldRange, DEFAULT_RESULT_COLOR_SCALE_SETTING } from ".
 import { derivedStressFieldsForComponent, governingVariantIdForProbe, resolveResultProbe, selectActiveResultField, semanticResultFieldKey, type ResolvedResultProbe } from "../resultSelection";
 import { blockingReadinessItems, geometryBlockers, readinessForStudy, readinessItemText } from "../runReadiness";
 import { resolvedDeformation } from "../resultDeformation";
-import { rebaseSafetyFactorFields, rebaseSafetyFactorSummary, resolveSafetyFactorBasis } from "../safetyFactorBasis";
+import { shouldBlockPreviewResultsForDisplayModel } from "../resultProvenance";
+import { rebaseSafetyFactorFields, rebaseSafetyFactorSummary, resolveSafetyFactorBasis, stressLimitOf } from "../safetyFactorBasis";
 import { sectionContours as sectionContoursFor } from "../sectionContours";
 import { displayModelForUnits, formatResultMetric, resultFieldForUnits, resultSummaryForUnits, type UnitSystem } from "../unitDisplay";
 import { workspaceNoticeFor } from "../workspaceNotice";
@@ -23,6 +24,7 @@ import type { PrintLayerOrientation, ResultMode } from "../workspaceViewTypes";
 import { resultColorScaleFor } from "./colorScale";
 import { knownNaturalFrequencies } from "./naturalFrequencies";
 import type { ResultData } from "./resultSession";
+import { resultCases, resultQuantities, type ResultCase, type ResultQuantity } from "./resultView";
 import { nextSection, outlineRows, type OutlineRow } from "./outline";
 import { stepLabel } from "./steps";
 import { createSelector } from "./store";
@@ -33,6 +35,8 @@ export type WorkspaceSelectors = ReturnType<typeof createWorkspaceSelectors>;
 
 const EMPTY_FIELDS: ResultField[] = [];
 const NO_ROWS: OutlineRow[] = [];
+const NO_QUANTITIES: ResultQuantity[] = [];
+const NO_CASES: ResultCase[] = [];
 
 type MeshArtifacts = { actualCoreModel?: { model?: Parameters<typeof solverSurfaceMeshFromModel>[0] } } | undefined;
 
@@ -183,9 +187,10 @@ export function createWorkspaceSelectors() {
       )
       : { min: 0, max: 1 })
   );
+  const stressLimit = createSelector((state: WorkspaceState) => [basisSummary(state), safetyFactorBasis(state)], stressLimitOf);
   const colorScale = createSelector(
-    (state: WorkspaceState) => [canonicalField(state), canonicalRange(state), colorScaleSetting(state), activeResultSelection(state).scalarField?.units, unitSystem(state), state.viewer.resultMode, state.viewer.stressComponent],
-    (field, automaticRange, setting, displayUnits, units, resultMode, stressComponent) => resultColorScaleFor({ field, automaticRange, setting, displayUnits, unitSystem: units, resultMode, stressComponent })
+    (state: WorkspaceState) => [canonicalField(state), canonicalRange(state), colorScaleSetting(state), stressLimit(state), state.viewer.scaleToLimit, activeResultSelection(state).scalarField?.units, unitSystem(state), state.viewer.resultMode, state.viewer.stressComponent],
+    (field, automaticRange, setting, limit, scaleToLimit, displayUnits, units, resultMode, stressComponent) => resultColorScaleFor({ field, automaticRange, setting, limit, scaleToLimit, displayUnits, unitSystem: units, resultMode, stressComponent })
   );
 
   const resolvedProbes = createSelector(
@@ -232,6 +237,25 @@ export function createWorkspaceSelectors() {
     (surfaceMesh, resultFields, resultMode, deformationScale) => {
       const deformation = resolvedDeformation({ surfaceMesh, resultFields, resultMode, deformationScale, showDeformed: true });
       return deformation?.kind === "displacement" ? deformation.factor : null;
+    }
+  );
+
+  /** Whether the open step shows a result, or could: it can be hidden. */
+  const resultOnPart = (state: WorkspaceState) => state.navigation.activeStep === "results" && resultFields(state).length > 0;
+  const quantities = createSelector(
+    (state: WorkspaceState) => [resultData(state)?.summary ?? null, resultFields(state)],
+    (summary, fields) => (summary ? resultQuantities(summary, fields) : NO_QUANTITIES)
+  );
+  const cases = createSelector(
+    (state: WorkspaceState) => [resultData(state), safetyFactorBasis(state).factor],
+    (data, factor) => (data ? resultCases(data, factor) : NO_CASES)
+  );
+  /** Whether the part can be drawn as it moves; null where nothing moves. A preview does not say how a complex part moves. */
+  const bentShape = createSelector(
+    (state: WorkspaceState) => [displayModel(state), resultData(state)?.summary ?? null, resultFields(state), study(state)],
+    (model, summary, fields, current): "available" | "blocked" | null => {
+      if (!model || !summary || isThermalResultSummary(summary)) return null;
+      return isStructuralResultSummary(summary) && shouldBlockPreviewResultsForDisplayModel(model, summary, fields, current ?? undefined) ? "blocked" : "available";
     }
   );
 
@@ -334,6 +358,7 @@ export function createWorkspaceSelectors() {
     safetyFactorBasis, basisSummary, basisFields, resultSummaryForUi, resultFieldsForUi, resultPeaks,
     frameIndexes, visualFramePosition, visualOrdinalPosition, visibleFields, playbackCacheKey,
     activeResultSelection, resultDisplayEligible, canonicalField, colorScaleKey, colorScale, resolvedProbes, sectionContours, automaticDeformationFactor,
+    resultOnPart, quantities, cases, bentShape, showsModes,
     modelBodyIds, readiness, outline, next, missingRunItems, naturalFrequencies, canRun, canUndo, canRedo, runError, meshError, runProgress, notice,
     assignedFaceTints, loadMarkers, holeWallPicking, supportMarkers, printLayerOrientation, meshPreviewSurface
   };

@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import { describe, expect, test, vi } from "vitest";
 import { bracketDisplayModel } from "@openfea/samples";
 import type { DisplayModel, Project, ResultField, ResultSummary, Study } from "@openfea/schema";
-import { dynamicSettingConstraintMessage, editableNumberCommitValue, playbackPeakMarkerPercent, resultModeExplanation, RightPanel, rangeProgressPercent } from "./RightPanel";
+import { dynamicSettingConstraintMessage, editableNumberCommitValue, playbackPeakMarkerPercent, RightPanel, rangeProgressPercent } from "./RightPanel";
 import { SupportEditForm } from "./panels/SupportsLoadsPanels";
 import type { StepId } from "../state/steps";
 import { bucklingSummary, harmonicSummary, nonlinearSummary } from "../newAnalysisFixtures";
@@ -99,10 +99,7 @@ function renderPanel(activeStep: StepId, overrides: Partial<Parameters<typeof Ri
       study={study}
       selectedFace={null}
       viewMode="model"
-      resultMode="stress"
-      showDeformed={false}
       showDimensions={false}
-      stressExaggeration={1}
       resultSummary={resultSummary}
       runProgress={0}
       runTiming={null}
@@ -121,10 +118,7 @@ function renderPanel(activeStep: StepId, overrides: Partial<Parameters<typeof Ri
       onSampleModelChange={vi.fn()}
       onSampleAnalysisTypeChange={vi.fn()}
       onViewModeChange={vi.fn()}
-      onResultModeChange={vi.fn()}
-      onToggleDeformed={vi.fn()}
       onToggleDimensions={vi.fn()}
-      onStressExaggerationChange={vi.fn()}
       onAssignMaterial={vi.fn()}
       onAddSupport={vi.fn()}
       onUpdateSupport={vi.fn()}
@@ -162,51 +156,6 @@ test.each(["static_stress", "dynamic_structural", "steady_state_thermal"] as con
   expect(loadTypeField).toContain(type === "steady_state_thermal" ? ">Heat flux<" : ">Force<");
 });
 
-test("explains the solver peak separately from the plotted stress range without changing either", () => {
-  const overrides = {
-    resultSummary: { ...resultSummary, maxStress: 45.2 },
-    resultColorScaleControl: {
-      setting: { rangeMode: "auto" as const, bands: "continuous" as const },
-      automaticMin: 0.729822,
-      automaticMax: 39.7469,
-      displayMin: 0.729822,
-      displayMax: 39.7469,
-      units: "MPa"
-    }
-  };
-  const html = renderPanel("results", overrides);
-
-  expect(html).toContain("45.2 MPa");
-  expect(html).toContain("Automatic run range: 0.73–39.75 MPa");
-  expect(html).toContain("peak von Mises stress");
-  expect(html).toContain("Surface averaging or smoothing can lower the legend maximum");
-  expect(renderPanel("results", { ...overrides, resultMode: "displacement" })).not.toContain("Surface averaging or smoothing");
-});
-
-test("renders per-field range and band controls from the shared color-scale contract", () => {
-  const html = renderPanel("results", {
-    viewMode: "results",
-    resultColorScale: { type: "stress", component: "von_mises", min: 12, max: 48, bands: "bands8" },
-    resultColorScaleControl: {
-      setting: { rangeMode: "manual", bands: "bands8", manualMin: 12, manualMax: 48 },
-      automaticMin: 0,
-      automaticMax: 60,
-      displayMin: 12,
-      displayMax: 48,
-      units: "MPa"
-    },
-    onResultColorScaleSettingChange: vi.fn()
-  });
-
-  expect(html).toContain("Color scale");
-  expect(html).toContain('aria-pressed="true">Manual');
-  expect(html).toContain('aria-label="Color scale minimum"');
-  expect(html).toContain('value="12"');
-  expect(html).toContain('aria-pressed="true">8 bands');
-  expect(html).toContain("Automatic run range: 0–60 MPa");
-  expect(html).toContain("linear-gradient(90deg");
-});
-
 test("keeps sample model and analysis choices as drafts until confirmation", () => {
   expect(rightPanelSource).toContain("const [pendingAnalysisType, setPendingAnalysisType]");
   expect(rightPanelSource).toContain("onLoadSample(pending.id, pendingAnalysisType)");
@@ -217,22 +166,6 @@ test("keeps sample model and analysis choices as drafts until confirmation", () 
   // when it could not be stored (state/workspace.test.ts).
   expect(rightPanelSource).not.toContain("Click again to load sample");
   expect(rightPanelSource).not.toContain("setConfirmSampleLoad");
-});
-
-test("shows tensor-backed stress measures and hides them for legacy fields", () => {
-  const tensorField: ResultField = {
-    id: "stress", runId: "run", type: "stress", component: "von_mises", location: "node",
-    values: [100], tensorValues: [100, 0, 0, 0, 0, 0], min: 100, max: 100, units: "MPa"
-  };
-  const tensorHtml = renderPanel("results", { resultFields: [tensorField] });
-  expect(tensorHtml).toContain("Stress measure");
-  expect(tensorHtml).toContain("σ₁");
-  expect(tensorHtml).toContain("σ₃");
-  expect(tensorHtml).toContain("Max shear");
-
-  const legacyHtml = renderPanel("results", { resultFields: [{ ...tensorField, tensorValues: undefined }] });
-  expect(legacyHtml).toContain("Von Mises");
-  expect(legacyHtml).not.toContain("σ₁");
 });
 
 function uploadedStepProject(status: StepGeometryMetadata["status"], message?: string): Project {
@@ -389,28 +322,6 @@ describe("RightPanel run variants and load cases", () => {
     expect(html).toContain("Add combination");
     expect(html).toContain("Case</span><select");
   });
-
-  test("shows the active case, combination, and envelope in the results selector", () => {
-    const variants = [
-      { id: "case:service", name: "Service", kind: "case" as const, caseId: "case-service" },
-      { id: "combination:net", name: "Net signed", kind: "combination" as const, combinationId: "combination-net" },
-      { id: "envelope", name: "Envelope", kind: "envelope" as const }
-    ];
-
-    const html = renderPanel("results", {
-      resultVariants: variants,
-      activeResultVariantId: "combination:net",
-      onResultVariantChange: vi.fn()
-    });
-
-    expect(html).toContain("<span>Load case</span>");
-    expect(html).toContain("Service");
-    expect(html).toContain("Net signed");
-    // The kind suffix is only added when the name does not already say it.
-    expect(html).toContain(">Envelope<");
-    expect(html).not.toContain("Envelope · envelope");
-    expect(html).toContain('value="combination:net" selected=""');
-  });
 });
 describe("RightPanel payload mass controls", () => {
   test("offers into-face, out-of-face and axis directions over the unchanged stored values", () => {
@@ -463,24 +374,6 @@ describe("RightPanel payload mass controls", () => {
     expect(rangeProgressPercent(5, 1, 4)).toBe(100);
   });
 
-  test("offers automatic, true and typed deformation scales while the deformed shape is drawn", () => {
-    const pressed = (label: string) => new RegExp(`aria-pressed="true">${label}</button>`);
-    const automatic = renderPanel("results", { showDeformed: true });
-    expect(automatic).toMatch(pressed("Automatic"));
-    expect(automatic).not.toContain("Times the real movement");
-    expect(renderPanel("results", { showDeformed: true, deformationScaleMode: "true_scale" })).toMatch(pressed("True scale"));
-
-    const typed = renderPanel("results", { showDeformed: true, deformationScaleMode: { factor: 250 } });
-    expect(typed).toMatch(pressed("Factor"));
-    expect(typed).toMatch(/Times the real movement<\/span><span class="input-with-unit"><input[^>]* role="spinbutton"[^>]*value="250"/);
-
-    expect(renderPanel("results", { showDeformed: false })).not.toContain('aria-label="Deformation scale"');
-  });
-
-  test("shows whether element edges are drawn over the result", () => {
-    expect(renderPanel("results", { showElementEdges: true })).toContain('type="checkbox" aria-label="Element edges" checked=""');
-  });
-
   test("shows result provenance labels in result metadata", () => {
     const coreHtml = renderPanel("results", {
       resultSummary: {
@@ -502,7 +395,7 @@ describe("RightPanel payload mass controls", () => {
     expect(coreHtml).not.toContain("Local fallback");
   });
 
-  test("uses the concise local result label and places legend labels at their matching ends", () => {
+  test("uses the concise local result label", () => {
     const html = renderPanel("results", {
       resultSummary: {
         ...resultSummary,
@@ -519,7 +412,6 @@ describe("RightPanel payload mass controls", () => {
 
     expect(html).toContain("Local (in-browser)");
     expect(html).not.toContain("OpenFEA Core Local (in-browser)");
-    expect(html).toContain('<div class="legend"><small>Low</small><span></span><small>High</small></div>');
   });
 
   test("shows the maximum force at a factor of safety of one in the reverse check", () => {
@@ -588,10 +480,9 @@ describe("RightPanel payload mass controls", () => {
     expect(html).toContain("This result is historical and read-only. Re-run locally in this browser for current production results.");
   });
 
-  test("blocks preview deformation and reverse-check capacity for complex geometry", () => {
+  test("says why a preview is not bent, and blocks reverse-check capacity for complex geometry", () => {
     const html = renderPanel("results", {
       displayModel: bracketDisplayModel,
-      showDeformed: true,
       study: {
         ...study,
         loads: [{ id: "load-1", type: "force", selectionRef: "selection-top", parameters: { value: 500, units: "N", direction: [0, -1, 0] }, status: "complete" }]
@@ -617,7 +508,6 @@ describe("RightPanel payload mass controls", () => {
     expect(html).toContain("OpenFEA Core Preview");
     expect(html).toContain("OpenFEA Core Preview mesh does not match this geometry; deformed shape disabled.");
     expect(html).toContain("Reaction force unavailable or invalid for this result.");
-    expect(html).toContain('type="checkbox" aria-label="Deformed shape" disabled=""');
     expect(html).not.toContain("Max total load");
   });
 
@@ -712,7 +602,7 @@ describe("RightPanel payload mass controls", () => {
       frameIndex,
       timeSeconds: frameIndex / 2
     }));
-    const markup = renderPanel("results", { study: modalStudy, resultSummary: modalSummary, resultFields: modalFields, resultMode: "mode_shape", selectedModeIndex: 1, onExportResultData: vi.fn() });
+    const markup = renderPanel("results", { study: modalStudy, resultSummary: modalSummary, resultFields: modalFields, selectedModeIndex: 1, onExportResultData: vi.fn() });
     expect(markup).toContain("Mode 1");
     expect(markup).toContain("81.5 Hz");
     expect(markup).toContain("Phase");
@@ -750,7 +640,7 @@ describe("RightPanel payload mass controls", () => {
         ]
       }
     };
-    const markup = renderPanel("results", { study: modalStudy, resultSummary: modalSummary, resultFields: [], resultMode: "mode_shape", selectedModeIndex: 1 });
+    const markup = renderPanel("results", { study: modalStudy, resultSummary: modalSummary, resultFields: [], selectedModeIndex: 1 });
     expect(markup).toContain('aria-label="Effective mass participation"');
     expect(markup).toContain("Cumulative");
     expect(markup).toContain("61.0%");
@@ -767,7 +657,6 @@ describe("RightPanel payload mass controls", () => {
     const thermalStudy: Study = { ...study, name: "Steady Thermal", type: "steady_state_thermal" };
     const html = renderPanel("results", {
       study: thermalStudy,
-      resultMode: "temperature",
       resultSummary: {
         analysisType: "steady_state_thermal",
         minTemperature: 20,
@@ -784,8 +673,6 @@ describe("RightPanel payload mass controls", () => {
     });
 
     expect(html).toContain("Thermal results");
-    expect(html).toContain('class="active" aria-pressed="true">Temperature</button>');
-    expect(html).toContain('aria-pressed="false">Heat flux</button>');
     expect(html).toContain("24.83 °C");
     expect(html).toContain("19,208 W/m²");
     expect(html).toMatch(/Heat balance error<\/span><strong>less than 0\.1%/);
@@ -814,14 +701,6 @@ describe("RightPanel payload mass controls", () => {
   test("shows the canonical thermal solver method on the run step", () => {
     const thermalStudy: Study = { ...study, name: "Steady Thermal", type: "steady_state_thermal" };
     expect(renderPanel("run", { study: thermalStudy })).toContain("<span>Method</span><strong>Steady heat conduction</strong>");
-  });
-
-  test("describes the currently displayed result quantity", () => {
-    expect(resultModeExplanation("stress")).toBe("Red areas have higher stress. Blue areas have lower stress.");
-    expect(resultModeExplanation("displacement")).toBe("Red areas have higher displacement magnitude. Blue areas have lower displacement magnitude.");
-    expect(resultModeExplanation("velocity")).toBe("Red areas have higher velocity magnitude. Blue areas have lower velocity magnitude.");
-    // The sentence must agree with the fixed safety-factor bands (red < 1 <= caution < 2 <= blue).
-    expect(resultModeExplanation("safety_factor")).toBe("Red areas yield (safety factor below 1). Orange and yellow areas have a thin margin (1 to 2). Blue areas are safe (2 or more).");
   });
 
   test("does not show the selected face as a persistent right-panel banner", () => {
@@ -1288,8 +1167,6 @@ describe("RightPanel payload mass controls", () => {
     expect(html).toContain("Reverse loop");
     expect(html.indexOf("Animation speed")).toBeLessThan(html.indexOf(">Play</button>"));
     expect(html).toContain("Peak displacement");
-    expect(html).toContain("Result mode");
-    expect(html).not.toContain("Switches the color plot");
     // The legend title must not leak into the panel (it is a viewer overlay label).
     expect(html).not.toContain("Von Mises stress");
   });
@@ -1629,10 +1506,7 @@ describe("RightPanel payload mass controls", () => {
           runReadiness={readinessForStudy(study)}
           selectedFace={displayModel.faces[0] ?? null}
           viewMode="model"
-          resultMode="stress"
-          showDeformed={false}
           showDimensions={false}
-          stressExaggeration={1}
           resultSummary={resultSummary}
           runProgress={0}
           sampleModel="bracket"
@@ -1648,10 +1522,7 @@ describe("RightPanel payload mass controls", () => {
           onUploadModel={vi.fn()}
           onSampleModelChange={vi.fn()}
           onViewModeChange={vi.fn()}
-          onResultModeChange={vi.fn()}
-          onToggleDeformed={vi.fn()}
           onToggleDimensions={vi.fn()}
-          onStressExaggerationChange={vi.fn()}
           onAssignMaterial={vi.fn()}
           onAddSupport={vi.fn()}
           onUpdateSupport={vi.fn()}
@@ -1706,10 +1577,7 @@ describe("RightPanel payload mass controls", () => {
         }}
         selectedFace={displayModel.faces[0] ?? null}
         viewMode="model"
-        resultMode="stress"
-        showDeformed={false}
         showDimensions={false}
-        stressExaggeration={1}
         resultSummary={resultSummary}
         runProgress={0}
         sampleModel="bracket"
@@ -1725,10 +1593,7 @@ describe("RightPanel payload mass controls", () => {
         onUploadModel={vi.fn()}
         onSampleModelChange={vi.fn()}
         onViewModeChange={vi.fn()}
-        onResultModeChange={vi.fn()}
-        onToggleDeformed={vi.fn()}
         onToggleDimensions={vi.fn()}
-        onStressExaggerationChange={vi.fn()}
         onAssignMaterial={vi.fn()}
         onAddSupport={vi.fn()}
         onUpdateSupport={vi.fn()}
@@ -1780,10 +1645,7 @@ describe("RightPanel payload mass controls", () => {
         }}
         selectedFace={displayModel.faces[0] ?? null}
         viewMode="model"
-        resultMode="stress"
-        showDeformed={false}
         showDimensions={false}
-        stressExaggeration={1}
         resultSummary={resultSummary}
         runProgress={0}
         sampleModel="bracket"
@@ -1799,10 +1661,7 @@ describe("RightPanel payload mass controls", () => {
         onUploadModel={vi.fn()}
         onSampleModelChange={vi.fn()}
         onViewModeChange={vi.fn()}
-        onResultModeChange={vi.fn()}
-        onToggleDeformed={vi.fn()}
         onToggleDimensions={vi.fn()}
-        onStressExaggerationChange={vi.fn()}
         onAssignMaterial={vi.fn()}
         onAddSupport={vi.fn()}
         onUpdateSupport={vi.fn()}
@@ -1995,8 +1854,6 @@ describe("RightPanel payload mass controls", () => {
     const verdict = markup.indexOf("failure-assessment");
     const maxStress = markup.indexOf("Max stress");
     const provenance = markup.indexOf("result-provenance");
-    const showOnModel = markup.indexOf(">Show on model<");
-    const displayOptions = markup.indexOf(">Display options<");
     const exports = markup.indexOf("Download report");
 
     // Five stacked export buttons used to be the first thing in the panel, pushing the
@@ -2004,12 +1861,8 @@ describe("RightPanel payload mass controls", () => {
     expect(verdict).toBeGreaterThan(-1);
     expect(verdict).toBeLessThan(maxStress);
     expect(maxStress).toBeLessThan(provenance);
-    // Plan 035: then one choice of what to colour the model by, with display tuning
-    // folded away below it, and the actions last.
-    expect(provenance).toBeLessThan(showOnModel);
-    expect(showOnModel).toBeLessThan(displayOptions);
-    expect(displayOptions).toBeLessThan(exports);
-    expect(markup).toMatch(/<details class="collapsible-section"><summary class="collapsible-summary"><span class="collapsible-title">Display options/);
+    // What the part shows is chosen in the bar over it, and the actions come last.
+    expect(provenance).toBeLessThan(exports);
     expect(markup).toMatch(/<details class="collapsible-section"><summary class="collapsible-summary"><span class="collapsible-title">Run details/);
     // The full provenance rows are still in the panel, inside Run details.
     expect(markup).toContain("Result source");
@@ -2310,7 +2163,6 @@ test("hides the add-load workflow while editing and restores load-row focus", ()
   // focus fell to <body> instead of returning to Edit support.
   expect(rightPanelSource).toContain("focusRowOfClosedForm(() => editButtonRefs.current.get(supportId))");
   expect(rightPanelSource).toContain('aria-pressed={viewMode === "mesh"}');
-  expect(rightPanelSource).toContain("aria-pressed={resultMode === mode}");
 });
 
 describe("2026-09 interaction review stage 0 guards", () => {
@@ -2552,7 +2404,6 @@ describe("run readiness, tier labels and result capture locks", () => {
   test("labels thermal and modal results with their tier too", () => {
     const thermal = renderPanel("results", {
       study: { ...study, type: "steady_state_thermal" },
-      resultMode: "temperature",
       resultSummary: {
         analysisType: "steady_state_thermal", minTemperature: 20, maxTemperature: 25, temperatureUnits: "°C", maxHeatFlux: 1, heatFluxUnits: "W/m²",
         appliedHeat: 1, generatedHeat: 0, reactionHeat: -1, heatRateUnits: "W", energyBalanceRelativeError: 0, provenance: computedProvenance
@@ -2561,42 +2412,14 @@ describe("run readiness, tier labels and result capture locks", () => {
     expect(thermal).toContain(">Computed FEA</span>");
     const modal = renderPanel("results", {
       study: { ...study, type: "modal_analysis", solverSettings: { modeCount: 1 } } as Study,
-      resultMode: "mode_shape",
       resultSummary: { analysisType: "modal_analysis", requestedModeCount: 1, convergedModeCount: 1, modes: [{ modeIndex: 1, frequencyHz: 80, eigenvalue: 1, scaledResidual: 1e-8, fieldId: "mode-1" }] } as ResultSummary
     });
     expect(modal).toContain('<span class="result-tier-chip unknown">Unverified source</span>');
   });
 
-  test("locks every result-mode and stress-measure button while report figures are captured", () => {
-    const field = (type: ResultField["type"]): ResultField => ({ id: `field-${type}`, runId: "run-1", type, location: "node", values: [0, 1], min: 0, max: 1, units: type === "stress" ? "MPa" : type === "velocity" ? "mm/s" : type === "acceleration" ? "mm/s²" : "mm" });
-    const html = renderPanel("results", {
-      resultControlsBusy: true,
-      resultMode: "stress",
-      resultSummary: { ...nonlinearSummary, nonlinear: undefined, transient: { analysisType: "dynamic_structural", startTime: 0, endTime: 0.1, timeStep: 0.01, outputInterval: 0.01, frameCount: 11, peakDisplacementTimeSeconds: 0.05, peakDisplacement: 1.2 } },
-      resultFields: [field("stress"), field("displacement"), field("velocity"), field("acceleration")]
-    });
-    const modeGroup = html.match(/<div class="segmented result-mode"[\s\S]*?<\/div>/)?.[0] ?? "";
-    const buttons = modeGroup.match(/<button[^>]*>/g) ?? [];
-    expect(buttons.length).toBe(5);
-    for (const button of buttons) expect(button).toContain('disabled=""');
-
-    const thermal = renderPanel("results", {
-      resultControlsBusy: true,
-      study: { ...study, type: "steady_state_thermal" },
-      resultMode: "temperature",
-      resultSummary: {
-        analysisType: "steady_state_thermal", minTemperature: 20, maxTemperature: 25, temperatureUnits: "°C", maxHeatFlux: 1, heatFluxUnits: "W/m²",
-        appliedHeat: 1, generatedHeat: 0, reactionHeat: -1, heatRateUnits: "W", energyBalanceRelativeError: 0
-      } as ResultSummary
-    });
-    const thermalGroup = thermal.match(/<div class="segmented" role="group" aria-label="Thermal result field"[\s\S]*?<\/div>/)?.[0] ?? "";
-    expect(thermalGroup.match(/disabled=""/g)).toHaveLength(2);
-  });
-
   test("offers Download report for modal results and announces thermal report errors", () => {
     const modal = renderPanel("results", {
       study: { ...study, type: "modal_analysis", solverSettings: { modeCount: 1 } } as Study,
-      resultMode: "mode_shape",
       onGenerateReport: vi.fn(),
       reportError: "Report images are still being saved.",
       resultSummary: { analysisType: "modal_analysis", requestedModeCount: 1, convergedModeCount: 1, modes: [{ modeIndex: 1, frequencyHz: 80, eigenvalue: 1, scaledResidual: 1e-8, fieldId: "mode-1" }] } as ResultSummary
@@ -2606,7 +2429,6 @@ describe("run readiness, tier labels and result capture locks", () => {
 
     const thermal = renderPanel("results", {
       study: { ...study, type: "steady_state_thermal" },
-      resultMode: "temperature",
       onGenerateReport: vi.fn(),
       reportError: "Could not generate the simulation report.",
       pngExportError: "PNG failed.",
@@ -2696,7 +2518,6 @@ describe("live review follow-ups: mesh tick, outdated verdict, thermal wording, 
 
     const thermal = renderPanel("results", {
       study: { ...study, type: "steady_state_thermal" },
-      resultMode: "temperature",
       resultsOutdated: true,
       resultSummary: {
         analysisType: "steady_state_thermal", minTemperature: 20, maxTemperature: 25, temperatureUnits: "°C", maxHeatFlux: 1, heatFluxUnits: "W/m²",
@@ -2772,9 +2593,9 @@ describe("results of the newer analyses", () => {
     expect(html).toContain("Outside the sweep");
   });
 
-  test("a nonlinear static result shows contact, yielding and their fields", () => {
+  test("a nonlinear static result shows contact and yielding", () => {
     const html = results("static_stress", nonlinearSummary);
     expect(html).toContain("Yields in places, carries the full load");
-    for (const label of ["Contact pressure", "Plastic strain", "Highest pressure", "Yielded elements"]) expect(html).toContain(label);
+    for (const label of ["Highest pressure", "Yielded elements"]) expect(html).toContain(label);
   });
 });

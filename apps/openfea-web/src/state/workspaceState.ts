@@ -66,6 +66,8 @@ export interface ViewerState {
   modeIndex: number;
   stressComponent: StressComponent;
   colorScaleSettings: ResultColorScaleSettings;
+  /** Von Mises stress is colored up to what the material can take, for every run and load case. */
+  scaleToLimit: boolean;
   showDeformed: boolean;
   showDimensions: boolean;
   sectionPlane: SectionPlaneState;
@@ -244,6 +246,7 @@ export function initialWorkspaceState(seed: WorkspaceSeed = {}): WorkspaceState 
       modeIndex: 1,
       stressComponent: "von_mises",
       colorScaleSettings: {},
+      scaleToLimit: false,
       showDeformed: false,
       showDimensions: false,
       sectionPlane: { ...DEFAULT_SECTION_PLANE },

@@ -63,10 +63,7 @@ function renderRun(study: Study, displayModel: DisplayModel, overrides: Partial<
       study={study}
       selectedFace={null}
       viewMode="model"
-      resultMode="stress"
-      showDeformed={false}
       showDimensions={false}
-      stressExaggeration={1}
       resultSummary={resultSummary}
       runProgress={0}
       runTiming={null}
@@ -85,10 +82,7 @@ function renderRun(study: Study, displayModel: DisplayModel, overrides: Partial<
       onSampleModelChange={vi.fn()}
       onSampleAnalysisTypeChange={vi.fn()}
       onViewModeChange={vi.fn()}
-      onResultModeChange={vi.fn()}
-      onToggleDeformed={vi.fn()}
       onToggleDimensions={vi.fn()}
-      onStressExaggerationChange={vi.fn()}
       onAssignMaterial={vi.fn()}
       onAddSupport={vi.fn()}
       onUpdateSupport={vi.fn()}

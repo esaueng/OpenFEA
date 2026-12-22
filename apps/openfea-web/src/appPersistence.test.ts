@@ -536,13 +536,14 @@ describe("app persistence", () => {
     const legacy = parseAutosavedWorkspacePayload(JSON.stringify(snapshot));
     const principal = parseAutosavedWorkspacePayload(JSON.stringify({
       ...snapshot,
-      ui: { ...snapshot.ui, stressComponent: "principal_min", projectionMode: "orthographic" }
+      ui: { ...snapshot.ui, stressComponent: "principal_min", projectionMode: "orthographic", scaleToLimit: true }
     }));
 
     expect(legacy?.ui.stressComponent).toBe("von_mises");
     expect(legacy?.ui.projectionMode).toBe("perspective");
     expect(principal?.ui.stressComponent).toBe("principal_min");
     expect(principal?.ui.projectionMode).toBe("orthographic");
+    expect([legacy?.ui.scaleToLimit, principal?.ui.scaleToLimit]).toEqual([false, true]);
   });
 
   test("defaults legacy color scales and restores finite per-field settings", () => {

@@ -342,6 +342,7 @@ function persistedParts(state: WorkspaceState) {
     modeIndex: viewer.modeIndex,
     stressComponent: viewer.stressComponent,
     colorScaleSettings: viewer.colorScaleSettings,
+    scaleToLimit: viewer.scaleToLimit,
     showDeformed: viewer.showDeformed,
     showDimensions: viewer.showDimensions,
     sectionPlane: viewer.sectionPlane,

@@ -5,6 +5,7 @@ import { appendResultProbe, MAX_RESULT_PROBES, type ResultProbeAnchor } from "..
 import type { RotationAxis } from "../modelOrientation";
 import { colorScaleSettingFromDisplay } from "./colorScale";
 import { withDefaultView } from "./navigation";
+import type { ResultQuantity } from "./resultView";
 import type { WorkspaceRuntime } from "./runtime";
 import { patchSlice, withMessage, type DraftState, type ViewerState } from "./workspaceState";
 
@@ -19,6 +20,11 @@ export function createViewerActions({ store, select }: WorkspaceRuntime) {
 
     setDraft(patch: Partial<DraftState>): void {
       store.update((state) => patchSlice(state, "drafts", patch));
+    },
+
+    /** A stress measure stays chosen while another quantity is shown. */
+    showQuantity({ resultMode, stressComponent }: ResultQuantity): void {
+      store.update((state) => patchSlice(state, "viewer", { viewMode: "results", resultMode, ...(stressComponent ? { stressComponent } : {}) }));
     },
 
     toggleDeformed(): void {
@@ -49,6 +55,19 @@ export function createViewerActions({ store, select }: WorkspaceRuntime) {
         if (!field || !key) return state;
         const canonical = colorScaleSettingFromDisplay(field, setting, select.unitSystem(state));
         return patchSlice(state, "viewer", { colorScaleSettings: { ...state.viewer.colorScaleSettings, [key]: canonical } });
+      });
+    },
+
+    /** Drops typed ends. Where the scale can end at the limit of the material, the choice holds for every run and load case. */
+    setScaleEnd(end: "limit" | "result"): void {
+      store.update((state) => {
+        const { colorScaleSettings } = state.viewer;
+        const key = select.colorScaleKey(state);
+        const setting = key ? colorScaleSettings[key] : undefined;
+        return patchSlice(state, "viewer", {
+          ...(select.colorScale(state).control?.limitLabel ? { scaleToLimit: end === "limit" } : {}),
+          ...(key && setting ? { colorScaleSettings: { ...colorScaleSettings, [key]: { rangeMode: "auto", bands: setting.bands } } } : {})
+        });
       });
     },
 

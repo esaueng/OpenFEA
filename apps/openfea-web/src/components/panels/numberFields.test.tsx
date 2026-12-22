@@ -2,7 +2,7 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { resolveSafetyFactorBasis } from "../../safetyFactorBasis";
 import { computedResults, sampleProject } from "../../state/testSupport";
 import { MaterialPanel } from "./MaterialPanel";
@@ -71,45 +71,14 @@ test("an allowable stress is converted from the unit that was typed", () => {
   expect(onChange.mock.calls[0]![0].allowableStress / 1e6).toBeCloseTo(137.895, 3);
 });
 
-describe("in the results", () => {
-  const show = (overrides: Partial<RightPanelProps> = {}) => {
-    const onResultColorScaleSettingChange = vi.fn();
-    const onDeformationScaleModeChange = vi.fn();
-    render(<ResultsPanel {...panelProps({
-      resultSummary: summary, resultFields: fields, resultMode: "stress", showDeformed: true, deformationScaleMode: { factor: 10 },
-      resultColorScaleControl: { setting: { rangeMode: "manual", bands: "continuous", manualMin: 0, manualMax: 40 }, automaticMin: 0, automaticMax: 40, displayMin: 0, displayMax: 40, units: "MPa" },
-      onResultColorScaleSettingChange, onDeformationScaleModeChange, ...overrides
-    })} />);
-    return { onResultColorScaleSettingChange, onDeformationScaleModeChange };
-  };
-
-  test("the color range is converted from the unit that was typed", () => {
-    const { onResultColorScaleSettingChange } = show();
-    enter("Color scale maximum", "20 mm");
-    expect(onResultColorScaleSettingChange).not.toHaveBeenCalled();
-    expect(screen.getByRole("alert", { hidden: true }).textContent).toContain("mm measures length");
-    enter("Color scale maximum", "20 psi");
-    expect(onResultColorScaleSettingChange.mock.calls[0]![0].manualMax).toBeCloseTo(0.137895, 6);
-  });
-
-  test("the deformation factor keeps the last number that could be read", () => {
-    const { onDeformationScaleModeChange } = show();
-    enter(/^Times the real movement/, "20 mm");
-    expect(onDeformationScaleModeChange).not.toHaveBeenCalled();
-    expect(screen.getByRole("alert", { hidden: true }).textContent).toContain("mm measures length");
-    enter(/^Times the real movement/, "20×");
-    expect(onDeformationScaleModeChange.mock.calls).toEqual([[{ factor: 20 }]]);
-  });
-
-  test("the target safety factor says what it cannot read, and does not turn into 1.5", () => {
-    show();
-    const capacity = () => document.querySelector(".capacity-readout strong")!.textContent;
-    enter(/^Target factor of safety/, "3");
-    const atThree = capacity();
-    enter(/^Target factor of safety/, "4 N");
-    expect(screen.getByRole("alert", { hidden: true }).textContent).toContain("N measures force");
-    expect(capacity()).toBe(atThree);
-    enter(/^Target factor of safety/, "1.5");
-    expect(capacity()).not.toBe(atThree);
-  });
+test("the target safety factor says what it cannot read, and does not turn into 1.5", () => {
+  render(<ResultsPanel {...panelProps({ resultSummary: summary, resultFields: fields })} />);
+  const capacity = () => document.querySelector(".capacity-readout strong")!.textContent;
+  enter(/^Target factor of safety/, "3");
+  const atThree = capacity();
+  enter(/^Target factor of safety/, "4 N");
+  expect(screen.getByRole("alert", { hidden: true }).textContent).toContain("N measures force");
+  expect(capacity()).toBe(atThree);
+  enter(/^Target factor of safety/, "1.5");
+  expect(capacity()).not.toBe(atThree);
 });

@@ -55,6 +55,7 @@ export interface WorkspaceUiSnapshot {
   resultMode: ResultMode;
   stressComponent?: StressComponent;
   resultColorScaleSettings?: ResultColorScaleSettings;
+  scaleToLimit?: boolean;
   selectedModeIndex?: number;
   showDeformed: boolean;
   showDimensions: boolean;
@@ -509,6 +510,7 @@ export function parseUiSnapshot(value: unknown): WorkspaceUiSnapshot | null {
     selectedModeIndex: Math.max(1, Math.min(MAX_MODE_COUNT, Math.trunc(readFiniteNumber(value.selectedModeIndex, 1)))),
     stressComponent: readEnum(value.stressComponent, STRESS_COMPONENTS, "von_mises"),
     resultColorScaleSettings: parseResultColorScaleSettings(value.resultColorScaleSettings),
+    scaleToLimit: value.scaleToLimit === true,
     showDeformed: value.showDeformed === true,
     showDimensions: value.showDimensions === true,
     sectionPlane: parseSectionPlane(value.sectionPlane),

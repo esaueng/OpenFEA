@@ -42,41 +42,21 @@ export interface RightPanelProps {
   study: Study;
   selectedFace: DisplayFace | null;
   viewMode: ViewMode;
-  resultMode: ResultMode;
   selectedModeIndex?: number;
-  stressComponent?: StressComponent;
-  showDeformed: boolean;
   showDimensions: boolean;
   sectionPlane?: SectionPlaneState;
-  /** Amplitude of a drawn mode shape. */
-  stressExaggeration: number;
-  deformationScaleMode?: DeformationScaleMode;
-  /** What the automatic scale enlarges the shape by, or null while no deformed shape is drawn. */
-  automaticDeformationFactor?: number | null;
-  showElementEdges?: boolean;
   resultSummary: ResultSummary | null;
   resultFields?: ResultField[];
   /** What the safety factor in `resultSummary`/`resultFields` divides by (plan 036 R3.4); yield when absent. */
   safetyFactorBasis?: ResolvedSafetyFactorBasis;
   /** Stores a new basis on the study; results re-base without a re-run. */
   onSafetyFactorBasisChange?: (basis: SafetyFactorBasis) => void;
-  resultColorScale?: ResolvedResultColorScale;
-  resultColorScaleControl?: {
-    setting: ResultColorScaleSetting;
-    automaticMin: number;
-    automaticMax: number;
-    displayMin: number;
-    displayMax: number;
-    units: string;
-  };
-  onResultColorScaleSettingChange?: (setting: ResultColorScaleSetting) => void;
   resultProbes?: ResolvedResultProbe[];
   resultProbeLimitReached?: boolean;
   onRemoveResultProbe?: (probeId: string) => void;
   onClearResultProbes?: () => void;
   resultVariants?: RunVariantRef[];
   activeResultVariantId?: string;
-  onResultVariantChange?: (variantId: string) => void | Promise<void>;
   runProgress: number;
   runError?: string | null;
   meshError?: string | null;
@@ -135,15 +115,9 @@ export interface RightPanelProps {
   onSampleModelChange?: (sample: SampleModelId) => void;
   onSampleAnalysisTypeChange?: (analysisType: SampleAnalysisType) => void;
   onViewModeChange: (mode: ViewMode) => void;
-  onResultModeChange: (mode: ResultMode) => void;
   onSelectedModeIndexChange?: (modeIndex: number) => void;
-  onStressComponentChange?: (component: StressComponent) => void;
-  onToggleDeformed: () => void;
   onToggleDimensions: () => void;
   onSectionPlaneChange?: (state: SectionPlaneState) => void;
-  onStressExaggerationChange: (value: number) => void;
-  onDeformationScaleModeChange?: (mode: DeformationScaleMode) => void;
-  onShowElementEdgesChange?: (show: boolean) => void;
   /** `bodyId` scopes the assignment to one body of a multi-body model; omitted means the whole model. */
   onAssignMaterial: (materialId: string, parameters?: Record<string, unknown>, options?: { bodyId?: string }) => void;
   /** Solid bodies of a multi-body model; empty or one body keeps the single-material panel. */
@@ -202,7 +176,7 @@ export interface RightPanelProps {
   runReadiness: RunReadinessItem[];
   /** Where the part resonates, when a loaded result knows; the solver settings size steps and sweeps by it. */
   naturalFrequencies?: NaturalFrequencies | null;
-  /** True while report figures are captured through the viewer; result-mode controls hold (2026-09 review D15). */
+  /** True while report figures are captured through the viewer; the mode lists hold (2026-09 review D15). */
   resultControlsBusy?: boolean;
   /** True when the study changed after the shown results were computed; the verdict and headline read as outdated. */
   resultsOutdated?: boolean;
@@ -225,11 +199,4 @@ export interface RightPanelProps {
 export const EMPTY_PARAMETERS: Record<string, unknown> = {};
 export const noopDraftPayloadPreviewChange = () => undefined;
 export type { SolverSettingsPatch };
-
-export function stressComponentLabel(component: StressComponent): string {
-  if (component === "principal_max") return "σ₁";
-  if (component === "principal_min") return "σ₃";
-  if (component === "max_shear") return "Max shear";
-  return "Von Mises";
-}
 

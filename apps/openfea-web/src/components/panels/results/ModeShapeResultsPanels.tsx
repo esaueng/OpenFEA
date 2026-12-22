@@ -3,22 +3,18 @@ import { AlertTriangle, FileDown, Pause, Play } from "lucide-react";
 import type { BucklingResultSummary, ModalResultSummary } from "@openfea/schema";
 import { MODAL_DIRECTIONS, PROJECTED_PARTICIPATION_NOTE, cumulativeParticipation, formatMassPercent, formatModalMass, formatModalMassTriple } from "../../../modalMassParticipation";
 import { BUCKLING_LIMIT_NOTE, assessBuckling, formatLoadFactor, scaledLoads } from "../../../resultAssessment";
-import { resultScaleCssGradient } from "../../../resultColorScale";
 import { dynamicPlaybackFrames } from "../../../resultFields";
 import { frameIndexForRoundedPlaybackOrdinal, playbackOrdinalForSolverFramePosition } from "../../../resultPlaybackTimeline";
 import { solverMethodLabel } from "../../../resultProvenance";
 import { assessResultQuality, conditionalAssessment, lowEffectiveMassDirections } from "../../../resultQuality";
+import { REPORT_CAPTURE_BUSY_TITLE } from "../../../state/resultView";
 import { formatDisplayNumber, formatResultMetric, formatResultNumber, solverMethodForResult, solverRunnerLabelForResult } from "../../../unitDisplay";
 import { Collapsible, Headline, Info, Panel, SectionTitle } from "../PanelChrome";
 import { ResultQualityCard } from "../ResultQualityCard";
 import type { RightPanelProps } from "../RightPanelProps";
-import { ElementEdgesToggle } from "./ModelDisplayControls";
 import { ResultExportMenu, resultExportMenuItems } from "./ResultExportMenu";
-import { AssessmentCard, REPORT_CAPTURE_BUSY_TITLE, ResultActionsSlot, ResultAnswer, ResultTierBadge, rangeProgressPercent, resultSourceLabelForPanel } from "./ResultPanelParts";
+import { AssessmentCard, ResultActionsSlot, ResultAnswer, ResultTierBadge, rangeProgressPercent, resultSourceLabelForPanel } from "./ResultPanelParts";
 import { RunHistory } from "./RunHistory";
-
-/** Mode shapes colour by normalized displacement, so the legend uses the motion ramp. */
-const MODE_SHAPE_LEGEND_GRADIENT = resultScaleCssGradient({ type: "displacement", min: 0, max: 1, bands: "continuous" });
 
 export function ModalResultsPanelContent({
   project,
@@ -190,13 +186,11 @@ export function BucklingResultsPanelContent({
   );
 }
 
-type ModeShapePlaybackProps = Pick<RightPanelProps, "resultFields" | "resultFrameIndex" | "resultFramePosition" | "resultFrameOrdinalPosition" | "resultPlaybackPlaying" | "resultPlaybackFps" | "resultPlaybackReverseLoop" | "resultPlaybackCacheLabel" | "showDeformed" | "stressExaggeration" | "onResultFrameChange" | "onResultPlaybackToggle" | "onResultPlaybackFpsChange" | "onResultPlaybackReverseLoopChange" | "onToggleDeformed" | "onStressExaggerationChange" | "showElementEdges" | "onShowElementEdgesChange">;
+type ModeShapePlaybackProps = Pick<RightPanelProps, "resultFields" | "resultFrameIndex" | "resultFramePosition" | "resultFrameOrdinalPosition" | "resultPlaybackPlaying" | "resultPlaybackFps" | "resultPlaybackReverseLoop" | "resultPlaybackCacheLabel" | "onResultFrameChange" | "onResultPlaybackToggle" | "onResultPlaybackFpsChange" | "onResultPlaybackReverseLoopChange">;
 
-/** Phase, speed and amplitude of a mode shape that is drawn moving. */
+/** Phase and speed of a mode shape that is drawn moving. */
 function ModeShapePlayback({
   resultFields = [],
-  showDeformed,
-  stressExaggeration,
   resultFrameIndex = 0,
   resultFramePosition = resultFrameIndex,
   resultFrameOrdinalPosition,
@@ -207,11 +201,7 @@ function ModeShapePlayback({
   onResultFrameChange,
   onResultPlaybackToggle,
   onResultPlaybackFpsChange,
-  onResultPlaybackReverseLoopChange,
-  onToggleDeformed,
-  onStressExaggerationChange,
-  showElementEdges,
-  onShowElementEdgesChange
+  onResultPlaybackReverseLoopChange
 }: ModeShapePlaybackProps) {
   const frames = dynamicPlaybackFrames(resultFields);
   const frameIndexes = frames.map((frame) => frame.frameIndex);
@@ -250,13 +240,6 @@ function ModeShapePlayback({
           {resultPlaybackCacheLabel && <small className="playback-cache-status">{resultPlaybackCacheLabel}</small>}
         </div>
       )}
-      <label className="toggle"><input type="checkbox" checked={showDeformed} onChange={onToggleDeformed} /> Animate mode shape</label>
-      <label className="field range-field">
-        <span className="range-label"><span>Visualization amplitude</span><strong>{stressExaggeration.toFixed(1)}x</strong></span>
-        <input type="range" min="0.5" max="4" step="0.1" value={stressExaggeration} style={{ "--range-progress": `${rangeProgressPercent(stressExaggeration, 0.5, 4)}%` } as CSSProperties} onChange={(event) => onStressExaggerationChange(Number(event.currentTarget.value))} />
-      </label>
-      <ElementEdgesToggle showElementEdges={showElementEdges} onShowElementEdgesChange={onShowElementEdgesChange} />
-      <ModeShapeLegend />
       <p className="panel-copy">Amplitude and phase are visualization-only. Normalized mode shapes are not physical displacements.</p>
     </>
   );
@@ -276,11 +259,5 @@ function ModeShapeActions({ footerSlot, onGenerateReport, onExportResultData, on
       {reportError && <p className="panel-warning" role="alert"><AlertTriangle size={16} />{reportError}</p>}
       {dataExportError && <p className="panel-warning" role="alert"><AlertTriangle size={16} />{dataExportError}</p>}
       </ResultActionsSlot>
-  );
-}
-
-function ModeShapeLegend() {
-  return (
-      <div className="legend"><small>Node</small><span style={{ background: MODE_SHAPE_LEGEND_GRADIENT }} /><small>Antinode</small></div>
   );
 }

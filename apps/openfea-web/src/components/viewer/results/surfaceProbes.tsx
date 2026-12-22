@@ -194,9 +194,10 @@ export function ResultPeakCallout({
   const point = label ? resultPeakCalloutPoint(placement) : null;
   if (!point) return null;
   // The legend carries the same text for assistive technology; this is its on-model pointer.
+  // It stays under the legend, whose controls it would cover on a narrow screen.
   return (
     <SectionCulled anchor={point}>
-      <Html position={point} zIndexRange={[3, 2]} pointerEvents="none">
+      <Html position={point} zIndexRange={[1, 0]} pointerEvents="none">
         <span className="result-peak-callout" aria-hidden="true">
           <span className="result-peak-callout-dot" />
           <span className="result-peak-callout-label">{label}</span>

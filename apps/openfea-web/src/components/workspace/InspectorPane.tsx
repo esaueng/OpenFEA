@@ -40,7 +40,6 @@ function panelData({ select }: Workspace): (state: WorkspaceState) => Omit<Panel
     const { navigation, viewer, drafts, exports, selection, playback, run, mesh } = state;
     const eligible = select.resultDisplayEligible(state);
     const outdated = Boolean(select.resultsOutdatedBy(state));
-    const { scale, control } = select.colorScale(state);
     const data = select.resultData(state);
     return {
       activeStep: navigation.activeStep,
@@ -48,23 +47,14 @@ function panelData({ select }: Workspace): (state: WorkspaceState) => Omit<Panel
       next: select.next(state),
       selectedFace: select.selectedFace(state),
       viewMode: viewer.viewMode,
-      resultMode: viewer.resultMode,
       selectedModeIndex: viewer.modeIndex,
-      stressComponent: viewer.stressComponent,
-      showDeformed: viewer.showDeformed,
       showDimensions: viewer.showDimensions,
       sectionPlane: viewer.sectionPlane,
-      stressExaggeration: viewer.stressExaggeration,
-      deformationScaleMode: viewer.deformationScaleMode,
-      automaticDeformationFactor: select.automaticDeformationFactor(state),
-      showElementEdges: viewer.showElementEdges,
       resultSummary: eligible ? select.resultSummaryForUi(state) : null,
       resultFields: eligible ? select.resultFieldsForUi(state) : NO_FIELDS,
       resultsOutdated: outdated,
       resultControlsBusy: exports.capturing,
       safetyFactorBasis: isStructuralStudy(studyOf(state)) ? select.safetyFactorBasis(state) : undefined,
-      resultColorScale: scale,
-      resultColorScaleControl: control,
       resultVariants: data?.variantRefs,
       activeResultVariantId: data?.activeVariantId,
       resultProbes: select.resolvedProbes(state),
@@ -158,18 +148,11 @@ function panelHandlers(workspace: Workspace): Omit<PanelHandlers, "onSampleModel
     onFitView: viewer.fitDefaultView,
     onRotateModel: viewer.viewAlong,
     onViewModeChange: (viewMode) => viewer.setViewer({ viewMode }),
-    onResultModeChange: (resultMode) => viewer.setViewer({ resultMode }),
-    onStressComponentChange: (stressComponent) => viewer.setViewer({ stressComponent }),
     onSectionPlaneChange: (sectionPlane) => viewer.setViewer({ sectionPlane }),
-    onStressExaggerationChange: (stressExaggeration) => viewer.setViewer({ stressExaggeration }),
-    onDeformationScaleModeChange: (deformationScaleMode) => viewer.setViewer({ deformationScaleMode }),
-    onShowElementEdgesChange: (showElementEdges) => viewer.setViewer({ showElementEdges }),
     onHighlightBody: (highlightedBodyId) => viewer.setViewer({ highlightedBodyId }),
     onShowWorstMeshElementsChange: (showWorstMeshElements) => viewer.setViewer({ showWorstMeshElements }),
     onSelectedModeIndexChange: viewer.selectMode,
-    onToggleDeformed: viewer.toggleDeformed,
     onToggleDimensions: viewer.toggleDimensions,
-    onResultColorScaleSettingChange: viewer.setColorScale,
     onRemoveResultProbe: viewer.removeProbe,
     onClearResultProbes: viewer.clearProbes,
 
@@ -177,7 +160,6 @@ function panelHandlers(workspace: Workspace): Omit<PanelHandlers, "onSampleModel
     onCancelMesh: meshes.cancel,
     onRunMeshConvergence: (caseId, probe) => void meshes.runConvergence(caseId, probe),
     onCancelMeshConvergence: meshes.cancelConvergence,
-    onResultVariantChange: runs.showVariant,
 
     onResultFrameChange: playback.showFrame,
     onResultPlaybackToggle: playback.toggle,

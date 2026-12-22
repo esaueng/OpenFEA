@@ -1,19 +1,317 @@
+/* ---- The bar over the part ---- */
+
+.viewer-pane {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.viewer-pane > .viewer-column {
+  flex: 1;
+}
+
+.result-bar {
+  flex: none;
+  height: var(--control-h-lg);
+  display: flex;
+  align-items: stretch;
+  gap: var(--sp-3);
+  padding: 0 var(--sp-2);
+  overflow: hidden;
+  color: var(--color-text-muted);
+  background: var(--color-surface);
+  border-bottom: var(--border-thin);
+  font-size: var(--fs-sm);
+  white-space: nowrap;
+}
+
+.result-bar > *,
+.result-bar button {
+  flex: none;
+}
+
+.result-bar button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  min-width: var(--control-h-sm);
+  padding: 0 var(--sp-2);
+  color: inherit;
+}
+
+.result-bar button:hover:not(:disabled) {
+  color: var(--color-text);
+  background: var(--color-surface-2);
+}
+
+/* The bar cuts off what reaches past it. */
+.result-bar button:focus-visible {
+  outline-offset: -2px;
+}
+
+.result-bar button:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.result-bar button > span {
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.result-bar-name,
+.result-bar > .result-bar-menu {
+  color: var(--color-text);
+  font-weight: var(--fw-medium);
+}
+
+.result-bar-name,
+.result-bar-outdated {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  padding: 0 var(--sp-2);
+}
+
+.result-bar-outdated {
+  color: var(--color-warning);
+}
+
+.result-bar-cases,
+.result-bar-end {
+  display: flex;
+}
+
+.result-bar-end {
+  margin-left: auto;
+}
+
+.result-bar-cases [aria-pressed="true"],
+.result-bar-end [aria-pressed="true"] {
+  color: var(--color-text);
+  box-shadow: inset 0 -2px var(--color-accent);
+}
+
+.result-bar-end [aria-pressed="true"] {
+  background: var(--color-accent-dim);
+}
+
+.result-bar small {
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.result-bar .result-bar-worst {
+  padding: 0 var(--sp-1);
+  color: var(--color-warning);
+  border: 1px solid currentColor;
+  border-radius: var(--radius-sm);
+  font-size: var(--fs-mini);
+}
+
+/* Everything that can move has moved: names give way last. */
+.result-bar.tight > .result-bar-menu,
+.result-bar.tight > .result-bar-cases,
+.result-bar.tight > .result-bar-cases > .result-bar-menu {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.result-bar.tight > .result-bar-outdated > span {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.bent-scale {
+  position: absolute;
+  top: var(--control-h-lg);
+  right: var(--sp-2);
+  z-index: var(--z-popover);
+  width: min(300px, calc(100% - 2 * var(--sp-2)));
+  display: grid;
+  gap: var(--sp-2);
+  padding: var(--sp-3);
+  background: var(--color-surface);
+  border: var(--border-thin);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-panel);
+  white-space: normal;
+}
+
+.bent-scale .panel-copy,
+.bent-scale .field {
+  margin: 0;
+}
+
+@media (max-width: 640px), (pointer: coarse) {
+  .result-bar {
+    height: calc(var(--control-h-touch) + 1px);
+    gap: var(--sp-1);
+  }
+
+  .result-bar button {
+    min-width: var(--control-h-touch);
+  }
+
+  .bent-scale {
+    top: calc(var(--control-h-touch) + 1px);
+  }
+
+  .bent-scale button {
+    min-height: var(--control-h-touch);
+  }
+}
+
+/* ---- The color scale at the view ---- */
+
+.legend-values:has(.legend-end) {
+  min-height: var(--control-h-sm);
+}
+
+.legend-values:has(.legend-end) > span {
+  top: 6px;
+}
+
+.legend-end {
+  position: absolute;
+  top: 0;
+  min-width: var(--control-h-sm);
+  min-height: var(--control-h-sm);
+  padding: 0 var(--sp-1);
+  color: var(--color-text);
+  border-radius: var(--radius-sm);
+  font: inherit;
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+}
+
+.legend-end.lowest {
+  left: calc(-1 * var(--sp-1));
+}
+
+.legend-end.highest {
+  right: calc(-1 * var(--sp-1));
+}
+
+.legend-end:hover:not(:disabled) {
+  color: var(--color-accent);
+}
+
+/* Over the numbers, so that nothing moves when it opens or closes. */
+.legend-end-field {
+  position: absolute;
+  top: -2px;
+  left: calc(-1 * var(--sp-1));
+  z-index: 1;
+  width: min(170px, 100%);
+  background: var(--color-surface);
+  border-radius: var(--radius-md);
+}
+
+.legend-end-field.highest {
+  right: calc(-1 * var(--sp-1));
+  left: auto;
+}
+
+/* The words of the legend each take a row of their own. */
+.legend-end-field .input-with-unit > span {
+  grid-column: auto;
+}
+
+.legend-end-field .input-with-unit > .quantity-converted {
+  min-height: 26px;
+}
+
+.legend-end-field .field-error {
+  display: block;
+  padding: var(--sp-1) var(--sp-2);
+  font-family: var(--font-ui);
+  white-space: normal;
+}
+
+.legend-choice {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: stretch;
+  justify-content: space-between;
+  gap: var(--sp-1);
+  margin-bottom: var(--sp-1);
+  font-family: var(--font-ui);
+}
+
+.legend-choice > [role="group"] {
+  min-width: 0;
+  display: flex;
+  overflow: hidden;
+  border: var(--border-thin);
+  border-radius: var(--radius-md);
+}
+
+.legend-choice button {
+  min-width: var(--control-h-sm);
+  min-height: var(--control-h-sm);
+  padding: 2px var(--sp-2);
+  color: var(--color-text-muted);
+  font: inherit;
+}
+
+/* The group cuts off what reaches past it. */
+.legend-choice button:focus-visible {
+  outline-offset: -2px;
+}
+
+.legend-choice button + button {
+  border-left: var(--border-thin);
+}
+
+.legend-choice button:hover:not(:disabled) {
+  color: var(--color-text);
+}
+
+.legend-choice button[aria-pressed="true"] {
+  color: var(--color-text);
+  background: var(--color-accent-dim);
+  box-shadow: inset 0 -2px var(--color-accent);
+}
+
+/* The row stands beside the grip, so the small legend needs no empty line for it. */
+@media (max-width: 640px) {
+  .analysis-legend:has(.legend-choice) {
+    padding-bottom: 0;
+  }
+
+  .legend-choice {
+    margin-right: var(--sp-3);
+  }
+}
+
+@media (max-width: 640px), (pointer: coarse) {
+  .legend-choice button {
+    min-width: var(--control-h-touch);
+    min-height: var(--control-h-touch);
+  }
+
+  /* The target reaches up over the colors, which take no press. */
+  .legend-end::after {
+    content: "";
+    position: absolute;
+    inset: -14px -8px -2px;
+  }
+}
+
+/* ---- Results panel ---- */
+
 .viewer-section-note {
   margin: 0;
   color: var(--color-text-muted);
   font-size: var(--fs-sm);
   line-height: var(--lh-normal);
-}
-
-.deformation-scale {
-  display: grid;
-  gap: var(--sp-2);
-  margin: var(--sp-2) 0;
-}
-
-.deformation-scale .panel-copy,
-.deformation-scale .field {
-  margin: 0;
 }
 
 .run-history {

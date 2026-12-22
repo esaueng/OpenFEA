@@ -1,12 +1,15 @@
 import type { ResultField } from "@openfea/schema";
-import { resolveResultColorScale, type ResolvedResultColorScale, type ResultColorScaleSetting } from "../resultColorScale";
-import { resultValueForUnits, resultValueFromDisplayUnits, type UnitSystem } from "../unitDisplay";
+import { resolveResultColorScale, validManualResultRange, type ResolvedResultColorScale, type ResultColorScaleSetting } from "../resultColorScale";
+import type { StressLimit } from "../safetyFactorBasis";
+import { formatMaterialStress, resultValueForUnits, resultValueFromDisplayUnits, stressPascalsToProjectUnits, type UnitSystem } from "../unitDisplay";
 import type { ResultMode, StressComponent } from "../workspaceViewTypes";
 
 export interface ResultColorScaleControl {
   setting: ResultColorScaleSetting;
-  automaticMin: number;
-  automaticMax: number;
+  /** What the ends of the scale follow. */
+  range: "typed" | "limit" | "result";
+  /** Named with its value, "Yield strength 250 MPa", where the scale can end at it. */
+  limitLabel: string | null;
   displayMin: number;
   displayMax: number;
   units: string;
@@ -35,6 +38,9 @@ export function resultColorScaleFor(input: {
   /** The automatic range of `field` in the solver's units. */
   automaticRange: { min: number; max: number };
   setting: ResultColorScaleSetting;
+  /** What the material can take; it only applies to von Mises stress. */
+  limit: StressLimit | null;
+  scaleToLimit: boolean;
   /** Units of the converted field on screen. */
   displayUnits: string | undefined;
   unitSystem: UnitSystem;
@@ -57,13 +63,21 @@ export function resultColorScaleFor(input: {
     max: resultValueForUnits(field, input.automaticRange.max, unitSystem).value
   };
   const setting = colorScaleSettingForDisplay(field, input.setting, unitSystem);
-  const scale = resolveResultColorScale({ type: field.type, component: field.component, automaticRange, setting });
+  const limit = field.type === "stress" && (field.component ?? "von_mises") === "von_mises" ? input.limit : null;
+  const range = setting.rangeMode === "manual" && validManualResultRange(setting.manualMin, setting.manualMax) ? "typed" : limit && input.scaleToLimit ? "limit" : "result";
+  const scale = resolveResultColorScale({
+    type: field.type,
+    component: field.component,
+    automaticRange,
+    limit: limit && range === "limit" ? stressPascalsToProjectUnits(limit.pascals, unitSystem) : undefined,
+    setting
+  });
   return {
     scale,
     control: {
       setting,
-      automaticMin: automaticRange.min,
-      automaticMax: automaticRange.max,
+      range,
+      limitLabel: limit && `${limit.name} ${formatMaterialStress(limit.pascals, unitSystem)}`,
       displayMin: scale.min,
       displayMax: scale.max,
       units: input.displayUnits ?? field.units

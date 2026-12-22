@@ -65,6 +65,8 @@ describe("the command list", () => {
     store.update((state) => ({ ...state, results: resultSessionReducer({}, { type: "completed", studyId: study().id, runId: "run-1", bundle: staticResults("run-1"), inputsSignature: "a", currentSignature: "a", elapsedMs: 1 }) }));
     command("show:displacement").run();
     expect(store.getState()).toMatchObject({ navigation: { activeStep: "results" }, viewer: { resultMode: "displacement" } });
+    expect(command("show:stress:von_mises")).toMatchObject({ label: "Show stress, von Mises", shortcut: "1" });
+    expect(command("scale-end").unavailable).toBe("The colors already span this result");
     expect(command("report").unavailable).toBeUndefined();
   });
 });

@@ -524,7 +524,7 @@ describe("app CSS", () => {
     expect(css).not.toMatch(/\.panel-eyebrow,\n\.section-title \{/);
 
     // Card interiors resolve through the shared tokens.
-    for (const selector of [".result-probe-list", ".result-scale-controls",
+    for (const selector of [".result-probe-list",
       ".placement-chip", ".load-combination-row", ".shortcut-toggle"]) {
       expect(cssRule(selector), selector).toMatch(/padding:\s*var\(--card-pad\)/);
     }
@@ -653,7 +653,7 @@ describe("app CSS", () => {
 });
 
 test("a converted value leaves the typed text of a half-width field in sight", () => {
-  const halfWidth = ":is(.result-scale-range-inputs, .parametric-part-fields) .input-with-unit";
+  const halfWidth = ":is(.legend-end-field, .parametric-part-fields) .input-with-unit";
   expect(baseRule(`${halfWidth}:has(.quantity-converted)`, formsCss)).toMatch(/grid-template-columns:\s*minmax\(0, 1fr\);/);
   expect(baseRule(`${halfWidth} > .quantity-converted`, formsCss)).toMatch(/white-space:\s*normal;/);
 });
