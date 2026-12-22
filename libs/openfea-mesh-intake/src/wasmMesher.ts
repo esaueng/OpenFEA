@@ -214,7 +214,7 @@ export const STEP_GEOMETRY_REPAIR_LOST_VOLUME_ERROR_NAME = "StepGeometryRepairLo
 /** Per-body identity failures are not open-surface problems; their own action replaces that advice. */
 const ONE_MATERIAL_ACTION = "use one material for the whole model.";
 const FIX_OPEN_SURFACES_ACTION =
-  "Use Fix open surfaces on the Model step, or re-export the part from CAD as a solid body.";
+  "Use Fix open surfaces under Geometry, or re-export the part from CAD as a solid body.";
 
 /**
  * Extra Emscripten Module options passed to the gmsh-wasm factory on every

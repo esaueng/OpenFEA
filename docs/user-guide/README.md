@@ -1,82 +1,371 @@
-# User Guide
+# User guide
 
-OpenFEA starts on a local workspace screen with three paths:
+- [Start](#start)
+- [The workspace](#the-workspace)
+- [Choose an analysis](#choose-an-analysis)
+- [Set up a study](#set-up-a-study): [geometry](#geometry), [material](#material), [supports](#supports), [loads](#loads), [connections](#connections), [mesh](#mesh), [solver settings](#solver-settings)
+- [Run](#run)
+- [Results](#results): [how far to trust them](#how-far-to-trust-them), [safety factor](#safety-factor), [run history](#run-history)
+- [Reports and exports](#reports-and-exports)
+- [Size limits](#size-limits)
+- [Where projects are kept](#where-projects-are-kept)
 
-- **Try a sample** opens a part that is already set up; press **Run simulation** to solve it. Under **Samples**, choose what you want to find out (static stress, buckling, modal, frequency response, dynamic or thermal) and open one of the parts offered for it. Each part is offered only for the analyses it teaches something about, and its card says what that is. **Open another sample** in the Model panel offers the same list. A sample opens as a new project; the one you had open stays under **Recent**.
-- **New study** opens the simulation type picker, then asks for your part.
-- **Open a project file** loads a saved `.openfea.json` file, including embedded uploaded geometry and saved results when present.
+Results help you choose between designs. They do not replace a test or a
+responsible engineer.
 
-## Study Setup
+## Start
 
-Static, dynamic, and thermal studies work through Model, Material, Supports, Loads, Mesh, Run, and Results. Modal studies skip Loads because natural frequencies do not use applied loads.
+The start page offers three ways in:
 
-- Model: check that the part is the right one. Its size leads the panel, in the project's unit with the other unit beside it, because a file exported in the wrong unit shows there first; an imported part under 1 mm or over 10 m long is pointed out. Upload or replace the part (STEP, STP, STL, or OBJ), show dimensions, aim the camera down the X, Y, or Z axis (the model itself is not rotated), switch between model and mesh views, or enable one axis-aligned open section. Choose X/Y/Z, move its normalized offset, and flip the visible side. On Results the cut face shows the active result inside the material, on the same colour scale as the surface. Everywhere else, and where the result was not kept inside the material, it is hatched to mark solid material; the hatch carries no result. Loads, supports, probes, and labels remain visible. Samples also show their volume and the mass from the assigned material's effective density. The bracket is a simplified shape made for the solver, not a STEP file; the beam, cantilever and column are plain rectangular bars.
-- Material: assign starter materials and configure print parameters for 3D-printing materials. Print layer orientation changes the effective material properties used by OpenFEA Core. **Duplicate & edit** creates a project-only custom material, including optional ultimate strength, thermal conductivity and coefficient of thermal expansion (leave a field empty if you do not know the value). Every editor field uses the project's units, while saved values remain in Pa, kg/m³, `W/(m·K)` and 1/K. Custom definitions are always labeled user-supplied and unverified. A STEP model with more than one solid body lists the bodies, each with its own material picker; hovering a row highlights that body in the viewer, and a body without its own material uses the model material. Every body needs a material before Run. The first per-body choice discards a mesh generated without body identity; the new mesh keeps touching bodies as separate volumes bonded at a shared conformal interface (overlapping bodies are rejected), and a Boolean fuse can only join bodies that share one material. The report lists one material row per body, and the safety factor uses each element's own yield strength.
-- Typed units: every quantity field in the Supports, Loads and Mesh steps and in the custom-material editor takes a number in the unit shown next to it, or a number with another unit, such as `5 kN`, `2 in`, `150 psi`, `70 GPa` or `40 °F`. The unit box shows the converted value while you type, and leaving the field writes it in. A unit of another kind, an unknown unit, or a number that can be read in two ways (`1,500` may be 1500 or 1.5) is refused with a message, and nothing is saved. Case matters where it changes the meaning: `MPa` is not `mPa`. A fixed temperature converts with its offset; a temperature difference does not.
-- Supports: the step lists the supports already in the study, then the form to add one. Choose the type first (**Fixed**, **Displacement**, **Symmetry** or **Elastic**), pick the face, and add it. A displacement moves the face a set distance along one axis (mm, or in for US projects); zero behaves as a fixed component, and one face can take displacements along different axes. A fixed support holds all three directions by default; **Held directions → Chosen components** holds only the global X, Y or Z components you tick and leaves the others free (for example an antisymmetry plane, or a slide along one axis). A symmetry/roller support holds only the motion normal to its face; the face must be flat and within 1° of the global X, Y or Z axis, and any other face is refused with the measured angle rather than snapped to an axis. Cut the part on its symmetry planes and apply the matching share of the load: a half model carries half the load. In a modal study a symmetry plane keeps only the modes that are symmetric about it. An elastic support (foundation) rests the face on springs: enter a normal and a tangential stiffness per unit area in N/mm³ (lbf/in³ in US projects); the project file keeps N/m³. It is a Winkler foundation: each spring acts on its own, pulls as well as pushes (there is no lift-off), and the foundation does not spread load sideways. An elastic support with both stiffnesses can hold a part on its own, including in a modal study (no zero-frequency modes); one with only normal or only tangential stiffness needs another support, and the Run step says so. Symmetry, per-component and elastic supports are marked as new until an automated browser run covers them. The form says before you add a support which directions it holds, and support rows and the report list them. Modal studies offer fixed, symmetry and elastic supports but not prescribed displacement. Thermal studies replace supports with fixed temperatures (°C, or °F in US projects), and the step is headed **Temperatures**. Two faces at different temperatures drive heat through the part on their own, so such a study needs no heat load.
-- Selecting several faces: click a face to make it the primary pick, then Ctrl-click (⌘-click on macOS) more faces to add them, or Ctrl/⌘-click a selected face to remove it. The picks are the same list as the **Additional faces** checklist in the panel, the faces are highlighted in the viewer, and the selection chip says how many are selected. Shift+drag still pans the view. From the keyboard, Tab into the face list at the top left of the viewer, turn on **Add to selection**, and press Enter or Space on each face; a pressed face is in the selection. **Named selections…** saves the current faces under a name, renames a saved selection, and deletes one that no support or load uses. **Use** loads a saved selection, and the next support or load you add references it as a whole, so one named selection can carry several supports and loads; their rows name it and list its faces. Changing the picked faces after **Use** applies the next Add to the faces as picked instead. Saved selections store each face's B-rep face ID and fingerprint and are kept in the project file. Saving, renaming or deleting an unused named selection does not mark results outdated.
-- Loads: the step lists the loads already in the study, then the form to add one. Choose the type first: **Force**, **Pressure**, **Surface traction**, **Body force**, **Remote force**, **Payload mass** or **Bolt preload**; thermal studies offer **Heat flux** and **Heat generation** (W/m² and W/m³, or BTU/(h·ft²) and BTU/(h·ft³) in US projects; negative values take heat out). A force is a total, distributed over the selected face; moving its visual arrow point does not change the solve. The form and each row say what the solver does with the value: a pressure shows the total force it makes on the selected faces, and a force shows its average pressure. The face area comes from the CAD file; without one the total is left out. A pressure acts at right angles to the face everywhere, also on a curved one: **Into the face** (the default) or **Out of the face (suction)**. An older study may hold a pressure with a fixed direction that is not at right angles to its face. It still solves as it did, as a force per area in that direction; its row says so, and choosing a side in its editor makes it an ordinary pressure. Surface traction is force per area, while a body force is force per volume over a selected body. A remote force acts at a point away from the face, given as X, Y and Z in the project's length unit along the global axes (from the origin of the CAD file, or from the lowest corner of a sample). The solver applies an equivalent distributed force and moment; it is not a rigid MPC coupling. Bolt preload is an equivalent load: it is static-only and requires two opposing faces; it is a bonded-linear equal/opposite load pair without contact, slip, or fastener stiffness. Payload loads can use selected payload objects and material density to calculate mass. Every structural study starts with an enabled **Default** load case. Add cases, rename or disable them, and assign each load to exactly one case. Static studies can also add signed combinations; dynamic combinations are intentionally unavailable.
-- Mesh: choose coarse, medium, fine, or ultra, or type an **Element size** (the length of an element edge) instead; an empty field uses the preset. The line below the field says how many nodes the mesh will have: counted for the beam and cantilever samples, estimated for other parts, where the real count is usually within about 40% of it. A size that needs more nodes than the browser can solve is not refused: the line gives the coarser size the mesh will get, and the finished mesh carries a warning with both sizes. Changing the preset or the size discards a mesh made at the old one; Undo brings it back. On a STEP part the preset sets the element size from the part itself: a fraction of its overall length (1/12, 1/20, 1/30 or 1/45) or of its thinnest wall (one element through the wall at medium, two at ultra), whichever is smaller, with 8 to 16 elements around holes and fillets. A preset uses at most its share of the DOF limit (10%, 25%, 50% or 85%), so a large thin sheet gets larger elements than the wall alone would ask for, and the mesh summary says so. If the generated mesh still exceeds the limit, the mesher enlarges every element size until it fits and reports the old and new size; elements stay quadratic. The generated mesh summary is stored as a study artifact. Multi-body models may add fuse, tie, or contact connections between named face selections; tie/contact preserve part identity during meshing. For a static study, select an enabled load case and set a displacement-probe point to run the automatic coarse-to-medium-to-fine convergence ladder. The point defaults to the primary load application point.
-- Mesh → **Local sizing** (STEP models): select a face in the viewer or with the keyboard face list, type a size in project units (mm, or in for US projects; at least 0.05 mm) and choose **Add to selected face**. The element size is that size on the face and grows back to the preset size away from it, so a hole wall or fillet can be fine while the rest of the part stays coarse. Each listed face has its own size field (Enter or leaving the field saves it, Escape restores it) and a remove button. The node estimate of the Mesh step includes the local sizes; if they would need far more than the DOF limit, **Generate mesh** stops with a message instead of starting gmsh, and if they exceed it by less you are warned that the mesher will enlarge every size, local sizes included, to fit. Sizes are stored per CAD face (face id plus a geometric fingerprint); a face that changed shape in a new model version is reported in the mesh warnings and left at the preset size. Sizes not finer than the preset size have no effect. Edges cannot be sized: the STEP face registry has no B-rep edge identities. The convergence ladder below always runs uniform presets. Its accuracy evidence is in [validation](../validation/README.md#local-mesh-sizing).
-- Run: review readiness messages, start an OpenFEA Core run, watch progress/log events, or cancel an active local run.
+- **Try a sample** opens a part that is already set up. Press **Run simulation**
+  to solve it. Under **Samples**, first choose what you want to find out, then a
+  part. Each part is offered only for the analyses it teaches something about,
+  and its card says what that is.
+- **New study** asks for the analysis type and then for your part.
+- **Open a project file** loads a saved `.openfea.json` file with its geometry
+  and results.
 
-For modal analysis, choose 1–30 modes under Solver settings (default 6). Every assigned material must have density, and the model must be constrained against rigid-body motion. If supports are insufficient, OpenFEA stops with a Supports-step error instead of showing a numerical solver failure.
+Every project you open or create is a project of its own. Earlier ones stay
+under **Recent**, where you can rename or delete them.
 
-For steady thermal analysis, assign a material with conductivity, add at least one prescribed temperature, and add surface heat flux and/or volumetric heat generation as needed. Temperatures are entered in the visible project units and converted explicitly; heat flux and heat generation use `W/m²` and `W/m³`. Results include temperature, heat-flux magnitude/vector, and energy-balance error.
+## The workspace
 
-Tie connections constrain all three displacement components. Contact constrains only the initial interface normal and leaves tangential motion free; it is an initially closed linear penalty, so the faces cannot lift off. In a static study, **Can open** under a contact in Mesh lets the faces separate and adds a friction coefficient. The study is then nonlinear: it takes longer, every load case and combination is solved on its own, and results cannot be added or scaled. Sliding is taken to be small, and impact is not covered.
+**The outline** on the left lists the project: its geometry, its studies, and
+everything in the open study with its value and state. Click a row to open it on
+the right. A row that needs something says so, and so do the rows above it.
+Clicking a load or support opens it for editing and marks its faces in the
+model.
 
-Turning on **Material can yield** under Solver settings also makes a static study nonlinear. Stress then stops at the yield strength of the assigned material, without hardening. It needs quadratic (Tet10) elements, which every mesh gets unless the part is too large for them.
+- Right-click a row, or use its ⋯ button, for what you can do with it.
+- Arrow keys walk through the outline, Enter opens, F2 renames a study, Delete
+  removes.
+- **Next: …** at the bottom of the right panel follows the outline from top to
+  bottom, for people who prefer to be led.
+- On narrow screens the outline opens as a drawer.
 
-Editing a custom material that is assigned to a study clears that study's stale displayed results. An assigned custom material cannot be deleted; assign a different material first. Unknown material IDs in older or hand-edited files are reported explicitly instead of being replaced by Aluminum 6061.
+**Search** (Ctrl K, ⌘K on macOS) finds every command, section, load and support
+by name.
 
-Surface traction, volume force, and remote force work in static and dynamic cases. Equivalent bolt preload is intentionally unavailable in dynamic studies. A volume force on imported multi-body geometry requires an unambiguous body-to-element mapping; OpenFEA reports a mapping error rather than applying it to a guessed body. Remote and preload selections are also checked for enough area and geometric rank to preserve their requested force and moment.
+| Key | Action |
+| - | - |
+| Ctrl/⌘ K | Search commands |
+| Ctrl/⌘ S | Save the project to a file |
+| Ctrl/⌘ Z, Shift Ctrl/⌘ Z | Undo, redo |
+| H | Fit the part in the view |
+| N, B | Next section, section before |
 
-After meshing, **Element quality** in the Mesh panel lists the worst value, the worst-5% value and the median of four tetrahedral shape metrics — scaled Jacobian, aspect ratio R/(3r), and minimum and maximum dihedral angle — with a small histogram and the number of elements past each warning threshold (scaled Jacobian < 0.2, aspect ratio > 3, dihedral angle < 10° or > 165°). Quadratic Tet10 meshes add det J at the solver's four Gauss points: an element with det J ≤ 0 would be rejected by the solver, and a min/max ratio below 0.1 marks a strongly distorted curved element. **Show worst elements** highlights the 20 lowest-quality elements in the mesh view. The metrics are dimensionless, are computed from the mesh that is actually solved, and are for review only; they never block a solve. The PDF report repeats them in its Mesh section.
+Single-key shortcuts can be turned off under **Keyboard shortcuts** in the
+Project menu.
 
-**Mesh convergence** in the Mesh panel solves one static case on coarse, medium and fine meshes and tracks maximum displacement and unaveraged peak von Mises stress; you can also track the displacement at one point, typed in global coordinates. For each peak it says whether the value is mesh independent, gives the observed order of convergence and an estimate of the value on an infinitely fine mesh, and says when a stress peak cannot settle because it sits at a support edge or a sharp inside corner. The estimate comes from the trend of the three meshes; it is not a solved result. The chart plots both peaks against actual DOF. A red capped/skipped marker means that rung was not solved. The verified automatic browser route is guarded at 150,000 DOF. Verified means every 150k static case in the [solve ladder](../validation/solve-ladder.md) finished in Chromium within the memory budget and passed its parity gates, not that 150k solves are fast: on a busy 4-core machine a compact block took up to 39 seconds and a slender bar (L/H = 50) up to 10 seconds; more load cases, modes or stored frames take longer. The matrix-free WebGPU operator remains available for development benchmarks, but automatic large-model routing is disabled until the full CG iteration loop is GPU-resident and an end-to-end browser benchmark establishes a release ceiling. A displacement counts as converged within 2% of the estimate and a peak stress within 5%. A ladder with a failed or skipped mesh is inconclusive. Running the ladder does not change the working mesh selection or replace the active results.
+**Typed units.** Every quantity field takes a number in the unit beside it, or a
+number with another unit, such as `5 kN`, `2 in`, `150 psi`, `70 GPa` or
+`40 °F`. The unit box shows the converted value while you type. A unit of
+another kind, an unknown unit, or a number that can be read in two ways (`1,500`
+may be 1500 or 1.5) is refused with a message, and nothing is saved. Case
+matters where it changes the meaning: `MPa` is not `mPa`. A fixed temperature
+converts with its offset; a temperature difference does not.
 
-## Results And Reports
+## Choose an analysis
 
-Static runs show stress, displacement, safety factor, and tensor-derived principal stress fields.
+A project holds any number of studies of the same part. **New study** in the
+outline adds one from the open study and copies what applies: supports and loads
+that the other analysis cannot use are not copied, and OpenFEA says so.
 
-With a manual color range, values below it are drawn grey and values above it magenta, and the legend lists both. **Deformed shape** draws the computed displacement multiplied by the factor shown in the legend. **Automatic** picks a factor that makes the movement visible, **True scale** draws it as far as it really moves, and **Factor** takes your own number. The factor is the same in every frame of a run and does not depend on the display units. **Element edges** draws the solved mesh over the result, so you can see how many elements carry a stress peak.
+| Analysis | It answers | Needs |
+| - | - | - |
+| Static | Stress and deflection under steady loads | Supports or springs, loads, yield strength |
+| Buckling | How many times larger the loads can grow before a slender part buckles | Supports, loads |
+| Modal | Natural frequencies and mode shapes | Density. Loads play no part |
+| Frequency response | How strongly the part vibrates under a repeating load, at each frequency | Density, loads, a damping ratio |
+| Dynamic | Motion and stress over time | Density, loads, a time range |
+| Thermal | Temperature and heat flow once the part has settled | Conductivity, and a fixed temperature or convection |
 
-A section cut interpolates linearly between the solved nodes. Its stress is the average of the elements at each node, like the surface colours, so it stays below the unaveraged element peak in the headline. The contours show while an animation is paused; while it plays the cut is hatched. For large dynamic runs only the frame with the highest stress keeps values inside the material, and very large results are left out of the project file; the section panel says so when the cut face has no result.
+All analyses assume small deformations and one-way coupling. What is not
+covered: large displacements and rotations, impact, fatigue, shells and beams,
+hardening, creep, and properties that change with temperature.
 
-**Run history** lists the last 20 finished runs of a study with their mesh size and main figures, the change against the run before, and what changed in the setup, for example `Mesh: medium → fine` or `L1: Force 500 N → Force 800 N`. **Compare with another study** adds the latest run of another study of the same analysis type, compared with the latest run of this one. Only the latest run can be shown on the model: earlier runs keep these figures, not their fields. The history is saved in the project file, undo does not remove it, and deleting a study deletes its runs.
+## Set up a study
 
-**Result quality** under the headline values says how far they can be trusted. Each line gives a measured value, a verdict (pass, check or concern) and what to do about it: element type and count, badly shaped elements, force or heat balance, solver residual, how much neighbouring elements disagree at the stress peak, mesh convergence, and whether the peak sits at a support edge or a sharp inside corner, where linear elasticity has no finite stress. Dynamic runs add the number of time steps per period of the first mode; modal runs add modes found and cumulative effective mass, with 90% per direction as the usual target. The safety-factor statement above it is conditional on these lines, and is withdrawn while one of them is a concern. A result saved by an earlier version has no measurements to judge and says so.
+### Geometry
 
-The safety factor is a material strength divided by element-peak von Mises stress. **Safety factor** in Results chooses the strength it is based on: the yield strength (the default, and what every older project reads as), the ultimate strength, or an allowable stress typed in the project stress unit (MPa for metric projects, ksi for imperial). The choice is saved with the study. Changing it re-scales the stored result from the solved stress; it never re-runs the solve and does not mark the results outdated. The headline ("Min safety factor (yield, von Mises)"), verdict, legend, reverse check, PDF report, offline result viewer and CSV/VTU metadata all name the basis in use. The fixed SF color scale (red below 1, orange to yellow from 1 to 2, blue from 2) is the same on every basis. No built-in material lists an ultimate strength, so **Ultimate strength** is offered only for a custom material that has one (**Duplicate & edit** has an optional ultimate-strength field) and says why when it is not. Ultimate and allowable need one material strength for the whole model: a model whose bodies have different materials or process settings stays on yield. Additive knock-down factors scale the ultimate strength with the yield strength, and the allowable is compared with the knocked-down yield the solver used. When multiple static cases or combinations are enabled, Results adds a run-variant selector and an Envelope. Envelope stress is the maximum recovered von Mises at each node; envelope displacement keeps the complete vector from the variant with the largest magnitude. Pinned envelope probes identify the governing case or combination near the probe.
+Check first that the part is the right one. Its size leads the panel, in the
+project's unit with the other unit beside it, because a file exported in the
+wrong unit shows there first. An imported part under 1 mm or over 10 m long is
+pointed out.
 
-Dynamic runs add timed frames and may include velocity and acceleration fields. Dynamic cases share the assembled system but are independent transients; each completed case is saved separately as it finishes, so switching cases loads only the selected transient payload. Modal runs show a frequency table and normalized vector mode shapes. Selecting a mode creates 24 sinusoidal phase frames in the browser; the Phase control and visualization amplitude do not represent physical displacement.
+- Upload a STEP file (`.step` or `.stp`), build a simple part from a few
+  dimensions, or open a sample. STL and OBJ files can be viewed and measured but
+  not solved, because they hold only the triangles of the surface; export STEP
+  from your CAD program instead.
+- A STEP file with open surfaces offers **Fix open surfaces**.
+- Show dimensions, aim the camera down an axis, switch between model and mesh,
+  or cut the part open along X, Y or Z.
+- The bracket sample is a simplified shape made for the solver, not a STEP file.
+  The beam, cantilever and column are plain rectangular bars.
 
-Thermal runs show nodal temperature, heat-flux magnitude/vectors, and energy balance. **Download report** builds a PDF from the active result when you ask for it. It draws its own figures in the 3D view for a moment and then puts your view back. The report states the mesh, solver, solve time and residual the run recorded about itself, load directions and support components in the global axes shown in the figures, the result-quality checks, and the latest mesh convergence check for the study. **Export**, **Offline HTML** creates one self-contained offline HTML file with the solved surface mesh, fields, headline values, verdict, result-quality checks, and provenance embedded; it can be sent to a colleague and opened without OpenFEA or a server. Saved local project files include completed result bundles so a project can be reopened without rerunning the study.
+### Material
 
-**Export selected-state CSV** and **Export selected-state VTU** save the canonical raw values for the active run variant and the currently selected static state, dynamic frame, or modal mode. The files identify the Z-up coordinate system, coordinate units, field units and components, variant, frame/mode identity, and what computed the values. Nodal stress is the average of the elements at each node, so its maximum is lower than the unaveraged element peak in the headline. VTU uses the canonical Tet4/Tet10 volume connectivity for ParaView-compatible unstructured grids; surface-only nodal fields remain surface-supported and use `NaN` at volume-interior nodes rather than invented values. CSV includes stable one-based node and element identifiers plus explicit connectivity. These v1 exports contain one selected state, not an entire transient series. OpenFEA refuses stale topology and requests estimated to exceed the 128 MB browser-memory budget instead of truncating output.
+Pick a material from the library. A 3D-printing material also has print
+settings; layer orientation changes the effective properties the solver uses.
 
-Open **Validation** from the workspace activity action to compare the cantilever, plate-with-hole stress-concentration, and 100k-class scale cases against checked-in release baselines. **Run live** executes the selected benchmark in a worker and reports theory/reference values, tolerance, measured error, residual, iterations, and elapsed time.
+- **Duplicate & edit** makes a material for this project only. Ultimate
+  strength, thermal conductivity and thermal expansion are optional: leave a
+  field empty if you do not know the value. Your own materials are always
+  labelled user-supplied and unverified.
+- A material that is assigned cannot be deleted; assign another one first.
+- A part with several solid bodies lists them, each with its own material.
+  Hovering a row marks that body in the model. A body without its own material
+  uses the material of the part. Bodies with different materials stay separate
+  volumes, and the safety factor uses the strength of each.
+- Thermal expansion is not set for PLA, PLA+, PETG, CF nylon and the tough and
+  standard resins, because published values differ too much. Enter a measured
+  value to use them with a temperature load.
 
-## Local Storage And Overflow Recovery
+### Supports
 
-OpenFEA keeps simulation work local by default. Small workspace state uses
-`localStorage`; large completed result bundles use IndexedDB. When the browser
-reports that its autosave quota is exceeded, OpenFEA first requests persistent
-site storage to reduce eviction and then asks before any network upload.
+Choose the type, pick a face, and add it. The form says beforehand which
+directions the support holds.
 
-- **Cancel** keeps the project local. Use **Save project** to write a complete
-  `.openfea.json` file. Chromium browsers can write to a user-selected file;
-  browsers without the File System Access picker download the file instead.
-- **Allow** encrypts the recovery snapshot in the browser and uploads only the
-  ciphertext to the private `opencae-project-backups` R2 bucket. The
-  decryption key stays in the browser. Backups expire automatically after 30
-  days and are used only if the normal IndexedDB reload restore is unavailable.
-  All users share a daily cloud-recovery storage limit (10 GiB per UTC day by
-  default). If it is reached, OpenFEA says so, keeps the project open in the
-  browser, and cloud recovery reopens after 00:00 UTC; use **Save project**
-  meanwhile.
+| Type | What it does |
+| - | - |
+| Fixed | Holds all three directions, or only the global X, Y or Z components you tick |
+| Displacement | Moves the face a set distance along one axis. Zero holds it. One face can take several |
+| Symmetry | Holds only the motion at right angles to the face. The face must be flat and within 1° of a global axis; any other face is refused with the measured angle |
+| Elastic | Rests the face on springs, given as stiffness per area. Each spring acts on its own and pulls as well as pushes, so the part cannot lift off |
 
-Browser code cannot silently expand its own quota or write to arbitrary system
-directories. A user-selected file is the only standards-based route outside
-browser-managed storage, and persistent write permission varies by browser.
+- On a symmetry plane, cut the part and apply the matching share of the load. A
+  modal or buckling study then finds only the symmetric modes.
+- An elastic support with a normal and a tangential stiffness can hold a part on
+  its own. With only one of them it needs another support.
+- Symmetry, single-direction and elastic supports are marked as new until an
+  automated browser run covers them.
+
+In a thermal study this section is called **Temperatures**. A **Temperature**
+keeps a face at a set value. **Convection** exchanges heat with air or water:
+enter the heat transfer coefficient and the temperature of the fluid. A study
+needs at least one of the two.
+
+### Loads
+
+| Type | What it does |
+| - | - |
+| Force | A total, spread over the face. Where you click only places the arrow |
+| Pressure | Force per area at right angles to the face everywhere, also on a curved one: into the face, or out of it (suction) |
+| Surface traction | Force per area in one fixed direction |
+| Body force | Force per volume over a whole body |
+| Remote force | A force at a point away from the face. The solver applies the equal force and moment to the face; nothing rigid connects the two |
+| Payload mass | The weight of something resting on the part, typed or computed from an object and its material. Its inertia is not included in vibration studies |
+| Bolt preload | Two equal and opposite forces that pull two faces together. The joint cannot open or slip, and the bolt has no stiffness. Static and buckling studies only |
+| Temperature | Heats or cools the whole body against a stress-free temperature, or takes the temperatures of a thermal study in the same project. Static and buckling studies only |
+| Heat flux, heat generation | Heat through a face, or made inside a body. Thermal studies only; a negative value takes heat out |
+
+- The form and every row say what the solver does with the value: a pressure
+  shows the total force it makes, a force shows its average pressure.
+- A remote force is placed in the project's length unit along the global axes,
+  measured from the origin of the CAD file, or from the lowest corner of a
+  sample.
+- An older study may hold a pressure with a fixed direction that is not at right
+  angles to its face. It still solves as it did, as a traction, and its row says
+  so. Choosing a side in its editor makes it an ordinary pressure.
+
+**Load cases.** A static or dynamic study starts with one enabled **Default**
+case. Add cases, rename or disable them, and give each load to one case. Static
+studies can also combine cases with signed factors.
+
+**Several faces.** Click a face, then Ctrl-click (⌘-click on macOS) others to
+add or remove them. From the keyboard, Tab to the face list at the top left of
+the model, turn on **Add to selection**, and press Enter on each face. **Named
+selections…** keeps a set of faces under a name so that several supports and
+loads can use it.
+
+### Connections
+
+This section appears when the part has more than one body. Without connections,
+bodies that touch are joined into one part. Once a study has a tie or contact,
+every body needs one.
+
+| Type | What it does |
+| - | - |
+| Tied | The faces move as one, as if glued or welded. The two meshes may differ |
+| Contact | The faces slide on each other but stay together |
+| Fused | The bodies are joined into one before meshing. They must share one material |
+
+- **Add wherever bodies touch** finds the touching faces and connects each pair.
+- In a static study, **Can open** under a contact lets the faces separate, and
+  you can add friction. The study is then nonlinear. Each body must be held on
+  its own or be pressed together by the loads. Sliding is taken to be small.
+- Ties and contacts are held by very stiff springs, so a tiny gap or overlap
+  remains.
+- In a thermal study both pass heat as if the bodies were one. No contact
+  resistance is added.
+
+If a run stops because a body can move freely, the message names what is loose
+and links to the section where you can hold it.
+
+### Mesh
+
+You can skip this section: **Run simulation** builds the mesh it needs. Open it
+to choose how fine the mesh is.
+
+- **Quality preset** or **Element size.** A typed size replaces the preset's. The
+  line below says how many nodes the mesh will have: counted for the plain bars,
+  estimated for other parts, where the real count is usually within 40%.
+- On a STEP part a preset takes the smaller of a share of the part's length
+  (1/12, 1/20, 1/30 or 1/45) and of its thinnest wall (one element through the
+  wall at medium, two at ultra), with 8 to 16 elements around holes and fillets.
+- A size that needs more nodes than the browser can solve is not refused. The
+  mesh gets coarser until it fits, and both sizes are reported.
+- Changing the preset or the size discards the old mesh. Undo brings it back.
+
+**Local sizing** (STEP parts) gives one face a finer mesh that grows back to the
+overall size away from it. Pick a face, type a size of at least 0.05 mm, and
+choose **Add to selected face**. Sizes belong to the CAD face; if a new version
+of the part changed that face, the mesh warns you and leaves it at the overall
+size. Edges cannot be sized.
+
+**Element quality** lists the worst, worst-5% and median values of four shape
+measures with a warning count for each. **Show worst elements** marks the 20
+worst in the mesh view. The numbers are for review and never block a run.
+
+**Mesh convergence** (static studies) solves one load case on the coarse, medium
+and fine presets and follows the largest displacement and stress, and the
+displacement at a point if you give one. For each it says whether the value
+still depends on the mesh and estimates where it is heading. A displacement
+counts as settled within 2% of that estimate, a stress within 5%. A stress peak
+at a support edge or a sharp inside corner cannot settle, and the check says so.
+It uses the presets without your typed or local sizes, and does not change the
+study's mesh or results.
+
+### Solver settings
+
+The defaults suit most studies. What can be changed:
+
+- **Static:** **Material can yield** stops the stress at the yield strength
+  without hardening, so real parts usually deform less than calculated. **Load
+  steps** sets in how many parts the load is applied when the study is nonlinear.
+- **Buckling and modal:** the number of modes, 1 to 30.
+- **Frequency response:** the frequency range, the number of points and the
+  damping ratio, which sets how high the peaks are. If a modal study of the same
+  setup has been solved, its frequencies are offered to set the range.
+- **Dynamic:** start and end time, time step, how often a frame is stored, the
+  load's course over time, and damping.
+
+A nonlinear study takes longer, solves every case and combination on its own,
+and its results cannot be scaled: twice the load no longer gives twice the
+result.
+
+## Run
+
+**Run simulation** is in the top bar. When something is missing, the list says
+what it is and links to it. While a run is going, the button shows the progress
+and stops it. A run that is stopped or fails leaves the last results in place.
+
+Edits after a run mark its results **outdated** instead of removing them. Undo
+the edit and they are current again.
+
+## Results
+
+Each analysis opens on its answer.
+
+| Analysis | Shows |
+| - | - |
+| Static | Stress (von Mises, principal and tensor components), displacement, safety factor. Contact pressure and plastic strain where they apply |
+| Buckling | The load factor of each mode. The lowest decides: at 3 the part buckles under three times your loads, below 1 before they are reached. Real parts are never perfectly straight and buckle earlier |
+| Modal | Frequencies, mode shapes and how much of the mass each mode moves. The size of a mode shape has no physical meaning |
+| Frequency response | Amplitude against frequency, with the peaks marked, and the stress and displacement at the frequency you choose |
+| Dynamic | Frames over time, opened at the highest stress, with velocity and acceleration |
+| Thermal | Temperature, heat flow, and how well heat in and heat out balance |
+
+If a nonlinear run cannot carry the full load, the result is the last state that
+was in balance. The panel says how much of the load that is.
+
+- **Colour range.** With a range you type, values below it are grey and values
+  above it magenta, and the legend lists both.
+- **Deformed shape** multiplies the computed movement by the factor in the
+  legend. **Automatic** makes it visible, **True scale** draws it as far as it
+  really moves, **Factor** takes your own number.
+- **Element edges** draws the solved mesh over the result, so you can see how
+  many elements carry a peak.
+- **Section** cuts the part open and shows the result inside the material on the
+  same colours. Its stress is averaged at the nodes, like the surface colours,
+  so it stays below the peak in the headline. A hatched cut has no result to
+  show: while an animation plays, for older results, and for very large runs
+  that keep only their peak frame.
+- **Probes.** Click the part to read a value.
+- **Several load cases** add a list of cases, combinations and an **Envelope**:
+  the highest stress at each node over all of them, and the case it came from.
+
+### How far to trust them
+
+**Result quality** under the headline gives a measured value, a verdict and what
+to do about it for element type and count, badly shaped elements, balance of
+forces or heat, the solver's residual, how much neighbouring elements disagree
+at the stress peak, mesh convergence, and whether the peak sits at a support
+edge or a sharp inside corner, where the theory has no finite stress. Dynamic
+runs add time steps per period; modal runs add the share of the mass the modes
+cover. The safety-factor statement is withdrawn while one of these is a concern.
+
+**Compare the solver with known answers** in the Project menu lists published
+and closed-form cases. **Run live** solves one of them on your computer and shows
+the reference, the tolerance and the measured error.
+
+### Safety factor
+
+The safety factor is a strength divided by the highest von Mises stress in any
+element. **Safety factor** chooses the strength: the yield strength (the
+default), the ultimate strength, or an allowable stress you type. Changing it
+rescales the stored result and never solves again. Every headline, legend,
+report and export names the basis.
+
+- No library material lists an ultimate strength, so that choice needs a
+  material of your own that has one.
+- A part whose bodies have different materials or print settings stays on yield.
+
+### Run history
+
+The last 20 finished runs of a study are listed with their mesh size and main
+figures, the change against the run before, and what changed in the setup, for
+example `Mesh: medium → fine` or `L1: Force 500 N → Force 800 N`. **Compare with
+another study** adds the latest run of another study of the same type. Only the
+latest run can be shown on the model; earlier ones keep their figures. The
+history is saved in the project file, and undo does not remove it.
+
+## Reports and exports
+
+- **Download report** builds a PDF with the setup, mesh, solver record, figures,
+  result-quality checks and the latest convergence check.
+- **Offline HTML** is one file with the solved surface and its values that a
+  colleague can open without OpenFEA.
+- **CSV and VTU** hold the raw values of the state you are looking at (one case,
+  frame or mode), with units, coordinate system and origin. VTU opens in
+  ParaView. Values that exist only on the surface are `NaN` inside the part. A
+  file that would need more than 128 MB of memory is refused, not shortened.
+- **PNG** is a picture of the view.
+
+## Size limits
+
+Everything runs on your computer, in one browser tab. A model is refused with
+the reason when it does not fit; it is never solved in part.
+
+The verified automatic browser route is guarded at 150,000 DOF (degrees of
+freedom: three per node, one in a thermal study). Verified means that every 150k
+static case in the [solve ladder](../validation/solve-ladder.md) finished in
+Chromium within the memory budget and passed its checks, not that such solves
+are fast: on a busy 4-core machine a compact block took up to 39 seconds and a
+slender bar up to 10. More load cases, modes or stored frames take longer.
+
+## Where projects are kept
+
+Projects and results are kept in this browser, and nothing is uploaded unless you
+allow it. A project that no longer fits says **Not saved in this browser**. Then:
+
+- **Save to file** (Ctrl/⌘ S) writes a complete `.openfea.json` file. A file over
+  96 MiB is saved without the values inside the material or, if that is not
+  enough, without results, and OpenFEA says so.
+- **Storage** in the top bar offers an encrypted recovery copy. It is encrypted
+  in the browser, and only the encrypted data is uploaded; the key stays with
+  you. Copies expire after 30 days and are used only when the browser's own copy
+  is gone. All users share a daily limit (10 GiB per UTC day by default); when it
+  is reached, copies are possible again after 00:00 UTC.
+
+A browser can clear its storage. Keep a file of anything that matters.

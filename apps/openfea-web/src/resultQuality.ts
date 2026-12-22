@@ -161,7 +161,7 @@ function shapeLine(flagged: number, elements: number, affected: MeshAffects): Qu
     status,
     detail: status === "pass"
       ? "Every element is inside the shape limits."
-      : `Long or flat elements read ${affected.quantity} badly. In the Mesh step use Show worst elements, and refine if any sit where the result matters.`
+      : `Long or flat elements read ${affected.quantity} badly. Under Mesh, use Show worst elements, and refine if any sit where the result matters.`
   };
 }
 
@@ -359,11 +359,11 @@ function convergenceLine({ summary, study, variant, convergenceRecords, unitSyst
     return { ...base, value: "Not checked", status: "check", detail: convergenceUnchecked(summary) };
   }
   const found = convergenceRecordForStudy(convergenceRecords, study, variant?.kind === "case" ? variant.caseId : undefined);
-  if (!found) return { ...base, value: "Not checked", status: "check", detail: "One mesh cannot show its own error. Run Mesh convergence in the Mesh step." };
-  if (!found.current) return { ...base, value: "Out of date", status: "check", detail: "The convergence check was made for another setup. Run it again in the Mesh step." };
+  if (!found) return { ...base, value: "Not checked", status: "check", detail: "One mesh cannot show its own error. Run Mesh convergence under Mesh." };
+  if (!found.current) return { ...base, value: "Out of date", status: "check", detail: "The convergence check was made for another setup. Run it again under Mesh." };
   const { displacement, peak_stress: stress } = analyzeConvergence(found.record);
   const value = convergenceHeadline(found.record);
-  if (displacement.verdict === "inconclusive") return { ...base, value, status: "check", detail: "The convergence check did not finish on three usable meshes. Look at its reasons in the Mesh step." };
+  if (displacement.verdict === "inconclusive") return { ...base, value, status: "check", detail: "The convergence check did not finish on three usable meshes. Look at its reasons under Mesh." };
   // The ladder judges its own fine mesh; the working mesh may be coarser.
   const shortfall = isStructuralResultSummary(summary) && displacement.extrapolated
     ? Math.abs(lengthForUnits(summary.maxDisplacement, summary.maxDisplacementUnits, "SI").value - displacement.extrapolated) / displacement.extrapolated

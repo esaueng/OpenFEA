@@ -2565,7 +2565,7 @@ describe("run readiness, tier labels and result capture locks", () => {
     expect(html).toContain("2,880 quadratic tetrahedra (Tet10)");
     expect(html).toContain("Edge of a support");
     // Each open line says what to do about it, and each line carries its verdict as text.
-    expect(html).toContain("Run Mesh convergence in the Mesh step.");
+    expect(html).toContain("Run Mesh convergence under Mesh.");
     expect(html.match(/class="result-quality-status">(Pass|Check|Concern)</g)).toHaveLength(7);
     // 1.17e-10 against a 1e-10 target is not worth a warning.
     expect(html).toContain('<li data-status="pass" data-check="residual">');

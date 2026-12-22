@@ -194,7 +194,7 @@ describe("what makes a static study nonlinear", () => {
   test("a closed contact is pointed to where it can be opened", () => {
     const { onStepSelect, text } = form(studyOf("static_stress", {}, { contacts: [contact()] }));
     expect(text()).toContain("Its contacts stay closed, even where the parts would lift off.");
-    fireEvent.click(screen.getByRole("button", { name: "Let a contact open in Mesh" }));
-    expect(onStepSelect).toHaveBeenCalledWith("mesh");
+    fireEvent.click(screen.getByRole("button", { name: "Let a contact open in Connections" }));
+    expect(onStepSelect).toHaveBeenCalledWith("connections");
   });
 });

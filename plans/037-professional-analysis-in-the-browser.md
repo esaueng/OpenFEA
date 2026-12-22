@@ -4,8 +4,8 @@
 
 Written on 2026-12-22 against `main` at `9e7786d`, at the maintainer's request
 for a first-principles look at the whole system: numerics, interface and
-language. The work marked **Done** below landed with this plan. Item statuses
-name the evidence; anything not marked is not built.
+language. The work marked **Done** below landed with this plan; anything not marked is
+not built.
 
 This plan replaces the ordering in plan 036. Plan 036 stays the specification
 for the items it describes.
@@ -63,7 +63,7 @@ Taken from vendor documentation in December 2026.
 | A1 | Sparse direct solver, block Lanczos, threads, in Rust and WebAssembly. | **Done.** ADR and `packages/kernel`. |
 | A2 | Static, modal, transient and thermal solves on the kernel; iterative solver kept as fallback and check. | **Done.** |
 | A3 | Contact with separation and friction (mortar, augmented Lagrangian), ties between different meshes. | **Done**, small sliding. Hertz case in CI. |
-| A4 | Yielding (von Mises, isotropic hardening), also with contact. | **Done**, small strain. |
+| A4 | Yielding (von Mises), also with contact. | **Done**, small strain. The solver has linear hardening; the app offers none, because no library material has a sourced value (D3). |
 | A5 | Linear buckling. | **Done.** Euler column in CI. |
 | A6 | Frequency response by modal superposition. | **Done.** |
 | A7 | Thermal expansion, convection. | **Done.** One-way coupling. |
@@ -78,8 +78,8 @@ Taken from vendor documentation in December 2026.
 
 | # | Item | State |
 | - | - | - |
-| B1 | Published cases (NAFEMS LE1, LE10, LE11, FV32, T4 and similar) as CI gates and in the in-app gallery. | See `docs/validation/README.md` for what is covered. |
-| B2 | A result-quality card: element order, equilibrium, stress jump, convergence, flagged elements. | See the user guide. |
+| B1 | Published cases (NAFEMS LE1, LE10, LE11, FV32, T4 and similar) as CI gates and in the in-app gallery. | **Partly done.** `docs/validation/README.md` lists what is covered. |
+| B2 | A result-quality card: element order, equilibrium, stress jump, convergence, flagged elements. | **Done.** |
 | B3 | Automatic refinement driven by A8, and a verdict when a peak does not converge. | Next. |
 | B4 | A list of assumptions the user did not confirm, printed in the report. | Next. |
 
@@ -87,14 +87,14 @@ Taken from vendor documentation in December 2026.
 
 | # | Item | State |
 | - | - | - |
-| C1 | Outline of the study on the left, inspector on the right. | See "The interface" below. |
-| C2 | Several studies in one project, with duplicate and compare. | With C1; comparison next. |
-| C3 | Run history per study. | With C1. |
-| C4 | Command palette and context menus over one list of commands. | With C1. |
-| C5 | Project library in browser storage in place of the single autosave slot. | See the user guide. |
-| C6 | Section contours from the volume result. | Viewer input exists; needs the volume field from the solver. |
+| C1 | Outline of the study on the left, inspector on the right. | **Done.** |
+| C2 | Several studies in one project, with duplicate and compare. | **Done.** Figures are compared, not fields side by side. |
+| C3 | Run history per study. | **Done.** Figures and setup changes; only the latest run keeps its fields. |
+| C4 | Command palette and context menus over one list of commands. | **Done.** |
+| C5 | Project library in browser storage in place of the single autosave slot. | **Done.** |
+| C6 | Section contours from the volume result. | **Done.** Hidden while an animation plays. |
 | C7 | Path plots and linearized stress. | Next. |
-| C8 | Typed units in fields (`5 kN`). | Next. |
+| C8 | Typed units in fields (`5 kN`). | **Done.** |
 
 ### D. Loads and materials
 

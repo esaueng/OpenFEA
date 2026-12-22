@@ -189,7 +189,7 @@ function NonlinearNote({ study, onStepSelect }: SolverNoteProps) {
     return (
       <div className="solver-note">
         <p>This study is linear: twice the load gives twice the result.{contacts.length > 0 && " Its contacts stay closed, even where the parts would lift off."}</p>
-        {contacts.length > 0 && <button className="text-button" type="button" onClick={() => onStepSelect("mesh")}>Let a contact open in Mesh</button>}
+        {contacts.length > 0 && <button className="text-button" type="button" onClick={() => onStepSelect("connections")}>Let a contact open in Connections</button>}
       </div>
     );
   }

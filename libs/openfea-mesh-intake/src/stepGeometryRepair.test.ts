@@ -160,7 +160,7 @@ describe("STEP geometry inspection and repair", () => {
     await expect(repairStepGeometry(singleSheetStep)).rejects.toBeInstanceOf(StepGeometryError);
     await expect(meshStepToMshV2(singleSheetStep, { meshSizeMm: 3 })).rejects.toMatchObject({
       name: "StepGeometryError",
-      message: expect.stringContaining("Use Fix open surfaces on the Model step")
+      message: expect.stringContaining("Use Fix open surfaces under Geometry")
     });
   });
 
@@ -177,7 +177,7 @@ describe("STEP geometry inspection and repair", () => {
     });
     expect((composed as Error).message).toContain("Automatic geometry repair was also tried");
     expect((composed as Error).message).toContain("was discarded");
-    expect((composed as Error).message).toContain("Use Fix open surfaces on the Model step");
+    expect((composed as Error).message).toContain("Use Fix open surfaces under Geometry");
     expect((composed as Error).message).not.toContain(repairError.message);
   });
 
