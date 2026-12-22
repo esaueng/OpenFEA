@@ -5,6 +5,7 @@ import { STRESS_RAMP } from "../resultColorScale";
 
 const css = readFileSync(resolve(__dirname, "app.css"), "utf8").replace(/\r\n/g, "\n");
 const shellCss = readFileSync(resolve(__dirname, "shell.css"), "utf8");
+const formsCss = readFileSync(resolve(__dirname, "forms.css"), "utf8");
 const tokens = readFileSync(resolve(__dirname, "../theme/tokens.css"), "utf8");
 const viewerPane = readFileSync(resolve(__dirname, "../components/workspace/ViewerPane.tsx"), "utf8");
 const rightPanel = [
@@ -649,4 +650,10 @@ describe("app CSS", () => {
     // The next step is the panel's way on and gets the touch-size floor.
     expect(shellRule(".panel-next")).toMatch(/min-height:\s*var\(--control-h-touch\);/);
   });
+});
+
+test("a converted value leaves the typed text of a half-width field in sight", () => {
+  const halfWidth = ":is(.result-scale-range-inputs, .parametric-part-fields) .input-with-unit";
+  expect(baseRule(`${halfWidth}:has(.quantity-converted)`, formsCss)).toMatch(/grid-template-columns:\s*minmax\(0, 1fr\);/);
+  expect(baseRule(`${halfWidth} > .quantity-converted`, formsCss)).toMatch(/white-space:\s*normal;/);
 });
