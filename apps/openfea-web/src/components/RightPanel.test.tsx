@@ -2675,7 +2675,10 @@ describe("run readiness, tier labels and result capture locks", () => {
     expect(html).toContain("Run Mesh convergence in the Mesh step.");
     expect(html.match(/class="result-quality-status">(Pass|Check|Concern)</g)).toHaveLength(7);
     // 1.17e-10 against a 1e-10 target is not worth a warning.
-    expect(html).toMatch(/data-check="residual"[^]*?Pass/);
+    expect(html).toContain('<li data-status="pass" data-check="residual">');
+    // Open checks lead; the passed ones fold away below them.
+    expect(html.indexOf('data-status="check"')).toBeLessThan(html.indexOf("4 checks passed"));
+    expect(html.indexOf("4 checks passed")).toBeLessThan(html.indexOf('data-status="pass"'));
     expect(html).not.toContain("partially converged");
   });
 

@@ -1,6 +1,7 @@
 /* Step panel extracted from RightPanel.tsx: file move only, no behavior change.
    Shared contracts live in ./RightPanelProps; panels never import each other. */
 import { useMemo, useState } from "react";
+import "../../styles/result-quality.css";
 
 import { AlertTriangle, Eye, Grid3X3, Plus, ScanLine, Wrench, X } from "lucide-react";
 
@@ -282,11 +283,13 @@ function ConvergenceRecordCard({ record, current, unitSystem }: { record: MeshCo
         {record.rungs.map((rung) => (
           <div key={rung.requestedPreset} className={`convergence-rung ${rung.status}`}>
             <span>{capitalize(rung.requestedPreset)}</span>
-            <small>{rung.totalDofs?.toLocaleString() ?? "--"} total · {rung.freeDofs?.toLocaleString() ?? "--"} free DOF</small>
-            <small>{rung.actualNodeCount?.toLocaleString() ?? "--"} nodes · {rung.actualElementCount?.toLocaleString() ?? "--"} {rung.elementType ? `${rung.elementType} ` : ""}elements · {formatCompactQuantity(rung.actualMeshSizeMm, "mm", unitSystem, lengthForUnits)}</small>
-            <small>{rung.status === "complete"
+            <div>
+              <small>{rung.totalDofs?.toLocaleString() ?? "--"} total · {rung.freeDofs?.toLocaleString() ?? "--"} free DOF</small>
+              <small>{rung.actualNodeCount?.toLocaleString() ?? "--"} nodes · {rung.actualElementCount?.toLocaleString() ?? "--"} {rung.elementType ? `${rung.elementType} ` : ""}elements · {formatCompactQuantity(rung.actualMeshSizeMm, "mm", unitSystem, lengthForUnits)}</small>
+              <small>{rung.status === "complete"
               ? `${formatCompactQuantity(rung.maxDisplacement ?? rung.probeDisplacement, rung.displacementUnits, unitSystem, lengthForUnits)} · ${formatCompactQuantity(rung.rawElementPeakVonMises, rung.stressUnits, unitSystem, stressForUnits)}`
               : rung.skipReason ?? capitalize(rung.status)}</small>
+            </div>
           </div>
         ))}
       </div>
