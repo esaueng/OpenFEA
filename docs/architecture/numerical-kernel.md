@@ -51,7 +51,7 @@ CalculiX, run natively and outside the product, remains useful as a validation r
 2. A single-precision factor with double-precision refinement, which halves memory.
 3. A 64-bit build for large models. Safari has supported it only since version 27.3.
 
-After the first item, stop. Contact, plasticity, shells and published benchmarks separate OpenFEA from paid tools more than solver speed does.
+After the first item, stop. Large rotations, shells and published benchmarks separate OpenFEA from paid tools more than solver speed does.
 
 ## Maintenance
 

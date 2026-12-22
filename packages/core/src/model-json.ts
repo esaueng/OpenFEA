@@ -51,6 +51,12 @@ export type IsotropicLinearElasticMaterialJson = {
   thermalConductivity?: number;
   /** Secant coefficient of linear thermal expansion, per kelvin. */
   thermalExpansion?: number;
+  /**
+   * Yield stress against equivalent plastic strain, as pairs joined by straight
+   * lines and constant after the last one. Starts at zero strain; neither value
+   * may decrease. Only the nonlinear static solver lets the material yield.
+   */
+  hardening?: Array<[plasticStrain: number, stress: number]>;
 };
 
 export type ElementBlockJson = {

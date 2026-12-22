@@ -1,7 +1,6 @@
 import type { MeshConnectionJson, OpenFEAModelJson } from "@openfea/core";
 import { describe, expect, test } from "vitest";
-import { solveStaticContact } from "../src/contact";
-import { solveStaticLinearTet, solveStaticLinearTetLoadCases } from "../src";
+import { solveStaticLinearTet, solveStaticLinearTetLoadCases, solveStaticNonlinear } from "../src";
 import { assembly, barModel, type BarOptions } from "./bar-model";
 
 const E = 210_000;
@@ -26,7 +25,7 @@ function push(model: OpenFEAModelJson, totalForce: [number, number, number]): Op
 }
 
 function solve(model: OpenFEAModelJson) {
-  return solveStaticContact(model, { boundaryConditions: ["clamp"], loads: model.loads.map((load) => load.name) });
+  return solveStaticNonlinear(model, { boundaryConditions: ["clamp"], loads: model.loads.map((load) => load.name) });
 }
 
 function solved(model: OpenFEAModelJson) {
@@ -44,8 +43,9 @@ describe("contact that can separate", () => {
   test.each(["Tet4", "Tet10"] as const)("passes a uniform pressure between %s meshes that do not match", (order) => {
     const force = 10_000;
     const model = push(stack({ order }), [-force, 0, 0]);
-    const { result, diagnostics, contactPressure } = solved(model);
-    const [pair] = diagnostics.contact.pairs;
+    const { result, diagnostics } = solved(model);
+    const contactPressure = result.contactPressure!;
+    const [pair] = diagnostics.nonlinear.contact!.pairs;
     expect(meanOf(model, "top.rightNodes", result.displacement, 0)).toBeCloseTo(-(force * 40) / (E * AREA), 5);
     expect(Math.abs(pair.force[0])).toBeCloseTo(force, 2);
     expect(pair.areaInContact).toBeCloseTo(AREA, 6);
@@ -54,7 +54,7 @@ describe("contact that can separate", () => {
       expect(contactPressure[node] / (force / AREA)).toBeCloseTo(1, 2);
     }
     expect(Math.max(...result.vonMises)).toBeCloseTo(force / AREA, 0);
-    expect(diagnostics.contact.warning).toBeUndefined();
+    expect(diagnostics.nonlinear.warning).toBeUndefined();
     expect(diagnostics.reactionBalance!.relativeError).toBeLessThan(1e-6);
   });
 
@@ -62,11 +62,11 @@ describe("contact that can separate", () => {
     const model = push(stack({ gap: 0.05 }), [-10_000, 0, 0]);
     const { result, diagnostics } = solved(model);
     expect(meanOf(model, "top.rightNodes", result.displacement, 0)).toBeCloseTo(-0.05 - (10_000 * 40) / (E * AREA), 5);
-    expect(diagnostics.contact.pairs[0].maximumGap).toBeCloseTo(0, 4);
+    expect(diagnostics.nonlinear.contact!.pairs[0].maximumGap).toBeCloseTo(0, 4);
   });
 
   test("reports a part that nothing holds", () => {
-    expect(solve(push(stack(), [1_000, 0, 0]))).toMatchObject({ ok: false, error: { code: "contact-unconstrained" } });
+    expect(solve(push(stack(), [1_000, 0, 0]))).toMatchObject({ ok: false, error: { code: "unconstrained" } });
   });
 
   test("matches Hertz pressure under a crowned punch", () => {
@@ -90,7 +90,7 @@ describe("contact that can separate", () => {
     ]);
     const count = model.nodes.coordinates.length / 3;
     const nodes = Array.from({ length: count }, (_, node) => node);
-    const contact = solveStaticContact({
+    const contact = solveStaticNonlinear({
       ...model,
       nodeSets: [...model.nodeSets, { name: "all", nodes }, { name: "middle", nodes: nodes.filter((node) => model.nodes.coordinates[node * 3 + 1] === 0) }],
       boundaryConditions: [
@@ -105,7 +105,7 @@ describe("contact that can separate", () => {
     const contactModulus = E / (2 * (1 - poissonRatio ** 2));
     const lineLoad = (2 * force) / 0.4;
     const hertz = Math.sqrt((lineLoad * contactModulus) / (Math.PI * radius));
-    const [pair] = contact.diagnostics.contact.pairs;
+    const [pair] = contact.diagnostics.nonlinear.contact!.pairs;
     expect(pair.maximumPressure / hertz).toBeGreaterThan(0.97);
     expect(pair.maximumPressure / hertz).toBeLessThan(1.03);
     const halfWidth = Math.sqrt((4 * lineLoad * radius) / (Math.PI * contactModulus));
@@ -134,7 +134,7 @@ describe("contact that can separate", () => {
       meshConnections: [{ type: "contact", source: "underside", target: "prop top", separation: true }]
     });
     const run = (force: number) => {
-      const result = solveStaticContact(propped(force), { boundaryConditions: ["clamp", "ground"], loads: ["tip"] });
+      const result = solveStaticNonlinear(propped(force), { boundaryConditions: ["clamp", "ground"], loads: ["tip"] });
       if (!result.ok) throw new Error(result.error.message);
       return result;
     };
@@ -147,21 +147,21 @@ describe("contact that can separate", () => {
     const up = run(100);
     const freeTip = meanOf(propped(100), "base.rightNodes", free.result.displacement, 2);
     expect(meanOf(propped(100), "base.rightNodes", up.result.displacement, 2)).toBeCloseTo(freeTip, 6);
-    expect(up.diagnostics.contact.pairs[0].areaInContact).toBe(0);
+    expect(up.diagnostics.nonlinear.contact!.pairs[0].areaInContact).toBe(0);
     const down = run(-100);
     expect(Math.abs(meanOf(propped(-100), "base.rightNodes", down.result.displacement, 2))).toBeLessThan(0.02 * freeTip);
-    expect(Math.abs(down.diagnostics.contact.pairs[0].force[2])).toBeGreaterThan(95);
+    expect(Math.abs(down.diagnostics.nonlinear.contact!.pairs[0].force[2])).toBeGreaterThan(95);
   });
 
   test("friction holds a sideways load up to its limit", () => {
     const loaded = (sideways: number) => push(stack({ topLength: 4, contact: { frictionCoefficient: 0.4 } }), [-10_000, 0, sideways]);
     const held = solved(loaded(3_000));
-    const [pair] = held.diagnostics.contact.pairs;
+    const [pair] = held.diagnostics.nonlinear.contact!.pairs;
     expect(Math.abs(pair.force[2])).toBeCloseTo(3_000, 0);
     expect(pair.slidingFraction).toBeLessThan(1);
-    expect(solve(loaded(4_400))).toMatchObject({ ok: false, error: { code: "contact-unconstrained" } });
+    expect(solve(loaded(4_400))).toMatchObject({ ok: false, error: { code: "unconstrained" } });
     expect(solve({ ...loaded(3_000), meshConnections: [{ type: "contact", source: "top.left", target: "base.right", separation: true }] }))
-      .toMatchObject({ ok: false, error: { code: "contact-unconstrained" } });
+      .toMatchObject({ ok: false, error: { code: "unconstrained" } });
   });
 
   test("the linear solvers refuse a contact they would hold together", () => {

@@ -174,7 +174,7 @@ export type SeparableContactHandling = "refuse" | "hold" | "omit";
 
 function refuseSeparableContacts(model: NormalizedOpenFEAModel): CpuSolverError | undefined {
   return separableContacts(model).length
-    ? { code: "nonlinear-contact", message: "This model has contacts that can come apart. Solve it with solveStaticContact." }
+    ? { code: "nonlinear-contact", message: "This model has contacts that can come apart. Solve it with solveStaticNonlinear." }
     : undefined;
 }
 
@@ -795,7 +795,8 @@ export function finishStaticSolve(
   prepared: PreparedStaticLinearTetSystem,
   loads: AppliedLoads,
   displacement: Float64Array,
-  diagnostics: Parameters<typeof finishSolve>[6]
+  diagnostics: Parameters<typeof finishSolve>[6],
+  plasticStrain?: Float64Array
 ): StaticLinearTet4CpuSolveResult {
   return finishSolve(
     prepared.model,
@@ -805,7 +806,8 @@ export function finishStaticSolve(
     Float64Array.from(prepared.free, (dof) => displacement[dof]),
     (full) => csrMatVec(prepared.stiffness, full),
     diagnostics,
-    prepared.supportStiffness
+    prepared.supportStiffness,
+    plasticStrain
   );
 }
 
@@ -817,7 +819,8 @@ function finishSolve(
   freeSolution: Float64Array,
   multiplyFull: (displacement: Float64Array) => Float64Array,
   diagnostics: Pick<CpuSolverDiagnostics, "solverMode" | "iterations" | "converged" | "trueRelativeResidual" | "recursiveRelativeResidual" | "trueResidualRestarts" | "partialConvergenceWarning" | "matrixRows" | "matrixNonZeros" | "preconditioner" | "estimatedMatrixBytes" | "visualizationSmoothing" | "loadAssembly" | "connections" | "elasticSupports" | "linearSolver">,
-  supportStiffness?: CsrMatrix
+  supportStiffness?: CsrMatrix,
+  plasticStrain?: Float64Array
 ): StaticLinearTet4CpuSolveResult {
   const dofs = model.counts.nodes * 3;
   const displacement = new Float64Array(dofs);
@@ -834,7 +837,7 @@ function finishSolve(
   for (let i = 0; i < dofs; i += 1) reactionForce[i] = internalForce[i] - loads[i] + (foundationForce ? foundationForce[i] : 0);
 
   const residual = computeResidualStats(internalForce, loads, free);
-  const recovery = recoverElementResults(model, displacement, temperatureChange);
+  const recovery = recoverElementResults(model, displacement, temperatureChange, plasticStrain);
   if (!recovery.ok) {
     return failure(recovery.error.code, recovery.error.message, {
       dofs,
@@ -869,7 +872,8 @@ function finishSolve(
     maxDisplacement: maxNodeVectorNorm(displacement),
     maxVonMisesStress: maxAbs(recovery.vonMises),
     reactionBalance: computeReactionBalance(loads, reactionForce),
-    stressErrorEstimate: estimateStressError(model, displacement, recovery, temperatureChange),
+    // The estimate measures elastic energy, which says little once a part yields.
+    stressErrorEstimate: plasticStrain ? undefined : estimateStressError(model, displacement, recovery, temperatureChange),
     ...diagnostics
   };
   result.coreResult = staticCoreResultFromSolve(model, result, fullDiagnostics);

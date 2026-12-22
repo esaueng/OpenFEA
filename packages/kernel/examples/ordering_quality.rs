@@ -22,6 +22,7 @@ fn main() {
         connectivity: &mesh.connectivity,
         material: isotropic(200e3, 0.3),
         expansion: 0.0,
+        hardening: None,
     };
     let (off, nb) = node_pattern(nodes, &[block]);
     let mut g = Graph {

@@ -157,5 +157,6 @@ export { solveLinearBuckling } from "./buckling";
 export type { BucklingDiagnostics, BucklingMode, BucklingRequest, BucklingSolveResult } from "./buckling";
 export { solveHarmonicResponse } from "./harmonic";
 export type { HarmonicDiagnostics, HarmonicField, HarmonicPoint, HarmonicRequest, HarmonicSolveResult } from "./harmonic";
-export { solveStaticContact } from "./contact";
-export type { ContactDiagnostics, ContactPairResult, ContactRequest, ContactSolveResult } from "./contact";
+export { solveStaticNonlinear } from "./nonlinear";
+export type { LoadStepRecord, NonlinearDiagnostics, NonlinearRequest, NonlinearResult, NonlinearSolveResult } from "./nonlinear";
+export type { ContactPairResult } from "./contact";

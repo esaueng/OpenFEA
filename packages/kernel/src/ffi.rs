@@ -5,16 +5,18 @@
 //! with the bindings.
 
 use crate::assembly::{
-    add_thermal_load, assemble_geometric, assemble_stiffness, Csr, ElementBlock, InvalidElement,
+    add_thermal_load, assemble_geometric, assemble_stiffness, assemble_tangent, quadrature_points,
+    update_plastic_strain, Csr, ElementBlock, Fields, InvalidElement,
 };
 use crate::eigen::{block_lanczos, csr_apply, Operator};
 use crate::factor::{CsrView, Factor};
+use crate::plasticity::{Hardening, PlasticPoint};
 use crate::pool;
 use crate::refine::solve_refined;
 use crate::symbolic::{analyze, Symbolic};
 use std::alloc::{alloc, dealloc, Layout};
 
-pub const ABI_VERSION: u32 = 1;
+pub const ABI_VERSION: u32 = 2;
 
 pub struct Matrix {
     row_offsets: Vec<u32>,
@@ -297,6 +299,7 @@ struct OwnedBlock {
     connectivity: Vec<u32>,
     material: [f64; 36],
     expansion: f64,
+    hardening: Option<Hardening>,
 }
 
 /// A solid mesh with materials, from which global operators are assembled.
@@ -304,6 +307,9 @@ pub struct Solid {
     coordinates: Vec<f64>,
     blocks: Vec<OwnedBlock>,
     invalid_element: i32,
+    /// Plastic strain at the start of the load step, and at its current end.
+    committed: Vec<PlasticPoint>,
+    current: Vec<PlasticPoint>,
 }
 
 impl Solid {
@@ -315,8 +321,19 @@ impl Solid {
                 connectivity: &block.connectivity,
                 material: block.material,
                 expansion: block.expansion,
+                hardening: block.hardening.as_ref(),
             })
             .collect()
+    }
+
+    fn finish(&mut self, result: Result<(), InvalidElement>) -> i32 {
+        match result {
+            Ok(()) => 0,
+            Err(InvalidElement(index)) => {
+                self.invalid_element = index as i32;
+                1
+            }
+        }
     }
 
     fn hand_over(&mut self, result: Result<Csr, InvalidElement>) -> *mut Matrix {
@@ -340,6 +357,8 @@ pub extern "C" fn solid_new(node_count: usize) -> *mut Solid {
         coordinates: vec![0.0; node_count * 3],
         blocks: Vec::new(),
         invalid_element: -1,
+        committed: Vec::new(),
+        current: Vec::new(),
     }))
 }
 
@@ -367,6 +386,7 @@ pub unsafe extern "C" fn solid_add_block(
         connectivity: vec![0; nodes_per_element * element_count],
         material: d,
         expansion,
+        hardening: None,
     });
     let last = solid.blocks.len() - 1;
     solid.blocks[last].connectivity.as_mut_ptr()
@@ -388,16 +408,105 @@ pub unsafe extern "C" fn solid_geometric_stiffness(
     temperature_change: *const f64,
 ) -> *mut Matrix {
     let solid = &mut *solid;
+    let fields = fields(solid, displacement, temperature_change);
+    let result = assemble_geometric(&solid.coordinates, &solid.blocks(), fields);
+    solid.hand_over(result)
+}
+
+unsafe fn fields<'a>(
+    solid: &Solid,
+    displacement: *const f64,
+    temperature_change: *const f64,
+) -> Fields<'a> {
     let unknowns = solid.coordinates.len();
-    let temperature = (!temperature_change.is_null())
-        .then(|| core::slice::from_raw_parts(temperature_change, unknowns / 3));
-    let result = assemble_geometric(
+    Fields {
+        displacement: core::slice::from_raw_parts(displacement, unknowns),
+        temperature_change: (!temperature_change.is_null())
+            .then(|| core::slice::from_raw_parts(temperature_change, unknowns / 3)),
+    }
+}
+
+/// Lets a block yield. `curve` holds `points` pairs of equivalent plastic
+/// strain and yield stress. Clears any plastic strain.
+#[no_mangle]
+pub unsafe extern "C" fn solid_set_hardening(
+    solid: *mut Solid,
+    block: usize,
+    curve: *const f64,
+    points: usize,
+) {
+    let solid = &mut *solid;
+    let curve = core::slice::from_raw_parts(curve, points * 2);
+    let pairs = curve.chunks_exact(2).map(|pair| [pair[0], pair[1]]);
+    solid.blocks[block].hardening = Some(Hardening(pairs.collect()));
+    let count = quadrature_points(&solid.blocks());
+    solid.committed = vec![PlasticPoint::default(); count];
+    solid.current = solid.committed.clone();
+}
+
+/// Plastic strain for a load step that ends at the given fields, and the nodal
+/// forces it causes added to `load`. Returns 0, or 1 for an inverted element.
+#[no_mangle]
+pub unsafe extern "C" fn solid_plastic_update(
+    solid: *mut Solid,
+    displacement: *const f64,
+    temperature_change: *const f64,
+    load: *mut f64,
+) -> i32 {
+    let solid = &mut *solid;
+    let fields = fields(solid, displacement, temperature_change);
+    let load = core::slice::from_raw_parts_mut(load, solid.coordinates.len());
+    let mut current = core::mem::take(&mut solid.current);
+    let result = update_plastic_strain(
         &solid.coordinates,
         &solid.blocks(),
-        core::slice::from_raw_parts(displacement, unknowns),
-        temperature,
+        fields,
+        &solid.committed,
+        &mut current,
+        load,
     );
+    solid.current = current;
+    solid.finish(result)
+}
+
+/// Stiffness for small changes from the given fields, with the pattern of
+/// `solid_stiffness`. Null when an element is inverted.
+#[no_mangle]
+pub unsafe extern "C" fn solid_plastic_tangent(
+    solid: *mut Solid,
+    displacement: *const f64,
+    temperature_change: *const f64,
+) -> *mut Matrix {
+    let solid = &mut *solid;
+    let state = (
+        fields(solid, displacement, temperature_change),
+        &solid.committed[..],
+    );
+    let result = assemble_tangent(&solid.coordinates, &solid.blocks(), Some(state));
     solid.hand_over(result)
+}
+
+/// Ends the load step at the last `solid_plastic_update`.
+#[no_mangle]
+pub unsafe extern "C" fn solid_plastic_commit(solid: *mut Solid) {
+    let solid = &mut *solid;
+    solid.committed.copy_from_slice(&solid.current);
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn solid_plastic_points(solid: *const Solid) -> usize {
+    (*solid).committed.len()
+}
+
+/// Writes the plastic strain of the finished steps: six components and the
+/// equivalent strain per quadrature point, element by element.
+#[no_mangle]
+pub unsafe extern "C" fn solid_plastic_state(solid: *const Solid, out: *mut f64) {
+    for (index, point) in (*solid).committed.iter().enumerate() {
+        let out = core::slice::from_raw_parts_mut(out.add(index * 7), 7);
+        out[..6].copy_from_slice(&point.strain);
+        out[6] = point.equivalent;
+    }
 }
 
 /// Adds the thermal-strain load to `load`. Returns 0, or 1 for an inverted element.
@@ -415,13 +524,7 @@ pub unsafe extern "C" fn solid_thermal_load(
         core::slice::from_raw_parts(temperature_change, unknowns / 3),
         core::slice::from_raw_parts_mut(load, unknowns),
     );
-    match result {
-        Ok(()) => 0,
-        Err(InvalidElement(index)) => {
-            solid.invalid_element = index as i32;
-            1
-        }
-    }
+    solid.finish(result)
 }
 
 #[no_mangle]

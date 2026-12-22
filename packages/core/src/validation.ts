@@ -249,12 +249,27 @@ function validateMaterials(materials: unknown, errors: ValidationIssue[]): { nam
     if (material.thermalConductivity !== undefined && (!isFiniteNumber(material.thermalConductivity) || material.thermalConductivity <= 0)) {
       errors.push(issue("invalid-thermal-conductivity", "thermalConductivity must be a positive finite number.", `${path}.thermalConductivity`));
     }
+    if (material.hardening !== undefined && !isHardeningCurve(material.hardening)) {
+      errors.push(issue("invalid-hardening", "hardening must be pairs of plastic strain and positive stress that start at zero strain and never decrease.", `${path}.hardening`));
+    }
     if (material.thermalExpansion !== undefined && !isFiniteNumber(material.thermalExpansion)) {
       errors.push(issue("invalid-thermal-expansion", "thermalExpansion must be a finite number.", `${path}.thermalExpansion`));
     }
   });
 
   return { names: validNames, densityByName, conductivityByName };
+}
+
+function isHardeningCurve(curve: unknown): boolean {
+  if (!Array.isArray(curve) || !curve.length) return false;
+  let [strain, stress] = [-1, Number.MIN_VALUE];
+  for (const pair of curve) {
+    if (!Array.isArray(pair) || pair.length !== 2 || !pair.every(isFiniteNumber)) return false;
+    if (strain < 0 ? pair[0] !== 0 : pair[0] <= strain) return false;
+    if (pair[1] < stress) return false;
+    [strain, stress] = pair;
+  }
+  return true;
 }
 
 function validateElementBlocks(

@@ -1,8 +1,9 @@
 //! Global operators assembled from solid elements into symmetric CSR.
 
 use crate::elements::{
-    add_stiffness, map_gradients, strain, stress, tet10_rule, tet4_rule, Reference,
+    add_stiffness, map_gradients, strain, stress, tet10_rule, tet4_rule, Point, Reference,
 };
+use crate::plasticity::{advance, tangent, Hardening, PlasticPoint};
 
 pub struct Csr {
     pub row_offsets: Vec<u32>,
@@ -17,6 +18,27 @@ pub struct ElementBlock<'a> {
     pub material: [f64; 36],
     /// Secant coefficient of thermal expansion, per kelvin.
     pub expansion: f64,
+    /// Yield curve; the block stays elastic without one.
+    pub hardening: Option<&'a Hardening>,
+}
+
+impl ElementBlock<'_> {
+    fn quadrature_points(&self) -> usize {
+        self.connectivity.len() / self.nodes_per_element
+            * if self.nodes_per_element == 10 { 4 } else { 1 }
+    }
+}
+
+/// Quadrature points of all blocks. Plastic strain is stored in this order.
+pub fn quadrature_points(blocks: &[ElementBlock]) -> usize {
+    blocks.iter().map(ElementBlock::quadrature_points).sum()
+}
+
+/// Nodal fields that determine the mechanical strain.
+#[derive(Clone, Copy)]
+pub struct Fields<'a> {
+    pub displacement: &'a [f64],
+    pub temperature_change: Option<&'a [f64]>,
 }
 
 /// Index of the first element that is inverted or numerically flat.
@@ -139,15 +161,37 @@ pub fn assemble_stiffness(
     coordinates: &[f64],
     blocks: &[ElementBlock],
 ) -> Result<Csr, InvalidElement> {
+    assemble_tangent(coordinates, blocks, None)
+}
+
+/// Stiffness for small changes from `fields`, yielding included when the
+/// plastic strain at the start of the load step is given. The pattern is that
+/// of the elastic stiffness.
+pub fn assemble_tangent(
+    coordinates: &[f64],
+    blocks: &[ElementBlock],
+    state: Option<(Fields, &[PlasticPoint])>,
+) -> Result<Csr, InvalidElement> {
     let mut scatter = Scatter::<true>::new(coordinates.len() / 3, blocks);
     let mut first = 0usize;
+    let mut points = 0usize;
     for block in blocks {
+        let count = block.quadrature_points();
+        let state = state.map(|(fields, plastic)| (fields, &plastic[points..points + count]));
         if block.nodes_per_element == 10 {
-            stiffness_block(coordinates, block, &tet10_rule(), first, &mut scatter)?;
+            stiffness_block(
+                coordinates,
+                block,
+                &tet10_rule(),
+                state,
+                first,
+                &mut scatter,
+            )?;
         } else {
-            stiffness_block(coordinates, block, &tet4_rule(), first, &mut scatter)?;
+            stiffness_block(coordinates, block, &tet4_rule(), state, first, &mut scatter)?;
         }
         first += block.connectivity.len() / block.nodes_per_element;
+        points += count;
     }
     Ok(scatter.finish())
 }
@@ -156,19 +200,29 @@ fn stiffness_block<const N: usize, const Q: usize>(
     coordinates: &[f64],
     block: &ElementBlock,
     rule: &[Reference<N>; Q],
+    state: Option<(Fields, &[PlasticPoint])>,
     first: usize,
     scatter: &mut Scatter<true>,
 ) -> Result<(), InvalidElement> {
+    let yielding = state.zip(block.hardening);
     for (index, element) in block.connectivity.chunks_exact(N).enumerate() {
         let nodes: [[f64; 3]; N] = gather(coordinates, element);
         let smallest = smallest_determinant(&nodes);
         let mut stiffness = [[[0.0f64; 9]; N]; N];
-        for reference in rule {
+        for (number, reference) in rule.iter().enumerate() {
             let point = map_gradients(&nodes, &reference.gradients, reference.weight);
             if !(point.determinant > smallest) {
                 return Err(InvalidElement(first + index));
             }
-            add_stiffness(&point, &block.material, &mut stiffness);
+            match yielding {
+                Some(((fields, plastic), curve)) => {
+                    let total = mechanical_strain(&point, reference, block, element, fields);
+                    let from = &plastic[index * Q + number];
+                    let material = tangent(&block.material, curve, &total, from);
+                    add_stiffness(&point, &material, &mut stiffness);
+                }
+                None => add_stiffness(&point, &block.material, &mut stiffness),
+            }
         }
         for a in 0..N {
             for b in a..N {
@@ -198,24 +252,29 @@ fn stiffness_block<const N: usize, const Q: usize>(
 pub fn assemble_geometric(
     coordinates: &[f64],
     blocks: &[ElementBlock],
-    displacement: &[f64],
-    temperature_change: Option<&[f64]>,
+    fields: Fields,
 ) -> Result<Csr, InvalidElement> {
     let mut scatter = Scatter::<false>::new(coordinates.len() / 3, blocks);
     let mut first = 0usize;
     for block in blocks {
-        let state = (displacement, temperature_change);
         if block.nodes_per_element == 10 {
             geometric_block(
                 coordinates,
                 block,
                 &tet10_rule(),
-                state,
+                fields,
                 first,
                 &mut scatter,
             )?;
         } else {
-            geometric_block(coordinates, block, &tet4_rule(), state, first, &mut scatter)?;
+            geometric_block(
+                coordinates,
+                block,
+                &tet4_rule(),
+                fields,
+                first,
+                &mut scatter,
+            )?;
         }
         first += block.connectivity.len() / block.nodes_per_element;
     }
@@ -226,27 +285,20 @@ fn geometric_block<const N: usize, const Q: usize>(
     coordinates: &[f64],
     block: &ElementBlock,
     rule: &[Reference<N>; Q],
-    (displacement, temperature_change): (&[f64], Option<&[f64]>),
+    fields: Fields,
     first: usize,
     scatter: &mut Scatter<false>,
 ) -> Result<(), InvalidElement> {
     for (index, element) in block.connectivity.chunks_exact(N).enumerate() {
         let nodes: [[f64; 3]; N] = gather(coordinates, element);
         let smallest = smallest_determinant(&nodes);
-        let local: [[f64; 3]; N] = gather(displacement, element);
         let mut stiffness = [[0.0f64; N]; N];
         for reference in rule {
             let point = map_gradients(&nodes, &reference.gradients, reference.weight);
             if !(point.determinant > smallest) {
                 return Err(InvalidElement(first + index));
             }
-            let mut elastic = strain(&point, &local);
-            if let Some(field) = temperature_change {
-                let thermal = block.expansion * interpolate(field, element, &reference.shape);
-                for component in &mut elastic[..3] {
-                    *component -= thermal;
-                }
-            }
+            let elastic = mechanical_strain(&point, reference, block, element, fields);
             let [xx, yy, zz, xy, yz, xz] = stress(&block.material, &elastic);
             for a in 0..N {
                 let [x, y, z] = point.gradients[a];
@@ -333,18 +385,103 @@ fn thermal_block<const N: usize, const Q: usize>(
             }
             let thermal =
                 block.expansion * interpolate(temperature_change, element, &reference.shape);
-            let [xx, yy, zz, xy, yz, xz] =
-                stress(&block.material, &[thermal, thermal, thermal, 0.0, 0.0, 0.0]);
-            for (local, &node) in element.iter().enumerate() {
-                let [x, y, z] = point.gradients[local];
-                let at = node as usize * 3;
-                load[at] += (xx * x + xy * y + xz * z) * point.weight;
-                load[at + 1] += (xy * x + yy * y + yz * z) * point.weight;
-                load[at + 2] += (xz * x + yz * y + zz * z) * point.weight;
+            let resisted = stress(&block.material, &[thermal, thermal, thermal, 0.0, 0.0, 0.0]);
+            add_stress_force(&point, element, &resisted, load);
+        }
+    }
+    Ok(())
+}
+
+/// Updates the plastic strain `to` for a load step that starts at `from` and
+/// ends at `fields`, and adds the nodal forces `∫ Bᵀ D εₚ dV` it causes.
+pub fn update_plastic_strain(
+    coordinates: &[f64],
+    blocks: &[ElementBlock],
+    fields: Fields,
+    from: &[PlasticPoint],
+    to: &mut [PlasticPoint],
+    load: &mut [f64],
+) -> Result<(), InvalidElement> {
+    let mut first = 0usize;
+    let mut points = 0usize;
+    for block in blocks {
+        let range = points..points + block.quadrature_points();
+        points = range.end;
+        if let Some(curve) = block.hardening {
+            let step = (curve, &from[range.clone()], &mut to[range]);
+            if block.nodes_per_element == 10 {
+                plastic_block(coordinates, block, &tet10_rule(), fields, step, first, load)?;
+            } else {
+                plastic_block(coordinates, block, &tet4_rule(), fields, step, first, load)?;
+            }
+        }
+        first += block.connectivity.len() / block.nodes_per_element;
+    }
+    Ok(())
+}
+
+fn plastic_block<const N: usize, const Q: usize>(
+    coordinates: &[f64],
+    block: &ElementBlock,
+    rule: &[Reference<N>; Q],
+    fields: Fields,
+    (curve, from, to): (&Hardening, &[PlasticPoint], &mut [PlasticPoint]),
+    first: usize,
+    load: &mut [f64],
+) -> Result<(), InvalidElement> {
+    for (index, element) in block.connectivity.chunks_exact(N).enumerate() {
+        let nodes: [[f64; 3]; N] = gather(coordinates, element);
+        let smallest = smallest_determinant(&nodes);
+        for (number, reference) in rule.iter().enumerate() {
+            let point = map_gradients(&nodes, &reference.gradients, reference.weight);
+            if !(point.determinant > smallest) {
+                return Err(InvalidElement(first + index));
+            }
+            let total = mechanical_strain(&point, reference, block, element, fields);
+            let at = index * Q + number;
+            to[at] = advance(&block.material, curve, &total, &from[at]);
+            if to[at].equivalent > 0.0 {
+                let relieved = stress(&block.material, &to[at].strain);
+                add_stress_force(&point, element, &relieved, load);
             }
         }
     }
     Ok(())
+}
+
+/// Strain at a quadrature point without the thermal expansion.
+#[inline]
+fn mechanical_strain<const N: usize>(
+    point: &Point<N>,
+    reference: &Reference<N>,
+    block: &ElementBlock,
+    element: &[u32],
+    fields: Fields,
+) -> [f64; 6] {
+    let mut total = strain(point, &gather(fields.displacement, element));
+    if let Some(change) = fields.temperature_change {
+        let thermal = block.expansion * interpolate(change, element, &reference.shape);
+        for component in &mut total[..3] {
+            *component -= thermal;
+        }
+    }
+    total
+}
+
+/// Adds the nodal forces `Bᵀ σ dV` of one quadrature point.
+#[inline]
+fn add_stress_force<const N: usize>(
+    point: &Point<N>,
+    element: &[u32],
+    [xx, yy, zz, xy, yz, xz]: &[f64; 6],
+    load: &mut [f64],
+) {
+    for (&node, [x, y, z]) in element.iter().zip(&point.gradients) {
+        let at = node as usize * 3;
+        load[at] += (xx * x + xy * y + xz * z) * point.weight;
+        load[at + 1] += (xy * x + yy * y + yz * z) * point.weight;
+        load[at + 2] += (xz * x + yz * y + zz * z) * point.weight;
+    }
 }
 
 /// Jacobian determinant below which an element counts as flat, relative to the

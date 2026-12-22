@@ -72,8 +72,11 @@ dependency. See [cloud-retirement.md](../cloud-retirement.md).
 - Surface force, pressure, traction, body-force density, remote force, and
   bonded-linear equivalent bolt preload.
 - Tied and initially closed frictionless small-sliding assembly connections
-  through a mortar penalty method. Contacts that can
-  separate use an augmented Lagrangian in `contact.ts`.
+  through a mortar penalty method.
+- Nonlinear statics in `nonlinear.ts`: contact that can open, close and slide
+  with friction (`contact.ts`), and von Mises yielding with isotropic
+  hardening, whose stress update and tangent are in the kernel.
+- Linear buckling, harmonic response, convection and one-way thermal stress.
 - Browser-local WebAssembly meshing for supported CAD, uploaded mesh, and
   procedural geometry inputs.
 
@@ -85,8 +88,8 @@ displacement, but automatic routing is disabled until CG vectors/reductions stay
 GPU-resident and benchmark-derived browser limits replace the provisional cap.
 Models above the verified CPU ceiling fail preflight with an explicit error.
 
-Contact is linearized and bilateral: separation, re-closure, friction, and
-changing normals are not implemented. Thermal-stress coupling, convection,
-radiation, transient thermal response, large deformation, plasticity, and
-nonlinear material behavior are also not implemented. A local meshing or solve
+Strains, rotations and sliding are taken as small, so contact normals never
+change. Radiation, transient thermal response, large deformation, kinematic
+hardening, creep, and rubber-like materials are not implemented. A local
+meshing or solve
 failure is reported directly; it never triggers a remote solve or estimate.

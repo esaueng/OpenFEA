@@ -5,7 +5,7 @@ import {
   prepareStaticLinearTetSystem,
   solveLinearBuckling,
   solvePreparedStaticLoadCase,
-  solveStaticContact,
+  solveStaticNonlinear,
   solveStaticLinearTet,
   solveSteadyStateThermal
 } from "../src";
@@ -184,7 +184,7 @@ test("a heated part closes a gap and then presses", () => {
   const gap = 0.01;
   const model = heated(assembly([{ prefix: "a.", offset: [0, 0, 0], model: block }, { prefix: "b.", offset: [20 + gap, 0, 0], model: block }]));
   const walls = ["a.leftNodes", "b.rightNodes"].map((nodeSet) => ({ name: nodeSet, type: "fixed" as const, nodeSet, components: ["x" as const, "y" as const, "z" as const] }));
-  const solved = solveStaticContact({
+  const solved = solveStaticNonlinear({
     ...model,
     boundaryConditions: walls,
     meshConnections: [{ type: "contact", source: "b.left", target: "a.right", separation: true }],

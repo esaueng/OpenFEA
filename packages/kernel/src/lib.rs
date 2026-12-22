@@ -22,6 +22,7 @@ pub mod graph;
 pub mod host;
 pub mod meshgen;
 pub mod ordering;
+pub mod plasticity;
 pub mod pool;
 pub mod refine;
 pub mod simd;

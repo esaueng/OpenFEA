@@ -40,6 +40,7 @@ pub fn clamped(mesh: &Mesh, keep: impl Fn(f64) -> bool) -> System {
         connectivity: &mesh.connectivity,
         material: isotropic(200e3, 0.3),
         expansion: 0.0,
+        hardening: None,
     };
     let full = assemble_stiffness(&mesh.coordinates, &[block]).unwrap();
     let free_nodes: Vec<usize> = (0..nodes)

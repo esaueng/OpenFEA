@@ -1,6 +1,6 @@
 import type { NormalizedElementBlock, NormalizedOpenFEAModel } from "@openfea/core";
 import { collectTetCoordinates, computeTet4Geometry, computeVonMisesStress, recoverStress, recoverTet4Strain } from "./element";
-import { recoverTet10CentroidStrain, recoverTet10GaussStrains, TET10_NODE_COUNT, TET10_NODE_FROM_GAUSS } from "./element-tet10";
+import { computeTet10Volume, recoverTet10CentroidStrain, recoverTet10GaussStrains, TET10_NODE_COUNT, TET10_NODE_FROM_GAUSS } from "./element-tet10";
 import { computeLinearElasticDMatrix } from "./material";
 import { collectElementCoordinates } from "./solver";
 import { elementThermalStrain } from "./thermal-strain";
@@ -43,13 +43,19 @@ type ElementStress = {
 
 /**
  * Stresses from a displacement field, less the thermal strain of
- * `temperatureChange` (one value per node) when given. Tet4 stress is constant in the element.
+ * `temperatureChange` (one value per node) and the `plasticStrain` (six
+ * components per Gauss point, see `PlasticState`) when given. Tet4 stress is constant in the element.
  * Tet10 stress is taken at the Gauss points, where it is most accurate, and
  * extrapolated linearly to the nodes. Nodal stress is the volume-weighted
  * average of the elements of one material; every surface measure is derived
  * from that averaged tensor.
  */
-export function recoverElementResults(model: NormalizedOpenFEAModel, displacement: Float64Array, temperatureChange?: Float64Array):
+export function recoverElementResults(
+  model: NormalizedOpenFEAModel,
+  displacement: Float64Array,
+  temperatureChange?: Float64Array,
+  plasticStrain?: Float64Array
+):
   | ({ ok: true } & ElementResultRecovery)
   | { ok: false; error: CpuSolverError } {
   const elements = model.counts.elements;
@@ -62,7 +68,7 @@ export function recoverElementResults(model: NormalizedOpenFEAModel, displacemen
   const averaged = new Float64Array(materialNodes.count * COMPONENTS);
   const weight = new Float64Array(materialNodes.count);
 
-  const visited = visitElementStress(model, displacement, temperatureChange, (element) => {
+  const visited = visitElementStress(model, displacement, { temperatureChange, plasticStrain }, (element) => {
     strain.set(element.strain, element.index * COMPONENTS);
     stress.set(element.stress, element.index * COMPONENTS);
     let peak = computeVonMisesStress(element.stress);
@@ -153,7 +159,7 @@ export function estimateStressError(
   let errorEnergy = 0;
   let solutionEnergy = 0;
   let thermalEnergy = 0;
-  const visited = visitElementStress(model, displacement, temperatureChange, (element) => {
+  const visited = visitElementStress(model, displacement, { temperatureChange }, (element) => {
     solutionEnergy += element.energy;
     thermalEnergy += element.thermalEnergy;
     const { nodeCount, block } = element;
@@ -297,10 +303,14 @@ function indexMaterialNodes(model: NormalizedOpenFEAModel): MaterialNodes {
 function visitElementStress(
   model: NormalizedOpenFEAModel,
   displacement: Float64Array,
-  temperatureChange: Float64Array | undefined,
+  { temperatureChange, plasticStrain }: { temperatureChange?: Float64Array; plasticStrain?: Float64Array },
   visit: (element: ElementStress) => void
 ): { ok: true } | { ok: false; error: CpuSolverError } {
   let index = 0;
+  /** First Gauss point of the element. */
+  let firstPoint = 0;
+  const none = new Float64Array(COMPONENTS);
+  const plasticAt = (point: number) => plasticStrain?.subarray((firstPoint + point) * COMPONENTS, (firstPoint + point + 1) * COMPONENTS) ?? none;
   for (const block of model.elementBlocks) {
     const nodeCount = tetNodeCount(block);
     const d = computeLinearElasticDMatrix(model.materials[block.materialIndex]);
@@ -330,7 +340,7 @@ function visitElementStress(
         volume = gauss.volumes.reduce((sum, value) => sum + value, 0);
         nodeStress.fill(0);
         gauss.strains.forEach((gaussStrain, point) => {
-          const mechanical = thermal ? lessThermal(gaussStrain, thermal[point + 1]) : gaussStrain;
+          const mechanical = elasticPart(gaussStrain, thermal?.[point + 1] ?? 0, plasticAt(point));
           const gaussStress = recoverStress(d, mechanical);
           energy += gauss.volumes[point] * tensorWork(gaussStress, mechanical);
           for (let local = 0; local < nodeCount; local += 1) {
@@ -340,7 +350,10 @@ function visitElementStress(
           }
         });
       }
-      const mechanical = thermal ? lessThermal(strain, thermal[0]) : strain;
+      // Four symmetric points average to the value at the centroid.
+      const plastic = block.type === "Tet4" ? plasticAt(0)
+        : none.map((_, component) => (plasticAt(0)[component] + plasticAt(1)[component] + plasticAt(2)[component] + plasticAt(3)[component]) / 4);
+      const mechanical = elasticPart(strain, thermal?.[0] ?? 0, plastic);
       const stress = recoverStress(d, mechanical);
       if (block.type === "Tet4") {
         energy = volume * tensorWork(stress, mechanical);
@@ -349,14 +362,41 @@ function visitElementStress(
       const thermalEnergy = thermal ? 3 * volume * (d[0] + d[1] + d[2]) * thermal[0] ** 2 : 0;
       visit({ index, block, offset, nodeCount, volume, strain, stress, nodeStress, energy, thermalEnergy });
       index += 1;
+      firstPoint += block.type === "Tet4" ? 1 : 4;
     }
   }
   return { ok: true };
 }
 
-/** Mechanical strain: the total strain without the thermal expansion `thermal`. */
-function lessThermal(strain: Float64Array, thermal: number): Float64Array {
-  return strain.map((value, component) => (component < 3 ? value - thermal : value));
+/** The strain that causes stress: the total without thermal expansion and plastic strain. */
+function elasticPart(strain: Float64Array, thermal: number, plastic: Float64Array): Float64Array {
+  return strain.map((value, component) => value - (component < 3 ? thermal : 0) - plastic[component]);
+}
+
+/**
+ * Nodal averages of a non-negative Gauss-point value, extrapolated and
+ * weighted by element volume like the nodal stress.
+ */
+export function averageAtNodes(model: NormalizedOpenFEAModel, values: Float64Array): Float64Array {
+  const sums = new Float64Array(model.counts.nodes);
+  const weights = new Float64Array(model.counts.nodes);
+  let point = 0;
+  for (const block of model.elementBlocks) {
+    const nodeCount = tetNodeCount(block);
+    for (let offset = 0; offset < block.connectivity.length; offset += nodeCount) {
+      const coordinates = collectElementCoordinates(model.nodes.coordinates, block.connectivity, offset, nodeCount);
+      const measured = nodeCount === 4 ? computeTet4Geometry(coordinates) : computeTet10Volume(coordinates);
+      const volume = measured.ok ? measured.volume : 0;
+      for (let local = 0; local < nodeCount; local += 1) {
+        const node = block.connectivity[offset + local];
+        const value = nodeCount === 4 ? values[point] : TET10_NODE_FROM_GAUSS[local].reduce((sum, weight, gauss) => sum + weight * values[point + gauss], 0);
+        sums[node] += volume * Math.max(0, value);
+        weights[node] += volume;
+      }
+      point += nodeCount === 4 ? 1 : 4;
+    }
+  }
+  return sums.map((sum, node) => (weights[node] > 0 ? sum / weights[node] : 0));
 }
 
 /** Stress times engineering strain. */

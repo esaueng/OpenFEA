@@ -31,6 +31,7 @@ fn main() {
         connectivity: &mesh.connectivity,
         material: isotropic(200e3, 0.3),
         expansion: 0.0,
+        hardening: None,
     };
     let full = assemble_stiffness(&mesh.coordinates, &[block]).unwrap();
     let assemble = t.elapsed();

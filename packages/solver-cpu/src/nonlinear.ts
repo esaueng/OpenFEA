@@ -1,0 +1,415 @@
+import type { NormalizedOpenFEAModel } from "@openfea/core";
+import { KernelMemoryError, KernelStoppedError, KernelTrapError, type Kernel, type SolidOperators, type SparseFactor } from "@openfea/kernel";
+import { separableContacts } from "./connections";
+import { ContactForces, type ContactPairResult } from "./contact";
+import { findContactPoints, modelDiagonal, type ContactPair } from "./contact-geometry";
+import { MAX_FACTOR_BYTES, nodesOfFreeDofs, sharedKernel } from "./linear-system";
+import { averageAtNodes } from "./recovery";
+import { assembleNodalForcesWithDiagnostics, finishStaticSolve, getNormalizedModel, prepareStaticLinearTetSystem, type AppliedLoads, type PreparedStaticLinearTetSystem } from "./solver";
+import { csrMatVec } from "./sparse";
+import { solidMeshForKernel } from "./stiffness-assembly";
+import { TangentAssembly } from "./tangent-assembly";
+import type { CpuSolverDiagnostics, CpuSolverError, CpuSolverInput, CpuSolverOptions, StaticLinearTet4CpuResult } from "./types";
+
+/**
+ * Static analysis with contact that can open, close and slide, and with
+ * materials that yield.
+ *
+ * A mortar method carries the contact pressure, so meshes that do not match
+ * still pass a uniform pressure exactly. An augmented Lagrangian removes the
+ * penetration a penalty alone would leave. Yielding follows von Mises with
+ * isotropic hardening, integrated implicitly over the load steps.
+ *
+ * Every pass minimizes a convex energy, so Newton's method with a line search
+ * on the energy cannot cycle, whether points open and close or yield.
+ *
+ * Strains and rotations are taken as small, and surfaces keep the partner they
+ * face in the undeformed shape.
+ */
+export type NonlinearRequest = {
+  boundaryConditions: string[];
+  loads: string[];
+  /** Equal parts the load is applied in. Friction and yielding depend on the path; the default is 10 when a material yields and 1 otherwise. */
+  loadSteps?: number;
+};
+
+export type LoadStepRecord = {
+  /** Share of the full load at the end of the step. */
+  loadFraction: number;
+  iterations: number;
+  maxDisplacement: number;
+  maxPlasticStrain?: number;
+};
+
+export type NonlinearDiagnostics = {
+  kinematics: "small_strain_small_sliding";
+  loadSteps: LoadStepRecord[];
+  /** Share of the full load the model carries; below 1 the part gave way. */
+  loadFraction: number;
+  iterations: number;
+  /** Unbalanced force relative to the largest nodal force. */
+  relativeResidual: number;
+  contact?: { formulation: "mortar-augmented-lagrangian"; augmentations: number; pairs: ContactPairResult[] };
+  plasticity?: { model: "von-mises-isotropic-hardening"; maxPlasticStrain: number; yieldedElements: number };
+  warning?: string;
+};
+
+export type NonlinearResult = StaticLinearTet4CpuResult & {
+  /** Contact pressure at every node, 0 away from contact. */
+  contactPressure?: Float64Array;
+  /** Equivalent plastic strain at every node. */
+  plasticStrain?: Float64Array;
+};
+
+export type NonlinearSolveResult =
+  | { ok: true; result: NonlinearResult; diagnostics: CpuSolverDiagnostics & { nonlinear: NonlinearDiagnostics } }
+  | { ok: false; error: CpuSolverError };
+
+/** Penetration left at the end, relative to the largest displacement. */
+const PENETRATION_TOLERANCE = 1e-3;
+/** Change of the friction bound between passes, relative to its size. */
+const FRICTION_TOLERANCE = 1e-2;
+const FORCE_TOLERANCE = 1e-8;
+const MAX_NEWTON_STEPS = 60;
+const MAX_AUGMENTATIONS = 40;
+/** Added stiffness, relative to the diagonal, that holds parts nothing else holds. It vanishes from the converged solution. */
+const PROXIMAL = 1e-7;
+const DEFAULT_PLASTIC_STEPS = 10;
+/** Smallest part of the load tried before the part counts as given way. */
+const SMALLEST_STEP = 1 / 500;
+
+export function solveStaticNonlinear(input: CpuSolverInput, request: NonlinearRequest, options: CpuSolverOptions = {}): NonlinearSolveResult {
+  const normalized = getNormalizedModel(input);
+  if (!normalized.ok) return normalized;
+  const { model } = normalized;
+  const yields = model.elementBlocks.some((block) => model.materials[block.materialIndex].hardening);
+  if (yields && model.elementBlocks.some((block) => block.type !== "Tet10")) {
+    return failure("plasticity-needs-tet10", "Yielding needs quadratic (Tet10) elements. Linear tetrahedra lock when a material flows.");
+  }
+  const pairs = separableContacts(model).map((connection): ContactPair => ({
+    source: connection.source,
+    target: connection.target,
+    friction: connection.frictionCoefficient,
+    searchDistance: connection.searchTolerance
+  }));
+  const found = pairs.length ? findContactPoints(model, pairs) : undefined;
+  if (found && !found.ok) return found;
+  const prepared = prepareStaticLinearTetSystem(model, request.boundaryConditions, options, "omit");
+  if (!prepared.ok) return prepared;
+  const loads = assembleNodalForcesWithDiagnostics(model, request.loads, options.kernel);
+  if (!loads.ok) return loads;
+  const steps = request.loadSteps ?? (yields ? DEFAULT_PLASTIC_STEPS : 1);
+  if (!Number.isInteger(steps) || steps < 1) return failure("invalid-load-steps", "The number of load steps must be a positive whole number.");
+  const problem = new NonlinearProblem(model, prepared.system, loads, found && new ContactForces(model, pairs, found.points), yields, options);
+  try {
+    const failed = problem.solve(1 / steps);
+    return failed ? { ok: false, error: failed } : problem.finish();
+  } catch (error) {
+    if (error instanceof KernelStoppedError) return failure("cancelled", "Solve cancelled.");
+    if (error instanceof KernelMemoryError || error instanceof KernelTrapError) return tooLarge();
+    throw error;
+  } finally {
+    problem.dispose();
+  }
+}
+
+/** Plastic strain in the kernel, and how it softens the tangent. */
+class Yielding {
+  readonly solid: SolidOperators;
+  readonly assembly: TangentAssembly;
+  private readonly positions: Int32Array;
+  private readonly elastic: Float64Array;
+
+  constructor(model: NormalizedOpenFEAModel, kernel: Kernel, system: PreparedStaticLinearTetSystem, contact: ContactForces | undefined) {
+    const mesh = solidMeshForKernel(model);
+    if (!mesh.ok) throw new Error(mesh.error.message);
+    this.solid = kernel.createSolid(mesh.mesh);
+    const stiffness = this.solid.stiffness();
+    this.assembly = new TangentAssembly(system, contact, stiffness);
+    this.positions = this.assembly.locate(stiffness);
+    this.elastic = stiffness.values;
+  }
+
+  softening(displacement: Float64Array, temperatureChange: Float64Array | undefined): { positions: Int32Array; change: Float64Array } {
+    const change = this.solid.plasticTangent(displacement, temperatureChange);
+    for (let entry = 0; entry < change.length; entry += 1) change[entry] -= this.elastic[entry];
+    return { positions: this.positions, change };
+  }
+}
+
+class NonlinearProblem {
+  private displacement: Float64Array;
+  /** Loads at the current share of the full load. */
+  private applied: AppliedLoads;
+  /** Contact and plastic forces that balance the current displacement. */
+  private correction: Float64Array;
+  private readonly kernel: Kernel;
+  private readonly assembly: TangentAssembly;
+  private readonly yielding?: Yielding;
+  private factor?: SparseFactor;
+  private proximal = false;
+  private iterations = 0;
+  private augmentations = 0;
+  private relativeResidual = Infinity;
+  private warning?: string;
+  private loadFraction = 0;
+  private readonly steps: LoadStepRecord[] = [];
+
+  constructor(
+    private readonly model: NormalizedOpenFEAModel,
+    private readonly system: PreparedStaticLinearTetSystem,
+    private readonly fullLoads: AppliedLoads,
+    private readonly contact: ContactForces | undefined,
+    yields: boolean,
+    private readonly options: CpuSolverOptions
+  ) {
+    this.displacement = new Float64Array(system.dofs);
+    this.correction = new Float64Array(system.dofs);
+    this.applied = fullLoads;
+    this.kernel = options.kernel?.usable ? options.kernel : sharedKernel();
+    if (yields) this.yielding = new Yielding(model, this.kernel, system, contact);
+    this.assembly = this.yielding?.assembly ?? new TangentAssembly(system, contact);
+  }
+
+  dispose(): void {
+    this.factor?.dispose();
+    this.yielding?.solid.dispose();
+  }
+
+  /** Applies the load in steps of at most `largest`, in smaller ones where the part starts to give way. */
+  solve(largest: number): CpuSolverError | undefined {
+    let size = largest;
+    while (this.loadFraction < 1) {
+      const target = this.loadFraction + size > 1 - 1e-9 ? 1 : this.loadFraction + size;
+      const before = { displacement: this.displacement.slice(), contact: this.contact?.save(), applied: this.applied, correction: this.correction, iterations: this.iterations };
+      this.applyLoad(target);
+      const failed = this.solveStep();
+      if (!failed) {
+        this.finishStep(target, this.iterations - before.iterations);
+        size = Math.min(largest, size * 2);
+        continue;
+      }
+      if (!this.yielding || failed.code === "factor-exceeds-memory") return failed;
+      size /= 4;
+      if (size >= SMALLEST_STEP) {
+        this.displacement = before.displacement;
+        this.applied = before.applied;
+        this.correction = before.correction;
+        if (before.contact) this.contact!.restore(before.contact);
+        continue;
+      }
+      // Without any step that held, the supports are at fault and not the material.
+      if (!this.steps.length) return failed;
+      this.displacement = before.displacement;
+      this.applied = before.applied;
+      this.correction = before.correction;
+      if (before.contact) this.contact!.restore(before.contact);
+      this.warning = `The part gives way at ${Math.round(this.loadFraction * 1000) / 10}% of the load. Results show the last state that held.`;
+      return undefined;
+    }
+    return undefined;
+  }
+
+  private applyLoad(fraction: number): void {
+    const { forces, temperatureChange } = this.fullLoads;
+    this.applied = fraction === 1 ? this.fullLoads : {
+      forces: forces.map((force) => fraction * force),
+      temperatureChange: temperatureChange?.map((change) => fraction * change)
+    };
+    for (const [dof, value] of this.system.constraints) this.displacement[dof] = fraction * value;
+  }
+
+  private finishStep(target: number, iterations: number): void {
+    this.loadFraction = target;
+    this.contact?.finishStep(this.displacement);
+    this.yielding?.solid.plasticCommit();
+    this.steps.push({
+      loadFraction: target,
+      iterations,
+      maxDisplacement: largestLength(this.displacement),
+      ...(this.yielding ? { maxPlasticStrain: largest(this.yielding.solid.plasticState().equivalent) } : {})
+    });
+    this.options.hooks?.onProgress?.({ phase: "solve", completed: 0.98 * target, total: 1 });
+  }
+
+  private solveStep(): CpuSolverError | undefined {
+    for (let pass = 1; ; pass += 1) {
+      const failed = this.equilibrate();
+      if (failed || !this.contact) return failed;
+      const { penetration, boundChange } = this.contact.augment(this.displacement);
+      this.augmentations += 1;
+      if (penetration <= PENETRATION_TOLERANCE * largest(this.displacement) && boundChange <= FRICTION_TOLERANCE) return undefined;
+      if (pass === MAX_AUGMENTATIONS) {
+        this.warning = boundChange > FRICTION_TOLERANCE
+          ? "The friction forces did not settle. Treat the contact results as approximate."
+          : "Some penetration remains between the contact surfaces. Refine the mesh there.";
+        return undefined;
+      }
+    }
+  }
+
+  /** Finds the displacement that balances all forces for the current pass. */
+  private equilibrate(): CpuSolverError | undefined {
+    const { free, stiffness } = this.system;
+    const { forces, temperatureChange } = this.applied;
+    for (let step = 0; step < MAX_NEWTON_STEPS; step += 1) {
+      const internal = csrMatVec(stiffness, this.displacement);
+      const correction = this.correction = this.correctionAt(this.displacement);
+      const residual = new Float64Array(free.length);
+      let scale = 0;
+      free.forEach((dof, index) => {
+        residual[index] = forces[dof] - internal[dof] + correction[dof];
+        scale = Math.max(scale, Math.abs(forces[dof]), Math.abs(correction[dof]), Math.abs(internal[dof]));
+      });
+      this.relativeResidual = scale > 0 ? Math.sqrt(dot(residual, residual)) / (scale * Math.sqrt(free.length)) : 0;
+      // The first step also has to find out which touching points stay closed.
+      if (this.relativeResidual <= FORCE_TOLERANCE && (this.iterations > 0 || scale === 0)) return undefined;
+      const softening = this.yielding?.softening(this.displacement, temperatureChange);
+      const solved = this.direction(residual, softening);
+      if ("code" in solved) return solved;
+      const direction = new Float64Array(this.system.dofs);
+      free.forEach((dof, index) => { direction[dof] = solved.solution[index]; });
+      const length = this.lineSearch(direction, dot(internal, direction) - dot(forces, direction), dot(csrMatVec(stiffness, direction), direction));
+      if (length === undefined) {
+        return {
+          code: "unconstrained",
+          message: "A part can move away without limit: contact does not hold it in the direction of the load. Add a support, or friction if the parts really stick."
+        };
+      }
+      for (let dof = 0; dof < direction.length; dof += 1) this.displacement[dof] += length * direction[dof];
+      this.iterations += 1;
+    }
+    return { code: "not-converged", message: "The solution did not converge. Check for parts that only touch at an edge, and refine the mesh at the contact." };
+  }
+
+  /** Forces of contact and of the stress that yielding relieves. */
+  private correctionAt(displacement: Float64Array): Float64Array {
+    const contact = this.contact?.forces(displacement);
+    const relieved = this.yielding?.solid.plasticUpdate(displacement, this.applied.temperatureChange);
+    if (contact && relieved) return contact.map((force, dof) => force + relieved[dof]);
+    return contact ?? relieved ?? new Float64Array(displacement.length);
+  }
+
+  private direction(residual: Float64Array, softening: ReturnType<Yielding["softening"]> | undefined): { solution: Float64Array } | CpuSolverError {
+    const stop = () => this.options.hooks?.shouldCancel?.() ?? false;
+    for (;;) {
+      const matrix = this.assembly.matrix(this.displacement, { touching: this.iterations === 0, proximal: this.proximal ? PROXIMAL : 0, softening });
+      if (!this.factor) {
+        this.factor = this.kernel.analyze(matrix, nodesOfFreeDofs(this.system.free));
+        if (this.factor.plan.factorBytes > MAX_FACTOR_BYTES) return tooLarge().error;
+      }
+      const info = this.factor.factorize(matrix.values, stop);
+      if (info.perturbedPivots === 0) return { solution: this.factor.solveRefined(residual).solution };
+      if (this.proximal) return { code: "singular-system", message: "The supports and contacts leave part of the model free to move." };
+      this.proximal = true;
+    }
+  }
+
+  /** Minimizes the energy along a direction. Its slope never decreases. */
+  private lineSearch(direction: Float64Array, slope: number, curvature: number): number | undefined {
+    const contactPower = this.contact?.powerAlong(this.displacement, direction);
+    const slopeAt = (length: number): number => {
+      let total = slope + length * curvature - (contactPower?.(length) ?? 0);
+      if (this.yielding) {
+        const moved = this.displacement.map((value, dof) => value + length * direction[dof]);
+        total -= dot(this.yielding.solid.plasticUpdate(moved, this.applied.temperatureChange), direction);
+      }
+      return total;
+    };
+    const start = slopeAt(0);
+    if (!(start < 0)) return 0;
+    // Without yielding the slope is piecewise linear and cheap, and exact
+    // minimization ends Newton's method in finitely many steps.
+    const accepted = (this.yielding ? 0.1 : 1e-6) * -start;
+    let high = 1;
+    let slopeHigh = slopeAt(high);
+    let low = 0;
+    let slopeLow = start;
+    const limit = (10 * modelDiagonal(this.model.nodes.coordinates)) / largest(direction);
+    while (slopeHigh < -accepted) {
+      if (high > limit) return undefined;
+      [low, slopeLow] = [high, slopeHigh];
+      high *= 4;
+      slopeHigh = slopeAt(high);
+    }
+    for (let iteration = 0; iteration < 80 && Math.abs(slopeHigh) > accepted; iteration += 1) {
+      // The secant is exact once no point changes state in the bracket;
+      // bisection keeps the bracket shrinking until then.
+      const secant = low - (slopeLow * (high - low)) / (slopeHigh - slopeLow);
+      const middle = iteration % 3 === 2 ? (low + high) / 2 : secant;
+      const slopeMiddle = slopeAt(middle);
+      if (Math.abs(slopeMiddle) <= accepted) return middle;
+      if (slopeMiddle < 0) [low, slopeLow] = [middle, slopeMiddle];
+      else [high, slopeHigh] = [middle, slopeMiddle];
+    }
+    return high;
+  }
+
+  finish(): NonlinearSolveResult {
+    const { system, model, applied, correction } = this;
+    const contact = this.contact?.results(this.displacement);
+    const plastic = this.yielding?.solid.plasticState();
+    // Contact and plastic forces cancel within the model, so adding them to
+    // the loads leaves the balance of loads and reactions unchanged.
+    const forces = applied.forces.map((value, dof) => value + correction[dof]);
+    const finished = finishStaticSolve(system, { ...applied, forces }, this.displacement, {
+      solverMode: "sparse",
+      iterations: this.iterations,
+      converged: this.warning === undefined,
+      matrixRows: system.dofs,
+      matrixNonZeros: system.stiffness.values.length,
+      visualizationSmoothing: this.options.visualizationSmoothing
+    }, plastic?.strain);
+    if (!finished.ok) return finished;
+    const nonlinear: NonlinearDiagnostics = {
+      kinematics: "small_strain_small_sliding",
+      loadSteps: this.steps,
+      loadFraction: this.loadFraction,
+      iterations: this.iterations,
+      relativeResidual: this.relativeResidual,
+      ...(contact ? { contact: { formulation: "mortar-augmented-lagrangian", augmentations: this.augmentations, pairs: contact.pairs } } : {}),
+      ...(plastic ? {
+        plasticity: {
+          model: "von-mises-isotropic-hardening",
+          maxPlasticStrain: largest(plastic.equivalent),
+          // Yielding is solved on Tet10 alone, which has four points.
+          yieldedElements: plastic.equivalent.reduce((count, _, point, all) => count + (point % 4 === 0 && all.subarray(point, point + 4).some((value) => value > 0) ? 1 : 0), 0)
+        }
+      } : {}),
+      ...(this.warning ? { warning: this.warning } : {})
+    };
+    return {
+      ok: true,
+      result: {
+        ...finished.result,
+        ...(contact ? { contactPressure: contact.nodalPressure } : {}),
+        ...(plastic ? { plasticStrain: averageAtNodes(model, plastic.equivalent) } : {})
+      },
+      diagnostics: { ...finished.diagnostics, nonlinear }
+    };
+  }
+}
+
+function dot(left: Float64Array, right: Float64Array): number {
+  let sum = 0;
+  for (let index = 0; index < left.length; index += 1) sum += left[index] * right[index];
+  return sum;
+}
+
+function largest(values: Float64Array): number {
+  return values.reduce((most, value) => Math.max(most, Math.abs(value)), 0);
+}
+
+function largestLength(vectors: Float64Array): number {
+  let most = 0;
+  for (let index = 0; index < vectors.length; index += 3) most = Math.max(most, Math.hypot(vectors[index], vectors[index + 1], vectors[index + 2]));
+  return most;
+}
+
+function tooLarge(): { ok: false; error: CpuSolverError } {
+  return failure("factor-exceeds-memory", "This analysis needs the direct solver, and the model is too large for it. Use a coarser mesh.");
+}
+
+function failure(code: string, message: string): { ok: false; error: CpuSolverError } {
+  return { ok: false, error: { code, message } };
+}

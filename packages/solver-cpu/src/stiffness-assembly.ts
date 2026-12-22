@@ -24,7 +24,8 @@ export function solidMeshForKernel(model: NormalizedOpenFEAModel): SolidMeshResu
       nodesPerElement: block.type === "Tet10" ? 10 : 4,
       connectivity: block.connectivity,
       elasticity: computeLinearElasticDMatrix(material),
-      thermalExpansion: material.thermalExpansion
+      thermalExpansion: material.thermalExpansion,
+      hardening: material.hardening
     });
   }
   return { ok: true, mesh: { coordinates: model.nodes.coordinates, blocks } };

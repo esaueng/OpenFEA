@@ -2,11 +2,15 @@ mod common;
 
 use common::{clamped, reduce};
 use openfea_kernel::{
-    assembly::{add_thermal_load, assemble_geometric, assemble_stiffness, ElementBlock},
+    assembly::{
+        add_thermal_load, assemble_geometric, assemble_stiffness, assemble_tangent,
+        quadrature_points, update_plastic_strain, Csr, ElementBlock, Fields,
+    },
     eigen::{block_lanczos, csr_apply, Operator},
     elements::isotropic,
     factor::{CsrView, Factor},
     meshgen::{bar, Mesh},
+    plasticity::{Hardening, PlasticPoint},
 };
 
 fn block(mesh: &Mesh, expansion: f64) -> ElementBlock<'_> {
@@ -15,6 +19,84 @@ fn block(mesh: &Mesh, expansion: f64) -> ElementBlock<'_> {
         connectivity: &mesh.connectivity,
         material: isotropic(200e3, 0.3),
         expansion,
+        hardening: None,
+    }
+}
+
+fn cold(displacement: &[f64]) -> Fields<'_> {
+    Fields {
+        displacement,
+        temperature_change: None,
+    }
+}
+
+#[test]
+fn plastic_tangent_is_the_derivative_of_the_internal_force() {
+    let mesh = bar([10.0, 3.0, 2.0], [2, 1, 1], true);
+    let curve = Hardening(vec![[0.0, 250.0], [0.1, 400.0]]);
+    let mut yielding = block(&mesh, 1.2e-5);
+    yielding.hardening = Some(&curve);
+    let blocks = [yielding];
+    let unknowns = mesh.coordinates.len();
+    let temperature: Vec<f64> = (0..unknowns / 3).map(|node| (node % 7) as f64).collect();
+    let elastic = assemble_stiffness(&mesh.coordinates, &blocks).unwrap();
+    let start = vec![PlasticPoint::default(); quadrature_points(&blocks)];
+    // Internal force: K u less what the plastic strain relieves.
+    let internal = |displacement: &[f64]| {
+        let fields = Fields {
+            displacement,
+            temperature_change: Some(&temperature),
+        };
+        let mut end = start.clone();
+        let mut relieved = vec![0.0; unknowns];
+        update_plastic_strain(
+            &mesh.coordinates,
+            &blocks,
+            fields,
+            &start,
+            &mut end,
+            &mut relieved,
+        )
+        .unwrap();
+        assert!(end.iter().any(|point| point.equivalent > 0.0));
+        let mut force = vec![0.0; unknowns];
+        csr_apply(view(&elastic), displacement, &mut force);
+        for (force, relieved) in force.iter_mut().zip(&relieved) {
+            *force -= relieved;
+        }
+        force
+    };
+    let shape = |at: usize| ((at * 7919) % 101) as f64 / 101.0 - 0.5;
+    let displacement: Vec<f64> = (0..unknowns)
+        .map(|at| 0.004 * mesh.coordinates[at] + 0.002 * shape(at))
+        .collect();
+    let direction: Vec<f64> = (0..unknowns).map(|at| shape(at + 13)).collect();
+    let moved = |step: f64| -> Vec<f64> {
+        let ahead = displacement.iter().zip(&direction);
+        internal(&ahead.map(|(u, d)| u + step * d).collect::<Vec<_>>())
+    };
+    let step = 1e-7;
+    let (ahead, behind) = (moved(step), moved(-step));
+    let fields = Fields {
+        displacement: &displacement,
+        temperature_change: Some(&temperature),
+    };
+    let tangent = assemble_tangent(&mesh.coordinates, &blocks, Some((fields, &start))).unwrap();
+    assert_eq!(tangent.columns, elastic.columns);
+    let mut predicted = vec![0.0; unknowns];
+    csr_apply(view(&tangent), &direction, &mut predicted);
+    let scale = predicted.iter().fold(0.0f64, |m, v| m.max(v.abs()));
+    for at in 0..unknowns {
+        let slope = (ahead[at] - behind[at]) / (2.0 * step);
+        assert!((slope - predicted[at]).abs() < 1e-5 * scale);
+    }
+}
+
+fn view(matrix: &Csr) -> CsrView<'_> {
+    CsrView {
+        row_offsets: &matrix.row_offsets,
+        columns: &matrix.columns,
+        values: &matrix.values,
     }
 }
 
@@ -30,13 +112,8 @@ fn free_thermal_expansion_is_in_equilibrium() {
         let mut load = vec![0.0; nodes * 3];
         add_thermal_load(&mesh.coordinates, &blocks, &temperature, &mut load).unwrap();
         let k = assemble_stiffness(&mesh.coordinates, &blocks).unwrap();
-        let view = CsrView {
-            row_offsets: &k.row_offsets,
-            columns: &k.columns,
-            values: &k.values,
-        };
         let mut internal = vec![0.0; nodes * 3];
-        csr_apply(view, &displacement, &mut internal);
+        csr_apply(view(&k), &displacement, &mut internal);
         let scale = load.iter().fold(0.0f64, |m, v| m.max(v.abs()));
         assert!(scale > 1.0);
         for (a, b) in internal.iter().zip(&load) {
@@ -46,11 +123,13 @@ fn free_thermal_expansion_is_in_equilibrium() {
         let g = assemble_geometric(
             &mesh.coordinates,
             &blocks,
-            &displacement,
-            Some(&temperature),
+            Fields {
+                displacement: &displacement,
+                temperature_change: Some(&temperature),
+            },
         )
         .unwrap();
-        let hot = assemble_geometric(&mesh.coordinates, &blocks, &displacement, None).unwrap();
+        let hot = assemble_geometric(&mesh.coordinates, &blocks, cold(&displacement)).unwrap();
         let size = |v: &[f64]| v.iter().fold(0.0f64, |m, v| m.max(v.abs()));
         assert!(size(&g.values) < 1e-10 * size(&hot.values));
     }
@@ -106,7 +185,7 @@ fn cantilever_column_buckles_at_the_euler_load() {
     for (index, &node) in system.free_nodes.iter().enumerate() {
         full[node * 3..node * 3 + 3].copy_from_slice(&u[index * 3..index * 3 + 3]);
     }
-    let kg = assemble_geometric(&mesh.coordinates, &[block(&mesh, 0.0)], &full, None).unwrap();
+    let kg = assemble_geometric(&mesh.coordinates, &[block(&mesh, 0.0)], cold(&full)).unwrap();
     let (row_offsets, columns, mut values) = reduce(&kg, &system.free_nodes);
     for v in &mut values {
         *v = -*v;

@@ -3,7 +3,7 @@ import { base64 as singleThreadedWasm } from "./generated/single";
 
 export type { KernelHelperStart } from "./helper";
 
-const ABI_VERSION = 1;
+const ABI_VERSION = 2;
 const STATUS_OUT_OF_MEMORY = 1;
 const STATUS_STOPPED = 2;
 const PAGE_BYTES = 65_536;
@@ -84,6 +84,18 @@ export type SolidElementBlock = {
   elasticity: ArrayLike<number>;
   /** Secant coefficient of thermal expansion, per kelvin. */
   thermalExpansion?: number;
+  /**
+   * Yield stress against equivalent plastic strain, joined by straight lines
+   * and constant after the last point. The block stays elastic without it.
+   */
+  hardening?: ReadonlyArray<readonly [plasticStrain: number, stress: number]>;
+};
+
+/** Plastic strain at every quadrature point: one per Tet4, four per Tet10, element by element. */
+export type PlasticState = {
+  /** Six components per point, with engineering shears. */
+  strain: Float64Array;
+  equivalent: Float64Array;
 };
 
 export type SolidMesh = {
@@ -161,6 +173,12 @@ type KernelExports = {
   solid_stiffness(solid: number): number;
   solid_geometric_stiffness(solid: number, displacement: number, temperatureChange: number): number;
   solid_thermal_load(solid: number, temperatureChange: number, load: number): number;
+  solid_set_hardening(solid: number, block: number, curve: number, points: number): void;
+  solid_plastic_update(solid: number, displacement: number, temperatureChange: number, load: number): number;
+  solid_plastic_tangent(solid: number, displacement: number, temperatureChange: number): number;
+  solid_plastic_commit(solid: number): void;
+  solid_plastic_points(solid: number): number;
+  solid_plastic_state(solid: number, out: number): void;
   solid_invalid_element(solid: number): number;
   solid_free(solid: number): void;
   ldlt_new(matrix: number, blockOf: number, blockCount: number): number;
@@ -312,6 +330,7 @@ export class Kernel {
 export class SolidOperators {
   private readonly unknowns: number;
   private solid: number;
+  private yields = false;
 
   /** @internal Use `Kernel.createSolid`. */
   constructor(private readonly kernel: Kernel, mesh: SolidMesh) {
@@ -335,6 +354,16 @@ export class SolidOperators {
       });
       kernel.u32(connectivity, block.connectivity.length).set(block.connectivity);
     }
+    mesh.blocks.forEach(({ hardening }, index) => {
+      if (!hardening) return;
+      checkHardening(hardening);
+      const curve = hardening.flat();
+      kernel.withScratch(curve.length * 8, (pointer) => {
+        kernel.f64(pointer, curve.length).set(curve);
+        raw.solid_set_hardening(this.solid, index, pointer, hardening.length);
+      });
+      this.yields = true;
+    });
   }
 
   /** Elastic stiffness ∫BᵀDB dV. The pattern keeps every coupled pair, zeros included. */
@@ -347,16 +376,61 @@ export class SolidOperators {
    * thermal strain of `temperatureChange` (one value per node) when given.
    */
   geometricStiffness(displacement: Float64Array, temperatureChange?: Float64Array): SymmetricCsr {
-    this.requireLength(displacement, this.unknowns);
-    if (temperatureChange) this.requireLength(temperatureChange, this.unknowns / 3);
+    return this.withFields(displacement, temperatureChange, (displacementAt, temperatureAt) =>
+      this.take(this.kernel.run(() => this.kernel.raw.solid_geometric_stiffness(this.solid, displacementAt, temperatureAt))));
+  }
+
+  /**
+   * Lets the materials yield in a load step that ends at `displacement`, and
+   * returns the nodal forces ∫BᵀDεₚ dV that the plastic strain relieves. Every
+   * call starts from the last committed step.
+   */
+  plasticUpdate(displacement: Float64Array, temperatureChange?: Float64Array): Float64Array {
+    this.requireYielding();
     const { kernel, unknowns } = this;
-    const temperatureLength = temperatureChange?.length ?? 0;
-    return kernel.withScratch((unknowns + temperatureLength) * 8, (pointer) => {
-      const temperatureAt = pointer + unknowns * 8;
-      kernel.f64(pointer, unknowns).set(displacement);
-      if (temperatureChange) kernel.f64(temperatureAt, temperatureLength).set(temperatureChange);
-      return this.take(kernel.run(() =>
-        kernel.raw.solid_geometric_stiffness(this.solid, pointer, temperatureChange ? temperatureAt : 0)));
+    return this.withFields(displacement, temperatureChange, (displacementAt, temperatureAt) => kernel.withScratch(unknowns * 8, (forces) => {
+      kernel.f64(forces, unknowns).fill(0);
+      if (kernel.raw.solid_plastic_update(this.solid, displacementAt, temperatureAt, forces) !== 0) {
+        throw new InvalidElementError(kernel.raw.solid_invalid_element(this.solid));
+      }
+      return kernel.f64(forces, unknowns).slice();
+    }));
+  }
+
+  /** Values of the stiffness for small changes from `displacement`, in the pattern of `stiffness()`. */
+  plasticTangent(displacement: Float64Array, temperatureChange?: Float64Array): Float64Array {
+    this.requireYielding();
+    const { kernel } = this;
+    return this.withFields(displacement, temperatureChange, (displacementAt, temperatureAt) => {
+      const matrix = kernel.run(() => kernel.raw.solid_plastic_tangent(this.solid, displacementAt, temperatureAt));
+      if (matrix === 0) throw new InvalidElementError(kernel.raw.solid_invalid_element(this.solid));
+      const values = kernel.f64(kernel.raw.matrix_values(matrix), kernel.raw.matrix_entries(matrix)).slice();
+      kernel.raw.matrix_free(matrix);
+      return values;
+    });
+  }
+
+  /** Ends the load step at the last `plasticUpdate`. */
+  plasticCommit(): void {
+    this.requireYielding();
+    this.kernel.raw.solid_plastic_commit(this.solid);
+  }
+
+  /** Plastic strain at the end of the last committed step. */
+  plasticState(): PlasticState {
+    this.requireYielding();
+    const { kernel } = this;
+    const points = kernel.raw.solid_plastic_points(this.solid);
+    return kernel.withScratch(points * 7 * 8, (pointer) => {
+      kernel.raw.solid_plastic_state(this.solid, pointer);
+      const packed = kernel.f64(pointer, points * 7);
+      const strain = new Float64Array(points * 6);
+      const equivalent = new Float64Array(points);
+      for (let point = 0; point < points; point += 1) {
+        strain.set(packed.subarray(point * 7, point * 7 + 6), point * 6);
+        equivalent[point] = packed[point * 7 + 6];
+      }
+      return { strain, equivalent };
     });
   }
 
@@ -380,6 +454,23 @@ export class SolidOperators {
     this.solid = 0;
   }
 
+  /** Places nodal fields in kernel memory; an absent temperature is passed as null. */
+  private withFields<T>(displacement: Float64Array, temperatureChange: Float64Array | undefined, use: (displacement: number, temperature: number) => T): T {
+    this.requireLength(displacement, this.unknowns);
+    if (temperatureChange) this.requireLength(temperatureChange, this.unknowns / 3);
+    const { kernel, unknowns } = this;
+    return kernel.withScratch((unknowns + (temperatureChange?.length ?? 0)) * 8, (pointer) => {
+      const temperatureAt = pointer + unknowns * 8;
+      kernel.f64(pointer, unknowns).set(displacement);
+      if (temperatureChange) kernel.f64(temperatureAt, temperatureChange.length).set(temperatureChange);
+      return use(pointer, temperatureChange ? temperatureAt : 0);
+    });
+  }
+
+  private requireYielding(): void {
+    if (!this.yields) throw new Error("No block of this solid has a hardening curve.");
+  }
+
   private take(matrix: number): SymmetricCsr {
     if (matrix === 0) throw new InvalidElementError(this.kernel.raw.solid_invalid_element(this.solid));
     return this.kernel.downloadMatrix(matrix, this.unknowns);
@@ -388,6 +479,13 @@ export class SolidOperators {
   private requireLength(values: Float64Array, length: number): void {
     if (values.length !== length) throw new Error(`Expected ${length} nodal values, received ${values.length}.`);
   }
+}
+
+/** The kernel divides by the strain steps, and softening would break uniqueness. */
+function checkHardening(curve: NonNullable<SolidElementBlock["hardening"]>): void {
+  const valid = curve.length > 0 && curve[0][0] === 0 && curve[0][1] > 0 && curve.every(([strain, stress], index) =>
+    Number.isFinite(strain) && Number.isFinite(stress) && (index === 0 || (strain > curve[index - 1][0] && stress >= curve[index - 1][1])));
+  if (!valid) throw new Error("A hardening curve starts at zero plastic strain with a positive stress, and neither may decrease.");
 }
 
 /** LDLᵀ factorization of one sparsity pattern, reusable for new values and right-hand sides. */
