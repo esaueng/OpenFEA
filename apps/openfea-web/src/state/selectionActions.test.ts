@@ -6,7 +6,7 @@ import { activeStudyOf, logOf, runtimeFor, sampleWorkspace, sessionFor, staticRe
 import { resultSessionReducer } from "./resultSession";
 import { runInputsSignature } from "./runInputs";
 import { selectionPatchForFace } from "./studyEdit";
-import { patchSlice, studyOf } from "./workspaceState";
+import { EMPTY_SELECTION, patchSlice, studyOf } from "./workspaceState";
 
 async function workspace(step: "model" | "supports" | "loads" = "supports") {
   const runtime = runtimeFor(await sampleWorkspace("static_stress", { navigation: { activeStep: step } }));
@@ -71,6 +71,44 @@ describe("picking a face", () => {
   });
 });
 
+describe("clearing what is picked", () => {
+  const payload = { id: "payload-1", label: "Part 1", center: [1, 2, 3] as [number, number, number] };
+
+  test("lets go of every face, the place of the load and the object it carries", async () => {
+    const { store, selection, selected, face } = await workspace("loads");
+    selection.pickFace(face("face-web-front"), [1, 2, 3]);
+    selection.pickFace(face("face-load-top"), undefined, undefined, { intent: "toggle" });
+    selection.clearPicks();
+    expect(selected()).toEqual(EMPTY_SELECTION);
+    expect(logOf({ store })[0]).toBe("Selection cleared.");
+    store.update((state) => patchSlice(state, "drafts", { loadType: "gravity" }));
+    selection.pickFace(face("face-load-top"), [1, 2, 3], payload);
+    expect(selected().payloadObject).toEqual(payload);
+    selection.clearPicks();
+    expect(selected()).toEqual(EMPTY_SELECTION);
+  });
+
+  test("changes and says nothing when nothing is picked", async () => {
+    const { store, selection } = await workspace();
+    const before = store.getState();
+    selection.clearPicks();
+    expect(store.getState()).toBe(before);
+  });
+
+  test("leaves the faces of the open editor marked, and takes away the one picked beside them", async () => {
+    const { store, selection, selected, face, select } = await workspace("loads");
+    const [load] = activeStudyOf({ store }).loads;
+    selection.openEntry("load", load!.id);
+    const own = select.workingFaceIds(store.getState());
+    expect(own).not.toEqual([]);
+    selection.pickFace(face("face-web-front"));
+    expect(selected().primaryFaceId).toBe("face-web-front");
+    selection.clearPicks();
+    expect(select.workingFaceIds(store.getState())).toEqual(own);
+    expect(store.getState().navigation.openEntry).toEqual({ kind: "load", id: load!.id });
+  });
+});
+
 describe("joining two bodies", () => {
   const twoBodies = [1, 2].map((number) => ({ id: `step-object-${number}`, label: `Body ${number}`, meshIndex: number - 1, faceIds: new Set<string>() }));
 
@@ -92,6 +130,14 @@ describe("joining two bodies", () => {
     selection.pickFace(face("face-load-top"));
     expect(pair()).toEqual([refOf("face-web-front"), refOf("face-load-top")]);
     expect(select.workingFaceIds(store.getState())).toEqual(["face-web-front", "face-load-top"]);
+  });
+
+  test("both sides are free again once the picks are cleared", async () => {
+    const { selection, selected, face, pair } = await assembly();
+    selection.pickFace(face("face-web-front"));
+    selection.clearPicks();
+    expect(pair()).toEqual([null, null]);
+    expect(selected()).toEqual(EMPTY_SELECTION);
   });
 
   test("adding the connection, or leaving, starts with no faces again", async () => {

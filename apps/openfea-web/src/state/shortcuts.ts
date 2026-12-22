@@ -10,7 +10,11 @@ export interface ShortcutActions {
   redo: () => void;
   fitView: () => void;
   goToStep: (step: StepId) => void;
+  clearPicks: () => void;
 }
+
+/** What Escape closes first. */
+const CLOSED_BY_ESCAPE = '[role="dialog"], [role="menu"], [role="tooltip"]';
 
 /** Listens for the workspace's keys. Every key acts on the state at the moment it is pressed. */
 export function listenForShortcuts({ store }: WorkspaceRuntime, actions: ShortcutActions, target: Window = window): () => void {
@@ -32,6 +36,10 @@ export function listenForShortcuts({ store }: WorkspaceRuntime, actions: Shortcu
         if (key === "y" || event.shiftKey) actions.redo();
         else actions.undo();
       }
+      return;
+    }
+    if (key === "escape") {
+      if (!editing && !state.navigation.homeRequested && !state.popover && !target.document.querySelector(CLOSED_BY_ESCAPE)) actions.clearPicks();
       return;
     }
     // Single keys can be switched off (WCAG 2.1.4) and never reach behind a dialog.

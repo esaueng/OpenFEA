@@ -254,6 +254,45 @@ describe("setting up a study", () => {
   });
 });
 
+describe("the picked faces", () => {
+  const escape = (target: Element | Window = document.body) => fireEvent.keyDown(target, { key: "Escape" });
+  const picked = () => viewerProps().selectedFaceId;
+  const pick = () => act(() => viewerProps().onSelectFace(face("face-web-front"), [0, 0, 0]));
+
+  test("are let go by Escape and by a click on empty space", async () => {
+    await openSample();
+    goTo("Supports");
+    for (const clear of [() => escape(), () => act(() => viewerProps().onViewerMiss())]) {
+      pick();
+      expect(picked()).toBe("face-web-front");
+      clear();
+      expect(picked()).toBeNull();
+      expect(statusBar()).toContain("Selection cleared.");
+    }
+  });
+
+  test("stay while Escape closes something else or is pressed in a field", async () => {
+    await openSample();
+    goTo("Loads");
+    pick();
+    escape(screen.getByRole("textbox", { name: /^Force/ }));
+    const help = screen.getByRole("button", { name: "Load type help" });
+    fireEvent.focus(help);
+    expect(screen.getByRole("tooltip")).toBeTruthy();
+    escape(help);
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    fireEvent.contextMenu(item("L1"));
+    escape(screen.getByRole("menu"));
+    expect(screen.queryByRole("menu")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /^Project storage/ }));
+    escape(window);
+    expect(document.getElementById("project-storage-notice")).toBeNull();
+    expect(picked()).toBe("face-web-front");
+    escape(help);
+    expect(picked()).toBeNull();
+  });
+});
+
 describe("running", () => {
   test("a blocked run says what is missing, also to assistive technology", async () => {
     await openSample();

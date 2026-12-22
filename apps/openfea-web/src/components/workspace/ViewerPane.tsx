@@ -102,7 +102,7 @@ function viewerData({ select, playback: player }: Workspace) {
 
 function viewerHandlers({ viewer, selection, playback, exports }: Workspace) {
   return {
-    onViewerMiss: selection.missViewer,
+    onViewerMiss: selection.clearPicks,
     onSelectFace: selection.pickFace,
     onAddResultProbe: viewer.addProbe,
     onFitView: viewer.fitDefaultView,

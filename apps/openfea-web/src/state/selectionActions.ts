@@ -5,7 +5,7 @@ import type { NamedSelectionManagerActions } from "../components/panels/NamedSel
 import { EMPTY_CONNECTION_PAIR, pickConnectionFace, type ConnectionPair } from "../connections";
 import { applyFacePick, selectionCountLabel, toggleAdditionalRef, workingSelectionFaceIds, type PickIntent } from "../components/viewer/selection";
 import { createNamedFaceSelection, deleteNamedSelection, faceSelectionForFace, faceSelectionLookup, managedNamedSelections, namedSelectionFacesFor, renameNamedSelection, selectionFaceIds, workingSelectionForNamedSelection } from "../namedSelections";
-import { nextSelectedPayloadObject, shouldClearPayloadSelectionOnViewerMiss } from "../payloadSelection";
+import { nextSelectedPayloadObject } from "../payloadSelection";
 import { stepFaceRecordForId } from "../stepFaces";
 import type { PayloadObjectSelection } from "../workspaceViewTypes";
 import type { DocumentActions } from "./documentActions";
@@ -74,11 +74,15 @@ export function createSelectionActions(runtime: WorkspaceRuntime, documentAction
       store.update((state) => patchSelection(state, toggleAdditionalRef(state.selection, selectionRef)));
     },
 
-    /** A click on empty space. Only a payload pick is cleared by it. */
-    missViewer(): void {
-      store.update((state) => (shouldClearPayloadSelectionOnViewerMiss({ activeStep: state.navigation.activeStep, draftLoadType: state.drafts.loadType })
-        ? patchSlice(state, "selection", { payloadObject: null, loadPoint: null })
-        : state));
+    /** Escape, or a click on empty space. What the open editor acts on stays marked. */
+    clearPicks(): void {
+      store.update((state) => {
+        const { navigation: { openEntry }, selection, drafts } = state;
+        const study = studyOf(state);
+        if (openEntry && study) return navigateToEntry(state, study, openEntry.kind, openEntry.id);
+        const picked = selection.primaryFaceId || selection.extraRefs.length || selection.payloadObject || drafts.connectionPair !== EMPTY_CONNECTION_PAIR;
+        return picked ? withMessage(withConnectionPair(state, EMPTY_CONNECTION_PAIR), "Selection cleared.") : state;
+      });
     },
 
     createNamedSelection(name: string): string | null {

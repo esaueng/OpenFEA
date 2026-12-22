@@ -62,8 +62,9 @@ by name.
 | Ctrl/⌘ Z, Shift Ctrl/⌘ Z | Undo, redo |
 | H | Fit the part in the view |
 | N, B | Next section, section before |
+| Esc | Clear the picked faces |
 
-Single-key shortcuts can be turned off under **Keyboard shortcuts** in the
+H, N and B can be turned off under **Keyboard shortcuts** in the
 Project menu.
 
 **Typed units.** Every number field takes a number in the unit beside it, or a
@@ -212,10 +213,10 @@ asks for it once there are several. Static studies can also combine cases with
 signed factors.
 
 **Several faces.** Click a face, then Ctrl-click (⌘-click on macOS) others to
-add or remove them. From the keyboard, Tab to the face list at the top left of
-the model, turn on **Add to selection**, and press Enter on each face. **Named
-selections…** keeps a set of faces under a name so that several supports and
-loads can use it.
+add or remove them. Esc or a click on empty space clears them. From the
+keyboard, Tab to the face list at the top left of the model, turn on **Add to
+selection**, and press Enter on each face. **Named selections…** keeps a set of
+faces under a name so that several supports and loads can use it.
 
 ### Connections
 

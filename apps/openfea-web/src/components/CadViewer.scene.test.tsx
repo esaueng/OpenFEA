@@ -13,11 +13,12 @@ import { ResultSurfaceMesh } from "./viewer/results/ResultSurfaceMesh";
 import { OpenSectionLabel, SectionClippingController } from "./viewer/section/sectionClipping";
 import { mountScene, type TestScene } from "./viewer/sceneTestHarness";
 
-const canvas = vi.hoisted(() => ({ children: undefined as unknown }));
+const canvas = vi.hoisted(() => ({ children: undefined as unknown, onPointerMissed: undefined as ((event: MouseEvent) => void) | undefined }));
 vi.mock("@react-three/fiber", async (original) => ({
   ...(await original<typeof import("@react-three/fiber")>()),
   Canvas: (props: CanvasProps) => {
     canvas.children = props.children;
+    canvas.onPointerMissed = props.onPointerMissed;
     return null;
   }
 }));
@@ -155,6 +156,20 @@ describe("viewer scene", () => {
     for (const activeStep of ["model", "material", "run"] as const) expect(await picks({ activeStep }), activeStep).toEqual([]);
     // Only a STEP model has local mesh sizes.
     expect(await picks({ activeStep: "mesh", displayModel: bracketDisplayModel })).toEqual([]);
+  });
+
+  test("a click on empty space is a miss; one on the part, or one that would add a face, is not", async () => {
+    const onViewerMiss = vi.fn();
+    scene = await mountScene(sceneFor({ activeStep: "supports", onViewerMiss }));
+    scene.state.set({ onPointerMissed: canvas.onPointerMissed });
+    const part = worldBounds(isDrawn).getCenter(new THREE.Vector3());
+    const beside = part.clone().add(new THREE.Vector3(0, 4, 0));
+    scene.state.camera.lookAt(part);
+    await scene.click(beside, { ctrlKey: true });
+    await scene.click(new THREE.Vector3(...bracketDisplayModel.faces.find((face) => face.id === "face-load-top")!.center).applyMatrix4(modelToViewerMatrix(bracketDisplayModel)));
+    expect(onViewerMiss).not.toHaveBeenCalled();
+    await scene.click(beside);
+    expect(onViewerMiss).toHaveBeenCalledTimes(1);
   });
 
   test("shows the element mesh in place of the solid in the mesh view", async () => {
