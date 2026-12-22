@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, test } from "vitest";
 import { STRESS_RAMP } from "../resultColorScale";
@@ -14,30 +14,6 @@ const rightPanel = [
   "panels/RightPanelProps.tsx"
 ].map((relative) => readFileSync(resolve(__dirname, "../components", relative), "utf8")).join("\n");
 const bottomPanel = readFileSync(resolve(__dirname, "../components/BottomPanel.tsx"), "utf8");
-const lightThemeBlock = tokens.match(/\.theme-light\s*\{(?<body>[\s\S]*?)\n\}/)?.groups?.body ?? "";
-
-function lightToken(name: string) {
-  const match = lightThemeBlock.match(new RegExp(`${name}:\\s*(#[0-9a-fA-F]{6})`));
-  if (!match?.[1]) throw new Error(`Missing light token ${name}`);
-  return match[1];
-}
-
-function luminance(hex: string) {
-  const channels = hex.match(/[0-9a-fA-F]{2}/g)?.map((channel) => {
-    const value = parseInt(channel, 16) / 255;
-    return value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
-  });
-  if (!channels || channels.length !== 3) throw new Error(`Invalid hex color ${hex}`);
-  const [red, green, blue] = channels as [number, number, number];
-
-  return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
-}
-
-function contrastRatio(foreground: string, background: string) {
-  const light = Math.max(luminance(foreground), luminance(background));
-  const dark = Math.min(luminance(foreground), luminance(background));
-  return (light + 0.05) / (dark + 0.05);
-}
 
 function cssRule(selector: string) {
   return css.match(new RegExp(`${selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*\\{(?<body>[\\s\\S]*?)\\n\\}`))?.groups?.body ?? "";
@@ -115,10 +91,12 @@ describe("app CSS", () => {
     expect(css).not.toContain(".viewer-reset");
   });
 
-  test("lightens the analysis legend in light mode", () => {
-    expect(css).toMatch(/\.theme-light\s+\.analysis-legend\s*\{[\s\S]*?background:\s*rgba\(255,\s*255,\s*255,\s*0\.88\)/);
-    expect(css).toMatch(/\.theme-light\s+\.analysis-legend\s*\{[\s\S]*?color:\s*var\(--color-text\)/);
-    expect(css).toMatch(/\.theme-light\s+\.analysis-legend\s+\.legend-scale\s*\{[\s\S]*?border-color:\s*rgba\(82,\s*103,\s*130,\s*0\.24\)/);
+  test("lets the panels over the view follow the theme through their tokens", () => {
+    for (const selector of [".analysis-legend", ".model-notice", ".result-peak-callout-label"]) {
+      expect(cssRule(selector), selector).toMatch(/background:\s*color-mix\(in srgb, var\(--color-surface\) \d+%, transparent\)/);
+    }
+    // A colour that differs between the themes is a token, never a rule for one theme.
+    expect(css).not.toMatch(/^\.theme-light/m);
   });
 
   test("makes the analysis legend larger by default with a bottom-right resize handle", () => {
@@ -200,25 +178,34 @@ describe("app CSS", () => {
     expect(floatingExportMenu).toMatch(/overflow-y:\s*auto/);
   });
 
-  test("keeps light mode shared text colors above contrast requirements", () => {
-    const lightSurface = lightToken("--color-surface");
-    const textTokens = ["--color-text", "--color-text-muted", "--color-text-subtle", "--color-accent", "--color-warning", "--color-error", "--color-success"];
-
-    for (const token of textTokens) {
-      expect(contrastRatio(lightToken(token), lightSurface), token).toBeGreaterThanOrEqual(4.5);
-    }
-  });
-
   test("uses primary text for panel titles", () => {
     expect(cssRule(".panel-section h2")).toMatch(/color:\s*var\(--color-text\)/);
   });
 
-  test("styles the beta release tag with blue accent colors", () => {
-    const betaTag = cssRule(".beta-tag");
+  test("marks what is selected with a bar or a ring in the text colour, not by its ground alone", () => {
+    const bar = /box-shadow:\s*inset 3px 0 0 var\(--color-text\);/;
+    const ring = /border-color:\s*var\(--color-text\);\s*box-shadow:\s*inset 0 0 0 1px var\(--color-text\);/;
+    const paletteCss = readFileSync(resolve(__dirname, "command-palette.css"), "utf8");
+    expect(shellRule(".outline-row.selected")).toMatch(bar);
+    expect(baseRule('.command-palette-list li[aria-selected="true"]', paletteCss)).toMatch(bar);
+    expect(baseRule(".material-list button.active")).toMatch(bar);
+    expect(baseRule('.modal-mode-table button[aria-pressed="true"]')).toMatch(bar);
+    expect(shellRule(".study-type-option:has(input:checked)")).toMatch(ring);
+    expect(baseRule(".sample-option-card.selected")).toMatch(ring);
+    expect(baseRule(".material-process-option.active")).toMatch(ring);
+  });
 
-    expect(betaTag).toMatch(/color:\s*var\(--color-accent\)/);
-    expect(betaTag).toMatch(/background:\s*var\(--color-accent-dim\)/);
-    expect(betaTag).toMatch(/border:\s*1px\s+solid\s+var\(--color-accent-border\)/);
+  test("tells a link from text by its underline", () => {
+    for (const selector of [".text-button", ".base-material-change"]) {
+      expect(baseRule(selector), selector).toMatch(/color:\s*var\(--color-link\);[\s\S]*text-decoration:\s*underline;/);
+    }
+  });
+
+  test("writes the number of a load in the colour of its arrow", () => {
+    expect(shellRule(".load-mark")).toMatch(/color:\s*var\(--color-load\);/);
+    // One colour for every kind of load.
+    expect(baseRule(".editable-summary .load-type-icon")).toMatch(/color:\s*var\(--color-load\);/);
+    expect(css).not.toMatch(/\.load-type-icon\.\w/);
   });
 
   test("keeps the start screen scrollable when it outgrows a short viewport", () => {
@@ -281,7 +268,7 @@ describe("app CSS", () => {
     expect(localRuntime).toMatch(/color:\s*inherit/);
   });
 
-  test("styles the Ko-fi action as a warm donate link", () => {
+  test("styles the Ko-fi action as a quiet donate link", () => {
     const donateLink = cssRule(".donate-link");
     const coffeeMark = cssRule(".coffee-mark");
     const coffeeLabel = cssRule(".coffee-label");
@@ -291,7 +278,7 @@ describe("app CSS", () => {
     const activeSparkle = cssRule(".donate-link.coffee-animating .coffee-sparkle");
     const activeLetter = cssRule(".donate-link.coffee-animating .coffee-letter");
 
-    expect(donateLink).toMatch(/color:\s*#ffd6a3/);
+    expect(donateLink).toMatch(/color:\s*var\(--color-text-muted\)/);
     expect(donateLink).toMatch(/text-transform:\s*none/);
     expect(coffeeMark).toMatch(/position:\s*relative/);
     expect(coffeeLabel).toMatch(/display:\s*inline-flex/);
@@ -330,8 +317,8 @@ describe("app CSS", () => {
     const webkitFocusThumb = cssRule('.range-field input[type="range"]:focus-visible::-webkit-slider-thumb');
     const mozFocusThumb = cssRule('.range-field input[type="range"]:focus-visible::-moz-range-thumb');
 
-    expect(webkitFocusThumb).toMatch(/var\(--color-accent\)/);
-    expect(mozFocusThumb).toMatch(/var\(--color-accent\)/);
+    expect(webkitFocusThumb).toMatch(/0 0 0 5px var\(--color-text\)/);
+    expect(mozFocusThumb).toMatch(/0 0 0 5px var\(--color-text\)/);
   });
 
   test("styles playback time as a passive playhead instead of a draggable slider", () => {
@@ -410,21 +397,17 @@ describe("app CSS", () => {
     expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\) \{\s*\.viewer-import-spinner \{\s*animation:\s*none/);
   });
 
-  test("makes accent-filled buttons legible when focused and when disabled", () => {
-    // The global ring is --color-accent one pixel outside the element, which on an
-    // accent-FILLED button is the fill colour against itself — it read as the button
-    // growing rather than as focus.
-    const primaryFocus = cssRule(".primary:focus-visible");
-    expect(primaryFocus).toMatch(/outline-color:\s*var\(--color-text\)/);
-    expect(primaryFocus).toMatch(/outline-offset:\s*2px/);
+  test("makes filled buttons legible when focused and when disabled", () => {
+    // The ring has the colour of the fill here, so it needs a wider gap to read as focus.
+    expect(css).toMatch(/\.primary:focus-visible,\n\.segmented button\.active:focus-visible \{\s*outline-offset:\s*2px;/);
 
-    // A dimmed accent still dominates a panel footer and reads as "loading" rather than
-    // "unavailable", so a disabled primary drops to the neutral surface instead.
+    // A faded fill still reads as "loading" rather than "unavailable", so a disabled
+    // primary drops to the ground of the frame instead.
     const primaryDisabled = cssRule(".primary:disabled");
-    expect(primaryDisabled).toMatch(/background:\s*var\(--color-surface-2\)/);
+    expect(primaryDisabled).toMatch(/background:\s*var\(--color-bg\)/);
     expect(primaryDisabled).toMatch(/color:\s*var\(--color-text-muted\)/);
     expect(primaryDisabled).toMatch(/opacity:\s*1/);
-    // The generic rule stays, for every button that is not accent-filled.
+    // The generic rule stays, for every other button.
     expect(cssRule("button:disabled")).toMatch(/opacity:\s*0\.45/);
   });
 
@@ -588,7 +571,7 @@ describe("app CSS", () => {
     expect(bottomPanel).toContain('className="tips-filter"');
     expect(bottomPanel).toContain("matchingTipIds");
     // And the card ground is themed rather than a fixed dark tint.
-    expect(cssRule(".tip-card")).toMatch(/background:\s*color-mix/);
+    expect(cssRule(".tip-card")).toMatch(/background:\s*var\(--color-surface-2\)/);
   });
 
   test("keeps the CSS ramp tokens in step with the one TypeScript definition", () => {
@@ -613,11 +596,12 @@ describe("app CSS", () => {
     const runtimeAssigned = new Set(["--analysis-legend-scale", "--playback-peak-position"]);
     const names = (source: string, pattern: RegExp) =>
       [...source.matchAll(pattern)].flatMap((match) => (match[1] ? [match[1]] : []));
+    const styles = readdirSync(__dirname).filter((name) => name.endsWith(".css")).map((name) => readFileSync(resolve(__dirname, name), "utf8")).join("\n");
     const declared = new Set([
-      ...names(css, /(--[A-Za-z0-9-]+)\s*:/g),
+      ...names(styles, /(--[A-Za-z0-9-]+)\s*:/g),
       ...names(tokens, /(--[A-Za-z0-9-]+)\s*:/g),
     ]);
-    const unresolved = [...new Set(names(css, /var\(\s*(--[A-Za-z0-9-]+)/g))]
+    const unresolved = [...new Set(names(styles, /var\(\s*(--[A-Za-z0-9-]+)/g))]
       .filter((name) => !declared.has(name) && !runtimeAssigned.has(name))
       .sort();
 

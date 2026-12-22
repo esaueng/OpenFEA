@@ -1,8 +1,8 @@
 /* Supports, loads, material and mesh forms. */
 
 .input-with-unit > span.quantity-converted {
-  color: var(--color-accent);
-  background: var(--color-accent-dim);
+  color: var(--color-text);
+  background: var(--color-selected);
 }
 
 /* Where two boxes share a row, a converted value beside the text would cover it. */

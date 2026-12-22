@@ -649,7 +649,7 @@ describe("the panels follow the study, support and load registries", () => {
     expect(supports).toContain('aria-label="Remove NS 1 unsupported entry"');
     expect(supports).not.toContain('aria-label="Edit NS 1');
     const loads = renderPanel("loads", { study: newer });
-    expect(loads).toContain("L1 · Not supported by this version (wind_v9)");
+    expect(loads).toContain('<span class="load-mark">L1</span> · Not supported by this version (wind_v9)');
     expect(loads).not.toContain('aria-label="Edit L1');
   });
 

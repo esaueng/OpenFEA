@@ -23,8 +23,8 @@
 }
 
 .sample-analysis-picker button[aria-pressed="true"] {
-  background: color-mix(in srgb, var(--color-accent) 14%, transparent);
-  border-color: var(--color-accent-border);
+  background: var(--color-selected);
+  border-color: var(--color-text);
 }
 
 .sample-analysis-picker strong {

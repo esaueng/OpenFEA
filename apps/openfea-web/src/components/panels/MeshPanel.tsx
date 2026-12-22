@@ -64,7 +64,7 @@ export function MeshPanel({ project, displayModel, study, selectedFace, viewMode
       />
       {previewOnlyGeometry && <p className="panel-warning" role="alert">{PREVIEW_ONLY_GEOMETRY_NOTICE}</p>}
       <button
-        className="primary wide"
+        className="outline-action wide"
         type="button"
         disabled={convergenceBusy || previewOnlyGeometry || sizeForm.blocked || (meshing && !onCancelMesh)}
         aria-label={meshing ? "Stop mesh generation" : "Generate mesh"}

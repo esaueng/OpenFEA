@@ -2349,7 +2349,7 @@ describe("2026-09 interaction review stage 0 guards", () => {
     const html = renderPanel("mesh", { displayModel: stlModel });
 
     expect(html).toContain("OpenFEA cannot build a volume mesh from a triangle mesh");
-    expect(html).toMatch(/<button class="primary wide" type="button" disabled="" aria-label="Generate mesh"/);
+    expect(html).toMatch(/<button class="outline-action wide" type="button" disabled="" aria-label="Generate mesh"/);
     expect(renderPanel("mesh")).not.toContain("triangle mesh");
   });
 
@@ -2380,7 +2380,7 @@ describe("2026-09 interaction review stage 0 guards", () => {
     });
     const html = renderPanel("loads", { study: thermal });
 
-    expect(html).toContain("L1 · Heat flux · 10,000 W/m²");
+    expect(html).toContain('<span class="load-mark">L1</span> · Heat flux · 10,000 W/m²');
     expect(html).not.toContain("direction");
   });
 });

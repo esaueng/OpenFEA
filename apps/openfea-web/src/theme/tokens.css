@@ -5,41 +5,48 @@
    ───────────────────────────────────────────────────────────── */
 
 :root {
-  /* ── Surfaces & text ──────────────────────────────────── */
-  --color-bg: #0b0f14;
-  --color-surface: #111821;
-  --color-surface-2: #17202b;
-  --color-surface-hover: #1b2430;
-  --color-border: #2a3441;
-  --color-border-strong: #3a4554;
-  /* Form-control boundaries (WCAG 1.4.11 needs 3:1 against the ground on both sides).
-     --color-border stays for decorative dividers and card edges, where 1.3-1.5:1 is
-     intended; text fields, selects and unit boxes draw with this one instead.
-     3.39-4.17:1 against bg / surface / surface-2 / hover. */
-  --color-border-input: #6b7685;
-  --color-text: #e6edf3;
-  --color-text-muted: #8b949e;
-  --color-text-subtle: #828d99; /* 4.87:1 vs --color-surface-2 #17202b (WCAG 1.4.3/1.4.11 AA) */
+  color-scheme: dark;
 
-  /* ── Semantic ─────────────────────────────────────────── */
-  --color-accent: #4da3ff;
-  --color-accent-dim: rgba(77, 163, 255, 0.12);
-  --color-accent-border: rgba(77, 163, 255, 0.45);
-  --color-warning: #f59e0b;
-  /* #ef4444 read 4.37:1 on surface-2, 4.16:1 on hover and 4.26:1 on its own 12% tint,
-     and .field-error is 11.5px text. 4.53:1 or better on every surface and tint now. */
-  --color-error: #f46b6b;
-  /* Fill behind white text (destructive buttons): the lighter error ink is a text colour
-     and would drop white to ~3:1 as a background. 4.83:1. */
-  --color-error-fill: #dc2626;
-  --color-success: #22c55e;
-  --color-viewport-bg: #070b10;
-  /* Ink on an accent fill (primary buttons, selected radios). */
-  --color-on-accent: #06111e;
-  /* Chart series that must read on both surfaces; ramp colours are tuned for the
-     dark viewport and fall to ~2:1 on the light panel. */
-  --color-series-1: #38bdf8;
-  --color-series-2: #fb923c;
+  /* The frame has no colour of its own. A colour says one of four things: a load,
+     something open or missing, a goal missed or an error, a goal met. Blue is left to
+     the low end of the result scale. */
+
+  /* ── Surfaces & text ──────────────────────────────────── */
+  --color-bg: #17191b;
+  --color-surface: #1c1f22;
+  --color-surface-2: #262a2e;
+  --color-surface-hover: #2b3035;
+  --color-viewport-bg: #0f1113;
+  --color-field: #0f1113;
+  --color-border: #343a40;
+  --color-border-strong: #4d555d;
+  /* Form-control boundaries need 3:1 against the ground on both sides (WCAG 1.4.11).
+     --color-border stays for decorative dividers and card edges. */
+  --color-border-input: #7d868f;
+  --color-text: #eef0f2;
+  --color-text-muted: #bac0c6;
+  --color-text-subtle: #9aa2aa;
+
+  /* ── Jobs ─────────────────────────────────────────────── */
+  /* The main action, one per screen, and a chosen segment or tick. */
+  --color-action: #eef0f2;
+  --color-action-hover: #bac0c6;
+  --color-on-action: #131517;
+  /* The ground of a selected row or option. A bar or ring in the text colour goes with
+     it: the ground alone is too quiet to carry the state. Focus is a ring in the text
+     colour too. */
+  --color-selected: #2b3035;
+  /* Always underlined: it has the text's own colour. */
+  --color-link: #eef0f2;
+  /* Loads: their arrows, labels and L1 marks. SCENE_COLORS holds the same value for WebGL. */
+  --color-load: #bda6ff;
+  /* Open or missing, missed or wrong, met. Each comes with a sign or a word. */
+  --color-warning: #ffa257;
+  --color-warning-tint: #33281e;
+  --color-error: #ff8379;
+  --color-error-tint: #36201f;
+  --color-success: #7ddb95;
+  --color-success-tint: #1c2f22;
 
   /* ── General-purpose result accents. The actual WebGL and HTML contour
      ramps are generated together by resultColorScale.ts. ── */
@@ -126,8 +133,8 @@
   --lh-snug: 1.45;
 
   /* ── Radii ────────────────────────────────────────────── */
-  --radius-sm: 3px;
-  --radius-md: 4px;
+  --radius-sm: 2px;
+  --radius-md: 2px;
   --radius-pill: 10px;
   /* Floating surfaces (dialogs, popovers, the gallery). Controls and cards stay at
      --radius-md; overlays ranged 4-18px with no rule between them. */
@@ -174,41 +181,38 @@
 }
 
 .theme-light {
-  --color-bg: #edf2f7;
-  --color-surface: #f8fafc;
-  --color-surface-2: #e9eff6;
-  --color-surface-hover: #dfe8f2;
-  --color-border: #c8d2df;
-  --color-border-strong: #aebbc9;
-  --color-border-input: #748190; /* 3.21-3.80:1 against bg / surface / surface-2 / hover */
-  --color-text: #17202b;
-  --color-text-muted: #536170;
-  /* #5f6b7a read 4.38:1 on the hover surface; 4.58:1 or better on every ground now. */
-  --color-text-subtle: #5c6877;
-  --color-accent: #0b63b6;
-  --color-accent-dim: rgba(22, 119, 210, 0.12);
-  --color-accent-border: rgba(22, 119, 210, 0.42);
-  --color-warning: #854d0e; /* #a16207 fell to 3.7-4.0:1 on its own 12% warning tint */
-  /* #b91c1c read 4.31:1 on its own 12% tint over the hover surface (a hovered
-     danger button); 4.55:1 or better on every ground and tint now. The fill keeps
-     #b91c1c, which already holds white text at 6.5:1. */
-  --color-error: #b21a1a;
-  --color-error-fill: #b91c1c;
-  /* #15803d fell to 4.33:1 on surface-2 and 4.05:1 on hover; 4.52:1 or better now,
-     including its own 12% tint. */
-  --color-success: #116b33;
-  --color-viewport-bg: #f7f9fc;
-  --color-on-accent: #f8fbff;
-  --color-series-1: #0369a1;
-  --color-series-2: #c2410c;
-  --shadow-panel: 0 12px 30px rgba(37, 54, 73, 0.14);
+  --color-bg: #eceef0;
+  --color-surface: #f8f9fa;
+  --color-surface-2: #ffffff;
+  --color-surface-hover: #e3e6e9;
+  --color-viewport-bg: #ffffff;
+  --color-field: #ffffff;
+  --color-border: #d2d6da;
+  --color-border-strong: #a7aeb5;
+  --color-border-input: #737b83;
+  --color-text: #14171a;
+  --color-text-muted: #434a51;
+  --color-text-subtle: #585f67;
+  --color-action: #17191b;
+  --color-action-hover: #434a51;
+  --color-on-action: #fafbfc;
+  --color-selected: #e3e6e9;
+  --color-link: #14171a;
+  --color-load: #5a35c7;
+  --color-warning: #9a4600;
+  --color-warning-tint: #fbeee1;
+  --color-error: #b0261d;
+  --color-error-tint: #fae7e5;
+  --color-success: #1b6b34;
+  --color-success-tint: #e4f3e8;
+  --shadow-panel: 0 12px 30px rgba(0, 0, 0, 0.14);
   color-scheme: light;
 }
 
 /* ── Borders (composed) ─────────────────────────────────────
    A custom property that references another resolves where it is declared,
    so these must be declared again in every scope that re-themes the colours.
-   Declared only in :root, light mode inherited the dark #2a3441 into all 94
+   Declared only in :root, light mode inherited the dark border colour into all 94
    borders drawn with them. */
 :root,
 .theme-light {
@@ -288,8 +292,9 @@ a:focus-visible,
 summary:focus-visible,
 input:focus-visible,
 select:focus-visible,
+textarea:focus-visible,
 [tabindex]:focus-visible {
-  outline: 1px solid var(--color-accent);
+  outline: 2px solid var(--color-text);
   outline-offset: 1px;
 }
 
@@ -297,26 +302,16 @@ input, select, textarea {
   font-family: inherit;
   font-size: inherit;
   color: var(--color-text);
-  background: var(--color-bg);
+  background: var(--color-field);
   border: var(--border-input);
   border-radius: var(--radius-sm);
   padding: 6px 8px;
   height: var(--control-h-md);
+  accent-color: var(--color-action);
 }
 
 input:focus, select:focus, textarea:focus {
-  border-color: var(--color-accent);
-  box-shadow: 0 0 0 2px var(--color-accent-dim);
-}
-
-/* Form controls get a solid 2px ring. The rule above used to end in `outline: none`,
-   which beat the 1px :focus-visible outline (same specificity, later) and left only a
-   12%-alpha halo — about 1.2:1 against the field. */
-input:focus-visible,
-select:focus-visible,
-textarea:focus-visible {
-  outline: 2px solid var(--color-accent);
-  outline-offset: 1px;
+  border-color: var(--color-text);
 }
 
 /* The text-field box above is wrong for native ticks: every checkbox inherited a
@@ -330,13 +325,7 @@ input[type="radio"] {
   padding: 0;
   border: 0;
   background: none;
-  accent-color: var(--color-accent);
   cursor: pointer;
-}
-
-input[type="checkbox"]:focus,
-input[type="radio"]:focus {
-  box-shadow: none;
 }
 
 /* ─────────────────────────────────────────────────────────────

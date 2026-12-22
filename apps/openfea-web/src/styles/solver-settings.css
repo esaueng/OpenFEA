@@ -76,7 +76,7 @@
 .solver-note.warning {
   padding: var(--sp-2) var(--sp-25);
   color: var(--color-text);
-  background: color-mix(in srgb, var(--color-warning) 12%, transparent);
+  background: var(--color-warning-tint);
   border: 1px solid color-mix(in srgb, var(--color-warning) 35%, transparent);
   border-radius: var(--radius-sm);
 }
