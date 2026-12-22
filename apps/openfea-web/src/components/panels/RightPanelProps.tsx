@@ -2,7 +2,7 @@
    Panels import from here; they never import each other. */
 import { useEffect, useLayoutEffect } from "react";
 
-import type { Constraint, CustomMaterial, DisplayFace, DisplayModel, DynamicSolverSettings, Load, LoadCase, LoadCombination, MeshConnection, MeshLocalSize, MeshQuality, ModalSolverSettings, Project, ResultField, ResultSummary, RunTimingEstimate, RunVariantRef, SafetyFactorBasis, Study } from "@openfea/schema";
+import type { Constraint, CustomMaterial, DisplayFace, DisplayModel, DynamicSolverSettings, Load, LoadCase, LoadCombination, MeshConnection, MeshLocalSize, MeshQuality, ModalSolverSettings, Project, ResultField, ResultSummary, RunTimingEstimate, RunVariantRef, SafetyFactorBasis, Study, SupportedLoadType, SupportedStudyType } from "@openfea/schema";
 import type { ResolvedSafetyFactorBasis } from "../../safetyFactorBasis";
 
 import type { ModelBody } from "../../modelBodies";
@@ -148,7 +148,7 @@ export interface RightPanelProps {
   onDraftSupportTemperatureChange?: (value: number) => void;
   onDraftLoadDirectionChange: (direction: LoadDirectionLabel) => void;
   onDraftPayloadPreviewChange?: (preview: { value: number; metadata: PayloadLoadMetadata } | null) => void;
-  onAddLoad: (type: LoadType, value: number, selectionRef: string | undefined, direction: LoadDirectionLabel, payloadMetadata?: PayloadLoadMetadata) => void;
+  onAddLoad: (type: SupportedLoadType, value: number, selectionRef: string | undefined, direction: LoadDirectionLabel, payloadMetadata?: PayloadLoadMetadata) => void;
   /** `targetFace` moves the load to a newly picked face (2026-09 review D3). */
   onUpdateLoad: (load: Load, targetFace?: DisplayFace) => void;
   onPreviewLoadEdit: (load: Load | null) => void;
@@ -169,7 +169,7 @@ export interface RightPanelProps {
   convergenceBusy?: boolean;
   convergenceProgress?: string;
   onUpdateSolverSettings?: (settings: SolverSettingsPatch) => void;
-  onChangeStudyType?: (type: Study["type"]) => void;
+  onChangeStudyType?: (type: SupportedStudyType) => void;
   onRunSimulation: () => void;
   onCancelSimulation?: () => void;
   canCancelSimulation?: boolean;

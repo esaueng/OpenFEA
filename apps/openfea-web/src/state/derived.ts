@@ -1,0 +1,336 @@
+import { solverSurfaceMeshFromModel } from "@openfea/core";
+import { manufacturingProcessForId, normalizeManufacturingParameters, resolveMaterial } from "@openfea/materials";
+import { isModeShapeResultSummary, isStructuralResultSummary } from "@openfea/schema";
+import type { Project, ResultField, ResultSummary, Study } from "@openfea/schema";
+import { printLayerOrientationForViewer } from "../appShellState";
+import { assignedFaceTintsForStudy } from "../assignedFaceTints";
+import { workingSelectionFaceIds } from "../components/viewer/selection";
+import { isPreviewOnlyGeometry } from "../geometryFormats";
+import { faceSelectionLookup, selectionFaceIds } from "../namedSelections";
+import { isResultDisplayEligible } from "../resultDisplayState";
+import { createPackedResultPlaybackCache, createResultFrameCache, synthesizeModalPhaseFields } from "../resultFields";
+import { structuralHeadlineLabels } from "../resultHeadlineLabels";
+import { playbackOrdinalForSolverFramePosition } from "../resultPlaybackTimeline";
+import { automaticResultFieldRange, DEFAULT_RESULT_COLOR_SCALE_SETTING } from "../resultColorScale";
+import { derivedStressFieldsForComponent, governingVariantIdForProbe, resolveResultProbe, selectActiveResultField, semanticResultFieldKey, type ResolvedResultProbe } from "../resultSelection";
+import { blockingReadinessItems, readinessForStudy, readinessItemText } from "../runReadiness";
+import { rebaseSafetyFactorFields, rebaseSafetyFactorSummary, resolveSafetyFactorBasis } from "../safetyFactorBasis";
+import { stepGeometryNeedsRepair } from "../stepGeometryState";
+import { displayModelForUnits, formatResultMetric, resultFieldForUnits, resultSummaryForUnits, type UnitSystem } from "../unitDisplay";
+import { workspaceNoticeFor } from "../workspaceNotice";
+import type { PrintLayerOrientation, ResultMode } from "../workspaceViewTypes";
+import { resultColorScaleFor } from "./colorScale";
+import type { ResultData } from "./resultSession";
+import { createSelector } from "./store";
+import { draftLoadPreviewFor, loadMarkersFor, supportMarkersFor } from "./viewerMarkers";
+import { isSolverRunning, sessionOf, studyOf, type WorkspaceState } from "./workspaceState";
+
+export type WorkspaceSelectors = ReturnType<typeof createWorkspaceSelectors>;
+
+const EMPTY_FIELDS: ResultField[] = [];
+
+type MeshArtifacts = { actualCoreModel?: { model?: Parameters<typeof solverSurfaceMeshFromModel>[0] } } | undefined;
+
+/**
+ * Values worked out from the workspace state. Each workspace owns one set, so
+ * the viewer, the inspector and the exports share one copy of the expensive
+ * ones (unit conversion, frame caches).
+ */
+export function createWorkspaceSelectors() {
+  const project = (state: WorkspaceState) => state.document.project;
+  const displayModel = (state: WorkspaceState) => state.document.displayModel;
+  const study = studyOf;
+  const unitSystem = (state: WorkspaceState): UnitSystem => state.document.project?.unitSystem ?? "SI";
+  const resultData = (state: WorkspaceState): ResultData | null => sessionOf(state)?.data ?? null;
+  const runId = (state: WorkspaceState) => sessionOf(state)?.runId ?? "";
+  const resultFields = (state: WorkspaceState) => resultData(state)?.fields ?? EMPTY_FIELDS;
+  const resultsOutdatedBy = (state: WorkspaceState) => (resultData(state)?.fields.length ? sessionOf(state)?.outdatedBy ?? null : null);
+
+  const displayModelForUi = createSelector(
+    (state: WorkspaceState) => [displayModel(state), unitSystem(state)],
+    (model, units) => (model ? displayModelForUnits(model, units) : null)
+  );
+  const selectedFace = createSelector(
+    (state: WorkspaceState) => [displayModel(state), state.selection.primaryFaceId],
+    (model, faceId) => model?.faces.find((face) => face.id === faceId) ?? null
+  );
+  /** Every face the next Add acts on, primary first; a reused named selection counts all of its faces. */
+  const workingFaceIds = createSelector(
+    (state: WorkspaceState) => [study(state), state.selection.primaryFaceId, state.selection.extraRefs, state.selection.namedSelectionId],
+    (current, primaryFaceId, extraRefs, namedSelectionId) => {
+      if (!current) return primaryFaceId ? [primaryFaceId] : [];
+      const faceIds = workingSelectionFaceIds({ primaryFaceId, extraRefs, namedSelectionId: null }, faceSelectionLookup(current));
+      return namedSelectionId ? [...new Set([...faceIds, ...selectionFaceIds(current, namedSelectionId)])] : faceIds;
+    }
+  );
+  const additionalFaceIds = createSelector(
+    (state: WorkspaceState) => [workingFaceIds(state), state.selection.primaryFaceId],
+    (faceIds, primaryFaceId) => faceIds.filter((faceId) => faceId !== primaryFaceId)
+  );
+
+  // The stored results stay on the solver's yield basis. Display, report and
+  // export read them re-based to the study's choice, so changing it needs no solve.
+  const safetyFactorBasis = createSelector(
+    (state: WorkspaceState) => [study(state), project(state)?.customMaterials, displayModel(state), unitSystem(state)],
+    (current, customMaterials, model, units) => resolveSafetyFactorBasis({ study: current, customMaterials, displayModel: model, unitSystem: units })
+  );
+  const basisSummary = createSelector(
+    (state: WorkspaceState) => [resultData(state)?.summary ?? null, safetyFactorBasis(state).factor],
+    (summary, factor) => (summary ? rebaseSafetyFactorSummary(summary, factor) : null)
+  );
+  const basisFields = createSelector(
+    (state: WorkspaceState) => [resultFields(state), safetyFactorBasis(state).factor, safetyFactorBasis(state).strengthPascals],
+    (fields, factor, strengthPascals) => rebaseSafetyFactorFields(fields, factor, strengthPascals)
+  );
+  const resultSummaryForUi = createSelector(
+    (state: WorkspaceState) => [basisSummary(state), unitSystem(state)],
+    (summary, units) => (summary ? resultSummaryForUnits(summary, units) : null)
+  );
+  const showsModes = (state: WorkspaceState) => {
+    const summary = resultData(state)?.summary;
+    return Boolean(summary && isModeShapeResultSummary(summary));
+  };
+  const resultFieldsForUi = createSelector(
+    (state: WorkspaceState) => [basisFields(state), unitSystem(state), showsModes(state), showsModes(state) ? state.viewer.modeIndex : 0],
+    (fields, units, modes, modeIndex) => {
+      const converted = fields.map((field) => resultFieldForUnits(field, units));
+      return modes ? synthesizeModalPhaseFields(converted, modeIndex) : converted;
+    }
+  );
+  const shownVariantKind = (state: WorkspaceState) => {
+    const data = resultData(state);
+    return data?.variantRefs.find((reference) => reference.id === data.activeVariantId)?.kind;
+  };
+  /** The unaveraged element peaks, shown beside the legend's averaged surface maximum. */
+  const resultPeaks = createSelector(
+    (state: WorkspaceState) => [resultSummaryForUi(state), shownVariantKind(state)],
+    (summary, variantKind): Partial<Record<ResultMode, string>> => {
+      if (!summary || !isStructuralResultSummary(summary)) return {};
+      const { peak } = structuralHeadlineLabels(summary, undefined, variantKind);
+      return {
+        stress: `${peak} ${formatResultMetric(summary.maxStress, summary.maxStressUnits)}`,
+        displacement: `${peak} ${formatResultMetric(summary.maxDisplacement, summary.maxDisplacementUnits)}`
+      };
+    }
+  );
+
+  const frameCache = createSelector((state: WorkspaceState) => [resultFieldsForUi(state)], (fields) => createResultFrameCache(fields));
+  const packedFrameCache = createSelector((state: WorkspaceState) => [resultFieldsForUi(state)], (fields) => createPackedResultPlaybackCache(fields));
+  const frameIndexes = createSelector(
+    (state: WorkspaceState) => [packedFrameCache(state), frameCache(state)],
+    (packed, cache) => (packed ? Array.from(packed.frameIndexes) : cache.frameIndexes)
+  );
+  const visualFramePosition = (state: WorkspaceState) => (state.playback.playing ? state.playback.framePosition : state.playback.frameIndex);
+  const visualOrdinalPosition = (state: WorkspaceState) => (state.playback.playing
+    ? state.playback.ordinalPosition
+    : playbackOrdinalForSolverFramePosition(frameIndexes(state), state.playback.frameIndex));
+  const visibleFields = createSelector(
+    (state: WorkspaceState) => [packedFrameCache(state), frameCache(state), state.playback.playing, visualFramePosition(state)],
+    (packed, cache, playing, position) => (playing
+      ? packed?.fieldsForFramePosition(position) ?? cache.fieldsForFramePosition(position)
+      : packed?.fieldsForFrame(position) ?? cache.fieldsForFrame(position))
+  );
+  const fieldsSignature = createSelector((state: WorkspaceState) => [resultFieldsForUi(state)], resultFieldsSignature);
+  /** Identifies the prepared frames. How they are drawn (speed, deformation, color scale) does not change them. */
+  const playbackCacheKey = createSelector(
+    (state: WorkspaceState) => [
+      runId(state),
+      resultData(state)?.activeVariantId || "no-variant",
+      resultData(state)?.surfaceMesh?.id ?? "no-surface",
+      state.viewer.resultMode,
+      state.viewer.stressComponent,
+      state.viewer.modeIndex,
+      unitSystem(state),
+      fieldsSignature(state)
+    ],
+    (...parts) => parts.join("|")
+  );
+
+  const activeResultSelection = createSelector(
+    (state: WorkspaceState) => [visibleFields(state), state.viewer.resultMode, state.viewer.stressComponent, resultData(state)?.surfaceMesh, state.playback.frameIndex, state.viewer.modeIndex],
+    (fields, resultMode, stressComponent, surfaceMesh, frameIndex, modeIndex) => selectActiveResultField({ fields, resultMode, stressComponent, surfaceMesh, frameIndex, modeIndex })
+  );
+  /** Whether the study has results the current view can show. */
+  const resultDisplayEligible = createSelector(
+    (state: WorkspaceState) => [study(state)?.type, resultData(state)?.summary ?? null, visibleFields(state), runId(state), state.viewer.resultMode, state.viewer.stressComponent, resultData(state)?.surfaceMesh, state.playback.frameIndex, state.viewer.modeIndex],
+    (studyType, summary, fields, completedRunId, resultMode, stressComponent, surfaceMesh, frameIndex, modeIndex) => (studyType
+      ? isResultDisplayEligible({ studyType, summary, fields, completedRunId, resultMode, stressComponent, surfaceMesh, frameIndex, modeIndex })
+      : false)
+  );
+
+  /** The shown field in the solver's units: color-scale settings are keyed and stored by it. */
+  const canonicalField = createSelector(
+    (state: WorkspaceState) => [resultFields(state), state.viewer.resultMode, state.viewer.stressComponent, resultData(state)?.surfaceMesh, state.playback.frameIndex, state.viewer.modeIndex],
+    (fields, resultMode, stressComponent, surfaceMesh, frameIndex, modeIndex) => selectActiveResultField({ fields, resultMode, stressComponent, surfaceMesh, frameIndex, modeIndex }).scalarField ?? null
+  );
+  const colorScaleKey = (state: WorkspaceState) => {
+    const field = canonicalField(state);
+    return field ? semanticResultFieldKey(field) : null;
+  };
+  const colorScaleSetting = (state: WorkspaceState) => state.viewer.colorScaleSettings[colorScaleKey(state) ?? ""] ?? DEFAULT_RESULT_COLOR_SCALE_SETTING;
+  const canonicalRange = createSelector(
+    (state: WorkspaceState) => [resultFields(state), canonicalField(state), state.viewer.resultMode, state.viewer.stressComponent],
+    (fields, field, resultMode, stressComponent) => (field
+      ? automaticResultFieldRange(
+        resultMode === "stress" && stressComponent !== "von_mises" ? [...fields, ...derivedStressFieldsForComponent(fields, stressComponent)] : fields,
+        semanticResultFieldKey,
+        field
+      )
+      : { min: 0, max: 1 })
+  );
+  const colorScale = createSelector(
+    (state: WorkspaceState) => [canonicalField(state), canonicalRange(state), colorScaleSetting(state), activeResultSelection(state).scalarField?.units, unitSystem(state), state.viewer.resultMode, state.viewer.stressComponent],
+    (field, automaticRange, setting, displayUnits, units, resultMode, stressComponent) => resultColorScaleFor({ field, automaticRange, setting, displayUnits, unitSystem: units, resultMode, stressComponent })
+  );
+
+  const resolvedProbes = createSelector(
+    (state: WorkspaceState) => [state.viewer.probes, activeResultSelection(state).scalarField, resultData(state)?.surfaceMesh, resultData(state)?.variants, resultData(state)?.activeVariantId, resultData(state)?.variantRefs, state.viewer.resultMode],
+    (probes, scalarField, surfaceMesh, variants, activeVariantId, variantRefs, resultMode): ResolvedResultProbe[] => {
+      const envelope = variants?.find((variant) => variant.id === activeVariantId && variant.kind === "envelope");
+      const governingMode = resultMode === "displacement" || resultMode === "stress" ? resultMode : null;
+      return probes.flatMap((probe) => {
+        const resolved = resolveResultProbe(probe, scalarField, surfaceMesh);
+        if (!resolved) return [];
+        const governingId = governingMode ? governingVariantIdForProbe(probe, envelope?.governingVariantIndices, governingMode) : undefined;
+        const governingVariantName = governingId ? variantRefs?.find((reference) => reference.id === governingId)?.name ?? governingId : undefined;
+        return [{ ...resolved, ...(governingVariantName ? { governingVariantName } : {}) }];
+      });
+    }
+  );
+
+  const modelBodyIds = createSelector(
+    (state: WorkspaceState) => [state.viewer.modelBodies],
+    (bodies) => (bodies.length > 1 ? bodies.map((body) => body.id) : undefined)
+  );
+  const readiness = createSelector(
+    (state: WorkspaceState) => [study(state), project(state)?.customMaterials, modelBodyIds(state)],
+    (current, customMaterials, bodyIds) => readinessForStudy(current, customMaterials, { bodyIds })
+  );
+  /** What still blocks a run, in the words of the Readiness list. */
+  const missingRunItems = createSelector(
+    (state: WorkspaceState) => [readiness(state), project(state), displayModel(state), study(state)],
+    (items, current, model, currentStudy) => {
+      const meshed = Boolean(meshArtifacts(currentStudy)?.actualCoreModel);
+      return [
+        ...blockingReadinessItems(items).map(readinessItemText),
+        ...(!meshed && stepGeometryNeedsRepair(current) ? ["Closed STEP solid"] : []),
+        // STL and OBJ files can be viewed but not volume-meshed.
+        ...(!meshed && isPreviewOnlyGeometry(model) ? ["Meshable geometry (STEP)"] : [])
+      ];
+    }
+  );
+  const canRun = (state: WorkspaceState) => Boolean(study(state)) && missingRunItems(state).length === 0 && !isSolverRunning(state) && !state.mesh.convergence;
+  const canUndo = (state: WorkspaceState) => state.document.undo.length > 0 && !isSolverRunning(state) && !state.mesh.convergence;
+  const canRedo = (state: WorkspaceState) => state.document.redo.length > 0 && !isSolverRunning(state) && !state.mesh.convergence;
+
+  const failureFor = (state: WorkspaceState, failure: { studyId: string; message: string } | null) => (failure && failure.studyId === state.document.activeStudyId ? failure.message : null);
+  const runError = (state: WorkspaceState) => failureFor(state, state.run.failure);
+  const meshError = (state: WorkspaceState) => failureFor(state, state.mesh.failure);
+  /** 0 to 100: the active run's progress, or 100 while the study shows finished results. */
+  const runProgress = (state: WorkspaceState) => (isSolverRunning(state) ? state.run.progress : resultFields(state).length ? 100 : 0);
+
+  const notice = createSelector(
+    (state: WorkspaceState) => [state.notices, meshError(state), state.mesh.active !== null, runError(state), isSolverRunning(state), resultsOutdatedBy(state), sessionOf(state)?.outdatedSequence, study(state)?.meshSettings.status === "complete", state.storage],
+    (notices, meshFailure, meshing, runFailure, solverRunning, outdatedBy, outdatedSequence, meshReady, storage) => workspaceNoticeFor({
+      importError: notices.importError,
+      meshError: meshFailure,
+      meshing,
+      runError: runFailure,
+      solverRunning,
+      resultsOutdatedBy: outdatedBy,
+      resultsOutdatedSequence: outdatedSequence,
+      meshReady,
+      openNote: notices.openNote,
+      storageWarning: storageWarningFor(storage),
+      dismissedKey: notices.dismissedKey
+    })
+  );
+
+  const assignedFaceTints = createSelector((state: WorkspaceState) => [study(state)], (current) => assignedFaceTintsForStudy(current));
+  const draftLoadPreview = createSelector(
+    (state: WorkspaceState) => [study(state), displayModel(state), selectedFace(state), state.selection, state.drafts, state.navigation.activeStep],
+    (current, model, face, selection, drafts, activeStep) => (current && activeStep === "loads" ? draftLoadPreviewFor(current, model, face, selection, drafts) : undefined)
+  );
+  const loadMarkers = createSelector(
+    (state: WorkspaceState) => [study(state), displayModel(state), draftLoadPreview(state), state.drafts.loadEdit, unitSystem(state)],
+    loadMarkersFor
+  );
+  const supportMarkers = createSelector((state: WorkspaceState) => [study(state)], supportMarkersFor);
+  const printLayerOrientation = createSelector(
+    (state: WorkspaceState) => [project(state)?.customMaterials, study(state)?.materialAssignments, state.drafts.printLayerOrientation],
+    (customMaterials, assignments, preview) => printLayerOrientationForViewer(assignedLayerOrientation(assignments, customMaterials), preview)
+  );
+  /** The generated mesh's boundary, for the Mesh step. */
+  const meshPreviewSurface = createSelector(
+    (state: WorkspaceState) => [meshArtifacts(study(state))?.actualCoreModel?.model],
+    (model) => {
+      if (!model) return undefined;
+      try {
+        return solverSurfaceMeshFromModel(model, "mesh-preview");
+      } catch {
+        return undefined;
+      }
+    }
+  );
+
+  return {
+    project, displayModel, study, unitSystem, resultData, runId, resultFields, resultsOutdatedBy,
+    displayModelForUi, selectedFace, workingFaceIds, additionalFaceIds,
+    safetyFactorBasis, basisSummary, basisFields, resultSummaryForUi, resultFieldsForUi, resultPeaks,
+    frameIndexes, visualFramePosition, visualOrdinalPosition, visibleFields, playbackCacheKey,
+    activeResultSelection, resultDisplayEligible, canonicalField, colorScaleKey, colorScale, resolvedProbes,
+    modelBodyIds, readiness, missingRunItems, canRun, canUndo, canRedo, runError, meshError, runProgress, notice,
+    assignedFaceTints, loadMarkers, supportMarkers, printLayerOrientation, meshPreviewSurface
+  };
+}
+
+function storageWarningFor({ saveFailed, recoveryNeeded, preference }: WorkspaceState["storage"]): string | null {
+  if (saveFailed) return "Recent changes could not be stored. Save the project to a file before you close this page.";
+  // The user already chose what happens to results this browser cannot keep.
+  if (recoveryNeeded && preference === null) return "The latest results are too large for this browser's storage. Save the project to a file to keep them.";
+  return null;
+}
+
+export function meshArtifacts(study: Study | null): MeshArtifacts {
+  return study?.meshSettings.summary?.artifacts as MeshArtifacts;
+}
+
+function assignedLayerOrientation(assignments: Study["materialAssignments"] | undefined, customMaterials: Project["customMaterials"]): PrintLayerOrientation | null {
+  const assignment = assignments?.[0];
+  if (!assignment) return null;
+  let material;
+  try {
+    material = resolveMaterial(assignment.materialId, customMaterials);
+  } catch {
+    return null;
+  }
+  const parameters = normalizeManufacturingParameters(material, assignment.parameters ?? {});
+  const process = parameters.manufacturingProcessId ? manufacturingProcessForId(parameters.manufacturingProcessId) : undefined;
+  return process?.settingsKind === "fdm" || process?.settingsKind === "build_direction" ? parameters.layerOrientation ?? "z" : null;
+}
+
+/** Enough of every field to tell two result sets apart without hashing their values. */
+function resultFieldsSignature(fields: readonly ResultField[]): string {
+  const ends = (values: ArrayLike<number> | undefined) => [values?.[0], values?.[values.length - 1]].map(signatureValue);
+  return fields.map((field) => [
+    field.type,
+    field.component ?? "von_mises",
+    field.modeIndex ?? "no-mode",
+    field.location,
+    field.frameIndex ?? "static",
+    field.timeSeconds ?? "no-time",
+    field.min,
+    field.max,
+    field.values.length,
+    field.tensorValues?.length ?? 0,
+    field.samples?.length ?? 0,
+    ...ends(field.values),
+    ...ends(field.tensorValues),
+    signatureValue(field.samples?.[0]?.value),
+    signatureValue(field.samples?.at(-1)?.value)
+  ].join(":")).join("|");
+}
+
+function signatureValue(value: unknown): string {
+  return typeof value === "number" && Number.isFinite(value) ? value.toPrecision(8) : "na";
+}

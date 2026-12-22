@@ -21,14 +21,13 @@ import {
   type ResultSummary,
   type RunVariantResult
 } from "@openfea/schema";
-import { BRACKET_GEOMETRY_MIGRATION_NOTE, refreshBracketSampleGeometry } from "./bracketGeometryMigration";
-import { buildLocalProjectFile, type EmbeddedModelFile, type LocalProjectFile, type LocalResultBundle } from "./projectFile";
+import { BRACKET_GEOMETRY_MIGRATION_NOTE, BRACKET_RESULTS_OUTDATED, refreshBracketSampleGeometry } from "./bracketGeometryMigration";
+import { buildLocalProjectFile, type EmbeddedModelFile, type LocalProjectFile, type LocalResultBundle, type StudyResultBundle } from "./projectFile";
 import { LOAD_DIRECTION_LABELS, type LoadApplicationPoint, type LoadDirectionLabel, type LoadType } from "./loadPreview";
 import { AUTOSAVE_STORAGE_KEY, AUTOSAVE_UI_STORAGE_KEY, getBrowserStorage, readStorageItem, type StorageLike } from "./autosaveStorage";
 import type { WorkspaceLogEntry } from "./components/BottomPanel";
 import type { StepId } from "./components/StepNav";
 import type { SampleAnalysisType, SampleModelId } from "./lib/api";
-import type { CapturedResultView } from "./report/captureResultViews";
 import type { PayloadObjectSelection, ProjectionMode, ResultMode, StressComponent, ThemeMode, ViewMode } from "./workspaceViewTypes";
 import type { ResultColorScaleSettings } from "./resultColorScale";
 import type { SectionPlaneState } from "./workspaceViewTypes";
@@ -39,7 +38,6 @@ export const WORKSPACE_LOG_LIMIT = 100;
 const MAX_IMPORTED_RESULT_NUMBERS = 8_000_000;
 const MAX_IMPORTED_SURFACE_NODES = 500_000;
 const MAX_IMPORTED_SURFACE_TRIANGLES = 1_000_000;
-const MAX_REPORT_CAPTURE_DATA_URL_LENGTH = 8 * 1024 * 1024;
 const IMPORTED_RESULT_DIAGNOSTIC_ID = "imported-result-provenance-unverified";
 
 export interface WorkspaceUiSnapshot {
@@ -91,11 +89,6 @@ export interface AutosavedWorkspaceUiSnapshot {
   ui: WorkspaceUiSnapshot;
 }
 
-interface IdleCallbackHandle {
-  requestIdleCallback?: (callback: () => void, options?: { timeout: number }) => number;
-  cancelIdleCallback?: (handle: number) => void;
-}
-
 const STEPS: StepId[] = ["model", "material", "supports", "loads", "mesh", "run", "results"];
 const VIEW_MODES: ViewMode[] = ["model", "mesh", "results"];
 const RESULT_MODES: readonly ResultMode[] = RESULT_FIELD_TYPES;
@@ -111,26 +104,22 @@ export function buildAutosavedWorkspace({
   displayModel,
   savedAt = new Date().toISOString(),
   results,
+  studyResults,
+  activeStudyId,
   ui
 }: {
   project: Project;
   displayModel: DisplayModel;
   savedAt?: string;
   results?: LocalResultBundle;
+  studyResults?: StudyResultBundle[];
+  activeStudyId?: string;
   ui: WorkspaceUiSnapshot;
 }): AutosavedWorkspace {
   return {
     version: 1,
     savedAt,
-    projectFile: buildLocalProjectFile(project, displayModel, savedAt, results?.fields.length ? results : undefined),
-    ui: stripEmbeddedModelsFromUiSnapshot(normalizeUiRunState(ui))
-  };
-}
-
-export function buildAutosavedWorkspaceUiSnapshot(ui: WorkspaceUiSnapshot, savedAt = new Date().toISOString()): AutosavedWorkspaceUiSnapshot {
-  return {
-    version: 1,
-    savedAt,
+    projectFile: buildLocalProjectFile(project, displayModel, savedAt, results?.fields.length ? results : undefined, { activeStudyId, studyResults }),
     ui: stripEmbeddedModelsFromUiSnapshot(normalizeUiRunState(ui))
   };
 }
@@ -170,88 +159,11 @@ export function readAutosavedWorkspace(storage = getBrowserStorage()): Autosaved
       // them too so undo cannot resurrect the wedge.
       undoStack: ui.undoStack.map((item) => refreshBracketSampleGeometry(item).project),
       redoStack: ui.redoStack.map((item) => refreshBracketSampleGeometry(item).project),
+      resultsOutdatedBy: ui.resultsOutdatedBy ?? BRACKET_RESULTS_OUTDATED,
       status: BRACKET_GEOMETRY_MIGRATION_NOTE,
       logs: [{ message: BRACKET_GEOMETRY_MIGRATION_NOTE, at: Date.now() }, ...ui.logs].slice(0, WORKSPACE_LOG_LIMIT)
     }
   };
-}
-
-export function localRunIdForResultsRestore(workspace: AutosavedWorkspace | null): string | null {
-  if (!workspace || workspace.projectFile.results?.fields.length) return null;
-  const runId = workspace.ui.completedRunId || workspace.ui.activeRunId;
-  return runId.startsWith("run-local-") ? runId : null;
-}
-
-export type AutosaveWriteOutcome = "full" | "slim" | "failed";
-
-/**
- * Persist the workspace autosave. A real project (embedded CAD + stored Core
- * mesh artifact + dynamic result frames) can exceed the ~5 MB localStorage
- * quota, so a failed full write retries with a slim snapshot that keeps the
- * whole project SETUP but drops the regenerable heavyweights: the results
- * bundle (re-runnable; also persisted per run in IndexedDB) and the studies'
- * stored mesh artifacts (the run flow re-meshes when absent).
- */
-export function writeAutosavedWorkspace(snapshot: AutosavedWorkspace, storage = getBrowserStorage()): AutosaveWriteOutcome {
-  if (writeJsonStorageItem(AUTOSAVE_STORAGE_KEY, snapshot, storage)) return "full";
-  const slim = slimAutosavedWorkspaceForQuota(snapshot);
-  if (slim && writeJsonStorageItem(AUTOSAVE_STORAGE_KEY, slim, storage)) return "slim";
-  return "failed";
-}
-
-function slimAutosavedWorkspaceForQuota(snapshot: AutosavedWorkspace): AutosavedWorkspace | null {
-  const projectFile = snapshot.projectFile;
-  const slimProject = stripHeavyMeshArtifactsFromProject(projectFile.project);
-  const hasResults = Boolean(projectFile.results);
-  if (!hasResults && slimProject === projectFile.project) return null; // Nothing to shed; retry would fail identically.
-  const { results: _results, ...projectFileWithoutResults } = projectFile;
-  return {
-    ...snapshot,
-    projectFile: { ...projectFileWithoutResults, project: slimProject }
-  };
-}
-
-export function writeAutosavedUiSnapshot(snapshot: AutosavedWorkspaceUiSnapshot, storage = getBrowserStorage()): boolean {
-  return writeJsonStorageItem(AUTOSAVE_UI_STORAGE_KEY, snapshot, storage);
-}
-
-export function flushAutosavedWorkspace(
-  workspace: AutosavedWorkspace,
-  uiSnapshot: AutosavedWorkspaceUiSnapshot,
-  storage = getBrowserStorage()
-): { workspace: AutosaveWriteOutcome; ui: boolean } {
-  return {
-    ui: writeAutosavedUiSnapshot(uiSnapshot, storage),
-    workspace: writeAutosavedWorkspace(workspace, storage)
-  };
-}
-
-export function scheduleAutosavedWorkspaceWrite(
-  snapshot: AutosavedWorkspace | (() => AutosavedWorkspace),
-  storage = getBrowserStorage(),
-  delayMs = 5000,
-  onWriteFailed?: () => void,
-  onWriteDegraded?: () => void
-): () => void {
-  return scheduleStorageWrite(
-    () => {
-      const outcome = writeAutosavedWorkspace(readSnapshot(snapshot), storage);
-      if (outcome === "slim") onWriteDegraded?.();
-      return outcome !== "failed";
-    },
-    storage,
-    delayMs,
-    onWriteFailed
-  );
-}
-
-export function scheduleAutosavedUiSnapshotWrite(
-  snapshot: AutosavedWorkspaceUiSnapshot | (() => AutosavedWorkspaceUiSnapshot),
-  storage = getBrowserStorage(),
-  delayMs = 650,
-  onWriteFailed?: () => void
-): () => void {
-  return scheduleStorageWrite(() => writeAutosavedUiSnapshot(readSnapshot(snapshot), storage), storage, delayMs, onWriteFailed);
 }
 
 function stripEmbeddedModelsFromUiSnapshot(ui: WorkspaceUiSnapshot): WorkspaceUiSnapshot {
@@ -366,14 +278,28 @@ function parseProjectFile(value: unknown): LocalProjectFile | null {
   // This is the browser's own autosave, not a foreign file: the results were
   // computed here, so their provenance stands.
   const results = parseResultBundle(value.results, { provenance: "keep" });
+  const studyResults = parseStudyResults(value.studyResults, project.data, { provenance: "keep" });
   return {
     format: "openfea-local-project",
     version: 2,
     savedAt: value.savedAt,
     project: project.data,
     displayModel,
-    ...(results ? { results } : {})
+    ...(typeof value.activeStudyId === "string" ? { activeStudyId: value.activeStudyId } : {}),
+    ...(results ? { results } : {}),
+    ...(studyResults.length ? { studyResults } : {})
   };
+}
+
+/** Results of the studies after the first. An entry that cannot be read, or whose study is gone, is left out. */
+export function parseStudyResults(value: unknown, project: Project, options: ParseResultBundleOptions = {}): StudyResultBundle[] {
+  if (!Array.isArray(value)) return [];
+  const pending = new Set(project.studies.slice(1).map((study) => study.id));
+  return value.flatMap((item: unknown): StudyResultBundle[] => {
+    if (!isRecord(item) || typeof item.studyId !== "string" || !pending.delete(item.studyId)) return [];
+    const bundle = parseResultBundle(item, options);
+    return bundle ? [{ studyId: item.studyId, ...bundle }] : [];
+  });
 }
 
 export interface ParseResultBundleOptions {
@@ -394,7 +320,6 @@ export function parseResultBundle(value: unknown, options: ParseResultBundleOpti
   const fields = safeParseLocalPayload(ResultFieldSchema.array().max(MAX_RESULT_FIELDS), value.fields);
   const surfaceMesh = parseSolverSurfaceMesh(value.surfaceMesh);
   const solverMeshSummary = parseSolverMeshSummary(value.solverMeshSummary);
-  const reportCaptures = parseResultViewCaptures(value.reportCaptures);
   const variants = safeParseLocalPayload(RunVariantResultSchema.array().max(MAX_RESULT_VARIANTS), value.variants);
   const variantRefs = safeParseLocalPayload(RunVariantRefSchema.array().max(MAX_RESULT_VARIANTS), value.variantRefs);
   if (!summary.success || !fields.success || fields.data.length === 0) return undefined;
@@ -448,8 +373,7 @@ export function parseResultBundle(value: unknown, options: ParseResultBundleOpti
     ...(parsedVariantRefs.length ? { variantRefs: parsedVariantRefs } : {}),
     ...(activeVariantId ? { activeVariantId } : {}),
     ...(surfaceMesh ? { surfaceMesh } : {}),
-    ...(solverMeshSummary ? { solverMeshSummary } : {}),
-    ...(reportCaptures ? { reportCaptures } : {})
+    ...(solverMeshSummary ? { solverMeshSummary } : {})
   };
 }
 
@@ -519,49 +443,6 @@ function importedResultNumericCount(fields: ResultField[], variants: RunVariantR
   return count;
 }
 
-function parseResultViewCaptures(value: unknown): LocalResultBundle["reportCaptures"] | undefined {
-  if (!isRecord(value)) return undefined;
-  const isBoundedPng = (png: unknown): png is string => isBoundedPngDataUri(png);
-  const parseCapture = (capture: unknown): CapturedResultView | undefined => {
-    if (!isRecord(capture) || !isBoundedPng(capture.png)) return undefined;
-    if (typeof capture.fieldId !== "string" || (capture.selection !== "peak" && capture.selection !== "static")) return undefined;
-    return {
-      png: capture.png,
-      fieldId: capture.fieldId,
-      selection: capture.selection,
-      ...(typeof capture.frameIndex === "number" && Number.isInteger(capture.frameIndex) ? { frameIndex: capture.frameIndex } : {}),
-      ...(typeof capture.timeSeconds === "number" && Number.isFinite(capture.timeSeconds) ? { timeSeconds: capture.timeSeconds } : {})
-    };
-  };
-  const stress = parseCapture(value.stress);
-  const displacement = parseCapture(value.displacement);
-  const boundary = isRecord(value.boundary) && isBoundedPng(value.boundary.png)
-    ? {
-        png: value.boundary.png,
-        ...(typeof value.boundary.revision === "number" && Number.isInteger(value.boundary.revision) ? { revision: value.boundary.revision } : {})
-      }
-    : undefined;
-  return stress || displacement || boundary
-    ? { ...(typeof value.revision === "number" && Number.isInteger(value.revision) ? { revision: value.revision } : {}), ...(stress ? { stress } : {}), ...(displacement ? { displacement } : {}), ...(boundary ? { boundary } : {}) }
-    : undefined;
-}
-
-function isBoundedPngDataUri(value: unknown): value is string {
-  if (typeof value !== "string" || value.length > MAX_REPORT_CAPTURE_DATA_URL_LENGTH || !value.startsWith("data:image/png;base64,")) return false;
-  const encoded = value.slice("data:image/png;base64,".length);
-  if (!/^[A-Za-z0-9+/]+={0,2}$/u.test(encoded) || encoded.length % 4 !== 0) return false;
-  try {
-    const header = globalThis.atob(encoded.slice(0, 32));
-    if (header.length < 24 || header.slice(0, 8) !== "\x89PNG\r\n\x1a\n" || header.slice(12, 16) !== "IHDR") return false;
-    const dimension = (offset: number) => ((header.charCodeAt(offset) << 24) | (header.charCodeAt(offset + 1) << 16) | (header.charCodeAt(offset + 2) << 8) | header.charCodeAt(offset + 3)) >>> 0;
-    const width = dimension(16);
-    const height = dimension(20);
-    return width > 0 && height > 0 && width <= 8_192 && height <= 8_192 && width * height <= 16_000_000;
-  } catch {
-    return false;
-  }
-}
-
 function parseSolverMeshSummary(value: unknown): LocalResultBundle["solverMeshSummary"] | undefined {
   if (!isRecord(value) || value.source !== "core_solver") return undefined;
   if (typeof value.nodes !== "number" || !Number.isInteger(value.nodes) || value.nodes <= 0) return undefined;
@@ -613,7 +494,7 @@ function parseSolverSurfaceMesh(value: unknown): LocalResultBundle["surfaceMesh"
   };
 }
 
-function parseUiSnapshot(value: unknown): WorkspaceUiSnapshot | null {
+export function parseUiSnapshot(value: unknown): WorkspaceUiSnapshot | null {
   if (!isRecord(value)) return null;
   return normalizeUiRunState({
     activeStep: readEnum(value.activeStep, STEPS, "model"),
@@ -643,6 +524,7 @@ function parseUiSnapshot(value: unknown): WorkspaceUiSnapshot | null {
     activeRunId: typeof value.activeRunId === "string" ? value.activeRunId : "",
     completedRunId: typeof value.completedRunId === "string" ? value.completedRunId : "",
     runProgress: clamp(readFiniteNumber(value.runProgress, 0), 0, 100),
+    resultsOutdatedBy: typeof value.resultsOutdatedBy === "string" ? value.resultsOutdatedBy : null,
     undoStack: parseProjectArray(value.undoStack),
     redoStack: parseProjectArray(value.redoStack),
     status: typeof value.status === "string" ? value.status : "Ready",
@@ -739,51 +621,6 @@ function parsePayloadObject(value: unknown): PayloadObjectSelection | null {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object";
-}
-
-function scheduleStorageWrite(write: () => boolean, storage: StorageLike | null, delayMs: number, onWriteFailed?: () => void): () => void {
-  if (!storage) return () => undefined;
-  const idleCallbacks = globalThis as typeof globalThis & IdleCallbackHandle;
-  let idleHandle: number | null = null;
-  const timeoutHandle = globalThis.setTimeout(() => {
-    const runWrite = () => {
-      idleHandle = null;
-      if (!write()) onWriteFailed?.();
-    };
-    if (idleCallbacks.requestIdleCallback) {
-      idleHandle = idleCallbacks.requestIdleCallback(runWrite, { timeout: 1500 });
-    } else {
-      runWrite();
-    }
-  }, delayMs);
-
-  return () => {
-    globalThis.clearTimeout(timeoutHandle);
-    if (idleHandle !== null) idleCallbacks.cancelIdleCallback?.(idleHandle);
-  };
-}
-
-export function installAutosavePageHideFlush(
-  flush: () => void,
-  target: Pick<EventTarget, "addEventListener" | "removeEventListener"> | null = typeof window === "undefined" ? null : window
-): () => void {
-  if (!target) return () => undefined;
-  target.addEventListener("pagehide", flush);
-  return () => target.removeEventListener("pagehide", flush);
-}
-
-function writeJsonStorageItem(key: string, snapshot: unknown, storage: StorageLike | null): boolean {
-  if (!storage) return false;
-  try {
-    storage.setItem(key, JSON.stringify(snapshot));
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-function readSnapshot<T>(snapshot: T | (() => T)): T {
-  return typeof snapshot === "function" ? (snapshot as () => T)() : snapshot;
 }
 
 function isNewerOrSameTimestamp(candidate: string, baseline: string): boolean {

@@ -1,0 +1,153 @@
+import type { DisplayModel, Project, ResultField, RunEvent, Study } from "@openfea/schema";
+import { loadSampleProject, type SampleAnalysisType, type SampleModelId } from "../lib/api";
+import type { LocalResultBundle, SolverSurfaceMesh } from "../projectFile";
+import { createWorkspaceSelectors } from "./derived";
+import { openDocument } from "./projectDocument";
+import type { WorkspaceRuntime } from "./runtime";
+import type { WorkspaceServices } from "./services";
+import { createWorkspaceStore, initialWorkspaceState, type WorkspaceSeed, type WorkspaceState } from "./workspaceState";
+
+/** A sample project whose study is ready to run. */
+export async function sampleProject(type: SampleAnalysisType = "static_stress", sample: SampleModelId = "bracket"): Promise<{ project: Project; displayModel: DisplayModel; study: Study }> {
+  const { project, displayModel } = await loadSampleProject(sample, type);
+  const study = withGeneratedMesh(project.studies[0]!);
+  return { project: { ...project, studies: [study] }, displayModel, study };
+}
+
+export function withGeneratedMesh(study: Study, nodes = 557): Study {
+  return { ...study, meshSettings: { ...study.meshSettings, status: "complete", summary: { nodes, elements: 1605, warnings: [], source: "core_solver" } } } as Study;
+}
+
+export async function sampleWorkspace(type: SampleAnalysisType = "static_stress", seed: WorkspaceSeed = {}): Promise<WorkspaceState> {
+  const { project, displayModel } = await sampleProject(type);
+  return initialWorkspaceState({ ...seed, document: openDocument(project, displayModel), navigation: { homeRequested: false, activeStep: "model", ...seed.navigation } });
+}
+
+export function runtimeFor(state: WorkspaceState): WorkspaceRuntime {
+  return { store: createWorkspaceStore(state), select: createWorkspaceSelectors() };
+}
+
+export function activeStudyOf({ store }: Pick<WorkspaceRuntime, "store">): Study {
+  const { project, activeStudyId } = store.getState().document;
+  const study = project?.studies.find((item) => item.id === activeStudyId);
+  if (!study) throw new Error("The workspace has no open study.");
+  return study;
+}
+
+export function sessionFor({ store }: Pick<WorkspaceRuntime, "store">, studyId = activeStudyOf({ store }).id) {
+  return store.getState().results[studyId];
+}
+
+export function logOf({ store }: Pick<WorkspaceRuntime, "store">): string[] {
+  return store.getState().messages.logs.map((entry) => entry.message);
+}
+
+const surfaceMesh: SolverSurfaceMesh = {
+  id: "surface",
+  nodes: [[0, 0, 0], [1, 0, 0], [0, 1, 0]],
+  triangles: [[0, 1, 2]],
+  coordinateSpace: "solver",
+  source: "openfea_core_volume_mesh",
+  nodeMap: [0, 1, 2],
+  volumeNodeCount: 3
+};
+
+function field(runId: string, patch: Partial<ResultField>): ResultField {
+  const values = patch.values ?? [1, 2, 3];
+  return { id: `${patch.type}-${patch.frameIndex ?? "static"}`, runId, type: "stress", location: "node", values, min: Math.min(...values), max: Math.max(...values), units: "MPa", surfaceMeshRef: surfaceMesh.id, ...patch };
+}
+
+/** Static results with one known peak stress in MPa. */
+export function staticResults(runId: string, maxStress = 3): LocalResultBundle {
+  return {
+    activeRunId: runId,
+    completedRunId: runId,
+    summary: { maxStress, maxStressUnits: "MPa", maxDisplacement: 0.01, maxDisplacementUnits: "mm", safetyFactor: 276 / maxStress, reactionForce: 500, reactionForceUnits: "N", diagnostics: [] },
+    fields: [
+      field(runId, { type: "stress", component: "von_mises", values: [1, 2, maxStress] }),
+      field(runId, { type: "displacement", values: [0, 0.005, 0.01], units: "mm" })
+    ],
+    surfaceMesh
+  };
+}
+
+/** Five output frames, 5 ms apart, with the highest stress in frame 3. */
+export function dynamicResults(runId: string): LocalResultBundle {
+  const peaks = [0, 1, 2, 4, 3];
+  return {
+    ...staticResults(runId, 4),
+    summary: {
+      ...staticResults(runId, 4).summary,
+      transient: { analysisType: "dynamic_structural", startTime: 0, endTime: 0.02, timeStep: 0.005, outputInterval: 0.005, frameCount: peaks.length, peakDisplacementTimeSeconds: 0.015, peakDisplacement: 0.01 }
+    } as LocalResultBundle["summary"],
+    fields: peaks.flatMap((peak, frameIndex) => [
+      field(runId, { id: `stress-${frameIndex}`, type: "stress", component: "von_mises", values: [0, peak / 2, peak], frameIndex, timeSeconds: frameIndex * 0.005 }),
+      field(runId, { id: `displacement-${frameIndex}`, type: "displacement", values: [0, 0, peak / 400], units: "mm", frameIndex, timeSeconds: frameIndex * 0.005 })
+    ])
+  };
+}
+
+export function runEvent(event: Partial<RunEvent> & Pick<RunEvent, "type">): RunEvent {
+  return { runId: "run-1", message: "", timestamp: "2026-01-01T00:00:00.000Z", ...event };
+}
+
+/**
+ * A solver that starts at once and answers only when the test says so.
+ * `emit` sends an event to the latest run.
+ */
+export function fakeSolver(results: (runId: string, call: number) => LocalResultBundle = (runId) => staticResults(runId)) {
+  const calls: Array<{ study: Study; options: Parameters<WorkspaceServices["runSimulation"]>[3] }> = [];
+  const cancelled: string[] = [];
+  let listener: ((event: RunEvent) => void) | null = null;
+  const services = {
+    runSimulation: async (_studyId: string, study: Study, _displayModel?: DisplayModel, options?: Parameters<WorkspaceServices["runSimulation"]>[3]) => {
+      calls.push({ study, options });
+      return { run: { id: `run-local-${calls.length}` }, message: "Simulation running." };
+    },
+    subscribeToRun: (_runId: string, onEvent: (event: RunEvent) => void) => {
+      listener = onEvent;
+      return { close: () => { if (listener === onEvent) listener = null; } };
+    },
+    getResults: async (runId: string) => results(runId, calls.length),
+    getRunVariant: async () => { throw new Error("no variants"); },
+    cancelRun: async (runId: string) => {
+      cancelled.push(runId);
+      return { message: "Simulation cancelled." };
+    }
+  } as unknown as Pick<WorkspaceServices, "runSimulation" | "subscribeToRun" | "getResults" | "getRunVariant" | "cancelRun">;
+  return {
+    services,
+    calls,
+    cancelled,
+    isListening: () => listener !== null,
+    async emit(event: Partial<RunEvent> & Pick<RunEvent, "type">): Promise<void> {
+      listener?.(runEvent(event));
+      await settled();
+    }
+  };
+}
+
+export function memoryStorage(initial: Record<string, string> = {}) {
+  const items = new Map(Object.entries(initial));
+  return {
+    items,
+    getItem: (key: string) => items.get(key) ?? null,
+    setItem: (key: string, value: string) => void items.set(key, value),
+    removeItem: (key: string) => void items.delete(key)
+  };
+}
+
+/** The autosave of the versions that kept one project, with one study, in localStorage. */
+export function legacyAutosave(project: Project, displayModel: DisplayModel, { results, ui = {}, savedAt = "2026-01-02T03:04:05.000Z" }: { results?: LocalResultBundle; ui?: Record<string, unknown>; savedAt?: string } = {}): string {
+  return JSON.stringify({
+    version: 1,
+    savedAt,
+    projectFile: { format: "openfea-local-project", version: 2, savedAt, project, displayModel, ...(results ? { results } : {}) },
+    ui: { activeStep: "results", viewMode: "results", resultMode: "displacement", completedRunId: results?.completedRunId ?? "", undoStack: [], redoStack: [], status: "Ready", logs: [], ...ui }
+  });
+}
+
+/** Lets promise chains that are already resolved run to their end. */
+export async function settled(): Promise<void> {
+  for (let turn = 0; turn < 10; turn += 1) await Promise.resolve();
+}

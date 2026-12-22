@@ -17,7 +17,6 @@ import {
 } from "./BottomPanel";
 
 const bottomPanelSource = readFileSync(resolve(__dirname, "BottomPanel.tsx"), "utf8");
-const workspaceSource = readFileSync(resolve(__dirname, "../WorkspaceApp.tsx"), "utf8");
 
 function textContent(html: string) {
   let text = "";
@@ -161,9 +160,8 @@ describe("BottomPanel", () => {
     expect(bottomPanelSource).toContain('<span className="log-message">{message}</span>');
     // Copying still yields the flat text form.
     expect(bottomPanelSource).toContain("formattedLogs.join");
-    // No scroll-following: pushMessage prepends, so the newest entry is already at the top
-    // and chasing the bottom would scroll away from it.
-    expect(workspaceSource).toContain("[{ message, at: Date.now() }, ...current]");
+    // No scroll-following: the newest entry comes first (state/workspaceState.test.ts), so
+    // chasing the bottom would scroll away from it.
     expect(bottomPanelSource).not.toContain("scrollTop = ");
   });
 
@@ -188,7 +186,6 @@ describe("BottomPanel", () => {
     expect(bottomPanelSource).toContain('aria-label="Confirm clearing run logs"');
     expect(bottomPanelSource).toContain("Keep logs");
     expect(bottomPanelSource).toContain("onClick={confirmClearLogs}");
-    expect(workspaceSource).toContain("onClearLogs={clearLogs}");
   });
 
   test("defines the active workspace shortcuts shown in the tips drawer", () => {
@@ -251,7 +248,6 @@ describe("BottomPanel", () => {
     expect(links.indexOf(">Logs<")).toBeLessThan(links.indexOf(">Feedback</a>"));
     expect(html.indexOf("1 support, 1 load")).toBeLessThan(html.indexOf('class="status-links"'));
     expect(bottomPanelSource).toContain('tab === "help"');
-    expect(workspaceSource).toContain("studySummary={studySummaryLine(study)}");
   });
 
   test("shows the latest message in a polite live region, not only the derived state word", () => {

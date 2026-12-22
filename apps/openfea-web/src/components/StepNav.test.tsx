@@ -167,17 +167,6 @@ describe("stepper states from readiness (2026-09 review D14)", () => {
   });
 });
 
-describe("ProjectMenu", () => {
-  test("keeps theme and units one click away in the top bar", () => {
-    const html = renderToStaticMarkup(
-      <ProjectMenu themeMode="dark" unitSystem={project.unitSystem} onThemeModeChange={vi.fn()} onUnitSystemChange={vi.fn()} />
-    );
-    expect(html).toContain('aria-label="Project"');
-    expect(html).toContain('aria-expanded="false"');
-    expect(html).toContain('aria-controls="workspace-project-menu"');
-  });
-});
-
 describe("stepper CSS", () => {
   test("retires the left rail and its width token", () => {
     const tokens = readFileSync(resolve(__dirname, "../theme/tokens.css"), "utf8");

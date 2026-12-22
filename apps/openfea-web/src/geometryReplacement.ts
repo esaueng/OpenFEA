@@ -8,15 +8,21 @@ import type { Study } from "@openfea/schema";
  * this list existed a click on "Add to project" or "Replace model" discarded
  * all of it with no confirmation.
  */
-export function geometryReplacementLosses(study: Study | null | undefined, hasResults: boolean): string[] {
-  if (!study) return [];
+export function geometryReplacementLosses(studies: readonly Study[], studiesWithResults: number): string[] {
   const losses: string[] = [];
-  const count = (n: number, singular: string, plural = `${singular}s`) => `${n} ${n === 1 ? singular : plural}`;
-  if (study.materialAssignments.length) losses.push(count(study.materialAssignments.length, "material assignment"));
-  if (study.constraints.length) losses.push(count(study.constraints.length, study.type === "steady_state_thermal" ? "temperature boundary" : "support", study.type === "steady_state_thermal" ? "temperature boundaries" : "supports"));
-  if (study.loads.length) losses.push(count(study.loads.length, "load"));
-  if (study.meshSettings.status === "complete") losses.push("the generated mesh");
-  if (hasResults) losses.push("the current results");
+  const add = (count: number, singular: string, plural = `${singular}s`) => {
+    if (count) losses.push(`${count} ${count === 1 ? singular : plural}`);
+  };
+  const total = (count: (study: Study) => number, included: (study: Study) => boolean = () => true) => studies.filter(included).reduce((sum, study) => sum + count(study), 0);
+  const isThermal = (study: Study) => study.type === "steady_state_thermal";
+  add(total((study) => study.materialAssignments.length), "material assignment");
+  add(total((study) => study.contacts.length), "connection");
+  add(total((study) => study.constraints.length, (study) => !isThermal(study)), "support");
+  add(total((study) => study.constraints.length, isThermal), "temperature boundary", "temperature boundaries");
+  add(total((study) => study.loads.length), "load");
+  const meshes = studies.filter((study) => study.meshSettings.status === "complete").length;
+  if (meshes) losses.push(meshes === 1 ? "the generated mesh" : `${meshes} generated meshes`);
+  if (studiesWithResults) losses.push(studies.length === 1 ? "the current results" : `the results of ${studiesWithResults} ${studiesWithResults === 1 ? "study" : "studies"}`);
   return losses;
 }
 

@@ -1,0 +1,218 @@
+import { writeWorkspacePointer } from "../autosaveStorage";
+import { resultBundleForSession } from "./resultSession";
+import type { ProjectShelf } from "../lib/projectShelf";
+import { projectRecordOf } from "./projectRecord";
+import type { OpenedProject, ProjectSlot, ProjectStorage } from "./projectStorage";
+import { errorMessage, say, type WorkspaceRuntime } from "./runtime";
+import { shallowEqual, watch } from "./store";
+import { patchSlice, type WorkspaceState } from "./workspaceState";
+
+const SAVE_DELAY_MS = 800;
+/** Continuous editing still saves this often. */
+const LONGEST_SAVE_DELAY_MS = 4000;
+
+export type PersistenceController = ReturnType<typeof createPersistence>;
+
+interface OpenSlot {
+  slot: ProjectSlot;
+  /** The project as a sample or New created it, or null once it was edited. */
+  untouchedProject: WorkspaceState["document"]["project"];
+  storedResults: Set<string>;
+}
+
+/**
+ * Keeps the open project in the library. Edits are saved shortly after they
+ * are made; what the page closes on top of that goes to the journal.
+ */
+export function createPersistence(runtime: WorkspaceRuntime, storage: ProjectStorage, shelf: ProjectShelf, hooks: { onSaveFailed: () => void } = { onSaveFailed: () => undefined }) {
+  const { store } = runtime;
+  let open: OpenSlot | null = null;
+  let unsaved = false;
+  /** Saves of the open project that are not finished; the browser drops them when the page closes. */
+  let pendingSaves = 0;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let unsavedSince = 0;
+  // Saves run one after another, each on the state it was asked for.
+  let queue: Promise<void> = Promise.resolve();
+
+  const isUntouched = (target: OpenSlot, state: WorkspaceState) => target.untouchedProject !== null
+    && state.document.project === target.untouchedProject
+    && !Object.keys(state.results).length;
+
+  function writePointer(): void {
+    writeWorkspacePointer({ projectId: open?.slot.id ?? null, themeMode: store.getState().preferences.themeMode });
+  }
+
+  function cancelTimer(): void {
+    if (timer !== null) clearTimeout(timer);
+    timer = null;
+  }
+
+  function scheduleSave(): void {
+    if (!open) return;
+    if (!unsaved) unsavedSince = Date.now();
+    unsaved = true;
+    cancelTimer();
+    timer = setTimeout(() => void flush(), Math.max(0, Math.min(SAVE_DELAY_MS, unsavedSince + LONGEST_SAVE_DELAY_MS - Date.now())));
+  }
+
+  /** Saves now, and resolves once everything asked for so far is written. */
+  function flush(): Promise<void> {
+    cancelTimer();
+    const target = open;
+    const state = store.getState();
+    if (target && unsaved) {
+      unsaved = false;
+      pendingSaves += 1;
+      queue = queue.then(() => save(target, state)).finally(() => { pendingSaves -= 1; });
+    }
+    return queue;
+  }
+
+  async function save(target: OpenSlot, state: WorkspaceState): Promise<void> {
+    const record = projectRecordOf(state);
+    if (!record) return;
+    try {
+      // Results that do not fit must not keep the setup from being saved.
+      const resultsFailure = await storeFileResults(target, state).then(() => null, (error: unknown) => ({ error }));
+      const outcome = await storage.save(target.slot, record, isUntouched(target, state));
+      if (outcome === "saved as copy" && open === target) writePointer();
+      if (resultsFailure) throw resultsFailure.error;
+      if (store.getState().storage.saveFailed) store.update((current) => patchSlice(current, "storage", { saveFailed: false }));
+      if (outcome === "saved as copy") say(runtime, "This project was changed in another tab. This tab continues with its own copy, listed under Recent.");
+    } catch (error) {
+      if (open === target) unsaved = true;
+      storage.writeJournal(target.slot, record);
+      if (store.getState().storage.saveFailed) return;
+      store.update((current) => patchSlice(current, "storage", { saveFailed: true }));
+      say(runtime, `Autosave failed: ${errorMessage(error, "browser storage is full or unavailable.")}`);
+      hooks.onSaveFailed();
+    }
+  }
+
+  /** Results that came with a file have no run behind them that stored them. */
+  async function storeFileResults(target: OpenSlot, state: WorkspaceState): Promise<void> {
+    for (const session of Object.values(state.results)) {
+      const { storedAs, data } = session;
+      if (!storedAs || !data) continue;
+      if (target.storedResults.has(storedAs)) continue;
+      const bundle = resultBundleForSession(session);
+      if (!bundle) continue;
+      await storage.saveResults(storedAs, bundle);
+      target.storedResults.add(storedAs);
+    }
+  }
+
+  return {
+    flush,
+
+    /** Continues saving a project that was just read from storage. */
+    adopt(project: OpenedProject): void {
+      open = { slot: project.slot, untouchedProject: project.untouched ? project.record.project : null, storedResults: new Set() };
+      // Results read back from storage need no second copy; those that arrived in memory do.
+      for (const [studyId, ref] of Object.entries(project.record.results)) {
+        if (ref.storedAs && !project.bundles[studyId]) open.storedResults.add(ref.storedAs);
+      }
+      unsaved = false;
+      if (project.unsaved) scheduleSave();
+      writePointer();
+    },
+
+    /**
+     * Another project is about to replace the open one. The open one is saved
+     * as it is now; a sample or new project nobody touched is dropped instead.
+     */
+    leaveProject(): Promise<void> {
+      const target = open;
+      if (!target) return Promise.resolve();
+      if (isUntouched(target, store.getState())) {
+        cancelTimer();
+        unsaved = false;
+        queue = queue.then(() => (target.slot.revision ? shelf.remove(target.slot.id) : undefined)).catch(() => undefined);
+      } else {
+        void flush();
+      }
+      open = null;
+      return queue;
+    },
+
+    /** Deletes the open project from the library, with nothing saved. */
+    discardProject(): Promise<void> {
+      const target = open;
+      open = null;
+      cancelTimer();
+      unsaved = false;
+      writePointer();
+      if (target) queue = queue.then(() => shelf.remove(target.slot.id));
+      return queue;
+    },
+
+    /** The document now holds a project the library does not know. */
+    enterNewProject({ untouched }: { untouched: boolean }): string {
+      open = { slot: storage.newSlot(), untouchedProject: untouched ? store.getState().document.project : null, storedResults: new Set() };
+      unsaved = false;
+      scheduleSave();
+      writePointer();
+      return open.slot.id;
+    },
+
+    openProjectId: () => open?.slot.id ?? null,
+
+    start(): () => void {
+      let first = true;
+      const stops = [
+        watch(store, persistedParts, () => {
+          if (!first) scheduleSave();
+          first = false;
+        }, shallowEqual),
+        watch(store, (state) => state.preferences.themeMode, writePointer)
+      ];
+      const journal = () => {
+        const record = open && (unsaved || pendingSaves) ? projectRecordOf(store.getState()) : null;
+        if (record && open) storage.writeJournal(open.slot, record);
+      };
+      const saveWhenHidden = () => {
+        if (document.visibilityState === "hidden") void flush();
+      };
+      window.addEventListener("pagehide", journal);
+      document.addEventListener("visibilitychange", saveWhenHidden);
+      return () => {
+        window.removeEventListener("pagehide", journal);
+        document.removeEventListener("visibilitychange", saveWhenHidden);
+        stops.forEach((stop) => stop());
+        void flush();
+      };
+    }
+  };
+}
+
+/** Everything a project record is made of, so a save is scheduled when any of it changes. */
+function persistedParts(state: WorkspaceState) {
+  const { document, results, navigation, drafts, selection, viewer, playback, messages } = state;
+  return {
+    document,
+    results,
+    navigation,
+    selection,
+    logs: messages.logs,
+    loadType: drafts.loadType,
+    loadValue: drafts.loadValue,
+    loadDirection: drafts.loadDirection,
+    sampleModel: drafts.sampleModel,
+    sampleAnalysisType: drafts.sampleAnalysisType,
+    viewMode: viewer.viewMode,
+    projectionMode: viewer.projectionMode,
+    resultMode: viewer.resultMode,
+    modeIndex: viewer.modeIndex,
+    stressComponent: viewer.stressComponent,
+    colorScaleSettings: viewer.colorScaleSettings,
+    showDeformed: viewer.showDeformed,
+    showDimensions: viewer.showDimensions,
+    sectionPlane: viewer.sectionPlane,
+    stressExaggeration: viewer.stressExaggeration,
+    // While playing, the position moves several times a second.
+    frameIndex: playback.playing ? null : playback.frameIndex,
+    fps: playback.fps,
+    reverseLoop: playback.reverseLoop
+  };
+}

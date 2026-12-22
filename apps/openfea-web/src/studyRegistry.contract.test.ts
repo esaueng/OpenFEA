@@ -11,7 +11,7 @@ import { quantityFromText, quantityText } from "./components/panels/QuantityFiel
 import { openLocalProjectPayload } from "./localProjectFactory";
 import { buildLocalProjectFile } from "./projectFile";
 import { readinessForStudy } from "./runReadiness";
-import { studyTypeSwitch } from "./studyTypeSwitch";
+import { deriveStudyForType } from "./state/studyCommands";
 import { newSupport } from "./supportEntries";
 
 const face = (id: string): Study["namedSelections"][number] => ({
@@ -130,12 +130,12 @@ describe.each(STUDY_ANALYSIS_TYPES)("study type %s", (type) => {
     for (const load of definition.loadTypes) expect(validateStudy(readyStudy(type, undefined, load)), load).toEqual([]);
   });
 
-  test("any other study can be switched to it", () => {
+  test("one can be made from any other study", () => {
     for (const from of STUDY_ANALYSIS_TYPES.filter((candidate) => candidate !== type)) {
       const source = readyStudy(from);
-      const switched = reopened({ ...source, ...studyTypeSwitch(source, type).patch } as Study);
+      const switched = reopened(deriveStudyForType(source, type, { id: "study-1", name: "Derived" }));
       expect(switched.type).toBe(type);
-      // What the switch keeps, the new type accepts; it may still need a load or a support.
+      // What is carried over, the new type accepts; it may still need a load or a support.
       expect(validateStudy(switched).filter((problem) => /-(type|unsupported)-/.test(problem.id)), from).toEqual([]);
     }
   });

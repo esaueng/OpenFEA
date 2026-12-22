@@ -1,5 +1,4 @@
 import type { DisplayModel, Project, ResultField, ResultSummary, RunVariantRef, RunVariantResult } from "@openfea/schema";
-import type { ResultViewCaptures } from "./report/captureResultViews";
 
 export interface SolverSurfaceMesh {
   id: string;
@@ -35,7 +34,6 @@ export interface LocalResultBundle {
   activeVariantId?: string;
   surfaceMesh?: SolverSurfaceMesh;
   solverMeshSummary?: SolverMeshStatistics;
-  reportCaptures?: ResultViewCaptures;
 }
 
 export interface LocalProjectFile {
@@ -44,7 +42,34 @@ export interface LocalProjectFile {
   savedAt: string;
   project: Project;
   displayModel: DisplayModel;
+  /** The study that was open. Absent in files from before projects could hold several. */
+  activeStudyId?: string;
+  /** Results of the project's first study. */
   results?: LocalResultBundle;
+  /** Results of its other studies. */
+  studyResults?: StudyResultBundle[];
+}
+
+export interface StudyResultBundle extends LocalResultBundle {
+  studyId: string;
+}
+
+/** A project's results as a file holds them, from results by study id. */
+export function projectFileResults(project: Project, bundles: Readonly<Record<string, LocalResultBundle | undefined>>): Pick<LocalProjectFile, "results" | "studyResults"> {
+  const [first, ...others] = project.studies;
+  const results = first && bundles[first.id];
+  const studyResults = others.flatMap((study): StudyResultBundle[] => {
+    const bundle = bundles[study.id];
+    return bundle ? [{ studyId: study.id, ...bundle }] : [];
+  });
+  return { ...(results ? { results } : {}), ...(studyResults.length ? { studyResults } : {}) };
+}
+
+export function resultBundlesByStudy({ project, results, studyResults }: Pick<LocalProjectFile, "project" | "results" | "studyResults">): Record<string, LocalResultBundle> {
+  const bundles: Record<string, LocalResultBundle> = {};
+  if (results && project.studies[0]) bundles[project.studies[0].id] = results;
+  for (const { studyId, ...bundle } of studyResults ?? []) bundles[studyId] = bundle;
+  return bundles;
 }
 
 export async function portableResultBundle(
@@ -74,7 +99,8 @@ export function buildLocalProjectFile(
   project: Project,
   displayModel: DisplayModel,
   savedAt = new Date().toISOString(),
-  results?: LocalResultBundle
+  results?: LocalResultBundle,
+  { activeStudyId, studyResults }: Pick<LocalProjectFile, "activeStudyId" | "studyResults"> = {}
 ): LocalProjectFile {
   const projectWithEmbeddedModel = embedDisplayModelFileIfNeeded(project, displayModel);
   return {
@@ -83,7 +109,9 @@ export function buildLocalProjectFile(
     savedAt,
     project: { ...projectWithEmbeddedModel, updatedAt: savedAt },
     displayModel,
-    ...(results ? { results } : {})
+    ...(activeStudyId ? { activeStudyId } : {}),
+    ...(results ? { results } : {}),
+    ...(studyResults?.length ? { studyResults } : {})
   };
 }
 

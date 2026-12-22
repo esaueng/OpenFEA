@@ -6,7 +6,6 @@ import { bracketDisplayModel } from "@openfea/samples";
 import type { DisplayModel, Project, ResultField, ResultSummary, Study } from "@openfea/schema";
 import { dynamicSettingConstraintMessage, editableNumberCommitValue, playbackPeakMarkerPercent, resultModeExplanation, RightPanel, rangeProgressPercent } from "./RightPanel";
 import { SupportEditForm } from "./panels/SupportsLoadsPanels";
-import { StudyTypeSwitchDialog, confirmUnlessRepeatClick } from "./panels/RunPanel";
 import type { StepId } from "./StepNav";
 import { bucklingSummary, harmonicSummary, nonlinearSummary } from "../newAnalysisFixtures";
 import { exportMenuFocusIndex, resultExportMenuItems } from "./panels/results/ResultExportMenu";
@@ -20,7 +19,6 @@ import { createLocalSampleProject } from "../localProjectFactory";
 import { convergenceSetupFingerprint } from "../meshConvergence";
 import { rebaseSafetyFactorSummary, resolveSafetyFactorBasis } from "../safetyFactorBasis";
 
-const workspaceAppSource = readFileSync(resolve(__dirname, "../WorkspaceApp.tsx"), "utf8").replace(/\r\n/g, "\n");
 const rightPanelSource = [
   "RightPanel.tsx",
   "panels/ModelPanel.tsx",
@@ -213,11 +211,10 @@ test("keeps sample model and analysis choices as drafts until confirmation", () 
   expect(rightPanelSource).toContain("onClick={() => handleAnalysisSelect(option.id)}");
   expect(rightPanelSource).not.toContain("onLoadSample(sample, sampleAnalysisType)");
   // A second click on the same button is not a confirmation: a double-click
-  // would pass it. Loading routes through the geometry-replacement dialog,
-  // which names the setup it clears and opens focused on keeping the model.
+  // would pass it. The open project stays in the library, so loading asks only
+  // when it could not be stored (state/workspace.test.ts).
   expect(rightPanelSource).not.toContain("Click again to load sample");
   expect(rightPanelSource).not.toContain("setConfirmSampleLoad");
-  expect(workspaceAppSource).toContain("requestGeometryReplacement(`Loading the ${sampleOptionFor(nextSample).title} sample`");
 });
 
 test("shows tensor-backed stress measures and hides them for legacy fields", () => {
@@ -979,17 +976,18 @@ describe("RightPanel payload mass controls", () => {
     expect(renderPanel("run")).not.toContain("Start time");
   });
 
-  test("warns on the analysis-type button before a switch that clears the setup", () => {
-    const support = (id: string): Study["constraints"][number] => ({ id, type: "fixed", selectionRef: "selection-top", parameters: {}, status: "complete" });
-    const load: Study["loads"][number] = { id: "load-1", type: "force", selectionRef: "selection-top", parameters: { value: 500, units: "N", direction: [0, -1, 0] }, status: "complete" };
-    const html = renderPanel("run", { study: { ...study, constraints: [support("support-1"), support("support-2")], loads: [load] } });
-    // Crossing into thermal clears the structural setup; the button says so before the click.
-    expect(html).toMatch(/title="Switching to Thermal clears 2 supports and 1 load\. You will be asked to confirm\."[^>]*>Thermal</);
-    // Staying structural loses nothing, so those buttons carry no warning.
-    expect(html).not.toMatch(/title="Switching to Dynamic/);
-    expect(html).not.toMatch(/title="Switching to Modal/);
-    // Nothing set up yet: nothing to warn about.
-    expect(renderPanel("run")).not.toContain("Switching to Thermal");
+  test("says on the analysis-type button whether it opens a study or adds one", () => {
+    const thermal: Study = { ...study, id: "study-2", name: "Bracket heat", type: "steady_state_thermal" };
+    const configured: Study = {
+      ...study,
+      constraints: [{ id: "support-1", type: "fixed", selectionRef: "selection-top", parameters: {}, status: "complete" }],
+      loads: [{ id: "load-1", type: "force", selectionRef: "selection-top", parameters: { value: 500, units: "N", direction: [0, -1, 0] }, status: "complete" }]
+    };
+    const alone = renderPanel("run", { study: configured, project: { ...project, studies: [configured] } });
+    expect(alone).toMatch(/title="Adds a Thermal study that starts from this one\. The supports and loads here do not apply to it and are not copied\."[^>]*>Thermal</);
+    expect(alone).toContain("Each analysis type is its own study. This one keeps its setup and results.");
+    const both = renderPanel("run", { project: { ...project, studies: [study, thermal] } });
+    expect(both).toMatch(/title="Opens the Bracket heat study\."[^>]*>Thermal</);
   });
 
   test("offers an analysis-type switch on the run panel reflecting the study type", () => {
@@ -2592,7 +2590,8 @@ describe("workspace notice and readiness text (2026-09 review D7, F7)", () => {
   test("the notice floats over the viewer instead of heading the side panel", () => {
     // In the panel it pushed every control down when it appeared and back up on dismiss.
     expect(rightPanelSource).not.toContain("<WorkspaceNoticeBanner");
-    expect(workspaceAppSource).toMatch(/<div className="viewer-column">\n\s*\{workspaceNotice && <WorkspaceNoticeBanner/);
+    const viewerPaneSource = readFileSync(resolve(__dirname, "workspace/ViewerPane.tsx"), "utf8").replace(/\r\n/g, "\n");
+    expect(viewerPaneSource).toMatch(/<div className="viewer-column">\n\s*<WorkspaceNoticeOverlay \/>/);
   });
 
   test("prints readiness blockers as text instead of a tooltip", () => {
@@ -2888,30 +2887,6 @@ describe("live review follow-ups: mesh tick, outdated verdict, thermal wording, 
       } as ResultSummary
     });
     expect(thermal).toMatch(/<div class="result-answer outdated">[\s\S]*?<strong>Outdated<\/strong>[\s\S]*?class="result-headline"/);
-  });
-
-  test("asks for an explicit confirmation before a switch that clears the setup, never on a second click", () => {
-    const html = renderPanel("run", { study: configured });
-    // The inline "click again to switch" pattern is gone; the button opens a dialog.
-    expect(html).not.toContain("Click twice");
-    expect(html).not.toContain("again to switch");
-    expect(html).toMatch(/aria-haspopup="dialog"[^>]*>Thermal</);
-    expect(rightPanelSource).toContain("<StudyTypeSwitchDialog");
-
-    const onConfirm = vi.fn();
-    const onCancel = vi.fn();
-    const dialog = renderToStaticMarkup(<StudyTypeSwitchDialog targetLabel="Thermal" message="Switching to Thermal clears 1 support and 1 load." onConfirm={onConfirm} onCancel={onCancel} />);
-    expect(dialog).toContain('role="dialog" aria-modal="true"');
-    expect(dialog).toContain("Switch to Thermal?");
-    // The safe action comes first in the tab order (the focus trap focuses it on open).
-    expect(dialog.indexOf("Keep the current analysis type")).toBeLessThan(dialog.indexOf("Switch and clear setup"));
-
-    // The second click of a double-click (detail 2) can never confirm.
-    expect(confirmUnlessRepeatClick({ detail: 2 }, onConfirm)).toBe(false);
-    expect(onConfirm).not.toHaveBeenCalled();
-    expect(confirmUnlessRepeatClick({ detail: 1 }, onConfirm)).toBe(true);
-    expect(confirmUnlessRepeatClick({ detail: 0 }, onConfirm)).toBe(true); // keyboard activation
-    expect(onConfirm).toHaveBeenCalledTimes(2);
   });
 });
 

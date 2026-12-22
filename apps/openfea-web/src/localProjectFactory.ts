@@ -1,10 +1,11 @@
-import type { Constraint, DisplayModel, Load, Project } from "@openfea/schema";
+import type { Constraint, DisplayModel, Load, Project, Study, SupportedStudyType } from "@openfea/schema";
 import { STUDY_ANALYSIS_TYPES, safeParseLocalProject } from "@openfea/schema";
 import { bracketDemoProject, bracketDisplayModel } from "@openfea/samples";
+import { createStudy } from "@openfea/study-core";
 import { stlDimensionsFromBase64 } from "@openfea/units";
-import { parseDisplayModel, parseResultBundle } from "./appPersistence";
+import { parseDisplayModel, parseResultBundle, parseStudyResults } from "./appPersistence";
 import { BRACKET_DISPLAY_FACES } from "./bracketDisplayGeometry";
-import { BRACKET_CORE_CLOUD_GEOMETRY, BRACKET_GEOMETRY_MIGRATION_NOTE, refreshBracketSampleGeometry } from "./bracketGeometryMigration";
+import { BRACKET_CORE_CLOUD_GEOMETRY, BRACKET_GEOMETRY_MIGRATION_NOTE, BRACKET_RESULTS_OUTDATED, refreshBracketSampleGeometry } from "./bracketGeometryMigration";
 import type { EmbeddedModelFile, LocalResultBundle } from "./projectFile";
 import { meshSettingsWithoutMesh } from "./meshLocalSizing";
 import type { SampleAnalysisType, SampleModelId, SampleProjectResponse } from "./lib/api";
@@ -315,34 +316,18 @@ export function createLocalBlankProject(now = new Date().toISOString()): SampleP
   };
 }
 
-export function createLocalStaticStressStudy(project: Project, displayModel: DisplayModel, studyId = `study-${newLocalId()}`, now = new Date().toISOString()): Project["studies"][number] {
-  return createStaticStressStudyForProject(project, displayModel, studyId, now);
-}
-
-export function createLocalDynamicStructuralStudy(project: Project, displayModel: DisplayModel, studyId = `study-${newLocalId()}`, now = new Date().toISOString()): Project["studies"][number] {
-  return createDynamicStructuralStudyForProject(project, displayModel, studyId, now);
-}
-
-export function createLocalModalStudy(project: Project, displayModel: DisplayModel, studyId = `study-${newLocalId()}`): Project["studies"][number] {
-  return createModalStudyForProject(project, displayModel, studyId);
-}
-
-export function createLocalThermalStudy(project: Project, displayModel: DisplayModel, studyId = `study-${newLocalId()}`, now = new Date().toISOString()): Project["studies"][number] {
-  const structural = createStaticStressStudyForProject(project, displayModel, studyId, now);
-  return {
-    ...structural,
-    name: "Steady-State Thermal",
-    type: "steady_state_thermal",
-    constraints: [],
-    loads: [],
-    loadCases: [],
-    loadCombinations: [],
-    solverSettings: {
-      backend: structural.solverSettings.backend ?? "auto",
-      fidelity: structural.solverSettings.fidelity ?? "standard",
-      createdAt: now
-    }
-  };
+/** An empty study of `type` on the project's model, with a selection for its body and each of its faces. */
+export function createLocalStudy<Type extends SupportedStudyType>(type: Type, project: Project, displayModel: DisplayModel, studyId = `study-${newLocalId()}`): Extract<Study, { type: Type }> {
+  const geometry = project.geometryFiles[0];
+  const bodyLabel = `${geometry ? baseNameForModel(geometry.filename) : displayModel.name || "model"} body`;
+  return createStudy(type, {
+    id: studyId,
+    projectId: project.id,
+    geometryScope: displayModel.bodyCount > 0
+      ? [{ bodyId: "body-uploaded", entityType: "body", entityId: "body-uploaded", label: bodyLabel }]
+      : [],
+    namedSelections: displayModel.bodyCount > 0 ? namedSelectionsForDisplayModel(bodyLabel, displayModel) : []
+  });
 }
 
 export function openLocalProjectPayload(payload: unknown): SampleProjectResponse {
@@ -353,6 +338,8 @@ export function openLocalProjectPayload(payload: unknown): SampleProjectResponse
   const displayModel = (hasObjectKey(payload, "displayModel") ? parseDisplayModel(payload.displayModel) : null)
     ?? displayModelForProject(parsed.data);
   const results = hasObjectKey(payload, "results") ? parseResultBundle(payload.results) : undefined;
+  const studyResults = hasObjectKey(payload, "studyResults") ? parseStudyResults(payload.studyResults, parsed.data) : [];
+  const activeStudyId = hasObjectKey(payload, "activeStudyId") && typeof payload.activeStudyId === "string" ? payload.activeStudyId : undefined;
   // One-time migration diagnostic (B5): the schema silently normalizes the
   // retired cloud backend to "auto" at parse time, so detect it on the RAW
   // payload and tell the user honestly instead of migrating in silence.
@@ -371,7 +358,10 @@ export function openLocalProjectPayload(payload: unknown): SampleProjectResponse
   return {
     project: bracket.project,
     displayModel: bracket.displayModel ?? displayModel,
+    ...(activeStudyId ? { activeStudyId } : {}),
     ...(results ? { results } : {}),
+    ...(studyResults.length ? { studyResults } : {}),
+    ...(bracket.migrated ? { resultsOutdatedBy: BRACKET_RESULTS_OUTDATED } : {}),
     message: `${parsed.data.name} opened from local file.${migrationNote}${bracketNote}${meshDiscarded ? ` ${IMPORTED_MESH_DISCARDED_NOTE}` : ""}`,
     ...(meshDiscarded ? { notice: IMPORTED_MESH_DISCARDED_NOTE } : {})
   };
@@ -556,6 +546,8 @@ export function attachUploadedModelToProject(
     geometryScope: [{ bodyId: "body-uploaded", entityType: "body" as const, entityId: "body-uploaded", label: bodyLabel }],
     materialAssignments: [],
     namedSelections: namedSelectionsForDisplayModel(bodyLabel, options.displayModel),
+    // Connections and local mesh sizes name faces of the replaced model.
+    contacts: [],
     constraints: [],
     loads: [],
     ...((study.type === "static_stress" || study.type === "dynamic_structural")
@@ -564,6 +556,7 @@ export function attachUploadedModelToProject(
     meshSettings: {
       ...study.meshSettings,
       status: "not_started" as const,
+      localSizing: undefined,
       meshRef: undefined,
       summary: undefined
     },
@@ -589,6 +582,7 @@ export function attachUploadedModelToProject(
       }
     }],
     studies,
+    convergenceRecords: undefined,
     updatedAt: options.now
   };
 }
@@ -608,102 +602,8 @@ function normalizeProjectName(name: string): string {
   return name.trim().replace(/\s+/g, " ");
 }
 
-function createStaticStressStudyForProject(project: Project, displayModel: DisplayModel, studyId: string, now: string): Project["studies"][number] {
-  const geometry = project.geometryFiles[0];
-  const modelName = geometry ? baseNameForModel(geometry.filename) : displayModel.name || "model";
-  const bodyLabel = `${modelName} body`;
-  return {
-    id: studyId,
-    projectId: project.id,
-    name: "Static Stress",
-    type: "static_stress",
-    geometryScope: displayModel.bodyCount > 0
-      ? [{ bodyId: "body-uploaded", entityType: "body" as const, entityId: "body-uploaded", label: bodyLabel }]
-      : [],
-    materialAssignments: [],
-    namedSelections: displayModel.bodyCount > 0 ? namedSelectionsForDisplayModel(bodyLabel, displayModel) : [],
-    contacts: [],
-    constraints: [],
-    loads: [],
-    loadCases: [defaultLoadCase()],
-    loadCombinations: [],
-    meshSettings: {
-      preset: "medium",
-      status: "not_started"
-    },
-    solverSettings: {
-      analysisType: "linear_static",
-      smallDisplacement: true,
-      createdAt: now
-    },
-    validation: [],
-    runs: []
-  };
-}
-
-function createDynamicStructuralStudyForProject(project: Project, displayModel: DisplayModel, studyId: string, now: string): Project["studies"][number] {
-  const geometry = project.geometryFiles[0];
-  const modelName = geometry ? baseNameForModel(geometry.filename) : displayModel.name || "model";
-  const bodyLabel = `${modelName} body`;
-  return {
-    id: studyId,
-    projectId: project.id,
-    name: "Dynamic Structural",
-    type: "dynamic_structural",
-    geometryScope: displayModel.bodyCount > 0
-      ? [{ bodyId: "body-uploaded", entityType: "body" as const, entityId: "body-uploaded", label: bodyLabel }]
-      : [],
-    materialAssignments: [],
-    namedSelections: displayModel.bodyCount > 0 ? namedSelectionsForDisplayModel(bodyLabel, displayModel) : [],
-    contacts: [],
-    constraints: [],
-    loads: [],
-    loadCases: [defaultLoadCase()],
-    loadCombinations: [],
-    meshSettings: {
-      preset: "medium",
-      status: "not_started"
-    },
-    solverSettings: {
-      startTime: 0,
-      endTime: 0.1,
-      timeStep: 0.005,
-      outputInterval: 0.005,
-      dampingRatio: 0.02,
-      integrationMethod: "newmark_average_acceleration",
-      loadProfile: "ramp"
-    },
-    validation: [],
-    runs: []
-  };
-}
-
 function defaultLoadCase(loadIds: string[] = []) {
   return { id: "case-default", name: "Default", enabled: true, loadIds };
-}
-
-function createModalStudyForProject(project: Project, displayModel: DisplayModel, studyId: string): Project["studies"][number] {
-  const geometry = project.geometryFiles[0];
-  const modelName = geometry ? baseNameForModel(geometry.filename) : displayModel.name || "model";
-  const bodyLabel = `${modelName} body`;
-  return {
-    id: studyId,
-    projectId: project.id,
-    name: "Modal Analysis",
-    type: "modal_analysis",
-    geometryScope: displayModel.bodyCount > 0
-      ? [{ bodyId: "body-uploaded", entityType: "body" as const, entityId: "body-uploaded", label: bodyLabel }]
-      : [],
-    materialAssignments: [],
-    namedSelections: displayModel.bodyCount > 0 ? namedSelectionsForDisplayModel(bodyLabel, displayModel) : [],
-    contacts: [],
-    constraints: [],
-    loads: [],
-    meshSettings: { preset: "medium", status: "not_started" },
-    solverSettings: { modeCount: 6 },
-    validation: [],
-    runs: []
-  };
 }
 
 function namedSelectionsForDisplayModel(bodyLabel: string, displayModel: DisplayModel) {

@@ -1,54 +1,32 @@
 /* Step panel extracted from RightPanel.tsx: file move only, no behavior change.
    Shared contracts live in ./RightPanelProps; panels never import each other. */
-import { useCallback, useEffect, useId, useRef, useState, type MouseEvent } from "react";
-import { createPortal } from "react-dom";
+import { useCallback, useEffect, useId, useState } from "react";
 
 import { AlertTriangle, Check, Play, X } from "lucide-react";
 
 import { STUDY_ANALYSIS_TYPES, type DisplayModel, type DynamicSolverSettings, type Study } from "@openfea/schema";
 import { STUDY_TYPES } from "@openfea/study-core";
 
-import { studyTypeSwitchConsequence } from "../../studyTypeSwitch";
+import { studyTypeSwitchHint } from "../../studyTypeSwitch";
 
 import { type SettingHelpId } from "../../settingHelp";
 import { readinessItemStep, readinessItemText } from "../../runReadiness";
 import { runAdvisoriesForStudy } from "../../runAdvisories";
 import { formatAspectRatio, formatSolveTimeRange, solveTimeEstimateForStudy } from "../../lib/runTimeEstimate";
-import { useFocusTrap } from "../../hooks/useFocusTrap";
 
 import { defaultSolverMethodForStudy } from "../../unitDisplay";
 
 import type { RightPanelProps } from "./RightPanelProps";
-import { Panel, themedPortalRoot } from "./PanelChrome";
+import { Panel } from "./PanelChrome";
 import { DEFAULT_DYNAMIC_LOAD_PROFILE_HELPER, DEFAULT_DYNAMIC_OUTPUT_INTERVAL_SECONDS, DYNAMIC_LOAD_PROFILE_OPTIONS, MIN_DYNAMIC_OUTPUT_INTERVAL_SECONDS } from "./RightPanelProps";
 import { HelpLabel, Info, SectionTitle, dynamicFrameEstimate, formatSeconds, isDynamicLoadProfile, normalizedDynamicOutputInterval } from "./PanelChrome";
-export function RunPanel({ study, displayModel, runProgress, runError, runTiming, solveElapsedMs, onRunSimulation, onCancelSimulation, canCancelSimulation, onUpdateSolverSettings, onChangeStudyType, canRunSimulation, missingRunItems, runReadiness, onStepSelect }: RightPanelProps) {
+export function RunPanel({ project, study, displayModel, runProgress, runError, runTiming, solveElapsedMs, onRunSimulation, onCancelSimulation, canCancelSimulation, onUpdateSolverSettings, onChangeStudyType, canRunSimulation, missingRunItems, runReadiness, onStepSelect }: RightPanelProps) {
   const progressPercent = Math.max(0, Math.min(100, Math.round(runProgress)));
   const isRunning = canCancelSimulation ?? (progressPercent > 0 && progressPercent < 100);
   const remainingLabel = formatSimulationEta(runTiming?.estimatedRemainingMs, isRunning);
   const elapsedLabel = formatSimulationElapsed(runTiming?.elapsedMs);
   const [invalidSettingFields, setInvalidSettingFields] = useState<readonly string[]>([]);
-  /* Forward warning (plan 027): structural ↔ thermal clears supports and loads. It
-     used to switch on a second click of the same button, so a double-click wiped the
-     setup. Such a switch now opens an explicit confirmation dialog instead. */
-  const [pendingStudyType, setPendingStudyType] = useState<Study["type"] | null>(null);
-  const analysisTypeGroupRef = useRef<HTMLDivElement | null>(null);
   const runBlockedReasonId = useId();
-  useEffect(() => { setPendingStudyType(null); }, [study.type]);
-  const pendingConsequence = pendingStudyType ? studyTypeSwitchConsequence(study, pendingStudyType) : null;
-  function requestStudyType(type: Study["type"]) {
-    if (study.type === type) return;
-    if (studyTypeSwitchConsequence(study, type)) {
-      setPendingStudyType(type);
-      return;
-    }
-    onChangeStudyType?.(type);
-  }
-  function confirmStudyType() {
-    const type = pendingStudyType;
-    setPendingStudyType(null);
-    if (type) onChangeStudyType?.(type);
-  }
   const trackSettingValidity = useCallback((field: string, invalid: boolean) => {
     setInvalidSettingFields((current) => {
       const has = current.includes(field);
@@ -122,32 +100,20 @@ export function RunPanel({ study, displayModel, runProgress, runError, runTiming
       <SectionTitle helpId="simulationSettings">Simulation settings</SectionTitle>
       <div className="field">
         <span>Analysis type</span>
-        <div className="segmented analysis-type run-analysis-type" role="group" aria-label="Analysis type" ref={analysisTypeGroupRef}>
-          {STUDY_ANALYSIS_TYPES.map((type) => {
-            const consequence = studyTypeSwitchConsequence(study, type);
-            return (
-              <button
-                key={type}
-                className={study.type === type ? "active" : ""}
-                type="button"
-                aria-pressed={study.type === type}
-                aria-haspopup={consequence ? "dialog" : undefined}
-                disabled={isRunning}
-                title={consequence ? `${consequence.message} You will be asked to confirm.` : undefined}
-                onClick={() => requestStudyType(type)}
-              >{STUDY_TYPES[type].label}</button>
-            );
-          })}
+        <div className="segmented analysis-type run-analysis-type" role="group" aria-label="Analysis type">
+          {STUDY_ANALYSIS_TYPES.map((type) => (
+            <button
+              key={type}
+              className={study.type === type ? "active" : ""}
+              type="button"
+              aria-pressed={study.type === type}
+              disabled={isRunning}
+              title={studyTypeSwitchHint(study, type, project.studies) ?? undefined}
+              onClick={() => onChangeStudyType?.(type)}
+            >{STUDY_TYPES[type].label}</button>
+          ))}
         </div>
-        {pendingStudyType && pendingConsequence && typeof document !== "undefined" && createPortal(
-          <StudyTypeSwitchDialog
-            targetLabel={STUDY_TYPES[pendingStudyType].label}
-            message={pendingConsequence.message}
-            onConfirm={confirmStudyType}
-            onCancel={() => setPendingStudyType(null)}
-          />,
-          themedPortalRoot(analysisTypeGroupRef.current)
-        )}
+        <small className="panel-copy">Each analysis type is its own study. This one keeps its setup and results.</small>
       </div>
       {dynamic && (
         <>
@@ -233,47 +199,6 @@ export function RunPanel({ study, displayModel, runProgress, runError, runTiming
       )}
     </Panel>
   );
-}
-
-/**
- * Confirm-before-destroy for a structural ↔ thermal switch, in the same shape as the
- * geometry-replacement dialog. Focus lands on the safe action (close), and the confirm
- * button ignores the second click of a double-click, so the click pattern that used
- * to wipe supports and loads cannot reach it.
- */
-export function StudyTypeSwitchDialog({ targetLabel, message, onConfirm, onCancel }: { targetLabel: string; message: string; onConfirm: () => void; onCancel: () => void }) {
-  const dialogRef = useFocusTrap<HTMLElement>(true, onCancel);
-  const titleId = useId();
-  const copyId = useId();
-  return (
-    <div className="workflow-modal-backdrop" role="presentation">
-      <section ref={dialogRef} className="workflow-modal geometry-replace-dialog study-type-switch-dialog" role="dialog" aria-modal="true" aria-labelledby={titleId} aria-describedby={copyId}>
-        <header className="workflow-modal-header">
-          <h2 id={titleId}>Switch to {targetLabel}?</h2>
-          <button className="icon-button" type="button" onClick={onCancel} aria-label="Keep the current analysis type">
-            <X size={18} />
-          </button>
-        </header>
-        <div className="geometry-replace-body">
-          <p className="panel-warning" id={copyId}>
-            <AlertTriangle size={16} aria-hidden="true" />
-            {message} Supports and loads do not carry over between structural and thermal analyses.
-          </p>
-        </div>
-        <footer className="workflow-modal-footer">
-          <button className="secondary" type="button" onClick={onCancel}>Keep current setup</button>
-          <button className="primary danger" type="button" onClick={(event) => confirmUnlessRepeatClick(event, onConfirm)}>Switch and clear setup</button>
-        </footer>
-      </section>
-    </div>
-  );
-}
-
-/** Runs `action` for a deliberate single click only; `detail` > 1 is a double-click's follow-up. */
-export function confirmUnlessRepeatClick(event: Pick<MouseEvent, "detail">, action: () => void): boolean {
-  if (event.detail > 1) return false;
-  action();
-  return true;
 }
 
 function DynamicNumberField({

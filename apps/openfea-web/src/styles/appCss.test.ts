@@ -5,7 +5,8 @@ import { STRESS_RAMP } from "../resultColorScale";
 
 const css = readFileSync(resolve(__dirname, "app.css"), "utf8").replace(/\r\n/g, "\n");
 const tokens = readFileSync(resolve(__dirname, "../theme/tokens.css"), "utf8");
-const appSource = readFileSync(resolve(__dirname, "../WorkspaceApp.tsx"), "utf8");
+const cadViewer = readFileSync(resolve(__dirname, "../components/CadViewer.tsx"), "utf8");
+const viewerPane = readFileSync(resolve(__dirname, "../components/workspace/ViewerPane.tsx"), "utf8");
 const rightPanel = [
   "RightPanel.tsx",
   "panels/PanelChrome.tsx",
@@ -449,9 +450,9 @@ describe("app CSS", () => {
 
     expect(loading).toMatch(/display:\s*grid/);
     expect(loading).toMatch(/place-items:\s*center/);
-    expect(appSource).toContain('className="viewer-shell viewer-loading"');
-    expect(appSource).toContain('<span className="viewer-import-spinner" aria-hidden="true" />');
-    expect(appSource).toContain('<strong>Preparing the 3D view…</strong>');
+    expect(viewerPane).toContain('className="viewer-shell viewer-loading"');
+    expect(viewerPane).toContain('<span className="viewer-import-spinner" aria-hidden="true" />');
+    expect(viewerPane).toContain('<strong>Preparing the 3D view…</strong>');
     // The spinner it reuses already opts out of animation under reduced motion.
     expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\) \{\s*\.viewer-import-spinner \{\s*animation:\s*none/);
   });

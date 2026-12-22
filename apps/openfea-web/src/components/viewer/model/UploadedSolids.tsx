@@ -1,5 +1,6 @@
 import type { DisplayModel } from "@openfea/schema";
-import { Edges, Html } from "@react-three/drei";
+import { Edges } from "@react-three/drei";
+import { Html } from "../Html";
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { OBJLoader } from "three/examples/jsm/loaders/OBJLoader.js";

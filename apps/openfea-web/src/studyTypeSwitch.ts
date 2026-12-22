@@ -1,68 +1,38 @@
 import type { Study, SupportedStudyType } from "@openfea/schema";
 import { STUDY_TYPES } from "@openfea/study-core";
 
-export interface StudyTypeSwitchConsequence {
-  supports: number;
-  loads: number;
-  message: string;
+/**
+ * What choosing another analysis type does. Each type is a study of its own,
+ * so the open study is never changed: the project's study of that type opens,
+ * or a new one is added from the open study.
+ */
+export function studyTypeSwitchHint(study: Study, target: SupportedStudyType, studies: readonly Study[]): string | null {
+  if (study.type === target) return null;
+  const existing = studies.find((item) => item.type === target);
+  if (existing) return `Opens the ${existing.name} study.`;
+  const dropped = notCopied(study, target);
+  return `Adds a ${STUDY_TYPES[target].label} study that starts from this one.${dropped ? ` The ${dropped} here do not apply to it and are not copied.` : ""}`;
 }
 
-/**
- * Whether a switch to `target` clears the supports and loads. They carry over
- * only within one physics; a modal study merely ignores its loads.
- */
-export function studyTypeSwitchClearsSetup(from: Study["type"], target: Study["type"]): boolean {
-  return STUDY_TYPES[from].physics !== STUDY_TYPES[target].physics;
+/** Supports a study of `target` can use, including those it applies but does not offer. */
+export function supportsFor(study: Pick<Study, "constraints">, target: SupportedStudyType): Study["constraints"] {
+  const { constraintTypes, carriedConstraintTypes = [] } = STUDY_TYPES[target];
+  const accepted = new Set<string>([...constraintTypes, ...carriedConstraintTypes]);
+  return study.constraints.filter((constraint) => accepted.has(constraint.type));
 }
 
-/**
- * The study patch and status message for a switch to `target`. The solver backend
- * and simulation level survive; every other solver setting starts at the target
- * type's default. A study still named after its type takes the new type's name.
- */
-export function studyTypeSwitch(study: Study, target: SupportedStudyType): { patch: Partial<Study>; message: string } {
-  const definition = STUDY_TYPES[target];
-  const clears = studyTypeSwitchClearsSetup(study.type, target);
-  const { backend, fidelity } = study.solverSettings as { backend?: unknown; fidelity?: unknown };
-  const isDefaultName = Object.values(STUDY_TYPES).some(({ fullLabel }) => fullLabel === study.name);
-  const loadCases = clears
-    ? { loadCases: definition.usesLoadCases ? [{ id: "case-default", name: "Default", enabled: true, loadIds: [] }] : [], loadCombinations: [] }
-    : {};
-  const { supports, loads } = STUDY_TYPES[study.type].terms;
-  const consequence = clears
-    ? ` ${supports.charAt(0).toUpperCase()}${supports.slice(1)} and ${loads} were cleared.`
-    : definition.usesLoads || !study.loads.length ? "" : ` Saved ${loads} are not used by this analysis.`;
-  return {
-    patch: {
-      type: target,
-      ...(isDefaultName ? { name: definition.fullLabel } : {}),
-      ...(clears ? { constraints: [], loads: [] } : {}),
-      ...loadCases,
-      ...(study.type === "unsupported" ? { unsupportedType: undefined, unsupportedFields: undefined } : {}),
-      solverSettings: { ...definition.defaultSettings(), ...(backend ? { backend } : {}), ...(fidelity ? { fidelity } : {}) }
-    } as Partial<Study>,
-    message: `Study switched to ${definition.fullLabel.toLowerCase()}.${consequence}`
-  };
+export function loadsFor(study: Pick<Study, "loads">, target: SupportedStudyType): Study["loads"] {
+  const accepted = new Set<string>(STUDY_TYPES[target].loadTypes);
+  return study.loads.filter((load) => accepted.has(load.type));
 }
 
-/**
- * What a switch to `target` discards. Returns null when nothing is lost, so
- * callers can switch without ceremony.
- */
-export function studyTypeSwitchConsequence(
-  study: Pick<Study, "type" | "constraints" | "loads">,
-  target: Study["type"]
-): StudyTypeSwitchConsequence | null {
-  if (study.type === target || !studyTypeSwitchClearsSetup(study.type, target)) return null;
-  const supports = study.constraints.length;
-  const loads = study.loads.length;
-  if (study.type === "unsupported") {
-    return { supports, loads, message: `Switching to ${STUDY_TYPES[target].label} discards this study's setup, which this version cannot read.` };
-  }
-  if (supports + loads === 0) return null;
+/** The words for the part of a study's setup that `target` has no use for, or null when it can use all of it. */
+export function notCopied(study: Study, target: SupportedStudyType): string | null {
   const { terms } = STUDY_TYPES[study.type];
-  const parts: string[] = [];
-  if (supports) parts.push(`${supports} ${supports === 1 ? terms.support : terms.supports}`);
-  if (loads) parts.push(`${loads} ${loads === 1 ? terms.load : terms.loads}`);
-  return { supports, loads, message: `Switching to ${STUDY_TYPES[target].label} clears ${parts.join(" and ")}.` };
+  const all = (kept: number, total: number, word: string) => (kept === total ? null : kept ? `some of the ${word}` : word);
+  const parts = [
+    all(supportsFor(study, target).length, study.constraints.length, terms.supports),
+    all(loadsFor(study, target).length, study.loads.length, terms.loads)
+  ].filter((part) => part !== null);
+  return parts.length ? parts.join(" and ") : null;
 }

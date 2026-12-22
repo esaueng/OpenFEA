@@ -1,0 +1,393 @@
+// @vitest-environment happy-dom
+import type { DisplayModel, Study } from "@openfea/schema";
+import { IDBFactory } from "fake-indexeddb";
+import "fake-indexeddb/auto";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { AUTOSAVE_STORAGE_KEY, readWorkspacePointer } from "../autosaveStorage";
+import { BRACKET_CORE_CLOUD_GEOMETRY } from "../bracketGeometryMigration";
+import { loadLocalRunResults, saveLocalRunResults } from "../lib/localResultsStore";
+import { createProjectShelf, projectJournalKey } from "../lib/projectShelf";
+import { buildLocalProjectFile, type LocalProjectFile, type LocalResultBundle } from "../projectFile";
+import { createProjectStorage } from "./projectStorage";
+import { projectFileBlob } from "./projectActions";
+import { activeStudyOf, fakeSolver, legacyAutosave, logOf, sampleProject, sessionFor, staticResults, withGeneratedMesh } from "./testSupport";
+import { createWorkspace, type Workspace, type WorkspaceOptions } from "./workspace";
+import { patchSlice } from "./workspaceState";
+
+const sample = await sampleProject();
+const running: Array<{ workspace: Workspace; stop: () => void }> = [];
+
+beforeEach(() => {
+  vi.stubGlobal("indexedDB", new IDBFactory());
+  localStorage.clear();
+  sessionStorage.clear();
+});
+
+afterEach(closePage);
+
+async function closePage() {
+  for (const { workspace, stop } of running.splice(0)) {
+    stop();
+    await workspace.persistence.flush();
+  }
+}
+
+const shelf = createProjectShelf();
+
+function start(options: WorkspaceOptions = {}) {
+  const saved: Array<{ name: string; blob: Blob }> = [];
+  const solver = fakeSolver();
+  const workspace = createWorkspace({
+    ...options,
+    services: {
+      ...solver.services,
+      generateMesh: (async (_id: string, _preset: string, study: Study) => ({ study: withGeneratedMesh(study), message: "Mesh generated." })) as never,
+      // Like the real solver, a finished run is stored before it is reported.
+      getResults: async (runId) => (await loadLocalRunResults<LocalResultBundle>(runId)) ?? Promise.reject(new Error("The results are not stored.")),
+      prepareBlobSaveToDisk: async (name) => ({ save: async (blob) => { saved.push({ name, blob }); return "saved"; } }),
+      ...options.services
+    }
+  });
+  running.push({ workspace, stop: workspace.start() });
+  return { workspace, solver, saved };
+}
+
+/** What a reload of the page does. */
+async function reload() {
+  const opened = await createProjectStorage().openLast();
+  await closePage();
+  return start({ opened });
+}
+
+async function solve(workspace: Workspace, solver: ReturnType<typeof fakeSolver>, maxStress = 3) {
+  if (!activeStudyOf(workspace).meshSettings.summary?.source) await workspace.meshes.generate("medium");
+  await workspace.runs.start();
+  const runId = `run-local-${solver.calls.length}`;
+  await saveLocalRunResults(runId, staticResults(runId, maxStress));
+  await solver.emit({ type: "complete", elapsedMs: 1200 });
+  await vi.waitFor(() => expect(sessionFor(workspace)?.data?.summary).toMatchObject({ maxStress }));
+}
+
+const names = async () => (await shelf.list()).map((entry) => entry.name);
+const project = (workspace: Workspace) => workspace.store.getState().document.project!;
+
+describe("reloading the page", () => {
+  test("brings back every study with its own results, and which one was open", async () => {
+    // Only one study's results used to be kept, and only for the first study.
+    const { workspace, solver } = start();
+    await workspace.projects.loadSample();
+    await solve(workspace, solver, 3);
+    const first = activeStudyOf(workspace).id;
+    workspace.documents.duplicateStudy(first);
+    await solve(workspace, solver, 5);
+    const second = activeStudyOf(workspace).id;
+    await workspace.persistence.flush();
+
+    const { workspace: reloaded } = await reload();
+    expect(activeStudyOf(reloaded).id).toBe(second);
+    expect(reloaded.store.getState().navigation.activeStep).toBe("results");
+    await vi.waitFor(() => expect(sessionFor(reloaded)?.data?.summary).toMatchObject({ maxStress: 5 }));
+    expect(sessionFor(reloaded, first)).toMatchObject({ runId: "run-local-1", data: null, outdatedBy: null });
+    reloaded.documents.activateStudy(first);
+    await vi.waitFor(() => expect(sessionFor(reloaded)?.data?.summary).toMatchObject({ maxStress: 3 }));
+  });
+
+  test("keeps results outdated that were outdated, and undo brings them up to date", async () => {
+    const { workspace, solver } = start();
+    await workspace.projects.loadSample();
+    await solve(workspace, solver);
+    workspace.documents.assignMaterial("mat-steel");
+    await workspace.persistence.flush();
+    const { workspace: reloaded } = await reload();
+    expect(sessionFor(reloaded)?.outdatedBy).toBe("Material assigned to Bracket body.");
+    reloaded.documents.undo();
+    expect(sessionFor(reloaded)?.outdatedBy).toBeNull();
+  });
+
+  test("keeps an edit made just before the page closed", async () => {
+    const { workspace } = start();
+    await workspace.projects.loadSample();
+    await workspace.persistence.flush();
+    workspace.documents.renameProject("Last second");
+    window.dispatchEvent(new Event("pagehide"));
+    // The page is gone before IndexedDB is written.
+    const { projectId } = readWorkspacePointer()!;
+    expect(localStorage.getItem(projectJournalKey(projectId!))).toContain("Last second");
+    const { workspace: reloaded } = await reload();
+    expect(project(reloaded).name).toBe("Last second");
+  });
+
+  test("moves the project of an earlier version into the library, results included", async () => {
+    localStorage.setItem(AUTOSAVE_STORAGE_KEY, legacyAutosave(sample.project, sample.displayModel, { results: staticResults("run-old", 7) }));
+    const { workspace } = await reload();
+    expect(sessionFor(workspace)?.data?.summary).toMatchObject({ maxStress: 7 });
+    await vi.waitFor(async () => {
+      await workspace.persistence.flush();
+      expect(localStorage.getItem(AUTOSAVE_STORAGE_KEY)).toBeNull();
+    }, { timeout: 3000 });
+    expect(await names()).toEqual([sample.project.name]);
+    const { workspace: reloaded } = await reload();
+    await vi.waitFor(() => expect(sessionFor(reloaded)?.data?.summary).toMatchObject({ maxStress: 7 }));
+  });
+});
+
+describe("opening another project", () => {
+  test("leaves the open one in the library, where it opens again as it was", async () => {
+    // Loading a sample or opening a file used to replace the only copy.
+    const { workspace } = start();
+    await workspace.projects.create();
+    workspace.documents.renameProject("My part");
+    const id = workspace.persistence.openProjectId()!;
+    await workspace.projects.loadSample();
+    await workspace.persistence.flush();
+    expect(await names()).toEqual(expect.arrayContaining(["My part", project(workspace).name]));
+    await workspace.projects.openStored(id);
+    expect(project(workspace).name).toBe("My part");
+    expect(workspace.select.canUndo(workspace.store.getState())).toBe(true);
+  });
+
+  test("samples and new projects nobody changed do not pile up", async () => {
+    const { workspace } = start();
+    await workspace.projects.loadSample();
+    await workspace.persistence.flush();
+    expect(await names()).toHaveLength(1);
+    await workspace.projects.loadSample("plate", "static_stress");
+    await workspace.projects.create();
+    await workspace.persistence.flush();
+    expect(await names()).toHaveLength(1);
+  });
+
+  test("a failure says why and keeps the open project", async () => {
+    const { workspace } = start();
+    await workspace.projects.loadSample();
+    const before = project(workspace);
+    await workspace.projects.openFile(new File(["{"], "broken.json"));
+    expect(project(workspace)).toBe(before);
+    expect(workspace.store.getState().notices.startError).toBeTruthy();
+    await workspace.projects.openStored("missing");
+    expect(workspace.store.getState().notices.startError).toBe("This project could not be read from browser storage.");
+  });
+
+  test("a project that opens late does not replace edits made meanwhile", async () => {
+    let answer = (_value: typeof sample & { message: string }) => {};
+    const { workspace } = start({ services: { loadSampleProject: (() => new Promise((resolve) => { answer = resolve as never; })) as never } });
+    await workspace.projects.create();
+    const loading = workspace.projects.loadSample();
+    workspace.documents.renameProject("Edited");
+    answer({ ...sample, message: "" });
+    await loading;
+    expect(project(workspace).name).toBe("Edited");
+  });
+});
+
+describe("the library of the open workspace", () => {
+  test("renames and deletes the open project through the workspace", async () => {
+    const { workspace } = start();
+    await workspace.projects.loadSample();
+    const id = workspace.persistence.openProjectId()!;
+    await workspace.library.rename(id, "Renamed");
+    expect(project(workspace).name).toBe("Renamed");
+    expect(await names()).toEqual(["Renamed"]);
+    await workspace.library.remove(id);
+    expect(workspace.store.getState().document.project).toBeNull();
+    expect(await workspace.library.list()).toEqual([]);
+    expect(await createProjectStorage().openLast()).toBeNull();
+  });
+});
+
+describe("a project file", () => {
+  async function savedFile(blob: Blob): Promise<LocalProjectFile> {
+    return JSON.parse(await blob.text()) as LocalProjectFile;
+  }
+
+  test("holds every study's current results and the open study, and opens the same way", async () => {
+    const { workspace, solver, saved } = start();
+    await workspace.projects.loadSample();
+    await solve(workspace, solver, 3);
+    workspace.documents.duplicateStudy(activeStudyOf(workspace).id);
+    await solve(workspace, solver, 5);
+    const active = activeStudyOf(workspace).id;
+    // Results that are not in memory are read back for the file.
+    await workspace.persistence.flush();
+    const { workspace: reloaded, saved: savedAfterReload } = await reload();
+    await reloaded.projects.saveToFile();
+    expect(saved).toEqual([]);
+    const file = await savedFile(savedAfterReload[0]!.blob);
+    expect(file).toMatchObject({ version: 2, activeStudyId: active, results: { summary: { maxStress: 3 } }, studyResults: [{ studyId: active, summary: { maxStress: 5 } }] });
+
+    await reloaded.projects.openFile(new File([savedAfterReload[0]!.blob], "copy.json"));
+    expect(activeStudyOf(reloaded).id).toBe(active);
+    expect(sessionFor(reloaded)?.data?.summary).toMatchObject({ maxStress: 5 });
+    expect(sessionFor(reloaded, project(reloaded).studies[0]!.id)?.data?.summary).toMatchObject({ maxStress: 3 });
+  });
+
+  test("leaves outdated results out", async () => {
+    const { workspace, solver, saved } = start();
+    await workspace.projects.loadSample();
+    await solve(workspace, solver);
+    workspace.documents.removeLoad(activeStudyOf(workspace).loads[0]!.id);
+    await workspace.projects.saveToFile();
+    expect(await savedFile(saved[0]!.blob)).not.toHaveProperty("results");
+  });
+
+  test("results that came with a file survive a reload", async () => {
+    const { workspace } = start();
+    const file = buildLocalProjectFile(sample.project, sample.displayModel, undefined, staticResults("run-elsewhere", 6));
+    await workspace.projects.openFile(new File([JSON.stringify(file)], "shared.json"));
+    expect(workspace.store.getState().navigation.activeStep).toBe("results");
+    await workspace.persistence.flush();
+    const { workspace: reloaded } = await reload();
+    await vi.waitFor(() => expect(sessionFor(reloaded)?.data?.summary).toMatchObject({ maxStress: 6 }));
+  });
+
+  test("results of the old bracket shape open as outdated, from a file and from an autosave", async () => {
+    // They used to open as current next to the corrected geometry.
+    const coreCloudGeometry = structuredClone(BRACKET_CORE_CLOUD_GEOMETRY);
+    coreCloudGeometry.descriptor.gusset.thickness = 34;
+    const old = {
+      project: { ...sample.project, geometryFiles: sample.project.geometryFiles.map((geometry) => ({ ...geometry, metadata: { ...geometry.metadata, coreCloudGeometry } })) },
+      displayModel: { ...sample.displayModel, coreCloudGeometry } as DisplayModel
+    };
+    const { workspace } = start();
+    await workspace.projects.openFile(new File([JSON.stringify(buildLocalProjectFile(old.project, old.displayModel, undefined, staticResults("run-old")))], "old.json"));
+    const reason = "The Bracket Demo geometry was corrected.";
+    expect(sessionFor(workspace)).toMatchObject({ runId: "run-old", outdatedBy: reason });
+    await closePage();
+
+    vi.stubGlobal("indexedDB", new IDBFactory());
+    localStorage.clear();
+    sessionStorage.clear();
+    localStorage.setItem(AUTOSAVE_STORAGE_KEY, legacyAutosave(old.project, old.displayModel, { results: staticResults("run-old") }));
+    const { workspace: restored } = await reload();
+    expect(sessionFor(restored)).toMatchObject({ runId: "run-old", outdatedBy: reason });
+  });
+
+  test("that would be too large to open again is saved without results, and that is said", () => {
+    // It used to be written whole, and OpenFEA then refused to open it.
+    const file = buildLocalProjectFile(sample.project, sample.displayModel, "2026-01-01T00:00:00.000Z", staticResults("run-1"));
+    const compact = JSON.stringify(file).length;
+    expect(projectFileBlob(file, Number.MAX_SAFE_INTEGER)).toMatchObject({ resultsIncluded: true });
+    const squeezed = projectFileBlob(file, compact + 100);
+    expect(squeezed.resultsIncluded).toBe(true);
+    expect(squeezed.blob.size).toBeLessThan(projectFileBlob(file, Number.MAX_SAFE_INTEGER).blob.size);
+    expect(projectFileBlob(file, 100).resultsIncluded).toBe(false);
+  });
+});
+
+describe("replacing the model", () => {
+  const upload = () => new File(["solid a\nendsolid a"], "part.stl");
+
+  test("asks first when setup or results would be lost, and goes on only when confirmed", async () => {
+    const uploadModel = vi.fn(async () => ({ project: { ...sample.project, name: "Replaced" }, displayModel: sample.displayModel, message: "Model uploaded." }));
+    const { workspace } = start({ services: { uploadModel: uploadModel as never } });
+    await workspace.projects.loadSample();
+    workspace.projects.uploadModel(upload());
+    expect(uploadModel).not.toHaveBeenCalled();
+    expect(workspace.store.getState().imports.pendingReplacement?.losses.length).toBeGreaterThan(0);
+    workspace.projects.cancelPending();
+    expect(logOf(workspace)[0]).toBe("Kept the current model.");
+    workspace.projects.uploadModel(upload());
+    workspace.projects.confirmPending();
+    await vi.waitFor(() => expect(project(workspace).name).toBe("Replaced"));
+  });
+
+  test("that fails keeps the model and says so where the user is", async () => {
+    const { workspace } = start({ services: { uploadModel: (async () => { throw new Error("This STL file is empty."); }) as never } });
+    await workspace.projects.create();
+    const before = project(workspace);
+    workspace.projects.uploadModel(upload());
+    await vi.waitFor(() => expect(workspace.store.getState().notices.importError).toBe("This STL file is empty. The current model, study, and results were kept."));
+    expect(project(workspace)).toBe(before);
+  });
+});
+
+describe("when the browser cannot store the project", () => {
+  test("it says so once, keeps the edit in the journal and offers a recovery copy", async () => {
+    const requestPersistentStorage = vi.fn(async () => false);
+    const { workspace } = start({ recovery: { requestPersistentStorage, rememberPreference: () => true } });
+    await workspace.projects.loadSample();
+    vi.spyOn(indexedDB, "open").mockImplementation(() => { throw new Error("Browser storage is full."); });
+    workspace.documents.renameProject("Unsaved");
+    await workspace.persistence.flush();
+    const { storage } = workspace.store.getState();
+    expect(storage).toMatchObject({ saveFailed: true, recoveryNeeded: true });
+    expect(logOf(workspace)).toContain("Autosave failed: Browser storage is full.");
+    expect(localStorage.getItem(projectJournalKey(workspace.persistence.openProjectId()!))).toContain("Unsaved");
+    expect(requestPersistentStorage).toHaveBeenCalledOnce();
+    vi.mocked(indexedDB.open).mockRestore();
+    workspace.documents.renameProject("Saved");
+    await workspace.persistence.flush();
+    expect(workspace.store.getState().storage.saveFailed).toBe(false);
+  });
+
+  test("another project is not opened over it without asking", async () => {
+    const { workspace } = start({ recovery: { requestPersistentStorage: async () => false } });
+    await workspace.projects.loadSample();
+    workspace.store.update((state) => patchSlice(state, "storage", { saveFailed: true }));
+    const before = project(workspace);
+    await workspace.projects.loadSample("plate", "static_stress");
+    expect(project(workspace)).toBe(before);
+    expect(workspace.store.getState().imports.pendingReplacement?.losses.length).toBeGreaterThan(0);
+  });
+
+  test("results too large to store do not keep the setup from being saved", async () => {
+    const results = new Map<string, LocalResultBundle>();
+    const storage = createProjectStorage({ results: { save: async () => { throw new Error("Browser storage is full."); }, load: async (key) => results.get(key) ?? null } });
+    const { workspace } = start({ storage, recovery: { requestPersistentStorage: async () => false } });
+    const file = buildLocalProjectFile({ ...sample.project, name: "Large results" }, sample.displayModel, undefined, staticResults("run-elsewhere"));
+    await workspace.projects.openFile(new File([JSON.stringify(file)], "large.json"));
+    await workspace.persistence.flush();
+    expect(await names()).toEqual(["Large results"]);
+    expect(workspace.store.getState().storage.saveFailed).toBe(true);
+  });
+});
+
+describe("shortcuts", () => {
+  const press = (key: string, init: KeyboardEventInit = {}, target: EventTarget = document.body) => {
+    const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...init });
+    target.dispatchEvent(event);
+    return event;
+  };
+
+  test("undo, redo and save work with Ctrl or Cmd; typing keeps its own undo but never blocks saving", async () => {
+    const { workspace, saved } = start();
+    await workspace.projects.loadSample();
+    workspace.documents.renameProject("Edited");
+    press("z", { ctrlKey: true });
+    expect(project(workspace).name).toBe(sample.project.name);
+    press("z", { metaKey: true, shiftKey: true });
+    expect(project(workspace).name).toBe("Edited");
+    press("z", { ctrlKey: true });
+    press("y", { ctrlKey: true });
+    expect(project(workspace).name).toBe("Edited");
+
+    const input = document.body.appendChild(document.createElement("input"));
+    press("z", { ctrlKey: true }, input);
+    expect(project(workspace).name).toBe("Edited");
+    expect(press("s", { ctrlKey: true }, input).defaultPrevented).toBe(true);
+    await vi.waitFor(() => expect(saved).toHaveLength(1));
+    input.remove();
+  });
+
+  test("single keys do nothing behind a dialog, on the start screen, or when switched off", async () => {
+    const { workspace } = start();
+    await workspace.projects.loadSample();
+    const fits = () => workspace.store.getState().viewer.fitSignal;
+    const before = fits();
+    press("h");
+    expect(fits()).toBe(before + 1);
+    const dialog = document.body.appendChild(document.createElement("div"));
+    dialog.setAttribute("role", "dialog");
+    press("h");
+    dialog.remove();
+    workspace.projects.showStart();
+    press("h");
+    workspace.projects.returnToWorkspace();
+    workspace.toggleSingleKeyShortcuts();
+    press("h");
+    expect(fits()).toBe(before + 1);
+    workspace.toggleSingleKeyShortcuts();
+    press("h");
+    expect(fits()).toBe(before + 2);
+  });
+});

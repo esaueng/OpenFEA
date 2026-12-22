@@ -1,0 +1,159 @@
+import { createContext, useContext } from "react";
+import { readCloudBackupPreference, restoreEncryptedCloudBackup } from "../cloudBackup";
+import { createProjectShelf, type ProjectShelf } from "../lib/projectShelf";
+import type { ThemeMode } from "../workspaceViewTypes";
+import { createWorkspaceSelectors } from "./derived";
+import { createDocumentActions } from "./documentActions";
+import { createExportController } from "./exportController";
+import { createMeshController } from "./meshController";
+import { withDefaultView } from "./navigation";
+import { createPersistence } from "./persistence";
+import { createPlaybackController, type AnimationClock } from "./playbackController";
+import { createProjectActions } from "./projectActions";
+import { restoredWorkspaceState } from "./projectRecord";
+import { createProjectStorage, type OpenedProject, type ProjectStorage } from "./projectStorage";
+import { createResultLoader } from "./resultLoader";
+import { resultSessionReducer } from "./resultSession";
+import { createRunController } from "./runController";
+import type { WorkspaceRuntime } from "./runtime";
+import { createSelectionActions } from "./selectionActions";
+import { defaultWorkspaceServices, type WorkspaceServices } from "./services";
+import { listenForShortcuts, readSingleKeyShortcuts, rememberSingleKeyShortcuts } from "./shortcuts";
+import { watchStepModel } from "./stepModel";
+import { createStorageRecovery, defaultRecoveryServices, type RecoveryServices } from "./storageRecovery";
+import { useStore } from "./store";
+import { createViewerActions } from "./viewerActions";
+import { createWorkspaceStore, initialWorkspaceState, patchSlice, type WorkspaceState } from "./workspaceState";
+
+export interface WorkspaceOptions {
+  /** The project to continue with, read from storage before the workspace is created. */
+  opened?: OpenedProject | null;
+  storage?: ProjectStorage;
+  shelf?: ProjectShelf;
+  services?: Partial<WorkspaceServices>;
+  recovery?: Partial<RecoveryServices>;
+  clock?: AnimationClock;
+}
+
+export type Workspace = ReturnType<typeof createWorkspace>;
+
+/** The whole workspace without its components: one store, and the actions and background work on it. */
+export function createWorkspace({ opened = null, storage = createProjectStorage(), shelf = createProjectShelf(), services: replacedServices, recovery: replacedRecovery, clock }: WorkspaceOptions = {}) {
+  const services: WorkspaceServices = { ...defaultWorkspaceServices, ...replacedServices };
+  const runtime: WorkspaceRuntime = { store: createWorkspaceStore(startingState(opened)), select: createWorkspaceSelectors() };
+  const { store, select } = runtime;
+
+  const documents = createDocumentActions(runtime);
+  const selection = createSelectionActions(runtime, documents);
+  const viewer = createViewerActions(runtime);
+  const recovery = createStorageRecovery(runtime, { ...defaultRecoveryServices, ...replacedRecovery });
+  const persistence = createPersistence(runtime, storage, shelf, { onSaveFailed: () => void recovery.offer() });
+  const runs = createRunController(runtime, services, { onResultsNotStored: () => void recovery.offer() });
+  const meshes = createMeshController(runtime, services);
+  const playback = createPlaybackController(runtime, services, clock);
+  const exports = createExportController(runtime, services, playback);
+  const results = createResultLoader(runtime, { getResults: services.getResults, loadStored: storage.loadResults, restoreBackup: restoreEncryptedCloudBackup }, runs.showVariant);
+  const projects = createProjectActions(runtime, services, { runs, meshes, persistence, storage, results });
+  if (opened) persistence.adopt(opened);
+
+  /** The stored projects, where the open one is edited through the workspace instead of behind its back. */
+  const library: ProjectShelf = {
+    async list() {
+      await persistence.flush();
+      return shelf.list();
+    },
+    async rename(id, name) {
+      if (id !== persistence.openProjectId()) return shelf.rename(id, name);
+      documents.renameProject(name);
+      await persistence.flush();
+    },
+    remove: (id) => (id === persistence.openProjectId() ? projects.deleteOpenProject() : shelf.remove(id))
+  };
+
+  return {
+    store,
+    select,
+    documents,
+    selection,
+    viewer,
+    recovery,
+    persistence,
+    runs,
+    meshes,
+    playback,
+    exports,
+    results,
+    projects,
+    library,
+
+    setTheme(themeMode: ThemeMode): void {
+      store.update((state) => patchSlice(state, "preferences", { themeMode }));
+    },
+
+    toggleSingleKeyShortcuts(): void {
+      const singleKeyShortcuts = !store.getState().preferences.singleKeyShortcuts;
+      rememberSingleKeyShortcuts(singleKeyShortcuts);
+      store.update((state) => patchSlice(state, "preferences", { singleKeyShortcuts }));
+    },
+
+    togglePopover(popover: NonNullable<WorkspaceState["popover"]>): void {
+      store.update((state) => ({ ...state, popover: state.popover === popover ? null : popover }));
+    },
+
+    openPopover(popover: WorkspaceState["popover"]): void {
+      store.update((state) => (state.popover === popover ? state : { ...state, popover }));
+    },
+
+    dismissNotice(dismissedKey: string): void {
+      store.update((state) => patchSlice(state, "notices", { dismissedKey }));
+    },
+
+    clearLog(): void {
+      store.update((state) => patchSlice(state, "messages", { logs: [] }));
+    },
+
+    /** Starts everything that runs beside the components. Returns the stop. */
+    start(): () => void {
+      const stops = [
+        persistence.start(),
+        watchStepModel(runtime),
+        results.start(),
+        playback.start(),
+        exports.start(),
+        listenForShortcuts(runtime, {
+          saveToFile: () => void projects.saveToFile(),
+          undo: documents.undo,
+          redo: documents.redo,
+          fitView: viewer.fitDefaultView,
+          goToStep: selection.goToStep
+        })
+      ];
+      return () => stops.reverse().forEach((stop) => stop());
+    }
+  };
+}
+
+function startingState(opened: OpenedProject | null): WorkspaceState {
+  const preferences = { preference: readCloudBackupPreference(), singleKeyShortcuts: readSingleKeyShortcuts() };
+  const state = opened ? withDefaultView(restoredWorkspaceState(opened.record)) : initialWorkspaceState();
+  const results = Object.entries(opened?.bundles ?? {}).reduce((sessions, [studyId, bundle]) => resultSessionReducer(sessions, { type: "loaded", studyId, runId: sessions[studyId]?.runId ?? "", bundle }), state.results);
+  return {
+    ...state,
+    results,
+    storage: { ...state.storage, preference: preferences.preference },
+    preferences: { ...state.preferences, singleKeyShortcuts: preferences.singleKeyShortcuts }
+  };
+}
+
+export const WorkspaceContext = createContext<Workspace | null>(null);
+
+export function useWorkspace(): Workspace {
+  const workspace = useContext(WorkspaceContext);
+  if (!workspace) throw new Error("This component must be rendered inside a workspace.");
+  return workspace;
+}
+
+/** One value of the workspace. The component renders again only when it changes. */
+export function useWorkspaceState<Selection>(selector: (state: WorkspaceState) => Selection, isEqual?: (left: Selection, right: Selection) => boolean): Selection {
+  return useStore(useWorkspace().store, selector, isEqual);
+}

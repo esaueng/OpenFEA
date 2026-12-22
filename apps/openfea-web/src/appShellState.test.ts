@@ -3,28 +3,17 @@ import {
   canNavigateToStep,
   isEditableShortcutTarget,
   printLayerOrientationForViewer,
-  resultsOutdatedAfterHistoryStep,
   workflowStepForShortcut,
-  shouldAutoAdvanceAfterMaterialAssignment,
-  shouldAutoAdvanceAfterMeshGeneration,
   shouldShowStartScreen
 } from "./appShellState";
 
 describe("app shell state", () => {
   test("shows the start screen when home is requested from an open project", () => {
-    expect(shouldShowStartScreen({ homeRequested: true, hasProject: true, hasDisplayModel: true, hasStudy: true })).toBe(true);
+    expect(shouldShowStartScreen({ homeRequested: true, hasProject: true, hasDisplayModel: true })).toBe(true);
   });
 
   test("keeps the workspace open when a project exists before simulation creation", () => {
-    expect(shouldShowStartScreen({ homeRequested: false, hasProject: true, hasDisplayModel: true, hasStudy: false })).toBe(false);
-  });
-
-  test("does not auto-advance after mesh generation", () => {
-    expect(shouldAutoAdvanceAfterMeshGeneration()).toBe(false);
-  });
-
-  test("does not auto-advance after material assignment", () => {
-    expect(shouldAutoAdvanceAfterMaterialAssignment()).toBe(false);
+    expect(shouldShowStartScreen({ homeRequested: false, hasProject: true, hasDisplayModel: true })).toBe(false);
   });
 
   test("opens Run before the mesh exists so the readiness checklist can explain the block", () => {
@@ -34,16 +23,6 @@ describe("app shell state", () => {
     expect(canNavigateToStep("run", { meshStatus: "ready" })).toBe(true);
     expect(canNavigateToStep("run", { meshStatus: "complete" })).toBe(true);
     expect(canNavigateToStep("mesh", { meshStatus: "not_started" })).toBe(true);
-  });
-
-  test("undo and redo mark results outdated instead of destroying them", () => {
-    // Regression: both used to call invalidateCompletedRunState(), dropping every result field.
-    expect(resultsOutdatedAfterHistoryStep("undo", { hasResults: true, resultsOutdatedBy: null })).toEqual({ outdatedBy: "Undo applied.", announce: true });
-    expect(resultsOutdatedAfterHistoryStep("redo", { hasResults: true, resultsOutdatedBy: null })).toEqual({ outdatedBy: "Redo applied.", announce: true });
-    // Already outdated: re-mark with the latest reason, but do not repeat the announcement.
-    expect(resultsOutdatedAfterHistoryStep("undo", { hasResults: true, resultsOutdatedBy: "Load updated." })).toEqual({ outdatedBy: "Undo applied.", announce: false });
-    // Nothing to mark without results.
-    expect(resultsOutdatedAfterHistoryStep("undo", { hasResults: false, resultsOutdatedBy: null })).toBeNull();
   });
 
   test("maps workflow keyboard shortcuts to adjacent allowed steps", () => {

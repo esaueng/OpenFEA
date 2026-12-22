@@ -1,5 +1,6 @@
 import type { ResultField, ResultPeakLocation } from "@openfea/schema";
-import { Html, Line } from "@react-three/drei";
+import { Line } from "@react-three/drei";
+import { Html } from "../Html";
 import type { ThreeEvent } from "@react-three/fiber";
 import { useContext, useMemo } from "react";
 import * as THREE from "three";

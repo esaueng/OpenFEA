@@ -1,10 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import { describe, expect, test, vi } from "vitest";
 import { SolveProgressOverlay, solvePhaseText } from "./SolveProgressOverlay";
-
-const workspaceSource = readFileSync(resolve(__dirname, "../WorkspaceApp.tsx"), "utf8");
 
 describe("SolveProgressOverlay", () => {
   test("shows phase, percent and Stop, with the phase in a polite live region", () => {
@@ -23,10 +19,5 @@ describe("SolveProgressOverlay", () => {
     expect(solvePhaseText("Writing dynamic result frames 3 / 40.")).toBe("Writing dynamic result frames.");
     expect(solvePhaseText("Recovering OpenFEA Core element stresses. About 4s remaining.")).toBe("Recovering OpenFEA Core element stresses.");
     expect(solvePhaseText("")).toBe("Starting simulation.");
-  });
-
-  test("is shown over the viewer on every step while a solve runs", () => {
-    expect(workspaceSource).toMatch(/\{solverRunning && \(\s*<SolveProgressOverlay progress=\{runProgress\} phase=\{runPhaseMessage\}/);
-    expect(workspaceSource).toContain("if (event.message) setRunPhaseMessage(event.message);");
   });
 });
