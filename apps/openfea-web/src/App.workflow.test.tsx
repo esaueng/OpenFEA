@@ -274,7 +274,8 @@ describe("the picked faces", () => {
   test("are let go by Escape and by a click on empty space", async () => {
     await openSample();
     goTo("Supports");
-    for (const clear of [() => escape(), () => act(() => viewerProps().onViewerMiss())]) {
+    const checkbox = screen.getAllByRole("checkbox", { hidden: true })[0]!;
+    for (const clear of [() => escape(), () => escape(checkbox), () => act(() => viewerProps().onViewerMiss())]) {
       pick();
       expect(picked()).toBe("face-web-front");
       clear();

@@ -13,6 +13,9 @@ export interface ShortcutActions {
   clearPicks: () => void;
 }
 
+/** Boxes and sliders, which have no use for Escape as a field with text or a list has. */
+const NOT_USING_ESCAPE = ':is([type="checkbox"], [type="radio"], [type="range"])';
+
 /** What Escape closes first. */
 const CLOSED_BY_ESCAPE = '[role="dialog"], [role="menu"], [role="tooltip"]';
 
@@ -39,7 +42,8 @@ export function listenForShortcuts({ store }: WorkspaceRuntime, actions: Shortcu
       return;
     }
     if (key === "escape") {
-      if (!editing && !state.navigation.homeRequested && !state.popover && !target.document.querySelector(CLOSED_BY_ESCAPE)) actions.clearPicks();
+      const needsKey = editing && !(event.target as HTMLElement).matches(NOT_USING_ESCAPE);
+      if (!needsKey && !state.navigation.homeRequested && !state.popover && !target.document.querySelector(CLOSED_BY_ESCAPE)) actions.clearPicks();
       return;
     }
     // Single keys can be switched off (WCAG 2.1.4) and never reach behind a dialog.
