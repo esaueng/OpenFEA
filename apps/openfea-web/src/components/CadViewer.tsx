@@ -8,6 +8,7 @@ import { baseModelRotationRadians, modelRotationRadians } from "../modelOrientat
 import { shouldBlockPreviewResultsForDisplayModel } from "../resultProvenance";
 import { surfaceDeformation } from "../resultDeformation";
 import { solverSurfaceResultFields } from "../solverSurfaceFields";
+import { takesPickedFaces } from "../state/steps";
 import { DEFAULT_SECTION_PLANE, type ViewMode } from "../workspaceViewTypes";
 import { SectionCap, SectionPlaneContext } from "./sectionView";
 import { ModelDimensionOverlay, shouldShowDimensionOverlay } from "./viewer/annotations/dimensions";
@@ -345,7 +346,7 @@ export function CadViewer(props: CadViewerProps) {
         selectedFaceId={props.selectedFaceId}
         additionalSelectedFaceIds={props.additionalSelectedFaceIds}
         formatFaceLabel={(face) => (face.label ? viewerFaceLabel(face, props.unitSystem) : face.id)}
-        showSelectionChip={props.activeStep === "supports" || props.activeStep === "loads" || props.activeStep === "connections"}
+        showSelectionChip={takesPickedFaces(props.activeStep, props.displayModel)}
         onSelectFace={(face, intent) => props.onSelectFace(face, face.center, undefined, { intent })}
       />
       {!orbitHintDismissed ? (

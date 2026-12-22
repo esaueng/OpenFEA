@@ -1,4 +1,4 @@
-import { createRoot, extend, type RootState } from "@react-three/fiber";
+import { createRoot, events, extend, type RootState } from "@react-three/fiber";
 import { act, type ReactNode } from "react";
 import * as THREE from "three";
 import { installThreeConsoleFilter } from "../threeConsoleFilter";
@@ -24,6 +24,8 @@ export interface TestScene {
   render(element: ReactNode): Promise<void>;
   /** Runs one frame, with every `useFrame` callback. */
   frame(): Promise<void>;
+  /** Clicks where the camera sees a point of the scene. */
+  click(point: THREE.Vector3, modifiers?: { ctrlKey?: boolean }): Promise<void>;
   unmount(): Promise<void>;
 }
 
@@ -59,7 +61,7 @@ export async function mountScene(element: ReactNode, size = { width: 1200, heigh
   const camera = new THREE.PerspectiveCamera(45, size.width / size.height, 0.1, 1000);
   camera.position.set(4.8, 4.8, 4.8);
   const root = createRoot(canvas);
-  await root.configure({ gl: renderer, camera, size: { ...size, top: 0, left: 0 }, frameloop: "never", dpr: 1 });
+  await root.configure({ gl: renderer, camera, size: { ...size, top: 0, left: 0 }, frameloop: "never", dpr: 1, events });
   let state!: RootState;
   let time = 0;
   const render = async (next: ReactNode) => {
@@ -68,10 +70,17 @@ export async function mountScene(element: ReactNode, size = { width: 1200, heigh
     });
   };
   await render(element);
+  state.events.connect?.(canvas);
   return {
     get state() { return state; },
     render,
     frame: () => act(async () => state.advance((time += 16))),
+    click: (point, modifiers) => act(async () => {
+      state.camera.updateMatrixWorld();
+      const { x, y } = point.clone().project(state.camera);
+      const at = { offsetX: ((x + 1) / 2) * size.width, offsetY: ((1 - y) / 2) * size.height };
+      for (const type of ["pointerdown", "pointerup", "click"]) target.dispatchEvent(Object.assign(new Event(type), at, { clientX: at.offsetX, clientY: at.offsetY, ...modifiers }));
+    }),
     unmount: () => act(async () => root.unmount())
   };
 }

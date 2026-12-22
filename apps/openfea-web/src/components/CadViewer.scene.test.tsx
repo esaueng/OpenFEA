@@ -5,6 +5,7 @@ import { Children, type ComponentProps, isValidElement, type ReactElement, type 
 import { renderToStaticMarkup } from "react-dom/server";
 import * as THREE from "three";
 import { afterEach, describe, expect, test, vi } from "vitest";
+import { modelToViewerMatrix } from "../modelOrientation";
 import type { SolverSurfaceMesh } from "../projectFile";
 import { CadViewer } from "./CadViewer";
 import { BoundsCameraReset } from "./viewer/camera/CameraControllers";
@@ -131,6 +132,29 @@ describe("viewer scene", () => {
     };
     expect(shown(cut)).toEqual([true, true]);
     expect(shown({ ...cut, captureBusy: true })).toEqual([false, false]);
+  });
+
+  test("picks the clicked face in every section that asks for one, and in no other", async () => {
+    const stepModel: Props["displayModel"] = { ...bracketDisplayModel, nativeCad: { format: "step", filename: "bracket.step", contentBase64: "" } };
+    const top = stepModel.faces.find((face) => face.id === "face-load-top")!;
+    const onSelectFace = vi.fn<Props["onSelectFace"]>();
+    const picks = async (props: Partial<Props>) => {
+      onSelectFace.mockClear();
+      const node = sceneFor({ displayModel: stepModel, onSelectFace, ...props });
+      if (scene) await scene.render(node);
+      else scene = await mountScene(node);
+      await scene.frame();
+      const target = new THREE.Vector3(...top.center).applyMatrix4(modelToViewerMatrix(stepModel));
+      scene.state.camera.lookAt(target);
+      await scene.click(target);
+      return onSelectFace.mock.calls.map(([face]) => face.id);
+    };
+    for (const activeStep of ["supports", "loads", "connections", "mesh"] as const) expect(await picks({ activeStep }), activeStep).toEqual([top.id]);
+    // The element mesh covers the solid, but its faces are the ones that take a size.
+    expect(await picks({ activeStep: "mesh", viewMode: "mesh", meshPreviewSurface: surfaceMesh })).toEqual([top.id]);
+    for (const activeStep of ["model", "material", "run"] as const) expect(await picks({ activeStep }), activeStep).toEqual([]);
+    // Only a STEP model has local mesh sizes.
+    expect(await picks({ activeStep: "mesh", displayModel: bracketDisplayModel })).toEqual([]);
   });
 
   test("shows the element mesh in place of the solid in the mesh view", async () => {

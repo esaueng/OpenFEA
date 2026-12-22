@@ -37,7 +37,7 @@ describe("FaceSelectionOverlay", () => {
     expect(single).not.toContain("faces selected");
   });
 
-  test("shows no chip outside Supports and Loads", () => {
+  test("shows no chip in a section that takes no faces", () => {
     expect(render({ selectedFaceId: "face-0", showSelectionChip: false })).not.toContain("viewer-selection-chip");
   });
 

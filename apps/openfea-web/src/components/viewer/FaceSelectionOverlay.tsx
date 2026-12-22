@@ -51,7 +51,7 @@ export function FaceSelectionOverlay({
     <>
       {faces.length > 0 && (
         <div className="viewer-a11y-faces" role="group" aria-label="Select a face with the keyboard">
-          <span>Select a face to place supports or loads. Hold Ctrl (⌘ on Mac) while clicking, or turn on Add to selection, to select several.</span>
+          <span>Select a face for a support, load, connection or local mesh size. For supports and loads, hold Ctrl (⌘ on Mac) while clicking, or turn on Add to selection, to select several.</span>
           <label className="viewer-a11y-faces-mode">
             <input type="checkbox" checked={addToSelection} onChange={(event) => setAddToSelection(event.currentTarget.checked)} />
             Add to selection

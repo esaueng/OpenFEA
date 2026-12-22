@@ -228,6 +228,8 @@ every body needs one.
 | Fused | The bodies are joined into one before meshing. They must share one material |
 
 - **Add wherever bodies touch** finds the touching faces and connects each pair.
+- To connect two faces yourself, click them in the model or choose them in the
+  form.
 - In a static study, **Can open** under a contact lets the faces separate, and
   you can add friction. The study is then nonlinear. Each body must be held on
   its own or be pressed together by the loads. Sliding is taken to be small.
@@ -261,7 +263,7 @@ to choose how fine the mesh is.
 - Changing the preset or the size discards the old mesh. Undo brings it back.
 
 **Local sizing** (STEP parts) gives one face a finer mesh that grows back to the
-overall size away from it. Pick a face, type a size of at least 0.05 mm, and
+overall size away from it. Click a face, type a size of at least 0.05 mm, and
 choose **Add to selected face**. Sizes belong to the CAD face; if a new version
 of the part changed that face, the mesh warns you and leaves it at the overall
 size. Edges cannot be sized.

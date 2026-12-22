@@ -5,6 +5,7 @@ import { viewerPointToModelSpace } from "../../modelOrientation";
 import { faceForModelHit } from "../../modelSelection";
 import type { SnapResult } from "../../snapping/types";
 import { isSnapOverlayObject, SnapVisualization } from "../../snapping/Visualization";
+import { takesPickedFaces } from "../../state/steps";
 import { SectionCulled } from "../sectionView";
 import { boundaryLabelKey, boundaryLabelLayout } from "./annotations/boundaryLabels";
 import { LoadGlyph, loadMarkerAnchor, PickedLoadLocationMarker } from "./annotations/loadGlyphs";
@@ -76,6 +77,8 @@ export function ModelScene({
   const modelKind = modelKindForDisplayModel(displayModel);
   const isResultView = viewMode === "results";
   const showBoundaryMarkers = !isResultView;
+  const canPickFaces = !isResultView && takesPickedFaces(activeStep, displayModel);
+  // Only a support or load has a place on its face to snap to.
   const placementMode = activeStep === "loads" || activeStep === "supports";
   const activePayloadObjectId = payloadHighlightObjectId(payloadObjectSelectionMode, selectedPayloadObject ?? hoveredHit?.payloadObject ?? null)
     ?? highlightedBodyId ?? undefined;
@@ -98,7 +101,7 @@ export function ModelScene({
   }, [displayModel.faces, selectedFaceId, selectedHit?.face.id]);
 
   function hitFromEvent(event: ThreeEvent<PointerEvent> | ThreeEvent<MouseEvent>, allowExactFallback: boolean): ModelSelectionHit | null {
-    if (!placementMode || isResultView) return null;
+    if (!canPickFaces) return null;
     if (modelKind === "uploaded") {
       // Real B-rep face picking for STEP imports (A-M3); ad-hoc point/normal
       // faces remain the fallback for other uploads or a cold registry.
@@ -113,7 +116,7 @@ export function ModelScene({
         ? uploadedFaceHitFromEvent(event, displayModel)
         : null);
       if (!hit) return null;
-      const snap = snapResultFromEvent(event, displayModel, hit.face, activeStep);
+      const snap = placementMode ? snapResultFromEvent(event, displayModel, hit.face, activeStep) : null;
       return {
         ...hit,
         point: pointForPlacementSnap(hit.point, snap, event.nativeEvent.altKey),
@@ -124,7 +127,7 @@ export function ModelScene({
     const modelPoint = viewerPointToModelSpace(event.point, displayModel);
     const face = faceForModelHit(modelKind, displayModel.faces, modelPoint);
     if (!face) return null;
-    const snap = snapResultFromEvent(event, displayModel, face, activeStep);
+    const snap = placementMode ? snapResultFromEvent(event, displayModel, face, activeStep) : null;
     return {
       face,
       point: pointForPlacementSnap(modelPoint.toArray() as [number, number, number], snap, event.nativeEvent.altKey),
@@ -184,7 +187,7 @@ export function ModelScene({
             kind={modelKind}
             displayModel={displayModel}
             color={MODEL_BODY_COLOR}
-            pickHandlers={placementMode && !isResultView ? pickHandlers : undefined}
+            pickHandlers={canPickFaces ? pickHandlers : undefined}
             enableHoleWallPicking={holeWallPicking}
             activePayloadObjectId={activePayloadObjectId}
             selectedFaceId={selectedFaceId}
