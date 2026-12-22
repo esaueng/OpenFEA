@@ -171,10 +171,15 @@ impl Factor {
             stopped: AtomicBool::new(false),
         };
         let this = &*self;
+        // All scratch memory comes from the calling thread. A helper that ran
+        // out of it would end without a word, and the caller would wait forever.
+        let workspaces: Vec<Mutex<Workspace>> = (0..threads)
+            .map(|_| Mutex::new(Workspace::new(symbolic.unknowns)))
+            .collect();
         if !subtrees.is_empty() {
             let next = AtomicUsize::new(0);
             pool::run(|thread| {
-                let mut workspace = Workspace::new(symbolic.unknowns);
+                let mut workspace = workspaces[thread].lock().unwrap();
                 let mut info = FactorInfo::empty();
                 'work: loop {
                     let index = next.fetch_add(1, Relaxed);
@@ -194,16 +199,19 @@ impl Factor {
             });
         }
         let mut info = total.into_inner().unwrap();
-        let mut workspace = Workspace::new(symbolic.unknowns);
+        let mut workspaces: Vec<Workspace> = workspaces
+            .into_iter()
+            .map(|workspace| workspace.into_inner().unwrap())
+            .collect();
         for panel in top {
             if progress.stopped.load(Relaxed) {
                 break;
             }
             unsafe {
                 if threads > 1 && symbolic.panel_flops[panel] > PARALLEL_PANEL_FLOPS {
-                    this.factor_panel_parallel(symbolic, matrix, panel, &mut workspace, &mut info);
+                    this.factor_panel_parallel(symbolic, matrix, panel, &mut workspaces, &mut info);
                 } else {
-                    this.factor_panel(symbolic, matrix, panel, &mut workspace, &mut info);
+                    this.factor_panel(symbolic, matrix, panel, &mut workspaces[0], &mut info);
                 }
             }
             progress.advance(symbolic.panel_flops[panel], true);
@@ -246,25 +254,28 @@ impl Factor {
         symbolic: &Symbolic,
         matrix: CsrView,
         index: usize,
-        workspace: &mut Workspace,
+        workspaces: &mut [Workspace],
         info: &mut FactorInfo,
     ) {
         let panel = &symbolic.panels[index];
         let stride = round_up(panel.columns());
-        map_rows(symbolic, panel, &mut workspace.local_row);
-        let original = self.scatter_matrix(symbolic, matrix, index, &workspace.local_row);
+        let mut local_row = std::mem::take(&mut workspaces[0].local_row);
+        map_rows(symbolic, panel, &mut local_row);
+        let original = self.scatter_matrix(symbolic, matrix, index, &local_row);
         let groups = panel.sub_rows().div_ceil(GROUP);
         let chunk = groups.div_ceil(pool::threads() * 4).max(4);
         let next = AtomicUsize::new(0);
         let ready = AtomicU32::new(0);
-        let local_row = &workspace.local_row;
+        let rows = &local_row;
         let result = Mutex::new(FactorInfo::empty());
+        let scratch: Vec<Mutex<&mut Workspace>> = workspaces.iter_mut().map(Mutex::new).collect();
         pool::run(|thread| {
-            let mut packed = vec![0.0; MAX_PANEL_COLUMNS * MAX_PANEL_COLUMNS];
+            let mut own_scratch = scratch[thread].lock().unwrap();
+            let packed = &mut own_scratch.packed;
             if thread == 0 {
                 let mut unscaled = [0.0; GROUP * MAX_PANEL_COLUMNS];
                 let mut own = FactorInfo::empty();
-                self.apply_updates(symbolic, index, 0..stride, local_row, &mut packed);
+                self.apply_updates(symbolic, index, 0..stride, rows, packed);
                 self.factor_diagonal(symbolic, index, &original, &mut unscaled, &mut own);
                 ready.store(1, Release);
                 pool::notify_all(&ready);
@@ -277,13 +288,14 @@ impl Factor {
                 }
                 let end = (begin + chunk).min(groups);
                 let stored = stride + begin * GROUP..stride + end * GROUP;
-                self.apply_updates(symbolic, index, stored, local_row, &mut packed);
+                self.apply_updates(symbolic, index, stored, rows, packed);
                 pool::wait_until(&ready, |value| value != 0);
                 self.solve_sub_rows(symbolic, index, begin..end);
             }
         });
         info.merge(&result.into_inner().unwrap());
-        unmap_rows(symbolic, panel, &mut workspace.local_row);
+        unmap_rows(symbolic, panel, &mut local_row);
+        workspaces[0].local_row = local_row;
     }
 
     /// Adds the original matrix entries of a panel; returns its diagonal.

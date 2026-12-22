@@ -265,6 +265,29 @@ describe("memory", () => {
     expect(kernel.usable).toBe(false);
   });
 
+  // Helpers cannot report a failed allocation, so they must not make any: the caller would wait for them forever.
+  it.each([250, 500, 1_000, 2_000])("a threaded factorization with %d kB left finishes or says that memory ran out", async (kilobytes) => {
+    vi.stubGlobal("navigator", { deviceMemory: 1 });
+    const kernel = await createKernel({ threads: 4, spawnHelper, helperTimeoutMs: 20_000 });
+    expect(kernel.threadCount).toBe(4);
+    const factor = kernel.analyze(laplacian(30));
+    factor.factorize();
+    const spare = kernel.raw.kernel_alloc(kilobytes * 1_000);
+    for (let bytes = 2 ** 28; bytes >= 1_024;) {
+      if (kernel.raw.kernel_alloc(bytes) === 0) bytes /= 2;
+    }
+    kernel.raw.kernel_free(spare, kilobytes * 1_000);
+    let failure: unknown;
+    try {
+      factor.factorize();
+    } catch (error) {
+      failure = error;
+    }
+    if (failure !== undefined) expect(failure).toBeInstanceOf(KernelTrapError);
+    expect(kernel.usable).toBe(failure === undefined);
+    kernel.dispose();
+  });
+
   it("leaves half of a small device to the page", async () => {
     vi.stubGlobal("navigator", { deviceMemory: 2 });
     expect(createKernelSync().maxMemoryBytes).toBe(2 ** 30);
