@@ -1,6 +1,8 @@
 import * as THREE from "three";
 import { describe, expect, test } from "vitest";
+import type { OcctMesh } from "occt-import-js";
 import { createLocalSampleProject } from "../../../localProjectFactory";
+import { buildStepFaceRegistry, stepRegistryDimensions } from "../../../stepFaces";
 import { faceSnapAxesForDisplayModel, solverSurfaceDisplayBoundsForDisplayModel } from "./displayModelBounds";
 
 describe("display model bounds", () => {
@@ -34,6 +36,36 @@ describe("display model bounds", () => {
       // One scale for the whole part: 180 mm is 3.8 units long.
       expect(axis.unitsPerWorld).toBeCloseTo(180 / 3.8);
     });
+  });
+
+  test("measures an uploaded part along its own Y and Z, which are drawn as they are", () => {
+    // 100 x 40 x 20 mm, Z up: one triangle on the +X side and one on the -X side.
+    const positions = [50, -20, -10, 50, 20, -10, 50, 0, 10, -50, -20, -10, -50, 0, 10, -50, 20, -10];
+    const registry = buildStepFaceRegistry([{ attributes: { position: { array: positions } }, index: { array: [0, 1, 2, 3, 4, 5] }, brep_faces: [{ first: 0, last: 0 }, { first: 1, last: 1 }] } as unknown as OcctMesh]);
+    const [end] = registry.displayFaces;
+    const displayModel = { id: "display-uploaded", name: "bar.step", bodyCount: 1, dimensions: stepRegistryDimensions(registry)!, faces: registry.displayFaces, nativeCad: { format: "step" as const, filename: "bar.step", contentBase64: "" } };
+    expect(displayModel.dimensions).toEqual({ x: 100, y: 40, z: 20, units: "mm" });
+
+    const axes = faceSnapAxesForDisplayModel(displayModel, end!);
+
+    expect(axes.map((axis) => axis.direction)).toEqual([[0, 1, 0], [0, 0, 1]]);
+    const spans = axes.map((axis, index) => (axis.maxPoint[index + 1]! - axis.minPoint[index + 1]!) * axis.unitsPerWorld);
+    expect(spans[0]).toBeCloseTo(40);
+    expect(spans[1]).toBeCloseTo(20);
+    // The preview is drawn at one scale in every direction.
+    for (const axis of axes) expect(axis.unitsPerWorld).toBeCloseTo(1 / registry.normalization.scale);
+  });
+
+  test("measures the samples, which are drawn Y up, at one scale in every direction", async () => {
+    // Height and width differ on the column (360 and 30 mm) and the bracket (88 and 34 mm).
+    for (const sample of ["column", "bracket"] as const) {
+      const { displayModel } = await createLocalSampleProject(sample);
+      const bounds = solverSurfaceDisplayBoundsForDisplayModel(displayModel, null)!;
+      const unitsPerWorld = displayModel.dimensions!.y / (bounds.max.y - bounds.min.y);
+      for (const face of displayModel.faces) {
+        for (const axis of faceSnapAxesForDisplayModel(displayModel, face)) expect(axis.unitsPerWorld, `${sample} ${face.id}`).toBeCloseTo(unitsPerWorld);
+      }
+    }
   });
 
   test.each(["cantilever", "plate", "column"] as const)("draws the %s sample with the proportions that are solved, and its faces on it", async (sample) => {

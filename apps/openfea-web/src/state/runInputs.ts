@@ -1,6 +1,7 @@
-import type { DisplayModel, Project, Study } from "@openfea/schema";
+import type { DisplayModel, Load, Project, Study } from "@openfea/schema";
 import { payloadContactKey, thermalSourceOf } from "@openfea/core-adapter";
 import { hasPerBodyMaterialAssignments } from "@openfea/materials";
+import { stepMeshIndexFromObjectId } from "../stepFaces";
 
 /**
  * Everything a solve reads from the project, as one comparable string. Two
@@ -46,8 +47,9 @@ export function runInputsSignature(project: Pick<Project, "customMaterials" | "g
 /** Everything the mesher reads from the project, as one comparable string: a mesh fits its study while this stays the same. */
 export function meshInputsSignature(project: Pick<Project, "geometryFiles">, study: Study, displayModel?: Pick<DisplayModel, "coreCloudGeometry"> | null): string {
   const { elementOrder, meshOrder } = study.solverSettings as Record<string, unknown>;
-  // Bodies that are only carried stay out of the mesh. Which ones those are follows from what the supports and loads act on.
-  const carriesBodies = study.loads.some((load) => load.parameters.payloadObject);
+  // Bodies that are only carried stay out of the mesh. Which ones those are follows from what the supports and loads act on
+  // (planStepStructuralBodies). Connected bodies are all meshed, and only a STEP part has bodies that can be left out.
+  const carriesBodies = !study.contacts.length && study.loads.some(carriesStepBody);
   return stableStringify({
     ...geometryInputs(project, displayModel),
     sizes: meshSizes(study),
@@ -59,6 +61,11 @@ export function meshInputsSignature(project: Pick<Project, "geometryFiles">, stu
     supported: carriesBodies ? study.constraints.map((constraint) => constraint.selectionRef) : undefined,
     selections: selectionInputs(study, [...connectionRefs(study), ...(carriesBodies ? boundaryRefs(study) : [])])
   });
+}
+
+function carriesStepBody({ type, parameters }: Load): boolean {
+  const payload = parameters.payloadObject as { id?: unknown } | undefined;
+  return type === "gravity" && typeof payload?.id === "string" && stepMeshIndexFromObjectId(payload.id) !== null;
 }
 
 /** The model that is solved, with file contents reduced to an identity. */
