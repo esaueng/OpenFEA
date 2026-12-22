@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { solverSurfaceMeshFromModel, type OpenFEAModelJson } from "@openfea/core";
-import { locatePeakStress } from "./peakStressSite";
+import { locatePeakStress, peakStressNode } from "./peakStressSite";
 
 type Vec3 = [number, number, number];
 
@@ -51,6 +51,24 @@ function siteAt(model: OpenFEAModelJson, point: Vec3) {
   expect(nodeIndex).toBeGreaterThanOrEqual(0);
   return locatePeakStress(model, surfaceMesh, nodeIndex)!;
 }
+
+describe("peak stress node", () => {
+  test("in a linear element it is the most loaded node, whatever order the solver lists them in", () => {
+    const model = voxelModel([2, 1, 1], () => true, (x) => x === 0);
+    const surfaceMesh = solverSurfaceMeshFromModel(model);
+    const averaged = surfaceMesh.nodes.map(([x, y, z]) => 10 * x! + y! + z!);
+    const elementIndex = 7;
+    const element = model.elementBlocks[0]!.connectivity.slice(28, 32);
+    const surfaceNodes = element.map((node) => surfaceMesh.nodeMap.indexOf(node));
+    const expected = surfaceNodes.reduce((best, node) => (averaged[node]! > averaged[best]! ? node : best));
+    for (const surfaceNodeIndex of surfaceNodes) {
+      expect(peakStressNode(model, surfaceMesh, { surfaceNodeIndex, elementIndex }, averaged)).toBe(expected);
+    }
+    // Without the element, the node the solver named stands.
+    expect(peakStressNode(model, surfaceMesh, { surfaceNodeIndex: surfaceNodes[0]! }, averaged)).toBe(surfaceNodes[0]);
+    expect(peakStressNode(model, surfaceMesh, undefined, averaged)).toBeUndefined();
+  });
+});
 
 describe("peak stress site", () => {
   // An L: a 10 x 3 leg with a 3 x 10 upright, so the only inside corner is the line x = 3, z = 3.

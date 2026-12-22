@@ -1,7 +1,7 @@
 import { computeTetMeshQuality, type OpenFEAModelJson, type SolverSurfaceMesh } from "@openfea/core";
 import { isModalResultSummary, isStructuralResultSummary, isThermalResultSummary } from "@openfea/schema";
 import type { CustomMaterial, DisplayModel, ResultField, ResultSummary, RunVariantResult, SolveRecord, Study } from "@openfea/schema";
-import { locatePeakStress } from "./peakStressSite";
+import { locatePeakStress, peakStressNode } from "./peakStressSite";
 import { buildOpenFeaCoreModelForStudy } from "./workers/openfeaCoreSolve";
 import type { LocalSolveResult } from "./workers/performanceProtocol";
 
@@ -145,7 +145,7 @@ function stressRecord(
     .reduce<ResultField | undefined>((best, field) => (!best || field.max > best.max ? field : best), undefined);
   // A solver that reports peak locations omits one that is inside the part. One
   // that never reports them gets the node with the highest recovered stress.
-  const peakIndex = summary.peakLocations ? summary.peakLocations.stress?.surfaceNodeIndex : indexOfLargest(nodal?.values);
+  const peakIndex = summary.peakLocations ? peakStressNode(model, surfaceMesh, summary.peakLocations.stress, nodal?.values) : indexOfLargest(nodal?.values);
   const located = surfaceMesh && peakIndex !== undefined ? locatePeakStress(model, surfaceMesh, peakIndex) : null;
   const nodalAverageAtPeak = peakIndex !== undefined ? finiteAtLeast(nodal?.values[peakIndex], 0) : undefined;
   const energyNormError = energyNormErrorOf(summary, entries);

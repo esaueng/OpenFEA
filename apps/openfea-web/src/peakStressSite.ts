@@ -31,6 +31,34 @@ export function solverUnitsToMm(units: "m-N-s-Pa" | "mm-N-s-MPa"): number {
 }
 
 /**
+ * A linear element holds one stress for all its nodes, so which of them the
+ * solver names is only node order. The peak of the part's stress field is at
+ * the one its neighbours load hardest.
+ */
+export function peakStressNode(
+  model: OpenFEAModelJson,
+  surfaceMesh: SolverSurfaceMesh | undefined,
+  peak: { surfaceNodeIndex: number; elementIndex?: number } | undefined,
+  averaged: ArrayLike<number> | undefined
+): number | undefined {
+  if (!peak || peak.elementIndex === undefined || !surfaceMesh || !averaged) return peak?.surfaceNodeIndex;
+  let first = 0;
+  for (const block of model.elementBlocks) {
+    const nodesPerElement = block.type === "Tet4" ? 4 : 10;
+    const local = peak.elementIndex - first;
+    first += block.connectivity.length / nodesPerElement;
+    if (peak.elementIndex >= first) continue;
+    if (block.type !== "Tet4") return peak.surfaceNodeIndex;
+    const nodes = new Set(block.connectivity.slice(local * 4, local * 4 + 4));
+    return surfaceMesh.nodeMap.reduce(
+      (best, node, index) => (nodes.has(node) && (averaged[index] ?? 0) > (averaged[best] ?? 0) ? index : best),
+      peak.surfaceNodeIndex
+    );
+  }
+  return peak.surfaceNodeIndex;
+}
+
+/**
  * Says whether a reported stress peak sits where linear elasticity has no finite
  * answer: beside a clamped region or on a sharp inside corner. There the peak
  * grows with every refinement, so it is a property of the mesh, not the part.
