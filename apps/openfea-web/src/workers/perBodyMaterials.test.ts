@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 import { buildCoreModelFromCloudMesh, parseGmshMeshToCoreVolumeMesh, type CoreVolumeMeshArtifact } from "@openfea/mesh-intake";
 import { buildOpenFeaCoreModelForStudy, openFeaCoreEligibility } from "@openfea/core-adapter";
-import { StudySchema, type CustomMaterial, type DisplayModel, type ResultField, type Study } from "@openfea/schema";
+import { StudySchema, type CustomMaterial, type DisplayModel, type ResultField, type Study, type StudyAnalysisType } from "@openfea/schema";
 import { trySolveOpenFeaCoreStudy } from "./openfeaCoreSolve";
 
 /** Relative tolerance for closed-form agreement (exact for Tet4 up to linear-solve round-off). */
@@ -88,6 +88,18 @@ describe("per-body materials: two bars in series", () => {
     const temperatures = surfaceNodeValues(result, "temperature", (point) => near(point[0], L1_MM)).map((value) => value[0]!);
     expect(temperatures.length).toBeGreaterThan(0);
     for (const temperature of temperatures) expectRelative(temperature, expected, CLOSED_FORM_RELATIVE_TOLERANCE);
+  });
+
+  test("a run between two temperatures reports the heat through the part and a meaningful balance", () => {
+    // Regression: with no heat load the balance was divided by a floor of
+    // 1e-12 W, so round-off alone read as a large energy-balance error.
+    for (const units of ["m", "mm"] as const) {
+      const { summary, fields } = solve(perBodyStudy("steady_state_thermal"), units);
+      const expectedFlux = (HOT_C - COLD_C) / (L1_MM / 1000 / MATERIAL_A.thermalConductivity! + L2_MM / 1000 / MATERIAL_B.thermalConductivity!);
+      const flux = fields.find((field) => field.type === "heat_flux")!;
+      for (const value of flux.values) expectRelative(value * (units === "mm" ? 1e6 : 1), expectedFlux, CLOSED_FORM_RELATIVE_TOLERANCE);
+      expect((summary as unknown as { energyBalanceRelativeError: number }).energyBalanceRelativeError).toBeLessThan(1e-6);
+    }
   });
 
   test("gate 3: a mm-N-s-MPa mesh solves to the same per-body answer as m-N-s-Pa", () => {
@@ -208,7 +220,7 @@ function withStoredMesh(study: Study, meshedWith: Study, units: "m" | "mm", opti
   const model = buildCoreModelFromCloudMesh({
     study: {
       id: meshedWith.id,
-      type: meshedWith.type,
+      type: meshedWith.type as StudyAnalysisType,
       materialAssignments: meshedWith.materialAssignments,
       namedSelections: meshedWith.namedSelections,
       constraints: meshedWith.constraints,
