@@ -69,6 +69,8 @@ export function useOpenEntry(entries: ReadonlyArray<{ id: string }>, openEntryId
     if (requestedId !== null || editingId === lastRequestedId) setEditingId(requestedId);
   }
   const openId = entries.some((entry) => entry.id === editingId) ? editingId : null;
+  // The workspace knows only of an editor it opened itself, not of one opened from its row.
+  useEffect(() => (openId === null ? undefined : edits?.registerEditor(() => setEditingId(null))), [edits, openId]);
   const previous = useRef({ openId, requestedId });
   useEffect(() => {
     const before = previous.current;

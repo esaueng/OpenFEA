@@ -207,7 +207,7 @@ export interface RightPanelProps {
   /** True when the study changed after the shown results were computed; the verdict and headline read as outdated. */
   resultsOutdated?: boolean;
   /** Where forms register what the study does not have yet, so that it is stored before anything else opens. */
-  openEdits?: Pick<OpenEdits, "register" | "check" | "commit">;
+  openEdits?: Pick<OpenEdits, "register" | "registerEditor" | "check" | "commit">;
   resultFrameIndex?: number;
   resultFramePosition?: number;
   resultFrameOrdinalPosition?: number;

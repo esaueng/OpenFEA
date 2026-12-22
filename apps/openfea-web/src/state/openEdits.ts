@@ -29,6 +29,7 @@ export type OpenEdits = ReturnType<typeof createOpenEdits>;
  */
 export function createOpenEdits(runtime: { store: WorkspaceStore }) {
   const edits = new Set<OpenEdit>();
+  const editors = new Set<() => void>();
 
   /** False when an open edit cannot be used: the user is at its field then, and reads why. */
   function check(): boolean {
@@ -61,6 +62,14 @@ export function createOpenEdits(runtime: { store: WorkspaceStore }) {
       return () => void edits.delete(edit);
     },
 
+    /** For the editor of an entry, also one with nothing changed in it. Returns the function that takes it off the list. */
+    registerEditor(close: () => void): () => void {
+      editors.add(close);
+      return () => void editors.delete(close);
+    },
+
+    editorOpen: () => editors.size > 0,
+
     any: () => edits.size > 0,
 
     /** For a button that stores the form by itself. */
@@ -80,6 +89,7 @@ export function createOpenEdits(runtime: { store: WorkspaceStore }) {
     finishStep(open: () => void): boolean {
       const left = newEntry();
       if (!commit()) return false;
+      editors.forEach((close) => close());
       open();
       // Last, so that it is what the user reads.
       if (left) say(runtime, `The new ${left.noun} was not added. To include it, go back and add it.`);

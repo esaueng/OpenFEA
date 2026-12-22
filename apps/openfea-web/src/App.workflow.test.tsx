@@ -355,10 +355,10 @@ describe("an edit that is still open in its form", () => {
   const solvedStudy = () => solver.calls.at(-1)!.study;
   const solvedLoad = () => solvedStudy().loads[0]!.parameters.value;
   const next = () => fireEvent.click(screen.getByRole("button", { name: /^Next:/ }));
-  function runFromSearch() {
+  function runFromSearch(command = "run simulation") {
     fireEvent.keyDown(document.body, { key: "k", ctrlKey: true });
     const search = screen.getByRole("combobox", { name: "Search commands" });
-    fireEvent.change(search, { target: { value: "run simulation" } });
+    fireEvent.change(search, { target: { value: command } });
     fireEvent.keyDown(search, { key: "Enter" });
   }
   function typeLoad(value: string) {
@@ -455,6 +455,20 @@ describe("an edit that is still open in its form", () => {
     expect(editor(/^L2 load editor/)).toBeTruthy();
     expect(field("Force").value).toBe("abc");
     expect(statusBar()).toContain("Correct the open edit first.");
+  });
+
+  test("is stored when a command asks for a new entry, also from an editor opened in its row", async () => {
+    await openSample();
+    const save = () => screen.queryByRole("button", { name: "Save" });
+    for (const [section, row, command] of [["Loads", "Edit L1 force load", "add a pressure"], ["Supports", "Edit FS 1 fixed support", "add a support"]] as const) {
+      goTo(section);
+      fireEvent.click(screen.getByRole("button", { name: row }));
+      if (section === "Loads") type(field("Force"), "2500");
+      expect(save()).toBeTruthy();
+      runFromSearch(command);
+      expect(save()).toBeNull();
+    }
+    expect(item("L1").textContent).toMatch(/2,500\sN/);
   });
 
   test("is saved by Enter, and by Save, and the row it belongs to takes the focus", async () => {

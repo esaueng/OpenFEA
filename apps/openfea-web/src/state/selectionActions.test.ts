@@ -38,6 +38,23 @@ describe("picking a face", () => {
     expect(selected()).toMatchObject({ primaryFaceId: "face-load-top", extraRefs: [] });
   });
 
+  test("with Ctrl or Cmd marks nothing while an editor is open, which moves an entry to one face", async () => {
+    const { store, edits, selection, selected, face } = await workspace("loads");
+    const before = selected();
+    const toggle = () => selection.pickFace(face("face-load-top"), undefined, undefined, { intent: "toggle" });
+    const close = edits.registerEditor(() => undefined);
+    toggle();
+    expect(selected()).toBe(before);
+    expect(logOf({ store })[0]).toMatch(/^Faces cannot be added to the selection while a load is edited\./);
+    close();
+    toggle();
+    expect(selected().primaryFaceId).toBe("face-load-top");
+    selection.openEntry("support", activeStudyOf({ store }).constraints[0]!.id);
+    toggle();
+    expect(selected().extraRefs).toEqual([]);
+    expect(logOf({ store })[0]).toMatch(/while a support is edited/);
+  });
+
   test("on the Loads step remembers where it was picked", async () => {
     const { selection, selected, face } = await workspace("loads");
     selection.pickFace(face("face-load-top"), [1, 2, 3]);

@@ -1,5 +1,5 @@
 import type { DisplayFace, Study } from "@openfea/schema";
-import { LOAD_DEFINITIONS } from "@openfea/study-core";
+import { LOAD_DEFINITIONS, STUDY_TYPES } from "@openfea/study-core";
 import { bearingAxis, isApartFromCylinder } from "../bearingFaces";
 import type { NamedSelectionManagerActions } from "../components/panels/NamedSelectionsDialog";
 import { EMPTY_CONNECTION_PAIR, pickConnectionFace, type ConnectionPair } from "../connections";
@@ -28,7 +28,7 @@ export function createSelectionActions(runtime: WorkspaceRuntime, documentAction
     /** False when an open edit has to be corrected first. */
     goToStep(step: StepId): boolean {
       const { activeStep, openEntry } = store.getState().navigation;
-      if (step === activeStep && !openEntry) return true;
+      if (step === activeStep && !openEntry && !edits.editorOpen()) return true;
       return edits.finishStep(() => {
         if (step !== activeStep) trackStep(step);
         store.update((state) => navigateToStep(state, step));
@@ -51,18 +51,20 @@ export function createSelectionActions(runtime: WorkspaceRuntime, documentAction
 
     /**
      * Select, then act: a pick only chooses the face, and the panel's Add button
-     * commits it. Ctrl/Cmd-click adds or removes a face while placing supports or loads.
+     * commits it. Ctrl/Cmd-click adds or removes a face while placing new supports or loads.
      * While joining bodies, every pick chooses one side of the connection.
      */
     pickFace(face: DisplayFace, point?: Point, payloadObject?: PayloadObjectSelection, pick?: { intent: PickIntent }): void {
       store.update((state) => {
-        const { activeStep } = state.navigation;
+        const { activeStep, openEntry } = state.navigation;
         if (activeStep === "connections") return pickedConnectionFace(state, face);
         const placing = activeStep === "supports" || activeStep === "loads";
         const isPayloadPick = activeStep === "loads" && state.drafts.loadType === "gravity";
-        return pick?.intent === "toggle" && placing && !isPayloadPick && studyOf(state)
-          ? toggledFace(state, face, point)
-          : pickedFace(state, face, point, payloadObject, isPayloadPick);
+        const study = studyOf(state);
+        if (pick?.intent !== "toggle" || !placing || isPayloadPick || !study) return pickedFace(state, face, point, payloadObject, isPayloadPick);
+        if (!openEntry && !edits.editorOpen()) return toggledFace(state, face, point);
+        const entry = STUDY_TYPES[study.type].terms[activeStep === "supports" ? "support" : "load"];
+        return withMessage(state, `Faces cannot be added to the selection while a ${entry} is edited. Pick one by itself to move the ${entry} there, or close the form to select several.`);
       });
     },
 
