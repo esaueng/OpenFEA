@@ -227,6 +227,7 @@ export function createProjectActions(runtime: WorkspaceRuntime, services: Projec
     const state = store.getState();
     const { project, displayModel, activeStudyId } = state.document;
     if (!project || !displayModel) return null;
+    const projectId = persistence.openProjectId();
     try {
       // The picker needs the click or key press that started this, so it opens before anything is read.
       const target = await services.prepareBlobSaveToDisk(suggestedProjectFilename(project.name), {
@@ -256,7 +257,8 @@ export function createProjectActions(runtime: WorkspaceRuntime, services: Projec
         unreadable.length > 0 && resultsLeftOut(unreadable, "they could not be read from this browser")
       ].filter((sentence) => sentence !== false);
       const complete = resultsIncluded && !leftOut.length;
-      if (complete) persistence.noteFile(state);
+      // Another project may have been opened since.
+      if (complete && persistence.openProjectId() === projectId) persistence.noteFile(state);
       return { saved: complete ? "all" : "part", message: [headline, ...leftOut].join(" ") };
     } catch (error) {
       if (isAbortError(error)) return null;
@@ -320,8 +322,12 @@ export function createProjectActions(runtime: WorkspaceRuntime, services: Projec
       const outcome = pending && await writeProjectFile();
       if (!outcome || store.getState().imports.pendingReplacement !== pending) return;
       say(runtime, outcome.message);
-      if (outcome.saved === "all") confirmPending();
-      else ask({ ...pending, problem: undefined, [outcome.saved === "part" ? "incompleteFile" : "problem"]: outcome.message });
+      if (outcome.saved !== "all") return ask({ ...pending, problem: undefined, [outcome.saved === "part" ? "incompleteFile" : "problem"]: outcome.message });
+      // A run may have finished since the file was begun.
+      const unsaved = await persistence.unsavedWork();
+      if (store.getState().imports.pendingReplacement !== pending) return;
+      if (unsaved) ask({ ...pending, unsaved, problem: undefined, incompleteFile: "The project changed while the file was being written." });
+      else confirmPending();
     },
 
     cancelPending(): void {

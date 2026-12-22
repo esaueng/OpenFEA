@@ -404,6 +404,25 @@ describe("a project file", () => {
     expect(sessionFor(reloaded, project(reloaded).studies[0]!.id)?.data?.summary).toMatchObject({ maxStress: 3 });
   });
 
+  test("does not count for another project that was opened while its place was chosen", async () => {
+    // The other project was then said to be in this page only, although it had just been opened from a complete file.
+    let choosePlace = () => undefined as void;
+    const prepareBlobSaveToDisk = async () => {
+      await new Promise<void>((resolve) => { choosePlace = resolve; });
+      return { save: async () => "saved" as const };
+    };
+    const { workspace } = start({ services: { prepareBlobSaveToDisk }, recovery: { requestPersistentStorage: async () => false } });
+    await workspace.projects.loadSample();
+    const saving = workspace.projects.saveToFile();
+    vi.spyOn(indexedDB, "open").mockImplementation(() => { throw new Error("Browser storage is full."); });
+    const other = buildLocalProjectFile({ ...sample.project, name: "Other" }, sample.displayModel, undefined, staticResults("run-elsewhere"));
+    await workspace.projects.openFile(new File([JSON.stringify(other)], "other.json"));
+    expect(project(workspace).name).toBe("Other");
+    choosePlace();
+    await saving;
+    expect(await workspace.persistence.unsavedWork()).toBeNull();
+  });
+
   test("leaves outdated results out, and says so", async () => {
     const { workspace, solver, saved } = start();
     await workspace.projects.loadSample();
@@ -772,6 +791,28 @@ describe("when the browser cannot store the project", () => {
         await workspace.projects.create();
         expect(project(workspace).name).toBe("Untitled Project");
       });
+    });
+
+    test("and stays open when a run finished while that file was written", async () => {
+      // Neither the file nor the browser held those results, and the project closed all the same.
+      let choosePlace = () => undefined as void;
+      const prepareBlobSaveToDisk = async () => {
+        await new Promise<void>((resolve) => { choosePlace = resolve; });
+        return { save: async () => "saved" as const };
+      };
+      const { workspace, solver } = start({ services: { prepareBlobSaveToDisk, getResults: async (runId) => staticResults(runId) }, recovery: { requestPersistentStorage: async () => false } });
+      await workspace.projects.loadSample();
+      await workspace.meshes.generate();
+      await workspace.runs.start();
+      vi.spyOn(indexedDB, "open").mockImplementation(() => { throw new Error("Browser storage is full."); });
+      workspace.documents.renameProject("Unsaved");
+      await workspace.projects.create();
+      const saving = workspace.projects.savePendingFirst();
+      await solver.emit({ type: "complete", elapsedMs: 1200 });
+      choosePlace();
+      await saving;
+      expect(pending(workspace)).toMatchObject({ unsavedProject: "Unsaved", unsaved: "its latest changes", incompleteFile: "The project changed while the file was being written." });
+      expect(sessionFor(workspace)?.data?.summary).toMatchObject({ maxStress: 3 });
     });
 
     test("and stays open when that file is not written", async () => {
