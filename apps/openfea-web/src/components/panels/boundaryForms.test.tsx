@@ -160,10 +160,40 @@ describe("a stored pressure with a fixed direction", () => {
     const suction = load("L1", "pressure", { value: 100, units: "kPa", direction: [0, 0, 1], directionMode: "Normal" });
     render(<Loads study={studyWith({ loads: [suction] })} selectedFace={side} openEntryId="L1" onUpdateLoad={onUpdateLoad} />);
     const editor = within(screen.getByRole("group", { name: /L1/ }));
-    fireEvent.click(editor.getByRole("checkbox", { name: "Move to Side face" }));
+    fireEvent.click(editor.getByRole("button", { name: "Move it to Side face" }));
     fireEvent.click(editor.getByRole("button", { name: "Save" }));
     expect(onUpdateLoad.mock.lastCall?.[0].parameters).toMatchObject({ direction: [1, 0, 0], directionMode: "Normal" });
     expect(onUpdateLoad.mock.lastCall?.[1]).toBe(side);
+  });
+});
+
+describe("picking a face while an editor is open", () => {
+  const force = load("L1", "force", { value: 500, units: "N", direction: [0, 0, -1], directionMode: "-Z", applicationPoint: [1, 2, 3] });
+  const study = studyWith({ loads: [force], constraints: [support("FS 1", "fixed", { fixed: true })] });
+
+  test("moves a load there on save, and shows it there before", () => {
+    const onUpdateLoad = vi.fn();
+    const onPreviewLoadEdit = vi.fn();
+    const panel = (selectedFace: DisplayFace | null) => <Loads study={study} selectedFace={selectedFace} openEntryId="L1" onUpdateLoad={onUpdateLoad} onPreviewLoadEdit={onPreviewLoadEdit} />;
+    const { rerender } = render(panel(top));
+    const editor = within(screen.getByRole("group", { name: /L1/ }));
+    expect(editor.getByText("To move it, pick another face in the viewer.")).toBeTruthy();
+    rerender(panel({ ...side, center: [7, 8, 9] }));
+    expect(editor.getByRole("status").textContent).toBe("Selected Side face (moves here when saved)");
+    expect(onPreviewLoadEdit.mock.lastCall?.[0]).toMatchObject({ selectionRef: "s-side", parameters: { applicationPoint: [7, 8, 9] } });
+    fireEvent.click(editor.getByRole("button", { name: "Save" }));
+    expect(onUpdateLoad.mock.lastCall?.[1]).toMatchObject({ id: "side" });
+  });
+
+  test("can be taken back, and a face selected before the editor opened is only offered", () => {
+    const onUpdateSupport = vi.fn();
+    const panel = (selectedFace: DisplayFace | null) => <SupportsPanel {...props({ study, selectedFace, openEntryId: "FS 1", onUpdateSupport })} />;
+    const { rerender } = render(panel(bore));
+    expect(button("Move it to Bore")).toBeTruthy();
+    rerender(panel(side));
+    fireEvent.click(button("Keep it on Top face"));
+    fireEvent.click(button("Save"));
+    expect(onUpdateSupport.mock.lastCall?.[1]).toBeUndefined();
   });
 });
 

@@ -2413,16 +2413,7 @@ describe("workspace notice and readiness text (2026-09 review D7, F7)", () => {
   });
 });
 
-describe("select-then-act and re-targeting (2026-09 review F1, D3, F3)", () => {
-  test("edit forms offer to move an entry to the face picked in the viewer", () => {
-    // Both edit forms name the picked face in project units (stored labels carry a mm²
-    // suffix); SupportsLoadsPanels.test renders them on imperial and metric projects.
-    expect(rightPanelSource.match(/<MoveToPickedFace face=\{pickedElsewhere\}/g)).toHaveLength(2);
-    expect(rightPanelSource).not.toContain("Move to {pickedElsewhere.label}");
-    expect(rightPanelSource).toContain("onSave(previewLoad, targetFace)");
-    expect(rightPanelSource).toContain("onSave(editedSupport, targetFace)");
-  });
-
+describe("playback (2026-09 review F3)", () => {
   test("dynamic playback has frame step controls", () => {
     expect(rightPanelSource).toContain('aria-label="Previous frame"');
     expect(rightPanelSource).toContain('aria-label="Next frame"');

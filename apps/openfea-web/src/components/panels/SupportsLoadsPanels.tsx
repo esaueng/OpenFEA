@@ -27,9 +27,10 @@ import type { RightPanelProps } from "./RightPanelProps";
 import { WorkingSelectionBar } from "./NamedSelectionsDialog";
 import { isManagedNamedSelection } from "../../namedSelections";
 import { selectionDisplayName } from "../../selectionLabels";
+import { loadMovedToFace } from "../../state/loadCommands";
 import { QuantityField } from "./QuantityField";
 import { RemotePointField, remotePointProblem } from "./RemotePointField";
-import { DirectionField, EffectLine, MoveToPickedFace, useOpenEntry } from "./BoundaryFields";
+import { DirectionField, EffectLine, EntryPlacement, useEntryMove, useOpenEntry } from "./BoundaryFields";
 import { useNewEntryEdit, useOpenEdit } from "./useOpenEdit";
 import { noopDraftPayloadPreviewChange } from "./RightPanelProps";
 import { Panel, sameLoadDirection, structuralLoadCasesForPanel } from "./PanelChrome";
@@ -1104,9 +1105,6 @@ export function LoadEditForm({ load, study, thermalStudies = [], displayModel, u
   const carriesPayload = definition.controls.includes("payload_object");
   const needsRemotePoint = definition.controls.includes("remote_point");
   const needsOpposingFace = definition.controls.includes("opposing_face");
-  // Re-targeting (2026-09 review D3): a face picked while editing can become
-  // the new target; the direction preview follows it.
-  const [moveToPicked, setMoveToPicked] = useState(false);
   const [value, setValue] = useState(() => storedLoadValue(Number(load.parameters.value ?? defaultValueForLoadType(load.type)), load.parameters.units));
   const [extras, setExtras] = useState<LoadExtras>(() => ({ ...defaultLoadExtras(LOAD_DEFINITIONS[load.type]), ...storedLoadExtras(load.parameters) }));
   const selectedRef = study.namedSelections.find((selection) => selection.id === load.selectionRef);
@@ -1133,8 +1131,9 @@ export function LoadEditForm({ load, study, thermalStudies = [], displayModel, u
     ...(needsRemotePoint ? { remotePoint } : {}),
     ...(needsOpposingFace ? { secondarySelectionRef } : {})
   }), [carriesPayload, needsOpposingFace, needsRemotePoint, payloadMassMode, payloadMaterialId, payloadVolumeM3, remotePoint, secondarySelectionRef]);
-  const pickedElsewhere = retargetFace && !selectionIsBody && retargetFace.id !== selectedFace?.entityId ? retargetFace : null;
-  const targetFace = moveToPicked && pickedElsewhere ? pickedElsewhere : undefined;
+  const move = useEntryMove(retargetFace, [selectedFace?.entityId]);
+  const canMove = !selectionIsBody && !carriesPayload;
+  const targetFace = canMove ? move.target : undefined;
   const directionFace: DisplayFace = useMemo(() => targetFace ?? selectedDisplayFace ?? ({
     id: selectedFace?.entityId ?? "selected-face",
     label: selectedFace?.label ?? "selected face",
@@ -1182,9 +1181,9 @@ export function LoadEditForm({ load, study, thermalStudies = [], displayModel, u
   const saveBlockedBy = magnitudeError ?? Object.values(extrasErrors)[0] ?? formError;
 
   useEffect(() => {
-    onPreviewChange(previewLoad);
+    onPreviewChange(targetFace && selectionForFace(study, targetFace.id) ? loadMovedToFace(study, previewLoad, targetFace).load : previewLoad);
     return () => onPreviewChange(null);
-  }, [onPreviewChange, previewLoad]);
+  }, [onPreviewChange, previewLoad, study, targetFace]);
 
   const save = () => onSave(previewLoad, targetFace);
   const [openedLoad] = useState(previewLoad);
@@ -1231,8 +1230,7 @@ export function LoadEditForm({ load, study, thermalStudies = [], displayModel, u
       {needsRemotePoint && <RemotePointField point={remotePoint} displayModel={displayModel} unitSystem={unitSystem} onChange={setRemotePoint} />}
       {needsOpposingFace && <OpposingFaceField value={secondarySelectionRef} options={secondaryFaceOptions} onChange={setSecondarySelectionRef} />}
       {definition.caution && <Callout>{definition.caution}</Callout>}
-      <PlacementReadout selectedRef={selectedRef} label={selectedRef ? selectionDisplayName(study, displayModel, selectedRef.id, unitSystem) : undefined} />
-      {!selectionIsBody && !carriesPayload && <MoveToPickedFace face={pickedElsewhere} checked={moveToPicked} unitSystem={unitSystem} onChange={setMoveToPicked} />}
+      <EntryPlacement selection={selectedRef} label={selectedRef ? selectionDisplayName(study, displayModel, selectedRef.id, unitSystem) : undefined} move={canMove ? move : null} unitSystem={unitSystem} />
       {formError && <p className="field-error" role="alert">{formError}</p>}
       <div className="edit-actions">
         <button
@@ -1436,11 +1434,8 @@ export function SupportEditForm({ support, study, displayModel, unitSystem, reta
   const [parameters, setParameters] = useState<EntryParameters>(() => ({ ...CONSTRAINT_DEFINITIONS[support.type].defaultParameters(), ...support.parameters }));
   const definition = CONSTRAINT_DEFINITIONS[type];
   const selectedRef = study.namedSelections.find((selection) => selection.id === support.selectionRef);
-  // Re-targeting (2026-09 review D3): a face picked while editing can become
-  // the new target; before, the pick added a second support instead.
-  const [moveToPicked, setMoveToPicked] = useState(false);
-  const pickedElsewhere = retargetFace && !selectedRef?.geometryRefs.some((ref) => ref.entityId === retargetFace.id) ? retargetFace : null;
-  const targetFace = moveToPicked && pickedElsewhere ? pickedElsewhere : undefined;
+  const move = useEntryMove(retargetFace, selectedRef?.geometryRefs.map((ref) => ref.entityId) ?? []);
+  const targetFace = move.target;
   const faces = targetFace
     ? displayFacesWithFirst(study, displayModel, targetFace, support.selectionRefs)
     : displayFacesForEntry(study, displayModel, support);
@@ -1474,8 +1469,7 @@ export function SupportEditForm({ support, study, displayModel, unitSystem, reta
           <EffectLine text={supportEffect({ type, parameters }, faces, displayModel, unitSystem) ?? pendingSupportEffect(type, faces)} />
         </>
       )}
-      <PlacementReadout selectedRef={selectedRef} label={selectedRef ? selectionDisplayName(study, displayModel, selectedRef.id, unitSystem) : undefined} />
-      <MoveToPickedFace face={pickedElsewhere} checked={moveToPicked} unitSystem={unitSystem} onChange={setMoveToPicked} />
+      <EntryPlacement selection={selectedRef} label={selectedRef ? selectionDisplayName(study, displayModel, selectedRef.id, unitSystem) : undefined} move={move} unitSystem={unitSystem} />
       {formError && <p className="field-error" role="alert">{formError}</p>}
       <div className="edit-actions">
         <button className="primary" type="button" disabled={Boolean(error)} title={error ?? undefined} onClick={() => !error && save()}>Save</button>

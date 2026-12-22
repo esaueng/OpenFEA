@@ -112,6 +112,14 @@ describe("loads", () => {
     expect(addLoadToStudy(study, input({ selectionRef: "missing" }))).toBeNull();
   });
 
+  test("a load that moves to another face takes its arrow along, but not the point of a remote force", () => {
+    const added = addLoadToStudy(study, input({ type: "remote_force", selectedLoadPoint: [1, 2, 3], metadata: { remotePoint: [4, 5, 6] } }))!.study;
+    const target = { ...face("face-rib-side"), center: [7, 8, 9] as [number, number, number] };
+    const moved = updateLoadInStudy(added, added.loads.at(-1)!, target).study.loads.at(-1)!;
+    expect(moved.selectionRef).not.toBe(added.loads.at(-1)!.selectionRef);
+    expect(moved.parameters).toMatchObject({ applicationPoint: [7, 8, 9], remotePoint: [4, 5, 6] });
+  });
+
   test("a load joins the case chosen for it, and the first one otherwise", () => {
     const study2 = { ...study, loadCases: ["a", "b"].map((id) => ({ id, name: id, enabled: true, loadIds: [] })) } as Study;
     const joined = (metadata?: AddLoadInput["metadata"]) => {

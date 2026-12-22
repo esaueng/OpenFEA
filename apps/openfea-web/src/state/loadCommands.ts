@@ -77,15 +77,21 @@ export function addLoadToStudy(study: Study, input: AddLoadInput): StudyEdit | n
 
 /** Replaces a load; `targetFace` also moves it to that face. */
 export function updateLoadInStudy(study: Study, load: Load, targetFace?: DisplayFace): StudyEdit {
-  const retarget = targetFace ? selectionPatchForFace(study, targetFace) : null;
-  const nextLoad = retarget ? { ...load, selectionRef: retarget.selection.id } : load;
+  const moved = targetFace ? loadMovedToFace(study, load, targetFace) : null;
   return {
     study: patchedStudy(study, {
-      ...(retarget ? { namedSelections: retarget.namedSelections } : {}),
-      loads: study.loads.map((item) => (item.id === load.id ? nextLoad : item))
+      ...(moved ? { namedSelections: moved.namedSelections } : {}),
+      loads: study.loads.map((item) => (item.id === load.id ? moved?.load ?? load : item))
     }),
-    message: retarget && targetFace ? `Load moved to ${targetFace.label}.` : "Load updated."
+    message: targetFace ? `Load moved to ${targetFace.label}.` : "Load updated."
   };
+}
+
+/** The load on another face. Its arrow goes with it; the point of a remote force stays where it was put. */
+export function loadMovedToFace(study: Study, load: Load, face: DisplayFace): { load: Load; namedSelections: Study["namedSelections"] } {
+  const { selection, namedSelections } = selectionPatchForFace(study, face);
+  const parameters = load.parameters.applicationPoint === undefined ? load.parameters : { ...load.parameters, applicationPoint: face.center };
+  return { load: { ...load, selectionRef: selection.id, parameters }, namedSelections };
 }
 
 export function removeLoadFromStudy(study: Study, loadId: string): StudyEdit {

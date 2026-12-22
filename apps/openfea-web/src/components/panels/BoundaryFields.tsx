@@ -1,11 +1,11 @@
 /* Fields shared by the add and edit forms of supports and loads. */
 import { useEffect, useRef, useState } from "react";
-import type { DisplayFace } from "@openfea/schema";
+import type { DisplayFace, NamedSelection } from "@openfea/schema";
 import { LOAD_DIRECTION_LABELS, type LoadDirectionLabel } from "../../loadPreview";
 import { stepFaceLabelForUnits } from "../../stepFaceLabels";
 import type { UnitSystem } from "../../unitDisplay";
 import { handleRadioGroupKeyDown, radioTabIndex } from "../radioGroupKeyboard";
-import { directionOptionLabel, HelpLabel } from "./PanelChrome";
+import { directionOptionLabel, HelpLabel, PlacementReadout } from "./PanelChrome";
 import "../../styles/forms.css";
 
 const AXIS_DIRECTIONS = LOAD_DIRECTION_LABELS.filter((label) => label !== "Normal" && label !== "Opposite normal");
@@ -65,16 +65,42 @@ export function EffectLine({ text }: { text: string | null }) {
   return text ? <p className="boundary-effect">{text}</p> : null;
 }
 
-/** Moves an entry to the face picked while its editor is open. The line is there before a pick, so the form does not move. */
-export function MoveToPickedFace({ face, checked, unitSystem, onChange }: { face: DisplayFace | null; checked: boolean; unitSystem: UnitSystem; onChange: (checked: boolean) => void }) {
-  if (!face) return <p className="field-note move-to-picked">To move it, pick another face in the viewer.</p>;
+export interface EntryMove {
+  /** The face that is selected in the viewer, when the entry is not on it. */
+  picked: DisplayFace | null;
+  /** The picked face, once saving moves the entry to it. */
+  target: DisplayFace | undefined;
+  choose: (move: boolean) => void;
+}
+
+/** A face picked while an editor is open becomes the entry's new place. One that was selected before is only offered. */
+export function useEntryMove(selectedFace: DisplayFace | null | undefined, currentFaceIds: readonly (string | undefined)[]): EntryMove {
+  const picked = selectedFace && !currentFaceIds.includes(selectedFace.id) ? selectedFace : null;
+  const [declinedId, setDeclinedId] = useState(selectedFace?.id ?? null);
+  if (declinedId !== null && declinedId !== (selectedFace?.id ?? null)) setDeclinedId(null);
+  return {
+    picked,
+    target: picked && picked.id !== declinedId ? picked : undefined,
+    choose: (move) => setDeclinedId(move ? null : picked?.id ?? null)
+  };
+}
+
+/** The entry's place, and the face picked in the viewer that it moves to. The line below is there before a pick, so the form does not move. */
+export function EntryPlacement({ selection, label, move, unitSystem }: { selection: NamedSelection | undefined; label: string | undefined; move: EntryMove | null; unitSystem: UnitSystem }) {
   // The stored face label carries the importer's mm² suffix; show it in the project's units.
-  const label = stepFaceLabelForUnits(face.label, face.area, unitSystem);
+  const pickedLabel = move?.picked ? stepFaceLabelForUnits(move.picked.label, move.picked.area, unitSystem) : null;
+  const moving = Boolean(move?.target);
   return (
-    <label className="toggle move-to-picked">
-      <input type="checkbox" aria-label={`Move to ${label}`} checked={checked} onChange={(event) => onChange(event.currentTarget.checked)} />
-      <span>Move to {label} (picked in the viewer)</span>
-    </label>
+    <>
+      <div role="status"><PlacementReadout selectedRef={selection} label={moving ? `${pickedLabel} (moves here when saved)` : label} /></div>
+      {move && (
+        <p className="field-note move-to-picked">
+          {pickedLabel
+            ? <button className="text-button" type="button" onClick={() => move.choose(!moving)}>{moving ? `Keep it on ${label ?? "its face"}` : `Move it to ${pickedLabel}`}</button>
+            : "To move it, pick another face in the viewer."}
+        </p>
+      )}
+    </>
   );
 }
 
