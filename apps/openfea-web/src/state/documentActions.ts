@@ -216,9 +216,10 @@ export function createDocumentActions(runtime: WorkspaceRuntime) {
         if (!project || !from) return state;
         const study = deriveStudyForType(from, type, { id: newStudyId(), name: uniqueStudyName(project, STUDY_TYPES[type].fullLabel) });
         const dropped = notCopied(from, type);
+        const remesh = studyHasGeneratedMesh(from) && !studyHasGeneratedMesh(study);
         return withMessage(
           { ...state, document: addStudyToDocument(state.document, study, "Add study") },
-          `${study.name} study added from ${from.name}.${dropped ? ` ${dropped.charAt(0).toUpperCase()}${dropped.slice(1)} were not copied because they do not apply to this analysis.` : ""}`
+          `${study.name} study added from ${from.name}.${dropped ? ` ${dropped.charAt(0).toUpperCase()}${dropped.slice(1)} were not copied because they do not apply to this analysis.` : ""}${remesh ? " The next run builds a new mesh." : ""}`
         );
       });
     },
