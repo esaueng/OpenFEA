@@ -1,9 +1,10 @@
 /* Fields shared by the add and edit forms of supports and loads. */
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import type { DisplayFace, NamedSelection } from "@openfea/schema";
 import { stepFaceLabelForUnits } from "../../stepFaceLabels";
 import type { UnitSystem } from "../../unitDisplay";
 import { HelpLabel, PlacementReadout } from "./PanelChrome";
+import { OpenEditsContext } from "./useOpenEdit";
 import "../../styles/forms.css";
 
 /** What the solver does with the entry. The line keeps its height, so picking a face does not move the form. */
@@ -54,9 +55,11 @@ export function EntryPlacement({ selection, label, otherPlaces = 0, move, unitSy
 /**
  * Which entry's editor is open. The study outline opens one by setting
  * `openEntryId`; `onEntryClosed` reports every close that did not come from
- * there: Save, Cancel, removal, or another entry opened in the panel.
+ * there: Save, Cancel, removal, or another entry opened in the panel. The
+ * editor that is open is stored before another one takes its place.
  */
 export function useOpenEntry(entries: ReadonlyArray<{ id: string }>, openEntryId: string | null | undefined, onEntryClosed: (() => void) | undefined): [string | null, (entryId: string | null) => void] {
+  const edits = useContext(OpenEditsContext);
   const requestedId = openEntryId ?? null;
   const [editingId, setEditingId] = useState(requestedId);
   const [lastRequestedId, setLastRequestedId] = useState(requestedId);
@@ -72,5 +75,7 @@ export function useOpenEntry(entries: ReadonlyArray<{ id: string }>, openEntryId
     previous.current = { openId, requestedId };
     if (before.openId !== null && before.openId !== openId && before.requestedId === requestedId) onEntryClosed?.();
   }, [onEntryClosed, openId, requestedId]);
-  return [openId, setEditingId];
+  return [openId, (entryId) => {
+    if (entryId === null || openId === null || entryId === openId || edits?.commit() !== false) setEditingId(entryId);
+  }];
 }

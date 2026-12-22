@@ -348,10 +348,92 @@ describe("an edit that is still open in its form", () => {
     expect(item("L1").textContent).toMatch(/1,200\sN/);
   });
 
+  const editor = (name: RegExp) => screen.queryByRole("group", { name });
+  const press = (key: string) => () => fireEvent.keyDown(document.body, { key });
+  /** Every way out of an editor except its own buttons, and what is open after it. */
+  const waysOut: Array<[string, () => void, string]> = [
+    ["Next", next, "Mesh"],
+    ["the key for the next section", press("n"), "Mesh"],
+    ["the key for the section before", press("b"), "Supports"],
+    ["another section in the outline", () => goTo("Mesh"), "Mesh"],
+    ["its own section in the outline", () => goTo("Loads"), "Loads"],
+    ["another entry in the outline", () => goTo("FS 1"), "FS 1"],
+    ["a copy of the study", () => choose("Static Stress", "Duplicate"), "Loads"]
+  ];
+
+  test.each(waysOut)("is stored on leaving by %s, as one undo step", async (way, leave, opened) => {
+    await openSample();
+    typeLoad("2500");
+    leave();
+    expect(openItem()).toBe(opened);
+    expect(item("L1").textContent).toMatch(/2,500\sN/);
+    if (way !== "a copy of the study") {
+      fireEvent.click(screen.getByRole("button", { name: "Undo last change" }));
+      expect(screen.getByRole<HTMLButtonElement>("button", { name: "Undo last change" }).disabled).toBe(true);
+    }
+  });
+
+  test("is stored when another entry is opened in the panel, which keeps the focus", async () => {
+    await openSample();
+    goTo("Loads");
+    act(() => viewerProps().onSelectFace(face("face-web-front")));
+    fireEvent.click(screen.getByRole("button", { name: "Add load" }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit L1 force load" }));
+    type(field("Force"), "2500");
+    const second = screen.getByRole("button", { name: "Edit L2 force load" });
+    second.focus();
+    fireEvent.click(second);
+    expect(editor(/^L1 load editor/)).toBeNull();
+    expect(editor(/^L2 load editor/)).toBeTruthy();
+    expect(item("L1").textContent).toMatch(/2,500\sN/);
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    expect(document.activeElement).toBe(second);
+
+    type(field("Force"), "abc");
+    fireEvent.click(screen.getByRole("button", { name: "Edit L1 force load" }));
+    expect(editor(/^L2 load editor/)).toBeTruthy();
+    expect(field("Force").value).toBe("abc");
+    expect(statusBar()).toContain("Correct the open edit first.");
+  });
+
+  test("is saved by Enter, and by Save, and the row it belongs to takes the focus", async () => {
+    await openSample();
+    for (const [value, save] of [["2500", () => fireEvent.keyDown(field("Force"), { key: "Enter" })], ["1200", () => fireEvent.click(screen.getByRole("button", { name: "Save" }))]] as const) {
+      typeLoad(value);
+      field("Force").focus();
+      save();
+      expect(editor(/^L1 load editor/)).toBeNull();
+      expect(item("L1").textContent).toMatch(new RegExp(`${value[0]},${value.slice(1)}\\sN`));
+      await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Edit L1 force load" })));
+    }
+    goTo("FS 1");
+    fireEvent.click(screen.getByRole("radio", { name: "Chosen components" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "X" }));
+    fireEvent.keyDown(screen.getByRole("checkbox", { name: "Y" }), { key: "Enter" });
+    expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
+    expect(item("FS 1").textContent).toMatch(/y.*z/i);
+  });
+
+  test("is not saved by Enter while it cannot be used, nor by Cancel", async () => {
+    await openSample();
+    typeLoad("abc");
+    fireEvent.keyDown(field("Force"), { key: "Enter" });
+    expect(field("Force").value).toBe("abc");
+    expect(statusBar()).toContain("Correct the open edit first.");
+    type(field("Force"), "2500");
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(item("L1").textContent).toMatch(/1,000\sN/);
+    // Enter in a form that was only looked at closes it, and there is nothing to undo.
+    goTo("L1");
+    fireEvent.keyDown(field("Force"), { key: "Enter" });
+    expect(editor(/^L1 load editor/)).toBeNull();
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Undo last change" }).disabled).toBe(true);
+  });
+
   test("starts and leaves nothing when it cannot be used, and says why at the field", async () => {
     await openSample();
     typeLoad("abc");
-    for (const act of [() => fireEvent.click(runButton()), runFromSearch, next, () => fireEvent.keyDown(document.body, { key: "n" })]) {
+    for (const act of [() => fireEvent.click(runButton()), runFromSearch, ...waysOut.map(([, leave]) => leave)]) {
       (document.activeElement as HTMLElement).blur();
       act();
       await waitFor(() => expect(document.activeElement).toBe(field("Force")));

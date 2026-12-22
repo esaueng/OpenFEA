@@ -206,8 +206,8 @@ export interface RightPanelProps {
   resultControlsBusy?: boolean;
   /** True when the study changed after the shown results were computed; the verdict and headline read as outdated. */
   resultsOutdated?: boolean;
-  /** Where forms register what the study does not have yet. Next stores it before it moves on. */
-  openEdits?: Pick<OpenEdits, "register" | "finishStep">;
+  /** Where forms register what the study does not have yet, so that it is stored before anything else opens. */
+  openEdits?: Pick<OpenEdits, "register" | "commit">;
   resultFrameIndex?: number;
   resultFramePosition?: number;
   resultFrameOrdinalPosition?: number;

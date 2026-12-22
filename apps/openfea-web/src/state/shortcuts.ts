@@ -9,8 +9,6 @@ export interface ShortcutActions {
   undo: () => void;
   redo: () => void;
   fitView: () => void;
-  /** Stores what is open in a form, and names a new entry that is left behind; false when an edit cannot be used as it is. */
-  finishStep: () => boolean;
   goToStep: (step: StepId) => void;
 }
 
@@ -47,8 +45,6 @@ export function listenForShortcuts({ store }: WorkspaceRuntime, actions: Shortcu
     const step = study && stepForShortcut(key, state.navigation.activeStep, visibleSteps(study, state.viewer.modelBodies.length));
     if (!step) return;
     event.preventDefault();
-    // N does what the Next button does; B only leaves, as a click in the outline does.
-    if (key === "n" && !actions.finishStep()) return;
     actions.goToStep(step);
   }
   target.addEventListener("keydown", handle);

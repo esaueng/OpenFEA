@@ -23,8 +23,9 @@ export type OpenEdits = ReturnType<typeof createOpenEdits>;
 
 /**
  * The edits still open in the forms on screen. The viewer already shows them,
- * so they are stored before anything is solved or the user goes on, and
- * nothing but the user closes their form.
+ * so one rule holds for every way to leave a form: what can be used is stored,
+ * and what cannot be used stays open and says why. Only its Cancel, or Escape
+ * in a single field, gives an edit up.
  */
 export function createOpenEdits(runtime: { store: WorkspaceStore }) {
   const edits = new Set<OpenEdit>();
@@ -38,8 +39,14 @@ export function createOpenEdits(runtime: { store: WorkspaceStore }) {
       say(runtime, `Correct the open edit first. ${refused.problem}`);
       return false;
     }
-    for (const edit of open) edit.commit?.();
+    open.forEach(store);
     return true;
+  }
+
+  /** Takes it off the list first: its form does so only when it is drawn again, and until then it could be stored twice. */
+  function store(edit: OpenEdit): void {
+    edits.delete(edit);
+    edit.commit?.();
   }
 
   const newEntry = (): NewEntry | null => [...edits].find((edit) => edit.adds)?.adds ?? null;
@@ -55,10 +62,15 @@ export function createOpenEdits(runtime: { store: WorkspaceStore }) {
 
     commit,
 
+    /** When the page closes there is nobody left to correct an edit, so the others are stored without it. */
+    commitUsable(): void {
+      [...edits].filter((edit) => edit.commit && !edit.problem).forEach(store);
+    },
+
     /** The entry still being set up, or null. */
     newEntry,
 
-    /** What Next does before it goes on. False when the user has to correct something first. */
+    /** Before another section, entry or study opens. False when the user has to correct something first, and stays. */
     finishStep(): boolean {
       const left = newEntry();
       if (!commit()) return false;

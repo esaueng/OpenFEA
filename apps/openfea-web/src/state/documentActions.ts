@@ -28,7 +28,7 @@ export type DocumentActions = ReturnType<typeof createDocumentActions>;
 
 /** Every edit of the open project. Each is one labelled undo step. */
 export function createDocumentActions(runtime: WorkspaceRuntime) {
-  const { store } = runtime;
+  const { store, edits } = runtime;
 
   function editStudy(label: string, edit: (study: Study, state: WorkspaceState) => StudyEdit | { rejected: string } | null, after?: (state: WorkspaceState) => WorkspaceState): void {
     store.update((state) => {
@@ -52,6 +52,7 @@ export function createDocumentActions(runtime: WorkspaceRuntime) {
   }
 
   function createStudy(type: SupportedStudyType): void {
+    if (!edits.finishStep()) return;
     store.update((state) => {
       const { project, displayModel } = state.document;
       if (!project || !displayModel) return state;
@@ -63,9 +64,10 @@ export function createDocumentActions(runtime: WorkspaceRuntime) {
   }
 
   function activateStudy(studyId: string): void {
+    if (studyId === store.getState().document.activeStudyId || !edits.finishStep()) return;
     store.update((state) => {
       const study = studyById(state.document.project, studyId);
-      if (!study || study.id === state.document.activeStudyId) return state;
+      if (!study) return state;
       return withMessage(patchSlice(state, "document", { activeStudyId: study.id }), `${study.name} opened.`);
     });
   }
@@ -198,6 +200,7 @@ export function createDocumentActions(runtime: WorkspaceRuntime) {
 
     /** Adds a study set up from the active one, which keeps its setup and results. */
     createStudyFromActive(type: SupportedStudyType): void {
+      if (!edits.finishStep()) return;
       store.update((state) => {
         const { project } = state.document;
         const from = activeStudy(state.document);
@@ -214,6 +217,7 @@ export function createDocumentActions(runtime: WorkspaceRuntime) {
     activateStudy,
 
     duplicateStudy(studyId: string): void {
+      if (!edits.finishStep()) return;
       store.update((state) => {
         const { project } = state.document;
         const source = studyById(project, studyId);

@@ -16,11 +16,6 @@ export { playbackPeakMarkerPercent, resultModeExplanation } from "./panels/Resul
 export { rangeProgressPercent } from "./panels/results/ResultPanelParts";
 export function RightPanel(props: RightPanelProps) {
   const { next = null, onStepSelect, openEdits } = props;
-  // Next reads as "finish this", so it stores what is open in the panel's
-  // forms. The outline only leaves.
-  const goToNext = () => {
-    if (next && openEdits?.finishStep() !== false) onStepSelect(next.step);
-  };
   const [footerSlot, setFooterSlot] = useState<HTMLDivElement | null>(null);
   return (
     <OpenEditsContext value={openEdits ?? null}>
@@ -33,7 +28,7 @@ export function RightPanel(props: RightPanelProps) {
         {props.activeStep === "mesh" && <MeshPanel {...props} />}
         {props.activeStep === "run" && <RunPanel {...props} />}
         {props.activeStep === "results" && <ResultsPanel {...props} footerSlot={footerSlot} />}
-        <PanelFooter next={next} ready={props.canRunSimulation} onNext={goToNext} slotRef={props.activeStep === "results" ? setFooterSlot : undefined} />
+        <PanelFooter next={next} ready={props.canRunSimulation} onNext={() => { if (next) onStepSelect(next.step); }} slotRef={props.activeStep === "results" ? setFooterSlot : undefined} />
       </aside>
     </OpenEditsContext>
   );

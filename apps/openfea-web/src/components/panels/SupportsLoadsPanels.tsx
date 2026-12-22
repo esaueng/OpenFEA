@@ -33,7 +33,7 @@ import { QuantityField } from "./QuantityField";
 import { RemotePointField, remotePointProblem } from "./RemotePointField";
 import { EffectLine, EntryPlacement, useEntryMove, useOpenEntry } from "./BoundaryFields";
 import { DirectionField, typedDirectionProblem, type FaceSides } from "./DirectionField";
-import { useNewEntryEdit, useOpenEdit } from "./useOpenEdit";
+import { focusRowOfClosedForm, useEntryForm, useNewEntryEdit } from "./useOpenEdit";
 import { SettingNumberField } from "./solver/SettingNumberField";
 import { noopDraftPayloadPreviewChange } from "./RightPanelProps";
 import { Panel, sameLoadDirection, structuralLoadCasesForPanel } from "./PanelChrome";
@@ -1096,7 +1096,7 @@ function LoadEditorList({ thermalStudies, editingId, onEditingIdChange, study, d
 
   function finishEditing(loadId: string) {
     onEditingIdChange(null);
-    window.requestAnimationFrame(() => loadItemRefs.current.get(loadId)?.focus());
+    focusRowOfClosedForm(() => loadItemRefs.current.get(loadId));
   }
 
   return (
@@ -1301,10 +1301,10 @@ export function LoadEditForm({ load, study, thermalStudies = [], displayModel, u
 
   const save = () => onSave(previewLoad, targetFace);
   const [openedLoad] = useState(previewLoad);
-  const form = useOpenEdit<HTMLDivElement>(targetFace || !sameEntry(previewLoad, openedLoad) ? { commit: save, problem: saveBlockedBy } : null);
+  const form = useEntryForm({ changed: Boolean(targetFace) || !sameEntry(previewLoad, openedLoad), problem: saveBlockedBy, save, close: onCancel });
 
   return (
-    <div className="edit-form" role="group" aria-label={accessibleName} ref={form}>
+    <div className="edit-form" role="group" aria-label={accessibleName} {...form}>
       {isSupportedLoadType(type) && (
         <TypeField
           helpId="loadType"
@@ -1491,7 +1491,7 @@ function SupportEditorList({ editingId, onEditingIdChange, study, displayModel, 
 
   function finishEditing(supportId: string) {
     onEditingIdChange(null);
-    window.requestAnimationFrame(() => editButtonRefs.current.get(supportId)?.focus());
+    focusRowOfClosedForm(() => editButtonRefs.current.get(supportId));
   }
 
   return (
@@ -1582,9 +1582,9 @@ export function SupportEditForm({ support, study, displayModel, unitSystem, reta
   const editedSupport: Constraint = { ...support, type, parameters: savedParameters() };
   const save = () => onSave(editedSupport, targetFace);
   const [openedSupport] = useState(editedSupport);
-  const form = useOpenEdit<HTMLDivElement>(targetFace || !sameEntry(editedSupport, openedSupport) ? { commit: save, problem: error } : null);
+  const form = useEntryForm({ changed: Boolean(targetFace) || !sameEntry(editedSupport, openedSupport), problem: error, save, close: onCancel });
   return (
-    <div className="edit-form" ref={form}>
+    <div className="edit-form" {...form}>
       {isSupportedConstraintType(type) && isSupportedConstraintType(support.type) && (
         <>
           <TypeField helpId="supportType" label={supportTypeLabel(study)} value={type} options={offered.includes(support.type) ? offered : [support.type, ...offered]} definitions={CONSTRAINT_DEFINITIONS} onChange={changeType} />

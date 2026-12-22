@@ -141,7 +141,7 @@ function navigationCommands(workspace: Workspace, state: WorkspaceState): Worksp
 /** Opens what an outline row stands for. */
 export function openRow({ documents, selection }: Workspace, { target }: Pick<OutlineRow, "target">): void {
   switch (target.kind) {
-    case "step": return selection.goToStep(target.step);
+    case "step": return void selection.goToStep(target.step);
     case "study": return documents.activateStudy(target.studyId);
     case "support":
     case "load":
@@ -161,8 +161,7 @@ function additionCommands({ selection, viewer }: Workspace, study: Study): Works
         group: "Add",
         keywords: `load ${help}`,
         run: () => {
-          selection.goToStep("loads");
-          viewer.setDraft({ loadType: type, ...(quantities[0] ? { loadValue: quantities[0].defaultValue } : {}) });
+          if (selection.goToStep("loads")) viewer.setDraft({ loadType: type, ...(quantities[0] ? { loadValue: quantities[0].defaultValue } : {}) });
         }
       };
     })
@@ -172,7 +171,7 @@ function additionCommands({ selection, viewer }: Workspace, study: Study): Works
 function resultCommands({ exports, playback, select, selection, viewer }: Workspace, state: WorkspaceState): WorkspaceCommand[] {
   const data = select.resultData(state);
   if (!data) return [];
-  const show = (act: () => void) => () => { selection.goToStep("results"); act(); };
+  const show = (act: () => void) => () => { if (selection.goToStep("results")) act(); };
   const outdated = select.resultsOutdatedBy(state) ? "The results are outdated. Run the simulation again" : undefined;
   return [
     ...resultModesForSummary(data.summary).map((mode): WorkspaceCommand => ({
