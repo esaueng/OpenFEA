@@ -24,7 +24,8 @@ async function workspace() {
     save: vi.fn(async (_slot: ProjectSlot, record: ProjectRecord) => { saves.push(record); return "saved" as const; }),
     writeJournal: vi.fn(() => true),
     showOpen: vi.fn(),
-    saveResults: vi.fn(async () => undefined)
+    saveResults: vi.fn(async () => undefined),
+    removeMigratedAutosave: vi.fn(async () => undefined)
   };
   const shelf = { remove: vi.fn(async () => undefined) };
   const persistence = createPersistence(runtime, storage as never, shelf as never);

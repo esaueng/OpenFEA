@@ -12,7 +12,7 @@ import { buildLocalProjectFile, type LocalProjectFile, type LocalResultBundle } 
 import { createRunRecord, withRunRecord } from "../runHistory";
 import { createProjectStorage } from "./projectStorage";
 import { projectFileBlob } from "./projectActions";
-import { activeStudyOf, computedResults, fakeSolver, legacyAutosave, logOf, sampleProject, sessionFor, staticResults, withGeneratedMesh } from "./testSupport";
+import { activeStudyOf, computedResults, fakeSolver, legacyAutosave, limitStorage, logOf, sampleProject, sessionFor, staticResults, withGeneratedMesh } from "./testSupport";
 import { createWorkspace, type Workspace, type WorkspaceOptions } from "./workspace";
 
 const sample = await sampleProject();
@@ -731,6 +731,162 @@ describe("when the browser cannot store the project", () => {
     await workspace.persistence.flush();
     expect(await names()).toEqual(["Large results"]);
     expect(workspace.store.getState().storage.saveFailed).toBe(true);
+  });
+
+  describe("because it is nearly full", () => {
+    const [PROJECTS, RESULTS] = ["openfea-project-library", "opencae-local-results"];
+    const recovery = { requestPersistentStorage: async () => false };
+    let room: { left: number };
+    let disk: ReturnType<typeof limitStorage>;
+    beforeEach(() => {
+      room = { left: Infinity };
+      disk = limitStorage(room);
+      return () => disk.restore();
+    });
+
+    /** A project file with results that take more room than its setup. */
+    function fileWith(name: string, studyCount: number, resultCount = studyCount): File {
+      const studies = Array.from({ length: studyCount }, (_item, index) => ({ ...sample.study, id: `study-${index}`, name: `Study ${index}` }));
+      const results = studies.slice(0, resultCount).map(({ id }, index) => {
+        const bundle = staticResults(`run-elsewhere-${index}`);
+        const diagnostics = [{ id: "note", severity: "info", source: "solver", message: "x".repeat(20_000), suggestedActions: [] }];
+        return { ...bundle, studyId: id, summary: { ...bundle.summary, diagnostics } as LocalResultBundle["summary"] };
+      });
+      return new File([JSON.stringify(buildLocalProjectFile({ ...sample.project, name, studies }, sample.displayModel, undefined, results[0], { studyResults: results.slice(1) }))], `${name}.json`);
+    }
+
+    /** What a file takes in storage when everything fits. */
+    async function sizeOf(file: File) {
+      const { workspace } = start();
+      await workspace.projects.openFile(file);
+      await workspace.persistence.flush();
+      const size = { setup: disk.used(PROJECTS), results: disk.used(RESULTS) };
+      await workspace.library.remove(workspace.persistence.openProjectId()!);
+      expect(disk.used(PROJECTS) + disk.used(RESULTS)).toBe(0);
+      await closePage();
+      return size;
+    }
+
+    test.each([5, 3, 0])("a project from a file is saved, and %i of its six results where only those fit", async (fitting) => {
+      // The results went first and took the room of the setup, which was then not saved at all.
+      const file = fileWith("Shared", 6);
+      const size = await sizeOf(file);
+      const storedResults = () => Math.round(6 * disk.used(RESULTS) / size.results);
+      room.left = size.setup * 1.1 + size.results * (fitting + 0.7) / 6;
+      const { workspace } = start({ recovery });
+      await workspace.projects.openFile(file);
+      await workspace.persistence.flush();
+      expect(await names()).toEqual(["Shared"]);
+      expect(storedResults()).toBe(fitting);
+
+      // An edit makes the setup larger, and it still goes before the results.
+      workspace.documents.renameProject("Edited");
+      const unsaved = await workspace.persistence.unsavedWork();
+      expect(await names()).toEqual(["Edited"]);
+      expect(storedResults()).toBeGreaterThanOrEqual(fitting - 1);
+      expect(unsaved).toBe(`the results of ${project(workspace).studies.slice(storedResults()).map(({ name }) => name).join(", ")}`);
+      const { workspace: reloaded } = await reload();
+      expect(project(reloaded).name).toBe("Edited");
+      if (fitting) await vi.waitFor(() => expect(sessionFor(reloaded, "study-0")?.data?.summary).toMatchObject({ maxStress: 3 }));
+    });
+
+    test("results that did not fit are said to be in the file", async () => {
+      // They only asked for another run, although the user still has the file.
+      const file = fileWith("Shared", 1);
+      const size = await sizeOf(file);
+      room.left = size.setup * 1.1;
+      const { workspace } = start({ recovery });
+      await workspace.projects.openFile(file);
+      await workspace.persistence.flush();
+      const { workspace: reloaded } = await reload();
+      await vi.waitFor(() => expect(reloaded.store.getState().run.failure?.message).toBe("The results that came with the project file are not in browser storage. Open the file again, or run the simulation again."));
+    });
+
+    test("a project that does not fit leaves the room to the next one", async () => {
+      const [large, small] = [fileWith("Large", 60, 1), fileWith("Small", 1)];
+      const size = await sizeOf(small);
+      room.left = size.setup * 1.1 + size.results;
+      const { workspace } = start({ recovery });
+      await workspace.projects.openFile(large);
+      await workspace.persistence.flush();
+      expect(await names()).toEqual([]);
+      expect(disk.used(RESULTS)).toBe(0);
+      await workspace.projects.openFile(small);
+      await workspace.persistence.flush();
+      expect(await names()).toEqual(["Small"]);
+      expect(await workspace.persistence.unsavedWork()).toBeNull();
+    });
+
+    test("results that gave way to an edit that does not fit either are put back", async () => {
+      // The library still has the project as it was before the edit, and shows them with it.
+      const { workspace } = start({ recovery });
+      await workspace.projects.openFile(fileWith("Shared", 2));
+      await workspace.persistence.flush();
+      const stored = disk.used(RESULTS);
+      room.left = 100;
+      workspace.documents.renameProject("x".repeat(2 * stored));
+      await workspace.persistence.flush();
+      expect(workspace.store.getState().storage.saveFailed).toBe(true);
+      expect(await names()).toEqual(["Shared"]);
+      expect(disk.used(RESULTS)).toBe(stored);
+      await workspace.persistence.leaveProject();
+      expect(disk.used(RESULTS)).toBe(stored);
+    });
+
+    test("results that a copy of the project shows too do not give way", async () => {
+      const { workspace } = start({ recovery });
+      await workspace.projects.openFile(fileWith("Shared", 2));
+      await workspace.persistence.flush();
+      const { workspace: second } = start({ opened: await createProjectStorage().openLast(), recovery });
+      second.documents.renameProject("Copy");
+      await second.persistence.flush();
+      workspace.documents.renameProject("Original");
+      await workspace.persistence.flush();
+      expect((await names()).sort()).toEqual(["Copy", "Original"]);
+      const stored = disk.used(RESULTS);
+      room.left = 100;
+      workspace.documents.renameProject("Edited");
+      await workspace.persistence.flush();
+      expect(workspace.store.getState().storage.saveFailed).toBe(true);
+      expect(disk.used(RESULTS)).toBe(stored);
+    });
+
+    describe("results that wait for their project", () => {
+      /** The project could not be saved for another reason than room, so its results wait. */
+      async function waiting() {
+        const file = fileWith("Shared", 6);
+        const size = await sizeOf(file);
+        const open = indexedDB.open.bind(indexedDB);
+        const blocked = vi.spyOn(indexedDB, "open").mockImplementation((name, version) => {
+          if (name === PROJECTS) throw new Error("Project storage is blocked by another tab.");
+          return open(name, version);
+        });
+        const { workspace } = start({ recovery });
+        await workspace.projects.openFile(file);
+        await workspace.persistence.flush();
+        expect(disk.used(RESULTS)).toBe(size.results);
+        return { workspace, size, unblock: () => blocked.mockRestore() };
+      }
+
+      test("give way to it", async () => {
+        const { workspace, size, unblock } = await waiting();
+        unblock();
+        room.left = size.setup / 2;
+        workspace.selection.goToStep("mesh");
+        await workspace.persistence.flush();
+        expect(await names()).toEqual(["Shared"]);
+        expect(Math.round(6 * disk.used(RESULTS) / size.results)).toBe(5);
+      });
+
+      test("go when the project is left", async () => {
+        const { workspace } = await waiting();
+        await workspace.projects.create();
+        workspace.projects.confirmPending();
+        await vi.waitFor(() => expect(project(workspace).name).toBe("Untitled Project"));
+        await workspace.persistence.flush();
+        expect(disk.used(RESULTS)).toBe(0);
+      });
+    });
   });
 });
 

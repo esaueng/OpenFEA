@@ -294,6 +294,7 @@ export function createProjectStorage({
     return { slot: { ...newSlot(stored ? undefined : legacy.id), legacy, continued: record }, record, bundles, untouched: false, unsaved: true, copies: [], unreadable: false };
   }
 
+  /** Removes the autosave of an earlier version once the library holds this version of the project, and all its results are stored. */
   async function removeMigratedAutosave(slot: ProjectSlot, record: ProjectRecord): Promise<void> {
     const { legacy } = slot;
     if (!legacy || !storage) return;
@@ -391,6 +392,7 @@ export function createProjectStorage({
       return false;
     },
 
+    removeMigratedAutosave,
     saveResults: results.save,
     loadResults: results.load
   };

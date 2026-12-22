@@ -56,7 +56,7 @@ export function saveLocalRunResults(runId: string, results: object): Promise<voi
   return withoutVolumeOnFailure(results, (content) => putRunResults(runId, content));
 }
 
-/** For a project that is saved after its results. No tab makes room by removing them meanwhile. */
+/** For a project that may not be saved yet. No tab makes room by removing them meanwhile. */
 export function saveUnlistedRunResults(runId: string, results: object): Promise<void> {
   return withoutVolumeOnFailure(results, (content) => putRunResults(runId, content, { unlisted: true }));
 }
