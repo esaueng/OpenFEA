@@ -1,0 +1,190 @@
+/**
+ * The projects this browser keeps, in IndexedDB. A project is three kinds of
+ * record: a small entry for lists, its setup, and the large immutable pieces
+ * of that setup (CAD files, meshes), which are written once and then only
+ * referenced. Results are stored by lib/localResultsStore.ts; an entry names
+ * the ones it needs.
+ */
+
+const DB_NAME = "openfea-project-library";
+const DB_VERSION = 1;
+const ENTRY_STORE = "projects";
+const SETUP_STORE = "setups";
+const PART_STORE = "parts";
+
+export interface LibraryEntry {
+  id: string;
+  name: string;
+  /** Milliseconds since the epoch. */
+  savedAt: number;
+  lastOpenedAt: number;
+  studyCount: number;
+  /** Keys of the stored results this project shows. */
+  resultKeys: string[];
+  /** Counts saves, so two tabs cannot silently overwrite each other. */
+  revision: number;
+  /** A sample or new project nobody has changed; it is dropped when another project opens. */
+  untouched: boolean;
+}
+
+export interface LibraryRecord {
+  setup: unknown;
+  /** Large pieces of the setup by id. */
+  parts: ReadonlyMap<string, unknown>;
+}
+
+export interface LibrarySave extends LibraryRecord {
+  entry: Omit<LibraryEntry, "revision">;
+  /** The revision this save is based on; 0 for a project the library does not have. */
+  baseRevision: number;
+  /** Every part the setup refers to. `parts` only has to hold the ones not stored yet. */
+  partIds: readonly string[];
+}
+
+export type LibrarySaveOutcome = { status: "saved"; revision: number } | { status: "conflict" };
+
+export interface ProjectLibrary {
+  /** Most recently opened first. */
+  list: () => Promise<LibraryEntry[]>;
+  load: (id: string) => Promise<(LibraryRecord & { entry: LibraryEntry }) | null>;
+  save: (save: LibrarySave) => Promise<LibrarySaveOutcome>;
+  /** Renames a project that is not open. */
+  rename: (id: string, name: string) => Promise<void>;
+  remove: (id: string) => Promise<void>;
+}
+
+type StoredSetup = { id: string; setup: unknown };
+type StoredPart = { key: string; projectId: string; partId: string; value: unknown };
+
+export function isProjectLibraryAvailable(): boolean {
+  return typeof indexedDB !== "undefined";
+}
+
+export function createProjectLibrary(): ProjectLibrary {
+  return {
+    async list() {
+      return withDatabase(async (db) => {
+        const transaction = db.transaction(ENTRY_STORE, "readonly");
+        const entries = await requestResult(transaction.objectStore(ENTRY_STORE).getAll() as IDBRequest<LibraryEntry[]>);
+        return entries.sort((left, right) => right.lastOpenedAt - left.lastOpenedAt);
+      });
+    },
+
+    async load(id) {
+      return withDatabase(async (db) => {
+        const transaction = db.transaction([ENTRY_STORE, SETUP_STORE, PART_STORE], "readonly");
+        const [entry, stored, parts] = await Promise.all([
+          requestResult(transaction.objectStore(ENTRY_STORE).get(id) as IDBRequest<LibraryEntry | undefined>),
+          requestResult(transaction.objectStore(SETUP_STORE).get(id) as IDBRequest<StoredSetup | undefined>),
+          requestResult(transaction.objectStore(PART_STORE).index("projectId").getAll(id) as IDBRequest<StoredPart[]>)
+        ]);
+        if (!entry || !stored) return null;
+        return { entry, setup: stored.setup, parts: new Map(parts.map((part) => [part.partId, part.value])) };
+      });
+    },
+
+    async save({ entry, setup, parts, partIds, baseRevision }) {
+      return withDatabase((db) => new Promise<LibrarySaveOutcome>((resolve, reject) => {
+        const transaction = db.transaction([ENTRY_STORE, SETUP_STORE, PART_STORE], "readwrite");
+        const entries = transaction.objectStore(ENTRY_STORE);
+        const partStore = transaction.objectStore(PART_STORE);
+        let outcome: LibrarySaveOutcome = { status: "conflict" };
+        const current = entries.get(entry.id) as IDBRequest<LibraryEntry | undefined>;
+        current.onsuccess = () => {
+          if ((current.result?.revision ?? 0) !== baseRevision) return;
+          const revision = baseRevision + 1;
+          entries.put({ ...entry, revision } satisfies LibraryEntry);
+          transaction.objectStore(SETUP_STORE).put({ id: entry.id, setup } satisfies StoredSetup);
+          for (const [partId, value] of parts) partStore.put({ key: partKey(entry.id, partId), projectId: entry.id, partId, value } satisfies StoredPart);
+          const needed = new Set(partIds.map((partId) => partKey(entry.id, partId)));
+          const stored = partStore.index("projectId").getAllKeys(entry.id);
+          stored.onsuccess = () => {
+            for (const key of stored.result) if (!needed.has(String(key))) partStore.delete(key);
+          };
+          outcome = { status: "saved", revision };
+        };
+        settleTransaction(transaction, () => resolve(outcome), reject);
+      }));
+    },
+
+    async rename(id, name) {
+      return withDatabase((db) => new Promise<void>((resolve, reject) => {
+        const transaction = db.transaction([ENTRY_STORE, SETUP_STORE], "readwrite");
+        const entries = transaction.objectStore(ENTRY_STORE);
+        const setups = transaction.objectStore(SETUP_STORE);
+        const entry = entries.get(id) as IDBRequest<LibraryEntry | undefined>;
+        entry.onsuccess = () => {
+          const stored = setups.get(id) as IDBRequest<StoredSetup | undefined>;
+          stored.onsuccess = () => {
+            if (!entry.result || !stored.result) return;
+            entries.put({ ...entry.result, name, untouched: false, revision: entry.result.revision + 1 } satisfies LibraryEntry);
+            const setup = stored.result.setup as { project?: object };
+            setups.put({ id, setup: { ...setup, project: { ...setup.project, name } } } satisfies StoredSetup);
+          };
+        };
+        settleTransaction(transaction, resolve, reject);
+      }));
+    },
+
+    async remove(id) {
+      return withDatabase((db) => new Promise<void>((resolve, reject) => {
+        const transaction = db.transaction([ENTRY_STORE, SETUP_STORE, PART_STORE], "readwrite");
+        transaction.objectStore(ENTRY_STORE).delete(id);
+        transaction.objectStore(SETUP_STORE).delete(id);
+        const partStore = transaction.objectStore(PART_STORE);
+        const parts = partStore.index("projectId").getAllKeys(id);
+        parts.onsuccess = () => {
+          for (const key of parts.result) partStore.delete(key);
+        };
+        settleTransaction(transaction, resolve, reject);
+      }));
+    }
+  };
+}
+
+function partKey(projectId: string, partId: string): string {
+  return `${projectId}\u0000${partId}`;
+}
+
+async function withDatabase<Result>(work: (db: IDBDatabase) => Promise<Result>): Promise<Result> {
+  const db = await openLibraryDatabase();
+  try {
+    return await work(db);
+  } finally {
+    db.close();
+  }
+}
+
+function openLibraryDatabase(): Promise<IDBDatabase> {
+  if (!isProjectLibraryAvailable()) return Promise.reject(new Error("This browser does not offer storage for projects."));
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open(DB_NAME, DB_VERSION);
+    request.onupgradeneeded = () => {
+      const db = request.result;
+      db.createObjectStore(ENTRY_STORE, { keyPath: "id" });
+      db.createObjectStore(SETUP_STORE, { keyPath: "id" });
+      db.createObjectStore(PART_STORE, { keyPath: "key" }).createIndex("projectId", "projectId", { unique: false });
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(storageError(request.error, "open"));
+    request.onblocked = () => reject(new Error("Project storage is blocked by another tab."));
+  });
+}
+
+function requestResult<Result>(request: IDBRequest<Result>): Promise<Result> {
+  return new Promise((resolve, reject) => {
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(storageError(request.error, "read"));
+  });
+}
+
+function settleTransaction(transaction: IDBTransaction, resolve: () => void, reject: (error: Error) => void): void {
+  transaction.oncomplete = () => resolve();
+  transaction.onerror = () => reject(storageError(transaction.error, "write"));
+  transaction.onabort = () => reject(storageError(transaction.error, "write"));
+}
+
+function storageError(error: DOMException | null, action: "open" | "read" | "write"): Error {
+  if (error?.name === "QuotaExceededError") return new Error("Browser storage is full.");
+  return new Error(`Project storage ${action} failed${error?.message ? `: ${error.message}` : "."}`);
+}

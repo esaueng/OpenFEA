@@ -9,12 +9,15 @@
  * existed.
  */
 
+import { packNumericArrays, unpackNumericArrays } from "./numericPacking";
+import { createProjectLibrary } from "./projectLibrary";
+
 const DB_NAME = "opencae-local-results";
 const DB_VERSION = 2;
 const STORE_NAME = "results";
 const VARIANT_STORE_NAME = "variants";
-/** Keep bookkeeping consistent with the in-memory run caches (RUN_BOOKKEEPING_LIMIT). */
-const MAX_STORED_RESULTS = 4;
+/** Runs kept although no saved project shows them (consistent with RUN_BOOKKEEPING_LIMIT). */
+const MAX_UNREFERENCED_RESULTS = 4;
 
 type StoredLocalRunResults = {
   runId: string;
@@ -35,10 +38,11 @@ export function isLocalResultsStoreAvailable(): boolean {
 }
 
 export async function saveLocalRunResults(runId: string, results: unknown): Promise<void> {
+  const packed = packNumericArrays(results);
   const db = await openResultsDb();
   try {
     await runTransaction(db, "readwrite", (store) => {
-      store.put({ runId, savedAt: Date.now(), results } satisfies StoredLocalRunResults);
+      store.put({ runId, savedAt: Date.now(), results: packed } satisfies StoredLocalRunResults);
     });
     await pruneOldEntries(db);
   } finally {
@@ -49,23 +53,19 @@ export async function saveLocalRunResults(runId: string, results: unknown): Prom
 export async function loadLocalRunResults<T>(runId: string): Promise<T | null> {
   const db = await openResultsDb();
   try {
-    const entry = await new Promise<StoredLocalRunResults | undefined>((resolve, reject) => {
-      const transaction = db.transaction(STORE_NAME, "readonly");
-      const request = transaction.objectStore(STORE_NAME).get(runId);
-      request.onsuccess = () => resolve(request.result as StoredLocalRunResults | undefined);
-      request.onerror = () => reject(requestError(request.error, "read"));
-    });
-    return (entry?.results as T | undefined) ?? null;
+    const entry = await storeResult(db, (store) => store.get(runId) as IDBRequest<StoredLocalRunResults | undefined>);
+    return entry ? unpackNumericArrays(entry.results) as T : null;
   } finally {
     db.close();
   }
 }
 
 export async function saveLocalRunVariantResult(runId: string, variantId: string, result: unknown): Promise<void> {
+  const packed = packNumericArrays(result);
   const db = await openResultsDb();
   try {
     await runStoreTransaction(db, VARIANT_STORE_NAME, "readwrite", (store) => {
-      store.put({ key: `${runId}\u0000${variantId}`, runId, variantId, savedAt: Date.now(), result } satisfies StoredLocalRunVariant);
+      store.put({ key: `${runId}\u0000${variantId}`, runId, variantId, savedAt: Date.now(), result: packed } satisfies StoredLocalRunVariant);
     });
   } finally {
     db.close();
@@ -81,7 +81,7 @@ export async function loadLocalRunVariantResult<T>(runId: string, variantId: str
       request.onsuccess = () => resolve(request.result as StoredLocalRunVariant | undefined);
       request.onerror = () => reject(requestError(request.error, "read"));
     });
-    return (entry?.result as T | undefined) ?? null;
+    return entry ? unpackNumericArrays(entry.result) as T : null;
   } finally {
     db.close();
   }
@@ -101,28 +101,65 @@ export async function deleteLocalRunVariantResults(runId: string): Promise<void>
   }
 }
 
+/** Removes stored runs and their load cases, once no saved project shows them. */
+export async function deleteLocalRunResults(runIds: readonly string[]): Promise<void> {
+  if (!runIds.length) return;
+  const db = await openResultsDb();
+  try {
+    await deleteRuns(db, new Set(runIds));
+  } finally {
+    db.close();
+  }
+}
+
+/**
+ * Old runs go once no project in the library shows them. When the library
+ * cannot be read nothing is removed: a full disk is a visible error, a deleted
+ * result is not.
+ */
 async function pruneOldEntries(db: IDBDatabase): Promise<void> {
-  const entries = await new Promise<StoredLocalRunResults[]>((resolve, reject) => {
-    const transaction = db.transaction(STORE_NAME, "readonly");
-    const request = transaction.objectStore(STORE_NAME).getAll();
-    request.onsuccess = () => resolve((request.result ?? []) as StoredLocalRunResults[]);
+  const runIds = await storeResult(db, (store) => store.getAllKeys());
+  if (runIds.length <= MAX_UNREFERENCED_RESULTS) return;
+  let referenced: Set<string>;
+  try {
+    referenced = new Set((await createProjectLibrary().list()).flatMap((entry) => entry.resultKeys));
+  } catch {
+    return;
+  }
+  const unreferenced = runIds.map(String).filter((runId) => !referenced.has(runId));
+  if (unreferenced.length <= MAX_UNREFERENCED_RESULTS) return;
+  const ages: Array<{ runId: string; savedAt: number }> = [];
+  // One at a time: each stored run can hold hundreds of megabytes of fields.
+  for (const runId of unreferenced) {
+    const entry = await storeResult(db, (store) => store.get(runId) as IDBRequest<StoredLocalRunResults | undefined>);
+    if (entry) ages.push({ runId, savedAt: entry.savedAt });
+  }
+  const stale = ages.sort((left, right) => right.savedAt - left.savedAt).slice(MAX_UNREFERENCED_RESULTS);
+  if (stale.length) await deleteRuns(db, new Set(stale.map((entry) => entry.runId)));
+}
+
+function storeResult<Result>(db: IDBDatabase, read: (store: IDBObjectStore) => IDBRequest<Result>): Promise<Result> {
+  return new Promise((resolve, reject) => {
+    const request = read(db.transaction(STORE_NAME, "readonly").objectStore(STORE_NAME));
+    request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(requestError(request.error, "read"));
   });
-  if (entries.length <= MAX_STORED_RESULTS) return;
-  const stale = entries
-    .sort((left, right) => right.savedAt - left.savedAt)
-    .slice(MAX_STORED_RESULTS)
-    .map((entry) => entry.runId);
-  await runTransaction(db, "readwrite", (store) => {
-    for (const runId of stale) store.delete(runId);
-  });
-  await runStoreTransaction(db, VARIANT_STORE_NAME, "readwrite", (store) => {
-    const request = store.getAll();
-    request.onsuccess = () => {
-      for (const entry of (request.result ?? []) as StoredLocalRunVariant[]) {
-        if (stale.includes(entry.runId)) store.delete(entry.key);
-      }
-    };
+}
+
+function deleteRuns(db: IDBDatabase, runIds: ReadonlySet<string>): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const transaction = db.transaction([STORE_NAME, VARIANT_STORE_NAME], "readwrite");
+    transaction.oncomplete = () => resolve();
+    transaction.onerror = () => reject(requestError(transaction.error, "write"));
+    transaction.onabort = () => reject(requestError(transaction.error, "write"));
+    const variants = transaction.objectStore(VARIANT_STORE_NAME);
+    for (const runId of runIds) {
+      transaction.objectStore(STORE_NAME).delete(runId);
+      const keys = variants.index("runId").getAllKeys(IDBKeyRange.only(runId));
+      keys.onsuccess = () => {
+        for (const key of keys.result) variants.delete(key);
+      };
+    }
   });
 }
 
