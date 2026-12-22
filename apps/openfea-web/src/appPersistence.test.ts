@@ -404,6 +404,18 @@ describe("app persistence", () => {
     ]) {
       expect(parseResultBundle({ summary, fields, surfaceMesh: { ...surfaceMesh, ...invalid } })?.surfaceMesh).toBeUndefined();
     }
+    const { nodeMap: _map, ...unmapped } = surfaceMesh;
+    expect(parseResultBundle({ summary, fields, surfaceMesh: { ...unmapped, volumeNodeCount: 2 } })?.surfaceMesh).toBeUndefined();
+  });
+
+  test("retains a surface that repeats volume nodes on a material interface", async () => {
+    const { parseResultBundle } = await import("./appPersistence");
+    // Two triangles of different materials share edge 1-2 but not its surface nodes.
+    const surfaceMesh = {
+      id: "surface-1", nodes: [[0, 0, 0], [1, 0, 0], [0, 1, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]],
+      triangles: [[0, 1, 2], [3, 4, 5]], nodeMap: [0, 1, 2, 1, 3, 2], volumeNodeCount: 4
+    };
+    expect(parseResultBundle({ summary, fields, surfaceMesh })?.surfaceMesh).toEqual(expect.objectContaining(surfaceMesh));
   });
 
   test("builds a reloadable snapshot with project, model, results, and UI state", () => {

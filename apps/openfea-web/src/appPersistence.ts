@@ -585,7 +585,10 @@ function parseSolverSurfaceMesh(value: unknown): LocalResultBundle["surfaceMesh"
   if (nodes.length !== value.nodes.length || triangles.length !== value.triangles.length) return undefined;
   if (triangles.some((triangle) => triangle.some((node) => node >= nodes.length))) return undefined;
   const volumeNodeCount = value.volumeNodeCount;
-  if (volumeNodeCount !== undefined && (!Number.isSafeInteger(volumeNodeCount) || (volumeNodeCount as number) < nodes.length)) return undefined;
+  if (volumeNodeCount !== undefined && !Number.isSafeInteger(volumeNodeCount)) return undefined;
+  // Without a map every surface node is its own volume node. A map may repeat
+  // a volume node on a material interface, so only its entries are bounded.
+  if (typeof volumeNodeCount === "number" && !Array.isArray(value.nodeMap) && volumeNodeCount < nodes.length) return undefined;
   // nodeMap maps surface-node ordinals to volume-node ids. Interior nodes
   // make those ids larger than nodes.length; they are not surface indices.
   if (Array.isArray(value.nodeMap) && (

@@ -5,6 +5,7 @@ import {
   assertProductionSurfaceFieldInvariant,
   createCoreResultField,
   solverSurfaceMeshFromModel,
+  solverSurfaceWithOwners,
   validateProductionSurfaceFieldInvariant,
   validateCoreResult,
   type CoreSolveResult
@@ -52,6 +53,34 @@ describe("Core result structures", () => {
     expect(surfaceMesh.triangles).toHaveLength(4);
     expect(surfaceMesh.nodes).toHaveLength(4);
     expect([...surfaceMesh.nodeMap].sort()).toEqual([0, 1, 2, 3]);
+  });
+
+  test("gives each material its own surface nodes along an interface", () => {
+    const model = createSingleTetModel();
+    // A second tetrahedron on face (1, 2, 3).
+    model.nodes = { coordinates: [...model.nodes.coordinates, 1, 1, 1] };
+    const second = { ...model.elementBlocks[0]!, name: "second", connectivity: [1, 2, 3, 4] };
+    const sameMaterial = { ...model, elementBlocks: [...model.elementBlocks, second] };
+    const twoMaterials = {
+      ...model,
+      materials: [...model.materials, { ...model.materials[0]!, name: "other" }],
+      elementBlocks: [...model.elementBlocks, { ...second, material: "other" }]
+    };
+    const joined = solverSurfaceWithOwners(sameMaterial);
+    expect(joined.surfaceMesh.triangles).toHaveLength(6);
+    expect([...joined.surfaceMesh.nodeMap].sort()).toEqual([0, 1, 2, 3, 4]);
+
+    const { surfaceMesh, nodeBlocks } = solverSurfaceWithOwners(twoMaterials);
+    expect(surfaceMesh.triangles.map((triangle) => triangle.map((node) => surfaceMesh.nodeMap[node])))
+      .toEqual(joined.surfaceMesh.triangles.map((triangle) => triangle.map((node) => joined.surfaceMesh.nodeMap[node])));
+    expect([...surfaceMesh.nodeMap].sort()).toEqual([0, 1, 1, 2, 2, 3, 3, 4]);
+    for (const triangle of surfaceMesh.triangles) {
+      const block = triangle.some((node) => surfaceMesh.nodeMap[node] === 4) ? 1 : 0;
+      expect(triangle.map((node) => nodeBlocks[node])).toEqual([block, block, block]);
+    }
+    surfaceMesh.nodeMap.forEach((volumeNode, node) => {
+      expect(surfaceMesh.nodes[node]).toEqual(twoMaterials.nodes.coordinates.slice(volumeNode * 3, volumeNode * 3 + 3));
+    });
   });
 
   test("assembles and validates element-scale fields without spread-argument stack overflow", () => {

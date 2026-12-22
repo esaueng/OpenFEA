@@ -12,7 +12,7 @@ import {
   type OpenFEAModelJson,
   type VolumeMeshToModelInput
 } from "@openfea/core";
-import { solveDynamicLinearTetMDOF, SPARSE_ALGEBRA_POLICY } from "@openfea/solver-cpu";
+import { computeVonMisesStress, solveDynamicLinearTetMDOF, SPARSE_ALGEBRA_POLICY } from "@openfea/solver-cpu";
 import { boundedSolverSettings, CLOUD_SOLVER_LIMITS, solveStudyModelWithCorePipeline } from "./index";
 
 /**
@@ -223,6 +223,51 @@ function responseWithPhysicalDynamicReactions(fixture: GoldenFixture, model: Ope
 }
 
 /**
+ * Runner 0.1.6 averaged the elements' von Mises values at each node. The
+ * surface now shows the von Mises stress of the averaged tensor, which is what
+ * the tensor, principal and safety fields beside it use. Von Mises stress is a
+ * convex norm of the tensor, so the new value never exceeds the recorded one
+ * and the safety factor never falls below it. Hold the new values to that
+ * bound and take them as the expectation; everything else recorded, including
+ * the element stresses they average, stays under the historical comparison.
+ */
+function responseWithStressOfAveragedTensor(
+  expected: GoldenFixture["response"],
+  actual: GoldenFixture["response"],
+  violations: string[]
+): GoldenFixture["response"] {
+  const response = structuredClone(expected);
+  const adopt = (record: Record<string, unknown>, current: Record<string, unknown>, key: string, bound: 1 | -1, scale: number) => {
+    const [recorded, value] = [record[key] as number, current[key] as number];
+    if (!(bound * (value - recorded) <= RELATIVE_TOLERANCE * scale)) {
+      violations.push(`${String(record.id ?? record.bin)}.${key}: ${value} is on the wrong side of the recorded ${recorded}`);
+    }
+    record[key] = value;
+  };
+  for (const entry of response.fields) {
+    const field = entry as Record<string, unknown> & { id: string; values: number[] };
+    const bound = field.id.endsWith("stress-surface") ? 1 : field.id.endsWith("safety-factor-surface") ? -1 : undefined;
+    const current = actual.fields.find((candidate) => (candidate as { id?: unknown }).id === field.id) as typeof field | undefined;
+    if (!bound || !current) continue;
+    const scale = Math.max(...field.values);
+    field.values.forEach((_, node) => adopt(field.values as never, current.values as never, String(node), bound, scale));
+    for (const extent of ["min", "max"]) adopt(field, current, extent, bound, scale);
+  }
+  response.diagnostics.forEach((entry, index) => {
+    const diagnostic = entry as Record<string, unknown> | null;
+    const current = actual.diagnostics[index] as Record<string, unknown> | undefined;
+    if (!diagnostic || !current || typeof diagnostic.plotStressMaxMpa !== "number") return;
+    const scale = diagnostic.plotStressMaxMpa;
+    for (const extent of ["plotStressMinMpa", "plotStressMaxMpa"]) adopt(diagnostic, current, extent, 1, scale);
+    const currentBins = current.stressByBeamAxisBin as Record<string, unknown>[];
+    (diagnostic.stressByBeamAxisBin as Record<string, unknown>[]).forEach((bin, position) => {
+      for (const measure of ["meanStressMpa", "maxStressMpa"]) adopt(bin, currentBins[position]!, measure, 1, scale);
+    });
+  });
+  return response;
+}
+
+/**
  * The runner's prepareSolveInput seeded diagnostics/artifacts from the
  * geometry step before the pipeline ran. Reconstruct that seed from the
  * recorded response: everything before the first pipeline phase diagnostic is
@@ -274,6 +319,7 @@ function additiveKeysAfterRecordedRunner(path: string): string[] {
   // CG true-residual diagnostics (the recomputed ‖b − Ax‖/‖b‖, the recursive
   // residual CG stopped on, restart count and a partial-convergence warning)
   // are additive too; `converged` and the recorded values are still compared.
+  // The stress error estimate is a new measure of the recorded stress.
   if (/^response\.diagnostics\[\d+\]$/u.test(path)) {
     return [
       "estimatedMatrixBytes",
@@ -283,7 +329,8 @@ function additiveKeysAfterRecordedRunner(path: string): string[] {
       "trueRelativeResidual",
       "recursiveRelativeResidual",
       "trueResidualRestarts",
-      "partialConvergenceWarning"
+      "partialConvergenceWarning",
+      "stressErrorEstimate"
     ];
   }
   // Where the reported peaks sit on the solver surface mesh (on-model callout);
@@ -523,10 +570,16 @@ describe("golden parity: local browser pipeline vs historical fixtures", () => {
       // new tensor-derived fields independently below.
       fields: wireResult.fields.filter((field) => !isPrincipalMeasureField(field)).map(legacyResultField)
     };
-    compareStructures(legacyWireResult, responseWithPhysicalDynamicReactions(fixture, model), "response", stats, mismatches);
+    const expectedResponse = responseWithStressOfAveragedTensor(responseWithPhysicalDynamicReactions(fixture, model), legacyWireResult, mismatches);
+    compareStructures(legacyWireResult, expectedResponse, "response", stats, mismatches);
     const tensorFields = outcome.result.fields.filter((field) => field.type === "stress" && field.location === "node" && field.component === "von_mises");
     expect(tensorFields.every((field) => field.tensorValues?.length === field.values.length * 6)).toBe(true);
     expect(tensorFields.every((field) => field.tensorValues?.every(Number.isFinite))).toBe(true);
+    for (const field of tensorFields) {
+      const worst = field.values.reduce((largest, value, node) =>
+        Math.max(largest, Math.abs(value - computeVonMisesStress(Float64Array.from(field.tensorValues!.slice(node * 6, node * 6 + 6))))), 0);
+      expect(worst).toBeLessThanOrEqual(RELATIVE_TOLERANCE * field.max);
+    }
     // eslint-disable-next-line no-console
     console.log(
       `golden parity ${name}: ${stats.comparisons.toLocaleString()} numeric comparisons, ` +

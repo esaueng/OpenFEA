@@ -163,7 +163,7 @@ function validateSurfaceTopology(
   }
   const surfaceNodeByVolumeNode = new Map<number, number>();
   surfaceMesh.nodeMap.forEach((volumeNode, surfaceNode) => {
-    if (!Number.isInteger(volumeNode) || volumeNode < 0 || volumeNode >= nodeCount || surfaceNodeByVolumeNode.has(volumeNode)) {
+    if (!Number.isInteger(volumeNode) || volumeNode < 0 || volumeNode >= nodeCount) {
       throw new Error("The result surface contains an invalid canonical volume-node map.");
     }
     const point = surfaceMesh.nodes[surfaceNode];
@@ -174,7 +174,8 @@ function validateSurfaceTopology(
         throw new Error("The active result surface does not match the canonical volume mesh; rerun the analysis before exporting.");
       }
     }
-    surfaceNodeByVolumeNode.set(volumeNode, surfaceNode);
+    // A node on a material interface has one surface node per material; the volume grid holds one value.
+    if (!surfaceNodeByVolumeNode.has(volumeNode)) surfaceNodeByVolumeNode.set(volumeNode, surfaceNode);
   });
   for (const triangle of surfaceMesh.triangles) {
     if (triangle.some((node) => !Number.isInteger(node) || node < 0 || node >= surfaceMesh.nodes.length)) {
@@ -436,7 +437,10 @@ function exportMetadata(context: ExportContext): Array<[string, string]> {
       : []),
     ["node_count", String(context.nodeCount)],
     ["element_count", String(context.cells.length)],
-    ["surface_triangle_count", String(input.surfaceMesh.triangles.length)]
+    ["surface_triangle_count", String(input.surfaceMesh.triangles.length)],
+    ...(context.surfaceNodeByVolumeNode.size < input.surfaceMesh.nodes.length
+      ? [["material_interface_nodes", "one material's surface value per node"] as [string, string]]
+      : [])
   ];
 }
 

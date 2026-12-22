@@ -1,4 +1,4 @@
-import { extractBoundarySurfaceFacets } from "./mesh";
+import { elementNodeCount, extractBoundarySurfaceFacets } from "./mesh";
 import { finiteExtrema } from "./numeric";
 import type {
   ElementBlockJson,
@@ -13,6 +13,7 @@ export type SolverSurfaceMesh = {
   triangles: [number, number, number][];
   coordinateSpace: "solver" | "display_model";
   source: "opencae_core_volume_mesh";
+  /** Volume node of each surface node. A node on a material interface appears once per material. */
   nodeMap: number[];
   volumeNodeCount?: number;
 };
@@ -239,16 +240,37 @@ export function solverSurfaceMeshFromModel(
   model: OpenFEAModelJson | NormalizedOpenFEAModel,
   id = "solver-surface"
 ): SolverSurfaceMesh {
+  return solverSurfaceWithOwners(model, id).surfaceMesh;
+}
+
+/**
+ * The solver surface mesh, with an element block of the material that each
+ * surface node belongs to. Stress jumps between materials, so facets of
+ * different materials do not share surface nodes.
+ */
+export function solverSurfaceWithOwners(
+  model: OpenFEAModelJson | NormalizedOpenFEAModel,
+  id = "solver-surface"
+): { surfaceMesh: SolverSurfaceMesh; nodeBlocks: number[] } {
   const coordinates = model.nodes.coordinates;
   const volumeNodeCount = Math.floor(coordinates.length / 3);
   const facets = collectSurfaceFacets(model);
-  const surfaceNodeByVolumeNode = new Map<number, number>();
+  const blockOf = elementBlockLookup(model);
+  const surfaceNodesByMaterial = new Map<string | undefined, Map<number, number>>();
   const nodes: [number, number, number][] = [];
   const nodeMap: number[] = [];
+  const nodeBlocks: number[] = [];
   const triangles: [number, number, number][] = [];
 
   for (const facet of facets) {
     if (facet.nodes.length < 3) continue;
+    const block = blockOf(facet.element);
+    const material = model.elementBlocks[block]?.material;
+    let surfaceNodeByVolumeNode = surfaceNodesByMaterial.get(material);
+    if (!surfaceNodeByVolumeNode) {
+      surfaceNodeByVolumeNode = new Map();
+      surfaceNodesByMaterial.set(material, surfaceNodeByVolumeNode);
+    }
     for (const facetTriangle of facetTriangles(facet.nodes)) {
       const triangle = facetTriangle.map((volumeNode) => {
         const existing = surfaceNodeByVolumeNode.get(volumeNode);
@@ -256,6 +278,7 @@ export function solverSurfaceMeshFromModel(
         const surfaceNode = nodes.length;
         surfaceNodeByVolumeNode.set(volumeNode, surfaceNode);
         nodeMap.push(volumeNode);
+        nodeBlocks.push(block);
         nodes.push(surfaceNodeCoordinates(coordinates, volumeNode, volumeNodeCount));
         return surfaceNode;
       });
@@ -273,7 +296,18 @@ export function solverSurfaceMeshFromModel(
     volumeNodeCount
   };
   assertValidSurfaceMesh(surfaceMesh);
-  return surfaceMesh;
+  return { surfaceMesh, nodeBlocks };
+}
+
+/** Index of the block that holds an element, counting elements through all blocks. */
+function elementBlockLookup(model: OpenFEAModelJson | NormalizedOpenFEAModel): (element: number) => number {
+  const ends: number[] = [];
+  let end = 0;
+  for (const block of model.elementBlocks) {
+    end += Math.floor(block.connectivity.length / elementNodeCount(block.type));
+    ends.push(end);
+  }
+  return (element) => Math.max(0, ends.findIndex((blockEnd) => element < blockEnd));
 }
 
 function facetTriangles(nodes: ArrayLike<number>): [number, number, number][] {

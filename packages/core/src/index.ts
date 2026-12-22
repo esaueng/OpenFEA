@@ -173,6 +173,7 @@ export {
   assertProductionSurfaceFieldInvariant,
   createCoreResultField,
   solverSurfaceMeshFromModel,
+  solverSurfaceWithOwners,
   validateProductionSurfaceFieldInvariant,
   validateCoreResult
 } from "./results";

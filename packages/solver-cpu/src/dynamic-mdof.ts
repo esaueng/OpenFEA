@@ -1,12 +1,12 @@
 import { type NormalizedOpenFEAModel } from "@openfea/core";
+import { recoverElementResults } from "./recovery";
 import { dynamicCoreResultFromSolve } from "./results";
 import { boundedStructuralMaxDofs, structuralDofCount, structuralDofLimitError } from "./limits";
 import {
   assembleNodalForcesWithDiagnostics,
   elementNodeCountForBlock,
   getNormalizedModel,
-  maxAbs,
-  recoverElementResults
+  maxAbs
 } from "./solver";
 import {
   addSparseEntry,
@@ -290,8 +290,9 @@ function solveDynamicPreparedSystem(
       strain: frames.at(-1)?.strain.values ?? new Float64Array(model.counts.elements * 6),
       stress: frames.at(-1)?.stress.values ?? new Float64Array(model.counts.elements * 6),
       vonMises: frames.at(-1)?.vonMises.values ?? new Float64Array(model.counts.elements),
-      nodalVonMises: frames.at(-1)?.nodalVonMises?.values,
-      nodalStress: frames.at(-1)?.nodalStress?.values,
+      nodalVonMises: frames.at(-1)?.nodalVonMises.values ?? new Float64Array(model.counts.nodes),
+      nodalStress: frames.at(-1)?.nodalStress.values ?? new Float64Array(model.counts.nodes * 6),
+      ...(frames.at(-1)?.interfaceNodalStress ? { interfaceNodalStress: frames.at(-1)!.interfaceNodalStress } : {}),
       vonMisesPeak: frames.at(-1)?.vonMisesPeak?.values,
       provenance: {
         kind: "opencae_core_fea",
@@ -610,6 +611,7 @@ function createFrame(
       vonMises: field(recovery.vonMises, frameIndex, timeSeconds),
       nodalVonMises: field(recovery.nodalVonMises, frameIndex, timeSeconds),
       nodalStress: field(recovery.nodalStress, frameIndex, timeSeconds),
+      ...(recovery.interfaceNodalStress ? { interfaceNodalStress: recovery.interfaceNodalStress } : {}),
       vonMisesPeak: field(recovery.vonMisesPeak, frameIndex, timeSeconds),
       safety_factor: field(safetyFactor, frameIndex, timeSeconds),
       reactionForce: equilibrium.reactionForce

@@ -27,9 +27,7 @@ export const TET10_GAUSS_WEIGHT = 1 / 24;
 const CENTROID: readonly [number, number, number, number] = [0.25, 0.25, 0.25, 0.25];
 
 // Barycentric coordinates of each of the 10 nodes (4 vertices, then the 6 edge
-// midpoints in TET10_EDGE_VERTICES order). Strain varies linearly inside a Tet10,
-// so evaluating at the nodes recovers outer-fiber stress that centroid-only
-// sampling systematically underestimates.
+// midpoints in TET10_EDGE_VERTICES order).
 export const TET10_NODE_BARYCENTRIC: ReadonlyArray<readonly [number, number, number, number]> = [
   [1, 0, 0, 0],
   [0, 1, 0, 0],
@@ -42,6 +40,15 @@ export const TET10_NODE_BARYCENTRIC: ReadonlyArray<readonly [number, number, num
   [0, 0.5, 0, 0.5],
   [0, 0, 0.5, 0.5]
 ];
+
+/**
+ * Weight of each Gauss point's value at each node, for the linear field through
+ * the four Gauss points. Strain is linear inside a straight-sided Tet10, so
+ * this returns the outer-fibre values that centroid sampling clips.
+ */
+export const TET10_NODE_FROM_GAUSS: ReadonlyArray<ReadonlyArray<number>> = TET10_NODE_BARYCENTRIC.map(
+  (barycentric) => barycentric.map((coordinate) => (coordinate - GAUSS_B) / (GAUSS_A - GAUSS_B))
+);
 
 // Barycentric gradients with respect to reference coordinates (ξ, η, ζ); L0 = 1 - ξ - η - ζ.
 const BARYCENTRIC_GRADIENTS: ReadonlyArray<readonly [number, number, number]> = [
@@ -231,26 +238,20 @@ export function computeTet10Volume(coordinates: Float64Array): Tet10VolumeResult
   return { ok: true, volume };
 }
 
-// Strains at all 10 node locations (10 x 6 values, node-major). Used for nodal
-// stress recovery; falls back element-by-element to the caller on degenerate Jacobians.
-export function recoverTet10NodalStrains(
+/** Strain and volume carried by each Gauss point of `TET10_GAUSS_POINTS`. */
+export function recoverTet10GaussStrains(
   coordinates: Float64Array,
   elementDisplacement: Float64Array
-): { ok: true; strains: Float64Array } | { ok: false; error: CpuSolverError } {
-  const strains = new Float64Array(TET10_NODE_COUNT * 6);
-  for (let node = 0; node < TET10_NODE_COUNT; node += 1) {
-    const local = computeTet10PhysicalGradients(coordinates, TET10_NODE_BARYCENTRIC[node]);
+): { ok: true; strains: Float64Array[]; volumes: number[] } | { ok: false; error: CpuSolverError } {
+  const strains: Float64Array[] = [];
+  const volumes: number[] = [];
+  for (const point of TET10_GAUSS_POINTS) {
+    const local = computeTet10PhysicalGradients(coordinates, point);
     if (!local.ok) return local;
-    const b = computeTet10BMatrix(local.gradients);
-    for (let row = 0; row < 6; row += 1) {
-      let value = 0;
-      for (let col = 0; col < TET10_DOFS; col += 1) {
-        value += b[row * TET10_DOFS + col] * elementDisplacement[col];
-      }
-      strains[node * 6 + row] = value;
-    }
+    strains.push(strainFromGradients(local.gradients, elementDisplacement));
+    volumes.push(TET10_GAUSS_WEIGHT * local.detJ);
   }
-  return { ok: true, strains };
+  return { ok: true, strains, volumes };
 }
 
 export function recoverTet10CentroidStrain(
@@ -259,14 +260,18 @@ export function recoverTet10CentroidStrain(
 ): Tet10StrainResult {
   const local = computeTet10PhysicalGradients(coordinates, CENTROID);
   if (!local.ok) return local;
-  const b = computeTet10BMatrix(local.gradients);
+  return { ok: true, strain: strainFromGradients(local.gradients, elementDisplacement) };
+}
+
+function strainFromGradients(gradients: Float64Array, elementDisplacement: Float64Array): Float64Array {
+  const b = computeTet10BMatrix(gradients);
   const strain = new Float64Array(6);
   for (let row = 0; row < 6; row += 1) {
     for (let col = 0; col < TET10_DOFS; col += 1) {
       strain[row] += b[row * TET10_DOFS + col] * elementDisplacement[col];
     }
   }
-  return { ok: true, strain };
+  return strain;
 }
 
 function det3(m: Float64Array): number {

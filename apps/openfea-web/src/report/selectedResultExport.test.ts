@@ -185,6 +185,18 @@ describe("selected-state raw result export", () => {
     expect(numericDataArray(vtu, "stress-element.tensor")).toEqual(elementStress.tensorValues);
   });
 
+  test("writes one value at a node that the surface repeats on a material interface", () => {
+    const split: SolverSurfaceMesh = { ...surfaceMesh, nodes: [...surfaceMesh.nodes, [10, 0, 0]], triangles: [...surfaceMesh.triangles, [4, 2, 3]], nodeMap: [0, 1, 2, 3, 1] };
+    const field: ResultField = { ...displacement, values: [0, 1, 2, 3, 9], vectors: undefined, max: 9 };
+    const exported = (surface: SolverSurfaceMesh, fields: ResultField[]) => {
+      const vtu = text(buildSelectedResultExport(input({ surfaceMesh: surface, fields }), "vtu"));
+      const metadata = JSON.parse(new TextDecoder().decode(Uint8Array.from(numericDataArray(vtu, "OpenFEA.Metadata.UTF8")))) as Record<string, unknown>;
+      return { values: numericDataArray(vtu, "displacement-surface"), note: metadata.material_interface_nodes };
+    };
+    expect(exported(split, [field])).toEqual({ values: [0, 1, 2, 3, Number.NaN], note: "one material's surface value per node" });
+    expect(exported(surfaceMesh, [displacement]).note).toBeUndefined();
+  });
+
   test("preserves VTK quadratic-tetra node order and cell type for Tet10 meshes", () => {
     const tet10Model = {
       ...model,

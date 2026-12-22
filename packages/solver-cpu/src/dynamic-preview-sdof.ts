@@ -32,6 +32,7 @@ export function solvePreviewSdofTet4Cpu(
     return { ok: false, error: { code: "invalid-time-range", message: "Dynamic solve endTime must be greater than startTime." } };
   }
 
+  const { interfaceNodalStress } = staticSolve.result;
   const frames: DynamicTet4CpuFrame[] = [];
   let frameIndex = 0;
   for (const timeSeconds of outputTimes(startTime, endTime, outputInterval)) {
@@ -53,12 +54,9 @@ export function solvePreviewSdofTet4Cpu(
       strain: field(strain, frameIndex, timeSeconds),
       stress: field(stress, frameIndex, timeSeconds),
       vonMises: field(vonMises, frameIndex, timeSeconds),
-      nodalVonMises: staticSolve.result.nodalVonMises
-        ? field(scaleVector(staticSolve.result.nodalVonMises, Math.abs(scale)), frameIndex, timeSeconds)
-        : undefined,
-      nodalStress: staticSolve.result.nodalStress
-        ? field(scaleVector(staticSolve.result.nodalStress, scale), frameIndex, timeSeconds)
-        : undefined,
+      nodalVonMises: field(scaleVector(staticSolve.result.nodalVonMises, Math.abs(scale)), frameIndex, timeSeconds),
+      nodalStress: field(scaleVector(staticSolve.result.nodalStress, scale), frameIndex, timeSeconds),
+      ...(interfaceNodalStress ? { interfaceNodalStress: { ...interfaceNodalStress, stress: scaleVector(interfaceNodalStress.stress, scale) } } : {}),
       safety_factor: field(safety, frameIndex, timeSeconds),
       reactionForce: scaleVector(staticSolve.result.reactionForce, scale)
     });

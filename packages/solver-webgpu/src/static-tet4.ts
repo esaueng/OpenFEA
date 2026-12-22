@@ -120,6 +120,7 @@ export async function solveStaticTet4ModelWebGpu(
     vonMises: recovery.vonMises,
     nodalVonMises: recovery.nodalVonMises,
     nodalStress: recovery.nodalStress,
+    ...(recovery.interfaceNodalStress ? { interfaceNodalStress: recovery.interfaceNodalStress } : {}),
     vonMisesPeak: recovery.vonMisesPeak
   };
   const diagnostics: CpuSolverDiagnostics = {
