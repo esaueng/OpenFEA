@@ -13,6 +13,7 @@ import { createRunRecord, withRunRecord } from "../runHistory";
 import { createProjectStorage } from "./projectStorage";
 import { projectFileBlob } from "./projectActions";
 import { activeStudyOf, computedResults, fakeSolver, legacyAutosave, limitStorage, logOf, sampleProject, sessionFor, staticResults, withGeneratedMesh } from "./testSupport";
+import { resultSessionReducer } from "./resultSession";
 import { createWorkspace, type Workspace, type WorkspaceOptions } from "./workspace";
 
 const sample = await sampleProject();
@@ -1188,6 +1189,57 @@ describe("shortcuts", () => {
     expect(press("s", { ctrlKey: true }, input).defaultPrevented).toBe(true);
     await vi.waitFor(() => expect(saved).toHaveLength(1));
     input.remove();
+  });
+
+  test("single keys change how a result is shown, and only while it is on the part", async () => {
+    const { workspace, solver } = start();
+    await workspace.projects.loadSample();
+    await solve(workspace, solver);
+    const viewer = () => workspace.store.getState().viewer;
+    const range = () => workspace.select.colorScale(workspace.store.getState()).control!.range;
+    press("2");
+    expect(viewer().resultMode).toBe("displacement");
+    press("r");
+    expect(range()).toBe("result");
+    press("1");
+    expect(viewer().resultMode).toBe("stress");
+    press("R");
+    expect(range()).toBe("limit");
+    press("r");
+    expect(range()).toBe("result");
+    const bent = viewer().showDeformed;
+    press("b");
+    press("e");
+    expect(viewer()).toMatchObject({ showDeformed: !bent, showElementEdges: true });
+
+    const input = document.body.appendChild(document.createElement("input"));
+    press("e", {}, input);
+    input.remove();
+    workspace.toggleSingleKeyShortcuts();
+    press("e");
+    workspace.toggleSingleKeyShortcuts();
+    workspace.selection.goToStep("loads");
+    press("e");
+    expect(viewer().showElementEdges).toBe(true);
+    // B used to go back one section.
+    press("b");
+    expect(workspace.store.getState().navigation.activeStep).toBe("loads");
+  });
+
+  test("the comma and the full stop walk the load cases of a result", async () => {
+    const { workspace, solver } = start();
+    await workspace.projects.loadSample();
+    await solve(workspace, solver);
+    const variants = ["Down", "Side"].map((name) => ({ id: name, name, kind: "case" as const, summary: staticResults("run-local-1").summary, fields: staticResults("run-local-1").fields }));
+    workspace.store.update((state) => ({ ...state, results: resultSessionReducer(state.results, { type: "loaded", studyId: activeStudyOf(workspace).id, runId: "run-local-1", bundle: { ...staticResults("run-local-1"), variants, variantRefs: variants.map(({ id, name, kind }) => ({ id, name, kind })), activeVariantId: "Down" } as never }) }));
+    const active = () => workspace.select.resultData(workspace.store.getState())!.activeVariantId;
+    press(",");
+    expect(active()).toBe("Down");
+    press(".");
+    await vi.waitFor(() => expect(active()).toBe("Side"));
+    press(".");
+    press(",");
+    await vi.waitFor(() => expect(active()).toBe("Down"));
   });
 
   test("single keys do nothing behind a dialog, on the start screen, or when switched off", async () => {

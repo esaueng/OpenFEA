@@ -114,7 +114,7 @@ function ShortcutPopover() {
           <input type="checkbox" aria-label="Single-key shortcuts" checked={singleKeyShortcuts} onChange={toggleSingleKeyShortcuts} />
           <span>
             <strong>Single-key shortcuts</strong>
-            <small>Enable N, B, and H when you are not typing in a field.</small>
+            <small>Enable the keys without Ctrl or Cmd, such as N and H, when you are not typing in a field.</small>
           </span>
         </label>
       </div>

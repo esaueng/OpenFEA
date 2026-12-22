@@ -10,6 +10,8 @@ export interface ShortcutActions {
   redo: () => void;
   fitView: () => void;
   goToStep: (step: StepId) => void;
+  /** Changes how the result on the part is shown; false when the key does not. */
+  changeResultView: (key: string) => boolean;
   clearPicks: () => void;
 }
 
@@ -53,6 +55,10 @@ export function listenForShortcuts({ store }: WorkspaceRuntime, actions: Shortcu
       actions.fitView();
       return;
     }
+    if (actions.changeResultView(key)) {
+      event.preventDefault();
+      return;
+    }
     const study = studyOf(state);
     const step = study && stepForShortcut(key, state.navigation.activeStep, visibleSteps(study, state.viewer.modelBodies.length));
     if (!step) return;
@@ -63,11 +69,10 @@ export function listenForShortcuts({ store }: WorkspaceRuntime, actions: Shortcu
   return () => target.removeEventListener("keydown", handle);
 }
 
-/** N opens the section after this one in the outline and B the one before it. */
+/** N opens the section after this one in the outline. */
 export function stepForShortcut(key: string, activeStep: StepId, steps: readonly StepId[]): StepId | null {
-  const offset = { n: 1, b: -1 }[key.toLowerCase()];
   const index = steps.indexOf(activeStep);
-  return offset === undefined || index < 0 ? null : steps[index + offset] ?? null;
+  return key.toLowerCase() !== "n" || index < 0 ? null : steps[index + 1] ?? null;
 }
 
 const SINGLE_KEY_STORAGE_KEY = "opencae.shortcuts.singleKey";

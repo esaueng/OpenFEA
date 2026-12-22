@@ -415,7 +415,6 @@ describe("an edit that is still open in its form", () => {
   const waysOut: Array<[string, () => void, string]> = [
     ["Next", next, "Mesh"],
     ["the key for the next section", press("n"), "Mesh"],
-    ["the key for the section before", press("b"), "Supports"],
     ["another section in the outline", () => goTo("Mesh"), "Mesh"],
     ["its own section in the outline", () => goTo("Loads"), "Loads"],
     ["another entry in the outline", () => goTo("FS 1"), "FS 1"],
