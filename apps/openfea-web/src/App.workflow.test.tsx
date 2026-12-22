@@ -252,6 +252,18 @@ describe("setting up a study", () => {
     removeLoad();
     expect(screen.getByRole("button", { name: "Undo last change" }).title).toBe("Undo: Remove load");
   });
+
+  test("the size of the part limits the mesh in inches as it does in millimetres", async () => {
+    await openSample();
+    fireEvent.click(screen.getByRole("button", { name: "Project" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Imperial (in)" }));
+    goTo("Mesh");
+    const size = screen.getByRole("textbox", { name: "Element size" });
+    fireEvent.change(size, { target: { value: "20" } });
+    expect(screen.getByRole("alert").textContent).toBe("The largest element size on this part is 0.602 in.");
+    fireEvent.change(size, { target: { value: "0.2" } });
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
 });
 
 describe("the picked faces", () => {
