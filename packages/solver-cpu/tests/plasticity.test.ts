@@ -67,6 +67,21 @@ describe("a bar pulled past yield", () => {
     expect(diagnostics.reactionBalance!.relativeError).toBeLessThan(1e-6);
   });
 
+  test("gives way at the same stress on a support that moves", () => {
+    const model = pulled(500);
+    const moved: OpenFEAModelJson = {
+      ...model,
+      boundaryConditions: model.boundaryConditions.map((support) => support.name === "x" ? { name: "x", type: "prescribedDisplacement", nodeSet: "leftNodes", component: "x", value: 1 } : support)
+    };
+    const { result, diagnostics } = solved(moved);
+    const { loadFraction } = diagnostics.nonlinear;
+    expect(loadFraction).toBeLessThan(1);
+    // The support has moved by the share that the loads have reached, so it only carries the bar along.
+    for (const node of model.nodeSets.find(({ name }) => name === "leftNodes")!.nodes) expect(result.displacement[node * 3]).toBeCloseTo(loadFraction, 9);
+    result.vonMises.forEach((value) => expect(value / (500 * loadFraction)).toBeCloseTo(1, 6));
+    expect(diagnostics.reactionBalance!.relativeError).toBeLessThan(1e-6);
+  });
+
   test("refuses linear elements and curves that soften", () => {
     const linear = withHardening({ ...barModel({ size: [40, 10, 10], cells: [1, 1, 1], order: "Tet4" }) }, hardening);
     expect(solveStaticNonlinear(linear, { boundaryConditions: [], loads: [] })).toMatchObject({ ok: false, error: { code: "plasticity-needs-tet10" } });

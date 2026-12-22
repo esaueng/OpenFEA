@@ -65,6 +65,29 @@ describe("contact that can separate", () => {
     expect(diagnostics.nonlinear.contact!.pairs[0].maximumGap).toBeCloseTo(0, 4);
   });
 
+  test("leaves no friction behind where the parts come apart", () => {
+    const bar = barModel({ size: [40, 10, 10], cells: [4, 1, 1], poissonRatio: 0.3 });
+    const model = assembly([{ prefix: "a.", offset: [0, 0, 0], model: bar }, { prefix: "b.", offset: [40, 0, 0], model: bar }]);
+    const apart = (frictionCoefficient: number) => {
+      const result = solveStaticNonlinear({
+        ...model,
+        boundaryConditions: [
+          { name: "left", type: "fixed", nodeSet: "a.leftNodes", components: ["x", "y", "z"] },
+          { name: "right", type: "fixed", nodeSet: "b.rightNodes", components: ["x", "y", "z"] }
+        ],
+        loads: [{ name: "pull", type: "surfaceForce", surfaceSet: "b.left", totalForce: [1_000, 100, 0] }],
+        meshConnections: [{ type: "contact", source: "b.left", target: "a.right", separation: true, frictionCoefficient }]
+      }, { boundaryConditions: ["left", "right"], loads: ["pull"], loadSteps: 1 });
+      if (!result.ok) throw new Error(result.error.message);
+      return result.diagnostics;
+    };
+    const rough = apart(0.3);
+    const [pair] = rough.nonlinear.contact!.pairs;
+    expect(pair).toMatchObject({ areaInContact: 0, maximumPressure: 0 });
+    expect(Math.hypot(...pair.force)).toBeLessThan(1e-6);
+    expect(rough.maxDisplacement / apart(0).maxDisplacement).toBeCloseTo(1, 9);
+  });
+
   test("reports a part that nothing holds", () => {
     expect(solve(push(stack(), [1_000, 0, 0]))).toMatchObject({ ok: false, error: { code: "unconstrained" } });
   });

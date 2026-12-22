@@ -779,10 +779,12 @@ export function finishStaticSolve(
   diagnostics: Parameters<typeof finishSolve>[6],
   plasticStrain?: Float64Array
 ): StaticLinearTet4CpuSolveResult {
+  // A solve that stops early has moved the supports only as far as the loads.
+  const held = new Map(Array.from(prepared.constraints.keys(), (dof): [number, number] => [dof, displacement[dof]]));
   return finishSolve(
     prepared.model,
     loads,
-    prepared.constraints,
+    held,
     prepared.free,
     Float64Array.from(prepared.free, (dof) => displacement[dof]),
     (full) => csrMatVec(prepared.stiffness, full),

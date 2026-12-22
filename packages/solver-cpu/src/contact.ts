@@ -204,7 +204,8 @@ export class ContactForces {
         this.bound[point] = bound;
       }
     }
-    return { penetration, boundChange: size > 0 ? change / size : 0 };
+    // Where all contact is lost, the friction of the last pass still has to go.
+    return { penetration, boundChange: size > 0 ? change / size : change > 0 ? Infinity : 0 };
   }
 
   results(displacement: Float64Array): { pairs: ContactPairResult[]; nodalPressure: Float64Array } {
