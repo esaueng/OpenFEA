@@ -1,0 +1,100 @@
+import { describe, expect, test } from "vitest";
+import type { MeshConvergenceRung } from "@openfea/schema";
+import { analyzeConvergence, convergenceHeadline, describeConvergence, observedOrder, richardsonExtrapolation } from "./meshConvergenceAnalysis";
+
+const ELEMENTS = [360, 1242, 2880] as const;
+const SIZES = ELEMENTS.map((count) => count ** (-1 / 3)) as [number, number, number];
+
+function ladder(displacement: (h: number) => number, stress: (h: number) => number, patch: Partial<MeshConvergenceRung> = {}): { rungs: MeshConvergenceRung[] } {
+  return {
+    rungs: (["coarse", "medium", "fine"] as const).map((requestedPreset, index) => ({
+      requestedPreset,
+      status: "complete",
+      actualNodeCount: 1000 * (index + 1),
+      actualElementCount: ELEMENTS[index],
+      totalDofs: 3000 * (index + 1),
+      freeDofs: 2900 * (index + 1),
+      actualMeshSizeMm: 10,
+      elementType: "Tet10",
+      maxDisplacement: displacement(SIZES[index]!),
+      displacementUnits: "mm",
+      rawElementPeakVonMises: stress(SIZES[index]!),
+      stressUnits: "MPa",
+      ...patch
+    }))
+  };
+}
+
+describe("mesh convergence analysis", () => {
+  test("recovers the order and limit of f = L + C h^p for unequal refinement ratios", () => {
+    for (const order of [1, 2, 3.4]) {
+      const values = SIZES.map((h) => 7 - 40 * h ** order) as [number, number, number];
+      expect(observedOrder(values, SIZES)!).toBeCloseTo(order, 6);
+      expect(richardsonExtrapolation(values[1], values[2], SIZES[1] / SIZES[2], order)).toBeCloseTo(7, 9);
+    }
+  });
+
+  test("reports no order for values that rise and fall, and a negative one for growing changes", () => {
+    expect(observedOrder([1, 1.2, 1.1], SIZES)).toBeNull();
+    expect(observedOrder(SIZES.map((h) => 5 * h ** -0.4) as [number, number, number], SIZES)!).toBeCloseTo(-0.4, 6);
+  });
+
+  test("judges the distance from the mesh-independent value, not the last step", () => {
+    // First-order displacement: the last step is 3.9% but 11% remains, which a step-size rule would accept at 5%.
+    const slow = analyzeConvergence(ladder((h) => 1 - 1.5 * h, () => 10)).displacement;
+    expect(slow.lastChange!).toBeLessThan(0.05);
+    expect(slow.estimatedError!).toBeCloseTo(1.5 * SIZES[2], 6);
+    expect(slow.verdict).toBe("not_converged");
+    expect(describeConvergence(slow, "SI")).toContain("Refine further");
+
+    const good = analyzeConvergence(ladder((h) => 1 - 0.5 * h ** 2, (h) => 100 - 80 * h ** 1.5));
+    expect(good.displacement).toMatchObject({ label: "Max displacement", verdict: "converged" });
+    expect(good.displacement.extrapolated!).toBeCloseTo(1, 9);
+    expect(good.peak_stress.verdict).toBe("converged");
+    expect(convergenceHeadline(ladder((h) => 1 - 0.5 * h ** 2, (h) => 100 - 80 * h ** 1.5))).toBe("Displacement converged, peak stress converged");
+  });
+
+  test("limits the extrapolation to the element's own order", () => {
+    // A fitted order of 8 is luck; a linear element converges no faster than h^2 in displacement.
+    const linear = analyzeConvergence(ladder((h) => 1 - 1e5 * h ** 8, () => 10, { elementType: "Tet4" })).displacement;
+    expect(linear.observedOrder!).toBeCloseTo(8, 4);
+    expect(linear.estimatedError!).toBeGreaterThan(1e5 * SIZES[2] ** 8);
+  });
+
+  test("calls a stress that keeps climbing singular, and says where", () => {
+    const { displacement, peak_stress: stress } = analyzeConvergence(ladder((h) => 1 - 0.2 * h ** 2, (h) => 12 * h ** -0.45));
+    expect(displacement.verdict).toBe("converged");
+    expect(stress.verdict).toBe("singular_suspected");
+    expect(stress.extrapolated).toBeUndefined();
+    expect(describeConvergence(stress, "SI", "inside_corner")).toContain("sharp inside corner");
+    // A falling stress with no order is just unconverged.
+    expect(analyzeConvergence(ladder(() => 1, (h) => 12 * h ** 0.2)).peak_stress.verdict).toBe("not_converged");
+  });
+
+  test("accepts oscillating values only inside the tolerance band", () => {
+    const wobble = (amplitude: number) => (h: number) => 1 + (h === SIZES[1] ? amplitude : 0);
+    expect(analyzeConvergence(ladder(wobble(0.01), () => 10)).displacement.verdict).toBe("converged");
+    expect(analyzeConvergence(ladder(wobble(0.05), () => 10)).displacement.verdict).toBe("not_converged");
+  });
+
+  test("refuses to judge an incomplete ladder, a mixed element order or too little refinement", () => {
+    const good = ladder((h) => 1 - h ** 2, () => 10);
+    const skipped = { rungs: good.rungs.map((rung, index) => index === 2 ? { ...rung, status: "skipped" as const, skipReason: "too large" } : rung) };
+    expect(convergenceHeadline(skipped)).toBe("Inconclusive");
+    const mixed = { rungs: good.rungs.map((rung, index) => index === 2 ? { ...rung, elementType: "Tet4" as const } : rung) };
+    expect(analyzeConvergence(mixed).displacement.verdict).toBe("inconclusive");
+    const barely = { rungs: good.rungs.map((rung, index) => ({ ...rung, actualElementCount: 1000 + index * 50 })) };
+    expect(analyzeConvergence(barely).displacement.verdict).toBe("inconclusive");
+  });
+
+  test("reads a record from before peak displacement was tracked as a probe study", () => {
+    const old = ladder(() => 1, () => 10);
+    const rungs = old.rungs.map(({ maxDisplacement: _max, elementType: _type, ...rung }) => ({ ...rung, probeDisplacement: 0.4 }));
+    expect(analyzeConvergence({ rungs }).displacement).toMatchObject({ label: "Probe displacement", values: [0.4, 0.4, 0.4], verdict: "converged" });
+  });
+
+  test("prints values in the project's units", () => {
+    const { displacement } = analyzeConvergence(ladder((h) => 25.4 - 5 * h ** 2, () => 10));
+    expect(describeConvergence(displacement, "US")).toContain("1 in");
+  });
+});

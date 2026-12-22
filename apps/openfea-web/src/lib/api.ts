@@ -526,7 +526,7 @@ export async function generateMesh(studyId: string, preset: MeshQuality, current
 export async function runMeshConvergence(
   currentStudy: Study,
   caseId: string,
-  probe: ConvergenceProbe,
+  probe: ConvergenceProbe | undefined,
   displayModel: DisplayModel,
   options: RunMeshConvergenceOptions = {}
 ): Promise<MeshConvergenceRecord> {
@@ -534,7 +534,7 @@ export async function runMeshConvergence(
   return runStaticMeshConvergence({
     study: currentStudy,
     caseId,
-    probe,
+    ...(probe ? { probe } : {}),
     ...(options.signal ? { signal: options.signal } : {}),
     onProgress: (preset, phase) => options.onProgress?.(`${capitalizeWord(preset)} convergence rung: ${phase}.`),
     prepareMesh: async (preset, isolatedStudy) => {

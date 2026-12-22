@@ -35,6 +35,7 @@ import {
 import { resetDisplayModelOrientation, type RotationAxis } from "./modelOrientation";
 import { buildLocalProjectFile, portableResultBundle, suggestedProjectFilename, type LocalResultBundle, type SolverSurfaceMesh } from "./projectFile";
 import type { ConvergenceProbe } from "./meshConvergence";
+import { convergenceHeadline } from "./meshConvergenceAnalysis";
 import { prepareBlobSaveToDisk, type SaveFilePickerHandle } from "./lib/fileSave";
 import { reportCapturesAreCurrent, captureResultViews, createCaptureQueue, type CaptureQueue, type ResultViewCaptures } from "./report/captureResultViews";
 import { isPreviewOnlyGeometry } from "./geometryFormats";
@@ -2097,7 +2098,7 @@ export function WorkspaceApp({ initialAction = null, restoredWorkspace: provided
     convergenceAbortRef.current?.abort();
   }
 
-  async function handleRunMeshConvergence(caseId: string, probe: ConvergenceProbe) {
+  async function handleRunMeshConvergence(caseId: string, probe?: ConvergenceProbe) {
     const sourceProject = projectRef.current;
     if (!sourceProject || !study || study.type !== "static_stress" || !displayModel || convergenceBusy || solverRunning) return;
     setConvergenceBusy(true);
@@ -2122,12 +2123,7 @@ export function WorkspaceApp({ initialAction = null, restoredWorkspace: provided
       };
       projectRef.current = nextProject;
       setProject(nextProject);
-      const label = record.classification === "apparent_convergence"
-        ? "apparent convergence"
-        : record.classification === "unconverged"
-          ? "unconverged"
-          : "inconclusive";
-      pushMessage(`Mesh-convergence study complete: ${label}. Working mesh and active results were unchanged.`);
+      pushMessage(`Mesh-convergence study complete. ${convergenceHeadline(record)}. Working mesh and active results were unchanged.`);
     } catch (error) {
       pushMessage(abortController.signal.aborted
         ? "Mesh-convergence study cancelled. No record was saved; the working mesh and active results were unchanged."

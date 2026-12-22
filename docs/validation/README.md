@@ -81,13 +81,20 @@ Dynamic case validation requires one K/M assembly, shared damping calibration, i
 
 ## Static Mesh-Convergence Studies
 
-The automatic convergence ladder is available only for a selected static load case and always runs `coarse`, `medium`, then `fine`; `ultra` is intentionally manual. The displacement probe defaults to the primary load application point but remains explicit and editable. It must map to the nearest solver-surface triangle through barycentric interpolation within a scale-aware tolerance. Failure to map is a failed rung, not permission to sample an arbitrary node.
+The automatic convergence ladder is available only for a selected static load case and always runs `coarse`, `medium`, then `fine`; `ultra` is intentionally manual. It tracks the maximum displacement and the unaveraged element peak von Mises stress, the same two peaks the results panel and report print. An extra displacement probe is optional. Its coordinates are millimetres in the solver frame, converted with the solved mesh's declared unit and never inferred from their size, and it must lie within 1% of the part's diagonal of the solver surface. A probe that misses leaves a reason on the rung; it does not fail the rung.
 
-Each rung records actual generated node/element counts, total/free DOF, actual mesh size, the raw element peak von Mises stress, and the interpolated displacement magnitude. A generated mesh above the current 150,000-DOF guarded product ceiling from `BROWSER_SOLVE_LIMITS` is marked skipped before a solve begins, and later rungs are still attempted so failures and caps remain visible.
+Each rung records actual generated node/element counts, element type, total/free DOF, actual mesh size, both peaks and where the stress peak sits. A generated mesh above the current 150,000-DOF guarded product ceiling from `BROWSER_SOLVE_LIMITS` is marked skipped before a solve begins, and later rungs are still attempted so failures and caps remain visible.
 
 The approximately 100,000-DOF Chromium/WebKit benchmark is the existing cross-browser validation checkpoint. It does not establish a runtime or memory envelope at the 150,000-DOF product ceiling.
 
-"Apparent convergence" requires all three rungs to complete with strictly increasing actual DOF. The symmetric last-step change from medium to fine must be at most 5% for probe displacement and 10% for raw peak stress. Three successful increasing rungs outside either threshold are `unconverged`; missing, skipped, failed, or non-increasing rungs are `inconclusive`. This is a mesh-ladder indicator, not a proof of asymptotic convergence.
+With three completed rungs of one element type, each at least 10% finer than the last, element size is taken as (element count)^(-1/3) and the observed order `p` is solved from `(f1 - f2) / (f2 - f3) = (h1^p - h2^p) / (h2^p - h3^p)`. The Richardson estimate is `f3 + (f3 - f2) / ((h2/h3)^p - 1)`, with `p` limited to the element's theoretical order. The verdicts are:
+
+- **Converged**: the fine value is within 2% (displacement) or 5% (peak stress) of the estimate, or the last step changed it by no more than 0.2%.
+- **Not converged**: outside that, or the values rise and fall by more than it.
+- **Not converging**: a peak stress that keeps rising with `p < 0.5`. Linear elasticity has no finite stress at a sharp inside corner, at the edge of a rigid support or under a point load, so refining cannot settle it. The verdict names the site when the peak was located on one.
+- **Inconclusive**: a missing, skipped or failed rung, mixed element types, or too little refinement.
+
+The estimate is labelled as an estimate everywhere, never as a solved result. The stored `classification` keeps its earlier definition (last-step change at most 5% for displacement and 10% for peak stress) so that saved records stay valid; it is not shown. `apps/openfea-web/src/meshConvergence.test.ts` runs the cantilever sample's ladder: tip displacement 0.5106, 0.5126 and 0.5133 mm, observed order 2.0, estimate 0.514 mm, and a root stress that is reported as not converging.
 
 ## Local Mesh Sizing
 
@@ -187,7 +194,7 @@ The pre-R1.5 fixture (`pre-elastic-supports-study.json`: base held in Z, symmetr
 | Dynamic cadence | Same block | Aluminum 6061 | `timeStep=0.005`, `outputInterval=0.01`, `endTime=0.025` | Frames appear at `0`, `0.01`, `0.02`, and final `0.025`. |
 | Static signed combination | Connected Tet4 block | Linear elastic validation material | Two shared-support cases with positive and negative factors | Tensor/vector superposition matches a direct solve; von Mises and principal stresses are recomputed from the combined tensor. |
 | Dynamic case isolation | Connected Tet4 block | Linear elastic validation material with density | Two cases sharing supports but carrying different loads | K/M is assembled once; both cases start from zero state, stream in order, and persist as separate transient records. |
-| Static convergence ladder | Same static case remeshed coarse, medium, and fine | Same material and supports for every rung | Explicit surface-mappable displacement probe | Working mesh/results stay unchanged; actual DOF rises strictly; probe displacement and raw peak stress determine apparent, unconverged, or inconclusive status; over-limit meshes skip before solving. |
+| Static convergence ladder | Same static case remeshed coarse, medium, and fine | Same material and supports for every rung | Max displacement and unaveraged peak stress; optional probe in solver-frame millimetres | Working mesh/results stay unchanged; actual DOF rises strictly; observed order and Richardson estimate give each quantity its own verdict; over-limit meshes skip before solving. |
 
 ## Beam Theory Comparison
 

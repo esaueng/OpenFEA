@@ -15,6 +15,7 @@ import { StudySchema } from "@openfea/schema";
 import { SUPPORTED_GEOMETRY_FORMAT_LABEL } from "../geometryFormats";
 import type { StepGeometryMetadata } from "../lib/api";
 import { createLocalSampleProject } from "../localProjectFactory";
+import { convergenceSetupFingerprint } from "../meshConvergence";
 import { rebaseSafetyFactorSummary, resolveSafetyFactorBasis } from "../safetyFactorBasis";
 
 const workspaceAppSource = readFileSync(resolve(__dirname, "../WorkspaceApp.tsx"), "utf8").replace(/\r\n/g, "\n");
@@ -2035,13 +2036,63 @@ describe("RightPanel payload mass controls", () => {
 
     const html = renderPanel("mesh", { project: convergenceProject, study: convergenceStudy, onRunMeshConvergence: vi.fn() });
 
-    expect(html).toContain("Run coarse → medium → fine");
-    expect(html).toContain("Displacement probe");
+    expect(html).toContain("Check convergence");
+    // The peaks are tracked by default; the extra point is opt-in.
+    expect(html).toContain('<input type="checkbox"/><span>Also track displacement at a point</span>');
+    expect(html).not.toContain("Point on the surface");
     expect(html).toContain("Inconclusive");
     expect(html).toContain("165,000 total · 164,970 free DOF");
     expect(html).toContain("55,000 nodes · 165,000 elements · 8.000 mm");
     expect(html).toContain("chart-skipped");
-    expect(html).toContain("Probe displacement and raw element peak stress versus actual degrees of freedom");
+    expect(html).toContain("Displacement and peak stress versus degrees of freedom, each scaled to its own range.");
+  });
+
+  test("states what a finished convergence ladder means for displacement and for peak stress", () => {
+    const convergenceStudy = {
+      ...study,
+      loads: [{ id: "load-1", type: "force", selectionRef: "selection-top", parameters: { value: 10, units: "N", direction: [0, 0, -1] }, status: "complete" }],
+      loadCases: [{ id: "case-default", name: "Default", enabled: true, loadIds: ["load-1"] }],
+      loadCombinations: []
+    } satisfies Study;
+    if (convergenceStudy.type !== "static_stress") throw new Error("Expected a static study.");
+    const rungs = ([["coarse", 360, 775, 0.51059, 45.11], ["medium", 1242, 2303, 0.5126, 47.18], ["fine", 2880, 4941, 0.51326, 48.4]] as const)
+      .map(([requestedPreset, actualElementCount, actualNodeCount, maxDisplacement, rawElementPeakVonMises]) => ({
+        requestedPreset,
+        status: "complete" as const,
+        actualElementCount,
+        actualNodeCount,
+        totalDofs: actualNodeCount * 3,
+        freeDofs: actualNodeCount * 3 - 75,
+        actualMeshSizeMm: 10,
+        elementType: "Tet10" as const,
+        peakStressSite: "support_edge" as const,
+        maxDisplacement,
+        displacementUnits: "mm",
+        rawElementPeakVonMises,
+        stressUnits: "MPa"
+      }));
+    const record = {
+      id: "convergence-1",
+      studyId: study.id,
+      caseId: "case-default",
+      createdAt: "2026-07-14T12:00:00.000Z",
+      completedAt: "2026-07-14T12:01:00.000Z",
+      setupFingerprint: convergenceSetupFingerprint(convergenceStudy, "case-default"),
+      classification: "apparent_convergence" as const,
+      rungs
+    };
+    const html = renderPanel("mesh", { project: { ...project, convergenceRecords: [record] }, study: convergenceStudy, onRunMeshConvergence: vi.fn() });
+
+    expect(html).toContain("<strong>Displacement converged, peak stress not converging</strong>");
+    expect(html).toContain("Max displacement is mesh independent to about 0.2%. It is heading to 0.514 mm.");
+    expect(html).toContain("It sits at the edge of a rigid support, where linear elasticity has no finite stress.");
+    expect(html).toContain("not a solved result");
+    expect(html).toContain("4,941 nodes · 2,880 Tet10 elements");
+    expect(html).toContain("0.5133 mm · 48.40 MPa");
+    expect(html).not.toContain("Run it again");
+
+    const edited = { ...convergenceStudy, loads: convergenceStudy.loads.map((load) => ({ ...load, parameters: { ...load.parameters, value: 20 } })) } as Study;
+    expect(renderPanel("mesh", { project: { ...project, convergenceRecords: [record] }, study: edited, onRunMeshConvergence: vi.fn() })).toContain("Run it again for the current material, supports and loads.");
   });
 
   test("shows Back and Next hotkey hints on workflow navigation buttons", () => {
