@@ -111,8 +111,9 @@ function EdgeDistanceGuide({ measurement, normal }: { measurement: SnapMeasureme
       {ruler.ticks.map((tick, index) => (
         <MarkLine key={`tick-${index}`} points={tick} lineWidth={ruler.lineWidth} opacity={ruler.opacity} />
       ))}
-      <Billboard position={ruler.labelPosition} renderOrder={52}>
+      <Billboard position={ruler.labelPosition}>
         <SceneLabelText
+          renderOrder={52}
           anchorX="center"
           anchorY="middle"
           color={text}

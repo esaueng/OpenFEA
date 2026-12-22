@@ -23,17 +23,17 @@ export function MarkLine({ points, lineWidth, tone = "text", opacity = 1, depthT
 }
 
 /** A ring with the same rim; an inner radius of 0 makes it a dot. */
-export function MarkRing({ inner, outer, tone = "text", opacity = 0.95 }: MarkStyle & { inner: number; outer: number }) {
+export function MarkRing({ inner, outer, tone = "text", opacity = 0.95, depthTest = false }: MarkStyle & { inner: number; outer: number }) {
   const colors = useSceneColors();
   return (
     <>
       <mesh renderOrder={20} raycast={ignoreRays}>
         <ringGeometry args={[Math.max(0, inner - RIM), outer + RIM, 36]} />
-        <meshBasicMaterial color={colors.ground} side={THREE.DoubleSide} depthTest={false} toneMapped={false} transparent opacity={opacity} />
+        <meshBasicMaterial color={colors.ground} side={THREE.DoubleSide} depthTest={depthTest} depthWrite={false} toneMapped={false} transparent opacity={opacity} />
       </mesh>
       <mesh renderOrder={21} raycast={ignoreRays}>
         <ringGeometry args={[inner, outer, 36]} />
-        <meshBasicMaterial color={colors[tone]} side={THREE.DoubleSide} depthTest={false} toneMapped={false} transparent opacity={opacity} />
+        <meshBasicMaterial color={colors[tone]} side={THREE.DoubleSide} depthTest={depthTest} depthWrite={false} toneMapped={false} transparent opacity={opacity} />
       </mesh>
     </>
   );

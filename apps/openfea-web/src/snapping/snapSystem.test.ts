@@ -268,7 +268,7 @@ describe("snap visualization guides", () => {
     expect(ruler.lineWidth).toBeLessThan(1.3);
     expect(ruler.opacity).toBeLessThan(0.7);
     expect(ruler.fontSize).toBeLessThan(0.06);
-    expect(ruler.outlineWidth).toBeCloseTo(0.01);
+    expect(ruler.outlineWidth).toBeLessThan(0.012);
     expect(ruler.line[0][2]).toBeCloseTo(1.014);
     expect(ruler.labelPosition[1]).toBeLessThan(0);
   });

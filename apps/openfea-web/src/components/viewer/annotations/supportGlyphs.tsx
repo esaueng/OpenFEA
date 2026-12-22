@@ -4,6 +4,7 @@ import { BRACKET_DISPLAY } from "../../../bracketDisplayGeometry";
 import type { SampleModelKind } from "../../../modelSelection";
 import type { ViewerSupportMarker } from "../../../workspaceViewTypes";
 import { useSceneColors } from "../viewerContexts";
+import { MarkRing } from "./marks";
 import { BoundaryLabelLeader, rotationForNormal, SceneLabel } from "./sceneLabels";
 
 /** Supports drew at the load arrows' scale but are flat bursts, so they read as specks
@@ -142,14 +143,10 @@ export function SupportGlyph({ kind, marker, face, labelPosition, scale = 1 }: {
   const position = labelPosition ?? anchor.clone().add(normal.clone().multiplyScalar(0.32 * scale)).add(new THREE.Vector3(0, 0.14 * scale, 0)).toArray() as [number, number, number];
   return (
     <group>
-      <mesh position={anchor.toArray()} rotation={rotationForNormal(face.normal)}>
-        <ringGeometry args={[0.088 * scale, 0.108 * scale, 40]} />
-        <meshBasicMaterial color={color} transparent opacity={0.92} side={THREE.DoubleSide} toneMapped={false} />
-      </mesh>
-      <mesh position={anchor.toArray()} rotation={rotationForNormal(face.normal)}>
-        <circleGeometry args={[0.026 * scale, 24]} />
-        <meshBasicMaterial color={color} transparent opacity={0.85} side={THREE.DoubleSide} toneMapped={false} />
-      </mesh>
+      <group position={anchor.toArray()} rotation={rotationForNormal(face.normal)} scale={scale}>
+        <MarkRing inner={0.088} outer={0.108} depthTest />
+        <MarkRing inner={0} outer={0.026} depthTest />
+      </group>
       <SupportBurstAt position={anchor.toArray()} normal={normal} scale={scale} />
       <BoundaryLabelLeader anchor={anchor.toArray()} labelPosition={position} color={color} scale={scale} />
       <SceneLabel label={supportLabel(marker)} position={position} scale={scale} />
@@ -171,17 +168,23 @@ function supportLabel(marker: ViewerSupportMarker) {
 }
 
 function SupportBurst({ radius, scale = 1 }: { radius: number; scale?: number }) {
-  const { text: color } = useSceneColors();
+  const { ground, text } = useSceneColors();
   return (
     <group>
       {[0, Math.PI / 2, Math.PI, Math.PI * 1.5].map((angle) => {
         const x = Math.cos(angle) * radius * 1.9;
         const y = Math.sin(angle) * radius * 1.9;
         return (
-          <mesh key={angle} position={[x, y, 0.03 * scale]} rotation={[0, 0, angle - Math.PI / 2]}>
-            <coneGeometry args={[0.03 * scale, 0.09 * scale, 3]} />
-            <meshBasicMaterial color={color} toneMapped={false} />
-          </mesh>
+          <group key={angle} position={[x, y, 0.03 * scale]} rotation={[0, 0, angle - Math.PI / 2]} scale={scale}>
+            <mesh>
+              <coneGeometry args={[0.03, 0.09, 3]} />
+              <meshBasicMaterial color={text} toneMapped={false} />
+            </mesh>
+            <mesh>
+              <coneGeometry args={[0.05, 0.13, 3]} />
+              <meshBasicMaterial color={ground} side={THREE.BackSide} toneMapped={false} />
+            </mesh>
+          </group>
         );
       })}
     </group>
