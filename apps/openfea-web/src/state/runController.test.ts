@@ -1,7 +1,7 @@
 import type { Study } from "@openfea/schema";
 import { describe, expect, test, vi } from "vitest";
 import { createDocumentActions } from "./documentActions";
-import { EDITED_DURING_RUN_REASON } from "./resultSession";
+import { EDITED_DURING_RUN_REASON, resultSessionReducer } from "./resultSession";
 import { createRunController, messageWithEta, truncationMessageForDiagnostics } from "./runController";
 import type { WorkspaceRuntime } from "./runtime";
 import { activeStudyOf, computedResults, dynamicResults, fakeSolver, logOf, runEvent, runtimeFor, sampleWorkspace, sessionFor, staticResults, withGeneratedMesh } from "./testSupport";
@@ -300,6 +300,24 @@ describe("what a finished run opens with", () => {
     await solver.emit({ type: "complete" });
     expect(onResultsNotStored).toHaveBeenCalledOnce();
     expect(logOf({ store })[0]).toContain("Save the project to a file to keep them.");
+  });
+});
+
+describe("a load case of results that came with a project file", () => {
+  test("is not taken from a run of this browser when the file does not hold it", async () => {
+    const { store, runs, solver, select } = await workspace();
+    const studyId = activeStudyOf({ store }).id;
+    const { summary, fields } = computedResults("run-1");
+    const loadCase = (id: string) => ({ id, name: id, kind: "case" as const, summary, fields });
+    const bundle = { ...computedResults("run-1"), variants: [loadCase("down")], variantRefs: ["down", "side"].map((id) => ({ id, name: id, kind: "case" as const })), activeVariantId: "down" };
+    store.update((state) => {
+      const referenced = resultSessionReducer(state.results, { type: "referenced", studyId, session: { runId: "run-1", storedAs: "file-1", elapsedMs: null, inputsSignature: null, outdatedBy: null }, currentSignature: "s" });
+      return { ...state, results: resultSessionReducer(referenced, { type: "loaded", studyId, runId: "run-1", bundle }) };
+    });
+    solver.services.getRunVariant = async (_runId, id) => loadCase(id);
+    await runs.showVariant("side");
+    expect(sessionFor({ store })?.data?.activeVariantId).toBe("down");
+    expect(select.runError(store.getState())).toBe("The project file does not hold the results of this load case. Run the simulation to see them.");
   });
 });
 

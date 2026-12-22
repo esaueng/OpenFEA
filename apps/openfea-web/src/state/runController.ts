@@ -9,7 +9,7 @@ import { resolveSolverBackend } from "@openfea/core-adapter";
 import { describeRunFailure } from "../runFailure";
 import { openStep } from "./navigation";
 import { amendProject, replaceStudy, studyById } from "./projectDocument";
-import { firstModeIndex, isUnstoredRun, resultSessionReducer, type ResultData } from "./resultSession";
+import { firstModeIndex, isUnstoredRun, resultsCameWithFile, resultSessionReducer, type ResultData } from "./resultSession";
 import { meshInputsSignature, runInputsSignature } from "./runInputs";
 import { errorMessage, say, type WorkspaceRuntime } from "./runtime";
 import type { WorkspaceServices } from "./services";
@@ -215,7 +215,10 @@ export function createRunController(runtime: WorkspaceRuntime, services: RunServ
       const { runId } = session;
       const request = ++variantGeneration;
       try {
-        const variant = session.data.variants.find((candidate) => candidate.id === variantId) ?? await services.getRunVariant(runId, variantId);
+        const held = session.data.variants.find((candidate) => candidate.id === variantId);
+        // A run of this browser can have the id that the file names, but its results did not come with the file.
+        if (!held && resultsCameWithFile(session)) throw new Error("The project file does not hold the results of this load case. Run the simulation to see them.");
+        const variant = held ?? await services.getRunVariant(runId, variantId);
         if (request !== variantGeneration) return;
         store.update((current) => {
           const next = {
