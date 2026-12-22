@@ -319,6 +319,21 @@ describe("a project file", () => {
     expect(logOf(workspace)[0]).toBe("Project saved to local disk. The results of Static Stress are not in the file because they are outdated. Run the simulation again, then save again to include them.");
   });
 
+  test("a form that is still open goes into the file, and one that cannot be stored stops the save", async () => {
+    const { workspace, saved } = start();
+    await workspace.projects.loadSample();
+    const load = activeStudyOf(workspace).loads[0]!;
+    const close = workspace.edits.register({ commit: () => workspace.documents.updateLoad({ ...load, parameters: { ...load.parameters, value: 750 } }) });
+    await workspace.projects.saveToFile();
+    close();
+    expect((await savedFile(saved[0]!.blob)).project.studies[0]!.loads[0]!.parameters.value).toBe(750);
+
+    workspace.edits.register({ commit: () => undefined, problem: "The force is not a number." });
+    await workspace.projects.saveToFile();
+    expect(saved).toHaveLength(1);
+    expect(logOf(workspace)[0]).toContain("The force is not a number.");
+  });
+
   test("names the studies whose results could not be read, and holds the rest", async () => {
     const { workspace, solver } = start();
     await workspace.projects.loadSample();

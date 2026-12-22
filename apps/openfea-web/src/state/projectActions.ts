@@ -44,7 +44,7 @@ type ReplacementOutcome = "shown" | "edited" | "overtaken";
 
 /** Everything that puts another project, or another model, into the workspace. */
 export function createProjectActions(runtime: WorkspaceRuntime, services: ProjectServices, { runs, meshes, persistence, storage, results }: ProjectCollaborators) {
-  const { store } = runtime;
+  const { store, edits } = runtime;
   let current: AbortController | null = null;
   let importSequence = 0;
 
@@ -322,6 +322,7 @@ export function createProjectActions(runtime: WorkspaceRuntime, services: Projec
     },
 
     async saveToFile(): Promise<void> {
+      if (!edits.commit()) return;
       const outcome = await writeProjectFile();
       if (outcome) say(runtime, outcome.message);
     },
