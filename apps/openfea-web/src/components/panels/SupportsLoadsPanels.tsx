@@ -592,6 +592,11 @@ function directionProblem({ alongFaceNormal, acrossCylinder, controls }: Boundar
     : null;
 }
 
+/** The wrong place for a load, which no direction can put right. */
+function needsOtherFaces({ acrossCylinder }: BoundaryDefinition, faces: readonly DisplayFace[]): boolean {
+  return acrossCylinder === true && bearingAxis(faces) === null;
+}
+
 function faceSidesFor({ alongFaceNormal, acrossCylinder }: BoundaryDefinition): FaceSides {
   return alongFaceNormal ? "only" : acrossCylinder ? "none" : "offered";
 }
@@ -743,7 +748,7 @@ export function LoadsPanel({
   // silently doubled the applied force (2026-09 review D2). Refuse the exact
   // duplicate and point at the edit form instead.
   const duplicateLoad = placementSelection
-    ? loadsOfTargetCase.find((load) => load.selectionRef === placementSelection.id && load.type === loadType
+    ? loadsOfTargetCase.find((load) => (load.selectionRef === placementSelection.id || load.selectionRef === namedSelectionManager?.boundSelectionId) && load.type === loadType
         && (!directionVector || (alongFaceNormal ? samePressureSide(load, draftLoad, draftFaces) : sameLoadDirection(load.parameters.direction, directionVector)))
         && Number(load.parameters.value) === effectiveDraftValue)
     : undefined;
@@ -866,7 +871,7 @@ export function LoadsPanel({
       ) : quantity ? (
         <LoadQuantityFields definition={definition} value={effectiveDraftValue} extras={extras} thermalStudies={thermalStudies} unitSystem={unitSystem} error={magnitudeError} extrasErrors={extrasErrors} onValueChange={onDraftLoadValueChange} onExtrasChange={(next) => setExtraDrafts((current) => ({ ...current, [loadType]: next }))} />
       ) : null}
-      {directed && <DirectionField faceSides={faceSidesFor(definition)} value={direction} invalid={directionError !== null} isAxisUsable={(axis) => !definition.acrossCylinder || axisCrossesFace(axis, selectedFace, displayModel)} onChange={onDraftLoadDirectionChange} />}
+      {directed && <DirectionField faceSides={faceSidesFor(definition)} value={direction} invalid={directionError !== null && !needsOtherFaces(definition, draftFaces)} isAxisUsable={(axis) => !definition.acrossCylinder || axisCrossesFace(axis, selectedFace, displayModel)} onChange={onDraftLoadDirectionChange} />}
       {definition.acrossCylinder && <NearestDirectionButton faces={draftFaces} direction={directionVector} displayModel={displayModel} onChange={onDraftLoadDirectionChange} />}
       <EffectLine text={draftEffect} />
       {needsRemotePoint && <RemotePointField point={remotePoint} displayModel={displayModel} unitSystem={unitSystem} onChange={(point) => setTypedRemotePoint({ point, pick: selectedLoadPoint })} />}
@@ -1281,6 +1286,8 @@ export function LoadEditForm({ load, study, thermalStudies = [], displayModel, u
     // Components show as typed, not at the length they are stored at.
     ? Array.isArray(chosenDirection) ? chosenDirection : choiceForForm(storedLoadDirection(previewLoad, displayModel, definition.acrossCylinder ? undefined : directionFace))
     : pressureAction.kind === "traction" ? null : pressureAction.sense > 0 ? "Opposite normal" : "Normal";
+  // Rounded for the fields: storing them would change a load that nobody changed.
+  const [openedComponents] = useState(() => Array.isArray(shownDirection) ? String(shownDirection) : null);
   const magnitudeError = loadMagnitudeError(editedValue, type);
   const extrasErrors = loadExtrasErrors(definition, editedValue, extras);
   const directionVector = directed ? storedLoadDirectionVector(previewLoad) : undefined;
@@ -1341,7 +1348,7 @@ export function LoadEditForm({ load, study, thermalStudies = [], displayModel, u
       ) : quantity ? (
         <LoadQuantityFields definition={definition} value={value} extras={extras} thermalStudies={thermalStudies} unitSystem={unitSystem} error={magnitudeError} extrasErrors={extrasErrors} onValueChange={setValue} onExtrasChange={setExtras} />
       ) : null}
-      {directed && <DirectionField faceSides={faceSidesFor(definition)} value={shownDirection} invalid={directionError !== null} isAxisUsable={(axis) => !definition.acrossCylinder || axisCrossesFace(axis, directionFace, displayModel)} onChange={setChosenDirection} />}
+      {directed && <DirectionField faceSides={faceSidesFor(definition)} value={shownDirection} invalid={directionError !== null && !needsOtherFaces(definition, faces)} isAxisUsable={(axis) => !definition.acrossCylinder || axisCrossesFace(axis, directionFace, displayModel)} onChange={(choice) => setChosenDirection(String(choice) === openedComponents ? null : choice)} />}
       {definition.acrossCylinder && <NearestDirectionButton faces={faces} direction={directionVector} displayModel={displayModel} onChange={setChosenDirection} />}
       {pressureAction?.kind === "traction" && (
         <Callout>This pressure keeps the fixed direction {fixedDirectionText(pressureAction.direction, displayModel)}, which is not square to its face. The solver applies it as a traction in that direction. Choose a side above to make it act square to the face.</Callout>

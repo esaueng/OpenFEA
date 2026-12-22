@@ -1,4 +1,5 @@
 import type { Load, ResultRenderBounds, RunTimingEstimate, Study } from "@openfea/schema";
+import { LOAD_DEFINITIONS } from "@openfea/study-core";
 import type { WorkspaceLogEntry } from "../components/BottomPanel";
 import type { WorkingFaceSelection } from "../components/viewer/selection";
 import type { CloudBackupPreference } from "../cloudBackup";
@@ -436,9 +437,12 @@ function settleResultView(state: WorkspaceState): WorkspaceState {
 function settleSelection(previous: WorkspaceState, state: WorkspaceState, study: Study | null, previousStudy: Study | null): WorkspaceState {
   let { selection } = state;
   const entryCount = (item: Study | null) => (item?.constraints.length ?? 0) + (item?.loads.length ?? 0);
+  const { activeStep } = state.navigation;
+  // A bearing load acts on its hole as a whole. Half of one, left behind by an Add, would be refused in the form.
+  const wholeHole = activeStep === "loads" && LOAD_DEFINITIONS[state.drafts.loadType].acrossCylinder;
   // An Add used the additional faces, and another step starts its own list.
-  const listSpent = (state.navigation.activeStep !== previous.navigation.activeStep && !state.navigation.openEntry)
-    || (study?.id === previousStudy?.id && entryCount(study) > entryCount(previousStudy));
+  const listSpent = (activeStep !== previous.navigation.activeStep && !state.navigation.openEntry)
+    || (!wholeHole && study?.id === previousStudy?.id && entryCount(study) > entryCount(previousStudy));
   if (listSpent && (selection.extraRefs.length || selection.namedSelectionId)) selection = { ...selection, extraRefs: [], namedSelectionId: null };
   if (state.drafts.loadType !== "gravity" && selection.payloadObject) selection = { ...selection, payloadObject: null };
   return selection === state.selection ? state : { ...state, selection };

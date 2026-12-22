@@ -462,6 +462,13 @@ describe("load preview helpers", () => {
     });
   });
 
+  test("draws no arrow while a typed direction cannot be read, and points an older load without one down", () => {
+    const down: Load = { id: "load-1", type: "force", selectionRef: "selection-side", parameters: { value: 500, units: "N" }, status: "complete" };
+    const markersFor = (parameters: Load["parameters"]) => createViewerLoadMarkers({ study: { ...study, loads: [down] } as unknown as Study, loadPreviews: [{ ...down, parameters: { ...down.parameters, ...parameters } }] });
+    expect(markersFor({ direction: [0, Number.NaN, 0], directionMode: "XYZ" })).toEqual([]);
+    expect(markersFor({})).toMatchObject([{ direction: [0, 0, -1], directionLabel: "-Z" }]);
+  });
+
   test("formats the viewport load label for reuse in the sidebar", () => {
     const marker = loadMarkerFromLoad({
       id: "load-1",

@@ -212,7 +212,9 @@ export function loadMarkerFromLoad(load: Load, study: Study, stackIndex: number,
   const faceId = selection?.geometryRefs[0]?.entityId;
   if (!faceId) return null;
   const face = LOAD_DEFINITIONS[load.type].acrossCylinder ? undefined : displayModel?.faces.find((candidate) => candidate.id === faceId);
-  const direction = isDirection(load.parameters.direction) ? load.parameters.direction : ([0, 0, -1] as LoadDirection);
+  // Only an older load without any direction points down. One that is being typed and cannot be read has no arrow.
+  const direction = load.parameters.direction ?? ([0, 0, -1] as LoadDirection);
+  if (!isDirection(direction)) return null;
   const payloadObject = payloadObjectForLoad(load);
   return {
     id: load.id,
