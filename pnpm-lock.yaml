@@ -245,11 +245,16 @@ importers:
         specifier: workspace:*
         version: link:../core
 
+  packages/kernel: {}
+
   packages/solver-cpu:
     dependencies:
       '@openfea/core':
         specifier: workspace:*
         version: link:../core
+      '@openfea/kernel':
+        specifier: workspace:*
+        version: link:../kernel
     devDependencies:
       '@openfea/examples':
         specifier: workspace:*

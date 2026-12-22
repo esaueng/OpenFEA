@@ -13,13 +13,14 @@
     }
   },
   "dependencies": {
-    "@openfea/core": "workspace:*"
+    "@openfea/core": "workspace:*",
+    "@openfea/kernel": "workspace:*"
   },
   "devDependencies": {
     "@openfea/examples": "workspace:*"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.json",
+    "build": "pnpm --filter @openfea/kernel build && tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "eslint .",
     "test": "vitest run"

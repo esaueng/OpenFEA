@@ -1,0 +1,53 @@
+# @openfea/kernel
+
+The numerical core of OpenFEA: a sparse direct solver, an eigensolver and solid
+element operators, written in Rust without dependencies and compiled to
+WebAssembly. The TypeScript bindings embed the compiled module, so nothing is
+fetched at run time and web development does not need a Rust toolchain.
+
+It holds only computation where compiled code pays for itself. Model
+validation, boundary conditions, results and provenance stay in TypeScript.
+
+## What it does
+
+| Part | Method |
+| --- | --- |
+| Ordering | Multilevel nested dissection on the node graph, minimum degree at the leaves |
+| Factorization | Supernodal left-looking LDLᵀ with 128-bit SIMD, optionally multithreaded |
+| Solve | Iterative refinement; reports the true residual and the backward error |
+| Eigenpairs | Shift-invert block Lanczos with full reorthogonalization, for vibration and buckling |
+| Elements | Tet4 and Tet10 stiffness, geometric stiffness and thermal-strain load |
+
+The factorization does not pivot. A vanished pivot is counted and reported,
+never hidden, and the number of negative pivots equals the number of
+eigenvalues below the shift, which lets callers prove no mode was missed.
+
+Results have the same bits on every machine and for every thread count: the
+module uses fixed-width SIMD only and each thread owns disjoint output.
+
+## Use
+
+```ts
+import { createKernelSync } from "@openfea/kernel";
+
+const kernel = createKernelSync();
+const factor = kernel.analyze(matrix, nodeOfUnknown);
+if (factor.factorize().perturbedPivots > 0) throw new Error("Singular");
+const { solution, relativeResidual } = factor.solveRefined(load);
+```
+
+Calls block the calling thread; run them in a worker. `createKernel` starts
+helper threads where the page is cross-origin isolated, and falls back to one
+thread otherwise.
+
+## Change the Rust sources
+
+```sh
+pnpm --filter @openfea/kernel test:rust
+pnpm --filter @openfea/kernel lint:rust
+pnpm --filter @openfea/kernel build:wasm
+```
+
+`build:wasm` rewrites `src/generated`; commit it with the sources. The build is
+reproducible, and `verify:wasm` fails when the committed module does not match.
+`rustup` reads the pinned toolchain from `rust-toolchain.toml`.

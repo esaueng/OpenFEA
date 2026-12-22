@@ -1,0 +1,6 @@
+# Pinned so `pnpm --filter @openfea/kernel verify:wasm` can compare bytes.
+[toolchain]
+channel = "1.97.0"
+components = ["rust-src", "rustfmt", "clippy"]
+targets = ["wasm32-unknown-unknown"]
+profile = "minimal"
