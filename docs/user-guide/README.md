@@ -316,7 +316,10 @@ was in balance. The panel says how much of the load that is.
 to do about it, for element type and count, badly shaped elements, balance of
 forces or heat, the solver's residual, how much neighbouring elements disagree
 at the stress peak, mesh convergence, and whether the peak sits at a support
-edge or a sharp inside corner, where the theory has no finite stress. Dynamic
+edge or a sharp inside corner, where the theory has no finite stress. It also
+compares the largest displacement with the size of the part: every solve assumes
+small displacements, so past 5% of the longest side take the numbers as
+approximate, and past 10% do not rely on them. Dynamic
 runs add time steps per period; modal runs add the share of the mass the modes
 cover. The safety-factor statement is withdrawn while one of these is a concern.
 When a finer mesh would help, a button under the list makes one and solves

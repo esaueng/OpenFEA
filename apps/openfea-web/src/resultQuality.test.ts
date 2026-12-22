@@ -110,6 +110,21 @@ describe("result quality", () => {
     expect(quality.lines.filter((entry) => entry.remedy === "finer_mesh").map((entry) => entry.id)).toEqual(["mesh", "stress_jump", "energy_error"]);
   });
 
+  test("says when the part moves too far for a small-displacement solve", () => {
+    const moving = (maxDisplacement: number, units = "mm") => line(
+      assess(structural({ maxDisplacement, maxDisplacementUnits: units }), [settled], "SI", { displayModel: { dimensions: { x: 20, y: 200, z: 10, units: "mm" } } as ResultQualityInput["displayModel"] }),
+      "displacement_size"
+    );
+    expect(moving(0.02)).toMatchObject({ status: "pass", value: "Under 0.1% of the longest side" });
+    expect(moving(9)).toMatchObject({ status: "pass", value: "4.5% of the longest side" });
+    expect(moving(15)).toMatchObject({ status: "check", detail: expect.stringContaining("approximate") });
+    expect(moving(60)).toMatchObject({ status: "concern", value: "30% of the longest side", detail: expect.stringContaining("unit of the loads") });
+    // The same movement in inches is the same share.
+    expect(moving(60 / 25.4, "in")).toMatchObject({ value: "30% of the longest side" });
+    // A part of unknown size is not judged.
+    expect(assess(structural(), [settled]).lines.some((entry) => entry.id === "displacement_size")).toBe(false);
+  });
+
   test("does not ask for a finer mesh where refining cannot settle the peak", () => {
     for (const peakSite of ["support_edge", "inside_corner"] as const) {
       const quality = assess(structural({}, { ...solveRecord, stress: { elementPeak: 40, nodalAverageAtPeak: 28, peakSite } }), [settled]);

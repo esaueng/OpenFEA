@@ -1,5 +1,5 @@
 import { SIGNIFICANT_RELATIVE_RESIDUAL, classifyResultProvenance, isBucklingResultSummary, isModalResultSummary, isModeShapeResultSummary, isStructuralResultSummary, isThermalResultSummary } from "@openfea/schema";
-import type { FailureAssessment, FrequencyResponseSummary, ModalMassParticipation, NonlinearSummary, Project, ResultSummary, RunVariantRef, SolveRecord, StructuralResultSummary, Study } from "@openfea/schema";
+import type { DisplayModel, FailureAssessment, FrequencyResponseSummary, ModalMassParticipation, NonlinearSummary, Project, ResultSummary, RunVariantRef, SolveRecord, StructuralResultSummary, Study } from "@openfea/schema";
 import { convergenceRecordForCase, solvedLoadCaseId, type ConvergenceSetup } from "./meshConvergence";
 import { CONVERGED_WITHIN, analyzeConvergence, convergenceHeadline, formatPercent, type ConvergenceAnalysis } from "./meshConvergenceAnalysis";
 import { MODAL_DIRECTIONS, cumulativeParticipation } from "./modalMassParticipation";
@@ -11,7 +11,7 @@ export type QualityStatus = "pass" | "check" | "concern";
 export type QualityRemedy = "finer_mesh" | "convergence_check";
 
 export interface QualityLine {
-  id: "source" | "record" | "mesh" | "shape" | "equilibrium" | "residual" | "stress_jump" | "energy_error" | "convergence" | "peak_location" | "time_step" | "modes" | "effective_mass" | "load_carried" | "contact" | "peak_in_sweep";
+  id: "source" | "record" | "mesh" | "shape" | "equilibrium" | "residual" | "displacement_size" | "stress_jump" | "energy_error" | "convergence" | "peak_location" | "time_step" | "modes" | "effective_mass" | "load_carried" | "contact" | "peak_in_sweep";
   label: string;
   value: string;
   status: QualityStatus;
@@ -31,7 +31,7 @@ export interface ResultQualityInput {
   summary: ResultSummary;
   project: ConvergenceSetup["project"] & Pick<Project, "convergenceRecords">;
   study: Study;
-  displayModel: ConvergenceSetup["displayModel"];
+  displayModel: Pick<DisplayModel, "coreCloudGeometry" | "dimensions"> | null | undefined;
   variant?: Pick<RunVariantRef, "kind" | "caseId">;
   unitSystem: UnitSystem;
 }
@@ -45,7 +45,9 @@ const LIMITS = {
   residual: [SIGNIFICANT_RELATIVE_RESIDUAL, 100 * SIGNIFICANT_RELATIVE_RESIDUAL],
   /** Unaveraged element stress over the average at the same node: 10% is a common acceptance level. */
   stressJump: [0.1, 0.25],
-  energyNormError: [0.05, 0.1]
+  energyNormError: [0.05, 0.1],
+  /** Largest displacement over the longest side: past 10% the solve's small-displacement theory is commonly given up. */
+  displacementSize: [0.05, 0.1]
 } as const;
 
 /** Steps per period of the first mode: 20 keeps the Newmark period error under 1%; under 5 the vibration is lost. */
@@ -70,6 +72,7 @@ export function assessResultQuality(input: ResultQualityInput): ResultQuality {
     ...(record ? recordLines(record, summary, input.study, input.unitSystem) : [missingRecordLine()]),
     ...(isModeShapeResultSummary(summary) ? [modesLine(summary.requestedModeCount, summary.convergedModeCount)] : []),
     ...(isModalResultSummary(summary) && summary.massParticipation?.modes.length ? [effectiveMassLine(summary.massParticipation)] : []),
+    ...displacementSizeLines(summary, input.displayModel),
     ...(isStructuralResultSummary(summary) && summary.nonlinear ? nonlinearLines(summary.nonlinear) : []),
     ...(isStructuralResultSummary(summary) && summary.frequencyResponse ? [sweepLine(summary.frequencyResponse)] : []),
     convergenceLine(input)
@@ -286,6 +289,27 @@ function peakLocationLine(site: NonNullable<NonNullable<SolveRecord["stress"]>["
     case "elsewhere":
       return { id: "peak_location", label, value: distance ? `${formatResultMetric(distance.value, distance.units)} from the nearest support` : "Away from sharp corners", status: "pass", detail: "Not at a support edge or a sharp inside corner, so it can settle as the mesh is refined." };
   }
+}
+
+/** Every solve writes balance on the undeformed shape, which only holds while the part keeps close to it. */
+function displacementSizeLines(summary: ResultSummary, displayModel: ResultQualityInput["displayModel"]): QualityLine[] {
+  const dimensions = displayModel?.dimensions;
+  if (!isStructuralResultSummary(summary) || !dimensions) return [];
+  const longestMm = Math.max(dimensions.x, dimensions.y, dimensions.z) * (dimensions.units === "m" ? 1000 : 1);
+  const share = lengthForUnits(summary.maxDisplacement, summary.maxDisplacementUnits, "SI").value / longestMm;
+  if (!Number.isFinite(share)) return [];
+  const status = grade(share, LIMITS.displacementSize);
+  return [{
+    id: "displacement_size",
+    label: "Displacement against part size",
+    value: `${share > 0 && share < 0.001 ? "Under 0.1%" : formatPercent(share)} of the longest side`,
+    status,
+    detail: {
+      pass: "Small enough for equations written for the undeformed shape. A thin sheet held along its edges is the exception: it stiffens once it moves by about half its thickness.",
+      check: "The part moves far enough to change how it carries its load, which this solve leaves out. Take stress and displacement as approximate.",
+      concern: "The part moves too far for equations written for the undeformed shape. The result shows that it is too flexible or loaded too heavily, not where it ends up. Check the size and unit of the loads, the material and the supports."
+    }[status]
+  }];
 }
 
 function modesLine(requested: number, converged: number): QualityLine {
