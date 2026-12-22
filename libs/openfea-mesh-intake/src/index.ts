@@ -12,12 +12,7 @@ export {
   bracketSolidVolumeMm3,
   type BracketGeometryDescriptor
 } from "./bracketGeo";
-export {
-  buildCoreModelFromCloudMesh,
-  mapSelectionToSurfaceSet,
-  type SelectionMappingDiagnostic,
-  type SelectionMappingMode
-} from "./coreModelFromMesh";
+export { coreMeshModelFromVolumeMesh, UNASSIGNED_MATERIAL_NAME } from "./coreModelFromMesh";
 export {
   attributeFacetsToStepFaces,
   buildStepAttributionTessellation,
@@ -95,8 +90,6 @@ export {
   type StepSurfacePreviewMesh
 } from "./wasmMesher";
 export type {
-  CloudAnalysisType,
-  CloudStudyLike,
   CloudVolumeElement,
   CoreVolumeMeshArtifact,
   ElementOrderFallbackMetadata,

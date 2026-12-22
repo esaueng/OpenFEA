@@ -10,7 +10,7 @@
 // linear-solve round-off the named tolerance allows.
 import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
-import { buildCoreModelFromCloudMesh, elevateVolumeMeshArtifactToTet10, parseGmshMeshToCoreVolumeMesh, type CoreVolumeMeshArtifact } from "@openfea/mesh-intake";
+import { coreMeshModelFromVolumeMesh, elevateVolumeMeshArtifactToTet10, parseGmshMeshToCoreVolumeMesh, type CoreVolumeMeshArtifact } from "@openfea/mesh-intake";
 import { buildOpenFeaCoreModelForStudy, openFeaCoreEligibility } from "@openfea/core-adapter";
 import { StudySchema, type Constraint, type CustomMaterial, type DisplayModel, type Study } from "@openfea/schema";
 import { trySolveOpenFeaCoreStudy } from "./openfeaCoreSolve";
@@ -135,21 +135,7 @@ function solve(input: Study, units: "m" | "mm"): { summary: SolvedSummary } {
 
 function withStoredMesh(input: Study, units: "m" | "mm"): Study {
   const artifact = blockArtifact(units);
-  const model = buildCoreModelFromCloudMesh({
-    study: {
-      id: input.id,
-      type: input.type,
-      materialAssignments: input.materialAssignments,
-      namedSelections: input.namedSelections,
-      constraints: input.constraints,
-      loads: input.loads,
-      contacts: input.contacts,
-      solverSettings: input.solverSettings as Record<string, unknown>
-    },
-    materials: [STEEL],
-    volumeMesh: artifact,
-    analysisType: input.type as "static_stress" | "modal_analysis"
-  });
+  const model = coreMeshModelFromVolumeMesh(artifact);
   return {
     ...input,
     meshSettings: {

@@ -5,9 +5,9 @@
 // "PLC Error: A segment and a facet intersect" boundary-recovery failure.
 import { solveStaticLinearTet } from "@openfea/solver-cpu";
 import { describe, expect, it } from "vitest";
-import { buildCoreModelFromCloudMesh } from "./coreModelFromMesh";
 import { parseGmshMeshToCoreVolumeMesh } from "./gmshMeshParser";
 import { generateDisjointBarsStep, generateOverlappingTBarStep, generateSeriesBarsStep, generateTouchingTBarStep } from "./stepFixtures";
+import { coreModelOnMesh, studyFixture } from "./testStudy";
 import { diagnoseStepMeshFailure, meshStepToMshV2, StepGeometryError } from "./wasmMesher";
 
 describe("multi-body STEP fusion", () => {
@@ -77,19 +77,19 @@ describe("per-body STEP meshing (plan 036 R1.3)", () => {
     const tagged = { ...artifact, surfaceFacets: artifact.surfaceFacets.map((facet) => ({ ...facet, sourceSelectionRef: facet.center && faceOf(facet.center) })) };
     const E1 = 200e9;
     const E2 = 70e9;
-    const material = (id: string, youngModulus: number, poissonRatio: number) => ({ id, name: id, youngModulus, poissonRatio, density: 7850, yieldStrength: 250e6 });
-    const model = buildCoreModelFromCloudMesh({
-      study: {
-        type: "static_stress",
-        materialAssignments: [{ materialId: "series-a", bodyId: "step-object-1" }, { materialId: "series-b", bodyId: "step-object-2" }],
-        constraints: (["x0", "y0", "z0"] as const).map((face, index) => ({ id: `roller-${index}`, type: "prescribed_displacement", selectionRef: face, parameters: { component: face[0], value: 0 } })),
-        loads: [{ id: "pull", type: "force", selectionRef: "xL", parameters: { value: 8000, direction: [1, 0, 0] } }]
-      },
-      // Equal lateral strain (nu/E) keeps the bonded interface free of transverse stress.
-      materials: [material("series-a", E1, 0.3), material("series-b", E2, 0.3 * (E2 / E1))],
-      volumeMesh: tagged,
-      analysisType: "static_stress"
+    // Equal lateral strain (nu/E) keeps the bonded interface free of transverse stress.
+    const material = (id: string, youngsModulus: number, poissonRatio: number) => ({
+      id, name: id, category: "metal" as const, youngsModulus, poissonRatio, density: 7850, yieldStrength: 250e6, verification: "user_supplied_unverified" as const
     });
+    const model = coreModelOnMesh(tagged, studyFixture({
+      materialAssignments: [["series-a", "step-object-1"], ["series-b", "step-object-2"]].map(([materialId, bodyId]) => ({
+        id: bodyId, materialId, bodyId, selectionRef: "body", parameters: {}, status: "complete"
+      })),
+      constraints: (["x0", "y0", "z0"] as const).map((face, index) => ({
+        id: `roller-${index}`, type: "prescribed_displacement", selectionRef: face, parameters: { component: face[0], value: 0 }, status: "complete"
+      })),
+      loads: [{ id: "pull", type: "force", selectionRef: "xL", parameters: { value: 8000, direction: [1, 0, 0] }, status: "complete" }]
+    }), [material("series-a", E1, 0.3), material("series-b", E2, 0.3 * (E2 / E1))]);
     expect(model.elementBlocks.map((block) => [block.name, block.material])).toEqual([["body:step-object-1", "series-a"], ["body:step-object-2", "series-b"]]);
 
     const solved = solveStaticLinearTet(model);

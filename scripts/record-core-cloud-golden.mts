@@ -26,10 +26,11 @@ import { createLocalSampleProject } from "../apps/openfea-web/src/localProjectFa
 import type { SampleAnalysisType, SampleModelId } from "../apps/openfea-web/src/lib/api";
 import {
   buildOpenFeaCoreModelForStudy,
+  displayComponentToSolverFrame,
+  displayDirectionToSolverFrame,
   geometrySourceForStudy,
   hasActualCoreVolumeMesh,
   isComplexGeometry,
-  studyForCoreGeometryDispatch,
   OPENFEA_CORE_MESH_REQUIRED_REASON,
   type CoreCloudGeometrySource
 } from "@openfea/core-adapter";
@@ -47,6 +48,22 @@ function geometryWithMeshPreset(geometry: CoreCloudGeometrySource, study: Study)
   if (geometry.kind !== "sample_procedural" || !geometry.descriptor) return geometry;
   const meshSize = CLOUD_PROCEDURAL_MESH_SIZE_MM[study.meshSettings.preset] ?? CLOUD_PROCEDURAL_MESH_SIZE_MM.medium;
   return { ...geometry, descriptor: { ...geometry.descriptor, meshSize } };
+}
+
+/** Frozen copy of the retired adapter helper: load directions and support components in the solver frame. */
+function studyForCoreGeometryDispatch(study: Study, displayModel: DisplayModel | undefined): Study {
+  return {
+    ...study,
+    constraints: study.constraints.map((constraint) => {
+      const components = constraint.parameters.components as Array<"x" | "y" | "z"> | undefined;
+      if (constraint.type !== "fixed" || !components) return constraint;
+      return { ...constraint, parameters: { ...constraint.parameters, components: components.map((component) => displayComponentToSolverFrame(component, displayModel)).sort() } };
+    }),
+    loads: study.loads.map((load) => {
+      const direction = load.parameters.direction as [number, number, number] | undefined;
+      return direction ? { ...load, parameters: { ...load.parameters, direction: displayDirectionToSolverFrame(direction, displayModel) } } : load;
+    })
+  };
 }
 
 function openFeaCoreCloudSolveRequest(runId: string, study: Study, displayModel: DisplayModel | undefined) {

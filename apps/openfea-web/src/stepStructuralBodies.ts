@@ -1,4 +1,5 @@
 import type { Study } from "@openfea/schema";
+import { payloadContactKey, type PayloadContact } from "@openfea/core-adapter";
 import type { StepBodyBounds, StepBodyIdentity } from "@openfea/mesh-intake";
 import { bodyElementBlockName, bodyLabelForId, materialAssignmentForBody } from "@openfea/materials";
 import { payloadObjectForLoad } from "./loadPreview";
@@ -189,40 +190,12 @@ export function planStepStructuralBodies(study: Study, registry: StepFaceRegistr
   };
 }
 
-/** Apply contact-face substitutions only to the study used to build the Core model. */
-export function studyWithStepPayloadContacts(
-  study: Study,
-  registry: StepFaceRegistry,
-  plan: StepStructuralBodyPlan
-): Study {
-  const occupiedSelectionIds = new Set(study.namedSelections.map((selection) => selection.id));
-  const contactSelectionIdByLoadId = new Map<string, string>();
-  const contactSelections = Object.entries(plan.payloadContactFaceByLoadId).map(([loadId, faceId]) => {
-    const displayFace = registry.displayFaces.find((face) => face.id === faceId);
-    const selectionId = availablePayloadContactSelectionId(loadId, occupiedSelectionIds);
-    occupiedSelectionIds.add(selectionId);
-    contactSelectionIdByLoadId.set(loadId, selectionId);
-    return {
-      id: selectionId,
-      name: `Payload contact · ${displayFace?.label ?? faceId}`,
-      entityType: "face" as const,
-      geometryRefs: [{
-        bodyId: "body-uploaded",
-        entityType: "face" as const,
-        entityId: faceId,
-        label: displayFace?.label ?? faceId
-      }],
-      fingerprint: `payload-contact:${faceId}`
-    };
+/** The contact faces the plan found, for the run to rest each payload on. The study keeps the user's own selections. */
+export function stepPayloadContacts(study: Study, plan: StepStructuralBodyPlan): PayloadContact[] {
+  return study.loads.flatMap((load) => {
+    const faceId = plan.payloadContactFaceByLoadId[load.id];
+    return faceId ? [{ loadId: load.id, payloadKey: payloadContactKey(load), faceId }] : [];
   });
-  return {
-    ...study,
-    namedSelections: [...study.namedSelections, ...contactSelections],
-    loads: study.loads.map((load) => {
-      if (!plan.payloadContactFaceByLoadId[load.id]) return load;
-      return { ...load, selectionRef: contactSelectionIdByLoadId.get(load.id)! };
-    })
-  };
 }
 
 export function stepStructuralBodyWarning(plan: StepStructuralBodyPlan): string {
@@ -271,19 +244,4 @@ function supportPointOnBounds(bounds: StepBodyBounds, direction: [number, number
     center[1] + direction[1] * distance,
     center[2] + direction[2] * distance
   ];
-}
-
-function payloadContactSelectionId(loadId: string): string {
-  return `selection-payload-contact-${loadId}`;
-}
-
-function availablePayloadContactSelectionId(loadId: string, occupiedIds: ReadonlySet<string>): string {
-  const baseId = payloadContactSelectionId(loadId);
-  let candidate = baseId;
-  let suffix = 2;
-  while (occupiedIds.has(candidate)) {
-    candidate = `${baseId}-${suffix}`;
-    suffix += 1;
-  }
-  return candidate;
 }

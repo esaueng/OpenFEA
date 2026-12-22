@@ -6,7 +6,7 @@
 // closed-form fields exactly; the tolerances only absorb solver round-off.
 import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
-import { buildCoreModelFromCloudMesh, parseGmshMeshToCoreVolumeMesh, type CoreVolumeMeshArtifact } from "@openfea/mesh-intake";
+import { coreMeshModelFromVolumeMesh, parseGmshMeshToCoreVolumeMesh, type CoreVolumeMeshArtifact } from "@openfea/mesh-intake";
 import { buildOpenFeaCoreModelForStudy, openFeaCoreEligibility } from "@openfea/core-adapter";
 import { StudySchema, type CustomMaterial, type DisplayModel, type ResultField, type Study } from "@openfea/schema";
 import { trySolveOpenFeaCoreStudy } from "./openfeaCoreSolve";
@@ -107,16 +107,16 @@ describe("per-body materials: two bars in series", () => {
     }
   });
 
-  test("the run applies the current per-body assignments to a mesh made with different ones", () => {
-    const meshedWith = perBodyStudy("static_stress");
+  test("the run applies the current per-body assignments to whatever mesh is stored", () => {
+    const original = perBodyStudy("static_stress");
     const swapped: Study = {
-      ...meshedWith,
-      materialAssignments: meshedWith.materialAssignments.map((assignment) => ({
+      ...original,
+      materialAssignments: original.materialAssignments.map((assignment) => ({
         ...assignment,
         materialId: assignment.bodyId === BODY_1 ? MATERIAL_B.id : MATERIAL_A.id
       }))
     };
-    const core = buildOpenFeaCoreModelForStudy(withStoredMesh(swapped, meshedWith, "m"), displayModel(), CUSTOM_MATERIALS);
+    const core = buildOpenFeaCoreModelForStudy(withStoredMesh(swapped, "m"), displayModel(), CUSTOM_MATERIALS);
     const youngByBlock = new Map(core.model.elementBlocks.map((block) => [
       block.name,
       core.model.materials.find((material) => material.name === block.material)?.youngModulus
@@ -141,12 +141,12 @@ describe("per-body materials: two bars in series", () => {
   test("a body with no material at all fails the run honestly", () => {
     const study = perBodyStudy("static_stress");
     const missing: Study = { ...study, materialAssignments: study.materialAssignments.filter((assignment) => assignment.bodyId === BODY_2) };
-    expect(() => buildOpenFeaCoreModelForStudy(withStoredMesh(missing, study, "m"), displayModel(), CUSTOM_MATERIALS)).toThrow(/Body 1 has no material/);
+    expect(() => buildOpenFeaCoreModelForStudy(withStoredMesh(missing, "m"), displayModel(), CUSTOM_MATERIALS)).toThrow(/Body 1 has no material/);
   });
 
   test("differing per-body materials on a mesh without body identity ask for a new mesh", () => {
     const study = perBodyStudy("static_stress");
-    const legacyMesh = withStoredMesh(study, legacyStudy(), "m", { bodyIdentity: false });
+    const legacyMesh = withStoredMesh(study, "m", { bodyIdentity: false });
     expect(() => buildOpenFeaCoreModelForStudy(legacyMesh, displayModel(), CUSTOM_MATERIALS)).toThrow(/Generate the mesh again/);
     const eligibility = openFeaCoreEligibility(legacyMesh, displayModel(), undefined, CUSTOM_MATERIALS);
     expect(eligibility.ok ? "" : eligibility.reason).toMatch(/Generate the mesh again/);
@@ -181,7 +181,7 @@ describe("legacy single-material projects", () => {
     for (const key of ["maxStress", "maxDisplacement", "safetyFactor"] as const) {
       expectRelative(result.summary[key], LEGACY_SUMMARY[key], EQUIVALENCE_RELATIVE_TOLERANCE);
     }
-    const core = buildOpenFeaCoreModelForStudy(withStoredMesh(study, study, "m", { bodyIdentity: false }), displayModel(), CUSTOM_MATERIALS);
+    const core = buildOpenFeaCoreModelForStudy(withStoredMesh(study, "m", { bodyIdentity: false }), displayModel(), CUSTOM_MATERIALS);
     expect(core.model.materials.map((material) => material.name)).toEqual([MATERIAL_A.id]);
     expect(core.model.elementBlocks.map((block) => block.name)).toEqual(["solid"]);
   });
@@ -194,7 +194,7 @@ type SolvedResult = { summary: Record<"maxStress" | "maxDisplacement" | "safetyF
 
 function solve(study: Study, units: "m" | "mm", options: { bodyIdentity?: boolean } = {}): SolvedResult {
   const solved = trySolveOpenFeaCoreStudy({
-    study: withStoredMesh(study, study, units, options),
+    study: withStoredMesh(study, units, options),
     runId: `run-${study.type}-${units}`,
     displayModel: displayModel(),
     customMaterials: CUSTOM_MATERIALS
@@ -203,22 +203,9 @@ function solve(study: Study, units: "m" | "mm", options: { bodyIdentity?: boolea
   return { ...(solved.result as unknown as SolvedResult), solverUnits: units };
 }
 
-function withStoredMesh(study: Study, meshedWith: Study, units: "m" | "mm", options: { bodyIdentity?: boolean } = {}): Study {
+function withStoredMesh(study: Study, units: "m" | "mm", options: { bodyIdentity?: boolean } = {}): Study {
   const artifact = seriesBarArtifact(units, options.bodyIdentity ?? true);
-  const model = buildCoreModelFromCloudMesh({
-    study: {
-      id: meshedWith.id,
-      type: meshedWith.type,
-      materialAssignments: meshedWith.materialAssignments,
-      namedSelections: meshedWith.namedSelections,
-      constraints: meshedWith.constraints,
-      loads: meshedWith.loads,
-      contacts: meshedWith.contacts
-    },
-    materials: CUSTOM_MATERIALS,
-    volumeMesh: artifact,
-    analysisType: meshedWith.type as "static_stress" | "steady_state_thermal"
-  });
+  const model = coreMeshModelFromVolumeMesh(artifact);
   return {
     ...study,
     meshSettings: {

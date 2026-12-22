@@ -1,3 +1,4 @@
+import { payloadContactKey } from "@openfea/core-adapter";
 import type { Study } from "@openfea/schema";
 import type { OcctMesh } from "occt-import-js";
 import { describe, expect, it } from "vitest";
@@ -6,8 +7,8 @@ import {
   planStepStructuralBodies,
   stepFuseBodyGroups,
   stepMaterialBodyIdentities,
-  stepStructuralBodyWarning,
-  studyWithStepPayloadContacts
+  stepPayloadContacts,
+  stepStructuralBodyWarning
 } from "./stepStructuralBodies";
 
 describe("STEP structural body planning", () => {
@@ -32,17 +33,10 @@ describe("STEP structural body planning", () => {
     expect(structuralAttribution.faceIds).toEqual(["step-face-0"]);
     expect(structuralAttribution.indices).toHaveLength(3);
 
-    const dispatchStudy = studyWithStepPayloadContacts(study, registry, plan!);
-    const payloadLoad = dispatchStudy.loads.find((load) => load.id === "payload-rod-1");
-    const contact = dispatchStudy.namedSelections.find((selection) => selection.id === payloadLoad?.selectionRef);
-    expect(payloadLoad?.selectionRef).toBe("selection-payload-contact-payload-rod-1");
-    expect(contact?.geometryRefs).toEqual([{
-      bodyId: "body-uploaded",
-      entityType: "face",
-      entityId: "step-face-0",
-      label: registry.displayFaces[0]!.label
-    }]);
-    // This substitution is dispatch-only; the editable study stays on the rod.
+    expect(stepPayloadContacts(study, plan!)).toEqual([
+      { loadId: "payload-rod-1", payloadKey: payloadContactKey(study.loads[0]!), faceId: "step-face-0" }
+    ]);
+    // The study itself stays on the rod.
     expect(study.loads[0]?.selectionRef).toBe("selection-rod-top");
   });
 
@@ -63,39 +57,6 @@ describe("STEP structural body planning", () => {
     study.namedSelections.push(faceSelection("selection-third", "step-face-2"));
 
     expect(planStepStructuralBodies(study, registry)).toBeNull();
-  });
-
-  it("does not replace or retarget an existing selection when a payload contact ID collides", () => {
-    const registry = buildStepFaceRegistry([
-      oneFaceBody([[-2, -2, 0], [2, -2, 0], [0, 2, 0]], [0, 0, -1]),
-      oneFaceBody([[-0.5, -0.5, 1], [0.5, -0.5, 1], [0, 0.5, 1]], [0, 0, 2])
-    ]);
-    const study = payloadStudy();
-    const collidingId = "selection-payload-contact-payload-rod-1";
-    study.namedSelections.push(faceSelection(collidingId, "step-face-1"));
-    study.loads.push({
-      id: "unrelated-force",
-      type: "force",
-      selectionRef: collidingId,
-      parameters: { value: 10, units: "N", direction: [0, 0, -1] },
-      status: "ready"
-    });
-    const plan = {
-      structuralMeshIndices: [0],
-      structuralBodyBounds: [{ min: [-2, -2, -1] as [number, number, number], max: [2, 2, 0] as [number, number, number] }],
-      excludedBodyCount: 1,
-      payloadContactFaceByLoadId: { "payload-rod-1": "step-face-0" }
-    };
-
-    const dispatchStudy = studyWithStepPayloadContacts(study, registry, plan);
-
-    expect(dispatchStudy.namedSelections.find((selection) => selection.id === collidingId)?.geometryRefs[0]?.entityId)
-      .toBe("step-face-1");
-    expect(dispatchStudy.loads.find((load) => load.id === "unrelated-force")?.selectionRef).toBe(collidingId);
-    expect(dispatchStudy.loads.find((load) => load.id === "payload-rod-1")?.selectionRef)
-      .toBe(`${collidingId}-2`);
-    expect(dispatchStudy.namedSelections.find((selection) => selection.id === `${collidingId}-2`)?.geometryRefs[0]?.entityId)
-      .toBe("step-face-0");
   });
 
   it("resolves pairwise Boolean fuse selections to only their connected STEP bodies", () => {

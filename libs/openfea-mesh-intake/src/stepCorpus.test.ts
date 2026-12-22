@@ -4,8 +4,8 @@
 // with a fused gusset (boolean union seams), and a deliberately thin-walled
 // tray (2 mm walls). Per fixture: meshes successfully (Delaunay with the
 // existing Frontal auto-retry), zero inverted elements, a single connected
-// component, min SICN sanity when the quality query is available, and at
-// least one selection maps via byFace after facet->face attribution.
+// component, min SICN sanity when the quality query is available, and a
+// support on the largest face reaches that whole face.
 //
 // The per-fixture stats table (algorithm, nodes/elements, minSICN, wall time)
 // is printed as test output — that log IS part of the deliverable.
@@ -16,8 +16,8 @@ import {
   buildStepAttributionTessellation,
   type StepAttributionTessellation
 } from "./facetFaceAttribution";
-import { mapSelectionToSurfaceSet, type SelectionMappingDiagnostic } from "./coreModelFromMesh";
 import { parseGmshMeshToCoreVolumeMesh } from "./gmshMeshParser";
+import { coreModelOnMesh, faceSelection, studyFixture } from "./testStudy";
 import { meshStepToMshV2 } from "./wasmMesher";
 
 type CorpusEntry = {
@@ -85,24 +85,17 @@ describe("STEP robustness corpus (gmsh-wasm + facet->face attribution)", () => {
       expect(attributed.length).toBe(report.sets.length);
       expect(report.attributedFacetCount).toBe(artifact.surfaceFacets.length);
 
-      // Selection-mapping gate: the largest display face maps via byFace.
-      const largestFaceId = largestFace(tessellation);
-      const diagnostics: SelectionMappingDiagnostic[] = [];
-      const mapped = mapSelectionToSurfaceSet({
-        study: {
-          namedSelections: [{
-            id: "selection-corpus-face",
-            entityType: "face",
-            geometryRefs: [{ entityType: "face", entityId: largestFaceId }]
-          }]
-        },
-        volumeMesh: artifact,
-        selectionRef: "selection-corpus-face",
-        role: "fixed_support",
-        diagnostics
-      });
-      expect(mapped.facets.length).toBeGreaterThan(0);
-      expect(diagnostics[0]?.mode).toBe("byFace");
+      // Selection-mapping gate: a support on the largest display face holds exactly that face.
+      const largest = largestFace(tessellation);
+      const model = coreModelOnMesh(artifact, studyFixture({
+        type: "modal_analysis",
+        solverSettings: { modeCount: 1 },
+        namedSelections: [faceSelection("corpus-face", largest.faceId)],
+        constraints: [{ id: "fixed", type: "fixed", selectionRef: "corpus-face", parameters: {}, status: "complete" }]
+      }));
+      const held = new Set(model.surfaceSets!.find((set) => set.name === "corpus-face")!.facets);
+      const heldArea = artifact.surfaceFacets.filter((facet) => held.has(facet.id)).reduce((total, facet) => total + facet.area! * 1e6, 0);
+      expect(Math.abs(heldArea / largest.area - 1)).toBeLessThan(0.02);
 
       console.log(
         `[A-M3 corpus] fixture=${entry.fixture} algorithm3D=${meshed.algorithm3D} ` +
@@ -115,7 +108,7 @@ describe("STEP robustness corpus (gmsh-wasm + facet->face attribution)", () => {
   }
 });
 
-function largestFace(tessellation: StepAttributionTessellation): string {
+function largestFace(tessellation: StepAttributionTessellation): { faceId: string; area: number } {
   const areas = new Map<number, number>();
   const triangleCount = tessellation.indices.length / 3;
   for (let triangle = 0; triangle < triangleCount; triangle += 1) {
@@ -129,7 +122,7 @@ function largestFace(tessellation: StepAttributionTessellation): string {
     areas.set(face, (areas.get(face) ?? 0) + Math.hypot(nx, ny, nz) / 2);
   }
   const winner = [...areas.entries()].sort((left, right) => right[1] - left[1])[0]!;
-  return tessellation.faceIds[winner[0]]!;
+  return { faceId: tessellation.faceIds[winner[0]]!, area: winner[1] };
 }
 
 function vertex(tessellation: StepAttributionTessellation, index: number): [number, number, number] {

@@ -1,23 +1,17 @@
-import { elasticSupportStiffness, fixedSupportComponents, SUPPORT_COMPONENTS } from "@openfea/schema/supports";
+import { elasticSupportStiffness } from "@openfea/schema/supports";
 import {
   connectedComponents,
-  deriveFixedSupportNodeSetFromSurface,
   elevateTet4MeshToTet10,
   finiteExtrema,
   solverSurfaceMeshFromModel,
-  symmetrySupportAxisForFacets,
   validateModelJson,
   volumeMeshToModelJson,
   OPENFEA_MODEL_SCHEMA_VERSION,
-  type LoadJson,
   type OpenFEAModelJson,
   type CoreStructuralSolveResult,
-  type StepJson,
-  type SurfaceFacetJson,
-  type SurfaceSetJson
+  type StepJson
 } from "@openfea/core";
 import { solveSteadyStateThermal, type DynamicLoadProfile } from "@openfea/solver-cpu";
-import { foundationModulusToSolverUnits, pressureToPascals, pressureToSolverStress } from "@openfea/units";
 import { CPU_TET_DOF_THRESHOLD, MAX_WEBGPU_TET4_DOFS, WEBGPU_TET4_AUTOMATIC_ENABLED, solveStaticTet4ModelWebGpu } from "@openfea/solver-webgpu";
 import {
   BROWSER_SOLVE_LIMITS,
@@ -36,7 +30,6 @@ import {
   resolveMaterial
 } from "@openfea/materials";
 import {
-  type Constraint,
   type CustomMaterial,
   type Diagnostic,
   type DisplayModel,
@@ -49,26 +42,27 @@ import {
   type LoadCombination,
   type RunVariantResult,
   type RunVariantRef,
-  type Study,
-  type SupportComponent
+  type Study
 } from "@openfea/schema";
-import { inferGlobalCriticalPrintAxis, selectionRefsFor } from "@openfea/study-core";
+import { inferGlobalCriticalPrintAxis } from "@openfea/study-core";
+import type { SelectionMappingDiagnostic } from "./faceMapping";
 import {
-  selectionPlaneMatches,
-  topologySpanIsUsable
-} from "./topology-policy";
+  dimensionMeters,
+  displayModelUsesUprightSolverFrame,
+  vector3,
+  type DisplayFrameTransform,
+  type Vec3
+} from "./frames";
+import { displayFaceSurfaceSets, loadActs, PRESSURE_AS_TRACTION_DIAGNOSTIC_ID, studyConditionsOnMesh, type PayloadContact } from "./studyConditions";
 
 import {
   COMPLEX_CORE_MESH_REQUIRED_REASON,
   DEFAULT_DYNAMIC_OUTPUT_INTERVAL_SECONDS,
   MIN_DYNAMIC_OUTPUT_INTERVAL_SECONDS,
   OPENFEA_CORE_MESH_REQUIRED_REASON,
-  STANDARD_GRAVITY,
   type CoreSolveCapabilities,
-  type NormalizedBrowserSolverBackend,
   type OpenFeaCoreEligibility,
-  type OpenFeaCoreSolveOutcome,
-  type ResolvedSolverBackend
+  type OpenFeaCoreSolveOutcome
 } from "./backend";
 
 export {
@@ -90,19 +84,16 @@ export {
 
 export { WEBGPU_DEVICE_LOST_CODE, WEBGPU_OUT_OF_MEMORY_CODE } from "@openfea/solver-webgpu";
 
-export {
-  TOPOLOGY_MAPPING_POLICY,
-  selectionPlaneMatches,
-  selectionPlaneTolerance,
-  topologySpanIsUsable,
-  topologySpanTolerance
-} from "./topology-policy";
-
-type Vec3 = [number, number, number];
+export { displayComponentToSolverFrame, displayDirectionToSolverFrame, displayPointToSolverFrame, type DisplayFrameTransform } from "./frames";
+export { UnmappedFaceError, type SelectionMappingDiagnostic, type SelectionMappingMode } from "./faceMapping";
+export { mapStudySelections, payloadContactKey, type PayloadContact } from "./studyConditions";
+export { TOPOLOGY_MAPPING_POLICY, topologySpanIsUsable, topologySpanTolerance } from "./topology-policy";
 
 type CoreStudyModel = {
   model: OpenFEAModelJson;
-  renderNodePoints: Vec3[];
+  selectionMapping: SelectionMappingDiagnostic[];
+  /** Approximations made while applying a load, by study load id. */
+  diagnosticsByLoadId: ReadonlyMap<string, Diagnostic>;
   meshSource: ResultProvenance["meshSource"];
   meshConnectivity?: {
     connectedComponents: number;
@@ -111,7 +102,6 @@ type CoreStudyModel = {
 
 type CoreTetMesh = {
   solverCoordinates: number[];
-  renderNodePoints: Vec3[];
   connectivity: number[];
 };
 
@@ -126,7 +116,8 @@ export type CoreMeshStatistics = {
 
 type ActualCoreVolumeMeshArtifact = {
   model: OpenFEAModelJson;
-  renderNodePoints?: Vec3[];
+  displayFrame?: DisplayFrameTransform;
+  payloadContacts?: PayloadContact[];
   meshConnectivity?: {
     connectedComponents?: number;
   };
@@ -240,97 +231,6 @@ export function geometrySourceForStudy(study: Study, displayModel?: DisplayModel
   return null;
 }
 
-/**
- * Built-in sample geometry is authored in display-model space (Y axis = height) and the
- * viewer stands it upright with the legacy +90 deg X base rotation, while every OpenFEA
- * Core solver mesh for that geometry (structured block, procedural bracket, and
- * the structured block Core model built below) lives in the upright solver frame that
- * rotation produces (Z axis = height). Uploaded CAD/mesh geometry is meshed in its own
- * file coordinates, which the viewer renders without the base rotation, so its
- * directions pass through unchanged.
- */
-export function displayDirectionToSolverFrame(direction: Vec3, displayModel: DisplayModel | undefined): Vec3 {
-  if (!displayModel || !displayModelUsesUprightSolverFrame(displayModel)) {
-    return [direction[0], direction[1], direction[2]];
-  }
-  return [direction[0], negated(direction[2]), direction[1]];
-}
-
-export function displayPointToSolverFrame(point: Vec3, displayModel: DisplayModel | undefined): Vec3 {
-  if (!displayModel?.dimensions || !displayModelUsesUprightSolverFrame(displayModel)) {
-    return [point[0], point[1], point[2]];
-  }
-  const bounds = renderBoundsForDisplayModel(displayModel);
-  const dimensions = dimensionMeters(displayModel.dimensions);
-  const boundsLength = boundsCharacteristicLength(bounds);
-  const physical: Vec3 = [0, 0, 0];
-  for (let axis = 0; axis < 3; axis += 1) {
-    const span = bounds.max[axis]! - bounds.min[axis]!;
-    physical[axis] = topologySpanIsUsable(span, boundsLength)
-      ? ((point[axis]! - bounds.min[axis]!) / span) * dimensions[axis]!
-      : dimensions[axis]! / 2;
-  }
-  return [physical[0], dimensions[2] - physical[2], physical[1]];
-}
-
-/**
- * Support components are chosen in the display-model frame, like load
- * directions. Legacy sample models solve in an upright frame, so their display
- * Y and Z swap; uploaded geometry keeps its axes.
- */
-export function displayComponentToSolverFrame(component: SupportComponent, displayModel: DisplayModel | undefined): SupportComponent {
-  const unit: Vec3 = component === "x" ? [1, 0, 0] : component === "y" ? [0, 1, 0] : [0, 0, 1];
-  const mapped = displayDirectionToSolverFrame(unit, displayModel);
-  return mapped[0] !== 0 ? "x" : mapped[1] !== 0 ? "y" : "z";
-}
-
-/** A fixed support's solver-frame components, in x, y, z order (all three when the study names none). */
-function solverFixedSupportComponents(constraint: Pick<Constraint, "type" | "parameters">, displayModel: DisplayModel | undefined): SupportComponent[] {
-  const mapped = new Set(fixedSupportComponents(constraint).map((component) => displayComponentToSolverFrame(component, displayModel)));
-  return SUPPORT_COMPONENTS.filter((component) => mapped.has(component));
-}
-
-function negated(value: number): number {
-  return value === 0 ? 0 : -value;
-}
-
-/**
- * Study load directions are recorded in display-model space, while the local Core
- * pipeline applies them in the solver frame. Rotate them into that frame so the
- * solved deformation matches the load arrows shown in the viewer.
- */
-export function studyForCoreGeometryDispatch(study: Study, displayModel: DisplayModel | undefined): Study {
-  if (!displayModel || !displayModelUsesUprightSolverFrame(displayModel)) return study;
-  return {
-    ...study,
-    constraints: study.constraints.map((constraint) => constraint.type === "fixed" && constraint.parameters.components !== undefined
-      ? { ...constraint, parameters: { ...constraint.parameters, components: solverFixedSupportComponents(constraint, displayModel) } }
-      : constraint),
-    loads: study.loads.map((load) => {
-      const direction = vector3(load.parameters.direction);
-      const remotePoint = vector3(load.parameters.remotePoint);
-      if (!direction && !remotePoint) return load;
-      return {
-        ...load,
-        parameters: {
-          ...load.parameters,
-          ...(direction ? { direction: displayDirectionToSolverFrame(direction, displayModel) } : {}),
-          ...(remotePoint ? { remotePoint: displayPointToSolverFrame(remotePoint, displayModel) } : {})
-        }
-      };
-    })
-  };
-}
-
-function displayModelUsesUprightSolverFrame(displayModel: DisplayModel): boolean {
-  // Mirrors the viewer rule for the legacy sample base rotation (modelOrientation.ts):
-  // uploaded geometry and empty models render without it.
-  return displayModel.bodyCount !== 0 &&
-    !displayModel.nativeCad &&
-    !displayModel.visualMesh &&
-    !displayModel.id.includes("uploaded");
-}
-
 export function isComplexGeometry(displayModel: DisplayModel | undefined, study?: Study): boolean {
   if (!displayModel) return false;
   if (hasActualCoreVolumeMeshForDisplay(displayModel)) return true;
@@ -361,10 +261,8 @@ export function openFeaCoreEligibility(
     return { ok: false, reason: COMPLEX_CORE_MESH_REQUIRED_REASON };
   }
   if (!study.materialAssignments.length) return { ok: false, reason: "OpenFEA Core requires an assigned material." };
-  let material: MaterialStudyResolution;
   let assignedMaterials: MaterialStudyResolution[];
   try {
-    material = materialForStudy(study, customMaterials);
     assignedMaterials = study.materialAssignments.map((assignment) => materialResolutionForAssignment(assignment, customMaterials));
   } catch (error) {
     return { ok: false, reason: error instanceof Error ? error.message : "OpenFEA Core could not resolve the assigned material." };
@@ -406,7 +304,7 @@ export function openFeaCoreEligibility(
   ]);
   const requiredLoadIds = new Set(structuralLoadCases(study).filter((loadCase) => requiredCaseIds.has(loadCase.id)).flatMap((loadCase) => loadCase.loadIds));
   if (!requiredCaseIds.size) return { ok: false, reason: "OpenFEA Core requires at least one enabled load case or combination." };
-  const hasNonzeroLoad = study.loads.some((load) => requiredLoadIds.has(load.id) && Math.hypot(...forceVectorForLoad(load, displayModel, material.material.density)) > 1e-12);
+  const hasNonzeroLoad = study.loads.some((load) => requiredLoadIds.has(load.id) && loadActs(load));
   if (!hasNonzeroLoad && !drivenByImposedMotion) {
     return { ok: false, reason: "OpenFEA Core requires a load with a finite positive value and direction." };
   }
@@ -449,6 +347,7 @@ export function trySolveOpenFeaCoreStudy({ study, runId, displayModel, customMat
       let minTemperature = Infinity, maxTemperature = -Infinity, minHeatFlux = Infinity, maxHeatFlux = -Infinity;
       for (const value of temperature) { minTemperature = Math.min(minTemperature, value); maxTemperature = Math.max(maxTemperature, value); }
       for (const value of heatFlux) { minHeatFlux = Math.min(minHeatFlux, value); maxHeatFlux = Math.max(maxHeatFlux, value); }
+      const thermalWarnings = convergenceWarnings([solved.diagnostics]);
       const provenance = { kind: "opencae_core_fea" as const, solver: "opencae-core-steady-thermal", meshSource: coreBuild.meshSource, resultSource: "computed" as const, units: coreBuild.model.coordinateSystem?.solverUnits ?? "m-N-s-Pa" };
       return {
         ok: true,
@@ -466,7 +365,7 @@ export function trySolveOpenFeaCoreStudy({ study, runId, displayModel, customMat
             reactionHeat: solved.diagnostics.reactionHeatW,
             heatRateUnits: "W",
             energyBalanceRelativeError: solved.diagnostics.energyBalanceRelativeError,
-            ...convergenceWarningSummary([solved.diagnostics]),
+            ...(thermalWarnings.length ? { diagnostics: thermalWarnings } : {}),
             provenance
           },
           fields: [
@@ -514,7 +413,8 @@ export function trySolveOpenFeaCoreStudy({ study, runId, displayModel, customMat
             kind: "case",
             caseId: entry.id,
             result: entry.result,
-            runId
+            runId,
+            loadDiagnostics: loadDiagnosticsForCases(coreBuild, caseById.get(entry.id))
           })),
         ...solved.combinations.map((entry) => runVariantFromCoreResult({
           id: `combination:${entry.id}`,
@@ -526,7 +426,9 @@ export function trySolveOpenFeaCoreStudy({ study, runId, displayModel, customMat
           convergenceInputs: combinationById.get(entry.id)?.factors.flatMap(({ caseId, factor }) => {
             const input = solvedCaseById.get(caseId);
             return factor !== 0 && input ? input.diagnostics : [];
-          })
+          }),
+          loadDiagnostics: loadDiagnosticsForCases(coreBuild, ...(combinationById.get(entry.id)?.factors ?? [])
+            .map(({ caseId, factor }) => factor !== 0 ? caseById.get(caseId) : undefined))
         }))
       ];
       if (variants.length > 1) variants.push(staticEnvelopeVariant(variants, runId));
@@ -568,7 +470,8 @@ export function trySolveOpenFeaCoreStudy({ study, runId, displayModel, customMat
             kind: "case",
             caseId: entry.id,
             result: entry.result,
-            runId
+            runId,
+            loadDiagnostics: loadDiagnosticsForCases(coreBuild, loadCase)
           });
           if (!firstCompleted) firstCompleted = variant;
           onVariantComplete?.(variant, entry.result.surfaceMesh);
@@ -703,7 +606,7 @@ export async function trySolveOpenFeaCoreStudyAutomatic(args: {
       });
       if (!solved.ok) return { ok: false, code: solved.error.code, reason: `OpenFEA Core WebGPU solve failed: ${solved.error.message}` };
       firstCore ??= solved.result;
-      const variant = runVariantFromCoreResult({ id: `case:${loadCase.id}`, name: loadCase.name, kind: "case", caseId: loadCase.id, result: solved.result, runId });
+      const variant = runVariantFromCoreResult({ id: `case:${loadCase.id}`, name: loadCase.name, kind: "case", caseId: loadCase.id, result: solved.result, runId, loadDiagnostics: loadDiagnosticsForCases(coreBuild, loadCase) });
       variants.push(variant);
       onVariantComplete?.(variant, solved.result.surfaceMesh);
     }
@@ -785,7 +688,6 @@ export function buildOpenFeaCoreModelForStudy(
   const coreMaterial = coreMaterialFor(material);
 
   let model: OpenFEAModelJson;
-  let renderNodePoints: Vec3[];
   let meshSource: ResultProvenance["meshSource"];
   let meshConnectivity: CoreStudyModel["meshConnectivity"];
 
@@ -794,7 +696,6 @@ export function buildOpenFeaCoreModelForStudy(
       throw new Error("OpenFEA Core Local requires an actual Core volume mesh with actual_volume_mesh provenance and a connected or explicitly joined assembly.");
     }
     model = cloneModelForLocalSolve(actualMesh.model);
-    renderNodePoints = actualMesh.renderNodePoints?.length ? actualMesh.renderNodePoints : renderNodePointsForModel(model);
     meshSource = "actual_volume_mesh";
     meshConnectivity = connectedComponentCountForActualArtifact(actualMesh)
       ? { connectedComponents: connectedComponentCountForActualArtifact(actualMesh)! }
@@ -826,7 +727,7 @@ export function buildOpenFeaCoreModelForStudy(
         meshSource: "structured_block_core"
       }
     });
-    renderNodePoints = mesh.renderNodePoints;
+    model = { ...model, surfaceSets: displayFaceSurfaceSets(model.surfaceFacets ?? [], displayModel) };
     meshSource = "structured_block_core";
   }
 
@@ -862,266 +763,26 @@ export function buildOpenFeaCoreModelForStudy(
     coordinateSystem: model.coordinateSystem ?? { solverUnits: "m-N-s-Pa", renderCoordinateSpace: "solver" }
   };
 
-  const surfaceSets = [...(model.surfaceSets ?? [])];
-  const elementSets = [...model.elementSets];
-  const nodeSets = [...model.nodeSets.filter((set) => !/^fixedNodes\d+$/.test(set.name))];
-  const boundaryConditions: OpenFEAModelJson["boundaryConditions"] = [];
-  const loads: LoadJson[] = [];
-  const coreLoadNameByStudyLoadId = new Map<string, string>();
-
-  for (const [index, constraint] of study.constraints.entries()) {
-    if (constraint.type !== "fixed" && constraint.type !== "prescribed_temperature" && constraint.type !== "prescribed_displacement" && constraint.type !== "symmetry" && constraint.type !== "elastic_support") {
-      throw new Error(
-        `OpenFEA Core browser solve does not support ${constraint.type} constraints yet (constraint ${constraint.id}). Change it to a fixed support or remove it.`
-      );
-    }
-    const constraintRefs = selectionRefsForStudyEntry(constraint);
-    const surfaceSet = ensureSurfaceSetForSelections(
-      model,
-      renderNodePoints,
-      displayModel,
-      study,
-      constraintRefs,
-      surfaceSets
-    );
-    if (constraint.type === "elastic_support") {
-      // Elastic (Winkler foundation) support, plan 036 R1.5: study values are
-      // N/m^3; the Core model takes its solver unit (N/mm^3 for mm models).
-      const solverUnits = model.coordinateSystem?.solverUnits ?? "m-N-s-Pa";
-      const stiffness = elasticSupportStiffness(constraint);
-      boundaryConditions.push({
-        name: `elasticSupport${index}`,
-        type: "elasticSupport",
-        surfaceSet: surfaceSet.name,
-        normalStiffness: foundationModulusToSolverUnits(stiffness.normal, solverUnits),
-        tangentialStiffness: foundationModulusToSolverUnits(stiffness.tangential, solverUnits)
-      });
-      continue;
-    }
-    const nodeSet = deriveFixedSupportNodeSetFromSurface(`fixedNodes${index}`, surfaceSet.name, { ...model, surfaceSets });
-    if (!nodeSet.nodes.length) throw new Error(`OpenFEA Core Local could not map boundary ${constraintRefs.join(", ")} to mesh nodes.`);
-    nodeSets.push(nodeSet);
-    if (constraint.type === "prescribed_displacement") {
-      // Study values are display mm; the Core model is solver units. The
-      // browser path builds m-based models (structured block + gmsh parser),
-      // so mm → m here; mm-based direct-API models convert at intake.
-      const mm = model.coordinateSystem?.solverUnits === "mm-N-s-MPa";
-      const valueMm = Number(constraint.parameters.value ?? 0);
-      const component = constraint.parameters.component === "x" || constraint.parameters.component === "y" || constraint.parameters.component === "z"
-        ? constraint.parameters.component
-        : "z";
-      boundaryConditions.push({
-        name: `prescribedDisplacement${index}`,
-        type: "prescribedDisplacement",
-        nodeSet: nodeSet.name,
-        component,
-        value: mm ? valueMm : valueMm / 1000
-      });
-      continue;
-    }
-    if (constraint.type === "symmetry") {
-      // Symmetry/roller (plan 036 R1.4): the solver-frame face normal picks
-      // the constrained component; a face off every axis is rejected.
-      const facetById = new Map((model.surfaceFacets ?? []).map((facet) => [facet.id, facet]));
-      const axis = symmetrySupportAxisForFacets(
-        model.nodes.coordinates,
-        surfaceSet.facets.flatMap((facetId) => facetById.get(facetId) ?? [])
-      );
-      if (!axis.ok) throw new Error(`${supportErrorLabel(constraint)}: ${axis.message}`);
-      boundaryConditions.push({ name: `symmetrySupport${index}`, type: "fixed", nodeSet: nodeSet.name, components: [axis.component] });
-      continue;
-    }
-    boundaryConditions.push(constraint.type === "prescribed_temperature"
-      ? { name: `prescribedTemperature${index}`, type: "prescribedTemperature", nodeSet: nodeSet.name, value: Number(constraint.parameters.value ?? 20) }
-      : { name: `fixedSupport${index}`, type: "fixed", nodeSet: nodeSet.name, components: solverFixedSupportComponents(constraint, displayModel) });
-  }
-
-  const density = coreMaterial.density ?? material.material.density;
-  for (const [index, load] of study.loads.entries()) {
-    if (load.type === "heat_generation") {
-      const elementSet = ensureElementSetForSelection(model, elementSets, study, displayModel, load.selectionRef);
-      const raw = Number(load.parameters.value ?? 0);
-      const units = String(load.parameters.units ?? "W/m^3").toLowerCase().replace(/³/g, "^3");
-      const mm = model.coordinateSystem?.solverUnits === "mm-N-s-MPa";
-      const generation = mm ? (units === "w/mm^3" ? raw : raw / 1e9) : (units === "w/mm^3" ? raw * 1e9 : raw);
-      const name = `volumetricHeatGeneration${index}`;
-      loads.push({ name, type: "volumetricHeatGeneration", elementSet: elementSet.name, generation });
-      coreLoadNameByStudyLoadId.set(load.id, name);
-      continue;
-    }
-    if (load.type === "volume_force") {
-      const elementSet = ensureElementSetForSelection(model, elementSets, study, displayModel, load.selectionRef);
-      const direction = normalize(vector3(load.parameters.direction) ?? [0, 0, -1]);
-      const magnitude = forceDensityNewtonsPerCubicMeter(load);
-      if (!direction || !(magnitude > 0)) continue;
-      const mm = model.coordinateSystem?.solverUnits === "mm-N-s-MPa";
-      // Catalog/study magnitudes resolve to N/m^3; mm solver units need N/mm^3.
-      const solverMagnitude = mm ? magnitude / 1_000_000_000 : magnitude;
-      const name = `bodyForceDensity${index}`;
-      loads.push({
-        name,
-        type: "bodyForceDensity",
-        elementSet: elementSet.name,
-        forceDensity: roundVector(displayDirectionToSolverFrame(scaleVector(direction, solverMagnitude), displayModel), 9)
-      });
-      coreLoadNameByStudyLoadId.set(load.id, name);
-      continue;
-    }
-
-    const surfaceSet = ensureSurfaceSetForSelections(
-      model,
-      renderNodePoints,
-      displayModel,
-      study,
-      selectionRefsForStudyEntry(load),
-      surfaceSets
-    );
-    if (load.type === "heat_flux") {
-      const raw = Number(load.parameters.value ?? 0);
-      const units = String(load.parameters.units ?? "W/m^2").toLowerCase().replace(/²/g, "^2");
-      const mm = model.coordinateSystem?.solverUnits === "mm-N-s-MPa";
-      const flux = mm ? (units === "w/mm^2" ? raw : raw / 1e6) : (units === "w/mm^2" ? raw * 1e6 : raw);
-      const name = `surfaceHeatFlux${index}`;
-      loads.push({ name, type: "surfaceHeatFlux", surfaceSet: surfaceSet.name, flux });
-      coreLoadNameByStudyLoadId.set(load.id, name);
-      continue;
-    }
-    if (load.type === "pressure") {
-      const pressure = pressureInSolverStressUnits(load, model);
-      if (pressure <= 0) continue;
-      const pressureDirection = normalize(vector3(load.parameters.direction) ?? [0, 0, -1]);
-      const name = `pressure${index}`;
-      loads.push({
-        name,
-        type: "pressure",
-        surfaceSet: surfaceSet.name,
-        pressure,
-        ...(pressureDirection ? { direction: displayDirectionToSolverFrame(pressureDirection, displayModel) } : {})
-      });
-      coreLoadNameByStudyLoadId.set(load.id, name);
-      continue;
-    }
-
-    if (load.type === "surface_traction") {
-      const direction = normalize(vector3(load.parameters.direction) ?? [0, 0, -1]);
-      const magnitude = pressureInSolverStressUnits(load, model);
-      if (!direction || !(magnitude > 0)) continue;
-      const name = `surfaceTraction${index}`;
-      loads.push({
-        name,
-        type: "surfaceTraction",
-        surfaceSet: surfaceSet.name,
-        traction: roundVector(displayDirectionToSolverFrame(scaleVector(direction, magnitude), displayModel), 9)
-      });
-      coreLoadNameByStudyLoadId.set(load.id, name);
-      continue;
-    }
-
-    if (load.type === "remote_force") {
-      const force = displayDirectionToSolverFrame(forceVectorForLoad(load, displayModel, density), displayModel);
-      const remotePoint = vector3(load.parameters.remotePoint);
-      if (Math.hypot(...force) <= 1e-12 || !remotePoint) continue;
-      const name = `remoteForce${index}`;
-      loads.push({
-        name,
-        type: "remoteForce",
-        surfaceSet: surfaceSet.name,
-        totalForce: roundVector(force, 9),
-        remotePoint: roundVector(renderPointToSolverPoint(remotePoint, renderNodePoints, model.nodes.coordinates, displayModel), 12)
-      });
-      coreLoadNameByStudyLoadId.set(load.id, name);
-      continue;
-    }
-
-    if (load.type === "bolt_preload") {
-      if (study.type !== "static_stress") throw new Error("Equivalent bolt preload is supported for static studies only.");
-      const secondarySelectionRef = typeof load.parameters.secondarySelectionRef === "string"
-        ? load.parameters.secondarySelectionRef
-        : undefined;
-      if (!secondarySelectionRef || selectionRefsForStudyEntry(load).includes(secondarySelectionRef)) {
-        throw new Error(`Equivalent bolt preload ${load.id} requires a different opposing face selection.`);
-      }
-      const surfaceSetB = ensureSurfaceSetForSelection({
-        model,
-        renderNodePoints,
-        displayModel,
-        study,
-        selectionRef: secondarySelectionRef,
-        surfaceSets
-      });
-      const axis = normalize(vector3(load.parameters.direction) ?? [0, 0, 1]);
-      const preloadForce = Number(load.parameters.value);
-      if (!axis || !Number.isFinite(preloadForce) || preloadForce <= 0) continue;
-      const name = `equivalentBoltPreload${index}`;
-      loads.push({
-        name,
-        type: "equivalentBoltPreload",
-        surfaceSetA: surfaceSet.name,
-        surfaceSetB: surfaceSetB.name,
-        axis: roundVector(displayDirectionToSolverFrame(axis, displayModel), 12),
-        preloadForce
-      });
-      coreLoadNameByStudyLoadId.set(load.id, name);
-      continue;
-    }
-
-    const force = displayDirectionToSolverFrame(forceVectorForLoad(load, displayModel, density), displayModel);
-    if (Math.hypot(...force) <= 1e-12) continue;
-    const name = load.type === "gravity" ? `payloadGravity${index}` : `appliedForce${index}`;
-    loads.push({
-      name,
-      type: "surfaceForce",
-      surfaceSet: surfaceSet.name,
-      totalForce: roundVector(force, 9)
-    });
-    coreLoadNameByStudyLoadId.set(load.id, name);
-  }
-
-  if (!boundaryConditions.length) throw new Error(study.type === "steady_state_thermal" ? "OpenFEA Core requires a mapped prescribed temperature." : "OpenFEA Core requires at least one mapped fixed support.");
+  const conditions = studyConditionsOnMesh(study, displayModel, {
+    model,
+    displayFrame: actualMesh?.displayFrame,
+    payloadContacts: actualMesh?.payloadContacts
+  });
+  const { boundaryConditions, loads, coreLoadNameByStudyLoadId } = conditions;
+  if (!boundaryConditions.length) throw new Error(study.type === "steady_state_thermal" ? "OpenFEA Core requires a prescribed temperature." : "OpenFEA Core requires at least one support.");
   const drivenByImposedMotion = study.constraints.some(
     (constraint) => constraint.type === "prescribed_displacement" && Number(constraint.parameters.value) !== 0
   );
-  if (study.type !== "modal_analysis" && study.type !== "steady_state_thermal" && !loads.length && !drivenByImposedMotion) throw new Error("OpenFEA Core requires at least one mapped load.");
-
-  const meshConnections: NonNullable<OpenFEAModelJson["meshConnections"]> = [];
-  for (const connection of study.contacts ?? []) {
-    // Boolean fuse is already reflected in the stored tetrahedral topology.
-    // Rebuilding it as a solver connection would be a silent no-op.
-    if (connection.type === "fuse") continue;
-    const source = ensureSurfaceSetForSelection({
-      model,
-      renderNodePoints,
-      displayModel,
-      study,
-      selectionRef: connection.source,
-      surfaceSets
-    });
-    const target = ensureSurfaceSetForSelection({
-      model,
-      renderNodePoints,
-      displayModel,
-      study,
-      selectionRef: connection.target,
-      surfaceSets
-    });
-    meshConnections.push({
-      type: connection.type,
-      source: source.name,
-      target: target.name,
-      ...(connection.type === "contact" ? { formulation: "frictionless" as const, kinematics: "small_sliding" as const } : {}),
-      ...(connection.searchTolerance !== undefined ? { searchTolerance: connection.searchTolerance } : {}),
-      ...(connection.penaltyScale !== undefined ? { penaltyScale: connection.penaltyScale } : {})
-    });
-  }
+  if (study.type !== "modal_analysis" && study.type !== "steady_state_thermal" && !loads.length && !drivenByImposedMotion) throw new Error("OpenFEA Core requires at least one load.");
 
   model = {
     ...model,
-    surfaceSets,
-    elementSets,
-    nodeSets,
+    surfaceSets: conditions.surfaceSets,
+    elementSets: conditions.elementSets,
+    nodeSets: conditions.nodeSets,
     boundaryConditions,
     loads,
-    meshConnections,
+    meshConnections: conditions.meshConnections,
     steps: localStepsForStudy(study, boundaryConditions.map((condition) => condition.name), coreLoadNameByStudyLoadId)
   };
   const validation = validateModelJson(model);
@@ -1132,15 +793,11 @@ export function buildOpenFeaCoreModelForStudy(
 
   return {
     model,
-    renderNodePoints,
     meshSource,
+    selectionMapping: conditions.selectionMapping,
+    diagnosticsByLoadId: conditions.diagnosticsByLoadId,
     ...(meshConnectivity ? { meshConnectivity } : {})
   };
-}
-
-function supportErrorLabel(constraint: Pick<Constraint, "id" | "parameters">): string {
-  const label = constraint.parameters.label;
-  return `Support ${typeof label === "string" && label.trim() ? label.trim() : constraint.id}`;
 }
 
 export function coreMeshStatisticsForStudy(
@@ -1175,190 +832,6 @@ function cloneModelForLocalSolve(model: OpenFEAModelJson): OpenFEAModelJson {
     loads: [],
     steps: []
   };
-}
-
-/**
- * Multi-face BCs (Decision 2): primary selectionRef plus selectionRefs
- * extras, deduped. Local alias over the study-core helper (same semantics).
- */
-function selectionRefsForStudyEntry(entry: { selectionRef: string; selectionRefs?: string[] }): string[] {
-  return selectionRefsFor(entry);
-}
-
-function ensureSurfaceSetForSelection({
-  model,
-  renderNodePoints,
-  displayModel,
-  study,
-  selectionRef,
-  surfaceSets
-}: {
-  model: OpenFEAModelJson;
-  renderNodePoints: Vec3[];
-  displayModel: DisplayModel;
-  study: Study;
-  selectionRef: string;
-  surfaceSets: SurfaceSetJson[];
-}): SurfaceSetJson {
-  // A named selection of several faces (plan 036 R1.2) resolves as a union of
-  // its faces, never through the single-face alias the mesher stores under it.
-  if (faceRefCount(study, selectionRef) > 1) {
-    return ensureSurfaceSetForSelections(model, renderNodePoints, displayModel, study, [selectionRef], surfaceSets);
-  }
-  const existing = surfaceSets.find((set) => set.name === selectionRef);
-  if (existing?.facets.length) return existing;
-
-  const selection = study.namedSelections.find((candidate) => candidate.id === selectionRef);
-  const selectionNames = new Set([
-    selectionRef,
-    ...(selection?.geometryRefs.map((ref) => ref.entityId) ?? [])
-  ]);
-  const sourceMatches = (model.surfaceFacets ?? [])
-    .filter((facet) => selectionNames.has(facet.sourceSelectionRef ?? "") || selectionNames.has(facet.sourceFaceId ?? ""))
-    .map((facet) => facet.id);
-  const facets = sourceMatches.length
-    ? sourceMatches
-    : facetsForDisplaySelections(model.surfaceFacets ?? [], renderNodePoints, displayModel, study, [selectionRef]);
-  if (!facets.length) throw new Error(`OpenFEA Core Local could not map selection ${selectionRef} to Core surface facets.`);
-  const next = { name: selectionRef, facets: [...new Set(facets)].sort((left, right) => left - right) };
-  surfaceSets.push(next);
-  return next;
-}
-
-/**
- * Multi-face union (Decision 2): merge several selections' facets into one
- * surface set so one support/load can span N faces. Facet ids are deduped
- * and sorted; an empty union throws the same mapping error as a single miss.
- */
-function ensureSurfaceSetForSelections(
-  model: OpenFEAModelJson,
-  renderNodePoints: Vec3[],
-  displayModel: DisplayModel,
-  study: Study,
-  selectionRefs: string[],
-  surfaceSets: SurfaceSetJson[]
-): SurfaceSetJson {
-  const refs = [...new Set(selectionRefs.filter((ref) => typeof ref === "string" && ref.length > 0))];
-  if (refs.length === 1 && faceRefCount(study, refs[0]!) <= 1) {
-    return ensureSurfaceSetForSelection({ model, renderNodePoints, displayModel, study, selectionRef: refs[0]!, surfaceSets });
-  }
-  // The mesher stores a single-face alias under a selection's own id, so a
-  // lone multi-face selection gets a distinct union name.
-  const name = refs.length === 1 ? `${refs[0]!}:faces` : refs.join("+");
-  const existing = surfaceSets.find((set) => set.name === name);
-  if (existing?.facets.length) return existing;
-  // Prefer the faces' B-rep identity (facets attributed to each STEP face);
-  // fall back to the display-face plane heuristic only when some face has no
-  // attributed facets, e.g. procedural sample meshes.
-  const facets = facetsForSelectionSourceFaces(model.surfaceFacets ?? [], study, refs)
-    ?? facetsForDisplaySelections(model.surfaceFacets ?? [], renderNodePoints, displayModel, study, refs);
-  if (!facets.length) throw new Error(`OpenFEA Core Local could not map selections ${refs.join(", ")} to Core surface facets.`);
-  const next = { name, facets: [...new Set(facets)].sort((left, right) => left - right) };
-  surfaceSets.push(next);
-  return next;
-}
-
-function ensureElementSetForSelection(
-  model: OpenFEAModelJson,
-  elementSets: OpenFEAModelJson["elementSets"],
-  study: Study,
-  displayModel: DisplayModel,
-  selectionRef: string
-): OpenFEAModelJson["elementSets"][number] {
-  const selection = study.namedSelections.find((candidate) => candidate.id === selectionRef);
-  const candidateNames = new Set([
-    selectionRef,
-    selection?.name ?? "",
-    ...(selection?.geometryRefs.map((ref) => ref.entityId) ?? []),
-    ...(selection?.geometryRefs.map((ref) => ref.label) ?? [])
-  ].filter(Boolean).map(normalizedSelectionName));
-  const existing = elementSets.find((set) => candidateNames.has(normalizedSelectionName(set.name)));
-  if (existing?.elements.length) return existing;
-  if (displayModel.bodyCount !== 1) {
-    throw new Error(`Volume force ${selectionRef} cannot map its body selection to volume elements in a multi-body mesh.`);
-  }
-  const allElements = elementSets.find((set) => set.name === "allElements" || set.name === "all");
-  if (allElements?.elements.length) return allElements;
-  const next = {
-    name: "allElements",
-    elements: Array.from({ length: model.elementBlocks.reduce((count, block) => count + block.connectivity.length / (block.type === "Tet10" ? 10 : 4), 0) }, (_value, index) => index)
-  };
-  elementSets.push(next);
-  return next;
-}
-
-function normalizedSelectionName(value: string): string {
-  const collapsed = value.trim().toLowerCase().replace(/[^a-z0-9]+/g, "_");
-  let start = 0;
-  let end = collapsed.length;
-  while (start < end && collapsed.charCodeAt(start) === 0x5f) start += 1;
-  while (end > start && collapsed.charCodeAt(end - 1) === 0x5f) end -= 1;
-  return collapsed.slice(start, end);
-}
-
-function faceRefCount(study: Study, selectionRef: string): number {
-  return study.namedSelections.find((candidate) => candidate.id === selectionRef)?.geometryRefs.filter((ref) => ref.entityType === "face").length ?? 0;
-}
-
-/**
- * Union of the facets attributed to every face of every selection, by the
- * selection id (`sourceSelectionRef`) or by each face's B-rep id
- * (`sourceFaceId`). Returns null unless every face resolved, so a partial
- * attribution never silently drops a face.
- */
-function facetsForSelectionSourceFaces(surfaceFacets: SurfaceFacetJson[], study: Study, selectionRefs: string[]): number[] | null {
-  const result = new Set<number>();
-  for (const selectionRef of selectionRefs) {
-    const bySelection = surfaceFacets.filter((facet) => facet.sourceSelectionRef === selectionRef);
-    if (bySelection.length) {
-      for (const facet of bySelection) result.add(facet.id);
-      continue;
-    }
-    const selection = study.namedSelections.find((candidate) => candidate.id === selectionRef);
-    const faceIds = selection?.geometryRefs.filter((ref) => ref.entityType === "face").map((ref) => ref.entityId) ?? [];
-    for (const faceId of faceIds.length ? faceIds : [selectionRef]) {
-      const byFace = surfaceFacets.filter((facet) => facet.sourceFaceId === faceId);
-      if (!byFace.length) return null;
-      for (const facet of byFace) result.add(facet.id);
-    }
-  }
-  return result.size ? [...result] : null;
-}
-
-function facetsForDisplaySelections(
-  surfaceFacets: SurfaceFacetJson[],
-  renderNodePoints: Vec3[],
-  displayModel: DisplayModel,
-  study: Study,
-  selectionRefs: string[]
-): number[] {
-  const faceIds = new Set<string>();
-  for (const selectionRef of selectionRefs) {
-    const selection = study.namedSelections.find((candidate) => candidate.id === selectionRef);
-    faceIds.add(selectionRef);
-    for (const ref of selection?.geometryRefs.filter((candidate) => candidate.entityType === "face") ?? []) {
-      faceIds.add(ref.entityId);
-    }
-  }
-  const faces = displayModel.faces.filter((face) => faceIds.has(face.id));
-  if (!faces.length) return [];
-
-  const bounds = renderBoundsForPoints(renderNodePoints);
-  const boundsLength = boundsCharacteristicLength(bounds);
-  const result = new Set<number>();
-  for (const face of faces) {
-    const normal = normalize(face.normal);
-    if (!normal) continue;
-    const { axis, plane: target } = facePlaneForNormal(normal, bounds);
-    const span = bounds.max[axis] - bounds.min[axis];
-    const matching = surfaceFacets
-      .filter((facet) => selectionPlaneMatches(facetCenterFromRenderNodes(facet, renderNodePoints)[axis] - target, span, boundsLength))
-      .map((facet) => facet.id);
-    for (const facetId of matching.length ? matching : nearestSurfaceFacets(surfaceFacets, renderNodePoints, [face.center], 8)) {
-      result.add(facetId);
-    }
-  }
-  return [...result];
 }
 
 function localStepsForStudy(
@@ -1419,15 +892,14 @@ function coreStepIndexForLoadCase(model: OpenFEAModelJson, caseId: string): numb
   return index;
 }
 
-function convergenceWarningSummary(entries: readonly unknown[]): { diagnostics?: Diagnostic[] } {
+function convergenceWarnings(entries: readonly unknown[]): Diagnostic[] {
   const warnings = new Set<string>();
   for (const entry of entries) {
     if (entry && typeof entry === "object" && "partialConvergenceWarning" in entry && typeof entry.partialConvergenceWarning === "string") {
       warnings.add(entry.partialConvergenceWarning);
     }
   }
-  if (!warnings.size) return {};
-  return { diagnostics: [...warnings].map((message) => solverWarning("partial-convergence", message)) };
+  return [...warnings].map((message) => solverWarning("partial-convergence", message));
 }
 
 function solverWarning(id: string, message: string): Diagnostic {
@@ -1462,7 +934,12 @@ function isNonNegativeInteger(value: unknown): value is number {
   return typeof value === "number" && Number.isInteger(value) && value >= 0;
 }
 
-function runVariantFromCoreResult({ id, name, kind, caseId, combinationId, result, runId, convergenceInputs = [] }: {
+function loadDiagnosticsForCases(coreBuild: CoreStudyModel, ...loadCases: Array<LoadCase | undefined>): Diagnostic[] {
+  const loadIds = new Set(loadCases.flatMap((loadCase) => loadCase?.loadIds ?? []));
+  return [...loadIds].flatMap((loadId) => coreBuild.diagnosticsByLoadId.get(loadId) ?? []);
+}
+
+function runVariantFromCoreResult({ id, name, kind, caseId, combinationId, result, runId, convergenceInputs = [], loadDiagnostics }: {
   id: string;
   name: string;
   kind: "case" | "combination";
@@ -1471,14 +948,16 @@ function runVariantFromCoreResult({ id, name, kind, caseId, combinationId, resul
   result: CoreStructuralSolveResult;
   runId: string;
   convergenceInputs?: unknown[];
+  loadDiagnostics: readonly Diagnostic[];
 }): RunVariantResult {
+  const diagnostics = [...convergenceWarnings([...result.diagnostics, ...convergenceInputs]), ...loadDiagnostics];
   return {
     id,
     name,
     kind,
     ...(caseId ? { caseId } : {}),
     ...(combinationId ? { combinationId } : {}),
-    summary: { ...result.summary, ...convergenceWarningSummary([...result.diagnostics, ...convergenceInputs]) } as unknown as ResultSummary,
+    summary: { ...result.summary, ...(diagnostics.length ? { diagnostics } : {}) } as unknown as ResultSummary,
     fields: result.fields.map((field) => ({ ...field, runId, variantId: id })) as unknown as ResultField[]
   };
 }
@@ -1547,7 +1026,7 @@ export function staticEnvelopeVariant(variants: RunVariantResult[], runId: strin
       reactionForceUnits: structuralSummaries[0]?.reactionForceUnits ?? "N",
       provenance: structuralSummaries[0]?.provenance,
       diagnostics: [...new Map(structuralSummaries.flatMap((summary) => (summary.diagnostics ?? [])
-        .filter((diagnostic) => diagnostic.id === "partial-convergence")
+        .filter((diagnostic) => diagnostic.id === "partial-convergence" || diagnostic.id === PRESSURE_AS_TRACTION_DIAGNOSTIC_ID)
         .map((diagnostic) => [diagnostic.message, diagnostic] as const))).values()],
       ...envelopePeakLocations(referenceStress, stress, maxStress, referenceDisplacement, displacement, maxDisplacement)
     },
@@ -1613,32 +1092,6 @@ function modalSettingsForStudy(study: Extract<Study, { type: "modal_analysis" }>
     modeCount: Number.isInteger(count) ? Math.min(10, Math.max(1, count)) : 6
   };
 }
-
-function pressurePascals(load: Study["loads"][number]): number {
-  const value = Number(load.parameters.value);
-  if (!Number.isFinite(value) || value <= 0) return 0;
-  return pressureToPascals(value, load.parameters.units);
-}
-
-/** Pressure/traction magnitude in the model's solver stress unit: Pa (m-N-s-Pa) or MPa (mm-N-s-MPa). */
-function pressureInSolverStressUnits(load: Study["loads"][number], model: Pick<OpenFEAModelJson, "coordinateSystem">): number {
-  const value = Number(load.parameters.value);
-  if (!Number.isFinite(value) || value <= 0) return 0;
-  return pressureToSolverStress(value, load.parameters.units, model.coordinateSystem?.solverUnits ?? "m-N-s-Pa");
-}
-
-function forceDensityNewtonsPerCubicMeter(load: Study["loads"][number]): number {
-  const value = Number(load.parameters.value);
-  if (!Number.isFinite(value) || value <= 0) return 0;
-  const units = typeof load.parameters.units === "string"
-    ? load.parameters.units.toLowerCase().replace(/³/g, "^3")
-    : "n/m^3";
-  if (units === "kn/m^3") return value * 1_000;
-  if (units === "n/mm^3") return value * 1_000_000_000;
-  if (units === "lbf/in^3") return value * 271_447.14116097;
-  return value;
-}
-
 
 function dynamicSettingsForStudy(study: Study): DynamicSolverSettings {
   const raw = study.solverSettings as Partial<DynamicSolverSettings>;
@@ -1715,45 +1168,6 @@ function perBodyMaterialMeshMismatch(study: Study, model: OpenFEAModelJson): str
   if (distinct.size <= 1) return undefined;
   if (model.elementBlocks.some((block) => bodyIdFromElementBlockName(block.name) !== undefined)) return undefined;
   return "The mesh was generated before the bodies had their own materials. Generate the mesh again so each body carries its material.";
-}
-
-function forceVectorForLoad(load: Study["loads"][number], displayModel: DisplayModel, densityKgM3: number): Vec3 {
-  const dimensions = displayModel.dimensions;
-  if (!dimensions) throw new Error("OpenFEA Core requires display dimensions.");
-  const direction = normalize(vector3(load.parameters.direction) ?? [0, 0, -1]);
-  const value = Number(load.parameters.value);
-  if (!direction || !Number.isFinite(value) || value <= 0) return [0, 0, 0];
-  const magnitude = load.type === "pressure"
-    ? pressurePascals(load) * projectedAreaM2(dimensions, direction)
-    : load.type === "gravity"
-      ? gravityMassKg(value, displayModel, densityKgM3) * STANDARD_GRAVITY
-      : value;
-  return [direction[0] * magnitude, direction[1] * magnitude, direction[2] * magnitude];
-}
-
-function projectedAreaM2(dimensions: NonNullable<DisplayModel["dimensions"]>, direction: Vec3): number {
-  const [x, y, z] = dimensionMeters(dimensions);
-  const ax = Math.abs(direction[0]);
-  const ay = Math.abs(direction[1]);
-  const az = Math.abs(direction[2]);
-  if (ax >= ay && ax >= az) return Math.max(y * z, 1e-8);
-  if (ay >= az) return Math.max(x * z, 1e-8);
-  return Math.max(x * y, 1e-8);
-}
-
-function gravityMassKg(value: number, displayModel: DisplayModel, densityKgM3: number): number {
-  if (value > 0) return value;
-  return equivalentMassKg(densityKgM3, displayModel);
-}
-
-function equivalentMassKg(densityKgM3: number, displayModel: DisplayModel): number {
-  const [x, y, z] = dimensionMeters(displayModel.dimensions!);
-  return Math.max(densityKgM3 * x * y * z, 0.05);
-}
-
-function dimensionMeters(dimensions: NonNullable<DisplayModel["dimensions"]>): Vec3 {
-  const scale = dimensions.units === "mm" ? 0.001 : 1;
-  return [dimensions.x * scale, dimensions.y * scale, dimensions.z * scale];
 }
 
 const NODES_PER_ELEMENT: Record<string, number> = { Tet4: 4, Tet10: 10 };
@@ -1834,10 +1248,8 @@ function tetMeshForDisplayModel(
 ): CoreTetMesh {
   const dimensions = displayModel.dimensions;
   if (!dimensions) throw new Error("OpenFEA Core requires display dimensions.");
-  const bounds = renderBoundsForDisplayModel(displayModel);
   const [physicalX, physicalY, physicalZ] = dimensionMeters(dimensions);
   const [cellsX, cellsY, cellsZ] = meshDivisionsForDimensions([physicalX, physicalY, physicalZ], preset, nodeBudget);
-  const renderNodePoints: Vec3[] = [];
   const solverCoordinates: number[] = [];
   const nodeIndex = (i: number, j: number, k: number) => i + (cellsX + 1) * (j + (cellsY + 1) * k);
 
@@ -1847,12 +1259,6 @@ function tetMeshForDisplayModel(
       const ty = j / cellsY;
       for (let i = 0; i <= cellsX; i += 1) {
         const tx = i / cellsX;
-        const renderPoint: Vec3 = [
-          lerp(bounds.min[0], bounds.max[0], tx),
-          lerp(bounds.min[1], bounds.max[1], ty),
-          lerp(bounds.min[2], bounds.max[2], tz)
-        ];
-        renderNodePoints.push(renderPoint);
         solverCoordinates.push(tx * physicalX, ty * physicalY, tz * physicalZ);
       }
     }
@@ -1897,21 +1303,8 @@ function tetMeshForDisplayModel(
     tet4Elements.push(connectivity.slice(offset, offset + 4));
   }
   const elevated = elevateTet4MeshToTet10({ coordinates: solverCoordinates, elements: tet4Elements });
-  // Render positions are the same per-axis affine map of solver coordinates that
-  // produced the corner nodes, so midside nodes land on their edge midpoints.
-  for (let node = renderNodePoints.length; node < elevated.coordinates.length / 3; node += 1) {
-    const tx = physicalX > 0 ? elevated.coordinates[node * 3]! / physicalX : 0;
-    const ty = physicalY > 0 ? elevated.coordinates[node * 3 + 1]! / physicalY : 0;
-    const tz = physicalZ > 0 ? elevated.coordinates[node * 3 + 2]! / physicalZ : 0;
-    renderNodePoints.push([
-      lerp(bounds.min[0], bounds.max[0], tx),
-      lerp(bounds.min[1], bounds.max[1], ty),
-      lerp(bounds.min[2], bounds.max[2], tz)
-    ]);
-  }
   return {
     solverCoordinates: elevated.coordinates,
-    renderNodePoints,
     connectivity: elevated.elements.flat()
   };
 }
@@ -1920,7 +1313,7 @@ function tetMeshForDisplayModel(
  * Rotates display-frame structured block coordinates (Y axis = height) into the upright
  * solver frame (Z axis = height) with the same proper rotation the viewer applies to
  * sample geometry, so solver surface meshes and their displacement vectors render true
- * without any axis flip. Render node points stay in display space for face mapping.
+ * without any axis flip.
  */
 function solverFrameCoordinates(displayFrameCoordinates: number[], displayModel: DisplayModel): number[] {
   if (!displayModelUsesUprightSolverFrame(displayModel)) return displayFrameCoordinates;
@@ -1932,42 +1325,6 @@ function solverFrameCoordinates(displayFrameCoordinates: number[], displayModel:
     coordinates[index + 2] = displayFrameCoordinates[index + 1] ?? 0;
   }
   return coordinates;
-}
-
-function renderBoundsForDisplayModel(displayModel: DisplayModel): { min: Vec3; max: Vec3 } {
-  const centers = displayModel.faces.map((face) => face.center).filter((point) => point.every(Number.isFinite));
-  const min: Vec3 = [Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY];
-  const max: Vec3 = [Number.NEGATIVE_INFINITY, Number.NEGATIVE_INFINITY, Number.NEGATIVE_INFINITY];
-  for (const center of centers.length ? centers : [[0, 0, 0] as Vec3]) {
-    for (let axis = 0; axis < 3; axis += 1) {
-      min[axis] = Math.min(min[axis]!, center[axis]!);
-      max[axis] = Math.max(max[axis]!, center[axis]!);
-    }
-  }
-  const dimensions = displayModel.dimensions ? dimensionMeters(displayModel.dimensions) : [1, 1, 1] as Vec3;
-  const maxPhysical = Math.max(...dimensions, 1e-9);
-  const currentSpan = Math.max(max[0] - min[0], max[1] - min[1], max[2] - min[2], 1);
-  for (let axis = 0; axis < 3; axis += 1) {
-    const span = max[axis]! - min[axis]!;
-    const target = Math.max(currentSpan * (dimensions[axis]! / maxPhysical), currentSpan * 0.12, 0.2);
-    if (span < target) {
-      const center = (min[axis]! + max[axis]!) / 2;
-      min[axis] = center - target / 2;
-      max[axis] = center + target / 2;
-    }
-    const pad = Math.max((max[axis]! - min[axis]!) * 0.08, 0.02);
-    min[axis] = min[axis]! - pad;
-    max[axis] = max[axis]! + pad;
-  }
-  return { min, max };
-}
-
-// The axis-aligned box face an outward face normal points at: the dominant-axis extreme of
-// the render bounds. Used by local facet selection to resolve a selection to the
-// same face as the viewer.
-function facePlaneForNormal(normal: Vec3, bounds: { min: Vec3; max: Vec3 }): { axis: 0 | 1 | 2; plane: number } {
-  const axis = dominantAxis(normal);
-  return { axis, plane: normal[axis] < 0 ? bounds.min[axis] : bounds.max[axis] };
 }
 
 // Dimension-aware structured grid sizing: presets choose
@@ -2012,91 +1369,6 @@ function meshDivisionsForDimensions(
 
 
 
-function nearestSurfaceFacets(surfaceFacets: SurfaceFacetJson[], renderNodePoints: Vec3[], centers: Vec3[], count: number): number[] {
-  const ranked = surfaceFacets
-    .map((facet) => ({
-      id: facet.id,
-      distanceSq: Math.min(...centers.map((center) => squaredDistance(facetCenterFromRenderNodes(facet, renderNodePoints), center)))
-    }))
-    .sort((left, right) => left.distanceSq - right.distanceSq);
-  return ranked.slice(0, Math.max(1, count)).map((entry) => entry.id);
-}
-
-function facetCenterFromRenderNodes(facet: SurfaceFacetJson, renderNodePoints: Vec3[]): Vec3 {
-  const sum: Vec3 = [0, 0, 0];
-  for (const node of facet.nodes) {
-    const point = renderNodePoints[node] ?? [0, 0, 0];
-    sum[0] += point[0];
-    sum[1] += point[1];
-    sum[2] += point[2];
-  }
-  const count = Math.max(facet.nodes.length, 1);
-  return [sum[0] / count, sum[1] / count, sum[2] / count];
-}
-
-function renderBoundsForPoints(points: Vec3[]): { min: Vec3; max: Vec3 } {
-  const min: Vec3 = [Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY];
-  const max: Vec3 = [Number.NEGATIVE_INFINITY, Number.NEGATIVE_INFINITY, Number.NEGATIVE_INFINITY];
-  for (const point of points) {
-    for (let axis = 0; axis < 3; axis += 1) {
-      min[axis] = Math.min(min[axis]!, point[axis]!);
-      max[axis] = Math.max(max[axis]!, point[axis]!);
-    }
-  }
-  return {
-    min: min.map((value) => Number.isFinite(value) ? value : 0) as Vec3,
-    max: max.map((value) => Number.isFinite(value) ? value : 0) as Vec3
-  };
-}
-
-function renderPointToSolverPoint(
-  point: Vec3,
-  renderNodePoints: Vec3[],
-  solverCoordinates: ArrayLike<number>,
-  displayModel: DisplayModel
-): Vec3 {
-  if (displayModelUsesUprightSolverFrame(displayModel)) return displayPointToSolverFrame(point, displayModel);
-  const renderBounds = renderBoundsForPoints(renderNodePoints);
-  const solverBounds = coordinateBounds(solverCoordinates);
-  const renderBoundsLength = boundsCharacteristicLength(renderBounds);
-  const mapped: Vec3 = [0, 0, 0];
-  for (let axis = 0; axis < 3; axis += 1) {
-    const renderSpan = renderBounds.max[axis]! - renderBounds.min[axis]!;
-    const solverSpan = solverBounds.max[axis]! - solverBounds.min[axis]!;
-    mapped[axis] = topologySpanIsUsable(renderSpan, renderBoundsLength)
-      ? solverBounds.min[axis]! + ((point[axis]! - renderBounds.min[axis]!) / renderSpan) * solverSpan
-      : (solverBounds.min[axis]! + solverBounds.max[axis]!) / 2;
-  }
-  return mapped;
-}
-
-function coordinateBounds(coordinates: ArrayLike<number>): { min: Vec3; max: Vec3 } {
-  const min: Vec3 = [Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY];
-  const max: Vec3 = [Number.NEGATIVE_INFINITY, Number.NEGATIVE_INFINITY, Number.NEGATIVE_INFINITY];
-  for (let index = 0; index + 2 < coordinates.length; index += 3) {
-    for (let axis = 0; axis < 3; axis += 1) {
-      const value = coordinates[index + axis] ?? 0;
-      min[axis] = Math.min(min[axis]!, value);
-      max[axis] = Math.max(max[axis]!, value);
-    }
-  }
-  return { min, max };
-}
-
-function boundsCharacteristicLength(bounds: { min: Vec3; max: Vec3 }): number {
-  return Math.hypot(
-    bounds.max[0] - bounds.min[0],
-    bounds.max[1] - bounds.min[1],
-    bounds.max[2] - bounds.min[2]
-  );
-}
-
-function dominantAxis(vector: Vec3): 0 | 1 | 2 {
-  const absolutes = vector.map(Math.abs) as Vec3;
-  if (absolutes[0] >= absolutes[1] && absolutes[0] >= absolutes[2]) return 0;
-  return absolutes[1] >= absolutes[2] ? 1 : 2;
-}
-
 function signedTetVolume(coordinates: number[], a: number, b: number, c: number, d: number): number {
   const ax = coordinates[a * 3] ?? 0;
   const ay = coordinates[a * 3 + 1] ?? 0;
@@ -2116,27 +1388,6 @@ function signedTetVolume(coordinates: number[], a: number, b: number, c: number,
     baz * (cax * day - cay * dax)
   ) / 6;
 }
-
-function squaredDistance(left: Vec3, right: Vec3): number {
-  const dx = left[0] - right[0];
-  const dy = left[1] - right[1];
-  const dz = left[2] - right[2];
-  return dx * dx + dy * dy + dz * dz;
-}
-
-
-function roundVector(vector: Vec3, decimals: number): Vec3 {
-  return [round(vector[0], decimals), round(vector[1], decimals), round(vector[2], decimals)];
-}
-
-function scaleVector(vector: Vec3, scalar: number): Vec3 {
-  return [vector[0] * scalar, vector[1] * scalar, vector[2] * scalar];
-}
-
-function lerp(a: number, b: number, t: number): number {
-  return a + (b - a) * t;
-}
-
 
 function coreCloudGeometryFromUnknown(value: unknown): CoreCloudGeometrySource | null {
   if (!value || typeof value !== "object") return null;
@@ -2262,9 +1513,22 @@ function actualCoreVolumeMeshArtifact(study: Study): ActualCoreVolumeMeshArtifac
   if (!isOpenFeaModelJson(model)) return null;
   return {
     model,
-    ...(isVec3Array((raw as { renderNodePoints?: unknown }).renderNodePoints) ? { renderNodePoints: (raw as { renderNodePoints: Vec3[] }).renderNodePoints } : {}),
+    displayFrame: displayFrameFromUnknown((raw as { displayFrame?: unknown }).displayFrame),
+    payloadContacts: payloadContactsFromUnknown((raw as { payloadContacts?: unknown }).payloadContacts),
     ...(artifacts?.meshConnectivity ? { meshConnectivity: artifacts.meshConnectivity } : {})
   };
+}
+
+function displayFrameFromUnknown(value: unknown): DisplayFrameTransform | undefined {
+  const raw = value as { scale?: unknown; offset?: unknown } | undefined;
+  const offset = vector3(raw?.offset);
+  return offset && finitePositive(raw?.scale) ? { scale: raw!.scale as number, offset } : undefined;
+}
+
+function payloadContactsFromUnknown(value: unknown): PayloadContact[] {
+  return Array.isArray(value)
+    ? value.filter((entry): entry is PayloadContact => ["loadId", "payloadKey", "faceId"].every((key) => typeof (entry as Record<string, unknown> | null)?.[key] === "string"))
+    : [];
 }
 
 function meshSourceForActualArtifact(artifact: ActualCoreVolumeMeshArtifact): string | undefined {
@@ -2274,18 +1538,6 @@ function meshSourceForActualArtifact(artifact: ActualCoreVolumeMeshArtifact): st
 function connectedComponentCountForActualArtifact(artifact: ActualCoreVolumeMeshArtifact): number | undefined {
   const components = connectedComponents({ elementBlocks: artifact.model.elementBlocks });
   return components.componentCount;
-}
-
-function renderNodePointsForModel(model: OpenFEAModelJson): Vec3[] {
-  const points: Vec3[] = [];
-  for (let index = 0; index < model.nodes.coordinates.length; index += 3) {
-    points.push([
-      model.nodes.coordinates[index] ?? 0,
-      model.nodes.coordinates[index + 1] ?? 0,
-      model.nodes.coordinates[index + 2] ?? 0
-    ]);
-  }
-  return points;
 }
 
 function isOpenFeaModelJson(value: unknown): value is OpenFEAModelJson {
@@ -2301,10 +1553,6 @@ function isOpenFeaModelJson(value: unknown): value is OpenFEAModelJson {
     Array.isArray(model.steps);
 }
 
-function isVec3Array(value: unknown): value is Vec3[] {
-  return Array.isArray(value) && value.every((item) => Array.isArray(item) && item.length === 3 && item.every((component) => typeof component === "number" && Number.isFinite(component)));
-}
-
 function positiveDimensions(dimensions: DisplayModel["dimensions"]): boolean {
   return Boolean(dimensions && finitePositive(dimensions.x) && finitePositive(dimensions.y) && finitePositive(dimensions.z));
 }
@@ -2317,23 +1565,7 @@ function finiteOr(value: unknown, fallback: number): number {
   return typeof value === "number" && Number.isFinite(value) ? value : fallback;
 }
 
-function vector3(value: unknown): Vec3 | null {
-  return Array.isArray(value) && value.length === 3 && value.every((item) => typeof item === "number" && Number.isFinite(item))
-    ? [value[0]!, value[1]!, value[2]!]
-    : null;
-}
-
-function normalize(vector: Vec3 | null): Vec3 | null {
-  if (!vector) return null;
-  const length = Math.hypot(...vector);
-  return length > 1e-12 ? [vector[0] / length, vector[1] / length, vector[2] / length] : null;
-}
-
 function isDynamicLoadProfile(value: unknown): value is DynamicSolverSettings["loadProfile"] {
   return value === "ramp" || value === "step" || value === "quasi_static" || value === "sinusoidal";
 }
 
-function round(value: number, decimals: number): number {
-  const scale = 10 ** decimals;
-  return Math.round(value * scale) / scale;
-}

@@ -8,7 +8,8 @@
 // WASM module inside the worker) are loaded via dynamic import only after the
 // flag check passes, so default builds and the initial bundle stay untouched.
 import type { DisplayModel, MeshQuality, Study } from "@openfea/schema";
-import type { CloudAnalysisType, CoreVolumeMeshArtifact, ElementOrderFallbackMetadata } from "@openfea/mesh-intake";
+import type { CoreVolumeMeshArtifact, ElementOrderFallbackMetadata } from "@openfea/mesh-intake";
+import { mapStudySelections, type DisplayFrameTransform, type PayloadContact } from "@openfea/core-adapter";
 import { hasPerBodyMaterialAssignments } from "@openfea/materials";
 import { BROWSER_SOLVE_LIMITS } from "@openfea/solve-pipeline/limits";
 import {
@@ -17,8 +18,7 @@ import {
   planMeshLocalSizing,
   type MeshLocalSizingPlan
 } from "../meshLocalSizing";
-import { inferGlobalCriticalPrintAxis } from "@openfea/study-core";
-import { geometrySourceForStudy, studyForCoreGeometryDispatch, type CoreCloudGeometrySource } from "../workers/openfeaCoreSolve";
+import { geometrySourceForStudy, type CoreCloudGeometrySource } from "../workers/openfeaCoreSolve";
 import { unpackCoreVolumeMeshArtifact } from "../workers/meshProtocol";
 import type { MeshProgressListener } from "../workers/meshWorkerClient";
 
@@ -100,18 +100,12 @@ function messageWithAttempt(message: string, attempt: WasmMeshPhaseProgress["att
 
 export type WasmMeshStudyResult = { study: Study; message: string } | null;
 
-export function coreAnalysisTypeForStudy(study: Pick<Study, "type">): CloudAnalysisType {
-  if (study.type === "dynamic_structural") return "dynamic_structural";
-  if (study.type === "modal_analysis") return "modal_analysis";
-  if (study.type === "steady_state_thermal") return "steady_state_thermal";
-  return "static_stress";
-}
-
 /**
- * Mesh the study's geometry with gmsh-wasm in a worker, build the Core model
- * with the mirrored cloud builder, and return an updated study whose
- * meshSettings.summary carries real counts plus the actualCoreModel artifact
- * that @openfea/core-adapter's actualCoreVolumeMeshArtifact() consumes.
+ * Mesh the study's geometry with gmsh-wasm in a worker and return an updated
+ * study whose meshSettings.summary carries real counts plus the
+ * actualCoreModel artifact @openfea/core-adapter applies the study to on every
+ * run. Fails when the mesh lacks a face one of the study's loads, supports or
+ * connections needs.
  */
 export async function generateWasmMeshForStudy(options: WasmMeshOptions): Promise<WasmMeshStudyResult> {
   // The dynamic imports live inside this statically replaced branch so
@@ -201,6 +195,11 @@ async function meshWorkerRunExclusive(options: WasmMeshOptions, cancellationGene
   let requestedMeshSizeMm: number | undefined;
   let actualMeshSizeMm: number | undefined;
   let stepFaceRegistry: import("../stepFaces").StepFaceRegistry | undefined;
+  // The study with viewport picks made before the STEP faces were ready
+  // ("face-upload-picked-*") resolved to the faces they landed on.
+  let meshedStudy = study;
+  let displayFrame: DisplayFrameTransform | undefined;
+  let payloadContacts: PayloadContact[] = [];
   let stepStructuralBodyPlan: import("../stepStructuralBodies").StepStructuralBodyPlan | undefined;
   let stepFuseBodyGroups: import("@openfea/mesh-intake").StepBodyBounds[][] | undefined;
   let stepBodyIdentities: import("@openfea/mesh-intake").StepBodyIdentity[] | undefined;
@@ -228,43 +227,35 @@ async function meshWorkerRunExclusive(options: WasmMeshOptions, cancellationGene
     elementOrder = elementOrders.requestedElementOrder(study.solverSettings as Record<string, unknown> | undefined);
     // A-M3: send the STEP display tessellation + faceIds so the worker can
     // stamp every boundary facet's sourceFaceId (facet -> B-rep face
-    // attribution). Meshing proceeds without it if the registry fails.
+    // attribution). A bare geometry check can mesh without it.
+    const perBodyMaterials = hasPerBodyMaterialAssignments(study.materialAssignments);
+    const facesRequired = perBodyMaterials || study.constraints.length > 0 || study.loads.length > 0 || study.contacts.length > 0;
+    const stepFaces = await import("../stepFaces");
     let attribution: import("@openfea/mesh-intake").StepAttributionTessellation | undefined;
     try {
-      const stepFaces = await import("../stepFaces");
-      const registry = await stepFaces.stepFaceRegistryFromBase64(geometry.contentBase64);
+      stepFaceRegistry = await stepFaces.stepFaceRegistryFromBase64(geometry.contentBase64);
+    } catch (error) {
+      if (facesRequired) {
+        throw new Error(`The faces of this STEP file could not be read, so the study's materials, supports, loads and connections cannot be placed on a mesh: ${error instanceof Error ? error.message : String(error)}`);
+      }
+      attributionNote = "The faces of this STEP file could not be read, so supports and loads cannot be placed on this mesh.";
+    }
+    if (stepFaceRegistry) {
       const [{ remapStepFaceSelectionsInStudy }, structuralBodies] = await Promise.all([
         import("../stepFaceHealing"),
         import("../stepStructuralBodies")
       ]);
-      const planningStudy = remapStepFaceSelectionsInStudy(study, displayModel, registry);
-      stepStructuralBodyPlan = structuralBodies.planStepStructuralBodies(planningStudy, registry) ?? undefined;
-      const fuseBodyGroups = structuralBodies.stepFuseBodyGroups(planningStudy, registry);
-      attribution = stepFaces.stepAttributionForRegistry(registry, stepStructuralBodyPlan?.structuralMeshIndices);
-      stepFaceRegistry = registry;
-      if (stepStructuralBodyPlan) structuralBodyNote = structuralBodies.stepStructuralBodyWarning(stepStructuralBodyPlan);
-      if (fuseBodyGroups.length) {
-        // Keep the resolved groups on the local plan object without persisting
-        // derived preview bounds into the editable study.
-        stepFuseBodyGroups = fuseBodyGroups;
+      meshedStudy = remapStepFaceSelectionsInStudy(study, displayModel, stepFaceRegistry);
+      displayFrame = stepFaceRegistry.normalization;
+      stepStructuralBodyPlan = structuralBodies.planStepStructuralBodies(meshedStudy, stepFaceRegistry) ?? undefined;
+      if (stepStructuralBodyPlan) {
+        payloadContacts = structuralBodies.stepPayloadContacts(meshedStudy, stepStructuralBodyPlan);
+        structuralBodyNote = structuralBodies.stepStructuralBodyWarning(stepStructuralBodyPlan);
       }
-      if (hasPerBodyMaterialAssignments(planningStudy.materialAssignments)) {
-        try {
-          stepBodyIdentities = structuralBodies.stepMaterialBodyIdentities(planningStudy, registry);
-        } catch (error) {
-          throw new PerBodyMaterialPlanError(error instanceof Error ? error.message : String(error));
-        }
-      }
-    } catch (error) {
-      if (error instanceof PerBodyMaterialPlanError) throw new Error(error.message);
-      if (study.contacts.some((connection) => connection.type === "fuse")) {
-        throw new Error(`Boolean fuse requires stable STEP body selections: ${error instanceof Error ? error.message : "STEP face registry unavailable."}`);
-      }
-      attribution = undefined;
-      stepFaceRegistry = undefined;
-      stepStructuralBodyPlan = undefined;
-      stepFuseBodyGroups = undefined;
-      structuralBodyNote = undefined;
+      const fuseBodyGroups = structuralBodies.stepFuseBodyGroups(meshedStudy, stepFaceRegistry);
+      if (fuseBodyGroups.length) stepFuseBodyGroups = fuseBodyGroups;
+      if (perBodyMaterials) stepBodyIdentities = structuralBodies.stepMaterialBodyIdentities(meshedStudy, stepFaceRegistry);
+      attribution = stepFaces.stepAttributionForRegistry(stepFaceRegistry, stepStructuralBodyPlan?.structuralMeshIndices);
     }
     // Plan 036 R2.2: resolve local sizes by B-rep face id + fingerprint and
     // run the DOF preflight BEFORE any gmsh work, so an over-limit refinement
@@ -336,9 +327,6 @@ async function meshWorkerRunExclusive(options: WasmMeshOptions, cancellationGene
     if (stepResult.elementOrderFallback) {
       elementOrderFallbackNote = formatElementOrderFallbackWarning(stepResult.elementOrderFallback);
     }
-    if (!attribution) {
-      attributionNote = "STEP face registry unavailable; selections fall back to geometric matching.";
-    }
   } else {
     // Structured blocks and the cantilever/beam samples keep their existing
     // paths; other sources are not wasm-meshable yet.
@@ -351,47 +339,14 @@ async function meshWorkerRunExclusive(options: WasmMeshOptions, cancellationGene
   // the browser solver's DOF budget. The artifact is authoritative: carrying
   // the requested order into the model would misconfigure a Tet4 solve.
   const actualElementOrder = actualElementOrderForArtifact(artifact);
-  const analysisType = coreAnalysisTypeForStudy(study);
-  // The mirrored builder applies study load directions verbatim in the solver
-  // frame (same contract as the cloud container), so hand it a solver-frame study.
-  let dispatchStudy = studyForCoreGeometryDispatch(study, displayModel);
-  if (stepFaceRegistry) {
-    // Viewport picks made before the STEP face registry loaded reference
-    // "face-upload-picked-*" placeholders that no meshed facet carries; the
-    // workspace heal normally rewrites them, but meshing can start first —
-    // resolve them here too so the artifact build never dies on a stale pick.
-    const { remapStepFaceSelectionsInStudy } = await import("../stepFaceHealing");
-    dispatchStudy = remapStepFaceSelectionsInStudy(dispatchStudy, displayModel, stepFaceRegistry);
-    if (stepStructuralBodyPlan) {
-      const { studyWithStepPayloadContacts } = await import("../stepStructuralBodies");
-      dispatchStudy = studyWithStepPayloadContacts(dispatchStudy, stepFaceRegistry, stepStructuralBodyPlan);
-    }
-  }
-  throwIfMeshingCancelled(cancellationGeneration);
-  const criticalLayerAxis = inferGlobalCriticalPrintAxis(study, (displayModel?.faces ?? []).map((face) => ({
-    entityId: face.id,
-    center: face.center,
-    ...(face.area ? { areaM2: face.area * 1e-6 } : {})
-  })), displayModel);
-  const mappingDiagnostics: import("@openfea/mesh-intake").SelectionMappingDiagnostic[] = [];
-  const model = coreModelFromMesh.buildCoreModelFromCloudMesh({
-    study: {
-      id: dispatchStudy.id,
-      type: analysisType,
-      materialAssignments: dispatchStudy.materialAssignments,
-      namedSelections: dispatchStudy.namedSelections,
-      constraints: dispatchStudy.constraints,
-      loads: dispatchStudy.loads,
-      contacts: dispatchStudy.contacts,
-      solverSettings: dispatchStudy.solverSettings as Record<string, unknown> | undefined
-    },
-    displayModel,
-    volumeMesh: artifact,
-    analysisType,
-    solverSettings: { ...(study.solverSettings as Record<string, unknown> | undefined ?? {}), elementOrder: actualElementOrder },
-    criticalLayerAxis,
-    mappingDiagnostics
-  });
+  const model = coreModelFromMesh.coreMeshModelFromVolumeMesh(artifact);
+  const actualCoreModel = {
+    model,
+    // Registry coordinates are millimetres; the mesh is in solver units.
+    ...(displayFrame ? { displayFrame: { ...displayFrame, scale: displayFrame.scale * (artifact.metadata.units === "m" ? 1000 : 1) } } : {}),
+    ...(payloadContacts.length ? { payloadContacts } : {})
+  };
+  const selectionMapping = mapStudySelections(meshedStudy, actualCoreModel);
 
   const nodes = artifact.metadata.nodeCount;
   const elements = artifact.metadata.elementCount;
@@ -423,19 +378,16 @@ async function meshWorkerRunExclusive(options: WasmMeshOptions, cancellationGene
     solverCoordinateSpace: "solver",
     ...(meshedPacked.qualityMetrics ? { qualityMetrics: meshedPacked.qualityMetrics } : {}),
     artifacts: {
-      actualCoreModel: { model },
+      actualCoreModel,
       meshConnectivity: { connectedComponents: artifact.metadata.connectedComponentCount },
-      // A-M3 diagnostics: which mapSelectionToSurfaceSet branch resolved each
-      // selection. For STEP uploads with a healthy face registry this must be
-      // bySelection/byFace — never the geometric fallback.
-      ...(mappingDiagnostics.length ? { selectionMapping: mappingDiagnostics } : {})
+      ...(selectionMapping.length ? { selectionMapping } : {})
     }
   };
   throwIfMeshingCancelled(cancellationGeneration);
 
   return {
     study: {
-      ...study,
+      ...meshedStudy,
       meshSettings: {
         preset,
         status: "complete",
@@ -447,9 +399,6 @@ async function meshWorkerRunExclusive(options: WasmMeshOptions, cancellationGene
     message: `Mesh generated in browser (gmsh-wasm): ${nodes.toLocaleString()} nodes, ${elements.toLocaleString()} ${elementType} elements.`
   };
 }
-
-/** A per-body material conflict is the user's to fix, not a registry failure to fall back from. */
-class PerBodyMaterialPlanError extends Error {}
 
 function formatMeshSizeMm(value: number): string {
   return Number.isInteger(value) ? String(value) : value.toFixed(1);

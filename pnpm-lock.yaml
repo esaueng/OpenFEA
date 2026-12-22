@@ -179,9 +179,6 @@ importers:
       '@openfea/solve-pipeline':
         specifier: workspace:*
         version: link:../openfea-solve-pipeline
-      '@openfea/units':
-        specifier: workspace:*
-        version: link:../openfea-units
     devDependencies:
       '@openfea/core-adapter':
         specifier: workspace:*

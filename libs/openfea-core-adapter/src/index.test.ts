@@ -13,10 +13,7 @@ import {
   explicitSolverBackend,
   openFeaCoreEligibility,
   resolveSolverBackend,
-  selectionPlaneMatches,
-  selectionPlaneTolerance,
   staticEnvelopeVariant,
-  studyForCoreGeometryDispatch,
   topologySpanIsUsable,
   trySolveOpenFeaCoreStudy,
   type CoreMeshStatistics
@@ -87,22 +84,6 @@ function bracketDisplayModelFixture(): DisplayModel {
 }
 
 describe("topology mapping tolerance policy", () => {
-  test("makes the same selection-plane decision for equivalent metre and millimetre geometry", () => {
-    const axisSpanMeters = 0.18;
-    const characteristicLengthMeters = Math.hypot(0.18, 0.024, 0.024);
-    const scale = 1_000;
-
-    expect(selectionPlaneTolerance(axisSpanMeters * scale, characteristicLengthMeters * scale))
-      .toBeCloseTo(selectionPlaneTolerance(axisSpanMeters, characteristicLengthMeters) * scale, 12);
-
-    const insideRelativeOffset = axisSpanMeters * 0.5e-5;
-    const outsideRelativeOffset = axisSpanMeters * 2e-5;
-    expect(selectionPlaneMatches(insideRelativeOffset, axisSpanMeters, characteristicLengthMeters)).toBe(true);
-    expect(selectionPlaneMatches(insideRelativeOffset * scale, axisSpanMeters * scale, characteristicLengthMeters * scale)).toBe(true);
-    expect(selectionPlaneMatches(outsideRelativeOffset, axisSpanMeters, characteristicLengthMeters)).toBe(false);
-    expect(selectionPlaneMatches(outsideRelativeOffset * scale, axisSpanMeters * scale, characteristicLengthMeters * scale)).toBe(false);
-  });
-
   test("uses machine precision only to reject numerically collapsed spans", () => {
     expect(topologySpanIsUsable(0, 1)).toBe(false);
     expect(topologySpanIsUsable(32 * Number.EPSILON, 1)).toBe(false);
@@ -176,14 +157,13 @@ describe("display to solver frame conversion", () => {
     expect(displayDirectionToSolverFrame([0, -1, 0], undefined)).toEqual([0, -1, 0]);
   });
 
-  test("rewrites study load directions for cloud geometry dispatch", () => {
+  test("applies display-frame load directions in the solver frame", () => {
     const study = studyFixture({
       loads: [{ id: "load-1", type: "force", selectionRef: "selection-load-face", parameters: { value: 500, units: "N", direction: [0, -1, 0] }, status: "complete" }]
     });
-    const dispatched = studyForCoreGeometryDispatch(study, cantileverDisplayModel());
-    expect(dispatched.loads[0]?.parameters.direction).toEqual([0, 0, -1]);
-    expect(dispatched.loads[0]?.parameters.value).toBe(500);
-    // The original study must stay in display space for the viewer and local solves.
+    const { model } = buildOpenFeaCoreModelForStudy(study, cantileverDisplayModel());
+    expect(model.loads.map((load) => load.type === "surfaceForce" ? load.totalForce.map((value) => value + 0) : load.type)).toEqual([[0, 0, -500]]);
+    // The study itself stays in display space for the viewer.
     expect(study.loads[0]?.parameters.direction).toEqual([0, -1, 0]);
   });
 
@@ -198,11 +178,6 @@ describe("display to solver frame conversion", () => {
         { id: "all", type: "fixed", selectionRef: "selection-fixed-face", parameters: {}, status: "complete" }
       ]
     });
-    const dispatched = studyForCoreGeometryDispatch(study, sample);
-    expect(dispatched.constraints[0]?.parameters.components).toEqual(["z"]);
-    expect(dispatched.constraints[1]?.parameters).toEqual({});
-    expect(study.constraints[0]?.parameters.components).toEqual(["y"]);
-
     const { model } = buildOpenFeaCoreModelForStudy(study, sample);
     expect(model.boundaryConditions.map((condition) => "components" in condition ? condition.components : undefined)).toEqual([["z"], ["x", "y", "z"]]);
   });
@@ -897,7 +872,7 @@ describe("per-model solver backend resolution", () => {
     });
 
     expect(() => buildOpenFeaCoreModelForStudy(study, cantileverDisplayModel())).toThrow(
-      /could not map selection selection-step-face-3 to Core surface facets/
+      /^Support FS 1: the mesh has no surface for "STEP face 3"\./
     );
   });
 

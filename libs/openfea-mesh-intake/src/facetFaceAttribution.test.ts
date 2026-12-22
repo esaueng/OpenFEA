@@ -3,9 +3,10 @@
 // gmsh-wasm volume-meshes the same file, and the attribution must bridge the
 // two OCCT sessions geometrically (surface tags are NOT assumed to match).
 //
-// Acceptance gate: with attribution stamped, selection mapping resolves via
-// byFace (or bySelection) and NEVER the geometric fallback.
+// Acceptance gate: a study's supports and loads reach the whole faces they
+// name, through the stamped ids alone.
 import { readFileSync } from "node:fs";
+import type { OpenFEAModelJson } from "@openfea/core";
 import { beforeAll, describe, expect, it } from "vitest";
 import {
   attributeFacetsToStepFaces,
@@ -13,9 +14,9 @@ import {
   type FacetAttributionReport,
   type StepAttributionTessellation
 } from "./facetFaceAttribution";
-import { mapSelectionToSurfaceSet, type SelectionMappingDiagnostic } from "./coreModelFromMesh";
 import { parseGmshMeshToCoreVolumeMesh } from "./gmshMeshParser";
-import { generateSmallBossStep } from "./stepFixtures";
+import { generateSmallBossStep, generateStripOnPlateStep } from "./stepFixtures";
+import { coreModelOnMesh, faceSelection, studyFixture } from "./testStudy";
 import { meshStepToMshV2 } from "./wasmMesher";
 import type { CoreVolumeMeshArtifact } from "./types";
 
@@ -128,73 +129,46 @@ describe("faces a coarse mesh covers with two triangles", () => {
   });
 });
 
-describe("selection mapping acceptance gate (byFace, never geometric)", () => {
-  it("resolves face selections via byFace with the stamped artifact", () => {
+describe("studies on an attributed mesh", () => {
+  const studyOn = (support: string, load: string) => studyFixture({
+    namedSelections: [faceSelection("support", support), faceSelection("load", load)],
+    constraints: [{ id: "fixed", type: "fixed", selectionRef: "support", parameters: {}, status: "complete" }],
+    loads: [{ id: "force", type: "force", selectionRef: "load", parameters: { value: 1, direction: [0, 0, -1] }, status: "complete" }]
+  });
+  const areaOf = (volumeMesh: CoreVolumeMeshArtifact, model: OpenFEAModelJson, setName: string) => {
+    const facets = new Set(model.surfaceSets!.find((set) => set.name === setName)!.facets);
+    return volumeMesh.surfaceFacets.filter((facet) => facets.has(facet.id)).reduce((total, facet) => total + facet.area! * 1e6, 0);
+  };
+
+  it("applies supports and loads to the whole faces they name", () => {
     const supportFace = occtFaces.find((face) => face.avgNormal[0] < -0.99)!;
     const loadFace = occtFaces.find((face) => face.avgNormal[2] > 0.99)!;
-    const study = {
-      namedSelections: [
-        {
-          id: "selection-support",
-          entityType: "face",
-          geometryRefs: [{ entityType: "face", entityId: supportFace.faceId }]
-        },
-        {
-          id: "selection-load",
-          entityType: "face",
-          geometryRefs: [{ entityType: "face", entityId: loadFace.faceId }]
-        }
-      ]
-    };
-
-    const diagnostics: SelectionMappingDiagnostic[] = [];
-    const supportSet = mapSelectionToSurfaceSet({
-      study,
-      volumeMesh: artifact,
-      selectionRef: "selection-support",
-      role: "fixed_support",
-      diagnostics
-    });
-    const loadSet = mapSelectionToSurfaceSet({
-      study,
-      volumeMesh: artifact,
-      selectionRef: "selection-load",
-      role: "load_surface",
-      diagnostics
-    });
-
-    expect(supportSet.facets.length).toBeGreaterThan(0);
-    expect(loadSet.facets.length).toBeGreaterThan(0);
-    expect(supportSet.name).not.toBe(loadSet.name);
-    expect(diagnostics).toHaveLength(2);
-    for (const diagnostic of diagnostics) {
-      expect(diagnostic.mode).toBe("byFace");
-      expect(diagnostic.mode).not.toBe("geometric");
-      expect(diagnostic.matchedFacetCount).toBeGreaterThan(0);
-    }
+    const model = coreModelOnMesh(artifact, studyOn(supportFace.faceId, loadFace.faceId));
+    expect(areaOf(artifact, model, "support")).toBeCloseTo(supportFace.area, 6);
+    // The bore's rim is faceted differently by the two meshers.
+    expect(Math.abs(areaOf(artifact, model, "load") / loadFace.area - 1)).toBeLessThan(0.01);
   });
 
-  it("without attribution the same selections cannot resolve byFace (control)", async () => {
-    const stepBytes = readFileSync(fixtureUrl);
-    const meshed = await meshStepToMshV2(stepBytes.toString("utf8"), { elementOrder: 1, meshSizeMm: 10 });
-    const bareArtifact = parseGmshMeshToCoreVolumeMesh(meshed.msh, { units: "mm" });
-    const supportFace = occtFaces.find((face) => face.avgNormal[0] < -0.99)!;
-    const diagnostics: SelectionMappingDiagnostic[] = [];
-    expect(() => mapSelectionToSurfaceSet({
-      study: {
-        namedSelections: [{
-          id: "selection-support",
-          entityType: "face",
-          geometryRefs: [{ entityType: "face", entityId: supportFace.faceId }]
-        }]
-      },
-      volumeMesh: bareArtifact,
-      selectionRef: "selection-support",
-      role: "fixed_support",
-      diagnostics
-    })).toThrow(/could not map selection/);
-    expect(diagnostics).toHaveLength(0);
-  }, 240_000);
+  it("reaches both halves of a face another body splits, and refuses the covered one", { timeout: 240_000 }, async () => {
+    const step = await generateStripOnPlateStep();
+    const stripTessellation = await tessellate(new TextEncoder().encode(step));
+    const meshed = await meshStepToMshV2(step, { elementOrder: 1, meshSizeMm: 10 });
+    const fused = parseGmshMeshToCoreVolumeMesh(meshed.msh, { units: "mm" });
+    attributeFacetsToStepFaces(fused, stripTessellation);
+    const stripFaces = faceInfos(stripTessellation);
+    const faceAt = (normal: [number, number, number], z: number) => stripFaces.find((face) =>
+      face.avgNormal[0] * normal[0] + face.avgNormal[1] * normal[1] + face.avgNormal[2] * normal[2] > 0.99 && Math.abs(face.centroid[2] - z) < 1e-6)!;
+    const plateTop = faceAt([0, 0, 1], 10);
+    const plateBottom = faceAt([0, 0, -1], 0);
+    const stripBottom = faceAt([0, 0, -1], 10);
+
+    const model = coreModelOnMesh(fused, studyOn(plateBottom.faceId, plateTop.faceId));
+    // Two 45 x 40 mm halves either side of the strip.
+    expect(new Set(fused.surfaceFacets.filter((facet) => facet.sourceFaceId === plateTop.faceId).map((facet) => facet.center![0] < 0.05)).size).toBe(2);
+    expect(areaOf(fused, model, "load")).toBeCloseTo(2 * 45 * 40, 6);
+    expect(() => coreModelOnMesh(fused, studyOn(plateBottom.faceId, stripBottom.faceId)))
+      .toThrow(`Load L1: the mesh has no surface for "${stripBottom.faceId}"`);
+  });
 });
 
 /** Display tessellation via occt-import-js (same wasm the app ships). */

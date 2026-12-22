@@ -1,18 +1,14 @@
-import type { OpenFEAModelJson } from "@openfea/core";
 import {
-  buildCoreModelFromCloudMesh,
   elevateVolumeMeshArtifactToTet10,
   enforceWasmMeshQualityGate,
   meshGeoScriptToMshV2,
   meshStepToMshV2,
   parseGmshMeshToCoreVolumeMesh,
-  attributeFacetsToStepFaces,
-  type CoreVolumeMeshArtifact,
-  type SelectionMappingDiagnostic
+  attributeFacetsToStepFaces
 } from "@openfea/mesh-intake";
 import { BROWSER_SOLVE_LIMITS, solveStudyModelWithCorePipeline } from "@openfea/solve-pipeline";
 import { isStructuralResultSummary, StudySchema, type DisplayModel, type StructuralResultSummary } from "@openfea/schema";
-import { trySolveOpenFeaCoreStudy } from "../workers/openfeaCoreSolve";
+import { buildOpenFeaCoreModelForStudy, trySolveOpenFeaCoreStudy } from "../workers/openfeaCoreSolve";
 import { buildStepFaceRegistry, stepAttributionForRegistry } from "../stepFaces";
 import { STEP_PROOF_LOAD_NEWTONS, stepProofScenario, studyWithWasmMeshSummary } from "../workers/stepProofScenario";
 import boxWithBoreStep from "../../../../libs/openfea-mesh-intake/fixtures/box-with-bore.step?raw";
@@ -111,7 +107,7 @@ async function runPlateWithHole(startedAt: number, measuredAt: string): Promise<
   });
   enforceWasmMeshQualityGate(tet4, meshed.qualityMinSICN, "Plate-with-hole validation");
   const artifact = elevateVolumeMeshArtifactToTet10(tet4);
-  const model = plateModel(artifact);
+  const { model } = buildOpenFeaCoreModelForStudy(studyWithWasmMeshSummary({ study: plateStudy, artifact }), plateDisplayModel);
   const outcome = solveStudyModelWithCorePipeline({
     model,
     analysisType: "static_stress",
@@ -144,26 +140,9 @@ async function runScale100k(startedAt: number, measuredAt: string): Promise<Vali
   const meshed = await meshStepToMshV2(boxWithBoreStep, { elementOrder: 2, meshSizeMm: BENCH_MESH_SIZE_MM });
   const artifact = parseGmshMeshToCoreVolumeMesh(meshed.msh, { units: "mm", diagnostics: ["in-app 100k validation"] });
   attributeFacetsToStepFaces(artifact, stepAttributionForRegistry(registry));
-  const mappingDiagnostics: SelectionMappingDiagnostic[] = [];
-  const model = buildCoreModelFromCloudMesh({
-    study: {
-      id: scenario.study.id,
-      type: "static_stress",
-      materialAssignments: scenario.study.materialAssignments,
-      namedSelections: scenario.study.namedSelections,
-      constraints: scenario.study.constraints,
-      loads: scenario.study.loads,
-      solverSettings: scenario.study.solverSettings as Record<string, unknown>
-    },
-    displayModel: scenario.displayModel,
-    volumeMesh: artifact,
-    analysisType: "static_stress",
-    solverSettings: { elementOrder: 2 },
-    mappingDiagnostics
-  });
-  const dofs = model.nodes.coordinates.length;
+  const dofs = artifact.nodes.coordinates.length;
   if (dofs < 90_000 || dofs > BROWSER_SOLVE_LIMITS.maxDofs) throw new Error(`Scale validation generated ${dofs} DOF outside the production band.`);
-  const study = studyWithWasmMeshSummary({ study: scenario.study, artifact, model, mappingDiagnostics });
+  const study = studyWithWasmMeshSummary({ study: scenario.study, artifact });
   const solveStartedAt = performance.now();
   const outcome = trySolveOpenFeaCoreStudy({ study, runId: "run-validation-100k", displayModel: scenario.displayModel });
   const solveMs = performance.now() - solveStartedAt;
@@ -181,22 +160,29 @@ async function runScale100k(startedAt: number, measuredAt: string): Promise<Vali
   ]);
 }
 
-function plateModel(artifact: CoreVolumeMeshArtifact): OpenFEAModelJson {
-  const mappingDiagnostics: SelectionMappingDiagnostic[] = [];
-  return buildCoreModelFromCloudMesh({
-    study: {
-      id: "study-validation-plate",
-      type: "static_stress",
-      materialAssignments: [{ materialId: "mat-steel" }],
-      constraints: [{ id: "constraint-fixed", type: "fixed", selectionRef: "FS1" }],
-      loads: [{ id: "load-tension", type: "force", selectionRef: "L1", parameters: { value: PLATE_FORCE_N, units: "N", direction: [1, 0, 0] } }]
-    },
-    volumeMesh: artifact,
-    analysisType: "static_stress",
-    solverSettings: { elementOrder: 2 },
-    mappingDiagnostics
-  });
-}
+/** The .geo script names its loaded and fixed ends after these selections. */
+const plateStudy = StudySchema.parse({
+  id: "study-validation-plate",
+  projectId: "project-validation",
+  name: "Plate with hole validation",
+  type: "static_stress",
+  geometryScope: [],
+  materialAssignments: [{ id: "mat-assignment", materialId: "mat-steel", selectionRef: "body", parameters: {}, status: "complete" }],
+  namedSelections: [],
+  contacts: [],
+  constraints: [{ id: "constraint-fixed", type: "fixed", selectionRef: "FS1", parameters: {}, status: "complete" }],
+  loads: [{ id: "load-tension", type: "force", selectionRef: "L1", parameters: { value: PLATE_FORCE_N, units: "N", direction: [1, 0, 0] }, status: "complete" }],
+  meshSettings: { preset: "medium", status: "complete" },
+  solverSettings: {}
+});
+
+const plateDisplayModel: DisplayModel = {
+  id: "display-uploaded",
+  name: "Validation plate with hole",
+  bodyCount: 1,
+  dimensions: { x: LENGTH_MM, y: WIDTH_MM, z: THICKNESS_MM, units: "mm" },
+  faces: []
+};
 
 function plateWithHoleGeoScript(): string {
   const cx = LENGTH_MM / 2;

@@ -7,13 +7,12 @@
 import {
   bracketGeoScript,
   bracketGeometrySourceMetadata,
-  buildCoreModelFromCloudMesh,
-  type BracketGeometryDescriptor,
-  type SelectionMappingDiagnostic
+  coreMeshModelFromVolumeMesh,
+  type BracketGeometryDescriptor
 } from "@openfea/mesh-intake";
 import { unpackCoreVolumeMeshArtifact, type MeshWorkerPhase } from "./meshProtocol";
 import { meshGeoScriptInWorker, meshStepFileInWorker } from "./meshWorkerClient";
-import { trySolveOpenFeaCoreStudy } from "@openfea/core-adapter";
+import { buildOpenFeaCoreModelForStudy, mapStudySelections, trySolveOpenFeaCoreStudy } from "@openfea/core-adapter";
 import { stepAttributionForRegistry, stepFaceRegistryFromBase64 } from "../stepFaces";
 import { meshLocalSizeForFace, planMeshLocalSizing } from "../meshLocalSizing";
 import { BROWSER_SOLVE_LIMITS } from "@openfea/solve-pipeline/limits";
@@ -58,11 +57,9 @@ async function runBracketProof(options: { elementOrder?: 1 | 2; descriptor?: Bra
       (progress) => phases.push({ phase: progress.phase, elapsedMs: Math.round(progress.elapsedMs) })
     );
     const artifact = unpackCoreVolumeMeshArtifact(meshed.packed);
-    const coreModel = buildCoreModelFromCloudMesh({
-      volumeMesh: artifact,
-      analysisType: "static_stress",
-      solverSettings: { elementOrder: options.elementOrder ?? 2 }
-    });
+    const { createLocalSampleProject } = await import("../localProjectFactory");
+    const { project, displayModel } = await createLocalSampleProject("bracket", "static_stress");
+    const { model: coreModel } = buildOpenFeaCoreModelForStudy(studyWithWasmMeshSummary({ study: project.studies[0]!, artifact }), displayModel);
     return {
       ok: true,
       nodeCount: artifact.metadata.nodeCount,
@@ -90,7 +87,7 @@ async function runBracketProof(options: { elementOrder?: 1 | 2; descriptor?: Bra
 
 // A-M3: STEP path end-to-end in the browser — registry (occt WASM) -> face
 // selections by real faceId -> mesh worker with attribution transferables ->
-// Core model build (byFace mapping asserted via diagnostics) -> in-browser
+// study applied through the mapped faces -> in-browser
 // static solve with the reaction-vs-applied-load check.
 export type StepProofResult = {
   ok: true;
@@ -107,7 +104,6 @@ export type StepProofResult = {
   supportFaceId: string;
   loadFaceId: string;
   mappingModes: Array<{ role: string; mode: string; surfaceSet: string; matchedFacetCount: number }>;
-  usedGeometricFallback: boolean;
   phases: Array<{ phase: MeshWorkerPhase; elapsedMs: number }>;
   totalMs: number;
   solve: {
@@ -145,25 +141,8 @@ async function runStepProof(): Promise<StepProofResult> {
       (progress) => phases.push({ phase: progress.phase, elapsedMs: Math.round(progress.elapsedMs) })
     );
     const artifact = unpackCoreVolumeMeshArtifact(meshed.packed);
-    const mappingDiagnostics: SelectionMappingDiagnostic[] = [];
-    const model = buildCoreModelFromCloudMesh({
-      study: {
-        id: scenario.study.id,
-        type: "static_stress",
-        materialAssignments: scenario.study.materialAssignments,
-        namedSelections: scenario.study.namedSelections,
-        constraints: scenario.study.constraints,
-        loads: scenario.study.loads,
-        solverSettings: scenario.study.solverSettings as Record<string, unknown>
-      },
-      displayModel: scenario.displayModel,
-      volumeMesh: artifact,
-      analysisType: "static_stress",
-      solverSettings: { elementOrder: 2 },
-      mappingDiagnostics
-    });
-
-    const solvableStudy = studyWithWasmMeshSummary({ study: scenario.study, artifact, model, mappingDiagnostics });
+    const solvableStudy = studyWithWasmMeshSummary({ study: scenario.study, artifact });
+    const mapping = mapStudySelections(scenario.study, { model: coreMeshModelFromVolumeMesh(artifact) });
     const outcome = trySolveOpenFeaCoreStudy({ study: solvableStudy, runId: "run-meshproof-step", displayModel: scenario.displayModel });
     const summary = outcome.ok && isStructuralResultSummary(outcome.result.summary) ? outcome.result.summary : undefined;
     return {
@@ -180,13 +159,12 @@ async function runStepProof(): Promise<StepProofResult> {
       totalSets: meshed.attribution?.sets.length ?? 0,
       supportFaceId: scenario.faces.supportFace.faceId,
       loadFaceId: scenario.faces.loadFace.faceId,
-      mappingModes: mappingDiagnostics.map((diagnostic) => ({
+      mappingModes: mapping.map((diagnostic) => ({
         role: diagnostic.role,
         mode: diagnostic.mode,
         surfaceSet: diagnostic.surfaceSet,
         matchedFacetCount: diagnostic.matchedFacetCount
       })),
-      usedGeometricFallback: mappingDiagnostics.some((diagnostic) => diagnostic.mode === "geometric"),
       phases,
       totalMs: Math.round(meshed.totalMs),
       solve: outcome.ok && summary
@@ -421,7 +399,7 @@ if (meshProofMode === "1") {
   void runStepProof().then((result) => {
     window.__openfeaMeshProof!.lastStepResult = result;
     const title = result.ok
-      ? `STEPPROOF ${result.usedGeometricFallback || !result.solve.ok ? "FAIL" : "OK"} nodes=${result.nodeCount} elements=${result.elementCount} ` +
+      ? `STEPPROOF ${!result.solve.ok ? "FAIL" : "OK"} nodes=${result.nodeCount} elements=${result.elementCount} ` +
         `mapping=${result.mappingModes.map((entry) => `${entry.role}:${entry.mode}`).join(",")} reaction=${result.solve.reactionForce ?? "n/a"}`
       : `STEPPROOF FAIL ${result.error.split("\n")[0]}`;
     document.title = title;
