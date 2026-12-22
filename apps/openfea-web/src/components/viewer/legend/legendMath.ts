@@ -8,11 +8,15 @@ import type { ResultMode, StressComponent } from "../../../workspaceViewTypes";
 
 /** Below this share of the scale's largest value, a tick is written "4.3e-5": all its zeros do not fit under the bar. */
 const SMALL_TICK_SHARE = 1e-3;
+/** Below this share it is rounding of the solver, not stress: unloaded material reads "0", not "4.3e-13". */
+const ZERO_TICK_SHARE = 1e-6;
 
 export function legendTickLabels(minValue: number, maxValue: number) {
-  const small = SMALL_TICK_SHARE * Math.max(Math.abs(minValue), Math.abs(maxValue));
+  const largest = Math.max(Math.abs(minValue), Math.abs(maxValue));
+  const small = SMALL_TICK_SHARE * largest;
   return [0, 0.25, 0.5, 0.75, 1].map((tick) => {
     const value = minValue + (maxValue - minValue) * tick;
+    if (Math.abs(value) < ZERO_TICK_SHARE * largest) return "0";
     return value !== 0 && Math.abs(value) < Math.min(small, 1e-2) ? value.toExponential(1) : formatResultValue(value);
   });
 }

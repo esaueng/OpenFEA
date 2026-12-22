@@ -40,6 +40,7 @@ describe("result legend", () => {
 
   test("writes a value far below the scale short, so it does not run into the next label", () => {
     expect(displayedLegendTickLabels(0.00004291, 1.692)).toEqual(["4.3e-5", "0.423", "0.846", "1.269", "1.692"]);
+    expect(displayedLegendTickLabels(4.3e-13, 8.476)[0]).toBe("0");
     expect(displayedLegendTickLabels(0, 1.692)[0]).toBe("0");
     expect(displayedLegendTickLabels(0.05, 276)[0]).toBe("0.05");
   });

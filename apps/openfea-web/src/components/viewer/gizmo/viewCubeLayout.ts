@@ -6,10 +6,11 @@ export const VIEWER_GIZMO_ALIGNMENT = "bottom-right";
 export const VIEWER_GIZMO_MARGIN: [number, number] = [112, 112];
 export const VIEWER_GIZMO_SCALE = 40;
 /* On a phone the full-size cube and axes took ~200px of a ~390px-wide viewer. The compact
-   gizmo keeps the same proportions (margin/scale) at about two-thirds the size. */
+   gizmo keeps the same proportions (margin/scale) at about two-thirds the size, and stands
+   above the toolbar, which takes most of the width there. */
 export const VIEWER_COMPACT_QUERY = "(max-width: 640px)";
 export const VIEWER_GIZMO_COMPACT_SCALE = 26;
-export const VIEWER_GIZMO_COMPACT_MARGIN: [number, number] = [74, 74];
+export const VIEWER_GIZMO_COMPACT_MARGIN: [number, number] = [74, 112];
 export const VIEWER_AXIS_HEAD_RADIUS = 0.26;
 export const VIEWER_AXIS_LABEL_BADGE_RADIUS = 0.18;
 export const VIEWER_AXIS_LABEL_BADGE_COLOR = "#07111d";

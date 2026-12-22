@@ -2,7 +2,7 @@ import type { DisplayFace } from "@openfea/schema";
 import * as THREE from "three";
 import { describe, expect, test } from "vitest";
 import { formatStepFaceAreaMm2 } from "../../../stepFaceLabels";
-import { sceneLabelColors, viewerFaceLabel } from "./sceneLabels";
+import { pixelsPerSceneUnit, readableLabelScale, sceneLabelColors, viewerFaceLabel } from "./sceneLabels";
 
 /** WCAG contrast ratio of two hex colours. */
 function contrast(a: string, b: string): number {
@@ -19,6 +19,20 @@ describe("scene label colours", () => {
   test.each(["load", "active-load", "payload-mass", "dimension", "print", "support", "section", "probe"] as const)("%s reads on both viewport grounds", (tone) => {
     expect(contrast(sceneLabelColors(tone, "light").text, "#f7f9fc")).toBeGreaterThan(7);
     expect(contrast(sceneLabelColors(tone, "dark").text, "#070b10")).toBeGreaterThan(7);
+  });
+});
+
+describe("scene label size", () => {
+  test("stays as drawn where it can be read and grows where it cannot", () => {
+    expect(readableLabelScale(0.12, 200)).toBe(1);
+    expect(0.12 * 40 * readableLabelScale(0.12, 40)).toBeCloseTo(11, 9);
+    expect(readableLabelScale(0.12, 0)).toBe(1);
+  });
+
+  test("is measured the same way in both projections", () => {
+    // Four units fill a 400 px high view at a distance of 2 with a 90 degree lens.
+    expect(pixelsPerSceneUnit(new THREE.PerspectiveCamera(90, 1), 2, 400)).toBeCloseTo(100, 9);
+    expect(pixelsPerSceneUnit(new THREE.OrthographicCamera(-2, 2, 2, -2), 2, 400)).toBeCloseTo(100, 9);
   });
 });
 

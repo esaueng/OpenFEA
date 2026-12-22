@@ -55,6 +55,11 @@ img {
   display: contents;
 }
 
+/* It only holds the focus so that the keys named on its buttons work; it is not a control. */
+.start-screen:focus {
+  outline: none;
+}
+
 .start-screen::before {
   position: absolute;
   inset: 0;
@@ -3095,6 +3100,12 @@ input {
   width: 100%;
 }
 
+/* A placeholder here is the value in use when the field is empty, so it must be as readable as other text. */
+::placeholder {
+  color: var(--color-text-muted);
+  opacity: 1;
+}
+
 .hidden-file-input {
   position: fixed;
   width: 1px;
@@ -5495,6 +5506,11 @@ input[aria-invalid="true"] {
   .analysis-legend .legend-basis {
     display: none;
   }
+
+  /* The peak is marked on the part and heads the panel below. */
+  .analysis-legend .legend-peak {
+    display: none;
+  }
 }
 
 /* Phone portrait: scrolling the page to reach the panel carried the 3D view off screen.
@@ -5926,8 +5942,14 @@ input[aria-invalid="true"] {
 }
 
 .result-answer.outdated .failure-assessment,
+.result-answer.outdated .failure-assessment *,
+.result-answer.outdated .result-headline,
+.result-answer.outdated .result-headline * {
+  color: var(--color-text-muted);
+}
+
+.result-answer.outdated .failure-assessment,
 .result-answer.outdated .result-headline {
-  opacity: 0.6;
   filter: grayscale(1);
 }
 

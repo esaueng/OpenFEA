@@ -354,9 +354,9 @@ export function displayModelForUnits(displayModel: DisplayModel, unitSystem: Uni
   return {
     ...displayModel,
     dimensions: {
-      x: roundBoundingDimension(x.value),
-      y: roundBoundingDimension(y.value),
-      z: roundBoundingDimension(z.value),
+      x: x.value,
+      y: y.value,
+      z: z.value,
       units: x.units
     }
   };
@@ -446,13 +446,6 @@ export function densityForUnits(value: number, units: string, unitSystem: UnitSy
  * bounding dimension is never small enough to collapse to zero. Do not reach
  * for this on result data — use `formatDisplayNumber` at the point of display.
  */
-function roundBoundingDimension(value: number): number {
-  if (!Number.isFinite(value)) return value;
-  const magnitude = Math.abs(value);
-  if (magnitude >= 100) return Math.round(value * 10) / 10;
-  if (magnitude >= 10) return Math.round(value * 100) / 100;
-  return Math.round(value * 1000) / 1000;
-}
 
 /**
  * Screen form of an ASCII unit: "kg/m^3" -> "kg/m³". Units are stored and exported with

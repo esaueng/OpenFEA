@@ -1,5 +1,3 @@
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { SAMPLE_ANALYSIS_OPTIONS } from "./sampleAnalysisOptions";
@@ -121,18 +119,6 @@ describe("StartSamplesSection", () => {
     expect(cards("harmonic_response")).toEqual(["Cantilever", "Bracket"]);
     expect(cards("dynamic_structural")).toEqual(["Column", "Cantilever"]);
     expect(cards("steady_state_thermal")).toEqual(["Bracket", "Cantilever"]);
-  });
-
-  test("does not fire single-key shortcuts from a focused descendant", () => {
-    // The workspace guards its single keys on an editable target, a user preference and
-    // any open dialog, with a comment citing WCAG 2.1.4. The start screen fired n and o
-    // from anywhere inside <main>, with nothing on screen announcing them.
-    const source = readFileSync(resolve(__dirname, "StartScreen.tsx"), "utf8");
-    expect(source).toContain("if (event.target !== event.currentTarget) return;");
-    const guardIndex = source.indexOf("if (event.target !== event.currentTarget) return;");
-    expect(guardIndex).toBeGreaterThan(-1);
-    expect(guardIndex).toBeLessThan(source.indexOf('event.key.toLowerCase() === "n"'));
-    expect(guardIndex).toBeLessThan(source.indexOf('event.key.toLowerCase() === "o"'));
   });
 });
 

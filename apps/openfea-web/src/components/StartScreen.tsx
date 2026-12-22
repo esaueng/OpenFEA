@@ -47,21 +47,30 @@ export function StartScreen({ onLoadSample, onCreateProject, onOpenProject, onOp
   }
 
   const chooseProjectFile = () => fileInputRef.current?.click();
+  const screenRef = useRef<HTMLElement>(null);
+
+  // The keys on the buttons work at once, not only after a click on the page.
+  useEffect(() => {
+    if (!document.activeElement || document.activeElement === document.body) screenRef.current?.focus({ preventScroll: true });
+  }, []);
 
   const firstSample = sampleStudiesFor(selectedAnalysisType)[0]!;
 
   return (
     <main
       className="start-screen"
-      tabIndex={0}
+      ref={screenRef}
+      tabIndex={-1}
       onKeyDown={(event) => {
         // Only when <main> itself has focus. Unguarded, these fired from any focused
         // descendant — WCAG 2.1.4, which the workspace's own single-key handler already
         // cites and honours.
-        if (event.target !== event.currentTarget) return;
+        if (event.target !== event.currentTarget || event.repeat) return;
         if (event.key === "Enter") {
           event.preventDefault();
-          if (!busy) loadSample(firstSample.id);
+          if (busy) return;
+          if (continueProject) continueProject.onContinue();
+          else loadSample(firstSample.id);
         }
         if (!event.metaKey && !event.ctrlKey && !event.altKey && event.key.toLowerCase() === "n") {
           event.preventDefault();

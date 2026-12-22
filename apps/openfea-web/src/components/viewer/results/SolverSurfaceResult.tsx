@@ -7,7 +7,7 @@ import type { PackedPreparedPlaybackCache } from "../../../resultPlaybackCache";
 import type { ResultProbeAnchor } from "../../../resultSelection";
 import type { ResultMode, ResultPlaybackFrameController } from "../../../workspaceViewTypes";
 import { resultColorScaleForField } from "../legend/legendMath";
-import { ResultColorScaleContext, StressComponentContext } from "../viewerContexts";
+import { ResultColorScaleContext, SceneThemeContext, StressComponentContext } from "../viewerContexts";
 import { applyResultColorScale } from "./resultMaterials";
 import { packedSurfaceScalarSlot, ResultSurfaceView } from "./resultSurfaceView";
 import { surfaceProbeAnchorFromEvent } from "./surfaceProbes";
@@ -89,11 +89,12 @@ export function SolverSurfaceResult({
     return packedController.subscribe(showFrame);
   }, [deformed, invalidate, packedController, resultMode, stressComponent, view]);
 
+  const undeformedColor = useContext(SceneThemeContext) === "light" ? "#475569" : "#dbeafe";
   return (
     <group userData={{ openfeaSectionClippable: true }}>
       {deformed && (
         <lineSegments geometry={view.geometry.featureEdges} renderOrder={8} raycast={ignoreRaycast}>
-          <lineBasicMaterial color="#dbeafe" transparent opacity={0.72} depthTest={false} depthWrite={false} toneMapped={false} />
+          <lineBasicMaterial color={undeformedColor} transparent opacity={0.72} depthTest={false} depthWrite={false} toneMapped={false} />
         </lineSegments>
       )}
       <primitive
