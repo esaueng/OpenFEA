@@ -84,7 +84,9 @@ export function createRunController(runtime: WorkspaceRuntime, services: RunServ
         resultRenderBounds: state.viewer.renderBounds,
         customMaterials: project.customMaterials,
         projectStudies: project.studies,
-        onStudyMeshed: (meshed) => keepRunMesh(inputs, meshed)
+        onStudyMeshed: (meshed) => {
+          if (run === generation) keepRunMesh(inputs, meshed);
+        }
       });
       runId = response.run.id;
       if (run !== generation) {

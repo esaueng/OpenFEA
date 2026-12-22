@@ -150,6 +150,27 @@ describe("opening the workspace", () => {
   });
 });
 
+describe("a project this browser cannot store", () => {
+  test("is not left before the user decides, on the start screen too", async () => {
+    const save = vi.fn(async () => "saved" as const);
+    defaultWorkspaceServices.prepareBlobSaveToDisk = async () => ({ save });
+    await openSample();
+    vi.spyOn(indexedDB, "open").mockImplementation(() => { throw new Error("Browser storage is full."); });
+    removeLoad();
+    fireEvent.click(screen.getByRole("button", { name: "Back to start menu" }));
+    const newProject = () => fireEvent.click(screen.getByRole("button", { name: /^New study/ }));
+    newProject();
+    const question = await screen.findByRole("dialog", { name: "Save this project first?" });
+    expect(question.textContent).toContain("Starting a new project closes “Bracket Demo”.");
+    fireEvent.click(within(question).getAllByRole("button", { name: "Keep this project" })[0]!);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    newProject();
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Save to file" }));
+    await screen.findByRole("button", { name: "Untitled Project" });
+    expect(save).toHaveBeenCalledOnce();
+  });
+});
+
 describe("setting up a study", () => {
   test("a pick in the viewer selects a face and adds nothing until the button is pressed", async () => {
     await openSample();

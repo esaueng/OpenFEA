@@ -147,8 +147,20 @@ export interface NoticeState {
 export interface ImportState {
   active: { id: number; filename: string } | null;
   repairing: boolean;
-  /** A model change that waits for confirmation because it clears study setup. */
-  pendingReplacement: { actionLabel: string; losses: string[]; proceed: () => void } | null;
+  /** A change that waits for confirmation because work would be lost. */
+  pendingReplacement: PendingReplacement | null;
+}
+
+export interface PendingReplacement {
+  /** What is about to happen, e.g. `Replacing the model with cube20.stl`. */
+  actionLabel: string;
+  /** The setup another model clears. */
+  losses: string[];
+  /** The open project's name, when it goes too and this browser could not store it. */
+  unsavedProject?: string;
+  /** Why it could not be saved to a file either. */
+  problem?: string;
+  proceed: () => void;
 }
 
 export interface StorageState {

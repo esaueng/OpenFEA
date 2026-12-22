@@ -118,6 +118,12 @@ export function createPersistence(runtime: WorkspaceRuntime, storage: ProjectSto
       writePointer();
     },
 
+    /** Saves what is open. True when that failed, and leaving the project now would lose what the user did in it. */
+    async wouldLoseWork(): Promise<boolean> {
+      await flush();
+      return store.getState().storage.saveFailed && open !== null && !isUntouched(open, store.getState());
+    },
+
     /**
      * Another project is about to replace the open one. The open one is saved
      * as it is now; a sample or new project nobody touched is dropped instead.
