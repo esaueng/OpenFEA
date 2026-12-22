@@ -1,4 +1,5 @@
 import { Buffer } from "node:buffer";
+import { Window } from "happy-dom";
 import { describe, expect, test } from "vitest";
 import { bracketDemoProject, bracketDisplayModel } from "@openfea/samples";
 import type { ResultField, StructuralResultSummary } from "@openfea/schema";
@@ -204,5 +205,18 @@ describe("self-contained result viewer", () => {
   test("defines its colours before it draws, whichever field comes first", () => {
     const html = viewerHtml();
     expect(html.indexOf("SF_GRADIENT=")).toBeLessThan(html.indexOf("window.onresize=draw;update();"));
+  });
+
+  test("shows the error box only with an error, so the part can be rotated and zoomed", () => {
+    // The box lies over the picture. Its own display rule kept it there while it was hidden.
+    const html = viewerHtml();
+    const window = new Window();
+    window.document.head.innerHTML = html.match(/<style>.*?<\/style>/s)![0];
+    window.document.body.innerHTML = html.match(/<main>.*?<\/main>/s)![0];
+    const error = window.document.getElementById("error")!;
+    const display = () => window.getComputedStyle(error).display;
+    expect(display()).toBe("none");
+    error.removeAttribute("hidden");
+    expect(display()).toBe("grid");
   });
 });
