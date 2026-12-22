@@ -185,6 +185,21 @@ describe("picking a face while an editor is open", () => {
     expect(onUpdateLoad.mock.lastCall?.[1]).toMatchObject({ id: "side" });
   });
 
+  test("never moves an entry onto another of its own faces, and says which face a new one replaces", () => {
+    const onUpdateLoad = vi.fn();
+    const both = studyWith({ loads: [{ ...force, selectionRefs: ["s-side"] }] });
+    const panel = (selectedFace: DisplayFace | null) => <Loads study={both} selectedFace={selectedFace} openEntryId="L1" onUpdateLoad={onUpdateLoad} />;
+    const { rerender } = render(panel(null));
+    const editor = within(screen.getByRole("group", { name: /L1/ }));
+    rerender(panel(side));
+    expect(editor.getByText("To move it, pick another face in the viewer.")).toBeTruthy();
+    rerender(panel(bore));
+    expect(editor.getByRole("status").textContent).toBe("Selected Bore (takes the place of Top face when saved; the other face stays)");
+    fireEvent.click(editor.getByRole("button", { name: "Save" }));
+    expect(onUpdateLoad.mock.lastCall?.[0].selectionRefs).toEqual(["s-side"]);
+    expect(onUpdateLoad.mock.lastCall?.[1]).toBe(bore);
+  });
+
   test("can be taken back, and a face selected before the editor opened is only offered", () => {
     const onUpdateSupport = vi.fn();
     const panel = (selectedFace: DisplayFace | null) => <SupportsPanel {...props({ study, selectedFace, openEntryId: "FS 1", onUpdateSupport })} />;

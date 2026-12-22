@@ -74,8 +74,8 @@ export interface EntryMove {
 }
 
 /** A face picked while an editor is open becomes the entry's new place. One that was selected before is only offered. */
-export function useEntryMove(selectedFace: DisplayFace | null | undefined, currentFaceIds: readonly (string | undefined)[]): EntryMove {
-  const picked = selectedFace && !currentFaceIds.includes(selectedFace.id) ? selectedFace : null;
+export function useEntryMove(selectedFace: DisplayFace | null | undefined, ownFaceIds: readonly (string | undefined)[]): EntryMove {
+  const picked = selectedFace && !ownFaceIds.includes(selectedFace.id) ? selectedFace : null;
   const [declinedId, setDeclinedId] = useState(selectedFace?.id ?? null);
   if (declinedId !== null && declinedId !== (selectedFace?.id ?? null)) setDeclinedId(null);
   return {
@@ -86,13 +86,14 @@ export function useEntryMove(selectedFace: DisplayFace | null | undefined, curre
 }
 
 /** The entry's place, and the face picked in the viewer that it moves to. The line below is there before a pick, so the form does not move. */
-export function EntryPlacement({ selection, label, move, unitSystem }: { selection: NamedSelection | undefined; label: string | undefined; move: EntryMove | null; unitSystem: UnitSystem }) {
+export function EntryPlacement({ selection, label, otherPlaces = 0, move, unitSystem }: { selection: NamedSelection | undefined; label: string | undefined; /** Places the entry acts on beside `selection`, which a move leaves alone. */ otherPlaces?: number; move: EntryMove | null; unitSystem: UnitSystem }) {
   // The stored face label carries the importer's mm² suffix; show it in the project's units.
   const pickedLabel = move?.picked ? stepFaceLabelForUnits(move.picked.label, move.picked.area, unitSystem) : null;
   const moving = Boolean(move?.target);
+  const effect = otherPlaces ? `takes the place of ${label ?? "its first face"} when saved; the other ${otherPlaces === 1 ? "face stays" : `${otherPlaces} faces stay`}` : "moves here when saved";
   return (
     <>
-      <div role="status"><PlacementReadout selectedRef={selection} label={moving ? `${pickedLabel} (moves here when saved)` : label} /></div>
+      <div role="status"><PlacementReadout selectedRef={selection} label={moving ? `${pickedLabel} (${effect})` : label} /></div>
       {move && (
         <p className="field-note move-to-picked">
           {pickedLabel

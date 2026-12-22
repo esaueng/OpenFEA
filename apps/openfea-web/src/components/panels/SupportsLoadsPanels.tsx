@@ -1131,7 +1131,7 @@ export function LoadEditForm({ load, study, thermalStudies = [], displayModel, u
     ...(needsRemotePoint ? { remotePoint } : {}),
     ...(needsOpposingFace ? { secondarySelectionRef } : {})
   }), [carriesPayload, needsOpposingFace, needsRemotePoint, payloadMassMode, payloadMaterialId, payloadVolumeM3, remotePoint, secondarySelectionRef]);
-  const move = useEntryMove(retargetFace, [selectedFace?.entityId]);
+  const move = useEntryMove(retargetFace, [selectedFace?.entityId, ...displayFacesForEntry(study, displayModel, load).map((face) => face.id)]);
   const canMove = !selectionIsBody && !carriesPayload;
   const targetFace = canMove ? move.target : undefined;
   const directionFace: DisplayFace = useMemo(() => targetFace ?? selectedDisplayFace ?? ({
@@ -1230,7 +1230,7 @@ export function LoadEditForm({ load, study, thermalStudies = [], displayModel, u
       {needsRemotePoint && <RemotePointField point={remotePoint} displayModel={displayModel} unitSystem={unitSystem} onChange={setRemotePoint} />}
       {needsOpposingFace && <OpposingFaceField value={secondarySelectionRef} options={secondaryFaceOptions} onChange={setSecondarySelectionRef} />}
       {definition.caution && <Callout>{definition.caution}</Callout>}
-      <EntryPlacement selection={selectedRef} label={selectedRef ? selectionDisplayName(study, displayModel, selectedRef.id, unitSystem) : undefined} move={canMove ? move : null} unitSystem={unitSystem} />
+      <EntryPlacement selection={selectedRef} label={selectedRef ? selectionDisplayName(study, displayModel, selectedRef.id, unitSystem) : undefined} otherPlaces={load.selectionRefs?.length} move={canMove ? move : null} unitSystem={unitSystem} />
       {formError && <p className="field-error" role="alert">{formError}</p>}
       <div className="edit-actions">
         <button
@@ -1434,7 +1434,7 @@ export function SupportEditForm({ support, study, displayModel, unitSystem, reta
   const [parameters, setParameters] = useState<EntryParameters>(() => ({ ...CONSTRAINT_DEFINITIONS[support.type].defaultParameters(), ...support.parameters }));
   const definition = CONSTRAINT_DEFINITIONS[type];
   const selectedRef = study.namedSelections.find((selection) => selection.id === support.selectionRef);
-  const move = useEntryMove(retargetFace, selectedRef?.geometryRefs.map((ref) => ref.entityId) ?? []);
+  const move = useEntryMove(retargetFace, displayFacesForEntry(study, displayModel, support).map((face) => face.id));
   const targetFace = move.target;
   const faces = targetFace
     ? displayFacesWithFirst(study, displayModel, targetFace, support.selectionRefs)
@@ -1469,7 +1469,7 @@ export function SupportEditForm({ support, study, displayModel, unitSystem, reta
           <EffectLine text={supportEffect({ type, parameters }, faces, displayModel, unitSystem) ?? pendingSupportEffect(type, faces)} />
         </>
       )}
-      <EntryPlacement selection={selectedRef} label={selectedRef ? selectionDisplayName(study, displayModel, selectedRef.id, unitSystem) : undefined} move={move} unitSystem={unitSystem} />
+      <EntryPlacement selection={selectedRef} label={selectedRef ? selectionDisplayName(study, displayModel, selectedRef.id, unitSystem) : undefined} otherPlaces={support.selectionRefs?.length} move={move} unitSystem={unitSystem} />
       {formError && <p className="field-error" role="alert">{formError}</p>}
       <div className="edit-actions">
         <button className="primary" type="button" disabled={Boolean(error)} title={error ?? undefined} onClick={() => !error && save()}>Save</button>
