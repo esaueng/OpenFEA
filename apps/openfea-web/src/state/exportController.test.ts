@@ -108,6 +108,10 @@ test("a frequency response exports its fields under the frequency they belong to
   expect(state).toEqual({ kind: "harmonic_frequency", frequencyHz: 120 });
   expect(selectedCanonicalResultFields({ state, fields })).toEqual(fields);
   expect(selectedResultExportFilename({ projectName: "Bracket", analysisType: "harmonic_response", state, model: {} as never }, "csv")).toContain("frequency-120-hz");
+  const named = (frequencyHz: number) => selectedResultExportFilename({ projectName: "Bracket", analysisType: "harmonic_response", state: { kind: "harmonic_frequency", frequencyHz }, model: {} as never }, "csv");
+  // With a dash for the decimal point this read as 812 to 91776 Hz.
+  expect(named(812.9177621)).toContain("frequency-812p918-hz");
+  expect(named(0.5)).toContain("frequency-0p5-hz");
   expect(selectedStateForExport({ ...harmonicSummary, frequencyResponse: undefined }, fields, 1, 0)).toEqual({ kind: "static" });
 });
 
