@@ -3,10 +3,10 @@
 import { useMemo, useState } from "react";
 import "../../styles/result-quality.css";
 
-import { AlertTriangle, Eye, Grid3X3, Plus, ScanLine, Wrench, X } from "lucide-react";
+import { AlertTriangle, Eye, Grid3X3, ScanLine, Wrench, X } from "lucide-react";
 
 import { convergenceDisplacements } from "@openfea/schema";
-import type { MeshConnection, MeshConvergenceRecord, MeshConvergenceRung, MeshQuality } from "@openfea/schema";
+import type { MeshConvergenceRecord, MeshConvergenceRung, MeshQuality } from "@openfea/schema";
 
 import { PREVIEW_ONLY_GEOMETRY_NOTICE, isPreviewOnlyGeometry } from "../../geometryFormats";
 
@@ -24,8 +24,8 @@ import { MeshLocalSizingSection } from "./MeshLocalSizingSection";
 import { useStepMeshPlan } from "./useStepMeshPlan";
 import { Panel, meshPresetDescription, structuralLoadCasesForPanel } from "./PanelChrome";
 import { MESH_PRESETS } from "./RightPanelProps";
-import { Callout, Collapsible, HelpLabel, Info, SectionTitle, capitalize, selectionLabelForPanel } from "./PanelChrome";
-export function MeshPanel({ project, displayModel, study, selectedFace, viewMode, onViewModeChange, onGenerateMesh, onConnectionsChange, onMeshLocalSizingChange, onCancelMesh, meshPhaseProgress, showWorstMeshElements = false, onShowWorstMeshElementsChange, meshError, onRepairModel, isRepairingModel = false, onRunMeshConvergence, onCancelMeshConvergence, convergenceBusy = false, convergenceProgress = "" }: RightPanelProps) {
+import { Callout, Collapsible, HelpLabel, Info, capitalize } from "./PanelChrome";
+export function MeshPanel({ project, displayModel, study, selectedFace, viewMode, onViewModeChange, onGenerateMesh, onMeshLocalSizingChange, onCancelMesh, meshPhaseProgress, showWorstMeshElements = false, onShowWorstMeshElementsChange, meshError, onRepairModel, isRepairingModel = false, onRunMeshConvergence, onCancelMeshConvergence, convergenceBusy = false, convergenceProgress = "" }: RightPanelProps) {
   const unitSystem = project.unitSystem;
   const [preset, setPreset] = useState<MeshQuality>(study.meshSettings.preset);
   const meshPlan = useStepMeshPlan(study, displayModel, preset);
@@ -48,10 +48,6 @@ export function MeshPanel({ project, displayModel, study, selectedFace, viewMode
   const validProbe = probeCoordinates.every((value) => value.trim() !== "") && probePointMm.every(Number.isFinite);
   const extents = useMemo(() => probeEnabled ? solverFrameExtentsMm(study, displayModel) : null, [probeEnabled, study, displayModel]);
   const latestConvergence = convergenceRecordForStudy(project.convergenceRecords, study, convergenceCaseId);
-  const faceSelections = study.namedSelections.filter((selection) => selection.entityType === "face");
-  const [connectionType, setConnectionType] = useState<MeshConnection["type"]>("tie");
-  const [connectionSource, setConnectionSource] = useState(faceSelections[0]?.id ?? "");
-  const [connectionTarget, setConnectionTarget] = useState(faceSelections[1]?.id ?? "");
 
   function runConvergence() {
     if (!staticStudy || !convergenceCaseId || (probeEnabled && !validProbe)) return;
@@ -77,25 +73,6 @@ export function MeshPanel({ project, displayModel, study, selectedFace, viewMode
         disabled={meshing || convergenceBusy}
         onChange={onMeshLocalSizingChange}
       />
-      {displayModel.bodyCount > 1 || study.contacts.length ? (
-        <section className="load-case-editor" aria-label="Assembly connections">
-          <SectionTitle>Assembly connections</SectionTitle>
-          <label className="field">Behavior<select value={connectionType} onChange={(event) => setConnectionType(event.currentTarget.value as MeshConnection["type"])}><option value="tie">Tied</option><option value="contact">Frictionless contact</option><option value="fuse">Boolean fuse</option></select></label>
-          <label className="field">Source face<select value={connectionSource} onChange={(event) => setConnectionSource(event.currentTarget.value)}>{faceSelections.map((selection) => <option key={selection.id} value={selection.id}>{selection.name}</option>)}</select></label>
-          <label className="field">Target face<select value={connectionTarget} onChange={(event) => setConnectionTarget(event.currentTarget.value)}>{faceSelections.map((selection) => <option key={selection.id} value={selection.id}>{selection.name}</option>)}</select></label>
-          <button className="secondary wide" type="button" disabled={!connectionSource || !connectionTarget || connectionSource === connectionTarget || !onConnectionsChange} onClick={() => onConnectionsChange?.([...study.contacts, {
-            id: `connection-${crypto.randomUUID()}`,
-            type: connectionType,
-            source: connectionSource,
-            target: connectionTarget,
-            ...(connectionType === "contact" ? { formulation: "frictionless" as const } : {}),
-            kinematics: "small_sliding",
-            status: "ready"
-          }])}><Plus size={16} />Add connection</button>
-          {study.contacts.map((connection) => <div className="load-case-row connection-row" key={connection.id}><span><strong>{connection.type === "tie" ? "Tied" : connection.type === "contact" ? "Frictionless contact" : "Boolean fuse"}</strong>{connection.type === "contact" && <span className="result-tier-chip approximation" title="Small-sliding, frictionless node-to-surface penalty contact">Penalty contact (approximation)</span>}<small>{selectionLabelForPanel(study, connection.source)} → {selectionLabelForPanel(study, connection.target)}</small></span><button className="remove-glyph" type="button" aria-label="Remove connection" onClick={() => onConnectionsChange?.(study.contacts.filter((candidate) => candidate.id !== connection.id))}><X size={15} /></button></div>)}
-          {connectionType === "contact" && <Callout>Small-sliding, frictionless node-to-surface penalty contact. Large sliding and friction are outside this beta.</Callout>}
-        </section>
-      ) : null}
       {previewOnlyGeometry && <p className="panel-warning" role="alert">{PREVIEW_ONLY_GEOMETRY_NOTICE}</p>}
       <button
         className="primary wide"

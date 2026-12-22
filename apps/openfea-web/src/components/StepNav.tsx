@@ -1,1 +1,1 @@
-export type StepId = "model" | "material" | "supports" | "loads" | "mesh" | "run" | "results";
+export type { StepId } from "../state/steps";

@@ -63,6 +63,7 @@ const READINESS_ROWS = [
   { step: "material", label: "Material assigned" },
   { step: "supports", label: "Support added" },
   { step: "loads", label: "Load added" },
+  { step: "connections", label: "Connections valid" },
   { step: "mesh", label: "Mesh generated" },
   { step: "run", label: "Run settings valid" }
 ] as const satisfies ReadonlyArray<{ step: StudyStep; label: string }>;
@@ -81,7 +82,7 @@ const ROW_FOR_STEP: Partial<Record<StudyStep, ReadinessRow>> = Object.fromEntrie
  * what keeps the two from drifting apart again.
  */
 export function readinessForStudy(study: Study | null, customMaterials: readonly CustomMaterial[] = [], context: StudyValidationContext = {}): RunReadinessItem[] {
-  if (!study) return READINESS_ROWS.filter((row) => row.step !== "run").map((row) => ({ label: row.label, done: false, blockers: [] }));
+  if (!study) return READINESS_ROWS.filter((row) => row.step !== "run" && row.step !== "connections").map((row) => ({ label: row.label, done: false, blockers: [] }));
 
   const diagnostics = validateStudy(study, customMaterials, context);
   if (study.type === "unsupported") {
@@ -92,9 +93,9 @@ export function readinessForStudy(study: Study | null, customMaterials: readonly
     const blockers = diagnostics.filter((item) => item.step === row.step).map((item) => item.message);
     // A missing mesh is work the run does itself, so it never keeps Run disabled.
     if (row.step === "mesh" && !blockers.length && !studyHasGeneratedMesh(study)) return [{ label: row.label, done: false, blockers, pending: MESH_BUILT_ON_RUN_NOTE }];
-    // The settings row only earns a place in the checklist once it has something
-    // to say; the other steps are always part of the workflow.
-    if (row.step === "run" && !blockers.length) return [];
+    // These only earn a place in the checklist once they have something to say;
+    // the other sections are always part of the setup.
+    if ((row.step === "run" || row.step === "connections") && !blockers.length) return [];
     const displayLabel = rowText(row, study, definition.terms, blockers.length === 0);
     return [{ label: row.label, ...(displayLabel === row.label ? {} : { displayLabel }), done: blockers.length === 0, blockers }];
   });
@@ -116,12 +117,11 @@ function capitalize(text: string): string {
 }
 
 /**
- * The workflow step that resolves an unmet readiness row, with its rail label, so
- * the Run panel can offer "Go to <step>" beside each blocker. Rows the Run step
- * resolves itself (solver settings, unclaimed study diagnostics) return null.
- * Mirrors the stepper's own row-to-step map in StepNav.
+ * The section that resolves an unmet readiness row, so a blocker can offer
+ * "Go to <section>". Rows the solver settings resolve themselves, and problems
+ * of the study as a whole, return null.
  */
-export function readinessItemStep(label: string): { step: "material" | "supports" | "loads" | "mesh"; stepLabel: string } | null {
+export function readinessItemStep(label: string): { step: Exclude<ReadinessRow["step"], "run">; stepLabel: string } | null {
   const row = READINESS_ROWS.find((candidate) => candidate.label === label);
   return row && row.step !== "run" ? { step: row.step, stepLabel: capitalize(row.step) } : null;
 }

@@ -5,6 +5,7 @@ import type { RunSubscription } from "../lib/api";
 import type { LocalResultBundle } from "../projectFile";
 import { hasDynamicPlaybackFrames, resultModesForSummary } from "../resultFields";
 import { resolveSolverBackend } from "@openfea/core-adapter";
+import { describeRunFailure } from "../runFailure";
 import { openStep } from "./navigation";
 import { amendProject, replaceStudy, studyById } from "./projectDocument";
 import { firstModeIndex, resultSessionReducer, type ResultData } from "./resultSession";
@@ -37,10 +38,14 @@ export function createRunController(runtime: WorkspaceRuntime, services: RunServ
     subscription = null;
   }
 
-  function fail(studyId: string, message: string): void {
+  function fail(studyId: string, reason: string, code?: string): void {
     trackUsage("solver_failed");
     trackDetail("error_solver");
-    store.update((state) => withMessage({ ...state, run: { ...IDLE_RUN, failure: { studyId, message } } }, message));
+    store.update((state) => {
+      const study = studyById(state.document.project, studyId);
+      const failure = study ? describeRunFailure(study, reason, code) : { message: reason };
+      return withMessage({ ...state, run: { ...IDLE_RUN, failure: { studyId, ...failure } } }, reason);
+    });
   }
 
   async function start(): Promise<void> {
@@ -127,7 +132,7 @@ export function createRunController(runtime: WorkspaceRuntime, services: RunServ
     }), messageWithEta(event)));
     if (event.type === "cancelled" || event.type === "error") {
       detach();
-      if (event.type === "error") fail(studyId, event.message || "Simulation run failed.");
+      if (event.type === "error") fail(studyId, event.message || "Simulation run failed.", event.code);
       else store.update((state) => ({ ...state, run: IDLE_RUN }));
       return;
     }

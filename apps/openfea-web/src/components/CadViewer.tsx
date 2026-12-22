@@ -339,7 +339,7 @@ export function CadViewer(props: CadViewerProps) {
         selectedFaceId={props.selectedFaceId}
         additionalSelectedFaceIds={props.additionalSelectedFaceIds}
         formatFaceLabel={(face) => (face.label ? viewerFaceLabel(face, props.unitSystem) : face.id)}
-        showSelectionChip={props.activeStep === "supports" || props.activeStep === "loads"}
+        showSelectionChip={props.activeStep === "supports" || props.activeStep === "loads" || props.activeStep === "connections"}
         onSelectFace={(face, intent) => props.onSelectFace(face, face.center, undefined, { intent })}
       />
       {!orbitHintDismissed ? (

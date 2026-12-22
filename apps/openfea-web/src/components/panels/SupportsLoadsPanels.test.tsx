@@ -265,28 +265,6 @@ describe("load direction radio group", () => {
   });
 });
 
-describe("assembly connections", () => {
-  const twoBodies: DisplayModel = { ...displayModel, bodyCount: 2 };
-  const connected: Study = {
-    ...study,
-    contacts: [
-      { id: "connection-contact", type: "contact", source: namedSelections[0]!.id, target: namedSelections[1]!.id, formulation: "frictionless", kinematics: "small_sliding", status: "ready" },
-      { id: "connection-tie", type: "tie", source: namedSelections[1]!.id, target: namedSelections[2]!.id, kinematics: "small_sliding", status: "ready" }
-    ]
-  };
-
-  test("labels every existing contact connection as a penalty approximation, not just the draft", () => {
-    const html = renderPanel("mesh", { displayModel: twoBodies, study: connected });
-    expect(html.match(/<div class="load-case-row connection-row">/g)).toHaveLength(2);
-    // One chip, on the contact row only: tied and fused rows are not approximated that way.
-    expect(html.match(/<span class="result-tier-chip approximation"[^>]*>Penalty contact \(approximation\)<\/span>/g)).toHaveLength(1);
-    const contactRow = html.slice(html.indexOf("Frictionless contact</strong>"), html.indexOf("Tied</strong>"));
-    expect(contactRow).toContain("Penalty contact (approximation)");
-    // The draft form defaults to Tied, so the draft callout is not what carries the caveat here.
-    expect(html).not.toContain("node-to-surface penalty contact. Large sliding");
-  });
-});
-
 describe("multi-face supports and loads stay visible after creation", () => {
   const multiFaceStudy: Study = {
     ...study,

@@ -1,11 +1,11 @@
 import type { Constraint, CustomMaterial, DisplayModel, Load, Project, Study } from "@openfea/schema";
-import { CONSTRAINT_DEFINITIONS, LOAD_DEFINITIONS, STUDY_TYPES, validateStudy, type StudyDiagnostic, type StudyTerms } from "@openfea/study-core";
+import { CONNECTION_DEFINITIONS, CONNECTION_TYPES, CONSTRAINT_DEFINITIONS, LOAD_DEFINITIONS, STUDY_TYPES, validateStudy, type StudyDiagnostic, type StudyTerms } from "@openfea/study-core";
 import { materialCatalog } from "@openfea/materials";
-import type { StepId } from "../components/StepNav";
 import { studyHasGeneratedMesh } from "../runReadiness";
 import { loadDisplayLabels, supportDisplayLabels } from "../supportLabels";
 import { formatDisplayNumber, type UnitSystem } from "../unitDisplay";
 import type { ResultSession, ResultSessions } from "./resultSession";
+import { stepLabel, visibleSteps, type StepId } from "./steps";
 
 /**
  * `todo` is something still to add, `problem` something present but wrong.
@@ -86,29 +86,30 @@ function studyRow({ results, running, meshing }: OutlineInput, study: Study, sec
 }
 
 function studySections(input: OutlineInput, study: Study): Array<{ row: SectionRow; entries: OutlineRow[] }> {
-  const { steps, terms } = STUDY_TYPES[study.type];
+  const { terms } = STUDY_TYPES[study.type];
   const diagnostics = validateStudy(study, input.project.customMaterials, { bodyIds: input.bodyIds });
   const messages = (step: StepId) => diagnostics.filter((item) => item.step === step).map((item) => item.message);
-  const setup = (step: "supports" | "loads", kind: EntryKind, label: string, noun: string, entries: ReadonlyArray<Constraint | Load>) => {
+  const setup = (step: "supports" | "loads", kind: EntryKind, noun: string, entries: ReadonlyArray<Constraint | Load>) => {
     const rows = entryRows(kind, study, input.unitSystem, diagnostics);
-    return { row: section(step, label, setupStatus(messages(step), entries.length), entries.length ? undefined : `Add a ${noun}`), entries: rows };
+    return { row: section(study, step, setupStatus(messages(step), entries.length), entries.length ? undefined : `Add a ${noun}`), entries: rows };
   };
   const builders: Record<StepId, () => { row: SectionRow; entries: OutlineRow[] } | null> = {
     model: () => null,
-    material: () => ({ row: section("material", "Material", setupStatus(messages("material"), study.materialAssignments.length), materialDetail(study, input.project.customMaterials)), entries: [] }),
-    supports: () => setup("supports", "support", terms.supportsTitle, terms.support, study.constraints),
-    loads: () => setup("loads", "load", terms.loadsTitle, terms.load, study.loads),
+    material: () => ({ row: section(study, "material", setupStatus(messages("material"), study.materialAssignments.length), materialDetail(study, input.project.customMaterials)), entries: [] }),
+    supports: () => setup("supports", "support", terms.support, study.constraints),
+    loads: () => setup("loads", "load", terms.load, study.loads),
+    connections: () => ({ row: section(study, "connections", problemStatus(messages("connections"), study.contacts.length ? "done" : "none"), connectionsDetail(study)), entries: [] }),
     mesh: () => ({ row: meshRow(input, study), entries: [] }),
-    run: () => ({ row: section("run", "Solver settings", problemStatus([...messages("run"), ...messages("model")], "none"), solverDetail(study)), entries: [] }),
+    run: () => ({ row: section(study, "run", problemStatus([...messages("run"), ...messages("model")], "none"), solverDetail(study)), entries: [] }),
     results: () => ({ row: resultsRow(input, study), entries: [] })
   };
-  return steps.flatMap((step) => builders[step]() ?? []);
+  return visibleSteps(study, input.bodyIds?.length ?? 1).flatMap((step) => builders[step]() ?? []);
 }
 
 type RowState = Pick<OutlineRow, "status" | "note">;
 
-function section(step: StepId, label: string, state: RowState, detail?: string): SectionRow {
-  return { id: `step:${step}`, level: 2, label, detail, ...state, target: { kind: "step", step } };
+function section(study: Study, step: StepId, state: RowState, detail?: string): SectionRow {
+  return { id: `step:${step}`, level: 2, label: stepLabel(step, study), detail, ...state, target: { kind: "step", step } };
 }
 
 function problemStatus(messages: readonly string[], otherwise: OutlineStatus): RowState {
@@ -126,14 +127,19 @@ function materialDetail(study: Study, customMaterials: readonly CustomMaterial[]
   return names.size > 1 ? `${names.size} materials` : [...names][0] ?? "Choose a material";
 }
 
+function connectionsDetail({ contacts }: Study): string {
+  const counts = CONNECTION_TYPES.map((type) => ({ noun: CONNECTION_DEFINITIONS[type].noun, count: contacts.filter((contact) => contact.type === type).length })).filter(({ count }) => count);
+  return counts.map(({ noun, count }) => `${count} ${noun}${count === 1 ? "" : "s"}`).join(", ") || "Bodies joined";
+}
+
 function meshRow({ meshing, meshFailure }: OutlineInput, study: Study): SectionRow {
-  if (meshing?.studyId === study.id) return section("mesh", "Mesh", { status: "busy", note: "Meshing" }, "Building…");
+  if (meshing?.studyId === study.id) return section(study, "mesh", { status: "busy", note: "Meshing" }, "Building…");
   const preset = study.meshSettings.preset;
   const name = preset.charAt(0).toUpperCase() + preset.slice(1);
-  if (meshFailure?.studyId === study.id) return section("mesh", "Mesh", { status: "problem", note: meshFailure.message }, name);
-  if (!studyHasGeneratedMesh(study)) return section("mesh", "Mesh", { status: "none", note: "Built when you run." }, name);
+  if (meshFailure?.studyId === study.id) return section(study, "mesh", { status: "problem", note: meshFailure.message }, name);
+  if (!studyHasGeneratedMesh(study)) return section(study, "mesh", { status: "none", note: "Built when you run." }, name);
   const nodes = study.meshSettings.summary?.nodes;
-  return section("mesh", "Mesh", { status: "done" }, nodes ? `${name} · ${nodes.toLocaleString()} nodes` : name);
+  return section(study, "mesh", { status: "done" }, nodes ? `${name} · ${nodes.toLocaleString()} nodes` : name);
 }
 
 function solverDetail(study: Study): string | undefined {
@@ -154,11 +160,11 @@ function solverDetail(study: Study): string | undefined {
 
 function resultsRow({ results, running, runFailure }: OutlineInput, study: Study): SectionRow {
   const session: ResultSession | undefined = results[study.id];
-  if (running?.studyId === study.id) return section("results", "Results", { status: "busy", note: "Running" }, "Solving…");
-  if (runFailure?.studyId === study.id) return section("results", "Results", { status: "problem", note: runFailure.message }, "Run failed");
-  if (!session) return section("results", "Results", { status: "none" }, "None yet");
-  if (session.outdatedBy) return section("results", "Results", { status: "outdated", note: `Outdated: ${session.outdatedBy}` }, "Outdated");
-  return section("results", "Results", { status: "done" }, "Current");
+  if (running?.studyId === study.id) return section(study, "results", { status: "busy", note: "Running" }, "Solving…");
+  if (runFailure?.studyId === study.id) return section(study, "results", { status: "problem", note: runFailure.message }, "Run failed");
+  if (!session) return section(study, "results", { status: "none" }, "None yet");
+  if (session.outdatedBy) return section(study, "results", { status: "outdated", note: `Outdated: ${session.outdatedBy}` }, "Outdated");
+  return section(study, "results", { status: "done" }, "Current");
 }
 
 function entryRows(kind: EntryKind, study: Study, unitSystem: UnitSystem, diagnostics: readonly StudyDiagnostic[]): OutlineRow[] {
@@ -179,7 +185,7 @@ function entryRows(kind: EntryKind, study: Study, unitSystem: UnitSystem, diagno
   return study.loads.map((load) => row(load, labels.get(load.id) ?? load.id, LOAD_DEFINITIONS[load.type].describe(load, context)));
 }
 
-const SETUP_ORDER: readonly StepId[] = ["model", "material", "supports", "loads", "mesh", "run"];
+const SETUP_ORDER: readonly StepId[] = ["model", "material", "supports", "loads", "connections", "mesh", "run"];
 
 export interface NextSection {
   step: StepId;
@@ -190,11 +196,12 @@ export interface NextSection {
 
 /** What the inspector's footer offers: the first thing the study still lacks, or else the section after this one. */
 export function nextSection(rows: readonly OutlineRow[], study: Study, activeStep: StepId): NextSection | null {
-  const { steps, terms } = STUDY_TYPES[study.type];
+  const { terms } = STUDY_TYPES[study.type];
   const section = (step: StepId) => rows.find((row) => row.target.kind === "step" && row.target.step === step);
-  const unmet = SETUP_ORDER.find((step) => step !== activeStep && steps.includes(step) && ["todo", "problem"].includes(section(step)?.status ?? "none"));
+  const unmet = SETUP_ORDER.find((step) => step !== activeStep && ["todo", "problem"].includes(section(step)?.status ?? "none"));
   if (unmet) return { step: unmet, label: missingPhrase(unmet, section(unmet)!.status, terms), missing: true };
-  const following = steps[steps.indexOf(activeStep) + 1];
+  const steps = STUDY_TYPES[study.type].steps;
+  const following = steps.slice(steps.indexOf(activeStep) + 1).find((step) => section(step));
   if (!following || (following === "results" && ["none", "busy"].includes(section("results")?.status ?? "none"))) return null;
   return { step: following, label: (section(following)?.label ?? following).toLowerCase(), missing: false };
 }
@@ -206,6 +213,7 @@ function missingPhrase(step: StepId, status: OutlineStatus, terms: StudyTerms): 
     case "material": return adding ? "choose a material" : "check the material";
     case "supports": return adding ? `add a ${terms.support}` : `check the ${terms.supports}`;
     case "loads": return adding ? `add a ${terms.load}` : `check the ${terms.loads}`;
+    case "connections": return "check the connections";
     case "mesh": return "check the mesh";
     case "run": return "check the solver settings";
     case "results": return "results";

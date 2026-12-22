@@ -3,6 +3,7 @@ import type { RightPanelProps } from "./panels/RightPanelProps";
 import { ModelPanel } from "./panels/ModelPanel";
 import { MaterialPanel } from "./panels/MaterialPanel";
 import { SupportsPanel, LoadsPanel } from "./panels/SupportsLoadsPanels";
+import { ConnectionsPanel } from "./panels/ConnectionsPanel";
 import { MeshPanel } from "./panels/MeshPanel";
 import { RunPanel } from "./panels/RunPanel";
 import { ResultsPanel } from "./panels/ResultsPanels";
@@ -32,6 +33,7 @@ export function RightPanel(props: RightPanelProps) {
       {props.activeStep === "material" && <MaterialPanel {...props} registerBeforeNext={registerBeforeNext} />}
       {props.activeStep === "supports" && <SupportsPanel {...props} />}
       {props.activeStep === "loads" && <LoadsPanel {...props} />}
+      {props.activeStep === "connections" && <ConnectionsPanel {...props} />}
       {props.activeStep === "mesh" && <MeshPanel {...props} />}
       {props.activeStep === "run" && <RunPanel {...props} />}
       {props.activeStep === "results" && <ResultsPanel {...props} footerSlot={footerSlot} />}

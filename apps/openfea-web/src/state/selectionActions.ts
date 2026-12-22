@@ -1,15 +1,17 @@
 import type { DisplayFace, Study } from "@openfea/schema";
 import type { NamedSelectionManagerActions } from "../components/panels/NamedSelectionsDialog";
-import type { StepId } from "../components/StepNav";
+import { EMPTY_CONNECTION_PAIR, pickConnectionFace, type ConnectionPair } from "../connections";
 import { applyFacePick, selectionCountLabel, toggleAdditionalRef, workingSelectionFaceIds, type PickIntent } from "../components/viewer/selection";
-import { createNamedFaceSelection, deleteNamedSelection, faceSelectionLookup, managedNamedSelections, namedSelectionFacesFor, renameNamedSelection, selectionFaceIds, workingSelectionForNamedSelection } from "../namedSelections";
+import { createNamedFaceSelection, deleteNamedSelection, faceSelectionForFace, faceSelectionLookup, managedNamedSelections, namedSelectionFacesFor, renameNamedSelection, selectionFaceIds, workingSelectionForNamedSelection } from "../namedSelections";
 import { nextSelectedPayloadObject, shouldClearPayloadSelectionOnViewerMiss } from "../payloadSelection";
-import { peekStepFaceRegistryForBase64, stepFaceRecordForId } from "../stepFaces";
+import { stepFaceRecordForId } from "../stepFaces";
 import type { PayloadObjectSelection } from "../workspaceViewTypes";
 import type { DocumentActions } from "./documentActions";
-import { navigateToEntry, navigateToStep, trackStep } from "./navigation";
+import { navigateToEntry, navigateToStep, selectionOfRefs, trackStep } from "./navigation";
 import type { EntryKind } from "./outline";
 import type { WorkspaceRuntime } from "./runtime";
+import { stepRegistryOf } from "./stepRegistry";
+import type { StepId } from "./steps";
 import { patchedStudy } from "./studyEdit";
 import { patchSlice, studyOf, withMessage, type SelectionState, type WorkspaceState } from "./workspaceState";
 
@@ -41,16 +43,22 @@ export function createSelectionActions(runtime: WorkspaceRuntime, documentAction
     /**
      * Select, then act: a pick only chooses the face, and the panel's Add button
      * commits it. Ctrl/Cmd-click adds or removes a face while placing supports or loads.
+     * While joining bodies, every pick chooses one side of the connection.
      */
     pickFace(face: DisplayFace, point?: Point, payloadObject?: PayloadObjectSelection, pick?: { intent: PickIntent }): void {
       store.update((state) => {
         const { activeStep } = state.navigation;
+        if (activeStep === "connections") return pickedConnectionFace(state, face);
         const placing = activeStep === "supports" || activeStep === "loads";
         const isPayloadPick = activeStep === "loads" && state.drafts.loadType === "gravity";
         return pick?.intent === "toggle" && placing && !isPayloadPick && studyOf(state)
           ? toggledFace(state, face, point)
           : pickedFace(state, face, point, payloadObject, isPayloadPick);
       });
+    },
+
+    setConnectionPair(pair: ConnectionPair): void {
+      store.update((state) => withConnectionPair(state, pair));
     },
 
     toggleAdditionalRef(selectionRef: string): void {
@@ -146,6 +154,21 @@ function pickedFace(state: WorkspaceState, face: DisplayFace, point: Point | und
   return withMessage(picked, `${face.label} selected.`);
 }
 
+function withConnectionPair(state: WorkspaceState, pair: ConnectionPair): WorkspaceState {
+  const study = studyOf(state);
+  if (!study) return state;
+  const chosen = pair.filter((ref): ref is string => ref !== null);
+  return patchSlice({ ...state, selection: selectionOfRefs(study, chosen) }, "drafts", { connectionPair: chosen.length ? pair : EMPTY_CONNECTION_PAIR });
+}
+
+function pickedConnectionFace(state: WorkspaceState, face: DisplayFace): WorkspaceState {
+  const study = studyOf(state);
+  const ref = study && faceSelectionForFace(study, face.id)?.id;
+  if (!ref) return withMessage(state, `${face.label} cannot be connected.`);
+  const pair = pickConnectionFace(state.drafts.connectionPair, ref);
+  return withMessage(withConnectionPair(state, pair), pair.includes(ref) ? `${face.label} selected.` : `${face.label} removed from the selection.`);
+}
+
 function toggledFace(state: WorkspaceState, face: DisplayFace, point: Point | undefined): WorkspaceState {
   const study = studyOf(state);
   if (!study) return state;
@@ -184,7 +207,6 @@ function loadPointFor(state: WorkspaceState, faceId: string | null): Point | nul
 
 /** A STEP face's B-rep fingerprint, the identity named selections persist. */
 function stepFingerprint(state: WorkspaceState, faceId: string): string | null {
-  const { nativeCad } = state.document.displayModel ?? {};
-  const registry = nativeCad?.format === "step" && nativeCad.contentBase64 ? peekStepFaceRegistryForBase64(nativeCad.contentBase64) : null;
+  const registry = stepRegistryOf(state);
   return registry ? stepFaceRecordForId(registry, faceId)?.fingerprint ?? null : null;
 }

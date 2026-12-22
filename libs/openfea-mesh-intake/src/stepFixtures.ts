@@ -311,6 +311,17 @@ export async function generateStripOnPlateStep(): Promise<string> {
   });
 }
 
+/** Two UNFUSED bodies: a pin of 10 mm diameter, less twice the clearance, through a 40x40x20 mm block. */
+export async function generatePinInBlockStep(clearanceMm = 0): Promise<string> {
+  return withOccSession((gmsh) => {
+    const { occ } = gmsh.model;
+    const block = occ.addBox(0, 0, 0, 40, 40, 20);
+    occ.cut([3, block], [3, occ.addCylinder(20, 20, -1, 0, 0, 22, 5)]);
+    occ.addCylinder(20, 20, -10, 0, 0, 40, 5 - clearanceMm);
+    occ.synchronize();
+  });
+}
+
 /**
  * Two 10 mm thick triangular wedges that make up one 40x40 mm square. Both
  * have the same bounding box and the same volume; only their centroids differ.

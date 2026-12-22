@@ -3,6 +3,7 @@ import { pressureToPascals } from "@openfea/units";
 
 export * from "./boundaryDefinition";
 export * from "./boundaryEntries";
+export * from "./connectionTypes";
 export * from "./constraintTypes";
 export * from "./loadTypes";
 export * from "./materialProperties";

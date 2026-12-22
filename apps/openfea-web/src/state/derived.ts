@@ -22,6 +22,7 @@ import type { PrintLayerOrientation, ResultMode } from "../workspaceViewTypes";
 import { resultColorScaleFor } from "./colorScale";
 import type { ResultData } from "./resultSession";
 import { nextSection, outlineRows, type OutlineRow } from "./outline";
+import { stepLabel } from "./steps";
 import { createSelector } from "./store";
 import { draftLoadPreviewFor, loadMarkersFor, supportMarkersFor } from "./viewerMarkers";
 import { isSolverRunning, sessionOf, studyOf, type WorkspaceState } from "./workspaceState";
@@ -245,12 +246,13 @@ export function createWorkspaceSelectors() {
   const runProgress = (state: WorkspaceState) => (isSolverRunning(state) ? state.run.progress : resultFields(state).length ? 100 : 0);
 
   const notice = createSelector(
-    (state: WorkspaceState) => [state.notices, meshError(state), state.mesh.active !== null, runError(state), isSolverRunning(state), resultsOutdatedBy(state), sessionOf(state)?.outdatedSequence, canRun(state), state.storage],
-    (notices, meshFailure, meshing, runFailure, solverRunning, outdatedBy, outdatedSequence, runnable, storage) => workspaceNoticeFor({
+    (state: WorkspaceState) => [state.notices, meshError(state), state.mesh.active !== null, runError(state), state.run.failure?.step, study(state), isSolverRunning(state), resultsOutdatedBy(state), sessionOf(state)?.outdatedSequence, canRun(state), state.storage],
+    (notices, meshFailure, meshing, runFailure, runFailureStep, current, solverRunning, outdatedBy, outdatedSequence, runnable, storage) => workspaceNoticeFor({
       importError: notices.importError,
       meshError: meshFailure,
       meshing,
       runError: runFailure,
+      runErrorStep: runFailureStep && current ? { step: runFailureStep, stepLabel: stepLabel(runFailureStep, current) } : null,
       solverRunning,
       resultsOutdatedBy: outdatedBy,
       resultsOutdatedSequence: outdatedSequence,

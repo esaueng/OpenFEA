@@ -1,9 +1,11 @@
 import { describe, expect, test } from "vitest";
+import { newConnection } from "../connections";
 import { createDocumentActions } from "./documentActions";
 import { createSelectionActions } from "./selectionActions";
 import { activeStudyOf, logOf, runtimeFor, sampleWorkspace, sessionFor, staticResults } from "./testSupport";
 import { resultSessionReducer } from "./resultSession";
 import { runInputsSignature } from "./runInputs";
+import { selectionPatchForFace } from "./studyEdit";
 import { patchSlice, studyOf } from "./workspaceState";
 
 async function workspace(step: "model" | "supports" | "loads" = "supports") {
@@ -48,6 +50,48 @@ describe("picking a face", () => {
     selection.pickFace({ ...face("face-load-top"), id: "face-new", label: "New" });
     expect(face("face-new").label).toBe("New");
     expect(store.getState().document.undo).toHaveLength(0);
+  });
+});
+
+describe("joining two bodies", () => {
+  const twoBodies = [1, 2].map((number) => ({ id: `step-object-${number}`, label: `Body ${number}`, meshIndex: number - 1, faceIds: new Set<string>() }));
+
+  async function assembly() {
+    const base = await workspace("supports");
+    base.store.update((state) => {
+      const { displayModel } = state.document;
+      const study = studyOf(state)!;
+      const named = displayModel!.faces.map((face) => selectionPatchForFace(study, face).selection);
+      const project = { ...state.document.project!, studies: [{ ...study, namedSelections: named }] };
+      return patchSlice(patchSlice(patchSlice(state, "document", { project }), "viewer", { modelBodies: twoBodies }), "navigation", { activeStep: "connections" });
+    });
+    return { ...base, pair: () => base.store.getState().drafts.connectionPair, refOf: (id: string) => activeStudyOf(base).namedSelections.find((item) => item.geometryRefs[0]!.entityId === id)!.id };
+  }
+
+  test("two picks choose the two faces, and both are marked in the model", async () => {
+    const { store, select, selection, face, pair, refOf } = await assembly();
+    selection.pickFace(face("face-web-front"));
+    selection.pickFace(face("face-load-top"));
+    expect(pair()).toEqual([refOf("face-web-front"), refOf("face-load-top")]);
+    expect(select.workingFaceIds(store.getState())).toEqual(["face-web-front", "face-load-top"]);
+  });
+
+  test("adding the connection, or leaving, starts with no faces again", async () => {
+    const { store, documents, selection, selected, face, pair, refOf } = await assembly();
+    selection.setConnectionPair([refOf("face-web-front"), refOf("face-load-top")]);
+    documents.setConnections([newConnection("tie", refOf("face-web-front"), refOf("face-load-top"))]);
+    expect(pair()).toEqual([null, null]);
+    expect(selected().primaryFaceId).toBeNull();
+    selection.pickFace(face("face-web-front"));
+    selection.goToStep("mesh");
+    expect(pair()).toEqual([null, null]);
+    expect(store.getState().navigation.activeStep).toBe("mesh");
+  });
+
+  test("a part that is no longer an assembly has no connections to show", async () => {
+    const { store } = await assembly();
+    store.update((state) => patchSlice(state, "viewer", { modelBodies: twoBodies.slice(1) }));
+    expect(store.getState().navigation.activeStep).toBe("loads");
   });
 });
 

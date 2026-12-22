@@ -152,7 +152,7 @@ export function harmonicSettingsDiagnostics(settings: HarmonicSolverSettings): S
 export function openingContactDiagnostics(study: Study, rules: StudyEntryRules): StudyDiagnostic[] {
   return study.contacts
     .filter((connection) => connection.type === "contact" && connection.separation)
-    .map((connection) => diagnostic("model", `validation-contact-separation-${connection.id}`, `Contact ${connection.id} may open, which ${rules.studyPhrase} cannot follow. Set it to stay together, or tie the faces.`));
+    .map((connection) => diagnostic("connections", `validation-contact-separation-${connection.id}`, `Contact ${connection.id} may open, which ${rules.studyPhrase} cannot follow. Set it to stay together, or tie the faces.`));
 }
 
 export function dynamicSettingsDiagnostics(settings: DynamicSolverSettings): StudyDiagnostic[] {

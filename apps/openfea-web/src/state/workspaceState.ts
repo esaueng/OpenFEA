@@ -1,9 +1,8 @@
 import type { Load, ResultRenderBounds, RunTimingEstimate, Study } from "@openfea/schema";
-import { STUDY_TYPES } from "@openfea/study-core";
 import type { WorkspaceLogEntry } from "../components/BottomPanel";
-import type { StepId } from "../components/StepNav";
 import type { WorkingFaceSelection } from "../components/viewer/selection";
 import type { CloudBackupPreference } from "../cloudBackup";
+import { EMPTY_CONNECTION_PAIR, type ConnectionPair } from "../connections";
 import type { SampleAnalysisType, SampleModelId } from "../lib/api";
 import type { WasmMeshPhaseProgress } from "../lib/wasmMeshing";
 import type { LoadDirectionLabel, LoadType, PayloadLoadMetadata } from "../loadPreview";
@@ -19,6 +18,7 @@ import { activeStudy, EMPTY_DOCUMENT, type DocumentState } from "./projectDocume
 import type { EntryKind } from "./outline";
 import { resultSessionReducer, type ResultSession, type ResultSessions } from "./resultSession";
 import { runInputsSignature } from "./runInputs";
+import { shownStep, type StepId } from "./steps";
 import { createStore, type Store } from "./store";
 
 export const WORKSPACE_LOG_LIMIT = 100;
@@ -43,6 +43,8 @@ export interface DraftState {
   /** Prescribed temperature in °C. */
   supportTemperature: number;
   payloadPreview: { value: number; metadata: PayloadLoadMetadata } | null;
+  /** The two sides of the connection being set up. */
+  connectionPair: ConnectionPair;
   /** The load being edited, drawn in place of its stored copy. */
   loadEdit: Load | null;
   /** null hides the orientation while a material is edited; undefined shows the assigned one. */
@@ -94,6 +96,8 @@ export interface PlaybackState {
 export interface StudyFailure {
   studyId: string;
   message: string;
+  /** The section where it can be put right. */
+  step?: StepId;
 }
 
 export interface RunState {
@@ -197,6 +201,7 @@ export function initialWorkspaceState(seed: WorkspaceSeed = {}): WorkspaceState 
       loadDirection: "-Z",
       supportTemperature: 20,
       payloadPreview: null,
+      connectionPair: EMPTY_CONNECTION_PAIR,
       loadEdit: null,
       printLayerOrientation: undefined,
       sampleModel: "bracket",
@@ -280,7 +285,9 @@ export function settleWorkspace(previous: WorkspaceState, next: WorkspaceState):
   const study = studyOf(state);
   const previousStudy = studyOf(previous);
   const switchedStudy = study?.id !== previousStudy?.id;
-  if (switchedStudy) state = settleStudySwitch(state, study);
+  if (switchedStudy) state = settleStudySwitch(state);
+  if (study) state = settleStep(state, study);
+  if (state.drafts.connectionPair !== EMPTY_CONNECTION_PAIR) state = settleConnectionPair(state, study, previousStudy);
   if (switchedStudy || sessionOf(state)?.data !== sessionOf(previous)?.data) state = settleOpeningFrame(settleResultView(state));
   if (state.navigation.openEntry) state = settleOpenEntry(state, study);
   if (state.selection !== EMPTY_SELECTION) state = settleSelection(previous, state, study, previousStudy);
@@ -312,12 +319,24 @@ function settleResultCurrency(state: WorkspaceState): WorkspaceState {
   return { ...state, results, messages: { ...state.messages, logs } };
 }
 
-function settleStudySwitch(state: WorkspaceState, study: Study | null): WorkspaceState {
-  // Not every analysis has a Loads step.
-  const activeStep = study && !STUDY_TYPES[study.type].usesLoads && state.navigation.activeStep === "loads" ? "supports" : state.navigation.activeStep;
+/** Not every study has loads, and only an assembly has connections. */
+function settleStep(state: WorkspaceState, study: Study): WorkspaceState {
+  const activeStep = shownStep(state.navigation.activeStep, study, state.viewer.modelBodies.length);
+  return activeStep === state.navigation.activeStep ? state : { ...state, navigation: { ...state.navigation, activeStep } };
+}
+
+/** The pair ends with its step and its study, and an added connection used it. */
+function settleConnectionPair(state: WorkspaceState, study: Study | null, previousStudy: Study | null): WorkspaceState {
+  const used = study?.id === previousStudy?.id && (study?.contacts.length ?? 0) > (previousStudy?.contacts.length ?? 0);
+  const known = state.drafts.connectionPair.every((ref) => ref === null || study?.namedSelections.some(({ id }) => id === ref));
+  if (state.navigation.activeStep === "connections" && study?.id === previousStudy?.id && known && !used) return state;
+  const selection = state.navigation.activeStep === "connections" ? EMPTY_SELECTION : state.selection;
+  return { ...state, drafts: { ...state.drafts, connectionPair: EMPTY_CONNECTION_PAIR }, selection };
+}
+
+function settleStudySwitch(state: WorkspaceState): WorkspaceState {
   return {
     ...state,
-    navigation: activeStep === state.navigation.activeStep ? state.navigation : { ...state.navigation, activeStep },
     selection: EMPTY_SELECTION,
     viewer: { ...state.viewer, showWorstMeshElements: false, highlightedBodyId: null, captureViewMode: null },
     playback: { ...state.playback, frameIndex: 0, framePosition: 0, ordinalPosition: 0, playing: false }

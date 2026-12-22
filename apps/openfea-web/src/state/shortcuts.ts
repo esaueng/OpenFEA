@@ -1,7 +1,6 @@
-import type { StudyType } from "@openfea/schema";
-import { STUDY_TYPES } from "@openfea/study-core";
 import { isEditableShortcutTarget } from "../appShellState";
 import type { WorkspaceRuntime } from "./runtime";
+import { visibleSteps } from "./steps";
 import { studyOf } from "./workspaceState";
 import type { StepId } from "../components/StepNav";
 
@@ -44,7 +43,7 @@ export function listenForShortcuts({ store }: WorkspaceRuntime, actions: Shortcu
       return;
     }
     const study = studyOf(state);
-    const step = study && stepForShortcut(key, state.navigation.activeStep, study.type);
+    const step = study && stepForShortcut(key, state.navigation.activeStep, visibleSteps(study, state.viewer.modelBodies.length));
     if (!step) return;
     event.preventDefault();
     actions.goToStep(step);
@@ -54,8 +53,7 @@ export function listenForShortcuts({ store }: WorkspaceRuntime, actions: Shortcu
 }
 
 /** N opens the section after this one in the outline and B the one before it. */
-export function stepForShortcut(key: string, activeStep: StepId, studyType: StudyType): StepId | null {
-  const { steps } = STUDY_TYPES[studyType];
+export function stepForShortcut(key: string, activeStep: StepId, steps: readonly StepId[]): StepId | null {
   const offset = { n: 1, b: -1 }[key.toLowerCase()];
   const index = steps.indexOf(activeStep);
   return offset === undefined || index < 0 ? null : steps[index + offset] ?? null;

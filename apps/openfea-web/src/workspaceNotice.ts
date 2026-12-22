@@ -25,6 +25,8 @@ export interface WorkspaceNoticeInputs {
   meshError: string | null;
   meshing: boolean;
   runError: string | null;
+  /** The section where the failed run can be put right; the solver settings when it is not known. */
+  runErrorStep?: { step: StepId; stepLabel: string } | null;
   solverRunning: boolean;
   /** The edit message that cleared the last results, e.g. `Load updated.` */
   resultsOutdatedBy: string | null;
@@ -49,7 +51,7 @@ export function workspaceNoticeFor(inputs: WorkspaceNoticeInputs): WorkspaceNoti
   return notice;
 }
 
-function rawNoticeFor({ importError, meshError, meshing, runError, solverRunning, resultsOutdatedBy, resultsOutdatedSequence, canRun, openNote, storageWarning }: WorkspaceNoticeInputs): WorkspaceNotice | null {
+function rawNoticeFor({ importError, meshError, meshing, runError, runErrorStep, solverRunning, resultsOutdatedBy, resultsOutdatedSequence, canRun, openNote, storageWarning }: WorkspaceNoticeInputs): WorkspaceNotice | null {
   if (importError) {
     return { key: `import:${importError}`, tone: "error", title: "Model import failed", message: importError, step: "model", stepLabel: "Model" };
   }
@@ -57,7 +59,7 @@ function rawNoticeFor({ importError, meshError, meshing, runError, solverRunning
     return { key: `mesh:${meshError}`, tone: "error", title: "Mesh generation failed", message: meshError, step: "mesh", stepLabel: "Mesh" };
   }
   if (runError && !solverRunning) {
-    return { key: `run:${runError}`, tone: "error", title: "Simulation did not complete", message: runError, step: "run", stepLabel: "Solver settings" };
+    return { key: `run:${runError}`, tone: "error", title: "Simulation did not complete", message: runError, ...(runErrorStep ?? { step: "run", stepLabel: "Solver settings" }) };
   }
   if (storageWarning) {
     return { key: `storage:${storageWarning}`, tone: "warning", title: "Not saved in this browser", message: storageWarning };

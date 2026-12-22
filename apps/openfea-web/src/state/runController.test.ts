@@ -71,6 +71,15 @@ describe("a run", () => {
     expect(failing.store.getState().run).toMatchObject({ active: null, progress: 0 });
   });
 
+  test("a part that is free to move is explained, with a link to its supports", async () => {
+    const { store, runs, solver, select } = await workspace();
+    await runs.start();
+    await solver.emit({ type: "error", message: "The stiffness matrix is singular.", code: "singular-system" });
+    expect(select.notice(store.getState())).toMatchObject({ title: "Simulation did not complete", step: "supports", stepLabel: "Supports", message: expect.stringContaining("free to move") });
+    // The log keeps the solver's own words.
+    expect(logOf({ store })[0]).toBe("The stiffness matrix is singular.");
+  });
+
   test("results that cannot be read are an error, not an empty Results step", async () => {
     const { store, runs, solver, select } = await workspace({ results: () => { throw new Error("Storage is gone."); } });
     await runs.start();

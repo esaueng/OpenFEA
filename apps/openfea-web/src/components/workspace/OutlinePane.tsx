@@ -1,5 +1,5 @@
 import { useRef, useState, type FocusEvent, type KeyboardEvent, type MouseEvent } from "react";
-import { AlertTriangle, Anchor, ArrowDownToLine, Box, ChartColumn, Check, ChevronDown, ChevronRight, Circle, Clock, Ellipsis, Grid3x3, Layers3, LoaderCircle, Plus, SlidersHorizontal, X, type LucideIcon } from "lucide-react";
+import { AlertTriangle, Anchor, ArrowDownToLine, Box, ChartColumn, Check, ChevronDown, ChevronRight, Circle, Clock, Ellipsis, Grid3x3, Layers3, Link2, LoaderCircle, Plus, SlidersHorizontal, X, type LucideIcon } from "lucide-react";
 import { useFocusTrap } from "../../hooks/useFocusTrap";
 import { isDestructive, openRow, rowCommands, type WorkspaceCommand } from "../../state/commands";
 import type { OutlineRow, OutlineStatus } from "../../state/outline";
@@ -13,6 +13,7 @@ const SECTION_ICONS: Record<StepId, LucideIcon> = {
   material: Layers3,
   supports: Anchor,
   loads: ArrowDownToLine,
+  connections: Link2,
   mesh: Grid3x3,
   run: SlidersHorizontal,
   results: ChartColumn

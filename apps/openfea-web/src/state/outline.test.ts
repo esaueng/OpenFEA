@@ -1,5 +1,6 @@
 import type { Study } from "@openfea/schema";
 import { describe, expect, test } from "vitest";
+import { newConnection } from "../connections";
 import { createDocumentActions } from "./documentActions";
 import { nextSection, outlineRows, type OutlineRow } from "./outline";
 import { resultSessionReducer } from "./resultSession";
@@ -103,6 +104,21 @@ describe("the outline", () => {
     const { row, edit } = await outlined();
     edit(({ materialAssignments }) => ({ materialAssignments: materialAssignments.map((assignment) => ({ ...assignment, materialId: "gone" })) }));
     expect(row("step:material")).toMatchObject({ detail: "gone", status: "problem" });
+  });
+});
+
+describe("connections in the outline", () => {
+  const twoBodies = [1, 2].map((number) => ({ id: `step-object-${number}`, label: `Body ${number}`, meshIndex: number - 1, faceIds: new Set<string>() }));
+
+  test("show between the loads and the mesh of an assembly, with what there is of each kind", async () => {
+    const { store, rows, row, edit } = await outlined();
+    expect(row("step:connections")).toBeUndefined();
+    store.update((state) => patchSlice(state, "viewer", { modelBodies: twoBodies }));
+    expect(shape([row("step:connections")])).toEqual([[2, "Connections", "Bodies joined", "none"]]);
+    const ids = rows().map(({ id }) => id);
+    expect(ids.indexOf("step:mesh")).toBe(ids.indexOf("step:connections") + 1);
+    edit(() => ({ contacts: [newConnection("tie", "a", "b"), newConnection("tie", "b", "c"), newConnection("contact", "c", "d")] }));
+    expect(row("step:connections").detail).toBe("2 ties, 1 contact");
   });
 });
 

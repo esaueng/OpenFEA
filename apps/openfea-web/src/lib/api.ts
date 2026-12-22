@@ -7,7 +7,7 @@ import { embedUploadedModelFile, type EmbeddedModelFile, type LocalResultBundle,
 import { createLocalBlankProject, createLocalSampleProject, createLocalUploadResponse, openLocalProjectPayload } from "../localProjectFactory";
 import { peekStepSurfacePreview } from "../stepSurfacePreviewFallback";
 import type { SolveProgressEvent } from "@openfea/solve-pipeline";
-import { isCancelledSolveError, startLocalSolve } from "../workers/solveWorkerClient";
+import { isCancelledSolveError, LocalSolveError, startLocalSolve } from "../workers/solveWorkerClient";
 import { deleteLocalRunVariantResults, loadLocalRunResults, loadLocalRunVariantResult, saveLocalRunResults, saveLocalRunVariantResult } from "./localResultsStore";
 import { cancelWasmMeshing, canMeshStudyOnDemand, generateWasmMeshForStudy, type WasmMeshPhaseProgress } from "./wasmMeshing";
 import { coreMeshStatisticsForStudy, structuredBlockMeshCounts, geometrySourceForStudy, hasActualCoreVolumeMesh, isComplexGeometry, openFeaCoreEligibility, thermalSourceOf, OPENFEA_CORE_MESH_REQUIRED_REASON } from "@openfea/core-adapter";
@@ -907,7 +907,8 @@ function runSimulationLocally(study: Study, displayModel?: DisplayModel, options
     finishLocalRun(record, "failed", {
       type: "error",
       progress: 100,
-      message: messageFromUnknownError(error) || "Local solve failed."
+      message: messageFromUnknownError(error) || "Local solve failed.",
+      ...(error instanceof LocalSolveError && error.code ? { code: error.code } : {})
     });
   });
 

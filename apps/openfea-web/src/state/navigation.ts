@@ -4,7 +4,7 @@ import type { StepId } from "../components/StepNav";
 import { trackUsage } from "../analytics";
 import { selectionFaceIds, workingSelectionForNamedSelection } from "../namedSelections";
 import type { EntryKind } from "./outline";
-import { EMPTY_SELECTION, patchSlice, type WorkspaceState } from "./workspaceState";
+import { EMPTY_SELECTION, patchSlice, type SelectionState, type WorkspaceState } from "./workspaceState";
 
 /** Opens a step and the view that belongs to it. */
 export function openStep(state: WorkspaceState, step: StepId): WorkspaceState {
@@ -24,10 +24,15 @@ export function navigateToStep(state: WorkspaceState, step: StepId): WorkspaceSt
 export function navigateToEntry(state: WorkspaceState, study: Study, kind: EntryKind, id: string): WorkspaceState {
   const entry = (kind === "support" ? study.constraints : study.loads).find((item) => item.id === id);
   if (!entry) return state;
-  const [firstRef, ...otherRefs] = selectionRefsFor(entry);
-  const faces = firstRef === undefined ? {} : workingSelectionForNamedSelection(study, firstRef) ?? { primaryFaceId: selectionFaceIds(study, firstRef)[0] ?? null };
   const opened = navigateToStep(state, kind === "support" ? "supports" : "loads");
-  return { ...opened, navigation: { ...opened.navigation, openEntry: { kind, id } }, selection: { ...EMPTY_SELECTION, ...faces, ...(otherRefs.length ? { extraRefs: otherRefs } : {}) } };
+  return { ...opened, navigation: { ...opened.navigation, openEntry: { kind, id } }, selection: selectionOfRefs(study, selectionRefsFor(entry)) };
+}
+
+/** Marks every face the refs stand for. */
+export function selectionOfRefs(study: Study, refs: readonly string[]): SelectionState {
+  const [firstRef, ...otherRefs] = refs;
+  const faces = firstRef === undefined ? {} : workingSelectionForNamedSelection(study, firstRef) ?? { primaryFaceId: selectionFaceIds(study, firstRef)[0] ?? null };
+  return { ...EMPTY_SELECTION, ...faces, ...(otherRefs.length ? { extraRefs: [...("extraRefs" in faces ? faces.extraRefs : []), ...otherRefs] } : {}) };
 }
 
 export function withDefaultView(state: WorkspaceState): WorkspaceState {
@@ -43,6 +48,7 @@ export function trackStep(step: StepId): void {
     case "material":
     case "supports":
     case "loads":
+    case "connections":
       return trackUsage("workflow_setup");
   }
 }

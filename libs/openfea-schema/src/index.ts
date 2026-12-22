@@ -1259,6 +1259,8 @@ export const RunEventSchema = z.object({
   type: z.enum(["state", "progress", "message", "log", "diagnostic", "complete", "cancelled", "error"]),
   progress: z.number().min(0).max(100).optional(),
   message: z.string(),
+  /** Why a run failed, for error events: the solver's own code, such as `singular-system`. */
+  code: z.string().optional(),
   diagnostic: DiagnosticSchema.optional(),
   elapsedMs: z.number().min(0).optional(),
   estimatedDurationMs: z.number().min(0).optional(),

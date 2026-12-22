@@ -1,5 +1,5 @@
 import type { Constraint, CustomMaterial, DisplayFace, Load, LoadCase, LoadCombination, MeshConnection, MeshLocalSize, Project, SafetyFactorBasis, Study, SupportedLoadType, SupportedStudyType } from "@openfea/schema";
-import { STUDY_TYPES } from "@openfea/study-core";
+import { STUDY_TYPES, type ConnectionType } from "@openfea/study-core";
 import type { LoadDirectionLabel, PayloadLoadMetadata } from "../loadPreview";
 import { createLocalStudy } from "../localProjectFactory";
 import { meshSettingsWithoutMesh } from "../meshLocalSizing";
@@ -8,6 +8,7 @@ import { isStructuralStudy } from "../safetyFactorBasis";
 import { notCopied } from "../studyTypeSwitch";
 import type { SupportOptions } from "../supportEntries";
 import type { UnitSystem } from "../unitDisplay";
+import { connectTouchingFacesInStudy } from "./connectionCommands";
 import { deleteCustomMaterialFromProject, saveCustomMaterialInProject } from "./customMaterials";
 import { addLoadToStudy, removeLoadFromStudy, updateLoadInStudy } from "./loadCommands";
 import { assignMaterialInStudy } from "./materialCommands";
@@ -15,6 +16,7 @@ import { openStep, withDefaultView } from "./navigation";
 import { activeStudy, commitProject, redoDocument, replaceStudy, studyById, undoDocument } from "./projectDocument";
 import { stateOf, type WorkspaceRuntime } from "./runtime";
 import { updateSolverSettingsInStudy, type SolverSettingsPatch } from "./solverSettings";
+import { stepRegistryOf } from "./stepRegistry";
 import { addStudyToDocument, deleteStudyFromDocument, deriveStudyForType, duplicateOfStudy, newStudyId, renameStudyInDocument, studyNameError, uniqueStudyName } from "./studyCommands";
 import { patchedStudy, type StudyEdit } from "./studyEdit";
 import { addSupportToStudy, removeSupportFromStudy, updateSupportInStudy } from "./supportCommands";
@@ -154,14 +156,22 @@ export function createDocumentActions(runtime: WorkspaceRuntime) {
     setConnections(contacts: MeshConnection[]): void {
       editStudy("Edit connections", (study) => ({
         study: patchedStudy(study, { contacts, meshSettings: meshSettingsWithoutMesh(study.meshSettings) }),
-        message: "Assembly connections updated. Regenerate the mesh."
+        message: "Connections updated. The next run builds a new mesh."
       }));
+    },
+
+    connectTouchingFaces(type: ConnectionType): void {
+      editStudy("Connect touching faces", (study, state) => {
+        const registry = stepRegistryOf(state);
+        if (!registry) return { rejected: "The faces of this part are not ready yet. Try again in a moment." };
+        return connectTouchingFacesInStudy(study, registry, state.document.displayModel?.faces ?? [], type);
+      });
     },
 
     setMeshLocalSizing(localSizing: MeshLocalSize[]): void {
       editStudy("Edit local mesh sizes", (study) => ({
         study: patchedStudy(study, { meshSettings: meshSettingsWithoutMesh({ ...study.meshSettings, localSizing }) }),
-        message: "Local mesh sizing updated. Regenerate the mesh."
+        message: "Local mesh sizes updated. The next run builds a new mesh."
       }));
     },
 
