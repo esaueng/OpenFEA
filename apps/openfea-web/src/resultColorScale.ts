@@ -19,7 +19,7 @@ export interface ResolvedResultColorScale {
   min: number;
   max: number;
   bands: ResultColorBands;
-  /** Values outside a range the user typed take their own colours instead of the end stops. */
+  /** Values outside a typed range or over the limit take their own colours instead of the end stops. */
   markOutOfRange?: boolean;
 }
 
@@ -116,16 +116,19 @@ export function resolveResultColorScale({
   type,
   component,
   automaticRange,
+  limit,
   setting = DEFAULT_RESULT_COLOR_SCALE_SETTING
 }: {
   type: ResultMode;
   component?: StressComponent;
   automaticRange: { min: number; max: number };
+  /** Ends the scale at this value, which the material can take, instead of at the highest value. */
+  limit?: number;
   setting?: ResultColorScaleSetting;
 }): ResolvedResultColorScale {
   const manual = setting.rangeMode === "manual" && validManualResultRange(setting.manualMin, setting.manualMax);
   // Safety factor's automatic range is the fixed absolute scale, never the field's extent.
-  const automatic = type === "safety_factor" ? SAFETY_FACTOR_FIXED_RANGE : automaticRange;
+  const automatic = type === "safety_factor" ? SAFETY_FACTOR_FIXED_RANGE : limit === undefined ? automaticRange : { min: 0, max: limit };
   return {
     type,
     ...(component ? { component } : {}),
@@ -133,7 +136,7 @@ export function resolveResultColorScale({
     max: manual ? setting.manualMax! : automatic.max,
     bands: setting.bands,
     // Safety-factor colours are absolute, so a narrower range hides nothing there.
-    ...(manual && type !== "safety_factor" ? { markOutOfRange: true } : {})
+    ...((manual || limit !== undefined) && type !== "safety_factor" ? { markOutOfRange: true } : {})
   };
 }
 

@@ -41,6 +41,8 @@ export interface ResolvedSafetyFactorBasis {
   factor: number;
   /** Applied strength in Pa, for reconstructing display-clamped nodal ratios from stress. */
   strengthPascals?: number;
+  /** Yield strength in Pa on the yield basis, when the whole model has one. */
+  yieldPascals?: number;
   /** Short qualifier for labels: "yield, von Mises". */
   shortLabel: string;
   /** One sentence for the report and exports: "Yield strength over von Mises stress". */
@@ -126,7 +128,7 @@ export function resolveSafetyFactorBasis(input: {
     ultimate,
     allowable
   ];
-  const yieldBasis = yieldResolution(stored, options);
+  const yieldBasis = yieldResolution(stored, options, "reason" in single ? undefined : single.effective.yieldStrength);
   if (stored.strength === "yield" || "reason" in single) {
     const unavailable = options.find((option) => option.strength === stored.strength && !option.available);
     return unavailable ? { ...yieldBasis, fallbackReason: fallbackReason(unavailable) } : yieldBasis;
@@ -169,11 +171,12 @@ export const YIELD_SAFETY_FACTOR_BASIS: ResolvedSafetyFactorBasis = Object.freez
   yieldResolution(DEFAULT_SAFETY_FACTOR_BASIS, [{ strength: "yield", label: "Yield strength", available: true }])
 );
 
-function yieldResolution(stored: SafetyFactorBasis, options: SafetyFactorBasisOption[]): ResolvedSafetyFactorBasis {
+function yieldResolution(stored: SafetyFactorBasis, options: SafetyFactorBasisOption[], yieldPascals?: number): ResolvedSafetyFactorBasis {
   return {
     stored,
     strength: "yield",
     factor: 1,
+    ...(yieldPascals === undefined ? {} : { yieldPascals }),
     shortLabel: "yield, von Mises",
     description: "Yield strength over von Mises stress",
     limitNote: "below it the part yields",
@@ -201,6 +204,28 @@ function ultimateOption(single: AssignedStrength | { reason: string }): SafetyFa
 
 function fallbackReason(option: SafetyFactorBasisOption): string {
   return `${option.label} basis is unavailable: ${option.reason ?? "no strength on file."} Showing the yield basis.`;
+}
+
+export interface StressLimit {
+  /** "Yield strength". */
+  name: string;
+  pascals: number;
+}
+
+/** The project can have another material now than the one the run was solved with. */
+const LIMIT_TOLERANCE = 0.01;
+
+/**
+ * The von Mises stress at which the shown safety factor is 1: where the color
+ * scale can end. `summary` is re-based to `basis`. None where the bodies differ
+ * in strength, or where the run was solved with another strength.
+ */
+export function stressLimitOf(summary: ResultSummary | null, basis: ResolvedSafetyFactorBasis): StressLimit | null {
+  const pascals = basis.strengthPascals ?? basis.yieldPascals;
+  if (!summary || !isStructuralResultSummary(summary) || pascals === undefined || !isUsableFactor(pascals)) return null;
+  const solvedWith = Number(summary.safetyFactor) * pressureToPascals(summary.maxStress, summary.maxStressUnits);
+  if (!(Math.abs(solvedWith - pascals) <= LIMIT_TOLERANCE * pascals)) return null;
+  return { name: basis.options.find((option) => option.strength === basis.strength)!.label, pascals };
 }
 
 /** What a safety factor below 1 exceeds on each basis, for sentences. */
