@@ -1,7 +1,7 @@
 import { bodyLabelForId, manufacturingProcessForId, normalizeManufacturingParameters, resolveMaterial } from "@openfea/materials";
 import type { DisplayModel, Load, LoadCase, Project, RunHistoryRecord, RunSetupItem, Study } from "@openfea/schema";
 import { LOAD_DEFINITIONS, loadProfileLabel, selectionRefsFor, STUDY_TYPES } from "@openfea/study-core";
-import { directionChoiceForVector, directionChoiceText, unitsForLoadType } from "./loadPreview";
+import { storedDirectionText, unitsForLoadType } from "./loadPreview";
 import { manufacturingSettingsLabel } from "./manufacturingText";
 import { geometryInputs, inputsDigest, runInputsSignature, thermalStudiesRead } from "./state/runInputs";
 import { displayFacesForEntry, supportDescription } from "./supportDescriptions";
@@ -112,7 +112,7 @@ function loadTexts(inputs: RunSetupInputs, unitSystem: UnitSystem): SetupText[] 
       label: storedEntryLabel(load) ?? `L${index + 1}`,
       parts: [
         loadText(load, unitSystem),
-        LOAD_DEFINITIONS[load.type].controls.includes("direction") ? directionText(directionChoiceText(directionChoiceForVector(load.parameters.direction, displayModel, face))) : "",
+        LOAD_DEFINITIONS[load.type].controls.includes("direction") ? directionText(storedDirectionText(load, displayModel, face)) : "",
         thermalStudy ? thermalStudy.name : selectionNames(study, load)
       ],
       source: {

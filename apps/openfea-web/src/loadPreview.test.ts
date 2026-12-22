@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { DisplayFace, DisplayModel, Load, NamedSelection, Study } from "@openfea/schema";
-import { componentsForFields, createViewerLoadMarkers, directionChoiceForVector, directionChoiceText, directionLabelForVector, directionParametersFor, directionVectorFor, loadMagnitudeError, loadMarkerDisplayLabel, loadMarkerFromLoad, loadMarkerViewportPresentation, payloadObjectForLoad, typedLoadDirection, unitsForLoadType } from "./loadPreview";
+import { componentsForFields, createViewerLoadMarkers, directionChoiceForVector, directionChoiceText, directionLabelForVector, directionParametersFor, directionVectorFor, loadMagnitudeError, loadMarkerDisplayLabel, loadMarkerFromLoad, loadMarkerViewportPresentation, payloadObjectForLoad, storedDirectionText, typedLoadDirection, unitsForLoadType } from "./loadPreview";
 
 test("labels thermal inputs as heat rather than force in viewer and report captures", () => {
   const marker = { id: "heat", faceId: "face", value: 10, units: "W/m²", direction: [0, 0, -1] as [number, number, number], directionLabel: "-Z", labelIndex: 0, stackIndex: 0 };
@@ -86,6 +86,16 @@ describe("load preview helpers", () => {
       directionVectorFor([0, 3 * size, -4 * size], face).forEach((value, axis) => expect(value).toBeCloseTo([0, 0.6, -0.8][axis]!, 9));
     }
     expect(directionVectorFor([0, 0, 0], face)).toEqual([0, 0, 0]);
+  });
+
+  test("names the side of a pressure on the wall of a whole hole, which has no direction of its own", () => {
+    const bore = { ...face, normal: [0, 0, 0] as [number, number, number] };
+    const stored = (choice: "Normal" | "Opposite normal") => ({ id: "load-bore", type: "pressure", selectionRef: "selection-side", parameters: { value: 100, units: "kPa", ...directionParametersFor(choice, bore) }, status: "complete" } as Load);
+    expect(storedDirectionText(stored("Opposite normal"), undefined, bore)).toBe("Opposite normal");
+    expect(storedDirectionText(stored("Normal"), undefined, bore)).toBe("Normal");
+    expect(loadMarkerDisplayLabel(loadMarkerFromLoad(stored("Opposite normal"), study, 0)!)).toBe("L1 P 100 kPa into face");
+    // Without a stored side the solver presses into the face.
+    expect(storedDirectionText({ parameters: { direction: [0, 0, 0] } }, undefined, bore)).toBe("Opposite normal");
   });
 
   test("keeps typed components in the global axes, and never calls them a side of the face", () => {

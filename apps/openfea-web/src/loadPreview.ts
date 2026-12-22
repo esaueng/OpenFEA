@@ -183,6 +183,12 @@ export function directionChoiceText(choice: LoadDirectionChoice): string {
   return `(${choice.map((component) => Number(component.toFixed(2)) || 0).join(", ")})`;
 }
 
+/** The direction of a stored load in one word or its components. On the wall of a whole hole a pressure stores no vector, and its side is in the mode alone. */
+export function storedDirectionText({ parameters: { direction, directionMode } }: Pick<Load, "parameters">, displayModel?: DisplayModel, face?: DisplayFace): string {
+  if (isDirection(direction) && direction.every((component) => component === 0)) return directionMode === "Normal" ? "Normal" : "Opposite normal";
+  return directionChoiceText(directionChoiceForVector(direction, displayModel, face));
+}
+
 export function applicationPointForLoad(load: Load): LoadApplicationPoint | undefined {
   return isVector3(load.parameters.applicationPoint) ? load.parameters.applicationPoint : undefined;
 }
@@ -219,7 +225,7 @@ export function loadMarkerFromLoad(load: Load, study: Study, stackIndex: number,
     value: Number(load.parameters.value ?? 0),
     units: String(load.parameters.units ?? unitsForLoadType(load.type)),
     direction,
-    directionLabel: directionChoiceText(directionChoiceForVector(load.parameters.direction, displayModel, face)),
+    directionLabel: storedDirectionText(load, displayModel, face),
     ...(typeof load.parameters.sourceStudyId === "string" ? { fromStudy: true } : {}),
     labelIndex: stackIndex,
     stackIndex,

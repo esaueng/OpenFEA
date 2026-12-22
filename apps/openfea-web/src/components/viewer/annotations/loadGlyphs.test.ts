@@ -3,7 +3,7 @@ import { describe, expect, test } from "vitest";
 import type { DisplayFace } from "@openfea/schema";
 import type { ViewerLoadMarker } from "../../../workspaceViewTypes";
 import { BRACKET_DISPLAY_FACES } from "../../../bracketDisplayGeometry";
-import { arrowPointsOutsideSurface, bearingLoadArrow, holeMouth, loadGlyphLabelPosition, loadGlyphSurfacePoint } from "./loadGlyphs";
+import { arrowPointsOutsideSurface, bearingLoadArrow, holeMouth, loadArrowDirection, loadGlyphLabelPosition, loadGlyphSurfacePoint } from "./loadGlyphs";
 
 describe("load glyphs", () => {
   test("does not stack-offset explicit point load anchors", () => {
@@ -103,6 +103,17 @@ describe("load glyphs", () => {
       }
       // The mean normal of a hole in an imported part is zero.
       expect(holeMouth(force({ point: hole.center }), { ...hole, normal: [0, 0, 0] })!.outward.toArray()).toEqual([0, 0, 1]);
+    });
+
+    test("has no arrow when it is a pressure on the whole wall, which pushes to all sides", () => {
+      // The holes of the samples store their axis as the normal; those of an imported part store next to nothing, older ones without a kind.
+      const { surfaceType: _type, ...older } = hole;
+      for (const wall of [hole, { ...hole, normal: [0, 0, 1e-17] as [number, number, number] }, { ...older, normal: [0, 0, 1e-17] as [number, number, number] }]) {
+        for (const directionLabel of ["Normal", "Opposite normal"]) expect(loadArrowDirection(force({ type: "pressure", units: "kPa", directionLabel }), wall).length()).toBe(0);
+        expect(loadArrowDirection(force(), wall).toArray()).toEqual([0, 0, -1]);
+      }
+      const half = { ...hole, surfaceType: "curved" as const, normal: [0, 2 / Math.PI, 0] as [number, number, number] };
+      expect(loadArrowDirection(force({ type: "pressure", units: "kPa", directionLabel: "Normal" }), half).toArray()).toEqual([0, 1, 0]);
     });
 
     test("stays where it was picked, and a remote force where it acts", () => {

@@ -4,7 +4,7 @@ import { Billboard, Line } from "@react-three/drei";
 import * as THREE from "three";
 import { pointOnAxis } from "../../../bearingFaces";
 import { payloadMassLabelOffset } from "../../../calloutLabelLayout";
-import { loadMarkerViewportPresentation } from "../../../loadPreview";
+import { faceNormalIsUsable, loadMarkerViewportPresentation } from "../../../loadPreview";
 import type { ViewerLoadMarker } from "../../../workspaceViewTypes";
 import { BoundaryLabelLeader, SceneLabel } from "./sceneLabels";
 
@@ -66,6 +66,12 @@ export function bearingLoadArrow(marker: ViewerLoadMarker, face: DisplayFace, sc
   return { start: end.clone().sub(arrow), end, outward };
 }
 
+/** The way the arrow of a load points, unless it is a bearing load. A pressure all round a hole or pin has no single direction, so it has no arrow. */
+export function loadArrowDirection(marker: ViewerLoadMarker, face: DisplayFace): THREE.Vector3 {
+  if (LOAD_DEFINITIONS[marker.type].alongFaceNormal && (face.surfaceType === "cylindrical" || !faceNormalIsUsable(face))) return new THREE.Vector3();
+  return marker.directionLabel === "Normal" ? new THREE.Vector3(...face.normal).normalize() : markerDirectionInModelSpace(marker);
+}
+
 function markerDirectionInModelSpace(marker: ViewerLoadMarker) {
   return new THREE.Vector3(...marker.direction).normalize();
 }
@@ -79,19 +85,16 @@ function labelLaneOffset(index: number) {
 
 export function LoadGlyph({ marker, face, active, labelPosition, scale = 1 }: { marker: ViewerLoadMarker; face: DisplayFace; active: boolean; labelPosition?: [number, number, number]; scale?: number }) {
   const presentation = loadMarkerViewportPresentation(marker);
-  const markerDirection = markerDirectionInModelSpace(marker);
-  const isNormalDirection = marker.directionLabel === "Normal";
   const markerColor = marker.type === "gravity" ? presentation.color : active ? "#4da3ff" : presentation.color;
   const labelTone = marker.type === "gravity" ? presentation.tone : active ? "active-load" : presentation.tone;
 
   const bearing = bearingLoadArrow(marker, face, scale);
-  const faceNormal = new THREE.Vector3(...face.normal).normalize();
-  const normal = bearing?.outward ?? holeMouth(marker, face)?.outward ?? faceNormal;
+  const normal = bearing?.outward ?? holeMouth(marker, face)?.outward ?? new THREE.Vector3(...face.normal).normalize();
   const center = new THREE.Vector3(...loadMarkerAnchor(marker, face));
   const tangent = new THREE.Vector3().crossVectors(normal, new THREE.Vector3(0, 1, 0));
   if (tangent.lengthSq() < 0.001) tangent.set(1, 0, 0);
   tangent.normalize();
-  const arrowDirection = isNormalDirection ? faceNormal : markerDirection;
+  const arrowDirection = loadArrowDirection(marker, face);
   const { start, end } = bearing ?? arrowPointsOutsideSurface(loadGlyphSurfacePoint(marker, face, scale), normal, arrowDirection, ARROW_LENGTH * scale, 0.12 * scale);
   const payloadOffset = payloadMassLabelOffset(marker.labelIndex);
   const massLabelPosition = labelPosition ? new THREE.Vector3(...labelPosition) : center
