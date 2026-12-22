@@ -230,6 +230,14 @@ describe("result quality", () => {
     expect(assess(structural({ provenance: undefined }), [settled]).status).toBe("concern");
   });
 
+  test("a result from a project file keeps every check and adds one: run it again", () => {
+    const imported = assess(structural({ provenance: { ...provenance, importedFromFile: true } }), [settled]);
+    const own = assess(structural(), [settled]);
+    expect(imported.lines.slice(1)).toEqual(own.lines);
+    expect(imported).toMatchObject({ status: "check", headline: "1 item to check" });
+    expect(imported.lines[0]).toMatchObject({ id: "source", label: "Result source", value: "From project file", status: "check", detail: expect.stringContaining("Run the study again") });
+  });
+
   test("a result saved without a solve record says so instead of passing", () => {
     const old = assess(structural({}, undefined), [settled]);
     // `structural` defaults the record, so drop it explicitly.
@@ -264,6 +272,11 @@ describe("conditional safety-factor statement", () => {
   test("does not offer a margin from a result that is not a solve of this part", () => {
     const preview = assess(structural({ provenance: { ...provenance, meshSource: "structured_block_proxy" } }));
     expect(conditionalAssessment(passing, preview)).toMatchObject({ status: "warning", title: "Safety factor not reliable", message: expect.stringContaining("orientation only") });
+  });
+
+  test("keeps the margin of a result from a project file, on the condition that a new run confirms it", () => {
+    const imported = assess(structural({ provenance: { ...provenance, importedFromFile: true } }), [settled]);
+    expect(conditionalAssessment(passing, imported)).toEqual({ status: "conditional", title: "Unlikely to yield, if the checks below hold", message: `${passing.message} Still to check: result source.` });
   });
 
   test("never softens a shortfall", () => {

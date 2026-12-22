@@ -58,13 +58,15 @@ export const REQUIRED_EFFECTIVE_MASS = 0.9;
 export function assessResultQuality(input: ResultQualityInput): ResultQuality {
   const { summary } = input;
   const tier = classifyResultProvenance(summary.provenance);
-  if (tier !== "production_fea") {
-    // Mesh and solver checks say nothing about a result that is not a solve of this part.
+  const sourceLine = (status: QualityStatus): QualityLine => {
     const chip = resultTierChip(summary.provenance);
-    return finish([{ id: "source", label: "Result source", value: chip.label, status: "concern", detail: chip.description }]);
-  }
+    return { id: "source", label: "Result source", value: chip.label, status, detail: chip.description };
+  };
+  // Mesh and solver checks say nothing about a result that is not a solve of this part.
+  if (tier !== "production_fea" && tier !== "imported_file") return finish([sourceLine("concern")]);
   const record = summary.solveRecord;
   return finish([
+    ...(tier === "imported_file" ? [sourceLine("check")] : []),
     ...(record ? recordLines(record, summary, input.study, input.unitSystem) : [missingRecordLine()]),
     ...(isModeShapeResultSummary(summary) ? [modesLine(summary.requestedModeCount, summary.convergedModeCount)] : []),
     ...(isModalResultSummary(summary) && summary.massParticipation?.modes.length ? [effectiveMassLine(summary.massParticipation)] : []),
@@ -437,7 +439,7 @@ export function conditionalAssessment(assessment: FailureAssessment, quality: Re
   if (assessment.status === "unknown" || quality.status === "pass") return assessment;
   const list = openCheckNames(quality);
   const source = quality.lines.find((line) => line.id === "source");
-  if (source) {
+  if (source?.status === "concern") {
     return { ...assessment, status: assessment.status === "pass" ? "warning" : assessment.status, title: "Safety factor not reliable", message: `${assessment.message} ${source.detail}` };
   }
   if (assessment.status !== "pass") {

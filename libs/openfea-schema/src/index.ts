@@ -319,8 +319,13 @@ export const ResultProvenanceSchema = z.object({
   loadProfile: z.string().optional(),
   dynamicProfile: z.string().optional(),
   accelerationSource: z.string().optional(),
-  coreSolver: z.string().optional()
+  coreSolver: z.string().optional(),
+  /** Set when a project file is opened, whatever the file says: the rest of this record is then the file's own claim. */
+  importedFromFile: z.boolean().optional()
 });
+
+/** The solver of a result from a project file that does not say what computed it. Earlier versions wrote it for every such result. */
+export const IMPORTED_PROJECT_SOLVER = "imported-project";
 
 /** Historical validator retained only for restoring results from the retired runner. */
 export const CoreCloudResultProvenanceSchema = ResultProvenanceSchema.superRefine((provenance, context) => {
@@ -341,7 +346,7 @@ export const CoreCloudResultProvenanceSchema = ResultProvenanceSchema.superRefin
   }
 });
 
-export const ResultProvenanceTierSchema = z.enum(["production_fea", "core_preview", "local_estimate", "analytical_benchmark", "imported_legacy", "unknown"]);
+export const ResultProvenanceTierSchema = z.enum(["production_fea", "core_preview", "local_estimate", "analytical_benchmark", "imported_file", "imported_legacy", "unknown"]);
 export const StudyRunStatusSchema = z.enum(["queued", "running", "complete", "complete_preview", "complete_estimate", "complete_benchmark", "complete_legacy", "failed", "cancelled"]);
 const terminalRunResultStatuses = new Set(["complete", "complete_preview", "complete_estimate", "complete_benchmark", "complete_legacy"]);
 
@@ -1396,6 +1401,13 @@ export type SafetyFactorBasis = z.infer<typeof SafetyFactorBasisSchema>;
 export type RunTimingEstimate = Pick<RunEvent, "elapsedMs" | "estimatedDurationMs" | "estimatedRemainingMs">;
 
 export function classifyResultProvenance(provenance: ResultProvenance | undefined): ResultProvenanceTier {
+  if (provenance?.solver === IMPORTED_PROJECT_SOLVER) return "imported_file";
+  const tier = claimedProvenanceTier(provenance);
+  // A file can claim a finite element solve; only a run here can show it.
+  return tier === "production_fea" && provenance?.importedFromFile ? "imported_file" : tier;
+}
+
+function claimedProvenanceTier(provenance: ResultProvenance | undefined): ResultProvenanceTier {
   if (!provenance) return "unknown";
   if (isLegacyResultProvenance(provenance)) return "imported_legacy";
   if (provenance.kind === "analytical_benchmark") return "analytical_benchmark";

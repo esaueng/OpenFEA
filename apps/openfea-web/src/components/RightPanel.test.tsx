@@ -2599,6 +2599,12 @@ describe("run readiness, tier labels and result capture locks", () => {
     expect(preview).toContain('<span class="result-tier-chip approximation">Preview (coarse proxy)</span>');
     expect(preview).not.toContain("Computed FEA");
 
+    const imported = renderPanel("results", { resultSummary: { ...resultSummary, provenance: { ...computedProvenance, importedFromFile: true } } });
+    expect(imported).toContain('<span class="result-tier-chip unknown">From project file</span>');
+    expect(imported).toContain("Run the study again to confirm them.");
+    expect(imported).not.toContain("Computed FEA");
+    expect(imported).not.toMatch(/estimate, not/i);
+
     const unlabeled = renderPanel("results");
     expect(unlabeled).toContain('<span class="result-tier-chip unknown">Unverified source</span>');
   });

@@ -206,6 +206,16 @@ describe("buildReportData", () => {
     expect(resolvedDeformation({ ...common, resultFields: [real], resultMode: "mode_shape" })).toBeNull();
   });
 
+  test("a report of results from a project file says so and keeps their checks", () => {
+    const own = report();
+    const data = report({ resultSummary: { ...productionSummary, provenance: { ...productionSummary.provenance!, importedFromFile: true } } });
+    const label = "OpenFEA Core Local (according to a project file, not confirmed by a new run)";
+    expect(data).toMatchObject({ provenanceTier: "imported_file", provenanceLabel: label });
+    expect(data.coverMeta).toContainEqual({ label: "Solver", value: label });
+    expect(data.resultQuality.rows[0]).toEqual(["Result source", "From project file", expect.anything(), expect.stringContaining("Run the study again")]);
+    expect(data.resultQuality.rows.slice(1)).toEqual(own.resultQuality.rows);
+  });
+
   test("preserves honest panel formatting and estimated mesh labels", () => {
     const data = report();
 

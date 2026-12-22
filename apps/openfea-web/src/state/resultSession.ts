@@ -30,6 +30,17 @@ export interface ResultSessionRef {
   outdatedBy: string | null;
 }
 
+const FILE_RESULTS_PREFIX = "file-";
+
+export function newFileResultsKey(): string {
+  return `${FILE_RESULTS_PREFIX}${crypto.randomUUID()}`;
+}
+
+/** Whether the results came with a project file, so no run in this browser has shown that they belong to the study. */
+export function resultsCameWithFile({ storedAs }: Pick<ResultSessionRef, "storedAs">): boolean {
+  return storedAs?.startsWith(FILE_RESULTS_PREFIX) ?? false;
+}
+
 export interface ResultSession extends ResultSessionRef {
   /** The study state the current-or-outdated answer was last worked out for. */
   comparedSignature: string;

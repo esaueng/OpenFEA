@@ -23,7 +23,8 @@ The start page offers three ways in:
   and its card says what that is.
 - **New study** asks for the analysis type and then for your part.
 - **Open a project file** loads a saved `.openfea.json` file with its geometry
-  and results.
+  and results. The results are labeled **From project file**, because a file can
+  be changed outside OpenFEA. Run the study again to confirm them.
 
 Every project you open or create is a project of its own. Earlier ones stay
 under **Recent**, where you can rename or delete them.

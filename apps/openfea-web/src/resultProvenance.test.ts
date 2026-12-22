@@ -20,6 +20,13 @@ describe("resultTierChip", () => {
     expect(resultTierChip(undefined)).toMatchObject({ label: "Unverified source", tone: "unknown" });
   });
 
+  test("results from a project file say what the file claims and how to confirm it", () => {
+    const claimed = resultTierChip({ kind: "opencae_core_fea", solver: "opencae-core-sparse-tet", meshSource: "actual_volume_mesh", resultSource: "computed", units, importedFromFile: true });
+    expect(claimed).toEqual({ label: "From project file", tone: "unknown", description: "These results came with a project file, which says that the finite-element solver computed them. Run the study again to confirm them." });
+    const unrecorded = resultTierChip({ kind: "local_estimate", solver: "imported-project", meshSource: "unknown", resultSource: "generated", units });
+    expect(unrecorded).toEqual({ label: "From project file", tone: "unknown", description: "These results came with a project file, and how they were computed is not recorded. Run the study again to confirm them." });
+  });
+
   test("only production FEA reads as computed", () => {
     expect(resultTierChip({ kind: "local_estimate", solver: "opencae-local-heuristic", solverVersion: "0.1.0", meshSource: "actual_volume_mesh", resultSource: "computed", units } as ResultProvenance).tone).toBe("approximation");
     expect(resultTierChip({ kind: "opencae_core_fea", solver: "opencae-core-sparse-tet", runnerVersion: "browser-0.2.0", meshSource: "actual_volume_mesh", resultSource: "computed", units } as ResultProvenance).tone).toBe("computed");

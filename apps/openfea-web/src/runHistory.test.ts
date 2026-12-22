@@ -40,6 +40,8 @@ describe("a run record", () => {
     const bundle = computedResults("run", 40);
     const estimate = { ...bundle.summary, provenance: { kind: "local_estimate", solver: "estimate", solverVersion: "1", meshSource: "structured_block_proxy", resultSource: "computed_preview", units: "mm-N-s-MPa" } } as ResultSummary;
     expect(createRunRecord({ runId: "run", project, study, displayModel, bundle: { ...bundle, summary: estimate } })).toBeNull();
+    const imported = { ...bundle.summary, provenance: { ...bundle.summary.provenance!, importedFromFile: true } };
+    expect(createRunRecord({ runId: "run", project, study, displayModel, bundle: { ...bundle, summary: imported } })).toBeNull();
   });
 
   test("survives the project file and carries no fields", () => {

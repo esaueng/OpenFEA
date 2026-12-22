@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { isStructuralResultSummary } from "@openfea/schema";
+import { classifyResultProvenance, isStructuralResultSummary } from "@openfea/schema";
 import type { DisplayModel, Project, ResultField, ResultSummary, Study } from "@openfea/schema";
 import {
   AUTOSAVE_STORAGE_KEY,
@@ -264,8 +264,30 @@ describe("app persistence", () => {
 
     expect(restored?.summary.resultTier).toBeUndefined();
     expect(restored?.summary.diagnostics?.some((item) => item.id === "imported-result-provenance-unverified")).toBeFalsy();
-    expect(imported?.summary.resultTier).toBe("imported_legacy");
+    expect(imported?.summary.resultTier).toBeUndefined();
     expect(imported?.summary.diagnostics?.some((item) => /Imported result provenance is unverified/.test(item.message))).toBe(true);
+  });
+
+  test("a project file cannot vouch for its own results, but what it says stays readable", async () => {
+    const provenance = { kind: "opencae_core_fea", solver: "opencae-core-sparse-tet", meshSource: "actual_volume_mesh", resultSource: "computed", units: "mm-N-s-MPa", importedFromFile: false } as const;
+    const saved = { completedRunId: "run-1", summary: { ...summary, provenance }, fields: fields.map((field) => ({ ...field, provenance })) };
+
+    const imported = parseResultBundle(saved)!;
+    for (const holder of [imported, ...imported.variants!]) {
+      expect(holder.summary.provenance).toEqual({ ...provenance, importedFromFile: true });
+      expect(holder.fields.every((field) => field.provenance?.importedFromFile)).toBe(true);
+    }
+    // An estimate in a file stays an estimate.
+    const estimate = parseResultBundle({ ...saved, summary: { ...summary, provenance: { ...provenance, kind: "local_estimate", solver: "opencae-local-heuristic" } } });
+    expect(classifyResultProvenance(estimate?.summary.provenance)).toBe("local_estimate");
+    // Without a statement of its own the file is all that is known.
+    expect(classifyResultProvenance(parseResultBundle({ ...saved, summary: { ...summary, provenance: undefined } })?.summary.provenance)).toBe("imported_file");
+
+    // This browser's own storage keeps the marker of an import and does not add one.
+    const { importedFromFile: _marker, ...computed } = provenance;
+    const own = parseResultBundle({ ...saved, summary: { ...summary, provenance: computed }, fields: fields.map((field) => ({ ...field, provenance: computed })) }, { provenance: "keep" })!;
+    expect([own.summary, ...own.fields].map((item) => item.provenance)).toEqual([computed, ...fields.map(() => computed)]);
+    expect(parseResultBundle(JSON.parse(JSON.stringify(imported)), { provenance: "keep" })?.summary.provenance?.importedFromFile).toBe(true);
   });
 
   test("migrates a legacy structural result bundle to one Default run variant", async () => {
