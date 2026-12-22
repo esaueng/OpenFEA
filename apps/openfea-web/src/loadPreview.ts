@@ -2,6 +2,7 @@ import type { DisplayFace, DisplayModel, Load, Study } from "@openfea/schema";
 import { LOAD_DEFINITIONS } from "@openfea/study-core";
 import { STANDARD_GRAVITY } from "@openfea/units";
 import * as THREE from "three";
+import { runsAlongAxis } from "./bearingFaces";
 import { modelDirectionToViewerSpace as importedModelDirectionToViewerSpace, viewerDirectionToModelSpace as importedViewerDirectionToModelSpace } from "./modelOrientation";
 import type { PayloadObjectSelection, ViewerLoadMarker } from "./workspaceViewTypes";
 
@@ -78,9 +79,27 @@ export function equivalentForceForLoad(load: Pick<Load, "type" | "parameters">):
   return rawValue;
 }
 
-/** A pressure acts along the face normal, so a global axis left over from another load type means its usual side: into the face. */
-export function directionForLoadType(type: LoadType, choice: LoadDirectionChoice): LoadDirectionChoice {
-  return LOAD_DEFINITIONS[type].alongFaceNormal && choice !== "Normal" ? "Opposite normal" : choice;
+/** Down first: most loads on a hole or pin are a weight. */
+const DIRECTIONS_ACROSS_A_CYLINDER = ["-Z", "-Y", "+X"] as const satisfies readonly LoadDirectionLabel[];
+
+/**
+ * The direction left over from another load type, as this type can use it. A
+ * pressure acts along the face normal, so an axis means its usual side: into the
+ * face. A bearing load crosses the axis of its hole or pin, so a side of the
+ * face, or the axis itself, becomes a global axis across it.
+ */
+export function directionForLoadType(type: LoadType, choice: LoadDirectionChoice, face?: DisplayFace | null, displayModel?: DisplayModel): LoadDirectionChoice {
+  const { alongFaceNormal, acrossCylinder } = LOAD_DEFINITIONS[type];
+  if (alongFaceNormal) return choice === "Normal" ? choice : "Opposite normal";
+  if (!acrossCylinder || typeof choice !== "string") return choice;
+  const isAxis = choice !== "Normal" && choice !== "Opposite normal";
+  if (isAxis && axisCrossesFace(choice, face, displayModel)) return choice;
+  return DIRECTIONS_ACROSS_A_CYLINDER.find((axis) => axisCrossesFace(axis, face, displayModel)) ?? (isAxis ? choice : "-Z");
+}
+
+/** False for a global axis that runs along the hole or pin of this face. */
+export function axisCrossesFace(axis: keyof typeof AXIS_DIRECTION_VECTORS, face?: DisplayFace | null, displayModel?: DisplayModel): boolean {
+  return !face?.surfaceAxis || !runsAlongAxis(directionVectorFor(axis, face, displayModel), face.surfaceAxis);
 }
 
 /** False for a closed bore: its normals cancel, and what is left of their mean is rounding noise. */
@@ -167,7 +186,7 @@ export function loadMarkerFromLoad(load: Load, study: Study, stackIndex: number,
   const selection = study.namedSelections.find((item) => item.id === load.selectionRef);
   const faceId = selection?.geometryRefs[0]?.entityId;
   if (!faceId) return null;
-  const face = displayModel?.faces.find((candidate) => candidate.id === faceId);
+  const face = LOAD_DEFINITIONS[load.type].acrossCylinder ? undefined : displayModel?.faces.find((candidate) => candidate.id === faceId);
   const direction = isDirection(load.parameters.direction) ? load.parameters.direction : ([0, 0, -1] as LoadDirection);
   const payloadObject = payloadObjectForLoad(load);
   return {

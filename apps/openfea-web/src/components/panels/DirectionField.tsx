@@ -21,12 +21,23 @@ const INTO: DirectionOption = { id: "into", label: "Into face", title: "Pushes i
 const OUT: DirectionOption = { id: "out", label: "Out of face", title: "Pulls away from the selected face (along its outward normal)", direction: "Normal" };
 const PRESSURE_OPTIONS: readonly DirectionOption[] = [{ ...INTO, label: "Into the face" }, { ...OUT, label: "Out of the face (suction)" }];
 
+/** Which sides of its face a load may follow: a pressure nothing else, a bearing load none. */
+export type FaceSides = "only" | "offered" | "none";
+
 /**
  * A pressure is either into or out of the face; other loads may also follow a
  * global axis or typed components. `value` is null for an older pressure that
  * keeps a fixed direction, which matches neither side.
  */
-export function DirectionField({ alongFaceNormal, value, invalid, onChange }: { alongFaceNormal: boolean; value: LoadDirectionChoice | null; invalid: boolean; onChange: (direction: LoadDirectionChoice) => void }) {
+export function DirectionField({ faceSides, value, invalid, isAxisUsable = () => true, onChange }: {
+  faceSides: FaceSides;
+  value: LoadDirectionChoice | null;
+  invalid: boolean;
+  /** False for an axis along the hole or pin a bearing load presses on. */
+  isAxisUsable?: (axis: AxisLabel) => boolean;
+  onChange: (direction: LoadDirectionChoice) => void;
+}) {
+  const alongFaceNormal = faceSides === "only";
   const typed = !alongFaceNormal && Array.isArray(value) ? value : null;
   const axis = alongFaceNormal ? undefined : AXIS_DIRECTIONS.find((label) => label === value);
   const options = alongFaceNormal
@@ -36,7 +47,7 @@ export function DirectionField({ alongFaceNormal, value, invalid, onChange }: { 
   return (
     <div className="field direction-field">
       <HelpLabel helpId="loadDirection">Direction</HelpLabel>
-      <div className={`segmented direction-choice${alongFaceNormal ? " pressure-direction" : ""}`} aria-invalid={invalid || undefined} role="radiogroup" aria-label="Direction" onKeyDown={handleRadioGroupKeyDown}>
+      {faceSides === "none" ? null : <div className={`segmented direction-choice${alongFaceNormal ? " pressure-direction" : ""}`} aria-invalid={invalid || undefined} role="radiogroup" aria-label="Direction" onKeyDown={handleRadioGroupKeyDown}>
         {options.map((option, index) => (
           <button
             key={option.id}
@@ -51,14 +62,15 @@ export function DirectionField({ alongFaceNormal, value, invalid, onChange }: { 
             {option.label}
           </button>
         ))}
-      </div>
+      </div>}
       {axis || typed ? (
         <select
           aria-label="Axis direction"
+          aria-invalid={invalid || undefined}
           value={axis ?? TYPED}
           onChange={(event) => onChange(event.currentTarget.value === TYPED ? [...AXIS_DIRECTION_VECTORS[axis ?? "-Z"]] : event.currentTarget.value as AxisLabel)}
         >
-          {AXIS_DIRECTIONS.map((option) => <option key={option} value={option}>{directionOptionLabel(option)}</option>)}
+          {AXIS_DIRECTIONS.map((option) => <option key={option} value={option} disabled={!isAxisUsable(option)}>{directionOptionLabel(option)}{isAxisUsable(option) ? "" : " (along the hole or pin)"}</option>)}
           <option value={TYPED}>Other: type X, Y and Z</option>
         </select>
       ) : null}

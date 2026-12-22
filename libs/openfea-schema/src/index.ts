@@ -1607,7 +1607,7 @@ export interface DisplayFace {
   stressValue: number;
   /** Real B-rep face area in mm^2 (STEP imports only; A-M3 face registry). */
   area?: number;
-  /** STEP surface classification used for geometry-specific selection markers. */
+  /** STEP surface classification. A `curved` face with a `surfaceAxis` is part of a cylinder, such as half of a split hole. */
   surfaceType?: "planar" | "cylindrical" | "curved";
   /** Unit cylinder axis in display-model coordinates. */
   surfaceAxis?: [number, number, number];

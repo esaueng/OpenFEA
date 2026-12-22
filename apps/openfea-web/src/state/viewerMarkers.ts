@@ -16,7 +16,7 @@ export function draftLoadPreviewFor(study: Study, displayModel: DisplayModel | n
   const face = isPayloadMass && payloadObject ? faceForPayloadObject(payloadObject) : selectedFace;
   const point = isPayloadMass ? payloadObject?.center ?? null : selection.loadPoint;
   if (!face || !point) return undefined;
-  const direction = directionForLoadType(drafts.loadType, drafts.loadDirection);
+  const direction = directionForLoadType(drafts.loadType, drafts.loadDirection, face, displayModel ?? undefined);
   const placement = faceSelectionForFace(study, face.id) ?? namedSelectionForFace(study, face);
   return {
     selection: placement,

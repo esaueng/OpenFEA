@@ -185,6 +185,81 @@ describe("a direction in X, Y and Z", () => {
   });
 });
 
+describe("a bearing load", () => {
+  // A bore of radius 5 mm along Z, split into two halves, beside a flat face.
+  const half = (id: string, side: 1 | -1) => face(id, `Hole ${id}`, [-side * 2 / Math.PI, 0, 0], {
+    surfaceType: "curved", center: [side * 2 / Math.PI, 0, 0], surfaceAxis: [0, 0, 1], surfaceRadius: 1, surfaceLength: 4, interiorSurface: true, area: 100 * Math.PI
+  });
+  const [right, left] = [half("right", 1), half("left", -1)];
+  const holed: DisplayModel = { ...displayModel, faces: [top, right, left] };
+  const holedStudy = (loads: Load[] = [], faces = holed.faces) => ({
+    ...studyWith({ loads }),
+    namedSelections: faces.map(({ id, label }) => ({ id: `s-${id}`, name: label, entityType: "face" as const, geometryRefs: [{ bodyId: "body", entityType: "face" as const, entityId: id, label }], fingerprint: id }))
+  });
+  const Bearing = (overrides: Partial<RightPanelProps>) => <Loads displayModel={holed} study={holedStudy()} draftLoadType="bearing_load" draftLoadValue={1000} {...overrides} />;
+  const axis = () => screen.getByLabelText("Axis direction");
+  const axisOptions = () => within(axis()).getAllByRole<HTMLOptionElement>("option");
+
+  test("needs a hole or a pin", () => {
+    render(<Bearing selectedFace={top} />);
+    expect(screen.getByRole("alert").textContent).toBe("A bearing load needs a round hole or a round pin. Pick the inside of a hole or the outside of a pin.");
+    expect(button("Add load").disabled).toBe(true);
+  });
+
+  test("starts across the hole, whatever direction was left over, and offers no axis along it", () => {
+    const onAddLoad = vi.fn();
+    render(<Bearing selectedFace={right} onAddLoad={onAddLoad} />);
+    expect(screen.queryByRole("radio", { name: "Into face" })).toBeNull();
+    expect(axisOptions().find((option) => option.selected)?.value).toBe("-Y");
+    expect(axisOptions().filter((option) => option.disabled).map((option) => option.value)).toEqual(["+Z", "-Z"]);
+    fireEvent.change(axis(), { target: { value: "+X" } });
+    fireEvent.click(button("Add load"));
+    expect(onAddLoad).toHaveBeenLastCalledWith("bearing_load", 1000, "s-right", "+X", {});
+  });
+
+  test("adds the other half of a split hole with one click, and shows the highest pressure", () => {
+    const onAddLoad = vi.fn();
+    render(<Bearing selectedFace={right} draftLoadDirection="-Y" onAddLoad={onAddLoad} />);
+    fireEvent.click(button("Add it"));
+    expect(screen.queryByRole("button", { name: "Add it" })).toBeNull();
+    // 2F/πrL with r·L = 100 mm².
+    expect(screen.getByText("Pressure up to 6,366.2 kPa in line with the load, fading to zero at its sides.")).toBeTruthy();
+    fireEvent.click(button("Add load (2 faces)"));
+    expect(onAddLoad).toHaveBeenLastCalledWith("bearing_load", 1000, "s-right", "-Y", { selectionRefs: ["s-left"] });
+  });
+
+  test("refuses a direction away from the face", () => {
+    render(<Bearing selectedFace={right} draftLoadDirection="-X" />);
+    expect(screen.getByRole("alert").textContent).toMatch(/points away from this side of the hole or pin/);
+    fireEvent.change(axis(), { target: { value: "+X" } });
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  test("turns a slanted direction square to the hole on request", () => {
+    render(<Bearing selectedFace={right} draftLoadDirection={[3, 1, 1]} />);
+    expect(screen.getByRole("alert").textContent).toMatch(/has to point across its axis/);
+    fireEvent.click(button("Use the nearest direction across the axis"));
+    expect(["X", "Y", "Z"].map((name) => screen.getByRole<HTMLInputElement>("textbox", { name }).value)).toEqual(["0.9487", "0.3162", "0"]);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByRole("button", { name: /nearest direction/ })).toBeNull();
+  });
+
+  test("a stored one names its problem, and an edited type gets a direction it can use", () => {
+    const along = load("L1", "bearing_load", { value: 1000, units: "N", direction: [0, 0, -1], directionMode: "-Z" }, "s-right");
+    const { unmount } = render(<Bearing study={holedStudy([along])} />);
+    expect(screen.getByText(/has to point across its axis/)).toBeTruthy();
+    expect(button("Edit L1 bearing load")).toBeTruthy();
+    unmount();
+    const onUpdateLoad = vi.fn();
+    render(<Bearing study={holedStudy([{ ...along, type: "force" }])} onUpdateLoad={onUpdateLoad} />);
+    fireEvent.click(button("Edit L1 force load"));
+    const form = within(screen.getByRole("group", { name: "L1 load editor" }));
+    fireEvent.change(form.getByRole("combobox", { name: /Load type/ }), { target: { value: "bearing_load" } });
+    fireEvent.click(button("Save"));
+    expect(onUpdateLoad.mock.lastCall?.[0]).toMatchObject({ type: "bearing_load", parameters: { value: 1000, direction: [0, -1, 0], directionMode: "-Y" } });
+  });
+});
+
 describe("a stored pressure with a fixed direction", () => {
   // Down on a side face: a traction, whatever the load is called.
   const fixed = load("L1", "pressure", { value: 100, units: "kPa", direction: [0, 0, -1], directionMode: "-Z" }, "s-side");

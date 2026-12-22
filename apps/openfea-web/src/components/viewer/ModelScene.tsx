@@ -29,6 +29,7 @@ type ModelSceneProps = Pick<CadViewerProps,
   | "additionalSelectedFaceIds"
   | "assignedFaceTints"
   | "payloadObjectSelectionMode"
+  | "holeWallPicking"
   | "selectedPayloadObject"
   | "highlightedBodyId"
   | "onSelectFace"
@@ -54,6 +55,7 @@ export function ModelScene({
   additionalSelectedFaceIds,
   assignedFaceTints,
   payloadObjectSelectionMode,
+  holeWallPicking = false,
   selectedPayloadObject,
   highlightedBodyId,
   onSelectFace,
@@ -100,7 +102,7 @@ export function ModelScene({
     if (modelKind === "uploaded") {
       // Real B-rep face picking for STEP imports (A-M3); ad-hoc point/normal
       // faces remain the fallback for other uploads or a cold registry.
-      const stepHit = stepFaceHitFromEvent(event, displayModel, activeStep === "supports", allowExactFallback);
+      const stepHit = stepFaceHitFromEvent(event, displayModel, holeWallPicking, allowExactFallback);
       const liveStepRegistry = hasLiveStepFaceRegistry(displayModel);
       // Once the STEP registry is live, never manufacture another
       // "face-upload-picked-*" placeholder. If triangle attribution misses,
@@ -183,7 +185,7 @@ export function ModelScene({
             displayModel={displayModel}
             color={MODEL_BODY_COLOR}
             pickHandlers={placementMode && !isResultView ? pickHandlers : undefined}
-            enableHoleWallPicking={activeStep === "supports"}
+            enableHoleWallPicking={holeWallPicking}
             activePayloadObjectId={activePayloadObjectId}
             selectedFaceId={selectedFaceId}
             additionalSelectedFaceIds={additionalSelectedFaceIds}

@@ -2,6 +2,7 @@ import { pressureActionForLoad, type PressureAction, type PressureFacet } from "
 import { elasticSupportStiffness, fixedSupportComponents, SUPPORT_COMPONENTS, type Constraint, type DisplayFace, type DisplayModel, type Load, type SupportComponent } from "@openfea/schema";
 import { LOAD_DEFINITIONS } from "@openfea/study-core";
 import { displayUnit, MM_PER_INCH, NEWTONS_PER_LBF, toDisplayUnit, type UnitKind } from "@openfea/units";
+import { bearingPeakPressureMpa } from "./bearingFaces";
 import { directionChoiceForVector, directionChoiceText, faceNormalIsUsable, storedLoadDirectionVector } from "./loadPreview";
 import { facesInGlobalAxes, supportInGlobalAxes, symmetryCheckForFaces } from "./supportDescriptions";
 import { formatArea, formatDisplayNumber, formatVolume, storedLoadValue, type UnitSystem } from "./unitDisplay";
@@ -77,6 +78,11 @@ export function loadEffect(load: LoadEntry, faces: readonly DisplayFace[], unitS
   if (areaMm2 === undefined) return null;
   const over = formatArea(areaMm2, "mm^2", unitSystem);
   switch (load.type) {
+    case "bearing_load": {
+      const direction = storedLoadDirectionVector(load);
+      const peak = direction && bearingPeakPressureMpa(faces, direction, value);
+      return peak ? `Pressure up to ${shown(peak * 1000, "pressure")} in line with the load, fading to zero at its sides.` : null;
+    }
     case "force":
       return `Spread over ${over}, ${shown(value / areaMm2 * 1000, "pressure")} on average.`;
     case "surface_traction":

@@ -106,7 +106,7 @@ function loadTexts(inputs: RunSetupInputs, unitSystem: UnitSystem): SetupText[] 
   const thermalStudies = thermalStudiesRead(project, study);
   return study.loads.map((load, index) => {
     const thermalStudy = thermalStudies.find((candidate) => candidate.id === load.parameters.sourceStudyId);
-    const face = displayFacesForEntry(study, displayModel, load)[0];
+    const face = LOAD_DEFINITIONS[load.type].acrossCylinder ? undefined : displayFacesForEntry(study, displayModel, load)[0];
     return {
       key: `load:${load.id}`,
       label: storedEntryLabel(load) ?? `L${index + 1}`,

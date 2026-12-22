@@ -1,6 +1,8 @@
 import type { DisplayFace } from "@openfea/schema";
+import { LOAD_DEFINITIONS } from "@openfea/study-core";
 import { Billboard, Line } from "@react-three/drei";
 import * as THREE from "three";
+import { pointOnAxis } from "../../../bearingFaces";
 import { payloadMassLabelOffset } from "../../../calloutLabelLayout";
 import { loadMarkerViewportPresentation } from "../../../loadPreview";
 import type { ViewerLoadMarker } from "../../../workspaceViewTypes";
@@ -18,6 +20,35 @@ export function loadGlyphSurfacePoint(marker: ViewerLoadMarker, face: DisplayFac
   if (tangent.lengthSq() < 0.001) tangent.set(1, 0, 0);
   tangent.normalize();
   return center.add(tangent.multiplyScalar((marker.stackIndex - 0.5) * 0.22 * scale));
+}
+
+const ARROW_LENGTH = 0.54;
+
+/**
+ * The arrow of a bearing load, and the direction that leads out of the part
+ * there. In a hole it starts on the axis at the mouth the load was picked from
+ * and points at the wall that is pressed; on a pin it ends on the side the hub
+ * presses. Null when the face does not give its axis.
+ */
+export function bearingLoadArrow(marker: ViewerLoadMarker, face: DisplayFace, scale = 1): { start: THREE.Vector3; end: THREE.Vector3; outward: THREE.Vector3 } | null {
+  const { surfaceAxis, surfaceRadius: radius, surfaceLength: length } = face;
+  const onAxis = LOAD_DEFINITIONS[marker.type].acrossCylinder && surfaceAxis && radius ? pointOnAxis(face, surfaceAxis) : null;
+  if (!onAxis || !surfaceAxis || !radius) return null;
+  const direction = markerDirectionInModelSpace(marker);
+  const axis = new THREE.Vector3(...surfaceAxis);
+  const center = new THREE.Vector3(...onAxis);
+  const picked = marker.point ? new THREE.Vector3(...marker.point).sub(center).dot(axis) : 0;
+  const arrow = direction.clone().multiplyScalar(ARROW_LENGTH * scale);
+  if (!face.interiorSurface) {
+    const along = length ? THREE.MathUtils.clamp(picked, -length / 2, length / 2) : 0;
+    const end = center.addScaledVector(axis, along).addScaledVector(direction, -radius - 0.03 * scale);
+    return { start: end.clone().sub(arrow), end, outward: direction.clone().negate() };
+  }
+  // Without a length the face is described at its mouth, and its axis leads out of the part.
+  const outward = length && picked < 0 ? axis.clone().negate() : axis;
+  const mouth = center.addScaledVector(outward, (length ?? 0) / 2 + 0.08 * scale);
+  const end = mouth.addScaledVector(direction, Math.max(radius, ARROW_LENGTH * scale));
+  return { start: end.clone().sub(arrow), end, outward };
 }
 
 function markerDirectionInModelSpace(marker: ViewerLoadMarker) {
@@ -38,13 +69,14 @@ export function LoadGlyph({ marker, face, active, labelPosition, scale = 1 }: { 
   const markerColor = marker.type === "gravity" ? presentation.color : active ? "#4da3ff" : presentation.color;
   const labelTone = marker.type === "gravity" ? presentation.tone : active ? "active-load" : presentation.tone;
 
-  const normal = new THREE.Vector3(...face.normal).normalize();
+  const bearing = bearingLoadArrow(marker, face, scale);
+  const normal = bearing?.outward ?? new THREE.Vector3(...face.normal).normalize();
   const center = new THREE.Vector3(...loadMarkerAnchor(marker, face));
   const tangent = new THREE.Vector3().crossVectors(normal, new THREE.Vector3(0, 1, 0));
   if (tangent.lengthSq() < 0.001) tangent.set(1, 0, 0);
   tangent.normalize();
   const arrowDirection = isNormalDirection ? normal : markerDirection;
-  const { start, end } = arrowPointsOutsideSurface(loadGlyphSurfacePoint(marker, face, scale), normal, arrowDirection, 0.54 * scale, 0.12 * scale);
+  const { start, end } = bearing ?? arrowPointsOutsideSurface(loadGlyphSurfacePoint(marker, face, scale), normal, arrowDirection, ARROW_LENGTH * scale, 0.12 * scale);
   const payloadOffset = payloadMassLabelOffset(marker.labelIndex);
   const massLabelPosition = labelPosition ? new THREE.Vector3(...labelPosition) : center
     .clone()
@@ -90,7 +122,7 @@ export function loadGlyphLabelPosition(
     loadGlyphSurfacePoint(marker, face, scale),
     normal,
     marker.directionLabel === "Normal" ? normal : direction,
-    0.54 * scale,
+    ARROW_LENGTH * scale,
     0.12 * scale
   ).start;
   const side = new THREE.Vector3().crossVectors(direction, normal);

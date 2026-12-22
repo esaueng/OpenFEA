@@ -289,6 +289,7 @@ export function loadTable(project: Project, study: Study, displayModel: DisplayM
 /** The panel's names, with how the load is modelled where that is not obvious. */
 const LOAD_TYPE_DETAILS: Partial<Record<Load["type"], string>> = {
   force: "total over the face",
+  bearing_load: "assumed cosine pressure on one side of a hole or pin",
   remote_force: "distributed over the face",
   bolt_preload: "equivalent load, bonded and linear"
 };
@@ -333,6 +334,7 @@ function loadDirection(load: Load, faces: readonly DisplayFace[], displayModel: 
     ? `Global ${direction[axis]! < 0 ? "-" : "+"}${AXES[axis]}`
     : `(${direction.map((component) => component.toFixed(3)).join(", ")})`;
   if (load.type === "bolt_preload") return `Clamping along ${global}`;
+  if (LOAD_DEFINITIONS[load.type].acrossCylinder) return global;
   if (face && alignment(stored, face.normal) > ALIGNED) return `${global}, out of the face`;
   return face && alignment(stored, face.normal) < -ALIGNED ? `${global}, into the face` : global;
 }

@@ -248,6 +248,45 @@ describe("STEP face registry (box-with-bore fixture)", () => {
   });
 });
 
+describe("a part of a cylinder", () => {
+  /** A strip of the surface at `radius(angle)` about an axis along Y through (3, 0, 4), 10 long. */
+  function strip(from: number, to: number, inward: boolean, radius: (angle: number) => number = () => 5): OcctMesh {
+    const steps = 16;
+    const positions: number[] = [];
+    const indices: number[] = [];
+    for (let step = 0; step <= steps; step += 1) {
+      const angle = (from + (to - from) * step / steps) * Math.PI / 180;
+      for (const y of [0, 10]) positions.push(3 + radius(angle) * Math.cos(angle), y, 4 + radius(angle) * Math.sin(angle));
+      if (step === steps) break;
+      const [a, b, c, d] = [2 * step, 2 * step + 1, 2 * step + 2, 2 * step + 3];
+      indices.push(...(inward ? [a, c, b, b, c, d] : [a, b, c, b, d, c]));
+    }
+    return { name: "strip", attributes: { position: { array: positions } }, index: { array: indices }, brep_faces: [{ first: 0, last: 2 * steps - 1, color: null }] } as unknown as OcctMesh;
+  }
+  const only = (mesh: OcctMesh) => { const { faces, displayFaces } = buildStepFaceRegistry([mesh]); return { record: faces[0]!, display: displayFaces[0]! }; };
+
+  it("keeps the axis, radius and side of half a hole and of a rounded edge", () => {
+    for (const [from, to, inward] of [[0, 180, true], [90, 180, false]] as const) {
+      const { record, display } = only(strip(from, to, inward));
+      expect(record.surfaceType).toBe("curved");
+      expect(record.cylinder).toBeUndefined();
+      expect(record.partialCylinder!.axis.map(Math.abs)).toEqual([0, 1, 0]);
+      expect(record.partialCylinder!.radius).toBeCloseTo(5, 5);
+      expect(record.partialCylinder!.length).toBeCloseTo(10, 5);
+      expect(record.partialCylinder!.interior).toBe(inward);
+      expect(display.interiorSurface).toBe(inward);
+      expect(display.surfaceAxis).toEqual(record.partialCylinder!.axis);
+      expect(display.label).toMatch(/^Curved surface/);
+    }
+  });
+
+  it("does not take an ellipse or a wave for one", () => {
+    expect(only(strip(0, 180, true, (angle) => 5 / Math.hypot(Math.cos(angle), 1.3 * Math.sin(angle)))).record).toMatchObject({ surfaceType: "curved" });
+    expect(only(strip(0, 180, true, (angle) => 5 / Math.hypot(Math.cos(angle), 1.3 * Math.sin(angle)))).record.partialCylinder).toBeUndefined();
+    expect(only(strip(0, 180, true, (angle) => 5 + 0.5 * Math.sin(6 * angle))).record.partialCylinder).toBeUndefined();
+  });
+});
+
 describe("stepRegistryDimensions (2026-09 review D27)", () => {
   it("measures the bounding size from the registry meshes without the viewer", async () => {
     const { stepRegistryDimensions } = await import("./stepFaces");

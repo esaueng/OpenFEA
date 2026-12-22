@@ -47,7 +47,7 @@ export function addLoadToStudy(study: Study, input: AddLoadInput): StudyEdit | n
     : (({ selection, namedSelections }) => ({ selectionRef: selection.id, namedSelections }))(selectionPatchForFace(study, face));
   const applicationPoint = payloadObject?.center ?? input.selectedLoadPoint ?? (pickedSelection ? null : face?.center ?? null);
   const extraRefs = additionalSelectionRefs(placement.selectionRef, pickedExtraRefs);
-  const direction = directionForLoadType(type, input.direction);
+  const direction = directionForLoadType(type, input.direction, directionFace, displayModel);
   const load = createLoad(type, {
     id: `load-${crypto.randomUUID()}`,
     selectionRef: placement.selectionRef,

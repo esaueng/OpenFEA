@@ -278,6 +278,7 @@ export function CadViewer(props: CadViewerProps) {
                 additionalSelectedFaceIds={props.additionalSelectedFaceIds}
                 assignedFaceTints={props.assignedFaceTints}
                 payloadObjectSelectionMode={props.payloadObjectSelectionMode}
+                holeWallPicking={props.holeWallPicking}
                 selectedPayloadObject={props.selectedPayloadObject}
                 highlightedBodyId={props.highlightedBodyId}
                 onSelectFace={props.onSelectFace}

@@ -68,6 +68,8 @@ export interface BoundaryDefinition {
   controls: readonly BoundaryControl[];
   /** The load acts along the face's own normal, so its direction is only into or out of the face. */
   alongFaceNormal?: boolean;
+  /** The load presses on one side of a round hole or pin, so its faces are one cylinder and its direction crosses the axis. */
+  acrossCylinder?: boolean;
   /**
    * How several faces share one entry: `shared` splits a total between them by
    * area, `each` applies the full value on every face. False means one face.

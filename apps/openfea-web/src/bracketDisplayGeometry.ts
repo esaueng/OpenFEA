@@ -82,13 +82,16 @@ const FACE_AREAS: Record<string, number> = {
   "face-rib-side": ribSlope * gusset.thickness
 };
 
+/** A hole without a length: its centre and normal are those of its mouth, where labels and markers can be seen. */
+const bore = (surfaceAxis: [number, number, number], surfaceRadius: number) => ({ surfaceType: "cylindrical" as const, surfaceAxis, surfaceRadius, interiorSurface: true });
+
 /** Selectable faces, each with its centre on the surface and its outward normal. */
 export const BRACKET_DISPLAY_FACES: DisplayFace[] = ([
   { id: "face-base-left", label: "Base mounting face", color: "#4da3ff", center: bracketDisplayPoint([base.length / 2, midY, 0]), normal: [0, -1, 0], stressValue: 36 },
   { id: "face-load-top", label: "Top load face", color: "#f59e0b", center: bracketDisplayPoint([midX, midY, upright.height]), normal: [0, 1, 0], stressValue: 142 },
   { id: "face-web-front", label: "Brace face", color: "#22c55e", center: bracketDisplayPoint([upright.width + gusset.length / 3, midY - gusset.thickness / 2, base.height + gusset.height / 3]), normal: [0, 0, 1], stressValue: 96 },
   { id: "face-base-bottom", label: "Base top face", color: "#8b949e", center: bracketDisplayPoint([84, midY, base.height]), normal: [0, 1, 0], stressValue: 54 },
-  { id: "face-upright-hole", label: "Upright through hole", color: "#4da3ff", center: [BRACKET_DISPLAY.uprightHoles[0]!.x, BRACKET_DISPLAY.uprightHoles[0]!.y, BRACKET_DISPLAY.halfWidth], normal: [0, 0, 1], surfaceType: "cylindrical", stressValue: 76 },
+  { id: "face-upright-hole", label: "Upright through hole", color: "#4da3ff", center: [BRACKET_DISPLAY.uprightHoles[0]!.x, BRACKET_DISPLAY.uprightHoles[0]!.y, BRACKET_DISPLAY.halfWidth], normal: [0, 0, 1], ...bore([0, 0, 1], BRACKET_DISPLAY.uprightHoles[0]!.radius), stressValue: 76 },
   { id: "face-upright-front", label: "Upright front face", color: BODY_COLOR, center: bracketDisplayPoint([midX, 0, 34]), normal: [0, 0, 1], stressValue: 78 },
   { id: "face-upright-left", label: "Upright outer side", color: BODY_COLOR, center: bracketDisplayPoint([0, midY, (base.height + upright.height) / 2]), normal: [-1, 0, 0], stressValue: 68 },
   { id: "face-upright-right", label: "Upright inner side", color: BODY_COLOR, center: bracketDisplayPoint([upright.width, midY, (base.height + gusset.height + upright.height) / 2]), normal: [1, 0, 0], stressValue: 86 },
@@ -99,8 +102,8 @@ export const BRACKET_DISPLAY_FACES: DisplayFace[] = ([
   { id: "face-upright-back", label: "Upright back face", color: BODY_COLOR, center: bracketDisplayPoint([midX, base.width, 34]), normal: [0, 0, -1], stressValue: 0 },
   { id: "face-base-back", label: "Base back face", color: BODY_COLOR, center: bracketDisplayPoint([(upright.width + base.length) / 2, base.width, base.height / 2]), normal: [0, 0, -1], stressValue: 0 },
   { id: "face-base-heel", label: "Base heel face", color: BODY_COLOR, center: bracketDisplayPoint([0, midY, base.height / 2]), normal: [-1, 0, 0], stressValue: 0 },
-  ...BRACKET_DISPLAY.baseHoles.map(({ x, z }, index) => ({
-    id: `face-base-hole-${index + 1}`, label: `Base hole ${index + 1}`, color: "#4da3ff", center: [x, BRACKET_DISPLAY.baseTopY, z] as [number, number, number], normal: [0, 1, 0] as [number, number, number], surfaceType: "cylindrical" as const, stressValue: 0
+  ...BRACKET_DISPLAY.baseHoles.map(({ x, z, radius }, index) => ({
+    id: `face-base-hole-${index + 1}`, label: `Base hole ${index + 1}`, color: "#4da3ff", center: [x, BRACKET_DISPLAY.baseTopY, z] as [number, number, number], normal: [0, 1, 0] as [number, number, number], ...bore([0, 1, 0], radius), stressValue: 0
   }))
 ] satisfies DisplayFace[]).map((face) => ({ ...face, area: FACE_AREAS[face.id] }));
 
