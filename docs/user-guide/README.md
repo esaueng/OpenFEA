@@ -61,11 +61,16 @@ by name.
 | Ctrl/⌘ S | Save the project to a file |
 | Ctrl/⌘ Z, Shift Ctrl/⌘ Z | Undo, redo |
 | H | Fit the part in the view |
-| N, B | Next section, section before |
+| N | Next section |
+| 1, 2 | Results: show stress, displacement |
+| , and . | Results: load case before and after |
+| B | Results: bent shape on or off |
+| E | Results: mesh on or off |
+| R | Results: end the colour scale at the limit or at this result |
 | Esc | Clear the picked faces |
 
-H, N and B can be turned off under **Keyboard shortcuts** in the
-Project menu.
+The keys without Ctrl can be turned off under **Keyboard shortcuts** in the
+Project menu. They do nothing while you type in a field.
 
 **Typed units.** Every number field takes a number in the unit beside it, or a
 number with another unit, such as `5 kN`, `2 in`, `150 psi`, `70 GPa`, `5 ms` or
@@ -336,21 +341,42 @@ Each analysis opens on its answer.
 If a nonlinear run cannot carry the full load, the result is the last state that
 was in balance. The panel says how much of the load that is.
 
-- **Colour range.** With a range you type, values below it are grey and values
-  above it magenta, and the legend lists both.
-- **Deformed shape** multiplies the computed movement by the factor in the
-  legend. **Automatic** makes it visible, **True scale** draws it as far as it
-  really moves, **Factor** takes your own number.
-- **Element edges** draws the solved mesh over the result, so you can see how
-  many elements carry a peak.
+The bar over the part says what you see and changes it:
+
+- **The first menu** chooses what the colours show, for example **Stress, von
+  Mises**, **Displacement** or **Safety factor**. It lists what this result has.
+- **Load cases.** With several cases, each has a tab, and so has each
+  combination and the **Envelope**: the highest stress at each node over all of
+  them, and the case it came from. A tab shows the lowest safety factor of its
+  case where there is room, and the lowest of all is marked **worst**.
+- **Bent** draws the part as it moves, enlarged by the factor beside it. Click
+  the factor to change it. **Automatic** makes the movement visible, **True
+  scale** draws it as far as it really moves, **Factor** takes your own number.
+  A mode shape has an amplitude instead, which changes only the picture.
+- **Mesh** draws the solved mesh over the result, so you can see how many
+  elements carry a peak.
+- **Hide** shows the part without its result.
+
+In a narrow window the last three move into **View**, and the load cases into a
+menu.
+
+At the view you also find:
+
+- **Colour scale.** **This result** ends the scale at the lowest and highest
+  value shown. For von Mises stress you can end it at the strength the safety
+  factor divides by instead, such as **Yield strength 276 MPa**. Parts over the
+  limit are then magenta, and two results can be compared by colour. The scale
+  still shows averaged values, so judge the part by the safety factor. The
+  strength is not offered where bodies have different ones, or where the
+  material changed after the run. Click a number at either end to type your own:
+  values below it are grey, values above it magenta, and the scale lists both.
+  The **⋯** menu switches between continuous colours and 8 bands.
 - **Section** cuts the part open and shows the result inside the material on the
   same colours. Its stress is averaged at the nodes, like the surface colours,
   so it stays below the peak in the headline. A hatched cut has no result to
   show: while an animation plays, for older results, and for very large runs
   that keep only their peak frame.
 - **Probes.** Click the part to read a value.
-- **Several load cases** add a list of cases, combinations and an **Envelope**:
-  the highest stress at each node over all of them, and the case it came from.
 
 ### How far to trust them
 

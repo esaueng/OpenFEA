@@ -130,8 +130,9 @@ async function run() {
   const fixture = await waitFor("fixture imports", () => evaluate(cdp, `(async () => {
     const { loadSampleProject } = await import('/src/lib/api.ts');
     const { project, displayModel } = await loadSampleProject('cantilever', 'dynamic_structural');
+    const peak = { Down: { stress: 10, displacement: 0.1 }, Side: { stress: 20, displacement: 0.4 } };
     const summary = { maxStress: 10, maxStressUnits: 'MPa', maxDisplacement: 0.1, maxDisplacementUnits: 'mm', safetyFactor: 2, reactionForce: 100, reactionForceUnits: 'N', transient: { analysisType: 'dynamic_structural', frameCount: 2, startTime: 0, endTime: 1, timeStep: 1, outputInterval: 1, peakDisplacement: 0.1, peakDisplacementTimeSeconds: 1 } };
-    const variant = id => ({ id, name: id, kind: 'case', caseId: id, summary, fields: [0, 1].flatMap(frameIndex => ['stress', 'displacement'].map(type => ({ id: id + '-' + type + '-' + frameIndex, runId: 'run-local-history-proof', variantId: id, type, location: 'face', values: displayModel.faces.map(() => type === 'stress' ? 10 : 0.1), min: type === 'stress' ? 10 : 0.1, max: type === 'stress' ? 10 : 0.1, units: type === 'stress' ? 'MPa' : 'mm', frameIndex, timeSeconds: frameIndex }))) });
+    const variant = id => ({ id, name: id, kind: 'case', caseId: id, summary, fields: [0, 1].flatMap(frameIndex => ['stress', 'displacement'].map(type => ({ id: id + '-' + type + '-' + frameIndex, runId: 'run-local-history-proof', variantId: id, type, location: 'face', values: displayModel.faces.map((_, index) => index ? peak[id][type] : 0), min: 0, max: peak[id][type], units: type === 'stress' ? 'MPa' : 'mm', frameIndex, timeSeconds: frameIndex }))) });
     const active = variant('Down');
     const other = variant('Side');
     const previous = structuredClone(project);
@@ -139,7 +140,7 @@ async function run() {
     project.studies[0].loads[0].parameters.value = 500;
     return { project, previous, displayModel, active, other, results: { completedRunId: 'run-local-history-proof', summary, fields: active.fields, variants: [active], variantRefs: [active, other].map(({id,name,kind,caseId}) => ({id,name,kind,caseId,persistedSeparately:true})), activeVariantId: active.id } };
   })()`));
-  async function restore(projectFile, ui, readySelector = ".result-variant-selector select") {
+  async function restore(projectFile, ui, readySelector = ".result-bar-cases") {
     const token = `${Date.now()}-${Math.random()}`;
     await callInPage(cdp, (projectFile, ui, token) => {
       sessionStorage.setItem('openfea-test-fixture', JSON.stringify({ projectFile, ui, token }));
@@ -170,7 +171,7 @@ async function run() {
     await evaluate(cdp, `document.querySelector('[aria-label="${direction} last change"]').click()`);
     // Undo/redo keep the previous results on screen but mark them outdated (they can't be
     // reported, exported or saved) instead of discarding them.
-    await waitFor("outdated results", () => evaluate(cdp, 'Boolean(document.querySelector(".result-variant-selector select")) && document.body.innerText.includes("Results outdated")'));
+    await waitFor("outdated results", () => evaluate(cdp, 'Boolean(document.querySelector(".result-bar-cases")) && document.querySelector(".result-bar-outdated")?.textContent === "Outdated" && document.body.innerText.includes("Results outdated")'));
     const saved = await save();
     if (saved.results || saved.project.studies[0].loads[0].parameters.value !== 250) throw new Error(`${direction} saved stale results or did not restore the load`);
     console.log(`${direction}: load restored; results marked outdated in the UI and absent from the saved file.`);
@@ -184,10 +185,24 @@ async function run() {
   if (saved.results.variants.length !== 2 || saved.results.variantRefs.some(ref => ref.persistedSeparately)) throw new Error('Save omitted a case or retained storage dependencies');
   await evaluate(cdp, `(async () => { const store = await import('/src/lib/localResultsStore.ts'); await store.deleteLocalRunVariantResults('run-local-history-proof'); })()`);
   await restore(saved, { ...ui, undoStack: [], redoStack: [] });
-  for (const id of ['Side', 'Down', 'Side']) {
-    await evaluate(cdp, `(() => { const select = document.querySelector('.result-variant-selector select'); select.value = '${id}'; select.dispatchEvent(new Event('change', { bubbles: true })); })()`);
-    await waitFor(`case ${id}`, () => evaluate(cdp, `document.querySelector('.result-variant-selector select')?.value === '${id}'`));
+  const clickText = (selector, text) => callInPage(cdp, (selector, text) => {
+    const button = [...document.querySelectorAll(selector)].find(candidate => candidate.textContent.startsWith(text));
+    if (!button || button.disabled) return false;
+    button.click();
+    return true;
+  }, selector, text);
+  const scaleEndsAt = (title, highest) => waitFor(`the scale of ${title} to end at ${highest}`, () => callInPage(cdp, (title, highest) =>
+    document.querySelector('.legend-title')?.textContent === title && document.querySelector('.legend-end.highest')?.textContent === highest, title, highest));
+  for (const [id, stress, displacement] of [['Side', '20', '0.4'], ['Down', '10', '0.1'], ['Side', '20', '0.4']]) {
+    await waitFor(`the tab of ${id}`, () => clickText('.result-bar-cases button', id));
+    await waitFor(`case ${id}`, () => evaluate(cdp, `document.querySelector('.result-bar-cases [aria-pressed="true"]')?.textContent.startsWith('${id}')`));
+    for (const [quantity, title, highest] of [['Displacement', 'Displacement', displacement], ['Stress, von Mises', 'Von Mises stress', stress]]) {
+      await waitFor('the menu of quantities', () => clickText('.result-bar > .result-bar-menu', ''));
+      await waitFor(`the entry ${quantity}`, () => clickText('.popup-menu button', quantity));
+      await scaleEndsAt(title, highest);
+    }
   }
+  console.log('Result bar: the color scale follows the load case and the quantity.');
   const resaved = await save();
   if (resaved.results.variants.length !== 2 || resaved.results.activeVariantId !== 'Side') throw new Error('Reopened cases were lost when switching');
   if (errors.length) throw new Error(errors.join('\n'));
