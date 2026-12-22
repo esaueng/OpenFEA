@@ -34,7 +34,7 @@ export const COLUMN_DISPLAY_SIZE: [number, number, number] = [
   (DRAWN_LENGTH * BLOCK_SAMPLE_DIMENSIONS.column.z) / BLOCK_SAMPLE_DIMENSIONS.column.y
 ];
 
-export const BLOCK_SAMPLE_FACES: Record<BlockSampleId, DisplayModel["faces"]> = {
+const FACES: Record<BlockSampleId, DisplayModel["faces"]> = {
   plate: [
     { id: "face-base-left", label: "Fixed end face", color: "#4da3ff", center: [-1.9, 0.14, 0], normal: [-1, 0, 0], stressValue: 82 },
     { id: "face-load-top", label: "End payload mass", color: "#f59e0b", center: BEAM_PAYLOAD.center, normal: [0, 1, 0], stressValue: 118 },
@@ -54,6 +54,22 @@ export const BLOCK_SAMPLE_FACES: Record<BlockSampleId, DisplayModel["faces"]> = 
     { id: "face-base-bottom", label: "Narrow side face", color: "#8b949e", center: [0, DRAWN_LENGTH / 2, COLUMN_DISPLAY_SIZE[2] / 2], normal: [0, 0, 1], stressValue: 0 }
   ]
 };
+
+export const BLOCK_SAMPLE_FACES: Record<BlockSampleId, DisplayModel["faces"]> = {
+  plate: withAreas("plate"),
+  cantilever: withAreas("cantilever"),
+  column: withAreas("column")
+};
+
+/** Every face with its area in mm²; the payload covers only part of the beam's top. */
+function withAreas(sample: BlockSampleId): DisplayModel["faces"] {
+  const { x, y, z } = BLOCK_SAMPLE_DIMENSIONS[sample];
+  return FACES[sample].map((face) => {
+    const [across, up] = [x, y, z].filter((_side, axis) => face.normal[axis] === 0) as [number, number];
+    const [from, to] = beamPayloadContact();
+    return { ...face, area: sample === "plate" && face.id === "face-load-top" ? (to - from) * z : across * up };
+  });
+}
 
 /** What the solver meshes: a grid over the block, with the held and the loaded face named. */
 export function blockSampleGeometry(sample: BlockSampleId): NonNullable<DisplayModel["coreCloudGeometry"]> {

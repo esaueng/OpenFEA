@@ -6,11 +6,9 @@ import "../../styles/result-quality.css";
 import { AlertTriangle, Eye, Grid3X3, ScanLine, Wrench, X } from "lucide-react";
 
 import { convergenceDisplacements } from "@openfea/schema";
-import type { MeshConvergenceRecord, MeshConvergenceRung, MeshQuality } from "@openfea/schema";
+import type { MeshConvergenceRecord, MeshConvergenceRung } from "@openfea/schema";
 
 import { PREVIEW_ONLY_GEOMETRY_NOTICE, isPreviewOnlyGeometry } from "../../geometryFormats";
-
-import { meshTargetSizeMmForPreset } from "../../lib/api";
 
 import { convergenceRecordForStudy, solverFrameExtentsMm, type SolverFrameExtents } from "../../meshConvergence";
 import { EXTRAPOLATION_NOTE, analyzeConvergence, convergenceHeadline, describeConvergence, formatConvergenceValue, formatPercent, type ConvergenceAnalysis } from "../../meshConvergenceAnalysis";
@@ -19,21 +17,19 @@ import { stepGeometryMetadataForProject } from "../../stepGeometryState";
 import { formatDisplayNumber, formatLength, lengthForUnits, stressForUnits, type UnitSystem } from "../../unitDisplay";
 
 import type { RightPanelProps } from "./RightPanelProps";
-import { ContactBehavior } from "./ContactBehavior";
 import { MeshQualityCard } from "./MeshQualityCard";
 import { MeshLocalSizingSection } from "./MeshLocalSizingSection";
-import { useStepMeshPlan } from "./useStepMeshPlan";
-import { Panel, meshPresetDescription, structuralLoadCasesForPanel } from "./PanelChrome";
-import { MESH_PRESETS } from "./RightPanelProps";
-import { Callout, Collapsible, HelpLabel, Info, capitalize } from "./PanelChrome";
-export function MeshPanel({ project, displayModel, study, selectedFace, viewMode, onViewModeChange, onGenerateMesh, onMeshLocalSizingChange, onCancelMesh, meshPhaseProgress, showWorstMeshElements = false, onShowWorstMeshElementsChange, meshError, onRepairModel, isRepairingModel = false, onRunMeshConvergence, onCancelMeshConvergence, convergenceBusy = false, convergenceProgress = "" }: RightPanelProps) {
+import { MeshSizeSection, useMeshSizeForm } from "./MeshSizeSection";
+import { QuantityField } from "./QuantityField";
+import { Panel, structuralLoadCasesForPanel } from "./PanelChrome";
+import { Callout, Collapsible, Info, capitalize } from "./PanelChrome";
+export function MeshPanel({ project, displayModel, study, selectedFace, viewMode, onViewModeChange, onGenerateMesh, onMeshSizingChange, onMeshLocalSizingChange, onCancelMesh, meshPhaseProgress, showWorstMeshElements = false, onShowWorstMeshElementsChange, meshError, onRepairModel, isRepairingModel = false, onRunMeshConvergence, onCancelMeshConvergence, convergenceBusy = false, convergenceProgress = "" }: RightPanelProps) {
   const unitSystem = project.unitSystem;
-  const [preset, setPreset] = useState<MeshQuality>(study.meshSettings.preset);
-  const meshPlan = useStepMeshPlan(study, displayModel, preset);
-  const stepPart = displayModel.nativeCad?.format === "step";
-  const targetSizeMm = stepPart ? meshPlan?.plan.sizing.size : meshTargetSizeMmForPreset(preset);
+  const { preset } = study.meshSettings;
+  const sizeForm = useMeshSizeForm(study, displayModel, unitSystem);
   const meshing = Boolean(meshPhaseProgress);
   const meshSummary = study.meshSettings.summary;
+  const askedSizeMm = typeof meshSummary?.density?.requestedMeshSizeMm === "number" ? meshSummary.density.requestedMeshSizeMm : sizeForm.plan?.sizeMm;
   const hasVerifiedMeshSummary = meshSummary?.source === "core_solver" || meshSummary?.source === "wasm_gmsh";
   const stepGeometry = stepGeometryMetadataForProject(project);
   const stepGeometryResolvedByMesh = Boolean(study.meshSettings.summary?.artifacts?.actualCoreModel);
@@ -43,10 +39,8 @@ export function MeshPanel({ project, displayModel, study, selectedFace, viewMode
   const [chosenCaseId, setChosenCaseId] = useState(convergenceCases[0]?.id ?? "");
   const convergenceCaseId = convergenceCases.some((loadCase) => loadCase.id === chosenCaseId) ? chosenCaseId : convergenceCases[0]?.id ?? "";
   const [probeEnabled, setProbeEnabled] = useState(false);
-  const [probeCoordinates, setProbeCoordinates] = useState<[string, string, string]>(["", "", ""]);
-  const probeUnits = lengthForUnits(1, "mm", unitSystem).units;
-  const probePointMm = probeCoordinates.map((value) => lengthForUnits(Number(value), probeUnits, "SI").value) as [number, number, number];
-  const validProbe = probeCoordinates.every((value) => value.trim() !== "") && probePointMm.every(Number.isFinite);
+  const [probePointMm, setProbePointMm] = useState<[number, number, number]>([Number.NaN, Number.NaN, Number.NaN]);
+  const validProbe = probePointMm.every(Number.isFinite);
   const extents = useMemo(() => probeEnabled ? solverFrameExtentsMm(study, displayModel) : null, [probeEnabled, study, displayModel]);
   const latestConvergence = convergenceRecordForStudy(project.convergenceRecords, study, convergenceCaseId);
 
@@ -57,20 +51,13 @@ export function MeshPanel({ project, displayModel, study, selectedFace, viewMode
 
   return (
     <Panel title="Mesh" question="How finely should it be divided?" step="mesh" helper="The mesh breaks the model into small pieces so OpenFEA can calculate results." study={study}>
-      <div className="field">
-        <HelpLabel helpId="meshQuality">Quality preset</HelpLabel>
-        <div className="segmented mesh-quality" role="group" aria-label="Mesh quality">
-          {MESH_PRESETS.map((option) => (
-            <button key={option} className={preset === option ? "active" : ""} type="button" aria-pressed={preset === option} disabled={meshing || convergenceBusy} onClick={() => setPreset(option)}>{capitalize(option)}</button>
-          ))}
-        </div>
-      </div>
+      <MeshSizeSection study={study} unitSystem={unitSystem} form={sizeForm} meshed={hasVerifiedMeshSummary} disabled={meshing || convergenceBusy} onChange={onMeshSizingChange} />
       <MeshLocalSizingSection
         study={study}
         displayModel={displayModel}
         selectedFace={selectedFace}
         unitSystem={unitSystem}
-        meshPlan={meshPlan}
+        meshPlan={sizeForm.stepPlan}
         disabled={meshing || convergenceBusy}
         onChange={onMeshLocalSizingChange}
       />
@@ -78,7 +65,7 @@ export function MeshPanel({ project, displayModel, study, selectedFace, viewMode
       <button
         className="primary wide"
         type="button"
-        disabled={convergenceBusy || previewOnlyGeometry || (meshing && !onCancelMesh)}
+        disabled={convergenceBusy || previewOnlyGeometry || sizeForm.blocked || (meshing && !onCancelMesh)}
         aria-label={meshing ? "Stop mesh generation" : "Generate mesh"}
         title={previewOnlyGeometry ? PREVIEW_ONLY_GEOMETRY_NOTICE : undefined}
         onClick={() => meshing ? onCancelMesh?.() : onGenerateMesh(preset)}
@@ -126,7 +113,6 @@ export function MeshPanel({ project, displayModel, study, selectedFace, viewMode
           <p className="panel-copy mesh-progress-message" aria-live="polite">{meshPhaseProgress.message}</p>
         </>
       )}
-      <Callout>{capitalize(preset)} creates {meshPresetDescription(preset)}{targetSizeMm === undefined ? "" : ` (target element size ${formatLength(targetSizeMm, "mm", unitSystem)})`}.{meshPlan && !meshPlan.plan.localSizing ? ` For this part that is about ${meshPlan.plan.sizing.estimate.elements.toLocaleString()} elements before meshing (estimate).` : ""}</Callout>
       {meshSummary && (
         <div className="summary-box">
           {hasVerifiedMeshSummary ? (
@@ -143,9 +129,7 @@ export function MeshPanel({ project, displayModel, study, selectedFace, viewMode
             </>
           )}
           {/* "Analysis samples" meant nothing to a user; the element size does (2026-09 review F5). */}
-          {(typeof meshSummary.density?.requestedMeshSizeMm === "number" || targetSizeMm !== undefined) && (
-            <Info label="Target element size" value={formatLength(typeof meshSummary.density?.requestedMeshSizeMm === "number" ? meshSummary.density.requestedMeshSizeMm : targetSizeMm!, "mm", unitSystem)} />
-          )}
+          {askedSizeMm !== undefined && <Info label="Target element size" value={formatLength(askedSizeMm, "mm", unitSystem)} />}
           {typeof meshSummary.density?.actualMeshSizeMm === "number" && meshSummary.density.actualMeshSizeMm !== meshSummary.density.requestedMeshSizeMm && (
             <Info label="Meshed at" value={formatLength(meshSummary.density.actualMeshSizeMm, "mm", unitSystem)} />
           )}
@@ -155,7 +139,7 @@ export function MeshPanel({ project, displayModel, study, selectedFace, viewMode
       {meshSummary && stepGeometryResolvedByMesh && (
         <button
           type="button"
-          className={viewMode === "mesh" ? "primary wide" : "secondary wide"}
+          className={`${viewMode === "mesh" ? "primary" : "secondary"} wide mesh-view-toggle`}
           aria-pressed={viewMode === "mesh"}
           onClick={() => onViewModeChange(viewMode === "mesh" ? "model" : "mesh")}
         >
@@ -178,7 +162,7 @@ export function MeshPanel({ project, displayModel, study, selectedFace, viewMode
           {meshSummary.warnings.map((warning) => <li key={warning}><AlertTriangle size={14} aria-hidden="true" />{warning}</li>)}
         </ul>
       )}
-      <p className="panel-copy">Meshing runs locally in your browser at the selected quality. Preset-only summaries do not predict solver mesh counts; actual node and element counts appear with the results.</p>
+      {meshSummary && !hasVerifiedMeshSummary && <p className="panel-copy mesh-not-made">This study has no mesh yet. Its nodes and elements are counted once it is generated.</p>}
       {staticStudy ? (
         <Collapsible title="Mesh convergence" subtitle="Are the results mesh independent?" defaultOpen={convergenceBusy || Boolean(latestConvergence)}>
         <section className="convergence-card" aria-label="Static mesh convergence">
@@ -195,23 +179,18 @@ export function MeshPanel({ project, displayModel, study, selectedFace, viewMode
           </label>
           {probeEnabled && (
             <div className="field">
-              <span>Point on the surface ({probeUnits}, global axes)</span>
-              <div className="convergence-probe-grid">
+              <span>Point on the surface (global axes)</span>
+              <div className="probe-fields">
                 {(["X", "Y", "Z"] as const).map((axis, index) => (
-                  <label key={axis}>
-                    <span>{axis}</span>
-                    <input
-                      type="number"
-                      step="any"
-                      value={probeCoordinates[index]}
-                      disabled={convergenceBusy}
-                      onChange={(event) => {
-                        const next = [...probeCoordinates] as [string, string, string];
-                        next[index] = event.currentTarget.value;
-                        setProbeCoordinates(next);
-                      }}
-                    />
-                  </label>
+                  <QuantityField
+                    key={axis}
+                    label={axis}
+                    kind="length"
+                    value={probePointMm[index]!}
+                    unitSystem={unitSystem}
+                    disabled={convergenceBusy}
+                    onChange={(value) => setProbePointMm((point) => point.map((current, position) => position === index ? value : current) as [number, number, number])}
+                  />
                 ))}
               </div>
               <small>{extents ? probeRangeText(extents, unitSystem) : "Generate a mesh to see the range of coordinates."}</small>

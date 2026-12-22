@@ -1,6 +1,6 @@
 import type { DisplayFace, DisplayModel, Load, LoadCase, Study, SupportedLoadType } from "@openfea/schema";
 import { createLoad, LOAD_DEFINITIONS, STUDY_TYPES } from "@openfea/study-core";
-import { directionVectorForLabel, type LoadDirectionLabel, type PayloadLoadMetadata, type PayloadObjectSelection } from "../loadPreview";
+import { directionForLoadType, directionVectorForLabel, type LoadDirectionLabel, type PayloadLoadMetadata, type PayloadObjectSelection } from "../loadPreview";
 import { namedSelectionAssignmentTarget } from "../namedSelections";
 import { nextLoadLabel } from "../supportLabels";
 import { additionalSelectionRefs, patchedStudy, selectionPatchForFace, type StudyEdit } from "./studyEdit";
@@ -47,6 +47,7 @@ export function addLoadToStudy(study: Study, input: AddLoadInput): StudyEdit | n
     : (({ selection, namedSelections }) => ({ selectionRef: selection.id, namedSelections }))(selectionPatchForFace(study, face));
   const applicationPoint = payloadObject?.center ?? input.selectedLoadPoint ?? (pickedSelection ? null : face?.center ?? null);
   const extraRefs = additionalSelectionRefs(placement.selectionRef, pickedExtraRefs);
+  const direction = directionForLoadType(type, input.direction);
   const load = createLoad(type, {
     id: `load-${crypto.randomUUID()}`,
     selectionRef: placement.selectionRef,
@@ -54,7 +55,7 @@ export function addLoadToStudy(study: Study, input: AddLoadInput): StudyEdit | n
     label: nextLoadLabel(study.loads),
     parameters: {
       value: input.value,
-      ...(controls.includes("direction") ? { direction: directionVectorForLabel(input.direction, directionFace, displayModel), directionMode: input.direction } : {}),
+      ...(controls.includes("direction") ? { direction: directionVectorForLabel(direction, directionFace, displayModel), directionMode: direction } : {}),
       ...(applicationPoint ? { applicationPoint } : {}),
       ...(payloadObject ? { payloadObject } : {}),
       // Only these types have entries of their own beside the value and the direction.

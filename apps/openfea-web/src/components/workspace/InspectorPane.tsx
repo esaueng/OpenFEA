@@ -135,6 +135,7 @@ function panelHandlers({ documents, selection, viewer, runs, meshes, playback, e
     onConnectionsChange: documents.setConnections,
     onConnectionPairChange: selection.setConnectionPair,
     onConnectTouchingFaces: documents.connectTouchingFaces,
+    onMeshSizingChange: documents.setMeshSizing,
     onMeshLocalSizingChange: documents.setMeshLocalSizing,
     onUpdateSolverSettings: documents.updateSolverSettings,
     onChangeStudyType: documents.createStudyFromActive,

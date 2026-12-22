@@ -4,6 +4,7 @@ import type { MeshConvergenceRecord, Project, ResultField, ResultSummary, SolveR
 import { buildReportData, suggestedReportFilename } from "./reportData";
 import { coverContextLine } from "./reportModelSections";
 import type { CapturedFigureView, ResultViewCaptures } from "./captureResultViews";
+import { createLocalSampleProject } from "../localProjectFactory";
 import { bucklingSummary, harmonicSummary, nonlinearSummary } from "../newAnalysisFixtures";
 import { resolveResultColorScale } from "../resultColorScale";
 import { formatDeformationFactor, resolvedDeformation } from "../resultDeformation";
@@ -260,6 +261,21 @@ describe("buildReportData", () => {
       report({ study: { ...study, loads: [{ ...load, type, parameters: { ...load.parameters, ...parameters } }] } as Study }).loads.rows[0]!;
     expect(direction({ direction: [0.6, -0.8, 0] })[3]).toBe("(0.600, 0.000, -0.800)");
     expect(direction({ value: 5, units: "kg" }, "gravity").slice(1, 4)).toEqual(["Payload mass", "5 kg (49.03 N weight)", "Global -Z, into the face"]);
+  });
+
+  test("says which side of the face a pressure acts on, also where no single axis can", async () => {
+    const { project, displayModel } = await createLocalSampleProject("bracket", "static_stress", "2026-07-06T00:00:00.000Z");
+    const study = project.studies[0]!;
+    const direction = (faceId: string, parameters: Record<string, unknown>) => {
+      const selection = study.namedSelections.find(({ geometryRefs }) => geometryRefs[0]?.entityId === faceId)!;
+      const load = { ...study.loads[0]!, type: "pressure" as const, selectionRef: selection.id, parameters: { value: 1, units: "kPa", ...parameters } };
+      return report({ project, displayModel, study: { ...study, loads: [load] } as Study }).loads.rows[0]![3];
+    };
+    expect(direction("face-load-top", { direction: [0, -1, 0], directionMode: "Opposite normal" })).toBe("Global -Z, into the face");
+    expect(direction("face-upright-hole", { direction: [0, 0, 0], directionMode: "Normal" })).toBe("Out of the face, at right angles to it");
+    expect(direction("face-upright-hole", { direction: [0, 0, -1], directionMode: "Opposite normal" })).toBe("Into the face, at right angles to it");
+    // A direction fixed by an older study stays an axis.
+    expect(direction("face-upright-left", { direction: [0, -1, 0], directionMode: "-Z" })).toBe("Global -Z");
   });
 
   test("takes the legend from the color scale the figure was drawn with", () => {

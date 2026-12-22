@@ -82,7 +82,7 @@ export const CONSTRAINT_DEFINITIONS: Record<ConstraintType, BoundaryDefinition> 
     label: "Elastic",
     noun: "elastic support",
     help: "Rests the face on springs, like a rubber pad or soil.",
-    caution: "Winkler foundation: independent linear springs per unit area, normal and tangential to each face. They pull as well as push (no lift-off) and do not spread load through the foundation.",
+    caution: "Every point of the face sits on its own springs, one square to the face and one along it (a Winkler foundation). They pull as well as push, so the part cannot lift off.",
     physics: "structural",
     selection: "face",
     labelPrefix: "ES",

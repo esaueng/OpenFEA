@@ -4,7 +4,7 @@ import { solverSurfaceMeshFromModel, type OpenFEAModelJson, type SolverSurfaceMe
 import { solveCoreStatic } from "@openfea/solver-cpu";
 import { createStructuredCantileverModel } from "../../../packages/solver-cpu/tests/helpers";
 import { ResultSummarySchema, StudySchema, type DisplayModel, type RunVariantResult, type Study } from "@openfea/schema";
-import { autoSolverBackend, bracketMeshSizeMmForPreset, buildOpenFeaCoreModelForStudy, geometrySourceForStudy, displayComponentToSolverFrame, displayDirectionToSolverFrame, explicitSolverBackend, openFeaCoreEligibility, resolveSolverBackend, topologySpanIsUsable, type CoreMeshStatistics } from "./index";
+import { autoSolverBackend, bracketMeshSizeMmForPreset, buildOpenFeaCoreModelForStudy, geometrySourceForStudy, displayComponentToSolverFrame, displayPointToSolverFrame, displayDirectionToSolverFrame, explicitSolverBackend, openFeaCoreEligibility, resolveSolverBackend, topologySpanIsUsable, type CoreMeshStatistics } from "./index";
 import { solverWarnings, staticEnvelopeVariant, trySolveOpenFeaCoreStudy } from "./solve";
 
 function studyFixture(overrides: Partial<Study> = {}): Study {
@@ -328,7 +328,15 @@ describe("advanced load adapter contracts", () => {
     const coreBuild = buildOpenFeaCoreModelForStudy(study, cantileverDisplayModel());
     const remote = coreBuild.model.loads.find((load) => load.type === "remoteForce");
     expect(remote).toMatchObject({ type: "remoteForce", totalForce: [0, 0, -200] });
-    expect(remote?.type === "remoteForce" ? remote.remotePoint.every(Number.isFinite) : false).toBe(true);
+    // The beam is drawn 3.8 units long, from x = -1.9 and with its underside at y = -0.08.
+    const metres = 0.18 / 3.8;
+    if (remote?.type !== "remoteForce") throw new Error("Expected a remote force.");
+    [(2.4 + 1.9) * metres, 0.012, (0.8 + 0.08) * metres].forEach((value, axis) => expect(remote.remotePoint[axis]).toBeCloseTo(value, 12));
+    // Without its low end the scale comes from the top and the underside; with one side only there is none.
+    const { faces } = cantileverDisplayModel();
+    const facesWithout = (axis: number, sign: number) => faces.filter(({ normal }) => normal[axis] !== sign);
+    expect(displayPointToSolverFrame([0, 0, 0], { ...cantileverDisplayModel(), faces: facesWithout(0, -1) })![0]).toBeCloseTo(0.09, 2);
+    expect(displayPointToSolverFrame([0, 0, 0], { ...cantileverDisplayModel(), faces: facesWithout(0, -1).filter(({ normal }) => normal[1] !== -1) })).toBeNull();
     const solved = solveCoreStatic(coreBuild.model, { method: "sparse", solverMode: "sparse" });
     expect(solved.ok, solved.ok ? undefined : solved.error.message).toBe(true);
     if (!solved.ok) return;

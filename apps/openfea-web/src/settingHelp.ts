@@ -246,12 +246,12 @@ export const SETTING_HELP: Record<SettingHelpId, SettingHelp> = {
   },
   loadMagnitude: {
     title: "Magnitude",
-    body: "The size of the load, in the unit shown beside the field. Heat loads accept a negative value for heat taken out. The direction sets the sign of a mechanical load.",
+    body: "The size of the load, in the unit shown beside the field. Type another unit to convert it, such as 5 kN or 150 psi. Heat loads accept a negative value for heat taken out. The direction sets the sign of a mechanical load.",
     visual: "load"
   },
   loadDirection: {
     title: "Direction",
-    body: "Chooses the load direction in global axes, along the selected face normal, or opposite the face normal. With Z-up, -Z usually means downward gravity.",
+    body: "Into face pushes on the face and Out of face pulls on it. Along axis follows a global axis: with Z up, -Z is down. A pressure is always square to the face, so it only goes into or out of it.",
     visual: "axis"
   },
   loadCases: {
@@ -261,7 +261,7 @@ export const SETTING_HELP: Record<SettingHelpId, SettingHelp> = {
   },
   meshQuality: {
     title: "Mesh quality",
-    body: "Controls how many elements approximate the part. Coarse runs fastest, medium balances speed and detail, and fine gives smoother gradients.",
+    body: "The mesh divides the part into small elements. Smaller ones follow the stress more closely and take longer to solve. A preset picks the element size for this part; type a size, the length of an element edge, to set it yourself. Around curves of a STEP part the last chosen preset still sets how many elements there are.",
     visual: "mesh"
   },
   runReadiness: {

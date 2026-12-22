@@ -20,6 +20,7 @@ import { type ResolvedResultProbe } from "../../resultSelection";
 import { type SampleAnalysisType, type SampleModelId } from "../../lib/api";
 import type { WasmMeshPhaseProgress } from "../../lib/wasmMeshing";
 import { type ConvergenceProbe } from "../../meshConvergence";
+import type { MeshSizing } from "../../state/meshCommands";
 import type { NamedSelectionManagerActions } from "./NamedSelectionsDialog";
 import type { NaturalFrequencies } from "../../state/naturalFrequencies";
 import type { SolverSettingsPatch } from "../../state/solverSettings";
@@ -114,6 +115,14 @@ export interface RightPanelProps {
    */
   additionalSelectionRefs?: readonly string[];
   onToggleAdditionalSelectionRef?: (selectionRef: string) => void;
+  /**
+   * The support or load whose editor is open in the Supports or Loads panel.
+   * Setting it opens that editor. `onEntryClosed` follows every close that did
+   * not come from this prop (Save, Cancel, removal, another entry opened in the
+   * panel), and should set it back to null so the same entry can open again.
+   */
+  openEntryId?: string | null;
+  onEntryClosed?: () => void;
   /** Named-selection manager actions; the panels show the manager only when supplied. */
   namedSelectionManager?: NamedSelectionManagerActions;
   onFitView: () => void;
@@ -162,6 +171,8 @@ export interface RightPanelProps {
   onRemoveLoad: (loadId: string) => void;
   onLoadCasesChange?: (loadCases: LoadCase[], loadCombinations: LoadCombination[]) => void;
   onGenerateMesh: (preset: MeshQuality) => void;
+  /** Sets the preset or a typed element size of the study (a mesh made at another size is discarded). */
+  onMeshSizingChange?: (sizing: MeshSizing) => void;
   onConnectionsChange?: (connections: MeshConnection[]) => void;
   onConnectTouchingFaces?: (type: ConnectionType) => void;
   connectionPair?: ConnectionPair;

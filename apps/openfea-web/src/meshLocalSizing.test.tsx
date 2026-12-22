@@ -21,7 +21,7 @@ import {
   studyRequestedElementOrder,
   upsertMeshLocalSizes
 } from "./meshLocalSizing";
-import { MeshLocalSizingSection, localSizeInputToMm } from "./components/panels/MeshLocalSizingSection";
+import { MeshLocalSizingSection } from "./components/panels/MeshLocalSizingSection";
 import type { StepFaceRecord, StepFaceRegistry } from "./stepFaces";
 
 type ProjectFile = { project: Project; displayModel: unknown };
@@ -226,11 +226,6 @@ describe("Mesh panel local sizing controls", () => {
     return { ...study, meshSettings: { preset: "medium", status: "not_started", ...(localSizing ? { localSizing } : {}) } };
   }
 
-  test("project-unit input converts to stored millimetres", () => {
-    expect(localSizeInputToMm(2, "SI")).toBe(2);
-    expect(localSizeInputToMm(0.04, "US")).toBeCloseTo(1.016, 12);
-  });
-
   test("lists sizes in project units with labelled, keyboard-reachable controls", () => {
     const html = renderToStaticMarkup(
       <MeshLocalSizingSection
@@ -244,8 +239,8 @@ describe("Mesh panel local sizing controls", () => {
       />
     );
     expect(html).toContain("Local sizing");
-    expect(html).toContain("Local size for +X face (in)");
-    expect(html).toContain('value="0.1"');
+    expect(html).toContain("Local size for +X face");
+    expect(html).toMatch(/value="0\.1"\/><span[^>]*>in<\/span>/);
     expect(html).toContain('aria-label="Remove local size from +X face"');
     expect(html).toContain("Update selected face");
     expect(html).toContain("Verified on the plate-with-hole Kt benchmark");
@@ -258,7 +253,7 @@ describe("Mesh panel local sizing controls", () => {
     expect(html).toContain("Add to selected face");
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*>.*Add to selected face/);
     expect(html).toContain("Select a face in the viewer");
-    expect(html).toContain("Local size (mm)");
+    expect(html).toMatch(/Local size<span class="input-with-unit"><input[^>]*><span[^>]*>mm<\/span>/);
     const nonStep = renderToStaticMarkup(
       <MeshLocalSizingSection study={studyWith()} displayModel={bracketDisplayModel} selectedFace={null} unitSystem="SI" meshPlan={null} disabled={false} onChange={() => undefined} />
     );

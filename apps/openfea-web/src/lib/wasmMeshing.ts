@@ -167,9 +167,10 @@ async function meshWorkerRunExclusive(options: WasmMeshOptions, cancellationGene
   // Narrow subpaths, not the package barrel: the barrel also exports the gmsh
   // mesher, whose dynamic import of the Emscripten glue would otherwise emit a
   // main-thread copy of that glue (~72 kB gzip) that only the workers run.
-  const [client, bracketGeo, elementOrders, coreModelFromMesh] = await Promise.all([
+  const [client, bracketGeo, { bracketSizeWithinNodeBudget, MAX_MESH_NODES }, elementOrders, coreModelFromMesh] = await Promise.all([
     import("../workers/meshWorkerClient"),
     import("@openfea/mesh-intake/bracketGeo"),
+    import("@openfea/mesh-intake/meshSizing"),
     import("@openfea/mesh-intake/elevateArtifact"),
     import("@openfea/mesh-intake/coreModelFromMesh")
   ]);
@@ -205,9 +206,19 @@ async function meshWorkerRunExclusive(options: WasmMeshOptions, cancellationGene
     elementOrder = elementOrders.requestedElementOrder(study.solverSettings as Record<string, unknown> | undefined);
     requestedMeshSizeMm = finitePositive(geometry.descriptor?.meshSize);
     actualMeshSizeMm = requestedMeshSizeMm;
+    if (requestedMeshSizeMm) {
+      const { size, requestedNodes } = bracketSizeWithinNodeBudget(geometry.descriptor ?? {}, requestedMeshSizeMm, elementOrder);
+      if (size > requestedMeshSizeMm) {
+        actualMeshSizeMm = size;
+        budgetNote = formatBudgetCoarseningNote(
+          { requestedMeshSizeMm, usedMeshSizeMm: size, sizeFactor: size / requestedMeshSizeMm, requestedNodeCount: requestedNodes, maxNodeCount: MAX_MESH_NODES },
+          { elementOrder, localSizes: false }
+        );
+      }
+    }
     const bracketResult = await client.meshGeoScriptInWorker(
       {
-        geoScript: bracketGeo.bracketGeoScript(geometry.descriptor ?? {}),
+        geoScript: bracketGeo.bracketGeoScript({ ...geometry.descriptor, meshSize: actualMeshSizeMm }),
         elementOrder,
         units: geometry.units ?? "mm",
         sourceSelectionRefs: bracketGeo.bracketGeometrySourceMetadata()

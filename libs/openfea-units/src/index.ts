@@ -1,5 +1,6 @@
 import { NEWTONS_PER_LBF } from "./unitKinds";
 export * from "./unitKinds";
+export { parseQuantity, type ParsedQuantity } from "./parseQuantity";
 
 export type UnitSystem = "SI" | "US";
 

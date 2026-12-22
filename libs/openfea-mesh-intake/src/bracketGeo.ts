@@ -2,6 +2,9 @@
 // X along the base, Y through the depth, Z up).
 import type { SourceSelectionMetadata } from "./types";
 
+/** Elements around each bore, whatever the element size, when the descriptor does not say. */
+export const DEFAULT_BORE_SEGMENTS = 12;
+
 export type BracketGeometryDescriptor = {
   base?: {
     length?: number;
@@ -108,11 +111,17 @@ export function bracketGeoScript(descriptor: BracketGeometryDescriptor = {}): st
     ["face-upright-front", `${front}, ${fmt(baseHeight)} - eps, ${fmt(uprightWidth)} + eps, eps, ${fmt(uprightHeight)} + eps`],
     ["face-upright-left", `${front}, ${fmt(baseHeight)} - eps, eps, ${back}, ${fmt(uprightHeight)} + eps`],
     ["face-upright-right", `${fmt(uprightWidth)} - eps, -eps, ${fmt(baseHeight)} - eps, ${fmt(uprightWidth)} + eps, ${back}, ${fmt(uprightHeight)} + eps`],
-    // The viewer lists the rib's front side under two ids.
-    ...["face-web-front", "face-rib-side"].map((faceId): [string, string] => [
-      faceId,
-      `${fmt(uprightWidth)} - eps, ${fmt(gussetOffset)} - eps, ${fmt(baseHeight)} - eps, ${fmt(ribEndX)} + eps, ${fmt(gussetOffset)} + eps, ${fmt(uprightHeight)} + eps`
-    ])
+    ["face-web-front", `${fmt(uprightWidth)} - eps, ${fmt(gussetOffset)} - eps, ${fmt(baseHeight)} - eps, ${fmt(ribEndX)} + eps, ${fmt(gussetOffset)} + eps, ${fmt(uprightHeight)} + eps`]
+  ];
+  // No box fits the sloped face alone: it is the rib's surface that lies in none
+  // of its four other planes (front, back, and those it shares with the upright and the base).
+  const ribTop = fmt(Math.min(uprightHeight, baseHeight + gussetHeight));
+  const ribBack = fmt(gussetOffset + gussetThickness);
+  const ribPlanes = [
+    `${fmt(uprightWidth)} - eps, ${fmt(gussetOffset)} - eps, ${fmt(baseHeight)} - eps, ${fmt(ribEndX)} + eps, ${fmt(gussetOffset)} + eps, ${ribTop} + eps`,
+    `${fmt(uprightWidth)} - eps, ${ribBack} - eps, ${fmt(baseHeight)} - eps, ${fmt(ribEndX)} + eps, ${ribBack} + eps, ${ribTop} + eps`,
+    `${fmt(uprightWidth)} - eps, ${fmt(gussetOffset)} - eps, ${fmt(baseHeight)} - eps, ${fmt(uprightWidth)} + eps, ${ribBack} + eps, ${ribTop} + eps`,
+    `${fmt(uprightWidth)} - eps, ${fmt(gussetOffset)} - eps, ${fmt(baseHeight)} - eps, ${fmt(ribEndX)} + eps, ${ribBack} + eps, ${fmt(baseHeight)} + eps`
   ];
   const uprightHoles = holes.filter((hole) => hole.center[2] > baseHeight);
 
@@ -147,7 +156,7 @@ export function bracketGeoScript(descriptor: BracketGeometryDescriptor = {}): st
     `Mesh.CharacteristicLengthMin = ${fmt(meshSize * 0.45)};`,
     `Mesh.CharacteristicLengthMax = ${fmt(meshSize)};`,
     // Keep drilled holes round even when the global mesh size exceeds the bore.
-    ...(holes.length ? [`Mesh.MinimumCirclePoints = ${fmt(positive(descriptor.boreSegments, 12))};`] : []),
+    ...(holes.length ? [`Mesh.MinimumCirclePoints = ${fmt(positive(descriptor.boreSegments, DEFAULT_BORE_SEGMENTS))};`] : []),
     `Box(1) = {0, 0, 0, ${fmt(baseLength)}, ${fmt(baseDepth)}, ${fmt(baseHeight)}};`,
     `Box(2) = {0, 0, ${fmt(baseHeight)}, ${fmt(uprightWidth)}, ${fmt(uprightDepth)}, ${fmt(uprightHeight - baseHeight)}};`,
     `Point(101) = {${fmt(uprightWidth)}, ${fmt(gussetOffset)}, ${fmt(baseHeight)}, ${fmt(meshSize)}};`,
@@ -175,6 +184,9 @@ export function bracketGeoScript(descriptor: BracketGeometryDescriptor = {}): st
     "Physical Surface(\"gusset_surfaces\") = {gusset[]};",
     ...(holes.length ? ['Physical Surface("hole_surfaces") = {holeSurfaces[]};'] : []),
     ...displayFaces.map(([faceId, box]) => `Physical Surface("${faceId}") = {Surface In BoundingBox{${box}}};`),
+    "slope[] = gusset[];",
+    ...ribPlanes.map((box) => `slope[] -= Surface In BoundingBox{${box}};`),
+    'Physical Surface("face-rib-side") = {slope[]};',
     ...(uprightHoles.length
       ? [`Physical Surface("face-upright-hole") = {${uprightHoles.map((hole) => `Surface In BoundingBox{${holeBoundingBox(hole, dims)}}`).join(", ")}};`]
       : []),
@@ -240,12 +252,16 @@ function fmt(value: number): string {
   return Number.isInteger(value) ? String(value) : value.toFixed(6).replace(/0+$/, "").replace(/\.$/, "");
 }
 
-// The analytic volume of the solid bracketGeoScript describes, so the UI can report the mass of the
-// geometry that is actually meshed and solved. It resolves dimensions and bores
-// with the same defaults and fit rules as bracketGeoScript. Exact for the
-// shipped descriptors, whose rib and bores do not overlap one another; the
-// meshed volume differs only by the faceting of the round bores.
-export function bracketSolidVolumeMm3(descriptor: BracketGeometryDescriptor = {}): number {
+/** The bracket's analytic volume, surface and bore walls, in mm. */
+export type BracketMeasure = { volume: number; surfaceArea: number; bores: Array<{ radius: number; area: number }> };
+
+// The analytic measure of the solid bracketGeoScript describes, so the UI can
+// report the mass of the geometry that is actually meshed and solved, and say
+// how fine a mesh would be. It resolves dimensions and bores with the same
+// defaults and fit rules as bracketGeoScript. Exact for the shipped
+// descriptors, whose rib and bores do not overlap one another; the meshed
+// volume differs only by the faceting of the round bores.
+export function bracketMeasure(descriptor: BracketGeometryDescriptor = {}): BracketMeasure {
   const baseLength = positive(descriptor.base?.length ?? descriptor.baseLength, 120);
   const baseDepth = positive(descriptor.base?.width ?? descriptor.upright?.thickness ?? descriptor.upright?.depth ?? descriptor.baseDepth ?? descriptor.uprightDepth, 34);
   const baseHeight = positive(descriptor.base?.height ?? descriptor.baseHeight, 10);
@@ -254,20 +270,30 @@ export function bracketSolidVolumeMm3(descriptor: BracketGeometryDescriptor = {}
   const uprightDepth = positive(descriptor.upright?.thickness ?? descriptor.upright?.depth ?? descriptor.uprightDepth, baseDepth);
   const gussetLength = positive(descriptor.gusset?.length ?? descriptor.rib?.length ?? descriptor.gussetLength, 72);
   const gussetHeight = positive(descriptor.gusset?.height ?? descriptor.rib?.height ?? descriptor.gussetHeight, 58);
-  const gussetThickness = Math.min(
+  const ribThickness = Math.min(
     positive(descriptor.gusset?.thickness ?? descriptor.rib?.thickness ?? descriptor.gussetThickness, baseDepth),
     baseDepth
   );
-  const holes = bracketHoles(descriptor, { baseLength, baseDepth, baseHeight, uprightWidth, uprightDepth, uprightHeight });
-
-  const base = baseLength * baseDepth * baseHeight;
-  const upright = uprightWidth * uprightDepth * (uprightHeight - baseHeight);
+  const holes = bracketHoles(descriptor, { baseLength, baseDepth, baseHeight, uprightWidth, uprightDepth, uprightHeight })
+    .map((hole) => ({ radius: hole.radius, length: hole.center[2] <= baseHeight ? baseHeight : uprightDepth }));
+  const uprightAboveBase = uprightHeight - baseHeight;
   const ribLegX = Math.min(baseLength, uprightWidth + gussetLength) - uprightWidth;
   const ribLegZ = Math.min(uprightHeight, baseHeight + gussetHeight) - baseHeight;
-  const rib = (ribLegX * ribLegZ / 2) * gussetThickness;
-  const bores = holes.reduce(
-    (sum, hole) => sum + Math.PI * hole.radius ** 2 * (hole.center[2] <= baseHeight ? baseHeight : uprightDepth),
-    0
-  );
-  return base + upright + rib - bores;
+
+  const solids = baseLength * baseDepth * baseHeight + uprightWidth * uprightDepth * uprightAboveBase + (ribLegX * ribLegZ / 2) * ribThickness;
+  const baseSurface = 2 * (baseLength * baseDepth + baseDepth * baseHeight + baseLength * baseHeight);
+  // The upright's top replaces the part of the base it stands on.
+  const uprightSides = 2 * (uprightWidth + uprightDepth) * uprightAboveBase;
+  // The rib adds two triangles and its slope, and covers the two faces it stands on.
+  const ribSurface = ribLegX * ribLegZ + (Math.hypot(ribLegX, ribLegZ) - ribLegX - ribLegZ) * ribThickness;
+  const total = (value: (hole: { radius: number; length: number }) => number) => holes.reduce((sum, hole) => sum + value(hole), 0);
+  return {
+    volume: solids - total(({ radius, length }) => Math.PI * radius ** 2 * length),
+    surfaceArea: baseSurface + uprightSides + ribSurface + total(({ radius, length }) => 2 * Math.PI * radius * (length - radius)),
+    bores: holes.map(({ radius, length }) => ({ radius, area: 2 * Math.PI * radius * length }))
+  };
+}
+
+export function bracketSolidVolumeMm3(descriptor: BracketGeometryDescriptor = {}): number {
+  return bracketMeasure(descriptor).volume;
 }

@@ -9,6 +9,7 @@ import { validateStudy } from "@openfea/study-core";
 import { sampleStudiesFor } from "../components/sampleOptions";
 import { BLOCK_SAMPLE_DIMENSIONS, type BlockSampleId } from "../blockSampleGeometry";
 import { generateMesh, loadSampleProject, type SampleAnalysisType, type SampleModelId } from "../lib/api";
+import { meshPlanForStudy } from "../meshPlan";
 import { runMeshOperation } from "./meshOperations";
 import type { MeshWorkerPayloads } from "./meshProtocol";
 import { solveRecorded } from "./recordedSolve";
@@ -102,6 +103,13 @@ describe("the bracket", { timeout: 120_000 }, () => {
     isWithin(0.1, result.reactionForce, 1_000);
     expect(result.safetyFactor).toBeGreaterThan(3);
     expect(result.safetyFactor).toBeLessThan(10);
+  });
+
+  test("has about as many nodes as the Mesh panel says beforehand", async () => {
+    const { project, displayModel } = await loadSampleProject("bracket", "static_stress");
+    const plan = meshPlanForStudy({ ...project.studies[0]!, meshSettings: { preset: "medium", status: "not_started" } }, displayModel, null);
+    const { study } = await solveSample("bracket", "static_stress", "medium");
+    isWithin(15, plan!.nodes, study.meshSettings.summary!.nodes);
   });
 
   test("bends as far on the default mesh as on the ultra-fine one", async () => {

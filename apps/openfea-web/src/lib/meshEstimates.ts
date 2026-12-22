@@ -33,6 +33,11 @@ export const PROCEDURAL_BORE_SEGMENTS: Record<MeshQuality, number> = {
   ultra: 24
 };
 
+/** What the bracket sample's mesh settings ask of the mesher. */
+export function bracketDescriptorForMesh<Descriptor extends object>(descriptor: Descriptor, { preset, targetSizeMm }: Study["meshSettings"]): Descriptor & { meshSize: number; boreSegments: number } {
+  return { ...descriptor, meshSize: targetSizeMm ?? PROCEDURAL_MESH_SIZE_MM[preset], boreSegments: PROCEDURAL_BORE_SEGMENTS[preset] };
+}
+
 /** The target element size a preset asks for on the bracket sample (shown in the Mesh panel). */
 export function meshTargetSizeMmForPreset(preset: MeshQuality): number {
   return PROCEDURAL_MESH_SIZE_MM[preset] ?? PROCEDURAL_MESH_SIZE_MM.medium;

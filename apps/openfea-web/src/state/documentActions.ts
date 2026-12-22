@@ -12,6 +12,7 @@ import { connectTouchingFacesInStudy } from "./connectionCommands";
 import { deleteCustomMaterialFromProject, saveCustomMaterialInProject } from "./customMaterials";
 import { addLoadToStudy, removeLoadFromStudy, updateLoadInStudy } from "./loadCommands";
 import { assignMaterialInStudy } from "./materialCommands";
+import { setMeshSizingInStudy, type MeshSizing } from "./meshCommands";
 import { openStep, withDefaultView } from "./navigation";
 import { activeStudy, commitProject, redoDocument, replaceStudy, studyById, undoDocument } from "./projectDocument";
 import { stateOf, type WorkspaceRuntime } from "./runtime";
@@ -168,6 +169,10 @@ export function createDocumentActions(runtime: WorkspaceRuntime) {
         if (!registry) return { rejected: "The faces of this part are not ready yet. Try again in a moment." };
         return connectTouchingFacesInStudy(study, registry, state.document.displayModel?.faces ?? [], type);
       });
+    },
+
+    setMeshSizing(sizing: MeshSizing): void {
+      editStudy("Edit mesh size", (study, state) => setMeshSizingInStudy(study, sizing, state.document.project?.unitSystem ?? "SI"));
     },
 
     setMeshLocalSizing(localSizing: MeshLocalSize[]): void {

@@ -9,14 +9,15 @@ import { peekStepSurfacePreview } from "../stepSurfacePreviewFallback";
 import type { SolveProgressEvent } from "@openfea/solve-pipeline";
 import { isCancelledSolveError, LocalSolveError, startLocalSolve } from "../workers/solveWorkerClient";
 import { deleteLocalRunVariantResults, loadLocalRunResults, loadLocalRunVariantResult, saveLocalRunResults, saveLocalRunVariantResult } from "./localResultsStore";
-import { cancelWasmMeshing, canMeshStudyOnDemand, generateWasmMeshForStudy, type WasmMeshPhaseProgress } from "./wasmMeshing";
-import { coreMeshStatisticsForStudy, structuredBlockMeshCounts, geometrySourceForStudy, hasActualCoreVolumeMesh, isComplexGeometry, openFeaCoreEligibility, thermalSourceOf, OPENFEA_CORE_MESH_REQUIRED_REASON } from "@openfea/core-adapter";
+import { cancelWasmMeshing, canMeshStudyOnDemand, formatBudgetCoarseningNote, generateWasmMeshForStudy, type WasmMeshPhaseProgress } from "./wasmMeshing";
+import { coreMeshStatisticsForStudy, structuredBlockGrid, geometrySourceForStudy, hasActualCoreVolumeMesh, isComplexGeometry, openFeaCoreEligibility, thermalSourceOf, OPENFEA_CORE_MESH_REQUIRED_REASON } from "@openfea/core-adapter";
 import { runStaticMeshConvergence, type ConvergenceProbe } from "../meshConvergence";
+import { meshSettingsWithoutMesh } from "../meshLocalSizing";
 import { SUPPORTED_GEOMETRY_FORMAT_LABEL, isSupportedGeometryExtension } from "../geometryFormats";
 import {
   meshSummaryForPreset,
   meshTargetSizeMmForPreset,
-  PROCEDURAL_BORE_SEGMENTS,
+  bracketDescriptorForMesh,
   PROCEDURAL_MESH_SIZE_MM
 } from "./meshEstimates";
 import {
@@ -444,18 +445,35 @@ export async function generateMesh(studyId: string, preset: MeshQuality, current
   // Gmsh. Generate it here as well so the mesh step reports real counts and
   // remains available in wasm opt-out builds. No solve or result is implied.
   if (currentStudy && displayModel && !isComplexGeometry(displayModel, currentStudy) && geometrySourceForStudy(currentStudy, displayModel)?.kind === "structured_block") {
-    const counts = structuredBlockMeshCounts(displayModel, preset);
+    const { targetSizeMm } = currentStudy.meshSettings;
+    const { nodes, elements, cellSizeMm, coarsened } = structuredBlockGrid(displayModel, { preset, targetSizeMm });
+    const budgetNote = coarsened && formatBudgetCoarseningNote({
+      requestedMeshSizeMm: coarsened.requestedSizeMm,
+      usedMeshSizeMm: cellSizeMm,
+      sizeFactor: cellSizeMm / coarsened.requestedSizeMm,
+      requestedNodeCount: coarsened.requestedNodes,
+      maxNodeCount: coarsened.maxNodes
+    }, { elementOrder: 2, localSizes: false });
     return {
       study: {
         ...currentStudy,
         meshSettings: {
-          preset,
+          ...meshSettingsWithoutMesh({ ...currentStudy.meshSettings, preset }),
           status: "complete",
           meshRef: `${currentStudy.projectId}/mesh/structured-block-summary.json`,
-          summary: { ...counts, warnings: [], quality: preset, source: "core_solver", units: "m", solverCoordinateSpace: "solver" }
+          summary: {
+            nodes,
+            elements,
+            warnings: budgetNote ? [budgetNote] : [],
+            quality: preset,
+            source: "core_solver",
+            units: "m",
+            density: { requestedMeshSizeMm: targetSizeMm ?? cellSizeMm, actualMeshSizeMm: cellSizeMm, elementOrder: 2 },
+            solverCoordinateSpace: "solver"
+          }
         }
       },
-      message: `Mesh generated in browser (structured grid): ${counts.nodes.toLocaleString()} nodes, ${counts.elements.toLocaleString()} Tet10 elements.`
+      message: `Mesh generated in browser (structured grid): ${nodes.toLocaleString()} nodes, ${elements.toLocaleString()} Tet10 elements.`
     };
   }
   // In-browser gmsh-wasm meshing (production default since A-M4). Returns
@@ -544,8 +562,9 @@ export async function runMeshConvergence(
       ).finally(() => options.signal?.removeEventListener("abort", stopMeshing));
       if (generated.study.type !== "static_stress") throw new Error("Convergence meshing changed the static study type unexpectedly.");
       const coreStatistics = coreMeshStatisticsForStudy(generated.study, displayModel, options.customMaterials);
-      const density = generated.study.meshSettings.summary?.density;
-      const actualMeshSizeMm = finitePositiveNumber(density?.actualMeshSizeMm) ?? coreStatistics.representativeElementSizeMm;
+      const { density, source } = generated.study.meshSettings.summary ?? {};
+      // Records of block grids compare mean edge lengths, not cell sizes.
+      const actualMeshSizeMm = (source === "core_solver" ? undefined : finitePositiveNumber(density?.actualMeshSizeMm)) ?? coreStatistics.representativeElementSizeMm;
       return {
         study: generated.study,
         statistics: {
@@ -764,8 +783,7 @@ export { meshTargetSizeMmForPreset, PROCEDURAL_MESH_SIZE_MM } from "./meshEstima
 
 export function geometryWithMeshPreset(geometry: NonNullable<ReturnType<typeof geometrySourceForStudy>>, study: Study) {
   if (geometry.kind !== "sample_procedural" || !geometry.descriptor) return geometry;
-  const meshSize = study.meshSettings.targetSizeMm ?? meshTargetSizeMmForPreset(study.meshSettings.preset);
-  return { ...geometry, descriptor: { ...geometry.descriptor, meshSize, boreSegments: PROCEDURAL_BORE_SEGMENTS[study.meshSettings.preset] } };
+  return { ...geometry, descriptor: bracketDescriptorForMesh(geometry.descriptor, study.meshSettings) };
 }
 
 /** The thermal studies this study's temperature loads read. They are solved on this study's mesh, so their own stays behind. */

@@ -56,20 +56,40 @@ const midX = upright.width / 2;
 const midY = base.width / 2;
 const ribSlope = Math.hypot(gusset.length, gusset.height);
 
+const boreMm2 = (hole: { diameter: number }) => Math.PI * hole.diameter ** 2 / 4;
+const sumMm2 = (values: number[]) => values.reduce((total, value) => total + value, 0);
+const baseBoresMm2 = sumMm2(holes.filter(isBaseHole).map(boreMm2));
+const uprightHoles = holes.filter((hole) => !isBaseHole(hole));
+
+/** In mm², as the solver meshes each face. */
+const FACE_AREAS: Record<string, number> = {
+  "face-base-left": base.length * base.width - baseBoresMm2,
+  "face-load-top": upright.width * base.width,
+  "face-web-front": gusset.length * gusset.height / 2,
+  "face-base-bottom": (base.length - upright.width) * base.width - gusset.length * gusset.thickness - baseBoresMm2,
+  "face-upright-hole": sumMm2(uprightHoles.map((hole) => Math.PI * hole.diameter * base.width)),
+  "face-upright-front": upright.width * (upright.height - base.height) - sumMm2(uprightHoles.map(boreMm2)),
+  "face-upright-left": base.width * (upright.height - base.height),
+  "face-upright-right": base.width * (upright.height - base.height) - gusset.height * gusset.thickness,
+  "face-base-front": base.length * base.height,
+  "face-base-end": base.width * base.height,
+  "face-rib-side": ribSlope * gusset.thickness
+};
+
 /** Selectable faces, each with its centre on the surface and its outward normal. */
-export const BRACKET_DISPLAY_FACES: DisplayFace[] = [
+export const BRACKET_DISPLAY_FACES: DisplayFace[] = ([
   { id: "face-base-left", label: "Base mounting face", color: "#4da3ff", center: bracketDisplayPoint([base.length / 2, midY, 0]), normal: [0, -1, 0], stressValue: 36 },
   { id: "face-load-top", label: "Top load face", color: "#f59e0b", center: bracketDisplayPoint([midX, midY, upright.height]), normal: [0, 1, 0], stressValue: 142 },
   { id: "face-web-front", label: "Brace face", color: "#22c55e", center: bracketDisplayPoint([upright.width + gusset.length / 3, midY - gusset.thickness / 2, base.height + gusset.height / 3]), normal: [0, 0, 1], stressValue: 96 },
   { id: "face-base-bottom", label: "Base top face", color: "#8b949e", center: bracketDisplayPoint([84, midY, base.height]), normal: [0, 1, 0], stressValue: 54 },
-  { id: "face-upright-hole", label: "Upright through hole", color: "#4da3ff", center: [BRACKET_DISPLAY.uprightHoles[0]!.x, BRACKET_DISPLAY.uprightHoles[0]!.y, BRACKET_DISPLAY.halfWidth], normal: [0, 0, 1], stressValue: 76 },
+  { id: "face-upright-hole", label: "Upright through hole", color: "#4da3ff", center: [BRACKET_DISPLAY.uprightHoles[0]!.x, BRACKET_DISPLAY.uprightHoles[0]!.y, BRACKET_DISPLAY.halfWidth], normal: [0, 0, 1], surfaceType: "cylindrical", stressValue: 76 },
   { id: "face-upright-front", label: "Upright front face", color: BODY_COLOR, center: bracketDisplayPoint([midX, 0, 34]), normal: [0, 0, 1], stressValue: 78 },
   { id: "face-upright-left", label: "Upright outer side", color: BODY_COLOR, center: bracketDisplayPoint([0, midY, upright.height / 2]), normal: [-1, 0, 0], stressValue: 68 },
   { id: "face-upright-right", label: "Upright inner side", color: BODY_COLOR, center: bracketDisplayPoint([upright.width, midY, (base.height + gusset.height + upright.height) / 2]), normal: [1, 0, 0], stressValue: 86 },
   { id: "face-base-front", label: "Base front face", color: BODY_COLOR, center: bracketDisplayPoint([(upright.width + base.length) / 2, 0, base.height / 2]), normal: [0, 0, 1], stressValue: 52 },
   { id: "face-base-end", label: "Base end face", color: BODY_COLOR, center: bracketDisplayPoint([base.length, midY, base.height / 2]), normal: [1, 0, 0], stressValue: 44 },
   { id: "face-rib-side", label: "Brace sloped face", color: "#22c55e", center: bracketDisplayPoint([upright.width + gusset.length / 2, midY, base.height + gusset.height / 2]), normal: [gusset.height / ribSlope, gusset.length / ribSlope, 0], stressValue: 92 }
-];
+] satisfies DisplayFace[]).map((face) => ({ ...face, area: FACE_AREAS[face.id] }));
 
 const ON_SURFACE = 0.01;
 /** A bore seen end-on is mostly a gap, so a click on its rim counts as a click on the hole. */

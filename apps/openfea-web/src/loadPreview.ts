@@ -74,7 +74,22 @@ export function equivalentForceForLoad(load: Pick<Load, "type" | "parameters">):
   return rawValue;
 }
 
+/** A pressure acts along the face normal, so a global axis left over from another load type means its usual side: into the face. */
+export function directionForLoadType(type: LoadType, label: LoadDirectionLabel): LoadDirectionLabel {
+  return LOAD_DEFINITIONS[type].alongFaceNormal && label !== "Normal" ? "Opposite normal" : label;
+}
+
+/** False for a closed bore: its normals cancel, and what is left of their mean is rounding noise. */
+export function faceNormalIsUsable(face: Pick<DisplayFace, "normal">): boolean {
+  return Math.hypot(...face.normal) > 0.01;
+}
+
+export function storedLoadDirectionVector(load: Pick<Load, "parameters">): LoadDirection | undefined {
+  return isDirection(load.parameters.direction) ? load.parameters.direction : undefined;
+}
+
 export function directionVectorForLabel(label: LoadDirectionLabel, face: DisplayFace, displayModel?: DisplayModel): LoadDirection {
+  if ((label === "Normal" || label === "Opposite normal") && !faceNormalIsUsable(face)) return [0, 0, 0];
   if (label === "Normal") return [...face.normal] as LoadDirection;
   if (label === "Opposite normal") return vectorToLoadDirection(new THREE.Vector3(...face.normal).negate());
   const viewerDirection = new THREE.Vector3(...DIRECTION_VECTORS[label]);

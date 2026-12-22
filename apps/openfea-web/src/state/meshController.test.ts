@@ -55,6 +55,17 @@ describe("meshing", () => {
     expect(select.meshError(store.getState())).toBe(MESH_INPUTS_CHANGED_MESSAGE);
   });
 
+  test("the preset and the typed size of the study decide the mesh", async () => {
+    const { store, select, meshes, requests, documents, services } = await workspace();
+    documents.setMeshSizing({ preset: "fine", targetSizeMm: 4 });
+    void meshes.generate();
+    expect(services.generateMesh.mock.calls[0]?.slice(1, 3)).toEqual(["fine", expect.objectContaining({ meshSettings: { preset: "fine", targetSizeMm: 4, status: "not_started" } })]);
+    documents.setMeshSizing({ preset: "fine", targetSizeMm: 5 });
+    await requests[0]!.finish();
+    expect(select.meshError(store.getState())).toBe(MESH_INPUTS_CHANGED_MESSAGE);
+    expect(activeStudyOf({ store }).meshSettings).toEqual({ preset: "fine", targetSizeMm: 5, status: "not_started" });
+  });
+
   test("the mesh goes to the study it was made for, whichever is open", async () => {
     const { store, meshes, requests, documents } = await workspace();
     const first = activeStudyOf({ store }).id;

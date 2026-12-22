@@ -432,7 +432,9 @@ const BLOCK_FACE_NORMAL_AGREEMENT = Math.cos(Math.PI / 180);
 function remotePointInSolverFrame(label: string, point: Vec3, displayModel: DisplayModel, context: StudyMeshContext): Vec3 {
   const scale = solverUnitsOf(context.model) === "mm-N-s-MPa" ? 1000 : 1;
   if (displayModelUsesUprightSolverFrame(displayModel)) {
-    return displayPointToSolverFrame(point, displayModel).map((value) => value * scale) as Vec3;
+    const metres = displayPointToSolverFrame(point, displayModel);
+    if (!metres) throw new Error(`${label}: the model does not say where the remote point lies on the part.`);
+    return metres.map((value) => value * scale) as Vec3;
   }
   const frame = context.displayFrame;
   if (!frame) throw new Error(`${label}: the mesh does not say where the remote point lies on the part. Generate the mesh again.`);
@@ -446,7 +448,7 @@ function tractionWarning(label: string, load: Load): Diagnostic {
     id: PRESSURE_AS_TRACTION_DIAGNOSTIC_ID,
     severity: "warning",
     source: "solver",
-    message: `${label}: this pressure has a fixed direction${direction} that is not normal to its faces, so it was applied as a traction in that direction over the full face area. Set its direction to "Into face" for a normal pressure.`,
+    message: `${label}: this pressure has a fixed direction${direction} that is not normal to its faces, so it was applied as a traction in that direction over the full face area. Set its direction to "Into the face" for a normal pressure.`,
     suggestedActions: []
   };
 }
