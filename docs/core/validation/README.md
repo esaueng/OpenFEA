@@ -14,7 +14,7 @@ OpenFEA Core requires an actual volume mesh for complex geometry. Generate a Cor
 
 Schema `0.2.0` adds Tet4/Tet10 element blocks, surface facets, surface sets, surface force and pressure loads, dynamic linear steps, coordinate metadata, mesh provenance, and optional mesh connection metadata. Schema `0.3.0` adds modal steps, normalized vector mode-shape results, surface traction, body force density, remote force, and equivalent bolt preload. Schema `0.4.0` adds thermal material data, steady conduction boundary conditions/loads/steps, and solved tie/contact metadata. Legacy `0.1.0`, `0.2.0`, and `0.3.0` models remain accepted.
 
-The CPU solver supports Tet4 and Tet10 stiffness, recovery, mass, and load integration. Tet10 inertial and body-force lumping uses positive HRZ weights with exact total-mass/resultant conservation.
+The CPU solver supports Tet4 and Tet10 stiffness, recovery, mass, and load integration. Tet10 mass lumping uses positive HRZ weights with exact total mass. Gravity and body forces use consistent weights instead, so they do the exact work on quadratic displacements.
 
 ## Mesh Preflight
 
@@ -26,7 +26,7 @@ Steady thermal validation requires positive conductivity for every referenced ma
 
 ## Loads And Results
 
-Surface force loads are total resultants distributed over selected facets; their visual application point does not affect assembly. Pressure and surface traction integrate force density through the shared Tri3/Tri6-consistent facet path. Body force density integrates over an explicit element set with equal Tet4 or positive HRZ Tet10 weights. Every path reports actual area or volume and must conserve its requested resultant within scale-aware solver tolerance.
+Surface force loads are total resultants distributed over selected facets; their visual application point does not affect assembly. Pressure and surface traction integrate force density through the shared Tri3/Tri6-consistent facet path. Quadratic facets are integrated along their curve. A pressure without a `direction` acts along the local normal and pushes into the material when positive; the material side comes from the element that owns the facet, not from the facet's node order. Body force density integrates over an explicit element set with consistent Tet4 or Tet10 weights. Every path reports actual area or volume and must conserve its requested resultant within scale-aware solver tolerance.
 
 Remote force uses an area-weighted minimum-norm distribution with a rank-checked 6x6 constraint solve. Requested and assembled force and remote-point moment must balance; rank-deficient selections fail. Equivalent bolt preload is static-only and applies equal/opposite consistent tractions after checking opposing normals, nonzero areas, separated centroids, axis orientation, connected topology, and net force/moment. It remains explicitly a bonded-linear approximation without contact, slip, or fastener stiffness.
 

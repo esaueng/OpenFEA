@@ -56,10 +56,10 @@ The static validation suite covers:
 
 - Axial bar tension: stress is checked against `F / A`, displacement against `F L / (A E)`, and reactions against the applied load.
 - Cantilever beam: tip displacement and stress are compared to elementary beam theory with coarse Tet4 tolerance.
-- Pressure patch: total load is checked as `pressure * selected surface area`.
+- Pressure patch: total load is checked as `pressure * selected surface area`. Pressure without a direction is checked on closed curved Tet10 solids (no net force or moment, work −3pV on a uniform expansion) and on the Lamé cylinder.
 - Body gravity: total reaction is checked as `density * volume * acceleration`.
 - Surface traction: Tri3/Tri6 integration is checked against `traction * selected surface area`.
-- Body force density: Tet4/Tet10 integration is checked against `force density * selected volume`, including positive HRZ Tet10 weights.
+- Body force density: Tet4/Tet10 integration is checked against `force density * selected volume`, and its nodal weights against the exact work on quadratic displacements.
 - Remote force: nodal distribution is checked against the requested resultant and remote-point moment; deficient selections must fail the 6x6 rank check.
 - Equivalent bolt preload: the opposing traction pair is checked for zero net force and moment and for static-only validation.
 

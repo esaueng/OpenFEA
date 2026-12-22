@@ -18,7 +18,7 @@ correction), outer-fiber root bending stress 39.06 MPa. Regression-tested in
 Peak von Mises above the beam-theory value is expected: the fully clamped face adds a
 real corner stress concentration, and the reported maximum is the unaveraged
 element-peak (node-sampled) von Mises. The Tet10 nodal stress recovery
-(`recoverElementResults`) samples the linear in-element stress field at the element
+(`recoverElementResults`) extrapolates the Gauss-point stress linearly to the element
 nodes; element-centroid maxima systematically clip outer-fiber bending stress.
 
 Dynamic (mdof Newmark, 0.1 s ramp, damping 0.02): end state lands on the static
