@@ -399,15 +399,32 @@ function assertConnectionsJoinMesh(
 
 /**
  * Names the outer faces of a mesh whose facets carry no CAD face id (the
- * structured block) by display face: all boundary facets that face its way.
+ * structured block) by display face: all boundary facets that face its way,
+ * or only those under the part that rests on it.
  */
 export function displayFaceSurfaceSets(surfaceFacets: readonly SurfaceFacetJson[], displayModel: DisplayModel): SurfaceSetJson[] {
   return displayModel.faces.flatMap((face) => {
     const normal = normalize(displayDirectionToSolverFrame(face.normal, displayModel));
     if (!normal) return [];
-    const facets = surfaceFacets.filter((facet) => facet.normal && dot(facet.normal, normal) > BLOCK_FACE_NORMAL_AGREEMENT).map((facet) => facet.id);
+    const contact = blockContactLength(face.id, displayModel);
+    const facets = surfaceFacets
+      .filter((facet) => facet.normal && dot(facet.normal, normal) > BLOCK_FACE_NORMAL_AGREEMENT)
+      .filter((facet) => !contact || (facet.center && facet.center[0] >= contact[0] && facet.center[0] <= contact[1]))
+      .map((facet) => facet.id);
     return facets.length ? [{ name: face.id, facets }] : [];
   });
+}
+
+/** The stretch along the block, in metres, that `contactLength` of the face's surface descriptor gives in the block's own units. */
+function blockContactLength(faceId: string, displayModel: DisplayModel): [number, number] | null {
+  const geometry = displayModel.coreCloudGeometry;
+  const surfaces = geometry?.descriptor?.surfaces;
+  if (geometry?.kind !== "structured_block" || !surfaces || typeof surfaces !== "object") return null;
+  const surface = (Object.values(surfaces) as Array<{ sourceFaceId?: unknown; contactLength?: unknown } | null>).find((candidate) => candidate?.sourceFaceId === faceId);
+  const range = surface?.contactLength;
+  if (!Array.isArray(range) || range.length !== 2 || !range.every((value) => typeof value === "number" && Number.isFinite(value))) return null;
+  const metres = geometry.units === "m" ? 1 : 0.001;
+  return [range[0] * metres, range[1] * metres];
 }
 
 const BLOCK_FACE_NORMAL_AGREEMENT = Math.cos(Math.PI / 180);

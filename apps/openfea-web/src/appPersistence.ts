@@ -21,7 +21,7 @@ import {
   type ResultSummary,
   type RunVariantResult
 } from "@openfea/schema";
-import { BRACKET_GEOMETRY_MIGRATION_NOTE, BRACKET_RESULTS_OUTDATED, refreshBracketSampleGeometry } from "./bracketGeometryMigration";
+import { refreshSampleGeometry } from "./sampleGeometryMigration";
 import { buildLocalProjectFile, type EmbeddedModelFile, type LocalProjectFile, type LocalResultBundle, type StudyResultBundle } from "./projectFile";
 import { LOAD_DIRECTION_LABELS, type LoadApplicationPoint, type LoadDirectionLabel, type LoadType } from "./loadPreview";
 import { AUTOSAVE_STORAGE_KEY, AUTOSAVE_UI_STORAGE_KEY, getBrowserStorage, readStorageItem, type StorageLike } from "./autosaveStorage";
@@ -97,7 +97,7 @@ const THEMES: ThemeMode[] = ["dark", "light"];
 const PROJECTION_MODES: ProjectionMode[] = ["perspective", "orthographic"];
 const SECTION_PLANE_AXES: SectionPlaneState["axis"][] = ["x", "y", "z"];
 const LOAD_DIRECTIONS: LoadDirectionLabel[] = [...LOAD_DIRECTION_LABELS];
-const SAMPLE_MODELS: SampleModelId[] = ["bracket", "plate", "cantilever"];
+const SAMPLE_MODELS: SampleModelId[] = ["bracket", "plate", "cantilever", "column"];
 
 export function buildAutosavedWorkspace({
   project,
@@ -141,27 +141,27 @@ export function readAutosavedWorkspace(storage = getBrowserStorage()): Autosaved
   const uiSnapshot = uiPayload ? parseAutosavedWorkspaceUiSnapshotPayload(uiPayload) : null;
   const merged = uiSnapshot && isNewerOrSameTimestamp(uiSnapshot.savedAt, workspace.savedAt) ? { ...workspace, ui: uiSnapshot.ui } : workspace;
   const ui = reattachEmbeddedModelsToUiSnapshot(merged.ui, merged.projectFile.project);
-  // Autosaved Bracket Demo projects embed their solver geometry (and a mesh
-  // built from it); refresh outdated descriptors so a save from before the
-  // bracket fix stops solving the old wedge, and say so - never silently.
-  const bracket = refreshBracketSampleGeometry(merged.projectFile.project, merged.projectFile.displayModel);
-  if (!bracket.migrated) return { ...merged, ui };
+  // Autosaved samples embed their solver geometry (and a mesh built from it);
+  // refresh outdated descriptors so an old save stops solving the wrong shape
+  // or load area, and say so - never silently.
+  const { project, displayModel, correction } = refreshSampleGeometry(merged.projectFile.project, merged.projectFile.displayModel);
+  if (!correction) return { ...merged, ui };
   return {
     ...merged,
     projectFile: {
       ...merged.projectFile,
-      project: bracket.project,
-      displayModel: bracket.displayModel ?? merged.projectFile.displayModel
+      project,
+      displayModel: displayModel ?? merged.projectFile.displayModel
     },
     ui: {
       ...ui,
       // Undo entries carry the same embedded geometry and stale mesh; refresh
-      // them too so undo cannot resurrect the wedge.
-      undoStack: ui.undoStack.map((item) => refreshBracketSampleGeometry(item).project),
-      redoStack: ui.redoStack.map((item) => refreshBracketSampleGeometry(item).project),
-      resultsOutdatedBy: ui.resultsOutdatedBy ?? BRACKET_RESULTS_OUTDATED,
-      status: BRACKET_GEOMETRY_MIGRATION_NOTE,
-      logs: [{ message: BRACKET_GEOMETRY_MIGRATION_NOTE, at: Date.now() }, ...ui.logs].slice(0, WORKSPACE_LOG_LIMIT)
+      // them too so undo cannot bring the old one back.
+      undoStack: ui.undoStack.map((item) => refreshSampleGeometry(item).project),
+      redoStack: ui.redoStack.map((item) => refreshSampleGeometry(item).project),
+      resultsOutdatedBy: ui.resultsOutdatedBy ?? correction.resultsOutdatedBy,
+      status: correction.note,
+      logs: [{ message: correction.note, at: Date.now() }, ...ui.logs].slice(0, WORKSPACE_LOG_LIMIT)
     }
   };
 }

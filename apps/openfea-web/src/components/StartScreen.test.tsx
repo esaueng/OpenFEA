@@ -2,7 +2,9 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, test, vi } from "vitest";
+import { SAMPLE_ANALYSIS_OPTIONS } from "./sampleAnalysisOptions";
 import { StartSamplesSection, StartScreen } from "./StartScreen";
+import type { SampleAnalysisType } from "../lib/api";
 import { advanceOfflineReadiness, resetOfflineReadinessForTests } from "../lib/offlineStatus";
 
 afterEach(() => {
@@ -71,7 +73,8 @@ describe("StartScreen", () => {
       <StartScreen onLoadSample={vi.fn()} onCreateProject={vi.fn()} onOpenProject={vi.fn()} onOpenStored={vi.fn()} />
     );
 
-    expect(html).toContain("See how a part bends and where it is stressed — right in your browser. Nothing leaves this device.");
+    expect(html).toContain("Check a part before you make it");
+    expect(html).toContain("your files stay on this device");
     expect(html).toMatch(/<button class="start-action primary sample-action"[^>]*><span><strong>Try a sample<\/strong>/);
     expect(html).toContain("<strong>New study</strong>");
     expect(html).toContain("<strong>Open a project file</strong>");
@@ -84,36 +87,40 @@ describe("StartScreen", () => {
     expect(html).toContain("Beam Demo");
     expect(html).toContain("Cantilever Demo");
     expect(html).toContain("Static stress");
+    expect(html).toContain("<small>Bracket · static stress</small>");
     expect(html).not.toContain("start-tagline");
   });
 });
 
 describe("StartSamplesSection", () => {
-  test("renders the analysis-type control and one-click sample cards", () => {
+  test("lists every analysis with the question it answers, and one-click sample cards", () => {
     const html = renderToStaticMarkup(
       <StartSamplesSection analysisType="modal_analysis" onSelectAnalysisType={vi.fn()} onLoadSample={vi.fn()} />
     );
 
     expect(html).toContain(">Samples</h2>");
-    expect(html).toContain('aria-label="Analysis type"');
-    for (const label of ["Static stress", "Dynamic", "Modal", "Thermal"]) expect(html).toContain(`>${label}</button>`);
-    expect(html).toMatch(/class="active" type="button" aria-pressed="true">Modal</);
+    expect(html).toContain('role="group" aria-label="Analysis type"');
+    for (const option of SAMPLE_ANALYSIS_OPTIONS) expect(html).toContain(`<strong>${option.name}</strong><small>${option.question}</small>`);
+    expect(html.match(/<button type="button" aria-pressed=/g)).toHaveLength(6);
+    expect(html).toMatch(/aria-pressed="true"><strong>Modal</);
     expect(html).toContain('aria-label="Open Bracket Demo sample"');
-    expect(html).toContain('aria-label="Open Beam Demo sample"');
     expect(html).toContain('aria-label="Open Cantilever Demo sample"');
     // Cards open, they do not select, so they carry no pressed state.
     expect(html).not.toMatch(/sample-option-card[^>]*aria-pressed/);
     expect(html).toContain("6 natural modes");
   });
 
-  test("loads the clicked sample on a single click", () => {
-    const onLoadSample = vi.fn();
-    const section = StartSamplesSection({ analysisType: "static_stress", onSelectAnalysisType: vi.fn(), onLoadSample });
-    const grid = section.props.children[1];
-    const beamCard = grid.props.children.find((card: { key: string }) => card.key === "plate");
-    expect(beamCard.props.openOnClick).toBe(true);
-    beamCard.props.onOpen("plate");
-    expect(onLoadSample).toHaveBeenCalledWith("plate");
+  test("offers only the parts that teach something about the chosen analysis", () => {
+    const cards = (analysisType: SampleAnalysisType) => [...renderToStaticMarkup(
+      <StartSamplesSection analysisType={analysisType} onSelectAnalysisType={vi.fn()} onLoadSample={vi.fn()} />
+    ).matchAll(/aria-label="Open (\w+) Demo sample"/g)].map((match) => match[1]);
+
+    expect(cards("static_stress")).toEqual(["Bracket", "Beam", "Cantilever"]);
+    expect(cards("linear_buckling")).toEqual(["Column"]);
+    expect(cards("modal_analysis")).toEqual(["Bracket", "Cantilever"]);
+    expect(cards("harmonic_response")).toEqual(["Cantilever", "Bracket"]);
+    expect(cards("dynamic_structural")).toEqual(["Column", "Cantilever"]);
+    expect(cards("steady_state_thermal")).toEqual(["Bracket", "Cantilever"]);
   });
 
   test("does not fire single-key shortcuts from a focused descendant", () => {

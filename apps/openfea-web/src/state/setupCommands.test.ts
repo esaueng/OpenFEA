@@ -66,7 +66,7 @@ describe("loads", () => {
   test("a new load joins the first load case, and leaves it when removed", () => {
     const next = addLoadToStudy(study, input())!.study;
     const load = next.loads.at(-1)!;
-    expect(load.parameters).toMatchObject({ value: 250, units: "N", direction: study.loads[0]!.parameters.direction });
+    expect(load.parameters).toMatchObject({ value: 250, units: "N", direction: [0, -1, 0] });
     expect(next.loadCases?.[0]?.loadIds).toEqual([study.loads[0]!.id, load.id]);
     expect(removeLoadFromStudy(next, load.id).study.loadCases?.[0]?.loadIds).toEqual([study.loads[0]!.id]);
   });

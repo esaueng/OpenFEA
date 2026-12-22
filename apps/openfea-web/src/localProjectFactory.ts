@@ -1,50 +1,34 @@
-import type { Constraint, DisplayModel, Load, Project, Study, SupportedStudyType } from "@openfea/schema";
+import type { DisplayModel, Project, Study, SupportedStudyType } from "@openfea/schema";
 import { STUDY_ANALYSIS_TYPES, safeParseLocalProject } from "@openfea/schema";
 import { bracketDemoProject, bracketDisplayModel } from "@openfea/samples";
-import { createStudy } from "@openfea/study-core";
+import { createStudy, STUDY_TYPES } from "@openfea/study-core";
 import { stlDimensionsFromBase64 } from "@openfea/units";
 import { parseDisplayModel, parseResultBundle, parseStudyResults } from "./appPersistence";
 import { BRACKET_DISPLAY_FACES } from "./bracketDisplayGeometry";
-import { BRACKET_CORE_CLOUD_GEOMETRY, BRACKET_GEOMETRY_MIGRATION_NOTE, BRACKET_RESULTS_OUTDATED, refreshBracketSampleGeometry } from "./bracketGeometryMigration";
-import type { EmbeddedModelFile, LocalResultBundle } from "./projectFile";
+import { BLOCK_SAMPLE_DIMENSIONS, BLOCK_SAMPLE_FACES, blockSampleGeometry } from "./blockSampleGeometry";
+import { BRACKET_CORE_CLOUD_GEOMETRY } from "./bracketGeometryMigration";
+import type { EmbeddedModelFile } from "./projectFile";
 import { meshSettingsWithoutMesh } from "./meshLocalSizing";
+import { refreshSampleGeometry } from "./sampleGeometryMigration";
+import { sampleStudySetup } from "./sampleStudies";
 import type { SampleAnalysisType, SampleModelId, SampleProjectResponse } from "./lib/api";
 
-const BEAM_RENDER_LENGTH = 3.8;
-const BEAM_RENDER_HEIGHT = 0.28;
-const BEAM_RENDER_DEPTH = 0.36;
-const BEAM_PHYSICAL_LENGTH_MM = 160;
-const BEAM_PAYLOAD_VOLUME_M3 = 0.00018432;
 const SAMPLE_ANALYSIS_TYPES: readonly SampleAnalysisType[] = STUDY_ANALYSIS_TYPES;
-const BEAM_STRUCTURAL_DIMENSIONS: NonNullable<DisplayModel["dimensions"]> = {
-  x: BEAM_PHYSICAL_LENGTH_MM,
-  y: BEAM_PHYSICAL_LENGTH_MM * (BEAM_RENDER_HEIGHT / BEAM_RENDER_LENGTH),
-  z: BEAM_PHYSICAL_LENGTH_MM * (BEAM_RENDER_DEPTH / BEAM_RENDER_LENGTH),
-  units: "mm"
+const SAMPLE_BODY_ID = "body-bracket";
+
+const SAMPLE_META: Record<SampleModelId, { projectName: string; modelName: string; filename: string; displayName: string }> = {
+  bracket: { projectName: "Bracket Demo", modelName: "Bracket", filename: "bracket-demo.step", displayName: "bracket demo body" },
+  plate: { projectName: "Beam Demo", modelName: "Beam", filename: "end-loaded-beam.step", displayName: "end loaded beam assembly" },
+  cantilever: { projectName: "Cantilever Demo", modelName: "Cantilever", filename: "cantilever-beam.step", displayName: "cantilever demo body" },
+  column: { projectName: "Column Demo", modelName: "Column", filename: "slender-column.step", displayName: "column demo body" }
 };
 
-const SAMPLE_META: Record<SampleModelId, { projectName: string; modelName: string; filename: string; displayName: string; dimensions: DisplayModel["dimensions"] }> = {
-  bracket: {
-    projectName: "Bracket Demo",
-    modelName: "Bracket",
-    filename: "bracket-demo.step",
-    displayName: "bracket demo body",
-    dimensions: { x: 120, y: 88, z: 34, units: "mm" }
-  },
-  plate: {
-    projectName: "Beam Demo",
-    modelName: "Beam",
-    filename: "end-loaded-beam.step",
-    displayName: "end loaded beam assembly",
-    dimensions: BEAM_STRUCTURAL_DIMENSIONS
-  },
-  cantilever: {
-    projectName: "Cantilever Demo",
-    modelName: "Cantilever",
-    filename: "cantilever-beam.step",
-    displayName: "cantilever demo body",
-    dimensions: { x: 180, y: 24, z: 24, units: "mm" }
-  }
+/** Every sample names its faces the same way, whichever of its faces they are. */
+const SAMPLE_SELECTION_IDS: Record<string, string> = {
+  "face-base-left": "selection-fixed-face",
+  "face-load-top": "selection-load-face",
+  "face-web-front": "selection-web-face",
+  "face-base-bottom": "selection-base-face"
 };
 
 export async function createLocalSampleProject(sample: SampleModelId = "bracket", analysisTypeOrNow: SampleAnalysisType | string = "static_stress", maybeNow?: string): Promise<SampleProjectResponse> {
@@ -52,245 +36,87 @@ export async function createLocalSampleProject(sample: SampleModelId = "bracket"
   const analysisType: SampleAnalysisType = hasAnalysisType ? analysisTypeOrNow : "static_stress";
   const now = hasAnalysisType ? maybeNow ?? new Date().toISOString() : analysisTypeOrNow;
   const meta = SAMPLE_META[sample];
-  const templateStudy = bracketDemoProject.studies[0];
-  const geometry = bracketDemoProject.geometryFiles[0];
   const displayModel = sampleDisplayModelFor(sample);
-  const faceLabels = new Map(displayModel.faces.map((face) => [face.id, face.label]));
-  const selectionNames: Record<string, string> = {
-    "selection-body-bracket": `${meta.modelName} body`,
-    "selection-fixed-face": faceLabels.get("face-base-left") ?? "Fixed face",
-    "selection-load-face": faceLabels.get("face-load-top") ?? "Load face",
-    "selection-web-face": faceLabels.get("face-web-front") ?? "Feature face",
-    "selection-base-face": faceLabels.get("face-base-bottom") ?? "Base face"
-  };
-  const bodySelection = templateStudy?.namedSelections.find((selection) => selection.entityType === "body");
-  const faceSelections = displayModel.faces.map((face) => {
-    const templateSelection = templateStudy?.namedSelections.find((selection) => selection.geometryRefs[0]?.entityId === face.id);
-    const selectionId = templateSelection?.id ?? `selection-${face.id}`;
-    return {
-      ...(templateSelection ?? {
-        id: selectionId,
-        entityType: "face" as const,
-        geometryRefs: []
-      }),
-      id: selectionId,
-      name: selectionNames[selectionId] ?? face.label,
-      entityType: "face" as const,
-      geometryRefs: [{ bodyId: "body-bracket", entityType: "face" as const, entityId: face.id, label: face.label }],
-      fingerprint: `${face.id}-${sample}-v1`
-    };
-  });
-  const sampleLoads = templateStudy ? sampleLoadsFor(sample, templateStudy.loads, displayModel, meta.displayName) : [];
-  const sampleStudyBase = templateStudy
-    ? {
-        ...templateStudy,
-        id: templateStudy.id,
-        projectId: bracketDemoProject.id,
-        geometryScope: templateStudy.geometryScope.map((scope) => ({ ...scope, label: meta.modelName })),
-        namedSelections: [
-          ...(bodySelection
-            ? [{
-                ...bodySelection,
-                name: `${meta.modelName} body`,
-                geometryRefs: bodySelection.geometryRefs.map((ref) => ({ ...ref, label: meta.modelName }))
-              }]
-            : []),
-          ...faceSelections
-        ],
-        loads: sampleLoads,
-        loadCases: [defaultLoadCase(sampleLoads.map((load) => load.id))],
-        loadCombinations: []
-      }
-    : undefined;
-  const thermalConstraints: Constraint[] = [{
-    id: "constraint-reference-temperature",
-    type: "prescribed_temperature",
-    selectionRef: "selection-fixed-face",
-    parameters: { value: 20, units: "°C" },
-    status: "complete"
-  }];
-  const thermalLoads: Load[] = [{
-    id: "load-surface-heat-flux",
-    type: "heat_flux",
-    selectionRef: "selection-load-face",
-    parameters: { value: 10_000, units: "W/m²", direction: [0, -1, 0], directionMode: "opposite_normal" },
-    status: "complete"
-  }];
-  const sampleStudy: Project["studies"][number] | undefined = sampleStudyBase
-    ? analysisType === "modal_analysis"
-      ? {
-          ...sampleStudyBase,
-          name: "Modal Analysis",
-          type: "modal_analysis",
-          loads: [],
-          loadCases: undefined,
-          loadCombinations: undefined,
-          solverSettings: { modeCount: 6 },
-          runs: []
-        }
-      : analysisType === "steady_state_thermal"
-        ? {
-            ...sampleStudyBase,
-            name: "Steady-State Thermal",
-            type: "steady_state_thermal",
-            constraints: thermalConstraints,
-            loads: thermalLoads,
-            loadCases: undefined,
-            loadCombinations: undefined,
-            solverSettings: { backend: "auto", fidelity: "standard" },
-            runs: []
-          }
-        : analysisType === "dynamic_structural"
-      ? {
-          ...sampleStudyBase,
-          name: "Dynamic Structural",
-          type: "dynamic_structural",
-          solverSettings: {
-            startTime: 0,
-            endTime: 0.1,
-            timeStep: 0.005,
-            outputInterval: 0.005,
-            dampingRatio: 0.02,
-            integrationMethod: "newmark_average_acceleration",
-            loadProfile: "ramp"
-          },
-          runs: [dynamicSampleRun(sample, bracketDemoProject.id, templateStudy!.id, now)]
-        }
-          : {
-              ...sampleStudyBase,
-              name: "Static Stress",
-              type: "static_stress",
-              solverSettings: sampleStudyBase.solverSettings,
-              runs: sample === "bracket" ? sampleStudyBase.runs : []
-            }
-    : undefined;
+  const displayModelRef = `${bracketDemoProject.id}/geometry/${sample}-display.json`;
 
   const project: Project = {
     ...bracketDemoProject,
-    id: bracketDemoProject.id,
-    name: sampleProjectNameForAnalysis(meta.projectName, analysisType),
+    name: sampleProjectName(meta.modelName, analysisType),
     unitSystem: "SI",
-    geometryFiles: geometry
-      ? [{
-          ...geometry,
-          id: `geom-${sample}-${bracketDemoProject.id}`,
-          projectId: bracketDemoProject.id,
-          filename: meta.filename,
-          artifactKey: `${bracketDemoProject.id}/geometry/${sample}-display.json`,
-          metadata: {
-            ...geometry.metadata,
-            source: "sample",
-            sampleModel: sample,
-            sampleAnalysisType: analysisType,
-            displayModelRef: `${bracketDemoProject.id}/geometry/${sample}-display.json`,
-            faceCount: displayModel.faces.length,
-            ...(displayModel.coreCloudGeometry ? { coreCloudGeometry: displayModel.coreCloudGeometry } : {})
-          }
-        }]
-      : [],
-    studies: sampleStudy ? [sampleStudy] : [],
+    geometryFiles: [{
+      id: `geom-${sample}-${bracketDemoProject.id}`,
+      projectId: bracketDemoProject.id,
+      filename: meta.filename,
+      localPath: `samples/${meta.filename}`,
+      artifactKey: displayModelRef,
+      status: "ready",
+      metadata: {
+        source: "sample",
+        sampleModel: sample,
+        sampleAnalysisType: analysisType,
+        displayModelRef,
+        bodyCount: displayModel.bodyCount,
+        faceCount: displayModel.faces.length,
+        coreCloudGeometry: displayModel.coreCloudGeometry
+      }
+    }],
+    studies: [createSampleStudy(sample, analysisType, displayModel)],
     createdAt: now,
     updatedAt: now
   };
+  return { project, displayModel, message: sampleProjectMessage(meta.projectName, analysisType) };
+}
 
-  const results = analysisType === "dynamic_structural" ? await dynamicSampleResults(project) : undefined;
+function createSampleStudy(sample: SampleModelId, analysisType: SampleAnalysisType, displayModel: DisplayModel): Study {
+  const { modelName } = SAMPLE_META[sample];
+  const setup = sampleStudySetup(sample, analysisType);
+  const study = createStudy(analysisType, {
+    id: "study-bracket-static",
+    projectId: bracketDemoProject.id,
+    geometryScope: [{ bodyId: SAMPLE_BODY_ID, entityType: "body", entityId: SAMPLE_BODY_ID, label: modelName }],
+    namedSelections: sampleSelections(sample, modelName, displayModel)
+  });
   return {
-    project,
-    displayModel,
-    ...(results ? { results } : {}),
-    message: sampleProjectMessage(meta.projectName, analysisType)
-  };
+    ...study,
+    materialAssignments: [{ id: "assign-sample-material", materialId: setup.materialId, selectionRef: "selection-body-bracket", status: "complete" }],
+    constraints: setup.constraints,
+    loads: setup.loads,
+    ...("loadCases" in study ? { loadCases: [defaultLoadCase(setup.loads.map((load) => load.id))] } : {}),
+    // Ready to run: the run builds the mesh it needs.
+    meshSettings: { preset: "medium", status: "complete" },
+    solverSettings: { ...study.solverSettings, ...setup.solverSettings }
+  } as Study;
+}
+
+function sampleSelections(sample: SampleModelId, modelName: string, displayModel: DisplayModel): Study["namedSelections"] {
+  return [
+    {
+      id: "selection-body-bracket",
+      name: `${modelName} body`,
+      entityType: "body",
+      geometryRefs: [{ bodyId: SAMPLE_BODY_ID, entityType: "body", entityId: SAMPLE_BODY_ID, label: modelName }],
+      fingerprint: "body-bracket-v1"
+    },
+    ...displayModel.faces.map((face) => ({
+      id: SAMPLE_SELECTION_IDS[face.id] ?? `selection-${face.id}`,
+      name: face.label,
+      entityType: "face" as const,
+      geometryRefs: [{ bodyId: SAMPLE_BODY_ID, entityType: "face" as const, entityId: face.id, label: face.label }],
+      fingerprint: `${face.id}-${sample}-v1`
+    }))
+  ];
 }
 
 function isSampleAnalysisType(value: string): value is SampleAnalysisType {
   return SAMPLE_ANALYSIS_TYPES.some((analysisType) => analysisType === value);
 }
 
-function sampleProjectNameForAnalysis(projectName: string, analysisType: SampleAnalysisType): string {
-  const modelName = projectName.replace(/ Demo$/, "");
-  if (analysisType === "modal_analysis") return `${modelName} Modal Demo`;
-  if (analysisType === "steady_state_thermal") return `${modelName} Thermal Demo`;
-  return projectName;
+function sampleProjectName(modelName: string, analysisType: SampleAnalysisType): string {
+  return analysisType === "static_stress" ? `${modelName} Demo` : `${modelName} ${STUDY_TYPES[analysisType].label} Demo`;
 }
 
 function sampleProjectMessage(projectName: string, analysisType: SampleAnalysisType): string {
-  if (analysisType === "dynamic_structural") return `${projectName} dynamic sample loaded.`;
-  if (analysisType === "modal_analysis") return `${projectName} modal sample loaded.`;
-  if (analysisType === "steady_state_thermal") return `${projectName} thermal sample loaded.`;
-  return `${projectName} loaded.`;
-}
-
-function dynamicSampleRun(sample: SampleModelId, projectId: string, studyId: string, now: string) {
-  const runId = `run-${sample}-dynamic-seeded`;
-  return {
-    id: runId,
-    studyId,
-    status: "complete" as const,
-    jobId: `job-${sample}-dynamic-seeded`,
-    meshRef: `${projectId}/mesh/mesh-summary.json`,
-    resultRef: `${projectId}/results/${runId}/results.json`,
-    reportRef: `${projectId}/reports/${runId}/report.html`,
-    solverBackend: "opencae-core-preview-sdof",
-    solverVersion: "0.1.0",
-    startedAt: now,
-    finishedAt: now,
-    diagnostics: []
-  };
-}
-
-async function dynamicSampleResults(project: Project): Promise<LocalResultBundle | undefined> {
-  void project;
-  return undefined;
-}
-
-function sampleLoadsFor(sample: SampleModelId, templateLoads: Load[], displayModel: DisplayModel, payloadLabel: string): Load[] {
-  if (sample === "cantilever") {
-    const loadFace = displayModel.faces.find((face) => face.id === "face-load-top");
-    return templateLoads.map((load) => load.selectionRef === "selection-load-face"
-      ? {
-          ...load,
-          type: "force",
-          parameters: {
-            ...load.parameters,
-            value: 500,
-            units: "N",
-            direction: [0, -1, 0],
-            applicationPoint: loadFace?.center ?? [1.9, 0.18, 0]
-          },
-          status: "complete"
-        }
-      : load);
-  }
-  if (sample !== "plate") return templateLoads;
-  const payloadFace = displayModel.faces.find((face) => face.id === "face-load-top");
-  // The payload is a separate body. Its mass must not be inferred from the
-  // structural beam dimensions, which also define the Core solver block.
-  const volumeM3 = BEAM_PAYLOAD_VOLUME_M3;
-  const center = payloadFace?.center ?? [0, 0, 0] as [number, number, number];
-  return templateLoads.map((load) => load.selectionRef === "selection-load-face"
-    ? {
-        ...load,
-        type: "gravity",
-        parameters: {
-          value: volumeM3 * 2700,
-          units: "kg",
-          direction: [0, -1, 0],
-          applicationPoint: center,
-          payloadMaterialId: "payload-aluminum-6061",
-          payloadVolumeM3: volumeM3,
-          payloadMassMode: "material",
-          payloadObject: {
-            id: `payload-${displayModel.id}`,
-            label: "end payload mass",
-            center,
-            volumeM3,
-            volumeSource: "bounds-fallback",
-            volumeStatus: "estimated"
-          }
-        },
-        status: "complete"
-      }
-    : load);
+  return analysisType === "static_stress" ? `${projectName} loaded.` : `${projectName} ${STUDY_TYPES[analysisType].label.toLowerCase()} sample loaded.`;
 }
 
 export function createLocalBlankProject(now = new Date().toISOString()): SampleProjectResponse {
@@ -344,25 +170,22 @@ export function openLocalProjectPayload(payload: unknown): SampleProjectResponse
   // retired cloud backend to "auto" at parse time, so detect it on the RAW
   // payload and tell the user honestly instead of migrating in silence.
   const migrationNote = carriesRetiredCloudBackend(candidate) ? ` ${RETIRED_CLOUD_BACKEND_MIGRATION_NOTE}` : "";
-  // Saved Bracket Demo projects embed the solver geometry at creation time;
-  // refresh outdated descriptors (and their stale wedge meshes) honestly.
   // Core mesh artifacts are an in-memory optimization produced by the local
   // mesher, not a trusted part of an imported project.  Never let a project
   // file supply the model that will be solved and reported as computed FEA.
   // Clearing the mesh state makes the normal run flow regenerate it from the
   // imported geometry and the current study inputs.
   const importedProject = discardImportedCoreMeshArtifacts(parsed.data);
-  const bracket = refreshBracketSampleGeometry(importedProject, displayModel);
-  const bracketNote = bracket.migrated ? ` ${BRACKET_GEOMETRY_MIGRATION_NOTE}` : "";
+  const { project, displayModel: refreshedModel, correction } = refreshSampleGeometry(importedProject, displayModel);
   const meshDiscarded = importedProject !== parsed.data;
   return {
-    project: bracket.project,
-    displayModel: bracket.displayModel ?? displayModel,
+    project,
+    displayModel: refreshedModel ?? displayModel,
     ...(activeStudyId ? { activeStudyId } : {}),
     ...(results ? { results } : {}),
     ...(studyResults.length ? { studyResults } : {}),
-    ...(bracket.migrated ? { resultsOutdatedBy: BRACKET_RESULTS_OUTDATED } : {}),
-    message: `${parsed.data.name} opened from local file.${migrationNote}${bracketNote}${meshDiscarded ? ` ${IMPORTED_MESH_DISCARDED_NOTE}` : ""}`,
+    ...(correction ? { resultsOutdatedBy: correction.resultsOutdatedBy } : {}),
+    message: `${parsed.data.name} opened from local file.${migrationNote}${correction ? ` ${correction.note}` : ""}${meshDiscarded ? ` ${IMPORTED_MESH_DISCARDED_NOTE}` : ""}`,
     ...(meshDiscarded ? { notice: IMPORTED_MESH_DISCARDED_NOTE } : {})
   };
 }
@@ -443,49 +266,13 @@ export function createLocalUploadResponse(project: Project, embeddedModel: Embed
 }
 
 function sampleDisplayModelFor(sample: SampleModelId): DisplayModel {
-  const meta = SAMPLE_META[sample];
-  const facesBySample: Record<SampleModelId, DisplayModel["faces"]> = {
-    bracket: BRACKET_DISPLAY_FACES,
-    plate: [
-      { id: "face-base-left", label: "Fixed end face", color: "#4da3ff", center: [-1.9, 0.14, 0], normal: [-1, 0, 0], stressValue: 82 },
-      { id: "face-load-top", label: "End payload mass", color: "#f59e0b", center: [1.48, 0.49, 0], normal: [0, 1, 0], stressValue: 118 },
-      { id: "face-web-front", label: "Beam top face", color: "#22c55e", center: [0.0, 0.28, 0], normal: [0, 1, 0], stressValue: 92 },
-      { id: "face-base-bottom", label: "Beam body", color: "#8b949e", center: [0.0, 0.14, 0.0], normal: [0, 0, 1], stressValue: 58 }
-    ],
-    cantilever: [
-      { id: "face-base-left", label: "Fixed end face", color: "#4da3ff", center: [-1.9, 0.18, 0], normal: [-1, 0, 0], stressValue: 132 },
-      { id: "face-load-top", label: "Free end load face", color: "#f59e0b", center: [1.9, 0.18, 0], normal: [1, 0, 0], stressValue: 96 },
-      { id: "face-web-front", label: "Top beam face", color: "#22c55e", center: [0.0, 0.4333, 0], normal: [0, 1, 0], stressValue: 74 },
-      { id: "face-base-bottom", label: "Beam bottom face", color: "#8b949e", center: [0.0, -0.0733, 0], normal: [0, -1, 0], stressValue: 46 }
-    ]
-  };
   return {
     ...bracketDisplayModel,
     id: `display-${sample}`,
-    name: meta.displayName,
-    dimensions: meta.dimensions,
-    faces: facesBySample[sample],
+    name: SAMPLE_META[sample].displayName,
     ...(sample === "bracket"
-      ? { coreCloudGeometry: BRACKET_CORE_CLOUD_GEOMETRY }
-      : { coreCloudGeometry: structuredBlockGeometryForSample(meta.dimensions, sample) })
-  };
-}
-
-function structuredBlockGeometryForSample(dimensions: DisplayModel["dimensions"], sample: SampleModelId): NonNullable<DisplayModel["coreCloudGeometry"]> | undefined {
-  if (!dimensions || sample === "bracket") return undefined;
-  return {
-    kind: "structured_block",
-    sampleId: sample === "cantilever" ? "cantilever" : "beam",
-    units: dimensions.units === "m" ? "m" : "mm",
-    descriptor: {
-      length: dimensions.x,
-      width: dimensions.z,
-      height: dimensions.y,
-      surfaces: {
-        fixedSupport: { selectionRef: "selection-fixed-face", sourceFaceId: "face-base-left", name: "fixed_support" },
-        loadSurface: { selectionRef: "selection-load-face", sourceFaceId: "face-load-top", name: "load_surface" }
-      }
-    }
+      ? { faces: BRACKET_DISPLAY_FACES, coreCloudGeometry: BRACKET_CORE_CLOUD_GEOMETRY }
+      : { dimensions: BLOCK_SAMPLE_DIMENSIONS[sample], faces: BLOCK_SAMPLE_FACES[sample], coreCloudGeometry: blockSampleGeometry(sample) })
   };
 }
 
@@ -493,9 +280,7 @@ export function uploadedDisplayModelFor(filename: string, contentBase64?: string
   const modelName = baseNameForModel(filename);
   const nativeFormat = nativeCadFormatForFilename(filename);
   const previewFormat = previewFormatForFilename(filename);
-  const dimensions = previewFormat === "stl"
-    ? stlDimensionsFromBase64(contentBase64) ?? { x: 96, y: 48, z: 32, units: "mm" as const }
-    : undefined;
+  const dimensions = previewFormat === "stl" ? stlDimensionsFromBase64(contentBase64) : undefined;
   if (nativeFormat) {
     const faces = options.stepDisplayFaces ?? [];
     return {
@@ -642,7 +427,7 @@ function displayModelForProject(project: Project): DisplayModel {
 }
 
 function normalizeSampleId(value: unknown): SampleModelId {
-  return value === "plate" || value === "cantilever" ? value : "bracket";
+  return typeof value === "string" && Object.hasOwn(SAMPLE_META, value) ? value as SampleModelId : "bracket";
 }
 
 function nativeCadFormatForFilename(filename: string): "step" | undefined {

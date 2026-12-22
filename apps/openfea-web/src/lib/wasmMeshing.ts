@@ -179,6 +179,7 @@ async function meshWorkerRunExclusive(options: WasmMeshOptions, cancellationGene
   throwIfMeshingCancelled(cancellationGeneration);
   let meshedPacked: Awaited<ReturnType<MeshWorkerClientModule["meshGeoScriptInWorker"]>>;
   let elementOrder: 1 | 2;
+  let addMidsideNodes = false;
   let algorithmNote: string | undefined;
   let elevationNote: string | undefined;
   let refinementNote: string | undefined;
@@ -200,10 +201,12 @@ async function meshWorkerRunExclusive(options: WasmMeshOptions, cancellationGene
   let localSizingNotes: string[] = [];
 
   if (geometry.kind === "sample_procedural" && geometry.sampleId === "bracket") {
-    // Native curved Gmsh Tet10 elements can invert around the bracket's
-    // drilled holes, so the bracket meshes with linear elements (the same
-    // policy the retired cloud dispatch used).
+    // Curved quadratic elements can turn inside out around the bracket's
+    // drilled holes, so Gmsh makes linear ones. The study solves them with
+    // straight-edged mid-side nodes added below: linear elements bend too
+    // little (about 30% less deflection, 17% higher frequencies on this part).
     elementOrder = 1;
+    addMidsideNodes = elementOrders.requestedElementOrder(study.solverSettings as Record<string, unknown> | undefined) === 2;
     requestedMeshSizeMm = finitePositive(geometry.descriptor?.meshSize);
     actualMeshSizeMm = requestedMeshSizeMm;
     meshedPacked = await client.meshGeoScriptInWorker(
@@ -311,7 +314,8 @@ async function meshWorkerRunExclusive(options: WasmMeshOptions, cancellationGene
   }
 
   throwIfMeshingCancelled(cancellationGeneration);
-  const artifact = unpackCoreVolumeMeshArtifact(meshedPacked.packed);
+  const meshed = unpackCoreVolumeMeshArtifact(meshedPacked.packed);
+  const artifact = addMidsideNodes ? elementOrders.elevateVolumeMeshArtifactToTet10(meshed) : meshed;
   const actualElementOrder = actualElementOrderForArtifact(artifact);
   const model = coreModelFromMesh.coreMeshModelFromVolumeMesh(artifact);
   const actualCoreModel = {

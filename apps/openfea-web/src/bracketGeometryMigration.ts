@@ -99,7 +99,7 @@ function invalidateStoredMesh(study: Project["studies"][number]): Project["studi
   return { ...study, meshSettings: meshSettingsWithoutMesh(meshSettings) };
 }
 
-function deepEquals(a: unknown, b: unknown): boolean {
+export function deepEquals(a: unknown, b: unknown): boolean {
   if (a === b) return true;
   if (Array.isArray(a) || Array.isArray(b)) {
     if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;

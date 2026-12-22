@@ -143,7 +143,9 @@ describe.each(STUDY_ANALYSIS_TYPES)("study type %s", (type) => {
   test("has a complete set of labels, steps, properties and results", () => {
     expectText({ label: definition.label, fullLabel: definition.fullLabel, description: definition.description, studyPhrase: definition.studyPhrase, ...definition.terms });
     expectText({ solver: definition.solver!.label, method: definition.solver!.method.replaceAll("_", " ") });
-    expect(sampleAnalysisOptionFor(type)).toMatchObject({ id: type, label: definition.label });
+    const { name, question } = sampleAnalysisOptionFor(type);
+    expectText({ name, question });
+    expect(name).toContain(definition.label);
     expect(definition.steps.includes("loads")).toBe(definition.usesLoads);
     expect(definition.loadTypes.length > 0).toBe(definition.usesLoads);
     expect(definition.constraintTypes.length).toBeGreaterThan(0);

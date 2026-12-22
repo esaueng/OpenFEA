@@ -53,7 +53,6 @@ export type SettingHelpId =
   | "simulationProperties"
   | "assignedMaterial"
   | "simulationSettings"
-  | "preconfigured"
   | "modalSettings"
   | "targetSafetyFactor"
   | "safetyFactorBasis";
@@ -130,19 +129,14 @@ export const SETTING_HELP: Record<SettingHelpId, SettingHelp> = {
     body: "Settings that apply to the whole run rather than to any one load or face. The analysis type is locked while a run is in progress. Every run solves locally in your browser, so there is no compute backend to choose.",
     visual: "results"
   },
-  preconfigured: {
-    title: "Preconfigured setup",
-    body: "A written description of how the highlighted sample is arranged (where it is held and where it is loaded), so you know what the demo represents before loading it. It follows whichever sample is highlighted in the picker above rather than the study currently open, and it is fixed explanatory text, not a readout of your setup: editing or deleting the supports and loads does not change it. Shown for sample projects only.",
-    visual: "support"
-  },
   modalSettings: {
     title: "Modal settings",
     body: "Modal analysis finds the part's natural frequencies and mode shapes from its stiffness and mass, so it uses the material, supports, and mesh but ignores every applied load. Request 1 to 10 modes; the solver reports how many actually converged, which can be fewer than the number you asked for.",
     visual: "results"
   },
   sampleModel: {
-    title: "Sample model",
-    body: "Loads a prepared demo part with example supports, loads, and model data. Use this when you want a known setup instead of starting from an uploaded file.",
+    title: "Samples",
+    body: "Opens a part that is already set up for the analysis you pick, as a new project. Each part is offered only for the analyses it teaches something about. Your current project stays in Recent projects on the start screen.",
     visual: "axis"
   },
   dimensions: {

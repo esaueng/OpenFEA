@@ -50,7 +50,9 @@ describe("wasm-meshed bracket through the adapter (display-frame contract)", () 
     const sample = await createLocalSampleProject("bracket", "static_stress", FIXED_NOW);
     const baseStudy = sample.project.studies[0];
     if (!baseStudy) throw new Error("bracket sample produced no study");
-    displayStudy = baseStudy;
+    // The recorded run pushed 500 N straight down; the sample's own load is another one.
+    const recordedLoad = { value: 500, units: "N", direction: [0, -1, 0] };
+    displayStudy = { ...baseStudy, loads: baseStudy.loads.map((load) => ({ ...load, parameters: recordedLoad })) } as Study;
     displayModel = sample.displayModel;
 
     // Mesh with the golden's recorded settings, stored as lib/wasmMeshing.ts does.
@@ -68,7 +70,7 @@ describe("wasm-meshed bracket through the adapter (display-frame contract)", () 
     study = studyWithWasmMeshSummary({ study: displayStudy, artifact });
   }, 180_000);
 
-  it("turns the sample's viewer-down load into the mesh's -Z and leaves the study alone", () => {
+  it("turns a viewer-down load into the mesh's -Z and leaves the study alone", () => {
     const before = structuredClone(displayStudy);
     expect(displayStudy.loads[0]!.parameters.direction).toEqual([0, -1, 0]);
     const [load] = buildOpenFeaCoreModelForStudy(study, displayModel).model.loads;

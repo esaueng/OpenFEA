@@ -1,7 +1,7 @@
 import type { DisplayFace } from "@openfea/schema";
 import { bracketFaceIdAt } from "./bracketDisplayGeometry";
 
-export type SampleModelKind = "blank" | "bracket" | "plate" | "cantilever" | "uploaded";
+export type SampleModelKind = "blank" | "bracket" | "plate" | "cantilever" | "column" | "uploaded";
 export type ModelHitPoint = { x: number; y: number; z: number };
 
 export function faceForModelHit(kind: SampleModelKind, faces: DisplayFace[], point: ModelHitPoint): DisplayFace | null {

@@ -1,18 +1,18 @@
 import * as THREE from "three";
+import { BEAM_PAYLOAD } from "../../../blockSampleGeometry";
 import { BRACKET_DISPLAY } from "../../../bracketDisplayGeometry";
 
 export const BEAM_DEPTH = 0.36;
 export const BEAM_HEIGHT = 0.28;
 const BEAM_CENTER_Y = BEAM_HEIGHT / 2;
-const BEAM_TOP_Y = BEAM_HEIGHT;
 /** The solved cantilever, 180 x 24 x 24 mm, drawn 3.8 units long. */
 export const CANTILEVER_SIZE = [3.8, (3.8 * 24) / 180, (3.8 * 24) / 180] as const;
 export const CANTILEVER_CENTER_Y = 0.18;
 const BEAM_PAYLOAD_HEIGHT = 0.42;
 export const BEAM_PAYLOAD_OBJECT_ID = "payload-display-plate";
 export const BEAM_PAYLOAD_LABEL = "end payload mass";
-export const BEAM_PAYLOAD_CENTER: [number, number, number] = [1.48, BEAM_TOP_Y + BEAM_PAYLOAD_HEIGHT / 2, 0];
-export const BEAM_PAYLOAD_VOLUME_M3 = 0.00018432;
+export const BEAM_PAYLOAD_CENTER = BEAM_PAYLOAD.center;
+export const BEAM_PAYLOAD_VOLUME_M3 = BEAM_PAYLOAD.volumeM3;
 const BRACKET_HOLE_SEGMENTS = 64;
 type Point2 = [number, number];
 
@@ -106,7 +106,7 @@ export function createBeamGeometry() {
 }
 
 export function createBeamPayloadGeometry() {
-  const geometry = new THREE.BoxGeometry(0.58, BEAM_PAYLOAD_HEIGHT, 0.5, 8, 6, 8);
+  const geometry = new THREE.BoxGeometry(BEAM_PAYLOAD.length, BEAM_PAYLOAD_HEIGHT, 0.5, 8, 6, 8);
   geometry.translate(...BEAM_PAYLOAD_CENTER);
   geometry.computeVertexNormals();
   return geometry;

@@ -3,9 +3,8 @@ import { lazy, Suspense, useEffect, useState } from "react";
 import { hasAutosavedWorkspace, readAutosavedThemeMode } from "./autosaveStorage";
 import { StartScreen } from "./components/StartScreen";
 import type { StudyAnalysisType } from "@openfea/schema";
+import type { SampleModelId } from "./lib/api";
 import { WorkspaceRestoringShell } from "./components/WorkspaceRestoringShell";
-
-type SampleModelId = "bracket" | "plate" | "cantilever";
 
 export type WorkspaceInitialAction =
   | { type: "loadSample"; sample?: SampleModelId; analysisType?: StudyAnalysisType }

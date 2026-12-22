@@ -61,7 +61,7 @@ export type ModelMutationOptions = {
   generation?: number;
 };
 
-export type SampleModelId = "bracket" | "plate" | "cantilever";
+export type SampleModelId = "bracket" | "plate" | "cantilever" | "column";
 export type SampleAnalysisType = StudyAnalysisType;
 
 export interface ResultsResponse {

@@ -158,6 +158,29 @@ describe("face mapping", () => {
     expect(facetArea(model, "lid")).toBeCloseTo(LENGTH * SIDE, 12);
     expect(model.loads[0]).toEqual({ name: "pressure0", type: "pressure", surfaceSet: "lid", pressure: 2_000_000 });
   });
+
+  test("keeps the load of a part resting on a structured block under that part", () => {
+    const { model } = buildOpenFeaCoreModelForStudy(study({
+      constraints: [support("left", { selectionRef: "end" })],
+      loads: [load("force", "top", { value: 2, units: "N", direction: [0, -1, 0] }, { selectionRef: "lid" })]
+    }), {
+      ...blockModel,
+      faces: [
+        { id: "end", label: "End", color: "#fff", center: [-1.9, 0.18, 0], normal: [-1, 0, 0], stressValue: 0 },
+        { id: "lid", label: "Lid", color: "#fff", center: [1.2, 0.2, 0], normal: [0, 1, 0], stressValue: 0 },
+        { id: "whole-top", label: "Whole top", color: "#fff", center: [0, 0.2, 0], normal: [0, 1, 0], stressValue: 0 }
+      ],
+      coreCloudGeometry: {
+        kind: "structured_block",
+        units: "mm",
+        descriptor: { length: LENGTH * 1000, width: SIDE * 1000, height: SIDE * 1000, surfaces: { loadSurface: { sourceFaceId: "lid", contactLength: [LENGTH * 500, LENGTH * 1000] } } }
+      }
+    });
+    const loaded = model.surfaceSets!.find((set) => set.name === "lid")!.facets.map((id) => model.surfaceFacets!.find((facet) => facet.id === id)!);
+    expect(Math.min(...loaded.map((facet) => facet.center![0]))).toBeGreaterThan(LENGTH / 2);
+    expect(facetArea(model, "lid")).toBeCloseTo((LENGTH * SIDE) / 2, 12);
+    expect(facetArea(model, "whole-top")).toBeCloseTo(LENGTH * SIDE, 12);
+  });
 });
 
 describe("pressure loads", () => {

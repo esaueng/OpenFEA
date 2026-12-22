@@ -36,7 +36,7 @@ describe("display model bounds", () => {
     });
   });
 
-  test.each(["cantilever", "plate"] as const)("draws the %s sample with the proportions that are solved, and its faces on it", async (sample) => {
+  test.each(["cantilever", "plate", "column"] as const)("draws the %s sample with the proportions that are solved, and its faces on it", async (sample) => {
     const { displayModel } = await createLocalSampleProject(sample);
     const size = solverSurfaceDisplayBoundsForDisplayModel(displayModel, null)!.getSize(new THREE.Vector3());
     const solved = displayModel.coreCloudGeometry!.descriptor as { length: number; width: number; height: number };
