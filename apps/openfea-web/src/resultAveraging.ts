@@ -7,7 +7,7 @@ export interface ResultAveraging {
   fromMean: (mean: number) => number;
 }
 
-const DIRECT: ResultAveraging = { toMean: (value) => value, fromMean: (mean) => mean };
+export const DIRECT_AVERAGING: ResultAveraging = { toMean: (value) => value, fromMean: (mean) => mean };
 
 const NODE_SAFETY_FACTOR: ResultAveraging = {
   toMean: (value) => Number.isNaN(value) ? value : reciprocalSafetyFactor(value),
@@ -25,6 +25,6 @@ const ELEMENT_SAFETY_FACTOR: ResultAveraging = {
  * factor is 0.8 and not 1.25. The contour and the probes read between nodes in the same way.
  */
 export function averagingFor({ type, location }: Pick<ResultField, "type" | "location">): ResultAveraging {
-  if (type !== "safety_factor") return DIRECT;
+  if (type !== "safety_factor") return DIRECT_AVERAGING;
   return location === "node" ? NODE_SAFETY_FACTOR : ELEMENT_SAFETY_FACTOR;
 }

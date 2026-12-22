@@ -87,7 +87,8 @@ export function recoverSurfaceNodeScalarField(
     surfaceMeshRef: surfaceMesh.id,
     values,
     // Reuse the source field's range so the legend and color scale stay consistent with the
-    // element field's reported peak; interpolated node values fall within that range anyway.
+    // element field's reported peak. Interpolated stresses fall within it. A safety factor may
+    // not, where no element near a node has stress, but its color scale is fixed.
     min: Number.isFinite(source.min) ? source.min : finiteMin,
     max: Number.isFinite(source.max) ? source.max : finiteMax,
     samples: undefined,
