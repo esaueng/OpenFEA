@@ -68,9 +68,9 @@ Taken from vendor documentation in December 2026.
 | A6 | Frequency response by modal superposition. | **Done.** |
 | A7 | Thermal expansion, convection. | **Done.** One-way coupling. |
 | A8 | Stress error estimate (Zienkiewicz–Zhu). | **Done** as an indicator. |
-| A9 | Limit the model by predicted factor memory instead of a count of unknowns. | Next. |
+| A9 | Limit the model by predicted factor memory instead of a count of unknowns. | **Done.** A count of 500,000 unknowns still ends it, for the memory that everything else needs. |
 | A10 | p-multigrid conjugate gradients for chunky parts above 300,000 unknowns. | Next. Prototype measured. |
-| A11 | Large displacement and rotation, total Lagrangian, on the same Newton loop. | After A9. |
+| A11 | Large displacement and rotation, total Lagrangian, on the same Newton loop. | After D1 and B3. |
 | A12 | Shells, then beams, with a mid-surface workflow. | Needs its own plan; the geometry side is the hard part. |
 | A13 | Bolt pretension with a real section and contact, replacing the equivalent load. | After A11. |
 
