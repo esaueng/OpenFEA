@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest";
+import { LOAD_DIAGNOSTIC_IDS } from "@openfea/core-adapter";
 import { assessResultFailure } from "@openfea/schema";
 import type { MeshConvergenceRecord, MeshConvergenceRung, ModalResultSummary, ResultProvenance, SolveRecord, StructuralResultSummary, Study, ThermalResultSummary } from "@openfea/schema";
 import { convergenceSetupFingerprint } from "./meshConvergence";
@@ -200,6 +201,18 @@ describe("result quality", () => {
     expect(lineOf({})).toBeUndefined();
     expect(lineOf({ warning: "The friction forces did not settle." })).toMatchObject({ status: "check", detail: "The friction forces did not settle." });
     expect(lineOf({ loadFraction: 0.5, warning: "The part gives way at 50% of the load." })).toBeUndefined();
+  });
+
+  test("repeats what the solver noted about a load, for one case and for the envelope", () => {
+    const note = (id: string, message: string) => ({ id, message, severity: "warning" as const, source: "solver" as const, suggestedActions: [] });
+    const [first, second] = [...LOAD_DIAGNOSTIC_IDS].map((id, index) => note(id, `L${index + 1}: note.`));
+    const lineOf = (diagnostics: StructuralResultSummary["diagnostics"], variant?: ResultQualityInput["variant"]) => assess(structural({ diagnostics }), [settled], "SI", { variant }).lines.find(({ id }) => id === "load_applied");
+    expect(lineOf(undefined)).toBeUndefined();
+    expect(lineOf([note("partial-convergence", "Shown on its own.")])).toBeUndefined();
+    expect(lineOf([first!], { kind: "case", caseId: "case-default" })).toMatchObject({ label: "How the loads were applied", value: "1 note", status: "check", detail: "L1: note." });
+    // Two cases with the same load say the same.
+    expect(lineOf([first!, second!, first!], { kind: "envelope" })).toMatchObject({ value: "2 notes", detail: "L1: note. L2: note." });
+    expect(openCheckNames(assess(structural({ diagnostics: [first!] }), [settled]))).toBe("how the loads were applied");
   });
 
   test("a time step longer than a twentieth of the first period is called out", () => {

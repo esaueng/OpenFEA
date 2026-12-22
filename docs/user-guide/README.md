@@ -188,7 +188,8 @@ needs at least one of the two.
   opposite ones squeeze the hole instead of cancelling.
 - Half of a symmetric part may carry a bearing load along its symmetry plane.
   Give it half the force and put a symmetry support on the plane. The pressure
-  also pushes away from the plane, and the report says how much.
+  also pushes away from the plane. **Result quality** and the report say how
+  much.
 - A remote force is placed in the project's length unit along the global axes,
   measured from the origin of the CAD file, or from the lowest corner of a
   sample.
@@ -348,12 +349,14 @@ at the stress peak, mesh convergence, and whether the peak sits at a support
 edge or a sharp inside corner, where the theory has no finite stress. It also
 compares the largest displacement with the size of the part: every solve assumes
 small displacements, so past 5% of the longest side take the numbers as
-approximate, and past 10% do not rely on them. Dynamic
-runs add time steps per period; modal runs add the share of the mass the modes
-cover. The safety-factor statement is withdrawn while one of these is a concern.
-When a finer mesh would help, a button under the list makes one and solves
-again. It does not help a peak at a support edge or a sharp inside corner: model
-the real fillet, or judge the part by the stress a few elements away.
+approximate, and past 10% do not rely on them. When the solver had to assume
+something about a load, such as half of a symmetric part under a bearing load,
+it says what. Dynamic runs add time steps per period; modal runs add the share
+of the mass the modes cover. The safety-factor statement is withdrawn while one
+of these is a concern. When a finer mesh would help, a button under the list
+makes one and solves again. It does not help a peak at a support edge or a sharp
+inside corner: model the real fillet, or judge the part by the stress a few
+elements away.
 
 **Compare the solver with known answers** in the Project menu lists published
 and closed-form cases. **Run live** solves one of them on your computer and shows

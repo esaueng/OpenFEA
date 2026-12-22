@@ -18,7 +18,7 @@ export {
 export { displayComponentToSolverFrame, displayDirectionToSolverFrame, displayModelUsesUprightSolverFrame, displayPointToSolverFrame, type DisplayFrameTransform } from "./frames";
 export { UnmappedFaceError, type SelectionMappingDiagnostic, type SelectionMappingMode } from "./faceMapping";
 export { pressureActionForLoad, type PressureAction, type PressureFacet } from "./pressureAction";
-export { mapStudySelections, payloadContactKey, thermalSourceOf, type PayloadContact } from "./studyConditions";
+export { LOAD_DIAGNOSTIC_IDS, mapStudySelections, payloadContactKey, thermalSourceOf, type PayloadContact } from "./studyConditions";
 export {
   bracketMeshSizeMmForPreset,
   buildOpenFeaCoreModelForStudy,
