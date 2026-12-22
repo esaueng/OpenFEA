@@ -1,4 +1,4 @@
-import type { DisplayModel, ResultField, ResultSummary, RunVariantRef, RunVariantResult, Study } from "@openfea/schema";
+import type { DisplayModel, ResultField, ResultSummary, ResultVolumeMesh, ResultVolumeState, RunVariantRef, RunVariantResult, Study } from "@openfea/schema";
 
 /**
  * Solver-backend routing, extracted from index.ts (file move only, no
@@ -31,6 +31,8 @@ export type BackendLocalSolveResult = {
   variantRefs?: RunVariantRef[];
   activeVariantId?: string;
   surfaceMesh?: unknown;
+  volumeMesh?: ResultVolumeMesh;
+  volumeStates?: ResultVolumeState[];
   diagnostics?: unknown[];
   artifacts?: Record<string, unknown>;
 };

@@ -68,6 +68,17 @@ describe("deformation scale", () => {
     expect(capped).toBe(false);
   });
 
+  test("a chosen factor is drawn as entered, past the automatic ceiling and below true size", () => {
+    const field = displacement([0, 0.2, 0.2, 0]);
+    for (const factor of [0.5, 25, 5000]) {
+      const drawn = deform(field, { mode: { factor }, emphasis: 3 });
+      expect(drawn.factor).toBe(factor);
+      expect(drawn.vectorScale * field.vectors![1]![2]).toBeCloseTo(0.0002 * factor, 12);
+    }
+    // A factor that is no number falls back to the automatic scale.
+    expect(deform(field, { mode: { factor: Number.NaN } })).toEqual(deform(field));
+  });
+
   test("keeps one factor for every frame of a run", () => {
     const frames = [displacement([0, 0.01, 0, 0]), displacement([0, 0.2, 0.2, 0])];
     const peak = displacementPeakAcrossFrames(frames, "displacement");
@@ -101,6 +112,7 @@ describe("deformation scale", () => {
 
   test("prints small factors with a decimal", () => {
     expect(formatDeformationFactor(1.84)).toBe("1.8");
+    expect(formatDeformationFactor(0.04)).toBe("0.04");
     expect(formatDeformationFactor(1234.4)).toBe((1234).toLocaleString());
   });
 });

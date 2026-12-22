@@ -10,13 +10,13 @@ import {
   materialAssignmentForBody,
   normalizeManufacturingParameters,
   resolveMaterial,
-  type ManufacturingParameters,
   type ManufacturingProcess
 } from "@openfea/materials";
 import { SUPPORT_COMPONENTS, fixedSupportComponents } from "@openfea/schema";
 import type { Constraint, DisplayFace, DisplayModel, Load, Material, Project, Study, SupportComponent } from "@openfea/schema";
 import { LOAD_DEFINITIONS, STUDY_TYPES } from "@openfea/study-core";
 import { equivalentForceForLoad, unitsForLoadType } from "../loadPreview";
+import { manufacturingSettingsLabel } from "../manufacturingText";
 import { modelDirectionToViewerSpace } from "../modelOrientation";
 import { displayFacesForEntry, supportDescription } from "../supportDescriptions";
 import { storedEntryLabel, supportDisplayLabel } from "../supportLabels";
@@ -210,16 +210,6 @@ function reportMaterialName(material: Material): string {
 function assignmentProcess(material: Material, parameters: Record<string, unknown> | undefined): ManufacturingProcess | undefined {
   const processId = normalizeManufacturingParameters(material, parameters ?? {}).manufacturingProcessId;
   return processId ? manufacturingProcessForId(processId) : undefined;
-}
-
-function manufacturingSettingsLabel(process: ManufacturingProcess, parameters: ManufacturingParameters): string {
-  const buildDirection = `${(parameters.layerOrientation ?? "z").toUpperCase()} build direction`;
-  if (process.settingsKind === "fdm") {
-    const wallCount = parameters.wallCount ?? 1;
-    return `${wallCount} ${wallCount === 1 ? "wall" : "walls"} · ${parameters.infillDensity ?? 100}% infill · ${buildDirection}`;
-  }
-  if (process.settingsKind === "build_direction") return buildDirection;
-  return process.description;
 }
 
 function selectionLabel(study: Study, selectionRef: string): string {

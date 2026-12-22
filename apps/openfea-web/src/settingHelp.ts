@@ -38,8 +38,9 @@ export type SettingHelpId =
   | "dynamicLoadProfile"
   | "dynamicDampingRatio"
   | "resultMode"
-  | "stressExaggeration"
   | "deformedShape"
+  | "elementEdges"
+  | "runHistory"
   | "stressMeasure"
   | "colorScale"
   | "modalModes"
@@ -102,7 +103,7 @@ export const SETTING_HELP: Record<SettingHelpId, SettingHelp> = {
   },
   sectionPlane: {
     title: "Open section",
-    body: "Clips the rendered view with a flat plane so you can see inside the part. The axis buttons choose which axis the cut plane is perpendicular to, the offset slides it from 0% at the low end of the model's bounding box to 100% at the high end, and Flip cut side keeps the opposite half. This is display-only: it changes nothing about the mesh, the loads, or the solved result. The cut stays applied in the results view, where it clips the stress contours too.",
+    body: "Clips the rendered view with a flat plane so you can see inside the part. The axis buttons choose which axis the cut plane is perpendicular to, the offset slides it from 0% at the low end of the model's bounding box to 100% at the high end, and Flip cut side keeps the opposite half. This is display-only: it changes nothing about the mesh, the loads, or the solved result. In Results the cut face shows the result inside the material, in the same colors as the surface. Where the inside values are not available, the face is hatched and a note says why.",
     visual: "axis"
   },
   resultFrame: {
@@ -280,14 +281,19 @@ export const SETTING_HELP: Record<SettingHelpId, SettingHelp> = {
     body: "Switches the color plot between stress, displacement, and safety factor so you can inspect different failure and deflection views.",
     visual: "results"
   },
-  stressExaggeration: {
-    title: "Deformation scale",
-    body: "Scales the displayed deformed shape to make small displacements easier to see. It changes the view only, not the numeric result.",
-    visual: "results"
-  },
   deformedShape: {
     title: "Deformed shape",
-    body: "Overlays the displaced shape so you can see the bending pattern. The deformation is automatically exaggerated to be visible (the factor is shown in the legend); the white outline is the original undeformed shape. Real displacements are usually far too small to see.",
+    body: "Draws the part the way it moves under load; the white outline is the original shape. Real movements are usually far too small to see, so Automatic enlarges them until the shape is easy to read. True scale draws the real movement, and Factor enlarges it by a number you type, which keeps two runs comparable. The factor in use is always written in the legend on the view. It changes the picture only, never a number in the result.",
+    visual: "results"
+  },
+  elementEdges: {
+    title: "Element edges",
+    body: "Draws the edges of the solved mesh over the colors, so you can see how many elements cover a hole, a fillet or the place where the stress peaks. A peak that sits on one or two elements needs a finer mesh there before you rely on its value.",
+    visual: "mesh"
+  },
+  runHistory: {
+    title: "Run history",
+    body: "Each finished run leaves its main figures, its mesh size and its setup in the project, for the last 20 runs of a study. Every run is compared with the one before it: how much each figure changed, and which settings differ. The colored fields are kept for the latest run only, so an earlier one cannot be shown on the model. The mesh changes results too: when both the setup and the mesh changed, part of the difference can come from the mesh.",
     visual: "results"
   },
   targetSafetyFactor: {

@@ -74,12 +74,19 @@ export function hasDynamicPlaybackFrames(summary: Pick<StructuralResultSummary, 
   return frameIndexes.size > 1 && dynamicPlaybackFrames(fields).length > 1;
 }
 
-export function synthesizeModalPhaseFields(fields: ResultField[], modeIndex: number, frameCount = 24): ResultField[] {
+const MODAL_PHASE_FRAMES = 24;
+
+/** Share of a mode shape's amplitude at one frame of its cycle, from 1 to -1. */
+export function modalPhaseFactor(frameIndex: number, frameCount = MODAL_PHASE_FRAMES): number {
+  return Math.cos(2 * Math.PI * frameIndex / frameCount);
+}
+
+export function synthesizeModalPhaseFields(fields: ResultField[], modeIndex: number, frameCount = MODAL_PHASE_FRAMES): ResultField[] {
   const modeFields = fields.filter((field) => field.type === "mode_shape" && field.modeIndex === modeIndex);
   if (!modeFields.length) return [];
   const count = Math.max(2, Math.floor(frameCount));
   return Array.from({ length: count }, (_, frameIndex) => {
-    const factor = Math.cos(2 * Math.PI * frameIndex / count);
+    const factor = modalPhaseFactor(frameIndex, count);
     const magnitudeFactor = Math.abs(factor);
     return modeFields.map((field) => ({
       ...field,

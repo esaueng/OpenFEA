@@ -17,6 +17,9 @@ import {
   type CoreSolveDiagnostics,
   type CoreSolveProvenance,
   type CoreStructuralSolveResult,
+  type CoreVolumeField,
+  type CoreVolumeResult,
+  type CoreVolumeState,
   type LoadJson,
   type NormalizedOpenFEAModel,
   type SolverSurfaceMesh
@@ -27,9 +30,14 @@ import { computePrincipalStressMeasures, computeVonMisesStress } from "./element
 import type { HarmonicSolveResult } from "./harmonic";
 import type { NonlinearDiagnostics, NonlinearResult } from "./nonlinear";
 import { nodalStressReader, smoothNodalStress } from "./recovery";
+import { lengthToMmScale, lengthToMScale, stressToMpaScale, stressToPaScale } from "./units";
+import { modesVolume, solidMeshOf, volumeScalar, volumeStressMeasures, volumeVectors, volumeVonMises, type SolidMesh } from "./volume";
 import type { DynamicTet4CpuResult, DynamicTet4CpuDiagnostics, InterfaceNodalStress, ModalCpuDiagnostics, ModalCpuResult, StaticLinearTet4CpuResult, CpuSolverDiagnostics } from "./types";
 
 export const SOLVER_CPU_VERSION = "0.1.5";
+
+/** Largest size of the fields inside the part that one transient case keeps, about 80 frames of the largest model. */
+export const TRANSIENT_VOLUME_BYTES = 64e6;
 
 export function staticCoreResultFromSolve(
   model: NormalizedOpenFEAModel,
@@ -37,12 +45,14 @@ export function staticCoreResultFromSolve(
   diagnostics: CpuSolverDiagnostics
 ): CoreStructuralSolveResult {
   const surface = surfaceByMaterial(model);
+  const surfaceStress = recoverSurfaceStress(model, surface.surfaceMesh, surface.surfaceMaterials, result, diagnostics.visualizationSmoothing);
   return structuralCoreResult(model, surface, {
     solver: "opencae-core-sparse-tet",
     displacement: result.displacement,
     reactionForce: result.reactionForce,
     elementStress: result,
-    surfaceStress: recoverSurfaceStress(model, surface.surfaceMesh, surface.surfaceMaterials, result, diagnostics.visualizationSmoothing),
+    surfaceStress,
+    volumeStress: (solid) => volumeStressMeasures(model, solid, surfaceStress.stressAt),
     diagnostics
   });
 }
@@ -58,6 +68,7 @@ export function harmonicCoreResultFromSolve(
   const { surfaceMesh, surfaceMaterials } = surfaceByMaterial(model);
   const inPhase = nodalStressReader(model, field.stress.real);
   const behind = nodalStressReader(model, field.stress.quadrature);
+  const amplitudeAt = (node: number, material: number) => cyclicVonMises(inPhase(node, material), behind(node, material));
   const lengthScale = lengthToMmScale(model);
   const result = structuralCoreResult(model, { surfaceMesh, surfaceMaterials }, {
     solver: "opencae-core-harmonic-tet",
@@ -66,10 +77,10 @@ export function harmonicCoreResultFromSolve(
     reactionForce: field.reactionForce,
     elementStress: field.elementStress,
     surfaceStress: {
-      vonMises: Float64Array.from(surfaceMesh.nodeMap, (node, index) =>
-        cyclicVonMises(inPhase(node, surfaceMaterials[index]), behind(node, surfaceMaterials[index]))),
+      vonMises: Float64Array.from(surfaceMesh.nodeMap, (node, index) => amplitudeAt(node, surfaceMaterials[index])),
       source: "volume_weighted_nodal_recovery"
     },
+    volumeStress: (solid) => [volumeVonMises(model, solid, amplitudeAt)],
     diagnostics: { id: "harmonic-solve-diagnostics", ...diagnostics }
   });
   result.analysisType = "harmonic_response";
@@ -100,6 +111,7 @@ export function nonlinearCoreResultFromSolve(
   const provenance = coreProvenance(model, "opencae-core-nonlinear-tet");
   const onSurface = (values: Float64Array, scale: number) => surfaceMesh.nodeMap.map((node) => values[node] * scale);
   const fields = [...base.fields];
+  let { volume } = base;
   if (result.contactPressure) {
     fields.push(createCoreResultField({
       id: "contact-pressure-surface",
@@ -121,11 +133,17 @@ export function nonlinearCoreResultFromSolve(
       surfaceMeshRef: surfaceMesh.id,
       visualizationSource: "volume_weighted_equivalent_plastic_strain"
     }));
+    const solid = solidMeshOf(model);
+    if (volume && solid) {
+      const strain = volumeScalar(solid, { type: "plastic_strain", units: "ratio" }, result.plasticStrain);
+      volume = { ...volume, states: volume.states.map((state) => ({ ...state, fields: [...state.fields, strain] })) };
+    }
   }
   const length = lengthToMmScale(model);
   return {
     ...base,
     fields,
+    ...(volume ? { volume } : {}),
     provenance,
     diagnostics: [
       ...base.diagnostics.map((entry) => isCoreSolveDiagnostics(entry) ? { ...entry, solverMethod: provenance.solver } : entry),
@@ -180,6 +198,8 @@ type StructuralSolution = {
   reactionForce: Float64Array;
   elementStress: Pick<StaticLinearTet4CpuResult, "vonMises" | "vonMisesPeak" | "vonMisesPeakNode">;
   surfaceStress: SurfaceStress;
+  /** The stress of `surfaceStress` throughout the part, by the same averaging. */
+  volumeStress: (solid: SolidMesh) => CoreVolumeField[];
   diagnostics: object;
 };
 
@@ -306,6 +326,7 @@ function structuralCoreResult(
     },
     fields,
     surfaceMesh,
+    ...structuralVolume(model, solution),
     diagnostics: resultDiagnostics,
     provenance,
     artifacts: {
@@ -317,6 +338,19 @@ function structuralCoreResult(
   };
   assertProductionSurfaceFieldInvariant(coreResult, { requireDisplacementVectors: true });
   return coreResult;
+}
+
+function structuralVolume(model: NormalizedOpenFEAModel, solution: StructuralSolution): { volume?: CoreVolumeResult } {
+  const solid = solidMeshOf(model);
+  if (!solid) return {};
+  const { field, displacement } = volumeVectors(
+    solid,
+    { type: "displacement", units: "mm" },
+    solution.displacement,
+    lengthToMmScale(model),
+    solution.displacementMagnitude
+  );
+  return { volume: { mesh: solid.mesh, states: [{ fields: [...solution.volumeStress(solid), field], displacement }] } };
 }
 
 export function dynamicCoreResultFromSolve(
@@ -334,6 +368,7 @@ export function dynamicCoreResultFromSolve(
   const displacementScale = lengthToMmScale(model);
   const stressScale = stressToMpaScale(model);
   const surfaceYield = hasYieldStrength(model) ? yieldStrengths(model, surfaceMaterials) : undefined;
+  let peakFrame: { frame: DynamicTet4CpuResult["frames"][number]; surfaceStress: number } | undefined;
   for (const frame of result.frames) {
     const surfaceDisplacement = surfaceVectorMagnitudes(surfaceMesh, frame.displacement.values, displacementScale);
     const surfaceDisplacementVectors = surfaceNodeVectors(surfaceMesh, frame.displacement.values, displacementScale);
@@ -347,6 +382,8 @@ export function dynamicCoreResultFromSolve(
       diagnostics.visualizationSmoothing
     );
     const surfaceVonMises = scaleValues(surfaceStress.vonMises, stressScale);
+    const peakSurfaceStress = maxAbs(surfaceStress.vonMises);
+    if (!peakFrame || peakSurfaceStress > peakFrame.surfaceStress) peakFrame = { frame, surfaceStress: peakSurfaceStress };
     latestSurfaceVonMises = surfaceVonMises;
     latestSurfaceDisplacement = surfaceDisplacement;
     const displacementSurfaceField = createCoreResultField({
@@ -511,6 +548,7 @@ export function dynamicCoreResultFromSolve(
     },
     fields,
     surfaceMesh,
+    ...transientVolume(model, result.frames, peakFrame?.frame, diagnostics.visualizationSmoothing),
     diagnostics: [
       { ...diagnostics },
       coreSolveDiagnostics(model, provenance, surfaceMesh, stressDiagnostic, latestReactionForce, rawMaxStress, rawMaxDisplacement),
@@ -533,6 +571,33 @@ export function dynamicCoreResultFromSolve(
   return coreResult;
 }
 
+/**
+ * Von Mises stress and displacement inside the part at every frame. When that
+ * is too much to keep, only at the frame with the highest surface stress.
+ */
+function transientVolume(
+  model: NormalizedOpenFEAModel,
+  frames: DynamicTet4CpuResult["frames"],
+  peakFrame: DynamicTet4CpuResult["frames"][number] | undefined,
+  smoothing: CpuSolverDiagnostics["visualizationSmoothing"]
+): { volume?: CoreVolumeResult } {
+  const solid = solidMeshOf(model);
+  if (!solid || !peakFrame) return {};
+  const floatsPerNode = 5;
+  const bytes = frames.length * solid.nodeMap.length * floatsPerNode * Float32Array.BYTES_PER_ELEMENT;
+  const kept = bytes <= TRANSIENT_VOLUME_BYTES ? frames : [peakFrame];
+  const states = kept.map((frame): CoreVolumeState => {
+    const stressAt = nodalStressReader(model, smoothNodalStress(model, { nodalStress: frame.nodalStress.values, interfaceNodalStress: frame.interfaceNodalStress }, smoothing));
+    const { field, displacement } = volumeVectors(solid, { type: "displacement", units: "mm" }, frame.displacement.values, lengthToMmScale(model));
+    return {
+      frameIndex: frame.frameIndex,
+      fields: [volumeVonMises(model, solid, (node, material) => computeVonMisesStress(stressAt(node, material))), field],
+      displacement
+    };
+  });
+  return { volume: { mesh: solid.mesh, states } };
+}
+
 /** The solver surface mesh and the material index of each of its nodes. */
 function surfaceByMaterial(model: NormalizedOpenFEAModel): { surfaceMesh: SolverSurfaceMesh; surfaceMaterials: number[] } {
   const { surfaceMesh, nodeBlocks } = solverSurfaceWithOwners(model);
@@ -553,7 +618,7 @@ function recoverSurfaceStress(
   surfaceMaterials: number[],
   nodal: { nodalStress: Float64Array; interfaceNodalStress?: InterfaceNodalStress },
   smoothing: CpuSolverDiagnostics["visualizationSmoothing"]
-): SurfaceStress & { tensors: Float64Array } {
+): SurfaceStress & { tensors: Float64Array; stressAt: ReturnType<typeof nodalStressReader> } {
   const displayed = smoothNodalStress(model, nodal, smoothing);
   const stressAt = nodalStressReader(model, displayed);
   const tensors = new Float64Array(surfaceMesh.nodeMap.length * 6);
@@ -570,6 +635,7 @@ function recoverSurfaceStress(
   return {
     tensors,
     vonMises,
+    stressAt,
     source: displayed.smoothed ? "volume_weighted_nodal_recovery_laplacian_smoothed" : "volume_weighted_nodal_recovery"
   };
 }
@@ -631,6 +697,7 @@ export function modalCoreResultFromSolve(
     },
     fields,
     surfaceMesh,
+    ...modesVolume(model, result.modes),
     diagnostics: [{ id: "modal-solve-diagnostics", ...diagnostics }],
     provenance,
     artifacts: { rawUnits: model.coordinateSystem.solverUnits }
@@ -664,6 +731,7 @@ export function bucklingCoreResultFromSolve(
     },
     fields: modes.map((mode) => modeShapeField(surfaceMesh, mode, { loadFactor: mode.loadFactor }, "normalized_buckling_eigenvector")),
     surfaceMesh,
+    ...modesVolume(model, modes),
     diagnostics: [{ id: "buckling-solve-diagnostics", ...diagnostics }],
     provenance,
     artifacts: { rawUnits: model.coordinateSystem.solverUnits }
@@ -863,14 +931,6 @@ function maxNodeVectorNorm(values: Float64Array): number {
     max = Math.max(max, Math.hypot(values[node * 3], values[node * 3 + 1], values[node * 3 + 2]));
   }
   return max;
-}
-
-function stressToMpaScale(model: NormalizedOpenFEAModel): number {
-  return model.coordinateSystem.solverUnits === "mm-N-s-MPa" ? 1 : 1 / 1_000_000;
-}
-
-function stressToPaScale(model: NormalizedOpenFEAModel): number {
-  return model.coordinateSystem.solverUnits === "mm-N-s-MPa" ? 1_000_000 : 1;
 }
 
 function scaleValues(values: ArrayLike<number>, scale: number): number[] {
@@ -1322,14 +1382,6 @@ function modelCoordinateAt(model: NormalizedOpenFEAModel, node: number, axis: 0 
 
 function distance(a: [number, number, number], b: [number, number, number]): number {
   return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
-}
-
-function lengthToMmScale(model: NormalizedOpenFEAModel): number {
-  return model.coordinateSystem.solverUnits === "mm-N-s-MPa" ? 1 : 1000;
-}
-
-function lengthToMScale(model: NormalizedOpenFEAModel): number {
-  return model.coordinateSystem.solverUnits === "mm-N-s-MPa" ? 1 / 1000 : 1;
 }
 
 function maxAbs(values: Float64Array): number {

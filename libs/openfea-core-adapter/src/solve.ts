@@ -1,5 +1,5 @@
 /** Solves a study. Kept apart from `studyModel.ts`, so the page can describe a study without loading the solvers. */
-import { finiteExtrema, solverSurfaceMeshFromModel, type OpenFEAModelJson, type CoreStructuralSolveResult } from "@openfea/core";
+import { finiteExtrema, solverSurfaceMeshFromModel, solverVolumeWithOwners, type CoreVolumeResult, type OpenFEAModelJson, type CoreStructuralSolveResult } from "@openfea/core";
 import { solveSteadyStateThermal, type CpuSolverOptions, type DynamicLoadProfile } from "@openfea/solver-cpu";
 import { CPU_TET_DOF_THRESHOLD, MAX_WEBGPU_TET4_DOFS, WEBGPU_TET4_AUTOMATIC_ENABLED, solveStaticTet4ModelWebGpu } from "@openfea/solver-webgpu";
 import {
@@ -17,6 +17,8 @@ import {
   type DynamicSolverSettings,
   type ResultField,
   type ResultSummary,
+  type ResultVolumeMesh,
+  type ResultVolumeState,
   type LoadCase,
   type LoadCombination,
   type RunVariantResult,
@@ -49,6 +51,10 @@ export type LocalSolveResult = {
   activeVariantId?: string;
   /** Solver-space render surface mesh returned by the local Core worker. */
   surfaceMesh?: unknown;
+  /** The solid mesh, when the result has values inside the part. */
+  volumeMesh?: ResultVolumeMesh;
+  /** Values inside the part for the fields of `fields`; each variant has its own. */
+  volumeStates?: ResultVolumeState[];
   /** Solver diagnostics entries (core-solve-diagnostics, phase diagnostics, ...). */
   diagnostics?: unknown[];
   artifacts?: Record<string, unknown> & {
@@ -150,6 +156,7 @@ export function trySolveOpenFeaCoreStudy({ study, sourceStudies = [], runId, dis
           variants,
           activeVariantId: active.id,
           surfaceMesh,
+          ...volumeOf(solved.cases[0]?.result.volume, active),
           diagnostics: solved.cases.flatMap((entry) => entry.result.diagnostics),
           artifacts: {
             ...(solved.cases[0]?.result.artifacts ?? {}),
@@ -204,6 +211,7 @@ export function trySolveOpenFeaCoreStudy({ study, sourceStudies = [], runId, dis
           })),
           activeVariantId: active.id,
           surfaceMesh: firstCore.surfaceMesh,
+          ...volumeOf(firstCore.volume, active),
           diagnostics: firstCore.diagnostics,
           artifacts: {
             ...(firstCore.artifacts ?? {}),
@@ -224,12 +232,13 @@ export function trySolveOpenFeaCoreStudy({ study, sourceStudies = [], runId, dis
     if (!solved.ok) return solveFailure(solved.error);
     // The local pipeline returns the stable mm-N-s-MPa summary, surface-aligned
     // fields, and solver-surface mesh contract.
-    const result = solved.result as unknown as Omit<LocalSolveResult, "artifacts"> & { artifacts?: Record<string, unknown> };
+    const { volume, ...result } = solved.result as unknown as Omit<LocalSolveResult, "artifacts"> & { artifacts?: Record<string, unknown>; volume?: CoreVolumeResult };
     return {
       ok: true,
       solverBackend: solverOf(result.summary, study),
       result: {
         ...result,
+        ...(volume ? { volumeMesh: volume.mesh, volumeStates: volume.states } : {}),
         summary: { ...result.summary, diagnostics: [...solverWarnings(result.diagnostics ?? []), ...coreBuild.diagnosticsByLoadId.values()] },
         artifacts: {
           ...(result.artifacts ?? {}),
@@ -245,6 +254,11 @@ export function trySolveOpenFeaCoreStudy({ study, sourceStudies = [], runId, dis
 
 function solveFailure(error: { code: string; message: string }, prefix = "OpenFEA Core solve failed"): { ok: false; code: string; reason: string } {
   return { ok: false, code: error.code, reason: error.code === "cancelled" ? "OpenFEA Core solve cancelled." : `${prefix}: ${error.message}` };
+}
+
+/** The solid mesh that all variants share, with the values of the one shown first. */
+function volumeOf(volume: CoreVolumeResult | undefined, active: RunVariantResult): Pick<LocalSolveResult, "volumeMesh" | "volumeStates"> {
+  return volume && active.volumeStates ? { volumeMesh: volume.mesh, volumeStates: active.volumeStates } : {};
 }
 
 /** The Core solver that made a result; the study type's usual one when the result does not say. */
@@ -322,9 +336,28 @@ function thermalOutcome(coreBuild: CoreStudyModel, { result, diagnostics }: Extr
         { ...field, id: `${runId}-heat-flux`, type: "heat_flux", values: heatFlux, vectors: heatFluxVectors, min: minHeatFlux, max: maxHeatFlux, units: result.units.heatFlux }
       ],
       surfaceMesh,
+      ...thermalVolume(coreBuild.model, result),
       diagnostics: [diagnostics],
       artifacts: { ...(coreBuild.meshConnectivity ? { meshConnectivity: coreBuild.meshConnectivity } : {}), meshStatistics: meshStatisticsForCoreModel(coreBuild) }
     }
+  };
+}
+
+function thermalVolume(
+  model: OpenFEAModelJson,
+  { temperature, heatFluxMagnitude, units }: Extract<ReturnType<typeof solveSteadyStateThermal>, { ok: true }>["result"]
+): Pick<LocalSolveResult, "volumeMesh" | "volumeStates"> {
+  const volume = solverVolumeWithOwners(model);
+  if (!volume) return {};
+  const inside = (values: ArrayLike<number>) => Float32Array.from(volume.nodeMap, (node) => values[node] ?? 0);
+  return {
+    volumeMesh: volume.volumeMesh,
+    volumeStates: [{
+      fields: [
+        { type: "temperature", units: "°C", values: inside(temperature) },
+        { type: "heat_flux", units: units.heatFlux, values: inside(heatFluxMagnitude) }
+      ]
+    }]
   };
 }
 
@@ -399,6 +432,7 @@ export async function trySolveOpenFeaCoreStudyAutomatic(args: {
         variants,
         activeVariantId: active.id,
         surfaceMesh: firstCore.surfaceMesh,
+        ...volumeOf(firstCore.volume, active),
         diagnostics: firstCore.diagnostics,
         artifacts: {
           ...(firstCore.artifacts ?? {}),
@@ -502,7 +536,8 @@ function runVariantFromCoreResult({ id, name, kind, caseId, combinationId, resul
     ...(caseId ? { caseId } : {}),
     ...(combinationId ? { combinationId } : {}),
     summary: { ...result.summary, ...(diagnostics.length ? { diagnostics } : {}) } as unknown as ResultSummary,
-    fields: result.fields.map((field) => ({ ...field, runId, variantId: id })) as unknown as ResultField[]
+    fields: result.fields.map((field) => ({ ...field, runId, variantId: id })) as unknown as ResultField[],
+    ...(result.volume ? { volumeStates: result.volume.states } : {})
   };
 }
 
@@ -546,6 +581,7 @@ export function staticEnvelopeVariant(variants: RunVariantResult[], runId: strin
   }
   const referenceStress = stressFields[0]!;
   const referenceDisplacement = displacementFields[0]!;
+  const safetyFactorField = envelopeSafetyFactorField(variants, runId);
   const structuralSummaries = variants.map((variant) => variant.summary).filter((summary): summary is Extract<ResultSummary, { maxStress: number }> => "maxStress" in summary);
   const stressExtent = finiteExtrema(stress) ?? { min: 0, max: 0 };
   const displacementExtent = finiteExtrema(displacement) ?? { min: 0, max: 0 };
@@ -600,13 +636,57 @@ export function staticEnvelopeVariant(variants: RunVariantResult[], runId: strin
         vectors: displacementVectors,
         min: displacementExtent.min,
         max: maxDisplacement
-      }
+      },
+      ...(safetyFactorField ? [safetyFactorField] : [])
     ],
+    ...envelopeVolume(variants),
     governingVariantIndices: {
       variantIds: variants.map((variant) => variant.id),
       stress: stressGoverning,
       displacement: displacementGoverning
     }
+  };
+}
+
+/**
+ * The smallest safety factor at each surface node. Each variant's field uses the
+ * strength of the node's own material, which one peak stress and one safety
+ * factor for the whole envelope cannot give back.
+ */
+function envelopeSafetyFactorField(variants: RunVariantResult[], runId: string): ResultField | undefined {
+  const fields = variants.map((variant) => variant.fields.find((field) => field.type === "safety_factor" && field.location === "node"));
+  const [reference] = fields;
+  if (!reference || fields.some((field) => field?.values.length !== reference.values.length)) return undefined;
+  const values = reference.values.map((_, node) => fields.reduce((least, field) => Math.min(least, field!.values[node]!), Number.POSITIVE_INFINITY));
+  const { min, max } = finiteExtrema(values) ?? { min: 0, max: 0 };
+  return { ...reference, id: "envelope-safety-factor-surface", runId, variantId: "envelope", values, min, max };
+}
+
+/** The envelope inside the part, node by node by the same rule as on the surface. */
+function envelopeVolume(variants: RunVariantResult[]): Pick<RunVariantResult, "volumeStates"> {
+  const states = variants.map((variant) => {
+    const [state] = variant.volumeStates ?? [];
+    const stress = state?.fields.find((field) => field.type === "stress" && field.component === "von_mises");
+    const magnitude = state?.fields.find((field) => field.type === "displacement");
+    return stress && magnitude && state?.displacement ? { stress, magnitude, vectors: state.displacement } : undefined;
+  });
+  const [first] = states;
+  if (!first || states.includes(undefined)) return {};
+  const stress = first.stress.values.slice();
+  const magnitude = first.magnitude.values.slice();
+  const displacement = first.vectors.slice();
+  for (const state of states.slice(1)) {
+    state!.stress.values.forEach((value, node) => {
+      if (value > stress[node]!) stress[node] = value;
+    });
+    state!.magnitude.values.forEach((value, node) => {
+      if (!(value > magnitude[node]!)) return;
+      magnitude[node] = value;
+      displacement.set(state!.vectors.subarray(node * 3, node * 3 + 3), node * 3);
+    });
+  }
+  return {
+    volumeStates: [{ fields: [{ ...first.stress, values: stress }, { ...first.magnitude, values: magnitude }], displacement }]
   };
 }
 

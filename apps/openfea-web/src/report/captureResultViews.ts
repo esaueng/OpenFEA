@@ -1,7 +1,7 @@
 import type { ResultField } from "@openfea/schema";
 import type { SolverSurfaceMesh } from "../projectFile";
 import type { ResolvedResultColorScale } from "../resultColorScale";
-import { resolvedDeformation, type ResolvedDeformation } from "../resultDeformation";
+import { resolvedDeformation, type DeformationScaleMode, type ResolvedDeformation } from "../resultDeformation";
 import type { ResultMode, StressComponent, ViewMode } from "../workspaceViewTypes";
 
 export interface ResultViewCaptures {
@@ -39,8 +39,9 @@ export interface CapturedBoundaryView {
 /** What the viewer is drawing with right now. */
 export interface FigureSettings {
   showDeformed: boolean;
-  /** The deformation slider: a multiplier on the automatic exaggeration. */
+  /** A multiplier on the automatic exaggeration, and the amplitude of a mode shape. */
   emphasis: number;
+  deformationScaleMode?: DeformationScaleMode;
   colorScale: ResolvedResultColorScale;
 }
 
@@ -244,7 +245,8 @@ function figureView(options: CaptureResultViewsOptions, mode: CaptureMode): Capt
       resultFields: options.resultFields,
       resultMode: mode,
       deformationScale: settings.emphasis,
-      showDeformed: settings.showDeformed
+      showDeformed: settings.showDeformed,
+      mode: settings.deformationScaleMode
     })
   };
 }

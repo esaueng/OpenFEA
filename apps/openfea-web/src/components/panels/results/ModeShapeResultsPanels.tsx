@@ -9,11 +9,13 @@ import { frameIndexForRoundedPlaybackOrdinal, playbackOrdinalForSolverFramePosit
 import { solverMethodLabel } from "../../../resultProvenance";
 import { assessResultQuality, conditionalAssessment, lowEffectiveMassDirections } from "../../../resultQuality";
 import { formatDisplayNumber, formatResultMetric, formatResultNumber, solverMethodForResult, solverRunnerLabelForResult } from "../../../unitDisplay";
-import { Headline, Info, Panel, SectionTitle } from "../PanelChrome";
+import { Collapsible, Headline, Info, Panel, SectionTitle } from "../PanelChrome";
 import { ResultQualityCard } from "../ResultQualityCard";
 import type { RightPanelProps } from "../RightPanelProps";
+import { ElementEdgesToggle } from "./ModelDisplayControls";
 import { ResultExportMenu, resultExportMenuItems } from "./ResultExportMenu";
 import { AssessmentCard, REPORT_CAPTURE_BUSY_TITLE, ResultActionsSlot, ResultAnswer, ResultTierBadge, rangeProgressPercent, resultSourceLabelForPanel } from "./ResultPanelParts";
+import { RunHistory } from "./RunHistory";
 
 /** Mode shapes colour by normalized displacement, so the legend uses the motion ramp. */
 const MODE_SHAPE_LEGEND_GRADIENT = resultScaleCssGradient({ type: "displacement", min: 0, max: 1, bands: "continuous" });
@@ -45,11 +47,6 @@ export function ModalResultsPanelContent({
       ]} />
       <ResultQualityCard quality={quality} />
       </ResultAnswer>
-      <div className="summary-box">
-        <Info label="Solver method" value={solverMethodLabel(solverMethodForResult(resultSummary, study))} />
-        <Info label="Result source" value={resultSourceLabelForPanel(resultSummary)} />
-        <Info label="Runner" value={solverRunnerLabelForResult(resultProvenance)} />
-      </div>
       <SectionTitle helpId="modalModes">Modes</SectionTitle>
       <div className="modal-mode-table" role="group" aria-label="Converged modes" aria-busy={resultControlsBusy || undefined} title={resultControlsBusy ? REPORT_CAPTURE_BUSY_TITLE : undefined}>
         {resultSummary.modes.map((mode) => (
@@ -64,24 +61,12 @@ export function ModalResultsPanelContent({
           >
             <strong>{`Mode ${mode.modeIndex}`}</strong>
             <span>{`${formatDisplayNumber(mode.frequencyHz)} Hz`}</span>
-            <small>{`Residual ${mode.scaledResidual.toExponential(2)}`}</small>
           </button>
         ))}
       </div>
-      {activeMode && (
-        <div className="summary-box">
-          <Info label="Frequency" value={`${formatDisplayNumber(activeMode.frequencyHz)} Hz`} />
-          <Info label="Eigenvalue" value={activeMode.eigenvalue.toExponential(3)} />
-          <Info label="Scaled residual" value={activeMode.scaledResidual.toExponential(2)} />
-          {participation && activeParticipation && (
-            <Info label="Effective mass X / Y / Z" value={formatMassTripleKg(activeParticipation.effectiveMass, participation.massUnits)} />
-          )}
-          <Info label="Shape units" value="normalized" />
-        </div>
-      )}
+      <ModeShapePlayback {...shared} />
       {participation && participation.modes.length > 0 && (
-        <>
-          <SectionTitle helpId="modalMassParticipation">Effective mass</SectionTitle>
+        <Collapsible title="Effective mass" subtitle={lowMassDirections.length ? `Low in ${lowMassDirections.join(", ")}` : "How much of the part each mode moves"} helpId="modalMassParticipation">
           <table className="modal-participation-table" aria-label="Effective mass participation">
             <thead>
               <tr>
@@ -114,11 +99,30 @@ export function ModalResultsPanelContent({
             {`Percent of total mass ${formatMassKg(participation.totalMass, participation.massUnits)}. Unconstrained mass X / Y / Z: ${formatMassTripleKg(participation.unconstrainedMass, participation.massUnits)}.`}
             {participation.computedOnProjectedModel ? ` ${PROJECTED_PARTICIPATION_NOTE}` : ""}
           </p>
-        </>
+        </Collapsible>
       )}
-      <ModeShapePlayback {...shared} />
+      <RunHistory key={study.id} project={project} study={study} />
+      <Collapsible title="Run details" subtitle={solverMethodLabel(solverMethodForResult(resultSummary, study))}>
+        <div className="summary-box">
+          <Info label="Solver method" value={solverMethodLabel(solverMethodForResult(resultSummary, study))} />
+          <Info label="Result source" value={resultSourceLabelForPanel(resultSummary)} />
+          <Info label="Runner" value={solverRunnerLabelForResult(resultProvenance)} />
+        </div>
+        {activeMode && (
+          <>
+            <SectionTitle>{`Mode ${activeMode.modeIndex}`}</SectionTitle>
+            <div className="summary-box">
+              <Info label="Eigenvalue" value={activeMode.eigenvalue.toExponential(3)} />
+              <Info label="Scaled residual" value={activeMode.scaledResidual.toExponential(2)} />
+              {participation && activeParticipation && (
+                <Info label="Effective mass X / Y / Z" value={formatMassTripleKg(activeParticipation.effectiveMass, participation.massUnits)} />
+              )}
+              <Info label="Shape units" value="normalized" />
+            </div>
+          </>
+        )}
+      </Collapsible>
       <ModeShapeActions {...shared} />
-      <ModeShapeLegend />
     </Panel>
   );
 }
@@ -166,23 +170,25 @@ export function BucklingResultsPanelContent({
           </button>
         ))}
       </div>
+      <ModeShapePlayback {...shared} />
       <SectionTitle>Under the applied load</SectionTitle>
       <div className="summary-box">
         <Info label="Max stress" value={formatResultMetric(reference.maxStress, reference.maxStressUnits)} />
         <Info label="Max displacement" value={formatResultMetric(reference.maxDisplacement, reference.maxDisplacementUnits)} />
       </div>
-      <ModeShapePlayback {...shared} />
-      <div className="summary-box">
-        <Info label="Solver method" value={solverMethodLabel(solverMethodForResult(resultSummary, study))} />
-        <Info label="Result source" value={resultSourceLabelForPanel(resultSummary)} />
-      </div>
+      <RunHistory key={study.id} project={project} study={study} />
+      <Collapsible title="Run details" subtitle={solverMethodLabel(solverMethodForResult(resultSummary, study))}>
+        <div className="summary-box">
+          <Info label="Solver method" value={solverMethodLabel(solverMethodForResult(resultSummary, study))} />
+          <Info label="Result source" value={resultSourceLabelForPanel(resultSummary)} />
+        </div>
+      </Collapsible>
       <ModeShapeActions {...shared} />
-      <ModeShapeLegend />
     </Panel>
   );
 }
 
-type ModeShapePlaybackProps = Pick<RightPanelProps, "resultFields" | "resultFrameIndex" | "resultFramePosition" | "resultFrameOrdinalPosition" | "resultPlaybackPlaying" | "resultPlaybackFps" | "resultPlaybackReverseLoop" | "resultPlaybackCacheLabel" | "showDeformed" | "stressExaggeration" | "onResultFrameChange" | "onResultPlaybackToggle" | "onResultPlaybackFpsChange" | "onResultPlaybackReverseLoopChange" | "onToggleDeformed" | "onStressExaggerationChange">;
+type ModeShapePlaybackProps = Pick<RightPanelProps, "resultFields" | "resultFrameIndex" | "resultFramePosition" | "resultFrameOrdinalPosition" | "resultPlaybackPlaying" | "resultPlaybackFps" | "resultPlaybackReverseLoop" | "resultPlaybackCacheLabel" | "showDeformed" | "stressExaggeration" | "onResultFrameChange" | "onResultPlaybackToggle" | "onResultPlaybackFpsChange" | "onResultPlaybackReverseLoopChange" | "onToggleDeformed" | "onStressExaggerationChange" | "showElementEdges" | "onShowElementEdgesChange">;
 
 /** Phase, speed and amplitude of a mode shape that is drawn moving. */
 function ModeShapePlayback({
@@ -201,7 +207,9 @@ function ModeShapePlayback({
   onResultPlaybackFpsChange,
   onResultPlaybackReverseLoopChange,
   onToggleDeformed,
-  onStressExaggerationChange
+  onStressExaggerationChange,
+  showElementEdges,
+  onShowElementEdgesChange
 }: ModeShapePlaybackProps) {
   const frames = dynamicPlaybackFrames(resultFields);
   const frameIndexes = frames.map((frame) => frame.frameIndex);
@@ -245,6 +253,8 @@ function ModeShapePlayback({
         <span className="range-label"><span>Visualization amplitude</span><strong>{stressExaggeration.toFixed(1)}x</strong></span>
         <input type="range" min="0.5" max="4" step="0.1" value={stressExaggeration} style={{ "--range-progress": `${rangeProgressPercent(stressExaggeration, 0.5, 4)}%` } as CSSProperties} onChange={(event) => onStressExaggerationChange(Number(event.currentTarget.value))} />
       </label>
+      <ElementEdgesToggle showElementEdges={showElementEdges} onShowElementEdgesChange={onShowElementEdgesChange} />
+      <ModeShapeLegend />
       <p className="panel-copy">Amplitude and phase are visualization-only. Normalized mode shapes are not physical displacements.</p>
     </>
   );

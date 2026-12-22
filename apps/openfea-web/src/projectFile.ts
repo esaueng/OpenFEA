@@ -1,4 +1,6 @@
-import type { DisplayModel, Project, ResultField, ResultSummary, RunVariantRef, RunVariantResult } from "@openfea/schema";
+import type { DisplayModel, Project, ResultField, ResultSummary, ResultVolumeMesh, ResultVolumeState, RunVariantRef, RunVariantResult } from "@openfea/schema";
+import { withoutVolume } from "./resultVolume";
+import { withFileVolume, type FileResultVolume } from "./resultVolumeFile";
 
 export interface SolverSurfaceMesh {
   id: string;
@@ -33,6 +35,11 @@ export interface LocalResultBundle {
   variantRefs?: RunVariantRef[];
   activeVariantId?: string;
   surfaceMesh?: SolverSurfaceMesh;
+  /** The solid mesh and the values of the shown variant on it. In memory and in browser storage only. */
+  volumeMesh?: ResultVolumeMesh;
+  volumeStates?: ResultVolumeState[];
+  /** The same values, for every variant, in a project file. */
+  volume?: FileResultVolume;
   solverMeshSummary?: SolverMeshStatistics;
 }
 
@@ -100,9 +107,10 @@ export function buildLocalProjectFile(
   displayModel: DisplayModel,
   savedAt = new Date().toISOString(),
   results?: LocalResultBundle,
-  { activeStudyId, studyResults }: Pick<LocalProjectFile, "activeStudyId" | "studyResults"> = {}
+  { activeStudyId, studyResults, volumes = "omit" }: Pick<LocalProjectFile, "activeStudyId" | "studyResults"> & { volumes?: "omit" | "include" } = {}
 ): LocalProjectFile {
   const projectWithEmbeddedModel = embedDisplayModelFileIfNeeded(project, displayModel);
+  const asJson = volumes === "include" ? withFileVolume : withoutVolume;
   return {
     format: "openfea-local-project",
     version: 2,
@@ -110,8 +118,8 @@ export function buildLocalProjectFile(
     project: { ...projectWithEmbeddedModel, updatedAt: savedAt },
     displayModel,
     ...(activeStudyId ? { activeStudyId } : {}),
-    ...(results ? { results } : {}),
-    ...(studyResults?.length ? { studyResults } : {})
+    ...(results ? { results: asJson(results) } : {}),
+    ...(studyResults?.length ? { studyResults: studyResults.map((bundle) => asJson(bundle)) } : {})
   };
 }
 

@@ -649,10 +649,14 @@ function deformationCaption({ view }: CapturedResultView): string {
   if (!view) return "";
   if (!view.showDeformed) return "Undeformed shape.";
   if (!view.deformation) return "Deformed shape (display only).";
-  const factor = formatDeformationFactor(view.deformation.factor);
   return view.deformation.kind === "mode_shape"
-    ? `Mode shape, ×${factor} visual emphasis (display only).`
-    : `Deformed shape, ×${factor} exaggeration (display only).`;
+    ? `Mode shape, ×${formatDeformationFactor(view.deformation.factor)} visual emphasis (display only).`
+    : deformedShapeCaption(view.deformation.factor);
+}
+
+function deformedShapeCaption(factor: number): string {
+  if (factor === 1) return "Deformed shape at true scale.";
+  return `Deformed shape, ×${formatDeformationFactor(factor)} ${factor > 1 ? "exaggeration" : "reduction"} (display only).`;
 }
 
 function fieldForReport(fields: ResultField[], type: ResultField["type"], capture?: CapturedResultView): ResultField | undefined {

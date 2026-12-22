@@ -6,6 +6,7 @@ import { geometryReplacementLosses } from "../geometryReplacement";
 import { MAX_LOCAL_PROJECT_FILE_BYTES, type SampleAnalysisType, type SampleModelId, type SampleProjectResponse } from "../lib/api";
 import { buildLocalProjectFile, portableResultBundle, projectFileResults, resultBundlesByStudy, suggestedProjectFilename, type LocalProjectFile, type LocalResultBundle } from "../projectFile";
 import type { MeshController } from "./meshController";
+import { withoutVolume } from "../resultVolume";
 import { openStep, withDefaultView } from "./navigation";
 import type { PersistenceController } from "./persistence";
 import { openDocument, studyById } from "./projectDocument";
@@ -238,8 +239,9 @@ export function createProjectActions(runtime: WorkspaceRuntime, services: Projec
         if (target === "cancelled") return;
         const startedAt = isAnalyticsEnabled() ? performance.now() : null;
         const savedAt = new Date().toISOString();
-        const { results: firstResults, studyResults } = projectFileResults(project, await currentBundles(state));
-        const { blob, resultsIncluded } = projectFileBlob(buildLocalProjectFile(project, displayModel, savedAt, firstResults, { activeStudyId: activeStudyId ?? undefined, studyResults }));
+        const bundles = await currentBundles(state);
+        const { results: firstResults, studyResults } = projectFileResults(project, bundles);
+        const { blob, resultsIncluded, volumeCount } = projectFileBlob(buildLocalProjectFile(project, displayModel, savedAt, firstResults, { activeStudyId: activeStudyId ?? undefined, studyResults, volumes: "include" }));
         await target.save(blob);
         const bucket = startedAt === null ? null : durationBucket(performance.now() - startedAt);
         if (bucket) trackDetail("export_latency", bucket);
@@ -247,8 +249,9 @@ export function createProjectActions(runtime: WorkspaceRuntime, services: Projec
         trackParts(displayModel.bodyCount);
         trackDetail("feature_category", "export");
         trackUsage("export_completed");
+        const volumesLeftOut = volumeCount < Object.values(bundles).filter((bundle) => bundle.volumeMesh).length;
         say(runtime, resultsIncluded
-          ? "Project saved to local disk."
+          ? `Project saved to local disk.${volumesLeftOut ? " The values inside the parts were too large for the file. After opening it, run the simulation again to see contours on a section." : ""}`
           : `Project setup saved to local disk without its results: with them the file would exceed the ${MAX_LOCAL_PROJECT_FILE_BYTES / 1024 / 1024} MiB that OpenFEA can open.`);
       } catch (error) {
         if (isAbortError(error)) return;
@@ -314,19 +317,29 @@ function importedSessions(project: Project, response: SampleProjectResponse): Re
   }, {});
 }
 
-/** The largest form of the file that OpenFEA can open again: indented, then compact, then without results. */
-export function projectFileBlob(file: LocalProjectFile, limit = MAX_LOCAL_PROJECT_FILE_BYTES): { blob: Blob; resultsIncluded: boolean } {
+/** The largest form of the file that OpenFEA can open again: indented, then compact, then without values inside the parts, then without results. */
+export function projectFileBlob(file: LocalProjectFile, limit = MAX_LOCAL_PROJECT_FILE_BYTES): { blob: Blob; resultsIncluded: boolean; volumeCount: number } {
   const asBlob = (content: LocalProjectFile, indent?: number) => new Blob([JSON.stringify(content, null, indent)], { type: "application/json" });
   const { results, studyResults, ...setup } = file;
-  const attempts = [() => asBlob(file, 2), () => asBlob(file)];
+  const volumeCount = [results, ...(studyResults ?? [])].filter((bundle) => bundle?.volume).length;
+  const surfaceOnly = () => ({
+    ...file,
+    ...(results ? { results: withoutVolume(results) } : {}),
+    ...(studyResults ? { studyResults: studyResults.map(withoutVolume) } : {})
+  });
+  const attempts = [
+    { write: () => asBlob(file, 2), volumeCount },
+    { write: () => asBlob(file), volumeCount },
+    ...(volumeCount ? [{ write: () => asBlob(surfaceOnly()), volumeCount: 0 }] : [])
+  ];
   for (const attempt of attempts) {
     try {
-      const blob = attempt();
-      if (blob.size <= limit) return { blob, resultsIncluded: true };
+      const blob = attempt.write();
+      if (blob.size <= limit) return { blob, resultsIncluded: true, volumeCount: attempt.volumeCount };
     } catch (error) {
       // A string longer than the engine allows is certainly over the limit.
       if (!(error instanceof RangeError)) throw error;
     }
   }
-  return { blob: asBlob(setup, 2), resultsIncluded: !results && !studyResults };
+  return { blob: asBlob(setup, 2), resultsIncluded: !results && !studyResults, volumeCount: 0 };
 }

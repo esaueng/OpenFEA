@@ -460,10 +460,22 @@ describe("RightPanel payload mass controls", () => {
     expect(rangeProgressPercent(5, 1, 4)).toBe(100);
   });
 
-  test("sets the result exaggeration slider fill to the current value", () => {
-    const markup = renderPanel("results", { stressExaggeration: 4 });
+  test("offers automatic, true and typed deformation scales while the deformed shape is drawn", () => {
+    const pressed = (label: string) => new RegExp(`aria-pressed="true">${label}</button>`);
+    const automatic = renderPanel("results", { showDeformed: true });
+    expect(automatic).toMatch(pressed("Automatic"));
+    expect(automatic).not.toContain("Times the real movement");
+    expect(renderPanel("results", { showDeformed: true, deformationScaleMode: "true_scale" })).toMatch(pressed("True scale"));
 
-    expect(markup).toContain("--range-progress:100%");
+    const typed = renderPanel("results", { showDeformed: true, deformationScaleMode: { factor: 250 } });
+    expect(typed).toMatch(pressed("Factor"));
+    expect(typed).toMatch(/Times the real movement<\/span><span class="input-with-unit"><input type="number"[^>]*value="250"/);
+
+    expect(renderPanel("results", { showDeformed: false })).not.toContain('aria-label="Deformation scale"');
+  });
+
+  test("shows whether element edges are drawn over the result", () => {
+    expect(renderPanel("results", { showElementEdges: true })).toContain('type="checkbox" aria-label="Element edges" checked=""');
   });
 
   test("shows result provenance labels in result metadata", () => {

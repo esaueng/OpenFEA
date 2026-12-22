@@ -60,6 +60,8 @@ export function workspaceUiSnapshot(state: WorkspaceState): WorkspaceUiSnapshot 
     showDimensions: viewer.showDimensions,
     sectionPlane: viewer.sectionPlane,
     stressExaggeration: viewer.stressExaggeration,
+    deformationScaleMode: viewer.deformationScaleMode,
+    showElementEdges: viewer.showElementEdges,
     resultFrameIndex: playback.frameIndex,
     resultPlaybackFps: playback.fps,
     resultPlaybackReverseLoop: playback.reverseLoop,
@@ -180,7 +182,9 @@ export function restoredWorkspaceState(record: ProjectRecord): WorkspaceState {
         modeIndex: ui.selectedModeIndex,
         stressComponent: ui.stressComponent,
         colorScaleSettings: ui.resultColorScaleSettings,
-        sectionPlane: ui.sectionPlane
+        sectionPlane: ui.sectionPlane,
+        deformationScaleMode: ui.deformationScaleMode,
+        showElementEdges: ui.showElementEdges
       })
     },
     playback: { ...framePosition(ui.resultFrameIndex ?? 0), ...definedOnly({ fps: ui.resultPlaybackFps, reverseLoop: ui.resultPlaybackReverseLoop }) },

@@ -123,7 +123,9 @@ export function sliceVolumeField(field: ResultVolumeField, plane: SectionPlaneEq
   const emit = (a: Float64Array, b: Float64Array, c: Float64Array) => {
     // A plane through a node collapses its triangle onto that node.
     if (samePoint(a, b) || samePoint(b, c) || samePoint(c, a)) return;
-    for (const vertex of [a, b, c]) {
+    // One winding for the whole cut, facing the removed half. The renderer lights the back
+    // of a triangle as if it faced away, which drew single elements in a darker colour.
+    for (const vertex of facesAlong(plane.normal, a, b, c) ? [a, c, b] : [a, b, c]) {
       positions.push(vertex[0]!, vertex[1]!, vertex[2]!);
       scalars.push(vertex[3]!);
     }
@@ -170,6 +172,13 @@ export function sliceVolumeField(field: ResultVolumeField, plane: SectionPlaneEq
     }
   }
   return { positions: Float32Array.from(positions), scalars: Float32Array.from(scalars) };
+}
+
+/** True when the corners, seen from the side `normal` points to, run anticlockwise. */
+function facesAlong(normal: readonly [number, number, number], a: Float64Array, b: Float64Array, c: Float64Array): boolean {
+  const [ux, uy, uz] = [b[0]! - a[0]!, b[1]! - a[1]!, b[2]! - a[2]!];
+  const [vx, vy, vz] = [c[0]! - a[0]!, c[1]! - a[1]!, c[2]! - a[2]!];
+  return normal[0] * (uy * vz - uz * vy) + normal[1] * (uz * vx - ux * vz) + normal[2] * (ux * vy - uy * vx) > 0;
 }
 
 function samePoint(a: Float64Array, b: Float64Array): boolean {

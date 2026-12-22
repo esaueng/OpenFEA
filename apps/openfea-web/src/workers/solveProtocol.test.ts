@@ -60,4 +60,21 @@ describe("solve worker protocol", () => {
 
     expect(transferablesForVariant(variant)).toEqual([typed.buffer]);
   });
+
+  test("hands over the values inside the part once each, and copies those of a streamed case", () => {
+    const volumeMesh = { nodePositions: new Float32Array(12), connectivity: new Uint32Array(4), nodesPerElement: 4 as const };
+    const stateWith = (...arrays: Float32Array[]) => ({ displacement: arrays[0], fields: [{ type: "displacement" as const, units: "mm", values: arrays[1]! }] });
+    const [first, second] = [stateWith(new Float32Array(12), new Float32Array(4)), stateWith(new Float32Array(12), new Float32Array(4))];
+    const variants = [first, second].map((state, index) => ({ id: `case:${index}`, fields: [], volumeStates: [state] })) as unknown as RunVariantResult[];
+    const result = { summary: {} as ResultSummary, fields: [], variants, volumeMesh, volumeStates: [first] } as unknown as LocalSolveResult;
+
+    const buffers = transferablesForSolveResult(result);
+    expect(new Set(buffers).size).toBe(buffers.length);
+    expect(buffers).toHaveLength(6);
+    // The first streamed case is part of the final result, so its buffers must still be there.
+    expect(transferablesForVariant(variants[0]!)).toEqual([]);
+    const received = structuredClone(result, { transfer: buffers });
+    expect(received.volumeStates![0]!.displacement).toHaveLength(12);
+    expect(volumeMesh.nodePositions).toHaveLength(0);
+  });
 });

@@ -3,10 +3,12 @@ import { addAfterEffect, useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useRef } from "react";
 import * as THREE from "three";
 import type { RotationAxis } from "../../modelOrientation";
+import type { DeformationScaleMode } from "../../resultDeformation";
 import type { PackedPreparedPlaybackCache } from "../../resultPlaybackCache";
 import type { UnitSystem } from "../../unitDisplay";
 import type { PayloadObjectSelection, PrintLayerOrientation, ResultMode, ResultPlaybackFrameController, SectionPlaneState, ThemeMode, ViewerLoadMarker, ViewerSupportMarker, ViewMode } from "../../workspaceViewTypes";
 import type { StepId } from "../StepNav";
+import type { ResultVolumeField } from "./results/volumeSection";
 import type { ViewerFaceTint } from "./viewerTypes";
 
 const VIEWER_STATS_LOG_INTERVAL_MS = 1000;
@@ -77,6 +79,7 @@ export function ViewerInvalidator({
   loadMarkers,
   printLayerOrientation,
   resultFields,
+  resultVolumeField,
   resultPlaybackBufferCache,
   resultPlaybackFrameController,
   resultMode,
@@ -87,7 +90,9 @@ export function ViewerInvalidator({
   sectionPlane,
   showDeformed,
   showDimensions,
+  showElementEdges,
   stressExaggeration,
+  deformationScaleMode,
   supportMarkers,
   themeMode,
   unitSystem,
@@ -102,6 +107,7 @@ export function ViewerInvalidator({
   loadMarkers: ViewerLoadMarker[];
   printLayerOrientation: PrintLayerOrientation | null;
   resultFields: ResultField[];
+  resultVolumeField?: ResultVolumeField;
   resultPlaybackBufferCache?: PackedPreparedPlaybackCache | null;
   resultPlaybackFrameController?: ResultPlaybackFrameController;
   resultMode: ResultMode;
@@ -113,7 +119,9 @@ export function ViewerInvalidator({
   sectionPlane: SectionPlaneState;
   showDeformed: boolean;
   showDimensions: boolean;
+  showElementEdges?: boolean;
   stressExaggeration: number;
+  deformationScaleMode?: DeformationScaleMode;
   supportMarkers: ViewerSupportMarker[];
   themeMode: ThemeMode;
   unitSystem: UnitSystem;
@@ -140,6 +148,7 @@ export function ViewerInvalidator({
     loadMarkers,
     printLayerOrientation,
     resultFields,
+    resultVolumeField,
     resultPlaybackBufferCache,
     resultPlaybackFrameController,
     resultMode,
@@ -150,7 +159,9 @@ export function ViewerInvalidator({
     sectionPlane,
     showDeformed,
     showDimensions,
+    showElementEdges,
     stressExaggeration,
+    deformationScaleMode,
     supportMarkers,
     themeMode,
     unitSystem,

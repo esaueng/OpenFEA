@@ -1,7 +1,7 @@
 import { finiteExtrema } from "@openfea/core";
 import { MAX_EMBEDDED_MODEL_BYTES, MAX_VISUAL_MESH_BYTES, isStructuralResultSummary } from "@openfea/schema";
 import { STUDY_TYPES } from "@openfea/study-core";
-import type { AnalysisMesh, CustomMaterial, DisplayModel, DynamicSolverSettings, MeshConvergenceRecord, MeshQuality, Project, ResultField, ResultRenderBounds, ResultSummary, RunEvent, RunVariantRef, RunVariantResult, Study, StudyAnalysisType, StudyRun } from "@openfea/schema";
+import type { AnalysisMesh, CustomMaterial, DisplayModel, DynamicSolverSettings, MeshConvergenceRecord, MeshQuality, Project, ResultField, ResultRenderBounds, ResultSummary, ResultVolumeMesh, ResultVolumeState, RunEvent, RunVariantRef, RunVariantResult, Study, StudyAnalysisType, StudyRun } from "@openfea/schema";
 import type { StepGeometryInspection, StepGeometryRepairReport } from "@openfea/mesh-intake";
 import { embedUploadedModelFile, type EmbeddedModelFile, type LocalResultBundle, type SolverSurfaceMesh, type StudyResultBundle } from "../projectFile";
 import { createLocalBlankProject, createLocalSampleProject, createLocalUploadResponse, openLocalProjectPayload } from "../localProjectFactory";
@@ -73,6 +73,8 @@ export interface ResultsResponse {
   variantRefs?: RunVariantRef[];
   activeVariantId?: string;
   surfaceMesh?: SolverSurfaceMesh;
+  volumeMesh?: ResultVolumeMesh;
+  volumeStates?: ResultVolumeState[];
   /** Solver diagnostics entries (e.g. core-solve-diagnostics with real mesh counts). */
   diagnostics?: unknown[];
   artifacts?: {

@@ -65,6 +65,17 @@ describe("slicing a volume field", () => {
     });
   });
 
+  test.each(PLANES)("%s: every triangle faces the removed half, so none is lit as if seen from behind", (_name, plane) => {
+    for (const order of [4, 10] as const) {
+      const { positions } = sliceVolumeField(volumeField(order, 2), plane);
+      for (let index = 0; index < positions.length; index += 9) {
+        const [a, b, c] = [0, 3, 6].map((offset) => new THREE.Vector3().fromArray(positions, index + offset)) as [THREE.Vector3, THREE.Vector3, THREE.Vector3];
+        const triangle = new THREE.Triangle(a, b, c);
+        if (triangle.getArea() > 1e-9) expect(triangle.getNormal(new THREE.Vector3()).dot(new THREE.Vector3(...plane.normal))).toBeCloseTo(-1, 6);
+      }
+    }
+  });
+
   test("follows the curvature a quadratic element carries", () => {
     const parabola = (x: number) => x * x;
     // One cell, cut half way: every ten-node element crosses the plane through mid-edge nodes

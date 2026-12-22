@@ -10,6 +10,7 @@ import type { ModelBody } from "../modelBodies";
 import type { RotationAxis } from "../modelOrientation";
 import type { SelectedResultExportFormat } from "../report/selectedResultExport";
 import type { ResultColorScaleSettings } from "../resultColorScale";
+import type { DeformationScaleMode } from "../resultDeformation";
 import { compatibleResultModeForSummary, openingResultFrameIndex } from "../resultFields";
 import type { PreparedPlaybackFrameCache } from "../resultPlaybackCache";
 import { availableStressComponents, resultProbeTopologySignature, type ResultProbePin } from "../resultSelection";
@@ -65,7 +66,10 @@ export interface ViewerState {
   showDeformed: boolean;
   showDimensions: boolean;
   sectionPlane: SectionPlaneState;
+  /** Multiplies the automatic deformation scale, and the amplitude of a mode shape. */
   stressExaggeration: number;
+  deformationScaleMode: DeformationScaleMode;
+  showElementEdges: boolean;
   fitSignal: number;
   viewAxis: RotationAxis | null;
   viewAxisSignal: number;
@@ -219,6 +223,8 @@ export function initialWorkspaceState(seed: WorkspaceSeed = {}): WorkspaceState 
       showDimensions: false,
       sectionPlane: { ...DEFAULT_SECTION_PLANE },
       stressExaggeration: 1.8,
+      deformationScaleMode: "fit",
+      showElementEdges: false,
       fitSignal: 0,
       viewAxis: null,
       viewAxisSignal: 0,

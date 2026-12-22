@@ -9,7 +9,7 @@ import type { WorkspaceRuntime } from "./runtime";
 import { patchSlice, withMessage, type DraftState, type ViewerState } from "./workspaceState";
 
 /** Fields a control sets directly, with nothing else to keep in step. */
-type ViewerSettings = Partial<Pick<ViewerState, "viewMode" | "projectionMode" | "resultMode" | "stressComponent" | "sectionPlane" | "stressExaggeration" | "showWorstMeshElements" | "highlightedBodyId" | "renderBounds">>;
+type ViewerSettings = Partial<Pick<ViewerState, "viewMode" | "projectionMode" | "resultMode" | "stressComponent" | "sectionPlane" | "stressExaggeration" | "deformationScaleMode" | "showElementEdges" | "showWorstMeshElements" | "highlightedBodyId" | "renderBounds">>;
 
 export function createViewerActions({ store, select }: WorkspaceRuntime) {
   return {

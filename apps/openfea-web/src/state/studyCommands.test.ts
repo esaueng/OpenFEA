@@ -63,12 +63,13 @@ describe("study commands", () => {
     expect(undoDocument(added).activeStudyId).toBe(study.id);
   });
 
-  test("deleting the open study opens the one next to it and drops its convergence records", () => {
+  test("deleting the open study opens the one next to it and drops the records of its runs", () => {
     const second = derived(study, "modal_analysis");
-    const both = { ...project, studies: [study, second], convergenceRecords: [{ id: "c1", studyId: study.id }, { id: "c2", studyId: second.id }] } as unknown as typeof project;
+    const both = { ...project, studies: [study, second], convergenceRecords: [{ id: "c1", studyId: study.id }, { id: "c2", studyId: second.id }], runHistory: [{ runId: "r1", studyId: study.id }, { runId: "r2", studyId: second.id }] } as unknown as typeof project;
     const deleted = deleteStudyFromDocument(openDocument(both, displayModel, study.id), study.id);
     expect(deleted.activeStudyId).toBe(second.id);
     expect(deleted.project?.convergenceRecords?.map((record) => record.id)).toEqual(["c2"]);
+    expect(deleted.project?.runHistory?.map((record) => record.runId)).toEqual(["r2"]);
     expect(undoDocument(deleted).project?.studies).toHaveLength(2);
   });
 

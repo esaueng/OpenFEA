@@ -10,6 +10,7 @@
  */
 
 import { packNumericArrays, unpackNumericArrays } from "./numericPacking";
+import { withoutVolume, type VolumeHolder } from "../resultVolume";
 import { createProjectLibrary } from "./projectLibrary";
 
 const DB_NAME = "opencae-local-results";
@@ -37,7 +38,21 @@ export function isLocalResultsStoreAvailable(): boolean {
   return typeof indexedDB !== "undefined";
 }
 
-export async function saveLocalRunResults(runId: string, results: unknown): Promise<void> {
+/** Without room for everything, the values inside the part go first: a new run brings them back. */
+async function withoutVolumeOnFailure(content: object, save: (content: object) => Promise<void>): Promise<void> {
+  try {
+    await save(content);
+  } catch (error) {
+    if (!("volumeMesh" in content || "volumeStates" in content)) throw error;
+    await save(withoutVolume(content as VolumeHolder));
+  }
+}
+
+export function saveLocalRunResults(runId: string, results: object): Promise<void> {
+  return withoutVolumeOnFailure(results, (content) => putRunResults(runId, content));
+}
+
+async function putRunResults(runId: string, results: object): Promise<void> {
   const packed = packNumericArrays(results);
   const db = await openResultsDb();
   try {
@@ -60,7 +75,11 @@ export async function loadLocalRunResults<T>(runId: string): Promise<T | null> {
   }
 }
 
-export async function saveLocalRunVariantResult(runId: string, variantId: string, result: unknown): Promise<void> {
+export function saveLocalRunVariantResult(runId: string, variantId: string, result: object): Promise<void> {
+  return withoutVolumeOnFailure(result, (content) => putRunVariantResult(runId, variantId, content));
+}
+
+async function putRunVariantResult(runId: string, variantId: string, result: object): Promise<void> {
   const packed = packNumericArrays(result);
   const db = await openResultsDb();
   try {

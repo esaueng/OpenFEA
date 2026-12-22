@@ -71,6 +71,13 @@ export function staticResults(runId: string, maxStress = 3): LocalResultBundle {
   };
 }
 
+/** Static results that say a finite element solve computed them. */
+export function computedResults(runId: string, maxStress = 3): LocalResultBundle {
+  const bundle = staticResults(runId, maxStress);
+  const provenance = { kind: "opencae_core_fea", solver: "opencae-core-sparse-tet", solverVersion: "0.1.4", meshSource: "actual_volume_mesh", resultSource: "computed", units: "mm-N-s-MPa" };
+  return { ...bundle, summary: { ...bundle.summary, provenance } as LocalResultBundle["summary"] };
+}
+
 /** Five output frames, 5 ms apart, with the highest stress in frame 3. */
 export function dynamicResults(runId: string): LocalResultBundle {
   const peaks = [0, 1, 2, 4, 3];

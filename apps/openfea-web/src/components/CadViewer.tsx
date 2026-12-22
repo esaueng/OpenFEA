@@ -196,7 +196,10 @@ export function CadViewer(props: CadViewerProps) {
           sectionPlane={props.sectionPlane}
           showDeformed={effectiveShowDeformed}
           showDimensions={props.showDimensions}
+          showElementEdges={props.showElementEdges}
           stressExaggeration={props.stressExaggeration}
+          deformationScaleMode={props.deformationScaleMode}
+          resultVolumeField={props.resultVolumeField}
           supportMarkers={props.supportMarkers}
           themeMode={props.themeMode}
           unitSystem={props.unitSystem}
@@ -349,6 +352,7 @@ export function CadViewer(props: CadViewerProps) {
         projectionMode={projectionMode}
         showDimensions={props.showDimensions}
         sectionPlane={props.sectionPlane}
+        sectionNote={effectiveViewMode === "results" ? props.sectionNote : undefined}
         meshShown={effectiveViewMode === "results" ? null : props.viewMode === "mesh"}
         onCameraView={(view) => setGizmoViewRequest((request) => ({ view: view === "iso" ? VIEWER_ISOMETRIC_GIZMO_VIEW : view, signal: request.signal + 1 }))}
         onProjectionModeChange={props.onProjectionModeChange}

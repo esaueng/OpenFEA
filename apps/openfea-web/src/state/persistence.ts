@@ -210,6 +210,8 @@ function persistedParts(state: WorkspaceState) {
     showDimensions: viewer.showDimensions,
     sectionPlane: viewer.sectionPlane,
     stressExaggeration: viewer.stressExaggeration,
+    deformationScaleMode: viewer.deformationScaleMode,
+    showElementEdges: viewer.showElementEdges,
     // While playing, the position moves several times a second.
     frameIndex: playback.playing ? null : playback.frameIndex,
     fps: playback.fps,

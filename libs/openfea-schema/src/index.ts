@@ -2,7 +2,7 @@ export { isBucklingResultSummary, isModalResultSummary, isModeShapeResultSummary
 import { z } from "zod";
 export { ELASTIC_SUPPORT_STIFFNESS_UNITS, SUPPORT_COMPONENTS, elasticSupportStiffness, fixedSupportComponents } from "./supports";
 export type { SupportComponent } from "./supports";
-import { CONSTRAINT_TYPES, LOAD_TYPES, RESULT_FIELD_TYPES, STUDY_ANALYSIS_TYPES, UNSUPPORTED_TYPE } from "./analysisTypes";
+import { CONSTRAINT_TYPES, LOAD_TYPES, RESULT_FIELD_TYPES, STUDY_ANALYSIS_TYPES, UNSUPPORTED_TYPE, type ResultFieldType } from "./analysisTypes";
 export { CONSTRAINT_TYPES, LOAD_TYPES, RESULT_FIELD_TYPES, STUDY_ANALYSIS_TYPES, UNSUPPORTED_TYPE, assertNever, isResultFieldType, isSupportedConstraintType, isSupportedLoadType, isSupportedStudyType } from "./analysisTypes";
 export type { ResultFieldType, SupportedConstraintType, SupportedLoadType, SupportedStudyType } from "./analysisTypes";
 import { carryUnsupportedEntry } from "./unsupportedEntries";
@@ -937,6 +937,44 @@ export const MeshConvergenceRecordSchema = z.object({
   }
 });
 
+const shortText = z.string().max(300);
+
+/** One part of a run's setup in plain words, so that two runs can be compared. */
+export const RunSetupItemSchema = z.object({
+  key: shortText,
+  label: shortText,
+  parts: z.array(shortText).max(8),
+  /** The same words in US units, where they differ. */
+  partsUS: z.array(shortText).max(8).optional(),
+  /** Tells apart values that read the same. */
+  digest: shortText
+});
+
+/** What stays of a finished run once a later one replaces its fields. */
+export const RunHistoryRecordSchema = z.object({
+  version: z.literal(1),
+  runId: boundedId,
+  studyId: boundedId,
+  finishedAt: shortText,
+  /** The load case, combination or envelope that the figures belong to, when the run solved several. */
+  caseName: shortText.optional(),
+  mesh: z.object({ nodes: z.number().int().positive(), elements: z.number().int().positive() }).optional(),
+  /** Share of the load carried, when the part could not take all of it. */
+  loadFraction: z.number().min(0).max(1).optional(),
+  figures: z.array(z.object({ id: shortText, value: z.number(), units: shortText })).max(12),
+  setup: z.array(RunSetupItemSchema).max(200),
+  /** Covers everything the solver read, also what `setup` has no words for. */
+  setupDigest: shortText
+});
+/** Runs kept for each study. */
+export const RUN_HISTORY_LIMIT = 20;
+
+/** A record this version cannot read is left out; it never keeps a project from opening. */
+const RunHistorySchema = z.array(z.unknown()).transform((records) => records.flatMap((record) => {
+  const parsed = RunHistoryRecordSchema.safeParse(record);
+  return parsed.success ? [parsed.data] : [];
+})).optional().catch(undefined);
+
 export const ProjectSchema = z.object({
   id: boundedId,
   name: z.string().min(1).max(MAX_PROJECT_NAME_LENGTH),
@@ -945,6 +983,8 @@ export const ProjectSchema = z.object({
   geometryFiles: z.array(GeometryFileSchema),
   customMaterials: z.array(CustomMaterialSchema).optional(),
   convergenceRecords: z.array(MeshConvergenceRecordSchema).optional(),
+  /** Finished runs of every study, oldest first. */
+  runHistory: RunHistorySchema,
   studies: z.array(StudySchema),
   createdAt: z.string(),
   updatedAt: z.string()
@@ -1314,10 +1354,33 @@ export type ThermalResultSummary = Omit<z.infer<typeof ThermalResultSummarySchem
 export type ResultSummary = StructuralResultSummary | ModalResultSummary | BucklingResultSummary | ThermalResultSummary;
 export type RunVariantKind = z.infer<typeof RunVariantKindSchema>;
 export type GoverningVariantIndex = z.infer<typeof GoverningVariantIndexSchema>;
-export type RunVariantResult = Omit<z.infer<typeof RunVariantResultSchema>, "summary"> & { summary: ResultSummary };
+/** The solid mesh of a result. Mirrors `CoreVolumeMesh` of @openfea/core. */
+export interface ResultVolumeMesh {
+  /** x, y, z per node, undeformed, in the coordinates of the result surface mesh. */
+  nodePositions: Float32Array;
+  connectivity: Uint32Array;
+  nodesPerElement: 4 | 10;
+  /** Yield strength at each node in MPa, 0 where its material has none. */
+  yieldStrengths?: Float32Array;
+}
+/** The fields inside the part at one moment, or of one mode. Mirrors `CoreVolumeState`. */
+export interface ResultVolumeState {
+  frameIndex?: number;
+  modeIndex?: number;
+  fields: Array<{ type: ResultFieldType; component?: StressComponent; units: string; values: Float32Array }>;
+  /** x, y, z per node, in the unit of the displacement or mode-shape field. */
+  displacement?: Float32Array;
+}
+export type RunVariantResult = Omit<z.infer<typeof RunVariantResultSchema>, "summary"> & {
+  summary: ResultSummary;
+  /** Values inside the part. Kept out of the schema: they are typed arrays, stored on this device only or encoded in a project file. */
+  volumeStates?: ResultVolumeState[];
+};
 export type RunVariantRef = z.infer<typeof RunVariantRefSchema>;
 export type MeshConvergenceRung = z.infer<typeof MeshConvergenceRungSchema>;
 export type MeshConvergenceRecord = z.infer<typeof MeshConvergenceRecordSchema>;
+export type RunSetupItem = z.infer<typeof RunSetupItemSchema>;
+export type RunHistoryRecord = z.infer<typeof RunHistoryRecordSchema>;
 export type SolveRecord = z.infer<typeof SolveRecordSchema>;
 export type StudyRun = z.infer<typeof StudyRunSchema>;
 export type Study = z.infer<typeof StudySchema>;

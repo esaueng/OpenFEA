@@ -139,6 +139,52 @@ describe("slender steel column, 200 x 10 x 10 mm", () => {
   });
 });
 
+describe("results inside the part", () => {
+  /** Value of each surface node's twin in the solid mesh. The part has one material, so positions identify nodes. */
+  function insideAtSurface(result: ReturnType<typeof solve>, values: Float32Array): number[] {
+    const { nodePositions } = result.volumeMesh!;
+    const byPosition = new Map(Array.from(values, (value, node) => [nodePositions.slice(node * 3, node * 3 + 3).join(), value]));
+    return (result.surfaceMesh as { nodes: number[][] }).nodes.map((point) => byPosition.get(point.map(Math.fround).join())!);
+  }
+
+  test("conduction falls linearly through the part, not only along its skin", () => {
+    const result = solve(study("steady_state_thermal", {
+      constraints: [support("prescribed_temperature", "left", { value: 100 }), support("prescribed_temperature", "right", { value: 20 })]
+    }), block(60, 20));
+    const { nodePositions } = result.volumeMesh!;
+    const [temperature, heatFlux] = result.volumeStates![0]!.fields;
+    const xs = Array.from({ length: temperature!.values.length }, (_, node) => nodePositions[node * 3]!);
+    const [left, right] = [Math.min(...xs), Math.max(...xs)];
+    expect(xs.length).toBeGreaterThan((result.surfaceMesh as { nodes: unknown[] }).nodes.length);
+    temperature!.values.forEach((value, node) => expect(value).toBeCloseTo(100 - 80 * (xs[node]! - left) / (right - left), 3));
+    for (const field of [temperature!, heatFlux!]) {
+      expect(insideAtSurface(result, field.values)).toEqual(result.fields.find((candidate) => candidate.type === field.type)!.values.map(Math.fround));
+    }
+  });
+
+  test("every load case, combination and the envelope matches its own surface", () => {
+    const result = solve({
+      ...study("static_stress", { loads: [load("force", "right", { value: 500, units: "N", direction: [0, -1, 0] }), load("force", "top", { value: 400, units: "N", direction: [0, 0, -1] })] }),
+      loadCases: [{ id: "down", name: "Down", enabled: true, loadIds: ["force-right"] }, { id: "side", name: "Side", enabled: true, loadIds: ["force-top"] }],
+      loadCombinations: [{ id: "both", name: "Both", enabled: true, factors: [{ caseId: "down", factor: 1 }, { caseId: "side", factor: -2 }] }]
+    } as Study, block(60, 20));
+    expect(result.variants!.map((variant) => variant.kind)).toEqual(["case", "case", "combination", "envelope"]);
+    expect(result.volumeStates).toBe(result.variants![0]!.volumeStates);
+    for (const variant of result.variants!) {
+      const [state] = variant.volumeStates!;
+      for (const inside of state!.fields) {
+        const surface = variant.fields.find((field) => field.type === inside.type && field.component === inside.component && field.location === "node")!;
+        expect(surface.values.map(Math.fround), `${variant.id} ${inside.type} ${inside.component}`).toEqual(insideAtSurface(result, inside.values));
+      }
+      // The safety factor inside comes from the strength of each node and the stress there.
+      const safetyFactor = variant.fields.find((field) => field.type === "safety_factor" && field.location === "node")!;
+      const strengths = insideAtSurface(result, result.volumeMesh!.yieldStrengths!);
+      const stresses = insideAtSurface(result, state!.fields.find((field) => field.component === "von_mises")!.values);
+      safetyFactor.values.forEach((value, node) => within(Math.min(10_000, strengths[node]! / stresses[node]!), value, 1e-6));
+    }
+  });
+});
+
 describe("yielding", () => {
   test("a bar carries its yield load and no more", () => {
     const rollers = (["left", "front", "bottom"] as const).map((face) => support("symmetry", face));

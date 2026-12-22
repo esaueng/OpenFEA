@@ -39,6 +39,21 @@ describe("stored runs", () => {
     expect(Array.isArray(loaded?.fields[0]?.values)).toBe(true);
   });
 
+  test("without room for everything are kept without the values inside the part", async () => {
+    const put = IDBObjectStore.prototype.put;
+    vi.spyOn(IDBObjectStore.prototype, "put").mockImplementation(function (this: IDBObjectStore, entry: { results?: object; result?: object }) {
+      const content = entry.results ?? entry.result ?? {};
+      if ("volumeMesh" in content || "volumeStates" in content) throw new DOMException("Full", "QuotaExceededError");
+      return put.call(this, entry);
+    } as typeof put);
+    const volumeStates = [{ fields: [] }];
+    await saveLocalRunResults("run-1", { summary: "kept", volumeMesh: {}, volumeStates, variants: [{ id: "a", volumeStates }] });
+    await saveLocalRunVariantResult("run-1", "a", { id: "a", volumeStates });
+    expect(await loadLocalRunResults("run-1")).toEqual({ summary: "kept", variants: [{ id: "a" }] });
+    expect(await loadLocalRunVariantResult("run-1", "a")).toEqual({ id: "a" });
+    vi.restoreAllMocks();
+  });
+
   test("the oldest go beyond the last four when no project shows them", async () => {
     await saveRuns("a", "b", "c", "d", "e", "f");
     expect(await storedRuns("a", "b", "c", "d", "e", "f")).toEqual(["c", "d", "e", "f"]);
