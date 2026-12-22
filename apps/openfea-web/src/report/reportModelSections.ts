@@ -30,6 +30,7 @@ import {
   temperatureForUnits,
   type UnitSystem
 } from "../unitDisplay";
+import { displayUnit, toDisplayUnit } from "@openfea/units";
 import { MISSING, type ReportBoundaryFigure, type ReportRow, type ReportTable } from "./reportTypes";
 
 const AXES = ["X", "Y", "Z"] as const;
@@ -116,9 +117,9 @@ function materialReportTargets(study: Study, bodyIds: readonly string[] | undefi
   }));
 }
 
-export function thermalMaterialTable(study: Study, customMaterials: Project["customMaterials"], bodyIds?: readonly string[]): ReportTable {
+export function thermalMaterialTable(study: Study, unitSystem: UnitSystem, customMaterials: Project["customMaterials"], bodyIds?: readonly string[]): ReportTable {
   return {
-    headers: ["Material / target", "Thermal conductivity (W/(m K))"],
+    headers: ["Material / target", `Thermal conductivity (${displayUnit("thermal_conductivity", unitSystem).symbol})`],
     rows: materialReportTargets(study, bodyIds).map(({ assignment, target }) => {
       if (!assignment) return [`${MISSING} / ${target}`, MISSING];
       const material = tryResolveReportMaterial(assignment.materialId, customMaterials);
@@ -126,7 +127,7 @@ export function thermalMaterialTable(study: Study, customMaterials: Project["cus
       const conductivity = effective?.thermalConductivity ?? material?.thermalConductivity;
       return [
         `${material ? reportMaterialName(material) : assignment.materialId} / ${target}`,
-        typeof conductivity === "number" && Number.isFinite(conductivity) ? formatResultNumber(conductivity) : MISSING
+        typeof conductivity === "number" && Number.isFinite(conductivity) ? formatResultNumber(toDisplayUnit(conductivity, "thermal_conductivity", unitSystem)) : MISSING
       ];
     }),
     emptyMessage: "No material assignments recorded."

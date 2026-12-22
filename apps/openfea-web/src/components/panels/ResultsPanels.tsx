@@ -42,7 +42,7 @@ export function ResultsPanel(props: RightPanelProps) {
       <Panel title="Results" helper="View stress and displacement directly on the 3D model.">
         {props.runError
           ? <p className="panel-warning" role="alert"><AlertTriangle size={16} aria-hidden="true" />The last run failed. {props.runError}</p>
-          : <Callout>Run a simulation to see results.</Callout>}
+          : <Callout>{props.canCancelSimulation ? "The simulation is running. Its results open here when it is done." : "Run a simulation to see results."}</Callout>}
       </Panel>
     );
   }

@@ -64,7 +64,7 @@ describe("results stay when the study changes", () => {
   test("undo of an edit made after the run makes the results current again; redo outdates them again", async () => {
     const runtime = await solvedRuntime();
     runtime.documents.assignMaterial("mat-steel");
-    expect(sessionFor(runtime)?.outdatedBy).toBe("Material assigned to Bracket body.");
+    expect(sessionFor(runtime)?.outdatedBy).toBe("Steel assigned to Bracket body.");
     runtime.documents.undo();
     expect(sessionFor(runtime)?.outdatedBy).toBeNull();
     runtime.documents.redo();

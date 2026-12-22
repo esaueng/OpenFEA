@@ -1974,6 +1974,7 @@ describe("RightPanel payload mass controls", () => {
     const html = renderPanel("results", { resultSummary: null });
 
     expect(html).toContain("Run a simulation to see results.");
+    expect(renderPanel("results", { resultSummary: null, canCancelSimulation: true })).toContain("The simulation is running.");
     expect(html).not.toContain("Max stress");
     expect(html).not.toContain("Safety factor");
     expect(html).not.toContain("Result mode");

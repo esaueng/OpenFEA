@@ -180,7 +180,7 @@ describe("materials", () => {
   test("a body's material changes on its own", () => {
     const whole = assignMaterialInStudy(study, { materialId: "mat-steel" }).study;
     const { study: next, message } = assignMaterialInStudy(whole, { materialId: "mat-pla", parameters: { infillDensity: 35 }, bodyId: "step-object-2" });
-    expect(message).toMatch(/^Material assigned to Body 2\./);
+    expect(message).toMatch(/^PLA Plastic assigned to Body 2\./);
     expect(next.materialAssignments).toEqual([
       whole.materialAssignments[0],
       { id: "assign-material-step-object-2", materialId: "mat-pla", selectionRef: whole.materialAssignments[0]!.selectionRef, bodyId: "step-object-2", parameters: { infillDensity: 35 }, status: "complete" }

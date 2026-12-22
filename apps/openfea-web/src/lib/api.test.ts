@@ -806,7 +806,7 @@ describe("api", () => {
         startTime: 0,
         endTime: 0.1,
         timeStep: 0.001,
-        outputInterval: 0.001,
+        outputInterval: 0.005,
         dampingRatio: 0.02,
         integrationMethod: "newmark_average_acceleration",
         loadProfile: "ramp"

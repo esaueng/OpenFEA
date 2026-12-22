@@ -363,7 +363,7 @@ function workspaceForProject(state: WorkspaceState, response: SampleProjectRespo
     navigation: { homeRequested: false, activeStep: "model", openEntry: null },
     selection: EMPTY_SELECTION,
     drafts: { ...state.drafts, payloadPreview: null, loadEdit: null, printLayerOrientation: undefined },
-    viewer: { ...state.viewer, viewMode: "model", captureViewMode: null, renderBounds: null, probes: [], probeLimitReached: false, showWorstMeshElements: false, highlightedBodyId: null, modeIndex: firstModeIndex(data) },
+    viewer: { ...state.viewer, viewMode: "model", captureViewMode: null, renderBounds: null, sectionPlane: fresh.viewer.sectionPlane, probes: [], probeLimitReached: false, showWorstMeshElements: false, highlightedBodyId: null, modeIndex: firstModeIndex(data) },
     playback: { ...fresh.playback, fps: state.playback.fps, reverseLoop: state.playback.reverseLoop },
     mesh: IDLE_MESH,
     notices: { ...fresh.notices, openNote: response.notice ?? null },

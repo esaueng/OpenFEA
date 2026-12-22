@@ -1,7 +1,7 @@
 import type { CSSProperties } from "react";
 import { AlertTriangle, FileDown, Pause, Play } from "lucide-react";
 import type { BucklingResultSummary, ModalResultSummary } from "@openfea/schema";
-import { MODAL_DIRECTIONS, PROJECTED_PARTICIPATION_NOTE, cumulativeParticipation, formatMassKg, formatMassPercent, formatMassTripleKg } from "../../../modalMassParticipation";
+import { MODAL_DIRECTIONS, PROJECTED_PARTICIPATION_NOTE, cumulativeParticipation, formatMassPercent, formatModalMass, formatModalMassTriple } from "../../../modalMassParticipation";
 import { BUCKLING_LIMIT_NOTE, assessBuckling, formatLoadFactor } from "../../../resultAssessment";
 import { resultScaleCssGradient } from "../../../resultColorScale";
 import { dynamicPlaybackFrames } from "../../../resultFields";
@@ -97,7 +97,7 @@ export function ModalResultsPanelContent({
             </p>
           )}
           <p className="modal-participation-note">
-            {`Percent of total mass ${formatMassKg(participation.totalMass, participation.massUnits)}. Unconstrained mass X / Y / Z: ${formatMassTripleKg(participation.unconstrainedMass, participation.massUnits)}.`}
+            {`Percent of total mass ${formatModalMass(participation.totalMass, participation.massUnits, project.unitSystem)}. Unconstrained mass X / Y / Z: ${formatModalMassTriple(participation.unconstrainedMass, participation.massUnits, project.unitSystem)}.`}
             {participation.computedOnProjectedModel ? ` ${PROJECTED_PARTICIPATION_NOTE}` : ""}
           </p>
         </Collapsible>
@@ -116,7 +116,7 @@ export function ModalResultsPanelContent({
               <Info label="Eigenvalue" value={activeMode.eigenvalue.toExponential(3)} />
               <Info label="Scaled residual" value={activeMode.scaledResidual.toExponential(2)} />
               {participation && activeParticipation && (
-                <Info label="Effective mass X / Y / Z" value={formatMassTripleKg(activeParticipation.effectiveMass, participation.massUnits)} />
+                <Info label="Effective mass X / Y / Z" value={formatModalMassTriple(activeParticipation.effectiveMass, participation.massUnits, project.unitSystem)} />
               )}
               <Info label="Shape units" value="normalized" />
             </div>

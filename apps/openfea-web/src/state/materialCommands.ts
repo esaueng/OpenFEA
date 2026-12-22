@@ -13,7 +13,7 @@ export function assignMaterialInStudy(
     customMaterials?: readonly CustomMaterial[];
   }
 ): StudyEdit {
-  resolveMaterial(materialId, customMaterials);
+  const { name } = resolveMaterial(materialId, customMaterials);
   if (parameters.manufacturingProcessId !== undefined) {
     assertCompatibleManufacturingProcess(materialId, parameters.manufacturingProcessId, customMaterials);
   }
@@ -22,7 +22,7 @@ export function assignMaterialInStudy(
   if (!bodyId) {
     return {
       study: { ...study, materialAssignments: [{ id: "assign-material-current", materialId, selectionRef, parameters, status: "complete" }] },
-      message: `Material assigned to ${bodySelection?.name ?? "model"}.`
+      message: `${name} assigned to ${bodySelection?.name ?? "model"}.`
     };
   }
   const label = bodyLabelForId(bodyId);
@@ -36,7 +36,7 @@ export function assignMaterialInStudy(
   const remesh = study.meshSettings.status === "complete" && !meshCarriesBodyIdentity(study);
   return {
     study: { ...study, materialAssignments, ...(remesh ? { meshSettings: meshSettingsWithoutMesh(study.meshSettings) } : {}) },
-    message: remesh ? `Material assigned to ${label}. Regenerate the mesh so each body keeps its own material.` : `Material assigned to ${label}.`
+    message: `${name} assigned to ${label}.${remesh ? " Regenerate the mesh so each body keeps its own material." : ""}`
   };
 }
 

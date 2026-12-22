@@ -88,8 +88,8 @@ describe("buildReportData", () => {
       appliedHeat: 8, generatedHeat: 0, reactionHeat: -8, heatRateUnits: "W",
       energyBalanceRelativeError: 0, provenance: productionSummary.provenance
     } });
-    expect(data.materials.headers).toEqual(["Material / target", "Thermal conductivity (W/(m K))"]);
-    expect(data.materials.rows[0]?.[1]).toBe("167");
+    expect(data.materials.headers).toEqual(["Material / target", `Thermal conductivity (${unitSystem === "US" ? "BTU/(h·ft·°F)" : "W/(m·K)"})`]);
+    expect(Number(data.materials.rows[0]?.[1])).toBeCloseTo(unitSystem === "US" ? 167 / 1.730735 : 167, 1);
     expect(data.boundaryFigure.title).toBe("Thermal boundary conditions on the model");
     expect(data.boundaryFigure.caption).toBe("Undeformed model. Labels match the Supports and Loads tables below.");
     expect(data.supports.rows[0]?.slice(0, 2)).toEqual(["T 1", unitSystem === "US" ? "Fixed temperature (68\u00a0°F)" : "Fixed temperature (20\u00a0°C)"]);
@@ -637,6 +637,9 @@ describe("buildReportData", () => {
     expect(table.rows[0]).toEqual(["1", "59.66 Hz", "0 kg", "0.0%", "0 kg", "0.0%", "6.588 kg", "61.0%"]);
     expect(table.rows.at(-1)).toEqual(["Cumulative", "", "0 kg", "0.0%", "6.577 kg", "60.9%", "6.588 kg", "61.0%"]);
     expect(table.footnote).toContain("total model mass 10.8 kg");
+    const inPounds = report({ unitSystem: "US", study, resultSummary: { ...modalSummary, massParticipation }, resultFields: modeFields }).massParticipation!;
+    expect(inPounds.rows[0]?.[6]).toBe("14.52 lb");
+    expect(inPounds.footnote).toContain("total model mass 23.81 lb");
     expect(table.footnote).not.toContain("projected");
 
     const projected = report({ study, resultSummary: { ...modalSummary, massParticipation: { ...massParticipation, computedOnProjectedModel: true } }, resultFields: modeFields });

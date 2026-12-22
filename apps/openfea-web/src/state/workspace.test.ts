@@ -100,7 +100,7 @@ describe("reloading the page", () => {
     workspace.documents.assignMaterial("mat-steel");
     await workspace.persistence.flush();
     const { workspace: reloaded } = await reload();
-    expect(sessionFor(reloaded)?.outdatedBy).toBe("Material assigned to Bracket body.");
+    expect(sessionFor(reloaded)?.outdatedBy).toBe("Steel assigned to Bracket body.");
     reloaded.documents.undo();
     expect(sessionFor(reloaded)?.outdatedBy).toBeNull();
   });
@@ -156,6 +156,15 @@ describe("opening another project", () => {
     await workspace.projects.create();
     await workspace.persistence.flush();
     expect(await names()).toHaveLength(1);
+  });
+
+  test("another part opens whole, not with the section cut of the last one", async () => {
+    const { workspace } = start();
+    await workspace.projects.loadSample();
+    const { sectionPlane } = workspace.store.getState().viewer;
+    workspace.viewer.setViewer({ sectionPlane: { ...sectionPlane, enabled: true } });
+    await workspace.projects.loadSample("plate", "static_stress");
+    expect(workspace.store.getState().viewer.sectionPlane).toEqual(sectionPlane);
   });
 
   test("a failure says why and keeps the open project", async () => {

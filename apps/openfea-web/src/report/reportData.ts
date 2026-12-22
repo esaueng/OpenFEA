@@ -14,7 +14,7 @@ import { responseAtModes, responseCurve } from "../frequencyResponseCurve";
 import { convergenceRecordForCase, solvedLoadCaseId } from "../meshConvergence";
 import { EXTRAPOLATION_NOTE, analyzeConvergence, convergenceHeadline, describeConvergence, formatPercent } from "../meshConvergenceAnalysis";
 import { meshQualityElementLabel, meshQualityReportRows } from "../meshQualityDisplay";
-import { MODAL_DIRECTIONS, PROJECTED_PARTICIPATION_NOTE, cumulativeParticipation, formatMassKg, formatMassPercent, formatMassTripleKg } from "../modalMassParticipation";
+import { MODAL_DIRECTIONS, PROJECTED_PARTICIPATION_NOTE, cumulativeParticipation, formatMassPercent, formatModalMass, formatModalMassTriple } from "../modalMassParticipation";
 import { outOfRangeSide, resultColorForValue, type ResolvedResultColorScale } from "../resultColorScale";
 import { formatDeformationFactor } from "../resultDeformation";
 import { BUCKLING_LIMIT_NOTE, assessBuckling, assessStructuralResult, formatPlasticStrain, reactionIsAppliedLoad, scaledLoads } from "../resultAssessment";
@@ -147,7 +147,7 @@ function sharedReportData(input: BuildReportDataInput, summary: ResultSummary, f
     geometry: geometryRows(project, displayModel ? displayModelForUnits(displayModel, unitSystem) : null, input.bodyIds),
     geometryFiles: geometryFilesTable(project),
     materials: isThermalResultSummary(summary)
-      ? thermalMaterialTable(study, project.customMaterials, input.bodyIds)
+      ? thermalMaterialTable(study, unitSystem, project.customMaterials, input.bodyIds)
       : materialTable(study, unitSystem, criticalLayerAxis, project.customMaterials, input.bodyIds),
     manufacturing: manufacturingTable(study, project.customMaterials, input.bodyIds),
     supports: supportTable(study, displayModel, unitSystem),
@@ -377,7 +377,7 @@ function modalReportData(input: BuildReportDataInput, summary: ModalResultSummar
       rows: summary.modes.map((mode) => [String(mode.modeIndex), formatFrequency(mode.frequencyHz), mode.scaledResidual.toExponential(1)]),
       emptyMessage: "No converged modes."
     },
-    ...(summary.massParticipation ? { massParticipation: massParticipationTable(summary, summary.massParticipation) } : {}),
+    ...(summary.massParticipation ? { massParticipation: massParticipationTable(summary, summary.massParticipation, input.unitSystem) } : {}),
     footerDisclaimer: `${FOOTER_DISCLAIMER} Mode-shape amplitude and phase are visualization-only.`
   };
 }
@@ -767,11 +767,11 @@ function solvedElementOrderForReport(study: Study, summary: ResultSummary): Esti
   return elementOrderForStudy(study);
 }
 
-function massParticipationTable(summary: ModalResultSummary, participation: ModalMassParticipation): ReportTable {
+function massParticipationTable(summary: ModalResultSummary, participation: ModalMassParticipation, unitSystem: UnitSystem): ReportTable {
   const units = participation.massUnits;
   const frequencyByMode = new Map(summary.modes.map((mode) => [mode.modeIndex, mode.frequencyHz]));
   const directionCells = (masses: readonly number[], ratios: readonly number[]) =>
-    MODAL_DIRECTIONS.flatMap((_direction, index) => [formatMassKg(masses[index]!, units), formatMassPercent(ratios[index]!)]);
+    MODAL_DIRECTIONS.flatMap((_direction, index) => [formatModalMass(masses[index]!, units, unitSystem), formatMassPercent(ratios[index]!)]);
   const cumulativeRatio = cumulativeParticipation(participation);
   const cumulativeMass = cumulativeRatio.map((ratio) => ratio * participation.totalMass);
   const frequency = (modeIndex: number) => {
@@ -786,8 +786,8 @@ function massParticipationTable(summary: ModalResultSummary, participation: Moda
     ],
     emptyMessage: "No converged modes.",
     footnote: [
-      `Effective mass per global direction as a percent of the total model mass ${formatMassKg(participation.totalMass, units)}, from the lumped mass matrix used by the eigen solve.`,
-      `Mass at supported DOFs does not participate: the sum over all modes reaches the unconstrained mass X / Y / Z ${formatMassTripleKg(participation.unconstrainedMass, units)}.`,
+      `Effective mass per global direction as a percent of the total model mass ${formatModalMass(participation.totalMass, units, unitSystem)}, from the lumped mass matrix used by the eigen solve.`,
+      `Mass at supported DOFs does not participate: the sum over all modes reaches the unconstrained mass X / Y / Z ${formatModalMassTriple(participation.unconstrainedMass, units, unitSystem)}.`,
       participation.computedOnProjectedModel ? PROJECTED_PARTICIPATION_NOTE : ""
     ].filter(Boolean).join(" ")
   };
