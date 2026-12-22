@@ -36,7 +36,7 @@ describe("load effects", () => {
   });
 
   test("a force gives the average pressure, and a traction the total force", () => {
-    expect(loadEffect(load("force", 500, "N"), [top], "SI")).toBe("Average pressure 500 kPa over 1,000 mm².");
+    expect(loadEffect(load("force", 500, "N"), [top], "SI")).toBe("Spread over 1,000 mm², 500 kPa on average.");
     expect(loadEffect(load("surface_traction", 200, "kPa"), [top, side], "SI")).toBe("Total force 400 N over 2,000 mm².");
   });
 

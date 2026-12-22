@@ -2,6 +2,7 @@ import { STUDY_ANALYSIS_TYPES, type Study } from "@openfea/schema";
 import { LOAD_DEFINITIONS, RESULT_FIELDS, STUDY_TYPES } from "@openfea/study-core";
 import { resultModesForSummary } from "../resultFields";
 import type { EntryKind, OutlineRow } from "./outline";
+import type { StepId } from "./steps";
 import { isSolverRunning, studyOf, type WorkspaceState } from "./workspaceState";
 import type { Workspace } from "./workspace";
 
@@ -19,6 +20,18 @@ export interface WorkspaceCommand {
   unavailable?: string;
   run: () => void;
 }
+
+/** What people look for in each section, so that a word they know from their work finds the place for it. */
+const SECTION_KEYWORDS: Record<StepId, string> = {
+  model: "part step cad upload replace body orientation size volume mass",
+  material: "density stiffness young's modulus yield strength ultimate metal steel aluminum plastic filament print custom",
+  supports: "fix fixed clamp hold constraint boundary condition symmetry spring elastic convection temperature",
+  loads: "force pressure weight gravity torque moment bolt preload load case combination envelope heat",
+  connections: "contact tie tied bond glue weld bolt screw friction gap assembly bodies",
+  mesh: "element size refine finer local sizing convergence accuracy quality nodes",
+  run: "yield yielding plastic nonlinear load steps time step damping modes frequency range",
+  results: "stress displacement safety factor probe peak report"
+};
 
 const DESTRUCTIVE = ["remove", "delete"];
 
@@ -119,7 +132,7 @@ function navigationCommands(workspace: Workspace, state: WorkspaceState): Worksp
       id: `go:${row.id}`,
       label: target.kind === "step" ? label : `Edit ${label}`,
       group: "Go to",
-      keywords: target.kind === "step" ? row.detail : undefined,
+      keywords: target.kind === "step" ? [row.detail, SECTION_KEYWORDS[target.step]].filter(Boolean).join(" ") : undefined,
       unavailable: undefined,
       run: () => openRow(workspace, row)
     }];

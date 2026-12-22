@@ -79,7 +79,7 @@ export function ModelPanel({ project, displayModel, study, sampleModel, sampleAn
         </Collapsible>
       )}
       <Collapsible title="Build a simple part" subtitle="From a few dimensions">
-        <ParametricPartBuilder onCreatePart={onUploadModel} />
+        <ParametricPartBuilder unitSystem={project.unitSystem} onCreatePart={onUploadModel} />
       </Collapsible>
     </Panel>
   );

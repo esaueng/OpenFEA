@@ -79,7 +79,7 @@ export function loadEffect(load: LoadEntry, faces: readonly DisplayFace[], unitS
   const over = formatArea(areaMm2, "mm^2", unitSystem);
   switch (load.type) {
     case "force":
-      return `Average pressure ${shown(value / areaMm2 * 1000, "pressure")} over ${over}.`;
+      return `Spread over ${over}, ${shown(value / areaMm2 * 1000, "pressure")} on average.`;
     case "surface_traction":
       return `Total force ${shown(value * areaMm2 / 1000, "force")} over ${over}.`;
     case "heat_flux":

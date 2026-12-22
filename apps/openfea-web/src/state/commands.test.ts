@@ -35,6 +35,13 @@ describe("the command list", () => {
     expect(command("undo")).toMatchObject({ label: "Undo: Remove load", unavailable: undefined });
   });
 
+  test("a word people know from their work leads to the section it belongs to", async () => {
+    const { commands } = await opened();
+    for (const [word, id] of [["bolt", "loads"], ["convergence", "mesh"], ["yield", "material"], ["yield", "run"], ["damping", "run"], ["clamp", "supports"], ["density", "material"]]) {
+      expect(found(commands(), word!).some((command) => command.startsWith("go:") && command.endsWith(id!)), word).toBe(true);
+    }
+  });
+
   test("adding a load opens the Loads section with that type chosen and its usual value", async () => {
     const { command, store } = await opened();
     command("add-load:pressure").run();
