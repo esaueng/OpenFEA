@@ -15,7 +15,7 @@ import { convergenceRecordForCase, solvedLoadCaseId } from "../meshConvergence";
 import { EXTRAPOLATION_NOTE, analyzeConvergence, convergenceHeadline, describeConvergence, formatPercent } from "../meshConvergenceAnalysis";
 import { meshQualityElementLabel, meshQualityReportRows } from "../meshQualityDisplay";
 import { MODAL_DIRECTIONS, PROJECTED_PARTICIPATION_NOTE, cumulativeParticipation, formatMassKg, formatMassPercent, formatMassTripleKg } from "../modalMassParticipation";
-import { resultColorForValue } from "../resultColorScale";
+import { outOfRangeSide, resultColorForValue, type ResolvedResultColorScale } from "../resultColorScale";
 import { formatDeformationFactor } from "../resultDeformation";
 import { BUCKLING_LIMIT_NOTE, assessBuckling, assessStructuralResult, formatPlasticStrain, reactionIsAppliedLoad, scaledLoads } from "../resultAssessment";
 import { boundaryHeatReadout, structuralHeadlineLabels } from "../resultHeadlineLabels";
@@ -614,7 +614,7 @@ function figureData(
       `${title}${field?.units ? ` (${field.units})` : ""}.`,
       frameCaption,
       options.undeformed ? "Undeformed geometry." : capture ? deformationCaption(capture) : "",
-      field && scale && clipsRange(field, scale) ? "Values outside the color range take the end colors." : "",
+      field && scale ? outOfRangeCaption(field, scale) : "",
       options.note ?? ""
     ].filter(Boolean).join(" ")
   };
@@ -633,9 +633,18 @@ function legendData(type: ResultMode, field: ResultField | undefined, scale: Non
   };
 }
 
-function clipsRange(field: ResultField, { min, max }: { min: number; max: number }): boolean {
+/** What the figure paints where the field leaves the scale, or nothing where it does not. */
+function outOfRangeCaption(field: ResultField, scale: ResolvedResultColorScale): string {
+  const { min, max } = scale;
+  if (scale.markOutOfRange) {
+    const sides = [
+      ...(outOfRangeSide(field.min, scale) === "below" ? [`grey is below ${legendValueWithUnits(min, field.units)}`] : []),
+      ...(outOfRangeSide(field.max, scale) === "above" ? [`magenta is above ${legendValueWithUnits(max, field.units)}`] : [])
+    ];
+    return sides.length ? `${capitalize(sides.join(", "))}.` : "";
+  }
   const tolerance = 1e-6 * Math.max(Math.abs(min), Math.abs(max));
-  return field.min < min - tolerance || field.max > max + tolerance;
+  return field.min < min - tolerance || field.max > max + tolerance ? "Values outside the color range take the end colors." : "";
 }
 
 function legendValueWithUnits(value: number, units: string): string {

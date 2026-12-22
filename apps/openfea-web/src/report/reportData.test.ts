@@ -284,9 +284,22 @@ describe("buildReportData", () => {
     const [figure] = report({ captures: drawnAs({ showDeformed: false, colorScale }) }).figures;
     expect(figure!.legend).toMatchObject({ min: "0 MPa", max: "60 MPa" });
     expect(new Set(figure!.legend.colors).size).toBe(8);
-    expect(figure!.caption).toContain("Values outside the color range take the end colors.");
+    expect(figure!.caption).toContain("Magenta is above 60 MPa.");
+    expect(figure!.caption).not.toMatch(/end colors|grey/i);
     expect(figure!.caption).toContain("Undeformed shape.");
     expect(figure!.caption).toContain("Contours show nodal averages. The max stress is the highest unaveraged element value, 142 MPa.");
+  });
+
+  test("explains the colors of values outside a typed range as the figure paints them", () => {
+    const caption = (min: number, max: number) => {
+      const stress = { ...fields[0]!, values: [min, max], min, max };
+      const colorScale = resolveResultColorScale({ type: "stress", automaticRange: stress, setting: { rangeMode: "manual", manualMin: 10, manualMax: 20, bands: "continuous" } });
+      return report({ resultFields: [stress, fields[1]!], captures: drawnAs({ colorScale }) }).figures[0]!.caption;
+    };
+    expect(caption(0, 142)).toContain("Grey is below 10 MPa, magenta is above 20 MPa.");
+    expect(caption(12, 142)).toContain("Magenta is above 20 MPa.");
+    expect(caption(0, 18)).toContain("Grey is below 10 MPa.");
+    expect(caption(12, 18)).not.toMatch(/grey|magenta|end colors/i);
   });
 
   test("names the case a result belongs to and scales an envelope by a factor, not a force", () => {
