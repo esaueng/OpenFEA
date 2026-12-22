@@ -14,7 +14,7 @@ type MeshServices = Pick<WorkspaceServices, "generateMesh" | "cancelMeshing" | "
 export const MESH_INPUTS_CHANGED_MESSAGE = "The study changed while the mesh was being generated, so that mesh was not used. Generate the mesh again.";
 
 export function createMeshController(runtime: WorkspaceRuntime, services: MeshServices) {
-  const { store, select } = runtime;
+  const { store, select, edits } = runtime;
   let convergenceAbort: AbortController | null = null;
 
   function fail(studyId: string, message: string, logMessage = message): void {
@@ -24,6 +24,7 @@ export function createMeshController(runtime: WorkspaceRuntime, services: MeshSe
   return {
     /** Meshes the open study at its stored size. */
     async generate(): Promise<void> {
+      if (!edits.commit()) return;
       const state = store.getState();
       const { project, displayModel } = state.document;
       const study = studyOf(state);
@@ -82,6 +83,7 @@ export function createMeshController(runtime: WorkspaceRuntime, services: MeshSe
     },
 
     async runConvergence(caseId: string, probe?: ConvergenceProbe): Promise<void> {
+      if (!edits.commit()) return;
       const state = store.getState();
       const { project, displayModel } = state.document;
       const study = studyOf(state);

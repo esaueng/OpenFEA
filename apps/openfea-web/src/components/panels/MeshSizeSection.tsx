@@ -7,6 +7,7 @@ import { formatLength, type UnitSystem } from "../../unitDisplay";
 import { EffectLine } from "./BoundaryFields";
 import { capitalize, HelpLabel, meshPresetDescription } from "./PanelChrome";
 import { quantityText, QuantityField } from "./QuantityField";
+import { useOpenEdit } from "./useOpenEdit";
 import { useStepMeshPlan, type StepMeshPlanState } from "./useStepMeshPlan";
 
 type TypedSize = { mm: number; empty: boolean };
@@ -67,6 +68,11 @@ export function MeshSizeSection({ study, unitSystem, form, meshed, disabled, onC
     setTyped(null);
   }
 
+  const field = useOpenEdit<HTMLDivElement>(typed && (form.blocked || askedMm !== targetSizeMm) ? {
+    commit: () => commit(typed.empty ? null : typed.mm),
+    problem: form.blocked ? `Element size: ${error ?? "This is not a length."}` : null
+  } : null);
+
   return (
     <>
       <div className="field">
@@ -80,7 +86,7 @@ export function MeshSizeSection({ study, unitSystem, form, meshed, disabled, onC
           })}
         </div>
       </div>
-      <div onKeyDown={(event) => event.key === "Escape" && setTyped(null)}>
+      <div ref={field} onKeyDown={(event) => event.key === "Escape" && setTyped(null)}>
         <QuantityField
           label="Element size"
           kind="length"

@@ -8,6 +8,7 @@ import { selectionDisplayName } from "../../selectionLabels";
 import { ContactBehavior } from "./ContactBehavior";
 import { Panel, SectionTitle } from "./PanelChrome";
 import type { RightPanelProps } from "./RightPanelProps";
+import { useOpenEdit } from "./useOpenEdit";
 
 const SIDES = ["First face", "Second face"] as const;
 
@@ -22,6 +23,7 @@ export function ConnectionsPanel({ project, study, displayModel, modelBodies = [
   const problem = connectionProblem(study, modelBodies, connectionPair);
   const connected = isConnected(study, connectionPair);
   const [first, second] = connectionPair;
+  useOpenEdit(first || second ? {} : null);
   const replace = (changed: MeshConnection) => onConnectionsChange?.(study.contacts.map((connection) => (connection.id === changed.id ? changed : connection)));
 
   return (

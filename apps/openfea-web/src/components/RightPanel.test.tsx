@@ -2348,7 +2348,7 @@ describe("RightPanel payload mass controls", () => {
 });
 
 test("hides the add-load workflow while editing and restores load-row focus", () => {
-  expect(rightPanelSource).toContain('<div hidden={editingLoadId !== null}>');
+  expect(rightPanelSource).toContain('<div hidden={editingLoadId !== null} {...newLoad}>');
   expect(rightPanelSource).toContain('role="group" aria-label={accessibleName}');
   expect(rightPanelSource).toContain("window.requestAnimationFrame(() => loadItemRefs.current.get(loadId)?.focus())");
   // Cancelling the support form used to unmount it with nothing to focus, so
@@ -2470,12 +2470,7 @@ describe("select-then-act and re-targeting (2026-09 review F1, D3, F3)", () => {
     expect(rightPanelSource.match(/<MoveToPickedFace face=\{pickedElsewhere\}/g)).toHaveLength(2);
     expect(rightPanelSource).not.toContain("Move to {pickedElsewhere.label}");
     expect(rightPanelSource).toContain("onSave(previewLoad, targetFace)");
-    expect(rightPanelSource).toContain("onSave({ ...support, type, parameters: savedParameters() }, targetFace)");
-  });
-
-  test("the in-panel Next commits a previewed material selection", () => {
-    expect(rightPanelSource).toContain("registerBeforeNext?.(selectionMatchesAssignment ? null : () => onAssignMaterial(selectedMaterialId, pendingParameters, assignTarget))");
-    expect(rightPanelSource).toContain("beforeNextRef.current?.();");
+    expect(rightPanelSource).toContain("onSave(editedSupport, targetFace)");
   });
 
   test("dynamic playback has frame step controls", () => {

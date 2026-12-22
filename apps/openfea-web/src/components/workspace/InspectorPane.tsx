@@ -14,7 +14,7 @@ import type { NamedSelectionManagerActions } from "../panels/NamedSelectionsDial
 type Handler = (...args: never[]) => unknown;
 type HandlerKeys = { [Key in keyof RightPanelProps]-?: NonNullable<RightPanelProps[Key]> extends Handler ? Key : never }[keyof RightPanelProps];
 type PanelHandlers = Pick<RightPanelProps, HandlerKeys>;
-type PanelData = Omit<RightPanelProps, HandlerKeys | "namedSelectionManager">;
+type PanelData = Omit<RightPanelProps, HandlerKeys | "namedSelectionManager" | "openEdits">;
 
 /** The side panel of the open step. It renders again only when something it shows changes. */
 export function InspectorPane({ project, displayModel, study }: { project: Project; displayModel: DisplayModel; study: Study }) {
@@ -22,7 +22,7 @@ export function InspectorPane({ project, displayModel, study }: { project: Proje
   const selectData = useMemo(() => panelData(workspace), [workspace]);
   const data = useWorkspaceState(selectData, shallowEqual);
   const handlers = useMemo(() => panelHandlers(workspace), [workspace]);
-  return <RightPanel {...data} {...handlers} project={project} displayModel={displayModel} study={study} namedSelectionManager={useNamedSelectionManager(displayModel)} />;
+  return <RightPanel {...data} {...handlers} project={project} displayModel={displayModel} study={study} openEdits={workspace.edits} namedSelectionManager={useNamedSelectionManager(displayModel)} />;
 }
 
 function useNamedSelectionManager(displayModel: DisplayModel): NamedSelectionManagerActions {
@@ -118,7 +118,7 @@ function panelData({ select }: Workspace): (state: WorkspaceState) => Omit<Panel
 
 const NO_FIELDS: NonNullable<RightPanelProps["resultFields"]> = [];
 
-function panelHandlers(workspace: Workspace): Omit<PanelHandlers, "registerBeforeNext" | "onSampleModelChange" | "onSampleAnalysisTypeChange"> {
+function panelHandlers(workspace: Workspace): Omit<PanelHandlers, "onSampleModelChange" | "onSampleAnalysisTypeChange"> {
   const { documents, selection, viewer, runs, meshes, playback, exports, projects } = workspace;
   return {
     onStepSelect: selection.goToStep,

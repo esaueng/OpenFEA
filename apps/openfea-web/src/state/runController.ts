@@ -27,7 +27,7 @@ interface RunInputs {
 }
 
 export function createRunController(runtime: WorkspaceRuntime, services: RunServices, hooks: { onResultsNotStored?: () => void } = {}) {
-  const { store, select } = runtime;
+  const { store, select, edits } = runtime;
   let subscription: RunSubscription | null = null;
   // Each start, stop or project change takes a new number; work holding an old one is ignored.
   let generation = 0;
@@ -50,6 +50,7 @@ export function createRunController(runtime: WorkspaceRuntime, services: RunServ
   }
 
   async function start(): Promise<void> {
+    if (!edits.commit()) return;
     const state = store.getState();
     const { project, displayModel } = state.document;
     const study = studyOf(state);
@@ -161,7 +162,8 @@ export function createRunController(runtime: WorkspaceRuntime, services: RunServ
       fail(studyId, "Dynamic results did not include animation frames.");
       return;
     }
-    store.update((state) => completeRun(state, { runId, inputs, bundle, elapsedMs: timing?.elapsedMs ?? null }));
+    const stay = edits.any();
+    store.update((state) => completeRun(state, { runId, inputs, bundle, elapsedMs: timing?.elapsedMs ?? null, stay }));
     if (diagnosticIds(bundle).includes("local-results-persistence")) {
       trackDetail("error_storage");
       say(runtime, "These results are too large for this browser's storage and will be lost when the page closes. Save the project to a file to keep them.");
@@ -230,7 +232,8 @@ export function createRunController(runtime: WorkspaceRuntime, services: RunServ
   };
 }
 
-function completeRun(state: WorkspaceState, { runId, inputs, bundle, elapsedMs }: { runId: string; inputs: RunInputs; bundle: LocalResultBundle; elapsedMs: number | null }): WorkspaceState {
+/** With `stay`, a form is in use in the open step, so the results are only announced. */
+function completeRun(state: WorkspaceState, { runId, inputs, bundle, elapsedMs, stay }: { runId: string; inputs: RunInputs; bundle: LocalResultBundle; elapsedMs: number | null; stay: boolean }): WorkspaceState {
   const { project, displayModel, activeStudyId } = state.document;
   const study = studyById(project, inputs.study.id);
   if (!project || !study || study.type !== inputs.study.type) {
@@ -250,11 +253,13 @@ function completeRun(state: WorkspaceState, { runId, inputs, bundle, elapsedMs }
   const finished: WorkspaceState = { ...state, document, results, run: IDLE_RUN };
   if (study.id !== activeStudyId) return withMessage(finished, `Results for ${study.name} are ready.`);
   const data = results[study.id]?.data ?? null;
-  return openStep({
+  const shown: WorkspaceState = {
     ...finished,
     viewer: { ...finished.viewer, ...resultViewAfterRun(data) },
     playback: { ...finished.playback, frameIndex: 0, framePosition: 0, ordinalPosition: 0, playing: false }
-  }, "results");
+  };
+  if (!stay || state.navigation.activeStep === "results") return openStep(shown, "results");
+  return withMessage(patchSlice(shown, "notices", { readyRunId: runId }), "Results are ready. Open Results to see them.");
 }
 
 /** A finished run opens on the result its analysis is about. */

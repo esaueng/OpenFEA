@@ -1,6 +1,6 @@
 import type { StepId } from "./state/steps";
 
-export type WorkspaceNoticeTone = "error" | "warning";
+export type WorkspaceNoticeTone = "error" | "warning" | "success";
 
 /**
  * The one workspace-wide notice (2026-09 review D7). Before it, a failed mesh
@@ -42,6 +42,8 @@ export interface WorkspaceNoticeInputs {
   openNote?: string | null;
   /** What this browser could not keep, so the user can save a file before closing the page. */
   storageWarning?: string | null;
+  /** The run whose results were not opened because a form was in use. */
+  readyRunId?: string | null;
   dismissedKey: string | null;
 }
 
@@ -51,7 +53,7 @@ export function workspaceNoticeFor(inputs: WorkspaceNoticeInputs): WorkspaceNoti
   return notice;
 }
 
-function rawNoticeFor({ importError, meshError, meshing, runError, runErrorStep, solverRunning, resultsOutdatedBy, resultsOutdatedSequence, canRun, openNote, storageWarning }: WorkspaceNoticeInputs): WorkspaceNotice | null {
+function rawNoticeFor({ importError, meshError, meshing, runError, runErrorStep, solverRunning, resultsOutdatedBy, resultsOutdatedSequence, canRun, openNote, storageWarning, readyRunId }: WorkspaceNoticeInputs): WorkspaceNotice | null {
   if (importError) {
     return { key: `import:${importError}`, tone: "error", title: "Model import failed", message: importError, step: "model", stepLabel: "Geometry" };
   }
@@ -74,6 +76,16 @@ function rawNoticeFor({ importError, meshError, meshing, runError, runErrorStep,
       title: "Results outdated",
       message: `${resultsOutdatedBy.replace(/\.?$/, ".")} The results shown are from before this change and cannot be reported or exported.`,
       rerun: canRun
+    };
+  }
+  if (readyRunId) {
+    return {
+      key: `ready:${readyRunId}`,
+      tone: "success",
+      title: "Results are ready",
+      message: "They do not include what you are entering here. Save or add it before you go to Results, or it is discarded.",
+      step: "results",
+      stepLabel: "Results"
     };
   }
   return null;

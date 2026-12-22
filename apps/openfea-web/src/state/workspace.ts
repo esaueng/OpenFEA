@@ -7,6 +7,7 @@ import { createDocumentActions } from "./documentActions";
 import { createExportController } from "./exportController";
 import { createMeshController } from "./meshController";
 import { withDefaultView } from "./navigation";
+import { createOpenEdits } from "./openEdits";
 import { createPersistence } from "./persistence";
 import { createPlaybackController, type AnimationClock } from "./playbackController";
 import { createProjectActions } from "./projectActions";
@@ -40,8 +41,10 @@ export type Workspace = ReturnType<typeof createWorkspace>;
 /** The whole workspace without its components: one store, and the actions and background work on it. */
 export function createWorkspace({ opened = null, storage = createProjectStorage(), shelf = createProjectShelf(), services: replacedServices, recovery: replacedRecovery, clock }: WorkspaceOptions = {}) {
   const services: WorkspaceServices = { ...defaultWorkspaceServices, ...replacedServices };
-  const runtime: WorkspaceRuntime = { store: createWorkspaceStore(startingState(opened)), select: createWorkspaceSelectors() };
-  const { store, select } = runtime;
+  const store = createWorkspaceStore(startingState(opened));
+  const select = createWorkspaceSelectors();
+  const edits = createOpenEdits({ store });
+  const runtime: WorkspaceRuntime = { store, select, edits };
 
   const documents = createDocumentActions(runtime);
   const selection = createSelectionActions(runtime, documents);
@@ -73,6 +76,7 @@ export function createWorkspace({ opened = null, storage = createProjectStorage(
   return {
     store,
     select,
+    edits,
     documents,
     selection,
     viewer,
@@ -132,6 +136,7 @@ export function createWorkspace({ opened = null, storage = createProjectStorage(
           undo: documents.undo,
           redo: documents.redo,
           fitView: viewer.fitDefaultView,
+          commitEdits: edits.commit,
           goToStep: selection.goToStep
         })
       ];

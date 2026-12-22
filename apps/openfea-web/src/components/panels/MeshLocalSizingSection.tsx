@@ -18,6 +18,7 @@ import { formatLength, type UnitSystem } from "../../unitDisplay";
 import { Callout, Collapsible } from "./PanelChrome";
 import { QuantityField } from "./QuantityField";
 import type { RightPanelProps } from "./RightPanelProps";
+import { useNewEntryEdit, useOpenEdit } from "./useOpenEdit";
 import type { StepMeshPlanState } from "./useStepMeshPlan";
 
 /**
@@ -42,6 +43,7 @@ type Props = {
 export function MeshLocalSizingSection({ study, displayModel, selectedFace, unitSystem, meshPlan, disabled, onChange }: Props) {
   const rules = study.meshSettings.localSizing ?? [];
   const [typedMm, setTypedMm] = useState<number | null>(null);
+  const newSize = useNewEntryEdit(study.meshSettings.localSizing);
 
   if (displayModel.nativeCad?.format !== "step") {
     return rules.length ? <p className="panel-copy">Local mesh sizes apply to STEP models only; they are ignored for this geometry.</p> : null;
@@ -82,7 +84,7 @@ export function MeshLocalSizingSection({ study, displayModel, selectedFace, unit
             ))}
           </ul>
         )}
-        <div className="local-sizing-add">
+        <div className="local-sizing-add" {...newSize}>
           <div onKeyDown={(event) => event.key === "Enter" && addToSelectedFace()}>
             <QuantityField label="Local size" kind="length" value={draftMm} unitSystem={unitSystem} error={tooSmallError(typedMm, unitSystem)} disabled={disabled} onChange={setTypedMm} />
           </div>
@@ -120,8 +122,14 @@ function LocalSizeRow({ rule, unitSystem, disabled, unresolved, notFiner, onComm
     setTypedMm(null);
   }
 
+  const tooSmall = tooSmallError(typedMm, unitSystem);
+  const row = useOpenEdit<HTMLLIElement>(typedMm !== null && typedMm !== rule.sizeMm ? {
+    commit: () => commit(typedMm),
+    problem: isValidLocalMeshSizeMm(typedMm) ? null : `Local size for ${label}: ${tooSmall ?? "This is not a length."}`
+  } : null);
+
   return (
-    <li className="load-case-row local-sizing-row" onKeyDown={(event) => event.key === "Escape" && setTypedMm(null)}>
+    <li className="load-case-row local-sizing-row" ref={row} onKeyDown={(event) => event.key === "Escape" && setTypedMm(null)}>
       <span>
         <strong>{label}</strong>
         {unresolved && <small className="panel-warning"><AlertTriangle size={14} aria-hidden="true" />Face changed or missing; pick it again.</small>}
@@ -134,7 +142,7 @@ function LocalSizeRow({ rule, unitSystem, disabled, unresolved, notFiner, onComm
           kind="length"
           value={typedMm ?? rule.sizeMm}
           unitSystem={unitSystem}
-          error={tooSmallError(typedMm, unitSystem)}
+          error={tooSmall}
           disabled={disabled}
           onChange={setTypedMm}
           onCommit={commit}

@@ -11,6 +11,7 @@ import type { ConnectionPair } from "../../connections";
 import type { ModelBody } from "../../modelBodies";
 import type { RunReadinessItem } from "../../runReadiness";
 
+import type { OpenEdits } from "../../state/openEdits";
 import type { StepId } from "../../state/steps";
 import type { NextSection } from "../../state/outline";
 import type { SupportOptions } from "../../supportEntries";
@@ -204,8 +205,8 @@ export interface RightPanelProps {
   resultControlsBusy?: boolean;
   /** True when the study changed after the shown results were computed; the verdict and headline read as outdated. */
   resultsOutdated?: boolean;
-  /** Lets a panel commit pending work when the user presses Next (Material applies the previewed selection, 2026-09 review F3). */
-  registerBeforeNext?: (handler: (() => void) | null) => void;
+  /** Where forms register what the study does not have yet. Next stores it before it moves on. */
+  openEdits?: Pick<OpenEdits, "register" | "commit">;
   resultFrameIndex?: number;
   resultFramePosition?: number;
   resultFrameOrdinalPosition?: number;

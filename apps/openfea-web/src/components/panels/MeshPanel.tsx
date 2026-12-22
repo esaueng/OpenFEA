@@ -21,6 +21,7 @@ import { MeshQualityCard } from "./MeshQualityCard";
 import { MeshLocalSizingSection } from "./MeshLocalSizingSection";
 import { MeshSizeSection, useMeshSizeForm } from "./MeshSizeSection";
 import { QuantityField } from "./QuantityField";
+import { useOpenEdit } from "./useOpenEdit";
 import { Panel, structuralLoadCasesForPanel } from "./PanelChrome";
 import { Collapsible, Info, capitalize } from "./PanelChrome";
 export function MeshPanel({ project, displayModel, study, selectedFace, viewMode, onViewModeChange, onGenerateMesh, onMeshSizingChange, onMeshLocalSizingChange, onCancelMesh, meshPhaseProgress, showWorstMeshElements = false, onShowWorstMeshElementsChange, meshError, onRepairModel, isRepairingModel = false, onRunMeshConvergence, onCancelMeshConvergence, convergenceBusy = false, convergenceProgress = "" }: RightPanelProps) {
@@ -40,6 +41,7 @@ export function MeshPanel({ project, displayModel, study, selectedFace, viewMode
   const [probeEnabled, setProbeEnabled] = useState(false);
   const [probePointMm, setProbePointMm] = useState<[number, number, number]>([Number.NaN, Number.NaN, Number.NaN]);
   const validProbe = probePointMm.every(Number.isFinite);
+  useOpenEdit(probeEnabled && probePointMm.some(Number.isFinite) ? {} : null);
   const extents = useMemo(() => probeEnabled ? solverFrameExtentsMm(study, displayModel) : null, [probeEnabled, study, displayModel]);
   const latestConvergence = convergenceRecordForStudy(project.convergenceRecords, study, convergenceCaseId);
 

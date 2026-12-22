@@ -30,6 +30,7 @@ import { selectionDisplayName } from "../../selectionLabels";
 import { QuantityField } from "./QuantityField";
 import { RemotePointField, remotePointProblem } from "./RemotePointField";
 import { DirectionField, EffectLine, MoveToPickedFace, useOpenEntry } from "./BoundaryFields";
+import { useNewEntryEdit, useOpenEdit } from "./useOpenEdit";
 import { noopDraftPayloadPreviewChange } from "./RightPanelProps";
 import { Panel, sameLoadDirection, structuralLoadCasesForPanel } from "./PanelChrome";
 import { Callout, Collapsible, HelpLabel, Info, PlacementReadout, SectionTitle, SupportIcon, defaultValueForLoadType, directionPhrase, formatEquivalentForce, loadTypeLabel, selectionForFace } from "./PanelChrome";
@@ -50,6 +51,7 @@ export function SupportsPanel({ project, displayModel, selectedFace, study, draf
   // additional faces toggle on from the selection list below. The checklist
   // clears once a support is added, so the next Add starts from one face.
   const [extraSelectionRefs, toggleExtraRef] = useAdditionalFaces(study.constraints.length, additionalSelectionRefs, onToggleAdditionalSelectionRef);
+  const newSupport = useNewEntryEdit(study.constraints.length);
   const list = (
     <SupportEditorList editingId={editingId} onEditingIdChange={setEditingId} study={study} displayModel={displayModel} unitSystem={unitSystem} retargetFace={selectedFace} onUpdateSupport={onUpdateSupport} onRemoveSupport={onRemoveSupport} />
   );
@@ -95,7 +97,7 @@ export function SupportsPanel({ project, displayModel, selectedFace, study, draf
         : "Hold the part where it is fixed or guided. Choose a type, then select a face."}
     >
       {list}
-      <div hidden={editingId !== null}>
+      <div hidden={editingId !== null} {...newSupport}>
         <SectionTitle>Add a {terms.support}</SectionTitle>
         <TypeField helpId="supportType" label={supportTypeLabel(study)} value={type} options={constraintTypes} definitions={CONSTRAINT_DEFINITIONS} onChange={setChosenType} />
         <PlacementReadout selectedRef={selectedFromViewport} label={selectedFromViewport ? selectionDisplayName(study, displayModel, selectedFromViewport.id, unitSystem) : undefined} fallbackLabel={selectedFace ? stepFaceLabelForUnits(selectedFace.label, selectedFace.area, unitSystem) : undefined} helpId="supportPlacement" />
@@ -583,6 +585,7 @@ export function LoadsPanel({
   const { loadTypes, terms, physics } = STUDY_TYPES[study.type];
   const offeredTypes: readonly SupportedLoadType[] = loadTypes;
   const [editingLoadId, setEditingLoadId] = useOpenEntry(study.loads.filter(({ type }) => isSupportedLoadType(type)), openEntryId, onEntryClosed);
+  const newLoad = useNewEntryEdit(study.loads.length);
   const loadType = offeredTypes.find((type) => type === draftLoadType) ?? offeredTypes[0];
   const definition = LOAD_DEFINITIONS[loadType ?? "unsupported"];
   const quantity = definition.quantities[0];
@@ -711,7 +714,7 @@ export function LoadsPanel({
   return (
     <Panel title={terms.loadsTitle} helper={`${physics === "thermal" ? "Heat going in or out of the part." : "What pushes, pulls or weighs on the part."} ${placementHelp}`}>
       {list}
-      <div hidden={editingLoadId !== null}>
+      <div hidden={editingLoadId !== null} {...newLoad}>
       <SectionTitle>Add a {terms.load}</SectionTitle>
       <TypeField
         helpId="loadType"
@@ -1039,6 +1042,8 @@ function LoadEditorList({ thermalStudies, editingId, onEditingIdChange, study, d
             {fixedPressureDirection && !editing ? <p className="entry-warning">This direction is fixed and not square to the face, so the solver applies it as a traction. Edit it to press into the face.</p> : null}
             {editing ? (
               <LoadEditForm
+                // Undo while the form is open shows what the load is now.
+                key={JSON.stringify(load)}
                 load={load}
                 study={study}
                 displayModel={displayModel}
@@ -1163,8 +1168,12 @@ export function LoadEditForm({ load, study, thermalStudies = [], displayModel, u
     return () => onPreviewChange(null);
   }, [onPreviewChange, previewLoad]);
 
+  const save = () => onSave(previewLoad, targetFace);
+  const [openedLoad] = useState(previewLoad);
+  const form = useOpenEdit<HTMLDivElement>(targetFace || !sameEntry(previewLoad, openedLoad) ? { commit: save, problem: saveBlockedBy } : null);
+
   return (
-    <div className="edit-form" role="group" aria-label={accessibleName}>
+    <div className="edit-form" role="group" aria-label={accessibleName} ref={form}>
       {isSupportedLoadType(type) && (
         <TypeField
           helpId="loadType"
@@ -1213,7 +1222,7 @@ export function LoadEditForm({ load, study, thermalStudies = [], displayModel, u
           type="button"
           disabled={Boolean(saveBlockedBy)}
           title={saveBlockedBy ?? undefined}
-          onClick={() => !saveBlockedBy && onSave(previewLoad, targetFace)}
+          onClick={() => !saveBlockedBy && save()}
         >
           Save
         </button>
@@ -1221,6 +1230,11 @@ export function LoadEditForm({ load, study, thermalStudies = [], displayModel, u
       </div>
     </div>
   );
+}
+
+/** Whether a form still holds what it opened with. */
+function sameEntry(left: Load | Constraint, right: Load | Constraint): boolean {
+  return JSON.stringify(left) === JSON.stringify(right);
 }
 
 /** The label of a load's stored direction, and whether that direction moves with the face. */
@@ -1370,6 +1384,7 @@ function SupportEditorList({ editingId, onEditingIdChange, study, displayModel, 
             <EntryFaceList names={faceNames} />
             {editing ? (
               <SupportEditForm
+                key={JSON.stringify(support)}
                 support={support}
                 study={study}
                 displayModel={displayModel}
@@ -1428,8 +1443,12 @@ export function SupportEditForm({ support, study, displayModel, unitSystem, reta
       ? { ...CONSTRAINT_DEFINITIONS[next].defaultParameters(), ...support.parameters }
       : { ...(label === undefined ? {} : { label }), ...CONSTRAINT_DEFINITIONS[next].defaultParameters() });
   }
+  const editedSupport: Constraint = { ...support, type, parameters: savedParameters() };
+  const save = () => onSave(editedSupport, targetFace);
+  const [openedSupport] = useState(editedSupport);
+  const form = useOpenEdit<HTMLDivElement>(targetFace || !sameEntry(editedSupport, openedSupport) ? { commit: save, problem: error } : null);
   return (
-    <div className="edit-form">
+    <div className="edit-form" ref={form}>
       {isSupportedConstraintType(type) && isSupportedConstraintType(support.type) && (
         <>
           <TypeField helpId="supportType" label={supportTypeLabel(study)} value={type} options={offered.includes(support.type) ? offered : [support.type, ...offered]} definitions={CONSTRAINT_DEFINITIONS} onChange={changeType} />
@@ -1441,7 +1460,7 @@ export function SupportEditForm({ support, study, displayModel, unitSystem, reta
       <MoveToPickedFace face={pickedElsewhere} checked={moveToPicked} unitSystem={unitSystem} onChange={setMoveToPicked} />
       {formError && <p className="field-error" role="alert">{formError}</p>}
       <div className="edit-actions">
-        <button className="primary" type="button" disabled={Boolean(error)} title={error ?? undefined} onClick={() => !error && onSave({ ...support, type, parameters: savedParameters() }, targetFace)}>Save</button>
+        <button className="primary" type="button" disabled={Boolean(error)} title={error ?? undefined} onClick={() => !error && save()}>Save</button>
         <button className="secondary" type="button" onClick={onCancel}>Cancel</button>
       </div>
     </div>
