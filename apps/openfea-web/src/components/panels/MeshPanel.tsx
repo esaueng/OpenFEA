@@ -19,6 +19,7 @@ import { stepGeometryMetadataForProject } from "../../stepGeometryState";
 import { formatDisplayNumber, formatLength, lengthForUnits, stressForUnits, type UnitSystem } from "../../unitDisplay";
 
 import type { RightPanelProps } from "./RightPanelProps";
+import { ContactBehavior } from "./ContactBehavior";
 import { MeshQualityCard } from "./MeshQualityCard";
 import { MeshLocalSizingSection } from "./MeshLocalSizingSection";
 import { useStepMeshPlan } from "./useStepMeshPlan";

@@ -16,11 +16,16 @@ function nextSolverSettings(study: Study, settings: SolverSettingsPatch): Study[
     case "modal_analysis": return ModalSolverSettingsSchema.parse({ ...study.solverSettings, ...settings });
     case "linear_buckling": return BucklingSolverSettingsSchema.parse({ ...study.solverSettings, ...settings });
     case "harmonic_response": return HarmonicSolverSettingsSchema.parse({ ...study.solverSettings, ...settings });
-    case "static_stress":
+    case "static_stress": return withoutUnset({ ...study.solverSettings, ...settings });
     case "steady_state_thermal":
     case "unsupported":
       return { ...study.solverSettings, ...settings };
   }
+}
+
+/** Settings turned off are absent, as before they were ever set, so results from then read as current again. */
+function withoutUnset<Settings extends object>(settings: Settings): Settings {
+  return Object.fromEntries(Object.entries(settings).filter(([, value]) => value !== undefined)) as Settings;
 }
 
 /** Output cannot be stored more often than the solver steps, and never finer than the default 5 ms. */

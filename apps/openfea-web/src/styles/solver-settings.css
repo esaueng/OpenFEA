@@ -1,0 +1,110 @@
+.run-ready,
+.run-blockers > li {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  column-gap: var(--sp-2);
+  align-items: start;
+}
+
+.run-ready {
+  margin: 0 0 var(--gap-block);
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-snug);
+}
+
+.run-ready:not(:has(> svg)) {
+  display: block;
+}
+
+.run-ready > svg {
+  color: var(--color-success);
+}
+
+.run-blockers {
+  display: grid;
+  gap: var(--sp-3);
+  margin: 0 0 var(--gap-block);
+  padding: 0;
+  list-style: none;
+}
+
+.run-blockers svg {
+  margin-top: 1px;
+  color: var(--color-warning);
+}
+
+.run-blockers li > div {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.run-blockers p {
+  margin: 0;
+  font-size: var(--fs-md);
+  line-height: var(--lh-snug);
+  overflow-wrap: anywhere;
+}
+
+.solver-switch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: var(--gap-block);
+}
+
+.solver-switch .toggle {
+  margin: 0;
+  color: var(--color-text);
+}
+
+.panel-body > .field + .field-note,
+.solver-switch + .field-note {
+  margin: calc(-1 * var(--sp-1)) 0 var(--gap-block);
+}
+
+.solver-note {
+  display: grid;
+  gap: var(--sp-2);
+  margin: 0 0 var(--gap-block);
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-snug);
+}
+
+.solver-note.warning {
+  padding: var(--sp-2) var(--sp-25);
+  color: var(--color-text);
+  background: color-mix(in srgb, var(--color-warning) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--color-warning) 35%, transparent);
+  border-radius: var(--radius-sm);
+}
+
+.solver-note > * {
+  margin: 0;
+}
+
+.solver-note > ul {
+  padding-left: 1.2em;
+}
+
+.run-blockers .text-button,
+.solver-note > .text-button {
+  justify-self: start;
+  padding: 0;
+  font-size: var(--fs-sm);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.contact-behavior {
+  display: grid;
+  gap: var(--sp-2);
+  margin: 0 0 var(--sp-2) var(--sp-3);
+}
+
+.contact-behavior .solver-switch,
+.contact-behavior .field {
+  margin: 0;
+}

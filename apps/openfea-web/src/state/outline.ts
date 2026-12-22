@@ -36,6 +36,8 @@ export interface OutlineInput {
   displayModel: DisplayModel;
   activeStudyId: string | null;
   bodyIds?: string[];
+  /** Why the part cannot be meshed as it is. */
+  geometryProblems?: readonly string[];
   unitSystem: UnitSystem;
   results: ResultSessions;
   running: { studyId: string } | null;
@@ -55,7 +57,7 @@ export function outlineRows(input: OutlineInput): OutlineRow[] {
   })];
 }
 
-function geometryRow({ displayModel, bodyIds, project }: OutlineInput): OutlineRow {
+function geometryRow({ displayModel, bodyIds, geometryProblems = [], project }: OutlineInput): OutlineRow {
   const geometry = project.geometryFiles[0];
   const present = displayModel.bodyCount > 0;
   const bodies = bodyIds && bodyIds.length > 1 ? `${bodyIds.length} bodies` : undefined;
@@ -64,8 +66,7 @@ function geometryRow({ displayModel, bodyIds, project }: OutlineInput): OutlineR
     level: 1,
     label: "Geometry",
     detail: present ? [geometry?.filename ?? displayModel.name, bodies].filter(Boolean).join(" · ") : undefined,
-    status: present ? "done" : "todo",
-    note: present ? undefined : "Add a part to analyze.",
+    ...(present ? problemStatus(geometryProblems, "done") : { status: "todo", note: "Add a part to analyze." }),
     target: { kind: "step", step: "model" }
   };
 }
@@ -209,7 +210,7 @@ export function nextSection(rows: readonly OutlineRow[], study: Study, activeSte
 function missingPhrase(step: StepId, status: OutlineStatus, terms: StudyTerms): string {
   const adding = status === "todo";
   switch (step) {
-    case "model": return "add a part";
+    case "model": return adding ? "add a part" : "check the part";
     case "material": return adding ? "choose a material" : "check the material";
     case "supports": return adding ? `add a ${terms.support}` : `check the ${terms.supports}`;
     case "loads": return adding ? `add a ${terms.load}` : `check the ${terms.loads}`;

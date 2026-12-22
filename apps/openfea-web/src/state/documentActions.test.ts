@@ -76,3 +76,35 @@ describe("study actions", () => {
     expect(studies()[0]?.name).toBe("Lift");
   });
 });
+
+describe("connections", () => {
+  async function withContact() {
+    const { documents, store } = await workspace();
+    const [source, target] = activeStudyOf({ store }).namedSelections.filter((selection) => selection.entityType === "face");
+    const contact = { id: "contact", type: "contact", source: source!.id, target: target!.id, formulation: "frictionless", kinematics: "small_sliding", status: "ready" } as const;
+    store.update((state) => {
+      const { project } = state.document;
+      return patchSlice(state, "document", { project: { ...project!, studies: project!.studies.map((study) => ({ ...study, contacts: [contact] })) } as typeof project });
+    });
+    return { documents, store, contact, study: () => activeStudyOf({ store }) };
+  }
+
+  test("letting a contact open or rub keeps the mesh, which does not depend on it", async () => {
+    const { documents, store, contact, study } = await withContact();
+    const { meshSettings } = study();
+    documents.setConnections([{ ...contact, separation: true, frictionCoefficient: 0.2 }]);
+    expect(study().contacts[0]).toMatchObject({ separation: true, frictionCoefficient: 0.2 });
+    expect(study().meshSettings).toBe(meshSettings);
+    expect(logOf({ store })[0]).toBe("Contact updated.");
+  });
+
+  test("another kind of connection, or one less, needs a new mesh", async () => {
+    for (const change of ["type", "remove"] as const) {
+      const { documents, store, contact, study } = await withContact();
+      const { id, source, target, kinematics, status } = contact;
+      documents.setConnections(change === "remove" ? [] : [{ id, type: "tie", source, target, kinematics, status }]);
+      expect(study().meshSettings.status).toBe("not_started");
+      expect(logOf({ store })[0]).toContain("builds a new mesh");
+    }
+  });
+});

@@ -177,4 +177,11 @@ describe("solver settings", () => {
   test("the other settings stay as they were", () => {
     expect(settings({ dampingRatio: 0.05 })).toEqual({ ...dynamic.solverSettings, dampingRatio: 0.05 });
   });
+
+  test("switching yielding off leaves the study as it was before, so its results are current again", () => {
+    const on = updateSolverSettingsInStudy(study, { yielding: true, loadSteps: 20 }).study;
+    expect(on.solverSettings).toMatchObject({ yielding: true, loadSteps: 20 });
+    expect(updateSolverSettingsInStudy(on, { yielding: undefined, loadSteps: undefined }).study.solverSettings).toEqual(study.solverSettings);
+    expect(Object.keys(settings({ yielding: undefined, loadSteps: undefined }, on))).toEqual(Object.keys(study.solverSettings));
+  });
 });

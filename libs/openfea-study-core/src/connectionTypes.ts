@@ -22,7 +22,7 @@ export const CONNECTION_DEFINITIONS: Record<ConnectionType, ConnectionDefinition
   contact: {
     label: "Contact",
     noun: "contact",
-    help: "The faces stay together but slide on each other freely.",
+    help: "The faces slide on each other but stay together. In a static study you can then let a contact open, and give it friction.",
     thermalHelp: "Heat passes from one face to the other as if the bodies were one. No contact resistance is added."
   },
   fuse: {

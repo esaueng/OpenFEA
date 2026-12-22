@@ -4,6 +4,8 @@ export const DEFAULT_STRUCTURAL_MAX_DOFS = 150_000;
 // Thermal has one scalar temperature DOF per node; this is intentionally
 // separate from the structural translation-DOF product contract.
 export const DEFAULT_THERMAL_MAX_DOFS = 150_000;
+/** Load steps of a nonlinear solve that names none. Yielding depends on the path of the load; contact alone is found in one. */
+export const DEFAULT_LOAD_STEPS = { yielding: 10, contactOnly: 1 } as const;
 
 type StructuralNodeModel = {
   nodes: {

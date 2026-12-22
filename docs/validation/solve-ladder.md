@@ -4,6 +4,49 @@ Plan 036 R5.1. This is the measurement step for plan 024 Release 4. It measures 
 
 This document records measurements. **It does not change the ceiling or any solver default.**
 
+## Direct solver (2026-12-22, Chromium 159, Linux x64)
+
+The WebAssembly kernel factorizes the stiffness matrix once instead of iterating with CG. All 20 cases pass every gate and match the unchanged Node reference within 1e-6. Raw results: [`solve-ladder/2026-12-22-chromium.json`](solve-ladder/2026-12-22-chromium.json). WebKit was not run.
+
+**Read these times as an upper bound.** Other jobs shared the machine during the run (Intel Xeon @ 2.30 GHz, 4 logical CPUs, load average about 6 to 12), so they scatter more than earlier ones and are not a clean comparison with them. The solver used three threads.
+
+*Solve* is factorization and solution. *Total* is the whole solver call, from normalization or assembly to recovered stresses.
+
+| Case | DOF | Solve s | Total s | Gates |
+|---|---|---|---|---|
+| `block-tet4-30k-static` | 29,478 | 1.3 | 2.4 | pass |
+| `block-tet4-30k-modal` | 29,478 | – | 3.8 | pass |
+| `block-tet4-30k-dynamic` | 29,478 | – | 5.7 | pass |
+| `block-tet10-30k-static` | 28,611 | 3.2 | 5.0 | pass |
+| `block-tet10-30k-modal` | 28,611 | – | 2.8 | pass |
+| `block-tet10-30k-dynamic` | 28,611 | – | 5.6 | pass |
+| `slender-tet4-30k-static` | 29,916 | 0.4 | 1.2 | pass |
+| `slender-tet4-30k-modal` | 29,916 | – | 1.2 | pass |
+| `slender-tet4-30k-dynamic` | 29,916 | – | 3.2 | pass |
+| `slender-tet10-30k-static` | 29,841 | 0.6 | 1.1 | pass |
+| `slender-tet10-30k-modal` | 29,841 | – | 2.2 | pass |
+| `slender-tet10-30k-dynamic` | 29,841 | – | 4.0 | pass |
+| `block-tet4-75k-static` | 74,589 | 5.3 | 8.2 | pass |
+| `block-tet10-75k-static` | 74,589 | 9.2 | 11.7 | pass |
+| `slender-tet4-75k-static` | 74,880 | 1.5 | 4.6 | pass |
+| `slender-tet10-75k-static` | 74,601 | 3.2 | 6.2 | pass |
+| `block-tet4-150k-static` | 148,857 | 21.8 | 30.0 | pass |
+| `block-tet10-150k-static` | 148,857 | 33.8 | 38.8 | pass |
+| `slender-tet4-150k-static` | 150,000 | 3.2 | 9.8 | pass |
+| `slender-tet10-150k-static` | 149,919 | 4.7 | 8.8 | pass |
+
+- **Slender parts are now the fast ones.** The 50:1 bar took 0.2 to 0.8 times as long as the block of the same size: a long thin part fills in less when it is factorized. With CG it took 9 to 37 times as long.
+- **Extra work is cheap once the matrix is factorized.** Measured in Node on `block-tet10-30k` with three threads while other jobs ran, one run each:
+
+  | Study | Time |
+  |---|---|
+  | Modal, 3 / 10 / 30 modes | 6.1 / 7.2 / 13.2 s |
+  | Dynamic, 20 / 100 / 200 steps, 5 stored frames | 9.6 / 14.8 / 24.2 s |
+  | Dynamic, 200 steps, 5 / 50 / 200 stored frames | 20.6 / 32.2 / 84.9 s |
+
+  At 75k (`block-tet10-75k`) 3 modes took 19.1 s and 20 steps 29.9 s, about 3 times as long as at 30k.
+- The estimate in Solver settings (`apps/openfea-web/src/lib/runTimeEstimate.ts`) is fitted to these numbers. The sections below describe the CG solver and are kept as history.
+
 ## Measured envelope (2026-10-21, Chromium 141, Linux x64)
 
 **Rungs run:** all 20 cases, Chromium only. **Rungs failed:** none (every gate passed). **Not run:** WebKit. The Playwright WebKit download (`cdn.playwright.dev`) is blocked by the network policy of the environment that produced these numbers, so no JavaScriptCore numbers exist for this ladder yet.

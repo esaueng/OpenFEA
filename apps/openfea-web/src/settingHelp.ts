@@ -30,13 +30,11 @@ export type SettingHelpId =
   | "loadCases"
   | "meshQuality"
   | "runReadiness"
-  | "solver"
   | "dynamicStartTime"
   | "dynamicEndTime"
   | "dynamicTimeStep"
   | "dynamicOutputInterval"
   | "dynamicLoadProfile"
-  | "dynamicDampingRatio"
   | "resultMode"
   | "deformedShape"
   | "elementEdges"
@@ -53,9 +51,15 @@ export type SettingHelpId =
   | "loadCombinations"
   | "simulationProperties"
   | "assignedMaterial"
-  | "simulationSettings"
   | "preconfigured"
-  | "modalSettings"
+  | "modeCount"
+  | "sweepRange"
+  | "sweepPoints"
+  | "dampingRatio"
+  | "yielding"
+  | "loadSteps"
+  | "contactOpening"
+  | "contactFriction"
   | "targetSafetyFactor"
   | "safetyFactorBasis";
 
@@ -126,20 +130,50 @@ export const SETTING_HELP: Record<SettingHelpId, SettingHelp> = {
     body: "The material and process actually attached to this study. The solver reads this, not the selection above. It stays empty until you press Apply material and process, and only the first assignment is used. If it points at a material that no longer exists, such as a deleted custom material, it is called out here and the run is blocked until you choose a valid one.",
     visual: "results"
   },
-  simulationSettings: {
-    title: "Simulation settings",
-    body: "Settings that apply to the whole run rather than to any one load or face. The analysis type is locked while a run is in progress. Every run solves locally in your browser, so there is no compute backend to choose.",
-    visual: "results"
-  },
   preconfigured: {
     title: "Preconfigured setup",
     body: "A written description of how the highlighted sample is arranged (where it is held and where it is loaded), so you know what the demo represents before loading it. It follows whichever sample is highlighted in the picker above rather than the study currently open, and it is fixed explanatory text, not a readout of your setup: editing or deleting the supports and loads does not change it. Shown for sample projects only.",
     visual: "support"
   },
-  modalSettings: {
-    title: "Modal settings",
-    body: "Modal analysis finds the part's natural frequencies and mode shapes from its stiffness and mass, so it uses the material, supports, and mesh but ignores every applied load. Request 1 to 10 modes; the solver reports how many actually converged, which can be fewer than the number you asked for.",
+  modeCount: {
+    title: "Number of modes",
+    body: "How many vibration or buckling shapes to calculate, from 1 to 30. The lowest come first and usually matter most: the lowest natural frequency is the easiest to excite, and the lowest buckling load is the one that decides. More modes take longer. Results say how many were found, which can be fewer than asked for.",
     visual: "results"
+  },
+  sweepRange: {
+    title: "Frequency range",
+    body: "The lowest and highest frequency at which the loads repeat. Choose the range your machine or surroundings can produce: an unbalanced motor at 3000 revolutions per minute shakes at 50 Hz. The solver also uses natural frequencies up to twice the highest one, because modes just above the range still add to the movement inside it. Starting at 0 Hz includes the response to a steady load.",
+    visual: "load"
+  },
+  sweepPoints: {
+    title: "Points in the sweep",
+    body: "How many evenly spaced frequencies are calculated between the lowest and the highest. More points draw a smoother curve and take a little longer. Points are always added at the natural frequencies and next to them, so a narrow peak is not missed even with few points.",
+    visual: "results"
+  },
+  dampingRatio: {
+    title: "Damping ratio",
+    body: "How quickly vibration dies out, as a share of critical damping, at which a part returns to rest without swinging. 0.02 means 2%. It sets how high the peaks are at the natural frequencies, so measure it when they matter. A frequency response study uses the same ratio at every frequency and needs a value above zero. A dynamic study matches it at the first natural frequency and at four times that; vibration in between dies out a little more slowly, and faster vibration more quickly.",
+    visual: "results"
+  },
+  yielding: {
+    title: "Material can yield",
+    body: "Off, stress keeps rising with the load however high it gets, and the safety factor says how far it is from yield. On, stress stops at the yield strength and the part takes a permanent set. The strength comes from the assigned material and its manufacturing process. Hardening, the rise in strength as a metal stretches, is not included. The mesh needs quadratic elements, and a run takes longer because the load is applied in steps.",
+    visual: "load"
+  },
+  loadSteps: {
+    title: "Load steps",
+    body: "A nonlinear run applies the load in equal parts and finds the balance after each. Leave the field empty to let the solver decide: 10 steps when the material can yield, 1 when only contacts open. Use more steps with friction or when large areas yield, because both depend on the order in which things happen. The solver takes smaller steps by itself where the part starts to give way.",
+    visual: "load"
+  },
+  contactOpening: {
+    title: "Contact that can open",
+    body: "Off, the two faces stay together: they slide along each other without friction but cannot lift off, even where the loads pull them apart. On, they separate where they are pulled and press only where they touch, which is how loose parts behave. This works in static studies and makes them nonlinear, so runs take longer. The parts must be held without the contact, or be pressed together by the loads. Movement along the contact is taken to be small.",
+    visual: "support"
+  },
+  contactFriction: {
+    title: "Friction coefficient",
+    body: "How strongly the touching faces resist sliding: the largest sideways force divided by the force pressing them together. Steel on steel is about 0.1 to 0.2 with oil and 0.5 to 0.8 clean and dry. Use a measured value when the result depends on it. At 0 the faces slide freely. Friction needs a contact that can open.",
+    visual: "support"
   },
   sampleModel: {
     title: "Sample model",
@@ -238,12 +272,7 @@ export const SETTING_HELP: Record<SettingHelpId, SettingHelp> = {
   },
   runReadiness: {
     title: "Run readiness",
-    body: "Lists what the study still needs before it can run: a material, the supports or temperatures that hold it, its loads, and a mesh. The list depends on the analysis type; a modal study needs no loads. Each open item has a button that goes to its step.",
-    visual: "results"
-  },
-  solver: {
-    title: "Solver",
-    body: "Shows the local solver backend and progress. Results are estimates from the local static solver, not a certified finite-element analysis.",
+    body: "Lists what the study still needs before it can run, such as a material, the supports or temperatures that hold it, or its loads. What is needed depends on the analysis type; a modal study needs no loads. Items that are in order are not listed. Each open item has a button that goes to where it is fixed.",
     visual: "results"
   },
   dynamicStartTime: {
@@ -258,7 +287,7 @@ export const SETTING_HELP: Record<SettingHelpId, SettingHelp> = {
   },
   dynamicTimeStep: {
     title: "Time step",
-    body: "Sets the time increment used by the solver. Smaller steps can capture faster motion more accurately, but increase calculation time.",
+    body: "The time between two calculated moments. A vibration needs about 20 steps to be followed well, so the step should be at most a twentieth of the time one vibration takes at the lowest natural frequency. Shorter steps take longer to solve.",
     visual: "results"
   },
   dynamicOutputInterval: {
@@ -268,13 +297,8 @@ export const SETTING_HELP: Record<SettingHelpId, SettingHelp> = {
   },
   dynamicLoadProfile: {
     title: "Load profile",
-    body: "Controls how the applied load changes over the simulated time, such as arriving gradually, immediately, slowly, or as a repeating sine wave.",
+    body: "Controls how the applied load changes over the simulated time, such as arriving gradually, immediately, slowly, or as one pulse.",
     visual: "load"
-  },
-  dynamicDampingRatio: {
-    title: "Damping ratio",
-    body: "Controls how quickly vibration dies out. Zero means no damping; larger values remove oscillation faster and reduce later response peaks.",
-    visual: "results"
   },
   resultMode: {
     title: "Show on model",

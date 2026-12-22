@@ -1,5 +1,7 @@
 import { STUDY_TYPES, validateStudy, type StudyStep, type StudyTerms, type StudyValidationContext } from "@openfea/study-core";
-import type { CustomMaterial, Study } from "@openfea/schema";
+import type { CustomMaterial, DisplayModel, Project, Study } from "@openfea/schema";
+import { isPreviewOnlyGeometry, PREVIEW_ONLY_GEOMETRY_NOTICE } from "./geometryFormats";
+import { stepGeometryMetadataForProject, stepGeometryNeedsRepair } from "./stepGeometryState";
 
 export interface RunReadinessItem {
   /** Stable row key (the stepper maps rows to steps by it); not always the copy shown. */
@@ -116,12 +118,28 @@ function capitalize(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
+const CLOSED_SOLID_ROW = "Closed STEP solid";
+const MESHABLE_GEOMETRY_ROW = "Meshable geometry (STEP)";
+
+/** What the geometry itself keeps from being meshed or solved, in rows like the study's own. A part that has a mesh is judged by that. */
+export function geometryBlockers(project: Pick<Project, "geometryFiles"> | null, displayModel: DisplayModel | null, study: Study | null): RunReadinessItem[] {
+  if ((study?.meshSettings.summary?.artifacts as Record<string, unknown> | undefined)?.actualCoreModel) return [];
+  const blocker = (label: string, reason: string): RunReadinessItem => ({ label, done: false, blockers: [reason] });
+  return [
+    ...(stepGeometryNeedsRepair(project)
+      ? [blocker(CLOSED_SOLID_ROW, stepGeometryMetadataForProject(project)?.message ?? "The STEP file has open or invalid surfaces, so it does not enclose a solid.")]
+      : []),
+    ...(isPreviewOnlyGeometry(displayModel) ? [blocker(MESHABLE_GEOMETRY_ROW, PREVIEW_ONLY_GEOMETRY_NOTICE)] : [])
+  ];
+}
+
 /**
- * The section that resolves an unmet readiness row, so a blocker can offer
- * "Go to <section>". Rows the solver settings resolve themselves, and problems
- * of the study as a whole, return null.
+ * The section that resolves an unmet readiness row, so a blocker can link to
+ * it. Rows the solver settings resolve themselves, and problems of the study
+ * as a whole, return null.
  */
-export function readinessItemStep(label: string): { step: Exclude<ReadinessRow["step"], "run">; stepLabel: string } | null {
+export function readinessItemStep(label: string): StudyStep | null {
+  if (label === CLOSED_SOLID_ROW || label === MESHABLE_GEOMETRY_ROW) return "model";
   const row = READINESS_ROWS.find((candidate) => candidate.label === label);
-  return row && row.step !== "run" ? { step: row.step, stepLabel: capitalize(row.step) } : null;
+  return row && row.step !== "run" ? row.step : null;
 }

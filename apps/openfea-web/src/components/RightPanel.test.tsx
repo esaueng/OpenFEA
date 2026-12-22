@@ -617,31 +617,13 @@ describe("RightPanel payload mass controls", () => {
     expect(html).not.toContain("Max total load");
   });
 
-  test("shows the run progress percentage inside the progress bar", () => {
-    const markup = renderPanel("run", { runProgress: 88 });
-
-    expect(markup).toContain('role="progressbar"');
-    expect(markup).toContain('aria-valuenow="88"');
-    expect(markup).toContain('<strong class="progress-label">88%</strong>');
-    expect(markup).not.toContain('<div class="info-row"><span>Progress</span><strong>88%</strong></div>');
-  });
-
-  test("hides the progress bar when no run is in flight", () => {
-    // An idle panel used to carry a permanent empty 0% trough, and a finished one a
-    // stale 100%. The bar belongs to a run, so it renders only while one is running.
-    expect(renderPanel("run", { runProgress: 0 })).not.toContain('role="progressbar"');
-    expect(renderPanel("run", { runProgress: 100 })).not.toContain('role="progressbar"');
-    expect(renderPanel("run", { runProgress: 42 })).toContain('role="progressbar"');
-  });
-
   test("reports the completed solve time once it is no longer an estimate", () => {
     const finished = renderPanel("run", { runProgress: 0, solveElapsedMs: 4200 });
 
-    expect(finished).toContain("Solved in");
-    expect(finished).toContain("4s");
-    // While the run is still in flight the live Elapsed row owns that number instead.
-    expect(renderPanel("run", { runProgress: 42, solveElapsedMs: 4200 })).not.toContain("Solved in");
-    expect(renderPanel("run", { runProgress: 0 })).not.toContain("Solved in");
+    expect(finished).toContain("<span>Last solved in</span><strong>4s</strong>");
+    // A run in flight has not solved anything yet; the previous time would read as its own.
+    expect(renderPanel("run", { runProgress: 42, solveElapsedMs: 4200 })).not.toContain("solved in");
+    expect(renderPanel("run", { runProgress: 0 })).not.toContain("solved in");
   });
 
   test("does not show an assigned material before one is applied", () => {
@@ -679,34 +661,23 @@ describe("RightPanel payload mass controls", () => {
     }
   });
 
-  test("turns the run simulation button into the only stop action while running", () => {
-    const markup = renderPanel("run", { runProgress: 42 });
-
-    expect(markup).toContain('aria-label="Stop simulation"');
-    expect(markup).toContain("Stop simulation");
-    expect(markup).not.toContain("Run simulation");
-    expect(markup).not.toContain("Stop processing");
-  });
-
-  test("shows the estimated simulation calculation time while running", () => {
-    const markup = renderPanel("run", {
-      runProgress: 42,
-      runTiming: { elapsedMs: 1800, estimatedDurationMs: 6200, estimatedRemainingMs: 4400 }
-    });
-
-    expect(markup).toContain("Time remaining");
-    expect(markup).toContain("About 4s remaining");
-    expect(markup).toContain("Elapsed");
-    expect(markup).toContain("2s");
+  test("leaves starting, stopping and progress to the top bar", () => {
+    for (const runProgress of [0, 42]) {
+      const markup = renderPanel("run", { runProgress, runTiming: { elapsedMs: 1800, estimatedDurationMs: 6200, estimatedRemainingMs: 4400 } });
+      expect(markup).not.toMatch(/<button[^>]*>[^<]*(Run|Stop) simulation/);
+      expect(markup).not.toContain("progressbar");
+      expect(markup).not.toContain("Time remaining");
+    }
+    expect(renderPanel("run", { runProgress: 42 })).toContain("A simulation is running. Changes made here count for the next run.");
   });
 
   test("skips loads for modal readiness and shows mode-count settings", () => {
     const modalStudy: Study = { ...study, name: "Modal Analysis", type: "modal_analysis", solverSettings: { modeCount: 6 } };
     const markup = renderPanel("run", { study: modalStudy });
-    expect(markup).toContain("Requested modes");
-    expect(markup).toContain("Modal settings");
+    expect(markup).toContain("Number of modes");
+    expect(markup).toMatch(/type="number"[^>]*min="1" max="30"[^>]*value="6"/);
     expect(markup).not.toContain("Load added");
-    expect(markup).toContain("block_shift_invert_modal");
+    expect(markup).toContain("<span>Method</span><strong>Block shift-invert eigensolver</strong>");
   });
 
   test("renders a selectable modal table and phase playback", () => {
@@ -838,7 +809,7 @@ describe("RightPanel payload mass controls", () => {
 
   test("shows the canonical thermal solver method on the run step", () => {
     const thermalStudy: Study = { ...study, name: "Steady Thermal", type: "steady_state_thermal" };
-    expect(renderPanel("run", { study: thermalStudy })).toContain("sparse_steady_thermal");
+    expect(renderPanel("run", { study: thermalStudy })).toContain("<span>Method</span><strong>Steady heat conduction</strong>");
   });
 
   test("describes the currently displayed result quantity", () => {
@@ -856,14 +827,14 @@ describe("RightPanel payload mass controls", () => {
     expect(markup).not.toContain("selection-readout");
   });
 
-  test("heads the material, supports and loads steps with their standard names, and the others with a question", () => {
+  test("heads the model and mesh steps with a question, and the others with their standard names", () => {
     const steps: Array<{ id: StepId; title: string; question?: string }> = [
       { id: "model", title: "Model", question: "Is this the right part?" },
       { id: "material", title: "Material" },
       { id: "supports", title: "Supports" },
       { id: "loads", title: "Loads" },
       { id: "mesh", title: "Mesh", question: "How finely should it be divided?" },
-      { id: "run", title: "Run", question: "Ready to solve?" },
+      { id: "run", title: "Solver settings" },
       { id: "results", title: "Results" }
     ];
 
@@ -969,49 +940,15 @@ describe("RightPanel payload mass controls", () => {
     expect(dynamicHtml).toContain("Step load");
     expect(dynamicHtml).toContain("Quasi-static ramp");
     expect(dynamicHtml).toContain("Half-sine pulse");
-    expect(dynamicHtml).toContain("Ramp: load starts at 0 and reaches full value at end time.");
-    expect(dynamicHtml).toContain("Estimated frames");
+    expect(dynamicHtml).toContain("The load grows evenly from zero and reaches its full value at the end time.");
+    expect(dynamicHtml).toContain("<span>Stored frames</span><strong>21, every 0.005 s</strong>");
+    expect(dynamicHtml).toContain("<span>Time steps</span><strong>20</strong>");
     expect(renderPanel("run")).not.toContain("Start time");
   });
 
-  test("says on the analysis-type button whether it opens a study or adds one", () => {
-    const thermal: Study = { ...study, id: "study-2", name: "Bracket heat", type: "steady_state_thermal" };
-    const configured: Study = {
-      ...study,
-      constraints: [{ id: "support-1", type: "fixed", selectionRef: "selection-top", parameters: {}, status: "complete" }],
-      loads: [{ id: "load-1", type: "force", selectionRef: "selection-top", parameters: { value: 500, units: "N", direction: [0, -1, 0] }, status: "complete" }]
-    };
-    const alone = renderPanel("run", { study: configured, project: { ...project, studies: [configured] } });
-    expect(alone).toMatch(/title="Adds a Thermal study that starts from this one\. The supports and loads here do not apply to it and are not copied\."[^>]*>Thermal</);
-    expect(alone).toContain("Each analysis type is its own study. This one keeps its setup and results.");
-    const both = renderPanel("run", { project: { ...project, studies: [study, thermal] } });
-    expect(both).toMatch(/title="Opens the Bracket heat study\."[^>]*>Thermal</);
-  });
-
-  test("offers an analysis-type switch on the run panel reflecting the study type", () => {
-    const staticHtml = renderPanel("run");
-    expect(staticHtml).toContain('aria-label="Analysis type"');
-    expect(staticHtml).toContain('class="segmented analysis-type run-analysis-type"');
-    expect(staticHtml).toMatch(/aria-pressed="true"[^>]*>Static</);
-    expect(staticHtml).toMatch(/aria-pressed="false"[^>]*>Dynamic</);
-
-    const dynamicStudy: Study = {
-      ...study,
-      name: "Dynamic Structural",
-      type: "dynamic_structural",
-      solverSettings: {
-        startTime: 0,
-        endTime: 0.1,
-        timeStep: 0.005,
-        outputInterval: 0.005,
-        dampingRatio: 0.02,
-        integrationMethod: "newmark_average_acceleration",
-        loadProfile: "ramp"
-      }
-    };
-    const dynamicHtml = renderPanel("run", { study: dynamicStudy });
-    expect(dynamicHtml).toMatch(/aria-pressed="true"[^>]*>Dynamic</);
-    expect(dynamicHtml).toMatch(/aria-pressed="false"[^>]*>Static</);
+  test("offers no analysis-type switch on the run panel", () => {
+    // Each type is its own study, chosen in the study switcher.
+    expect(renderPanel("run")).not.toContain('aria-label="Analysis type"');
   });
 
   test("renders selected dynamic load profile helper text", () => {
@@ -1032,14 +969,14 @@ describe("RightPanel payload mass controls", () => {
 
     const dynamicHtml = renderPanel("run", { study: dynamicStudy });
 
-    expect(dynamicHtml).toContain("Quasi-static: smooth eased ramp (3s²−2s³) that reduces inertial effects; not a step load.");
+    expect(dynamicHtml).toContain("The load grows gently from zero to its full value at the end time, which shakes the part less than an even ramp.");
   });
 
   test("keeps partial dynamic number edits from committing a coerced zero", () => {
-    expect(editableNumberCommitValue("0.00", 0.0001)).toBeNull();
-    expect(editableNumberCommitValue("", 0.0001)).toBeNull();
-    expect(editableNumberCommitValue("0.001", 0.0001)).toBe(0.001);
-    expect(editableNumberCommitValue("0.0", 0)).toBe(0);
+    expect(editableNumberCommitValue("0.00", { lower: { value: 0.0001 } })).toBeNull();
+    expect(editableNumberCommitValue("", { lower: { value: 0.0001 } })).toBeNull();
+    expect(editableNumberCommitValue("0.001", { lower: { value: 0.0001 } })).toBe(0.001);
+    expect(editableNumberCommitValue("0.0", { lower: { value: 0 } })).toBe(0);
   });
 
   test("renders the local backend and no inert fidelity control for simulation runs", () => {
@@ -1051,8 +988,9 @@ describe("RightPanel payload mass controls", () => {
     const runHtml = renderPanel("run", { study: detailedStudy });
     const meshHtml = renderPanel("mesh", { study: { ...detailedStudy, meshSettings: { preset: "ultra", status: "complete", summary: { nodes: 182400, elements: 119808, warnings: [], analysisSampleCount: 45000, quality: "ultra" } } } });
 
-    expect(runHtml).toContain("Simulation settings");
-    expect(runHtml).toContain("Local (in-browser)");
+    expect(runHtml).toContain("Solver settings");
+    // Every run is local, so a constant "Backend" row told nobody anything.
+    expect(runHtml).not.toContain("Backend");
     // Fidelity is stored for older files but no solve path reads it, so it is not offered.
     expect(runHtml).not.toContain("Fidelity");
     expect(meshHtml).toContain("Ultra");
@@ -1095,7 +1033,7 @@ describe("RightPanel payload mass controls", () => {
     expect(meshHtml).not.toContain("Nodes (est.)");
   });
 
-  test("offers no backend picker: the solver is local, informationally stated (B5)", () => {
+  test("offers no backend picker: every run is local (B5)", () => {
     const runHtml = renderPanel("run", {
       study: {
         ...study,
@@ -1104,16 +1042,16 @@ describe("RightPanel payload mass controls", () => {
     });
 
     // The cloud path is retired and every run executes in the browser, so a
-    // backend select would be routing theater; the lower diagnostics state it once.
+    // backend select would be routing theater.
     expect(runHtml).not.toContain("solver-backend");
     expect(runHtml).not.toContain("Auto — runs locally in your browser");
-    expect(runHtml).toContain("Local (in-browser)");
-    expect(runHtml.match(/Local \(in-browser\)/g)).toHaveLength(1);
+    expect(runHtml).not.toContain("Backend");
+    expect(runHtml).toContain("<span>Method</span><strong>Linear static</strong>");
     expect(runHtml).not.toContain("Local fallback");
     expect(runHtml).not.toContain("OpenCAE Core Cloud");
   });
 
-  test("shows the local solver row for an omitted solver backend", () => {
+  test("names the solver method for an omitted solver backend", () => {
     const runHtml = renderPanel("run", {
       study: {
         ...study,
@@ -1122,15 +1060,13 @@ describe("RightPanel payload mass controls", () => {
     });
 
     expect(runHtml).not.toContain("solver-backend");
-    expect(runHtml).toContain("Local (in-browser)");
-    expect(runHtml.match(/Local \(in-browser\)/g)).toHaveLength(1);
-    expect(runHtml).toContain("Background worker in this browser");
+    expect(runHtml).toContain("<span>Method</span><strong>Linear static</strong>");
     expect(runHtml).not.toContain("local core worker");
     expect(runHtml).not.toContain("OpenCAE Core Cloud");
     expect(runHtml).not.toContain("legacy backend");
   });
 
-  test("states the local browser solver for eligible studies", () => {
+  test("names the solver method for eligible studies", () => {
     const eligibleDisplayModel: DisplayModel = {
       id: "display-cantilever",
       name: "cantilever demo body",
@@ -1152,9 +1088,7 @@ describe("RightPanel payload mass controls", () => {
 
     const runHtml = renderPanel("run", { study: eligibleStudy, displayModel: eligibleDisplayModel });
 
-    expect(runHtml).toContain("Local (in-browser)");
-    expect(runHtml.match(/Local \(in-browser\)/g)).toHaveLength(1);
-    expect(runHtml).toContain("Background worker in this browser");
+    expect(runHtml).toContain("<span>Method</span><strong>Linear static</strong>");
     expect(runHtml).not.toContain("local core worker");
     expect(runHtml).not.toContain("solver-backend");
   });
@@ -1170,7 +1104,7 @@ describe("RightPanel payload mass controls", () => {
       canRunSimulation: true
     });
 
-    expect(runHtml).toContain("Local (in-browser)");
+    expect(runHtml).toContain("<span>Method</span><strong>Linear static</strong>");
     expect(runHtml).not.toContain("opencae-core-preview");
     expect(runHtml).not.toContain("Expected detail");
     expect(runHtml).not.toContain("Browser OpenFEA Core CPU");
@@ -1178,10 +1112,9 @@ describe("RightPanel payload mass controls", () => {
     expect(runHtml).not.toContain("CalculiX");
     expect(runHtml).not.toContain("Local estimate");
     expect(runHtml).not.toContain("cloud solver endpoint");
-    expect(runHtml).not.toContain('<button class="primary wide" disabled=""');
   });
 
-  test("labels retired cloud backend selections from old saves as the local solver", () => {
+  test("shows retired cloud backend selections from old saves as the local solver's method", () => {
     const cloudStudy = {
       ...study,
       solverSettings: { backend: "opencae_core_cloud", fidelity: "ultra" }
@@ -1192,26 +1125,28 @@ describe("RightPanel payload mass controls", () => {
       canRunSimulation: true
     });
 
-    expect(runHtml).toContain("Local (in-browser)");
+    expect(runHtml).toContain("<span>Method</span><strong>Linear static</strong>");
     expect(runHtml).not.toContain("OpenCAE Core Cloud");
     expect(runHtml).not.toContain("CalculiX FEA");
     expect(runHtml).not.toContain("Detailed local");
     expect(runHtml).not.toContain("Local estimate");
   });
 
-  test("warns when an invalid Core mesh blocks a run without legacy labels", () => {
+  test("says that a run replaces an unusable mesh, without legacy labels", () => {
     const runHtml = renderPanel("run", {
       study: {
         ...study,
+        materialAssignments: [{ id: "assign-1", materialId: "mat-aluminum-6061", selectionRef: "selection-top", status: "complete" }],
+        constraints: [{ id: "constraint-1", type: "fixed", selectionRef: "selection-top", parameters: {}, status: "complete" }],
+        loads: [{ id: "load-1", type: "force", selectionRef: "selection-top", parameters: { value: 500, units: "N", direction: [0, -1, 0] }, status: "complete" }],
         solverSettings: { backend: "opencae_core_local" },
         meshSettings: { preset: "medium", status: "warning", summary: { nodes: 8, elements: 2, warnings: ["Disconnected mesh"], quality: "medium" } } as Study["meshSettings"]
       },
-      canRunSimulation: false,
-      missingRunItems: ["Valid Core volume mesh"]
+      canRunSimulation: false
     });
 
-    expect(runHtml).toContain("Local (in-browser)");
-    expect(runHtml).toContain("Complete before running: Valid Core volume mesh.");
+    expect(runHtml).toContain("Nothing is missing. The mesh is made first when you run.");
+    expect(runHtml).toContain("<span>Method</span><strong>Linear static</strong>");
     expect(runHtml).not.toContain("Local estimate");
     expect(runHtml).not.toContain("CalculiX");
   });
@@ -1227,10 +1162,9 @@ describe("RightPanel payload mass controls", () => {
     });
 
     // Legacy tokens are not an explicit choice; every run executes locally
-    // (the only execution path since B4a) and the panel says so plainly.
+    // (the only execution path since B4a).
     expect(runHtml).not.toContain("solver-backend");
-    expect(runHtml).toContain("Local (in-browser)");
-    expect(runHtml).toContain("sparse_static");
+    expect(runHtml).toContain("<span>Method</span><strong>Linear static</strong>");
     expect(runHtml).not.toContain("Expected detail");
     expect(runHtml).not.toContain("Browser OpenFEA Core CPU");
     expect(runHtml).not.toContain("cloud solver endpoint");
@@ -1257,7 +1191,7 @@ describe("RightPanel payload mass controls", () => {
 
     const runHtml = renderPanel("run", { study: dynamicStudy });
 
-    expect(runHtml).toContain("Local (in-browser)");
+    expect(runHtml).toContain("<span>Method</span><strong>Linear transient, Newmark average acceleration</strong>");
     expect(runHtml).toContain('aria-label="Start time help"');
     expect(runHtml).toContain('aria-label="End time help"');
     expect(runHtml).toContain('aria-label="Time step help"');
@@ -1266,7 +1200,6 @@ describe("RightPanel payload mass controls", () => {
     expect(runHtml).toContain('aria-label="Damping ratio help"');
     expect(runHtml).not.toContain("Expected detail");
     expect(runHtml).not.toContain("Browser OpenFEA Core CPU");
-    expect(runHtml).toContain("mdof_dynamic");
     expect(runHtml).not.toContain("opencae-core-preview");
     expect(runHtml).not.toContain("external transient container");
     expect(runHtml).not.toContain("cloudflare-fea-calculix");
@@ -1289,7 +1222,7 @@ describe("RightPanel payload mass controls", () => {
       }
     };
 
-    expect(renderPanel("run", { study: dynamicStudy })).toContain("Large frame counts may slow result loading and playback.");
+    expect(renderPanel("run", { study: dynamicStudy })).toContain("Many frames can make results slow to load and play.");
   });
 
   test("estimates dynamic frames from output interval rather than integration time step", () => {
@@ -1308,7 +1241,7 @@ describe("RightPanel payload mass controls", () => {
       }
     };
 
-    expect(renderPanel("run", { study: dynamicStudy })).toContain('<strong>101</strong>');
+    expect(renderPanel("run", { study: dynamicStudy })).toContain("<span>Stored frames</span><strong>101, every 0.005 s</strong>");
   });
 
   test("normalizes legacy dense dynamic output cadence to avoid huge local frame writes", () => {
@@ -1328,8 +1261,7 @@ describe("RightPanel payload mass controls", () => {
     };
     const html = renderPanel("run", { study: dynamicStudy });
 
-    expect(html).toContain('<strong>101</strong>');
-    expect(html).toContain('<strong>Every 0.005 s</strong>');
+    expect(html).toContain("<span>Stored frames</span><strong>101, every 0.005 s</strong>");
   });
 
   test("normalizes fine OpenFEA Core dynamic output cadence", () => {
@@ -1352,8 +1284,7 @@ describe("RightPanel payload mass controls", () => {
     const html = renderPanel("run", { study: dynamicStudy });
 
     expect(html).toContain("Output interval");
-    expect(html).toContain('<strong>21</strong>');
-    expect(html).toContain('<strong>Every 0.005 s</strong>');
+    expect(html).toContain("<span>Stored frames</span><strong>21, every 0.005 s</strong>");
   });
 
   test("normalizes dense OpenFEA Core dynamic output before estimating frame budget", () => {
@@ -1375,8 +1306,7 @@ describe("RightPanel payload mass controls", () => {
 
     const html = renderPanel("run", { study: dynamicStudy });
 
-    expect(html).toContain('<strong>41</strong>');
-    expect(html).toContain('<strong>Every 0.005 s</strong>');
+    expect(html).toContain("<span>Stored frames</span><strong>41, every 0.005 s</strong>");
     expect(html).not.toContain("dynamic output would exceed frame budget");
   });
 
@@ -2398,9 +2328,9 @@ describe("RightPanel payload mass controls", () => {
     // A "-1" End time stayed visible while Estimated frames kept using the
     // previous value and Run stayed enabled — the field and the computation
     // disagreed with nothing on screen saying which one Run would use.
-    expect(dynamicSettingConstraintMessage(0.005, "s")).toBe("Enter a number of at least 0.005 s.");
-    expect(editableNumberCommitValue("-1", 0.005)).toBeNull();
-    expect(editableNumberCommitValue("0.05", 0.005)).toBe(0.05);
+    expect(dynamicSettingConstraintMessage({ lower: { value: 0.005 } }, "s")).toBe("Enter a number of at least 0.005 s.");
+    expect(editableNumberCommitValue("-1", { lower: { value: 0.005 } })).toBeNull();
+    expect(editableNumberCommitValue("0.05", { lower: { value: 0.005 } })).toBe(0.05);
   });
 
   test("shows why the run gate is closed in the readiness checklist", () => {
@@ -2532,7 +2462,6 @@ describe("workspace notice and readiness text (2026-09 review D7, F7)", () => {
   test("prints readiness blockers as text instead of a tooltip", () => {
     const html = renderPanel("run");
 
-    expect(html).toContain('class="check-blockers"');
     expect(html).toContain("Choose what the part is made of.");
   });
 });
@@ -2582,20 +2511,19 @@ describe("run readiness, tier labels and result capture locks", () => {
   const estimateProvenance = { kind: "local_estimate", solver: "opencae-local-heuristic", solverVersion: "0.1.0", meshSource: "actual_volume_mesh", resultSource: "computed", units: "mm-N-s-MPa" } as const;
   const previewProvenance = { kind: "local_estimate", solver: "opencae-core-preview-sdof", solverVersion: "0.1.0", meshSource: "structured_block_proxy", resultSource: "computed_preview", units: "mm-N-s-MPa" } as const;
 
-  test("links every unmet readiness row to the step that fixes it", () => {
+  test("links everything that blocks a run to the section that fixes it", () => {
     const onStepSelect = vi.fn();
-    const html = renderPanel("run", { onStepSelect, missingRunItems: ["Material assigned", "Support added", "Load added", "Mesh generated"] });
+    const html = renderPanel("run", { onStepSelect });
     expect(html).toContain(">Go to Material</button>");
     expect(html).toContain(">Go to Supports</button>");
     expect(html).toContain(">Go to Loads</button>");
-    expect(html).toContain(">Go to Mesh</button>");
-    // The disabled Run button points at the visible reason, not only a title tooltip.
-    const describedBy = html.match(/<button class="primary wide"[^>]*aria-describedby="([^"]+)"/)?.[1];
-    expect(describedBy).toBeTruthy();
-    expect(html).toContain(`<p class="panel-copy" id="${describedBy}">Complete before running: Material assigned, Support added, Load added, Mesh generated.</p>`);
+    // Each row carries its own reason.
+    expect(html).toContain("Choose what the part is made of.");
+    // The run makes a missing mesh itself, so that is not in the way.
+    expect(html).not.toContain(">Go to Mesh</button>");
   });
 
-  test("offers no Go to link once a readiness row is done", () => {
+  test("lists only what is missing, and says so in one line when nothing is", () => {
     const readyStudy = {
       ...study,
       materialAssignments: [{ id: "assign-1", materialId: "mat-aluminum-6061", selectionRef: "selection-top", status: "complete" }],
@@ -2604,8 +2532,15 @@ describe("run readiness, tier labels and result capture locks", () => {
       meshSettings: { preset: "medium", status: "complete", summary: { nodes: 10, elements: 4, warnings: [], source: "core_solver" } }
     } as Study;
     const html = renderPanel("run", { study: readyStudy, runReadiness: readinessForStudy(readyStudy) });
-    expect(html).not.toContain("check-go-to");
-    expect(html).not.toContain("aria-describedby");
+    expect(html).not.toContain("Go to ");
+    expect(html).not.toContain("Before you can run");
+    expect(html).toContain("Nothing is missing. The study is ready to run.");
+
+    const unloaded = { ...readyStudy, loads: [] } as Study;
+    const partly = renderPanel("run", { study: unloaded, runReadiness: readinessForStudy(unloaded) });
+    expect(partly.match(/>Go to /g)).toHaveLength(1);
+    expect(partly).toContain(">Go to Loads</button>");
+    expect(partly).not.toContain("Choose what the part is made of.");
   });
 
   test("drops the hard-coded version and the Estimate-tier wording from the Run panel", () => {
@@ -2613,7 +2548,7 @@ describe("run readiness, tier labels and result capture locks", () => {
     expect(html).not.toContain("<span>Version</span>");
     expect(html).not.toContain("0.1.0");
     expect(html).not.toContain("estimate stress");
-    expect(html).toContain("Run the simulation to solve for stress and displacement.");
+    expect(html).toContain("Finds the displacement and stress once the loads have settled.");
   });
 
   test("qualifies the safety-factor verdict with the result-quality card", () => {
@@ -2778,26 +2713,23 @@ describe("live review follow-ups: mesh tick, outdated verdict, thermal wording, 
     loads: [{ id: "load-1", type: "force", selectionRef: "selection-top", parameters: { value: 500, units: "N", direction: [0, -1, 0] }, status: "complete" }]
   } as Study;
 
-  test("leaves Mesh generated unticked when no mesher produced the mesh, with a pending note and a link", () => {
+  test("says that the mesh is made during the run when no mesher produced one", () => {
     const seeded = { ...configured, meshSettings: { preset: "medium", status: "complete", summary: { nodes: 42381, elements: 26944, warnings: [] } } } as Study;
     const html = renderPanel("run", { study: seeded, runReadiness: readinessForStudy(seeded) });
-    expect(html).toContain('<div class="check pending"><span class="check-mark" aria-hidden="true"></span><span class="check-copy">Mesh generated');
-    expect(html).toContain("No mesh yet. One is built when you run.");
-    expect(html).toContain(">Go to Mesh</button>");
+    expect(html).toContain("Nothing is missing. The mesh is made first when you run.");
 
     const meshed = { ...configured, meshSettings: { preset: "medium", status: "complete", summary: { nodes: 10, elements: 4, warnings: [], source: "core_solver" } } } as Study;
     const meshedHtml = renderPanel("run", { study: meshed, runReadiness: readinessForStudy(meshed) });
-    expect(meshedHtml).not.toContain("check pending");
-    expect(meshedHtml.match(/class="check done"/g)).toHaveLength(4);
+    expect(meshedHtml).toContain("Nothing is missing. The study is ready to run.");
   });
 
   test("uses thermal wording in the Run checklist for thermal studies", () => {
     const thermal = StudySchema.parse({ ...study, type: "steady_state_thermal" });
     const html = renderPanel("run", { study: thermal, runReadiness: readinessForStudy(thermal) });
-    expect(html).toContain("Thermal boundary added");
-    expect(html).toContain("Heat load added");
-    expect(html).not.toMatch(/class="check-copy">Support added/);
-    expect(html).not.toMatch(/class="check-copy">Load added/);
+    expect(html).toContain(">Go to Temperatures</button>");
+    expect(html).toContain(">Go to Heat loads</button>");
+    expect(html).not.toContain(">Go to Supports</button>");
+    expect(html).not.toContain(">Go to Loads</button>");
   });
 
   test("marks the verdict card and headline outdated in place when the study changed after the run", () => {

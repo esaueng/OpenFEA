@@ -5,6 +5,7 @@ import type { MeshConnection, Study } from "@openfea/schema";
 import { CONNECTION_DEFINITIONS, CONNECTION_TYPES, STUDY_TYPES, type ConnectionType } from "@openfea/study-core";
 import { bodyOfSelection, connectionProblem, EMPTY_CONNECTION_PAIR, isConnected, newConnection, withConnectionType, type ConnectionPair } from "../../connections";
 import { selectionDisplayName } from "../../selectionLabels";
+import { ContactBehavior } from "./ContactBehavior";
 import { Panel, SectionTitle } from "./PanelChrome";
 import type { RightPanelProps } from "./RightPanelProps";
 
@@ -40,7 +41,8 @@ export function ConnectionsPanel({ project, study, displayModel, modelBodies = [
                 </div>
                 <small>{describe(connection.source)}</small>
                 <small>{describe(connection.target)}</small>
-                {connection.type === "contact" && !thermal && <span className="result-tier-chip approximation" title="A stiff penalty holds the faces together, for small sliding only">Penalty contact (approximation)</span>}
+                {connection.type === "contact" && !connection.separation && !thermal && <span className="result-tier-chip approximation" title="A stiff layer holds the faces together, so they can overlap very slightly. Small sliding only.">Penalty contact (approximation)</span>}
+                {connection.type === "contact" && <ContactBehavior study={study} contact={connection} onChange={onConnectionsChange && replace} />}
               </li>
             );
           })}

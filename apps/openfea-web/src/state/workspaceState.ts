@@ -15,7 +15,7 @@ import { compatibleResultModeForSummary, openingResultFrameIndex } from "../resu
 import type { PreparedPlaybackFrameCache } from "../resultPlaybackCache";
 import { availableStressComponents, resultProbeTopologySignature, type ResultProbePin } from "../resultSelection";
 import { DEFAULT_SECTION_PLANE, type PayloadObjectSelection, type PrintLayerOrientation, type ProjectionMode, type ResultMode, type SectionPlaneState, type StressComponent, type ThemeMode, type ViewMode } from "../workspaceViewTypes";
-import { activeStudy, EMPTY_DOCUMENT, type DocumentState } from "./projectDocument";
+import { activeStudy, EMPTY_DOCUMENT, studyById, type DocumentState } from "./projectDocument";
 import type { EntryKind } from "./outline";
 import { resultSessionReducer, type ResultSession, type ResultSessions } from "./resultSession";
 import { runInputsSignature } from "./runInputs";
@@ -288,6 +288,7 @@ export function settleWorkspace(previous: WorkspaceState, next: WorkspaceState):
   if (state.document.project !== previous.document.project || state.document.displayModel !== previous.document.displayModel) {
     state = settleResultCurrency(state);
   }
+  state = settleFailures(previous, state);
   const study = studyOf(state);
   const previousStudy = studyOf(previous);
   const switchedStudy = study?.id !== previousStudy?.id;
@@ -303,6 +304,18 @@ export function settleWorkspace(previous: WorkspaceState, next: WorkspaceState):
   }
   if (state.navigation.activeStep !== "results" && state.playback.playing) state = { ...state, playback: { ...state.playback, playing: false } };
   return state;
+}
+
+/** Why a run or mesh failed is about the study as it was. An edit may have put it right. */
+function settleFailures(previous: WorkspaceState, state: WorkspaceState): WorkspaceState {
+  const [before, now] = [previous.document.project, state.document.project];
+  if (before === now) return state;
+  const settled = <T extends { failure: StudyFailure | null }>(was: T, is: T): T => {
+    const { failure } = is;
+    return failure && failure === was.failure && studyById(before, failure.studyId) !== studyById(now, failure.studyId) ? { ...is, failure: null } : is;
+  };
+  const [run, mesh] = [settled(previous.run, state.run), settled(previous.mesh, state.mesh)];
+  return run === state.run && mesh === state.mesh ? state : { ...state, run, mesh };
 }
 
 /**
