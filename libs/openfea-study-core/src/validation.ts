@@ -1,0 +1,233 @@
+import type { Constraint, CustomMaterial, Diagnostic, DynamicSolverSettings, Load, Material, Study, SupportedConstraintType, SupportedLoadType } from "@openfea/schema";
+import { bodyLabelForId, hasPerBodyMaterialAssignments, manufacturingProcessCompatibilityError, materialAssignmentForBody, resolveMaterial } from "@openfea/materials";
+import { boundaryEntryName, parameterProblems, type BoundaryDefinition } from "./boundaryDefinition";
+import { selectionRefsFor } from "./boundaryEntries";
+import { CONSTRAINT_DEFINITIONS } from "./constraintTypes";
+import { LOAD_DEFINITIONS } from "./loadTypes";
+import { MATERIAL_PROPERTIES, missingMaterialProperties, type MaterialProperty } from "./materialProperties";
+
+export const MAX_DYNAMIC_INTEGRATION_STEPS = 2_000_000;
+
+/** Facts about the loaded geometry that the study alone does not record. */
+export interface StudyValidationContext {
+  /** Body ids of a multi-body model (STEP preview bodies are `step-object-<n>`), when known. */
+  bodyIds?: readonly string[];
+}
+
+/** What a study type accepts; the shared checks below read it instead of naming types. */
+export interface StudyEntryRules {
+  /** The study's name inside a sentence: "a thermal study". */
+  studyPhrase: string;
+  constraintTypes: readonly SupportedConstraintType[];
+  /** Kept when another study type is switched to this one: still applied, not offered for new supports. */
+  carriedConstraintTypes?: readonly SupportedConstraintType[];
+  loadTypes: readonly SupportedLoadType[];
+  requiredMaterialProperties: readonly MaterialProperty[];
+}
+
+export function diagnostic(id: string, message: string): Diagnostic {
+  return { id, severity: "warning", source: "validation", message, suggestedActions: [] };
+}
+
+const issue = diagnostic;
+
+export function unsupportedStudyDiagnostic(study: { type: string; unsupportedType?: string }): Diagnostic {
+  const type = study.unsupportedType ?? study.type;
+  return issue("validation-unsupported-study", `This study was made by a newer version of OpenFEA (${type}). It is kept and saved, but cannot be solved here.`);
+}
+
+function unsupportedEntryDiagnostic(group: "support" | "load", entry: Constraint | Load): Diagnostic {
+  const type = entry.unsupportedType ? ` (${entry.unsupportedType})` : "";
+  const noun = group === "support" ? "Support" : "Load";
+  return issue(`validation-${group}-unsupported-${entry.id}`, `${noun} ${boundaryEntryName(entry)} was made by a newer version of OpenFEA${type}. Remove it, or solve this study in that version.`);
+}
+
+export function materialDiagnostics(study: Study, rules: StudyEntryRules, customMaterials: readonly CustomMaterial[], context: StudyValidationContext): Diagnostic[] {
+  if (study.materialAssignments.length === 0) return [issue("validation-material", "Choose what the part is made of.")];
+  return [
+    ...materialProcessDiagnostics(study, rules, customMaterials),
+    ...bodyMaterialDiagnostics(study, context)
+  ];
+}
+
+export function supportDiagnostics(study: Study, rules: StudyEntryRules): Diagnostic[] {
+  const accepted: readonly string[] = [...rules.constraintTypes, ...(rules.carriedConstraintTypes ?? [])];
+  return study.constraints.flatMap((constraint) => {
+    if (constraint.type === "unsupported") return [unsupportedEntryDiagnostic("support", constraint)];
+    return entryDiagnostics("support", constraint, CONSTRAINT_DEFINITIONS[constraint.type], accepted.includes(constraint.type), study, rules);
+  });
+}
+
+export function loadDiagnostics(study: Study, rules: StudyEntryRules): Diagnostic[] {
+  const accepted: readonly string[] = rules.loadTypes;
+  return study.loads.flatMap((load) => {
+    if (load.type === "unsupported") return [unsupportedEntryDiagnostic("load", load)];
+    const diagnostics = entryDiagnostics("load", load, LOAD_DEFINITIONS[load.type], accepted.includes(load.type), study, rules);
+    const opposingFace = load.parameters.secondarySelectionRef;
+    if (load.type !== "bolt_preload" || !accepted.includes(load.type) || typeof opposingFace !== "string" || !opposingFace) return diagnostics;
+    const selection = study.namedSelections.find((item) => item.id === opposingFace);
+    if (selection?.entityType === "face" && !selectionRefsFor(load).includes(opposingFace)) return diagnostics;
+    const problem = LOAD_DEFINITIONS.bolt_preload.problems.secondarySelectionRef!;
+    return [...diagnostics, issue(`validation-load-${problem.id}-${load.id}`, problem.message(boundaryEntryName(load)))];
+  });
+}
+
+function entryDiagnostics(group: "support" | "load", entry: Constraint | Load, definition: BoundaryDefinition, accepted: boolean, study: Study, rules: StudyEntryRules): Diagnostic[] {
+  const name = boundaryEntryName(entry);
+  const noun = group === "support" ? "Support" : "Load";
+  if (!accepted) {
+    return [definition.restriction
+      ? issue(`validation-${group}-${definition.restriction.id}-${entry.id}`, definition.restriction.message(name))
+      : issue(`validation-${group}-type-${entry.id}`, `${noun} ${name} (${definition.label.toLowerCase()}) does not apply to ${rules.studyPhrase}. Remove it.`)];
+  }
+  const diagnostics: Diagnostic[] = [];
+  const refs = selectionRefsFor(entry);
+  const missing = refs.some((ref) => study.namedSelections.find((item) => item.id === ref)?.entityType !== definition.selection);
+  if (missing || !refs.length) {
+    diagnostics.push(issue(`validation-${group}-selection-${entry.id}`, `${noun} ${name} must reference a ${definition.selection} selection.`));
+  }
+  for (const problem of parameterProblems(definition, entry.parameters)) {
+    diagnostics.push(issue(`validation-${group}-${problem.id}-${entry.id}`, problem.message(name)));
+  }
+  return diagnostics;
+}
+
+export function meshDiagnostics(study: Study): Diagnostic[] {
+  return study.meshSettings.status === "complete" ? [] : [issue("validation-mesh", "Generate the mesh before running.")];
+}
+
+/**
+ * A study held only by elastic supports (plan 036 R1.5) needs one with both
+ * normal and tangential stiffness: a normal-only or tangential-only foundation
+ * on its own leaves rigid-body motion free.
+ */
+export function elasticRestraintDiagnostics(study: Study): Diagnostic[] {
+  const elastic = study.constraints.filter((constraint) => constraint.type === "elastic_support");
+  if (!elastic.length || elastic.length < study.constraints.length) return [];
+  const holdsAllDirections = elastic.some((constraint) => Number(constraint.parameters.normalStiffness) > 0 && Number(constraint.parameters.tangentialStiffness) > 0);
+  return holdsAllDirections
+    ? []
+    : [issue("validation-elastic-support-rigid-body", "An elastic support with only normal or only tangential stiffness cannot hold the part on its own. Give one elastic support both stiffnesses, or add a fixed support.")];
+}
+
+/** A nonzero imposed displacement stresses the part by itself, so the study needs no applied load. */
+export function drivenByImposedMotion(study: Study): boolean {
+  return study.constraints.some((constraint) => constraint.type === "prescribed_displacement" && Number(constraint.parameters.value) !== 0);
+}
+
+/**
+ * Heat flows with a heat load, or between two different fixed temperatures.
+ * One temperature alone gives a part at that temperature everywhere.
+ */
+export function hasHeatFlowDriver(study: Study): boolean {
+  if (study.loads.length) return true;
+  const temperatures = study.constraints.flatMap((constraint) => constraint.type === "prescribed_temperature" ? [Number(constraint.parameters.value)] : []);
+  return new Set(temperatures.filter(Number.isFinite)).size > 1;
+}
+
+export function dynamicSettingsDiagnostics(settings: DynamicSolverSettings): Diagnostic[] {
+  const diagnostics: Diagnostic[] = [];
+  if (!(settings.endTime > settings.startTime)) {
+    diagnostics.push(issue("validation-dynamic-end-time", "Dynamic end time must be greater than start time."));
+  }
+  if (!(settings.timeStep > 0)) {
+    diagnostics.push(issue("validation-dynamic-time-step", "Dynamic time step must be greater than zero."));
+  } else if (settings.endTime > settings.startTime && (settings.endTime - settings.startTime) / settings.timeStep > MAX_DYNAMIC_INTEGRATION_STEPS) {
+    diagnostics.push(issue("validation-dynamic-step-count", `Dynamic run would need more than ${MAX_DYNAMIC_INTEGRATION_STEPS.toLocaleString("en-US")} integration steps. Increase the time step or shorten the time range.`));
+  }
+  if (!(settings.outputInterval > 0 && settings.outputInterval >= settings.timeStep)) {
+    diagnostics.push(issue("validation-dynamic-output-interval", "Dynamic output interval must be greater than zero and no smaller than the time step."));
+  }
+  if (!(settings.dampingRatio >= 0)) {
+    diagnostics.push(issue("validation-dynamic-damping", "Dynamic damping ratio cannot be negative."));
+  }
+  return diagnostics;
+}
+
+/** Load-case and combination bookkeeping for the study types that use them. */
+export function loadCaseDiagnostics(study: Study, usesLoadCombinations: boolean): Diagnostic[] {
+  const loadCases = study.loadCases;
+  if (loadCases === undefined) return []; // Legacy in-memory studies behave as one synthesized Default case.
+  if (!loadCases.length) return [issue("validation-load-case-required", "Add at least one load case.")];
+  const diagnostics: Diagnostic[] = [];
+  const caseIds = new Set<string>();
+  const assignmentCounts = new Map(study.loads.map((load) => [load.id, 0]));
+  for (const loadCase of loadCases) {
+    if (caseIds.has(loadCase.id)) diagnostics.push(issue(`validation-load-case-duplicate-${loadCase.id}`, `Load case ID ${loadCase.id} is duplicated.`));
+    caseIds.add(loadCase.id);
+    for (const loadId of loadCase.loadIds) {
+      const count = assignmentCounts.get(loadId);
+      if (count === undefined) {
+        diagnostics.push(issue(`validation-load-case-unknown-load-${loadCase.id}-${loadId}`, `Load case ${loadCase.name} references unknown load ${loadId}.`));
+      } else {
+        assignmentCounts.set(loadId, count + 1);
+      }
+    }
+  }
+  for (const [loadId, count] of assignmentCounts) {
+    if (count === 0) diagnostics.push(issue(`validation-load-case-unassigned-${loadId}`, `Load ${loadId} must belong to exactly one load case.`));
+    if (count > 1) diagnostics.push(issue(`validation-load-case-repeated-${loadId}`, `Load ${loadId} belongs to more than one load case.`));
+  }
+  if (study.loads.length > 0 && !loadCases.some((loadCase) => loadCase.enabled && loadCase.loadIds.length > 0)) {
+    diagnostics.push(issue("validation-load-case-enabled", "Enable at least one non-empty load case."));
+  }
+  // An enabled case with no loads still solves, and its numerical-noise result
+  // was reported as a verdict ("Unlikely to yield, safety factor 2.8e12"). Only
+  // flag it once the study has loads, so a fresh Default case is not double-reported.
+  if (study.loads.length > 0) {
+    for (const loadCase of loadCases) {
+      if (loadCase.enabled && loadCase.loadIds.length === 0) {
+        diagnostics.push(issue(`validation-load-case-empty-${loadCase.id}`, `Load case ${loadCase.name} is enabled but has no loads. Add a load to it or disable it.`));
+      }
+    }
+  }
+  const combinations = study.loadCombinations ?? [];
+  if (!usesLoadCombinations && combinations.length) {
+    diagnostics.push(issue("validation-dynamic-combinations", "Dynamic load combinations are not supported."));
+    return diagnostics;
+  }
+  for (const combination of combinations) {
+    for (const factor of combination.factors) {
+      if (!caseIds.has(factor.caseId)) {
+        diagnostics.push(issue(`validation-combination-case-${combination.id}-${factor.caseId}`, `Combination ${combination.name} references unknown load case ${factor.caseId}.`));
+      }
+      if (!Number.isFinite(factor.factor)) {
+        diagnostics.push(issue(`validation-combination-factor-${combination.id}-${factor.caseId}`, `Combination ${combination.name} has a non-finite factor.`));
+      }
+    }
+  }
+  return diagnostics;
+}
+
+/**
+ * Per-body materials (plan 036 R1.3): once any assignment names a body, every
+ * known body needs its own assignment or a whole-model default to fall back on.
+ */
+function bodyMaterialDiagnostics(study: Study, context: StudyValidationContext): Diagnostic[] {
+  if (!hasPerBodyMaterialAssignments(study.materialAssignments)) return [];
+  return (context.bodyIds ?? [])
+    .filter((bodyId) => !materialAssignmentForBody(study.materialAssignments, bodyId))
+    .map((bodyId) => issue(`validation-material-body-${bodyId}`, `Choose what ${bodyLabelForId(bodyId)} is made of.`));
+}
+
+function materialProcessDiagnostics(study: Study, rules: StudyEntryRules, customMaterials: readonly CustomMaterial[]): Diagnostic[] {
+  return study.materialAssignments.flatMap((assignment) => {
+    let material: Material;
+    try {
+      material = resolveMaterial(assignment.materialId, customMaterials);
+    } catch (error) {
+      return [issue(
+        `validation-material-resolution-${assignment.id}`,
+        error instanceof Error ? error.message : `Unknown material "${assignment.materialId}".`
+      )];
+    }
+    const diagnostics = missingMaterialProperties(material, rules.requiredMaterialProperties).map((property) => issue(
+      `validation-material-property-${assignment.id}-${property}`,
+      `${material.name} has no ${MATERIAL_PROPERTIES[property].label.toLowerCase()}, which ${rules.studyPhrase} needs. Add it to the material or choose another.`
+    ));
+    const processId = assignment.parameters?.manufacturingProcessId;
+    if (processId === undefined) return diagnostics;
+    const error = manufacturingProcessCompatibilityError(assignment.materialId, processId, customMaterials);
+    return error ? [...diagnostics, issue(`validation-material-process-${assignment.id}`, error)] : diagnostics;
+  });
+}

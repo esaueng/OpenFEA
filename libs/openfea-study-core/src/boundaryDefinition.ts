@@ -1,0 +1,114 @@
+import { displayUnit, toDisplayUnit, type ProjectUnitSystem, type UnitKind } from "@openfea/units";
+
+export type Physics = "structural" | "thermal";
+
+/** One number a support or load asks for. The unit kind is required: nothing shows a bare number. */
+export interface QuantityInput {
+  /** Key in the entry's `parameters`. */
+  key: string;
+  label: string;
+  kind: UnitKind;
+  /** In the kind's stored unit. */
+  defaultValue: number;
+  /** True when a negative value is meaningful, such as cooling. */
+  signed?: boolean;
+}
+
+/** A non-numeric choice the entry's form shows. */
+export type BoundaryControl =
+  | "held_components"
+  | "displacement_component"
+  | "direction"
+  | "payload_object"
+  | "remote_point"
+  | "opposing_face";
+
+export interface DescribeContext {
+  unitSystem: ProjectUnitSystem;
+  formatNumber: (value: number) => string;
+  /** The global axis a symmetry face holds, when its faces are known. */
+  heldAxis?: string;
+}
+
+export interface DescribedEntry {
+  type: string;
+  parameters: Record<string, unknown>;
+  unsupportedType?: string;
+}
+
+/** How a missing or invalid parameter is reported: `<prefix>-<id>-<entry id>`. */
+export interface ParameterProblem {
+  id: string;
+  message: (entryName: string) => string;
+}
+
+/** The part of a zod schema the registries use, so this package needs no zod of its own. */
+export interface ParameterSchema {
+  safeParse: (value: unknown) => { success: boolean; error?: { issues: ReadonlyArray<{ path: ReadonlyArray<PropertyKey> }> } };
+}
+
+export interface BoundaryDefinition {
+  /** Standard engineering name, shown as the choice in the panels. */
+  label: string;
+  /** What it does, in one plain sentence. */
+  help: string;
+  /** Limits of the model the user should know before relying on it. */
+  caution?: string;
+  physics: Physics | null;
+  selection: "face" | "body";
+  /** Prefix of the entry's label in lists and on viewer markers. */
+  labelPrefix: string;
+  /** Text stored in `parameters.units`; absent when the type stores no unit. */
+  storedUnits?: string;
+  quantities: readonly QuantityInput[];
+  controls: readonly BoundaryControl[];
+  /**
+   * How several faces share one entry: `shared` splits a total between them by
+   * area, `each` applies the full value on every face. False means one face.
+   */
+  multiFace: false | "shared" | "each";
+  multiFaceNote?: { row: string; form: (faceCount: number) => string };
+  /** Absent only for the unsupported stand-in, whose parameters are not ours to read. */
+  parameters?: ParameterSchema;
+  problems: Record<string, ParameterProblem>;
+  /** What to say when a study type does not accept this entry, if the default sentence is not enough. */
+  restriction?: ParameterProblem;
+  /** Parameters of a new entry, before its label. */
+  defaultParameters: () => Record<string, unknown>;
+  /** One line for lists and reports, in the project's units. */
+  describe: (entry: DescribedEntry, context: DescribeContext) => string;
+}
+
+/** The entry's stored label ("FS 1"), else its id. */
+export function boundaryEntryName(entry: { id: string; parameters?: Record<string, unknown> }): string {
+  const label = entry.parameters?.label;
+  return typeof label === "string" && label.trim() ? label.trim() : entry.id;
+}
+
+/** "20 °C" for a stored value, or a dash when it is not a number. */
+export function describeQuantity(value: unknown, kind: UnitKind, context: DescribeContext): string {
+  const unit = displayUnit(kind, context.unitSystem).symbol;
+  if (typeof value !== "number" || !Number.isFinite(value)) return `-- ${unit}`.trim();
+  return `${context.formatNumber(toDisplayUnit(value, kind, context.unitSystem))}\u00a0${unit}`.trim();
+}
+
+export function defaultQuantities(quantities: readonly QuantityInput[], storedUnits?: string): Record<string, unknown> {
+  return {
+    ...Object.fromEntries(quantities.map((quantity) => [quantity.key, quantity.defaultValue])),
+    ...(storedUnits ? { units: storedUnits } : {})
+  };
+}
+
+/** Problems with one entry's parameters, one per parameter that the type's schema rejects. */
+export function parameterProblems(definition: BoundaryDefinition, parameters: unknown): ParameterProblem[] {
+  const parsed = definition.parameters?.safeParse(parameters);
+  if (!parsed || parsed.success) return [];
+  const problems = new Map<string, ParameterProblem>();
+  for (const issue of parsed.error?.issues ?? []) {
+    const key = String(issue.path[0] ?? "");
+    const problem = definition.problems[key] ?? { id: "parameters", message: (name: string) => `${name} has an invalid ${key || "definition"}.` };
+    problems.set(problem.id, problem);
+  }
+  return [...problems.values()];
+}
+

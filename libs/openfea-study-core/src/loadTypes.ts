@@ -1,0 +1,133 @@
+import { LOAD_PARAMETER_SCHEMAS, type LoadType, type SupportedLoadType } from "@openfea/schema";
+import { defaultQuantities, describeQuantity, type BoundaryDefinition, type ParameterProblem, type QuantityInput } from "./boundaryDefinition";
+
+const MAGNITUDE: ParameterProblem = { id: "value", message: (name) => `Load ${name} needs a positive finite magnitude.` };
+const SIGNED_MAGNITUDE: ParameterProblem = { id: "value", message: (name) => `Load ${name} needs a finite non-zero magnitude.` };
+const DIRECTION: ParameterProblem = { id: "direction", message: (name) => `Load ${name} needs a 3D direction vector.` };
+
+type LoadShape = Pick<BoundaryDefinition, "label" | "help" | "caution" | "multiFace" | "multiFaceNote" | "restriction"> & {
+  storedUnits: string;
+  quantity: Omit<QuantityInput, "key">;
+  selection?: "face" | "body";
+  controls?: BoundaryDefinition["controls"];
+  problems?: BoundaryDefinition["problems"];
+};
+
+function loadDefinition(type: SupportedLoadType, physics: "structural" | "thermal", shape: LoadShape): BoundaryDefinition {
+  const { quantity, storedUnits, selection = "face", controls = [], problems = {}, ...text } = shape;
+  const structural = physics === "structural";
+  const quantities: readonly QuantityInput[] = [{ key: "value", ...quantity }];
+  return {
+    ...text,
+    physics,
+    selection,
+    labelPrefix: "L",
+    storedUnits,
+    quantities,
+    controls: structural ? ["direction", ...controls] : controls,
+    parameters: LOAD_PARAMETER_SCHEMAS[type],
+    problems: { value: structural ? MAGNITUDE : SIGNED_MAGNITUDE, ...(structural ? { direction: DIRECTION } : {}), ...problems },
+    defaultParameters: () => ({ ...defaultQuantities(quantities, storedUnits), ...(structural ? { direction: [0, 0, -1] } : {}) }),
+    describe: (entry, context) => `${text.label} ${describeQuantity(entry.parameters.value, quantity.kind, context)}`
+  };
+}
+
+/** Every load type, in the order the panels offer them. */
+export const LOAD_DEFINITIONS: Record<LoadType, BoundaryDefinition> = {
+  force: loadDefinition("force", "structural", {
+    label: "Force",
+    help: "A total force spread over the face by area. The arrow's position does not change the solve.",
+    storedUnits: "N",
+    quantity: { label: "Force", kind: "force", defaultValue: 500 },
+    multiFace: "shared",
+    multiFaceNote: {
+      row: "total force shared by area",
+      form: (faceCount) => `The total force is shared across all ${faceCount} faces in proportion to their area, not applied in full to each face.`
+    }
+  }),
+  pressure: loadDefinition("pressure", "structural", {
+    label: "Pressure",
+    help: "Force per area on the face, along the chosen direction.",
+    storedUnits: "kPa",
+    quantity: { label: "Pressure", kind: "pressure", defaultValue: 100 },
+    multiFace: "each",
+    multiFaceNote: { row: "full value on each face", form: (faceCount) => `The full pressure acts on each of the ${faceCount} faces.` }
+  }),
+  gravity: loadDefinition("gravity", "structural", {
+    label: "Payload mass",
+    help: "The weight of a carried object, placed on the part.",
+    storedUnits: "kg",
+    quantity: { label: "Payload mass", kind: "mass", defaultValue: 5 },
+    controls: ["payload_object"],
+    multiFace: false
+  }),
+  surface_traction: loadDefinition("surface_traction", "structural", {
+    label: "Surface traction",
+    help: "Force per area dragged along or pulled off the face.",
+    storedUnits: "kPa",
+    quantity: { label: "Traction", kind: "pressure", defaultValue: 100 },
+    multiFace: "each",
+    multiFaceNote: { row: "full value on each face", form: (faceCount) => `The full traction acts on each of the ${faceCount} faces.` }
+  }),
+  volume_force: loadDefinition("volume_force", "structural", {
+    label: "Body force",
+    help: "Force per volume through the whole body, such as its own weight or acceleration.",
+    storedUnits: "N/m^3",
+    quantity: { label: "Force per volume", kind: "force_density", defaultValue: 1000 },
+    selection: "body",
+    multiFace: false
+  }),
+  remote_force: loadDefinition("remote_force", "structural", {
+    label: "Remote force",
+    help: "A force acting at a point away from the face, applied as a force and a moment.",
+    caution: "Distributed force and moment only; this is not a rigid coupling.",
+    storedUnits: "N",
+    quantity: { label: "Force", kind: "force", defaultValue: 500 },
+    controls: ["remote_point"],
+    problems: { remotePoint: { id: "remote-point", message: (name) => `Remote force ${name} needs explicit remote-point coordinates.` } },
+    multiFace: "shared",
+    multiFaceNote: {
+      row: "force and moment shared over the combined area",
+      form: (faceCount) => `The remote force and its moment are distributed over the combined area of all ${faceCount} faces.`
+    }
+  }),
+  bolt_preload: loadDefinition("bolt_preload", "structural", {
+    label: "Bolt preload",
+    help: "Equal and opposite clamping force between two faces.",
+    caution: "Bonded-linear approximation only: no contact, slip, or fastener stiffness.",
+    storedUnits: "N",
+    quantity: { label: "Preload", kind: "force", defaultValue: 500 },
+    controls: ["opposing_face"],
+    problems: { secondarySelectionRef: { id: "secondary-selection", message: (name) => `Bolt preload ${name} needs a different opposing face selection.` } },
+    restriction: { id: "static-only", message: (name) => `Load ${name} is an equivalent bolt preload and is static-only.` },
+    multiFace: false
+  }),
+  heat_flux: loadDefinition("heat_flux", "thermal", {
+    label: "Heat flux",
+    help: "Heat entering through the face. A negative value takes heat out.",
+    storedUnits: "W/m²",
+    quantity: { label: "Inward heat flux", kind: "heat_flux", defaultValue: 10_000, signed: true },
+    multiFace: false
+  }),
+  heat_generation: loadDefinition("heat_generation", "thermal", {
+    label: "Heat generation",
+    help: "Heat made evenly through the whole body, such as electrical losses.",
+    storedUnits: "W/m³",
+    quantity: { label: "Heat per volume", kind: "heat_generation", defaultValue: 1_000_000, signed: true },
+    selection: "body",
+    multiFace: false
+  }),
+  unsupported: {
+    label: "Not supported",
+    help: "Made by a newer version of OpenFEA. It is kept and saved, but this version cannot apply it.",
+    physics: null,
+    selection: "face",
+    labelPrefix: "L",
+    quantities: [],
+    controls: [],
+    multiFace: false,
+    problems: {},
+    defaultParameters: () => ({}),
+    describe: (entry) => `Not supported by this version${entry.unsupportedType ? ` (${entry.unsupportedType})` : ""}`
+  }
+};
