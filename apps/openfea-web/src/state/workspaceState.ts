@@ -5,7 +5,7 @@ import type { CloudBackupPreference } from "../cloudBackup";
 import { EMPTY_CONNECTION_PAIR, type ConnectionPair } from "../connections";
 import type { SampleAnalysisType, SampleModelId } from "../lib/api";
 import type { WasmMeshPhaseProgress } from "../lib/wasmMeshing";
-import type { LoadDirectionLabel, LoadType, PayloadLoadMetadata } from "../loadPreview";
+import type { LoadDirectionChoice, LoadType, PayloadLoadMetadata } from "../loadPreview";
 import type { ModelBody } from "../modelBodies";
 import type { RotationAxis } from "../modelOrientation";
 import type { SelectedResultExportFormat } from "../report/selectedResultExport";
@@ -41,7 +41,7 @@ export interface SelectionState extends WorkingFaceSelection {
 export interface DraftState {
   loadType: LoadType;
   loadValue: number;
-  loadDirection: LoadDirectionLabel;
+  loadDirection: LoadDirectionChoice;
   /** Prescribed temperature in °C. */
   supportTemperature: number;
   payloadPreview: { value: number; metadata: PayloadLoadMetadata } | null;

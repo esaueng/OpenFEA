@@ -165,6 +165,8 @@ needs at least one of the two.
 
 - The form and every row say what the solver does with the value: a pressure
   shows the total force it makes, a force shows its average pressure.
+- A direction is a side of the face, a global axis, or any direction you give as
+  X, Y and Z along the global axes. Its length does not matter.
 - A remote force is placed in the project's length unit along the global axes,
   measured from the origin of the CAD file, or from the lowest corner of a
   sample.

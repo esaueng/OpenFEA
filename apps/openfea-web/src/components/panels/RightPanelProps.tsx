@@ -15,7 +15,7 @@ import type { OpenEdits } from "../../state/openEdits";
 import type { StepId } from "../../state/steps";
 import type { NextSection } from "../../state/outline";
 import type { SupportOptions } from "../../supportEntries";
-import { type LoadApplicationPoint, type LoadDirectionLabel, type LoadType, type PayloadLoadMetadata } from "../../loadPreview";
+import { type LoadApplicationPoint, type LoadDirectionChoice, type LoadType, type PayloadLoadMetadata } from "../../loadPreview";
 import { type PayloadObjectSelection, type ResultMode, type SectionPlaneState, type StressComponent, type ViewMode } from "../../workspaceViewTypes";
 import { type ResolvedResultProbe } from "../../resultSelection";
 import { type SampleAnalysisType, type SampleModelId } from "../../lib/api";
@@ -105,7 +105,7 @@ export interface RightPanelProps {
   draftLoadValue: number;
   /** Typed thermal boundary temperature (°C) shared with the viewer pick path. */
   draftSupportTemperature?: number;
-  draftLoadDirection: LoadDirectionLabel;
+  draftLoadDirection: LoadDirectionChoice;
   selectedLoadPoint: LoadApplicationPoint | null;
   selectedPayloadObject: PayloadObjectSelection | null;
   /**
@@ -162,10 +162,10 @@ export interface RightPanelProps {
   onDraftLoadTypeChange: (type: LoadType) => void;
   onDraftLoadValueChange: (value: number) => void;
   onDraftSupportTemperatureChange?: (value: number) => void;
-  onDraftLoadDirectionChange: (direction: LoadDirectionLabel) => void;
+  onDraftLoadDirectionChange: (direction: LoadDirectionChoice) => void;
   onDraftPayloadPreviewChange?: (preview: { value: number; metadata: PayloadLoadMetadata } | null) => void;
   /** Returns the id of the new load, if one was added. */
-  onAddLoad: (type: SupportedLoadType, value: number, selectionRef: string | undefined, direction: LoadDirectionLabel, payloadMetadata?: PayloadLoadMetadata) => string | undefined;
+  onAddLoad: (type: SupportedLoadType, value: number, selectionRef: string | undefined, direction: LoadDirectionChoice, payloadMetadata?: PayloadLoadMetadata) => string | undefined;
   /** `targetFace` moves the load to a newly picked face (2026-09 review D3). */
   onUpdateLoad: (load: Load, targetFace?: DisplayFace) => void;
   onPreviewLoadEdit: (load: Load | null) => void;

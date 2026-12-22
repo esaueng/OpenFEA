@@ -10,7 +10,7 @@ import { massKgForPayloadMaterial, payloadMaterialForId, payloadMaterials, type 
 import { assertNever, isSupportedConstraintType, isSupportedLoadType, SUPPORT_COMPONENTS, type Constraint, type DisplayFace, type DisplayModel, type Load, type LoadCase, type LoadCombination, type Project, type Study, type SupportComponent, type SupportedConstraintType, type SupportedLoadType } from "@openfea/schema";
 import { CONSTRAINT_DEFINITIONS, LOAD_DEFINITIONS, parameterProblems, selectionRefsFor, STUDY_TYPES, type BoundaryControl, type BoundaryDefinition } from "@openfea/study-core";
 
-import { createViewerLoadMarkers, directionForLoadType, directionLabelForLoad, directionLabelForVector, directionVectorForLabel, equivalentForceForLoad, LOAD_DIRECTION_LABELS, loadMagnitudeError, loadMarkerOrdinalLabel, payloadObjectForLoad, storedLoadDirectionVector, unitsForLoadType, type LoadApplicationPoint, type LoadDirectionLabel, type LoadType, type PayloadLoadMetadata, type PayloadMassMode } from "../../loadPreview";
+import { createViewerLoadMarkers, directionChoiceForVector, directionForLoadType, directionLabelForVector, directionParametersFor, directionVectorFor, equivalentForceForLoad, LOAD_DIRECTION_LABELS, loadMagnitudeError, loadMarkerOrdinalLabel, payloadObjectForLoad, storedLoadDirectionVector, unitsForLoadType, type LoadApplicationPoint, type LoadDirectionChoice, type LoadDirectionLabel, type LoadType, type PayloadLoadMetadata, type PayloadMassMode } from "../../loadPreview";
 import { type PayloadObjectSelection } from "../../workspaceViewTypes";
 
 import { supportBlocking } from "../../supportEntries";
@@ -30,7 +30,8 @@ import { selectionDisplayName } from "../../selectionLabels";
 import { loadMovedToFace } from "../../state/loadCommands";
 import { QuantityField } from "./QuantityField";
 import { RemotePointField, remotePointProblem } from "./RemotePointField";
-import { DirectionField, EffectLine, EntryPlacement, useEntryMove, useOpenEntry } from "./BoundaryFields";
+import { EffectLine, EntryPlacement, useEntryMove, useOpenEntry } from "./BoundaryFields";
+import { DirectionField, typedDirectionProblem } from "./DirectionField";
 import { useNewEntryEdit, useOpenEdit } from "./useOpenEdit";
 import { noopDraftPayloadPreviewChange } from "./RightPanelProps";
 import { Panel, sameLoadDirection, structuralLoadCasesForPanel } from "./PanelChrome";
@@ -490,15 +491,15 @@ function sameDirection(left: readonly number[], right: readonly number[]): boole
  * "Along axis -Z" as "into the face" whenever -Z was also the face's inward
  * normal, contradicting the form that created it.
  */
-export function storedLoadDirectionLabel(load: Load, displayModel: DisplayModel, face?: DisplayFace): LoadDirectionLabel {
+export function storedLoadDirection(load: Load, displayModel: DisplayModel, face?: DisplayFace): LoadDirectionChoice {
   const mode = load.parameters.directionMode;
   const vector = load.parameters.direction;
-  const derived = directionLabelForLoad(load, displayModel, face);
+  const derived = directionChoiceForVector(vector, displayModel, face);
   if (!isLoadDirectionLabel(mode)) return derived;
   if (!Array.isArray(vector) || vector.length !== 3 || !vector.every((component) => typeof component === "number")) return mode;
   if ((mode === "Normal" || mode === "Opposite normal") && !face) return mode;
   const expectedFace: DisplayFace = face ?? { id: "direction-check", label: "", color: "#fff", center: [0, 0, 0], normal: [0, 0, 1], stressValue: 0 };
-  return sameDirection(directionVectorForLabel(mode, expectedFace, displayModel), vector as number[]) ? mode : derived;
+  return sameDirection(directionVectorFor(mode, expectedFace, displayModel), vector as number[]) ? mode : derived;
 }
 
 /**
@@ -507,12 +508,13 @@ export function storedLoadDirectionLabel(load: Load, displayModel: DisplayModel,
  * follows in brackets, so "along global -Z" and "into the face" never disagree.
  */
 export function loadDirectionDescription(load: Load, displayModel: DisplayModel, face?: DisplayFace): string {
-  const primary = storedLoadDirectionLabel(load, displayModel, face);
+  const primary = storedLoadDirection(load, displayModel, face);
+  if (typeof primary !== "string") return directionPhrase(primary);
   const faceRelative = face ? directionLabelForVector(load.parameters.direction, displayModel, face) : undefined;
   const axis = directionLabelForVector(load.parameters.direction, displayModel);
   const alternative = AXIS_DIRECTION_LABELS.includes(primary)
     ? faceRelative === "Normal" || faceRelative === "Opposite normal" ? faceRelative : undefined
-    : AXIS_DIRECTION_LABELS.includes(axis) ? axis : undefined;
+    : axis && AXIS_DIRECTION_LABELS.includes(axis) ? axis : undefined;
   return alternative && alternative !== primary ? `${directionPhrase(primary)} (${directionPhrase(alternative)})` : directionPhrase(primary);
 }
 
@@ -571,10 +573,11 @@ function pendingLoadEffect(type: LoadType, faces: readonly DisplayFace[]): strin
 }
 
 /** Only a pressure can follow a closed bore; any other load needs one direction. */
-function noFaceDirectionError(alongFaceNormal: boolean, direction: readonly number[] | undefined): string | null {
-  return !alongFaceNormal && direction && Math.hypot(...direction) === 0
+function directionProblem(alongFaceNormal: boolean, choice: LoadDirectionChoice | null, direction: readonly number[] | undefined): string | null {
+  if (alongFaceNormal || !direction) return null;
+  return typedDirectionProblem(choice) ?? (Math.hypot(...direction) === 0
     ? "The sides of this face point different ways and cancel out, so it has no single direction. Choose Along axis."
-    : null;
+    : null);
 }
 
 type LoadEntry = Pick<Load, "type" | "parameters">;
@@ -657,11 +660,12 @@ export function LoadsPanel({
   const magnitudeError = loadMagnitudeError(effectiveDraftValue, loadType ?? "unsupported");
   const extrasErrors = loadExtrasErrors(definition, effectiveDraftValue, extras);
   const draftFaces = selectedFace && !carriesPayload && !actsOnBody ? displayFacesWithFirst(study, displayModel, selectedFace, extraLoadRefsForAdd) : [];
-  const directionVector = directed && selectedFace ? directionVectorForLabel(direction, selectedFace, displayModel) : undefined;
-  const directionError = noFaceDirectionError(alongFaceNormal, directionVector);
+  const directionParameters = directed && selectedFace ? directionParametersFor(direction, selectedFace, displayModel) : undefined;
+  const directionVector = directionParameters?.direction;
+  const directionError = directionProblem(alongFaceNormal, direction, directionVector);
   const draftLoad: Pick<Load, "type" | "parameters"> = {
     type: loadType ?? "unsupported",
-    parameters: { value: effectiveDraftValue, units, ...(directionVector ? { direction: directionVector, directionMode: direction } : {}) }
+    parameters: { value: effectiveDraftValue, units, ...directionParameters }
   };
   const draftEffect = loadEffect(draftLoad, draftFaces, unitSystem, sampleSolidVolumeMm3(displayModel.coreCloudGeometry)) ?? pendingLoadEffect(draftLoad.type, draftFaces);
   const hasDraftPlacement = carriesPayload
@@ -1157,7 +1161,7 @@ export function LoadEditForm({ load, study, thermalStudies = [], displayModel, u
   const selectedFace = selectedRef?.geometryRefs[0];
   const selectedDisplayFace = displayModel.faces.find((face) => face.id === selectedFace?.entityId);
   // Null keeps what is stored, which may be a direction no choice describes.
-  const [chosenDirection, setChosenDirection] = useState<LoadDirectionLabel | null>(null);
+  const [chosenDirection, setChosenDirection] = useState<LoadDirectionChoice | null>(null);
   const [payloadMaterialId, setPayloadMaterialId] = useState(String(load.parameters.payloadMaterialId ?? "payload-steel"));
   const [payloadMassMode, setPayloadMassMode] = useState<PayloadMassMode>(load.parameters.payloadMassMode === "manual" ? "manual" : "material");
   const [remotePoint, setRemotePoint] = useState<LoadApplicationPoint>(() => finiteVector3(load.parameters.remotePoint) ?? selectedDisplayFace?.center ?? ORIGIN);
@@ -1196,14 +1200,13 @@ export function LoadEditForm({ load, study, thermalStudies = [], displayModel, u
       const { direction, directionMode } = load.parameters;
       return { direction, ...(directionMode === undefined ? {} : { directionMode }) };
     }
-    const label = directionForLoadType(type, chosenDirection ?? stored.label);
-    return { direction: directionVectorForLabel(label, directionFace, displayModel), directionMode: label };
+    return directionParametersFor(directionForLoadType(type, chosenDirection ?? stored.choice), directionFace, displayModel);
   }, [chosenDirection, directionFace, displayModel, load, selectedDisplayFace, study, targetFace, type]);
   const previewLoad = useMemo<Load>(() => ({
     ...load,
     type,
     parameters: {
-      ...(type === load.type ? withoutLoadExtras(load.parameters) : parametersForNewLoadType(load.parameters)),
+      ...(type === load.type ? withoutEditedParameters(load) : parametersForNewLoadType(load.parameters)),
       ...extras,
       value: editedValue,
       units: unitsForLoadType(type),
@@ -1212,12 +1215,13 @@ export function LoadEditForm({ load, study, thermalStudies = [], displayModel, u
     }
   }), [directed, directionParameters, editedValue, extras, load, metadata, type]);
   const pressureAction = alongFaceNormal ? pressureActionOnFaces(previewLoad, faces) : null;
-  const shownDirection = !pressureAction
-    ? storedLoadDirectionLabel(previewLoad, displayModel, directionFace)
+  const shownDirection: LoadDirectionChoice | null = !pressureAction
+    // Components show as typed, not at the length they are stored at.
+    ? Array.isArray(chosenDirection) ? chosenDirection : roundedDirection(storedLoadDirection(previewLoad, displayModel, directionFace))
     : pressureAction.kind === "traction" ? null : pressureAction.sense > 0 ? "Opposite normal" : "Normal";
   const magnitudeError = loadMagnitudeError(editedValue, type);
   const extrasErrors = loadExtrasErrors(definition, editedValue, extras);
-  const directionError = noFaceDirectionError(alongFaceNormal, directed ? storedLoadDirectionVector(previewLoad) : undefined);
+  const directionError = directionProblem(alongFaceNormal, shownDirection, directed ? directionParameters.direction as readonly number[] | undefined : undefined);
   const opposingFaceError = needsOpposingFace && (!secondarySelectionRef || secondarySelectionRef === load.selectionRef)
     ? "Choose a different opposing face."
     : null;
@@ -1305,16 +1309,21 @@ function sameEntry(left: Load | Constraint, right: Load | Constraint): boolean {
   return JSON.stringify(left) === JSON.stringify(right);
 }
 
-/** The label of a load's stored direction, and whether that direction moves with the face. */
-function editedLoadDirection(load: Load, study: Study, displayModel: DisplayModel, face: DisplayFace | undefined): { label: LoadDirectionLabel; followsFace: boolean } {
+/** A direction is stored at length 1, so its components have more digits than a field can show. */
+function roundedDirection(choice: LoadDirectionChoice): LoadDirectionChoice {
+  return typeof choice === "string" ? choice : choice.map((component) => Number(component.toFixed(4))) as typeof choice;
+}
+
+/** A load's stored direction, and whether that direction moves with the face. */
+function editedLoadDirection(load: Load, study: Study, displayModel: DisplayModel, face: DisplayFace | undefined): { choice: LoadDirectionChoice; followsFace: boolean } {
   if (!LOAD_DEFINITIONS[load.type].alongFaceNormal) {
-    const label = storedLoadDirectionLabel(load, displayModel, face);
-    return { label, followsFace: label === "Normal" || label === "Opposite normal" };
+    const choice = storedLoadDirection(load, displayModel, face);
+    return { choice, followsFace: choice === "Normal" || choice === "Opposite normal" };
   }
   const action = pressureActionOnFaces(load, displayFacesForEntry(study, displayModel, load));
   return action.kind === "traction"
-    ? { label: storedLoadDirectionLabel(load, displayModel, face), followsFace: false }
-    : { label: action.sense > 0 ? "Opposite normal" : "Normal", followsFace: true };
+    ? { choice: storedLoadDirection(load, displayModel, face), followsFace: false }
+    : { choice: action.sense > 0 ? "Opposite normal" : "Normal", followsFace: true };
 }
 
 /** What a load asks for besides its magnitude: more quantities, and where temperatures come from. */
@@ -1331,8 +1340,10 @@ function storedLoadExtras({ referenceTemperature, sourceStudyId }: EntryParamete
   };
 }
 
-function withoutLoadExtras({ referenceTemperature: _reference, sourceStudyId: _source, ...parameters }: EntryParameters): EntryParameters {
-  return parameters;
+/** Optional parameters the form writes again; one it leaves out must not stay behind. */
+function withoutEditedParameters({ type, parameters }: Load): EntryParameters {
+  const { referenceTemperature: _reference, sourceStudyId: _source, directionMode, ...kept } = parameters;
+  return LOAD_DEFINITIONS[type].controls.includes("direction") || directionMode === undefined ? kept : { ...kept, directionMode };
 }
 
 function loadExtrasErrors(definition: BoundaryDefinition, value: number, extras: LoadExtras): Record<string, string> {

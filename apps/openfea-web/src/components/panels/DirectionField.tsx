@@ -1,0 +1,96 @@
+/* The direction of a load: a side of the face, a global axis, or typed components. */
+import { AXIS_DIRECTION_VECTORS, LOAD_DIRECTION_LABELS, type LoadDirection, type LoadDirectionChoice, type LoadDirectionLabel } from "../../loadPreview";
+import { handleRadioGroupKeyDown, radioTabIndex } from "../radioGroupKeyboard";
+import { directionOptionLabel, HelpLabel } from "./PanelChrome";
+import { QuantityField } from "./QuantityField";
+import "../../styles/forms.css";
+
+type AxisLabel = keyof typeof AXIS_DIRECTION_VECTORS;
+
+const AXIS_DIRECTIONS = LOAD_DIRECTION_LABELS.filter((label): label is AxisLabel => label in AXIS_DIRECTION_VECTORS);
+const TYPED = "typed";
+
+type DirectionOption = { id: string; label: string; title: string; direction: LoadDirectionLabel };
+
+/**
+ * These are display labels only: the stored directionMode values ("Opposite
+ * normal", "Normal", ±X/±Y/±Z) are unchanged. "Normal" is the face's outward
+ * normal, so "Opposite normal" is the one that pushes into the face.
+ */
+const INTO: DirectionOption = { id: "into", label: "Into face", title: "Pushes into the selected face (opposite its outward normal)", direction: "Opposite normal" };
+const OUT: DirectionOption = { id: "out", label: "Out of face", title: "Pulls away from the selected face (along its outward normal)", direction: "Normal" };
+const PRESSURE_OPTIONS: readonly DirectionOption[] = [{ ...INTO, label: "Into the face" }, { ...OUT, label: "Out of the face (suction)" }];
+
+/**
+ * A pressure is either into or out of the face; other loads may also follow a
+ * global axis or typed components. `value` is null for an older pressure that
+ * keeps a fixed direction, which matches neither side.
+ */
+export function DirectionField({ alongFaceNormal, value, invalid, onChange }: { alongFaceNormal: boolean; value: LoadDirectionChoice | null; invalid: boolean; onChange: (direction: LoadDirectionChoice) => void }) {
+  const typed = !alongFaceNormal && Array.isArray(value) ? value : null;
+  const axis = alongFaceNormal ? undefined : AXIS_DIRECTIONS.find((label) => label === value);
+  const options = alongFaceNormal
+    ? PRESSURE_OPTIONS
+    : [INTO, OUT, { id: "axis", label: "Along axis", title: "Acts along a global axis", direction: axis ?? "-Z" as const }];
+  const chosen = options.find((option) => option.direction === value) ?? (typed ? options[2] : undefined);
+  return (
+    <div className="field direction-field">
+      <HelpLabel helpId="loadDirection">Direction</HelpLabel>
+      <div className={`segmented direction-choice${alongFaceNormal ? " pressure-direction" : ""}`} aria-invalid={invalid || undefined} role="radiogroup" aria-label="Direction" onKeyDown={handleRadioGroupKeyDown}>
+        {options.map((option, index) => (
+          <button
+            key={option.id}
+            type="button"
+            role="radio"
+            aria-checked={option === chosen}
+            tabIndex={radioTabIndex(chosen ? option === chosen : index === 0)}
+            className={option === chosen ? "active" : ""}
+            title={option.title}
+            onClick={() => { if (option !== chosen) onChange(option.direction); }}
+          >
+            {option.label}
+          </button>
+        ))}
+      </div>
+      {axis || typed ? (
+        <select
+          aria-label="Axis direction"
+          value={axis ?? TYPED}
+          onChange={(event) => onChange(event.currentTarget.value === TYPED ? [...AXIS_DIRECTION_VECTORS[axis ?? "-Z"]] : event.currentTarget.value as AxisLabel)}
+        >
+          {AXIS_DIRECTIONS.map((option) => <option key={option} value={option}>{directionOptionLabel(option)}</option>)}
+          <option value={TYPED}>Other: type X, Y and Z</option>
+        </select>
+      ) : null}
+      {typed && <TypedDirection value={typed} onChange={onChange} />}
+    </div>
+  );
+}
+
+function TypedDirection({ value, onChange }: { value: LoadDirection; onChange: (direction: LoadDirection) => void }) {
+  return (
+    <>
+      <div className="probe-fields" role="group" aria-label="Direction components">
+        {(["X", "Y", "Z"] as const).map((axis, index) => (
+          <QuantityField
+            key={axis}
+            label={axis}
+            kind="ratio"
+            value={value[index]!}
+            unitSystem="SI"
+            invalid={!Number.isFinite(value[index])}
+            onChange={(component) => onChange(value.map((current, position) => position === index ? component : current) as LoadDirection)}
+          />
+        ))}
+      </div>
+      <small>Along the global axes. Only the direction counts, not the length: 1, 0, -1 points halfway between +X and -Z.</small>
+    </>
+  );
+}
+
+/** Why typed components are no direction, or null. */
+export function typedDirectionProblem(value: LoadDirectionChoice | null): string | null {
+  if (!Array.isArray(value)) return null;
+  if (!value.every(Number.isFinite)) return "Enter X, Y and Z for the direction.";
+  return Math.hypot(...value) > 0 ? null : "X, Y and Z cannot all be zero.";
+}

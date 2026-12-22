@@ -1,6 +1,6 @@
 import type { Constraint, CustomMaterial, DisplayFace, Load, LoadCase, LoadCombination, MeshConnection, MeshLocalSize, Project, SafetyFactorBasis, Study, SupportedLoadType, SupportedStudyType } from "@openfea/schema";
 import { STUDY_TYPES, type ConnectionType } from "@openfea/study-core";
-import type { LoadDirectionLabel, PayloadLoadMetadata } from "../loadPreview";
+import type { LoadDirectionChoice, PayloadLoadMetadata } from "../loadPreview";
 import { createLocalStudy } from "../localProjectFactory";
 import { meshSettingsWithoutMesh } from "../meshLocalSizing";
 import { resetDisplayModelOrientation } from "../modelOrientation";
@@ -125,7 +125,7 @@ export function createDocumentActions(runtime: WorkspaceRuntime) {
     },
 
     /** Returns the id of the new load, if one was added. */
-    addLoad(type: SupportedLoadType, value: number, selectionRef: string | undefined, direction: LoadDirectionLabel, metadata?: PayloadLoadMetadata): string | undefined {
+    addLoad(type: SupportedLoadType, value: number, selectionRef: string | undefined, direction: LoadDirectionChoice, metadata?: PayloadLoadMetadata): string | undefined {
       let addedId: string | undefined;
       editStudy(
         "Add load",

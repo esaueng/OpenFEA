@@ -2,7 +2,7 @@ import { pressureActionForLoad, type PressureAction, type PressureFacet } from "
 import { elasticSupportStiffness, fixedSupportComponents, SUPPORT_COMPONENTS, type Constraint, type DisplayFace, type DisplayModel, type Load, type SupportComponent } from "@openfea/schema";
 import { LOAD_DEFINITIONS } from "@openfea/study-core";
 import { displayUnit, MM_PER_INCH, NEWTONS_PER_LBF, toDisplayUnit, type UnitKind } from "@openfea/units";
-import { directionLabelForVector, faceNormalIsUsable, storedLoadDirectionVector } from "./loadPreview";
+import { directionChoiceForVector, directionChoiceText, faceNormalIsUsable, storedLoadDirectionVector } from "./loadPreview";
 import { facesInGlobalAxes, supportInGlobalAxes, symmetryCheckForFaces } from "./supportDescriptions";
 import { formatArea, formatDisplayNumber, formatVolume, storedLoadValue, type UnitSystem } from "./unitDisplay";
 
@@ -50,8 +50,7 @@ export function pressureDirectionText(load: LoadEntry, faces: readonly DisplayFa
 }
 
 export function fixedDirectionText(direction: readonly [number, number, number], displayModel: DisplayModel): string {
-  const label = directionLabelForVector(direction, displayModel);
-  return label === "Normal" ? `(${direction.map((component) => Number(component.toFixed(2))).join(", ")})` : label;
+  return directionChoiceText(directionChoiceForVector(direction, displayModel));
 }
 
 export function facesAreaMm2(faces: readonly Pick<DisplayFace, "area">[]): number | undefined {

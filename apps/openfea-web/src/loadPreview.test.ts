@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { DisplayFace, DisplayModel, Load, NamedSelection, Study } from "@openfea/schema";
-import { createViewerLoadMarkers, directionLabelForLoad, directionVectorForLabel, directionLabelForVector, loadMagnitudeError, loadMarkerDisplayLabel, loadMarkerFromLoad, loadMarkerViewportPresentation, payloadObjectForLoad, unitsForLoadType } from "./loadPreview";
+import { createViewerLoadMarkers, directionChoiceForVector, directionChoiceText, directionLabelForVector, directionParametersFor, directionVectorFor, loadMagnitudeError, loadMarkerDisplayLabel, loadMarkerFromLoad, loadMarkerViewportPresentation, payloadObjectForLoad, unitsForLoadType } from "./loadPreview";
 
 test("labels thermal inputs as heat rather than force in viewer and report captures", () => {
   const marker = { id: "heat", faceId: "face", value: 10, units: "W/m²", direction: [0, 0, -1] as [number, number, number], directionLabel: "-Z", labelIndex: 0, stackIndex: 0 };
@@ -50,12 +50,12 @@ const legacySampleDisplayModel: DisplayModel = {
 
 describe("load preview helpers", () => {
   test("maps direction labels to saved vectors", () => {
-    expect(directionVectorForLabel("-Y", face)).toEqual([0, -1, 0]);
-    expect(directionVectorForLabel("+X", face)).toEqual([1, 0, 0]);
-    expect(directionVectorForLabel("+Z", face)).toEqual([0, 0, 1]);
-    expect(directionVectorForLabel("-Z", face)).toEqual([0, 0, -1]);
-    expect(directionVectorForLabel("Normal", face)).toEqual([0, 0, 1]);
-    expect(directionVectorForLabel("Opposite normal", face)).toEqual([0, 0, -1]);
+    expect(directionVectorFor("-Y", face)).toEqual([0, -1, 0]);
+    expect(directionVectorFor("+X", face)).toEqual([1, 0, 0]);
+    expect(directionVectorFor("+Z", face)).toEqual([0, 0, 1]);
+    expect(directionVectorFor("-Z", face)).toEqual([0, 0, -1]);
+    expect(directionVectorFor("Normal", face)).toEqual([0, 0, 1]);
+    expect(directionVectorFor("Opposite normal", face)).toEqual([0, 0, -1]);
   });
 
   test("recognizes face-normal and opposite-face-normal vectors", () => {
@@ -72,12 +72,23 @@ describe("load preview helpers", () => {
       status: "complete"
     } as Load;
 
-    expect(directionLabelForLoad(load, undefined, face)).toBe("Opposite normal");
+    expect(directionLabelForVector(load.parameters.direction, undefined, face)).toBe("Opposite normal");
   });
 
   test("maps viewer global directions through legacy sample orientation when saving", () => {
-    expect(directionVectorForLabel("-Z", face, legacySampleDisplayModel)).toEqual([0, -1, 0]);
+    expect(directionVectorFor("-Z", face, legacySampleDisplayModel)).toEqual([0, -1, 0]);
     expect(directionLabelForVector([0, -1, 0], legacySampleDisplayModel)).toBe("-Z");
+  });
+
+  test("keeps typed components in the global axes, and never calls them a side of the face", () => {
+    const stored = directionVectorFor([3, 0, -4], face, legacySampleDisplayModel);
+    // Global -Z is the sample's own -Y.
+    expect(stored.map((component) => Number(component.toFixed(12)))).toEqual([0.6, -0.8, 0]);
+    expect(directionLabelForVector(stored, legacySampleDisplayModel, face)).toBeNull();
+    const shown = directionChoiceForVector(stored, legacySampleDisplayModel, face);
+    expect(directionChoiceText(shown)).toBe("(0.6, 0, -0.8)");
+    expect(directionParametersFor([0, 2, 0], face)).toEqual({ direction: [0, 1, 0] });
+    expect(directionParametersFor("-Z", face)).toEqual({ direction: [0, 0, -1], directionMode: "-Z" });
   });
 
   test("uses a picked face point for saved load markers", () => {
@@ -328,7 +339,7 @@ describe("load preview helpers", () => {
       labelIndex: 0,
       stackIndex: 0
     });
-    expect(directionLabelForLoad(load)).toBe("+X");
+    expect(directionLabelForVector(load.parameters.direction)).toBe("+X");
   });
 
   test("reads saved Z load directions", () => {
@@ -341,7 +352,7 @@ describe("load preview helpers", () => {
     };
 
     expect(loadMarkerFromLoad(load, study, 0)?.directionLabel).toBe("-Z");
-    expect(directionLabelForLoad(load)).toBe("-Z");
+    expect(directionLabelForVector(load.parameters.direction)).toBe("-Z");
   });
 
   test("keeps an opposite-normal load labeled against its selected face", () => {
@@ -354,7 +365,7 @@ describe("load preview helpers", () => {
     };
 
     expect(loadMarkerFromLoad(load, study, 0, false, legacySampleDisplayModel)?.directionLabel).toBe("Opposite normal");
-    expect(directionLabelForLoad(load, legacySampleDisplayModel, face)).toBe("Opposite normal");
+    expect(directionLabelForVector(load.parameters.direction, legacySampleDisplayModel, face)).toBe("Opposite normal");
   });
 
   test("labels legacy sample model-space directions by viewer global axes", () => {
@@ -370,7 +381,7 @@ describe("load preview helpers", () => {
 
     expect(marker?.direction).toEqual([0, -1, 0]);
     expect(marker?.directionLabel).toBe("-Z");
-    expect(directionLabelForLoad(load, legacySampleDisplayModel)).toBe("-Z");
+    expect(directionLabelForVector(load.parameters.direction, legacySampleDisplayModel)).toBe("-Z");
   });
 
   test("returns saved load markers without adding draft markers", () => {

@@ -11,6 +11,8 @@ export type LoadType = Load["type"];
 export type LoadDirectionLabel = "-Y" | "+Y" | "+X" | "-X" | "+Z" | "-Z" | "Normal" | "Opposite normal";
 export const LOAD_DIRECTION_LABELS = ["-Y", "+Y", "+X", "-X", "+Z", "-Z", "Normal", "Opposite normal"] as const satisfies readonly LoadDirectionLabel[];
 export type LoadDirection = [number, number, number];
+/** A named direction, or typed components along the global axes, of any length. */
+export type LoadDirectionChoice = LoadDirectionLabel | LoadDirection;
 export type LoadApplicationPoint = [number, number, number];
 export type PayloadMassMode = "material" | "manual";
 export interface PayloadLoadMetadata {
@@ -33,7 +35,7 @@ export interface DraftLoadPreview {
 }
 export { STANDARD_GRAVITY };
 
-const DIRECTION_VECTORS: Record<Exclude<LoadDirectionLabel, "Normal" | "Opposite normal">, LoadDirection> = {
+export const AXIS_DIRECTION_VECTORS: Record<Exclude<LoadDirectionLabel, "Normal" | "Opposite normal">, LoadDirection> = {
   "-Y": [0, -1, 0],
   "+Y": [0, 1, 0],
   "+X": [1, 0, 0],
@@ -77,8 +79,8 @@ export function equivalentForceForLoad(load: Pick<Load, "type" | "parameters">):
 }
 
 /** A pressure acts along the face normal, so a global axis left over from another load type means its usual side: into the face. */
-export function directionForLoadType(type: LoadType, label: LoadDirectionLabel): LoadDirectionLabel {
-  return LOAD_DEFINITIONS[type].alongFaceNormal && label !== "Normal" ? "Opposite normal" : label;
+export function directionForLoadType(type: LoadType, choice: LoadDirectionChoice): LoadDirectionChoice {
+  return LOAD_DEFINITIONS[type].alongFaceNormal && choice !== "Normal" ? "Opposite normal" : choice;
 }
 
 /** False for a closed bore: its normals cancel, and what is left of their mean is rounding noise. */
@@ -90,18 +92,29 @@ export function storedLoadDirectionVector(load: Pick<Load, "parameters">): LoadD
   return isDirection(load.parameters.direction) ? load.parameters.direction : undefined;
 }
 
-export function directionVectorForLabel(label: LoadDirectionLabel, face: DisplayFace, displayModel?: DisplayModel): LoadDirection {
-  if ((label === "Normal" || label === "Opposite normal") && !faceNormalIsUsable(face)) return [0, 0, 0];
-  if (label === "Normal") return [...face.normal] as LoadDirection;
-  if (label === "Opposite normal") return vectorToLoadDirection(new THREE.Vector3(...face.normal).negate());
-  const viewerDirection = new THREE.Vector3(...DIRECTION_VECTORS[label]);
+/** The parameters that store a direction. Typed components are no named mode. */
+export function directionParametersFor(choice: LoadDirectionChoice, face: DisplayFace, displayModel?: DisplayModel): { direction: LoadDirection; directionMode?: LoadDirectionLabel } {
+  return {
+    direction: directionVectorFor(choice, face, displayModel),
+    ...(typeof choice === "string" ? { directionMode: choice } : {})
+  };
+}
+
+export function directionVectorFor(choice: LoadDirectionChoice, face: DisplayFace, displayModel?: DisplayModel): LoadDirection {
+  if ((choice === "Normal" || choice === "Opposite normal") && !faceNormalIsUsable(face)) return [0, 0, 0];
+  if (choice === "Normal") return [...face.normal] as LoadDirection;
+  if (choice === "Opposite normal") return vectorToLoadDirection(new THREE.Vector3(...face.normal).negate());
+  const viewerDirection = new THREE.Vector3(...(typeof choice === "string" ? AXIS_DIRECTION_VECTORS[choice] : choice));
   const modelDirection = displayModel ? viewerDirectionToModelSpace(viewerDirection, displayModel) : viewerDirection;
   return vectorToLoadDirection(modelDirection);
 }
 
-export function directionLabelForVector(direction: unknown, displayModel?: DisplayModel, face?: DisplayFace): LoadDirectionLabel {
+/** Null when no name fits: the direction is neither square to the face nor along a global axis. */
+export function directionLabelForVector(direction: unknown, displayModel?: DisplayModel, face?: DisplayFace): LoadDirectionLabel | null {
   if (!isDirection(direction)) return "-Z";
   const modelDirection = new THREE.Vector3(...direction);
+  // A closed bore has no direction of its own to store.
+  if (modelDirection.lengthSq() === 0) return "Normal";
   if (face) {
     const faceNormal = new THREE.Vector3(...face.normal);
     if (vectorsPointTheSameWay(modelDirection, faceNormal)) return "Normal";
@@ -115,11 +128,21 @@ export function directionLabelForVector(direction: unknown, displayModel?: Displ
   if (x === 0 && y === -1 && z === 0) return "-Y";
   if (x === 0 && y === 0 && z === 1) return "+Z";
   if (x === 0 && y === 0 && z === -1) return "-Z";
-  return "Normal";
+  return null;
 }
 
-export function directionLabelForLoad(load: Load, displayModel?: DisplayModel, face?: DisplayFace): LoadDirectionLabel {
-  return directionLabelForVector(load.parameters.direction, displayModel, face);
+/** The named direction of a stored vector, or its components along the global axes. */
+export function directionChoiceForVector(direction: unknown, displayModel?: DisplayModel, face?: DisplayFace): LoadDirectionChoice {
+  const label = directionLabelForVector(direction, displayModel, face);
+  if (label || !isDirection(direction)) return label ?? "-Z";
+  const modelDirection = new THREE.Vector3(...direction);
+  return vectorToLoadDirection(displayModel ? modelDirectionToViewerSpace(modelDirection, displayModel) : modelDirection);
+}
+
+/** "(0.71, 0, -0.71)" for typed components; a label as it is. */
+export function directionChoiceText(choice: LoadDirectionChoice): string {
+  if (typeof choice === "string") return choice;
+  return `(${choice.map((component) => Number(component.toFixed(2)) || 0).join(", ")})`;
 }
 
 export function applicationPointForLoad(load: Load): LoadApplicationPoint | undefined {
@@ -158,7 +181,7 @@ export function loadMarkerFromLoad(load: Load, study: Study, stackIndex: number,
     value: Number(load.parameters.value ?? 0),
     units: String(load.parameters.units ?? unitsForLoadType(load.type)),
     direction,
-    directionLabel: directionLabelForLoad(load, displayModel, face),
+    directionLabel: directionChoiceText(directionChoiceForVector(load.parameters.direction, displayModel, face)),
     ...(typeof load.parameters.sourceStudyId === "string" ? { fromStudy: true } : {}),
     labelIndex: stackIndex,
     stackIndex,

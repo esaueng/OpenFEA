@@ -4,7 +4,7 @@ import { useState } from "react";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { StudySchema, type Constraint, type DisplayFace, type DisplayModel, type Load, type Project, type Study } from "@openfea/schema";
-import type { LoadDirectionLabel, LoadType } from "../../loadPreview";
+import type { LoadDirectionChoice, LoadType } from "../../loadPreview";
 import { createOpenEdits } from "../../state/openEdits";
 import { sampleProject } from "../../state/testSupport";
 import { createWorkspaceStore } from "../../state/workspaceState";
@@ -53,7 +53,7 @@ function props(overrides: Partial<RightPanelProps>): RightPanelProps {
 function Loads(overrides: Partial<RightPanelProps>) {
   const [type, setType] = useState<LoadType>(overrides.draftLoadType ?? "pressure");
   const [value, setValue] = useState(overrides.draftLoadValue ?? 100);
-  const [direction, setDirection] = useState<LoadDirectionLabel>(overrides.draftLoadDirection ?? "-Z");
+  const [direction, setDirection] = useState<LoadDirectionChoice>(overrides.draftLoadDirection ?? "-Z");
   return <LoadsPanel {...props({ ...overrides, draftLoadType: type, draftLoadValue: value, draftLoadDirection: direction, onDraftLoadTypeChange: setType, onDraftLoadValueChange: setValue, onDraftLoadDirectionChange: setDirection })} />;
 }
 
@@ -124,6 +124,64 @@ describe("adding a pressure", () => {
     fireEvent.change(screen.getByRole("textbox", { name: /Magnitude|Pressure/ }), { target: { value: "5 kN" } });
     expect(screen.getAllByRole("alert").map((alert) => alert.textContent)).toEqual(["kN measures force, which does not fit here. Use kPa or psi."]);
     expect(button("Add load").disabled).toBe(true);
+  });
+});
+
+describe("a direction in X, Y and Z", () => {
+  const component = (axis: string) => screen.getByRole<HTMLInputElement>("textbox", { name: axis });
+  const type = (axis: string, text: string) => fireEvent.change(component(axis), { target: { value: text } });
+  const slanted = load("L1", "force", { value: 500, units: "N", direction: [Math.SQRT1_2, 0, -Math.SQRT1_2] });
+
+  test("starts from the chosen axis and goes to the new load as typed", () => {
+    const onAddLoad = vi.fn();
+    render(<Loads selectedFace={top} draftLoadType="force" draftLoadValue={500} onAddLoad={onAddLoad} />);
+    expect(screen.queryByRole("group", { name: "Direction components" })).toBeNull();
+    fireEvent.change(screen.getByLabelText("Axis direction"), { target: { value: "typed" } });
+    expect(["X", "Y", "Z"].map((axis) => component(axis).value)).toEqual(["0", "0", "-1"]);
+    expect(checked("Along axis")).toBe("true");
+    type("X", "1");
+    fireEvent.click(button("Add load"));
+    expect(onAddLoad).toHaveBeenLastCalledWith("force", 500, "s-top", [1, 0, -1], {});
+  });
+
+  test("is refused while it is no direction", () => {
+    render(<Loads selectedFace={top} draftLoadType="force" draftLoadDirection={[0, 0, -1]} />);
+    type("Z", "0");
+    expect(screen.getByText("X, Y and Z cannot all be zero.")).toBeTruthy();
+    expect(button("Add load").disabled).toBe(true);
+    type("Z", "");
+    expect(screen.getByText("Enter X, Y and Z for the direction.")).toBeTruthy();
+    expect(component("Z").getAttribute("aria-invalid")).toBe("true");
+    type("Z", "2");
+    expect(button("Add load").disabled).toBe(false);
+  });
+
+  test("a stored load shows its components, not a side of the face, and keeps them when only the value changes", () => {
+    const onUpdateLoad = vi.fn();
+    render(<Loads study={studyWith({ loads: [slanted] })} onUpdateLoad={onUpdateLoad} />);
+    expect(screen.getByText("Top face · along (0.71, 0, -0.71)")).toBeTruthy();
+    fireEvent.click(button("Edit L1 force load"));
+    const form = within(screen.getByRole("group", { name: "L1 load editor" }));
+    expect(["X", "Y", "Z"].map((axis) => form.getByRole<HTMLInputElement>("textbox", { name: axis }).value)).toEqual(["0.7071", "0", "-0.7071"]);
+    fireEvent.change(form.getByRole("textbox", { name: "Force" }), { target: { value: "700" } });
+    fireEvent.click(button("Save"));
+    expect(onUpdateLoad.mock.lastCall?.[0].parameters).toEqual({ ...slanted.parameters, value: 700 });
+  });
+
+  test("an edited component is stored at length 1, without a named mode", () => {
+    const onUpdateLoad = vi.fn();
+    render(<Loads study={studyWith({ loads: [load("L1", "force", { value: 500, units: "N", direction: [0, 0, -1], directionMode: "-Z" })] })} onUpdateLoad={onUpdateLoad} />);
+    fireEvent.click(button("Edit L1 force load"));
+    fireEvent.change(screen.getByLabelText("Axis direction", { selector: ".edit-form select" }), { target: { value: "typed" } });
+    const form = within(screen.getByRole("group", { name: "L1 load editor" }));
+    fireEvent.change(form.getByRole("textbox", { name: "Y" }), { target: { value: "1" } });
+    expect(form.getByRole<HTMLInputElement>("textbox", { name: "Y" }).value).toBe("1");
+    fireEvent.click(button("Save"));
+    const { direction, directionMode } = onUpdateLoad.mock.lastCall![0].parameters;
+    expect(direction[0]).toBe(0);
+    expect(direction[1]).toBeCloseTo(Math.SQRT1_2, 12);
+    expect(direction[2]).toBeCloseTo(-Math.SQRT1_2, 12);
+    expect(directionMode).toBeUndefined();
   });
 });
 

@@ -1,6 +1,6 @@
 import type { DisplayFace, DisplayModel, Load, Study } from "@openfea/schema";
 import { STUDY_TYPES } from "@openfea/study-core";
-import { createViewerLoadMarkers, directionForLoadType, directionVectorForLabel, unitsForLoadType, type DraftLoadPreview } from "../loadPreview";
+import { createViewerLoadMarkers, directionForLoadType, directionParametersFor, unitsForLoadType, type DraftLoadPreview } from "../loadPreview";
 import { faceSelectionForFace, isManagedNamedSelection } from "../namedSelections";
 import { supportDisplayLabels } from "../supportLabels";
 import { loadValueForUnits, type UnitSystem } from "../unitDisplay";
@@ -27,8 +27,7 @@ export function draftLoadPreviewFor(study: Study, displayModel: DisplayModel | n
       parameters: {
         value: isPayloadMass ? drafts.payloadPreview?.value ?? drafts.loadValue : drafts.loadValue,
         units: unitsForLoadType(drafts.loadType),
-        direction: directionVectorForLabel(direction, face, displayModel ?? undefined),
-        directionMode: direction,
+        ...directionParametersFor(direction, face, displayModel ?? undefined),
         applicationPoint: point,
         ...(isPayloadMass && payloadObject ? { payloadObject } : {}),
         ...(isPayloadMass ? drafts.payloadPreview?.metadata ?? {} : {})

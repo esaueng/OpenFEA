@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import type { DisplayFace, DisplayModel, Load } from "@openfea/schema";
 import { loadEffect, pressureActionOnFaces, pressureDirectionText, supportEffect } from "./boundaryEffects";
-import { directionForLoadType, directionVectorForLabel } from "./loadPreview";
+import { directionForLoadType, directionVectorFor } from "./loadPreview";
 
 const face = (patch: Partial<DisplayFace> = {}): DisplayFace => ({ id: "face", label: "Face", color: "#fff", center: [0, 0, 0], normal: [0, 0, 1], stressValue: 0, area: 1000, surfaceType: "planar", ...patch });
 const top = face();
@@ -69,7 +69,7 @@ describe("pressure direction", () => {
 
   test("follows a bore whichever way its rounding noise points", () => {
     for (const label of ["Opposite normal", "Normal"] as const) {
-      const direction = directionVectorForLabel(label, bore, displayModel);
+      const direction = directionVectorFor(label, bore, displayModel);
       expect(direction).toEqual([0, 0, 0]);
       expect(pressureActionOnFaces(pressure(1, { direction, directionMode: label }), [bore])).toEqual({ kind: "normal", sense: label === "Normal" ? -1 : 1 });
     }

@@ -25,7 +25,7 @@ import {
 import { refreshSampleGeometry } from "./sampleGeometryMigration";
 import { buildLocalProjectFile, type EmbeddedModelFile, type LocalProjectFile, type LocalResultBundle, type StudyResultBundle } from "./projectFile";
 import { withReadVolume } from "./resultVolumeFile";
-import { LOAD_DIRECTION_LABELS, type LoadApplicationPoint, type LoadDirectionLabel, type LoadType } from "./loadPreview";
+import { LOAD_DIRECTION_LABELS, type LoadApplicationPoint, type LoadDirectionChoice, type LoadType } from "./loadPreview";
 import { AUTOSAVE_STORAGE_KEY, AUTOSAVE_UI_STORAGE_KEY, getBrowserStorage, readStorageItem } from "./autosaveStorage";
 import type { WorkspaceLogEntry } from "./components/BottomPanel";
 import type { StepId } from "./state/steps";
@@ -67,7 +67,7 @@ export interface WorkspaceUiSnapshot {
   resultPlaybackReverseLoop?: boolean;
   draftLoadType: LoadType;
   draftLoadValue: number;
-  draftLoadDirection: LoadDirectionLabel;
+  draftLoadDirection: LoadDirectionChoice;
   sampleModel: SampleModelId;
   sampleAnalysisType: SampleAnalysisType;
   activeRunId: string;
@@ -101,7 +101,6 @@ const STRESS_COMPONENTS: StressComponent[] = ["von_mises", "principal_max", "pri
 const THEMES: ThemeMode[] = ["dark", "light"];
 const PROJECTION_MODES: ProjectionMode[] = ["perspective", "orthographic"];
 const SECTION_PLANE_AXES: SectionPlaneState["axis"][] = ["x", "y", "z"];
-const LOAD_DIRECTIONS: LoadDirectionLabel[] = [...LOAD_DIRECTION_LABELS];
 const SAMPLE_MODELS: SampleModelId[] = ["bracket", "plate", "cantilever", "column"];
 
 export function buildAutosavedWorkspace({
@@ -521,7 +520,7 @@ export function parseUiSnapshot(value: unknown): WorkspaceUiSnapshot | null {
     resultPlaybackReverseLoop: value.resultPlaybackReverseLoop === true,
     draftLoadType: readEnum(value.draftLoadType, LOAD_TYPES, "force"),
     draftLoadValue: readFiniteNumber(value.draftLoadValue, 500),
-    draftLoadDirection: readEnum(value.draftLoadDirection, LOAD_DIRECTIONS, "-Z"),
+    draftLoadDirection: isVector3(value.draftLoadDirection) ? value.draftLoadDirection : readEnum(value.draftLoadDirection, LOAD_DIRECTION_LABELS, "-Z"),
     sampleModel: readEnum(value.sampleModel, SAMPLE_MODELS, "bracket"),
     sampleAnalysisType: readEnum(value.sampleAnalysisType, STUDY_ANALYSIS_TYPES, "static_stress"),
     activeRunId: typeof value.activeRunId === "string" ? value.activeRunId : "",

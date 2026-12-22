@@ -251,7 +251,7 @@ export const SETTING_HELP: Record<SettingHelpId, SettingHelp> = {
   },
   loadDirection: {
     title: "Direction",
-    body: "Into face pushes on the face and Out of face pulls on it. Along axis follows a global axis: with Z up, -Z is down. A pressure is always square to the face, so it only goes into or out of it.",
+    body: "Into face pushes on the face and Out of face pulls on it. Along axis follows a global axis, where -Z is down with Z up, or any direction you give as X, Y and Z. A pressure is always square to the face, so it only goes into or out of it.",
     visual: "axis"
   },
   loadCases: {
