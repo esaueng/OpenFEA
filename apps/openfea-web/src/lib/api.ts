@@ -16,7 +16,7 @@ import type { ResultViewCaptures } from "../report/captureResultViews";
 import { isCancelledSolveError, startLocalSolve } from "../workers/solveWorkerClient";
 import { deleteLocalRunVariantResults, loadLocalRunResults, loadLocalRunVariantResult, saveLocalRunResults, saveLocalRunVariantResult } from "./localResultsStore";
 import { cancelWasmMeshing, canMeshStudyOnDemand, generateWasmMeshForStudy, type WasmMeshPhaseProgress } from "./wasmMeshing";
-import { coreMeshStatisticsForStudy, structuredBlockMeshCounts, geometrySourceForStudy, hasActualCoreVolumeMesh, isComplexGeometry, openFeaCoreEligibility, OPENFEA_CORE_MESH_REQUIRED_REASON } from "../workers/openfeaCoreSolve";
+import { coreMeshStatisticsForStudy, structuredBlockMeshCounts, geometrySourceForStudy, hasActualCoreVolumeMesh, isComplexGeometry, openFeaCoreEligibility, thermalSourceOf, OPENFEA_CORE_MESH_REQUIRED_REASON } from "../workers/openfeaCoreSolve";
 import { runStaticMeshConvergence, type ConvergenceProbe } from "../meshConvergence";
 import { SUPPORTED_GEOMETRY_FORMAT_LABEL, isSupportedGeometryExtension } from "../geometryFormats";
 import {
@@ -87,6 +87,8 @@ export interface RunSimulationOptions {
   onRunStatus?: (message: string) => void;
   resultRenderBounds?: ResultRenderBounds | null;
   customMaterials?: CustomMaterial[];
+  /** Every study of the project: a temperature load may read a thermal one. */
+  projectStudies?: readonly Study[];
   /**
    * Called when a run had to mesh its geometry first (A-M4 local-first
    * meshing): receives the study with the freshly stored mesh artifact so the
@@ -97,6 +99,7 @@ export interface RunSimulationOptions {
 
 export interface RunMeshConvergenceOptions {
   customMaterials?: CustomMaterial[];
+  projectStudies?: readonly Study[];
   onProgress?: (message: string) => void;
   /** Aborting stops the in-flight mesh or solve worker and rejects with an AbortError. */
   signal?: AbortSignal;
@@ -570,7 +573,7 @@ export async function runMeshConvergence(
     solve: async (isolatedStudy, preset) => {
       const runId = `run-convergence-${preset}-${randomUuid()}`;
       const handle = startLocalSolve(
-        { runId, study: studyWithLocalBackend(isolatedStudy), displayModel, customMaterials: options.customMaterials },
+        { runId, study: studyWithLocalBackend(isolatedStudy), sourceStudies: thermalSourceStudies(isolatedStudy, options.projectStudies), displayModel, customMaterials: options.customMaterials },
         (event) => options.onProgress?.(`${capitalizeWord(preset)} solve: ${event.phase}.`)
       );
       const stopSolve = () => handle.cancel();
@@ -895,6 +898,14 @@ export function geometryWithMeshPreset(geometry: NonNullable<ReturnType<typeof g
   return { ...geometry, descriptor: { ...geometry.descriptor, meshSize } };
 }
 
+/** The thermal studies this study's temperature loads read. They are solved on this study's mesh, so their own stays behind. */
+function thermalSourceStudies(study: Study, projectStudies: readonly Study[] = []): Study[] {
+  const sourceIds = new Set(study.loads.map(thermalSourceOf));
+  return projectStudies
+    .filter((candidate) => sourceIds.has(candidate.id))
+    .map((source) => ({ ...source, meshSettings: { ...source.meshSettings, summary: undefined }, runs: [] }));
+}
+
 /** First 20% of a mesh-first run's progress belongs to real meshing phases. */
 const MESH_FIRST_SOLVE_PROGRESS_OFFSET = 20;
 
@@ -965,7 +976,7 @@ function runSimulationLocally(study: Study, displayModel?: DisplayModel, options
     }
     let variantPersistenceWarning: string | undefined;
     const handle = startLocalSolve(
-      { runId, study: solveStudy, displayModel, customMaterials: options.customMaterials, debugResults: debugResultsEnabled() },
+      { runId, study: solveStudy, sourceStudies: thermalSourceStudies(solveStudy, options.projectStudies), displayModel, customMaterials: options.customMaterials, debugResults: debugResultsEnabled() },
       (progress) => handleLocalSolveProgress(record, progress, solveProgressOffset),
       (variant) => {
         emitLocalRunEvent(record, {

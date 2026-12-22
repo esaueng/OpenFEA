@@ -15,6 +15,8 @@ import type { LocalSolveResult } from "./performanceProtocol";
 export type SolveWorkerSolvePayload = {
   runId: string;
   study: Study;
+  /** The thermal studies that temperature loads of `study` read, without their meshes. */
+  sourceStudies?: Study[];
   displayModel?: DisplayModel;
   customMaterials?: CustomMaterial[];
   debugResults?: boolean;

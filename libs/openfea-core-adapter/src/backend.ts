@@ -19,7 +19,8 @@ export type OpenFeaCoreEligibility =
   | { ok: false; reason: string };
 
 export type OpenFeaCoreSolveOutcome =
-  | { ok: true; result: BackendLocalSolveResult; solverBackend: "opencae-core-sparse-tet" | "opencae-core-mdof-tet" | "opencae-core-modal-tet" | "opencae-core-steady-thermal" | "opencae-core-webgpu-matrix-free-tet4" }
+  /** `solverBackend` is the Core solver named in the result provenance. */
+  | { ok: true; result: BackendLocalSolveResult; solverBackend: string }
   | { ok: false; reason: string; code?: string };
 
 /** Structural mirror of LocalSolveResult (defined in index.ts); kept in sync by the typecheck. */

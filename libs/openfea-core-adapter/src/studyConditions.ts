@@ -13,7 +13,7 @@ import {
 } from "@openfea/core";
 import type { Constraint, Diagnostic, DisplayModel, Load, Study } from "@openfea/schema";
 import { elasticSupportStiffness } from "@openfea/schema/supports";
-import { selectionRefsFor } from "@openfea/study-core";
+import { LOAD_DEFINITIONS, STUDY_TYPES, selectionRefsFor } from "@openfea/study-core";
 import { foundationModulusToSolverUnits, pressureToSolverStress, type SolverUnitSystem } from "@openfea/units";
 import { STANDARD_GRAVITY } from "./backend";
 import { loadLabel, supportLabel } from "./entryLabels";
@@ -45,6 +45,8 @@ export type StudyMeshContext = {
   /** Uploaded geometry only: how the viewer frame, which stores picked points, relates to solver coordinates. */
   displayFrame?: DisplayFrameTransform;
   payloadContacts?: readonly PayloadContact[];
+  /** Temperature at every node of this mesh (°C) from each thermal study a temperature load reads, by study id. */
+  nodalTemperatures?: ReadonlyMap<string, readonly number[]>;
 };
 
 export type StudyConditions = Required<Pick<OpenFEAModelJson, "surfaceSets" | "elementSets" | "nodeSets" | "boundaryConditions" | "loads" | "meshConnections">> & {
@@ -71,9 +73,9 @@ export function mapStudySelections(study: Study, context: StudyMeshContext): Sel
     const surfaceSet = surfaces.resolve(label, "fixed_support", selectionRefsFor(constraint));
     if (constraint.type === "symmetry") symmetryComponent(label, context.model, surfaceSet.facets);
   }
-  if (study.type !== "modal_analysis") {
+  if (STUDY_TYPES[study.type].usesLoads) {
     for (const load of study.loads) {
-      if (load.type === "heat_generation" || load.type === "volume_force") continue;
+      if (LOAD_DEFINITIONS[load.type].selection === "body") continue;
       resolveLoadSurface(study, load, context, surfaces);
       if (load.type === "bolt_preload") resolvePreloadReaction(study, load, surfaces);
     }
@@ -91,7 +93,7 @@ export function studyConditionsOnMesh(study: Study, displayModel: DisplayModel, 
   const loads: LoadJson[] = [];
   const coreLoadNameByStudyLoadId = new Map<string, string>();
   // Free vibration takes no loads; a modal study may still list them.
-  for (const [index, load] of (study.type === "modal_analysis" ? [] : study.loads).entries()) {
+  for (const [index, load] of (STUDY_TYPES[study.type].usesLoads ? study.loads : []).entries()) {
     const coreLoad = loadOnMesh(study, load, index, displayModel, context, surfaces, elementSets, diagnosticsByLoadId);
     if (!coreLoad) continue;
     loads.push(coreLoad);
@@ -111,11 +113,18 @@ export function studyConditionsOnMesh(study: Study, displayModel: DisplayModel, 
   };
 }
 
-/** True when the load has a magnitude and, where its type needs one, a direction. */
+/** True when the load does something: it has a magnitude and, where its type needs one, a direction. */
 export function loadActs(load: Load): boolean {
   const value = load.parameters.value;
+  if (load.type === "temperature") return thermalSourceOf(load) !== undefined || value !== load.parameters.referenceTemperature;
   if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) return false;
   return load.type === "pressure" || normalize(vector3(load.parameters.direction)) !== null;
+}
+
+/** The thermal study a temperature load takes its temperatures from. */
+export function thermalSourceOf(load: Load): string | undefined {
+  const source = load.type === "temperature" ? load.parameters.sourceStudyId : undefined;
+  return typeof source === "string" && source ? source : undefined;
 }
 
 function supportsOnMesh(
@@ -171,7 +180,17 @@ function supportsOnMesh(
       case "prescribed_temperature":
         boundaryConditions.push({ name: `prescribedTemperature${index}`, type: "prescribedTemperature", nodeSet: nodeSetFor(), value: requiredNumber(constraint, label, "temperature") });
         break;
-      case "convection":
+      case "convection": {
+        const coefficient = requiredNumber(constraint, label, "heat transfer coefficient", "coefficient");
+        boundaryConditions.push({
+          name: `convection${index}`,
+          type: "convection",
+          surfaceSet: surfaceSet.name,
+          coefficient: solverUnits === "mm-N-s-MPa" ? coefficient / 1e6 : coefficient,
+          ambientTemperature: requiredNumber(constraint, label, "fluid temperature", "ambientTemperature")
+        });
+        break;
+      }
       case "unsupported":
         throw new Error(`${label}: this support type cannot be solved.`);
       default:
@@ -220,6 +239,15 @@ function loadOnMesh(
     const units = normalizedUnits(load.parameters.units, "w/m^2");
     const flux = mm ? (units === "w/mm^2" ? raw : raw / 1e6) : (units === "w/mm^2" ? raw * 1e6 : raw);
     return { name: `surfaceHeatFlux${index}`, type: "surfaceHeatFlux", surfaceSet: resolveLoadSurface(study, load, context, surfaces).name, flux };
+  }
+
+  if (load.type === "temperature") {
+    const referenceTemperature = requiredNumber(load, label, "stress-free temperature", "referenceTemperature");
+    const source = thermalSourceOf(load);
+    const nodal = source === undefined ? undefined : context.nodalTemperatures?.get(source);
+    // Without the thermal result the part keeps its stress-free temperature; every solve provides it first.
+    const temperature = source === undefined ? requiredNumber(load, label, "temperature") : nodal ? [...nodal] : referenceTemperature;
+    return { name: `temperature${index}`, type: "temperature", temperature, referenceTemperature };
   }
 
   const magnitude = requiredNumber(load, label, "load value");
@@ -272,7 +300,7 @@ function loadOnMesh(
       };
     }
     case "bolt_preload":
-      if (study.type !== "static_stress") throw new Error("Equivalent bolt preload is supported for static studies only.");
+      if (study.type !== "static_stress" && study.type !== "linear_buckling") throw new Error("Equivalent bolt preload is supported for static and buckling studies only.");
       return {
         name: `equivalentBoltPreload${index}`,
         type: "equivalentBoltPreload",
@@ -281,7 +309,6 @@ function loadOnMesh(
         axis: solverDirection(),
         preloadForce: magnitude
       };
-    case "temperature":
     case "unsupported":
       throw new Error(`${label}: this load type cannot be solved.`);
     default:
@@ -324,6 +351,10 @@ function connectionsOnMesh(study: Study, model: OpenFEAModelJson, surfaces: Surf
     source: source.name,
     target: target.name,
     ...(connection.type === "contact" ? { formulation: "frictionless" as const, kinematics: "small_sliding" as const } : {}),
+    // Only a static study can let faces part; every other analysis is linear and holds them together.
+    ...(connection.type === "contact" && connection.separation && study.type === "static_stress"
+      ? { separation: true, ...(connection.frictionCoefficient ? { frictionCoefficient: connection.frictionCoefficient } : {}) }
+      : {}),
     ...(connection.searchTolerance !== undefined ? { searchTolerance: connection.searchTolerance } : {}),
     ...(connection.penaltyScale !== undefined ? { penaltyScale: connection.penaltyScale } : {})
   }));
@@ -439,8 +470,8 @@ function normalizedSelectionName(value: string): string {
   return collapsed.slice(start, end);
 }
 
-function requiredNumber(entry: Constraint | Load, label: string, quantity: string): number {
-  const value = entry.parameters.value;
+function requiredNumber(entry: Constraint | Load, label: string, quantity: string, parameter = "value"): number {
+  const value = entry.parameters[parameter];
   if (typeof value !== "number" || !Number.isFinite(value)) throw new Error(`${label}: enter a number for the ${quantity}.`);
   return value;
 }

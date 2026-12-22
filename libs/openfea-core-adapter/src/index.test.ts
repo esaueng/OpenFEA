@@ -387,7 +387,7 @@ describe("advanced load adapter contracts", () => {
     });
     expect(openFeaCoreEligibility(dynamicStudy, cantileverDisplayModel())).toEqual({
       ok: false,
-      reason: "Equivalent bolt preload is supported for static studies only."
+      reason: "Equivalent bolt preload is supported for static and buckling studies only."
     });
   });
 

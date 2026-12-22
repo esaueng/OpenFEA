@@ -2080,6 +2080,7 @@ export function WorkspaceApp({ initialAction = null, restoredWorkspace: provided
     try {
       const record = await runMeshConvergence(study, caseId, probe, displayModel, {
         customMaterials: sourceProject.customMaterials,
+        projectStudies: sourceProject.studies,
         onProgress: setConvergenceProgress,
         signal: abortController.signal
       });
@@ -2559,6 +2560,7 @@ export function WorkspaceApp({ initialAction = null, restoredWorkspace: provided
         onRunStatus: pushMessage,
         resultRenderBounds,
         customMaterials: project?.customMaterials,
+        projectStudies: project?.studies,
         // A-M4 local-first meshing: when the run meshes geometry before
         // solving, persist the meshed study (with its stored artifact) so
         // later runs reuse it instead of re-meshing.

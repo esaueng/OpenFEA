@@ -30,6 +30,7 @@ import {
   resolveMaterial
 } from "@openfea/materials";
 import {
+  MAX_MODE_COUNT,
   SIGNIFICANT_RELATIVE_RESIDUAL,
   type CustomMaterial,
   type Diagnostic,
@@ -43,9 +44,11 @@ import {
   type LoadCombination,
   type RunVariantResult,
   type RunVariantRef,
-  type Study
+  type Study,
+  type SupportedStudyType
 } from "@openfea/schema";
-import { inferGlobalCriticalPrintAxis } from "@openfea/study-core";
+import { STUDY_TYPES, inferGlobalCriticalPrintAxis } from "@openfea/study-core";
+import { loadLabel } from "./entryLabels";
 import type { SelectionMappingDiagnostic } from "./faceMapping";
 import {
   dimensionMeters,
@@ -54,7 +57,7 @@ import {
   type DisplayFrameTransform,
   type Vec3
 } from "./frames";
-import { displayFaceSurfaceSets, loadActs, PRESSURE_AS_TRACTION_DIAGNOSTIC_ID, studyConditionsOnMesh, type PayloadContact } from "./studyConditions";
+import { displayFaceSurfaceSets, loadActs, PRESSURE_AS_TRACTION_DIAGNOSTIC_ID, studyConditionsOnMesh, thermalSourceOf, type PayloadContact } from "./studyConditions";
 
 import {
   COMPLEX_CORE_MESH_REQUIRED_REASON,
@@ -87,7 +90,7 @@ export { WEBGPU_DEVICE_LOST_CODE, WEBGPU_OUT_OF_MEMORY_CODE } from "@openfea/sol
 
 export { displayComponentToSolverFrame, displayDirectionToSolverFrame, displayPointToSolverFrame, type DisplayFrameTransform } from "./frames";
 export { UnmappedFaceError, type SelectionMappingDiagnostic, type SelectionMappingMode } from "./faceMapping";
-export { mapStudySelections, payloadContactKey, type PayloadContact } from "./studyConditions";
+export { mapStudySelections, payloadContactKey, thermalSourceOf, type PayloadContact } from "./studyConditions";
 export { TOPOLOGY_MAPPING_POLICY, topologySpanIsUsable, topologySpanTolerance } from "./topology-policy";
 
 type CoreStudyModel = {
@@ -248,10 +251,11 @@ export function openFeaCoreEligibility(
   capabilities?: CoreSolveCapabilities,
   customMaterials: readonly CustomMaterial[] = []
 ): OpenFeaCoreEligibility {
-  if (study.type !== "static_stress" && study.type !== "dynamic_structural" && study.type !== "modal_analysis" && study.type !== "steady_state_thermal") {
+  const { usesLoads, solver } = STUDY_TYPES[study.type];
+  if (!solver) {
     return { ok: false, reason: "OpenFEA Core browser solve does not support this analysis type." };
   }
-  if (study.constraints.some((constraint) => constraint.type === "unsupported") || (study.type !== "modal_analysis" && study.loads.some((load) => load.type === "unsupported"))) {
+  if (study.constraints.some((constraint) => constraint.type === "unsupported") || (usesLoads && study.loads.some((load) => load.type === "unsupported"))) {
     return { ok: false, reason: "This study has a support or load made by a newer version of OpenFEA. Remove it before solving here." };
   }
   if (study.meshSettings.status !== "complete") return { ok: false, reason: "OpenFEA Core requires a completed mesh step." };
@@ -277,7 +281,7 @@ export function openFeaCoreEligibility(
   if (perBodyMeshReason) return { ok: false, reason: perBodyMeshReason };
   if (study.type === "steady_state_thermal") {
     if (assignedMaterials.some((assigned) => !assigned.material.thermalConductivity)) return { ok: false, reason: "Steady thermal analysis requires material thermal conductivity." };
-    if (!study.constraints.some((constraint) => constraint.type === "prescribed_temperature")) return { ok: false, reason: "Steady thermal analysis requires a prescribed temperature." };
+    if (!study.constraints.some((constraint) => constraint.type === "prescribed_temperature" || constraint.type === "convection")) return { ok: false, reason: "Steady thermal analysis requires a fixed temperature or convection on at least one face." };
     if (study.loads.some((load) => load.type !== "heat_flux" && load.type !== "heat_generation")) return { ok: false, reason: "Steady thermal studies accept heat flux and heat generation only." };
     return { ok: true };
   }
@@ -291,10 +295,14 @@ export function openFeaCoreEligibility(
   })) {
     return { ok: false, reason: "An elastic support with only normal or only tangential stiffness cannot hold the part on its own. Give one elastic support both stiffnesses, or add a fixed support." };
   }
-  if (study.type === "dynamic_structural" && study.loads.some((load) => load.type === "bolt_preload")) {
-    return { ok: false, reason: "Equivalent bolt preload is supported for static studies only." };
+  if (!usesLoads) return { ok: true };
+  if (study.type === "dynamic_structural" || study.type === "harmonic_response") {
+    if (study.loads.some((load) => load.type === "bolt_preload")) return { ok: false, reason: "Equivalent bolt preload is supported for static and buckling studies only." };
+    if (study.loads.some((load) => load.type === "temperature")) return { ok: false, reason: "A temperature load is steady, so it applies to static and buckling studies only." };
   }
-  if (study.type === "modal_analysis") return { ok: true };
+  if (study.loads.some((load) => load.type === "temperature") && assignedMaterials.some(({ material }) => material.thermalExpansionCoefficient === undefined)) {
+    return { ok: false, reason: "A temperature load needs a material with a thermal expansion coefficient." };
+  }
   // A prescribed displacement IS a load driver: imposed motion stresses the
   // part with no applied force. Studies driven only by imposed motion skip
   // the applied-load gate but keep the load-case gate below.
@@ -320,8 +328,10 @@ export function openFeaCoreEligibility(
  * surfaceForce/pressure loads, and solver-frame rotation) and the local
  * pipeline in @openfea/solve-pipeline under BROWSER_SOLVE_LIMITS.
  */
-export function trySolveOpenFeaCoreStudy({ study, runId, displayModel, customMaterials = [], hooks, kernel, onVariantComplete }: {
+export function trySolveOpenFeaCoreStudy({ study, sourceStudies = [], runId, displayModel, customMaterials = [], hooks, kernel, onVariantComplete }: {
   study: Study;
+  /** The thermal studies that temperature loads of `study` read; each is solved on the mesh of `study`. */
+  sourceStudies?: readonly Study[];
   runId: string;
   displayModel?: DisplayModel;
   customMaterials?: readonly CustomMaterial[];
@@ -334,56 +344,15 @@ export function trySolveOpenFeaCoreStudy({ study, runId, displayModel, customMat
   if (!eligibility.ok) return eligibility;
 
   try {
-    const coreBuild = buildOpenFeaCoreModelForStudy(study, displayModel, customMaterials);
-    const analysisType = study.type === "dynamic_structural"
-      ? "dynamic_structural"
-      : study.type === "modal_analysis"
-        ? "modal_analysis"
-        : study.type === "steady_state_thermal"
-          ? "steady_state_thermal"
-          : "static_stress";
+    const kernelOptions = { hooks, kernel };
     if (study.type === "steady_state_thermal") {
-      const solved = solveSteadyStateThermal(coreBuild.model, { maxDofs: BROWSER_SOLVE_LIMITS.maxDofs, maxIterations: BROWSER_SOLVE_LIMITS.maxIterations, tolerance: BROWSER_SOLVE_LIMITS.tolerance, hooks, kernel });
-      if (!solved.ok) return { ok: false, code: solved.error.code, reason: `OpenFEA Core thermal solve failed: ${solved.error.message}` };
-      const surfaceMesh = solverSurfaceMeshFromModel(coreBuild.model, `${runId}-surface`);
-      const nodeMap = surfaceMesh.nodeMap ?? [];
-      const temperature = nodeMap.map((node) => solved.result.temperature[node] ?? 0);
-      const heatFlux = nodeMap.map((node) => solved.result.heatFluxMagnitude[node] ?? 0);
-      const heatFluxVectors = nodeMap.map((node) => [solved.result.heatFlux[node * 3] ?? 0, solved.result.heatFlux[node * 3 + 1] ?? 0, solved.result.heatFlux[node * 3 + 2] ?? 0] as Vec3);
-      let minTemperature = Infinity, maxTemperature = -Infinity, minHeatFlux = Infinity, maxHeatFlux = -Infinity;
-      for (const value of temperature) { minTemperature = Math.min(minTemperature, value); maxTemperature = Math.max(maxTemperature, value); }
-      for (const value of heatFlux) { minHeatFlux = Math.min(minHeatFlux, value); maxHeatFlux = Math.max(maxHeatFlux, value); }
-      const thermalWarnings = solverWarnings([solved.diagnostics]);
-      const provenance = { kind: "opencae_core_fea" as const, solver: "opencae-core-steady-thermal", meshSource: coreBuild.meshSource, resultSource: "computed" as const, units: coreBuild.model.coordinateSystem?.solverUnits ?? "m-N-s-Pa" };
-      return {
-        ok: true,
-        solverBackend: "opencae-core-steady-thermal",
-        result: {
-          summary: {
-            analysisType: "steady_state_thermal",
-            minTemperature,
-            maxTemperature,
-            temperatureUnits: "°C",
-            maxHeatFlux,
-            heatFluxUnits: solved.result.units.heatFlux,
-            appliedHeat: solved.diagnostics.appliedSurfaceHeatW,
-            generatedHeat: solved.diagnostics.generatedHeatW,
-            reactionHeat: solved.diagnostics.reactionHeatW,
-            heatRateUnits: "W",
-            energyBalanceRelativeError: solved.diagnostics.energyBalanceRelativeError,
-            ...(thermalWarnings.length ? { diagnostics: thermalWarnings } : {}),
-            provenance
-          },
-          fields: [
-            { id: `${runId}-temperature`, runId, type: "temperature", location: "node", values: temperature, min: minTemperature, max: maxTemperature, units: "°C", surfaceMeshRef: surfaceMesh.id, provenance },
-            { id: `${runId}-heat-flux`, runId, type: "heat_flux", location: "node", values: heatFlux, vectors: heatFluxVectors, min: minHeatFlux, max: maxHeatFlux, units: solved.result.units.heatFlux, surfaceMeshRef: surfaceMesh.id, provenance }
-          ],
-          surfaceMesh,
-          diagnostics: [solved.diagnostics],
-          artifacts: { ...(coreBuild.meshConnectivity ? { meshConnectivity: coreBuild.meshConnectivity } : {}), meshStatistics: meshStatisticsForCoreModel(coreBuild) }
-        }
-      };
+      const coreBuild = buildOpenFeaCoreModelForStudy(study, displayModel, customMaterials);
+      const solved = solveThermalModel(coreBuild.model, kernelOptions);
+      return solved.ok ? thermalOutcome(coreBuild, solved, runId) : solveFailure(solved.error, "OpenFEA Core thermal solve failed");
     }
+    const sources = temperaturesFromThermalStudies(study, sourceStudies, displayModel, customMaterials, kernelOptions);
+    if (!sources.ok) return sources;
+    const coreBuild = buildOpenFeaCoreModelForStudy(study, displayModel, customMaterials, sources.nodalTemperatures);
     if (study.type === "static_stress") {
       const loadCases = structuralLoadCases(study);
       const enabledCombinations = structuralLoadCombinations(study).filter((combination) => combination.enabled);
@@ -401,13 +370,7 @@ export function trySolveOpenFeaCoreStudy({ study, runId, displayModel, customMat
         hooks,
         kernel
       });
-      if (!solved.ok) {
-        return {
-          ok: false,
-          code: solved.error.code,
-          reason: solved.error.code === "cancelled" ? "OpenFEA Core solve cancelled." : `OpenFEA Core solve failed: ${solved.error.message}`
-        };
-      }
+      if (!solved.ok) return solveFailure(solved.error);
       const caseById = new Map(loadCases.map((loadCase) => [loadCase.id, loadCase]));
       const combinationById = new Map(enabledCombinations.map((combination) => [combination.id, combination]));
       const solvedCaseById = new Map(solved.cases.map((entry) => [entry.id, entry.result]));
@@ -444,7 +407,7 @@ export function trySolveOpenFeaCoreStudy({ study, runId, displayModel, customMat
       const surfaceMesh = solved.cases[0]?.result.surfaceMesh;
       return {
         ok: true,
-        solverBackend: "opencae-core-sparse-tet",
+        solverBackend: solverOf(active.summary, study),
         result: {
           summary: active.summary,
           fields: active.fields,
@@ -485,13 +448,7 @@ export function trySolveOpenFeaCoreStudy({ study, runId, displayModel, customMat
           onVariantComplete?.(variant, entry.result.surfaceMesh, entry.result.diagnostics);
         }
       });
-      if (!solved.ok) {
-        return {
-          ok: false,
-          code: solved.error.code,
-          reason: solved.error.code === "cancelled" ? "OpenFEA Core solve cancelled." : `OpenFEA Core solve failed: ${solved.error.message}`
-        };
-      }
+      if (!solved.ok) return solveFailure(solved.error);
       const active = firstCompleted;
       const firstCore = solved.cases[0]?.result;
       if (!active || !firstCore) return { ok: false, code: "missing-load-cases", reason: "OpenFEA Core requires at least one enabled dynamic load case." };
@@ -522,34 +479,22 @@ export function trySolveOpenFeaCoreStudy({ study, runId, displayModel, customMat
     }
     const solved = solveStudyModelWithCorePipeline({
       model: coreBuild.model,
-      analysisType: analysisType as "static_stress" | "dynamic_structural" | "modal_analysis",
+      analysisType: study.type as Exclude<SupportedStudyType, "steady_state_thermal">,
       solverSettings: pipelineSolverSettingsForStudy(study),
       limits: BROWSER_SOLVE_LIMITS,
       hooks,
       kernel
     });
-    if (!solved.ok) {
-      return {
-        ok: false,
-        code: solved.error.code,
-        reason: solved.error.code === "cancelled"
-          ? "OpenFEA Core solve cancelled."
-          : `OpenFEA Core solve failed: ${solved.error.message}`
-      };
-    }
+    if (!solved.ok) return solveFailure(solved.error);
     // The local pipeline returns the stable mm-N-s-MPa summary, surface-aligned
     // fields, and solver-surface mesh contract.
     const result = solved.result as unknown as Omit<LocalSolveResult, "artifacts"> & { artifacts?: Record<string, unknown> };
     return {
       ok: true,
-      solverBackend: analysisType === "dynamic_structural"
-        ? "opencae-core-mdof-tet"
-        : analysisType === "modal_analysis"
-          ? "opencae-core-modal-tet"
-          : "opencae-core-sparse-tet",
+      solverBackend: solverOf(result.summary, study),
       result: {
         ...result,
-        summary: { ...result.summary, diagnostics: solverWarnings(result.diagnostics ?? []) },
+        summary: { ...result.summary, diagnostics: [...solverWarnings(result.diagnostics ?? []), ...coreBuild.diagnosticsByLoadId.values()] },
         artifacts: {
           ...(result.artifacts ?? {}),
           ...(coreBuild.meshConnectivity ? { meshConnectivity: coreBuild.meshConnectivity } : {}),
@@ -562,11 +507,97 @@ export function trySolveOpenFeaCoreStudy({ study, runId, displayModel, customMat
   }
 }
 
+function solveFailure(error: { code: string; message: string }, prefix = "OpenFEA Core solve failed"): { ok: false; code: string; reason: string } {
+  return { ok: false, code: error.code, reason: error.code === "cancelled" ? "OpenFEA Core solve cancelled." : `${prefix}: ${error.message}` };
+}
+
+/** The Core solver that made a result; the study type's usual one when the result does not say. */
+function solverOf(summary: ResultSummary, study: Study): string {
+  return summary.provenance?.solver ?? STUDY_TYPES[study.type].solver?.id ?? "opencae-core-sparse-tet";
+}
+
+function solveThermalModel(model: OpenFEAModelJson, options: Pick<CpuSolverOptions, "hooks" | "kernel">) {
+  const { maxDofs, maxIterations, tolerance } = BROWSER_SOLVE_LIMITS;
+  return solveSteadyStateThermal(model, { maxDofs, maxIterations, tolerance, ...options });
+}
+
+/**
+ * Solves the thermal studies that the study's temperature loads name, on the
+ * study's own mesh, so their temperatures need no transfer between meshes.
+ */
+function temperaturesFromThermalStudies(
+  study: Study,
+  sourceStudies: readonly Study[],
+  displayModel: DisplayModel | undefined,
+  customMaterials: readonly CustomMaterial[],
+  options: Pick<CpuSolverOptions, "hooks" | "kernel">
+): { ok: true; nodalTemperatures: Map<string, readonly number[]> } | { ok: false; code?: string; reason: string } {
+  const nodalTemperatures = new Map<string, readonly number[]>();
+  for (const load of study.loads) {
+    const sourceId = thermalSourceOf(load);
+    if (sourceId === undefined || nodalTemperatures.has(sourceId)) continue;
+    const source = sourceStudies.find((candidate) => candidate.id === sourceId);
+    if (source?.type !== "steady_state_thermal") {
+      return { ok: false, reason: `${loadLabel(study, load)}: the thermal study it takes its temperatures from no longer exists. Choose another one or enter a temperature.` };
+    }
+    const onThisMesh: Study = { ...source, meshSettings: study.meshSettings };
+    const eligibility = openFeaCoreEligibility(onThisMesh, displayModel, undefined, customMaterials);
+    if (!eligibility.ok) return { ok: false, reason: `${loadLabel(study, load)}: ${source.name} cannot be solved. ${eligibility.reason}` };
+    const solved = solveThermalModel(buildOpenFeaCoreModelForStudy(onThisMesh, displayModel, customMaterials).model, options);
+    if (!solved.ok) return solveFailure(solved.error, `OpenFEA Core could not solve ${source.name}`);
+    nodalTemperatures.set(sourceId, Array.from(solved.result.temperature));
+  }
+  return { ok: true, nodalTemperatures };
+}
+
+function thermalOutcome(coreBuild: CoreStudyModel, { result, diagnostics }: Extract<ReturnType<typeof solveSteadyStateThermal>, { ok: true }>, runId: string): OpenFeaCoreSolveOutcome {
+  const surfaceMesh = solverSurfaceMeshFromModel(coreBuild.model, `${runId}-surface`);
+  const nodeMap = surfaceMesh.nodeMap ?? [];
+  const temperature = nodeMap.map((node) => result.temperature[node] ?? 0);
+  const heatFlux = nodeMap.map((node) => result.heatFluxMagnitude[node] ?? 0);
+  const heatFluxVectors = nodeMap.map((node) => [result.heatFlux[node * 3] ?? 0, result.heatFlux[node * 3 + 1] ?? 0, result.heatFlux[node * 3 + 2] ?? 0] as Vec3);
+  const { min: minTemperature, max: maxTemperature } = finiteExtrema(temperature) ?? { min: 0, max: 0 };
+  const { min: minHeatFlux, max: maxHeatFlux } = finiteExtrema(heatFlux) ?? { min: 0, max: 0 };
+  const warnings = solverWarnings([diagnostics]);
+  const solver = "opencae-core-steady-thermal";
+  const provenance = { kind: "opencae_core_fea" as const, solver, meshSource: coreBuild.meshSource, resultSource: "computed" as const, units: coreBuild.model.coordinateSystem?.solverUnits ?? "m-N-s-Pa" };
+  const field = { runId, location: "node" as const, surfaceMeshRef: surfaceMesh.id, provenance };
+  return {
+    ok: true,
+    solverBackend: solver,
+    result: {
+      summary: {
+        analysisType: "steady_state_thermal",
+        minTemperature,
+        maxTemperature,
+        temperatureUnits: "°C",
+        maxHeatFlux,
+        heatFluxUnits: result.units.heatFlux,
+        appliedHeat: diagnostics.appliedSurfaceHeatW,
+        generatedHeat: diagnostics.generatedHeatW,
+        reactionHeat: diagnostics.reactionHeatW,
+        heatRateUnits: "W",
+        energyBalanceRelativeError: diagnostics.energyBalanceRelativeError,
+        ...(warnings.length ? { diagnostics: warnings } : {}),
+        provenance
+      },
+      fields: [
+        { ...field, id: `${runId}-temperature`, type: "temperature", values: temperature, min: minTemperature, max: maxTemperature, units: "°C" },
+        { ...field, id: `${runId}-heat-flux`, type: "heat_flux", values: heatFlux, vectors: heatFluxVectors, min: minHeatFlux, max: maxHeatFlux, units: result.units.heatFlux }
+      ],
+      surfaceMesh,
+      diagnostics: [diagnostics],
+      artifacts: { ...(coreBuild.meshConnectivity ? { meshConnectivity: coreBuild.meshConnectivity } : {}), meshStatistics: meshStatisticsForCoreModel(coreBuild) }
+    }
+  };
+}
+
 /** Automatic browser route: CPU through 150k DOFs. The experimental WebGPU
  * matrix-free operator is gated until its CG loop is GPU-resident and the
  * end-to-end large-model route has a benchmark-derived release ceiling. */
 export async function trySolveOpenFeaCoreStudyAutomatic(args: {
   study: Study;
+  sourceStudies?: readonly Study[];
   runId: string;
   displayModel?: DisplayModel;
   customMaterials?: readonly CustomMaterial[];
@@ -669,10 +700,16 @@ function pipelineSolverSettingsForStudy(study: Study): Record<string, unknown> {
   };
 }
 
+/**
+ * The Core model of a study on its mesh. A temperature load that reads a
+ * thermal study acts only when `nodalTemperatures` holds that study's solution;
+ * otherwise the model is for its geometry, counts and exports.
+ */
 export function buildOpenFeaCoreModelForStudy(
   study: Study,
   displayModel: DisplayModel | undefined,
-  customMaterials: readonly CustomMaterial[] = []
+  customMaterials: readonly CustomMaterial[] = [],
+  nodalTemperatures?: ReadonlyMap<string, readonly number[]>
 ): CoreStudyModel {
   if (!displayModel?.dimensions) throw new Error("OpenFEA Core Local requires display dimensions before generating a Core model.");
   const actualMesh = actualCoreVolumeMeshArtifact(study);
@@ -682,6 +719,7 @@ export function buildOpenFeaCoreModelForStudy(
     center: face.center,
     ...(face.area ? { areaM2: face.area * 1e-6 } : {})
   })), displayModel);
+  const yields = study.type === "static_stress" && study.solverSettings.yielding === true;
   const coreMaterialFor = (resolution: MaterialStudyResolution) => {
     const effective = effectiveMaterialProperties(resolution.material, resolution.parameters, {
       criticalLayerAxis
@@ -693,7 +731,10 @@ export function buildOpenFeaCoreModelForStudy(
       poissonRatio: effective.poissonRatio,
       yieldStrength: effective.yieldStrength ?? resolution.material.yieldStrength,
       density: effective.density ?? resolution.material.density,
-      thermalConductivity: effective.thermalConductivity ?? resolution.material.thermalConductivity
+      thermalConductivity: effective.thermalConductivity ?? resolution.material.thermalConductivity,
+      ...(effective.thermalExpansionCoefficient === undefined ? {} : { thermalExpansion: effective.thermalExpansionCoefficient }),
+      // Elastic, perfectly plastic: no stress above yield.
+      ...(yields ? { hardening: [[0, effective.yieldStrength]] as Array<[number, number]> } : {})
     };
   };
   const coreMaterial = coreMaterialFor(material);
@@ -777,14 +818,15 @@ export function buildOpenFeaCoreModelForStudy(
   const conditions = studyConditionsOnMesh(study, displayModel, {
     model,
     displayFrame: actualMesh?.displayFrame,
-    payloadContacts: actualMesh?.payloadContacts
+    payloadContacts: actualMesh?.payloadContacts,
+    nodalTemperatures
   });
   const { boundaryConditions, loads, coreLoadNameByStudyLoadId } = conditions;
-  if (!boundaryConditions.length) throw new Error(study.type === "steady_state_thermal" ? "OpenFEA Core requires a prescribed temperature." : "OpenFEA Core requires at least one support.");
+  if (!boundaryConditions.length) throw new Error(study.type === "steady_state_thermal" ? "OpenFEA Core requires a fixed temperature or convection." : "OpenFEA Core requires at least one support.");
   const drivenByImposedMotion = study.constraints.some(
     (constraint) => constraint.type === "prescribed_displacement" && Number(constraint.parameters.value) !== 0
   );
-  if (study.type !== "modal_analysis" && study.type !== "steady_state_thermal" && !loads.length && !drivenByImposedMotion) throw new Error("OpenFEA Core requires at least one load.");
+  if (STUDY_TYPES[study.type].usesLoads && study.type !== "steady_state_thermal" && !loads.length && !drivenByImposedMotion) throw new Error("OpenFEA Core requires at least one load.");
 
   model = {
     ...model,
@@ -892,14 +934,19 @@ function localStepsForStudy(
     }));
 }
 
-function structuralLoadCases(study: Extract<Study, { type: "static_stress" | "dynamic_structural" }>): LoadCase[] {
-  return study.loadCases?.length
+/** The cases of a study; one of all its loads for a study without cases. */
+function structuralLoadCases(study: Study): LoadCase[] {
+  return hasLoadCases(study) && study.loadCases?.length
     ? study.loadCases
     : [{ id: "case-default", name: "Default", enabled: true, loadIds: study.loads.map((load) => load.id) }];
 }
 
-function structuralLoadCombinations(study: Extract<Study, { type: "static_stress" | "dynamic_structural" }>): LoadCombination[] {
-  return study.loadCombinations ?? [];
+function hasLoadCases(study: Study): study is Extract<Study, { type: "static_stress" | "dynamic_structural" }> {
+  return study.type === "static_stress" || study.type === "dynamic_structural";
+}
+
+function structuralLoadCombinations(study: Study): LoadCombination[] {
+  return hasLoadCases(study) ? study.loadCombinations ?? [] : [];
 }
 
 function coreStepIndexForLoadCase(model: OpenFEAModelJson, caseId: string): number {
@@ -1105,7 +1152,7 @@ function modalSettingsForStudy(study: Extract<Study, { type: "modal_analysis" }>
   const count = Number(study.solverSettings.modeCount);
   return {
     ...study.solverSettings,
-    modeCount: Number.isInteger(count) ? Math.min(10, Math.max(1, count)) : 6
+    modeCount: Number.isInteger(count) ? Math.min(MAX_MODE_COUNT, Math.max(1, count)) : 6
   };
 }
 
@@ -1139,7 +1186,7 @@ type MaterialStudyResolution = {
  * Catalog properties are SI (Pa, kg/m^3, W/(m K)). A stored mm-N-s-MPa model
  * needs MPa, tonne/mm^3 and W/(mm K), the same conversion mesh intake applies.
  */
-function materialInModelUnits<T extends { youngModulus: number; yieldStrength?: number; density?: number; thermalConductivity?: number }>(
+function materialInModelUnits<T extends { youngModulus: number; yieldStrength?: number; density?: number; thermalConductivity?: number; hardening?: Array<[number, number]> }>(
   material: T,
   solverUnits: string | undefined
 ): T {
@@ -1149,7 +1196,8 @@ function materialInModelUnits<T extends { youngModulus: number; yieldStrength?: 
     youngModulus: material.youngModulus / 1_000_000,
     ...(material.yieldStrength !== undefined ? { yieldStrength: material.yieldStrength / 1_000_000 } : {}),
     ...(material.density !== undefined ? { density: material.density / 1e12 } : {}),
-    ...(material.thermalConductivity !== undefined ? { thermalConductivity: material.thermalConductivity / 1000 } : {})
+    ...(material.thermalConductivity !== undefined ? { thermalConductivity: material.thermalConductivity / 1000 } : {}),
+    ...(material.hardening ? { hardening: material.hardening.map(([strain, stress]) => [strain, stress / 1_000_000]) } : {})
   };
 }
 

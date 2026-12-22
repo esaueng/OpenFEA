@@ -13,6 +13,7 @@ export {
   OPENFEA_CORE_MESH_REQUIRED_REASON,
   openFeaCoreEligibility,
   resolveSolverBackend,
+  thermalSourceOf,
   trySolveOpenFeaCoreStudy,
   trySolveOpenFeaCoreStudyAutomatic,
   type CoreCloudGeometrySource,

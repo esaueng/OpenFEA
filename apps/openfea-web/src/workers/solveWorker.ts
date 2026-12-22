@@ -71,6 +71,7 @@ async function handleSolve(id: string, payload: SolveWorkerSolvePayload): Promis
     const startedAt = performance.now();
     const outcome = await trySolveOpenFeaCoreStudyAutomatic({
       study: payload.study,
+      sourceStudies: payload.sourceStudies,
       runId: payload.runId,
       displayModel: payload.displayModel,
       customMaterials: payload.customMaterials,
