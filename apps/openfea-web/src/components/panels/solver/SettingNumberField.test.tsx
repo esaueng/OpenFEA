@@ -69,6 +69,55 @@ describe("a solver number", () => {
     expect(onCommit).not.toHaveBeenCalled();
   });
 
+  test("is converted from the unit that was typed with it, which shows before it is stored", () => {
+    // A number box of the browser dropped the unit, so "5 ms" was stored as 5 s.
+    const { input, onCommit } = field({ limits: { upper: { value: 10 } } });
+    type(input, "2 ms");
+    expect(input.nextElementSibling!.textContent).toBe("= 0.002 s");
+    fireEvent.blur(input);
+    expect(onCommit.mock.calls).toEqual([[0.002]]);
+  });
+
+  test.each([
+    { patch: {}, typed: "5 mm", reason: "mm measures length, which does not fit here. Use s." },
+    { patch: { label: "Load steps", unit: undefined, integer: true, value: 25, limits: {} }, typed: "5 ms", reason: "ms measures time, which does not fit here. Use a number without a unit." },
+    { patch: {}, typed: "fast", reason: "Start with a number, for example 12." }
+  ])("with a unit that does not fit is not stored without it ($typed)", ({ patch, typed, reason }) => {
+    const { input, onCommit } = field(patch);
+    type(input, typed);
+    fireEvent.blur(input);
+    expect(onCommit).not.toHaveBeenCalled();
+    expect(input.value).toBe(typed);
+    expect(screen.getByRole("alert").textContent).toContain(reason);
+  });
+
+  test("is stepped by the arrow keys within its limits, as in a number box", () => {
+    const { input, onCommit } = field({ label: "Number of modes", unit: undefined, integer: true, value: 29, limits: { lower: { value: 1 }, upper: { value: 30 } }, step: 1 });
+    expect([input.getAttribute("aria-valuemin"), input.getAttribute("aria-valuemax"), input.getAttribute("aria-valuenow")]).toEqual(["1", "30", "29"]);
+    for (const shown of ["30", "30"]) {
+      fireEvent.keyDown(input, { key: "ArrowUp" });
+      expect(input.value).toBe(shown);
+    }
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    fireEvent.blur(input);
+    expect(onCommit).not.toHaveBeenCalled();
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    fireEvent.blur(input);
+    expect(onCommit.mock.calls).toEqual([[28]]);
+  });
+
+  test("can take effect at every number typed, and keeps the last one while the text is none", () => {
+    const { input, onCommit, rerender } = field({ label: "Infill density", unit: "%", value: 100, limits: { lower: { value: 1 }, upper: { value: 100 } }, step: 1, live: true });
+    onCommit.mockImplementation((value) => rerender({ value }));
+    type(input, "4");
+    type(input, "40.");
+    expect(onCommit.mock.calls).toEqual([[4], [40]]);
+    expect(input.value).toBe("40.");
+    type(input, "40 mm");
+    expect(onCommit).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole("alert").textContent).toBe("mm measures length, which does not fit here. Use %. Or press Esc to go back to 40 %.");
+  });
+
   test("can be left to the solver by emptying the field, where the solver has a value of its own", () => {
     const { input, onCommit } = field({ label: "Load steps", unit: undefined, integer: true, value: 25, automatic: 10, limits: { lower: { value: 1 }, upper: { value: 200 } } });
     expect(input.placeholder).toBe("Automatic (10)");

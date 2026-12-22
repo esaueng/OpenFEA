@@ -6,7 +6,7 @@ import { AlertTriangle, Atom, Check, ChevronRight, Factory, Layers3, Wrench } fr
 
 import { compatibleManufacturingProcessesFor, defaultManufacturingParametersFor, defaultManufacturingProcessIdFor, effectiveMaterialProperties, fdmPropertyFactorsFor, isManufacturingProcessCompatible, manufacturingParametersForAssignment, manufacturingProcessForId, materialAssignmentForBody, materialCatalog, materialCategoryLabel, normalizeManufacturingParameters, type ManufacturingParameters, type ManufacturingProcessId } from "@openfea/materials";
 
-import { inferGlobalCriticalPrintAxis, MATERIAL_PROPERTIES, STUDY_TYPES, type MaterialProperty } from "@openfea/study-core";
+import { inferGlobalCriticalPrintAxis, MATERIAL_PROPERTIES, STUDY_TYPES, type MaterialProperty, type NumberLimits } from "@openfea/study-core";
 
 import { displayUnitText, formatDensity, formatMaterialProperty, formatMaterialStress } from "../../unitDisplay";
 
@@ -18,10 +18,14 @@ import { useOpenEdit } from "./useOpenEdit";
 import { Panel } from "./PanelChrome";
 import { EMPTY_PARAMETERS } from "./RightPanelProps";
 import { Callout, HelpLabel, Info, SectionTitle, materialForId } from "./PanelChrome";
+import { SettingNumberField } from "./solver/SettingNumberField";
 
 /** What the card shows: the properties each kind of analysis reads, then the ones that help choose. */
 const THERMAL_CARD: readonly MaterialProperty[] = ["thermalConductivity", "density", "thermalExpansionCoefficient"];
 const STRUCTURAL_CARD: readonly MaterialProperty[] = ["youngsModulus", "density", "yieldStrength", "poissonRatio", "thermalExpansionCoefficient"];
+
+const INFILL_LIMITS: NumberLimits = { lower: { value: 1 }, upper: { value: 100 } };
+const WALL_LIMITS: NumberLimits = { lower: { value: 1 }, upper: { value: 12 } };
 
 export function MaterialPanel({ project, displayModel, study, onAssignMaterial, onSaveCustomMaterial, onDeleteCustomMaterial, onPreviewPrintLayerOrientation, modelBodies = [], selectedBodyId, onHighlightBody }: RightPanelProps) {
   const materials = useMemo(() => materialCatalog(project.customMaterials), [project.customMaterials]);
@@ -257,32 +261,8 @@ export function MaterialPanel({ project, displayModel, study, onAssignMaterial, 
             <div className={`print-settings-grid ${selectedProcess.settingsKind === "fdm" ? "" : "build-direction-only"}`}>
               {selectedProcess.settingsKind === "fdm" ? (
                 <>
-                  <label className="field">
-                    <HelpLabel helpId="infillDensity">Infill density</HelpLabel>
-                    <span className="input-with-unit">
-                      <input
-                        type="number"
-                        min="1"
-                        max="100"
-                        value={manufacturingParameters.infillDensity ?? 100}
-                        onChange={(event) => updateManufacturingParameters({ infillDensity: Number(event.currentTarget.value) })}
-                      />
-                      <span>%</span>
-                    </span>
-                  </label>
-                  <label className="field">
-                    <HelpLabel helpId="wallCount">Wall count</HelpLabel>
-                    <span className="input-with-unit">
-                      <input
-                        type="number"
-                        min="1"
-                        max="12"
-                        value={manufacturingParameters.wallCount ?? 1}
-                        onChange={(event) => updateManufacturingParameters({ wallCount: Number(event.currentTarget.value) })}
-                      />
-                      <span>walls</span>
-                    </span>
-                  </label>
+                  <SettingNumberField label="Infill density" helpId="infillDensity" unit="%" live value={manufacturingParameters.infillDensity ?? 100} limits={INFILL_LIMITS} step={1} onCommit={(infillDensity) => updateManufacturingParameters({ infillDensity })} />
+                  <SettingNumberField label="Wall count" helpId="wallCount" unit="walls" integer live value={manufacturingParameters.wallCount ?? 1} limits={WALL_LIMITS} step={1} onCommit={(wallCount) => updateManufacturingParameters({ wallCount })} />
                 </>
               ) : null}
               <label className="field">

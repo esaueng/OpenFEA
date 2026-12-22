@@ -17,6 +17,10 @@
   margin: 0;
 }
 
+.combination-factor > .field-error {
+  grid-column: 1 / -1;
+}
+
 /* The longer pressure label needs more than half of the row. */
 .field > .segmented.direction-choice.pressure-direction {
   grid-template-columns: minmax(0, 1fr) auto;

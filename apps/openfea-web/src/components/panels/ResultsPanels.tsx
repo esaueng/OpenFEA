@@ -5,7 +5,7 @@ import { AlertTriangle, ChevronLeft, ChevronRight, FileDown, Pause, Play, X } fr
 
 import { estimateAllowableLoadForSafetyFactor, isBucklingResultSummary, isModalResultSummary, isThermalResultSummary } from "@openfea/schema";
 import type { ResultField, StructuralResultSummary, Study } from "@openfea/schema";
-import { RESULT_FIELDS } from "@openfea/study-core";
+import { RESULT_FIELDS, type NumberLimits } from "@openfea/study-core";
 
 import { type ResultMode } from "../../workspaceViewTypes";
 import { availableStressComponents } from "../../resultSelection";
@@ -20,11 +20,13 @@ import {
   frameIndexForRoundedPlaybackOrdinal,
   playbackOrdinalForSolverFramePosition
 } from "../../resultPlaybackTimeline";
+import { typedNumber } from "../../state/typedNumber";
 import { YIELD_SAFETY_FACTOR_BASIS, safetyFactorLimitPhrase, type ResolvedSafetyFactorBasis } from "../../safetyFactorBasis";
 
 import type { RightPanelProps } from "./RightPanelProps";
 import { stressComponentLabel } from "./RightPanelProps";
 import { Callout, Collapsible, Headline, Info, Panel, SectionTitle, formatLoadCapacity, formatProbeReading, interpolatedFrameTimeSeconds, peakDisplacementFrame } from "./PanelChrome";
+import { NumberInput } from "./NumberInput";
 import { ResultQualityCard } from "./ResultQualityCard";
 import { SafetyFactorBasisControl } from "./SafetyFactorBasisControl";
 import { FrequencyResponseChart } from "./results/FrequencyResponseChart";
@@ -35,6 +37,9 @@ import { ResultExportMenu, resultExportMenuItems } from "./results/ResultExportM
 import { AssessmentCard, PartialConvergenceWarnings, REPORT_CAPTURE_BUSY_TITLE, ResultActionsSlot, ResultAnswer, ResultTierBadge, rangeProgressPercent, resultSourceLabelForPanel } from "./results/ResultPanelParts";
 import { RunHistory } from "./results/RunHistory";
 import { ThermalResultsPanelContent } from "./results/ThermalResultsPanel";
+import { SettingNumberField } from "./solver/SettingNumberField";
+
+const ABOVE_ZERO: NumberLimits = { lower: { value: 0, exclusive: true } };
 
 export function ResultsPanel(props: RightPanelProps) {
   if (!props.resultSummary) {
@@ -159,8 +164,11 @@ export function ResultsPanelContent({
     setDraftScaleMax(String(resultColorScaleControl?.displayMax ?? 1));
   }, [resultColorScaleControl?.displayMax, resultColorScaleControl?.displayMin, resultColorScaleControl?.units]);
 
-  const parsedScaleMin = draftScaleMin.trim() ? Number(draftScaleMin) : Number.NaN;
-  const parsedScaleMax = draftScaleMax.trim() ? Number(draftScaleMax) : Number.NaN;
+  const typedScaleMin = typedNumber(draftScaleMin, resultColorScaleControl?.units, project.unitSystem);
+  const typedScaleMax = typedNumber(draftScaleMax, resultColorScaleControl?.units, project.unitSystem);
+  const parsedScaleMin = typedScaleMin.ok ? typedScaleMin.value : Number.NaN;
+  const parsedScaleMax = typedScaleMax.ok ? typedScaleMax.value : Number.NaN;
+  const unreadBound = [typedScaleMin, typedScaleMax].flatMap((typed) => (typed.ok || typed.empty ? [] : [typed.error]))[0];
   const manualScaleValid = validManualResultRange(parsedScaleMin, parsedScaleMax);
 
   function updateColorScaleSetting(patch: Partial<ResultColorScaleSetting>) {
@@ -361,13 +369,13 @@ export function ResultsPanelContent({
             <div className="result-scale-range-inputs">
               <label className="field">
                 <span>Minimum</span>
-                <span className="input-with-unit"><input aria-label="Color scale minimum" type="number" value={draftScaleMin} onChange={(event) => setDraftScaleMin(event.currentTarget.value)} onBlur={commitManualScale} /><span>{resultColorScaleControl.units}</span></span>
+                <NumberInput aria-label="Color scale minimum" text={draftScaleMin} onText={setDraftScaleMin} unit={resultColorScaleControl.units} unitSystem={project.unitSystem} step={1} onBlur={commitManualScale} />
               </label>
               <label className="field">
                 <span>Maximum</span>
-                <span className="input-with-unit"><input aria-label="Color scale maximum" type="number" value={draftScaleMax} onChange={(event) => setDraftScaleMax(event.currentTarget.value)} onBlur={commitManualScale} /><span>{resultColorScaleControl.units}</span></span>
+                <NumberInput aria-label="Color scale maximum" text={draftScaleMax} onText={setDraftScaleMax} unit={resultColorScaleControl.units} unitSystem={project.unitSystem} step={1} onBlur={commitManualScale} />
               </label>
-              {!manualScaleValid && <p className="panel-warning" role="alert">Minimum and maximum must be finite, distinct values with minimum below maximum.</p>}
+              {!manualScaleValid && <p className="panel-warning" role="alert">{unreadBound ?? "Minimum and maximum must be finite, distinct values with minimum below maximum."}</p>}
             </div>
           )}
           <div className="segmented" role="group" aria-label="Color scale bands">
@@ -390,22 +398,7 @@ export function ResultsPanelContent({
               {/* The linearity caveat used to appear only in the PDF (2026-09 review F9). */}
               <p className="muted">{`Linear scaling of this result against ${safetyFactorLimitPhrase(safetyFactorBasis.strength)}. Verify with a run at the target load.`}</p>
               <div className="load-capacity-tool">
-                <label className="field">
-                  <span>Target factor of safety</span>
-                  <span className="input-with-unit">
-                    <input
-                      type="number"
-                      min="0.1"
-                      step="0.1"
-                      value={targetSafetyFactor}
-                      onChange={(event) => {
-                        const next = Number(event.currentTarget.value);
-                        setTargetSafetyFactor(Number.isFinite(next) && next > 0 ? next : 1.5);
-                      }}
-                    />
-                    <span>FoS</span>
-                  </span>
-                </label>
+                <SettingNumberField label="Target factor of safety" unit="FoS" live viewOnly value={targetSafetyFactor} limits={ABOVE_ZERO} step={0.1} onCommit={(next = 1.5) => setTargetSafetyFactor(next)} />
                 {!reactionIsAppliedLoad(resultSummary) ? (
                   <div className="capacity-readout">
                     <span>Load multiplier</span>

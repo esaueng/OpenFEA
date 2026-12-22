@@ -34,6 +34,7 @@ import { RemotePointField, remotePointProblem } from "./RemotePointField";
 import { EffectLine, EntryPlacement, useEntryMove, useOpenEntry } from "./BoundaryFields";
 import { DirectionField, typedDirectionProblem, type FaceSides } from "./DirectionField";
 import { useNewEntryEdit, useOpenEdit } from "./useOpenEdit";
+import { SettingNumberField } from "./solver/SettingNumberField";
 import { noopDraftPayloadPreviewChange } from "./RightPanelProps";
 import { Panel, sameLoadDirection, structuralLoadCasesForPanel } from "./PanelChrome";
 import { Callout, Collapsible, HelpLabel, Info, PlacementReadout, SectionTitle, SupportIcon, defaultValueForLoadType, directionPhrase, formatEquivalentForce, loadTypeLabel, selectionForFace } from "./PanelChrome";
@@ -1057,19 +1058,17 @@ function LoadCasesEditor({ studyType, loadCases, loadCombinations, onChange }: {
                 <span>Enabled</span>
               </label>
               {combination.factors.map((factor) => (
-                <label className="combination-factor" key={factor.caseId}>
-                  <span>{loadCases.find((loadCase) => loadCase.id === factor.caseId)?.name ?? factor.caseId}</span>
-                  <input
-                    type="number"
-                    step="0.1"
-                    value={factor.factor}
-                    onChange={(event) => updateCombination(combination.id, {
-                      factors: combination.factors.map((candidate) => candidate.caseId === factor.caseId
-                        ? { ...candidate, factor: Number.isFinite(Number(event.currentTarget.value)) ? Number(event.currentTarget.value) : 0 }
-                        : candidate)
-                    })}
-                  />
-                </label>
+                <SettingNumberField
+                  key={factor.caseId}
+                  className="combination-factor"
+                  label={loadCases.find((loadCase) => loadCase.id === factor.caseId)?.name ?? factor.caseId}
+                  value={factor.factor}
+                  limits={{}}
+                  step={0.1}
+                  onCommit={(next = 0) => updateCombination(combination.id, {
+                    factors: combination.factors.map((candidate) => candidate.caseId === factor.caseId ? { ...candidate, factor: next } : candidate)
+                  })}
+                />
               ))}
               <button type="button" className="text-button danger-text load-combination-delete" onClick={() => onChange(loadCases, loadCombinations.filter((candidate) => candidate.id !== combination.id))}>Delete combination</button>
             </div>

@@ -61,8 +61,8 @@ by name.
 Single-key shortcuts can be turned off under **Keyboard shortcuts** in the
 Project menu.
 
-**Typed units.** Every quantity field takes a number in the unit beside it, or a
-number with another unit, such as `5 kN`, `2 in`, `150 psi`, `70 GPa` or
+**Typed units.** Every number field takes a number in the unit beside it, or a
+number with another unit, such as `5 kN`, `2 in`, `150 psi`, `70 GPa`, `5 ms` or
 `40 °F`. The unit box shows the converted value while you type. A unit of
 another kind, an unknown unit, or a number that can be read in two ways (`1,500`
 may be 1500 or 1.5) is refused with a message, and nothing is saved. Case
