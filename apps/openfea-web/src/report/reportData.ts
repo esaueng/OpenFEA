@@ -11,7 +11,7 @@ import {
 import type { BucklingResultSummary, DisplayModel, FrequencyResponseSummary, ModalMassParticipation, ModalResultSummary, NonlinearSummary, Project, ResultField, ResultSummary, RunTimingEstimate, RunVariantRef, StructuralResultSummary, Study, ThermalResultSummary } from "@openfea/schema";
 import { STUDY_TYPES, inferGlobalCriticalPrintAxis, loadProfileLabel } from "@openfea/study-core";
 import { responseAtModes, responseCurve } from "../frequencyResponseCurve";
-import { convergenceRecordForCase, solvedLoadCaseId } from "../meshConvergence";
+import { CHECK_FROM_FILE_NOTE, convergenceRecordForCase, solvedLoadCaseId } from "../meshConvergence";
 import { EXTRAPOLATION_NOTE, analyzeConvergence, convergenceHeadline, describeConvergence, formatPercent } from "../meshConvergenceAnalysis";
 import { meshQualityElementLabel, meshQualityReportRows } from "../meshQualityDisplay";
 import { MODAL_DIRECTIONS, PROJECTED_PARTICIPATION_NOTE, cumulativeParticipation, formatMassPercent, formatModalMass, formatModalMassTriple } from "../modalMassParticipation";
@@ -298,7 +298,7 @@ function bucklingReportData(input: BuildReportDataInput, summary: BucklingResult
       })
     ],
     results: [
-      { label: "Load factor", value: "Multiplies every load in the study together" },
+      { label: "Load factor", value: `Multiplies ${scaledLoads(input.study)} at the same time` },
       { label: "Max stress under the applied load", value: formatResultMetric(reference.maxStress, reference.maxStressUnits) },
       { label: "Max displacement under the applied load", value: formatResultMetric(reference.maxDisplacement, reference.maxDisplacementUnits) },
       ...(stressAtBuckling ? [{ label: "Max stress at the lowest buckling load", value: formatResultMetric(stressAtBuckling, reference.maxStressUnits) }] : []),
@@ -793,7 +793,7 @@ function massParticipationTable(summary: ModalResultSummary, participation: Moda
   };
 }
 
-/** The newest convergence ladder for the solved case, with what it shows. Null when none has run, and for a combination or envelope, which no ladder covers. */
+/** The convergence ladder that covers the solved case, or else its newest one, with what it shows. Null when none has run, and for a combination or envelope, which no ladder covers. */
 function meshConvergenceTable({ project, study, displayModel, variant, unitSystem }: BuildReportDataInput): ReportTable | null {
   if (study.type !== "static_stress") return null;
   const caseId = solvedLoadCaseId(study, variant);
@@ -820,7 +820,7 @@ function meshConvergenceTable({ project, study, displayModel, variant, unitSyste
     ]),
     footnote: [
       `${convergenceHeadline(record)}.`,
-      current ? "" : "This check was made for another setup or by an earlier version, so it does not cover this result.",
+      !current ? "This check was made for another setup or by an earlier version, so it does not cover this result." : record.importedFromFile ? CHECK_FROM_FILE_NOTE : "",
       describeConvergence(displacement, unitSystem),
       describeConvergence(stress, unitSystem, finest?.peakStressSite),
       displacement.extrapolated !== undefined || stress.extrapolated !== undefined ? EXTRAPOLATION_NOTE : ""

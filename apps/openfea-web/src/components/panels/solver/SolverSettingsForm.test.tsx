@@ -63,8 +63,13 @@ describe("settings per analysis type", () => {
 
   test("buckling says what the load factor means and what it assumes", () => {
     const { text } = form(studyOf("linear_buckling"));
-    expect(text()).toContain("how many times larger all loads together would have to be");
+    expect(text()).toContain("how many times larger every load would have to be, all at the same time,");
     expect(text()).toContain("perfectly shaped and stays elastic");
+  });
+
+  test("a load factor counts a temperature from the stress-free one", () => {
+    const heat = { ...staticStudy.loads[0]!, id: "heat", type: "temperature", parameters: { value: 80, referenceTemperature: 20, units: "°C" } } as Study["loads"][number];
+    expect(form(studyOf("linear_buckling", {}, { loads: [heat] })).text()).toContain("larger every load (for a temperature, its difference from the stress-free temperature) would have to be");
   });
 
   test("the load profile says what the load does", () => {

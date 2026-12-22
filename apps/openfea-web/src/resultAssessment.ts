@@ -13,7 +13,7 @@ export const BUCKLING_FACTOR_TARGET = 3;
 
 export const BUCKLING_LIMIT_NOTE = "Linear buckling assumes a perfectly shaped, elastic part, so real parts buckle at a lower load.";
 
-/** "4.2 x applied load": the factor multiplies every load in the study together. */
+/** "4.2 x applied load": the factor multiplies everything `scaledLoads` names. */
 export function formatLoadFactor(loadFactor: number): string {
   return `${formatResultNumber(loadFactor)}× applied load`;
 }
@@ -78,7 +78,12 @@ export function reactionIsAppliedLoad({ reactionForce, loadSummary, transient, f
   return applied !== undefined && !transient && !frequencyResponse && Math.abs(reactionForce - applied) <= applied * SAME_DIRECTION_TOLERANCE;
 }
 
-/** What a load multiplier multiplies: stress is in proportion to all of it together. */
+/**
+ * What a load multiplier multiplies: stress is in proportion to all of it
+ * together. Of a temperature that is the difference from the stress-free
+ * temperature, not the number typed.
+ */
 export function scaledLoads(study: Study): string {
-  return drivenByImposedMotion(study) ? "every load and imposed displacement" : "every load";
+  const loads = drivenByImposedMotion(study) ? "every load and imposed displacement" : "every load";
+  return study.loads.some((load) => load.type === "temperature") ? `${loads} (for a temperature, its difference from the stress-free temperature)` : loads;
 }

@@ -1940,6 +1940,7 @@ describe("RightPanel payload mass controls", () => {
     expect(html).toContain("4,941 nodes · 2,880 Tet10 elements");
     expect(html).toContain("0.5133 mm · 48.40 MPa");
     expect(html).not.toContain("Run it again");
+    expect(renderPanel("mesh", { project: { ...project, convergenceRecords: [{ ...record, importedFromFile: true }] }, study: convergenceStudy, onRunMeshConvergence: vi.fn() })).toContain("This convergence check came with a project file. Run it again to confirm it.");
 
     const edited = { ...convergenceStudy, loads: convergenceStudy.loads.map((load) => ({ ...load, parameters: { ...load.parameters, value: 20 } })) } as Study;
     expect(renderPanel("mesh", { project: { ...project, convergenceRecords: [record] }, study: edited, onRunMeshConvergence: vi.fn() })).toContain("Run it again for the study as it is now.");
@@ -2755,6 +2756,10 @@ describe("results of the newer analyses", () => {
     expect(html).toContain("real parts buckle at a lower load");
     expect(html).not.toContain("Safety factor");
     expect(html).not.toMatch(/\bHz\b/);
+    expect(html).toContain("A load factor multiplies every load at the same time.");
+    const heat = { id: "heat", type: "temperature", selectionRef: "selection-top", parameters: { value: 80, referenceTemperature: 20, units: "°C" }, status: "complete" };
+    const heated = renderPanel("results", { study: StudySchema.parse({ ...study, type: "linear_buckling", solverSettings: {}, loads: [heat] }), resultSummary: bucklingSummary, resultFields: [] });
+    expect(heated).toContain("A load factor multiplies every load (for a temperature, its difference from the stress-free temperature) at the same time.");
   });
 
   test("a frequency response shows its curve with a keyboard-readable value", () => {

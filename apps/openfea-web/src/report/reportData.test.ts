@@ -5,6 +5,7 @@ import { buildReportData, suggestedReportFilename } from "./reportData";
 import { coverContextLine } from "./reportModelSections";
 import type { CapturedFigureView, ResultViewCaptures } from "./captureResultViews";
 import { createLocalSampleProject } from "../localProjectFactory";
+import { convergenceSetupFingerprint } from "../meshConvergence";
 import { bucklingSummary, harmonicSummary, nonlinearSummary } from "../newAnalysisFixtures";
 import { resolveResultColorScale } from "../resultColorScale";
 import { formatDeformationFactor, resolvedDeformation } from "../resultDeformation";
@@ -508,6 +509,15 @@ describe("buildReportData", () => {
     expect(report({ study: moved, resultSummary: { ...productionSummary, loadSummary: undefined } }).loadCapacity[0]!.value).toBe("1.8x every load and imposed displacement");
   });
 
+  test("a temperature grows by its difference from the stress-free one, also in a buckling load factor", () => {
+    const study = bracketDemoProject.studies[0]!;
+    const heated = { ...study, loads: [...study.loads, { ...study.loads[0]!, id: "heat", type: "temperature", parameters: { value: 80, referenceTemperature: 20, units: "°C" } }] } as Study;
+    const scaled = "every load (for a temperature, its difference from the stress-free temperature)";
+    expect(report({ study: heated, resultSummary: { ...productionSummary, loadSummary: undefined } }).loadCapacity[0]!.value).toBe(`1.8x ${scaled}`);
+    const buckling = report({ study: { ...heated, type: "linear_buckling", solverSettings: { modeCount: 2 } } as Study, resultSummary: bucklingSummary, resultFields: [], captures: {} });
+    expect(buckling.results[0]).toEqual({ label: "Load factor", value: `Multiplies ${scaled} at the same time` });
+  });
+
   test("defaults the reverse-check target to 1.5 and omits it when the reaction force is invalid", () => {
     const data = report();
     expect(data.loadCapacity).toContainEqual({ label: "Target factor of safety", value: "1.5" });
@@ -682,6 +692,15 @@ describe("buildReportData", () => {
     expect(table.footnote).toContain("Richardson extrapolation");
     // The fixture carries no setup fingerprint, so it cannot be claimed for this setup.
     expect(table.footnote).toContain("does not cover this result");
+
+    if (study.type !== "static_stress") throw new Error("Expected a static study.");
+    const setupFingerprint = convergenceSetupFingerprint({ project: bracketDemoProject, study, caseId: "case-default", displayModel: bracketDisplayModel });
+    const note = "This convergence check came with a project file. Run it again to confirm it.";
+    const covering = report({ project: withRecord({ ...record, setupFingerprint }) }).meshConvergence!;
+    expect(covering.footnote).not.toMatch(/does not cover this result|project file/);
+    const fromFile = report({ project: withRecord({ ...record, setupFingerprint, importedFromFile: true }) });
+    expect(fromFile.meshConvergence!.footnote).toContain(note);
+    expect(fromFile.resultQuality.rows.find(([label]) => label === "Mesh convergence")![3]).toContain(note);
 
     const capped = report({ project: withRecord({ ...record, rungs: [rungs[0]!, { requestedPreset: "medium", status: "skipped", skipReason: "150k DOF ceiling" }, rungs[2]!] }) }).meshConvergence!;
     expect(capped.rows[1]).toEqual(["Medium", "--", "--", "--", "--", "Skipped: 150k DOF ceiling"]);

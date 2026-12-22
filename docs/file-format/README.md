@@ -97,6 +97,8 @@ The schema 0.4 contact implementation is a linearized initially closed normal pe
 
 A result's `provenance` names what computed it: `kind`, `solver`, version fields, `meshSource`, `resultSource` and `units`. Opening a project file sets the optional `provenance.importedFromFile: true` on every summary and field, whatever the file says, and keeps the rest as the file's own statement. Such a finite element result is shown as "From project file" instead of "Computed FEA", and a new run replaces it. Estimates, previews, benchmarks and results of retired backends keep their own labels. A result without provenance gets `solver: "imported-project"`; earlier versions replaced the provenance of every opened result with that record.
 
+The project's `convergenceRecords` and `runHistory` entries get the same optional `importedFromFile: true` when a project file is opened. A convergence check with it never counts as passed until it is run again, and the run history labels such a run "from file". Records of projects opened by earlier versions do not carry the marker.
+
 The outer `openfea-local-project` container remains version 2 because the new study and result shapes are backward-readable additions. Legacy structural summary/field bundles continue parsing as one Default run variant.
 
 ## Self-contained result viewer

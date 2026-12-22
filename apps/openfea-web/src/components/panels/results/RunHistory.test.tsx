@@ -25,6 +25,16 @@ describe("the run history table", () => {
     expect(html).toContain("Only the latest run can be shown on the model.");
   });
 
+  test("marks the figures that came with a project file, also on the latest run", () => {
+    const own = withRun(project, "run-1", 100);
+    expect(render(own)).not.toContain("from file");
+    const opened = { ...own, runHistory: own.runHistory!.map((record) => ({ ...record, importedFromFile: true })) };
+    expect(render(opened)).toMatch(/Latest <small>[^<]+ · from file/);
+    const html = render(withRun(opened, "run-2", 82));
+    expect(html.match(/from file/g)).toHaveLength(1);
+    expect(html.indexOf("Latest")).toBeLessThan(html.indexOf("from file"));
+  });
+
   test("lists the most recent runs and offers the rest", () => {
     const many = Array.from({ length: 7 }, (_, index) => index).reduce((target, index) => withRun(target, `run-${index}`, 50 + index), project);
     const html = render(many);

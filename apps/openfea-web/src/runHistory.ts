@@ -107,6 +107,8 @@ export interface RunHistoryRow {
   nodes?: number;
   caseName?: string;
   loadFraction?: number;
+  /** The figures came with a project file. */
+  fromFile?: boolean;
   /** One cell for each column; null where the run has no such figure. */
   cells: Array<{ value: string; change: string | null } | null>;
   /** What the setup did differently from the run it is compared with; null when there is none. */
@@ -145,6 +147,7 @@ export function runHistoryRow(record: RunHistoryRecord, reference: RunHistoryRec
     ...(record.mesh ? { nodes: record.mesh.nodes } : {}),
     ...(record.caseName ? { caseName: record.caseName } : {}),
     ...(record.loadFraction !== undefined ? { loadFraction: record.loadFraction } : {}),
+    ...(record.importedFromFile ? { fromFile: true } : {}),
     cells: columns.map(({ id }) => {
       const figure = record.figures.find((candidate) => candidate.id === id);
       const earlier = comparable?.figures.find((candidate) => candidate.id === id);

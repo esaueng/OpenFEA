@@ -24,7 +24,10 @@ The start page offers three ways in:
 - **New study** asks for the analysis type and then for your part.
 - **Open a project file** loads a saved `.openfea.json` file with its geometry
   and results. The results are labeled **From project file**, because a file can
-  be changed outside OpenFEA. Run the study again to confirm them.
+  be changed outside OpenFEA. Run the study again to confirm them. The same goes
+  for the mesh-convergence checks in the file: until you run a check again, it
+  stays an open item. The runs it brings are marked **from file** in the run
+  history.
 
 Every project you open or create is a project of its own. Earlier ones stay
 under **Recent**, where you can rename or delete them.
@@ -285,7 +288,7 @@ Each analysis opens on its answer.
 | Analysis | Shows |
 | - | - |
 | Static | Stress (von Mises, principal and tensor components), displacement, safety factor. Contact pressure and plastic strain where they apply |
-| Buckling | The load factor of each mode. The lowest decides: at 3 the part buckles under three times your loads, below 1 before they are reached. Real parts are never perfectly straight and buckle earlier |
+| Buckling | The load factor of each mode. The lowest decides: at 3 the part buckles under three times your loads, below 1 before they are reached. Of a temperature it multiplies the difference from the stress-free temperature. Real parts are never perfectly straight and buckle earlier |
 | Modal | Frequencies, mode shapes and how much of the mass each mode moves. The size of a mode shape has no physical meaning |
 | Frequency response | Amplitude against frequency, with the peaks marked, and the stress and displacement at the frequency you choose |
 | Dynamic | Frames over time, opened at the highest stress, with velocity and acceleration |
@@ -346,7 +349,10 @@ report and export names the basis.
 - **Load for a target safety factor** says how far the loads can grow until the
   safety factor falls to the value you type. It is a force when all forces push
   the same way. Where they push against each other, or a temperature or an
-  imposed displacement also stresses the part, it is a factor for every load.
+  imposed displacement also stresses the part, it is a factor for every load and
+  imposed displacement. Of a temperature, multiply the difference from the
+  stress-free temperature, not the temperature itself: with 20 °C stress-free,
+  30 °C and a factor of 3 become 50 °C.
 
 ### Run history
 
@@ -360,7 +366,7 @@ history is saved in the project file, and undo does not remove it.
 ## Reports and exports
 
 - **Download report** builds a PDF with the setup, mesh, solver record, figures,
-  result-quality checks and the latest convergence check.
+  result-quality checks and the mesh-convergence check of the load case.
 - **Offline HTML** is one file with the solved surface and its values that a
   colleague can open without OpenFEA.
 - **CSV and VTU** hold the raw values of the state you are looking at (one case,

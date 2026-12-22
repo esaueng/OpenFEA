@@ -311,12 +311,12 @@ export const SETTING_HELP: Record<SettingHelpId, SettingHelp> = {
   },
   runHistory: {
     title: "Run history",
-    body: "Each finished run leaves its main figures, its mesh size and its setup in the project, for the last 20 runs of a study. Every run is compared with the one before it: how much each figure changed, and which settings differ. The colored fields are kept for the latest run only, so an earlier one cannot be shown on the model. The mesh changes results too: when both the setup and the mesh changed, part of the difference can come from the mesh.",
+    body: "Each finished run leaves its main figures, its mesh size and its setup in the project, for the last 20 runs of a study. Every run is compared with the one before it: how much each figure changed, and which settings differ. The colored fields are kept for the latest run only, so an earlier one cannot be shown on the model. Runs marked “from file” came with a project file, which can be changed outside OpenFEA. The mesh changes results too: when both the setup and the mesh changed, part of the difference can come from the mesh.",
     visual: "results"
   },
   targetSafetyFactor: {
     title: "Target safety factor",
-    body: "Reverse-checks the current result to estimate how far the loads can grow for the safety factor you want. Higher targets allow less load. It gives a force when all forces push the same way, and otherwise the factor every load can be multiplied by.",
+    body: "Reverse-checks the current result to estimate how far the loads can grow for the safety factor you want. Higher targets allow less load. It gives a force when all forces push the same way, and otherwise the factor that every load and imposed displacement can be multiplied by. For a temperature, multiply its difference from the stress-free temperature, not the temperature itself.",
     visual: "results"
   },
   safetyFactorBasis: {

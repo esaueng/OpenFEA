@@ -254,6 +254,16 @@ describe("result quality", () => {
     expect(imported.lines[0]).toMatchObject({ id: "source", label: "Result source", value: "From project file", status: "check", detail: expect.stringContaining("Run the study again") });
   });
 
+  test("a convergence check from a project file is still to be run again, whatever the result came from", () => {
+    const own = line(assess(structural(), [settled]), "convergence");
+    const fromFile = assess(structural(), [{ ...settled, importedFromFile: true }]);
+    expect(fromFile).toMatchObject({ status: "check", headline: "1 item to check" });
+    expect(line(fromFile, "convergence")).toEqual({ ...own, status: "check", detail: `${own.detail} This convergence check came with a project file. Run it again to confirm it.`, remedy: "convergence_check" });
+    // What the file warns of is not played down, and a check made here is not held to the file's.
+    expect(line(assess(structural(), [{ ...singular, importedFromFile: true }]), "convergence")).toMatchObject({ status: "concern", detail: expect.stringContaining("came with a project file"), remedy: "convergence_check" });
+    expect(assess(structural(), [{ ...settled, importedFromFile: true }, settled]).headline).toBe("All checks passed");
+  });
+
   test("a result saved without a solve record says so instead of passing", () => {
     const old = assess(structural({}, undefined), [settled]);
     // `structural` defaults the record, so drop it explicitly.

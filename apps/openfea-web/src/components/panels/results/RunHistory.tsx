@@ -57,7 +57,7 @@ function comparedRow(project: Project, study: Study, compared: Study, table: Run
 function RunRows({ row, name, unchanged = "Same setup as the run before" }: { row: RunHistoryRow; name?: string; unchanged?: string }) {
   const time = formatRunTime(row.finishedAt);
   const notes = runNotes(row, unchanged);
-  const about = [...(name ? [time] : []), ...(row.nodes !== undefined ? [`${row.nodes.toLocaleString()} nodes`] : [])];
+  const about = [...(name ? [time] : []), ...(row.fromFile ? ["from file"] : []), ...(row.nodes !== undefined ? [`${row.nodes.toLocaleString()} nodes`] : [])];
   return (
     <tbody>
       <tr>

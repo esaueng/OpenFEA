@@ -1,6 +1,8 @@
 import { describe, expect, test } from "vitest";
 import { ProjectSchema, RUN_HISTORY_LIMIT } from "@openfea/schema";
 import type { Project, ResultSummary, RunHistoryRecord, RunVariantResult, Study } from "@openfea/schema";
+import { openLocalProjectPayload } from "./localProjectFactory";
+import { buildLocalProjectFile } from "./projectFile";
 import { comparableStudies, createRunRecord, runFigures, runHistoryRow, runHistoryTable, runRecordsOf, withRunRecord } from "./runHistory";
 import { computedResults, sampleProject } from "./state/testSupport";
 
@@ -99,6 +101,13 @@ describe("the table", () => {
     const heated = withRecords(heat("run-1", 80), heat("run-2", 92.5));
     expect(runHistoryTable(heated, study.id).rows[0]!.cells).toEqual([{ value: "92.5", change: "+12.5°" }]);
     expect(runHistoryTable({ ...heated, unitSystem: "US" }, study.id).rows[0]!.cells).toEqual([{ value: "198.5", change: "+22.5°" }]);
+  });
+
+  test("says which runs came with a project file, whatever the file says about them", () => {
+    const saved = withRecords(recordOf("run-1", 100), recordOf("run-2", 82, { patch: { importedFromFile: false } }));
+    const opened = openLocalProjectPayload(JSON.parse(JSON.stringify(buildLocalProjectFile(saved, displayModel)))).project;
+    const { rows } = runHistoryTable(withRunRecord(opened, recordOf("run-3", 82)), study.id);
+    expect(rows.map((row) => [row.runId, row.fromFile])).toEqual([["run-3", undefined], ["run-2", true], ["run-1", true]]);
   });
 
   test("does not compare figures taken at different shares of the load", () => {

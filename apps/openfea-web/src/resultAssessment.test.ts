@@ -1,7 +1,10 @@
 import { describe, expect, test } from "vitest";
-import { assessResultFailure } from "@openfea/schema";
+import { trySolveOpenFeaCoreStudy } from "@openfea/core-adapter/solve";
+import { assessResultFailure, estimateAllowableLoadForSafetyFactor } from "@openfea/schema";
+import type { BucklingResultSummary, Load, StructuralResultSummary, Study } from "@openfea/schema";
+import { createLocalSampleProject } from "./localProjectFactory";
 import { bucklingSummary, harmonicSummary, nonlinearDetails, nonlinearSummary } from "./newAnalysisFixtures";
-import { assessBuckling, assessStructuralResult, reactionIsAppliedLoad } from "./resultAssessment";
+import { assessBuckling, assessStructuralResult, reactionIsAppliedLoad, scaledLoads } from "./resultAssessment";
 import { YIELD_SAFETY_FACTOR_BASIS } from "./safetyFactorBasis";
 
 const { strength } = YIELD_SAFETY_FACTOR_BASIS;
@@ -55,4 +58,58 @@ test("the reaction is the applied load only where the applied forces add up to i
   // Resonance amplifies the reaction, and a result of an earlier version records no applied load.
   expect(reactionIsAppliedLoad({ ...harmonicSummary, loadSummary: { appliedLoadMagnitude: harmonicSummary.reactionForce } })).toBe(false);
   expect(reactionIsAppliedLoad({ reactionForce: 500 })).toBe(false);
+});
+
+describe("a load multiplier for a part that is heated too", () => {
+  const STRESS_FREE = 20;
+  const heat = (value: number) => ({ id: "heat", type: "temperature", selectionRef: "selection-body-bracket", parameters: { value, referenceTemperature: STRESS_FREE, units: "°C" }, status: "complete" }) as Load;
+  const scaled = (study: Study, factor: number, temperature: (value: number) => number) => ({
+    ...study,
+    loads: study.loads.map((load) => {
+      const value = Number(load.parameters.value);
+      return { ...load, parameters: { ...load.parameters, value: load.type === "temperature" ? temperature(value) : value * factor } };
+    })
+  }) as Study;
+  const byRise = (factor: number) => (value: number) => STRESS_FREE + factor * (value - STRESS_FREE);
+  const byReading = (factor: number) => (value: number) => factor * value;
+
+  test("reaches the target safety factor when the rise above the stress-free temperature is scaled, not the temperature", async () => {
+    const { project, displayModel } = await createLocalSampleProject("cantilever", "static_stress");
+    const [sample] = project.studies;
+    const study = { ...sample!, loads: [...sample!.loads.map((load) => ({ ...load, parameters: { ...load.parameters, value: 50 } })), heat(30)], loadCases: undefined } as Study;
+    const solve = (solved: Study) => {
+      const outcome = trySolveOpenFeaCoreStudy({ study: solved, runId: "run", displayModel });
+      if (!outcome.ok) throw new Error(outcome.reason);
+      return outcome.result.summary as StructuralResultSummary;
+    };
+    const { loadScale } = estimateAllowableLoadForSafetyFactor(solve(study), 1.5);
+    expect(loadScale).toBeGreaterThan(2);
+    expect(solve(scaled(study, loadScale, byRise(loadScale))).safetyFactor).toBeCloseTo(1.5, 2);
+    expect(solve(scaled(study, loadScale, byReading(loadScale))).safetyFactor).toBeLessThan(1);
+    expect(scaledLoads(study)).toBe("every load (for a temperature, its difference from the stress-free temperature)");
+  });
+
+  test("brings a buckling load factor to 1 in the same way", async () => {
+    const { project, displayModel } = await createLocalSampleProject("column", "linear_buckling");
+    const [sample] = project.studies;
+    const [support] = sample!.constraints;
+    const [push] = sample!.loads;
+    // Held at both ends, the column can only buckle by its own expansion.
+    const study = { ...sample!, constraints: [support!, { ...support!, id: "top", selectionRef: push!.selectionRef }], loads: [heat(80)] } as Study;
+    const lowest = (solved: Study) => {
+      const outcome = trySolveOpenFeaCoreStudy({ study: solved, runId: "run", displayModel });
+      if (!outcome.ok) throw new Error(outcome.reason);
+      return (outcome.result.summary as BucklingResultSummary).modes[0]!.loadFactor;
+    };
+    const loadFactor = lowest(study);
+    expect(lowest(scaled(study, loadFactor, byRise(loadFactor)))).toBeCloseTo(1, 3);
+    expect(lowest(scaled(study, loadFactor, byReading(loadFactor)))).toBeLessThan(0.95);
+  });
+
+  test("names everything the stress is in proportion to", () => {
+    const study = { loads: [], constraints: [{ id: "pd", type: "prescribed_displacement", selectionRef: "s", parameters: { value: 0.5 } }] } as unknown as Study;
+    expect(scaledLoads({ ...study, constraints: [] })).toBe("every load");
+    expect(scaledLoads(study)).toBe("every load and imposed displacement");
+    expect(scaledLoads({ ...study, loads: [heat(80)] })).toBe("every load and imposed displacement (for a temperature, its difference from the stress-free temperature)");
+  });
 });
