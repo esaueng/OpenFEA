@@ -13,8 +13,6 @@ import {
   unpackResultFieldsForPlayback,
   playbackMemoryBudgetBytes
 } from "./resultPlaybackCache";
-import { resultSamplesForFaces } from "./resultFields";
-import type { DisplayFace } from "@openfea/schema";
 
 function resultField(frameIndex: number, values: number[]): ResultField {
   return {
@@ -401,11 +399,7 @@ describe("result playback cache", () => {
     expect(slot?.sampleLength).toBe(2);
   });
 
-  test("manual frame and packed frame return the same normalized color values for node samples", () => {
-    const displayFaces: DisplayFace[] = [
-      { id: "left", label: "Left", color: "#fff", center: [0, 0, 0], normal: [0, 1, 0], stressValue: 999 },
-      { id: "right", label: "Right", color: "#fff", center: [1, 0, 0], normal: [0, 1, 0], stressValue: 888 }
-    ];
+  test("a packed frame carries the same values, range and samples as the field it came from", () => {
     const fields: ResultField[] = [0, 1].map((frameIndex) => ({
       ...resultField(frameIndex, [0, 100]),
       location: "node" as const,
@@ -416,28 +410,14 @@ describe("result playback cache", () => {
         { point: [1, 0, 0] as [number, number, number], normal: [0, 1, 0] as [number, number, number], value: 100 }
       ]
     }));
-    const manual = resultSamplesForFaces(displayFaces, fields.filter((field) => field.frameIndex === 1), "stress");
     const prepared = preparePlaybackFrames({ fields, frameIndexes: [0, 1], playbackFps: 30, budgetBytes: 100_000 });
     const slot = packedPreparedPlaybackFieldSlot(prepared.packed!, 1, "stress")!;
-    const packedField: ResultField = {
-      ...slot.descriptor,
-      id: "packed-stress",
-      values: Array.from(slot.values.slice(slot.offset, slot.offset + slot.length)),
-      min: slot.min,
-      max: slot.max,
-      samples: Array.from({ length: slot.sampleLength }, (_, index) => {
-        const packedIndex = slot.sampleOffset + index;
-        const pointOffset = packedIndex * 3;
-        return {
-          point: [slot.samplePoints[pointOffset] ?? 0, slot.samplePoints[pointOffset + 1] ?? 0, slot.samplePoints[pointOffset + 2] ?? 0] as [number, number, number],
-          normal: [slot.sampleNormals[pointOffset] ?? 0, slot.sampleNormals[pointOffset + 1] ?? 0, slot.sampleNormals[pointOffset + 2] ?? 0] as [number, number, number],
-          value: slot.sampleValues[packedIndex] ?? 0
-        };
-      })
-    };
+    const read = (packed: Float32Array, offset: number, length: number) => Array.from(packed.subarray(offset, offset + length));
 
-    const packed = resultSamplesForFaces(displayFaces, [packedField], "stress");
-
-    expect(packed.map((sample) => sample.normalized)).toEqual(manual.map((sample) => sample.normalized));
+    expect(read(slot.values, slot.offset, slot.length)).toEqual([0, 100]);
+    expect([slot.min, slot.max]).toEqual([0, 100]);
+    expect(read(slot.sampleValues, slot.sampleOffset, slot.sampleLength)).toEqual([0, 100]);
+    expect(read(slot.samplePoints, slot.sampleOffset * 3, 6)).toEqual([0, 0, 0, 1, 0, 0]);
+    expect(read(slot.sampleNormals, slot.sampleOffset * 3, 6)).toEqual([0, 1, 0, 0, 1, 0]);
   });
 });
