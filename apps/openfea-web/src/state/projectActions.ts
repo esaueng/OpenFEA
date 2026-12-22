@@ -143,15 +143,27 @@ export function createProjectActions(runtime: WorkspaceRuntime, services: Projec
     store.update((state) => withMessage(patchSlice(state, "notices", { startError: message }), message));
   }
 
-  /** Every study's current results. Outdated ones stay out: a file has no way to say that they are. */
-  async function currentBundles(state: WorkspaceState): Promise<Record<string, LocalResultBundle>> {
+  /** Every study's current results, and the names of the studies whose results are missing. Outdated ones stay out: a file has no way to say that they are. */
+  async function resultsForFile(state: WorkspaceState): Promise<{ bundles: Record<string, LocalResultBundle>; outdated: string[]; unreadable: string[] }> {
     const bundles: Record<string, LocalResultBundle> = {};
+    const outdated: string[] = [];
+    const unreadable: string[] = [];
     for (const [studyId, session] of Object.entries(state.results)) {
-      if (session.outdatedBy || !studyById(state.document.project, studyId)) continue;
-      const bundle = resultBundleForSession(session) ?? await results.read(studyId).catch(() => null);
-      if (bundle?.fields.length) bundles[studyId] = await portableResultBundle(bundle, services.getRunVariant);
+      const study = studyById(state.document.project, studyId);
+      if (!study) continue;
+      if (session.outdatedBy) {
+        outdated.push(study.name);
+        continue;
+      }
+      try {
+        const bundle = resultBundleForSession(session) ?? await results.read(studyId);
+        if (!bundle?.fields.length) throw new Error("The stored results are empty.");
+        bundles[studyId] = await portableResultBundle(bundle, services.getRunVariant);
+      } catch {
+        unreadable.push(study.name);
+      }
     }
-    return bundles;
+    return { bundles, outdated, unreadable };
   }
 
   return {
@@ -239,7 +251,7 @@ export function createProjectActions(runtime: WorkspaceRuntime, services: Projec
         if (target === "cancelled") return;
         const startedAt = isAnalyticsEnabled() ? performance.now() : null;
         const savedAt = new Date().toISOString();
-        const bundles = await currentBundles(state);
+        const { bundles, outdated, unreadable } = await resultsForFile(state);
         const { results: firstResults, studyResults } = projectFileResults(project, bundles);
         const { blob, resultsIncluded, volumeCount } = projectFileBlob(buildLocalProjectFile(project, displayModel, savedAt, firstResults, { activeStudyId: activeStudyId ?? undefined, studyResults, volumes: "include" }));
         await target.save(blob);
@@ -250,9 +262,14 @@ export function createProjectActions(runtime: WorkspaceRuntime, services: Projec
         trackDetail("feature_category", "export");
         trackUsage("export_completed");
         const volumesLeftOut = volumeCount < Object.values(bundles).filter((bundle) => bundle.volumeMesh).length;
-        say(runtime, resultsIncluded
-          ? `Project saved to local disk.${volumesLeftOut ? " The values inside the parts were too large for the file. After opening it, run the simulation again to see contours on a section." : ""}`
-          : `Project setup saved to local disk without its results: with them the file would exceed the ${MAX_LOCAL_PROJECT_FILE_BYTES / 1024 / 1024} MiB that OpenFEA can open.`);
+        say(runtime, [
+          resultsIncluded
+            ? "Project saved to local disk."
+            : `Project setup saved to local disk without its results: with them the file would exceed the ${MAX_LOCAL_PROJECT_FILE_BYTES / 1024 / 1024} MiB that OpenFEA can open.`,
+          resultsIncluded && volumesLeftOut && "The values inside the parts were too large for the file. After opening it, run the simulation again to see contours on a section.",
+          outdated.length > 0 && resultsLeftOut(outdated, "they are outdated"),
+          unreadable.length > 0 && resultsLeftOut(unreadable, "they could not be read from this browser")
+        ].filter(Boolean).join(" "));
       } catch (error) {
         if (isAbortError(error)) return;
         trackDetail("error_storage");
@@ -315,6 +332,10 @@ function importedSessions(project: Project, response: SampleProjectResponse): Re
     const referenced = resultSessionReducer(sessions, { type: "referenced", studyId, session, currentSignature: runInputsSignature(project, study, response.displayModel) });
     return resultSessionReducer(referenced, { type: "loaded", studyId, runId, bundle });
   }, {});
+}
+
+function resultsLeftOut(studyNames: readonly string[], reason: string): string {
+  return `The results of ${studyNames.join(", ")} are not in the file because ${reason}. Run the simulation again, then save again to include them.`;
 }
 
 /** The largest form of the file that OpenFEA can open again: indented, then compact, then without values inside the parts, then without results. */

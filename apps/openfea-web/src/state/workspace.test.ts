@@ -5,7 +5,7 @@ import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { AUTOSAVE_STORAGE_KEY, readWorkspacePointer } from "../autosaveStorage";
 import { BRACKET_CORE_CLOUD_GEOMETRY } from "../bracketGeometryMigration";
-import { loadLocalRunResults, saveLocalRunResults } from "../lib/localResultsStore";
+import { deleteLocalRunResults, loadLocalRunResults, saveLocalRunResults } from "../lib/localResultsStore";
 import { createProjectShelf, projectJournalKey } from "../lib/projectShelf";
 import { buildLocalProjectFile, type LocalProjectFile, type LocalResultBundle } from "../projectFile";
 import { createProjectStorage } from "./projectStorage";
@@ -221,13 +221,32 @@ describe("a project file", () => {
     expect(sessionFor(reloaded, project(reloaded).studies[0]!.id)?.data?.summary).toMatchObject({ maxStress: 3 });
   });
 
-  test("leaves outdated results out", async () => {
+  test("leaves outdated results out, and says so", async () => {
     const { workspace, solver, saved } = start();
     await workspace.projects.loadSample();
     await solve(workspace, solver);
+    await workspace.projects.saveToFile();
+    expect(logOf(workspace)[0]).toBe("Project saved to local disk.");
     workspace.documents.removeLoad(activeStudyOf(workspace).loads[0]!.id);
     await workspace.projects.saveToFile();
-    expect(await savedFile(saved[0]!.blob)).not.toHaveProperty("results");
+    expect(await savedFile(saved[1]!.blob)).not.toHaveProperty("results");
+    expect(logOf(workspace)[0]).toBe("Project saved to local disk. The results of Static Stress are not in the file because they are outdated. Run the simulation again, then save again to include them.");
+  });
+
+  test("names the studies whose results could not be read, and holds the rest", async () => {
+    const { workspace, solver } = start();
+    await workspace.projects.loadSample();
+    await solve(workspace, solver, 3);
+    workspace.documents.duplicateStudy(activeStudyOf(workspace).id);
+    await solve(workspace, solver, 5);
+    await workspace.persistence.flush();
+    await deleteLocalRunResults(["run-local-1"]);
+    const { workspace: reloaded, saved } = await reload();
+    await reloaded.projects.saveToFile();
+    const file = await savedFile(saved[0]!.blob);
+    expect(file).not.toHaveProperty("results");
+    expect(file.studyResults).toHaveLength(1);
+    expect(logOf(reloaded)[0]).toBe("Project saved to local disk. The results of Static Stress are not in the file because they could not be read from this browser. Run the simulation again, then save again to include them.");
   });
 
   test("results that came with a file survive a reload", async () => {
