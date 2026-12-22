@@ -99,11 +99,11 @@ function payloadFace(): DisplayModel["faces"][number] {
   return { id: PAYLOAD_FACE_ID, label: "End payload mass", color: "#f59e0b", center: BEAM_PAYLOAD.center, normal: [0, 1, 0], stressValue: 118, area: (to - from) * BLOCK_SAMPLE_DIMENSIONS.plate.z };
 }
 
-/** The side of the bar that a point of the drawn surface lies on; the payload counts as the face it rests on. */
+/** The side of the bar that a point of the drawn surface lies on; the payload, which is wider than its beam, counts as the face it rests on. */
 export function blockFaceIdAt(sample: BlockSampleId, point: { x: number; y: number; z: number }): string {
   const { size, centerY } = BLOCK_SAMPLE_BOXES[sample];
   const offsets = [point.x, point.y - centerY, point.z].map((value, axis) => value / (size[axis]! / 2));
-  if (sample === "plate" && offsets[1]! > 1 + 1e-3) return PAYLOAD_FACE_ID;
+  if (sample === "plate" && Math.max(offsets[1]!, Math.abs(offsets[2]!)) > 1 + 1e-3) return PAYLOAD_FACE_ID;
   const axis = offsets.reduce((best, value, index) => (Math.abs(value) > Math.abs(offsets[best]!) ? index : best), 0);
   return FACES[sample].find(([, , , normal]) => normal[axis] === Math.sign(offsets[axis]!))![0];
 }

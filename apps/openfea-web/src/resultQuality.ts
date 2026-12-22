@@ -1,5 +1,6 @@
 import { SIGNIFICANT_RELATIVE_RESIDUAL, classifyResultProvenance, isBucklingResultSummary, isModalResultSummary, isModeShapeResultSummary, isStructuralResultSummary, isThermalResultSummary } from "@openfea/schema";
 import type { DisplayModel, FailureAssessment, FrequencyResponseSummary, MeshConvergenceRecord, ModalMassParticipation, NonlinearSummary, Project, ResultSummary, RunVariantRef, SolveRecord, StructuralResultSummary, Study } from "@openfea/schema";
+import { drivenByImposedMotion } from "@openfea/study-core";
 import { CHECK_FROM_FILE_NOTE, convergenceRecordForCase, solvedLoadCaseId, type ConvergenceSetup } from "./meshConvergence";
 import { CONVERGED_WITHIN, analyzeConvergence, convergenceHeadline, formatPercent, type ConvergenceAnalysis } from "./meshConvergenceAnalysis";
 import { MODAL_DIRECTIONS, cumulativeParticipation } from "./modalMassParticipation";
@@ -72,7 +73,7 @@ export function assessResultQuality(input: ResultQualityInput): ResultQuality {
     ...(record ? recordLines(record, summary, input.study, input.unitSystem) : [missingRecordLine()]),
     ...(isModeShapeResultSummary(summary) ? [modesLine(summary.requestedModeCount, summary.convergedModeCount)] : []),
     ...(isModalResultSummary(summary) && summary.massParticipation?.modes.length ? [effectiveMassLine(summary.massParticipation)] : []),
-    ...displacementSizeLines(summary, input.displayModel),
+    ...displacementSizeLines(input),
     ...(isStructuralResultSummary(summary) && summary.nonlinear ? nonlinearLines(summary.nonlinear) : []),
     ...(isStructuralResultSummary(summary) && summary.frequencyResponse ? [sweepLine(summary.frequencyResponse)] : []),
     convergenceLine(input)
@@ -292,13 +293,15 @@ function peakLocationLine(site: NonNullable<NonNullable<SolveRecord["stress"]>["
 }
 
 /** Every solve writes balance on the undeformed shape, which only holds while the part keeps close to it. */
-function displacementSizeLines(summary: ResultSummary, displayModel: ResultQualityInput["displayModel"]): QualityLine[] {
+function displacementSizeLines({ summary, displayModel, study }: ResultQualityInput): QualityLine[] {
   const dimensions = displayModel?.dimensions;
   if (!isStructuralResultSummary(summary) || !dimensions) return [];
   const longestMm = Math.max(dimensions.x, dimensions.y, dimensions.z) * (dimensions.units === "m" ? 1000 : 1);
-  const share = lengthForUnits(summary.maxDisplacement, summary.maxDisplacementUnits, "SI").value / longestMm;
+  const { value, units } = lengthForUnits(summary.maxDisplacement, summary.maxDisplacementUnits, "SI");
+  const share = (units === "m" ? value * 1000 : value) / longestMm;
   if (!Number.isFinite(share)) return [];
   const status = grade(share, LIMITS.displacementSize);
+  const travels = drivenByImposedMotion(study) || (study.type === "dynamic_structural" && study.solverSettings.allowFreeMotion === true);
   return [{
     id: "displacement_size",
     label: "Displacement against part size",
@@ -307,8 +310,8 @@ function displacementSizeLines(summary: ResultSummary, displayModel: ResultQuali
     detail: {
       pass: "Small enough for equations written for the undeformed shape. A thin sheet held along its edges is the exception: it stiffens once it moves by about half its thickness.",
       check: "The part moves far enough to change how it carries its load, which this solve leaves out. Take stress and displacement as approximate.",
-      concern: "The part moves too far for equations written for the undeformed shape. The result shows that it is too flexible or loaded too heavily, not where it ends up. Check the size and unit of the loads, the material and the supports."
-    }[status]
+      concern: "The part moves too far for equations written for the undeformed shape, so the result does not show where it ends up. Check the size and unit of the loads, the material and the supports."
+    }[status] + (travels && status !== "pass" ? " Movement of the part as a whole counts here too, but does no harm to the result unless the part turns." : "")
   }];
 }
 

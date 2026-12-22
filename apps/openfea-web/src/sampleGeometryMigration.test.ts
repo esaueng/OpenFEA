@@ -1,4 +1,4 @@
-import type { DisplayModel } from "@openfea/schema";
+import type { DisplayModel, NamedSelection } from "@openfea/schema";
 import { describe, expect, test } from "vitest";
 import { createLocalSampleProject, openLocalProjectPayload } from "./localProjectFactory";
 import { BEAM_LOAD_AREA_NOTE, refreshSampleGeometry } from "./sampleGeometryMigration";
@@ -46,12 +46,24 @@ test.each(["cantilever", "column"] as const)("a saved %s is left alone", async (
   expect(refreshSampleGeometry(project, displayModel).correction).toBeNull();
 });
 
-test("a sample saved with only some of its faces gets the others, and keeps its own", async () => {
+test("a sample saved with other faces gets the ones it is drawn with, and keeps its setup", async () => {
   const { project, displayModel } = await createLocalSampleProject("bracket");
-  const saved = { ...displayModel, faces: displayModel.faces.slice(0, 11).map((face) => ({ ...face, label: `Saved ${face.label}` })) };
-  const refreshed = refreshSampleGeometry(project, saved);
-  expect(refreshed.displayModel?.faces.slice(0, 11)).toEqual(saved.faces);
-  expect(refreshed.displayModel?.faces.slice(11)).toEqual(displayModel.faces.slice(11));
+  const saved = { ...displayModel, faces: displayModel.faces.slice(0, 11).map((face) => ({ ...face, label: `Saved ${face.label}`, normal: [0, 0, 1] as [number, number, number] })) };
+  const savedFaces = new Set(saved.faces.map((face) => face.id));
+  const savedName = (selection: NamedSelection) => (selection.entityType === "body" ? selection : { ...selection, name: `Saved ${selection.name}`, geometryRefs: selection.geometryRefs.map((ref) => ({ ...ref, label: `Saved ${ref.label}` })) });
+  const own = { ...project.studies[0]!.namedSelections[3]!, id: "selection-named-own", name: "Mine" };
+  const savedProject = { ...project, studies: project.studies.map((study) => ({ ...study, namedSelections: [...study.namedSelections.filter(({ entityType, geometryRefs }) => entityType === "body" || savedFaces.has(geometryRefs[0]!.entityId)).map(savedName), own] })) };
+  const refreshed = refreshSampleGeometry(savedProject, saved);
+  expect(refreshed.project.studies[0]).toMatchObject({ loads: project.studies[0]!.loads, constraints: project.studies[0]!.constraints });
+  // A wrong saved normal would turn "Into face" into another direction.
+  expect(refreshed.displayModel?.faces).toEqual(displayModel.faces);
   expect(refreshed).toMatchObject({ correction: null });
-  expect(refreshed.project).toBe(project);
+  // A support needs a selection to sit on, so each added face has one. The saved ones come first, under the current face names.
+  const before = [...project.studies[0]!.namedSelections.filter(({ entityType, geometryRefs }) => entityType === "body" || savedFaces.has(geometryRefs[0]!.entityId)), own];
+  const after = refreshed.project.studies[0]!.namedSelections;
+  expect(after.slice(0, before.length)).toEqual(before);
+  expect(after.slice(before.length).map(({ geometryRefs }) => geometryRefs[0]!.entityId)).toEqual(displayModel.faces.slice(11).map((face) => face.id));
+  // An undo step knows no display model, and gets them too.
+  expect(refreshSampleGeometry(savedProject).project).toEqual(refreshed.project);
+  expect(refreshSampleGeometry(refreshed.project, refreshed.displayModel).project).toBe(refreshed.project);
 });

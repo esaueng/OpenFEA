@@ -165,7 +165,7 @@ export function restoredWorkspaceState(record: ProjectRecord): WorkspaceState {
   const { ui } = record;
   const refreshed = refreshSampleGeometry(record.project, record.displayModel);
   const { project, correction } = refreshed;
-  const refreshHistory = (entries: readonly HistoryEntry[]) => (correction ? entries.map((entry) => ({ ...entry, project: refreshSampleGeometry(entry.project).project })) : entries);
+  const refreshHistory = (entries: readonly HistoryEntry[]) => entries.map((entry) => ({ ...entry, project: refreshSampleGeometry(entry.project).project }));
   const displayModel = refreshed.displayModel ?? record.displayModel;
   const state = initialWorkspaceState({
     document: { project, displayModel, activeStudyId: record.activeStudyId, undo: refreshHistory(record.undo), redo: refreshHistory(record.redo), lastChange: "" },

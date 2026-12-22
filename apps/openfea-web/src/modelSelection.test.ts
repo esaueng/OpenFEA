@@ -62,6 +62,11 @@ describe("model hit selection", () => {
   test("picks the payload, not the beam's top under it", () => {
     const [x, y, z] = BLOCK_SAMPLE_FACES.plate.find((face) => face.id === "face-load-top")!.center;
     expect(faceForModelHit("plate", BLOCK_SAMPLE_FACES.plate, { x, y, z })?.id).toBe("face-load-top");
+    // It is wider than the beam, so its underside sticks out on both sides.
+    const { size, centerY } = BLOCK_SAMPLE_BOXES.plate;
+    for (const side of [-1, 1]) {
+      expect(faceForModelHit("plate", BLOCK_SAMPLE_FACES.plate, { x, y: centerY + size[1] / 2, z: side * size[2] * 0.55 })?.id).toBe("face-load-top");
+    }
   });
 
   test("selects nothing where the model lists no face, instead of a neighbour", () => {

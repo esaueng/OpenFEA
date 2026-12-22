@@ -101,6 +101,7 @@ function panelData({ select }: Workspace): (state: WorkspaceState) => Omit<Panel
       convergenceBusy: mesh.convergence !== null,
       convergenceProgress: mesh.convergence?.progress ?? "",
       canCancelSimulation: isSolverRunning(state),
+      resultsPending: state.run.active?.studyId === state.document.activeStudyId,
       canRunSimulation: select.canRun(state),
       missingRunItems: select.missingRunItems(state),
       runReadiness: select.readiness(state),

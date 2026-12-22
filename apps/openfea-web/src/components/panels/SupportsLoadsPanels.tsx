@@ -25,7 +25,7 @@ import { handleRadioGroupKeyDown, radioTabIndex } from "../radioGroupKeyboard";
 
 import type { RightPanelProps } from "./RightPanelProps";
 import { WorkingSelectionBar } from "./NamedSelectionsDialog";
-import { isManagedNamedSelection } from "../../namedSelections";
+import { isManagedNamedSelection, selectionFaceIds } from "../../namedSelections";
 import { selectionDisplayName } from "../../selectionLabels";
 import { loadMovedToFace } from "../../state/loadCommands";
 import { QuantityField } from "./QuantityField";
@@ -1131,7 +1131,7 @@ export function LoadEditForm({ load, study, thermalStudies = [], displayModel, u
     ...(needsRemotePoint ? { remotePoint } : {}),
     ...(needsOpposingFace ? { secondarySelectionRef } : {})
   }), [carriesPayload, needsOpposingFace, needsRemotePoint, payloadMassMode, payloadMaterialId, payloadVolumeM3, remotePoint, secondarySelectionRef]);
-  const move = useEntryMove(retargetFace, [selectedFace?.entityId, ...displayFacesForEntry(study, displayModel, load).map((face) => face.id)]);
+  const move = useEntryMove(retargetFace, [selectedFace?.entityId, ...displayFacesForEntry(study, displayModel, load).map((face) => face.id), ...(needsOpposingFace ? selectionFaceIds(study, secondarySelectionRef) : [])]);
   const canMove = !selectionIsBody && !carriesPayload;
   const targetFace = canMove ? move.target : undefined;
   const directionFace: DisplayFace = useMemo(() => targetFace ?? selectedDisplayFace ?? ({

@@ -194,6 +194,8 @@ export interface RightPanelProps {
   onUpdateSolverSettings?: (settings: SolverSettingsPatch) => void;
   onChangeStudyType?: (type: SupportedStudyType) => void;
   canCancelSimulation?: boolean;
+  /** A run of this study is on; a run of another study would not open its results here. */
+  resultsPending?: boolean;
   canRunSimulation: boolean;
   missingRunItems: string[];
   runReadiness: RunReadinessItem[];

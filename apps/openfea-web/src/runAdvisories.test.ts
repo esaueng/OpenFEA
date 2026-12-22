@@ -110,6 +110,7 @@ describe("a load that goes straight into a support", () => {
   test("is not a load that also acts elsewhere, or one the support holds in some directions only", () => {
     expect(advice({ loads: [load("l1", "force", "base", "end")] })).toBeUndefined();
     expect(advice({ loads: [load("l1", "bolt_preload", "base")] })).toBeUndefined();
+    expect(advice({ loads: [load("l1", "force", "base")], constraints: [{ id: "c", type: "fixed", selectionRef: "s-base", parameters: { components: ["y"] }, status: "complete" }] })).toBeUndefined();
     expect(advice({ loads: [load("l1", "force", "base")], constraints: [{ id: "c", type: "prescribed_displacement", selectionRef: "s-base", parameters: { component: "z", value: 0 }, status: "complete" }] as Study["constraints"] })).toBeUndefined();
   });
 });

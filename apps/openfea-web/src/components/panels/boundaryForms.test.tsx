@@ -200,6 +200,26 @@ describe("picking a face while an editor is open", () => {
     expect(onUpdateLoad.mock.lastCall?.[1]).toBe(bore);
   });
 
+  test("never moves a bolt preload onto its opposing face", () => {
+    const preload = load("L1", "bolt_preload", { value: 500, units: "N", secondarySelectionRef: "s-side" });
+    const onUpdateLoad = vi.fn();
+    const both = studyWith({ loads: [preload] });
+    const panel = (selectedFace: DisplayFace | null) => <Loads study={both} selectedFace={selectedFace} openEntryId="L1" onUpdateLoad={onUpdateLoad} />;
+    const { rerender } = render(panel(null));
+    const editor = within(screen.getByRole("group", { name: /L1/ }));
+    rerender(panel(side));
+    expect(editor.getByText("To move it, pick another face in the viewer.")).toBeTruthy();
+    expect(editor.getByRole("status").textContent).toBe("Selected Top face");
+    // Choosing the picked face as the opposing one leaves the load where it is.
+    rerender(panel(bore));
+    expect(editor.getByRole("status").textContent).toBe("Selected Bore (moves here when saved)");
+    fireEvent.change(editor.getByRole("combobox", { name: /Opposing/ }), { target: { value: "s-bore" } });
+    expect(editor.getByRole("status").textContent).toBe("Selected Top face");
+    fireEvent.click(editor.getByRole("button", { name: "Save" }));
+    expect(onUpdateLoad.mock.lastCall?.[0]).toMatchObject({ selectionRef: "s-top", parameters: { secondarySelectionRef: "s-bore" } });
+    expect(onUpdateLoad.mock.lastCall?.[1]).toBeUndefined();
+  });
+
   test("can be taken back, and a face selected before the editor opened is only offered", () => {
     const onUpdateSupport = vi.fn();
     const panel = (selectedFace: DisplayFace | null) => <SupportsPanel {...props({ study, selectedFace, openEntryId: "FS 1", onUpdateSupport })} />;

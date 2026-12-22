@@ -111,8 +111,8 @@ describe("result quality", () => {
   });
 
   test("says when the part moves too far for a small-displacement solve", () => {
-    const moving = (maxDisplacement: number, units = "mm") => line(
-      assess(structural({ maxDisplacement, maxDisplacementUnits: units }), [settled], "SI", { displayModel: { dimensions: { x: 20, y: 200, z: 10, units: "mm" } } as ResultQualityInput["displayModel"] }),
+    const moving = (maxDisplacement: number, units = "mm", of = study) => line(
+      assess(structural({ maxDisplacement, maxDisplacementUnits: units }), [settled], "SI", { study: of, displayModel: { dimensions: { x: 20, y: 200, z: 10, units: "mm" } } as ResultQualityInput["displayModel"] }),
       "displacement_size"
     );
     expect(moving(0.02)).toMatchObject({ status: "pass", value: "Under 0.1% of the longest side" });
@@ -121,6 +121,11 @@ describe("result quality", () => {
     expect(moving(60)).toMatchObject({ status: "concern", value: "30% of the longest side", detail: expect.stringContaining("unit of the loads") });
     // The same movement in inches is the same share.
     expect(moving(60 / 25.4, "in")).toMatchObject({ value: "30% of the longest side" });
+    expect(moving(0.06, "m")).toMatchObject({ value: "30% of the longest side" });
+    // Travel of the whole part counts too, and the line says that it is harmless.
+    expect(moving(60).detail).not.toContain("part as a whole");
+    const pushed = { ...study, constraints: [...study.constraints, { id: "push", type: "prescribed_displacement", selectionRef: "s", parameters: { component: "x", value: 60 }, status: "complete" }] } as typeof study;
+    expect(moving(60, "mm", pushed).detail).toContain("part as a whole");
     // A part of unknown size is not judged.
     expect(assess(structural(), [settled]).lines.some((entry) => entry.id === "displacement_size")).toBe(false);
   });

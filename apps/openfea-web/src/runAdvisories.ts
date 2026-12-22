@@ -14,6 +14,7 @@ import {
   solveTimeEstimateForStudy
 } from "./lib/runTimeEstimate";
 import { selectionFaceIds } from "./namedSelections";
+import { isPartialFixedSupport } from "./supportDescriptions";
 import { loadDisplayLabels } from "./supportLabels";
 
 /**
@@ -84,7 +85,7 @@ export function runAdvisoriesForStudy(study: Study, displayModel: Pick<DisplayMo
 function loadsOnFixedFaces(study: Study): Load[] {
   if (study.type !== "static_stress" && study.type !== "dynamic_structural") return [];
   const facesOf = (entry: Parameters<typeof selectionRefsFor>[0]) => selectionRefsFor(entry).flatMap((ref) => selectionFaceIds(study, ref));
-  const fixed = new Set(study.constraints.filter(({ type }) => type === "fixed").flatMap(facesOf));
+  const fixed = new Set(study.constraints.filter((constraint) => constraint.type === "fixed" && !isPartialFixedSupport(constraint)).flatMap(facesOf));
   return study.loads.filter((load) => {
     const { selection, controls } = LOAD_DEFINITIONS[load.type];
     const faces = facesOf(load);
