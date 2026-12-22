@@ -162,6 +162,47 @@ export function fakeLocks() {
   };
 }
 
+/**
+ * Gives fake-indexeddb room for `room.left` characters in all. A write beyond
+ * that fails the way browsers report it: when the transaction ends, or at the
+ * request itself with `atRequest`. What it replaces makes no room for it.
+ */
+export function limitStorage(room: { left: number; atRequest?: boolean }) {
+  const { put, delete: remove } = IDBObjectStore.prototype;
+  const sizes = new Map<string, number>();
+  function resize(store: IDBObjectStore, key: string, size: number): void {
+    const id = `${store.transaction.db.name}/${store.name}/${key}`;
+    const before = sizes.get(id) ?? 0;
+    const change = (by: number) => {
+      sizes.set(id, (sizes.get(id) ?? 0) + by);
+      room.left -= by;
+    };
+    change(size - before);
+    store.transaction.addEventListener("abort", () => change(before - size));
+  }
+  IDBObjectStore.prototype.put = function (value: Record<string, string>, ...rest) {
+    const size = JSON.stringify(value).length;
+    const fits = size <= room.left;
+    const transaction = this.transaction as unknown as { _abort: (name: string) => void; _execRequestAsync: (request: { source: IDBObjectStore; operation: () => void }) => IDBRequest<IDBValidKey> };
+    if (!fits && room.atRequest) return transaction._execRequestAsync({ source: this, operation: () => { throw new DOMException("Not enough room.", "QuotaExceededError"); } });
+    const request = put.call(this, value, ...rest);
+    resize(this, value[this.keyPath as string]!, size);
+    if (!fits) request.addEventListener("success", () => transaction._abort("QuotaExceededError"));
+    return request;
+  };
+  IDBObjectStore.prototype.delete = function (key) {
+    resize(this, String(key), 0);
+    return remove.call(this, key);
+  };
+  return {
+    /** What a database holds. */
+    used: (database: string) => [...sizes].reduce((sum, [id, size]) => sum + (id.startsWith(`${database}/`) ? size : 0), 0),
+    restore(): void {
+      Object.assign(IDBObjectStore.prototype, { put, delete: remove });
+    }
+  };
+}
+
 /** The autosave of the versions that kept one project, with one study, in localStorage. */
 export function legacyAutosave(project: Project, displayModel: DisplayModel, { results, ui = {}, savedAt = "2026-01-02T03:04:05.000Z" }: { results?: LocalResultBundle; ui?: Record<string, unknown>; savedAt?: string } = {}): string {
   return JSON.stringify({

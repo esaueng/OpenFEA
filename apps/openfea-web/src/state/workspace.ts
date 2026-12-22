@@ -14,7 +14,6 @@ import { createProjectActions } from "./projectActions";
 import { restoredWorkspaceState } from "./projectRecord";
 import { createProjectStorage, type OpenedProject, type ProjectStorage } from "./projectStorage";
 import { createResultLoader } from "./resultLoader";
-import { resultSessionReducer } from "./resultSession";
 import { createRunController } from "./runController";
 import type { WorkspaceRuntime } from "./runtime";
 import { createSelectionActions } from "./selectionActions";
@@ -147,11 +146,9 @@ export function createWorkspace({ opened = null, storage = createProjectStorage(
 
 function startingState(opened: OpenedProject | null): WorkspaceState {
   const preferences = { singleKeyShortcuts: readSingleKeyShortcuts(), outlineDocked: readOutlineDocked() };
-  const state = opened ? withDefaultView(restoredWorkspaceState(opened.record)) : initialWorkspaceState();
-  const results = Object.entries(opened?.bundles ?? {}).reduce((sessions, [studyId, bundle]) => resultSessionReducer(sessions, { type: "loaded", studyId, runId: sessions[studyId]?.runId ?? "", bundle }), state.results);
+  const state = opened ? withDefaultView(restoredWorkspaceState(opened.record, opened.bundles)) : initialWorkspaceState();
   return {
     ...state,
-    results,
     storage: { ...state.storage, preference: readCloudBackupPreference() },
     preferences: { ...state.preferences, ...preferences }
   };

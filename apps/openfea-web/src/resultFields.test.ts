@@ -306,6 +306,23 @@ describe("dynamic result frames", () => {
     expect(visible[0]?.samples?.[0]?.value).toBe(40);
   });
 
+  test("between two frames a safety factor follows the stress, as it does between two points", () => {
+    const frame = (frameIndex: number, values: number[], samples: number[]): ResultField[] => [
+      { id: `sf-node-${frameIndex}`, runId: "run", type: "safety_factor", location: "node", surfaceMeshRef: "surface", values, min: 0.5, max: 10_000, units: "", frameIndex, timeSeconds: frameIndex },
+      { id: `sf-element-${frameIndex}`, runId: "run", type: "safety_factor", location: "element", values: samples, min: 0, max: 2, units: "", samples: samples.map((value) => ({ point: [0, 0, 0], normal: [0, 0, 1], value })), frameIndex, timeSeconds: frameIndex }
+    ];
+    // The part is not loaded in the first frame: a node shows the display cap, an element stores 0.
+    const fields = [...frame(0, [10_000, 2, 4], [0, 2, 0]), ...frame(1, [0.5, 0.5, 4], [0.5, 0.5, 0])];
+    for (const blended of [interpolatedFieldsForFramePosition(fields, 0.5), createResultFrameCache(fields).fieldsForFramePosition(0.5), createPackedResultPlaybackCache(fields)!.fieldsForFramePosition(0.5)]) {
+      const [node, element] = blended as [ResultField, ResultField];
+      [1, 0.8, 4].forEach((expected, index) => expect(node.values[index]).toBeCloseTo(expected, 3));
+      [1, 0.8, 0].forEach((expected, index) => {
+        expect(element.values[index]).toBeCloseTo(expected, 3);
+        expect(element.samples![index]!.value).toBeCloseTo(expected, 3);
+      });
+    }
+  });
+
   test("interpolates displacement sample vectors between adjacent dynamic frames", () => {
     const fields: ResultField[] = [
       {

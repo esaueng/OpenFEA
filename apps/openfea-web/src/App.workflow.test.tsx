@@ -188,6 +188,32 @@ describe("a project this browser cannot store", () => {
     fireEvent.click(within(second).getByRole("button", { name: "Close anyway" }));
     await screen.findByRole("button", { name: "Untitled Project" });
   });
+
+  test("can be saved again when a run finished while its file was written", async () => {
+    // Only closing it without the results was offered, as if another file could not hold them either.
+    let choosePlace = () => undefined as void;
+    const save = vi.fn(async () => "saved" as const);
+    defaultWorkspaceServices.prepareBlobSaveToDisk = async () => {
+      await new Promise<void>((resolve) => { choosePlace = resolve; });
+      return { save };
+    };
+    defaultWorkspaceServices.getResults = async (runId) => staticResults(runId);
+    await openSample();
+    await generateMesh();
+    await startRun();
+    vi.spyOn(indexedDB, "open").mockImplementation(() => { throw new Error("Browser storage is full."); });
+    fireEvent.click(screen.getByRole("button", { name: "Back to start menu" }));
+    fireEvent.click(screen.getByRole("button", { name: /^New study/ }));
+    fireEvent.click(within(await screen.findByRole("dialog", { name: "Save this project first?" })).getByRole("button", { name: "Save to file" }));
+    await act(async () => { await solver.emit({ type: "complete", message: "Simulation complete.", elapsedMs: 900 }); });
+    choosePlace();
+    const second = await screen.findByRole("dialog", { name: "Close this project?" });
+    expect(second.textContent).toContain("The project changed while the file was being written. What neither the file nor this browser holds is lost when the project closes.");
+    fireEvent.click(within(second).getByRole("button", { name: "Save to file" }));
+    choosePlace();
+    await screen.findByRole("button", { name: "Untitled Project" });
+    expect(save).toHaveBeenCalledTimes(2);
+  });
 });
 
 describe("setting up a study", () => {

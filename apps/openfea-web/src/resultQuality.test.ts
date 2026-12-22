@@ -193,6 +193,15 @@ describe("result quality", () => {
     expect(shown()).toMatchObject({ status: "check", value: "Not checked" });
   });
 
+  test("shows a warning about contact under the full load, which no verdict mentions", () => {
+    const contact = { source: "a", target: "b", force: [1, 0, 0] as [number, number, number], areaInContact: 1, totalArea: 1, maximumPressure: 1, maximumGap: 0 };
+    const nonlinear = { loadSteps: 1, loadFraction: 1, contacts: [contact] };
+    const lineOf = (patch: Partial<typeof nonlinear & { warning: string }>) => assess(structural({ nonlinear: { ...nonlinear, ...patch } })).lines.find(({ id }) => id === "contact_settled");
+    expect(lineOf({})).toBeUndefined();
+    expect(lineOf({ warning: "The friction forces did not settle." })).toMatchObject({ status: "check", detail: "The friction forces did not settle." });
+    expect(lineOf({ loadFraction: 0.5, warning: "The part gives way at 50% of the load." })).toBeUndefined();
+  });
+
   test("a time step longer than a twentieth of the first period is called out", () => {
     const transient = { analysisType: "dynamic_structural" as const, startTime: 0, endTime: 0.1, timeStep: 0.005, outputInterval: 0.005, frameCount: 21, peakDisplacementTimeSeconds: 0.1, peakDisplacement: 1 };
     const dynamic = { ...study, type: "dynamic_structural" } as unknown as Study;

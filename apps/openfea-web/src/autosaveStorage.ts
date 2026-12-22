@@ -59,6 +59,19 @@ export function writeWorkspacePointer(pointer: WorkspacePointer, storage = getBr
   }
 }
 
+/** What the library calls the project that an earlier version autosaved at this time. */
+export function autosavedProjectId(savedAt: string): string {
+  return `autosave-${savedAt}`;
+}
+
+/** Removes the autosave of an earlier version when it is this project. */
+export function removeAutosaveOf(projectId: string, storage: EditableStorage): void {
+  const autosave = JSON.parse(readStorageItem(storage, AUTOSAVE_STORAGE_KEY) ?? "null") as { savedAt?: unknown } | null;
+  if (autosavedProjectId(String(autosave?.savedAt)) !== projectId) return;
+  storage.removeItem(AUTOSAVE_STORAGE_KEY);
+  storage.removeItem(AUTOSAVE_UI_STORAGE_KEY);
+}
+
 function parsePointer(payload: string | null): WorkspacePointer | null {
   if (!payload) return null;
   try {

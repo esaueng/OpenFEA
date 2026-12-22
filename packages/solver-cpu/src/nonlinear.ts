@@ -51,7 +51,7 @@ export type NonlinearDiagnostics = {
   /** Share of the full load the model carries; below 1 the part gave way. */
   loadFraction: number;
   iterations: number;
-  /** Unbalanced force relative to the largest nodal force. */
+  /** Unbalanced force relative to the largest nodal force. In a part that moves almost without stress it is relative to a larger force, which rounding errors still resolve. */
   relativeResidual: number;
   contact?: { formulation: "mortar-augmented-lagrangian"; augmentations: number; pairs: ContactPairResult[] };
   plasticity?: { model: "von-mises-isotropic-hardening"; maxPlasticStrain: number; yieldedElements: number };
@@ -74,8 +74,14 @@ const PENETRATION_TOLERANCE = 1e-3;
 /** Change of the friction bound between passes, relative to its size. */
 const FRICTION_TOLERANCE = 1e-2;
 const FORCE_TOLERANCE = 1e-8;
+/** Forces below this share of stiffness times displacement are rounding errors. They are all that is left in a part that moves without stress. */
+const ROUNDING = 1e-14;
+/** Rounding errors count as such only up to this share of the loads. A part that nothing holds is out of balance by the load on it. */
+const ROUNDING_OF_LOAD = 1e-3;
 const MAX_NEWTON_STEPS = 60;
 const MAX_AUGMENTATIONS = 40;
+/** Times per load step that friction is eased back after a pass let a part go. */
+const MAX_EASED = 6;
 /** Added stiffness, relative to the diagonal, that holds parts nothing else holds. It vanishes from the converged solution. */
 const PROXIMAL = 1e-7;
 /** Smallest part of the load tried before the part counts as given way. */
@@ -187,6 +193,8 @@ class NonlinearProblem {
   private warning?: string;
   private loadFraction = 0;
   private readonly steps: LoadStepRecord[] = [];
+  private readonly largestStiffness: number;
+  private readonly size: number;
 
   constructor(
     private readonly model: NormalizedOpenFEAModel,
@@ -198,6 +206,8 @@ class NonlinearProblem {
   ) {
     this.displacement = new Float64Array(system.dofs);
     this.correction = new Float64Array(system.dofs);
+    this.largestStiffness = largest(system.stiffness.values);
+    this.size = modelDiagonal(model.nodes.coordinates);
     this.applied = fullLoads;
     this.kernel = options.kernel?.usable ? options.kernel : sharedKernel();
     if (yields) this.yielding = new Yielding(model, this.kernel, system, contact);
@@ -214,8 +224,9 @@ class NonlinearProblem {
     let size = largest;
     while (this.loadFraction < 1) {
       const target = this.loadFraction + size > 1 - 1e-9 ? 1 : this.loadFraction + size;
-      const before = { displacement: this.displacement.slice(), contact: this.contact?.save(), applied: this.applied, correction: this.correction, iterations: this.iterations };
+      const before = { displacement: this.displacement.slice(), contact: this.contact?.save(), applied: this.applied, correction: this.correction, relativeResidual: this.relativeResidual, iterations: this.iterations };
       this.applyLoad(target);
+      this.contact?.startStep();
       const failed = this.solveStep();
       if (!failed) {
         this.finishStep(target, this.iterations - before.iterations);
@@ -223,20 +234,15 @@ class NonlinearProblem {
         continue;
       }
       if (!this.yielding || isMemoryShortage(failed)) return failed;
-      size /= 4;
-      if (size >= SMALLEST_STEP) {
-        this.displacement = before.displacement;
-        this.applied = before.applied;
-        this.correction = before.correction;
-        if (before.contact) this.contact!.restore(before.contact);
-        continue;
-      }
-      // Without any step that held, the supports are at fault and not the material.
-      if (!this.steps.length) return failed;
       this.displacement = before.displacement;
       this.applied = before.applied;
       this.correction = before.correction;
+      this.relativeResidual = before.relativeResidual;
       if (before.contact) this.contact!.restore(before.contact);
+      size /= 4;
+      if (size >= SMALLEST_STEP) continue;
+      // Without any step that held, the supports are at fault and not the material.
+      if (!this.steps.length) return failed;
       this.warning = `The part gives way at ${Math.round(this.loadFraction * 1000) / 10}% of the load. Results show the last state that held.`;
       return undefined;
     }
@@ -266,19 +272,40 @@ class NonlinearProblem {
   }
 
   private solveStep(): CpuSolverError | undefined {
+    let eased = 0;
     for (let pass = 1; ; pass += 1) {
+      const before = this.displacement.slice();
       const failed = this.equilibrate();
+      if (failed && this.contact && pass > 1 && eased < MAX_EASED && !isMemoryShortage(failed)) {
+        // Friction that is still being found may let go a part that it holds in the end.
+        eased += 1;
+        this.displacement = before;
+        this.contact.ease();
+        continue;
+      }
       if (failed || !this.contact) return failed;
-      const { penetration, boundChange } = this.contact.augment(this.displacement);
+      const { penetration, boundChange } = this.contact.augment(this.displacement, this.moved());
       this.augmentations += 1;
       if (penetration <= PENETRATION_TOLERANCE * largest(this.displacement) && boundChange <= FRICTION_TOLERANCE) return undefined;
-      if (pass === MAX_AUGMENTATIONS) {
+      if (pass >= MAX_AUGMENTATIONS) {
         this.warning = boundChange > FRICTION_TOLERANCE
           ? "The friction forces did not settle. Treat the contact results as approximate."
           : "Some penetration remains between the contact surfaces. Refine the mesh there.";
         return undefined;
       }
     }
+  }
+
+  /** The motion that rounding errors grow with. A part that flies off moves without limit, and must not count as balanced for it. */
+  private moved(): number {
+    return Math.min(largest(this.displacement), this.size);
+  }
+
+  /** Unbalanced force per direction that rounding errors explain. */
+  private roundingForce(): number {
+    const { forces } = this.applied;
+    const load = Math.sqrt(dot(forces, forces) / this.system.free.length);
+    return Math.min(ROUNDING * this.largestStiffness * this.moved(), load > 0 ? ROUNDING_OF_LOAD * load : Infinity);
   }
 
   /** Finds the displacement that balances all forces for the current pass. */
@@ -289,7 +316,7 @@ class NonlinearProblem {
       const internal = csrMatVec(stiffness, this.displacement);
       const correction = this.correction = this.correctionAt(this.displacement);
       const residual = new Float64Array(free.length);
-      let scale = 0;
+      let scale = this.roundingForce() / FORCE_TOLERANCE;
       free.forEach((dof, index) => {
         residual[index] = forces[dof] - internal[dof] + correction[dof];
         scale = Math.max(scale, Math.abs(forces[dof]), Math.abs(correction[dof]), Math.abs(internal[dof]));
@@ -370,7 +397,7 @@ class NonlinearProblem {
     let slopeHigh = slopeAt(high);
     let low = 0;
     let slopeLow = start;
-    const limit = (10 * modelDiagonal(this.model.nodes.coordinates)) / largest(direction);
+    const limit = (10 * this.size) / largest(direction);
     while (slopeHigh < -accepted) {
       if (high > limit) return undefined;
       [low, slopeLow] = [high, slopeHigh];

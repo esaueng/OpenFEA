@@ -687,13 +687,20 @@ export function staticEnvelopeVariant(variants: RunVariantResult[], runId: strin
   };
 }
 
-/** What limits the envelope: the variant that carried the least of its load, and the most yielding in any of them. */
-function envelopeNonlinear(variants: RunVariantResult[]): NonlinearSummary | undefined {
+/** As much as a result summary holds. */
+const MAX_WARNING_LENGTH = 2_048;
+
+/** What limits the envelope: the variant that carried the least of its load, the most yielding in any of them, and what the solver says about each that carried it all. */
+export function envelopeNonlinear(variants: RunVariantResult[]): NonlinearSummary | undefined {
   const solves = variants.flatMap(({ name, summary }) => "nonlinear" in summary && summary.nonlinear ? [{ name, ...summary.nonlinear }] : []);
   if (!solves.length) return undefined;
   const weakest = solves.reduce((worst, solve) => solve.loadFraction < worst.loadFraction ? solve : worst);
   const yielding = solves.flatMap(({ plasticity }) => plasticity ?? []);
   const others = solves.filter(({ loadFraction }) => loadFraction < 1).length - 1;
+  const warnings = [
+    ...(weakest.loadFraction < 1 ? [`${weakest.name} gives way at ${Math.round(weakest.loadFraction * 1000) / 10}% of its load${others ? `, and ${others} more before the full load` : ""}. The envelope shows the last state that held.`] : []),
+    ...solves.flatMap(({ name, loadFraction, warning }) => loadFraction >= 1 && warning ? [`${name}: ${warning}`] : [])
+  ];
   return {
     loadSteps: Math.max(...solves.map(({ loadSteps }) => loadSteps)),
     loadFraction: weakest.loadFraction,
@@ -706,9 +713,7 @@ function envelopeNonlinear(variants: RunVariantResult[]): NonlinearSummary | und
         elementCount: yielding[0]!.elementCount
       }
     } : {}),
-    ...(weakest.loadFraction < 1 ? {
-      warning: `${weakest.name} gives way at ${Math.round(weakest.loadFraction * 1000) / 10}% of its load${others ? `, and ${others} more before the full load` : ""}. The envelope shows the last state that held.`
-    } : {})
+    ...(warnings.length ? { warning: warnings.join(" ").slice(0, MAX_WARNING_LENGTH) } : {})
   };
 }
 
@@ -737,19 +742,28 @@ function envelopeSurfaceFields(variants: RunVariantResult[], runId: string): Res
   });
 }
 
+/** The largest value at each node, when every variant has the field. */
+function worstOf<Field extends { values: Float32Array }>(fields: Field[], variants: number): Field[] {
+  const [first] = fields;
+  if (!first || fields.length < variants) return [];
+  return [{ ...first, values: first.values.map((value, node) => fields.reduce((most, field) => Math.max(most, field.values[node]!), value)) }];
+}
+
 /** The envelope inside the part, node by node by the same rule as on the surface. */
 function envelopeVolume(variants: RunVariantResult[]): Pick<RunVariantResult, "volumeStates"> {
   const states = variants.map((variant) => {
     const [state] = variant.volumeStates ?? [];
     const stress = state?.fields.find((field) => field.type === "stress" && field.component === "von_mises");
     const magnitude = state?.fields.find((field) => field.type === "displacement");
-    return stress && magnitude && state?.displacement ? { stress, magnitude, vectors: state.displacement } : undefined;
+    const strain = state?.fields.find((field) => field.type === "plastic_strain");
+    return stress && magnitude && state?.displacement ? { stress, magnitude, strain, vectors: state.displacement } : undefined;
   });
   const [first] = states;
   if (!first || states.includes(undefined)) return {};
   const stress = first.stress.values.slice();
   const magnitude = first.magnitude.values.slice();
   const displacement = first.vectors.slice();
+  const strains = states.flatMap((state) => state!.strain ?? []);
   for (const state of states.slice(1)) {
     state!.stress.values.forEach((value, node) => {
       if (value > stress[node]!) stress[node] = value;
@@ -761,7 +775,7 @@ function envelopeVolume(variants: RunVariantResult[]): Pick<RunVariantResult, "v
     });
   }
   return {
-    volumeStates: [{ fields: [{ ...first.stress, values: stress }, { ...first.magnitude, values: magnitude }], displacement }]
+    volumeStates: [{ fields: [{ ...first.stress, values: stress }, { ...first.magnitude, values: magnitude }, ...worstOf(strains, states.length)], displacement }]
   };
 }
 

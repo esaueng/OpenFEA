@@ -95,10 +95,9 @@ export function parseQuantity(text: string, kind: UnitKind, unitSystem: ProjectU
   const unitText = trimmed.slice(numberText.length).trimStart();
   const number = parseNumber(numberText);
   if ("error" in number) return refuse(number.error);
-  if (!unitText) return { ok: true, stored: fromDisplayUnit(number.value, kind, unitSystem), unit: null };
-  const stored = storedValue(number.value, unitText, kind, unitSystem);
+  const stored = unitText ? storedValue(number.value, unitText, kind, unitSystem) : fromDisplayUnit(number.value, kind, unitSystem);
   if (typeof stored === "string") return refuse(stored);
-  return Number.isFinite(stored) ? { ok: true, stored, unit: unitText } : refuse("This number is too large.");
+  return Number.isFinite(stored) ? { ok: true, stored, unit: unitText || null } : refuse("This number is too large.");
 }
 
 function refuse(error: string): ParsedQuantity {

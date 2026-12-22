@@ -38,12 +38,13 @@ export function QuantityField({ label, kind, value, unitSystem, onChange, onComm
   disabled?: boolean;
 }) {
   // Rewriting "0.0" as "0" would drop the digits being typed, so the text stays
-  // as typed until the value changes elsewhere.
+  // as typed until the value changes elsewhere. Text that gives no value also stays
+  // when the project's units change: there is no value to show instead.
   const [typed, setTyped] = useState<{ text: string; value: number; unit: string } | null>(null);
   const unitId = useId();
   const errorId = useId();
   const unit = displayUnit(kind, unitSystem).symbol;
-  const typedText = typed && typed.unit === unit && Object.is(typed.value, value) ? typed.text : null;
+  const typedText = typed && (typed.unit === unit || Number.isNaN(value)) && Object.is(typed.value, value) ? typed.text : null;
   const parsed = typedText === null ? null : parseQuantity(typedText, kind, unitSystem);
   const converted = parsed?.ok && parsed.unit !== null;
   const message = parsed && !parsed.ok && !parsed.empty ? parsed.error : error;

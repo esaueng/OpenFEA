@@ -1,7 +1,7 @@
 import type { Study } from "@openfea/schema";
 import { describe, expect, test, vi } from "vitest";
 import { createDocumentActions } from "./documentActions";
-import { EDITED_DURING_RUN_REASON } from "./resultSession";
+import { EDITED_DURING_RUN_REASON, resultSessionReducer } from "./resultSession";
 import { createRunController, messageWithEta, truncationMessageForDiagnostics } from "./runController";
 import type { WorkspaceRuntime } from "./runtime";
 import { activeStudyOf, computedResults, dynamicResults, fakeSolver, logOf, runEvent, runtimeFor, sampleWorkspace, sessionFor, staticResults, withGeneratedMesh } from "./testSupport";
@@ -300,6 +300,31 @@ describe("what a finished run opens with", () => {
     await solver.emit({ type: "complete" });
     expect(onResultsNotStored).toHaveBeenCalledOnce();
     expect(logOf({ store })[0]).toContain("Save the project to a file to keep them.");
+  });
+});
+
+describe("a load case that is not held with the results", () => {
+  async function chooseSide(storedAs: string) {
+    const { store, runs, solver, select } = await workspace();
+    const studyId = activeStudyOf({ store }).id;
+    const { summary, fields } = computedResults("run-1");
+    const loadCase = (id: string) => ({ id, name: id, kind: "case" as const, summary, fields });
+    const bundle = { ...computedResults("run-1"), variants: [loadCase("down")], variantRefs: ["down", "side"].map((id) => ({ id, name: id, kind: "case" as const })), activeVariantId: "down" };
+    store.update((state) => {
+      const referenced = resultSessionReducer(state.results, { type: "referenced", studyId, session: { runId: "run-1", storedAs, elapsedMs: null, inputsSignature: null, outdatedBy: null }, currentSignature: "s" });
+      return { ...state, results: resultSessionReducer(referenced, { type: "loaded", studyId, runId: "run-1", bundle }) };
+    });
+    solver.services.getRunVariant = async (_runId, id) => loadCase(id);
+    await runs.showVariant("side");
+    return { shown: sessionFor({ store })?.data?.activeVariantId, error: select.runError(store.getState()) };
+  }
+
+  test("is not taken from a run of this browser when the results came with a project file", async () => {
+    expect(await chooseSide("file-1")).toEqual({ shown: "down", error: "The project file does not hold the results of this load case. Run the simulation to see them." });
+  });
+
+  test("is read from the run when the results were only moved from an earlier version's autosave", async () => {
+    expect(await chooseSide("autosave-2026-01-01:study")).toEqual({ shown: "side", error: null });
   });
 });
 

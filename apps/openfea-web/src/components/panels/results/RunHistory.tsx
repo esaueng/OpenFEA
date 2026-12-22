@@ -78,7 +78,7 @@ function RunRows({ row, name, unchanged = "Same setup as the run before" }: { ro
 function runNotes(row: RunHistoryRow, unchanged: string): string[] {
   return [
     ...(row.caseName ? [`Figures of ${row.caseName}`] : []),
-    ...(row.loadFraction !== undefined ? [`The part carried ${formatPercent(row.loadFraction)} of the load, and the figures are at that share`] : []),
+    ...(row.loadFraction !== undefined ? [`The part gave way at ${formatPercent(row.loadFraction)} of the load, and the figures are from the last state that held`] : []),
     ...(row.setupChanges?.length === 0 ? [unchanged] : row.setupChanges ?? [])
   ];
 }

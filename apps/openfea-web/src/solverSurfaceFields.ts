@@ -1,4 +1,6 @@
 import type { ResultField } from "@openfea/schema";
+import { averagingFor } from "./resultAveraging";
+import { SAFETY_FACTOR_DISPLAY_CAP } from "./resultFields";
 import { selectActiveResultField, stressComponentForField, interpolateScalarFromSamples } from "./resultSelection";
 import { displacementPeakAcrossFrames, isSolverSurfaceNodeField } from "./resultDeformation";
 import type { SolverSurfaceMesh } from "./projectFile";
@@ -64,9 +66,11 @@ export function recoverSurfaceNodeScalarField(
   if (!source || !samples || !samples.length) return null;
   if (surfaceMesh.nodes.length * samples.length > 5_000_000) return null;
 
-  const values = surfaceMesh.nodes.map((node) =>
-    interpolateScalarFromSamples(node, samples)
-  );
+  const { toMean, fromMean } = averagingFor(source);
+  const averaged = samples.map((sample) => ({ ...sample, value: toMean(sample.value) }));
+  // An element without stress stores a safety factor of 0; a node stores the display cap.
+  const nodeValue = (value: number) => resultMode === "safety_factor" && value === 0 ? SAFETY_FACTOR_DISPLAY_CAP : value;
+  const values = surfaceMesh.nodes.map((node) => nodeValue(fromMean(interpolateScalarFromSamples(node, averaged))));
   if (!values.some(Number.isFinite)) return null;
   // Loop instead of Math.min(...spread): surface-node arrays can exceed the V8 argument limit.
   let finiteMin = Number.POSITIVE_INFINITY;
@@ -83,7 +87,8 @@ export function recoverSurfaceNodeScalarField(
     surfaceMeshRef: surfaceMesh.id,
     values,
     // Reuse the source field's range so the legend and color scale stay consistent with the
-    // element field's reported peak; interpolated node values fall within that range anyway.
+    // element field's reported peak. Interpolated stresses fall within it. A safety factor may
+    // not, where no element near a node has stress, but its color scale is fixed.
     min: Number.isFinite(source.min) ? source.min : finiteMin,
     max: Number.isFinite(source.max) ? source.max : finiteMax,
     samples: undefined,

@@ -12,7 +12,9 @@ const PLOT_HEIGHT = VIEW.height - PLOT.top - PLOT.bottom;
 /** Displacement amplitude over the swept frequencies, with a crosshair that starts on the peak. */
 export function FrequencyResponseChart({ response }: { response: FrequencyResponseSummary }) {
   const curve = useMemo(() => responseCurve(response), [response]);
-  const [read, setRead] = useState<number | null>(null);
+  const [pointed, setRead] = useState<number | null>(null);
+  // A new run can sweep fewer frequencies while the pointer still rests on the chart.
+  const read = pointed !== null && pointed < curve.points.length ? pointed : null;
   const titleId = useId();
   const index = read ?? curve.peak;
   const place = (point: { x: number; y: number }) => ({ x: PLOT.left + point.x * PLOT_WIDTH, y: PLOT.top + (1 - point.y) * PLOT_HEIGHT });

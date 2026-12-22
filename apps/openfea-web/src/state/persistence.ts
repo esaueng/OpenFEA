@@ -1,10 +1,11 @@
 import { writeWorkspacePointer } from "../autosaveStorage";
-import { UNLISTED_RESULTS_KEPT_MS } from "../lib/localResultsStore";
+import { deleteLocalRunResults, UNLISTED_RESULTS_KEPT_MS } from "../lib/localResultsStore";
+import { isStorageFull } from "../lib/projectLibrary";
 import type { ProjectShelf } from "../lib/projectShelf";
-import { resultBundleForSession } from "./resultSession";
+import { resultBundleForSession, resultsCameWithFile } from "./resultSession";
 import { studyById, withProjectName } from "./projectDocument";
 import { projectRecordOf } from "./projectRecord";
-import type { OpenedProject, ProjectSlot, ProjectStorage } from "./projectStorage";
+import type { OpenedProject, ProjectSlot, ProjectStorage, SaveOutcome } from "./projectStorage";
 import { errorMessage, say, type WorkspaceRuntime } from "./runtime";
 import { shallowEqual, watch } from "./store";
 import { patchSlice, type WorkspaceState } from "./workspaceState";
@@ -89,13 +90,15 @@ export function createPersistence(runtime: WorkspaceRuntime, storage: ProjectSto
     if (!record) return;
     const changed = isChanged(target, state);
     try {
-      // Results that do not fit must not keep the setup from being saved.
-      const resultsFailure = await storeFileResults(target, state).then(() => null, (error: unknown) => ({ error }));
-      const outcome = await storage.save(target.slot, record, isUntouched(target, state), changed);
+      // The project goes first: results that do not fit must not keep the setup from being saved.
+      const outcome = await saveProject(target, state, () => storage.save(target.slot, record, isUntouched(target, state), changed));
       if (typeof outcome === "object") continueWithCopy(target, record.project.name, outcome.copy);
       target.stored = projectContent(state);
-      if (outcome !== "outdated") for (const key of target.storedResults.keys()) target.storedResults.set(key, LISTED);
-      if (resultsFailure) throw resultsFailure.error;
+      try {
+        if (await storeFileResults(target, state)) await storage.removeMigratedAutosave(target.slot, record);
+      } finally {
+        if (outcome !== "outdated") for (const key of target.storedResults.keys()) target.storedResults.set(key, LISTED);
+      }
       if (store.getState().storage.saveFailed) store.update((current) => patchSlice(current, "storage", { saveFailed: false }));
     } catch (error) {
       if (open === target) unsaved = true;
@@ -119,8 +122,53 @@ export function createPersistence(runtime: WorkspaceRuntime, storage: ProjectSto
     say(runtime, `This project was changed in another tab. ${open === target ? "This tab continues with its own copy" : "The version of this tab is kept as a copy"}, “${copy}”, listed under Recent.`);
   }
 
-  /** Results that came with a file have no run behind them that stored them. */
-  async function storeFileResults(target: OpenSlot, state: WorkspaceState): Promise<void> {
+  /**
+   * While the project cannot be saved, results that came with a file wait in
+   * the store for it, but never in room that the project itself needs.
+   */
+  async function saveProject(target: OpenSlot, state: WorkspaceState, attempt: () => Promise<SaveOutcome>): Promise<SaveOutcome> {
+    let failure: unknown;
+    try {
+      return await attempt();
+    } catch (error) {
+      failure = error;
+    }
+    if (!isStorageFull(failure)) {
+      await storeFileResults(target, state).catch(() => undefined);
+      throw failure;
+    }
+    const listed = new Set([...target.storedResults].flatMap(([key, storedTime]) => (storedTime === LISTED ? key : [])));
+    // One at a time: while a setup is replaced, the old and the new one both take room, so this can happen at every save.
+    for (const key of await resultsThatCanGo(target, state)) {
+      await deleteLocalRunResults([key]);
+      target.storedResults.delete(key);
+      try {
+        return await attempt();
+      } catch (error) {
+        failure = error;
+      }
+      if (!isStorageFull(failure)) break;
+    }
+    // The library has the project as it was before, and lists these results with it.
+    const results = Object.fromEntries(Object.entries(state.results).filter(([, { storedAs }]) => storedAs && listed.has(storedAs)));
+    await storeFileResults(target, { ...state, results }).catch(() => undefined);
+    for (const key of listed) if (target.storedResults.has(key)) target.storedResults.set(key, LISTED);
+    throw failure;
+  }
+
+  /** Stored results of a file that are in memory too, the last study's first. They are stored again after the project, as far as they fit. */
+  async function resultsThatCanGo({ slot, storedResults }: OpenSlot, { results }: WorkspaceState): Promise<string[]> {
+    // A version of this project that another tab saved counts as another project.
+    const shownElsewhere = new Set((await shelf.list()).filter(({ id, revision }) => id !== slot.id || revision !== slot.revision).flatMap(({ resultKeys }) => resultKeys));
+    return Object.values(results).flatMap(({ storedAs, data }) => {
+      const canGo = storedAs && data && storedResults.has(storedAs) && resultsCameWithFile({ storedAs }) && !shownElsewhere.has(storedAs);
+      return canGo ? storedAs : [];
+    }).reverse();
+  }
+
+  /** Results that came with a file have no run behind them that stored them. Returns whether any were left to store. */
+  async function storeFileResults(target: OpenSlot, state: WorkspaceState): Promise<boolean> {
+    let stored = false;
     for (const session of Object.values(state.results)) {
       const { storedAs, data } = session;
       if (!storedAs || !data) continue;
@@ -131,7 +179,9 @@ export function createPersistence(runtime: WorkspaceRuntime, storage: ProjectSto
       if (!bundle) continue;
       await storage.saveResults(storedAs, bundle);
       target.storedResults.set(storedAs, Date.now());
+      stored = true;
     }
+    return stored;
   }
 
   /** The studies whose current results are in this page only. Outdated ones do not count: no file would take them either. */
@@ -159,7 +209,7 @@ export function createPersistence(runtime: WorkspaceRuntime, storage: ProjectSto
         if (ref.storedAs && !project.bundles[studyId]) open.storedResults.set(ref.storedAs, LISTED);
       }
       unsaved = false;
-      if (project.unsaved) scheduleSave();
+      if (project.unsaved || Object.keys(project.bundles).length) scheduleSave();
       writePointer();
       if (project.copies.length) say(runtime, `This project was changed in two tabs. Changes that were not saved when their tab closed are kept as a copy, ${project.copies.map((name) => `“${name}”`).join(", ")}, listed under Recent.`);
       if (project.unreadable) say(runtime, "This project was changed in two tabs. The last changes made in the tab that was closed could not be recovered, because this browser no longer holds the model they belong to.");
@@ -195,6 +245,10 @@ export function createPersistence(runtime: WorkspaceRuntime, storage: ProjectSto
         queue = queue.then(() => removeUntouched(target.slot)).catch(() => undefined);
       } else {
         void flush();
+        queue = queue.then(async () => {
+          // A project the library never got cannot be opened again, and results that wait for it only take room.
+          if (target.slot.revision === 0) await deleteLocalRunResults([...target.storedResults].flatMap(([storedAs, storedTime]) => (storedTime !== LISTED && resultsCameWithFile({ storedAs }) ? storedAs : [])));
+        }).catch(() => undefined);
       }
       open = null;
       return queue;

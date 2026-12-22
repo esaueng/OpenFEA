@@ -554,7 +554,8 @@ function stateFilenamePart(state: SelectedResultState): string {
   if (state.kind === "static") return "static";
   if (state.kind === "dynamic_frame") return `frame-${state.frameIndex}`;
   if (state.kind === "modal_mode" || state.kind === "buckling_mode") return `mode-${state.modeIndex}`;
-  return `frequency-${Number(state.frequencyHz.toPrecision(8))}-hz`;
+  // A file name keeps no dot, and "812-9" would read as a range.
+  return `frequency-${String(Number(state.frequencyHz.toPrecision(6))).replace(".", "p")}-hz`;
 }
 
 function lengthUnitsForModel(model: Pick<OpenFEAModelJson, "coordinateSystem">): "m" | "mm" {

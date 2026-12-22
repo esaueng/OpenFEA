@@ -320,6 +320,6 @@ function staleResultsError(): Error {
   return new Error("Results changed while the report figures were being captured. Generate the report again from the current results.");
 }
 
-function nextAnimationFrame(): Promise<void> {
+export function nextAnimationFrame(): Promise<void> {
   return new Promise((resolve) => requestAnimationFrame(() => resolve()));
 }

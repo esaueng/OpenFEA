@@ -1,4 +1,4 @@
-import { getEditableStorage, type EditableStorage } from "../autosaveStorage";
+import { getEditableStorage, removeAutosaveOf, type EditableStorage } from "../autosaveStorage";
 import { deleteLocalRunResults } from "./localResultsStore";
 import { createProjectLibrary, type LibraryEntry } from "./projectLibrary";
 
@@ -26,6 +26,15 @@ function clearProjectJournal(projectId: string, storage: EditableStorage | null)
   }
 }
 
+/** An autosave that is left because its results could not be stored would bring the project back. */
+function clearAutosave(projectId: string, storage: EditableStorage | null): void {
+  try {
+    if (storage) removeAutosaveOf(projectId, storage);
+  } catch {
+    // An autosave that cannot be read does not open either.
+  }
+}
+
 export function createProjectShelf(library = createProjectLibrary(), storage: EditableStorage | null = getEditableStorage()): ProjectShelf {
   return {
     list: () => library.list(),
@@ -35,6 +44,8 @@ export function createProjectShelf(library = createProjectLibrary(), storage: Ed
       await library.remove(id);
       clearProjectJournal(id, storage);
       const shownElsewhere = new Set(entries.filter((entry) => entry.id !== id).flatMap((entry) => entry.resultKeys));
+      // A copy of the project may still take results from there.
+      if (![...shownElsewhere].some((key) => key.startsWith(`${id}:`))) clearAutosave(id, storage);
       await deleteLocalRunResults((entries.find((entry) => entry.id === id)?.resultKeys ?? []).filter((key) => !shownElsewhere.has(key)));
     }
   };

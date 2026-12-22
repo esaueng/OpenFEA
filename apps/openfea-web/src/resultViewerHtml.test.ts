@@ -1,10 +1,11 @@
 import { Buffer } from "node:buffer";
+import { Window } from "happy-dom";
 import { describe, expect, test } from "vitest";
 import { bracketDemoProject, bracketDisplayModel } from "@openfea/samples";
 import type { ResultField, StructuralResultSummary } from "@openfea/schema";
 import { buildReportData } from "./report/reportData";
 import { buildResultViewerHtml, resultViewerPayloadFromHtml, suggestedResultHtmlFilename } from "./resultViewerHtml";
-import { resultRampFloatStops, safetyFactorColor, STRESS_RAMP, stressRampFloatStops } from "./resultColorScale";
+import { resultRampFloatStops, SAFETY_FACTOR_SCALE_MAX, safetyFactorColor, STRESS_RAMP, stressRampFloatStops } from "./resultColorScale";
 
 const summary: StructuralResultSummary = {
   maxStress: 142,
@@ -176,10 +177,46 @@ describe("self-contained result viewer", () => {
         expect(Math.abs(exported[index]! - channel), `SF ${value} channel ${index}`).toBeLessThanOrEqual(1);
       });
     }
-    expect(html).toContain("const c=isSf?sf(f.values[i]):ramp(");
+    expect(html).toContain("isSf?sf(at*SF_MAX):ramp(at,f.type)");
     // Other fields keep their own ramp, and the legend bar follows the field.
-    expect(html).toContain("Number.EPSILON),f.type)");
     expect(html).toContain(JSON.stringify(resultRampFloatStops("displacement")));
     expect(html).toContain("getElementById('legendBar').style.background=isSf?SF_GRADIENT");
+  });
+
+  test("looks a colour up at each pixel, so between nodes it shows what the workspace shows", () => {
+    // Mixing the colours of the nodes drew a purple halfway between blue and red, which no
+    // legend has, and hid where a safety factor falls below 1.
+    const html = viewerHtml();
+    const source = html.match(/^function contourShare\(f,v\)\{.*\}$/m)?.[0];
+    expect(source).toBeTruthy();
+    const share = new Function(`${source}; return contourShare;`)() as (field: Pick<ResultField, "type" | "min" | "max">, value: number | null) => number;
+    const safety = { type: "safety_factor" as const, min: 0.5, max: 10_000 };
+    expect(1 / ((share(safety, 0.5) + share(safety, 2)) / 2)).toBeCloseTo(0.8, 12);
+    expect(1 / ((share(safety, 0.5) + share(safety, 10_000)) / 2)).toBeCloseTo(1, 3);
+    // JSON has no NaN: a missing value stays at the unsafe end of the scale.
+    expect(share(safety, null)).toBe(1e6);
+    expect((share({ type: "stress", min: 10, max: 30 }, 10) + share({ type: "stress", min: 10, max: 30 }, 30)) / 2).toBe(0.5);
+    expect(html).toContain(`uReciprocal>0.5?1.0/(max(vShare,1e-6)*${SAFETY_FACTOR_SCALE_MAX.toFixed(1)}):vShare`);
+    expect(html).not.toContain("vColor");
+    // WebGL repeats a texture unless told otherwise, which drew every factor from 3 up in the red of 0.
+    expect(html).toContain("gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);");
+  });
+
+  test("defines its colours before it draws, whichever field comes first", () => {
+    const html = viewerHtml();
+    expect(html.indexOf("SF_GRADIENT=")).toBeLessThan(html.indexOf("window.onresize=draw;update();"));
+  });
+
+  test("shows the error box only with an error, so the part can be rotated and zoomed", () => {
+    // The box lies over the picture. Its own display rule kept it there while it was hidden.
+    const html = viewerHtml();
+    const window = new Window();
+    window.document.head.innerHTML = html.match(/<style>.*?<\/style>/s)![0];
+    window.document.body.innerHTML = html.match(/<main>.*?<\/main>/s)![0];
+    const error = window.document.getElementById("error")!;
+    const display = () => window.getComputedStyle(error).display;
+    expect(display()).toBe("none");
+    error.removeAttribute("hidden");
+    expect(display()).toBe("grid");
   });
 });

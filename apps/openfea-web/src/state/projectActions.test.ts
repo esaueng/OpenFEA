@@ -24,7 +24,7 @@ test("a file takes the results of the project it was asked for, not of one opene
     results,
     runs: { abandon: () => undefined },
     meshes: { abandon: () => undefined },
-    persistence: { noteFile: () => undefined, leaveProject: async () => undefined, adopt: () => undefined }
+    persistence: { openProjectId: () => null, noteFile: () => undefined, leaveProject: async () => undefined, adopt: () => undefined }
   } as never);
 
   const saving = actions.saveToFile();
