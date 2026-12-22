@@ -675,6 +675,9 @@ function validateLoads(
     ) {
       errors.push(issue("advanced-load-requires-schema-0.3.0", "Advanced load primitives require schemaVersion 0.3.0.", `${path}.type`));
     }
+    if (schemaVersion !== OPENFEA_MODEL_SCHEMA_VERSION && load.type === "bearingLoad") {
+      errors.push(issue("bearing-load-requires-schema-0.4.0", "Bearing loads require schemaVersion 0.4.0.", `${path}.type`));
+    }
     if (load.type === "nodalForce") {
       validateNodeSetReference(load.nodeSet, nodeSetNames, `${path}.nodeSet`, errors);
       validateVector3(load.vector, `${path}.vector`, "invalid-load-vector", "Nodal force vector must contain three finite numbers.", errors);
@@ -717,6 +720,11 @@ function validateLoads(
       validateSurfaceSetReference(load.surfaceSet, surfaceSetNames, `${path}.surfaceSet`, errors);
       validateVector3(load.totalForce, `${path}.totalForce`, "invalid-remote-force", "Remote force totalForce must contain three finite numbers.", errors);
       validateVector3(load.remotePoint, `${path}.remotePoint`, "invalid-remote-point", "Remote force remotePoint must contain three finite numbers.", errors);
+      return;
+    }
+    if (load.type === "bearingLoad") {
+      validateSurfaceSetReference(load.surfaceSet, surfaceSetNames, `${path}.surfaceSet`, errors);
+      validateVector3(load.totalForce, `${path}.totalForce`, "invalid-load-vector", "Bearing load totalForce must contain three finite numbers.", errors);
       return;
     }
     if (load.type === "equivalentBoltPreload") {
@@ -1176,7 +1184,7 @@ function activeLoadNodes(model: OpenFEAModelJson, loadNames: string[], facets = 
     if (!active.has(load.name)) continue;
     if (load.type === "nodalForce") {
       for (const node of nodeSets.get(load.nodeSet) ?? []) nodes.add(node);
-    } else if (load.type === "surfaceForce" || load.type === "pressure" || load.type === "surfaceTraction" || load.type === "remoteForce") {
+    } else if (load.type === "surfaceForce" || load.type === "pressure" || load.type === "surfaceTraction" || load.type === "remoteForce" || load.type === "bearingLoad") {
       const surfaceSet = surfaceSets.get(load.surfaceSet);
       for (const facetId of surfaceSet?.facets ?? []) {
         for (const node of facetById.get(facetId)?.nodes ?? []) nodes.add(node);
@@ -1239,7 +1247,7 @@ function hasLoadSurfaceSelection(model: OpenFEAModelJson, loadNames: string[]): 
   for (const load of model.loads) {
     if (!active.has(load.name)) continue;
     sawLoad = true;
-    if (load.type === "surfaceForce" || load.type === "pressure" || load.type === "surfaceTraction" || load.type === "remoteForce") {
+    if (load.type === "surfaceForce" || load.type === "pressure" || load.type === "surfaceTraction" || load.type === "remoteForce" || load.type === "bearingLoad") {
       if (!(surfaceSets.get(load.surfaceSet)?.facets.length ?? 0)) return false;
       continue;
     }

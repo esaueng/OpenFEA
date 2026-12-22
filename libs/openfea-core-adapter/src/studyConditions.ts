@@ -3,6 +3,7 @@
 // resolution to check a new mesh, and every run applies the study's current
 // entries, never ones stored with the mesh.
 import {
+  bearingPressureOnModel,
   connectedComponents,
   deriveFixedSupportNodeSetFromSurface,
   symmetrySupportAxisForFacets,
@@ -39,6 +40,7 @@ import { pressureActionForLoad } from "./pressureAction";
 export type PayloadContact = { loadId: string; payloadKey: string; faceId: string };
 
 export const PRESSURE_AS_TRACTION_DIAGNOSTIC_ID = "pressure-as-traction";
+export const ONE_SIDED_BEARING_DIAGNOSTIC_ID = "one-sided-bearing";
 
 export type StudyMeshContext = {
   model: OpenFEAModelJson;
@@ -299,6 +301,14 @@ function loadOnMesh(
         remotePoint: remotePointInSolverFrame(label, remotePoint, displayModel, context)
       };
     }
+    case "bearing_load": {
+      const totalForce = scaled(solverDirection(), magnitude);
+      const pressure = bearingPressureOnModel(model, surfaceSet.facets, totalForce);
+      if (!pressure.ok) throw new Error(`${label} ${pressure.problem.message}.`);
+      const { sidewaysForce } = pressure.bearing;
+      if (sidewaysForce) diagnosticsByLoadId.set(load.id, oneSidedBearingNote(label, Math.hypot(...sidewaysForce) / magnitude));
+      return { name: `bearingLoad${index}`, type: "bearingLoad", surfaceSet: surfaceSet.name, totalForce };
+    }
     case "bolt_preload":
       if (study.type !== "static_stress" && study.type !== "linear_buckling") throw new Error("Equivalent bolt preload is supported for static and buckling studies only.");
       return {
@@ -449,6 +459,16 @@ function tractionWarning(label: string, load: Load): Diagnostic {
     severity: "warning",
     source: "solver",
     message: `${label}: this pressure has a fixed direction${direction} that is not normal to its faces, so it was applied as a traction in that direction over the full face area. Set its direction to "Into the face" for a normal pressure.`,
+    suggestedActions: []
+  };
+}
+
+function oneSidedBearingNote(label: string, sideways: number): Diagnostic {
+  return {
+    id: ONE_SIDED_BEARING_DIAGNOSTIC_ID,
+    severity: "warning",
+    source: "solver",
+    message: `${label}: its face does not surround the load evenly, so the pressure also pushes sideways with ${Math.round(100 * sideways)}% of the force. That is right in a half model, where the symmetry support takes it. In a whole part, select every face of the hole.`,
     suggestedActions: []
   };
 }

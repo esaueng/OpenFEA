@@ -1,4 +1,5 @@
 import type {
+  BearingLoadJson,
   BodyForceDensityLoadJson,
   BodyGravityLoadJson,
   ElementType,
@@ -14,6 +15,7 @@ import type {
   SurfaceTractionLoadJson,
   SurfaceSetJson
 } from "./model-json";
+import { bearingPressure, type BearingCylinder, type BearingLoadProblem, type BearingPressure } from "./bearing-load";
 import { integrateFacet, type FacetIntegration } from "./facet-integration";
 import {
   connectedComponents,
@@ -65,8 +67,16 @@ export type LoadAssemblyPerLoadDiagnostics = {
   totalAppliedMoment?: [number, number, number];
   forceBalanceError?: number;
   momentBalanceError?: number;
-  distribution?: "consistent_surface" | "consistent_volume" | "area_weighted_minimum_norm" | "bonded_linear_preload";
+  distribution?: "consistent_surface" | "consistent_volume" | "area_weighted_minimum_norm" | "bonded_linear_preload" | "bearing_cosine";
   approximation?: string;
+  /** Bearing loads: the cylinder found in the mesh, the largest pressure, and the area that takes pressure. */
+  bearing?: {
+    cylinder: BearingCylinder;
+    peakPressure: number;
+    loadedArea: number;
+    /** Resultant across the load direction, on a face that takes the load on one side only. It is part of the load. */
+    sidewaysForce?: [number, number, number];
+  };
 };
 
 export type LoadAssemblyDiagnostics = {
@@ -164,6 +174,8 @@ export function assembleNodalLoadVectorWithDiagnostics(
       loadDiagnostics.momentBalanceError = assembled.momentBalanceError;
       loadDiagnostics.distribution = "area_weighted_minimum_norm";
       loadDiagnostics.approximation = "Distributed wrench only; no rigid MPC coupling.";
+    } else if (load.type === "bearingLoad") {
+      Object.assign(loadDiagnostics, assembleBearingLoad(model, vector, load, loadTotal, diagnostics));
     } else if (load.type === "equivalentBoltPreload") {
       const assembled = assembleEquivalentBoltPreload(model, vector, load, loadTotal, diagnostics);
       loadDiagnostics.surfaceArea = assembled.area;
@@ -576,6 +588,82 @@ function assembleRemoteForce(
     });
   }
   return { area: geometry.area, centroid: geometry.centroid, targetMoment, appliedMoment, forceBalanceError, momentBalanceError };
+}
+
+function assembleBearingLoad(
+  model: LoadAssemblyModel,
+  vector: Float64Array,
+  load: BearingLoadJson,
+  loadTotal: [number, number, number],
+  diagnostics: LoadAssemblyDiagnostics
+): Partial<LoadAssemblyPerLoadDiagnostics> {
+  const selection = resolveSurfaceSelection(model, load.surfaceSet, load.name, diagnostics);
+  if (!selection) return {};
+  if (!(selection.area > 0)) {
+    diagnostics.errors.push({
+      code: "zero-surface-area",
+      loadName: load.name,
+      message: `Load ${load.name} references zero surface area set ${load.surfaceSet}.`
+    });
+    return { surfaceArea: selection.area, selectedArea: selection.area };
+  }
+  const facets = selection.facets.filter(({ integral }) => integral.area > 0);
+  const result = bearingPressureOnFacets(model, facets, load.totalForce);
+  if (!result.ok) {
+    diagnostics.errors.push({
+      code: result.problem.code,
+      loadName: load.name,
+      message: `Bearing load ${load.name} ${result.problem.message}.`
+    });
+    return { surfaceArea: selection.area, selectedArea: selection.area };
+  }
+
+  const { cylinder, facetForces, peakPressure, loadedArea, sidewaysForce } = result.bearing;
+  const moment: [number, number, number] = [0, 0, 0];
+  facets.forEach(({ facet }, index) => {
+    for (let local = 0; local < facet.nodes.length; local += 1) {
+      const node = facet.nodes[local];
+      const force: [number, number, number] = [facetForces[index][local * 3], facetForces[index][local * 3 + 1], facetForces[index][local * 3 + 2]];
+      addToNode(vector, node, force);
+      addVector(loadTotal, force);
+      addVector(moment, crossVector(subtractVector(nodePoint(model, node), cylinder.center), force));
+    }
+  });
+  const magnitude = vectorMagnitude(load.totalForce);
+  return {
+    surfaceArea: selection.area,
+    selectedArea: selection.area,
+    loadCentroid: surfaceSetCentroid(model, load.surfaceSet),
+    targetForce: [...load.totalForce],
+    totalAppliedMoment: moment,
+    forceBalanceError: relativeVectorError(sidewaysForce ? subtractVector(loadTotal, sidewaysForce) : loadTotal, load.totalForce, magnitude),
+    // A pin cannot turn its hole without friction, so the moment about the axis has to vanish.
+    momentBalanceError: relativeBalanceError(Math.abs(dotVector(moment, cylinder.axis)), magnitude * cylinder.radius),
+    distribution: "bearing_cosine",
+    approximation: "Cosine pressure on the loaded half of the cylinder; the pin's stiffness, clearance and friction are not modelled.",
+    bearing: { cylinder, peakPressure, loadedArea, ...(sidewaysForce ? { sidewaysForce } : {}) }
+  };
+}
+
+type BearingPressureResult = { ok: true; bearing: BearingPressure } | { ok: false; problem: BearingLoadProblem };
+
+function bearingPressureOnFacets(model: LoadAssemblyModel, facets: SelectedFacet[], force: [number, number, number]): BearingPressureResult {
+  const elementNodesAt = elementNodesLookup(model);
+  return bearingPressure(model.nodes.coordinates, facets.map((selected) => ({
+    nodes: selected.facet.nodes,
+    outwardSign: outwardWindingSign(model, selected, elementNodesAt(selected.facet.element))
+  })), force);
+}
+
+/** The pressure of a bearing load on some facets of a model, or why they cannot carry it, before the load is part of the model. */
+export function bearingPressureOnModel(model: LoadAssemblyModel, facetIds: readonly number[], force: [number, number, number]): BearingPressureResult {
+  const ids = new Set(facetIds);
+  const surfaceFacets = (model.surfaceFacets ?? extractBoundarySurfaceFacets(model as OpenFEAModelJson)) as LoadSurfaceFacet[];
+  const facets = surfaceFacets
+    .filter((facet) => ids.has(facet.id))
+    .map((facet) => ({ facet, integral: facetIntegral(model, facet) }))
+    .filter(({ integral }) => integral.area > 0);
+  return bearingPressureOnFacets(model, facets, force);
 }
 
 function assembleEquivalentBoltPreload(

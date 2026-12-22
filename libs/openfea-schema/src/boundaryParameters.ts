@@ -77,6 +77,8 @@ export const LOAD_PARAMETER_SCHEMAS = {
   surface_traction: structuralLoad,
   volume_force: structuralLoad,
   remote_force: structuralLoad.extend({ remotePoint: vec3 }),
+  /** The total force of a pin in a hole or a hub on a pin, in N. Its direction lies across the axis of the cylinder. */
+  bearing_load: structuralLoad,
   bolt_preload: structuralLoad.extend({ secondarySelectionRef: z.string().min(1) }),
   /**
    * The temperature of the body in °C, and the one at which it is free of

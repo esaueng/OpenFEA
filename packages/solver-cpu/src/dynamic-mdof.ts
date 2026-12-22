@@ -7,6 +7,7 @@ import {
   assembleNodalForcesWithDiagnostics,
   elementNodeCountForBlock,
   getNormalizedModel,
+  hasAdvancedLoadPrimitives,
   maxAbs
 } from "./solver";
 import {
@@ -16,7 +17,7 @@ import {
   type CsrMatrix
 } from "./sparse";
 import { SPARSE_ALGEBRA_POLICY } from "./sparse-policy";
-import { expandFreeVector, hasAdvancedLoadPrimitives, prepareStructuralSystem, type PreparedStructuralSystem } from "./structural-system";
+import { expandFreeVector, prepareStructuralSystem, type PreparedStructuralSystem } from "./structural-system";
 import { solveModalSubspace } from "./modal";
 import {
   boundedTimeStepSeconds,

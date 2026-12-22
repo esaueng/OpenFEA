@@ -238,7 +238,23 @@ export function loadCaseDiagnostics(study: Study, usesLoadCombinations: boolean)
       }
     }
   }
+  for (const { combinationId, caseId, message } of reversedBearingLoads(study)) {
+    diagnostics.push(diagnostic("loads", `validation-combination-push-only-${combinationId}-${caseId}`, message));
+  }
   return diagnostics;
+}
+
+/** Enabled combinations that multiply a bearing load by a negative factor: its pressure would pull on the hole. */
+export function reversedBearingLoads(study: Pick<Study, "loads" | "loadCases" | "loadCombinations">): Array<{ combinationId: string; caseId: string; message: string }> {
+  return (study.loadCombinations ?? []).filter(({ enabled }) => enabled).flatMap((combination) => combination.factors.flatMap(({ caseId, factor }) => {
+    const loadCase = factor < 0 ? study.loadCases?.find((candidate) => candidate.id === caseId) : undefined;
+    const load = loadCase && study.loads.find((candidate) => candidate.type === "bearing_load" && loadCase.loadIds.includes(candidate.id));
+    return loadCase && load ? [{
+      combinationId: combination.id,
+      caseId,
+      message: `Combination ${combination.name} reverses load case ${loadCase.name}, but its bearing load ${boundaryEntryName(load)} can only push. Use a positive factor, or make a load case with the bearing load in the other direction.`
+    }] : [];
+  }));
 }
 
 /**
