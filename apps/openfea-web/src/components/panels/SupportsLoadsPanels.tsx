@@ -7,7 +7,7 @@ import { Gauge, Plus, ScanLine, Thermometer, Weight, X } from "lucide-react";
 
 import { massKgForPayloadMaterial, payloadMaterialForId, payloadMaterials, type PayloadMaterialCategory } from "@openfea/materials";
 
-import { assertNever, isSupportedConstraintType, isSupportedLoadType, SUPPORT_COMPONENTS, type Constraint, type DisplayFace, type DisplayModel, type Load, type LoadCase, type LoadCombination, type Project, type Study, type SupportComponent, type SupportedConstraintType, type SupportedLoadType } from "@openfea/schema";
+import { assertNever, isSupportedConstraintType, isSupportedLoadType, SUPPORT_COMPONENTS, type Constraint, type DisplayFace, type DisplayModel, type Load, type LoadCase, type LoadCombination, type NamedSelection, type Project, type Study, type SupportComponent, type SupportedConstraintType, type SupportedLoadType } from "@openfea/schema";
 import { CONSTRAINT_DEFINITIONS, LOAD_DEFINITIONS, parameterProblems, selectionRefsFor, STUDY_TYPES, type BoundaryControl, type BoundaryDefinition } from "@openfea/study-core";
 
 import { axisCrossesFace, componentsForFields, createViewerLoadMarkers, directionChoiceForVector, directionForLoadType, directionLabelForVector, directionParametersFor, directionVectorFor, equivalentForceForLoad, LOAD_DIRECTION_LABELS, loadMagnitudeError, loadMarkerOrdinalLabel, payloadObjectForLoad, storedLoadDirectionVector, typedLoadDirection, unitsForLoadType, type LoadApplicationPoint, type LoadDirection, type LoadDirectionChoice, type LoadDirectionLabel, type LoadType, type PayloadLoadMetadata, type PayloadMassMode } from "../../loadPreview";
@@ -28,7 +28,7 @@ import type { RightPanelProps } from "./RightPanelProps";
 import { WorkingSelectionBar } from "./NamedSelectionsDialog";
 import { isManagedNamedSelection, selectionFaceIds } from "../../namedSelections";
 import { selectionDisplayName } from "../../selectionLabels";
-import { loadMovedToFace } from "../../state/loadCommands";
+import { loadMovedToFace, loadOnHoleFaces } from "../../state/loadCommands";
 import { QuantityField } from "./QuantityField";
 import { RemotePointField, remotePointProblem } from "./RemotePointField";
 import { EffectLine, EntryPlacement, useEntryMove, useOpenEntry } from "./BoundaryFields";
@@ -569,18 +569,20 @@ function EntryRow({ name, icon, title, detail, effect, editing, triggerRef, onEd
 }
 
 /** Holds the place of an effect that needs a face area and a value. */
-function pendingLoadEffect(type: LoadType, faces: readonly DisplayFace[]): string | null {
+function pendingLoadEffect({ type, parameters }: LoadEntry, faces: readonly DisplayFace[]): string | null {
+  // The value is there, so it is the face or the direction that gives no pressure.
+  if (type === "bearing_load" && Number(parameters.value) > 0 && facesAreaMm2(faces) !== undefined) return null;
   const results: Partial<Record<LoadType, string>> = { force: "average pressure", bearing_load: "highest pressure", pressure: "total force", surface_traction: "total force", heat_flux: "total heat" };
   const result = results[type];
   return result ? pendingEffect(result, faces) : null;
 }
 
 /** Only a pressure can follow a closed bore; any other load needs one direction. */
-function directionProblem({ alongFaceNormal, acrossCylinder }: BoundaryDefinition, choice: LoadDirectionChoice | null, direction: LoadDirection | undefined, faces: readonly DisplayFace[]): string | null {
+function directionProblem({ alongFaceNormal, acrossCylinder }: BoundaryDefinition, choice: LoadDirectionChoice | null, direction: LoadDirection | undefined, faces: readonly DisplayFace[], partFaces: readonly DisplayFace[]): string | null {
   if (alongFaceNormal || !direction) return null;
   const typed = typedDirectionProblem(choice);
   if (typed) return typed;
-  if (acrossCylinder) return bearingProblem(faces, direction);
+  if (acrossCylinder) return bearingProblem(faces, direction, partFaces);
   return Math.hypot(...direction) === 0
     ? "The sides of this face point different ways and cancel out, so it has no single direction. Choose Along axis."
     : null;
@@ -596,6 +598,28 @@ function NearestDirectionButton({ faces, direction, displayModel, onChange }: { 
   const nearest = axis && direction && runsAlongAxis(direction, axis) ? nearestDirectionAcross(direction, axis) : null;
   if (!nearest) return null;
   return <button className="text-button" type="button" onClick={() => onChange(choiceForForm(directionChoiceForVector(nearest, displayModel)))}>Use the nearest direction across the axis</button>;
+}
+
+/** The selections that complete the hole or pin of a bearing load. */
+function restOfHole(definition: BoundaryDefinition, study: Study, displayModel: DisplayModel, faces: readonly DisplayFace[]): NamedSelection[] {
+  const missingIds = new Set(definition.acrossCylinder ? otherFacesOfCylinder(faces, displayModel.faces).map(({ id }) => id) : []);
+  return additionalFaceOptions(study).filter(({ geometryRefs }) => geometryRefs.some(({ entityId }) => missingIds.has(entityId)));
+}
+
+function restOfHoleText(count: number): string {
+  return `${count === 1 ? "Another face belongs" : `${count} other faces belong`} to the same hole or pin.`;
+}
+
+/** Offers the rest of a split hole or pin. With `added` the button takes it away again, so the keyboard keeps its place. */
+function RestOfHoleOffer({ count, added = false, onToggle }: { count: number; added?: boolean; onToggle: () => void }) {
+  if (!count) return null;
+  const them = count === 1 ? "it" : "them";
+  return (
+    <p className="field-note">
+      <span role="status">{added ? `Saving adds the ${count === 1 ? "other face" : `${count} other faces`} of this hole or pin.` : restOfHoleText(count)}</span>{" "}
+      <button className="text-button" type="button" onClick={onToggle}>{added ? `Leave ${them} out` : `Add ${them}`}</button>
+    </p>
+  );
 }
 
 type LoadEntry = Pick<Load, "type" | "parameters">;
@@ -678,16 +702,15 @@ export function LoadsPanel({
   const magnitudeError = loadMagnitudeError(effectiveDraftValue, loadType ?? "unsupported");
   const extrasErrors = loadExtrasErrors(definition, effectiveDraftValue, extras);
   const draftFaces = selectedFace && !carriesPayload && !actsOnBody ? displayFacesWithFirst(study, displayModel, selectedFace, extraLoadRefsForAdd) : [];
-  const missingFaceIds = new Set(definition.acrossCylinder ? otherFacesOfCylinder(draftFaces, displayModel.faces).map(({ id }) => id) : []);
-  const restOfCylinder = faceOptions.filter(({ geometryRefs }) => geometryRefs.some(({ entityId }) => missingFaceIds.has(entityId)));
+  const missingFaces = restOfHole(definition, study, displayModel, draftFaces);
   const directionParameters = directed && selectedFace ? directionParametersFor(direction, selectedFace, displayModel) : undefined;
   const directionVector = directionParameters?.direction;
-  const directionError = directionProblem(definition, direction, directionVector, draftFaces);
+  const directionError = directionProblem(definition, direction, directionVector, draftFaces, displayModel.faces);
   const draftLoad: Pick<Load, "type" | "parameters"> = {
     type: loadType ?? "unsupported",
     parameters: { value: effectiveDraftValue, units, ...directionParameters }
   };
-  const draftEffect = loadEffect(draftLoad, draftFaces, unitSystem, sampleSolidVolumeMm3(displayModel.coreCloudGeometry)) ?? pendingLoadEffect(draftLoad.type, draftFaces);
+  const draftEffect = loadEffect(draftLoad, draftFaces, unitSystem, sampleSolidVolumeMm3(displayModel.coreCloudGeometry), displayModel.faces) ?? pendingLoadEffect(draftLoad, draftFaces);
   const hasDraftPlacement = carriesPayload
     ? Boolean(selectedPayloadObject) && canAddPayloadMass
     : actsOnBody ? Boolean(bodySelection) : Boolean(selectedFace) && (!needsOpposingFace || Boolean(secondarySelectionRef));
@@ -843,12 +866,7 @@ export function LoadsPanel({
       <EffectLine text={draftEffect} />
       {needsRemotePoint && <RemotePointField point={remotePoint} displayModel={displayModel} unitSystem={unitSystem} onChange={(point) => setTypedRemotePoint({ point, pick: selectedLoadPoint })} />}
       {needsOpposingFace && <OpposingFaceField value={secondarySelectionRef} options={secondaryFaceOptions} onChange={setSecondarySelectionRef} />}
-      {restOfCylinder.length > 0 && (
-        <p className="field-note">
-          {restOfCylinder.length === 1 ? "Another face belongs" : `${restOfCylinder.length} other faces belong`} to the same hole or pin.{" "}
-          <button className="text-button" type="button" onClick={() => restOfCylinder.forEach(({ id }) => toggleExtraLoadRef(id))}>{restOfCylinder.length === 1 ? "Add it" : "Add them"}</button>
-        </p>
-      )}
+      <RestOfHoleOffer count={missingFaces.length} onToggle={() => missingFaces.forEach(({ id }) => toggleExtraLoadRef(id))} />
       {definition.caution && <Callout>{definition.caution}</Callout>}
       {faceOptions.length > 0 && (
         <AdditionalFacesPicker
@@ -1106,7 +1124,8 @@ function LoadEditorList({ thermalStudies, editingId, onEditingIdChange, study, d
         const direction = definition.alongFaceNormal
           ? ` · ${pressureDirectionText(load, faces, displayModel)}`
           : definition.controls.includes("direction") ? ` · ${loadDirectionDescription(load, displayModel, definition.acrossCylinder ? undefined : selectedFace)}` : "";
-        const bearingWarning = definition.acrossCylinder ? bearingProblem(faces, storedLoadDirectionVector(load)) : null;
+        const bearingWarning = definition.acrossCylinder ? bearingProblem(faces, storedLoadDirectionVector(load), displayModel.faces) : null;
+        const missingFaceCount = restOfHole(definition, study, displayModel, faces).length;
         const equivalentForce = load.type === "gravity" ? ` · ${formatEquivalentForce(equivalentForceForLoad(load), unitSystem)} weight` : "";
         const loadLabel = loadLabelsById.get(load.id) ?? storedEntryLabel(load) ?? `L${index + 1}`;
         const loadCaseId = loadCases.find((loadCase) => loadCase.loadIds.includes(load.id))?.id ?? loadCases[0]?.id ?? "";
@@ -1117,7 +1136,7 @@ function LoadEditorList({ thermalStudies, editingId, onEditingIdChange, study, d
             icon={<span className={`item-icon load-type-icon ${load.type}`}><LoadTypeIcon type={load.type} /></span>}
             title={`${loadLabel} · ${supported && definition.quantities.length === 1 ? `${loadTypeLabel(load.type)} · ${formatDisplayNumber(displayLoad.value)} ${displayLoad.units}` : definition.describe(load, { unitSystem, formatNumber: formatDisplayNumber })}`}
             detail={supported ? `${placement}${pointLabel}${direction}${equivalentForce}` : UNSUPPORTED_ENTRY_NOTE}
-            effect={supported ? loadEffect(load, faces, unitSystem, sampleSolidVolumeMm3(displayModel.coreCloudGeometry)) : null}
+            effect={supported ? loadEffect(load, faces, unitSystem, sampleSolidVolumeMm3(displayModel.coreCloudGeometry), displayModel.faces) : null}
             editing={editing}
             triggerRef={(node) => {
               if (node) loadItemRefs.current.set(load.id, node);
@@ -1137,6 +1156,7 @@ function LoadEditorList({ thermalStudies, editingId, onEditingIdChange, study, d
             <EntryFaceList names={faceNames} note={definition.multiFaceNote?.row} />
             {fixedPressureDirection && !editing ? <p className="entry-warning">This direction is fixed and not square to the face, so the solver applies it as a traction. Edit it to press into the face.</p> : null}
             {bearingWarning && !editing ? <p className="entry-warning">{bearingWarning}</p> : null}
+            {missingFaceCount && !editing ? <p className="entry-effect">{restOfHoleText(missingFaceCount)} Edit the load to add {missingFaceCount === 1 ? "it" : "them"}.</p> : null}
             {editing ? (
               <LoadEditForm
                 // Undo while the form is open shows what the load is now.
@@ -1220,9 +1240,17 @@ export function LoadEditForm({ load, study, thermalStudies = [], displayModel, u
     normal: [0, 1, 0],
     stressValue: 0
   }), [selectedDisplayFace, selectedFace?.entityId, selectedFace?.label, targetFace]);
-  const faces = useMemo(() => targetFace
-    ? displayFacesWithFirst(study, displayModel, targetFace, load.selectionRefs)
-    : displayFacesForEntry(study, displayModel, load), [displayModel, load, study, targetFace]);
+  const [completesHole, setCompletesHole] = useState(false);
+  const { placedLoad, faces, missingFaces } = useMemo(() => {
+    const facesOf = ({ selectionRef, selectionRefs }: Load) => targetFace
+      ? displayFacesWithFirst(study, displayModel, targetFace, selectionRefs)
+      : displayFacesForEntry(study, displayModel, { selectionRef, selectionRefs });
+    if (!definition.acrossCylinder) return { placedLoad: load, faces: facesOf(load), missingFaces: [] };
+    const onHole = (addedRefs: string[]) => loadOnHoleFaces(load, targetFace !== undefined, addedRefs);
+    const missingFaces = restOfHole(definition, study, displayModel, facesOf(onHole([])));
+    const placedLoad = onHole(completesHole ? missingFaces.map(({ id }) => id) : []);
+    return { placedLoad, faces: facesOf(placedLoad), missingFaces };
+  }, [completesHole, definition, displayModel, load, study, targetFace]);
   const directionParameters = useMemo(() => {
     const stored = editedLoadDirection(load, study, displayModel, selectedDisplayFace);
     if (type === load.type && chosenDirection === null && (!targetFace || !stored.followsFace)) {
@@ -1232,7 +1260,7 @@ export function LoadEditForm({ load, study, thermalStudies = [], displayModel, u
     return directionParametersFor(directionForLoadType(type, chosenDirection ?? stored.choice, directionFace, displayModel), directionFace, displayModel);
   }, [chosenDirection, directionFace, displayModel, load, selectedDisplayFace, study, targetFace, type]);
   const previewLoad = useMemo<Load>(() => ({
-    ...load,
+    ...placedLoad,
     type,
     parameters: {
       ...(type === load.type ? withoutEditedParameters(load) : parametersForNewLoadType(load.parameters)),
@@ -1242,7 +1270,7 @@ export function LoadEditForm({ load, study, thermalStudies = [], displayModel, u
       ...(directed ? directionParameters : {}),
       ...metadata
     }
-  }), [directed, directionParameters, editedValue, extras, load, metadata, type]);
+  }), [directed, directionParameters, editedValue, extras, load, metadata, placedLoad, type]);
   const pressureAction = alongFaceNormal ? pressureActionOnFaces(previewLoad, faces) : null;
   const shownDirection: LoadDirectionChoice | null = !pressureAction
     // Components show as typed, not at the length they are stored at.
@@ -1251,7 +1279,7 @@ export function LoadEditForm({ load, study, thermalStudies = [], displayModel, u
   const magnitudeError = loadMagnitudeError(editedValue, type);
   const extrasErrors = loadExtrasErrors(definition, editedValue, extras);
   const directionVector = directed ? storedLoadDirectionVector(previewLoad) : undefined;
-  const directionError = directionProblem(definition, shownDirection, directionVector, faces);
+  const directionError = directionProblem(definition, shownDirection, directionVector, faces, displayModel.faces);
   const opposingFaceError = needsOpposingFace && (!secondarySelectionRef || secondarySelectionRef === load.selectionRef)
     ? "Choose a different opposing face."
     : null;
@@ -1313,11 +1341,12 @@ export function LoadEditForm({ load, study, thermalStudies = [], displayModel, u
       {pressureAction?.kind === "traction" && (
         <Callout>This pressure keeps the fixed direction {fixedDirectionText(pressureAction.direction, displayModel)}, which is not square to its face. The solver applies it as a traction in that direction. Choose a side above to make it act square to the face.</Callout>
       )}
-      <EffectLine text={loadEffect(previewLoad, faces, unitSystem, sampleSolidVolumeMm3(displayModel.coreCloudGeometry)) ?? pendingLoadEffect(type, faces)} />
+      <EffectLine text={loadEffect(previewLoad, faces, unitSystem, sampleSolidVolumeMm3(displayModel.coreCloudGeometry), displayModel.faces) ?? pendingLoadEffect(previewLoad, faces)} />
       {needsRemotePoint && <RemotePointField point={remotePoint} displayModel={displayModel} unitSystem={unitSystem} onChange={setRemotePoint} />}
       {needsOpposingFace && <OpposingFaceField value={secondarySelectionRef} options={secondaryFaceOptions} invalid={opposingFaceError !== null} onChange={changeOpposingFace} />}
       {definition.caution && <Callout>{definition.caution}</Callout>}
-      <EntryPlacement selection={selectedRef} label={selectedRef ? selectionDisplayName(study, displayModel, selectedRef.id, unitSystem) : undefined} otherPlaces={load.selectionRefs?.length} move={canMove ? move : null} unitSystem={unitSystem} />
+      <EntryPlacement selection={selectedRef} label={selectedRef ? selectionDisplayName(study, displayModel, selectedRef.id, unitSystem) : undefined} otherPlaces={definition.acrossCylinder ? 0 : load.selectionRefs?.length} move={canMove ? move : null} unitSystem={unitSystem} />
+      <RestOfHoleOffer count={missingFaces.length} added={completesHole} onToggle={() => setCompletesHole(!completesHole)} />
       {formError && <p className="field-error" role="alert">{formError}</p>}
       <div className="edit-actions">
         <button

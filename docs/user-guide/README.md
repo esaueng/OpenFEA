@@ -170,15 +170,19 @@ needs at least one of the two.
   X, Y and Z along the global axes. Its length does not matter, so an editor shows
   the largest of the three as 1. When you move the load to another face, a side
   of the face turns with it, and an axis or a direction you typed stays.
-- A bearing load has to point across the axis of its hole or pin. The form offers
-  only directions that do, and can turn one you typed to the nearest of them. Many
-  CAD programs split a hole into two halves; the form finds the other half and
-  adds it with one click. The shape of the pressure is assumed: for a tight fit,
-  a loose pin or friction, model the pin and use contact instead. Beside a keyway
-  or in an open seat the pressure turns a little, so that it adds up to exactly
-  the force you gave. The highest pressure in the form is an estimate that
-  takes the hole to be equally long all around. In a tapered plate or a cross hole
-  in a shaft it can be 10 to 25% off; the solver uses the real shape.
+- A bearing load has to point across the axis of its hole or pin. The form
+  offers only directions that do, and can turn one you typed to the nearest of
+  them. Many CAD programs split a hole into two halves; the form finds the other
+  half and adds it with one click, also when you edit a load. A load along the
+  split needs both halves. When you move the load to another hole, it leaves all
+  faces of the first one. A hole further along the same axis counts as another
+  hole; choose it under **Additional faces** if one pin runs through both. The
+  shape of the pressure is assumed: for a tight fit, a loose pin or friction,
+  model the pin and use contact instead. Beside a keyway or in an open seat the
+  pressure turns a little, so that it adds up to exactly the force you gave. The
+  highest pressure in the form is an estimate that takes the hole to be equally
+  long all around. In a tapered plate or a cross hole in a shaft it can be 10 to
+  25% off; the solver uses the real shape.
 - Give each hole one bearing load per load case, with the combined force of the
   pin as its size and direction. Two bearing loads on one hole act as two pins:
   opposite ones squeeze the hole instead of cancelling.

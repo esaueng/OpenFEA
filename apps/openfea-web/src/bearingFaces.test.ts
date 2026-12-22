@@ -64,6 +64,18 @@ describe("the faces of a bearing load", () => {
     expect(otherFacesOfCylinder([right, left], part)).toEqual([]);
     expect(otherFacesOfCylinder([flat], part)).toEqual([]);
   });
+
+  test("do not lead to another hole on the same axis", () => {
+    const along = (id: string, middle: number, half: number, z: number) => arc(id, middle, half, { center: [0, 0, z] });
+    // The seats of two bearings, or the ears of a clevis: a face that goes all the way round lacks nothing.
+    expect(otherFacesOfCylinder([bore], [bore, along("seat", 0, 180, 12), along("next to it", 0, 180, 1)])).toEqual([]);
+    const seat = [along("seat right", 0, 90, 12), along("seat left", 180, 90, 12)];
+    expect(otherFacesOfCylinder([right], [right, left, ...seat])).toEqual([left]);
+    expect(otherFacesOfCylinder([right, seat[0]!], [right, left, ...seat])).toEqual([left, seat[1]]);
+    // The halves may differ in length, and one half may be cut in two along the axis.
+    expect(otherFacesOfCylinder([right], [right, along("upper", 180, 90, 0.3), along("lower", 180, 90, -0.3)]).map(({ id }) => id)).toEqual(["upper", "lower"]);
+    expect(otherFacesOfCylinder([right], [right, along("touching", 180, 90, LENGTH_MM * SCALE)])).toEqual([]);
+  });
 });
 
 describe("the direction of a bearing load", () => {
@@ -92,6 +104,19 @@ describe("the direction of a bearing load", () => {
     // At a right angle it may be half of a symmetric part, which only the mesh shows.
     expect(bearingProblem([right], towards(90))).toBeNull();
     expect(bearingProblem([right, left], towards(120))).toBeNull();
+  });
+
+  test("along the split needs both halves of the hole, unless the part ends there", () => {
+    const part = [flat, right, left];
+    expect(bearingProblem([right], [0, 1, 0], part)).toMatch(/presses on one side of its direction only.*Add the other faces of the hole/);
+    expect(bearingPeakPressureMpa([right], [0, 1, 0], FORCE, part)).toBeUndefined();
+    expect(bearingProblem([right, left], [0, 1, 0], part)).toBeNull();
+    expect(bearingProblem([right], [1, 0, 0], part)).toBeNull();
+    // Half of a symmetric part, with its half hole in one face or in two.
+    const [upper, lower] = [arc("upper", 45, 45), arc("lower", -45, 45)];
+    expect(bearingProblem([right], [0, 1, 0], [flat, right])).toBeNull();
+    expect(bearingProblem([upper], [0, 1, 0], [flat, upper, lower])).toBeNull();
+    expect(bearingProblem([upper], [1, 0, 0], [flat, upper, lower])).toMatch(/presses on one side/);
   });
 });
 

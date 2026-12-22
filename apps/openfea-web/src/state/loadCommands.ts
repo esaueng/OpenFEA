@@ -94,6 +94,16 @@ export function loadMovedToFace(study: Study, load: Load, face: DisplayFace): { 
   return { load: { ...load, selectionRef: selection.id, parameters }, namedSelections };
 }
 
+/**
+ * A load on a hole or pin, with `addedRefs` for more faces of it. When it moves
+ * to another one, the faces it had stay behind: a bearing load cannot act on both.
+ */
+export function loadOnHoleFaces(load: Load, moves: boolean, addedRefs: readonly string[]): Load {
+  const { selectionRefs, ...onFirstFace } = load;
+  const refs = [...(moves ? [] : selectionRefs ?? []), ...addedRefs];
+  return refs.length ? { ...load, selectionRefs: refs } : onFirstFace;
+}
+
 export function removeLoadFromStudy(study: Study, loadId: string): StudyEdit {
   return {
     study: patchedStudy(study, {
