@@ -253,7 +253,7 @@ export function ModalResultsPanelContent({
           {lowMassDirections.length > 0 && (
             <p className="panel-warning" role="status">
               <AlertTriangle size={16} />
-              {`Cumulative effective mass is below 90% in ${lowMassDirections.join(", ")}. Request more modes before using these modes for a response in ${lowMassDirections.length === 1 ? "that direction" : "those directions"}.`}
+              {`These modes carry less than 90% of the mass free to move in ${lowMassDirections.join(", ")}. Request more modes before using them for a response in ${lowMassDirections.length === 1 ? "that direction" : "those directions"}.`}
             </p>
           )}
           <p className="modal-participation-note">

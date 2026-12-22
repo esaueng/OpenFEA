@@ -749,7 +749,7 @@ describe("RightPanel payload mass controls", () => {
     expect(markup).toContain("Cumulative");
     expect(markup).toContain("61.0%");
     expect(markup).toContain("60.9%");
-    expect(markup).toContain("Cumulative effective mass is below 90% in X, Y, Z.");
+    expect(markup).toContain("These modes carry less than 90% of the mass free to move in X, Y, Z.");
     expect(markup).toContain("First natural frequency");
     // Solver tonnes (mm-N-s-MPa) display as kilograms.
     expect(markup).toContain("Percent of total mass 10.8 kg");

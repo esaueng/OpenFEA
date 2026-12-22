@@ -4,7 +4,7 @@ import { convergenceRecordForStudy } from "./meshConvergence";
 import { CONVERGED_WITHIN, analyzeConvergence, convergenceHeadline, formatPercent } from "./meshConvergenceAnalysis";
 import { MODAL_DIRECTIONS, cumulativeParticipation } from "./modalMassParticipation";
 import { resultTierChip } from "./resultProvenance";
-import { formatResultMetric, lengthForUnits, type UnitSystem } from "./unitDisplay";
+import { formatResultMetric, formatResultNumber, lengthForUnits, type UnitSystem } from "./unitDisplay";
 
 export type QualityStatus = "pass" | "check" | "concern";
 
@@ -60,7 +60,7 @@ export function assessResultQuality(input: ResultQualityInput): ResultQuality {
   }
   const record = summary.solveRecord;
   return finish([
-    ...(record ? recordLines(record, summary, input.unitSystem) : [missingRecordLine()]),
+    ...(record ? recordLines(record, summary, input.study, input.unitSystem) : [missingRecordLine()]),
     ...(isModalResultSummary(summary) ? modalLines(summary.requestedModeCount, summary.convergedModeCount, summary.massParticipation) : []),
     convergenceLine(input)
   ]);
@@ -81,14 +81,16 @@ function missingRecordLine(): QualityLine {
   return { id: "record", label: "Solve record", value: "Not saved", status: "check", detail: "This result was saved by an earlier version, without its mesh and solver checks. Run it again to get them." };
 }
 
-function recordLines(record: SolveRecord, summary: ResultSummary, unitSystem: UnitSystem): QualityLine[] {
-  const lines: QualityLine[] = [meshLine(record.mesh)];
-  if (record.mesh.flaggedElements !== undefined) lines.push(shapeLine(record.mesh.flaggedElements, record.mesh.elements));
+function recordLines(record: SolveRecord, summary: ResultSummary, study: Study, unitSystem: UnitSystem): QualityLine[] {
+  const affected = meshAffects(summary);
+  const lines: QualityLine[] = [meshLine(record.mesh, affected)];
+  if (record.mesh.flaggedElements !== undefined) lines.push(shapeLine(record.mesh.flaggedElements, record.mesh.elements, affected));
   if (record.equations.equilibriumError !== undefined) lines.push(equilibriumLine(record.equations.equilibriumError, isThermalResultSummary(summary)));
   if (record.equations.residual !== undefined) lines.push(residualLine(record.equations.residual, record.equations.residualKind, isModalResultSummary(summary)));
   if (isStructuralResultSummary(summary)) {
     if (summary.transient) {
-      const timeStep = timeStepLine(summary.transient, record.fundamentalFrequencyHz);
+      const profile = summary.provenance?.loadProfile ?? (study.type === "dynamic_structural" ? study.solverSettings.loadProfile : undefined);
+      const timeStep = timeStepLine(summary.transient, record.fundamentalFrequencyHz, profile);
       if (timeStep) lines.push(timeStep);
     }
     if (record.stress) lines.push(...stressLines(record.stress, unitSystem));
@@ -96,13 +98,38 @@ function recordLines(record: SolveRecord, summary: ResultSummary, unitSystem: Un
   return lines;
 }
 
-function meshLine(mesh: SolveRecord["mesh"]): QualityLine {
+/** What the mesh limits in each analysis, for the lines every analysis shares. */
+interface MeshAffects {
+  linearElements: string;
+  quadraticElements: string;
+  quantity: string;
+}
+
+function meshAffects(summary: ResultSummary): MeshAffects {
+  if (isModalResultSummary(summary)) return {
+    linearElements: "Linear elements are too stiff in bending, so frequencies read high on a coarse mesh.",
+    quadraticElements: "Quadratic elements follow bending mode shapes well.",
+    quantity: "stiffness"
+  };
+  if (isThermalResultSummary(summary)) return {
+    linearElements: "Linear elements hold one heat flux value each, so peak heat flux reads low on a coarse mesh.",
+    quadraticElements: "Quadratic elements follow temperature and heat flux gradients well.",
+    quantity: "heat flux"
+  };
+  return {
+    linearElements: "Linear elements are too stiff in bending: displacement and stress read low on a coarse mesh.",
+    quadraticElements: "Quadratic elements follow bending and stress gradients well.",
+    quantity: "stress"
+  };
+}
+
+function meshLine(mesh: SolveRecord["mesh"], affected: MeshAffects): QualityLine {
   const value = `${mesh.elements.toLocaleString()} ${elementTypeLabel(mesh.elementType)}`;
   switch (mesh.elementType) {
     case "Tet10":
-      return { id: "mesh", label: "Elements", value, status: "pass", detail: "Quadratic elements follow bending and stress gradients well." };
+      return { id: "mesh", label: "Elements", value, status: "pass", detail: affected.quadraticElements };
     case "Tet4":
-      return { id: "mesh", label: "Elements", value, status: "check", detail: "Linear elements are too stiff in bending: displacement and stress read low on a coarse mesh. Refine the mesh and confirm with a mesh convergence check." };
+      return { id: "mesh", label: "Elements", value, status: "check", detail: `${affected.linearElements} Refine the mesh and compare.` };
     case "mixed":
       return { id: "mesh", label: "Elements", value, status: "check", detail: "Linear and quadratic elements are mixed. Read results away from where they meet." };
   }
@@ -116,7 +143,7 @@ export function elementTypeLabel(type: SolveRecord["mesh"]["elementType"]): stri
   }
 }
 
-function shapeLine(flagged: number, elements: number): QualityLine {
+function shapeLine(flagged: number, elements: number, affected: MeshAffects): QualityLine {
   const share = flagged / elements;
   const status = grade(share, LIMITS.flaggedElementShare);
   return {
@@ -126,7 +153,7 @@ function shapeLine(flagged: number, elements: number): QualityLine {
     status,
     detail: status === "pass"
       ? "Every element is inside the shape limits."
-      : "Long or flat elements read stress badly. In the Mesh step use Show worst elements, and refine if any sit near the peak."
+      : `Long or flat elements read ${affected.quantity} badly. In the Mesh step use Show worst elements, and refine if any sit where the result matters.`
   };
 }
 
@@ -158,24 +185,43 @@ function residualLine(residual: number, kind: SolveRecord["equations"]["residual
   };
 }
 
-function timeStepLine(transient: NonNullable<StructuralResultSummary["transient"]>, frequencyHz: number | undefined): QualityLine | null {
+/** A load spread over this many periods of the first mode overshoots its static response by at most 1/(10π), about 3%. */
+const SLOW_LOAD_PERIODS = 10;
+
+function timeStepLine(transient: NonNullable<StructuralResultSummary["transient"]>, frequencyHz: number | undefined, loadProfile: string | undefined): QualityLine | null {
   if (frequencyHz === undefined) return null;
   const period = 1 / frequencyHz;
   const steps = period / transient.timeStep;
-  const status: QualityStatus = steps >= STEPS_PER_PERIOD.pass ? "pass" : steps >= STEPS_PER_PERIOD.check ? "check" : "concern";
-  const framesMissPeaks = period / transient.outputInterval < STEPS_PER_PERIOD.check;
-  const needed = formatResultMetric(period / STEPS_PER_PERIOD.pass, "s");
-  return {
-    id: "time_step",
+  const line = {
+    id: "time_step" as const,
     label: "Time steps per first-mode period",
-    value: steps >= 10 ? steps.toFixed(0) : Number(steps.toPrecision(2)).toString(),
-    status: status === "pass" && framesMissPeaks ? "check" : status,
-    detail: status === "pass"
-      ? framesMissPeaks
-        ? "The step follows the first mode, but peaks are read only at saved frames, which are too far apart to catch it. Shorten the output interval."
-        : `The step follows the first mode (${formatResultMetric(frequencyHz, "Hz")}).`
-      : `The part's first mode is ${formatResultMetric(frequencyHz, "Hz")}. Steps longer than ${needed} (a twentieth of its period) lose the vibration, so this shows only the slow response to the load. Use a step of ${needed} or less to see it ring.`
+    value: steps >= 10 ? steps.toFixed(0) : Number(steps.toPrecision(2)).toString()
   };
+  const frequency = formatResultMetric(frequencyHz, "Hz");
+  if (steps >= STEPS_PER_PERIOD.pass) {
+    return period / transient.outputInterval < STEPS_PER_PERIOD.check
+      ? { ...line, status: "check", detail: "The step follows the first mode, but peaks are read only at saved frames, which are too far apart to catch it. Shorten the output interval." }
+      : { ...line, status: "pass", detail: `The step follows the first mode (${frequency}).` };
+  }
+  const needed = formatDurationSeconds(period / STEPS_PER_PERIOD.pass);
+  const periodsUnderLoad = (transient.endTime - transient.startTime) / period;
+  // Every profile but the step spreads its load over the whole run.
+  if (loadProfile !== undefined && loadProfile !== "step" && periodsUnderLoad >= SLOW_LOAD_PERIODS) {
+    return {
+      ...line,
+      status: "check",
+      detail: `The step is too long to follow the first mode (${frequency}). The load is spread over ${Math.round(periodsUnderLoad).toLocaleString()} of its periods, so the part follows it almost as it would a static load and little vibration is missed. For a sudden load or impact use ${needed} or less.`
+    };
+  }
+  return {
+    ...line,
+    status: steps >= STEPS_PER_PERIOD.check ? "check" : "concern",
+    detail: `The first mode is ${frequency}. Steps longer than ${needed} (a twentieth of its period) do not follow the vibration, so peak stress and displacement can be wrong. Use a step of ${needed} or less.`
+  };
+}
+
+function formatDurationSeconds(seconds: number): string {
+  return seconds < 0.01 ? `${formatResultNumber(seconds * 1000)} ms` : `${formatResultNumber(seconds)} s`;
 }
 
 function stressLines(stress: NonNullable<SolveRecord["stress"]>, unitSystem: UnitSystem): QualityLine[] {
@@ -232,29 +278,41 @@ function modalLines(requested: number, converged: number, participation: ModalMa
   return lines;
 }
 
+/**
+ * Share of the mass free to move that the modes account for. Mass lumped on
+ * supported nodes never moves, so against the total mass a coarse mesh could not
+ * reach the acceptance level with any number of modes.
+ */
+function capturedMassShare(participation: ModalMassParticipation): number[] {
+  return cumulativeParticipation(participation).map((ratio, index) => {
+    const free = participation.unconstrainedMass[index]!;
+    return free > 0 ? ratio * participation.totalMass / free : 1;
+  });
+}
+
 export function lowEffectiveMassDirections(participation: ModalMassParticipation): string[] {
-  const cumulative = cumulativeParticipation(participation);
-  return MODAL_DIRECTIONS.filter((_, index) => cumulative[index]! < REQUIRED_EFFECTIVE_MASS);
+  const captured = capturedMassShare(participation);
+  return MODAL_DIRECTIONS.filter((_, index) => captured[index]! < REQUIRED_EFFECTIVE_MASS);
 }
 
 function effectiveMassLine(participation: ModalMassParticipation): QualityLine {
-  const cumulative = cumulativeParticipation(participation);
+  const captured = capturedMassShare(participation);
   const low = lowEffectiveMassDirections(participation);
   return {
     id: "effective_mass",
     label: "Cumulative effective mass",
-    value: MODAL_DIRECTIONS.map((direction, index) => `${direction} ${(cumulative[index]! * 100).toFixed(0)}%`).join(", "),
+    value: MODAL_DIRECTIONS.map((direction, index) => `${direction} ${Math.floor(captured[index]! * 100 + 1e-6)}%`).join(", "),
     status: low.length ? "check" : "pass",
     detail: low.length
-      ? `Below 90% in ${joinWords(low)}. These modes miss part of the part's response to base motion or loads in ${low.length === 1 ? "that direction" : "those directions"}. Request more modes if ${low.length === 1 ? "it matters" : "they matter"} to you.`
-      : "At least 90% in every direction, enough to represent the response to base motion."
+      ? `Below 90% of the mass free to move in ${joinWords(low)}. A response to base motion or loads in ${low.length === 1 ? "that direction" : "those directions"} needs more modes.`
+      : "At least 90% of the mass free to move in every direction, enough to represent the response to base motion."
   };
 }
 
 function convergenceLine({ summary, study, variant, convergenceRecords, unitSystem }: ResultQualityInput): QualityLine {
   const base = { id: "convergence" as const, label: "Mesh convergence" };
   if (study.type !== "static_stress") {
-    return { ...base, value: "Not checked", status: "check", detail: `${convergenceSubject(summary)} Solve again with a finer mesh and compare before relying on them.` };
+    return { ...base, value: "Not checked", status: "check", detail: convergenceUnchecked(summary) };
   }
   const found = convergenceRecordForStudy(convergenceRecords, study, variant?.kind === "case" ? variant.caseId : undefined);
   if (!found) return { ...base, value: "Not checked", status: "check", detail: "One mesh cannot show its own error. Run Mesh convergence in the Mesh step." };
@@ -278,10 +336,10 @@ function convergenceLine({ summary, study, variant, convergenceRecords, unitSyst
   }
 }
 
-function convergenceSubject(summary: ResultSummary): string {
-  if (isModalResultSummary(summary)) return "Frequencies change with the mesh, usually falling as it is refined.";
-  if (isThermalResultSummary(summary)) return "Peak heat flux changes with the mesh.";
-  return "Peak stress changes with the mesh.";
+function convergenceUnchecked(summary: ResultSummary): string {
+  if (isModalResultSummary(summary)) return "Frequencies change with the mesh, usually falling as it is refined. Solve again with a finer mesh and compare before relying on them.";
+  if (isThermalResultSummary(summary)) return "Peak heat flux changes with the mesh. Solve again with a finer mesh and compare before relying on it.";
+  return "Peak stress changes with the mesh. Solve again with a finer mesh and compare before relying on it.";
 }
 
 export interface ConditionalAssessment {

@@ -126,8 +126,8 @@ describe("result quality", () => {
   test("a time step longer than a twentieth of the first period is called out", () => {
     const transient = { analysisType: "dynamic_structural" as const, startTime: 0, endTime: 0.1, timeStep: 0.005, outputInterval: 0.005, frameCount: 21, peakDisplacementTimeSeconds: 0.1, peakDisplacement: 1 };
     const dynamic = { ...study, type: "dynamic_structural" } as unknown as Study;
-    const at = (timeStep: number, outputInterval: number, fundamentalFrequencyHz?: number) => assessResultQuality({
-      summary: structural({ transient: { ...transient, timeStep, outputInterval } }, { ...solveRecord, ...(fundamentalFrequencyHz ? { fundamentalFrequencyHz } : {}) }),
+    const at = (timeStep: number, outputInterval: number, fundamentalFrequencyHz?: number, loadProfile = "step") => assessResultQuality({
+      summary: structural({ provenance: { ...provenance, loadProfile }, transient: { ...transient, timeStep, outputInterval } }, { ...solveRecord, ...(fundamentalFrequencyHz ? { fundamentalFrequencyHz } : {}) }),
       study: dynamic,
       unitSystem: "SI"
     });
@@ -135,7 +135,10 @@ describe("result quality", () => {
     const coarse = line(at(0.005, 0.005, 4000), "time_step");
     expect(coarse).toMatchObject({ status: "concern", value: "0.05" });
     expect(coarse.detail).toContain("4,000 Hz");
-    expect(coarse.detail).toContain("0.0000125 s");
+    expect(coarse.detail).toContain("0.0125 ms");
+    // A ramp over 400 periods is followed statically; one over 4 is not.
+    expect(line(at(0.005, 0.005, 4000, "ramp"), "time_step")).toMatchObject({ status: "check", detail: expect.stringContaining("400 of its periods") });
+    expect(line(at(0.01, 0.01, 40, "ramp"), "time_step").status).toBe("concern");
     expect(line(at(1 / 40000, 1 / 40000, 4000), "time_step").status).toBe("check");
     expect(line(at(1 / 80000, 1 / 40000, 4000), "time_step").status).toBe("pass");
     expect(line(at(1 / 80000, 0.005, 4000), "time_step")).toMatchObject({ status: "check", detail: expect.stringContaining("output interval") });
@@ -156,7 +159,9 @@ describe("result quality", () => {
     const quality = assessResultQuality({ summary, study: { ...study, type: "modal_analysis" } as unknown as Study, unitSystem: "SI" });
     expect(quality.lines.map((entry) => entry.id)).toEqual(["mesh", "shape", "residual", "modes", "effective_mass", "convergence"]);
     expect(line(quality, "modes")).toMatchObject({ status: "concern", value: "1 of 2" });
-    expect(line(quality, "effective_mass")).toMatchObject({ status: "check", value: "X 10%, Y 95%, Z 61%", detail: expect.stringContaining("Below 90% in X and Z.") });
+    expect(line(quality, "effective_mass")).toMatchObject({ status: "check", value: "X 10%, Y 95%, Z 61%", detail: expect.stringContaining("in X and Z.") });
+    // Mass lumped on supported nodes cannot move, so it is not held against the modes.
+    expect(lowEffectiveMassDirections({ ...summary.massParticipation!, unconstrainedMass: [0.1, 0.96, 0.65] })).toEqual([]);
     expect(lowEffectiveMassDirections(summary.massParticipation!)).toEqual(["X", "Z"]);
     expect(line(quality, "convergence").detail).toContain("Frequencies");
   });
@@ -170,6 +175,7 @@ describe("result quality", () => {
     const quality = assessResultQuality({ summary, study: { ...study, type: "steady_state_thermal" } as unknown as Study, unitSystem: "SI" });
     expect(line(quality, "equilibrium")).toMatchObject({ label: "Heat balance error", status: "pass" });
     expect(quality.lines.some((entry) => entry.id === "stress_jump" || entry.id === "peak_location")).toBe(false);
+    expect(quality.lines.map((entry) => entry.detail).join(" ")).not.toMatch(/stress|bending|displacement/i);
   });
 
   test("a preview or estimate gets no mesh or solver credit", () => {
