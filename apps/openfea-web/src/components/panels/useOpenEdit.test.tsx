@@ -7,8 +7,9 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import { runtimeFor, sampleWorkspace } from "../../state/testSupport";
 import { studyOf } from "../../state/workspaceState";
 import { ContactBehavior } from "./ContactBehavior";
+import { DirectionField, typedDirectionProblem } from "./DirectionField";
 import { MeshLocalSizingSection } from "./MeshLocalSizingSection";
-import { OpenEditsContext } from "./useOpenEdit";
+import { OpenEditsContext, useOpenEdit } from "./useOpenEdit";
 
 afterEach(cleanup);
 
@@ -67,4 +68,19 @@ describe("fields that store a number when they are left", () => {
     unmount();
     expect(edits.any()).toBe(false);
   });
+});
+
+test("a typed direction that cannot be used takes the focus to its component, not to the list of axes", async () => {
+  function Form({ direction }: { direction: [number, number, number] }) {
+    const problem = typedDirectionProblem(direction);
+    const form = useOpenEdit<HTMLDivElement>({ commit: vi.fn(), problem });
+    return <div ref={form}><DirectionField faceSides="offered" value={direction} invalid={problem !== null} onChange={vi.fn()} /></div>;
+  }
+  const { edits, status, rerender } = show(<Form direction={[1, Number.NaN, 0]} />);
+  expect(edits.commit()).toBe(false);
+  expect(status()).toBe("Correct the open edit first. Enter X, Y and Z for the direction.");
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Y" })));
+  rerender(<OpenEditsContext value={edits}><Form direction={[0, 0, 0]} /></OpenEditsContext>);
+  expect(edits.commit()).toBe(false);
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "X" })));
 });

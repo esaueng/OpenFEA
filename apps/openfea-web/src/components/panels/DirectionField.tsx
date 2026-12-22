@@ -40,6 +40,8 @@ export function DirectionField({ faceSides, value, invalid, isAxisUsable = () =>
 }) {
   const alongFaceNormal = faceSides === "only";
   const typed = !alongFaceNormal && Array.isArray(value) ? value : null;
+  // Of typed components, only their own fields are at fault.
+  const choiceInvalid = invalid && !typed;
   // A look at another choice does not lose what was typed.
   const [lastTyped, setLastTyped] = useState<LoadDirection | null>(null);
   const choose = (direction: LoadDirectionChoice) => {
@@ -54,7 +56,7 @@ export function DirectionField({ faceSides, value, invalid, isAxisUsable = () =>
   return (
     <div className="field direction-field">
       <HelpLabel helpId="loadDirection">Direction</HelpLabel>
-      {faceSides === "none" ? null : <div className={`segmented direction-choice${alongFaceNormal ? " pressure-direction" : ""}`} aria-invalid={invalid || undefined} role="radiogroup" aria-label="Direction" onKeyDown={handleRadioGroupKeyDown}>
+      {faceSides === "none" ? null : <div className={`segmented direction-choice${alongFaceNormal ? " pressure-direction" : ""}`} aria-invalid={choiceInvalid || undefined} role="radiogroup" aria-label="Direction" onKeyDown={handleRadioGroupKeyDown}>
         {options.map((option, index) => (
           <button
             key={option.id}
@@ -73,7 +75,7 @@ export function DirectionField({ faceSides, value, invalid, isAxisUsable = () =>
       {axis || typed ? (
         <select
           aria-label="Axis direction"
-          aria-invalid={invalid || undefined}
+          aria-invalid={choiceInvalid || undefined}
           value={axis ?? TYPED}
           onChange={(event) => choose(event.currentTarget.value === TYPED ? [...(lastTyped ?? AXIS_DIRECTION_VECTORS[axis ?? "-Z"])] : event.currentTarget.value as AxisLabel)}
         >
@@ -81,13 +83,14 @@ export function DirectionField({ faceSides, value, invalid, isAxisUsable = () =>
           <option value={TYPED}>Other: type X, Y and Z</option>
         </select>
       ) : null}
-      {typed && <TypedDirection value={typed} onChange={onChange} />}
+      {typed && <TypedDirection value={typed} invalid={invalid} onChange={onChange} />}
     </div>
   );
 }
 
-function TypedDirection({ value, onChange }: { value: LoadDirection; onChange: (direction: LoadDirection) => void }) {
-  const zero = value.every((component) => component === 0);
+function TypedDirection({ value, invalid, onChange }: { value: LoadDirection; invalid: boolean; onChange: (direction: LoadDirection) => void }) {
+  // One that is no number is at fault alone; otherwise all three together are.
+  const readable = value.every(Number.isFinite);
   return (
     <>
       <div className="probe-fields" role="group" aria-label="Direction components">
@@ -98,7 +101,7 @@ function TypedDirection({ value, onChange }: { value: LoadDirection; onChange: (
             kind="ratio"
             value={value[index]!}
             unitSystem="SI"
-            invalid={zero || !Number.isFinite(value[index])}
+            invalid={readable ? invalid : !Number.isFinite(value[index])}
             onChange={(component) => onChange(value.map((current, position) => position === index ? component : current) as LoadDirection)}
           />
         ))}
