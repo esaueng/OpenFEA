@@ -102,16 +102,23 @@ export function bracketGeoScript(descriptor: BracketGeometryDescriptor = {}): st
   const ribEndX = Math.min(baseLength, uprightWidth + gussetLength);
   const front = "-eps, -eps";
   const back = `${fmt(baseDepth)} + eps`;
+  const onBack = (depth: number) => `${fmt(depth)} - eps`;
+  const baseHoles = holes.filter((hole) => hole.center[2] <= baseHeight);
   // One surface group per display face, named by its id, so a load or support
   // reaches exactly the face the viewer shows. Boxes pick whole CAD surfaces.
   const displayFaces: Array<[faceId: string, box: string]> = [
     ["face-base-bottom", `${fmt(uprightWidth)} - eps, -eps, ${fmt(baseHeight)} - eps, ${fmt(baseLength)} + eps, ${back}, ${fmt(baseHeight)} + eps`],
     ["face-base-end", `${fmt(baseLength)} - eps, -eps, -eps, ${fmt(baseLength)} + eps, ${back}, ${fmt(baseHeight)} + eps`],
+    ["face-base-heel", `${front}, -eps, eps, ${back}, ${fmt(baseHeight)} + eps`],
     ["face-base-front", `${front}, -eps, ${fmt(baseLength)} + eps, eps, ${fmt(baseHeight)} + eps`],
+    ["face-base-back", `-eps, ${onBack(baseDepth)}, -eps, ${fmt(baseLength)} + eps, ${back}, ${fmt(baseHeight)} + eps`],
+    ...baseHoles.map((hole, index): [string, string] => [`face-base-hole-${index + 1}`, holeBoundingBox(hole, dims)]),
     ["face-upright-front", `${front}, ${fmt(baseHeight)} - eps, ${fmt(uprightWidth)} + eps, eps, ${fmt(uprightHeight)} + eps`],
+    ["face-upright-back", `-eps, ${onBack(uprightDepth)}, ${fmt(baseHeight)} - eps, ${fmt(uprightWidth)} + eps, ${fmt(uprightDepth)} + eps, ${fmt(uprightHeight)} + eps`],
     ["face-upright-left", `${front}, ${fmt(baseHeight)} - eps, eps, ${back}, ${fmt(uprightHeight)} + eps`],
     ["face-upright-right", `${fmt(uprightWidth)} - eps, -eps, ${fmt(baseHeight)} - eps, ${fmt(uprightWidth)} + eps, ${back}, ${fmt(uprightHeight)} + eps`],
-    ["face-web-front", `${fmt(uprightWidth)} - eps, ${fmt(gussetOffset)} - eps, ${fmt(baseHeight)} - eps, ${fmt(ribEndX)} + eps, ${fmt(gussetOffset)} + eps, ${fmt(uprightHeight)} + eps`]
+    ["face-web-front", `${fmt(uprightWidth)} - eps, ${fmt(gussetOffset)} - eps, ${fmt(baseHeight)} - eps, ${fmt(ribEndX)} + eps, ${fmt(gussetOffset)} + eps, ${fmt(uprightHeight)} + eps`],
+    ["face-web-back", `${fmt(uprightWidth)} - eps, ${onBack(gussetOffset + gussetThickness)}, ${fmt(baseHeight)} - eps, ${fmt(ribEndX)} + eps, ${fmt(gussetOffset + gussetThickness)} + eps, ${fmt(uprightHeight)} + eps`]
   ];
   // No box fits the sloped face alone: it is the rib's surface that lies in none
   // of its four other planes (front, back, and those it shares with the upright and the base).

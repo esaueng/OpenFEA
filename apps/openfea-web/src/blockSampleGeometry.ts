@@ -27,48 +27,85 @@ export const BLOCK_SAMPLE_DIMENSIONS: Record<BlockSampleId, Dimensions> = {
   column: { x: 15, y: 360, z: 30, units: "mm" }
 };
 
-/** The column as drawn: it stands on y = 0. */
-export const COLUMN_DISPLAY_SIZE: [number, number, number] = [
-  (DRAWN_LENGTH * BLOCK_SAMPLE_DIMENSIONS.column.x) / BLOCK_SAMPLE_DIMENSIONS.column.y,
-  DRAWN_LENGTH,
-  (DRAWN_LENGTH * BLOCK_SAMPLE_DIMENSIONS.column.z) / BLOCK_SAMPLE_DIMENSIONS.column.y
-];
+type Point = [number, number, number];
 
-const FACES: Record<BlockSampleId, DisplayModel["faces"]> = {
+/** Each bar as drawn, centred on x = z = 0. */
+export const BLOCK_SAMPLE_BOXES: Record<BlockSampleId, { size: Point; centerY: number }> = {
+  plate: { size: drawnSize("plate"), centerY: drawnSize("plate")[1] / 2 },
+  cantilever: { size: drawnSize("cantilever"), centerY: 0.18 },
+  // It stands on y = 0.
+  column: { size: drawnSize("column"), centerY: DRAWN_LENGTH / 2 }
+};
+
+function drawnSize(sample: BlockSampleId): Point {
+  const { x, y, z } = BLOCK_SAMPLE_DIMENSIONS[sample];
+  const longest = Math.max(x, y, z);
+  return [(x * DRAWN_LENGTH) / longest, (y * DRAWN_LENGTH) / longest, (z * DRAWN_LENGTH) / longest];
+}
+
+type BlockFace = readonly [id: string, label: string, color: string, normal: Point, stressValue: number];
+
+/** The payload's face comes first: it lies on the beam's top, which has a face of its own. */
+export const PAYLOAD_FACE_ID = "face-load-top";
+
+/** All six sides of each bar. The first four ids are older than the others, whichever sides they stand for. */
+const FACES: Record<BlockSampleId, readonly BlockFace[]> = {
   plate: [
-    { id: "face-base-left", label: "Fixed end face", color: "#4da3ff", center: [-1.9, 0.14, 0], normal: [-1, 0, 0], stressValue: 82 },
-    { id: "face-load-top", label: "End payload mass", color: "#f59e0b", center: BEAM_PAYLOAD.center, normal: [0, 1, 0], stressValue: 118 },
-    { id: "face-web-front", label: "Beam top face", color: "#22c55e", center: [0.0, 0.28, 0], normal: [0, 1, 0], stressValue: 92 },
-    { id: "face-base-bottom", label: "Beam body", color: "#8b949e", center: [0.0, 0.14, 0.0], normal: [0, 0, 1], stressValue: 58 }
+    ["face-base-left", "Fixed end face", "#4da3ff", [-1, 0, 0], 82],
+    ["face-web-front", "Beam top face", "#22c55e", [0, 1, 0], 92],
+    ["face-base-bottom", "Beam front face", "#8b949e", [0, 0, 1], 58],
+    ["face-side-back", "Beam back face", "#8b949e", [0, 0, -1], 0],
+    ["face-side-bottom", "Beam bottom face", "#8b949e", [0, -1, 0], 0],
+    ["face-end-free", "Free end face", "#8b949e", [1, 0, 0], 0]
   ],
   cantilever: [
-    { id: "face-base-left", label: "Fixed end face", color: "#4da3ff", center: [-1.9, 0.18, 0], normal: [-1, 0, 0], stressValue: 132 },
-    { id: "face-load-top", label: "Free end load face", color: "#f59e0b", center: [1.9, 0.18, 0], normal: [1, 0, 0], stressValue: 96 },
-    { id: "face-web-front", label: "Top beam face", color: "#22c55e", center: [0.0, 0.4333, 0], normal: [0, 1, 0], stressValue: 74 },
-    { id: "face-base-bottom", label: "Beam bottom face", color: "#8b949e", center: [0.0, -0.0733, 0], normal: [0, -1, 0], stressValue: 46 }
+    ["face-base-left", "Fixed end face", "#4da3ff", [-1, 0, 0], 132],
+    ["face-load-top", "Free end load face", "#f59e0b", [1, 0, 0], 96],
+    ["face-web-front", "Top beam face", "#22c55e", [0, 1, 0], 74],
+    ["face-base-bottom", "Beam bottom face", "#8b949e", [0, -1, 0], 46],
+    ["face-side-front", "Beam front face", "#8b949e", [0, 0, 1], 0],
+    ["face-side-back", "Beam back face", "#8b949e", [0, 0, -1], 0]
   ],
   column: [
-    { id: "face-base-left", label: "Bottom face", color: "#4da3ff", center: [0, 0, 0], normal: [0, -1, 0], stressValue: 0 },
-    { id: "face-load-top", label: "Top face", color: "#f59e0b", center: [0, DRAWN_LENGTH, 0], normal: [0, 1, 0], stressValue: 0 },
-    { id: "face-web-front", label: "Wide side face", color: "#22c55e", center: [COLUMN_DISPLAY_SIZE[0] / 2, DRAWN_LENGTH / 2, 0], normal: [1, 0, 0], stressValue: 0 },
-    { id: "face-base-bottom", label: "Narrow side face", color: "#8b949e", center: [0, DRAWN_LENGTH / 2, COLUMN_DISPLAY_SIZE[2] / 2], normal: [0, 0, 1], stressValue: 0 }
+    ["face-base-left", "Bottom face", "#4da3ff", [0, -1, 0], 0],
+    ["face-load-top", "Top face", "#f59e0b", [0, 1, 0], 0],
+    ["face-web-front", "Wide side face", "#22c55e", [1, 0, 0], 0],
+    ["face-side-wide-back", "Wide back face", "#22c55e", [-1, 0, 0], 0],
+    ["face-base-bottom", "Narrow side face", "#8b949e", [0, 0, 1], 0],
+    ["face-side-narrow-back", "Narrow back face", "#8b949e", [0, 0, -1], 0]
   ]
 };
 
 export const BLOCK_SAMPLE_FACES: Record<BlockSampleId, DisplayModel["faces"]> = {
-  plate: withAreas("plate"),
-  cantilever: withAreas("cantilever"),
-  column: withAreas("column")
+  plate: [facesOf("plate")[0]!, payloadFace(), ...facesOf("plate").slice(1)],
+  cantilever: facesOf("cantilever"),
+  column: facesOf("column")
 };
 
-/** Every face with its area in mm²; the payload covers only part of the beam's top. */
-function withAreas(sample: BlockSampleId): DisplayModel["faces"] {
+/** Every side with its middle, and its area in mm². */
+function facesOf(sample: BlockSampleId): DisplayModel["faces"] {
   const { x, y, z } = BLOCK_SAMPLE_DIMENSIONS[sample];
-  return FACES[sample].map((face) => {
-    const [across, up] = [x, y, z].filter((_side, axis) => face.normal[axis] === 0) as [number, number];
-    const [from, to] = beamPayloadContact();
-    return { ...face, area: sample === "plate" && face.id === "face-load-top" ? (to - from) * z : across * up };
+  const { size, centerY } = BLOCK_SAMPLE_BOXES[sample];
+  return FACES[sample].map(([id, label, color, normal, stressValue]) => {
+    const [across, up] = [x, y, z].filter((_side, axis) => normal[axis] === 0) as [number, number];
+    const center: Point = [(normal[0] * size[0]) / 2, centerY + (normal[1] * size[1]) / 2, (normal[2] * size[2]) / 2];
+    return { id, label, color, center, normal: [...normal], stressValue, area: across * up };
   });
+}
+
+/** Where the payload rests: part of the beam's top. */
+function payloadFace(): DisplayModel["faces"][number] {
+  const [from, to] = beamPayloadContact();
+  return { id: PAYLOAD_FACE_ID, label: "End payload mass", color: "#f59e0b", center: BEAM_PAYLOAD.center, normal: [0, 1, 0], stressValue: 118, area: (to - from) * BLOCK_SAMPLE_DIMENSIONS.plate.z };
+}
+
+/** The side of the bar that a point of the drawn surface lies on; the payload counts as the face it rests on. */
+export function blockFaceIdAt(sample: BlockSampleId, point: { x: number; y: number; z: number }): string {
+  const { size, centerY } = BLOCK_SAMPLE_BOXES[sample];
+  const offsets = [point.x, point.y - centerY, point.z].map((value, axis) => value / (size[axis]! / 2));
+  if (sample === "plate" && offsets[1]! > 1 + 1e-3) return PAYLOAD_FACE_ID;
+  const axis = offsets.reduce((best, value, index) => (Math.abs(value) > Math.abs(offsets[best]!) ? index : best), 0);
+  return FACES[sample].find(([, , , normal]) => normal[axis] === Math.sign(offsets[axis]!))![0];
 }
 
 /** What the solver meshes: a grid over the block, with the held and the loaded face named. */

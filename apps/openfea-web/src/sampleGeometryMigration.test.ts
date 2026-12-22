@@ -45,3 +45,13 @@ test.each(["cantilever", "column"] as const)("a saved %s is left alone", async (
   const { project, displayModel } = await createLocalSampleProject(sample);
   expect(refreshSampleGeometry(project, displayModel).correction).toBeNull();
 });
+
+test("a sample saved with only some of its faces gets the others, and keeps its own", async () => {
+  const { project, displayModel } = await createLocalSampleProject("bracket");
+  const saved = { ...displayModel, faces: displayModel.faces.slice(0, 11).map((face) => ({ ...face, label: `Saved ${face.label}` })) };
+  const refreshed = refreshSampleGeometry(project, saved);
+  expect(refreshed.displayModel?.faces.slice(0, 11)).toEqual(saved.faces);
+  expect(refreshed.displayModel?.faces.slice(11)).toEqual(displayModel.faces.slice(11));
+  expect(refreshed).toMatchObject({ correction: null });
+  expect(refreshed.project).toBe(project);
+});

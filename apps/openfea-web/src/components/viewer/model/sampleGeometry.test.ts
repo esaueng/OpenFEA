@@ -3,7 +3,8 @@ import { describe, expect, test } from "vitest";
 import { type BracketGeometryDescriptor, bracketSolidVolumeMm3 } from "@openfea/mesh-intake";
 import { BRACKET_DISPLAY, BRACKET_DISPLAY_FACES, bracketDisplayPoint, bracketFaceIdAt } from "../../../bracketDisplayGeometry";
 import { BRACKET_CORE_CLOUD_GEOMETRY } from "../../../bracketGeometryMigration";
-import { createBracketGeometry } from "./sampleGeometry";
+import { BLOCK_SAMPLE_BOXES, BLOCK_SAMPLE_FACES } from "../../../blockSampleGeometry";
+import { createBeamPayloadGeometry, createBlockGeometry, createBracketGeometry, sampleFaceGeometry, sampleFaceIds } from "./sampleGeometry";
 
 const { descriptor } = BRACKET_CORE_CLOUD_GEOMETRY;
 const solidVolumeMm3 = bracketSolidVolumeMm3(descriptor as unknown as BracketGeometryDescriptor);
@@ -62,11 +63,39 @@ describe("bracket display geometry", () => {
       const normal = new THREE.Vector3(...face.normal);
       const center = new THREE.Vector3(...face.center);
       expect(bracketFaceIdAt(center)).toBe(face.id);
-      if (face.id === "face-upright-hole") continue;
+      // A hole's middle is not on its wall.
+      if (face.surfaceType === "cylindrical") continue;
       const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial());
       const hit = new THREE.Raycaster(center.clone().addScaledVector(normal, 0.1), normal.clone().negate()).intersectObject(mesh)[0];
       expect(hit?.distance, face.id).toBeCloseTo(0.1, 5);
       expect(hit?.face?.normal.dot(normal), face.id).toBeCloseTo(1, 5);
     }
+  });
+});
+
+describe("sample faces", () => {
+  const area = (geometry: THREE.BufferGeometry) => triangles(geometry).reduce((sum, [a, b, c]) => sum + b.clone().sub(a).cross(c.clone().sub(a)).length() / 2, 0);
+
+  test("cover the bracket, each with the area it is listed with", () => {
+    const geometry = createBracketGeometry();
+    expect(new Set(sampleFaceIds(geometry))).toEqual(new Set(BRACKET_DISPLAY_FACES.map((face) => face.id)));
+    for (const face of BRACKET_DISPLAY_FACES) {
+      // The holes are drawn with 64 sides.
+      expect(area(sampleFaceGeometry(geometry, face.id)!) / BRACKET_DISPLAY.unitsPerMm ** 2 / face.area!, face.id).toBeCloseTo(1, 2);
+    }
+    expect(sampleFaceGeometry(geometry, "face-elsewhere")).toBeNull();
+  });
+
+  test.each(["plate", "cantilever", "column"] as const)("cover the %s bar, one side each", (sample) => {
+    const geometry = createBlockGeometry(sample);
+    const { size: [x, y, z] } = BLOCK_SAMPLE_BOXES[sample];
+    const sides = BLOCK_SAMPLE_FACES[sample].filter((face) => sample !== "plate" || face.id !== "face-load-top");
+    expect(new Set(sampleFaceIds(geometry))).toEqual(new Set(sides.map((face) => face.id)));
+    const total = sides.reduce((sum, face) => sum + area(sampleFaceGeometry(geometry, face.id)!), 0);
+    expect(total).toBeCloseTo(2 * (x * y + y * z + z * x), 5);
+  });
+
+  test("include the payload on the beam", () => {
+    expect(new Set(sampleFaceIds(createBeamPayloadGeometry()))).toEqual(new Set(["face-load-top"]));
   });
 });

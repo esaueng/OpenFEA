@@ -44,18 +44,18 @@ function expectMarkerOnFace({ centreMm }: LoadedFace, displayModel: DisplayModel
   expect(Math.abs(gapMm), `${face.label} is ${gapMm} mm off`).toBeLessThan(0.02);
 }
 
-/** Drawn at the payload block and inside the beam, not on the face they load. */
-const MARKERS_OFF_THE_FACE = new Set(["End payload mass", "Beam body"]);
-
 describe("sample faces", () => {
   it.each(["plate", "cantilever", "column"] as const)("match the solver's faces on the %s sample", async (id) => {
     const { study, displayModel } = await sample(id);
     for (const face of displayModel.faces) {
       const loaded = loadedFace(study, displayModel, face);
       // The payload covers whole elements, so its edges are only as sharp as the mesh.
-      if (face.label === "End payload mass") expect(Math.abs(loaded.areaMm2 / face.area! - 1)).toBeLessThan(0.05);
-      else expect(loaded.areaMm2 / face.area!, face.label).toBeCloseTo(1, 9);
-      if (!MARKERS_OFF_THE_FACE.has(face.label)) expectMarkerOnFace(loaded, displayModel, face);
+      if (face.label === "End payload mass") {
+        expect(Math.abs(loaded.areaMm2 / face.area! - 1)).toBeLessThan(0.05);
+        continue; // Its marker is on the payload.
+      }
+      expect(loaded.areaMm2 / face.area!, face.label).toBeCloseTo(1, 9);
+      expectMarkerOnFace(loaded, displayModel, face);
     }
   });
 

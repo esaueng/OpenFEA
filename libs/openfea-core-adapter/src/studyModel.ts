@@ -92,6 +92,8 @@ export function isSimpleBlockLikeDisplayModel(displayModel: DisplayModel | undef
   if (!displayModel?.dimensions || !positiveDimensions(displayModel.dimensions)) return false;
   if (displayModel.bodyCount !== 1) return false;
   if (displayModel.nativeCad || displayModel.visualMesh) return false;
+  // Names and face counts only stand in for a model that does not say what it is.
+  if (displayModel.coreCloudGeometry?.kind === "structured_block") return true;
   const text = displayModelText(displayModel);
   if (/\b(bracket|hole|holes|rib|gusset|upright|fillet|web[- ]front|mounting)\b/i.test(text)) return false;
   if (/\b(cantilever|beam|block|rectangular|plate)\b/i.test(text)) return true;

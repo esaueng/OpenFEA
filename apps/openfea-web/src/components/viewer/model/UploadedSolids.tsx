@@ -7,7 +7,7 @@ import { OBJLoader } from "three/examples/jsm/loaders/OBJLoader.js";
 import { SUPPORTED_GEOMETRY_FORMAT_LABEL } from "../../../geometryFormats";
 import { highlightPayloadObjectMeshes } from "../../../payloadObjectHighlight";
 import { stepPreviewFromBase64 } from "../../../stepPreview";
-import { createStepFaceHighlightMesh, stepFacesApi, warmStepFaceRegistry } from "../picking/stepPicking";
+import { ASSIGNED_FACE_OPACITY, createStepFaceHighlightMesh, stepFacesApi, warmStepFaceRegistry } from "../picking/stepPicking";
 import { highlightedSelectionFaceIds } from "../selection";
 import type { ModelPickHandlers, ViewerFaceTint } from "../viewerTypes";
 import { base64ToArrayBuffer, disposeObjectTree, uploadedStlGeometryFromBase64, volumeM3FromThreeGeometry } from "./threeGeometry";
@@ -127,7 +127,7 @@ function UploadedNativeCadModel({
       if (!record) continue;
       const parent = target.children[record.meshIndex];
       if (!(parent instanceof THREE.Mesh)) continue;
-      const highlight = createStepFaceHighlightMesh(registry, record, tint.color, 0.3);
+      const highlight = createStepFaceHighlightMesh(registry, record, tint.color, ASSIGNED_FACE_OPACITY);
       parent.add(highlight);
       attached.push({ parent, highlight });
     }

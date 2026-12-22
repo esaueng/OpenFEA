@@ -318,7 +318,10 @@ describe("api", () => {
       "Fixed end face",
       "End payload mass",
       "Beam top face",
-      "Beam body"
+      "Beam front face",
+      "Beam back face",
+      "Beam bottom face",
+      "Free end face"
     ]);
     expect(response.displayModel.faces[0]?.center).toEqual([-1.9, 0.14, 0]);
     expect(load).toMatchObject({

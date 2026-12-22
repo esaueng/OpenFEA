@@ -68,21 +68,11 @@ export function hasLiveStepFaceRegistry(displayModel: DisplayModel): boolean {
   );
 }
 
-export function createStepFaceHighlightMesh(registry: import("../../../stepFaces").StepFaceRegistry, record: import("../../../stepFaces").StepFaceRecord, color = "#4da3ff", opacity = 0.42): THREE.Mesh {
-  const meshData = registry.meshes[record.meshIndex]!;
-  const [first, last] = record.triangleRange;
-  const triangleCount = last - first + 1;
-  const positions = new Float32Array(triangleCount * 9);
-  for (let triangle = 0; triangle < triangleCount; triangle += 1) {
-    for (let corner = 0; corner < 3; corner += 1) {
-      const vertex = meshData.indices[(first + triangle) * 3 + corner]!;
-      positions[triangle * 9 + corner * 3] = meshData.positions[vertex * 3]!;
-      positions[triangle * 9 + corner * 3 + 1] = meshData.positions[vertex * 3 + 1]!;
-      positions[triangle * 9 + corner * 3 + 2] = meshData.positions[vertex * 3 + 2]!;
-    }
-  }
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+/** How strongly a face that carries a support or load is tinted. */
+export const ASSIGNED_FACE_OPACITY = 0.3;
+
+/** A tint over one face of a part: stronger for a picked face than for one that carries a support or load. */
+export function createFaceHighlightMesh(geometry: THREE.BufferGeometry, color = "#4da3ff", opacity = 0.42): THREE.Mesh {
   const material = new THREE.MeshBasicMaterial({
     color,
     transparent: true,
@@ -100,6 +90,24 @@ export function createStepFaceHighlightMesh(registry: import("../../../stepFaces
   // The highlight overlay must never swallow raycasts meant for the model.
   mesh.raycast = () => undefined;
   return mesh;
+}
+
+export function createStepFaceHighlightMesh(registry: import("../../../stepFaces").StepFaceRegistry, record: import("../../../stepFaces").StepFaceRecord, color?: string, opacity?: number): THREE.Mesh {
+  const meshData = registry.meshes[record.meshIndex]!;
+  const [first, last] = record.triangleRange;
+  const triangleCount = last - first + 1;
+  const positions = new Float32Array(triangleCount * 9);
+  for (let triangle = 0; triangle < triangleCount; triangle += 1) {
+    for (let corner = 0; corner < 3; corner += 1) {
+      const vertex = meshData.indices[(first + triangle) * 3 + corner]!;
+      positions[triangle * 9 + corner * 3] = meshData.positions[vertex * 3]!;
+      positions[triangle * 9 + corner * 3 + 1] = meshData.positions[vertex * 3 + 1]!;
+      positions[triangle * 9 + corner * 3 + 2] = meshData.positions[vertex * 3 + 2]!;
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+  return createFaceHighlightMesh(geometry, color, opacity);
 }
 
 export function uploadedFaceHitFromEvent(event: ThreeEvent<PointerEvent> | ThreeEvent<MouseEvent>, displayModel: DisplayModel): ModelSelectionHit | null {

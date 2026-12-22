@@ -1,5 +1,6 @@
 import type { DisplayModel, Project } from "@openfea/schema";
-import { blockSampleGeometry } from "./blockSampleGeometry";
+import { BLOCK_SAMPLE_FACES, blockSampleGeometry } from "./blockSampleGeometry";
+import { BRACKET_DISPLAY_FACES } from "./bracketDisplayGeometry";
 import { BRACKET_GEOMETRY_MIGRATION_NOTE, BRACKET_RESULTS_OUTDATED, deepEquals, refreshBracketSampleGeometry } from "./bracketGeometryMigration";
 
 export const BEAM_LOAD_AREA_NOTE =
@@ -12,8 +13,25 @@ export interface SampleGeometryRefresh {
   correction: { note: string; resultsOutdatedBy: string } | null;
 }
 
+const SAMPLE_FACES: Record<string, DisplayModel["faces"]> = {
+  "display-bracket": BRACKET_DISPLAY_FACES,
+  "display-plate": BLOCK_SAMPLE_FACES.plate,
+  "display-cantilever": BLOCK_SAMPLE_FACES.cantilever,
+  "display-column": BLOCK_SAMPLE_FACES.column
+};
+
 /** Sample projects store the geometry they are solved on, so a corrected sample reaches a saved project only through this. */
 export function refreshSampleGeometry(project: Project, displayModel: DisplayModel | null = null): SampleGeometryRefresh {
+  return refreshSolvedGeometry(project, displayModel && withEveryFace(displayModel));
+}
+
+/** Samples used to list only some of their faces, so the others could not be picked. The listed ones stay as they were saved: loads and supports sit on them. */
+function withEveryFace(displayModel: DisplayModel): DisplayModel {
+  const missing = SAMPLE_FACES[displayModel.id]?.filter(({ id }) => !displayModel.faces.some((face) => face.id === id));
+  return missing?.length ? { ...displayModel, faces: [...displayModel.faces, ...missing] } : displayModel;
+}
+
+function refreshSolvedGeometry(project: Project, displayModel: DisplayModel | null): SampleGeometryRefresh {
   const bracket = refreshBracketSampleGeometry(project, displayModel);
   if (bracket.migrated) {
     return { ...bracket, correction: { note: BRACKET_GEOMETRY_MIGRATION_NOTE, resultsOutdatedBy: BRACKET_RESULTS_OUTDATED } };

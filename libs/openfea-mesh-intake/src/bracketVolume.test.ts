@@ -36,11 +36,15 @@ describe("bracket display faces", () => {
     const expected: Record<string, [number, number, [number, number, number]]> = {
       "face-base-bottom": [102 * 34 - ribFootprint - 2 * Math.PI * 36, 0.01, [0, 0, 1]],
       "face-base-end": [34 * 10, 1e-9, [1, 0, 0]],
+      "face-base-heel": [34 * 10, 1e-9, [-1, 0, 0]],
       "face-base-front": [120 * 10, 1e-9, [0, -1, 0]],
+      "face-base-back": [120 * 10, 1e-9, [0, 1, 0]],
       "face-upright-front": [18 * 78 - Math.PI * 25, 0.01, [0, -1, 0]],
+      "face-upright-back": [18 * 78 - Math.PI * 25, 0.01, [0, 1, 0]],
       "face-upright-left": [34 * 78, 1e-9, [-1, 0, 0]],
       "face-upright-right": [34 * 78 - ribFootprint, 1e-9, [1, 0, 0]],
       "face-web-front": [40 * 40 / 2, 1e-9, [0, -1, 0]],
+      "face-web-back": [40 * 40 / 2, 1e-9, [0, 1, 0]],
       "face-rib-side": [12 * Math.hypot(40, 40), 1e-9, [Math.SQRT1_2, 0, Math.SQRT1_2]]
     };
     for (const [name, [area, tolerance, normal]] of Object.entries(expected)) {
@@ -49,6 +53,11 @@ describe("bracket display faces", () => {
       for (const facetNormal of normals) expect(facetNormal[0] * normal[0] + facetNormal[1] * normal[1] + facetNormal[2] * normal[2], name).toBeCloseTo(1, 9);
     }
     expect(Math.abs(surface("face-upright-hole").areaMm2 / (Math.PI * 10 * 34) - 1)).toBeLessThan(0.1);
+    for (const hole of ["face-base-hole-1", "face-base-hole-2"]) expect(Math.abs(surface(hole).areaMm2 / (Math.PI * 12 * 10) - 1), hole).toBeLessThan(0.1);
+    // Together the faces are the whole surface of the part, each part of it once.
+    const named = artifact.surfaceSets.filter((set) => /^(face-|fixed_support$|load_surface$)/.test(set.name)).flatMap((set) => set.facets);
+    expect(new Set(named).size).toBe(artifact.surfaceFacets.length);
+    expect(named).toHaveLength(artifact.surfaceFacets.length);
   });
 
   it("finds the sloped face of a full-width brace on a part without holes", { timeout: 180_000 }, async () => {

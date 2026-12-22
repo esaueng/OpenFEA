@@ -1,12 +1,11 @@
 import type { DisplayFace, DisplayModel, ResultRenderBounds } from "@openfea/schema";
 import * as THREE from "three";
-import { COLUMN_DISPLAY_SIZE } from "../../../blockSampleGeometry";
+import { BLOCK_SAMPLE_BOXES, type BlockSampleId } from "../../../blockSampleGeometry";
 import { BRACKET_DISPLAY } from "../../../bracketDisplayGeometry";
 import { dimensionValuesForDisplayModel } from "../../../modelDimensions";
 import type { SampleModelKind } from "../../../modelSelection";
 import type { FaceSnapAxis, Vec3 } from "../../../snapping/types";
 import { clampNumber } from "../legend/legendMath";
-import { BEAM_DEPTH, BEAM_HEIGHT, CANTILEVER_CENTER_Y, CANTILEVER_SIZE } from "./sampleGeometry";
 
 export function modelKindForDisplayModel(displayModel: DisplayModel): SampleModelKind {
   if (displayModel.bodyCount === 0 || displayModel.id.includes("blank")) return "blank";
@@ -23,12 +22,7 @@ export function dimensionBoundsForDisplayModel(displayModel: DisplayModel) {
   if (kind === "plate") {
     return new THREE.Box3(new THREE.Vector3(-1.9, 0, -0.3), new THREE.Vector3(1.78, 0.8, 0.3));
   }
-  if (kind === "cantilever") {
-    return new THREE.Box3().setFromCenterAndSize(new THREE.Vector3(0, CANTILEVER_CENTER_Y, 0), new THREE.Vector3(...CANTILEVER_SIZE));
-  }
-  if (kind === "column") {
-    return new THREE.Box3().setFromCenterAndSize(new THREE.Vector3(0, COLUMN_DISPLAY_SIZE[1] / 2, 0), new THREE.Vector3(...COLUMN_DISPLAY_SIZE));
-  }
+  if (kind === "cantilever" || kind === "column") return blockBounds(kind);
   if (kind === "uploaded") {
     const dimensions = displayModel.dimensions;
     if (!dimensions) return new THREE.Box3(new THREE.Vector3(-1.2, -1.2, -1.2), new THREE.Vector3(1.2, 1.2, 1.2));
@@ -60,6 +54,11 @@ export function boundaryMarkerScale(bounds: THREE.Box3 | null): number {
   return clampNumber(meanExtent / MARKER_REFERENCE_MEAN_EXTENT, MARKER_SCALE_MIN, MARKER_SCALE_MAX);
 }
 
+function blockBounds(sample: BlockSampleId) {
+  const { size, centerY } = BLOCK_SAMPLE_BOXES[sample];
+  return new THREE.Box3().setFromCenterAndSize(new THREE.Vector3(0, centerY, 0), new THREE.Vector3(...size));
+}
+
 export function solverSurfaceDisplayBoundsForDisplayModel(displayModel: DisplayModel, uploadedPreviewBounds: THREE.Box3 | null) {
   const kind = modelKindForDisplayModel(displayModel);
   if (kind === "uploaded" && uploadedPreviewBounds) return uploadedPreviewBounds;
@@ -67,10 +66,7 @@ export function solverSurfaceDisplayBoundsForDisplayModel(displayModel: DisplayM
     // A payload-mass sample contains two visible bodies, but the solver surface
     // represents only the structural beam. Fit to the beam body so the Core
     // result keeps the exact source-model proportions.
-    return new THREE.Box3(
-      new THREE.Vector3(-1.9, 0, -BEAM_DEPTH / 2),
-      new THREE.Vector3(1.9, BEAM_HEIGHT, BEAM_DEPTH / 2)
-    );
+    return blockBounds("plate");
   }
   return dimensionBoundsForDisplayModel(displayModel);
 }
