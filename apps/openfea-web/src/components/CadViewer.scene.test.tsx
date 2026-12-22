@@ -9,6 +9,7 @@ import type { SolverSurfaceMesh } from "../projectFile";
 import { CadViewer } from "./CadViewer";
 import { BoundsCameraReset } from "./viewer/camera/CameraControllers";
 import { ResultSurfaceMesh } from "./viewer/results/ResultSurfaceMesh";
+import { OpenSectionLabel, SectionClippingController } from "./viewer/section/sectionClipping";
 import { mountScene, type TestScene } from "./viewer/sceneTestHarness";
 
 const canvas = vi.hoisted(() => ({ children: undefined as unknown }));
@@ -120,6 +121,16 @@ describe("viewer scene", () => {
 
     expect(fitRequest({ fitSignal: 1 })).not.toBe(setup);
     expect(fitRequest({ displayModel: bracketDisplayModel })).not.toBe(setup);
+  });
+
+  test("shows the whole part in the figures of a report, whatever section cut is open", () => {
+    const cut = { ...results, sectionPlane: { ...base.sectionPlane, enabled: true } };
+    const shown = (props: Partial<Props>) => {
+      const node = sceneFor(props);
+      return [findElement(node, SectionClippingController)!.props.state.enabled, findElement(node, OpenSectionLabel) !== undefined];
+    };
+    expect(shown(cut)).toEqual([true, true]);
+    expect(shown({ ...cut, captureBusy: true })).toEqual([false, false]);
   });
 
   test("shows the element mesh in place of the solid in the mesh view", async () => {

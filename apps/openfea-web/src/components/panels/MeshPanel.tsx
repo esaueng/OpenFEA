@@ -11,7 +11,7 @@ import type { MeshConvergenceRecord, MeshConvergenceRung } from "@openfea/schema
 import { PREVIEW_ONLY_GEOMETRY_NOTICE, isPreviewOnlyGeometry } from "../../geometryFormats";
 
 import { CHECK_FROM_FILE_NOTE, convergenceRecordForCase, solverFrameExtentsMm, type SolverFrameExtents } from "../../meshConvergence";
-import { EXTRAPOLATION_NOTE, analyzeConvergence, convergenceHeadline, describeConvergence, formatConvergenceValue, formatPercent, type ConvergenceAnalysis } from "../../meshConvergenceAnalysis";
+import { EXTRAPOLATION_NOTE, analyzeConvergence, convergenceHeadline, describeConvergence, formatConvergenceValue, formatPercent, inconclusiveAdvice, statedEstimate, type ConvergenceAnalysis } from "../../meshConvergenceAnalysis";
 import { stepGeometryMetadataForProject } from "../../stepGeometryState";
 
 import { formatDisplayNumber, formatLength, lengthForUnits, stressForUnits, type UnitSystem } from "../../unitDisplay";
@@ -228,6 +228,7 @@ function probeRangeText({ min, max }: SolverFrameExtents, unitSystem: UnitSystem
 
 function ConvergenceRecordCard({ record, current, unitSystem }: { record: MeshConvergenceRecord; current: boolean; unitSystem: UnitSystem }) {
   const analysis = analyzeConvergence(record);
+  const advice = inconclusiveAdvice(record);
   const finest = [...record.rungs].reverse().find((rung) => rung.status === "complete");
   const probed = record.rungs.filter((rung) => rung.status === "complete" && rung.probeDisplacement !== undefined && rung.maxDisplacement !== undefined);
   const probeReason = record.rungs.find((rung) => rung.probeSkipReason)?.probeSkipReason;
@@ -238,7 +239,8 @@ function ConvergenceRecordCard({ record, current, unitSystem }: { record: MeshCo
       {current && record.importedFromFile && <p className="panel-warning"><AlertTriangle size={16} />{CHECK_FROM_FILE_NOTE}</p>}
       <ConvergenceQuantityCard analysis={analysis.displacement} unitSystem={unitSystem} />
       <ConvergenceQuantityCard analysis={analysis.peak_stress} unitSystem={unitSystem} site={finest?.peakStressSite} />
-      {(analysis.displacement.extrapolated !== undefined || analysis.peak_stress.extrapolated !== undefined) && <p className="panel-copy">{EXTRAPOLATION_NOTE}</p>}
+      {advice && <p className="panel-copy">{advice.message}</p>}
+      {(statedEstimate(analysis.displacement) !== undefined || statedEstimate(analysis.peak_stress) !== undefined) && <p className="panel-copy">{EXTRAPOLATION_NOTE}</p>}
       {probed.length > 0 && (
         <p className="panel-copy">Displacement at the tracked point: {probed.map((rung) => formatCompactQuantity(rung.probeDisplacement, rung.displacementUnits, unitSystem, lengthForUnits)).join(", ")}.</p>
       )}
@@ -263,6 +265,7 @@ function ConvergenceRecordCard({ record, current, unitSystem }: { record: MeshCo
 }
 
 function ConvergenceQuantityCard({ analysis, unitSystem, site }: { analysis: ConvergenceAnalysis; unitSystem: UnitSystem; site?: MeshConvergenceRung["peakStressSite"] }) {
+  const estimate = statedEstimate(analysis);
   return (
     <div className="convergence-quantity" data-verdict={analysis.verdict}>
       <p className="panel-copy">{describeConvergence(analysis, unitSystem, site)}</p>
@@ -270,7 +273,7 @@ function ConvergenceQuantityCard({ analysis, unitSystem, site }: { analysis: Con
         {analysis.values.length === 3 && <Info label={`${analysis.label}, fine mesh`} value={formatConvergenceValue(analysis, analysis.values[2]!, unitSystem)} />}
         {analysis.lastChange !== undefined && <Info label="Change in last step" value={formatPercent(analysis.lastChange)} />}
         {analysis.observedOrder !== undefined && <Info label="Observed order of convergence" value={analysis.observedOrder.toFixed(1)} />}
-        {analysis.extrapolated !== undefined && <Info label="Mesh-independent estimate" value={formatConvergenceValue(analysis, analysis.extrapolated, unitSystem)} />}
+        {estimate !== undefined && <Info label="Mesh-independent estimate" value={formatConvergenceValue(analysis, estimate, unitSystem)} />}
       </div>
     </div>
   );

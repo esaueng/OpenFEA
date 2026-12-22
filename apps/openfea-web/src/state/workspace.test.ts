@@ -167,6 +167,18 @@ describe("opening another project", () => {
     expect(workspace.store.getState().viewer.sectionPlane).toEqual(sectionPlane);
   });
 
+  test("another part starts from the default load, not from what was typed for the last one", async () => {
+    const { workspace } = start();
+    await workspace.projects.loadSample();
+    const { loadType, loadValue, loadDirection, supportTemperature } = workspace.store.getState().drafts;
+    workspace.viewer.setDraft({ loadType: "pressure", loadValue: 10_000, loadDirection: "+X", supportTemperature: 80 });
+    await workspace.projects.loadSample("plate", "static_stress");
+    expect(workspace.store.getState().drafts).toMatchObject({ loadType, loadValue, loadDirection, supportTemperature, sampleModel: "plate" });
+    workspace.viewer.setDraft({ loadValue: 2000 });
+    await workspace.projects.create();
+    expect(workspace.store.getState().drafts).toMatchObject({ loadValue: 500, sampleModel: "plate" });
+  });
+
   test("a failure says why and keeps the open project", async () => {
     const { workspace } = start();
     await workspace.projects.loadSample();
@@ -446,9 +458,12 @@ describe("replacing the model", () => {
     expect(workspace.store.getState().imports.pendingReplacement?.losses.length).toBeGreaterThan(0);
     workspace.projects.cancelPending();
     expect(logOf(workspace)[0]).toBe("Kept the current model.");
+    // It stays the same project, so the load typed for it stays too.
+    workspace.viewer.setDraft({ loadValue: 2000, loadDirection: "+X" });
     workspace.projects.uploadModel(upload());
     workspace.projects.confirmPending();
     await vi.waitFor(() => expect(project(workspace).name).toBe("Replaced"));
+    expect(workspace.store.getState().drafts).toMatchObject({ loadValue: 2000, loadDirection: "+X", loadEdit: null });
   });
 
   test("that fails keeps the model and says so where the user is", async () => {

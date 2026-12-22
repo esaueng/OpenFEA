@@ -6,7 +6,8 @@ export function highlightPayloadObjectMeshes(
   options: { baseColor: string; highlightColor: string }
 ): void {
   root.traverse((child) => {
-    if (!(child instanceof THREE.Mesh)) return;
+    // The tint of a supported, loaded or picked face keeps its own color.
+    if (!(child instanceof THREE.Mesh) || child.userData.openfeaFaceHighlight === true) return;
     const active = Boolean(activePayloadObjectId) && child.userData.openfeaObjectId === activePayloadObjectId;
     for (const material of meshMaterials(child.material)) {
       if (!("color" in material) || !(material.color instanceof THREE.Color)) continue;
