@@ -9,5 +9,5 @@ export function isThermalResultSummary(summary: ResultSummary): summary is Therm
 }
 
 export function isStructuralResultSummary(summary: ResultSummary): summary is StructuralResultSummary {
-  return !isModalResultSummary(summary) && !isThermalResultSummary(summary);
+  return !("analysisType" in summary);
 }

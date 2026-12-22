@@ -12,7 +12,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 import { buildCoreModelFromCloudMesh, elevateVolumeMeshArtifactToTet10, parseGmshMeshToCoreVolumeMesh, type CoreVolumeMeshArtifact } from "@openfea/mesh-intake";
 import { buildOpenFeaCoreModelForStudy, openFeaCoreEligibility } from "@openfea/core-adapter";
-import { StudySchema, type Constraint, type CustomMaterial, type DisplayModel, type Study } from "@openfea/schema";
+import { StudySchema, type Constraint, type CustomMaterial, type DisplayModel, type Study, type StudyAnalysisType } from "@openfea/schema";
 import { trySolveOpenFeaCoreStudy } from "./openfeaCoreSolve";
 
 /** Relative tolerance against F/(kA) + Fh/(EA); limited by the CG relative residual (1e-10). */
@@ -138,7 +138,7 @@ function withStoredMesh(input: Study, units: "m" | "mm"): Study {
   const model = buildCoreModelFromCloudMesh({
     study: {
       id: input.id,
-      type: input.type,
+      type: input.type as StudyAnalysisType,
       materialAssignments: input.materialAssignments,
       namedSelections: input.namedSelections,
       constraints: input.constraints,

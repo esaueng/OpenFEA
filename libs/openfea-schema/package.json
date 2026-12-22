@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./analysisTypes": "./src/analysisTypes.ts",
     "./supports": "./src/supports.ts",
     "./limits": "./src/limits.ts",
     "./resultKinds": "./src/resultKinds.ts"

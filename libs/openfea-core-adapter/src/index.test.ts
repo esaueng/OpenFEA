@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import { solverSurfaceMeshFromModel, type OpenFEAModelJson, type SolverSurfaceMesh, type SurfaceFacetJson, type SurfaceSetJson } from "@openfea/core";
 import { solveCoreStatic } from "@openfea/solver-cpu";
 import { createStructuredCantileverModel } from "../../../packages/solver-cpu/tests/helpers";
-import { ResultSummarySchema, type DisplayModel, type RunVariantResult, type Study } from "@openfea/schema";
+import { ResultSummarySchema, StudySchema, type DisplayModel, type RunVariantResult, type Study } from "@openfea/schema";
 import {
   autoSolverBackend,
   bracketMeshSizeMmForPreset,
@@ -412,6 +412,18 @@ describe("advanced load adapter contracts", () => {
       ok: false,
       reason: "Equivalent bolt preload is supported for static studies only."
     });
+  });
+
+  test("refuses entries and studies this version cannot solve", () => {
+    const study = StudySchema.parse({
+      ...studyFixture(),
+      loads: [{ id: "conv", type: "convection", selectionRef: "selection-load", parameters: {}, status: "complete" }]
+    });
+    const eligibility = openFeaCoreEligibility(study, cantileverDisplayModel());
+    expect(eligibility.ok ? "" : eligibility.reason).toMatch(/newer version of OpenFEA/);
+    const buckling = StudySchema.parse({ ...studyFixture(), type: "linear_buckling" });
+    expect(openFeaCoreEligibility(buckling, cantileverDisplayModel()).ok).toBe(false);
+    expect(() => buildOpenFeaCoreModelForStudy(buckling, cantileverDisplayModel())).toThrow(/does not support this analysis type/);
   });
 });
 

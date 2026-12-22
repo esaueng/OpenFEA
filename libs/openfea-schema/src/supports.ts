@@ -4,6 +4,9 @@ import type { Constraint } from "./index";
 export const SUPPORT_COMPONENTS = ["x", "y", "z"] as const;
 export type SupportComponent = (typeof SUPPORT_COMPONENTS)[number];
 
+/** Storage unit of elastic-support stiffness (foundation modulus) in studies. */
+export const ELASTIC_SUPPORT_STIFFNESS_UNITS = "N/m^3";
+
 /** An elastic support's normal and tangential foundation moduli in N/m^3 (0 when absent or invalid). */
 export function elasticSupportStiffness(constraint: Pick<Constraint, "type" | "parameters">): { normal: number; tangential: number } {
   if (constraint.type !== "elastic_support") return { normal: 0, tangential: 0 };
