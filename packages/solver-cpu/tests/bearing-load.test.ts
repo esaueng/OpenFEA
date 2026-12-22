@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { solveStaticLinearTet } from "../src";
+import { solveHarmonicResponse, solveStaticLinearTet } from "../src";
 import { gradedStations, near, relativeError, structuredModel, structuredTetMesh } from "./structured-mesh";
 
 const [bore, rim, thickness, force] = [0.01, 0.03, 0.005, 10_000];
@@ -102,5 +102,18 @@ describe("pin-loaded ring (exact plane-strain series)", () => {
     // ∫ cosθ sinθ / ∫ cos²θ over the loaded quarter turn.
     expect(bearing.sidewaysForce![1] / (force / 2)).toBeCloseTo(2 / Math.PI, 5);
     expect(relativeError(bearing.peakPressure, EXACT.peakPressure)).toBeCloseTo(0, 4);
+  });
+
+  test("refuses to let the pin swing, which would pull on the hole", () => {
+    const mesh = structuredTetMesh({ divisions: [2, 8, 1], order: "Tet4", map: (u, v, w) => [(bore + (rim - bore) * u) * Math.cos(Math.PI * v), (bore + (rim - bore) * u) * Math.sin(Math.PI * v), thickness * w] });
+    const model = structuredModel(mesh, {
+      material: { youngModulus: 210e9, poissonRatio: 0.3, density: 7_850 },
+      supports: [{ nodes: mesh.nodesWhere(([u]) => near(u, 1)), components: ["x", "y", "z"] }],
+      loads: [{ name: "pin", type: "bearingLoad", surfaceSet: "u0", totalForce: [0, force, 0] }, { name: "end", type: "surfaceForce", surfaceSet: "u0", totalForce: [0, force, 0] }]
+    });
+    const swinging = (load: string) => solveHarmonicResponse(model, { boundaryConditions: model.steps[0]!.boundaryConditions, loads: [load], minimumHz: 0, maximumHz: 100, dampingRatio: 0.02, pointCount: 3 });
+
+    expect(swinging("pin")).toMatchObject({ ok: false, error: { code: "unsupported-model", message: expect.stringContaining("bearing loads: pin can only push") } });
+    expect(swinging("end")).toMatchObject({ ok: true });
   });
 });
