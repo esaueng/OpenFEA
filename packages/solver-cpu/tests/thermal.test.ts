@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { elevateTet4MeshToTet10, OPENFEA_MODEL_SCHEMA_VERSION, type OpenFEAModelJson } from "@openfea/core";
 import { solveSteadyStateThermal } from "../src";
+import { near, relativeError, structuredModel, structuredTetMesh } from "./structured-mesh";
 
 function singleTetThermalModel(): OpenFEAModelJson {
   return {
@@ -188,6 +189,37 @@ describe("steady-state thermal", () => {
       expect(solved.result.heatFluxMagnitude[node]).toBeCloseTo(1000, 10);
     }
     expect(solved.diagnostics.energyBalanceRelativeError).toBeLessThan(1e-12);
+  });
+
+  test("applies a surface heat flux over the true area of a curved face", () => {
+    // Radial conduction through a quarter ring: q = 5 kW/m² into a bore of
+    // radius 1 m, the outer face at 20 °C and radius 2 m, k = 40 W/(m K).
+    const [height, flux, conductivity] = [0.5, 5000, 40];
+    const mesh = structuredTetMesh({
+      divisions: [4, 3, 1],
+      order: "Tet10",
+      map: (u, v, w) => [(1 + u) * Math.cos(v * Math.PI / 2), (1 + u) * Math.sin(v * Math.PI / 2), height * w]
+    });
+    const base = structuredModel(mesh, {
+      material: { youngModulus: 1, poissonRatio: 0.25 },
+      supports: [{ nodes: mesh.nodesWhere(([u]) => near(u, 1)), components: ["x"] }],
+      loads: [{ name: "bore", type: "surfaceHeatFlux", surfaceSet: "u0", flux }]
+    });
+    const solved = solveSteadyStateThermal({
+      ...base,
+      materials: [{ ...base.materials[0]!, thermalConductivity: conductivity }],
+      boundaryConditions: [{ name: "outside", type: "prescribedTemperature", nodeSet: "support-0", value: 20 }],
+      steps: [{ name: "conduction", type: "steadyStateThermal", boundaryConditions: ["outside"], loads: ["bore"] }]
+    });
+    expect(solved.ok, solved.ok ? undefined : solved.error.message).toBe(true);
+    if (!solved.ok) return;
+    // Three quadratic facets around the quarter bore: 0.008% off the true area; flat ones lose 1.1%.
+    expect(Math.abs(relativeError(solved.diagnostics.appliedSurfaceHeatW, flux * Math.PI / 2 * height))).toBeLessThan(2e-4);
+    // Worst bore node 0.50% on this coarse mesh, 0.09% with twice the divisions.
+    const rise = flux * Math.log(2) / conductivity;
+    for (const node of mesh.nodesWhere(([u]) => near(u, 0))) {
+      expect(Math.abs(relativeError(solved.result.temperature[node]! - 20, rise))).toBeLessThan(0.01);
+    }
   });
 
   test("honors a lower maxDofs request but cannot raise the thermal ceiling", () => {

@@ -1,4 +1,4 @@
-import { normalizeModelJson, type NormalizedOpenFEAModel } from "@openfea/core";
+import { integrateFacet, normalizeModelJson, type NormalizedOpenFEAModel } from "@openfea/core";
 import { computeTet4Geometry } from "./geometry";
 import {
   computeTet10PhysicalGradients,
@@ -236,14 +236,9 @@ function assembleThermalLoads(model: NormalizedOpenFEAModel, names: string[]):
       for (const facetId of surfaceSets.get(load.surfaceSet) ?? []) {
         const facet = facets.get(facetId);
         if (!facet) continue;
-        const area = facet.area ?? triangleArea(model.nodes.coordinates, facet.nodes);
-        const heat = load.flux * area;
-        appliedSurfaceHeatW += heat;
-        if (facet.nodes.length >= 6) {
-          for (let local = 3; local < 6; local += 1) vector[facet.nodes[local]] += heat / 3;
-        } else {
-          for (let local = 0; local < 3; local += 1) vector[facet.nodes[local]] += heat / 3;
-        }
+        const { area, shapeAreas } = integrateFacet(model.nodes.coordinates, facet.nodes);
+        appliedSurfaceHeatW += load.flux * area;
+        shapeAreas.forEach((shapeArea, local) => { vector[facet.nodes[local]] += load.flux * shapeArea; });
       }
     } else if (load.type === "volumetricHeatGeneration") {
       const selected = elementSets.get(load.elementSet) ?? new Set<number>();
@@ -322,13 +317,6 @@ function recoverNodalHeatFlux(model: NormalizedOpenFEAModel, temperature: Float6
     magnitude[node] = Math.hypot(accumulated[node * 3], accumulated[node * 3 + 1], accumulated[node * 3 + 2]);
   }
   return { ok: true, vectors: accumulated, magnitude };
-}
-
-function triangleArea(coordinates: Float64Array, nodes: Uint32Array): number {
-  const a = nodes[0] * 3, b = nodes[1] * 3, c = nodes[2] * 3;
-  const ab = [coordinates[b] - coordinates[a], coordinates[b + 1] - coordinates[a + 1], coordinates[b + 2] - coordinates[a + 2]];
-  const ac = [coordinates[c] - coordinates[a], coordinates[c + 1] - coordinates[a + 1], coordinates[c + 2] - coordinates[a + 2]];
-  return 0.5 * Math.hypot(ab[1] * ac[2] - ab[2] * ac[1], ab[2] * ac[0] - ab[0] * ac[2], ab[0] * ac[1] - ab[1] * ac[0]);
 }
 
 function nodesForSurface(facetIds: Uint32Array | undefined, facets: Map<number, Uint32Array>): number[] {
