@@ -38,49 +38,91 @@ export function maxDisplacementMagnitude(field: ResultField | undefined): number
   return Number.isFinite(max) ? max : 0;
 }
 
-/**
- * Run-wide peak so the scale is constant across playback frames rather than reflecting
- * whichever frame happens to be open.
- */
-export function transientDisplacementPeakMagnitude(fields: ResultField[], currentField: ResultField | undefined): number {
+/** Peak over every frame given, so a near-zero opening frame is not fitted to itself. */
+export function displacementPeakAcrossFrames(fields: ResultField[], type: "displacement" | "mode_shape"): number {
   let peak = 0;
   for (const field of fields) {
-    if (field.type !== "displacement") continue;
-    peak = Math.max(peak, maxDisplacementMagnitude(field));
+    if (field.type === type) peak = Math.max(peak, maxDisplacementMagnitude(field));
   }
-  return peak > 0 ? peak : maxDisplacementMagnitude(currentField);
+  return peak;
 }
 
-export function finalVisualScaleForDisplacementField(
-  modelExtent: number,
-  displacementField: ResultField | undefined,
-  deformationScale: number,
-  capFraction = RESULT_DEFORMATION_CAP_FRACTION,
-  displacementPeakMagnitude?: number
-) {
-  // Prefer an explicit run-wide peak (transient) so the scale is constant across frames;
-  // fall back to the field's own max for single-frame (static) results.
-  const displacementMax = Number.isFinite(displacementPeakMagnitude) && (displacementPeakMagnitude ?? 0) > 0
-    ? (displacementPeakMagnitude as number)
-    : maxDisplacementMagnitude(displacementField);
-  const requestedScale = Math.max(0, deformationScale);
-  const safeExtent = Math.max(0, modelExtent);
-  const autoScale = displacementMax > 1e-12
-    ? (safeExtent * RESULT_DEFORMATION_TARGET_FRACTION) / displacementMax
-    : 0;
-  const unclampedFinalScale = autoScale * requestedScale;
-  const maxVisualDisplacement = safeExtent * Math.max(0, capFraction);
-  const maxFinalScale = displacementMax > 1e-12
-    ? maxVisualDisplacement / displacementMax
-    : 0;
-  const finalVisualScale = Math.min(unclampedFinalScale, maxFinalScale);
+/** Diagonal of the undeformed surface. Every scale below is relative to it, never to a
+ *  deformed shape: a frame-dependent extent made the factor change while playing. */
+export function undeformedSurfaceDiagonal(surfaceMesh: Pick<SolverSurfaceMesh, "nodes">): number {
+  const cached = surfaceDiagonals.get(surfaceMesh.nodes);
+  if (cached !== undefined) return cached;
+  const min = [Infinity, Infinity, Infinity];
+  const max = [-Infinity, -Infinity, -Infinity];
+  for (const node of surfaceMesh.nodes) {
+    if (!Number.isFinite(node[0]) || !Number.isFinite(node[1]) || !Number.isFinite(node[2])) continue;
+    for (let axis = 0; axis < 3; axis += 1) {
+      const value = node[axis]!;
+      if (value < min[axis]!) min[axis] = value;
+      if (value > max[axis]!) max[axis] = value;
+    }
+  }
+  const diagonal = Number.isFinite(min[0]) ? Math.hypot(max[0]! - min[0]!, max[1]! - min[1]!, max[2]! - min[2]!) : 0;
+  surfaceDiagonals.set(surfaceMesh.nodes, diagonal);
+  return diagonal;
+}
+const surfaceDiagonals = new WeakMap<SolverSurfaceMesh["nodes"], number>();
+
+const METRES_PER_LENGTH_UNIT: Record<string, number> = { m: 1, cm: 0.01, mm: 0.001, in: 0.0254, ft: 0.3048 };
+
+/** How the shape is exaggerated: "fit" makes the peak readable, "true_scale" is 1:1. */
+export type DeformationScaleMode = "fit" | "true_scale";
+
+export interface SurfaceDeformation {
+  /** Shift of a surface node, in mesh coordinates, per unit of the displacement field. */
+  vectorScale: number;
+  /** Drawn displacement over computed displacement. Null for mode shapes, whose amplitude
+   *  is arbitrary, and for fields whose length unit is unknown. */
+  factor: number | null;
+  /** The fitted shape reached the visual ceiling, so a larger emphasis changes nothing. */
+  capped: boolean;
+}
+
+const UNDEFORMED: SurfaceDeformation = Object.freeze({ vectorScale: 0, factor: null, capped: false });
+
+/**
+ * The one definition of the deformation scale. The rendered shape, probes, peak callout,
+ * legend and report all take their number from here, playing or paused.
+ *
+ * `displacementPeakMagnitude` is the run-wide peak in the field's own units, so the scale is
+ * constant across the frames of a transient run.
+ */
+export function surfaceDeformation(input: {
+  surfaceMesh: Pick<SolverSurfaceMesh, "nodes" | "coordinateSpace">;
+  displacementField: Pick<ResultField, "type" | "units" | "vectors"> | undefined;
+  displacementPeakMagnitude: number;
+  emphasis: number;
+  showDeformed: boolean;
+  mode?: DeformationScaleMode;
+}): SurfaceDeformation {
+  const { surfaceMesh, displacementField, displacementPeakMagnitude: peak } = input;
+  if (!input.showDeformed || !displacementField?.vectors?.length) return UNDEFORMED;
+  if (!Number.isFinite(peak) || peak <= 1e-12) return UNDEFORMED;
+
+  // Solver-space surfaces are in metres; older meshes without that mark share the display
+  // model's millimetres. The field carries its own unit, which follows the display setting.
+  const metresPerMeshUnit = surfaceMesh.coordinateSpace === "solver" ? 1 : 0.001;
+  const metresPerFieldUnit = METRES_PER_LENGTH_UNIT[displacementField.units];
+  const isModeShape = displacementField.type === "mode_shape";
+  const trueVectorScale = isModeShape || metresPerFieldUnit === undefined ? null : metresPerFieldUnit / metresPerMeshUnit;
+  if (input.mode === "true_scale" && trueVectorScale !== null) {
+    return { vectorScale: trueVectorScale, factor: 1, capped: false };
+  }
+
+  const diagonal = undeformedSurfaceDiagonal(surfaceMesh);
+  const requested = RESULT_DEFORMATION_TARGET_FRACTION * Math.max(0, input.emphasis);
+  const fraction = Math.min(requested, RESULT_DEFORMATION_CAP_FRACTION);
+  const vectorScale = (diagonal * fraction) / peak;
+  if (!Number.isFinite(vectorScale) || vectorScale <= 0) return UNDEFORMED;
   return {
-    deformationScale: requestedScale,
-    autoScale,
-    unclampedFinalScale,
-    maxFinalScale,
-    finalVisualScale,
-    capActive: unclampedFinalScale > maxFinalScale
+    vectorScale,
+    factor: trueVectorScale === null ? null : vectorScale / trueVectorScale,
+    capped: requested > RESULT_DEFORMATION_CAP_FRACTION
   };
 }
 
@@ -105,10 +147,8 @@ export interface ResolvedDeformation {
 
 /**
  * The exaggeration the viewport applied, or null when nothing deformed is on screen.
- *
- * Mirrors what the legend reports, including the unit correction: solver surface meshes are
- * in metres while displacement fields are normalised to mm, so the true exaggeration is
- * 1000x the applied vertex-shift factor in that case.
+ * `resultFields` may be in either display unit system: the factor is a ratio of lengths and
+ * does not depend on it.
  */
 export function resolvedDeformation(input: {
   surfaceMesh: SolverSurfaceMesh | undefined;
@@ -116,52 +156,28 @@ export function resolvedDeformation(input: {
   resultMode: ResultMode;
   deformationScale: number | undefined;
   showDeformed: boolean | undefined;
-  capFraction?: number;
+  mode?: DeformationScaleMode;
 }): ResolvedDeformation | null {
-  const { surfaceMesh, resultFields, resultMode, showDeformed } = input;
-  const deformationScale = input.deformationScale ?? 1;
-  if (!showDeformed || !surfaceMesh) return null;
-
-  // The field lookup runs for mode shapes too, and its guard gates them as well: with no
-  // deforming field on this surface there is nothing being exaggerated, so there is no
-  // factor to report. Returning the mode-shape emphasis before this point would announce
-  // one for a shape that is not deformed.
-  const deformationMode = resultMode === "mode_shape" ? "mode_shape" : "displacement";
-  const displacementFields = resultFields.filter((candidate) => isSolverSurfaceNodeField(candidate, surfaceMesh, deformationMode));
+  const { surfaceMesh, resultFields, resultMode } = input;
+  if (!input.showDeformed || !surfaceMesh) return null;
+  const emphasis = input.deformationScale ?? 1;
+  const deformingType = resultMode === "mode_shape" ? "mode_shape" : "displacement";
+  const displacementFields = resultFields.filter((field) => isSolverSurfaceNodeField(field, surfaceMesh, deformingType));
   const displacementField = displacementFields[0];
+  // The lookup gates mode shapes too: with no deforming field on this surface there is no
+  // deformed shape, so there is no emphasis to announce.
   if (!displacementField?.vectors?.length) return null;
+  if (deformingType === "mode_shape") return { kind: "mode_shape", factor: emphasis };
 
-  // Modal amplitudes are normalised, so the slider value is the whole story: there is no
-  // physical magnitude for an auto-fit to scale against.
-  if (resultMode === "mode_shape") return { kind: "mode_shape", factor: deformationScale };
-
-  let minX = Infinity, minY = Infinity, minZ = Infinity;
-  let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
-  for (const node of surfaceMesh.nodes) {
-    if (!node.every(Number.isFinite)) continue;
-    if (node[0] < minX) minX = node[0];
-    if (node[1] < minY) minY = node[1];
-    if (node[2] < minZ) minZ = node[2];
-    if (node[0] > maxX) maxX = node[0];
-    if (node[1] > maxY) maxY = node[1];
-    if (node[2] > maxZ) maxZ = node[2];
-  }
-  const modelExtent = Number.isFinite(minX) && maxX >= minX
-    ? Math.hypot(maxX - minX, maxY - minY, maxZ - minZ)
-    : 1;
-
-  const displacementPeakMagnitude = transientDisplacementPeakMagnitude(displacementFields, displacementField);
-  const appliedScale = finalVisualScaleForDisplacementField(
-    modelExtent,
+  const { factor } = surfaceDeformation({
+    surfaceMesh,
     displacementField,
-    deformationScale,
-    input.capFraction ?? RESULT_DEFORMATION_CAP_FRACTION,
-    displacementPeakMagnitude
-  ).finalVisualScale;
-  const unitFactor = displacementField.units === "mm" && surfaceMesh.coordinateSpace === "solver" ? 1000 : 1;
-  const factor = appliedScale * unitFactor;
-  if (!Number.isFinite(factor) || factor <= 0) return null;
-  return { kind: "displacement", factor };
+    displacementPeakMagnitude: displacementPeakAcrossFrames(displacementFields, deformingType),
+    emphasis,
+    showDeformed: true,
+    mode: input.mode
+  });
+  return factor === null ? null : { kind: "displacement", factor };
 }
 
 /** Rounded the way both the legend and the report caption present a factor. */

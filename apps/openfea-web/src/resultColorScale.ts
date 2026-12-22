@@ -19,7 +19,14 @@ export interface ResolvedResultColorScale {
   min: number;
   max: number;
   bands: ResultColorBands;
+  /** Values outside a range the user typed take their own colours instead of the end stops. */
+  markOutOfRange?: boolean;
 }
+
+/** Colours for values outside a manual range. Neither occurs in any ramp, so a clipped
+ *  region cannot be read as the ramp's end value. */
+export const RESULT_BELOW_RANGE_COLOR = "#64748b";
+export const RESULT_ABOVE_RANGE_COLOR = "#c026d3";
 
 /* The one definition of the stress ramp. It was hand-copied into four places in three
    different formats — here, the report theme, the offline viewer's normalized float
@@ -124,7 +131,9 @@ export function resolveResultColorScale({
     ...(component ? { component } : {}),
     min: manual ? setting.manualMin! : automatic.min,
     max: manual ? setting.manualMax! : automatic.max,
-    bands: setting.bands
+    bands: setting.bands,
+    // Safety-factor colours are absolute, so a narrower range hides nothing there.
+    ...(manual && type !== "safety_factor" ? { markOutOfRange: true } : {})
   };
 }
 
@@ -159,17 +168,70 @@ export function normalizedResultScaleValue(value: number, scale: Pick<ResolvedRe
 export function resultColorForValue(value: number, scale: ResolvedResultColorScale): string {
   // Absolute bands already quantize safety factor; eight equal bands across 0-3 would
   // straddle SF = 1 and paint 1.1 as yielding.
-  if (scale.type === "safety_factor") return safetyFactorColor(Number.isFinite(value) ? Math.max(scale.min, Math.min(scale.max, value)) : value);
+  // The bands stay absolute under a manual range too: clamping to its lower end painted a
+  // factor of 0.8 as "caution" on a 1-5 range.
+  if (scale.type === "safety_factor") return safetyFactorColor(value);
+  const outside = outOfRangeSide(value, scale);
+  if (outside) return outside === "below" ? RESULT_BELOW_RANGE_COLOR : RESULT_ABOVE_RANGE_COLOR;
   const normalized = normalizedResultScaleValue(value, scale);
   const sample = scale.bands === "bands8" ? quantizedBandSample(normalized) : normalized;
   return colorAtScalePosition(sample, scale);
 }
 
-export function resultColorAtNormalized(type: ResultMode, component: StressComponent | undefined, value: number, bands: ResultColorBands = "continuous"): string {
-  const normalized = clamp01(value);
-  if (type === "safety_factor") return safetyFactorColor(normalized * SAFETY_FACTOR_SCALE_MAX);
-  const sample = bands === "bands8" ? quantizedBandSample(normalized) : normalized;
-  return colorAtScalePosition(sample, { type, component, min: 0, max: 1 });
+/** Which side of a marked range a value falls on, or null when it is inside or unmarked. */
+export function outOfRangeSide(value: number, scale: Pick<ResolvedResultColorScale, "min" | "max" | "markOutOfRange">): "below" | "above" | null {
+  if (!scale.markOutOfRange || !Number.isFinite(value)) return null;
+  const tolerance = (scale.max - scale.min) * RESULT_RANGE_TOLERANCE;
+  if (value < scale.min - tolerance) return "below";
+  return value > scale.max + tolerance ? "above" : null;
+}
+
+/** Share of the range a value may overshoot before it counts as outside. Field values reach
+ *  the GPU as 32-bit floats, so an exact comparison would speckle the end contours. */
+export const RESULT_RANGE_TOLERANCE = 1e-5;
+
+/** Divisible by the 8 bands and by the 3 safety-factor bands, so every hard edge falls
+ *  between two texels and stays exact under nearest sampling. */
+export const RESULT_COLOR_LOOKUP_SIZE = 768;
+
+export interface ResultColorLookup {
+  /** The value range the texels span. Safety factor always spans its fixed scale. */
+  min: number;
+  max: number;
+  /** RESULT_COLOR_LOOKUP_SIZE sRGB texels, RGBA. */
+  texels: Uint8Array;
+}
+
+/** The scale as a colour table, so the renderer, the legend and `resultColorForValue` share
+ *  one definition of the ramp and its bands. */
+export function resultColorLookup(scale: ResolvedResultColorScale): ResultColorLookup {
+  const { min, max } = scale.type === "safety_factor" ? SAFETY_FACTOR_FIXED_RANGE : scale;
+  const texels = new Uint8Array(RESULT_COLOR_LOOKUP_SIZE * 4);
+  for (let index = 0; index < RESULT_COLOR_LOOKUP_SIZE; index += 1) {
+    const position = (index + 0.5) / RESULT_COLOR_LOOKUP_SIZE;
+    const color = scale.type === "safety_factor"
+      ? safetyFactorColor(position * SAFETY_FACTOR_SCALE_MAX)
+      : colorAtScalePosition(scale.bands === "bands8" ? quantizedBandSample(position) : position, scale);
+    texels.set([...parseHex(color), 255], index * 4);
+  }
+  return { min, max, texels };
+}
+
+export interface OutOfRangeKey {
+  below: string | null;
+  above: string | null;
+}
+
+/** CSS backgrounds for the colours a manual range puts on the surface that its gradient bar
+ *  does not show. */
+export function outOfRangeKey(scale: ResolvedResultColorScale): OutOfRangeKey {
+  if (scale.type === "safety_factor") {
+    return {
+      below: scale.min > 0 ? resultScaleCssGradient({ ...scale, min: 0, max: scale.min }) : null,
+      above: scale.max < SAFETY_FACTOR_SCALE_MAX ? resultScaleCssGradient({ ...scale, min: scale.max, max: SAFETY_FACTOR_SCALE_MAX }) : null
+    };
+  }
+  return scale.markOutOfRange ? { below: RESULT_BELOW_RANGE_COLOR, above: RESULT_ABOVE_RANGE_COLOR } : { below: null, above: null };
 }
 
 export function resultScaleCssGradient(scale: ResolvedResultColorScale): string {

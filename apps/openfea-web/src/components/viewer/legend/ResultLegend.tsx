@@ -1,0 +1,200 @@
+import type { MeshSummary, ResultField } from "@openfea/schema";
+import { type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, useContext, useId, useRef, useState } from "react";
+import type { SolverSurfaceMesh } from "../../../projectFile";
+import { outOfRangeKey, resultScaleCssGradient, SAFETY_FACTOR_LIMIT, safetyFactorLimitPosition } from "../../../resultColorScale";
+import { isSolverSurfaceNodeField } from "../../../resultDeformation";
+import type { UnitSystem } from "../../../unitDisplay";
+import type { ResultMode } from "../../../workspaceViewTypes";
+import { ResultColorScaleContext, StressComponentContext } from "../viewerContexts";
+import { legendMeshStats, legendPeakText, legendTickExponent, legendTickMultiplier, RESULT_LEGEND_MIN_HEIGHT, RESULT_LEGEND_MIN_WIDTH, RESULT_LEGEND_NO_VALUE, RESULT_LEGEND_VIEWPORT_INSET, resultColorScaleForField, resultLegendBasis, resultLegendContentScale, resultLegendFallbackUnit, resultLegendKeyboardResize, resultLegendRange, resultLegendResizeDimensions, type ResultLegendResizeDrag, type ResultLegendSize, resultLegendTicks, resultLegendTitle, type SafetyFactorLegendBasis, selectedResultField } from "./legendMath";
+
+const RANGE_KEY_STYLE: CSSProperties = { display: "flex", flexWrap: "wrap", gap: "2px 12px" };
+const RANGE_SWATCH_STYLE: CSSProperties = { display: "inline-block", width: "1.4em", height: "0.7em", marginRight: "0.4em", borderRadius: 2 };
+
+export function ResultLegend({
+  resultMode,
+  resultFields,
+  unitSystem,
+  meshSummary,
+  surfaceMesh,
+  deformationLabel,
+  peakLabel,
+  stale = false,
+  safetyFactorBasis
+}: {
+  resultMode: ResultMode;
+  resultFields: ResultField[];
+  unitSystem: UnitSystem;
+  meshSummary?: MeshSummary;
+  surfaceMesh?: SolverSurfaceMesh;
+  deformationLabel?: string | null;
+  peakLabel?: string;
+  stale?: boolean;
+  safetyFactorBasis?: SafetyFactorLegendBasis;
+}) {
+  const stressComponent = useContext(StressComponentContext);
+  const contextColorScale = useContext(ResultColorScaleContext);
+  const legendRef = useRef<HTMLDivElement | null>(null);
+  const resizeDragRef = useRef<ResultLegendResizeDrag | null>(null);
+  const [legendSize, setLegendSize] = useState<ResultLegendSize | null>(null);
+  const legendResizeHelpId = useId();
+  const title = resultLegendTitle(resultMode, stressComponent, safetyFactorBasis);
+  // Prefer the field actually rendered on the solver surface mesh so the legend
+  // range matches the contours; fall back to the face/sample field otherwise.
+  const surfaceField = surfaceMesh ? resultFields.find((candidate) => isSolverSurfaceNodeField(candidate, surfaceMesh, resultMode)) : undefined;
+  const field = surfaceField ?? selectedResultField(resultFields, resultMode);
+  const unit = field?.units ?? resultLegendFallbackUnit(resultMode, unitSystem);
+  const colorScale = contextColorScale ?? resultColorScaleForField(field, resultMode);
+  const legendRange = resultLegendRange(field, colorScale);
+  const ticks = legendRange ? resultLegendTicks({ type: colorScale.type, ...legendRange }) : null;
+  const tickMultiplier = legendRange && !(colorScale.type === "safety_factor") ? legendTickMultiplier(legendTickExponent(legendRange.min, legendRange.max)) : "";
+  const safetyLimit = legendRange ? safetyFactorLimitPosition({ type: colorScale.type, ...legendRange }) : null;
+  // What the contours are drawn from. The headline and peak line quote element values;
+  // the bar is the nodal-averaged surface field, so their extremes legitimately differ.
+  const legendBasis = field ? resultLegendBasis(Boolean(surfaceField), field, resultMode) : null;
+  const meshStats = legendMeshStats(meshSummary);
+  const rangeKey = legendRange ? outOfRangeKey(colorScale) : { below: null, above: null };
+  const legendStyle = legendSize
+    ? ({
+        "--analysis-legend-scale": resultLegendContentScale(legendSize),
+        height: `${legendSize.height}px`,
+        width: `${legendSize.width}px`
+      } as CSSProperties & { "--analysis-legend-scale": number })
+    : undefined;
+  const handleResizePointerDown = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    const legend = legendRef.current;
+    if (!legend) return;
+    const legendRect = legend.getBoundingClientRect();
+    const viewportRect = legend.parentElement?.getBoundingClientRect();
+    const maxWidth = Math.max(RESULT_LEGEND_MIN_WIDTH, (viewportRect?.width ?? window.innerWidth) - RESULT_LEGEND_VIEWPORT_INSET * 2);
+    const maxHeight = Math.max(RESULT_LEGEND_MIN_HEIGHT, (viewportRect?.height ?? window.innerHeight) - RESULT_LEGEND_VIEWPORT_INSET * 2);
+
+    event.preventDefault();
+    event.stopPropagation();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    resizeDragRef.current = {
+      height: legendRect.height,
+      maxHeight,
+      maxWidth,
+      pointerId: event.pointerId,
+      startClientX: event.clientX,
+      startClientY: event.clientY,
+      width: legendRect.width
+    };
+    setLegendSize({ width: Math.round(legendRect.width), height: Math.round(legendRect.height) });
+  };
+  const handleResizePointerMove = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    const drag = resizeDragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    event.preventDefault();
+    setLegendSize(resultLegendResizeDimensions({
+      currentClientX: event.clientX,
+      currentClientY: event.clientY,
+      maxHeight: drag.maxHeight,
+      maxWidth: drag.maxWidth,
+      minHeight: RESULT_LEGEND_MIN_HEIGHT,
+      minWidth: RESULT_LEGEND_MIN_WIDTH,
+      startClientX: drag.startClientX,
+      startClientY: drag.startClientY,
+      startHeight: drag.height,
+      startWidth: drag.width
+    }));
+  };
+  const handleResizePointerEnd = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    if (resizeDragRef.current?.pointerId !== event.pointerId) return;
+    resizeDragRef.current = null;
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+  };
+  function resetResultLegendSize(event: ReactMouseEvent<HTMLDivElement>) {
+    event.stopPropagation();
+    resizeDragRef.current = null;
+    setLegendSize(null);
+  }
+  // The grip was pointer-only. Arrow keys resize it from the keyboard; Home restores the
+  // default size, the keyboard path to the double-click reset.
+  const handleResizeKeyDown = (event: ReactKeyboardEvent<HTMLButtonElement>) => {
+    const legend = legendRef.current;
+    if (!legend) return;
+    if (event.key === "Home") {
+      event.preventDefault();
+      setLegendSize(null);
+      return;
+    }
+    const legendRect = legend.getBoundingClientRect();
+    const viewportRect = legend.parentElement?.getBoundingClientRect();
+    const next = resultLegendKeyboardResize(
+      legendSize ?? { width: Math.round(legendRect.width), height: Math.round(legendRect.height) },
+      event.key,
+      event.shiftKey,
+      {
+        maxWidth: Math.max(RESULT_LEGEND_MIN_WIDTH, (viewportRect?.width ?? window.innerWidth) - RESULT_LEGEND_VIEWPORT_INSET * 2),
+        maxHeight: Math.max(RESULT_LEGEND_MIN_HEIGHT, (viewportRect?.height ?? window.innerHeight) - RESULT_LEGEND_VIEWPORT_INSET * 2),
+        minWidth: RESULT_LEGEND_MIN_WIDTH,
+        minHeight: RESULT_LEGEND_MIN_HEIGHT
+      }
+    );
+    if (!next) return;
+    event.preventDefault();
+    event.stopPropagation();
+    setLegendSize(next);
+  };
+
+  return (
+    <div
+      ref={legendRef}
+      className="analysis-legend"
+      style={legendStyle}
+      title="Double-click to reset legend size"
+      onDoubleClick={resetResultLegendSize}
+    >
+      <button
+        className="analysis-legend-resize"
+        type="button"
+        aria-label="Resize results legend"
+        aria-describedby={legendResizeHelpId}
+        aria-keyshortcuts="ArrowUp ArrowDown ArrowLeft ArrowRight Shift+ArrowUp Shift+ArrowDown Shift+ArrowLeft Shift+ArrowRight Home"
+        title="Resize results legend: drag, or use the arrow keys (Shift for larger steps, Home to reset)"
+        onKeyDown={handleResizeKeyDown}
+        onPointerDown={handleResizePointerDown}
+        onPointerMove={handleResizePointerMove}
+        onPointerUp={handleResizePointerEnd}
+        onPointerCancel={handleResizePointerEnd}
+        onLostPointerCapture={handleResizePointerEnd}
+      />
+      <span id={legendResizeHelpId} className="legend-resize-help">Arrow keys resize the legend, Shift for larger steps; Home restores the default size.</span>
+      {stale && <span className="legend-stale">Outdated: the study changed since this run. Re-run to update.</span>}
+      {/* The field leads. Mesh counts used to be the bold first two lines, above a plain
+          "Type:" that named what the colours meant. */}
+      <div className="legend-heading">
+        <strong className="legend-title">{title}</strong>
+        <span className="legend-unit">{tickMultiplier ? `${tickMultiplier} ` : ""}{unit || "ratio"}</span>
+      </div>
+      {deformationLabel && <span className="legend-deformation-note">{deformationLabel}</span>}
+      <div className="legend-scale" style={{ background: resultScaleCssGradient(colorScale) }}>
+        {ticks ? ticks.slice(1, -1).map((tick) => <i key={tick.position} className="legend-tick-mark" style={{ left: `${tick.position * 100}%` }} aria-hidden="true" />) : null}
+        {safetyLimit !== null ? <i className="legend-limit-mark" style={{ left: `${safetyLimit * 100}%` }} aria-hidden="true" /> : null}
+      </div>
+      {ticks ? (
+        <div className="legend-values" role="group" aria-label="Scale values from minimum to maximum">
+          {ticks.map((tick, index) => (
+            <span key={index} className={tick.minor ? "legend-tick-quarter" : undefined} style={{ left: `${tick.position * 100}%` }}>{tick.label}</span>
+          ))}
+        </div>
+      ) : (
+        <div className="legend-values legend-values-empty" role="group" aria-label="No result range">
+          <span>{RESULT_LEGEND_NO_VALUE}</span>
+        </div>
+      )}
+      {rangeKey.below || rangeKey.above ? (
+        <span className="legend-basis" style={RANGE_KEY_STYLE}>
+          {rangeKey.below ? <span><i aria-hidden="true" style={{ ...RANGE_SWATCH_STYLE, background: rangeKey.below }} />Below {ticks?.[0]?.label}</span> : null}
+          {rangeKey.above ? <span><i aria-hidden="true" style={{ ...RANGE_SWATCH_STYLE, background: rangeKey.above }} />Above {ticks?.at(-1)?.label}</span> : null}
+        </span>
+      ) : null}
+      {safetyLimit !== null ? <span className="legend-limit-note"><i aria-hidden="true" />Line marks SF = {SAFETY_FACTOR_LIMIT}: {safetyFactorBasis?.limitNote ?? "below it the part yields"}</span> : null}
+      {legendBasis ? <span className="legend-basis">{legendBasis}</span> : null}
+      {peakLabel && <span className="legend-peak">{legendPeakText(peakLabel, resultMode)}</span>}
+      <span className="legend-meta">{meshStats.nodes} nodes · {meshStats.elements} elements</span>
+    </div>
+  );
+}

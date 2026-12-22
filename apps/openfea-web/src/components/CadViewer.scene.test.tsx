@@ -1,0 +1,142 @@
+import type { ResultField } from "@openfea/schema";
+import { bracketDisplayModel } from "@openfea/samples";
+import type { CanvasProps } from "@react-three/fiber";
+import { Children, type ComponentProps, isValidElement, type ReactElement, type ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import * as THREE from "three";
+import { afterEach, describe, expect, test, vi } from "vitest";
+import type { SolverSurfaceMesh } from "../projectFile";
+import { CadViewer } from "./CadViewer";
+import { BoundsCameraReset } from "./viewer/camera/CameraControllers";
+import { ResultSurfaceMesh } from "./viewer/results/ResultSurfaceMesh";
+import { mountScene, type TestScene } from "./viewer/sceneTestHarness";
+
+const canvas = vi.hoisted(() => ({ children: undefined as unknown }));
+vi.mock("@react-three/fiber", async (original) => ({
+  ...(await original<typeof import("@react-three/fiber")>()),
+  Canvas: (props: CanvasProps) => {
+    canvas.children = props.children;
+    return null;
+  }
+}));
+// Glyph layout runs in a web worker, and the view cube draws in its own overlay scene.
+vi.mock("./SceneLabelText", () => ({ SceneLabelText: () => null }));
+vi.mock("./viewer/gizmo/ViewCube", () => ({ CleanAxisGizmo: () => null }));
+
+type Props = ComponentProps<typeof CadViewer>;
+const noop = () => {};
+/** The built-in cantilever, without the project around it. */
+const cantileverDisplayModel: Props["displayModel"] = {
+  id: "display-cantilever", name: "Cantilever", bodyCount: 1, dimensions: { x: 180, y: 24, z: 24, units: "mm" }, faces: []
+};
+const base: Props = {
+  displayModel: bracketDisplayModel, activeStep: "model", selectedFaceId: null, payloadObjectSelectionMode: false, selectedPayloadObject: null,
+  onViewerMiss: noop, onSelectFace: noop, viewMode: "model", resultMode: "stress", showDeformed: false, resultPlaybackPlaying: false, showDimensions: false,
+  sectionPlane: { enabled: false, axis: "x", offset: 0.5, flipped: false }, stressExaggeration: 1, resultFields: [], unitSystem: "SI", themeMode: "dark",
+  fitSignal: 0, viewAxis: null, viewAxisSignal: 0, loadMarkers: [], supportMarkers: [], printLayerOrientation: null
+};
+
+/** The scene CadViewer hands to its canvas. */
+function sceneFor(props: Partial<Props>): ReactNode {
+  renderToStaticMarkup(<CadViewer {...base} {...props} />);
+  return canvas.children as ReactNode;
+}
+
+/** The cantilever's solved surface in solver metres, Z up: 180 x 24 x 24 mm. */
+const [length, width, height] = [0.18, 0.024, 0.024];
+const surfaceMesh: SolverSurfaceMesh = {
+  id: "surface",
+  nodes: [[0, 0, 0], [length, 0, 0], [length, width, 0], [0, width, 0], [0, 0, height], [length, 0, height], [length, width, height], [0, width, height]],
+  triangles: [[0, 2, 1], [0, 3, 2], [4, 5, 6], [4, 6, 7], [0, 1, 5], [0, 5, 4], [1, 2, 6], [1, 6, 5], [2, 3, 7], [2, 7, 6], [3, 0, 4], [3, 4, 7]],
+  nodeMap: [0, 1, 2, 3, 4, 5, 6, 7],
+  coordinateSpace: "solver"
+};
+const resultFields: ResultField[] = [{
+  id: "stress", runId: "run", type: "stress", location: "node", surfaceMeshRef: surfaceMesh.id, units: "MPa", values: [0, 1, 2, 3, 4, 5, 6, 7], min: 0, max: 7
+}];
+
+function findElement<P>(node: ReactNode, type: (props: P) => ReactNode): ReactElement<P> | undefined {
+  for (const child of Children.toArray(node)) {
+    if (!isValidElement<{ children?: ReactNode }>(child)) continue;
+    if (child.type === type) return child as unknown as ReactElement<P>;
+    const nested = findElement(child.props.children, type);
+    if (nested) return nested;
+  }
+  return undefined;
+}
+
+let scene: TestScene | undefined;
+afterEach(async () => {
+  await scene?.unmount();
+  scene = undefined;
+});
+
+function worldBounds(match: (object: THREE.Object3D) => boolean): THREE.Box3 {
+  const box = new THREE.Box3();
+  scene!.state.scene.updateMatrixWorld(true);
+  scene!.state.scene.traverse((object) => {
+    if (match(object)) box.expandByObject(object);
+  });
+  return box;
+}
+const results = { activeStep: "results", viewMode: "results", resultsEligible: true, displayModel: cantileverDisplayModel, surfaceMesh, resultFields } as const;
+
+const isDrawn = (object: THREE.Object3D) => {
+  const material = (object as THREE.Mesh).material as THREE.Material | undefined;
+  return Boolean((object as THREE.Mesh).isMesh && material?.visible);
+};
+const isResult = (object: THREE.Object3D) => object instanceof ResultSurfaceMesh;
+
+function expectSameBox(actual: THREE.Box3, expected: THREE.Box3) {
+  const tolerance = expected.getSize(new THREE.Vector3()).length() * 0.01;
+  expect(actual.min.distanceTo(expected.min)).toBeLessThan(tolerance);
+  expect(actual.max.distanceTo(expected.max)).toBeLessThan(tolerance);
+}
+
+describe("viewer scene", () => {
+  test("draws results where the part stands: same place, size and way up", async () => {
+    scene = await mountScene(sceneFor({ displayModel: cantileverDisplayModel }));
+    const part = worldBounds(isDrawn);
+    expect(part.isEmpty()).toBe(false);
+
+    await scene.render(sceneFor(results));
+    expectSameBox(worldBounds(isResult), part);
+    // Only the solved surface is drawn; the display solid would hide or shimmer through it.
+    expectSameBox(worldBounds(isDrawn), part);
+    expect(worldBounds((object) => isDrawn(object) && !isResult(object)).isEmpty()).toBe(true);
+  });
+
+  test("asks for a new view only when the part changes or the user does", () => {
+    const fitRequest = (props: Partial<Props>) => {
+      const { contentFitKey, signal, viewAxisSignal } = findElement(sceneFor({ displayModel: cantileverDisplayModel, ...props }), BoundsCameraReset)!.props;
+      return [contentFitKey, signal, viewAxisSignal].join("|");
+    };
+    const setup = fitRequest({});
+    for (const props of [
+      { activeStep: "supports" }, { activeStep: "loads" }, { activeStep: "mesh", viewMode: "mesh", meshPreviewSurface: surfaceMesh }, results,
+      { ...results, resultMode: "displacement" }, { ...results, resultPlaybackPlaying: true }, { ...results, showDeformed: true, stressExaggeration: 2 },
+      { projectionMode: "orthographic" }, { themeMode: "light" }
+    ] as const) expect(fitRequest(props), JSON.stringify(Object.keys(props))).toBe(setup);
+
+    expect(fitRequest({ fitSignal: 1 })).not.toBe(setup);
+    expect(fitRequest({ displayModel: bracketDisplayModel })).not.toBe(setup);
+  });
+
+  test("shows the element mesh in place of the solid in the mesh view", async () => {
+    scene = await mountScene(sceneFor({ displayModel: cantileverDisplayModel }));
+    const part = worldBounds(isDrawn);
+    await scene.render(sceneFor({ displayModel: cantileverDisplayModel, activeStep: "mesh", viewMode: "mesh", meshPreviewSurface: surfaceMesh }));
+    await scene.frame();
+
+    const drawn: THREE.Object3D[] = [];
+    scene.state.scene.traverse((object) => { if (isDrawn(object)) drawn.push(object); });
+    expect(drawn).toHaveLength(1);
+    expectSameBox(worldBounds((object) => object === drawn[0]), part);
+    // Twelve triangles share eighteen edges, the six face diagonals included.
+    const edgeCounts: number[] = [];
+    scene.state.scene.traverse((object) => {
+      if ((object as THREE.LineSegments).isLineSegments) edgeCounts.push(((object as THREE.LineSegments).geometry.index?.count ?? 0) / 2);
+    });
+    expect(edgeCounts).toContain(18);
+  });
+});

@@ -1,6 +1,6 @@
 import type { ResultField } from "@openfea/schema";
 import { selectActiveResultField, stressComponentForField, interpolateScalarFromSamples } from "./resultSelection";
-import { transientDisplacementPeakMagnitude } from "./resultDeformation";
+import { displacementPeakAcrossFrames, isSolverSurfaceNodeField } from "./resultDeformation";
 import type { SolverSurfaceMesh } from "./projectFile";
 import type { ResultMode, StressComponent } from "./workspaceViewTypes";
 
@@ -11,9 +11,9 @@ export interface SolverSurfaceResultFields {
 }
 
 /**
- * Pure result-math helpers for the solver-surface render path, extracted from
- * CadViewer.tsx (which re-exports them). Deliberately free of three.js and
- * React so tests and report code can import them without the viewer chunk.
+ * The contour field and the deforming field the solver surface draws for a result mode, or
+ * null when the run has none on this surface. Free of three.js and React, so report code can
+ * import it without the viewer chunk.
  */
 export function solverSurfaceResultFields(
   surfaceMesh: SolverSurfaceMesh | undefined,
@@ -27,26 +27,20 @@ export function solverSurfaceResultFields(
   const selected = selectActiveResultField({ fields, resultMode, stressComponent, surfaceMesh });
   const scalarField = selected.scalarField && isSolverSurfaceNodeField(selected.scalarField, surfaceMesh, resultMode)
     ? selected.scalarField
-    // The solver emits stress/safety_factor per element (no node field), so those modes fall to
-    // the procedural IDW render and show streaks instead of a smooth contour. Recover them onto
-    // the surface nodes so they render through this same smooth nodal path. Gate on a node
-    // displacement field existing, which confirms the result is already surface-renderable — so
-    // we never downgrade a procedural-tier result's deformation to an undeformed surface.
+    // Older runs stored stress and safety factor per element only. A node displacement field
+    // confirms the run was solved on this surface before its samples are carried onto it.
     : (displacementFields.length ? recoverSurfaceNodeScalarField(surfaceMesh, fields, resultMode, stressComponent) : null);
   if (!scalarField) return null;
   const displacementField = displacementFields[0];
-  // Run-wide peak across every transient frame so the deformation scale stays constant and a
-  // near-zero opening frame is not self-normalized into a torn shape (see procedural path).
-  const displacementPeakMagnitude = transientDisplacementPeakMagnitude(displacementFields, displacementField);
+  const displacementPeakMagnitude = displacementPeakAcrossFrames(displacementFields, deformationMode);
   return { scalarField, ...(displacementField ? { displacementField } : {}), displacementPeakMagnitude };
 }
 
 // Recovers an element-located scalar contour (stress / safety_factor) onto the solver surface
 // mesh nodes via inverse-distance interpolation from the field's samples, returning a node field
-// aligned to surfaceMesh so the smooth SolverSurfaceResultMesh path can render it. Sample points
-// and surface nodes are both in solver space (the cloud emits sample.point = surface-node point),
-// so no coordinate reconciliation is needed here. Returns null when nothing is recoverable, so
-// callers fall back to the procedural render unchanged.
+// aligned to surfaceMesh so it can be contoured. Sample points and surface nodes are both in
+// solver space, so no coordinate reconciliation is needed. Returns null when nothing is
+// recoverable.
 export function recoverSurfaceNodeScalarField(
   surfaceMesh: SolverSurfaceMesh,
   fields: ResultField[],
@@ -95,25 +89,4 @@ export function recoverSurfaceNodeScalarField(
     samples: undefined,
     vectors: undefined
   };
-}
-
-export function isSolverSurfaceNodeField(
-  field: ResultField,
-  surfaceMesh: SolverSurfaceMesh,
-  resultMode: ResultMode
-): boolean {
-  return (
-    field.type === resultMode &&
-    field.location === "node" &&
-    field.surfaceMeshRef === surfaceMesh.id &&
-    field.values.length === surfaceMesh.nodes.length
-  );
-}
-
-// A field's values array may only be indexed by procedural vertex index when it is actually
-// aligned to that geometry. Surface-node fields (surfaceMeshRef) are aligned to the solver
-// surface mesh, never to procedural geometry — indexing them by vertex index painted
-// meaningless near-uniform colors with vertex-order streaks.
-export function resultFieldValuesAlignedToGeometry(field: ResultField, vertexCount: number): boolean {
-  return !field.surfaceMeshRef && field.values.length === vertexCount;
 }
