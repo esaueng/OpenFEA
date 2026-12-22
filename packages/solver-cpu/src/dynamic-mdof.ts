@@ -41,6 +41,8 @@ const DEFAULT_TIME_STEP_SECONDS = 0.005;
 const DEFAULT_OUTPUT_INTERVAL_SECONDS = 0.005;
 const DEFAULT_DAMPING_RATIO = 0.02;
 const DEFAULT_MAX_FRAMES = 10000;
+/** Frames stored besides the output times: largest displacement and largest strain energy. */
+const PEAK_FRAMES = 2;
 
 type DynamicSettings = {
   startTime: number;
@@ -182,62 +184,68 @@ function solveDynamicPreparedSystem(
   const rayleighAlpha = damping.alpha;
   const rayleighBeta = damping.beta;
 
-  const frames: DynamicTet4CpuFrame[] = [];
-  const convergence: DynamicTet4CpuDiagnostics["convergence"] = [];
-  const reactionBalance: DynamicTet4CpuDiagnostics["reactionBalance"] = [];
+  const stored: StoredFrame[] = [];
   const cgConvergence: ConjugateGradientConvergenceSample[] = [];
-  const u = new Float64Array(free.length);
-  const v = new Float64Array(free.length);
   const supportCoupling = supportCouplingForce(system);
-  let a = initialAcceleration(system, effectiveLoad(system, supportCoupling, profileAt(settings.startTime, settings), rayleighBeta));
-  let time = settings.startTime;
-  let frameIndex = 0;
+  let state: MotionState = {
+    time: settings.startTime,
+    u: new Float64Array(free.length),
+    v: new Float64Array(free.length),
+    a: initialAcceleration(system, effectiveLoad(system, supportCoupling, profileAt(settings.startTime, settings), rayleighBeta)),
+    solve: { iterations: 0, residualNorm: 0, relativeResidual: 0 },
+    stored: false
+  };
   let nextOutputTime = settings.startTime + settings.outputInterval;
-  const pushFrame = (profile: ProfilePoint): CpuSolverError | undefined => {
-    const created = createFrame(model, system, free, u, v, a, frameIndex, round(time, 9), profile, rayleighAlpha, rayleighBeta);
+  const storeFrame = (state: MotionState): CpuSolverError | undefined => {
+    const created = createFrame(model, system, free, state.u, state.v, state.a, stored.length, round(state.time, 9), profileAt(state.time, settings), rayleighAlpha, rayleighBeta);
     if (!created.ok) return created.error;
-    frames.push(created.frame);
-    reactionBalance.push({ frameIndex, timeSeconds: round(time, 9), loadScale: profile.scale, relativeImbalance: created.relativeImbalance });
-    if (convergence.length < frameIndex + 1) {
-      convergence.push({ frameIndex, timeSeconds: round(time, 9), iterations: 0, residualNorm: 0, relativeResidual: 0 });
-    }
-    frameIndex += 1;
-    hooks?.onProgress?.({ phase: "frames", completed: frameIndex, total: expectedFrameCount });
+    state.stored = true;
+    stored.push({ frame: created.frame, relativeImbalance: created.relativeImbalance, solve: state.solve });
+    hooks?.onProgress?.({ phase: "frames", completed: stored.length, total: expectedFrameCount });
     return undefined;
   };
-  const initialFrameError = pushFrame(profileAt(time, settings));
+  const initialFrameError = storeFrame(state);
   if (initialFrameError) return { ok: false, error: initialFrameError };
 
+  // A peak rarely falls on an output time, so the steps with the largest displacement and
+  // the largest strain energy get frames of their own. Strain energy stands in for stress,
+  // which is too slow to recover at every step.
+  const peaks: { displacement?: Peak; strainEnergy?: Peak } = {};
+  const comparePeaks = (state: MotionState): void => {
+    const displacement = expandFreeVector(model.counts.nodes * 3, free, state.u, system.constraints, profileAt(state.time, settings).scale);
+    peaks.displacement = higherPeak(peaks.displacement, { value: maxNodeVectorNorm(displacement), state });
+    peaks.strainEnergy = higherPeak(peaks.strainEnergy, { value: dot(displacement, csrMatVec(system.fullStiffness, displacement)), state });
+  };
+  const comparesPeaks = skipsSteps(settings);
+  if (comparesPeaks) comparePeaks(state);
+
   const maxSteps = Math.ceil((settings.endTime - settings.startTime) / settings.timeStep) + 2;
-  for (let stepIndex = 0; stepIndex < maxSteps && timeIsBeforeTarget(time, settings.endTime); stepIndex += 1) {
+  for (let stepIndex = 0; stepIndex < maxSteps && timeIsBeforeTarget(state.time, settings.endTime); stepIndex += 1) {
     if (hooks?.shouldCancel?.()) {
       return failure("cancelled", "Solve cancelled.");
     }
-    const nextTime = Math.min(time + settings.timeStep, settings.endTime);
-    const dt = nextTime - time;
+    const time = Math.min(state.time + settings.timeStep, settings.endTime);
+    const dt = time - state.time;
     const effective = effectiveSystems.forTimeStep(dt, rayleighAlpha, rayleighBeta);
     if (!effective.ok) return effective;
-    const load = effectiveLoad(system, supportCoupling, profileAt(nextTime, settings), rayleighBeta);
-    const next = newmarkStep(system, effective.system, u, v, a, load, dt, rayleighAlpha, rayleighBeta);
+    const load = effectiveLoad(system, supportCoupling, profileAt(time, settings), rayleighBeta);
+    const next = newmarkStep(system, effective.system, state.u, state.v, state.a, load, dt, rayleighAlpha, rayleighBeta);
     if (!next.ok) return { ok: false, error: next.error };
     cgConvergence.push(next.convergence);
-    u.set(next.u);
-    v.set(next.v);
-    a = next.a;
-    time = nextTime;
+    const { iterations, residualNorm, relativeResidual } = next;
+    state = { time, u: next.u, v: next.v, a: next.a, solve: { iterations, residualNorm, relativeResidual }, stored: false };
+    if (comparesPeaks) comparePeaks(state);
     if (timeHasReachedTarget(time, nextOutputTime) || timeHasReachedTarget(time, settings.endTime)) {
-      convergence.push({
-        frameIndex,
-        timeSeconds: round(time, 9),
-        iterations: next.iterations,
-        residualNorm: next.residualNorm,
-        relativeResidual: next.relativeResidual
-      });
-      const frameError = pushFrame(profileAt(time, settings));
+      const frameError = storeFrame(state);
       if (frameError) return { ok: false, error: frameError };
       while (timeHasReachedTarget(time, nextOutputTime)) nextOutputTime += settings.outputInterval;
     }
   }
+  for (const peak of [peaks.displacement, peaks.strainEnergy]) {
+    const frameError = peak && !peak.state.stored ? storeFrame(peak.state) : undefined;
+    if (frameError) return { ok: false, error: frameError };
+  }
+  const { frames, convergence, reactionBalance } = framesInTimeOrder(stored);
 
   const peakDisplacement = Math.max(...frames.map((frame) => maxNodeVectorNorm(frame.displacement.values)), 0);
   const peakVelocity = Math.max(...frames.map((frame) => maxAbs(frame.velocity.values)), 0);
@@ -758,7 +766,47 @@ function estimateEquivalentStiffness(system: ReducedSystem): number {
 
 function estimateFrameCount(settings: DynamicSettings): number {
   const duration = settings.endTime - settings.startTime;
-  return Math.floor(duration / settings.outputInterval) + 2;
+  return Math.floor(duration / settings.outputInterval) + 2 + (skipsSteps(settings) ? PEAK_FRAMES : 0);
+}
+
+/** Whether the solver takes steps that fall between two output times. */
+function skipsSteps(settings: DynamicSettings): boolean {
+  return settings.outputInterval > settings.timeStep && !timeValuesMatch(settings.outputInterval, settings.timeStep);
+}
+
+/** The free DOFs after one time step. Later steps write new arrays, so a state can be kept. */
+type MotionState = {
+  time: number;
+  u: Float64Array;
+  v: Float64Array;
+  a: Float64Array;
+  solve: { iterations: number; residualNorm: number; relativeResidual: number };
+  stored: boolean;
+};
+
+type Peak = { value: number; state: MotionState };
+
+function higherPeak(peak: Peak | undefined, candidate: Peak): Peak {
+  return peak && peak.value >= candidate.value ? peak : candidate;
+}
+
+type StoredFrame = { frame: DynamicTet4CpuFrame; relativeImbalance: number; solve: MotionState["solve"] };
+
+/** Peak frames are made last. Sorts them in and numbers every frame by its place in time. */
+function framesInTimeOrder(stored: StoredFrame[]): Pick<DynamicTet4CpuDiagnostics, "convergence" | "reactionBalance"> & { frames: DynamicTet4CpuFrame[] } {
+  const ordered = [...stored].sort((left, right) => left.frame.timeSeconds - right.frame.timeSeconds);
+  const at = ({ frame }: StoredFrame, frameIndex: number) => ({ frameIndex, timeSeconds: frame.timeSeconds });
+  return {
+    frames: ordered.map(({ frame }, frameIndex) => numberedFrame(frame, frameIndex)),
+    convergence: ordered.map((entry, frameIndex) => ({ ...at(entry, frameIndex), ...entry.solve })),
+    reactionBalance: ordered.map((entry, frameIndex) => ({ ...at(entry, frameIndex), loadScale: entry.frame.loadScale, relativeImbalance: entry.relativeImbalance }))
+  };
+}
+
+function numberedFrame(frame: DynamicTet4CpuFrame, frameIndex: number): DynamicTet4CpuFrame {
+  if (frame.frameIndex === frameIndex) return frame;
+  const numbered = (value: unknown) => (value && typeof value === "object" && "frameIndex" in value ? { ...value, frameIndex } : value);
+  return { ...Object.fromEntries(Object.entries(frame).map(([key, value]) => [key, numbered(value)])), frameIndex } as DynamicTet4CpuFrame;
 }
 
 
