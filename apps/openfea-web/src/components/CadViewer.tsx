@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 import { ViewerToolbar } from "./ViewerToolbar";
 import type { CSSProperties, ElementRef, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, MutableRefObject, PointerEvent as ReactPointerEvent, ReactNode } from "react";
-import { Billboard, Bounds, Edges, GizmoHelper, Html, Line, OrbitControls, useBounds } from "@react-three/drei";
+import { Billboard, Bounds, Edges, GizmoHelper, Line, OrbitControls, useBounds } from "@react-three/drei";
 import { addAfterEffect, Canvas, useFrame, useThree } from "@react-three/fiber";
 import { SceneLabelText } from "./SceneLabelText";
 import { installThreeConsoleFilter } from "./threeConsoleFilter";
@@ -28,6 +28,7 @@ import { tryNormalizedStlGeometryFromBuffer } from "../stlPreview";
 import { lengthForUnits, stressForUnits, type UnitSystem } from "../unitDisplay";
 import { stepFaceLabelForUnits } from "../stepFaceLabels";
 import { loadMarkerViewportPresentation } from "../loadPreview";
+import { Html } from "./viewer/Html";
 import { highlightedSelectionFaceIds, isPickClick, pickIntentForModifiers, resolveStepPickFaceId, shouldCreateUploadedFacePlaceholder, type PickIntent } from "./viewer/selection";
 import { FaceSelectionOverlay } from "./viewer/FaceSelectionOverlay";
 import { highlightPayloadObjectMeshes } from "../payloadObjectHighlight";
