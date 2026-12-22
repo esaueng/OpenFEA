@@ -259,7 +259,7 @@ function completeRun(state: WorkspaceState, { runId, inputs, bundle, elapsedMs, 
     playback: { ...finished.playback, frameIndex: 0, framePosition: 0, ordinalPosition: 0, playing: false }
   };
   if (!stay || state.navigation.activeStep === "results") return openStep(shown, "results");
-  return withMessage(patchSlice(shown, "notices", { readyRunId: runId }), "Results are ready. Open Results to see them.");
+  return withMessage(patchSlice(shown, "notices", { readyRunId: runId }), "Go to Results to see the finished run.");
 }
 
 /** A finished run opens on the result its analysis is about. */

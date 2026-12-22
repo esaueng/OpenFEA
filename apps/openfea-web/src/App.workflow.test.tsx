@@ -394,7 +394,7 @@ describe("an edit that is still open in its form", () => {
     const notice = await screen.findByText("Results are ready");
     expect(field("Force").value).toBe("2500");
     expect(openItem()).toBe("L1");
-    expect(statusBar()).toContain("Results are ready.");
+    expect(statusBar()).toContain("Results are ready. Go to Results to see the finished run.");
     fireEvent.click(within(notice.parentElement!).getByRole("button", { name: "Go to Results" }));
     expect(openItem()).toBe("Results");
     goTo("Loads");
