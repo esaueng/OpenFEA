@@ -200,8 +200,11 @@ export function createPersistence(runtime: WorkspaceRuntime, storage: ProjectSto
       cancelTimer();
       unsaved = false;
       writePointer();
-      if (target) queue = queue.then(() => shelf.remove(target.slot.id));
-      return queue;
+      if (!target) return queue;
+      const removal = queue.then(() => shelf.remove(target.slot.id));
+      // A failed removal is the caller's to report. Later saves go on.
+      queue = removal.catch(() => undefined);
+      return removal;
     },
 
     /** The document now holds a project the library does not know. */

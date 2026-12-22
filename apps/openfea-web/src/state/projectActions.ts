@@ -349,6 +349,8 @@ export function createProjectActions(runtime: WorkspaceRuntime, services: Projec
     },
 
     showStart(): void {
+      // The start screen takes the open forms off the page.
+      if (!edits.commit()) return;
       store.update((state) => ({ ...patchSlice(patchSlice(state, "navigation", { homeRequested: true }), "notices", { startError: null }), popover: null }));
     },
 

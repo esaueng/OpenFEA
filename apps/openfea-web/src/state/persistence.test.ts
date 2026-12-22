@@ -31,7 +31,7 @@ async function workspace() {
   persistence.enterNewProject({ untouched: false });
   await persistence.flush();
   saves.length = 0;
-  return { ...runtime, saves, storage, persistence, stop, documents: createDocumentActions(runtime) };
+  return { ...runtime, saves, storage, shelf, persistence, stop, documents: createDocumentActions(runtime) };
 }
 
 describe("autosave", () => {
@@ -109,6 +109,17 @@ describe("autosave", () => {
     await vi.advanceTimersByTimeAsync(0);
     window.dispatchEvent(new Event("pagehide"));
     expect(storage.writeJournal).not.toHaveBeenCalled();
+  });
+
+  test("goes on after a project could not be deleted", async () => {
+    const { shelf, persistence, documents, saves } = await workspace();
+    shelf.remove.mockRejectedValueOnce(new Error("Browser storage is unavailable."));
+    await expect(persistence.discardProject()).rejects.toThrow("Browser storage is unavailable.");
+    await expect(persistence.unsavedWork()).resolves.toBeNull();
+    persistence.enterNewProject({ untouched: false });
+    documents.renameProject("Next");
+    await persistence.flush();
+    expect(saves.at(-1)?.project.name).toBe("Next");
   });
 
   test("a stopped workspace saves what it has and then leaves storage alone", async () => {

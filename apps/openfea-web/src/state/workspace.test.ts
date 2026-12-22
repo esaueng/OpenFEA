@@ -595,6 +595,19 @@ describe("when the browser cannot store the project", () => {
       expect(JSON.parse(await saved[0]!.blob.text()).project.studies[0].loads[0].parameters.value).toBe(750);
     });
 
+    test("and the start screen takes no open form with it", async () => {
+      const { workspace } = await unsaved();
+      const commit = vi.fn();
+      const close = workspace.edits.register({ commit });
+      workspace.projects.showStart();
+      expect(commit).toHaveBeenCalledOnce();
+      close();
+      workspace.projects.returnToWorkspace();
+      workspace.edits.register({ commit, problem: "The force is not a number." });
+      workspace.projects.showStart();
+      expect(workspace.store.getState().navigation.homeRequested).toBe(false);
+    });
+
     test("nor over a form that cannot be stored as it is", async () => {
       const { workspace } = await unsaved();
       const showProblem = vi.fn();

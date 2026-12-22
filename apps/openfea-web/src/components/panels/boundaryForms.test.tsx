@@ -215,6 +215,12 @@ describe("picking a face while an editor is open", () => {
     rerender(panel(side));
     expect(editor.getByText("To move it, pick another face in the viewer.")).toBeTruthy();
     expect(editor.getByRole("status").textContent).toBe("Selected Top face");
+    rerender(panel(side));
+    fireEvent.change(editor.getByRole("combobox", { name: /Opposing/ }), { target: { value: "s-bore" } });
+    expect(editor.getByRole("status").textContent).toBe("Selected Top face");
+    fireEvent.change(editor.getByRole("combobox", { name: /Opposing/ }), { target: { value: "s-side" } });
+    rerender(panel(bore));
+    expect(editor.getByRole("status").textContent).toBe("Selected Bore (moves here when saved)");
     // Choosing the picked face as the opposing one leaves the load where it is.
     rerender(panel(bore));
     expect(editor.getByRole("status").textContent).toBe("Selected Bore (moves here when saved)");

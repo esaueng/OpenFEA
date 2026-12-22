@@ -136,7 +136,8 @@ export function createProjectStorage({
 
   /** Whether another tab, or a journal that one left, may still need parts this tab's version no longer has. */
   async function isOlderVersionInUse(slot: ProjectSlot): Promise<boolean> {
-    return readJournals(slot.id).some((journal) => journal.changed && !isOwn(journal, slot)) || await tabs.isOpenElsewhere(slot.id);
+    // In this order: a tab that closes writes its journal before it stops counting as open.
+    return await tabs.isOpenElsewhere(slot.id) || readJournals(slot.id).some((journal) => journal.changed && !isOwn(journal, slot));
   }
 
   /** Writes a record and takes over the revision it got. */
@@ -177,10 +178,14 @@ export function createProjectStorage({
   async function writeOverSameJournal(slot: ProjectSlot, record: ProjectRecord, untouched: boolean): Promise<"saved" | "conflict"> {
     const { continued } = slot;
     const stored = continued && await library.load(slot.id);
-    if (!stored || !isSameVersion(stored.setup, registry.split(continued).setup)) return "conflict";
+    if (!stored) return "conflict";
+    // Each tab that moves the project of an earlier version names its parts anew, so there the parts themselves are compared.
+    const inLibrary = slot.legacy ? registry.join(stored.setup, stored.parts) : stored.setup;
+    const isInLibrary = (version: ProjectRecord) => isSameVersion(inLibrary, slot.legacy ? version : registry.split(version).setup);
+    if (!inLibrary || !isInLibrary(continued)) return "conflict";
     slot.revision = stored.entry.revision;
     slot.storedParts = new Set(stored.parts.keys());
-    return write(slot, record, untouched, isSameVersion(stored.setup, registry.split(record).setup));
+    return write(slot, record, untouched, isInLibrary(record));
   }
 
   async function openStored(id: string, stored: { entry: LibraryEntry; setup: unknown; parts: ReadonlyMap<string, unknown> } | null): Promise<OpenedProject | null> {
@@ -249,9 +254,10 @@ export function createProjectStorage({
       const continued = await openStored(id, null);
       if (continued) return { ...continued, slot: { ...continued.slot, legacy } };
     }
-    const slot = { ...newSlot(known ? undefined : id), legacy };
+    const slot = newSlot(known ? undefined : id);
     const refs = Object.fromEntries(Object.entries(record.results).map(([studyId, ref]) => [studyId, bundles[studyId] ? { ...ref, storedAs: `${slot.id}:${studyId}` } : ref]));
-    return { slot, record: { ...record, results: refs }, bundles, untouched: false, unsaved: true, copies: [], unreadable: false };
+    const moved = { ...record, results: refs };
+    return { slot: { ...slot, legacy, continued: moved }, record: moved, bundles, untouched: false, unsaved: true, copies: [], unreadable: false };
   }
 
   async function removeMigratedAutosave(slot: ProjectSlot, record: ProjectRecord): Promise<void> {
@@ -305,9 +311,12 @@ export function createProjectStorage({
         // One that was deleted there is stored again in its place.
         const entries = await library.list();
         const exists = entries.some((entry) => entry.id === id);
-        Object.assign(slot, newSlot(exists ? undefined : id));
+        const own = newSlot(exists ? undefined : id);
         if (exists) stored = withProjectName(record, freeName(record.project.name, entries));
-        if (await write(slot, stored, untouched) === "conflict") throw new Error("The project could not be saved in this browser.");
+        if (await write(own, stored, untouched) === "conflict") throw new Error("The project could not be saved in this browser.");
+        // Only now: until the copy is stored, a journal has to stay with the project it is looked for under.
+        delete slot.continued;
+        Object.assign(slot, own);
       }
       // A page that was closed and came back may have journalled later edits.
       forgetJournals(id, (journal) => isOwn(journal, slot) && String((journal.setup as { savedAt?: unknown } | null)?.savedAt) <= record.savedAt);

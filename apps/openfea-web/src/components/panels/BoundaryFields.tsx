@@ -81,7 +81,7 @@ export function useEntryMove(selectedFace: DisplayFace | null | undefined, ownFa
   return {
     picked,
     target: picked && picked.id !== declinedId ? picked : undefined,
-    choose: (move) => setDeclinedId(move ? null : picked?.id ?? null)
+    choose: (move) => setDeclinedId(move ? null : selectedFace?.id ?? null)
   };
 }
 

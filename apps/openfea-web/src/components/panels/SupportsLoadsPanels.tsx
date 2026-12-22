@@ -1190,6 +1190,12 @@ export function LoadEditForm({ load, study, thermalStudies = [], displayModel, u
     return () => onPreviewChange(null);
   }, [onPreviewChange, previewLoad, study, targetFace]);
 
+  function changeOpposingFace(selectionRef: string) {
+    // The face selected in the viewer may be the one that was opposing: it was no new place then, so it is none now.
+    if (!move.target) move.choose(false);
+    setSecondarySelectionRef(selectionRef);
+  }
+
   const save = () => onSave(previewLoad, targetFace);
   const [openedLoad] = useState(previewLoad);
   const form = useOpenEdit<HTMLDivElement>(targetFace || !sameEntry(previewLoad, openedLoad) ? { commit: save, problem: saveBlockedBy } : null);
@@ -1234,7 +1240,7 @@ export function LoadEditForm({ load, study, thermalStudies = [], displayModel, u
       )}
       <EffectLine text={loadEffect(previewLoad, faces, unitSystem, sampleSolidVolumeMm3(displayModel.coreCloudGeometry)) ?? pendingLoadEffect(type, faces)} />
       {needsRemotePoint && <RemotePointField point={remotePoint} displayModel={displayModel} unitSystem={unitSystem} onChange={setRemotePoint} />}
-      {needsOpposingFace && <OpposingFaceField value={secondarySelectionRef} options={secondaryFaceOptions} invalid={opposingFaceError !== null} onChange={setSecondarySelectionRef} />}
+      {needsOpposingFace && <OpposingFaceField value={secondarySelectionRef} options={secondaryFaceOptions} invalid={opposingFaceError !== null} onChange={changeOpposingFace} />}
       {definition.caution && <Callout>{definition.caution}</Callout>}
       <EntryPlacement selection={selectedRef} label={selectedRef ? selectionDisplayName(study, displayModel, selectedRef.id, unitSystem) : undefined} otherPlaces={load.selectionRefs?.length} move={canMove ? move : null} unitSystem={unitSystem} />
       {formError && <p className="field-error" role="alert">{formError}</p>}

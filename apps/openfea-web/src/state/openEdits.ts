@@ -62,7 +62,7 @@ export function createOpenEdits(runtime: { store: WorkspaceStore }) {
     finishStep(): boolean {
       const left = newEntry();
       if (!commit()) return false;
-      if (left) say(runtime, `The new ${left.noun} was not added. To include it, go back and press ${left.button}.`);
+      if (left) say(runtime, `The new ${left.noun} was not added. To include it, go back and add it.`);
       return true;
     }
   };

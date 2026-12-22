@@ -37,7 +37,7 @@ export function GeometryReplaceDialog({ pending: { actionLabel, losses, unsavedP
             <AlertTriangle size={16} aria-hidden="true" />
             {leaving
               ? `${actionLabel} closes “${unsavedProject}”. ${incompleteFile
-                ? `${incompleteFile} What is not in the file is lost when the project closes.`
+                ? `${incompleteFile} What neither the file nor this browser holds is lost when the project closes.`
                 : `This browser could not store ${unsaved}, so they are lost unless you save the project to a file.`}`
               : `${actionLabel} clears ${formatGeometryReplacementLosses(losses)}. Supports and loads are tied to the current faces and cannot be carried over.`}
           </p>

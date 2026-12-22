@@ -370,6 +370,19 @@ describe("the journal of one tab and the saves of another", () => {
     expect(await reopen()).toMatchObject({ copies: ["Edited in B"] });
     expect(await names()).toEqual(["Edited in A", "Edited in B"]);
   });
+
+  test("edits whose own copy cannot be stored either come back after a reload", async () => {
+    const { library, first, second, firstSlot, secondSlot, reopen, names } = await twoTabs();
+    await first.save(firstSlot, recordOf("Edited in A", "2026-01-01T00:00:05.000Z"), false);
+    const { save: write } = library;
+    const save = vi.spyOn(library, "save").mockImplementationOnce(write).mockRejectedValueOnce(new Error("Browser storage is full."));
+    const edited = recordOf("Edited in B", "2026-01-01T00:00:09.000Z");
+    await expect(second.save(secondSlot, edited, false)).rejects.toThrow("Browser storage is full.");
+    second.writeJournal(secondSlot, edited);
+    save.mockRestore();
+    expect(await reopen()).toMatchObject({ copies: ["Edited in B"] });
+    expect(await names()).toEqual(["Edited in A", "Edited in B"]);
+  });
 });
 
 describe("the project of an earlier version", () => {
@@ -383,6 +396,17 @@ describe("the project of an earlier version", () => {
     expect(opened.bundles[study.id]).toMatchObject({ completedRunId: "run-old", summary: { maxStress: 3 } });
     expect(opened.record.ui).toMatchObject({ activeStep: "results", resultMode: "displacement" });
     expect(opened.unsaved).toBe(true);
+  });
+
+  test("stays one project when two tabs open it at once", async () => {
+    const { library, open } = setup({ [AUTOSAVE_STORAGE_KEY]: autosave });
+    const [first, second] = [open(), open()];
+    const [firstTab, secondTab] = [(await first.openLast())!, (await second.openLast())!];
+    expect(await first.save(firstTab.slot, { ...firstTab.record, savedAt: "2026-01-02T00:00:05.000Z" }, false)).toBe("saved");
+    expect(await second.save(secondTab.slot, { ...secondTab.record, savedAt: "2026-01-02T00:00:06.000Z" }, false)).toBe("saved");
+    // Nobody has overtaken anybody, so the first to edit goes on with the project.
+    expect(await first.save(firstTab.slot, recordOf("Edited"), false)).toBe("saved");
+    expect((await library.list()).map((entry) => entry.name)).toEqual(["Edited"]);
   });
 
   test("is removed from its old place only after the library holds the project and its results", async () => {

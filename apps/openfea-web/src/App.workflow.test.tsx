@@ -183,7 +183,7 @@ describe("a project this browser cannot store", () => {
     expect(question.textContent).toContain("This browser could not store its latest changes, so they are lost unless you save the project to a file.");
     fireEvent.click(within(question).getByRole("button", { name: "Save to file" }));
     const second = await screen.findByRole("dialog", { name: "Close this project?" });
-    expect(second.textContent).toMatch(/The results of .* are not in the file because they are outdated\..* What is not in the file is lost when the project closes\./);
+    expect(second.textContent).toMatch(/The results of .* are not in the file because they are outdated\..* What neither the file nor this browser holds is lost when the project closes\./);
     expect(within(second).queryByRole("button", { name: "Save to file" })).toBeNull();
     fireEvent.click(within(second).getByRole("button", { name: "Close anyway" }));
     await screen.findByRole("button", { name: "Untitled Project" });
@@ -500,13 +500,13 @@ describe("a new entry that is still being set up", () => {
     newLoad();
     fireEvent.click(screen.getByRole("button", { name: /^Next:/ }));
     expect(openItem()).toBe("Mesh");
-    expect(statusBar()).toContain("The new load was not added. To include it, go back and press Add load.");
+    expect(statusBar()).toContain("The new load was not added. To include it, go back and add it.");
     goTo("Supports");
     fireEvent.click(screen.getByRole("radio", { name: "Chosen components" }));
     fireEvent.click(screen.getByRole("checkbox", { name: "X" }));
     fireEvent.keyDown(document.body, { key: "n" });
     expect(openItem()).toBe("Loads");
-    expect(statusBar()).toContain("The new fixed support was not added. To include it, go back and press Add fixed support.");
+    expect(statusBar()).toContain("The new fixed support was not added. To include it, go back and add it.");
   });
 
   test("a part being built is not lost to a finished run", async () => {

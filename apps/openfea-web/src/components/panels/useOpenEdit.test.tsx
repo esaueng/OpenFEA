@@ -62,7 +62,7 @@ describe("fields that store a number when they are left", () => {
     expect(edits.commit()).toBe(true);
     expect(edits.newEntry()).toEqual({ noun: "local mesh size", button: "Add to selected face" });
     expect(edits.finishStep()).toBe(true);
-    expect(status()).toBe("The new local mesh size was not added. To include it, go back and press Add to selected face.");
+    expect(status()).toBe("The new local mesh size was not added. To include it, go back and add it.");
     expect(onChange).toHaveBeenCalledTimes(1);
     unmount();
     expect(edits.any()).toBe(false);
