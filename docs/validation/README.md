@@ -114,6 +114,18 @@ Plan 036 R2.2 sizes chosen STEP faces with gmsh Distance + Threshold fields (siz
 
 Limits: faces only (the STEP face registry has no B-rep edge ids); a face split or merged by a multi-body fuse is matched only when its pieces lie inside the face's bounds and sum to its area, otherwise it is reported unmatched; the convergence ladder stays uniform.
 
+## In-App Validation Gallery
+
+The gallery's accuracy cases are judged where a closed-form answer exists, at tolerances of 3% or less (`apps/openfea-web/src/validation/`). `runValidationBenchmark.test.ts` runs both and fails if a checked-in baseline drifts more than 0.5% from what the build measures.
+
+| Case | Quantity | Reference | Measured | Tolerance |
+| --- | --- | --- | --- | --- |
+| Cantilever, 180 × 24 × 24 mm steel, 500 N, medium preset | Tip displacement | 0.1782 mm (Timoshenko) | 0.1771 mm (0.6%) | 1% |
+| | Bending stress across the top face at mid-span | 19.53 MPa (Mc/I) | 19.51 MPa (0.1%) | 2% |
+| Plate with a central hole, d/W = 0.25 | Net-section Kt from hoop stress averaged through the thickness | 2.422 (Heywood) | 2.433 (0.4%) | 3% |
+
+The peak stress at the clamped root is shown but not judged: a rigid clamp makes it grow with every refinement (43.5, 45.2, 46.2 and 46.9 MPa over the four presets), so it has no reference value.
+
 ## OpenFEA Core Modal Support
 
 Modal studies require positive density for every solved material, a generated mesh, and enough supports to make the constrained stiffness matrix nonsingular. They do not require or apply loads. The solver requests 1–10 modes (default 6) and uses deterministic block shift-invert subspace iteration with a block size of `min(modeCount + 2, freeDOFs)`.

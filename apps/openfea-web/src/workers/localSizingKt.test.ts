@@ -29,6 +29,7 @@ import { BROWSER_SOLVE_LIMITS, solveStudyModelWithCorePipeline } from "@openfea/
 import type { MeshLocalSize, Study } from "@openfea/schema";
 import { buildStepFaceRegistry, stepAttributionForRegistry, type StepFaceRecord, type StepFaceRegistry } from "../stepFaces";
 import { meshLocalSizeForFace, planMeshLocalSizing } from "../meshLocalSizing";
+import { sectionAverage } from "../validation/surfaceSection";
 import { studyForCoreGeometryDispatch } from "./openfeaCoreSolve";
 import { stepProofScenario } from "./stepProofScenario";
 
@@ -61,45 +62,17 @@ type SurfaceMesh = { nodes: [number, number, number][]; triangles: [number, numb
  * points of the hole wall on the line x = x_hole, normal to the load) the hoop
  * stress is σxx. Its average through the thickness is what generalized plane
  * stress — and so the analytical Kt — predicts; the 3D midplane peak runs a
- * few percent higher and the free faces lower. The surface nodal σxx is
- * interpolated linearly along every hole-wall triangle edge the line crosses
- * and integrated over z on both sides of the hole.
+ * few percent higher and the free faces lower.
  */
 function holeEdgeHoopStress(mesh: SurfaceMesh, field: { values: number[]; tensorValues?: number[] }) {
   const scale = Math.max(...mesh.nodes.map((node) => node[0])) > 1 ? 1 : 1000;
-  const p = mesh.nodes.map((node) => node.map((value) => value * scale) as [number, number, number]);
+  const surface = { nodes: mesh.nodes.map((node) => node.map((value) => value * scale) as [number, number, number]), triangles: mesh.triangles };
   const radius = PLATE.holeDiameterMm / 2;
   const cx = PLATE.lengthMm / 2;
-  const cy = PLATE.widthMm / 2;
-  const onWall = p.map((node) => Math.abs(Math.hypot(node[0] - cx, node[1] - cy) - radius) < HOLE_WALL_RADIAL_TOLERANCE * radius);
-  const tensor = field.tensorValues!;
-  const sxx = (node: number) => tensor[node * 6]!;
-  let peakVonMises = 0;
-  p.forEach((_node, index) => {
-    if (onWall[index]) peakVonMises = Math.max(peakVonMises, field.values[index]!);
-  });
-  let integral = 0;
-  let length = 0;
-  for (const triangle of mesh.triangles) {
-    if (!triangle.every((node) => onWall[node])) continue;
-    // Points where the triangle's edges cross the plane x = cx.
-    const crossings: Array<{ z: number; y: number; value: number }> = [];
-    for (let edge = 0; edge < 3; edge += 1) {
-      const a = triangle[edge]!;
-      const b = triangle[(edge + 1) % 3]!;
-      const da = p[a]![0] - cx;
-      const db = p[b]![0] - cx;
-      if (da === db || da * db > 0) continue;
-      const t = da / (da - db);
-      crossings.push({ z: p[a]![2] + t * (p[b]![2] - p[a]![2]), y: p[a]![1] + t * (p[b]![1] - p[a]![1]), value: sxx(a) + t * (sxx(b) - sxx(a)) });
-    }
-    if (crossings.length < 2) continue;
-    const [first, second] = crossings as [typeof crossings[number], typeof crossings[number]];
-    const dz = Math.abs(second.z - first.z);
-    integral += dz * (first.value + second.value) / 2;
-    length += dz;
-  }
-  return { thicknessAveragedHoop: integral / length, coverage: length / (2 * PLATE.thicknessMm), peakVonMises };
+  const onWall = ([x, y]: readonly [number, number, number]) => Math.abs(Math.hypot(x - cx, y - PLATE.widthMm / 2) - radius) < HOLE_WALL_RADIAL_TOLERANCE * radius;
+  const hoop = sectionAverage(surface, (node) => field.tensorValues![node * 6]!, cx, onWall);
+  const peakVonMises = surface.nodes.reduce((peak, node, index) => onWall(node) ? Math.max(peak, field.values[index]!) : peak, 0);
+  return { thicknessAveragedHoop: hoop.average, coverage: hoop.length / (2 * PLATE.thicknessMm), peakVonMises };
 }
 
 type KtRun = {
