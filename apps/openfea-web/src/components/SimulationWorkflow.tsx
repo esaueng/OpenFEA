@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Search, X } from "lucide-react";
 import { compatibleManufacturingProcessesFor, materialCategoryLabel, starterMaterials } from "@openfea/materials";
-import type { CustomMaterial, Material } from "@openfea/schema";
+import { MAX_THERMAL_EXPANSION_PER_KELVIN, type CustomMaterial, type Material } from "@openfea/schema";
+import { MATERIAL_PROPERTIES, type MaterialProperty } from "@openfea/study-core";
 import { useFocusTrap } from "../hooks/useFocusTrap";
-import { KG_PER_M3_PER_LB_PER_IN3, displayUnitText, formatDensity, formatMaterialStress, type UnitSystem } from "../unitDisplay";
+import { displayUnitText, formatMaterialProperty, type UnitSystem } from "../unitDisplay";
+import { QuantityField } from "./panels/QuantityField";
 import dynamicAnalysisImage from "../assets/simulation-showcase/dynamic-analysis.webp";
 import staticAnalysisImage from "../assets/simulation-showcase/static-analysis.webp";
 
@@ -230,17 +232,15 @@ interface MaterialLibraryModalProps {
   onClose: () => void;
 }
 
+const PROPERTY_ORDER = Object.keys(MATERIAL_PROPERTIES) as MaterialProperty[];
+const OPTIONAL_PROPERTIES: readonly MaterialProperty[] = ["ultimateStrength", "thermalConductivity", "thermalExpansionCoefficient"];
+
 type MaterialEditorDraft = {
   id: string;
   name: string;
   category: NonNullable<Material["category"]>;
-  youngsModulus: number;
-  poissonRatio: number;
-  density: number;
-  yieldStrength: number;
-  /** 0 means not specified; the ultimate safety-factor basis then stays unavailable. */
-  ultimateStrength: number;
-  thermalConductivity: number;
+  /** In stored units. NaN while a field is empty, which leaves an optional property unspecified. */
+  values: Record<MaterialProperty, number>;
   printProfile?: Material["printProfile"];
 };
 
@@ -289,12 +289,7 @@ export function MaterialLibraryModal({
       id: preserveId ? source.id : crypto.randomUUID(),
       name: preserveId ? source.name : `${source.name} copy`,
       category: source.category ?? "metal",
-      youngsModulus: stressForEditor(source.youngsModulus, unitSystem),
-      poissonRatio: source.poissonRatio,
-      density: densityForEditor(source.density, unitSystem),
-      yieldStrength: stressForEditor(source.yieldStrength, unitSystem),
-      ultimateStrength: source.ultimateStrength ? stressForEditor(source.ultimateStrength, unitSystem) : 0,
-      thermalConductivity: source.thermalConductivity ?? 0,
+      values: Object.fromEntries(PROPERTY_ORDER.map((property) => [property, source[property] ?? Number.NaN])) as Record<MaterialProperty, number>,
       ...(source.printProfile ? { printProfile: structuredClone(source.printProfile) } : {})
     });
     setEditorError(null);
@@ -305,34 +300,10 @@ export function MaterialLibraryModal({
   }
   function saveEditor() {
     if (!editor || !onSaveCustomMaterial) return;
-    const canonical: CustomMaterial = {
-      id: editor.id,
-      name: editor.name.trim(),
-      category: editor.category,
-      youngsModulus: stressFromEditor(editor.youngsModulus, unitSystem),
-      poissonRatio: editor.poissonRatio,
-      density: densityFromEditor(editor.density, unitSystem),
-      yieldStrength: stressFromEditor(editor.yieldStrength, unitSystem),
-      ...(editor.ultimateStrength > 0 ? { ultimateStrength: stressFromEditor(editor.ultimateStrength, unitSystem) } : {}),
-      ...(editor.thermalConductivity > 0 ? { thermalConductivity: editor.thermalConductivity } : {}),
-      ...(editor.printProfile ? { printProfile: editor.printProfile } : {}),
-      verification: "user_supplied_unverified"
-    };
-    if (!canonical.name) return setEditorError("Enter a material name.");
-    if (![canonical.youngsModulus, canonical.density, canonical.yieldStrength].every((value) => Number.isFinite(value) && value > 0)) {
-      return setEditorError("Modulus, density, and yield strength must be finite positive values.");
-    }
-    if (!(Number.isFinite(canonical.poissonRatio) && canonical.poissonRatio > -1 && canonical.poissonRatio < 0.5)) {
-      return setEditorError("Poisson ratio must be greater than -1 and less than 0.5.");
-    }
-    if (!Number.isFinite(editor.ultimateStrength) || editor.ultimateStrength < 0) {
-      return setEditorError("Ultimate strength must be a positive value, or 0 to leave it unspecified.");
-    }
-    if (canonical.ultimateStrength !== undefined && canonical.ultimateStrength < canonical.yieldStrength) {
-      return setEditorError("Ultimate strength cannot be below the yield strength.");
-    }
-    onSaveCustomMaterial(canonical);
-    setDraftMaterialId(canonical.id);
+    const result = customMaterialFromDraft(editor);
+    if ("error" in result) return setEditorError(result.error);
+    onSaveCustomMaterial(result.material);
+    setDraftMaterialId(result.material.id);
     setEditor(null);
   }
   if (!open) return null;
@@ -382,12 +353,9 @@ export function MaterialLibraryModal({
                 {selectedIsCustom ? <p className="material-unverified">User-supplied · unverified</p> : null}
                 <PreviewRow label="Material behavior" value="Linear elastic" />
                 <PreviewRow label="Directional dependency" value="Isotropic" />
-                <PreviewRow label="Young's modulus" value={formatMaterialStress(selectedMaterial.youngsModulus, unitSystem)} />
-                <PreviewRow label="Poisson's ratio" value={String(selectedMaterial.poissonRatio)} />
-                <PreviewRow label="Density" value={formatDensity(selectedMaterial.density, "kg/m^3", unitSystem)} />
-                <PreviewRow label="Yield strength" value={formatMaterialStress(selectedMaterial.yieldStrength, unitSystem)} />
-                <PreviewRow label="Ultimate strength" value={selectedMaterial.ultimateStrength ? formatMaterialStress(selectedMaterial.ultimateStrength, unitSystem) : "Not specified"} />
-                <PreviewRow label="Thermal conductivity" value={selectedMaterial.thermalConductivity ? `${selectedMaterial.thermalConductivity} W/(m·K)` : "Not specified"} />
+                {PROPERTY_ORDER.map((property) => (
+                  <PreviewRow key={property} label={MATERIAL_PROPERTIES[property].label} value={formatMaterialProperty(selectedMaterial, property, unitSystem)} />
+                ))}
                 <div className="material-editor-actions">
                   <button className="secondary" type="button" onClick={() => beginEditor(selectedMaterial, false)} disabled={!onSaveCustomMaterial}>Duplicate &amp; edit</button>
                   {selectedIsCustom ? <button className="secondary" type="button" onClick={() => beginEditor(selectedMaterial, true)}>Edit</button> : null}
@@ -427,6 +395,41 @@ export function MaterialLibraryModal({
   );
 }
 
+/** The edited material in stored units, or what is wrong with it. An empty optional field stays unspecified. */
+export function customMaterialFromDraft(draft: MaterialEditorDraft): { material: CustomMaterial } | { error: string } {
+  const name = draft.name.trim();
+  const { youngsModulus, poissonRatio, density, yieldStrength, ultimateStrength, thermalConductivity, thermalExpansionCoefficient } = draft.values;
+  if (!name) return { error: "Enter a material name." };
+  if (![youngsModulus, density, yieldStrength].every((value) => value > 0 && Number.isFinite(value))) {
+    return { error: "Modulus, density, and yield strength must be finite positive values." };
+  }
+  if (!(poissonRatio > -1 && poissonRatio < 0.5)) {
+    return { error: "Poisson's ratio must be greater than -1 and less than 0.5." };
+  }
+  if (ultimateStrength <= 0 || thermalConductivity <= 0) {
+    return { error: "Ultimate strength and thermal conductivity must be positive. Leave a field empty if you do not know the value." };
+  }
+  if (ultimateStrength < yieldStrength) {
+    return { error: "Ultimate strength cannot be below the yield strength." };
+  }
+  if (Math.abs(thermalExpansionCoefficient) > MAX_THERMAL_EXPANSION_PER_KELVIN) {
+    return { error: "Thermal expansion is too large for a solid. Check its unit." };
+  }
+  const material: CustomMaterial = {
+    id: draft.id,
+    name,
+    category: draft.category,
+    youngsModulus,
+    poissonRatio,
+    density,
+    yieldStrength,
+    ...Object.fromEntries(OPTIONAL_PROPERTIES.flatMap((property) => Number.isFinite(draft.values[property]) ? [[property, draft.values[property]]] : [])),
+    ...(draft.printProfile ? { printProfile: draft.printProfile } : {}),
+    verification: "user_supplied_unverified"
+  };
+  return { material };
+}
+
 function materialForId(materialId: string, materials: readonly Material[]): Material | undefined {
   return materials.find((material) => material.id === materialId);
 }
@@ -439,10 +442,6 @@ function MaterialEditor({ draft, unitSystem, error, onChange, onCancel, onSave }
   onCancel: () => void;
   onSave: () => void;
 }) {
-  const stressUnit = unitSystem === "US" ? "ksi" : "MPa";
-  // Spelled the way formatDensity renders it, so the field the user types into and
-  // the preview row beside it read as the same unit rather than two notations.
-  const densityUnit = displayUnitText(unitSystem === "US" ? "lb/in^3" : "kg/m^3");
   return (
     <div className="material-editor">
       <h3>Edit custom material</h3>
@@ -451,35 +450,21 @@ function MaterialEditor({ draft, unitSystem, error, onChange, onCancel, onSave }
       <label>Category<select value={draft.category} onChange={(event) => onChange({ category: event.currentTarget.value as MaterialEditorDraft["category"] })}>
         <option value="metal">Metal</option><option value="plastic">Plastic</option><option value="composite">Composite</option><option value="resin">Resin</option>
       </select></label>
-      <label>Young&apos;s modulus ({stressUnit})<input type="number" min="0" step="any" value={draft.youngsModulus} onChange={(event) => onChange({ youngsModulus: Number(event.currentTarget.value) })} /></label>
-      <label>Poisson ratio<input type="number" min="-0.999" max="0.499" step="0.001" value={draft.poissonRatio} onChange={(event) => onChange({ poissonRatio: Number(event.currentTarget.value) })} /></label>
-      <label>Density ({densityUnit})<input type="number" min="0" step="any" value={draft.density} onChange={(event) => onChange({ density: Number(event.currentTarget.value) })} /></label>
-      <label>Yield strength ({stressUnit})<input type="number" min="0" step="any" value={draft.yieldStrength} onChange={(event) => onChange({ yieldStrength: Number(event.currentTarget.value) })} /></label>
-      <label>Ultimate strength ({stressUnit}, optional)<input type="number" min="0" step="any" value={draft.ultimateStrength} onChange={(event) => onChange({ ultimateStrength: Number(event.currentTarget.value) })} /></label>
-      <label>Thermal conductivity (W/(m·K))<input type="number" min="0" step="any" value={draft.thermalConductivity} onChange={(event) => onChange({ thermalConductivity: Number(event.currentTarget.value) })} /></label>
+      {PROPERTY_ORDER.map((property) => (
+        <QuantityField
+          key={property}
+          label={`${MATERIAL_PROPERTIES[property].label}${OPTIONAL_PROPERTIES.includes(property) ? " (optional)" : ""}`}
+          kind={MATERIAL_PROPERTIES[property].kind}
+          value={draft.values[property]}
+          unitSystem={unitSystem}
+          onChange={(value) => onChange({ values: { ...draft.values, [property]: value } })}
+        />
+      ))}
       {draft.printProfile ? <p className="material-editor-profile">Copied {draft.printProfile.process} print profile retained.</p> : <p className="material-editor-profile">No additive profile. CNC/bulk use is unvalidated.</p>}
       {error ? <p className="material-editor-error" role="alert">{error}</p> : null}
       <div className="material-editor-actions"><button className="secondary" type="button" onClick={onCancel}>Cancel edit</button><button className="primary" type="button" onClick={onSave}>Save custom material</button></div>
     </div>
   );
-}
-
-const PASCALS_PER_KSI = 6_894_757.293168;
-
-export function stressForEditor(pascals: number, unitSystem: UnitSystem): number {
-  return unitSystem === "US" ? pascals / PASCALS_PER_KSI : pascals / 1e6;
-}
-
-export function stressFromEditor(value: number, unitSystem: UnitSystem): number {
-  return value * (unitSystem === "US" ? PASCALS_PER_KSI : 1e6);
-}
-
-export function densityForEditor(kgPerM3: number, unitSystem: UnitSystem): number {
-  return unitSystem === "US" ? kgPerM3 / KG_PER_M3_PER_LB_PER_IN3 : kgPerM3;
-}
-
-export function densityFromEditor(value: number, unitSystem: UnitSystem): number {
-  return value * (unitSystem === "US" ? KG_PER_M3_PER_LB_PER_IN3 : 1);
 }
 
 function PreviewRow({ label, value }: { label: string; value: string }) {
