@@ -403,7 +403,7 @@ describe("RightPanel run variants and load cases", () => {
       onResultVariantChange: vi.fn()
     });
 
-    expect(html).toContain("Run variant");
+    expect(html).toContain("<span>Load case</span>");
     expect(html).toContain("Service");
     expect(html).toContain("Net signed");
     // The kind suffix is only added when the name does not already say it.

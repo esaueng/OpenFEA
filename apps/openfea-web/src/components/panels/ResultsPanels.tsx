@@ -188,7 +188,7 @@ export function ResultsPanelContent({
     <Panel title="Results" helper="View stress and displacement directly on the 3D model.">
       {resultVariants.length > 1 && (
         <label className="field result-variant-selector">
-          <span>Run variant</span>
+          <span>Load case</span>
           <select value={activeResultVariantId} onChange={(event) => void onResultVariantChange?.(event.currentTarget.value)}>
             {resultVariants.map((variant) => (
               <option key={variant.id} value={variant.id}>{variant.name}{variant.kind === "envelope" && !/envelope/i.test(variant.name) ? " · envelope" : ""}</option>
