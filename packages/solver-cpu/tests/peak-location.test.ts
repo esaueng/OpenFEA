@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
-import { elevateTet4MeshToTet10, normalizeModelJson, type OpenFEAModelJson, type SolverSurfaceMesh } from "@openfea/core";
-import { solveStaticLinearTet4Cpu, staticPeakSurfaceLocations } from "../src";
+import { elevateTet4MeshToTet10, normalizeModelJson, type CoreResultField, type OpenFEAModelJson, type SolverSurfaceMesh } from "@openfea/core";
+import { solveDynamicLinearTetMDOF, solveStaticLinearTet4Cpu, staticPeakSurfaceLocations } from "../src";
 import { createStructuredCantileverModel } from "./helpers";
 
 const LENGTH = 1;
@@ -64,6 +64,30 @@ describe("static peak surface locations", () => {
         .toBe(core.artifacts!.rawMaxDisplacement);
     });
   }
+
+  test("the element stress field holds the peak its safety factor divides by, element by element", () => {
+    const model = cantilever("Tet10");
+    const strength = 250;
+    const material = { ...model.materials[0]!, yieldStrength: strength * 1e6, density: 7850 };
+    const expectPeaks = (fields: CoreResultField[], prefix: string, maxStress: number) => {
+      const stress = fields.find((field) => field.id === `${prefix}stress-von-mises-element`)!;
+      const factor = fields.find((field) => field.id === `${prefix}safety-factor`)!;
+      expect(stress.engineeringSource).toBe("element_peak_von_mises");
+      expect(stress.max / maxStress).toBeCloseTo(1, 9);
+      for (const [element, value] of stress.values.entries()) expect(factor.values[element]! * value / strength).toBeCloseTo(1, 6);
+    };
+    const still = solveStaticLinearTet4Cpu({ ...model, materials: [material] }, { tolerance: 1e-12 });
+    if (!still.ok) throw new Error(still.error.message);
+    const { fields, summary } = still.result.coreResult!;
+    expectPeaks(fields, "", summary.maxStress);
+
+    const step = { ...model.steps[0]!, type: "dynamicLinear", startTime: 0, endTime: 0.002, timeStep: 0.001, outputInterval: 0.001, loadProfile: "step" } as OpenFEAModelJson["steps"][number];
+    const moving = solveDynamicLinearTetMDOF({ ...model, materials: [material], steps: [step] });
+    if (!moving.ok) throw new Error(moving.error.message);
+    const transient = moving.result.coreResult!;
+    const last = transient.fields.filter((field) => field.id.endsWith("-stress-von-mises-element")).reduce((worst, field) => field.max > worst.max ? field : worst);
+    expectPeaks(transient.fields, `frame-${last.frameIndex}-`, transient.summary.maxStress);
+  });
 
   test("an interior peak gets no location instead of a guessed one", () => {
     const normalized = normalizeModelJson(cantilever("Tet10"));

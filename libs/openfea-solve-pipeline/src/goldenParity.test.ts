@@ -228,8 +228,8 @@ function responseWithPhysicalDynamicReactions(fixture: GoldenFixture, model: Ope
  * the tensor, principal and safety fields beside it use. Von Mises stress is a
  * convex norm of the tensor, so the new value never exceeds the recorded one
  * and the safety factor never falls below it. Hold the new values to that
- * bound and take them as the expectation; everything else recorded, including
- * the element stresses they average, stays under the historical comparison.
+ * bound and take them as the expectation; everything else recorded stays under
+ * the historical comparison.
  */
 function responseWithStressOfAveragedTensor(
   expected: GoldenFixture["response"],
@@ -265,6 +265,28 @@ function responseWithStressOfAveragedTensor(
     });
   });
   return response;
+}
+
+/**
+ * Runner 0.1.6 exported the average stress of each element beside a safety
+ * factor that divides by the highest one. The element field now holds that
+ * highest stress. The recorded safety factors give it independently: yield
+ * strength over the factor, or no stress where the factor is 0.
+ */
+function responseWithElementPeakStress(response: GoldenFixture["response"], model: OpenFEAModelJson): GoldenFixture["response"] {
+  const yieldMpa = (model.materials[0] as { yieldStrength: number }).yieldStrength / 1e6;
+  const fields = response.fields as (Record<string, unknown> & { id: string; values: number[] })[];
+  return {
+    ...response,
+    fields: fields.map((field) => {
+      if (field.location !== "element") return field;
+      const marked = { ...field, engineeringSource: "element_peak_von_mises" };
+      if (field.type !== "stress") return marked;
+      const factors = fields.find((candidate) => candidate.id === field.id.replace("stress-von-mises-element", "safety-factor"))!.values;
+      const values = factors.map((factor) => factor > 0 ? yieldMpa / factor : 0);
+      return { ...marked, values, min: Math.min(...values), max: Math.max(...values) };
+    })
+  };
 }
 
 /**
@@ -594,7 +616,8 @@ describe("golden parity: local browser pipeline vs historical fixtures", () => {
       // new tensor-derived fields independently below.
       fields: wireResult.fields.filter((field) => !isPrincipalMeasureField(field)).map(legacyResultField)
     };
-    const expectedResponse = responseWithStressOfAveragedTensor(responseWithPhysicalDynamicReactions(fixture, model), legacyWireResult, mismatches);
+    const recorded = responseWithElementPeakStress(responseWithPhysicalDynamicReactions(fixture, model), model);
+    const expectedResponse = responseWithStressOfAveragedTensor(recorded, legacyWireResult, mismatches);
     compareStructures(legacyWireResult, expectedResponse, "response", stats, mismatches);
     const tensorFields = outcome.result.fields.filter((field) => field.type === "stress" && field.location === "node" && field.component === "von_mises");
     expect(tensorFields.every((field) => field.tensorValues?.length === field.values.length * 6)).toBe(true);

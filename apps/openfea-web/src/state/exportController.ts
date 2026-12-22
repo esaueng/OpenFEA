@@ -164,6 +164,7 @@ export function createExportController(runtime: WorkspaceRuntime, services: Expo
           model: buildOpenFeaCoreModelForStudy(shown.study, shown.displayModel, shown.project.customMaterials).model,
           surfaceMesh,
           fields: select.basisFields(state),
+          provenance: shown.data.summary.provenance,
           ...(isStructuralResultSummary(shown.data.summary) ? { safetyFactorBasis: select.safetyFactorBasis(state).description } : {})
         };
         const { buildSelectedResultExport, selectedResultExportFilename } = await exportTools();
