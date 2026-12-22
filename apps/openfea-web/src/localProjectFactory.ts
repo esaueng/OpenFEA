@@ -179,7 +179,7 @@ export function openLocalProjectPayload(payload: unknown): SampleProjectResponse
   const { project, displayModel: refreshedModel, correction } = refreshSampleGeometry(importedProject, displayModel);
   const meshDiscarded = importedProject !== parsed.data;
   return {
-    project,
+    project: markRecordsFromFile(project),
     displayModel: refreshedModel ?? displayModel,
     ...(activeStudyId ? { activeStudyId } : {}),
     ...(results ? { results } : {}),
@@ -187,6 +187,16 @@ export function openLocalProjectPayload(payload: unknown): SampleProjectResponse
     ...(correction ? { resultsOutdatedBy: correction.resultsOutdatedBy } : {}),
     message: `${parsed.data.name} opened from local file.${migrationNote}${correction ? ` ${correction.note}` : ""}${meshDiscarded ? ` ${IMPORTED_MESH_DISCARDED_NOTE}` : ""}`,
     ...(meshDiscarded ? { notice: IMPORTED_MESH_DISCARDED_NOTE } : {})
+  };
+}
+
+/** Its convergence checks and runs are the file's own word, like its results, whatever it says about them. */
+function markRecordsFromFile(project: Project): Project {
+  const marked = <Entry extends object>(record: Entry) => ({ ...record, importedFromFile: true });
+  return {
+    ...project,
+    ...(project.convergenceRecords ? { convergenceRecords: project.convergenceRecords.map(marked) } : {}),
+    ...(project.runHistory ? { runHistory: project.runHistory.map(marked) } : {})
   };
 }
 

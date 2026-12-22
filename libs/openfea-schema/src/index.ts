@@ -867,6 +867,8 @@ export const MeshConvergenceRecordSchema = z.object({
   }).optional(),
   /** Digest of everything the ladder solved but the mesh; see `convergenceSetupFingerprint` in the web app. */
   setupFingerprint: z.string().max(64).optional(),
+  /** Set when a project file is opened, whatever the file says: the record is then the file's own claim. */
+  importedFromFile: z.boolean().optional(),
   rungs: z.array(MeshConvergenceRungSchema).length(3),
   classification: z.enum(["apparent_convergence", "unconverged", "inconclusive"]),
   lastStepChanges: z.object({
@@ -969,7 +971,9 @@ export const RunHistoryRecordSchema = z.object({
   figures: z.array(z.object({ id: shortText, value: z.number(), units: shortText })).max(12),
   setup: z.array(RunSetupItemSchema).max(200),
   /** Covers everything the solver read, also what `setup` has no words for. */
-  setupDigest: shortText
+  setupDigest: shortText,
+  /** Set when a project file is opened, whatever the file says: the record is then the file's own claim. */
+  importedFromFile: z.boolean().optional()
 });
 /** Runs kept for each study. */
 export const RUN_HISTORY_LIMIT = 20;

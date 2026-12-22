@@ -24,7 +24,10 @@ The start page offers three ways in:
 - **New study** asks for the analysis type and then for your part.
 - **Open a project file** loads a saved `.openfea.json` file with its geometry
   and results. The results are labeled **From project file**, because a file can
-  be changed outside OpenFEA. Run the study again to confirm them.
+  be changed outside OpenFEA. Run the study again to confirm them. The same goes
+  for the mesh-convergence checks in the file: until you run a check again, it
+  stays an open item. The runs it brings are marked **from file** in the run
+  history.
 
 Every project you open or create is a project of its own. Earlier ones stay
 under **Recent**, where you can rename or delete them.
@@ -350,7 +353,7 @@ history is saved in the project file, and undo does not remove it.
 ## Reports and exports
 
 - **Download report** builds a PDF with the setup, mesh, solver record, figures,
-  result-quality checks and the latest convergence check.
+  result-quality checks and the mesh-convergence check of the load case.
 - **Offline HTML** is one file with the solved surface and its values that a
   colleague can open without OpenFEA.
 - **CSV and VTU** hold the raw values of the state you are looking at (one case,

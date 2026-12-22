@@ -368,7 +368,7 @@ describe("static mesh convergence", () => {
       const record = { id: "r", studyId: study.id, caseId, createdAt: "2026-09-01T00:00:00.000Z", completedAt: "2026-09-01T00:01:00.000Z", setupFingerprint: convergenceSetupFingerprint({ project: saved, study, caseId, displayModel }), rungs: (["coarse", "medium", "fine"] as const).map((requestedPreset) => ({ requestedPreset, status: "failed" as const, skipReason: "no mesh" })), classification: "inconclusive" as const };
       const file = buildLocalProjectFile({ ...saved, convergenceRecords: [record] }, displayModel, "2026-09-01T00:02:00.000Z");
       const opened = openLocalProjectPayload(JSON.parse(JSON.stringify(file)));
-      expect(convergenceRecordForCase({ project: opened.project, study: opened.project.studies[0] as typeof study, caseId, displayModel: opened.displayModel })?.current, name).toBe(true);
+      expect(convergenceRecordForCase({ project: opened.project, study: opened.project.studies[0] as typeof study, caseId, displayModel: opened.displayModel }), name).toMatchObject({ current: true, record: { importedFromFile: true } });
     }
   });
 

@@ -1,6 +1,6 @@
 import { SIGNIFICANT_RELATIVE_RESIDUAL, classifyResultProvenance, isBucklingResultSummary, isModalResultSummary, isModeShapeResultSummary, isStructuralResultSummary, isThermalResultSummary } from "@openfea/schema";
-import type { FailureAssessment, FrequencyResponseSummary, ModalMassParticipation, NonlinearSummary, Project, ResultSummary, RunVariantRef, SolveRecord, StructuralResultSummary, Study } from "@openfea/schema";
-import { convergenceRecordForCase, solvedLoadCaseId, type ConvergenceSetup } from "./meshConvergence";
+import type { FailureAssessment, FrequencyResponseSummary, MeshConvergenceRecord, ModalMassParticipation, NonlinearSummary, Project, ResultSummary, RunVariantRef, SolveRecord, StructuralResultSummary, Study } from "@openfea/schema";
+import { CHECK_FROM_FILE_NOTE, convergenceRecordForCase, solvedLoadCaseId, type ConvergenceSetup } from "./meshConvergence";
 import { CONVERGED_WITHIN, analyzeConvergence, convergenceHeadline, formatPercent, type ConvergenceAnalysis } from "./meshConvergenceAnalysis";
 import { MODAL_DIRECTIONS, cumulativeParticipation } from "./modalMassParticipation";
 import { resultTierChip } from "./resultProvenance";
@@ -369,8 +369,10 @@ function effectiveMassLine(participation: ModalMassParticipation): QualityLine {
   };
 }
 
+const CONVERGENCE_LINE = { id: "convergence", label: "Mesh convergence" } as const;
+
 function convergenceLine({ summary, project, study, displayModel, variant }: ResultQualityInput): QualityLine {
-  const base = { id: "convergence" as const, label: "Mesh convergence" };
+  const base = CONVERGENCE_LINE;
   if (study.type !== "static_stress" || !isStructuralResultSummary(summary)) {
     return { ...base, value: "Not checked", status: "check", detail: convergenceUnchecked(summary), remedy: "finer_mesh" };
   }
@@ -384,8 +386,17 @@ function convergenceLine({ summary, project, study, displayModel, variant }: Res
   const found = caseId === undefined ? null : convergenceRecordForCase({ project, study, caseId, displayModel });
   if (!found) return { ...base, value: "Not checked", status: "check", detail: "One mesh cannot show its own error. Run Mesh convergence under Mesh.", remedy: "convergence_check" };
   if (!found.current) return { ...base, value: "Out of date", status: "check", detail: "The convergence check was made for another setup. Run it again under Mesh.", remedy: "convergence_check" };
-  const { displacement, peak_stress: stress } = analyzeConvergence(found.record);
-  const value = convergenceHeadline(found.record);
+  const line = ladderLine(found.record, summary);
+  if (!found.record.importedFromFile) return line;
+  // What a file vouches for is still to be confirmed; what it warns of stays a warning.
+  return { ...line, status: line.status === "pass" ? "check" : line.status, detail: `${line.detail} ${CHECK_FROM_FILE_NOTE}`, remedy: line.remedy ?? "convergence_check" };
+}
+
+/** What a ladder that solved this setup says about the values of this run. */
+function ladderLine(record: MeshConvergenceRecord, summary: StructuralResultSummary): QualityLine {
+  const base = CONVERGENCE_LINE;
+  const { displacement, peak_stress: stress } = analyzeConvergence(record);
+  const value = convergenceHeadline(record);
   if (displacement.verdict === "inconclusive") return { ...base, value, status: "check", detail: "The convergence check did not finish on three usable meshes. Look at its reasons under Mesh." };
   if (displacement.verdict !== "converged") return { ...base, value, status: "concern", detail: "Displacement still changes with the mesh, so stress does too. Use a finer mesh.", remedy: "finer_mesh" };
   // The ladder judges its own fine mesh; this run's mesh may be coarser.

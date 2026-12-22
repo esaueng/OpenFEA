@@ -192,6 +192,9 @@ export function solvedLoadCaseId(study: StaticStudy, variant: Pick<RunVariantRef
   return enabled.length === 1 ? enabled[0]!.id : undefined;
 }
 
+/** Shown with a ladder that came with a project file. */
+export const CHECK_FROM_FILE_NOTE = "This convergence check came with a project file. Run it again to confirm it.";
+
 /**
  * The newest ladder that solved the setup the case has now, or else its newest
  * one. An undo keeps later ladders, so the newest need not be the one that fits.

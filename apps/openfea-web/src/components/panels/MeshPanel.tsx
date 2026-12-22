@@ -10,7 +10,7 @@ import type { MeshConvergenceRecord, MeshConvergenceRung } from "@openfea/schema
 
 import { PREVIEW_ONLY_GEOMETRY_NOTICE, isPreviewOnlyGeometry } from "../../geometryFormats";
 
-import { convergenceRecordForCase, solverFrameExtentsMm, type SolverFrameExtents } from "../../meshConvergence";
+import { CHECK_FROM_FILE_NOTE, convergenceRecordForCase, solverFrameExtentsMm, type SolverFrameExtents } from "../../meshConvergence";
 import { EXTRAPOLATION_NOTE, analyzeConvergence, convergenceHeadline, describeConvergence, formatConvergenceValue, formatPercent, type ConvergenceAnalysis } from "../../meshConvergenceAnalysis";
 import { stepGeometryMetadataForProject } from "../../stepGeometryState";
 
@@ -234,6 +234,7 @@ function ConvergenceRecordCard({ record, current, unitSystem }: { record: MeshCo
     <div className="convergence-record">
       <strong>{convergenceHeadline(record)}</strong>
       {!current && <p className="panel-warning"><AlertTriangle size={16} />This check was made for another setup or by an earlier version. Run it again for the study as it is now.</p>}
+      {current && record.importedFromFile && <p className="panel-warning"><AlertTriangle size={16} />{CHECK_FROM_FILE_NOTE}</p>}
       <ConvergenceQuantityCard analysis={analysis.displacement} unitSystem={unitSystem} />
       <ConvergenceQuantityCard analysis={analysis.peak_stress} unitSystem={unitSystem} site={finest?.peakStressSite} />
       {(analysis.displacement.extrapolated !== undefined || analysis.peak_stress.extrapolated !== undefined) && <p className="panel-copy">{EXTRAPOLATION_NOTE}</p>}

@@ -5,6 +5,7 @@ import { buildReportData, suggestedReportFilename } from "./reportData";
 import { coverContextLine } from "./reportModelSections";
 import type { CapturedFigureView, ResultViewCaptures } from "./captureResultViews";
 import { createLocalSampleProject } from "../localProjectFactory";
+import { convergenceSetupFingerprint } from "../meshConvergence";
 import { bucklingSummary, harmonicSummary, nonlinearSummary } from "../newAnalysisFixtures";
 import { resolveResultColorScale } from "../resultColorScale";
 import { formatDeformationFactor, resolvedDeformation } from "../resultDeformation";
@@ -688,6 +689,15 @@ describe("buildReportData", () => {
     expect(table.footnote).toContain("Richardson extrapolation");
     // The fixture carries no setup fingerprint, so it cannot be claimed for this setup.
     expect(table.footnote).toContain("does not cover this result");
+
+    if (study.type !== "static_stress") throw new Error("Expected a static study.");
+    const setupFingerprint = convergenceSetupFingerprint({ project: bracketDemoProject, study, caseId: "case-default", displayModel: bracketDisplayModel });
+    const note = "This convergence check came with a project file. Run it again to confirm it.";
+    const covering = report({ project: withRecord({ ...record, setupFingerprint }) }).meshConvergence!;
+    expect(covering.footnote).not.toMatch(/does not cover this result|project file/);
+    const fromFile = report({ project: withRecord({ ...record, setupFingerprint, importedFromFile: true }) });
+    expect(fromFile.meshConvergence!.footnote).toContain(note);
+    expect(fromFile.resultQuality.rows.find(([label]) => label === "Mesh convergence")![3]).toContain(note);
 
     const capped = report({ project: withRecord({ ...record, rungs: [rungs[0]!, { requestedPreset: "medium", status: "skipped", skipReason: "150k DOF ceiling" }, rungs[2]!] }) }).meshConvergence!;
     expect(capped.rows[1]).toEqual(["Medium", "--", "--", "--", "--", "Skipped: 150k DOF ceiling"]);
