@@ -395,6 +395,8 @@ function settleConnectionPair(state: WorkspaceState, study: Study | null, previo
 function settleStudySwitch(state: WorkspaceState): WorkspaceState {
   return {
     ...state,
+    // A copied study has entries with the same ids.
+    navigation: { ...state.navigation, openEntry: null },
     selection: EMPTY_SELECTION,
     viewer: { ...state.viewer, showWorstMeshElements: false, highlightedBodyId: null, captureViewMode: null },
     playback: { ...state.playback, frameIndex: 0, framePosition: 0, ordinalPosition: 0, playing: false }

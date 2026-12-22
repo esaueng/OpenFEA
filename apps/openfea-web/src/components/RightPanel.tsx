@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import type { RightPanelProps } from "./panels/RightPanelProps";
 import { ModelPanel } from "./panels/ModelPanel";
 import { MaterialPanel } from "./panels/MaterialPanel";
@@ -21,12 +21,15 @@ export function RightPanel(props: RightPanelProps) {
     <OpenEditsContext value={openEdits ?? null}>
       <aside className="side-panel">
         {props.activeStep === "model" && <ModelPanel {...props} />}
-        {props.activeStep === "material" && <MaterialPanel {...props} />}
-        {props.activeStep === "supports" && <SupportsPanel {...props} />}
-        {props.activeStep === "loads" && <LoadsPanel {...props} />}
-        {props.activeStep === "connections" && <ConnectionsPanel {...props} />}
-        {props.activeStep === "mesh" && <MeshPanel {...props} />}
-        {props.activeStep === "run" && <RunPanel {...props} />}
+        {/* A form ends with its study: what is typed in it is about no other one. */}
+        <Fragment key={props.study.id}>
+          {props.activeStep === "material" && <MaterialPanel {...props} />}
+          {props.activeStep === "supports" && <SupportsPanel {...props} />}
+          {props.activeStep === "loads" && <LoadsPanel {...props} />}
+          {props.activeStep === "connections" && <ConnectionsPanel {...props} />}
+          {props.activeStep === "mesh" && <MeshPanel {...props} />}
+          {props.activeStep === "run" && <RunPanel {...props} />}
+        </Fragment>
         {props.activeStep === "results" && <ResultsPanel {...props} footerSlot={footerSlot} />}
         <PanelFooter next={next} ready={props.canRunSimulation} onNext={() => { if (next) onStepSelect(next.step); }} slotRef={props.activeStep === "results" ? setFooterSlot : undefined} />
       </aside>

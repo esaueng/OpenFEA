@@ -74,10 +74,11 @@ test("opening what is open already leaves the editor as it is", async () => {
 
 test("an edit is stored once, though its form is still on screen", async () => {
   const { edits } = runtimeFor(await sampleWorkspace());
-  const commit = vi.fn();
+  const [commit, goOn] = [vi.fn(), vi.fn()];
   edits.register({ commit });
-  expect([edits.commit(), edits.finishStep()]).toEqual([true, true]);
+  expect([edits.commit(), edits.finishStep(goOn)]).toEqual([true, true]);
   expect(commit).toHaveBeenCalledOnce();
+  expect(goOn).toHaveBeenCalledOnce();
 });
 
 test("a page that closes stores what can be used, and says nothing about the rest", async () => {

@@ -593,6 +593,95 @@ describe("an edit that is still open in its form", () => {
     expect(solvedLoad()).toBe(1000);
   });
 
+  describe("in a copy of a study, whose entries have the same ids,", () => {
+    const [original, copy] = ["Static Stress(?! copy)", "Static Stress copy"];
+    const click = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+    /** What the outline says about the open study. */
+    const setup = () => outline().getAllByRole("treeitem").filter((row) => row.getAttribute("aria-level") !== "1").map((row) => row.getAttribute("aria-label"));
+    /** Opens the copy of a study that was changed since, and returns the setup of that study. */
+    async function openCopy() {
+      await openSample();
+      choose("Static Stress", "Duplicate");
+      goTo(original);
+      goTo("Loads");
+      act(() => viewerProps().onSelectFace(face("face-web-front")));
+      click("Add load");
+      const setupOfOriginal = setup();
+      goTo(copy);
+      return setupOfOriginal;
+    }
+    const forms: Array<[string, () => void]> = [
+      ["a load opened in the outline", () => typeLoad("7777")],
+      ["a load opened in its row", () => {
+        goTo("Loads");
+        click("Edit L1 force load");
+        type(field("Force"), "7777");
+      }],
+      ["a support", () => {
+        goTo("FS 1");
+        fireEvent.click(screen.getByRole("radio", { name: "Chosen components" }));
+        fireEvent.click(screen.getByRole("checkbox", { name: "X" }));
+      }]
+    ];
+
+    test.each(forms)("%s is what Undo takes back before it leads to the other study", async (_form, edit) => {
+      const setupOfOriginal = await openCopy();
+      const before = setup();
+      edit();
+      click("Undo last change");
+      expect(statusBar()).toContain("Undid: Edit");
+      expect(setup()).toEqual(before);
+      click("Redo last change");
+      expect(setup()).not.toEqual(before);
+      goTo(original);
+      expect(setup()).toEqual(setupOfOriginal);
+    });
+
+    test.each(forms)("%s is stored in its own study when Redo would lead to the other one", async (_form, edit) => {
+      await openCopy();
+      goTo(original);
+      click("Undo last change");
+      const setupOfOriginal = setup();
+      goTo(copy);
+      const before = setup();
+      edit();
+      click("Redo last change");
+      expect(setup()).not.toEqual(before);
+      goTo(original);
+      expect(setup()).toEqual(setupOfOriginal);
+    });
+
+    test.each(forms)("%s goes with its study when that is deleted, and comes back with it", async (_form, edit) => {
+      const setupOfOriginal = await openCopy();
+      const before = setup();
+      edit();
+      choose(copy, "Delete");
+      expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
+      goTo("Mesh");
+      expect(setup()).toEqual(setupOfOriginal);
+      click("Undo last change");
+      expect(statusBar()).toContain("Undid: Delete study.");
+      expect(setup()).not.toEqual(before);
+    });
+
+    test("a mesh size or a setting that cannot be used is not shown for the other study", async () => {
+      await openCopy();
+      goTo("Mesh");
+      type(field("Element size"), "-3");
+      choose(copy, "Delete");
+      expect(field("Element size").value).not.toBe("-3");
+      click("Undo last change");
+      goTo("Solver settings");
+      fireEvent.click(screen.getByRole("checkbox", { name: "Material can yield" }));
+      goTo(original);
+      fireEvent.click(screen.getByRole("checkbox", { name: "Material can yield" }));
+      goTo(copy);
+      type(number("Load steps"), "abc");
+      choose(copy, "Delete");
+      expect(number("Load steps").value).not.toBe("abc");
+    });
+  });
+
   test("a setting the solver cannot take holds the run back until it is corrected", async () => {
     await openSample();
     goTo("Mesh");

@@ -16,7 +16,7 @@ import { setMeshSizingInStudy, type MeshSizing } from "./meshCommands";
 import { openStep, withDefaultView } from "./navigation";
 import { activeStudy, commitProject, redoDocument, replaceStudy, studyById, undoDocument } from "./projectDocument";
 import { meshInputsSignature } from "./runInputs";
-import { stateOf, type WorkspaceRuntime } from "./runtime";
+import { say, stateOf, type WorkspaceRuntime } from "./runtime";
 import { updateSolverSettingsInStudy, type SolverSettingsPatch } from "./solverSettings";
 import { stepRegistryOf } from "./stepRegistry";
 import { addStudyToDocument, deleteStudyFromDocument, deriveStudyForType, duplicateOfStudy, newStudyId, renameStudyInDocument, studyNameError, uniqueStudyName } from "./studyCommands";
@@ -52,24 +52,23 @@ export function createDocumentActions(runtime: WorkspaceRuntime) {
   }
 
   function createStudy(type: SupportedStudyType): void {
-    if (!edits.finishStep()) return;
-    store.update((state) => {
+    edits.finishStep(() => store.update((state) => {
       const { project, displayModel } = state.document;
       if (!project || !displayModel) return state;
       const id = newStudyId();
       const study = { ...createLocalStudy(type, project, displayModel, id), name: uniqueStudyName(project, STUDY_TYPES[type].fullLabel) };
       const next = { ...state, document: addStudyToDocument(state.document, study, "Add study") };
       return withMessage(openStep(next, displayModel.bodyCount > 0 ? "material" : "model"), `${study.name} study added.`);
-    });
+    }));
   }
 
   function activateStudy(studyId: string): void {
-    if (studyId === store.getState().document.activeStudyId || !edits.finishStep()) return;
-    store.update((state) => {
+    if (studyId === store.getState().document.activeStudyId) return;
+    edits.finishStep(() => store.update((state) => {
       const study = studyById(state.document.project, studyId);
       if (!study) return state;
       return withMessage(patchSlice(state, "document", { activeStudyId: study.id }), `${study.name} opened.`);
-    });
+    }));
   }
 
   return {
@@ -200,8 +199,7 @@ export function createDocumentActions(runtime: WorkspaceRuntime) {
 
     /** Adds a study set up from the active one, which keeps its setup and results. */
     createStudyFromActive(type: SupportedStudyType): void {
-      if (!edits.finishStep()) return;
-      store.update((state) => {
+      edits.finishStep(() => store.update((state) => {
         const { project } = state.document;
         const from = activeStudy(state.document);
         if (!project || !from) return state;
@@ -211,20 +209,19 @@ export function createDocumentActions(runtime: WorkspaceRuntime) {
           { ...state, document: addStudyToDocument(state.document, study, "Add study") },
           `${study.name} study added from ${from.name}.${dropped ? ` ${dropped.charAt(0).toUpperCase()}${dropped.slice(1)} were not copied because they do not apply to this analysis.` : ""}`
         );
-      });
+      }));
     },
 
     activateStudy,
 
     duplicateStudy(studyId: string): void {
-      if (!edits.finishStep()) return;
-      store.update((state) => {
+      edits.finishStep(() => store.update((state) => {
         const { project } = state.document;
         const source = studyById(project, studyId);
         if (!project || !source) return state;
         const copy = duplicateOfStudy(project, source, newStudyId());
         return withMessage({ ...state, document: addStudyToDocument(state.document, copy, "Duplicate study") }, `${source.name} duplicated as ${copy.name}.`);
-      });
+      }));
     },
 
     /** Returns why the name was refused, or null once the study is renamed. */
@@ -241,14 +238,15 @@ export function createDocumentActions(runtime: WorkspaceRuntime) {
     },
 
     deleteStudy(studyId: string): void {
-      store.update((state) => {
-        const study = studyById(state.document.project, studyId);
-        if (!study) return state;
-        if (state.run.active?.studyId === studyId || state.mesh.active?.studyId === studyId || state.mesh.convergence?.studyId === studyId) {
-          return withMessage(state, `Stop the running work on ${study.name} before deleting it.`);
-        }
-        return withMessage({ ...state, document: deleteStudyFromDocument(state.document, studyId) }, `${study.name} deleted. Undo brings it back with its results.`);
-      });
+      const { document, run, mesh } = store.getState();
+      const study = studyById(document.project, studyId);
+      if (!study) return;
+      if (run.active?.studyId === studyId || mesh.active?.studyId === studyId || mesh.convergence?.studyId === studyId) {
+        return say(runtime, `Stop the running work on ${study.name} before deleting it.`);
+      }
+      // Undo then brings back what the open form held too.
+      if (studyId === document.activeStudyId) edits.commitUsable();
+      store.update((state) => withMessage({ ...state, document: deleteStudyFromDocument(state.document, studyId) }, `${study.name} deleted. Undo brings it back with its results.`));
     },
 
     undo(): void {
@@ -269,11 +267,17 @@ export function createDocumentActions(runtime: WorkspaceRuntime) {
   };
 
   function stepHistory(direction: "undo" | "redo"): void {
-    store.update((state) => {
-      if (isSolverRunning(state) || state.mesh.convergence) return state;
-      if (!state.document[direction].length) return state;
-      const document = direction === "undo" ? undoDocument(state.document) : redoDocument(state.document);
-      return withMessage({ ...state, document }, document.lastChange);
+    const stepped = direction === "undo" ? undoDocument : redoDocument;
+    const state = store.getState();
+    if (isSolverRunning(state) || state.mesh.convergence) return;
+    const step = () => store.update((current) => {
+      if (!current.document[direction].length) return current;
+      const document = stepped(current.document);
+      return withMessage({ ...current, document }, document.lastChange);
     });
+    // An open form is stored before another study opens. That is then the latest change:
+    // Undo takes it back first, and Redo has nothing left to bring back.
+    if (stepped(state.document).activeStudyId === state.document.activeStudyId) step();
+    else edits.finishStep(step);
   }
 }

@@ -76,10 +76,12 @@ export function createOpenEdits(runtime: { store: WorkspaceStore }) {
     /** The entry still being set up, or null. */
     newEntry,
 
-    /** Before another section, entry or study opens. False when the user has to correct something first, and stays. */
-    finishStep(): boolean {
+    /** Goes on to another section, entry or study. False when the user has to correct something first, and stays. */
+    finishStep(open: () => void): boolean {
       const left = newEntry();
       if (!commit()) return false;
+      open();
+      // Last, so that it is what the user reads.
       if (left) say(runtime, `The new ${left.noun} was not added. To include it, go back and add it.`);
       return true;
     }

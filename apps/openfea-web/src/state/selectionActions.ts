@@ -29,20 +29,20 @@ export function createSelectionActions(runtime: WorkspaceRuntime, documentAction
     goToStep(step: StepId): boolean {
       const { activeStep, openEntry } = store.getState().navigation;
       if (step === activeStep && !openEntry) return true;
-      if (!edits.finishStep()) return false;
-      if (step !== activeStep) trackStep(step);
-      store.update((state) => navigateToStep(state, step));
-      return true;
+      return edits.finishStep(() => {
+        if (step !== activeStep) trackStep(step);
+        store.update((state) => navigateToStep(state, step));
+      });
     },
 
     /** Opens the editor of a support or load, and marks the faces it acts on. */
     openEntry(kind: EntryKind, id: string): void {
       const { openEntry } = store.getState().navigation;
-      if ((openEntry?.kind === kind && openEntry.id === id) || !edits.finishStep()) return;
-      store.update((state) => {
+      if (openEntry?.kind === kind && openEntry.id === id) return;
+      edits.finishStep(() => store.update((state) => {
         const study = studyOf(state);
         return study ? navigateToEntry(state, study, kind, id) : state;
-      });
+      }));
     },
 
     closeEntry(): void {

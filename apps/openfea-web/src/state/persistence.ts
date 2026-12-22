@@ -237,6 +237,8 @@ export function createPersistence(runtime: WorkspaceRuntime, storage: ProjectSto
      * as it is now; a sample or new project nobody touched is dropped instead.
      */
     leaveProject(): Promise<void> {
+      // A form that was filled in while the next project was still being read.
+      edits.commitUsable();
       const target = open;
       if (!target) return Promise.resolve();
       if (isUntouched(target, store.getState())) {

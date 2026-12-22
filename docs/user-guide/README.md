@@ -41,9 +41,9 @@ Clicking a load or support opens it for editing and marks its faces in the
 model.
 
 An edit is saved by **Save** or Enter, and also when you go on to something
-else: another row, another study, **Next** or a run. It is one undo step. A
-value that cannot be used keeps its form open and says why. **Cancel** gives the
-edit up.
+else: another row, another study, **Next** or a run. It is one undo step, and
+Undo takes it back before it leads to another study. A value that cannot be used
+keeps its form open and says why. **Cancel** gives the edit up.
 
 - Right-click a row, or use its ⋯ button, for what you can do with it.
 - Arrow keys walk through the outline, Enter opens, F2 renames a study, Delete
