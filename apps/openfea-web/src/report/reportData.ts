@@ -9,7 +9,7 @@ import {
   studyTypeOfResult
 } from "@openfea/schema";
 import type { BucklingResultSummary, DisplayModel, FrequencyResponseSummary, MeshConvergenceRecord, ModalMassParticipation, ModalResultSummary, NonlinearSummary, Project, ResultField, ResultSummary, RunTimingEstimate, RunVariantRef, StructuralResultSummary, Study, ThermalResultSummary } from "@openfea/schema";
-import { STUDY_TYPES, inferGlobalCriticalPrintAxis } from "@openfea/study-core";
+import { STUDY_TYPES, inferGlobalCriticalPrintAxis, loadProfileLabel } from "@openfea/study-core";
 import { responseAtModes, responseCurve } from "../frequencyResponseCurve";
 import { convergenceRecordForStudy } from "../meshConvergence";
 import { EXTRAPOLATION_NOTE, analyzeConvergence, convergenceHeadline, describeConvergence, formatPercent } from "../meshConvergenceAnalysis";
@@ -513,7 +513,7 @@ function solverRows(input: BuildReportDataInput, summary: ResultSummary): Report
   if (isStructuralResultSummary(summary) && study.type === "dynamic_structural") {
     const settings = { ...study.solverSettings, ...summary.transient };
     rows.push(
-      { label: "Load profile", value: humanize(provenance?.loadProfile ?? study.solverSettings.loadProfile) },
+      { label: "Load profile", value: loadProfileLabel(provenance?.loadProfile ?? study.solverSettings.loadProfile) },
       { label: "Time step", value: formatSeconds(settings.timeStep) },
       { label: "End time", value: formatSeconds(settings.endTime) },
       { label: "Output interval", value: formatSeconds(settings.outputInterval) },

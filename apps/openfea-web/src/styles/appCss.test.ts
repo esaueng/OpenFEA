@@ -641,7 +641,7 @@ describe("app CSS", () => {
     // No uppercase tracked eyebrows inside the panel; the chrome keeps them.
     const eyebrowGroup = css.replace(/\/\*[\s\S]*?\*\//g, "").match(/^[^{}]*\{\s*font-family:\s*var\(--font-mono\);\s*font-size:\s*var\(--fs-mini\);\s*letter-spacing:\s*var\(--ls-eyebrow\);\s*text-transform:\s*uppercase;\s*\}/m)?.[0] ?? "";
     expect(eyebrowGroup).toContain(".app-crash-eyebrow");
-    for (const selector of [".panel-eyebrow", ".section-title", ".editable-list h3"]) {
+    for (const selector of [".panel-section h2", ".section-title", ".editable-list h3"]) {
       expect(eyebrowGroup, selector).not.toContain(selector);
     }
     expect(baseRule(".result-headline-item span")).not.toMatch(/text-transform/);

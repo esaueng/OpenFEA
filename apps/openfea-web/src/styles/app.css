@@ -113,8 +113,7 @@ img {
 
 /* One eyebrow. This recipe was retyped across twelve rules; each of them still owns its
    own colour and layout, but the type treatment lives here so changing it is one edit.
-   Every class name is unchanged — the pinned CSS tests look selectors up literally, and
-   RightPanel.test.tsx pins .panel-eyebrow's exact markup. */
+   Every class name is unchanged — the pinned CSS tests look selectors up literally. */
 .storage-recovery-header small,
 .app-crash-eyebrow,
 .app-crash-detail span {
@@ -2347,19 +2346,12 @@ img {
   margin-top: var(--gap-block);
 }
 
-/* Step line, then the question, then one helper sentence. */
+/* The name it has in the outline, then one helper sentence. */
 .panel-header {
   display: grid;
   gap: var(--sp-15);
   padding: var(--sp-4) var(--sp-4) var(--sp-3);
   border-bottom: var(--border-thin);
-}
-
-/* Inside the panel, labels are sentence case at reading size: uppercase tracked mono
-   reads as instrument output, not as a heading. Eyebrows stay in the chrome. */
-.panel-eyebrow {
-  color: var(--color-text-subtle);
-  font-size: var(--fs-sm);
 }
 
 .panel-section h2 {
@@ -2368,14 +2360,6 @@ img {
   font-size: var(--fs-lg);
   font-weight: var(--fw-medium);
   letter-spacing: 0;
-}
-
-/* The question a step answers is the panel's display line. Results keeps --fs-lg:
-   its KPI figures are the display level there. */
-.panel-section h2.panel-question {
-  font-size: var(--fs-xl);
-  line-height: var(--lh-tight);
-  text-wrap: balance;
 }
 
 .panel-header .helper {

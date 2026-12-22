@@ -50,7 +50,7 @@ export function MeshPanel({ project, displayModel, study, selectedFace, viewMode
   }
 
   return (
-    <Panel title="Mesh" question="How finely should it be divided?" helper="The mesh breaks the model into small pieces so OpenFEA can calculate results.">
+    <Panel title="Mesh" helper="The mesh divides the part into small elements. Smaller elements follow the result more closely and take longer to solve.">
       <MeshSizeSection study={study} unitSystem={unitSystem} form={sizeForm} meshed={hasVerifiedMeshSummary} disabled={meshing || convergenceBusy} onChange={onMeshSizingChange} />
       <MeshLocalSizingSection
         study={study}

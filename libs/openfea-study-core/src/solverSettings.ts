@@ -78,6 +78,12 @@ const LOAD_PROFILES: ReadonlyArray<{ value: DynamicSolverSettings["loadProfile"]
   { value: "sinusoidal", label: "Half-sine pulse", description: "The load rises and falls once: zero at both ends, highest halfway." }
 ];
 
+/** The name of a load profile, also as the solver writes it in a result. */
+export function loadProfileLabel(value: string): string {
+  const key = value === "half_sine" ? "sinusoidal" : value === "quasiStatic" ? "quasi_static" : value;
+  return LOAD_PROFILES.find((profile) => profile.value === key)?.label ?? value;
+}
+
 const MODE_LIMITS: NumberLimits = { lower: { value: 1 }, upper: { value: MAX_MODE_COUNT } };
 const TOO_MANY_STEPS = `A run can take at most ${TRANSIENT_LIMITS.timeSteps.toLocaleString("en-US")} time steps.`;
 

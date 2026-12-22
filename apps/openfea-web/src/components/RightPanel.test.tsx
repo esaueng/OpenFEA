@@ -830,22 +830,19 @@ describe("RightPanel payload mass controls", () => {
     expect(markup).not.toContain("selection-readout");
   });
 
-  test("heads the model and mesh steps with a question, and the others with their standard names", () => {
-    const steps: Array<{ id: StepId; title: string; question?: string }> = [
-      { id: "model", title: "Geometry", question: "Is this the right part?" },
+  test("heads every step with the name it has in the outline", () => {
+    const steps: Array<{ id: StepId; title: string }> = [
+      { id: "model", title: "Geometry" },
       { id: "material", title: "Material" },
       { id: "supports", title: "Supports" },
       { id: "loads", title: "Loads" },
-      { id: "mesh", title: "Mesh", question: "How finely should it be divided?" },
+      { id: "mesh", title: "Mesh" },
       { id: "run", title: "Solver settings" },
       { id: "results", title: "Results" }
     ];
 
     for (const item of steps) {
-      const html = renderPanel(item.id);
-      expect(html).toContain(item.question
-        ? `<div class="panel-header"><div class="panel-eyebrow">${item.title}</div><h2 class="panel-question">${item.question}</h2>`
-        : `<div class="panel-header"><h2>${item.title}</h2>`);
+      expect(renderPanel(item.id)).toContain(`<div class="panel-header"><h2>${item.title}</h2>`);
     }
     // Thermal studies talk about temperature and heat, not supports and force.
     const thermalStudy: Study = { ...study, name: "Steady Thermal", type: "steady_state_thermal" };

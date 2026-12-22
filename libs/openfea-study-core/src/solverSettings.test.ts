@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { STUDY_ANALYSIS_TYPES, StudySchema, type Study, type SupportedStudyType } from "@openfea/schema";
-import { createConstraint, createLoad, createStudy, isNonlinearStudy, SOLVER_SETTINGS, solverSettingsDefinition, STUDY_TYPES, validateStudy, type NumberLimits, type NumberSetting, type NumberSettingKey } from "./index";
+import { createConstraint, createLoad, createStudy, isNonlinearStudy, loadProfileLabel, SOLVER_SETTINGS, solverSettingsDefinition, STUDY_TYPES, validateStudy, type NumberLimits, type NumberSetting, type NumberSettingKey } from "./index";
 
 const faces: Study["namedSelections"] = ["a", "b"].map((id) => ({
   id: `face-${id}`,
@@ -103,6 +103,14 @@ describe("solver settings", () => {
     expect(isNonlinearStudy(readyStudy("static_stress", {}, { contacts: openContact }))).toBe(true);
     expect(isNonlinearStudy(readyStudy("static_stress", {}, { contacts: openContact.map((contact) => ({ ...contact, separation: false })) }))).toBe(false);
     expect(isNonlinearStudy(readyStudy("modal_analysis", {}, { contacts: openContact }))).toBe(false);
+  });
+});
+
+describe("load profile names", () => {
+  it("are the same for a setting and for the profile a solve recorded", () => {
+    expect(loadProfileLabel("half_sine")).toBe(loadProfileLabel("sinusoidal"));
+    expect(loadProfileLabel("quasiStatic")).toBe("Quasi-static ramp");
+    expect(loadProfileLabel("from_a_newer_version")).toBe("from_a_newer_version");
   });
 });
 

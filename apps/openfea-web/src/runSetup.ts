@@ -1,6 +1,6 @@
 import { bodyLabelForId, manufacturingProcessForId, normalizeManufacturingParameters, resolveMaterial } from "@openfea/materials";
 import type { DisplayModel, Load, LoadCase, Project, RunHistoryRecord, RunSetupItem, Study } from "@openfea/schema";
-import { LOAD_DEFINITIONS, selectionRefsFor, STUDY_TYPES } from "@openfea/study-core";
+import { LOAD_DEFINITIONS, loadProfileLabel, selectionRefsFor, STUDY_TYPES } from "@openfea/study-core";
 import { directionLabelForLoad, unitsForLoadType } from "./loadPreview";
 import { manufacturingSettingsLabel } from "./manufacturingText";
 import { geometryInputs, inputsDigest, runInputsSignature, thermalStudiesRead } from "./state/runInputs";
@@ -181,7 +181,6 @@ function connectionTexts(study: Study): SetupText[] {
   }));
 }
 
-const LOAD_PROFILES: Record<string, string> = { ramp: "ramp", step: "sudden step", sinusoidal: "sinusoidal", quasi_static: "quasi-static ramp" };
 const seconds = (value: number) => `${formatDisplayNumber(value)} s`;
 const hertz = (value: number) => `${formatDisplayNumber(value)} Hz`;
 
@@ -198,7 +197,7 @@ const SOLVER_SETTINGS: Record<string, { label: string; text: (value: never) => s
   endTime: { label: "End time", text: seconds },
   timeStep: { label: "Time step", text: seconds },
   outputInterval: { label: "Output interval", text: seconds },
-  loadProfile: { label: "Load profile", text: (value: string) => LOAD_PROFILES[value] ?? value }
+  loadProfile: { label: "Load profile", text: loadProfileLabel }
 };
 
 function solverTexts(study: Study): SetupText[] {

@@ -71,12 +71,11 @@ export function selectionLabelForPanel(study: Study, selectionRef: string): stri
  * A panel without a question (Results, where the verdict is the answer) keeps its
  * title as the heading.
  */
-export function Panel({ title, question, helper, children }: { title: string; question?: string; helper: string; children: ReactNode }) {
+export function Panel({ title, helper, children }: { title: string; helper: string; children: ReactNode }) {
   return (
     <div className="panel-section">
       <div className="panel-header">
-        {question ? <div className="panel-eyebrow">{title}</div> : null}
-        <h2 className={question ? "panel-question" : undefined}>{question ?? title}</h2>
+        <h2>{title}</h2>
         <p className="helper">{helper}</p>
       </div>
       <div className="panel-body">{children}</div>

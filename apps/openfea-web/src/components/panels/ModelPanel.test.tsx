@@ -115,8 +115,8 @@ describe("a sample", () => {
     const opened = await createLocalSampleProject("cantilever", "static_stress", NOW);
     const other = (await createLocalSampleProject("cantilever", "modal_analysis", NOW)).project.studies[0]!;
     const options = { sampleModel: "cantilever", sampleAnalysisType: "static_stress" } as const;
-    expect(render(opened, options)).toContain("What does this sample show?");
-    expect(render(opened, { ...options, study: other })).not.toContain("What does this sample show?");
+    expect(render(opened, options)).toContain("What this sample shows");
+    expect(render(opened, { ...options, study: other })).not.toContain("What this sample shows");
   });
 
   test("offers the others without a warning about files", async () => {

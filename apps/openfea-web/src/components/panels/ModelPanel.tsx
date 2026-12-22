@@ -30,13 +30,12 @@ export function ModelPanel({ project, displayModel, study, sampleModel, sampleAn
   return (
     <Panel
       title="Geometry"
-      question={lesson ? "What does this sample show?" : hasPart ? "Is this the right part?" : "Which part do you want to check?"}
       helper={lesson
-        ? "Press Run simulation to see it, or go through the steps first to see how it is set up."
-        : hasPart ? "Compare its size and shape with the real part before you go on." : "Upload your own, build a simple one, or open a sample."}
+        ? "What this sample shows, and the part it uses."
+        : hasPart ? "Check that this is the right part: compare its size and shape with the real one before you go on." : "Which part do you want to check? Upload your own, build a simple one, or open a sample."}
     >
       <StepGeometryNotice project={project} study={study} onRepairModel={onRepairModel} isRepairingModel={isRepairingModel} />
-      {lesson && <Callout>{lesson}</Callout>}
+      {lesson && <Callout>{lesson} Press Run simulation to see it, or go through the steps first to see how it is set up.</Callout>}
       {hasPart && (
         <div className="summary-box part-facts">
           <PartSize displayModel={displayModel} unitSystem={project.unitSystem} fromFile={geometry?.metadata.source === "local-upload"} />
