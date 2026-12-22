@@ -51,6 +51,7 @@ OpenFEA is a pnpm monorepo for a local-first browser CAD/CAE workspace. The prod
 ## Enforced boundaries
 
 - `packages/*` are emitted TypeScript packages whose exports point at `dist`. Build them before typechecking or building consumers. The root `build:core` script and CI encode the required dependency order.
+- `packages/kernel` is a dependency-free Rust crate with TypeScript bindings. Its compiled WebAssembly is committed in `src/generated`, so only changes to `packages/kernel/src/*.rs` need a Rust toolchain. After such a change run `pnpm --filter @openfea/kernel build:wasm` and commit the result; the `kernel` job in `ci.yml` runs `lint:rust`, `test:rust` and `verify:wasm`, which fails when the committed bytes do not match the sources. See `docs/architecture/numerical-kernel.md`.
 - `pnpm build:cloudflare` builds only the core packages and `apps/openfea-web`. `scripts/verify-cloudflare-config.mjs`, run by CI, rejects retired solver/container bindings from the production config, validates the one-off Durable Object deletion migration and the append-only production migration history, and verifies the Worker asset, encrypted-backup, and backup-quota Durable Object bindings.
 - There is no general architecture-boundary linter. Package manifests, TypeScript resolution, the production build, and the Cloudflare verifier are the machine-enforced boundaries; do not claim stronger separation than they provide.
 

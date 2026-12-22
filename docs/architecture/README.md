@@ -12,19 +12,23 @@ OpenFEA's production workflow runs in the browser. There is no separate API serv
 
 CAD entities remain the source of truth. Mesh entities are generated artifacts. Results and reports are immutable study-run artifacts. Loads, supports, contacts, and named selections bind to CAD topology references.
 
+## Numerical kernel
+
+Factorization, eigenvalues and element matrices run in `@openfea/kernel`, a Rust module compiled to WebAssembly that uses helper threads inside the solve worker. [Numerical kernel](numerical-kernel.md) records why it exists, what was rejected and where its limits are.
+
 ## Solver Boundaries
 
 Static, dynamic, and modal structural studies run through OpenFEA Core with explicit attribution. `BROWSER_SOLVE_LIMITS.maxDofs` is the code authority for the guarded product ceiling, currently 150,000 DOF, and is passed by `@openfea/solve-pipeline` into every solver call. The cross-browser scale benchmark exercises approximately 100,000 DOF; it is a validation checkpoint, not performance certification of the 150,000-DOF ceiling. Simple block or beam-like studies may use a structured proxy mesh and are labeled preview-only. Complex geometry is blocked from that path unless an actual connected Core volume mesh artifact is available, in which case the result can carry actual-volume-mesh FEA provenance.
 
-Dynamic and modal analysis share sparse stiffness, constraint reduction, and positive HRZ lumped-mass assembly. Modal analysis uses deterministic block shift-invert subspace iteration and returns only modes that satisfy the scaled residual tolerance. A mode whose residual has stalled at its double-precision rounding floor above that tolerance also counts, and is labelled in `precisionLimitedModes` (see `docs/validation/README.md`). Its normalized vector fields use the same deformation renderer as displacement, while the web app creates 24 phase frames without storing duplicate solver output.
+Dynamic and modal analysis share sparse stiffness, constraint reduction, and positive HRZ lumped-mass assembly. Modal analysis starts from the kernel's Lanczos vectors, polishes them by shift-invert subspace iteration and returns only modes that satisfy the scaled residual tolerance. An inertia count reports any mode that was missed. A mode whose residual has stalled at its double-precision rounding floor above that tolerance also counts, and is labelled in `precisionLimitedModes` (see `docs/validation/README.md`). Its normalized vector fields use the same deformation renderer as displacement, while the web app creates 24 phase frames without storing duplicate solver output.
 
 ## Run Variants And Linear Reuse
 
-Structural load cases own only load membership. Geometry, supports, material, mesh, and solver settings remain on the study, so every case necessarily shares the same constrained system. Static case batches assemble and reduce `K` once, then use the preceding converged displacement as the next CG initial guess. Signed combinations superpose displacement, reaction, strain, and six-component stress tensors; von Mises and principal stress measures are recomputed afterward from the combined tensor.
+Structural load cases own only load membership. Geometry, supports, material, mesh, and solver settings remain on the study, so every case necessarily shares the same constrained system. Static case batches assemble, reduce and factor `K` once and solve every case with the same factor. When the factor does not fit in memory, conjugate gradients take over and start each case from the preceding displacement. Signed combinations superpose displacement, reaction, strain, and six-component stress tensors; von Mises and principal stress measures are recomputed afterward from the combined tensor.
 
 Static envelopes keep pointwise maximum von Mises, the displacement vector from the variant with the largest nodal magnitude, and compact integer arrays that map each surface node to its governing case or combination. Run and variant ids both participate in field-selection, probe-topology, and packed-playback identities.
 
-Dynamic cases reuse one K/M preparation and Rayleigh calibration but start each transient solve from independent zero displacement, velocity, and acceleration. The solve worker posts each completed case immediately. The web app writes each transient case to a separate IndexedDB record and retains only the active case payload in memory; cancellation or batch failure removes partial records.
+Dynamic cases reuse one K/M preparation, one factor per time-step size and the Rayleigh calibration but start each transient solve from independent zero displacement, velocity, and acceleration. The solve worker posts each completed case immediately. The web app writes each transient case to a separate IndexedDB record and retains only the active case payload in memory; cancellation or batch failure removes partial records.
 
 ## Static Mesh Convergence
 
