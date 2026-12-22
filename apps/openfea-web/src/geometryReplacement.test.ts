@@ -24,20 +24,27 @@ const study: Study = {
 
 describe("geometryReplacementLosses", () => {
   test("names everything a replacement would clear", () => {
-    expect(geometryReplacementLosses(study, true)).toEqual([
+    expect(geometryReplacementLosses([study], 1)).toEqual([
       "1 material assignment", "2 supports", "1 load", "the generated mesh", "the current results"
     ]);
-    expect(formatGeometryReplacementLosses(geometryReplacementLosses(study, true))).toBe(
+    expect(formatGeometryReplacementLosses(geometryReplacementLosses([study], 1))).toBe(
       "1 material assignment, 2 supports, 1 load, the generated mesh and the current results"
     );
   });
 
   test("is empty for a blank study, so no dialog interrupts a first upload", () => {
-    expect(geometryReplacementLosses({ ...study, materialAssignments: [], constraints: [], loads: [], meshSettings: { preset: "medium", status: "not_started" } }, false)).toEqual([]);
-    expect(geometryReplacementLosses(null, false)).toEqual([]);
+    expect(geometryReplacementLosses([{ ...study, materialAssignments: [], constraints: [], loads: [], meshSettings: { preset: "medium", status: "not_started" } }], 0)).toEqual([]);
+    expect(geometryReplacementLosses([], 0)).toEqual([]);
   });
 
   test("uses thermal vocabulary for temperature boundaries", () => {
-    expect(geometryReplacementLosses({ ...study, type: "steady_state_thermal", loads: [], materialAssignments: [], meshSettings: { preset: "medium", status: "not_started" } } as Study, false)).toEqual(["2 temperature boundaries"]);
+    expect(geometryReplacementLosses([{ ...study, type: "steady_state_thermal", loads: [], materialAssignments: [], meshSettings: { preset: "medium", status: "not_started" } } as Study], 0)).toEqual(["2 temperature boundaries"]);
+  });
+
+  test("adds up every study of the project, because the new geometry resets them all", () => {
+    const thermal = { ...study, id: "study-2", type: "steady_state_thermal", loads: [], contacts: [{ id: "c-1", type: "tie", source: "a", target: "b", kinematics: "small_sliding", status: "ready" }] } as Study;
+    expect(geometryReplacementLosses([study, thermal], 1)).toEqual([
+      "2 material assignments", "1 connection", "2 supports", "2 temperature boundaries", "1 load", "2 generated meshes", "the results of 1 study"
+    ]);
   });
 });

@@ -1,28 +1,39 @@
 import { describe, expect, test } from "vitest";
-import { studyTypeSwitchConsequence } from "./studyTypeSwitch";
+import type { Study } from "@openfea/schema";
+import { studyTypeSwitchHint } from "./studyTypeSwitch";
 
-const constraint = { id: "c1" } as never;
-const load = { id: "l1" } as never;
+function study(type: Study["type"], setup: { constraints?: number; loads?: number } = {}): Study {
+  return {
+    id: `study-${type}`,
+    name: `My ${type}`,
+    type,
+    constraints: Array.from({ length: setup.constraints ?? 0 }, (_, index) => ({ id: `c${index}` })),
+    loads: Array.from({ length: setup.loads ?? 0 }, (_, index) => ({ id: `l${index}` }))
+  } as unknown as Study;
+}
 
-describe("studyTypeSwitchConsequence", () => {
-  test("structural to thermal names the supports and loads it clears", () => {
-    expect(studyTypeSwitchConsequence({ type: "static_stress", constraints: [constraint, constraint], loads: [load] }, "steady_state_thermal"))
-      .toEqual({ supports: 2, loads: 1, message: "Switching to Thermal clears 2 supports and 1 load." });
+describe("studyTypeSwitchHint", () => {
+  test("a type the project already has opens that study", () => {
+    const open = study("static_stress");
+    expect(studyTypeSwitchHint(open, "modal_analysis", [open, study("modal_analysis")])).toBe("Opens the My modal_analysis study.");
   });
 
-  test("thermal to structural calls the constraints thermal boundaries", () => {
-    expect(studyTypeSwitchConsequence({ type: "steady_state_thermal", constraints: [constraint], loads: [] }, "static_stress")?.message)
-      .toBe("Switching to Static clears 1 thermal boundary.");
+  test("another structural type is added with everything that applies to it", () => {
+    const open = study("static_stress", { constraints: 1, loads: 1 });
+    expect(studyTypeSwitchHint(open, "dynamic_structural", [open])).toBe("Adds a Dynamic study that starts from this one.");
   });
 
-  test("switches among structural types lose nothing, so there is no warning", () => {
-    const study = { type: "static_stress" as const, constraints: [constraint], loads: [load] };
-    expect(studyTypeSwitchConsequence(study, "dynamic_structural")).toBeNull();
-    expect(studyTypeSwitchConsequence(study, "modal_analysis")).toBeNull();
-    expect(studyTypeSwitchConsequence(study, "static_stress")).toBeNull();
+  test("crossing between structural and thermal says what is not copied", () => {
+    const structural = study("static_stress", { constraints: 2, loads: 1 });
+    expect(studyTypeSwitchHint(structural, "steady_state_thermal", [structural])).toBe("Adds a Thermal study that starts from this one. The supports and loads here do not apply to it and are not copied.");
+    const thermal = study("steady_state_thermal", { constraints: 1 });
+    expect(studyTypeSwitchHint(thermal, "static_stress", [thermal])).toBe("Adds a Static study that starts from this one. The temperatures here do not apply to it and are not copied.");
+    const empty = study("static_stress");
+    expect(studyTypeSwitchHint(empty, "steady_state_thermal", [empty])).toBe("Adds a Thermal study that starts from this one.");
   });
 
-  test("an empty setup has nothing to warn about", () => {
-    expect(studyTypeSwitchConsequence({ type: "static_stress", constraints: [], loads: [] }, "steady_state_thermal")).toBeNull();
+  test("the open study's own type does nothing", () => {
+    const open = study("static_stress");
+    expect(studyTypeSwitchHint(open, "static_stress", [open])).toBeNull();
   });
 });

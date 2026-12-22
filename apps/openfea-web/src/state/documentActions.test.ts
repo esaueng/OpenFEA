@@ -1,0 +1,79 @@
+import { describe, expect, test } from "vitest";
+import { createDocumentActions } from "./documentActions";
+import { activeStudyOf, logOf, runtimeFor, sampleWorkspace } from "./testSupport";
+import { patchSlice } from "./workspaceState";
+
+async function workspace(type?: Parameters<typeof sampleWorkspace>[0]) {
+  const runtime = runtimeFor(await sampleWorkspace(type));
+  const studies = () => runtime.store.getState().document.project!.studies;
+  return { ...runtime, documents: createDocumentActions(runtime), studies };
+}
+
+describe("analysis types are studies of their own", () => {
+  test("choosing another type adds a study and leaves the open one alone", async () => {
+    // Switching the type used to rewrite the study in place: supports, loads
+    // and results of the first analysis were gone.
+    const { documents, studies, ...runtime } = await workspace();
+    const original = activeStudyOf(runtime);
+    documents.openStudyOfType("steady_state_thermal");
+    expect(studies()[0]).toBe(original);
+    expect(activeStudyOf(runtime)).toMatchObject({ type: "steady_state_thermal", name: "Steady-State Thermal", constraints: [], loads: [] });
+    expect(logOf(runtime)[0]).toBe("Steady-State Thermal study added from Static Stress. Supports and loads were not copied because they do not apply to this analysis.");
+  });
+
+  test("choosing a type the project has opens that study instead of adding another", async () => {
+    const { documents, studies, ...runtime } = await workspace();
+    const first = activeStudyOf(runtime).id;
+    documents.openStudyOfType("modal_analysis");
+    documents.openStudyOfType("static_stress");
+    expect(activeStudyOf(runtime).id).toBe(first);
+    expect(studies()).toHaveLength(2);
+  });
+});
+
+describe("study actions", () => {
+  test("a duplicate opens with the same setup under its own id and name", async () => {
+    const { documents, studies, ...runtime } = await workspace();
+    const [source] = studies();
+    documents.duplicateStudy(source!.id);
+    const copy = activeStudyOf(runtime);
+    expect(copy).toMatchObject({ name: "Static Stress copy", constraints: source!.constraints, loads: source!.loads });
+    documents.removeLoad(copy.loads[0]!.id);
+    expect(studies()[0]).toBe(source);
+  });
+
+  test("an added study is empty and opens where its setup starts", async () => {
+    const { documents, store, ...rest } = await workspace();
+    documents.createStudy("static_stress");
+    expect(activeStudyOf({ store })).toMatchObject({ name: "Static Stress 2", constraints: [], loads: [], materialAssignments: [] });
+    expect(store.getState().navigation.activeStep).toBe("material");
+    expect(rest.studies()).toHaveLength(2);
+  });
+
+  test("a study with work running cannot be deleted", async () => {
+    const { documents, studies, store } = await workspace();
+    const [study] = studies();
+    store.update((state) => patchSlice(state, "run", { active: { studyId: study!.id, runId: "run-1" } }));
+    documents.deleteStudy(study!.id);
+    expect(studies()).toHaveLength(1);
+    expect(logOf({ store })[0]).toBe("Stop the running work on Static Stress before deleting it.");
+  });
+
+  test("undo brings a deleted study back and names what it undid", async () => {
+    const { documents, studies, store, select } = await workspace();
+    documents.deleteStudy(studies()[0]!.id);
+    expect(studies()).toHaveLength(0);
+    expect(store.getState().document.undo.at(-1)?.label).toBe("Delete study");
+    documents.undo();
+    expect(studies()).toHaveLength(1);
+    expect(logOf({ store })[0]).toBe("Undid: Delete study.");
+    expect(select.canUndo(store.getState())).toBe(false);
+  });
+
+  test("a refused name is returned, not applied", async () => {
+    const { documents, studies } = await workspace();
+    expect(documents.renameStudy(studies()[0]!.id, "")).toBe("Enter a study name.");
+    expect(documents.renameStudy(studies()[0]!.id, "Lift")).toBeNull();
+    expect(studies()[0]?.name).toBe("Lift");
+  });
+});

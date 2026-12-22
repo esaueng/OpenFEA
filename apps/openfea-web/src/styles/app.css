@@ -191,7 +191,8 @@ img {
   border-top: 1px solid rgba(139, 148, 158, 0.16);
 }
 
-.recent-projects li > span {
+.recent-projects li > span,
+.recent-project-delete > span {
   min-width: 0;
   flex: 1;
 }
@@ -230,6 +231,19 @@ img {
 .recent-projects button:focus-visible {
   color: var(--color-accent);
   border-color: var(--color-accent-border);
+}
+
+.recent-project-rename,
+.recent-project-delete {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+.recent-project-rename input {
+  min-width: 0;
+  flex: 1;
 }
 
 .start-inline-error {
@@ -1280,8 +1294,149 @@ img {
   box-shadow: 0 0 0 2px var(--color-accent-dim);
 }
 
-.breadcrumb-sep {
+.topbar-no-study {
   color: var(--color-text-subtle);
+  font-size: var(--fs-sm);
+  white-space: nowrap;
+}
+
+/* The open study and its menu. Beside .breadcrumb rather than in it, because the
+   breadcrumb clips what overflows and the menu hangs below the bar. */
+.study-switcher {
+  position: relative;
+  display: flex;
+  min-width: 0;
+}
+
+.study-switcher-button {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  gap: var(--sp-1);
+  max-width: 200px;
+  min-height: var(--control-h-sm);
+  padding: 1px 7px;
+  color: var(--color-text);
+  background: transparent;
+  border: var(--border-thin);
+  border-radius: var(--radius-sm);
+  font-size: var(--fs-xs);
+}
+
+.study-switcher-button > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.study-switcher-button svg {
+  flex: none;
+  color: var(--color-text-muted);
+}
+
+.study-switcher-button:hover,
+.study-switcher-button[aria-expanded="true"] {
+  border-color: var(--color-accent-border);
+  background: var(--color-accent-dim);
+}
+
+.study-menu {
+  position: absolute;
+  z-index: var(--z-popover);
+  top: calc(100% + 10px);
+  left: 0;
+  display: grid;
+  gap: var(--sp-3);
+  width: min(340px, calc(100vw - 24px));
+  padding: var(--sp-3);
+  color: var(--color-text-muted);
+  background: var(--color-surface);
+  border: var(--border-thin);
+  border-radius: var(--radius-overlay);
+  box-shadow: var(--shadow-panel);
+}
+
+.study-menu-list {
+  display: grid;
+  max-height: 40vh;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.study-menu-list button {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  width: 100%;
+  padding: var(--sp-15) var(--sp-2);
+  color: var(--color-text-muted);
+  border-radius: var(--radius-sm);
+  text-align: left;
+}
+
+.study-menu-list button:hover,
+.study-menu-list button.active {
+  color: var(--color-text);
+  background: var(--color-surface-hover);
+}
+
+.study-menu-mark {
+  display: inline-flex;
+  flex: 0 0 14px;
+  color: var(--color-accent);
+}
+
+.study-menu-name {
+  display: grid;
+  min-width: 0;
+}
+
+.study-menu-name strong {
+  overflow: hidden;
+  color: var(--color-text);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-medium);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.study-menu-name small {
+  color: var(--color-text-subtle);
+  font-size: var(--fs-mini);
+}
+
+.study-menu-actions,
+.study-menu-add > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-15);
+}
+
+.study-menu-actions button,
+.study-menu-add button {
+  min-height: var(--control-h-md);
+  padding: 0 var(--sp-2);
+  gap: var(--sp-1);
+  font-size: var(--fs-xs);
+}
+
+.study-menu-add {
+  display: grid;
+  gap: var(--sp-15);
+  padding-top: var(--sp-3);
+  border-top: var(--border-thin);
+}
+
+.study-menu-rename {
+  display: grid;
+  gap: var(--sp-2);
+}
+
+.study-menu-rename label {
+  display: grid;
+  gap: var(--sp-1);
 }
 
 .topbar-tools {
@@ -1406,14 +1561,12 @@ img {
   color: var(--color-error);
 }
 
-/* At laptop widths the study name gives way to the stepper; the step labels need
-   ~700px and the name sits in the Run panel and the page title anyway. */
+/* At laptop widths the study name shortens to make room for the stepper, whose labels
+   need ~700px. The full name stays in the button's tooltip and in the menu. */
 @media (max-width: 1520px) {
-  .topbar .breadcrumb-sep,
-  .topbar .breadcrumb > span:last-child {
-    display: none;
+  .study-switcher-button {
+    max-width: 110px;
   }
-
 }
 
 @media (max-width: 1280px) {
@@ -1562,6 +1715,47 @@ img {
 
 .project-menu-row .segmented {
   grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.project-menu-commands {
+  display: grid;
+  gap: 2px;
+}
+
+.project-menu-commands button {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-width: 0;
+  min-height: var(--control-h-md);
+  padding: 0 var(--sp-2);
+  color: var(--color-text);
+  border-radius: var(--radius-sm);
+  font-size: var(--fs-sm);
+  text-align: left;
+}
+
+.project-menu-commands button:hover {
+  background: var(--color-surface-hover);
+}
+
+.project-menu-commands button > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.project-menu-commands kbd {
+  margin-left: auto;
+}
+
+.project-menu-recent {
+  padding-top: var(--sp-2);
+  border-top: var(--border-thin);
+}
+
+.project-menu-recent > span {
+  padding: 0 var(--sp-2);
 }
 
 .project-menu-tools .secondary {
@@ -1933,6 +2127,8 @@ img {
   --run-progress: 0%;
   position: relative;
   isolation: isolate;
+  /* Long project and study names give way, not the run button. */
+  flex: none;
   min-height: var(--control-h-lg);
   overflow: hidden;
   white-space: nowrap;
@@ -5999,11 +6195,6 @@ input[aria-invalid="true"] {
 
   /* .topbar-tools (undo, redo, Keys) stays until 640px: hiding it here left undo
      with no pointer path at all while the bar had ~400px spare. */
-  .breadcrumb-sep,
-  .breadcrumb > span:last-child {
-    display: none;
-  }
-
   .bottom-content {
     right: 0;
     left: 0;
@@ -6121,7 +6312,8 @@ input[aria-invalid="true"] {
   }
 
   .topbar-tools > .shortcut-popover,
-  .project-menu-popover {
+  .project-menu-popover,
+  .study-menu {
     position: fixed;
     top: calc(var(--topbar-h) + var(--sp-2));
     right: var(--sp-3);

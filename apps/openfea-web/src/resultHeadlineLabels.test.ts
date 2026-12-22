@@ -39,11 +39,10 @@ describe("structural headline labels", () => {
     expect(dynamic.safetyFactor).toBe("Min safety factor over time (ultimate, von Mises)");
   });
 
-  test("the results headline and the legend peak both use these labels", () => {
+  // The legend's peak is pinned in state/derived.test.ts.
+  test("the results headline uses these labels", () => {
     const panel = readFileSync(resolve(__dirname, "components/panels/ResultsPanels.tsx"), "utf8");
     expect(panel).toContain("structuralHeadlineLabels(resultSummary, safetyFactorBasis.shortLabel)");
     expect(panel).not.toMatch(/label: "Max stress", value: formatResultMetric\(resultSummary\.maxStress/);
-    const workspace = readFileSync(resolve(__dirname, "WorkspaceApp.tsx"), "utf8");
-    expect(workspace).toContain("structuralHeadlineLabels(resultSummaryForUi)");
   });
 });

@@ -56,7 +56,7 @@ the page.
 | Code | Trigger in OpenFEA |
 | --- | --- |
 | `error_runtime` | Uncaught error or unhandled rejection on the page |
-| `error_import`, `error_export`, `error_mesh`, `error_solver`, `error_storage`, `error_cloud_save`, `error_cloud_load` | Explicit failure sites in `WorkspaceApp.tsx` and `cloudBackup.ts` |
+| `error_import`, `error_export`, `error_mesh`, `error_solver`, `error_storage`, `error_cloud_save`, `error_cloud_load` | Explicit failure sites (`trackDetail`) in `src/state/` and `cloudBackup.ts` |
 | `error_unresponsive` | Main thread blocked for 5 s or more: one count per Long Task entry of at least 5 s (`PerformanceObserver`, `analytics.ts`). The observer runs only while optional analytics is enabled. Browsers without the Long Tasks API (currently non-Chromium) are not observed, so these counts cover Chromium-based browsers only |
 | `error_gpu_lost` | The viewer's WebGL context is lost, excluding three.js `forceContextLoss()` teardown and detached canvases (`watchWebGlContextLoss`, `CadViewer.tsx`); or the WebGPU solver's `device.lost` resolves for a reason other than its own `destroy()` (`packages/solver-webgpu`, failure code `webgpu-device-lost`). The WebGPU route is not used automatically yet (`WEBGPU_TET4_AUTOMATIC_ENABLED`), so this source is dormant until it is |
 | `error_out_of_memory` | Allocation failure at the meshing/solver sites: the WebGPU solver's `out-of-memory` error scope around its buffer allocation (`webgpu-out-of-memory`), or a mesh or solve failure reply whose error class and message show a typed-array/ArrayBuffer, wasm-heap or `bad_alloc` failure. `isAllocationFailure` (`diagnosticSink.ts`) classifies on the main thread; the text is never sent |

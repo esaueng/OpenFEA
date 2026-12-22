@@ -2,10 +2,6 @@ import { finiteExtrema } from "@openfea/core";
 import { MAX_EMBEDDED_MODEL_BYTES, MAX_VISUAL_MESH_BYTES, isStructuralResultSummary } from "@openfea/schema";
 import type { AnalysisMesh, CustomMaterial, DisplayModel, DynamicSolverSettings, MeshConvergenceRecord, MeshQuality, Project, ResultField, ResultRenderBounds, ResultSummary, RunEvent, RunVariantRef, RunVariantResult, Study, StudyRun } from "@openfea/schema";
 import type { StepGeometryInspection, StepGeometryRepairReport } from "@openfea/mesh-intake";
-import { assertCompatibleManufacturingProcess, bodyIdFromElementBlockName, bodyLabelForId, resolveMaterial } from "@openfea/materials";
-import { unitsForLoadType, type LoadApplicationPoint, type LoadDirection, type LoadDirectionLabel, type LoadType, type PayloadLoadMetadata } from "../loadPreview";
-import { nextLoadLabel, nextSupportLabel } from "../supportLabels";
-import type { PayloadObjectSelection } from "../workspaceViewTypes";
 import { embedUploadedModelFile, type EmbeddedModelFile, type LocalResultBundle, type SolverSurfaceMesh, type StudyResultBundle } from "../projectFile";
 import { createLocalBlankProject, createLocalSampleProject, createLocalUploadResponse, openLocalProjectPayload } from "../localProjectFactory";
 import { peekStepSurfacePreview } from "../stepSurfacePreviewFallback";
@@ -438,19 +434,6 @@ async function stepDisplayFacesForUpload(filename: string, contentBase64: string
   return {};
 }
 
-export async function renameProject(projectId: string, name: string, currentProject?: Project): Promise<{ project: Project; message: string }> {
-  void projectId;
-  if (!currentProject) throw new Error("Could not rename project without an open project.");
-  return {
-    project: {
-      ...currentProject,
-      name,
-      updatedAt: new Date().toISOString()
-    },
-    message: "Project renamed locally."
-  };
-}
-
 export async function generateMesh(studyId: string, preset: MeshQuality, currentStudy: Study, displayModel?: DisplayModel, onProgress?: (message: string) => void, onPhaseProgress?: (progress: WasmMeshPhaseProgress) => void, options: GenerateMeshOptions = {}): Promise<{ study: Study; message: string }> {
   // Blocks use the Core solver's deterministic structured Tet10 grid, not
   // Gmsh. Generate it here as well so the mesh step reports real counts and
@@ -586,136 +569,6 @@ export async function runMeshConvergence(
       }
     }
   });
-}
-
-export async function assignMaterial(
-  studyId: string,
-  materialId: string,
-  parameters: Record<string, unknown> = {},
-  currentStudy: Study,
-  customMaterials: readonly CustomMaterial[] = [],
-  options: { bodyId?: string } = {}
-): Promise<{ study: Study; message: string }> {
-  resolveMaterial(materialId, customMaterials);
-  if (parameters.manufacturingProcessId !== undefined) {
-    assertCompatibleManufacturingProcess(materialId, parameters.manufacturingProcessId, customMaterials);
-  }
-  void studyId;
-  if (!currentStudy) throw new Error("Could not assign material without an open study.");
-  const bodySelection = currentStudy.namedSelections.find((selection) => selection.entityType === "body");
-  const selectionRef = bodySelection?.id ?? currentStudy.geometryScope[0]?.entityId ?? "selection-body-local";
-  if (options.bodyId) return assignBodyMaterial(currentStudy, options.bodyId, materialId, parameters, selectionRef);
-  return {
-    study: {
-      ...currentStudy,
-      materialAssignments: [{
-        id: "assign-material-current",
-        materialId,
-        selectionRef,
-        parameters,
-        status: "complete" as const
-      }]
-    },
-    message: `Material assigned to ${bodySelection?.name ?? "model"}.`
-  };
-}
-
-/**
- * Per-body materials (plan 036 R1.3): replace one body's assignment and keep
- * the rest, including a whole-model default that unassigned bodies inherit.
- * The first per-body assignment needs a mesh whose elements carry body
- * identity, so a mesh generated without it is discarded.
- */
-function assignBodyMaterial(
-  currentStudy: Study,
-  bodyId: string,
-  materialId: string,
-  parameters: Record<string, unknown>,
-  selectionRef: string
-): { study: Study; message: string } {
-  const label = bodyLabelForId(bodyId);
-  const materialAssignments = [
-    ...currentStudy.materialAssignments.filter((assignment) => assignment.bodyId !== bodyId),
-    { id: `assign-material-${bodyId}`, materialId, selectionRef, bodyId, parameters, status: "complete" as const }
-  ];
-  const remesh = currentStudy.meshSettings.status === "complete" && !meshCarriesBodyIdentity(currentStudy);
-  return {
-    study: {
-      ...currentStudy,
-      materialAssignments,
-      ...(remesh ? { meshSettings: { ...currentStudy.meshSettings, status: "not_started" as const, meshRef: undefined, summary: undefined } } : {})
-    },
-    message: remesh ? `Material assigned to ${label}. Regenerate the mesh so each body keeps its own material.` : `Material assigned to ${label}.`
-  };
-}
-
-function meshCarriesBodyIdentity(study: Study): boolean {
-  const artifacts = (study.meshSettings.summary as { artifacts?: { actualCoreModel?: { model?: { elementBlocks?: Array<{ name?: unknown }> } } } } | undefined)?.artifacts;
-  return artifacts?.actualCoreModel?.model?.elementBlocks?.some((block) => typeof block.name === "string" && bodyIdFromElementBlockName(block.name) !== undefined) ?? false;
-}
-
-export async function addSupport(studyId: string, selectionRef: string | undefined, currentStudy: Study): Promise<{ study: Study; message: string }> {
-  void studyId;
-  if (!currentStudy) throw new Error("Could not add support without an open study.");
-  return {
-    study: {
-      ...currentStudy,
-      constraints: [
-        ...currentStudy.constraints,
-        {
-          id: `constraint-${crypto.randomUUID()}`,
-          type: "fixed" as const,
-          selectionRef: selectionRef ?? currentStudy.namedSelections.find((selection) => selection.entityType === "face")?.id ?? "selection-fixed-face",
-          parameters: { label: nextSupportLabel(currentStudy.constraints, "fixed") },
-          status: "complete" as const
-        }
-      ]
-    },
-    message: "Fixed support added."
-  };
-}
-
-export async function updateStudy(studyId: string, patch: Partial<Study>, message = "Study updated.", currentStudy: Study): Promise<{ study: Study; message: string }> {
-  void studyId;
-  if (!currentStudy) throw new Error("Could not update study without an open study.");
-  return { study: { ...currentStudy, ...patch } as Study, message };
-}
-
-export async function addLoad(studyId: string, type: LoadType, value: number, selectionRef: string, direction: LoadDirection, applicationPoint: LoadApplicationPoint | null | undefined, payloadObject: PayloadObjectSelection | null | undefined, currentStudy: Study, payloadMetadata: PayloadLoadMetadata = {}, directionMode?: LoadDirectionLabel, extras?: { selectionRefs?: string[] }): Promise<{ study: Study; message: string }> {
-  void studyId;
-  if (!currentStudy) throw new Error("Could not add load without an open study.");
-  const loadId = `load-${crypto.randomUUID()}`;
-  const structuralStudy = currentStudy.type === "static_stress" || currentStudy.type === "dynamic_structural" ? currentStudy : null;
-  const loadCases = structuralStudy ? loadCasesWithAddedLoad(structuralStudy, loadId) : undefined;
-  // Multi-face loads (Decision 2): extras land on selectionRefs; the metadata
-  // copy is stripped so parameters stay parseable scalars.
-  const { selectionRefs: metadataRefs, ...cleanMetadata } = payloadMetadata;
-  const extraRefs = [...new Set([...(extras?.selectionRefs ?? []), ...(metadataRefs ?? [])].filter((ref) => ref && ref !== selectionRef))];
-  return {
-    study: {
-      ...currentStudy,
-      loads: [
-        ...currentStudy.loads,
-        {
-          id: loadId,
-          type,
-          selectionRef,
-          ...(extraRefs.length ? { selectionRefs: extraRefs } : {}),
-          parameters: { label: nextLoadLabel(currentStudy.loads), value, units: unitsForLoadType(type), direction, ...(directionMode ? { directionMode } : {}), ...(applicationPoint ? { applicationPoint } : {}), ...(payloadObject ? { payloadObject } : {}), ...(type === "gravity" || type === "remote_force" || type === "bolt_preload" ? cleanMetadata : {}) },
-          status: "complete" as const
-        }
-      ],
-      ...(loadCases ? { loadCases } : {})
-    },
-    message: extraRefs.length ? `Load added on ${extraRefs.length + 1} faces.` : "Load added."
-  };
-}
-
-function loadCasesWithAddedLoad(study: Extract<Study, { type: "static_stress" | "dynamic_structural" }>, loadId: string) {
-  const cases = study.loadCases?.length
-    ? study.loadCases
-    : [{ id: "case-default", name: "Default", enabled: true, loadIds: study.loads.map((load) => load.id) }];
-  return cases.map((loadCase, index) => index === 0 ? { ...loadCase, loadIds: [...loadCase.loadIds, loadId] } : loadCase);
 }
 
 export async function runSimulation(studyId: string, currentStudy: Study, displayModel?: DisplayModel, options: RunSimulationOptions = {}): Promise<{ run: { id: string }; message: string }> {

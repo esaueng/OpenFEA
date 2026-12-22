@@ -1,0 +1,45 @@
+import type { Project, Study } from "@openfea/schema";
+import { describe, expect, test } from "vitest";
+import { runInputsSignature } from "./runInputs";
+import { sampleProject } from "./testSupport";
+
+const { project, displayModel, study } = await sampleProject();
+const base = runInputsSignature(project, study, displayModel);
+const signature = (nextStudy: Study, nextProject: Project = project) => runInputsSignature(nextProject, nextStudy, displayModel);
+const patched = (patch: Partial<Study>) => ({ ...study, ...patch }) as Study;
+
+describe("runInputsSignature", () => {
+  test.each<[string, Partial<Study>]>([
+    ["a load", { loads: [{ ...study.loads[0]!, parameters: { ...study.loads[0]!.parameters, value: 250 } }] }],
+    ["a support", { constraints: [] }],
+    ["the material", { materialAssignments: [{ ...study.materialAssignments[0]!, materialId: "mat-steel" }] }],
+    ["the solver settings", { solverSettings: { ...study.solverSettings, smallDisplacement: false } } as Partial<Study>],
+    ["the mesh", { meshSettings: { ...study.meshSettings, preset: "fine" } }],
+    ["a face of a selection that carries a load", {
+      namedSelections: study.namedSelections.map((selection) => (selection.id === study.loads[0]!.selectionRef
+        ? { ...selection, geometryRefs: [{ ...selection.geometryRefs[0]!, entityId: "face-base-end" }] }
+        : selection))
+    }]
+  ])("changes with %s", (_name, patch) => {
+    expect(signature(patched(patch))).not.toBe(base);
+  });
+
+  test.each<[string, Partial<Study>]>([
+    ["the study's name", { name: "Renamed" }],
+    ["an entry's label", { loads: [{ ...study.loads[0]!, parameters: { ...study.loads[0]!.parameters, label: "L9" } }] }],
+    ["the safety factor basis", { safetyFactorBasis: { strength: "ultimate" } } as Partial<Study>],
+    ["a selection nothing uses", { namedSelections: study.namedSelections.filter((selection) => selection.id !== "selection-face-rib-side") }],
+    ["the key order of an entry", { loads: [JSON.parse(JSON.stringify(study.loads[0], Object.keys(study.loads[0]!).reverse().concat("value", "units", "direction")))] }]
+  ])("does not change with %s, which never reaches the solver", (_name, patch) => {
+    expect(signature(patched(patch))).toBe(base);
+  });
+
+  test("changes with an assigned custom material's properties, not with another one's", () => {
+    const material = (id: string, youngsModulus: number) => ({ id, name: id, youngsModulus }) as unknown as NonNullable<Project["customMaterials"]>[number];
+    const assigned = patched({ materialAssignments: [{ ...study.materialAssignments[0]!, materialId: "custom-1" }] });
+    const withMaterials = (...customMaterials: NonNullable<Project["customMaterials"]>) => signature({ ...assigned }, { ...project, customMaterials });
+    const solved = withMaterials(material("custom-1", 70e9), material("custom-2", 1));
+    expect(withMaterials(material("custom-1", 71e9), material("custom-2", 1))).not.toBe(solved);
+    expect(withMaterials(material("custom-1", 70e9), material("custom-2", 2))).toBe(solved);
+  });
+});

@@ -7,31 +7,25 @@ export const STUDY_TYPE_LABELS: Record<Study["type"], string> = {
   steady_state_thermal: "Thermal"
 };
 
-export interface StudyTypeSwitchConsequence {
-  supports: number;
-  loads: number;
-  message: string;
+/**
+ * What choosing another analysis type does. Each type is a study of its own,
+ * so the open study is never changed: the project's study of that type opens,
+ * or a new one is added from the open study.
+ */
+export function studyTypeSwitchHint(study: Study, target: Study["type"], studies: readonly Study[]): string | null {
+  if (study.type === target) return null;
+  const existing = studies.find((item) => item.type === target);
+  if (existing) return `Opens the ${existing.name} study.`;
+  const crossesPhysics = (study.type === "steady_state_thermal") !== (target === "steady_state_thermal");
+  const dropped = crossesPhysics ? droppedSetup(study) : null;
+  return `Adds a ${STUDY_TYPE_LABELS[target]} study that starts from this one.${dropped ? ` The ${dropped} here do not apply to it and are not copied.` : ""}`;
 }
 
-/**
- * What handleChangeStudyType (WorkspaceApp) will discard if the study switches
- * to `target`. Structural ↔ thermal clears every support/boundary and load in
- * either direction; switches among the structural types keep them (modal
- * merely ignores loads). Returns null when nothing is lost, so callers can
- * switch without ceremony.
- */
-export function studyTypeSwitchConsequence(
-  study: Pick<Study, "type" | "constraints" | "loads">,
-  target: Study["type"]
-): StudyTypeSwitchConsequence | null {
-  if (study.type === target) return null;
-  const leavingThermal = study.type === "steady_state_thermal";
-  if (leavingThermal === (target === "steady_state_thermal")) return null;
-  const supports = study.constraints.length;
-  const loads = study.loads.length;
-  if (supports + loads === 0) return null;
-  const parts: string[] = [];
-  if (supports) parts.push(`${supports} ${leavingThermal ? (supports === 1 ? "thermal boundary" : "thermal boundaries") : (supports === 1 ? "support" : "supports")}`);
-  if (loads) parts.push(`${loads} ${loads === 1 ? "load" : "loads"}`);
-  return { supports, loads, message: `Switching to ${STUDY_TYPE_LABELS[target]} clears ${parts.join(" and ")}.` };
+function droppedSetup(study: Study): string | null {
+  const thermal = study.type === "steady_state_thermal";
+  const parts = [
+    study.constraints.length ? (thermal ? "temperatures" : "supports") : null,
+    study.loads.length ? (thermal ? "heat loads" : "loads") : null
+  ].filter((part) => part !== null);
+  return parts.length ? parts.join(" and ") : null;
 }

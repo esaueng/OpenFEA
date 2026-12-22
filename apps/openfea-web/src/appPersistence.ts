@@ -87,11 +87,6 @@ export interface AutosavedWorkspaceUiSnapshot {
   ui: WorkspaceUiSnapshot;
 }
 
-interface IdleCallbackHandle {
-  requestIdleCallback?: (callback: () => void, options?: { timeout: number }) => number;
-  cancelIdleCallback?: (handle: number) => void;
-}
-
 const STEPS: StepId[] = ["model", "material", "supports", "loads", "mesh", "run", "results"];
 const VIEW_MODES: ViewMode[] = ["model", "mesh", "results"];
 const RESULT_MODES: ResultMode[] = ["stress", "displacement", "safety_factor", "velocity", "acceleration", "temperature", "heat_flux", "mode_shape"];
@@ -125,14 +120,6 @@ export function buildAutosavedWorkspace({
     version: 1,
     savedAt,
     projectFile: buildLocalProjectFile(project, displayModel, savedAt, results?.fields.length ? results : undefined, { activeStudyId, studyResults }),
-    ui: stripEmbeddedModelsFromUiSnapshot(normalizeUiRunState(ui))
-  };
-}
-
-export function buildAutosavedWorkspaceUiSnapshot(ui: WorkspaceUiSnapshot, savedAt = new Date().toISOString()): AutosavedWorkspaceUiSnapshot {
-  return {
-    version: 1,
-    savedAt,
     ui: stripEmbeddedModelsFromUiSnapshot(normalizeUiRunState(ui))
   };
 }
@@ -177,84 +164,6 @@ export function readAutosavedWorkspace(storage = getBrowserStorage()): Autosaved
       logs: [{ message: BRACKET_GEOMETRY_MIGRATION_NOTE, at: Date.now() }, ...ui.logs].slice(0, WORKSPACE_LOG_LIMIT)
     }
   };
-}
-
-export function localRunIdForResultsRestore(workspace: AutosavedWorkspace | null): string | null {
-  if (!workspace || workspace.projectFile.results?.fields.length) return null;
-  const runId = workspace.ui.completedRunId || workspace.ui.activeRunId;
-  return runId.startsWith("run-local-") ? runId : null;
-}
-
-export type AutosaveWriteOutcome = "full" | "slim" | "failed";
-
-/**
- * Persist the workspace autosave. A real project (embedded CAD + stored Core
- * mesh artifact + dynamic result frames) can exceed the ~5 MB localStorage
- * quota, so a failed full write retries with a slim snapshot that keeps the
- * whole project SETUP but drops the regenerable heavyweights: the results
- * bundle (re-runnable; also persisted per run in IndexedDB) and the studies'
- * stored mesh artifacts (the run flow re-meshes when absent).
- */
-export function writeAutosavedWorkspace(snapshot: AutosavedWorkspace, storage = getBrowserStorage()): AutosaveWriteOutcome {
-  if (writeJsonStorageItem(AUTOSAVE_STORAGE_KEY, snapshot, storage)) return "full";
-  const slim = slimAutosavedWorkspaceForQuota(snapshot);
-  if (slim && writeJsonStorageItem(AUTOSAVE_STORAGE_KEY, slim, storage)) return "slim";
-  return "failed";
-}
-
-function slimAutosavedWorkspaceForQuota(snapshot: AutosavedWorkspace): AutosavedWorkspace | null {
-  const projectFile = snapshot.projectFile;
-  const slimProject = stripHeavyMeshArtifactsFromProject(projectFile.project);
-  const hasResults = Boolean(projectFile.results);
-  if (!hasResults && slimProject === projectFile.project) return null; // Nothing to shed; retry would fail identically.
-  const { results: _results, ...projectFileWithoutResults } = projectFile;
-  return {
-    ...snapshot,
-    projectFile: { ...projectFileWithoutResults, project: slimProject }
-  };
-}
-
-export function writeAutosavedUiSnapshot(snapshot: AutosavedWorkspaceUiSnapshot, storage = getBrowserStorage()): boolean {
-  return writeJsonStorageItem(AUTOSAVE_UI_STORAGE_KEY, snapshot, storage);
-}
-
-export function flushAutosavedWorkspace(
-  workspace: AutosavedWorkspace,
-  uiSnapshot: AutosavedWorkspaceUiSnapshot,
-  storage = getBrowserStorage()
-): { workspace: AutosaveWriteOutcome; ui: boolean } {
-  return {
-    ui: writeAutosavedUiSnapshot(uiSnapshot, storage),
-    workspace: writeAutosavedWorkspace(workspace, storage)
-  };
-}
-
-export function scheduleAutosavedWorkspaceWrite(
-  snapshot: AutosavedWorkspace | (() => AutosavedWorkspace),
-  storage = getBrowserStorage(),
-  delayMs = 5000,
-  onWriteFailed?: () => void,
-  onWriteDegraded?: () => void
-): () => void {
-  return scheduleStorageWrite(
-    () => {
-      const outcome = writeAutosavedWorkspace(readSnapshot(snapshot), storage);
-      if (outcome === "slim") onWriteDegraded?.();
-      return outcome !== "failed";
-    },
-    storage,
-    delayMs,
-    onWriteFailed
-  );
-}
-
-export function scheduleAutosavedUiSnapshotWrite(
-  snapshot: AutosavedWorkspaceUiSnapshot | (() => AutosavedWorkspaceUiSnapshot),
-  storage = getBrowserStorage(),
-  delayMs = 650,
-  onWriteFailed?: () => void
-): () => void {
-  return scheduleStorageWrite(() => writeAutosavedUiSnapshot(readSnapshot(snapshot), storage), storage, delayMs, onWriteFailed);
 }
 
 function stripEmbeddedModelsFromUiSnapshot(ui: WorkspaceUiSnapshot): WorkspaceUiSnapshot {
@@ -753,51 +662,6 @@ function parsePayloadObject(value: unknown): PayloadObjectSelection | null {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object";
-}
-
-function scheduleStorageWrite(write: () => boolean, storage: StorageLike | null, delayMs: number, onWriteFailed?: () => void): () => void {
-  if (!storage) return () => undefined;
-  const idleCallbacks = globalThis as typeof globalThis & IdleCallbackHandle;
-  let idleHandle: number | null = null;
-  const timeoutHandle = globalThis.setTimeout(() => {
-    const runWrite = () => {
-      idleHandle = null;
-      if (!write()) onWriteFailed?.();
-    };
-    if (idleCallbacks.requestIdleCallback) {
-      idleHandle = idleCallbacks.requestIdleCallback(runWrite, { timeout: 1500 });
-    } else {
-      runWrite();
-    }
-  }, delayMs);
-
-  return () => {
-    globalThis.clearTimeout(timeoutHandle);
-    if (idleHandle !== null) idleCallbacks.cancelIdleCallback?.(idleHandle);
-  };
-}
-
-export function installAutosavePageHideFlush(
-  flush: () => void,
-  target: Pick<EventTarget, "addEventListener" | "removeEventListener"> | null = typeof window === "undefined" ? null : window
-): () => void {
-  if (!target) return () => undefined;
-  target.addEventListener("pagehide", flush);
-  return () => target.removeEventListener("pagehide", flush);
-}
-
-function writeJsonStorageItem(key: string, snapshot: unknown, storage: StorageLike | null): boolean {
-  if (!storage) return false;
-  try {
-    storage.setItem(key, JSON.stringify(snapshot));
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-function readSnapshot<T>(snapshot: T | (() => T)): T {
-  return typeof snapshot === "function" ? (snapshot as () => T)() : snapshot;
 }
 
 function isNewerOrSameTimestamp(candidate: string, baseline: string): boolean {

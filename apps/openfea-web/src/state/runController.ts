@@ -1,0 +1,332 @@
+import { isModalResultSummary, isStructuralResultSummary, isThermalResultSummary } from "@openfea/schema";
+import type { DisplayModel, Project, RunEvent, RunTimingEstimate, Study } from "@openfea/schema";
+import { durationBucket, isAnalyticsEnabled, trackDetail, trackUsage } from "../analytics";
+import type { RunSubscription } from "../lib/api";
+import type { LocalResultBundle } from "../projectFile";
+import { hasDynamicPlaybackFrames } from "../resultFields";
+import { resolveSolverBackend } from "../workers/openfeaCoreSolve";
+import { openStep } from "./navigation";
+import { amendProject, replaceStudy, studyById } from "./projectDocument";
+import { firstModeIndex, resultSessionReducer, type ResultData } from "./resultSession";
+import { runInputsSignature } from "./runInputs";
+import { errorMessage, say, type WorkspaceRuntime } from "./runtime";
+import type { WorkspaceServices } from "./services";
+import { IDLE_RUN, patchSlice, sessionOf, studyOf, withMessage, type WorkspaceState } from "./workspaceState";
+
+export type RunController = ReturnType<typeof createRunController>;
+
+type RunServices = Pick<WorkspaceServices, "runSimulation" | "subscribeToRun" | "getResults" | "getRunVariant" | "cancelRun">;
+
+/** What one run solves, fixed when it starts so edits made meanwhile are noticed. */
+interface RunInputs {
+  project: Project;
+  study: Study;
+  displayModel: DisplayModel;
+}
+
+export function createRunController(runtime: WorkspaceRuntime, services: RunServices, hooks: { onResultsNotStored?: () => void } = {}) {
+  const { store, select } = runtime;
+  let subscription: RunSubscription | null = null;
+  // Each start, stop or project change takes a new number; work holding an old one is ignored.
+  let generation = 0;
+  let variantGeneration = 0;
+
+  function detach(): void {
+    generation += 1;
+    subscription?.close();
+    subscription = null;
+  }
+
+  function fail(studyId: string, message: string): void {
+    trackUsage("solver_failed");
+    trackDetail("error_solver");
+    store.update((state) => withMessage({ ...state, run: { ...IDLE_RUN, failure: { studyId, message } } }, message));
+  }
+
+  async function start(): Promise<void> {
+    const state = store.getState();
+    const { project, displayModel } = state.document;
+    const study = studyOf(state);
+    if (!project || !displayModel || !study) return;
+    if (!select.canRun(state)) {
+      const missing = select.missingRunItems(state);
+      say(runtime, missing.length ? `Complete before running: ${missing.join(", ")}.` : "Simulation is already running.");
+      return;
+    }
+    // Solver eligibility reads the display dimensions, which the viewer
+    // measures after its first frame.
+    if (!displayModel.dimensions) {
+      const message = "The 3D view has not finished measuring the model yet. Wait for the model to appear in the viewer, then run again.";
+      store.update((current) => withMessage(patchSlice(current, "run", { failure: { studyId: study.id, message } }), message));
+      return;
+    }
+    detach();
+    const run = generation;
+    const inputs: RunInputs = { project, study, displayModel };
+    const startedAt = isAnalyticsEnabled() ? performance.now() : null;
+    trackDetail("feature_category", "solve");
+    store.update((current) => withMessage(withMessage({
+      ...current,
+      playback: { ...current.playback, playing: false },
+      run: { ...IDLE_RUN, active: { studyId: study.id, runId: null }, phase: "Starting simulation run." }
+    }, "Starting simulation run."), runDiagnosticsMessage(study, displayModel)));
+
+    let runId: string;
+    try {
+      const response = await services.runSimulation(study.id, study, displayModel, {
+        onRunStatus: (message) => say(runtime, message),
+        resultRenderBounds: state.viewer.renderBounds,
+        customMaterials: project.customMaterials,
+        onStudyMeshed: (meshed) => keepRunMesh(inputs, meshed)
+      });
+      runId = response.run.id;
+      if (run !== generation) {
+        // Stopped before the solver had answered.
+        await services.cancelRun(runId).catch(() => undefined);
+        return;
+      }
+      store.update((current) => withMessage(patchSlice(current, "run", { active: { studyId: study.id, runId } }), response.message));
+    } catch (error) {
+      if (run === generation) fail(study.id, errorMessage(error, "Could not start simulation."));
+      return;
+    }
+
+    subscription = services.subscribeToRun(runId, (event) => {
+      if (run !== generation) return;
+      void handleEvent(run, runId, inputs, event, startedAt);
+    });
+  }
+
+  /**
+   * The mesh a run built for itself is worth keeping, unless the study's mesh
+   * inputs changed meanwhile. Only the mesh is taken: the run's study copy
+   * also carries solver routing, and lacks edits made since it started.
+   */
+  function keepRunMesh(inputs: RunInputs, meshed: Study): void {
+    const before = inputs.study;
+    inputs.study = { ...before, meshSettings: meshed.meshSettings };
+    store.update((state) => ({
+      ...state,
+      document: amendProject(state.document, "Mesh generated for the run.", (project) => {
+        const current = studyById(project, before.id);
+        return current && current.meshSettings === before.meshSettings && current.contacts === before.contacts
+          ? replaceStudy(project, { ...current, meshSettings: meshed.meshSettings })
+          : project;
+      })
+    }));
+  }
+
+  async function handleEvent(run: number, runId: string, inputs: RunInputs, event: RunEvent, startedAt: number | null): Promise<void> {
+    const studyId = inputs.study.id;
+    const timing = timingFromRunEvent(event);
+    store.update((state) => withMessage(patchSlice(state, "run", {
+      timing,
+      ...(typeof event.progress === "number" ? { progress: event.progress } : {}),
+      ...(event.message ? { phase: event.message } : {})
+    }), messageWithEta(event)));
+    if (event.type === "cancelled" || event.type === "error") {
+      detach();
+      if (event.type === "error") fail(studyId, event.message || "Simulation run failed.");
+      else store.update((state) => ({ ...state, run: IDLE_RUN }));
+      return;
+    }
+    if (event.type !== "complete") return;
+    trackUsage("solver_completed");
+    if (startedAt !== null) {
+      trackUsage("operation_latency", performance.now() - startedAt);
+      const bucket = durationBucket(performance.now() - startedAt);
+      if (bucket) trackDetail("solver_latency", bucket);
+    }
+    subscription?.close();
+    subscription = null;
+    let bundle: LocalResultBundle;
+    try {
+      bundle = await services.getResults(runId, { projectId: inputs.study.projectId, studyId });
+    } catch (error) {
+      if (run === generation) fail(studyId, errorMessage(error, "Could not load simulation results."));
+      return;
+    }
+    if (run !== generation) return;
+    generation += 1;
+    if (inputs.study.type === "dynamic_structural" && (!isStructuralResultSummary(bundle.summary) || !hasDynamicPlaybackFrames(bundle.summary, bundle.fields))) {
+      fail(studyId, "Dynamic results did not include animation frames.");
+      return;
+    }
+    store.update((state) => completeRun(state, { runId, inputs, bundle, elapsedMs: timing?.elapsedMs ?? null }));
+    if (diagnosticIds(bundle).includes("local-results-persistence")) {
+      trackDetail("error_storage");
+      say(runtime, "These results are too large for this browser's storage and will be lost when the page closes. Save the project to a file to keep them.");
+      hooks.onResultsNotStored?.();
+    }
+    const truncation = truncationMessageForDiagnostics(bundle.summary.diagnostics);
+    if (truncation) say(runtime, truncation);
+  }
+
+  return {
+    start,
+
+    /** Stops the active run. The study keeps the results it had before. */
+    async stop(): Promise<void> {
+      const { active } = store.getState().run;
+      if (!active) return;
+      detach();
+      store.update((state) => ({ ...state, run: IDLE_RUN, playback: { ...state.playback, playing: false } }));
+      if (!active.runId) {
+        say(runtime, "Simulation stopped.");
+        return;
+      }
+      try {
+        const response = await services.cancelRun(active.runId);
+        say(runtime, response.message);
+      } catch (error) {
+        say(runtime, errorMessage(error, "Simulation stopped."));
+      }
+    },
+
+    /** Forgets the active run because its project was closed. The solver is told to stop. */
+    abandon(): void {
+      const { active } = store.getState().run;
+      detach();
+      variantGeneration += 1;
+      if (active?.runId) void services.cancelRun(active.runId).catch(() => undefined);
+      store.update((state) => (state.run === IDLE_RUN ? state : { ...state, run: IDLE_RUN }));
+    },
+
+    /** Shows another load case, combination or envelope of the active study's run. */
+    async showVariant(variantId: string): Promise<void> {
+      const state = store.getState();
+      const session = sessionOf(state);
+      const studyId = state.document.activeStudyId;
+      if (!session?.data || !studyId || variantId === session.data.activeVariantId) return;
+      const { runId } = session;
+      const request = ++variantGeneration;
+      try {
+        const variant = session.data.variants.find((candidate) => candidate.id === variantId) ?? await services.getRunVariant(runId, variantId);
+        if (request !== variantGeneration) return;
+        store.update((current) => {
+          const next = {
+            ...current,
+            results: resultSessionReducer(current.results, { type: "variantShown", studyId, runId, variant }),
+            run: { ...current.run, failure: null },
+            playback: { ...current.playback, frameIndex: 0, framePosition: 0, ordinalPosition: 0, playing: false }
+          };
+          return withMessage(next, `Showing ${variant.name}.`);
+        });
+      } catch (error) {
+        if (request !== variantGeneration) return;
+        const message = errorMessage(error, "Could not load the selected result variant.");
+        store.update((current) => withMessage(patchSlice(current, "run", { failure: { studyId, message } }), message));
+      }
+    }
+  };
+}
+
+function completeRun(state: WorkspaceState, { runId, inputs, bundle, elapsedMs }: { runId: string; inputs: RunInputs; bundle: LocalResultBundle; elapsedMs: number | null }): WorkspaceState {
+  const { project, displayModel, activeStudyId } = state.document;
+  const study = studyById(project, inputs.study.id);
+  if (!project || !study || study.type !== inputs.study.type) {
+    return withMessage({ ...state, run: IDLE_RUN }, "Completed results were ignored because the study was deleted during the run.");
+  }
+  const results = resultSessionReducer(state.results, {
+    type: "completed",
+    studyId: study.id,
+    runId,
+    bundle,
+    inputsSignature: runInputsSignature(inputs.project, inputs.study, inputs.displayModel),
+    currentSignature: runInputsSignature(project, study, displayModel),
+    elapsedMs
+  });
+  const finished: WorkspaceState = { ...state, results, run: IDLE_RUN };
+  if (study.id !== activeStudyId) return withMessage(finished, `Results for ${study.name} are ready.`);
+  const data = results[study.id]?.data ?? null;
+  const frameIndex = peakFrameIndex(data);
+  return openStep({
+    ...finished,
+    viewer: { ...finished.viewer, ...resultViewAfterRun(data) },
+    playback: { ...finished.playback, frameIndex, framePosition: frameIndex, playing: false }
+  }, "results");
+}
+
+function resultViewAfterRun(data: ResultData | null): Partial<WorkspaceState["viewer"]> {
+  if (!data) return {};
+  if (isThermalResultSummary(data.summary)) return { resultMode: "temperature" };
+  if (isModalResultSummary(data.summary)) return { resultMode: "mode_shape", modeIndex: firstModeIndex(data), showDeformed: true };
+  return data.summary.transient ? { resultMode: "stress" } : {};
+}
+
+/** The output frame with the highest stress. A transient starts at rest, so its first frame shows nothing. */
+export function peakFrameIndex(data: ResultData | null): number {
+  if (!data || !isStructuralResultSummary(data.summary) || !data.summary.transient) return 0;
+  let peak = { frameIndex: 0, max: Number.NEGATIVE_INFINITY };
+  for (const field of data.fields) {
+    if (field.type !== "stress" || field.frameIndex === undefined || field.max <= peak.max) continue;
+    peak = { frameIndex: field.frameIndex, max: field.max };
+  }
+  return peak.frameIndex;
+}
+
+function runDiagnosticsMessage(study: Study, displayModel: DisplayModel): string {
+  const resolvedBackend = resolveSolverBackend(study, displayModel);
+  return [
+    `Run diagnostics: backend=${resolvedBackend.backend}${resolvedBackend.source === "auto" ? " (auto)" : ""}`,
+    `analysis=${study.type}`,
+    `materials=${study.materialAssignments.length}`,
+    `supports=${study.constraints.length}`,
+    `loads=${study.loads.length}`,
+    `mesh=${study.meshSettings.status}`
+  ].join("; ") + ".";
+}
+
+function diagnosticIds(bundle: LocalResultBundle): string[] {
+  return bundle.summary.diagnostics?.map((diagnostic) => diagnostic.id) ?? [];
+}
+
+/**
+ * What the solver reduced to fit browser memory, or null when it ran as asked.
+ * The pipeline records `{ requested, applied }` for each reduced setting.
+ */
+export function truncationMessageForDiagnostics(diagnostics: unknown): string | null {
+  if (!Array.isArray(diagnostics)) return null;
+  for (const diagnostic of diagnostics) {
+    if (!diagnostic || typeof diagnostic !== "object") continue;
+    const record = diagnostic as { id?: unknown; truncation?: unknown };
+    if (record.id !== "core-local-resource-limits" && record.id !== "core-cloud-resource-limits") continue;
+    const truncation = record.truncation as Record<string, { requested?: unknown; applied?: unknown }> | undefined;
+    if (!truncation || typeof truncation !== "object") continue;
+    const parts: string[] = [];
+    const describe = (label: string, key: string, format: (value: number) => string) => {
+      const entry = truncation[key];
+      if (typeof entry?.requested !== "number" || typeof entry.applied !== "number") return;
+      parts.push(`${label} ${format(entry.requested)} reduced to ${format(entry.applied)} to fit browser memory`);
+    };
+    describe("frames", "maxFrames", (value) => `${Math.round(value)}`);
+    describe("end time", "endTime", (value) => `${value}s`);
+    describe("time step", "timeStep", (value) => `${value}s`);
+    describe("output interval", "outputInterval", (value) => `${value}s`);
+    describe("tolerance", "tolerance", (value) => `${value}`);
+    if (parts.length) return `Resource limits applied: ${parts.join("; ")}.`;
+  }
+  return null;
+}
+
+export function timingFromRunEvent(event: RunEvent): RunTimingEstimate | null {
+  const timing: RunTimingEstimate = {};
+  if (Number.isFinite(event.elapsedMs)) timing.elapsedMs = event.elapsedMs;
+  if (Number.isFinite(event.estimatedDurationMs)) timing.estimatedDurationMs = event.estimatedDurationMs;
+  if (Number.isFinite(event.estimatedRemainingMs)) timing.estimatedRemainingMs = event.estimatedRemainingMs;
+  return Object.keys(timing).length ? timing : null;
+}
+
+export function messageWithEta(event: RunEvent): string {
+  if (event.type === "complete" || event.type === "cancelled" || event.type === "error") return event.message;
+  const remainingMs = event.estimatedRemainingMs;
+  if (typeof remainingMs !== "number" || !Number.isFinite(remainingMs)) return event.message;
+  return remainingMs <= 1500 ? `${event.message} Almost done.` : `${event.message} About ${formatLogDuration(remainingMs)} remaining.`;
+}
+
+function formatLogDuration(milliseconds: number): string {
+  const seconds = Math.max(1, Math.round(milliseconds / 1000));
+  if (seconds < 60) return `${seconds}s`;
+  const remainder = seconds % 60;
+  return remainder ? `${Math.floor(seconds / 60)}m ${remainder}s` : `${Math.floor(seconds / 60)}m`;
+}

@@ -5,15 +5,9 @@ import {
   AUTOSAVE_STORAGE_KEY,
   AUTOSAVE_UI_STORAGE_KEY,
   buildAutosavedWorkspace,
-  buildAutosavedWorkspaceUiSnapshot,
-  installAutosavePageHideFlush,
-  localRunIdForResultsRestore,
   parseAutosavedWorkspacePayload,
   readAutosavedWorkspace,
-  scheduleAutosavedUiSnapshotWrite,
-  scheduleAutosavedWorkspaceWrite,
-  WORKSPACE_LOG_LIMIT,
-  writeAutosavedWorkspace
+  WORKSPACE_LOG_LIMIT
 } from "./appPersistence";
 import type { AutosavedWorkspace, WorkspaceUiSnapshot } from "./appPersistence";
 import { BRACKET_CORE_CLOUD_GEOMETRY, BRACKET_GEOMETRY_MIGRATION_NOTE } from "./bracketGeometryMigration";
@@ -746,145 +740,6 @@ describe("app persistence", () => {
     expect(restored?.projectFile.project.geometryFiles[0]?.metadata.embeddedModel).toEqual(embeddedModel);
   });
 
-  test("reports autosave write failures through the onWriteFailed callback", () => {
-    vi.useFakeTimers();
-    const storage = {
-      getItem: vi.fn(),
-      setItem: vi.fn(() => {
-        throw new DOMException("Quota exceeded", "QuotaExceededError");
-      })
-    };
-    const onWriteFailed = vi.fn();
-    const snapshot = buildAutosavedWorkspace({
-      project,
-      displayModel,
-      savedAt: "2026-04-24T13:00:00.000Z",
-      ui: baseUi
-    });
-
-    const cancel = scheduleAutosavedWorkspaceWrite(snapshot, storage, 100, onWriteFailed);
-    vi.advanceTimersByTime(100);
-
-    expect(storage.setItem).toHaveBeenCalledTimes(1);
-    expect(onWriteFailed).toHaveBeenCalledTimes(1);
-    cancel();
-  });
-
-  test("debounces autosave localStorage writes until idle work is scheduled", () => {
-    vi.useFakeTimers();
-    const storage = {
-      getItem: vi.fn(),
-      setItem: vi.fn()
-    };
-    const snapshot = buildAutosavedWorkspace({
-      project,
-      displayModel,
-      savedAt: "2026-04-24T13:00:00.000Z",
-      ui: {
-        activeStep: "model",
-        homeRequested: false,
-        selectedFaceId: null,
-        selectedLoadPoint: null,
-        selectedPayloadObject: null,
-        viewMode: "model",
-        themeMode: "dark",
-        resultMode: "stress",
-        showDeformed: false,
-        showDimensions: false,
-        stressExaggeration: 1,
-        draftLoadType: "force",
-        draftLoadValue: 500,
-        draftLoadDirection: "-Z",
-        sampleModel: "bracket",
-        sampleAnalysisType: "static_stress",
-        activeRunId: "",
-        completedRunId: "",
-        runProgress: 0,
-        undoStack: [],
-        redoStack: [],
-        status: "Ready",
-        logs: []
-      }
-    });
-
-    const cancel = scheduleAutosavedWorkspaceWrite(snapshot, storage, 650);
-
-    expect(storage.setItem).not.toHaveBeenCalled();
-    vi.advanceTimersByTime(649);
-    expect(storage.setItem).not.toHaveBeenCalled();
-    vi.advanceTimersByTime(1);
-    expect(storage.setItem).toHaveBeenCalledTimes(1);
-
-    cancel();
-  });
-
-  test("defers heavy autosave snapshot construction until the scheduled write", () => {
-    vi.useFakeTimers();
-    const storage = {
-      getItem: vi.fn(),
-      setItem: vi.fn()
-    };
-    let buildCount = 0;
-    const cancel = scheduleAutosavedWorkspaceWrite(() => {
-      buildCount += 1;
-      return buildAutosavedWorkspace({
-        project,
-        displayModel,
-        savedAt: "2026-04-24T13:00:00.000Z",
-        results: { activeRunId: "run-1", completedRunId: "run-1", summary, fields },
-        ui: baseUi
-      });
-    }, storage, 200);
-
-    expect(buildCount).toBe(0);
-    expect(storage.setItem).not.toHaveBeenCalled();
-    vi.advanceTimersByTime(199);
-    expect(buildCount).toBe(0);
-    vi.advanceTimersByTime(1);
-    expect(buildCount).toBe(1);
-    expect(storage.setItem).toHaveBeenCalledWith(AUTOSAVE_STORAGE_KEY, expect.stringContaining('"fields"'));
-
-    cancel();
-  });
-
-  test("flushes the latest autosave when the web page is reloaded", () => {
-    const target = new EventTarget();
-    const flush = vi.fn();
-    const uninstall = installAutosavePageHideFlush(flush, target);
-
-    target.dispatchEvent(new Event("pagehide"));
-    expect(flush).toHaveBeenCalledTimes(1);
-
-    uninstall();
-    target.dispatchEvent(new Event("pagehide"));
-    expect(flush).toHaveBeenCalledTimes(1);
-  });
-
-  test("writes lightweight UI autosave separately from the heavy workspace snapshot", () => {
-    vi.useFakeTimers();
-    const storage = {
-      getItem: vi.fn(),
-      setItem: vi.fn()
-    };
-    const uiSnapshot = buildAutosavedWorkspaceUiSnapshot({
-      ...baseUi,
-      resultMode: "displacement",
-      stressExaggeration: 3.25,
-      status: "Dragging deformation",
-      logs: [{ message: "Dragging deformation", at: 1714000000000 }]
-    }, "2026-04-24T13:05:00.000Z");
-
-    const cancel = scheduleAutosavedUiSnapshotWrite(uiSnapshot, storage, 200);
-
-    expect(storage.setItem).not.toHaveBeenCalled();
-    vi.advanceTimersByTime(200);
-    expect(storage.setItem).toHaveBeenCalledTimes(1);
-    expect(storage.setItem).toHaveBeenCalledWith(AUTOSAVE_UI_STORAGE_KEY, JSON.stringify(uiSnapshot));
-    expect(storage.setItem).not.toHaveBeenCalledWith(AUTOSAVE_STORAGE_KEY, expect.any(String));
-
-    cancel();
-  });
-
   test("overlays the latest lightweight UI autosave onto an existing full autosave payload", () => {
     const heavySnapshot = buildAutosavedWorkspace({
       project,
@@ -901,13 +756,17 @@ describe("app persistence", () => {
         logs: [{ message: "Results ready", at: 1714000000000 }]
       }
     });
-    const uiSnapshot = buildAutosavedWorkspaceUiSnapshot({
-      ...heavySnapshot.ui,
-      resultMode: "acceleration",
-      stressExaggeration: 4,
-      status: "Fine tuning view",
-      logs: [{ message: "Fine tuning view", at: 1714000000000 }]
-    }, "2026-04-24T13:02:00.000Z");
+    const uiSnapshot = {
+      version: 1,
+      savedAt: "2026-04-24T13:02:00.000Z",
+      ui: {
+        ...heavySnapshot.ui,
+        resultMode: "acceleration",
+        stressExaggeration: 4,
+        status: "Fine tuning view",
+        logs: [{ message: "Fine tuning view", at: 1714000000000 }]
+      }
+    };
     const storage = {
       getItem: vi.fn((key: string) => {
         if (key === AUTOSAVE_STORAGE_KEY) return JSON.stringify(heavySnapshot);
@@ -924,22 +783,6 @@ describe("app persistence", () => {
     expect(restored?.ui.resultMode).toBe("acceleration");
     expect(restored?.ui.stressExaggeration).toBe(4);
     expect(restored?.ui.status).toBe("Fine tuning view");
-  });
-
-  test("identifies a completed local run whose large results were shed from the autosave", () => {
-    const workspace = buildAutosavedWorkspace({
-      project,
-      displayModel,
-      results: { activeRunId: "run-local-1", completedRunId: "run-local-1", summary, fields },
-      ui: { ...baseUi, activeRunId: "run-local-1", completedRunId: "run-local-1", runProgress: 100 }
-    });
-    const slimWorkspace = {
-      ...workspace,
-      projectFile: { ...workspace.projectFile, results: undefined }
-    } satisfies AutosavedWorkspace;
-
-    expect(localRunIdForResultsRestore(slimWorkspace)).toBe("run-local-1");
-    expect(localRunIdForResultsRestore(workspace)).toBeNull();
   });
 });
 
@@ -1012,19 +855,7 @@ describe("bracket geometry migration on autosave restore", () => {
   });
 });
 
-describe("autosave quota fallback", () => {
-  function quotaLimitedStorage(maxBytes: number) {
-    const store = new Map<string, string>();
-    return {
-      store,
-      getItem: (key: string) => store.get(key) ?? null,
-      setItem: (key: string, value: string) => {
-        if (value.length > maxBytes) throw new DOMException("Quota exceeded", "QuotaExceededError");
-        store.set(key, value);
-      }
-    };
-  }
-
+describe("undo history size", () => {
   function heavyProject(): Project {
     const artifacts = {
       actualCoreModel: { model: { nodes: { coordinates: Array.from({ length: 3000 }, (_v, i) => i * 0.001) } } },
@@ -1042,63 +873,6 @@ describe("autosave quota fallback", () => {
     };
     return { ...project, studies: [study] } as Project;
   }
-
-  test("sheds results and mesh artifacts when the full autosave exceeds quota", () => {
-    const storage = quotaLimitedStorage(20_000);
-    const snapshot = buildAutosavedWorkspace({
-      project: heavyProject(),
-      displayModel,
-      savedAt: "2026-07-09T02:47:41.000Z",
-      results: {
-        activeRunId: "run-local-quota",
-        completedRunId: "run-local-quota",
-        summary,
-        fields: [{ ...fields[0]!, values: Array.from({ length: 5000 }, () => 12) }]
-      },
-      ui: { ...baseUi, activeRunId: "run-local-quota", completedRunId: "run-local-quota", runProgress: 100 }
-    });
-
-    const outcome = writeAutosavedWorkspace(snapshot, storage);
-
-    expect(outcome).toBe("slim");
-    const stored = JSON.parse(storage.store.get(AUTOSAVE_STORAGE_KEY)!) as AutosavedWorkspace;
-    expect(stored.projectFile.results).toBeUndefined();
-    expect(localRunIdForResultsRestore(stored)).toBe("run-local-quota");
-    const storedArtifacts = stored.projectFile.project.studies[0]!.meshSettings.summary?.artifacts as Record<string, unknown>;
-    expect(storedArtifacts.actualCoreModel).toBeUndefined();
-    // Regenerable heavyweights are gone; the setup and light artifacts survive.
-    expect(storedArtifacts.meshConnectivity).toEqual({ connectedComponents: 1 });
-    expect(storedArtifacts.selectionMapping).toEqual([{ selection: "FS1", mode: "byFace" }]);
-    expect(stored.projectFile.project.studies[0]!.meshSettings.summary?.nodes).toBe(2150);
-    expect(stored.projectFile.project.studies[0]!.constraints).toEqual(studyWithSetup.constraints);
-  });
-
-  test("reports failed when even the slim autosave cannot fit", () => {
-    const storage = quotaLimitedStorage(10);
-    const snapshot = buildAutosavedWorkspace({ project: heavyProject(), displayModel, ui: baseUi });
-
-    expect(writeAutosavedWorkspace(snapshot, storage)).toBe("failed");
-  });
-
-  test("notifies degradation (not failure) through scheduleAutosavedWorkspaceWrite", () => {
-    vi.useFakeTimers();
-    const storage = quotaLimitedStorage(20_000);
-    const onWriteFailed = vi.fn();
-    const onWriteDegraded = vi.fn();
-    const snapshot = buildAutosavedWorkspace({
-      project: heavyProject(),
-      displayModel,
-      results: { activeRunId: "run-1", completedRunId: "run-1", summary, fields: [{ ...fields[0]!, values: Array.from({ length: 5000 }, () => 12) }] },
-      ui: baseUi
-    });
-
-    const cancel = scheduleAutosavedWorkspaceWrite(snapshot, storage, 100, onWriteFailed, onWriteDegraded);
-    vi.advanceTimersByTime(100);
-
-    expect(onWriteDegraded).toHaveBeenCalledTimes(1);
-    expect(onWriteFailed).not.toHaveBeenCalled();
-    cancel();
-  });
 
   test("undo/redo snapshots never carry heavy mesh artifacts", () => {
     const snapshot = buildAutosavedWorkspace({

@@ -1,6 +1,4 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import { describe, expect, test, vi } from "vitest";
 import { ProjectStorageNotice } from "./ProjectStorageNotice";
 
@@ -61,21 +59,6 @@ describe("ProjectStorageNotice", () => {
     expect(html).not.toContain("The complete project is larger than browser autosave can hold");
   });
 
-  test("replaces the blocking overflow confirmation in the workspace", () => {
-    const workspaceSource = readFileSync(resolve(__dirname, "../WorkspaceApp.tsx"), "utf8");
-
-    expect(workspaceSource).toContain("<ProjectStorageNotice");
-    expect(workspaceSource).toContain("readCloudBackupPreference()");
-    expect(workspaceSource).toContain("writeCloudBackupPreference(preference)");
-    expect(workspaceSource).toContain("if (!setAnalyticsEnabled(enabled))");
-    expect(workspaceSource).toContain("Analytics are off in this page");
-    expect(workspaceSource).toContain('title="Review project storage choice"');
-    expect(workspaceSource.match(/\{renderStorageRecoveryNotice\(\)\}/g)).toHaveLength(2);
-    expect(workspaceSource).not.toContain("storageRecoveryAvailable");
-    expect(workspaceSource).not.toContain("This project is larger than the browser autosave limit.");
-    expect(workspaceSource).not.toContain("Choose Cancel to keep everything local");
-  });
-
   test("offers the full project download alongside the recovery choices", () => {
     const html = renderToStaticMarkup(
       <ProjectStorageNotice preference="local" busy={false} recoveryNeeded={false} analyticsEnabled={true} onChooseCloud={vi.fn()} onChooseLocal={vi.fn()} onAnalyticsEnabledChange={vi.fn()} onDownloadProject={vi.fn()} onDismiss={vi.fn()} />
@@ -106,15 +89,5 @@ describe("ProjectStorageNotice", () => {
     expect(html).toContain("No automatic upload");
     expect(html).toContain('type="checkbox"');
     expect(optedOut).toContain("Optional usage analytics");
-  });
-
-  test("routes the local project export through the storage card and Results menu, not the top bar", () => {
-    const workspaceSource = readFileSync(resolve(__dirname, "../WorkspaceApp.tsx"), "utf8");
-
-    expect(workspaceSource).not.toContain('aria-label="Download Project"');
-    expect(workspaceSource).toContain("onSaveProject={handleSaveProject}");
-    expect(workspaceSource).toContain("onDownloadProject={() => {");
-    // Cmd/Ctrl+S keeps saving reachable without opening either surface.
-    expect(workspaceSource).toContain("void handleSaveProject();");
   });
 });

@@ -1,0 +1,119 @@
+import type { Study } from "@openfea/schema";
+import { describe, expect, test, vi } from "vitest";
+import { createDocumentActions } from "./documentActions";
+import { createMeshController, MESH_INPUTS_CHANGED_MESSAGE } from "./meshController";
+import { activeStudyOf, logOf, runtimeFor, sampleWorkspace, settled, withGeneratedMesh } from "./testSupport";
+import { patchSlice } from "./workspaceState";
+
+async function workspace() {
+  const runtime = runtimeFor(await sampleWorkspace());
+  const requests: Array<{ study: Study; finish: (nodes?: number) => Promise<void>; fail: (error: Error) => Promise<void> }> = [];
+  const services = {
+    generateMesh: vi.fn((_id: string, _preset: string, study: Study) => new Promise((resolve, reject) => {
+      requests.push({
+        study,
+        finish: async (nodes = 4242) => { resolve({ study: withGeneratedMesh(study, nodes), message: "Mesh generated." }); await settled(); },
+        fail: async (error) => { reject(error); await settled(); }
+      });
+    })),
+    cancelMeshing: vi.fn(),
+    runMeshConvergence: vi.fn()
+  };
+  return { ...runtime, services, requests, documents: createDocumentActions(runtime), meshes: createMeshController(runtime, services as never) };
+}
+
+describe("meshing", () => {
+  test("a finished mesh is one undoable edit of the study", async () => {
+    const { store, meshes, requests, documents } = await workspace();
+    void meshes.generate("fine");
+    expect(store.getState().mesh.active?.progress.phase).toBe("load");
+    await requests[0]!.finish();
+    expect(activeStudyOf({ store }).meshSettings.summary?.nodes).toBe(4242);
+    expect(store.getState().mesh.active).toBeNull();
+    // It stays where the user is, so the mesh can be looked at.
+    expect(store.getState().navigation.activeStep).toBe("model");
+    documents.undo();
+    expect(activeStudyOf({ store }).meshSettings.summary?.nodes).toBe(557);
+  });
+
+  test("edits made while it was built stay", async () => {
+    // The mesher's copy of the study used to replace the whole study.
+    const { store, meshes, requests, documents } = await workspace();
+    void meshes.generate("fine");
+    documents.updateLoad({ ...activeStudyOf({ store }).loads[0]!, parameters: { ...activeStudyOf({ store }).loads[0]!.parameters, value: 42 } });
+    await requests[0]!.finish();
+    expect(activeStudyOf({ store }).loads[0]?.parameters.value).toBe(42);
+    expect(activeStudyOf({ store }).meshSettings.summary?.nodes).toBe(4242);
+  });
+
+  test("a mesh of inputs that changed meanwhile is not used, and that is said", async () => {
+    const { store, select, meshes, requests, documents } = await workspace();
+    void meshes.generate("fine");
+    documents.setMeshLocalSizing([{ id: "ls-1", size: 0.5 }] as never);
+    await requests[0]!.finish();
+    expect(activeStudyOf({ store }).meshSettings.summary?.nodes).not.toBe(4242);
+    expect(select.meshError(store.getState())).toBe(MESH_INPUTS_CHANGED_MESSAGE);
+  });
+
+  test("the mesh goes to the study it was made for, whichever is open", async () => {
+    const { store, meshes, requests, documents } = await workspace();
+    const first = activeStudyOf({ store }).id;
+    void meshes.generate("fine");
+    documents.duplicateStudy(first);
+    await requests[0]!.finish();
+    const [original, copy] = store.getState().document.project!.studies;
+    expect([original?.meshSettings.summary?.nodes, copy?.meshSettings.summary?.nodes]).toEqual([4242, 557]);
+    expect(activeStudyOf({ store }).id).toBe(copy?.id);
+  });
+
+  test("an incomplete setup is named before the mesher starts", async () => {
+    const { store, select, meshes, documents, services } = await workspace();
+    documents.removeSupport(activeStudyOf({ store }).constraints[0]!.id);
+    await meshes.generate("fine");
+    expect(services.generateMesh).not.toHaveBeenCalled();
+    expect(select.meshError(store.getState())).toMatch(/^Complete the study before meshing: /);
+  });
+
+  test("a failure is shown; a cancelled mesh is not a failure", async () => {
+    const { store, select, meshes, requests } = await workspace();
+    void meshes.generate("fine");
+    await requests[0]!.fail(new Error("Gmsh could not mesh face 3."));
+    expect(select.meshError(store.getState())).toBe("Gmsh could not mesh face 3.");
+    void meshes.generate("fine");
+    expect(select.meshError(store.getState())).toBeNull();
+    await requests[1]!.fail(Object.assign(new Error("Mesh generation cancelled."), { name: "AbortError" }));
+    expect(select.meshError(store.getState())).toBeNull();
+    expect(logOf({ store })[0]).toBe("Mesh generation cancelled.");
+  });
+});
+
+describe("mesh convergence", () => {
+  const record = (studyId: string) => ({ id: "c1", studyId, classification: "apparent_convergence" });
+
+  test("its record is attached without an undo step", async () => {
+    const { store, meshes, services } = await workspace();
+    services.runMeshConvergence.mockResolvedValue(record(activeStudyOf({ store }).id));
+    await meshes.runConvergence("case-default", {} as never);
+    expect(store.getState().document.project?.convergenceRecords).toHaveLength(1);
+    expect(store.getState().document.undo).toHaveLength(0);
+    expect(store.getState().mesh.convergence).toBeNull();
+  });
+
+  test("the record of a study edited meanwhile is not attached", async () => {
+    const { store, meshes, services, documents } = await workspace();
+    services.runMeshConvergence.mockImplementation(async (study: Study) => {
+      documents.removeLoad(study.loads[0]!.id);
+      return record(study.id);
+    });
+    await meshes.runConvergence("case-default", {} as never);
+    expect(store.getState().document.project?.convergenceRecords ?? []).toHaveLength(0);
+    expect(logOf({ store })[0]).toContain("the stale record was not attached");
+  });
+
+  test("it does not start while a simulation runs", async () => {
+    const { store, meshes, services } = await workspace();
+    store.update((state) => patchSlice(state, "run", { active: { studyId: activeStudyOf({ store }).id, runId: "run-1" } }));
+    await meshes.runConvergence("case-default", {} as never);
+    expect(services.runMeshConvergence).not.toHaveBeenCalled();
+  });
+});

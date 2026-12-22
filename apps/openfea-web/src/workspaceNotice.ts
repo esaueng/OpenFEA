@@ -40,6 +40,8 @@ export interface WorkspaceNoticeInputs {
   meshReady?: boolean;
   /** A consequence of opening a file the user must act on, e.g. a mesh that was not restored. */
   openNote?: string | null;
+  /** What this browser could not keep, so the user can save a file before closing the page. */
+  storageWarning?: string | null;
   dismissedKey: string | null;
 }
 
@@ -49,7 +51,7 @@ export function workspaceNoticeFor(inputs: WorkspaceNoticeInputs): WorkspaceNoti
   return notice;
 }
 
-function rawNoticeFor({ importError, meshError, meshing, runError, solverRunning, resultsOutdatedBy, resultsOutdatedSequence, meshReady = true, openNote }: WorkspaceNoticeInputs): WorkspaceNotice | null {
+function rawNoticeFor({ importError, meshError, meshing, runError, solverRunning, resultsOutdatedBy, resultsOutdatedSequence, meshReady = true, openNote, storageWarning }: WorkspaceNoticeInputs): WorkspaceNotice | null {
   if (importError) {
     return { key: `import:${importError}`, tone: "error", title: "Model import failed", message: importError, step: "model", stepLabel: "Model" };
   }
@@ -58,6 +60,9 @@ function rawNoticeFor({ importError, meshError, meshing, runError, solverRunning
   }
   if (runError && !solverRunning) {
     return { key: `run:${runError}`, tone: "error", title: "Simulation did not complete", message: runError, step: "run", stepLabel: "Run" };
+  }
+  if (storageWarning) {
+    return { key: `storage:${storageWarning}`, tone: "warning", title: "Not saved in this browser", message: storageWarning };
   }
   if (openNote) {
     return { key: `open:${openNote}`, tone: "warning", title: "Opened from file", message: openNote, step: "mesh", stepLabel: "Mesh" };

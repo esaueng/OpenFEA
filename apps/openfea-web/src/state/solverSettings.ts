@@ -1,0 +1,36 @@
+import { ModalSolverSettingsSchema } from "@openfea/schema";
+import type { DynamicSolverSettings, ModalSolverSettings, Study } from "@openfea/schema";
+import { patchedStudy, type StudyEdit } from "./studyEdit";
+
+const DEFAULT_DYNAMIC_OUTPUT_INTERVAL_SECONDS = 0.005;
+
+export type SolverSettingsPatch = Partial<DynamicSolverSettings & ModalSolverSettings>;
+
+export function updateSolverSettingsInStudy(study: Study, settings: SolverSettingsPatch): StudyEdit {
+  return { study: patchedStudy(study, { solverSettings: nextSolverSettings(study, settings) } as Partial<Study>), message: "Solver settings updated." };
+}
+
+function nextSolverSettings(study: Study, settings: SolverSettingsPatch): Study["solverSettings"] {
+  switch (study.type) {
+    case "dynamic_structural": return normalizedDynamicSolverSettings(study.solverSettings, settings);
+    case "modal_analysis": return ModalSolverSettingsSchema.parse({ ...study.solverSettings, ...settings });
+    case "static_stress":
+    case "steady_state_thermal":
+      return { ...study.solverSettings, ...settings };
+  }
+}
+
+/** Output cannot be stored more often than the solver steps, and never finer than the default 5 ms. */
+export function normalizedDynamicSolverSettings(current: DynamicSolverSettings, patch: Partial<DynamicSolverSettings>): DynamicSolverSettings {
+  const merged = { ...current, ...patch };
+  const requestedOutputInterval = patch.outputInterval ?? current.outputInterval ?? DEFAULT_DYNAMIC_OUTPUT_INTERVAL_SECONDS;
+  return {
+    ...merged,
+    loadProfile: isDynamicLoadProfile(merged.loadProfile) ? merged.loadProfile : "ramp",
+    outputInterval: Math.max(requestedOutputInterval, merged.timeStep, DEFAULT_DYNAMIC_OUTPUT_INTERVAL_SECONDS)
+  };
+}
+
+function isDynamicLoadProfile(value: unknown): value is DynamicSolverSettings["loadProfile"] {
+  return value === "ramp" || value === "step" || value === "quasi_static" || value === "sinusoidal";
+}

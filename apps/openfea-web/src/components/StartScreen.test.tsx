@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { RecentProjectsSection, StartSamplesSection, StartScreen } from "./StartScreen";
+import { StartSamplesSection, StartScreen } from "./StartScreen";
 import { advanceOfflineReadiness, resetOfflineReadinessForTests } from "../lib/offlineStatus";
 
 afterEach(() => {
@@ -12,7 +12,7 @@ afterEach(() => {
 describe("StartScreen", () => {
   test("links the Esau Engineering credit to the company website", () => {
     const html = renderToStaticMarkup(
-      <StartScreen onLoadSample={vi.fn()} onCreateProject={vi.fn()} onOpenProject={vi.fn()} />
+      <StartScreen onLoadSample={vi.fn()} onCreateProject={vi.fn()} onOpenProject={vi.fn()} onOpenStored={vi.fn()} />
     );
 
     expect(html).toContain('href="https://esauengineering.com/"');
@@ -31,7 +31,7 @@ describe("StartScreen", () => {
 
   test("claims nothing about offline readiness before the service worker reports it", () => {
     const html = renderToStaticMarkup(
-      <StartScreen onLoadSample={vi.fn()} onCreateProject={vi.fn()} onOpenProject={vi.fn()} />
+      <StartScreen onLoadSample={vi.fn()} onCreateProject={vi.fn()} onOpenProject={vi.fn()} onOpenStored={vi.fn()} />
     );
 
     expect(html).toContain("Runs locally");
@@ -42,14 +42,14 @@ describe("StartScreen", () => {
   test("shows the caching progress, then Offline-ready, as text in the footer", () => {
     advanceOfflineReadiness("preparing");
     const preparing = renderToStaticMarkup(
-      <StartScreen onLoadSample={vi.fn()} onCreateProject={vi.fn()} onOpenProject={vi.fn()} />
+      <StartScreen onLoadSample={vi.fn()} onCreateProject={vi.fn()} onOpenProject={vi.fn()} onOpenStored={vi.fn()} />
     );
     expect(preparing).toContain("Preparing offline assets…");
     expect(preparing).not.toContain("Offline-ready");
 
     advanceOfflineReadiness("ready");
     const ready = renderToStaticMarkup(
-      <StartScreen onLoadSample={vi.fn()} onCreateProject={vi.fn()} onOpenProject={vi.fn()} />
+      <StartScreen onLoadSample={vi.fn()} onCreateProject={vi.fn()} onOpenProject={vi.fn()} onOpenStored={vi.fn()} />
     );
     expect(ready).toContain("Offline-ready");
     expect(ready).not.toContain("Preparing offline assets");
@@ -60,7 +60,7 @@ describe("StartScreen", () => {
   test("says nothing misleading when the service worker is unsupported or failed", () => {
     advanceOfflineReadiness("unsupported");
     const html = renderToStaticMarkup(
-      <StartScreen onLoadSample={vi.fn()} onCreateProject={vi.fn()} onOpenProject={vi.fn()} />
+      <StartScreen onLoadSample={vi.fn()} onCreateProject={vi.fn()} onOpenProject={vi.fn()} onOpenStored={vi.fn()} />
     );
     expect(html).toContain("Runs locally");
     expect(html).not.toContain("Offline");
@@ -68,7 +68,7 @@ describe("StartScreen", () => {
 
   test("leads with the Guided header, three action cards and an inline sample gallery (plan 035, 5)", () => {
     const html = renderToStaticMarkup(
-      <StartScreen onLoadSample={vi.fn()} onCreateProject={vi.fn()} onOpenProject={vi.fn()} />
+      <StartScreen onLoadSample={vi.fn()} onCreateProject={vi.fn()} onOpenProject={vi.fn()} onOpenStored={vi.fn()} />
     );
 
     expect(html).toContain("See how a part bends and where it is stressed — right in your browser. Nothing leaves this device.");
@@ -85,41 +85,6 @@ describe("StartScreen", () => {
     expect(html).toContain("Cantilever Demo");
     expect(html).toContain("Static stress");
     expect(html).not.toContain("start-tagline");
-  });
-
-  test("renders recent-project open, remove, and clear actions", () => {
-    const html = renderToStaticMarkup(
-      <RecentProjectsSection
-        entries={[{
-          id: "recent-1",
-          filename: "wing.openfea.json",
-          projectName: "Wing Rev B",
-          lastOpenedAt: 1,
-          handle: { name: "wing.openfea.json", getFile: vi.fn() }
-        }]}
-        busyId={null}
-        onOpen={vi.fn()}
-        onRemove={vi.fn()}
-        onClear={vi.fn()}
-      />
-    );
-
-    expect(html).toContain(">Recent</h2>");
-    expect(html).toContain("Wing Rev B");
-    expect(html).toContain("wing.openfea.json");
-    expect(html).toContain("Open");
-    expect(html).toContain("Remove");
-    expect(html).toContain("Clear list");
-    expect(html).toContain('aria-label="Remove Wing Rev B from Recent"');
-  });
-
-  test("shows a dashed empty state when there are no recent projects", () => {
-    const html = renderToStaticMarkup(
-      <RecentProjectsSection entries={[]} busyId={null} onOpen={vi.fn()} onRemove={vi.fn()} onClear={vi.fn()} />
-    );
-
-    expect(html).toContain('<p class="recent-projects-empty">Projects you save or open appear here.</p>');
-    expect(html).not.toContain("Clear list");
   });
 });
 
@@ -166,7 +131,7 @@ describe("StartSamplesSection", () => {
 
 describe("start screen busy and continue states (2026-09 review D23)", () => {
   test("reads as busy while the workspace chunk loads", () => {
-    const html = renderToStaticMarkup(<StartScreen busy onLoadSample={vi.fn()} onCreateProject={vi.fn()} onOpenProject={vi.fn()} />);
+    const html = renderToStaticMarkup(<StartScreen busy onLoadSample={vi.fn()} onCreateProject={vi.fn()} onOpenProject={vi.fn()} onOpenStored={vi.fn()} />);
     expect(html).toContain("Opening the workspace…");
     expect(html).toContain('aria-busy="true"');
     expect(html).toMatch(/<button class="start-action secondary" type="button" disabled=""[^>]*><span><strong>New study<\/strong>/);
@@ -175,11 +140,11 @@ describe("start screen busy and continue states (2026-09 review D23)", () => {
   });
 
   test("offers to continue the project still held after Back to start", () => {
-    const html = renderToStaticMarkup(<StartScreen continueProject={{ name: "Bracket Demo", onContinue: vi.fn() }} onLoadSample={vi.fn()} onCreateProject={vi.fn()} onOpenProject={vi.fn()} />);
+    const html = renderToStaticMarkup(<StartScreen continueProject={{ name: "Bracket Demo", onContinue: vi.fn() }} onLoadSample={vi.fn()} onCreateProject={vi.fn()} onOpenProject={vi.fn()} onOpenStored={vi.fn()} />);
     expect(html).toContain("Continue Bracket Demo");
-    expect(html).toContain("Your last project is still open in this browser");
+    expect(html).toContain("This project is still open");
     // Continue takes the one primary fill; Try a sample steps down.
     expect(html).toMatch(/<button class="start-action secondary sample-action"[^>]*><span><strong>Try a sample/);
-    expect(renderToStaticMarkup(<StartScreen onLoadSample={vi.fn()} onCreateProject={vi.fn()} onOpenProject={vi.fn()} />)).not.toContain("Continue ");
+    expect(renderToStaticMarkup(<StartScreen onLoadSample={vi.fn()} onCreateProject={vi.fn()} onOpenProject={vi.fn()} onOpenStored={vi.fn()} />)).not.toContain("Continue ");
   });
 });
