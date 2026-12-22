@@ -2346,6 +2346,7 @@ img {
    touched the collapsible's border. */
 .panel-body .collapsible-section + .outline-action,
 .panel-body .collapsible-section + .field-error,
+.panel-body .collapsible-section + .field,
 .panel-body .collapsible-help-anchor + .outline-action,
 .panel-body .collapsible-help-anchor + .field-error {
   margin-top: var(--gap-block);
@@ -4746,7 +4747,13 @@ input[aria-invalid="true"] {
 }
 
 /* The study summary is the part of the strip that gives way first: the status
-   dot and word stay whole while "2 supports, 3 loads" ellipsizes. */
+   dot and word stay whole while "2 supports, 3 loads" ellipsizes. A flex box
+   would cut its text without the ellipsis. */
+.status-groups > .status-message,
+.status-groups > .status-summary {
+  display: block;
+}
+
 .status-summary {
   min-width: 0;
   overflow: hidden;
@@ -5503,8 +5510,10 @@ input[aria-invalid="true"] {
     display: none;
   }
 
+  /* The scale is the last row here; keep its top value off the resize grip. */
   .analysis-legend {
     min-height: 0;
+    padding-bottom: var(--sp-5);
   }
 
   /* The legend and the view cube covered much of a 390px viewer. The legend starts
@@ -5520,6 +5529,10 @@ input[aria-invalid="true"] {
   }
 
   /* The peak is marked on the part and heads the panel below. */
+  .status-groups > .status-summary {
+    display: none;
+  }
+
   .analysis-legend .legend-peak {
     display: none;
   }
