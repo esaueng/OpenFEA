@@ -17,8 +17,8 @@ import {
   type ResultSummary,
   type RunVariantResult
 } from "@openfea/schema";
-import { BRACKET_GEOMETRY_MIGRATION_NOTE, refreshBracketSampleGeometry } from "./bracketGeometryMigration";
-import { buildLocalProjectFile, type EmbeddedModelFile, type LocalProjectFile, type LocalResultBundle } from "./projectFile";
+import { BRACKET_GEOMETRY_MIGRATION_NOTE, BRACKET_RESULTS_OUTDATED, refreshBracketSampleGeometry } from "./bracketGeometryMigration";
+import { buildLocalProjectFile, type EmbeddedModelFile, type LocalProjectFile, type LocalResultBundle, type StudyResultBundle } from "./projectFile";
 import { LOAD_DIRECTION_LABELS, type LoadApplicationPoint, type LoadDirectionLabel, type LoadType } from "./loadPreview";
 import { AUTOSAVE_STORAGE_KEY, AUTOSAVE_UI_STORAGE_KEY, getBrowserStorage, readStorageItem, type StorageLike } from "./autosaveStorage";
 import type { WorkspaceLogEntry } from "./components/BottomPanel";
@@ -94,7 +94,7 @@ interface IdleCallbackHandle {
 
 const STEPS: StepId[] = ["model", "material", "supports", "loads", "mesh", "run", "results"];
 const VIEW_MODES: ViewMode[] = ["model", "mesh", "results"];
-const RESULT_MODES: ResultMode[] = ["stress", "displacement", "safety_factor", "velocity", "acceleration", "mode_shape"];
+const RESULT_MODES: ResultMode[] = ["stress", "displacement", "safety_factor", "velocity", "acceleration", "temperature", "heat_flux", "mode_shape"];
 const STRESS_COMPONENTS: StressComponent[] = ["von_mises", "principal_max", "principal_min", "max_shear"];
 const THEMES: ThemeMode[] = ["dark", "light"];
 const PROJECTION_MODES: ProjectionMode[] = ["perspective", "orthographic"];
@@ -109,18 +109,22 @@ export function buildAutosavedWorkspace({
   displayModel,
   savedAt = new Date().toISOString(),
   results,
+  studyResults,
+  activeStudyId,
   ui
 }: {
   project: Project;
   displayModel: DisplayModel;
   savedAt?: string;
   results?: LocalResultBundle;
+  studyResults?: StudyResultBundle[];
+  activeStudyId?: string;
   ui: WorkspaceUiSnapshot;
 }): AutosavedWorkspace {
   return {
     version: 1,
     savedAt,
-    projectFile: buildLocalProjectFile(project, displayModel, savedAt, results?.fields.length ? results : undefined),
+    projectFile: buildLocalProjectFile(project, displayModel, savedAt, results?.fields.length ? results : undefined, { activeStudyId, studyResults }),
     ui: stripEmbeddedModelsFromUiSnapshot(normalizeUiRunState(ui))
   };
 }
@@ -168,6 +172,7 @@ export function readAutosavedWorkspace(storage = getBrowserStorage()): Autosaved
       // them too so undo cannot resurrect the wedge.
       undoStack: ui.undoStack.map((item) => refreshBracketSampleGeometry(item).project),
       redoStack: ui.redoStack.map((item) => refreshBracketSampleGeometry(item).project),
+      resultsOutdatedBy: ui.resultsOutdatedBy ?? BRACKET_RESULTS_OUTDATED,
       status: BRACKET_GEOMETRY_MIGRATION_NOTE,
       logs: [{ message: BRACKET_GEOMETRY_MIGRATION_NOTE, at: Date.now() }, ...ui.logs].slice(0, WORKSPACE_LOG_LIMIT)
     }
@@ -364,14 +369,28 @@ function parseProjectFile(value: unknown): LocalProjectFile | null {
   // This is the browser's own autosave, not a foreign file: the results were
   // computed here, so their provenance stands.
   const results = parseResultBundle(value.results, { provenance: "keep" });
+  const studyResults = parseStudyResults(value.studyResults, project.data, { provenance: "keep" });
   return {
     format: "openfea-local-project",
     version: 2,
     savedAt: value.savedAt,
     project: project.data,
     displayModel,
-    ...(results ? { results } : {})
+    ...(typeof value.activeStudyId === "string" ? { activeStudyId: value.activeStudyId } : {}),
+    ...(results ? { results } : {}),
+    ...(studyResults.length ? { studyResults } : {})
   };
+}
+
+/** Results of the studies after the first. An entry that cannot be read, or whose study is gone, is left out. */
+export function parseStudyResults(value: unknown, project: Project, options: ParseResultBundleOptions = {}): StudyResultBundle[] {
+  if (!Array.isArray(value)) return [];
+  const pending = new Set(project.studies.slice(1).map((study) => study.id));
+  return value.flatMap((item: unknown): StudyResultBundle[] => {
+    if (!isRecord(item) || typeof item.studyId !== "string" || !pending.delete(item.studyId)) return [];
+    const bundle = parseResultBundle(item, options);
+    return bundle ? [{ studyId: item.studyId, ...bundle }] : [];
+  });
 }
 
 export interface ParseResultBundleOptions {
@@ -607,7 +626,7 @@ function parseSolverSurfaceMesh(value: unknown): LocalResultBundle["surfaceMesh"
   };
 }
 
-function parseUiSnapshot(value: unknown): WorkspaceUiSnapshot | null {
+export function parseUiSnapshot(value: unknown): WorkspaceUiSnapshot | null {
   if (!isRecord(value)) return null;
   return normalizeUiRunState({
     activeStep: readEnum(value.activeStep, STEPS, "model"),
@@ -637,6 +656,7 @@ function parseUiSnapshot(value: unknown): WorkspaceUiSnapshot | null {
     activeRunId: typeof value.activeRunId === "string" ? value.activeRunId : "",
     completedRunId: typeof value.completedRunId === "string" ? value.completedRunId : "",
     runProgress: clamp(readFiniteNumber(value.runProgress, 0), 0, 100),
+    resultsOutdatedBy: typeof value.resultsOutdatedBy === "string" ? value.resultsOutdatedBy : null,
     undoStack: parseProjectArray(value.undoStack),
     redoStack: parseProjectArray(value.redoStack),
     status: typeof value.status === "string" ? value.status : "Ready",

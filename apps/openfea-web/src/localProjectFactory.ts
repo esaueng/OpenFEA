@@ -2,8 +2,8 @@ import type { Constraint, DisplayModel, Load, Project } from "@openfea/schema";
 import { safeParseLocalProject } from "@openfea/schema";
 import { bracketDemoProject, bracketDisplayModel } from "@openfea/samples";
 import { stlDimensionsFromBase64 } from "@openfea/units";
-import { parseDisplayModel, parseResultBundle } from "./appPersistence";
-import { BRACKET_CORE_CLOUD_GEOMETRY, BRACKET_GEOMETRY_MIGRATION_NOTE, refreshBracketSampleGeometry } from "./bracketGeometryMigration";
+import { parseDisplayModel, parseResultBundle, parseStudyResults } from "./appPersistence";
+import { BRACKET_CORE_CLOUD_GEOMETRY, BRACKET_GEOMETRY_MIGRATION_NOTE, BRACKET_RESULTS_OUTDATED, refreshBracketSampleGeometry } from "./bracketGeometryMigration";
 import type { EmbeddedModelFile, LocalResultBundle } from "./projectFile";
 import { meshSettingsWithoutMesh } from "./meshLocalSizing";
 import type { SampleAnalysisType, SampleModelId, SampleProjectResponse } from "./lib/api";
@@ -352,6 +352,8 @@ export function openLocalProjectPayload(payload: unknown): SampleProjectResponse
   const displayModel = (hasObjectKey(payload, "displayModel") ? parseDisplayModel(payload.displayModel) : null)
     ?? displayModelForProject(parsed.data);
   const results = hasObjectKey(payload, "results") ? parseResultBundle(payload.results) : undefined;
+  const studyResults = hasObjectKey(payload, "studyResults") ? parseStudyResults(payload.studyResults, parsed.data) : [];
+  const activeStudyId = hasObjectKey(payload, "activeStudyId") && typeof payload.activeStudyId === "string" ? payload.activeStudyId : undefined;
   // One-time migration diagnostic (B5): the schema silently normalizes the
   // retired cloud backend to "auto" at parse time, so detect it on the RAW
   // payload and tell the user honestly instead of migrating in silence.
@@ -370,7 +372,10 @@ export function openLocalProjectPayload(payload: unknown): SampleProjectResponse
   return {
     project: bracket.project,
     displayModel: bracket.displayModel ?? displayModel,
+    ...(activeStudyId ? { activeStudyId } : {}),
     ...(results ? { results } : {}),
+    ...(studyResults.length ? { studyResults } : {}),
+    ...(bracket.migrated ? { resultsOutdatedBy: BRACKET_RESULTS_OUTDATED } : {}),
     message: `${parsed.data.name} opened from local file.${migrationNote}${bracketNote}${meshDiscarded ? ` ${IMPORTED_MESH_DISCARDED_NOTE}` : ""}`,
     ...(meshDiscarded ? { notice: IMPORTED_MESH_DISCARDED_NOTE } : {})
   };
@@ -564,6 +569,8 @@ export function attachUploadedModelToProject(
     geometryScope: [{ bodyId: "body-uploaded", entityType: "body" as const, entityId: "body-uploaded", label: bodyLabel }],
     materialAssignments: [],
     namedSelections: namedSelectionsForDisplayModel(bodyLabel, options.displayModel),
+    // Connections and local mesh sizes name faces of the replaced model.
+    contacts: [],
     constraints: [],
     loads: [],
     ...((study.type === "static_stress" || study.type === "dynamic_structural")
@@ -572,6 +579,7 @@ export function attachUploadedModelToProject(
     meshSettings: {
       ...study.meshSettings,
       status: "not_started" as const,
+      localSizing: undefined,
       meshRef: undefined,
       summary: undefined
     },
@@ -597,6 +605,7 @@ export function attachUploadedModelToProject(
       }
     }],
     studies,
+    convergenceRecords: undefined,
     updatedAt: options.now
   };
 }

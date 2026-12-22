@@ -6,7 +6,7 @@ import { assertCompatibleManufacturingProcess, bodyIdFromElementBlockName, bodyL
 import { unitsForLoadType, type LoadApplicationPoint, type LoadDirection, type LoadDirectionLabel, type LoadType, type PayloadLoadMetadata } from "../loadPreview";
 import { nextLoadLabel, nextSupportLabel } from "../supportLabels";
 import type { PayloadObjectSelection } from "../workspaceViewTypes";
-import { embedUploadedModelFile, type EmbeddedModelFile, type LocalResultBundle, type SolverSurfaceMesh } from "../projectFile";
+import { embedUploadedModelFile, type EmbeddedModelFile, type LocalResultBundle, type SolverSurfaceMesh, type StudyResultBundle } from "../projectFile";
 import { createLocalBlankProject, createLocalSampleProject, createLocalUploadResponse, openLocalProjectPayload } from "../localProjectFactory";
 import { peekStepSurfacePreview } from "../stepSurfacePreviewFallback";
 import type { SolveProgressEvent } from "@openfea/solve-pipeline";
@@ -40,7 +40,11 @@ export interface SampleProjectResponse {
   notice?: string;
   project: Project;
   displayModel: DisplayModel;
+  activeStudyId?: string;
   results?: LocalResultBundle;
+  studyResults?: StudyResultBundle[];
+  /** Why the results no longer match the project they came with. */
+  resultsOutdatedBy?: string;
 }
 
 export type StepGeometryMetadata = {

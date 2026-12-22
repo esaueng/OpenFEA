@@ -1,7 +1,9 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 import { ProjectSchema, isStructuralResultSummary } from "@openfea/schema";
 import { validateStudy } from "@openfea/study-core";
 import { attachUploadedModelToProject, createLocalBlankProject, createLocalModalStudy, createLocalSampleProject, createLocalStaticStressStudy, createLocalThermalStudy, openLocalProjectPayload, uploadedDisplayModelFor } from "./localProjectFactory";
+import { buildLocalProjectFile, projectFileResults, resultBundlesByStudy, type LocalProjectFile, type LocalResultBundle } from "./projectFile";
 import { BRACKET_CORE_CLOUD_GEOMETRY, BRACKET_GEOMETRY_MIGRATION_NOTE } from "./bracketGeometryMigration";
 
 const sizedAsciiStlBase64 = btoa(`
@@ -324,4 +326,57 @@ describe("local project factory workflow", () => {
     expect(response.results?.summary.maxStress).toBe(12);
     expect(response.results?.fields).toHaveLength(1);
   });
+
+  test("opens version-2 files from before projects could hold several studies", () => {
+    const fixture = JSON.parse(readFileSync(new URL("./fixtures/named-selection-project-v2.json", import.meta.url), "utf8")) as { project: { studies: Array<{ id: string }> } };
+    const response = openLocalProjectPayload({ ...fixture, results: resultBundle("run-1", 12) });
+
+    expect(response.project.studies.map((study) => study.id)).toEqual(fixture.project.studies.map((study) => study.id));
+    expect(response).not.toHaveProperty("activeStudyId");
+    expect(response).not.toHaveProperty("studyResults");
+    expect(resultBundlesByStudy(response)).toEqual({ [response.project.studies[0]!.id]: response.results });
+  });
+
+  test("keeps each study's results, and what an earlier version reads is the first study's", async () => {
+    const { project, displayModel } = await createLocalSampleProject("bracket", "static_stress", "2026-04-28T12:00:00.000Z");
+    const [first] = project.studies;
+    const several = { ...project, studies: [first!, { ...first!, id: "study-2", name: "Variant" }, { ...first!, id: "study-3", name: "Not solved" }] };
+    const bundles = { [first!.id]: resultBundle("run-1", 12), "study-2": resultBundle("run-2", 34) };
+    const { results, studyResults } = projectFileResults(several, bundles);
+    const file = JSON.parse(JSON.stringify(buildLocalProjectFile(several, displayModel, "2026-04-28T12:00:00.000Z", results, { activeStudyId: "study-2", studyResults }))) as LocalProjectFile;
+
+    expect(file).toMatchObject({ version: 2, activeStudyId: "study-2", results: { completedRunId: "run-1" }, studyResults: [{ studyId: "study-2", completedRunId: "run-2" }] });
+    const response = openLocalProjectPayload(file);
+    expect(response.activeStudyId).toBe("study-2");
+    expect(Object.entries(resultBundlesByStudy(response)).map(([studyId, bundle]) => [studyId, bundle.completedRunId])).toEqual([[first!.id, "run-1"], ["study-2", "run-2"]]);
+
+    // Results of a study the file does not hold, or that cannot be read, are left out.
+    const damaged = openLocalProjectPayload({ ...file, activeStudyId: 7, studyResults: [{ ...file.studyResults![0]!, studyId: "gone" }, { studyId: "study-3", summary: "?" }, null] });
+    expect(damaged).not.toHaveProperty("activeStudyId");
+    expect(damaged).not.toHaveProperty("studyResults");
+    expect(damaged.results?.completedRunId).toBe("run-1");
+  });
+
+  test("replacing the model drops what was placed on the old one", async () => {
+    const { project, displayModel } = await createLocalSampleProject("bracket", "static_stress", "2026-04-28T12:00:00.000Z");
+    const study = project.studies[0]!;
+    const placed = {
+      ...project,
+      // A contact and a local mesh size on faces of the old model used to stay, and named faces the new one does not have.
+      convergenceRecords: [{ id: "convergence-1" }] as never,
+      studies: [{ ...study, contacts: [{ id: "contact-1" }] as never, meshSettings: { ...study.meshSettings, localSizing: [{ id: "size-1", faceId: "step-face-1", fingerprint: "", sizeMm: 2 }] } }]
+    };
+    const next = attachUploadedModelToProject(placed, { geometryId: "geom-2", filename: "part.stl", artifactKey: "project-1/geometry/uploaded-display.json", now: "2026-04-28T12:00:00.000Z", displayModel });
+    expect(next.convergenceRecords).toBeUndefined();
+    expect(next.studies[0]).toMatchObject({ id: study.id, contacts: [], constraints: [], loads: [], materialAssignments: [] });
+    expect(next.studies[0]?.meshSettings.localSizing).toBeUndefined();
+  });
 });
+
+function resultBundle(completedRunId: string, maxStress: number): LocalResultBundle {
+  return {
+    completedRunId,
+    summary: { maxStress, maxStressUnits: "MPa", maxDisplacement: 0.2, maxDisplacementUnits: "mm", safetyFactor: 2, reactionForce: 500, reactionForceUnits: "N" },
+    fields: [{ id: "field-1", runId: completedRunId, type: "stress", location: "face", values: [maxStress], min: maxStress, max: maxStress, units: "MPa" }]
+  };
+}
