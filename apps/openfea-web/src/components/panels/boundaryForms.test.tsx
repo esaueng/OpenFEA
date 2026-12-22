@@ -1,0 +1,251 @@
+// @vitest-environment happy-dom
+
+import { useState } from "react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, describe, expect, test, vi } from "vitest";
+import { StudySchema, type Constraint, type DisplayFace, type DisplayModel, type Load, type Project, type Study } from "@openfea/schema";
+import type { LoadDirectionLabel, LoadType } from "../../loadPreview";
+import type { RightPanelProps } from "./RightPanelProps";
+import { LoadsPanel, SupportsPanel } from "./SupportsLoadsPanels";
+
+afterEach(cleanup);
+
+const face = (id: string, label: string, normal: DisplayFace["normal"], patch: Partial<DisplayFace> = {}): DisplayFace => ({ id, label, color: "#fff", center: [0, 0, 0], normal, stressValue: 0, area: 1000, surfaceType: "planar", ...patch });
+const top = face("top", "Top face", [0, 0, 1]);
+const side = face("side", "Side face", [1, 0, 0]);
+const bore = face("bore", "Bore", [1e-17, 0, 0], { surfaceType: "cylindrical" });
+const displayModel: DisplayModel = { id: "display-uploaded", name: "part.step", bodyCount: 1, faces: [top, side, bore] };
+const project = { id: "p", name: "P", unitSystem: "SI", studies: [] } as unknown as Project;
+
+const load = (id: string, type: LoadType, parameters: Record<string, unknown>, selectionRef = "s-top"): Load => ({ id, type, selectionRef, parameters: { label: id, ...parameters }, status: "complete" });
+const support = (id: string, type: Constraint["type"], parameters: Record<string, unknown> = {}, selectionRef = "s-top"): Constraint => ({ id, type, selectionRef, parameters: { label: id, ...parameters }, status: "complete" });
+const intoTop = { value: 100, units: "kPa", direction: [0, 0, -1], directionMode: "Opposite normal" };
+
+function studyWith(patch: { loads?: Load[]; constraints?: Constraint[]; type?: Study["type"] }): Study {
+  return StudySchema.parse({
+    id: "study", projectId: "p", name: "Static", type: "static_stress",
+    geometryScope: [{ bodyId: "body", entityType: "body", entityId: "body", label: "Body" }],
+    materialAssignments: [], contacts: [], constraints: [], loads: [], solverSettings: {}, validation: [], runs: [],
+    meshSettings: { preset: "medium", status: "not_started" },
+    namedSelections: displayModel.faces.map(({ id, label }) => ({ id: `s-${id}`, name: label, entityType: "face", geometryRefs: [{ bodyId: "body", entityType: "face", entityId: id, label }], fingerprint: id })),
+    ...patch
+  });
+}
+
+function props(overrides: Partial<RightPanelProps>): RightPanelProps {
+  return {
+    project, displayModel, selectedFace: null, study: studyWith({}),
+    draftLoadType: "force", draftLoadValue: 500, draftLoadDirection: "-Z", selectedLoadPoint: null, selectedPayloadObject: null,
+    onDraftLoadTypeChange: vi.fn(), onDraftLoadValueChange: vi.fn(), onDraftLoadDirectionChange: vi.fn(),
+    onAddLoad: vi.fn(), onUpdateLoad: vi.fn(), onPreviewLoadEdit: vi.fn(), onRemoveLoad: vi.fn(),
+    onAddSupport: vi.fn(), onUpdateSupport: vi.fn(), onRemoveSupport: vi.fn(),
+    ...overrides
+  } as RightPanelProps;
+}
+
+/** The Loads panel with its draft held as the workspace holds it. */
+function Loads(overrides: Partial<RightPanelProps>) {
+  const [type, setType] = useState<LoadType>(overrides.draftLoadType ?? "pressure");
+  const [value, setValue] = useState(overrides.draftLoadValue ?? 100);
+  const [direction, setDirection] = useState<LoadDirectionLabel>(overrides.draftLoadDirection ?? "-Z");
+  return <LoadsPanel {...props({ ...overrides, draftLoadType: type, draftLoadValue: value, draftLoadDirection: direction, onDraftLoadTypeChange: setType, onDraftLoadValueChange: setValue, onDraftLoadDirectionChange: setDirection })} />;
+}
+
+const radio = (name: string) => screen.getByRole<HTMLButtonElement>("radio", { name });
+const button = (name: string) => screen.getByRole<HTMLButtonElement>("button", { name });
+const checked = (name: string) => radio(name).getAttribute("aria-checked");
+
+describe("adding a pressure", () => {
+  test("offers the two sides of the face, into it by default, and no axis", () => {
+    const onAddLoad = vi.fn();
+    render(<Loads selectedFace={top} onAddLoad={onAddLoad} />);
+    expect(screen.getAllByRole("radio").map((option) => option.textContent)).toEqual(["Into the face", "Out of the face (suction)"]);
+    expect(checked("Into the face")).toBe("true");
+    expect(screen.queryByLabelText("Axis direction")).toBeNull();
+    fireEvent.click(button("Add load"));
+    expect(onAddLoad).toHaveBeenLastCalledWith("pressure", 100, "s-top", "Opposite normal", {});
+    fireEvent.click(radio("Out of the face (suction)"));
+    fireEvent.click(button("Add load"));
+    expect(onAddLoad).toHaveBeenLastCalledWith("pressure", 100, "s-top", "Normal", {});
+  });
+
+  test("the arrow keys move between the sides", () => {
+    render(<Loads selectedFace={top} />);
+    radio("Into the face").focus();
+    fireEvent.keyDown(radio("Into the face"), { key: "ArrowRight" });
+    expect(checked("Out of the face (suction)")).toBe("true");
+  });
+
+  test("another load type keeps the axis directions", () => {
+    render(<Loads selectedFace={top} draftLoadType="force" />);
+    expect(checked("Along axis")).toBe("true");
+    expect((screen.getByLabelText("Axis direction") as unknown as { value: string }).value).toBe("-Z");
+  });
+
+  test("shows the total force it makes, and keeps the line before a face is picked", () => {
+    const { rerender } = render(<Loads />);
+    expect(screen.getByText("Pick a face to see the total force.")).toBeTruthy();
+    rerender(<Loads selectedFace={top} />);
+    expect(screen.getByText("Total force 100 N over 1,000 mm².")).toBeTruthy();
+    fireEvent.change(screen.getByRole("textbox", { name: /Magnitude|Pressure/ }), { target: { value: "2 bar" } });
+    expect(screen.getByText("Total force 200 N over 1,000 mm².")).toBeTruthy();
+  });
+
+  test("refuses the same side twice, and allows the other side", () => {
+    // The older load on this face stored -Z, which is the same side.
+    const study = studyWith({ loads: [load("L1", "pressure", { ...intoTop, directionMode: "-Z" })] });
+    render(<Loads selectedFace={top} study={study} />);
+    expect(screen.getByRole("alert").textContent).toMatch(/A pressure of 100 kPa is already applied/);
+    expect(button("Add load").disabled).toBe(true);
+    fireEvent.click(radio("Out of the face (suction)"));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(button("Add load").disabled).toBe(false);
+  });
+
+  test("follows a bore, where a force needs an axis", () => {
+    const { unmount } = render(<Loads selectedFace={bore} />);
+    expect(button("Add load").disabled).toBe(false);
+    unmount();
+    render(<Loads selectedFace={bore} draftLoadType="force" draftLoadDirection="Opposite normal" />);
+    expect(screen.getByRole("alert").textContent).toMatch(/no single direction\. Choose Along axis\./);
+    expect(button("Add load").disabled).toBe(true);
+    fireEvent.click(radio("Along axis"));
+    expect(button("Add load").disabled).toBe(false);
+  });
+
+  test("an unreadable value is refused beside its field, once", () => {
+    render(<Loads selectedFace={top} />);
+    fireEvent.change(screen.getByRole("textbox", { name: /Magnitude|Pressure/ }), { target: { value: "5 kN" } });
+    expect(screen.getAllByRole("alert").map((alert) => alert.textContent)).toEqual(["kN measures force, which does not fit here. Use kPa or psi."]);
+    expect(button("Add load").disabled).toBe(true);
+  });
+});
+
+describe("a stored pressure with a fixed direction", () => {
+  // Down on a side face: a traction, whatever the load is called.
+  const fixed = load("L1", "pressure", { value: 100, units: "kPa", direction: [0, 0, -1], directionMode: "-Z" }, "s-side");
+  const study = studyWith({ loads: [fixed] });
+
+  test("is listed as what it is", () => {
+    render(<Loads study={study} />);
+    expect(screen.getByText("Side face · in the fixed direction -Z")).toBeTruthy();
+    expect(screen.getByText(/the solver applies it as a traction\. Edit it to press into the face\./)).toBeTruthy();
+  });
+
+  test("keeps its direction when only the value changes", () => {
+    const onUpdateLoad = vi.fn();
+    render(<Loads study={study} openEntryId="L1" onUpdateLoad={onUpdateLoad} />);
+    const editor = within(screen.getByRole("group", { name: /L1/ }));
+    expect(editor.getByText(/keeps the fixed direction -Z, which is not square to its face/)).toBeTruthy();
+    expect(checked("Into the face")).toBe("false");
+    expect(checked("Out of the face (suction)")).toBe("false");
+    fireEvent.change(editor.getByRole("textbox"), { target: { value: "250" } });
+    fireEvent.click(editor.getByRole("button", { name: "Save" }));
+    expect(onUpdateLoad.mock.lastCall?.[0].parameters).toMatchObject({ value: 250, direction: [0, 0, -1], directionMode: "-Z" });
+  });
+
+  test("becomes a normal pressure once a side is chosen", () => {
+    const onUpdateLoad = vi.fn();
+    render(<Loads study={study} openEntryId="L1" onUpdateLoad={onUpdateLoad} />);
+    const editor = within(screen.getByRole("group", { name: /L1/ }));
+    fireEvent.click(editor.getByRole("radio", { name: "Into the face" }));
+    expect(editor.queryByText(/keeps the fixed direction/)).toBeNull();
+    fireEvent.click(editor.getByRole("button", { name: "Save" }));
+    expect(onUpdateLoad.mock.lastCall?.[0].parameters).toMatchObject({ direction: [-1, 0, 0], directionMode: "Opposite normal" });
+  });
+
+  test("a normal pressure keeps its side when it moves to another face", () => {
+    const onUpdateLoad = vi.fn();
+    const suction = load("L1", "pressure", { value: 100, units: "kPa", direction: [0, 0, 1], directionMode: "Normal" });
+    render(<Loads study={studyWith({ loads: [suction] })} selectedFace={side} openEntryId="L1" onUpdateLoad={onUpdateLoad} />);
+    const editor = within(screen.getByRole("group", { name: /L1/ }));
+    fireEvent.click(editor.getByRole("checkbox", { name: "Move to Side face" }));
+    fireEvent.click(editor.getByRole("button", { name: "Save" }));
+    expect(onUpdateLoad.mock.lastCall?.[0].parameters).toMatchObject({ direction: [1, 0, 0], directionMode: "Normal" });
+    expect(onUpdateLoad.mock.lastCall?.[1]).toBe(side);
+  });
+});
+
+describe("opening an entry from outside the panel", () => {
+  const supports = studyWith({ constraints: [support("FS 1", "fixed"), support("FS 2", "fixed", {}, "s-side")] });
+  const loads = studyWith({ loads: [load("L1", "pressure", intoTop), load("L2", "force", { value: 5, units: "N", direction: [0, 0, -1] })] });
+
+  /** Holds openEntryId as a workspace would, and clears it when the panel reports a close. */
+  function Outside({ panel, onClosed, initial = null, study: initialStudy }: { panel: "supports" | "loads"; onClosed: () => void; initial?: string | null; study: Study }) {
+    const [openId, setOpenId] = useState<string | null>(initial);
+    const [study, setStudy] = useState(initialStudy);
+    const overrides: Partial<RightPanelProps> = {
+      study,
+      openEntryId: openId,
+      onEntryClosed: () => { onClosed(); setOpenId(null); },
+      onRemoveLoad: (id) => setStudy({ ...study, loads: study.loads.filter((item) => item.id !== id) }),
+      onRemoveSupport: (id) => setStudy({ ...study, constraints: study.constraints.filter((item) => item.id !== id) })
+    };
+    return (
+      <>
+        <button type="button" onClick={() => setOpenId(panel === "loads" ? "L2" : "FS 2")}>Outline second</button>
+        {panel === "loads" ? <Loads {...overrides} /> : <SupportsPanel {...props(overrides)} />}
+      </>
+    );
+  }
+
+  const openEditor = () => screen.queryAllByRole("button", { name: /^Edit / }).filter((row) => row.getAttribute("aria-expanded") === "true").map((row) => row.getAttribute("aria-label"));
+
+  test.each([["loads", loads, /^Edit L2/], ["supports", supports, /^Edit FS 2/]] as const)("setting the id opens that entry in the %s panel, and Cancel reports it closed", (panel, study, name) => {
+    const onClosed = vi.fn();
+    render(<Outside panel={panel} study={study} onClosed={onClosed} />);
+    expect(openEditor()).toEqual([]);
+    fireEvent.click(button("Outline second"));
+    expect(openEditor()).toEqual([expect.stringMatching(name)]);
+    expect(onClosed).not.toHaveBeenCalled();
+    fireEvent.click(button("Cancel"));
+    expect(openEditor()).toEqual([]);
+    expect(onClosed).toHaveBeenCalledTimes(1);
+    // The same entry opens again.
+    fireEvent.click(button("Outline second"));
+    expect(openEditor()).toHaveLength(1);
+  });
+
+  test.each([["loads", loads, "L1"], ["supports", supports, "FS 1"]] as const)("saving or removing the open entry in the %s panel reports it closed", (panel, study, id) => {
+    const onClosed = vi.fn();
+    const { unmount } = render(<Outside panel={panel} study={study} initial={id} onClosed={onClosed} />);
+    fireEvent.click(button("Save"));
+    expect(openEditor()).toEqual([]);
+    expect(onClosed).toHaveBeenCalledTimes(1);
+    unmount();
+    render(<Outside panel={panel} study={study} initial={id} onClosed={onClosed} />);
+    fireEvent.click(screen.getByRole("button", { name: new RegExp(`^Remove ${id}`) }));
+    expect(openEditor()).toEqual([]);
+    expect(onClosed).toHaveBeenCalledTimes(2);
+  });
+
+  test("another request switches the editor without reporting a close", () => {
+    const onClosed = vi.fn();
+    render(<Outside panel="loads" study={loads} initial="L1" onClosed={onClosed} />);
+    fireEvent.click(button("Outline second"));
+    expect(openEditor()).toEqual([expect.stringMatching(/^Edit L2/)]);
+    expect(onClosed).not.toHaveBeenCalled();
+  });
+
+  test("without the prop, a row still opens its own editor", () => {
+    render(<Loads study={loads} />);
+    fireEvent.click(screen.getByRole("button", { name: /^Edit L1/ }));
+    expect(openEditor()).toHaveLength(1);
+  });
+});
+
+describe("supports", () => {
+  test("a partly fixed support says what it holds, on a sample in the viewer's axes", () => {
+    const onUpdateSupport = vi.fn();
+    const sample = { ...displayModel, id: "display-sample" };
+    // A sample stores its height axis as y; the viewer and the solver call it Z.
+    render(<SupportsPanel {...props({ displayModel: sample, openEntryId: "FS 1", study: studyWith({ constraints: [support("FS 1", "fixed", { components: ["y"] })] }), onUpdateSupport })} />);
+    expect(screen.getByText(/FS 1 · Fixed support \(Z; X, Y free\)/)).toBeTruthy();
+    expect(screen.getAllByText("Holds Z. X and Y stay free.")).toHaveLength(1);
+    const held = within(screen.getByRole("group", { name: "Components held" }));
+    expect(held.getByRole<HTMLInputElement>("checkbox", { name: "Z" }).checked).toBe(true);
+    fireEvent.click(held.getByRole("checkbox", { name: "X" }));
+    fireEvent.click(button("Save"));
+    expect(onUpdateSupport.mock.lastCall?.[0].parameters.components).toEqual(["x", "y"]);
+  });
+});

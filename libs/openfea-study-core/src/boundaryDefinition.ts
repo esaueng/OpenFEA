@@ -66,6 +66,8 @@ export interface BoundaryDefinition {
   storedUnits?: string;
   quantities: readonly QuantityInput[];
   controls: readonly BoundaryControl[];
+  /** The load acts along the face's own normal, so its direction is only into or out of the face. */
+  alongFaceNormal?: boolean;
   /**
    * How several faces share one entry: `shared` splits a total between them by
    * area, `each` applies the full value on every face. False means one face.
@@ -105,15 +107,15 @@ export function defaultQuantities(quantities: readonly QuantityInput[], storedUn
   };
 }
 
-/** Problems with one entry's parameters, one per parameter that the type's schema rejects. */
-export function parameterProblems(definition: BoundaryDefinition, parameters: unknown): ParameterProblem[] {
+/** Problems with one entry's parameters, one per kind of problem, each with the first parameter it is about. */
+export function parameterProblems(definition: BoundaryDefinition, parameters: unknown): Array<ParameterProblem & { key: string }> {
   const parsed = definition.parameters?.safeParse(parameters);
   if (!parsed || parsed.success) return [];
-  const problems = new Map<string, ParameterProblem>();
+  const problems = new Map<string, ParameterProblem & { key: string }>();
   for (const issue of parsed.error?.issues ?? []) {
     const key = String(issue.path[0] ?? "");
     const problem = definition.problems[key] ?? { id: "parameters", message: (name: string) => `${name} has an invalid ${key || "definition"}.` };
-    problems.set(problem.id, problem);
+    if (!problems.has(problem.id)) problems.set(problem.id, { ...problem, key });
   }
   return [...problems.values()];
 }

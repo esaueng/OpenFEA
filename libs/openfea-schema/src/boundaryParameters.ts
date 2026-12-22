@@ -23,6 +23,11 @@ export const ABSOLUTE_ZERO_CELSIUS = -273.15;
 
 const temperature = finite.min(ABSOLUTE_ZERO_CELSIUS);
 
+/** "Normal" points out of the face, "Opposite normal" into it. */
+function isFaceDirectionMode(mode: unknown): boolean {
+  return mode === "Normal" || mode === "Opposite normal";
+}
+
 function isComponentList(value: unknown): value is SupportComponent[] {
   return Array.isArray(value) && value.length > 0
     && value.every((item) => SUPPORT_COMPONENTS.includes(item as SupportComponent))
@@ -52,12 +57,21 @@ export type ConstraintParameters<K extends SupportedConstraintType> = z.output<(
 
 /** Structural magnitudes are positive and carry a direction. */
 const structuralLoad = z.looseObject({ value: finite.positive(), direction, units, applicationPoint: vec3.optional().catch(undefined) });
+/**
+ * A pressure acts along the local face normal, so its vector only says which
+ * way. On a closed bore the normals cancel and the vector is zero, which is
+ * complete as long as `directionMode` names a side of the face.
+ */
+const pressureLoad = structuralLoad.extend({ direction: vec3, directionMode: z.unknown().optional() }).refine(
+  (load) => Math.hypot(...load.direction) > 0 || isFaceDirectionMode(load.directionMode),
+  { path: ["direction"], message: "A direction needs a non-zero length." }
+);
 /** Heat is signed: a negative inward flux or source is cooling. */
 const heatLoad = z.looseObject({ value: finite.refine((value) => value !== 0), units });
 
 export const LOAD_PARAMETER_SCHEMAS = {
   force: structuralLoad,
-  pressure: structuralLoad,
+  pressure: pressureLoad,
   /** A payload mass in kg, applied as its weight. */
   gravity: structuralLoad,
   surface_traction: structuralLoad,

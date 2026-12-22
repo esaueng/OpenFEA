@@ -106,11 +106,17 @@ export function bracketGeoScript(descriptor: BracketGeometryDescriptor = {}): st
     ["face-upright-front", `${front}, ${fmt(baseHeight)} - eps, ${fmt(uprightWidth)} + eps, eps, ${fmt(uprightHeight)} + eps`],
     ["face-upright-left", `${front}, ${fmt(baseHeight)} - eps, eps, ${back}, ${fmt(uprightHeight)} + eps`],
     ["face-upright-right", `${fmt(uprightWidth)} - eps, -eps, ${fmt(baseHeight)} - eps, ${fmt(uprightWidth)} + eps, ${back}, ${fmt(uprightHeight)} + eps`],
-    // The viewer lists the rib's front side under two ids.
-    ...["face-web-front", "face-rib-side"].map((faceId): [string, string] => [
-      faceId,
-      `${fmt(uprightWidth)} - eps, ${fmt(gussetOffset)} - eps, ${fmt(baseHeight)} - eps, ${fmt(ribEndX)} + eps, ${fmt(gussetOffset)} + eps, ${fmt(uprightHeight)} + eps`
-    ])
+    ["face-web-front", `${fmt(uprightWidth)} - eps, ${fmt(gussetOffset)} - eps, ${fmt(baseHeight)} - eps, ${fmt(ribEndX)} + eps, ${fmt(gussetOffset)} + eps, ${fmt(uprightHeight)} + eps`]
+  ];
+  // No box fits the sloped face alone: it is the rib's surface that lies in none
+  // of its four other planes (front, back, and those it shares with the upright and the base).
+  const ribTop = fmt(Math.min(uprightHeight, baseHeight + gussetHeight));
+  const ribBack = fmt(gussetOffset + gussetThickness);
+  const ribPlanes = [
+    `${fmt(uprightWidth)} - eps, ${fmt(gussetOffset)} - eps, ${fmt(baseHeight)} - eps, ${fmt(ribEndX)} + eps, ${fmt(gussetOffset)} + eps, ${ribTop} + eps`,
+    `${fmt(uprightWidth)} - eps, ${ribBack} - eps, ${fmt(baseHeight)} - eps, ${fmt(ribEndX)} + eps, ${ribBack} + eps, ${ribTop} + eps`,
+    `${fmt(uprightWidth)} - eps, ${fmt(gussetOffset)} - eps, ${fmt(baseHeight)} - eps, ${fmt(uprightWidth)} + eps, ${ribBack} + eps, ${ribTop} + eps`,
+    `${fmt(uprightWidth)} - eps, ${fmt(gussetOffset)} - eps, ${fmt(baseHeight)} - eps, ${fmt(ribEndX)} + eps, ${ribBack} + eps, ${fmt(baseHeight)} + eps`
   ];
   const uprightHoles = holes.filter((hole) => hole.center[2] > baseHeight);
 
@@ -173,6 +179,9 @@ export function bracketGeoScript(descriptor: BracketGeometryDescriptor = {}): st
     "Physical Surface(\"gusset_surfaces\") = {gusset[]};",
     ...(holes.length ? ['Physical Surface("hole_surfaces") = {holeSurfaces[]};'] : []),
     ...displayFaces.map(([faceId, box]) => `Physical Surface("${faceId}") = {Surface In BoundingBox{${box}}};`),
+    "slope[] = gusset[];",
+    ...ribPlanes.map((box) => `slope[] -= Surface In BoundingBox{${box}};`),
+    'Physical Surface("face-rib-side") = {slope[]};',
     ...(uprightHoles.length
       ? [`Physical Surface("face-upright-hole") = {${uprightHoles.map((hole) => `Surface In BoundingBox{${holeBoundingBox(hole, dims)}}`).join(", ")}};`]
       : []),

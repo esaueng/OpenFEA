@@ -1,0 +1,60 @@
+/* Supports, loads, material and mesh forms. */
+
+.input-with-unit > span.quantity-converted {
+  color: var(--color-accent);
+  background: var(--color-accent-dim);
+}
+
+.field:has(+ .field-error) {
+  margin-bottom: var(--sp-15);
+}
+
+.field + .field-error {
+  margin: 0 0 14px;
+}
+
+.edit-form .field-error {
+  margin: 0;
+}
+
+/* The longer pressure label needs more than half of the row. */
+.segmented.pressure-direction {
+  grid-template-columns: 2fr 3fr;
+}
+
+/* Two lines are kept free, so the form below stays where it is when a face is picked. */
+.boundary-effect {
+  min-height: calc(2 * var(--lh-loose) * var(--fs-xs));
+  margin: 0 0 14px;
+  color: var(--color-text);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-loose);
+}
+
+.edit-form .boundary-effect {
+  margin: 0;
+}
+
+.entry-effect,
+.entry-warning {
+  display: block;
+  margin: 0;
+  padding: 0 var(--sp-3) var(--sp-2);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-loose);
+}
+
+.entry-effect {
+  color: var(--color-text-muted);
+}
+
+.entry-warning {
+  color: var(--color-warning);
+}
+
+.move-to-picked {
+  display: flex;
+  align-items: center;
+  min-height: var(--control-h-lg);
+  margin: 0;
+}

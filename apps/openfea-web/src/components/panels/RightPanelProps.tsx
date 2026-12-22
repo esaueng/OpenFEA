@@ -109,6 +109,14 @@ export interface RightPanelProps {
    */
   additionalSelectionRefs?: readonly string[];
   onToggleAdditionalSelectionRef?: (selectionRef: string) => void;
+  /**
+   * The support or load whose editor is open in the Supports or Loads panel.
+   * Setting it opens that editor. `onEntryClosed` follows every close that did
+   * not come from this prop (Save, Cancel, removal, another entry opened in the
+   * panel), and should set it back to null so the same entry can open again.
+   */
+  openEntryId?: string | null;
+  onEntryClosed?: () => void;
   /** Named-selection manager actions; the panels show the manager only when supplied. */
   namedSelectionManager?: NamedSelectionManagerActions;
   onFitView: () => void;

@@ -1,9 +1,11 @@
 // A pressure acts normal to the surface everywhere. Studies store a direction
 // vector with it, written when the load was made from the face's average
-// normal ("Into face" / "Out of face") or from a global axis. This module
+// normal ("Into the face" / "Out of the face") or from a global axis. This module
 // reads what that vector means on the faces the load is applied to.
 import type { SurfaceFacetJson } from "@openfea/core";
 import { dot, normalize, type Vec3 } from "./frames";
+
+export type PressureFacet = Pick<SurfaceFacetJson, "normal" | "area">;
 
 export type PressureAction =
   /** Normal to every facet: +1 presses into the material, -1 pulls away from it. */
@@ -27,8 +29,8 @@ export function pressureActionForLoad(input: {
   /** The direction choice stored with it ("Normal", "Opposite normal" or a global axis). Older studies have none. */
   directionMode: unknown;
   /** Every facet the pressure acts on, and those of the face its direction was taken from. */
-  facets: readonly SurfaceFacetJson[];
-  primaryFacets: readonly SurfaceFacetJson[];
+  facets: readonly PressureFacet[];
+  primaryFacets: readonly PressureFacet[];
 }): PressureAction {
   const mode = typeof input.directionMode === "string" ? input.directionMode.trim().toLowerCase().replace(/_/g, " ") : undefined;
   const direction = normalize(input.direction);
@@ -52,7 +54,7 @@ export function pressureActionForLoad(input: {
 }
 
 /** The normal-pressure sense when `direction` is the facets' own normal everywhere, else undefined. */
-function senseAlong(facets: readonly SurfaceFacetJson[], direction: Vec3): 1 | -1 | undefined {
+function senseAlong(facets: readonly PressureFacet[], direction: Vec3): 1 | -1 | undefined {
   const minimum = cosDegrees(PRESSURE_DIRECTION_POLICY.flatFaceToleranceDegrees);
   let sense: 1 | -1 | undefined;
   for (const facet of facets) {
@@ -66,7 +68,7 @@ function senseAlong(facets: readonly SurfaceFacetJson[], direction: Vec3): 1 | -
   return sense;
 }
 
-function faceOrientation(facets: readonly SurfaceFacetJson[]): { meanNormal: Vec3; flat: boolean } | undefined {
+function faceOrientation(facets: readonly PressureFacet[]): { meanNormal: Vec3; flat: boolean } | undefined {
   const sum: Vec3 = [0, 0, 0];
   for (const facet of facets) {
     if (!facet.normal) return undefined;

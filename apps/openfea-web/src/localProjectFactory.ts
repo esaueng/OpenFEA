@@ -1,4 +1,4 @@
-import type { Constraint, DisplayModel, Load, Project, Study, SupportedStudyType } from "@openfea/schema";
+import type { Constraint, DisplayFace, DisplayModel, Load, Project, Study, SupportedStudyType } from "@openfea/schema";
 import { STUDY_ANALYSIS_TYPES, safeParseLocalProject } from "@openfea/schema";
 import { bracketDemoProject, bracketDisplayModel } from "@openfea/samples";
 import { createStudy } from "@openfea/study-core";
@@ -444,8 +444,7 @@ export function createLocalUploadResponse(project: Project, embeddedModel: Embed
 
 function sampleDisplayModelFor(sample: SampleModelId): DisplayModel {
   const meta = SAMPLE_META[sample];
-  const facesBySample: Record<SampleModelId, DisplayModel["faces"]> = {
-    bracket: BRACKET_DISPLAY_FACES,
+  const facesBySample: Record<Exclude<SampleModelId, "bracket">, DisplayModel["faces"]> = {
     plate: [
       { id: "face-base-left", label: "Fixed end face", color: "#4da3ff", center: [-1.9, 0.14, 0], normal: [-1, 0, 0], stressValue: 82 },
       { id: "face-load-top", label: "End payload mass", color: "#f59e0b", center: [1.48, 0.49, 0], normal: [0, 1, 0], stressValue: 118 },
@@ -464,11 +463,19 @@ function sampleDisplayModelFor(sample: SampleModelId): DisplayModel {
     id: `display-${sample}`,
     name: meta.displayName,
     dimensions: meta.dimensions,
-    faces: facesBySample[sample],
+    faces: sample === "bracket" ? BRACKET_DISPLAY_FACES : facesBySample[sample].map((face) => ({ ...face, area: blockFaceAreaMm2(meta.dimensions, face.normal) })),
     ...(sample === "bracket"
       ? { coreCloudGeometry: BRACKET_CORE_CLOUD_GEOMETRY }
       : { coreCloudGeometry: structuredBlockGeometryForSample(meta.dimensions, sample) })
   };
+}
+
+/** The area of the block side that faces along `normal`. */
+function blockFaceAreaMm2(dimensions: DisplayModel["dimensions"], normal: DisplayFace["normal"]): number | undefined {
+  if (!dimensions) return undefined;
+  const sides = [dimensions.x, dimensions.y, dimensions.z];
+  const [across, up] = sides.filter((_side, axis) => normal[axis] === 0);
+  return across! * up! * (dimensions.units === "m" ? 1e6 : 1);
 }
 
 function structuredBlockGeometryForSample(dimensions: DisplayModel["dimensions"], sample: SampleModelId): NonNullable<DisplayModel["coreCloudGeometry"]> | undefined {

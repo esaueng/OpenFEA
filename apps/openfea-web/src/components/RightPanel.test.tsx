@@ -292,7 +292,7 @@ describe("RightPanel advanced loads", () => {
     });
 
     expect(html).toContain("Remote point coordinates");
-    expect(html).toContain("not a rigid MPC coupling");
+    expect(html).toContain("not a rigid link (MPC)");
     expect(html).toContain("Surface traction");
     expect(html).toContain("Body force");
   });
@@ -307,7 +307,7 @@ describe("RightPanel advanced loads", () => {
 
     expect(html).toContain("Opposing face");
     expect(html).toContain("Bottom face");
-    expect(html).toContain("Bonded-linear approximation only");
+    expect(html).toContain("An approximation: it only pulls the two faces together.");
   });
 });
 describe("RightPanel result probes", () => {
@@ -2525,7 +2525,7 @@ describe("2026-09 interaction review stage 0 guards", () => {
     const displaced: Study = { ...study, constraints: [{ id: "pd-1", type: "prescribed_displacement", selectionRef: "selection-top", parameters: { value: 2, component: "y", units: "mm" }, status: "complete" }] };
     expect(renderPanel("supports", { study: displaced })).toContain('<option value="prescribed_displacement">Displacement</option>');
     const form = renderToStaticMarkup(<SupportEditForm support={displaced.constraints[0]!} study={displaced} displayModel={displayModel} unitSystem="SI" onSave={vi.fn()} onCancel={vi.fn()} />);
-    expect(form).toMatch(/>Displacement<span class="input-with-unit"><input type="number" value="2"/);
+    expect(form).toMatch(/>Displacement<span class="input-with-unit"><input type="text"[^>]* value="2"/);
     expect(form).toContain('<option value="y" selected="">Y</option>');
   });
 
@@ -2542,7 +2542,7 @@ describe("2026-09 interaction review stage 0 guards", () => {
     const thermal = StudySchema.parse({ ...study, type: "steady_state_thermal" });
     const html = renderPanel("supports", { study: thermal, draftSupportTemperature: 100 });
 
-    expect(html).toContain('type="number" value="100"');
+    expect(html).toMatch(/>Temperature<span class="input-with-unit"><input type="text"[^>]* value="100"/);
   });
 
   test("names load-case and combination toggles for assistive technology (D22)", () => {
@@ -2606,8 +2606,7 @@ describe("select-then-act and re-targeting (2026-09 review F1, D3, F3)", () => {
   test("edit forms offer to move an entry to the face picked in the viewer", () => {
     // Both edit forms name the picked face in project units (stored labels carry a mm²
     // suffix); SupportsLoadsPanels.test renders them on imperial and metric projects.
-    expect(rightPanelSource.match(/<span>Move to \{pickedFaceLabel\} \(picked in the viewer\)<\/span>/g)).toHaveLength(2);
-    expect(rightPanelSource.match(/const pickedFaceLabel = pickedElsewhere \? stepFaceLabelForUnits\(pickedElsewhere\.label, pickedElsewhere\.area, unitSystem\) : "";/g)).toHaveLength(2);
+    expect(rightPanelSource.match(/<MoveToPickedFace face=\{pickedElsewhere\}/g)).toHaveLength(2);
     expect(rightPanelSource).not.toContain("Move to {pickedElsewhere.label}");
     expect(rightPanelSource).toContain("onSave(previewLoad, targetFace)");
     expect(rightPanelSource).toContain("onSave({ ...support, type, parameters: savedParameters() }, targetFace)");

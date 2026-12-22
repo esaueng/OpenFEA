@@ -1,6 +1,7 @@
-import { useState, type ReactNode } from "react";
-import { displayUnit, fromDisplayUnit, toDisplayUnit, type UnitKind } from "@openfea/units";
+import { useId, useState, type ReactNode } from "react";
+import { displayUnit, parseQuantity, toDisplayUnit, type UnitKind } from "@openfea/units";
 import type { UnitSystem } from "../../unitDisplay";
+import "../../styles/forms.css";
 
 /** A stored value as editable text in the project's unit. */
 export function quantityText(stored: number, kind: UnitKind, unitSystem: UnitSystem): string {
@@ -9,43 +10,68 @@ export function quantityText(stored: number, kind: UnitKind, unitSystem: UnitSys
   return String(Math.abs(shown) >= 1e5 ? Math.round(shown) : Number(shown.toPrecision(6)));
 }
 
-/** Typed text as a stored value; NaN while the text is not a number, so no form can save it. */
+/** Typed text as a stored value; NaN while the text cannot be read, so no form can save it. */
 export function quantityFromText(text: string, kind: UnitKind, unitSystem: UnitSystem): number {
-  return text.trim() === "" ? Number.NaN : fromDisplayUnit(Number(text), kind, unitSystem);
+  const parsed = parseQuantity(text, kind, unitSystem);
+  return parsed.ok ? parsed.stored : Number.NaN;
 }
 
-/** One number with its unit: stored in the kind's stored unit, typed in the project's. */
-export function QuantityField({ label, kind, value, unitSystem, onChange, errorId }: {
+/**
+ * One number with its unit: stored in the kind's stored unit, shown in the
+ * project's. It also takes another unit, such as "5 kN" or "2 in": the unit box
+ * then shows the converted value, and leaving the field writes it in.
+ */
+export function QuantityField({ label, kind, value, unitSystem, onChange, error, placeholder }: {
   label: ReactNode;
   kind: UnitKind;
   value: number;
   unitSystem: UnitSystem;
+  /** NaN while the text cannot be read. */
   onChange: (stored: number) => void;
-  /** The element that explains why the value is refused. */
-  errorId?: string;
+  /** Why the form refuses the value. Text that cannot be read gives its own reason. */
+  error?: string | null;
+  placeholder?: string;
 }) {
-  // A number input reports "" for "-" and rewriting "0.0" as "0" drops the
-  // digits being typed, so the text stays as typed until the value changes elsewhere.
+  // Rewriting "0.0" as "0" would drop the digits being typed, so the text stays
+  // as typed until the value changes elsewhere.
   const [typed, setTyped] = useState<{ text: string; value: number; unit: string } | null>(null);
+  const unitId = useId();
+  const errorId = useId();
   const unit = displayUnit(kind, unitSystem).symbol;
-  const text = typed && typed.unit === unit && Object.is(typed.value, value) ? typed.text : quantityText(value, kind, unitSystem);
+  const typedText = typed && typed.unit === unit && Object.is(typed.value, value) ? typed.text : null;
+  const parsed = typedText === null ? null : parseQuantity(typedText, kind, unitSystem);
+  const converted = parsed?.ok && parsed.unit !== null;
+  const message = parsed && !parsed.ok && !parsed.empty ? parsed.error : error;
   return (
-    <label className="field">
-      {label}
-      <span className="input-with-unit">
-        <input
-          type="number"
-          value={text}
-          aria-invalid={errorId ? true : undefined}
-          aria-describedby={errorId}
-          onChange={(event) => {
-            const next = quantityFromText(event.currentTarget.value, kind, unitSystem);
-            setTyped({ text: event.currentTarget.value, value: next, unit });
-            onChange(next);
-          }}
-        />
-        {unit && <span>{unit}</span>}
-      </span>
-    </label>
+    <>
+      <label className="field">
+        {label}
+        <span className="input-with-unit">
+          <input
+            type="text"
+            value={typedText ?? quantityText(value, kind, unitSystem)}
+            placeholder={placeholder}
+            autoComplete="off"
+            spellCheck={false}
+            aria-invalid={message ? true : undefined}
+            aria-describedby={[unit ? unitId : "", message ? errorId : ""].filter(Boolean).join(" ") || undefined}
+            onChange={(event) => {
+              const text = event.currentTarget.value;
+              const next = quantityFromText(text, kind, unitSystem);
+              setTyped({ text, value: next, unit });
+              onChange(next);
+            }}
+            onBlur={() => converted && setTyped(null)}
+          />
+          {/* The description, not part of the name, so the name stays the label alone. */}
+          {unit && (
+            <span id={unitId} aria-hidden="true" className={converted ? "quantity-converted" : undefined}>
+              {converted ? `= ${quantityText(value, kind, unitSystem)} ${unit}` : unit}
+            </span>
+          )}
+        </span>
+      </label>
+      {message && <p className="field-error" id={errorId} role="alert">{message}</p>}
+    </>
   );
 }

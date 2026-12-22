@@ -429,7 +429,7 @@ function tractionWarning(label: string, load: Load): Diagnostic {
     id: PRESSURE_AS_TRACTION_DIAGNOSTIC_ID,
     severity: "warning",
     source: "solver",
-    message: `${label}: this pressure has a fixed direction${direction} that is not normal to its faces, so it was applied as a traction in that direction over the full face area. Set its direction to "Into face" for a normal pressure.`,
+    message: `${label}: this pressure has a fixed direction${direction} that is not normal to its faces, so it was applied as a traction in that direction over the full face area. Set its direction to "Into the face" for a normal pressure.`,
     suggestedActions: []
   };
 }

@@ -1,7 +1,8 @@
 import { describe, expect, test } from "vitest";
-import type { OpenFEAModelJson, SurfaceFacetJson } from "@openfea/core";
+import type { CoreSolveDiagnostics, OpenFEAModelJson, SurfaceFacetJson } from "@openfea/core";
 import { StudySchema, type Constraint, type DisplayModel, type Load, type Study } from "@openfea/schema";
 import { buildOpenFeaCoreModelForStudy, mapStudySelections, payloadContactKey } from "./index";
+import { solveCoreStatic } from "@openfea/solver-cpu";
 import { trySolveOpenFeaCoreStudy } from "./solve";
 
 // An uploaded 60 x 20 x 20 mm block in its own frame (Z up), meshed with a
@@ -185,6 +186,22 @@ describe("pressure loads", () => {
     expect(result.summary).toMatchObject({ reactionForceUnits: "N" });
     expect((result.summary as { reactionForce: number }).reactionForce).toBeCloseTo(1e6 * LENGTH * SIDE, 3);
     expect(result.summary.diagnostics ?? []).toEqual([]);
+  });
+
+  test.each([
+    ["into the face", "Opposite normal", [0, 0, -1], 1],
+    ["out of the face (suction)", "Normal", [0, 0, 1], -1]
+  ] as const)("a pressure %s is held by the opposite reaction", (_option, directionMode, direction, upward) => {
+    const model = build(study({
+      loads: [load("pressure", "top", { value: 1, units: "MPa", direction: [...direction], directionMode })],
+      meshSettings: meshSettings(meshFixture())
+    })).model;
+    const solved = solveCoreStatic(model);
+    if (!solved.ok) throw new Error(solved.error.message);
+    const balance = solved.result.diagnostics.find((entry) => (entry as { id?: string }).id === "core-solve-diagnostics") as CoreSolveDiagnostics;
+    const [x, y, z] = balance.reactionVectorN;
+    expect(z).toBeCloseTo(upward * 1e6 * LENGTH * SIDE, 3);
+    expect(Math.hypot(x, y)).toBeLessThan(1e-3);
   });
 
   test("applies a sideways pressure as a traction and says so in every result that uses it", () => {

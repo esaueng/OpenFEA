@@ -13,12 +13,12 @@ import {
   type ManufacturingParameters,
   type ManufacturingProcess
 } from "@openfea/materials";
-import { SUPPORT_COMPONENTS, fixedSupportComponents } from "@openfea/schema";
-import type { Constraint, DisplayFace, DisplayModel, Load, Material, Project, Study, SupportComponent } from "@openfea/schema";
+import type { Constraint, DisplayFace, DisplayModel, Load, Material, Project, Study } from "@openfea/schema";
 import { LOAD_DEFINITIONS, STUDY_TYPES } from "@openfea/study-core";
+import { pressureActionOnFaces } from "../boundaryEffects";
 import { equivalentForceForLoad, unitsForLoadType } from "../loadPreview";
 import { modelDirectionToViewerSpace } from "../modelOrientation";
-import { displayFacesForEntry, supportDescription } from "../supportDescriptions";
+import { displayFacesForEntry, supportDescriptionInGlobalAxes } from "../supportDescriptions";
 import { storedEntryLabel, supportDisplayLabel } from "../supportLabels";
 import {
   formatDensity,
@@ -263,7 +263,7 @@ export function supportTable(study: Study, displayModel: DisplayModel | null, un
     headers: ["Label", "Support", "Target"],
     rows: study.constraints.map((support, index) => [
       supportDisplayLabel(support, supportOrdinal(study.constraints, index)),
-      supportDescriptionInGlobalAxes(support, displayFacesForEntry(study, displayModel ?? undefined, support), displayModel, unitSystem),
+      supportDescriptionInGlobalAxes(support, displayFacesForEntry(study, displayModel ?? undefined, support), displayModel ?? undefined, unitSystem),
       selectionLabels(study, support.selectionRef, support.selectionRefs)
     ]),
     emptyMessage: "No supports recorded."
@@ -276,22 +276,6 @@ function supportOrdinal(constraints: readonly Constraint[], index: number): numb
   return constraints.slice(0, index + 1).filter((support) => prefix(support) === prefix(constraints[index]!)).length;
 }
 
-function supportDescriptionInGlobalAxes(support: Constraint, faces: readonly DisplayFace[], displayModel: DisplayModel | null, unitSystem: UnitSystem): string {
-  return supportDescription(
-    supportInGlobalAxes(support, displayModel),
-    faces.map((face) => ({ ...face, normal: globalDirection(face.normal, displayModel) })),
-    unitSystem
-  );
-}
-
-/** Fixed components are stored per display axis; the solve holds the global ones they map to. */
-function supportInGlobalAxes(support: Constraint, displayModel: DisplayModel | null): Constraint {
-  if (support.type !== "fixed" || support.parameters.components === undefined) return support;
-  const held = new Set<SupportComponent>(fixedSupportComponents(support).map((component) =>
-    SUPPORT_COMPONENTS[globalAxisIndex(SUPPORT_COMPONENTS.indexOf(component) as 0 | 1 | 2, displayModel)]!));
-  return { ...support, parameters: { ...support.parameters, components: SUPPORT_COMPONENTS.filter((component) => held.has(component)) } };
-}
-
 export function loadTable(project: Project, study: Study, displayModel: DisplayModel | null, unitSystem: UnitSystem): ReportTable {
   const cases = "loadCases" in study ? study.loadCases ?? [] : [];
   const showCase = cases.length > 1;
@@ -301,7 +285,7 @@ export function loadTable(project: Project, study: Study, displayModel: DisplayM
       storedEntryLabel(load) ?? `L${index + 1}`,
       loadTypeLabel(load.type),
       loadMagnitude(load, project, unitSystem),
-      loadDirection(load, displayFacesForEntry(study, displayModel ?? undefined, load)[0], displayModel, unitSystem),
+      loadDirection(load, displayFacesForEntry(study, displayModel ?? undefined, load), displayModel, unitSystem),
       load.type === "bolt_preload" && typeof load.parameters.secondarySelectionRef === "string"
         ? `${selectionLabels(study, load.selectionRef, load.selectionRefs)} and ${selectionLabel(study, load.parameters.secondarySelectionRef)}`
         : selectionLabels(study, load.selectionRef, load.selectionRefs),
@@ -336,7 +320,7 @@ function loadMagnitude(load: Load, project: Project, unitSystem: UnitSystem): st
   return `${magnitude} (${formatResultMetric(weight.value, weight.units)} weight)`;
 }
 
-function loadDirection(load: Load, face: DisplayFace | undefined, displayModel: DisplayModel | null, unitSystem: UnitSystem): string {
+function loadDirection(load: Load, faces: readonly DisplayFace[], displayModel: DisplayModel | null, unitSystem: UnitSystem): string {
   if (load.type === "temperature") {
     const reference = temperatureForUnits(Number(load.parameters.referenceTemperature), "°C", unitSystem);
     return `Whole volume, stress-free at ${formatDisplayNumber(reference.value)} ${reference.units}`;
@@ -344,6 +328,13 @@ function loadDirection(load: Load, face: DisplayFace | undefined, displayModel: 
   if (load.type === "heat_generation") return "Whole volume";
   if (load.type === "heat_flux") return Number(load.parameters.value) < 0 ? "Out of the part" : "Into the part";
   const stored = load.parameters.direction;
+  const face = faces[0];
+  if (load.type === "pressure" && face) {
+    const action = pressureActionOnFaces(load, faces);
+    // One axis describes the direction only on a flat face; the vector of a full bore is even zero.
+    const flat = faces.length === 1 && isVector3(stored) && Math.abs(alignment(stored, face.normal)) > ALIGNED && face.surfaceType !== "cylindrical" && face.surfaceType !== "curved";
+    if (action.kind === "normal" && !flat) return `${action.sense > 0 ? "Into" : "Out of"} the face, at right angles to it`;
+  }
   if (!isVector3(stored)) return MISSING;
   const direction = globalDirection(stored, displayModel);
   const axis = direction.findIndex((component) => Math.abs(Math.abs(component) - 1) < 1e-6);

@@ -10,7 +10,7 @@ const bodyTemperature: readonly QuantityInput[] = [
   { key: "referenceTemperature", label: "Stress-free temperature", kind: "temperature", defaultValue: 20, signed: true }
 ];
 
-type LoadShape = Pick<BoundaryDefinition, "label" | "help" | "caution" | "multiFace" | "multiFaceNote" | "restriction"> & {
+type LoadShape = Pick<BoundaryDefinition, "label" | "help" | "caution" | "alongFaceNormal" | "multiFace" | "multiFaceNote" | "restriction"> & {
   storedUnits: string;
   quantity: Omit<QuantityInput, "key">;
   selection?: "face" | "body";
@@ -53,7 +53,8 @@ export const LOAD_DEFINITIONS: Record<LoadType, BoundaryDefinition> = {
   }),
   pressure: loadDefinition("pressure", "structural", {
     label: "Pressure",
-    help: "Force per area on the face, along the chosen direction.",
+    help: "Force per area on the face, at right angles to it everywhere.",
+    alongFaceNormal: true,
     storedUnits: "kPa",
     quantity: { label: "Pressure", kind: "pressure", defaultValue: 100 },
     multiFace: "each",
@@ -86,7 +87,7 @@ export const LOAD_DEFINITIONS: Record<LoadType, BoundaryDefinition> = {
   remote_force: loadDefinition("remote_force", "structural", {
     label: "Remote force",
     help: "A force acting at a point away from the face, applied as a force and a moment.",
-    caution: "Distributed force and moment only; this is not a rigid MPC coupling.",
+    caution: "The force and its moment are spread over the face, which can still bend. It is not a rigid link (MPC).",
     storedUnits: "N",
     quantity: { label: "Force", kind: "force", defaultValue: 500 },
     controls: ["remote_point"],
@@ -100,7 +101,7 @@ export const LOAD_DEFINITIONS: Record<LoadType, BoundaryDefinition> = {
   bolt_preload: loadDefinition("bolt_preload", "structural", {
     label: "Bolt preload",
     help: "Equal and opposite clamping force between two faces.",
-    caution: "Bonded-linear approximation only: no contact, slip, or fastener stiffness.",
+    caution: "An approximation: it only pulls the two faces together. The joint cannot open or slip, and the bolt has no stiffness.",
     storedUnits: "N",
     quantity: { label: "Preload", kind: "force", defaultValue: 500 },
     controls: ["opposing_face"],
