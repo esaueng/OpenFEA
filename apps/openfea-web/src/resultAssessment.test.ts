@@ -25,6 +25,16 @@ describe("buckling verdict", () => {
     expect(buckling(4.2, 8).message).not.toContain("yield");
   });
 
+  test("a part that yields first has only the margin it has against yield", () => {
+    expect(buckling(4.2, 0.7)).toMatchObject({ status: "fail", title: "Yields under the applied load" });
+    expect(buckling(4.2, 0.7).message).toContain("reaches yield before that, at 0.7 times the load");
+    expect(buckling(2, 0.7).status).toBe("fail");
+    expect(buckling(4.2, 1.05)).toMatchObject({ status: "warning", title: "Low margin against yield" });
+    expect(buckling(4.2, 1.5).status).toBe("pass");
+    // Buckling below the load stays the headline.
+    expect(buckling(0.8, 0.7).title).toBe("Buckles under the applied load");
+  });
+
   test("gives no margin without a converged mode", () => {
     expect(assessBuckling({ modes: [], reference: bucklingSummary.reference, warning: "The loads only pull." })).toMatchObject({ status: "unknown", message: "The loads only pull." });
   });

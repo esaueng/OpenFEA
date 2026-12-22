@@ -54,6 +54,12 @@ describe("mesh convergence analysis", () => {
     expect(convergenceHeadline(ladder((h) => 1 - 0.5 * h ** 2, (h) => 100 - 80 * h ** 1.5))).toBe("Displacement converged, peak stress converged");
   });
 
+  test("words an error too small to name as a limit, not as an estimate", () => {
+    const wording = (scale: number) => describeConvergence(analyzeConvergence(ladder((h) => 1 - scale * h ** 2, () => 10)).displacement, "SI");
+    expect(wording(0.5)).toMatch(/mesh independent to about \d/);
+    expect(wording(0.05)).toContain("mesh independent to less than 0.1%.");
+  });
+
   test("limits the extrapolation to the element's own order", () => {
     // A fitted order of 8 is luck; a linear element converges no faster than h^2 in displacement.
     const linear = analyzeConvergence(ladder((h) => 1 - 1e5 * h ** 8, () => 10, { elementType: "Tet4" })).displacement;

@@ -288,7 +288,7 @@ Each analysis opens on its answer.
 | Analysis | Shows |
 | - | - |
 | Static | Stress (von Mises, principal and tensor components), displacement, safety factor. Contact pressure and plastic strain where they apply |
-| Buckling | The load factor of each mode. The lowest decides: at 3 the part buckles under three times your loads, below 1 before they are reached. Of a temperature it multiplies the difference from the stress-free temperature. Real parts are never perfectly straight and buckle earlier |
+| Buckling | The load factor of each mode. The lowest decides: at 3 the part buckles under three times your loads, below 1 before they are reached. Of a temperature it multiplies the difference from the stress-free temperature. Real parts are never perfectly straight and buckle earlier. A part that yields first is judged by its margin against yield |
 | Modal | Frequencies, mode shapes and how much of the mass each mode moves. The size of a mode shape has no physical meaning |
 | Frequency response | Amplitude against frequency, with the peaks marked, and the stress and displacement at the frequency you choose |
 | Dynamic | Frames over time, opened at the highest stress, with velocity and acceleration |

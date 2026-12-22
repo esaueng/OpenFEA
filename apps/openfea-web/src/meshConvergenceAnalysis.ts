@@ -170,7 +170,7 @@ export function describeConvergence(
       return `${label} cannot be judged: it needs three completed meshes of the same element type, each clearly finer than the last.`;
     case "converged":
       return estimate && estimatedError !== undefined
-        ? `${label} is mesh independent to about ${formatPercent(estimatedError)}. It is heading to ${estimate}.`
+        ? `${label} is mesh independent to ${estimatedError < 0.001 ? "" : "about "}${formatPercent(estimatedError)}. It is heading to ${estimate}.`
         : `${label} is mesh independent: the last step changed it by ${formatPercent(lastChange ?? 0)}.`;
     case "not_converged":
       return estimate && estimatedError !== undefined
