@@ -1,10 +1,11 @@
 import { finiteExtrema } from "@openfea/core";
 import { MAX_EMBEDDED_MODEL_BYTES, MAX_VISUAL_MESH_BYTES, isStructuralResultSummary } from "@openfea/schema";
-import type { AnalysisMesh, CustomMaterial, DisplayModel, DynamicSolverSettings, MeshConvergenceRecord, MeshQuality, Project, ResultField, ResultRenderBounds, ResultSummary, RunEvent, RunVariantRef, RunVariantResult, Study, StudyRun } from "@openfea/schema";
+import type { AnalysisMesh, CustomMaterial, DisplayModel, DynamicSolverSettings, MeshConvergenceRecord, MeshQuality, Project, ResultField, ResultRenderBounds, ResultSummary, RunEvent, RunVariantRef, RunVariantResult, Study, StudyAnalysisType, StudyRun } from "@openfea/schema";
 import type { StepGeometryInspection, StepGeometryRepairReport } from "@openfea/mesh-intake";
 import { assertCompatibleManufacturingProcess, bodyIdFromElementBlockName, bodyLabelForId, resolveMaterial } from "@openfea/materials";
 import { unitsForLoadType, type LoadApplicationPoint, type LoadDirection, type LoadDirectionLabel, type LoadType, type PayloadLoadMetadata } from "../loadPreview";
-import { nextLoadLabel, nextSupportLabel } from "../supportLabels";
+import { newSupport, type SupportOptions } from "../supportEntries";
+import { nextLoadLabel } from "../supportLabels";
 import type { PayloadObjectSelection } from "../workspaceViewTypes";
 import { embedUploadedModelFile, type EmbeddedModelFile, type LocalResultBundle, type SolverSurfaceMesh } from "../projectFile";
 import { createLocalBlankProject, createLocalSampleProject, createLocalUploadResponse, openLocalProjectPayload } from "../localProjectFactory";
@@ -62,7 +63,7 @@ export type ModelMutationOptions = {
 };
 
 export type SampleModelId = "bracket" | "plate" | "cantilever";
-export type SampleAnalysisType = "static_stress" | "dynamic_structural" | "modal_analysis" | "steady_state_thermal";
+export type SampleAnalysisType = StudyAnalysisType;
 
 export interface ResultsResponse {
   owner?: { projectId: string; studyId: string };
@@ -650,25 +651,12 @@ function meshCarriesBodyIdentity(study: Study): boolean {
   return artifacts?.actualCoreModel?.model?.elementBlocks?.some((block) => typeof block.name === "string" && bodyIdFromElementBlockName(block.name) !== undefined) ?? false;
 }
 
-export async function addSupport(studyId: string, selectionRef: string | undefined, currentStudy: Study): Promise<{ study: Study; message: string }> {
+export async function addSupport(studyId: string, selectionRef: string | undefined, currentStudy: Study, options: SupportOptions = { type: "fixed" }, additionalRefs: readonly string[] = []): Promise<{ study: Study; message: string }> {
   void studyId;
   if (!currentStudy) throw new Error("Could not add support without an open study.");
-  return {
-    study: {
-      ...currentStudy,
-      constraints: [
-        ...currentStudy.constraints,
-        {
-          id: `constraint-${crypto.randomUUID()}`,
-          type: "fixed" as const,
-          selectionRef: selectionRef ?? currentStudy.namedSelections.find((selection) => selection.entityType === "face")?.id ?? "selection-fixed-face",
-          parameters: { label: nextSupportLabel(currentStudy.constraints, "fixed") },
-          status: "complete" as const
-        }
-      ]
-    },
-    message: "Fixed support added."
-  };
+  const ref = selectionRef ?? currentStudy.namedSelections.find((selection) => selection.entityType === "face")?.id ?? "selection-fixed-face";
+  const { constraint, message } = newSupport(currentStudy.constraints, options, ref, additionalRefs);
+  return { study: { ...currentStudy, constraints: [...currentStudy.constraints, constraint] }, message };
 }
 
 export async function updateStudy(studyId: string, patch: Partial<Study>, message = "Study updated.", currentStudy: Study): Promise<{ study: Study; message: string }> {

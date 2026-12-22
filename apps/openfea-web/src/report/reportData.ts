@@ -14,7 +14,7 @@ import {
 import { inferGlobalCriticalPrintAxis } from "@openfea/study-core";
 import { YIELD_SAFETY_FACTOR_BASIS, safetyFactorLabelWithBasis, safetyFactorLimitPhrase, type ResolvedSafetyFactorBasis } from "../safetyFactorBasis";
 import { supportDisplayLabel } from "../supportLabels";
-import { displayFacesForEntry, structuralSupportDescription } from "../supportDescriptions";
+import { displayFacesForEntry, supportDescription } from "../supportDescriptions";
 import type { SolverMeshSummary } from "../resultFields";
 import { meshQualityElementLabel, meshQualityReportRows } from "../meshQualityDisplay";
 import { formatDeformationFactor, type ResolvedDeformation } from "../resultDeformation";
@@ -622,7 +622,7 @@ function supportTable(study: Study, displayModel: DisplayModel | null, unitSyste
     rows: study.constraints.map((constraint) => [
       // Fixed supports name the components they hold; symmetry supports name
       // the face-normal axis (plan 036 R1.4).
-      structuralSupportDescription(constraint, displayFacesForEntry(study, displayModel ?? undefined, constraint), unitSystem) ?? (constraint.type === "prescribed_temperature" ? `Prescribed temperature (${Number(constraint.parameters.value ?? 0)} ${String(constraint.parameters.units ?? "°C")})` : `Prescribed displacement (${Number(constraint.parameters.value ?? 0)} ${String(constraint.parameters.units ?? "mm")} ${String(constraint.parameters.component ?? "z")})`),
+      supportDescription(constraint, displayFacesForEntry(study, displayModel ?? undefined, constraint), unitSystem),
       selectionLabels(study, constraint.selectionRef, constraint.selectionRefs)
     ]),
     emptyMessage: "No supports recorded."
@@ -687,6 +687,7 @@ function reportLoadTypeLabel(type: Study["loads"][number]["type"]): string {
   if (type === "volume_force") return "Volume force";
   if (type === "remote_force") return "Remote force (distributed wrench)";
   if (type === "bolt_preload") return "Equivalent bolt preload (bonded-linear)";
+  if (type === "unsupported") return "Not supported by this version";
   return "Gravity / payload mass";
 }
 

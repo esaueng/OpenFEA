@@ -19,7 +19,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 import { buildCoreModelFromCloudMesh, elevateVolumeMeshArtifactToTet10, parseGmshMeshToCoreVolumeMesh, type CoreVolumeMeshArtifact } from "@openfea/mesh-intake";
 import { buildOpenFeaCoreModelForStudy } from "@openfea/core-adapter";
-import { StudySchema, type Constraint, type CustomMaterial, type DisplayModel, type Load, type Study } from "@openfea/schema";
+import { StudySchema, type Constraint, type CustomMaterial, type DisplayModel, type Load, type Study, type StudyAnalysisType } from "@openfea/schema";
 import { trySolveOpenFeaCoreStudy } from "./openfeaCoreSolve";
 
 /**
@@ -175,7 +175,7 @@ function buildStoredModel(meshedWith: Study, artifact: CoreVolumeMeshArtifact) {
   return buildCoreModelFromCloudMesh({
     study: {
       id: meshedWith.id,
-      type: meshedWith.type,
+      type: meshedWith.type as StudyAnalysisType,
       materialAssignments: meshedWith.materialAssignments,
       namedSelections: meshedWith.namedSelections,
       constraints: meshedWith.constraints,

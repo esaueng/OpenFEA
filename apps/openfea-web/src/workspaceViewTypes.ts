@@ -1,8 +1,9 @@
 import type { PackedPreparedPlaybackCache } from "./resultPlaybackCache";
+import type { ResultFieldType } from "@openfea/schema/analysisTypes";
 export type { StressComponent } from "@openfea/schema";
 
 export type ViewMode = "model" | "mesh" | "results";
-export type ResultMode = "stress" | "displacement" | "safety_factor" | "velocity" | "acceleration" | "mode_shape" | "temperature" | "heat_flux";
+export type ResultMode = ResultFieldType;
 export type ThemeMode = "dark" | "light";
 export type ProjectionMode = "perspective" | "orthographic";
 export type PrintLayerOrientation = "x" | "y" | "z";

@@ -3640,7 +3640,7 @@ input {
 
 .input-with-unit {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 56px;
+  grid-template-columns: minmax(0, 1fr) auto;
   overflow: hidden;
   background: var(--color-bg);
   border: var(--border-input);
@@ -3664,9 +3664,13 @@ input {
   outline: none;
 }
 
+/* Long units such as BTU/(h·ft²·°F) widen the box instead of being cut off. */
 .input-with-unit > span {
   display: grid;
   place-items: center;
+  min-width: 56px;
+  padding: 0 var(--sp-2);
+  white-space: nowrap;
   color: var(--color-text-muted);
   /* Mixed from the border token, not a fixed dark slate: on the light theme's input
      ground a hardcoded #2a3441 at 45% composited to a mid grey and dropped the muted

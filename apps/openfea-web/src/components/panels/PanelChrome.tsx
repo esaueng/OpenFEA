@@ -6,6 +6,7 @@ import { AlertTriangle, Anchor, ChevronDown, CircleHelp, X } from "lucide-react"
 import { finiteExtrema } from "@openfea/core";
 
 import type { DisplayModel, DynamicSolverSettings, LoadCase, Material, MeshQuality, ResultField, StructuralResultSummary, Study } from "@openfea/schema";
+import { LOAD_DEFINITIONS, STUDY_TYPES } from "@openfea/study-core";
 
 import type { WorkspaceNotice } from "../../workspaceNotice";
 
@@ -52,15 +53,6 @@ export function WorkspaceNoticeBanner({ notice, activeStep, onDismiss, onGoToSte
         )}
       </div>
       {onDismiss && <button type="button" className="remove-glyph" aria-label="Dismiss notice" onClick={onDismiss}><X size={16} /></button>}
-    </div>
-  );
-}
-
-export function EmptyEditableList({ title }: { title: string }) {
-  return (
-    <div className="editable-list">
-      <h3>{title}</h3>
-      <p className="muted">None yet</p>
     </div>
   );
 }
@@ -136,7 +128,8 @@ export const WORKFLOW_STEPS: Array<{ id: StepId; label: string }> = [
 ];
 
 export function workflowStepsForStudy(study: Study) {
-  return study.type === "modal_analysis" ? WORKFLOW_STEPS.filter((step) => step.id !== "loads") : WORKFLOW_STEPS;
+  const { steps } = STUDY_TYPES[study.type];
+  return WORKFLOW_STEPS.filter((step) => steps.includes(step.id));
 }
 
 export function WorkflowNav({ activeStep, study, onStepSelect, slotRef }: { activeStep: StepId; study: Study; onStepSelect: (step: StepId) => void; slotRef?: (element: HTMLDivElement | null) => void }) {
@@ -500,30 +493,12 @@ export function formatSeconds(value: number) {
   return `${value.toLocaleString(undefined, { maximumFractionDigits: 6 })} s`;
 }
 
-export function formatInputValue(value: number) {
-  if (!Number.isFinite(value)) return "";
-  return Number(value.toFixed(3)).toString();
-}
-
 export function loadTypeLabel(type: LoadType) {
-  if (type === "heat_flux") return "Surface heat flux";
-  if (type === "heat_generation") return "Volumetric heat generation";
-  if (type === "gravity") return "Payload mass";
-  if (type === "force") return "Face force (total)";
-  if (type === "surface_traction") return "Surface traction";
-  if (type === "volume_force") return "Volume force";
-  if (type === "remote_force") return "Remote force";
-  if (type === "bolt_preload") return "Equivalent bolt preload";
-  return capitalize(type);
+  return LOAD_DEFINITIONS[type].label;
 }
 
 export function defaultValueForLoadType(type: LoadType) {
-  if (type === "heat_flux") return 10_000;
-  if (type === "heat_generation") return 1_000_000;
-  if (type === "pressure" || type === "surface_traction") return 100;
-  if (type === "volume_force") return 1000;
-  if (type === "gravity") return 5;
-  return 500;
+  return LOAD_DEFINITIONS[type].quantities[0]?.defaultValue ?? 0;
 }
 
 /** "Normal" is the face's outward normal, so "Opposite normal" pushes into the face. */

@@ -71,7 +71,7 @@ describe("buildReportData", () => {
     expect(data.materials.headers).toEqual(["Material / target", "Thermal conductivity (W/(m K))"]);
     expect(data.materials.rows[0]?.[1]).toBe("167");
     expect(data.boundaryFigure.markerKey.join(" ")).toContain("prescribed temperature");
-    expect(data.boundaryFigure.markerKey[0]).toMatch(/^PD 1 — prescribed temperature/);
+    expect(data.boundaryFigure.markerKey[0]).toMatch(/^T 1 — prescribed temperature/);
     expect(data.boundaryFigure.markerKey.join(" ")).toContain("surface heat flux");
     expect(data.boundaryFigure.markerKey.join(" ")).not.toContain("fixed support");
     expect(data.figures.stress.caption).toContain("Undeformed geometry");

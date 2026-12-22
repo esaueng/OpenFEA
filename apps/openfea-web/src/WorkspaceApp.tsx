@@ -1,5 +1,5 @@
 import { lazy, startTransition, Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent } from "react";
-import { DynamicSolverSettingsSchema, isModalResultSummary, isRunResultReadyStatus, isStructuralResultSummary, isThermalResultSummary, ModalSolverSettingsSchema } from "@openfea/schema";
+import { isModalResultSummary, isRunResultReadyStatus, isStructuralResultSummary, isThermalResultSummary, ModalSolverSettingsSchema } from "@openfea/schema";
 import type { Constraint, CustomMaterial, DisplayFace, DisplayModel, DynamicSolverSettings, Load, MeshQuality, ModalSolverSettings, NamedSelection, Project, ResultField, ResultRenderBounds, ResultSummary, RunEvent, RunTimingEstimate, RunVariantRef, RunVariantResult, SafetyFactorBasis, SimulationFidelity, Study } from "@openfea/schema";
 import { CloudUpload, FlaskConical, HardDrive, Keyboard, RotateCcw, X } from "lucide-react";
 import { addLoad, addSupport, assignMaterial, cancelRun, createProject, generateMesh, getResults, getRunVariant, importLocalProject, loadSampleProject, renameProject, repairUploadedStepModel, runMeshConvergence, runSimulation, saveRunReportCaptures, subscribeToRun, updateStudy as saveStudyPatch, uploadModel, type RunSubscription, type SampleAnalysisType, type SampleModelId } from "./lib/api";
@@ -63,8 +63,8 @@ import {
   workflowStepForShortcut
 } from "./appShellState";
 import { displayModelForUnits, formatResultMetric, loadValueForUnits, resultFieldForUnits, resultSummaryForUnits, resultValueForUnits, resultValueFromDisplayUnits, type UnitSystem } from "./unitDisplay";
-import { nextLoadLabel, nextSupportLabel, supportDisplayLabel } from "./supportLabels";
-import { elasticSupportParameters, fixedSupportParameters, formatSupportComponents } from "./supportDescriptions";
+import { studyTypeSwitch } from "./studyTypeSwitch";
+import { nextLoadLabel, supportDisplayLabels } from "./supportLabels";
 import { nextSelectedPayloadObject, shouldClearPayloadSelectionOnViewerMiss } from "./payloadSelection";
 import { hasLegacyStepUploadFaces, hasUnresolvedStepFaceSelections, healStepFaceSelections, healStepHoleSupportSelections, legacyStepFaceHealMessage } from "./stepFaceHealing";
 import { stepGeometryNeedsRepair } from "./stepGeometryState";
@@ -1025,20 +1025,18 @@ export function WorkspaceApp({ initialAction = null, restoredWorkspace: provided
   const supportMarkers = useMemo<ViewerSupportMarker[]>(() => {
     if (!study) return [];
     const faceCounts = new Map<string, number>();
-    let fixedSupportCount = 0;
-    let prescribedSupportCount = 0;
+    const displayLabels = supportDisplayLabels(study.constraints);
     return study.constraints.flatMap((support) => {
       const selection = study.namedSelections.find((item) => item.id === support.selectionRef);
       const faceId = selection?.geometryRefs[0]?.entityId;
       if (!faceId) return [];
       const stackIndex = faceCounts.get(faceId) ?? 0;
       faceCounts.set(faceId, stackIndex + 1);
-      const supportOrdinal = support.type === "fixed" ? ++fixedSupportCount : ++prescribedSupportCount;
       return [{
         id: support.id,
         faceId,
         type: support.type,
-        displayLabel: supportDisplayLabel(support, supportOrdinal),
+        displayLabel: displayLabels.get(support.id) ?? support.id,
         label: (isManagedNamedSelection(selection) ? selection?.name : selection?.geometryRefs[0]?.label) ?? selection?.name ?? "selected face",
         stackIndex
       }];
@@ -2413,41 +2411,9 @@ export function WorkspaceApp({ initialAction = null, restoredWorkspace: provided
   }
 
   function handleChangeStudyType(type: Study["type"]) {
-    if (!study || study.type === type || solverRunning) return;
-    // Backend and fidelity survive the switch; the transient settings are
-    // schema defaults going to dynamic and dropped going back to static.
-    const backend = study.solverSettings.backend;
-    const fidelity = study.solverSettings.fidelity;
-    const carried = { ...(backend ? { backend } : {}), ...(fidelity ? { fidelity } : {}) };
-    const defaultNames = ["Static Stress", "Dynamic Structural", "Modal Analysis", "Steady-State Thermal"];
-    const name = defaultNames.includes(study.name)
-      ? (type === "dynamic_structural" ? "Dynamic Structural" : type === "modal_analysis" ? "Modal Analysis" : type === "steady_state_thermal" ? "Steady-State Thermal" : "Static Stress")
-      : study.name;
-    const patch: Partial<Study> = type === "dynamic_structural"
-      ? { type, name, constraints: study.type === "steady_state_thermal" ? [] : study.constraints, loads: study.type === "steady_state_thermal" ? [] : study.loads, loadCases: study.type === "steady_state_thermal" ? [{ id: "case-default", name: "Default", enabled: true, loadIds: [] }] : study.loadCases, loadCombinations: study.type === "steady_state_thermal" ? [] : study.loadCombinations, solverSettings: DynamicSolverSettingsSchema.parse(carried) }
-      : type === "modal_analysis"
-        ? { type, name, constraints: study.type === "steady_state_thermal" ? [] : study.constraints, loads: study.type === "steady_state_thermal" ? [] : study.loads, solverSettings: ModalSolverSettingsSchema.parse(carried) }
-        : type === "steady_state_thermal"
-          ? { type, name, constraints: [], loads: [], loadCases: [], loadCombinations: [], solverSettings: carried }
-          : { type, name, constraints: study.type === "steady_state_thermal" ? [] : study.constraints, loads: study.type === "steady_state_thermal" ? [] : study.loads, loadCases: study.type === "steady_state_thermal" ? [{ id: "case-default", name: "Default", enabled: true, loadIds: [] }] : study.loadCases, loadCombinations: study.type === "steady_state_thermal" ? [] : study.loadCombinations, solverSettings: carried };
-    void updateStudy(saveStudyPatch(
-      study.id,
-      patch,
-      type === "dynamic_structural"
-        ? study.type === "steady_state_thermal"
-          ? "Study switched to dynamic structural analysis. Thermal boundaries and loads were cleared."
-          : "Study switched to dynamic structural analysis."
-        : type === "modal_analysis"
-          ? study.type === "steady_state_thermal"
-            ? "Study switched to modal analysis. Thermal boundaries and loads were cleared."
-            : "Study switched to modal analysis. Saved loads are not used by the modal solve."
-          : type === "steady_state_thermal"
-            ? "Study switched to steady-state thermal analysis. Structural supports and loads were cleared."
-            : study.type === "steady_state_thermal"
-              ? "Study switched to static stress analysis. Thermal boundaries and loads were cleared."
-              : "Study switched to static stress analysis.",
-      study
-    ));
+    if (!study || study.type === type || type === "unsupported" || solverRunning) return;
+    const { patch, message } = studyTypeSwitch(study, type);
+    void updateStudy(saveStudyPatch(study.id, patch, message, study));
   }
 
   function normalizedDynamicSolverSettings(
@@ -3134,107 +3100,12 @@ export function WorkspaceApp({ initialAction = null, restoredWorkspace: provided
             // working selection is still exactly that selection (plan 036 R1.2).
             const target = namedSelectionAssignmentTarget(study, boundNamedSelectionId, pickedSelectionRef, pickedExtras?.selectionRefs);
             const selectionRef = target.selectionRef;
-            const extras = target.selectionRefs.length ? { selectionRefs: target.selectionRefs } : undefined;
             const reused = selectionRef !== pickedSelectionRef ? study.namedSelections.find((item) => item.id === selectionRef) : undefined;
             if (reused && study.constraints.some((item) => item.selectionRef === reused.id && item.type === (options?.type ?? "fixed"))) {
-              pushMessage(`${reused.name} already has this support. Edit or remove it below.`);
+              pushMessage(`${reused.name} already has this support. Edit or remove it in the list.`);
               return;
             }
-            if (options?.type === "prescribed_temperature") {
-              const constraint: Constraint = {
-                id: `constraint-${crypto.randomUUID()}`,
-                type: "prescribed_temperature",
-                selectionRef: selectionRef ?? "",
-                parameters: { label: nextSupportLabel(study.constraints, "prescribed_temperature"), value: options.value ?? 20, units: "°C" },
-                status: "complete"
-              };
-              void updateStudy(saveStudyPatch(study.id, { constraints: [...study.constraints, constraint] }, "Temperature boundary added.", study));
-              return;
-            }
-            if (options?.type === "prescribed_displacement") {
-              const component = options.component ?? "z";
-              const extraRefs = [...new Set((extras?.selectionRefs ?? []).filter((ref) => ref && ref !== selectionRef))];
-              const constraint: Constraint = {
-                id: `constraint-${crypto.randomUUID()}`,
-                type: "prescribed_displacement",
-                selectionRef: selectionRef ?? "",
-                ...(extraRefs.length ? { selectionRefs: extraRefs } : {}),
-                parameters: {
-                  label: nextSupportLabel(study.constraints, "prescribed_displacement"),
-                  value: options.value ?? 0,
-                  units: "mm",
-                  component
-                },
-                status: "complete"
-              };
-              void updateStudy(saveStudyPatch(
-                study.id,
-                { constraints: [...study.constraints, constraint] },
-                extraRefs.length ? `Prescribed displacement added on ${extraRefs.length + 1} faces.` : "Prescribed displacement added.",
-                study
-              ));
-              return;
-            }
-            const extraRefs = [...new Set((extras?.selectionRefs ?? []).filter((ref) => ref && ref !== selectionRef))];
-            if (options?.type === "elastic_support") {
-              // Elastic (foundation) support, plan 036 R1.5; stiffness in N/m^3.
-              const constraint: Constraint = {
-                id: `constraint-${crypto.randomUUID()}`,
-                type: "elastic_support",
-                selectionRef: selectionRef ?? "",
-                ...(extraRefs.length ? { selectionRefs: extraRefs } : {}),
-                parameters: elasticSupportParameters({ label: nextSupportLabel(study.constraints, "elastic_support") }, options.normalStiffness ?? 0, options.tangentialStiffness ?? 0),
-                status: "complete"
-              };
-              void updateStudy(saveStudyPatch(
-                study.id,
-                { constraints: [...study.constraints, constraint] },
-                extraRefs.length ? `Elastic support added on ${extraRefs.length + 1} faces.` : "Elastic support added.",
-                study
-              ));
-              return;
-            }
-            if (options?.type === "symmetry" || (options?.type === "fixed" && options.components && options.components.length < 3)) {
-              // Symmetry/roller and per-component fixed supports (plan 036 R1.4).
-              const symmetry = options.type === "symmetry";
-              const components = options.components ?? [];
-              const constraint: Constraint = {
-                id: `constraint-${crypto.randomUUID()}`,
-                type: options.type,
-                selectionRef: selectionRef ?? "",
-                ...(extraRefs.length ? { selectionRefs: extraRefs } : {}),
-                parameters: symmetry
-                  ? { label: nextSupportLabel(study.constraints, "symmetry") }
-                  : fixedSupportParameters({ label: nextSupportLabel(study.constraints, "fixed") }, components),
-                status: "complete"
-              };
-              const faces = extraRefs.length ? ` on ${extraRefs.length + 1} faces` : "";
-              void updateStudy(saveStudyPatch(
-                study.id,
-                { constraints: [...study.constraints, constraint] },
-                symmetry ? `Symmetry support added${faces}.` : `Fixed support (${formatSupportComponents(components)}) added${faces}.`,
-                study
-              ));
-              return;
-            }
-            if (!extraRefs.length) {
-              void updateStudy(addSupport(study.id, selectionRef, study));
-              return;
-            }
-            const constraint: Constraint = {
-              id: `constraint-${crypto.randomUUID()}`,
-              type: "fixed",
-              selectionRef: selectionRef ?? "",
-              selectionRefs: extraRefs,
-              parameters: { label: nextSupportLabel(study.constraints, "fixed") },
-              status: "complete"
-            };
-            void updateStudy(saveStudyPatch(
-              study.id,
-              { constraints: [...study.constraints, constraint] },
-              `Fixed support added on ${extraRefs.length + 1} faces.`,
-              study
-            ));
+            void updateStudy(addSupport(study.id, selectionRef, study, options, target.selectionRefs));
           }}
           onUpdateSupport={(support: Constraint, targetFace?: DisplayFace) => {
             const retarget = targetFace ? selectionPatchForFace(study, targetFace) : null;

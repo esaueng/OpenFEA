@@ -1,8 +1,14 @@
 export { isModalResultSummary, isStructuralResultSummary, isThermalResultSummary } from "./resultKinds";
 import { z } from "zod";
-import { SUPPORT_COMPONENTS, type SupportComponent } from "./supports";
-export { SUPPORT_COMPONENTS, elasticSupportStiffness, fixedSupportComponents } from "./supports";
+export { ELASTIC_SUPPORT_STIFFNESS_UNITS, SUPPORT_COMPONENTS, elasticSupportStiffness, fixedSupportComponents } from "./supports";
 export type { SupportComponent } from "./supports";
+import { CONSTRAINT_TYPES, LOAD_TYPES, RESULT_FIELD_TYPES, STUDY_ANALYSIS_TYPES, UNSUPPORTED_TYPE } from "./analysisTypes";
+export { CONSTRAINT_TYPES, LOAD_TYPES, RESULT_FIELD_TYPES, STUDY_ANALYSIS_TYPES, UNSUPPORTED_TYPE, assertNever, isResultFieldType, isSupportedConstraintType, isSupportedLoadType, isSupportedStudyType } from "./analysisTypes";
+export type { ResultFieldType, SupportedConstraintType, SupportedLoadType, SupportedStudyType } from "./analysisTypes";
+import { carryUnsupportedEntry } from "./unsupportedEntries";
+import { CONSTRAINT_PARAMETER_SCHEMAS } from "./boundaryParameters";
+export { ABSOLUTE_ZERO_CELSIUS, CONSTRAINT_PARAMETER_SCHEMAS, LOAD_PARAMETER_SCHEMAS, constraintParameters, loadParameters } from "./boundaryParameters";
+export type { ConstraintParameters, LoadParameters } from "./boundaryParameters";
 import { boundedLocalInput, firstIssueOnly, safeParseLocalPayload } from "./localPayloadValidation";
 export { safeParseLocalPayload } from "./localPayloadValidation";
 
@@ -81,6 +87,9 @@ const MaterialPrintProfileSchema = z
     }
   });
 
+/** Far above any solid, so only a unit mistake exceeds it. */
+export const MAX_THERMAL_EXPANSION_PER_KELVIN = 1e-3;
+
 export const MaterialSchema = z.object({
   id: z.string(),
   name: z.string(),
@@ -97,6 +106,12 @@ export const MaterialSchema = z.object({
   ultimateStrength: z.number().positive().optional(),
   /** Catalog value in W/(m*K); converted explicitly when building mm-based Core models. */
   thermalConductivity: z.number().positive().optional(),
+  /**
+   * Optional secant coefficient of linear thermal expansion in 1/K, near room
+   * temperature. Zero and negative values are real for a few alloys and
+   * ceramics, so only the magnitude is bounded.
+   */
+  thermalExpansionCoefficient: z.number().min(-MAX_THERMAL_EXPANSION_PER_KELVIN).max(MAX_THERMAL_EXPANSION_PER_KELVIN).optional(),
   printProfile: MaterialPrintProfileSchema.optional()
 });
 
@@ -121,67 +136,56 @@ export const NamedSelectionSchema = z.object({
   fingerprint: z.string()
 });
 
-/** Storage unit of elastic-support stiffness (foundation modulus) in studies. */
-export const ELASTIC_SUPPORT_STIFFNESS_UNITS = "N/m^3";
+/**
+ * Fields only an entry of an unknown type carries: the type string the newer
+ * version wrote, and every field the base shape has no place for.
+ */
+const unsupportedEntryShape = {
+  unsupportedType: z.string().optional(),
+  unsupportedFields: z.record(z.string(), z.unknown()).optional()
+};
 
-export const ConstraintSchema = z.object({
+const boundaryEntryShape = {
   id: z.string(),
+  /** One or more face selection ids the entry applies to (multi-face BCs, Decision 2). */
+  selectionRef: z.string(),
+  selectionRefs: z.array(z.string()).optional(),
+  /**
+   * Stored loosely so old projects keep opening. `CONSTRAINT_PARAMETER_SCHEMAS`
+   * and `LOAD_PARAMETER_SCHEMAS` give the typed shape per type.
+   */
+  parameters: z.record(z.string(), z.unknown()),
+  status: z.enum(["not_started", "ready", "warning", "complete"])
+};
+
+const unsupportedBoundaryEntryFallbacks = () => ({ selectionRef: "", parameters: {}, status: "warning" });
+
+export const ConstraintSchema = z.preprocess(carryUnsupportedEntry(CONSTRAINT_TYPES, boundaryEntryShape, unsupportedBoundaryEntryFallbacks), z.object({
+  ...boundaryEntryShape,
+  ...unsupportedEntryShape,
   /**
    * `symmetry` (plan 036 R1.4) is a symmetry/roller support: it constrains the
    * displacement component normal to an axis-aligned face. `elastic_support`
    * (plan 036 R1.5) is a Winkler foundation with `normalStiffness` and
    * `tangentialStiffness` in N/m^3. Every older type parses unchanged.
    */
-  type: z.enum(["fixed", "prescribed_displacement", "prescribed_temperature", "symmetry", "elastic_support"]),
-  /** One or more face selection ids the constraint applies to (multi-face BCs, Decision 2). */
-  selectionRef: z.string(),
-  selectionRefs: z.array(z.string()).optional(),
-  parameters: z.record(z.string(), z.unknown()),
-  status: z.enum(["not_started", "ready", "warning", "complete"])
+  type: z.enum([...CONSTRAINT_TYPES, UNSUPPORTED_TYPE])
 }).superRefine((constraint, context) => {
-  if (constraint.type === "elastic_support") {
-    const { normalStiffness, tangentialStiffness, units } = constraint.parameters;
-    const values = [normalStiffness, tangentialStiffness];
-    if (!values.every((value) => typeof value === "number" && Number.isFinite(value) && value >= 0) || !values.some((value) => typeof value === "number" && value > 0)) {
-      context.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ["parameters"],
-        message: "Elastic support stiffnesses must be finite, non-negative numbers in N/m^3, with at least one positive."
-      });
-    }
-    if (units !== undefined && units !== ELASTIC_SUPPORT_STIFFNESS_UNITS) {
-      context.addIssue({ code: z.ZodIssueCode.custom, path: ["parameters", "units"], message: `Elastic support stiffness is stored in ${ELASTIC_SUPPORT_STIFFNESS_UNITS}.` });
-    }
-    return;
+  // Only the shapes that shipped with a storage rule are refused here. Every
+  // other type was once saved unchecked, so an incomplete entry still opens
+  // and `validateStudy` reports it.
+  if (constraint.type !== "fixed" && constraint.type !== "elastic_support") return;
+  const parameters = CONSTRAINT_PARAMETER_SCHEMAS[constraint.type].safeParse(constraint.parameters);
+  for (const issue of parameters.error?.issues ?? []) {
+    context.addIssue({ code: z.ZodIssueCode.custom, path: ["parameters", ...issue.path], message: issue.message });
   }
-  // Per-component fixed supports (plan 036 R1.4): an optional, non-empty set
-  // of distinct global components. Absent means all three, so every fixed
-  // support saved before the field existed still holds x, y and z.
-  if (constraint.type !== "fixed" || constraint.parameters.components === undefined) return;
-  const components = constraint.parameters.components;
-  if (
-    !Array.isArray(components) ||
-    components.length === 0 ||
-    components.some((component) => !SUPPORT_COMPONENTS.includes(component as SupportComponent)) ||
-    new Set(components).size !== components.length
-  ) {
-    context.addIssue({
-      code: z.ZodIssueCode.custom,
-      path: ["parameters", "components"],
-      message: "Fixed support components must be a non-empty list of distinct x, y and z."
-    });
-  }
-});
+}));
 
-export const LoadSchema = z.object({
-  id: z.string(),
-  type: z.enum(["force", "pressure", "gravity", "surface_traction", "volume_force", "remote_force", "bolt_preload", "heat_flux", "heat_generation"]),
-  selectionRef: z.string(),
-  /** Additional face selection ids the load applies to (multi-face BCs, Decision 2). */
-  selectionRefs: z.array(z.string()).optional(),
-  parameters: z.record(z.string(), z.unknown()),
-  status: z.enum(["not_started", "ready", "warning", "complete"])
-});
+export const LoadSchema = z.preprocess(carryUnsupportedEntry(LOAD_TYPES, boundaryEntryShape, unsupportedBoundaryEntryFallbacks), z.object({
+  ...boundaryEntryShape,
+  ...unsupportedEntryShape,
+  type: z.enum([...LOAD_TYPES, UNSUPPORTED_TYPE])
+}));
 
 export const LoadCaseSchema = z.object({
   id: boundedId,
@@ -203,7 +207,7 @@ export const LoadCombinationSchema = z.object({
 });
 
 const Vec3Schema = z.tuple([finiteNumber, finiteNumber, finiteNumber]);
-export const StudyAnalysisTypeSchema = z.enum(["static_stress", "dynamic_structural", "modal_analysis", "steady_state_thermal"]);
+export const StudyAnalysisTypeSchema = z.enum(STUDY_ANALYSIS_TYPES);
 export const MeshQualitySchema = z.enum(["coarse", "medium", "fine", "ultra"]);
 // "auto" means the user never made an explicit backend choice; the run router
 // resolves it (local — the client cloud solve path was retired in B4a). An
@@ -317,7 +321,7 @@ export const ResultFieldSchema = z.object({
   id: boundedId,
   runId: boundedId,
   variantId: boundedId.optional(),
-  type: z.enum(["stress", "displacement", "safety_factor", "velocity", "acceleration", "mode_shape", "temperature", "heat_flux"]),
+  type: z.enum(RESULT_FIELD_TYPES),
   component: StressComponentSchema.optional(),
   location: z.enum(["node", "element", "face"]),
   values: z.array(finiteNumber).max(MAX_RESULT_FIELD_VALUES),
@@ -584,8 +588,37 @@ export const ThermalStudySchema = StudyBaseSchema.extend({
   }).passthrough()
 });
 
-const StudyUnionSchema = z.union([StaticStudySchema, DynamicStudySchema, ModalStudySchema, ThermalStudySchema]);
-export const StudySchema = z.preprocess(migrateLegacyStructuralVariants, StudyUnionSchema);
+/** A study type this version does not know. It is shown, saved and never solved. */
+export const UnsupportedStudySchema = StudyBaseSchema.extend({
+  ...unsupportedEntryShape,
+  type: z.literal(UNSUPPORTED_TYPE),
+  solverSettings: z.object({
+    backend: SolverBackendSchema.optional(),
+    fidelity: SimulationFidelitySchema.optional()
+  }).passthrough()
+});
+
+const carryUnsupportedStudy = carryUnsupportedEntry(STUDY_ANALYSIS_TYPES, UnsupportedStudySchema.shape, () => ({
+  projectId: "",
+  name: "Unsupported study",
+  geometryScope: [],
+  materialAssignments: [],
+  namedSelections: [],
+  contacts: [],
+  constraints: [],
+  loads: [],
+  meshSettings: { preset: "medium", status: "not_started" },
+  solverSettings: {},
+  validation: [],
+  runs: []
+}));
+
+const StudyUnionSchema = z.union([StaticStudySchema, DynamicStudySchema, ModalStudySchema, ThermalStudySchema, UnsupportedStudySchema]);
+export const StudySchema = z.preprocess(prepareStoredStudy, StudyUnionSchema);
+
+function prepareStoredStudy(value: unknown): unknown {
+  return migrateLegacyStructuralVariants(carryUnsupportedStudy(value));
+}
 
 function migrateLegacyStructuralVariants(value: unknown): unknown {
   if (!value || typeof value !== "object") return value;
@@ -840,11 +873,12 @@ export const ProjectSchema = z.object({
 
 // Keep the public schemas' full diagnostic contract. At the untrusted local
 // boundary the same constraints stop after the first cross-reference issue.
-const LocalStudySchema = z.preprocess(migrateLegacyStructuralVariants, z.union([
+const LocalStudySchema = z.preprocess(prepareStoredStudy, z.union([
   StaticStudyBaseSchema.superRefine(firstIssueOnly((study, context) => validateStructuralVariants(study, context, true))),
   DynamicStudyBaseSchema.superRefine(firstIssueOnly((study, context) => validateStructuralVariants(study, context, false))),
   ModalStudySchema,
-  ThermalStudySchema
+  ThermalStudySchema,
+  UnsupportedStudySchema
 ]));
 const LocalProjectSchema = ProjectSchema.extend({ studies: z.array(LocalStudySchema) });
 export function safeParseLocalProject(value: unknown) {
@@ -1019,6 +1053,10 @@ export const RunEventSchema = z.object({
 
 export type Diagnostic = z.infer<typeof DiagnosticSchema>;
 export type StudyAnalysisType = z.infer<typeof StudyAnalysisTypeSchema>;
+/** Includes the inert `"unsupported"` stand-in; `StudyAnalysisType` does not. */
+export type StudyType = Study["type"];
+export type ConstraintType = Constraint["type"];
+export type LoadType = Load["type"];
 export type MeshQuality = z.infer<typeof MeshQualitySchema>;
 export type SolverBackend = z.infer<typeof SolverBackendSchema>;
 export type SimulationFidelity = z.infer<typeof SimulationFidelitySchema>;

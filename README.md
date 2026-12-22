@@ -18,8 +18,8 @@ Import CAD or create an analytic STEP part, assign materials and boundary condit
 | --- | --- |
 | Studies | Linear static stress, transient structural dynamics, modal analysis, and steady-state thermal conduction. |
 | Geometry | STEP/STP, STL, and OBJ import; analytic parametric STEP parts; bracket, beam, and cantilever samples; face selection, dimensions, orientation, and open sections. |
-| Materials and boundaries | Starter and project-specific materials, additive-manufacturing print settings, structural supports, prescribed temperatures, and thermal loads. |
-| Structural loads | Total face force, pressure, surface traction, volume force, remote force, payload mass, and static equivalent bolt preload. Load cases, static combinations, and envelopes. |
+| Materials and boundaries | Starter and project-specific materials, additive-manufacturing print settings, structural supports, fixed temperatures, and heat loads. |
+| Structural loads | Force, pressure, surface traction, body force, remote force, payload mass, and static equivalent bolt preload. Load cases, static combinations, and envelopes. |
 | Meshing | Browser WebAssembly volume meshing, coarse through ultra presets, multi-body connections, and a static mesh-convergence ladder. |
 | Results | Stress, displacement, safety factor, dynamic playback, natural frequencies and mode shapes, temperature, and heat flux as applicable. |
 | Sharing | Portable `.openfea.json` projects with geometry and saved results, an offline HTML result viewer, selected-state CSV/VTU, and HTML/PDF reports. |

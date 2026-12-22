@@ -350,6 +350,9 @@ export function openFeaCoreEligibility(
   if (study.type !== "static_stress" && study.type !== "dynamic_structural" && study.type !== "modal_analysis" && study.type !== "steady_state_thermal") {
     return { ok: false, reason: "OpenFEA Core browser solve does not support this analysis type." };
   }
+  if (study.constraints.some((constraint) => constraint.type === "unsupported") || (study.type !== "modal_analysis" && study.loads.some((load) => load.type === "unsupported"))) {
+    return { ok: false, reason: "This study has a support or load made by a newer version of OpenFEA. Remove it before solving here." };
+  }
   if (study.meshSettings.status !== "complete") return { ok: false, reason: "OpenFEA Core requires a completed mesh step." };
   if (!displayModel?.dimensions || !positiveDimensions(displayModel.dimensions)) {
     return { ok: false, reason: "OpenFEA Core requires usable block-like display dimensions." };
@@ -1373,6 +1376,7 @@ function localStepsForStudy(
   boundaryConditions: string[],
   coreLoadNameByStudyLoadId: ReadonlyMap<string, string>
 ): StepJson[] {
+  if (study.type === "unsupported") throw new Error("OpenFEA Core browser solve does not support this analysis type.");
   if (study.type === "modal_analysis") {
     return [{ name: "modalStep", type: "modal", boundaryConditions, modeCount: modalSettingsForStudy(study).modeCount }];
   }

@@ -298,11 +298,17 @@ export function estimateSolveTime(input: SolveTimeInput): SolveTimeEstimate | nu
   };
 }
 
-export function estimateAnalysisForStudy(study: Pick<Study, "type">): EstimateAnalysis {
-  if (study.type === "modal_analysis") return "modal";
-  if (study.type === "dynamic_structural") return "dynamic";
-  if (study.type === "steady_state_thermal") return "thermal";
-  return "static";
+const ESTIMATE_ANALYSIS: Record<Study["type"], EstimateAnalysis | null> = {
+  static_stress: "static",
+  dynamic_structural: "dynamic",
+  modal_analysis: "modal",
+  steady_state_thermal: "thermal",
+  unsupported: null
+};
+
+/** Null when no benchmark covers the study type, so no time is shown for it. */
+export function estimateAnalysisForStudy(study: Pick<Study, "type">): EstimateAnalysis | null {
+  return ESTIMATE_ANALYSIS[study.type];
 }
 
 /**
@@ -345,6 +351,7 @@ export function solveTimeEstimateForStudy(study: Study, displayModel: Pick<Displ
   const nodes = study.meshSettings.summary?.nodes;
   if (typeof nodes !== "number") return null;
   const analysis = estimateAnalysisForStudy(study);
+  if (!analysis) return null;
   return estimateSolveTime({
     analysis,
     elementOrder: elementOrderForStudy(study),

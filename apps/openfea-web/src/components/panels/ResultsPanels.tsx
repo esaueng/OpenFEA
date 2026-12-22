@@ -91,7 +91,7 @@ export function ThermalResultsPanelContent({
         <button type="button" className={resultMode === "heat_flux" ? "active" : ""} aria-pressed={resultMode === "heat_flux"} disabled={resultControlsBusy} onClick={() => onResultModeChange("heat_flux")}>Heat flux</button>
       </div>
       {project.unitSystem === "US" && (
-        <p className="muted">Imperial display converts temperatures only. Heat flux and heat rates stay in {resultSummary.heatFluxUnits} and W.</p>
+        <p className="muted">Heat rates are shown in W.</p>
       )}
       <div className="summary-box">
         <Info label="Energy balance error" value={formatResultMetric(resultSummary.energyBalanceRelativeError * 100, "%")} />

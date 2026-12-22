@@ -10,6 +10,9 @@ import {
   ResultSummarySchema,
   assessResultFailure,
   isStructuralResultSummary,
+  LOAD_TYPES,
+  RESULT_FIELD_TYPES,
+  STUDY_ANALYSIS_TYPES,
   type DisplayModel,
   type Project,
   type ResultField,
@@ -94,15 +97,13 @@ interface IdleCallbackHandle {
 
 const STEPS: StepId[] = ["model", "material", "supports", "loads", "mesh", "run", "results"];
 const VIEW_MODES: ViewMode[] = ["model", "mesh", "results"];
-const RESULT_MODES: ResultMode[] = ["stress", "displacement", "safety_factor", "velocity", "acceleration", "mode_shape"];
+const RESULT_MODES: readonly ResultMode[] = RESULT_FIELD_TYPES;
 const STRESS_COMPONENTS: StressComponent[] = ["von_mises", "principal_max", "principal_min", "max_shear"];
 const THEMES: ThemeMode[] = ["dark", "light"];
 const PROJECTION_MODES: ProjectionMode[] = ["perspective", "orthographic"];
 const SECTION_PLANE_AXES: SectionPlaneState["axis"][] = ["x", "y", "z"];
-const LOAD_TYPES: LoadType[] = ["force", "pressure", "gravity", "surface_traction", "volume_force", "remote_force", "bolt_preload"];
 const LOAD_DIRECTIONS: LoadDirectionLabel[] = [...LOAD_DIRECTION_LABELS];
 const SAMPLE_MODELS: SampleModelId[] = ["bracket", "plate", "cantilever"];
-const SAMPLE_ANALYSIS_TYPES: SampleAnalysisType[] = ["static_stress", "dynamic_structural", "modal_analysis", "steady_state_thermal"];
 
 export function buildAutosavedWorkspace({
   project,
@@ -408,9 +409,10 @@ export function parseResultBundle(value: unknown, options: ParseResultBundleOpti
   const explicitVariantRefs = variantRefs.success ? variantRefs.data : [];
   const requestedActiveVariantId = typeof value.activeVariantId === "string" ? value.activeVariantId : undefined;
   const activeExplicitRef = explicitVariantRefs.find((reference) => reference.id === requestedActiveVariantId) ?? explicitVariantRefs[0];
+  // Load cases belong to structural results; a modal or thermal run has none.
   const structuralVariants = parsedVariants.length
     ? parsedVariants
-    : "analysisType" in summary.data && summary.data.analysisType === "modal_analysis"
+    : !isStructuralResultSummary(summary.data)
       ? []
       : [activeExplicitRef
         ? {
@@ -636,7 +638,7 @@ function parseUiSnapshot(value: unknown): WorkspaceUiSnapshot | null {
     draftLoadValue: readFiniteNumber(value.draftLoadValue, 500),
     draftLoadDirection: readEnum(value.draftLoadDirection, LOAD_DIRECTIONS, "-Z"),
     sampleModel: readEnum(value.sampleModel, SAMPLE_MODELS, "bracket"),
-    sampleAnalysisType: readEnum(value.sampleAnalysisType, SAMPLE_ANALYSIS_TYPES, "static_stress"),
+    sampleAnalysisType: readEnum(value.sampleAnalysisType, STUDY_ANALYSIS_TYPES, "static_stress"),
     activeRunId: typeof value.activeRunId === "string" ? value.activeRunId : "",
     completedRunId: typeof value.completedRunId === "string" ? value.completedRunId : "",
     runProgress: clamp(readFiniteNumber(value.runProgress, 0), 0, 100),
