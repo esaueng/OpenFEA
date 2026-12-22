@@ -1568,4 +1568,3 @@ function finiteOr(value: unknown, fallback: number): number {
 function isDynamicLoadProfile(value: unknown): value is DynamicSolverSettings["loadProfile"] {
   return value === "ramp" || value === "step" || value === "quasi_static" || value === "sinusoidal";
 }
-
