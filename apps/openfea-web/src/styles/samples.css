@@ -1,0 +1,190 @@
+/* What a sample can show: a labelled list beside the samples on the start screen,
+   an even grid of names in the inspector and on phones. */
+.sample-analysis-picker {
+  display: grid;
+  gap: var(--sp-1);
+}
+
+.sample-analysis-picker button {
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+  align-content: center;
+  padding: var(--sp-2) var(--sp-3);
+  color: var(--color-text);
+  text-align: left;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+}
+
+.sample-analysis-picker button:hover {
+  background: var(--color-surface-hover);
+}
+
+.sample-analysis-picker button[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--color-accent) 14%, transparent);
+  border-color: var(--color-accent-border);
+}
+
+.sample-analysis-picker strong {
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-medium);
+}
+
+.sample-analysis-picker small {
+  color: var(--color-text-muted);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-tight);
+}
+
+.sample-analysis-picker.compact {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.sample-analysis-picker.compact button {
+  min-height: var(--control-h-md);
+  padding: var(--sp-1) var(--sp-2);
+  text-align: center;
+  border-color: var(--color-border);
+}
+
+.start-brand .start-lede {
+  max-width: 68ch;
+  font-size: var(--fs-md);
+  line-height: var(--lh-normal);
+  text-wrap: balance;
+}
+
+.start-section-header p {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+}
+
+.start-samples-layout {
+  display: grid;
+  grid-template-columns: 250px minmax(0, 1fr);
+  gap: var(--sp-4);
+  align-items: start;
+}
+
+.start-sample-list {
+  display: grid;
+  gap: var(--sp-25);
+}
+
+/* Shown where the picker has no room for the questions. */
+.start-sample-question {
+  display: none;
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+}
+
+/* Three classes deep, to win over the narrow-window card of app.css. */
+.start-samples .start-sample-list .sample-option-card {
+  min-height: 0;
+  grid-template-columns: 132px minmax(0, 1fr);
+  grid-template-rows: auto auto;
+  gap: var(--sp-2) var(--sp-3);
+  align-items: center;
+}
+
+.start-samples .start-sample-list .sample-option-card .sample-thumbnail {
+  grid-row: 1 / span 2;
+  height: 86px;
+}
+
+.sample-option-lesson {
+  display: block;
+  margin-top: var(--sp-1);
+  color: var(--color-text);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-snug);
+}
+
+.start-sample-list .sample-option-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px var(--sp-3);
+}
+
+/* The inspector: the thumbnail beside the words, with the lesson under both. */
+.panel-sample-grid .sample-option-card.compact {
+  min-height: 0;
+  grid-template-columns: 78px minmax(0, 1fr);
+}
+
+.panel-sample-grid .sample-option-card.compact .sample-thumbnail {
+  height: 62px;
+}
+
+.panel-sample-grid .sample-option-lesson {
+  font-size: var(--fs-xs);
+}
+
+.sample-chooser {
+  display: grid;
+  gap: var(--sp-3);
+}
+
+/* The size leads the part's facts, because a wrong unit shows there first. */
+.summary-box.part-facts {
+  margin: 0 0 var(--gap-block);
+}
+
+.orientation-controls + .panel-copy {
+  margin-top: var(--sp-2);
+}
+
+.part-size {
+  display: grid;
+  gap: 2px;
+  margin-bottom: var(--sp-2);
+}
+
+.part-size strong {
+  color: var(--color-text);
+  font-family: var(--font-mono);
+  font-size: var(--fs-lg);
+  font-weight: var(--fw-medium);
+  overflow-wrap: anywhere;
+}
+
+.part-size small {
+  color: var(--color-text-muted);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-snug);
+}
+
+@media (max-width: 760px) {
+  .start-samples-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .start-samples-layout .sample-analysis-picker {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .start-samples-layout .sample-analysis-picker button {
+    min-height: var(--control-h-touch);
+    border-color: var(--color-border);
+  }
+
+  .start-samples-layout .sample-analysis-picker small {
+    display: none;
+  }
+
+  .start-sample-question {
+    display: block;
+  }
+
+  .start-samples .start-sample-list .sample-option-card {
+    grid-template-columns: 96px minmax(0, 1fr);
+  }
+
+  .start-samples .start-sample-list .sample-option-card .sample-thumbnail {
+    height: 66px;
+  }
+}

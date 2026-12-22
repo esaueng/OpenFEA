@@ -5,7 +5,8 @@ import { describeRunSetup, runSetupChanges } from "./runSetup";
 import { createLocalStudy } from "./localProjectFactory";
 import { sampleProject } from "./state/testSupport";
 
-const { project, displayModel, study } = await sampleProject();
+const { project, displayModel, study: sample } = await sampleProject();
+const study: Study = { ...sample, loads: sample.loads.map((load) => ({ ...load, parameters: { ...load.parameters, value: 500, direction: [0, -1, 0] } })) } as Study;
 const describeSetup = (nextStudy: Study, nextProject: Project = project, nextModel = displayModel) => describeRunSetup({ project: nextProject, study: nextStudy, displayModel: nextModel });
 const base = describeSetup(study);
 const changesTo = (patch: Partial<Study>, unitSystem: "SI" | "US" = "SI") => runSetupChanges(base, describeSetup({ ...study, ...patch } as Study), unitSystem);

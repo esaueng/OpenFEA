@@ -47,9 +47,9 @@ describe("deriveStudyForType", () => {
   });
 
   test("the new study has no runs of the old one", () => {
-    expect(study.runs.length).toBeGreaterThan(0);
-    expect(derived(study, "modal_analysis").runs).toEqual([]);
-    expect(duplicateOfStudy(project, study, "copy").runs).toEqual([]);
+    const solved = { ...study, runs: [{ id: "run-1", studyId: study.id, status: "complete", jobId: "job-1", solverBackend: "local", solverVersion: "1", diagnostics: [] }] } as Study;
+    expect(derived(solved, "modal_analysis").runs).toEqual([]);
+    expect(duplicateOfStudy(project, solved, "copy").runs).toEqual([]);
   });
 });
 

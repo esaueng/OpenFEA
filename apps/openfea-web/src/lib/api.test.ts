@@ -267,16 +267,16 @@ describe("api", () => {
     expect(response.message).toBe("Bracket Demo loaded.");
   });
 
-  test("loads seeded dynamic sample projects without a network request", async () => {
+  test("loads dynamic sample projects without a network request, with nothing solved yet", async () => {
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
 
-    for (const sample of ["bracket", "plate", "cantilever"] as const) {
+    for (const [sample, direction] of [["bracket", [1, 0, 0]], ["plate", [0, -1, 0]], ["cantilever", [0, -1, 0]], ["column", [1, 0, 0]]] as const) {
       const response = await loadSampleProject(sample, "dynamic_structural");
 
       expect(response.project.studies[0]?.type).toBe("dynamic_structural");
-      expect(response.project.studies[0]?.loads[0]?.parameters.direction).toEqual([0, -1, 0]);
-      expect(response.project.studies[0]?.runs[0]?.id).toBe(`run-${sample}-dynamic-seeded`);
+      expect(response.project.studies[0]?.loads[0]?.parameters.direction).toEqual(direction);
+      expect(response.project.studies[0]?.runs).toEqual([]);
       expect(response.results).toBeUndefined();
     }
     expect(fetchMock).not.toHaveBeenCalled();
@@ -324,11 +324,11 @@ describe("api", () => {
       type: "gravity",
       selectionRef: "selection-load-face",
       parameters: {
-        value: 0.497664,
+        value: expect.closeTo(1.446912, 6),
         units: "kg",
         direction: [0, -1, 0],
         applicationPoint: [1.48, 0.49, 0],
-        payloadMaterialId: "payload-aluminum-6061",
+        payloadMaterialId: "payload-steel",
         payloadVolumeM3: 0.00018432,
         payloadMassMode: "material",
         payloadObject: {

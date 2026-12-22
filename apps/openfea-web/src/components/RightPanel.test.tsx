@@ -22,6 +22,7 @@ import { rebaseSafetyFactorSummary, resolveSafetyFactorBasis } from "../safetyFa
 const rightPanelSource = [
   "RightPanel.tsx",
   "panels/ModelPanel.tsx",
+  "panels/SampleChooser.tsx",
   "panels/MaterialPanel.tsx",
   "panels/SupportsLoadsPanels.tsx",
   "panels/MeshPanel.tsx",
@@ -207,8 +208,8 @@ test("renders per-field range and band controls from the shared color-scale cont
 
 test("keeps sample model and analysis choices as drafts until confirmation", () => {
   expect(rightPanelSource).toContain("const [pendingAnalysisType, setPendingAnalysisType]");
-  expect(rightPanelSource).toContain("onLoadSample(pendingSampleModel, pendingAnalysisType)");
-  expect(rightPanelSource).toContain("onClick={() => handleAnalysisSelect(option.id)}");
+  expect(rightPanelSource).toContain("onLoadSample(pending.id, pendingAnalysisType)");
+  expect(rightPanelSource).toContain("onSelect={setPendingAnalysisType}");
   expect(rightPanelSource).not.toContain("onLoadSample(sample, sampleAnalysisType)");
   // A second click on the same button is not a confirmation: a double-click
   // would pass it. The open project stays in the library, so loading asks only
@@ -352,8 +353,9 @@ describe("RightPanel view tools", () => {
     const rotatedHtml = renderPanel("model", { displayModel: { ...displayModel, orientation: { x: 0, y: 0, z: 90 } } });
     expect(rotatedHtml).toContain('title="Reset model orientation"');
     expect(rotatedHtml).not.toContain('title="Reset model orientation" disabled=""');
-    // The measured dimensions still read in the panel when they are switched on.
-    expect(renderPanel("model", { showDimensions: true })).toContain("Overall dimensions");
+    // The size always reads in the panel, whatever the viewer shows.
+    const measured = { ...displayModel, dimensions: { x: 120, y: 34, z: 88, units: "mm" } };
+    expect(renderPanel("model", { displayModel: measured, showDimensions: false })).toContain("120 × 34 × 88 mm");
   });
 });
 
@@ -829,7 +831,7 @@ describe("RightPanel payload mass controls", () => {
 
   test("heads the model and mesh steps with a question, and the others with their standard names", () => {
     const steps: Array<{ id: StepId; title: string; question?: string }> = [
-      { id: "model", title: "Model", question: "Is this the right part?" },
+      { id: "model", title: "Geometry", question: "Is this the right part?" },
       { id: "material", title: "Material" },
       { id: "supports", title: "Supports" },
       { id: "loads", title: "Loads" },
@@ -903,16 +905,12 @@ describe("RightPanel payload mass controls", () => {
     });
 
     expect(html).toContain("Analysis type");
-    expect(html).toContain("Bracket Demo");
-    expect(html).toContain("Beam Demo");
+    for (const name of ["Static stress", "Buckling", "Modal", "Frequency response", "Dynamic", "Thermal"]) expect(html).toContain(`<strong>${name}</strong>`);
+    // Only the parts that teach something about a changing load.
+    expect(html).toContain("Column Demo");
     expect(html).toContain("Cantilever Demo");
-    expect(html).toContain("Static");
-    expect(html).toContain("Dynamic");
-    expect(html).toContain("Modal");
-    expect(html).toContain("Thermal");
-    expect(html).toContain("sample-analysis-type-grid");
-    expect(html).toContain("Load dynamic sample");
-    expect(html).toContain("Dynamic Structural");
+    expect(html).not.toContain("Beam Demo");
+    expect(html).toContain("Open column sample");
   });
 
   test("renders dynamic run settings only for dynamic structural studies", () => {
@@ -2199,8 +2197,7 @@ describe("RightPanel payload mass controls", () => {
     // Cantilever: 180 x 24 x 24 mm structured block = 103,680 mm^3.
     const aluminumHtml = await renderSampleModelPanel("cantilever", "mat-aluminum-6061");
     const steelHtml = await renderSampleModelPanel("cantilever", "mat-steel");
-    expect(aluminumHtml).toContain("<span>Solved geometry</span><strong>Structured block</strong>");
-    expect(aluminumHtml).not.toContain("simplified procedural bracket");
+    expect(aluminumHtml).not.toContain("simplified bracket");
     expect(aluminumHtml).toContain("103,680 mm");
     expect(aluminumHtml).toContain("279.9 g");
     expect(steelHtml).toContain("103,680 mm");
@@ -2213,20 +2210,18 @@ describe("RightPanel payload mass controls", () => {
     // total mass on the meshed solid reads 0.254 kg because faceted bores remove
     // about 0.9% less material than true cylinders.
     const bracketHtml = await renderSampleModelPanel("bracket", "mat-aluminum-6061");
-    expect(bracketHtml).toContain("<span>Solved geometry</span><strong>Procedural sample (simplified)</strong>");
     expect(bracketHtml).toContain("93,203.7 mm");
     expect(bracketHtml).toContain("251.6 g");
     expect(bracketHtml).not.toContain("111 g");
-    expect(bracketHtml).toContain("simplified procedural bracket");
+    expect(bracketHtml).toContain("simplified bracket");
   });
 
-  test("reports beam structural mass separately from the payload mass", async () => {
+  test("reports the beam's own mass without its payload", async () => {
     const beamHtml = await renderSampleModelPanel("plate", "mat-aluminum-6061");
 
-    // 160 x 11.79 x 15.16 mm structural beam at 2700 kg/m^3; the 0.498 kg payload is a load.
+    // 160 x 11.79 x 15.16 mm structural beam at 2700 kg/m^3; the payload is a load.
     expect(beamHtml).toContain("28,592.6 mm");
     expect(beamHtml).toContain("77.2 g");
-    expect(beamHtml).toContain("Payload mass · 0.498 kg");
   });
 
   test("renders an accessible repair action when uploaded STEP surfaces are open", () => {
@@ -2304,7 +2299,7 @@ describe("RightPanel payload mass controls", () => {
 
   test("offers the parametric part builder in the model panel", () => {
     const html = renderPanel("model");
-    expect(html).toContain("Create parametric part");
+    expect(html).toContain("Build a simple part");
     expect(html).toContain("Add to project");
     expect(html).toContain("Download .step");
   });

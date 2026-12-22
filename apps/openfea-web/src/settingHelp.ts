@@ -51,7 +51,6 @@ export type SettingHelpId =
   | "loadCombinations"
   | "simulationProperties"
   | "assignedMaterial"
-  | "preconfigured"
   | "modeCount"
   | "sweepRange"
   | "sweepPoints"
@@ -130,11 +129,6 @@ export const SETTING_HELP: Record<SettingHelpId, SettingHelp> = {
     body: "The material and process actually attached to this study. The solver reads this, not the selection above. It stays empty until you press Apply material and process, and only the first assignment is used. If it points at a material that no longer exists, such as a deleted custom material, it is called out here and the run is blocked until you choose a valid one.",
     visual: "results"
   },
-  preconfigured: {
-    title: "Preconfigured setup",
-    body: "A written description of how the highlighted sample is arranged (where it is held and where it is loaded), so you know what the demo represents before loading it. It follows whichever sample is highlighted in the picker above rather than the study currently open, and it is fixed explanatory text, not a readout of your setup: editing or deleting the supports and loads does not change it. Shown for sample projects only.",
-    visual: "support"
-  },
   modeCount: {
     title: "Number of modes",
     body: "How many vibration or buckling shapes to calculate, from 1 to 30. The lowest come first and usually matter most: the lowest natural frequency is the easiest to excite, and the lowest buckling load is the one that decides. More modes take longer. Results say how many were found, which can be fewer than asked for.",
@@ -176,8 +170,8 @@ export const SETTING_HELP: Record<SettingHelpId, SettingHelp> = {
     visual: "support"
   },
   sampleModel: {
-    title: "Sample model",
-    body: "Loads a prepared demo part with example supports, loads, and model data. Use this when you want a known setup instead of starting from an uploaded file.",
+    title: "Samples",
+    body: "Opens a part that is already set up for the analysis you pick, as a new project. Each part is offered only for the analyses it teaches something about. Your current project stays in Recent projects on the start screen.",
     visual: "axis"
   },
   dimensions: {

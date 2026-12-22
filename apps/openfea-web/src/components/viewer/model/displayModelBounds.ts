@@ -1,5 +1,6 @@
 import type { DisplayFace, DisplayModel, ResultRenderBounds } from "@openfea/schema";
 import * as THREE from "three";
+import { COLUMN_DISPLAY_SIZE } from "../../../blockSampleGeometry";
 import { BRACKET_DISPLAY } from "../../../bracketDisplayGeometry";
 import { dimensionValuesForDisplayModel } from "../../../modelDimensions";
 import type { SampleModelKind } from "../../../modelSelection";
@@ -12,6 +13,7 @@ export function modelKindForDisplayModel(displayModel: DisplayModel): SampleMode
   if (displayModel.id.includes("uploaded")) return "uploaded";
   if (displayModel.id.includes("plate")) return "plate";
   if (displayModel.id.includes("cantilever")) return "cantilever";
+  if (displayModel.id.includes("column")) return "column";
   return "bracket";
 }
 
@@ -23,6 +25,9 @@ export function dimensionBoundsForDisplayModel(displayModel: DisplayModel) {
   }
   if (kind === "cantilever") {
     return new THREE.Box3().setFromCenterAndSize(new THREE.Vector3(0, CANTILEVER_CENTER_Y, 0), new THREE.Vector3(...CANTILEVER_SIZE));
+  }
+  if (kind === "column") {
+    return new THREE.Box3().setFromCenterAndSize(new THREE.Vector3(0, COLUMN_DISPLAY_SIZE[1] / 2, 0), new THREE.Vector3(...COLUMN_DISPLAY_SIZE));
   }
   if (kind === "uploaded") {
     const dimensions = displayModel.dimensions;

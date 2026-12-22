@@ -17,7 +17,7 @@ Import CAD or create an analytic STEP part, assign materials and boundary condit
 | Area | Capabilities |
 | --- | --- |
 | Studies | Linear static stress, transient structural dynamics, modal analysis, and steady-state thermal conduction. |
-| Geometry | STEP/STP, STL, and OBJ import; analytic parametric STEP parts; bracket, beam, and cantilever samples; face selection, dimensions, orientation, and open sections. |
+| Geometry | STEP/STP, STL, and OBJ import; analytic parametric STEP parts; bracket, beam, cantilever, and column samples; face selection, dimensions, orientation, and open sections. |
 | Materials and boundaries | Starter and project-specific materials, additive-manufacturing print settings, structural supports, fixed temperatures, and heat loads. |
 | Structural loads | Force, pressure, surface traction, body force, remote force, payload mass, and static equivalent bolt preload. Load cases, static combinations, and envelopes. |
 | Meshing | Browser WebAssembly volume meshing, coarse through ultra presets, multi-body connections, and a static mesh-convergence ladder. |
@@ -36,7 +36,7 @@ pnpm build:core
 pnpm --filter @openfea/web dev
 ```
 
-Open [localhost:5173](http://localhost:5173), choose **Load sample project** to try a prepared study, or create a project and import your own geometry. OpenFEA Core packages live in this monorepo under `packages/*`; no sibling checkout is needed.
+Open [localhost:5173](http://localhost:5173), choose **Try a sample** and then **Run simulation** to solve a prepared study, or choose **New study** to import your own geometry. OpenFEA Core packages live in this monorepo under `packages/*`; no sibling checkout is needed.
 
 The full product runs in the web app; `pnpm dev` is shorthand for the last command above. See [local development](docs/local-development/README.md).
 

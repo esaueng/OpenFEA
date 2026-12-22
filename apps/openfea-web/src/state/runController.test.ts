@@ -160,7 +160,7 @@ describe("the run history", () => {
     solver.calls[0]!.options?.onStudyMeshed?.(withGeneratedMesh(solver.calls[0]!.study, 9999));
     documents.updateLoad({ ...activeStudyOf({ store }).loads[0]!, parameters: { ...activeStudyOf({ store }).loads[0]!.parameters, value: 5000 } });
     await solver.emit({ type: "complete" });
-    expect(history()[0]!.setup.find((item) => item.label === "L1")!.parts[0]).toBe("Force 500 N");
+    expect(history()[0]!.setup.find((item) => item.label === "L1")!.parts[0]).toBe("Force 1,000 N");
   });
 
   test("stays when the edit before a run is undone, and when that is redone", async () => {

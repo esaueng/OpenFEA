@@ -2,6 +2,7 @@ import type { DisplayModel } from "@openfea/schema";
 import { Edges } from "@react-three/drei";
 import { useMemo } from "react";
 import * as THREE from "three";
+import { COLUMN_DISPLAY_SIZE } from "../../../blockSampleGeometry";
 import type { SampleModelKind } from "../../../modelSelection";
 import type { ViewerLoadMarker } from "../../../workspaceViewTypes";
 import type { ModelPickHandlers, ViewerFaceTint } from "../viewerTypes";
@@ -53,7 +54,8 @@ export function SampleSolid({
     );
   }
   if (kind === "plate") return <BeamSolid color={color} pickHandlers={pickHandlers} />;
-  if (kind === "cantilever") return <CantileverSolid color={color} pickHandlers={pickHandlers} />;
+  if (kind === "cantilever") return <BlockSolid size={CANTILEVER_SIZE} centerY={CANTILEVER_CENTER_Y} color={color} pickHandlers={pickHandlers} />;
+  if (kind === "column") return <BlockSolid size={COLUMN_DISPLAY_SIZE} centerY={COLUMN_DISPLAY_SIZE[1] / 2} color={color} pickHandlers={pickHandlers} />;
   return <BracketSolid color={color} pickHandlers={pickHandlers} />;
 }
 
@@ -97,10 +99,10 @@ export function SolverSurfacePayloadMass({ kind, loadMarkers }: { kind: SampleMo
   );
 }
 
-function CantileverSolid({ color, pickHandlers }: { color: string; pickHandlers?: ModelPickHandlers }) {
+function BlockSolid({ size, centerY, color, pickHandlers }: { size: readonly [number, number, number]; centerY: number; color: string; pickHandlers?: ModelPickHandlers }) {
   return (
-    <mesh position={[0, CANTILEVER_CENTER_Y, 0]} {...pickHandlers}>
-      <boxGeometry args={[...CANTILEVER_SIZE]} />
+    <mesh position={[0, centerY, 0]} {...pickHandlers}>
+      <boxGeometry args={[...size]} />
       <meshStandardMaterial color={color} metalness={0.2} roughness={0.5} />
       <Edges color="#c8d3df" threshold={15} />
     </mesh>

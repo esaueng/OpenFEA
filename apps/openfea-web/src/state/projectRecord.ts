@@ -1,8 +1,8 @@
 import { safeParseLocalProject } from "@openfea/schema";
 import type { DisplayModel, Project } from "@openfea/schema";
 import { parseDisplayModel, parseUiSnapshot, type AutosavedWorkspace, type WorkspaceUiSnapshot } from "../appPersistence";
-import { BRACKET_GEOMETRY_MIGRATION_NOTE, BRACKET_RESULTS_OUTDATED, refreshBracketSampleGeometry } from "../bracketGeometryMigration";
 import { resultBundlesByStudy, type LocalResultBundle } from "../projectFile";
+import { refreshSampleGeometry } from "../sampleGeometryMigration";
 import { HISTORY_LIMIT, resolveActiveStudyId, studyById, type HistoryEntry } from "./projectDocument";
 import { resultSessionReducer, sessionRef, type ResultSessionRef, type ResultSessions } from "./resultSession";
 import { runInputsSignature } from "./runInputs";
@@ -163,11 +163,12 @@ export function recordFromAutosave(workspace: AutosavedWorkspace): { record: Pro
 /** The workspace as it was when the record was saved. Result fields are read back separately. */
 export function restoredWorkspaceState(record: ProjectRecord): WorkspaceState {
   const { ui } = record;
-  const bracket = refreshBracketSampleGeometry(record.project, record.displayModel);
-  const refreshHistory = (entries: readonly HistoryEntry[]) => (bracket.migrated ? entries.map((entry) => ({ ...entry, project: refreshBracketSampleGeometry(entry.project).project })) : entries);
-  const displayModel = bracket.displayModel ?? record.displayModel;
+  const refreshed = refreshSampleGeometry(record.project, record.displayModel);
+  const { project, correction } = refreshed;
+  const refreshHistory = (entries: readonly HistoryEntry[]) => (correction ? entries.map((entry) => ({ ...entry, project: refreshSampleGeometry(entry.project).project })) : entries);
+  const displayModel = refreshed.displayModel ?? record.displayModel;
   const state = initialWorkspaceState({
-    document: { project: bracket.project, displayModel, activeStudyId: record.activeStudyId, undo: refreshHistory(record.undo), redo: refreshHistory(record.redo), lastChange: "" },
+    document: { project, displayModel, activeStudyId: record.activeStudyId, undo: refreshHistory(record.undo), redo: refreshHistory(record.redo), lastChange: "" },
     navigation: { homeRequested: ui.homeRequested, activeStep: ui.activeStep, openEntry: null },
     selection: { primaryFaceId: ui.selectedFaceId, loadPoint: ui.selectedLoadPoint, payloadObject: ui.selectedPayloadObject },
     drafts: { loadType: ui.draftLoadType, loadValue: ui.draftLoadValue, loadDirection: ui.draftLoadDirection, sampleModel: ui.sampleModel, sampleAnalysisType: ui.sampleAnalysisType },
@@ -190,9 +191,9 @@ export function restoredWorkspaceState(record: ProjectRecord): WorkspaceState {
     playback: { ...framePosition(ui.resultFrameIndex ?? 0), ...definedOnly({ fps: ui.resultPlaybackFps, reverseLoop: ui.resultPlaybackReverseLoop }) },
     messages: { status: ui.status, logs: ui.logs },
     preferences: { themeMode: ui.themeMode },
-    results: referencedSessions(record.results, bracket.project, displayModel, bracket.migrated ? BRACKET_RESULTS_OUTDATED : null)
+    results: referencedSessions(record.results, project, displayModel, correction?.resultsOutdatedBy ?? null)
   });
-  return bracket.migrated ? withMessage(state, BRACKET_GEOMETRY_MIGRATION_NOTE) : state;
+  return correction ? withMessage(state, correction.note) : state;
 }
 
 function referencedSessions(refs: Record<string, ResultSessionRef>, project: Project, displayModel: DisplayModel, outdatedBy: string | null): ResultSessions {

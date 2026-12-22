@@ -1,6 +1,9 @@
 import type { Constraint, CustomMaterial, DisplayModel, Load, Project, Study } from "@openfea/schema";
 import { CONNECTION_DEFINITIONS, CONNECTION_TYPES, CONSTRAINT_DEFINITIONS, LOAD_DEFINITIONS, STUDY_TYPES, validateStudy, type StudyDiagnostic, type StudyTerms } from "@openfea/study-core";
 import { materialCatalog } from "@openfea/materials";
+import { sampleOptionFor } from "../components/sampleOptions";
+import type { SampleModelId } from "../lib/api";
+import { isSampleProject } from "../modelPanelState";
 import { studyHasGeneratedMesh } from "../runReadiness";
 import { loadDisplayLabels, supportDisplayLabels } from "../supportLabels";
 import { formatDisplayNumber, type UnitSystem } from "../unitDisplay";
@@ -60,12 +63,16 @@ export function outlineRows(input: OutlineInput): OutlineRow[] {
 function geometryRow({ displayModel, bodyIds, geometryProblems = [], project }: OutlineInput): OutlineRow {
   const geometry = project.geometryFiles[0];
   const present = displayModel.bodyCount > 0;
+  // The project gives a sample a file name, but it is not read from a file.
+  const name = isSampleProject(project)
+    ? `${sampleOptionFor(geometry?.metadata.sampleModel as SampleModelId).shortTitle} sample`
+    : geometry?.filename ?? displayModel.name;
   const bodies = bodyIds && bodyIds.length > 1 ? `${bodyIds.length} bodies` : undefined;
   return {
     id: "geometry",
     level: 1,
     label: "Geometry",
-    detail: present ? [geometry?.filename ?? displayModel.name, bodies].filter(Boolean).join(" · ") : undefined,
+    detail: present ? [name, bodies].filter(Boolean).join(" · ") : undefined,
     ...(present ? problemStatus(geometryProblems, "done") : { status: "todo", note: "Add a part to analyze." }),
     target: { kind: "step", step: "model" }
   };

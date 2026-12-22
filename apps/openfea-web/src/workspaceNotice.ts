@@ -53,7 +53,7 @@ export function workspaceNoticeFor(inputs: WorkspaceNoticeInputs): WorkspaceNoti
 
 function rawNoticeFor({ importError, meshError, meshing, runError, runErrorStep, solverRunning, resultsOutdatedBy, resultsOutdatedSequence, canRun, openNote, storageWarning }: WorkspaceNoticeInputs): WorkspaceNotice | null {
   if (importError) {
-    return { key: `import:${importError}`, tone: "error", title: "Model import failed", message: importError, step: "model", stepLabel: "Model" };
+    return { key: `import:${importError}`, tone: "error", title: "Model import failed", message: importError, step: "model", stepLabel: "Geometry" };
   }
   if (meshError && !meshing) {
     return { key: `mesh:${meshError}`, tone: "error", title: "Mesh generation failed", message: meshError, step: "mesh", stepLabel: "Mesh" };

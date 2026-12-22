@@ -25,13 +25,13 @@ describe("the outline", () => {
   test("lists the geometry and what the open study holds, with values and what is complete", async () => {
     const { rows } = await outlined();
     expect(shape(rows())).toEqual([
-      [1, "Geometry", "bracket-demo.step", "done"],
+      [1, "Geometry", "Bracket sample", "done"],
       [1, "Static Stress", undefined, "none"],
       [2, "Material", "Aluminum 6061", "done"],
       [2, "Supports", undefined, "done"],
       [3, "FS 1", "Fixed support (X, Y, Z)", "none"],
       [2, "Loads", undefined, "done"],
-      [3, "L1", "Force 500 N", "none"],
+      [3, "L1", "Force 1,000 N", "none"],
       [2, "Mesh", "Medium · 557 nodes", "done"],
       [2, "Solver settings", undefined, "none"],
       [2, "Results", "None yet", "none"]

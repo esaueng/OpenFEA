@@ -3,9 +3,10 @@ import type { SampleAnalysisType, SampleModelId } from "../lib/api";
 import { getOfflineReadiness, offlineReadinessLabel, subscribeOfflineReadiness } from "../lib/offlineStatus";
 import { GITHUB_URL, KofiLink } from "./KofiLink";
 import { OpenFeaLogoMark } from "./OpenFeaLogoMark";
+import { SampleAnalysisPicker } from "./SampleAnalysisPicker";
 import { SampleOptionCard } from "./SampleOptionCard";
-import { SAMPLE_ANALYSIS_OPTIONS } from "./sampleAnalysisOptions";
-import { SAMPLE_OPTIONS, sampleOptionFor } from "./sampleOptions";
+import { sampleAnalysisOptionFor } from "./sampleAnalysisOptions";
+import { sampleStudiesFor } from "./sampleOptions";
 import { useProjectLibrary } from "../hooks/useProjectLibrary";
 import { createProjectShelf, type ProjectShelf } from "../lib/projectShelf";
 import { recentProjectFiles, requestRecentProjectFile, type RecentProjectEntry, type RecentProjectFiles } from "../recentProjects";
@@ -47,7 +48,7 @@ export function StartScreen({ onLoadSample, onCreateProject, onOpenProject, onOp
 
   const chooseProjectFile = () => fileInputRef.current?.click();
 
-  const tryLabel = `${sampleOptionFor("bracket").title} · ${START_ANALYSIS_LABELS[selectedAnalysisType].toLowerCase()}`;
+  const firstSample = sampleStudiesFor(selectedAnalysisType)[0]!;
 
   return (
     <main
@@ -60,7 +61,7 @@ export function StartScreen({ onLoadSample, onCreateProject, onOpenProject, onOp
         if (event.target !== event.currentTarget) return;
         if (event.key === "Enter") {
           event.preventDefault();
-          if (!busy) loadSample("bracket");
+          if (!busy) loadSample(firstSample.id);
         }
         if (!event.metaKey && !event.ctrlKey && !event.altKey && event.key.toLowerCase() === "n") {
           event.preventDefault();
@@ -76,7 +77,10 @@ export function StartScreen({ onLoadSample, onCreateProject, onOpenProject, onOp
         <header className="start-brand" aria-labelledby="openfea-title">
           <OpenFeaLogoMark className="start-mark" title="OpenFEA mark" />
           <h1 id="openfea-title">OpenFEA</h1>
-          <p className="start-lede">See how a part bends and where it is stressed — right in your browser. Nothing leaves this device.</p>
+          <p className="start-lede">
+            Check a part before you make it: where it is stressed, how far it bends, when it buckles, how it vibrates and how warm it gets.
+            It all runs in your browser, so your files stay on this device.
+          </p>
         </header>
 
         <section className="start-actions" aria-label="Get started" aria-busy={busy}>
@@ -91,17 +95,17 @@ export function StartScreen({ onLoadSample, onCreateProject, onOpenProject, onOp
             </button>
           )}
           <div className="start-action-grid">
-            <button className={`start-action ${continueProject ? "secondary" : "primary"} sample-action`} type="button" disabled={busy} onClick={() => loadSample("bracket")}>
+            <button className={`start-action ${continueProject ? "secondary" : "primary"} sample-action`} type="button" disabled={busy} onClick={() => loadSample(firstSample.id)}>
               <span>
                 <strong>Try a sample</strong>
-                <small>{tryLabel}, already set up</small>
+                <small>{firstSample.shortTitle} · {sampleAnalysisOptionFor(selectedAnalysisType).name.toLowerCase()}</small>
               </span>
               <span aria-hidden="true">→</span>
             </button>
             <button className="start-action secondary" type="button" disabled={busy} onClick={() => onCreateProject()}>
               <span>
                 <strong>New study</strong>
-                <small>Start from your own geometry</small>
+                <small>Bring your own part as a STEP file</small>
               </span>
               <kbd>N</kbd>
             </button>
@@ -173,16 +177,6 @@ export function StartScreen({ onLoadSample, onCreateProject, onOpenProject, onOp
   );
 }
 
-/** The start screen's sentence-case names; the Model panel keeps its compact labels. */
-const START_ANALYSIS_LABELS: Record<SampleAnalysisType, string> = {
-  static_stress: "Static stress",
-  linear_buckling: "Buckling",
-  harmonic_response: "Frequency response",
-  dynamic_structural: "Dynamic",
-  modal_analysis: "Modal",
-  steady_state_thermal: "Thermal"
-};
-
 interface StartSamplesSectionProps {
   analysisType: SampleAnalysisType;
   disabled?: boolean;
@@ -190,40 +184,31 @@ interface StartSamplesSectionProps {
   onLoadSample: (sample: SampleModelId) => void;
 }
 
-/** Inline sample gallery. It replaced the second "sample menu" page: one click on a
- *  card opens that sample with the chosen analysis type (plan 035, increment 5). */
+/** Inline sample gallery: pick what you want to find out, then open a part set up for it with one click. */
 export function StartSamplesSection({ analysisType, disabled = false, onSelectAnalysisType, onLoadSample }: StartSamplesSectionProps) {
+  const { name, question } = sampleAnalysisOptionFor(analysisType);
   return (
     <section className="start-samples" aria-labelledby="start-samples-title">
       <div className="start-section-header">
         <h2 id="start-samples-title">Samples</h2>
-        <div className="segmented start-analysis-type" role="group" aria-label="Analysis type">
-          {SAMPLE_ANALYSIS_OPTIONS.map((option) => (
-            <button
+        <p>Open one, then press Run simulation. Everything else is already set.</p>
+      </div>
+      <div className="start-samples-layout">
+        <SampleAnalysisPicker value={analysisType} onSelect={onSelectAnalysisType} />
+        <div className="start-sample-list" role="group" aria-label={`${name} samples`}>
+          <p className="start-sample-question">{question}</p>
+          {sampleStudiesFor(analysisType).map((option) => (
+            <SampleOptionCard
               key={option.id}
-              className={analysisType === option.id ? "active" : ""}
-              type="button"
-              aria-pressed={analysisType === option.id}
-              onClick={() => onSelectAnalysisType(option.id)}
-            >
-              {START_ANALYSIS_LABELS[option.id]}
-            </button>
+              option={option}
+              selected={false}
+              openOnClick
+              disabled={disabled}
+              onSelect={onLoadSample}
+              onOpen={onLoadSample}
+            />
           ))}
         </div>
-      </div>
-      <div className="sample-option-grid start-sample-grid" role="group" aria-label="Sample models">
-        {SAMPLE_OPTIONS.map((option) => (
-          <SampleOptionCard
-            key={option.id}
-            option={option}
-            selected={false}
-            analysisType={analysisType}
-            openOnClick
-            disabled={disabled}
-            onSelect={onLoadSample}
-            onOpen={onLoadSample}
-          />
-        ))}
       </div>
     </section>
   );

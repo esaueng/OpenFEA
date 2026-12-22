@@ -107,13 +107,13 @@ describe("the table", () => {
   });
 
   test("puts another study's latest run beside this one's", () => {
-    const other = { ...study, id: "study-other", name: "Steel", loads: [{ ...study.loads[0]!, parameters: { ...study.loads[0]!.parameters, value: 1000 } }] } as Study;
+    const other = { ...study, id: "study-other", name: "Steel", loads: [{ ...study.loads[0]!, parameters: { ...study.loads[0]!.parameters, value: 2000 } }] } as Study;
     const modal = { ...study, id: "study-modal", type: "modal_analysis" } as unknown as Study;
     const both = { ...withRecords(recordOf("run-1", 100), recordOf("run-other", 200, { nextStudy: other }), recordOf("run-modal", 1, { nextStudy: modal })), studies: [study, other, modal, { ...study, id: "never-run" } as Study] };
     expect(comparableStudies(both, study).map((candidate) => candidate.id)).toEqual(["study-other"]);
     const { columns } = runHistoryTable(both, study.id);
     const row = runHistoryRow(runRecordsOf(both, other.id)[0]!, runRecordsOf(both, study.id)[0], columns, "SI");
     expect(row.cells[0]).toEqual({ value: "200", change: "+100%" });
-    expect(row.setupChanges).toEqual(["L1: Force 500 N → Force 1,000 N"]);
+    expect(row.setupChanges).toEqual(["L1: Force 1,000 N → Force 2,000 N"]);
   });
 });
