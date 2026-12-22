@@ -21,8 +21,10 @@ export interface LibraryEntry {
   studyCount: number;
   /** Keys of the stored results this project shows. */
   resultKeys: string[];
-  /** Counts saves, so two tabs cannot silently overwrite each other. */
+  /** Counts the saves that changed the project, so two tabs cannot silently overwrite each other. */
   revision: number;
+  /** The page that made this revision, so that a tab can tell its own save from another's. */
+  savedBy?: string;
   /** A sample or new project nobody has changed; it is dropped when another project opens. */
   untouched: boolean;
 }
@@ -37,6 +39,8 @@ export interface LibrarySave extends LibraryRecord {
   entry: Omit<LibraryEntry, "revision">;
   /** The revision this save is based on; 0 for a project the library does not have. */
   baseRevision: number;
+  /** Only the look of the workspace differs: the revision stays, so other tabs can go on saving. */
+  viewOnly?: boolean;
   /** Every part the setup refers to. `parts` only has to hold the ones not stored yet. */
   partIds: readonly string[];
 }
@@ -83,7 +87,7 @@ export function createProjectLibrary(): ProjectLibrary {
       });
     },
 
-    async save({ entry, setup, parts, partIds, baseRevision }) {
+    async save({ entry, setup, parts, partIds, baseRevision, viewOnly = false }) {
       return withDatabase((db) => new Promise<LibrarySaveOutcome>((resolve, reject) => {
         const transaction = db.transaction([ENTRY_STORE, SETUP_STORE, PART_STORE], "readwrite");
         const entries = transaction.objectStore(ENTRY_STORE);
@@ -92,8 +96,8 @@ export function createProjectLibrary(): ProjectLibrary {
         const current = entries.get(entry.id) as IDBRequest<LibraryEntry | undefined>;
         current.onsuccess = () => {
           if ((current.result?.revision ?? 0) !== baseRevision) return;
-          const revision = baseRevision + 1;
-          entries.put({ ...entry, revision } satisfies LibraryEntry);
+          const revision = viewOnly ? baseRevision : baseRevision + 1;
+          entries.put({ ...entry, revision, ...(viewOnly ? { savedBy: current.result?.savedBy } : {}) } satisfies LibraryEntry);
           transaction.objectStore(SETUP_STORE).put({ id: entry.id, setup } satisfies StoredSetup);
           for (const [partId, value] of parts) partStore.put({ key: partKey(entry.id, partId), projectId: entry.id, partId, value } satisfies StoredPart);
           const needed = new Set(partIds.map((partId) => partKey(entry.id, partId)));
@@ -117,7 +121,7 @@ export function createProjectLibrary(): ProjectLibrary {
           const stored = setups.get(id) as IDBRequest<StoredSetup | undefined>;
           stored.onsuccess = () => {
             if (!entry.result || !stored.result) return;
-            entries.put({ ...entry.result, name, untouched: false, revision: entry.result.revision + 1 } satisfies LibraryEntry);
+            entries.put({ ...entry.result, name, untouched: false, revision: entry.result.revision + 1, savedBy: undefined } satisfies LibraryEntry);
             const setup = stored.result.setup as { project?: object };
             setups.put({ id, setup: { ...setup, project: { ...setup.project, name } } } satisfies StoredSetup);
           };

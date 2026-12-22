@@ -2,8 +2,10 @@ import { readAutosavedWorkspace } from "../appPersistence";
 import { AUTOSAVE_STORAGE_KEY, AUTOSAVE_UI_STORAGE_KEY, getEditableStorage, readStorageItem, readWorkspacePointer, type EditableStorage } from "../autosaveStorage";
 import { loadLocalRunResults, saveLocalRunResults } from "../lib/localResultsStore";
 import { createProjectLibrary, type LibraryEntry, type ProjectLibrary } from "../lib/projectLibrary";
-import { clearProjectJournal, projectJournalKey } from "../lib/projectShelf";
+import { projectJournalKey } from "../lib/projectShelf";
+import { meshSettingsWithoutMesh } from "../meshLocalSizing";
 import type { LocalResultBundle } from "../projectFile";
+import { withProjectName } from "./projectDocument";
 import { PartRegistry } from "./projectParts";
 import { parseProjectRecord, recordFromAutosave, type ProjectRecord } from "./projectRecord";
 
@@ -14,6 +16,8 @@ export interface ProjectSlot {
   revision: number;
   openedAt: number;
   storedParts: ReadonlySet<string>;
+  /** The page whose journal this project was continued from. */
+  continuedFrom?: string;
   /** The autosave of an earlier version this project came from, removed once the library holds it. */
   legacy?: LegacyAutosave;
 }
@@ -31,12 +35,21 @@ export interface OpenedProject {
   untouched: boolean;
   /** The project holds edits the library does not have yet. */
   unsaved: boolean;
+  /** Names of the projects made from edits that another tab's save had overtaken. */
+  copies: string[];
 }
 
-export type SaveOutcome = "saved" | "saved as copy";
+/** "outdated": another tab saved a newer version, and there was nothing but the look of the workspace to save. */
+export type SaveOutcome = "saved" | "outdated" | { copy: string };
 
+/** What one page had not saved when it closed. Pages of several tabs may each leave one for the same project. */
 interface Journal {
-  version: 1;
+  /** The page that wrote it. */
+  writer: string;
+  /** The library's revision that page had last seen. */
+  baseRevision: number;
+  /** False when only the look of the workspace was not saved. */
+  changed: boolean;
   setup: unknown;
   parts: Array<[string, unknown]>;
 }
@@ -56,6 +69,8 @@ export function createProjectStorage({
   results = { save: saveLocalRunResults, load: (key) => loadLocalRunResults<LocalResultBundle>(key) }
 }: ProjectStorageOptions = {}) {
   const registry = new PartRegistry();
+  /** Names this page; the storage is created once per page. */
+  const writer = crypto.randomUUID();
 
   function newSlot(id: string = crypto.randomUUID()): ProjectSlot {
     return { id, revision: 0, openedAt: Date.now(), storedParts: new Set() };
@@ -76,24 +91,107 @@ export function createProjectStorage({
     }, parts) as ProjectRecord | null;
   }
 
-  function readJournal(id: string): Journal | null {
-    const payload = readStorageItem(storage, projectJournalKey(id));
-    if (!payload) return null;
+  function readJournals(id: string): Journal[] {
     try {
-      const journal = JSON.parse(payload) as Journal | null;
-      return journal?.version === 1 && Array.isArray(journal.parts) ? journal : null;
+      const journals: unknown = JSON.parse(readStorageItem(storage, projectJournalKey(id)) ?? "[]");
+      return Array.isArray(journals) ? journals.filter((journal: Journal | null) => Array.isArray(journal?.parts)) : [];
     } catch {
-      return null;
+      return [];
     }
   }
 
-  function openStored(id: string, stored: { entry: LibraryEntry; setup: unknown; parts: ReadonlyMap<string, unknown> } | null): OpenedProject | null {
+  function writeJournals(id: string, journals: readonly Journal[]): void {
+    if (journals.length) storage?.setItem(projectJournalKey(id), JSON.stringify(journals));
+    else storage?.removeItem(projectJournalKey(id));
+  }
+
+  function forgetJournals(id: string, isDone: (journal: Journal) => boolean): void {
+    const journals = readJournals(id);
+    const left = journals.filter((journal) => !isDone(journal));
+    if (left.length < journals.length) writeJournals(id, left);
+  }
+
+  const isOwn = (journal: Journal, slot: ProjectSlot) => journal.writer === writer || journal.writer === slot.continuedFrom;
+
+  /**
+   * A journal leaves out the parts the library held. If another tab's save has
+   * removed one since, what needs it is left out: first the undo history, then
+   * the meshes, which can be made again.
+   */
+  function readJournalled({ setup, parts }: Journal, stored: ReadonlyMap<string, unknown> | undefined): ProjectRecord | null {
+    const known = new Map([...(stored ?? []), ...parts]);
+    const present = { ...(setup as ProjectRecord), undo: [], redo: [] };
+    return readSetup(setup, known) ?? readSetup(present, known) ?? readSetup({ ...present, project: withoutMeshes(present.project) }, known);
+  }
+
+  /** Writes a record and takes over the revision it got. */
+  async function write(slot: ProjectSlot, record: ProjectRecord, untouched: boolean, viewOnly = false): Promise<"saved" | "conflict"> {
+    const { setup, parts } = registry.split(record);
+    const outcome = await library.save({
+      entry: {
+        id: slot.id,
+        name: record.project.name,
+        savedAt: Date.parse(record.savedAt),
+        savedBy: writer,
+        lastOpenedAt: slot.openedAt,
+        studyCount: record.project.studies.length,
+        resultKeys: Object.values(record.results).map((ref) => ref.storedAs ?? ref.runId),
+        untouched
+      },
+      setup,
+      parts: new Map([...parts].filter(([partId]) => !slot.storedParts.has(partId))),
+      partIds: [...parts.keys()],
+      baseRevision: slot.revision,
+      viewOnly
+    });
+    if (outcome.status === "conflict") return "conflict";
+    slot.revision = outcome.revision;
+    slot.storedParts = new Set(parts.keys());
+    return "saved";
+  }
+
+  async function openStored(id: string, stored: { entry: LibraryEntry; setup: unknown; parts: ReadonlyMap<string, unknown> } | null): Promise<OpenedProject | null> {
     const slot: ProjectSlot = { ...newSlot(id), revision: stored?.entry.revision ?? 0, storedParts: new Set(stored?.parts.keys()) };
     const saved = stored && readSetup(stored.setup, stored.parts);
-    const journal = readJournal(id);
-    const late = journal && readSetup(journal.setup, new Map([...(stored?.parts ?? []), ...journal.parts]));
-    if (late && (!saved || late.savedAt > saved.savedAt)) return { slot, record: late, bundles: {}, untouched: false, unsaved: true };
-    return saved ? { slot, record: saved, bundles: {}, untouched: stored.entry.untouched, unsaved: false } : null;
+    /** Whether the library holds nothing newer from another tab. */
+    const isLatest = ({ journal, record }: { journal: Journal; record: ProjectRecord }) => {
+      if (!saved) return journal.changed;
+      // A save that was running when its page closed may still have finished.
+      if (journal.writer === stored.entry.savedBy) return true;
+      return journal.baseRevision === stored.entry.revision && (journal.changed || record.savedAt > saved.savedAt);
+    };
+    const journals = readJournals(id)
+      .flatMap((journal) => {
+        const record = readJournalled(journal, stored?.parts);
+        return record ? [{ journal, record }] : [];
+      })
+      .sort((left, right) => Number(right.journal.changed) - Number(left.journal.changed) || right.record.savedAt.localeCompare(left.record.savedAt));
+    const continued = journals.find(isLatest);
+    const copies: string[] = [];
+    for (const entry of journals) {
+      if (entry === continued) continue;
+      const copy = entry.journal.changed ? await copyOfJournal(id, entry.journal.writer, entry.record) : undefined;
+      if (copy) copies.push(copy);
+      if (copy !== null) forgetJournals(id, ({ writer: left }) => left === entry.journal.writer);
+    }
+    if (continued) return { slot: { ...slot, continuedFrom: continued.journal.writer }, record: continued.record, bundles: {}, untouched: !continued.journal.changed && Boolean(stored?.entry.untouched), unsaved: continued.journal.changed, copies };
+    return saved ? { slot, record: saved, bundles: {}, untouched: stored.entry.untouched, unsaved: false, copies } : null;
+  }
+
+  /** Stores what a journal holds as a project of its own. Null when that failed. */
+  async function copyOfJournal(id: string, journalWriter: string, record: ProjectRecord): Promise<string | null> {
+    // The id is fixed, so opening the project twice at once makes one copy.
+    const slot = newSlot(`${id}.${journalWriter}`);
+    try {
+      const entries = await library.list();
+      const known = entries.find((entry) => entry.id === slot.id);
+      if (known) return known.name;
+      const copy = withProjectName(record, freeName(record.project.name, entries));
+      await write(slot, copy, false);
+      return copy.project.name;
+    } catch {
+      return null;
+    }
   }
 
   /** The project an earlier version of the app kept in localStorage. */
@@ -107,12 +205,12 @@ export function createProjectStorage({
     const id = `autosave-${record.savedAt}`;
     const known = await library.load(id).catch(() => null);
     if (!known) {
-      const continued = openStored(id, null);
+      const continued = await openStored(id, null);
       if (continued) return { ...continued, slot: { ...continued.slot, legacy } };
     }
     const slot = { ...newSlot(known ? undefined : id), legacy };
     const refs = Object.fromEntries(Object.entries(record.results).map(([studyId, ref]) => [studyId, bundles[studyId] ? { ...ref, storedAs: `${slot.id}:${studyId}` } : ref]));
-    return { slot, record: { ...record, results: refs }, bundles, untouched: false, unsaved: true };
+    return { slot, record: { ...record, results: refs }, bundles, untouched: false, unsaved: true, copies: [] };
   }
 
   async function removeMigratedAutosave(slot: ProjectSlot, record: ProjectRecord): Promise<void> {
@@ -150,52 +248,40 @@ export function createProjectStorage({
       return openStored(projectId, await library.load(projectId).catch(() => null));
     },
 
-    async save(slot: ProjectSlot, record: ProjectRecord, untouched: boolean): Promise<SaveOutcome> {
-      const { setup, parts } = registry.split(record);
-      const write = () => library.save({
-        entry: {
-          id: slot.id,
-          name: record.project.name,
-          savedAt: Date.parse(record.savedAt),
-          lastOpenedAt: slot.openedAt,
-          studyCount: record.project.studies.length,
-          resultKeys: Object.values(record.results).map((ref) => ref.storedAs ?? ref.runId),
-          untouched
-        },
-        setup,
-        parts: new Map([...parts].filter(([partId]) => !slot.storedParts.has(partId))),
-        partIds: [...parts.keys()],
-        baseRevision: slot.revision
-      });
-      let outcome = await write();
-      const conflicted = outcome.status === "conflict";
-      if (conflicted) {
+    /** Saves the record. With `changed` false only the look of the workspace differs from what the library got last. */
+    async save(slot: ProjectSlot, record: ProjectRecord, untouched: boolean, changed = true): Promise<SaveOutcome> {
+      const { id } = slot;
+      let stored = record;
+      if (await write(slot, record, untouched, !changed) === "conflict") {
+        if (!changed) return "outdated";
         // Another tab saved this project since it was opened here. Neither
         // version may be lost, so this tab continues with a project of its own.
-        Object.assign(slot, newSlot());
-        outcome = await write();
+        // One that was deleted there is stored again in its place.
+        const entries = await library.list();
+        const exists = entries.some((entry) => entry.id === id);
+        Object.assign(slot, newSlot(exists ? undefined : id));
+        if (exists) stored = withProjectName(record, freeName(record.project.name, entries));
+        if (await write(slot, stored, untouched) === "conflict") throw new Error("The project could not be saved in this browser.");
       }
-      if (outcome.status === "conflict") throw new Error("The project could not be saved in this browser.");
-      slot.revision = outcome.revision;
-      slot.storedParts = new Set(parts.keys());
-      const journal = readJournal(slot.id);
-      if (journal && String((journal.setup as { savedAt?: unknown } | null)?.savedAt) <= record.savedAt) clearProjectJournal(slot.id, storage);
-      await removeMigratedAutosave(slot, record);
-      return conflicted ? "saved as copy" : "saved";
+      // A page that was closed and came back may have journalled later edits.
+      forgetJournals(id, (journal) => isOwn(journal, slot) && String((journal.setup as { savedAt?: unknown } | null)?.savedAt) <= record.savedAt);
+      await removeMigratedAutosave(slot, stored);
+      return slot.id === id ? "saved" : { copy: stored.project.name };
     },
 
     /**
      * Writes the record synchronously, for the moment the page closes. Without
      * room for everything, the undo history and then the parts are left out.
      */
-    writeJournal(slot: ProjectSlot, record: ProjectRecord): boolean {
+    writeJournal(slot: ProjectSlot, record: ProjectRecord, changed = true): boolean {
       if (!storage) return false;
+      const others = readJournals(slot.id).filter((journal) => journal.changed && !isOwn(journal, slot));
       const withoutHistory = { ...record, undo: [], redo: [] };
       for (const attempt of [record, withoutHistory]) {
         const { setup, parts } = registry.split(attempt);
         const missing = [...parts].filter(([partId]) => !slot.storedParts.has(partId));
         try {
-          storage.setItem(projectJournalKey(slot.id), JSON.stringify({ version: 1, setup, parts: missing } satisfies Journal));
+          writeJournals(slot.id, [...others, { writer, baseRevision: slot.revision, changed, setup, parts: missing }]);
           return true;
         } catch {
           // Storage is full; try the smaller form.
@@ -207,6 +293,18 @@ export function createProjectStorage({
     saveResults: results.save,
     loadResults: results.load
   };
+}
+
+/** The name, or the first of `Bracket copy`, `Bracket copy 2`, ... when a stored project has it. */
+function freeName(name: string, entries: readonly LibraryEntry[]): string {
+  const taken = new Set(entries.map((entry) => entry.name));
+  let candidate = name;
+  for (let index = 1; taken.has(candidate); index += 1) candidate = `${name} copy${index > 1 ? ` ${index}` : ""}`;
+  return candidate;
+}
+
+function withoutMeshes(project: ProjectRecord["project"]): ProjectRecord["project"] {
+  return { ...project, studies: project.studies.map((study) => ({ ...study, meshSettings: meshSettingsWithoutMesh(study.meshSettings) })) };
 }
 
 function sameContent(left: unknown, right: unknown): boolean {

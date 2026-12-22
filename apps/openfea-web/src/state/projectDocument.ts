@@ -76,6 +76,13 @@ export function amendProject(document: DocumentState, change: string, amend: (pr
   return { ...document, project, activeStudyId: resolveActiveStudyId(project, document.activeStudyId), lastChange: change };
 }
 
+/** Another name for the project, which undo does not take back: earlier states that share the name get it too. */
+export function withProjectName<Document extends Pick<DocumentState, "undo" | "redo"> & { project: Project }>(document: Document, name: string): Document {
+  const renamed = (project: Project) => (project.name === document.project.name ? { ...project, name } : project);
+  const history = (entries: readonly HistoryEntry[]) => entries.map((entry) => ({ ...entry, project: renamed(entry.project) }));
+  return { ...document, project: renamed(document.project), undo: history(document.undo), redo: history(document.redo) };
+}
+
 export function undoDocument(document: DocumentState): DocumentState {
   const entry = document.undo.at(-1);
   if (!entry || !document.project) return document;

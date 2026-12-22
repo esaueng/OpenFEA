@@ -183,6 +183,80 @@ describe("opening another project", () => {
   });
 });
 
+describe("one project in two tabs", () => {
+  const forked = (workspace: Workspace) => logOf(workspace).find((message) => message.includes("another tab"));
+
+  async function twoTabs() {
+    const { workspace: first } = start();
+    await first.projects.loadSample();
+    first.documents.renameProject("Bracket");
+    await first.persistence.flush();
+    const { workspace: second } = start({ opened: await createProjectStorage().openLast() });
+    return { first, second };
+  }
+
+  test("looking around in both leaves one project", async () => {
+    const { first, second } = await twoTabs();
+    const revision = (await shelf.list())[0]?.revision;
+    for (const workspace of [first, second, first]) {
+      workspace.selection.goToStep(workspace.store.getState().navigation.activeStep === "loads" ? "mesh" : "loads");
+      await workspace.persistence.flush();
+    }
+    expect(await shelf.list()).toMatchObject([{ name: "Bracket", revision }]);
+    expect([forked(first), forked(second)]).toEqual([undefined, undefined]);
+  });
+
+  test("a tab that only looks keeps out of the way of the one that edits", async () => {
+    const { first, second } = await twoTabs();
+    first.documents.removeLoad(activeStudyOf(first).loads[0]!.id);
+    await first.persistence.flush();
+    second.selection.goToStep("mesh");
+    await second.persistence.flush();
+    expect(await names()).toEqual(["Bracket"]);
+    expect((await createProjectStorage().openLast())?.record.project.studies[0]?.loads).toHaveLength(0);
+  });
+
+  test("edits in both end in two projects that can be told apart", async () => {
+    const { first, second } = await twoTabs();
+    first.documents.removeLoad(activeStudyOf(first).loads[0]!.id);
+    await first.persistence.flush();
+    second.documents.removeSupport(activeStudyOf(second).constraints[0]!.id);
+    await second.persistence.flush();
+    expect(project(second).name).toBe("Bracket copy");
+    expect(forked(second)).toBe("This project was changed in another tab. This tab continues with its own copy, “Bracket copy”, listed under Recent.");
+    second.documents.undo();
+    expect(project(second).name).toBe("Bracket copy");
+    await second.persistence.flush();
+    expect((await names()).sort()).toEqual(["Bracket", "Bracket copy"]);
+    expect(project(first).name).toBe("Bracket");
+  });
+
+  test("edits left behind by a closed tab do not replace what another tab saved", async () => {
+    const { first, second } = await twoTabs();
+    first.documents.removeLoad(activeStudyOf(first).loads[0]!.id);
+    await first.persistence.flush();
+    second.documents.removeSupport(activeStudyOf(second).constraints[0]!.id);
+    window.dispatchEvent(new Event("pagehide"));
+    const { workspace: reopened } = start({ opened: await createProjectStorage().openLast() });
+    expect(activeStudyOf(reopened)).toMatchObject({ loads: [], constraints: [{}] });
+    expect(logOf(reopened)).toContain("This project was changed in two tabs. Changes that were not saved when their tab closed are kept as a copy, “Bracket copy”, listed under Recent.");
+    const copy = (await shelf.list()).find((entry) => entry.name === "Bracket copy")!;
+    expect((await createProjectStorage().open(copy.id))?.record.project.studies[0]).toMatchObject({ loads: [{}], constraints: [] });
+  });
+
+  test("a sample changed in one is not removed when the other leaves it", async () => {
+    const { workspace: first } = start();
+    await first.projects.loadSample();
+    await first.persistence.flush();
+    const { workspace: second } = start({ opened: await createProjectStorage().openLast() });
+    second.documents.renameProject("Kept");
+    await second.persistence.flush();
+    await first.projects.create();
+    await first.persistence.flush();
+    expect(await names()).toContain("Kept");
+  });
+});
+
 describe("the library of the open workspace", () => {
   test("renames and deletes the open project through the workspace", async () => {
     const { workspace } = start();
