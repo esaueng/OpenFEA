@@ -527,6 +527,30 @@ describe("a new entry that is still being set up", () => {
     }
   });
 
+  test("a load in one case does not stand in for one still to be added to another", async () => {
+    await openSample();
+    goTo("Loads");
+    fireEvent.click(screen.getByRole("button", { name: "Add load case" }));
+    const loaded = sample.study.namedSelections.find(({ id }) => id === sample.study.loads[0]!.selectionRef)!.geometryRefs[0]!.entityId;
+    act(() => viewerProps().onSelectFace(face(loaded)));
+    fireEvent.click(screen.getByRole("button", { name: /^Next:/ }));
+    expect(statusBar()).toContain("The new load was not added.");
+
+    // The Add fills the empty case, so the form then aims at the first one, which has no load on this face.
+    goTo("Loads");
+    act(() => viewerProps().onSelectFace(face("face-web-front")));
+    // happy-dom does not keep selectedOptions up to date.
+    const targetCase = () => {
+      const select = screen.getByRole("combobox", { name: "Load case" }) as unknown as HTMLSelectElement;
+      return select.options[select.selectedIndex]!.textContent;
+    };
+    expect(targetCase()).toBe("Case 2");
+    fireEvent.click(screen.getByRole("button", { name: "Add load" }));
+    expect(targetCase()).toBe("Default");
+    fireEvent.click(screen.getByRole("button", { name: /^Next:/ }));
+    expect(statusBar()).not.toContain("was not added");
+  });
+
   test("a face picked to move an entry that is being edited is not a new entry", async () => {
     await openSample();
     goTo("L1");

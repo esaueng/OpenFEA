@@ -75,10 +75,9 @@ describe("mesh convergence analysis", () => {
     expect(displacement.observedOrder!).toBeGreaterThan(7);
     expect(displacement.verdict).toBe("converged");
     expect(statedEstimate(displacement)).toBeUndefined();
-    const text = describeConvergence(displacement, "SI");
-    expect(text).toBe("Max displacement is mesh independent within the 2% this check asks for. The last step changed it by 0.2%, but the steps shrink too unevenly to say how close it is.");
+    expect(describeConvergence(displacement, "SI")).toBe("Max displacement passes this check: the last step changed it by 0.2%. The steps shrink too unevenly to say how close it is to the value on an infinitely fine mesh.");
     expect(stress).toMatchObject({ verdict: "converged", uneven: true });
-    expect(describeConvergence(stress, "SI")).toContain("within the 5% this check asks for");
+    expect(describeConvergence(stress, "SI")).toMatch(/^Peak von Mises stress passes this check: the last step changed it by 3\.3%\./);
     // An order at the limit but for rounding is steady.
     const atLimit = analyzeConvergence(ladder((h) => 1 - 0.5 * h ** 2, () => 10, { elementType: "Tet4" }));
     expect(statedEstimate(atLimit.displacement)).toBeCloseTo(1, 6);
@@ -114,6 +113,12 @@ describe("mesh convergence analysis", () => {
     expect(inconclusiveAdvice(good)).toBeNull();
     expect(inconclusiveAdvice(skipped)).toEqual({ message: "The fine mesh is too large to solve in the browser. Simplify the part and check again.", remedy: "convergence_check" });
     expect(inconclusiveAdvice(mixed)?.message).toContain("different element types");
+  });
+
+  test("does not blame the meshes for a value that falls to zero", () => {
+    const { displacement } = analyzeConvergence(ladder((h) => (h === SIZES[2] ? 0 : h), () => 10));
+    expect(displacement.verdict).toBe("inconclusive");
+    expect(describeConvergence(displacement, "SI")).toBe("Max displacement cannot be judged: it is zero on the fine mesh but not on the others.");
   });
 
   test("says which meshes are too alike, why, and what to do", () => {

@@ -424,7 +424,7 @@ function ladderLine(record: MeshConvergenceRecord, summary: StructuralResultSumm
   const value = convergenceHeadline(record);
   if (displacement.verdict === "inconclusive") {
     const advice = inconclusiveAdvice(record);
-    return { ...base, value, status: "check", detail: advice?.message ?? "The convergence check did not finish on three usable meshes. Look at its reasons under Mesh.", remedy: advice?.remedy ?? "convergence_check" };
+    return { ...base, value, status: "check", detail: advice?.message ?? "The convergence check could not judge the displacement. Its reason is under Mesh.", remedy: advice?.remedy ?? "convergence_check" };
   }
   if (displacement.verdict !== "converged") return { ...base, value, status: "concern", detail: "Displacement still changes with the mesh, so stress does too. Use a finer mesh.", remedy: "finer_mesh" };
   // The ladder judges its own fine mesh; this run's mesh may be coarser.
@@ -444,7 +444,12 @@ function ladderLine(record: MeshConvergenceRecord, summary: StructuralResultSumm
       ];
       return gaps.length
         ? { ...base, value, status: "check", detail: `The part converges on a finer mesh, but this run's ${joinWords(gaps)} from that value. Run with the fine preset.`, remedy: "finer_mesh" }
-        : { ...base, value, status: "pass", detail: "Displacement and peak stress no longer depend on the mesh." };
+        : {
+          ...base, value, status: "pass",
+          detail: displacement.uneven || stress.uneven
+            ? `The last refinement changed displacement by ${formatPercent(displacement.lastChange ?? 0)} and peak stress by ${formatPercent(stress.lastChange ?? 0)}, which passes the check. The trend is too uneven to say how much error is left.`
+            : "Displacement and peak stress no longer depend on the mesh."
+        };
     }
   }
 }

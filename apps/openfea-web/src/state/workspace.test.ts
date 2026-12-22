@@ -458,9 +458,12 @@ describe("replacing the model", () => {
     expect(workspace.store.getState().imports.pendingReplacement?.losses.length).toBeGreaterThan(0);
     workspace.projects.cancelPending();
     expect(logOf(workspace)[0]).toBe("Kept the current model.");
+    // It stays the same project, so the load typed for it stays too.
+    workspace.viewer.setDraft({ loadValue: 2000, loadDirection: "+X" });
     workspace.projects.uploadModel(upload());
     workspace.projects.confirmPending();
     await vi.waitFor(() => expect(project(workspace).name).toBe("Replaced"));
+    expect(workspace.store.getState().drafts).toMatchObject({ loadValue: 2000, loadDirection: "+X", loadEdit: null });
   });
 
   test("that fails keeps the model and says so where the user is", async () => {

@@ -85,7 +85,7 @@ export function createProjectActions(runtime: WorkspaceRuntime, services: Projec
     runs.abandon();
     meshes.abandon("The project was replaced.");
     if (replaces === "new project") void persistence.leaveProject();
-    store.update((state) => workspaceForProject(state, response, step));
+    store.update((state) => workspaceForProject(state, response, replaces, step));
     if (replaces === "new project") persistence.enterNewProject({ untouched });
   }
 
@@ -361,7 +361,7 @@ export function createProjectActions(runtime: WorkspaceRuntime, services: Projec
 }
 
 /** The workspace as it opens on a project that was just created, read from a file or given another model. */
-function workspaceForProject(state: WorkspaceState, response: SampleProjectResponse, step?: StepId): WorkspaceState {
+function workspaceForProject(state: WorkspaceState, response: SampleProjectResponse, replaces: Replacement, step?: StepId): WorkspaceState {
   const { project, displayModel } = response;
   const document = openDocument(project, displayModel, response.activeStudyId);
   const results = importedSessions(project, response);
@@ -373,8 +373,14 @@ function workspaceForProject(state: WorkspaceState, response: SampleProjectRespo
     results,
     navigation: { homeRequested: false, activeStep: "model", openEntry: null },
     selection: EMPTY_SELECTION,
-    // What was typed for another project is no default for this one. The sample picked on the start screen is not about a project.
-    drafts: { ...fresh.drafts, sampleModel: state.drafts.sampleModel, sampleAnalysisType: state.drafts.sampleAnalysisType },
+    drafts: {
+      ...state.drafts,
+      // What was typed for another project is no default for this one. The sample picked on the start screen is not about a project.
+      ...(replaces === "new project" ? { ...fresh.drafts, sampleModel: state.drafts.sampleModel, sampleAnalysisType: state.drafts.sampleAnalysisType } : {}),
+      payloadPreview: null,
+      loadEdit: null,
+      printLayerOrientation: undefined
+    },
     viewer: { ...state.viewer, viewMode: "model", captureViewMode: null, renderBounds: null, sectionPlane: fresh.viewer.sectionPlane, probes: [], probeLimitReached: false, showWorstMeshElements: false, highlightedBodyId: null, modeIndex: firstModeIndex(data) },
     playback: { ...fresh.playback, fps: state.playback.fps, reverseLoop: state.playback.reverseLoop },
     mesh: IDLE_MESH,

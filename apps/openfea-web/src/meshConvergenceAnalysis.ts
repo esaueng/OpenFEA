@@ -219,16 +219,18 @@ export function describeConvergence(
   unitSystem: UnitSystem,
   peakStressSite?: MeshConvergenceRung["peakStressSite"]
 ): string {
-  const { quantity, label, verdict, lastChange, estimatedError, uneven } = analysis;
+  const { label, verdict, lastChange, estimatedError, uneven } = analysis;
   const stated = statedEstimate(analysis);
   const estimate = stated !== undefined ? formatConvergenceValue(analysis, stated, unitSystem) : null;
   switch (verdict) {
     case "inconclusive":
-      return `${label} cannot be judged: it needs three completed meshes of the same element type, each clearly finer than the last.`;
+      return analysis.values.at(-1) === 0
+        ? `${label} cannot be judged: it is zero on the fine mesh but not on the others.`
+        : `${label} cannot be judged: it needs three completed meshes of the same element type, each clearly finer than the last.`;
     case "converged":
       if (estimate && estimatedError !== undefined) return `${label} is mesh independent to ${estimatedError < 0.001 ? "" : "about "}${formatPercent(estimatedError)}. It is heading to ${estimate}.`;
       return uneven
-        ? `${label} is mesh independent within the ${CONVERGED_WITHIN[quantity] * 100}% this check asks for. The last step changed it by ${formatPercent(lastChange ?? 0)}, but the steps shrink too unevenly to say how close it is.`
+        ? `${label} passes this check: the last step changed it by ${formatPercent(lastChange ?? 0)}. The steps shrink too unevenly to say how close it is to the value on an infinitely fine mesh.`
         : `${label} is mesh independent: the last step changed it by ${formatPercent(lastChange ?? 0)}.`;
     case "not_converged":
       return estimate && estimatedError !== undefined

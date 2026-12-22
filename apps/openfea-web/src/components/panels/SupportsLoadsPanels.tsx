@@ -462,12 +462,17 @@ export function duplicateFeedback(duplicateId: string | undefined, justAdded: Ju
 
 /** Right after an Add the face is still selected, so the new entry blocks its own draft. That is no error. */
 function useDuplicateFeedback(entries: ReadonlyArray<{ id: string }>, draftKey: string, duplicateId: string | undefined): ReturnType<typeof duplicateFeedback> {
+  return duplicateFeedback(duplicateId, useJustAdded(entries, draftKey), draftKey);
+}
+
+/** The entry added from the draft that is still in the form. */
+function useJustAdded(entries: ReadonlyArray<{ id: string }>, draftKey: string): JustAdded {
   const ids = entries.map((entry) => entry.id);
   const [tracking, setTracking] = useState<{ ids: string[]; draftKey: string; justAdded: JustAdded }>(() => ({ ids, draftKey, justAdded: null }));
   const justAdded = justAddedAfterChange(tracking.ids, ids, draftKey, tracking.justAdded);
   // Updated during render, not in an effect, so the error never flashes for one frame.
   if (tracking.draftKey !== draftKey || tracking.ids.join("\n") !== ids.join("\n")) setTracking({ ids, draftKey, justAdded });
-  return duplicateFeedback(duplicateId, justAdded, draftKey);
+  return justAdded;
 }
 
 const AXIS_DIRECTION_LABELS: readonly LoadDirectionLabel[] = ["+X", "-X", "+Y", "-Y", "+Z", "-Z"];
@@ -644,10 +649,6 @@ export function LoadsPanel({
   const [extraLoadRefs, toggleExtraLoadRef] = useAdditionalFaces(study.loads.length, additionalSelectionRefs, onToggleAdditionalSelectionRef);
   const faceOptions = definition.multiFace ? additionalFaceOptions(study).filter((selection) => selection.id !== placementSelection?.id) : [];
   const extraLoadRefsForAdd = definition.multiFace ? extraLoadRefs.filter((ref) => ref !== placementSelection?.id) : [];
-  const notPlacedYet = carriesPayload
-    ? selectedPayloadObject !== null && !study.loads.some((load) => payloadObjectForLoad(load)?.id === selectedPayloadObject.id)
-    : !actsOnBody && facesNotUsedYet(study, study.loads, selectedFace, extraLoadRefsForAdd);
-  const newLoad = useNewEntryEdit(study.loads.length, { noun, button: `Add ${noun}` }, editingLoadId === null && notPlacedYet);
   const draftMultiFaceNote = multiFaceLoadNote(loadType ?? "unsupported", extraLoadRefsForAdd.length + 1);
   const [secondarySelectionRef, setSecondarySelectionRef] = useState(secondaryFaceOptions[0]?.id ?? "");
   const payloadVolumeM3 = selectedPayloadObject?.volumeM3;
@@ -676,13 +677,19 @@ export function LoadsPanel({
   // Unless one is chosen, a load goes to a case that waits for its first one.
   const [chosenCaseId, setChosenCaseId] = useState<string | null>(null);
   const targetCase = loadCases.find(({ id }) => id === chosenCaseId) ?? loadCases.find(({ enabled, loadIds }) => enabled && !loadIds.length) ?? loadCases[0];
+  // The same load in another case is no duplicate, and does not stand in for one still to be added: the cases are solved apart.
+  const loadsOfTargetCase = targetCase ? study.loads.filter((load) => targetCase.loadIds.includes(load.id)) : study.loads;
+  // An Add can fill the case that waited for it, and the pick it leaves behind then has another target case.
+  const justPlaced = useJustAdded(study.loads, [carriesPayload ? selectedPayloadObject?.id : selectedFace?.id, ...extraLoadRefsForAdd].join("|"));
+  const notPlacedYet = !justPlaced && (carriesPayload
+    ? selectedPayloadObject !== null && !loadsOfTargetCase.some((load) => payloadObjectForLoad(load)?.id === selectedPayloadObject.id)
+    : !actsOnBody && facesNotUsedYet(study, loadsOfTargetCase, selectedFace, extraLoadRefsForAdd));
+  const newLoad = useNewEntryEdit(study.loads.length, { noun, button: `Add ${noun}` }, editingLoadId === null && notPlacedYet);
   // A second click on Add stacked an identical load on the same face and
   // silently doubled the applied force (2026-09 review D2). Refuse the exact
-  // duplicate and point at the edit form instead. The same load in another
-  // case is no duplicate: the cases are solved apart.
+  // duplicate and point at the edit form instead.
   const duplicateLoad = placementSelection
-    ? study.loads.find((load) => load.selectionRef === placementSelection.id && load.type === loadType
-        && (!targetCase || targetCase.loadIds.includes(load.id))
+    ? loadsOfTargetCase.find((load) => load.selectionRef === placementSelection.id && load.type === loadType
         && (!directionVector || (alongFaceNormal ? samePressureSide(load, draftLoad, draftFaces) : sameLoadDirection(load.parameters.direction, directionVector)))
         && Number(load.parameters.value) === effectiveDraftValue)
     : undefined;

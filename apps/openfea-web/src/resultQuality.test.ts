@@ -166,7 +166,10 @@ describe("result quality", () => {
     const run = (maxDisplacement: number, maxStress: number, maxStressUnits = "MPa") => line(assess(structural({ maxDisplacement, maxStress, maxStressUnits }), plate), "convergence");
     expect(run(2.4211, 6.849)).toMatchObject({ status: "check", detail: expect.stringMatching(/this run's peak stress is 8\.0% from that value/), remedy: "finer_mesh" });
     expect(run(2.3, 6.849).detail).toMatch(/displacement is 5\.\d% and peak stress is 8\.0% from that value/);
-    expect(run(2.4332, 7.311)).toMatchObject({ status: "pass" });
+    // Its steps shrink faster than the element can converge, so a pass does not claim that the mesh no longer matters.
+    expect(run(2.4332, 7.311)).toMatchObject({ status: "pass", detail: "The last refinement changed displacement by less than 0.1% and peak stress by 1.3%, which passes the check. The trend is too uneven to say how much error is left." });
+    const steady = convergence([0.5106, 0.5126, 0.5133], [37.6, 39.3, 40]);
+    expect(line(assess(structural(), [steady]), "convergence").detail).toBe("Displacement and peak stress no longer depend on the mesh.");
     expect(run(2.4332, 7.311 * 0.1450377, "ksi")).toMatchObject({ status: "pass" });
     // Three meshes that agree have no trend to extrapolate; the finest is then the reference.
     expect(line(assess(structural({ maxStress: 30 }), [convergence([0.5133, 0.512, 0.5133], [40.1, 39.9, 40])]), "convergence").status).toBe("check");
