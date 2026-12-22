@@ -194,6 +194,15 @@ describe("selected-state raw result export", () => {
     expect(numericDataArray(vtu, "stress-element.tensor")).toEqual(elementStress.tensorValues);
   });
 
+  test("leaves out the tensor an older envelope copied from its first load case", () => {
+    const stress: ResultField = { ...displacement, id: "envelope-stress-surface", variantId: "envelope", type: "stress", component: "von_mises", units: "MPa", vectors: undefined, tensorValues: new Array<number>(24).fill(5) };
+    const exported = input({ variant: { id: "envelope", name: "Envelope" }, fields: [stress] });
+    expect(text(buildSelectedResultExport(exported, "csv"))).not.toContain("component=xx");
+    const vtu = text(buildSelectedResultExport(exported, "vtu"));
+    expect(vtu).not.toContain("envelope-stress-surface.tensor");
+    expect(numericDataArray(vtu, "envelope-stress-surface")).toEqual([0, 1, 2, 3, Number.NaN]);
+  });
+
   test("writes one value at a node that the surface repeats on a material interface", () => {
     const split: SolverSurfaceMesh = { ...surfaceMesh, nodes: [...surfaceMesh.nodes, [10, 0, 0]], triangles: [...surfaceMesh.triangles, [4, 2, 3]], nodeMap: [0, 1, 2, 3, 1] };
     const field: ResultField = { ...displacement, values: [0, 1, 2, 3, 9], vectors: undefined, max: 9 };

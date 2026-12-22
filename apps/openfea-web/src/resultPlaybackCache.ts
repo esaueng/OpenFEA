@@ -1,6 +1,6 @@
 import type { ResultField } from "@openfea/schema";
 import { createPackedResultPlaybackCache, createResultFrameCache } from "./resultFields";
-import { stressComponentForField } from "./resultSelection";
+import { derivesStressMeasures, stressComponentForField } from "./resultSelection";
 
 export type PlaybackFrameCacheMode = "full" | "reducedFps" | "integerFrames" | "fallback";
 
@@ -433,9 +433,7 @@ export function playbackFieldsForResultMode(
     field.type === resultMode &&
     (resultMode !== "stress" || stressComponentForField(field) === stressComponent));
   if (!selected.length && resultMode === "stress" && stressComponent !== "von_mises") {
-    selected = fields.filter((field) => field.type === "stress"
-      && stressComponentForField(field) === "von_mises"
-      && field.tensorValues?.length === field.values.length * 6);
+    selected = fields.filter(derivesStressMeasures);
   }
   if (!selected.length) return fields;
   if (resultMode === "displacement" || resultMode === "mode_shape") return selected;

@@ -1,6 +1,7 @@
 import type { OpenFEAModelJson } from "@openfea/core";
 import type { ResultField } from "@openfea/schema";
 import type { SolverSurfaceMesh } from "../projectFile";
+import { stressTensorOf } from "../resultSelection";
 import { formatResultProvenanceLabel } from "../unitDisplay";
 
 export const SELECTED_RESULT_EXPORT_SCHEMA_VERSION = "1.0.0";
@@ -120,7 +121,7 @@ function exportContext(input: SelectedResultExportInput): ExportContext {
   const nodeCount = coordinates.length / 3;
   const cells = volumeCells(input.model.elementBlocks, nodeCount);
   if (!cells.length) throw new Error("Result export requires canonical volume-element connectivity.");
-  const fields = selectedCanonicalResultFields(input);
+  const fields = selectedCanonicalResultFields(input).map((field) => ({ ...field, tensorValues: stressTensorOf(field) }));
   if (!fields.length) throw new Error("No canonical result fields match the selected result state.");
   const surfaceNodeByVolumeNode = validateSurfaceTopology(input.surfaceMesh, coordinates, nodeCount);
   validateFields(fields, input.surfaceMesh, nodeCount, cells.length);

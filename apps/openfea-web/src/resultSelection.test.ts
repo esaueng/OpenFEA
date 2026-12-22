@@ -6,6 +6,7 @@ import {
   appendResultProbe,
   availableStressComponents,
   barycentricVector,
+  derivedStressFieldsForComponent,
   governingVariantIdForProbe,
   interpolateScalarFromSamples,
   resolveResultProbe,
@@ -79,6 +80,16 @@ describe("active result field selection", () => {
   test("hides principal measures for legacy tensor-free fields", () => {
     expect(availableStressComponents([field()])).toEqual(["von_mises"]);
     expect(selectActiveResultField({ fields: [field()], resultMode: "stress", stressComponent: "principal_max" }).scalarField).toBeUndefined();
+  });
+
+  test("ignores the tensor an older envelope copied from its first load case", () => {
+    const envelope = field({ variantId: "envelope", component: "von_mises", tensorValues: new Array<number>(18).fill(5) });
+    expect(availableStressComponents([envelope])).toEqual(["von_mises"]);
+    expect(selectActiveResultField({ fields: [envelope], resultMode: "stress", stressComponent: "principal_max", surfaceMesh }).scalarField).toBeUndefined();
+    expect(derivedStressFieldsForComponent([envelope], "principal_max")).toEqual([]);
+    const own = field({ id: "sigma-1", variantId: "envelope", component: "principal_max" });
+    expect(availableStressComponents([envelope, own])).toEqual(["von_mises", "principal_max"]);
+    expect(selectActiveResultField({ fields: [envelope, own], resultMode: "stress", stressComponent: "principal_max", surfaceMesh }).scalarField).toBe(own);
   });
 
   test("separates modal identities and selects the requested mode", () => {

@@ -49,6 +49,23 @@ describe("what the viewer and the panels are given", () => {
     expect(select.resultPeaks(state()).stress).toMatch(/^Peak, any case /);
   });
 
+  test("a probe on an envelope names the case behind the shown stress, and only for the stress that case is known for", async () => {
+    const { select, state, store } = await solved();
+    const { id } = activeStudyOf({ store });
+    const results = staticResults("run-1");
+    const principal = { ...results.fields[0]!, id: "sigma-1", component: "principal_max" as const };
+    const envelope = { id: "envelope", name: "Envelope", kind: "envelope", summary: results.summary, fields: [...results.fields, principal], governingVariantIndices: { variantIds: ["case:a", "case:b"], stress: [1, 1, 1], displacement: [0, 0, 0] } };
+    store.update((current) => ({
+      ...current,
+      results: resultSessionReducer(current.results, { type: "loaded", studyId: id, runId: "run-1", bundle: { ...results, fields: envelope.fields, variantRefs: [{ id: "case:b", name: "Side load", kind: "case" }, { id: "envelope", name: "Envelope", kind: "envelope" }], variants: [envelope], activeVariantId: "envelope" } as never })
+    }));
+    store.update((current) => patchSlice(current, "viewer", { probes: [{ id: "probe-1", anchor: { kind: "surface", surfaceMeshId: "surface", triangle: [0, 1, 2], barycentric: [1, 0, 0] } }] }));
+    expect(select.resolvedProbes(state())).toMatchObject([{ value: 1, governingVariantName: "Side load" }]);
+    store.update((current) => patchSlice(current, "viewer", { stressComponent: "principal_max" }));
+    expect(select.resolvedProbes(state())).toHaveLength(1);
+    expect(select.resolvedProbes(state())[0]).not.toHaveProperty("governingVariantName");
+  });
+
   test("a transient result opens at the frame with the highest stress, also when its study is opened again", async () => {
     const { state, documents, store } = await solved("dynamic_structural");
     expect(state().playback).toMatchObject({ frameIndex: 3, framePosition: 3 });

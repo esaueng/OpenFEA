@@ -584,7 +584,6 @@ export function staticEnvelopeVariant(variants: RunVariantResult[], runId: strin
   }
   const referenceStress = stressFields[0]!;
   const referenceDisplacement = displacementFields[0]!;
-  const safetyFactorField = envelopeSafetyFactorField(variants, runId);
   const structuralSummaries = variants.map((variant) => variant.summary).filter((summary): summary is Extract<ResultSummary, { maxStress: number }> => "maxStress" in summary);
   const stressExtent = finiteExtrema(stress) ?? { min: 0, max: 0 };
   const displacementExtent = finiteExtrema(displacement) ?? { min: 0, max: 0 };
@@ -626,6 +625,8 @@ export function staticEnvelopeVariant(variants: RunVariantResult[], runId: strin
         runId,
         variantId: "envelope",
         component: "von_mises",
+        // Each node comes from its own case, so no case's stress tensor belongs to the envelope.
+        tensorValues: undefined,
         values: stress,
         min: stressExtent.min,
         max: maxFieldStress
@@ -640,7 +641,7 @@ export function staticEnvelopeVariant(variants: RunVariantResult[], runId: strin
         min: displacementExtent.min,
         max: maxDisplacement
       },
-      ...(safetyFactorField ? [safetyFactorField] : [])
+      ...envelopeSurfaceFields(variants, runId)
     ],
     ...envelopeVolume(variants),
     governingVariantIndices: {
@@ -652,17 +653,27 @@ export function staticEnvelopeVariant(variants: RunVariantResult[], runId: strin
 }
 
 /**
- * The smallest safety factor at each surface node. Each variant's field uses the
- * strength of the node's own material, which one peak stress and one safety
- * factor for the whole envelope cannot give back.
+ * The worst value of each other surface measure, node by node over the variants.
+ * The safety factor uses the strength of the node's own material, which one peak
+ * stress for the whole envelope cannot give back; the principal stresses of one
+ * case say nothing about another case at the same node.
  */
-function envelopeSafetyFactorField(variants: RunVariantResult[], runId: string): ResultField | undefined {
-  const fields = variants.map((variant) => variant.fields.find((field) => field.type === "safety_factor" && field.location === "node"));
-  const [reference] = fields;
-  if (!reference || fields.some((field) => field?.values.length !== reference.values.length)) return undefined;
-  const values = reference.values.map((_, node) => fields.reduce((least, field) => Math.min(least, field!.values[node]!), Number.POSITIVE_INFINITY));
-  const { min, max } = finiteExtrema(values) ?? { min: 0, max: 0 };
-  return { ...reference, id: "envelope-safety-factor-surface", runId, variantId: "envelope", values, min, max };
+const ENVELOPE_SURFACE_MEASURES: Array<{ id: string; type: ResultField["type"]; component?: ResultField["component"]; worst: (a: number, b: number) => number }> = [
+  { id: "envelope-stress-principal-max-surface", type: "stress", component: "principal_max", worst: Math.max },
+  { id: "envelope-stress-principal-min-surface", type: "stress", component: "principal_min", worst: Math.min },
+  { id: "envelope-stress-max-shear-surface", type: "stress", component: "max_shear", worst: Math.max },
+  { id: "envelope-safety-factor-surface", type: "safety_factor", worst: Math.min }
+];
+
+function envelopeSurfaceFields(variants: RunVariantResult[], runId: string): ResultField[] {
+  return ENVELOPE_SURFACE_MEASURES.flatMap(({ id, type, component, worst }) => {
+    const fields = variants.map((variant) => variant.fields.find((field) => field.type === type && field.component === component && field.location === "node"));
+    const [reference] = fields;
+    if (!reference || fields.some((field) => field?.values.length !== reference.values.length)) return [];
+    const values = reference.values.map((first, node) => fields.reduce((value, field) => worst(value, field!.values[node]!), first));
+    const { min, max } = finiteExtrema(values) ?? { min: 0, max: 0 };
+    return [{ ...reference, id, runId, variantId: "envelope", values, min, max }];
+  });
 }
 
 /** The envelope inside the part, node by node by the same rule as on the surface. */

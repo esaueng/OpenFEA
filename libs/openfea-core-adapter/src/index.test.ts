@@ -494,6 +494,16 @@ describe("load-case run variants", () => {
     expect(surfaceNodeCount).toBeGreaterThan(0);
     expect(envelope?.governingVariantIndices?.stress.length).toBe(surfaceNodeCount);
     expect(envelope?.governingVariantIndices?.displacement.length).toBe(surfaceNodeCount);
+    // Each principal measure takes its own worst case per node: none of them follows from one case's tensor.
+    const cases = solved.result.variants!.slice(0, -1);
+    const measure = (variant: RunVariantResult, component: string) => variant.fields.find((field) => field.location === "node" && field.component === component)!;
+    for (const [component, worst] of [["principal_max", Math.max], ["principal_min", Math.min], ["max_shear", Math.max]] as const) {
+      const fields = cases.map((variant) => measure(variant, component));
+      const shown = measure(envelope!, component);
+      expect(shown.values).toEqual(fields[0]!.values.map((_, node) => worst(...fields.map((field) => field.values[node]!))));
+      expect(shown).toMatchObject({ variantId: "envelope", min: Math.min(...shown.values), max: Math.max(...shown.values), units: "MPa" });
+    }
+    expect(envelope?.fields.some((field) => field.tensorValues)).toBe(false);
   });
 
   test("streams dynamic cases separately and retains only the active transient payload", () => {

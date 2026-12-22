@@ -188,10 +188,11 @@ export function createWorkspaceSelectors() {
   );
 
   const resolvedProbes = createSelector(
-    (state: WorkspaceState) => [state.viewer.probes, activeResultSelection(state).scalarField, resultData(state)?.surfaceMesh, resultData(state)?.variants, resultData(state)?.activeVariantId, resultData(state)?.variantRefs, state.viewer.resultMode],
-    (probes, scalarField, surfaceMesh, variants, activeVariantId, variantRefs, resultMode): ResolvedResultProbe[] => {
+    (state: WorkspaceState) => [state.viewer.probes, activeResultSelection(state).scalarField, resultData(state)?.surfaceMesh, resultData(state)?.variants, resultData(state)?.activeVariantId, resultData(state)?.variantRefs, state.viewer.resultMode, state.viewer.stressComponent],
+    (probes, scalarField, surfaceMesh, variants, activeVariantId, variantRefs, resultMode, stressComponent): ResolvedResultProbe[] => {
       const envelope = variants?.find((variant) => variant.id === activeVariantId && variant.kind === "envelope");
-      const governingMode = resultMode === "displacement" || resultMode === "stress" ? resultMode : null;
+      // An envelope records which case governs the von Mises stress and the displacement, nothing else.
+      const governingMode = resultMode === "displacement" || (resultMode === "stress" && stressComponent === "von_mises") ? resultMode : null;
       return probes.flatMap((probe) => {
         const resolved = resolveResultProbe(probe, scalarField, surfaceMesh);
         if (!resolved) return [];

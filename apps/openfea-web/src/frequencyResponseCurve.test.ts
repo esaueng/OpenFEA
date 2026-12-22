@@ -36,4 +36,11 @@ describe("frequency response curve", () => {
     expect(second!.amplitude).toBeGreaterThan(0);
     expect(beyond).toEqual({ frequencyHz: 900 });
   });
+
+  test("reads each of two close modes at its own frequency, not at the neighbour's peak", () => {
+    // 102 Hz lies within three damping bandwidths of 100 Hz, and between two solved frequencies.
+    const [weak, strong] = responseAtModes({ ...frequencyResponse, dampingRatio: 0.02, frequenciesHz: [98, 100, 101, 103, 104], displacementAmplitudes: [2, 4, 6, 10, 5], modeFrequenciesHz: [100, 102] });
+    expect(weak).toEqual({ frequencyHz: 100, amplitude: 4 });
+    expect(strong).toEqual({ frequencyHz: 102, amplitude: 8 });
+  });
 });
