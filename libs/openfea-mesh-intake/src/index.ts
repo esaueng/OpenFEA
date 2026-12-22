@@ -57,6 +57,18 @@ export {
   type MeshSizeEstimateInput
 } from "./localSizing";
 export {
+  CURVATURE_MIN_SIZE_RATIO,
+  curvatureRadius,
+  MAX_MESH_NODES,
+  measurePart,
+  MESH_DOF_BUDGET,
+  meshSizingForPart,
+  type CurvedFace,
+  type MeshSizePreset,
+  type MeshSizing,
+  type PartMeasure
+} from "./meshSizing";
+export {
   configureGmshWasmModuleOptions,
   diagnoseStepMeshFailure,
   generateBoxWithBoreStep,
@@ -81,6 +93,7 @@ export {
   type StepMeshResult,
   type StepMeshWasmOptions,
   type StepMultiBodyFusionReport,
+  type MeshBudgetCoarsening,
   type StepBodyIdentity,
   type StepGeometryInspection,
   type StepGeometryInspectionWithPreview,
@@ -92,6 +105,5 @@ export {
 export type {
   CloudVolumeElement,
   CoreVolumeMeshArtifact,
-  ElementOrderFallbackMetadata,
   SourceSelectionMetadata
 } from "./types";

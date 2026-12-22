@@ -1,28 +1,22 @@
 import { describe, expect, it } from "vitest";
 import type { CoreVolumeMeshArtifact } from "@openfea/mesh-intake";
-import { actualElementOrderForArtifact, formatElementOrderFallbackWarning } from "./wasmMeshing";
+import { actualElementOrderForArtifact, formatBudgetCoarseningNote } from "./wasmMeshing";
 
 function artifactWithElementType(type: "Tet4" | "Tet10"): Pick<CoreVolumeMeshArtifact, "elements"> {
   return { elements: [{ type, connectivity: [] }] };
 }
 
-describe("wasm mesh element-order fallback presentation", () => {
+describe("wasm mesh presentation", () => {
   it("uses the generated artifact element type as the solver order", () => {
     expect(actualElementOrderForArtifact(artifactWithElementType("Tet4"))).toBe(1);
     expect(actualElementOrderForArtifact(artifactWithElementType("Tet10"))).toBe(2);
   });
 
-  it("explains a browser-DOF Tet4 fallback without implying the quality gate was lowered", () => {
-    const warning = formatElementOrderFallbackWarning({
-      requested: 2,
-      used: 1,
-      reason: "browser_dof_limit",
-      quadraticNodeCount: 40_907
-    });
-
-    expect(warning).toContain("40,907 quadratic nodes");
-    expect(warning).toContain("122,721 displacement DOFs");
-    expect(warning).toContain("safe linear Tet4 mesh");
-    expect(warning).toContain("quality floor remains enforced");
+  it("explains a mesh coarsened for the DOF budget", () => {
+    const coarsening = { requestedMeshSizeMm: 2, usedMeshSizeMm: 3.456, sizeFactor: 1.728, requestedNodeCount: 220_000, maxNodeCount: 100_000 };
+    expect(formatBudgetCoarseningNote(coarsening, { elementOrder: 2, localSizes: false })).toBe(
+      "A mesh at 2 mm would need about 660,000 DOF, above the 300,000 DOF limit, so the element size was increased to 3.46 mm. Elements stay quadratic (Tet10)."
+    );
+    expect(formatBudgetCoarseningNote(coarsening, { elementOrder: 1, localSizes: true })).toMatch(/3\.46 mm\. Local sizes were increased by the same factor \(1\.73\)\.$/);
   });
 });

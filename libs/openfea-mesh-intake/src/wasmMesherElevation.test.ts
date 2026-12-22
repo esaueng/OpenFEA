@@ -23,14 +23,15 @@ import { parseGmshMeshToCoreVolumeMesh } from "./gmshMeshParser";
 const MEDIUM_PRESET_MM = 12;
 
 describe("STEP Tet10 elevation rescue", () => {
-  test("bent thin shell re-elevates with straight edges and passes the quality floor", async () => {
+  test("bent thin shell straightens only the elements that curving inverted and passes the quality floor", async () => {
     const step = await generateBentShellStandStep();
     const meshed = await meshStepToMshV2(new TextEncoder().encode(step), {
       elementOrder: 2,
       meshSizeMm: MEDIUM_PRESET_MM
     });
 
-    expect(meshed.elevation).toBe("straight_edge");
+    expect(meshed.elevation).toBe("partly_straight");
+    expect(meshed.straightenedEdgeCount).toBeGreaterThan(0);
     // Corner-node optimization is attempted before the straight-edge rescue,
     // but this thin shell still needs the fallback to clear the same floor.
     expect(meshed.optimizer).toBe("netgen");
@@ -38,6 +39,18 @@ describe("STEP Tet10 elevation rescue", () => {
     expect(meshed.qualityMinSICN!).toBeGreaterThanOrEqual(MESH_QUALITY_REJECT_MIN_SICN);
     // Still a quadratic mesh: msh2 element type 11 = Tet10.
     expect(/^\d+ 11 /m.test(meshed.msh)).toBe(true);
+    // The rest of the bend keeps its curve.
+    const artifact = parseGmshMeshToCoreVolumeMesh(meshed.msh, { units: "mm" });
+    const { coordinates } = artifact.nodes;
+    const bowed = new Set<number>();
+    for (const { connectivity } of artifact.elements) {
+      [[0, 1], [1, 2], [0, 2], [0, 3], [2, 3], [1, 3]].forEach((corners, midside) => {
+        const node = connectivity[4 + midside]!;
+        const offset = [0, 1, 2].map((axis) => coordinates[node * 3 + axis]! - (coordinates[connectivity[corners[0]!]! * 3 + axis]! + coordinates[connectivity[corners[1]!]! * 3 + axis]!) / 2);
+        if (Math.hypot(...offset) > 1e-9) bowed.add(node);
+      });
+    }
+    expect(bowed.size).toBeGreaterThan(0);
   }, 120_000);
 
   test.each([8, 6])("filleted block retains valid CAD-curved Tet10 at %s mm (Fine/Ultra)", async (meshSizeMm) => {
@@ -46,7 +59,7 @@ describe("STEP Tet10 elevation rescue", () => {
     expect(meshed.elevation).toBe("curved");
     expect(meshed.optimizer).toBe("netgen");
     expect(meshed.qualityMinSICN).toBeGreaterThanOrEqual(MESH_QUALITY_WARN_MIN_SICN);
-    expect(meshed.elementOrderFallback).toBeUndefined();
+    expect(meshed.budgetCoarsening).toBeUndefined();
     expect(meshed.qualityRefinement).toBeUndefined();
     const artifact = parseGmshMeshToCoreVolumeMesh(meshed.msh, { units: "mm" });
     expect(artifact.elements.every((element) => element.type === "Tet10")).toBe(true);

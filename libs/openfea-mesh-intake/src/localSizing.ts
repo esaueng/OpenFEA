@@ -158,14 +158,15 @@ export function localSizeDistanceSampling(faceDiagonal: number, localSize: numbe
 // Pre-mesh element / DOF estimate (APPROXIMATION).
 //
 // Fitted to gmsh-wasm 0.4.0 Delaunay meshes (CharacteristicLengthMax = h,
-// CharacteristicLengthMin = 0.45 h) of the 120 x 60 x 6 mm plate with a
-// 15 mm hole at h = 2..6 mm, uniform and with hole-face refinement:
+// CharacteristicLengthMin = 0.45 h or 0.2 h) of a cube, a plate, a bar, a
+// tube, a stepped shaft, an L-bracket and two plates with holes, at element
+// sizes from half to four times the wall thickness:
 //
-//   tets  ≈ K_TET · ∫ dV / size_eff³
-//   size_eff = min(size, t_wall),  t_wall = 2 V / A  (a thin wall still gets
-//              about one element through its thickness)
-//   Tet4 nodes  ≈ K_NODE_VOLUME · tets + K_NODE_SURFACE · ∫ dA / size_eff²
-//   Tet10 nodes ≈ 2 · Tet4 nodes + tets + K_EDGE_SURFACE · ∫ dA / size_eff²
+//   tets  ≈ ∫ ρ(size) dV,  ρ(h) = max(K_TET / h³, K_TET_LAYER / (t_wall h²))
+//   t_wall = 2 V / A. Once the size exceeds the wall the mesh is one layer
+//              thick and its count follows the area.
+//   Tet4 nodes  ≈ K_NODE_VOLUME · tets + K_NODE_SURFACE · ∫ dA / size²
+//   Tet10 nodes ≈ 2 · Tet4 nodes + tets + K_EDGE_SURFACE · ∫ dA / size²
 //                 (one extra node per edge; E ≈ V + T + F_boundary / 2)
 //
 // The refined band around a face is integrated over distance d from the
@@ -173,14 +174,14 @@ export function localSizeDistanceSampling(faceDiagonal: number, localSize: numbe
 // the face area, grown or shrunk with d for recognised cylindrical faces
 // (hole walls grow outward, bosses shrink), and the band volume is capped at
 // the body volume; the band's extra elements are scaled by K_BAND. Overlapping
-// bands of neighbouring faces are summed, so the estimate errs high there,
-// and it also errs high when the global size exceeds the wall thickness
-// (gmsh then stretches elements in-plane). Measured on the plate: within
-// ±30% for global sizes up to the wall thickness, high otherwise. This is a
-// planning number for the preflight, not a mesh statistic.
+// bands of neighbouring faces are summed, so the estimate errs high there. It
+// is low where small features, not the size, set the element count. Measured
+// on the shapes above: Tet10 nodes within ±25% where neither applies. This is
+// a planning number for the preflight, not a mesh statistic.
 // ---------------------------------------------------------------------------
 
 const K_TET = 5.6;
+const K_TET_LAYER = 7;
 const K_NODE_VOLUME = 0.18;
 const K_NODE_SURFACE = 0.5;
 /** Half of the ~2.31 boundary triangles per h² (equilateral triangles of edge h). */
@@ -199,6 +200,8 @@ export type LocalSizeEstimateFace = {
   size: number;
   /** Cylindrical faces: hole walls (interior) refine a band that widens with distance; bosses (exterior) one that narrows. */
   cylinder?: { radius: number; interior: boolean };
+  /** Overrides the input's growth rate for this face. */
+  growthRate?: number;
 };
 
 export type MeshSizeEstimateInput = {
@@ -234,17 +237,17 @@ export function estimateMeshSize(input: MeshSizeEstimateInput): MeshSizeEstimate
     return { elements: 0, tet4Nodes: 0, tet10Nodes: 0, tet4Dofs: 0, tet10Dofs: 0, uniformElements: 0, uniformTet4Dofs: 0, uniformTet10Dofs: 0 };
   }
   const wallThickness = surfaceArea > 0 ? (2 * volume) / surfaceArea : Number.POSITIVE_INFINITY;
-  const effective = (size: number) => Math.min(size, wallThickness);
-  const baseSize = effective(globalSize);
+  const tetDensity = (size: number) => Math.max(K_TET / size ** 3, K_TET_LAYER / (wallThickness * size ** 2));
+  const baseDensity = tetDensity(globalSize);
 
-  const uniformTetIntegral = volume / baseSize ** 3;
-  const uniformSurfaceIntegral = surfaceArea / baseSize ** 2;
+  const uniformElements = volume * baseDensity;
+  const uniformSurfaceIntegral = surfaceArea / globalSize ** 2;
 
-  let extraTetIntegral = 0;
+  let extraElements = 0;
   let extraSurfaceIntegral = 0;
   for (const face of input.faces ?? []) {
     if (!(face.area > 0) || !(face.size > 0) || !(face.size < globalSize)) continue;
-    const distanceMax = localSizeThresholdDistance(face.size, globalSize, growthRate);
+    const distanceMax = localSizeThresholdDistance(face.size, globalSize, face.growthRate ?? growthRate);
     const step = distanceMax / INTEGRATION_STEPS;
     let bandVolume = 0;
     for (let index = 0; index < INTEGRATION_STEPS && bandVolume < volume; index += 1) {
@@ -253,19 +256,18 @@ export function estimateMeshSize(input: MeshSizeEstimateInput): MeshSizeEstimate
       const crossSection = face.area * bandWidthFactor(face, distance);
       const slice = Math.min(crossSection * step, volume - bandVolume);
       bandVolume += slice;
-      extraTetIntegral += K_BAND * slice * Math.max(0, 1 / effective(size) ** 3 - 1 / baseSize ** 3);
+      extraElements += K_BAND * slice * Math.max(0, tetDensity(size) - baseDensity);
     }
-    extraSurfaceIntegral += face.area * Math.max(0, 1 / effective(face.size) ** 2 - 1 / baseSize ** 2);
+    extraSurfaceIntegral += face.area * Math.max(0, 1 / face.size ** 2 - 1 / globalSize ** 2);
   }
 
-  const counts = (tetIntegral: number, surfaceIntegral: number) => {
-    const elements = K_TET * tetIntegral;
+  const counts = (elements: number, surfaceIntegral: number) => {
     const tet4Nodes = K_NODE_VOLUME * elements + K_NODE_SURFACE * surfaceIntegral;
     const tet10Nodes = 2 * tet4Nodes + elements + K_EDGE_SURFACE * surfaceIntegral;
     return { elements: Math.round(elements), tet4Nodes: Math.round(tet4Nodes), tet10Nodes: Math.round(tet10Nodes) };
   };
-  const uniform = counts(uniformTetIntegral, uniformSurfaceIntegral);
-  const refined = counts(uniformTetIntegral + extraTetIntegral, uniformSurfaceIntegral + extraSurfaceIntegral);
+  const uniform = counts(uniformElements, uniformSurfaceIntegral);
+  const refined = counts(uniformElements + extraElements, uniformSurfaceIntegral + extraSurfaceIntegral);
   return {
     ...refined,
     tet4Dofs: 3 * refined.tet4Nodes,
@@ -289,10 +291,10 @@ export type LocalSizingPreflight = {
 /**
  * Pre-mesh DOF gate for local refinement, using the browser solver ceiling
  * the mesher and the solve pipeline already enforce:
- * - block when even the linear (Tet4) estimate exceeds the ceiling — the
- *   mesher's Tet10 → Tet4 fallback could not make the mesh solvable;
- * - warn when only the requested Tet10 estimate exceeds it — the mesher is
- *   expected to keep a linear mesh instead.
+ * - block when the corner nodes alone exceed the ceiling: the sizes would
+ *   have to grow so much that they no longer mean what the user asked for;
+ * - warn when only the requested Tet10 estimate exceeds it: the mesher
+ *   enlarges every size until the mesh fits.
  */
 export function localSizingPreflight(estimate: MeshSizeEstimate, options: { elementOrder: 1 | 2; maxDofs: number }): LocalSizingPreflight {
   const estimatedDofs = options.elementOrder === 2 ? estimate.tet10Dofs : estimate.tet4Dofs;
@@ -306,14 +308,14 @@ export function localSizingPreflight(estimate: MeshSizeEstimate, options: { elem
     return {
       ...base,
       status: "block",
-      message: `Local sizing would create about ${formatCount(estimate.tet4Dofs)} DOF even with linear Tet4 elements, above the ${formatCount(options.maxDofs)} DOF browser solver limit. Increase the local size, remove a face, or choose a coarser preset.`
+      message: `Local sizing would create about ${formatCount(estimatedDofs)} DOF, far above the ${formatCount(options.maxDofs)} DOF limit. Increase the local size, remove a face, or choose a coarser preset.`
     };
   }
   if (estimatedDofs > options.maxDofs) {
     return {
       ...base,
       status: "warn",
-      message: `Local sizing is estimated at about ${formatCount(estimatedDofs)} quadratic (Tet10) DOF, above the ${formatCount(options.maxDofs)} DOF browser solver limit; the mesher will likely keep linear Tet4 elements instead.`
+      message: `Local sizing is estimated at about ${formatCount(estimatedDofs)} DOF, above the ${formatCount(options.maxDofs)} DOF limit. The mesher will use larger elements, local sizes included, so the mesh fits.`
     };
   }
   return { ...base, status: "ok" };

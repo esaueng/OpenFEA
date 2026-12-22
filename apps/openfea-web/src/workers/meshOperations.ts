@@ -55,6 +55,7 @@ export async function runMeshOperation(
   const meshed = await intake.meshStepToMshV2(new Uint8Array(request.payload.stepContent), {
     elementOrder: request.payload.elementOrder,
     meshSizeMm: request.payload.meshSizeMm,
+    curvatureSegments: request.payload.curvatureSegments,
     structuralBodies: request.payload.structuralBodies,
     fuseBodyGroups: request.payload.fuseBodyGroups,
     bodyIdentities: request.payload.bodyIdentities,
@@ -83,12 +84,13 @@ export async function runMeshOperation(
     algorithm3D: meshed.algorithm3D,
     ...(qualityMetrics ? { qualityMetrics } : {}),
     ...(meshed.elevation ? { elevation: meshed.elevation } : {}),
+    ...(meshed.straightenedEdgeCount !== undefined ? { straightenedEdgeCount: meshed.straightenedEdgeCount } : {}),
     ...(meshed.optimizer ? { optimizer: meshed.optimizer } : {}),
     ...(meshed.qualityRefinement ? { qualityRefinement: meshed.qualityRefinement } : {}),
     ...(meshed.qualityRepair ? { qualityRepair: meshed.qualityRepair } : {}),
     ...(meshed.geometryRepair ? { geometryRepair: meshed.geometryRepair } : {}),
     ...(meshed.multiBodyFusion ? { multiBodyFusion: meshed.multiBodyFusion } : {}),
-    ...(meshed.elementOrderFallback ? { elementOrderFallback: meshed.elementOrderFallback } : {}),
+    ...(meshed.budgetCoarsening ? { budgetCoarsening: meshed.budgetCoarsening } : {}),
     ...(attribution ? { attribution } : {}),
     ...(meshed.localSizing ? { localSizing: meshed.localSizing } : {})
   };

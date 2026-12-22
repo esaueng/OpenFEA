@@ -37,6 +37,7 @@ describe("a load on a face the mesh splits", { timeout: 240_000 }, () => {
     const top = faceAt(part, [0, 0, 1], [undefined, undefined, 10]);
     const pressure = { id: "p", type: "pressure", selectionRef: top.faceId, parameters: { value: 0.5, units: "MPa", direction: inward(top), directionMode: "Opposite normal" }, status: "complete" };
     const meshed = await mesh(part, study(part, faceAt(part, [0, 0, -1], [undefined, undefined, 0]), [pressure]), 10);
+    expect(meshed.meshSettings).toMatchObject({ preset: "medium", targetSizeMm: 10, summary: { density: { requestedMeshSizeMm: 10, sizeBasis: "requested", elementOrder: 2 } } });
     // 0.5 MPa on two exposed 45 x 40 mm halves.
     expect(solve(part, meshed).reactionForce).toBeCloseTo(0.5 * 2 * 45 * 40, 3);
   });
@@ -220,7 +221,8 @@ function study({ displayModel }: Part, held: StepFaceRecord, loads: unknown[]): 
 }
 
 async function mesh({ displayModel }: Part, unmeshed: Study, meshSizeMm: number): Promise<Study> {
-  const result = await generateWasmMeshForStudy({ preset: "medium", study: unmeshed, displayModel, geometry: geometrySourceForStudy(unmeshed, displayModel), meshSizeMm });
+  const sized: Study = { ...unmeshed, meshSettings: { ...unmeshed.meshSettings, targetSizeMm: meshSizeMm } };
+  const result = await generateWasmMeshForStudy({ study: sized, displayModel, geometry: geometrySourceForStudy(sized, displayModel) });
   if (!result) throw new Error("The part was not meshed.");
   return result.study;
 }

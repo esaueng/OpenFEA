@@ -63,6 +63,6 @@ describe("local sizing on a STEP bore wall (Node mirror of the browser proof)", 
       maxDofs: 5_000
     })!;
     expect(plan.preflight.status).toBe("block");
-    expect(plan.preflight.message).toMatch(/above the 5,000 DOF browser solver limit/);
+    expect(plan.preflight.message).toMatch(/above the 5,000 DOF limit/);
   });
 });

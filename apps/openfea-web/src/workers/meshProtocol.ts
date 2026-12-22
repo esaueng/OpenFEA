@@ -4,11 +4,11 @@
 // (Float64Array coordinates + Uint32Array connectivity + JSON metadata).
 import type {
   CoreVolumeMeshArtifact,
-  ElementOrderFallbackMetadata,
   FacetAttributionReport,
   LocalSizeTarget,
   LocalSizingReport,
   MeshAttemptContext,
+  MeshBudgetCoarsening,
   MeshPhase,
   MeshTimings,
   SourceSelectionMetadata,
@@ -36,6 +36,8 @@ export type MeshWorkerPayloads = {
     elementOrder?: 1 | 2;
     units?: "mm" | "m";
     meshSizeMm?: number;
+    /** Elements around a full circle on curved faces. */
+    curvatureSegments?: number;
     /** Bounds of STEP bodies that participate structurally; disconnected payload/visual bodies are removed before meshing. */
     structuralBodies?: StepBodyShape[];
     /** Exact connected groups selected by pairwise Boolean-fuse assembly connections. */
@@ -103,7 +105,9 @@ export type MeshWorkerResults = {
     /** Display-only element-quality summary of the packed (solved) mesh; absent when it could not be computed. */
     qualityMetrics?: MeshQualityMetricsSummary;
     /** Tet10 mid-side node placement: gmsh's curved default, or the straight-edge rescue for thin/bent geometry. */
-    elevation?: "curved" | "straight_edge";
+    elevation?: "curved" | "partly_straight" | "straight_edge";
+    /** Edges kept straight by "partly_straight". */
+    straightenedEdgeCount?: number;
     /** Present when gmsh's Netgen optimizer repaired a sliver tail in the linear mesh. */
     optimizer?: "netgen";
     /** Present when the mesh was automatically re-meshed at a nearby size to clear the quality floor. */
@@ -124,8 +128,8 @@ export type MeshWorkerResults = {
     geometryRepair?: StepGeometryRepairReport;
     /** Present when several touching/overlapping STEP solids were fused into fewer volumes before meshing. */
     multiBodyFusion?: { inputVolumeCount: number; fusedVolumeCount: number };
-    /** Present when Tet10 was safely reduced to Tet4 to stay within the browser solver's DOF budget. */
-    elementOrderFallback?: ElementOrderFallbackMetadata;
+    /** Present when larger elements than requested were used to stay within the solver's DOF budget. */
+    budgetCoarsening?: MeshBudgetCoarsening;
     /** Facet->B-rep-face attribution report (present when the request carried attribution inputs). */
     attribution?: FacetAttributionReport;
     /** Which local size rules reached which gmsh surfaces (present when the request carried localSizing). */

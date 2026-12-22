@@ -276,6 +276,29 @@ export async function generateSmallBossStep(bossHeightMm = 2): Promise<string> {
 }
 
 /**
+ * An L-bracket with two bolt holes and a filleted corner, `lengthMm` long.
+ * Every dimension scales with it: the walls are a tenth of the length.
+ */
+export async function generateBoltedBracketStep(lengthMm: number): Promise<string> {
+  return withOccSession((gmsh) => {
+    const { occ } = gmsh.model;
+    const unit = lengthMm / 100;
+    const at = (...values: number[]) => values.map((value) => value * unit) as [number, number, number, number, number, number];
+    const base = occ.addBox(...at(0, 0, 0, 100, 60, 10));
+    const upright = occ.addBox(...at(0, 0, 0, 10, 60, 80));
+    const corner = occ.addBox(...at(10, 0, 10, 8, 60, 8));
+    const fillet = occ.addCylinder(...at(18, 0, 18, 0, 60, 0), 8 * unit);
+    occ.cut([3, corner], [3, fillet]);
+    occ.fuse([3, base], [3, upright, 3, corner]);
+    occ.synchronize();
+    const [bracket] = entityTags(gmsh, 3);
+    const holes = [15, 45].map((y) => occ.addCylinder(...at(75, y, -1, 0, 0, 12), 5 * unit));
+    occ.cut([3, bracket!], holes.flatMap((hole) => [3, hole]));
+    occ.synchronize();
+  });
+}
+
+/**
  * Two UNFUSED bodies: a 10 mm wide strip lying across the middle of a
  * 100x40x10 mm plate. Meshed conformally, the strip splits the plate's single
  * top face into a covered middle and two exposed 45x40 mm halves.

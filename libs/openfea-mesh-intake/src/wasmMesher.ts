@@ -6,6 +6,7 @@
 // for it when meshing actually starts (the .wasm asset is ~44 MB).
 
 import {
+  estimateMeshSize,
   LOCAL_MESH_SIZE_GROWTH_RATE,
   localSizeDistanceSampling,
   localSizeThresholdDistance,
@@ -15,9 +16,8 @@ import {
   type LocalSizingReport
 } from "./localSizing";
 import { MESH_QUALITY_REJECT_MIN_SICN } from "./meshQualityGate";
+import { CURVATURE_MIN_SIZE_RATIO, MAX_MESH_NODES, sizeWithinNodeBudget } from "./meshSizing";
 import { matchStepBodies, StepBodyMatchError, type StepBodyBounds, type StepBodyShape } from "./stepBodyMatching";
-import type { ElementOrderFallbackMetadata } from "./types";
-import { BROWSER_SOLVE_LIMITS } from "@openfea/solve-pipeline/limits";
 
 type GmshWasmModule = typeof import("@loumalouomega/gmsh-wasm");
 export type GmshApi = Awaited<ReturnType<GmshWasmModule["default"]>>;
@@ -48,6 +48,8 @@ export type MeshWasmOptions = {
 export type StepMeshWasmOptions = MeshWasmOptions & {
   /** Characteristic mesh size in the STEP file's model units (our fixtures are mm). */
   meshSizeMm?: number;
+  /** Elements around a full circle on curved faces, down to CURVATURE_MIN_SIZE_RATIO of the size. Off when omitted. */
+  curvatureSegments?: number;
   /** Preview bodies to retain as structural solids; other disconnected STEP volumes are payload/visual-only. */
   structuralBodies?: StepBodyShape[];
   /** STEP body groups requested by explicit pairwise Boolean-fuse connections. */
@@ -85,11 +87,14 @@ export type StepMeshResult = GeoMeshResult & {
   algorithm3D: "delaunay" | "frontal";
   /**
    * How Tet10 mid-side nodes were placed (order-2 meshes only). "curved"
-   * snaps them onto the CAD surface (gmsh default); "straight_edge" is the
-   * rescue applied when curved elevation inverts elements on thin or bent
-   * geometry (Mesh.SecondOrderLinear re-elevation).
+   * snaps them onto the CAD surface (gmsh default). "partly_straight" puts
+   * them back on straight edges only in the elements that curving inverted,
+   * which happens on thin or bent geometry; "straight_edge" does so everywhere
+   * when that is not enough.
    */
-  elevation?: "curved" | "straight_edge";
+  elevation?: "curved" | "partly_straight" | "straight_edge";
+  /** Edges straightened by "partly_straight". */
+  straightenedEdgeCount?: number;
   /**
    * Present when gmsh's Netgen optimizer repaired linear slivers or the
    * corner-node mesh needed for safe curved elevation (splitting/smoothing).
@@ -117,10 +122,20 @@ export type StepMeshResult = GeoMeshResult & {
   };
   /** Present when the imported STEP boundary had to be healed before volume meshing. */
   geometryRepair?: StepGeometryRepairReport;
-  /** Present when a safe Tet10 mesh was reduced to Tet4 to stay solvable in-browser. */
-  elementOrderFallback?: ElementOrderFallbackMetadata;
+  /** Present when the requested sizes would exceed the solver's DOF budget and larger ones were used instead. */
+  budgetCoarsening?: MeshBudgetCoarsening;
   /** Present when multiple imported solids were fused into fewer volumes before meshing. */
   multiBodyFusion?: StepMultiBodyFusionReport;
+};
+
+export type MeshBudgetCoarsening = {
+  requestedMeshSizeMm: number;
+  usedMeshSizeMm: number;
+  /** Every size was multiplied by this, on curved faces and local sizes too. */
+  sizeFactor: number;
+  /** Nodes the requested sizes would have needed; an estimate unless that mesh was generated. */
+  requestedNodeCount: number;
+  maxNodeCount: number;
 };
 
 export type StepMultiBodyFusionReport = {
@@ -288,16 +303,13 @@ export async function meshGeoScriptToMshV2(geoScript: string, options: MeshWasmO
 // surface triangulation intersects itself during PLC recovery. The CAE load
 // test bracket (160 x 60 x 10 mm, 210 faces) fails from 12 mm through 3 mm but
 // produces a passing 18k-tet mesh at 2 mm. This rung is still guarded by the
-// existing tet/DOF limits, so genuinely large refinements cannot enter the
+// node budget, so genuinely large refinements cannot enter the
 // browser solver unchecked.
 const QUALITY_SIZE_MULTIPLIERS = [1, 3 / 2, 2 / 3, 4 / 9] as const;
-/** Stop refining once a mesh gets this large — the solver caps DOF anyway. */
-const MAX_QUALITY_REFINEMENT_TETS = 80_000;
-/** Three displacement DOFs per structural node under the authoritative browser guard. */
-const MAX_BROWSER_SOLVE_NODES = Math.floor(BROWSER_SOLVE_LIMITS.maxDofs / 3);
+/** Sizes tried when the requested one needs more nodes than the solver takes. */
+const MAX_BUDGET_ATTEMPTS = 5;
 const MAX_STEP_INPUT_BYTES = 32 * 1024 * 1024;
 const MAX_MSH_OUTPUT_CHARACTERS = 64 * 1024 * 1024;
-const MIN_BROWSER_MESH_SIZE_MM = 0.5;
 const MAX_AUTOMATIC_FUSION_VOLUMES = 32;
 const MAX_EXPLICIT_FUSION_VOLUMES = 32;
 /**
@@ -333,15 +345,14 @@ const MAX_QUALITY_REPAIR_SIZE_MM = 6;
  */
 export async function meshStepToMshV2(stepContent: Uint8Array | string, options: StepMeshWasmOptions = {}): Promise<StepMeshResult> {
   assertBoundedStepInput(stepContent);
-  if (options.meshSizeMm !== undefined && (!Number.isFinite(options.meshSizeMm) || options.meshSizeMm < MIN_BROWSER_MESH_SIZE_MM)) {
-    throw new StepGeometryError(`STEP mesh size must be at least ${MIN_BROWSER_MESH_SIZE_MM} mm.`);
+  if (options.meshSizeMm !== undefined && !(Number.isFinite(options.meshSizeMm) && options.meshSizeMm > 0)) {
+    throw new StepGeometryError("STEP mesh size must be a positive length.");
   }
   const totalStart = now();
   const requestedSizeMm = options.meshSizeMm;
-  type Candidate = StepMeshCandidate & { sizeMm?: number };
+  type Candidate = StepMeshCandidate & { sizeMm?: number; budgetCoarsening?: MeshBudgetCoarsening };
   let best: Candidate | undefined;
   const triedSizesMm: number[] = [];
-  let skipFinerSizes = false;
   let preferQualityRepair = false;
   let lastError: unknown;
   // Stamp every phase event with its ladder attempt so progress consumers can
@@ -350,25 +361,58 @@ export async function meshStepToMshV2(stepContent: Uint8Array | string, options:
   const optionsForAttempt = (stage: MeshAttemptContext["stage"], sizeMm?: number): StepMeshWasmOptions => {
     attemptNumber += 1;
     const attempt: MeshAttemptContext = { attempt: attemptNumber, stage, ...(sizeMm !== undefined ? { sizeMm } : {}) };
+    const factor = budget?.sizeFactor ?? 1;
     return {
       ...options,
+      meshSizeMm: sizeMm,
+      ...(options.curvatureSegments ? { curvatureSegments: options.curvatureSegments / factor } : {}),
+      ...(options.localSizing && factor !== 1 ? { localSizing: options.localSizing.map((target) => ({ ...target, size: target.size * factor })) } : {}),
       onPhase: options.onPhase ? (event) => options.onPhase!({ ...event, attempt }) : undefined
     };
   };
+  // Keeps the quadratic elements and enlarges every size instead: past the
+  // budget, a linear mesh of the same size would be stiffer and less accurate
+  // than a coarser quadratic one.
+  let budget: MeshBudgetCoarsening | undefined;
+  const withinNodeBudget = async (sizeMm: number | undefined, run: (sizeMm: number | undefined) => Promise<StepMeshCandidate>): Promise<{ result: StepMeshCandidate; sizeMm?: number }> => {
+    let size = sizeMm;
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        return { result: await run(size), sizeMm: size };
+      } catch (error) {
+        if (!(error instanceof MeshNodeBudgetError)) throw error;
+        if (attempt === MAX_BUDGET_ATTEMPTS) {
+          throw new StepGeometryError(`This part needs more than ${MAX_MESH_NODES.toLocaleString("en-US")} nodes at any usable element size, because of its small features or local sizes. Remove small features, or use larger local sizes.`);
+        }
+        size = error.fittingSizeMm;
+        budget = {
+          requestedMeshSizeMm: budget?.requestedMeshSizeMm ?? error.sizeMm,
+          usedMeshSizeMm: size,
+          sizeFactor: (budget?.sizeFactor ?? 1) * size / error.sizeMm,
+          requestedNodeCount: budget?.requestedNodeCount ?? error.nodeCount,
+          maxNodeCount: MAX_MESH_NODES
+        };
+      }
+    }
+  };
 
   const consider = (result: StepMeshCandidate, sizeMm?: number): boolean => {
-    if (best === undefined || qualityOf(result) > qualityOf(best)) best = { ...result, sizeMm };
+    if (best === undefined || qualityOf(result) > qualityOf(best)) best = { ...result, sizeMm, ...(budget ? { budgetCoarsening: budget } : {}) };
     if (result.preferQualityRepair) preferQualityRepair = true;
     return meshResultPassesQuality(result);
   };
 
-  const tryStandardSize = async (sizeMm?: number): Promise<boolean> => {
-    if (sizeMm !== undefined) triedSizesMm.push(sizeMm);
+  const tryStandardSize = async (sizeMm: number | undefined, finerThanRequested: boolean): Promise<boolean> => {
+    const run = (size: number | undefined) => {
+      if (size !== undefined) triedSizesMm.push(size);
+      return meshStepWithAlgorithmFallback(stepContent, optionsForAttempt("size", size), totalStart);
+    };
     try {
-      const result = await meshStepWithAlgorithmFallback(stepContent, { ...optionsForAttempt("size", sizeMm), meshSizeMm: sizeMm }, totalStart);
-      if (countTetLines(result.msh) > MAX_QUALITY_REFINEMENT_TETS) skipFinerSizes = true;
-      return consider(result, sizeMm);
+      const fitted = finerThanRequested ? { result: await run(sizeMm), sizeMm } : await withinNodeBudget(sizeMm, run);
+      return consider(fitted.result, fitted.sizeMm);
     } catch (error) {
+      // Refining further is not an option; the coarser candidates stand.
+      if (error instanceof MeshNodeBudgetError) return false;
       lastError = error;
       if (isQualityRepairRecommended(error)) preferQualityRepair = true;
       return false;
@@ -379,11 +423,11 @@ export async function meshStepToMshV2(stepContent: Uint8Array | string, options:
   // profile. Tet quality is non-monotonic, so requested, coarser, and finer
   // candidates can each be the one that clears the floor without that repair.
   for (const multiplier of QUALITY_SIZE_MULTIPLIERS) {
-    if (multiplier < 1 && skipFinerSizes) continue;
-    const sizeMm = requestedSizeMm !== undefined && requestedSizeMm > 0
-      ? requestedSizeMm * multiplier
+    if (multiplier < 1 && budget) continue;
+    const sizeMm = requestedSizeMm !== undefined
+      ? requestedSizeMm * (budget?.sizeFactor ?? 1) * multiplier
       : undefined;
-    if (await tryStandardSize(sizeMm)) break;
+    if (await tryStandardSize(sizeMm, multiplier < 1)) break;
     if (preferQualityRepair) break;
     if (sizeMm === undefined) break;
   }
@@ -395,28 +439,30 @@ export async function meshStepToMshV2(stepContent: Uint8Array | string, options:
   // not lower the gate.
   if (!best || !meshResultPassesQuality(best)) {
     const standardLadderError = lastError;
-    const repairSizesMm = qualityRepairSizes(requestedSizeMm);
+    const repairSizesMm = qualityRepairSizes(requestedSizeMm !== undefined ? requestedSizeMm * (budget?.sizeFactor ?? 1) : undefined);
     const repairTriedSizesMm: number[] = [];
     let repairLostImportedVolume = false;
-    for (const sizeMm of repairSizesMm) {
-      repairTriedSizesMm.push(sizeMm);
-      if (!triedSizesMm.includes(sizeMm)) triedSizesMm.push(sizeMm);
+    for (const repairSizeMm of repairSizesMm) {
       try {
-        const result = meshStepSession(
-          await loadGmshWasm(),
-          stepContent,
-          { ...optionsForAttempt("repair", sizeMm), meshSizeMm: sizeMm },
-          "delaunay",
-          now(),
-          true,
-          "quality"
-        );
+        const { result, sizeMm } = await withinNodeBudget(repairSizeMm, async (size) => {
+          repairTriedSizesMm.push(size!);
+          if (!triedSizesMm.includes(size!)) triedSizesMm.push(size!);
+          return meshStepSession(
+            await loadGmshWasm(),
+            stepContent,
+            optionsForAttempt("repair", size),
+            "delaunay",
+            now(),
+            true,
+            "quality"
+          );
+        });
         const repairedResult: StepMeshCandidate = {
           ...result,
           qualityRepair: {
             method: "occ_heal_meshadapt",
             requestedMeshSizeMm: requestedSizeMm!,
-            usedMeshSizeMm: sizeMm,
+            usedMeshSizeMm: sizeMm!,
             triedMeshSizesMm: [...repairTriedSizesMm]
           }
         };
@@ -437,7 +483,9 @@ export async function meshStepToMshV2(stepContent: Uint8Array | string, options:
     throw new StepGeometryError("Gmsh could not create a tetrahedral volume mesh from the STEP solid.");
   }
   const chosen = best;
-  const refined = chosen.sizeMm !== undefined && requestedSizeMm !== undefined && chosen.sizeMm !== requestedSizeMm;
+  // Coarsening for the budget is its own disclosure, not a quality adjustment.
+  const asRequestedMm = chosen.budgetCoarsening?.requestedMeshSizeMm === requestedSizeMm ? chosen.budgetCoarsening?.usedMeshSizeMm : requestedSizeMm;
+  const refined = chosen.sizeMm !== undefined && requestedSizeMm !== undefined && chosen.sizeMm !== requestedSizeMm && chosen.sizeMm !== asRequestedMm;
   const { sizeMm: _chosenSizeMm, preferQualityRepair: _preferQualityRepair, ...bestResult } = chosen;
   return {
     ...bestResult,
@@ -460,6 +508,14 @@ function qualityRepairSizes(requestedSizeMm: number | undefined): number[] {
   const first = Math.min(requestedSizeMm, MAX_QUALITY_REPAIR_SIZE_MM);
   const second = first * (5 / 6);
   return second > 0 && Math.abs(second - first) > 1e-9 ? [first, second] : [first];
+}
+
+/** The mesh needs more nodes than the solver takes; `fittingSizeMm` should not. */
+class MeshNodeBudgetError extends Error {
+  override name = "MeshNodeBudgetError";
+  constructor(readonly nodeCount: number, readonly sizeMm: number, readonly fittingSizeMm: number) {
+    super(`The mesh needs about ${nodeCount.toLocaleString("en-US")} nodes.`);
+  }
 }
 
 const NETGEN_CRASH_ERROR_NAME = "NetgenOptimizerCrash";
@@ -608,6 +664,8 @@ async function meshStepAlgorithmCandidates(
         repairGeometry ? "automatic" : false
       );
     } catch (error) {
+      // The other algorithm would need as many nodes.
+      if (error instanceof MeshNodeBudgetError) throw error;
       if (algorithm === "delaunay") delaunayError = error;
       else frontalError = error;
 
@@ -634,6 +692,7 @@ async function meshStepAlgorithmCandidates(
             repairGeometry ? "automatic" : false
           );
         } catch (retryError) {
+          if (retryError instanceof MeshNodeBudgetError) throw retryError;
           if (algorithm === "delaunay") delaunayError = retryError;
           else frontalError = retryError;
           if (isQualityRepairRecommended(retryError)) preferQualityRepair = true;
@@ -664,9 +723,8 @@ function preferStepMeshCandidate(candidate: StepMeshCandidate, current: StepMesh
   const candidatePasses = meshResultPassesQuality(candidate);
   const currentPasses = meshResultPassesQuality(current);
   if (candidatePasses !== currentPasses) return candidatePasses;
-  if (candidatePasses && candidate.elevation !== current.elevation) {
-    if (candidate.elevation === "curved" && current.elevation === "straight_edge") return true;
-    if (candidate.elevation === "straight_edge" && current.elevation === "curved") return false;
+  if (candidatePasses && (candidate.elevation === "straight_edge") !== (current.elevation === "straight_edge")) {
+    return candidate.elevation !== "straight_edge";
   }
   return qualityOf(candidate) > qualityOf(current);
 }
@@ -721,8 +779,14 @@ function meshStepSession(
         gmsh.option.setNumber("Mesh.Algorithm3D", 1);
       }
       if (options.meshSizeMm !== undefined && options.meshSizeMm > 0) {
-        gmsh.option.setNumber("Mesh.CharacteristicLengthMin", options.meshSizeMm * 0.45);
+        gmsh.option.setNumber("Mesh.CharacteristicLengthMin", options.meshSizeMm * (options.curvatureSegments ? CURVATURE_MIN_SIZE_RATIO : 0.45));
         gmsh.option.setNumber("Mesh.CharacteristicLengthMax", options.meshSizeMm);
+      }
+      if (options.curvatureSegments) {
+        gmsh.option.setNumber("Mesh.MeshSizeFromCurvature", options.curvatureSegments);
+        // Otherwise a face takes the size of its edges all the way across, and
+        // the small elements of a fillet cover every flat face next to it.
+        gmsh.option.setNumber("Mesh.MeshSizeExtendFromBoundary", 0);
       }
       // Gmsh defaults `highestDimOnly` to true, which silently discards a
       // detached sheet whenever the same STEP also contains a solid. Import
@@ -781,6 +845,7 @@ function meshStepSession(
       // and the parser collapses the whole boundary into one set.
       if (bodyNames && entityTags(gmsh, 3).some((tag) => !bodyNames.has(tag))) throw unidentifiedBodyError("missing");
       addPerSurfacePhysicalGroups(gmsh, bodyNames);
+      if (options.meshSizeMm !== undefined) assertEstimateWithinNodeBudget(gmsh, options.meshSizeMm, options.elementOrder ?? 1);
       // Local sizing runs on the final topology (after fuse/fragment/repair),
       // so the fields reference the surface tags gmsh actually meshes.
       if (options.localSizing?.length) localSizing = applyLocalSizeFields(gmsh, options.localSizing);
@@ -793,6 +858,8 @@ function meshStepSession(
       // numeric tags happen to be 4 or 11.
       throw new StepGeometryError("Gmsh did not create any tetrahedra from the STEP solid.");
     }
+    const elementOrder = options.elementOrder ?? 1;
+    assertWithinNodeBudget(gmsh, options.meshSizeMm, elementOrder);
 
     // Thin walls leave a tiny tail of sliver tets in the LINEAR mesh (often a
     // single element out of thousands) that no global size change reliably
@@ -805,12 +872,13 @@ function meshStepSession(
     let linearQuality = minSICNQuality(gmsh);
     if (allowNetgen && !preferQualityRepair && linearQuality !== undefined && linearQuality < MESH_QUALITY_REJECT_MIN_SICN) {
       optimizeLinearMeshWithNetgen(gmsh);
+      assertWithinNodeBudget(gmsh, options.meshSizeMm, elementOrder);
       optimizer = "netgen";
       linearQuality = minSICNQuality(gmsh);
     }
 
     let elevation: StepMeshResult["elevation"];
-    let elementOrderFallback: StepMeshResult["elementOrderFallback"];
+    let straightenedEdgeCount: number | undefined;
     if (
       options.elementOrder === 2 &&
       !(preferQualityRepair && linearQuality !== undefined && linearQuality < MESH_QUALITY_REJECT_MIN_SICN)
@@ -831,6 +899,7 @@ function meshStepSession(
       // elements; a WASM crash must use the existing fresh-module retry.
       gmsh.model.mesh.setOrder(1);
       optimizeLinearMeshWithNetgen(gmsh);
+      assertWithinNodeBudget(gmsh, options.meshSizeMm, elementOrder);
       optimizer = "netgen";
       gmsh.model.mesh.setOrder(2);
       qualityMinSICN = minSICNQuality(gmsh);
@@ -843,29 +912,19 @@ function meshStepSession(
       // Curved elevation snaps Tet10 mid-side nodes onto the CAD surface,
       // which inverts elements on thin or bent regions (measured minSICN
       // -0.29 on a 3 mm bent shell whose linear mesh scores +0.31). Straight
-      // re-elevation keeps quadratic elements with the linear mesh's quality
-      // at the cost of linearized curved boundaries.
-      gmsh.model.mesh.setOrder(1);
-      gmsh.option.setNumber("Mesh.SecondOrderLinear", 1);
-      gmsh.model.mesh.setOrder(2);
+      // edges keep quadratic elements with the linear mesh's quality at the
+      // cost of linearized curved boundaries, so only the elements that need
+      // them lose the curve.
+      straightenedEdgeCount = straightenFailingElements(gmsh);
       qualityMinSICN = minSICNQuality(gmsh);
-      elevation = "straight_edge";
-    }
-    if (options.elementOrder === 2) {
-      const quadraticNodeCount = meshNodeCount(gmsh);
-      if (quadraticNodeCount > MAX_BROWSER_SOLVE_NODES) {
-        // A safe mesh that cannot enter the browser solver is not a useful
-        // recovery. Retain the same corner-node tetrahedra as Tet4, recompute
-        // quality, and expose the downgrade so callers can warn the user.
+      elevation = "partly_straight";
+      if (qualityMinSICN === undefined || qualityMinSICN < MESH_QUALITY_REJECT_MIN_SICN) {
+        straightenedEdgeCount = undefined;
         gmsh.model.mesh.setOrder(1);
+        gmsh.option.setNumber("Mesh.SecondOrderLinear", 1);
+        gmsh.model.mesh.setOrder(2);
         qualityMinSICN = minSICNQuality(gmsh);
-        elevation = undefined;
-        elementOrderFallback = {
-          requested: 2,
-          used: 1,
-          reason: "browser_dof_limit",
-          quadraticNodeCount
-        };
+        elevation = "straight_edge";
       }
     }
     const msh = timePhaseSync(timings, options, "write", totalStart, () => writeMshV2(gmsh));
@@ -880,7 +939,7 @@ function meshStepSession(
       ...(elevation !== undefined ? { elevation } : {}),
       ...(geometryRepair !== undefined ? { geometryRepair } : {}),
       ...(multiBodyFusion !== undefined ? { multiBodyFusion } : {}),
-      ...(elementOrderFallback !== undefined ? { elementOrderFallback } : {}),
+      ...(straightenedEdgeCount !== undefined ? { straightenedEdgeCount } : {}),
       ...(localSizing !== undefined ? { localSizing } : {}),
       ...(preferQualityRepair ? { preferQualityRepair: true } : {}),
       ...(qualityMinSICN !== undefined ? { qualityMinSICN } : {})
@@ -1746,8 +1805,59 @@ function optimizeLinearMeshWithNetgen(gmsh: GmshApi): void {
   }
 }
 
-function meshNodeCount(gmsh: GmshApi): number {
-  return gmsh.model.mesh.getNodes().nodeTags.length;
+/** Refuses before meshing only what the estimate puts well past the budget; the generated mesh decides the rest. */
+function assertEstimateWithinNodeBudget(gmsh: GmshApi, sizeMm: number, elementOrder: 1 | 2): void {
+  const estimate = estimateMeshSize({ ...partMeasure(gmsh), globalSize: sizeMm });
+  const nodeCount = elementOrder === 2 ? estimate.tet10Nodes : estimate.tet4Nodes;
+  if (nodeCount > BUDGET_ESTIMATE_TOLERANCE * MAX_MESH_NODES) throw nodeBudgetError(gmsh, nodeCount, sizeMm, elementOrder);
+}
+
+function assertWithinNodeBudget(gmsh: GmshApi, sizeMm: number | undefined, elementOrder: 1 | 2): void {
+  const cornerNodes = gmsh.model.mesh.getNodes().nodeTags.length;
+  // A quadratic mesh adds one node per edge, and a tetrahedral mesh has
+  // nodes + tetrahedra + half its boundary triangles edges (Euler).
+  const nodeCount = elementOrder === 1
+    ? cornerNodes
+    : 2 * cornerNodes + tetElementCount(gmsh) + Math.round(gmsh.model.mesh.getElementsByType(2).elementTags.length / 2);
+  if (nodeCount > MAX_MESH_NODES) throw nodeBudgetError(gmsh, nodeCount, sizeMm ?? modelBoundingBoxDiagonal(gmsh) / 10, elementOrder);
+}
+
+const BUDGET_ESTIMATE_TOLERANCE = 1.3;
+
+function nodeBudgetError(gmsh: GmshApi, nodeCount: number, sizeMm: number, elementOrder: 1 | 2): MeshNodeBudgetError {
+  return new MeshNodeBudgetError(nodeCount, sizeMm, sizeWithinNodeBudget(partMeasure(gmsh), sizeMm, elementOrder, nodeCount));
+}
+
+function partMeasure(gmsh: GmshApi): { volume: number; surfaceArea: number } {
+  const total = (dimension: 2 | 3) => entityTags(gmsh, dimension).reduce((sum, tag) => sum + Math.abs(gmsh.model.occ.getMass(dimension, tag).mass), 0);
+  return { volume: total(3), surfaceArea: total(2) };
+}
+
+/** Gmsh's Tet10 numbering: which two corners each mid-side node lies between. */
+const TET10_MIDSIDE_CORNERS = [[0, 1], [1, 2], [0, 2], [0, 3], [2, 3], [1, 3]] as const;
+/** Straightening an edge changes the elements around it, so a few passes may follow. */
+const MAX_STRAIGHTENING_PASSES = 4;
+
+/** Move the mid-side nodes of every element under the quality floor back onto straight edges; returns how many moved. */
+function straightenFailingElements(gmsh: GmshApi): number {
+  const { elementTags, nodeTags } = gmsh.model.mesh.getElementsByType(11);
+  const straightened = new Set<number>();
+  for (let pass = 0; pass < MAX_STRAIGHTENING_PASSES; pass += 1) {
+    const qualities = gmsh.model.mesh.getElementQualities(elementTags, "minSICN").elementsQuality;
+    const before = straightened.size;
+    qualities.forEach((quality, element) => {
+      if (quality >= MESH_QUALITY_REJECT_MIN_SICN) return;
+      TET10_MIDSIDE_CORNERS.forEach((corners, midside) => {
+        const node = nodeTags[element * 10 + 4 + midside]!;
+        if (straightened.has(node)) return;
+        const [start, end] = corners.map((corner) => gmsh.model.mesh.getNode(nodeTags[element * 10 + corner]!).coord);
+        gmsh.model.mesh.setNode(node, [0, 1, 2].map((axis) => (start![axis]! + end![axis]!) / 2), []);
+        straightened.add(node);
+      });
+    });
+    if (straightened.size === before) break;
+  }
+  return straightened.size;
 }
 
 /**

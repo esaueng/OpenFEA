@@ -16,8 +16,8 @@ import {
   meshLocalSizingWarnings,
   meshSettingsWithoutMesh,
   planMeshLocalSizing,
-  registryVolumeAndArea,
   resolveMeshLocalSizes,
+  stepPartMeasure,
   studyRequestedElementOrder,
   upsertMeshLocalSizes
 } from "./meshLocalSizing";
@@ -126,6 +126,19 @@ describe("local sizing persistence (backward-reading fixtures)", () => {
     expect(parsed.success && parsed.data.studies[0]?.meshSettings.localSizing).toBeUndefined();
   });
 
+  test("a typed element size is optional, survives a reload and mesh resets, and is dropped when unreadable", () => {
+    const withSize = (targetSizeMm: unknown) => {
+      const project = structuredClone(R2_2_PROJECT_FILE.project);
+      (project.studies[0]!.meshSettings as Record<string, unknown>).targetSizeMm = targetSizeMm;
+      return ProjectSchema.parse(project).studies[0]!.meshSettings;
+    };
+    expect(ProjectSchema.parse(PRE_R2_2_PROJECT_FILE.project).studies[0]!.meshSettings).not.toHaveProperty("targetSizeMm");
+    const stored = withSize(1.5);
+    expect(stored.targetSizeMm).toBe(1.5);
+    expect(meshSettingsWithoutMesh(stored)).toMatchObject({ status: "not_started", targetSizeMm: 1.5 });
+    for (const unreadable of [0, -2, "2 mm"]) expect(withSize(unreadable).targetSizeMm).toBeUndefined();
+  });
+
   test("mesh resets keep the preset and the local sizes", () => {
     const meshSettings = R2_2_PROJECT_FILE.project.studies[0]!.meshSettings;
     expect(meshSettingsWithoutMesh(meshSettings)).toEqual({ preset: meshSettings.preset, status: "not_started", localSizing: meshSettings.localSizing });
@@ -172,10 +185,12 @@ describe("local size rules", () => {
     expect(localSizeTargetsForRegistry(resolved, registry, [1])).toEqual([]);
   });
 
-  test("the registry tessellation gives the solid's volume and boundary area", () => {
-    const { volume, area } = registryVolumeAndArea(cubeRegistry());
+  test("the registry tessellation gives the solid's volume, boundary area, length and wall thickness", () => {
+    const { volume, surfaceArea, diagonal, thinnestSection } = stepPartMeasure(cubeRegistry());
     expect(volume).toBeCloseTo(1000, 6);
-    expect(area).toBeCloseTo(600, 6);
+    expect(surfaceArea).toBeCloseTo(600, 6);
+    expect(diagonal).toBeCloseTo(10 * Math.sqrt(3), 6);
+    expect(thinnestSection).toBeCloseTo(10, 6);
   });
 
   test("the preflight runs on the plan and blocks an over-limit refinement before meshing", () => {
@@ -223,7 +238,7 @@ describe("Mesh panel local sizing controls", () => {
         displayModel={stepDisplayModel}
         selectedFace={{ id: "step-face-5", label: "+X face", color: "#fff", center: [0, 0, 0], normal: [1, 0, 0], stressValue: 0 }}
         unitSystem="US"
-        preset="medium"
+        meshPlan={null}
         disabled={false}
         onChange={() => undefined}
       />
@@ -238,14 +253,14 @@ describe("Mesh panel local sizing controls", () => {
 
   test("asks for a face selection when none is picked, and hides for non-STEP models", () => {
     const html = renderToStaticMarkup(
-      <MeshLocalSizingSection study={studyWith()} displayModel={stepDisplayModel} selectedFace={null} unitSystem="SI" preset="medium" disabled={false} onChange={() => undefined} />
+      <MeshLocalSizingSection study={studyWith()} displayModel={stepDisplayModel} selectedFace={null} unitSystem="SI" meshPlan={null} disabled={false} onChange={() => undefined} />
     );
     expect(html).toContain("Add to selected face");
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*>.*Add to selected face/);
     expect(html).toContain("Select a face in the viewer");
     expect(html).toContain("Local size (mm)");
     const nonStep = renderToStaticMarkup(
-      <MeshLocalSizingSection study={studyWith()} displayModel={bracketDisplayModel} selectedFace={null} unitSystem="SI" preset="medium" disabled={false} onChange={() => undefined} />
+      <MeshLocalSizingSection study={studyWith()} displayModel={bracketDisplayModel} selectedFace={null} unitSystem="SI" meshPlan={null} disabled={false} onChange={() => undefined} />
     );
     expect(nonStep).toBe("");
   });

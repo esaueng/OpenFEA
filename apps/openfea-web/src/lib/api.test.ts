@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { isStructuralResultSummary } from "@openfea/schema";
 import type { DisplayModel, Project, RunEvent, Study } from "@openfea/schema";
+import { readStepFileForDisplay } from "../stepDisplayTessellation";
 import { coreMeshStatisticsForStudy } from "../workers/openfeaCoreSolve";
 import { addLoad, addSupport, assignMaterial, cancelRun, createProject, dynamicOutputFrameEstimate, generateMesh, geometryWithMeshPreset, getResults, importLocalProject, loadSampleProject, renameProject, runSimulation, subscribeToRun, updateStudy, uploadModel, withDerivedSafetyFactorSurfaceField, withFieldRunIds, withReportCaptures } from "./api";
 
@@ -658,7 +659,11 @@ describe("api", () => {
     await expect(generateMesh("study-1", "coarse", study)).rejects.toThrow(/unavailable for this geometry/);
   });
 
-  test("does not mask a STEP topology failure with a completed preset estimate", async () => {
+  test.each([
+    ["the mesher rejects the solid", true, { name: "StepGeometryError", message: "STEP geometry has open surfaces." }],
+    ["its faces cannot be read", false, { message: "The faces of this STEP file could not be read, so materials, supports and loads cannot be placed on a mesh: STEP display import failed." }]
+  ])("does not mask a STEP failure with a completed preset estimate when %s", async (_case, facesReadable, expected) => {
+    const occt = await (await import("occt-import-js")).default();
     const stepText = readFileSync(resolve(__dirname, "../../../../libs/openfea-mesh-intake/fixtures/box-with-bore.step"), "utf8");
     const progress: string[] = [];
     const fetchMock = vi.fn();
@@ -671,11 +676,11 @@ describe("api", () => {
         this.listeners.set(type, listener);
       }
 
-      postMessage(request: { id: string | number; operation?: string }) {
+      postMessage(request: { id: string | number; operation?: string; content?: ArrayBuffer }) {
         queueMicrotask(() => {
           const event = {
             data: typeof request.id === "number"
-              ? { id: request.id, ok: false, message: "STEP display import failed." }
+              ? facesReadable ? displayWorkerReply(request.id, request.content!) : { id: request.id, ok: false, message: "STEP display import failed." }
               : {
                   id: request.id,
                   operation: request.operation,
@@ -691,18 +696,23 @@ describe("api", () => {
       terminate() {}
     }
     vi.stubGlobal("Worker", FailingStepWorker);
+    function displayWorkerReply(id: number, content: ArrayBuffer) {
+      const { success, meshes } = readStepFileForDisplay(occt, new Uint8Array(content));
+      return { id, ok: true, success, meshes: meshes!.map((mesh) => ({ positions: Float32Array.from(mesh.attributes!.position!.array), normals: new Float32Array(), indices: Uint32Array.from(mesh.index!.array), faces: mesh.brep_faces })) };
+    }
     const uploadedStepDisplay = {
       ...coreDisplayModel,
       id: "display-uploaded-step",
       nativeCad: {
         format: "step" as const,
         filename: "open-part.step",
-        contentBase64: Buffer.from(stepText).toString("base64")
+        // Read registries are cached by content.
+        contentBase64: Buffer.from(facesReadable ? stepText : `${stepText}\n`).toString("base64")
       }
     } satisfies DisplayModel;
 
     await expect(generateMesh("study-1", "medium", study, uploadedStepDisplay, (message) => progress.push(message)))
-      .rejects.toMatchObject({ name: "StepGeometryError", message: "STEP geometry has open surfaces." });
+      .rejects.toMatchObject(expected);
 
     expect(fetchMock).not.toHaveBeenCalled();
     expect(progress.some((message) => message.includes("Falling back to preset estimates"))).toBe(false);

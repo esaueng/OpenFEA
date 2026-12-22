@@ -10,6 +10,7 @@
     "./elevateArtifact": "./src/elevateArtifact.ts",
     "./facetFaceAttribution": "./src/facetFaceAttribution.ts",
     "./localSizing": "./src/localSizing.ts",
+    "./meshSizing": "./src/meshSizing.ts",
     "./stepBodyMatching": "./src/stepBodyMatching.ts"
   },
   "dependencies": {
