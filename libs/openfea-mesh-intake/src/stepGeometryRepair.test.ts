@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import { parseGmshMeshToCoreVolumeMesh } from "./gmshMeshParser";
+import { parseGmshMeshToCoreVolumeMesh, type GmshMesh } from "./gmshMeshParser";
 import {
   inspectStepGeometry,
   loadGmshWasm,
@@ -273,7 +273,7 @@ function addPlanarFace(gmsh: GmshApi, points: readonly [Point3, Point3, Point3, 
   gmsh.model.occ.addPlaneSurface([wire]);
 }
 
-function tetrahedronCount(msh: string): number {
+function tetrahedronCount(msh: GmshMesh): number {
   const artifact = parseGmshMeshToCoreVolumeMesh(msh, {
     units: "mm",
     diagnostics: ["STEP geometry repair regression"]

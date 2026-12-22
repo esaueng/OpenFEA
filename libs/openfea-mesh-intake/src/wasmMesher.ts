@@ -1,5 +1,5 @@
 // Drives @loumalouomega/gmsh-wasm (gmsh compiled to WebAssembly) to produce
-// msh v2.2 volume meshes entirely in-process (MEMFS only — no child processes,
+// volume meshes entirely in-process (MEMFS only — no child processes,
 // no real filesystem), so the same code runs in Node tests and browser workers.
 //
 // The WASM module is lazy-loaded via dynamic import so browser bundles only pay
@@ -15,6 +15,7 @@ import {
   type LocalSizeTarget,
   type LocalSizingReport
 } from "./localSizing";
+import type { GmshElementBlock, GmshMesh, GmshPhysicalName } from "./gmshMeshParser";
 import { MESH_QUALITY_REJECT_MIN_SICN } from "./meshQualityGate";
 import { CURVATURE_MIN_SIZE_RATIO, MAX_MESH_NODES, sizeWithinNodeBudget } from "./meshSizing";
 import { matchStepBodies, StepBodyMatchError, type StepBodyBounds, type StepBodyShape } from "./stepBodyMatching";
@@ -73,7 +74,8 @@ export type StepBodyIdentity = {
 };
 
 export type GeoMeshResult = {
-  msh: string;
+  /** The mesh in msh 2.2 terms: what parseGmshMeshToCoreVolumeMesh reads. */
+  msh: GmshMesh;
   timings: MeshTimings;
   totalMs: number;
   /** Min signed inverse condition number over all volume elements (gmsh minSICN). */
@@ -255,7 +257,7 @@ export async function loadGmshWasm(): Promise<GmshApi> {
 }
 
 /**
- * Mesh a gmsh .geo script (OpenCASCADE factory supported) to a msh v2.2 string.
+ * Mesh a gmsh .geo script (OpenCASCADE factory supported).
  * Runs a full gmsh session (initialize/finalize) per call so repeated meshes
  * never leak model state into each other.
  */
@@ -281,7 +283,7 @@ export async function meshGeoScriptToMshV2(geoScript: string, options: MeshWasmO
       timePhaseSync(timings, options, "order2", totalStart, () => gmsh.model.mesh.setOrder(2));
     }
     const qualityMinSICN = minSICNQuality(gmsh);
-    const msh = timePhaseSync(timings, options, "write", totalStart, () => writeMshV2(gmsh));
+    const msh = timePhaseSync(timings, options, "write", totalStart, () => readMesh(gmsh));
     return {
       msh,
       timings,
@@ -309,7 +311,6 @@ const QUALITY_SIZE_MULTIPLIERS = [1, 3 / 2, 2 / 3, 4 / 9] as const;
 /** Sizes tried when the requested one needs more nodes than the solver takes. */
 const MAX_BUDGET_ATTEMPTS = 5;
 const MAX_STEP_INPUT_BYTES = 32 * 1024 * 1024;
-const MAX_MSH_OUTPUT_CHARACTERS = 64 * 1024 * 1024;
 const MAX_AUTOMATIC_FUSION_VOLUMES = 32;
 const MAX_EXPLICIT_FUSION_VOLUMES = 32;
 /**
@@ -327,7 +328,7 @@ const COMPLEX_SEAM_REPAIR_SURFACE_THRESHOLD = 128;
 const MAX_QUALITY_REPAIR_SIZE_MM = 6;
 
 /**
- * Import a STEP file through the OpenCASCADE kernel and volume-mesh it to msh v2.2.
+ * Import a STEP file through the OpenCASCADE kernel and volume-mesh it.
  *
  * Two layers of robustness, both measured on real thin-walled parts:
  * - The single-threaded WASM build of gmsh has a documented weakness in the
@@ -734,21 +735,6 @@ function meshResultPassesQuality(result: Pick<StepMeshResult, "qualityMinSICN">)
   return quality !== undefined && quality >= MESH_QUALITY_REJECT_MIN_SICN;
 }
 
-/** Volume-element count from the declared msh2 `$Elements` records only. */
-function countTetLines(msh: string): number {
-  const lines = msh.split(/\r?\n/);
-  const sectionStart = lines.findIndex((line) => line.trim() === "$Elements");
-  if (sectionStart < 0) return 0;
-  const declaredCount = Number.parseInt(lines[sectionStart + 1]?.trim() ?? "", 10);
-  if (!Number.isFinite(declaredCount) || declaredCount < 0) return 0;
-  let count = 0;
-  for (let offset = 0; offset < declaredCount; offset += 1) {
-    const fields = lines[sectionStart + 2 + offset]?.trim().split(/\s+/);
-    if (fields?.[1] === "4" || fields?.[1] === "11") count += 1;
-  }
-  return count;
-}
-
 function meshStepSession(
   gmsh: GmshApi,
   stepContent: Uint8Array | string,
@@ -838,11 +824,11 @@ function meshStepSession(
       if (orphanSurfaceCount > 0) {
         throw new StepGeometryError(`The STEP import contains ${orphanSurfaceCount.toLocaleString()} surface ${orphanSurfaceCount === 1 ? "sheet" : "sheets"} that do not bound a solid volume.`);
       }
-      // One physical group per geometric surface so the msh2 output keeps the
+      // One physical group per geometric surface so the output keeps the
       // boundary triangles grouped per B-rep surface (`surface_<tag>` sets in
       // the parser) — the input the A-M3 facet->face attribution votes over.
-      // Without physical groups gmsh writes physicalTag 0 for every element
-      // and the parser collapses the whole boundary into one set.
+      // Without physical groups every element gets physicalTag 0 and the
+      // parser collapses the whole boundary into one set.
       if (bodyNames && entityTags(gmsh, 3).some((tag) => !bodyNames.has(tag))) throw unidentifiedBodyError("missing");
       addPerSurfacePhysicalGroups(gmsh, bodyNames);
       if (options.meshSizeMm !== undefined) assertEstimateWithinNodeBudget(gmsh, options.meshSizeMm, options.elementOrder ?? 1);
@@ -853,9 +839,6 @@ function meshStepSession(
     timePhaseSync(timings, options, "mesh2d", totalStart, () => gmsh.model.mesh.generate(2));
     timePhaseSync(timings, options, "mesh3d", totalStart, () => gmsh.model.mesh.generate(3));
     if (tetElementCount(gmsh) === 0) {
-      // Query gmsh's volume element tables directly. Scanning the emitted MSH
-      // can false-match physical group, node, or surface-element records whose
-      // numeric tags happen to be 4 or 11.
       throw new StepGeometryError("Gmsh did not create any tetrahedra from the STEP solid.");
     }
     const elementOrder = options.elementOrder ?? 1;
@@ -927,10 +910,7 @@ function meshStepSession(
         elevation = "straight_edge";
       }
     }
-    const msh = timePhaseSync(timings, options, "write", totalStart, () => writeMshV2(gmsh));
-    if (countTetLines(msh) === 0) {
-      throw new StepGeometryError("Gmsh did not create any tetrahedra from the STEP solid.");
-    }
+    const msh = timePhaseSync(timings, options, "write", totalStart, () => readMesh(gmsh));
     return {
       msh,
       timings,
@@ -1884,12 +1864,33 @@ export async function generateBoxWithBoreStep(dimensions: { x: number; y: number
   }
 }
 
-function writeMshV2(gmsh: GmshApi): string {
-  gmsh.option.setNumber("Mesh.MshFileVersion", 2.2);
-  gmsh.write("/out.msh");
-  const msh = gmsh.FS.readFile("/out.msh", { encoding: "utf8" }) as string;
-  if (msh.length > MAX_MSH_OUTPUT_CHARACTERS) throw new StepGeometryError("Generated mesh exceeds the 64 MiB browser output limit.");
-  return msh;
+/**
+ * The tetrahedra and boundary triangles gmsh would save as msh 2.2: those in a
+ * physical group, once per group, or all of them when there are no groups.
+ */
+export function readMesh(gmsh: GmshApi): GmshMesh {
+  const groupTags = pairedTags(gmsh.model.getPhysicalGroups().dimTags);
+  const blocks: GmshElementBlock[] = [];
+  for (const dimension of [2, 3] as const) {
+    for (const geometricTag of entityTags(gmsh, dimension)) {
+      const physicalTags = groupTags.length ? Array.from(gmsh.model.getPhysicalGroupsForEntity(dimension, geometricTag).physicalTags) : [0];
+      if (!physicalTags.length) continue;
+      const { elementTypes, nodeTags } = gmsh.model.mesh.getElements(dimension, geometricTag);
+      for (const physicalTag of physicalTags) {
+        elementTypes.forEach((typeCode, index) => blocks.push({ typeCode, physicalTag, geometricTag, nodes: nodeTags[index]! }));
+      }
+    }
+  }
+  const physicalNames = groupTags.flatMap(([dimension, tag]): GmshPhysicalName[] => {
+    const name = dimension === 2 || dimension === 3 ? gmsh.model.getPhysicalName(dimension, tag).name : "";
+    return name ? [{ dimension: dimension as 2 | 3, tag, name }] : [];
+  });
+  const { nodeTags, coord } = gmsh.model.mesh.getNodes();
+  return { nodeTags, coordinates: Float64Array.from(coord), physicalNames, blocks };
+}
+
+function pairedTags(dimTags: readonly number[]): Array<[number, number]> {
+  return Array.from({ length: dimTags.length / 2 }, (_, index) => [dimTags[index * 2]!, dimTags[index * 2 + 1]!]);
 }
 
 function assertBoundedStepInput(stepContent: Uint8Array | string): void {

@@ -39,17 +39,8 @@ const fake = vi.hoisted(() => {
     return {
       initialize() {},
       finalize() {},
-      write() {},
       FS: {
-        writeFile() {},
-        readFile() {
-          if (!hasVolumeElements()) {
-            return "$PhysicalNames\n2\n2 4 \"surface_4\"\n2 11 \"surface_11\"\n$EndPhysicalNames\n$Elements\n1\n1 9 0 1 2 3 4 5 6\n$EndElements\n";
-          }
-          const typeCode = elementOrder === 2 ? 11 : 4;
-          const nodeTags = elementOrder === 2 ? "1 2 3 4 5 6 7 8 9 10" : "1 2 3 4";
-          return `$Elements\n1\n1 ${typeCode} 0 ${nodeTags}\n$EndElements\n`;
-        }
+        writeFile() {}
       },
       option: {
         setNumber(name: string, value: number) {
@@ -82,6 +73,9 @@ const fake = vi.hoisted(() => {
           return 1;
         },
         setPhysicalName() {},
+        getPhysicalGroups() {
+          return { dimTags: [] };
+        },
         occ: {
           importShapes() {},
           synchronize() {},
@@ -133,6 +127,12 @@ const fake = vi.hoisted(() => {
           },
           setNode(node: number) {
             state.straightenedNodes.push(node);
+          },
+          getElements(dimension: number) {
+            if (dimension !== 3) return { elementTypes: [], elementTags: [], nodeTags: [] };
+            return elementOrder === 2
+              ? { elementTypes: [11], elementTags: [[1]], nodeTags: [[1, 2, 3, 4, 5, 6, 7, 8, 9, 10]] }
+              : { elementTypes: [4], elementTags: [[1]], nodeTags: [[1, 2, 3, 4]] };
           },
           getElementsByType(typeCode: number) {
             if (!hasVolumeElements()) return { elementTags: [], nodeTags: [] };
@@ -380,7 +380,7 @@ describe("STEP quality recovery orchestration", () => {
     expect(sizeFactor).toBeCloseTo(usedMeshSizeMm / 8, 9);
     expect(fake.state.attempts.at(-1)).toEqual({ algorithm: "delaunay", sizeMm: usedMeshSizeMm });
     expect(result.elevation).toBe("curved");
-    expect(result.msh).toContain("1 11 0 1 2 3 4 5 6 7 8 9 10");
+    expect(result.msh.blocks).toEqual([{ typeCode: 11, physicalTag: 0, geometricTag: 1, nodes: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] }]);
     expect(result.qualityRefinement).toBeUndefined();
   });
 });

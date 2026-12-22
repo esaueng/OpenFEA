@@ -1,24 +1,33 @@
-// Mirrored from openfea-core@5fff277 services/openfea-core-cloud/src/mesh/gmsh.ts — pure parsing only.
-// Upstream extraction into a shared package is planned (plan 016, A-M2). Do not diverge without syncing.
-//
-// Excluded from the mirror (Node-only runner half): assertGmshAvailable, runGmsh,
-// generateGmshVolumeMeshFromGeo, generateGmshVolumeMeshFromUpload,
-// parseUploadedMeshGeometry and the execFile/fs/tmpdir/Buffer helpers they use.
+// Builds the core volume mesh from gmsh's elements, read either from its API
+// (our own meshes) or from msh 2.2 text (mesh files).
 import type { ElementType, SurfaceFacetJson, SurfaceSetJson } from "@openfea/core";
 import type { CoreVolumeMeshArtifact, SourceSelectionMetadata } from "./types";
 
-type GmshPhysicalName = {
+export type GmshPhysicalName = {
   dimension: 2 | 3;
   tag: number;
   name: string;
 };
 
-type ParsedElement = {
-  id: number;
+/** Elements of one type on one entity and physical group. */
+export type GmshElementBlock = {
+  /** Msh element type: 2 and 9 are Tri3 and Tri6, 4 and 11 Tet4 and Tet10. */
   typeCode: number;
   physicalTag?: number;
   geometricTag?: number;
-  nodes: number[];
+  /** Only on elements without tags, which are then a block each. */
+  elementTag?: number;
+  /** Node tags, element after element, in gmsh's node order. */
+  nodes: ArrayLike<number>;
+};
+
+/** A mesh as gmsh numbers it, read from its API or from msh 2.2 text. */
+export type GmshMesh = {
+  nodeTags: ArrayLike<number>;
+  /** Three per node tag, in the model's length unit. */
+  coordinates: ArrayLike<number>;
+  physicalNames: GmshPhysicalName[];
+  blocks: GmshElementBlock[];
 };
 
 type OwnerFace = { element: number; elementFace: number; nodes: number[] };
@@ -32,8 +41,6 @@ export type ParseOptions = {
   sourceSelectionRefs?: Record<string, SourceSelectionMetadata>;
   diagnostics?: string[];
   source?: CoreVolumeMeshArtifact["metadata"]["source"];
-  maxUploadBytes?: number;
-  elementOrder?: 1 | 2;
 };
 
 function trimTrailingDots(value: string): string {
@@ -48,9 +55,8 @@ export class CoreCloudMeshingError extends Error {
   readonly diagnostics: unknown[];
 
   constructor(code: string, message: string, options: { status?: number; diagnostics?: unknown[] } = {}) {
-    // Deviation from the openfea-core@5fff277 mirror: trailing dots are
-    // trimmed with a linear scan instead of /\.+$/ — CodeQL flags the
-    // anchored quantifier as polynomial on untrusted input.
+    // Trailing dots are trimmed with a linear scan instead of /\.+$/, because
+    // CodeQL flags the anchored quantifier as polynomial on untrusted input.
     super(`${trimTrailingDots(message)}. No local estimate fallback was used.`);
     this.name = "CoreCloudMeshingError";
     this.code = code;
@@ -59,89 +65,100 @@ export class CoreCloudMeshingError extends Error {
   }
 }
 
-export function parseGmshMeshToCoreVolumeMesh(meshFile: string, options: ParseOptions = {}): CoreVolumeMeshArtifact {
+/** Parse msh 2.2 text, such as a mesh file a user uploads. */
+export function parseMshText(meshFile: string): GmshMesh {
   if (meshFile.length > MAX_GMSH_TEXT_CHARACTERS) throw new CoreCloudMeshingError("mesh-too-large", "Gmsh mesh exceeds the 64 MiB parser limit");
   const sections = gmshSections(meshFile);
-  const physicalNames = parsePhysicalNames(sections.get("PhysicalNames") ?? []);
-  const nodes = parseNodes(sections.get("Nodes") ?? [], options.units ?? "m");
-  const elements = parseElements(sections.get("Elements") ?? []);
+  return {
+    physicalNames: parsePhysicalNames(sections.get("PhysicalNames") ?? []),
+    ...parseNodes(sections.get("Nodes") ?? []),
+    blocks: parseElements(sections.get("Elements") ?? [])
+  };
+}
+
+export function parseGmshMeshToCoreVolumeMesh(mesh: GmshMesh | string, options: ParseOptions = {}): CoreVolumeMeshArtifact {
+  const { nodeTags, coordinates: gmshCoordinates, physicalNames, blocks } = typeof mesh === "string" ? parseMshText(mesh) : mesh;
+  if (nodeTags.length > MAX_GMSH_NODES) throw new CoreCloudMeshingError("node-limit-exceeded", "Gmsh mesh exceeds the 500,000-node parser limit");
   const physicalByKey = new Map(physicalNames.map((name) => [`${name.dimension}:${name.tag}`, name.name]));
-  const volumeElements = elements.filter((element) => elementType(element.typeCode) !== undefined);
-  if (volumeElements.length === 0) {
+  const isVolume = (block: GmshElementBlock) => elementType(block.typeCode) !== undefined;
+  if (!blocks.some((block) => isVolume(block) && block.nodes.length > 0)) {
     throw new CoreCloudMeshingError("empty-volume-mesh", "Gmsh mesh did not contain Tet4 or Tet10 volume elements");
   }
 
-  const usedNodeIds = new Set<number>();
-  for (const element of elements) {
-    const type = elementType(element.typeCode) ?? surfaceElementType(element.typeCode);
-    if (!type) continue;
-    for (const node of element.nodes) usedNodeIds.add(node);
-  }
-  const nodeMap = contiguousNodeMap([...usedNodeIds].sort((a, b) => a - b));
-  const coordinates: number[] = [];
-  for (const gmshNodeId of [...usedNodeIds].sort((a, b) => a - b)) {
-    const coordinate = nodes.get(gmshNodeId);
-    if (!coordinate) throw new CoreCloudMeshingError("missing-node", `Gmsh element referenced missing node ${gmshNodeId}`);
-    coordinates.push(...coordinate);
+  const used = blocks.filter((block) => isVolume(block) || surfaceElementType(block.typeCode) !== undefined);
+  const { coordinates, connectivities } = contiguousNodes(nodeTags, gmshCoordinates, used, options.units === "mm" ? 0.001 : 1);
+  const volumeBlocks = used.flatMap((block, index) => isVolume(block) ? [{ ...block, nodes: connectivities[index]! }] : []);
+  const surfaceBlocks = used.flatMap((block, index) => isVolume(block) ? [] : [{ ...block, nodes: connectivities[index]! }]);
+
+  const onSurface = new Uint8Array(coordinates.length / 3);
+  for (const { typeCode, nodes } of surfaceBlocks) {
+    const stride = nodesPerElement(typeCode)!;
+    for (let start = 0; start < nodes.length; start += stride) {
+      for (let corner = 0; corner < 3; corner += 1) onSurface[nodes[start + corner]!] = 1;
+    }
   }
 
   // null marks a face shared by two tetrahedra: inside the solid, so not a surface.
   const ownerFaces = new Map<string, OwnerFace | null>();
-  const coreElements = volumeElements.map((element, elementIndex) => {
-    const type = elementType(element.typeCode)!;
-    const connectivity = remapGmshConnectivity(type, element.nodes.map((node) => mappedNode(nodeMap, node)));
-    for (const face of elementFaces(type, connectivity)) {
-      const key = faceKey(face.nodes);
-      ownerFaces.set(key, ownerFaces.has(key) ? null : { element: elementIndex, elementFace: face.elementFace, nodes: face.nodes });
+  const coreElements: Array<CoreVolumeMeshArtifact["elements"][number] & { physicalName: string }> = [];
+  for (const { typeCode, physicalTag, nodes } of volumeBlocks) {
+    const type = elementType(typeCode)!;
+    const stride = nodesPerElement(typeCode)!;
+    const physicalName = physicalNameFor(physicalByKey, 3, physicalTag) ?? "solid";
+    for (let start = 0; start < nodes.length; start += stride) {
+      const connectivity = remapGmshConnectivity(type, Array.from(nodes.subarray(start, start + stride)));
+      ELEMENT_FACES[type].forEach((face, elementFace) => {
+        // Most faces are deep inside the solid; only those between surface nodes can be on it.
+        if (!onSurface[connectivity[face[0]!]!] || !onSurface[connectivity[face[1]!]!] || !onSurface[connectivity[face[2]!]!]) return;
+        const faceNodes = face.map((localNode) => connectivity[localNode]!);
+        const key = faceKey(faceNodes);
+        ownerFaces.set(key, ownerFaces.has(key) ? null : { element: coreElements.length, elementFace, nodes: faceNodes });
+      });
+      coreElements.push({ type, connectivity, material: physicalName, physicalName });
     }
-    const physicalName = physicalNameFor(physicalByKey, 3, element.physicalTag) ?? "solid";
-    return {
-      type,
-      connectivity,
-      material: physicalName,
-      physicalName
-    };
-  });
+  }
 
   const surfaceFacets: SurfaceFacetJson[] = [];
   const surfaceFacetsByPhysicalName = new Map<string, number[]>();
   const facetByFaceKey = new Map<string, SurfaceFacetJson>();
-  const surfaceElements = elements.filter((element) => surfaceElementType(element.typeCode) !== undefined);
-  for (const surfaceElement of surfaceElements) {
-    const key = faceKey(surfaceElement.nodes.map((node) => mappedNode(nodeMap, node)));
-    const owner = ownerFaces.get(key);
-    if (!owner) continue;
-    const physicalName = physicalNameFor(physicalByKey, 2, surfaceElement.physicalTag) ?? `surface_${surfaceElement.physicalTag ?? surfaceElement.geometricTag ?? surfaceElement.id}`;
+  for (const { typeCode, physicalTag, geometricTag, elementTag, nodes } of surfaceBlocks) {
+    const stride = nodesPerElement(typeCode)!;
+    const physicalName = physicalNameFor(physicalByKey, 2, physicalTag) ?? `surface_${physicalTag ?? geometricTag ?? elementTag}`;
     const source = options.sourceSelectionRefs?.[physicalName] ?? {};
-    // msh 2.2 repeats a triangle for every physical group it belongs to. The
-    // groups share one facet, so a union of sets never counts its area twice.
-    let facet = facetByFaceKey.get(key);
-    if (!facet) {
-      facet = {
-        id: surfaceFacets.length,
-        element: owner.element,
-        elementFace: owner.elementFace,
-        // The owner's face winding points out of the solid; the file's may not.
-        nodes: owner.nodes,
-        ...triangleGeometry(coordinates, owner.nodes),
-        sourceFaceId: undefined,
-        sourceSelectionRef: undefined
-      };
-      surfaceFacets.push(facet);
-      facetByFaceKey.set(key, facet);
+    for (let start = 0; start < nodes.length; start += stride) {
+      const key = faceKey(nodes.subarray(start, start + 3));
+      const owner = ownerFaces.get(key);
+      if (!owner) continue;
+      // A triangle repeats for every physical group it belongs to. The groups
+      // share one facet, so a union of sets never counts its area twice.
+      let facet = facetByFaceKey.get(key);
+      if (!facet) {
+        facet = {
+          id: surfaceFacets.length,
+          element: owner.element,
+          elementFace: owner.elementFace,
+          // The owner's face winding points out of the solid; the mesh's may not.
+          nodes: owner.nodes,
+          ...triangleGeometry(coordinates, owner.nodes),
+          sourceFaceId: undefined,
+          sourceSelectionRef: undefined
+        };
+        surfaceFacets.push(facet);
+        facetByFaceKey.set(key, facet);
+      }
+      facet.sourceFaceId ??= source.sourceFaceId;
+      facet.sourceSelectionRef ??= source.sourceSelectionRef;
+      const group = surfaceFacetsByPhysicalName.get(physicalName);
+      if (group) group.push(facet.id);
+      else surfaceFacetsByPhysicalName.set(physicalName, [facet.id]);
     }
-    facet.sourceFaceId ??= source.sourceFaceId;
-    facet.sourceSelectionRef ??= source.sourceSelectionRef;
-    const group = surfaceFacetsByPhysicalName.get(physicalName);
-    if (group) group.push(facet.id);
-    else surfaceFacetsByPhysicalName.set(physicalName, [facet.id]);
   }
 
   const surfaceSets: SurfaceSetJson[] = [...surfaceFacetsByPhysicalName.entries()].map(([name, facets]) => ({
     name,
     facets: [...new Set(facets)].sort((left, right) => left - right)
   }));
-  const connectedComponentCount = connectedComponentCountForElements(coreElements);
+  const connectedComponentCount = connectedComponentCountForElements(coreElements, coordinates.length / 3);
   const quality = summarizeMeshQuality(coordinates, coreElements);
 
   return {
@@ -210,29 +227,28 @@ function parsePhysicalNames(lines: string[]): GmshPhysicalName[] {
   return names;
 }
 
-function parseNodes(lines: string[], units: "mm" | "m"): Map<number, [number, number, number]> {
-  const scale = units === "mm" ? 0.001 : 1;
+function parseNodes(lines: string[]): Pick<GmshMesh, "nodeTags" | "coordinates"> {
   const count = Number.parseInt(lines[0] ?? "0", 10);
   if (!Number.isInteger(count) || count < 0 || count > MAX_GMSH_NODES) throw new CoreCloudMeshingError("node-limit-exceeded", "Gmsh mesh exceeds the 500,000-node parser limit");
-  const nodes = new Map<number, [number, number, number]>();
+  const nodeTags: number[] = [];
+  const coordinates: number[] = [];
   for (const line of lines.slice(1, count + 1)) {
     const parts = line.split(/\s+/);
     const id = Number.parseInt(parts[0] ?? "", 10);
-    const x = Number(parts[1]) * scale;
-    const y = Number(parts[2]) * scale;
-    const z = Number(parts[3]) * scale;
+    const [x, y, z] = [Number(parts[1]), Number(parts[2]), Number(parts[3])];
     if (!Number.isInteger(id) || !Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) {
       throw new CoreCloudMeshingError("invalid-node", `Invalid Gmsh node line: ${line}`);
     }
-    nodes.set(id, [x, y, z]);
+    nodeTags.push(id);
+    coordinates.push(x, y, z);
   }
-  return nodes;
+  return { nodeTags, coordinates };
 }
 
-function parseElements(lines: string[]): ParsedElement[] {
+function parseElements(lines: string[]): GmshElementBlock[] {
   const count = Number.parseInt(lines[0] ?? "0", 10);
   if (!Number.isInteger(count) || count < 0 || count > MAX_GMSH_ELEMENTS) throw new CoreCloudMeshingError("element-limit-exceeded", "Gmsh mesh exceeds the 2,000,000-record parser limit");
-  const elements: ParsedElement[] = [];
+  const blocks: Array<GmshElementBlock & { nodes: number[] }> = [];
   for (const line of lines.slice(1, count + 1)) {
     const parts = line.split(/\s+/).map((part) => Number.parseInt(part, 10));
     const id = parts[0];
@@ -241,18 +257,54 @@ function parseElements(lines: string[]): ParsedElement[] {
     if (!Number.isInteger(id) || !Number.isInteger(typeCode) || !Number.isInteger(tagCount)) {
       throw new CoreCloudMeshingError("invalid-element", `Invalid Gmsh element line: ${line}`);
     }
-    const tags = parts.slice(3, 3 + tagCount);
+    const stride = nodesPerElement(typeCode!);
+    if (stride === undefined) continue;
+    const [physicalTag, geometricTag] = parts.slice(3, 3 + Math.min(tagCount, 2));
     const nodes = parts.slice(3 + tagCount);
-    elements.push({
-      id: id!,
-      typeCode: typeCode!,
-      physicalTag: tags[0],
-      geometricTag: tags[1],
-      nodes
-    });
+    if (nodes.length !== stride) throw new CoreCloudMeshingError("invalid-element", `Invalid Gmsh element line: ${line}`);
+    const block = blocks.at(-1);
+    if (block && physicalTag !== undefined && block.typeCode === typeCode && block.physicalTag === physicalTag && block.geometricTag === geometricTag) {
+      block.nodes.push(...nodes);
+    } else {
+      blocks.push({ typeCode: typeCode!, physicalTag, geometricTag, elementTag: id, nodes });
+    }
   }
-  return elements;
+  return blocks;
 }
+
+/**
+ * Number the nodes the blocks use from zero, in tag order, and rewrite the
+ * blocks in those numbers.
+ */
+function contiguousNodes(nodeTags: ArrayLike<number>, coordinates: ArrayLike<number>, blocks: readonly GmshElementBlock[], scale: number): { coordinates: number[]; connectivities: Uint32Array[] } {
+  const positionByTag = new Map<number, number>();
+  for (let position = 0; position < nodeTags.length; position += 1) positionByTag.set(nodeTags[position]!, position);
+  const isUsed = new Uint8Array(nodeTags.length);
+  const connectivities = blocks.map(({ nodes }) => Uint32Array.from(nodes, (tag) => {
+    const position = positionByTag.get(tag);
+    if (position === undefined) throw new CoreCloudMeshingError("missing-node", `Gmsh element referenced missing node ${tag}`);
+    isUsed[position] = 1;
+    return position;
+  }));
+  const order = Array.from(isUsed.keys()).filter((position) => isUsed[position]).sort((left, right) => nodeTags[left]! - nodeTags[right]!);
+  const indexByPosition = new Uint32Array(nodeTags.length);
+  const contiguous: number[] = [];
+  order.forEach((position, index) => {
+    indexByPosition[position] = index;
+    for (let axis = 0; axis < 3; axis += 1) contiguous.push(coordinates[position * 3 + axis]! * scale);
+  });
+  for (const nodes of connectivities) {
+    for (let entry = 0; entry < nodes.length; entry += 1) nodes[entry] = indexByPosition[nodes[entry]!]!;
+  }
+  return { coordinates: contiguous, connectivities };
+}
+
+function nodesPerElement(typeCode: number): number | undefined {
+  const type = elementType(typeCode) ?? surfaceElementType(typeCode);
+  return type === undefined ? undefined : NODES_PER_ELEMENT[type];
+}
+
+const NODES_PER_ELEMENT = { Tet4: 4, Tet10: 10, Tri3: 3, Tri6: 6 } as const;
 
 function elementType(typeCode: number): ElementType | undefined {
   if (typeCode === 4) return "Tet4";
@@ -276,42 +328,28 @@ function surfaceElementType(typeCode: number): "Tri3" | "Tri6" | undefined {
   return undefined;
 }
 
-function contiguousNodeMap(nodeIds: number[]): Map<number, number> {
-  return new Map(nodeIds.map((nodeId, index) => [nodeId, index]));
-}
-
-function mappedNode(nodeMap: Map<number, number>, node: number): number {
-  const mapped = nodeMap.get(node);
-  if (mapped === undefined) throw new CoreCloudMeshingError("missing-node", `Gmsh node ${node} was not found in the contiguous node map`);
-  return mapped;
-}
-
 function physicalNameFor(physicalByKey: Map<string, string>, dimension: 2 | 3, tag: number | undefined): string | undefined {
   return tag === undefined ? undefined : physicalByKey.get(`${dimension}:${tag}`);
 }
 
-function elementFaces(type: ElementType, connectivity: number[]): Array<{ elementFace: number; nodes: number[] }> {
-  const faces = type === "Tet10"
-    ? [
-        [1, 2, 3, 5, 9, 8],
-        [0, 3, 2, 7, 9, 6],
-        [0, 1, 3, 4, 8, 7],
-        [0, 2, 1, 6, 5, 4]
-      ]
-    : [
-        [1, 2, 3],
-        [0, 3, 2],
-        [0, 1, 3],
-        [0, 2, 1]
-      ];
-  return faces.map((face, elementFace) => ({
-    elementFace,
-    nodes: face.map((localNode) => connectivity[localNode]!)
-  }));
-}
+/** Local nodes of each face, wound so that its normal points out of the element. */
+const ELEMENT_FACES: Record<ElementType, readonly (readonly number[])[]> = {
+  Tet10: [
+    [1, 2, 3, 5, 9, 8],
+    [0, 3, 2, 7, 9, 6],
+    [0, 1, 3, 4, 8, 7],
+    [0, 2, 1, 6, 5, 4]
+  ],
+  Tet4: [
+    [1, 2, 3],
+    [0, 3, 2],
+    [0, 1, 3],
+    [0, 2, 1]
+  ]
+};
 
-function faceKey(nodes: number[]): string {
-  return [...nodes.slice(0, 3)].sort((left, right) => left - right).join(":");
+function faceKey(nodes: ArrayLike<number>): string {
+  return [nodes[0]!, nodes[1]!, nodes[2]!].sort((left, right) => left - right).join(":");
 }
 
 function triangleGeometry(coordinates: number[], nodes: number[]): { area: number; normal: [number, number, number]; center: [number, number, number] } {
@@ -341,34 +379,32 @@ function coordinateAt(coordinates: number[], node: number): [number, number, num
   return [coordinates[node * 3] ?? 0, coordinates[node * 3 + 1] ?? 0, coordinates[node * 3 + 2] ?? 0];
 }
 
-function connectedComponentCountForElements(elements: Array<{ connectivity: number[] }>): number {
-  const componentByElement = new Int32Array(elements.length);
-  componentByElement.fill(-1);
-  const elementsByNode = new Map<number, number[]>();
-  elements.forEach((element, index) => {
-    for (const node of element.connectivity) {
-      const list = elementsByNode.get(node);
-      if (list) list.push(index);
-      else elementsByNode.set(node, [index]);
+/** Union-find over the nodes: elements that share one are connected. */
+function connectedComponentCountForElements(elements: Array<{ connectivity: number[] }>, nodeCount: number): number {
+  const parent = new Int32Array(nodeCount).fill(-1);
+  const find = (node: number): number => {
+    let root = node;
+    while (parent[root]! !== root) root = parent[root]!;
+    while (parent[node]! !== root) {
+      const next = parent[node]!;
+      parent[node] = root;
+      node = next;
     }
-  });
+    return root;
+  };
   let componentCount = 0;
-  for (let start = 0; start < elements.length; start += 1) {
-    if (componentByElement[start] !== -1) continue;
-    const stack = [start];
-    componentByElement[start] = componentCount;
-    while (stack.length > 0) {
-      const element = stack.pop()!;
-      for (const node of elements[element]!.connectivity) {
-        for (const neighbor of elementsByNode.get(node) ?? []) {
-          if (componentByElement[neighbor] === -1) {
-            componentByElement[neighbor] = componentCount;
-            stack.push(neighbor);
-          }
-        }
+  for (const { connectivity } of elements) {
+    for (const node of connectivity) {
+      if (parent[node] === -1) {
+        parent[node] = node;
+        componentCount += 1;
+      }
+      const [first, own] = [find(connectivity[0]!), find(node)];
+      if (first !== own) {
+        parent[own] = first;
+        componentCount -= 1;
       }
     }
-    componentCount += 1;
   }
   return componentCount;
 }

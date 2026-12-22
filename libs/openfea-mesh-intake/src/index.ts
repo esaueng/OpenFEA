@@ -2,6 +2,8 @@ export {
   CoreCloudMeshingError,
   parseCoreVolumeMeshJson,
   parseGmshMeshToCoreVolumeMesh,
+  parseMshText,
+  type GmshMesh,
   type ParseOptions
 } from "./gmshMeshParser";
 export {

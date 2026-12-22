@@ -37,8 +37,8 @@ describe("STEP Tet10 elevation rescue", () => {
     expect(meshed.optimizer).toBe("netgen");
     expect(meshed.qualityMinSICN).toBeDefined();
     expect(meshed.qualityMinSICN!).toBeGreaterThanOrEqual(MESH_QUALITY_REJECT_MIN_SICN);
-    // Still a quadratic mesh: msh2 element type 11 = Tet10.
-    expect(/^\d+ 11 /m.test(meshed.msh)).toBe(true);
+    // Still a quadratic mesh: gmsh element type 11 = Tet10.
+    expect(meshed.msh.blocks.some(({ typeCode }) => typeCode === 11)).toBe(true);
     // The rest of the bend keeps its curve.
     const artifact = parseGmshMeshToCoreVolumeMesh(meshed.msh, { units: "mm" });
     const { coordinates } = artifact.nodes;
@@ -133,7 +133,7 @@ describe("STEP thin-wall sliver repair (Netgen)", () => {
     expect(meshed.qualityMinSICN).toBeDefined();
     expect(meshed.qualityMinSICN!).toBeGreaterThanOrEqual(MESH_QUALITY_REJECT_MIN_SICN);
     expect(meshed.qualityRefinement).toBeUndefined();
-    expect(/^\d+ 11 /m.test(meshed.msh)).toBe(true);
+    expect(meshed.msh.blocks.some(({ typeCode }) => typeCode === 11)).toBe(true);
   }, 240_000);
 
   test("healthy geometry reports neither optimizer nor refinement", async () => {
