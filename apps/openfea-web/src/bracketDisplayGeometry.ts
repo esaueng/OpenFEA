@@ -86,7 +86,7 @@ const FACE_AREAS: Record<string, number> = {
 const bore = (center: [number, number, number], surfaceAxis: [number, number, number], surfaceRadius: number, surfaceLength: number) =>
   ({ center, normal: surfaceAxis, surfaceType: "cylindrical" as const, surfaceAxis, surfaceRadius, surfaceLength, interiorSurface: true });
 
-/** Selectable faces, each with its centre and its outward normal. */
+/** Selectable faces, each with its centre and its outward normal. All but the holes are flat. */
 export const BRACKET_DISPLAY_FACES: DisplayFace[] = ([
   { id: "face-base-left", label: "Base mounting face", color: "#4da3ff", center: bracketDisplayPoint([base.length / 2, midY, 0]), normal: [0, -1, 0], stressValue: 36 },
   { id: "face-load-top", label: "Top load face", color: "#f59e0b", center: bracketDisplayPoint([midX, midY, upright.height]), normal: [0, 1, 0], stressValue: 142 },
@@ -107,7 +107,7 @@ export const BRACKET_DISPLAY_FACES: DisplayFace[] = ([
     id: `face-base-hole-${index + 1}`, label: `Base hole ${index + 1}`, color: "#4da3ff", stressValue: 0,
     ...bore([x, (BRACKET_DISPLAY.bottomY + BRACKET_DISPLAY.baseTopY) / 2, z], [0, 1, 0], radius, BRACKET_DISPLAY.baseTopY - BRACKET_DISPLAY.bottomY)
   }))
-] satisfies DisplayFace[]).map((face) => ({ ...face, area: FACE_AREAS[face.id] }));
+] satisfies DisplayFace[]).map((face) => ({ surfaceType: "planar", ...face, area: FACE_AREAS[face.id] }));
 
 const ON_SURFACE = 0.01;
 /** A bore seen end-on is mostly a gap, so a click on its rim counts as a click on the hole. */

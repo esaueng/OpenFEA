@@ -74,8 +74,6 @@ describe("the outline", () => {
   test("marks a bearing load that its face cannot take, before a run stops on it", async () => {
     const { row, edit, study, store, select } = await outlined();
     const [load] = study().loads;
-    const faceId = study().namedSelections.find(({ id }) => id === load!.selectionRef)!.geometryRefs[0]!.entityId;
-    store.update((state) => ({ ...state, document: { ...state.document, displayModel: { ...state.document.displayModel!, faces: state.document.displayModel!.faces.map((face) => (face.id === faceId ? { ...face, surfaceType: "planar" as const } : face)) } } }));
     const missing = () => select.missingRunItems(store.getState());
     expect(missing()).toEqual([]);
     edit(({ loads }) => ({ loads: [{ ...loads[0]!, type: "bearing_load", parameters: { ...loads[0]!.parameters, label: "L1" } }] }));

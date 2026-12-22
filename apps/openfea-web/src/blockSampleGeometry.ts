@@ -89,14 +89,14 @@ function facesOf(sample: BlockSampleId): DisplayModel["faces"] {
   return FACES[sample].map(([id, label, color, normal, stressValue]) => {
     const [across, up] = [x, y, z].filter((_side, axis) => normal[axis] === 0) as [number, number];
     const center: Point = [(normal[0] * size[0]) / 2, centerY + (normal[1] * size[1]) / 2, (normal[2] * size[2]) / 2];
-    return { id, label, color, center, normal: [...normal], stressValue, area: across * up };
+    return { id, label, color, center, normal: [...normal], stressValue, area: across * up, surfaceType: "planar" };
   });
 }
 
 /** Where the payload rests: part of the beam's top. */
 function payloadFace(): DisplayModel["faces"][number] {
   const [from, to] = beamPayloadContact();
-  return { id: PAYLOAD_FACE_ID, label: "End payload mass", color: "#f59e0b", center: BEAM_PAYLOAD.center, normal: [0, 1, 0], stressValue: 118, area: (to - from) * BLOCK_SAMPLE_DIMENSIONS.plate.z };
+  return { id: PAYLOAD_FACE_ID, label: "End payload mass", color: "#f59e0b", center: BEAM_PAYLOAD.center, normal: [0, 1, 0], stressValue: 118, area: (to - from) * BLOCK_SAMPLE_DIMENSIONS.plate.z, surfaceType: "planar" };
 }
 
 /** The side of the bar that a point of the drawn surface lies on; the payload, which is wider than its beam, counts as the face it rests on. */
