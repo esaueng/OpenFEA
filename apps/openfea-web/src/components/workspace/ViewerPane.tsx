@@ -1,7 +1,6 @@
 import { lazy, Suspense, useMemo, type ReactNode } from "react";
 import { isStructuralResultSummary } from "@openfea/schema";
 import type { DisplayModel, Study } from "@openfea/schema";
-import { LOAD_DEFINITIONS } from "@openfea/study-core";
 import { worstElementOverlayGeometry } from "../../meshQualityOverlay";
 import { isStructuralStudy } from "../../safetyFactorBasis";
 import { meshArtifacts } from "../../state/derived";
@@ -56,7 +55,7 @@ function viewerData({ select, playback: player }: Workspace) {
       selectedFaceId: selection.primaryFaceId,
       additionalSelectedFaceIds: select.additionalFaceIds(state),
       payloadObjectSelectionMode: navigation.activeStep === "loads" && drafts.loadType === "gravity",
-      holeWallPicking: navigation.activeStep === "supports" || (navigation.activeStep === "loads" && LOAD_DEFINITIONS[drafts.loadType].acrossCylinder === true),
+      holeWallPicking: select.holeWallPicking(state),
       selectedPayloadObject: selection.payloadObject,
       highlightedBodyId: navigation.activeStep === "material" ? viewer.highlightedBodyId : null,
       viewMode: viewer.captureViewMode ?? viewer.viewMode,

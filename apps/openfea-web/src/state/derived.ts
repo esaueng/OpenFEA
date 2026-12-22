@@ -2,6 +2,7 @@ import { solverSurfaceMeshFromModel } from "@openfea/core";
 import { manufacturingProcessForId, normalizeManufacturingParameters, resolveMaterial } from "@openfea/materials";
 import { isModeShapeResultSummary, isStructuralResultSummary } from "@openfea/schema";
 import type { Project, ResultField, Study } from "@openfea/schema";
+import { LOAD_DEFINITIONS } from "@openfea/study-core";
 import { printLayerOrientationForViewer } from "../appShellState";
 import { assignedFaceTintsForStudy } from "../assignedFaceTints";
 import { workingSelectionFaceIds } from "../components/viewer/selection";
@@ -306,6 +307,9 @@ export function createWorkspaceSelectors() {
     (state: WorkspaceState) => [study(state), displayModel(state), draftLoadPreview(state), state.drafts.loadEdit, unitSystem(state)],
     loadMarkersFor
   );
+  /** Whether a click on the rim of a hole picks its wall: for supports, and while the open load form holds a load that acts there. */
+  const holeWallPicking = ({ navigation, drafts }: WorkspaceState) => navigation.activeStep === "supports"
+    || (navigation.activeStep === "loads" && LOAD_DEFINITIONS[(drafts.loadEdit ?? { type: drafts.loadType }).type].acrossCylinder === true);
   const supportMarkers = createSelector((state: WorkspaceState) => [study(state)], supportMarkersFor);
   const printLayerOrientation = createSelector(
     (state: WorkspaceState) => [project(state)?.customMaterials, study(state)?.materialAssignments, state.drafts.printLayerOrientation],
@@ -331,7 +335,7 @@ export function createWorkspaceSelectors() {
     frameIndexes, visualFramePosition, visualOrdinalPosition, visibleFields, playbackCacheKey,
     activeResultSelection, resultDisplayEligible, canonicalField, colorScaleKey, colorScale, resolvedProbes, sectionContours, automaticDeformationFactor,
     modelBodyIds, readiness, outline, next, missingRunItems, naturalFrequencies, canRun, canUndo, canRedo, runError, meshError, runProgress, notice,
-    assignedFaceTints, loadMarkers, supportMarkers, printLayerOrientation, meshPreviewSurface
+    assignedFaceTints, loadMarkers, holeWallPicking, supportMarkers, printLayerOrientation, meshPreviewSurface
   };
 }
 

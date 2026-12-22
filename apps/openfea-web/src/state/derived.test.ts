@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest";
+import type { LoadType } from "../loadPreview";
 import { createDocumentActions } from "./documentActions";
 import { resultSessionReducer } from "./resultSession";
 import { runInputsSignature } from "./runInputs";
@@ -99,6 +100,20 @@ describe("what the viewer and the panels are given", () => {
     documents.createStudyFromActive("modal_analysis");
     expect(select.resultDisplayEligible(state())).toBe(false);
     expect(select.visibleFields(state())).toEqual([]);
+  });
+
+  test("a click on the rim of a hole picks its wall for the load whose form is open, not for the type of the next one", async () => {
+    const { select, state, store } = await solved();
+    const picks = (step: "supports" | "loads", loadType: LoadType, editedType?: LoadType) => {
+      const [load] = activeStudyOf({ store }).loads;
+      store.update((current) => ({ ...patchSlice(current, "navigation", { activeStep: step }), drafts: { ...current.drafts, loadType, loadEdit: editedType ? { ...load!, type: editedType } : null } }));
+      return select.holeWallPicking(state());
+    };
+    expect(picks("supports", "force")).toBe(true);
+    expect(picks("loads", "force")).toBe(false);
+    expect(picks("loads", "bearing_load")).toBe(true);
+    expect(picks("loads", "force", "bearing_load")).toBe(true);
+    expect(picks("loads", "bearing_load", "force")).toBe(false);
   });
 
   test("a value nobody changed keeps its identity, so nothing renders again for it", async () => {
