@@ -468,7 +468,7 @@ function oneSidedBearingNote(label: string, sideways: number): Diagnostic {
     id: ONE_SIDED_BEARING_DIAGNOSTIC_ID,
     severity: "warning",
     source: "solver",
-    message: `${label}: its face does not surround the load evenly, so the pressure also pushes sideways with ${Math.round(100 * sideways)}% of the force. That is right in a half model, where the symmetry support takes it. In a whole part, select every face of the hole.`,
+    message: `${label}: the part ends at the plane through the axis and the load, so it was taken for half of a symmetric part. The pressure also pushes sideways with ${Math.round(100 * sideways)}% of the force, which the symmetry support on that plane has to take. If this is the whole part, turn the load towards the middle of the face.`,
     suggestedActions: []
   };
 }

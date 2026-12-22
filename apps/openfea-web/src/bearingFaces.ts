@@ -1,11 +1,12 @@
-import { BEARING_LOAD_POLICY } from "@openfea/core";
+import { BEARING_LOAD_POLICY, bearingAmplitude, type BearingWallPiece } from "@openfea/core";
 import type { DisplayFace } from "@openfea/schema";
 import type { LoadDirection } from "./loadPreview";
 
 /**
  * What the faces of the part say about a bearing load before there is a mesh:
  * whether they are one hole or pin, whether the load crosses its axis, and how
- * high the pressure peaks. Core checks the same on the solver mesh, which decides.
+ * high the pressure peaks. Core checks the same on the solver mesh, which decides,
+ * and works out the pressure here too.
  *
  * Directions and axes are in display-model coordinates, as faces store them.
  */
@@ -17,6 +18,9 @@ const SAME_RADIUS = 0.01;
 const MAXIMUM_AXIAL_SHARE = Math.sin(BEARING_LOAD_POLICY.maximumAxialAngleDegrees * Math.PI / 180);
 /** The mean normal of a face this short of 1 is that of a flat strip, or of an older file that stored a unit vector. */
 const FLAT_MEAN_NORMAL = 0.9999;
+/** Each face goes to Core as this many strips. An even number, so that opposite sides of a complete hole match. */
+const STRIPS = 720;
+const HALF_MODEL_SLOPE = Math.sin(BEARING_LOAD_POLICY.halfModelAngleDegrees * Math.PI / 180);
 
 /** The axis the faces share. Null when they are not one hole or pin; undefined when the part does not say. */
 export function bearingAxis(faces: readonly DisplayFace[]): LoadDirection | null | undefined {
@@ -58,32 +62,50 @@ export function bearingProblem(faces: readonly DisplayFace[], direction: Vec3 | 
   }
   if (!axis || !direction || !(Math.hypot(...direction) > 0)) return null;
   if (runsAlongAxis(direction, axis)) return "A bearing load presses on the side of a hole or pin, so it has to point across its axis. Use a force for a load along the axis.";
-  const pressed = pressedAreas(faces, direction, axis);
-  return pressed && pressed.weighted <= BEARING_LOAD_POLICY.minimumLoadedShare * pressed.total
-    ? "The load points away from this side of the hole or pin, so nothing presses on it. Reverse the direction, or pick the other side."
-    : null;
+  switch (pressureOn(faces, direction, axis)) {
+    case "faces-away":
+      return "The load points away from this side of the hole or pin, so nothing presses on it. Reverse the direction, or pick the other side.";
+    case "one-sided":
+      return "The load presses on one side of its direction only, so it would push the part sideways as well. Add the other faces of the hole or pin, or turn the load towards the middle of the face.";
+    default:
+      return null;
+  }
 }
 
 /** The highest pressure of a total force in newtons, in MPa. Undefined when the faces do not say enough. */
 export function bearingPeakPressureMpa(faces: readonly DisplayFace[], direction: Vec3, force: number): number | undefined {
   const axis = bearingAxis(faces);
   if (!axis || !faces.every(({ area }) => area) || bearingProblem(faces, direction)) return undefined;
-  const pressed = pressedAreas(faces, direction, axis);
-  return pressed ? force * pressed.highestCosine / pressed.weighted : undefined;
+  const peak = pressureOn(faces, direction, axis);
+  return typeof peak === "number" ? force * peak : undefined;
 }
 
-/** The area of the faces in mm², whole and weighted by the cos²θ of the pressure's own component along the load; and the largest cos θ on them. */
-function pressedAreas(faces: readonly DisplayFace[], direction: Vec3, axis: Vec3): { total: number; weighted: number; highestCosine: number } | null {
-  let [total, weighted, highestCosine] = [0, 0, 0];
+/**
+ * The highest pressure of a unit force, or why Core refuses the load. Null when
+ * the faces do not say. Faces that end at the plane through the axis and the
+ * load are taken for half of a symmetric part; the mesh shows whether they are.
+ */
+function pressureOn(faces: readonly DisplayFace[], direction: Vec3, axis: Vec3): number | "faces-away" | "one-sided" | null {
+  const arcs: Array<{ middle: number; halfAngle: number }> = [];
+  const wall: BearingWallPiece[] = [];
   for (const face of faces) {
-    const pressed = pressedShare(face, direction, axis);
-    if (!pressed) return null;
-    const area = face.area ?? 1;
-    total += area;
-    weighted += area * pressed.share;
-    highestCosine = Math.max(highestCosine, pressed.highestCosine);
+    const arc = arcOf(face, direction, axis);
+    if (!arc) return null;
+    arcs.push(arc);
+    for (let strip = 0; strip < STRIPS; strip += 1) {
+      const angle = arc.middle + arc.halfAngle * ((2 * strip + 1) / STRIPS - 1);
+      wall.push({ area: (face.area ?? 1) / STRIPS, along: Math.cos(angle), across: Math.sin(angle) });
+    }
   }
-  return { total, weighted, highestCosine };
+  const halfModel = [1, -1].some((side) => wall.every(({ across }) => side * across < HALF_MODEL_SLOPE));
+  const found = bearingAmplitude(wall, 1, halfModel);
+  if (typeof found === "string") return found;
+  const [along, across] = found.amplitude;
+  const towards = Math.atan2(across, along);
+  return Math.hypot(along, across) * Math.max(...arcs.map(({ middle, halfAngle }) => {
+    const away = Math.abs(Math.atan2(Math.sin(towards - middle), Math.cos(towards - middle)));
+    return Math.cos(Math.max(0, away - halfAngle));
+  }));
 }
 
 /** Undefined when the faces do not say. */
@@ -108,25 +130,15 @@ export function pointOnAxis({ center, normal, surfaceRadius, interiorSurface }: 
   return [0, 1, 2].map((index) => center[index]! + toAxis * across[index]!) as LoadDirection;
 }
 
-/** The mean of cos²θ over a face, counting only the half that takes load: 1/4 for a complete cylinder. And its largest cos θ. */
-function pressedShare(face: DisplayFace, direction: Vec3, axis: Vec3): { share: number; highestCosine: number } | null {
-  const across = nearestDirectionAcross(direction, axis);
+/** The part of the circle that a face covers, as angles from the load direction about the axis. */
+function arcOf(face: DisplayFace, direction: Vec3, axis: Vec3): { middle: number; halfAngle: number } | null {
+  const along = nearestDirectionAcross(direction, axis);
   const mean = perpendicular(face.normal, axis);
   const length = Math.hypot(...mean);
-  if (!across || length > FLAT_MEAN_NORMAL) return null;
-  const halfAngle = arcHalfAngle(length);
+  if (!along || length > FLAT_MEAN_NORMAL) return null;
+  const across = [axis[1] * along[2] - axis[2] * along[1], axis[2] * along[0] - axis[0] * along[2], axis[0] * along[1] - axis[1] * along[0]] as const;
   // A pressure pushes against the normal. A face that goes all the way round has no middle.
-  const middle = length > 1e-6 ? Math.acos(Math.min(1, Math.max(-1, -dot(mean, across) / length))) : 0;
-  const integral = (angle: number) => angle / 2 + Math.sin(2 * angle) / 4;
-  let [pressed, highestCosine] = [0, 0];
-  for (const turn of [0, 2 * Math.PI]) {
-    const start = Math.max(middle - halfAngle - turn, -Math.PI / 2);
-    const end = Math.min(middle + halfAngle - turn, Math.PI / 2);
-    if (end <= start) continue;
-    pressed += integral(end) - integral(start);
-    highestCosine = Math.max(highestCosine, Math.cos(Math.max(0, start, -end)));
-  }
-  return { share: pressed / (2 * halfAngle), highestCosine };
+  return { middle: length > 1e-6 ? Math.atan2(-dot(mean, across), -dot(mean, along)) : 0, halfAngle: arcHalfAngle(length) };
 }
 
 /** The mean normal of an arc of half angle h is sin h / h long. */

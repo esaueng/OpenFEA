@@ -1,7 +1,8 @@
 // Contact-free bearing pressure of a pin in a hole, or of a hub on a pin
 // (plan 037 item D1). The pressure can only push, so it acts on the half of the
 // cylinder that the load presses on: p = p0 cos θ, with θ measured from the
-// load direction. On a complete cylinder p0 = 2F / (π r L).
+// load direction, or from a direction beside it when the wall is uneven around
+// the load. On a complete cylinder p0 = 2F / (π r L).
 import { facetQuadrature } from "./facet-integration";
 
 type Vec3 = [number, number, number];
@@ -15,17 +16,20 @@ export const BEARING_LOAD_POLICY = Object.freeze({
   cylinderRelativeTolerance: 0.01,
   /** A face whose normals vary less than this (mean square, 1 for a unit normal) is flat: an arc of about ±5°. */
   minimumNormalVariance: 0.0025,
-  /** The load may lean this far out of the plane across the axis. Its axial part is dropped. */
+  /**
+   * The load may lean this far out of the plane across the axis, as on a typed
+   * direction or a hole with a slight taper. Its small part along the axis is
+   * spread over the face like the rest, so the resultant is still the load.
+   */
   maximumAxialAngleDegrees: 1,
   /** Mean of cos²θ over the face, counting only the half that takes load. A complete cylinder has 1/4. */
   minimumLoadedShare: 0.01,
-  /**
-   * Below this the sideways resultant comes from the mesh or from a small notch
-   * in the face and is balanced out. Above it, the face itself is one-sided, as
-   * in a half model, and the sideways force is part of the load.
-   */
-  balancedSidewaysFraction: 0.05,
-  forceBalanceRelativeTolerance: 1e-12
+  /** Half of a symmetric part may reach this far past the plane through the axis and the load. */
+  halfModelAngleDegrees: 1,
+  /** And end this far short of it, relative to the radius, as the halves of a clamp do. */
+  halfModelGap: 0.1,
+  /** A pressure whose resultant is further from the load than this, relative to it, does not carry the load. */
+  forceBalanceRelativeTolerance: 1e-9
 });
 
 export type BearingFacet = {
@@ -50,7 +54,7 @@ export type BearingPressure = {
   peakPressure: number;
   /** Area that takes pressure. */
   loadedArea: number;
-  /** Resultant across the load direction, when the face is one-sided. */
+  /** Resultant across the load direction, in half of a symmetric part. Its other half would balance it. */
   sidewaysForce?: Vec3;
 };
 
@@ -63,7 +67,10 @@ export type BearingLoadProblem = {
   message: string;
 };
 
-type PressurePoint = { shape: number[]; area: number; across: number; along: number; push: Vec3 };
+/** A piece of the wall: its area, and its push direction (into the material, across the axis) along and across the load. */
+export type BearingWallPiece = { area: number; along: number; across: number };
+
+type PressurePoint = BearingWallPiece & { shape: number[]; push: Vec3 };
 
 /** Nodal forces of a bearing load of resultant `force` on facets that make up one cylinder. */
 export function bearingPressure(
@@ -88,28 +95,17 @@ export function bearingPressure(
   const load = Math.hypot(...target);
   const along = scale(target, 1 / load);
   const across = cross(cylinder.axis, along);
+  const lean = axial / load;
   const points = facets.map(({ nodes }) => pressurePoints(coordinates, nodes, cylinder, along, across));
 
-  let area = 0;
-  let cosineSquare = 0;
-  for (const point of points.flat()) {
-    area += point.area;
-    if (point.along > 0) cosineSquare += point.along * point.along * point.area;
-  }
-  if (!(cosineSquare > BEARING_LOAD_POLICY.minimumLoadedShare * area)) {
+  const found = bearingAmplitude(points.flat(), load, isHalfModel(coordinates, cylinder, across));
+  if (found === "faces-away") {
     return refuse("bearing-load-faces-away", "points away from the face, so nothing presses on it. Reverse the direction, or pick the side of the hole that the load presses on");
   }
-
-  // p = max(0, m·a) for the push direction m, so |a| is the peak pressure.
-  let amplitude: [number, number] = [load / cosineSquare, 0];
-  let sideways = resultant(points, amplitude).across;
-  if (Math.abs(sideways) <= BEARING_LOAD_POLICY.balancedSidewaysFraction * load) {
-    const balanced = balancedAmplitude(points, amplitude, load);
-    if (balanced) {
-      amplitude = balanced;
-      sideways = 0;
-    }
+  if (found === "one-sided") {
+    return refuse("bearing-load-faces-away", "presses on one side of its direction only, so it would push the part sideways as well. Select every face of the hole or pin, or turn the load towards the middle of the face");
   }
+  const { amplitude, sideways } = found;
 
   let peakPressure = 0;
   let loadedArea = 0;
@@ -122,7 +118,7 @@ export function bearingPressure(
       peakPressure = Math.max(peakPressure, pressure);
       for (let local = 0; local < nodes.length; local += 1) {
         const nodal = point.shape[local]! * pressure * point.area;
-        for (let component = 0; component < 3; component += 1) forces[local * 3 + component]! += nodal * point.push[component]!;
+        for (let component = 0; component < 3; component += 1) forces[local * 3 + component]! += nodal * (point.push[component]! + lean * point.along * cylinder.axis[component]!);
       }
     }
     for (let local = 0; local < nodes.length; local += 1) {
@@ -135,6 +131,49 @@ export function bearingPressure(
     ok: true,
     bearing: { cylinder, facetForces, peakPressure, loadedArea, ...(sideways !== 0 ? { sidewaysForce: scale(across, sideways) } : {}) }
   };
+}
+
+/**
+ * The pressure p = max(0, m·a) on a wall for the push direction m, so |a| is
+ * its peak. This is how a stiff pin without friction presses that moves in the
+ * direction a: towards the load on an even wall, and turned a little where
+ * something is missing on one side, such as at a keyway, so that the resultant
+ * is the load. In half of a symmetric part the pin moves with the load, and the
+ * sideways resultant stays.
+ */
+export function bearingAmplitude(
+  wall: readonly BearingWallPiece[],
+  load: number,
+  halfModel: boolean
+): { amplitude: [number, number]; sideways: number } | "faces-away" | "one-sided" {
+  let area = 0;
+  let cosineSquare = 0;
+  for (const piece of wall) {
+    area += piece.area;
+    if (piece.along > 0) cosineSquare += piece.along * piece.along * piece.area;
+  }
+  if (!(cosineSquare > BEARING_LOAD_POLICY.minimumLoadedShare * area)) return "faces-away";
+  if (halfModel) {
+    const amplitude: [number, number] = [load / cosineSquare, 0];
+    return { amplitude, sideways: resultant(wall, amplitude).across };
+  }
+  const balanced = balancedAmplitude(wall, load);
+  return balanced ? { amplitude: balanced, sideways: 0 } : "one-sided";
+}
+
+/** Whether the mesh ends at the plane through the axis and the load, as half of a symmetric part does. */
+function isHalfModel(coordinates: ArrayLike<number>, { center, radius }: BearingCylinder, across: Vec3): boolean {
+  const slope = Math.sin(BEARING_LOAD_POLICY.halfModelAngleDegrees * Math.PI / 180);
+  return [1, -1].some((side) => {
+    let gap = Infinity;
+    for (let node = 0; node < coordinates.length / 3; node += 1) {
+      const offset = subtract(nodePoint(coordinates, node), center);
+      const past = side * dot(offset, across);
+      if (past > slope * Math.max(radius, Math.hypot(...offset))) return false;
+      gap = Math.min(gap, -past);
+    }
+    return gap <= BEARING_LOAD_POLICY.halfModelGap * radius;
+  });
 }
 
 function refuse(code: BearingLoadProblem["code"], message: string): { ok: false; problem: BearingLoadProblem } {
@@ -167,19 +206,17 @@ function pushDirection(position: Vec3, { center, axis, interior }: BearingCylind
   return length > 0 ? scale(radial, (interior ? 1 : -1) / length) : [0, 0, 0];
 }
 
-function pressureAt(point: PressurePoint, amplitude: [number, number]): number {
+function pressureAt(point: BearingWallPiece, amplitude: [number, number]): number {
   return Math.max(0, point.along * amplitude[0] + point.across * amplitude[1]);
 }
 
-function resultant(points: PressurePoint[][], amplitude: [number, number]): { along: number; across: number } {
+function resultant(wall: readonly BearingWallPiece[], amplitude: [number, number]): { along: number; across: number } {
   let along = 0;
   let across = 0;
-  for (const facet of points) {
-    for (const point of facet) {
-      const force = pressureAt(point, amplitude) * point.area;
-      along += force * point.along;
-      across += force * point.across;
-    }
+  for (const piece of wall) {
+    const force = pressureAt(piece, amplitude) * piece.area;
+    along += force * piece.along;
+    across += force * piece.across;
   }
   return { along, across };
 }
@@ -187,47 +224,24 @@ function resultant(points: PressurePoint[][], amplitude: [number, number]): { al
 /**
  * The amplitude whose resultant is exactly the load. It minimises the convex
  * function ½∫p² dA − a·F, so p is also the smallest pressure (in the mean
- * square) with that resultant, and Newton's method with a line search finds it.
+ * square) with that resultant. Turning the amplitude turns its resultant the
+ * same way, so bisection finds the direction, and the size follows from it.
+ * There is none when the load points out of the wall: a pin only pushes on it.
  */
-function balancedAmplitude(points: PressurePoint[][], start: [number, number], load: number): [number, number] | undefined {
-  const residualAt = (amplitude: [number, number]) => {
-    const { along, across } = resultant(points, amplitude);
-    return { along: along - load, across, norm: Math.hypot(along - load, across) };
-  };
-  let amplitude = start;
-  let residual = residualAt(amplitude);
-  for (let iteration = 0; iteration < 50 && residual.norm > BEARING_LOAD_POLICY.forceBalanceRelativeTolerance * load; iteration += 1) {
-    let xx = 0;
-    let xy = 0;
-    let yy = 0;
-    for (const facet of points) {
-      for (const point of facet) {
-        if (!(pressureAt(point, amplitude) > 0)) continue;
-        xx += point.along * point.along * point.area;
-        xy += point.along * point.across * point.area;
-        yy += point.across * point.across * point.area;
-      }
-    }
-    const determinant = xx * yy - xy * xy;
-    if (!(determinant > 1e-12 * xx * xx)) return undefined;
-    const step: [number, number] = [
-      -(yy * residual.along - xy * residual.across) / determinant,
-      -(xx * residual.across - xy * residual.along) / determinant
-    ];
-    let fraction = 1;
-    let next = residual;
-    let trial = amplitude;
-    for (; fraction > 1e-6; fraction /= 2) {
-      trial = [amplitude[0] + fraction * step[0], amplitude[1] + fraction * step[1]];
-      next = residualAt(trial);
-      if (next.norm < residual.norm) break;
-    }
-    // Rounding is all that is left.
-    if (!(next.norm < residual.norm)) break;
-    amplitude = trial;
-    residual = next;
+function balancedAmplitude(wall: readonly BearingWallPiece[], load: number): [number, number] | undefined {
+  let [low, high] = [-Math.PI / 2, Math.PI / 2];
+  for (let step = 0; step < 60; step += 1) {
+    const angle = (low + high) / 2;
+    const { along, across } = resultant(wall, [Math.cos(angle), Math.sin(angle)]);
+    // Turned so far that nothing is pressed any more, there is no resultant: turn back.
+    if (across > 0 || (across === 0 && along === 0 && angle > 0)) high = angle;
+    else low = angle;
   }
-  return residual.norm <= 1e-9 * load ? amplitude : undefined;
+  const angle = (low + high) / 2;
+  const size = load / resultant(wall, [Math.cos(angle), Math.sin(angle)]).along;
+  const amplitude: [number, number] = [size * Math.cos(angle), size * Math.sin(angle)];
+  const { along, across } = resultant(wall, amplitude);
+  return Math.hypot(along - load, across) <= BEARING_LOAD_POLICY.forceBalanceRelativeTolerance * load ? amplitude : undefined;
 }
 
 /**

@@ -127,8 +127,8 @@ export {
 } from "./mesh";
 export type { FacetIntegration } from "./facet-integration";
 export { facetQuadrature, integrateFacet } from "./facet-integration";
-export type { BearingCylinder, BearingLoadProblem, BearingPressure } from "./bearing-load";
-export { BEARING_LOAD_POLICY } from "./bearing-load";
+export type { BearingCylinder, BearingLoadProblem, BearingPressure, BearingWallPiece } from "./bearing-load";
+export { BEARING_LOAD_POLICY, bearingAmplitude } from "./bearing-load";
 export type {
   LoadAssemblyDiagnostics,
   LoadAssemblyError,

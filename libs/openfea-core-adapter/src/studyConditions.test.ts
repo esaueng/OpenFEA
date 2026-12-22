@@ -276,7 +276,7 @@ describe("bearing loads", () => {
     if (!outcome.ok) throw new Error(outcome.reason);
     // The mesh is linear, so the sideways share is only close to 2/π = 64%.
     expect((outcome.result.summary as { reactionForce: number }).reactionForce).toBeCloseTo(1000 * Math.hypot(1, 2 / Math.PI), -1);
-    expect(outcome.result.summary.diagnostics!.map(({ message }) => message)).toEqual([expect.stringMatching(/^Load L1: its face does not surround the load evenly, so the pressure also pushes sideways with 6[34]% of the force/)]);
+    expect(outcome.result.summary.diagnostics!.map(({ message }) => message)).toEqual([expect.stringMatching(/^Load L1: the part ends at the plane through the axis and the load, so it was taken for half of a symmetric part\. The pressure also pushes sideways with 6[34]% of the force/)]);
   });
 
   test("a load towards the middle of the half ring is balanced and needs no note", () => {
@@ -289,6 +289,7 @@ describe("bearing loads", () => {
   test.each([
     ["along the hole", pin({ direction: [0, 1, 0] }), /^Load L1 must point across the axis of the hole or pin/],
     ["away from the face", pin({ direction: [0, 0, 1] }), /^Load L1 points away from the face/],
+    ["that lifts out of the face", pin({ direction: [Math.cos(0.5), 0, Math.sin(0.5)] }), /^Load L1 presses on one side of its direction only, so it would push the part sideways as well\. Select every face of the hole or pin, or turn the load towards the middle of the face\.$/],
     ["on a flat face", pin({}, "left"), /^Load L1 must act on one round hole or one round pin/]
   ])("refuses one %s by its label", (_name, entry, message) => {
     expect(() => build(ringStudy([entry]))).toThrow(message);

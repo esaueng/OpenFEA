@@ -28,15 +28,16 @@ function unevenAngles(from: number, to: number, count: number): number[] {
 /**
  * A pipe about z: one layer of cells through the wall and `layers` along it.
  * Surface sets: "bore", "rim", "end", and "boreA"/"boreB", its two halves.
+ * Columns at an angle with a `keyDepth` lie that much deeper, and the wall there is not part of the bore.
  */
-function pipe(options: { angles: number[]; order: Order; layers?: number; inner?: (z: number) => number; outer?: number; place?: (point: Point) => Point }): OpenFEAModelJson {
-  const { angles, order, layers = 2, inner = () => BORE, outer = OUTER, place = (point) => point } = options;
+function pipe(options: { angles: number[]; order: Order; layers?: number; inner?: (z: number) => number; outer?: number; keyDepth?: (angle: number) => number; place?: (point: Point) => Point }): OpenFEAModelJson {
+  const { angles, order, layers = 2, inner = () => BORE, outer = OUTER, keyDepth = () => 0, place = (point) => point } = options;
   const closed = Math.abs(angles.at(-1)! - angles[0]! - FULL) < 1e-12;
   const columns = closed ? angles.length - 1 : angles.length;
   const flat: Point[] = [];
   for (let k = 0; k <= layers; k += 1) {
     const z = (LENGTH * k) / layers;
-    for (let i = 0; i < columns; i += 1) for (const radius of [inner(z), outer]) flat.push([radius * Math.cos(angles[i]!), radius * Math.sin(angles[i]!), z]);
+    for (let i = 0; i < columns; i += 1) for (const radius of [inner(z) + keyDepth(angles[i]!), outer]) flat.push([radius * Math.cos(angles[i]!), radius * Math.sin(angles[i]!), z]);
   }
   const at = (i: number, j: number, k: number) => (k * columns + (i % columns)) * 2 + j;
   const connectivity: number[] = [];
@@ -125,6 +126,43 @@ function tilted([x, y, z]: Point): Point {
 }
 const DEGREE = Math.PI / 180;
 const inDirection = (degrees: number, force: number): Point => [force * Math.cos(degrees * DEGREE), force * Math.sin(degrees * DEGREE), 0];
+/** Half the opening of an 8 mm keyway in a 28 mm bore. */
+const KEY = 16.6 * DEGREE;
+/** A bore with a keyway at 0°, from `from` to `to`. */
+const keyed = (from: number, to: number, order: Order = "Tet10") => pipe({
+  angles: [...new Set([from, ...[-KEY, 0.01 - KEY, 0, KEY - 0.01].filter((angle) => angle > from), ...Array.from({ length: 37 }, (_, index) => KEY + (to - KEY) * index / 36)])],
+  order,
+  keyDepth: (angle) => (Math.abs(angle) < KEY - 1e-6 ? 3 : 0)
+});
+
+/**
+ * The highest value of p₀ cos(θ − m) on the arcs of a wall, with m turned until
+ * the resultant points along 0. By bisection on the closed form, not by the
+ * method that is tested.
+ */
+function balancedPeak(force: number, radius: number, length: number, arcs: ReadonlyArray<[number, number]>): number {
+  const resultantAt = (middle: number) => {
+    const integral = (angle: number) => [
+      angle * Math.cos(middle) / 2 + Math.sin(2 * angle - middle) / 4,
+      angle * Math.sin(middle) / 2 - Math.cos(2 * angle - middle) / 4
+    ];
+    const total: [number, number] = [0, 0];
+    for (const [from, to] of arcs) {
+      const [start, end] = [Math.max(from, middle - Math.PI / 2), Math.min(to, middle + Math.PI / 2)];
+      if (end > start) for (const axis of [0, 1] as const) total[axis] += integral(end)[axis]! - integral(start)[axis]!;
+    }
+    return total;
+  };
+  let [low, high] = [-Math.PI / 2, Math.PI / 2];
+  for (let step = 0; step < 60; step += 1) {
+    const middle = (low + high) / 2;
+    if (resultantAt(middle)[1] < 0) low = middle;
+    else high = middle;
+  }
+  const highest = Math.max(...arcs.map(([from, to]) => Math.cos(Math.max(0, from - low, low - to))));
+  return force * highest / (radius * length * resultantAt(low)[0]);
+}
+
 const turnedDirection = (direction: Point): Point => tilted(direction).map((value, axis) => value - tilted([0, 0, 0])[axis]!) as Point;
 
 describe("bearing load", () => {
@@ -225,6 +263,108 @@ describe("bearing load", () => {
     });
   });
 
+  test("the resultant is the load on a bore with a keyway, at any angle to it", () => {
+    for (const order of ["Tet4", "Tet10"] as const) {
+      const hub = keyed(-KEY, FULL - KEY, order);
+      for (const degrees of [0, 10, 20, 30, 45, 60, 90, 180, 315]) {
+        const force = inDirection(degrees, 1000);
+        const { errors, load, resultant, moment } = bearing(hub, force);
+
+        expect(errors).toEqual([]);
+        for (let axis = 0; axis < 3; axis += 1) expect(Math.abs(resultant[axis]! - force[axis]!), `${order} at ${degrees}°`).toBeLessThan(1e-8);
+        expect(Math.abs(moment[2])).toBeLessThan(1e-8);
+        expect(load.bearing!.sidewaysForce).toBeUndefined();
+      }
+    }
+    // The key is 45° from the load: the pressure turns away from it and rises.
+    const peak = bearing(keyed(-KEY, FULL - KEY), inDirection(45, 1000)).load.bearing!.peakPressure;
+    expect(peak / balancedPeak(1000, BORE, LENGTH, [[-Math.PI, -KEY - 45 * DEGREE], [KEY - 45 * DEGREE, Math.PI]])).toBeCloseTo(1, 2);
+    expect(peak / peakFor(1000, BORE, LENGTH)).toBeCloseTo(1.314, 2);
+  });
+
+  test("the resultant is the load on a whole hole in a plate that gets thicker to one side", () => {
+    const plate = pipe({ angles: unevenAngles(0, FULL, 24), order: "Tet10", outer: 18, place: ([x, y, z]) => [x, y, z * (1 + 0.05 * x)] });
+    for (const degrees of [0, 45, 90, 200]) {
+      const force = inDirection(degrees, 1000);
+      const { errors, load, resultant } = bearing(plate, force);
+
+      expect(errors).toEqual([]);
+      for (let axis = 0; axis < 3; axis += 1) expect(Math.abs(resultant[axis]! - force[axis]!), `${degrees}°`).toBeLessThan(1e-8);
+      expect(load.bearing!.sidewaysForce).toBeUndefined();
+    }
+  });
+
+  test("an open seat takes a load that points into it, and refuses one that lifts out of it", () => {
+    const seat = pipe({ angles: unevenAngles(-Math.PI / 2, Math.PI / 2, 40), order: "Tet10" });
+    for (const degrees of [0, 20, 25, 45, -60, 80, 88]) {
+      const force = inDirection(degrees, 1000);
+      const { errors, load, resultant } = bearing(seat, force);
+
+      expect(errors).toEqual([]);
+      for (let axis = 0; axis < 3; axis += 1) expect(Math.abs(resultant[axis]! - force[axis]!), `${degrees}°`).toBeLessThan(1e-8);
+      expect(load.bearing!.sidewaysForce).toBeUndefined();
+      const turned = Math.abs(degrees) * DEGREE;
+      expect(load.bearing!.peakPressure / balancedPeak(1000, BORE, LENGTH, [[-Math.PI / 2 - turned, Math.PI / 2 - turned]]), `${degrees}°`).toBeCloseTo(1, 2);
+    }
+    for (const degrees of [95, 120, 150, -120]) {
+      expect(bearing(seat, inDirection(degrees, 1000)).errors, `${degrees}°`).toEqual([expect.objectContaining({
+        code: "bearing-load-faces-away",
+        message: expect.stringMatching(/^Bearing load pin presses on one side of its direction only.*turn the load towards the middle of the face\.$/)
+      })]);
+    }
+  });
+
+  test("a clip that is open by less than half a turn holds a pin on both lips", () => {
+    // The wall ends at 100° to one side of the load and at 60° to the other.
+    const clip = pipe({ angles: unevenAngles(60 * DEGREE, 260 * DEGREE, 40), order: "Tet10" });
+    const { errors, load, resultant } = bearing(clip, [1000, 0, 0]);
+
+    expect(errors).toEqual([]);
+    expect(resultant[0]).toBeCloseTo(1000, 8);
+    expect(resultant[1]).toBeCloseTo(0, 8);
+    expect(load.bearing!.peakPressure / balancedPeak(1000, BORE, LENGTH, [[-Math.PI, -100 * DEGREE], [60 * DEGREE, Math.PI]])).toBeCloseTo(1, 1);
+  });
+
+  test("half of a split hole in a whole part takes no load along the split", () => {
+    const model = pipe({ angles: [...unevenAngles(0, Math.PI, 12), ...unevenAngles(Math.PI, FULL, 12).slice(1)], order: "Tet10" });
+    const facets = new Map(model.surfaceFacets!.map((facet) => [facet.id, facet]));
+    const upper = model.surfaceSets!.find(({ name }) => name === "bore")!.facets
+      .filter((id) => facets.get(id)!.nodes.slice(0, 3).reduce((total, node) => total + model.nodes.coordinates[node * 3 + 1]!, 0) > 0);
+    model.surfaceSets!.push({ name: "upper", facets: upper });
+
+    expect(bearing(model, [1000, 0, 0], "upper").errors[0]).toMatchObject({ code: "bearing-load-faces-away", message: expect.stringContaining("Select every face of the hole") });
+    for (const force of [[0, 1000, 0], [600, 800, 0]] as Point[]) {
+      const { errors, resultant } = bearing(model, force, "upper");
+      expect(errors).toEqual([]);
+      for (let axis = 0; axis < 3; axis += 1) expect(Math.abs(resultant[axis]! - force[axis]!)).toBeLessThan(1e-8);
+    }
+  });
+
+  test("a half model cut through a keyway carries what the half of the whole hub does", () => {
+    const [half, full] = [keyed(0, Math.PI), keyed(-KEY, FULL - KEY)];
+    for (const degrees of [0, 180]) {
+      const part = bearing(half, inDirection(degrees, 500));
+      const whole = bearing(full, inDirection(degrees, 1000));
+
+      expect(part.errors).toEqual([]);
+      expect(Math.abs(part.resultant[0])).toBeCloseTo(500, 8);
+      expect(part.load.bearing!.sidewaysForce![1]).toBeCloseTo(part.resultant[1], 8);
+      expect(part.load.bearing!.peakPressure / whole.load.bearing!.peakPressure).toBeCloseTo(1, 3);
+    }
+    // ∫ cosθ sinθ / ∫ cos²θ from the edge of the key to a quarter turn.
+    const sideways = Math.cos(KEY) ** 2 / (Math.PI / 2 - KEY - Math.sin(2 * KEY) / 2);
+    expect(bearing(half, [500, 0, 0]).resultant[1] / 500).toBeCloseTo(sideways, 3);
+    // Square to the cut, the half stands on its own.
+    expect(bearing(half, [0, 500, 0]).load.bearing!.sidewaysForce).toBeUndefined();
+  });
+
+  test("a half model may stop just short of its symmetry plane, as half a clamp does", () => {
+    const { errors, load } = bearing(pipe({ angles: unevenAngles(0.05, Math.PI - 0.05, 24), order: "Tet10" }), [500, 0, 0]);
+
+    expect(errors).toEqual([]);
+    expect(load.bearing!.sidewaysForce![1]).toBeGreaterThan(300);
+  });
+
   test("balances a hole with a notch in it, where part of the loaded side is missing", () => {
     const { errors, load, resultant } = bearing(pipe({ angles: unevenAngles(-1.45, 4.2, 36), order: "Tet10" }), [1000, 0, 0]);
 
@@ -272,12 +412,16 @@ describe("bearing load", () => {
     expect(bearing(strip, [100, 0, 0]).errors).toEqual([]);
   });
 
-  test("drops the axial part of a load that is square to the hole but for rounding", () => {
-    const { errors, resultant } = bearing(pipe({ angles: unevenAngles(0, FULL, 20), order: "Tet4" }), [1000, 0, 5]);
+  test("keeps the small part along the axis of a load that leans by up to a degree", () => {
+    const model = pipe({ angles: unevenAngles(0, FULL, 20), order: "Tet4" });
+    for (const force of [[1000, 0, 5], [0, -1000 * Math.cos(0.9 * DEGREE), 1000 * Math.sin(0.9 * DEGREE)]] as Point[]) {
+      const { errors, load, resultant } = bearing(model, force);
 
-    expect(errors).toEqual([]);
-    expect(resultant[0]).toBeCloseTo(1000, 8);
-    expect(resultant[2]).toBeCloseTo(0, 8);
+      expect(errors).toEqual([]);
+      for (let axis = 0; axis < 3; axis += 1) expect(Math.abs(resultant[axis]! - force[axis]!)).toBeLessThan(1e-8);
+      expect(load.forceBalanceError).toBeLessThan(1e-11);
+      expect(load.momentBalanceError).toBeLessThan(1e-11);
+    }
   });
 
   test("finds the cylinder of a very coarse hole wherever it lies", () => {

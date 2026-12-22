@@ -84,6 +84,15 @@ describe("the direction of a bearing load", () => {
     expect(bearingProblem([pin], [-1, 0, 0])).toBeNull();
     expect(bearingProblem([pin], [1, 0, 0])).toMatch(/points away from this side/);
   });
+
+  test("does not lift out of an open seat, which could only push sideways", () => {
+    const towards = (degrees: number): LoadDirection => [Math.cos(degrees * Math.PI / 180), Math.sin(degrees * Math.PI / 180), 0];
+    for (const degrees of [0, 45, 80, -60]) expect(bearingProblem([right], towards(degrees)), `${degrees}°`).toBeNull();
+    for (const degrees of [95, 120, 150, -120]) expect(bearingProblem([right], towards(degrees)), `${degrees}°`).toMatch(/presses on one side of its direction only.*turn the load towards the middle of the face/);
+    // At a right angle it may be half of a symmetric part, which only the mesh shows.
+    expect(bearingProblem([right], towards(90))).toBeNull();
+    expect(bearingProblem([right, left], towards(120))).toBeNull();
+  });
 });
 
 describe("the highest pressure", () => {
@@ -96,7 +105,8 @@ describe("the highest pressure", () => {
   });
 
   test("agrees with Core on a part of a hole", () => {
-    for (const [middle, half] of [[0, 90], [0, 50], [30, 60], [150, 100]] as const) {
+    // Among them half a hole along its cut, a seat at 45° and 60° to the load, and a bore with a keyway at 10°, 45° and 90° to it.
+    for (const [middle, half] of [[0, 90], [0, 50], [30, 60], [150, 100], [90, 90], [45, 90], [-60, 90], [190, 163.4], [225, 163.4], [270, 163.4]] as const) {
       const peak = bearingPeakPressureMpa([arc("part", middle, half)], [1, 0, 0], FORCE)!;
       const core = corePeakPressure(middle, half);
       expect(Math.abs(peak / core - 1), `${middle}° ± ${half}°`).toBeLessThan(0.02);
