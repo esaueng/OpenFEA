@@ -68,7 +68,8 @@ describe("the faces of a bearing load", () => {
   test("do not lead to another hole on the same axis", () => {
     const along = (id: string, middle: number, half: number, z: number) => arc(id, middle, half, { center: [0, 0, z] });
     // The seats of two bearings, or the ears of a clevis: a face that goes all the way round lacks nothing.
-    expect(otherFacesOfCylinder([bore], [bore, along("seat", 0, 180, 12), along("next to it", 0, 180, 1)])).toEqual([]);
+    // A slanted mouth moves the centre of a bore, so that the next one may seem to reach into it.
+    expect(otherFacesOfCylinder([bore], [bore, along("seat", 0, 180, 12), along("beyond a slot", 0, 180, 0.9)])).toEqual([]);
     const seat = [along("seat right", 0, 90, 12), along("seat left", 180, 90, 12)];
     expect(otherFacesOfCylinder([right], [right, left, ...seat])).toEqual([left]);
     expect(otherFacesOfCylinder([right, seat[0]!], [right, left, ...seat])).toEqual([left, seat[1]]);
