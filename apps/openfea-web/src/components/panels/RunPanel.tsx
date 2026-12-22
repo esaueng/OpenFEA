@@ -5,9 +5,10 @@ import { createPortal } from "react-dom";
 
 import { AlertTriangle, Check, Play, X } from "lucide-react";
 
-import type { DisplayModel, DynamicSolverSettings, Study } from "@openfea/schema";
+import { STUDY_ANALYSIS_TYPES, type DisplayModel, type DynamicSolverSettings, type Study } from "@openfea/schema";
+import { STUDY_TYPES } from "@openfea/study-core";
 
-import { STUDY_TYPE_LABELS, studyTypeSwitchConsequence } from "../../studyTypeSwitch";
+import { studyTypeSwitchConsequence } from "../../studyTypeSwitch";
 
 import { type SettingHelpId } from "../../settingHelp";
 import { readinessItemStep, readinessItemText } from "../../runReadiness";
@@ -122,7 +123,7 @@ export function RunPanel({ study, displayModel, runProgress, runError, runTiming
       <div className="field">
         <span>Analysis type</span>
         <div className="segmented analysis-type run-analysis-type" role="group" aria-label="Analysis type" ref={analysisTypeGroupRef}>
-          {(["static_stress", "dynamic_structural", "modal_analysis", "steady_state_thermal"] as const).map((type) => {
+          {STUDY_ANALYSIS_TYPES.map((type) => {
             const consequence = studyTypeSwitchConsequence(study, type);
             return (
               <button
@@ -134,13 +135,13 @@ export function RunPanel({ study, displayModel, runProgress, runError, runTiming
                 disabled={isRunning}
                 title={consequence ? `${consequence.message} You will be asked to confirm.` : undefined}
                 onClick={() => requestStudyType(type)}
-              >{STUDY_TYPE_LABELS[type]}</button>
+              >{STUDY_TYPES[type].label}</button>
             );
           })}
         </div>
         {pendingStudyType && pendingConsequence && typeof document !== "undefined" && createPortal(
           <StudyTypeSwitchDialog
-            targetLabel={STUDY_TYPE_LABELS[pendingStudyType]}
+            targetLabel={STUDY_TYPES[pendingStudyType].label}
             message={pendingConsequence.message}
             onConfirm={confirmStudyType}
             onCancel={() => setPendingStudyType(null)}

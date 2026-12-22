@@ -5,6 +5,7 @@ import { describe, expect, test, vi } from "vitest";
 import { bracketDisplayModel } from "@openfea/samples";
 import type { DisplayModel, Project, ResultField, ResultSummary, Study } from "@openfea/schema";
 import { dynamicSettingConstraintMessage, editableNumberCommitValue, playbackPeakMarkerPercent, resultModeExplanation, RightPanel, rangeProgressPercent } from "./RightPanel";
+import { SupportEditForm } from "./panels/SupportsLoadsPanels";
 import { StudyTypeSwitchDialog, confirmUnlessRepeatClick } from "./panels/RunPanel";
 import type { StepId } from "./StepNav";
 import { exportMenuFocusIndex, resultExportMenuItems } from "./panels/ResultsPanels";
@@ -152,7 +153,7 @@ test.each(["static_stress", "dynamic_structural", "steady_state_thermal"] as con
 
   expect(loadTypeField).toBeDefined();
   expect(loadTypeField).toContain("<select");
-  expect(loadTypeField).toContain(type === "steady_state_thermal" ? "Surface heat flux" : "Face force (total)");
+  expect(loadTypeField).toContain(type === "steady_state_thermal" ? ">Heat flux<" : ">Force<");
 });
 
 test("explains the solver peak separately from the plotted stress range without changing either", () => {
@@ -290,7 +291,7 @@ describe("RightPanel advanced loads", () => {
     expect(html).toContain("Remote point coordinates");
     expect(html).toContain("not a rigid MPC coupling");
     expect(html).toContain("Surface traction");
-    expect(html).toContain("Volume force");
+    expect(html).toContain("Body force");
   });
 
   test("shows the opposing-face selector and bonded-linear warning for preload", () => {
@@ -423,14 +424,30 @@ describe("RightPanel payload mass controls", () => {
     expect(out).toMatch(/role="radio" aria-checked="true" tabindex="0" class="active" title="Pulls away from the selected face[^"]*">Out of face</);
   });
 
-  test("folds load type, its explanation and extra faces into More options", () => {
+  test("leads the add form with the load type and one sentence on what it does", () => {
     const html = renderPanel("loads");
-    const more = html.match(/<details class="collapsible-section"[^>]*>[\s\S]*?More options[\s\S]*?<\/details>/)?.[0] ?? "";
-    expect(more).toContain("Load type");
-    expect(more).toContain("Face force is a total force");
-    // Closed for the default face force; opens itself for any other type.
-    expect(more).not.toMatch(/^<details class="collapsible-section" open/);
-    expect(renderPanel("loads", { draftLoadType: "pressure" })).toMatch(/<details class="collapsible-section" open="">[\s\S]*?More options/);
+    expect(html).not.toContain("More options");
+    expect(html.indexOf("Load type")).toBeLessThan(html.indexOf("Load placement help"));
+    expect(html.indexOf("Load type")).toBeLessThan(html.indexOf('aria-label="Direction"'));
+    expect(html).toContain("A total force spread over the face by area.");
+    expect(renderPanel("loads", { draftLoadType: "pressure" })).toContain("Force per area on the face");
+    const supports = renderPanel("supports");
+    expect(supports.indexOf("Support type")).toBeLessThan(supports.indexOf("Support placement help"));
+    expect(supports).toContain("Holds the face still in the chosen directions");
+  });
+
+  test("lists what is already there before the add form", () => {
+    const populated: Study = {
+      ...study,
+      constraints: [{ id: "fs-1", type: "fixed", selectionRef: "selection-top", parameters: {}, status: "complete" }],
+      loads: [{ id: "load-1", type: "force", selectionRef: "selection-top", parameters: { value: 500, units: "N", direction: [0, 0, -1] }, status: "complete" }]
+    };
+    const supports = renderPanel("supports", { study: populated });
+    expect(supports.indexOf("<h3>1 support</h3>")).toBeGreaterThan(-1);
+    expect(supports.indexOf("<h3>1 support</h3>")).toBeLessThan(supports.indexOf("Support type"));
+    const loads = renderPanel("loads", { study: populated });
+    expect(loads.indexOf("<h3>1 load</h3>")).toBeGreaterThan(-1);
+    expect(loads.indexOf("<h3>1 load</h3>")).toBeLessThan(loads.indexOf("Load type"));
   });
 
   test("maps range slider values to a full visual fill at the maximum", () => {
@@ -826,31 +843,32 @@ describe("RightPanel payload mass controls", () => {
 
     expect(renderPanel("mesh", { study: modalStudy })).toContain(">Step 4 of 6 · Mesh<");
     expect(renderPanel("run", { study: modalStudy })).toContain(">Step 5 of 6 · Run<");
-    expect(renderPanel("supports", { study: modalStudy })).toContain(">Step 3 of 6 · Supports<");
+    expect(renderPanel("supports", { study: modalStudy })).toContain(">Step 3 of 6</div><h2>Supports</h2>");
     // Everything that keeps its loads step still counts to seven.
     expect(renderPanel("mesh")).toContain(">Step 5 of 7 · Mesh<");
   });
 
-  test("leads every setup step with the question it answers (plan 035)", () => {
-    const steps: Array<{ id: StepId; title: string; question: string; step: number }> = [
+  test("heads the material, supports and loads steps with their standard names, and the others with a question", () => {
+    const steps: Array<{ id: StepId; title: string; question?: string; step: number }> = [
       { id: "model", title: "Model", question: "Is this the right part?", step: 1 },
-      { id: "material", title: "Material", question: "What is it made of?", step: 2 },
-      { id: "supports", title: "Supports", question: "Where is it held still?", step: 3 },
-      { id: "loads", title: "Loads", question: "Where does the force push?", step: 4 },
+      { id: "material", title: "Material", step: 2 },
+      { id: "supports", title: "Supports", step: 3 },
+      { id: "loads", title: "Loads", step: 4 },
       { id: "mesh", title: "Mesh", question: "How finely should it be divided?", step: 5 },
-      { id: "run", title: "Run", question: "Ready to solve?", step: 6 }
+      { id: "run", title: "Run", question: "Ready to solve?", step: 6 },
+      { id: "results", title: "Results", step: 7 }
     ];
 
     for (const item of steps) {
       const html = renderPanel(item.id);
-      expect(html).toContain(`<div class="panel-header"><div class="panel-eyebrow">Step ${item.step} of 7 · ${item.title}</div><h2 class="panel-question">${item.question}</h2>`);
+      expect(html).toContain(item.question
+        ? `<div class="panel-header"><div class="panel-eyebrow">Step ${item.step} of 7 · ${item.title}</div><h2 class="panel-question">${item.question}</h2>`
+        : `<div class="panel-header"><div class="panel-eyebrow">Step ${item.step} of 7</div><h2>${item.title}</h2>`);
     }
-    // Results has no question: its verdict is the answer, so the title stays the heading.
-    expect(renderPanel("results")).toContain('<div class="panel-header"><div class="panel-eyebrow">Step 7 of 7</div><h2>Results</h2>');
-    // Thermal studies ask about heat, not force.
+    // Thermal studies talk about temperature and heat, not supports and force.
     const thermalStudy: Study = { ...study, name: "Steady Thermal", type: "steady_state_thermal" };
-    expect(renderPanel("supports", { study: thermalStudy })).toContain(">Where is the temperature fixed?</h2>");
-    expect(renderPanel("loads", { study: thermalStudy })).toContain(">Where does heat go in or out?</h2>");
+    expect(renderPanel("supports", { study: thermalStudy })).toContain("<h2>Temperatures</h2>");
+    expect(renderPanel("loads", { study: thermalStudy })).toContain("<h2>Heat loads</h2>");
   });
 
   test("does not expose report generation from the results panel", () => {
@@ -1681,7 +1699,7 @@ describe("RightPanel payload mass controls", () => {
     expect(html).toContain("Effective modulus");
     expect(html).toContain("Effective density");
     expect(html).toContain("Effective yield");
-    expect(html).toContain("Poisson ratio");
+    expect(html).toContain("Poisson&#x27;s ratio");
     // The selection matches the stored assignment, so there is nothing to apply;
     // the card says so instead of offering a no-op action.
     expect(html).toContain("Assigned to");
@@ -1850,7 +1868,7 @@ describe("RightPanel payload mass controls", () => {
     // wrapping the native Remove button nests interactive content in a control.
     expect(html).toContain('<button class="editable-summary-trigger" type="button" aria-label="Edit L1 force load"');
     expect(html).not.toContain('role="button" tabindex="0" aria-label="Edit L1 force load"');
-    expect(html).toContain('</button><button class="remove-glyph" type="button" aria-label="Remove Face force (total) load"');
+    expect(html).toContain('</button><button class="remove-glyph" type="button" aria-label="Remove L1 force load"');
   });
 
   test("shows the selected payload material in applied payload mass loads", () => {
@@ -2428,7 +2446,7 @@ describe("2026-09 interaction review stage 0 guards", () => {
   test("refuses an identical load on the same face instead of stacking it (D2)", () => {
     const html = renderPanel("loads", { study: loadedStudy, selectedFace: displayModel.faces[0]! });
 
-    expect(html).toContain("A face force (total) of 500 N is already applied to Top face. Edit it to change the magnitude.");
+    expect(html).toContain("A force of 500 N is already applied to Top face. Edit it to change the magnitude.");
     expect(html).toMatch(/<button class="outline-action wide" disabled=""[^>]*>[^<]*<svg[\s\S]*?Add load<\/button>/);
     // A different magnitude on the same face is a legitimate second load.
     expect(renderPanel("loads", { study: loadedStudy, selectedFace: displayModel.faces[0]!, draftLoadValue: 600 })).not.toContain("is already applied to");
@@ -2438,15 +2456,16 @@ describe("2026-09 interaction review stage 0 guards", () => {
     const supported: Study = { ...study, constraints: [{ id: "fs-1", type: "fixed", selectionRef: "selection-top", parameters: {}, status: "complete" }] };
     const html = renderPanel("supports", { study: supported, selectedFace: displayModel.faces[0]! });
 
-    expect(html).toContain("A support already exists on Top face. Edit or remove it below.");
+    expect(html).toContain("A support already exists on Top face. Edit or remove it above.");
     expect(renderPanel("supports", { study, selectedFace: displayModel.faces[0]! })).not.toContain("already exists on");
   });
 
   test("offers prescribed displacement with value and component fields (Decision 1)", () => {
-    expect(rightPanelSource).toContain('<option value="prescribed_displacement">Prescribed displacement</option>');
-    expect(rightPanelSource).not.toContain("Prescribed displacement (not supported yet)");
-    expect(rightPanelSource).toContain("Displacement");
-    expect(rightPanelSource).toContain("Component");
+    const displaced: Study = { ...study, constraints: [{ id: "pd-1", type: "prescribed_displacement", selectionRef: "selection-top", parameters: { value: 2, component: "y", units: "mm" }, status: "complete" }] };
+    expect(renderPanel("supports", { study: displaced })).toContain('<option value="prescribed_displacement">Displacement</option>');
+    const form = renderToStaticMarkup(<SupportEditForm support={displaced.constraints[0]!} study={displaced} displayModel={displayModel} unitSystem="SI" onSave={vi.fn()} onCancel={vi.fn()} />);
+    expect(form).toMatch(/>Displacement<span class="input-with-unit"><input type="number" value="2"/);
+    expect(form).toContain('<option value="y" selected="">Y</option>');
   });
 
   test("announces preview-only STL/OBJ geometry on the Mesh step and disables meshing (D6)", () => {
@@ -2485,7 +2504,7 @@ describe("2026-09 interaction review stage 0 guards", () => {
     });
     const html = renderPanel("loads", { study: thermal });
 
-    expect(html).toContain("Surface heat flux");
+    expect(html).toContain("L1 · Heat flux · 10,000 W/m²");
     expect(html).not.toContain("direction");
   });
 });

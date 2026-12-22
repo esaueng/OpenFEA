@@ -9,6 +9,7 @@ import type { ModelBody } from "../../modelBodies";
 import type { RunReadinessItem } from "../../runReadiness";
 
 import type { StepId } from "../StepNav";
+import type { SupportOptions } from "../../supportEntries";
 import { type LoadApplicationPoint, type LoadDirectionLabel, type LoadType, type PayloadLoadMetadata } from "../../loadPreview";
 import { type PayloadObjectSelection, type ResultMode, type SectionPlaneState, type StressComponent, type ViewMode } from "../../workspaceViewTypes";
 import { type ResolvedResultProbe } from "../../resultSelection";
@@ -138,7 +139,7 @@ export interface RightPanelProps {
   onDeleteCustomMaterial?: (materialId: string) => void;
   /** null suppresses the preview while editing; undefined clears the preview so the assigned orientation shows again. */
   onPreviewPrintLayerOrientation?: (orientation: "x" | "y" | "z" | null | undefined) => void;
-  onAddSupport: (selectionRef?: string, options?: { type: "fixed" | "symmetry" | "elastic_support" | "prescribed_temperature" | "prescribed_displacement"; value?: number; component?: "x" | "y" | "z"; components?: Array<"x" | "y" | "z">; normalStiffness?: number; tangentialStiffness?: number }, extras?: { selectionRefs?: string[] }) => void;
+  onAddSupport: (selectionRef?: string, options?: SupportOptions, extras?: { selectionRefs?: string[] }) => void;
   /** `targetFace` moves the support to a newly picked face (2026-09 review D3). */
   onUpdateSupport: (support: Constraint, targetFace?: DisplayFace) => void;
   onRemoveSupport: (supportId: string) => void;
