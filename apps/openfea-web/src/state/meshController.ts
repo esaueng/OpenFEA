@@ -23,7 +23,8 @@ export function createMeshController(runtime: WorkspaceRuntime, services: MeshSe
   }
 
   return {
-    async generate(preset: MeshQuality): Promise<void> {
+    /** Meshes the open study at its stored size; `preset` replaces the stored preset. */
+    async generate(preset?: MeshQuality): Promise<void> {
       const state = store.getState();
       const { project, displayModel } = state.document;
       const study = studyOf(state);
@@ -43,7 +44,7 @@ export function createMeshController(runtime: WorkspaceRuntime, services: MeshSe
       try {
         const meshed = await services.generateMesh(
           study.id,
-          preset,
+          preset ?? study.meshSettings.preset,
           study,
           displayModel ?? undefined,
           (message) => say(runtime, message),
@@ -58,6 +59,8 @@ export function createMeshController(runtime: WorkspaceRuntime, services: MeshSe
           // meanwhile does not make the mesh wrong.
           const inputsChanged = latest.contacts !== study.contacts
             || latest.meshSettings.localSizing !== study.meshSettings.localSizing
+            || latest.meshSettings.preset !== study.meshSettings.preset
+            || latest.meshSettings.targetSizeMm !== study.meshSettings.targetSizeMm
             || current.document.project.geometryFiles !== project.geometryFiles;
           if (inputsChanged) return withMessage(patchSlice(idle, "mesh", { failure: { studyId: study.id, message: MESH_INPUTS_CHANGED_MESSAGE } }), MESH_INPUTS_CHANGED_MESSAGE);
           used = true;

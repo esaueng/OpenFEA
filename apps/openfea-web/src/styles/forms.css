@@ -18,8 +18,18 @@
 }
 
 /* The longer pressure label needs more than half of the row. */
-.segmented.pressure-direction {
-  grid-template-columns: 2fr 3fr;
+.field > .segmented.direction-choice.pressure-direction {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.segmented.pressure-direction button {
+  padding-inline: var(--sp-2);
+}
+
+/* The note after an Add button. */
+.wide + .field-note,
+.new-support-note {
+  margin-top: var(--sp-2);
 }
 
 /* Two lines are kept free, so the form below stays where it is when a face is picked. */
@@ -29,6 +39,7 @@
   color: var(--color-text);
   font-size: var(--fs-xs);
   line-height: var(--lh-loose);
+  text-wrap: pretty;
 }
 
 .edit-form .boundary-effect {
@@ -39,7 +50,8 @@
 .entry-warning {
   display: block;
   margin: 0;
-  padding: 0 var(--sp-3) var(--sp-2);
+  /* Under the title, past the icon column. */
+  padding-left: calc(20px + var(--sp-2));
   font-size: var(--fs-xs);
   line-height: var(--lh-loose);
 }
@@ -57,4 +69,49 @@
   align-items: center;
   min-height: var(--control-h-lg);
   margin: 0;
+}
+
+/* Three lines, kept while an error replaces them. */
+.mesh-size-effect {
+  min-height: calc(3 * var(--lh-loose) * var(--fs-xs));
+  margin: 0 0 14px;
+}
+
+.mesh-size-effect .boundary-effect {
+  min-height: 0;
+  margin: 0;
+}
+
+.mesh-view-toggle,
+.mesh-not-made {
+  margin-top: var(--sp-2);
+}
+
+.collapsible-section:has(> .collapsible-body > .local-sizing-card) {
+  margin-bottom: 14px;
+}
+
+.local-sizing-row {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.local-sizing-value {
+  grid-column: 1 / -1;
+}
+
+.local-sizing-value .field,
+.local-sizing-value .field-error,
+.probe-fields .field,
+.probe-fields .field-error {
+  margin: 0;
+}
+
+.probe-fields {
+  display: grid;
+  gap: var(--sp-2);
+}
+
+.probe-fields .field {
+  grid-template-columns: 1.2em minmax(0, 1fr);
+  align-items: center;
 }

@@ -5,6 +5,7 @@ import { isStructuralResultSummary } from "@openfea/schema";
 import type { DisplayModel, Project, RunEvent, Study } from "@openfea/schema";
 import { readStepFileForDisplay } from "../stepDisplayTessellation";
 import { coreMeshStatisticsForStudy } from "@openfea/core-adapter";
+import { MAX_MESH_NODES } from "@openfea/mesh-intake/meshSizing";
 import { cancelRun, createProject, dynamicOutputFrameEstimate, generateMesh, geometryWithMeshPreset, getResults, importLocalProject, loadSampleProject, runSimulation, subscribeToRun, uploadModel, withDerivedSafetyFactorSurfaceField, withFieldRunIds } from "./api";
 
 const TestFile = globalThis.File ?? class extends Blob {
@@ -394,6 +395,20 @@ describe("api", () => {
     expect(response.message).toContain("Tet10");
     expect(sample.project.studies[0]).toEqual(original);
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  test("meshes a block at the typed element size and says when it had to be coarser", async () => {
+    const sample = await loadSampleProject("cantilever");
+    const study = sample.project.studies[0]!;
+    const at = async (targetSizeMm: number) => (await generateMesh(study.id, "medium", { ...study, meshSettings: { ...study.meshSettings, targetSizeMm } }, sample.displayModel)).study;
+    const typed = await at(4);
+    expect(typed.meshSettings).toMatchObject({ targetSizeMm: 4, summary: { nodes: 91 * 13 * 13, elements: 6 * 45 * 6 * 6, warnings: [], density: { requestedMeshSizeMm: 4, actualMeshSizeMm: 4 } } });
+    const solved = coreMeshStatisticsForStudy(typed, sample.displayModel);
+    expect([solved.nodes, solved.elements]).toEqual([typed.meshSettings.summary!.nodes, typed.meshSettings.summary!.elements]);
+    const tooFine = (await at(1)).meshSettings.summary!;
+    expect(tooFine.nodes).toBeLessThanOrEqual(MAX_MESH_NODES);
+    expect(tooFine.nodes).toBeGreaterThan(0.8 * MAX_MESH_NODES);
+    expect(tooFine.warnings).toEqual([expect.stringMatching(/^A mesh at 1 mm would need about 2,600,283 DOF, above the [\d,]+ DOF limit, so the element size was increased to [\d.]+ mm\./)]);
   });
 
   test("regenerates structured counts when the mesh preset changes", async () => {

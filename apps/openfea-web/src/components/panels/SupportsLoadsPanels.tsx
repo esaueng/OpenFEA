@@ -17,7 +17,7 @@ import { supportBlocking } from "../../supportEntries";
 import { nextSupportLabel, storedEntryLabel, supportDisplayLabels } from "../../supportLabels";
 import { displayFacesForEntry, displayFacesWithFirst, facesInGlobalAxes, ELASTIC_SUPPORT_DEVELOPMENT_NOTE, fixedSupportParameters, isPartialFixedSupport, SUPPORT_COMPONENT_DEVELOPMENT_NOTE, supportDescriptionInGlobalAxes, swapComponentFrame, symmetryCheckForFaces, SYMMETRY_MODAL_NOTE, SYMMETRY_SUPPORT_TOLERANCE_NOTE, type SymmetryFaceCheck } from "../../supportDescriptions";
 
-import { formatDensity, formatDisplayNumber, formatMass, formatVolume, lengthForUnits, loadValueForUnits, storedLoadValue, type UnitSystem } from "../../unitDisplay";
+import { formatDensity, formatDisplayNumber, formatMass, formatVolume, loadValueForUnits, storedLoadValue, type UnitSystem } from "../../unitDisplay";
 import { stepFaceLabelForUnits } from "../../stepFaceLabels";
 import { facesAreaMm2, fixedDirectionText, loadEffect, pressureActionOnFaces, pressureDirectionText, supportEffect } from "../../boundaryEffects";
 import { sampleSolidVolumeMm3 } from "../../modelPanelState";
@@ -27,12 +27,15 @@ import type { RightPanelProps } from "./RightPanelProps";
 import { WorkingSelectionBar } from "./NamedSelectionsDialog";
 import { isManagedNamedSelection, selectionFaceIds } from "../../namedSelections";
 import { QuantityField } from "./QuantityField";
+import { RemotePointField, remotePointProblem } from "./RemotePointField";
 import { DirectionField, EffectLine, MoveToPickedFace, useOpenEntry } from "./BoundaryFields";
 import { noopDraftPayloadPreviewChange } from "./RightPanelProps";
 import { Panel, sameLoadDirection, structuralLoadCasesForPanel } from "./PanelChrome";
 import { Callout, Collapsible, HelpLabel, Info, PlacementReadout, SectionTitle, SupportIcon, defaultValueForLoadType, directionPhrase, formatEquivalentForce, loadTypeLabel, selectionForFace } from "./PanelChrome";
 
 type EntryParameters = Record<string, unknown>;
+
+const ORIGIN: LoadApplicationPoint = [0, 0, 0];
 
 export function SupportsPanel({ project, displayModel, selectedFace, study, draftSupportTemperature, onDraftSupportTemperatureChange, onAddSupport, onUpdateSupport, onRemoveSupport, additionalSelectionRefs, onToggleAdditionalSelectionRef, namedSelectionManager, openEntryId, onEntryClosed }: RightPanelProps) {
   const unitSystem = project.unitSystem;
@@ -120,10 +123,10 @@ export function SupportsPanel({ project, displayModel, selectedFace, study, draf
         ><Plus size={18} />Add {definition.noun}{faceCount > 1 ? ` (${faceCount} faces)` : ""}</button>
       </div>
       {(type === "symmetry" || isPartialFixedSupport({ type, parameters }) || study.constraints.some((support) => support.type === "symmetry" || isPartialFixedSupport(support))) && (
-        <p className="field-note">{SUPPORT_COMPONENT_DEVELOPMENT_NOTE}</p>
+        <p className="field-note new-support-note">{SUPPORT_COMPONENT_DEVELOPMENT_NOTE}</p>
       )}
       {(type === "elastic_support" || study.constraints.some((support) => support.type === "elastic_support")) && (
-        <p className="field-note">{ELASTIC_SUPPORT_DEVELOPMENT_NOTE}</p>
+        <p className="field-note new-support-note">{ELASTIC_SUPPORT_DEVELOPMENT_NOTE}</p>
       )}
     </Panel>
   );
@@ -611,7 +614,9 @@ export function LoadsPanel({
   const units = unitsForLoadType(loadType ?? "unsupported");
   const [payloadMaterialId, setPayloadMaterialId] = useState("payload-steel");
   const [payloadMassMode, setPayloadMassMode] = useState<PayloadMassMode>("material");
-  const [remotePoint, setRemotePoint] = useState<LoadApplicationPoint>(() => selectedLoadPoint ?? selectedFace?.center ?? [0, 0, 0]);
+  // A typed point stays until another one is picked in the viewer.
+  const [typedRemotePoint, setTypedRemotePoint] = useState<{ point: LoadApplicationPoint; pick: LoadApplicationPoint | null } | null>(null);
+  const remotePoint = typedRemotePoint && typedRemotePoint.pick === selectedLoadPoint ? typedRemotePoint.point : selectedLoadPoint ?? selectedFace?.center ?? ORIGIN;
   const secondaryFaceOptions = useMemo(
     () => study.namedSelections.filter((selection) => selection.entityType === "face" && selection.id !== selectedFromViewport?.id),
     [selectedFromViewport?.id, study.namedSelections]
@@ -671,7 +676,7 @@ export function LoadsPanel({
   const justAddedNotice = duplicateFeedback === "just_added"
     ? `Added to ${placementSelection ? selectionDisplayName(study, displayModel, placementSelection.id, unitSystem) : "this face"}. Pick another face, or change the magnitude${directed ? " or direction" : ""}, to add another load.`
     : null;
-  const formError = directionError ?? duplicateLoadError;
+  const formError = (needsRemotePoint ? remotePointProblem(remotePoint) : null) ?? directionError ?? duplicateLoadError;
   const draftAddError = magnitudeError ?? Object.values(extrasErrors)[0] ?? formError;
   const canAddDraftLoad = hasDraftPlacement && !draftAddError && !justAddedNotice;
   const payloadMetadata: PayloadLoadMetadata = carriesPayload
@@ -694,9 +699,6 @@ export function LoadsPanel({
         : null
     );
   }, [carriesPayload, effectiveDraftValue, onDraftPayloadPreviewChange, payloadMassMode, payloadMaterialId, payloadVolumeM3]);
-  useEffect(() => {
-    if (needsRemotePoint && selectedLoadPoint) setRemotePoint(selectedLoadPoint);
-  }, [needsRemotePoint, selectedLoadPoint]);
   useEffect(() => {
     if (!secondaryFaceOptions.some((selection) => selection.id === secondarySelectionRef)) {
       setSecondarySelectionRef(secondaryFaceOptions[0]?.id ?? "");
@@ -763,7 +765,7 @@ export function LoadsPanel({
       ) : null}
       {directed && <DirectionField alongFaceNormal={alongFaceNormal} value={direction} onChange={onDraftLoadDirectionChange} />}
       <EffectLine text={draftEffect} />
-      {needsRemotePoint && <RemotePointField point={remotePoint} unitSystem={unitSystem} onChange={setRemotePoint} />}
+      {needsRemotePoint && <RemotePointField point={remotePoint} displayModel={displayModel} unitSystem={unitSystem} onChange={(point) => setTypedRemotePoint({ point, pick: selectedLoadPoint })} />}
       {needsOpposingFace && <OpposingFaceField value={secondarySelectionRef} options={secondaryFaceOptions} onChange={setSecondarySelectionRef} />}
       {definition.caution && <Callout>{definition.caution}</Callout>}
       {faceOptions.length > 0 && (
@@ -775,7 +777,6 @@ export function LoadsPanel({
         />
       )}
       {hasDraftPlacement && formError && <p className="field-error" role="alert">{formError}</p>}
-      {hasDraftPlacement && !draftAddError && justAddedNotice && <p className="panel-copy" role="status">{justAddedNotice}</p>}
       <button className="outline-action wide" disabled={!canAddDraftLoad} title={draftAddError ?? justAddedNotice ?? undefined} onClick={() => canAddDraftLoad && onAddLoad(
         loadType,
         effectiveDraftValue,
@@ -789,6 +790,7 @@ export function LoadsPanel({
           ...(extraLoadRefsForAdd.length ? { selectionRefs: extraLoadRefsForAdd } : {})
         }
       )}>{/* selectionRefs travel in payloadMetadata and are split out by the workspace handler. */}<Plus size={18} />Add {carriesPayload ? definition.noun : terms.load}{extraLoadRefsForAdd.length ? ` (${extraLoadRefsForAdd.length + 1} faces)` : ""}</button>
+      {hasDraftPlacement && !draftAddError && justAddedNotice && <p className="field-note" role="status">{justAddedNotice}</p>}
       </div>
       {structuralStudy && (
         <Collapsible
@@ -806,35 +808,6 @@ export function LoadsPanel({
         </Collapsible>
       )}
     </Panel>
-  );
-}
-
-/**
- * The remote point lives in the viewer's display frame (a viewport pick or a
- * face centre). The adapter maps it onto the solver mesh by the part's extents,
- * so it is not a physical length and is labelled by frame rather than mm/in.
- */
-const REMOTE_POINT_UNIT_LABEL = "viewer frame";
-
-function remotePointFrameNote(unitSystem: UnitSystem): string {
-  return `Viewer-frame coordinates, as picked on the model; they are mapped onto the part for the solve and are not ${lengthForUnits(1, "mm", unitSystem).units} values.`;
-}
-
-function RemotePointField({ point, unitSystem, onChange }: { point: LoadApplicationPoint; unitSystem: UnitSystem; onChange: (point: LoadApplicationPoint) => void }) {
-  return (
-    <fieldset className="field">
-      <legend>Remote point coordinates ({REMOTE_POINT_UNIT_LABEL})</legend>
-      <div className="vector-inputs">
-        {(["X", "Y", "Z"] as const).map((axis, index) => (
-          <label key={axis}>{axis}<input type="number" aria-label={`Remote point ${axis} (${REMOTE_POINT_UNIT_LABEL})`} value={point[index]} onChange={(event) => {
-            const next = [...point] as LoadApplicationPoint;
-            next[index] = Number(event.currentTarget.value);
-            onChange(next);
-          }} /></label>
-        ))}
-      </div>
-      <small>{remotePointFrameNote(unitSystem)}</small>
-    </fieldset>
   );
 }
 
@@ -1136,7 +1109,7 @@ export function LoadEditForm({ load, study, thermalStudies = [], displayModel, u
   const [chosenDirection, setChosenDirection] = useState<LoadDirectionLabel | null>(null);
   const [payloadMaterialId, setPayloadMaterialId] = useState(String(load.parameters.payloadMaterialId ?? "payload-steel"));
   const [payloadMassMode, setPayloadMassMode] = useState<PayloadMassMode>(load.parameters.payloadMassMode === "manual" ? "manual" : "material");
-  const [remotePoint, setRemotePoint] = useState<LoadApplicationPoint>(() => finiteVector3(load.parameters.remotePoint) ?? selectedDisplayFace?.center ?? [0, 0, 0]);
+  const [remotePoint, setRemotePoint] = useState<LoadApplicationPoint>(() => finiteVector3(load.parameters.remotePoint) ?? selectedDisplayFace?.center ?? ORIGIN);
   const secondaryFaceOptions = useMemo(
     () => study.namedSelections.filter((selection) => selection.entityType === "face" && selection.id !== load.selectionRef),
     [load.selectionRef, study.namedSelections]
@@ -1196,9 +1169,7 @@ export function LoadEditForm({ load, study, thermalStudies = [], displayModel, u
   const opposingFaceError = needsOpposingFace && (!secondarySelectionRef || secondarySelectionRef === load.selectionRef)
     ? "Choose a different opposing face."
     : null;
-  const remotePointError = needsRemotePoint && !remotePoint.every((component) => Number.isFinite(component))
-    ? "Remote point coordinates must be numbers."
-    : null;
+  const remotePointError = needsRemotePoint ? remotePointProblem(remotePoint) : null;
   const formError = opposingFaceError ?? remotePointError ?? directionError;
   const saveBlockedBy = magnitudeError ?? Object.values(extrasErrors)[0] ?? formError;
 
@@ -1245,7 +1216,7 @@ export function LoadEditForm({ load, study, thermalStudies = [], displayModel, u
         <Callout>This pressure keeps the fixed direction {fixedDirectionText(pressureAction.direction, displayModel)}, which is not square to its face. The solver applies it as a traction in that direction. Choose a side above to make it act square to the face.</Callout>
       )}
       <EffectLine text={loadEffect(previewLoad, faces, unitSystem, sampleSolidVolumeMm3(displayModel.coreCloudGeometry)) ?? pendingLoadEffect(type, faces)} />
-      {needsRemotePoint && <RemotePointField point={remotePoint} unitSystem={unitSystem} onChange={setRemotePoint} />}
+      {needsRemotePoint && <RemotePointField point={remotePoint} displayModel={displayModel} unitSystem={unitSystem} onChange={setRemotePoint} />}
       {needsOpposingFace && <OpposingFaceField value={secondarySelectionRef} options={secondaryFaceOptions} onChange={setSecondarySelectionRef} />}
       {definition.caution && <Callout>{definition.caution}</Callout>}
       <PlacementReadout selectedRef={selectedRef} label={selectedRef ? selectionDisplayName(study, displayModel, selectedRef.id, unitSystem) : undefined} />

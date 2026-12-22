@@ -2,8 +2,9 @@
 // plans from the display tessellation and the real mesher.
 import { describe, expect, it, vi } from "vitest";
 import { MAX_MESH_NODES, meshStepToMshV2, parseGmshMeshToCoreVolumeMesh } from "@openfea/mesh-intake";
-import { StudySchema, type MeshQuality, type Study } from "@openfea/schema";
+import { StudySchema, type DisplayModel, type MeshQuality, type Study } from "@openfea/schema";
 import { generateBoltedBracketStep } from "../../../../libs/openfea-mesh-intake/src/stepFixtures";
+import { meshPlanForStudy } from "../meshPlan";
 import { readStepFileForDisplay } from "../stepDisplayTessellation";
 import { stepFaceRegistryFromBase64 } from "../stepFaces";
 import { planStepMesh } from "../stepMeshPlan";
@@ -86,7 +87,24 @@ describe("mesh presets on a bracket", { timeout: 600_000 }, () => {
 
   it("give way to a typed element size", async () => {
     const step = await generateBoltedBracketStep(100);
-    const registry = await stepFaceRegistryFromBase64(Buffer.from(step, "utf8").toString("base64"));
-    expect(planStepMesh(studyWith({ targetSizeMm: 7.5 }), registry).sizing).toMatchObject({ size: 7.5, basis: "requested" });
+    const contentBase64 = Buffer.from(step, "utf8").toString("base64");
+    const registry = await stepFaceRegistryFromBase64(contentBase64);
+    const displayModel: DisplayModel = { id: "display-uploaded", name: "part.step", bodyCount: 1, faces: [], nativeCad: { format: "step", filename: "part.step", contentBase64 } };
+    const at = (targetSizeMm: number) => {
+      const study = studyWith({ targetSizeMm });
+      const stepPlan = planStepMesh(study, registry);
+      return { sizing: stepPlan.sizing, plan: meshPlanForStudy(study, displayModel, stepPlan)! };
+    };
+    const { sizing, plan } = at(5);
+    expect(sizing).toMatchObject({ size: 5, basis: "requested" });
+    const meshed = await meshStepToMshV2(step, { elementOrder: 2, meshSizeMm: sizing.size, curvatureSegments: sizing.curvatureSegments });
+    const { nodeCount } = parseGmshMeshToCoreVolumeMesh(meshed.msh, { units: "mm" }).metadata;
+    // The number the Mesh panel shows before meshing.
+    expect(plan).toMatchObject({ sizeMm: 5, exact: false });
+    expect(plan.coarser).toBeUndefined();
+    expect(plan.nodes / nodeCount).toBeGreaterThan(0.6);
+    expect(plan.nodes / nodeCount).toBeLessThan(1.3);
+    expect(at(0.5).plan.coarser).toMatchObject({ maxNodes: MAX_MESH_NODES });
+    expect(at(0.5).plan.coarser!.sizeMm).toBeGreaterThan(0.5);
   });
 });

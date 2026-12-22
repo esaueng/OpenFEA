@@ -16,6 +16,7 @@ import { type ResolvedResultProbe } from "../../resultSelection";
 import { type SampleAnalysisType, type SampleModelId } from "../../lib/api";
 import type { WasmMeshPhaseProgress } from "../../lib/wasmMeshing";
 import { type ConvergenceProbe } from "../../meshConvergence";
+import type { MeshSizing } from "../../state/meshCommands";
 import type { NamedSelectionManagerActions } from "./NamedSelectionsDialog";
 
 import { type RotationAxis } from "../../modelOrientation";
@@ -163,6 +164,8 @@ export interface RightPanelProps {
   onRemoveLoad: (loadId: string) => void;
   onLoadCasesChange?: (loadCases: LoadCase[], loadCombinations: LoadCombination[]) => void;
   onGenerateMesh: (preset: MeshQuality) => void;
+  /** Sets the preset or a typed element size of the study (a mesh made at another size is discarded). */
+  onMeshSizingChange?: (sizing: MeshSizing) => void;
   onConnectionsChange?: (connections: MeshConnection[]) => void;
   /** Plan 036 R2.2: replace the study's local element sizes per B-rep face (the stored mesh is discarded). */
   onMeshLocalSizingChange?: (localSizing: MeshLocalSize[]) => void;

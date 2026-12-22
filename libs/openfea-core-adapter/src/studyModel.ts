@@ -30,6 +30,7 @@ import {
   type LoadCombination,
   type Study
 } from "@openfea/schema";
+import { BROWSER_SOLVE_LIMITS } from "@openfea/solve-pipeline/limits";
 import { STUDY_TYPES, inferGlobalCriticalPrintAxis } from "@openfea/study-core";
 import type { SelectionMappingDiagnostic } from "./faceMapping";
 import { dimensionMeters, displayModelUsesUprightSolverFrame, vector3, type DisplayFrameTransform } from "./frames";
@@ -315,7 +316,7 @@ export function buildOpenFeaCoreModelForStudy(
       }
       throw new Error(OPENFEA_CORE_MESH_REQUIRED_REASON);
     }
-    const mesh = tetMeshForDisplayModel(displayModel, study.meshSettings.preset, LOCAL_STRUCTURED_BLOCK_TET10_NODE_BUDGET);
+    const mesh = tetMeshForDisplayModel(displayModel, study.meshSettings);
     model = volumeMeshToModelJson({
       nodes: { coordinates: solverFrameCoordinates(mesh.solverCoordinates, displayModel) },
       materials: [coreMaterial],
@@ -415,13 +416,13 @@ export function coreMeshStatisticsForStudy(
   return meshStatisticsForCoreModel(buildOpenFeaCoreModelForStudy(study, displayModel, customMaterials));
 }
 
-/** Generate the same Tet10 grid used by the block solver, without requiring a material or boundary setup. */
-export function structuredBlockMeshCounts(displayModel: DisplayModel, preset: Study["meshSettings"]["preset"]): Pick<CoreMeshStatistics, "nodes" | "elements"> {
-  if (!displayModel.dimensions || !positiveDimensions(displayModel.dimensions) || displayModel.bodyCount !== 1 || isComplexGeometry(displayModel)) {
+/** The Tet10 grid the block solver builds for these mesh settings: exact counts, without a material or boundary setup. */
+export function structuredBlockGrid(displayModel: DisplayModel, meshSettings: BlockMeshSettings): StructuredBlockGrid {
+  const { dimensions } = displayModel;
+  if (!dimensions || !positiveDimensions(dimensions) || displayModel.bodyCount !== 1 || isComplexGeometry(displayModel)) {
     throw new Error("Structured meshing requires block-like geometry.");
   }
-  const mesh = tetMeshForDisplayModel(displayModel, preset);
-  return { nodes: mesh.solverCoordinates.length / 3, elements: mesh.connectivity.length / 10 };
+  return blockGridForDimensions(dimensionMeters(dimensions), meshSettings);
 }
 
 function cloneModelForLocalSolve(model: OpenFEAModelJson): OpenFEAModelJson {
@@ -655,15 +656,11 @@ function representativeElementSizeMm(model: OpenFEAModelJson): number {
   return count ? (total / count) * lengthScale : Number.EPSILON;
 }
 
-function tetMeshForDisplayModel(
-  displayModel: DisplayModel,
-  preset: Study["meshSettings"]["preset"],
-  nodeBudget = LOCAL_STRUCTURED_BLOCK_TET10_NODE_BUDGET
-): CoreTetMesh {
+function tetMeshForDisplayModel(displayModel: DisplayModel, meshSettings: BlockMeshSettings): CoreTetMesh {
   const dimensions = displayModel.dimensions;
   if (!dimensions) throw new Error("OpenFEA Core requires display dimensions.");
   const [physicalX, physicalY, physicalZ] = dimensionMeters(dimensions);
-  const [cellsX, cellsY, cellsZ] = meshDivisionsForDimensions([physicalX, physicalY, physicalZ], preset, nodeBudget);
+  const [cellsX, cellsY, cellsZ] = blockGridForDimensions([physicalX, physicalY, physicalZ], meshSettings).divisions;
   const solverCoordinates: number[] = [];
   const nodeIndex = (i: number, j: number, k: number) => i + (cellsX + 1) * (j + (cellsY + 1) * k);
 
@@ -756,6 +753,52 @@ const LOCAL_MAX_DIVISIONS_PER_AXIS = 32;
 // Structured-block tier for simple geometry with no separate geometry source:
 // ~8000 Tet10 nodes (~24000 DOFs), kept below the guarded local CPU ceiling.
 const LOCAL_STRUCTURED_BLOCK_TET10_NODE_BUDGET = 8000;
+/** A typed element size may ask for more than the presets do: as much as the browser solves. */
+const TYPED_SIZE_BLOCK_NODE_BUDGET = Math.floor(BROWSER_SOLVE_LIMITS.maxDofs / 3);
+
+type BlockMeshSettings = Pick<Study["meshSettings"], "preset" | "targetSizeMm">;
+
+export type StructuredBlockGrid = {
+  /** Cells along each display axis; every cell is six Tet10 elements. */
+  divisions: [number, number, number];
+  nodes: number;
+  elements: number;
+  /** The longest side of a cell. */
+  cellSizeMm: number;
+  /** Set when the typed size needs more nodes than the budget, so the grid is coarser. */
+  coarsened?: { requestedSizeMm: number; requestedNodes: number; maxNodes: number };
+};
+
+function blockGridForDimensions(dimensions: [number, number, number], { preset, targetSizeMm }: BlockMeshSettings): StructuredBlockGrid {
+  const typed = targetSizeMm === undefined ? null : divisionsForTypedSize(dimensions, targetSizeMm / 1000);
+  const divisions = typed?.divisions ?? meshDivisionsForDimensions(dimensions, preset, LOCAL_STRUCTURED_BLOCK_TET10_NODE_BUDGET);
+  return {
+    divisions,
+    nodes: tet10GridNodes(divisions),
+    elements: 6 * divisions[0] * divisions[1] * divisions[2],
+    cellSizeMm: Math.max(...dimensions.map((dimension, axis) => dimension / divisions[axis]!)) * 1000,
+    ...(typed && typed.requestedNodes > TYPED_SIZE_BLOCK_NODE_BUDGET
+      ? { coarsened: { requestedSizeMm: targetSizeMm!, requestedNodes: typed.requestedNodes, maxNodes: TYPED_SIZE_BLOCK_NODE_BUDGET } }
+      : {})
+  };
+}
+
+/** Cells no longer than the size asked for, at least two along each side, and coarser where they would exceed the node budget. */
+function divisionsForTypedSize(dimensions: [number, number, number], requestedSize: number): { divisions: [number, number, number]; requestedNodes: number } {
+  const divisionsAt = (size: number) => dimensions.map((dimension) => Math.max(2, Math.ceil(dimension / size - 1e-9))) as [number, number, number];
+  const requestedNodes = tet10GridNodes(divisionsAt(requestedSize));
+  let size = requestedSize;
+  let divisions = divisionsAt(size);
+  while (tet10GridNodes(divisions) > TYPED_SIZE_BLOCK_NODE_BUDGET) {
+    size *= Math.max(1.01, Math.cbrt(tet10GridNodes(divisions) / TYPED_SIZE_BLOCK_NODE_BUDGET));
+    divisions = divisionsAt(size);
+  }
+  return { divisions, requestedNodes };
+}
+
+function tet10GridNodes([x, y, z]: [number, number, number]): number {
+  return (2 * x + 1) * (2 * y + 1) * (2 * z + 1);
+}
 
 function meshDivisionsForDimensions(
   dimensions: [number, number, number],
@@ -768,9 +811,8 @@ function meshDivisionsForDimensions(
   const divisions = positiveDims.map((dimension) =>
     Math.min(Math.max(Math.round(dimension / targetCellSize), 2), LOCAL_MAX_DIVISIONS_PER_AXIS)
   ) as [number, number, number];
-  const elevatedNodes = ([x, y, z]: [number, number, number]) => (2 * x + 1) * (2 * y + 1) * (2 * z + 1);
-  while (elevatedNodes(divisions) > nodeBudget && divisions.some((value) => value > 2)) {
-    const scale = Math.cbrt(nodeBudget / elevatedNodes(divisions));
+  while (tet10GridNodes(divisions) > nodeBudget && divisions.some((value) => value > 2)) {
+    const scale = Math.cbrt(nodeBudget / tet10GridNodes(divisions));
     let shrunk = false;
     for (let axis = 0; axis < 3; axis += 1) {
       const next = Math.max(Math.floor(divisions[axis]! * scale), 2);

@@ -21,16 +21,19 @@ export function quantityFromText(text: string, kind: UnitKind, unitSystem: UnitS
  * project's. It also takes another unit, such as "5 kN" or "2 in": the unit box
  * then shows the converted value, and leaving the field writes it in.
  */
-export function QuantityField({ label, kind, value, unitSystem, onChange, error, placeholder }: {
+export function QuantityField({ label, kind, value, unitSystem, onChange, onCommit, error, placeholder, disabled }: {
   label: ReactNode;
   kind: UnitKind;
   value: number;
   unitSystem: UnitSystem;
-  /** NaN while the text cannot be read. */
-  onChange: (stored: number) => void;
+  /** NaN while the field is empty or its text cannot be read. */
+  onChange: (stored: number, empty: boolean) => void;
+  /** The field was left or Enter was pressed; null when it is empty. Not called for text that cannot be read. */
+  onCommit?: (stored: number | null) => void;
   /** Why the form refuses the value. Text that cannot be read gives its own reason. */
   error?: string | null;
   placeholder?: string;
+  disabled?: boolean;
 }) {
   // Rewriting "0.0" as "0" would drop the digits being typed, so the text stays
   // as typed until the value changes elsewhere.
@@ -42,6 +45,9 @@ export function QuantityField({ label, kind, value, unitSystem, onChange, error,
   const parsed = typedText === null ? null : parseQuantity(typedText, kind, unitSystem);
   const converted = parsed?.ok && parsed.unit !== null;
   const message = parsed && !parsed.ok && !parsed.empty ? parsed.error : error;
+  const commit = () => {
+    if (parsed && (parsed.ok || parsed.empty)) onCommit?.(parsed.ok ? parsed.stored : null);
+  };
   return (
     <>
       <label className="field">
@@ -51,6 +57,7 @@ export function QuantityField({ label, kind, value, unitSystem, onChange, error,
             type="text"
             value={typedText ?? quantityText(value, kind, unitSystem)}
             placeholder={placeholder}
+            disabled={disabled}
             autoComplete="off"
             spellCheck={false}
             aria-invalid={message ? true : undefined}
@@ -59,9 +66,17 @@ export function QuantityField({ label, kind, value, unitSystem, onChange, error,
               const text = event.currentTarget.value;
               const next = quantityFromText(text, kind, unitSystem);
               setTyped({ text, value: next, unit });
-              onChange(next);
+              onChange(next, text.trim() === "");
             }}
-            onBlur={() => converted && setTyped(null)}
+            onBlur={() => {
+              commit();
+              if (converted) setTyped(null);
+            }}
+            onKeyDown={onCommit && ((event) => {
+              if (event.key !== "Enter") return;
+              event.preventDefault();
+              commit();
+            })}
           />
           {/* The description, not part of the name, so the name stays the label alone. */}
           {unit && (

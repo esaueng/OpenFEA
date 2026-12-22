@@ -16,7 +16,7 @@ export {
   type OpenFeaCoreSolveOutcome,
   type ResolvedSolverBackend
 } from "./backend";
-export { displayComponentToSolverFrame, displayDirectionToSolverFrame, displayPointToSolverFrame, type DisplayFrameTransform } from "./frames";
+export { displayComponentToSolverFrame, displayDirectionToSolverFrame, displayModelUsesUprightSolverFrame, displayPointToSolverFrame, type DisplayFrameTransform } from "./frames";
 export { UnmappedFaceError, type SelectionMappingDiagnostic, type SelectionMappingMode } from "./faceMapping";
 export { pressureActionForLoad, type PressureAction, type PressureFacet } from "./pressureAction";
 export { mapStudySelections, payloadContactKey, thermalSourceOf, type PayloadContact } from "./studyConditions";
@@ -30,9 +30,10 @@ export {
   isComplexGeometry,
   isSimpleBlockLikeDisplayModel,
   openFeaCoreEligibility,
-  structuredBlockMeshCounts,
+  structuredBlockGrid,
   type CoreCloudGeometrySource,
-  type CoreMeshStatistics
+  type CoreMeshStatistics,
+  type StructuredBlockGrid
 } from "./studyModel";
 export { TOPOLOGY_MAPPING_POLICY, topologySpanIsUsable, topologySpanTolerance } from "./topology-policy";
 export { WEBGPU_DEVICE_LOST_CODE, WEBGPU_OUT_OF_MEMORY_CODE } from "@openfea/solver-webgpu/failure-codes";

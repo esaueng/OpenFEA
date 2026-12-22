@@ -5,6 +5,7 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { StudySchema, type Constraint, type DisplayFace, type DisplayModel, type Load, type Project, type Study } from "@openfea/schema";
 import type { LoadDirectionLabel, LoadType } from "../../loadPreview";
+import { sampleProject } from "../../state/testSupport";
 import type { RightPanelProps } from "./RightPanelProps";
 import { LoadsPanel, SupportsPanel } from "./SupportsLoadsPanels";
 
@@ -163,6 +164,35 @@ describe("a stored pressure with a fixed direction", () => {
     fireEvent.click(editor.getByRole("button", { name: "Save" }));
     expect(onUpdateLoad.mock.lastCall?.[0].parameters).toMatchObject({ direction: [1, 0, 0], directionMode: "Normal" });
     expect(onUpdateLoad.mock.lastCall?.[1]).toBe(side);
+  });
+});
+
+describe("the point of a remote force", () => {
+  const coordinate = (axis: string) => within(screen.getByRole("group", { name: "Point where the force acts" })).getByRole<HTMLInputElement>("textbox", { name: axis });
+  const shown = () => ["X", "Y", "Z"].map((axis) => coordinate(axis).value);
+
+  test("is given in millimetres on the part and stored in the viewer's frame", async () => {
+    const { study, displayModel: beam } = await sampleProject("static_stress", "cantilever");
+    const freeEnd = beam.faces.find(({ label }) => label === "Free end load face")!;
+    const onAddLoad = vi.fn();
+    render(<Loads displayModel={beam} study={study} selectedFace={freeEnd} draftLoadType="remote_force" onAddLoad={onAddLoad} />);
+    // The beam is 180 x 24 x 24 mm, and the picked face is its far end.
+    expect(shown()).toEqual(["180", "12", "12"]);
+    fireEvent.change(coordinate("X"), { target: { value: "20 cm" } });
+    expect(shown().slice(1)).toEqual(["12", "12"]);
+    fireEvent.click(button("Add load"));
+    const { remotePoint } = onAddLoad.mock.lastCall?.[4] as { remotePoint: number[] };
+    // Drawn 3.8 units long around the origin.
+    expect(remotePoint[0]).toBeCloseTo(1.9 + (20 * 3.8) / 180, 9);
+    expect(remotePoint.slice(1)).toEqual([expect.closeTo(0.18, 3), expect.closeTo(0, 3)]);
+  });
+
+  test("blocks the load while a coordinate cannot be read", async () => {
+    const { study, displayModel: beam } = await sampleProject("static_stress", "cantilever");
+    render(<Loads displayModel={beam} study={study} selectedFace={beam.faces[0]!} draftLoadType="remote_force" />);
+    fireEvent.change(coordinate("Z"), { target: { value: "" } });
+    expect(button("Add load").disabled).toBe(true);
+    expect(screen.getByRole("alert").textContent).toBe("Enter X, Y and Z for the point where the force acts.");
   });
 });
 

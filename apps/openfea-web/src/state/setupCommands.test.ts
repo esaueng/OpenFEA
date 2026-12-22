@@ -2,6 +2,7 @@ import { ProjectSchema, type Study } from "@openfea/schema";
 import { describe, expect, test } from "vitest";
 import { addLoadToStudy, removeLoadFromStudy, updateLoadInStudy, type AddLoadInput } from "./loadCommands";
 import { assignMaterialInStudy } from "./materialCommands";
+import { setMeshSizingInStudy } from "./meshCommands";
 import { updateSolverSettingsInStudy } from "./solverSettings";
 import { deriveStudyForType } from "./studyCommands";
 import type { SupportOptions } from "../supportEntries";
@@ -15,6 +16,26 @@ function added(edit: ReturnType<typeof addSupportToStudy>): Study {
   if ("rejected" in edit) throw new Error(edit.rejected);
   return edit.study;
 }
+
+describe("mesh size", () => {
+  test("another size discards the mesh that was made at the old one, and going back to a preset clears the typed size", () => {
+    const typed = setMeshSizingInStudy(study, { preset: "medium", targetSizeMm: 5.08 }, "US")!;
+    expect(typed.study.meshSettings).toEqual({ preset: "medium", targetSizeMm: 5.08, status: "not_started" });
+    expect(typed.message).toBe("Element size set to 0.2 in. Regenerate the mesh.");
+    const preset = setMeshSizingInStudy(typed.study, { preset: "medium" }, "US")!;
+    expect(preset.study.meshSettings).toEqual({ preset: "medium", status: "not_started" });
+    expect(preset.message).toBe("Mesh quality set to medium.");
+  });
+
+  test("the size it already has changes nothing", () => {
+    expect(setMeshSizingInStudy(study, { preset: study.meshSettings.preset }, "SI")).toBeNull();
+  });
+
+  test("a sample that was never meshed can still be run, which builds its mesh", () => {
+    const seeded: Study = { ...study, meshSettings: { preset: "medium", status: "complete", summary: { nodes: 42381, elements: 26944, warnings: [] } } };
+    expect(setMeshSizingInStudy(seeded, { preset: "fine" }, "SI")!.study.meshSettings).toEqual({ preset: "fine", status: "complete" });
+  });
+});
 
 describe("supports", () => {
   test("a fixed support goes on every picked face", () => {

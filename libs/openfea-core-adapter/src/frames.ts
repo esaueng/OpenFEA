@@ -22,22 +22,32 @@ export function displayDirectionToSolverFrame(direction: Vec3, displayModel: Dis
   return [direction[0], negated(direction[2]), direction[1]];
 }
 
-export function displayPointToSolverFrame(point: Vec3, displayModel: DisplayModel | undefined): Vec3 {
-  if (!displayModel?.dimensions || !displayModelUsesUprightSolverFrame(displayModel)) {
-    return [point[0], point[1], point[2]];
-  }
-  const bounds = renderBoundsForDisplayModel(displayModel);
-  const dimensions = dimensionMeters(displayModel.dimensions);
-  const boundsLength = Math.hypot(...bounds.max.map((value, axis) => value - bounds.min[axis]!));
-  const physical: Vec3 = [0, 0, 0];
-  for (let axis = 0; axis < 3; axis += 1) {
-    const span = bounds.max[axis]! - bounds.min[axis]!;
-    physical[axis] = topologySpanIsUsable(span, boundsLength)
-      ? ((point[axis]! - bounds.min[axis]!) / span) * dimensions[axis]!
-      : dimensions[axis]! / 2;
-  }
-  return [physical[0], dimensions[2] - physical[2], physical[1]];
+/**
+ * Where a point on a sample lies in the solver's frame, in metres. The samples
+ * are drawn to one scale, with the end face at their lowest x in the middle of
+ * their depth. Null when the model has no such face or no dimensions.
+ */
+export function displayPointToSolverFrame(point: Vec3, displayModel: DisplayModel): Vec3 | null {
+  if (!displayModel.dimensions) return null;
+  const facing = (axis: number, sign: 1 | -1) => displayModel.faces
+    .filter(({ normal }) => normal[axis]! * sign > AXIS_ALIGNED)
+    .sort((left, right) => (right.center[axis]! - left.center[axis]!) * sign)[0]?.center;
+  const [length, height, depth] = dimensionMeters(displayModel.dimensions);
+  const lowEnd = facing(0, -1);
+  if (!lowEnd) return null;
+  // A block without a face at its far end is centred on the viewer's origin.
+  const drawnLength = (facing(0, 1)?.[0] ?? -lowEnd[0]) - lowEnd[0];
+  if (!topologySpanIsUsable(drawnLength, lowEnd[0])) return null;
+  const metres = length / drawnLength;
+  const bottom = facing(1, -1)?.[1] ?? lowEnd[1] - height / metres / 2;
+  return [
+    (point[0] - lowEnd[0]) * metres,
+    depth / 2 - (point[2] - lowEnd[2]) * metres,
+    (point[1] - bottom) * metres
+  ];
 }
+
+const AXIS_ALIGNED = 0.999;
 
 /**
  * Support components are chosen in the display-model frame, like load
@@ -68,34 +78,6 @@ export function displayModelUsesUprightSolverFrame(displayModel: DisplayModel): 
 export function dimensionMeters(dimensions: NonNullable<DisplayModel["dimensions"]>): Vec3 {
   const scale = dimensions.units === "mm" ? 0.001 : 1;
   return [dimensions.x * scale, dimensions.y * scale, dimensions.z * scale];
-}
-
-export function renderBoundsForDisplayModel(displayModel: DisplayModel): { min: Vec3; max: Vec3 } {
-  const centers = displayModel.faces.map((face) => face.center).filter((point) => point.every(Number.isFinite));
-  const min: Vec3 = [Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY];
-  const max: Vec3 = [Number.NEGATIVE_INFINITY, Number.NEGATIVE_INFINITY, Number.NEGATIVE_INFINITY];
-  for (const center of centers.length ? centers : [[0, 0, 0] as Vec3]) {
-    for (let axis = 0; axis < 3; axis += 1) {
-      min[axis] = Math.min(min[axis]!, center[axis]!);
-      max[axis] = Math.max(max[axis]!, center[axis]!);
-    }
-  }
-  const dimensions = displayModel.dimensions ? dimensionMeters(displayModel.dimensions) : [1, 1, 1] as Vec3;
-  const maxPhysical = Math.max(...dimensions, 1e-9);
-  const currentSpan = Math.max(max[0] - min[0], max[1] - min[1], max[2] - min[2], 1);
-  for (let axis = 0; axis < 3; axis += 1) {
-    const span = max[axis]! - min[axis]!;
-    const target = Math.max(currentSpan * (dimensions[axis]! / maxPhysical), currentSpan * 0.12, 0.2);
-    if (span < target) {
-      const center = (min[axis]! + max[axis]!) / 2;
-      min[axis] = center - target / 2;
-      max[axis] = center + target / 2;
-    }
-    const pad = Math.max((max[axis]! - min[axis]!) * 0.08, 0.02);
-    min[axis] = min[axis]! - pad;
-    max[axis] = max[axis]! + pad;
-  }
-  return { min, max };
 }
 
 export function vector3(value: unknown): Vec3 | null {

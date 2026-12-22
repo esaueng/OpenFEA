@@ -21,13 +21,13 @@ export function MeshQualityCard({
   const nonPositive = quality.flagged.tet10NonPositiveDetJ ?? 0;
   const subtitle = quality.flagged.any ? `${quality.flagged.any.toLocaleString()} flagged` : "No elements flagged";
   return (
-    <Collapsible title="Element quality" subtitle={subtitle} defaultOpen>
+    <Collapsible title="Element quality" subtitle={subtitle} defaultOpen={quality.flagged.any > 0}>
       <section className="mesh-quality-card" aria-label="Element quality">
-        <p className="panel-copy">{meshQualityElementLabel(quality)} in the solved mesh. Display only: these checks never block a solve.</p>
+        <p className="panel-copy">Shape of the {meshQualityElementLabel(quality)}. Stress is less accurate where elements are badly shaped. These checks never block a solve.</p>
         {nonPositive > 0 && (
           <p className="panel-warning" role="alert">
             <AlertTriangle size={16} />
-            {nonPositive.toLocaleString()} Tet10 {nonPositive === 1 ? "element has" : "elements have"} det J ≤ 0 at a solver Gauss point; the solver will reject {nonPositive === 1 ? "it" : "them"}.
+            {nonPositive.toLocaleString()} Tet10 {nonPositive === 1 ? "element has" : "elements have"} det J ≤ 0 at a solver Gauss point: {nonPositive === 1 ? "it is" : "they are"} folded over, and the solver will reject {nonPositive === 1 ? "it" : "them"}. Generate the mesh at another element size.
           </p>
         )}
         <div className="mesh-quality-head" aria-hidden="true">

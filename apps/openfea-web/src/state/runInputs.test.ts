@@ -15,6 +15,7 @@ describe("runInputsSignature", () => {
     ["the material", { materialAssignments: [{ ...study.materialAssignments[0]!, materialId: "mat-steel" }] }],
     ["the solver settings", { solverSettings: { ...study.solverSettings, smallDisplacement: false } } as Partial<Study>],
     ["the mesh", { meshSettings: { ...study.meshSettings, preset: "fine" } }],
+    ["a typed element size", { meshSettings: { ...study.meshSettings, targetSizeMm: 4 } }],
     ["a face of a selection that carries a load", {
       namedSelections: study.namedSelections.map((selection) => (selection.id === study.loads[0]!.selectionRef
         ? { ...selection, geometryRefs: [{ ...selection.geometryRefs[0]!, entityId: "face-base-end" }] }

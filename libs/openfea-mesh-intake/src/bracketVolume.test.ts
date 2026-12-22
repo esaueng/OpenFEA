@@ -2,8 +2,9 @@
 // bracketSolidVolumeMm3. Mesh the same descriptor with gmsh-wasm and check the
 // analytic volume against the solved mesh, so the two cannot drift apart.
 import { describe, expect, it } from "vitest";
-import { bracketGeoScript, bracketGeometrySourceMetadata, bracketSolidVolumeMm3, type BracketGeometryDescriptor } from "./bracketGeo";
+import { bracketGeoScript, bracketGeometrySourceMetadata, bracketMeasure, bracketSolidVolumeMm3, type BracketGeometryDescriptor } from "./bracketGeo";
 import { parseGmshMeshToCoreVolumeMesh } from "./gmshMeshParser";
+import { bracketMeshEstimate, bracketSizeWithinNodeBudget, MAX_MESH_NODES } from "./meshSizing";
 import type { CoreVolumeMeshArtifact } from "./types";
 import { meshGeoScriptToMshV2 } from "./wasmMesher";
 
@@ -81,6 +82,30 @@ describe("bracket solid volume", () => {
     // Faceted bores remove slightly less material than true cylinders.
     expect(meshVolumeMm3 / bracketSolidVolumeMm3(SAMPLE_BRACKET)).toBeGreaterThan(0.995);
     expect(meshVolumeMm3 / bracketSolidVolumeMm3(SAMPLE_BRACKET)).toBeLessThan(1.01);
+  });
+});
+
+describe("bracket mesh estimate", () => {
+  it("says before meshing about how many nodes gmsh makes, and how large the surface is", { timeout: 180_000 }, async () => {
+    for (const size of [18, 12, 8, 6, 3]) {
+      const meshed = await meshGeoScriptToMshV2(bracketGeoScript({ ...SAMPLE_BRACKET, meshSize: size }), { elementOrder: 1 });
+      const artifact = parseGmshMeshToCoreVolumeMesh(meshed.msh, { units: "mm", sourceSelectionRefs: bracketGeometrySourceMetadata() });
+      const ratio = bracketMeshEstimate(SAMPLE_BRACKET, size).tet4Nodes / artifact.metadata.nodeCount;
+      expect(ratio, `${size} mm`).toBeGreaterThan(0.75);
+      expect(ratio, `${size} mm`).toBeLessThan(1.25);
+      const meshArea = artifact.surfaceFacets.reduce((total, facet) => total + facet.area! * 1e6, 0);
+      expect(meshArea / bracketMeasure(SAMPLE_BRACKET).surfaceArea, `${size} mm`).toBeCloseTo(1, 2);
+    }
+  });
+
+  it("uses larger elements where the size needs more nodes than the budget", () => {
+    expect(bracketSizeWithinNodeBudget(SAMPLE_BRACKET, 3)).toMatchObject({ size: 3 });
+    const { size, requestedNodes } = bracketSizeWithinNodeBudget(SAMPLE_BRACKET, 0.3);
+    expect(requestedNodes).toBeGreaterThan(MAX_MESH_NODES);
+    expect(size).toBeGreaterThan(0.3);
+    const nodes = bracketMeshEstimate(SAMPLE_BRACKET, size).tet4Nodes;
+    expect(nodes).toBeLessThan(MAX_MESH_NODES);
+    expect(nodes).toBeGreaterThan(0.7 * MAX_MESH_NODES);
   });
 });
 

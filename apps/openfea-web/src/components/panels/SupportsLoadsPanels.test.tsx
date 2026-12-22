@@ -182,11 +182,10 @@ describe("imperial project walk-through: supports, loads and mesh read in projec
     expect(field).toMatch(/value="0\.1"\/><span[^>]*>in<\/span>/);
   });
 
-  test("remote point coordinates name their frame instead of a length unit", () => {
+  test("a part without a known scale asks for no remote point, instead of a number without a unit", () => {
     const html = renderPanel("loads", { selectedFace: displayModel.faces[0]!, selectedLoadPoint: [1, 2, 3], draftLoadType: "remote_force" });
-    expect(html).toContain("Remote point coordinates (viewer frame)");
-    expect(html).toContain('aria-label="Remote point X (viewer frame)"');
-    expect(html).toContain("not in values");
+    expect(html).toContain("The scale of this part is not known");
+    expect(html).not.toMatch(/<label class="field">X</);
   });
 
   test("mesh element sizes and convergence rungs read in project units", () => {

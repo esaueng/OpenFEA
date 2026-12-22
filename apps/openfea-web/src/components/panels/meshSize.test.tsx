@@ -1,0 +1,143 @@
+// @vitest-environment happy-dom
+
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, test, vi } from "vitest";
+import type { DisplayFace, DisplayModel, MeshLocalSize, Project, Study } from "@openfea/schema";
+import { bracketDisplayModel } from "@openfea/samples";
+import { sampleProject } from "../../state/testSupport";
+import { MeshLocalSizingSection } from "./MeshLocalSizingSection";
+import { MeshPanel } from "./MeshPanel";
+import type { RightPanelProps } from "./RightPanelProps";
+
+afterEach(cleanup);
+
+async function renderMeshPanel(sample: "bracket" | "cantilever", { unitSystem = "SI", meshSettings = {} }: { unitSystem?: Project["unitSystem"]; meshSettings?: Partial<Study["meshSettings"]> } = {}) {
+  const { project, displayModel, study } = await sampleProject("static_stress", sample);
+  const handlers = { onGenerateMesh: vi.fn(), onMeshSizingChange: vi.fn() };
+  const props = {
+    project: { ...project, unitSystem }, displayModel, selectedFace: null, viewMode: "model", onViewModeChange: vi.fn(),
+    study: { ...study, meshSettings: { preset: "medium", status: "not_started", ...meshSettings } },
+    ...handlers
+  } as unknown as RightPanelProps;
+  render(<MeshPanel {...props} />);
+  return handlers;
+}
+
+const size = () => screen.getByRole<HTMLInputElement>("textbox", { name: "Element size" });
+const effect = () => document.querySelector(".mesh-size-effect")?.textContent;
+const generate = () => screen.getByRole<HTMLButtonElement>("button", { name: "Generate mesh" });
+const type = (text: string) => fireEvent.change(size(), { target: { value: text } });
+
+describe("element size", () => {
+  test("a preset states the size and nodes it gives on this model", async () => {
+    await renderMeshPanel("cantilever");
+    // The block has its own grid: 24 mm divided by three, not the bracket's 12 mm.
+    expect(effect()).toBe("Medium is a good balance between accuracy and speed: target element size 8 mm, 2,303 nodes.");
+    expect(size().placeholder).toBe("8");
+    cleanup();
+    await renderMeshPanel("bracket");
+    expect(effect()).toMatch(/target element size 12 mm, about \d{3} nodes \(estimate\)\.$/);
+  });
+
+  test("a finished mesh shows its own counts, so the plan does not repeat them", async () => {
+    await renderMeshPanel("cantilever", { meshSettings: { status: "complete", summary: { nodes: 2303, elements: 1296, warnings: [], source: "core_solver" } } });
+    expect(effect()).toBe("Medium is a good balance between accuracy and speed: target element size 8 mm.");
+    type("3");
+    expect(effect()).toContain("34,969 nodes");
+  });
+
+  test("a typed size is planned while typing and stored when the field is left", async () => {
+    const { onMeshSizingChange } = await renderMeshPanel("cantilever");
+    type("0.3 cm");
+    expect(effect()).toContain("Elements up to 3 mm, 34,969 nodes.");
+    expect(onMeshSizingChange).not.toHaveBeenCalled();
+    fireEvent.blur(size());
+    expect(onMeshSizingChange).toHaveBeenLastCalledWith({ preset: "medium", targetSizeMm: 3 });
+    type("4");
+    fireEvent.keyDown(size(), { key: "Enter" });
+    expect(onMeshSizingChange).toHaveBeenLastCalledWith({ preset: "medium", targetSizeMm: 4 });
+    type("5");
+    fireEvent.keyDown(size(), { key: "Escape" });
+    expect(size().value).toBe("");
+    fireEvent.blur(size());
+    expect(onMeshSizingChange).toHaveBeenCalledTimes(2);
+  });
+
+  test("reads the project's unit", async () => {
+    const { onMeshSizingChange } = await renderMeshPanel("cantilever", { unitSystem: "US" });
+    type("0.2");
+    fireEvent.blur(size());
+    expect(onMeshSizingChange.mock.lastCall?.[0].targetSizeMm).toBeCloseTo(5.08, 9);
+  });
+
+  test("an emptied field and a preset both go back to the preset's size", async () => {
+    const { onMeshSizingChange } = await renderMeshPanel("cantilever", { meshSettings: { targetSizeMm: 3 } });
+    expect(size().value).toBe("3");
+    expect(screen.queryByRole("button", { pressed: true })).toBeNull();
+    type("");
+    expect(effect()).toContain("target element size 8 mm, 2,303 nodes.");
+    expect(size().placeholder).toBe("8");
+    fireEvent.blur(size());
+    expect(onMeshSizingChange).toHaveBeenLastCalledWith({ preset: "medium" });
+    fireEvent.click(screen.getByRole("button", { name: "Fine" }));
+    expect(onMeshSizingChange).toHaveBeenLastCalledWith({ preset: "fine" });
+  });
+
+  test.each(["cantilever", "bracket"] as const)("says before meshing that a size too fine for the browser gets coarser (%s)", async (sample) => {
+    await renderMeshPanel(sample);
+    type("0.4 mm");
+    expect(effect()).toMatch(/^0\.4 mm needs (about )?[\d,]+ nodes( \(estimate\))?, more than the [\d,]+ a browser can solve\. The mesh will be coarser: about [\d.]+ mm\.$/);
+    expect(generate().disabled).toBe(false);
+  });
+
+  test.each([
+    ["3 kg", "kg measures mass"],
+    ["0", "Enter a size above zero."],
+    ["40 mm", "The largest element size on this part is 18 mm."]
+  ])("refuses %s and does not mesh at another size", async (text, message) => {
+    const { onMeshSizingChange } = await renderMeshPanel("bracket");
+    type(text);
+    fireEvent.blur(size());
+    expect(screen.getByRole("alert").textContent).toContain(message);
+    expect(onMeshSizingChange).not.toHaveBeenCalled();
+    expect(generate().disabled).toBe(true);
+  });
+});
+
+describe("local sizes", () => {
+  const stepModel: DisplayModel = { ...bracketDisplayModel, nativeCad: { format: "step", filename: "plate.step", contentBase64: "SVNPLTEwMzAzLTIxOw==" } };
+  const rule: MeshLocalSize = { id: "local-1", faceId: "step-face-5", fingerprint: "", sizeMm: 2, label: "+X face" };
+  const bore: DisplayFace = { id: "step-face-6", label: "Bore", color: "#fff", center: [0, 0, 0], normal: [1, 0, 0], stressValue: 0 };
+
+  async function renderSection() {
+    const { study } = await sampleProject();
+    const onChange = vi.fn();
+    render(<MeshLocalSizingSection study={{ ...study, meshSettings: { ...study.meshSettings, localSizing: [rule] } }} displayModel={stepModel} selectedFace={bore} unitSystem="SI" meshPlan={null} disabled={false} onChange={onChange} />);
+    return onChange;
+  }
+
+  test("a stored one takes another unit and refuses one that is too small", async () => {
+    const onChange = await renderSection();
+    const field = screen.getByRole<HTMLInputElement>("textbox", { name: "Local size for +X face" });
+    fireEvent.change(field, { target: { value: "0.01" } });
+    fireEvent.blur(field);
+    expect(screen.getByRole("alert").textContent).toBe("The smallest local size is 0.05 mm.");
+    expect(onChange).not.toHaveBeenCalled();
+    fireEvent.change(field, { target: { value: "1/2 in" } });
+    fireEvent.blur(field);
+    expect(onChange).not.toHaveBeenCalled();
+    fireEvent.change(field, { target: { value: "0.1 in" } });
+    fireEvent.blur(field);
+    expect(onChange.mock.lastCall?.[0]).toEqual([{ ...rule, sizeMm: expect.closeTo(2.54, 9) }]);
+  });
+
+  test("Enter adds one to the selected face; leaving the field does not", async () => {
+    const onChange = await renderSection();
+    const field = screen.getByRole<HTMLInputElement>("textbox", { name: "Local size" });
+    fireEvent.change(field, { target: { value: "500 um" } });
+    fireEvent.blur(field);
+    expect(onChange).not.toHaveBeenCalled();
+    fireEvent.keyDown(field, { key: "Enter" });
+    expect(onChange.mock.lastCall?.[0]).toEqual([rule, expect.objectContaining({ faceId: "step-face-6", sizeMm: 0.5 })]);
+  });
+});

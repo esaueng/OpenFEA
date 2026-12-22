@@ -35,6 +35,7 @@ export function runInputsSignature(project: Pick<Project, "customMaterials" | "g
     solverSettings: solverInputs(study),
     mesh: {
       preset: study.meshSettings.preset,
+      targetSizeMm: study.meshSettings.targetSizeMm,
       localSizing: study.meshSettings.localSizing?.length ? study.meshSettings.localSizing.map(({ label: _label, ...rule }) => rule) : undefined,
       meshRef: study.meshSettings.meshRef,
       nodes: study.meshSettings.summary?.nodes,

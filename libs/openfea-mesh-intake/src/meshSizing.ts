@@ -6,6 +6,7 @@
 // show the size before meshing, and nothing here imports gmsh. All lengths are
 // in one consistent model unit (mm for STEP).
 import { BROWSER_SOLVE_LIMITS } from "@openfea/solve-pipeline/limits";
+import { BRACKET_BORE_SEGMENTS, bracketMeasure, type BracketGeometryDescriptor } from "./bracketGeo";
 import { estimateMeshSize, type LocalSizeEstimateFace, type MeshSizeEstimate } from "./localSizing";
 
 export type MeshSizePreset = "coarse" | "medium" | "fine" | "ultra";
@@ -24,7 +25,7 @@ export const MAX_MESH_NODES = Math.floor(MESH_DOF_BUDGET / 3);
 export const CURVATURE_MIN_SIZE_RATIO = 0.2;
 
 /** Gmsh never uses a size above this fraction of the bounding-box diagonal, whatever it is asked for. */
-const LARGEST_MESHER_SIZE_RATIO = 0.1;
+export const LARGEST_MESHER_SIZE_RATIO = 0.1;
 
 type PresetRule = {
   /** Elements along the part's bounding-box diagonal. */
@@ -92,6 +93,23 @@ export function meshSizingForPart(input: {
   const affordable = sizeForCount((size) => estimateAt(size).tet10Dofs, rule.budgetShare * MESH_DOF_BUDGET, wanted);
   if (affordable > wanted) return sizing(roundSize(affordable), "dof_budget");
   return sizing(roundSize(wanted), bySection < byLength ? "section" : "length");
+}
+
+/** What meshing the bracket sample at `size` gives; nodes within about 25% of gmsh's from 18 mm down to 1.4 mm. */
+export function bracketMeshEstimate(descriptor: BracketGeometryDescriptor, size: number): MeshSizeEstimate {
+  const { volume, surfaceArea, bores } = bracketMeasure(descriptor);
+  return estimateMeshSize({
+    volume,
+    surfaceArea,
+    globalSize: size,
+    faces: bores.map(({ area, radius }) => ({ area, size: 2 * Math.PI * radius / BRACKET_BORE_SEGMENTS, growthRate: 0.5 }))
+  });
+}
+
+/** The size nearest to `size` whose linear bracket mesh stays inside the node budget. */
+export function bracketSizeWithinNodeBudget(descriptor: BracketGeometryDescriptor, size: number): { size: number; requestedNodes: number } {
+  const requestedNodes = bracketMeshEstimate(descriptor, size).tet4Nodes;
+  return { requestedNodes, size: requestedNodes > MAX_MESH_NODES ? sizeWithinNodeBudget(bracketMeasure(descriptor), size, 1, requestedNodes) : size };
 }
 
 /** The size curvature sizing gives a curved face. */

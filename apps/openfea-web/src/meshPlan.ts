@@ -1,0 +1,58 @@
+// What meshing a study would give, worked out before meshing, for the Mesh panel.
+import type { DisplayModel, Study } from "@openfea/schema";
+import { geometrySourceForStudy, isComplexGeometry, structuredBlockGrid } from "@openfea/core-adapter";
+import { bracketMeshEstimate, bracketSizeWithinNodeBudget, LARGEST_MESHER_SIZE_RATIO, MAX_MESH_NODES, sizeWithinNodeBudget } from "@openfea/mesh-intake/meshSizing";
+import { PROCEDURAL_MESH_SIZE_MM } from "./lib/meshEstimates";
+import { studyRequestedElementOrder } from "./meshLocalSizing";
+import type { StepMeshPlan } from "./stepMeshPlan";
+
+export type MeshPlan = {
+  /** The element size in mm that the mesh settings ask for. */
+  sizeMm: number;
+  /** Nodes at that size. */
+  nodes: number;
+  /** The block grid is counted; a free mesh is estimated. */
+  exact: boolean;
+  /** Set when that is more than the browser solves: the mesh then uses about `sizeMm`. */
+  coarser?: { sizeMm: number; maxNodes: number };
+  /** The mesher never makes larger elements than this. */
+  largestSizeMm?: number;
+};
+
+/** Null for geometry that cannot be meshed, and for a STEP part until its faces are read. */
+export function meshPlanForStudy(study: Study, displayModel: DisplayModel, stepPlan: StepMeshPlan | null | undefined): MeshPlan | null {
+  if (displayModel.nativeCad?.format === "step") return stepPlan ? planForStepPart(study, stepPlan) : null;
+  const geometry = geometrySourceForStudy(study, displayModel);
+  if (geometry?.kind === "sample_procedural" && geometry.sampleId === "bracket") {
+    const sizeMm = study.meshSettings.targetSizeMm ?? PROCEDURAL_MESH_SIZE_MM[study.meshSettings.preset];
+    const fitting = bracketSizeWithinNodeBudget(geometry.descriptor ?? {}, sizeMm).size;
+    return {
+      sizeMm,
+      nodes: bracketMeshEstimate(geometry.descriptor ?? {}, sizeMm).tet4Nodes,
+      exact: false,
+      ...(fitting > sizeMm ? { coarser: { sizeMm: fitting, maxNodes: MAX_MESH_NODES } } : {}),
+      largestSizeMm: PROCEDURAL_MESH_SIZE_MM.coarse
+    };
+  }
+  if (geometry?.kind !== "structured_block" || isComplexGeometry(displayModel, study)) return null;
+  const { cellSizeMm, nodes, coarsened } = structuredBlockGrid(displayModel, study.meshSettings);
+  return coarsened
+    ? { sizeMm: coarsened.requestedSizeMm, nodes: coarsened.requestedNodes, exact: true, coarser: { sizeMm: cellSizeMm, maxNodes: coarsened.maxNodes } }
+    : { sizeMm: cellSizeMm, nodes, exact: true };
+}
+
+function planForStepPart(study: Study, { part, sizing, localSizing }: StepMeshPlan): MeshPlan {
+  const elementOrder = studyRequestedElementOrder(study.solverSettings as Record<string, unknown> | undefined);
+  const estimate = localSizing?.estimate ?? sizing.estimate;
+  const nodes = elementOrder === 2 ? estimate.tet10Nodes : estimate.tet4Nodes;
+  return {
+    sizeMm: sizing.size,
+    nodes,
+    exact: false,
+    // The local sizing section has its own words for local sizes that do not fit.
+    ...(nodes > MAX_MESH_NODES && !localSizing?.preflight.message
+      ? { coarser: { sizeMm: sizeWithinNodeBudget(part, sizing.size, elementOrder, nodes), maxNodes: MAX_MESH_NODES } }
+      : {}),
+    largestSizeMm: Number((LARGEST_MESHER_SIZE_RATIO * part.diagonal).toPrecision(3))
+  };
+}

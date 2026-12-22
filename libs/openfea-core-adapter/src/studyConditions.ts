@@ -415,7 +415,9 @@ const BLOCK_FACE_NORMAL_AGREEMENT = Math.cos(Math.PI / 180);
 function remotePointInSolverFrame(label: string, point: Vec3, displayModel: DisplayModel, context: StudyMeshContext): Vec3 {
   const scale = solverUnitsOf(context.model) === "mm-N-s-MPa" ? 1000 : 1;
   if (displayModelUsesUprightSolverFrame(displayModel)) {
-    return displayPointToSolverFrame(point, displayModel).map((value) => value * scale) as Vec3;
+    const metres = displayPointToSolverFrame(point, displayModel);
+    if (!metres) throw new Error(`${label}: the model does not say where the remote point lies on the part.`);
+    return metres.map((value) => value * scale) as Vec3;
   }
   const frame = context.displayFrame;
   if (!frame) throw new Error(`${label}: the mesh does not say where the remote point lies on the part. Generate the mesh again.`);

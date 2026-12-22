@@ -127,6 +127,7 @@ function panelHandlers({ documents, selection, viewer, runs, meshes, playback, e
     onRemoveLoad: documents.removeLoad,
     onLoadCasesChange: documents.setLoadCases,
     onConnectionsChange: documents.setConnections,
+    onMeshSizingChange: documents.setMeshSizing,
     onMeshLocalSizingChange: documents.setMeshLocalSizing,
     onUpdateSolverSettings: documents.updateSolverSettings,
     onChangeStudyType: documents.openStudyOfType,

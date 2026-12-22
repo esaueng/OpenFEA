@@ -53,6 +53,9 @@ const displayModel: DisplayModel = {
   faces: [{ id: "face-top", label: "Top face", color: "#4da3ff", center: [0, 0, 0], normal: [0, 0, 1], stressValue: 0 }]
 };
 
+/** Named like the built-in bracket, whose shape the app can mesh without a file. */
+const bracketModel: DisplayModel = { ...displayModel, name: "Bracket with a rib" };
+
 const study: Study = {
   id: "study-1",
   projectId: "project-1",
@@ -291,7 +294,7 @@ describe("RightPanel advanced loads", () => {
       draftLoadType: "remote_force"
     });
 
-    expect(html).toContain("Remote point coordinates");
+    expect(html).toContain("Point where the force acts");
     expect(html).toContain("not a rigid link (MPC)");
     expect(html).toContain("Surface traction");
     expect(html).toContain("Body force");
@@ -1051,7 +1054,7 @@ describe("RightPanel payload mass controls", () => {
     };
 
     const runHtml = renderPanel("run", { study: detailedStudy });
-    const meshHtml = renderPanel("mesh", { study: { ...detailedStudy, meshSettings: { preset: "ultra", status: "complete", summary: { nodes: 182400, elements: 119808, warnings: [], analysisSampleCount: 45000, quality: "ultra" } } } });
+    const meshHtml = renderPanel("mesh", { displayModel: bracketModel, study: { ...detailedStudy, meshSettings: { preset: "ultra", status: "complete", summary: { nodes: 182400, elements: 119808, warnings: [], analysisSampleCount: 45000, quality: "ultra" } } } });
 
     expect(runHtml).toContain("Simulation settings");
     expect(runHtml).toContain("Local (in-browser)");
@@ -1066,6 +1069,7 @@ describe("RightPanel payload mass controls", () => {
 
   test("does not present preset fallback counts as geometry-specific mesh estimates", () => {
     const meshHtml = renderPanel("mesh", {
+      displayModel: bracketModel,
       study: {
         ...study,
         meshSettings: {
@@ -2625,8 +2629,9 @@ describe("select-then-act and re-targeting (2026-09 review F1, D3, F3)", () => {
 
 describe("mesh step shows the size it asks for and the mesh it made (2026-09 review D13, F5)", () => {
   test("states the target element size for the preset", () => {
-    const html = renderPanel("mesh");
-    expect(html).toContain("target element size 12 mm");
+    expect(renderPanel("mesh", { displayModel: bracketModel })).toContain("target element size 12 mm");
+    // A model the app cannot mesh has no size of its own to state.
+    expect(renderPanel("mesh")).not.toContain("element size 12 mm");
   });
 
   test("offers to show the generated mesh only when a real volume mesh exists", () => {

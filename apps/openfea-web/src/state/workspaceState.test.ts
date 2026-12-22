@@ -33,6 +33,7 @@ describe("results stay when the study changes", () => {
       (documents, runtime) => documents.removeSupport(activeStudyOf(runtime).constraints[0]!.id),
       (documents) => documents.assignMaterial("mat-steel"),
       (documents) => documents.updateSolverSettings({ smallDisplacement: false } as never),
+      (documents) => documents.setMeshSizing({ preset: "medium", targetSizeMm: 4 }),
       (documents) => documents.setMeshLocalSizing([])
     ];
     for (const edit of edits) {
