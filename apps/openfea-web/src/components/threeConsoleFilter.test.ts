@@ -17,12 +17,4 @@ describe("three console filter", () => {
     THREE.warn("WebGLRenderer: something real.", 42);
     expect(warn).toHaveBeenCalledWith("THREE.WebGLRenderer: something real.", 42);
   });
-
-  test("OpenFEA viewer code no longer reads fiber's Clock for frame timing", async () => {
-    const { readFileSync } = await import("node:fs");
-    const { resolve } = await import("node:path");
-    const source = readFileSync(resolve(__dirname, "CadViewer.tsx"), "utf8");
-    expect(source).not.toMatch(/\bclock\.(elapsedTime|getDelta|getElapsedTime)\b/);
-    expect(source).not.toMatch(/new THREE\.Clock\(/);
-  });
 });

@@ -242,9 +242,10 @@ async function run() {
       let hash = null;
       store?.getState().scene.traverse(object => {
         const geometry = object.geometry;
-        const position = geometry?.getAttribute('position');
-        if (!object.isMesh || geometry?.getAttribute('color')?.count !== nodeCount || !position) return;
-        const bytes = new Uint8Array(position.array.buffer, position.array.byteOffset, position.array.byteLength);
+        // The mode shape reaches the vertex shader as displacements; positions stay undeformed.
+        const displacement = geometry?.getAttribute('resultDisplacement');
+        if (!object.isMesh || !geometry.getAttribute('resultScalar') || !(displacement?.count >= nodeCount)) return;
+        const bytes = new Uint8Array(displacement.array.buffer, displacement.array.byteOffset, displacement.array.byteLength);
         let value = 2166136261;
         for (const byte of bytes) value = Math.imul(value ^ byte, 16777619);
         hash = value >>> 0;

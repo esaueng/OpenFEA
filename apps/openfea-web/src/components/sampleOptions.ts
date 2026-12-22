@@ -16,8 +16,8 @@ export const SAMPLE_OPTIONS: SampleOption[] = [
     id: "bracket",
     title: "Bracket Demo",
     shortTitle: "Bracket",
-    description: "Gusseted mounting bracket with bolt-hole supports.",
-    support: "2 mounting holes",
+    description: "Gusseted mounting bracket fixed at its base.",
+    support: "Base underside",
     load: "Top face force",
     thumbnail: "bracket"
   },

@@ -69,7 +69,7 @@ export function ModelPanel({ project, displayModel, study, showDimensions, sampl
   const hasCustomOrientation = orientation.x !== 0 || orientation.y !== 0 || orientation.z !== 0;
   const preconfigured =
     pendingSampleModel === "bracket"
-      ? { support: "2 mounting holes · flange", load: "top face · -Z direction", callout: "An L-bracket is bolted at the flange; a vertical load on the top face creates a peak stress at the inside corner, reduced by the gusset rib." }
+      ? { support: "underside of the base", load: "top face · -Z direction", callout: "An L-bracket is fixed across the underside of its base; a vertical load on the top face runs down the upright, with the highest stress beside the hole." }
       : pendingSampleModel === "plate"
         ? { support: "fixed end face", load: "end payload mass · -Y direction", callout: "A simple beam is fixed at one end and carries a payload mass sitting on the free end, producing bending stress along the span." }
         : { support: "fixed end face", load: "free end face · -Z direction", callout: "A cantilever beam is fixed at one end and loaded at the free end, producing bending stress along the beam span." };

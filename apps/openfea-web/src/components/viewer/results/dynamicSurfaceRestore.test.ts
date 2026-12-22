@@ -1,8 +1,11 @@
 import { expect, test } from "vitest";
 import type { ResultField } from "@openfea/schema";
-import { parseResultBundle } from "../appPersistence";
-import { createPackedResultPlaybackCache } from "../resultFields";
-import { buildSolverSurfaceResultGeometry, solverSurfaceResultFields } from "./CadViewer";
+import { parseResultBundle } from "../../../appPersistence";
+import { resolveResultColorScale } from "../../../resultColorScale";
+import { createPackedResultPlaybackCache } from "../../../resultFields";
+import { solverSurfaceResultFields } from "../../../solverSurfaceFields";
+import { applyResultColorScale } from "./resultMaterials";
+import { ResultSurfaceView } from "./resultSurfaceView";
 
 test("project roundtrip renders the final dynamic stress frame on its retained solver surface", () => {
   const surfaceMesh = {
@@ -22,16 +25,20 @@ test("project roundtrip renders the final dynamic stress frame on its retained s
   expect(restored?.surfaceMesh).toBeDefined();
   const cache = createPackedResultPlaybackCache(restored!.fields)!;
   const selected = solverSurfaceResultFields(restored!.surfaceMesh, cache.fieldsForFrame(20), "stress")!;
-  const geometry = buildSolverSurfaceResultGeometry({
-    surfaceMesh: restored!.surfaceMesh!, scalarField: selected.scalarField,
-    resultMode: "stress", showDeformed: false, deformationScale: 1
-  });
+  const view = new ResultSurfaceView(restored!.surfaceMesh!);
   try {
-    const colors = geometry.getAttribute("color");
-    expect(colors.count).toBe(3);
-    expect(colors.getZ(0)).toBeGreaterThan(colors.getX(0));
-    expect(colors.getX(2)).toBeGreaterThan(colors.getZ(2));
+    view.showFields(selected.scalarField, selected.displacementField);
+    applyResultColorScale(view.uniforms, resolveResultColorScale({ type: "stress", automaticRange: { min: 0, max: 40 } }));
+    const texels = view.uniforms.resultLookup.value.image.data as Uint8Array;
+    const colorAt = (vertex: number) => {
+      const position = (view.geometry.surface.getAttribute("resultScalar").getX(vertex) - view.uniforms.resultMin.value) * view.uniforms.resultInverseSpan.value;
+      const texel = Math.min(texels.length / 4 - 1, Math.floor(position * (texels.length / 4))) * 4;
+      return { red: texels[texel]!, blue: texels[texel + 2]! };
+    };
+    expect(view.geometry.topology.vertexNode).toHaveLength(3);
+    expect(colorAt(0).blue).toBeGreaterThan(colorAt(0).red);
+    expect(colorAt(2).red).toBeGreaterThan(colorAt(2).blue);
     expect(selected.scalarField.values).toEqual([1, 20, 40]);
     expect(restored!.surfaceMesh!.nodeMap).toEqual([0, 4, 7]);
-  } finally { geometry.dispose(); }
+  } finally { view.dispose(); }
 });

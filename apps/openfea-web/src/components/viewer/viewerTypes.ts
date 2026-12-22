@@ -1,0 +1,102 @@
+import type { DisplayFace, DisplayModel, MeshSummary, ResultField, ResultPeakLocation, ResultRenderBounds } from "@openfea/schema";
+import type { ThreeEvent } from "@react-three/fiber";
+import type { ReactNode } from "react";
+import type { RotationAxis } from "../../modelOrientation";
+import type { SolverSurfaceMesh } from "../../projectFile";
+import type { ResolvedResultColorScale } from "../../resultColorScale";
+import type { DeformationScaleMode } from "../../resultDeformation";
+import type { PackedPreparedPlaybackCache } from "../../resultPlaybackCache";
+import type { ResultProbeAnchor, ResultProbePin } from "../../resultSelection";
+import type { SnapResult } from "../../snapping/types";
+import type { UnitSystem } from "../../unitDisplay";
+import type { PayloadObjectSelection, PrintLayerOrientation, ProjectionMode, ResultMode, ResultPlaybackFrameController, SectionPlaneState, StressComponent, ThemeMode, ViewerLoadMarker, ViewerSupportMarker, ViewMode } from "../../workspaceViewTypes";
+import type { StepId } from "../StepNav";
+import type { SafetyFactorLegendBasis } from "./legend/legendMath";
+import type { ResultVolumeField } from "./results/volumeSection";
+import type { PickIntent } from "./selection";
+
+export interface CadViewerProps {
+  displayModel: DisplayModel;
+  importingModelFilename?: string;
+  activeStep: StepId;
+  selectedFaceId: string | null;
+  /** Faces in the working selection besides the primary pick (Ctrl/Cmd-click or the Additional faces checklist). */
+  additionalSelectedFaceIds?: readonly string[];
+  assignedFaceTints?: ViewerFaceTint[];
+  payloadObjectSelectionMode: boolean;
+  selectedPayloadObject: PayloadObjectSelection | null;
+  /** STEP body (`step-object-<n>`) to highlight, e.g. while its material row is hovered. */
+  highlightedBodyId?: string | null;
+  onViewerMiss: () => void;
+  /** `pick.intent` is `toggle` for Ctrl/Cmd-click (add or remove the face) and `replace` for a plain pick. */
+  onSelectFace: (face: DisplayFace, point?: [number, number, number], payloadObject?: PayloadObjectSelection, pick?: { intent: PickIntent }) => void;
+  viewMode: ViewMode;
+  resultsEligible?: boolean;
+  resultMode: ResultMode;
+  stressComponent?: StressComponent;
+  showDeformed: boolean;
+  resultPlaybackPlaying: boolean;
+  showDimensions: boolean;
+  sectionPlane: SectionPlaneState;
+  stressExaggeration: number;
+  /** "fit" (default) exaggerates the shape until it reads; "true_scale" draws it 1:1. */
+  deformationScaleMode?: DeformationScaleMode;
+  /** Draw the element edges over the contours. Off by default. */
+  showElementEdges?: boolean;
+  /** Nodal values on the solid mesh for the frame on screen; colours the section's cut face. */
+  resultVolumeField?: ResultVolumeField;
+  resultFields: ResultField[];
+  resultColorScale?: ResolvedResultColorScale;
+  resultProbes?: ResultProbePin[];
+  onAddResultProbe?: (anchor: ResultProbeAnchor) => void;
+  surfaceMesh?: SolverSurfaceMesh;
+  /** Boundary of the generated volume mesh, drawn in the mesh view (2026-09 review D13). */
+  meshPreviewSurface?: SolverSurfaceMesh;
+  /** Overlay hook: solver-space scene content drawn in the mesh preview's footprint (e.g. worst-element highlight). */
+  meshPreviewOverlay?: ReactNode;
+  /** True while report figures are captured through this viewer (2026-09 review D15). */
+  captureBusy?: boolean;
+  /** Results are from before a study edit; drawn read-only with an outdated note (2026-09 review D4). */
+  resultsStale?: boolean;
+  /** Headline peak per result mode for the legend, e.g. `Peak 2.147 MPa` (2026-09 review F8). */
+  resultPeaks?: Partial<Record<ResultMode, string>>;
+  /** What the safety factor divides by (plan 036 R3.4); the legend names it. Yield when absent. */
+  safetyFactorBasis?: SafetyFactorLegendBasis;
+  /** Where the solver located those peaks on the result surface mesh, when it did. */
+  resultPeakLocations?: Partial<Record<"stress" | "displacement", ResultPeakLocation>>;
+  resultPlaybackBufferCache?: PackedPreparedPlaybackCache | null;
+  resultPlaybackFrameController?: ResultPlaybackFrameController;
+  meshSummary?: MeshSummary;
+  unitSystem: UnitSystem;
+  themeMode: ThemeMode;
+  projectionMode?: ProjectionMode;
+  onProjectionModeChange?: (mode: ProjectionMode) => void;
+  /** View toolbar actions (plan 035, increment 3). */
+  onFitView?: () => void;
+  onToggleDimensions?: () => void;
+  onViewModeChange?: (mode: ViewMode) => void;
+  onSectionPlaneChange?: (plane: SectionPlaneState) => void;
+  fitSignal: number;
+  viewAxis: RotationAxis | null;
+  viewAxisSignal: number;
+  loadMarkers: ViewerLoadMarker[];
+  supportMarkers: ViewerSupportMarker[];
+  printLayerOrientation: PrintLayerOrientation | null;
+  onMeasureDisplayModelDimensions?: (dimensions: NonNullable<DisplayModel["dimensions"]>) => void;
+  onResultRenderBoundsChange?: (bounds: ResultRenderBounds | null) => void;
+  onViewerInteractionChange?: (interacting: boolean) => void;
+  onRegisterCapture?: (capture: (() => Promise<string>) | null) => void;
+}
+
+export type ModelSelectionHit = { face: DisplayFace; point: [number, number, number]; payloadObject?: PayloadObjectSelection; snapResult?: SnapResult | null };
+export type ModelPickHandlers = {
+  onPointerMove?: (event: ThreeEvent<PointerEvent>) => void;
+  onPointerOut?: () => void;
+  onClick?: (event: ThreeEvent<MouseEvent>) => void;
+};
+
+/** A face that carries a support or load, tinted in its marker colour (2026-09 review F2). */
+export interface ViewerFaceTint {
+  faceId: string;
+  color: string;
+}

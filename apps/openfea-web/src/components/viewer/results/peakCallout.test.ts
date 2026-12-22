@@ -1,7 +1,8 @@
 import type { ResultField } from "@openfea/schema";
 import * as THREE from "three";
 import { describe, expect, test } from "vitest";
-import { resultPeakCalloutPoint, resultPeakLocationForMode, solverSurfaceDisplayFootprint } from "./CadViewer";
+import { solverSurfaceDisplayFootprint } from "./surfaceFootprint";
+import { resultPeakCalloutPoint, resultPeakLocationForMode } from "./surfaceProbes";
 
 // A 1 m x 0.1 m x 0.2 m block in solver space (metres, Z-up), as the solver surface mesh arrives.
 const surfaceMesh = {
@@ -28,8 +29,7 @@ describe("result peak callout placement", () => {
       surfaceMesh,
       location: { surfaceMeshId: "run-surface", surfaceNodeIndex: 1 },
       footprint,
-      showDeformed: false,
-      deformationScale: 1
+      vectorScale: 0
     });
     expect(footprint.scale).toBeCloseTo(1000, 9);
     // Node 1 is the solver (x max, y min, z min) corner; it lands on the matching corner
@@ -53,16 +53,16 @@ describe("result peak callout placement", () => {
       units: "mm",
       surfaceMeshRef: surfaceMesh.id
     };
-    const args = { surfaceMesh, location: { surfaceMeshId: "run-surface", surfaceNodeIndex: 5 }, footprint: null, displacementField, deformationScale: 1 };
-    const undeformed = resultPeakCalloutPoint({ ...args, showDeformed: false });
-    const deformed = resultPeakCalloutPoint({ ...args, showDeformed: true });
+    const args = { surfaceMesh, location: { surfaceMeshId: "run-surface", surfaceNodeIndex: 5 }, footprint: null, displacementField };
+    const undeformed = resultPeakCalloutPoint({ ...args, vectorScale: 0 });
+    const deformed = resultPeakCalloutPoint({ ...args, vectorScale: 0.05 });
     expect(undeformed).toEqual([1, 0, 0.2]);
     expect(deformed?.[0]).toBeCloseTo(1, 12);
-    expect(deformed?.[2]).toBeLessThan(0.2);
+    expect(deformed?.[2]).toBeCloseTo(0.15, 12);
   });
 
   test("shows nothing when the location cannot be trusted on this mesh", () => {
-    const base = { surfaceMesh, footprint: null, showDeformed: false, deformationScale: 1 };
+    const base = { surfaceMesh, footprint: null, vectorScale: 0 };
     expect(resultPeakCalloutPoint({ ...base, location: undefined })).toBeNull();
     expect(resultPeakCalloutPoint({ ...base, location: { surfaceMeshId: "other-surface", surfaceNodeIndex: 1 } })).toBeNull();
     expect(resultPeakCalloutPoint({ ...base, location: { surfaceMeshId: "run-surface", surfaceNodeIndex: 99 } })).toBeNull();

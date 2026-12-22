@@ -5,7 +5,6 @@ import { STRESS_RAMP } from "../resultColorScale";
 
 const css = readFileSync(resolve(__dirname, "app.css"), "utf8").replace(/\r\n/g, "\n");
 const tokens = readFileSync(resolve(__dirname, "../theme/tokens.css"), "utf8");
-const cadViewer = readFileSync(resolve(__dirname, "../components/CadViewer.tsx"), "utf8");
 const appSource = readFileSync(resolve(__dirname, "../WorkspaceApp.tsx"), "utf8");
 const rightPanel = [
   "RightPanel.tsx",
@@ -73,9 +72,6 @@ describe("app CSS", () => {
   test("centers model import progress over the viewer", () => {
     const importOverlay = cssRule(".viewer-import-overlay");
 
-    expect(cadViewer).toContain('aria-busy={props.importingModelFilename ? true : undefined}');
-    expect(cadViewer).toContain('className="viewer-import-overlay" role="status"');
-    expect(cadViewer).toContain("Large files may take a while.");
     expect(importOverlay).toMatch(/position:\s*absolute/);
     expect(importOverlay).toMatch(/inset:\s*0/);
     expect(importOverlay).toMatch(/place-items:\s*center/);
@@ -150,7 +146,6 @@ describe("app CSS", () => {
     expect(legendScale).toMatch(/height:\s*calc\(10px\s*\*\s*var\(--analysis-legend-scale,\s*1\)\)/);
     expect(legendScale).not.toMatch(/background:/);
     expect(css).not.toContain(".analysis-legend.safety-scale");
-    expect(cadViewer).toContain('style={{ background: resultScaleCssGradient(colorScale) }}');
     // Tick values sit at the legend's base size: at 0.9x they rendered below 10px.
     expect(cssRule(".legend-values")).toMatch(/font-size:\s*calc\(var\(--fs-mini\)\s*\*\s*var\(--analysis-legend-scale,\s*1\)\)/);
   });
@@ -439,26 +434,6 @@ describe("app CSS", () => {
     expect(cssRule(".coffee-label")).toMatch(/display:\s*inline-flex/);
   });
 
-  test("covers the gap between the viewer mounting and the scene drawing", () => {
-    // CadViewer's own render returns in tens of milliseconds; the seconds-long blank on a
-    // cold boot is the Three scene building inside <Canvas>. The overlay is a DOM sibling
-    // of the canvas so it paints in that first fast render.
-    expect(cadViewer).toContain("<strong>Preparing the 3D view…</strong>");
-    expect(cadViewer).toContain('<SceneFirstFrameSignal onPainted={handleScenePainted} />');
-    // addAfterEffect fires AFTER a rendered frame; useFrame runs before one, so it would
-    // clear the overlay a frame early. Matched against the function's own body.
-    const signalBody = cadViewer.match(/function SceneFirstFrameSignal\([\s\S]*?\n\}/)?.[0] ?? "";
-    expect(signalBody).toContain("addAfterEffect(");
-    expect(signalBody).not.toContain("useFrame(");
-    // Held back so a warm mount never flashes it, and bounded so a scene that never draws
-    // leaves a bare viewport rather than a spinner promising a model that is not coming.
-    expect(cadViewer).toMatch(/SCENE_LOADING_REVEAL_MS = \d+/);
-    expect(cadViewer).toMatch(/SCENE_LOADING_TIMEOUT_MS = \d+/);
-    expect(cadViewer).toContain('setSceneLoadingPhase("expired")');
-    // Never stacked on top of the model-import overlay.
-    expect(cadViewer).toContain('{!props.importingModelFilename && !scenePainted && sceneLoadingPhase === "visible" ? (');
-  });
-
   test("gives the viewer's loading fallback the same treatment as the import overlay", () => {
     // .viewer-loading had no rule at all, so the Suspense fallback rendered unstyled text
     // in the corner of a black box — the first thing a returning user sees on a cold boot.
@@ -653,25 +628,6 @@ describe("app CSS", () => {
     expect(bottomPanel).toContain("matchingTipIds");
     // And the card ground is themed rather than a fixed dark tint.
     expect(cssRule(".tip-card")).toMatch(/background:\s*color-mix/);
-  });
-
-  test("themes the in-canvas scene labels", () => {
-    // These are drawn into the WebGL canvas, so no DOM contrast check can reach them —
-    // which is how a palette built entirely for the dark viewport survived. Measured on the
-    // light ground the load callout ran about 1.7:1; the light entries clear 8:1.
-    expect(cadViewer).toContain("const SceneThemeContext = createContext<ThemeMode>");
-    expect(cadViewer).toContain("<SceneThemeContext.Provider value={props.themeMode}>");
-    expect(cadViewer).toMatch(/function sceneLabelColors\(tone: SceneLabelTone, themeMode: ThemeMode/);
-    expect(cadViewer).toMatch(/const themeMode = useContext\(SceneThemeContext\);\n\s*const colors = sceneLabelColors\(tone, themeMode\);/);
-    expect(cadViewer).toContain('sceneLabelColors("dimension", useContext(SceneThemeContext))');
-    // Every tone carries both roles, so no tone can silently fall back to dark-only.
-    const palette = cadViewer.match(/const SCENE_LABEL_PALETTE[\s\S]*?\n\};/)?.[0] ?? "";
-    for (const tone of ["max", "mid", "min", "load", "active-load", "payload-mass", "dimension", "print", "support", "default"]) {
-      expect(palette, `missing tone ${tone}`).toMatch(new RegExp(`"?${tone}"?:\\s*\\{ dark:.*light:`));
-    }
-    // NOT seeded from the document root: theme-light lives on the .app-shell div, so the
-    // root always reports the dark tokens.
-    expect(cadViewer).not.toMatch(/getComputedStyle\(document\.documentElement\)/);
   });
 
   test("keeps the CSS ramp tokens in step with the one TypeScript definition", () => {

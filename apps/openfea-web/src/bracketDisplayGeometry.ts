@@ -1,0 +1,100 @@
+import type { DisplayFace } from "@openfea/schema";
+import { BRACKET_CORE_CLOUD_GEOMETRY } from "./bracketGeometryMigration";
+
+/**
+ * The Bracket Demo as the setup view draws it, derived from the dimensions the solver meshes,
+ * so the part on screen before a run is the part in the results. Display coordinates are Y-up:
+ * X along the base, Y up the upright, Z across the width.
+ */
+const DISPLAY_UNITS_PER_MM = 0.0325;
+const DISPLAY_ORIGIN_X = -1.55;
+const DISPLAY_ORIGIN_Y = -0.24;
+
+const { base, upright, gusset, holes } = BRACKET_CORE_CLOUD_GEOMETRY.descriptor;
+
+const alongX = (mm: number) => DISPLAY_ORIGIN_X + mm * DISPLAY_UNITS_PER_MM;
+const alongY = (mm: number) => DISPLAY_ORIGIN_Y + mm * DISPLAY_UNITS_PER_MM;
+const acrossZ = (mm: number) => (base.width / 2 - mm) * DISPLAY_UNITS_PER_MM;
+
+/** A solver point (mm, Z-up, origin at the base corner) in display coordinates. */
+export function bracketDisplayPoint([x, y, z]: readonly [number, number, number]): [number, number, number] {
+  return [alongX(x), alongY(z), acrossZ(y)];
+}
+
+// The mesher drills a hole through the base when its centre lies in the base, and across the
+// upright otherwise (bracketHoles in bracketGeo.ts).
+const isBaseHole = ({ center }: { center: number[] }) => center[2]! <= base.height;
+
+export const BRACKET_DISPLAY = {
+  unitsPerMm: DISPLAY_UNITS_PER_MM,
+  outerX: alongX(0),
+  innerX: alongX(upright.width),
+  endX: alongX(base.length),
+  bottomY: alongY(0),
+  baseTopY: alongY(base.height),
+  topY: alongY(upright.height),
+  halfWidth: acrossZ(0),
+  ribEndX: alongX(upright.width + gusset.length),
+  ribTopY: alongY(base.height + gusset.height),
+  ribHalfWidth: (gusset.thickness / 2) * DISPLAY_UNITS_PER_MM,
+  /** Vertical, through the base plate. */
+  baseHoles: holes.filter(isBaseHole).map(({ center, diameter }) => ({
+    x: alongX(center[0]!),
+    z: acrossZ(center[1]!),
+    radius: (diameter / 2) * DISPLAY_UNITS_PER_MM
+  })),
+  /** Horizontal, across the width of the upright. */
+  uprightHoles: holes.filter((hole) => !isBaseHole(hole)).map(({ center, diameter }) => ({
+    x: alongX(center[0]!),
+    y: alongY(center[2]!),
+    radius: (diameter / 2) * DISPLAY_UNITS_PER_MM
+  }))
+};
+
+const BODY_COLOR = "#64748b";
+const midX = upright.width / 2;
+const midY = base.width / 2;
+const ribSlope = Math.hypot(gusset.length, gusset.height);
+
+/** Selectable faces, each with its centre on the surface and its outward normal. */
+export const BRACKET_DISPLAY_FACES: DisplayFace[] = [
+  { id: "face-base-left", label: "Base mounting face", color: "#4da3ff", center: bracketDisplayPoint([base.length / 2, midY, 0]), normal: [0, -1, 0], stressValue: 36 },
+  { id: "face-load-top", label: "Top load face", color: "#f59e0b", center: bracketDisplayPoint([midX, midY, upright.height]), normal: [0, 1, 0], stressValue: 142 },
+  { id: "face-web-front", label: "Brace face", color: "#22c55e", center: bracketDisplayPoint([upright.width + gusset.length / 3, midY - gusset.thickness / 2, base.height + gusset.height / 3]), normal: [0, 0, 1], stressValue: 96 },
+  { id: "face-base-bottom", label: "Base top face", color: "#8b949e", center: bracketDisplayPoint([84, midY, base.height]), normal: [0, 1, 0], stressValue: 54 },
+  { id: "face-upright-hole", label: "Upright through hole", color: "#4da3ff", center: [BRACKET_DISPLAY.uprightHoles[0]!.x, BRACKET_DISPLAY.uprightHoles[0]!.y, BRACKET_DISPLAY.halfWidth], normal: [0, 0, 1], stressValue: 76 },
+  { id: "face-upright-front", label: "Upright front face", color: BODY_COLOR, center: bracketDisplayPoint([midX, 0, 34]), normal: [0, 0, 1], stressValue: 78 },
+  { id: "face-upright-left", label: "Upright outer side", color: BODY_COLOR, center: bracketDisplayPoint([0, midY, upright.height / 2]), normal: [-1, 0, 0], stressValue: 68 },
+  { id: "face-upright-right", label: "Upright inner side", color: BODY_COLOR, center: bracketDisplayPoint([upright.width, midY, (base.height + gusset.height + upright.height) / 2]), normal: [1, 0, 0], stressValue: 86 },
+  { id: "face-base-front", label: "Base front face", color: BODY_COLOR, center: bracketDisplayPoint([(upright.width + base.length) / 2, 0, base.height / 2]), normal: [0, 0, 1], stressValue: 52 },
+  { id: "face-base-end", label: "Base end face", color: BODY_COLOR, center: bracketDisplayPoint([base.length, midY, base.height / 2]), normal: [1, 0, 0], stressValue: 44 },
+  { id: "face-rib-side", label: "Brace sloped face", color: "#22c55e", center: bracketDisplayPoint([upright.width + gusset.length / 2, midY, base.height + gusset.height / 2]), normal: [gusset.height / ribSlope, gusset.length / ribSlope, 0], stressValue: 92 }
+];
+
+const ON_SURFACE = 0.01;
+/** A bore seen end-on is mostly a gap, so a click on its rim counts as a click on the hole. */
+const HOLE_RIM_REACH = 1.65;
+
+/** The bracket face a display-space surface point lies on, or null for one that is not listed. */
+export function bracketFaceIdAt({ x, y, z }: { x: number; y: number; z: number }): string | null {
+  const b = BRACKET_DISPLAY;
+  const on = (value: number, plane: number) => Math.abs(value - plane) <= ON_SURFACE;
+  const onFront = on(z, b.halfWidth);
+  for (const hole of b.uprightHoles) {
+    const distance = Math.hypot(x - hole.x, y - hole.y);
+    if (distance <= hole.radius + ON_SURFACE || (onFront && distance <= hole.radius * HOLE_RIM_REACH)) return "face-upright-hole";
+  }
+  if (onFront) return y > b.baseTopY ? "face-upright-front" : "face-base-front";
+  if (on(y, b.topY)) return "face-load-top";
+  if (on(y, b.bottomY)) return "face-base-left";
+  if (on(x, b.outerX)) return "face-upright-left";
+  if (on(x, b.endX)) return "face-base-end";
+  if (Math.abs(z) <= b.ribHalfWidth + ON_SURFACE && y > b.baseTopY + ON_SURFACE && x > b.innerX + ON_SURFACE) {
+    const acrossSlope = (x - b.innerX) / (b.ribEndX - b.innerX) + (y - b.baseTopY) / (b.ribTopY - b.baseTopY);
+    if (acrossSlope >= 1 - ON_SURFACE) return "face-rib-side";
+    return z > 0 ? "face-web-front" : null;
+  }
+  if (on(y, b.baseTopY)) return "face-base-bottom";
+  if (on(x, b.innerX)) return "face-upright-right";
+  return null;
+}

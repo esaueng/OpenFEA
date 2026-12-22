@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import type { DisplayFace, ResultField, ResultSummary, StructuralResultSummary } from "@openfea/schema";
+import type { ResultField, ResultSummary, StructuralResultSummary } from "@openfea/schema";
 import {
   createPackedResultPlaybackCache,
   createResultFrameCache,
@@ -11,11 +11,8 @@ import {
   interpolatedFieldsForFramePosition,
   nextLoopedResultFrameIndex,
   normalizeTransientFieldRanges,
-  normalizeValueForRender,
   packedResultPlaybackTransferables,
   resultFrameIndexes,
-  resultProbeSamplesForFaces,
-  resultSamplesForFaces,
   solverMeshSummaryFromResults,
   synthesizeModalPhaseFields,
   withDerivedSurfaceSafetyFactorFields
@@ -60,11 +57,6 @@ describe("result mode compatibility", () => {
   });
 });
 
-const faces: DisplayFace[] = [
-  { id: "face-a", label: "A", color: "#fff", center: [0, 0, 0], normal: [0, 1, 0], stressValue: 10 },
-  { id: "face-b", label: "B", color: "#fff", center: [1, 0, 0], normal: [0, 1, 0], stressValue: 20 }
-];
-
 describe("modal phase playback", () => {
   test("synthesizes twenty-four signed phase frames for the selected mode", () => {
     const field: ResultField = {
@@ -88,117 +80,6 @@ describe("modal phase playback", () => {
     expect(frames[6]?.vectors?.[1]?.[1]).toBeCloseTo(0, 12);
     expect(frames[12]?.vectors?.[1]?.[1]).toBeCloseTo(-1, 12);
     expect(frames.every((frame) => frame.modeIndex === 2 && frame.type === "mode_shape")).toBe(true);
-  });
-});
-
-describe("resultSamplesForFaces", () => {
-  test("maps solver field values onto display faces by face order", () => {
-    const fields: ResultField[] = [
-      { id: "stress", runId: "run", type: "stress", location: "face", values: [110, 240], min: 110, max: 240, units: "MPa" }
-    ];
-
-    expect(resultSamplesForFaces(faces, fields, "stress")).toEqual([
-      { face: faces[0], value: 110, normalized: 0 },
-      { face: faces[1], value: 240, normalized: 1 }
-    ]);
-  });
-
-  test("uses neutral values before a solved field is available", () => {
-    expect(resultSamplesForFaces(faces, [], "stress").map((sample) => sample.value)).toEqual([0, 0]);
-    expect(resultSamplesForFaces(faces, [], "displacement").map((sample) => sample.value)).toEqual([0, 0]);
-    expect(resultSamplesForFaces(faces, [], "safety_factor").map((sample) => sample.value)).toEqual([1, 1]);
-  });
-
-  test("uses nodal OpenFEA Core samples when face fields are not present", () => {
-    const fields: ResultField[] = [
-      {
-        id: "stress-node",
-        runId: "run",
-        type: "stress",
-        location: "node",
-        values: [0, 140],
-        min: 0,
-        max: 140,
-        units: "MPa",
-        samples: [
-          { point: [0, 0, 0], normal: [0, 1, 0], value: 0 },
-          { point: [1, 0, 0], normal: [0, 1, 0], value: 140 }
-        ]
-      }
-    ];
-
-    const samples = resultSamplesForFaces(faces, fields, "stress");
-
-    expect(samples.map((sample) => sample.value)).toEqual([0, 140]);
-    expect(samples[0]?.fieldSamples?.map((sample) => sample.value)).toEqual([0, 140]);
-  });
-
-  test("diagnoses sampled fields whose coordinates do not match display face bounds", () => {
-    const fields: ResultField[] = [
-      {
-        id: "stress-node",
-        runId: "run",
-        type: "stress",
-        location: "node",
-        values: [0, 140],
-        min: 0,
-        max: 140,
-        units: "MPa",
-        samples: [
-          { point: [0, 0, 0], normal: [0, 1, 0], value: 0 },
-          { point: [180, 30, 24], normal: [0, 1, 0], value: 140 }
-        ]
-      }
-    ];
-
-    const samples = resultSamplesForFaces(faces, fields, "stress");
-
-    expect(samples.map((sample) => sample.value)).toEqual([0, expect.any(Number)]);
-    expect(samples[0]?.diagnostic).toBe("Result samples appear to be in a different coordinate space than the display model.");
-  });
-
-  test("does not blindly index a short node field across a larger face array or mix static stress fallback", () => {
-    const manyFaces: DisplayFace[] = [
-      ...faces,
-      { id: "face-c", label: "C", color: "#fff", center: [2, 0, 0], normal: [0, 1, 0], stressValue: 999 },
-      { id: "face-d", label: "D", color: "#fff", center: [3, 0, 0], normal: [0, 1, 0], stressValue: 888 },
-      { id: "face-e", label: "E", color: "#fff", center: [4, 0, 0], normal: [0, 1, 0], stressValue: 777 }
-    ];
-    const fields: ResultField[] = [
-      {
-        id: "stress-node",
-        runId: "run",
-        type: "stress",
-        location: "node",
-        values: [1, 2, 3, 4],
-        min: 0,
-        max: 10,
-        units: "MPa"
-      }
-    ];
-
-    const samples = resultSamplesForFaces(manyFaces, fields, "stress");
-
-    expect(samples.map((sample) => sample.value)).toEqual([0, 0, 0, 0, 0]);
-    expect(samples.map((sample) => sample.normalized)).toEqual([0, 0, 0, 0, 0]);
-  });
-
-  test("ranks displacement probes by solved face value instead of fixed face order", () => {
-    const cantileverFaces: DisplayFace[] = [
-      { id: "face-base-left", label: "Fixed end face", color: "#fff", center: [-1.8, 0.18, 0], normal: [-1, 0, 0], stressValue: 132 },
-      { id: "face-load-top", label: "Free end load face", color: "#fff", center: [1.75, 0.18, 0], normal: [1, 0, 0], stressValue: 96 },
-      { id: "face-web-front", label: "Top beam face", color: "#fff", center: [0, 0.42, 0], normal: [0, 1, 0], stressValue: 74 },
-      { id: "face-base-bottom", label: "Beam bottom face", color: "#fff", center: [0, -0.08, 0], normal: [0, -1, 0], stressValue: 46 }
-    ];
-    const fields: ResultField[] = [
-      { id: "displacement", runId: "run", type: "displacement", location: "face", values: [0.131, 12.559, 4.384, 1.2], min: 0.131, max: 12.559, units: "mm" }
-    ];
-
-    expect(resultProbeSamplesForFaces(cantileverFaces, fields, "displacement").map((probe) => [probe.tone, probe.face.id, probe.label])).toEqual([
-      ["max", "face-load-top", "Disp: 12.56 mm"],
-      ["mid", "face-web-front", "Disp: 4.384 mm"],
-      ["min", "face-base-left", "Disp: 0.131 mm"]
-    ]);
   });
 });
 
@@ -280,10 +161,6 @@ describe("dynamic result frames", () => {
     const visible = fieldsForResultFrame(fields, 1);
 
     expect(visible[0]).toMatchObject({ min: 0, max: 399.2 });
-    expect(resultSamplesForFaces(faces, visible, "stress").map((sample) => sample.normalized)).toEqual([
-      60.3 / 399.2,
-      327.5 / 399.2
-    ]);
   });
 
   test("normalizeTransientFieldRanges keeps identical min and max for all stress frames", () => {
@@ -340,19 +217,6 @@ describe("dynamic result frames", () => {
     expect(displacement?.values.length).toBe(3);
     expect(displacement?.vectors?.length).toBe(3);
     expect(displacement?.vectors?.[0]).toEqual([0, 0, 0.5]);
-  });
-
-  test("same scalar value maps to the same normalized value at every dynamic frame", () => {
-    const fields = normalizeTransientFieldRanges([
-      { id: "stress-0", runId: "run", type: "stress", location: "face", values: [50, 20], min: 0, max: 50, units: "MPa", frameIndex: 0, timeSeconds: 0 },
-      { id: "stress-1", runId: "run", type: "stress", location: "face", values: [50, 100], min: 50, max: 100, units: "MPa", frameIndex: 1, timeSeconds: 0.005 }
-    ] satisfies ResultField[]);
-
-    const first = resultSamplesForFaces(faces, fieldsForResultFrame(fields, 0), "stress")[0]?.normalized;
-    const second = resultSamplesForFaces(faces, fieldsForResultFrame(fields, 1), "stress")[0]?.normalized;
-
-    expect(first).toBe(0.5);
-    expect(second).toBe(0.5);
   });
 
   test("keeps static fields locally scaled when building a non-framed result cache", () => {
@@ -648,11 +512,6 @@ describe("dynamic result frames", () => {
     });
     expect(frameOne?.find((field) => field.type === "displacement")?.vectors).toEqual([[0, 0, 0], [0, -4, 0]]);
     expect(halfway?.find((field) => field.type === "displacement")?.vectors).toEqual([[0, 0, 0], [0, -3, 0]]);
-  });
-
-  test("normalizes zero-range render fields to the low end instead of midpoint yellow", () => {
-    expect(normalizeValueForRender(12, 12, 12)).toBe(0);
-    expect(normalizeValueForRender(Number.NaN, 12, 12)).toBe(0);
   });
 
   test("packed playback transferables include every backing buffer", () => {

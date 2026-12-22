@@ -3,8 +3,14 @@ import type { ResultField } from "@openfea/schema";
 import {
   automaticResultFieldRange,
   normalizedResultScaleValue,
+  outOfRangeKey,
+  outOfRangeSide,
+  RESULT_ABOVE_RANGE_COLOR,
+  RESULT_BELOW_RANGE_COLOR,
+  RESULT_COLOR_LOOKUP_SIZE,
   resolveResultColorScale,
   resultColorForValue,
+  resultColorLookup,
   resultRampFloatStops,
   resultScaleCssGradient,
   SAFETY_FACTOR_BANDS,
@@ -14,6 +20,7 @@ import {
   safetyFactorColor,
   safetyFactorLimitPosition,
   stressRampFloatStops,
+  type ResolvedResultColorScale,
   validManualResultRange
 } from "./resultColorScale";
 
@@ -182,5 +189,96 @@ describe("result color scale", () => {
       automaticRange: { min: 2, max: 9 },
       setting: { rangeMode: "manual", bands: "continuous", manualMin: 4, manualMax: 4 }
     })).toMatchObject({ min: 2, max: 9 });
+  });
+});
+
+/** The colour the shader fetches for a value: nearest texel, clamped at the ends. */
+function lookedUpColor(value: number, scale: ResolvedResultColorScale): string {
+  const { min, max, texels } = resultColorLookup(scale);
+  const texel = Math.min(RESULT_COLOR_LOOKUP_SIZE - 1, Math.max(0, Math.floor(((value - min) / (max - min)) * RESULT_COLOR_LOOKUP_SIZE)));
+  return `#${Array.from(texels.subarray(texel * 4, texel * 4 + 3), (channel) => channel.toString(16).padStart(2, "0")).join("")}`;
+}
+
+function channelDistance(a: string, b: string): number {
+  return Math.max(...channels(a).map((channel, index) => Math.abs(channel - channels(b)[index]!)));
+}
+
+describe("contour colour table", () => {
+  const scales: Array<[string, ResolvedResultColorScale]> = [
+    ["stress", baseScale],
+    ["displacement", { ...baseScale, type: "displacement", component: undefined }],
+    ["signed principal stress", { ...baseScale, component: "principal_max", min: -20, max: 80 }],
+    ["safety factor", resolveResultColorScale({ type: "safety_factor", automaticRange: { min: 0, max: 9 } })]
+  ];
+
+  it.each(scales)("matches the legend's colour for %s to within one texel", (_name, scale) => {
+    for (let step = 0; step <= 500; step += 1) {
+      const value = scale.min + ((step + 0.5) / 501) * (scale.max - scale.min);
+      // A texel is 1/768 of the range; the steepest ramp segment moves under 3 levels in one.
+      expect(channelDistance(lookedUpColor(value, scale), resultColorForValue(value, scale))).toBeLessThanOrEqual(3);
+    }
+  });
+
+  it("holds one flat colour per band and changes exactly at the band edge", () => {
+    const bands = { ...baseScale, bands: "bands8" as const };
+    const colors = new Set<string>();
+    for (let band = 0; band < 8; band += 1) {
+      const low = band * 12.5;
+      expect(lookedUpColor(low, bands)).toBe(lookedUpColor(low + 12.499, bands));
+      expect(lookedUpColor(low, bands)).toBe(resultColorForValue(low + 6, bands));
+      colors.add(lookedUpColor(low, bands));
+    }
+    expect(colors.size).toBe(8);
+  });
+
+  it("keeps the safety-factor edges at exactly 1 and 2", () => {
+    const safety = resolveResultColorScale({ type: "safety_factor", automaticRange: { min: 0, max: 9 } });
+    for (const edge of [1, 2]) {
+      expect(channelDistance(lookedUpColor(edge - 1e-6, safety), lookedUpColor(edge, safety))).toBeGreaterThan(40);
+    }
+  });
+});
+
+describe("manual colour range", () => {
+  const manual = (type: ResolvedResultColorScale["type"], manualMin: number, manualMax: number) => resolveResultColorScale({
+    type, automaticRange: { min: 0, max: 100 }, setting: { rangeMode: "manual", bands: "continuous", manualMin, manualMax }
+  });
+
+  it("marks values outside it instead of painting them as the end colour", () => {
+    const scale = manual("stress", 20, 60);
+    expect(resultColorForValue(10, scale)).toBe(RESULT_BELOW_RANGE_COLOR);
+    expect(resultColorForValue(61, scale)).toBe(RESULT_ABOVE_RANGE_COLOR);
+    expect(resultColorForValue(60, scale)).not.toBe(RESULT_ABOVE_RANGE_COLOR);
+    expect(outOfRangeKey(scale)).toEqual({ below: RESULT_BELOW_RANGE_COLOR, above: RESULT_ABOVE_RANGE_COLOR });
+    // An automatic range spans the field, so nothing can fall outside it.
+    expect(outOfRangeSide(1000, resolveResultColorScale({ type: "stress", automaticRange: { min: 0, max: 100 } }))).toBeNull();
+  });
+
+  it("does not speckle an end value that only 32-bit rounding pushed outside", () => {
+    const scale = manual("stress", 0.1, 0.3);
+    expect(outOfRangeSide(Math.fround(0.1), scale)).toBeNull();
+    expect(outOfRangeSide(Math.fround(0.3), scale)).toBeNull();
+  });
+
+  it("uses out-of-range colours no ramp contains", () => {
+    for (const marker of [RESULT_BELOW_RANGE_COLOR, RESULT_ABOVE_RANGE_COLOR]) {
+      for (const [type, component] of [["stress", "von_mises"], ["stress", "principal_max"], ["displacement", undefined]] as const) {
+        const { texels } = resultColorLookup({ ...baseScale, type, component, min: -50 });
+        let nearest = Number.POSITIVE_INFINITY;
+        for (let index = 0; index < texels.length; index += 4) {
+          const color = `#${Array.from(texels.subarray(index, index + 3), (channel) => channel.toString(16).padStart(2, "0")).join("")}`;
+          nearest = Math.min(nearest, deltaE(lab(linear(color)), lab(linear(marker))));
+        }
+        expect(nearest, `${marker} on ${type}/${component}`).toBeGreaterThan(10);
+      }
+    }
+  });
+
+  it("never shows a yielding part as safe: safety-factor colours stay absolute", () => {
+    // A 1-5 range used to clamp SF = 0.8 to the colour of SF = 1.
+    const scale = manual("safety_factor", 1, 5);
+    expect(resultColorForValue(0.8, scale)).toBe(safetyFactorColor(0.8));
+    expect(channelDistance(lookedUpColor(0.8, scale), safetyFactorColor(0.8))).toBeLessThanOrEqual(3);
+    expect(outOfRangeKey(scale).below).toContain(SAFETY_FACTOR_BANDS[0]!.colors[0]);
   });
 });

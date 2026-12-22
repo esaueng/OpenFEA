@@ -48,4 +48,14 @@ Equivalent bolt preload is a static load pair, not a contact model. Preflight re
 
 Starter materials and optional project-scoped custom materials resolve through `@openfea/materials`. The same strict resolver is used by UI assignment, study validation, mesh intake, the browser Core adapter, and reports. An explicit dangling material ID is an error; no solver boundary substitutes a default material. Custom values are stored canonically in Pa and kg/m³, are marked user-supplied/unverified, and remain local to the owning project.
 
+## Result Viewer
+
+`CadViewer.tsx` is the entry the workspace lazy-loads; its scene is built from the modules under `components/viewer`. `viewer/results` draws the solver surface mesh and nothing else: a run without a stored surface mesh shows no contours.
+
+- **Contours.** Each vertex carries the result value, not a color. The fragment shader looks the interpolated value up in a color table, so band edges are sharp and every color shown is one on the legend. Range, banding, and out-of-range colors change the table and two uniforms, never the geometry. Safety factor is interpolated as its reciprocal, because stress is what varies linearly.
+- **Deformation.** `surfaceDeformation` in `resultDeformation.ts` is the only definition of the scale factor. It works in meters from the displacement field's own unit, so the factor does not depend on the display units, and it uses the run's peak displacement, so playing, pausing, and stepping through frames keep one factor. The `true_scale` mode draws the shape at 1:1. The vertex shader applies it.
+- **Element edges.** Edges come from the facet connectivity. A six-node facet is drawn as its three curved sides in two straight halves each, without the lines that only divide it for drawing.
+- **Section.** The solver returns surface data, so the cut face is hatched and carries no result. `ResultVolumeField` in `viewer/results/volumeSection.ts` defines the nodal volume data that would color it, and `sliceVolumeField` cuts that data with the section plane.
+- **Camera.** The view is fitted when the geometry changes or the user asks. Changing the workflow step, the result, or the playback frame does not move it.
+
 The open-section plane belongs to workspace UI state rather than the project model. Three.js local clipping is applied only below explicit geometry roots, including mesh/result materials and line-based feature/undeformed edges. Boundary-condition glyphs, probes, dimensions, and labels are separate scene branches and are not clipped. The WebGL `Open section` label is therefore present in viewer captures without becoming portable project data.

@@ -17,10 +17,10 @@ export const bracketDisplayModel: DisplayModel = {
   bodyCount: 1,
   dimensions: { x: 120, y: 88, z: 34, units: "mm" },
   faces: [
-    { id: "face-base-left", label: "Base mounting holes", color: "#4da3ff", center: [0.65, 0.02, 0.58], normal: [0, 0, 1], stressValue: 36 },
-    { id: "face-load-top", label: "Top load face", color: "#f59e0b", center: [-1.18, 2.53, 0], normal: [0, 1, 0], stressValue: 142 },
-    { id: "face-web-front", label: "Brace face", color: "#22c55e", center: [-0.38, 0.86, 0.42], normal: [0, 0, 1], stressValue: 96 },
-    { id: "face-base-bottom", label: "Base top face", color: "#8b949e", center: [0.45, 0.24, 0], normal: [0, 1, 0], stressValue: 54 }
+    { id: "face-base-left", label: "Base mounting face", color: "#4da3ff", center: [0.4, -0.24, 0], normal: [0, -1, 0], stressValue: 36 },
+    { id: "face-load-top", label: "Top load face", color: "#f59e0b", center: [-1.2575, 2.62, 0], normal: [0, 1, 0], stressValue: 142 },
+    { id: "face-web-front", label: "Brace face", color: "#22c55e", center: [-0.5317, 0.5183, 0.195], normal: [0, 0, 1], stressValue: 96 },
+    { id: "face-base-bottom", label: "Base top face", color: "#8b949e", center: [1.18, 0.085, 0], normal: [0, 1, 0], stressValue: 54 }
   ]
 };
 
@@ -121,9 +121,9 @@ export const bracketDemoProject: Project = {
         },
         {
           id: "selection-fixed-face",
-          name: "Fixed base mounting holes",
+          name: "Fixed base mounting face",
           entityType: "face",
-          geometryRefs: [{ bodyId: "body-bracket", entityType: "face", entityId: "face-base-left", label: "Base mounting holes" }],
+          geometryRefs: [{ bodyId: "body-bracket", entityType: "face", entityId: "face-base-left", label: "Base mounting face" }],
           fingerprint: "face-base-left-v1"
         },
         {

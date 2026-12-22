@@ -1,0 +1,11 @@
+/** The orbit hint names the gestures of the pointer in hand: OrbitControls maps one finger
+ *  to orbit and two fingers to pan and pinch-zoom on touch screens. */
+export function viewerOrbitHint(coarsePointer: boolean): string {
+  return coarsePointer
+    ? "Drag to orbit · two-finger drag to pan · pinch to zoom"
+    : "Drag to orbit · right-drag to pan · scroll to zoom";
+}
+
+/** Contours are only ever drawn on the mesh that was solved. Runs saved before surface
+ *  meshes were stored have none, so the viewer shows the plain model and says so. */
+export const MISSING_RESULT_SURFACE_NOTE = "This run has no stored result surface. Run the simulation again to see contours.";
