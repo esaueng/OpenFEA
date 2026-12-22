@@ -19,7 +19,9 @@ Peak von Mises above the beam-theory value is expected: the fully clamped face a
 real corner stress concentration, and the reported maximum is the unaveraged
 element-peak (node-sampled) von Mises. The Tet10 nodal stress recovery
 (`recoverElementResults`) extrapolates the Gauss-point stress linearly to the element
-nodes; element-centroid maxima systematically clip outer-fiber bending stress.
+nodes; element-centroid maxima systematically clip outer-fiber bending stress. Where the
+material yields the Gauss-point stress is copied to the nodes instead, because an
+extrapolated stress would exceed the yield strength.
 
 Dynamic (mdof Newmark, 0.1 s ramp, damping 0.02): end state lands on the static
 solution within 0.5% on the medium grid; reaction balances the applied load exactly.

@@ -50,6 +50,13 @@ export const TET10_NODE_FROM_GAUSS: ReadonlyArray<ReadonlyArray<number>> = TET10
   (barycentric) => barycentric.map((coordinate) => (coordinate - GAUSS_B) / (GAUSS_A - GAUSS_B))
 );
 
+/**
+ * The same without extrapolating: a corner takes the value of its nearest Gauss
+ * point, an edge node the mean of two. For values that must stay within the
+ * range of the Gauss points, such as stress once the material yields.
+ */
+export const TET10_NODE_FROM_NEAREST_GAUSS: ReadonlyArray<ReadonlyArray<number>> = TET10_NODE_BARYCENTRIC;
+
 // Barycentric gradients with respect to reference coordinates (ξ, η, ζ); L0 = 1 - ξ - η - ζ.
 const BARYCENTRIC_GRADIENTS: ReadonlyArray<readonly [number, number, number]> = [
   [-1, -1, -1],

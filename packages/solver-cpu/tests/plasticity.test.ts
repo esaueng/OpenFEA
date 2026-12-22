@@ -75,6 +75,24 @@ describe("a bar pulled past yield", () => {
   });
 });
 
+test("no stress exceeds the strength of a bent bar without hardening", () => {
+  const strength = 276;
+  const size = 24;
+  const bar = barModel({ size: [180, size, size], cells: [12, 2, 2] });
+  // The plastic hinge of a square section carries strength × size³ / 4.
+  const collapse = (strength * size ** 3) / 4 / 180;
+  const model = withHardening({
+    ...bar,
+    boundaryConditions: [{ name: "clamp", type: "fixed", nodeSet: "leftNodes", components: ["x", "y", "z"] }],
+    loads: [{ name: "tip", type: "surfaceForce", surfaceSet: "right", totalForce: [0, 0, -1.3 * collapse] }]
+  }, [[0, strength]]);
+  const { result, diagnostics } = solved(model);
+  expect(diagnostics.nonlinear.plasticity!.maxPlasticStrain).toBeGreaterThan(0.005);
+  for (const values of [result.vonMises, result.vonMisesPeak!, result.nodalVonMises]) expect(Math.max(...values)).toBeLessThanOrEqual(strength * (1 + 1e-6));
+  expect(Math.max(...result.nodalVonMises)).toBeGreaterThan(0.95 * strength);
+  expect(Math.max(...result.plasticStrain!)).toBeLessThanOrEqual(diagnostics.nonlinear.plasticity!.maxPlasticStrain);
+});
+
 describe("thick cylinder under internal pressure, perfectly plastic", () => {
   // Hill, plane strain; von Mises through the plane-strain yield stress. de Souza Neto, Peric and Owen, section 7.5.1.
   const [inner, outer, youngModulus, poissonRatio, yieldStress] = [0.1, 0.2, 210e9, 0.3, 0.24e9];

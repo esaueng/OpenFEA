@@ -1,7 +1,7 @@
 import type { NormalizedElementBlock, NormalizedOpenFEAModel } from "@openfea/core";
 import { collectTetCoordinates, computeTet4Geometry, computeVonMisesStress, recoverStress, recoverTet4Strain } from "./element";
 import { cyclicVonMises } from "./cycle";
-import { computeTet10Volume, recoverTet10CentroidStrain, recoverTet10GaussStrains, TET10_NODE_COUNT, TET10_NODE_FROM_GAUSS } from "./element-tet10";
+import { computeTet10Volume, recoverTet10CentroidStrain, recoverTet10GaussStrains, TET10_NODE_COUNT, TET10_NODE_FROM_GAUSS, TET10_NODE_FROM_NEAREST_GAUSS } from "./element-tet10";
 import { computeLinearElasticDMatrix } from "./material";
 import { collectElementCoordinates } from "./solver";
 import { elementThermalStrain } from "./thermal-strain";
@@ -47,7 +47,8 @@ type ElementStress = {
  * `temperatureChange` (one value per node) and the `plasticStrain` (six
  * components per Gauss point, see `PlasticState`) when given. Tet4 stress is constant in the element.
  * Tet10 stress is taken at the Gauss points, where it is most accurate, and
- * extrapolated linearly to the nodes. Nodal stress is the volume-weighted
+ * extrapolated linearly to the nodes; where the material yields it is copied
+ * there, because extrapolation would leave the yield surface. Nodal stress is the volume-weighted
  * average of the elements of one material; every surface measure is derived
  * from that averaged tensor.
  */
@@ -375,17 +376,17 @@ function visitElementStress(
         const gauss = recoverTet10GaussStrains(coordinates, elementDisplacement);
         if (!gauss.ok) return gauss;
         volume = gauss.volumes.reduce((sum, value) => sum + value, 0);
-        nodeStress.fill(0);
-        gauss.strains.forEach((gaussStrain, point) => {
+        const gaussStress = gauss.strains.map((gaussStrain, point) => {
           const mechanical = elasticPart(gaussStrain, thermal?.[point + 1] ?? 0, plasticAt(point));
-          const gaussStress = recoverStress(d, mechanical);
-          energy += gauss.volumes[point] * tensorWork(gaussStress, mechanical);
-          for (let local = 0; local < nodeCount; local += 1) {
-            for (let component = 0; component < COMPONENTS; component += 1) {
-              nodeStress[local * COMPONENTS + component] += TET10_NODE_FROM_GAUSS[local][point] * gaussStress[component];
-            }
-          }
+          const stress = recoverStress(d, mechanical);
+          energy += gauss.volumes[point] * tensorWork(stress, mechanical);
+          return stress;
         });
+        stressAtNodes(nodeStress, gaussStress, TET10_NODE_FROM_GAUSS);
+        const yieldStress = plasticStrain && model.materials[block.materialIndex].hardening?.[0][1];
+        if (yieldStress !== undefined && (gaussStress.some((_, point) => plasticAt(point).some((value) => value !== 0)) || largestVonMises(nodeStress) > yieldStress)) {
+          stressAtNodes(nodeStress, gaussStress, TET10_NODE_FROM_NEAREST_GAUSS);
+        }
       }
       // Four symmetric points average to the value at the centroid.
       const plastic = block.type === "Tet4" ? plasticAt(0)
@@ -405,14 +406,28 @@ function visitElementStress(
   return { ok: true };
 }
 
+function stressAtNodes(nodeStress: Float64Array, gaussStress: readonly Float64Array[], weights: typeof TET10_NODE_FROM_GAUSS): void {
+  nodeStress.fill(0);
+  weights.forEach((row, local) => row.forEach((weight, point) => {
+    for (let component = 0; component < COMPONENTS; component += 1) nodeStress[local * COMPONENTS + component] += weight * gaussStress[point][component];
+  }));
+}
+
+function largestVonMises(stress: Float64Array): number {
+  let largest = 0;
+  for (let start = 0; start < stress.length; start += COMPONENTS) largest = Math.max(largest, computeVonMisesStress(stress.subarray(start, start + COMPONENTS)));
+  return largest;
+}
+
 /** The strain that causes stress: the total without thermal expansion and plastic strain. */
 function elasticPart(strain: Float64Array, thermal: number, plastic: Float64Array): Float64Array {
   return strain.map((value, component) => value - (component < 3 ? thermal : 0) - plastic[component]);
 }
 
 /**
- * Nodal averages of a non-negative Gauss-point value, extrapolated and
- * weighted by element volume like the nodal stress.
+ * Nodal averages of a Gauss-point value that is zero in much of the part, such
+ * as plastic strain. It is copied to the nodes and not extrapolated, so it
+ * stays within the range of the Gauss points, and weighted by element volume.
  */
 export function averageAtNodes(model: NormalizedOpenFEAModel, values: Float64Array): Float64Array {
   const sums = new Float64Array(model.counts.nodes);
@@ -426,8 +441,8 @@ export function averageAtNodes(model: NormalizedOpenFEAModel, values: Float64Arr
       const volume = measured.ok ? measured.volume : 0;
       for (let local = 0; local < nodeCount; local += 1) {
         const node = block.connectivity[offset + local];
-        const value = nodeCount === 4 ? values[point] : TET10_NODE_FROM_GAUSS[local].reduce((sum, weight, gauss) => sum + weight * values[point + gauss], 0);
-        sums[node] += volume * Math.max(0, value);
+        const value = nodeCount === 4 ? values[point] : TET10_NODE_FROM_NEAREST_GAUSS[local].reduce((sum, weight, gauss) => sum + weight * values[point + gauss], 0);
+        sums[node] += volume * value;
         weights[node] += volume;
       }
       point += nodeCount === 4 ? 1 : 4;
