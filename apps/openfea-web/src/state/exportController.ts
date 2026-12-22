@@ -246,7 +246,7 @@ export function createExportController(runtime: WorkspaceRuntime, services: Expo
         setPlaybackPlaying: playback.setPlaying,
         getFigureSettings: () => {
           const state = store.getState();
-          return { showDeformed: state.viewer.showDeformed, emphasis: state.viewer.stressExaggeration, colorScale: select.colorScale(state).scale };
+          return { showDeformed: state.viewer.showDeformed, emphasis: state.viewer.stressExaggeration, deformationScaleMode: state.viewer.deformationScaleMode, colorScale: select.colorScale(state).scale };
         },
         resultFields: data.fields,
         surfaceMesh: data.surfaceMesh,

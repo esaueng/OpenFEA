@@ -70,8 +70,8 @@ const surfaceDiagonals = new WeakMap<SolverSurfaceMesh["nodes"], number>();
 
 const METRES_PER_LENGTH_UNIT: Record<string, number> = { m: 1, cm: 0.01, mm: 0.001, in: 0.0254, ft: 0.3048 };
 
-/** How the shape is exaggerated: "fit" makes the peak readable, "true_scale" is 1:1. */
-export type DeformationScaleMode = "fit" | "true_scale";
+/** How the shape is exaggerated: "fit" makes the peak readable, "true_scale" is 1:1, and a factor is drawn as entered. */
+export type DeformationScaleMode = "fit" | "true_scale" | { factor: number };
 
 export interface SurfaceDeformation {
   /** Shift of a surface node, in mesh coordinates, per unit of the displacement field. */
@@ -110,8 +110,9 @@ export function surfaceDeformation(input: {
   const metresPerFieldUnit = METRES_PER_LENGTH_UNIT[displacementField.units];
   const isModeShape = displacementField.type === "mode_shape";
   const trueVectorScale = isModeShape || metresPerFieldUnit === undefined ? null : metresPerFieldUnit / metresPerMeshUnit;
-  if (input.mode === "true_scale" && trueVectorScale !== null) {
-    return { vectorScale: trueVectorScale, factor: 1, capped: false };
+  const chosen = chosenFactor(input.mode);
+  if (chosen !== null && trueVectorScale !== null) {
+    return { vectorScale: trueVectorScale * chosen, factor: chosen, capped: false };
   }
 
   const diagonal = undeformedSurfaceDiagonal(surfaceMesh);
@@ -124,6 +125,16 @@ export function surfaceDeformation(input: {
     factor: trueVectorScale === null ? null : vectorScale / trueVectorScale,
     capped: requested > RESULT_DEFORMATION_CAP_FRACTION
   };
+}
+
+/** The factor a mode asks for, or null when the shape is fitted to the model. */
+function chosenFactor(mode: DeformationScaleMode | undefined): number | null {
+  if (mode === "true_scale") return 1;
+  return typeof mode === "object" && isDeformationFactor(mode.factor) ? mode.factor : null;
+}
+
+export function isDeformationFactor(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value > 0;
 }
 
 export function isSolverSurfaceNodeField(field: ResultField, surfaceMesh: SolverSurfaceMesh, resultMode: ResultMode): boolean {
@@ -182,5 +193,6 @@ export function resolvedDeformation(input: {
 
 /** Rounded the way both the legend and the report caption present a factor. */
 export function formatDeformationFactor(factor: number): string {
-  return factor >= 10 ? Math.round(factor).toLocaleString() : factor.toFixed(1);
+  if (factor >= 10) return Math.round(factor).toLocaleString();
+  return factor >= 1 ? factor.toFixed(1) : String(Number(factor.toPrecision(2)));
 }

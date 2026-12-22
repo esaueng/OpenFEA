@@ -1,5 +1,6 @@
 import type { CustomMaterial, DisplayModel, RunVariantResult, Study } from "@openfea/schema";
 import type { SolveProgressEvent } from "@openfea/solve-pipeline";
+import { volumeBuffers } from "../resultVolumeFile";
 import type { LocalSolveResult } from "./performanceProtocol";
 
 /**
@@ -105,14 +106,14 @@ export function normalizeSolveWorkerError(error: unknown, code?: string): SolveW
 }
 
 /**
- * Big numeric buffers can move instead of copy. Cloud-contract results carry
- * plain JSON arrays today, so this usually returns []; if a future solver hands
- * back typed-array fields they transfer for free.
+ * Big numeric buffers move instead of being copied. Surface fields are plain
+ * arrays today; the values inside the part are typed arrays.
  */
 export function transferablesForSolveResult(result: LocalSolveResult): Transferable[] {
-  return transferablesForFields(result.fields ?? []);
+  return [...transferablesForFields(result.fields ?? []), ...volumeBuffers(result)];
 }
 
+/** The values inside the part are copied: the first streamed case is also part of the final result. */
 export function transferablesForVariant(variant: RunVariantResult): Transferable[] {
   return transferablesForFields(variant.fields);
 }

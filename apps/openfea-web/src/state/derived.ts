@@ -15,6 +15,7 @@ import { automaticResultFieldRange, DEFAULT_RESULT_COLOR_SCALE_SETTING } from ".
 import { derivedStressFieldsForComponent, governingVariantIdForProbe, resolveResultProbe, selectActiveResultField, semanticResultFieldKey, type ResolvedResultProbe } from "../resultSelection";
 import { blockingReadinessItems, readinessForStudy, readinessItemText } from "../runReadiness";
 import { rebaseSafetyFactorFields, rebaseSafetyFactorSummary, resolveSafetyFactorBasis } from "../safetyFactorBasis";
+import { sectionContours as sectionContoursFor } from "../sectionContours";
 import { stepGeometryNeedsRepair } from "../stepGeometryState";
 import { displayModelForUnits, formatResultMetric, resultFieldForUnits, resultSummaryForUnits, type UnitSystem } from "../unitDisplay";
 import { workspaceNoticeFor } from "../workspaceNotice";
@@ -198,6 +199,23 @@ export function createWorkspaceSelectors() {
     }
   );
 
+  /** Contours on the cut face, worked out only while a section is open. */
+  const sectionContours = createSelector(
+    (state: WorkspaceState) => [
+      state.viewer.sectionPlane.enabled ? resultData(state) : null,
+      state.viewer.resultMode,
+      state.viewer.stressComponent,
+      state.playback.frameIndex,
+      state.viewer.modeIndex,
+      state.playback.playing,
+      unitSystem(state),
+      safetyFactorBasis(state).strengthPascals
+    ],
+    (data, resultMode, stressComponent, frameIndex, modeIndex, playing, units, strengthPascals) => (data
+      ? sectionContoursFor({ data, resultMode, stressComponent, frameIndex, modeIndex, playing, unitSystem: units, strengthPascals })
+      : null)
+  );
+
   const modelBodyIds = createSelector(
     (state: WorkspaceState) => [state.viewer.modelBodies],
     (bodies) => (bodies.length > 1 ? bodies.map((body) => body.id) : undefined)
@@ -278,7 +296,7 @@ export function createWorkspaceSelectors() {
     displayModelForUi, selectedFace, workingFaceIds, additionalFaceIds,
     safetyFactorBasis, basisSummary, basisFields, resultSummaryForUi, resultFieldsForUi, resultPeaks,
     frameIndexes, visualFramePosition, visualOrdinalPosition, visibleFields, playbackCacheKey,
-    activeResultSelection, resultDisplayEligible, canonicalField, colorScaleKey, colorScale, resolvedProbes,
+    activeResultSelection, resultDisplayEligible, canonicalField, colorScaleKey, colorScale, resolvedProbes, sectionContours,
     modelBodyIds, readiness, missingRunItems, canRun, canUndo, canRedo, runError, meshError, runProgress, notice,
     assignedFaceTints, loadMarkers, supportMarkers, printLayerOrientation, meshPreviewSurface
   };

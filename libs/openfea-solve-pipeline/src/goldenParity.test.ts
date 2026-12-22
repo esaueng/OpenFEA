@@ -311,6 +311,8 @@ type DeltaStats = {
  * listed here is a contract change and must fail.
  */
 function additiveKeysAfterRecordedRunner(path: string): string[] {
+  // Values inside the part; volume.test.ts in solver-cpu holds them to the surface fields.
+  if (path === "response") return ["volume"];
   // Principal/max-shear identity metadata on result fields.
   if (/^response\.fields\[\d+\]$/u.test(path)) return ["component", "tensorValues"];
   // Solver memory budgeting (bb06839), preconditioner identity (SSOR), and

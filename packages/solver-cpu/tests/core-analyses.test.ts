@@ -149,7 +149,11 @@ describe("nonlinear results", () => {
     expect(nonlinear!.warning).toBeTruthy();
     expect(nonlinear!.plasticity).toMatchObject({ elementCount: 24 });
     expect(nonlinear!.plasticity!.yieldedElements).toBeGreaterThan(0);
-    expect(result.fields.find((field) => field.type === "plastic_strain")!.max).toBeGreaterThan(0);
+    const plasticStrain = result.fields.find((field) => field.type === "plastic_strain")!;
+    expect(plasticStrain.max).toBeGreaterThan(0);
+    // The bar has one element across its section, so its solid mesh holds the surface values and no larger one.
+    const inside = result.volume!.states[0]!.fields.find((field) => field.type === "plastic_strain")!;
+    expect(Math.max(...inside.values)).toBe(Math.fround(plasticStrain.max));
   });
 });
 

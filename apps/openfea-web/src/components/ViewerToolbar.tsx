@@ -8,6 +8,8 @@ interface ViewerToolbarProps {
   projectionMode: ProjectionMode;
   showDimensions: boolean;
   sectionPlane: SectionPlaneState;
+  /** Why the cut face shows no result, when it does not. */
+  sectionNote?: string;
   /** Null hides the mesh toggle (on Results the viewer owns its own view mode). */
   meshShown: boolean | null;
   onCameraView: (view: CameraView) => void;
@@ -93,6 +95,7 @@ export function ViewerToolbar(props: ViewerToolbarProps) {
             <span>Offset · {Math.round(section.offset * 100)}%</span>
             <input type="range" min="0" max="1" step="0.01" value={section.offset} onChange={(event) => props.onSectionPlaneChange?.({ ...section, offset: Number(event.currentTarget.value) })} />
           </label>
+          {props.sectionNote ? <p className="viewer-section-note" role="status">{props.sectionNote}</p> : null}
         </div>
       ) : null}
       <div className="viewer-toolbar" role="toolbar" aria-label="View">

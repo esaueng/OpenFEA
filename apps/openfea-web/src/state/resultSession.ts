@@ -1,5 +1,5 @@
 import { isModeShapeResultSummary } from "@openfea/schema";
-import type { ResultField, ResultSummary, RunVariantRef, RunVariantResult } from "@openfea/schema";
+import type { ResultField, ResultSummary, ResultVolumeMesh, ResultVolumeState, RunVariantRef, RunVariantResult } from "@openfea/schema";
 import type { LocalResultBundle, SolverSurfaceMesh } from "../projectFile";
 import { solverMeshSummaryFromResults, withDerivedSurfaceSafetyFactorFields, type SolverMeshSummary } from "../resultFields";
 
@@ -10,6 +10,9 @@ export interface ResultData {
   variantRefs: RunVariantRef[];
   activeVariantId: string;
   surfaceMesh?: SolverSurfaceMesh;
+  /** Values inside the part for the shown variant, when the run kept them. */
+  volumeMesh?: ResultVolumeMesh;
+  volumeStates?: ResultVolumeState[];
   solverMeshSummary: SolverMeshSummary | null;
 }
 
@@ -105,6 +108,7 @@ export function resultSessionReducer(sessions: ResultSessions, action: ResultSes
             ...session.data,
             summary: variant.summary,
             fields: withDerivedSurfaceSafetyFactorFields({ summary: variant.summary, fields: variant.fields }),
+            volumeStates: variant.volumeStates,
             activeVariantId: variant.id,
             // Dynamic cases are held one at a time: their transient fields stay
             // separate stored records.
@@ -149,6 +153,8 @@ export function resultDataFromBundle(bundle: LocalResultBundle): ResultData {
     variantRefs: variantRefsForBundle(bundle),
     activeVariantId,
     surfaceMesh: bundle.surfaceMesh,
+    volumeMesh: bundle.volumeMesh,
+    volumeStates: bundle.volumeStates,
     solverMeshSummary: bundle.solverMeshSummary ?? solverMeshSummaryFromResults(bundle)
   };
 }
@@ -166,7 +172,7 @@ function variantRefsForBundle(bundle: Pick<LocalResultBundle, "variants" | "vari
 /** The session as a file or backup stores it, or undefined while there is nothing to store. */
 export function resultBundleForSession(session: ResultSession | null | undefined): LocalResultBundle | undefined {
   if (!session?.data?.fields.length) return undefined;
-  const { summary, fields, variants, variantRefs, activeVariantId, surfaceMesh, solverMeshSummary } = session.data;
+  const { summary, fields, variants, variantRefs, activeVariantId, surfaceMesh, volumeMesh, volumeStates, solverMeshSummary } = session.data;
   return {
     activeRunId: session.runId,
     completedRunId: session.runId,
@@ -176,6 +182,8 @@ export function resultBundleForSession(session: ResultSession | null | undefined
     ...(variantRefs.length ? { variantRefs } : {}),
     ...(activeVariantId ? { activeVariantId } : {}),
     ...(surfaceMesh ? { surfaceMesh } : {}),
+    ...(volumeMesh ? { volumeMesh } : {}),
+    ...(volumeStates ? { volumeStates } : {}),
     ...(solverMeshSummary ? { solverMeshSummary } : {})
   };
 }

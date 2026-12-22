@@ -39,12 +39,14 @@ export interface CadViewerProps {
   showDimensions: boolean;
   sectionPlane: SectionPlaneState;
   stressExaggeration: number;
-  /** "fit" (default) exaggerates the shape until it reads; "true_scale" draws it 1:1. */
+  /** "fit" (default) exaggerates the shape until it reads; "true_scale" draws it 1:1; a factor draws it as many times larger. */
   deformationScaleMode?: DeformationScaleMode;
   /** Draw the element edges over the contours. Off by default. */
   showElementEdges?: boolean;
   /** Nodal values on the solid mesh for the frame on screen; colours the section's cut face. */
   resultVolumeField?: ResultVolumeField;
+  /** Why the cut face of a result has no contours. */
+  sectionNote?: string;
   resultFields: ResultField[];
   resultColorScale?: ResolvedResultColorScale;
   resultProbes?: ResultProbePin[];

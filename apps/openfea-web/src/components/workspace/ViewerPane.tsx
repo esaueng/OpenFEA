@@ -67,6 +67,10 @@ function viewerData({ select, playback: player }: Workspace) {
       // sit outside the model and would make the report camera zoom far out.
       showDimensions: viewer.captureViewMode ? false : viewer.showDimensions,
       stressExaggeration: viewer.stressExaggeration,
+      deformationScaleMode: viewer.deformationScaleMode,
+      showElementEdges: viewer.showElementEdges,
+      resultVolumeField: select.sectionContours(state)?.field,
+      sectionNote: select.sectionContours(state)?.note,
       resultFields: select.visibleFields(state),
       resultColorScale: select.colorScale(state).scale,
       sectionPlane: viewer.sectionPlane,

@@ -23,6 +23,7 @@ import {
 } from "@openfea/schema";
 import { BRACKET_GEOMETRY_MIGRATION_NOTE, BRACKET_RESULTS_OUTDATED, refreshBracketSampleGeometry } from "./bracketGeometryMigration";
 import { buildLocalProjectFile, type EmbeddedModelFile, type LocalProjectFile, type LocalResultBundle, type StudyResultBundle } from "./projectFile";
+import { withReadVolume } from "./resultVolumeFile";
 import { LOAD_DIRECTION_LABELS, type LoadApplicationPoint, type LoadDirectionLabel, type LoadType } from "./loadPreview";
 import { AUTOSAVE_STORAGE_KEY, AUTOSAVE_UI_STORAGE_KEY, getBrowserStorage, readStorageItem, type StorageLike } from "./autosaveStorage";
 import type { WorkspaceLogEntry } from "./components/BottomPanel";
@@ -30,6 +31,7 @@ import type { StepId } from "./components/StepNav";
 import type { SampleAnalysisType, SampleModelId } from "./lib/api";
 import type { PayloadObjectSelection, ProjectionMode, ResultMode, StressComponent, ThemeMode, ViewMode } from "./workspaceViewTypes";
 import type { ResultColorScaleSettings } from "./resultColorScale";
+import { isDeformationFactor, type DeformationScaleMode } from "./resultDeformation";
 import type { SectionPlaneState } from "./workspaceViewTypes";
 
 export { AUTOSAVE_STORAGE_KEY, AUTOSAVE_UI_STORAGE_KEY } from "./autosaveStorage";
@@ -57,6 +59,8 @@ export interface WorkspaceUiSnapshot {
   showDimensions: boolean;
   sectionPlane?: SectionPlaneState;
   stressExaggeration: number;
+  deformationScaleMode?: DeformationScaleMode;
+  showElementEdges?: boolean;
   resultFrameIndex?: number;
   resultPlaybackFps?: number;
   resultPlaybackReverseLoop?: boolean;
@@ -364,7 +368,7 @@ export function parseResultBundle(value: unknown, options: ParseResultBundleOpti
   const activeVariantId = requestedActiveVariantId && parsedVariantRefs.some((reference) => reference.id === requestedActiveVariantId)
     ? requestedActiveVariantId
     : structuralVariants[0]?.id;
-  return {
+  return withReadVolume({
     activeRunId: typeof value.activeRunId === "string" ? value.activeRunId : undefined,
     completedRunId: typeof value.completedRunId === "string" ? value.completedRunId : undefined,
     summary: normalizeSummary(summary.data),
@@ -374,7 +378,7 @@ export function parseResultBundle(value: unknown, options: ParseResultBundleOpti
     ...(activeVariantId ? { activeVariantId } : {}),
     ...(surfaceMesh ? { surfaceMesh } : {}),
     ...(solverMeshSummary ? { solverMeshSummary } : {})
-  };
+  }, value.volume);
 }
 
 function normalizeImportedResultSummary(summary: ResultSummary): ResultSummary {
@@ -494,6 +498,11 @@ function parseSolverSurfaceMesh(value: unknown): LocalResultBundle["surfaceMesh"
   };
 }
 
+function parseDeformationScaleMode(value: unknown): DeformationScaleMode {
+  if (value === "true_scale") return value;
+  return isRecord(value) && isDeformationFactor(value.factor) ? { factor: value.factor } : "fit";
+}
+
 export function parseUiSnapshot(value: unknown): WorkspaceUiSnapshot | null {
   if (!isRecord(value)) return null;
   return normalizeUiRunState({
@@ -513,6 +522,8 @@ export function parseUiSnapshot(value: unknown): WorkspaceUiSnapshot | null {
     showDimensions: value.showDimensions === true,
     sectionPlane: parseSectionPlane(value.sectionPlane),
     stressExaggeration: readFiniteNumber(value.stressExaggeration, 1.8),
+    deformationScaleMode: parseDeformationScaleMode(value.deformationScaleMode),
+    showElementEdges: value.showElementEdges === true,
     resultFrameIndex: Math.max(0, Math.trunc(readFiniteNumber(value.resultFrameIndex, 0))),
     resultPlaybackFps: clamp(readFiniteNumber(value.resultPlaybackFps, 12), 1, 60),
     resultPlaybackReverseLoop: value.resultPlaybackReverseLoop === true,

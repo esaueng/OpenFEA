@@ -174,6 +174,10 @@ export type {
   CoreResultPeakLocation,
   CoreResultPeakLocations,
   CoreTransientSummary,
+  CoreVolumeField,
+  CoreVolumeMesh,
+  CoreVolumeResult,
+  CoreVolumeState,
   ProductionSurfaceFieldInvariantInput,
   ProductionSurfaceFieldInvariantOptions,
   SolverSurfaceMesh
@@ -183,6 +187,7 @@ export {
   createCoreResultField,
   solverSurfaceMeshFromModel,
   solverSurfaceWithOwners,
+  solverVolumeWithOwners,
   validateProductionSurfaceFieldInvariant,
   validateCoreResult
 } from "./results";

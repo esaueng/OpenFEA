@@ -2,7 +2,7 @@ export { isBucklingResultSummary, isModalResultSummary, isModeShapeResultSummary
 import { z } from "zod";
 export { ELASTIC_SUPPORT_STIFFNESS_UNITS, SUPPORT_COMPONENTS, elasticSupportStiffness, fixedSupportComponents } from "./supports";
 export type { SupportComponent } from "./supports";
-import { CONSTRAINT_TYPES, LOAD_TYPES, RESULT_FIELD_TYPES, STUDY_ANALYSIS_TYPES, UNSUPPORTED_TYPE } from "./analysisTypes";
+import { CONSTRAINT_TYPES, LOAD_TYPES, RESULT_FIELD_TYPES, STUDY_ANALYSIS_TYPES, UNSUPPORTED_TYPE, type ResultFieldType } from "./analysisTypes";
 export { CONSTRAINT_TYPES, LOAD_TYPES, RESULT_FIELD_TYPES, STUDY_ANALYSIS_TYPES, UNSUPPORTED_TYPE, assertNever, isResultFieldType, isSupportedConstraintType, isSupportedLoadType, isSupportedStudyType } from "./analysisTypes";
 export type { ResultFieldType, SupportedConstraintType, SupportedLoadType, SupportedStudyType } from "./analysisTypes";
 import { carryUnsupportedEntry } from "./unsupportedEntries";
@@ -1312,7 +1312,28 @@ export type ThermalResultSummary = Omit<z.infer<typeof ThermalResultSummarySchem
 export type ResultSummary = StructuralResultSummary | ModalResultSummary | BucklingResultSummary | ThermalResultSummary;
 export type RunVariantKind = z.infer<typeof RunVariantKindSchema>;
 export type GoverningVariantIndex = z.infer<typeof GoverningVariantIndexSchema>;
-export type RunVariantResult = Omit<z.infer<typeof RunVariantResultSchema>, "summary"> & { summary: ResultSummary };
+/** The solid mesh of a result. Mirrors `CoreVolumeMesh` of @openfea/core. */
+export interface ResultVolumeMesh {
+  /** x, y, z per node, undeformed, in the coordinates of the result surface mesh. */
+  nodePositions: Float32Array;
+  connectivity: Uint32Array;
+  nodesPerElement: 4 | 10;
+  /** Yield strength at each node in MPa, 0 where its material has none. */
+  yieldStrengths?: Float32Array;
+}
+/** The fields inside the part at one moment, or of one mode. Mirrors `CoreVolumeState`. */
+export interface ResultVolumeState {
+  frameIndex?: number;
+  modeIndex?: number;
+  fields: Array<{ type: ResultFieldType; component?: StressComponent; units: string; values: Float32Array }>;
+  /** x, y, z per node, in the unit of the displacement or mode-shape field. */
+  displacement?: Float32Array;
+}
+export type RunVariantResult = Omit<z.infer<typeof RunVariantResultSchema>, "summary"> & {
+  summary: ResultSummary;
+  /** Values inside the part. Kept out of the schema: they are typed arrays, stored on this device only or encoded in a project file. */
+  volumeStates?: ResultVolumeState[];
+};
 export type RunVariantRef = z.infer<typeof RunVariantRefSchema>;
 export type MeshConvergenceRung = z.infer<typeof MeshConvergenceRungSchema>;
 export type MeshConvergenceRecord = z.infer<typeof MeshConvergenceRecordSchema>;

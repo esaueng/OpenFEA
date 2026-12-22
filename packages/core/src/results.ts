@@ -19,6 +19,39 @@ export type SolverSurfaceMesh = {
   volumeNodeCount?: number;
 };
 
+/**
+ * The solid mesh of a result, for values inside the part. A node on a material
+ * interface appears once per material, as in the surface mesh.
+ */
+export type CoreVolumeMesh = {
+  /** x, y, z per node, undeformed, in the coordinates of the surface mesh. */
+  nodePositions: Float32Array;
+  /** Node indices, `nodesPerElement` per element. */
+  connectivity: Uint32Array;
+  nodesPerElement: 4 | 10;
+  /** Yield strength at each node in MPa, 0 where its material has none. */
+  yieldStrengths?: Float32Array;
+};
+
+export type CoreVolumeField = {
+  type: "stress" | "displacement" | "plastic_strain" | "mode_shape" | "temperature" | "heat_flux";
+  component?: CoreResultField["component"];
+  units: string;
+  /** One value per node of the volume mesh, by the same averaging rule as the surface field. */
+  values: Float32Array;
+};
+
+/** The fields inside the part at one moment, or of one mode. */
+export type CoreVolumeState = {
+  frameIndex?: number;
+  modeIndex?: number;
+  fields: CoreVolumeField[];
+  /** x, y, z per node, in the unit of the displacement or mode-shape field. */
+  displacement?: Float32Array;
+};
+
+export type CoreVolumeResult = { mesh: CoreVolumeMesh; states: CoreVolumeState[] };
+
 export type CoreResultField = {
   id: string;
   type: "stress" | "displacement" | "velocity" | "acceleration" | "safety_factor" | "mode_shape" | "contact_pressure" | "plastic_strain";
@@ -277,6 +310,8 @@ export type CoreSolveDiagnostics = {
 type CoreSolveResultBase = {
   fields: CoreResultField[];
   surfaceMesh?: SolverSurfaceMesh;
+  /** Absent for meshes that mix linear and quadratic elements. */
+  volume?: CoreVolumeResult;
   diagnostics: unknown[];
   provenance: CoreSolveProvenance;
   artifacts?: {
@@ -389,6 +424,47 @@ export function solverSurfaceWithOwners(
   return { surfaceMesh, nodeBlocks };
 }
 
+/**
+ * The solid mesh with the model node and an element block of each of its
+ * nodes, split by material like `solverSurfaceWithOwners`. Undefined when the
+ * mesh mixes element types.
+ */
+export function solverVolumeWithOwners(
+  model: OpenFEAModelJson | NormalizedOpenFEAModel
+): { volumeMesh: CoreVolumeMesh; nodeMap: number[]; nodeBlocks: number[] } | undefined {
+  const types = new Set(model.elementBlocks.map((block) => block.type));
+  const [type] = types;
+  if (!type || types.size > 1) return undefined;
+  const coordinates = model.nodes.coordinates;
+  const modelNodeCount = Math.floor(coordinates.length / 3);
+  const volumeNodesByMaterial = new Map<string, Int32Array>();
+  const nodeMap: number[] = [];
+  const nodeBlocks: number[] = [];
+  const connectivity = new Uint32Array(model.elementBlocks.reduce((total, block) => total + block.connectivity.length, 0));
+  let written = 0;
+  model.elementBlocks.forEach((block, blockIndex) => {
+    let volumeNodes = volumeNodesByMaterial.get(block.material);
+    if (!volumeNodes) {
+      volumeNodes = new Int32Array(modelNodeCount).fill(-1);
+      volumeNodesByMaterial.set(block.material, volumeNodes);
+    }
+    for (const modelNode of block.connectivity) {
+      if (volumeNodes[modelNode] === -1) {
+        volumeNodes[modelNode] = nodeMap.length;
+        nodeMap.push(modelNode);
+        nodeBlocks.push(blockIndex);
+      }
+      connectivity[written] = volumeNodes[modelNode];
+      written += 1;
+    }
+  });
+  const nodePositions = new Float32Array(nodeMap.length * 3);
+  nodeMap.forEach((modelNode, node) => {
+    for (let axis = 0; axis < 3; axis += 1) nodePositions[node * 3 + axis] = coordinates[modelNode * 3 + axis];
+  });
+  return { volumeMesh: { nodePositions, connectivity, nodesPerElement: type === "Tet10" ? 10 : 4 }, nodeMap, nodeBlocks };
+}
+
 /** Index of the block that holds an element, counting elements through all blocks. */
 function elementBlockLookup(model: OpenFEAModelJson | NormalizedOpenFEAModel): (element: number) => number {
   const ends: number[] = [];
@@ -450,6 +526,7 @@ export function validateCoreResult(result: CoreSolveResult): CoreResultValidatio
     validateTransientProductionSurfaceFields(result, errors);
   }
   validateRequiredDiagnostics(result, errors);
+  validateVolume(result.volume, errors);
 
   return {
     ok: errors.length === 0,
@@ -812,6 +889,7 @@ function validateModalCoreResult(result: CoreModalSolveResult): CoreResultValida
   const errors: CoreResultValidationIssue[] = [];
   validateModes(result, "modal_analysis", "Modal", errors, (field) => field.frequencyHz! > 0 && field.eigenvalue! > 0);
   if (result.summary.massParticipation) validateModalMassParticipation(result.summary, errors);
+  validateVolume(result.volume, errors);
   return { ok: errors.length === 0, errors, warnings: [] };
 }
 
@@ -822,6 +900,7 @@ function validateBucklingCoreResult(result: CoreBucklingSolveResult): CoreResult
   if (![maxStress, maxDisplacement].every(Number.isFinite) || (yieldLoadFactor !== undefined && !(yieldLoadFactor > 0))) {
     errors.push(issue("non-finite-summary", "The buckling reference solution must be finite.", "summary.reference"));
   }
+  validateVolume(result.volume, errors);
   return { ok: errors.length === 0, errors, warnings: [] };
 }
 
@@ -1008,6 +1087,25 @@ function validateSurfaceMesh(surfaceMesh: SolverSurfaceMesh, errors: CoreResultV
     } else if (surfaceMesh.volumeNodeCount !== undefined && volumeNode >= surfaceMesh.volumeNodeCount) {
       errors.push(issue("invalid-surface-node-map", "Surface mesh nodeMap entries must reference existing volume nodes.", `surfaceMesh.nodeMap[${index}]`));
     }
+  });
+}
+
+/** Values inside the part must describe the nodes of the solid mesh they come with. */
+function validateVolume(volume: CoreVolumeResult | undefined, errors: CoreResultValidationIssue[]): void {
+  if (!volume) return;
+  const { nodePositions, connectivity, nodesPerElement, yieldStrengths } = volume.mesh;
+  const nodeCount = nodePositions.length / 3;
+  const wholeElements = connectivity.length > 0 && connectivity.length % nodesPerElement === 0;
+  if (!Number.isInteger(nodeCount) || !wholeElements || !connectivity.every((node) => node < nodeCount) || !nodePositions.every(Number.isFinite)) {
+    errors.push(issue("invalid-volume-mesh", "The volume mesh must hold finite nodes and whole elements that refer to them.", "volume.mesh"));
+  }
+  if (yieldStrengths && yieldStrengths.length !== nodeCount) {
+    errors.push(issue("misaligned-volume-field", "Yield strengths must have one value per volume node.", "volume.mesh.yieldStrengths"));
+  }
+  volume.states.forEach(({ fields, displacement }, index) => {
+    const aligned = fields.every(({ values }) => values.length === nodeCount && values.every(Number.isFinite))
+      && (!displacement || (displacement.length === nodeCount * 3 && displacement.every(Number.isFinite)));
+    if (!aligned) errors.push(issue("misaligned-volume-field", "Volume fields must have one finite value per volume node.", `volume.states[${index}]`));
   });
 }
 
