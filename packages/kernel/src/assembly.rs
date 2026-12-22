@@ -19,7 +19,7 @@ pub struct ElementBlock<'a> {
     pub expansion: f64,
 }
 
-/// Index of the first element whose Jacobian is not positive.
+/// Index of the first element that is inverted or numerically flat.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct InvalidElement(pub usize);
 
@@ -161,10 +161,11 @@ fn stiffness_block<const N: usize, const Q: usize>(
 ) -> Result<(), InvalidElement> {
     for (index, element) in block.connectivity.chunks_exact(N).enumerate() {
         let nodes: [[f64; 3]; N] = gather(coordinates, element);
+        let smallest = smallest_determinant(&nodes);
         let mut stiffness = [[[0.0f64; 9]; N]; N];
         for reference in rule {
             let point = map_gradients(&nodes, &reference.gradients, reference.weight);
-            if !(point.determinant > 0.0) {
+            if !(point.determinant > smallest) {
                 return Err(InvalidElement(first + index));
             }
             add_stiffness(&point, &block.material, &mut stiffness);
@@ -231,11 +232,12 @@ fn geometric_block<const N: usize, const Q: usize>(
 ) -> Result<(), InvalidElement> {
     for (index, element) in block.connectivity.chunks_exact(N).enumerate() {
         let nodes: [[f64; 3]; N] = gather(coordinates, element);
+        let smallest = smallest_determinant(&nodes);
         let local: [[f64; 3]; N] = gather(displacement, element);
         let mut stiffness = [[0.0f64; N]; N];
         for reference in rule {
             let point = map_gradients(&nodes, &reference.gradients, reference.weight);
-            if !(point.determinant > 0.0) {
+            if !(point.determinant > smallest) {
                 return Err(InvalidElement(first + index));
             }
             let mut elastic = strain(&point, &local);
@@ -323,9 +325,10 @@ fn thermal_block<const N: usize, const Q: usize>(
     }
     for (index, element) in block.connectivity.chunks_exact(N).enumerate() {
         let nodes: [[f64; 3]; N] = gather(coordinates, element);
+        let smallest = smallest_determinant(&nodes);
         for reference in rule {
             let point = map_gradients(&nodes, &reference.gradients, reference.weight);
-            if !(point.determinant > 0.0) {
+            if !(point.determinant > smallest) {
                 return Err(InvalidElement(first + index));
             }
             let thermal =
@@ -342,6 +345,21 @@ fn thermal_block<const N: usize, const Q: usize>(
         }
     }
     Ok(())
+}
+
+/// Jacobian determinant below which an element counts as flat, relative to the
+/// cube of its longest node distance. Matches `ELEMENT_GEOMETRY_POLICY` in
+/// solver-cpu, which compares the volume for Tet4 and the determinant for Tet10.
+fn smallest_determinant<const N: usize>(nodes: &[[f64; 3]; N]) -> f64 {
+    let mut longest = 0.0f64;
+    for a in 0..N {
+        for b in 0..a {
+            let square = (0..3).map(|i| (nodes[a][i] - nodes[b][i]).powi(2)).sum();
+            longest = longest.max(square);
+        }
+    }
+    let volumes = if N == 4 { 6.0 } else { 1.0 };
+    volumes * 1e-12 * longest * longest.sqrt()
 }
 
 #[inline]

@@ -12,6 +12,7 @@
 
 use crate::dense::symmetric_eigen;
 use crate::factor::{CsrView, Factor};
+use crate::host;
 use crate::symbolic::Symbolic;
 
 pub const BLOCK: usize = 4;
@@ -55,6 +56,8 @@ pub struct EigenResult {
     pub residuals: Vec<f64>,
     pub converged: usize,
     pub basis: usize,
+    /// The host stopped the iteration; the other fields are incomplete.
+    pub stopped: bool,
 }
 
 /// Finds the `wanted` algebraically largest eigenvalues of `op`.
@@ -106,6 +109,7 @@ pub fn block_lanczos(
     let mut converged = 0usize;
     let mut solved = 0usize;
     let mut next_check = 0usize;
+    let mut stopped = false;
 
     while fresh > 0 {
         let begin = basis.len() - fresh;
@@ -145,6 +149,10 @@ pub fn block_lanczos(
             continue;
         }
         next_check = solved + (solved / 6).max(BLOCK);
+        if host::should_stop(converged as f64 / wanted as f64) {
+            stopped = true;
+            break;
+        }
         let mut matrix = vec![0.0; solved * solved];
         for (j, column) in projected.iter().enumerate() {
             for i in 0..=j.min(solved - 1) {
@@ -200,6 +208,7 @@ pub fn block_lanczos(
         residuals,
         converged,
         basis: solved,
+        stopped,
     }
 }
 

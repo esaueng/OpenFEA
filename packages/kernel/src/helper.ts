@@ -22,7 +22,10 @@ type HelperExports = {
 };
 
 export function runKernelHelper(start: KernelHelperStart): void {
-  const instance = new WebAssembly.Instance(start.module, { env: { memory: start.memory } });
+  const instance = new WebAssembly.Instance(start.module, {
+    // Only the calling thread reports progress; helpers still need the import.
+    env: { memory: start.memory, host_progress: () => 0 }
+  });
   const exports = instance.exports as unknown as HelperExports;
   exports.__stack_pointer.value = start.stackTop;
   exports.__wasm_init_tls(start.tlsBase);

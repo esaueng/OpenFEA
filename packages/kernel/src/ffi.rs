@@ -39,6 +39,7 @@ pub struct Ldlt {
 
 const STATUS_OK: i32 = 0;
 const STATUS_OUT_OF_MEMORY: i32 = 1;
+const STATUS_STOPPED: i32 = 2;
 
 fn zeroed<T: Clone + Default>(length: usize) -> Option<Vec<T>> {
     let mut values = Vec::new();
@@ -172,7 +173,9 @@ pub unsafe extern "C" fn ldlt_factorize(ldlt: *mut Ldlt, matrix: *const Matrix) 
         }
     }
     if let Some(factor) = &mut ldlt.factor {
-        factor.refactorize(&ldlt.symbolic, (*matrix).view());
+        if !factor.refactorize(&ldlt.symbolic, (*matrix).view()) {
+            return STATUS_STOPPED;
+        }
     }
     STATUS_OK
 }
@@ -276,6 +279,9 @@ pub unsafe extern "C" fn eigen_solve(
         tolerance,
         max_basis,
     );
+    if result.stopped {
+        return -1;
+    }
     for (index, value) in result.values.iter().enumerate() {
         *values_out.add(index) = *value;
         *residuals_out.add(index) = result.residuals[index];

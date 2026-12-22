@@ -6,11 +6,12 @@
 //! reported, not hidden, because in this product it means an unconstrained
 //! rigid-body motion or a broken mesh.
 
+use crate::host;
 use crate::pool;
 use crate::simd::{gemm4x4, gemv4, subtract_gemv_transposed4, subtract_outer4};
 use crate::symbolic::{round_up, Panel, Symbolic, GROUP, MAX_PANEL_COLUMNS, NONE};
 use core::ops::Range;
-use core::sync::atomic::{AtomicU32, AtomicUsize, Ordering::*};
+use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering::*};
 use std::sync::Mutex;
 
 /// A symmetric matrix in CSR form. Both triangles must be stored.
@@ -40,6 +41,8 @@ const STORAGE_CHUNK: usize = 4 << 20;
 /// A panel whose own work is below this many flops is not worth splitting
 /// across threads.
 const PARALLEL_PANEL_FLOPS: f64 = 1.5e6;
+/// Flops between progress reports, a few hundredths of a second of work.
+const REPORT_FLOPS: u64 = 200_000_000;
 /// Subtrees handed out per thread, so uneven subtrees still balance.
 const SUBTREES_PER_THREAD: usize = 6;
 
@@ -70,6 +73,28 @@ impl FactorInfo {
         self.perturbed_pivots += other.perturbed_pivots;
         self.first_perturbed = self.first_perturbed.min(other.first_perturbed);
         self.min_pivot_ratio = self.min_pivot_ratio.min(other.min_pivot_ratio);
+    }
+}
+
+/// Work finished by all threads, and whether the host asked to stop.
+struct Progress {
+    done: AtomicU64,
+    reported: AtomicU64,
+    total: f64,
+    stopped: AtomicBool,
+}
+
+impl Progress {
+    /// Counts finished work. False means the factorization must be abandoned.
+    fn advance(&self, flops: f64, reports: bool) -> bool {
+        let done = self.done.fetch_add(flops as u64, Relaxed) + flops as u64;
+        if reports && done - self.reported.load(Relaxed) >= REPORT_FLOPS {
+            self.reported.store(done, Relaxed);
+            if host::should_stop((done as f64 / self.total).min(1.0)) {
+                self.stopped.store(true, Relaxed);
+            }
+        }
+        !self.stopped.load(Relaxed)
     }
 }
 
@@ -131,20 +156,27 @@ impl Factor {
         factor
     }
 
-    pub fn refactorize(&mut self, symbolic: &Symbolic, matrix: CsrView) {
+    /// Returns false when the host stopped it; the factor is then unusable.
+    pub fn refactorize(&mut self, symbolic: &Symbolic, matrix: CsrView) -> bool {
         for chunk in &mut self.storage {
             chunk.fill(0.0);
         }
         let threads = pool::threads();
         let (subtrees, top) = split_tree(symbolic, threads);
         let total = Mutex::new(FactorInfo::empty());
+        let progress = Progress {
+            done: AtomicU64::new(0),
+            reported: AtomicU64::new(0),
+            total: symbolic.panel_flops.iter().sum::<f64>().max(1.0),
+            stopped: AtomicBool::new(false),
+        };
         let this = &*self;
         if !subtrees.is_empty() {
             let next = AtomicUsize::new(0);
-            pool::run(|_| {
+            pool::run(|thread| {
                 let mut workspace = Workspace::new(symbolic.unknowns);
                 let mut info = FactorInfo::empty();
-                loop {
+                'work: loop {
                     let index = next.fetch_add(1, Relaxed);
                     let Some(range) = subtrees.get(index) else {
                         break;
@@ -153,6 +185,9 @@ impl Factor {
                         unsafe {
                             this.factor_panel(symbolic, matrix, panel, &mut workspace, &mut info)
                         };
+                        if !progress.advance(symbolic.panel_flops[panel], thread == 0) {
+                            break 'work;
+                        }
                     }
                 }
                 total.lock().unwrap().merge(&info);
@@ -161,6 +196,9 @@ impl Factor {
         let mut info = total.into_inner().unwrap();
         let mut workspace = Workspace::new(symbolic.unknowns);
         for panel in top {
+            if progress.stopped.load(Relaxed) {
+                break;
+            }
             unsafe {
                 if threads > 1 && symbolic.panel_flops[panel] > PARALLEL_PANEL_FLOPS {
                     this.factor_panel_parallel(symbolic, matrix, panel, &mut workspace, &mut info);
@@ -168,11 +206,13 @@ impl Factor {
                     this.factor_panel(symbolic, matrix, panel, &mut workspace, &mut info);
                 }
             }
+            progress.advance(symbolic.panel_flops[panel], true);
         }
         if symbolic.panels.is_empty() {
             info.min_pivot_ratio = 1.0;
         }
         self.info = info;
+        !progress.stopped.load(Relaxed)
     }
 
     unsafe fn factor_panel(

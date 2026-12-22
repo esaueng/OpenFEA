@@ -4,6 +4,8 @@ import { base64 as singleThreadedWasm } from "./generated/single";
 export type { KernelHelperStart } from "./helper";
 
 const ABI_VERSION = 1;
+const STATUS_OUT_OF_MEMORY = 1;
+const STATUS_STOPPED = 2;
 const PAGE_BYTES = 65_536;
 const HELPER_STACK_BYTES = 1 << 20;
 
@@ -71,6 +73,7 @@ export type EigenRequest = {
   tolerance?: number;
   /** Upper bound on the Krylov basis; the solver stops earlier once converged. */
   maxBasis?: number;
+  onProgress?: KernelProgress;
 };
 
 export type SolidElementBlock = {
@@ -104,6 +107,38 @@ export class KernelMemoryError extends Error {
     super(`The sparse factor needs ${(requiredBytes / 2 ** 20).toFixed(0)} MB, more than the browser provides to WebAssembly.`);
     this.name = "KernelMemoryError";
   }
+}
+
+/** The caller's `onProgress` asked to stop. */
+export class KernelStoppedError extends Error {
+  constructor() {
+    super("The kernel was asked to stop.");
+    this.name = "KernelStoppedError";
+  }
+}
+
+/**
+ * The compiled code aborted, in practice because memory ran out where it cannot
+ * report it. The kernel instance is unusable afterwards; create a new one.
+ */
+export class KernelTrapError extends Error {
+  constructor(cause: unknown) {
+    super("The numerical kernel ran out of memory.", { cause });
+    this.name = "KernelTrapError";
+  }
+}
+
+/**
+ * Receives the finished fraction of a factorization or eigensolution. Return
+ * true to stop it. It runs inside a kernel call, so it must not call the kernel.
+ */
+export type KernelProgress = (fraction: number) => boolean | void;
+
+/** Imports of the compiled module that outlive a single call. */
+type KernelHost = { onProgress?: KernelProgress };
+
+function hostImports(host: KernelHost): { host_progress(fraction: number): number } {
+  return { host_progress: (fraction) => (host.onProgress?.(fraction) ? 1 : 0) };
 }
 
 type KernelExports = {
@@ -154,7 +189,12 @@ export class Kernel {
   private disposed = false;
 
   /** @internal Use `createKernel` or `createKernelSync`. */
-  constructor(instance: WebAssembly.Instance, memory: WebAssembly.Memory | undefined, helpers: KernelHelper[]) {
+  constructor(
+    instance: WebAssembly.Instance,
+    private readonly host: KernelHost,
+    memory?: WebAssembly.Memory,
+    helpers: KernelHelper[] = []
+  ) {
     this.exports = instance.exports as unknown as KernelExports;
     this.memory = memory ?? this.exports.memory!;
     this.helpers = helpers;
@@ -192,6 +232,27 @@ export class Kernel {
     for (const helper of this.helpers) helper.terminate();
   }
 
+  /** False after `dispose` or a trap. */
+  get usable(): boolean {
+    return !this.disposed;
+  }
+
+  /** @internal Makes one long kernel call, reporting to `onProgress`. */
+  run<T>(call: () => T, onProgress?: KernelProgress): T {
+    this.host.onProgress = onProgress;
+    try {
+      return call();
+    } catch (error) {
+      if (!(error instanceof WebAssembly.RuntimeError)) throw error;
+      // Helpers may be parked inside the abandoned job; only termination frees them.
+      this.disposed = true;
+      for (const helper of this.helpers) helper.terminate();
+      throw new KernelTrapError(error);
+    } finally {
+      this.host.onProgress = undefined;
+    }
+  }
+
   /** @internal */
   get raw(): KernelExports {
     if (this.disposed) throw new Error("The OpenFEA kernel was disposed.");
@@ -216,7 +277,7 @@ export class Kernel {
     try {
       return use(pointer);
     } finally {
-      this.exports.kernel_free(pointer, bytes);
+      if (!this.disposed) this.exports.kernel_free(pointer, bytes);
     }
   }
 
@@ -278,7 +339,7 @@ export class SolidOperators {
 
   /** Elastic stiffness ∫BᵀDB dV. The pattern keeps every coupled pair, zeros included. */
   stiffness(): SymmetricCsr {
-    return this.take(this.kernel.raw.solid_stiffness(this.solid));
+    return this.take(this.kernel.run(() => this.kernel.raw.solid_stiffness(this.solid)));
   }
 
   /**
@@ -294,7 +355,8 @@ export class SolidOperators {
       const temperatureAt = pointer + unknowns * 8;
       kernel.f64(pointer, unknowns).set(displacement);
       if (temperatureChange) kernel.f64(temperatureAt, temperatureLength).set(temperatureChange);
-      return this.take(kernel.raw.solid_geometric_stiffness(this.solid, pointer, temperatureChange ? temperatureAt : 0));
+      return this.take(kernel.run(() =>
+        kernel.raw.solid_geometric_stiffness(this.solid, pointer, temperatureChange ? temperatureAt : 0)));
     });
   }
 
@@ -314,7 +376,7 @@ export class SolidOperators {
   }
 
   dispose(): void {
-    if (this.solid) this.kernel.raw.solid_free(this.solid);
+    if (this.solid && this.kernel.usable) this.kernel.raw.solid_free(this.solid);
     this.solid = 0;
   }
 
@@ -345,7 +407,7 @@ export class SparseFactor {
     const { blocks, count } = denseBlocks(blockOf, matrix.rowCount);
     this.ldlt = kernel.withScratch(Math.max(blocks.length, 1) * 4, (pointer) => {
       kernel.u32(pointer, blocks.length).set(blocks);
-      return kernel.raw.ldlt_new(this.matrix, pointer, count);
+      return kernel.run(() => kernel.raw.ldlt_new(this.matrix, pointer, count));
     });
     this.plan = kernel.withScratch(32, (pointer) => {
       kernel.raw.ldlt_stats(this.ldlt, pointer);
@@ -355,13 +417,16 @@ export class SparseFactor {
   }
 
   /** Factors the analysed matrix, or the same pattern with new `values`. */
-  factorize(values?: Float64Array): FactorInfo {
+  factorize(values?: Float64Array, onProgress?: KernelProgress): FactorInfo {
     const kernel = this.kernel;
     if (values) {
       if (values.length < this.entries) throw new Error("Factor values do not match the analysed pattern.");
       kernel.f64(kernel.raw.matrix_values(this.matrix), this.entries).set(values.subarray(0, this.entries));
     }
-    if (kernel.raw.ldlt_factorize(this.ldlt, this.matrix) !== 0) throw new KernelMemoryError(this.plan.factorBytes);
+    this.factorInfo = undefined;
+    const status = kernel.run(() => kernel.raw.ldlt_factorize(this.ldlt, this.matrix), onProgress);
+    if (status === STATUS_OUT_OF_MEMORY) throw new KernelMemoryError(this.plan.factorBytes);
+    if (status === STATUS_STOPPED) throw new KernelStoppedError();
     this.factorInfo = kernel.withScratch(32, (pointer) => {
       kernel.raw.ldlt_info(this.ldlt, pointer);
       const [negativePivots, perturbedPivots, first, minPivotRatio] = kernel.f64(pointer, 4);
@@ -427,10 +492,11 @@ export class SparseFactor {
         const vectorsAt = diagonalAt + diagonalLength * 8;
         kernel.f64(pointer, header).fill(0);
         if (request.operator instanceof Float64Array) kernel.f64(diagonalAt, unknowns).set(request.operator.subarray(0, unknowns));
-        const convergedCount = kernel.raw.eigen_solve(
+        const convergedCount = kernel.run(() => kernel.raw.eigen_solve(
           this.ldlt, operatorMatrix, diagonalLength ? diagonalAt : 0, innerMatrix, count,
           request.tolerance ?? 1e-8, maxBasis, pointer, residualsAt, vectorsAt, basisAt
-        );
+        ), request.onProgress);
+        if (convergedCount < 0) throw new KernelStoppedError();
         const [basisSize, returned] = kernel.f64(basisAt, 2);
         const vectors = kernel.f64(vectorsAt, returned * unknowns);
         return {
@@ -442,14 +508,14 @@ export class SparseFactor {
         };
       });
     } finally {
-      if (operatorMatrix) kernel.raw.matrix_free(operatorMatrix);
-      if (innerMatrix) kernel.raw.matrix_free(innerMatrix);
+      if (operatorMatrix && kernel.usable) kernel.raw.matrix_free(operatorMatrix);
+      if (innerMatrix && kernel.usable) kernel.raw.matrix_free(innerMatrix);
     }
   }
 
   dispose(): void {
-    if (this.ldlt) this.kernel.raw.ldlt_free(this.ldlt);
-    if (this.matrix) this.kernel.raw.matrix_free(this.matrix);
+    if (this.ldlt && this.kernel.usable) this.kernel.raw.ldlt_free(this.ldlt);
+    if (this.matrix && this.kernel.usable) this.kernel.raw.matrix_free(this.matrix);
     this.ldlt = 0;
     this.matrix = 0;
     this.factorInfo = undefined;
@@ -491,7 +557,8 @@ let singleThreadedModule: WebAssembly.Module | undefined;
 /** Compiles and starts a single-threaded kernel without yielding. */
 export function createKernelSync(): Kernel {
   singleThreadedModule ??= new WebAssembly.Module(decodeBase64(singleThreadedWasm));
-  return new Kernel(new WebAssembly.Instance(singleThreadedModule, {}), undefined, []);
+  const host: KernelHost = {};
+  return new Kernel(new WebAssembly.Instance(singleThreadedModule, { env: hostImports(host) }), host);
 }
 
 export type CreateKernelOptions = {
@@ -514,11 +581,12 @@ export async function createKernel(options: CreateKernelOptions = {}): Promise<K
   if (!memory) return createKernelSync();
   const { base64 } = await import("./generated/threads");
   const module = await WebAssembly.compile(decodeBase64(base64));
-  const instance = await WebAssembly.instantiate(module, { env: { memory } });
+  const host: KernelHost = {};
+  const instance = await WebAssembly.instantiate(module, { env: { memory, ...hostImports(host) } });
   const exports = instance.exports as unknown as KernelExports;
   const tlsBytes = Number(exports.__tls_size?.value ?? 0);
   const helpers: KernelHelper[] = [];
-  const kernel = new Kernel(instance, memory, helpers);
+  const kernel = new Kernel(instance, host, memory, helpers);
   for (let index = 0; index < helperCount; index += 1) {
     // Stack grows down from its top; thread-local storage sits above it.
     const block = exports.kernel_alloc(HELPER_STACK_BYTES + tlsBytes + 256);

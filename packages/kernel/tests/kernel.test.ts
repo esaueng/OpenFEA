@@ -1,6 +1,6 @@
 import { Worker } from "node:worker_threads";
 import { afterAll, describe, expect, it } from "vitest";
-import { createKernel, createKernelSync, InvalidElementError, type Kernel, type SpawnKernelHelper, type SymmetricCsr } from "../src/index";
+import { createKernel, createKernelSync, InvalidElementError, KernelStoppedError, type Kernel, type SpawnKernelHelper, type SymmetricCsr } from "../src/index";
 
 /** Seven-point Laplacian on an n³ grid, times `shift` added to the diagonal. */
 function laplacian(n: number, shift = 0): SymmetricCsr {
@@ -104,6 +104,19 @@ describe("sparse factorization", () => {
     const info = factor.factorize();
     expect(info.perturbedPivots).toBe(1);
     expect(info.firstPerturbedUnknown).toBeGreaterThanOrEqual(0);
+  });
+
+  it("reports progress and stops on request", () => {
+    const factor = createKernelSync().analyze(laplacian(24));
+    const fractions: number[] = [];
+    factor.factorize(undefined, (fraction) => { fractions.push(fraction); });
+    expect(fractions.length).toBeGreaterThan(0);
+    expect(fractions).toEqual([...fractions].sort((a, b) => a - b));
+    expect(fractions.at(-1)).toBeLessThanOrEqual(1);
+    expect(() => factor.factorize(undefined, () => true)).toThrow(KernelStoppedError);
+    // A stopped factorization must not be used, but the plan can be run again.
+    expect(() => factor.solve([new Float64Array(24 ** 3)])).toThrow(/factorize/);
+    expect(factor.factorize().perturbedPivots).toBe(0);
   });
 
   it("refuses to solve before factoring and after disposal", () => {

@@ -19,6 +19,7 @@ pub mod elements;
 pub mod factor;
 pub mod ffi;
 pub mod graph;
+pub mod host;
 pub mod meshgen;
 pub mod ordering;
 pub mod pool;
