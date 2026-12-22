@@ -150,6 +150,27 @@ describe("opening the workspace", () => {
   });
 });
 
+describe("a project this browser cannot store", () => {
+  test("is not left before the user decides, on the start screen too", async () => {
+    const save = vi.fn(async () => "saved" as const);
+    defaultWorkspaceServices.prepareBlobSaveToDisk = async () => ({ save });
+    await openSample();
+    vi.spyOn(indexedDB, "open").mockImplementation(() => { throw new Error("Browser storage is full."); });
+    removeLoad();
+    fireEvent.click(screen.getByRole("button", { name: "Back to start menu" }));
+    const newProject = () => fireEvent.click(screen.getByRole("button", { name: /^New study/ }));
+    newProject();
+    const question = await screen.findByRole("dialog", { name: "Save this project first?" });
+    expect(question.textContent).toContain("Starting a new project closes “Bracket Demo”.");
+    fireEvent.click(within(question).getAllByRole("button", { name: "Keep this project" })[0]!);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    newProject();
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Save to file" }));
+    await screen.findByRole("button", { name: "Untitled Project" });
+    expect(save).toHaveBeenCalledOnce();
+  });
+});
+
 describe("setting up a study", () => {
   test("a pick in the viewer selects a face and adds nothing until the button is pressed", async () => {
     await openSample();
@@ -220,6 +241,188 @@ describe("running", () => {
   });
 });
 
+describe("an edit that is still open in its form", () => {
+  const field = (name: string | RegExp) => screen.getByRole<HTMLInputElement>("textbox", { name });
+  const number = (name: string | RegExp) => screen.getByRole<HTMLInputElement>("spinbutton", { name });
+  const type = (input: HTMLInputElement, value: string) => fireEvent.change(input, { target: { value } });
+  const undoTitle = () => screen.getByRole("button", { name: "Undo last change" }).title;
+  const solvedStudy = () => solver.calls.at(-1)!.study;
+  const solvedLoad = () => solvedStudy().loads[0]!.parameters.value;
+  const next = () => fireEvent.click(screen.getByRole("button", { name: /^Next:/ }));
+  function runFromSearch() {
+    fireEvent.keyDown(document.body, { key: "k", ctrlKey: true });
+    const search = screen.getByRole("combobox", { name: "Search commands" });
+    fireEvent.change(search, { target: { value: "run simulation" } });
+    fireEvent.keyDown(search, { key: "Enter" });
+  }
+  function typeLoad(value: string) {
+    goTo("L1");
+    type(field("Force"), value);
+  }
+
+  test("is solved as the viewer shows it, as one undo step", async () => {
+    // The arrow in the viewer said 2500 N while the solver was given 1000 N.
+    await openSample();
+    typeLoad("2500");
+    expect(viewerProps().loadMarkers?.[0]?.value).toBe(2500);
+    await startRun();
+    expect(solvedLoad()).toBe(2500);
+    expect(undoTitle()).toBe("Undo: Edit load");
+    expect(screen.queryByRole("group", { name: /^L1 load editor/ })).toBeNull();
+    await finishRun();
+    fireEvent.click(screen.getByRole("button", { name: "Undo last change" }));
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Undo last change" }).disabled).toBe(true);
+    expect(viewerProps().resultsStale).toBe(true);
+  });
+
+  test("is solved too when the run is started from the command search", async () => {
+    await openSample();
+    typeLoad("2500");
+    runFromSearch();
+    await waitFor(() => expect(solver.isListening()).toBe(true));
+    expect(solvedLoad()).toBe(2500);
+  });
+
+  test("a form that was only opened changes nothing", async () => {
+    await openSample();
+    goTo("L1");
+    await startRun();
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Undo last change" }).disabled).toBe(true);
+    await finishRun();
+  });
+
+  test("Next stores it, from the button and from the keyboard", async () => {
+    await openSample();
+    typeLoad("2500");
+    next();
+    expect(openItem()).toBe("Mesh");
+    expect(item("L1").textContent).toMatch(/2,500\sN/);
+    typeLoad("1200");
+    fireEvent.keyDown(document.body, { key: "n" });
+    expect(openItem()).toBe("Mesh");
+    expect(item("L1").textContent).toMatch(/1,200\sN/);
+  });
+
+  test("starts and leaves nothing when it cannot be used, and says why at the field", async () => {
+    await openSample();
+    typeLoad("abc");
+    for (const act of [() => fireEvent.click(runButton()), runFromSearch, next, () => fireEvent.keyDown(document.body, { key: "n" })]) {
+      (document.activeElement as HTMLElement).blur();
+      act();
+      await waitFor(() => expect(document.activeElement).toBe(field("Force")));
+      expect(field("Force").value).toBe("abc");
+      expect(statusBar()).toContain("Correct the open edit first.");
+    }
+    expect(solver.calls).toHaveLength(0);
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Undo last change" }).disabled).toBe(true);
+  });
+
+  test("covers supports, materials, mesh sizes and solver settings", async () => {
+    await openSample();
+    goTo("FS 1");
+    fireEvent.click(screen.getByRole("radio", { name: "Chosen components" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "X" }));
+    await startRun();
+    expect(solvedStudy().constraints[0]!.parameters.components).toEqual(["y", "z"]);
+    await finishRun();
+
+    goTo("Mesh");
+    type(field("Element size"), "6");
+    await startRun();
+    expect(solvedStudy().meshSettings.targetSizeMm).toBe(6);
+    await finishRun();
+
+    goTo("Solver settings");
+    fireEvent.click(screen.getByRole("checkbox", { name: "Material can yield" }));
+    type(number("Load steps"), "7");
+    await startRun();
+    expect(solvedStudy().solverSettings).toMatchObject({ loadSteps: 7 });
+    await finishRun();
+  });
+
+  test("a material that was only previewed is stored by Next and by Run", async () => {
+    await openSample();
+    const preview = (name: RegExp) => {
+      goTo("Material");
+      fireEvent.click(screen.getByRole("button", { name: /^Change base material/ }));
+      const library = within(screen.getByRole("dialog", { name: "Material library" }));
+      fireEvent.click(library.getByRole("button", { name }));
+      fireEvent.click(library.getByRole("button", { name: "Select material" }));
+    };
+    preview(/^Steel/);
+    expect(item("Material").textContent).toContain("Aluminum 6061");
+    next();
+    expect(item("Material").textContent).toContain("Steel");
+    preview(/^Aluminum 6061/);
+    await startRun();
+    expect(solvedStudy().materialAssignments[0]!.materialId).toBe("mat-aluminum-6061");
+  });
+
+  test("undo while its form is open shows the stored value again", async () => {
+    await openSample();
+    typeLoad("2500");
+    next();
+    goTo("L1");
+    expect(field("Force").value).toBe("2500");
+    fireEvent.click(screen.getByRole("button", { name: "Undo last change" }));
+    expect(field("Force").value).toBe("1000");
+    await startRun();
+    expect(solvedLoad()).toBe(1000);
+  });
+
+  test("a setting the solver cannot take holds the run back until it is corrected", async () => {
+    await openSample();
+    goTo("Mesh");
+    type(field("Element size"), "-3");
+    fireEvent.blur(field("Element size"));
+    fireEvent.click(runButton());
+    await waitFor(() => expect(document.activeElement).toBe(field("Element size")));
+    expect(statusBar()).toContain("Enter a size above zero.");
+    expect(solver.calls).toHaveLength(0);
+    type(field("Element size"), "6");
+    await startRun();
+    expect(solvedStudy().meshSettings.targetSizeMm).toBe(6);
+  });
+
+  test("a finished run does not close it, and says that the results are ready", async () => {
+    await openSample();
+    await startRun();
+    typeLoad("2500");
+    const runId = "run-local-1";
+    await saveLocalRunResults(runId, staticResults(runId, 3));
+    await act(async () => { await solver.emit({ type: "complete", message: "Simulation complete.", elapsedMs: 900 }); });
+    const notice = await screen.findByText("Results are ready");
+    expect(field("Force").value).toBe("2500");
+    expect(openItem()).toBe("L1");
+    expect(statusBar()).toContain("Results are ready.");
+    fireEvent.click(within(notice.parentElement!).getByRole("button", { name: "Go to Results" }));
+    expect(openItem()).toBe("Results");
+    goTo("Loads");
+    expect(screen.queryByText("Results are ready")).toBeNull();
+  });
+
+  test("a finished run does not close a form for a new entry, or a dialog, that is in use", async () => {
+    await openSample();
+    await startRun();
+    goTo("Supports");
+    fireEvent.change(screen.getByRole("combobox", { name: "Support type" }), { target: { value: "prescribed_displacement" } });
+    const runId = "run-local-1";
+    await saveLocalRunResults(runId, staticResults(runId, 3));
+    await act(async () => { await solver.emit({ type: "complete", message: "Simulation complete.", elapsedMs: 900 }); });
+    await screen.findByText("Results are ready");
+    expect(openItem()).toBe("Supports");
+    expect(screen.getByRole<HTMLInputElement>("combobox", { name: "Support type" }).value).toBe("prescribed_displacement");
+
+    goTo("Material");
+    await startRun();
+    fireEvent.click(screen.getByRole("button", { name: /^Change base material/ }));
+    await saveLocalRunResults("run-local-2", staticResults("run-local-2", 3));
+    await act(async () => { await solver.emit({ type: "complete", message: "Simulation complete.", elapsedMs: 900 }); });
+    await screen.findByText("Results are ready");
+    expect(screen.getByRole("dialog", { name: "Material library" })).toBeTruthy();
+  });
+});
+
 describe("the first thing to do about a result", () => {
   const coarsely = (runId: string): LocalResultBundle => {
     const bundle = computedResults(runId);
@@ -240,6 +443,26 @@ describe("the first thing to do about a result", () => {
     removeLoad();
     goTo("Results");
     expect(screen.queryByRole("button", { name: /Run again with/ })).toBeNull();
+  });
+
+  test("can be started only when the run button can, and changes nothing before that", async () => {
+    let checking = 0;
+    defaultWorkspaceServices.runMeshConvergence = () => { checking += 1; return new Promise(() => {}); };
+    await openSample();
+    await generateMesh();
+    await startRun();
+    await finishRun(3, coarsely);
+    const again = () => screen.getByRole<HTMLButtonElement>("button", { name: "Run again with the fine mesh" });
+    expect(again().disabled).toBe(false);
+    goTo("Mesh");
+    fireEvent.click(screen.getByRole("button", { name: "Check convergence" }));
+    await waitFor(() => expect(checking).toBe(1));
+    goTo("Results");
+    expect(runButton().disabled).toBe(true);
+    expect(again().disabled).toBe(true);
+    fireEvent.click(again());
+    expect(viewerProps().resultsStale).toBe(false);
+    expect(item("Mesh").getAttribute("aria-label")).toContain("Medium · 557 nodes, complete");
   });
 });
 

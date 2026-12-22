@@ -66,6 +66,33 @@ describe("autosave", () => {
     expect(saves).toHaveLength(0);
   });
 
+  test("tells an edit from looking around", async () => {
+    // Two tabs in which nobody edited anything used to end up with a project each.
+    const { store, documents, storage } = await workspace();
+    const changed = () => (storage.save.mock.lastCall as unknown[] | undefined)?.[3];
+    expect(changed()).toBe(true);
+    store.update((state) => patchSlice(state, "navigation", { activeStep: "loads" }));
+    await vi.advanceTimersByTimeAsync(900);
+    expect(storage.save).toHaveBeenCalledTimes(2);
+    expect(changed()).toBe(false);
+    documents.renameProject("Edited");
+    await vi.advanceTimersByTimeAsync(900);
+    expect(changed()).toBe(true);
+    store.update((state) => patchSlice(state, "viewer", { showDimensions: true }));
+    window.dispatchEvent(new Event("pagehide"));
+    expect((storage.writeJournal.mock.lastCall as unknown[] | undefined)?.[2]).toBe(false);
+  });
+
+  test("an edit that could not be saved is still an edit at the next try", async () => {
+    const { store, documents, storage } = await workspace();
+    storage.save.mockRejectedValueOnce(new Error("Browser storage is full."));
+    documents.renameProject("Edited");
+    await vi.advanceTimersByTimeAsync(900);
+    store.update((state) => patchSlice(state, "navigation", { activeStep: "loads" }));
+    await vi.advanceTimersByTimeAsync(900);
+    expect((storage.save.mock.lastCall as unknown[] | undefined)?.[3]).toBe(true);
+  });
+
   test("an edit whose save was still running when the page closed is in the journal", async () => {
     // It was in neither place: IndexedDB drops the write, and the journal took only edits no save had started for.
     const { documents, storage } = await workspace();
@@ -75,7 +102,7 @@ describe("autosave", () => {
     await vi.advanceTimersByTimeAsync(900);
     expect(storage.save).toHaveBeenCalledTimes(2);
     window.dispatchEvent(new Event("pagehide"));
-    expect(storage.writeJournal).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ project: expect.objectContaining({ name: "In flight" }) }));
+    expect(storage.writeJournal).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ project: expect.objectContaining({ name: "In flight" }) }), true);
     storage.writeJournal.mockClear();
     finish();
     await vi.advanceTimersByTimeAsync(0);

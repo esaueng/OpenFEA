@@ -1,5 +1,6 @@
-import type { DisplayModel, NamedSelection, Project, Study } from "@openfea/schema";
-import { thermalSourceOf } from "@openfea/core-adapter";
+import type { DisplayModel, Project, Study } from "@openfea/schema";
+import { payloadContactKey, thermalSourceOf } from "@openfea/core-adapter";
+import { hasPerBodyMaterialAssignments } from "@openfea/materials";
 
 /**
  * Everything a solve reads from the project, as one comparable string. Two
@@ -29,23 +30,35 @@ export function runInputsSignature(project: Pick<Project, "customMaterials" | "g
     loadCombinations: study.loadCombinations?.length ? study.loadCombinations : undefined,
     solverSettings: solverInputs(study),
     mesh: {
-      preset: study.meshSettings.preset,
-      targetSizeMm: study.meshSettings.targetSizeMm,
-      localSizing: study.meshSettings.localSizing?.length ? study.meshSettings.localSizing.map(({ label: _label, ...rule }) => rule) : undefined,
+      ...meshSizes(study),
       meshRef: study.meshSettings.meshRef,
       nodes: study.meshSettings.summary?.nodes,
       elements: study.meshSettings.summary?.elements
     },
-    selections: referencedSelections(study).map((selection) => ({
-      id: selection.id,
-      entityType: selection.entityType,
-      faces: selection.geometryRefs.map(({ bodyId, entityType, entityId }) => ({ bodyId, entityType, entityId }))
-    })),
+    selections: selectionInputs(study, [...study.materialAssignments.map((assignment) => assignment.selectionRef), ...boundaryRefs(study), ...connectionRefs(study)]),
     // Their temperatures are solved on this study's mesh, so their own mesh does not matter.
     thermalStudies: thermalStudies.length ? thermalStudies.map((thermal) => runInputsSignature(project, { ...thermal, meshSettings: study.meshSettings }, displayModel)) : undefined
   });
   signatureCache.set(study, { signature, thermalStudies, customMaterials: project.customMaterials, geometryFiles: project.geometryFiles, coreCloudGeometry: displayModel?.coreCloudGeometry });
   return signature;
+}
+
+/** Everything the mesher reads from the project, as one comparable string: a mesh fits its study while this stays the same. */
+export function meshInputsSignature(project: Pick<Project, "geometryFiles">, study: Study, displayModel?: Pick<DisplayModel, "coreCloudGeometry"> | null): string {
+  const { elementOrder, meshOrder } = study.solverSettings as Record<string, unknown>;
+  // Bodies that are only carried stay out of the mesh. Which ones those are follows from what the supports and loads act on.
+  const carriesBodies = study.loads.some((load) => load.parameters.payloadObject);
+  return stableStringify({
+    ...geometryInputs(project, displayModel),
+    sizes: meshSizes(study),
+    elementOrder,
+    meshOrder,
+    connections: study.contacts.map(({ type, source, target }) => [type, source, target]),
+    bodiesHaveOwnMaterial: hasPerBodyMaterialAssignments(study.materialAssignments),
+    carried: carriesBodies ? study.loads.map((load) => [load.id, load.type, load.selectionRef, payloadContactKey(load)]) : undefined,
+    supported: carriesBodies ? study.constraints.map((constraint) => constraint.selectionRef) : undefined,
+    selections: selectionInputs(study, [...connectionRefs(study), ...(carriesBodies ? boundaryRefs(study) : [])])
+  });
 }
 
 /** The model that is solved, with file contents reduced to an identity. */
@@ -84,14 +97,29 @@ function solverInputs(study: Study): Record<string, unknown> {
   return settings;
 }
 
-function referencedSelections(study: Study): NamedSelection[] {
-  const refs = new Set([
-    ...study.materialAssignments.map((assignment) => assignment.selectionRef),
+function meshSizes({ meshSettings: { preset, targetSizeMm, localSizing } }: Study) {
+  return { preset, targetSizeMm, localSizing: localSizing?.length ? localSizing.map(({ label: _label, ...rule }) => rule) : undefined };
+}
+
+function boundaryRefs(study: Study): unknown[] {
+  return [
     ...[...study.constraints, ...study.loads].flatMap((entry) => [entry.selectionRef, ...(entry.selectionRefs ?? [])]),
-    ...study.loads.map((load) => load.parameters.secondarySelectionRef),
-    ...study.contacts.flatMap((contact) => [contact.source, contact.target])
-  ]);
-  return study.namedSelections.filter((selection) => refs.has(selection.id));
+    ...study.loads.map((load) => load.parameters.secondarySelectionRef)
+  ];
+}
+
+function connectionRefs(study: Study): string[] {
+  return study.contacts.flatMap((contact) => [contact.source, contact.target]);
+}
+
+/** The faces and bodies the refs stand for, without the names people gave them. */
+function selectionInputs(study: Study, refs: readonly unknown[]) {
+  const used = new Set(refs);
+  return study.namedSelections.filter((selection) => used.has(selection.id)).map((selection) => ({
+    id: selection.id,
+    entityType: selection.entityType,
+    faces: selection.geometryRefs.map(({ bodyId, entityType, entityId }) => ({ bodyId, entityType, entityId }))
+  }));
 }
 
 /** A geometry source with its file content reduced to an identity. */

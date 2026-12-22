@@ -141,14 +141,28 @@ export interface NoticeState {
   openNote: string | null;
   /** Why the last project picked on the start screen did not open. */
   startError: string | null;
+  /** A run that finished while a form was in use, until its results are opened. */
+  readyRunId: string | null;
   dismissedKey: string | null;
 }
 
 export interface ImportState {
   active: { id: number; filename: string } | null;
   repairing: boolean;
-  /** A model change that waits for confirmation because it clears study setup. */
-  pendingReplacement: { actionLabel: string; losses: string[]; proceed: () => void } | null;
+  /** A change that waits for confirmation because work would be lost. */
+  pendingReplacement: PendingReplacement | null;
+}
+
+export interface PendingReplacement {
+  /** What is about to happen, e.g. `Replacing the model with cube20.stl`. */
+  actionLabel: string;
+  /** The setup another model clears. */
+  losses: string[];
+  /** The open project's name, when it goes too and this browser could not store it. */
+  unsavedProject?: string;
+  /** Why it could not be saved to a file either. */
+  problem?: string;
+  proceed: () => void;
 }
 
 export interface StorageState {
@@ -248,7 +262,7 @@ export function initialWorkspaceState(seed: WorkspaceSeed = {}): WorkspaceState 
     }, seed.exports),
     imports: slice({ active: null, repairing: false, pendingReplacement: null }, seed.imports),
     messages: slice({ status: "Ready", logs: [{ message: "Ready | Local Mode", at: Date.now() }] }, seed.messages),
-    notices: slice({ importError: null, openNote: null, startError: null, dismissedKey: null }, seed.notices),
+    notices: slice({ importError: null, openNote: null, startError: null, readyRunId: null, dismissedKey: null }, seed.notices),
     storage: slice({ preference: null, recoveryNeeded: false, backupBusy: false, saveFailed: false }, seed.storage),
     preferences: slice({ themeMode: "dark", singleKeyShortcuts: true, outlineDocked: true }, seed.preferences),
     popover: null
@@ -302,6 +316,7 @@ export function settleWorkspace(previous: WorkspaceState, next: WorkspaceState):
   if (state.viewer.probes.length && probeTopology(state) !== probeTopology(previous)) {
     state = { ...state, viewer: { ...state.viewer, probes: [], probeLimitReached: false } };
   }
+  if (state.navigation.activeStep === "results" && state.notices.readyRunId) state = { ...state, notices: { ...state.notices, readyRunId: null } };
   if (state.navigation.activeStep !== "results" && state.playback.playing) state = { ...state, playback: { ...state.playback, playing: false } };
   return state;
 }

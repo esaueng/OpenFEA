@@ -55,7 +55,7 @@ describe("settings per analysis type", () => {
     const modes = screen.getByRole<HTMLInputElement>("spinbutton");
     fireEvent.change(modes, { target: { value: "31" } });
     fireEvent.blur(modes);
-    expect(screen.getByRole("alert").textContent).toBe("Enter a whole number from 1 to 30. A run still uses 6.");
+    expect(screen.getByRole("alert").textContent).toBe("Enter a whole number from 1 to 30. Or press Esc to go back to 6.");
     fireEvent.change(modes, { target: { value: "30" } });
     fireEvent.blur(modes);
     expect(onChange.mock.calls).toEqual([[{ modeCount: 30 }]]);
@@ -84,7 +84,7 @@ describe("frequency response", () => {
     fireEvent.change(lowest, { target: { value: "1000" } });
     fireEvent.blur(lowest);
     expect(onChange).not.toHaveBeenCalled();
-    expect(screen.getByRole("alert").textContent).toBe("Enter a number of at least 0 and below 1000 Hz. It must stay below the highest frequency. A run still uses 100 Hz.");
+    expect(screen.getByRole("alert").textContent).toBe("Enter a number of at least 0 and below 1000 Hz. It must stay below the highest frequency. Or press Esc to go back to 100 Hz.");
   });
 
   test("names the natural frequencies the sweep covers, and that there may be more above them", () => {

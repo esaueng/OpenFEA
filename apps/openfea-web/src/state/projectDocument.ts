@@ -1,5 +1,7 @@
 import type { DisplayModel, Project, Study } from "@openfea/schema";
 import { withRunHistory } from "../runHistory";
+import { studyHasGeneratedMesh } from "../runReadiness";
+import { meshInputsSignature } from "./runInputs";
 
 export const HISTORY_LIMIT = 30;
 
@@ -74,12 +76,19 @@ export function amendProject(document: DocumentState, change: string, amend: (pr
   return { ...document, project, activeStudyId: resolveActiveStudyId(project, document.activeStudyId), lastChange: change };
 }
 
+/** Another name for the project, which undo does not take back: earlier states that share the name get it too. */
+export function withProjectName<Document extends Pick<DocumentState, "undo" | "redo"> & { project: Project }>(document: Document, name: string): Document {
+  const renamed = (project: Project) => (project.name === document.project.name ? { ...project, name } : project);
+  const history = (entries: readonly HistoryEntry[]) => entries.map((entry) => ({ ...entry, project: renamed(entry.project) }));
+  return { ...document, project: renamed(document.project), undo: history(document.undo), redo: history(document.redo) };
+}
+
 export function undoDocument(document: DocumentState): DocumentState {
   const entry = document.undo.at(-1);
   if (!entry || !document.project) return document;
   return {
     ...document,
-    project: withLaterRecords(entry.project, document.project),
+    project: withLaterResults(entry.project, document.project),
     activeStudyId: resolveActiveStudyId(entry.project, entry.activeStudyId),
     undo: document.undo.slice(0, -1),
     redo: [...document.redo, { label: entry.label, project: document.project, activeStudyId: document.activeStudyId }],
@@ -92,7 +101,7 @@ export function redoDocument(document: DocumentState): DocumentState {
   if (!entry || !document.project) return document;
   return {
     ...document,
-    project: withLaterRecords(entry.project, document.project),
+    project: withLaterResults(entry.project, document.project),
     activeStudyId: resolveActiveStudyId(entry.project, entry.activeStudyId),
     undo: [...document.undo, { label: entry.label, project: document.project, activeStudyId: document.activeStudyId }].slice(-HISTORY_LIMIT),
     redo: document.redo.slice(0, -1),
@@ -100,12 +109,19 @@ export function redoDocument(document: DocumentState): DocumentState {
   };
 }
 
-/** The records of finished computations are not edits, so stepping through history keeps them. */
-function withLaterRecords(restored: Project, current: Project): Project {
+/** What was computed since is not an edit, so stepping through history keeps it: the records, and every mesh that still fits its study. */
+function withLaterResults(restored: Project, current: Project): Project {
   const convergence = recordsMissingFrom(restored, restored.convergenceRecords, current.convergenceRecords, (record) => record.id);
   const runs = recordsMissingFrom(restored, restored.runHistory, current.runHistory, (record) => record.runId);
-  const project = convergence.length ? { ...restored, convergenceRecords: [...(restored.convergenceRecords ?? []), ...convergence] } : restored;
+  const meshed = { ...restored, studies: restored.studies.map((study) => withLaterMesh(restored, study, current)) };
+  const project = convergence.length ? { ...meshed, convergenceRecords: [...(restored.convergenceRecords ?? []), ...convergence] } : meshed;
   return runs.length ? withRunHistory(project, [...(restored.runHistory ?? []), ...runs]) : project;
+}
+
+function withLaterMesh(restored: Project, study: Study, current: Project): Study {
+  const later = studyById(current, study.id);
+  if (!later || later.meshSettings === study.meshSettings || !studyHasGeneratedMesh(later)) return study;
+  return meshInputsSignature(restored, study) === meshInputsSignature(current, later) ? { ...study, meshSettings: later.meshSettings } : study;
 }
 
 function recordsMissingFrom<Entry extends { studyId: string }>(project: Project, known: readonly Entry[] = [], current: readonly Entry[] = [], idOf: (record: Entry) => string): Entry[] {

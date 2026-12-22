@@ -21,11 +21,11 @@ import { MeshQualityCard } from "./MeshQualityCard";
 import { MeshLocalSizingSection } from "./MeshLocalSizingSection";
 import { MeshSizeSection, useMeshSizeForm } from "./MeshSizeSection";
 import { QuantityField } from "./QuantityField";
+import { useOpenEdit } from "./useOpenEdit";
 import { Panel, structuralLoadCasesForPanel } from "./PanelChrome";
 import { Collapsible, Info, capitalize } from "./PanelChrome";
 export function MeshPanel({ project, displayModel, study, selectedFace, viewMode, onViewModeChange, onGenerateMesh, onMeshSizingChange, onMeshLocalSizingChange, onCancelMesh, meshPhaseProgress, showWorstMeshElements = false, onShowWorstMeshElementsChange, meshError, onRepairModel, isRepairingModel = false, onRunMeshConvergence, onCancelMeshConvergence, convergenceBusy = false, convergenceProgress = "" }: RightPanelProps) {
   const unitSystem = project.unitSystem;
-  const { preset } = study.meshSettings;
   const sizeForm = useMeshSizeForm(study, displayModel, unitSystem);
   const meshing = Boolean(meshPhaseProgress);
   const meshSummary = study.meshSettings.summary;
@@ -41,6 +41,7 @@ export function MeshPanel({ project, displayModel, study, selectedFace, viewMode
   const [probeEnabled, setProbeEnabled] = useState(false);
   const [probePointMm, setProbePointMm] = useState<[number, number, number]>([Number.NaN, Number.NaN, Number.NaN]);
   const validProbe = probePointMm.every(Number.isFinite);
+  useOpenEdit(probeEnabled && probePointMm.some(Number.isFinite) ? {} : null);
   const extents = useMemo(() => probeEnabled ? solverFrameExtentsMm(study, displayModel) : null, [probeEnabled, study, displayModel]);
   const latestConvergence = staticStudy && convergenceRecordForCase({ project, study: staticStudy, caseId: convergenceCaseId, displayModel });
 
@@ -68,7 +69,7 @@ export function MeshPanel({ project, displayModel, study, selectedFace, viewMode
         disabled={convergenceBusy || previewOnlyGeometry || sizeForm.blocked || (meshing && !onCancelMesh)}
         aria-label={meshing ? "Stop mesh generation" : "Generate mesh"}
         title={previewOnlyGeometry ? PREVIEW_ONLY_GEOMETRY_NOTICE : undefined}
-        onClick={() => meshing ? onCancelMesh?.() : onGenerateMesh(preset)}
+        onClick={() => meshing ? onCancelMesh?.() : onGenerateMesh()}
       >
         {meshing ? <X size={18} /> : <Grid3X3 size={18} />}
         {meshing ? "Stop meshing" : "Generate mesh"}
@@ -76,7 +77,7 @@ export function MeshPanel({ project, displayModel, study, selectedFace, viewMode
       {meshError && !meshing && (
         <div className="mesh-failure" role="alert">
           <p className="panel-warning"><AlertTriangle size={16} />{meshError}</p>
-          <button className="secondary wide" type="button" disabled={convergenceBusy} onClick={() => onGenerateMesh(preset)}>
+          <button className="secondary wide" type="button" disabled={convergenceBusy} onClick={() => onGenerateMesh()}>
             <Grid3X3 size={16} />Try meshing again
           </button>
         </div>

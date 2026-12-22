@@ -46,7 +46,7 @@ export function ModalResultsPanelContent({
         ...(resultSummary.modes[0] ? [{ label: "First natural frequency", value: `${formatDisplayNumber(resultSummary.modes[0].frequencyHz)} Hz` }] : []),
         { label: "Converged modes", value: `${resultSummary.convergedModeCount} / ${resultSummary.requestedModeCount}` }
       ]} />
-      <ResultQualityCard quality={quality} study={study} unitSystem={project.unitSystem} onRemedy={resultsOutdated ? undefined : shared.onQualityRemedy} />
+      <ResultQualityCard quality={quality} study={study} unitSystem={project.unitSystem} canRun={shared.canRunSimulation} onRemedy={resultsOutdated ? undefined : shared.onQualityRemedy} />
       </ResultAnswer>
       <SectionTitle helpId="modalModes">Modes</SectionTitle>
       <div className="modal-mode-table" role="group" aria-label="Converged modes" aria-busy={resultControlsBusy || undefined} title={resultControlsBusy ? REPORT_CAPTURE_BUSY_TITLE : undefined}>
@@ -152,7 +152,7 @@ export function BucklingResultsPanelContent({
         ...(modes[0] ? [{ label: "Lowest buckling load factor", value: formatResultNumber(modes[0].loadFactor) }] : []),
         ...(reference.yieldLoadFactor !== undefined ? [{ label: "Load factor at yield", value: formatResultNumber(reference.yieldLoadFactor) }] : [])
       ]} />
-      <ResultQualityCard quality={quality} study={study} unitSystem={project.unitSystem} onRemedy={resultsOutdated ? undefined : shared.onQualityRemedy} />
+      <ResultQualityCard quality={quality} study={study} unitSystem={project.unitSystem} canRun={shared.canRunSimulation} onRemedy={resultsOutdated ? undefined : shared.onQualityRemedy} />
       </ResultAnswer>
       <p className="panel-copy">{`A load factor multiplies every load in the study together. ${BUCKLING_LIMIT_NOTE}`}</p>
       <SectionTitle>Buckling modes</SectionTitle>

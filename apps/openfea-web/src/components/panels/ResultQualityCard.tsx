@@ -13,10 +13,12 @@ const STATUS_ICON: Record<QualityStatus, typeof CircleCheck> = { pass: CircleChe
  * for each open one. Concerns lead and passed checks fold away, so the list reads
  * as a to-do list and shrinks as the result improves. The first thing to do is a button.
  */
-export function ResultQualityCard({ quality, study, unitSystem, onRemedy }: {
+export function ResultQualityCard({ quality, study, unitSystem, canRun, onRemedy }: {
   quality: ResultQuality;
   study: Study;
   unitSystem: UnitSystem;
+  /** Whether a run can start now, as for the run button of the top bar. */
+  canRun: boolean;
   /** Left out for results that no longer belong to the study. */
   onRemedy?: (remedy: QualityRemedy) => void;
 }) {
@@ -26,7 +28,7 @@ export function ResultQualityCard({ quality, study, unitSystem, onRemedy }: {
     <section className="result-quality" aria-label="Result quality">
       <SectionTitle>Result quality</SectionTitle>
       {open.length > 0 && <QualityList lines={open} />}
-      {onRemedy && <RemedyButton lines={open} study={study} unitSystem={unitSystem} onRemedy={onRemedy} />}
+      {onRemedy && <RemedyButton lines={open} study={study} unitSystem={unitSystem} canRun={canRun} onRemedy={onRemedy} />}
       {passed.length > 0 && (
         <details className="result-quality-passed">
           <summary>
@@ -41,13 +43,13 @@ export function ResultQualityCard({ quality, study, unitSystem, onRemedy }: {
   );
 }
 
-function RemedyButton({ lines, study, unitSystem, onRemedy }: { lines: readonly QualityLine[]; study: Study; unitSystem: UnitSystem; onRemedy: (remedy: QualityRemedy) => void }) {
+function RemedyButton({ lines, study, unitSystem, canRun, onRemedy }: { lines: readonly QualityLine[]; study: Study; unitSystem: UnitSystem; canRun: boolean; onRemedy: (remedy: QualityRemedy) => void }) {
   const remedy = lines.find((line) => line.remedy)?.remedy;
   if (!remedy) return null;
   const finer = finerMeshSizing(study.meshSettings);
   if (remedy === "finer_mesh" && finer) {
     const mesh = finer.targetSizeMm === undefined ? `the ${finer.preset} mesh` : `${formatLength(finer.targetSizeMm, "mm", unitSystem)} elements`;
-    return <button className="secondary wide" type="button" onClick={() => onRemedy(remedy)}><Play size={15} aria-hidden="true" />Run again with {mesh}</button>;
+    return <button className="secondary wide" type="button" disabled={!canRun} onClick={() => onRemedy(remedy)}><Play size={15} aria-hidden="true" />Run again with {mesh}</button>;
   }
   return <button className="secondary wide" type="button" onClick={() => onRemedy(remedy)}><Grid3X3 size={15} aria-hidden="true" />{remedy === "finer_mesh" ? "Refine the mesh further" : "Check mesh convergence"}</button>;
 }

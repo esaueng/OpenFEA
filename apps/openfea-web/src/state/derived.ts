@@ -278,8 +278,8 @@ export function createWorkspaceSelectors() {
   const runProgress = (state: WorkspaceState) => (isSolverRunning(state) ? state.run.progress : resultFields(state).length ? 100 : 0);
 
   const notice = createSelector(
-    (state: WorkspaceState) => [state.notices, meshError(state), state.mesh.active !== null, runError(state), state.run.failure?.step, study(state), isSolverRunning(state), resultsOutdatedBy(state), sessionOf(state)?.outdatedSequence, canRun(state), state.storage],
-    (notices, meshFailure, meshing, runFailure, runFailureStep, current, solverRunning, outdatedBy, outdatedSequence, runnable, storage) => workspaceNoticeFor({
+    (state: WorkspaceState) => [state.notices, meshError(state), state.mesh.active !== null, runError(state), state.run.failure?.step, study(state), isSolverRunning(state), resultsOutdatedBy(state), sessionOf(state)?.outdatedSequence, canRun(state), state.storage, runId(state)],
+    (notices, meshFailure, meshing, runFailure, runFailureStep, current, solverRunning, outdatedBy, outdatedSequence, runnable, storage, shownRunId) => workspaceNoticeFor({
       importError: notices.importError,
       meshError: meshFailure,
       meshing,
@@ -290,6 +290,7 @@ export function createWorkspaceSelectors() {
       resultsOutdatedSequence: outdatedSequence,
       canRun: runnable,
       openNote: notices.openNote,
+      readyRunId: notices.readyRunId === shownRunId ? notices.readyRunId : null,
       storageWarning: storageWarningFor(storage),
       dismissedKey: notices.dismissedKey
     })

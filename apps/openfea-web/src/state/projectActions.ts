@@ -19,7 +19,7 @@ import type { RunController } from "./runController";
 import { errorMessage, isAbortError, say, type WorkspaceRuntime } from "./runtime";
 import type { WorkspaceServices } from "./services";
 import { watch } from "./store";
-import { EMPTY_SELECTION, IDLE_MESH, initialWorkspaceState, patchSlice, withMessage, type WorkspaceState } from "./workspaceState";
+import { EMPTY_SELECTION, IDLE_MESH, initialWorkspaceState, patchSlice, withMessage, type PendingReplacement, type WorkspaceState } from "./workspaceState";
 
 /** Long enough to read, so a small file does not flash the import card. */
 const MIN_IMPORT_INDICATOR_MS = 500;
@@ -39,6 +39,9 @@ export interface ProjectCollaborators {
 /** What an opened project replaces: the project itself, or only its geometry. */
 type Replacement = "new project" | "geometry";
 
+/** "edited": the user changed the project first. "overtaken": another replacement started, or the project was deleted. */
+type ReplacementOutcome = "shown" | "edited" | "overtaken";
+
 /** Everything that puts another project, or another model, into the workspace. */
 export function createProjectActions(runtime: WorkspaceRuntime, services: ProjectServices, { runs, meshes, persistence, storage, results }: ProjectCollaborators) {
   const { store } = runtime;
@@ -46,25 +49,31 @@ export function createProjectActions(runtime: WorkspaceRuntime, services: Projec
   let importSequence = 0;
 
   /**
-   * Runs one replacement. It is dropped when another starts or the project is
-   * edited before it finishes, so late work never overwrites newer work.
+   * Runs one replacement. It is dropped when another starts or the user edits
+   * the project before it finishes, so late work never overwrites newer work.
+   * What a run or the mesher writes into the project meanwhile goes with it.
    */
-  async function replace(load: (signal: AbortSignal, isCurrent: () => boolean) => Promise<SampleProjectResponse>, show: (response: SampleProjectResponse) => void): Promise<"shown" | "superseded"> {
+  async function replace(load: (signal: AbortSignal, isCurrent: () => boolean) => Promise<SampleProjectResponse>, show: (response: SampleProjectResponse) => void): Promise<ReplacementOutcome> {
     current?.abort();
     if (store.getState().notices.startError) store.update((state) => patchSlice(state, "notices", { startError: null }));
     const controller = new AbortController();
     current = controller;
-    const source = store.getState().document.project;
-    const isCurrent = () => current === controller && !controller.signal.aborted && store.getState().document.project === source;
-    const stopWatching = watch(store, (state) => state.document.project, (project) => {
-      if (project !== source) controller.abort();
+    const edits = (state: WorkspaceState) => state.document.undo;
+    const source = edits(store.getState());
+    const isCurrent = () => current === controller && !controller.signal.aborted && edits(store.getState()) === source;
+    const dropped = () => (current === controller && store.getState().document.project ? "edited" : "overtaken");
+    const stopWatching = watch(store, edits, (latest) => {
+      if (latest !== source) controller.abort();
     });
     try {
       const response = await load(controller.signal, isCurrent);
-      if (!isCurrent()) return "superseded";
+      if (!isCurrent()) return dropped();
       stopWatching();
       show(response);
       return "shown";
+    } catch (error) {
+      if (isCurrent()) throw error;
+      return dropped();
     } finally {
       stopWatching();
       if (current === controller) current = null;
@@ -98,25 +107,64 @@ export function createProjectActions(runtime: WorkspaceRuntime, services: Projec
   }
 
   function confirmReplacement(actionLabel: string, proceed: () => void): void {
-    const { document, results: sessions, navigation } = store.getState();
+    const { document, results: sessions } = store.getState();
     const studies = document.project?.studies ?? [];
-    const losses = navigation.homeRequested ? [] : geometryReplacementLosses(studies, studies.filter((study) => sessions[study.id]).length);
+    const losses = geometryReplacementLosses(studies, studies.filter((study) => sessions[study.id]).length);
     if (!losses.length) return proceed();
-    store.update((state) => patchSlice(state, "imports", { pendingReplacement: { actionLabel, losses, proceed } }));
+    ask({ actionLabel, losses, proceed });
+  }
+
+  function ask(pendingReplacement: PendingReplacement): void {
+    store.update((state) => patchSlice(state, "imports", { pendingReplacement }));
+  }
+
+  /**
+   * Opens another project. The open one stays in the library, so it is only at
+   * risk when this browser could not store it; then the user decides first.
+   */
+  async function leaveFor(actionLabel: string, proceed: () => Promise<void>): Promise<void> {
+    if (!await persistence.wouldLoseWork()) return proceed();
+    ask({ actionLabel, losses: [], unsavedProject: store.getState().document.project?.name, proceed: () => void proceed() });
   }
 
   async function openSample(sample: SampleModelId, analysisType: SampleAnalysisType): Promise<void> {
     try {
       const outcome = await replace(() => services.loadSampleProject(sample, analysisType), (response) => show(response, { replaces: "new project", step: "model", untouched: true }));
       if (outcome === "shown") store.update((state) => patchSlice(state, "drafts", { sampleModel: sample, sampleAnalysisType: analysisType }));
+      if (outcome === "edited") failToOpen(notOpened("The sample"));
     } catch (error) {
-      if (!isAbortError(error)) failToOpen(errorMessage(error, "Could not open the sample."));
+      failToOpen(errorMessage(error, "Could not open the sample."));
+    }
+  }
+
+  async function openFileNow(file: File): Promise<void> {
+    trackDetail("feature_category", "import");
+    try {
+      const outcome = await replace(() => services.importLocalProject(file), (response) => show(response, { replaces: "new project" }));
+      if (outcome === "edited") failToOpen(notOpened(file.name));
+    } catch (error) {
+      trackDetail("error_import");
+      failToOpen(errorMessage(error, "Could not open the project file."));
+    }
+  }
+
+  async function openStoredNow(id: string): Promise<void> {
+    try {
+      const opened = await storage.open(id);
+      if (!opened) throw new Error("This project could not be read from browser storage.");
+      current?.abort();
+      showStored(opened);
+    } catch (error) {
+      failToOpen(errorMessage(error, "Could not open the project."));
     }
   }
 
   async function importModel(file: File): Promise<void> {
-    const { project } = store.getState().document;
+    const { document: { project }, run } = store.getState();
     if (!project) return;
+    // Both work on the model that goes, and a solve would only slow the import down.
+    runs.abandon();
+    meshes.abandon("Mesh generation stopped: the model is being replaced.");
     const id = ++importSequence;
     const startedAt = Date.now();
     const extension = file.name.trim().split(".").pop()?.toLowerCase();
@@ -124,13 +172,15 @@ export function createProjectActions(runtime: WorkspaceRuntime, services: Projec
       patchSlice(patchSlice(state, "notices", { importError: null, dismissedKey: null }), "imports", { active: { id, filename: file.name } }),
       extension === "step" || extension === "stp" ? "Uploading model and checking STEP topology..." : "Uploading model..."
     ));
+    const stopped = run.active ? " The simulation that was running was stopped." : "";
+    const fail = (message: string, kept = "") => store.update((state) => withMessage(patchSlice(state, "notices", { importError: `${message}${kept}${stopped}` }), message));
     try {
-      await replace((signal, isCurrent) => services.uploadModel(project.id, file, project, { signal, isCurrent }), (response) => show(response, { replaces: "geometry" }));
+      const outcome = await replace((signal, isCurrent) => services.uploadModel(project.id, file, project, { signal, isCurrent }), (response) => show(response, { replaces: "geometry" }));
+      if (outcome === "edited") fail(`${file.name} was not loaded because the project was edited while the file was being read. Import the file again.`);
+      if (outcome === "overtaken") say(runtime, `${file.name} was not loaded because its project was closed or given another model.`);
     } catch (error) {
-      if (isAbortError(error) || store.getState().document.project !== project) return;
       trackDetail("error_import");
-      const message = errorMessage(error, "Could not upload model.");
-      store.update((state) => withMessage(patchSlice(state, "notices", { importError: `${message} The current model, study, and results were kept.` }), message));
+      fail(errorMessage(error, "Could not upload model."), " The current model, study, and results were kept.");
     } finally {
       setTimeout(() => {
         store.update((state) => (state.imports.active?.id === id ? patchSlice(state, "imports", { active: null }) : state));
@@ -143,58 +193,95 @@ export function createProjectActions(runtime: WorkspaceRuntime, services: Projec
     store.update((state) => withMessage(patchSlice(state, "notices", { startError: message }), message));
   }
 
-  /** Every study's current results. Outdated ones stay out: a file has no way to say that they are. */
-  async function currentBundles(state: WorkspaceState): Promise<Record<string, LocalResultBundle>> {
+  /** Every study's current results, and the names of the studies whose results are missing. Outdated ones stay out: a file has no way to say that they are. */
+  async function resultsForFile(state: WorkspaceState): Promise<{ bundles: Record<string, LocalResultBundle>; outdated: string[]; unreadable: string[] }> {
     const bundles: Record<string, LocalResultBundle> = {};
+    const outdated: string[] = [];
+    const unreadable: string[] = [];
     for (const [studyId, session] of Object.entries(state.results)) {
-      if (session.outdatedBy || !studyById(state.document.project, studyId)) continue;
-      const bundle = resultBundleForSession(session) ?? await results.read(studyId).catch(() => null);
-      if (bundle?.fields.length) bundles[studyId] = await portableResultBundle(bundle, services.getRunVariant);
+      const study = studyById(state.document.project, studyId);
+      if (!study) continue;
+      if (session.outdatedBy) {
+        outdated.push(study.name);
+        continue;
+      }
+      try {
+        const bundle = resultBundleForSession(session) ?? await results.read(studyId);
+        if (!bundle?.fields.length) throw new Error("The stored results are empty.");
+        bundles[studyId] = await portableResultBundle(bundle, services.getRunVariant);
+      } catch {
+        unreadable.push(study.name);
+      }
     }
-    return bundles;
+    return { bundles, outdated, unreadable };
+  }
+
+  /** Says how it went; null when the user closed the file picker. */
+  async function writeProjectFile(): Promise<{ saved: boolean; message: string } | null> {
+    const state = store.getState();
+    const { project, displayModel, activeStudyId } = state.document;
+    if (!project || !displayModel) return null;
+    try {
+      // The picker needs the click or key press that started this, so it opens before anything is read.
+      const target = await services.prepareBlobSaveToDisk(suggestedProjectFilename(project.name), {
+        description: "OpenFEA project",
+        accept: { "application/json": [".json", ".openfea", ".opencae"] }
+      });
+      if (target === "cancelled") return null;
+      const startedAt = isAnalyticsEnabled() ? performance.now() : null;
+      const savedAt = new Date().toISOString();
+      const { bundles, outdated, unreadable } = await resultsForFile(state);
+      const { results: firstResults, studyResults } = projectFileResults(project, bundles);
+      const { blob, resultsIncluded, volumeCount } = projectFileBlob(buildLocalProjectFile(project, displayModel, savedAt, firstResults, { activeStudyId: activeStudyId ?? undefined, studyResults, volumes: "include" }));
+      await target.save(blob);
+      const bucket = startedAt === null ? null : durationBucket(performance.now() - startedAt);
+      if (bucket) trackDetail("export_latency", bucket);
+      trackSize("project_size", blob.size);
+      trackParts(displayModel.bodyCount);
+      trackDetail("feature_category", "export");
+      trackUsage("export_completed");
+      const volumesLeftOut = volumeCount < Object.values(bundles).filter((bundle) => bundle.volumeMesh).length;
+      const message = [
+        resultsIncluded
+          ? "Project saved to local disk."
+          : `Project setup saved to local disk without its results: with them the file would exceed the ${MAX_LOCAL_PROJECT_FILE_BYTES / 1024 / 1024} MiB that OpenFEA can open.`,
+        resultsIncluded && volumesLeftOut && "The values inside the parts were too large for the file. After opening it, run the simulation again to see contours on a section.",
+        outdated.length > 0 && resultsLeftOut(outdated, "they are outdated"),
+        unreadable.length > 0 && resultsLeftOut(unreadable, "they could not be read from this browser")
+      ].filter(Boolean).join(" ");
+      return { saved: true, message };
+    } catch (error) {
+      if (isAbortError(error)) return null;
+      trackDetail("error_storage");
+      return { saved: false, message: errorMessage(error, "Could not save project.") };
+    }
+  }
+
+  function confirmPending(): void {
+    const { pendingReplacement } = store.getState().imports;
+    store.update((state) => patchSlice(state, "imports", { pendingReplacement: null }));
+    pendingReplacement?.proceed();
   }
 
   return {
     showStored,
 
-    async loadSample(sample = store.getState().drafts.sampleModel, analysisType = store.getState().drafts.sampleAnalysisType): Promise<void> {
-      // The open project stays in the library, so it is only at risk when
-      // this browser could not store it.
-      if (store.getState().storage.saveFailed) confirmReplacement(`Loading the ${sampleOptionFor(sample).title} sample`, () => void openSample(sample, analysisType));
-      else await openSample(sample, analysisType);
-    },
+    loadSample: (sample = store.getState().drafts.sampleModel, analysisType = store.getState().drafts.sampleAnalysisType): Promise<void> =>
+      leaveFor(`Loading the ${sampleOptionFor(sample).title} sample`, () => openSample(sample, analysisType)),
 
-    async create(): Promise<void> {
+    create: (): Promise<void> => leaveFor("Starting a new project", async () => {
       trackDetail("feature_category", "create");
       await replace(() => services.createProject(), (response) => show(response, { replaces: "new project", untouched: true }));
-    },
+    }),
 
-    async openFile(file: File): Promise<void> {
-      trackDetail("feature_category", "import");
-      try {
-        await replace(() => services.importLocalProject(file), (response) => show(response, { replaces: "new project" }));
-      } catch (error) {
-        if (isAbortError(error)) return;
-        trackDetail("error_import");
-        failToOpen(errorMessage(error, "Could not open the project file."));
-      }
-    },
+    openFile: (file: File): Promise<void> => leaveFor(`Opening ${file.name}`, () => openFileNow(file)),
 
     async openStored(id: string): Promise<void> {
       if (id === persistence.openProjectId() && store.getState().document.project) {
         store.update((state) => patchSlice(state, "navigation", { homeRequested: false }));
         return;
       }
-      try {
-        // A project this tab just left may still be being written.
-        await persistence.flush();
-        const opened = await storage.open(id);
-        if (!opened) throw new Error("This project could not be read from browser storage.");
-        current?.abort();
-        showStored(opened);
-      } catch (error) {
-        failToOpen(errorMessage(error, "Could not open the project."));
-      }
+      await leaveFor("Opening another project", () => openStoredNow(id));
     },
 
     uploadModel(file: File): void {
@@ -208,56 +295,35 @@ export function createProjectActions(runtime: WorkspaceRuntime, services: Projec
       store.update((state) => withMessage(patchSlice(state, "imports", { repairing: true }), "Repairing open STEP surfaces..."));
       try {
         const outcome = await replace((signal, isCurrent) => services.repairUploadedStepModel(project.id, project, { signal, isCurrent }), (response) => show(response, { replaces: "geometry", step: "model" }));
-        if (outcome === "superseded") say(runtime, "The repaired model was not applied because the workspace changed during repair.");
+        if (outcome === "edited") say(runtime, "The repaired model was not applied because the project was edited during the repair. Repair the model again.");
+        if (outcome === "overtaken") say(runtime, "The repaired model was not applied because its project was closed or given another model.");
       } catch (error) {
-        say(runtime, isAbortError(error) ? "Model repair stopped because the workspace changed." : `Model repair failed: ${errorMessage(error, "Unknown error.")}`);
+        say(runtime, `Model repair failed: ${errorMessage(error, "Unknown error.")}`);
       } finally {
         store.update((state) => patchSlice(state, "imports", { repairing: false }));
       }
     },
 
-    confirmPending(): void {
-      const { pendingReplacement } = store.getState().imports;
-      store.update((state) => patchSlice(state, "imports", { pendingReplacement: null }));
-      pendingReplacement?.proceed();
+    confirmPending,
+
+    /** Writes the unsaved project to a file, then goes on. Without the file the question stays. */
+    async savePendingFirst(): Promise<void> {
+      const pending = store.getState().imports.pendingReplacement;
+      const outcome = pending && await writeProjectFile();
+      if (!outcome || store.getState().imports.pendingReplacement !== pending) return;
+      say(runtime, outcome.message);
+      if (outcome.saved) confirmPending();
+      else ask({ ...pending, problem: outcome.message });
     },
 
     cancelPending(): void {
-      store.update((state) => withMessage(patchSlice(state, "imports", { pendingReplacement: null }), "Kept the current model."));
+      const { pendingReplacement } = store.getState().imports;
+      store.update((state) => withMessage(patchSlice(state, "imports", { pendingReplacement: null }), pendingReplacement?.unsavedProject === undefined ? "Kept the current model." : "Kept the open project."));
     },
 
     async saveToFile(): Promise<void> {
-      const state = store.getState();
-      const { project, displayModel, activeStudyId } = state.document;
-      if (!project || !displayModel) return;
-      try {
-        // The picker needs the click or key press that started this, so it opens before anything is read.
-        const target = await services.prepareBlobSaveToDisk(suggestedProjectFilename(project.name), {
-          description: "OpenFEA project",
-          accept: { "application/json": [".json", ".openfea", ".opencae"] }
-        });
-        if (target === "cancelled") return;
-        const startedAt = isAnalyticsEnabled() ? performance.now() : null;
-        const savedAt = new Date().toISOString();
-        const bundles = await currentBundles(state);
-        const { results: firstResults, studyResults } = projectFileResults(project, bundles);
-        const { blob, resultsIncluded, volumeCount } = projectFileBlob(buildLocalProjectFile(project, displayModel, savedAt, firstResults, { activeStudyId: activeStudyId ?? undefined, studyResults, volumes: "include" }));
-        await target.save(blob);
-        const bucket = startedAt === null ? null : durationBucket(performance.now() - startedAt);
-        if (bucket) trackDetail("export_latency", bucket);
-        trackSize("project_size", blob.size);
-        trackParts(displayModel.bodyCount);
-        trackDetail("feature_category", "export");
-        trackUsage("export_completed");
-        const volumesLeftOut = volumeCount < Object.values(bundles).filter((bundle) => bundle.volumeMesh).length;
-        say(runtime, resultsIncluded
-          ? `Project saved to local disk.${volumesLeftOut ? " The values inside the parts were too large for the file. After opening it, run the simulation again to see contours on a section." : ""}`
-          : `Project setup saved to local disk without its results: with them the file would exceed the ${MAX_LOCAL_PROJECT_FILE_BYTES / 1024 / 1024} MiB that OpenFEA can open.`);
-      } catch (error) {
-        if (isAbortError(error)) return;
-        trackDetail("error_storage");
-        say(runtime, errorMessage(error, "Could not save project."));
-      }
+      const outcome = await writeProjectFile();
+      if (outcome) say(runtime, outcome.message);
     },
 
     /** Closes the open project and deletes it from the library. */
@@ -315,6 +381,14 @@ function importedSessions(project: Project, response: SampleProjectResponse): Re
     const referenced = resultSessionReducer(sessions, { type: "referenced", studyId, session, currentSignature: runInputsSignature(project, study, response.displayModel) });
     return resultSessionReducer(referenced, { type: "loaded", studyId, runId, bundle });
   }, {});
+}
+
+function notOpened(name: string): string {
+  return `${name} was not opened because the project was edited meanwhile. Open it again.`;
+}
+
+function resultsLeftOut(studyNames: readonly string[], reason: string): string {
+  return `The results of ${studyNames.join(", ")} are not in the file because ${reason}. Run the simulation again, then save again to include them.`;
 }
 
 /** The largest form of the file that OpenFEA can open again: indented, then compact, then without values inside the parts, then without results. */

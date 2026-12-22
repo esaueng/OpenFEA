@@ -5887,6 +5887,15 @@ input[aria-invalid="true"] {
   color: var(--color-error);
 }
 
+.workspace-notice.success {
+  background: color-mix(in srgb, var(--color-success) 12%, var(--color-surface));
+  border-color: color-mix(in srgb, var(--color-success) 35%, transparent);
+}
+
+.workspace-notice.success > svg {
+  color: var(--color-success);
+}
+
 .workspace-notice-body {
   display: grid;
   gap: var(--sp-1);

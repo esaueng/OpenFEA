@@ -2,6 +2,7 @@ import type { DisplayModel, Project, ResultField, RunEvent, Study } from "@openf
 import { loadSampleProject, type SampleAnalysisType, type SampleModelId } from "../lib/api";
 import type { LocalResultBundle, SolverSurfaceMesh } from "../projectFile";
 import { createWorkspaceSelectors } from "./derived";
+import { createOpenEdits } from "./openEdits";
 import { openDocument } from "./projectDocument";
 import type { WorkspaceRuntime } from "./runtime";
 import type { WorkspaceServices } from "./services";
@@ -24,7 +25,8 @@ export async function sampleWorkspace(type: SampleAnalysisType = "static_stress"
 }
 
 export function runtimeFor(state: WorkspaceState): WorkspaceRuntime {
-  return { store: createWorkspaceStore(state), select: createWorkspaceSelectors() };
+  const store = createWorkspaceStore(state);
+  return { store, select: createWorkspaceSelectors(), edits: createOpenEdits({ store }) };
 }
 
 export function activeStudyOf({ store }: Pick<WorkspaceRuntime, "store">): Study {

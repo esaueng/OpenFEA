@@ -39,7 +39,7 @@ describe("a solver number", () => {
     expect(onCommit).toHaveBeenCalledWith(0.002);
   });
 
-  test("that is not allowed stays on screen with the reason and the value a run still uses", () => {
+  test("that is not allowed stays on screen with the reason and the way back", () => {
     const { input, onCommit } = field();
     type(input, "2");
     expect(screen.queryByRole("alert")).toBeNull();
@@ -48,7 +48,7 @@ describe("a solver number", () => {
     expect(input.value).toBe("2");
     expect(input.getAttribute("aria-invalid")).toBe("true");
     const alert = screen.getByRole("alert");
-    expect(alert.textContent).toBe("Enter a number from 0.0001 to 1 s. A run lasts at least one time step. A run still uses 0.005 s.");
+    expect(alert.textContent).toBe("Enter a number from 0.0001 to 1 s. A run lasts at least one time step. Or press Esc to go back to 0.005 s.");
     expect(input.getAttribute("aria-describedby")).toBe(alert.id);
     type(input, "0.5");
     expect(screen.queryByRole("alert")).toBeNull();
@@ -82,7 +82,7 @@ describe("a solver number", () => {
     type(input, "");
     fireEvent.blur(input);
     expect(onCommit).not.toHaveBeenCalled();
-    expect(screen.getByRole("alert").textContent).toContain("A run still uses 0.005 s.");
+    expect(screen.getByRole("alert").textContent).toContain("Or press Esc to go back to 0.005 s.");
   });
 });
 

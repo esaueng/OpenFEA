@@ -11,28 +11,28 @@ const ValidationGallery = lazy(() => import("../ValidationGallery").then((module
 
 /** What opens over the workspace from more than one place. */
 export function WorkspaceDialogs() {
-  const { openPopover, projects, select } = useWorkspace();
+  const { openPopover, select } = useWorkspace();
   const study = useWorkspaceState(select.study);
   const close = () => openPopover(null);
   const popover = useWorkspaceState((state) => state.popover);
-  const pending = useWorkspaceState((state) => state.imports.pendingReplacement);
   return (
     <>
       {popover === "storage" ? <StorageNotice onClose={close} /> : null}
       {popover === "outline" ? <OutlineDrawer /> : null}
       {popover === "newStudy" ? <NewStudyDialog source={study} onClose={close} /> : null}
-      <GeometryReplaceDialog
-        open={pending !== null}
-        actionLabel={pending?.actionLabel ?? ""}
-        losses={pending?.losses ?? []}
-        onCancel={projects.cancelPending}
-        onConfirm={projects.confirmPending}
-      />
+      <ReplacementQuestion />
       {/* Loaded with the workspace: anything typed while it loads would reach the page's shortcuts. */}
       {popover === "commands" ? <CommandPalette onClose={close} /> : null}
       <Suspense fallback={null}>{popover === "gallery" ? <ValidationGallery onClose={close} /> : null}</Suspense>
     </>
   );
+}
+
+/** Also part of the start screen, where another project can be opened too. */
+export function ReplacementQuestion() {
+  const { projects } = useWorkspace();
+  const pending = useWorkspaceState((state) => state.imports.pendingReplacement);
+  return pending && <GeometryReplaceDialog pending={pending} onCancel={projects.cancelPending} onSaveFirst={() => void projects.savePendingFirst()} onConfirm={projects.confirmPending} />;
 }
 
 function StorageNotice({ onClose }: { onClose: () => void }) {

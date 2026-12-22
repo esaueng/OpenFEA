@@ -1,6 +1,7 @@
 import { writeWorkspacePointer } from "../autosaveStorage";
 import { resultBundleForSession } from "./resultSession";
 import type { ProjectShelf } from "../lib/projectShelf";
+import { withProjectName } from "./projectDocument";
 import { projectRecordOf } from "./projectRecord";
 import type { OpenedProject, ProjectSlot, ProjectStorage } from "./projectStorage";
 import { errorMessage, say, type WorkspaceRuntime } from "./runtime";
@@ -17,8 +18,12 @@ interface OpenSlot {
   slot: ProjectSlot;
   /** The project as a sample or New created it, or null once it was edited. */
   untouchedProject: WorkspaceState["document"]["project"];
+  /** What the library holds of it; null before the first save. */
+  stored: ProjectContent | null;
   storedResults: Set<string>;
 }
+
+type ProjectContent = ReturnType<typeof projectContent>;
 
 /**
  * Keeps the open project in the library. Edits are saved shortly after they
@@ -38,6 +43,8 @@ export function createPersistence(runtime: WorkspaceRuntime, storage: ProjectSto
   const isUntouched = (target: OpenSlot, state: WorkspaceState) => target.untouchedProject !== null
     && state.document.project === target.untouchedProject
     && !Object.keys(state.results).length;
+
+  const isChanged = (target: OpenSlot, state: WorkspaceState) => !shallowEqual<ProjectContent | null>(projectContent(state), target.stored);
 
   function writePointer(): void {
     writeWorkspacePointer({ projectId: open?.slot.id ?? null, themeMode: store.getState().preferences.themeMode });
@@ -72,22 +79,35 @@ export function createPersistence(runtime: WorkspaceRuntime, storage: ProjectSto
   async function save(target: OpenSlot, state: WorkspaceState): Promise<void> {
     const record = projectRecordOf(state);
     if (!record) return;
+    const changed = isChanged(target, state);
     try {
       // Results that do not fit must not keep the setup from being saved.
       const resultsFailure = await storeFileResults(target, state).then(() => null, (error: unknown) => ({ error }));
-      const outcome = await storage.save(target.slot, record, isUntouched(target, state));
-      if (outcome === "saved as copy" && open === target) writePointer();
+      const outcome = await storage.save(target.slot, record, isUntouched(target, state), changed);
+      if (typeof outcome === "object") continueWithCopy(target, record.project.name, outcome.copy);
       if (resultsFailure) throw resultsFailure.error;
+      target.stored = projectContent(state);
       if (store.getState().storage.saveFailed) store.update((current) => patchSlice(current, "storage", { saveFailed: false }));
-      if (outcome === "saved as copy") say(runtime, "This project was changed in another tab. This tab continues with its own copy, listed under Recent.");
     } catch (error) {
       if (open === target) unsaved = true;
-      storage.writeJournal(target.slot, record);
+      storage.writeJournal(target.slot, record, changed);
       if (store.getState().storage.saveFailed) return;
       store.update((current) => patchSlice(current, "storage", { saveFailed: true }));
       say(runtime, `Autosave failed: ${errorMessage(error, "browser storage is full or unavailable.")}`);
       hooks.onSaveFailed();
     }
+  }
+
+  function continueWithCopy(target: OpenSlot, name: string, copy: string): void {
+    if (open === target) {
+      writePointer();
+      store.update((state) => {
+        const { document } = state;
+        const { project } = document;
+        return project?.name === name && copy !== name ? { ...state, document: withProjectName({ ...document, project }, copy) } : state;
+      });
+    }
+    say(runtime, `This project was changed in another tab. ${open === target ? "This tab continues with its own copy" : "The version of this tab is kept as a copy"}, “${copy}”, listed under Recent.`);
   }
 
   /** Results that came with a file have no run behind them that stored them. */
@@ -103,12 +123,18 @@ export function createPersistence(runtime: WorkspaceRuntime, storage: ProjectSto
     }
   }
 
+  async function removeUntouched({ id, revision }: ProjectSlot): Promise<void> {
+    const entry = (await shelf.list()).find((item) => item.id === id);
+    // Another tab may have changed it since.
+    if (entry?.revision === revision) await shelf.remove(id);
+  }
+
   return {
     flush,
 
     /** Continues saving a project that was just read from storage. */
     adopt(project: OpenedProject): void {
-      open = { slot: project.slot, untouchedProject: project.untouched ? project.record.project : null, storedResults: new Set() };
+      open = { slot: project.slot, untouchedProject: project.untouched ? project.record.project : null, stored: project.unsaved ? null : projectContent(store.getState()), storedResults: new Set() };
       // Results read back from storage need no second copy; those that arrived in memory do.
       for (const [studyId, ref] of Object.entries(project.record.results)) {
         if (ref.storedAs && !project.bundles[studyId]) open.storedResults.add(ref.storedAs);
@@ -116,6 +142,14 @@ export function createPersistence(runtime: WorkspaceRuntime, storage: ProjectSto
       unsaved = false;
       if (project.unsaved) scheduleSave();
       writePointer();
+      if (project.copies.length) say(runtime, `This project was changed in two tabs. Changes that were not saved when their tab closed are kept as a copy, ${project.copies.map((name) => `“${name}”`).join(", ")}, listed under Recent.`);
+    },
+
+    /** Saves what is open. True when that failed, and leaving the project now would lose what the user did in it. */
+    async wouldLoseWork(): Promise<boolean> {
+      await flush();
+      const state = store.getState();
+      return state.storage.saveFailed && open !== null && !isUntouched(open, state) && isChanged(open, state);
     },
 
     /**
@@ -128,7 +162,7 @@ export function createPersistence(runtime: WorkspaceRuntime, storage: ProjectSto
       if (isUntouched(target, store.getState())) {
         cancelTimer();
         unsaved = false;
-        queue = queue.then(() => (target.slot.revision ? shelf.remove(target.slot.id) : undefined)).catch(() => undefined);
+        queue = queue.then(() => removeUntouched(target.slot)).catch(() => undefined);
       } else {
         void flush();
       }
@@ -149,7 +183,7 @@ export function createPersistence(runtime: WorkspaceRuntime, storage: ProjectSto
 
     /** The document now holds a project the library does not know. */
     enterNewProject({ untouched }: { untouched: boolean }): string {
-      open = { slot: storage.newSlot(), untouchedProject: untouched ? store.getState().document.project : null, storedResults: new Set() };
+      open = { slot: storage.newSlot(), untouchedProject: untouched ? store.getState().document.project : null, stored: null, storedResults: new Set() };
       unsaved = false;
       scheduleSave();
       writePointer();
@@ -168,8 +202,9 @@ export function createPersistence(runtime: WorkspaceRuntime, storage: ProjectSto
         watch(store, (state) => state.preferences.themeMode, writePointer)
       ];
       const journal = () => {
-        const record = open && (unsaved || pendingSaves) ? projectRecordOf(store.getState()) : null;
-        if (record && open) storage.writeJournal(open.slot, record);
+        const state = store.getState();
+        const record = open && (unsaved || pendingSaves) ? projectRecordOf(state) : null;
+        if (record && open) storage.writeJournal(open.slot, record, isChanged(open, state));
       };
       const saveWhenHidden = () => {
         if (document.visibilityState === "hidden") void flush();
@@ -183,6 +218,19 @@ export function createPersistence(runtime: WorkspaceRuntime, storage: ProjectSto
         void flush();
       };
     }
+  };
+}
+
+/**
+ * What makes another version of the project. Which step is open, what is
+ * selected and how it is shown belong to the tab, and what the viewer measures
+ * follows from the model.
+ */
+function projectContent({ document, results }: WorkspaceState) {
+  return {
+    project: document.project,
+    orientation: document.displayModel?.orientation,
+    runs: Object.entries(results).map(([studyId, { runId }]) => `${studyId}:${runId}`).join()
   };
 }
 

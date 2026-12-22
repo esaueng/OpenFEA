@@ -2,13 +2,14 @@ import { useId, useState } from "react";
 import type { NumberLimits } from "@openfea/study-core";
 import type { SettingHelpId } from "../../../settingHelp";
 import { HelpLabel } from "../PanelChrome";
+import { useOpenEdit } from "../useOpenEdit";
 import { acceptedNumber, numberText, refusedNumberMessage } from "./numberSetting";
 
 /**
  * One solver number. Typing changes a draft; Enter or leaving the field stores
  * it, so an edit is one undo step and results do not go out of date at every
- * digit. A draft that cannot be stored stays on screen with the reason and the
- * value a run still uses.
+ * digit. A draft that cannot be stored stays on screen with the reason, and no
+ * run starts until it is corrected or given up.
  */
 export function SettingNumberField({ label, helpId, unit, value, automatic, limits, integer, step, onCommit }: {
   label: string;
@@ -36,23 +37,27 @@ export function SettingNumberField({ label, helpId, unit, value, automatic, limi
   const text = draft ?? (value === undefined ? "" : numberText(value));
   const cleared = automatic !== undefined && text.trim() === "";
   const accepted = acceptedNumber(text, limits, integer);
-  const invalid = refused && !cleared && accepted === null;
   const shown = (number: number) => `${numberText(number)}${unit ? ` ${unit}` : ""}`;
+
+  const problem = !cleared && accepted === null ? refusedNumberMessage(text, limits, unit, integer) : null;
+  const invalid = refused && problem !== null;
+  const next = accepted ?? undefined;
 
   function commit() {
     if (draft === null) return;
-    if (!cleared && accepted === null) {
+    if (problem) {
       setRefused(true);
       return;
     }
     setDraft(null);
     setRefused(false);
-    const next = accepted ?? undefined;
     if (next !== value) onCommit(next);
   }
 
+  const form = useOpenEdit<HTMLLabelElement>(draft !== null && (problem !== null || next !== value) ? { commit, problem: problem && `${label}: ${problem}`, showProblem: () => setRefused(true) } : null);
+
   return (
-    <label className="field">
+    <label className="field" ref={form}>
       <HelpLabel helpId={helpId}>{label}</HelpLabel>
       <span className="input-with-unit">
         <input
@@ -82,7 +87,7 @@ export function SettingNumberField({ label, helpId, unit, value, automatic, limi
       </span>
       {invalid && (
         <span className="field-error" id={noteId} role="alert">
-          {refusedNumberMessage(text, limits, unit, integer)} A run still uses {value === undefined ? shown(automatic!) : shown(value)}.
+          {problem} Or press Esc to go back to {value === undefined ? shown(automatic!) : shown(value)}.
         </span>
       )}
     </label>

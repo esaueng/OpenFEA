@@ -81,9 +81,51 @@ describe("saving and opening", () => {
     const [first, second] = [open(), open()];
     const [firstTab, secondTab] = [(await first.open(slot.id))!, (await second.open(slot.id))!];
     expect(await first.save(firstTab.slot, recordOf("First tab"), false)).toBe("saved");
-    expect(await second.save(secondTab.slot, recordOf("Second tab"), false)).toBe("saved as copy");
+    expect(await second.save(secondTab.slot, recordOf("Second tab"), false)).toEqual({ copy: "Second tab" });
     expect(await second.save(secondTab.slot, recordOf("Second tab again"), false)).toBe("saved");
     expect((await library.list()).map((entry) => entry.name).sort()).toEqual(["First tab", "Second tab again"]);
+  });
+
+  test("a copy gets a name of its own, also in the history, when the name is taken", async () => {
+    const { projects, library, open } = setup();
+    const slot = projects.newSlot();
+    await projects.save(slot, recordOf("Bracket"), false);
+    const tabs = [open(), open(), open()];
+    const slots = await Promise.all(tabs.map(async (tab) => (await tab.open(slot.id))!.slot));
+    await tabs[0]!.save(slots[0]!, recordOf("Bracket"), false);
+    const { undo } = recordOf("Bracket");
+    const edited = { ...recordOf("Bracket"), undo: [...undo, { label: "Edit load", project: { ...project, name: "Bracket" }, activeStudyId: null }] };
+    expect(await tabs[1]!.save(slots[1]!, edited, false)).toEqual({ copy: "Bracket copy" });
+    expect(await tabs[2]!.save(slots[2]!, edited, false)).toEqual({ copy: "Bracket copy 2" });
+    expect((await library.list()).map((entry) => entry.name).sort()).toEqual(["Bracket", "Bracket copy", "Bracket copy 2"]);
+    const copy = (await open().open(slots[1]!.id))!.record;
+    expect([copy.project.name, ...copy.undo.map((entry) => entry.project.name)]).toEqual(["Bracket copy", undo[0]!.project.name, "Bracket copy"]);
+  });
+
+  test("a tab that only looked around does not hold up or fork the others", async () => {
+    const { projects, library, open } = setup();
+    const slot = projects.newSlot();
+    await projects.save(slot, recordOf("Original"), false);
+    const [first, second] = [open(), open()];
+    const [firstTab, secondTab] = [(await first.open(slot.id))!, (await second.open(slot.id))!];
+    expect(await second.save(secondTab.slot, recordOf("Original"), false, false)).toBe("saved");
+    expect(await first.save(firstTab.slot, recordOf("First tab"), false)).toBe("saved");
+    expect(await second.save(secondTab.slot, recordOf("Original"), false, false)).toBe("outdated");
+    expect((await library.list()).map((entry) => entry.name)).toEqual(["First tab"]);
+    // An edit made in the older version is still not lost.
+    expect(await second.save(secondTab.slot, recordOf("Second tab"), false)).toEqual({ copy: "Second tab" });
+  });
+
+  test("a project deleted in another tab is stored again when it is edited here", async () => {
+    const { projects, library, open } = setup();
+    const slot = projects.newSlot();
+    await projects.save(slot, recordOf("Original"), false);
+    const tab = open();
+    const opened = (await tab.open(slot.id))!;
+    await library.remove(slot.id);
+    expect(await tab.save(opened.slot, recordOf("Original"), false, false)).toBe("outdated");
+    expect(await tab.save(opened.slot, recordOf("Original"), false)).toBe("saved");
+    expect((await open().open(slot.id))?.record.displayModel.nativeCad?.contentBase64).toBe("U1RFUA==");
   });
 
   test("an unreadable record does not open as an empty project", async () => {
@@ -124,6 +166,114 @@ describe("edits in the last moments before the page closes", () => {
       setItem(key, value);
     };
     expect(projects.writeJournal(projects.newSlot(), recordOf("Large"))).toBe(true);
+  });
+});
+
+describe("the journal of one tab and the saves of another", () => {
+  /** Two tabs on one saved project. */
+  async function twoTabs() {
+    const context = setup();
+    const slot = context.projects.newSlot();
+    await context.projects.save(slot, recordOf("Bracket", "2026-01-01T00:00:00.000Z"), false);
+    const [first, second] = [context.open(), context.open()];
+    const [firstTab, secondTab] = [(await first.open(slot.id))!, (await second.open(slot.id))!];
+    const [firstSlot, secondSlot] = [firstTab.slot, secondTab.slot];
+    const reopen = async () => (await context.open().open(slot.id))!;
+    return { ...context, id: slot.id, first, second, firstTab, secondTab, firstSlot, secondSlot, reopen, names: async () => (await context.library.list()).map((entry) => entry.name).sort() };
+  }
+
+  test("edits that the other tab's save overtook are kept as a copy, once", async () => {
+    // The journal used to win because it was written last, and the other tab's saved work was gone.
+    const { storage, id, first, second, firstSlot, secondSlot, reopen, names, open, library } = await twoTabs();
+    await first.save(firstSlot, recordOf("Edited in A", "2026-01-01T00:00:05.000Z"), false);
+    second.writeJournal(secondSlot, recordOf("Edited in B", "2026-01-01T00:00:09.000Z"));
+    const opened = await reopen();
+    expect(opened).toMatchObject({ unsaved: false, copies: ["Edited in B"], record: { project: { name: "Edited in A" } } });
+    expect(await names()).toEqual(["Edited in A", "Edited in B"]);
+    expect(storage.getItem(projectJournalKey(id))).toBeNull();
+    const copy = (await library.list()).find((entry) => entry.name === "Edited in B")!;
+    expect((await open().open(copy.id))?.record.displayModel.nativeCad?.contentBase64).toBe("U1RFUA==");
+    expect((await reopen()).copies).toEqual([]);
+  });
+
+  test("a tab that only looked around leaves nothing behind", async () => {
+    const { storage, id, first, second, firstSlot, secondSlot, reopen, names } = await twoTabs();
+    await first.save(firstSlot, recordOf("Edited in A", "2026-01-01T00:00:05.000Z"), false);
+    second.writeJournal(secondSlot, recordOf("Bracket", "2026-01-01T00:00:09.000Z"), false);
+    expect(await reopen()).toMatchObject({ copies: [], record: { project: { name: "Edited in A" } } });
+    expect(await names()).toEqual(["Edited in A"]);
+    expect(storage.getItem(projectJournalKey(id))).toBeNull();
+  });
+
+  test("where a tab was looking comes back while nobody edited", async () => {
+    const { second, secondSlot, reopen } = await twoTabs();
+    const looked = recordOf("Bracket", "2026-01-01T00:00:09.000Z");
+    second.writeJournal(secondSlot, { ...looked, ui: { ...looked.ui, activeStep: "mesh" } }, false);
+    expect(await reopen()).toMatchObject({ unsaved: false, copies: [], record: { ui: { activeStep: "mesh" } } });
+  });
+
+  test("a later look of the other tab does not hide edits", async () => {
+    const { first, second, firstSlot, secondSlot, reopen, names } = await twoTabs();
+    second.writeJournal(secondSlot, recordOf("Edited in B", "2026-01-01T00:00:05.000Z"));
+    await first.save(firstSlot, recordOf("Bracket", "2026-01-01T00:00:07.000Z"), false, false);
+    first.writeJournal(firstSlot, recordOf("Bracket", "2026-01-01T00:00:09.000Z"), false);
+    expect(await reopen()).toMatchObject({ unsaved: true, copies: [], record: { project: { name: "Edited in B" } } });
+    expect(await names()).toEqual(["Bracket"]);
+  });
+
+  test("a save does not remove the edits another tab left in the journal", async () => {
+    const { first, second, firstSlot, secondSlot, reopen, names } = await twoTabs();
+    second.writeJournal(secondSlot, recordOf("Edited in B", "2026-01-01T00:00:05.000Z"));
+    await first.save(firstSlot, recordOf("Edited in A", "2026-01-01T00:00:09.000Z"), false);
+    expect(await reopen()).toMatchObject({ copies: ["Edited in B"], record: { project: { name: "Edited in A" } } });
+    expect(await names()).toEqual(["Edited in A", "Edited in B"]);
+  });
+
+  test("edits of both tabs are kept when both close before saving", async () => {
+    const { first, second, firstSlot, secondSlot, reopen, names } = await twoTabs();
+    first.writeJournal(firstSlot, recordOf("Edited in A", "2026-01-01T00:00:05.000Z"));
+    second.writeJournal(secondSlot, recordOf("Edited in B", "2026-01-01T00:00:09.000Z"));
+    expect(await reopen()).toMatchObject({ unsaved: true, copies: ["Edited in A"], record: { project: { name: "Edited in B" } } });
+    expect(await names()).toEqual(["Bracket", "Edited in A"]);
+  });
+
+  test("a tab's own save that finished after it closed is not taken for another tab's", async () => {
+    const { storage, id, second, secondSlot, reopen, names } = await twoTabs();
+    second.writeJournal(secondSlot, recordOf("Second edit", "2026-01-01T00:00:09.000Z"));
+    const left = storage.getItem(projectJournalKey(id))!;
+    await second.save(secondSlot, recordOf("First edit", "2026-01-01T00:00:08.000Z"), false);
+    storage.setItem(projectJournalKey(id), left);
+    expect(await reopen()).toMatchObject({ unsaved: true, copies: [], record: { project: { name: "Second edit" } } });
+    expect(await names()).toEqual(["First edit"]);
+  });
+
+  test("edits whose mesh the other tab's save removed come back without that mesh", async () => {
+    const { library, first, second, firstTab, secondTab, firstSlot, secondSlot, reopen, open } = await twoTabs();
+    const meshed = ({ record }: typeof firstTab, name: string, savedAt: string) => {
+      const [current] = record.project.studies;
+      const meshSettings = { ...current!.meshSettings, summary: { ...current!.meshSettings.summary, artifacts: { actualCoreModel: { model: name } } } };
+      return { ...record, savedAt, project: { ...record.project, name, studies: [{ ...current!, meshSettings }] } } as unknown as ProjectRecord;
+    };
+    const mesh = meshed(secondTab, "Edited in B", "2026-01-01T00:00:03.000Z");
+    await second.save(secondSlot, mesh, false);
+    Object.assign(firstSlot, { revision: secondSlot.revision });
+    await first.save(firstSlot, meshed(firstTab, "Edited in A", "2026-01-01T00:00:05.000Z"), false);
+    second.writeJournal(secondSlot, { ...mesh, savedAt: "2026-01-01T00:00:09.000Z" });
+    expect(await reopen()).toMatchObject({ copies: ["Edited in B"], record: { project: { name: "Edited in A" } } });
+    const copy = (await library.list()).find((entry) => entry.name === "Edited in B")!;
+    const { meshSettings } = (await open().open(copy.id))!.record.project.studies[0]!;
+    expect(meshSettings).toEqual({ preset: study.meshSettings.preset, status: "not_started" });
+  });
+
+  test("a copy that cannot be stored yet stays in the journal", async () => {
+    const { library, first, second, firstSlot, secondSlot, reopen, names } = await twoTabs();
+    await first.save(firstSlot, recordOf("Edited in A", "2026-01-01T00:00:05.000Z"), false);
+    second.writeJournal(secondSlot, recordOf("Edited in B", "2026-01-01T00:00:09.000Z"));
+    const save = vi.spyOn(library, "save").mockRejectedValueOnce(new Error("Browser storage is full."));
+    expect(await reopen()).toMatchObject({ copies: [], record: { project: { name: "Edited in A" } } });
+    save.mockRestore();
+    expect(await reopen()).toMatchObject({ copies: ["Edited in B"] });
+    expect(await names()).toEqual(["Edited in A", "Edited in B"]);
   });
 });
 

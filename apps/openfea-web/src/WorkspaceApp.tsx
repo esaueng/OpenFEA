@@ -10,7 +10,7 @@ import { OutlinePane } from "./components/workspace/OutlinePane";
 import { FirstStudyScreen } from "./components/workspace/StudyTypePicker";
 import { OUTLINE_DRAWER_QUERY, TopBar } from "./components/workspace/TopBar";
 import { ViewerPane } from "./components/workspace/ViewerPane";
-import { WorkspaceDialogs } from "./components/workspace/WorkspaceDialogs";
+import { ReplacementQuestion, WorkspaceDialogs } from "./components/workspace/WorkspaceDialogs";
 import { WorkspaceRestoringShell } from "./components/WorkspaceRestoringShell";
 import { useKeepFocus } from "./hooks/useKeepFocus";
 import { useMediaQuery } from "./hooks/useMediaQuery";
@@ -109,6 +109,7 @@ function WorkspaceStart() {
         error={error}
         continueProject={openProjectName === undefined ? undefined : { name: openProjectName, onContinue: projects.returnToWorkspace }}
       />
+      <ReplacementQuestion />
     </div>
   );
 }

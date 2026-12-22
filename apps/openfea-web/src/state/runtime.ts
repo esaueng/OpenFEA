@@ -1,4 +1,5 @@
 import type { WorkspaceSelectors } from "./derived";
+import type { OpenEdits } from "./openEdits";
 import type { WorkspaceState, WorkspaceStore } from "./workspaceState";
 import { withMessage } from "./workspaceState";
 
@@ -6,6 +7,7 @@ import { withMessage } from "./workspaceState";
 export interface WorkspaceRuntime {
   store: WorkspaceStore;
   select: WorkspaceSelectors;
+  edits: OpenEdits;
 }
 
 export function say(runtime: Pick<WorkspaceRuntime, "store">, message: string): void {

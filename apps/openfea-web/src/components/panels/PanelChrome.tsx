@@ -40,7 +40,7 @@ export function WorkspaceNoticeBanner({ notice, activeStep, onDismiss, onGoToSte
   const showStepLink = Boolean(notice.step && notice.step !== activeStep && onGoToStep);
   return (
     <div className={`workspace-notice ${notice.tone}`} role={notice.tone === "error" ? "alert" : "status"}>
-      <AlertTriangle size={16} aria-hidden="true" />
+      {notice.tone === "success" ? <Check size={16} aria-hidden="true" /> : <AlertTriangle size={16} aria-hidden="true" />}
       <div className="workspace-notice-body">
         <strong>{notice.title}</strong>
         <p>{notice.message}</p>

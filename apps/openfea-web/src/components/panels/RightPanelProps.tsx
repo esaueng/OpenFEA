@@ -2,7 +2,7 @@
    Panels import from here; they never import each other. */
 import { useEffect, useLayoutEffect } from "react";
 
-import type { Constraint, CustomMaterial, DisplayFace, DisplayModel, Load, LoadCase, LoadCombination, MeshConnection, MeshLocalSize, MeshQuality, Project, ResultField, ResultSummary, RunTimingEstimate, RunVariantRef, SafetyFactorBasis, Study, SupportedLoadType, SupportedStudyType } from "@openfea/schema";
+import type { Constraint, CustomMaterial, DisplayFace, DisplayModel, Load, LoadCase, LoadCombination, MeshConnection, MeshLocalSize, Project, ResultField, ResultSummary, RunTimingEstimate, RunVariantRef, SafetyFactorBasis, Study, SupportedLoadType, SupportedStudyType } from "@openfea/schema";
 import type { DeformationScaleMode } from "../../resultDeformation";
 import type { ResolvedSafetyFactorBasis } from "../../safetyFactorBasis";
 
@@ -11,6 +11,7 @@ import type { ConnectionPair } from "../../connections";
 import type { ModelBody } from "../../modelBodies";
 import type { RunReadinessItem } from "../../runReadiness";
 
+import type { OpenEdits } from "../../state/openEdits";
 import type { StepId } from "../../state/steps";
 import type { NextSection } from "../../state/outline";
 import type { SupportOptions } from "../../supportEntries";
@@ -169,7 +170,7 @@ export interface RightPanelProps {
   onPreviewLoadEdit: (load: Load | null) => void;
   onRemoveLoad: (loadId: string) => void;
   onLoadCasesChange?: (loadCases: LoadCase[], loadCombinations: LoadCombination[]) => void;
-  onGenerateMesh: (preset: MeshQuality) => void;
+  onGenerateMesh: () => void;
   /** Sets the preset or a typed element size of the study (a mesh made at another size is discarded). */
   onMeshSizingChange?: (sizing: MeshSizing) => void;
   /** Does what an open line of the result-quality card asks for. */
@@ -202,8 +203,8 @@ export interface RightPanelProps {
   resultControlsBusy?: boolean;
   /** True when the study changed after the shown results were computed; the verdict and headline read as outdated. */
   resultsOutdated?: boolean;
-  /** Lets a panel commit pending work when the user presses Next (Material applies the previewed selection, 2026-09 review F3). */
-  registerBeforeNext?: (handler: (() => void) | null) => void;
+  /** Where forms register what the study does not have yet. Next stores it before it moves on. */
+  openEdits?: Pick<OpenEdits, "register" | "commit">;
   resultFrameIndex?: number;
   resultFramePosition?: number;
   resultFrameOrdinalPosition?: number;

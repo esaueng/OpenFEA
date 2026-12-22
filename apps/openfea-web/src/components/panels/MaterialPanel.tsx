@@ -14,6 +14,7 @@ import { MaterialLibraryModal } from "../SimulationWorkflow";
 import { handleRadioGroupKeyDown, radioTabIndex } from "../radioGroupKeyboard";
 
 import type { RightPanelProps } from "./RightPanelProps";
+import { useOpenEdit } from "./useOpenEdit";
 import { Panel } from "./PanelChrome";
 import { EMPTY_PARAMETERS } from "./RightPanelProps";
 import { Callout, HelpLabel, Info, SectionTitle, materialForId } from "./PanelChrome";
@@ -22,7 +23,7 @@ import { Callout, HelpLabel, Info, SectionTitle, materialForId } from "./PanelCh
 const THERMAL_CARD: readonly MaterialProperty[] = ["thermalConductivity", "density", "thermalExpansionCoefficient"];
 const STRUCTURAL_CARD: readonly MaterialProperty[] = ["youngsModulus", "density", "yieldStrength", "poissonRatio", "thermalExpansionCoefficient"];
 
-export function MaterialPanel({ project, displayModel, study, onAssignMaterial, onSaveCustomMaterial, onDeleteCustomMaterial, onPreviewPrintLayerOrientation, registerBeforeNext, modelBodies = [], selectedBodyId, onHighlightBody }: RightPanelProps) {
+export function MaterialPanel({ project, displayModel, study, onAssignMaterial, onSaveCustomMaterial, onDeleteCustomMaterial, onPreviewPrintLayerOrientation, modelBodies = [], selectedBodyId, onHighlightBody }: RightPanelProps) {
   const materials = useMemo(() => materialCatalog(project.customMaterials), [project.customMaterials]);
   const defaultMaterial = materials[0]!;
   // Per-body materials (plan 036 R1.3): only a model with more than one body
@@ -53,6 +54,7 @@ export function MaterialPanel({ project, displayModel, study, onAssignMaterial, 
     normalizeManufacturingParameters(initialMaterial, currentParameters)
   );
   const [showLibrary, setShowLibrary] = useState(false);
+  useOpenEdit(showLibrary ? {} : null);
   const [compatibilityNote, setCompatibilityNote] = useState<string | null>(null);
 
   useEffect(() => {
@@ -103,12 +105,9 @@ export function MaterialPanel({ project, displayModel, study, onAssignMaterial, 
         ? `Not applied yet · assigned material “${currentAssignment.materialId}” is unknown`
         : "Not applied yet · no material assigned";
 
-  // Next commits the previewed material (2026-09 review F3): leaving without
-  // Apply used to be silent and only surfaced at Run as "Material assigned".
-  useEffect(() => {
-    registerBeforeNext?.(selectionMatchesAssignment ? null : () => onAssignMaterial(selectedMaterialId, pendingParameters, assignTarget));
-    return () => registerBeforeNext?.(null);
-  }, [assignTarget, onAssignMaterial, pendingParameters, registerBeforeNext, selectedMaterialId, selectionMatchesAssignment]);
+  // Leaving without Apply used to be silent and only surfaced at Run as
+  // "Material assigned" (2026-09 review F3).
+  useOpenEdit(selectionMatchesAssignment ? null : { commit: () => onAssignMaterial(selectedMaterialId, pendingParameters, assignTarget) });
 
   useEffect(() => {
     onPreviewPrintLayerOrientation?.(processUsesBuildDirection ? manufacturingParameters.layerOrientation ?? "z" : null);

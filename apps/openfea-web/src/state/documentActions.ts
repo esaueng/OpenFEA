@@ -15,6 +15,7 @@ import { assignMaterialInStudy } from "./materialCommands";
 import { setMeshSizingInStudy, type MeshSizing } from "./meshCommands";
 import { openStep, withDefaultView } from "./navigation";
 import { activeStudy, commitProject, redoDocument, replaceStudy, studyById, undoDocument } from "./projectDocument";
+import { meshInputsSignature } from "./runInputs";
 import { stateOf, type WorkspaceRuntime } from "./runtime";
 import { updateSolverSettingsInStudy, type SolverSettingsPatch } from "./solverSettings";
 import { stepRegistryOf } from "./stepRegistry";
@@ -155,12 +156,12 @@ export function createDocumentActions(runtime: WorkspaceRuntime) {
     },
 
     setConnections(contacts: MeshConnection[]): void {
-      editStudy("Edit connections", (study) => meshedConnections(contacts) === meshedConnections(study.contacts)
-        ? { study: patchedStudy(study, { contacts }), message: "Contact updated." }
-        : {
-            study: patchedStudy(study, { contacts, meshSettings: meshSettingsWithoutMesh(study.meshSettings) }),
-            message: "Connections updated. The next run builds a new mesh."
-          });
+      editStudy("Edit connections", (study, { document: { project } }) => {
+        const next = patchedStudy(study, { contacts });
+        return project && meshInputsSignature(project, next) === meshInputsSignature(project, study)
+          ? { study: next, message: "Contact updated." }
+          : { study: patchedStudy(next, { meshSettings: meshSettingsWithoutMesh(study.meshSettings) }), message: "Connections updated. The next run builds a new mesh." };
+      });
     },
 
     connectTouchingFaces(type: ConnectionType): void {
@@ -264,9 +265,4 @@ export function createDocumentActions(runtime: WorkspaceRuntime) {
       return withMessage({ ...state, document }, document.lastChange);
     });
   }
-}
-
-/** What the mesh takes from the connections. Whether a contact opens or rubs is read by the solver alone. */
-function meshedConnections(connections: readonly MeshConnection[]): string {
-  return JSON.stringify(connections.map(({ id, type, source, target }) => [id, type, source, target]));
 }

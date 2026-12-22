@@ -23,9 +23,11 @@ async function workspace() {
 }
 
 describe("meshing", () => {
-  test("a finished mesh is one undoable edit of the study", async () => {
+  test("a finished mesh is not an edit: undo goes back past it, and drops it only with the size it was made for", async () => {
     const { store, meshes, requests, documents } = await workspace();
-    void meshes.generate("fine");
+    documents.setMeshSizing({ preset: "medium", targetSizeMm: 9 });
+    documents.renameProject("Other");
+    void meshes.generate();
     expect(store.getState().mesh.active?.progress.phase).toBe("load");
     await requests[0]!.finish();
     expect(activeStudyOf({ store }).meshSettings.summary?.nodes).toBe(4242);
@@ -33,13 +35,16 @@ describe("meshing", () => {
     // It stays where the user is, so the mesh can be looked at.
     expect(store.getState().navigation.activeStep).toBe("model");
     documents.undo();
+    expect(store.getState().messages.status).toBe("Undid: Rename project.");
+    expect(activeStudyOf({ store }).meshSettings.summary?.nodes).toBe(4242);
+    documents.undo();
     expect(activeStudyOf({ store }).meshSettings.summary?.nodes).toBe(557);
   });
 
   test("edits made while it was built stay", async () => {
     // The mesher's copy of the study used to replace the whole study.
     const { store, meshes, requests, documents } = await workspace();
-    void meshes.generate("fine");
+    void meshes.generate();
     documents.updateLoad({ ...activeStudyOf({ store }).loads[0]!, parameters: { ...activeStudyOf({ store }).loads[0]!.parameters, value: 42 } });
     await requests[0]!.finish();
     expect(activeStudyOf({ store }).loads[0]?.parameters.value).toBe(42);
@@ -48,7 +53,7 @@ describe("meshing", () => {
 
   test("a mesh of inputs that changed meanwhile is not used, and that is said", async () => {
     const { store, select, meshes, requests, documents } = await workspace();
-    void meshes.generate("fine");
+    void meshes.generate();
     documents.setMeshLocalSizing([{ id: "ls-1", size: 0.5 }] as never);
     await requests[0]!.finish();
     expect(activeStudyOf({ store }).meshSettings.summary?.nodes).not.toBe(4242);
@@ -69,7 +74,7 @@ describe("meshing", () => {
   test("the mesh goes to the study it was made for, whichever is open", async () => {
     const { store, meshes, requests, documents } = await workspace();
     const first = activeStudyOf({ store }).id;
-    void meshes.generate("fine");
+    void meshes.generate();
     documents.duplicateStudy(first);
     await requests[0]!.finish();
     const [original, copy] = store.getState().document.project!.studies;
@@ -80,17 +85,17 @@ describe("meshing", () => {
   test("an incomplete setup is named before the mesher starts", async () => {
     const { store, select, meshes, documents, services } = await workspace();
     documents.removeSupport(activeStudyOf({ store }).constraints[0]!.id);
-    await meshes.generate("fine");
+    await meshes.generate();
     expect(services.generateMesh).not.toHaveBeenCalled();
     expect(select.meshError(store.getState())).toMatch(/^Complete the study before meshing: /);
   });
 
   test("a failure is shown; a cancelled mesh is not a failure", async () => {
     const { store, select, meshes, requests } = await workspace();
-    void meshes.generate("fine");
+    void meshes.generate();
     await requests[0]!.fail(new Error("Gmsh could not mesh face 3."));
     expect(select.meshError(store.getState())).toBe("Gmsh could not mesh face 3.");
-    void meshes.generate("fine");
+    void meshes.generate();
     expect(select.meshError(store.getState())).toBeNull();
     await requests[1]!.fail(Object.assign(new Error("Mesh generation cancelled."), { name: "AbortError" }));
     expect(select.meshError(store.getState())).toBeNull();

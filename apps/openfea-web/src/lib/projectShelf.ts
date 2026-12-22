@@ -18,7 +18,7 @@ export function projectJournalKey(projectId: string): string {
   return `${JOURNAL_KEY_PREFIX}${projectId}`;
 }
 
-export function clearProjectJournal(projectId: string, storage: EditableStorage | null = getEditableStorage()): void {
+function clearProjectJournal(projectId: string, storage: EditableStorage | null): void {
   try {
     storage?.removeItem(projectJournalKey(projectId));
   } catch {
