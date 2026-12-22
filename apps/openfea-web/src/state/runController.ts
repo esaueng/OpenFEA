@@ -297,14 +297,15 @@ export function truncationMessageForDiagnostics(diagnostics: unknown): string | 
     const describe = (label: string, key: string, format: (value: number) => string) => {
       const entry = truncation[key];
       if (typeof entry?.requested !== "number" || typeof entry.applied !== "number") return;
-      parts.push(`${label} ${format(entry.requested)} reduced to ${format(entry.applied)} to fit browser memory`);
+      parts.push(`${label} ${format(entry.applied)} instead of ${format(entry.requested)}`);
     };
-    describe("frames", "maxFrames", (value) => `${Math.round(value)}`);
-    describe("end time", "endTime", (value) => `${value}s`);
-    describe("time step", "timeStep", (value) => `${value}s`);
-    describe("output interval", "outputInterval", (value) => `${value}s`);
+    const seconds = (value: number) => `${Number(value.toPrecision(3))} s`;
+    describe("stored frames", "maxFrames", (value) => `${Math.round(value)}`);
+    describe("end time", "endTime", seconds);
+    describe("time step", "timeStep", seconds);
+    describe("output interval", "outputInterval", seconds);
     describe("tolerance", "tolerance", (value) => `${value}`);
-    if (parts.length) return `Resource limits applied: ${parts.join("; ")}.`;
+    if (parts.length) return `Adjusted to what this browser can solve: ${parts.join(", ")}.`;
   }
   return null;
 }

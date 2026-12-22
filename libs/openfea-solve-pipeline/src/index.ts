@@ -594,26 +594,22 @@ export function boundedSolverSettings(
       };
     }
     const requestedOutputInterval = finiteNumber(input?.outputInterval) ?? finiteNumber(dynamicStep?.outputInterval);
+    const startTime = finiteNumber(input?.startTime) ?? finiteNumber(dynamicStep?.startTime) ?? 0;
+    settings.startTime = startTime;
+    // Too many frames for the memory are spread over the whole run. Ending it
+    // sooner would also change the load, which follows the length of the run.
+    const intervals = Math.max(settings.maxFrames - TRANSIENT_EXTRA_FRAMES, 1);
+    const fitting = Math.ceil((settings.endTime - startTime) / intervals / settings.timeStep - 1e-9) * settings.timeStep;
     settings.outputInterval = Math.max(
       requestedOutputInterval ?? settings.timeStep,
       limits.minOutputIntervalSeconds,
-      settings.timeStep
+      settings.timeStep,
+      fitting
     );
     if (requestedOutputInterval !== undefined && settings.outputInterval > requestedOutputInterval) {
       settings.truncation = {
         ...(settings.truncation ?? {}),
         outputInterval: { requested: requestedOutputInterval, applied: settings.outputInterval }
-      };
-    }
-    const startTime = finiteNumber(input?.startTime) ?? finiteNumber(dynamicStep?.startTime) ?? 0;
-    const maxFrameEndTime = startTime + Math.max((settings.maxFrames ?? limits.maxFrames) - 2, 0) * settings.outputInterval;
-    settings.startTime = startTime;
-    const preFrameEndTime = settings.endTime;
-    settings.endTime = Math.min(settings.endTime, maxFrameEndTime);
-    if (settings.endTime < preFrameEndTime) {
-      settings.truncation = {
-        ...(settings.truncation ?? {}),
-        endTime: { requested: preFrameEndTime, applied: settings.endTime }
       };
     }
     const requestedTolerance = finiteNumber(input?.tolerance);
@@ -633,6 +629,9 @@ export function boundedSolverSettings(
   return settings;
 }
 
+/** Frames next to one per output interval: the start, a last one at the end time, and the two peaks in between. */
+const TRANSIENT_EXTRA_FRAMES = 4;
+
 // During result conversion each stored frame retains both the raw dynamic fields
 // and the Core result fields. Budget the peak, not only the raw frame: nodal
 // displacement/velocity/acceleration, stress, reactions and derived surface
@@ -649,7 +648,7 @@ function transientFrameBudget(model: OpenFEAModelJson, transientFieldBytes: numb
     1
   );
   const bytesPerFrame = (nodes * 36 + elements * 17) * 8;
-  return Math.max(Math.floor(transientFieldBytes / bytesPerFrame), 2);
+  return Math.max(Math.floor(transientFieldBytes / bytesPerFrame), TRANSIENT_EXTRA_FRAMES + 1);
 }
 
 function resourceLimitsDiagnostic(

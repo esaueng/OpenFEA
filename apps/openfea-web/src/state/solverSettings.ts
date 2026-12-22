@@ -1,8 +1,7 @@
 import { BucklingSolverSettingsSchema, HarmonicSolverSettingsSchema, ModalSolverSettingsSchema } from "@openfea/schema";
 import type { BucklingSolverSettings, DynamicSolverSettings, HarmonicSolverSettings, ModalSolverSettings, StaticSolverSettings, Study } from "@openfea/schema";
+import { outputIntervalFor } from "@openfea/study-core";
 import { patchedStudy, type StudyEdit } from "./studyEdit";
-
-const DEFAULT_DYNAMIC_OUTPUT_INTERVAL_SECONDS = 0.005;
 
 export type SolverSettingsPatch = Partial<StaticSolverSettings & DynamicSolverSettings & ModalSolverSettings & BucklingSolverSettings & HarmonicSolverSettings>;
 
@@ -28,14 +27,12 @@ function withoutUnset<Settings extends object>(settings: Settings): Settings {
   return Object.fromEntries(Object.entries(settings).filter(([, value]) => value !== undefined)) as Settings;
 }
 
-/** Output cannot be stored more often than the solver steps, and never finer than the default 5 ms. */
 export function normalizedDynamicSolverSettings(current: DynamicSolverSettings, patch: Partial<DynamicSolverSettings>): DynamicSolverSettings {
   const merged = { ...current, ...patch };
-  const requestedOutputInterval = patch.outputInterval ?? current.outputInterval ?? DEFAULT_DYNAMIC_OUTPUT_INTERVAL_SECONDS;
   return {
     ...merged,
     loadProfile: isDynamicLoadProfile(merged.loadProfile) ? merged.loadProfile : "ramp",
-    outputInterval: Math.max(requestedOutputInterval, merged.timeStep, DEFAULT_DYNAMIC_OUTPUT_INTERVAL_SECONDS)
+    outputInterval: outputIntervalFor(merged.timeStep, merged.outputInterval)
   };
 }
 

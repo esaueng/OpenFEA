@@ -196,6 +196,12 @@ every body needs one.
   its own or be pressed together by the loads. Sliding is taken to be small.
 - Ties and contacts are held by very stiff springs, so a tiny gap or overlap
   remains.
+- Faces that touch in the CAD model touch in the mesh too, also where a pin and
+  its hole are meshed differently. A gap or overlap smaller than the difference
+  between a curved face and its flat mesh facets counts as touching.
+- Contact has no friction unless you give it some, so a pin can slide along or
+  turn in its hole. If the load drives that motion, the run stops and says so.
+  Otherwise the part is held where it is and the result notes it.
 - In a thermal study both pass heat as if the bodies were one. No contact
   resistance is added.
 
@@ -247,8 +253,11 @@ The defaults suit most studies. What can be changed:
 - **Frequency response:** the frequency range, the number of points and the
   damping ratio, which sets how high the peaks are. If a modal study of the same
   setup has been solved, its frequencies are offered to set the range.
-- **Dynamic:** start and end time, time step, how often a frame is stored, the
-  load's course over time, and damping.
+- **Dynamic:** start and end time, time step (down to a microsecond), how often a
+  frame is stored, the load's course over time, and damping. The moments of
+  largest deformation are stored as well, so a longer output interval saves
+  memory without losing peaks. When the frames of a run do not fit in memory,
+  fewer are stored; the run is not cut short.
 
 A nonlinear study takes longer, solves every case and combination on its own,
 and its results cannot be scaled: twice the load no longer gives twice the

@@ -1,7 +1,6 @@
 // The limits a form shows are only honest while the solver enforces the same ones.
 import { describe, expect, test } from "vitest";
 import { MAX_MODE_COUNT as CORE_MAX_MODE_COUNT } from "@openfea/core";
-import { MIN_DYNAMIC_OUTPUT_INTERVAL_SECONDS } from "@openfea/core-adapter";
 import { MAX_MODE_COUNT } from "@openfea/schema";
 import { BROWSER_SOLVE_LIMITS } from "@openfea/solve-pipeline/limits";
 import { DEFAULT_LOAD_STEPS as SOLVER_LOAD_STEPS } from "@openfea/solver-cpu/limits";
@@ -18,9 +17,12 @@ describe("solver settings and the solver", () => {
     expect(TRANSIENT_LIMITS).toEqual({
       endTimeSeconds: BROWSER_SOLVE_LIMITS.endTimeSeconds,
       minTimeStepSeconds: BROWSER_SOLVE_LIMITS.minTimeStepSeconds,
-      minOutputIntervalSeconds: MIN_DYNAMIC_OUTPUT_INTERVAL_SECONDS,
       timeSteps: BROWSER_SOLVE_LIMITS.maxTimeSteps
     });
+  });
+
+  test("store a frame at every step when asked to", () => {
+    expect(BROWSER_SOLVE_LIMITS.minOutputIntervalSeconds).toBe(BROWSER_SOLVE_LIMITS.minTimeStepSeconds);
   });
 
   test("take the same load steps when a study names none", () => {

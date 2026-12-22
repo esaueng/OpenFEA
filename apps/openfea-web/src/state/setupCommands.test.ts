@@ -188,9 +188,10 @@ describe("solver settings", () => {
   test("output is never stored more often than the solver steps", () => {
     expect(settings({ timeStep: 0.02 })).toMatchObject({ outputInterval: 0.02 });
     expect(settings({ outputInterval: 0.001 })).toMatchObject({ outputInterval: 0.005 });
+    expect(settings({ timeStep: 0.0005, outputInterval: 0.001 })).toMatchObject({ outputInterval: 0.001 });
   });
 
-  test("a denser output interval from an older file is brought up to the 5 ms minimum by the next edit", () => {
+  test("an output interval from an older file that is shorter than the step is brought up to it by the next edit", () => {
     const legacy = { ...dynamic, solverSettings: { ...dynamic.solverSettings, outputInterval: 0.0001 } } as Study;
     expect(settings({ endTime: 0.2 }, legacy)).toMatchObject({ endTime: 0.2, outputInterval: 0.005 });
   });

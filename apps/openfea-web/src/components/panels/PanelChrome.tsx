@@ -35,7 +35,6 @@ export function themedPortalRoot(anchor: Element | null): Element {
   return anchor?.closest(".app-shell") ?? document.body;
 }
 
-import { DEFAULT_DYNAMIC_OUTPUT_INTERVAL_SECONDS, MIN_DYNAMIC_OUTPUT_INTERVAL_SECONDS } from "./RightPanelProps";
 import { faceSelectionForFace } from "../../namedSelections";
 export function WorkspaceNoticeBanner({ notice, activeStep, onDismiss, onGoToStep, onRerun }: { notice: WorkspaceNotice; activeStep: StepId; onDismiss?: () => void; onGoToStep?: (step: StepId) => void; onRerun?: () => void }) {
   const showStepLink = Boolean(notice.step && notice.step !== activeStep && onGoToStep);
@@ -388,28 +387,6 @@ export function activeFieldAbsMax(field: ResultField): number {
   const maximum = Math.max(valueExtent?.max ?? 0, sampleExtent?.max ?? 0);
   if (valueExtent || sampleExtent) return maximum;
   return Math.max(Math.abs(Number(field.min) || 0), Math.abs(Number(field.max) || 0));
-}
-
-export function dynamicFrameEstimate(settings: DynamicSolverSettings): { count: number; hasFinalPartialStep: boolean } {
-  const duration = Math.max(0, settings.endTime - settings.startTime);
-  const outputInterval = normalizedDynamicOutputInterval(settings);
-  const wholeSteps = Math.floor(duration / outputInterval);
-  const remainder = duration - wholeSteps * outputInterval;
-  const hasFinalPartialStep = remainder > outputInterval * 1e-9;
-  return {
-    count: Math.max(1, wholeSteps + 1 + (hasFinalPartialStep ? 1 : 0)),
-    hasFinalPartialStep
-  };
-}
-
-export function normalizedDynamicOutputInterval(settings: DynamicSolverSettings) {
-  const requestedOutputInterval = Number.isFinite(settings.outputInterval) ? settings.outputInterval : DEFAULT_DYNAMIC_OUTPUT_INTERVAL_SECONDS;
-  const backendMinimum = Math.max(DEFAULT_DYNAMIC_OUTPUT_INTERVAL_SECONDS, MIN_DYNAMIC_OUTPUT_INTERVAL_SECONDS);
-  return Math.max(requestedOutputInterval, settings.timeStep, backendMinimum);
-}
-
-export function isDynamicLoadProfile(value: unknown): value is DynamicSolverSettings["loadProfile"] {
-  return value === "ramp" || value === "step" || value === "quasi_static" || value === "sinusoidal";
 }
 
 export function formatNumber(value: number) {

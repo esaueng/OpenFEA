@@ -42,7 +42,9 @@ export const CLOUD_SOLVER_LIMITS: SolveLimits = {
  * whose factorization needs more memory than there is, which can happen far
  * below this count (docs/validation/solve-ladder.md).
  * Memory and integration-step ceilings remain tighter than the retired runner
- * because the browser has no external wall-clock supervisor.
+ * because the browser has no external wall-clock supervisor. The number of steps
+ * bounds the work, so a step may be as short as the integrator takes: small
+ * stiff parts vibrate at tens of kilohertz.
  *
  * Keeping this in a lightweight subpath lets preflight/UI orchestration share
  * the authoritative cap without pulling solver implementations into the main
@@ -52,6 +54,8 @@ export const CLOUD_SOLVER_LIMITS: SolveLimits = {
 export const BROWSER_SOLVE_LIMITS: SolveLimits = {
   ...CLOUD_SOLVER_LIMITS,
   maxDofs: DEFAULT_STRUCTURAL_MAX_DOFS,
+  minTimeStepSeconds: 1e-6,
+  minOutputIntervalSeconds: 1e-6,
   transientFieldBytes: 256e6,
   maxTimeSteps: 20000
 };

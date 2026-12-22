@@ -1,13 +1,13 @@
 import type { ComponentType } from "react";
 import type { DisplayModel, DynamicSolverSettings, HarmonicSolverSettings, MeshConnection, Project, Study, StudyType, SupportedStudyType } from "@openfea/schema";
-import { isNonlinearStudy, openingContacts, solverSettingsDefinition, yields, type NumberSetting, type SolverSettingKey } from "@openfea/study-core";
+import { isNonlinearStudy, openingContacts, solverSettingsDefinition, storedFrames, yields, type NumberSetting, type SolverSettingKey } from "@openfea/study-core";
 import { SLOW_LOAD_PERIODS, STEPS_PER_PERIOD } from "../../../resultQuality";
 import { effectiveAssignedMaterial } from "../../../safetyFactorBasis";
 import type { NaturalFrequencies } from "../../../state/naturalFrequencies";
 import type { SolverSettingsPatch } from "../../../state/solverSettings";
 import { formatMaterialStress, formatResultMetric } from "../../../unitDisplay";
 import type { StepId } from "../../../state/steps";
-import { dynamicFrameEstimate, formatSeconds, Info, normalizedDynamicOutputInterval, selectionLabelForPanel } from "../PanelChrome";
+import { formatSeconds, Info, selectionLabelForPanel } from "../PanelChrome";
 import { numberText } from "./numberSetting";
 
 export interface SolverNoteProps {
@@ -90,19 +90,18 @@ function numberSetting(study: Study, key: SolverSettingKey): NumberSetting<Study
 function StoredFramesNote({ study, naturalFrequencies }: SolverNoteProps) {
   const settings = study.solverSettings as DynamicSolverSettings;
   const { startTime, endTime, timeStep } = settings;
-  const frames = dynamicFrameEstimate(settings);
-  const interval = normalizedDynamicOutputInterval(settings);
+  const frames = storedFrames(settings);
   const first = naturalFrequencies?.hz[0];
   return (
     <>
       <div className="summary-box">
         <Info label="Time steps" value={Math.ceil((endTime - startTime) / timeStep - 1e-9).toLocaleString()} />
-        <Info label="Stored frames" value={`${frames.count.toLocaleString()}, every ${formatSeconds(interval)}`} />
+        <Info label="Stored frames" value={`${frames.count.toLocaleString()}, every ${formatSeconds(frames.interval)}`} />
       </div>
       {frames.count > 1000 && <p className="panel-copy">Many frames can make results slow to load and play.</p>}
-      {frames.hasFinalPartialStep && <p className="panel-copy">The last frame is stored at the end time, sooner after the one before it.</p>}
-      {first !== undefined && follows(timeStep, first) && 1 / (first * interval) < STEPS_PER_PERIOD.check && (
-        <p className="panel-copy">Peaks are read from the stored frames only. Fewer than {STEPS_PER_PERIOD.check} are stored during one vibration at {formatHz(first)}, so the highest value can be missed.</p>
+      {frames.hasShortLastInterval && <p className="panel-copy">The last frame is stored at the end time, sooner after the one before it.</p>}
+      {first !== undefined && follows(timeStep, first) && 1 / (first * frames.interval) < STEPS_PER_PERIOD.check && (
+        <p className="panel-copy">Fewer than {STEPS_PER_PERIOD.check} frames are stored during one vibration at {formatHz(first)}, so playback jumps. The moments of largest deformation are stored as well.</p>
       )}
     </>
   );

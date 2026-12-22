@@ -211,9 +211,7 @@ function timeStepLine(transient: NonNullable<StructuralResultSummary["transient"
   };
   const frequency = formatResultMetric(frequencyHz, "Hz");
   if (steps >= STEPS_PER_PERIOD.pass) {
-    return period / transient.outputInterval < STEPS_PER_PERIOD.check
-      ? { ...line, status: "check", detail: "The step follows the first mode, but peaks are read only at saved frames, which are too far apart to catch it. Shorten the output interval." }
-      : { ...line, status: "pass", detail: `The step follows the first mode (${frequency}).` };
+    return { ...line, status: "pass", detail: `The step follows the first mode (${frequency}). The moments of largest deformation are saved even when they fall between two output times.` };
   }
   const needed = formatDurationSeconds(period / STEPS_PER_PERIOD.pass);
   const periodsUnderLoad = (transient.endTime - transient.startTime) / period;

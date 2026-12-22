@@ -12,7 +12,6 @@ export type NormalizedBrowserSolverBackend = "opencae_core_local";
 
 export { STANDARD_GRAVITY } from "@openfea/units";
 export const DEFAULT_DYNAMIC_OUTPUT_INTERVAL_SECONDS = 0.005;
-export const MIN_DYNAMIC_OUTPUT_INTERVAL_SECONDS = 0.005;
 
 export type OpenFeaCoreEligibility =
   | { ok: true }

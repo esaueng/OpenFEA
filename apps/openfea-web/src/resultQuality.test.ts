@@ -153,7 +153,8 @@ describe("result quality", () => {
     expect(line(at(0.01, 0.01, 40, "ramp"), "time_step").status).toBe("concern");
     expect(line(at(1 / 40000, 1 / 40000, 4000), "time_step").status).toBe("check");
     expect(line(at(1 / 80000, 1 / 40000, 4000), "time_step").status).toBe("pass");
-    expect(line(at(1 / 80000, 0.005, 4000), "time_step")).toMatchObject({ status: "check", detail: expect.stringContaining("output interval") });
+    // The solver keeps the peaks between two output times, so few frames do not lose them.
+    expect(line(at(1 / 80000, 0.005, 4000), "time_step").status).toBe("pass");
     expect(at(0.005, 0.005).lines.some((entry) => entry.id === "time_step")).toBe(false);
     expect(line(at(0.005, 0.005, 4000), "convergence").detail).toContain("Peak stress changes with the mesh.");
   });

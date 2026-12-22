@@ -31,14 +31,13 @@ import {
   type Study
 } from "@openfea/schema";
 import { structuralDofBudget } from "@openfea/solve-pipeline/limits";
-import { STUDY_TYPES, inferGlobalCriticalPrintAxis } from "@openfea/study-core";
+import { STUDY_TYPES, inferGlobalCriticalPrintAxis, outputIntervalFor } from "@openfea/study-core";
 import type { SelectionMappingDiagnostic } from "./faceMapping";
 import { dimensionMeters, displayModelUsesUprightSolverFrame, vector3, type DisplayFrameTransform } from "./frames";
 import { displayFaceSurfaceSets, loadActs, studyConditionsOnMesh, type PayloadContact } from "./studyConditions";
 import {
   COMPLEX_CORE_MESH_REQUIRED_REASON,
   DEFAULT_DYNAMIC_OUTPUT_INTERVAL_SECONDS,
-  MIN_DYNAMIC_OUTPUT_INTERVAL_SECONDS,
   OPENFEA_CORE_MESH_REQUIRED_REASON,
   type CoreSolveCapabilities,
   type OpenFeaCoreEligibility
@@ -519,7 +518,7 @@ export function dynamicSettingsForStudy(study: Study): DynamicSolverSettings {
     startTime: finiteOr(raw.startTime, 0),
     endTime: finiteOr(raw.endTime, 0.1),
     timeStep,
-    outputInterval: Math.max(finiteOr(raw.outputInterval, DEFAULT_DYNAMIC_OUTPUT_INTERVAL_SECONDS), timeStep, MIN_DYNAMIC_OUTPUT_INTERVAL_SECONDS),
+    outputInterval: outputIntervalFor(timeStep, Number.isFinite(raw.outputInterval) ? raw.outputInterval : undefined),
     dampingRatio: finiteOr(raw.dampingRatio, 0.02),
     integrationMethod: "newmark_average_acceleration",
     loadProfile: isDynamicLoadProfile(raw.loadProfile) ? raw.loadProfile : "ramp",

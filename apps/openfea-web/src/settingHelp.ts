@@ -111,7 +111,7 @@ export const SETTING_HELP: Record<SettingHelpId, SettingHelp> = {
   },
   resultFrame: {
     title: "Frame",
-    body: "Scrubs through the result frames saved by a dynamic run. The readout shows the solved time in seconds alongside the frame number, and the marker on the track is the frame where peak displacement occurs. Frames exist only where the run's output interval saved one, so this steps between stored snapshots rather than continuous time.",
+    body: "Scrubs through the result frames saved by a dynamic run. The readout shows the solved time in seconds alongside the frame number, and the marker on the track is the frame where peak displacement occurs. Frames are saved at the run's output interval and at the moments of largest deformation, so this steps between stored snapshots rather than continuous time.",
     visual: "results"
   },
   loadCombinations: {
@@ -286,7 +286,7 @@ export const SETTING_HELP: Record<SettingHelpId, SettingHelp> = {
   },
   dynamicOutputInterval: {
     title: "Output interval",
-    body: "Sets how often a result frame is saved. Smaller intervals create smoother playback and more frames, which use more memory.",
+    body: "Sets how often a result frame is saved. Smaller intervals create smoother playback and more frames, which use more memory. The moments of largest deformation are saved as well, so peaks are not lost between frames.",
     visual: "results"
   },
   dynamicLoadProfile: {

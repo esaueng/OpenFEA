@@ -117,8 +117,6 @@ export interface GenerateMeshOptions {
 
 const localResultsByRunId = new Map<string, ResultsResponse>();
 const RUN_BOOKKEEPING_LIMIT = 4;
-const DEFAULT_DYNAMIC_OUTPUT_INTERVAL_SECONDS = 0.005;
-const MIN_DYNAMIC_OUTPUT_INTERVAL_SECONDS = 0.001;
 /** Prefix of retired client-dispatched cloud runs; kept only to recognize historical run ids from old autosaves. */
 const HISTORICAL_CLOUD_RUN_ID_PREFIX = "run-cloud-core-";
 const HISTORICAL_CLOUD_RUN_MESSAGE =
@@ -985,25 +983,6 @@ async function meshStudyForLocalRun(record: LocalRunRecord, study: Study, displa
     message: meshed.message
   });
   return meshed.study;
-}
-
-export function dynamicOutputFrameEstimate(study: Study, options: { backend?: string } = {}): number {
-  const raw = study.solverSettings as Partial<DynamicSolverSettings>;
-  const startTime = finiteOr(raw.startTime, 0);
-  const endTime = finiteOr(raw.endTime, 0.1);
-  const timeStep = finiteOr(raw.timeStep, DEFAULT_DYNAMIC_OUTPUT_INTERVAL_SECONDS);
-  const requestedOutputInterval = finiteOr(raw.outputInterval, DEFAULT_DYNAMIC_OUTPUT_INTERVAL_SECONDS);
-  void options;
-  const backendMinimum = Math.max(DEFAULT_DYNAMIC_OUTPUT_INTERVAL_SECONDS, MIN_DYNAMIC_OUTPUT_INTERVAL_SECONDS);
-  const outputInterval = Math.max(requestedOutputInterval, timeStep, backendMinimum);
-  const duration = Math.max(0, endTime - startTime);
-  const wholeSteps = Math.floor(duration / outputInterval);
-  const remainder = duration - wholeSteps * outputInterval;
-  return Math.max(1, wholeSteps + 1 + (remainder > outputInterval * 1e-9 ? 1 : 0));
-}
-
-function finiteOr(value: unknown, fallback: number): number {
-  return typeof value === "number" && Number.isFinite(value) ? value : fallback;
 }
 
 function finitePositiveNumber(value: unknown): number | undefined {

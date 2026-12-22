@@ -261,8 +261,8 @@ describe("what a finished run opens with", () => {
 
 describe("run messages", () => {
   test("a reduced setting is reported with what was asked and what was solved", () => {
-    expect(truncationMessageForDiagnostics([{ id: "core-local-resource-limits", truncation: { maxFrames: { requested: 2000, applied: 500 }, timeStep: { requested: 0.0001, applied: 0.001 } } }]))
-      .toBe("Resource limits applied: frames 2000 reduced to 500 to fit browser memory; time step 0.0001s reduced to 0.001s to fit browser memory.");
+    expect(truncationMessageForDiagnostics([{ id: "core-local-resource-limits", truncation: { outputInterval: { requested: 0.0005, applied: 0.0125 + 1e-15 }, timeStep: { requested: 1e-9, applied: 1e-6 } } }]))
+      .toBe("Adjusted to what this browser can solve: time step 0.000001 s instead of 1e-9 s, output interval 0.0125 s instead of 0.0005 s.");
     expect(truncationMessageForDiagnostics([{ id: "other" }])).toBeNull();
     expect(truncationMessageForDiagnostics(undefined)).toBeNull();
   });

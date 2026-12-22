@@ -31,8 +31,6 @@ import { type RotationAxis } from "../../modelOrientation";
 import { type ResolvedResultColorScale, type ResultColorScaleSetting } from "../../resultColorScale";
 
 export const useIsomorphicLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
-export const DEFAULT_DYNAMIC_OUTPUT_INTERVAL_SECONDS = 0.005;
-export const MIN_DYNAMIC_OUTPUT_INTERVAL_SECONDS = 0.001;
 
 export interface RightPanelProps {
   activeStep: StepId;

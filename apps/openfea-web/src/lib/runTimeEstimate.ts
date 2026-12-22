@@ -1,6 +1,6 @@
 import type { DisplayModel, DynamicSolverSettings, Study } from "@openfea/schema";
 import { estimateFactorCost, structuralDofBudget, type PartShape } from "@openfea/solve-pipeline/limits";
-import { isNonlinearStudy, TRANSIENT_LIMITS } from "@openfea/study-core";
+import { isNonlinearStudy, outputIntervalFor } from "@openfea/study-core";
 
 import { studyHasGeneratedMesh } from "../runReadiness";
 import { solveThreadCount } from "./solveThreads";
@@ -186,7 +186,7 @@ function workOfStudy(study: Study): Pick<SolveTimeInput, "loadCaseCount" | "mode
 function transientWork({ startTime, endTime, timeStep, outputInterval }: DynamicSolverSettings, loadCases: number) {
   const duration = endTime - startTime;
   const count = (interval: number) => loadCases * Math.ceil(duration / interval - 1e-9);
-  return { timeSteps: count(timeStep), frames: count(Math.max(outputInterval, timeStep, TRANSIENT_LIMITS.minOutputIntervalSeconds)) };
+  return { timeSteps: count(timeStep), frames: count(outputIntervalFor(timeStep, outputInterval)) };
 }
 
 function enabledLoadCaseCount(study: Extract<Study, { type: "static_stress" | "dynamic_structural" }>): number {

@@ -6,7 +6,7 @@ import type { DisplayModel, Project, RunEvent, Study } from "@openfea/schema";
 import { readStepFileForDisplay } from "../stepDisplayTessellation";
 import { coreMeshStatisticsForStudy } from "@openfea/core-adapter";
 import { meshNodeBudget } from "@openfea/mesh-intake/meshSizing";
-import { cancelRun, createProject, dynamicOutputFrameEstimate, generateMesh, geometryWithMeshPreset, getResults, importLocalProject, loadSampleProject, runSimulation, subscribeToRun, uploadModel, withDerivedSafetyFactorSurfaceField, withFieldRunIds } from "./api";
+import { cancelRun, createProject, generateMesh, geometryWithMeshPreset, getResults, importLocalProject, loadSampleProject, runSimulation, subscribeToRun, uploadModel, withDerivedSafetyFactorSurfaceField, withFieldRunIds } from "./api";
 
 const TestFile = globalThis.File ?? class extends Blob {
   name: string;
@@ -828,25 +828,6 @@ describe("api", () => {
     expect(results.summary.provenance?.solver).toBe("opencae-core-mdof-tet");
     expect((results.summary.provenance as { runnerVersion?: string })?.runnerVersion).toBe("browser-0.1.0");
     expect(fetchMock.mock.calls.every(([input]) => !String(input).includes("/api/cloud-fea"))).toBe(true);
-  });
-
-  test("estimates fine dynamic OpenFEA Core fallback output frames from requested output interval", () => {
-    const dynamicStudy = {
-      ...study,
-      type: "dynamic_structural",
-      solverSettings: {
-        backend: "opencae_core_local",
-        startTime: 0,
-        endTime: 0.1,
-        timeStep: 0.001,
-        outputInterval: 0.001,
-        dampingRatio: 0.02,
-        integrationMethod: "newmark_average_acceleration",
-        loadProfile: "ramp"
-      }
-    } as Study;
-
-    expect(dynamicOutputFrameEstimate(dynamicStudy, { backend: "opencae_core_local" })).toBe(21);
   });
 
   test("rejects a second local solve while one is running", () => {

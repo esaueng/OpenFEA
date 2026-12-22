@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { STUDY_ANALYSIS_TYPES, StudySchema, type Study, type SupportedStudyType } from "@openfea/schema";
-import { createConstraint, createLoad, createStudy, isNonlinearStudy, loadProfileLabel, SOLVER_SETTINGS, solverSettingsDefinition, STUDY_TYPES, validateStudy, type NumberLimits, type NumberSetting, type NumberSettingKey } from "./index";
+import { createConstraint, createLoad, createStudy, isNonlinearStudy, loadProfileLabel, outputIntervalFor, SOLVER_SETTINGS, solverSettingsDefinition, storedFrames, STUDY_TYPES, validateStudy, type NumberLimits, type NumberSetting, type NumberSettingKey } from "./index";
 
 const faces: Study["namedSelections"] = ["a", "b"].map((id) => ({
   id: `face-${id}`,
@@ -61,7 +61,7 @@ describe("solver settings", () => {
           const nudge = limit === lower ? 1e-6 : -1e-6;
           const changed = readyStudy(type, { [key]: limit.exclusive ? limit.value + nudge : limit.value });
           // Output is stored no more often than the solver steps; the app raises the interval with the step.
-          if (key === "timeStep") Object.assign(changed.solverSettings, { outputInterval: Math.max(0.005, limit.value) });
+          if (key === "timeStep") Object.assign(changed.solverSettings, { outputInterval: outputIntervalFor(limit.value, undefined) });
           expect(StudySchema.safeParse(changed).success, `${type} ${key} ${limit.value}`).toBe(true);
           expect(validateStudy(changed), `${type} ${key} ${limit.value}`).toEqual([]);
         }
@@ -86,6 +86,28 @@ describe("solver settings", () => {
     expect(limitsOf(run({ timeStep: 0.02 }), "outputInterval").lower?.value).toBe(0.02);
     // 0.1 + 0.2 is not 0.3 in floating point, and 0.3 must still be accepted.
     expect(limitsOf(run({ startTime: 0.1, timeStep: 0.2, endTime: 1 }), "endTime").lower?.value).toBe(0.3);
+  });
+
+  it("let small stiff parts take steps of microseconds", () => {
+    const run = readyStudy("dynamic_structural", { endTime: 0.002, timeStep: 1.2e-5, outputInterval: 1.2e-5 });
+    expect(limitsOf(run, "timeStep").lower).toEqual({ value: 1e-6 });
+    expect(limitsOf(run, "outputInterval").lower?.value).toBe(1.2e-5);
+    const press = (key: NumberSettingKey) => {
+      const { step } = numberSettings(run).find((setting) => setting.key === key)!;
+      return typeof step === "function" ? step(run) : step;
+    };
+    expect(press("timeStep")).toBeCloseTo(1e-6, 12);
+    expect(press("outputInterval")).toBe(1.2e-5);
+  });
+
+  it("count the frames a run over time stores", () => {
+    const frames = (startTime: number, endTime: number, timeStep: number, outputInterval: number) =>
+      storedFrames({ ...readyStudy("dynamic_structural").solverSettings, startTime, endTime, timeStep, outputInterval } as Parameters<typeof storedFrames>[0]);
+    expect(frames(0, 0.1, 0.001, 0.005)).toEqual({ count: 21, interval: 0.005, hasShortLastInterval: false });
+    expect(frames(0, 0.1, 0.02, 0.005)).toEqual({ count: 6, interval: 0.02, hasShortLastInterval: false });
+    expect(frames(0, 0.012, 0.001, 0.005)).toEqual({ count: 4, interval: 0.005, hasShortLastInterval: true });
+    // 0.3 / 0.1 is a little less than 3 in floating point.
+    expect(frames(0, 0.3, 0.1, 0.1)).toEqual({ count: 4, interval: 0.1, hasShortLastInterval: false });
   });
 
   it("offer load steps only where the answer depends on them", () => {

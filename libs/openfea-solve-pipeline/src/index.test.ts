@@ -37,6 +37,8 @@ describe("browser solve limits", () => {
     expect(BROWSER_SOLVE_LIMITS).toEqual({
       ...CLOUD_SOLVER_LIMITS,
       maxDofs: 500000,
+      minTimeStepSeconds: 1e-6,
+      minOutputIntervalSeconds: 1e-6,
       transientFieldBytes: 256e6,
       maxTimeSteps: 20000
     });
@@ -56,6 +58,8 @@ describe("browser solve limits", () => {
     expect(deviation).toBeDefined();
     expect(deviation?.deviations).toEqual({
       maxDofs: { applied: 500_000, reference: 100_000 },
+      minTimeStepSeconds: { applied: 1e-6, reference: 1e-4 },
+      minOutputIntervalSeconds: { applied: 1e-6, reference: 5e-4 },
       transientFieldBytes: { applied: 256e6, reference: 1.5e9 },
       maxTimeSteps: { applied: 20000, reference: 100000 }
     });
@@ -78,9 +82,28 @@ describe("browser solve limits", () => {
       "dynamic_structural",
       { maxFrames: 100 },
       model,
-      { ...BROWSER_SOLVE_LIMITS, transientFieldBytes: bytesPerFrame * 3 }
+      { ...BROWSER_SOLVE_LIMITS, transientFieldBytes: bytesPerFrame * 8 }
     );
-    expect(settings.maxFrames).toBe(3);
+    expect(settings.maxFrames).toBe(8);
+  });
+
+  test("stores fewer frames of the whole run when memory is short, instead of ending it early", () => {
+    const model = fixtureModel("beam-dynamic");
+    const limits = { ...BROWSER_SOLVE_LIMITS, transientFieldBytes: 1 };
+    const requested = { startTime: 0, endTime: 0.05, timeStep: 0.001, outputInterval: 0.001 };
+    const settings = boundedSolverSettings("dynamic_structural", requested, model, { ...limits, maxFrames: 14 });
+    // Even no memory at all leaves the start, the end, the two peaks and one interval.
+    expect(settings).toMatchObject({ endTime: 0.05, timeStep: 0.001, maxFrames: 5, outputInterval: 0.05 });
+    expect(settings.truncation).toEqual({ outputInterval: { requested: 0.001, applied: 0.05 } });
+
+    const outcome = solveStudyModelWithCorePipeline({ model, analysisType: "dynamic_structural", solverSettings: requested, limits: { ...BROWSER_SOLVE_LIMITS, maxFrames: 14 } });
+    expect(outcome.ok, outcome.ok ? undefined : outcome.error.message).toBe(true);
+    if (!outcome.ok) return;
+    const { transient } = outcome.result.summary as { transient: { endTime: number; outputInterval: number; frameCount: number } };
+    // Ten intervals fit; five steps each make them whole steps of the run.
+    expect(transient).toMatchObject({ endTime: 0.05, outputInterval: 0.005 });
+    expect(transient.frameCount).toBeGreaterThanOrEqual(11);
+    expect(transient.frameCount).toBeLessThanOrEqual(13);
   });
 
   test("flags truncated dynamic settings instead of silently clamping them", () => {

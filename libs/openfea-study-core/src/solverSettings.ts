@@ -3,8 +3,7 @@ import { MAX_LOAD_STEPS, MAX_MODE_COUNT, MAX_SWEEP_FREQUENCIES, type DynamicSolv
 /** What the browser solver allows a run over time. `@openfea/solve-pipeline` and the core adapter enforce the same numbers. */
 export const TRANSIENT_LIMITS = {
   endTimeSeconds: 10,
-  minTimeStepSeconds: 0.0001,
-  minOutputIntervalSeconds: 0.005,
+  minTimeStepSeconds: 1e-6,
   timeSteps: 20_000
 } as const;
 
@@ -86,6 +85,26 @@ export function loadProfileLabel(value: string): string {
 
 const MODE_LIMITS: NumberLimits = { lower: { value: 1 }, upper: { value: MAX_MODE_COUNT } };
 const TOO_MANY_STEPS = `A run can take at most ${TRANSIENT_LIMITS.timeSteps.toLocaleString("en-US")} time steps.`;
+
+/** How often a run over time stores a frame when the study does not say. */
+const DEFAULT_OUTPUT_INTERVAL_SECONDS = 0.005;
+
+/** Results cannot be stored more often than the solver steps. */
+export function outputIntervalFor(timeStep: number, requested: number | undefined): number {
+  return Math.max(requested ?? DEFAULT_OUTPUT_INTERVAL_SECONDS, timeStep);
+}
+
+/** The frames a run over time stores at its output times. The solver adds the moments of largest deformation. */
+export function storedFrames({ startTime, endTime, timeStep, outputInterval }: DynamicSolverSettings): { count: number; interval: number; hasShortLastInterval: boolean } {
+  const interval = outputIntervalFor(timeStep, outputInterval);
+  const intervals = Math.max(0, endTime - startTime) / interval;
+  const whole = Math.floor(intervals + 1e-9);
+  const hasShortLastInterval = intervals - whole > 1e-9;
+  return { count: whole + 1 + (hasShortLastInterval ? 1 : 0), interval, hasShortLastInterval };
+}
+
+/** One press of an arrow key on a time: a tenth of its leading digit. */
+const fineStep = (value: number) => 10 ** (Math.floor(Math.log10(value)) - 1);
 
 /** Sums of decimal seconds without their rounding dust, so 0.1 s + 0.2 s allows 0.3 s. */
 const seconds = (value: number) => Number(value.toPrecision(12));
@@ -191,7 +210,7 @@ export const SOLVER_SETTINGS: { [K in StudyType]: SolverSettingsDefinition<Study
         key: "timeStep",
         label: "Time step",
         unit: "s",
-        step: TRANSIENT_LIMITS.minTimeStepSeconds,
+        step: ({ solverSettings }: DynamicStudy) => fineStep(solverSettings.timeStep),
         limits: ({ solverSettings: { startTime, endTime } }: DynamicStudy) => {
           const shortest = seconds((endTime - startTime) / TRANSIENT_LIMITS.timeSteps);
           return {
@@ -205,12 +224,8 @@ export const SOLVER_SETTINGS: { [K in StudyType]: SolverSettingsDefinition<Study
         key: "outputInterval",
         label: "Output interval",
         unit: "s",
-        step: TRANSIENT_LIMITS.minOutputIntervalSeconds,
-        limits: ({ solverSettings: { timeStep } }: DynamicStudy) => ({
-          lower: timeStep > TRANSIENT_LIMITS.minOutputIntervalSeconds
-            ? { value: timeStep, because: "Results cannot be stored more often than the solver steps." }
-            : { value: TRANSIENT_LIMITS.minOutputIntervalSeconds }
-        })
+        step: ({ solverSettings }: DynamicStudy) => solverSettings.timeStep,
+        limits: ({ solverSettings: { timeStep } }: DynamicStudy) => ({ lower: { value: timeStep, because: "Results cannot be stored more often than the solver steps." } })
       },
       { kind: "choice", key: "loadProfile", label: "Load profile", options: LOAD_PROFILES },
       { kind: "number", key: "dampingRatio", label: "Damping ratio", step: 0.005, limits: () => ({ lower: { value: 0 } }), description: "0.02 is 2% of critical damping, a common value for metal structures. 0 means that vibration never dies out." }
