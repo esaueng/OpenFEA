@@ -268,6 +268,57 @@ describe("opening another project", () => {
   });
 });
 
+describe("opening a project under Recent that takes long to read", () => {
+  /** Two stored projects, of which the first is read only when `finish` is called. */
+  async function readingLater() {
+    const { workspace: before } = start();
+    const ids: string[] = [];
+    for (const name of ["Large", "Small"]) {
+      await before.projects.create();
+      before.documents.renameProject(name);
+      await before.persistence.flush();
+      ids.push(before.persistence.openProjectId()!);
+    }
+    await closePage();
+    const storage = createProjectStorage();
+    let finish = () => undefined as void;
+    const open = async (id: string) => {
+      if (id === ids[0]) await new Promise<void>((resolve) => { finish = resolve; });
+      return storage.open(id);
+    };
+    const { workspace } = start({ storage: { ...storage, open } });
+    await workspace.projects.loadSample();
+    const opening = workspace.projects.openStored(ids[0]!);
+    await workspace.persistence.flush();
+    return { workspace, small: ids[1]!, finish: async () => { finish(); await opening; } };
+  }
+
+  test("does not replace the one that was asked for after it", async () => {
+    // The slower read won, whichever was clicked last.
+    const { workspace, small, finish } = await readingLater();
+    await workspace.projects.openStored(small);
+    expect(project(workspace).name).toBe("Small");
+    await finish();
+    expect(project(workspace).name).toBe("Small");
+  });
+
+  test("does not replace a sample opened after it either", async () => {
+    const { workspace, finish } = await readingLater();
+    await workspace.projects.loadSample("plate", "static_stress");
+    const { name } = project(workspace);
+    await finish();
+    expect(project(workspace).name).toBe(name);
+  });
+
+  test("does not take over while the open one is edited, and that is said", async () => {
+    const { workspace, finish } = await readingLater();
+    workspace.documents.renameProject("Edited");
+    await finish();
+    expect(project(workspace).name).toBe("Edited");
+    expect(logOf(workspace)[0]).toBe("The other project was not opened because the project was edited meanwhile. Open it again.");
+  });
+});
+
 describe("one project in two tabs", () => {
   const forked = (workspace: Workspace) => logOf(workspace).find((message) => message.includes("another tab"));
 

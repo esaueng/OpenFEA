@@ -53,7 +53,7 @@ export function createProjectActions(runtime: WorkspaceRuntime, services: Projec
    * the project before it finishes, so late work never overwrites newer work.
    * What a run or the mesher writes into the project meanwhile goes with it.
    */
-  async function replace(load: (signal: AbortSignal, isCurrent: () => boolean) => Promise<SampleProjectResponse>, show: (response: SampleProjectResponse) => void): Promise<ReplacementOutcome> {
+  async function replace<Loaded>(load: (signal: AbortSignal, isCurrent: () => boolean) => Promise<Loaded>, show: (loaded: Loaded) => void): Promise<ReplacementOutcome> {
     current?.abort();
     if (store.getState().notices.startError) store.update((state) => patchSlice(state, "notices", { startError: null }));
     const controller = new AbortController();
@@ -66,10 +66,10 @@ export function createProjectActions(runtime: WorkspaceRuntime, services: Projec
       if (latest !== source) controller.abort();
     });
     try {
-      const response = await load(controller.signal, isCurrent);
+      const loaded = await load(controller.signal, isCurrent);
       if (!isCurrent()) return dropped();
       stopWatching();
-      show(response);
+      show(loaded);
       return "shown";
     } catch (error) {
       if (isCurrent()) throw error;
@@ -156,10 +156,12 @@ export function createProjectActions(runtime: WorkspaceRuntime, services: Projec
 
   async function openStoredNow(id: string): Promise<void> {
     try {
-      const opened = await storage.open(id);
-      if (!opened) throw new Error("This project could not be read from browser storage.");
-      current?.abort();
-      showStored(opened);
+      const outcome = await replace(async () => {
+        const opened = await storage.open(id);
+        if (!opened) throw new Error("This project could not be read from browser storage.");
+        return opened;
+      }, showStored);
+      if (outcome === "edited") failToOpen(notOpened("The other project"));
     } catch (error) {
       failToOpen(errorMessage(error, "Could not open the project."));
     }
