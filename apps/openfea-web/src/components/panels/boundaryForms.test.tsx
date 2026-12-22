@@ -213,6 +213,25 @@ describe("a direction in X, Y and Z", () => {
     expect(direction[2]).toBeCloseTo(-Math.SQRT1_2, 12);
     expect(directionMode).toBe("XYZ");
   });
+
+  test("an edited load is not saved while a component is no number", () => {
+    const onUpdateLoad = vi.fn();
+    render(<Loads study={studyWith({ loads: [slanted] })} onUpdateLoad={onUpdateLoad} />);
+    fireEvent.click(button("Edit L1 force load"));
+    const form = within(screen.getByRole("group", { name: "L1 load editor" }));
+    const x = form.getByRole<HTMLInputElement>("textbox", { name: "X" });
+    for (const text of ["", "2 mm"]) {
+      fireEvent.change(x, { target: { value: text } });
+      expect(form.getByText("Enter X, Y and Z for the direction.")).toBeTruthy();
+      expect(button("Save").disabled).toBe(true);
+    }
+    fireEvent.change(screen.getByLabelText("Load type", { selector: ".edit-form select" }), { target: { value: "pressure" } });
+    expect(form.queryByText("Enter X, Y and Z for the direction.")).toBeNull();
+    fireEvent.change(screen.getByLabelText("Load type", { selector: ".edit-form select" }), { target: { value: "force" } });
+    fireEvent.change(form.getByRole("textbox", { name: "X" }), { target: { value: "2" } });
+    fireEvent.click(button("Save"));
+    expect(onUpdateLoad).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("a bearing load", () => {

@@ -578,10 +578,12 @@ function pendingLoadEffect({ type, parameters }: LoadEntry, faces: readonly Disp
 }
 
 /** Only a pressure can follow a closed bore; any other load needs one direction. */
-function directionProblem({ alongFaceNormal, acrossCylinder }: BoundaryDefinition, choice: LoadDirectionChoice | null, direction: LoadDirection | undefined, faces: readonly DisplayFace[], partFaces: readonly DisplayFace[]): string | null {
-  if (alongFaceNormal || !direction) return null;
+function directionProblem({ alongFaceNormal, acrossCylinder, controls }: BoundaryDefinition, choice: LoadDirectionChoice | null, direction: LoadDirection | undefined, faces: readonly DisplayFace[], partFaces: readonly DisplayFace[]): string | null {
+  if (alongFaceNormal || !controls.includes("direction")) return null;
+  // Text that is no number gives no direction to check, so this comes first.
   const typed = typedDirectionProblem(choice);
   if (typed) return typed;
+  if (!direction) return null;
   if (acrossCylinder) return bearingProblem(faces, direction, partFaces);
   return Math.hypot(...direction) === 0
     ? "The sides of this face point different ways and cancel out, so it has no single direction. Choose Along axis."
