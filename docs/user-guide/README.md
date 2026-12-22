@@ -216,10 +216,12 @@ signed factors.
 
 **Several faces.** Click a face, then Ctrl-click (⌘-click on macOS) others to
 add or remove them. This is for a new support or load; while one is edited, a
-click moves it to that face. Esc or a click on empty space clears them. From the
-keyboard, Tab to the face list at the top left of the model, turn on **Add to
-selection**, and press Enter on each face. **Named selections…** keeps a set of
-faces under a name so that several supports and loads can use it.
+click moves it to that face. Esc or a click on empty space clears them. While
+**Section** cuts the part open, a click reaches only what is still to be seen;
+the cut itself is no face. From the keyboard, Tab to the face list at the top
+left of the model, turn on **Add to selection**, and press Enter on each face.
+**Named selections…** keeps a set of faces under a name so that several supports
+and loads can use it.
 
 ### Connections
 
@@ -351,7 +353,7 @@ was in balance. The panel says how much of the load that is.
   so it stays below the peak in the headline. A hatched cut has no result to
   show: while an animation plays, for older results, and for very large runs
   that keep only their peak frame.
-- **Probes.** Click the part to read a value.
+- **Probes.** Click the part to read a value, on its surface and not on a cut.
 - **Several load cases** add a list of cases, combinations and an **Envelope**:
   the highest stress at each node over all of them, and the case it came from.
 
