@@ -7,7 +7,11 @@ import { facetQuadrature } from "./facet-integration";
 type Vec3 = [number, number, number];
 
 export const BEARING_LOAD_POLICY = Object.freeze({
-  /** Largest distance of a corner node from the fitted cylinder, relative to its radius. */
+  /**
+   * Largest distance of a corner node from the fitted cylinder, relative to how
+   * far the face bulges: its radius from half a circle on, and less for a
+   * narrower face, which could be a piece of a dome or a cone.
+   */
   cylinderRelativeTolerance: 0.01,
   /** A face whose normals vary less than this (mean square, 1 for a unit normal) is flat: an arc of about ±5°. */
   minimumNormalVariance: 0.0025,
@@ -241,22 +245,45 @@ export function fitCylinder(coordinates: ArrayLike<number>, facets: readonly Bea
   const corners = new Set<number>();
   for (const { nodes } of facets) for (let local = 0; local < 3; local += 1) corners.add(nodes[local]!);
   const points = [...corners].map((node) => nodePoint(coordinates, node));
+  // The corners of a single curved facet are in one plane, which many cylinders pass through.
+  if (inOnePlane(points)) return undefined;
   // The normals of a coarse mesh are rough, so the next direction gets a try too.
-  const fits = [vectors[0]!, vectors[1]!].flatMap((axis) => refineCylinder(points, axis) ?? []);
-  const best = fits.sort((left, right) => left.deviation - right.deviation)[0];
-  if (!best || !(best.deviation <= BEARING_LOAD_POLICY.cylinderRelativeTolerance * best.radius)) return undefined;
-
-  let outward = 0;
-  for (const { nodes, outwardSign } of facets) {
-    for (const { position, normal, area } of positionedQuadrature(coordinates, nodes)) {
-      const radial = radialPart(subtract(position, best.center), best.axis);
-      const length = Math.hypot(...radial);
-      if (length > 0) outward += outwardSign * dot(normal, radial) / length * area;
+  // The few corners of such a mesh can lie on two cylinders, but only one of them runs along the faces.
+  const cylinders = [vectors[0]!, vectors[1]!].flatMap((start) => {
+    const fit = refineCylinder(points, start);
+    if (!fit || !(fit.deviation <= BEARING_LOAD_POLICY.cylinderRelativeTolerance * arcDepth(points, fit))) return [];
+    let outward = 0;
+    for (const { nodes, outwardSign } of facets) {
+      for (const { position, normal, area } of positionedQuadrature(coordinates, nodes)) {
+        const radial = radialPart(subtract(position, fit.center), fit.axis);
+        const length = Math.hypot(...radial);
+        if (length > 0) outward += outwardSign * dot(normal, radial) / length * area;
+      }
     }
+    // Flat faces whose corners happen to lie on a circle, such as the end of a pin, do not face the axis.
+    return Math.abs(outward) < 0.8 * normals.area ? [] : [{ ...fit, interior: outward < 0 }];
+  });
+  const best = cylinders.sort((left, right) => left.deviation - right.deviation)[0];
+  return best && { center: best.center, axis: best.axis, radius: best.radius, interior: best.interior };
+}
+
+/** How far the face bulges out of its chord, r(1 − cos h) for an arc of ±h; no more than the radius. */
+function arcDepth(points: readonly Vec3[], { center, axis, radius }: CylinderFit): number {
+  const radials = points.map((point) => radialPart(subtract(point, center), axis));
+  const sum = radials.reduce(add, [0, 0, 0]);
+  const length = Math.hypot(...sum);
+  return length > 0 ? Math.min(radius, radius + largest(radials, (radial) => -dot(radial, sum) / length)) : radius;
+}
+
+function inOnePlane(points: readonly Vec3[]): boolean {
+  const middle = scale(points.reduce(add, [0, 0, 0]), 1 / points.length);
+  const matrix = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+  for (const point of points) {
+    const offset = subtract(point, middle);
+    for (let row = 0; row < 3; row += 1) for (let column = 0; column < 3; column += 1) matrix[row]![column]! += offset[row]! * offset[column]!;
   }
-  // Flat faces whose corners happen to lie on a circle, such as the end of a pin, do not face the axis.
-  if (Math.abs(outward) < 0.8 * normals.area) return undefined;
-  return { center: best.center, axis: best.axis, radius: best.radius, interior: outward < 0 };
+  const { values } = symmetricEigen(matrix);
+  return !(values[0]! > 1e-12 * values[2]!);
 }
 
 /** ∫ n nᵀ dA: its smallest eigenvector is the direction that every normal is square to. */

@@ -12,7 +12,8 @@ import type { LoadDirection } from "./loadPreview";
 
 type Vec3 = readonly [number, number, number];
 
-const SAME_RADIUS = BEARING_LOAD_POLICY.cylinderRelativeTolerance;
+/** Two faces are one cylinder when their radii and their axes agree this well, relative to the radius. */
+const SAME_RADIUS = 0.01;
 const MAXIMUM_AXIAL_SHARE = Math.sin(BEARING_LOAD_POLICY.maximumAxialAngleDegrees * Math.PI / 180);
 /** The mean normal of a face this short of 1 is that of a flat strip, or of an older file that stored a unit vector. */
 const FLAT_MEAN_NORMAL = 0.9999;

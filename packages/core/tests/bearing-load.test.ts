@@ -123,6 +123,8 @@ function tilted([x, y, z]: Point): Point {
   const turned = point.map((value, axis) => value * Math.cos(angle) + across[axis]! * Math.sin(angle) + TILT_AXIS[axis]! * along * (1 - Math.cos(angle))) as Point;
   return [turned[0] + 140, turned[1] - 65, turned[2] + 12];
 }
+const DEGREE = Math.PI / 180;
+const inDirection = (degrees: number, force: number): Point => [force * Math.cos(degrees * DEGREE), force * Math.sin(degrees * DEGREE), 0];
 const turnedDirection = (direction: Point): Point => tilted(direction).map((value, axis) => value - tilted([0, 0, 0])[axis]!) as Point;
 
 describe("bearing load", () => {
@@ -276,6 +278,43 @@ describe("bearing load", () => {
     expect(errors).toEqual([]);
     expect(resultant[0]).toBeCloseTo(1000, 8);
     expect(resultant[2]).toBeCloseTo(0, 8);
+  });
+
+  test("finds the cylinder of a very coarse hole wherever it lies", () => {
+    for (const [arc, count] of [[FULL, 4], [Math.PI, 2], [Math.PI / 2, 2], [Math.PI / 2, 3]] as const) {
+      for (let index = 0; index < 24; index += 1) {
+        // A turn about Z, a tilt and a shift, all different each time.
+        const [turn, shift] = [0.7 * index, 13 * Math.sin(5 * index)];
+        const placed = ([x, y, z]: Point): Point => tilted([x * Math.cos(turn) - y * Math.sin(turn) + shift, x * Math.sin(turn) + y * Math.cos(turn), z - shift]);
+        const place = index === 0 ? undefined : placed;
+        const model = pipe({ angles: Array.from({ length: count + 1 }, (_, step) => arc * step / count), order: "Tet4", layers: 1, ...(place ? { place } : {}) });
+        const at = (point: Point) => (place ?? ((same: Point) => same))(point);
+        const [from, to] = [at([0, 0, 0]), at([Math.cos(arc / 2), Math.sin(arc / 2), 0])];
+        const { errors, load } = bearing(model, to.map((value, axis) => 1000 * (value - from[axis]!)) as Point);
+
+        expect(errors, `${count} facets over ${arc}, position ${index}`).toEqual([]);
+        expect(load.bearing!.cylinder.interior).toBe(true);
+        expect(load.bearing!.cylinder.radius).toBeCloseTo(BORE, 6);
+      }
+    }
+  });
+
+  test("refuses a single curved element across a quarter bore, whose corners are in one plane", () => {
+    for (let index = 0; index < 12; index += 1) {
+      const model = pipe({ angles: [0.5 * index, 0.5 * index + Math.PI / 2], order: "Tet10", layers: 1, place: tilted });
+      expect(bearing(model, turnedDirection(inDirection(45 + 0.5 * index / DEGREE, 1000))).errors[0]).toMatchObject({ code: "bearing-load-not-cylindrical" });
+    }
+  });
+
+  test("refuses a shallow dome and a piece of a cone, which are nearly a cylinder", () => {
+    for (const half of [5, 6, 8, 10]) {
+      const angles = Array.from({ length: 7 }, (_, index) => (index / 3 - 1) * half * DEGREE);
+      const length = 100 * Math.sin(half * DEGREE);
+      const dome = pipe({ angles, order: "Tet10", layers: 6, inner: (z) => Math.sqrt(50 ** 2 - ((z / LENGTH - 0.5) * length) ** 2), outer: 60, place: ([x, y, z]) => [x, y, z / LENGTH * length] });
+      expect(bearing(dome, [1000, 0, 0]).errors[0], `dome of ±${half}°`).toMatchObject({ code: "bearing-load-not-cylindrical" });
+      const cone = pipe({ angles: angles.map((angle) => 3 * angle), order: "Tet10", inner: (z) => BORE + z * Math.tan(5 * DEGREE) });
+      expect(bearing(cone, [1000, 0, 0]).errors[0], `cone sector of ±${3 * half}°`).toMatchObject({ code: "bearing-load-not-cylindrical" });
+    }
   });
 
   test("finds the cylinder from a narrow strip, a short ring and a long bore", () => {
