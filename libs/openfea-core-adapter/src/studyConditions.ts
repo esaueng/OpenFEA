@@ -41,6 +41,8 @@ export type PayloadContact = { loadId: string; payloadKey: string; faceId: strin
 
 export const PRESSURE_AS_TRACTION_DIAGNOSTIC_ID = "pressure-as-traction";
 export const ONE_SIDED_BEARING_DIAGNOSTIC_ID = "one-sided-bearing";
+/** Every note about how a load was applied. An envelope repeats those of its cases. */
+export const LOAD_DIAGNOSTIC_IDS: ReadonlySet<string> = new Set([PRESSURE_AS_TRACTION_DIAGNOSTIC_ID, ONE_SIDED_BEARING_DIAGNOSTIC_ID]);
 
 export type StudyMeshContext = {
   model: OpenFEAModelJson;

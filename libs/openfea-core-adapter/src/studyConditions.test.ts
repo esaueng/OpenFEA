@@ -279,6 +279,20 @@ describe("bearing loads", () => {
     expect(outcome.result.summary.diagnostics!.map(({ message }) => message)).toEqual([expect.stringMatching(/^Load L1: the part ends at the plane through the axis and the load, so it was taken for half of a symmetric part\. The pressure also pushes sideways with 6[34]% of the force/)]);
   });
 
+  test("the envelope repeats that note, because its numbers include the sideways force", () => {
+    const input = StudySchema.parse({
+      ...ringStudy([pin({}), load("force", "top", { value: 10, direction: [0, 0, -1] }, { id: "other" })]),
+      loadCases: [
+        { id: "a", name: "Pin", enabled: true, loadIds: ["load-bearing_load"] },
+        { id: "b", name: "Other", enabled: true, loadIds: ["other"] }
+      ]
+    });
+    const outcome = trySolveOpenFeaCoreStudy({ study: input, runId: "run", displayModel: uploadedModel });
+    if (!outcome.ok) throw new Error(outcome.reason);
+    const notes = Object.fromEntries(outcome.result.variants!.map(({ id, summary }) => [id, (summary.diagnostics ?? []).map((entry) => entry.id)]));
+    expect(notes).toEqual({ "case:a": ["one-sided-bearing"], "case:b": [], envelope: ["one-sided-bearing"] });
+  });
+
   test("a load towards the middle of the half ring is balanced and needs no note", () => {
     const outcome = trySolveOpenFeaCoreStudy({ study: ringStudy([pin({ direction: [0, 0, -1] })]), runId: "run", displayModel: uploadedModel });
     if (!outcome.ok) throw new Error(outcome.reason);
