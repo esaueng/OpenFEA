@@ -1,6 +1,6 @@
 import type { Project, Study } from "@openfea/schema";
 import { describe, expect, test } from "vitest";
-import { runInputsSignature } from "./runInputs";
+import { meshInputsSignature, runInputsSignature } from "./runInputs";
 import { sampleProject } from "./testSupport";
 
 const { project, displayModel, study } = await sampleProject();
@@ -52,5 +52,40 @@ describe("runInputsSignature", () => {
     expect(withStudies(thermal("thermal-1", 90), thermal("thermal-2", 1))).not.toBe(solved);
     expect(withStudies(thermal("thermal-2", 1))).not.toBe(solved);
     expect(withStudies(thermal("thermal-1", 80), thermal("thermal-2", 2))).toBe(solved);
+  });
+});
+
+describe("meshInputsSignature", () => {
+  const meshInputs = (nextStudy: Study) => meshInputsSignature(project, nextStudy, displayModel);
+  const [first, second] = study.namedSelections.filter((selection) => selection.entityType === "face").map((selection) => selection.id);
+  const contact = { id: "contact", type: "contact", source: first!, target: second!, formulation: "frictionless", kinematics: "small_sliding", status: "ready" } as const;
+  const carried = (value: number, payloadId: string) => ({ ...study.loads[0]!, type: "gravity", parameters: { ...study.loads[0]!.parameters, value, payloadObject: { id: payloadId, label: "Motor" } } }) as Study["loads"][number];
+
+  test("does not change with what only the solver reads", () => {
+    const base = meshInputs(study);
+    for (const patch of [
+      { name: "Renamed" },
+      { loads: [] },
+      { constraints: [] },
+      { materialAssignments: [{ ...study.materialAssignments[0]!, materialId: "mat-steel" }] },
+      { solverSettings: { ...study.solverSettings, smallDisplacement: false } }
+    ] as Array<Partial<Study>>) expect(meshInputs(patched(patch))).toBe(base);
+    expect(meshInputs(patched({ contacts: [{ ...contact, frictionCoefficient: 0.2 }] }))).toBe(meshInputs(patched({ contacts: [contact] })));
+  });
+
+  test("changes with the element sizes, the connections and the bodies that stay out of the mesh", () => {
+    const { id, source, target, kinematics, status } = contact;
+    const signatures = [
+      study,
+      patched({ meshSettings: { ...study.meshSettings, preset: "fine" } }),
+      patched({ meshSettings: { ...study.meshSettings, targetSizeMm: 4 } }),
+      patched({ meshSettings: { ...study.meshSettings, localSizing: [{ id: "ls-1", faceId: "step-face-1", fingerprint: "", sizeMm: 1 }] } }),
+      patched({ contacts: [contact] }),
+      patched({ contacts: [{ id, type: "tie", source, target, kinematics, status }] }),
+      patched({ loads: [carried(5, "step-object-1")] }),
+      patched({ loads: [carried(5, "step-object-2")] })
+    ].map(meshInputs);
+    expect(new Set(signatures).size).toBe(signatures.length);
+    expect(meshInputs(patched({ loads: [carried(9, "step-object-1")] }))).toBe(signatures[6]);
   });
 });

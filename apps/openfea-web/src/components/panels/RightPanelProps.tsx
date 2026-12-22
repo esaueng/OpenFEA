@@ -2,7 +2,7 @@
    Panels import from here; they never import each other. */
 import { useEffect, useLayoutEffect } from "react";
 
-import type { Constraint, CustomMaterial, DisplayFace, DisplayModel, Load, LoadCase, LoadCombination, MeshConnection, MeshLocalSize, MeshQuality, Project, ResultField, ResultSummary, RunTimingEstimate, RunVariantRef, SafetyFactorBasis, Study, SupportedLoadType, SupportedStudyType } from "@openfea/schema";
+import type { Constraint, CustomMaterial, DisplayFace, DisplayModel, Load, LoadCase, LoadCombination, MeshConnection, MeshLocalSize, Project, ResultField, ResultSummary, RunTimingEstimate, RunVariantRef, SafetyFactorBasis, Study, SupportedLoadType, SupportedStudyType } from "@openfea/schema";
 import type { DeformationScaleMode } from "../../resultDeformation";
 import type { ResolvedSafetyFactorBasis } from "../../safetyFactorBasis";
 
@@ -171,7 +171,7 @@ export interface RightPanelProps {
   onPreviewLoadEdit: (load: Load | null) => void;
   onRemoveLoad: (loadId: string) => void;
   onLoadCasesChange?: (loadCases: LoadCase[], loadCombinations: LoadCombination[]) => void;
-  onGenerateMesh: (preset: MeshQuality) => void;
+  onGenerateMesh: () => void;
   /** Sets the preset or a typed element size of the study (a mesh made at another size is discarded). */
   onMeshSizingChange?: (sizing: MeshSizing) => void;
   /** Does what an open line of the result-quality card asks for. */

@@ -178,7 +178,7 @@ function panelHandlers({ store, documents, selection, viewer, runs, meshes, play
     onRemoveResultProbe: viewer.removeProbe,
     onClearResultProbes: viewer.clearProbes,
 
-    onGenerateMesh: (preset) => void meshes.generate(preset),
+    onGenerateMesh: () => void meshes.generate(),
     onCancelMesh: meshes.cancel,
     onRunMeshConvergence: (caseId, probe) => void meshes.runConvergence(caseId, probe),
     onCancelMeshConvergence: meshes.cancelConvergence,

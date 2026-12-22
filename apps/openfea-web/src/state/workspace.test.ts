@@ -60,7 +60,7 @@ async function reload() {
 }
 
 async function solve(workspace: Workspace, solver: ReturnType<typeof fakeSolver>, maxStress = 3) {
-  if (!activeStudyOf(workspace).meshSettings.summary?.source) await workspace.meshes.generate("medium");
+  if (!activeStudyOf(workspace).meshSettings.summary?.source) await workspace.meshes.generate();
   await workspace.runs.start();
   const runId = `run-local-${solver.calls.length}`;
   await saveLocalRunResults(runId, staticResults(runId, maxStress));

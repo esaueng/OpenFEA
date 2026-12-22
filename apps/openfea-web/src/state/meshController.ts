@@ -1,9 +1,8 @@
-import type { MeshQuality } from "@openfea/schema";
 import { durationBucket, isAnalyticsEnabled, trackDetail, trackUsage } from "../analytics";
 import type { ConvergenceProbe } from "../meshConvergence";
 import { convergenceHeadline } from "../meshConvergenceAnalysis";
-import { amendProject, commitProject, replaceStudy, studyById } from "./projectDocument";
-import { runInputsSignature } from "./runInputs";
+import { amendProject, replaceStudy, studyById } from "./projectDocument";
+import { meshInputsSignature, runInputsSignature } from "./runInputs";
 import { isAbortError, say, type WorkspaceRuntime } from "./runtime";
 import type { WorkspaceServices } from "./services";
 import { isSolverRunning, patchSlice, studyOf, withMessage } from "./workspaceState";
@@ -23,8 +22,8 @@ export function createMeshController(runtime: WorkspaceRuntime, services: MeshSe
   }
 
   return {
-    /** Meshes the open study at its stored size; `preset` replaces the stored preset. */
-    async generate(preset?: MeshQuality): Promise<void> {
+    /** Meshes the open study at its stored size. */
+    async generate(): Promise<void> {
       const state = store.getState();
       const { project, displayModel } = state.document;
       const study = studyOf(state);
@@ -44,7 +43,7 @@ export function createMeshController(runtime: WorkspaceRuntime, services: MeshSe
       try {
         const meshed = await services.generateMesh(
           study.id,
-          preset ?? study.meshSettings.preset,
+          study.meshSettings.preset,
           study,
           displayModel ?? undefined,
           (message) => say(runtime, message),
@@ -55,22 +54,12 @@ export function createMeshController(runtime: WorkspaceRuntime, services: MeshSe
           const latest = studyById(current.document.project, study.id);
           const idle = patchSlice(current, "mesh", { active: null });
           if (!current.document.project || !latest) return idle;
-          // Only what the mesher read has to be unchanged; a load edited
-          // meanwhile does not make the mesh wrong.
-          const inputsChanged = latest.contacts !== study.contacts
-            || latest.meshSettings.localSizing !== study.meshSettings.localSizing
-            || latest.meshSettings.preset !== study.meshSettings.preset
-            || latest.meshSettings.targetSizeMm !== study.meshSettings.targetSizeMm
-            || current.document.project.geometryFiles !== project.geometryFiles;
+          const inputsChanged = meshInputsSignature(current.document.project, latest) !== meshInputsSignature(project, study);
           if (inputsChanged) return withMessage(patchSlice(idle, "mesh", { failure: { studyId: study.id, message: MESH_INPUTS_CHANGED_MESSAGE } }), MESH_INPUTS_CHANGED_MESSAGE);
           used = true;
           return withMessage({
             ...idle,
-            document: commitProject(
-              current.document,
-              { label: "Generate mesh", change: meshed.message },
-              replaceStudy(current.document.project, { ...latest, meshSettings: meshed.study.meshSettings })
-            )
+            document: amendProject(current.document, meshed.message, (latestProject) => replaceStudy(latestProject, { ...latest, meshSettings: meshed.study.meshSettings }))
           }, meshed.message);
         });
         if (!used) return;

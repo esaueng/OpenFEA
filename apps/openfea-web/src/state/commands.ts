@@ -80,7 +80,6 @@ function runCommand({ runs, select }: Workspace, state: WorkspaceState): Workspa
 }
 
 function meshCommand({ meshes, select }: Workspace, state: WorkspaceState): WorkspaceCommand {
-  const study = studyOf(state);
   const busy = isSolverRunning(state) || state.mesh.active || state.mesh.convergence;
   const blocked = select.readiness(state).some((item) => !item.done && item.blockers.length);
   return {
@@ -89,7 +88,7 @@ function meshCommand({ meshes, select }: Workspace, state: WorkspaceState): Work
     group: "Study",
     keywords: "elements nodes remesh",
     unavailable: busy ? "Another calculation is running" : blocked ? "Complete the material, supports and loads first" : undefined,
-    run: () => { if (study) void meshes.generate(study.meshSettings.preset); }
+    run: () => void meshes.generate()
   };
 }
 

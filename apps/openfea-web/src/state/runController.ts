@@ -10,7 +10,7 @@ import { describeRunFailure } from "../runFailure";
 import { openStep } from "./navigation";
 import { amendProject, replaceStudy, studyById } from "./projectDocument";
 import { firstModeIndex, resultSessionReducer, type ResultData } from "./resultSession";
-import { runInputsSignature } from "./runInputs";
+import { meshInputsSignature, runInputsSignature } from "./runInputs";
 import { errorMessage, say, type WorkspaceRuntime } from "./runtime";
 import type { WorkspaceServices } from "./services";
 import { IDLE_RUN, patchSlice, sessionOf, studyOf, withMessage, type WorkspaceState } from "./workspaceState";
@@ -105,9 +105,9 @@ export function createRunController(runtime: WorkspaceRuntime, services: RunServ
   }
 
   /**
-   * The mesh a run built for itself is worth keeping, unless the study's mesh
-   * inputs changed meanwhile. Only the mesh is taken: the run's study copy
-   * also carries solver routing, and lacks edits made since it started.
+   * The mesh a run built for itself is worth keeping while it still fits the
+   * study. Only the mesh is taken: the run's study copy also carries solver
+   * routing, and lacks edits made since it started.
    */
   function keepRunMesh(inputs: RunInputs, meshed: Study): void {
     const before = inputs.study;
@@ -116,7 +116,7 @@ export function createRunController(runtime: WorkspaceRuntime, services: RunServ
       ...state,
       document: amendProject(state.document, "Mesh generated for the run.", (project) => {
         const current = studyById(project, before.id);
-        return current && current.meshSettings === before.meshSettings && current.contacts === before.contacts
+        return current && meshInputsSignature(project, current) === meshInputsSignature(inputs.project, before)
           ? replaceStudy(project, { ...current, meshSettings: meshed.meshSettings })
           : project;
       })

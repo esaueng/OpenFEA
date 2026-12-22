@@ -1,7 +1,9 @@
+import type { Study } from "@openfea/schema";
 import { describe, expect, test, vi } from "vitest";
 import { createDocumentActions } from "./documentActions";
 import { EDITED_DURING_RUN_REASON } from "./resultSession";
 import { createRunController, messageWithEta, truncationMessageForDiagnostics } from "./runController";
+import type { WorkspaceRuntime } from "./runtime";
 import { activeStudyOf, computedResults, dynamicResults, fakeSolver, logOf, runEvent, runtimeFor, sampleWorkspace, sessionFor, staticResults, withGeneratedMesh } from "./testSupport";
 import { patchSlice } from "./workspaceState";
 
@@ -179,6 +181,48 @@ describe("the run history", () => {
     await runs.start();
     await runs.stop();
     expect(history()).toEqual([]);
+  });
+});
+
+describe("undo after a run that built the mesh", () => {
+  const solvedAfter = async (edit: (documents: ReturnType<typeof createDocumentActions>, study: Study) => void) => {
+    const context = await workspace();
+    context.documents.setMeshSizing({ preset: "medium", targetSizeMm: 9 });
+    edit(context.documents, activeStudyOf(context));
+    await context.runs.start();
+    context.solver.calls[0]!.options?.onStudyMeshed?.(withGeneratedMesh(context.solver.calls[0]!.study, 9999));
+    await context.solver.emit({ type: "complete" });
+    return context;
+  };
+  const nodes = (context: Pick<WorkspaceRuntime, "store">) => activeStudyOf(context).meshSettings.summary?.nodes;
+
+  test("a new name undone keeps the mesh and the results", async () => {
+    const context = await solvedAfter((documents) => documents.renameProject("Other"));
+    context.documents.undo();
+    expect(nodes(context)).toBe(9999);
+    expect(sessionFor(context)?.outdatedBy).toBeNull();
+    context.documents.redo();
+    expect(nodes(context)).toBe(9999);
+    expect(sessionFor(context)?.outdatedBy).toBeNull();
+  });
+
+  test("a load undone keeps the mesh, and the results are current once it is redone", async () => {
+    const context = await solvedAfter((documents, study) => documents.updateLoad({ ...study.loads[0]!, parameters: { ...study.loads[0]!.parameters, value: 42 } }));
+    context.documents.undo();
+    expect(nodes(context)).toBe(9999);
+    expect(sessionFor(context)?.outdatedBy).toBe("Undid: Edit load.");
+    context.documents.redo();
+    expect(sessionFor(context)?.outdatedBy).toBeNull();
+  });
+
+  test("another element size undone brings back the mesh of that size", async () => {
+    const context = await solvedAfter(() => undefined);
+    context.documents.undo();
+    expect(nodes(context)).toBe(557);
+    expect(sessionFor(context)?.outdatedBy).toBe("Undid: Edit mesh size.");
+    context.documents.redo();
+    expect(nodes(context)).toBe(9999);
+    expect(sessionFor(context)?.outdatedBy).toBeNull();
   });
 });
 
