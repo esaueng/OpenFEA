@@ -1093,14 +1093,23 @@ export function isRunResultReadyStatus(status: StudyRun["status"]): boolean {
   return terminalRunResultStatuses.has(status);
 }
 
+/** Core solvers that assemble and solve real volume elements. */
+const CORE_VOLUME_SOLVERS: ReadonlySet<string> = new Set([
+  "opencae-core-cloud",
+  "opencae-core-sparse-tet",
+  "opencae-core-mdof-tet",
+  "opencae-core-modal-tet",
+  "opencae-core-steady-thermal"
+]);
+
 export function isPreviewResultProvenance(provenance: ResultProvenance | undefined): boolean {
   if (!provenance) return false;
   return provenance.solver === "opencae-core-preview-sdof" ||
     provenance.solver === "opencae-core-preview-tet4" ||
-    // Browser-local structured blocks are reconstructed from display metadata,
-    // not from a volume mesh of the source geometry.  Never allow a producer to
-    // promote that proxy to production merely by claiming computed Core output.
-    (provenance.meshSource === "structured_block_core" && provenance.solver !== "opencae-core-cloud") ||
+    // A structured block is the exact geometry of the built-in block models (an
+    // upload always needs a volume mesh), so a Core solve on it is computed FEA.
+    // Any other solver claiming that mesh source stays a preview.
+    (provenance.meshSource === "structured_block_core" && !CORE_VOLUME_SOLVERS.has(provenance.solver)) ||
     provenance.meshSource === "structured_block_proxy" ||
     provenance.meshSource === "display_bounds_proxy" ||
     provenance.resultSource === "computed_preview";

@@ -609,6 +609,30 @@ describe("ProjectSchema", () => {
       meshSource: "structured_block_core",
       resultSource: "computed",
       units: "mm-N-s-MPa"
+    })).toBe("complete");
+    expect(runStatusForResultProvenance({
+      kind: "opencae_core_fea",
+      solver: "opencae-core-preview-tet4",
+      solverVersion: "0.1.0",
+      meshSource: "structured_block_core",
+      resultSource: "computed",
+      units: "mm-N-s-MPa"
+    })).toBe("complete_preview");
+    expect(runStatusForResultProvenance({
+      kind: "opencae_core_fea",
+      solver: "unrecognised-solver",
+      solverVersion: "0.1.0",
+      meshSource: "structured_block_core",
+      resultSource: "computed",
+      units: "mm-N-s-MPa"
+    })).toBe("complete_preview");
+    expect(runStatusForResultProvenance({
+      kind: "opencae_core_fea",
+      solver: "opencae-core-sparse-tet",
+      solverVersion: "0.1.0",
+      meshSource: "display_bounds_proxy",
+      resultSource: "computed",
+      units: "mm-N-s-MPa"
     })).toBe("complete_preview");
     expect(runStatusForResultProvenance({
       kind: "opencae_core_fea",

@@ -2606,7 +2606,7 @@ describe("run readiness, tier labels and result capture locks", () => {
     expect(computed.indexOf("result-tier-chip")).toBeLessThan(computed.indexOf("failure-assessment"));
 
     const estimate = renderPanel("results", { resultSummary: { ...resultSummary, provenance: estimateProvenance } });
-    expect(estimate).toContain('<span class="result-tier-chip approximation">Estimate — not FEA</span>');
+    expect(estimate).toContain('<span class="result-tier-chip approximation">Estimate, not FEA</span>');
     expect(estimate).not.toContain("Computed FEA");
 
     const preview = renderPanel("results", { resultSummary: { ...resultSummary, provenance: previewProvenance } });
