@@ -174,14 +174,15 @@ needs at least one of the two.
   adds it with one click. The shape of the pressure is assumed: for a tight fit,
   a loose pin or friction, model the pin and use contact instead. Beside a keyway
   or in an open seat the pressure turns a little, so that it adds up to exactly
-  the force you gave. The highest pressure in the form takes the hole to be
-  equally long all around; the solver uses the real shape.
+  the force you gave. The highest pressure in the form is an estimate that
+  takes the hole to be equally long all around. In a tapered plate or a cross hole
+  in a shaft it can be 10 to 25% off; the solver uses the real shape.
 - Give each hole one bearing load per load case, with the combined force of the
   pin as its size and direction. Two bearing loads on one hole act as two pins:
   opposite ones squeeze the hole instead of cancelling.
 - Half of a symmetric part may carry a bearing load along its symmetry plane.
   Give it half the force and put a symmetry support on the plane. The pressure
-  also pushes away from the plane, and the result says how much.
+  also pushes away from the plane, and the report says how much.
 - A remote force is placed in the project's length unit along the global axes,
   measured from the origin of the CAD file, or from the lowest corner of a
   sample.

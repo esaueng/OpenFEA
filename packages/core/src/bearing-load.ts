@@ -100,7 +100,7 @@ export function bearingPressure(
 
   const found = bearingAmplitude(points.flat(), load, isHalfModel(coordinates, cylinder, along, across));
   if (found === "faces-away") {
-    return refuse("bearing-load-faces-away", "points away from the face, so nothing presses on it. Reverse the direction, or pick the side of the hole that the load presses on");
+    return refuse("bearing-load-faces-away", "points away from the face, so next to nothing presses on it. Reverse the direction, or pick the side of the hole that the load presses on");
   }
   if (found === "one-sided") {
     return refuse("bearing-load-faces-away", "presses on one side of its direction only, so it would push the part sideways as well. Select every face of the hole or pin, or turn the load towards the middle of the face");

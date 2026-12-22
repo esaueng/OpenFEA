@@ -430,6 +430,9 @@ describe("bearing load", () => {
     // Only the last few degrees of the strip face this one, which would need a huge pressure.
     expect(bearing(strip, [100 * Math.cos(-1.4), 100 * Math.sin(-1.4), 0]).errors[0]).toMatchObject({ code: "bearing-load-faces-away" });
     expect(bearing(strip, [100, 0, 0]).errors).toEqual([]);
+    // The lips of a ring that is open by 140° barely touch a pin that is pulled out through the opening.
+    const ring = pipe({ angles: unevenAngles(70 * DEGREE, 290 * DEGREE, 30), order: "Tet4" });
+    expect(bearing(ring, [100, 0, 0]).errors[0]).toMatchObject({ code: "bearing-load-faces-away", message: expect.stringContaining("next to nothing presses on it") });
   });
 
   test("keeps the small part along the axis of a load that leans by up to a degree", () => {

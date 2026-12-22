@@ -64,7 +64,7 @@ export function bearingProblem(faces: readonly DisplayFace[], direction: Vec3 | 
   if (runsAlongAxis(direction, axis)) return "A bearing load presses on the side of a hole or pin, so it has to point across its axis. Use a force for a load along the axis.";
   switch (pressureOn(faces, direction, axis)) {
     case "faces-away":
-      return "The load points away from this side of the hole or pin, so nothing presses on it. Reverse the direction, or pick the other side.";
+      return "The load points away from this side of the hole or pin, so next to nothing presses on it. Reverse the direction, or pick the other side.";
     case "one-sided":
       return "The load presses on one side of its direction only, so it would push the part sideways as well. Add the other faces of the hole or pin, or turn the load towards the middle of the face.";
     default:
