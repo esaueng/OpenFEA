@@ -1,7 +1,9 @@
+import { Vector3 } from "three";
 import { describe, expect, test } from "vitest";
 import type { DisplayFace } from "@openfea/schema";
 import type { ViewerLoadMarker } from "../../../workspaceViewTypes";
-import { bearingLoadArrow, loadGlyphLabelPosition, loadGlyphSurfacePoint } from "./loadGlyphs";
+import { BRACKET_DISPLAY_FACES } from "../../../bracketDisplayGeometry";
+import { arrowPointsOutsideSurface, bearingLoadArrow, holeMouth, loadGlyphLabelPosition, loadGlyphSurfacePoint } from "./loadGlyphs";
 
 describe("load glyphs", () => {
   test("does not stack-offset explicit point load anchors", () => {
@@ -84,6 +86,31 @@ describe("load glyphs", () => {
       const { surfaceAxis: _axis, ...older } = bore;
       expect(bearingLoadArrow(marker(), older)).toBeNull();
       expect(bearingLoadArrow({ ...marker(), type: "force" }, bore)).toBeNull();
+    });
+  });
+
+  describe("another load on a hole", () => {
+    const hole = BRACKET_DISPLAY_FACES.find(({ id }) => id === "face-upright-hole")!;
+    const force = (patch: Partial<ViewerLoadMarker> = {}): ViewerLoadMarker => ({ id: "load-1", faceId: hole.id, type: "force", value: 500, units: "N", direction: [0, 0, -1], directionLabel: "-Z", labelIndex: 0, stackIndex: 0, ...patch });
+    const halfWidth = hole.surfaceLength! / 2;
+
+    test("is drawn outside the part when it sits at the centre of the wall", () => {
+      // A load that moves to the hole stores the centre; one placed from the face list has no point.
+      for (const point of [hole.center, undefined]) for (const direction of [[0, 0, -1], [1, 0, 0], [0, -1, 0], [0, 0, 1]] as [number, number, number][]) {
+        const marker = force({ point, direction });
+        const arrow = arrowPointsOutsideSurface(loadGlyphSurfacePoint(marker, hole), holeMouth(marker, hole)!.outward, new Vector3(...direction), 0.54);
+        expect(Math.min(arrow.start.z, arrow.end.z), `${direction}`).toBeGreaterThan(halfWidth);
+      }
+      // The mean normal of a hole in an imported part is zero.
+      expect(holeMouth(force({ point: hole.center }), { ...hole, normal: [0, 0, 0] })!.outward.toArray()).toEqual([0, 0, 1]);
+    });
+
+    test("stays where it was picked, and a remote force where it acts", () => {
+      const onWall: [number, number, number] = [hole.center[0] + hole.surfaceRadius!, hole.center[1], 0.2];
+      expect(loadGlyphSurfacePoint(force({ point: onWall }), hole).toArray()).toEqual(onWall);
+      expect(holeMouth(force({ point: onWall }), hole)).toBeNull();
+      expect(loadGlyphSurfacePoint(force({ type: "remote_force", point: hole.center }), hole).toArray()).toEqual(hole.center);
+      expect(holeMouth(force(), { ...hole, interiorSurface: false })).toBeNull();
     });
   });
 });

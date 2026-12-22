@@ -12,10 +12,26 @@ export function loadMarkerAnchor(marker: ViewerLoadMarker, face: DisplayFace): [
   return marker.point ?? marker.payloadObject?.center ?? face.center;
 }
 
+/**
+ * The mouth of a hole whose wall was not picked at a point: the centre of that
+ * face is inside the hole, where the part would hide the arrow. Null for any
+ * other face or point.
+ */
+export function holeMouth(marker: ViewerLoadMarker, face: DisplayFace): { center: THREE.Vector3; outward: THREE.Vector3 } | null {
+  const { surfaceAxis, surfaceLength, interiorSurface } = face;
+  // The point of a remote force and of a payload is part of the load.
+  if (!interiorSurface || !surfaceAxis || !surfaceLength || marker.type === "remote_force" || marker.payloadObject) return null;
+  const center = new THREE.Vector3(...face.center);
+  if (center.distanceTo(new THREE.Vector3(...loadMarkerAnchor(marker, face))) > 0.001 * surfaceLength) return null;
+  const outward = new THREE.Vector3(...surfaceAxis);
+  return { center: center.addScaledVector(outward, surfaceLength / 2), outward };
+}
+
 export function loadGlyphSurfacePoint(marker: ViewerLoadMarker, face: DisplayFace, scale = 1) {
-  const center = new THREE.Vector3(...loadMarkerAnchor(marker, face));
+  const mouth = holeMouth(marker, face);
+  const center = mouth?.center ?? new THREE.Vector3(...loadMarkerAnchor(marker, face));
   if (marker.point || marker.payloadObject) return center;
-  const normal = new THREE.Vector3(...face.normal).normalize();
+  const normal = mouth?.outward ?? new THREE.Vector3(...face.normal).normalize();
   const tangent = new THREE.Vector3().crossVectors(normal, new THREE.Vector3(0, 1, 0));
   if (tangent.lengthSq() < 0.001) tangent.set(1, 0, 0);
   tangent.normalize();
@@ -69,12 +85,13 @@ export function LoadGlyph({ marker, face, active, labelPosition, scale = 1 }: { 
   const labelTone = marker.type === "gravity" ? presentation.tone : active ? "active-load" : presentation.tone;
 
   const bearing = bearingLoadArrow(marker, face, scale);
-  const normal = bearing?.outward ?? new THREE.Vector3(...face.normal).normalize();
+  const faceNormal = new THREE.Vector3(...face.normal).normalize();
+  const normal = bearing?.outward ?? holeMouth(marker, face)?.outward ?? faceNormal;
   const center = new THREE.Vector3(...loadMarkerAnchor(marker, face));
   const tangent = new THREE.Vector3().crossVectors(normal, new THREE.Vector3(0, 1, 0));
   if (tangent.lengthSq() < 0.001) tangent.set(1, 0, 0);
   tangent.normalize();
-  const arrowDirection = isNormalDirection ? normal : markerDirection;
+  const arrowDirection = isNormalDirection ? faceNormal : markerDirection;
   const { start, end } = bearing ?? arrowPointsOutsideSurface(loadGlyphSurfacePoint(marker, face, scale), normal, arrowDirection, ARROW_LENGTH * scale, 0.12 * scale);
   const payloadOffset = payloadMassLabelOffset(marker.labelIndex);
   const massLabelPosition = labelPosition ? new THREE.Vector3(...labelPosition) : center
@@ -174,7 +191,7 @@ function PayloadMassLeader({ anchor, labelPosition, color, scale = 1 }: { anchor
   );
 }
 
-function arrowPointsOutsideSurface(surfacePoint: THREE.Vector3, normal: THREE.Vector3, direction: THREE.Vector3, length: number, clearance = 0.12) {
+export function arrowPointsOutsideSurface(surfacePoint: THREE.Vector3, normal: THREE.Vector3, direction: THREE.Vector3, length: number, clearance = 0.12) {
   const faceNormal = normal.clone().normalize();
   const arrowDirection = direction.clone().normalize();
   const rawStart = surfacePoint.clone().add(arrowDirection.clone().multiplyScalar(-length));
