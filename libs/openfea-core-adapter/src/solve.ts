@@ -486,18 +486,19 @@ export function solverWarnings(entries: readonly unknown[]): Diagnostic[] {
   };
   for (const entry of entries) {
     if (!entry || typeof entry !== "object") continue;
-    const { id, partialConvergenceWarning, trueRelativeResidual, precisionLimitWarning, linearSolver } = entry as {
+    const { id, partialConvergenceWarning, trueRelativeResidual, precisionLimitWarning, unconstrainedMotionWarning, linearSolver } = entry as {
       id?: unknown;
       partialConvergenceWarning?: unknown;
       trueRelativeResidual?: unknown;
       precisionLimitWarning?: unknown;
+      unconstrainedMotionWarning?: unknown;
       linearSolver?: Partial<LinearSolverDiagnostics>;
     };
     const negligible = typeof trueRelativeResidual === "number" && trueRelativeResidual <= SIGNIFICANT_RELATIVE_RESIDUAL;
     // A modal summary already states missing modes in its own warning.
     if (id !== "modal-solve-diagnostics" && !negligible) add("partial-convergence", partialConvergenceWarning);
     add("modal-precision-limit", precisionLimitWarning);
-    add("unconstrained-motion", linearSolver?.unconstrainedMotionWarning);
+    add("unconstrained-motion", unconstrainedMotionWarning ?? linearSolver?.unconstrainedMotionWarning);
     if (linearSolver?.fallbackReason === "factor-exceeds-memory") {
       add("iterative-solver", `${directSolverShortage(linearSolver)} An iterative solver was used instead. It is slower and less accurate on slender parts. To avoid it, use ${SMALLER_MESH}.`);
     }

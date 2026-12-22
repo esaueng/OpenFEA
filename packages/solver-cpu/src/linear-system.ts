@@ -1,4 +1,5 @@
 import { createKernelSync, KernelStoppedError, type FactorInfo, type Kernel, type SparseFactor } from "@openfea/kernel";
+import { FREE_MOTION_ERROR, FREE_MOTION_WARNING } from "./free-motion";
 import { interruptionError, memoryShortage, outOfMemoryError, shortageError } from "./memory";
 import {
   conjugateGradient,
@@ -76,11 +77,6 @@ type Create = { ok: true; system: LinearSystem } | { ok: false; error: CpuSolver
  * straight down. Equilibrium must then hold to this relative residual.
  */
 const SINGULAR_RELATIVE_RESIDUAL = 1e-8;
-
-const SINGULAR_ERROR: CpuSolverError = {
-  code: "singular-system",
-  message: "The stiffness matrix is singular: the supports leave part of the model free to move under this load."
-};
 
 /**
  * A pivot this far below its diagonal is rounding, not stiffness. Free motion
@@ -175,7 +171,7 @@ export class LinearSystem {
     this.refinementSteps += refined.refinementSteps;
     const { solution, relativeResidual } = refined;
     if (!(relativeResidual <= (this.singular ? SINGULAR_RELATIVE_RESIDUAL : UNBALANCED_RELATIVE_RESIDUAL))) {
-      return { ok: false, error: SINGULAR_ERROR, iterations: 0, residualNorm: relativeResidual * euclideanNorm(rhs), relativeResidual };
+      return { ok: false, error: FREE_MOTION_ERROR, iterations: 0, residualNorm: relativeResidual * euclideanNorm(rhs), relativeResidual };
     }
     return {
       ok: true,
@@ -237,10 +233,7 @@ export class LinearSystem {
       minPivotRatio: this.info.minPivotRatio,
       backwardError: this.worstBackwardError,
       refinementSteps: this.refinementSteps,
-      ...(this.singular ? {
-        unconstrainedMotionWarning: "The supports and contacts leave part of the model free to move. The load does not push it that way, " +
-          "so stresses are valid, but displacements are only relative."
-      } : {})
+      ...(this.singular ? { unconstrainedMotionWarning: FREE_MOTION_WARNING } : {})
     };
   }
 

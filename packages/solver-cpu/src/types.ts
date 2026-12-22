@@ -152,6 +152,8 @@ export type CpuSolverDiagnostics = {
   partialConvergenceWarning?: string;
   /** How the sparse system was solved, and how accurately. Absent for dense solves. */
   linearSolver?: LinearSolverDiagnostics;
+  /** Set when a part can move freely but the load does not push it that way: its displacement is only relative. */
+  unconstrainedMotionWarning?: string;
   matrixRows?: number;
   matrixNonZeros?: number;
   preconditioner?: "none" | "jacobi" | "ssor";

@@ -1,5 +1,6 @@
 import type { NormalizedOpenFEAModel } from "@openfea/core";
 import { findContactPoints, modelDiagonal } from "./contact-geometry";
+import type { Joint } from "./free-motion";
 import { addSparseEntry, type SparseMatrixBuilder } from "./sparse";
 import type { CpuSolverError } from "./types";
 
@@ -28,7 +29,7 @@ export function assembleMeshConnectionStiffness(
   builder: SparseMatrixBuilder,
   model: NormalizedOpenFEAModel,
   omitSeparable = false
-): { ok: true; diagnostics: ConnectionAssemblyDiagnostics } | { ok: false; error: CpuSolverError } {
+): { ok: true; diagnostics: ConnectionAssemblyDiagnostics; joint?: Joint } | { ok: false; error: CpuSolverError } {
   const connections = model.meshConnections.filter((connection) => connection.type === "tie"
     || (connection.type === "contact" && !(omitSeparable && connection.separation)));
   const diagnostics: ConnectionAssemblyDiagnostics = {
@@ -61,7 +62,7 @@ export function assembleMeshConnectionStiffness(
     }
   }
   blocks.writeTo(builder);
-  return { ok: true, diagnostics };
+  return { ok: true, diagnostics, joint: { points, holdsSliding: (pair) => connections[pair].type === "tie" } };
 }
 
 /** Conductance of a joint, as a multiple of what an element at the interface conducts. */

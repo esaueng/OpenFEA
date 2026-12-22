@@ -14,6 +14,7 @@ import { directUnlessIterative, LinearSystem, nodesOfFreeDofs, type LinearSolveR
 import { boundedStructuralMaxDofs, structuralDofCount, structuralDofLimitError } from "./limits";
 import { computeLinearElasticDMatrix } from "./material";
 import { assembleMeshConnectionStiffness, separableContacts, type ConnectionAssemblyDiagnostics } from "./connections";
+import { drivesFreeMotion, findFreeMotions, FREE_MOTION_ERROR, FREE_MOTION_WARNING, removeFreeMotions, type FreeMotion, type Joint } from "./free-motion";
 import { assembleElasticSupportStiffness, elasticSupportForce, type ElasticSupportDiagnostics } from "./elastic-support";
 import { estimateStressError, recoverElementResults } from "./recovery";
 import { staticCoreResultFromSolve } from "./results";
@@ -53,7 +54,9 @@ export type PreparedStaticLinearTetSystem = {
   supportStiffness?: CsrMatrix;
   elasticSupports?: ElasticSupportDiagnostics;
   reducedStiffness: CsrMatrix;
+  /** Prescribed values, including the zeros that hold the free motions. */
   constraints: Map<number, number>;
+  freeMotions: FreeMotion[];
   free: Int32Array;
   dofs: number;
   connections?: ConnectionAssemblyDiagnostics;
@@ -143,9 +146,13 @@ export function solveStaticLinearTet4Cpu(
     return solveDenseSystem(model, assembly.stiffness, loadAssembly, constraints.values, free, options, reportedLoadAssembly, assembly.elasticSupport);
   }
 
-  const assembly = assembleSparseStiffness(model, options.hooks, step.boundaryConditions, options.kernel);
-  if (!assembly.ok) return failure(assembly.error.code, assembly.error.message, { dofs });
-  return solveSparseSystem(model, assembly.stiffness, loadAssembly, constraints.values, free, options, reportedLoadAssembly, assembly.connections, assembly.elasticSupport);
+  const prepared = prepareStaticLinearTetSystem(model, step.boundaryConditions, options);
+  if (!prepared.ok) return prepared;
+  try {
+    return solvePreparedStaticLoadCase(prepared.system, step.loads, options);
+  } finally {
+    prepared.system.linearSystem?.dispose();
+  }
 }
 
 function hasAdvancedLoadPrimitives(model: NormalizedOpenFEAModel, loadNames: string[]): boolean {
@@ -169,8 +176,8 @@ export function solveStaticLinearTet(
   });
 }
 
-/** What a linear solve does with contacts that can come apart: refuse them, hold them closed, or leave them out. */
-export type SeparableContactHandling = "refuse" | "hold" | "omit";
+/** What a linear solve does with contacts that can come apart: refuse them, hold them closed, or leave them to the caller. */
+export type SeparableContactHandling = "refuse" | "hold" | { solvedApart: Joint | undefined };
 
 function refuseSeparableContacts(model: NormalizedOpenFEAModel): CpuSolverError | undefined {
   return separableContacts(model).length
@@ -196,16 +203,20 @@ export function prepareStaticLinearTetSystem(
   if (limitError) return preparedFailure(limitError.code, limitError.message, { dofs });
   const constraints = collectConstraints(model, boundaryConditionNames);
   if (!constraints.ok) return preparedFailure(constraints.error.code, constraints.error.message, { dofs });
-  const free = enumerateFreeDofs(dofs, constraints.values);
-  if (!free.length) {
+  if (constraints.values.size === dofs) {
     return preparedFailure("no-free-dofs", "Model has no free DOFs to solve.", {
       dofs,
-      constrainedDofs: constraints.values.size,
+      constrainedDofs: dofs,
       freeDofs: 0
     });
   }
-  const assembled = assembleSparseStiffness(model, options.hooks, boundaryConditionNames, options.kernel, contacts === "omit");
+  const solvedApart = typeof contacts === "object";
+  const assembled = assembleSparseStiffness(model, options.hooks, boundaryConditionNames, options.kernel, solvedApart);
   if (!assembled.ok) return preparedFailure(assembled.error.code, assembled.error.message, { dofs });
+  const joints = [assembled.joint, solvedApart ? contacts.solvedApart : undefined].filter((joint) => joint !== undefined);
+  const freeMotions = findFreeMotions(model, constraints.values, boundaryConditionNames, joints);
+  for (const { heldDof } of freeMotions) constraints.values.set(heldDof, 0);
+  const free = enumerateFreeDofs(dofs, constraints.values);
   const reduced = reduceCsrSystem(assembled.stiffness, new Float64Array(dofs), free, constraints.values);
   return {
     ok: true,
@@ -215,6 +226,7 @@ export function prepareStaticLinearTetSystem(
       ...(assembled.elasticSupport ? { supportStiffness: assembled.elasticSupport.matrix, elasticSupports: assembled.elasticSupport.diagnostics } : {}),
       reducedStiffness: reduced.matrix,
       constraints: constraints.values,
+      freeMotions,
       free,
       dofs,
       ...(assembled.connections ? { connections: assembled.connections } : {})
@@ -235,6 +247,15 @@ export function solvePreparedStaticLoadCase(
       dofs: prepared.dofs,
       constrainedDofs: prepared.constraints.size,
       freeDofs: prepared.free.length
+    });
+  }
+  if (drivesFreeMotion(prepared.freeMotions, loadAssembly.forces)) {
+    return failure(FREE_MOTION_ERROR.code, FREE_MOTION_ERROR.message, {
+      dofs: prepared.dofs,
+      constrainedDofs: prepared.constraints.size,
+      freeDofs: prepared.free.length,
+      solverMode: "sparse",
+      converged: false
     });
   }
   const reducedRhs = reduceCsrRhs(prepared.stiffness, loadAssembly.forces, prepared.free, prepared.constraints);
@@ -280,11 +301,16 @@ export function solvePreparedStaticLoadCase(
       estimatedMatrixBytes: estimateCsrMemoryBytes(prepared.stiffness),
       visualizationSmoothing: options.visualizationSmoothing,
       ...(hasAdvancedLoadPrimitives(prepared.model, loadNames) ? { loadAssembly: loadAssembly.diagnostics } : {}),
-      ...(prepared.connections ? { connections: prepared.connections } : {})
+      ...(prepared.connections ? { connections: prepared.connections } : {}),
+      ...freeMotionWarning(prepared)
     },
-    prepared.supportStiffness
+    prepared
   );
   return finished.ok ? { ...finished, reducedSolution: solve.solution } : finished;
+}
+
+export function freeMotionWarning({ freeMotions }: PreparedStaticLinearTetSystem): Pick<CpuSolverDiagnostics, "unconstrainedMotionWarning"> {
+  return freeMotions.length ? { unconstrainedMotionWarning: FREE_MOTION_WARNING } : {};
 }
 
 /**
@@ -350,7 +376,8 @@ export function combineStaticLinearTetResults(
   }
   const displacement = weightedSum(superposed.map(({ factor, result }) => ({ factor, values: result.displacement })), prepared.dofs);
   // The weighted sum of a prescribed value reproduces it only to rounding.
-  for (const [dof, value] of prepared.constraints) displacement[dof] = value;
+  const heldDofs = new Set(prepared.freeMotions.map(({ heldDof }) => heldDof));
+  for (const [dof, value] of prepared.constraints) if (!heldDofs.has(dof)) displacement[dof] = value;
   const reactionForce = weightedSum(superposed.map(({ factor, result }) => ({ factor, values: result.reactionForce })), prepared.dofs);
   const temperatureChange = terms.some(({ result }) => result.temperatureChange)
     ? weightedSum(terms.map(({ factor, result }) => ({ factor, values: result.temperatureChange })), prepared.model.counts.nodes)
@@ -379,7 +406,8 @@ export function combineStaticLinearTetResults(
     matrixRows: prepared.dofs,
     matrixNonZeros: prepared.stiffness.values.length,
     stressErrorEstimate: estimateStressError(prepared.model, displacement, recovery, temperatureChange),
-    visualizationSmoothing: options.visualizationSmoothing
+    visualizationSmoothing: options.visualizationSmoothing,
+    ...freeMotionWarning(prepared)
   };
   result.coreResult = staticCoreResultFromSolve(prepared.model, result, diagnostics);
   return { ok: true, result, diagnostics };
@@ -503,7 +531,7 @@ export function assembleSparseStiffness(
   kernel?: Kernel,
   omitSeparableContacts = false
 ):
-  | { ok: true; stiffness: CsrMatrix; connections?: ConnectionAssemblyDiagnostics; elasticSupport?: AssembledElasticSupport }
+  | { ok: true; stiffness: CsrMatrix; connections?: ConnectionAssemblyDiagnostics; joint?: Joint; elasticSupport?: AssembledElasticSupport }
   | { ok: false; error: CpuSolverError } {
   const dofs = model.counts.nodes * 3;
   const foundation = assembleElasticSupportStiffness(model, boundaryConditionNames);
@@ -522,7 +550,7 @@ export function assembleSparseStiffness(
   if (builder.entryCount > 0) stiffness = addCsrMatrices(stiffness, toCsrMatrix(builder));
   if (elasticSupport) stiffness = addCsrMatrices(stiffness, elasticSupport.matrix);
 
-  return { ok: true, stiffness, connections: connections.diagnostics, ...(elasticSupport ? { elasticSupport } : {}) };
+  return { ok: true, stiffness, connections: connections.diagnostics, joint: connections.joint, ...(elasticSupport ? { elasticSupport } : {}) };
 }
 
 function connectionTripletCapacity(model: NormalizedOpenFEAModel): number {
@@ -713,58 +741,7 @@ function solveDenseSystem(
     visualizationSmoothing: options.visualizationSmoothing,
     ...(loadAssembly ? { loadAssembly } : {}),
     ...(elasticSupport ? { elasticSupports: elasticSupport.diagnostics } : {})
-  }, elasticSupport?.matrix);
-}
-
-function solveSparseSystem(
-  model: NormalizedOpenFEAModel,
-  stiffness: CsrMatrix,
-  loads: AppliedLoads,
-  constraints: Map<number, number>,
-  free: Int32Array,
-  options: CpuSolverOptions,
-  loadAssembly: LoadAssemblyDiagnostics | undefined,
-  connections?: ConnectionAssemblyDiagnostics,
-  elasticSupport?: AssembledElasticSupport
-): StaticLinearTet4CpuSolveResult {
-  const reduced = reduceCsrSystem(stiffness, loads.forces, free, constraints);
-  const created = LinearSystem.create(reduced.matrix, nodesOfFreeDofs(free), staticLinearSystemOptions(options));
-  if (!created.ok) {
-    return failure(created.error.code, created.error.message, {
-      dofs: model.counts.nodes * 3,
-      constrainedDofs: constraints.size,
-      freeDofs: free.length,
-      solverMode: "sparse",
-      converged: false
-    });
-  }
-  const linearSystem = created.system;
-  const solve = linearSystem.solve(reduced.rhs);
-  const solveDiagnostics = solve.ok ? linearSolveDiagnostics(linearSystem, solve, options) : undefined;
-  linearSystem.dispose();
-  if (!solve.ok) {
-    return failure(solve.error.code, solve.error.message, {
-      dofs: model.counts.nodes * 3,
-      constrainedDofs: constraints.size,
-      freeDofs: free.length,
-      relativeResidual: solve.relativeResidual,
-      solverMode: "sparse",
-      iterations: solve.iterations,
-      converged: false
-    });
-  }
-
-  return finishSolve(model, loads, constraints, free, solve.solution, (displacement) => csrMatVec(stiffness, displacement), {
-    solverMode: "sparse",
-    ...solveDiagnostics,
-    matrixRows: model.counts.nodes * 3,
-    matrixNonZeros: stiffness.values.length,
-    estimatedMatrixBytes: estimateCsrMemoryBytes(stiffness),
-    visualizationSmoothing: options.visualizationSmoothing,
-    ...(loadAssembly ? { loadAssembly } : {}),
-    ...(connections ? { connections } : {}),
-    ...(elasticSupport ? { elasticSupports: elasticSupport.diagnostics } : {})
-  }, elasticSupport?.matrix);
+  }, { supportStiffness: elasticSupport?.matrix });
 }
 
 function staticLinearSystemOptions(options: CpuSolverOptions): LinearSystemOptions {
@@ -810,7 +787,7 @@ export function finishStaticSolve(
     Float64Array.from(prepared.free, (dof) => displacement[dof]),
     (full) => csrMatVec(prepared.stiffness, full),
     diagnostics,
-    prepared.supportStiffness,
+    prepared,
     plasticStrain
   );
 }
@@ -822,8 +799,8 @@ function finishSolve(
   free: Int32Array,
   freeSolution: Float64Array,
   multiplyFull: (displacement: Float64Array) => Float64Array,
-  diagnostics: Pick<CpuSolverDiagnostics, "solverMode" | "iterations" | "converged" | "trueRelativeResidual" | "recursiveRelativeResidual" | "trueResidualRestarts" | "partialConvergenceWarning" | "matrixRows" | "matrixNonZeros" | "preconditioner" | "estimatedMatrixBytes" | "visualizationSmoothing" | "loadAssembly" | "connections" | "elasticSupports" | "linearSolver">,
-  supportStiffness?: CsrMatrix,
+  diagnostics: Pick<CpuSolverDiagnostics, "solverMode" | "iterations" | "converged" | "trueRelativeResidual" | "recursiveRelativeResidual" | "trueResidualRestarts" | "partialConvergenceWarning" | "matrixRows" | "matrixNonZeros" | "preconditioner" | "estimatedMatrixBytes" | "visualizationSmoothing" | "loadAssembly" | "connections" | "elasticSupports" | "linearSolver" | "unconstrainedMotionWarning">,
+  { supportStiffness, freeMotions = [] }: Partial<Pick<PreparedStaticLinearTetSystem, "supportStiffness" | "freeMotions">>,
   plasticStrain?: Float64Array
 ): StaticLinearTet4CpuSolveResult {
   const dofs = model.counts.nodes * 3;
@@ -841,6 +818,7 @@ function finishSolve(
   for (let i = 0; i < dofs; i += 1) reactionForce[i] = internalForce[i] - loads[i] + (foundationForce ? foundationForce[i] : 0);
 
   const residual = computeResidualStats(internalForce, loads, free);
+  removeFreeMotions(freeMotions, displacement);
   const recovery = recoverElementResults(model, displacement, temperatureChange, plasticStrain);
   if (!recovery.ok) {
     return failure(recovery.error.code, recovery.error.message, {

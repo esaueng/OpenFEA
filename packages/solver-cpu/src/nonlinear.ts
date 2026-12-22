@@ -3,11 +3,12 @@ import type { Kernel, SolidOperators, SparseFactor } from "@openfea/kernel";
 import { separableContacts } from "./connections";
 import { ContactForces, type ContactPairResult } from "./contact";
 import { findContactPoints, modelDiagonal, type ContactPair } from "./contact-geometry";
+import { drivesFreeMotion } from "./free-motion";
 import { hasVanishingPivot, nodesOfFreeDofs, sharedKernel } from "./linear-system";
 import { DEFAULT_LOAD_STEPS } from "./limits";
 import { interruptionError, isMemoryShortage, memoryShortage, shortageError } from "./memory";
 import { averageAtNodes } from "./recovery";
-import { assembleNodalForcesWithDiagnostics, finishStaticSolve, getNormalizedModel, prepareStaticLinearTetSystem, type AppliedLoads, type PreparedStaticLinearTetSystem } from "./solver";
+import { assembleNodalForcesWithDiagnostics, finishStaticSolve, freeMotionWarning, getNormalizedModel, prepareStaticLinearTetSystem, type AppliedLoads, type PreparedStaticLinearTetSystem } from "./solver";
 import { csrMatVec } from "./sparse";
 import { solidMeshForKernel } from "./stiffness-assembly";
 import { TangentAssembly } from "./tangent-assembly";
@@ -103,10 +104,13 @@ export function solveStaticNonlinear(input: CpuSolverInput, request: NonlinearRe
   }));
   const found = pairs.length ? findContactPoints(model, pairs) : undefined;
   if (found && !found.ok) return found;
-  const prepared = prepareStaticLinearTetSystem(model, request.boundaryConditions, options, "omit");
+  const prepared = prepareStaticLinearTetSystem(model, request.boundaryConditions, options, {
+    solvedApart: found && { points: found.points, holdsSliding: (pair) => (pairs[pair].friction ?? 0) > 0 }
+  });
   if (!prepared.ok) return prepared;
   const loads = combinedLoads(model, request.loads, options.kernel);
   if (!loads.ok) return loads;
+  if (drivesFreeMotion(prepared.system.freeMotions, loads.forces)) return { ok: false, error: UNCONSTRAINED };
   const steps = request.loadSteps ?? (yields ? DEFAULT_LOAD_STEPS.yielding : DEFAULT_LOAD_STEPS.contactOnly);
   if (!Number.isInteger(steps) || steps < 1) return failure("invalid-load-steps", "The number of load steps must be a positive whole number.");
   const problem = new NonlinearProblem(model, prepared.system, loads, found && new ContactForces(model, pairs, found.points), yields, options);
@@ -399,7 +403,8 @@ class NonlinearProblem {
       converged: this.warning === undefined,
       matrixRows: system.dofs,
       matrixNonZeros: system.stiffness.values.length,
-      visualizationSmoothing: this.options.visualizationSmoothing
+      visualizationSmoothing: this.options.visualizationSmoothing,
+      ...freeMotionWarning(system)
     }, plastic?.strain);
     if (!finished.ok) return finished;
     const nonlinear: NonlinearDiagnostics = {

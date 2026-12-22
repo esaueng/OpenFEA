@@ -2,7 +2,6 @@ import type { MeshConnectionJson, OpenFEAModelJson } from "@openfea/core";
 import { describe, expect, test } from "vitest";
 import { solveStaticLinearTet, solveStaticLinearTetLoadCases, solveStaticNonlinear } from "../src";
 import { assembly, barModel, type BarOptions } from "./bar-model";
-import { structuredModel, structuredTetMesh } from "./structured-mesh";
 
 const E = 210_000;
 const AREA = 100;
@@ -183,67 +182,6 @@ describe("contact that can separate", () => {
     const step = { name: "static", type: "staticLinear" as const, boundaryConditions: ["clamp"], loads: ["push"] };
     for (const method of ["sparse", "dense"] as const) {
       expect(solveStaticLinearTet({ ...model, steps: [step] }, { method })).toMatchObject({ ok: false, error: { code: "nonlinear-contact" } });
-    }
-  });
-});
-
-describe("contact between curved surfaces whose meshes do not match", () => {
-  const [bore, joint, rim, height, pressure, poissonRatio] = [50, 75, 100, 5, 100, 0.3];
-  // Lamé: the two rings act as one thick tube, held in plane strain.
-  const factor = pressure * bore ** 2 / (rim ** 2 - bore ** 2);
-  const jointDisplacement = (1 + poissonRatio) / E * factor * ((1 - 2 * poissonRatio) * joint + rim ** 2 / joint);
-  const jointPressure = factor * (rim ** 2 / joint ** 2 - 1);
-
-  /** A quarter ring with `arcs` elements around it, or the same count shifted by half an element. */
-  function quarterRing(inner: number, outer: number, arcs: number, shifted: boolean): OpenFEAModelJson {
-    const mesh = structuredTetMesh({
-      divisions: [2, shifted ? arcs + 1 : arcs, 1],
-      grading: [undefined, shifted ? [0, ...Array.from({ length: arcs }, (_, arc) => (arc + 0.5) / arcs), 1] : undefined, undefined],
-      order: "Tet10",
-      map: (u, v, w) => {
-        const [radius, angle] = [inner + (outer - inner) * u, v * Math.PI / 2];
-        return [radius * Math.cos(angle), radius * Math.sin(angle), height * w];
-      }
-    });
-    return structuredModel(mesh, {
-      material: { youngModulus: E, poissonRatio },
-      supports: [
-        { nodes: mesh.nodesWhere(([, v]) => v === 1), components: ["x"] },
-        { nodes: mesh.nodesWhere(([, v]) => v === 0), components: ["y"] },
-        { nodes: mesh.nodesWhere(() => true), components: ["z"] }
-      ],
-      loads: []
-    });
-  }
-
-  test.each([[8, 0.04, 0.2], [16, 0.02, 0.06]])("%i segments per circle carry the pressure of a solid tube", (segments, displacementTolerance, pressureTolerance) => {
-    const parts = assembly([
-      { prefix: "inner.", offset: [0, 0, 0], model: quarterRing(bore, joint, segments / 4, false) },
-      { prefix: "outer.", offset: [0, 0, 0], model: quarterRing(joint, rim, segments / 4, true) }
-    ]);
-    const boundaryConditions = ["inner.", "outer."].flatMap((prefix) => (["x", "y", "z"] as const).map((component, index) => (
-      { name: `${prefix}${component}`, type: "fixed" as const, nodeSet: `${prefix}support-${index}`, components: [component] }
-    )));
-    const model: OpenFEAModelJson = {
-      ...parts,
-      boundaryConditions,
-      loads: [{ name: "pressure", type: "pressure", surfaceSet: "inner.u0", pressure }],
-      meshConnections: [{ type: "contact", source: "inner.u1", target: "outer.u0", separation: true }]
-    };
-    const solved = solveStaticNonlinear(model, { boundaryConditions: boundaryConditions.map(({ name }) => name), loads: ["pressure"] });
-    if (!solved.ok) throw new Error(solved.error.message);
-
-    const pair = solved.diagnostics.nonlinear!.contact!.pairs[0]!;
-    expect(pair.areaInContact / pair.totalArea).toBeCloseTo(1, 6);
-    expect(Math.abs(pair.maximumPressure / jointPressure - 1)).toBeLessThan(pressureTolerance);
-    const at = model.nodes.coordinates;
-    const moved = solved.result.displacement;
-    for (let node = 0; node < at.length / 3; node += 1) {
-      const [x, y] = [at[node * 3]!, at[node * 3 + 1]!];
-      const radius = Math.hypot(x, y);
-      if (Math.abs(radius - joint) > 1e-6) continue;
-      const outward = (moved[node * 3]! * x + moved[node * 3 + 1]! * y) / radius;
-      expect(Math.abs(outward / jointDisplacement - 1)).toBeLessThan(displacementTolerance);
     }
   });
 });

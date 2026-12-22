@@ -81,7 +81,7 @@ function solveModes(
   const linearSystem = system.linearSystem;
   const factor = linearSystem?.sparseFactor;
   if (!linearSystem || !factor) throw new Error("Buckling analysis needs a factorization.");
-  if (linearSystem.singular) {
+  if (linearSystem.singular || system.freeMotions.length) {
     return failure("insufficient-buckling-constraints", "The supports leave part of the model free to move. Buckling analysis needs a fully supported part.");
   }
   const destabilizing = reducedDestabilizingStiffness(model, system, reference, options);

@@ -37,6 +37,8 @@ export type ContactPoints = {
   area: Float64Array;
   gap: Float64Array;
   facetSize: Float64Array;
+  /** How far the curved facets stray from the true surface. */
+  stray: Float64Array;
   /** Corner nodes of the target surface with the constraints whose pressure they see, and how much of it. */
   targetPressure: Array<{ node: number; point: number; share: number }>;
   /** Midside nodes of both surfaces with the corners they lie between. */
@@ -70,7 +72,7 @@ export function findContactPoints(model: NormalizedOpenFEAModel, pairs: ContactP
   const largestAdjustment = new Float64Array(pairs.length);
   let uncoveredNodes = 0;
 
-  const readFacets = (name: string): Facet[] => Array.from(surfaceSets.get(name)?.facets ?? [], (id) => {
+  const readFacets = (name: string): Facet[] => withStray(coordinates, Array.from(surfaceSets.get(name)?.facets ?? [], (id) => {
     const facet = facetsById.get(id)!;
     const nodes = Array.from(facet.nodes);
     const [a, b, c] = nodes.map((node) => pointAt(coordinates, node));
@@ -79,10 +81,10 @@ export function findContactPoints(model: NormalizedOpenFEAModel, pairs: ContactP
       // Wound inward: swap two corners, and the midsides next to the third.
       const [n0, n1, n2, n01, n12, n20] = nodes;
       nodes.splice(0, nodes.length, ...(nodes.length === 6 ? [n0, n2, n1, n20, n12, n01] : [n0, n2, n1]));
-      return { nodes, a, b: c, c: b, normal: unit(scale(scaled, -1)), size: Math.sqrt(norm(scaled) / 2), stray: strayOf(coordinates, nodes) };
+      return { nodes, a, b: c, c: b, normal: unit(scale(scaled, -1)), size: Math.sqrt(norm(scaled) / 2), stray: 0 };
     }
-    return { nodes, a, b, c, normal: unit(scaled), size: Math.sqrt(norm(scaled) / 2), stray: strayOf(coordinates, nodes) };
-  });
+    return { nodes, a, b, c, normal: unit(scaled), size: Math.sqrt(norm(scaled) / 2), stray: 0 };
+  }));
 
   for (const [pairIndex, definition] of pairs.entries()) {
     let source = readFacets(definition.source);
@@ -174,6 +176,7 @@ export function findContactPoints(model: NormalizedOpenFEAModel, pairs: ContactP
       area: Float64Array.from(used, (constraint) => constraint.area),
       gap: Float64Array.from(used, (constraint) => constraint.gap / constraint.area),
       facetSize: Float64Array.from(used, (constraint) => constraint.size / constraint.area),
+      stray: Float64Array.from(used, (constraint) => constraint.stray / constraint.area),
       targetPressure: targetShares.flatMap((shares) => [...shares].flatMap(([node, seen]) => {
         const total = [...seen.values()].reduce((sum, share) => sum + share, 0);
         return [...seen].flatMap(([index, share]) => (keptIndex[index] >= 0 && total > 0 ? [{ node, point: keptIndex[index], share: share / total }] : []));
@@ -185,20 +188,50 @@ export function findContactPoints(model: NormalizedOpenFEAModel, pairs: ContactP
   };
 }
 
+/** Facets whose normals differ by more than this at a shared corner meet at an edge of the part. */
+const SAME_SURFACE_COSINE = Math.cos(Math.PI / 6);
+
 /**
- * How far a quadratic facet strays from the arc its nodes lie on: δ³/s² for an
- * edge of length s that bulges by δ. Two meshes of one curved surface leave gaps
- * and overlaps of this size where their nodes do not match.
+ * Adds how far each facet strays from the true surface, which is the size of the
+ * gaps and overlaps that two meshes of one curved surface leave between them.
+ *
+ * The normals at the ends of an edge tell how far the surface bulges by δ over
+ * its length s. A quadratic edge follows that to within δ³/s². An edge kept
+ * straight, as in linear elements and where curving would turn an element inside
+ * out, misses all of δ.
  */
-function strayOf(coordinates: ArrayLike<number>, nodes: number[]): number {
-  let largest = 0;
-  for (let side = 3; side < nodes.length; side += 1) {
-    const [start, end, middle] = [nodes[side - 3], nodes[(side - 2) % 3], nodes[side]].map((node) => pointAt(coordinates, node));
-    const chord = subtract(end, start);
-    const bulge = norm(subtract(middle, scale([start[0] + end[0], start[1] + end[1], start[2] + end[2]], 0.5)));
-    largest = Math.max(largest, bulge ** 3 / dot(chord, chord));
-  }
-  return largest;
+function withStray(coordinates: ArrayLike<number>, facets: Facet[]): Facet[] {
+  const cornerNormals = new Map<number, Vec3[]>();
+  const ownNormals = facets.map(({ nodes, normal }) => [0, 1, 2].map((corner) => {
+    const own = nodes.length === 6 ? surfacePoint(coordinates, nodes, [0, 1, 2].map((other) => (other === corner ? 1 : 0)) as Vec3).normal : normal;
+    const known = cornerNormals.get(nodes[corner]);
+    if (known) known.push(own);
+    else cornerNormals.set(nodes[corner], [own]);
+    return own;
+  }));
+  return facets.map((facet, index) => {
+    const corners = facet.nodes.slice(0, 3).map((node) => pointAt(coordinates, node));
+    const normals = ownNormals[index].map((own, corner) => {
+      const sum: Vec3 = [0, 0, 0];
+      for (const other of cornerNormals.get(facet.nodes[corner])!) {
+        if (dot(own, other) > SAME_SURFACE_COSINE) for (let axis = 0; axis < 3; axis += 1) sum[axis] += other[axis];
+      }
+      return unit(sum);
+    });
+    let stray = 0;
+    for (let side = 0; side < 3; side += 1) {
+      const [start, end] = [side, (side + 1) % 3];
+      const chord = subtract(corners[end], corners[start]);
+      const length = norm(chord);
+      const turn = Math.asin(Math.min(1, Math.max(-1, dot(subtract(normals[end], normals[start]), chord) / (2 * length))));
+      const bulge = (length / 2) * Math.tan(turn / 2);
+      const middle = facet.nodes[side + 3];
+      const outward = unit([0, 1, 2].map((axis) => normals[start][axis] + normals[end][axis]) as Vec3);
+      const drawn = middle === undefined ? 0 : dot(subtract(pointAt(coordinates, middle), scale([0, 1, 2].map((axis) => corners[start][axis] + corners[end][axis]) as Vec3, 0.5)), outward);
+      stray = Math.max(stray, Math.abs(bulge - drawn) + Math.abs(bulge) ** 3 / length ** 2);
+    }
+    return { ...facet, stray };
+  });
 }
 
 function addTo<Key>(sums: Map<Key, number>, key: Key, value: number): void {
