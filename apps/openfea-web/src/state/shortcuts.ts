@@ -13,8 +13,8 @@ export interface ShortcutActions {
   clearPicks: () => void;
 }
 
-/** Boxes and sliders, which have no use for Escape as a field with text or a list has. */
-const NOT_USING_ESCAPE = ':is([type="checkbox"], [type="radio"], [type="range"])';
+/** Boxes and sliders, which have no use for Escape or Undo of their own, as a field with text has. */
+const WITHOUT_TEXT = ':is([type="checkbox"], [type="radio"], [type="range"])';
 
 /** What Escape closes first. */
 const CLOSED_BY_ESCAPE = '[role="dialog"], [role="menu"], [role="tooltip"]';
@@ -26,6 +26,7 @@ export function listenForShortcuts({ store }: WorkspaceRuntime, actions: Shortcu
     if (!state.document.project || !state.document.displayModel) return;
     const key = event.key.toLowerCase();
     const editing = isEditableShortcutTarget(event.target as HTMLElement | null);
+    const hasOwnUndo = editing && !(event.target as HTMLElement).matches(`select, ${WITHOUT_TEXT}`);
     if (event.metaKey || event.ctrlKey) {
       // Saving works even while typing, so the request is never silently dropped.
       if (key === "s") {
@@ -34,7 +35,7 @@ export function listenForShortcuts({ store }: WorkspaceRuntime, actions: Shortcu
       } else if (key === "k" && !state.navigation.homeRequested && !target.document.querySelector('[role="dialog"]')) {
         event.preventDefault();
         actions.openCommands();
-      } else if (!editing && !state.navigation.homeRequested && (key === "z" || (key === "y" && event.ctrlKey))) {
+      } else if (!hasOwnUndo && !state.navigation.homeRequested && (key === "z" || (key === "y" && event.ctrlKey))) {
         event.preventDefault();
         if (key === "y" || event.shiftKey) actions.redo();
         else actions.undo();
@@ -42,7 +43,7 @@ export function listenForShortcuts({ store }: WorkspaceRuntime, actions: Shortcu
       return;
     }
     if (key === "escape") {
-      const needsKey = editing && !(event.target as HTMLElement).matches(NOT_USING_ESCAPE);
+      const needsKey = editing && !(event.target as HTMLElement).matches(WITHOUT_TEXT);
       if (!needsKey && !state.navigation.homeRequested && !state.popover && !target.document.querySelector(CLOSED_BY_ESCAPE)) actions.clearPicks();
       return;
     }

@@ -81,7 +81,11 @@ export function createSelectionActions(runtime: WorkspaceRuntime, documentAction
       store.update((state) => {
         const { navigation: { openEntry }, selection, drafts } = state;
         const study = studyOf(state);
-        if (openEntry && study) return navigateToEntry(state, study, openEntry.kind, openEntry.id);
+        if (openEntry && study) {
+          const back = navigateToEntry(state, study, openEntry.kind, openEntry.id);
+          const { primaryFaceId, extraRefs } = back.selection;
+          return primaryFaceId !== selection.primaryFaceId || extraRefs.length !== selection.extraRefs.length ? withMessage(back, "Selection cleared.") : back;
+        }
         const picked = selection.primaryFaceId || selection.extraRefs.length || selection.payloadObject || drafts.connectionPair !== EMPTY_CONNECTION_PAIR;
         return picked ? withMessage(withConnectionPair(state, EMPTY_CONNECTION_PAIR), "Selection cleared.") : state;
       });

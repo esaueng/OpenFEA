@@ -335,8 +335,11 @@ export function FixedComponentsField({ components, onChange }: { components: rea
  */
 function AdditionalFacesPicker({ options, selectedRefs, note, onToggle }: { options: ReadonlyArray<{ id: string; name: string }>; selectedRefs: readonly string[]; note?: string | null; onToggle: (ref: string) => void }) {
   const selectedCount = options.filter((option) => selectedRefs.includes(option.id)).length;
+  // Stays open once it was: closing with the last tick would hide the box that has the focus.
+  const [opened, setOpened] = useState(false);
+  if (selectedCount > 0 && !opened) setOpened(true);
   return (
-    <Collapsible title="Additional faces" subtitle={selectedCount ? `${selectedCount} selected` : "Optional"} defaultOpen={selectedCount > 0}>
+    <Collapsible title="Additional faces" subtitle={selectedCount ? `${selectedCount} selected` : "Optional"} defaultOpen={opened}>
       <div className="face-picker-list" role="group" aria-label="Additional faces">
         {options.map((selection) => (
           <label className="face-picker-row" key={selection.id}>

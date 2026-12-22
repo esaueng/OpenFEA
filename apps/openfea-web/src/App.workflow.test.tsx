@@ -253,6 +253,23 @@ describe("setting up a study", () => {
     expect(screen.getByRole("button", { name: "Undo last change" }).title).toBe("Undo: Remove load");
   });
 
+  test("Ctrl+Z takes a change back from a list or a box too, but not from a field with text, which has its own", async () => {
+    await openSample();
+    const undoFrom = (target: Element) => fireEvent.keyDown(target, { key: "z", ctrlKey: true });
+    const loads = () => outline().queryAllByRole("treeitem", { name: /^L\d/ }).length;
+    goTo("Loads");
+    for (const [target, left] of [
+      [() => screen.getByRole("textbox", { name: /^Force/ }), 0],
+      [() => screen.getByRole("combobox", { name: "Load type" }), 1],
+      [() => screen.getAllByRole("checkbox", { hidden: true })[0]!, 1]
+    ] as const) {
+      if (loads() === 1) removeLoad();
+      expect(loads()).toBe(0);
+      undoFrom(target());
+      expect(loads()).toBe(left);
+    }
+  });
+
   test("the size of the part limits the mesh in inches as it does in millimetres", async () => {
     await openSample();
     fireEvent.click(screen.getByRole("button", { name: "Project" }));
@@ -281,6 +298,21 @@ describe("the picked faces", () => {
       clear();
       expect(picked()).toBeNull();
       expect(statusBar()).toContain("Selection cleared.");
+    }
+  });
+
+  test("leave the list of additional faces open when the last tick in it goes", async () => {
+    await openSample();
+    goTo("Loads");
+    const box = () => screen.getAllByRole<HTMLInputElement>("checkbox", { hidden: true }).find((item) => item.closest('[aria-label="Additional faces"]'))!;
+    const list = () => box().closest("details")!;
+    pick();
+    expect(list().open).toBe(false);
+    for (const untick of [() => fireEvent.click(box()), () => escape(box())]) {
+      fireEvent.click(box());
+      expect([box().checked, list().open]).toEqual([true, true]);
+      untick();
+      expect([box().checked, list().open]).toEqual([false, true]);
     }
   });
 

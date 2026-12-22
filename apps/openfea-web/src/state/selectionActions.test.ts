@@ -7,7 +7,7 @@ import { activeStudyOf, logOf, runtimeFor, sampleWorkspace, sessionFor, staticRe
 import { resultSessionReducer } from "./resultSession";
 import { runInputsSignature } from "./runInputs";
 import { selectionPatchForFace } from "./studyEdit";
-import { EMPTY_SELECTION, patchSlice, studyOf } from "./workspaceState";
+import { EMPTY_SELECTION, patchSlice, studyOf, withMessage } from "./workspaceState";
 
 async function workspace(step: "model" | "supports" | "loads" = "supports") {
   const runtime = runtimeFor(await sampleWorkspace("static_stress", { navigation: { activeStep: step } }));
@@ -137,6 +137,10 @@ describe("clearing what is picked", () => {
     selection.clearPicks();
     expect(select.workingFaceIds(store.getState())).toEqual(own);
     expect(store.getState().navigation.openEntry).toEqual({ kind: "load", id: load!.id });
+    expect(logOf({ store })[0]).toBe("Selection cleared.");
+    store.update((state) => withMessage(state, "Something else."));
+    selection.clearPicks();
+    expect(logOf({ store })[0]).toBe("Something else.");
   });
 });
 
