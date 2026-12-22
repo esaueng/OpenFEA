@@ -105,14 +105,14 @@ export function createWorkspaceSelectors() {
     const data = resultData(state);
     return data?.variantRefs.find((reference) => reference.id === data.activeVariantId)?.kind;
   };
-  /** The unaveraged element peaks, shown beside the legend's averaged surface maximum. */
+  /** The unaveraged element peaks, shown beside the legend's averaged surface maximum. The one of stress is von Mises. */
   const resultPeaks = createSelector(
-    (state: WorkspaceState) => [resultSummaryForUi(state), shownVariantKind(state)],
-    (summary, variantKind): Partial<Record<ResultMode, string>> => {
+    (state: WorkspaceState) => [resultSummaryForUi(state), shownVariantKind(state), state.viewer.stressComponent],
+    (summary, variantKind, stressComponent): Partial<Record<ResultMode, string>> => {
       if (!summary || !isStructuralResultSummary(summary)) return {};
       const { peak } = structuralHeadlineLabels(summary, undefined, variantKind);
       return {
-        stress: `${peak} ${formatResultMetric(summary.maxStress, summary.maxStressUnits)}`,
+        ...(stressComponent === "von_mises" ? { stress: `${peak} ${formatResultMetric(summary.maxStress, summary.maxStressUnits)}` } : {}),
         displacement: `${peak} ${formatResultMetric(summary.maxDisplacement, summary.maxDisplacementUnits)}`
       };
     }

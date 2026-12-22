@@ -38,6 +38,15 @@ describe("what the viewer and the panels are given", () => {
     expect(select.resultPeaks(state()).displacement).toMatch(/0\.01(0+)? mm$/);
   });
 
+  test("the von Mises peak is not shown beside another stress measure", async () => {
+    const { select, state, store } = await solved();
+    for (const stressComponent of ["principal_max", "principal_min", "max_shear"] as const) {
+      store.update((current) => patchSlice(current, "viewer", { stressComponent }));
+      expect(select.resultPeaks(state()).stress).toBeUndefined();
+      expect(select.resultPeaks(state()).displacement).toMatch(/mm$/);
+    }
+  });
+
   test("the peak of an envelope says it may come from any case", async () => {
     const { select, state, store } = await solved();
     const { id } = activeStudyOf({ store });
