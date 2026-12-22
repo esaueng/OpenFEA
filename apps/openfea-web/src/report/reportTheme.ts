@@ -1,5 +1,3 @@
-import { STRESS_RAMP } from "../resultColorScale";
-
 export const REPORT_THEME = {
   ink: "#0b0f14",
   inkMuted: "#57606a",
@@ -11,15 +9,12 @@ export const REPORT_THEME = {
   warning: "#b45309",
   warningSoft: "#fff7e6",
   error: "#b91c1c",
-  errorSoft: "#fdf0f0",
-  // Imported, not re-typed: the screen, this PDF and the exported viewer must agree.
-  ramp: STRESS_RAMP
+  errorSoft: "#fdf0f0"
 } as const;
 
 export const REPORT_LAYOUT = {
   margin: 18,
-  footerHeight: 11,
-  sectionKeepTogether: 30
+  footerHeight: 11
 } as const;
 
 export const REPORT_TYPE = {

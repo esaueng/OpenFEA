@@ -1,4 +1,3 @@
-import type { ResultField } from "@openfea/schema";
 import type { PreparedPlaybackFrameCache } from "../resultPlaybackCache";
 import {
   createPerformanceWorkerRequest,
@@ -21,11 +20,6 @@ type PendingRequest<Operation extends PerformanceWorkerOperation = PerformanceWo
 
 let workerInstance: Worker | null = null;
 const pendingRequests = new Map<string, PendingRequest>();
-
-export async function prepareResultFrameInWorker(fields: ResultField[], framePosition: number): Promise<ResultField[]> {
-  const result = await postPerformanceWorkerRequest("prepareResultFrame", { fields, framePosition });
-  return result.fields;
-}
 
 export async function preparePlaybackFramesInWorker(payload: PerformanceWorkerPayloads["preparePlaybackFrames"]): Promise<PreparedPlaybackFrameCache> {
   return postPerformanceWorkerRequest("preparePlaybackFrames", payload);

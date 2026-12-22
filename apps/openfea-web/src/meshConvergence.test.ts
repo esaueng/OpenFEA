@@ -1,14 +1,23 @@
 import { describe, expect, test, vi } from "vitest";
-import type { DisplayModel, MeshConvergenceRung, ResultField, Study } from "@openfea/schema";
+import { MeshConvergenceRecordSchema } from "@openfea/schema";
+import type { MeshConvergenceRung, Project, ResultField, StructuralResultSummary, Study } from "@openfea/schema";
+import { runMeshConvergence } from "./lib/api";
+import { createLocalSampleProject, openLocalProjectPayload } from "./localProjectFactory";
 import {
   classifyConvergenceRungs,
+  convergenceRecordForCase,
+  convergenceSetupFingerprint,
   convergenceStudyForCase,
-  defaultConvergenceProbe,
   isConvergenceCancelled,
-  mapPointToNearestSurfaceTriangle,
+  nearestSurfacePoint,
   runStaticMeshConvergence,
+  solvedLoadCaseId,
+  solverFrameExtentsMm,
   type ConvergenceMeshStatistics
 } from "./meshConvergence";
+import { analyzeConvergence, convergenceHeadline, describeConvergence } from "./meshConvergenceAnalysis";
+import { buildLocalProjectFile } from "./projectFile";
+import { amendProject, commitProject, openDocument, redoDocument, undoDocument } from "./state/projectDocument";
 
 const study: Extract<Study, { type: "static_stress" }> = {
   id: "study-static",
@@ -38,13 +47,7 @@ const study: Extract<Study, { type: "static_stress" }> = {
   runs: [{ id: "old-run", studyId: "study-static", status: "complete", jobId: "job", solverBackend: "local", solverVersion: "1", diagnostics: [] }]
 };
 
-const displayModel: DisplayModel = {
-  id: "display",
-  name: "Display",
-  bodyCount: 1,
-  dimensions: { x: 1000, y: 1000, z: 10, units: "mm" },
-  faces: [{ id: "load-face", label: "Loaded face", color: "#fff", center: [500, 500, 0], normal: [0, 0, -1], stressValue: 0 }]
-};
+const project: Pick<Project, "customMaterials" | "geometryFiles" | "studies"> = { geometryFiles: [], studies: [study] };
 
 const surfaceMesh = {
   id: "solver-surface",
@@ -52,19 +55,31 @@ const surfaceMesh = {
   triangles: [[0, 1, 2]] as [number, number, number][]
 };
 
-function solveResult(displacement: number, stress: number) {
+/** Peaks as reported in the summary; the surface only carries a third of the peak displacement. */
+function solveResult(displacement: number, stress: number, overrides: { surfaceMesh?: typeof surfaceMesh; rawUnits?: string } = {}) {
+  const mesh = overrides.surfaceMesh ?? surfaceMesh;
+  const local = displacement / 3;
+  const summary: StructuralResultSummary = {
+    maxStress: stress,
+    maxStressUnits: "MPa",
+    maxDisplacement: displacement,
+    maxDisplacementUnits: "mm",
+    safetyFactor: 2,
+    reactionForce: 10,
+    reactionForceUnits: "N"
+  };
   const fields: ResultField[] = [
     {
       id: "displacement-surface",
       runId: "convergence",
       type: "displacement",
       location: "node",
-      values: [displacement, displacement, displacement],
-      vectors: [[0, 0, displacement], [0, 0, displacement], [0, 0, displacement]],
-      min: displacement,
-      max: displacement,
+      values: [local, local, local],
+      vectors: [[0, 0, local], [0, 0, local], [0, 0, local]],
+      min: local,
+      max: local,
       units: "mm",
-      surfaceMeshRef: surfaceMesh.id
+      surfaceMeshRef: mesh.id
     },
     {
       id: "stress-von-mises-element",
@@ -72,19 +87,19 @@ function solveResult(displacement: number, stress: number) {
       type: "stress",
       component: "von_mises",
       location: "element",
-      values: [stress, stress * 0.8],
-      min: stress * 0.8,
-      max: stress,
+      values: [stress * 0.6, stress * 0.5],
+      min: stress * 0.5,
+      max: stress * 0.6,
       units: "MPa"
     }
   ];
-  return { fields, surfaceMesh };
+  return { summary, fields, surfaceMesh: mesh, artifacts: { rawUnits: overrides.rawUnits ?? "m-N-s-Pa" } };
 }
 
 function statistics(index: number): ConvergenceMeshStatistics {
   return {
     nodes: 100 * (index + 1),
-    elements: 300 * (index + 1),
+    elements: [300, 1000, 3000][index]!,
     totalDofs: 300 * (index + 1),
     freeDofs: 270 * (index + 1),
     actualMeshSizeMm: [18, 12, 8][index]!
@@ -102,9 +117,9 @@ describe("static mesh convergence", () => {
     });
 
     const record = await runStaticMeshConvergence({
+      project,
       study,
       caseId: "case-a",
-      probe: { point: [250, 250, 0], source: "primary_load" },
       recordId: "convergence-test",
       now: () => "2026-07-14T12:00:00.000Z",
       prepareMesh: async (preset, isolatedStudy) => {
@@ -117,7 +132,11 @@ describe("static mesh convergence", () => {
 
     expect(record.rungs.map((rung) => rung.requestedPreset)).toEqual(["coarse", "medium", "fine"]);
     expect(record.rungs.map((rung) => rung.status)).toEqual(["complete", "complete", "complete"]);
-    expect(record.rungs[2]?.probeDisplacement).toBeCloseTo(1.05, 12);
+    // The reported peaks, not the element-centroid field that sits below them.
+    expect(record.rungs[2]).toMatchObject({ maxDisplacement: 1.05, rawElementPeakVonMises: 11.5 });
+    expect(record.probe).toBeUndefined();
+    expect(record.rungs.some((rung) => rung.probeDisplacement !== undefined)).toBe(false);
+    expect(MeshConvergenceRecordSchema.parse(record)).toEqual(record);
     expect(record.classification).toBe("apparent_convergence");
     expect(record.lastStepChanges).toMatchObject({ displacement: expect.any(Number), stress: expect.any(Number) });
     expect(preparedStudies.every((candidate) => candidate.loads.map((load) => load.id).join() === "load-a")).toBe(true);
@@ -126,20 +145,20 @@ describe("static mesh convergence", () => {
     expect(solve).toHaveBeenCalledTimes(3);
   });
 
-  test("skips a generated rung above the 150k pipeline limit before solving", async () => {
+  test("skips a generated rung above the pipeline limit before solving", async () => {
     const solve = vi.fn(async () => solveResult(1, 10));
     const record = await runStaticMeshConvergence({
+      project,
       study,
       caseId: "case-a",
-      probe: { point: [250, 250, 0], source: "explicit" },
       prepareMesh: async (preset, isolatedStudy) => ({
         study: isolatedStudy,
-        statistics: { ...statistics(preset === "coarse" ? 0 : preset === "medium" ? 1 : 2), ...(preset === "fine" ? { nodes: 55_000, totalDofs: 165_000, freeDofs: 164_970 } : {}) }
+        statistics: { ...statistics(preset === "coarse" ? 0 : preset === "medium" ? 1 : 2), ...(preset === "fine" ? { nodes: 170_000, totalDofs: 510_000, freeDofs: 509_970 } : {}) }
       }),
       solve
     });
 
-    expect(record.rungs[2]).toMatchObject({ status: "skipped", totalDofs: 165_000, skipReason: expect.stringContaining("150,000") });
+    expect(record.rungs[2]).toMatchObject({ status: "skipped", totalDofs: 510_000, skipReason: expect.stringContaining("500,000") });
     expect(solve).toHaveBeenCalledTimes(2);
     expect(record.classification).toBe("inconclusive");
   });
@@ -147,9 +166,9 @@ describe("static mesh convergence", () => {
   test("continues after a rung failure and reports an inconclusive record", async () => {
     const solved: string[] = [];
     const record = await runStaticMeshConvergence({
+      project,
       study,
       caseId: "case-a",
-      probe: { point: [250, 250, 0], source: "explicit" },
       prepareMesh: async (preset, isolatedStudy) => {
         if (preset === "medium") throw new Error("gmsh failed");
         return { study: isolatedStudy, statistics: statistics(preset === "coarse" ? 0 : 2) };
@@ -170,9 +189,9 @@ describe("static mesh convergence", () => {
     const prepared: string[] = [];
     const solved: string[] = [];
     const run = runStaticMeshConvergence({
+      project,
       study,
       caseId: "case-a",
-      probe: { point: [250, 250, 0], source: "explicit" },
       signal: controller.signal,
       prepareMesh: async (preset, isolatedStudy) => {
         prepared.push(preset);
@@ -200,9 +219,9 @@ describe("static mesh convergence", () => {
     controller.abort();
     const prepareMesh = vi.fn();
     await expect(runStaticMeshConvergence({
+      project,
       study,
       caseId: "case-a",
-      probe: { point: [250, 250, 0], source: "explicit" },
       signal: controller.signal,
       prepareMesh,
       solve: vi.fn()
@@ -228,61 +247,153 @@ describe("static mesh convergence", () => {
     expect(classifyConvergenceRungs([rung(300, 1, 10), rung(600, 1, 10), rung(900, 1.2, 12)]).classification).toBe("unconverged");
   });
 
-  test("maps millimeter probes to a meter solver surface and rejects distant points", () => {
-    const mapped = mapPointToNearestSurfaceTriangle([250, 250, 0], surfaceMesh);
-    expect(mapped).toMatchObject({ coordinateScale: 0.001, triangle: [0, 1, 2] });
-    expect(mapped?.barycentric).toEqual([0.5, 0.25, 0.25]);
-    expect(mapped?.point).toEqual([0.25, 0.25, 0]);
-    expect(mapPointToNearestSurfaceTriangle([250, 250, 500], surfaceMesh)).toBeNull();
+  test("places a millimetre probe on the surface using the mesh's declared unit", () => {
+    const mapped = nearestSurfacePoint([250, 250, 0], surfaceMesh, 1000)!;
+    expect(mapped).toMatchObject({ triangle: [0, 1, 2], barycentric: [0.5, 0.25, 0.25], pointMm: [250, 250, 0], distanceMm: 0 });
+    // The same numbers read in a millimetre mesh are far off the part, never rescaled until they fit.
+    const misread = nearestSurfacePoint([250, 250, 0], surfaceMesh, 1)!;
+    expect(misread.distanceMm).toBeGreaterThan(misread.toleranceMm);
   });
 
-  test("rejects a primary-load probe outside the solver-surface tolerance", async () => {
-    const shiftedSurfaces = [0, 0.000001, -0.000001].map((z, index) => ({
-      ...surfaceMesh,
-      id: `solver-surface-${index}`,
-      nodes: surfaceMesh.nodes.map(([x, y]) => [x, y, z] as [number, number, number])
-    }));
+  test("records the optional probe beside the peaks and never fails a rung for it", async () => {
     const presetIndex = new Map(["coarse", "medium", "fine"].map((preset, index) => [preset, index]));
-    const record = await runStaticMeshConvergence({
+    const run = (point: [number, number, number], rawUnits?: string) => runStaticMeshConvergence({
+      project,
       study,
       caseId: "case-a",
-      probe: { point: [250, 250, 500], source: "primary_load", label: "Loaded face" },
+      probe: { point },
       prepareMesh: async (preset, isolatedStudy) => ({ study: isolatedStudy, statistics: statistics(presetIndex.get(preset)!) }),
-      solve: async (_isolated, preset) => {
-        const index = presetIndex.get(preset)!;
-        const result = solveResult(1 + index * 0.01, 10 + index * 0.1);
-        const nextSurface = shiftedSurfaces[index]!;
-        return {
-          ...result,
-          surfaceMesh: nextSurface,
-          fields: result.fields.map((field) => field.type === "displacement" ? { ...field, surfaceMeshRef: nextSurface.id } : field)
-        };
-      }
+      solve: async () => solveResult(1.05, 11.5, { rawUnits })
     });
+    const placed = await run([250, 250, 0]);
+    expect(placed.probe).toEqual({ point: [250, 250, 0], source: "explicit", coordinateSpace: "solver", units: "mm" });
+    expect(placed.rungs[2]).toMatchObject({ status: "complete", maxDisplacement: 1.05 });
+    expect(placed.rungs[2]!.probeDisplacement).toBeCloseTo(0.35, 12);
+    expect(MeshConvergenceRecordSchema.parse(placed)).toEqual(placed);
 
-    expect(record.rungs.every((rung) => rung.status === "failed")).toBe(true);
-    expect(record.rungs[0]?.skipReason).toContain("allowed tolerance");
-    expect(record.classification).toBe("inconclusive");
+    const missed = await run([250, 250, 500]);
+    expect(missed.rungs.every((rung) => rung.status === "complete" && rung.probeDisplacement === undefined)).toBe(true);
+    expect(missed.rungs[0]?.probeSkipReason).toContain("500.00 mm from the surface");
+    expect(missed.classification).toBe("apparent_convergence");
+
+    // Without a declared unit the point cannot be placed; guessing one is what broke this study before.
+    const undeclared = await run([250, 250, 0], "unknown");
+    expect(undeclared.rungs[0]?.probeSkipReason).toContain("length unit");
   });
 
-  test("keeps explicit off-surface probes strict and reports mapping evidence", async () => {
-    const record = await runStaticMeshConvergence({
-      study,
-      caseId: "case-a",
-      probe: { point: [250, 250, 500], source: "explicit" },
-      prepareMesh: async (preset, isolatedStudy) => ({ study: isolatedStudy, statistics: statistics(preset === "coarse" ? 0 : preset === "medium" ? 1 : 2) }),
-      solve: async () => solveResult(1, 10)
-    });
-
-    expect(record.rungs.every((rung) => rung.status === "failed")).toBe(true);
-    expect(record.rungs[0]?.skipReason).toContain("Displacement probe is");
-    expect(record.rungs[0]?.skipReason).toContain("allowed tolerance");
-    expect(record.probe.point).toEqual([250, 250, 500]);
-  });
-
-  test("defaults the probe to the primary load application point and falls back to its face center", () => {
-    expect(defaultConvergenceProbe(study, "case-a", displayModel)).toMatchObject({ point: [250, 250, 0], source: "primary_load" });
-    expect(defaultConvergenceProbe(study, "case-b", displayModel)).toMatchObject({ point: [500, 500, 0], label: "Loaded face" });
+  test("isolates one case and notices when the setup it solved has changed", () => {
     expect(convergenceStudyForCase(study, "case-b").loads.map((load) => load.id)).toEqual(["load-b"]);
+    const fingerprint = (changed: typeof study, caseId = "case-a") => convergenceSetupFingerprint({ project, study: changed, caseId });
+    const original = fingerprint(study);
+    const reordered = { ...study, loads: study.loads.map((load) => ({ ...load, parameters: Object.fromEntries(Object.entries(load.parameters).reverse()) })) };
+    expect(fingerprint(reordered)).toBe(original);
+    const heavier = { ...study, loads: study.loads.map((load) => ({ ...load, parameters: { ...load.parameters, value: 11 } })) };
+    expect(fingerprint(heavier)).not.toBe(original);
+    // Loads of another case, the name of this one, the combinations and the working mesh do not enter it.
+    const elsewhere = {
+      ...study,
+      loads: study.loads.map((load) => load.id === "load-b" ? { ...load, parameters: { ...load.parameters, value: 99 } } : load),
+      loadCases: study.loadCases!.map((loadCase) => ({ ...loadCase, name: `${loadCase.name} renamed` })),
+      loadCombinations: [],
+      meshSettings: { preset: "coarse" as const, status: "not_started" as const }
+    };
+    expect(fingerprint(elsewhere)).toBe(original);
+
+    const record = { id: "r", studyId: study.id, caseId: "case-a", createdAt: "", completedAt: "", setupFingerprint: original, rungs: [], classification: "inconclusive" as const };
+    const found = (changed: typeof study, setupFingerprint: string | undefined = original) => convergenceRecordForCase({ project: { ...project, convergenceRecords: [{ ...record, setupFingerprint }] }, study: changed, caseId: "case-a" });
+    expect(found(study)).toEqual({ record, current: true });
+    expect(found(heavier)?.current).toBe(false);
+    expect(found({ ...study, loadCases: study.loadCases!.slice(1) })?.current).toBe(false);
+    // The fingerprint of versions that covered the material, supports and loads only, and records from before it.
+    expect(found(study, "setup-0a1b2c3d")?.current).toBe(false);
+    expect(convergenceRecordForCase({ project: { ...project, convergenceRecords: [{ ...record, setupFingerprint: undefined }] }, study, caseId: "case-a" })?.current).toBe(false);
+    expect(convergenceRecordForCase({ project: { ...project, convergenceRecords: [record] }, study, caseId: "case-b" })).toBeNull();
+
+  });
+
+  test("after an undo, the check made for the restored setup counts again", async () => {
+    const { project: sample, displayModel } = await createLocalSampleProject("cantilever", "static_stress");
+    const caseId = solvedLoadCaseId(sample.studies[0] as typeof study, undefined)!;
+    const withLoad = (target: Project, value: number): Project => ({ ...target, studies: target.studies.map((item) => ({ ...item, loads: item.loads.map((load) => ({ ...load, parameters: { ...load.parameters, value } })) }) as Study) });
+    const checked = (target: Project, id: string): Project => ({
+      ...target,
+      convergenceRecords: [...(target.convergenceRecords ?? []), { id, studyId: target.studies[0]!.id, caseId, createdAt: "", completedAt: "", setupFingerprint: convergenceSetupFingerprint({ project: target, study: target.studies[0] as typeof study, caseId, displayModel }), rungs: [], classification: "inconclusive" }]
+    });
+    const shown = ({ project: open }: { project: Project | null }) => {
+      const found = convergenceRecordForCase({ project: open!, study: open!.studies[0] as typeof study, caseId, displayModel });
+      return [found?.record.id, found?.current];
+    };
+    const before = openDocument(checked(checked(sample, "first"), "repeated"), displayModel);
+    const after = amendProject(commitProject(before, { label: "Edit load" }, withLoad(before.project!, 999)), "Mesh convergence recorded.", (target) => checked(target, "after the edit"));
+    expect(shown(before)).toEqual(["repeated", true]);
+    expect(shown(after)).toEqual(["after the edit", true]);
+    const undone = undoDocument(after);
+    expect(undone.project!.convergenceRecords).toHaveLength(3);
+    expect(shown(undone)).toEqual(["repeated", true]);
+    expect(shown(redoDocument(undone))).toEqual(["after the edit", true]);
+    // A setup that no check covers keeps the newest one, as out of date.
+    expect(shown({ project: withLoad(undone.project!, 12) })).toEqual(["after the edit", false]);
+  });
+
+  test("a record is out of date after any edit that changes the answer, wherever the project keeps it", async () => {
+    const sample = await createLocalSampleProject("bracket", "static_stress");
+    const custom = { id: "custom-1", name: "My alloy", category: "metal", youngsModulus: 7e10, poissonRatio: 0.33, density: 2700, yieldStrength: 2e8 } as unknown as NonNullable<Project["customMaterials"]>[number];
+    const thermal = { ...study, id: "thermal", type: "steady_state_thermal", loads: [{ id: "heat", type: "heat_flux", selectionRef: "load-selection", parameters: { value: 5 }, status: "complete" }] } as unknown as Study;
+    const solved = {
+      ...study,
+      materialAssignments: [{ ...study.materialAssignments[0]!, materialId: custom.id }],
+      loads: [{ id: "load-a", type: "temperature", selectionRef: "body-selection", parameters: { sourceStudyId: "thermal" }, status: "complete" }]
+    } as unknown as typeof study;
+    const base = { customMaterials: [custom], geometryFiles: sample.project.geometryFiles, studies: [solved, thermal] };
+    const digest = (changes: Partial<typeof base> = {}, changed: typeof study = solved, displayModel = sample.displayModel) => convergenceSetupFingerprint({ project: { ...base, ...changes }, study: changed, caseId: "case-a", displayModel });
+    const original = digest();
+    expect(digest()).toBe(original);
+    const edited = {
+      materialDefinition: digest({ customMaterials: [{ ...custom, youngsModulus: 2e11 }] }),
+      geometry: digest({ geometryFiles: sample.project.geometryFiles.map((file) => ({ ...file, metadata: { ...file.metadata, coreCloudGeometry: { kind: "structured_block" } } })) as never }),
+      displayGeometry: digest({}, solved, { ...sample.displayModel, coreCloudGeometry: { kind: "structured_block" } as never }),
+      connections: digest({}, { ...solved, contacts: [{ id: "tie", type: "tie", source: "body-selection", target: "load-selection" }] as never }),
+      solverSettings: digest({}, { ...solved, solverSettings: { nonlinear: true } as never }),
+      thermalLoads: digest({ studies: [solved, { ...thermal, loads: thermal.loads.map((load) => ({ ...load, parameters: { value: 9 } })) } as Study] }),
+      selectedFaces: digest({}, { ...solved, namedSelections: solved.namedSelections.map((selection) => ({ ...selection, geometryRefs: [{ ...selection.geometryRefs[0]!, entityId: "elsewhere" }] })) })
+    };
+    for (const [what, changed] of Object.entries(edited)) expect(changed, what).not.toBe(original);
+  });
+
+  test("a record is still current after its project was saved to a file and opened again", async () => {
+    for (const name of ["bracket", "cantilever"] as const) {
+      const { project: saved, displayModel } = await createLocalSampleProject(name, "static_stress");
+      const study = saved.studies[0] as Extract<Study, { type: "static_stress" }>;
+      const caseId = solvedLoadCaseId(study, undefined)!;
+      const record = { id: "r", studyId: study.id, caseId, createdAt: "2026-09-01T00:00:00.000Z", completedAt: "2026-09-01T00:01:00.000Z", setupFingerprint: convergenceSetupFingerprint({ project: saved, study, caseId, displayModel }), rungs: (["coarse", "medium", "fine"] as const).map((requestedPreset) => ({ requestedPreset, status: "failed" as const, skipReason: "no mesh" })), classification: "inconclusive" as const };
+      const file = buildLocalProjectFile({ ...saved, convergenceRecords: [record] }, displayModel, "2026-09-01T00:02:00.000Z");
+      const opened = openLocalProjectPayload(JSON.parse(JSON.stringify(file)));
+      expect(convergenceRecordForCase({ project: opened.project, study: opened.project.studies[0] as typeof study, caseId, displayModel: opened.displayModel }), name).toMatchObject({ current: true, record: { importedFromFile: true } });
+    }
+  });
+
+  test("the cantilever sample converges on its 0.513 mm tip displacement and flags the clamped root", { timeout: 120000 }, async () => {
+    const { project, displayModel } = await createLocalSampleProject("cantilever", "static_stress");
+    const sample = project.studies[0]!;
+    if (sample.type !== "static_stress") throw new Error("Expected the static sample.");
+    expect(solverFrameExtentsMm(sample, displayModel)).toEqual({ min: [0, 0, 0], max: [180, 24, 24] });
+
+    const record = await runMeshConvergence(sample, sample.loadCases?.[0]?.id ?? "case-default", { point: [180, 12, 12] }, displayModel, { project });
+    expect(record.rungs.map((rung) => rung.status)).toEqual(["complete", "complete", "complete"]);
+    expect(record.rungs[2]!.maxDisplacement).toBeCloseTo(0.5133, 3);
+    // The middle of the loaded face, not a point of the viewer's own space near the clamp.
+    expect(record.rungs[2]!.probeDisplacement).toBeCloseTo(0.511, 2);
+
+    const { displacement, peak_stress: stress } = analyzeConvergence(record);
+    expect(displacement.verdict).toBe("converged");
+    expect(displacement.observedOrder!).toBeGreaterThan(1.5);
+    // Timoshenko tip deflection of the 68.9 GPa bar, less the end effects a beam ignores.
+    expect(displacement.extrapolated!).toBeGreaterThan(0.512);
+    expect(displacement.extrapolated!).toBeLessThan(0.516);
+    expect(stress.verdict).toBe("singular_suspected");
+    expect(record.rungs[2]!.peakStressSite).toBe("support_edge");
+    expect(convergenceHeadline(record)).toBe("Displacement converged, peak stress not converging");
+    expect(describeConvergence(stress, "SI", record.rungs[2]!.peakStressSite)).toContain("edge of a rigid support");
+    expect(MeshConvergenceRecordSchema.parse(record)).toEqual(record);
   });
 });

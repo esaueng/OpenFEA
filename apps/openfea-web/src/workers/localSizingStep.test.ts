@@ -53,6 +53,29 @@ describe("local sizing on a STEP bore wall (Node mirror of the browser proof)", 
     expect(ratio).toBeLessThan(ESTIMATE_BAND.max);
   });
 
+  it("combines with the elements a preset puts around curved faces", { timeout: 300_000 }, async () => {
+    const bore = registry.faces.find((face) => face.cylinder?.interior)!;
+    const curvatureSegments = 12;
+    const plan = planMeshLocalSizing({
+      rules: [meshLocalSizeForFace({ id: bore.faceId }, LOCAL_MM, registry)],
+      registry,
+      globalSizeMm: GLOBAL_MM,
+      curvatureSegments,
+      elementOrder: 2,
+      maxDofs: BROWSER_SOLVE_LIMITS.maxDofs
+    })!;
+    const meshed = await meshStepToMshV2(stepText, { elementOrder: 2, meshSizeMm: GLOBAL_MM, curvatureSegments, localSizing: plan.targets });
+    const { surfaceFacets, surfaceSets, metadata } = parseGmshMeshToCoreVolumeMesh(meshed.msh, { units: "mm" });
+    const { surfaceTags } = meshed.localSizing!.applied[0]!;
+    const facets = surfaceSets.filter((set) => surfaceTags.some((tag) => set.name === `surface_${tag}`)).flatMap((set) => set.facets);
+    // Equilateral triangles of the typed size cover the bore.
+    const boreArea = facets.reduce((sum, facet) => sum + surfaceFacets[facet]!.area!, 0) * 1e6;
+    expect(Math.sqrt(boreArea / facets.length / (Math.sqrt(3) / 4))).toBeCloseTo(LOCAL_MM, 0);
+    expect(metadata.meshQuality.invertedElementCount).toBe(0);
+    expect(plan.estimate.elements / metadata.elementCount).toBeGreaterThan(ESTIMATE_BAND.min);
+    expect(plan.estimate.elements / metadata.elementCount).toBeLessThan(ESTIMATE_BAND.max);
+  });
+
   it("blocks an over-limit refinement in the preflight, before any gmsh session", () => {
     const bore = registry.faces.find((face) => face.cylinder?.interior)!;
     const plan = planMeshLocalSizing({
@@ -63,6 +86,6 @@ describe("local sizing on a STEP bore wall (Node mirror of the browser proof)", 
       maxDofs: 5_000
     })!;
     expect(plan.preflight.status).toBe("block");
-    expect(plan.preflight.message).toMatch(/above the 5,000 DOF browser solver limit/);
+    expect(plan.preflight.message).toMatch(/above the 5,000 DOF limit/);
   });
 });

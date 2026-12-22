@@ -16,15 +16,15 @@ Import CAD or create an analytic STEP part, assign materials and boundary condit
 
 | Area | Capabilities |
 | --- | --- |
-| Studies | Linear static stress, transient structural dynamics, modal analysis, and steady-state thermal conduction. |
-| Geometry | STEP/STP, STL, and OBJ import; analytic parametric STEP parts; bracket, beam, and cantilever samples; face selection, dimensions, orientation, and open sections. |
-| Materials and boundaries | Starter and project-specific materials, additive-manufacturing print settings, structural supports, prescribed temperatures, and thermal loads. |
-| Structural loads | Total face force, pressure, surface traction, volume force, remote force, payload mass, and static equivalent bolt preload. Load cases, static combinations, and envelopes. |
-| Meshing | Browser WebAssembly volume meshing, coarse through ultra presets, multi-body connections, and a static mesh-convergence ladder. |
-| Results | Stress, displacement, safety factor, dynamic playback, natural frequencies and mode shapes, temperature, and heat flux as applicable. |
-| Sharing | Portable `.openfea.json` projects with geometry and saved results, an offline HTML result viewer, selected-state CSV/VTU, and HTML/PDF reports. |
+| Studies | Static stress, linear or with yielding and contact that opens; linear buckling; natural frequencies; frequency response; transient dynamics; steady-state heat with convection, and the thermal stress it causes. Several studies per project. |
+| Geometry | STEP/STP import, STL and OBJ for viewing only; analytic parametric STEP parts; bracket, beam, cantilever, and column samples; face selection, dimensions, orientation, and open sections. |
+| Materials and boundaries | Starter and project-specific materials, additive-manufacturing print settings, structural and elastic supports, fixed temperatures, convection, and heat loads. Every field takes typed units (`5 kN`, `2 in`). |
+| Structural loads | Force, pressure, surface traction, body force, remote force, payload mass, temperature, and static equivalent bolt preload. Load cases, static combinations, and envelopes. |
+| Meshing | Browser WebAssembly volume meshing, presets or a typed element size, local sizes per face, and a static mesh-convergence check. Bodies can be tied, fused, or left in contact, with or without friction. |
+| Results | Stress, displacement, safety factor, contact pressure, plastic strain, buckling factors, frequencies and mode shapes, response curves, temperature, and heat flux as applicable, on the surface and on section cuts. A result-quality card says how far to trust them, and a run history shows what changed. |
+| Sharing | Portable `.openfea.json` projects with geometry and saved results, an offline HTML result viewer, selected-state CSV/VTU, and PDF reports. |
 
-The [user guide](docs/user-guide/README.md) explains each workflow and its limits, including the initially closed linear contact approximation, equivalent bolt preload, and the guarded 150,000-DOF browser solve ceiling. The WebGPU package supports development benchmarks; automatic large-model GPU routing is currently disabled.
+The [user guide](docs/user-guide/README.md) explains each workflow and its limits, including contact with small sliding, equivalent bolt preload, and the size limits of browser solves. The WebGPU package supports development benchmarks; automatic large-model GPU routing is currently disabled.
 
 ## Quick start
 
@@ -36,7 +36,7 @@ pnpm build:core
 pnpm --filter @openfea/web dev
 ```
 
-Open [localhost:5173](http://localhost:5173), choose **Load sample project** to try a prepared study, or create a project and import your own geometry. OpenFEA Core packages live in this monorepo under `packages/*`; no sibling checkout is needed.
+Open [localhost:5173](http://localhost:5173), choose **Try a sample** and then **Run simulation** to solve a prepared study, or choose **New study** to import your own geometry. OpenFEA Core packages live in this monorepo under `packages/*`; no sibling checkout is needed.
 
 The full product runs in the web app; `pnpm dev` is shorthand for the last command above. See [local development](docs/local-development/README.md).
 

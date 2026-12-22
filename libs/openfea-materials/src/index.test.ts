@@ -140,6 +140,26 @@ describe("starterMaterials", () => {
     expect(printed.density).toBeLessThan(abs!.density);
   });
 
+  test("keeps thermal expansion through printing and leaves it unset where no value is reliable", () => {
+    const abs = starterMaterials.find((material) => material.id === "mat-abs")!;
+    const printed = effectiveMaterialProperties(abs, { manufacturingProcessId: "fdm", infillDensity: 35, wallCount: 3, layerOrientation: "z" });
+    expect(printed.thermalExpansionCoefficient).toBe(abs.thermalExpansionCoefficient);
+
+    const expansion = Object.fromEntries(starterMaterials.map((material) => [material.id, material.thermalExpansionCoefficient]));
+    expect(expansion["mat-aluminum-6061"]).toBe(23.6e-6);
+    expect(expansion["mat-steel"]).toBe(11.7e-6);
+    expect(Object.keys(expansion).filter((id) => expansion[id] === undefined)).toEqual([
+      "mat-pla", "mat-pla-plus", "mat-petg", "mat-nylon-cf", "mat-sla-tough-resin", "mat-sla-standard-resin"
+    ]);
+    // A slip of a power of ten is the likely mistake: metals sit near 1e-5 and polymers near 1e-4.
+    for (const material of starterMaterials) {
+      if (material.thermalExpansionCoefficient === undefined) continue;
+      const [low, high] = material.category === "metal" ? [5e-6, 30e-6] : [40e-6, 200e-6];
+      expect(material.thermalExpansionCoefficient, material.id).toBeGreaterThan(low);
+      expect(material.thermalExpansionCoefficient, material.id).toBeLessThan(high);
+    }
+  });
+
   test("ignores stale FDM infill and wall settings for SLA", () => {
     const resin = starterMaterials.find((material) => material.id === "mat-sla-tough-resin");
     expect(resin).toBeDefined();

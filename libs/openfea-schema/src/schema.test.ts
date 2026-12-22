@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CoreCloudResultProvenanceSchema, CustomMaterialSchema, DisplayModelSchema, DynamicSolverSettingsSchema, MAX_LOAD_COMBINATIONS, MAX_PROJECT_NAME_LENGTH, MaterialSchema, MeshConvergenceRecordSchema, ProjectSchema, ResultFieldSchema, ResultSummarySchema, RunEventSchema, RunVariantResultSchema, SolverBackendSchema, StudyRunSchema, classifyResultProvenance, runStatusForResultProvenance, type StructuralResultSummary } from "./index";
+import { convergenceDisplacements, CoreCloudResultProvenanceSchema, CustomMaterialSchema, DisplayModelSchema, DynamicSolverSettingsSchema, MAX_LOAD_COMBINATIONS, MAX_PROJECT_NAME_LENGTH, MaterialSchema, MeshConvergenceRecordSchema, ProjectSchema, ResultFieldSchema, ResultSummarySchema, RunEventSchema, RunVariantResultSchema, SolverBackendSchema, StudyRunSchema, classifyResultProvenance, runStatusForResultProvenance, type ResultProvenance, type StructuralResultSummary } from "./index";
 
 describe("ProjectSchema", () => {
   it("accepts the minimum local project shape", () => {
@@ -71,6 +71,36 @@ describe("ProjectSchema", () => {
       ...record,
       rungs: [record.rungs[0], { ...record.rungs[1], totalDofs: 900 }, { ...record.rungs[2], totalDofs: 600 }]
     })).toThrow(/non-increasing DOF counts/);
+  });
+
+  it("judges a convergence ladder on max displacement when every rung has it, and never on a mix", () => {
+    const rung = (requestedPreset: "coarse" | "medium" | "fine", totalDofs: number, displacement: { maxDisplacement?: number; probeDisplacement?: number }) => ({
+      requestedPreset,
+      status: "complete" as const,
+      actualNodeCount: totalDofs / 3,
+      actualElementCount: totalDofs,
+      totalDofs,
+      freeDofs: totalDofs - 30,
+      actualMeshSizeMm: 12,
+      elementType: "Tet10" as const,
+      peakStressSite: "support_edge" as const,
+      rawElementPeakVonMises: 40,
+      stressUnits: "MPa",
+      displacementUnits: "mm",
+      ...displacement
+    });
+    const base = { id: "c", studyId: "s", caseId: "case", createdAt: "", completedAt: "", setupFingerprint: "setup-0011aabb" };
+    const record = {
+      ...base,
+      rungs: [rung("coarse", 300, { maxDisplacement: 1 }), rung("medium", 600, { maxDisplacement: 1.01, probeDisplacement: 5 }), rung("fine", 900, { maxDisplacement: 1.01, probeSkipReason: "off the part" } as never)],
+      classification: "apparent_convergence" as const,
+      lastStepChanges: { displacement: 0, stress: 0 }
+    };
+    expect(MeshConvergenceRecordSchema.parse(record)).toEqual(record);
+    expect(convergenceDisplacements(record.rungs)).toEqual([1, 1.01, 1.01]);
+    const mixed = [{ maxDisplacement: 1 }, { probeDisplacement: 2 }];
+    expect(convergenceDisplacements(mixed)).toBeNull();
+    expect(() => MeshConvergenceRecordSchema.parse({ ...record, rungs: [rung("coarse", 300, {}), ...record.rungs.slice(1)] })).toThrow(/requires maxDisplacement or probeDisplacement/);
   });
 
   it("round-trips project-scoped custom materials in canonical SI units", () => {
@@ -609,6 +639,30 @@ describe("ProjectSchema", () => {
       meshSource: "structured_block_core",
       resultSource: "computed",
       units: "mm-N-s-MPa"
+    })).toBe("complete");
+    expect(runStatusForResultProvenance({
+      kind: "opencae_core_fea",
+      solver: "opencae-core-preview-tet4",
+      solverVersion: "0.1.0",
+      meshSource: "structured_block_core",
+      resultSource: "computed",
+      units: "mm-N-s-MPa"
+    })).toBe("complete_preview");
+    expect(runStatusForResultProvenance({
+      kind: "opencae_core_fea",
+      solver: "unrecognised-solver",
+      solverVersion: "0.1.0",
+      meshSource: "structured_block_core",
+      resultSource: "computed",
+      units: "mm-N-s-MPa"
+    })).toBe("complete_preview");
+    expect(runStatusForResultProvenance({
+      kind: "opencae_core_fea",
+      solver: "opencae-core-sparse-tet",
+      solverVersion: "0.1.0",
+      meshSource: "display_bounds_proxy",
+      resultSource: "computed",
+      units: "mm-N-s-MPa"
     })).toBe("complete_preview");
     expect(runStatusForResultProvenance({
       kind: "opencae_core_fea",
@@ -650,6 +704,18 @@ describe("ProjectSchema", () => {
       resultSource: "computed",
       units: "mm-N-s-MPa"
     })).toBe("imported_legacy");
+  });
+
+  it("gives a finite element claim from a project file its own tier and never raises a lower one", () => {
+    const computed: ResultProvenance = { kind: "opencae_core_fea", solver: "opencae-core-sparse-tet", meshSource: "actual_volume_mesh", resultSource: "computed", units: "mm-N-s-MPa" };
+    const tier = (patch: Partial<ResultProvenance>) => classifyResultProvenance({ ...computed, importedFromFile: true, ...patch });
+    expect(tier({})).toBe("imported_file");
+    expect(tier({ importedFromFile: false })).toBe("production_fea");
+    expect(tier({ kind: "local_estimate" })).toBe("local_estimate");
+    expect(tier({ meshSource: "structured_block_proxy" })).toBe("core_preview");
+    expect(tier({ solver: ["cloudflare-fea", "calculix"].join("-") })).toBe("imported_legacy");
+    // Earlier versions replaced what the file said with this record.
+    expect(tier({ kind: "local_estimate", solver: "imported-project", meshSource: "unknown", resultSource: "generated", importedFromFile: undefined })).toBe("imported_file");
   });
 
   it("accepts explicit non-production terminal run statuses", () => {

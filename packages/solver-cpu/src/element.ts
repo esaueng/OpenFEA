@@ -1,5 +1,4 @@
 import { computeTet4Geometry } from "./geometry";
-import type { NormalizedOpenFEAModel } from "@openfea/core";
 import type { Tet4ElementStiffnessResult, Tet4GeometryResult } from "./types";
 
 export function computeTet4BMatrix(gradients: Float64Array): Float64Array {
@@ -177,48 +176,6 @@ export function collectTetCoordinates(
     tetCoordinates[localNode * 3 + 2] = coordinates[node * 3 + 2];
   }
   return tetCoordinates;
-}
-
-export function smoothNodalScalarField(
-  model: NormalizedOpenFEAModel,
-  nodalValues: ArrayLike<number>,
-  iterations: number
-): Float64Array {
-  let current = Float64Array.from(nodalValues);
-  const adjacency = nodeAdjacency(model);
-  const count = Math.max(0, Math.floor(iterations));
-
-  for (let iteration = 0; iteration < count; iteration += 1) {
-    const next = new Float64Array(current.length);
-    for (let node = 0; node < current.length; node += 1) {
-      let sum = current[node];
-      let samples = 1;
-      for (const neighbor of adjacency[node] ?? []) {
-        sum += current[neighbor];
-        samples += 1;
-      }
-      next[node] = sum / samples;
-    }
-    current = next;
-  }
-
-  return current;
-}
-
-function nodeAdjacency(model: NormalizedOpenFEAModel): Set<number>[] {
-  const adjacency = Array.from({ length: model.counts.nodes }, () => new Set<number>());
-  for (const block of model.elementBlocks) {
-    const nodesPerElement = block.type === "Tet10" ? 10 : 4;
-    for (let offset = 0; offset + nodesPerElement <= block.connectivity.length; offset += nodesPerElement) {
-      const nodes = Array.from(block.connectivity.slice(offset, offset + nodesPerElement));
-      for (const node of nodes) {
-        for (const neighbor of nodes) {
-          if (neighbor !== node) adjacency[node].add(neighbor);
-        }
-      }
-    }
-  }
-  return adjacency;
 }
 
 export { computeTet4Geometry };

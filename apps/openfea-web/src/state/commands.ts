@@ -1,0 +1,241 @@
+import { STUDY_ANALYSIS_TYPES, type Study } from "@openfea/schema";
+import { LOAD_DEFINITIONS, RESULT_FIELDS, STUDY_TYPES } from "@openfea/study-core";
+import { resultModesForSummary } from "../resultFields";
+import type { EntryKind, OutlineRow } from "./outline";
+import type { StepId } from "./steps";
+import { isSolverRunning, studyOf, type WorkspaceState } from "./workspaceState";
+import type { Workspace } from "./workspace";
+
+export type CommandGroup = "Study" | "Go to" | "Add" | "View" | "Results" | "Project";
+
+/** One thing the user can do. The command palette and the outline's menus offer the same objects. */
+export interface WorkspaceCommand {
+  id: string;
+  label: string;
+  group: CommandGroup;
+  /** Other words people look for it by. */
+  keywords?: string;
+  shortcut?: string;
+  /** Why it cannot be done now. It stays listed, so that people learn it exists. */
+  unavailable?: string;
+  run: () => void;
+}
+
+/** What people look for in each section, so that a word they know from their work finds the place for it. */
+const SECTION_KEYWORDS: Record<StepId, string> = {
+  model: "part step cad upload replace body orientation size volume mass",
+  material: "density stiffness young's modulus yield strength ultimate metal steel aluminum plastic filament print custom",
+  supports: "fix fixed clamp hold constraint boundary condition symmetry spring elastic convection temperature",
+  loads: "force pressure weight gravity torque moment bolt preload load case combination envelope heat",
+  connections: "contact tie tied bond glue weld bolt screw friction gap assembly bodies",
+  mesh: "element size refine finer local sizing convergence accuracy quality nodes",
+  run: "yield yielding plastic nonlinear load steps time step damping modes frequency range",
+  results: "stress displacement safety factor probe peak report"
+};
+
+const DESTRUCTIVE = ["remove", "delete"];
+
+export function isDestructive(command: Pick<WorkspaceCommand, "id">): boolean {
+  return DESTRUCTIVE.some((verb) => command.id.startsWith(`${verb}:`));
+}
+
+/** Everything that can be done now, in the order an empty search shows it. */
+export function workspaceCommands(workspace: Workspace, state: WorkspaceState): WorkspaceCommand[] {
+  const study = studyOf(state);
+  return [
+    ...(study ? studyCommands(workspace, state, study) : []),
+    ...(study ? navigationCommands(workspace, state) : []),
+    ...(study ? additionCommands(workspace, study) : []),
+    ...resultCommands(workspace, state),
+    ...viewCommands(workspace, state),
+    ...projectCommands(workspace, state)
+  ];
+}
+
+/** What can be done to one row of the outline. */
+export function rowCommands(workspace: Workspace, state: WorkspaceState, row: OutlineRow, rename: (studyId: string) => void): WorkspaceCommand[] {
+  const { target } = row;
+  switch (target.kind) {
+    case "study": {
+      const study = state.document.project?.studies.find((item) => item.id === target.studyId);
+      return study ? singleStudyCommands(workspace, state, study, rename) : [];
+    }
+    case "support":
+    case "load":
+      return entryCommands(workspace, target.kind, target.entryId, row.label);
+    case "step":
+      return target.step === "mesh" ? [meshCommand(workspace, state)] : [];
+  }
+}
+
+function studyCommands(workspace: Workspace, state: WorkspaceState, study: Study): WorkspaceCommand[] {
+  const others = state.document.project?.studies.filter((item) => item.id !== study.id) ?? [];
+  return [
+    runCommand(workspace, state),
+    meshCommand(workspace, state),
+    ...others.map((item): WorkspaceCommand => ({ id: `open-study:${item.id}`, label: `Open study: ${item.name}`, group: "Study", keywords: `switch ${STUDY_TYPES[item.type].label}`, run: () => workspace.documents.activateStudy(item.id) })),
+    { id: "new-study", label: "New study…", group: "Study", keywords: `add analysis ${STUDY_ANALYSIS_TYPES.map((type) => STUDY_TYPES[type].label).join(" ")}`, run: () => workspace.openPopover("newStudy") },
+    ...singleStudyCommands(workspace, state, study)
+  ];
+}
+
+function runCommand({ runs, select }: Workspace, state: WorkspaceState): WorkspaceCommand {
+  if (isSolverRunning(state)) return { id: "stop", label: "Stop simulation", group: "Study", keywords: "cancel", run: () => void runs.stop() };
+  const missing = select.missingRunItems(state);
+  return {
+    id: "run",
+    label: "Run simulation",
+    group: "Study",
+    keywords: "solve calculate start",
+    unavailable: select.canRun(state) ? undefined : missing.length ? `Still to do: ${missing.join(", ")}` : "Another calculation is running",
+    run: () => void runs.start()
+  };
+}
+
+function meshCommand({ meshes, select }: Workspace, state: WorkspaceState): WorkspaceCommand {
+  const busy = isSolverRunning(state) || state.mesh.active || state.mesh.convergence;
+  const blocked = select.readiness(state).some((item) => !item.done && item.blockers.length);
+  return {
+    id: "mesh",
+    label: "Generate mesh",
+    group: "Study",
+    keywords: "elements nodes remesh",
+    unavailable: busy ? "Another calculation is running" : blocked ? "Complete the material, supports and loads first" : undefined,
+    run: () => void meshes.generate()
+  };
+}
+
+function singleStudyCommands({ documents }: Workspace, state: WorkspaceState, study: Study, rename?: (studyId: string) => void): WorkspaceCommand[] {
+  const open = study.id === state.document.activeStudyId;
+  return [
+    ...(rename && !open ? [{ id: `open:${study.id}`, label: "Open", group: "Study", run: () => documents.activateStudy(study.id) } as const] : []),
+    ...(rename ? [{ id: `rename:${study.id}`, label: "Rename", group: "Study", shortcut: "F2", run: () => rename(study.id) } as const] : []),
+    { id: `duplicate:${study.id}`, label: rename ? "Duplicate" : "Duplicate this study", group: "Study", keywords: "copy variant", run: () => documents.duplicateStudy(study.id) },
+    { id: `delete:${study.id}`, label: rename ? "Delete" : "Delete this study", group: "Study", keywords: "remove", shortcut: rename ? "Delete" : undefined, run: () => documents.deleteStudy(study.id) }
+  ];
+}
+
+function entryCommands({ documents, selection }: Workspace, kind: EntryKind, entryId: string, label: string): WorkspaceCommand[] {
+  return [
+    { id: `edit:${entryId}`, label: `Edit ${label}`, group: "Study", run: () => selection.openEntry(kind, entryId) },
+    { id: `remove:${entryId}`, label: `Remove ${label}`, group: "Study", shortcut: "Delete", run: () => (kind === "support" ? documents.removeSupport(entryId) : documents.removeLoad(entryId)) }
+  ];
+}
+
+function navigationCommands(workspace: Workspace, state: WorkspaceState): WorkspaceCommand[] {
+  return workspace.select.outline(state).flatMap((row): WorkspaceCommand[] => {
+    const { target } = row;
+    if (target.kind === "study") return [];
+    const label = [row.label, target.kind === "step" ? undefined : row.detail].filter(Boolean).join(" ");
+    return [{
+      id: `go:${row.id}`,
+      label: target.kind === "step" ? label : `Edit ${label}`,
+      group: "Go to",
+      keywords: target.kind === "step" ? [row.detail, SECTION_KEYWORDS[target.step]].filter(Boolean).join(" ") : undefined,
+      unavailable: undefined,
+      run: () => openRow(workspace, row)
+    }];
+  });
+}
+
+/** Opens what an outline row stands for. */
+export function openRow({ documents, selection }: Workspace, { target }: Pick<OutlineRow, "target">): void {
+  switch (target.kind) {
+    case "step": return selection.goToStep(target.step);
+    case "study": return documents.activateStudy(target.studyId);
+    case "support":
+    case "load":
+      return selection.openEntry(target.kind, target.entryId);
+  }
+}
+
+function additionCommands({ selection, viewer }: Workspace, study: Study): WorkspaceCommand[] {
+  const { constraintTypes, loadTypes, terms } = STUDY_TYPES[study.type];
+  return [
+    ...(constraintTypes.length ? [{ id: "add-support", label: `Add a ${terms.support}`, group: "Add", keywords: "fix hold constraint boundary condition", run: () => selection.goToStep("supports") } as const] : []),
+    ...loadTypes.map((type): WorkspaceCommand => {
+      const { noun, quantities, help } = LOAD_DEFINITIONS[type];
+      return {
+        id: `add-load:${type}`,
+        label: `Add a ${noun}`,
+        group: "Add",
+        keywords: `load ${help}`,
+        run: () => {
+          selection.goToStep("loads");
+          viewer.setDraft({ loadType: type, ...(quantities[0] ? { loadValue: quantities[0].defaultValue } : {}) });
+        }
+      };
+    })
+  ];
+}
+
+function resultCommands({ exports, playback, select, selection, viewer }: Workspace, state: WorkspaceState): WorkspaceCommand[] {
+  const data = select.resultData(state);
+  if (!data) return [];
+  const show = (act: () => void) => () => { selection.goToStep("results"); act(); };
+  const outdated = select.resultsOutdatedBy(state) ? "The results are outdated. Run the simulation again" : undefined;
+  return [
+    ...resultModesForSummary(data.summary).map((mode): WorkspaceCommand => ({
+      id: `show:${mode}`,
+      label: `Show ${RESULT_FIELDS[mode].label.toLowerCase()}`,
+      group: "Results",
+      keywords: "plot contour field",
+      run: show(() => viewer.setViewer({ resultMode: mode }))
+    })),
+    { id: "deformed", label: state.viewer.showDeformed ? "Hide deformation" : "Show deformation", group: "Results", keywords: "deformed shape displacement", run: show(viewer.toggleDeformed) },
+    ...(select.frameIndexes(state).length > 1 ? [{ id: "play", label: state.playback.playing ? "Pause animation" : "Play animation", group: "Results", run: show(playback.toggle) } as const] : []),
+    { id: "report", label: "Download report (PDF)", group: "Results", keywords: "export document", unavailable: outdated, run: show(() => void exports.generateReport()) },
+    { id: "export-png", label: "Export picture (PNG)", group: "Results", keywords: "image screenshot", run: show(() => void exports.exportPng()) },
+    { id: "export-csv", label: "Export values (CSV)", group: "Results", keywords: "data table spreadsheet excel", run: show(() => void exports.exportData("csv")) }
+  ];
+}
+
+function viewCommands({ viewer }: Workspace, state: WorkspaceState): WorkspaceCommand[] {
+  const { showDimensions, projectionMode, sectionPlane, viewMode } = state.viewer;
+  return [
+    { id: "fit", label: "Fit the part in the view", group: "View", keywords: "home reset zoom isometric", shortcut: "H", run: viewer.fitDefaultView },
+    ...(["x", "y", "z"] as const).map((axis): WorkspaceCommand => ({ id: `view:${axis}`, label: `Look along ${axis.toUpperCase()}`, group: "View", keywords: "front side top camera", run: () => viewer.viewAlong(axis) })),
+    { id: "projection", label: projectionMode === "perspective" ? "Use parallel projection" : "Use perspective", group: "View", keywords: "orthographic camera", run: () => viewer.setViewer({ projectionMode: projectionMode === "perspective" ? "orthographic" : "perspective" }) },
+    { id: "section", label: sectionPlane.enabled ? "Remove the section cut" : "Cut the part open", group: "View", keywords: "section plane inside clip", run: () => viewer.setViewer({ sectionPlane: { ...sectionPlane, enabled: !sectionPlane.enabled } }) },
+    { id: "mesh-view", label: viewMode === "mesh" ? "Hide the mesh" : "Show the mesh", group: "View", keywords: "elements wireframe", run: () => viewer.setViewer({ viewMode: viewMode === "mesh" ? "model" : "mesh" }) },
+    { id: "dimensions", label: showDimensions ? "Hide dimensions" : "Show dimensions", group: "View", keywords: "size measure", run: viewer.toggleDimensions }
+  ];
+}
+
+function projectCommands(workspace: Workspace, state: WorkspaceState): WorkspaceCommand[] {
+  const { documents, projects, select, openPopover, setTheme } = workspace;
+  const undo = state.document.undo.at(-1)?.label;
+  const redo = state.document.redo.at(-1)?.label;
+  const unitSystem = select.unitSystem(state);
+  const light = state.preferences.themeMode === "light";
+  return [
+    { id: "undo", label: undo ? `Undo: ${undo}` : "Undo", group: "Project", shortcut: "Ctrl/Cmd Z", unavailable: select.canUndo(state) ? undefined : "Nothing to undo", run: documents.undo },
+    { id: "redo", label: redo ? `Redo: ${redo}` : "Redo", group: "Project", shortcut: "Shift Ctrl/Cmd Z", unavailable: select.canRedo(state) ? undefined : "Nothing to redo", run: documents.redo },
+    { id: "save", label: "Save to file", group: "Project", keywords: "download export project", shortcut: "Ctrl/Cmd S", run: () => void projects.saveToFile() },
+    { id: "new-project", label: "New project", group: "Project", run: () => void projects.create() },
+    { id: "start", label: "Open another project or a sample", group: "Project", keywords: "start home recent file", run: projects.showStart },
+    { id: "units", label: unitSystem === "SI" ? "Switch to imperial units" : "Switch to metric units", group: "Project", keywords: "inch mm psi MPa", run: () => documents.setUnitSystem(unitSystem === "SI" ? "US" : "SI") },
+    { id: "theme", label: light ? "Use the dark theme" : "Use the light theme", group: "Project", keywords: "appearance color", run: () => setTheme(light ? "dark" : "light") },
+    { id: "gallery", label: "Compare the solver with known answers", group: "Project", keywords: "validation gallery benchmark verify accuracy", run: () => openPopover("gallery") },
+    { id: "shortcuts", label: "Keyboard shortcuts", group: "Project", keywords: "keys help", run: () => openPopover("shortcuts") }
+  ];
+}
+
+/** The commands whose words contain every word typed. A match in the label comes before one in the keywords. */
+export function searchCommands(commands: readonly WorkspaceCommand[], query: string): WorkspaceCommand[] {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return [...commands];
+  const rank = (command: WorkspaceCommand): number | null => {
+    const label = command.label.toLowerCase();
+    const text = `${label} ${command.group} ${command.keywords ?? ""}`.toLowerCase();
+    if (!words.every((word) => text.includes(word))) return null;
+    if (label.startsWith(words[0]!)) return 0;
+    if (words.every((word) => label.split(/[^\p{L}\p{N}]+/u).some((part) => part.startsWith(word)))) return 1;
+    return words.every((word) => label.includes(word)) ? 2 : 3;
+  };
+  return commands
+    .map((command) => ({ command, rank: rank(command) }))
+    .filter((item): item is { command: WorkspaceCommand; rank: number } => item.rank !== null)
+    .sort((left, right) => left.rank - right.rank)
+    .map(({ command }) => command);
+}

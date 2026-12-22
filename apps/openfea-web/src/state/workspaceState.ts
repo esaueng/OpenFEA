@@ -1,0 +1,442 @@
+import type { Load, ResultRenderBounds, RunTimingEstimate, Study } from "@openfea/schema";
+import type { WorkspaceLogEntry } from "../components/BottomPanel";
+import type { WorkingFaceSelection } from "../components/viewer/selection";
+import type { CloudBackupPreference } from "../cloudBackup";
+import { EMPTY_CONNECTION_PAIR, type ConnectionPair } from "../connections";
+import type { SampleAnalysisType, SampleModelId } from "../lib/api";
+import type { WasmMeshPhaseProgress } from "../lib/wasmMeshing";
+import type { LoadDirectionLabel, LoadType, PayloadLoadMetadata } from "../loadPreview";
+import type { ModelBody } from "../modelBodies";
+import type { RotationAxis } from "../modelOrientation";
+import type { SelectedResultExportFormat } from "../report/selectedResultExport";
+import type { ResultColorScaleSettings } from "../resultColorScale";
+import type { DeformationScaleMode } from "../resultDeformation";
+import { compatibleResultModeForSummary, openingResultFrameIndex } from "../resultFields";
+import type { PreparedPlaybackFrameCache } from "../resultPlaybackCache";
+import { availableStressComponents, resultProbeTopologySignature, type ResultProbePin } from "../resultSelection";
+import { DEFAULT_SECTION_PLANE, type PayloadObjectSelection, type PrintLayerOrientation, type ProjectionMode, type ResultMode, type SectionPlaneState, type StressComponent, type ThemeMode, type ViewMode } from "../workspaceViewTypes";
+import { activeStudy, EMPTY_DOCUMENT, studyById, type DocumentState } from "./projectDocument";
+import type { NewEntry } from "./openEdits";
+import type { EntryKind } from "./outline";
+import { resultSessionReducer, type ResultSession, type ResultSessions } from "./resultSession";
+import { runInputsSignature } from "./runInputs";
+import { shownStep, type StepId } from "./steps";
+import { createStore, type Store } from "./store";
+
+export const WORKSPACE_LOG_LIMIT = 100;
+
+export interface NavigationState {
+  /** The user left the workspace for the start screen; the project stays open behind it. */
+  homeRequested: boolean;
+  activeStep: StepId;
+  /** The support or load whose editor is open in the active step. */
+  openEntry: { kind: EntryKind; id: string } | null;
+}
+
+export interface SelectionState extends WorkingFaceSelection {
+  loadPoint: [number, number, number] | null;
+  payloadObject: PayloadObjectSelection | null;
+}
+
+export interface DraftState {
+  loadType: LoadType;
+  loadValue: number;
+  loadDirection: LoadDirectionLabel;
+  /** Prescribed temperature in °C. */
+  supportTemperature: number;
+  payloadPreview: { value: number; metadata: PayloadLoadMetadata } | null;
+  /** The two sides of the connection being set up. */
+  connectionPair: ConnectionPair;
+  /** The load being edited, drawn in place of its stored copy. */
+  loadEdit: Load | null;
+  /** null hides the orientation while a material is edited; undefined shows the assigned one. */
+  printLayerOrientation: PrintLayerOrientation | null | undefined;
+  sampleModel: SampleModelId;
+  sampleAnalysisType: SampleAnalysisType;
+}
+
+export interface ViewerState {
+  viewMode: ViewMode;
+  /** Overrides `viewMode` while report figures are captured. */
+  captureViewMode: ViewMode | null;
+  projectionMode: ProjectionMode;
+  resultMode: ResultMode;
+  modeIndex: number;
+  stressComponent: StressComponent;
+  colorScaleSettings: ResultColorScaleSettings;
+  showDeformed: boolean;
+  showDimensions: boolean;
+  sectionPlane: SectionPlaneState;
+  /** Multiplies the automatic deformation scale, and the amplitude of a mode shape. */
+  stressExaggeration: number;
+  deformationScaleMode: DeformationScaleMode;
+  showElementEdges: boolean;
+  fitSignal: number;
+  viewAxis: RotationAxis | null;
+  viewAxisSignal: number;
+  renderBounds: ResultRenderBounds | null;
+  probes: readonly ResultProbePin[];
+  probeLimitReached: boolean;
+  showWorstMeshElements: boolean;
+  modelBodies: ModelBody[];
+  highlightedBodyId: string | null;
+}
+
+export type PlaybackCacheState =
+  | { status: "idle" }
+  | { status: "preparing"; cacheKey: string }
+  | { status: "ready"; cacheKey: string; cache: PreparedPlaybackFrameCache }
+  | { status: "fallback" | "error"; cacheKey: string; message: string };
+
+export interface PlaybackState {
+  frameIndex: number;
+  framePosition: number;
+  ordinalPosition: number;
+  playing: boolean;
+  fps: number;
+  reverseLoop: boolean;
+  cache: PlaybackCacheState;
+}
+
+export interface StudyFailure {
+  studyId: string;
+  message: string;
+  /** The section where it can be put right. */
+  step?: StepId;
+}
+
+export interface RunState {
+  /** The run in progress. `runId` is null until the solver has accepted it. */
+  active: { studyId: string; runId: string | null } | null;
+  /** 0 to 100, for the active run. */
+  progress: number;
+  phase: string;
+  timing: RunTimingEstimate | null;
+  failure: StudyFailure | null;
+  /** What was still being set up when the active run started, so it is not solved. */
+  leftOut: NewEntry | null;
+}
+
+export interface MeshState {
+  active: { studyId: string; progress: WasmMeshPhaseProgress } | null;
+  failure: StudyFailure | null;
+  convergence: { studyId: string; progress: string } | null;
+}
+
+export interface ExportState {
+  /** Counts viewers that became able to render a figure. */
+  /** Report figures are being captured through the viewer. */
+  capturing: boolean;
+  report: { busy: boolean; error: string | null };
+  png: { busy: boolean; error: string | null };
+  html: { busy: boolean; error: string | null };
+  data: { busy: SelectedResultExportFormat | null; error: string | null };
+}
+
+export interface MessageState {
+  status: string;
+  logs: WorkspaceLogEntry[];
+}
+
+export interface NoticeState {
+  importError: string | null;
+  /** A consequence of opening a file that needs an action, such as a mesh that was not restored. */
+  openNote: string | null;
+  /** Why the last project picked on the start screen did not open. */
+  startError: string | null;
+  /** A run that finished while a form was in use, until its results are opened. */
+  readyRunId: string | null;
+  dismissedKey: string | null;
+}
+
+export interface ImportState {
+  active: { id: number; filename: string } | null;
+  repairing: boolean;
+  /** A change that waits for confirmation because work would be lost. */
+  pendingReplacement: PendingReplacement | null;
+}
+
+export interface PendingReplacement {
+  /** What is about to happen, e.g. `Replacing the model with cube20.stl`. */
+  actionLabel: string;
+  /** The setup another model clears. */
+  losses: string[];
+  /** The open project's name, when it goes too and this browser could not store all of it. */
+  unsavedProject?: string;
+  /** What of it only this page holds, e.g. `its latest changes`. */
+  unsaved?: string;
+  /** Why it could not be saved to a file either. */
+  problem?: string;
+  /** What the file it was saved to does not hold, and why. */
+  incompleteFile?: string;
+  proceed: () => void;
+}
+
+export interface StorageState {
+  preference: CloudBackupPreference | null;
+  recoveryNeeded: boolean;
+  backupBusy: boolean;
+  /** This browser stopped keeping the project between visits. */
+  saveFailed: boolean;
+}
+
+export interface PreferenceState {
+  themeMode: ThemeMode;
+  singleKeyShortcuts: boolean;
+  /** Whether the outline is docked beside the viewer on wide screens. */
+  outlineDocked: boolean;
+}
+
+export interface WorkspaceState {
+  document: DocumentState;
+  navigation: NavigationState;
+  selection: SelectionState;
+  drafts: DraftState;
+  viewer: ViewerState;
+  /** The last results of each study, by study id. */
+  results: ResultSessions;
+  playback: PlaybackState;
+  run: RunState;
+  mesh: MeshState;
+  exports: ExportState;
+  imports: ImportState;
+  messages: MessageState;
+  notices: NoticeState;
+  storage: StorageState;
+  preferences: PreferenceState;
+  /** What is open over the workspace. One value, so two can never be open together. */
+  popover: "project" | "outline" | "commands" | "newStudy" | "shortcuts" | "storage" | "gallery" | null;
+}
+
+export const EMPTY_SELECTION: SelectionState = { primaryFaceId: null, extraRefs: [], namedSelectionId: null, loadPoint: null, payloadObject: null };
+export const IDLE_RUN: RunState = { active: null, progress: 0, phase: "", timing: null, failure: null, leftOut: null };
+export const IDLE_MESH: MeshState = { active: null, failure: null, convergence: null };
+
+export type WorkspaceSeed = { [Slice in keyof WorkspaceState]?: Partial<WorkspaceState[Slice]> | null };
+
+export function initialWorkspaceState(seed: WorkspaceSeed = {}): WorkspaceState {
+  const slice = <Value extends object>(defaults: Value, overrides: Partial<Value> | null | undefined): Value => ({ ...defaults, ...overrides });
+  return {
+    document: slice(EMPTY_DOCUMENT, seed.document),
+    navigation: slice({ homeRequested: true, activeStep: "model", openEntry: null }, seed.navigation),
+    selection: slice(EMPTY_SELECTION, seed.selection),
+    drafts: slice({
+      loadType: "force",
+      loadValue: 500,
+      loadDirection: "-Z",
+      supportTemperature: 20,
+      payloadPreview: null,
+      connectionPair: EMPTY_CONNECTION_PAIR,
+      loadEdit: null,
+      printLayerOrientation: undefined,
+      sampleModel: "bracket",
+      sampleAnalysisType: "static_stress"
+    }, seed.drafts),
+    viewer: slice({
+      viewMode: "model",
+      captureViewMode: null,
+      projectionMode: "perspective",
+      resultMode: "stress",
+      modeIndex: 1,
+      stressComponent: "von_mises",
+      colorScaleSettings: {},
+      showDeformed: false,
+      showDimensions: false,
+      sectionPlane: { ...DEFAULT_SECTION_PLANE },
+      stressExaggeration: 1.8,
+      deformationScaleMode: "fit",
+      showElementEdges: false,
+      fitSignal: 0,
+      viewAxis: null,
+      viewAxisSignal: 0,
+      renderBounds: null,
+      probes: [],
+      probeLimitReached: false,
+      showWorstMeshElements: false,
+      modelBodies: [],
+      highlightedBodyId: null
+    }, seed.viewer),
+    results: (seed.results as ResultSessions | undefined) ?? {},
+    playback: slice({ frameIndex: 0, framePosition: 0, ordinalPosition: 0, playing: false, fps: 12, reverseLoop: false, cache: { status: "idle" } }, seed.playback),
+    run: slice(IDLE_RUN, seed.run),
+    mesh: slice(IDLE_MESH, seed.mesh),
+    exports: slice({
+      capturing: false,
+      report: { busy: false, error: null },
+      png: { busy: false, error: null },
+      html: { busy: false, error: null },
+      data: { busy: null, error: null }
+    }, seed.exports),
+    imports: slice({ active: null, repairing: false, pendingReplacement: null }, seed.imports),
+    messages: slice({ status: "Ready", logs: [{ message: "Ready | Local Mode", at: Date.now() }] }, seed.messages),
+    notices: slice({ importError: null, openNote: null, startError: null, readyRunId: null, dismissedKey: null }, seed.notices),
+    storage: slice({ preference: null, recoveryNeeded: false, backupBusy: false, saveFailed: false }, seed.storage),
+    preferences: slice({ themeMode: "dark", singleKeyShortcuts: true, outlineDocked: true }, seed.preferences),
+    popover: null
+  };
+}
+
+export type WorkspaceStore = Store<WorkspaceState>;
+
+/** The workspace store. Every update is settled, so no caller can leave the slices disagreeing. */
+export function createWorkspaceStore(initialState: WorkspaceState = initialWorkspaceState()): WorkspaceStore {
+  const store = createStore(initialState);
+  return {
+    ...store,
+    update: (update) => store.update((state) => {
+      const next = update(state);
+      return next === state ? state : settleWorkspace(state, next);
+    })
+  };
+}
+
+export function studyOf(state: WorkspaceState): Study | null {
+  return activeStudy(state.document);
+}
+
+export function sessionOf(state: WorkspaceState): ResultSession | null {
+  const studyId = state.document.activeStudyId;
+  return studyId ? state.results[studyId] ?? null : null;
+}
+
+export function isSolverRunning(state: WorkspaceState): boolean {
+  return state.run.active !== null;
+}
+
+/** Everything that must hold between slices, whichever slice changed. */
+export function settleWorkspace(previous: WorkspaceState, next: WorkspaceState): WorkspaceState {
+  let state = next;
+  if (state.document.project !== previous.document.project || state.document.displayModel !== previous.document.displayModel) {
+    state = settleResultCurrency(state);
+  }
+  state = settleFailures(previous, state);
+  const study = studyOf(state);
+  const previousStudy = studyOf(previous);
+  const switchedStudy = study?.id !== previousStudy?.id;
+  if (switchedStudy) state = settleStudySwitch(state);
+  if (study) state = settleStep(state, study);
+  if (state.drafts.connectionPair !== EMPTY_CONNECTION_PAIR) state = settleConnectionPair(state, study, previousStudy);
+  if (switchedStudy || sessionOf(state)?.data !== sessionOf(previous)?.data) state = settleOpeningFrame(settleResultView(state));
+  if (state.navigation.openEntry) state = settleOpenEntry(state, study);
+  if (state.selection !== EMPTY_SELECTION) state = settleSelection(previous, state, study, previousStudy);
+  if (state.navigation.activeStep !== "loads" && state.drafts.loadEdit) state = { ...state, drafts: { ...state.drafts, loadEdit: null } };
+  if (state.viewer.probes.length && probeTopology(state) !== probeTopology(previous)) {
+    state = { ...state, viewer: { ...state.viewer, probes: [], probeLimitReached: false } };
+  }
+  if (state.navigation.activeStep === "results" && state.notices.readyRunId) state = { ...state, notices: { ...state.notices, readyRunId: null } };
+  if (state.navigation.activeStep !== "results" && state.playback.playing) state = { ...state, playback: { ...state.playback, playing: false } };
+  return state;
+}
+
+/** Why a run or mesh failed is about the study as it was. An edit may have put it right. */
+function settleFailures(previous: WorkspaceState, state: WorkspaceState): WorkspaceState {
+  const [before, now] = [previous.document.project, state.document.project];
+  if (before === now) return state;
+  const settled = <T extends { failure: StudyFailure | null }>(was: T, is: T): T => {
+    const { failure } = is;
+    return failure && failure === was.failure && studyById(before, failure.studyId) !== studyById(now, failure.studyId) ? { ...is, failure: null } : is;
+  };
+  const [run, mesh] = [settled(previous.run, state.run), settled(previous.mesh, state.mesh)];
+  return run === state.run && mesh === state.mesh ? state : { ...state, run, mesh };
+}
+
+/**
+ * Results stay as they are when the project changes; they are only marked
+ * outdated, or current again once the study is back to what was solved.
+ */
+function settleResultCurrency(state: WorkspaceState): WorkspaceState {
+  const { project, displayModel, lastChange } = state.document;
+  if (!project) return state;
+  const signatures = Object.fromEntries(project.studies
+    .filter((study) => state.results[study.id])
+    .map((study) => [study.id, runInputsSignature(project, study, displayModel)]));
+  const results = resultSessionReducer(state.results, { type: "inputsChanged", signatures, reason: lastChange });
+  if (results === state.results) return state;
+  const newlyOutdated = Object.entries(results).some(([studyId, session]) => session.outdatedBy && !state.results[studyId]?.outdatedBy);
+  if (!newlyOutdated) return { ...state, results };
+  // Below the message that says what was edited, which stays in the status bar.
+  const [latest, ...older] = state.messages.logs;
+  const logs = [...(latest ? [latest] : []), { message: "Results are now outdated: the study changed since the last run.", at: Date.now() }, ...older].slice(0, WORKSPACE_LOG_LIMIT);
+  return { ...state, results, messages: { ...state.messages, logs } };
+}
+
+/** Not every study has loads, and only an assembly has connections. */
+function settleStep(state: WorkspaceState, study: Study): WorkspaceState {
+  const activeStep = shownStep(state.navigation.activeStep, study, state.viewer.modelBodies.length);
+  return activeStep === state.navigation.activeStep ? state : { ...state, navigation: { ...state.navigation, activeStep } };
+}
+
+/** The pair ends with its step and its study, and an added connection used it. */
+function settleConnectionPair(state: WorkspaceState, study: Study | null, previousStudy: Study | null): WorkspaceState {
+  const used = study?.id === previousStudy?.id && (study?.contacts.length ?? 0) > (previousStudy?.contacts.length ?? 0);
+  const known = state.drafts.connectionPair.every((ref) => ref === null || study?.namedSelections.some(({ id }) => id === ref));
+  if (state.navigation.activeStep === "connections" && study?.id === previousStudy?.id && known && !used) return state;
+  const selection = state.navigation.activeStep === "connections" ? EMPTY_SELECTION : state.selection;
+  return { ...state, drafts: { ...state.drafts, connectionPair: EMPTY_CONNECTION_PAIR }, selection };
+}
+
+function settleStudySwitch(state: WorkspaceState): WorkspaceState {
+  return {
+    ...state,
+    selection: EMPTY_SELECTION,
+    viewer: { ...state.viewer, showWorstMeshElements: false, highlightedBodyId: null, captureViewMode: null },
+    playback: { ...state.playback, frameIndex: 0, framePosition: 0, ordinalPosition: 0, playing: false }
+  };
+}
+
+/** An editor cannot outlive its entry, or its step. */
+function settleOpenEntry(state: WorkspaceState, study: Study | null): WorkspaceState {
+  const { activeStep, openEntry } = state.navigation;
+  const entries: ReadonlyArray<{ id: string }> = (activeStep === "supports" ? study?.constraints : activeStep === "loads" ? study?.loads : undefined) ?? [];
+  const kind = activeStep === "supports" ? "support" : "load";
+  if (openEntry?.kind === kind && entries.some((entry) => entry.id === openEntry.id)) return state;
+  return { ...state, navigation: { ...state.navigation, openEntry: null } };
+}
+
+/** Results that appear without a chosen frame start at the one they were run for. */
+function settleOpeningFrame(state: WorkspaceState): WorkspaceState {
+  const data = sessionOf(state)?.data;
+  if (!data || state.playback.frameIndex !== 0) return state;
+  const frameIndex = openingResultFrameIndex(data.summary, data.fields);
+  return frameIndex === 0 ? state : { ...state, playback: { ...state.playback, frameIndex, framePosition: frameIndex } };
+}
+
+/**
+ * How the user was looking at results (measure, deformation, legend) outlives
+ * the results themselves. Only choices the new results cannot show are changed.
+ */
+function settleResultView(state: WorkspaceState): WorkspaceState {
+  const data = sessionOf(state)?.data ?? null;
+  const resultMode = compatibleResultModeForSummary(data?.summary, state.viewer.resultMode);
+  const components = data ? availableStressComponents(data.fields) : [];
+  const stressComponent = components.length && !components.includes(state.viewer.stressComponent) ? "von_mises" : state.viewer.stressComponent;
+  if (resultMode === state.viewer.resultMode && stressComponent === state.viewer.stressComponent) return state;
+  return { ...state, viewer: { ...state.viewer, resultMode, stressComponent } };
+}
+
+function settleSelection(previous: WorkspaceState, state: WorkspaceState, study: Study | null, previousStudy: Study | null): WorkspaceState {
+  let { selection } = state;
+  const entryCount = (item: Study | null) => (item?.constraints.length ?? 0) + (item?.loads.length ?? 0);
+  // An Add used the additional faces, and another step starts its own list.
+  const listSpent = (state.navigation.activeStep !== previous.navigation.activeStep && !state.navigation.openEntry)
+    || (study?.id === previousStudy?.id && entryCount(study) > entryCount(previousStudy));
+  if (listSpent && (selection.extraRefs.length || selection.namedSelectionId)) selection = { ...selection, extraRefs: [], namedSelectionId: null };
+  if (state.drafts.loadType !== "gravity" && selection.payloadObject) selection = { ...selection, payloadObject: null };
+  return selection === state.selection ? state : { ...state, selection };
+}
+
+/** Probes resolve by index into one run's surface mesh, so they cannot outlive it. */
+function probeTopology(state: WorkspaceState): string {
+  const session = sessionOf(state);
+  return resultProbeTopologySignature(state.document.project?.id, session?.runId ?? "", state.document.displayModel?.id, session?.data?.surfaceMesh, session?.data?.activeVariantId ?? "");
+}
+
+export function withMessage(state: WorkspaceState, message: string, at = Date.now()): WorkspaceState {
+  return { ...state, messages: { status: message, logs: [{ message, at }, ...state.messages.logs].slice(0, WORKSPACE_LOG_LIMIT) } };
+}
+
+/** Changes one slice in place; the usual way to write a small update. */
+export function patchSlice<Slice extends keyof WorkspaceState>(state: WorkspaceState, slice: Slice, patch: Partial<WorkspaceState[Slice]>): WorkspaceState {
+  return { ...state, [slice]: { ...(state[slice] as object), ...patch } };
+}
+

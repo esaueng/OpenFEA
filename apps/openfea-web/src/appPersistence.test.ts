@@ -1,19 +1,14 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { isStructuralResultSummary } from "@openfea/schema";
+import { classifyResultProvenance, isStructuralResultSummary } from "@openfea/schema";
 import type { DisplayModel, Project, ResultField, ResultSummary, Study } from "@openfea/schema";
 import {
   AUTOSAVE_STORAGE_KEY,
   AUTOSAVE_UI_STORAGE_KEY,
   buildAutosavedWorkspace,
-  buildAutosavedWorkspaceUiSnapshot,
-  installAutosavePageHideFlush,
-  localRunIdForResultsRestore,
   parseAutosavedWorkspacePayload,
+  parseResultBundle,
   readAutosavedWorkspace,
-  scheduleAutosavedUiSnapshotWrite,
-  scheduleAutosavedWorkspaceWrite,
-  WORKSPACE_LOG_LIMIT,
-  writeAutosavedWorkspace
+  WORKSPACE_LOG_LIMIT
 } from "./appPersistence";
 import type { AutosavedWorkspace, WorkspaceUiSnapshot } from "./appPersistence";
 import { BRACKET_CORE_CLOUD_GEOMETRY, BRACKET_GEOMETRY_MIGRATION_NOTE } from "./bracketGeometryMigration";
@@ -269,8 +264,30 @@ describe("app persistence", () => {
 
     expect(restored?.summary.resultTier).toBeUndefined();
     expect(restored?.summary.diagnostics?.some((item) => item.id === "imported-result-provenance-unverified")).toBeFalsy();
-    expect(imported?.summary.resultTier).toBe("imported_legacy");
+    expect(imported?.summary.resultTier).toBeUndefined();
     expect(imported?.summary.diagnostics?.some((item) => /Imported result provenance is unverified/.test(item.message))).toBe(true);
+  });
+
+  test("a project file cannot vouch for its own results, but what it says stays readable", async () => {
+    const provenance = { kind: "opencae_core_fea", solver: "opencae-core-sparse-tet", meshSource: "actual_volume_mesh", resultSource: "computed", units: "mm-N-s-MPa", importedFromFile: false } as const;
+    const saved = { completedRunId: "run-1", summary: { ...summary, provenance }, fields: fields.map((field) => ({ ...field, provenance })) };
+
+    const imported = parseResultBundle(saved)!;
+    for (const holder of [imported, ...imported.variants!]) {
+      expect(holder.summary.provenance).toEqual({ ...provenance, importedFromFile: true });
+      expect(holder.fields.every((field) => field.provenance?.importedFromFile)).toBe(true);
+    }
+    // An estimate in a file stays an estimate.
+    const estimate = parseResultBundle({ ...saved, summary: { ...summary, provenance: { ...provenance, kind: "local_estimate", solver: "opencae-local-heuristic" } } });
+    expect(classifyResultProvenance(estimate?.summary.provenance)).toBe("local_estimate");
+    // Without a statement of its own the file is all that is known.
+    expect(classifyResultProvenance(parseResultBundle({ ...saved, summary: { ...summary, provenance: undefined } })?.summary.provenance)).toBe("imported_file");
+
+    // This browser's own storage keeps the marker of an import and does not add one.
+    const { importedFromFile: _marker, ...computed } = provenance;
+    const own = parseResultBundle({ ...saved, summary: { ...summary, provenance: computed }, fields: fields.map((field) => ({ ...field, provenance: computed })) }, { provenance: "keep" })!;
+    expect([own.summary, ...own.fields].map((item) => item.provenance)).toEqual([computed, ...fields.map(() => computed)]);
+    expect(parseResultBundle(JSON.parse(JSON.stringify(imported)), { provenance: "keep" })?.summary.provenance?.importedFromFile).toBe(true);
   });
 
   test("migrates a legacy structural result bundle to one Default run variant", async () => {
@@ -342,28 +359,11 @@ describe("app persistence", () => {
     expect(bundle?.variants?.[0]?.fields[0]?.variantId).toBe("case:side");
   });
 
-  test("restores report captures saved with completed simulation results", async () => {
+  test("drops the report pictures older versions stored with results: a report takes its own", async () => {
     const { parseResultBundle } = await import("./appPersistence");
-    const reportCaptures = {
-      revision: 1,
-      stress: {
-        png: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB",
-        fieldId: "field-1",
-        selection: "peak" as const,
-        frameIndex: 2,
-        timeSeconds: 0.02
-      }
-    };
-
-    const bundle = parseResultBundle({
-      activeRunId: "run-1",
-      completedRunId: "run-1",
-      summary,
-      fields,
-      reportCaptures
-    });
-
-    expect(bundle?.reportCaptures).toEqual(reportCaptures);
+    const bundle = parseResultBundle({ activeRunId: "run-1", completedRunId: "run-1", summary, fields, reportCaptures: { stress: { png: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB", fieldId: "field-1", selection: "peak" } } });
+    expect(bundle?.completedRunId).toBe("run-1");
+    expect(bundle).not.toHaveProperty("reportCaptures");
   });
 
   test("normalizes imported result integrity metadata and rejects invalid surface topology", async () => {
@@ -375,16 +375,12 @@ describe("app persistence", () => {
         failureAssessment: { status: "pass", title: "Safe", message: "Forged" }
       },
       fields: [{ ...fields[0], values: [0, 100], min: 1_000, max: 0 }],
-      surfaceMesh: { id: "surface-1", nodes: [[0, 0, 0]], triangles: [[0, 1, 2]] },
-      reportCaptures: {
-        stress: { png: "data:image/png;base64,not-a-png", fieldId: "field-1", selection: "peak" }
-      }
+      surfaceMesh: { id: "surface-1", nodes: [[0, 0, 0]], triangles: [[0, 1, 2]] }
     });
 
     expect(bundle?.summary).toMatchObject({ failureAssessment: { status: "fail" } });
     expect(bundle?.fields[0]).toMatchObject({ min: 0, max: 100 });
     expect(bundle?.surfaceMesh).toBeUndefined();
-    expect(bundle?.reportCaptures).toBeUndefined();
   });
 
   test("retains a surface whose node map references interior volume-node numbering", async () => {
@@ -404,6 +400,18 @@ describe("app persistence", () => {
     ]) {
       expect(parseResultBundle({ summary, fields, surfaceMesh: { ...surfaceMesh, ...invalid } })?.surfaceMesh).toBeUndefined();
     }
+    const { nodeMap: _map, ...unmapped } = surfaceMesh;
+    expect(parseResultBundle({ summary, fields, surfaceMesh: { ...unmapped, volumeNodeCount: 2 } })?.surfaceMesh).toBeUndefined();
+  });
+
+  test("retains a surface that repeats volume nodes on a material interface", async () => {
+    const { parseResultBundle } = await import("./appPersistence");
+    // Two triangles of different materials share edge 1-2 but not its surface nodes.
+    const surfaceMesh = {
+      id: "surface-1", nodes: [[0, 0, 0], [1, 0, 0], [0, 1, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]],
+      triangles: [[0, 1, 2], [3, 4, 5]], nodeMap: [0, 1, 2, 1, 3, 2], volumeNodeCount: 4
+    };
+    expect(parseResultBundle({ summary, fields, surfaceMesh })?.surfaceMesh).toEqual(expect.objectContaining(surfaceMesh));
   });
 
   test("builds a reloadable snapshot with project, model, results, and UI state", () => {
@@ -746,145 +754,6 @@ describe("app persistence", () => {
     expect(restored?.projectFile.project.geometryFiles[0]?.metadata.embeddedModel).toEqual(embeddedModel);
   });
 
-  test("reports autosave write failures through the onWriteFailed callback", () => {
-    vi.useFakeTimers();
-    const storage = {
-      getItem: vi.fn(),
-      setItem: vi.fn(() => {
-        throw new DOMException("Quota exceeded", "QuotaExceededError");
-      })
-    };
-    const onWriteFailed = vi.fn();
-    const snapshot = buildAutosavedWorkspace({
-      project,
-      displayModel,
-      savedAt: "2026-04-24T13:00:00.000Z",
-      ui: baseUi
-    });
-
-    const cancel = scheduleAutosavedWorkspaceWrite(snapshot, storage, 100, onWriteFailed);
-    vi.advanceTimersByTime(100);
-
-    expect(storage.setItem).toHaveBeenCalledTimes(1);
-    expect(onWriteFailed).toHaveBeenCalledTimes(1);
-    cancel();
-  });
-
-  test("debounces autosave localStorage writes until idle work is scheduled", () => {
-    vi.useFakeTimers();
-    const storage = {
-      getItem: vi.fn(),
-      setItem: vi.fn()
-    };
-    const snapshot = buildAutosavedWorkspace({
-      project,
-      displayModel,
-      savedAt: "2026-04-24T13:00:00.000Z",
-      ui: {
-        activeStep: "model",
-        homeRequested: false,
-        selectedFaceId: null,
-        selectedLoadPoint: null,
-        selectedPayloadObject: null,
-        viewMode: "model",
-        themeMode: "dark",
-        resultMode: "stress",
-        showDeformed: false,
-        showDimensions: false,
-        stressExaggeration: 1,
-        draftLoadType: "force",
-        draftLoadValue: 500,
-        draftLoadDirection: "-Z",
-        sampleModel: "bracket",
-        sampleAnalysisType: "static_stress",
-        activeRunId: "",
-        completedRunId: "",
-        runProgress: 0,
-        undoStack: [],
-        redoStack: [],
-        status: "Ready",
-        logs: []
-      }
-    });
-
-    const cancel = scheduleAutosavedWorkspaceWrite(snapshot, storage, 650);
-
-    expect(storage.setItem).not.toHaveBeenCalled();
-    vi.advanceTimersByTime(649);
-    expect(storage.setItem).not.toHaveBeenCalled();
-    vi.advanceTimersByTime(1);
-    expect(storage.setItem).toHaveBeenCalledTimes(1);
-
-    cancel();
-  });
-
-  test("defers heavy autosave snapshot construction until the scheduled write", () => {
-    vi.useFakeTimers();
-    const storage = {
-      getItem: vi.fn(),
-      setItem: vi.fn()
-    };
-    let buildCount = 0;
-    const cancel = scheduleAutosavedWorkspaceWrite(() => {
-      buildCount += 1;
-      return buildAutosavedWorkspace({
-        project,
-        displayModel,
-        savedAt: "2026-04-24T13:00:00.000Z",
-        results: { activeRunId: "run-1", completedRunId: "run-1", summary, fields },
-        ui: baseUi
-      });
-    }, storage, 200);
-
-    expect(buildCount).toBe(0);
-    expect(storage.setItem).not.toHaveBeenCalled();
-    vi.advanceTimersByTime(199);
-    expect(buildCount).toBe(0);
-    vi.advanceTimersByTime(1);
-    expect(buildCount).toBe(1);
-    expect(storage.setItem).toHaveBeenCalledWith(AUTOSAVE_STORAGE_KEY, expect.stringContaining('"fields"'));
-
-    cancel();
-  });
-
-  test("flushes the latest autosave when the web page is reloaded", () => {
-    const target = new EventTarget();
-    const flush = vi.fn();
-    const uninstall = installAutosavePageHideFlush(flush, target);
-
-    target.dispatchEvent(new Event("pagehide"));
-    expect(flush).toHaveBeenCalledTimes(1);
-
-    uninstall();
-    target.dispatchEvent(new Event("pagehide"));
-    expect(flush).toHaveBeenCalledTimes(1);
-  });
-
-  test("writes lightweight UI autosave separately from the heavy workspace snapshot", () => {
-    vi.useFakeTimers();
-    const storage = {
-      getItem: vi.fn(),
-      setItem: vi.fn()
-    };
-    const uiSnapshot = buildAutosavedWorkspaceUiSnapshot({
-      ...baseUi,
-      resultMode: "displacement",
-      stressExaggeration: 3.25,
-      status: "Dragging deformation",
-      logs: [{ message: "Dragging deformation", at: 1714000000000 }]
-    }, "2026-04-24T13:05:00.000Z");
-
-    const cancel = scheduleAutosavedUiSnapshotWrite(uiSnapshot, storage, 200);
-
-    expect(storage.setItem).not.toHaveBeenCalled();
-    vi.advanceTimersByTime(200);
-    expect(storage.setItem).toHaveBeenCalledTimes(1);
-    expect(storage.setItem).toHaveBeenCalledWith(AUTOSAVE_UI_STORAGE_KEY, JSON.stringify(uiSnapshot));
-    expect(storage.setItem).not.toHaveBeenCalledWith(AUTOSAVE_STORAGE_KEY, expect.any(String));
-
-    cancel();
-  });
-
   test("overlays the latest lightweight UI autosave onto an existing full autosave payload", () => {
     const heavySnapshot = buildAutosavedWorkspace({
       project,
@@ -901,13 +770,17 @@ describe("app persistence", () => {
         logs: [{ message: "Results ready", at: 1714000000000 }]
       }
     });
-    const uiSnapshot = buildAutosavedWorkspaceUiSnapshot({
-      ...heavySnapshot.ui,
-      resultMode: "acceleration",
-      stressExaggeration: 4,
-      status: "Fine tuning view",
-      logs: [{ message: "Fine tuning view", at: 1714000000000 }]
-    }, "2026-04-24T13:02:00.000Z");
+    const uiSnapshot = {
+      version: 1,
+      savedAt: "2026-04-24T13:02:00.000Z",
+      ui: {
+        ...heavySnapshot.ui,
+        resultMode: "acceleration",
+        stressExaggeration: 4,
+        status: "Fine tuning view",
+        logs: [{ message: "Fine tuning view", at: 1714000000000 }]
+      }
+    };
     const storage = {
       getItem: vi.fn((key: string) => {
         if (key === AUTOSAVE_STORAGE_KEY) return JSON.stringify(heavySnapshot);
@@ -924,22 +797,6 @@ describe("app persistence", () => {
     expect(restored?.ui.resultMode).toBe("acceleration");
     expect(restored?.ui.stressExaggeration).toBe(4);
     expect(restored?.ui.status).toBe("Fine tuning view");
-  });
-
-  test("identifies a completed local run whose large results were shed from the autosave", () => {
-    const workspace = buildAutosavedWorkspace({
-      project,
-      displayModel,
-      results: { activeRunId: "run-local-1", completedRunId: "run-local-1", summary, fields },
-      ui: { ...baseUi, activeRunId: "run-local-1", completedRunId: "run-local-1", runProgress: 100 }
-    });
-    const slimWorkspace = {
-      ...workspace,
-      projectFile: { ...workspace.projectFile, results: undefined }
-    } satisfies AutosavedWorkspace;
-
-    expect(localRunIdForResultsRestore(slimWorkspace)).toBe("run-local-1");
-    expect(localRunIdForResultsRestore(workspace)).toBeNull();
   });
 });
 
@@ -1012,19 +869,7 @@ describe("bracket geometry migration on autosave restore", () => {
   });
 });
 
-describe("autosave quota fallback", () => {
-  function quotaLimitedStorage(maxBytes: number) {
-    const store = new Map<string, string>();
-    return {
-      store,
-      getItem: (key: string) => store.get(key) ?? null,
-      setItem: (key: string, value: string) => {
-        if (value.length > maxBytes) throw new DOMException("Quota exceeded", "QuotaExceededError");
-        store.set(key, value);
-      }
-    };
-  }
-
+describe("undo history size", () => {
   function heavyProject(): Project {
     const artifacts = {
       actualCoreModel: { model: { nodes: { coordinates: Array.from({ length: 3000 }, (_v, i) => i * 0.001) } } },
@@ -1043,63 +888,6 @@ describe("autosave quota fallback", () => {
     return { ...project, studies: [study] } as Project;
   }
 
-  test("sheds results and mesh artifacts when the full autosave exceeds quota", () => {
-    const storage = quotaLimitedStorage(20_000);
-    const snapshot = buildAutosavedWorkspace({
-      project: heavyProject(),
-      displayModel,
-      savedAt: "2026-07-09T02:47:41.000Z",
-      results: {
-        activeRunId: "run-local-quota",
-        completedRunId: "run-local-quota",
-        summary,
-        fields: [{ ...fields[0]!, values: Array.from({ length: 5000 }, () => 12) }]
-      },
-      ui: { ...baseUi, activeRunId: "run-local-quota", completedRunId: "run-local-quota", runProgress: 100 }
-    });
-
-    const outcome = writeAutosavedWorkspace(snapshot, storage);
-
-    expect(outcome).toBe("slim");
-    const stored = JSON.parse(storage.store.get(AUTOSAVE_STORAGE_KEY)!) as AutosavedWorkspace;
-    expect(stored.projectFile.results).toBeUndefined();
-    expect(localRunIdForResultsRestore(stored)).toBe("run-local-quota");
-    const storedArtifacts = stored.projectFile.project.studies[0]!.meshSettings.summary?.artifacts as Record<string, unknown>;
-    expect(storedArtifacts.actualCoreModel).toBeUndefined();
-    // Regenerable heavyweights are gone; the setup and light artifacts survive.
-    expect(storedArtifacts.meshConnectivity).toEqual({ connectedComponents: 1 });
-    expect(storedArtifacts.selectionMapping).toEqual([{ selection: "FS1", mode: "byFace" }]);
-    expect(stored.projectFile.project.studies[0]!.meshSettings.summary?.nodes).toBe(2150);
-    expect(stored.projectFile.project.studies[0]!.constraints).toEqual(studyWithSetup.constraints);
-  });
-
-  test("reports failed when even the slim autosave cannot fit", () => {
-    const storage = quotaLimitedStorage(10);
-    const snapshot = buildAutosavedWorkspace({ project: heavyProject(), displayModel, ui: baseUi });
-
-    expect(writeAutosavedWorkspace(snapshot, storage)).toBe("failed");
-  });
-
-  test("notifies degradation (not failure) through scheduleAutosavedWorkspaceWrite", () => {
-    vi.useFakeTimers();
-    const storage = quotaLimitedStorage(20_000);
-    const onWriteFailed = vi.fn();
-    const onWriteDegraded = vi.fn();
-    const snapshot = buildAutosavedWorkspace({
-      project: heavyProject(),
-      displayModel,
-      results: { activeRunId: "run-1", completedRunId: "run-1", summary, fields: [{ ...fields[0]!, values: Array.from({ length: 5000 }, () => 12) }] },
-      ui: baseUi
-    });
-
-    const cancel = scheduleAutosavedWorkspaceWrite(snapshot, storage, 100, onWriteFailed, onWriteDegraded);
-    vi.advanceTimersByTime(100);
-
-    expect(onWriteDegraded).toHaveBeenCalledTimes(1);
-    expect(onWriteFailed).not.toHaveBeenCalled();
-    cancel();
-  });
-
   test("undo/redo snapshots never carry heavy mesh artifacts", () => {
     const snapshot = buildAutosavedWorkspace({
       project,
@@ -1110,5 +898,40 @@ describe("autosave quota fallback", () => {
     const undoArtifacts = snapshot.ui.undoStack[0]!.studies[0]!.meshSettings.summary?.artifacts as Record<string, unknown>;
     expect(undoArtifacts.actualCoreModel).toBeUndefined();
     expect(undoArtifacts.meshConnectivity).toEqual({ connectedComponents: 1 });
+  });
+});
+
+describe("thermal workspace restore", () => {
+  const thermalSummary = {
+    analysisType: "steady_state_thermal" as const,
+    minTemperature: 20, maxTemperature: 80, temperatureUnits: "°C" as const, maxHeatFlux: 1000, heatFluxUnits: "W/m^2",
+    appliedHeat: 1, generatedHeat: 0, reactionHeat: -1, heatRateUnits: "W" as const, energyBalanceRelativeError: 0,
+    provenance: { kind: "opencae_core_fea" as const, solver: "opencae-core-steady-thermal", solverVersion: "1", meshSource: "actual_volume_mesh" as const, resultSource: "computed" as const, units: "m-N-s-Pa" as const }
+  };
+  const thermalFields = [{ id: "t", runId: "run-1", type: "temperature" as const, location: "node" as const, values: [20, 80], min: 20, max: 80, units: "°C" }];
+
+  test("keeps the draft heat load and the heat-flux view across a reload", () => {
+    // Regression: both values were missing from the restore lists, so a reload
+    // silently went back to a 500 N force and the stress view.
+    for (const [draftLoadType, resultMode] of [["heat_flux", "heat_flux"], ["heat_generation", "temperature"]] as const) {
+      const payload = JSON.stringify(buildAutosavedWorkspace({ project, displayModel, ui: { ...baseUi, draftLoadType, resultMode } as WorkspaceUiSnapshot }));
+      expect(parseAutosavedWorkspacePayload(payload)?.ui).toMatchObject({ draftLoadType, resultMode });
+    }
+  });
+
+  test("does not restore a stand-in type as the draft load", () => {
+    const payload = JSON.stringify(buildAutosavedWorkspace({ project, displayModel, ui: { ...baseUi, draftLoadType: "unsupported" } as WorkspaceUiSnapshot }));
+    expect(parseAutosavedWorkspacePayload(payload)?.ui.draftLoadType).toBe("force");
+  });
+
+  test("does not invent a load case for a thermal result", () => {
+    // Regression: only modal results were excluded, so a thermal result came
+    // back with a "Default" structural load case it never had.
+    const bundle = parseResultBundle({ activeRunId: "run-1", completedRunId: "run-1", summary: thermalSummary, fields: thermalFields }, { provenance: "keep" });
+    expect(bundle?.summary).toMatchObject({ analysisType: "steady_state_thermal" });
+    expect(bundle?.variants).toBeUndefined();
+    expect(bundle?.variantRefs).toBeUndefined();
+    expect(bundle?.activeVariantId).toBeUndefined();
+    expect(bundle?.fields[0]?.variantId).toBeUndefined();
   });
 });

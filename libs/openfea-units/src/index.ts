@@ -1,3 +1,7 @@
+import { NEWTONS_PER_LBF } from "./unitKinds";
+export * from "./unitKinds";
+export { parseQuantity, type ParsedQuantity } from "./parseQuantity";
+
 export type UnitSystem = "SI" | "US";
 
 export interface ModelDimensions {
@@ -79,7 +83,7 @@ export function pressureToSolverStress(value: number, units: unknown, solverUnit
 export type FoundationModulusUnit = "N/m^3" | "N/mm^3" | "lbf/in^3";
 
 /** Newtons per international pound-force (exact by definition). */
-export const NEWTONS_PER_POUND_FORCE = 4.4482216152605;
+export const NEWTONS_PER_POUND_FORCE = NEWTONS_PER_LBF;
 
 const NEWTONS_PER_CUBIC_METRE_PER_FOUNDATION_UNIT: Record<FoundationModulusUnit, number> = {
   "N/m^3": 1,

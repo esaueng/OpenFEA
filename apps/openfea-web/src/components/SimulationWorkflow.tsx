@@ -1,220 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Search, X } from "lucide-react";
 import { compatibleManufacturingProcessesFor, materialCategoryLabel, starterMaterials } from "@openfea/materials";
-import type { CustomMaterial, Material } from "@openfea/schema";
+import { MAX_THERMAL_EXPANSION_PER_KELVIN, type CustomMaterial, type Material } from "@openfea/schema";
+import { MATERIAL_PROPERTIES, type MaterialProperty } from "@openfea/study-core";
 import { useFocusTrap } from "../hooks/useFocusTrap";
-import { KG_PER_M3_PER_LB_PER_IN3, displayUnitText, formatDensity, formatMaterialStress, type UnitSystem } from "../unitDisplay";
-import dynamicAnalysisImage from "../assets/simulation-showcase/dynamic-analysis.webp";
-import staticAnalysisImage from "../assets/simulation-showcase/static-analysis.webp";
-
-interface CreateSimulationProps {
-  onCreateStatic: () => void;
-  onCreateDynamic: () => void;
-  onCreateModal: () => void;
-  onCreateThermal: () => void;
-}
-
-export function CreateSimulationScreen({ onCreateStatic, onCreateDynamic, onCreateModal, onCreateThermal }: CreateSimulationProps) {
-  return (
-    <main className="simulation-type-screen" aria-labelledby="simulation-type-title">
-      <section className="workflow-modal create-simulation-dialog simulation-type-card">
-        <header className="workflow-modal-header simulation-type-header">
-          <span>
-            <small>New project</small>
-            <h2 id="simulation-type-title">Choose simulation type</h2>
-          </span>
-        </header>
-        <SimulationTypePicker onCreateStatic={onCreateStatic} onCreateDynamic={onCreateDynamic} onCreateModal={onCreateModal} onCreateThermal={onCreateThermal} />
-      </section>
-    </main>
-  );
-}
-
-type AnalysisChoice = "static" | "dynamic" | "modal" | "thermal";
-
-function SimulationTypePicker({ onCreateStatic, onCreateDynamic, onCreateModal, onCreateThermal }: CreateSimulationProps) {
-  const [selectedType, setSelectedType] = useState<AnalysisChoice>("static");
-  const options = ANALYSIS_OPTIONS;
-  const selectedAnalysis = options.find((option) => option.type === selectedType) ?? staticAnalysisOption;
-  const createHandlers: Record<AnalysisChoice, () => void> = {
-    static: onCreateStatic,
-    dynamic: onCreateDynamic,
-    modal: onCreateModal,
-    thermal: onCreateThermal
-  };
-  const handleCreate = createHandlers[selectedType];
-  return (
-    <>
-      <div className="simulation-picker-layout">
-        <section className="simulation-choice-list" aria-label="Choose simulation type">
-          {options.map((option) => (
-            <button
-              key={option.type}
-              className={`simulation-choice-card ${selectedType === option.type ? "active" : ""}`}
-              type="button"
-              aria-pressed={selectedType === option.type}
-              aria-label={`${option.title}. ${option.summary}`}
-              onClick={() => setSelectedType(option.type)}
-              onDoubleClick={createHandlers[option.type]}
-            >
-              <AnalysisShowcase option={option} variant="compact" />
-              <span>
-                <strong>{option.title}</strong>
-                <small>{option.summary}</small>
-              </span>
-            </button>
-          ))}
-        </section>
-        <article className="analysis-description selected-analysis-summary">
-          <AnalysisShowcase option={selectedAnalysis} variant="large" />
-          <h3>{selectedAnalysis.title}</h3>
-          <p>{selectedAnalysis.description}</p>
-          <div className="analysis-tags" aria-label={`${selectedAnalysis.title} capabilities`}>
-            {selectedAnalysis.tags.map((tag) => <span key={tag}>{tag}</span>)}
-          </div>
-        </article>
-      </div>
-      <footer className="workflow-modal-footer">
-        <span><strong>Need help?</strong> Static handles steady loads, Dynamic handles transient loads, Modal finds natural frequencies, and Thermal solves steady conduction.</span>
-        <button className="primary" type="button" onClick={handleCreate}>Create simulation</button>
-      </footer>
-    </>
-  );
-}
-
-interface AnalysisOption {
-  type: AnalysisChoice;
-  title: string;
-  summary: string;
-  description: string;
-  imageAlt: string;
-  image: string;
-  tags: string[];
-}
-
-function AnalysisShowcase({ option, variant }: { option: AnalysisOption; variant: "compact" | "large" }) {
-  return (
-    <figure className={`analysis-showcase analysis-showcase--${variant} analysis-showcase--${option.type}`}>
-      <img src={option.image} alt={variant === "large" ? `${option.imageAlt} large preview` : option.imageAlt} />
-      {option.type === "static" ? <StaticShowcaseOverlay /> : option.type === "dynamic" ? <DynamicShowcaseOverlay /> : option.type === "thermal" ? <ThermalShowcaseOverlay /> : <ModalShowcaseOverlay />}
-    </figure>
-  );
-}
-
-function StaticShowcaseOverlay() {
-  return (
-    <svg className="analysis-showcase-overlay" viewBox="0 0 720 360" aria-hidden="true" focusable="false">
-      <path className="showcase-support-post" d="M104 106 L104 274" />
-      <path
-        className="showcase-support-hatch"
-        d="M104 120 l-15 13 M104 148 l-15 13 M104 176 l-15 13 M104 204 l-15 13 M104 232 l-15 13 M104 260 l-15 13"
-      />
-      <path className="showcase-load-shaft" d="M616 58 L616 138" />
-      <path className="showcase-load-chevron" d="M606 126 L616 140 L626 126" />
-      <text className="showcase-label showcase-label--load" x="616" y="44" textAnchor="middle">500 N</text>
-      <g className="showcase-callout">
-        <circle className="showcase-callout-anchor" cx="112" cy="240" r="4" />
-        <path className="showcase-callout-leader" d="M116 243 L172 314 L318 314" />
-        <text className="showcase-label" x="180" y="306">Fixed support</text>
-      </g>
-      <g className="showcase-callout">
-        <circle className="showcase-callout-anchor" cx="632" cy="258" r="4" />
-        <path className="showcase-callout-leader" d="M628 262 L566 318 L392 318" />
-        <text className="showcase-label" x="400" y="310">Static peak stress</text>
-      </g>
-    </svg>
-  );
-}
-
-function DynamicShowcaseOverlay() {
-  return (
-    <svg className="analysis-showcase-overlay" viewBox="0 0 720 360" aria-hidden="true" focusable="false">
-      <path className="showcase-support-post" d="M86 98 L86 276" />
-      <path
-        className="showcase-support-hatch"
-        d="M86 112 l-15 13 M86 140 l-15 13 M86 168 l-15 13 M86 196 l-15 13 M86 224 l-15 13 M86 252 l-15 13"
-      />
-      <path className="showcase-load-shaft" d="M612 54 L612 134" />
-      <path className="showcase-load-chevron" d="M602 122 L612 136 L622 122" />
-      <text className="showcase-label showcase-label--load" x="612" y="40" textAnchor="middle">Impulse load</text>
-      <path className="showcase-frame-cross" d="M262 282 h16 M270 274 v16" />
-      <path className="showcase-frame-cross" d="M366 250 h16 M374 242 v16" />
-      <path className="showcase-frame-cross" d="M472 282 h16 M480 274 v16" />
-      <text className="showcase-frame-label" x="270" y="316" textAnchor="middle">Frame 1</text>
-      <text className="showcase-frame-label" x="374" y="316" textAnchor="middle">Frame 2</text>
-      <text className="showcase-frame-label" x="480" y="316" textAnchor="middle">Frame 3</text>
-    </svg>
-  );
-}
-
-function ModalShowcaseOverlay() {
-  return (
-    <svg className="analysis-showcase-overlay" viewBox="0 0 720 360" aria-hidden="true" focusable="false">
-      <path className="showcase-support-post" d="M86 98 L86 276" />
-      <path className="showcase-support-hatch" d="M86 112 l-15 13 M86 140 l-15 13 M86 168 l-15 13 M86 196 l-15 13 M86 224 l-15 13 M86 252 l-15 13" />
-      <path className="showcase-load-shaft" d="M590 150 C620 112 620 248 590 210" />
-      <text className="showcase-label showcase-label--load" x="590" y="126" textAnchor="middle">Mode shape</text>
-      <text className="showcase-frame-label" x="270" y="316" textAnchor="middle">Mode 1</text>
-      <text className="showcase-frame-label" x="374" y="316" textAnchor="middle">Mode 2</text>
-      <text className="showcase-frame-label" x="480" y="316" textAnchor="middle">Mode 3</text>
-    </svg>
-  );
-}
-
-function ThermalShowcaseOverlay() {
-  return (
-    <svg className="analysis-showcase-overlay" viewBox="0 0 720 360" aria-hidden="true" focusable="false">
-      <path className="showcase-support-post" d="M104 106 L104 274" />
-      <text className="showcase-label showcase-label--load" x="112" y="82">100 °C</text>
-      <text className="showcase-label" x="565" y="82">20 °C</text>
-      <path className="showcase-load-shaft" d="M188 180 L548 180" />
-      <path className="showcase-load-chevron" d="M536 170 L550 180 L536 190" />
-      <text className="showcase-frame-label" x="360" y="220" textAnchor="middle">Heat flow</text>
-    </svg>
-  );
-}
-
-const staticAnalysisOption = {
-  type: "static" as AnalysisChoice,
-  title: "Static Analysis",
-  summary: "Steady load stress and deflection",
-  description: "Determine displacements, stresses, and strains caused by constraints and loads. This local workflow supports linear elastic static stress simulation.",
-  imageAlt: "Static stress example",
-  image: staticAnalysisImage,
-  tags: ["Solid", "Steady loads", "Linear", "Local solver"]
-} satisfies AnalysisOption;
-
-const dynamicAnalysisOption = {
-  type: "dynamic" as AnalysisChoice,
-  title: "Dynamic Analysis",
-  summary: "Time-dependent stress response",
-  description: "Time-dependent structural response with inertia, damping, velocity, and acceleration using local Newmark integration.",
-  imageAlt: "Dynamic stress frame sequence example",
-  image: dynamicAnalysisImage,
-  tags: ["Solid", "Transient loads", "Newmark", "Playback frames"]
-} satisfies AnalysisOption;
-
-const modalAnalysisOption = {
-  type: "modal" as AnalysisChoice,
-  title: "Modal Analysis",
-  summary: "Natural frequencies and mode shapes",
-  description: "Find the supported structure's natural frequencies and normalized vibration shapes without applying loads.",
-  imageAlt: "Modal vibration example",
-  image: dynamicAnalysisImage,
-  tags: ["Solid", "Natural frequencies", "Mode shapes", "Local solver"]
-} satisfies AnalysisOption;
-
-const thermalAnalysisOption = {
-  type: "thermal" as AnalysisChoice,
-  title: "Steady Thermal",
-  summary: "Temperature and heat-flow distribution",
-  description: "Solve conduction through solid Tet4 or Tet10 meshes with prescribed temperatures, surface heat flux, and volumetric heat generation.",
-  imageAlt: "Steady thermal conduction example",
-  image: staticAnalysisImage,
-  tags: ["Solid", "Conduction", "Temperature", "Heat flux"]
-} satisfies AnalysisOption;
-
-const ANALYSIS_OPTIONS = [staticAnalysisOption, dynamicAnalysisOption, modalAnalysisOption, thermalAnalysisOption] as const;
+import { displayUnitText, formatMaterialProperty, type UnitSystem } from "../unitDisplay";
+import { QuantityField } from "./panels/QuantityField";
 
 interface MaterialLibraryModalProps {
   open: boolean;
@@ -230,17 +21,17 @@ interface MaterialLibraryModalProps {
   onClose: () => void;
 }
 
+const PROPERTY_ORDER = Object.keys(MATERIAL_PROPERTIES) as MaterialProperty[];
+const OPTIONAL_PROPERTIES: readonly MaterialProperty[] = ["ultimateStrength", "thermalConductivity", "thermalExpansionCoefficient"];
+
 type MaterialEditorDraft = {
   id: string;
   name: string;
   category: NonNullable<Material["category"]>;
-  youngsModulus: number;
-  poissonRatio: number;
-  density: number;
-  yieldStrength: number;
-  /** 0 means not specified; the ultimate safety-factor basis then stays unavailable. */
-  ultimateStrength: number;
-  thermalConductivity: number;
+  /** In stored units. NaN while a field is empty, which leaves an optional property unspecified, and while its text cannot be read. */
+  values: Record<MaterialProperty, number>;
+  /** The fields whose text cannot be read. */
+  unreadable?: readonly MaterialProperty[];
   printProfile?: Material["printProfile"];
 };
 
@@ -289,12 +80,7 @@ export function MaterialLibraryModal({
       id: preserveId ? source.id : crypto.randomUUID(),
       name: preserveId ? source.name : `${source.name} copy`,
       category: source.category ?? "metal",
-      youngsModulus: stressForEditor(source.youngsModulus, unitSystem),
-      poissonRatio: source.poissonRatio,
-      density: densityForEditor(source.density, unitSystem),
-      yieldStrength: stressForEditor(source.yieldStrength, unitSystem),
-      ultimateStrength: source.ultimateStrength ? stressForEditor(source.ultimateStrength, unitSystem) : 0,
-      thermalConductivity: source.thermalConductivity ?? 0,
+      values: Object.fromEntries(PROPERTY_ORDER.map((property) => [property, source[property] ?? Number.NaN])) as Record<MaterialProperty, number>,
       ...(source.printProfile ? { printProfile: structuredClone(source.printProfile) } : {})
     });
     setEditorError(null);
@@ -305,34 +91,10 @@ export function MaterialLibraryModal({
   }
   function saveEditor() {
     if (!editor || !onSaveCustomMaterial) return;
-    const canonical: CustomMaterial = {
-      id: editor.id,
-      name: editor.name.trim(),
-      category: editor.category,
-      youngsModulus: stressFromEditor(editor.youngsModulus, unitSystem),
-      poissonRatio: editor.poissonRatio,
-      density: densityFromEditor(editor.density, unitSystem),
-      yieldStrength: stressFromEditor(editor.yieldStrength, unitSystem),
-      ...(editor.ultimateStrength > 0 ? { ultimateStrength: stressFromEditor(editor.ultimateStrength, unitSystem) } : {}),
-      ...(editor.thermalConductivity > 0 ? { thermalConductivity: editor.thermalConductivity } : {}),
-      ...(editor.printProfile ? { printProfile: editor.printProfile } : {}),
-      verification: "user_supplied_unverified"
-    };
-    if (!canonical.name) return setEditorError("Enter a material name.");
-    if (![canonical.youngsModulus, canonical.density, canonical.yieldStrength].every((value) => Number.isFinite(value) && value > 0)) {
-      return setEditorError("Modulus, density, and yield strength must be finite positive values.");
-    }
-    if (!(Number.isFinite(canonical.poissonRatio) && canonical.poissonRatio > -1 && canonical.poissonRatio < 0.5)) {
-      return setEditorError("Poisson ratio must be greater than -1 and less than 0.5.");
-    }
-    if (!Number.isFinite(editor.ultimateStrength) || editor.ultimateStrength < 0) {
-      return setEditorError("Ultimate strength must be a positive value, or 0 to leave it unspecified.");
-    }
-    if (canonical.ultimateStrength !== undefined && canonical.ultimateStrength < canonical.yieldStrength) {
-      return setEditorError("Ultimate strength cannot be below the yield strength.");
-    }
-    onSaveCustomMaterial(canonical);
-    setDraftMaterialId(canonical.id);
+    const result = customMaterialFromDraft(editor);
+    if ("error" in result) return setEditorError(result.error);
+    onSaveCustomMaterial(result.material);
+    setDraftMaterialId(result.material.id);
     setEditor(null);
   }
   if (!open) return null;
@@ -382,12 +144,9 @@ export function MaterialLibraryModal({
                 {selectedIsCustom ? <p className="material-unverified">User-supplied · unverified</p> : null}
                 <PreviewRow label="Material behavior" value="Linear elastic" />
                 <PreviewRow label="Directional dependency" value="Isotropic" />
-                <PreviewRow label="Young's modulus" value={formatMaterialStress(selectedMaterial.youngsModulus, unitSystem)} />
-                <PreviewRow label="Poisson's ratio" value={String(selectedMaterial.poissonRatio)} />
-                <PreviewRow label="Density" value={formatDensity(selectedMaterial.density, "kg/m^3", unitSystem)} />
-                <PreviewRow label="Yield strength" value={formatMaterialStress(selectedMaterial.yieldStrength, unitSystem)} />
-                <PreviewRow label="Ultimate strength" value={selectedMaterial.ultimateStrength ? formatMaterialStress(selectedMaterial.ultimateStrength, unitSystem) : "Not specified"} />
-                <PreviewRow label="Thermal conductivity" value={selectedMaterial.thermalConductivity ? `${selectedMaterial.thermalConductivity} W/(m·K)` : "Not specified"} />
+                {PROPERTY_ORDER.map((property) => (
+                  <PreviewRow key={property} label={MATERIAL_PROPERTIES[property].label} value={formatMaterialProperty(selectedMaterial, property, unitSystem)} />
+                ))}
                 <div className="material-editor-actions">
                   <button className="secondary" type="button" onClick={() => beginEditor(selectedMaterial, false)} disabled={!onSaveCustomMaterial}>Duplicate &amp; edit</button>
                   {selectedIsCustom ? <button className="secondary" type="button" onClick={() => beginEditor(selectedMaterial, true)}>Edit</button> : null}
@@ -427,6 +186,43 @@ export function MaterialLibraryModal({
   );
 }
 
+/** The edited material in stored units, or what is wrong with it. An empty optional field stays unspecified. */
+export function customMaterialFromDraft(draft: MaterialEditorDraft): { material: CustomMaterial } | { error: string } {
+  const name = draft.name.trim();
+  const { youngsModulus, poissonRatio, density, yieldStrength, ultimateStrength, thermalConductivity, thermalExpansionCoefficient } = draft.values;
+  if (!name) return { error: "Enter a material name." };
+  const [unreadable] = draft.unreadable ?? [];
+  if (unreadable) return { error: `${MATERIAL_PROPERTIES[unreadable].label} cannot be read. Correct it${OPTIONAL_PROPERTIES.includes(unreadable) ? " or clear the field" : ""}.` };
+  if (![youngsModulus, density, yieldStrength].every((value) => value > 0 && Number.isFinite(value))) {
+    return { error: "Modulus, density, and yield strength must be finite positive values." };
+  }
+  if (!(poissonRatio > -1 && poissonRatio < 0.5)) {
+    return { error: "Poisson's ratio must be greater than -1 and less than 0.5." };
+  }
+  if (ultimateStrength <= 0 || thermalConductivity <= 0) {
+    return { error: "Ultimate strength and thermal conductivity must be positive. Leave a field empty if you do not know the value." };
+  }
+  if (ultimateStrength < yieldStrength) {
+    return { error: "Ultimate strength cannot be below the yield strength." };
+  }
+  if (Math.abs(thermalExpansionCoefficient) > MAX_THERMAL_EXPANSION_PER_KELVIN) {
+    return { error: "Thermal expansion is too large for a solid. Check its unit." };
+  }
+  const material: CustomMaterial = {
+    id: draft.id,
+    name,
+    category: draft.category,
+    youngsModulus,
+    poissonRatio,
+    density,
+    yieldStrength,
+    ...Object.fromEntries(OPTIONAL_PROPERTIES.flatMap((property) => Number.isFinite(draft.values[property]) ? [[property, draft.values[property]]] : [])),
+    ...(draft.printProfile ? { printProfile: draft.printProfile } : {}),
+    verification: "user_supplied_unverified"
+  };
+  return { material };
+}
+
 function materialForId(materialId: string, materials: readonly Material[]): Material | undefined {
   return materials.find((material) => material.id === materialId);
 }
@@ -439,10 +235,6 @@ function MaterialEditor({ draft, unitSystem, error, onChange, onCancel, onSave }
   onCancel: () => void;
   onSave: () => void;
 }) {
-  const stressUnit = unitSystem === "US" ? "ksi" : "MPa";
-  // Spelled the way formatDensity renders it, so the field the user types into and
-  // the preview row beside it read as the same unit rather than two notations.
-  const densityUnit = displayUnitText(unitSystem === "US" ? "lb/in^3" : "kg/m^3");
   return (
     <div className="material-editor">
       <h3>Edit custom material</h3>
@@ -451,35 +243,24 @@ function MaterialEditor({ draft, unitSystem, error, onChange, onCancel, onSave }
       <label>Category<select value={draft.category} onChange={(event) => onChange({ category: event.currentTarget.value as MaterialEditorDraft["category"] })}>
         <option value="metal">Metal</option><option value="plastic">Plastic</option><option value="composite">Composite</option><option value="resin">Resin</option>
       </select></label>
-      <label>Young&apos;s modulus ({stressUnit})<input type="number" min="0" step="any" value={draft.youngsModulus} onChange={(event) => onChange({ youngsModulus: Number(event.currentTarget.value) })} /></label>
-      <label>Poisson ratio<input type="number" min="-0.999" max="0.499" step="0.001" value={draft.poissonRatio} onChange={(event) => onChange({ poissonRatio: Number(event.currentTarget.value) })} /></label>
-      <label>Density ({densityUnit})<input type="number" min="0" step="any" value={draft.density} onChange={(event) => onChange({ density: Number(event.currentTarget.value) })} /></label>
-      <label>Yield strength ({stressUnit})<input type="number" min="0" step="any" value={draft.yieldStrength} onChange={(event) => onChange({ yieldStrength: Number(event.currentTarget.value) })} /></label>
-      <label>Ultimate strength ({stressUnit}, optional)<input type="number" min="0" step="any" value={draft.ultimateStrength} onChange={(event) => onChange({ ultimateStrength: Number(event.currentTarget.value) })} /></label>
-      <label>Thermal conductivity (W/(m·K))<input type="number" min="0" step="any" value={draft.thermalConductivity} onChange={(event) => onChange({ thermalConductivity: Number(event.currentTarget.value) })} /></label>
+      {PROPERTY_ORDER.map((property) => (
+        <QuantityField
+          key={property}
+          label={`${MATERIAL_PROPERTIES[property].label}${OPTIONAL_PROPERTIES.includes(property) ? " (optional)" : ""}`}
+          kind={MATERIAL_PROPERTIES[property].kind}
+          value={draft.values[property]}
+          unitSystem={unitSystem}
+          onChange={(value, empty) => onChange({
+            values: { ...draft.values, [property]: value },
+            unreadable: [...(draft.unreadable ?? []).filter((other) => other !== property), ...(Number.isNaN(value) && !empty ? [property] : [])]
+          })}
+        />
+      ))}
       {draft.printProfile ? <p className="material-editor-profile">Copied {draft.printProfile.process} print profile retained.</p> : <p className="material-editor-profile">No additive profile. CNC/bulk use is unvalidated.</p>}
       {error ? <p className="material-editor-error" role="alert">{error}</p> : null}
       <div className="material-editor-actions"><button className="secondary" type="button" onClick={onCancel}>Cancel edit</button><button className="primary" type="button" onClick={onSave}>Save custom material</button></div>
     </div>
   );
-}
-
-const PASCALS_PER_KSI = 6_894_757.293168;
-
-export function stressForEditor(pascals: number, unitSystem: UnitSystem): number {
-  return unitSystem === "US" ? pascals / PASCALS_PER_KSI : pascals / 1e6;
-}
-
-export function stressFromEditor(value: number, unitSystem: UnitSystem): number {
-  return value * (unitSystem === "US" ? PASCALS_PER_KSI : 1e6);
-}
-
-export function densityForEditor(kgPerM3: number, unitSystem: UnitSystem): number {
-  return unitSystem === "US" ? kgPerM3 / KG_PER_M3_PER_LB_PER_IN3 : kgPerM3;
-}
-
-export function densityFromEditor(value: number, unitSystem: UnitSystem): number {
-  return value * (unitSystem === "US" ? KG_PER_M3_PER_LB_PER_IN3 : 1);
 }
 
 function PreviewRow({ label, value }: { label: string; value: string }) {

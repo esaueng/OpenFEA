@@ -34,9 +34,9 @@ Supported mesh-native primitives:
 
 ## Solver Assumptions
 
-The CPU reference solver assumes small-strain, linear isotropic elasticity on Tet4 or Tet10 meshes. The sparse static path assembles a CSR stiffness matrix and solves free DOFs with conjugate gradient. The dynamic MDOF path uses positive lumped mass, optional Rayleigh damping, and Newmark average acceleration.
+The CPU reference solver assumes small-strain, linear isotropic elasticity on Tet4 or Tet10 meshes. The sparse static path assembles a CSR stiffness matrix and factors it with the numerical kernel. The dynamic MDOF path uses positive lumped mass, optional Rayleigh damping, and Newmark average acceleration, with one factorization per time-step size.
 
-Constraints must remove rigid-body modes. Missing or insufficient constraints are expected to fail clearly, usually through a singular CG system.
+Constraints must remove rigid-body modes. Missing or insufficient constraints are expected to fail clearly: the factorization finds a vanishing pivot, and the load does work on the free motion. If the load does not push that way, the solve succeeds and says that displacements are only relative.
 
 Production APIs do not fall back to local estimates, display-bounds proxy solves, or preview dynamic scaling. A model that identifies its mesh source as a display-bounds proxy is rejected with:
 
@@ -56,10 +56,10 @@ The static validation suite covers:
 
 - Axial bar tension: stress is checked against `F / A`, displacement against `F L / (A E)`, and reactions against the applied load.
 - Cantilever beam: tip displacement and stress are compared to elementary beam theory with coarse Tet4 tolerance.
-- Pressure patch: total load is checked as `pressure * selected surface area`.
+- Pressure patch: total load is checked as `pressure * selected surface area`. Pressure without a direction is checked on closed curved Tet10 solids (no net force or moment, work −3pV on a uniform expansion) and on the Lamé cylinder.
 - Body gravity: total reaction is checked as `density * volume * acceleration`.
 - Surface traction: Tri3/Tri6 integration is checked against `traction * selected surface area`.
-- Body force density: Tet4/Tet10 integration is checked against `force density * selected volume`, including positive HRZ Tet10 weights.
+- Body force density: Tet4/Tet10 integration is checked against `force density * selected volume`, and its nodal weights against the exact work on quadratic displacements.
 - Remote force: nodal distribution is checked against the requested resultant and remote-point moment; deficient selections must fail the 6x6 rank check.
 - Equivalent bolt preload: the opposing traction pair is checked for zero net force and moment and for static-only validation.
 
@@ -95,7 +95,7 @@ Complex geometry must provide an actual connected volume mesh for Core solving. 
 
 Core results include a solver surface mesh derived from the solved volume mesh. `surfaceMesh.nodeMap` is ordered one-to-one with `surfaceMesh.nodes` and maps each surface node back to its volume node id. Any field with `surfaceMeshRef` must be a node field with exactly one value per solver surface node. Displacement vectors and samples, when present, must use the same surface-node order.
 
-Static and dynamic Core results expose surface displacement and recovered nodal von Mises stress fields for visualization. The `displacement-surface` field uses millimeters and includes surface-node-aligned vectors. The `stress-surface` field uses MPa and is tagged with `visualizationSource: "volume_weighted_nodal_recovery"` and `engineeringSource: "raw_element_von_mises"`. It is not used as the engineering max. `summary.maxStress` and safety factor calculations stay tied to raw element von Mises values.
+Static and dynamic Core results expose surface displacement and recovered nodal von Mises stress fields for visualization. The `displacement-surface` field uses millimeters and includes surface-node-aligned vectors. The `stress-surface` field uses MPa and is tagged with `visualizationSource: "volume_weighted_nodal_recovery"` and `engineeringSource: "raw_element_von_mises"`. It is not used as the engineering max. `summary.maxStress`, the element field `stress-von-mises-element` and the element safety factor use the highest von Mises stress of each element, unaveraged between elements.
 
 The plot stress field is built by volume-weighted nodal recovery from connected element von Mises stress, then sampled through `surfaceMesh.nodeMap`. The cloud service must not fabricate surface samples from element stress by index. The `stress-visualization` diagnostic records engineering max stress in MPa, plot min/max stress in MPa, `volume_weighted_nodal_recovery`, surface node/triangle counts, stress/displacement field value counts, field alignment status, fixed/load centroids, and effective lever arm in millimeters.
 
@@ -130,10 +130,14 @@ The former container runner is retired and is not an execution path. Its fixture
 
 - CPU solving supports Tet4 and Tet10, but both remain small-strain linear elements and require valid, non-inverted Jacobians.
 - Remote force is a distributed wrench rather than rigid MPC coupling. Equivalent bolt preload is a bonded-linear load pair rather than contact or a fastener element.
-- The sparse static and thermal solvers use CG with automatic SSOR preconditioning and expect a symmetric positive-definite constrained system. The guarded CPU ceiling is 150,000 DOF.
-- Tie and initially closed frictionless small-sliding contact use node-to-surface penalty MPCs. Contact is linearized and bilateral; separation, re-closure, friction, and changing normals are not implemented.
-- Steady conduction supports temperature, surface heat flux, and volumetric generation. Thermal-stress coupling, convection, radiation, and transient thermal response are not implemented.
+- Every CPU solver factors its matrix directly and expects a symmetric positive-definite constrained system. A solution counts as converged by its backward error (at most 1e-13), because the relative residual of slender parts stalls near 1e-7 whatever the solver. Conjugate gradients with SSOR preconditioning take over for a single static load case or a thermal study whose factor does not fit in memory, and serve as an independent check in the tests.
+- The number of unknowns is limited to 500,000 DOF (166,666 nodes for a thermal study). Below that the memory of the factorization decides, and it depends on the shape of the part: see [solve-ladder.md](../../validation/solve-ladder.md).
+- Ties and contacts use a mortar method, so meshes that do not match pass a uniform stress to within 0.2% (`tests/connections.test.ts`). A contact without `separation` is linear and holds in both directions. A contact with `separation: true` opens, closes gaps and slides, with optional Coulomb friction, and is solved by `solveStaticNonlinear`. Gates: uniform pressure between non-matching meshes, gap closure, lift-off, Hertz line contact (peak pressure within 3%), and stick and slip limits (`tests/contact.test.ts`). Approximations: sliding stays small compared with a facet, and vibration, buckling and the other linear analyses hold the contact closed.
+- Steady conduction supports temperature, convection, surface heat flux, and volumetric generation (NAFEMS T4 within 0.1 °C). Radiation and transient thermal response are not implemented.
+- A `temperature` load applies thermal strain, uniform or per node, in static, contact and buckling solves. Coupling is one way: temperature drives stress, not the reverse, and material properties do not vary with temperature. Gates: stress-free expansion, a bar between rigid walls, a thick cylinder heated by conduction (hoop stress within 0.6%, second-order convergence) and Euler buckling of a heated column (`tests/thermal-stress.test.ts`).
+- Linear buckling and harmonic response are solved by `solveLinearBuckling` and `solveHarmonicResponse`; gates are in `tests/buckling.test.ts` and `tests/harmonic.test.ts`. Buckling factors come from the undeformed, linear part, so imperfections lower the real load.
 - The WebGPU operator supports explicit development benchmarks for connection-free static Tet4 models with zero prescribed displacement. Automatic routing is disabled because the CG vector/reduction loop still crosses the CPU/GPU boundary every iteration; it must become GPU-resident and pass end-to-end browser benchmarks before release routing is restored.
-- Large deformation, plasticity, and nonlinear material behavior are not implemented.
+- `solveStaticNonlinear` lets materials with a `hardening` curve yield: von Mises, isotropic hardening, implicit integration over load steps, on Tet10 only. When a part cannot carry the full load the solve returns the last state that held, with its share of the load in `nonlinear.loadFraction` and a warning. Gates: a bar along its hardening curve, Hill's thick cylinder (outer displacement within 1%, limit pressure within 2%), and yielding together with a closing gap (`tests/plasticity.test.ts`). Approximations: strains and rotations stay small, and unloading into the opposite direction has no Bauschinger effect. The linear solvers ignore the curve.
+- Large deformation, kinematic hardening, creep and rubber-like materials are not implemented.
 - The preview SDOF dynamic solver remains available only for legacy preview behavior. Complex Core FEA should use the MDOF dynamic solver.
 - The validation benchmarks are regression tests for Core behavior. They are not a substitute for mesh convergence, verification against reference solvers, or engineering certification.

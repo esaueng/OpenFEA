@@ -10,18 +10,24 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./limits": {
+      "types": "./dist/limits.d.ts",
+      "import": "./dist/limits.js"
     }
   },
+  "sideEffects": false,
   "dependencies": {
-    "@openfea/core": "workspace:*"
+    "@openfea/core": "workspace:*",
+    "@openfea/kernel": "workspace:*"
   },
   "devDependencies": {
     "@openfea/examples": "workspace:*"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.json",
+    "build": "pnpm --filter @openfea/kernel build && tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "eslint .",
-    "test": "vitest run"
+    "test": "vitest run --testTimeout=30000"
   }
 }

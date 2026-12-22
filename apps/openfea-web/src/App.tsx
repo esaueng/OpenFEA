@@ -2,14 +2,15 @@ import { trackUsage } from "./analytics";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { hasAutosavedWorkspace, readAutosavedThemeMode } from "./autosaveStorage";
 import { StartScreen } from "./components/StartScreen";
-
-type SampleModelId = "bracket" | "plate" | "cantilever";
-type SampleAnalysisType = "static_stress" | "dynamic_structural" | "modal_analysis" | "steady_state_thermal";
+import type { StudyAnalysisType } from "@openfea/schema";
+import type { SampleModelId } from "./lib/api";
+import { WorkspaceRestoringShell } from "./components/WorkspaceRestoringShell";
 
 export type WorkspaceInitialAction =
-  | { type: "loadSample"; sample?: SampleModelId; analysisType?: SampleAnalysisType }
+  | { type: "loadSample"; sample?: SampleModelId; analysisType?: StudyAnalysisType }
   | { type: "createProject" }
-  | { type: "openProject"; file: File };
+  | { type: "openProject"; file: File }
+  | { type: "openStored"; id: string };
 
 const lazyWorkspaceImport = () => import("./WorkspaceApp").then((module) => ({ default: module.WorkspaceApp }));
 const WorkspaceApp = lazy(lazyWorkspaceImport);
@@ -31,22 +32,6 @@ function NotFoundScreen() {
         </a>
       </section>
     </main>
-  );
-}
-
-/**
- * Neutral shell shown while the workspace chunk loads on a restore.
- *
- * The start screen used to fill this gap, so reloading a saved project
- * flashed "Create new project" before the restored workspace appeared. When
- * the user is arriving *from* the start screen the fallback is continuous and
- * stays as it was; only the restore path needs something neutral.
- */
-function WorkspaceRestoringShell({ themeMode }: { themeMode: "dark" | "light" }) {
-  return (
-    <div className={`workspace-restoring theme-${themeMode}`} role="status" aria-live="polite">
-      <span>Restoring your workspace...</span>
-    </div>
   );
 }
 
@@ -82,6 +67,7 @@ function WorkspaceRoute() {
       onLoadSample={(sample, analysisType) => openWorkspace({ type: "loadSample", sample, analysisType })}
       onCreateProject={() => openWorkspace({ type: "createProject" })}
       onOpenProject={(file) => openWorkspace({ type: "openProject", file })}
+      onOpenStored={(id) => openWorkspace({ type: "openStored", id })}
     />
   );
 

@@ -1,49 +1,26 @@
 import { finiteExtrema, type FiniteExtrema } from "@openfea/core";
-import { isModalResultSummary, isStructuralResultSummary, isThermalResultSummary } from "@openfea/schema/resultKinds";
-import type { DisplayFace, ResultField, ResultSummary, StructuralResultSummary } from "@openfea/schema";
+import { isStructuralResultSummary, studyTypeOfResult } from "@openfea/schema/resultKinds";
+import { STUDY_TYPES } from "@openfea/study-core";
+import type { ResultField, ResultSummary, StructuralResultSummary } from "@openfea/schema";
 import { semanticResultFieldKey, stressComponentForField } from "./resultSelection";
 import { formatDisplayNumber } from "./formatDisplayNumber";
 import type { ResultMode } from "./workspaceViewTypes";
 
-export type ResultFieldMode = "stress" | "displacement" | "safety_factor" | "velocity" | "acceleration" | "mode_shape" | "temperature" | "heat_flux";
-
 export function compatibleResultModeForSummary(summary: ResultSummary | null | undefined, currentMode: ResultMode): ResultMode {
   if (!summary) return currentMode;
-  if (isThermalResultSummary(summary)) {
-    return currentMode === "temperature" || currentMode === "heat_flux" ? currentMode : "temperature";
-  }
-  if (isModalResultSummary(summary)) return "mode_shape";
-  if (summary.transient) {
-    return currentMode === "stress" || currentMode === "displacement" || currentMode === "safety_factor" || currentMode === "velocity" || currentMode === "acceleration"
-      ? currentMode
-      : "stress";
-  }
-  return currentMode === "stress" || currentMode === "displacement" || currentMode === "safety_factor" ? currentMode : "stress";
+  const modes = resultModesForSummary(summary);
+  return modes.includes(currentMode) ? currentMode : modes[0]!;
 }
 
-export interface FaceResultSample {
-  face: DisplayFace;
-  value: number;
-  normalized: number;
-  fieldSamples?: FieldResultSample[];
-  diagnostic?: string;
-}
-
-export interface FieldResultSample {
-  point: [number, number, number];
-  normal: [number, number, number];
-  value: number;
-  normalized: number;
-  vector?: [number, number, number];
-}
-
-export type ResultProbeTone = "max" | "mid" | "min";
-
-export interface FaceResultProbeSample {
-  face: DisplayFace;
-  value: number;
-  label: string;
-  tone: ResultProbeTone;
+/** The plots a result has, the one a finished run opens on first. */
+export function resultModesForSummary(summary: ResultSummary): readonly ResultMode[] {
+  const modes: readonly ResultMode[] = STUDY_TYPES[studyTypeOfResult(summary)].resultFields;
+  if (!isStructuralResultSummary(summary)) return modes;
+  return modes.filter((mode) => {
+    if (mode === "contact_pressure") return Boolean(summary.nonlinear?.contacts?.length);
+    if (mode === "plastic_strain") return Boolean(summary.nonlinear?.plasticity);
+    return true;
+  });
 }
 
 export function resultFrameIndexes(fields: ResultField[]): number[] {
@@ -67,6 +44,22 @@ export function dynamicPlaybackFrames(fields: ResultField[]): DynamicPlaybackFra
     .sort((left, right) => left.frameIndex - right.frameIndex);
 }
 
+/**
+ * Frame a finished run opens on. A transient starts at rest, so its first frame is
+ * an empty contour; the frame with the highest stress is the one it was run for.
+ */
+export function openingResultFrameIndex(summary: ResultSummary, fields: readonly ResultField[]): number {
+  if (!isStructuralResultSummary(summary) || !summary.transient) return 0;
+  let peak = { frameIndex: 0, value: 0 };
+  for (const { type, frameIndex, values } of fields) {
+    if (type !== "stress" || typeof frameIndex !== "number") continue;
+    // A field's own max can hold the whole run's range, so it is read from the values.
+    const value = finiteExtrema(values)?.max ?? 0;
+    if (value > peak.value) peak = { frameIndex, value };
+  }
+  return peak.frameIndex;
+}
+
 export function hasDynamicPlaybackFrames(summary: Pick<StructuralResultSummary, "transient">, fields: ResultField[]): boolean {
   if (!summary.transient || !Number.isFinite(summary.transient.frameCount) || summary.transient.frameCount <= 1) return false;
   const framedFields = fields.filter((field) => typeof field.frameIndex === "number");
@@ -81,12 +74,19 @@ export function hasDynamicPlaybackFrames(summary: Pick<StructuralResultSummary, 
   return frameIndexes.size > 1 && dynamicPlaybackFrames(fields).length > 1;
 }
 
-export function synthesizeModalPhaseFields(fields: ResultField[], modeIndex: number, frameCount = 24): ResultField[] {
+const MODAL_PHASE_FRAMES = 24;
+
+/** Share of a mode shape's amplitude at one frame of its cycle, from 1 to -1. */
+export function modalPhaseFactor(frameIndex: number, frameCount = MODAL_PHASE_FRAMES): number {
+  return Math.cos(2 * Math.PI * frameIndex / frameCount);
+}
+
+export function synthesizeModalPhaseFields(fields: ResultField[], modeIndex: number, frameCount = MODAL_PHASE_FRAMES): ResultField[] {
   const modeFields = fields.filter((field) => field.type === "mode_shape" && field.modeIndex === modeIndex);
   if (!modeFields.length) return [];
   const count = Math.max(2, Math.floor(frameCount));
   return Array.from({ length: count }, (_, frameIndex) => {
-    const factor = Math.cos(2 * Math.PI * frameIndex / count);
+    const factor = modalPhaseFactor(frameIndex, count);
     const magnitudeFactor = Math.abs(factor);
     return modeFields.map((field) => ({
       ...field,
@@ -787,199 +787,6 @@ function interpolationBoundsForFramePosition(frameIndexes: number[], framePositi
   return { lowerFrame, upperFrame, blend };
 }
 
-export function resultSamplesForFaces(faces: DisplayFace[], fields: ResultField[], mode: ResultFieldMode): FaceResultSample[] {
-  const field = resultFieldForMode(fields, mode);
-  const mapped = field ? mappedValuesForFaces(faces, field, mode) : {
-    values: faces.map(() => neutralValue(mode)),
-    diagnostic: undefined
-  };
-  const mappedExtent = finiteExtrema(mapped.values) ?? { min: 0, max: 0 };
-  const min = Number.isFinite(field?.min) ? Number(field?.min) : mappedExtent.min;
-  const max = Number.isFinite(field?.max) ? Number(field?.max) : mappedExtent.max;
-  const fieldSamples = field?.samples?.map((sample) => ({
-    point: sample.point,
-    normal: sample.normal,
-    value: sample.value,
-    normalized: normalizeValueForRender(sample.value, min, max),
-    ...(sample.vector ? { vector: sample.vector } : {})
-  }));
-  return faces.map((face, index) => ({
-    face,
-    value: mapped.values[index] ?? 0,
-    normalized: normalizeValueForRender(mapped.values[index] ?? 0, min, max),
-    ...(fieldSamples?.length ? { fieldSamples } : {}),
-    ...(mapped.diagnostic ? { diagnostic: mapped.diagnostic } : {})
-  }));
-}
-
-export function resultProbeSamplesForFaces(faces: DisplayFace[], fields: ResultField[], mode: ResultFieldMode): FaceResultProbeSample[] {
-  const field = resultFieldForMode(fields, mode);
-  if (!field?.values.length) return [];
-  const samples = resultSamplesForFaces(faces, fields, mode)
-    .filter((sample) => Number.isFinite(sample.value))
-    .sort((left, right) => {
-      const difference = mode === "safety_factor" ? left.value - right.value : right.value - left.value;
-      return Math.abs(difference) > 1e-9 ? difference : left.face.id.localeCompare(right.face.id);
-    });
-  if (!samples.length) return [];
-  const midIndex = Math.max(0, Math.ceil(samples.length / 2) - 1);
-  const picks = [
-    { sample: samples[0]!, tone: "max" as const },
-    { sample: samples[midIndex]!, tone: "mid" as const },
-    { sample: samples[samples.length - 1]!, tone: "min" as const }
-  ];
-  return picks.map(({ sample, tone }) => ({
-    face: sample.face,
-    value: sample.value,
-    label: resultProbeLabel(mode, sample.value, field.units),
-    tone
-  }));
-}
-
-function resultFieldForMode(fields: ResultField[], mode: ResultFieldMode): ResultField | undefined {
-  return fields.find((candidate) => candidate.type === mode && candidate.location === "face")
-    ?? fields.find((candidate) => candidate.type === mode && candidate.samples?.length)
-    ?? fields.find((candidate) => candidate.type === mode);
-}
-
-function mappedValuesForFaces(faces: DisplayFace[], field: ResultField, mode: ResultFieldMode): { values: number[]; diagnostic?: string } {
-  if (field.location === "face" && field.values.length === faces.length) {
-    return { values: faces.map((_, index) => finiteOrNeutral(field.values[index], mode)) };
-  }
-  if (field.samples?.length) {
-    const values = faces.map((face) => interpolatedFieldSampleValue(face.center, field.samples!, mode));
-    const faceBounds = displayFaceBounds(faces);
-    const bounds = sampleBounds(field.samples);
-    const diagnostic = coordinateSpaceDiagnostic(bounds, faceBounds);
-    logDebugResultMapping(field, mode, bounds, faceBounds, values);
-    return { values, ...(diagnostic ? { diagnostic } : {}) };
-  }
-  return {
-    values: faces.map(() => neutralValue(mode)),
-    diagnostic: `Solver ${field.location} ${field.type} field cannot be mapped to display faces without sample coordinates.`
-  };
-}
-
-function sampleBounds(samples: NonNullable<ResultField["samples"]>) {
-  const min: [number, number, number] = [Infinity, Infinity, Infinity];
-  const max: [number, number, number] = [-Infinity, -Infinity, -Infinity];
-  for (const sample of samples) {
-    for (const axis of [0, 1, 2] as const) {
-      const coordinate = sample.point[axis] ?? 0;
-      min[axis] = Math.min(min[axis], coordinate);
-      max[axis] = Math.max(max[axis], coordinate);
-    }
-  }
-  return { min, max };
-}
-
-function displayFaceBounds(faces: DisplayFace[]) {
-  const min: [number, number, number] = [Infinity, Infinity, Infinity];
-  const max: [number, number, number] = [-Infinity, -Infinity, -Infinity];
-  for (const face of faces) {
-    for (const axis of [0, 1, 2] as const) {
-      const coordinate = face.center[axis] ?? 0;
-      min[axis] = Math.min(min[axis], coordinate);
-      max[axis] = Math.max(max[axis], coordinate);
-    }
-  }
-  return { min, max };
-}
-
-function coordinateSpaceDiagnostic(
-  sample: { min: [number, number, number]; max: [number, number, number] },
-  face: { min: [number, number, number]; max: [number, number, number] }
-) {
-  const sampleExtent = boundsExtent(sample);
-  const faceExtent = boundsExtent(face);
-  if (!Number.isFinite(sampleExtent) || !Number.isFinite(faceExtent) || sampleExtent <= 1e-12 || faceExtent <= 1e-12) return undefined;
-  const ratio = Math.max(sampleExtent / faceExtent, faceExtent / sampleExtent);
-  return ratio > 25 ? "Result samples appear to be in a different coordinate space than the display model." : undefined;
-}
-
-function boundsExtent(bounds: { min: [number, number, number]; max: [number, number, number] }) {
-  return Math.max(
-    bounds.max[0] - bounds.min[0],
-    bounds.max[1] - bounds.min[1],
-    bounds.max[2] - bounds.min[2]
-  );
-}
-
-function logDebugResultMapping(
-  field: ResultField,
-  mode: ResultFieldMode,
-  bounds: { min: [number, number, number]; max: [number, number, number] },
-  faceBounds: { min: [number, number, number]; max: [number, number, number] },
-  values: number[]
-) {
-  if (typeof window === "undefined") return;
-  if (new URLSearchParams(window.location.search).get("debugResults") !== "1") return;
-  console.info("[OpenFEA debugResults] result sample face mapping", {
-    mode,
-    fieldId: field.id,
-    fieldType: field.type,
-    fieldLocation: field.location,
-    sampleBounds: bounds,
-    displayFaceBounds: faceBounds,
-    fieldMin: field.min,
-    fieldMax: field.max,
-    mappedFaceValues: values.slice(0, 8)
-  });
-}
-
-function neutralValue(mode: ResultFieldMode): number {
-  if (mode === "safety_factor") return 1;
-  return 0;
-}
-
-function finiteOrNeutral(value: unknown, mode: ResultFieldMode): number {
-  const numeric = Number(value);
-  return Number.isFinite(numeric) ? numeric : neutralValue(mode);
-}
-
-function interpolatedFieldSampleValue(point: [number, number, number], samples: NonNullable<ResultField["samples"]>, mode: ResultFieldMode): number {
-  const neighbors: Array<{ sample: NonNullable<ResultField["samples"]>[number]; distanceSq: number }> = [];
-  const maxNeighbors = Math.min(8, Math.max(3, samples.length));
-  for (const sample of samples) {
-    const distanceSq = squaredDistance(point, sample.point);
-    if (!Number.isFinite(sample.value) || !Number.isFinite(distanceSq)) continue;
-    let index = neighbors.length;
-    while (index > 0 && distanceSq < neighbors[index - 1]!.distanceSq) index -= 1;
-    if (index >= maxNeighbors) continue;
-    neighbors.splice(index, 0, { sample, distanceSq });
-    if (neighbors.length > maxNeighbors) neighbors.pop();
-  }
-  const exact = neighbors.find((entry) => entry.distanceSq <= 1e-18);
-  if (exact) return exact.sample.value;
-  let weighted = 0;
-  let totalWeight = 0;
-  for (const neighbor of neighbors) {
-    const weight = 1 / Math.max(neighbor.distanceSq, 1e-18);
-    weighted += neighbor.sample.value * weight;
-    totalWeight += weight;
-  }
-  return totalWeight > 0 ? weighted / totalWeight : neutralValue(mode);
-}
-
-function squaredDistance(left: [number, number, number], right: [number, number, number]) {
-  const dx = left[0] - right[0];
-  const dy = left[1] - right[1];
-  const dz = left[2] - right[2];
-  return dx * dx + dy * dy + dz * dz;
-}
-
-export function normalizeValueForLegend(value: number, min: number, max: number): number {
-  const range = max - min;
-  if (!Number.isFinite(range) || Math.abs(range) < 1e-9) return 0.5;
-  return Math.max(0, Math.min(1, (value - min) / range));
-}
-
-export function normalizeValueForRender(value: number, min: number, max: number): number {
-  const range = max - min;
-  if (!Number.isFinite(value) || !Number.isFinite(range) || Math.abs(range) < 1e-12) return 0;
-  return Math.max(0, Math.min(1, (value - min) / range));
-}
-
 export function fieldWithOwnValueRange(field: ResultField): ResultField {
   if (typeof field.frameIndex === "number") return field;
   const valueExtent = finiteExtrema(field.values);
@@ -1097,18 +904,6 @@ function interpolateVector(lowerVector: [number, number, number] | undefined, up
 
 function lerp(left: number, right: number, blend: number): number {
   return left + (right - left) * Math.max(0, Math.min(1, blend));
-}
-
-function resultProbeLabel(mode: ResultFieldMode, value: number, units = "") {
-  const unit = units ? ` ${units}` : "";
-  if (mode === "displacement") return `Disp: ${formatResultValue(value)}${unit}`;
-  if (mode === "velocity") return `Vel: ${formatResultValue(value)}${unit}`;
-  if (mode === "acceleration") return `Accel: ${formatResultValue(value)}${unit}`;
-  if (mode === "safety_factor") return `FoS: ${formatResultValue(value)}`;
-  if (mode === "mode_shape") return `Amplitude: ${formatResultValue(value)}${unit}`;
-  if (mode === "temperature") return `Temperature: ${formatResultValue(value)}${unit}`;
-  if (mode === "heat_flux") return `Heat flux: ${formatResultValue(value)}${unit}`;
-  return `Stress: ${formatResultValue(value)}${unit}`;
 }
 
 /**

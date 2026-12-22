@@ -1,17 +1,18 @@
-import type { ReactElement, ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, test, vi } from "vitest";
 import { bracketDisplayModel } from "@openfea/samples";
 import type { DisplayModel, Load, MeshConvergenceRecord, Project, ResultSummary, Study } from "@openfea/schema";
-import { StudySchema } from "@openfea/schema";
+import { STUDY_ANALYSIS_TYPES, StudySchema } from "@openfea/schema";
+import { STUDY_TYPES } from "@openfea/study-core";
 import { RightPanel } from "../RightPanel";
-import type { StepId } from "../StepNav";
+import { QuantityField, quantityFromText, quantityText } from "./QuantityField";
+import type { StepId } from "../../state/steps";
 import { readinessForStudy } from "../../runReadiness";
 import { assignedFaceTintsForStudy, LOAD_FACE_TINT, SUPPORT_FACE_TINT } from "../../assignedFaceTints";
 import { stepFaceLabelForUnits } from "../../stepFaceLabels";
 import { areaForUnits, formatArea, temperatureForUnits } from "../../unitDisplay";
 import { directionVectorForLabel } from "../../loadPreview";
-import { additionalFacesReducer, DisplacementField, duplicateLoadFeedback, justAddedLoadAfterChange, LoadEditForm, loadDirectionDescription, multiFaceLoadNote, storedLoadDirectionLabel, SupportEditForm, TemperatureField } from "./SupportsLoadsPanels";
+import { additionalFacesReducer, duplicateFeedback, justAddedAfterChange, LoadEditForm, loadDirectionDescription, multiFaceLoadNote, storedLoadDirectionLabel, SupportEditForm } from "./SupportsLoadsPanels";
 
 // An imperial (US) project on an imported STEP part. Face labels carry the
 // importer's mm² area suffix, exactly as stepFaces.ts writes and saves them.
@@ -34,7 +35,7 @@ const faces = [
   { id: "step-face-3", label: "Cylindrical hole wall F3 (1,935 mm²)", area: 1935.48 }
 ];
 const displayModel: DisplayModel = {
-  id: "display-step",
+  id: "display-uploaded",
   name: "bracket.step",
   bodyCount: 1,
   faces: faces.map((face, index) => ({ ...face, color: "#8b949e", center: [index, 0, 0], normal: [0, 0, 1], stressValue: 0, surfaceType: "planar" }))
@@ -112,8 +113,6 @@ function renderPanel(activeStep: StepId, overrides: Partial<Parameters<typeof Ri
       onRemoveLoad={vi.fn()}
       onGenerateMesh={vi.fn()}
       onCancelMesh={vi.fn()}
-      onRunSimulation={vi.fn()}
-      onCancelSimulation={vi.fn()}
       canRunSimulation={false}
       missingRunItems={[]}
       resultPlaybackPlaying={false}
@@ -127,27 +126,6 @@ function renderPanel(activeStep: StepId, overrides: Partial<Parameters<typeof Ri
       {...overrides}
     />
   );
-}
-
-/** The <input> inside a field element, found without a DOM by walking the element tree. */
-function inputIn(node: ReactNode): ReactElement<{ value: string; onChange: (event: { currentTarget: { value: string } }) => void }> {
-  const queue: ReactNode[] = [node];
-  while (queue.length) {
-    const current = queue.shift();
-    if (Array.isArray(current)) {
-      queue.push(...(current as ReactNode[]));
-      continue;
-    }
-    if (!current || typeof current !== "object" || !("props" in current)) continue;
-    const element = current as ReactElement<{ children?: ReactNode }>;
-    if (element.type === "input") return element as never;
-    queue.push(element.props.children);
-  }
-  throw new Error("No input in field");
-}
-
-function typeInto(field: ReactElement, value: string) {
-  inputIn(field).props.onChange({ currentTarget: { value } });
 }
 
 describe("imperial project walk-through: supports, loads and mesh read in project units", () => {
@@ -175,18 +153,15 @@ describe("imperial project walk-through: supports, loads and mesh read in projec
       constraints: [{ id: "t-1", type: "prescribed_temperature", selectionRef: namedSelections[1]!.id, parameters: { value: 100, units: "°C" }, status: "complete" }]
     });
     const html = renderPanel("supports", { study: thermal, draftSupportTemperature: 20 });
-    expect(html).toContain('type="number" value="68"');
-    expect(html).toContain("<span>°F</span>");
-    expect(html).toContain("Prescribed temperature (212 °F)");
+    expect(html).toMatch(/<input type="text"[^>]* value="68"\/><span[^>]*>°F<\/span>/);
+    expect(html).toContain("Fixed temperature (212 °F)");
     expect(html).not.toContain("°C");
 
     // Typing 212 °F drafts 100 °C — the value the solver consumes.
-    const onChange = vi.fn();
-    typeInto(TemperatureField({ valueCelsius: 20, unitSystem: "US", onChange }), "212");
-    expect(onChange).toHaveBeenCalledWith(100);
-    expect(inputIn(TemperatureField({ valueCelsius: 20, unitSystem: "US", onChange })).props.value).toBe("68");
+    expect(quantityFromText("212", "temperature", "US")).toBe(100);
+    expect(quantityText(20, "temperature", "US")).toBe("68");
     // Metric projects are unchanged.
-    expect(inputIn(TemperatureField({ valueCelsius: 20, unitSystem: "SI", onChange })).props.value).toBe("20");
+    expect(quantityText(20, "temperature", "SI")).toBe("20");
     expect(temperatureForUnits(32, "°F", "SI")).toEqual({ value: 0, units: "°C" });
   });
 
@@ -198,27 +173,23 @@ describe("imperial project walk-through: supports, loads and mesh read in projec
     expect(renderPanel("supports", { study: displaced })).toContain("Prescribed displacement (0.1 in x)");
     expect(renderPanel("supports", { project: metricProject, study: displaced })).toContain("Prescribed displacement (2.54 mm x)");
 
-    const onChange = vi.fn();
-    const field = DisplacementField({ valueMm: 2.54, unitSystem: "US", onChange });
-    expect(inputIn(field).props.value).toBe("0.1");
-    expect(renderToStaticMarkup(field)).toContain("<span>in</span>");
-    typeInto(field, "0.5");
-    expect(onChange).toHaveBeenLastCalledWith(12.7);
-    typeInto(DisplacementField({ valueMm: 0, unitSystem: "SI", onChange }), "3");
-    expect(onChange).toHaveBeenLastCalledWith(3);
+    expect(quantityText(2.54, "length", "US")).toBe("0.1");
+    expect(quantityFromText("0.5", "length", "US")).toBe(12.7);
+    expect(quantityFromText("3", "length", "SI")).toBe(3);
+    const field = renderToStaticMarkup(<QuantityField label="Displacement" kind="length" value={2.54} unitSystem="US" onChange={vi.fn()} />);
+    expect(field).toMatch(/value="0\.1"\/><span[^>]*>in<\/span>/);
   });
 
-  test("remote point coordinates name their frame instead of a length unit", () => {
+  test("a part without a known scale asks for no remote point, instead of a number without a unit", () => {
     const html = renderPanel("loads", { selectedFace: displayModel.faces[0]!, selectedLoadPoint: [1, 2, 3], draftLoadType: "remote_force" });
-    expect(html).toContain("Remote point coordinates (viewer frame)");
-    expect(html).toContain('aria-label="Remote point X (viewer frame)"');
-    expect(html).toContain("not in values");
+    expect(html).toContain("The scale of this part is not known");
+    expect(html).not.toMatch(/<label class="field">X</);
   });
 
   test("mesh element sizes and convergence rungs read in project units", () => {
-    expect(renderPanel("mesh")).toContain("target element size 0.472 in");
-    expect(renderPanel("mesh")).not.toContain("element size 12 mm");
-    expect(renderPanel("mesh", { project: metricProject })).toContain("target element size 12 mm");
+    expect(renderPanel("mesh")).toContain("target element size 0.295 in");
+    expect(renderPanel("mesh")).not.toContain("element size 7.5 mm");
+    expect(renderPanel("mesh", { project: metricProject })).toContain("target element size 7.5 mm");
 
     const meshed: Study = {
       ...study,
@@ -260,21 +231,21 @@ describe("edit forms name a face picked in the viewer in project units", () => {
 
   test("an imperial project reads the picked face's area in in², not the stored mm² suffix", () => {
     for (const html of [supportForm("US"), loadForm("US")]) {
-      expect(html).toContain("<span>Move to -Z planar face F2 (2 in²) (picked in the viewer)</span>");
-      expect(html).toContain('aria-label="Move to -Z planar face F2 (2 in²)"');
+      expect(html).toContain(">Move it to -Z planar face F2 (2 in²)</button>");
       expect(html).not.toContain("mm²");
     }
   });
 
   test("a metric project keeps the stored label", () => {
     for (const html of [supportForm("SI"), loadForm("SI")]) {
-      expect(html).toContain("<span>Move to -Z planar face F2 (1,290 mm²) (picked in the viewer)</span>");
+      expect(html).toContain(">Move it to -Z planar face F2 (1,290 mm²)</button>");
     }
   });
 
   test("the offer is absent when the pick is the entry's own face", () => {
     const html = renderToStaticMarkup(<SupportEditForm support={fixedSupport} study={editingStudy} displayModel={displayModel} unitSystem="US" retargetFace={displayModel.faces[0]!} onSave={vi.fn()} onCancel={vi.fn()} />);
-    expect(html).not.toContain("picked in the viewer");
+    expect(html).not.toContain("Move it to");
+    expect(html).toContain("To move it, pick another face in the viewer.");
   });
 });
 
@@ -286,28 +257,6 @@ describe("load direction radio group", () => {
     expect(radios).toHaveLength(3);
     expect(radios.filter((radio) => radio.includes('aria-checked="true"') && radio.includes('tabindex="0"'))).toHaveLength(1);
     expect(radios.filter((radio) => radio.includes('aria-checked="false"') && radio.includes('tabindex="-1"'))).toHaveLength(2);
-  });
-});
-
-describe("assembly connections", () => {
-  const twoBodies: DisplayModel = { ...displayModel, bodyCount: 2 };
-  const connected: Study = {
-    ...study,
-    contacts: [
-      { id: "connection-contact", type: "contact", source: namedSelections[0]!.id, target: namedSelections[1]!.id, formulation: "frictionless", kinematics: "small_sliding", status: "ready" },
-      { id: "connection-tie", type: "tie", source: namedSelections[1]!.id, target: namedSelections[2]!.id, kinematics: "small_sliding", status: "ready" }
-    ]
-  };
-
-  test("labels every existing contact connection as a penalty approximation, not just the draft", () => {
-    const html = renderPanel("mesh", { displayModel: twoBodies, study: connected });
-    expect(html.match(/<div class="load-case-row connection-row">/g)).toHaveLength(2);
-    // One chip, on the contact row only: tied and fused rows are not approximated that way.
-    expect(html.match(/<span class="result-tier-chip approximation"[^>]*>Penalty contact \(approximation\)<\/span>/g)).toHaveLength(1);
-    const contactRow = html.slice(html.indexOf("Frictionless contact</strong>"), html.indexOf("Tied</strong>"));
-    expect(contactRow).toContain("Penalty contact (approximation)");
-    // The draft form defaults to Tied, so the draft callout is not what carries the caveat here.
-    expect(html).not.toContain("node-to-surface penalty contact. Large sliding");
   });
 });
 
@@ -327,7 +276,7 @@ describe("multi-face supports and loads stay visible after creation", () => {
   test("load rows list every face and say a total force is shared by area", () => {
     const html = renderPanel("loads", { study: multiFaceStudy });
     expect(html).toContain("-Z planar face F2 (2 in²) +2 faces");
-    expect(html).toContain("Faces (3): -Z planar face F2 (2 in²) + Cylindrical hole wall F3 (3 in²) + +Z planar face F1 (1 in²) — total force shared by area");
+    expect(html).toContain("Faces (3): -Z planar face F2 (2 in²) + Cylindrical hole wall F3 (3 in²) + +Z planar face F1 (1 in²) (total force shared by area)");
   });
 
   test("single-face rows are unchanged", () => {
@@ -463,18 +412,18 @@ describe("load rows and the add flow agree with the form that created them (live
   test("right after Add the still-selected face reads as added, not as a duplicate; a genuine duplicate is still refused", () => {
     const draftKey = [topSelection.id, "force", 500, "-Z"].join("|");
     // Before the Add: nothing to compare against.
-    let justAdded = justAddedLoadAfterChange([], [], draftKey, null);
-    expect(duplicateLoadFeedback(undefined, justAdded, draftKey)).toBeNull();
+    let justAdded = justAddedAfterChange([], [], draftKey, null);
+    expect(duplicateFeedback(undefined, justAdded, draftKey)).toBeNull();
     // The Add succeeds: one new load from the unchanged draft is the one just created.
-    justAdded = justAddedLoadAfterChange([], ["load-2"], draftKey, justAdded);
-    expect(duplicateLoadFeedback("load-2", justAdded, draftKey)).toBe("just_added");
+    justAdded = justAddedAfterChange([], ["load-2"], draftKey, justAdded);
+    expect(duplicateFeedback("load-2", justAdded, draftKey)).toBe("just_added");
     // Change the magnitude and come back: that is a real duplicate again.
     const otherKey = [topSelection.id, "force", 600, "-Z"].join("|");
-    justAdded = justAddedLoadAfterChange(["load-2"], ["load-2"], otherKey, justAdded);
+    justAdded = justAddedAfterChange(["load-2"], ["load-2"], otherKey, justAdded);
     expect(justAdded).toBeNull();
-    expect(duplicateLoadFeedback("load-2", justAddedLoadAfterChange(["load-2"], ["load-2"], draftKey, justAdded), draftKey)).toBe("duplicate");
+    expect(duplicateFeedback("load-2", justAddedAfterChange(["load-2"], ["load-2"], draftKey, justAdded), draftKey)).toBe("duplicate");
     // An older identical load is always a duplicate.
-    expect(duplicateLoadFeedback("load-1", { loadId: "load-2", draftKey }, draftKey)).toBe("duplicate");
+    expect(duplicateFeedback("load-1", { entryId: "load-2", draftKey }, draftKey)).toBe("duplicate");
 
     // Rendered: a face that already carries the identical load still shows the red error and a disabled Add.
     const html = renderPanel("loads", { project: metricProject, displayModel: bracketDisplayModel, study: { ...bracketStudy, loads: [added] }, selectedFace: topFace, draftLoadValue: 500, draftLoadDirection: "-Z" });
@@ -487,19 +436,19 @@ describe("per-component fixed and symmetry supports (plan 036 R1.4)", () => {
   const partial: Study["constraints"][number] = { id: "fs-partial", type: "fixed", selectionRef: namedSelections[0]!.id, parameters: { label: "FS 1", components: ["x", "z"] }, status: "complete" };
   const symmetry: Study["constraints"][number] = { id: "sym-1", type: "symmetry", selectionRef: namedSelections[1]!.id, parameters: { label: "SYM 1" }, status: "complete" };
 
-  test("support rows describe the components each support holds, and label them development-grade", () => {
+  test("support rows describe the components each support holds, and say that they are new", () => {
     const html = renderPanel("supports", { study: { ...study, constraints: [partial, symmetry] } });
     expect(html).toContain("FS 1 · Fixed support (X, Z; Y free)");
     expect(html).toContain("SYM 1 · Symmetry / roller (holds Z, the face normal)");
-    expect(html).toContain("development-grade");
+    expect(html).toContain("Symmetry and partly fixed supports are new");
     const classic = renderPanel("supports", { study: { ...study, constraints: [{ ...partial, parameters: { label: "FS 1" } }] } });
     expect(classic).toContain("FS 1 · Fixed support (X, Y, Z)");
-    expect(classic).not.toContain("development-grade");
+    expect(classic).not.toContain("are new");
   });
 
   test("the add form offers symmetry, and held directions as a radio group defaulting to all three", () => {
     const html = renderPanel("supports", { selectedFace: displayModel.faces[0]! });
-    expect(html).toContain('<option value="symmetry">Symmetry / roller</option>');
+    expect(html).toContain('<option value="symmetry">Symmetry</option>');
     const group = html.match(/<div class="segmented" role="radiogroup" aria-labelledby="fixed-components-label"[^>]*>([\s\S]*?)<\/div>/)?.[1] ?? "";
     const radios = group.match(/<button[^>]*role="radio"[^>]*>[^<]*/g) ?? [];
     expect(radios).toHaveLength(2);
@@ -510,7 +459,7 @@ describe("per-component fixed and symmetry supports (plan 036 R1.4)", () => {
   test("a modal study offers symmetry but not prescribed displacement", () => {
     const modal = { ...study, type: "modal_analysis", solverSettings: { modeCount: 6 } } as unknown as Study;
     const html = renderPanel("supports", { study: modal, selectedFace: displayModel.faces[0]! });
-    expect(html).toContain('<option value="symmetry">Symmetry / roller</option>');
+    expect(html).toContain('<option value="symmetry">Symmetry</option>');
     expect(html).not.toContain('<option value="prescribed_displacement">');
   });
 
@@ -524,7 +473,7 @@ describe("per-component fixed and symmetry supports (plan 036 R1.4)", () => {
 
   test("editing a symmetry support states the axis tolerance", () => {
     const html = renderToStaticMarkup(<SupportEditForm support={symmetry} study={{ ...study, constraints: [symmetry] }} displayModel={displayModel} unitSystem="SI" onSave={vi.fn()} onCancel={vi.fn()} />);
-    expect(html).toContain('<option value="symmetry" selected="">Symmetry / roller</option>');
+    expect(html).toContain('<option value="symmetry" selected="">Symmetry</option>');
     expect(html).toContain("within 1° of the global X, Y or Z axis");
     expect(html).not.toContain("Held directions");
   });
@@ -542,19 +491,18 @@ describe("elastic (foundation) supports (plan 036 R1.5)", () => {
   test("rows show both stiffnesses in project units and label the approximation and grade", () => {
     const metric = renderPanel("supports", { project: metricProject, study: { ...study, constraints: [elastic] } });
     expect(metric).toContain("ES 1 · Elastic support (normal 0.05 N/mm³, tangential 0.025 N/mm³)");
-    expect(metric).toContain("Elastic supports are development-grade");
+    expect(metric).toContain("Elastic supports are new");
     expect(renderPanel("supports", { study: { ...study, constraints: [elastic] } })).toMatch(/ES 1 · Elastic support \(normal 184(\.\d+)? lbf\/in³/);
-    expect(renderPanel("supports", { selectedFace: displayModel.faces[0]! })).toContain('<option value="elastic_support">Elastic support (foundation)</option>');
+    expect(renderPanel("supports", { selectedFace: displayModel.faces[0]! })).toContain('<option value="elastic_support">Elastic</option>');
   });
 
   test("the edit form enters stiffness in the project unit and states the Winkler approximation", () => {
     const html = renderToStaticMarkup(<SupportEditForm support={elastic} study={{ ...study, constraints: [elastic] }} displayModel={displayModel} unitSystem="SI" onSave={vi.fn()} onCancel={vi.fn()} />);
-    expect(html).toContain('<option value="elastic_support" selected="">Elastic support (foundation)</option>');
-    expect(html).toMatch(/aria-label="Normal stiffness" value="0.05"/);
-    expect(html).toMatch(/aria-label="Tangential stiffness" value="0.025"/);
-    expect(html).toContain("<span>N/mm³</span>");
+    expect(html).toContain('<option value="elastic_support" selected="">Elastic</option>');
+    expect(html).toMatch(/>Normal stiffness<span class="input-with-unit"><input type="text"[^>]* value="0.05"\/><span[^>]*>N\/mm³</);
+    expect(html).toMatch(/>Tangential stiffness<span class="input-with-unit"><input type="text"[^>]* value="0.025"/);
     expect(html).toContain("Winkler foundation");
-    expect(html).toContain("no lift-off");
+    expect(html).toContain("cannot lift off");
   });
 });
 
@@ -620,5 +568,97 @@ describe("named selections in the Supports and Loads panels (plan 036 R1.2)", ()
     expect(html).toContain("Named selections…");
     // Not offered for body loads, which act on the whole part.
     expect(renderPanel("loads", { draftLoadType: "volume_force", namedSelectionManager: manager })).not.toContain("Named selections…");
+  });
+});
+
+describe("the panels follow the study, support and load registries", () => {
+  const ref = namedSelections[0]!.id;
+  const support = (type: string, parameters: Record<string, unknown> = {}) => ({ id: `s-${type}`, type, selectionRef: ref, parameters, status: "complete" });
+  const load = (type: string, parameters: Record<string, unknown> = {}) => ({ id: `l-${type}`, type, selectionRef: ref, parameters, status: "complete" });
+  const parsed = (patch: Record<string, unknown>) => StudySchema.parse({ ...study, ...patch });
+  const optionsIn = (html: string, label: string) => [...(html.match(new RegExp(`${label}[\\s\\S]*?</label>`))?.[0] ?? "").matchAll(/<option value="([^"]+)"/g)].map((match) => match[1]);
+
+  test("each study type offers its own support and load types, and no others", () => {
+    for (const type of STUDY_ANALYSIS_TYPES) {
+      const of = parsed({ type, solverSettings: STUDY_TYPES[type].defaultSettings() });
+      expect(optionsIn(renderPanel("supports", { study: of }), type === "steady_state_thermal" ? "Boundary type" : "Support type")).toEqual([...STUDY_TYPES[type].constraintTypes]);
+      if (STUDY_TYPES[type].usesLoads) expect(optionsIn(renderPanel("loads", { study: of }), "Load type")).toEqual([...STUDY_TYPES[type].loadTypes]);
+    }
+  });
+
+  test("a heat load is edited without a direction and only becomes another heat load", () => {
+    const thermal = parsed({ type: "steady_state_thermal", loads: [load("heat_flux", { value: -5000, units: "W/m²" })] });
+    const form = (unitSystem: "SI" | "US") => renderToStaticMarkup(<LoadEditForm load={thermal.loads[0]!} study={thermal} displayModel={displayModel} unitSystem={unitSystem} accessibleName="Load 1" onSave={vi.fn()} onCancel={vi.fn()} onPreviewChange={vi.fn()} />);
+    expect(form("SI")).toContain('value="-5000"');
+    expect(form("SI")).not.toContain("Direction");
+    expect(optionsIn(form("SI"), "Load type")).toEqual(["heat_flux"]);
+    expect(form("US")).toContain('value="-1584.99"');
+    expect(form("US")).toContain("BTU/(h·ft²)");
+    // Cooling is a valid heat load, so nothing blocks Save.
+    expect(form("SI")).not.toContain('disabled=""');
+  });
+
+  test("a temperature load asks for both temperatures, or takes them from a thermal study", () => {
+    const form = (parameters: Record<string, unknown>, unitSystem: "SI" | "US" = "SI", thermalStudies: Study[] = []) => {
+      const heated = parsed({ loads: [load("temperature", { value: 80, referenceTemperature: 20, units: "°C", ...parameters })] });
+      return renderToStaticMarkup(<LoadEditForm load={heated.loads[0]!} study={heated} thermalStudies={thermalStudies} displayModel={displayModel} unitSystem={unitSystem} accessibleName="Load 1" onSave={vi.fn()} onCancel={vi.fn()} onPreviewChange={vi.fn()} />);
+    };
+    expect(form({})).toMatch(/value="80"[\s\S]*Stress-free temperature[\s\S]*value="20"/);
+    expect(form({})).not.toContain("Direction");
+    expect(form({})).toContain("Add a thermal study to this project");
+    expect(form({}, "US")).toMatch(/value="176"[\s\S]*value="68"/);
+    // Freezing is a temperature, not a missing magnitude.
+    expect(form({ value: 0 })).not.toContain('disabled=""');
+    expect(form({ value: 20 })).toMatch(/differs from the stress-free temperature[\s\S]*disabled=""/);
+    const thermal = { ...parsed({ type: "steady_state_thermal" }), id: "heat", name: "Heat flow" };
+    const linked = form({ sourceStudyId: "heat", value: 20 }, "SI", [thermal]);
+    expect(linked).toContain('<option value="heat" selected="">Heat flow</option>');
+    expect(linked.match(/class="input-with-unit"/g)).toHaveLength(1);
+    expect(linked).not.toContain('disabled=""');
+    expect(form({ sourceStudyId: "gone" }, "SI", [thermal])).toContain('<option value="gone" selected="">Deleted study</option>');
+  });
+
+  test("convection asks for its coefficient and fluid temperature in the project's units", () => {
+    const cooled = parsed({ type: "steady_state_thermal", constraints: [support("convection", { coefficient: 25, ambientTemperature: 20, units: "W/(m²·K)" })] });
+    const html = renderPanel("supports", { project: metricProject, study: cooled });
+    expect(html).toContain("CV 1 · Convection (25\u00a0W/(m²·K), fluid at 20\u00a0°C)");
+    const edit = renderToStaticMarkup(<SupportEditForm support={cooled.constraints[0]!} study={cooled} displayModel={displayModel} unitSystem="US" onSave={vi.fn()} onCancel={vi.fn()} />);
+    expect(edit).toMatch(/Heat transfer coefficient[\s\S]*value="4\.4\d*"[\s\S]*Fluid temperature[\s\S]*value="68"/);
+  });
+
+  test("a payload mass keeps its type in the edit form", () => {
+    // Regression: the list left payload mass out on a face, so the select showed Force.
+    const carrying = parsed({ loads: [load("gravity", { value: 5, units: "kg", direction: [0, 0, -1], payloadMassMode: "manual" })] });
+    const html = renderToStaticMarkup(<LoadEditForm load={carrying.loads[0]!} study={carrying} displayModel={displayModel} unitSystem="SI" accessibleName="Load 1" onSave={vi.fn()} onCancel={vi.fn()} onPreviewChange={vi.fn()} />);
+    expect(html).toContain('<option value="gravity" selected="">Payload mass</option>');
+  });
+
+  test("a load stored in another unit opens and reads in the form's own unit", () => {
+    // Regression: 1 MPa opened as "1 kPa" and saving it divided the load by 1000.
+    const pressed = parsed({ loads: [load("pressure", { value: 1, units: "MPa", direction: [0, 0, -1] })] });
+    const html = renderToStaticMarkup(<LoadEditForm load={pressed.loads[0]!} study={pressed} displayModel={displayModel} unitSystem="SI" accessibleName="Load 1" onSave={vi.fn()} onCancel={vi.fn()} onPreviewChange={vi.fn()} />);
+    expect(html).toMatch(/value="1000"\/><span[^>]*>kPa<\/span>/);
+    expect(renderPanel("loads", { project: metricProject, study: pressed })).toContain("Pressure · 1,000 kPa");
+  });
+
+  test("entries from a newer version are listed read-only, with Remove", () => {
+    const newer = parsed({ constraints: [support("bearing_support_v9")], loads: [load("wind_v9")] });
+    const supports = renderPanel("supports", { study: newer });
+    expect(supports).toContain("NS 1 · Not supported by this version (bearing_support_v9)");
+    expect(supports).toContain("Kept in the project file.");
+    expect(supports).toContain('aria-label="Remove NS 1 unsupported entry"');
+    expect(supports).not.toContain('aria-label="Edit NS 1');
+    const loads = renderPanel("loads", { study: newer });
+    expect(loads).toContain("L1 · Not supported by this version (wind_v9)");
+    expect(loads).not.toContain('aria-label="Edit L1');
+  });
+
+  test("a study from a newer version shows its setup and offers nothing to add", () => {
+    const newer = parsed({ type: "crash_v9", constraints: [support("fixed")] });
+    const html = renderPanel("supports", { study: newer });
+    expect(html).toContain("Made by a newer version of OpenFEA.");
+    expect(html).toContain("FS 1 · Fixed support (X, Y, Z)");
+    expect(html).not.toContain("Support type");
+    expect(renderPanel("loads", { study: newer })).not.toContain("Load type");
   });
 });

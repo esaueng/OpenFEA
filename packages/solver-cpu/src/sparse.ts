@@ -532,28 +532,32 @@ export function reduceCsrSystem(
   free: Int32Array,
   constraints: Map<number, number>
 ): { matrix: CsrMatrix; rhs: Float64Array } {
-  const freeIndexByDof = new Map<number, number>();
-  free.forEach((dof, index) => freeIndexByDof.set(dof, index));
-  // At most every full-system nonzero survives the free-DOF reduction. Reserving
-  // that upper bound avoids a grow-and-copy peak while both matrices are live.
-  const builder = createSparseMatrixBuilder(free.length, free.length, matrix.values.length);
-  const reducedRhs = reduceCsrRhs(matrix, rhs, free, constraints);
-
-  for (let reducedRow = 0; reducedRow < free.length; reducedRow += 1) {
-    const fullRow = free[reducedRow];
+  const reducedIndex = new Int32Array(matrix.colCount).fill(-1);
+  free.forEach((dof, index) => { reducedIndex[dof] = index; });
+  const rowPtr = new Int32Array(free.length + 1);
+  for (let row = 0; row < free.length; row += 1) {
+    let count = 0;
+    for (let entry = matrix.rowPtr[free[row]]; entry < matrix.rowPtr[free[row] + 1]; entry += 1) {
+      if (reducedIndex[matrix.colInd[entry]] >= 0 && retainSparseAssemblyValue(matrix.values[entry])) count += 1;
+    }
+    rowPtr[row + 1] = rowPtr[row] + count;
+  }
+  // `free` ascends, so kept columns stay sorted.
+  const colInd = new Int32Array(rowPtr[free.length]);
+  const values = new Float64Array(rowPtr[free.length]);
+  let next = 0;
+  for (const fullRow of free) {
     for (let entry = matrix.rowPtr[fullRow]; entry < matrix.rowPtr[fullRow + 1]; entry += 1) {
-      const fullCol = matrix.colInd[entry];
-      const value = matrix.values[entry];
-      const reducedCol = freeIndexByDof.get(fullCol);
-      if (reducedCol !== undefined) {
-        addSparseEntry(builder, reducedRow, reducedCol, value);
-      }
+      const column = reducedIndex[matrix.colInd[entry]];
+      if (column < 0 || !retainSparseAssemblyValue(matrix.values[entry])) continue;
+      colInd[next] = column;
+      values[next] = matrix.values[entry];
+      next += 1;
     }
   }
-
   return {
-    matrix: toCsrMatrix(builder),
-    rhs: reducedRhs
+    matrix: { rowCount: free.length, colCount: free.length, rowPtr, colInd, values },
+    rhs: reduceCsrRhs(matrix, rhs, free, constraints)
   };
 }
 
@@ -564,13 +568,18 @@ export function reduceCsrRhs(
   free: Int32Array,
   constraints: Map<number, number>
 ): Float64Array {
-  const reducedRhs = new Float64Array(free.length);
+  const reducedRhs = Float64Array.from(free, (dof) => rhs[dof]);
+  const prescribed = new Float64Array(matrix.colCount);
+  let homogeneous = true;
+  for (const [dof, value] of constraints) {
+    prescribed[dof] = value;
+    if (value !== 0) homogeneous = false;
+  }
+  if (homogeneous) return reducedRhs;
   for (let reducedRow = 0; reducedRow < free.length; reducedRow += 1) {
     const fullRow = free[reducedRow];
-    reducedRhs[reducedRow] = rhs[fullRow];
     for (let entry = matrix.rowPtr[fullRow]; entry < matrix.rowPtr[fullRow + 1]; entry += 1) {
-      const constrainedValue = constraints.get(matrix.colInd[entry]);
-      if (constrainedValue !== undefined) reducedRhs[reducedRow] -= matrix.values[entry] * constrainedValue;
+      reducedRhs[reducedRow] -= matrix.values[entry] * prescribed[matrix.colInd[entry]];
     }
   }
   return reducedRhs;

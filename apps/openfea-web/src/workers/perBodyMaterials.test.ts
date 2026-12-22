@@ -6,10 +6,13 @@
 // closed-form fields exactly; the tolerances only absorb solver round-off.
 import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
-import { buildCoreModelFromCloudMesh, parseGmshMeshToCoreVolumeMesh, type CoreVolumeMeshArtifact } from "@openfea/mesh-intake";
+import { coreMeshModelFromVolumeMesh, parseGmshMeshToCoreVolumeMesh, type CoreVolumeMeshArtifact } from "@openfea/mesh-intake";
 import { buildOpenFeaCoreModelForStudy, openFeaCoreEligibility } from "@openfea/core-adapter";
-import { StudySchema, type CustomMaterial, type DisplayModel, type ResultField, type Study } from "@openfea/schema";
-import { trySolveOpenFeaCoreStudy } from "./openfeaCoreSolve";
+import { ResultSummarySchema, StudySchema, type CustomMaterial, type DisplayModel, type ResultField, type StructuralResultSummary, type Study } from "@openfea/schema";
+import { trySolveOpenFeaCoreStudy } from "@openfea/core-adapter/solve";
+import { assessStructuralResult } from "../resultAssessment";
+import { createSolveRecorder } from "../solveRecord";
+import type { LocalSolveResult } from "./performanceProtocol";
 
 /** Relative tolerance for closed-form agreement (exact for Tet4 up to linear-solve round-off). */
 const CLOSED_FORM_RELATIVE_TOLERANCE = 1e-6;
@@ -80,6 +83,46 @@ describe("per-body materials: two bars in series", () => {
     expectRelative(result.summary.safetyFactor, MATERIAL_B.yieldStrength / stressPa, CLOSED_FORM_RELATIVE_TOLERANCE);
   });
 
+  test("the verdict names the body that yields, not the one with the highest stress", () => {
+    // Bent like a cantilever: the stress is highest at the root, in the strong body.
+    const strong = { ...MATERIAL_A, name: "Strong", yieldStrength: 880e6 };
+    const weak = { ...MATERIAL_B, name: "Weak", yieldStrength: 70e6 };
+    const customMaterials = [strong, weak];
+    const base = perBodyStudy("static_stress");
+    const load = { ...base.loads[0]!, parameters: { value: 4000, units: "N", direction: [0, 0, -1] } };
+    const study = withStoredMesh({
+      ...base,
+      constraints: [{ id: "fixed", type: "fixed", selectionRef: "selection-x0", parameters: {}, status: "complete" }],
+      loads: [load, { ...load, id: "light", parameters: { ...load.parameters, value: 400 } }],
+      loadCases: [{ id: "light", name: "Light", enabled: true, loadIds: ["light"] }, { id: "heavy", name: "Heavy", enabled: true, loadIds: ["pull"] }],
+      loadCombinations: []
+    } as Study, "m");
+    const solved = trySolveOpenFeaCoreStudy({ study, runId: "run", displayModel: displayModel(), customMaterials });
+    if (!solved.ok) throw new Error(solved.reason);
+    const recorder = createSolveRecorder({ study, displayModel: displayModel(), customMaterials });
+    const { variants } = recorder.result(solved.result as unknown as LocalSolveResult, { solvedAt: "2026-07-14T12:00:00.000Z", solveMs: 1 });
+    const summaries = variants!.map((variant) => ResultSummarySchema.parse(variant.summary) as StructuralResultSummary);
+    expect(variants!.map((variant) => variant.kind)).toEqual(["case", "case", "envelope"]);
+    const [, heavy] = summaries;
+    expect(heavy!.safetyFactor).toBeLessThan(1);
+    // The highest stress is far below what the material there can take.
+    expect(heavy!.maxStress * 1e6).toBeLessThan(strong.yieldStrength / 2);
+    expect(heavy!.maxStress * 1e6 * heavy!.safetyFactor).toBeGreaterThan(weak.yieldStrength * 1.2);
+    for (const summary of summaries) expect(summary.solveRecord?.governingBody).toEqual({ body: "Body 2", material: "Weak" });
+    const message = assessStructuralResult(heavy!, "yield").message;
+    expect(message).toMatch(/^Safety factor is 0\.\d+, lowest in Body 2 \(Weak\)\. The stress there exceeds the assigned material yield limit\.$/);
+  });
+
+  test("one strength needs no body in the verdict", () => {
+    const study = withStoredMesh(perBodyStudy("static_stress"), "m");
+    const alike = CUSTOM_MATERIALS.map((material) => ({ ...material, yieldStrength: 100e6 }));
+    const solved = trySolveOpenFeaCoreStudy({ study, runId: "run", displayModel: displayModel(), customMaterials: alike });
+    if (!solved.ok) throw new Error(solved.reason);
+    const { summary } = createSolveRecorder({ study, displayModel: displayModel(), customMaterials: alike }).result(solved.result as unknown as LocalSolveResult, { solvedAt: "2026-07-14T12:00:00.000Z", solveMs: 1 });
+    expect(summary.solveRecord).toBeDefined();
+    expect(summary.solveRecord).not.toHaveProperty("governingBody");
+  });
+
   test("gate 2: steady conduction through two conductivities gives the closed-form interface temperature", () => {
     const result = solve(perBodyStudy("steady_state_thermal"), "m");
     const k1OverL1 = MATERIAL_A.thermalConductivity! / (L1_MM / 1000);
@@ -88,6 +131,37 @@ describe("per-body materials: two bars in series", () => {
     const temperatures = surfaceNodeValues(result, "temperature", (point) => near(point[0], L1_MM)).map((value) => value[0]!);
     expect(temperatures.length).toBeGreaterThan(0);
     for (const temperature of temperatures) expectRelative(temperature, expected, CLOSED_FORM_RELATIVE_TOLERANCE);
+  });
+
+  test("a run between two temperatures reports the heat through the part and a meaningful balance", () => {
+    // Regression: with no heat load the balance was divided by a floor of
+    // 1e-12 W, so round-off alone read as a large energy-balance error.
+    for (const units of ["m", "mm"] as const) {
+      const { summary, fields } = solve(perBodyStudy("steady_state_thermal"), units);
+      const expectedFlux = (HOT_C - COLD_C) / (L1_MM / 1000 / MATERIAL_A.thermalConductivity! + L2_MM / 1000 / MATERIAL_B.thermalConductivity!);
+      const flux = fields.find((field) => field.type === "heat_flux")!;
+      for (const value of flux.values) expectRelative(value * (units === "mm" ? 1e6 : 1), expectedFlux, CLOSED_FORM_RELATIVE_TOLERANCE);
+      expect((summary as unknown as { energyBalanceRelativeError: number }).energyBalanceRelativeError).toBeLessThan(1e-6);
+    }
+  });
+
+  test("one fixed temperature and one heat flux act in full on each of their faces", () => {
+    const base = perBodyStudy("steady_state_thermal");
+    const fluxWPerM2 = 5000;
+    for (const units of ["m", "mm"] as const) {
+      const result = solve({
+        ...base,
+        constraints: [{ ...base.constraints[0]!, selectionRefs: ["selection-xL"] }],
+        loads: [{ id: "flux", type: "heat_flux", selectionRef: "selection-y0", selectionRefs: ["selection-yB"], parameters: { value: fluxWPerM2, units: "W/m²" }, status: "complete" }]
+      } as Study, units);
+      const ends = surfaceNodeValues(result, "temperature", (point) => near(point[0], 0) || near(point[0], L1_MM + L2_MM)).map((value) => value[0]!);
+      expect(ends.length).toBeGreaterThan(0);
+      for (const temperature of ends) expectRelative(temperature, HOT_C, CLOSED_FORM_RELATIVE_TOLERANCE);
+      const sideAreaM2 = (L1_MM + L2_MM) * SIDE_MM * 1e-6;
+      const { appliedHeat, reactionHeat } = result.summary as unknown as { appliedHeat: number; reactionHeat: number };
+      expectRelative(appliedHeat, 2 * fluxWPerM2 * sideAreaM2, CLOSED_FORM_RELATIVE_TOLERANCE);
+      expectRelative(reactionHeat, -2 * fluxWPerM2 * sideAreaM2, CLOSED_FORM_RELATIVE_TOLERANCE);
+    }
   });
 
   test("gate 3: a mm-N-s-MPa mesh solves to the same per-body answer as m-N-s-Pa", () => {
@@ -107,16 +181,16 @@ describe("per-body materials: two bars in series", () => {
     }
   });
 
-  test("the run applies the current per-body assignments to a mesh made with different ones", () => {
-    const meshedWith = perBodyStudy("static_stress");
+  test("the run applies the current per-body assignments to whatever mesh is stored", () => {
+    const original = perBodyStudy("static_stress");
     const swapped: Study = {
-      ...meshedWith,
-      materialAssignments: meshedWith.materialAssignments.map((assignment) => ({
+      ...original,
+      materialAssignments: original.materialAssignments.map((assignment) => ({
         ...assignment,
         materialId: assignment.bodyId === BODY_1 ? MATERIAL_B.id : MATERIAL_A.id
       }))
     };
-    const core = buildOpenFeaCoreModelForStudy(withStoredMesh(swapped, meshedWith, "m"), displayModel(), CUSTOM_MATERIALS);
+    const core = buildOpenFeaCoreModelForStudy(withStoredMesh(swapped, "m"), displayModel(), CUSTOM_MATERIALS);
     const youngByBlock = new Map(core.model.elementBlocks.map((block) => [
       block.name,
       core.model.materials.find((material) => material.name === block.material)?.youngModulus
@@ -141,12 +215,12 @@ describe("per-body materials: two bars in series", () => {
   test("a body with no material at all fails the run honestly", () => {
     const study = perBodyStudy("static_stress");
     const missing: Study = { ...study, materialAssignments: study.materialAssignments.filter((assignment) => assignment.bodyId === BODY_2) };
-    expect(() => buildOpenFeaCoreModelForStudy(withStoredMesh(missing, study, "m"), displayModel(), CUSTOM_MATERIALS)).toThrow(/Body 1 has no material/);
+    expect(() => buildOpenFeaCoreModelForStudy(withStoredMesh(missing, "m"), displayModel(), CUSTOM_MATERIALS)).toThrow(/Body 1 has no material/);
   });
 
   test("differing per-body materials on a mesh without body identity ask for a new mesh", () => {
     const study = perBodyStudy("static_stress");
-    const legacyMesh = withStoredMesh(study, legacyStudy(), "m", { bodyIdentity: false });
+    const legacyMesh = withStoredMesh(study, "m", { bodyIdentity: false });
     expect(() => buildOpenFeaCoreModelForStudy(legacyMesh, displayModel(), CUSTOM_MATERIALS)).toThrow(/Generate the mesh again/);
     const eligibility = openFeaCoreEligibility(legacyMesh, displayModel(), undefined, CUSTOM_MATERIALS);
     expect(eligibility.ok ? "" : eligibility.reason).toMatch(/Generate the mesh again/);
@@ -181,7 +255,7 @@ describe("legacy single-material projects", () => {
     for (const key of ["maxStress", "maxDisplacement", "safetyFactor"] as const) {
       expectRelative(result.summary[key], LEGACY_SUMMARY[key], EQUIVALENCE_RELATIVE_TOLERANCE);
     }
-    const core = buildOpenFeaCoreModelForStudy(withStoredMesh(study, study, "m", { bodyIdentity: false }), displayModel(), CUSTOM_MATERIALS);
+    const core = buildOpenFeaCoreModelForStudy(withStoredMesh(study, "m", { bodyIdentity: false }), displayModel(), CUSTOM_MATERIALS);
     expect(core.model.materials.map((material) => material.name)).toEqual([MATERIAL_A.id]);
     expect(core.model.elementBlocks.map((block) => block.name)).toEqual(["solid"]);
   });
@@ -194,7 +268,7 @@ type SolvedResult = { summary: Record<"maxStress" | "maxDisplacement" | "safetyF
 
 function solve(study: Study, units: "m" | "mm", options: { bodyIdentity?: boolean } = {}): SolvedResult {
   const solved = trySolveOpenFeaCoreStudy({
-    study: withStoredMesh(study, study, units, options),
+    study: withStoredMesh(study, units, options),
     runId: `run-${study.type}-${units}`,
     displayModel: displayModel(),
     customMaterials: CUSTOM_MATERIALS
@@ -203,22 +277,9 @@ function solve(study: Study, units: "m" | "mm", options: { bodyIdentity?: boolea
   return { ...(solved.result as unknown as SolvedResult), solverUnits: units };
 }
 
-function withStoredMesh(study: Study, meshedWith: Study, units: "m" | "mm", options: { bodyIdentity?: boolean } = {}): Study {
+function withStoredMesh(study: Study, units: "m" | "mm", options: { bodyIdentity?: boolean } = {}): Study {
   const artifact = seriesBarArtifact(units, options.bodyIdentity ?? true);
-  const model = buildCoreModelFromCloudMesh({
-    study: {
-      id: meshedWith.id,
-      type: meshedWith.type,
-      materialAssignments: meshedWith.materialAssignments,
-      namedSelections: meshedWith.namedSelections,
-      constraints: meshedWith.constraints,
-      loads: meshedWith.loads,
-      contacts: meshedWith.contacts
-    },
-    materials: CUSTOM_MATERIALS,
-    volumeMesh: artifact,
-    analysisType: meshedWith.type as "static_stress" | "steady_state_thermal"
-  });
+  const model = coreMeshModelFromVolumeMesh(artifact);
   return {
     ...study,
     meshSettings: {

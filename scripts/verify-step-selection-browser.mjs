@@ -138,7 +138,8 @@ async function evaluate(cdp, expression) {
 async function run() {
   spawnChild(
     "pnpm",
-    ["--filter", "@openfea/web", "exec", "vite", "--host", "127.0.0.1", "--port", String(PORT), "--strictPort"],
+    // Vite's lock also counts a server that was just killed. The port is this script's own, so it may run beside others.
+    ["--filter", "@openfea/web", "exec", "vite", "--host", "127.0.0.1", "--port", String(PORT), "--strictPort", "--bypass-lock"],
     { cwd: repoRoot }
   );
   await waitFor("Vite server", async () => (await fetch(`http://127.0.0.1:${PORT}/`)).ok);

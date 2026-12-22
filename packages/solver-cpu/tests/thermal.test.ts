@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { elevateTet4MeshToTet10, OPENFEA_MODEL_SCHEMA_VERSION, type OpenFEAModelJson } from "@openfea/core";
 import { solveSteadyStateThermal } from "../src";
+import { near, relativeError, structuredModel, structuredTetMesh } from "./structured-mesh";
 
 function singleTetThermalModel(): OpenFEAModelJson {
   return {
@@ -100,6 +101,16 @@ describe("Tet10 nodal heat-flux recovery", () => {
     expect(solved.diagnostics.energyBalanceRelativeError).toBeLessThan(1e-12);
   });
 
+  test("measures the heat balance against the heat conducted through when nothing is applied", () => {
+    const mesh = elevateTet4MeshToTet10({ coordinates: UNIT_CORNERS.flat(), elements: [[0, 1, 2, 3]] });
+    const model = prescribedTet10Model(mesh.coordinates, mesh.elements, nodePoints(mesh.coordinates).map(([x, y]) => 300 * x + 40 * y));
+    const solved = solveSteadyStateThermal(model);
+    expect(solved.ok).toBe(true);
+    if (!solved.ok) return;
+    expect(Math.max(...solved.result.reactionHeat)).toBeGreaterThan(1);
+    expect(solved.diagnostics.energyBalanceRelativeError).toBeLessThan(1e-12);
+  });
+
   test("recovers off-axis quadratic gradients on an affine skewed element", () => {
     const corners = [[0.3, -0.2, 0.1], [2, 0.25, 0.1], [0.4, 1.5, 0.3], [0.2, 0.1, 1.8]];
     const mesh = elevateTet4MeshToTet10({ coordinates: corners.flat(), elements: [[0, 1, 2, 3]] });
@@ -190,19 +201,93 @@ describe("steady-state thermal", () => {
     expect(solved.diagnostics.energyBalanceRelativeError).toBeLessThan(1e-12);
   });
 
+  test("applies a surface heat flux over the true area of a curved face", () => {
+    // Radial conduction through a quarter ring: q = 5 kW/m² into a bore of
+    // radius 1 m, the outer face at 20 °C and radius 2 m, k = 40 W/(m K).
+    const [height, flux, conductivity] = [0.5, 5000, 40];
+    const mesh = structuredTetMesh({
+      divisions: [4, 3, 1],
+      order: "Tet10",
+      map: (u, v, w) => [(1 + u) * Math.cos(v * Math.PI / 2), (1 + u) * Math.sin(v * Math.PI / 2), height * w]
+    });
+    const base = structuredModel(mesh, {
+      material: { youngModulus: 1, poissonRatio: 0.25 },
+      supports: [{ nodes: mesh.nodesWhere(([u]) => near(u, 1)), components: ["x"] }],
+      loads: [{ name: "bore", type: "surfaceHeatFlux", surfaceSet: "u0", flux }]
+    });
+    const solved = solveSteadyStateThermal({
+      ...base,
+      materials: [{ ...base.materials[0]!, thermalConductivity: conductivity }],
+      boundaryConditions: [{ name: "outside", type: "prescribedTemperature", nodeSet: "support-0", value: 20 }],
+      steps: [{ name: "conduction", type: "steadyStateThermal", boundaryConditions: ["outside"], loads: ["bore"] }]
+    });
+    expect(solved.ok, solved.ok ? undefined : solved.error.message).toBe(true);
+    if (!solved.ok) return;
+    // Three quadratic facets around the quarter bore: 0.008% off the true area; flat ones lose 1.1%.
+    expect(Math.abs(relativeError(solved.diagnostics.appliedSurfaceHeatW, flux * Math.PI / 2 * height))).toBeLessThan(2e-4);
+    // Worst bore node 0.50% on this coarse mesh, 0.09% with twice the divisions.
+    const rise = flux * Math.log(2) / conductivity;
+    for (const node of mesh.nodesWhere(([u]) => near(u, 0))) {
+      expect(Math.abs(relativeError(solved.result.temperature[node]! - 20, rise))).toBeLessThan(0.01);
+    }
+  });
+
   test("honors a lower maxDofs request but cannot raise the thermal ceiling", () => {
     const lowered = solveSteadyStateThermal(singleTetThermalModel(), { maxDofs: 3 });
     expect(lowered.ok).toBe(false);
-    if (!lowered.ok) expect(lowered.error.message).toBe("Thermal model has 4 DOFs, which exceeds maxDofs 3.");
+    if (!lowered.ok) expect(lowered.error.message).toBe("The thermal model has 4 nodes, more than the 3 allowed here. Use a coarser mesh.");
 
-    // One node past the 150k ceiling; only the DOF count matters because the cap is checked before assembly.
+    // One node past the ceiling; only the DOF count matters because the cap is checked before assembly.
     const oversized = singleTetThermalModel();
-    oversized.nodes.coordinates = new Array(150_001 * 3).fill(0).map((_, index) => index < 12 ? oversized.nodes.coordinates[index]! : index);
+    oversized.nodes.coordinates = new Array(166_667 * 3).fill(0).map((_, index) => index < 12 ? oversized.nodes.coordinates[index]! : index);
     const raised = solveSteadyStateThermal(oversized, { maxDofs: 1_000_000 });
     expect(raised.ok).toBe(false);
     if (!raised.ok) {
       expect(raised.error.code).toBe("max-dofs-exceeded");
-      expect(raised.error.message).toBe("Thermal model has 150001 DOFs, which exceeds maxDofs 150000.");
+      expect(raised.error.message).toBe("The thermal model has 166,667 nodes, more than the 166,666 allowed here. Use a coarser mesh.");
     }
+  });
+});
+
+describe("convection", () => {
+  /** A slab from x = 0 to 0.6 m, y = 0 to 1 m. */
+  function slab(order: "Tet4" | "Tet10", divisions: [number, number, number]) {
+    const mesh = structuredTetMesh({ divisions, order, map: (u, v, w) => [0.6 * u, v, 0.05 * w] });
+    const model = structuredModel(mesh, { material: { youngModulus: 1, poissonRatio: 0 }, supports: [], loads: [] });
+    return { mesh, model: { ...model, materials: [{ ...model.materials[0], thermalConductivity: 52 }] } };
+  }
+
+  test("reaches 18.3 °C at the target point of NAFEMS T4", () => {
+    const { mesh, model } = slab("Tet10", [12, 20, 1]);
+    const film = (name: string, surfaceSet: string) => ({ name, type: "convection" as const, surfaceSet, coefficient: 750, ambientTemperature: 0 });
+    const solved = solveSteadyStateThermal({
+      ...model,
+      boundaryConditions: [{ name: "hot", type: "prescribedTemperature", surfaceSet: "v0", value: 100 }, film("side", "u1"), film("top", "v1")],
+      steps: [{ name: "heat", type: "steadyStateThermal", boundaryConditions: ["hot", "side", "top"], loads: [] }]
+    });
+    if (!solved.ok) throw new Error(solved.error.message);
+    const [target] = mesh.nodesWhere(([u, v]) => near(u, 1) && near(v, 0.2));
+    expect(Math.abs(solved.result.temperature[target] - 18.3)).toBeLessThan(0.1);
+    expect(solved.diagnostics.energyBalanceRelativeError).toBeLessThan(1e-9);
+    expect(solved.diagnostics.convectionHeatW).toBeLessThan(0);
+  });
+
+  test.each(["Tet4", "Tet10"] as const)("holds a %s wall between two fluids without a prescribed temperature", (order) => {
+    const { mesh, model } = slab(order, [4, 2, 1]);
+    const solved = solveSteadyStateThermal({
+      ...model,
+      boundaryConditions: [
+        { name: "inside", type: "convection", surfaceSet: "u0", coefficient: 100, ambientTemperature: 80 },
+        { name: "outside", type: "convection", surfaceSet: "u1", coefficient: 25, ambientTemperature: 10 }
+      ],
+      steps: [{ name: "heat", type: "steadyStateThermal", boundaryConditions: ["inside", "outside"], loads: [] }]
+    });
+    if (!solved.ok) throw new Error(solved.error.message);
+    const flux = 70 / (1 / 100 + 0.6 / 52 + 1 / 25);
+    mesh.parameters.forEach(([u], node) => {
+      expect(solved.result.temperature[node]).toBeCloseTo(80 - flux / 100 - (flux * 0.6 * u) / 52, 8);
+      expect(solved.result.heatFluxMagnitude[node]).toBeCloseTo(flux, 6);
+    });
+    expect(solved.diagnostics.energyBalanceRelativeError).toBeLessThan(1e-9);
   });
 });

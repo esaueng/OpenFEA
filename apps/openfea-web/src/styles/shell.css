@@ -1,0 +1,548 @@
+/* The workspace shell: outline, top bar controls that belong to it, panel footer,
+   study picker and popup menus. Panels and the viewer are styled in app.css. */
+
+.workspace.with-outline {
+  grid-template-columns: var(--outline-w) minmax(360px, 1fr) var(--context-w);
+}
+
+.outline-dock {
+  min-width: 0;
+  min-height: 0;
+  background: var(--color-surface);
+  border-right: var(--border-thin);
+}
+
+.outline-drawer {
+  position: fixed;
+  z-index: var(--z-popover);
+  top: calc(var(--topbar-h) + var(--sp-2));
+  bottom: calc(var(--statusbar-h) + var(--sp-2));
+  left: var(--sp-2);
+  width: min(320px, calc(100vw - 16px));
+  overflow: hidden;
+  background: var(--color-surface);
+  border: var(--border-thin);
+  border-radius: var(--radius-overlay);
+  box-shadow: var(--shadow-panel);
+}
+
+.outline {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+.outline-header {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+  padding: var(--sp-2) var(--sp-2) var(--sp-1) var(--sp-3);
+}
+
+.outline-header h2 {
+  flex: 1;
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-medium);
+}
+
+.outline-header .text-button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  font-size: var(--fs-sm);
+}
+
+.outline-tree {
+  min-height: 0;
+  flex: 1;
+  padding: 0 var(--sp-2) var(--sp-3);
+  overflow-y: auto;
+}
+
+.outline-row {
+  position: relative;
+  min-height: 30px;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: 0 var(--sp-2);
+  color: var(--color-text);
+  border-radius: var(--radius-md);
+  font-size: var(--fs-sm);
+  cursor: pointer;
+  user-select: none;
+}
+
+.outline-row.level-2 {
+  padding-left: var(--sp-4);
+}
+
+/* Entries line up under their section's name. */
+.outline-row.level-3 {
+  min-height: var(--control-h-sm);
+  padding-left: 44px;
+  color: var(--color-text-muted);
+}
+
+.outline-row.study {
+  min-height: 44px;
+  margin-top: var(--sp-2);
+}
+
+.outline-row:hover {
+  background: var(--color-surface-2);
+}
+
+.outline-row.selected {
+  color: var(--color-text);
+  background: var(--color-accent-dim);
+}
+
+.outline-row.selected .outline-row-icon {
+  color: var(--color-accent);
+}
+
+.outline-row-icon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--color-text-muted);
+}
+
+.outline-row-text {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-2);
+}
+
+.outline-row.study .outline-row-text {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 1px;
+}
+
+.outline-row.study .outline-row-label {
+  font-weight: var(--fw-medium);
+}
+
+.outline-row-label,
+.outline-row-detail,
+.outline-row small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The name keeps its width; the value beside it is what gives way. */
+.outline-row:not(.study, .level-1) .outline-row-label {
+  flex: none;
+  max-width: 75%;
+}
+
+.outline-row-detail {
+  min-width: 0;
+  flex: 1;
+  color: var(--color-text-muted);
+  font-size: var(--fs-xs);
+  text-align: right;
+}
+
+.outline-row small {
+  color: var(--color-text-muted);
+  font-size: var(--fs-xs);
+}
+
+.outline-row-status {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--color-text-subtle);
+}
+
+.outline-row.done .outline-row-status {
+  color: var(--color-success);
+}
+
+.outline-row.todo .outline-row-status,
+.outline-row.problem .outline-row-status,
+.outline-row.outdated .outline-row-status {
+  color: var(--color-warning);
+}
+
+.outline-row.busy .outline-row-status {
+  color: var(--color-accent);
+  animation: outline-busy 1.1s linear infinite;
+}
+
+@keyframes outline-busy {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .outline-row.busy .outline-row-status {
+    animation: none;
+  }
+}
+
+/* The row's menu button takes the place of its status while the pointer is on the row. */
+.outline-row-menu {
+  display: none;
+  flex: none;
+  place-items: center;
+  width: var(--control-h-sm);
+  height: var(--control-h-sm);
+  color: var(--color-text-muted);
+  border-radius: var(--radius-sm);
+}
+
+.outline-row-menu:hover {
+  color: var(--color-text);
+  background: var(--color-surface-hover);
+}
+
+@media (hover: hover) {
+  .outline-row:hover .outline-row-menu {
+    display: grid;
+  }
+}
+
+@media (hover: none) {
+  .outline-row-menu {
+    display: grid;
+  }
+}
+
+.outline-rename {
+  min-width: 0;
+  flex: 1;
+  display: grid;
+  gap: 2px;
+}
+
+.outline-rename input {
+  width: 100%;
+  min-height: var(--control-h-sm);
+  padding: 0 var(--sp-15);
+  color: var(--color-text);
+  background: var(--color-bg);
+  border: 1px solid var(--color-accent);
+  border-radius: var(--radius-sm);
+  font: inherit;
+}
+
+.outline-rename .field-error {
+  color: var(--color-error);
+  white-space: normal;
+}
+
+/* ---- Top bar ---- */
+
+.outline-button {
+  min-width: 0;
+  min-height: var(--control-h-lg);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: 0 var(--sp-15);
+  color: var(--color-text-muted);
+  border-radius: var(--radius-md);
+  font-size: var(--fs-sm);
+}
+
+.outline-button:hover,
+.outline-button[aria-expanded="true"] {
+  color: var(--color-text);
+  background: var(--color-surface-2);
+}
+
+.outline-button svg {
+  flex: none;
+}
+
+.outline-button span {
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.command-search {
+  flex: 0 1 260px;
+  min-width: 0;
+  min-height: 30px;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin-left: auto;
+  padding: 0 var(--sp-2);
+  color: var(--color-text-muted);
+  background: var(--color-surface-2);
+  border: var(--border-thin);
+  border-radius: var(--radius-md);
+  font-size: var(--fs-sm);
+}
+
+.command-search svg {
+  flex: none;
+}
+
+.command-search:hover {
+  color: var(--color-text);
+  border-color: var(--color-accent-border);
+}
+
+.command-search span {
+  flex: 1;
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.command-search kbd,
+.popup-menu kbd {
+  flex: none;
+  color: var(--color-text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--fs-mini);
+}
+
+/* ---- Panel footer ---- */
+
+.panel-footer {
+  flex: none;
+  min-width: 0;
+  padding: var(--sp-3) var(--sp-4);
+  background: var(--color-surface);
+  border-top: var(--border-thin);
+}
+
+.panel-footer:empty {
+  display: none;
+}
+
+.panel-next {
+  width: 100%;
+  min-height: var(--control-h-touch);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+}
+
+.panel-next span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.panel-ready {
+  min-height: var(--control-h-touch);
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+}
+
+.panel-ready svg {
+  color: var(--color-success);
+}
+
+/* ---- Study picker ---- */
+
+.first-study {
+  min-height: 0;
+  display: flex;
+  align-items: safe center;
+  justify-content: center;
+  padding: var(--sp-5);
+  overflow: auto;
+}
+
+.study-type-dialog {
+  width: min(640px, calc(100vw - 32px));
+}
+
+.study-type-dialog form {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.study-type-list {
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--sp-2);
+  margin: 0;
+  padding: var(--sp-4);
+  border: 0;
+  overflow-y: auto;
+}
+
+.study-type-option {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--sp-3);
+  padding: var(--sp-3);
+  color: var(--color-text-muted);
+  border: var(--border-thin);
+  border-radius: var(--card-radius);
+  cursor: pointer;
+}
+
+.study-type-option:hover {
+  background: var(--color-surface-2);
+}
+
+.study-type-option:has(input:checked) {
+  color: var(--color-accent);
+  background: var(--color-accent-dim);
+  border-color: var(--color-accent);
+}
+
+.study-type-option:has(input:focus-visible) {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+/* The whole card is the control; the radio inside it still takes focus and the arrow keys. */
+.study-type-option input {
+  position: absolute;
+  opacity: 0;
+}
+
+.study-type-option strong,
+.study-type-option small {
+  display: block;
+}
+
+.study-type-option strong {
+  color: var(--color-text);
+  font-size: var(--fs-base);
+  font-weight: var(--fw-medium);
+}
+
+.study-type-option small,
+.study-type-copy small {
+  margin-top: 2px;
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-snug);
+}
+
+.study-type-copy {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-2);
+  color: var(--color-text);
+  font-size: var(--fs-sm);
+}
+
+.study-type-copy small {
+  display: block;
+}
+
+/* ---- Popup menu ---- */
+
+.popup-menu-backdrop {
+  position: fixed;
+  z-index: var(--z-popover-backdrop);
+  inset: 0;
+}
+
+.popup-menu {
+  position: fixed;
+  z-index: var(--z-popover);
+  min-width: 176px;
+  padding: var(--sp-1);
+  background: var(--color-surface);
+  border: var(--border-thin);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-panel);
+}
+
+.popup-menu button {
+  width: 100%;
+  min-height: 30px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-4);
+  padding: 0 var(--sp-2);
+  color: var(--color-text);
+  border-radius: var(--radius-sm);
+  font-size: var(--fs-sm);
+  text-align: left;
+}
+
+.popup-menu button:hover,
+.popup-menu button:focus-visible {
+  background: var(--color-surface-2);
+}
+
+.popup-menu button.destructive {
+  color: var(--color-error);
+}
+
+.popup-menu button[aria-disabled="true"] {
+  color: var(--color-text-subtle);
+  cursor: not-allowed;
+}
+
+/* ---- Narrow screens ---- */
+
+@media (max-width: 1180px) {
+  /* The words give way to the name of what is open; the icon keeps the search. */
+  .command-search {
+    flex: none;
+    margin-left: auto;
+    padding: 0 var(--sp-2);
+  }
+
+  .command-search span,
+  .command-search kbd {
+    display: none;
+  }
+
+  .command-search ~ .topbar-tools {
+    margin-left: 0;
+  }
+}
+
+@media (max-width: 640px) {
+  /* The panel under the viewer names what is open; the button keeps its full name for screen readers. */
+  .outline-button span {
+    display: none;
+  }
+
+  .study-type-list {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .workflow-modal-footer:has(.study-type-copy) {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}
+
+@media (pointer: coarse) {
+  .outline-row,
+  .outline-row.level-3,
+  .popup-menu button {
+    min-height: var(--control-h-touch);
+  }
+
+  .outline-button,
+  .command-search {
+    min-height: var(--control-h-touch);
+  }
+}

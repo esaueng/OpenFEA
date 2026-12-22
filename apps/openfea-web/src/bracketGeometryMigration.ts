@@ -41,6 +41,9 @@ export const BRACKET_CORE_CLOUD_GEOMETRY = {
 export const BRACKET_GEOMETRY_MIGRATION_NOTE =
   "Note: this project carried an outdated Bracket Demo geometry; it was refreshed to the corrected bracket shape and any stored mesh was cleared, so re-mesh before the next run.";
 
+/** Why results stored with the old bracket geometry are outdated. */
+export const BRACKET_RESULTS_OUTDATED = "The Bracket Demo geometry was corrected.";
+
 export interface BracketGeometryMigration {
   project: Project;
   displayModel: DisplayModel | null;
@@ -96,7 +99,7 @@ function invalidateStoredMesh(study: Project["studies"][number]): Project["studi
   return { ...study, meshSettings: meshSettingsWithoutMesh(meshSettings) };
 }
 
-function deepEquals(a: unknown, b: unknown): boolean {
+export function deepEquals(a: unknown, b: unknown): boolean {
   if (a === b) return true;
   if (Array.isArray(a) || Array.isArray(b)) {
     if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;

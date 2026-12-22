@@ -1,0 +1,90 @@
+import type { DisplayModel } from "@openfea/schema";
+import type { ModelBody } from "../modelBodies";
+import type { ResultColorScaleSetting } from "../resultColorScale";
+import { appendResultProbe, MAX_RESULT_PROBES, type ResultProbeAnchor } from "../resultSelection";
+import type { RotationAxis } from "../modelOrientation";
+import { colorScaleSettingFromDisplay } from "./colorScale";
+import { withDefaultView } from "./navigation";
+import type { WorkspaceRuntime } from "./runtime";
+import { patchSlice, withMessage, type DraftState, type ViewerState } from "./workspaceState";
+
+/** Fields a control sets directly, with nothing else to keep in step. */
+type ViewerSettings = Partial<Pick<ViewerState, "viewMode" | "projectionMode" | "resultMode" | "stressComponent" | "sectionPlane" | "stressExaggeration" | "deformationScaleMode" | "showElementEdges" | "showWorstMeshElements" | "highlightedBodyId" | "renderBounds">>;
+
+export function createViewerActions({ store, select }: WorkspaceRuntime) {
+  return {
+    setViewer(patch: ViewerSettings): void {
+      store.update((state) => patchSlice(state, "viewer", patch));
+    },
+
+    setDraft(patch: Partial<DraftState>): void {
+      store.update((state) => patchSlice(state, "drafts", patch));
+    },
+
+    toggleDeformed(): void {
+      store.update((state) => patchSlice(state, "viewer", { showDeformed: !state.viewer.showDeformed }));
+    },
+
+    toggleDimensions(): void {
+      store.update((state) => patchSlice(state, "viewer", { showDimensions: !state.viewer.showDimensions }));
+    },
+
+    fitDefaultView(): void {
+      store.update(withDefaultView);
+    },
+
+    viewAlong(axis: RotationAxis): void {
+      store.update((state) => withMessage(patchSlice(state, "viewer", { viewAxis: axis, viewAxisSignal: state.viewer.viewAxisSignal + 1 }), `View aligned perpendicular to ${axis.toUpperCase()} axis.`));
+    },
+
+    selectMode(modeIndex: number): void {
+      store.update((state) => patchSlice(patchSlice(state, "viewer", { modeIndex }), "playback", { frameIndex: 0, framePosition: 0, playing: false }));
+    },
+
+    /** The setting as shown, in the project's display units. */
+    setColorScale(setting: ResultColorScaleSetting): void {
+      store.update((state) => {
+        const field = select.canonicalField(state);
+        const key = select.colorScaleKey(state);
+        if (!field || !key) return state;
+        const canonical = colorScaleSettingFromDisplay(field, setting, select.unitSystem(state));
+        return patchSlice(state, "viewer", { colorScaleSettings: { ...state.viewer.colorScaleSettings, [key]: canonical } });
+      });
+    },
+
+    addProbe(anchor: ResultProbeAnchor): void {
+      store.update((state) => {
+        if (state.playback.playing) return state;
+        if (state.viewer.probes.length >= MAX_RESULT_PROBES) {
+          return withMessage(patchSlice(state, "viewer", { probeLimitReached: true }), `Probe limit reached (${MAX_RESULT_PROBES}). Remove a pin before adding another.`);
+        }
+        const { pins, limitReached } = appendResultProbe([...state.viewer.probes], anchor, `probe-${crypto.randomUUID()}`);
+        return patchSlice(state, "viewer", { probes: pins, probeLimitReached: limitReached });
+      });
+    },
+
+    removeProbe(probeId: string): void {
+      store.update((state) => patchSlice(state, "viewer", { probes: state.viewer.probes.filter((probe) => probe.id !== probeId), probeLimitReached: false }));
+    },
+
+    clearProbes(): void {
+      store.update((state) => patchSlice(state, "viewer", { probes: [], probeLimitReached: false }));
+    },
+
+    setModelBodies(modelBodies: ModelBody[]): void {
+      store.update((state) => patchSlice(state, "viewer", { modelBodies }));
+    },
+
+    /** Only a STEP model is measured by the viewer; other formats know their size when they are read. */
+    measureModel(dimensions: NonNullable<DisplayModel["dimensions"]>): void {
+      store.update((state) => {
+        const { displayModel } = state.document;
+        const known = displayModel?.dimensions;
+        if (!displayModel?.nativeCad || (known && known.x === dimensions.x && known.y === dimensions.y && known.z === dimensions.z && known.units === dimensions.units)) return state;
+        return patchSlice(state, "document", { displayModel: { ...displayModel, dimensions } });
+      });
+    }
+  };
+}
+
+export type ViewerActions = ReturnType<typeof createViewerActions>;

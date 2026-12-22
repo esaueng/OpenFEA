@@ -1,5 +1,8 @@
 import type { SolveProgressEvent } from "@openfea/solve-pipeline";
-import { normalizeSolverBackend, trySolveOpenFeaCoreStudyAutomatic } from "./openfeaCoreSolve";
+import { normalizeSolverBackend } from "@openfea/core-adapter";
+import { outOfMemoryError } from "@openfea/core-adapter/solve";
+import { solveRecorded } from "./recordedSolve";
+import { acquireSolveKernel, releaseSolveKernel } from "./solveKernel";
 import {
   isSolveWorkerResult,
   normalizeSolveWorkerError,
@@ -65,15 +68,12 @@ async function handleSolve(id: string, payload: SolveWorkerSolvePayload): Promis
     if (normalizeSolverBackend(payload.study) !== "opencae_core_local") {
       throw new Error("Unsupported solver backend for a local solve. Simulations run locally in your browser with OpenFEA Core (the cloud backend was retired).");
     }
-    const outcome = await trySolveOpenFeaCoreStudyAutomatic({
-      study: payload.study,
-      runId: payload.runId,
-      displayModel: payload.displayModel,
-      customMaterials: payload.customMaterials,
+    const outcome = await solveRecorded(payload, {
       hooks: {
         onProgress,
         shouldCancel: () => cancelledRequestIds.has(id)
       },
+      kernel: await acquireSolveKernel(),
       onVariantComplete: (variant, surfaceMesh) => {
         workerScope.postMessage({ kind: "variant", id, variant, surfaceMesh } satisfies SolveWorkerResponse, transferablesForVariant(variant));
       }
@@ -94,9 +94,12 @@ async function handleSolve(id: string, payload: SolveWorkerSolvePayload): Promis
     };
     workerScope.postMessage(message, transferablesForSolveResult(outcome.result));
   } catch (error) {
-    postResponse({ kind: "result", id, ok: false, error: normalizeSolveWorkerError(error) });
+    // A large result can also fail to be copied to the page.
+    const outOfMemory = outOfMemoryError(error);
+    postResponse({ kind: "result", id, ok: false, error: normalizeSolveWorkerError(outOfMemory?.message ?? error, outOfMemory?.code) });
   } finally {
     cancelledRequestIds.delete(id);
+    await releaseSolveKernel().catch(() => undefined);
   }
 }
 

@@ -17,10 +17,10 @@
 // about both planes, so its quarter model uses two symmetry supports.
 import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
-import { buildCoreModelFromCloudMesh, elevateVolumeMeshArtifactToTet10, parseGmshMeshToCoreVolumeMesh, type CoreVolumeMeshArtifact } from "@openfea/mesh-intake";
-import { buildOpenFeaCoreModelForStudy } from "@openfea/core-adapter";
+import { coreMeshModelFromVolumeMesh, elevateVolumeMeshArtifactToTet10, parseGmshMeshToCoreVolumeMesh, type CoreVolumeMeshArtifact } from "@openfea/mesh-intake";
+import { buildOpenFeaCoreModelForStudy, mapStudySelections } from "@openfea/core-adapter";
 import { StudySchema, type Constraint, type CustomMaterial, type DisplayModel, type Load, type Study } from "@openfea/schema";
-import { trySolveOpenFeaCoreStudy } from "./openfeaCoreSolve";
+import { trySolveOpenFeaCoreStudy } from "@openfea/core-adapter/solve";
 
 /**
  * Relative tolerance for a cut model against the full model on an exactly
@@ -131,12 +131,11 @@ describe("symmetry supports: cantilever half and quarter models (plan 036 R1.4 g
 
   test("a symmetry face off every global axis is rejected with an explicit error, never snapped", () => {
     const tilted = study(HALF, [fixedRoot, symmetryY], tipLoad(FORCE_N / 2, [0, 0, -1]));
-    // Meshing time (mesh-intake builds the stored model).
-    expect(() => buildStoredModel(tilted, rotatedAboutX(cantileverArtifact(HALF, "m"), 10))).toThrow(/Support sym-y: .*within 1° of a global axis; the selected face is 10° from the Y axis/);
-    // Run time (the adapter rebuilds supports on a mesh stored without them).
-    const meshedWithFixedOnly = { ...tilted, constraints: [fixedRoot] };
-    const stored = withStoredMesh(tilted, HALF, "m", { meshedWith: meshedWithFixedOnly, transform: (artifact) => rotatedAboutX(artifact, 10) });
-    expect(() => buildOpenFeaCoreModelForStudy(stored, displayModel(HALF), [STEEL])).toThrow(/Support sym-y: .*10° from the Y axis/);
+    const message = /Support sym-y: .*within 1° of a global axis; the selected face is 10° from the Y axis/;
+    const model = coreMeshModelFromVolumeMesh(rotatedAboutX(cantileverArtifact(HALF, "m"), 10));
+    expect(() => mapStudySelections(tilted, { model })).toThrow(message);
+    const stored = withStoredMesh(tilted, HALF, "m", (artifact) => rotatedAboutX(artifact, 10));
+    expect(() => buildOpenFeaCoreModelForStudy(stored, displayModel(HALF), [STEEL])).toThrow(message);
   }, SOLVE_TEST_TIMEOUT_MS);
 });
 
@@ -171,32 +170,14 @@ function solve(input: Study, extent: Extent, units: "m" | "mm"): { summary: Solv
   return solved.result as unknown as { summary: SolvedSummary };
 }
 
-function buildStoredModel(meshedWith: Study, artifact: CoreVolumeMeshArtifact) {
-  return buildCoreModelFromCloudMesh({
-    study: {
-      id: meshedWith.id,
-      type: meshedWith.type,
-      materialAssignments: meshedWith.materialAssignments,
-      namedSelections: meshedWith.namedSelections,
-      constraints: meshedWith.constraints,
-      loads: meshedWith.loads,
-      contacts: meshedWith.contacts
-    },
-    materials: [STEEL],
-    volumeMesh: artifact,
-    analysisType: "static_stress"
-  });
-}
-
 function withStoredMesh(
   input: Study,
   extent: Extent,
   units: "m" | "mm",
-  options: { meshedWith?: Study; transform?: (artifact: CoreVolumeMeshArtifact) => CoreVolumeMeshArtifact } = {}
+  transform: (artifact: CoreVolumeMeshArtifact) => CoreVolumeMeshArtifact = (artifact) => artifact
 ): Study {
-  const raw = cantileverArtifact(extent, units);
-  const artifact = options.transform ? options.transform(raw) : raw;
-  const model = buildStoredModel(options.meshedWith ?? input, artifact);
+  const artifact = transform(cantileverArtifact(extent, units));
+  const model = coreMeshModelFromVolumeMesh(artifact);
   return {
     ...input,
     meshSettings: {

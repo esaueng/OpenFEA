@@ -6,18 +6,24 @@ import { AlertTriangle, Atom, Check, ChevronRight, Factory, Layers3, Wrench } fr
 
 import { compatibleManufacturingProcessesFor, defaultManufacturingParametersFor, defaultManufacturingProcessIdFor, effectiveMaterialProperties, fdmPropertyFactorsFor, isManufacturingProcessCompatible, manufacturingParametersForAssignment, manufacturingProcessForId, materialAssignmentForBody, materialCatalog, materialCategoryLabel, normalizeManufacturingParameters, type ManufacturingParameters, type ManufacturingProcessId } from "@openfea/materials";
 
-import { inferGlobalCriticalPrintAxis } from "@openfea/study-core";
+import { inferGlobalCriticalPrintAxis, MATERIAL_PROPERTIES, STUDY_TYPES, type MaterialProperty } from "@openfea/study-core";
 
-import { formatDensity, formatDisplayNumber, formatMaterialStress } from "../../unitDisplay";
+import { displayUnitText, formatDensity, formatMaterialProperty, formatMaterialStress } from "../../unitDisplay";
 
 import { MaterialLibraryModal } from "../SimulationWorkflow";
 import { handleRadioGroupKeyDown, radioTabIndex } from "../radioGroupKeyboard";
 
 import type { RightPanelProps } from "./RightPanelProps";
+import { useOpenEdit } from "./useOpenEdit";
 import { Panel } from "./PanelChrome";
 import { EMPTY_PARAMETERS } from "./RightPanelProps";
 import { Callout, HelpLabel, Info, SectionTitle, materialForId } from "./PanelChrome";
-export function MaterialPanel({ project, displayModel, study, onAssignMaterial, onSaveCustomMaterial, onDeleteCustomMaterial, onPreviewPrintLayerOrientation, registerBeforeNext, modelBodies = [], selectedBodyId, onHighlightBody }: RightPanelProps) {
+
+/** What the card shows: the properties each kind of analysis reads, then the ones that help choose. */
+const THERMAL_CARD: readonly MaterialProperty[] = ["thermalConductivity", "density", "thermalExpansionCoefficient"];
+const STRUCTURAL_CARD: readonly MaterialProperty[] = ["youngsModulus", "density", "yieldStrength", "poissonRatio", "thermalExpansionCoefficient"];
+
+export function MaterialPanel({ project, displayModel, study, onAssignMaterial, onSaveCustomMaterial, onDeleteCustomMaterial, onPreviewPrintLayerOrientation, modelBodies = [], selectedBodyId, onHighlightBody }: RightPanelProps) {
   const materials = useMemo(() => materialCatalog(project.customMaterials), [project.customMaterials]);
   const defaultMaterial = materials[0]!;
   // Per-body materials (plan 036 R1.3): only a model with more than one body
@@ -48,6 +54,7 @@ export function MaterialPanel({ project, displayModel, study, onAssignMaterial, 
     normalizeManufacturingParameters(initialMaterial, currentParameters)
   );
   const [showLibrary, setShowLibrary] = useState(false);
+  useOpenEdit(showLibrary ? {} : null);
   const [compatibilityNote, setCompatibilityNote] = useState<string | null>(null);
 
   useEffect(() => {
@@ -98,12 +105,9 @@ export function MaterialPanel({ project, displayModel, study, onAssignMaterial, 
         ? `Not applied yet · assigned material “${currentAssignment.materialId}” is unknown`
         : "Not applied yet · no material assigned";
 
-  // Next commits the previewed material (2026-09 review F3): leaving without
-  // Apply used to be silent and only surfaced at Run as "Material assigned".
-  useEffect(() => {
-    registerBeforeNext?.(selectionMatchesAssignment ? null : () => onAssignMaterial(selectedMaterialId, pendingParameters, assignTarget));
-    return () => registerBeforeNext?.(null);
-  }, [assignTarget, onAssignMaterial, pendingParameters, registerBeforeNext, selectedMaterialId, selectionMatchesAssignment]);
+  // Leaving without Apply used to be silent and only surfaced at Run as
+  // "Material assigned" (2026-09 review F3).
+  useOpenEdit(selectionMatchesAssignment ? null : { commit: () => onAssignMaterial(selectedMaterialId, pendingParameters, assignTarget) });
 
   useEffect(() => {
     onPreviewPrintLayerOrientation?.(processUsesBuildDirection ? manufacturingParameters.layerOrientation ?? "z" : null);
@@ -153,7 +157,7 @@ export function MaterialPanel({ project, displayModel, study, onAssignMaterial, 
   }
 
   return (
-    <Panel title="Material" question="What is it made of?" step="material" helper="Choose the material, then how it is made." study={study}>
+    <Panel title="Material" helper="Choose the material, then how it is made.">
       {multiBody ? (
         <>
           <SectionTitle helpId="bodyMaterials">Bodies</SectionTitle>
@@ -208,21 +212,9 @@ export function MaterialPanel({ project, displayModel, study, onAssignMaterial, 
           <span className="base-material-change">Change <ChevronRight size={15} aria-hidden="true" /></span>
         </button>
         <div className="base-material-properties">
-          {/* A thermal solve reads conductivity only; the card used to list the four
-              structural properties and leave conductivity to the picker. */}
-          {study.type === "steady_state_thermal" ? (
-            <>
-              <Info label="Thermal conductivity" value={selectedMaterial.thermalConductivity ? `${formatDisplayNumber(selectedMaterial.thermalConductivity)} W/(m·K)` : "Not specified"} />
-              <Info label="Density" value={formatDensity(selectedMaterial.density, "kg/m^3", project.unitSystem)} />
-            </>
-          ) : (
-            <>
-              <Info label="Modulus" value={formatMaterialStress(selectedMaterial.youngsModulus, project.unitSystem)} />
-              <Info label="Density" value={formatDensity(selectedMaterial.density, "kg/m^3", project.unitSystem)} />
-              <Info label="Yield strength" value={formatMaterialStress(selectedMaterial.yieldStrength, project.unitSystem)} />
-              <Info label="Poisson ratio" value={String(selectedMaterial.poissonRatio)} />
-            </>
-          )}
+          {(STUDY_TYPES[study.type].physics === "thermal" ? THERMAL_CARD : STRUCTURAL_CARD).map((property) => (
+            <Info key={property} label={MATERIAL_PROPERTIES[property].label} value={displayUnitText(formatMaterialProperty(selectedMaterial, property, project.unitSystem))} />
+          ))}
         </div>
         <p className={`base-material-status${selectionMatchesAssignment ? "" : " pending"}`} role="status">
           {selectionMatchesAssignment ? <Check size={14} aria-hidden="true" /> : <AlertTriangle size={14} aria-hidden="true" />}

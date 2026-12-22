@@ -1,26 +1,22 @@
 import { finiteExtrema } from "@openfea/core";
 import { MAX_EMBEDDED_MODEL_BYTES, MAX_VISUAL_MESH_BYTES, isStructuralResultSummary } from "@openfea/schema";
-import type { AnalysisMesh, CustomMaterial, DisplayModel, DynamicSolverSettings, MeshConvergenceRecord, MeshQuality, Project, ResultField, ResultRenderBounds, ResultSummary, RunEvent, RunVariantRef, RunVariantResult, Study, StudyRun } from "@openfea/schema";
+import { STUDY_TYPES } from "@openfea/study-core";
+import type { AnalysisMesh, CustomMaterial, DisplayModel, DynamicSolverSettings, MeshConvergenceRecord, MeshQuality, Project, ResultField, ResultRenderBounds, ResultSummary, ResultVolumeMesh, ResultVolumeState, RunEvent, RunVariantRef, RunVariantResult, Study, StudyAnalysisType, StudyRun } from "@openfea/schema";
 import type { StepGeometryInspection, StepGeometryRepairReport } from "@openfea/mesh-intake";
-import { assertCompatibleManufacturingProcess, bodyIdFromElementBlockName, bodyLabelForId, resolveMaterial } from "@openfea/materials";
-import { unitsForLoadType, type LoadApplicationPoint, type LoadDirection, type LoadDirectionLabel, type LoadType, type PayloadLoadMetadata } from "../loadPreview";
-import { nextLoadLabel, nextSupportLabel } from "../supportLabels";
-import type { PayloadObjectSelection } from "../workspaceViewTypes";
-import { embedUploadedModelFile, type EmbeddedModelFile, type LocalResultBundle, type SolverSurfaceMesh } from "../projectFile";
+import { embedUploadedModelFile, type EmbeddedModelFile, type LocalResultBundle, type SolverSurfaceMesh, type StudyResultBundle } from "../projectFile";
 import { createLocalBlankProject, createLocalSampleProject, createLocalUploadResponse, openLocalProjectPayload } from "../localProjectFactory";
 import { peekStepSurfacePreview } from "../stepSurfacePreviewFallback";
 import type { SolveProgressEvent } from "@openfea/solve-pipeline";
-import type { ResultViewCaptures } from "../report/captureResultViews";
-import { isCancelledSolveError, startLocalSolve } from "../workers/solveWorkerClient";
+import { isCancelledSolveError, LocalSolveError, startLocalSolve } from "../workers/solveWorkerClient";
 import { deleteLocalRunVariantResults, loadLocalRunResults, loadLocalRunVariantResult, saveLocalRunResults, saveLocalRunVariantResult } from "./localResultsStore";
-import { cancelWasmMeshing, canMeshStudyOnDemand, generateWasmMeshForStudy, type WasmMeshPhaseProgress } from "./wasmMeshing";
-import { coreMeshStatisticsForStudy, structuredBlockMeshCounts, geometrySourceForStudy, hasActualCoreVolumeMesh, isComplexGeometry, normalizeSolverBackend, openFeaCoreEligibility, OPENFEA_CORE_MESH_REQUIRED_REASON, type NormalizedBrowserSolverBackend } from "../workers/openfeaCoreSolve";
-import { runStaticMeshConvergence, type ConvergenceProbe } from "../meshConvergence";
+import { cancelWasmMeshing, canMeshStudyOnDemand, formatBudgetCoarseningNote, generateWasmMeshForStudy, type WasmMeshPhaseProgress } from "./wasmMeshing";
+import { coreMeshStatisticsForStudy, structuredBlockGrid, geometrySourceForStudy, hasActualCoreVolumeMesh, isComplexGeometry, openFeaCoreEligibility, thermalSourceOf, OPENFEA_CORE_MESH_REQUIRED_REASON } from "@openfea/core-adapter";
+import { runStaticMeshConvergence, type ConvergenceProbe, type ConvergenceSetup } from "../meshConvergence";
+import { meshSettingsWithoutMesh } from "../meshLocalSizing";
 import { SUPPORTED_GEOMETRY_FORMAT_LABEL, isSupportedGeometryExtension } from "../geometryFormats";
 import {
   meshSummaryForPreset,
-  meshTargetSizeMmForPreset,
-  PROCEDURAL_MESH_SIZE_MM
+  bracketDescriptorForMesh
 } from "./meshEstimates";
 import {
   createLocalRunStore,
@@ -40,7 +36,11 @@ export interface SampleProjectResponse {
   notice?: string;
   project: Project;
   displayModel: DisplayModel;
+  activeStudyId?: string;
   results?: LocalResultBundle;
+  studyResults?: StudyResultBundle[];
+  /** Why the results no longer match the project they came with. */
+  resultsOutdatedBy?: string;
 }
 
 export type StepGeometryMetadata = {
@@ -61,8 +61,8 @@ export type ModelMutationOptions = {
   generation?: number;
 };
 
-export type SampleModelId = "bracket" | "plate" | "cantilever";
-export type SampleAnalysisType = "static_stress" | "dynamic_structural" | "modal_analysis" | "steady_state_thermal";
+export type SampleModelId = "bracket" | "plate" | "cantilever" | "column";
+export type SampleAnalysisType = StudyAnalysisType;
 
 export interface ResultsResponse {
   owner?: { projectId: string; studyId: string };
@@ -72,19 +72,22 @@ export interface ResultsResponse {
   variantRefs?: RunVariantRef[];
   activeVariantId?: string;
   surfaceMesh?: SolverSurfaceMesh;
+  volumeMesh?: ResultVolumeMesh;
+  volumeStates?: ResultVolumeState[];
   /** Solver diagnostics entries (e.g. core-solve-diagnostics with real mesh counts). */
   diagnostics?: unknown[];
   artifacts?: {
     meshConnectivity?: { connectedComponents: number };
     meshStatistics?: { nodes: number; elements: number; totalDofs?: number; constrainedDofs?: number; freeDofs?: number; representativeElementSizeMm?: number };
   };
-  reportCaptures?: ResultViewCaptures;
 }
 
 export interface RunSimulationOptions {
   onRunStatus?: (message: string) => void;
   resultRenderBounds?: ResultRenderBounds | null;
   customMaterials?: CustomMaterial[];
+  /** Every study of the project: a temperature load may read a thermal one. */
+  projectStudies?: readonly Study[];
   /**
    * Called when a run had to mesh its geometry first (A-M4 local-first
    * meshing): receives the study with the freshly stored mesh artifact so the
@@ -94,7 +97,8 @@ export interface RunSimulationOptions {
 }
 
 export interface RunMeshConvergenceOptions {
-  customMaterials?: CustomMaterial[];
+  /** The project of the study: its materials, geometry and thermal studies enter the solve. */
+  project: ConvergenceSetup["project"];
   onProgress?: (message: string) => void;
   /** Aborting stops the in-flight mesh or solve worker and rejects with an AbortError. */
   signal?: AbortSignal;
@@ -113,8 +117,6 @@ export interface GenerateMeshOptions {
 
 const localResultsByRunId = new Map<string, ResultsResponse>();
 const RUN_BOOKKEEPING_LIMIT = 4;
-const DEFAULT_DYNAMIC_OUTPUT_INTERVAL_SECONDS = 0.005;
-const MIN_DYNAMIC_OUTPUT_INTERVAL_SECONDS = 0.001;
 /** Prefix of retired client-dispatched cloud runs; kept only to recognize historical run ids from old autosaves. */
 const HISTORICAL_CLOUD_RUN_ID_PREFIX = "run-cloud-core-";
 const HISTORICAL_CLOUD_RUN_MESSAGE =
@@ -434,36 +436,40 @@ async function stepDisplayFacesForUpload(filename: string, contentBase64: string
   return {};
 }
 
-export async function renameProject(projectId: string, name: string, currentProject?: Project): Promise<{ project: Project; message: string }> {
-  void projectId;
-  if (!currentProject) throw new Error("Could not rename project without an open project.");
-  return {
-    project: {
-      ...currentProject,
-      name,
-      updatedAt: new Date().toISOString()
-    },
-    message: "Project renamed locally."
-  };
-}
-
 export async function generateMesh(studyId: string, preset: MeshQuality, currentStudy: Study, displayModel?: DisplayModel, onProgress?: (message: string) => void, onPhaseProgress?: (progress: WasmMeshPhaseProgress) => void, options: GenerateMeshOptions = {}): Promise<{ study: Study; message: string }> {
   // Blocks use the Core solver's deterministic structured Tet10 grid, not
   // Gmsh. Generate it here as well so the mesh step reports real counts and
   // remains available in wasm opt-out builds. No solve or result is implied.
   if (currentStudy && displayModel && !isComplexGeometry(displayModel, currentStudy) && geometrySourceForStudy(currentStudy, displayModel)?.kind === "structured_block") {
-    const counts = structuredBlockMeshCounts(displayModel, preset);
+    const { targetSizeMm } = currentStudy.meshSettings;
+    const { nodes, elements, cellSizeMm, coarsened } = structuredBlockGrid(displayModel, { preset, targetSizeMm });
+    const budgetNote = coarsened && formatBudgetCoarseningNote({
+      requestedMeshSizeMm: coarsened.requestedSizeMm,
+      usedMeshSizeMm: cellSizeMm,
+      sizeFactor: cellSizeMm / coarsened.requestedSizeMm,
+      requestedNodeCount: coarsened.requestedNodes,
+      maxNodeCount: coarsened.maxNodes
+    }, { elementOrder: 2, localSizes: false });
     return {
       study: {
         ...currentStudy,
         meshSettings: {
-          preset,
+          ...meshSettingsWithoutMesh({ ...currentStudy.meshSettings, preset }),
           status: "complete",
           meshRef: `${currentStudy.projectId}/mesh/structured-block-summary.json`,
-          summary: { ...counts, warnings: [], quality: preset, source: "core_solver", units: "m", solverCoordinateSpace: "solver" }
+          summary: {
+            nodes,
+            elements,
+            warnings: budgetNote ? [budgetNote] : [],
+            quality: preset,
+            source: "core_solver",
+            units: "m",
+            density: { requestedMeshSizeMm: targetSizeMm ?? cellSizeMm, actualMeshSizeMm: cellSizeMm, elementOrder: 2 },
+            solverCoordinateSpace: "solver"
+          }
         }
       },
-      message: `Mesh generated in browser (structured grid): ${counts.nodes.toLocaleString()} nodes, ${counts.elements.toLocaleString()} Tet10 elements.`
+      message: `Mesh generated in browser (structured grid): ${nodes.toLocaleString()} nodes, ${elements.toLocaleString()} Tet10 elements.`
     };
   }
   // In-browser gmsh-wasm meshing (production default since A-M4). Returns
@@ -477,11 +483,9 @@ export async function generateMesh(studyId: string, preset: MeshQuality, current
       const presetStudy: Study = { ...currentStudy, meshSettings: { ...currentStudy.meshSettings, preset } };
       const geometry = geometrySourceForStudy(presetStudy, displayModel);
       const wasmMeshed = await generateWasmMeshForStudy({
-        preset,
         study: presetStudy,
         displayModel,
         geometry: geometry ? geometryWithMeshPreset(geometry, presetStudy) : null,
-        meshSizeMm: meshTargetSizeMmForPreset(preset),
         onProgress,
         onPhaseProgress
       });
@@ -511,6 +515,7 @@ export async function generateMesh(studyId: string, preset: MeshQuality, current
           preset,
           status: "complete" as const,
           meshRef: `${currentStudy.projectId}/mesh/mesh-summary.json`,
+          ...(currentStudy.meshSettings.targetSizeMm !== undefined ? { targetSizeMm: currentStudy.meshSettings.targetSizeMm } : {}),
           ...(currentStudy.meshSettings.localSizing?.length ? { localSizing: currentStudy.meshSettings.localSizing } : {}),
           summary
         }
@@ -526,15 +531,18 @@ export async function generateMesh(studyId: string, preset: MeshQuality, current
 export async function runMeshConvergence(
   currentStudy: Study,
   caseId: string,
-  probe: ConvergenceProbe,
+  probe: ConvergenceProbe | undefined,
   displayModel: DisplayModel,
-  options: RunMeshConvergenceOptions = {}
+  options: RunMeshConvergenceOptions
 ): Promise<MeshConvergenceRecord> {
   if (currentStudy.type !== "static_stress") throw new Error("Mesh convergence is available for static load cases only.");
+  const { project } = options;
   return runStaticMeshConvergence({
+    project,
     study: currentStudy,
     caseId,
-    probe,
+    displayModel,
+    ...(probe ? { probe } : {}),
     ...(options.signal ? { signal: options.signal } : {}),
     onProgress: (preset, phase) => options.onProgress?.(`${capitalizeWord(preset)} convergence rung: ${phase}.`),
     prepareMesh: async (preset, isolatedStudy) => {
@@ -552,9 +560,10 @@ export async function runMeshConvergence(
         { localOnly: true, allowEstimateFallback: true }
       ).finally(() => options.signal?.removeEventListener("abort", stopMeshing));
       if (generated.study.type !== "static_stress") throw new Error("Convergence meshing changed the static study type unexpectedly.");
-      const coreStatistics = coreMeshStatisticsForStudy(generated.study, displayModel, options.customMaterials);
-      const density = generated.study.meshSettings.summary?.density;
-      const actualMeshSizeMm = finitePositiveNumber(density?.actualMeshSizeMm) ?? coreStatistics.representativeElementSizeMm;
+      const coreStatistics = coreMeshStatisticsForStudy(generated.study, displayModel, project.customMaterials);
+      const { density, source } = generated.study.meshSettings.summary ?? {};
+      // Records of block grids compare mean edge lengths, not cell sizes.
+      const actualMeshSizeMm = (source === "core_solver" ? undefined : finitePositiveNumber(density?.actualMeshSizeMm)) ?? coreStatistics.representativeElementSizeMm;
       return {
         study: generated.study,
         statistics: {
@@ -569,7 +578,7 @@ export async function runMeshConvergence(
     solve: async (isolatedStudy, preset) => {
       const runId = `run-convergence-${preset}-${randomUuid()}`;
       const handle = startLocalSolve(
-        { runId, study: studyWithLocalBackend(isolatedStudy), displayModel, customMaterials: options.customMaterials },
+        { runId, study: studyWithLocalBackend(isolatedStudy), sourceStudies: thermalSourceStudies(isolatedStudy, project.studies), displayModel, customMaterials: project.customMaterials },
         (event) => options.onProgress?.(`${capitalizeWord(preset)} solve: ${event.phase}.`)
       );
       const stopSolve = () => handle.cancel();
@@ -582,136 +591,6 @@ export async function runMeshConvergence(
       }
     }
   });
-}
-
-export async function assignMaterial(
-  studyId: string,
-  materialId: string,
-  parameters: Record<string, unknown> = {},
-  currentStudy: Study,
-  customMaterials: readonly CustomMaterial[] = [],
-  options: { bodyId?: string } = {}
-): Promise<{ study: Study; message: string }> {
-  resolveMaterial(materialId, customMaterials);
-  if (parameters.manufacturingProcessId !== undefined) {
-    assertCompatibleManufacturingProcess(materialId, parameters.manufacturingProcessId, customMaterials);
-  }
-  void studyId;
-  if (!currentStudy) throw new Error("Could not assign material without an open study.");
-  const bodySelection = currentStudy.namedSelections.find((selection) => selection.entityType === "body");
-  const selectionRef = bodySelection?.id ?? currentStudy.geometryScope[0]?.entityId ?? "selection-body-local";
-  if (options.bodyId) return assignBodyMaterial(currentStudy, options.bodyId, materialId, parameters, selectionRef);
-  return {
-    study: {
-      ...currentStudy,
-      materialAssignments: [{
-        id: "assign-material-current",
-        materialId,
-        selectionRef,
-        parameters,
-        status: "complete" as const
-      }]
-    },
-    message: `Material assigned to ${bodySelection?.name ?? "model"}.`
-  };
-}
-
-/**
- * Per-body materials (plan 036 R1.3): replace one body's assignment and keep
- * the rest, including a whole-model default that unassigned bodies inherit.
- * The first per-body assignment needs a mesh whose elements carry body
- * identity, so a mesh generated without it is discarded.
- */
-function assignBodyMaterial(
-  currentStudy: Study,
-  bodyId: string,
-  materialId: string,
-  parameters: Record<string, unknown>,
-  selectionRef: string
-): { study: Study; message: string } {
-  const label = bodyLabelForId(bodyId);
-  const materialAssignments = [
-    ...currentStudy.materialAssignments.filter((assignment) => assignment.bodyId !== bodyId),
-    { id: `assign-material-${bodyId}`, materialId, selectionRef, bodyId, parameters, status: "complete" as const }
-  ];
-  const remesh = currentStudy.meshSettings.status === "complete" && !meshCarriesBodyIdentity(currentStudy);
-  return {
-    study: {
-      ...currentStudy,
-      materialAssignments,
-      ...(remesh ? { meshSettings: { ...currentStudy.meshSettings, status: "not_started" as const, meshRef: undefined, summary: undefined } } : {})
-    },
-    message: remesh ? `Material assigned to ${label}. Regenerate the mesh so each body keeps its own material.` : `Material assigned to ${label}.`
-  };
-}
-
-function meshCarriesBodyIdentity(study: Study): boolean {
-  const artifacts = (study.meshSettings.summary as { artifacts?: { actualCoreModel?: { model?: { elementBlocks?: Array<{ name?: unknown }> } } } } | undefined)?.artifacts;
-  return artifacts?.actualCoreModel?.model?.elementBlocks?.some((block) => typeof block.name === "string" && bodyIdFromElementBlockName(block.name) !== undefined) ?? false;
-}
-
-export async function addSupport(studyId: string, selectionRef: string | undefined, currentStudy: Study): Promise<{ study: Study; message: string }> {
-  void studyId;
-  if (!currentStudy) throw new Error("Could not add support without an open study.");
-  return {
-    study: {
-      ...currentStudy,
-      constraints: [
-        ...currentStudy.constraints,
-        {
-          id: `constraint-${crypto.randomUUID()}`,
-          type: "fixed" as const,
-          selectionRef: selectionRef ?? currentStudy.namedSelections.find((selection) => selection.entityType === "face")?.id ?? "selection-fixed-face",
-          parameters: { label: nextSupportLabel(currentStudy.constraints, "fixed") },
-          status: "complete" as const
-        }
-      ]
-    },
-    message: "Fixed support added."
-  };
-}
-
-export async function updateStudy(studyId: string, patch: Partial<Study>, message = "Study updated.", currentStudy: Study): Promise<{ study: Study; message: string }> {
-  void studyId;
-  if (!currentStudy) throw new Error("Could not update study without an open study.");
-  return { study: { ...currentStudy, ...patch } as Study, message };
-}
-
-export async function addLoad(studyId: string, type: LoadType, value: number, selectionRef: string, direction: LoadDirection, applicationPoint: LoadApplicationPoint | null | undefined, payloadObject: PayloadObjectSelection | null | undefined, currentStudy: Study, payloadMetadata: PayloadLoadMetadata = {}, directionMode?: LoadDirectionLabel, extras?: { selectionRefs?: string[] }): Promise<{ study: Study; message: string }> {
-  void studyId;
-  if (!currentStudy) throw new Error("Could not add load without an open study.");
-  const loadId = `load-${crypto.randomUUID()}`;
-  const structuralStudy = currentStudy.type === "static_stress" || currentStudy.type === "dynamic_structural" ? currentStudy : null;
-  const loadCases = structuralStudy ? loadCasesWithAddedLoad(structuralStudy, loadId) : undefined;
-  // Multi-face loads (Decision 2): extras land on selectionRefs; the metadata
-  // copy is stripped so parameters stay parseable scalars.
-  const { selectionRefs: metadataRefs, ...cleanMetadata } = payloadMetadata;
-  const extraRefs = [...new Set([...(extras?.selectionRefs ?? []), ...(metadataRefs ?? [])].filter((ref) => ref && ref !== selectionRef))];
-  return {
-    study: {
-      ...currentStudy,
-      loads: [
-        ...currentStudy.loads,
-        {
-          id: loadId,
-          type,
-          selectionRef,
-          ...(extraRefs.length ? { selectionRefs: extraRefs } : {}),
-          parameters: { label: nextLoadLabel(currentStudy.loads), value, units: unitsForLoadType(type), direction, ...(directionMode ? { directionMode } : {}), ...(applicationPoint ? { applicationPoint } : {}), ...(payloadObject ? { payloadObject } : {}), ...(type === "gravity" || type === "remote_force" || type === "bolt_preload" ? cleanMetadata : {}) },
-          status: "complete" as const
-        }
-      ],
-      ...(loadCases ? { loadCases } : {})
-    },
-    message: extraRefs.length ? `Load added on ${extraRefs.length + 1} faces.` : "Load added."
-  };
-}
-
-function loadCasesWithAddedLoad(study: Extract<Study, { type: "static_stress" | "dynamic_structural" }>, loadId: string) {
-  const cases = study.loadCases?.length
-    ? study.loadCases
-    : [{ id: "case-default", name: "Default", enabled: true, loadIds: study.loads.map((load) => load.id) }];
-  return cases.map((loadCase, index) => index === 0 ? { ...loadCase, loadIds: [...loadCase.loadIds, loadId] } : loadCase);
 }
 
 export async function runSimulation(studyId: string, currentStudy: Study, displayModel?: DisplayModel, options: RunSimulationOptions = {}): Promise<{ run: { id: string }; message: string }> {
@@ -729,11 +608,7 @@ export async function runSimulation(studyId: string, currentStudy: Study, displa
 
 function studyWithLocalBackend(study: Study): Study {
   if (study.solverSettings.backend === "opencae_core_local") return study;
-  // The identical-looking branches keep the static/dynamic study union narrowed
-  // so each spread pairs solverSettings with its own study variant.
-  if (study.type === "dynamic_structural") return { ...study, solverSettings: { ...study.solverSettings, backend: "opencae_core_local" } };
-  if (study.type === "modal_analysis") return { ...study, solverSettings: { ...study.solverSettings, backend: "opencae_core_local" } };
-  return { ...study, solverSettings: { ...study.solverSettings, backend: "opencae_core_local" } };
+  return { ...study, solverSettings: { ...study.solverSettings, backend: "opencae_core_local" } } as Study;
 }
 
 export async function getResults(runId: string, expectedOwner?: ResultsResponse["owner"]): Promise<ResultsResponse> {
@@ -767,19 +642,6 @@ function resultsForOwner(results: ResultsResponse, expectedOwner?: ResultsRespon
     throw new Error("Stored results belong to a different project or analysis. Re-run the simulation for the current project.");
   }
   return results;
-}
-
-export function withReportCaptures(results: ResultsResponse, reportCaptures: ResultViewCaptures): ResultsResponse {
-  return { ...results, reportCaptures };
-}
-
-export async function saveRunReportCaptures(runId: string, reportCaptures: ResultViewCaptures): Promise<void> {
-  let results = localResultsByRunId.get(runId);
-  if (!results) results = await loadLocalRunResults<ResultsResponse>(runId) ?? undefined;
-  if (!results) throw new Error("Simulation results are no longer available; report images could not be saved.");
-  const next = withReportCaptures(results, reportCaptures);
-  await saveLocalRunResults(runId, next);
-  setCappedRunEntry(localResultsByRunId, runId, next);
 }
 
 // Deployed Core Cloud runners omit runId on result fields; the schema (and
@@ -915,13 +777,20 @@ function messageFromUnknownError(error: unknown): string {
 
 // Gmsh characteristic length (mm) per mesh preset for procedural sample
 // geometry (bracket). Shared by the mesh step and the run flow's mesh-first
-// path; STEP uploads use the same map as a characteristic-length hint.
+// path; STEP uploads get their size from the part (stepMeshPlan.ts).
 export { meshTargetSizeMmForPreset, PROCEDURAL_MESH_SIZE_MM } from "./meshEstimates";
 
 export function geometryWithMeshPreset(geometry: NonNullable<ReturnType<typeof geometrySourceForStudy>>, study: Study) {
   if (geometry.kind !== "sample_procedural" || !geometry.descriptor) return geometry;
-  const meshSize = PROCEDURAL_MESH_SIZE_MM[study.meshSettings.preset] ?? PROCEDURAL_MESH_SIZE_MM.medium;
-  return { ...geometry, descriptor: { ...geometry.descriptor, meshSize } };
+  return { ...geometry, descriptor: bracketDescriptorForMesh(geometry.descriptor, study.meshSettings) };
+}
+
+/** The thermal studies this study's temperature loads read. They are solved on this study's mesh, so their own stays behind. */
+function thermalSourceStudies(study: Study, projectStudies: readonly Study[] = []): Study[] {
+  const sourceIds = new Set(study.loads.map(thermalSourceOf));
+  return projectStudies
+    .filter((candidate) => sourceIds.has(candidate.id))
+    .map((source) => ({ ...source, meshSettings: { ...source.meshSettings, summary: undefined }, runs: [] }));
 }
 
 /** First 20% of a mesh-first run's progress belongs to real meshing phases. */
@@ -929,7 +798,6 @@ const MESH_FIRST_SOLVE_PROGRESS_OFFSET = 20;
 
 function runSimulationLocally(study: Study, displayModel?: DisplayModel, options: RunSimulationOptions = {}): { run: StudyRun; message: string } {
   const runId = `run-local-${crypto.randomUUID()}`;
-  const backend = simulationBackend(study);
   // A-M4 local-first meshing: complex geometry without a stored Core volume
   // mesh is meshed in-browser (real gmsh-wasm) before the solve; mesh and
   // solve are strictly sequential — both are memory-heavy.
@@ -995,7 +863,7 @@ function runSimulationLocally(study: Study, displayModel?: DisplayModel, options
     }
     let variantPersistenceWarning: string | undefined;
     const handle = startLocalSolve(
-      { runId, study: solveStudy, displayModel, customMaterials: options.customMaterials, debugResults: debugResultsEnabled() },
+      { runId, study: solveStudy, sourceStudies: thermalSourceStudies(solveStudy, options.projectStudies), displayModel, customMaterials: options.customMaterials, debugResults: debugResultsEnabled() },
       (progress) => handleLocalSolveProgress(record, progress, solveProgressOffset),
       (variant) => {
         emitLocalRunEvent(record, {
@@ -1058,7 +926,8 @@ function runSimulationLocally(study: Study, displayModel?: DisplayModel, options
     finishLocalRun(record, "failed", {
       type: "error",
       progress: 100,
-      message: messageFromUnknownError(error) || "Local solve failed."
+      message: messageFromUnknownError(error) || "Local solve failed.",
+      ...(error instanceof LocalSolveError && error.code ? { code: error.code } : {})
     });
   });
 
@@ -1069,7 +938,7 @@ function runSimulationLocally(study: Study, displayModel?: DisplayModel, options
       status: "queued",
       jobId: `job-${runId}`,
       meshRef: study.meshSettings.meshRef,
-      solverBackend: localSolverBackendForRun(study, backend, coreEligibility),
+      solverBackend: localSolverBackendForStudyType(study.type),
       solverVersion: "0.1.0",
       startedAt: now,
       diagnostics: []
@@ -1087,7 +956,6 @@ function runSimulationLocally(study: Study, displayModel?: DisplayModel, options
  * volume mesh — a run never falls back to estimates.
  */
 async function meshStudyForLocalRun(record: LocalRunRecord, study: Study, displayModel?: DisplayModel): Promise<Study> {
-  const preset = study.meshSettings.preset;
   emitLocalRunEvent(record, {
     type: "progress",
     progress: 2,
@@ -1096,11 +964,9 @@ async function meshStudyForLocalRun(record: LocalRunRecord, study: Study, displa
   let meshPhaseCount = 0;
   const geometry = geometrySourceForStudy(study, displayModel);
   const meshed = await generateWasmMeshForStudy({
-    preset,
     study,
     displayModel,
     geometry: geometry ? geometryWithMeshPreset(geometry, study) : null,
-    meshSizeMm: PROCEDURAL_MESH_SIZE_MM[preset] ?? PROCEDURAL_MESH_SIZE_MM.medium,
     onProgress: (message) => {
       if (record.status !== "running") return;
       meshPhaseCount += 1;
@@ -1120,25 +986,6 @@ async function meshStudyForLocalRun(record: LocalRunRecord, study: Study, displa
     message: meshed.message
   });
   return meshed.study;
-}
-
-export function dynamicOutputFrameEstimate(study: Study, options: { backend?: string } = {}): number {
-  const raw = study.solverSettings as Partial<DynamicSolverSettings>;
-  const startTime = finiteOr(raw.startTime, 0);
-  const endTime = finiteOr(raw.endTime, 0.1);
-  const timeStep = finiteOr(raw.timeStep, DEFAULT_DYNAMIC_OUTPUT_INTERVAL_SECONDS);
-  const requestedOutputInterval = finiteOr(raw.outputInterval, DEFAULT_DYNAMIC_OUTPUT_INTERVAL_SECONDS);
-  void options;
-  const backendMinimum = Math.max(DEFAULT_DYNAMIC_OUTPUT_INTERVAL_SECONDS, MIN_DYNAMIC_OUTPUT_INTERVAL_SECONDS);
-  const outputInterval = Math.max(requestedOutputInterval, timeStep, backendMinimum);
-  const duration = Math.max(0, endTime - startTime);
-  const wholeSteps = Math.floor(duration / outputInterval);
-  const remainder = duration - wholeSteps * outputInterval;
-  return Math.max(1, wholeSteps + 1 + (remainder > outputInterval * 1e-9 ? 1 : 0));
-}
-
-function finiteOr(value: unknown, fallback: number): number {
-  return typeof value === "number" && Number.isFinite(value) ? value : fallback;
 }
 
 function finitePositiveNumber(value: unknown): number | undefined {
@@ -1220,35 +1067,15 @@ function lerp(min: number, max: number, t: number): number {
 
 export { MESH_PRESET_ESTIMATE_WARNING } from "./meshEstimates";
 
-function simulationBackend(study: Study): NormalizedBrowserSolverBackend {
-  return normalizeSolverBackend(study);
-}
-
-function localSolverBackendForRun(study: Study, backend: NormalizedBrowserSolverBackend, coreEligibility?: ReturnType<typeof openFeaCoreEligibility>): string {
-  if (backend === "opencae_core_local" && coreEligibility?.ok) {
-    // Structured-block and actual-mesh studies both run the full production
-    // Core pipeline in the browser now; the preview solver tier is retired.
-    return study.type === "dynamic_structural" ? "opencae-core-mdof-tet" : "opencae-core-sparse-tet";
-  }
-  if (study.type === "dynamic_structural") return "local-dynamic-newmark";
-  if (isBeamDemoStudyForLocalRun(study)) return "local-beam-demo-euler-bernoulli";
-  return "local-heuristic-surface";
+/** The Core solver a run of this study starts with; the finished summary's provenance names the one that solved it. */
+export function localSolverBackendForStudyType(studyType: Study["type"]): string {
+  const solver = STUDY_TYPES[studyType].solver;
+  if (!solver) throw new Error(`No browser solver is registered for analysis type ${studyType}.`);
+  return solver.id;
 }
 
 function debugResultsEnabled(): boolean {
   return typeof window !== "undefined" && new URLSearchParams(window.location.search).get("debugResults") === "1";
-}
-
-function isBeamDemoStudyForLocalRun(study: Study): boolean {
-  const entityIds = new Set(study.namedSelections.flatMap((selection) => selection.geometryRefs.map((ref) => ref.entityId)));
-  const hasBeamFaces = ["face-base-left", "face-load-top", "face-web-front", "face-base-bottom"].every((id) => entityIds.has(id));
-  if (!hasBeamFaces) return false;
-  const selectionText = study.namedSelections
-    .flatMap((selection) => [selection.name, ...selection.geometryRefs.map((ref) => ref.label)])
-    .join(" ")
-    .toLowerCase();
-  const projectText = `${study.projectId} ${study.name}`.toLowerCase();
-  return selectionText.includes("payload") || selectionText.includes("beam body") || projectText.includes("beam");
 }
 
 async function fileToBase64(file: File): Promise<string> {

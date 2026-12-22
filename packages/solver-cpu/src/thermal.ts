@@ -1,4 +1,5 @@
-import { normalizeModelJson, type NormalizedOpenFEAModel } from "@openfea/core";
+import { facetQuadrature, integrateFacet, normalizeModelJson, type NormalizedOpenFEAModel } from "@openfea/core";
+import { assembleMeshConnectionConductance, type ConnectionAssemblyDiagnostics } from "./connections";
 import { computeTet4Geometry } from "./geometry";
 import {
   computeTet10PhysicalGradients,
@@ -8,20 +9,21 @@ import {
   TET10_NODE_BARYCENTRIC,
   TET10_NODE_COUNT
 } from "./element-tet10";
+import { LinearSystem, type LinearSolverDiagnostics } from "./linear-system";
 import { boundedThermalMaxDofs } from "./limits";
 import { collectElementCoordinates, elementNodeCountForBlock } from "./solver";
 import {
   addSparseEntry,
-  conjugateGradientConvergenceDiagnostics,
   createSparseMatrixBuilder,
   csrMatVec,
   estimateCsrMemoryBytes,
   reduceCsrSystem,
-  solveConjugateGradient,
   toCsrMatrix,
-  type ConjugateGradientConvergenceDiagnostics
+  type ConjugateGradientConvergenceDiagnostics,
+  type CsrMatrix
 } from "./sparse";
 import { SPARSE_ALGEBRA_POLICY } from "./sparse-policy";
+import { addCsrMatrices } from "./stiffness-assembly";
 import type { CpuSolverError, CpuSolverInput, CpuSolverOptions } from "./types";
 
 export type SteadyStateThermalResult = {
@@ -41,15 +43,21 @@ export type SteadyStateThermalDiagnostics = {
   freeDofs: number;
   constrainedDofs: number;
   iterations: number;
-  /** True relative residual ‖b − Ax‖/‖b‖ of the reduced CG system, recomputed after CG. */
+  /** True relative residual ‖b − Ax‖/‖b‖ of the reduced system. */
   relativeResidual: number;
   matrixNonZeros: number;
   estimatedMatrixBytes: number;
-  preconditioner: "ssor" | "jacobi" | "none";
+  /** Conjugate gradients only. */
+  preconditioner?: "ssor" | "jacobi" | "none";
+  linearSolver?: LinearSolverDiagnostics;
   appliedSurfaceHeatW: number;
   generatedHeatW: number;
   reactionHeatW: number;
+  /** Heat the fluid gives to the body, when a convection condition acts. */
+  convectionHeatW?: number;
   energyBalanceRelativeError: number;
+  /** Ties and contacts, which conduct as if the parts were one. */
+  connections?: Pick<ConnectionAssemblyDiagnostics, "connectionCount" | "unmatchedSourceNodes">;
   solver: "opencae-core-steady-thermal-cg";
 } & ConjugateGradientConvergenceDiagnostics;
 
@@ -66,7 +74,9 @@ export function solveSteadyStateThermal(
   const model = normalized.model;
   const nodeCount = model.counts.nodes;
   const maxDofs = boundedThermalMaxDofs(options.maxDofs);
-  if (nodeCount > maxDofs) return fail("max-dofs-exceeded", `Thermal model has ${nodeCount} DOFs, which exceeds maxDofs ${maxDofs}.`);
+  if (nodeCount > maxDofs) {
+    return fail("max-dofs-exceeded", `The thermal model has ${nodeCount.toLocaleString("en-US")} nodes, more than the ${maxDofs.toLocaleString("en-US")} allowed here. Use a coarser mesh.`);
+  }
   const step = model.steps[options.stepIndex ?? 0];
   if (!step || step.type !== "steadyStateThermal") return fail("invalid-step", "Selected step must have type steadyStateThermal.");
 
@@ -74,20 +84,33 @@ export function solveSteadyStateThermal(
   if (!assembled.ok) return assembled;
   const constraints = collectTemperatureConstraints(model, step.boundaryConditions);
   if (!constraints.ok) return constraints;
-  if (constraints.values.size === 0) return fail("missing-thermal-temperature", "Steady thermal analysis requires at least one prescribed temperature.");
+  if (constraints.values.size === 0 && !convections(model, step.boundaryConditions).length) {
+    return fail("missing-thermal-temperature", "Steady thermal analysis requires a prescribed temperature or convection.");
+  }
   const loads = assembleThermalLoads(model, step.loads);
   if (!loads.ok) return loads;
+  const film = assembleConvection(model, step.boundaryConditions);
+  const matrix = film ? addCsrMatrices(assembled.matrix, film.matrix) : assembled.matrix;
+  const heat = film ? loads.vector.map((value, node) => value + film.ambientHeat[node]) : loads.vector;
 
   const free = enumerateFreeNodes(nodeCount, constraints.values);
-  const reduced = reduceCsrSystem(assembled.matrix, loads.vector, free, constraints.values);
+  const reduced = reduceCsrSystem(matrix, heat, free, constraints.values);
   const preconditioner = options.preconditioner === "none" || options.preconditioner === "jacobi" ? options.preconditioner : "ssor";
-  const solved = solveConjugateGradient(reduced.matrix, reduced.rhs, {
+  const created = LinearSystem.create(reduced.matrix, undefined, {
+    linearSolver: options.linearSolver,
+    kernel: options.kernel,
     tolerance: options.tolerance ?? SPARSE_ALGEBRA_POLICY.defaultRelativeResidualTolerance,
     maxIterations: options.maxIterations,
     preconditioner,
     ssorOmega: options.ssorOmega,
     hooks: options.hooks
   });
+  if (!created.ok) return fail(created.error.code, created.error.message, { dofs: nodeCount, freeDofs: free.length, constrainedDofs: constraints.values.size });
+  const linearSystem = created.system;
+  const solved = linearSystem.solve(reduced.rhs);
+  const linearSolver = linearSystem.diagnostics();
+  const convergence = solved.ok ? linearSystem.convergence([solved], "Steady thermal") : undefined;
+  linearSystem.dispose();
   if (!solved.ok) return fail(solved.error.code, solved.error.message, {
     dofs: nodeCount,
     freeDofs: free.length,
@@ -99,15 +122,28 @@ export function solveSteadyStateThermal(
   const temperature = new Float64Array(nodeCount);
   for (const [node, value] of constraints.values) temperature[node] = value;
   for (let index = 0; index < free.length; index += 1) temperature[free[index]] = solved.solution[index];
-  const internal = csrMatVec(assembled.matrix, temperature);
+  const internal = csrMatVec(matrix, temperature);
   const reactionHeat = new Float64Array(nodeCount);
-  for (let node = 0; node < nodeCount; node += 1) reactionHeat[node] = internal[node] - loads.vector[node];
+  for (let node = 0; node < nodeCount; node += 1) reactionHeat[node] = internal[node] - heat[node];
   const flux = recoverNodalHeatFlux(model, temperature);
   if (!flux.ok) return flux;
   let reactionHeatW = 0;
-  for (const node of constraints.values.keys()) reactionHeatW += reactionHeat[node];
+  let exchangedHeatW = 0;
+  for (const node of constraints.values.keys()) {
+    reactionHeatW += reactionHeat[node];
+    exchangedHeatW += Math.abs(reactionHeat[node]) / 2;
+  }
+  let convectionHeatW = 0;
+  if (film) {
+    csrMatVec(film.matrix, temperature).forEach((lost, node) => {
+      const gained = film.ambientHeat[node] - lost;
+      convectionHeatW += gained;
+      exchangedHeatW += Math.abs(gained) / 2;
+    });
+  }
   const appliedHeatW = loads.appliedSurfaceHeatW + loads.generatedHeatW;
-  const balanceDenominator = Math.max(Math.abs(appliedHeatW), 1e-12);
+  // Without applied heat, the balance is measured against the heat that passes through.
+  const balanceDenominator = Math.max(Math.abs(appliedHeatW), exchangedHeatW, 1e-12);
   const units = model.coordinateSystem.solverUnits === "m-N-s-Pa" ? "W/m^2" as const : "W/mm^2" as const;
   return {
     ok: true,
@@ -124,21 +160,24 @@ export function solveSteadyStateThermal(
       constrainedDofs: constraints.values.size,
       iterations: solved.iterations,
       relativeResidual: solved.relativeResidual,
-      matrixNonZeros: assembled.matrix.values.length,
-      estimatedMatrixBytes: estimateCsrMemoryBytes(assembled.matrix),
-      preconditioner,
+      matrixNonZeros: matrix.values.length,
+      estimatedMatrixBytes: estimateCsrMemoryBytes(matrix),
+      ...(linearSolver.method === "iterative" ? { preconditioner } : {}),
+      linearSolver,
       appliedSurfaceHeatW: loads.appliedSurfaceHeatW,
       generatedHeatW: loads.generatedHeatW,
       reactionHeatW,
-      energyBalanceRelativeError: Math.abs(reactionHeatW + appliedHeatW) / balanceDenominator,
+      ...(film ? { convectionHeatW } : {}),
+      energyBalanceRelativeError: Math.abs(reactionHeatW + appliedHeatW + convectionHeatW) / balanceDenominator,
+      ...(assembled.connections ? { connections: assembled.connections } : {}),
       solver: "opencae-core-steady-thermal-cg",
-      ...conjugateGradientConvergenceDiagnostics([solved], "Steady thermal CG")
+      ...convergence!
     }
   };
 }
 
 function assembleThermalConductivity(model: NormalizedOpenFEAModel, options: CpuSolverOptions):
-  | { ok: true; matrix: ReturnType<typeof toCsrMatrix> }
+  | { ok: true; matrix: ReturnType<typeof toCsrMatrix>; connections?: SteadyStateThermalDiagnostics["connections"] }
   | { ok: false; error: CpuSolverError } {
   const builder = createSparseMatrixBuilder(model.counts.nodes);
   let elementOrdinal = 0;
@@ -164,7 +203,9 @@ function assembleThermalConductivity(model: NormalizedOpenFEAModel, options: Cpu
       if (elementOrdinal % 100 === 0 || elementOrdinal + 1 === total) options.hooks?.onProgress?.({ phase: "assemble", completed: elementOrdinal + 1, total });
     }
   }
-  return { ok: true, matrix: toCsrMatrix(builder) };
+  const joined = assembleMeshConnectionConductance(builder, model);
+  if (!joined.ok) return joined;
+  return { ok: true, matrix: toCsrMatrix(builder), connections: joined.diagnostics };
 }
 
 function tet4Conductivity(coordinates: Float64Array, conductivity: number): { ok: true; matrix: Float64Array; volume: number } | { ok: false; error: CpuSolverError } {
@@ -220,6 +261,33 @@ function collectTemperatureConstraints(model: NormalizedOpenFEAModel, names: str
   return { ok: true, values };
 }
 
+function convections(model: NormalizedOpenFEAModel, names: string[]) {
+  return model.boundaryConditions.flatMap((condition) => condition.type === "convection" && names.includes(condition.name) ? [condition] : []);
+}
+
+/** Film matrix ∫ h N Nᵀ dA and heat ∫ h T∞ N dA of the convection conditions. */
+function assembleConvection(model: NormalizedOpenFEAModel, names: string[]): { matrix: CsrMatrix; ambientHeat: Float64Array } | undefined {
+  const active = convections(model, names);
+  if (!active.length) return undefined;
+  const surfaceSets = new Map(model.surfaceSets.map((set) => [set.name, set.facets]));
+  const facets = new Map(model.surfaceFacets.map((facet) => [facet.id, facet.nodes]));
+  const builder = createSparseMatrixBuilder(model.counts.nodes);
+  const ambientHeat = new Float64Array(model.counts.nodes);
+  for (const { surfaceSet, coefficient, ambientTemperature } of active) {
+    for (const facetId of surfaceSets.get(surfaceSet) ?? []) {
+      const nodes = facets.get(facetId)!;
+      for (const { shape, area } of facetQuadrature(model.nodes.coordinates, nodes)) {
+        for (let row = 0; row < nodes.length; row += 1) {
+          const weight = coefficient * area;
+          ambientHeat[nodes[row]] += weight * shape[row] * ambientTemperature;
+          for (let column = 0; column < nodes.length; column += 1) addSparseEntry(builder, nodes[row], nodes[column], weight * (shape[row] * shape[column]));
+        }
+      }
+    }
+  }
+  return { matrix: toCsrMatrix(builder), ambientHeat };
+}
+
 function assembleThermalLoads(model: NormalizedOpenFEAModel, names: string[]):
   | { ok: true; vector: Float64Array; appliedSurfaceHeatW: number; generatedHeatW: number }
   | { ok: false; error: CpuSolverError } {
@@ -236,14 +304,9 @@ function assembleThermalLoads(model: NormalizedOpenFEAModel, names: string[]):
       for (const facetId of surfaceSets.get(load.surfaceSet) ?? []) {
         const facet = facets.get(facetId);
         if (!facet) continue;
-        const area = facet.area ?? triangleArea(model.nodes.coordinates, facet.nodes);
-        const heat = load.flux * area;
-        appliedSurfaceHeatW += heat;
-        if (facet.nodes.length >= 6) {
-          for (let local = 3; local < 6; local += 1) vector[facet.nodes[local]] += heat / 3;
-        } else {
-          for (let local = 0; local < 3; local += 1) vector[facet.nodes[local]] += heat / 3;
-        }
+        const { area, shapeAreas } = integrateFacet(model.nodes.coordinates, facet.nodes);
+        appliedSurfaceHeatW += load.flux * area;
+        shapeAreas.forEach((shapeArea, local) => { vector[facet.nodes[local]] += load.flux * shapeArea; });
       }
     } else if (load.type === "volumetricHeatGeneration") {
       const selected = elementSets.get(load.elementSet) ?? new Set<number>();
@@ -322,13 +385,6 @@ function recoverNodalHeatFlux(model: NormalizedOpenFEAModel, temperature: Float6
     magnitude[node] = Math.hypot(accumulated[node * 3], accumulated[node * 3 + 1], accumulated[node * 3 + 2]);
   }
   return { ok: true, vectors: accumulated, magnitude };
-}
-
-function triangleArea(coordinates: Float64Array, nodes: Uint32Array): number {
-  const a = nodes[0] * 3, b = nodes[1] * 3, c = nodes[2] * 3;
-  const ab = [coordinates[b] - coordinates[a], coordinates[b + 1] - coordinates[a + 1], coordinates[b + 2] - coordinates[a + 2]];
-  const ac = [coordinates[c] - coordinates[a], coordinates[c + 1] - coordinates[a + 1], coordinates[c + 2] - coordinates[a + 2]];
-  return 0.5 * Math.hypot(ab[1] * ac[2] - ab[2] * ac[1], ab[2] * ac[0] - ab[0] * ac[2], ab[0] * ac[1] - ab[1] * ac[0]);
 }
 
 function nodesForSurface(facetIds: Uint32Array | undefined, facets: Map<number, Uint32Array>): number[] {

@@ -29,7 +29,7 @@ The golden parity suite replays every recorded OpenCAE Core Cloud solve fixture 
 
 ## Browser Solve Envelope
 
-[solve-ladder.md](solve-ladder.md) records the measured browser CPU solver envelope at about 30k, 75k and 150k DOF (`pnpm verify:solve-ladder`, manual, not CI).
+[solve-ladder.md](solve-ladder.md) records memory, accuracy and time of the CPU solver from about 30k to 500k DOF for a block, a bracket and a slender bar (`pnpm verify:solve-ladder --build`, manual, not CI), and explains the size limits that follow.
 
 ## Historical: Validate Deployed Cloud (retired 2026-07)
 
@@ -45,8 +45,9 @@ pnpm deploy:cloudflare:dry-run
 The Core adapter preserves the study load's physical meaning and converts only at the model boundary:
 
 - `force` is a total force in `N`, consistently distributed over its selected face. The UI arrow point is visual only.
-- `pressure` and `surface_traction` are force densities converted to the Core coordinate system and integrated over the actual selected facets.
-- `volume_force` is force per volume over an explicit body/element set. Tet4 uses equal weights and Tet10 uses positive HRZ lumping with exact resultant conservation. Ambiguous multi-body mapping is rejected.
+- `pressure` and `surface_traction` are force densities converted to the Core coordinate system and integrated over the actual selected facets, along the curve of quadratic facets.
+- A Core `pressure` load without a `direction` acts along the local normal: a positive value pushes into the material, a negative value pulls. With a `direction` it is a uniform traction along that vector.
+- `volume_force` is force per volume over an explicit body/element set. Nodal forces are the consistent integral of each shape function: a quarter of the element force per Tet4 node; −1/20 per vertex and +1/5 per midside node of a straight-sided Tet10. Ambiguous multi-body mapping is rejected.
 - `gravity` payload mass in `kg` is converted to equivalent force with `massKg * 9.80665`.
 - `remote_force` is an area-weighted minimum-norm distributed wrench. A scaled, rank-checked 6x6 solve must reproduce both total force and remote-point moment; it is not a rigid MPC coupling.
 - `bolt_preload` is static-only. It validates two opposing faces and applies equal/opposite distributed tractions as an explicitly bonded-linear approximation without contact, slip, or fastener stiffness.
@@ -81,13 +82,22 @@ Dynamic case validation requires one K/M assembly, shared damping calibration, i
 
 ## Static Mesh-Convergence Studies
 
-The automatic convergence ladder is available only for a selected static load case and always runs `coarse`, `medium`, then `fine`; `ultra` is intentionally manual. The displacement probe defaults to the primary load application point but remains explicit and editable. It must map to the nearest solver-surface triangle through barycentric interpolation within a scale-aware tolerance. Failure to map is a failed rung, not permission to sample an arbitrary node.
+The automatic convergence ladder is available only for a selected static load case and always runs `coarse`, `medium`, then `fine`; `ultra` is intentionally manual. It tracks the maximum displacement and the unaveraged element peak von Mises stress, the same two peaks the results panel and report print. An extra displacement probe is optional. Its coordinates are millimetres in the solver frame, converted with the solved mesh's declared unit and never inferred from their size, and it must lie within 1% of the part's diagonal of the solver surface. A probe that misses leaves a reason on the rung; it does not fail the rung.
 
-Each rung records actual generated node/element counts, total/free DOF, actual mesh size, the raw element peak von Mises stress, and the interpolated displacement magnitude. A generated mesh above the current 150,000-DOF guarded product ceiling from `BROWSER_SOLVE_LIMITS` is marked skipped before a solve begins, and later rungs are still attempted so failures and caps remain visible.
+Each rung records actual generated node/element counts, element type, total/free DOF, actual mesh size, both peaks and where the stress peak sits. A generated mesh above the current 500,000-DOF guarded product ceiling from `BROWSER_SOLVE_LIMITS` is marked skipped before a solve begins, and later rungs are still attempted so failures and caps remain visible.
 
-The approximately 100,000-DOF Chromium/WebKit benchmark is the existing cross-browser validation checkpoint. It does not establish a runtime or memory envelope at the 150,000-DOF product ceiling.
+The approximately 100,000-DOF Chromium/WebKit benchmark is the existing cross-browser validation checkpoint. It does not establish a runtime or memory envelope at the 500,000-DOF product ceiling.
 
-"Apparent convergence" requires all three rungs to complete with strictly increasing actual DOF. The symmetric last-step change from medium to fine must be at most 5% for probe displacement and 10% for raw peak stress. Three successful increasing rungs outside either threshold are `unconverged`; missing, skipped, failed, or non-increasing rungs are `inconclusive`. This is a mesh-ladder indicator, not a proof of asymptotic convergence.
+With three completed rungs of one element type, each at least 10% finer than the last, element size is taken as (element count)^(-1/3) and the observed order `p` is solved from `(f1 - f2) / (f2 - f3) = (h1^p - h2^p) / (h2^p - h3^p)`. The Richardson estimate is `f3 + (f3 - f2) / ((h2/h3)^p - 1)`, with `p` limited to the element's theoretical order. The verdicts are:
+
+- **Converged**: the fine value is within 2% (displacement) or 5% (peak stress) of the estimate, or the last step changed it by no more than 0.2%.
+- **Not converged**: outside that, or the values rise and fall by more than it.
+- **Not converging**: a peak stress that keeps rising with `p < 0.5`. Linear elasticity has no finite stress at a sharp inside corner, at the edge of a rigid support or under a point load, so refining cannot settle it. The verdict names the site when the peak was located on one.
+- **Inconclusive**: a missing, skipped or failed rung, mixed element types, or too little refinement.
+
+A run passes the mesh-convergence check of its result card only when the record is of its own load case, the record's `setupFingerprint` equals that of the case now, both quantities converged, and the run's own maximum displacement and peak stress lie within the same 2% and 5% of the estimates (of the finest value where the three meshes show no trend). The fingerprint is a digest of every input of a run but the mesh (`runInputsSignature`), so an edited custom material, geometry, connection, thermal study or solver setting makes the record out of date. Records of versions that hashed the material assignment, supports and loads only are out of date too. A combination or an envelope has no such check.
+
+The estimate is labelled as an estimate everywhere, never as a solved result. The stored `classification` keeps its earlier definition (last-step change at most 5% for displacement and 10% for peak stress) so that saved records stay valid; it is not shown. `apps/openfea-web/src/meshConvergence.test.ts` runs the cantilever sample's ladder: tip displacement 0.5106, 0.5126 and 0.5133 mm, observed order 2.0, estimate 0.514 mm, and a root stress that is reported as not converging.
 
 ## Local Mesh Sizing
 
@@ -106,6 +116,18 @@ Plan 036 R2.2 sizes chosen STEP faces with gmsh Distance + Threshold fields (siz
 - **Browser**: `pnpm verify:wasm-mesh-browser` includes a `localsizing` proof (box-with-bore STEP, 1.5 mm on the bore wall under the 6 mm preset): the rule must reach gmsh, refine the mesh by more than 1.5×, pass the preflight, produce no inverted elements and land the element estimate within ±30%. Passed locally on 2026-11-13 in headless Chromium after `VITE_BROWSER_PROOF=1 pnpm --filter @openfea/web build`: 1,446 uniform → 4,203 local elements, estimate 3,857 (0.92×), rule applied, no inverted elements; the bracket, STEP and run proofs still pass.
 
 Limits: faces only (the STEP face registry has no B-rep edge ids); a face split or merged by a multi-body fuse is matched only when its pieces lie inside the face's bounds and sum to its area, otherwise it is reported unmatched; the convergence ladder stays uniform.
+
+## In-App Validation Gallery
+
+The gallery's accuracy cases are judged where a closed-form answer exists, at tolerances of 3% or less (`apps/openfea-web/src/validation/`). `runValidationBenchmark.test.ts` runs both and fails if a checked-in baseline drifts more than 0.5% from what the build measures.
+
+| Case | Quantity | Reference | Measured | Tolerance |
+| --- | --- | --- | --- | --- |
+| Cantilever, 180 × 24 × 24 mm steel, 500 N, medium preset | Tip displacement | 0.1782 mm (Timoshenko) | 0.1771 mm (0.6%) | 1% |
+| | Bending stress across the top face at mid-span | 19.53 MPa (Mc/I) | 19.51 MPa (0.1%) | 2% |
+| Plate with a central hole, d/W = 0.25 | Net-section Kt from hoop stress averaged through the thickness | 2.422 (Heywood) | 2.433 (0.4%) | 3% |
+
+The peak stress at the clamped root is shown but not judged: a rigid clamp makes it grow with every refinement (43.5, 45.2, 46.2 and 46.9 MPa over the four presets), so it has no reference value.
 
 ## OpenFEA Core Modal Support
 
@@ -162,6 +184,31 @@ Gates (`packages/solver-cpu/tests/elastic-support.test.ts`, `apps/openfea-web/sr
 
 The pre-R1.5 fixture (`pre-elastic-supports-study.json`: base held in Z, symmetry on x0 and y0) reads unchanged and compresses exactly F h/(E A) (error 7.9e-11).
 
+## Reference Benchmarks
+
+`packages/solver-cpu/tests/reference-benchmarks.test.ts` solves standard problems with known answers on structured meshes. The meshes come from `packages/solver-cpu/tests/structured-mesh.ts`, which splits a mapped block of hexahedra into tetrahedra and puts Tet10 midside nodes on the curved surface.
+
+| Case | Mesh | Reference | Measured error | Test tolerance |
+| --- | --- | --- | --- | --- |
+| Constant-stress patch, interior distorted by up to 10%, straight edges | 162 Tet10 | the applied stress | 3e-13 | 1e-10 |
+| Same patch with curved interior edges | 162 Tet10 | the applied stress | 0.35% | 0.5% |
+| NAFEMS LE1, σyy at D | 1,440 Tet10, 9,225 DOF | 92.7 MPa | −0.16% | 0.4% |
+| NAFEMS LE10, σyy at D | 2,304 Tet10, 11,475 DOF | −5.38 MPa | 0.26% | 1% |
+| Thick cylinder under internal pressure, hoop stress at the bore | 1,152 Tet10, 6,375 DOF | Lamé, plane strain | 0.34% | 0.5% |
+| Same cylinder, bore displacement | same | Lamé, plane strain | 0.016% | 0.05% |
+| Cantilever under self-weight, tip deflection | 1,920 Tet10, 9,963 DOF | Timoshenko beam | −0.01% | 0.05% |
+| Same cantilever, Tet4 | 15,360 Tet4, 9,963 DOF | Timoshenko beam | −11% | 12% |
+
+Tet10 stiffness uses a four-point rule. It is exact for straight edges and approximate for curved ones, which is why the curved patch does not reach rounding level.
+
+## Stress Recovery and Error Estimate
+
+Tet10 stress is evaluated at the Gauss points and extrapolated linearly to the element's nodes. Nodal stress is the volume-weighted average of the elements around a node, taken within one material. The surface von Mises, principal, maximum shear and safety-factor fields are all computed from that averaged tensor. Where two materials meet, each side of the surface has its own nodes and shows its own stress and yield strength. Reported peak stress and minimum safety factor still use the highest unaveraged element value.
+
+Static results carry an optional `stressErrorEstimate` diagnostic: the Zienkiewicz–Zhu estimate, which compares the averaged stress with the raw element stress in the energy norm and gives the difference as a percentage. It measures the discretization error of the whole model, not of the peak stress. On the thick cylinder meshes above and half as fine, it is between 14% below and 28% above the true energy error for Tet4 and Tet10. It does not see errors in loads, supports or material data, and near a singularity it falls only slowly with refinement.
+
+Dynamic analysis moves supports with a prescribed displacement along the load profile. A slow ramp ends at the static answer within 0.1%.
+
 ## Benchmark Matrix
 
 | Case | Model | Material | Load and support | Expected behavior |
@@ -173,21 +220,21 @@ The pre-R1.5 fixture (`pre-elastic-supports-study.json`: base held in Z, symmetr
 | Simple cantilever modal | Connected Tet10 beam | Linear elastic validation material with density | Fixed left face; no loads | First bending frequency is within 10% of Euler–Bernoulli theory, returned shapes are M-orthogonal, and every returned scaled residual is at most `1e-6`. |
 | Pressure patch | Connected Tet4 block | Linear elastic validation material | Pressure on right face with explicit direction | Reaction force balances `pressure * surface area`; result provenance is computed production provenance. |
 | Surface traction patch | Connected Tet4/Tet10 block | Linear elastic validation material | Vector traction on one surface | Tri3/Tri6 integration balances `traction * surface area` and conserves direction. |
-| Volume force | Connected Tet4/Tet10 body | Linear elastic validation material | Vector force density on an explicit element set | Tet4/Tet10 nodal forces balance `force density * volume`; Tet10 HRZ weights remain positive. |
+| Volume force | Connected Tet4/Tet10 body | Linear elastic validation material | Vector force density on an explicit element set | Tet4/Tet10 nodal forces balance `force density * volume` and do the exact work on quadratic displacements. |
 | Remote wrench | Nondegenerate selected surface | Linear elastic validation material | Total force and explicit remote point | Rank-checked distribution balances requested resultant and remote-point moment; degenerate selections fail. |
 | Equivalent bolt preload | One connected static model with opposing faces | Linear elastic validation material | Axis and positive preload force | Equal/opposite tractions have zero net force and moment; invalid normals/centroids and dynamic use fail. |
 | Payload mass | Connected Tet4 block | Linear elastic validation material with density | Body gravity equivalent of payload mass | Reaction force balances `mass * 9.80665`; no preview or local estimate fallback is used. |
 | Bracket actual mesh static | Connected bracket Tet4 Core mesh artifact | Steel fixture material | Fixed base-mount surface and load on upright surface | Static result uses `actual_volume_mesh`, has connected surface output, finite stress/displacement/safety/reaction values, and non-empty fields. |
 | Bracket actual mesh dynamic | Same connected bracket Tet4 Core mesh artifact | Steel fixture material with density | Dynamic ramp load on upright surface | MDOF dynamic result uses `actual_volume_mesh`, contains multiple unique frames, connected surface output, and production provenance. |
 | Disconnected mesh rejection | Two disconnected Tet4 bodies without contact/tie metadata | Linear elastic validation material | Any nonzero load | The solve fails with disconnected-body diagnostics before solving. |
-| Bracket without actual volume mesh | Bracket sample display model | Aluminum 6061 | Fixed mounting holes and top face load | OpenFEA Core Preview solving is rejected with an actual-volume-mesh diagnostic; the production path meshes the bracket in-browser first. |
+| Bracket without actual volume mesh | Bracket sample display model | Aluminum 6061 | Fixed base mounting face and top face load | OpenFEA Core Preview solving is rejected with an actual-volume-mesh diagnostic; the production path meshes the bracket in-browser first. |
 | Bracket with actual volume mesh | Connected Tet4 Core mesh artifact | Aluminum 6061 | Mesh-bound supports and loads | Result may be labeled production FEA only with `actual_volume_mesh`, `computed`, and one connected component. |
 | Material swap | Same cantilever block | Aluminum 6061 vs PETG or titanium | Same load/support | Dynamic response changes with density and damping. |
 | Load scaling | Same block | Aluminum 6061 | Compare 1 N vs 2 N | Linear static response scales with load. |
 | Dynamic cadence | Same block | Aluminum 6061 | `timeStep=0.005`, `outputInterval=0.01`, `endTime=0.025` | Frames appear at `0`, `0.01`, `0.02`, and final `0.025`. |
-| Static signed combination | Connected Tet4 block | Linear elastic validation material | Two shared-support cases with positive and negative factors | Tensor/vector superposition matches a direct solve; von Mises and principal stresses are recomputed from the combined tensor. |
+| Static signed combination | Connected Tet4 block | Linear elastic validation material | Two shared-support cases with positive and negative factors | Displacements superpose and stresses are recovered from the sum, so every field matches a direct solve. The factors apply to loads only: supports keep their prescribed displacements. |
 | Dynamic case isolation | Connected Tet4 block | Linear elastic validation material with density | Two cases sharing supports but carrying different loads | K/M is assembled once; both cases start from zero state, stream in order, and persist as separate transient records. |
-| Static convergence ladder | Same static case remeshed coarse, medium, and fine | Same material and supports for every rung | Explicit surface-mappable displacement probe | Working mesh/results stay unchanged; actual DOF rises strictly; probe displacement and raw peak stress determine apparent, unconverged, or inconclusive status; over-limit meshes skip before solving. |
+| Static convergence ladder | Same static case remeshed coarse, medium, and fine | Same material and supports for every rung | Max displacement and unaveraged peak stress; optional probe in solver-frame millimetres | Working mesh/results stay unchanged; actual DOF rises strictly; observed order and Richardson estimate give each quantity its own verdict; over-limit meshes skip before solving. |
 
 ## Beam Theory Comparison
 

@@ -1,4 +1,5 @@
 import type { DisplayFace, DisplayModel, Load, Study } from "@openfea/schema";
+import { LOAD_DEFINITIONS } from "@openfea/study-core";
 import { STANDARD_GRAVITY } from "@openfea/units";
 import * as THREE from "three";
 import { modelDirectionToViewerSpace as importedModelDirectionToViewerSpace, viewerDirectionToModelSpace as importedViewerDirectionToModelSpace } from "./modelOrientation";
@@ -18,8 +19,13 @@ export interface PayloadLoadMetadata {
   payloadMassMode?: PayloadMassMode;
   remotePoint?: LoadApplicationPoint;
   secondarySelectionRef?: string;
+  /** Temperature loads: where the body is free of stress, and the thermal study its temperatures come from. */
+  referenceTemperature?: number;
+  sourceStudyId?: string;
   /** Multi-face loads (Decision 2): extra face selection ids sharing this load. */
   selectionRefs?: string[];
+  /** The case the load joins; the first one when absent. */
+  loadCaseId?: string;
 }
 export interface DraftLoadPreview {
   load: Load;
@@ -37,12 +43,7 @@ const DIRECTION_VECTORS: Record<Exclude<LoadDirectionLabel, "Normal" | "Opposite
 };
 
 export function unitsForLoadType(type: LoadType) {
-  if (type === "heat_flux") return "W/m²";
-  if (type === "heat_generation") return "W/m³";
-  if (type === "pressure" || type === "surface_traction") return "kPa";
-  if (type === "volume_force") return "N/m^3";
-  if (type === "gravity") return "kg";
-  return "N";
+  return LOAD_DEFINITIONS[type].storedUnits ?? "";
 }
 
 /**
@@ -57,12 +58,14 @@ export function unitsForLoadType(type: LoadType) {
  * Thermal flux is signed on purpose: a negative inward surface heat flux is
  * cooling, and rejecting it would refuse a legitimate model.
  */
-export function loadMagnitudeError(valueSi: number, studyType: Study["type"]): string | null {
+export function loadMagnitudeError(valueSi: number, type: LoadType): string | null {
+  const quantity = LOAD_DEFINITIONS[type].quantities[0];
+  if (!quantity) return null;
   if (!Number.isFinite(valueSi)) return "Enter a number.";
+  // 0 °C is a temperature like any other.
+  if (quantity.kind === "temperature") return null;
   if (valueSi === 0) return "Magnitude cannot be zero.";
-  if (studyType !== "steady_state_thermal" && valueSi < 0) {
-    return "Magnitude must be greater than zero. Use Direction to reverse the load.";
-  }
+  if (!quantity.signed && valueSi < 0) return "Magnitude must be greater than zero. Use Direction to reverse the load.";
   return null;
 }
 
@@ -73,7 +76,22 @@ export function equivalentForceForLoad(load: Pick<Load, "type" | "parameters">):
   return rawValue;
 }
 
+/** A pressure acts along the face normal, so a global axis left over from another load type means its usual side: into the face. */
+export function directionForLoadType(type: LoadType, label: LoadDirectionLabel): LoadDirectionLabel {
+  return LOAD_DEFINITIONS[type].alongFaceNormal && label !== "Normal" ? "Opposite normal" : label;
+}
+
+/** False for a closed bore: its normals cancel, and what is left of their mean is rounding noise. */
+export function faceNormalIsUsable(face: Pick<DisplayFace, "normal">): boolean {
+  return Math.hypot(...face.normal) > 0.01;
+}
+
+export function storedLoadDirectionVector(load: Pick<Load, "parameters">): LoadDirection | undefined {
+  return isDirection(load.parameters.direction) ? load.parameters.direction : undefined;
+}
+
 export function directionVectorForLabel(label: LoadDirectionLabel, face: DisplayFace, displayModel?: DisplayModel): LoadDirection {
+  if ((label === "Normal" || label === "Opposite normal") && !faceNormalIsUsable(face)) return [0, 0, 0];
   if (label === "Normal") return [...face.normal] as LoadDirection;
   if (label === "Opposite normal") return vectorToLoadDirection(new THREE.Vector3(...face.normal).negate());
   const viewerDirection = new THREE.Vector3(...DIRECTION_VECTORS[label]);
@@ -141,6 +159,7 @@ export function loadMarkerFromLoad(load: Load, study: Study, stackIndex: number,
     units: String(load.parameters.units ?? unitsForLoadType(load.type)),
     direction,
     directionLabel: directionLabelForLoad(load, displayModel, face),
+    ...(typeof load.parameters.sourceStudyId === "string" ? { fromStudy: true } : {}),
     labelIndex: stackIndex,
     stackIndex,
     ...(typeof load.parameters.label === "string" && load.parameters.label.trim() ? { label: load.parameters.label.trim() } : {}),
@@ -189,9 +208,10 @@ export function loadMarkerOrdinalLabel(marker: ViewerLoadMarker) {
 }
 
 export function loadMarkerDisplayLabel(marker: ViewerLoadMarker) {
-  if (marker.type === "heat_flux" || marker.type === "heat_generation") {
-    const kind = marker.type === "heat_flux" ? "Heat flux" : "Heat generation";
-    return `${loadMarkerOrdinalLabel(marker)} ${kind} ${formatLoadMarkerValue(marker.value)} ${marker.units}`;
+  const { controls, label: kindLabel } = LOAD_DEFINITIONS[marker.type];
+  if (marker.fromStudy) return `${loadMarkerOrdinalLabel(marker)} ${kindLabel} from a thermal study`;
+  if (!controls.includes("direction")) {
+    return `${loadMarkerOrdinalLabel(marker)} ${kindLabel} ${formatLoadMarkerValue(marker.value)} ${marker.units}`;
   }
   const kind = marker.type === "pressure" || marker.type === "surface_traction" ? "P" : marker.type === "gravity" ? "G" : "F";
   return `${loadMarkerOrdinalLabel(marker)} ${kind} ${formatLoadMarkerValue(marker.value)} ${marker.units} ${markerDirectionText(marker.directionLabel)}`;
@@ -220,7 +240,7 @@ export function loadMarkerViewportPresentation(marker: ViewerLoadMarker) {
   }
   return {
     label: loadMarkerDisplayLabel(marker),
-    showArrow: true,
+    showArrow: marker.type !== "temperature",
     showLeader: false,
     tone: "load" as const,
     color: "#f59e0b"

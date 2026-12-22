@@ -1,12 +1,11 @@
 import type { KeyboardEvent } from "react";
 import type { SampleAnalysisType, SampleModelId } from "../lib/api";
-import type { SampleOption } from "./sampleOptions";
+import type { SampleStudyOption } from "./sampleOptions";
 
 interface SampleOptionCardProps {
-  option: SampleOption;
+  option: SampleStudyOption;
   selected: boolean;
   compact?: boolean;
-  analysisType?: SampleAnalysisType;
   /** One click (or Enter/Space) opens the sample instead of selecting it. The start
    *  screen uses this so a sample loads straight into the workspace (plan 035, 5). */
   openOnClick?: boolean;
@@ -15,7 +14,7 @@ interface SampleOptionCardProps {
   onOpen: (sample: SampleModelId) => void;
 }
 
-type ArtKind = "static" | "dynamic" | "modal" | "thermal";
+type ArtKind = "static" | "buckling" | "shaking" | "dynamic" | "modal" | "thermal";
 
 /** "th" resolves to the temperature ramp; the rest are the machined-metal faces. */
 type FaceFill = "top" | "side" | "end" | "pt" | "ps" | "pe" | "th";
@@ -38,17 +37,23 @@ interface ThumbArt {
   ground?: [string, string[]] | null;
   /** Temperature ramp, thermal only. */
   ramp?: { x1: number; y1: number; x2: number; y2: number; stops: string[] };
-  /** [x, tipY, bidirectional]. Absent for modal (an eigenproblem has no applied
-   *  load) and for thermal (which takes a heat flux, not a force). */
-  load?: [number, number, boolean];
+  /** [x, tipY, bidirectional, clockwise turn in degrees from pointing down]. Absent
+   *  for modal (an eigenproblem has no applied load) and for thermal (which takes a
+   *  heat flux, not a force). */
+  load?: [number, number, boolean, number?];
   /** Heat source / cold reference glyphs, thermal only. */
   heat?: [number, number];
   cold?: [number, number];
 }
 
+/** Turns the load arrow along the drawn X axis, toward the lower left. */
+const SIDEWAYS_ANGLE = 72;
+
 // GENERATED ART DATA - Direction A "Refined Solid". Isometric path data is
-// computed from the real sample geometry rather than hand-authored.
-const SAMPLE_ART: Record<SampleModelId, Record<ArtKind, ThumbArt>> = {
+// computed from the real sample geometry rather than hand-authored, except that
+// the column is drawn about three times too thick to be seen at this size.
+// Only the pictures of samples on offer (sampleOptions.ts) are here.
+const SAMPLE_ART: Record<SampleModelId, Partial<Record<ArtKind, ThumbArt>>> = {
   bracket: {
     static: {
       shadow: [80, 96, 40],
@@ -65,9 +70,9 @@ const SAMPLE_ART: Record<SampleModelId, Record<ArtKind, ThumbArt>> = {
       cap: "M115.71 80.24 L59.98 98.26 L59.98 90.34 L104.7 75.88 L104.7 36.61 L115.71 33.05 Z M113.14 52.69 L113.09 52.16 L112.95 51.68 L112.73 51.27 L112.42 50.94 L112.06 50.71 L111.64 50.58 L111.18 50.57 L110.71 50.67 L110.23 50.88 L109.78 51.19 L109.36 51.58 L108.99 52.05 L108.69 52.57 L108.46 53.13 L108.32 53.7 L108.28 54.26 L108.32 54.79 L108.46 55.28 L108.69 55.69 L108.99 56.02 L109.36 56.25 L109.78 56.37 L110.23 56.38 L110.71 56.28 L111.18 56.07 L111.64 55.77 L112.06 55.37 L112.42 54.91 L112.73 54.38 L112.95 53.82 L113.09 53.25 Z M91.99 83.95 L91.95 83.54 L91.85 83.17 L91.67 82.86 L91.44 82.61 L91.16 82.43 L90.84 82.34 L90.49 82.33 L90.13 82.4 L89.77 82.56 L89.42 82.8 L89.1 83.1 L88.82 83.46 L88.59 83.86 L88.41 84.28 L88.31 84.72 L88.27 85.15 L88.31 85.56 L88.41 85.93 L88.59 86.24 L88.82 86.49 L89.1 86.67 L89.42 86.76 L89.77 86.77 L90.13 86.69 L90.49 86.54 L90.84 86.3 L91.16 86 L91.44 85.64 L91.67 85.24 L91.85 84.82 L91.95 84.38 Z M78.27 88.38 L78.23 87.98 L78.13 87.61 L77.96 87.29 L77.73 87.04 L77.44 86.87 L77.12 86.77 L76.77 86.76 L76.41 86.84 L76.05 87 L75.7 87.23 L75.38 87.54 L75.1 87.89 L74.87 88.29 L74.7 88.72 L74.59 89.16 L74.55 89.59 L74.59 89.99 L74.7 90.36 L74.87 90.68 L75.1 90.93 L75.38 91.1 L75.7 91.2 L76.05 91.21 L76.41 91.13 L76.77 90.97 L77.12 90.74 L77.44 90.43 L77.73 90.08 L77.96 89.68 L78.13 89.25 L78.23 88.81 Z",
       capFill: "side",
       ground: ["M44.26 93.18 L59.98 98.26 L115.71 80.24", ["M44.26 93.18 L40.86 98.18", "M47.4 94.2 L44 99.2", "M50.55 95.21 L47.15 100.21", "M53.69 96.23 L50.29 101.23", "M56.84 97.24 L53.44 102.24", "M59.98 98.26 L56.58 103.26", "M59.98 98.26 L56.58 103.26", "M71.13 94.66 L67.73 99.66", "M82.27 91.05 L78.87 96.05", "M93.42 87.45 L90.02 92.45", "M104.56 83.84 L101.16 88.84", "M115.71 80.24 L112.31 85.24"]],
-      load: [102.35, 29.29, false],
+      load: [111, 31.5, false, SIDEWAYS_ANGLE],
     },
-    dynamic: {
+    shaking: {
       shadow: [80, 96, 40],
       ghosts: ["M115.71 80.24 L59.98 98.26 L59.98 90.34 L104.7 75.88 L98.99 38.46 L109.99 34.9 Z", "M115.71 80.24 L59.98 98.26 L59.98 90.34 L104.7 75.88 L110.42 34.76 L121.42 31.2 Z"],
       fixed: [],
@@ -82,7 +87,7 @@ const SAMPLE_ART: Record<SampleModelId, Record<ArtKind, ThumbArt>> = {
       cap: "M115.71 80.24 L59.98 98.26 L59.98 90.34 L104.7 75.88 L108.71 35.31 L119.71 31.76 Z M115.22 52.02 L115.17 51.49 L115.04 51 L114.81 50.59 L114.51 50.26 L114.14 50.03 L113.72 49.91 L113.26 49.9 L112.79 50 L112.32 50.21 L111.86 50.51 L111.44 50.91 L111.07 51.37 L110.77 51.9 L110.55 52.46 L110.41 53.03 L110.36 53.59 L110.41 54.12 L110.55 54.6 L110.77 55.01 L111.07 55.34 L111.44 55.57 L111.86 55.7 L112.32 55.71 L112.79 55.61 L113.26 55.4 L113.72 55.09 L114.14 54.7 L114.51 54.23 L114.81 53.71 L115.04 53.15 L115.17 52.58 Z M91.99 83.95 L91.95 83.54 L91.85 83.17 L91.67 82.86 L91.44 82.61 L91.16 82.43 L90.84 82.34 L90.49 82.33 L90.13 82.4 L89.77 82.56 L89.42 82.8 L89.1 83.1 L88.82 83.46 L88.59 83.86 L88.41 84.28 L88.31 84.72 L88.27 85.15 L88.31 85.56 L88.41 85.93 L88.59 86.24 L88.82 86.49 L89.1 86.67 L89.42 86.76 L89.77 86.77 L90.13 86.69 L90.49 86.54 L90.84 86.3 L91.16 86 L91.44 85.64 L91.67 85.24 L91.85 84.82 L91.95 84.38 Z M78.27 88.38 L78.23 87.98 L78.13 87.61 L77.96 87.29 L77.73 87.04 L77.44 86.87 L77.12 86.77 L76.77 86.76 L76.41 86.84 L76.05 87 L75.7 87.23 L75.38 87.54 L75.1 87.89 L74.87 88.29 L74.7 88.72 L74.59 89.16 L74.55 89.59 L74.59 89.99 L74.7 90.36 L74.87 90.68 L75.1 90.93 L75.38 91.1 L75.7 91.2 L76.05 91.21 L76.41 91.13 L76.77 90.97 L77.12 90.74 L77.44 90.43 L77.73 90.08 L77.96 89.68 L78.13 89.25 L78.23 88.81 Z",
       capFill: "side",
       ground: ["M44.26 93.18 L59.98 98.26 L115.71 80.24", ["M44.26 93.18 L40.86 98.18", "M47.4 94.2 L44 99.2", "M50.55 95.21 L47.15 100.21", "M53.69 96.23 L50.29 101.23", "M56.84 97.24 L53.44 102.24", "M59.98 98.26 L56.58 103.26", "M59.98 98.26 L56.58 103.26", "M71.13 94.66 L67.73 99.66", "M82.27 91.05 L78.87 96.05", "M93.42 87.45 L90.02 92.45", "M104.56 83.84 L101.16 88.84", "M115.71 80.24 L112.31 85.24"]],
-      load: [106.35, 27.99, true],
+      load: [115, 30, true, SIDEWAYS_ANGLE],
     },
     modal: {
       shadow: [80, 96, 40],
@@ -135,52 +140,6 @@ const SAMPLE_ART: Record<SampleModelId, Record<ArtKind, ThumbArt>> = {
         ["pt", "M103.87 31.96 L128.81 23.9 L139.31 27.29 L114.37 35.36 Z"],
       ],
       load: [121.59, 26.63, false],
-    },
-    dynamic: {
-      shadow: [84, 96, 54],
-      ghosts: ["M34 79.46 L38.27 78.1 L42.53 76.76 L46.79 75.44 L51.06 74.15 L55.32 72.88 L59.58 71.64 L63.85 70.41 L68.11 69.2 L72.37 68.01 L76.64 66.84 L80.9 65.68 L85.17 64.54 L89.43 63.42 L93.69 62.31 L97.96 61.21 L102.22 60.12 L106.48 59.04 L110.75 57.97 L115.01 56.91 L119.27 55.85 L123.54 54.81 L127.8 53.76 L132.06 52.73 L136.33 51.69 L140.59 50.66 L144.85 49.62 L144.85 59.06 L140.59 60.09 L136.33 61.12 L132.06 62.16 L127.8 63.2 L123.54 64.24 L119.27 65.29 L115.01 66.34 L110.75 67.4 L106.48 68.47 L102.22 69.55 L97.96 70.64 L93.69 71.74 L89.43 72.85 L85.17 73.98 L80.9 75.12 L76.64 76.27 L72.37 77.44 L68.11 78.63 L63.85 79.84 L59.58 81.07 L55.32 82.32 L51.06 83.58 L46.79 84.88 L42.53 86.19 L38.27 87.53 L34 88.9 Z", "M34 79.46 L38.27 78.07 L42.53 76.66 L46.79 75.21 L51.06 73.75 L55.32 72.26 L59.58 70.75 L63.85 69.22 L68.11 67.67 L72.37 66.1 L76.64 64.52 L80.9 62.92 L85.17 61.3 L89.43 59.67 L93.69 58.02 L97.96 56.37 L102.22 54.7 L106.48 53.02 L110.75 51.33 L115.01 49.64 L119.27 47.93 L123.54 46.23 L127.8 44.51 L132.06 42.79 L136.33 41.07 L140.59 39.35 L144.85 37.62 L144.85 47.06 L140.59 48.78 L136.33 50.5 L132.06 52.23 L127.8 53.94 L123.54 55.66 L119.27 57.37 L115.01 59.07 L110.75 60.77 L106.48 62.45 L102.22 64.13 L97.96 65.8 L93.69 67.46 L89.43 69.1 L85.17 70.73 L80.9 72.35 L76.64 73.95 L72.37 75.54 L68.11 77.1 L63.85 78.65 L59.58 80.18 L55.32 81.69 L51.06 83.18 L46.79 84.65 L42.53 86.09 L38.27 87.5 L34 88.9 Z"],
-      fixed: ["M15.19 68.8 L31.26 73.99 L31.26 97.99 L15.19 92.8 Z", "M31.26 73.99 L36.8 72.2 L36.8 96.2 L31.26 97.99 Z", "M15.19 68.8 L20.73 67 L36.8 72.2 L31.26 73.99 Z"],
-      hatchClip: "M31.26 73.99 L36.8 72.2 L36.8 96.2 L31.26 97.99 Z",
-      faces: [
-        ["end", "M23.5 76.07 L34 79.46 L34 88.9 L23.5 85.5 Z"],
-        ["side", "M34 79.46 L38.27 78.08 L42.53 76.67 L46.79 75.25 L51.06 73.82 L55.32 72.36 L59.58 70.9 L63.85 69.42 L68.11 67.93 L72.37 66.42 L76.64 64.91 L80.9 63.38 L85.17 61.84 L89.43 60.29 L93.69 58.74 L97.96 57.17 L102.22 55.6 L106.48 54.02 L110.75 52.44 L115.01 50.85 L119.27 49.25 L123.54 47.66 L127.8 46.05 L132.06 44.45 L136.33 42.84 L140.59 41.23 L144.85 39.62 L144.85 49.06 L140.59 50.66 L136.33 52.27 L132.06 53.88 L127.8 55.49 L123.54 57.09 L119.27 58.69 L115.01 60.28 L110.75 61.87 L106.48 63.46 L102.22 65.03 L97.96 66.61 L93.69 68.17 L89.43 69.73 L85.17 71.27 L80.9 72.81 L76.64 74.34 L72.37 75.85 L68.11 77.36 L63.85 78.85 L59.58 80.33 L55.32 81.8 L51.06 83.25 L46.79 84.68 L42.53 86.1 L38.27 87.51 L34 88.9 Z"],
-        ["top", "M23.5 76.07 L27.76 74.68 L32.03 73.28 L36.29 71.86 L40.55 70.42 L44.82 68.97 L49.08 67.5 L53.34 66.02 L57.61 64.53 L61.87 63.03 L66.14 61.51 L70.4 59.98 L74.66 58.44 L78.93 56.9 L83.19 55.34 L87.45 53.78 L91.72 52.21 L95.98 50.63 L100.24 49.04 L104.51 47.45 L108.77 45.86 L113.03 44.26 L117.3 42.66 L121.56 41.05 L125.82 39.45 L130.09 37.84 L134.35 36.23 L144.85 39.62 L140.59 41.23 L136.33 42.84 L132.06 44.45 L127.8 46.05 L123.54 47.66 L119.27 49.25 L115.01 50.85 L110.75 52.44 L106.48 54.02 L102.22 55.6 L97.96 57.17 L93.69 58.74 L89.43 60.29 L85.17 61.84 L80.9 63.38 L76.64 64.91 L72.37 66.42 L68.11 67.93 L63.85 69.42 L59.58 70.9 L55.32 72.36 L51.06 73.82 L46.79 75.25 L42.53 76.67 L38.27 78.08 L34 79.46 Z"],
-        ["pe", "M103.87 31.05 L114.37 34.45 L114.37 50.45 L103.87 47.05 Z"],
-        ["ps", "M114.37 34.45 L139.31 26.38 L139.31 42.38 L114.37 50.45 Z"],
-        ["pt", "M103.87 31.05 L128.81 22.99 L139.31 26.38 L114.37 34.45 Z"],
-      ],
-      load: [121.59, 25.72, true],
-    },
-    modal: {
-      shadow: [84, 96, 54],
-      ghosts: ["M34 79.46 L38.27 78.11 L42.53 76.81 L46.79 75.56 L51.06 74.35 L55.32 73.19 L59.58 72.06 L63.85 70.98 L68.11 69.92 L72.37 68.9 L76.64 67.91 L80.9 66.94 L85.17 66 L89.43 65.07 L93.69 64.17 L97.96 63.28 L102.22 62.41 L106.48 61.54 L110.75 60.69 L115.01 59.84 L119.27 59.01 L123.54 58.17 L127.8 57.34 L132.06 56.51 L136.33 55.68 L140.59 54.85 L144.85 54.02 L144.85 63.46 L140.59 64.28 L136.33 65.11 L132.06 65.94 L127.8 66.77 L123.54 67.6 L119.27 68.44 L115.01 69.28 L110.75 70.12 L106.48 70.98 L102.22 71.84 L97.96 72.71 L93.69 73.6 L89.43 74.51 L85.17 75.43 L80.9 76.37 L76.64 77.34 L72.37 78.33 L68.11 79.36 L63.85 80.41 L59.58 81.5 L55.32 82.62 L51.06 83.78 L46.79 84.99 L42.53 86.24 L38.27 87.54 L34 88.9 Z"],
-      fixed: ["M15.19 68.8 L31.26 73.99 L31.26 97.99 L15.19 92.8 Z", "M31.26 73.99 L36.8 72.2 L36.8 96.2 L31.26 97.99 Z", "M15.19 68.8 L20.73 67 L36.8 72.2 L31.26 73.99 Z"],
-      hatchClip: "M31.26 73.99 L36.8 72.2 L36.8 96.2 L31.26 97.99 Z",
-      faces: [
-        ["end", "M23.5 76.07 L34 79.46 L34 88.9 L23.5 85.5 Z"],
-        ["side", "M34 79.46 L38.27 78.06 L42.53 76.6 L46.79 75.1 L51.06 73.55 L55.32 71.96 L59.58 70.32 L63.85 68.65 L68.11 66.95 L72.37 65.21 L76.64 63.45 L80.9 61.66 L85.17 59.85 L89.43 58.01 L93.69 56.16 L97.96 54.29 L102.22 52.41 L106.48 50.52 L110.75 48.61 L115.01 46.7 L119.27 44.78 L123.54 42.86 L127.8 40.94 L132.06 39.01 L136.33 37.08 L140.59 35.15 L144.85 33.22 L144.85 42.66 L140.59 44.58 L136.33 46.51 L132.06 48.44 L127.8 50.37 L123.54 52.29 L119.27 54.22 L115.01 56.13 L110.75 58.04 L106.48 59.95 L102.22 61.84 L97.96 63.72 L93.69 65.59 L89.43 67.44 L85.17 69.28 L80.9 71.09 L76.64 72.88 L72.37 74.65 L68.11 76.38 L63.85 78.08 L59.58 79.75 L55.32 81.39 L51.06 82.98 L46.79 84.53 L42.53 86.03 L38.27 87.49 L34 88.9 Z"],
-        ["top", "M23.5 76.07 L27.76 74.66 L32.03 73.21 L36.29 71.7 L40.55 70.15 L44.82 68.56 L49.08 66.93 L53.34 65.26 L57.61 63.55 L61.87 61.82 L66.14 60.05 L70.4 58.26 L74.66 56.45 L78.93 54.62 L83.19 52.76 L87.45 50.9 L91.72 49.01 L95.98 47.12 L100.24 45.22 L104.51 43.31 L108.77 41.39 L113.03 39.47 L117.3 37.54 L121.56 35.61 L125.82 33.69 L130.09 31.76 L134.35 29.83 L144.85 33.22 L140.59 35.15 L136.33 37.08 L132.06 39.01 L127.8 40.94 L123.54 42.86 L119.27 44.78 L115.01 46.7 L110.75 48.61 L106.48 50.52 L102.22 52.41 L97.96 54.29 L93.69 56.16 L89.43 58.01 L85.17 59.85 L80.9 61.66 L76.64 63.45 L72.37 65.21 L68.11 66.95 L63.85 68.65 L59.58 70.32 L55.32 71.96 L51.06 73.55 L46.79 75.1 L42.53 76.6 L38.27 78.06 L34 79.46 Z"],
-        ["pe", "M103.87 26.01 L114.37 29.4 L114.37 45.4 L103.87 42.01 Z"],
-        ["ps", "M114.37 29.4 L139.31 21.34 L139.31 37.34 L114.37 45.4 Z"],
-        ["pt", "M103.87 26.01 L128.81 17.94 L139.31 21.34 L114.37 29.4 Z"],
-      ],
-    },
-    thermal: {
-      shadow: [84, 96, 54],
-      ghosts: [],
-      fixed: ["M15.19 68.8 L31.26 73.99 L31.26 97.99 L15.19 92.8 Z", "M31.26 73.99 L36.8 72.2 L36.8 96.2 L31.26 97.99 Z", "M15.19 68.8 L20.73 67 L36.8 72.2 L31.26 73.99 Z"],
-      hatchClip: "M31.26 73.99 L36.8 72.2 L36.8 96.2 L31.26 97.99 Z",
-      faces: [
-        ["th", "M23.5 76.07 L34 79.46 L34 88.9 L23.5 85.5 Z"],
-        ["th", "M34 79.46 L38.27 78.09 L42.53 76.71 L46.79 75.33 L51.06 73.95 L55.32 72.57 L59.58 71.19 L63.85 69.81 L68.11 68.44 L72.37 67.06 L76.64 65.68 L80.9 64.3 L85.17 62.92 L89.43 61.54 L93.69 60.17 L97.96 58.79 L102.22 57.41 L106.48 56.03 L110.75 54.65 L115.01 53.27 L119.27 51.89 L123.54 50.52 L127.8 49.14 L132.06 47.76 L136.33 46.38 L140.59 45 L144.85 43.62 L144.85 53.06 L140.59 54.43 L136.33 55.81 L132.06 57.19 L127.8 58.57 L123.54 59.95 L119.27 61.33 L115.01 62.71 L110.75 64.08 L106.48 65.46 L102.22 66.84 L97.96 68.22 L93.69 69.6 L89.43 70.98 L85.17 72.35 L80.9 73.73 L76.64 75.11 L72.37 76.49 L68.11 77.87 L63.85 79.25 L59.58 80.63 L55.32 82 L51.06 83.38 L46.79 84.76 L42.53 86.14 L38.27 87.52 L34 88.9 Z"],
-        ["th", "M23.5 76.07 L27.76 74.69 L32.03 73.31 L36.29 71.93 L40.55 70.55 L44.82 69.18 L49.08 67.8 L53.34 66.42 L57.61 65.04 L61.87 63.66 L66.14 62.28 L70.4 60.9 L74.66 59.53 L78.93 58.15 L83.19 56.77 L87.45 55.39 L91.72 54.01 L95.98 52.63 L100.24 51.26 L104.51 49.88 L108.77 48.5 L113.03 47.12 L117.3 45.74 L121.56 44.36 L125.82 42.98 L130.09 41.61 L134.35 40.23 L144.85 43.62 L140.59 45 L136.33 46.38 L132.06 47.76 L127.8 49.14 L123.54 50.52 L119.27 51.89 L115.01 53.27 L110.75 54.65 L106.48 56.03 L102.22 57.41 L97.96 58.79 L93.69 60.17 L89.43 61.54 L85.17 62.92 L80.9 64.3 L76.64 65.68 L72.37 67.06 L68.11 68.44 L63.85 69.81 L59.58 71.19 L55.32 72.57 L51.06 73.95 L46.79 75.33 L42.53 76.71 L38.27 78.09 L34 79.46 Z"],
-        ["th", "M103.87 34.08 L114.37 37.48 L114.37 53.48 L103.87 50.08 Z"],
-        ["th", "M114.37 37.48 L139.31 29.42 L139.31 45.42 L114.37 53.48 Z"],
-        ["th", "M103.87 34.08 L128.81 26.02 L139.31 29.42 L114.37 37.48 Z"],
-      ],
-      ramp: { x1: 144.85, y1: 43.62, x2: 23.5, y2: 85.5, stops: ["--color-ramp-5", "--color-ramp-4", "--color-ramp-2", "--color-ramp-0"] },
-      heat: [121.59, 22.75],
-      cold: [31.26, 79.99],
     }
   },
   cantilever: {
@@ -196,7 +155,7 @@ const SAMPLE_ART: Record<SampleModelId, Record<ArtKind, ThumbArt>> = {
       ],
       load: [140.12, 23.73, false],
     },
-    dynamic: {
+    shaking: {
       shadow: [86, 96, 54],
       ghosts: ["M35.36 67.96 L39.68 66.57 L44 65.21 L48.32 63.88 L52.63 62.56 L56.95 61.26 L61.27 59.98 L65.58 58.72 L69.9 57.48 L74.22 56.26 L78.53 55.05 L82.85 53.85 L87.17 52.67 L91.48 51.5 L95.8 50.35 L100.12 49.2 L104.43 48.07 L108.75 46.94 L113.07 45.82 L117.38 44.71 L121.7 43.61 L126.02 42.51 L130.33 41.42 L134.65 40.33 L138.97 39.24 L143.29 38.15 L147.6 37.07 L147.6 54.35 L143.29 55.43 L138.97 56.52 L134.65 57.61 L130.33 58.7 L126.02 59.79 L121.7 60.89 L117.38 61.99 L113.07 63.1 L108.75 64.22 L104.43 65.35 L100.12 66.48 L95.8 67.63 L91.48 68.78 L87.17 69.95 L82.85 71.13 L78.53 72.33 L74.22 73.54 L69.9 74.76 L65.58 76 L61.27 77.26 L56.95 78.54 L52.63 79.84 L48.32 81.16 L44 82.49 L39.68 83.85 L35.36 85.24 Z", "M35.36 67.96 L39.68 66.55 L44 65.12 L48.32 63.67 L52.63 62.19 L56.95 60.7 L61.27 59.19 L65.58 57.65 L69.9 56.1 L74.22 54.54 L78.53 52.96 L82.85 51.36 L87.17 49.75 L91.48 48.13 L95.8 46.49 L100.12 44.85 L104.43 43.19 L108.75 41.52 L113.07 39.85 L117.38 38.17 L121.7 36.48 L126.02 34.79 L130.33 33.09 L134.65 31.39 L138.97 29.68 L143.29 27.98 L147.6 26.27 L147.6 43.55 L143.29 45.26 L138.97 46.96 L134.65 48.67 L130.33 50.37 L126.02 52.07 L121.7 53.76 L117.38 55.45 L113.07 57.13 L108.75 58.8 L104.43 60.47 L100.12 62.13 L95.8 63.77 L91.48 65.41 L87.17 67.03 L82.85 68.64 L78.53 70.24 L74.22 71.82 L69.9 73.38 L65.58 74.93 L61.27 76.47 L56.95 77.98 L52.63 79.47 L48.32 80.95 L44 82.4 L39.68 83.83 L35.36 85.24 Z"],
       fixed: ["M12.29 53.64 L33.49 60.5 L33.49 97.94 L12.29 91.08 Z", "M33.49 60.5 L38.48 58.89 L38.48 96.33 L33.49 97.94 Z", "M12.29 53.64 L17.28 52.03 L38.48 58.89 L33.49 60.5 Z"],
@@ -233,6 +192,32 @@ const SAMPLE_ART: Record<SampleModelId, Record<ArtKind, ThumbArt>> = {
       heat: [140.12, 20.25],
       cold: [33.49, 73.22],
     }
+  },
+  column: {
+    buckling: {
+      shadow: [84, 94, 26],
+      ghosts: ["M75.34 84.15 L75.09 78.03 L74.32 72.08 L73.06 66.29 L71.35 60.64 L69.22 55.13 L66.72 49.73 L63.92 44.44 L60.89 39.22 L57.69 34.05 L54.42 28.9 L61.08 26.75 L74.39 31.05 L77.66 36.2 L80.86 41.36 L83.89 46.59 L86.69 51.88 L89.19 57.28 L91.32 62.79 L93.03 68.43 L94.29 74.23 L95.06 80.18 L95.31 86.3 L88.66 88.45 Z"],
+      fixed: [],
+      faces: [
+        ["side", "M75.34 84.15 L88.66 88.45 L88.66 26.45 L75.34 22.15 Z"],
+        ["end", "M88.66 88.45 L95.31 86.3 L95.31 24.3 L88.66 26.45 Z"],
+        ["top", "M75.34 22.15 L88.66 26.45 L95.31 24.3 L82 20 Z"],
+      ],
+      ground: ["M75.34 84.15 L88.66 88.45 L95.31 86.3", ["M75.34 84.15 L71.94 89.15", "M79.78 85.58 L76.38 90.58", "M84.22 87.01 L80.82 92.01", "M88.66 88.45 L85.26 93.45", "M91.99 87.37 L88.59 92.37", "M95.31 86.3 L91.91 91.3"]],
+      load: [85.33, 22.22, false]
+    },
+    dynamic: {
+      shadow: [84, 94, 26],
+      ghosts: ["M75.34 84.15 L75.2 77.99 L74.78 71.93 L74.1 65.95 L73.16 60.05 L72 54.23 L70.64 48.47 L69.11 42.76 L67.46 37.09 L65.72 31.46 L63.93 25.83 L70.59 23.68 L83.9 27.98 L85.69 33.61 L87.43 39.24 L89.08 44.91 L90.61 50.62 L91.97 56.38 L93.13 62.2 L94.07 68.1 L94.76 74.08 L95.17 80.14 L95.31 86.3 L88.66 88.45 Z", "M75.34 84.15 L75.06 78.04 L74.23 72.11 L72.86 66.35 L70.98 60.76 L68.66 55.31 L65.93 49.99 L62.88 44.77 L59.57 39.64 L56.09 34.56 L52.52 29.52 L59.18 27.37 L72.49 31.67 L76.06 36.71 L79.54 41.79 L82.85 46.92 L85.91 52.14 L88.63 57.46 L90.96 62.91 L92.83 68.5 L94.2 74.26 L95.03 80.19 L95.31 86.3 L88.66 88.45 Z"],
+      fixed: [],
+      faces: [
+        ["side", "M75.34 84.15 L88.66 88.45 L88.66 26.45 L75.34 22.15 Z"],
+        ["end", "M88.66 88.45 L95.31 86.3 L95.31 24.3 L88.66 26.45 Z"],
+        ["top", "M75.34 22.15 L88.66 26.45 L95.31 24.3 L82 20 Z"],
+      ],
+      ground: ["M75.34 84.15 L88.66 88.45 L95.31 86.3", ["M75.34 84.15 L71.94 89.15", "M79.78 85.58 L76.38 90.58", "M84.22 87.01 L80.82 92.01", "M88.66 88.45 L85.26 93.45", "M91.99 87.37 L88.59 92.37", "M95.31 86.3 L91.91 91.3"]],
+      load: [89.66, 26.15, false, SIDEWAYS_ANGLE]
+    }
   }
 };
 
@@ -240,14 +225,16 @@ const HATCH = ["M-40 110 L20 -10", "M-26 110 L34 -10", "M-12 110 L48 -10", "M2 1
 
 const ART_KIND: Record<SampleAnalysisType, ArtKind> = {
   static_stress: "static",
-  dynamic_structural: "dynamic",
+  linear_buckling: "buckling",
   modal_analysis: "modal",
+  harmonic_response: "shaking",
+  dynamic_structural: "dynamic",
   steady_state_thermal: "thermal"
 };
 
-export function SampleOptionCard({ option, selected, compact = false, analysisType = "static_stress", openOnClick = false, disabled = false, onSelect, onOpen }: SampleOptionCardProps) {
-  const meta = sampleMetaForAnalysis(option, analysisType);
+export function SampleOptionCard({ option, selected, compact = false, openOnClick = false, disabled = false, onSelect, onOpen }: SampleOptionCardProps) {
   const activate = openOnClick ? onOpen : onSelect;
+  const descriptionId = `sample-${option.analysisType}-${option.id}`;
 
   function handleKeyDown(event: KeyboardEvent<HTMLButtonElement>) {
     if (event.key !== "Enter" && event.key !== " ") return;
@@ -262,38 +249,33 @@ export function SampleOptionCard({ option, selected, compact = false, analysisTy
       disabled={disabled || undefined}
       aria-pressed={openOnClick ? undefined : selected}
       aria-label={`${openOnClick ? "Open" : "Select"} ${option.title} sample`}
+      aria-describedby={`${descriptionId}-setup ${descriptionId}-lesson`}
       onClick={() => activate(option.id)}
       onDoubleClick={openOnClick ? undefined : () => onOpen(option.id)}
       onKeyDown={handleKeyDown}
     >
-      <SampleThumbnail option={option} analysisType={analysisType} />
+      <SampleThumbnail option={option} />
       <span className="sample-option-copy">
         <strong>{option.title}</strong>
         <small>{option.description}</small>
+        <span className="sample-option-lesson" id={`${descriptionId}-lesson`}>{option.lesson}</span>
       </span>
-      <span className="sample-option-meta">
-        <span>{meta.support}</span>
-        <span>{meta.action}</span>
+      <span className="sample-option-meta" id={`${descriptionId}-setup`}>
+        <span>{option.support}</span>
+        <span>{option.load}</span>
       </span>
     </button>
   );
 }
 
-function SampleThumbnail({ option, analysisType }: { option: SampleOption; analysisType: SampleAnalysisType }) {
-  if (option.imageSrc) {
-    return (
-      <span className={`sample-thumbnail sample-thumbnail-${option.thumbnail}`} aria-hidden="true">
-        <img src={option.imageSrc} alt="" />
-      </span>
-    );
-  }
-
-  const art = SAMPLE_ART[option.id][ART_KIND[analysisType]];
+function SampleThumbnail({ option }: { option: SampleStudyOption }) {
+  // A load that only builds up is drawn like a steady one.
+  const art = SAMPLE_ART[option.id][ART_KIND[option.analysisType]] ?? SAMPLE_ART[option.id].static;
   return (
     <span className={`sample-thumbnail sample-thumbnail-${option.thumbnail}`} aria-hidden="true">
       <svg viewBox="0 0 160 104" role="img">
         <ThumbnailDefs id={option.id} />
-        <SampleArt id={option.id} art={art} />
+        {art && <SampleArt id={option.id} art={art} />}
       </svg>
     </span>
   );
@@ -365,14 +347,14 @@ function SampleArt({ id, art }: { id: string; art: ThumbArt }) {
           {art.ground[1].map((d, i) => <path key={`t${i}`} d={d} />)}
         </g>
       )}
-      {art.load && <LoadArrow x={art.load[0]} tipY={art.load[1]} bidir={art.load[2]} />}
+      {art.load && <LoadArrow x={art.load[0]} tipY={art.load[1]} bidir={art.load[2]} turn={art.load[3]} />}
       {art.heat && <HeatGlyph x={art.heat[0]} y={art.heat[1]} />}
       {art.cold && <ColdGlyph x={art.cold[0]} y={art.cold[1]} />}
     </g>
   );
 }
 
-function LoadArrow({ x, tipY, bidir }: { x: number; tipY: number; bidir: boolean }) {
+function LoadArrow({ x, tipY, bidir, turn = 0 }: { x: number; tipY: number; bidir: boolean; turn?: number }) {
   // A bidirectional arrow needs a longer shaft and smaller heads, or the two
   // heads meet and the whole mark reads as a diamond.
   const headH = bidir ? 6.5 : 7.5;
@@ -380,7 +362,7 @@ function LoadArrow({ x, tipY, bidir }: { x: number; tipY: number; bidir: boolean
   const topY = tipY - (bidir ? 22 : 15);
   const head = (y: number, dir: number) => `M${x - halfW} ${y - dir * headH} L${x + halfW} ${y - dir * headH} L${x} ${y} Z`;
   return (
-    <g className="sample-load">
+    <g className="sample-load" transform={turn ? `rotate(${turn} ${x} ${tipY})` : undefined}>
       <line x1={x} y1={bidir ? topY + headH : topY} x2={x} y2={tipY - headH} />
       <path d={head(tipY, 1)} />
       {bidir && <path d={head(topY, -1)} />}
@@ -404,10 +386,4 @@ function ColdGlyph({ x, y }: { x: number; y: number }) {
       <path d={`M${x - 3} ${y + 8} L${x + 3} ${y + 8}`} />
     </g>
   );
-}
-
-function sampleMetaForAnalysis(option: SampleOption, analysisType: SampleAnalysisType): { support: string; action: string } {
-  if (analysisType === "modal_analysis") return { support: option.support, action: "6 natural modes" };
-  if (analysisType === "steady_state_thermal") return { support: "20 °C reference", action: "10 kW/m² heat flux" };
-  return { support: option.support, action: option.load };
 }

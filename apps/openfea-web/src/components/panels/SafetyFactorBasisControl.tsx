@@ -4,7 +4,6 @@ import type { SafetyFactorBasis, SafetyFactorStrength } from "@openfea/schema";
 
 import type { ResolvedSafetyFactorBasis } from "../../safetyFactorBasis";
 import { projectStressUnit, stressPascalsFromProjectUnits, stressPascalsToProjectUnits, type UnitSystem } from "../../unitDisplay";
-import { Collapsible } from "./PanelChrome";
 
 /**
  * Safety-factor basis (plan 036 R3.4): yield (default), ultimate, or a user
@@ -48,7 +47,7 @@ export function SafetyFactorBasisControl({ basis, unitSystem, onChange }: {
   }
 
   return (
-    <Collapsible title="Safety factor basis" subtitle={basis.description} helpId="safetyFactorBasis">
+    <>
       <label className="field">
         <span>Divide by</span>
         <select
@@ -90,7 +89,7 @@ export function SafetyFactorBasisControl({ basis, unitSystem, onChange }: {
         <small key={option.strength} className="safety-basis-unavailable">{`${option.label}: ${option.reason}`}</small>
       ))}
       <p className="muted">Re-scales the stored safety factor from the solved von Mises stress. The solve and the stress results do not change.</p>
-    </Collapsible>
+    </>
   );
 }
 

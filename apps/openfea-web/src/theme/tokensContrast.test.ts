@@ -6,10 +6,12 @@ import { describe, expect, test } from "vitest";
    that drops a pair below its floor fails here rather than in an audit. */
 
 const tokens = readFileSync(resolve(__dirname, "tokens.css"), "utf8").replace(/\r\n/g, "\n");
+const appCss = readFileSync(resolve(__dirname, "../styles/app.css"), "utf8").replace(/\r\n/g, "\n");
+
+const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 function block(selector: string): string {
-  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const body = tokens.match(new RegExp(`^${escaped}\\s*\\{(?<body>[\\s\\S]*?)\\n\\}`, "m"))?.groups?.body;
+  const body = tokens.match(new RegExp(`^${escapeRegExp(selector)}\\s*\\{(?<body>[\\s\\S]*?)\\n\\}`, "m"))?.groups?.body;
   if (!body) throw new Error(`Missing ${selector} block`);
   return body;
 }
@@ -115,6 +117,20 @@ describe("design token contrast", () => {
   test("destructive buttons keep white text above 4.5:1", () => {
     for (const theme of THEMES) {
       expect(contrastRatio("#ffffff", token(theme, "--color-error-fill")), theme).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  test("primary buttons keep their label above 4.5:1 on the accent fill in both themes", () => {
+    // .primary hard-coded the dark theme's near-black ink, 3.14:1 on the light accent.
+    for (const selector of [".primary", ".start-action.primary"]) {
+      const body = appCss.match(new RegExp(`^${escapeRegExp(selector)} \\{(?<body>[^}]*)\\}`, "m"))?.groups?.body ?? "";
+      const ink = body.match(/(?:^|\s)color:\s*var\((--[\w-]+)\)/)?.[1];
+      const fill = body.match(/background:\s*var\((--[\w-]+)\)/)?.[1];
+      expect(ink, `${selector} label takes a themed token`).toBeDefined();
+      expect(fill, `${selector} fill takes a themed token`).toBeDefined();
+      for (const theme of THEMES) {
+        expect(contrastRatio(token(theme, ink!), token(theme, fill!)), `${theme} ${selector}`).toBeGreaterThanOrEqual(4.5);
+      }
     }
   });
 

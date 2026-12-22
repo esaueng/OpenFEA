@@ -1,17 +1,18 @@
 // Post-mesh facet -> B-rep face attribution (plan A-M3).
 //
 // gmsh's msh2 output groups boundary triangles per geometric surface (the
-// parser's `surface_<tag>` sets). For each of those sets we sample facet
-// centroids, find the nearest triangle of the STEP import's display
-// tessellation (occt-import-js `brep_faces` ranges), require normal
-// agreement, and majority-vote a display faceId for the WHOLE set. Every
-// facet in the set is then stamped with `sourceFaceId`, which makes the
-// mirrored `mapSelectionToSurfaceSet` byFace branch work unchanged.
+// parser's `surface_<tag>` sets). For each of those sets we sample points on
+// its facets, find the nearest triangle of the STEP import's display
+// tessellation (occt-import-js `brep_faces` ranges) that faces the same way,
+// and majority-vote a display faceId for the WHOLE set. Every facet in the
+// set is then stamped with `sourceFaceId`, which is what supports, loads and
+// contacts are mapped by.
 //
 // Deliberately whole-set voting, never per-facet: gmsh surface tags and
 // occt-import-js face ordering are NOT assumed to match (both run their own
 // OCCT sessions), so the geometric vote is the only bridge — and a per-facet
 // stamp would let boundary-adjacent facets bleed across face borders.
+import type { SurfaceFacetJson } from "@openfea/core";
 import type { CoreVolumeMeshArtifact } from "./types";
 
 /**
@@ -49,10 +50,11 @@ export type BuildStepAttributionOptions = {
 export type SurfaceSetAttribution = {
   surfaceSet: string;
   facetCount: number;
-  sampledFacetCount: number;
+  /** Points sampled on the set's facets; each casts at most one vote. */
+  sampleCount: number;
   /** Winning display faceId, or null when no sample produced a confident vote. */
   faceId: string | null;
-  /** Winning votes / sampled facets (0 when faceId is null). */
+  /** Winning votes / samples (0 when faceId is null). */
   agreement: number;
   votes: Array<{ faceId: string; votes: number }>;
 };
@@ -69,12 +71,10 @@ export type AttributeFacetsOptions = {
   normalAgreementMin?: number;
   /** Max sampled facets per surface set. Default 48. */
   maxSamplesPerSet?: number;
-  /** Max centroid -> tessellation distance for a vote, in meters. Default 5% of the tessellation bbox diagonal. */
+  /** Max sample -> tessellation distance for a vote, in meters. Default 5% of the tessellation bbox diagonal. */
   maxDistance?: number;
   /** Minimum winning-vote share required to bind an entire surface set. Default 0.6. */
   minimumAgreement?: number;
-  /** Minimum independent facet samples required for attribution. Default 3. */
-  minimumVotes?: number;
 };
 
 /**
@@ -145,7 +145,6 @@ export function attributeFacetsToStepFaces(
   const maxSamplesPerSet = options.maxSamplesPerSet ?? 48;
   const maxDistance = options.maxDistance ?? soup.bboxDiagonal * 0.05;
   const minimumAgreement = options.minimumAgreement ?? 0.6;
-  const minimumVotes = options.minimumVotes ?? 3;
 
   const facetById = new Map(artifact.surfaceFacets.map((facet) => [facet.id, facet]));
   const sets: SurfaceSetAttribution[] = [];
@@ -155,21 +154,11 @@ export function attributeFacetsToStepFaces(
     const facets = surfaceSet.facets
       .map((facetId) => facetById.get(facetId))
       .filter((facet): facet is NonNullable<typeof facet> => Boolean(facet));
-    const sampled = sampleEvenly(facets, maxSamplesPerSet);
+    const samples = sampleEvenly(facets, maxSamplesPerSet).flatMap((facet) => facetSamples(artifact.nodes.coordinates, facet, facets.length));
     const votes = new Map<string, number>();
-    for (const facet of sampled) {
-      const center = facet.center;
-      const normal = facet.normal;
-      if (!center || !normal) continue;
-      const nearest = nearestTriangle(soup, grid, center, maxDistance);
-      if (!nearest) continue;
-      const agreement = Math.abs(
-        normal[0] * soup.normals[nearest.triangle * 3]! +
-        normal[1] * soup.normals[nearest.triangle * 3 + 1]! +
-        normal[2] * soup.normals[nearest.triangle * 3 + 2]!
-      );
-      if (agreement < normalAgreementMin) continue;
-      const faceId = tessellation.faceIds[tessellation.triangleFaceIndex[nearest.triangle]!];
+    for (const sample of samples) {
+      const triangle = nearestTriangle(soup, grid, sample, maxDistance, normalAgreementMin);
+      const faceId = triangle === null ? undefined : tessellation.faceIds[tessellation.triangleFaceIndex[triangle]!];
       if (!faceId) continue;
       votes.set(faceId, (votes.get(faceId) ?? 0) + 1);
     }
@@ -177,10 +166,8 @@ export function attributeFacetsToStepFaces(
     const ranked = [...votes.entries()].sort((left, right) => right[1] - left[1]);
     const winner = ranked[0];
     const runnerUp = ranked[1]?.[1] ?? 0;
-    const winningAgreement = winner && sampled.length > 0 ? winner[1] / sampled.length : 0;
-    const faceId = winner && winner[1] >= minimumVotes && winner[1] > runnerUp && winningAgreement >= minimumAgreement
-      ? winner[0]
-      : null;
+    const winningAgreement = winner ? winner[1] / samples.length : 0;
+    const faceId = winner && winner[1] > runnerUp && winningAgreement >= minimumAgreement ? winner[0] : null;
     if (faceId) {
       for (const facet of facets) {
         facet.sourceFaceId = faceId;
@@ -190,7 +177,7 @@ export function attributeFacetsToStepFaces(
     sets.push({
       surfaceSet: surfaceSet.name,
       facetCount: facets.length,
-      sampledFacetCount: sampled.length,
+      sampleCount: samples.length,
       faceId,
       agreement: faceId ? winningAgreement : 0,
       votes: ranked.map(([id, count]) => ({ faceId: id, votes: count }))
@@ -203,6 +190,29 @@ export function attributeFacetsToStepFaces(
     attributedFacetCount,
     totalSurfaceFacetCount: artifact.surfaceFacets.length
   };
+}
+
+type FacetSample = { point: [number, number, number]; normal: [number, number, number] };
+
+/** Facet sets smaller than this take several samples per facet, so two triangles still give a real vote. */
+const MULTI_SAMPLE_FACET_COUNT = 12;
+/** Barycentric weights of the sample points inside a facet: its centroid, then one towards each corner. */
+const FACET_SAMPLE_WEIGHTS: ReadonlyArray<readonly [number, number, number]> = [
+  [1 / 3, 1 / 3, 1 / 3],
+  [2 / 3, 1 / 6, 1 / 6],
+  [1 / 6, 2 / 3, 1 / 6],
+  [1 / 6, 1 / 6, 2 / 3]
+];
+
+function facetSamples(coordinates: number[], facet: SurfaceFacetJson, setSize: number): FacetSample[] {
+  const normal = facet.normal;
+  if (!normal) return [];
+  const weights = setSize < MULTI_SAMPLE_FACET_COUNT ? FACET_SAMPLE_WEIGHTS : FACET_SAMPLE_WEIGHTS.slice(0, 1);
+  const component = (axis: number, weight: readonly [number, number, number]) =>
+    weight[0] * coordinates[facet.nodes[0]! * 3 + axis]! +
+    weight[1] * coordinates[facet.nodes[1]! * 3 + axis]! +
+    weight[2] * coordinates[facet.nodes[2]! * 3 + axis]!;
+  return weights.map((weight) => ({ point: [component(0, weight), component(1, weight), component(2, weight)], normal }));
 }
 
 type TriangleSoup = {
@@ -289,12 +299,22 @@ function buildTriangleGrid(soup: TriangleSoup): TriangleGrid {
   return { cellSize, cells };
 }
 
+/**
+ * Where two bodies touch, the faces of both lie at the same place and only their
+ * direction tells them apart. A triangle that faces the other way counts as this
+ * much farther, as a share of the model's diagonal: more than the display
+ * tessellation strays from a curved face, so touching curved faces are told apart too.
+ */
+const OPPOSED_FACE_PENALTY = 5e-3;
+
+/** Nearest tessellation triangle whose plane agrees with the sample's normal, one facing the same way first. */
 function nearestTriangle(
   soup: TriangleSoup,
   grid: TriangleGrid,
-  point: [number, number, number],
-  maxDistance: number
-): { triangle: number; distance: number } | null {
+  { point, normal }: FacetSample,
+  maxDistance: number,
+  normalAgreementMin: number
+): number | null {
   if (soup.triangleCount === 0) return null;
   const baseI = Math.floor((point[0] - soup.min[0]) / grid.cellSize);
   const baseJ = Math.floor((point[1] - soup.min[1]) / grid.cellSize);
@@ -303,6 +323,7 @@ function nearestTriangle(
 
   let bestTriangle = -1;
   let bestDistance = Infinity;
+  let bestRanking = Infinity;
   const seen = new Set<number>();
   for (let ring = 0; ring <= maxRing; ring += 1) {
     // Once a hit exists, finish the next ring (a nearer triangle can live one
@@ -316,8 +337,15 @@ function nearestTriangle(
           for (const triangle of bucket) {
             if (seen.has(triangle)) continue;
             seen.add(triangle);
+            const agreement =
+              normal[0] * soup.normals[triangle * 3]! +
+              normal[1] * soup.normals[triangle * 3 + 1]! +
+              normal[2] * soup.normals[triangle * 3 + 2]!;
+            if (Math.abs(agreement) < normalAgreementMin) continue;
             const distance = pointTriangleDistance(soup.vertices, triangle, point);
-            if (distance < bestDistance) {
+            const ranking = agreement > 0 ? distance : distance + OPPOSED_FACE_PENALTY * soup.bboxDiagonal;
+            if (ranking < bestRanking) {
+              bestRanking = ranking;
               bestDistance = distance;
               bestTriangle = triangle;
             }
@@ -327,7 +355,7 @@ function nearestTriangle(
     }
     if (bestTriangle >= 0 && ring >= 1) break;
   }
-  return bestTriangle >= 0 && bestDistance <= maxDistance ? { triangle: bestTriangle, distance: bestDistance } : null;
+  return bestTriangle >= 0 && bestDistance <= maxDistance ? bestTriangle : null;
 }
 
 /** Exact point-to-triangle distance (Ericson, Real-Time Collision Detection). */

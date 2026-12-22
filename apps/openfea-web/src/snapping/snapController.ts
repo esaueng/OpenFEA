@@ -5,14 +5,6 @@ import { selectBestSnapCandidate } from "./snapScoring";
 import { inferConstraintSuggestion } from "./constraintInference";
 import { DEFAULT_SNAP_CONFIG, type CursorRay, type SnapQueryContext, type SnapResult, type Vec3 } from "./types";
 
-export function createSnapSuggestionProvider(context: SnapQueryContext) {
-  return {
-    getSnapSuggestion(cursorRay: CursorRay) {
-      return getSnapSuggestion(cursorRay, context);
-    }
-  };
-}
-
 export function getSnapSuggestion(cursorRay: CursorRay, context: SnapQueryContext): SnapResult | null {
   const hovered = queryHoveredEntity(cursorRay, context);
   if (!hovered) return null;

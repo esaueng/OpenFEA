@@ -1,11 +1,12 @@
 // Drives @loumalouomega/gmsh-wasm (gmsh compiled to WebAssembly) to produce
-// msh v2.2 volume meshes entirely in-process (MEMFS only — no child processes,
+// volume meshes entirely in-process (MEMFS only — no child processes,
 // no real filesystem), so the same code runs in Node tests and browser workers.
 //
 // The WASM module is lazy-loaded via dynamic import so browser bundles only pay
 // for it when meshing actually starts (the .wasm asset is ~44 MB).
 
 import {
+  estimateMeshSize,
   LOCAL_MESH_SIZE_GROWTH_RATE,
   localSizeDistanceSampling,
   localSizeThresholdDistance,
@@ -14,9 +15,11 @@ import {
   type LocalSizeTarget,
   type LocalSizingReport
 } from "./localSizing";
+import type { PartShape } from "@openfea/solve-pipeline/limits";
+import type { GmshElementBlock, GmshMesh, GmshPhysicalName } from "./gmshMeshParser";
 import { MESH_QUALITY_REJECT_MIN_SICN } from "./meshQualityGate";
-import type { ElementOrderFallbackMetadata } from "./types";
-import { BROWSER_SOLVE_LIMITS } from "@openfea/solve-pipeline/limits";
+import { CURVATURE_MIN_SIZE_RATIO, meshNodeBudget, sizeWithinNodeBudget } from "./meshSizing";
+import { matchStepBodies, StepBodyMatchError, type StepBodyBounds, type StepBodyShape } from "./stepBodyMatching";
 
 type GmshWasmModule = typeof import("@loumalouomega/gmsh-wasm");
 export type GmshApi = Awaited<ReturnType<GmshWasmModule["default"]>>;
@@ -47,10 +50,12 @@ export type MeshWasmOptions = {
 export type StepMeshWasmOptions = MeshWasmOptions & {
   /** Characteristic mesh size in the STEP file's model units (our fixtures are mm). */
   meshSizeMm?: number;
-  /** Exact preview-body bounds to retain as structural solids; other disconnected STEP volumes are payload/visual-only. */
-  structuralBodyBounds?: StepBodyBounds[];
-  /** Exact STEP body groups requested by explicit pairwise Boolean-fuse connections. */
-  fuseBodyGroups?: StepBodyBounds[][];
+  /** Elements around a full circle on curved faces, down to CURVATURE_MIN_SIZE_RATIO of the size. Off when omitted. */
+  curvatureSegments?: number;
+  /** Preview bodies to retain as structural solids; other disconnected STEP volumes are payload/visual-only. */
+  structuralBodies?: StepBodyShape[];
+  /** STEP body groups requested by explicit pairwise Boolean-fuse connections. */
+  fuseBodyGroups?: StepBodyShape[][];
   /** Preserve imported STEP volumes as separate mesh components for assembly connections. Defaults to false for legacy single-part studies. */
   preservePartIdentity?: boolean;
   /**
@@ -63,23 +68,32 @@ export type StepMeshWasmOptions = MeshWasmOptions & {
   bodyIdentities?: StepBodyIdentity[];
 };
 
-export type StepBodyBounds = {
-  min: [number, number, number];
-  max: [number, number, number];
-};
-
 export type StepBodyIdentity = {
   /** Physical volume name stamped on the body's elements. */
   name: string;
-  bounds: StepBodyBounds;
+  shape: StepBodyShape;
 };
 
-export type GeoMeshResult = {
-  msh: string;
-  timings: MeshTimings;
-  totalMs: number;
+export type QuadraticMeshQuality = {
   /** Min signed inverse condition number over all volume elements (gmsh minSICN). */
   qualityMinSICN?: number;
+  /**
+   * How Tet10 mid-side nodes were placed (order-2 meshes only). "curved"
+   * snaps them onto the CAD surface (gmsh default). "partly_straight" puts
+   * them back on straight edges only in the elements that curving inverted,
+   * which happens on thin or bent geometry; "straight_edge" does so everywhere
+   * when that is not enough.
+   */
+  elevation?: "curved" | "partly_straight" | "straight_edge";
+  /** Edges straightened by "partly_straight". */
+  straightenedEdgeCount?: number;
+};
+
+export type GeoMeshResult = QuadraticMeshQuality & {
+  /** The mesh in msh 2.2 terms: what parseGmshMeshToCoreVolumeMesh reads. */
+  msh: GmshMesh;
+  timings: MeshTimings;
+  totalMs: number;
   /** Which local size rules were applied to which gmsh surfaces (present when localSizing was requested). */
   localSizing?: LocalSizingReport;
 };
@@ -87,13 +101,6 @@ export type GeoMeshResult = {
 export type StepMeshResult = GeoMeshResult & {
   /** Which 3D algorithm produced the mesh: gmsh default Delaunay, or the Frontal fallback. */
   algorithm3D: "delaunay" | "frontal";
-  /**
-   * How Tet10 mid-side nodes were placed (order-2 meshes only). "curved"
-   * snaps them onto the CAD surface (gmsh default); "straight_edge" is the
-   * rescue applied when curved elevation inverts elements on thin or bent
-   * geometry (Mesh.SecondOrderLinear re-elevation).
-   */
-  elevation?: "curved" | "straight_edge";
   /**
    * Present when gmsh's Netgen optimizer repaired linear slivers or the
    * corner-node mesh needed for safe curved elevation (splitting/smoothing).
@@ -121,10 +128,20 @@ export type StepMeshResult = GeoMeshResult & {
   };
   /** Present when the imported STEP boundary had to be healed before volume meshing. */
   geometryRepair?: StepGeometryRepairReport;
-  /** Present when a safe Tet10 mesh was reduced to Tet4 to stay solvable in-browser. */
-  elementOrderFallback?: ElementOrderFallbackMetadata;
+  /** Present when the requested sizes would exceed the solver's DOF budget and larger ones were used instead. */
+  budgetCoarsening?: MeshBudgetCoarsening;
   /** Present when multiple imported solids were fused into fewer volumes before meshing. */
   multiBodyFusion?: StepMultiBodyFusionReport;
+};
+
+export type MeshBudgetCoarsening = {
+  requestedMeshSizeMm: number;
+  usedMeshSizeMm: number;
+  /** Every size was multiplied by this, on curved faces and local sizes too. */
+  sizeFactor: number;
+  /** Nodes the requested sizes would have needed; an estimate unless that mesh was generated. */
+  requestedNodeCount: number;
+  maxNodeCount: number;
 };
 
 export type StepMultiBodyFusionReport = {
@@ -198,7 +215,7 @@ export const STEP_GEOMETRY_REPAIR_LOST_VOLUME_ERROR_NAME = "StepGeometryRepairLo
 /** Per-body identity failures are not open-surface problems; their own action replaces that advice. */
 const ONE_MATERIAL_ACTION = "use one material for the whole model.";
 const FIX_OPEN_SURFACES_ACTION =
-  "Use Fix open surfaces on the Model step, or re-export the part from CAD as a solid body.";
+  "Use Fix open surfaces under Geometry, or re-export the part from CAD as a solid body.";
 
 /**
  * Extra Emscripten Module options passed to the gmsh-wasm factory on every
@@ -244,7 +261,7 @@ export async function loadGmshWasm(): Promise<GmshApi> {
 }
 
 /**
- * Mesh a gmsh .geo script (OpenCASCADE factory supported) to a msh v2.2 string.
+ * Mesh a gmsh .geo script (OpenCASCADE factory supported).
  * Runs a full gmsh session (initialize/finalize) per call so repeated meshes
  * never leak model state into each other.
  */
@@ -266,16 +283,21 @@ export async function meshGeoScriptToMshV2(geoScript: string, options: MeshWasmO
     });
     timePhaseSync(timings, options, "mesh2d", totalStart, () => gmsh.model.mesh.generate(2));
     timePhaseSync(timings, options, "mesh3d", totalStart, () => gmsh.model.mesh.generate(3));
+    let quality: QuadraticMeshQuality = {};
     if (options.elementOrder === 2) {
-      timePhaseSync(timings, options, "order2", totalStart, () => gmsh.model.mesh.setOrder(2));
+      timePhaseSync(timings, options, "order2", totalStart, () => {
+        gmsh.model.mesh.setOrder(2);
+        quality = straightenWhereCurvingFails(gmsh, minSICNQuality(gmsh));
+      });
+    } else {
+      quality.qualityMinSICN = minSICNQuality(gmsh);
     }
-    const qualityMinSICN = minSICNQuality(gmsh);
-    const msh = timePhaseSync(timings, options, "write", totalStart, () => writeMshV2(gmsh));
+    const msh = timePhaseSync(timings, options, "write", totalStart, () => readMesh(gmsh));
     return {
       msh,
       timings,
       totalMs: now() - totalStart,
-      ...(qualityMinSICN !== undefined ? { qualityMinSICN } : {}),
+      ...quality,
       ...(localSizing ? { localSizing } : {})
     };
   } finally {
@@ -292,16 +314,12 @@ export async function meshGeoScriptToMshV2(geoScript: string, options: MeshWasmO
 // surface triangulation intersects itself during PLC recovery. The CAE load
 // test bracket (160 x 60 x 10 mm, 210 faces) fails from 12 mm through 3 mm but
 // produces a passing 18k-tet mesh at 2 mm. This rung is still guarded by the
-// existing tet/DOF limits, so genuinely large refinements cannot enter the
+// node budget, so genuinely large refinements cannot enter the
 // browser solver unchecked.
 const QUALITY_SIZE_MULTIPLIERS = [1, 3 / 2, 2 / 3, 4 / 9] as const;
-/** Stop refining once a mesh gets this large — the solver caps DOF anyway. */
-const MAX_QUALITY_REFINEMENT_TETS = 80_000;
-/** Three displacement DOFs per structural node under the authoritative browser guard. */
-const MAX_BROWSER_SOLVE_NODES = Math.floor(BROWSER_SOLVE_LIMITS.maxDofs / 3);
+/** Sizes tried when the requested one needs more nodes than the solver takes. */
+const MAX_BUDGET_ATTEMPTS = 5;
 const MAX_STEP_INPUT_BYTES = 32 * 1024 * 1024;
-const MAX_MSH_OUTPUT_CHARACTERS = 64 * 1024 * 1024;
-const MIN_BROWSER_MESH_SIZE_MM = 0.5;
 const MAX_AUTOMATIC_FUSION_VOLUMES = 32;
 const MAX_EXPLICIT_FUSION_VOLUMES = 32;
 /**
@@ -319,7 +337,7 @@ const COMPLEX_SEAM_REPAIR_SURFACE_THRESHOLD = 128;
 const MAX_QUALITY_REPAIR_SIZE_MM = 6;
 
 /**
- * Import a STEP file through the OpenCASCADE kernel and volume-mesh it to msh v2.2.
+ * Import a STEP file through the OpenCASCADE kernel and volume-mesh it.
  *
  * Two layers of robustness, both measured on real thin-walled parts:
  * - The single-threaded WASM build of gmsh has a documented weakness in the
@@ -337,15 +355,14 @@ const MAX_QUALITY_REPAIR_SIZE_MM = 6;
  */
 export async function meshStepToMshV2(stepContent: Uint8Array | string, options: StepMeshWasmOptions = {}): Promise<StepMeshResult> {
   assertBoundedStepInput(stepContent);
-  if (options.meshSizeMm !== undefined && (!Number.isFinite(options.meshSizeMm) || options.meshSizeMm < MIN_BROWSER_MESH_SIZE_MM)) {
-    throw new StepGeometryError(`STEP mesh size must be at least ${MIN_BROWSER_MESH_SIZE_MM} mm.`);
+  if (options.meshSizeMm !== undefined && !(Number.isFinite(options.meshSizeMm) && options.meshSizeMm > 0)) {
+    throw new StepGeometryError("STEP mesh size must be a positive length.");
   }
   const totalStart = now();
   const requestedSizeMm = options.meshSizeMm;
-  type Candidate = StepMeshCandidate & { sizeMm?: number };
+  type Candidate = StepMeshCandidate & { sizeMm?: number; budgetCoarsening?: MeshBudgetCoarsening };
   let best: Candidate | undefined;
   const triedSizesMm: number[] = [];
-  let skipFinerSizes = false;
   let preferQualityRepair = false;
   let lastError: unknown;
   // Stamp every phase event with its ladder attempt so progress consumers can
@@ -354,25 +371,58 @@ export async function meshStepToMshV2(stepContent: Uint8Array | string, options:
   const optionsForAttempt = (stage: MeshAttemptContext["stage"], sizeMm?: number): StepMeshWasmOptions => {
     attemptNumber += 1;
     const attempt: MeshAttemptContext = { attempt: attemptNumber, stage, ...(sizeMm !== undefined ? { sizeMm } : {}) };
+    const factor = budget?.sizeFactor ?? 1;
     return {
       ...options,
+      meshSizeMm: sizeMm,
+      ...(options.curvatureSegments ? { curvatureSegments: options.curvatureSegments / factor } : {}),
+      ...(options.localSizing && factor !== 1 ? { localSizing: options.localSizing.map((target) => ({ ...target, size: target.size * factor })) } : {}),
       onPhase: options.onPhase ? (event) => options.onPhase!({ ...event, attempt }) : undefined
     };
   };
+  // Keeps the quadratic elements and enlarges every size instead: past the
+  // budget, a linear mesh of the same size would be stiffer and less accurate
+  // than a coarser quadratic one.
+  let budget: MeshBudgetCoarsening | undefined;
+  const withinNodeBudget = async (sizeMm: number | undefined, run: (sizeMm: number | undefined) => Promise<StepMeshCandidate>): Promise<{ result: StepMeshCandidate; sizeMm?: number }> => {
+    let size = sizeMm;
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        return { result: await run(size), sizeMm: size };
+      } catch (error) {
+        if (!(error instanceof MeshNodeBudgetError)) throw error;
+        if (attempt === MAX_BUDGET_ATTEMPTS) {
+          throw new StepGeometryError(`This part needs more than ${error.maxNodeCount.toLocaleString("en-US")} nodes at any usable element size, because of its small features or local sizes. Remove small features, or use larger local sizes.`);
+        }
+        size = error.fittingSizeMm;
+        budget = {
+          requestedMeshSizeMm: budget?.requestedMeshSizeMm ?? error.sizeMm,
+          usedMeshSizeMm: size,
+          sizeFactor: (budget?.sizeFactor ?? 1) * size / error.sizeMm,
+          requestedNodeCount: budget?.requestedNodeCount ?? error.nodeCount,
+          maxNodeCount: error.maxNodeCount
+        };
+      }
+    }
+  };
 
   const consider = (result: StepMeshCandidate, sizeMm?: number): boolean => {
-    if (best === undefined || qualityOf(result) > qualityOf(best)) best = { ...result, sizeMm };
+    if (best === undefined || qualityOf(result) > qualityOf(best)) best = { ...result, sizeMm, ...(budget ? { budgetCoarsening: budget } : {}) };
     if (result.preferQualityRepair) preferQualityRepair = true;
     return meshResultPassesQuality(result);
   };
 
-  const tryStandardSize = async (sizeMm?: number): Promise<boolean> => {
-    if (sizeMm !== undefined) triedSizesMm.push(sizeMm);
+  const tryStandardSize = async (sizeMm: number | undefined, finerThanRequested: boolean): Promise<boolean> => {
+    const run = (size: number | undefined) => {
+      if (size !== undefined) triedSizesMm.push(size);
+      return meshStepWithAlgorithmFallback(stepContent, optionsForAttempt("size", size), totalStart);
+    };
     try {
-      const result = await meshStepWithAlgorithmFallback(stepContent, { ...optionsForAttempt("size", sizeMm), meshSizeMm: sizeMm }, totalStart);
-      if (countTetLines(result.msh) > MAX_QUALITY_REFINEMENT_TETS) skipFinerSizes = true;
-      return consider(result, sizeMm);
+      const fitted = finerThanRequested ? { result: await run(sizeMm), sizeMm } : await withinNodeBudget(sizeMm, run);
+      return consider(fitted.result, fitted.sizeMm);
     } catch (error) {
+      // Refining further is not an option; the coarser candidates stand.
+      if (error instanceof MeshNodeBudgetError) return false;
       lastError = error;
       if (isQualityRepairRecommended(error)) preferQualityRepair = true;
       return false;
@@ -383,11 +433,11 @@ export async function meshStepToMshV2(stepContent: Uint8Array | string, options:
   // profile. Tet quality is non-monotonic, so requested, coarser, and finer
   // candidates can each be the one that clears the floor without that repair.
   for (const multiplier of QUALITY_SIZE_MULTIPLIERS) {
-    if (multiplier < 1 && skipFinerSizes) continue;
-    const sizeMm = requestedSizeMm !== undefined && requestedSizeMm > 0
-      ? requestedSizeMm * multiplier
+    if (multiplier < 1 && budget) continue;
+    const sizeMm = requestedSizeMm !== undefined
+      ? requestedSizeMm * (budget?.sizeFactor ?? 1) * multiplier
       : undefined;
-    if (await tryStandardSize(sizeMm)) break;
+    if (await tryStandardSize(sizeMm, multiplier < 1)) break;
     if (preferQualityRepair) break;
     if (sizeMm === undefined) break;
   }
@@ -399,28 +449,30 @@ export async function meshStepToMshV2(stepContent: Uint8Array | string, options:
   // not lower the gate.
   if (!best || !meshResultPassesQuality(best)) {
     const standardLadderError = lastError;
-    const repairSizesMm = qualityRepairSizes(requestedSizeMm);
+    const repairSizesMm = qualityRepairSizes(requestedSizeMm !== undefined ? requestedSizeMm * (budget?.sizeFactor ?? 1) : undefined);
     const repairTriedSizesMm: number[] = [];
     let repairLostImportedVolume = false;
-    for (const sizeMm of repairSizesMm) {
-      repairTriedSizesMm.push(sizeMm);
-      if (!triedSizesMm.includes(sizeMm)) triedSizesMm.push(sizeMm);
+    for (const repairSizeMm of repairSizesMm) {
       try {
-        const result = meshStepSession(
-          await loadGmshWasm(),
-          stepContent,
-          { ...optionsForAttempt("repair", sizeMm), meshSizeMm: sizeMm },
-          "delaunay",
-          now(),
-          true,
-          "quality"
-        );
+        const { result, sizeMm } = await withinNodeBudget(repairSizeMm, async (size) => {
+          repairTriedSizesMm.push(size!);
+          if (!triedSizesMm.includes(size!)) triedSizesMm.push(size!);
+          return meshStepSession(
+            await loadGmshWasm(),
+            stepContent,
+            optionsForAttempt("repair", size),
+            "delaunay",
+            now(),
+            true,
+            "quality"
+          );
+        });
         const repairedResult: StepMeshCandidate = {
           ...result,
           qualityRepair: {
             method: "occ_heal_meshadapt",
             requestedMeshSizeMm: requestedSizeMm!,
-            usedMeshSizeMm: sizeMm,
+            usedMeshSizeMm: sizeMm!,
             triedMeshSizesMm: [...repairTriedSizesMm]
           }
         };
@@ -441,7 +493,9 @@ export async function meshStepToMshV2(stepContent: Uint8Array | string, options:
     throw new StepGeometryError("Gmsh could not create a tetrahedral volume mesh from the STEP solid.");
   }
   const chosen = best;
-  const refined = chosen.sizeMm !== undefined && requestedSizeMm !== undefined && chosen.sizeMm !== requestedSizeMm;
+  // Coarsening for the budget is its own disclosure, not a quality adjustment.
+  const asRequestedMm = chosen.budgetCoarsening?.requestedMeshSizeMm === requestedSizeMm ? chosen.budgetCoarsening?.usedMeshSizeMm : requestedSizeMm;
+  const refined = chosen.sizeMm !== undefined && requestedSizeMm !== undefined && chosen.sizeMm !== requestedSizeMm && chosen.sizeMm !== asRequestedMm;
   const { sizeMm: _chosenSizeMm, preferQualityRepair: _preferQualityRepair, ...bestResult } = chosen;
   return {
     ...bestResult,
@@ -464,6 +518,14 @@ function qualityRepairSizes(requestedSizeMm: number | undefined): number[] {
   const first = Math.min(requestedSizeMm, MAX_QUALITY_REPAIR_SIZE_MM);
   const second = first * (5 / 6);
   return second > 0 && Math.abs(second - first) > 1e-9 ? [first, second] : [first];
+}
+
+/** The mesh needs more nodes than the solver takes; `fittingSizeMm` should not. */
+class MeshNodeBudgetError extends Error {
+  override name = "MeshNodeBudgetError";
+  constructor(readonly nodeCount: number, readonly maxNodeCount: number, readonly sizeMm: number, readonly fittingSizeMm: number) {
+    super(`The mesh needs about ${nodeCount.toLocaleString("en-US")} nodes.`);
+  }
 }
 
 const NETGEN_CRASH_ERROR_NAME = "NetgenOptimizerCrash";
@@ -612,6 +674,8 @@ async function meshStepAlgorithmCandidates(
         repairGeometry ? "automatic" : false
       );
     } catch (error) {
+      // The other algorithm would need as many nodes.
+      if (error instanceof MeshNodeBudgetError) throw error;
       if (algorithm === "delaunay") delaunayError = error;
       else frontalError = error;
 
@@ -638,6 +702,7 @@ async function meshStepAlgorithmCandidates(
             repairGeometry ? "automatic" : false
           );
         } catch (retryError) {
+          if (retryError instanceof MeshNodeBudgetError) throw retryError;
           if (algorithm === "delaunay") delaunayError = retryError;
           else frontalError = retryError;
           if (isQualityRepairRecommended(retryError)) preferQualityRepair = true;
@@ -668,9 +733,8 @@ function preferStepMeshCandidate(candidate: StepMeshCandidate, current: StepMesh
   const candidatePasses = meshResultPassesQuality(candidate);
   const currentPasses = meshResultPassesQuality(current);
   if (candidatePasses !== currentPasses) return candidatePasses;
-  if (candidatePasses && candidate.elevation !== current.elevation) {
-    if (candidate.elevation === "curved" && current.elevation === "straight_edge") return true;
-    if (candidate.elevation === "straight_edge" && current.elevation === "curved") return false;
+  if (candidatePasses && (candidate.elevation === "straight_edge") !== (current.elevation === "straight_edge")) {
+    return candidate.elevation !== "straight_edge";
   }
   return qualityOf(candidate) > qualityOf(current);
 }
@@ -678,21 +742,6 @@ function preferStepMeshCandidate(candidate: StepMeshCandidate, current: StepMesh
 function meshResultPassesQuality(result: Pick<StepMeshResult, "qualityMinSICN">): boolean {
   const quality = result.qualityMinSICN;
   return quality !== undefined && quality >= MESH_QUALITY_REJECT_MIN_SICN;
-}
-
-/** Volume-element count from the declared msh2 `$Elements` records only. */
-function countTetLines(msh: string): number {
-  const lines = msh.split(/\r?\n/);
-  const sectionStart = lines.findIndex((line) => line.trim() === "$Elements");
-  if (sectionStart < 0) return 0;
-  const declaredCount = Number.parseInt(lines[sectionStart + 1]?.trim() ?? "", 10);
-  if (!Number.isFinite(declaredCount) || declaredCount < 0) return 0;
-  let count = 0;
-  for (let offset = 0; offset < declaredCount; offset += 1) {
-    const fields = lines[sectionStart + 2 + offset]?.trim().split(/\s+/);
-    if (fields?.[1] === "4" || fields?.[1] === "11") count += 1;
-  }
-  return count;
 }
 
 function meshStepSession(
@@ -725,16 +774,31 @@ function meshStepSession(
         gmsh.option.setNumber("Mesh.Algorithm3D", 1);
       }
       if (options.meshSizeMm !== undefined && options.meshSizeMm > 0) {
-        gmsh.option.setNumber("Mesh.CharacteristicLengthMin", options.meshSizeMm * 0.45);
+        gmsh.option.setNumber("Mesh.CharacteristicLengthMin", options.meshSizeMm * (options.curvatureSegments ? CURVATURE_MIN_SIZE_RATIO : 0.45));
         gmsh.option.setNumber("Mesh.CharacteristicLengthMax", options.meshSizeMm);
+      }
+      if (options.curvatureSegments) {
+        gmsh.option.setNumber("Mesh.MeshSizeFromCurvature", options.curvatureSegments);
+        // Otherwise a face takes the size of its edges all the way across, and
+        // the small elements of a fillet cover every flat face next to it.
+        gmsh.option.setNumber("Mesh.MeshSizeExtendFromBoundary", 0);
       }
       // Gmsh defaults `highestDimOnly` to true, which silently discards a
       // detached sheet whenever the same STEP also contains a solid. Import
       // every top-level shape so validation can reject those open surfaces.
       gmsh.model.occ.importShapes("/in.step", false);
       gmsh.model.occ.synchronize();
-      if (options.structuralBodyBounds?.length) {
-        retainStructuralStepVolumes(gmsh, options.structuralBodyBounds);
+      // Matched on the imported volumes, before anything changes them, then
+      // carried through every operation that does.
+      const bodyNames = options.bodyIdentities?.length ? volumeBodyNames(gmsh, options.bodyIdentities) : undefined;
+      // A boolean union would merge coplanar faces of neighbouring bodies, and
+      // a merged face could belong to only one of the faces the viewer shows.
+      gmsh.option.setNumber("Geometry.OCCUnionUnify", 0);
+      if (options.structuralBodies?.length) {
+        retainStructuralStepVolumes(gmsh, options.structuralBodies);
+        // A body that is left out has no volume to carry a name.
+        const kept = new Set(entityTags(gmsh, 3));
+        for (const tag of [...(bodyNames?.keys() ?? [])]) if (!kept.has(tag)) bodyNames!.delete(tag);
       }
       // A STEP file exported as several touching or overlapping solids meshes
       // per-volume into disconnected (or double-counted) tetrahedra that the
@@ -742,9 +806,9 @@ function meshStepSession(
       // front; genuinely disjoint bodies are left alone (the payload-body plan
       // and the connected-component check own that case).
       if (options.fuseBodyGroups?.length) {
-        multiBodyFusion = fuseRequestedStepVolumeGroups(gmsh, options.fuseBodyGroups);
-      } else if (options.bodyIdentities?.length && !options.preservePartIdentity) {
-        fragmentStepVolumesConformally(gmsh);
+        multiBodyFusion = fuseRequestedStepVolumeGroups(gmsh, options.fuseBodyGroups, bodyNames);
+      } else if (bodyNames && !options.preservePartIdentity) {
+        fragmentStepVolumesConformally(gmsh, bodyNames);
       } else if (!options.preservePartIdentity) {
         multiBodyFusion = fuseImportedStepVolumes(gmsh);
       }
@@ -754,7 +818,13 @@ function meshStepSession(
         importedSurfaceCount >= COMPLEX_SEAM_REPAIR_SURFACE_THRESHOLD &&
         importedOpenBoundaryCurveCount > 0;
       if (repairProfile) {
+        const before = bodyNames && [...bodyNames].map(([tag, name]) => ({ name, shape: volumeShape(gmsh, tag) }));
         geometryRepair = repairImportedStepGeometry(gmsh, repairProfile, false);
+        // Healing renumbers volumes.
+        if (bodyNames && before) {
+          bodyNames.clear();
+          for (const [tag, name] of volumeBodyNames(gmsh, before)) bodyNames.set(tag, name);
+        }
       }
       if (entityTags(gmsh, 3).length === 0) {
         throw new StepGeometryError("The STEP import contains surfaces but no closed solid volume.");
@@ -766,13 +836,14 @@ function meshStepSession(
       if (orphanSurfaceCount > 0) {
         throw new StepGeometryError(`The STEP import contains ${orphanSurfaceCount.toLocaleString()} surface ${orphanSurfaceCount === 1 ? "sheet" : "sheets"} that do not bound a solid volume.`);
       }
-      // One physical group per geometric surface so the msh2 output keeps the
+      // One physical group per geometric surface so the output keeps the
       // boundary triangles grouped per B-rep surface (`surface_<tag>` sets in
       // the parser) — the input the A-M3 facet->face attribution votes over.
-      // Without physical groups gmsh writes physicalTag 0 for every element
-      // and the parser collapses the whole boundary into one set.
-      // Matched after repair: healing may renumber volumes.
-      addPerSurfacePhysicalGroups(gmsh, options.bodyIdentities?.length ? volumeBodyNames(gmsh, options.bodyIdentities) : undefined);
+      // Without physical groups every element gets physicalTag 0 and the
+      // parser collapses the whole boundary into one set.
+      if (bodyNames && entityTags(gmsh, 3).some((tag) => !bodyNames.has(tag))) throw unidentifiedBodyError("missing");
+      addPerSurfacePhysicalGroups(gmsh, bodyNames);
+      if (options.meshSizeMm !== undefined) assertEstimateWithinNodeBudget(gmsh, options.meshSizeMm, options.elementOrder ?? 1);
       // Local sizing runs on the final topology (after fuse/fragment/repair),
       // so the fields reference the surface tags gmsh actually meshes.
       if (options.localSizing?.length) localSizing = applyLocalSizeFields(gmsh, options.localSizing);
@@ -780,11 +851,10 @@ function meshStepSession(
     timePhaseSync(timings, options, "mesh2d", totalStart, () => gmsh.model.mesh.generate(2));
     timePhaseSync(timings, options, "mesh3d", totalStart, () => gmsh.model.mesh.generate(3));
     if (tetElementCount(gmsh) === 0) {
-      // Query gmsh's volume element tables directly. Scanning the emitted MSH
-      // can false-match physical group, node, or surface-element records whose
-      // numeric tags happen to be 4 or 11.
       throw new StepGeometryError("Gmsh did not create any tetrahedra from the STEP solid.");
     }
+    const elementOrder = options.elementOrder ?? 1;
+    assertWithinNodeBudget(gmsh, options.meshSizeMm, elementOrder);
 
     // Thin walls leave a tiny tail of sliver tets in the LINEAR mesh (often a
     // single element out of thousands) that no global size change reliably
@@ -797,12 +867,12 @@ function meshStepSession(
     let linearQuality = minSICNQuality(gmsh);
     if (allowNetgen && !preferQualityRepair && linearQuality !== undefined && linearQuality < MESH_QUALITY_REJECT_MIN_SICN) {
       optimizeLinearMeshWithNetgen(gmsh);
+      assertWithinNodeBudget(gmsh, options.meshSizeMm, elementOrder);
       optimizer = "netgen";
       linearQuality = minSICNQuality(gmsh);
     }
 
-    let elevation: StepMeshResult["elevation"];
-    let elementOrderFallback: StepMeshResult["elementOrderFallback"];
+    let elevation: "curved" | undefined;
     if (
       options.elementOrder === 2 &&
       !(preferQualityRepair && linearQuality !== undefined && linearQuality < MESH_QUALITY_REJECT_MIN_SICN)
@@ -823,59 +893,23 @@ function meshStepSession(
       // elements; a WASM crash must use the existing fresh-module retry.
       gmsh.model.mesh.setOrder(1);
       optimizeLinearMeshWithNetgen(gmsh);
+      assertWithinNodeBudget(gmsh, options.meshSizeMm, elementOrder);
       optimizer = "netgen";
       gmsh.model.mesh.setOrder(2);
       qualityMinSICN = minSICNQuality(gmsh);
     }
-    if (
-      elevation === "curved" &&
-      qualityMinSICN !== undefined &&
-      qualityMinSICN < MESH_QUALITY_REJECT_MIN_SICN
-    ) {
-      // Curved elevation snaps Tet10 mid-side nodes onto the CAD surface,
-      // which inverts elements on thin or bent regions (measured minSICN
-      // -0.29 on a 3 mm bent shell whose linear mesh scores +0.31). Straight
-      // re-elevation keeps quadratic elements with the linear mesh's quality
-      // at the cost of linearized curved boundaries.
-      gmsh.model.mesh.setOrder(1);
-      gmsh.option.setNumber("Mesh.SecondOrderLinear", 1);
-      gmsh.model.mesh.setOrder(2);
-      qualityMinSICN = minSICNQuality(gmsh);
-      elevation = "straight_edge";
-    }
-    if (options.elementOrder === 2) {
-      const quadraticNodeCount = meshNodeCount(gmsh);
-      if (quadraticNodeCount > MAX_BROWSER_SOLVE_NODES) {
-        // A safe mesh that cannot enter the browser solver is not a useful
-        // recovery. Retain the same corner-node tetrahedra as Tet4, recompute
-        // quality, and expose the downgrade so callers can warn the user.
-        gmsh.model.mesh.setOrder(1);
-        qualityMinSICN = minSICNQuality(gmsh);
-        elevation = undefined;
-        elementOrderFallback = {
-          requested: 2,
-          used: 1,
-          reason: "browser_dof_limit",
-          quadraticNodeCount
-        };
-      }
-    }
-    const msh = timePhaseSync(timings, options, "write", totalStart, () => writeMshV2(gmsh));
-    if (countTetLines(msh) === 0) {
-      throw new StepGeometryError("Gmsh did not create any tetrahedra from the STEP solid.");
-    }
+    const straightened = elevation === "curved" ? straightenWhereCurvingFails(gmsh, qualityMinSICN) : { qualityMinSICN };
+    const msh = timePhaseSync(timings, options, "write", totalStart, () => readMesh(gmsh));
     return {
       msh,
       timings,
       algorithm3D,
       ...(optimizer !== undefined ? { optimizer } : {}),
-      ...(elevation !== undefined ? { elevation } : {}),
+      ...straightened,
       ...(geometryRepair !== undefined ? { geometryRepair } : {}),
       ...(multiBodyFusion !== undefined ? { multiBodyFusion } : {}),
-      ...(elementOrderFallback !== undefined ? { elementOrderFallback } : {}),
       ...(localSizing !== undefined ? { localSizing } : {}),
-      ...(preferQualityRepair ? { preferQualityRepair: true } : {}),
-      ...(qualityMinSICN !== undefined ? { qualityMinSICN } : {})
+      ...(preferQualityRepair ? { preferQualityRepair: true } : {})
     };
   } catch (error) {
     if (preferQualityRepair) throw qualityRepairRecommendedError(error);
@@ -896,7 +930,7 @@ function fuseImportedStepVolumes(gmsh: GmshApi): StepMultiBodyFusionReport | und
   const volumeTags = entityTags(gmsh, 3);
   if (volumeTags.length <= 1) return undefined;
   if (volumeTags.length > MAX_AUTOMATIC_FUSION_VOLUMES) return undefined;
-  const candidates = volumeTags.map((tag) => ({ tag, bounds: boundsFromGmsh(gmsh.model.getBoundingBox(3, tag)) }));
+  const candidates = volumeTags.map((tag) => ({ tag, bounds: entityBounds(gmsh, 3, tag) }));
   const groups = overlappingVolumeGroups(candidates);
   let attempted = false;
   for (const group of groups) {
@@ -923,44 +957,28 @@ function fuseImportedStepVolumes(gmsh: GmshApi): StepMultiBodyFusionReport | und
 
 /**
  * Apply only the Boolean unions explicitly selected in the assembly editor.
- * Bounds are matched against the original OCC volumes before any topology is
+ * Bodies are matched against the original OCC volumes before any topology is
  * changed, preventing a source/target face pair from silently degenerating
  * into the former "fuse every imported body" behavior.
  */
-function fuseRequestedStepVolumeGroups(gmsh: GmshApi, requestedGroups: StepBodyBounds[][]): StepMultiBodyFusionReport {
+function fuseRequestedStepVolumeGroups(gmsh: GmshApi, requestedGroups: StepBodyShape[][], bodyNames: Map<number, string> | undefined): StepMultiBodyFusionReport {
   const volumeTags = entityTags(gmsh, 3);
   if (requestedGroups.reduce((sum, group) => sum + group.length, 0) > MAX_EXPLICIT_FUSION_VOLUMES) {
     throw new StepGeometryError("Boolean fuse selection exceeds the 32-body browser limit.");
   }
-  const candidates = volumeTags.map((tag) => ({
-    tag,
-    bounds: boundsFromGmsh(gmsh.model.getBoundingBox(3, tag))
-  }));
-  const unmatched = new Set(volumeTags);
-  const taggedGroups: number[][] = [];
-
-  for (const group of requestedGroups) {
-    if (group.length < 2) throw new StepGeometryError("Each Boolean fuse group must contain at least two STEP solid bodies.");
-    const tags: number[] = [];
-    for (const target of group) {
-      const ranked = candidates
-        .filter((candidate) => unmatched.has(candidate.tag))
-        .map((candidate) => ({ candidate, score: stepBoundsMatchScore(target, candidate.bounds) }))
-        .sort((left, right) => left.score - right.score);
-      const best = ranked[0];
-      if (!best || best.score > 0.1) {
-        throw new StepGeometryError("Could not identify a selected Boolean-fuse body in the imported STEP model.");
-      }
-      tags.push(best.candidate.tag);
-      unmatched.delete(best.candidate.tag);
-    }
-    taggedGroups.push(tags);
-  }
+  if (requestedGroups.some((group) => group.length < 2)) throw new StepGeometryError("Each Boolean fuse group must contain at least two STEP solid bodies.");
+  const matchedTags = volumeTagsForBodies(gmsh, requestedGroups.flat(), {
+    missing: "Could not identify a selected Boolean-fuse body in the imported STEP model.",
+    ambiguous: "Two bodies of the STEP file have the same place, size and volume, so the ones to fuse cannot be told apart. Remove the duplicate body in CAD."
+  });
+  let offset = 0;
+  const taggedGroups = requestedGroups.map((group) => matchedTags.slice(offset, offset += group.length));
 
   for (const tags of taggedGroups) {
     const [firstTag, ...restTags] = tags;
+    let fused: number[];
     try {
-      gmsh.model.occ.fuse([3, firstTag!], restTags.flatMap((tag) => [3, tag]));
+      fused = gmsh.model.occ.fuse([3, firstTag!], restTags.flatMap((tag) => [3, tag])).outDimTags;
       gmsh.model.occ.synchronize();
     } catch (error) {
       try {
@@ -970,14 +988,18 @@ function fuseRequestedStepVolumeGroups(gmsh: GmshApi, requestedGroups: StepBodyB
       }
       throw new StepGeometryError(`Boolean fuse failed for the selected STEP bodies: ${error instanceof Error ? error.message : "OpenCASCADE union failed."}`);
     }
+    if (fused.length !== 2) {
+      throw new StepGeometryError("Boolean fuse did not join every selected STEP body. Confirm that each selected body pair touches or overlaps.");
+    }
+    // Gmsh reports no input-to-output map for a union, but one group makes one
+    // volume. Fused bodies share one material (checked before meshing), so the
+    // first name stands for all of them.
+    const name = bodyNames?.get(firstTag!);
+    for (const tag of tags) bodyNames?.delete(tag);
+    if (name !== undefined) bodyNames!.set(fused[1]!, name);
   }
 
-  const fusedVolumeCount = entityTags(gmsh, 3).length;
-  const expectedMaximum = volumeTags.length - taggedGroups.reduce((reduction, group) => reduction + group.length - 1, 0);
-  if (fusedVolumeCount > expectedMaximum) {
-    throw new StepGeometryError("Boolean fuse did not join every selected STEP body. Confirm that each selected body pair touches or overlaps.");
-  }
-  return { inputVolumeCount: volumeTags.length, fusedVolumeCount };
+  return { inputVolumeCount: volumeTags.length, fusedVolumeCount: entityTags(gmsh, 3).length };
 }
 
 /**
@@ -987,7 +1009,7 @@ function fuseRequestedStepVolumeGroups(gmsh: GmshApi, requestedGroups: StepBodyB
  * leave an intersection volume owned by two bodies, which has no single
  * material, so they are rejected.
  */
-function fragmentStepVolumesConformally(gmsh: GmshApi): void {
+function fragmentStepVolumesConformally(gmsh: GmshApi, bodyNames: Map<number, string>): void {
   const volumeTags = entityTags(gmsh, 3);
   if (volumeTags.length < 2) return;
   const [firstTag, ...restTags] = volumeTags;
@@ -999,71 +1021,67 @@ function fragmentStepVolumesConformally(gmsh: GmshApi): void {
     throw new StepGeometryError(`Could not join the STEP bodies at their shared faces: ${error instanceof Error ? error.message : "OpenCASCADE fragment failed."}`);
   }
   const sourceCountByVolume = new Map<number, number>();
-  for (const dimTags of outDimTagsMap) {
-    for (let index = 0; index + 1 < dimTags.length; index += 2) {
-      if (dimTags[index] !== 3) continue;
-      const tag = dimTags[index + 1]!;
-      sourceCountByVolume.set(tag, (sourceCountByVolume.get(tag) ?? 0) + 1);
-    }
-  }
+  for (const tag of outDimTagsMap.flatMap(volumeTagsIn)) sourceCountByVolume.set(tag, (sourceCountByVolume.get(tag) ?? 0) + 1);
   if ([...sourceCountByVolume.values()].some((count) => count > 1)) {
     throw new StepGeometryError(
       `Two or more STEP bodies overlap. Per-body materials need bodies that touch without interpenetrating; remove the overlap in CAD or ${ONE_MATERIAL_ACTION}`
     );
   }
+  const inputNames = volumeTags.map((tag) => bodyNames.get(tag));
+  bodyNames.clear();
+  inputNames.forEach((name, input) => {
+    for (const tag of volumeTagsIn(outDimTagsMap[input] ?? [])) if (name !== undefined) bodyNames.set(tag, name);
+  });
 }
 
-/** Name each final volume after its source body: exact bounds first, else the first body inside a fused volume. */
+function volumeTagsIn(dimTags: readonly number[]): number[] {
+  return dimTags.filter((_value, index) => index % 2 === 1 && dimTags[index - 1] === 3);
+}
+
+/** Every body's volume tag and name. */
 function volumeBodyNames(gmsh: GmshApi, identities: readonly StepBodyIdentity[]): Map<number, string> {
-  const names = new Map<number, string>();
-  for (const tag of entityTags(gmsh, 3)) {
-    const bounds = boundsFromGmsh(gmsh.model.getBoundingBox(3, tag));
-    let best: { identity: StepBodyIdentity; score: number } | undefined;
-    for (const identity of identities) {
-      const score = stepBoundsMatchScore(identity.bounds, bounds);
-      if (!best || score < best.score) best = { identity, score };
-    }
-    const identity = best && best.score <= 0.1
-      ? best.identity
-      : identities.find((candidate) => boundsContain(bounds, candidate.bounds));
-    if (!identity) {
-      throw new StepGeometryError(`Could not match a meshed STEP volume to its source body, so per-body materials cannot be applied; ${ONE_MATERIAL_ACTION}`);
-    }
-    names.set(tag, identity.name);
+  const tags = volumeTagsForBodies(gmsh, identities.map((identity) => identity.shape), {
+    missing: unidentifiedBodyError("missing").message,
+    ambiguous: unidentifiedBodyError("ambiguous").message
+  });
+  return new Map(tags.map((tag, index) => [tag, identities[index]!.name]));
+}
+
+function unidentifiedBodyError(reason: StepBodyMatchError["reason"]): StepGeometryError {
+  return new StepGeometryError(reason === "missing"
+    ? `Could not match a meshed STEP volume to its source body, so per-body materials cannot be applied; ${ONE_MATERIAL_ACTION}`
+    : `Two bodies of the STEP file have the same place, size and volume, so their materials cannot be told apart. Remove the duplicate body in CAD or ${ONE_MATERIAL_ACTION}`);
+}
+
+/** The volume of each body, in order; bodies that cannot be told apart are an error, never a guess. */
+function volumeTagsForBodies(gmsh: GmshApi, bodies: readonly StepBodyShape[], messages: Record<StepBodyMatchError["reason"], string>): number[] {
+  const volumeTags = entityTags(gmsh, 3);
+  try {
+    return matchStepBodies(bodies, volumeTags.map((tag) => volumeShape(gmsh, tag))).map((index) => volumeTags[index]!);
+  } catch (error) {
+    if (error instanceof StepBodyMatchError) throw new StepGeometryError(messages[error.reason]);
+    throw error;
   }
-  return names;
 }
 
-function boundsContain(outer: StepBodyBounds, inner: StepBodyBounds): boolean {
-  const tolerance = 1e-6 * Math.max(Math.hypot(...boundsSize(outer)), 1e-9);
-  return [0, 1, 2].every((axis) =>
-    inner.min[axis]! >= outer.min[axis]! - tolerance && inner.max[axis]! <= outer.max[axis]! + tolerance
-  );
+function entityBounds(gmsh: GmshApi, dimension: 2 | 3, tag: number): StepBodyBounds {
+  const { xmin, ymin, zmin, xmax, ymax, zmax } = gmsh.model.getBoundingBox(dimension, tag);
+  return { min: [xmin, ymin, zmin], max: [xmax, ymax, zmax] };
 }
 
-function retainStructuralStepVolumes(gmsh: GmshApi, structuralBounds: StepBodyBounds[]): void {
+function volumeShape(gmsh: GmshApi, tag: number): StepBodyShape {
+  const { x, y, z } = gmsh.model.occ.getCenterOfMass(3, tag);
+  return { ...entityBounds(gmsh, 3, tag), volume: Math.abs(gmsh.model.occ.getMass(3, tag).mass), centroid: [x, y, z] };
+}
+
+function retainStructuralStepVolumes(gmsh: GmshApi, structuralBodies: StepBodyShape[]): void {
   const volumeTags = entityTags(gmsh, 3);
   if (volumeTags.length === 0) return;
-  if (structuralBounds.length >= volumeTags.length) return;
-
-  const candidates = volumeTags.map((tag) => ({
-    tag,
-    bounds: boundsFromGmsh(gmsh.model.getBoundingBox(3, tag))
+  if (structuralBodies.length >= volumeTags.length) return;
+  const retained = new Set(volumeTagsForBodies(gmsh, structuralBodies, {
+    missing: "Could not identify the selected structural body in the imported STEP model.",
+    ambiguous: "Two bodies of the STEP file have the same place, size and volume, so the supported one cannot be told apart. Remove the duplicate body in CAD."
   }));
-  const unmatched = new Set(volumeTags);
-  const retained = new Set<number>();
-  for (const target of structuralBounds) {
-    const ranked = candidates
-      .filter((candidate) => unmatched.has(candidate.tag))
-      .map((candidate) => ({ candidate, score: stepBoundsMatchScore(target, candidate.bounds) }))
-      .sort((left, right) => left.score - right.score);
-    const best = ranked[0];
-    if (!best || best.score > 0.1) {
-      throw new StepGeometryError("Could not identify the selected structural body in the imported STEP model.");
-    }
-    retained.add(best.candidate.tag);
-    unmatched.delete(best.candidate.tag);
-  }
 
   const removeDimTags = volumeTags.filter((tag) => !retained.has(tag)).flatMap((tag) => [3, tag]);
   if (removeDimTags.length === 0) return;
@@ -1072,49 +1090,6 @@ function retainStructuralStepVolumes(gmsh: GmshApi, structuralBounds: StepBodyBo
   if (entityTags(gmsh, 3).length !== retained.size) {
     throw new StepGeometryError("Could not isolate the selected structural STEP body for meshing.");
   }
-}
-
-function boundsFromGmsh(bounds: { xmin: number; ymin: number; zmin: number; xmax: number; ymax: number; zmax: number }): StepBodyBounds {
-  return {
-    min: [bounds.xmin, bounds.ymin, bounds.zmin],
-    max: [bounds.xmax, bounds.ymax, bounds.zmax]
-  };
-}
-
-function stepBoundsMatchScore(target: StepBodyBounds, candidate: StepBodyBounds): number {
-  const targetCenter = boundsCenter(target);
-  const candidateCenter = boundsCenter(candidate);
-  const targetSize = boundsSize(target);
-  const candidateSize = boundsSize(candidate);
-  const scale = Math.max(Math.hypot(...targetSize), Math.hypot(...candidateSize), 1e-9);
-  return (
-    Math.hypot(
-      targetCenter[0] - candidateCenter[0],
-      targetCenter[1] - candidateCenter[1],
-      targetCenter[2] - candidateCenter[2]
-    ) +
-    Math.hypot(
-      targetSize[0] - candidateSize[0],
-      targetSize[1] - candidateSize[1],
-      targetSize[2] - candidateSize[2]
-    )
-  ) / scale;
-}
-
-function boundsCenter(bounds: StepBodyBounds): [number, number, number] {
-  return [
-    (bounds.min[0] + bounds.max[0]) / 2,
-    (bounds.min[1] + bounds.max[1]) / 2,
-    (bounds.min[2] + bounds.max[2]) / 2
-  ];
-}
-
-function boundsSize(bounds: StepBodyBounds): [number, number, number] {
-  return [
-    bounds.max[0] - bounds.min[0],
-    bounds.max[1] - bounds.min[1],
-    bounds.max[2] - bounds.min[2]
-  ];
 }
 
 /**
@@ -1666,7 +1641,7 @@ function applyLocalSizeFields(gmsh: GmshApi, targets: readonly LocalSizeTarget[]
   for (const tag of entityTags(gmsh, 2)) {
     try {
       const center = gmsh.model.occ.getCenterOfMass(2, tag);
-      const bounds = boundsFromGmsh(gmsh.model.getBoundingBox(2, tag));
+      const bounds = entityBounds(gmsh, 2, tag);
       surfaces.push({ tag, area: gmsh.model.occ.getMass(2, tag).mass, centroid: [center.x, center.y, center.z], bounds });
       for (let axis = 0; axis < 3; axis += 1) {
         modelBounds.min[axis] = Math.min(modelBounds.min[axis]!, bounds.min[axis]!);
@@ -1797,8 +1772,81 @@ function optimizeLinearMeshWithNetgen(gmsh: GmshApi): void {
   }
 }
 
-function meshNodeCount(gmsh: GmshApi): number {
-  return gmsh.model.mesh.getNodes().nodeTags.length;
+/** Refuses before meshing only what the estimate puts well past the budget; the generated mesh decides the rest. */
+function assertEstimateWithinNodeBudget(gmsh: GmshApi, sizeMm: number, elementOrder: 1 | 2): void {
+  const part = partShape(gmsh);
+  const estimate = estimateMeshSize({ ...part, globalSize: sizeMm });
+  const nodeCount = elementOrder === 2 ? estimate.tet10Nodes : estimate.tet4Nodes;
+  if (nodeCount > BUDGET_ESTIMATE_TOLERANCE * meshNodeBudget(part)) throw nodeBudgetError(part, nodeCount, sizeMm, elementOrder);
+}
+
+function assertWithinNodeBudget(gmsh: GmshApi, sizeMm: number | undefined, elementOrder: 1 | 2): void {
+  const cornerNodes = gmsh.model.mesh.getNodes().nodeTags.length;
+  // A quadratic mesh adds one node per edge, and a tetrahedral mesh has
+  // nodes + tetrahedra + half its boundary triangles edges (Euler).
+  const nodeCount = elementOrder === 1
+    ? cornerNodes
+    : 2 * cornerNodes + tetElementCount(gmsh) + Math.round(gmsh.model.mesh.getElementsByType(2).elementTags.length / 2);
+  const part = partShape(gmsh);
+  if (nodeCount > meshNodeBudget(part)) throw nodeBudgetError(part, nodeCount, sizeMm ?? part.diagonal / 10, elementOrder);
+}
+
+const BUDGET_ESTIMATE_TOLERANCE = 1.3;
+
+function nodeBudgetError(part: PartShape, nodeCount: number, sizeMm: number, elementOrder: 1 | 2): MeshNodeBudgetError {
+  return new MeshNodeBudgetError(nodeCount, meshNodeBudget(part), sizeMm, sizeWithinNodeBudget(part, sizeMm, elementOrder, nodeCount));
+}
+
+function partShape(gmsh: GmshApi): PartShape {
+  const total = (dimension: 2 | 3) => entityTags(gmsh, dimension).reduce((sum, tag) => sum + Math.abs(gmsh.model.occ.getMass(dimension, tag).mass), 0);
+  return { volume: total(3), surfaceArea: total(2), diagonal: modelBoundingBoxDiagonal(gmsh) };
+}
+
+/** Gmsh's Tet10 numbering: which two corners each mid-side node lies between. */
+const TET10_MIDSIDE_CORNERS = [[0, 1], [1, 2], [0, 2], [0, 3], [2, 3], [1, 3]] as const;
+/** Straightening an edge changes the elements around it, so a few passes may follow. */
+const MAX_STRAIGHTENING_PASSES = 4;
+
+/**
+ * Curved elevation snaps Tet10 mid-side nodes onto the CAD surface, which
+ * inverts elements on thin or bent regions (measured minSICN -0.29 on a 3 mm
+ * bent shell whose linear mesh scores +0.31). Straight edges keep quadratic
+ * elements with the linear mesh's quality at the cost of linearized curved
+ * boundaries, so only the elements that need them lose the curve, and the
+ * whole mesh does only when that is not enough.
+ */
+function straightenWhereCurvingFails(gmsh: GmshApi, qualityMinSICN: number | undefined): QuadraticMeshQuality {
+  if (qualityMinSICN === undefined || qualityMinSICN >= MESH_QUALITY_REJECT_MIN_SICN) return { elevation: "curved", ...(qualityMinSICN !== undefined ? { qualityMinSICN } : {}) };
+  const straightenedEdgeCount = straightenFailingElements(gmsh);
+  const partly = minSICNQuality(gmsh);
+  if (partly !== undefined && partly >= MESH_QUALITY_REJECT_MIN_SICN) return { elevation: "partly_straight", straightenedEdgeCount, qualityMinSICN: partly };
+  gmsh.model.mesh.setOrder(1);
+  gmsh.option.setNumber("Mesh.SecondOrderLinear", 1);
+  gmsh.model.mesh.setOrder(2);
+  const straight = minSICNQuality(gmsh);
+  return { elevation: "straight_edge", ...(straight !== undefined ? { qualityMinSICN: straight } : {}) };
+}
+
+/** Move the mid-side nodes of every element under the quality floor back onto straight edges; returns how many moved. */
+function straightenFailingElements(gmsh: GmshApi): number {
+  const { elementTags, nodeTags } = gmsh.model.mesh.getElementsByType(11);
+  const straightened = new Set<number>();
+  for (let pass = 0; pass < MAX_STRAIGHTENING_PASSES; pass += 1) {
+    const qualities = gmsh.model.mesh.getElementQualities(elementTags, "minSICN").elementsQuality;
+    const before = straightened.size;
+    qualities.forEach((quality, element) => {
+      if (quality >= MESH_QUALITY_REJECT_MIN_SICN) return;
+      TET10_MIDSIDE_CORNERS.forEach((corners, midside) => {
+        const node = nodeTags[element * 10 + 4 + midside]!;
+        if (straightened.has(node)) return;
+        const [start, end] = corners.map((corner) => gmsh.model.mesh.getNode(nodeTags[element * 10 + corner]!).coord);
+        gmsh.model.mesh.setNode(node, [0, 1, 2].map((axis) => (start![axis]! + end![axis]!) / 2), []);
+        straightened.add(node);
+      });
+    });
+    if (straightened.size === before) break;
+  }
+  return straightened.size;
 }
 
 /**
@@ -1825,12 +1873,33 @@ export async function generateBoxWithBoreStep(dimensions: { x: number; y: number
   }
 }
 
-function writeMshV2(gmsh: GmshApi): string {
-  gmsh.option.setNumber("Mesh.MshFileVersion", 2.2);
-  gmsh.write("/out.msh");
-  const msh = gmsh.FS.readFile("/out.msh", { encoding: "utf8" }) as string;
-  if (msh.length > MAX_MSH_OUTPUT_CHARACTERS) throw new StepGeometryError("Generated mesh exceeds the 64 MiB browser output limit.");
-  return msh;
+/**
+ * The tetrahedra and boundary triangles gmsh would save as msh 2.2: those in a
+ * physical group, once per group, or all of them when there are no groups.
+ */
+export function readMesh(gmsh: GmshApi): GmshMesh {
+  const groupTags = pairedTags(gmsh.model.getPhysicalGroups().dimTags);
+  const blocks: GmshElementBlock[] = [];
+  for (const dimension of [2, 3] as const) {
+    for (const geometricTag of entityTags(gmsh, dimension)) {
+      const physicalTags = groupTags.length ? Array.from(gmsh.model.getPhysicalGroupsForEntity(dimension, geometricTag).physicalTags) : [0];
+      if (!physicalTags.length) continue;
+      const { elementTypes, nodeTags } = gmsh.model.mesh.getElements(dimension, geometricTag);
+      for (const physicalTag of physicalTags) {
+        elementTypes.forEach((typeCode, index) => blocks.push({ typeCode, physicalTag, geometricTag, nodes: nodeTags[index]! }));
+      }
+    }
+  }
+  const physicalNames = groupTags.flatMap(([dimension, tag]): GmshPhysicalName[] => {
+    const name = dimension === 2 || dimension === 3 ? gmsh.model.getPhysicalName(dimension, tag).name : "";
+    return name ? [{ dimension: dimension as 2 | 3, tag, name }] : [];
+  });
+  const { nodeTags, coord } = gmsh.model.mesh.getNodes();
+  return { nodeTags, coordinates: Float64Array.from(coord), physicalNames, blocks };
+}
+
+function pairedTags(dimTags: readonly number[]): Array<[number, number]> {
+  return Array.from({ length: dimTags.length / 2 }, (_, index) => [dimTags[index * 2]!, dimTags[index * 2 + 1]!]);
 }
 
 function assertBoundedStepInput(stepContent: Uint8Array | string): void {
@@ -1860,7 +1929,8 @@ function overlappingVolumeGroups(candidates: Array<{ tag: number; bounds: StepBo
 }
 
 function stepBoundsOverlap(left: StepBodyBounds, right: StepBodyBounds): boolean {
-  const scale = Math.max(...boundsSize(left), ...boundsSize(right), 1);
+  const extents = [left, right].flatMap(({ min, max }) => max.map((value, axis) => value - min[axis]!));
+  const scale = Math.max(...extents, 1);
   const tolerance = scale * 1e-8;
   return left.min.every((minimum, axis) => minimum <= right.max[axis]! + tolerance && left.max[axis]! + tolerance >= right.min[axis]!);
 }

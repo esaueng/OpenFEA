@@ -12,7 +12,7 @@ import {
   type OpenFEAModelJson,
   type VolumeMeshToModelInput
 } from "@openfea/core";
-import { solveDynamicLinearTetMDOF, SPARSE_ALGEBRA_POLICY } from "@openfea/solver-cpu";
+import { computeVonMisesStress, solveDynamicLinearTetMDOF, SPARSE_ALGEBRA_POLICY } from "@openfea/solver-cpu";
 import { boundedSolverSettings, CLOUD_SOLVER_LIMITS, solveStudyModelWithCorePipeline } from "./index";
 
 /**
@@ -223,6 +223,73 @@ function responseWithPhysicalDynamicReactions(fixture: GoldenFixture, model: Ope
 }
 
 /**
+ * Runner 0.1.6 averaged the elements' von Mises values at each node. The
+ * surface now shows the von Mises stress of the averaged tensor, which is what
+ * the tensor, principal and safety fields beside it use. Von Mises stress is a
+ * convex norm of the tensor, so the new value never exceeds the recorded one
+ * and the safety factor never falls below it. Hold the new values to that
+ * bound and take them as the expectation; everything else recorded stays under
+ * the historical comparison.
+ */
+function responseWithStressOfAveragedTensor(
+  expected: GoldenFixture["response"],
+  actual: GoldenFixture["response"],
+  violations: string[]
+): GoldenFixture["response"] {
+  const response = structuredClone(expected);
+  const adopt = (record: Record<string, unknown>, current: Record<string, unknown>, key: string, bound: 1 | -1, scale: number) => {
+    const [recorded, value] = [record[key] as number, current[key] as number];
+    if (!(bound * (value - recorded) <= RELATIVE_TOLERANCE * scale)) {
+      violations.push(`${String(record.id ?? record.bin)}.${key}: ${value} is on the wrong side of the recorded ${recorded}`);
+    }
+    record[key] = value;
+  };
+  for (const entry of response.fields) {
+    const field = entry as Record<string, unknown> & { id: string; values: number[] };
+    const bound = field.id.endsWith("stress-surface") ? 1 : field.id.endsWith("safety-factor-surface") ? -1 : undefined;
+    const current = actual.fields.find((candidate) => (candidate as { id?: unknown }).id === field.id) as typeof field | undefined;
+    if (!bound || !current) continue;
+    const scale = Math.max(...field.values);
+    field.values.forEach((_, node) => adopt(field.values as never, current.values as never, String(node), bound, scale));
+    for (const extent of ["min", "max"]) adopt(field, current, extent, bound, scale);
+  }
+  response.diagnostics.forEach((entry, index) => {
+    const diagnostic = entry as Record<string, unknown> | null;
+    const current = actual.diagnostics[index] as Record<string, unknown> | undefined;
+    if (!diagnostic || !current || typeof diagnostic.plotStressMaxMpa !== "number") return;
+    const scale = diagnostic.plotStressMaxMpa;
+    for (const extent of ["plotStressMinMpa", "plotStressMaxMpa"]) adopt(diagnostic, current, extent, 1, scale);
+    const currentBins = current.stressByBeamAxisBin as Record<string, unknown>[];
+    (diagnostic.stressByBeamAxisBin as Record<string, unknown>[]).forEach((bin, position) => {
+      for (const measure of ["meanStressMpa", "maxStressMpa"]) adopt(bin, currentBins[position]!, measure, 1, scale);
+    });
+  });
+  return response;
+}
+
+/**
+ * Runner 0.1.6 exported the average stress of each element beside a safety
+ * factor that divides by the highest one. The element field now holds that
+ * highest stress. The recorded safety factors give it independently: yield
+ * strength over the factor, or no stress where the factor is 0.
+ */
+function responseWithElementPeakStress(response: GoldenFixture["response"], model: OpenFEAModelJson): GoldenFixture["response"] {
+  const yieldMpa = (model.materials[0] as { yieldStrength: number }).yieldStrength / 1e6;
+  const fields = response.fields as (Record<string, unknown> & { id: string; values: number[] })[];
+  return {
+    ...response,
+    fields: fields.map((field) => {
+      if (field.location !== "element") return field;
+      const marked = { ...field, engineeringSource: "element_peak_von_mises" };
+      if (field.type !== "stress") return marked;
+      const factors = fields.find((candidate) => candidate.id === field.id.replace("stress-von-mises-element", "safety-factor"))!.values;
+      const values = factors.map((factor) => factor > 0 ? yieldMpa / factor : 0);
+      return { ...marked, values, min: Math.min(...values), max: Math.max(...values) };
+    })
+  };
+}
+
+/**
  * The runner's prepareSolveInput seeded diagnostics/artifacts from the
  * geometry step before the pipeline ran. Reconstruct that seed from the
  * recorded response: everything before the first pipeline phase diagnostic is
@@ -254,6 +321,7 @@ type DeltaStats = {
   maxRelDelta: number;
   maxAbsPath: string;
   maxRelPath: string;
+  matrixNonZeros?: { actual: number; recorded: number };
   /** Solver telemetry pairs held out of the physical-value comparison. */
   telemetry: Array<{ path: string; actual: number; expected: number; containerScale: number }>;
 };
@@ -265,6 +333,8 @@ type DeltaStats = {
  * listed here is a contract change and must fail.
  */
 function additiveKeysAfterRecordedRunner(path: string): string[] {
+  // Values inside the part; volume.test.ts in solver-cpu holds them to the surface fields.
+  if (path === "response") return ["volume"];
   // Principal/max-shear identity metadata on result fields.
   if (/^response\.fields\[\d+\]$/u.test(path)) return ["component", "tensorValues"];
   // Solver memory budgeting (bb06839), preconditioner identity (SSOR), and
@@ -274,16 +344,20 @@ function additiveKeysAfterRecordedRunner(path: string): string[] {
   // CG true-residual diagnostics (the recomputed ‖b − Ax‖/‖b‖, the recursive
   // residual CG stopped on, restart count and a partial-convergence warning)
   // are additive too; `converged` and the recorded values are still compared.
+  // linearSolver says how the system was solved: runner 0.1.6 only had CG.
+  // The stress error estimate is a new measure of the recorded stress.
   if (/^response\.diagnostics\[\d+\]$/u.test(path)) {
     return [
       "estimatedMatrixBytes",
       "preconditioner",
+      "linearSolver",
       "connections",
       "truncation",
       "trueRelativeResidual",
       "recursiveRelativeResidual",
       "trueResidualRestarts",
-      "partialConvergenceWarning"
+      "partialConvergenceWarning",
+      "stressErrorEstimate"
     ];
   }
   // Where the reported peaks sit on the solver surface mesh (on-model callout);
@@ -330,6 +404,11 @@ function compareStructures(
 ): void {
   if (mismatches.length > 25) return;
   if (typeof expected === "number" && typeof actual === "number") {
+    if (path.endsWith(".matrixNonZeros")) {
+      // Asserted separately, against the count that follows from the mesh.
+      stats.matrixNonZeros = { actual, recorded: expected };
+      return;
+    }
     if (SOLVER_TELEMETRY_PATH.test(path)) {
       stats.telemetry.push({ path, actual, expected, containerScale });
       return;
@@ -461,6 +540,20 @@ function solverTelemetryFailures(telemetry: DeltaStats["telemetry"]): string[] {
   return failures;
 }
 
+/** Entries of the global stiffness matrix: a 3×3 block per pair of nodes that share an element. */
+function stiffnessPatternSize(model: OpenFEAModelJson): number {
+  const pairs = new Set<number>();
+  const nodeCount = model.nodes.coordinates.length / 3;
+  for (const { type, connectivity } of model.elementBlocks) {
+    const size = type === "Tet10" ? 10 : 4;
+    for (let offset = 0; offset < connectivity.length; offset += size) {
+      const nodes = connectivity.slice(offset, offset + size);
+      for (const row of nodes) for (const column of nodes) pairs.add(row * nodeCount + column);
+    }
+  }
+  return pairs.size * 9;
+}
+
 function collectRunnerVersions(value: unknown, out: Set<string>): void {
   if (!value || typeof value !== "object") return;
   if (Array.isArray(value)) {
@@ -523,10 +616,17 @@ describe("golden parity: local browser pipeline vs historical fixtures", () => {
       // new tensor-derived fields independently below.
       fields: wireResult.fields.filter((field) => !isPrincipalMeasureField(field)).map(legacyResultField)
     };
-    compareStructures(legacyWireResult, responseWithPhysicalDynamicReactions(fixture, model), "response", stats, mismatches);
+    const recorded = responseWithElementPeakStress(responseWithPhysicalDynamicReactions(fixture, model), model);
+    const expectedResponse = responseWithStressOfAveragedTensor(recorded, legacyWireResult, mismatches);
+    compareStructures(legacyWireResult, expectedResponse, "response", stats, mismatches);
     const tensorFields = outcome.result.fields.filter((field) => field.type === "stress" && field.location === "node" && field.component === "von_mises");
     expect(tensorFields.every((field) => field.tensorValues?.length === field.values.length * 6)).toBe(true);
     expect(tensorFields.every((field) => field.tensorValues?.every(Number.isFinite))).toBe(true);
+    for (const field of tensorFields) {
+      const worst = field.values.reduce((largest, value, node) =>
+        Math.max(largest, Math.abs(value - computeVonMisesStress(Float64Array.from(field.tensorValues!.slice(node * 6, node * 6 + 6))))), 0);
+      expect(worst).toBeLessThanOrEqual(RELATIVE_TOLERANCE * field.max);
+    }
     // eslint-disable-next-line no-console
     console.log(
       `golden parity ${name}: ${stats.comparisons.toLocaleString()} numeric comparisons, ` +
@@ -536,6 +636,12 @@ describe("golden parity: local browser pipeline vs historical fixtures", () => {
     );
     expect(mismatches, mismatches.slice(0, 10).join("\n")).toEqual([]);
     expect(stats.maxRelDelta).toBeLessThanOrEqual(RELATIVE_TOLERANCE);
+    if (stats.matrixNonZeros) {
+      // Runner 0.1.6 dropped entries that happened to cancel to zero in its own
+      // summation order. The pattern now follows from the mesh alone.
+      expect(stats.matrixNonZeros.actual).toBe(stiffnessPatternSize(model));
+      expect(stats.matrixNonZeros.recorded).toBeLessThanOrEqual(stats.matrixNonZeros.actual);
+    }
     const telemetryFailures = solverTelemetryFailures(stats.telemetry);
     expect(telemetryFailures, telemetryFailures.slice(0, 10).join("\n")).toEqual([]);
 

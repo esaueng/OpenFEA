@@ -2,39 +2,41 @@
    Panels import from here; they never import each other. */
 import { useEffect, useLayoutEffect } from "react";
 
-import type { Constraint, CustomMaterial, DisplayFace, DisplayModel, DynamicSolverSettings, Load, LoadCase, LoadCombination, MeshConnection, MeshLocalSize, MeshQuality, ModalSolverSettings, Project, ResultField, ResultSummary, RunTimingEstimate, RunVariantRef, SafetyFactorBasis, Study } from "@openfea/schema";
+import type { Constraint, CustomMaterial, DisplayFace, DisplayModel, Load, LoadCase, LoadCombination, MeshConnection, MeshLocalSize, Project, ResultField, ResultSummary, RunTimingEstimate, RunVariantRef, SafetyFactorBasis, Study, SupportedLoadType, SupportedStudyType } from "@openfea/schema";
+import type { DeformationScaleMode } from "../../resultDeformation";
 import type { ResolvedSafetyFactorBasis } from "../../safetyFactorBasis";
 
+import type { ConnectionType } from "@openfea/study-core";
+import type { ConnectionPair } from "../../connections";
 import type { ModelBody } from "../../modelBodies";
 import type { RunReadinessItem } from "../../runReadiness";
 
-import type { StepId } from "../StepNav";
+import type { OpenEdits } from "../../state/openEdits";
+import type { StepId } from "../../state/steps";
+import type { NextSection } from "../../state/outline";
+import type { SupportOptions } from "../../supportEntries";
 import { type LoadApplicationPoint, type LoadDirectionLabel, type LoadType, type PayloadLoadMetadata } from "../../loadPreview";
 import { type PayloadObjectSelection, type ResultMode, type SectionPlaneState, type StressComponent, type ViewMode } from "../../workspaceViewTypes";
 import { type ResolvedResultProbe } from "../../resultSelection";
 import { type SampleAnalysisType, type SampleModelId } from "../../lib/api";
 import type { WasmMeshPhaseProgress } from "../../lib/wasmMeshing";
 import { type ConvergenceProbe } from "../../meshConvergence";
+import type { QualityRemedy } from "../../resultQuality";
+import type { MeshSizing } from "../../state/meshCommands";
 import type { NamedSelectionManagerActions } from "./NamedSelectionsDialog";
+import type { NaturalFrequencies } from "../../state/naturalFrequencies";
+import type { SolverSettingsPatch } from "../../state/solverSettings";
 
 import { type RotationAxis } from "../../modelOrientation";
 
 import { type ResolvedResultColorScale, type ResultColorScaleSetting } from "../../resultColorScale";
 
 export const useIsomorphicLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
-export const DEFAULT_DYNAMIC_OUTPUT_INTERVAL_SECONDS = 0.005;
-export const MIN_DYNAMIC_OUTPUT_INTERVAL_SECONDS = 0.001;
-export const STRESS_EXAGGERATION_COMMIT_DELAY_MS = 120;
-export const DYNAMIC_LOAD_PROFILE_OPTIONS: Array<{ value: DynamicSolverSettings["loadProfile"]; label: string; helper: string }> = [
-  { value: "ramp", label: "Ramp to full load", helper: "Ramp: load starts at 0 and reaches full value at end time." },
-  { value: "step", label: "Step load", helper: "Step: full load is applied immediately." },
-  { value: "quasi_static", label: "Quasi-static ramp", helper: "Quasi-static: smooth eased ramp (3s²−2s³) that reduces inertial effects; not a step load." },
-  { value: "sinusoidal", label: "Half-sine pulse", helper: "Half-sine pulse: sin(πs) lobe over the window — zero at both ends, peaking mid-window." }
-];
-export const DEFAULT_DYNAMIC_LOAD_PROFILE_HELPER = DYNAMIC_LOAD_PROFILE_OPTIONS[0]?.helper ?? "Ramp: load starts at 0 and reaches full value at end time.";
 
 export interface RightPanelProps {
   activeStep: StepId;
+  /** What the footer offers to do next. */
+  next?: NextSection | null;
   project: Project;
   displayModel: DisplayModel;
   study: Study;
@@ -46,7 +48,12 @@ export interface RightPanelProps {
   showDeformed: boolean;
   showDimensions: boolean;
   sectionPlane?: SectionPlaneState;
+  /** Amplitude of a drawn mode shape. */
   stressExaggeration: number;
+  deformationScaleMode?: DeformationScaleMode;
+  /** What the automatic scale enlarges the shape by, or null while no deformed shape is drawn. */
+  automaticDeformationFactor?: number | null;
+  showElementEdges?: boolean;
   resultSummary: ResultSummary | null;
   resultFields?: ResultField[];
   /** What the safety factor in `resultSummary`/`resultFields` divides by (plan 036 R3.4); yield when absent. */
@@ -108,6 +115,14 @@ export interface RightPanelProps {
    */
   additionalSelectionRefs?: readonly string[];
   onToggleAdditionalSelectionRef?: (selectionRef: string) => void;
+  /**
+   * The support or load whose editor is open in the Supports or Loads panel.
+   * Setting it opens that editor. `onEntryClosed` follows every close that did
+   * not come from this prop (Save, Cancel, removal, another entry opened in the
+   * panel), and should set it back to null so the same entry can open again.
+   */
+  openEntryId?: string | null;
+  onEntryClosed?: () => void;
   /** Named-selection manager actions; the panels show the manager only when supplied. */
   namedSelectionManager?: NamedSelectionManagerActions;
   onFitView: () => void;
@@ -127,6 +142,8 @@ export interface RightPanelProps {
   onToggleDimensions: () => void;
   onSectionPlaneChange?: (state: SectionPlaneState) => void;
   onStressExaggerationChange: (value: number) => void;
+  onDeformationScaleModeChange?: (mode: DeformationScaleMode) => void;
+  onShowElementEdgesChange?: (show: boolean) => void;
   /** `bodyId` scopes the assignment to one body of a multi-body model; omitted means the whole model. */
   onAssignMaterial: (materialId: string, parameters?: Record<string, unknown>, options?: { bodyId?: string }) => void;
   /** Solid bodies of a multi-body model; empty or one body keeps the single-material panel. */
@@ -138,7 +155,7 @@ export interface RightPanelProps {
   onDeleteCustomMaterial?: (materialId: string) => void;
   /** null suppresses the preview while editing; undefined clears the preview so the assigned orientation shows again. */
   onPreviewPrintLayerOrientation?: (orientation: "x" | "y" | "z" | null | undefined) => void;
-  onAddSupport: (selectionRef?: string, options?: { type: "fixed" | "symmetry" | "elastic_support" | "prescribed_temperature" | "prescribed_displacement"; value?: number; component?: "x" | "y" | "z"; components?: Array<"x" | "y" | "z">; normalStiffness?: number; tangentialStiffness?: number }, extras?: { selectionRefs?: string[] }) => void;
+  onAddSupport: (selectionRef?: string, options?: SupportOptions, extras?: { selectionRefs?: string[] }) => void;
   /** `targetFace` moves the support to a newly picked face (2026-09 review D3). */
   onUpdateSupport: (support: Constraint, targetFace?: DisplayFace) => void;
   onRemoveSupport: (supportId: string) => void;
@@ -147,14 +164,21 @@ export interface RightPanelProps {
   onDraftSupportTemperatureChange?: (value: number) => void;
   onDraftLoadDirectionChange: (direction: LoadDirectionLabel) => void;
   onDraftPayloadPreviewChange?: (preview: { value: number; metadata: PayloadLoadMetadata } | null) => void;
-  onAddLoad: (type: LoadType, value: number, selectionRef: string | undefined, direction: LoadDirectionLabel, payloadMetadata?: PayloadLoadMetadata) => void;
+  onAddLoad: (type: SupportedLoadType, value: number, selectionRef: string | undefined, direction: LoadDirectionLabel, payloadMetadata?: PayloadLoadMetadata) => void;
   /** `targetFace` moves the load to a newly picked face (2026-09 review D3). */
   onUpdateLoad: (load: Load, targetFace?: DisplayFace) => void;
   onPreviewLoadEdit: (load: Load | null) => void;
   onRemoveLoad: (loadId: string) => void;
   onLoadCasesChange?: (loadCases: LoadCase[], loadCombinations: LoadCombination[]) => void;
-  onGenerateMesh: (preset: MeshQuality) => void;
+  onGenerateMesh: () => void;
+  /** Sets the preset or a typed element size of the study (a mesh made at another size is discarded). */
+  onMeshSizingChange?: (sizing: MeshSizing) => void;
+  /** Does what an open line of the result-quality card asks for. */
+  onQualityRemedy?: (remedy: QualityRemedy) => void;
   onConnectionsChange?: (connections: MeshConnection[]) => void;
+  onConnectTouchingFaces?: (type: ConnectionType) => void;
+  connectionPair?: ConnectionPair;
+  onConnectionPairChange?: (pair: ConnectionPair) => void;
   /** Plan 036 R2.2: replace the study's local element sizes per B-rep face (the stored mesh is discarded). */
   onMeshLocalSizingChange?: (localSizing: MeshLocalSize[]) => void;
   onCancelMesh?: () => void;
@@ -162,25 +186,27 @@ export interface RightPanelProps {
   /** Mesh view highlights the summary's worst elements (plan 036 R2.1). */
   showWorstMeshElements?: boolean;
   onShowWorstMeshElementsChange?: (show: boolean) => void;
-  onRunMeshConvergence?: (caseId: string, probe: ConvergenceProbe) => void;
+  onRunMeshConvergence?: (caseId: string, probe?: ConvergenceProbe) => void;
   /** Stops a running convergence ladder (its in-flight mesh or solve worker); no record is saved. */
   onCancelMeshConvergence?: () => void;
   convergenceBusy?: boolean;
   convergenceProgress?: string;
   onUpdateSolverSettings?: (settings: SolverSettingsPatch) => void;
-  onChangeStudyType?: (type: Study["type"]) => void;
-  onRunSimulation: () => void;
-  onCancelSimulation?: () => void;
+  onChangeStudyType?: (type: SupportedStudyType) => void;
   canCancelSimulation?: boolean;
+  /** A run of this study is on; a run of another study would not open its results here. */
+  resultsPending?: boolean;
   canRunSimulation: boolean;
   missingRunItems: string[];
   runReadiness: RunReadinessItem[];
+  /** Where the part resonates, when a loaded result knows; the solver settings size steps and sweeps by it. */
+  naturalFrequencies?: NaturalFrequencies | null;
   /** True while report figures are captured through the viewer; result-mode controls hold (2026-09 review D15). */
   resultControlsBusy?: boolean;
   /** True when the study changed after the shown results were computed; the verdict and headline read as outdated. */
   resultsOutdated?: boolean;
-  /** Lets a panel commit pending work when the user presses Next (Material applies the previewed selection, 2026-09 review F3). */
-  registerBeforeNext?: (handler: (() => void) | null) => void;
+  /** Where forms register what the study does not have yet. Next stores it before it moves on. */
+  openEdits?: Pick<OpenEdits, "register" | "finishStep">;
   resultFrameIndex?: number;
   resultFramePosition?: number;
   resultFrameOrdinalPosition?: number;
@@ -197,8 +223,7 @@ export interface RightPanelProps {
 
 export const EMPTY_PARAMETERS: Record<string, unknown> = {};
 export const noopDraftPayloadPreviewChange = () => undefined;
-export type SolverSettingsPatch = Partial<DynamicSolverSettings & ModalSolverSettings>;
-export const MESH_PRESETS: MeshQuality[] = ["coarse", "medium", "fine", "ultra"];
+export type { SolverSettingsPatch };
 
 export function stressComponentLabel(component: StressComponent): string {
   if (component === "principal_max") return "σ₁";

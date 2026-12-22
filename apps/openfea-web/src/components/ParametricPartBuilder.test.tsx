@@ -5,7 +5,7 @@ import { ParametricPartBuilder } from "./ParametricPartBuilder";
 
 describe("ParametricPartBuilder", () => {
   test("renders the part picker, dimension fields, and actions", () => {
-    const html = renderToStaticMarkup(<ParametricPartBuilder onCreatePart={() => undefined} />);
+    const html = renderToStaticMarkup(<ParametricPartBuilder unitSystem="SI" onCreatePart={() => undefined} />);
     expect(html).toContain("Part type");
     expect(html).toContain("Support-free coat hook");
     expect(html).toContain("Ring outer diameter");
@@ -16,9 +16,15 @@ describe("ParametricPartBuilder", () => {
   });
 
   test("shows the default coat hook dimensions", () => {
-    const html = renderToStaticMarkup(<ParametricPartBuilder onCreatePart={() => undefined} />);
+    const html = renderToStaticMarkup(<ParametricPartBuilder unitSystem="SI" onCreatePart={() => undefined} />);
     expect(html).toContain('value="64"');
     expect(html).toContain('value="36"');
+  });
+
+  test("takes and shows dimensions in inches in a US project", () => {
+    const html = renderToStaticMarkup(<ParametricPartBuilder unitSystem="US" onCreatePart={() => undefined} />);
+    expect(html).toContain('value="2.51969"');
+    expect(html).not.toContain("mm<");
   });
 });
 

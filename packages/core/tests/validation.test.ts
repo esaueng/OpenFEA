@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import type { BodyGravityLoadJson, DynamicLinearStepJson } from "../src/model-json";
 import { extractBoundarySurfaceFacets } from "../src/mesh";
+import { MAX_MODE_COUNT } from "../src/model-json";
 import { preflightCoreModel, validateModelJson } from "../src/validation";
 import { createSingleTetModel, createTwoTetModel } from "./fixtures";
 
@@ -896,7 +897,41 @@ describe("validateModelJson", () => {
 
     const missingDensity = { ...modal, materials: base.materials };
     expect(preflightCoreModel(missingDensity).errors.map((issue) => issue.code)).toContain("missing-inertial-material-density");
-    const invalidCount = { ...modal, steps: [{ ...modal.steps[0], modeCount: 11 }] };
+    const invalidCount = { ...modal, steps: [{ ...modal.steps[0], modeCount: MAX_MODE_COUNT + 1 }] };
     expect(validateModelJson(invalidCount).errors.map((issue) => issue.code)).toContain("invalid-modal-mode-count");
+  });
+
+  test("validates convection and temperature loads", () => {
+    const base = createSingleTetModel();
+    const facets = extractBoundarySurfaceFacets(base);
+    const film = { name: "film", type: "convection" as const, surfaceSet: "skin", coefficient: 25, ambientTemperature: 20 };
+    const thermal = {
+      ...base,
+      schemaVersion: "0.4.0" as const,
+      materials: base.materials.map((material) => ({ ...material, thermalConductivity: 50 })),
+      surfaceFacets: facets,
+      surfaceSets: [{ name: "skin", facets: facets.map((facet) => facet.id) }],
+      boundaryConditions: [film],
+      loads: [],
+      steps: [{ name: "heat", type: "steadyStateThermal" as const, boundaryConditions: ["film"], loads: [] }]
+    };
+    const codes = (model: unknown) => validateModelJson(model).errors.map((issue) => issue.code);
+    expect(codes(thermal)).toEqual([]);
+    expect(preflightCoreModel(thermal, { requireSurfaceSelections: true }).errors).toEqual([]);
+    expect(codes({ ...thermal, schemaVersion: "0.3.0" })).toContain("thermal-feature-requires-schema-0.4.0");
+    expect(codes({ ...thermal, boundaryConditions: [{ ...film, coefficient: 0, ambientTemperature: NaN }] }))
+      .toEqual(["invalid-convection-coefficient", "invalid-ambient-temperature"]);
+    expect(codes({ ...thermal, steps: [{ name: "s", type: "staticLinear", boundaryConditions: ["film"], loads: [] }] })).toContain("convection-structural-step");
+
+    const heated = {
+      ...base,
+      schemaVersion: "0.4.0" as const,
+      materials: base.materials.map((material) => ({ ...material, thermalExpansion: 1.2e-5 })),
+      loads: [{ name: "heat", type: "temperature" as const, temperature: 80, referenceTemperature: 20 }],
+      steps: [{ name: "static", type: "staticLinear" as const, boundaryConditions: base.boundaryConditions.map(({ name }) => name), loads: ["heat"] }]
+    };
+    expect(codes(heated)).toEqual([]);
+    expect(codes({ ...heated, materials: base.materials })).toEqual(["missing-thermal-expansion"]);
+    expect(codes({ ...heated, loads: [{ ...heated.loads[0], temperature: [1, 2] }] })).toEqual(["invalid-temperature"]);
   });
 });

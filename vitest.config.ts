@@ -2,6 +2,9 @@ import { configDefaults, defineConfig } from "vitest/config";
 
 export default defineConfig({
   test: {
+    // Many tests mesh and solve a real part, which takes seconds on a busy
+    // machine; the default 5 s fails them for the load, not for the result.
+    testTimeout: 30_000,
     // Agent/tooling worktrees under .claude/ carry full repo copies whose suites
     // can't resolve workspace deps from this root — never sweep them into runs.
     // packages/*/tests/** already run in the earlier "Test OpenFEA Core

@@ -14,6 +14,7 @@
  * differs by design: the browser stamps "browser-<web app version>").
  */
 import {
+  MAX_MODE_COUNT,
   OPENFEA_CORE_VERSION,
   validateCoreResult,
   validateModelJson,
@@ -24,11 +25,18 @@ import {
 } from "@openfea/core";
 import {
   combineStaticLinearTetResults,
+  needsNonlinearSolve,
   solveDynamicLinearTetLoadCases,
+  solveCoreBuckling,
   solveCoreDynamic,
+  solveCoreHarmonic,
   solveCoreModal,
+  solveCoreNonlinear,
   solveCoreStatic,
   solveStaticLinearTetLoadCases,
+  stageHooks,
+  structuralDofLimitError,
+  type CpuSolverOptions,
   type SolverHooks
 } from "@openfea/solver-cpu";
 import { BROWSER_SOLVE_LIMITS, CLOUD_SOLVER_LIMITS, type SolveLimits } from "./limits";
@@ -45,7 +53,9 @@ export const SOLVER_CPU_VERSION = "0.1.5";
  */
 export const BROWSER_RUNNER_VERSION = "browser-0.1.0";
 
-export type CorePipelineAnalysisType = "static_stress" | "dynamic_structural" | "modal_analysis";
+export type CorePipelineAnalysisType = "static_stress" | "dynamic_structural" | "modal_analysis" | "linear_buckling" | "harmonic_response";
+
+const DEFAULT_BUCKLING_MODES = 3;
 
 export type CorePipelineSolverSettings = Record<string, unknown> & {
   stepIndex?: number;
@@ -59,6 +69,12 @@ export type CorePipelineSolverSettings = Record<string, unknown> & {
   outputInterval?: number;
   allowPreview?: boolean;
   modeCount?: number;
+  /** Steps a nonlinear static solve applies the load in. */
+  loadSteps?: number;
+  /** Sweep of a frequency response, in Hz. */
+  minimumFrequency?: number;
+  maximumFrequency?: number;
+  frequencyCount?: number;
   /**
    * Populated by boundedSolverSettings whenever a requested dynamic setting was
    * clamped by resource limits. Each entry records { requested, applied } so
@@ -145,6 +161,8 @@ export type SolveStudyModelWithCorePipelineInput = {
   /** Resource limits; defaults to BROWSER_SOLVE_LIMITS. Parity tests pass CLOUD_SOLVER_LIMITS. */
   limits?: SolveLimits;
   hooks?: SolverHooks;
+  /** Numerical kernel to solve with, for example one with helper threads. */
+  kernel?: CpuSolverOptions["kernel"];
   /** Provenance runnerVersion stamp; defaults to BROWSER_RUNNER_VERSION. */
   runnerVersion?: string;
   /**
@@ -213,11 +231,7 @@ export function solveStudyModelWithCorePipeline(input: SolveStudyModelWithCorePi
     }
   }
 
-  const result = input.analysisType === "static_stress"
-    ? solveCoreStatic(model, { ...solverSettings, method: "sparse", solverMode: "sparse", hooks: input.hooks })
-    : input.analysisType === "dynamic_structural"
-      ? solveCoreDynamic(model, { ...solverSettings, hooks: input.hooks })
-      : solveCoreModal(model, { ...solverSettings, hooks: input.hooks });
+  const result = solveAnalysis(input.analysisType, model, { ...solverSettings, hooks: input.hooks, kernel: input.kernel });
 
   if (!result.ok) {
     appendPreparedPhase(prepared, phaseDiagnostic("solve", "failed", result.error.message, {
@@ -225,7 +239,7 @@ export function solveStudyModelWithCorePipeline(input: SolveStudyModelWithCorePi
     }));
     return {
       ok: false,
-      status: result.error.code === "actual-volume-mesh-required" || result.error.code === "insufficient-modal-constraints" ? 422 : 500,
+      status: solveFailureStatus(result.error),
       error: result.error,
       diagnostics: [...prepared.diagnostics, ...(result.diagnostics ? [result.diagnostics] : [])],
       artifacts: prepared.artifacts
@@ -266,10 +280,32 @@ export function solveStudyModelWithCorePipeline(input: SolveStudyModelWithCorePi
   return { ok: true, result: stamped };
 }
 
+function solveAnalysis(analysisType: CorePipelineAnalysisType, model: OpenFEAModelJson, settings: CorePipelineSolverSettings & Pick<CpuSolverOptions, "hooks" | "kernel">) {
+  switch (analysisType) {
+    case "static_stress":
+      return needsNonlinearSolve(model)
+        ? solveCoreNonlinear(model, { ...settings })
+        : solveCoreStatic(model, { ...settings, method: "sparse", solverMode: "sparse" });
+    case "dynamic_structural":
+      return solveCoreDynamic(model, settings);
+    case "modal_analysis":
+      return solveCoreModal(model, settings);
+    case "linear_buckling":
+      return solveCoreBuckling(model, { ...settings, modeCount: settings.modeCount ?? DEFAULT_BUCKLING_MODES });
+    case "harmonic_response":
+      return solveCoreHarmonic(model, {
+        ...settings,
+        minimumHz: finiteNumber(settings.minimumFrequency) ?? 0,
+        maximumHz: finiteNumber(settings.maximumFrequency) ?? Number.NaN,
+        pointCount: positiveInteger(settings.frequencyCount),
+        dampingRatio: finiteNumber(settings.dampingRatio) ?? Number.NaN
+      });
+  }
+}
+
 /**
- * Static multi-case pipeline. The solver owns one prepared Kff and reuses the
- * previous case displacement as the next CG initial guess; combinations are
- * formed from raw vectors/tensors before any derived stress scalar is rebuilt.
+ * Static multi-case pipeline. All cases share one prepared and factored
+ * stiffness matrix; combinations are formed from raw vectors/tensors before any derived stress scalar is rebuilt.
  */
 export function solveStaticVariantsWithCorePipeline(input: {
   model: OpenFEAModelJson;
@@ -278,6 +314,8 @@ export function solveStaticVariantsWithCorePipeline(input: {
   solverSettings?: CorePipelineSolverSettings;
   limits?: SolveLimits;
   hooks?: SolverHooks;
+  /** Numerical kernel to solve with, for example one with helper threads. */
+  kernel?: CpuSolverOptions["kernel"];
   runnerVersion?: string;
 }): StaticVariantPipelineOutcome {
   const validation = validateModelJson(input.model);
@@ -303,6 +341,7 @@ export function solveStaticVariantsWithCorePipeline(input: {
     resourceLimitsDiagnostic("static_stress", settings),
     ...(limitsDeviation ? [limitsDeviation] : [])
   ];
+  if (needsNonlinearSolve(input.model)) return solveNonlinearVariants(input, staticSteps.map(({ loadCase, step }) => ({ ...loadCase, loads: step.loads })), settings, diagnostics);
   const batch = solveStaticLinearTetLoadCases(
     input.model,
     boundaryConditions,
@@ -313,13 +352,14 @@ export function solveStaticVariantsWithCorePipeline(input: {
       maxDofs: settings.maxDofs,
       maxIterations: settings.maxIterations,
       tolerance: settings.tolerance,
-      hooks: input.hooks
+      hooks: input.hooks,
+      kernel: input.kernel
     }
   );
   if (!batch.ok) {
     return {
       ok: false,
-      status: batch.error.code === "max-dofs-exceeded" ? 422 : 500,
+      status: solveFailureStatus(batch.error),
       error: batch.error,
       diagnostics: [...diagnostics, ...(batch.diagnostics ? [batch.diagnostics] : [])],
       ...(batch.caseId ? { caseId: batch.caseId } : {})
@@ -352,6 +392,44 @@ export function solveStaticVariantsWithCorePipeline(input: {
   return { ok: true, cases, combinations };
 }
 
+/**
+ * Contact that opens and materials that yield do not superpose, so every case
+ * and every combination is a solve of its own with its loads scaled.
+ */
+function solveNonlinearVariants(
+  input: Pick<Parameters<typeof solveStaticVariantsWithCorePipeline>[0], "model" | "combinations" | "hooks" | "kernel" | "runnerVersion">,
+  cases: Array<StaticPipelineCase & { loads: string[] }>,
+  settings: CorePipelineSolverSettings,
+  diagnostics: unknown[]
+): StaticVariantPipelineOutcome {
+  const caseById = new Map(cases.map((loadCase) => [loadCase.id, loadCase]));
+  const runnerVersion = input.runnerVersion ?? BROWSER_RUNNER_VERSION;
+  const variants = [
+    ...cases.map(({ id }) => ({ id, owner: { caseId: id }, factors: [{ caseId: id, factor: 1 }] })),
+    ...(input.combinations ?? []).map(({ id, factors }) => ({ id, owner: { combinationId: id }, factors }))
+  ];
+  const solved: Array<{ id: string; result: CoreStructuralSolveResult }> = [];
+  for (const { id, owner, factors } of variants) {
+    if (factors.some((factor) => !caseById.has(factor.caseId))) {
+      return { ok: false, status: 422, ...owner, error: { code: "unknown-combination-case", message: `Load combination ${id} references an unsolved or disabled case.` } };
+    }
+    const outcome = solveCoreNonlinear(input.model, {
+      stepIndex: cases[0]!.stepIndex,
+      loads: factors.flatMap(({ caseId, factor }) => caseById.get(caseId)!.loads.map((name) => ({ name, factor }))),
+      loadSteps: positiveInteger(settings.loadSteps),
+      maxDofs: settings.maxDofs,
+      visualizationSmoothing: settings.visualizationSmoothing as CpuSolverOptions["visualizationSmoothing"],
+      kernel: input.kernel,
+      hooks: stageHooks(input.hooks, solved.length / variants.length, (solved.length + 1) / variants.length)
+    });
+    if (!outcome.ok) {
+      return { ok: false, status: solveFailureStatus(outcome.error), ...owner, error: outcome.error, diagnostics };
+    }
+    solved.push({ id, result: stampAndValidateStaticVariant(outcome.result, runnerVersion, diagnostics) });
+  }
+  return { ok: true, cases: solved.slice(0, cases.length), combinations: solved.slice(cases.length) };
+}
+
 /** Dynamic cases share K/M and stream each completed case without retaining the aggregate transient payload. */
 export function solveDynamicVariantsWithCorePipeline(input: {
   model: OpenFEAModelJson;
@@ -359,6 +437,8 @@ export function solveDynamicVariantsWithCorePipeline(input: {
   solverSettings?: CorePipelineSolverSettings;
   limits?: SolveLimits;
   hooks?: SolverHooks;
+  /** Numerical kernel to solve with, for example one with helper threads. */
+  kernel?: CpuSolverOptions["kernel"];
   runnerVersion?: string;
   onCaseComplete?: (entry: { id: string; result: CoreStructuralSolveResult }) => void;
 }): DynamicVariantPipelineOutcome {
@@ -386,6 +466,7 @@ export function solveDynamicVariantsWithCorePipeline(input: {
     {
       ...settings,
       hooks: input.hooks,
+      kernel: input.kernel,
       maxDofs: settings.maxDofs,
       maxIterations: settings.maxIterations,
       tolerance: settings.tolerance
@@ -400,7 +481,7 @@ export function solveDynamicVariantsWithCorePipeline(input: {
   if (!solved.ok) {
     return {
       ok: false,
-      status: solved.error.code === "max-dofs-exceeded" ? 422 : 500,
+      status: solveFailureStatus(solved.error),
       error: solved.error,
       diagnostics: solved.diagnostics ? [...diagnostics, solved.diagnostics] : diagnostics,
       ...(solved.caseId ? { caseId: solved.caseId } : {})
@@ -434,6 +515,13 @@ type PreparedState = {
   diagnostics: unknown[];
   artifacts?: Record<string, unknown>;
 };
+
+/** Failures that a change of the study or its mesh resolves. */
+const STUDY_FAILURES = new Set(["actual-volume-mesh-required", "insufficient-modal-constraints", "max-dofs-exceeded", "factor-exceeds-memory"]);
+
+function solveFailureStatus({ code }: { code: string }): number {
+  return STUDY_FAILURES.has(code) ? 422 : 500;
+}
 
 function failure(status: number, error: CorePipelineError): CorePipelineOutcome {
   return { ok: false, status, error };
@@ -506,26 +594,22 @@ export function boundedSolverSettings(
       };
     }
     const requestedOutputInterval = finiteNumber(input?.outputInterval) ?? finiteNumber(dynamicStep?.outputInterval);
+    const startTime = finiteNumber(input?.startTime) ?? finiteNumber(dynamicStep?.startTime) ?? 0;
+    settings.startTime = startTime;
+    // Too many frames for the memory are spread over the whole run. Ending it
+    // sooner would also change the load, which follows the length of the run.
+    const intervals = Math.max(settings.maxFrames - TRANSIENT_EXTRA_FRAMES, 1);
+    const fitting = Math.ceil((settings.endTime - startTime) / intervals / settings.timeStep - 1e-9) * settings.timeStep;
     settings.outputInterval = Math.max(
       requestedOutputInterval ?? settings.timeStep,
       limits.minOutputIntervalSeconds,
-      settings.timeStep
+      settings.timeStep,
+      fitting
     );
     if (requestedOutputInterval !== undefined && settings.outputInterval > requestedOutputInterval) {
       settings.truncation = {
         ...(settings.truncation ?? {}),
         outputInterval: { requested: requestedOutputInterval, applied: settings.outputInterval }
-      };
-    }
-    const startTime = finiteNumber(input?.startTime) ?? finiteNumber(dynamicStep?.startTime) ?? 0;
-    const maxFrameEndTime = startTime + Math.max((settings.maxFrames ?? limits.maxFrames) - 2, 0) * settings.outputInterval;
-    settings.startTime = startTime;
-    const preFrameEndTime = settings.endTime;
-    settings.endTime = Math.min(settings.endTime, maxFrameEndTime);
-    if (settings.endTime < preFrameEndTime) {
-      settings.truncation = {
-        ...(settings.truncation ?? {}),
-        endTime: { requested: preFrameEndTime, applied: settings.endTime }
       };
     }
     const requestedTolerance = finiteNumber(input?.tolerance);
@@ -537,15 +621,16 @@ export function boundedSolverSettings(
       };
     }
   }
-  if (analysisType === "modal_analysis") {
+  if (analysisType === "modal_analysis" || analysisType === "linear_buckling") {
     const modalStep = selectedStep?.type === "modal" ? selectedStep : undefined;
-    settings.modeCount = Math.min(
-      Math.max(positiveInteger(input?.modeCount) ?? positiveInteger(modalStep?.modeCount) ?? 6, 1),
-      10
-    );
+    const fallback = analysisType === "modal_analysis" ? positiveInteger(modalStep?.modeCount) ?? 6 : DEFAULT_BUCKLING_MODES;
+    settings.modeCount = Math.min(positiveInteger(input?.modeCount) ?? fallback, MAX_MODE_COUNT);
   }
   return settings;
 }
+
+/** Frames next to one per output interval: the start, a last one at the end time, and the two peaks in between. */
+const TRANSIENT_EXTRA_FRAMES = 4;
 
 // During result conversion each stored frame retains both the raw dynamic fields
 // and the Core result fields. Budget the peak, not only the raw frame: nodal
@@ -563,7 +648,7 @@ function transientFrameBudget(model: OpenFEAModelJson, transientFieldBytes: numb
     1
   );
   const bytesPerFrame = (nodes * 36 + elements * 17) * 8;
-  return Math.max(Math.floor(transientFieldBytes / bytesPerFrame), 2);
+  return Math.max(Math.floor(transientFieldBytes / bytesPerFrame), TRANSIENT_EXTRA_FRAMES + 1);
 }
 
 function resourceLimitsDiagnostic(
@@ -583,7 +668,7 @@ function resourceLimitsDiagnostic(
           outputInterval: settings.outputInterval,
           ...(settings.truncation ? { truncation: settings.truncation } : {})
         }
-      : analysisType === "modal_analysis"
+      : settings.modeCount !== undefined
         ? { modeCount: settings.modeCount }
         : {})
   };
@@ -613,15 +698,8 @@ function dynamicBudgetGuard(
   settings: CorePipelineSolverSettings,
   limits: SolveLimits
 ): CorePipelineError | undefined {
-  const modelDofs = model.nodes?.coordinates?.length ?? 0;
-  const maxDofs = positiveInteger(settings.maxDofs) ?? limits.maxDofs;
-  if (modelDofs > maxDofs) {
-    return {
-      code: "max-dofs-exceeded",
-      message: `Dynamic solve requires ${modelDofs} DOFs, above the in-browser limit of ${maxDofs}. ` +
-        "Choose a coarser mesh preset (or a larger characteristic mesh size) to stay within the browser budget."
-    };
-  }
+  const limitError = structuralDofLimitError(model.nodes?.coordinates?.length ?? 0, positiveInteger(settings.maxDofs) ?? limits.maxDofs);
+  if (limitError) return limitError;
   const steps = dynamicIntegrationSteps(settings);
   if (steps > limits.maxTimeSteps) {
     const estimate = estimateDynamicRuntime({ steps });
@@ -662,29 +740,14 @@ export function stampLocalBrowserProvenance(
         runnerVersion
       };
     })];
-  if (result.analysisType === "modal_analysis") {
-    return {
-      ...result,
-      analysisType: "modal_analysis",
-      summary: {
-        ...result.summary,
-        provenance
-      },
-      provenance,
-      artifacts: stampedArtifacts,
-      diagnostics: stampedDiagnostics
-    };
-  }
+  // Spreading a union loses which summary goes with which analysis.
   return {
     ...result,
-    summary: {
-      ...result.summary,
-      provenance
-    },
+    summary: { ...result.summary, provenance },
     provenance,
     artifacts: stampedArtifacts,
     diagnostics: stampedDiagnostics
-  };
+  } as CoreSolveResult;
 }
 
 function positiveInteger(value: unknown): number | undefined {

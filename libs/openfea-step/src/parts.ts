@@ -152,8 +152,8 @@ export function defaultPartParameters(partId: ParametricPartId): Record<string, 
   return Object.fromEntries(parametricPartFor(partId).parameters.map((parameter) => [parameter.key, parameter.defaultMm]));
 }
 
-/** Returns human-readable problems with the given dimensions; empty when valid. */
-export function validatePartParameters(partId: ParametricPartId, values: Record<string, number>): string[] {
+/** Returns human-readable problems with the given dimensions; empty when valid. `lengthText` writes the limits in another unit. */
+export function validatePartParameters(partId: ParametricPartId, values: Record<string, number>, lengthText = (mm: number) => `${mm} mm`): string[] {
   const part = parametricPartFor(partId);
   const problems: string[] = [];
   for (const parameter of part.parameters) {
@@ -163,7 +163,7 @@ export function validatePartParameters(partId: ParametricPartId, values: Record<
       continue;
     }
     if (value < parameter.minMm || value > parameter.maxMm) {
-      problems.push(`${parameter.label} must be between ${parameter.minMm} mm and ${parameter.maxMm} mm.`);
+      problems.push(`${parameter.label} must be between ${lengthText(parameter.minMm)} and ${lengthText(parameter.maxMm)}.`);
     }
   }
   const outer = values.ringOuterDiameter;

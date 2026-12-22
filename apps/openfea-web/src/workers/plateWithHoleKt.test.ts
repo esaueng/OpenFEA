@@ -9,19 +9,20 @@
 // This runs the REAL production pipeline pieces end-to-end in Node: gmsh-wasm
 // .geo meshing (with hole-edge refinement via a background size field) ->
 // msh parse -> quality gate -> straight-sided Tet10 elevation -> Core model
-// build (bySelection mapping) -> sparse static solve.
+// build -> sparse static solve.
 import { beforeAll, describe, expect, it } from "vitest";
 import {
-  buildCoreModelFromCloudMesh,
   elevateVolumeMeshArtifactToTet10,
   enforceWasmMeshQualityGate,
   meshGeoScriptToMshV2,
   parseGmshMeshToCoreVolumeMesh,
-  type CoreVolumeMeshArtifact,
-  type SelectionMappingDiagnostic
+  type CoreVolumeMeshArtifact
 } from "@openfea/mesh-intake";
 import type { OpenFEAModelJson } from "@openfea/core";
+import { buildOpenFeaCoreModelForStudy, type SelectionMappingDiagnostic } from "@openfea/core-adapter";
+import { StudySchema, type DisplayModel } from "@openfea/schema";
 import { BROWSER_SOLVE_LIMITS, solveStudyModelWithCorePipeline } from "@openfea/solve-pipeline";
+import { studyWithWasmMeshSummary } from "./stepProofScenario";
 
 // Geometry (mm) per plans/013: W=60, L=120 (tension along length), t=6,
 // central hole d=15 -> d/W = 0.25. Hole at the plate center keeps the
@@ -40,6 +41,30 @@ const KT_NET_ORACLE = 2 + (1 - D_OVER_W) ** 3;
 const SIGMA_NET_MPA = APPLIED_FORCE_N / ((WIDTH_MM - HOLE_DIAMETER_MM) * THICKNESS_MM);
 const KT_TOLERANCE = 0.15;
 const REACTION_TOLERANCE = 0.01;
+
+/** The .geo script's ends carry these selection ids. */
+const PLATE_STUDY = StudySchema.parse({
+  id: "study-plate-with-hole-kt",
+  projectId: "project-plate-with-hole-kt",
+  name: "Plate with hole",
+  type: "static_stress",
+  geometryScope: [],
+  materialAssignments: [{ id: "steel", materialId: "mat-steel", selectionRef: "body", parameters: {}, status: "complete" }],
+  namedSelections: [],
+  contacts: [],
+  constraints: [{ id: "constraint-fixed", type: "fixed", selectionRef: "FS1", parameters: {}, status: "complete" }],
+  loads: [{ id: "load-tension", type: "force", selectionRef: "L1", parameters: { value: APPLIED_FORCE_N, units: "N", direction: [1, 0, 0] }, status: "complete" }],
+  meshSettings: { preset: "medium", status: "complete" },
+  solverSettings: {}
+});
+
+const PLATE_DISPLAY_MODEL: DisplayModel = {
+  id: "display-uploaded",
+  name: "Plate with hole",
+  bodyCount: 1,
+  dimensions: { x: LENGTH_MM, y: WIDTH_MM, z: THICKNESS_MM, units: "mm" },
+  faces: []
+};
 
 function plateWithHoleGeoScript(): string {
   const cx = LENGTH_MM / 2;
@@ -74,7 +99,7 @@ function plateWithHoleGeoScript(): string {
 describe("plate-with-hole Kt benchmark (WASM mesher, plan 013)", () => {
   let artifact: CoreVolumeMeshArtifact;
   let model: OpenFEAModelJson;
-  const mappingDiagnostics: SelectionMappingDiagnostic[] = [];
+  let selectionMapping: SelectionMappingDiagnostic[];
 
   beforeAll(async () => {
     // Linear gmsh elements at the curved hole (mirroring the bracket policy:
@@ -93,24 +118,9 @@ describe("plate-with-hole Kt benchmark (WASM mesher, plan 013)", () => {
     enforceWasmMeshQualityGate(tet4Artifact, meshed.qualityMinSICN, "Plate-with-hole benchmark meshing");
     artifact = elevateVolumeMeshArtifactToTet10(tet4Artifact);
 
-    model = buildCoreModelFromCloudMesh({
-      study: {
-        id: "study-plate-with-hole-kt",
-        type: "static_stress",
-        materialAssignments: [{ materialId: "mat-steel" }],
-        constraints: [{ id: "constraint-fixed", type: "fixed", selectionRef: "FS1" }],
-        loads: [{
-          id: "load-tension",
-          type: "force",
-          selectionRef: "L1",
-          parameters: { value: APPLIED_FORCE_N, units: "N", direction: [1, 0, 0] }
-        }]
-      },
-      volumeMesh: artifact,
-      analysisType: "static_stress",
-      solverSettings: { elementOrder: 2 },
-      mappingDiagnostics
-    });
+    const built = buildOpenFeaCoreModelForStudy(studyWithWasmMeshSummary({ study: PLATE_STUDY, artifact }), PLATE_DISPLAY_MODEL);
+    model = built.model;
+    selectionMapping = built.selectionMapping;
   }, 600_000);
 
   it("meshes with hole-edge refinement, one component, and clean quality", () => {
@@ -124,12 +134,12 @@ describe("plate-with-hole Kt benchmark (WASM mesher, plan 013)", () => {
     expect(artifact.elements[0]?.type).toBe("Tet10");
   });
 
-  it("maps the fixed and loaded ends via bySelection, never the geometric fallback", () => {
-    expect(mappingDiagnostics).toHaveLength(2);
-    for (const diagnostic of mappingDiagnostics) {
-      expect(["bySelection", "byFace"]).toContain(diagnostic.mode);
-      expect(diagnostic.matchedFacetCount).toBeGreaterThan(0);
-    }
+  it("applies the support and the load to the named plate ends", () => {
+    const facetCount = (name: string) => artifact.surfaceSets.find((set) => set.name === name)!.facets.length;
+    expect(selectionMapping).toEqual([
+      { selectionRef: "FS1", role: "fixed_support", mode: "bySelection", surfaceSet: "FS1", matchedFacetCount: facetCount("fixed_end") },
+      { selectionRef: "L1", role: "load_surface", mode: "bySelection", surfaceSet: "L1", matchedFacetCount: facetCount("load_end") }
+    ]);
   });
 
   it("recovers Kt_net ≈ 2.42 within ±15% with reaction balance ≤ 1%", { timeout: 600_000 }, () => {

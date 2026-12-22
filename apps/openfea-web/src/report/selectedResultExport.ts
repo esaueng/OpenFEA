@@ -1,8 +1,10 @@
 import type { OpenFEAModelJson } from "@openfea/core";
-import type { ResultField } from "@openfea/schema";
+import type { ResultField, ResultProvenance } from "@openfea/schema";
 import type { SolverSurfaceMesh } from "../projectFile";
+import { stressTensorOf } from "../resultSelection";
+import { formatResultProvenanceLabel } from "../unitDisplay";
 
-export const SELECTED_RESULT_EXPORT_SCHEMA_VERSION = "1.0.0";
+export const SELECTED_RESULT_EXPORT_SCHEMA_VERSION = "2.0.0";
 export const SELECTED_RESULT_EXPORT_MEMORY_BUDGET_BYTES = 128 * 1024 * 1024;
 export const SELECTED_RESULT_EXPORT_CHUNK_CHARACTERS = 256 * 1024;
 
@@ -10,6 +12,7 @@ export type SelectedResultState =
   | { kind: "static" }
   | { kind: "dynamic_frame"; frameIndex: number; timeSeconds?: number }
   | { kind: "modal_mode"; modeIndex: number; frequencyHz?: number }
+  | { kind: "buckling_mode"; modeIndex: number; loadFactor: number }
   | { kind: "harmonic_frequency"; frequencyHz: number };
 
 export interface SelectedResultExportInput {
@@ -21,6 +24,8 @@ export interface SelectedResultExportInput {
   model: Pick<OpenFEAModelJson, "schemaVersion" | "nodes" | "elementBlocks" | "coordinateSystem">;
   surfaceMesh: SolverSurfaceMesh;
   fields: ResultField[];
+  /** The source of the result, as its summary states it. */
+  provenance: ResultProvenance | undefined;
   /**
    * What the exported safety-factor fields divide by, e.g. "Yield strength over
    * von Mises stress" (plan 036 R3.4). Written as `safety_factor_basis` metadata
@@ -105,8 +110,10 @@ export function selectedCanonicalResultFields(input: Pick<SelectedResultExportIn
       return field.modeIndex === undefined && (field.frameIndex === undefined || field.frameIndex === 0);
     }
     if (input.state.kind === "dynamic_frame") return field.frameIndex === input.state.frameIndex;
-    if (input.state.kind === "modal_mode") return field.modeIndex === input.state.modeIndex;
-    return field.frequencyHz !== undefined && nearlyEqual(field.frequencyHz, input.state.frequencyHz);
+    if (input.state.kind === "modal_mode" || input.state.kind === "buckling_mode") return field.modeIndex === input.state.modeIndex;
+    // The solver keeps the fields of one frequency only, and its summary says which.
+    if (field.frequencyHz === undefined) return field.modeIndex === undefined && field.frameIndex === undefined;
+    return nearlyEqual(field.frequencyHz, input.state.frequencyHz);
   });
 }
 
@@ -118,7 +125,7 @@ function exportContext(input: SelectedResultExportInput): ExportContext {
   const nodeCount = coordinates.length / 3;
   const cells = volumeCells(input.model.elementBlocks, nodeCount);
   if (!cells.length) throw new Error("Result export requires canonical volume-element connectivity.");
-  const fields = selectedCanonicalResultFields(input);
+  const fields = selectedCanonicalResultFields(input).map((field) => ({ ...field, tensorValues: stressTensorOf(field) }));
   if (!fields.length) throw new Error("No canonical result fields match the selected result state.");
   const surfaceNodeByVolumeNode = validateSurfaceTopology(input.surfaceMesh, coordinates, nodeCount);
   validateFields(fields, input.surfaceMesh, nodeCount, cells.length);
@@ -163,7 +170,7 @@ function validateSurfaceTopology(
   }
   const surfaceNodeByVolumeNode = new Map<number, number>();
   surfaceMesh.nodeMap.forEach((volumeNode, surfaceNode) => {
-    if (!Number.isInteger(volumeNode) || volumeNode < 0 || volumeNode >= nodeCount || surfaceNodeByVolumeNode.has(volumeNode)) {
+    if (!Number.isInteger(volumeNode) || volumeNode < 0 || volumeNode >= nodeCount) {
       throw new Error("The result surface contains an invalid canonical volume-node map.");
     }
     const point = surfaceMesh.nodes[surfaceNode];
@@ -174,7 +181,8 @@ function validateSurfaceTopology(
         throw new Error("The active result surface does not match the canonical volume mesh; rerun the analysis before exporting.");
       }
     }
-    surfaceNodeByVolumeNode.set(volumeNode, surfaceNode);
+    // A node on a material interface has one surface node per material; the volume grid holds one value.
+    if (!surfaceNodeByVolumeNode.has(volumeNode)) surfaceNodeByVolumeNode.set(volumeNode, surfaceNode);
   });
   for (const triangle of surfaceMesh.triangles) {
     if (triangle.some((node) => !Number.isInteger(node) || node < 0 || node >= surfaceMesh.nodes.length)) {
@@ -343,7 +351,7 @@ function buildVtuParts(context: ExportContext): BlobPart[] {
       component: field.component ?? "scalar",
       units: field.units,
       ...(field.surfaceMeshRef ? { support: "solver_surface_nodes", surface_mesh_ref: field.surfaceMeshRef } : {}),
-      ...(field.vectors ? { vector_components: ["x", "y", "z"] } : {}),
+      ...(field.vectors ? { vector_components: ["x", "y", "z"], vector_units: vtuVectorUnits(context, field) } : {}),
       ...(field.tensorValues ? { tensor_components: ["xx", "yy", "zz", "xy", "yz", "xz"] } : {})
     }))
   });
@@ -370,16 +378,32 @@ function buildVtuParts(context: ExportContext): BlobPart[] {
   return writer.finish();
 }
 
+const METERS_PER_UNIT: Partial<Record<string, number>> = { m: 1, mm: 1e-3 };
+
+/** Tools that move the points by a displacement take both in one unit, so its vectors are written in that of the points. */
+function vtuVectorUnits(context: ExportContext, field: ResultField): string {
+  return field.type === "displacement" && METERS_PER_UNIT[field.units] ? context.lengthUnits : field.units;
+}
+
 function writeVtuField(writer: ChunkedTextWriter, context: ExportContext, field: ResultField, target: "point" | "cell"): void {
   const tupleCount = target === "point" ? context.nodeCount : context.cells.length;
   const scalarValues = expandedFieldValues(context, field, 1, tupleCount, (index) => field.values[index]);
-  writeNumericDataArray(writer, "Float64", field.id, 1, scalarValues, 8);
+  writeNumericDataArray(writer, "Float64", vtuArrayName(field.id, field.units), 1, scalarValues, 8);
   if (field.vectors) {
-    writeNumericDataArray(writer, "Float64", `${field.id}.vector`, 3, expandedFieldValues(context, field, 3, tupleCount, (index, component) => field.vectors?.[index]?.[component]), 8);
+    const units = vtuVectorUnits(context, field);
+    const scale = units === field.units ? 1 : METERS_PER_UNIT[field.units]! / METERS_PER_UNIT[units]!;
+    writeNumericDataArray(writer, "Float64", vtuArrayName(`${field.id}.vector`, units), 3, expandedFieldValues(context, field, 3, tupleCount, (index, component) => {
+      const value = field.vectors?.[index]?.[component];
+      return value === undefined ? undefined : value * scale;
+    }), 8);
   }
   if (field.tensorValues) {
-    writeNumericDataArray(writer, "Float64", `${field.id}.tensor`, 6, expandedFieldValues(context, field, 6, tupleCount, (index, component) => field.tensorValues?.[index * 6 + component]), 8);
+    writeNumericDataArray(writer, "Float64", vtuArrayName(`${field.id}.tensor`, field.units), 6, expandedFieldValues(context, field, 6, tupleCount, (index, component) => field.tensorValues?.[index * 6 + component]), 8);
   }
+}
+
+function vtuArrayName(name: string, units: string): string {
+  return units ? `${name} [${units}]` : name;
 }
 
 function expandedFieldValues(
@@ -427,6 +451,11 @@ function exportMetadata(context: ExportContext): Array<[string, string]> {
     ["coordinate_system", "right-handed Z-up"],
     ["length_units", context.lengthUnits],
     ["value_basis", "canonical result contract"],
+    ["result_provenance", formatResultProvenanceLabel(input.provenance)],
+    ...(context.fields.some((field) => field.type === "stress" && field.location === "node")
+      ? [["nodal_stress_basis", "average of the elements at each node; lower than the unaveraged element peak"] as [string, string]]
+      : []),
+    ...elementStressMetadata(context.fields),
     ["selection_scope", "selected state only"],
     ["variant_id", input.variant?.id ?? "default"],
     ["variant_name", input.variant?.name ?? "Default"],
@@ -436,8 +465,20 @@ function exportMetadata(context: ExportContext): Array<[string, string]> {
       : []),
     ["node_count", String(context.nodeCount)],
     ["element_count", String(context.cells.length)],
-    ["surface_triangle_count", String(input.surfaceMesh.triangles.length)]
+    ["surface_triangle_count", String(input.surfaceMesh.triangles.length)],
+    ...(context.surfaceNodeByVolumeNode.size < input.surfaceMesh.nodes.length
+      ? [["material_interface_nodes", "one material's surface value per node"] as [string, string]]
+      : [])
   ];
+}
+
+/** Which stress of each element its column holds: results of earlier versions stored the average, and the peak only in the summary. */
+function elementStressMetadata(fields: readonly ResultField[]): Array<[string, string]> {
+  const stress = fields.find((field) => field.type === "stress" && field.location === "element");
+  if (!stress) return [];
+  return [["element_stress_basis", stress.engineeringSource === "element_peak_von_mises"
+    ? "highest von Mises stress in each element; the safety factor of the element divides by it"
+    : "average over each element; the highest stress in it can be higher. Run the study again to export that"]];
 }
 
 function stateMetadata(state: SelectedResultState): Array<[string, string]> {
@@ -451,6 +492,11 @@ function stateMetadata(state: SelectedResultState): Array<[string, string]> {
     ["state_kind", "modal_mode"],
     ["mode_index", String(state.modeIndex)],
     ["frequency_hz", state.frequencyHz === undefined ? "unknown" : numberText(state.frequencyHz)]
+  ];
+  if (state.kind === "buckling_mode") return [
+    ["state_kind", "buckling_mode"],
+    ["mode_index", String(state.modeIndex)],
+    ["load_factor", numberText(state.loadFactor)]
   ];
   return [["state_kind", "harmonic_frequency"], ["frequency_hz", numberText(state.frequencyHz)]];
 }
@@ -507,7 +553,7 @@ function fieldColumnHeader(field: ResultField, component: string): string {
 function stateFilenamePart(state: SelectedResultState): string {
   if (state.kind === "static") return "static";
   if (state.kind === "dynamic_frame") return `frame-${state.frameIndex}`;
-  if (state.kind === "modal_mode") return `mode-${state.modeIndex}`;
+  if (state.kind === "modal_mode" || state.kind === "buckling_mode") return `mode-${state.modeIndex}`;
   return `frequency-${Number(state.frequencyHz.toPrecision(8))}-hz`;
 }
 

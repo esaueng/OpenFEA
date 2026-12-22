@@ -2,25 +2,25 @@
    Shared contracts live in ./RightPanelProps; panels never import each other. */
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { AlertTriangle, Anchor, ChevronDown, CircleHelp, X } from "lucide-react";
+import { AlertTriangle, Anchor, ArrowRight, Check, ChevronDown, CircleHelp, X } from "lucide-react";
 import { finiteExtrema } from "@openfea/core";
 
-import type { DisplayModel, DynamicSolverSettings, LoadCase, Material, MeshQuality, ResultField, StructuralResultSummary, Study } from "@openfea/schema";
+import type { DynamicSolverSettings, LoadCase, Material, MeshQuality, ResultField, StructuralResultSummary, Study } from "@openfea/schema";
+import { LOAD_DEFINITIONS } from "@openfea/study-core";
 
 import type { WorkspaceNotice } from "../../workspaceNotice";
 
-import type { StepId } from "../StepNav";
+import type { StepId } from "../../state/steps";
 import { type LoadDirectionLabel, type LoadType } from "../../loadPreview";
 
 import { type ResolvedResultProbe } from "../../resultSelection";
 
-import { dimensionValuesForDisplayModel } from "../../modelDimensions";
 
 import { SETTING_HELP, type SettingHelpId, type SettingHelpVisual } from "../../settingHelp";
 
 import { getViewportTooltipPosition } from "../../tooltipPosition";
 import { displayUnitText, forceForUnits, formatDisplayNumber, type UnitSystem } from "../../unitDisplay";
-import { canNavigateToStep } from "../../appShellState";
+import type { NextSection } from "../../state/outline";
 
 export const useIsomorphicLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
 
@@ -35,16 +35,16 @@ export function themedPortalRoot(anchor: Element | null): Element {
   return anchor?.closest(".app-shell") ?? document.body;
 }
 
-import { DEFAULT_DYNAMIC_OUTPUT_INTERVAL_SECONDS, MIN_DYNAMIC_OUTPUT_INTERVAL_SECONDS } from "./RightPanelProps";
 import { faceSelectionForFace } from "../../namedSelections";
-export function WorkspaceNoticeBanner({ notice, activeStep, onDismiss, onGoToStep }: { notice: WorkspaceNotice; activeStep: StepId; onDismiss?: () => void; onGoToStep?: (step: StepId) => void }) {
+export function WorkspaceNoticeBanner({ notice, activeStep, onDismiss, onGoToStep, onRerun }: { notice: WorkspaceNotice; activeStep: StepId; onDismiss?: () => void; onGoToStep?: (step: StepId) => void; onRerun?: () => void }) {
   const showStepLink = Boolean(notice.step && notice.step !== activeStep && onGoToStep);
   return (
     <div className={`workspace-notice ${notice.tone}`} role={notice.tone === "error" ? "alert" : "status"}>
-      <AlertTriangle size={16} aria-hidden="true" />
+      {notice.tone === "success" ? <Check size={16} aria-hidden="true" /> : <AlertTriangle size={16} aria-hidden="true" />}
       <div className="workspace-notice-body">
         <strong>{notice.title}</strong>
         <p>{notice.message}</p>
+        {notice.rerun && onRerun && <button type="button" className="text-button" onClick={onRerun}>Run again</button>}
         {showStepLink && (
           <button type="button" className="text-button" onClick={() => notice.step && onGoToStep?.(notice.step)}>
             Go to {notice.stepLabel ?? notice.step}
@@ -52,15 +52,6 @@ export function WorkspaceNoticeBanner({ notice, activeStep, onDismiss, onGoToSte
         )}
       </div>
       {onDismiss && <button type="button" className="remove-glyph" aria-label="Dismiss notice" onClick={onDismiss}><X size={16} /></button>}
-    </div>
-  );
-}
-
-export function EmptyEditableList({ title }: { title: string }) {
-  return (
-    <div className="editable-list">
-      <h3>{title}</h3>
-      <p className="muted">None yet</p>
     </div>
   );
 }
@@ -75,18 +66,15 @@ export function selectionLabelForPanel(study: Study, selectionRef: string): stri
 }
 
 /**
- * Each step leads with the question it answers (plan 035, increment 2). The step's
- * name moves into the small line above; a panel without a question (Results, where the
- * verdict is the answer) keeps its title as the heading.
+ * Each section leads with the question it answers, under its name in the outline.
+ * A panel without a question (Results, where the verdict is the answer) keeps its
+ * title as the heading.
  */
-export function Panel({ title, question, step, helper, study, children }: { title: string; question?: string; step: StepId; helper: string; study: Study; children: ReactNode }) {
-  const workflowSteps = workflowStepsForStudy(study);
-  const stepNumber = workflowSteps.findIndex((workflowStep) => workflowStep.id === step) + 1;
+export function Panel({ title, helper, children }: { title: string; helper: string; children: ReactNode }) {
   return (
     <div className="panel-section">
       <div className="panel-header">
-        <div className="panel-eyebrow">Step {stepNumber} of {workflowSteps.length}{question ? ` · ${title}` : ""}</div>
-        <h2 className={question ? "panel-question" : undefined}>{question ?? title}</h2>
+        <h2>{title}</h2>
         <p className="helper">{helper}</p>
       </div>
       <div className="panel-body">{children}</div>
@@ -99,12 +87,6 @@ export function meshPresetDescription(preset: MeshQuality) {
   if (preset === "medium") return "a good balance between accuracy and speed";
   if (preset === "fine") return "a denser mesh for more detailed result gradients";
   return "an ultra-dense mesh for the finest contour gradients";
-}
-
-export function seedProbeCoordinate(value: number): string {
-  if (!Number.isFinite(value)) return "";
-  const rounded = Number(value.toPrecision(4));
-  return String(Math.abs(rounded) < 1e-9 ? 0 : rounded);
 }
 
 export function formatProbeReading(probe: ResolvedResultProbe): string {
@@ -125,48 +107,20 @@ export function structuralLoadCasesForPanel(study: Extract<Study, { type: "stati
     : [{ id: "case-default", name: "Default", enabled: true, loadIds: study.loads.map((load) => load.id) }];
 }
 
-export const WORKFLOW_STEPS: Array<{ id: StepId; label: string }> = [
-  { id: "model", label: "Model" },
-  { id: "material", label: "Material" },
-  { id: "supports", label: "Supports" },
-  { id: "loads", label: "Loads" },
-  { id: "mesh", label: "Mesh" },
-  { id: "run", label: "Run" },
-  { id: "results", label: "Results" }
-];
-
-export function workflowStepsForStudy(study: Study) {
-  return study.type === "modal_analysis" ? WORKFLOW_STEPS.filter((step) => step.id !== "loads") : WORKFLOW_STEPS;
-}
-
-export function WorkflowNav({ activeStep, study, onStepSelect, slotRef }: { activeStep: StepId; study: Study; onStepSelect: (step: StepId) => void; slotRef?: (element: HTMLDivElement | null) => void }) {
-  const workflowSteps = workflowStepsForStudy(study);
-  const index = workflowSteps.findIndex((step) => step.id === activeStep);
-  const previousStep = index > 0 ? workflowSteps[index - 1] : undefined;
-  const nextStep = index >= 0 && index < workflowSteps.length - 1 ? workflowSteps[index + 1] : undefined;
-  const canGoNext = Boolean(nextStep && canNavigateToStep(nextStep.id, { meshStatus: study.meshSettings.status }));
-  // Back is the quiet way out; the one primary action says where it goes.
-  const backLabel = "Back";
-  const nextLabel = nextStep ? `Continue to ${nextStep.label.toLowerCase()}` : "Continue";
-  const backAriaLabel = previousStep ? `Previous workflow step: ${previousStep.label}. Shortcut B` : "Previous workflow step. Shortcut B";
-  const nextAriaLabel = nextStep ? `Next workflow step: ${nextStep.label}. Shortcut N` : "Next workflow step. Shortcut N";
-
-  return (
-    <div className="workflow-nav" aria-label="Workflow navigation">
-      <button className="workflow-nav-back" type="button" title="Previous workflow step (B)" aria-label={backAriaLabel} disabled={!previousStep} onClick={() => previousStep && onStepSelect(previousStep.id)}>
-        <span className="workflow-nav-label">{backLabel}</span>
-        <kbd>B</kbd>
-      </button>
-      {/* The last step has nowhere to continue to; Results puts its own primary action
-          (Download report, Export) here instead of a permanently disabled button. */}
-      {!nextStep && slotRef ? <div className="workflow-nav-slot" ref={slotRef} /> : (
-        <button className="primary" type="button" title="Next workflow step (N)" aria-label={nextAriaLabel} disabled={!canGoNext} onClick={() => nextStep && canGoNext && onStepSelect(nextStep.id)}>
-          <span className="workflow-nav-label">{nextLabel}</span>
-          <kbd>N</kbd>
+/** What to do next, at the foot of the panel. Results puts its own actions here instead. */
+export function PanelFooter({ next, ready, onNext, slotRef }: { next: NextSection | null; ready: boolean; onNext: () => void; slotRef?: (element: HTMLDivElement | null) => void }) {
+  if (slotRef) return <div className="panel-footer" ref={slotRef} />;
+  if (next) {
+    return (
+      <div className="panel-footer">
+        <button className={next.missing ? "secondary panel-next missing" : "secondary panel-next"} type="button" onClick={onNext}>
+          <span>Next: {next.label}</span>
+          <ArrowRight size={16} aria-hidden="true" />
         </button>
-      )}
-    </div>
-  );
+      </div>
+    );
+  }
+  return ready ? <div className="panel-footer"><p className="panel-ready"><Check size={15} aria-hidden="true" />Ready to run</p></div> : null;
 }
 
 export function HelpLabel({ children, helpId }: { children: ReactNode; helpId: SettingHelpId }) {
@@ -325,27 +279,6 @@ export function Headline({ items }: { items: Array<{ label: string; value: strin
   );
 }
 
-export function ModelDimensions({ displayModel }: { displayModel: DisplayModel }) {
-  const dimensions = dimensionValuesForDisplayModel(displayModel);
-  if (!dimensions) {
-    return (
-      <div className="summary-box dimension-box">
-        <Info label="Dimensions" value="Unavailable" />
-        <p>Real model extents are not available for this imported preview.</p>
-      </div>
-    );
-  }
-
-  return (
-    <div className="summary-box dimension-box">
-      <Info label="Overall" value={`${formatDimension(dimensions.x)} x ${formatDimension(dimensions.y)} x ${formatDimension(dimensions.z)} ${dimensions.units}`} />
-      <Info label="X length" value={`${formatDimension(dimensions.x)} ${dimensions.units}`} />
-      <Info label="Y depth" value={`${formatDimension(dimensions.y)} ${dimensions.units}`} />
-      <Info label="Z height" value={`${formatDimension(dimensions.z)} ${dimensions.units}`} />
-    </div>
-  );
-}
-
 export function SectionTitle({ children, helpId }: { children: ReactNode; helpId?: SettingHelpId }) {
   return <h3 className="section-title">{helpId ? <HelpLabel helpId={helpId}>{children}</HelpLabel> : children}</h3>;
 }
@@ -375,18 +308,6 @@ export function Collapsible({ title, subtitle, helpId, defaultOpen = false, chil
       {details}
       <span className="collapsible-help">
         <SettingHelpTrigger helpId={helpId} />
-      </span>
-    </div>
-  );
-}
-
-export function ConceptCard({ icon, title, detail, tone = "accent" }: { icon: ReactNode; title: string; detail: string; tone?: "accent" | "warning" }) {
-  return (
-    <div className="concept-card">
-      <span className={`concept-icon ${tone}`}>{icon}</span>
-      <span>
-        <strong>{title}</strong>
-        <small>{detail}</small>
       </span>
     </div>
   );
@@ -468,28 +389,6 @@ export function activeFieldAbsMax(field: ResultField): number {
   return Math.max(Math.abs(Number(field.min) || 0), Math.abs(Number(field.max) || 0));
 }
 
-export function dynamicFrameEstimate(settings: DynamicSolverSettings): { count: number; hasFinalPartialStep: boolean } {
-  const duration = Math.max(0, settings.endTime - settings.startTime);
-  const outputInterval = normalizedDynamicOutputInterval(settings);
-  const wholeSteps = Math.floor(duration / outputInterval);
-  const remainder = duration - wholeSteps * outputInterval;
-  const hasFinalPartialStep = remainder > outputInterval * 1e-9;
-  return {
-    count: Math.max(1, wholeSteps + 1 + (hasFinalPartialStep ? 1 : 0)),
-    hasFinalPartialStep
-  };
-}
-
-export function normalizedDynamicOutputInterval(settings: DynamicSolverSettings) {
-  const requestedOutputInterval = Number.isFinite(settings.outputInterval) ? settings.outputInterval : DEFAULT_DYNAMIC_OUTPUT_INTERVAL_SECONDS;
-  const backendMinimum = Math.max(DEFAULT_DYNAMIC_OUTPUT_INTERVAL_SECONDS, MIN_DYNAMIC_OUTPUT_INTERVAL_SECONDS);
-  return Math.max(requestedOutputInterval, settings.timeStep, backendMinimum);
-}
-
-export function isDynamicLoadProfile(value: unknown): value is DynamicSolverSettings["loadProfile"] {
-  return value === "ramp" || value === "step" || value === "quasi_static" || value === "sinusoidal";
-}
-
 export function formatNumber(value: number) {
   if (!Number.isFinite(value)) return "--";
   return value.toLocaleString(undefined, { maximumFractionDigits: value >= 100 ? 0 : 1 });
@@ -500,30 +399,12 @@ export function formatSeconds(value: number) {
   return `${value.toLocaleString(undefined, { maximumFractionDigits: 6 })} s`;
 }
 
-export function formatInputValue(value: number) {
-  if (!Number.isFinite(value)) return "";
-  return Number(value.toFixed(3)).toString();
-}
-
 export function loadTypeLabel(type: LoadType) {
-  if (type === "heat_flux") return "Surface heat flux";
-  if (type === "heat_generation") return "Volumetric heat generation";
-  if (type === "gravity") return "Payload mass";
-  if (type === "force") return "Face force (total)";
-  if (type === "surface_traction") return "Surface traction";
-  if (type === "volume_force") return "Volume force";
-  if (type === "remote_force") return "Remote force";
-  if (type === "bolt_preload") return "Equivalent bolt preload";
-  return capitalize(type);
+  return LOAD_DEFINITIONS[type].label;
 }
 
 export function defaultValueForLoadType(type: LoadType) {
-  if (type === "heat_flux") return 10_000;
-  if (type === "heat_generation") return 1_000_000;
-  if (type === "pressure" || type === "surface_traction") return 100;
-  if (type === "volume_force") return 1000;
-  if (type === "gravity") return 5;
-  return 500;
+  return LOAD_DEFINITIONS[type].quantities[0]?.defaultValue ?? 0;
 }
 
 /** "Normal" is the face's outward normal, so "Opposite normal" pushes into the face. */

@@ -354,15 +354,21 @@ describe("Tet10 cantilever fidelity", () => {
     expect(prepared.ok).toBe(true);
     if (!prepared.ok) return;
     const legacy = retiredFrequencyEstimateReference(prepared.system);
-    const shared = solveModalSubspace(prepared.system, 1, {
+    const estimate = (linearSolver: "direct" | "iterative") => solveModalSubspace(prepared.system, 1, {
       frequencyEstimateSeed: prepared.system.load,
-      frequencyEstimateIterations: 4
+      frequencyEstimateIterations: 4,
+      linearSolver
     });
+    const shared = estimate("iterative");
     expect(legacy).toBeDefined();
     expect(shared.ok).toBe(true);
     if (legacy === undefined || !shared.ok) return;
     const omega = Math.sqrt(shared.modes[0]?.eigenvalue ?? 0);
     expect(Math.abs(omega - legacy) / legacy).toBeLessThan(1e-12);
+    // The reference stops its inner solves at 1e-8, so exact ones differ by about that much.
+    const direct = estimate("direct");
+    if (!direct.ok) throw new Error(direct.error.message);
+    expect(Math.abs(Math.sqrt(direct.modes[0].eigenvalue) - legacy) / legacy).toBeLessThan(1e-6);
   });
 
   test("predicts the first cantilever frequency within ten percent of Euler-Bernoulli theory", () => {

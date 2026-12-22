@@ -1,0 +1,88 @@
+import { isEditableShortcutTarget } from "../appShellState";
+import type { WorkspaceRuntime } from "./runtime";
+import { visibleSteps, type StepId } from "./steps";
+import { studyOf } from "./workspaceState";
+
+export interface ShortcutActions {
+  openCommands: () => void;
+  saveToFile: () => void;
+  undo: () => void;
+  redo: () => void;
+  fitView: () => void;
+  /** Stores what is open in a form, and names a new entry that is left behind; false when an edit cannot be used as it is. */
+  finishStep: () => boolean;
+  goToStep: (step: StepId) => void;
+}
+
+/** Listens for the workspace's keys. Every key acts on the state at the moment it is pressed. */
+export function listenForShortcuts({ store }: WorkspaceRuntime, actions: ShortcutActions, target: Window = window): () => void {
+  function handle(event: KeyboardEvent): void {
+    const state = store.getState();
+    if (!state.document.project || !state.document.displayModel) return;
+    const key = event.key.toLowerCase();
+    const editing = isEditableShortcutTarget(event.target as HTMLElement | null);
+    if (event.metaKey || event.ctrlKey) {
+      // Saving works even while typing, so the request is never silently dropped.
+      if (key === "s") {
+        event.preventDefault();
+        actions.saveToFile();
+      } else if (key === "k" && !state.navigation.homeRequested && !target.document.querySelector('[role="dialog"]')) {
+        event.preventDefault();
+        actions.openCommands();
+      } else if (!editing && !state.navigation.homeRequested && (key === "z" || (key === "y" && event.ctrlKey))) {
+        event.preventDefault();
+        if (key === "y" || event.shiftKey) actions.redo();
+        else actions.undo();
+      }
+      return;
+    }
+    // Single keys can be switched off (WCAG 2.1.4) and never reach behind a dialog.
+    if (event.altKey || editing || state.navigation.homeRequested || !state.preferences.singleKeyShortcuts || target.document.querySelector('[role="dialog"]')) return;
+    if (key === "h") {
+      event.preventDefault();
+      actions.fitView();
+      return;
+    }
+    const study = studyOf(state);
+    const step = study && stepForShortcut(key, state.navigation.activeStep, visibleSteps(study, state.viewer.modelBodies.length));
+    if (!step) return;
+    event.preventDefault();
+    // N does what the Next button does; B only leaves, as a click in the outline does.
+    if (key === "n" && !actions.finishStep()) return;
+    actions.goToStep(step);
+  }
+  target.addEventListener("keydown", handle);
+  return () => target.removeEventListener("keydown", handle);
+}
+
+/** N opens the section after this one in the outline and B the one before it. */
+export function stepForShortcut(key: string, activeStep: StepId, steps: readonly StepId[]): StepId | null {
+  const offset = { n: 1, b: -1 }[key.toLowerCase()];
+  const index = steps.indexOf(activeStep);
+  return offset === undefined || index < 0 ? null : steps[index + offset] ?? null;
+}
+
+const SINGLE_KEY_STORAGE_KEY = "opencae.shortcuts.singleKey";
+const OUTLINE_STORAGE_KEY = "opencae.outline.docked";
+
+export const readSingleKeyShortcuts = () => readSwitch(SINGLE_KEY_STORAGE_KEY);
+export const rememberSingleKeyShortcuts = (enabled: boolean) => rememberSwitch(SINGLE_KEY_STORAGE_KEY, enabled);
+export const readOutlineDocked = () => readSwitch(OUTLINE_STORAGE_KEY);
+export const rememberOutlineDocked = (docked: boolean) => rememberSwitch(OUTLINE_STORAGE_KEY, docked);
+
+/** A choice kept on this device. On until it is switched off. */
+function readSwitch(key: string): boolean {
+  try {
+    return window.localStorage.getItem(key) !== "off";
+  } catch {
+    return true;
+  }
+}
+
+function rememberSwitch(key: string, on: boolean): void {
+  try {
+    window.localStorage.setItem(key, on ? "on" : "off");
+  } catch {
+    // The choice still holds until the page closes.
+  }
+}

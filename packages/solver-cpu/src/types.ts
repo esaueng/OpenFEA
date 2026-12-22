@@ -1,5 +1,9 @@
 import type { CoreModalMassParticipation, CoreModalSolveResult as CoreModalFeaResult, CoreSolveResult, CoreStructuralSolveResult, LoadAssemblyDiagnostics, NormalizedOpenFEAModel, OpenFEAModelJson, ValidationReport } from "@openfea/core";
 
+import type { Kernel } from "@openfea/kernel";
+import type { LinearSolverDiagnostics, LinearSolverMethod } from "./linear-system";
+import type { ModeCountCheck } from "./modal";
+
 export type CpuSolverInput = OpenFEAModelJson | NormalizedOpenFEAModel;
 
 export type SolveProgressEvent = {
@@ -22,6 +26,11 @@ export type CpuSolverOptions = {
   singularTolerance?: number;
   solverMode?: "auto" | "dense" | "sparse";
   method?: "auto" | "dense" | "sparse";
+  /** How sparse systems are solved. Defaults to "auto": direct unless the factor does not fit in memory. */
+  linearSolver?: LinearSolverMethod;
+  /** Numerical kernel to use, for example one with helper threads. Defaults to a shared single-threaded one. */
+  kernel?: Kernel;
+  /** Relative residual tolerance of the iterative solver. */
   tolerance?: number;
   maxIterations?: number;
   /** Symmetric preconditioners preserve CG's SPD requirement. Auto selects SSOR for sparse structural solves. */
@@ -89,14 +98,8 @@ export type ModalCpuDiagnostics = {
    */
   precisionLimitedModes?: Array<{ modeIndex: number; scaledResidual: number; residualFloor: number }>;
   precisionLimitWarning?: string;
-  approximationWarning?: string;
-  meshProjection?: {
-    sourceElementOrder: "Tet10";
-    solveElementOrder: "Tet4";
-    sourceDofs: number;
-    solveDofs: number;
-    reason: "local-modal-performance";
-  };
+  linearSolver?: LinearSolverDiagnostics;
+  modeCountCheck?: ModeCountCheck;
   solver: "opencae-core-block-shift-invert";
 };
 
@@ -147,6 +150,10 @@ export type CpuSolverDiagnostics = {
   trueResidualRestarts?: number;
   /** Present when the true residual stayed above tolerance; results are usable but less accurate than requested. */
   partialConvergenceWarning?: string;
+  /** How the sparse system was solved, and how accurately. Absent for dense solves. */
+  linearSolver?: LinearSolverDiagnostics;
+  /** Set when a part can move freely but the load does not push it that way: its displacement is only relative. */
+  unconstrainedMotionWarning?: string;
   matrixRows?: number;
   matrixNonZeros?: number;
   preconditioner?: "none" | "jacobi" | "ssor";
@@ -156,7 +163,7 @@ export type CpuSolverDiagnostics = {
     connectionCount: number;
     equationCount: number;
     unmatchedSourceNodes: number;
-    formulation: "node-to-surface-penalty-mpc";
+    formulation: "mortar-penalty";
     kinematics: "small_sliding";
   };
   reactionBalance?: {
@@ -167,10 +174,29 @@ export type CpuSolverDiagnostics = {
   };
   /** Present when elastic (foundation) supports were assembled (plan 036 R1.5). */
   elasticSupports?: ElasticSupportDiagnostics;
+  /** Static results: discretization error estimated from the jumps in raw stress between elements. */
+  stressErrorEstimate?: StressErrorEstimate;
   visualizationSmoothing?: {
     iterations?: number;
     alpha?: number;
   };
+};
+
+export type StressErrorEstimate = {
+  method: "zienkiewicz_zhu_nodal_average";
+  /** 100 ‖e‖ / √(‖u‖² + ‖e‖²) in the energy norm. */
+  relativeErrorPercent: number;
+  /** ‖e‖ and ‖u‖: square roots of twice the strain energy, in √(force × length) of the model units. */
+  errorEnergyNorm: number;
+  solutionEnergyNorm: number;
+};
+
+/** Averaged stress at nodes that several materials share, for each material `nodalStress` does not hold. */
+export type InterfaceNodalStress = {
+  nodes: Int32Array;
+  materialIndices: Int32Array;
+  /** Six components per entry, ordered like `nodalStress`. */
+  stress: Float64Array;
 };
 
 export type StaticLinearTet4CpuResult = {
@@ -179,10 +205,18 @@ export type StaticLinearTet4CpuResult = {
   strain: Float64Array;
   stress: Float64Array;
   vonMises: Float64Array;
-  /** Volume-weighted nodal von Mises recovered from element node samples (Tet10: linear in-element field). */
-  nodalVonMises?: Float64Array;
-  /** Volume-weighted nodal stress tensors in [xx, yy, zz, xy, yz, xz] order. */
-  nodalStress?: Float64Array;
+  /** Von Mises stress of `nodalStress`. */
+  nodalVonMises: Float64Array;
+  /** T − T_ref at every node when a temperature load acts; `stress` excludes its thermal strain. */
+  temperatureChange?: Float64Array;
+  /**
+   * Nodal stress tensors in [xx, yy, zz, xy, yz, xz] order, averaged by volume
+   * over the elements of one material. A node on a material interface holds the
+   * material of the first element block that touches it; `interfaceNodalStress`
+   * holds the others.
+   */
+  nodalStress: Float64Array;
+  interfaceNodalStress?: InterfaceNodalStress;
   /** Per-element peak von Mises over the element's node samples; conservative basis for safety factors. */
   vonMisesPeak?: Float64Array;
   /** Volume node index carrying each element's peak sample (-1 when the centroid governs). */
@@ -218,8 +252,9 @@ export type DynamicTet4CpuFrame = {
   strain: DynamicResultField;
   stress: DynamicResultField;
   vonMises: DynamicResultField;
-  nodalVonMises?: DynamicResultField;
-  nodalStress?: DynamicResultField;
+  nodalVonMises: DynamicResultField;
+  nodalStress: DynamicResultField;
+  interfaceNodalStress?: InterfaceNodalStress;
   vonMisesPeak?: DynamicResultField;
   safety_factor: DynamicResultField;
   /** MDOF solves report constrained support forces here, with zero at free DOFs. */

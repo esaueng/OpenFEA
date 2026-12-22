@@ -2,124 +2,86 @@ import { describe, expect, test } from "vitest";
 import { StudySchema, type Study } from "@openfea/schema";
 
 import {
-  ASSEMBLY_SECONDS_PER_DOF,
-  LADDER_BLOCK_ASPECT_RATIO,
-  LADDER_SLENDER_ASPECT_RATIO,
-  LONG_RUN_WARNING_SECONDS,
   SLENDER_ASPECT_RATIO_THRESHOLD,
-  SOLVE_LADDER_ROWS,
   boundingBoxAspectRatio,
   elementOrderForStudy,
   estimateSolveTime,
   formatSolveTimeRange,
   solveTimeEstimateForStudy,
-  type EstimateAnalysis,
-  type EstimateElementOrder
+  type SolveTimeInput
 } from "./runTimeEstimate";
 
-/**
- * The fit is a DOF^1.5 power law through 1–3 rows per variant. It must land
- * every measured static row within this relative error of the ladder's solve
- * time (the 30k–150k static rows deviate up to ~9% from the fit; the ladder's
- * own run-to-run noise was ~7%).
- */
-const LADDER_FIT_REL_TOL = 0.12;
-
-// The ladder's fixtures, by bounding box (mm): block 200 x 100 x 100, slender 1000 x 20 x 20.
 const BLOCK_DIMENSIONS = { x: 200, y: 100, z: 100, units: "mm" };
 const SLENDER_DIMENSIONS = { x: 1000, y: 20, z: 20, units: "mm" };
 
-const STRUCTURAL: Array<"static" | "modal" | "dynamic"> = ["static", "modal", "dynamic"];
+const BLOCK = { volume: 2e6, surfaceArea: 1e5, diagonal: Math.hypot(200, 100, 100) };
+const SLENDER = { volume: 4e5, surfaceArea: 80_800, diagonal: Math.hypot(1000, 20, 20) };
 
-function ladderEstimate(analysis: "static" | "modal" | "dynamic", order: EstimateElementOrder, shape: "block" | "slender", dofs: number) {
-  return estimateSolveTime({
-    analysis,
-    elementOrder: order,
-    nodes: dofs / 3,
-    aspectRatio: shape === "block" ? LADDER_BLOCK_ASPECT_RATIO : LADDER_SLENDER_ASPECT_RATIO,
-    modeCount: 3,
-    timeSteps: 20
-  })!;
-}
+/** The L of the solve ladder: legs of 120 mm, 12 mm thick, 60 mm wide. */
+const BRACKET = { volume: 164_160, surfaceArea: 34_272, diagonal: 180 };
 
-describe("solve-time estimate calibration against the solve ladder", () => {
-  test.each(STRUCTURAL.flatMap((analysis) => (["Tet4", "Tet10"] as const).flatMap((order) => (["block", "slender"] as const).flatMap((shape) =>
-    SOLVE_LADDER_ROWS[analysis][order][shape].map((row) => ({ analysis, order, shape, row }))))))("reproduces $row.case", ({ analysis, order, shape, row }) => {
-    const estimate = ladderEstimate(analysis, order, shape, row.dofs);
-    // Assembly is added on top of the solve column; compare the solve part.
-    const solveSeconds = estimate.centralSeconds - ASSEMBLY_SECONDS_PER_DOF * estimate.solveDofs;
-    expect(Math.abs(solveSeconds - row.solveSeconds) / row.solveSeconds).toBeLessThan(LADDER_FIT_REL_TOL);
-    // The measured value always sits inside the presented range.
-    expect(row.solveSeconds).toBeGreaterThanOrEqual(estimate.lowSeconds);
-    expect(row.solveSeconds).toBeLessThanOrEqual(estimate.highSeconds);
+/** Node runs on a shared 4-core machine; the 30k ones ran alone. */
+const TIMED_RUNS: Array<[string, Partial<SolveTimeInput> & { dofs: number }, number]> = [
+  ["slender 30k static", { dofs: 29_841, part: SLENDER, threads: 1 }, 3],
+  ["block 30k static", { dofs: 28_611, part: BLOCK, threads: 1 }, 3.9],
+  ["slender 30k modal", { dofs: 29_841, part: SLENDER, threads: 1, analysis: "modal", modeCount: 3 }, 3.9],
+  ["block 30k modal", { dofs: 28_611, part: BLOCK, threads: 1, analysis: "modal", modeCount: 3 }, 12.5],
+  ["slender 30k transient", { dofs: 29_841, part: SLENDER, threads: 1, analysis: "dynamic", timeSteps: 20, frames: 5 }, 6.8],
+  ["block 75k static", { dofs: 74_589, part: BLOCK, threads: 4 }, 6.8],
+  ["bracket 150k static", { dofs: 148_473, part: BRACKET, threads: 4 }, 10.6],
+  ["block 150k static", { dofs: 148_857, part: BLOCK, threads: 4 }, 20.9],
+  ["block 300k static", { dofs: 299_811, part: BLOCK, threads: 4 }, 79],
+  ["slender 500k static", { dofs: 498_825, part: SLENDER, threads: 4 }, 34.5],
+  ["block 300k modal", { dofs: 299_811, part: BLOCK, threads: 3, analysis: "modal", modeCount: 3 }, 131],
+  ["slender 500k modal", { dofs: 498_825, part: SLENDER, threads: 3, analysis: "modal", modeCount: 3 }, 85]
+];
+
+const estimate = (input: Partial<SolveTimeInput>) => estimateSolveTime({ analysis: "static", nodes: 25_000, part: BLOCK, threads: 3, ...input })!;
+
+describe("solve-time estimate", () => {
+  test.each(TIMED_RUNS)("covers the measured time of %s", (_name, { dofs, ...input }, seconds) => {
+    const { lowSeconds, highSeconds } = estimate({ ...input, nodes: dofs / 3 });
+    expect(seconds).toBeGreaterThan(lowSeconds);
+    expect(seconds).toBeLessThan(highSeconds);
   });
 
-  test.each(STRUCTURAL.flatMap((analysis) => (["Tet4", "Tet10"] as const).map((order) => ({ analysis, order }))))("slender is slower than block for $analysis $order at the same DOF", ({ analysis, order }) => {
-    const block = ladderEstimate(analysis, order, "block", 30_000);
-    const slender = ladderEstimate(analysis, order, "slender", 30_000);
-    // Ladder: static 15–22x, modal 24–37x, dynamic 9–10x.
-    expect(slender.centralSeconds / block.centralSeconds).toBeGreaterThan(8);
-    expect(slender.slender).toBe(true);
-    expect(block.slender).toBe(false);
-    expect(block.slendernessFactor).toBe(1);
+  test("a slender part costs less than a block with as many unknowns", () => {
+    expect(estimate({ part: SLENDER, nodes: 100_000 }).centralSeconds).toBeLessThan(estimate({ part: BLOCK, nodes: 100_000 }).centralSeconds / 2);
   });
 
-  test("Tet10 costs more than Tet4 at the same DOF and shape", () => {
-    for (const analysis of STRUCTURAL) {
-      expect(ladderEstimate(analysis, "Tet10", "slender", 30_000).centralSeconds).toBeGreaterThan(ladderEstimate(analysis, "Tet4", "slender", 30_000).centralSeconds);
-    }
+  test("more threads shorten a large solve", () => {
+    expect(estimate({ nodes: 100_000, threads: 7 }).centralSeconds).toBeLessThan(estimate({ nodes: 100_000, threads: 1 }).centralSeconds / 2);
   });
 
-  test("slender Tet10 static at the 150k ceiling projects past 20 minutes, block under 2", () => {
-    expect(ladderEstimate("static", "Tet10", "slender", 150_000).centralSeconds).toBeGreaterThan(20 * 60);
-    expect(ladderEstimate("static", "Tet10", "block", 150_000).centralSeconds).toBeLessThan(LONG_RUN_WARNING_SECONDS);
+  test("load cases share the factorization; modes and time steps add solves", () => {
+    const [oneCase, threeCases] = [1, 3].map((loadCaseCount) => estimate({ nodes: 50_000, loadCaseCount }).centralSeconds);
+    expect(threeCases).toBeGreaterThan(oneCase!);
+    expect(threeCases).toBeLessThan(2 * oneCase!);
+    expect(estimate({ analysis: "modal", modeCount: 20 }).centralSeconds).toBeGreaterThan(estimate({ analysis: "modal", modeCount: 3 }).centralSeconds);
+    expect(estimate({ analysis: "dynamic", timeSteps: 2_000, frames: 5 }).centralSeconds).toBeGreaterThan(10 * estimate({ analysis: "dynamic", timeSteps: 20, frames: 5 }).centralSeconds);
   });
 
-  test("time grows monotonically with DOF and with aspect ratio", () => {
-    const at = (nodes: number, aspectRatio: number) => estimateSolveTime({ analysis: "static", elementOrder: "Tet10", nodes, aspectRatio })!.centralSeconds;
-    expect(at(20_000, 10)).toBeLessThan(at(40_000, 10));
-    expect(at(20_000, 5)).toBeLessThan(at(20_000, 20));
-    // Stubbier than the ladder block is not credited as faster than it.
-    expect(at(20_000, 1)).toBe(at(20_000, LADDER_BLOCK_ASPECT_RATIO));
-  });
-
-  test("scales modal by requested modes and dynamic by time steps", () => {
-    const modal = (modeCount: number) => estimateSolveTime({ analysis: "modal", elementOrder: "Tet4", nodes: 10_000, aspectRatio: 2, modeCount })!.centralSeconds;
-    const dynamic = (timeSteps: number) => estimateSolveTime({ analysis: "dynamic", elementOrder: "Tet4", nodes: 10_000, aspectRatio: 2, timeSteps })!.centralSeconds;
-    expect(modal(8)).toBeGreaterThan(modal(3));
-    expect(dynamic(200)).toBeGreaterThan(5 * dynamic(20));
-  });
-
-  test("a large quadratic modal mesh is estimated on its Tet4 projection", () => {
-    const estimate = estimateSolveTime({ analysis: "modal", elementOrder: "Tet10", nodes: 40_000, aspectRatio: 2, modeCount: 3 })!;
-    expect(estimate.modalProjectedToTet4).toBe(true);
-    expect(estimate.elementOrder).toBe("Tet4");
-    expect(estimate.solveDofs).toBeLessThan(estimate.dofs);
-    const small = estimateSolveTime({ analysis: "modal", elementOrder: "Tet10", nodes: 10_000, aspectRatio: 2, modeCount: 3 })!;
-    expect(small.modalProjectedToTet4).toBe(false);
-    expect(small.elementOrder).toBe("Tet10");
-  });
-
-  test("thermal uses one unknown per node and is labelled as extrapolated", () => {
-    const thermal = estimateSolveTime({ analysis: "thermal", elementOrder: "Tet10", nodes: 50_000, aspectRatio: 2 })!;
-    const structural = estimateSolveTime({ analysis: "static", elementOrder: "Tet10", nodes: 50_000, aspectRatio: 2 })!;
+  test("a thermal mesh has one unknown per node and is cheaper", () => {
+    const thermal = estimate({ analysis: "thermal", nodes: 50_000 });
     expect(thermal.dofs).toBe(50_000);
-    expect(structural.dofs).toBe(150_000);
-    expect(thermal.extrapolated).toBe(true);
-    expect(thermal.extrapolationReasons.join(" ")).toContain("Thermal solves were not benchmarked");
-    expect(structural.extrapolated).toBe(false);
-    expect(thermal.highSeconds / thermal.lowSeconds).toBeGreaterThan(structural.highSeconds / structural.lowSeconds);
+    expect(thermal.centralSeconds).toBeLessThan(estimate({ nodes: 50_000 }).centralSeconds);
   });
 
-  test("unknown extents fall back to the compact-part fit with a wider range", () => {
-    const estimate = estimateSolveTime({ analysis: "static", elementOrder: "Tet4", nodes: 20_000, aspectRatio: null })!;
-    expect(estimate.slender).toBe(false);
-    expect(estimate.slendernessFactor).toBe(1);
-    expect(estimate.extrapolated).toBe(true);
+  test.each([
+    ["thermal", { analysis: "thermal" }, "Thermal runs have not been timed"],
+    ["an unknown shape", { part: null }, "The size of the part is unknown"],
+    ["a frequency range", { analysis: "modal" }, "depends on the frequency range"],
+    ["a model near the memory limit", { nodes: 110_000 }, "may need more memory than the browser has"]
+  ] as const)("widens the range for %s", (_name, input, reason) => {
+    const uncertain = estimate(input);
+    const known = estimate({});
+    expect(known.uncertainties).toEqual([]);
+    expect(uncertain.uncertainties.join(" ")).toContain(reason);
+    expect(uncertain.highSeconds / uncertain.lowSeconds).toBeGreaterThan(known.highSeconds / known.lowSeconds);
   });
 
   test("returns no estimate without a node count", () => {
-    expect(estimateSolveTime({ analysis: "static", elementOrder: "Tet4", nodes: 0, aspectRatio: 2 })).toBeNull();
+    expect(estimateSolveTime({ analysis: "static", nodes: 0, part: BLOCK, threads: 3 })).toBeNull();
   });
 });
 
@@ -180,16 +142,23 @@ describe("study-level estimate", () => {
   });
 
   test.each([
-    ["static_stress", "static"],
-    ["modal_analysis", "modal"],
-    ["dynamic_structural", "dynamic"],
-    ["steady_state_thermal", "thermal"]
-  ] as const)("maps %s to the %s fit, slender slower than block", (type, analysis: EstimateAnalysis) => {
-    const study = meshedStudy(type, 10_000, 2);
-    const block = solveTimeEstimateForStudy(study, { dimensions: BLOCK_DIMENSIONS })!;
-    const slender = solveTimeEstimateForStudy(study, { dimensions: SLENDER_DIMENSIONS })!;
-    expect(block.analysis).toBe(analysis);
-    expect(slender.centralSeconds).toBeGreaterThan(block.centralSeconds * 5);
+    ["static_stress", "static", []],
+    ["modal_analysis", "modal", []],
+    ["linear_buckling", "modal", []],
+    ["dynamic_structural", "dynamic", []],
+    ["harmonic_response", "modal", ["The number of modes depends on the frequency range."]]
+  ] as const)("maps %s to the cost of a %s run", (type, analysis, uncertainties) => {
+    const result = solveTimeEstimateForStudy(meshedStudy(type, 30_000, 2), { dimensions: BLOCK_DIMENSIONS })!;
+    expect(result.analysis).toBe(analysis);
+    expect(result.uncertainties).toEqual(uncertainties);
+  });
+
+  test("prefers the shape recorded with the mesh to the bounding box", () => {
+    const study = meshedStudy("static_stress", 90_000, 2);
+    const summary = study.meshSettings.summary!;
+    const hollow = { ...study, meshSettings: { ...study.meshSettings, summary: { ...summary, density: { ...summary.density, part: { volume: 2e5, surfaceArea: 1e5, diagonal: 245 } } } } } as Study;
+    const at = (candidate: Study) => solveTimeEstimateForStudy(candidate, { dimensions: BLOCK_DIMENSIONS })!.centralSeconds;
+    expect(at(hollow)).toBeLessThan(at(study));
   });
 
   test("reads the element order the mesh was actually built with", () => {

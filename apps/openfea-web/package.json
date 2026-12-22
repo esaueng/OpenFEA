@@ -13,6 +13,7 @@
   "dependencies": {
     "@openfea/core": "workspace:*",
     "@openfea/core-adapter": "workspace:*",
+    "@openfea/kernel": "workspace:*",
     "@openfea/materials": "workspace:*",
     "@openfea/mesh-intake": "workspace:*",
     "@openfea/samples": "workspace:*",
@@ -34,10 +35,14 @@
     "troika-three-text": "0.52.5"
   },
   "devDependencies": {
+    "@testing-library/dom": "^10.4.2",
+    "@testing-library/react": "^16.3.3",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@types/three": "^0.187.0",
     "@vitejs/plugin-react": "^6.3.1",
+    "fake-indexeddb": "^6.2.9",
+    "happy-dom": "^21.0.4",
     "vite": "^8.4.4",
     "vite-plugin-pwa": "2.0.0",
     "workbox-window": "7.4.1"

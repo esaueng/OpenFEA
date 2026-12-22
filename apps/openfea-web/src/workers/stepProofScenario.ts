@@ -3,9 +3,9 @@
 // (meshHarness.ts ?meshProof=step) both drive the exact same synthetic
 // upload — real registry faceIds selected as support/load, a display-frame
 // study, and the wasm mesh summary that trySolveOpenFeaCoreStudy consumes.
-import type { DisplayModel, MeshQuality, Study } from "@openfea/schema";
-import type { CoreVolumeMeshArtifact, SelectionMappingDiagnostic } from "@openfea/mesh-intake";
-import type { OpenFEAModelJson } from "@openfea/core";
+import type { DisplayModel, Study } from "@openfea/schema";
+import { mapStudySelections } from "@openfea/core-adapter";
+import { coreMeshModelFromVolumeMesh, type CoreVolumeMeshArtifact } from "@openfea/mesh-intake";
 import type { StepFaceRecord, StepFaceRegistry } from "../stepFaces";
 
 export const STEP_PROOF_LOAD_NEWTONS = 500;
@@ -105,33 +105,27 @@ export function stepProofScenario(registry: StepFaceRegistry, options: {
   return { study, displayModel, faces };
 }
 
-/** Mirror lib/wasmMeshing.ts: stash the built Core model as the study's wasm mesh summary. */
-export function studyWithWasmMeshSummary(options: {
-  study: Study;
-  artifact: CoreVolumeMeshArtifact;
-  model: OpenFEAModelJson;
-  preset?: MeshQuality;
-  mappingDiagnostics?: SelectionMappingDiagnostic[];
-}): Study {
-  const { study, artifact, model } = options;
+/** Mirror lib/wasmMeshing.ts: store the mesh as the study's wasm mesh summary, as the adapter reads it. */
+export function studyWithWasmMeshSummary({ study, artifact }: { study: Study; artifact: CoreVolumeMeshArtifact }): Study {
+  const actualCoreModel = { model: coreMeshModelFromVolumeMesh(artifact) };
   return {
     ...study,
     meshSettings: {
-      preset: options.preset ?? "medium",
+      ...study.meshSettings,
       status: "complete",
       meshRef: `${study.projectId}/mesh/wasm-gmsh-mesh.json`,
       summary: {
         nodes: artifact.metadata.nodeCount,
         elements: artifact.metadata.elementCount,
         warnings: [],
-        quality: options.preset ?? "medium",
+        quality: study.meshSettings.preset,
         source: "wasm_gmsh",
         units: "m",
         solverCoordinateSpace: "solver",
         artifacts: {
-          actualCoreModel: { model },
+          actualCoreModel,
           meshConnectivity: { connectedComponents: artifact.metadata.connectedComponentCount },
-          ...(options.mappingDiagnostics?.length ? { selectionMapping: options.mappingDiagnostics } : {})
+          selectionMapping: mapStudySelections(study, actualCoreModel)
         }
       }
     }

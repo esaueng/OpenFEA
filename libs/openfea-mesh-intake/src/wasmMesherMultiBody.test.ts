@@ -5,10 +5,10 @@
 // "PLC Error: A segment and a facet intersect" boundary-recovery failure.
 import { solveStaticLinearTet } from "@openfea/solver-cpu";
 import { describe, expect, it } from "vitest";
-import { buildCoreModelFromCloudMesh } from "./coreModelFromMesh";
 import { parseGmshMeshToCoreVolumeMesh } from "./gmshMeshParser";
 import { generateDisjointBarsStep, generateOverlappingTBarStep, generateSeriesBarsStep, generateTouchingTBarStep } from "./stepFixtures";
-import { diagnoseStepMeshFailure, meshStepToMshV2, StepGeometryError } from "./wasmMesher";
+import { coreModelOnMesh, studyFixture } from "./testStudy";
+import { diagnoseStepMeshFailure, loadGmshWasm, meshStepToMshV2, StepGeometryError } from "./wasmMesher";
 
 describe("multi-body STEP fusion", () => {
   it("fuses two overlapping solids into one meshable part", { timeout: 300_000 }, async () => {
@@ -55,8 +55,8 @@ describe("multi-body STEP fusion", () => {
 
 describe("per-body STEP meshing (plan 036 R1.3)", () => {
   const SERIES_BODIES = [
-    { name: "body:step-object-1", bounds: { min: [0, 0, 0] as [number, number, number], max: [60, 20, 20] as [number, number, number] } },
-    { name: "body:step-object-2", bounds: { min: [60, 0, 0] as [number, number, number], max: [100, 20, 20] as [number, number, number] } }
+    { name: "body:step-object-1", shape: { min: [0, 0, 0] as [number, number, number], max: [60, 20, 20] as [number, number, number] } },
+    { name: "body:step-object-2", shape: { min: [60, 0, 0] as [number, number, number], max: [100, 20, 20] as [number, number, number] } }
   ];
   /** Tet4 reproduces the linear series-bar field exactly; this absorbs linear-solve round-off. */
   const CLOSED_FORM_RELATIVE_TOLERANCE = 1e-6;
@@ -77,19 +77,19 @@ describe("per-body STEP meshing (plan 036 R1.3)", () => {
     const tagged = { ...artifact, surfaceFacets: artifact.surfaceFacets.map((facet) => ({ ...facet, sourceSelectionRef: facet.center && faceOf(facet.center) })) };
     const E1 = 200e9;
     const E2 = 70e9;
-    const material = (id: string, youngModulus: number, poissonRatio: number) => ({ id, name: id, youngModulus, poissonRatio, density: 7850, yieldStrength: 250e6 });
-    const model = buildCoreModelFromCloudMesh({
-      study: {
-        type: "static_stress",
-        materialAssignments: [{ materialId: "series-a", bodyId: "step-object-1" }, { materialId: "series-b", bodyId: "step-object-2" }],
-        constraints: (["x0", "y0", "z0"] as const).map((face, index) => ({ id: `roller-${index}`, type: "prescribed_displacement", selectionRef: face, parameters: { component: face[0], value: 0 } })),
-        loads: [{ id: "pull", type: "force", selectionRef: "xL", parameters: { value: 8000, direction: [1, 0, 0] } }]
-      },
-      // Equal lateral strain (nu/E) keeps the bonded interface free of transverse stress.
-      materials: [material("series-a", E1, 0.3), material("series-b", E2, 0.3 * (E2 / E1))],
-      volumeMesh: tagged,
-      analysisType: "static_stress"
+    // Equal lateral strain (nu/E) keeps the bonded interface free of transverse stress.
+    const material = (id: string, youngsModulus: number, poissonRatio: number) => ({
+      id, name: id, category: "metal" as const, youngsModulus, poissonRatio, density: 7850, yieldStrength: 250e6, verification: "user_supplied_unverified" as const
     });
+    const model = coreModelOnMesh(tagged, studyFixture({
+      materialAssignments: [["series-a", "step-object-1"], ["series-b", "step-object-2"]].map(([materialId, bodyId]) => ({
+        id: bodyId, materialId, bodyId, selectionRef: "body", parameters: {}, status: "complete"
+      })),
+      constraints: (["x0", "y0", "z0"] as const).map((face, index) => ({
+        id: `roller-${index}`, type: "prescribed_displacement", selectionRef: face, parameters: { component: face[0], value: 0 }, status: "complete"
+      })),
+      loads: [{ id: "pull", type: "force", selectionRef: "xL", parameters: { value: 8000, direction: [1, 0, 0] }, status: "complete" }]
+    }), [material("series-a", E1, 0.3), material("series-b", E2, 0.3 * (E2 / E1))]);
     expect(model.elementBlocks.map((block) => [block.name, block.material])).toEqual([["body:step-object-1", "series-a"], ["body:step-object-2", "series-b"]]);
 
     const solved = solveStaticLinearTet(model);
@@ -115,10 +115,47 @@ describe("per-body STEP meshing (plan 036 R1.3)", () => {
       elementOrder: 1,
       meshSizeMm: 8,
       bodyIdentities: [
-        { name: "body:step-object-1", bounds: { min: [0, -10, 0], max: [160, 10, 10] } },
-        { name: "body:step-object-2", bounds: { min: [-10, -30, 0], max: [10, 30, 10] } }
+        { name: "body:step-object-1", shape: { min: [0, -10, 0], max: [160, 10, 10] } },
+        { name: "body:step-object-2", shape: { min: [-10, -30, 0], max: [10, 30, 10] } }
       ]
     })).rejects.toThrow(/STEP bodies overlap[\s\S]*use one material for the whole model\.$/);
+  });
+});
+
+describe("a body that is left out as a payload, beside per-body materials", () => {
+  /** A wedge too sharp for good elements, so that the mesher goes on to repair it, and a box above it. */
+  async function wedgeAndPayloadStep(): Promise<string> {
+    const gmsh = await loadGmshWasm();
+    gmsh.initialize();
+    try {
+      gmsh.option.setNumber("General.Terminal", 0);
+      const { occ } = gmsh.model;
+      const corners = [[0, 0], [40, 0], [40, 0.4]].map(([x, z]) => occ.addPoint(x!, 0, z!));
+      const edges = corners.map((corner, index) => occ.addLine(corner, corners[(index + 1) % 3]!));
+      occ.extrude([2, occ.addPlaneSurface([occ.addCurveLoop(edges)])], 0, 20, 0);
+      occ.addBox(5, 5, 8, 8, 6, 12);
+      occ.synchronize();
+      gmsh.write("/wedge.step");
+      return gmsh.FS.readFile("/wedge.step", { encoding: "utf8" }) as string;
+    } finally {
+      gmsh.finalize();
+    }
+  }
+
+  it("does not stop the repair of the body that stays", { timeout: 300_000 }, async () => {
+    const wedge = { min: [0, 0, 0] as [number, number, number], max: [40, 20, 0.4] as [number, number, number] };
+    const payload = { min: [5, 5, 8] as [number, number, number], max: [13, 11, 20] as [number, number, number] };
+    const repairPhases: string[] = [];
+    const result = await meshStepToMshV2(await wedgeAndPayloadStep(), {
+      elementOrder: 1,
+      meshSizeMm: 10,
+      structuralBodies: [wedge],
+      bodyIdentities: [{ name: "body:wedge", shape: wedge }, { name: "body:payload", shape: payload }],
+      onPhase: ({ attempt, phase }) => { if (attempt?.stage === "repair") repairPhases.push(phase); }
+    });
+    expect(repairPhases).toContain("write");
+    const artifact = parseGmshMeshToCoreVolumeMesh(result.msh, { units: "mm" });
+    expect(new Set(artifact.elements.map((element) => element.physicalName))).toEqual(new Set(["body:wedge"]));
   });
 });
 

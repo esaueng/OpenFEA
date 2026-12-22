@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { WEBGPU_DEVICE_LOST_CODE, WEBGPU_OUT_OF_MEMORY_CODE } from "./workers/openfeaCoreSolve";
+import { WEBGPU_DEVICE_LOST_CODE, WEBGPU_OUT_OF_MEMORY_CODE } from "@openfea/core-adapter";
 import { isAllocationFailure, reportFailureDiagnostic, setFailureDiagnosticSink } from "./diagnosticSink";
 
 class InternalError extends Error { override name = "InternalError"; }

@@ -4,9 +4,9 @@ import { describe, expect, test } from "vitest";
 import { STRESS_RAMP } from "../resultColorScale";
 
 const css = readFileSync(resolve(__dirname, "app.css"), "utf8").replace(/\r\n/g, "\n");
+const shellCss = readFileSync(resolve(__dirname, "shell.css"), "utf8");
 const tokens = readFileSync(resolve(__dirname, "../theme/tokens.css"), "utf8");
-const cadViewer = readFileSync(resolve(__dirname, "../components/CadViewer.tsx"), "utf8");
-const appSource = readFileSync(resolve(__dirname, "../WorkspaceApp.tsx"), "utf8");
+const viewerPane = readFileSync(resolve(__dirname, "../components/workspace/ViewerPane.tsx"), "utf8");
 const rightPanel = [
   "RightPanel.tsx",
   "panels/PanelChrome.tsx",
@@ -44,9 +44,11 @@ function cssRule(selector: string) {
 
 /** The rule whose selector list starts a line with exactly `selector`, so a longer
  *  selector that merely ends the same way (a theme override) cannot shadow it. */
-function baseRule(selector: string) {
-  return css.match(new RegExp(`^${selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*\\{(?<body>[\\s\\S]*?)\\n\\}`, "m"))?.groups?.body ?? "";
+function baseRule(selector: string, sheet = css) {
+  return sheet.match(new RegExp(`^${selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*\\{(?<body>[\\s\\S]*?)\\n\\}`, "m"))?.groups?.body ?? "";
 }
+
+const shellRule = (selector: string) => baseRule(selector, shellCss);
 
 /** A control dimension in px, resolving `var(--control-h-*)` through tokens.css. */
 function resolvedControlPx(rule: string, property: "min-height" | "height" | "width"): number {
@@ -73,9 +75,6 @@ describe("app CSS", () => {
   test("centers model import progress over the viewer", () => {
     const importOverlay = cssRule(".viewer-import-overlay");
 
-    expect(cadViewer).toContain('aria-busy={props.importingModelFilename ? true : undefined}');
-    expect(cadViewer).toContain('className="viewer-import-overlay" role="status"');
-    expect(cadViewer).toContain("Large files may take a while.");
     expect(importOverlay).toMatch(/position:\s*absolute/);
     expect(importOverlay).toMatch(/inset:\s*0/);
     expect(importOverlay).toMatch(/place-items:\s*center/);
@@ -88,7 +87,7 @@ describe("app CSS", () => {
     // readable in one place. Bare z-index values are still allowed for ordering
     // siblings inside a single component's stacking context.
     const scale = ["--z-base", "--z-viewer-overlay", "--z-sticky-topbar", "--z-log-drawer", "--z-viewer-import-overlay",
-      "--z-modal-backdrop", "--z-popover", "--z-gallery-backdrop",
+      "--z-popover-backdrop", "--z-popover", "--z-modal-backdrop", "--z-gallery-backdrop",
       "--z-tooltip", "--z-skip-link"];
     const depths = scale.map((name) => {
       const match = tokens.match(new RegExp(`${name}:\\s*(\\d+);`));
@@ -100,6 +99,14 @@ describe("app CSS", () => {
 
     const bareDepths = [...css.matchAll(/z-index:\s*(\d+);/gu)].map((match) => Number(match[1]));
     expect(bareDepths.every((depth) => depth === 1), `unnamed app layer depth in app.css: ${bareDepths.filter((depth) => depth !== 1).join(", ")}`).toBe(true);
+  });
+
+  test("modal dialogs cover every popover, the storage card included", () => {
+    const depth = (name: string) => Number(tokens.match(new RegExp(`${name}:\\s*(\\d+);`))?.[1]);
+    expect(baseRule(".storage-recovery-card")).toMatch(/z-index:\s*var\(--z-popover\)/);
+    expect(baseRule(".workflow-modal-backdrop")).toMatch(/z-index:\s*var\(--z-modal-backdrop\)/);
+    expect(depth("--z-modal-backdrop")).toBeGreaterThan(depth("--z-popover"));
+    expect(depth("--z-popover")).toBeGreaterThan(depth("--z-popover-backdrop"));
   });
 
   test("does not ship the removed viewer reset HUD button styles", () => {
@@ -150,14 +157,11 @@ describe("app CSS", () => {
     expect(legendScale).toMatch(/height:\s*calc\(10px\s*\*\s*var\(--analysis-legend-scale,\s*1\)\)/);
     expect(legendScale).not.toMatch(/background:/);
     expect(css).not.toContain(".analysis-legend.safety-scale");
-    expect(cadViewer).toContain('style={{ background: resultScaleCssGradient(colorScale) }}');
     // Tick values sit at the legend's base size: at 0.9x they rendered below 10px.
     expect(cssRule(".legend-values")).toMatch(/font-size:\s*calc\(var\(--fs-mini\)\s*\*\s*var\(--analysis-legend-scale,\s*1\)\)/);
   });
 
   test("styles workspace keyboard shortcut hints", () => {
-    const workflowNavButton = cssRule(".workflow-nav button");
-    const workflowNavKbd = cssRule(".workflow-nav kbd");
     const shortcutGuide = cssRule(".shortcut-guide");
     const shortcutList = cssRule(".shortcut-list");
     const shortcutItem = cssRule(".shortcut-item");
@@ -165,10 +169,6 @@ describe("app CSS", () => {
     const shortcutPopover = cssRule(".shortcut-popover");
     const shortcutBackdrop = cssRule(".shortcut-popover-backdrop");
 
-    expect(workflowNavButton).toMatch(/display:\s*flex/);
-    expect(workflowNavButton).toMatch(/justify-content:\s*space-between/);
-    expect(workflowNavKbd).toMatch(/font-family:\s*var\(--font-mono\)/);
-    expect(workflowNavKbd).toMatch(/border:\s*var\(--border-thin\)/);
     expect(shortcutGuide).toMatch(/border:\s*var\(--border-thin\)/);
     expect(shortcutList).toMatch(/grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\)/);
     expect(shortcutItem).toMatch(/grid-template-columns:\s*auto\s+minmax\(0,\s*1fr\)/);
@@ -177,13 +177,14 @@ describe("app CSS", () => {
     expect(shortcutPopover).toMatch(/box-shadow:\s*var\(--shadow-panel\)/);
     expect(shortcutBackdrop).toMatch(/position:\s*fixed/);
     expect(shortcutBackdrop).toMatch(/inset:\s*0/);
-    expect(shortcutBackdrop).toMatch(/z-index:\s*var\(--z-modal-backdrop\)/);
+    expect(shortcutBackdrop).toMatch(/z-index:\s*var\(--z-popover-backdrop\)/);
   });
 
   test("keeps compact interactive controls at least 24px high", () => {
     // Resolved through the control tier, so the guarantee holds whether a rule states
     // the size or takes --control-h-sm.
-    expect(resolvedControlPx(baseRule(".step-nav-step"), "min-height")).toBeGreaterThanOrEqual(24);
+    expect(resolvedControlPx(shellRule(".outline-row.level-3"), "min-height")).toBeGreaterThanOrEqual(24);
+    expect(resolvedControlPx(shellRule(".outline-row-menu"), "height")).toBeGreaterThanOrEqual(24);
     expect(resolvedControlPx(baseRule(".tooltip-trigger"), "width")).toBeGreaterThanOrEqual(24);
     expect(resolvedControlPx(baseRule(".tooltip-trigger"), "height")).toBeGreaterThanOrEqual(24);
     expect(resolvedControlPx(baseRule(".status-tabs button"), "min-height")).toBeGreaterThanOrEqual(24);
@@ -196,26 +197,6 @@ describe("app CSS", () => {
     expect(floatingExportMenu).toMatch(/right:\s*auto/);
     expect(floatingExportMenu).toMatch(/max-height:\s*calc\(100vh\s*-\s*24px\)/);
     expect(floatingExportMenu).toMatch(/overflow-y:\s*auto/);
-  });
-
-  test("balances the four Run analysis types in a two-column grid", () => {
-    const runAnalysisType = cssRule(".segmented.run-analysis-type");
-    const evenButtons = cssRule(".segmented.run-analysis-type button:nth-child(2n)");
-    const firstRowButtons = cssRule(".segmented.run-analysis-type button:nth-child(-n + 2)");
-
-    expect(runAnalysisType).toMatch(/grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/);
-    expect(evenButtons).toMatch(/border-right:\s*0/);
-    expect(firstRowButtons).toMatch(/border-bottom:\s*var\(--border-thin\)/);
-  });
-
-  test("balances the four sample analysis types in a two-column grid", () => {
-    const sampleAnalysisType = cssRule(".segmented.sample-analysis-type-grid");
-    const evenButtons = cssRule(".segmented.sample-analysis-type-grid button:nth-child(2n)");
-    const firstRowButtons = cssRule(".segmented.sample-analysis-type-grid button:nth-child(-n + 2)");
-
-    expect(sampleAnalysisType).toMatch(/grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/);
-    expect(evenButtons).toMatch(/border-right:\s*0/);
-    expect(firstRowButtons).toMatch(/border-bottom:\s*var\(--border-thin\)/);
   });
 
   test("keeps light mode shared text colors above contrast requirements", () => {
@@ -260,10 +241,9 @@ describe("app CSS", () => {
     expect(alignments).toEqual(["center", "safe center"]);
   });
 
-  test("lays the start screen out as one column with three-up actions and samples (plan 035, 5)", () => {
+  test("lays the start screen out as one column with three-up actions (plan 035, 5)", () => {
     const startColumn = cssRule(".start-column");
     const actionGrid = cssRule(".start-action-grid");
-    const sampleGrid = cssRule(".start-sample-grid");
     const recentEmpty = cssRule(".recent-projects-empty");
     // Every 980px block, not the first: the top-bar stepper has its own one earlier in the file.
     const narrowTier = [...css.matchAll(/@media \(max-width: 980px\) \{(?<body>[\s\S]*?)\n\}/g)].map((match) => match.groups?.body ?? "").join("\n");
@@ -271,8 +251,7 @@ describe("app CSS", () => {
     expect(startColumn).toMatch(/width:\s*min\(880px,\s*100%\)/);
     expect(startColumn).toMatch(/z-index:\s*1/);
     expect(actionGrid).toMatch(/grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\)/);
-    expect(sampleGrid).toMatch(/grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\)/);
-    expect(narrowTier).toMatch(/\.start-action-grid,\n\s*\.start-sample-grid \{\n\s*grid-template-columns:\s*minmax\(0,\s*1fr\)/);
+    expect(narrowTier).toMatch(/\.start-action-grid \{\n\s*grid-template-columns:\s*minmax\(0,\s*1fr\)/);
     expect(recentEmpty).toMatch(/border:\s*1px dashed var\(--color-border-strong\)/);
     // The sample-menu page and its Back/Load controls are gone.
     expect(css).not.toContain(".start-brand.sample-menu-open");
@@ -285,29 +264,6 @@ describe("app CSS", () => {
     expect(sectionTitle).toMatch(/font-size:\s*var\(--fs-md\)/);
     expect(sectionTitle).not.toMatch(/text-transform/);
     expect(baseRule(".recent-projects h2")).not.toMatch(/text-transform:\s*uppercase/);
-  });
-
-  test("uses the start screen background for the required simulation type screen", () => {
-    const simulationTypeScreen = cssRule(".simulation-type-screen");
-    const simulationTypeGrid = cssRule(".simulation-type-screen::before");
-
-    expect(simulationTypeScreen).toMatch(/radial-gradient\(ellipse\s+80%\s+50%\s+at\s+50%\s+0%/);
-    expect(simulationTypeGrid).toMatch(/background-size:\s*42px\s+42px/);
-  });
-
-  test("frames simulation showcase renders with native overlays", () => {
-    const showcase = cssRule(".analysis-showcase");
-    const showcaseImg = cssRule(".analysis-showcase img");
-    const overlay = cssRule(".analysis-showcase-overlay");
-    const activeShowcase = cssRule(".simulation-choice-card.active .analysis-showcase");
-
-    expect(showcase).toMatch(/position:\s*relative/);
-    expect(showcase).toMatch(/aspect-ratio:\s*2\s*\/\s*1/);
-    expect(showcase).toMatch(/overflow:\s*hidden/);
-    expect(showcaseImg).toMatch(/object-fit:\s*cover/);
-    expect(overlay).toMatch(/position:\s*absolute/);
-    expect(overlay).toMatch(/pointer-events:\s*none/);
-    expect(activeShowcase).toMatch(/border-color:\s*color-mix\(in srgb,\s*var\(--color-accent\)\s*72%,\s*transparent\)/);
   });
 
   test("keeps the start screen footer in the column, local status left and credits right", () => {
@@ -439,26 +395,6 @@ describe("app CSS", () => {
     expect(cssRule(".coffee-label")).toMatch(/display:\s*inline-flex/);
   });
 
-  test("covers the gap between the viewer mounting and the scene drawing", () => {
-    // CadViewer's own render returns in tens of milliseconds; the seconds-long blank on a
-    // cold boot is the Three scene building inside <Canvas>. The overlay is a DOM sibling
-    // of the canvas so it paints in that first fast render.
-    expect(cadViewer).toContain("<strong>Preparing the 3D view…</strong>");
-    expect(cadViewer).toContain('<SceneFirstFrameSignal onPainted={handleScenePainted} />');
-    // addAfterEffect fires AFTER a rendered frame; useFrame runs before one, so it would
-    // clear the overlay a frame early. Matched against the function's own body.
-    const signalBody = cadViewer.match(/function SceneFirstFrameSignal\([\s\S]*?\n\}/)?.[0] ?? "";
-    expect(signalBody).toContain("addAfterEffect(");
-    expect(signalBody).not.toContain("useFrame(");
-    // Held back so a warm mount never flashes it, and bounded so a scene that never draws
-    // leaves a bare viewport rather than a spinner promising a model that is not coming.
-    expect(cadViewer).toMatch(/SCENE_LOADING_REVEAL_MS = \d+/);
-    expect(cadViewer).toMatch(/SCENE_LOADING_TIMEOUT_MS = \d+/);
-    expect(cadViewer).toContain('setSceneLoadingPhase("expired")');
-    // Never stacked on top of the model-import overlay.
-    expect(cadViewer).toContain('{!props.importingModelFilename && !scenePainted && sceneLoadingPhase === "visible" ? (');
-  });
-
   test("gives the viewer's loading fallback the same treatment as the import overlay", () => {
     // .viewer-loading had no rule at all, so the Suspense fallback rendered unstyled text
     // in the corner of a black box — the first thing a returning user sees on a cold boot.
@@ -466,9 +402,9 @@ describe("app CSS", () => {
 
     expect(loading).toMatch(/display:\s*grid/);
     expect(loading).toMatch(/place-items:\s*center/);
-    expect(appSource).toContain('className="viewer-shell viewer-loading"');
-    expect(appSource).toContain('<span className="viewer-import-spinner" aria-hidden="true" />');
-    expect(appSource).toContain('<strong>Preparing the 3D view…</strong>');
+    expect(viewerPane).toContain('className="viewer-shell viewer-loading"');
+    expect(viewerPane).toContain('<span className="viewer-import-spinner" aria-hidden="true" />');
+    expect(viewerPane).toContain('<strong>Preparing the 3D view…</strong>');
     // The spinner it reuses already opts out of animation under reduced motion.
     expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\) \{\s*\.viewer-import-spinner \{\s*animation:\s*none/);
   });
@@ -535,7 +471,6 @@ describe("app CSS", () => {
       [".brand-button", "min-height"], [".breadcrumb-button", "min-height"], [".breadcrumb-input", "min-height"],
       [".icon-button", "height"], [".icon-button", "width"], [".topbar-action", "min-height"],
       [".storage-status-button", "min-height"], [".storage-recovery-close", "height"], [".shortcut-popover-close", "height"],
-      [".step-nav-step", "min-height"],
       [".tooltip-trigger", "height"], [".segmented button", "min-height"], [".text-button", "min-height"],
       [".remove-glyph", "height"], [".status-tabs button", "min-height"], [".status-link", "min-height"],
       [".log-copy-button,\n.log-clear-button", "min-height"], [".viewer-toolbar button,\n.viewer-toolbar-icon", "min-height"],
@@ -655,25 +590,6 @@ describe("app CSS", () => {
     expect(cssRule(".tip-card")).toMatch(/background:\s*color-mix/);
   });
 
-  test("themes the in-canvas scene labels", () => {
-    // These are drawn into the WebGL canvas, so no DOM contrast check can reach them —
-    // which is how a palette built entirely for the dark viewport survived. Measured on the
-    // light ground the load callout ran about 1.7:1; the light entries clear 8:1.
-    expect(cadViewer).toContain("const SceneThemeContext = createContext<ThemeMode>");
-    expect(cadViewer).toContain("<SceneThemeContext.Provider value={props.themeMode}>");
-    expect(cadViewer).toMatch(/function sceneLabelColors\(tone: SceneLabelTone, themeMode: ThemeMode/);
-    expect(cadViewer).toMatch(/const themeMode = useContext\(SceneThemeContext\);\n\s*const colors = sceneLabelColors\(tone, themeMode\);/);
-    expect(cadViewer).toContain('sceneLabelColors("dimension", useContext(SceneThemeContext))');
-    // Every tone carries both roles, so no tone can silently fall back to dark-only.
-    const palette = cadViewer.match(/const SCENE_LABEL_PALETTE[\s\S]*?\n\};/)?.[0] ?? "";
-    for (const tone of ["max", "mid", "min", "load", "active-load", "payload-mass", "dimension", "print", "support", "default"]) {
-      expect(palette, `missing tone ${tone}`).toMatch(new RegExp(`"?${tone}"?:\\s*\\{ dark:.*light:`));
-    }
-    // NOT seeded from the document root: theme-light lives on the .app-shell div, so the
-    // root always reports the dark tokens.
-    expect(cadViewer).not.toMatch(/getComputedStyle\(document\.documentElement\)/);
-  });
-
   test("keeps the CSS ramp tokens in step with the one TypeScript definition", () => {
     // The ramp is hand-maintained in four places in three formats. The three TypeScript
     // consumers import STRESS_RAMP; CSS cannot, so this is the guard that stops tokens.css
@@ -725,12 +641,12 @@ describe("app CSS", () => {
     // No uppercase tracked eyebrows inside the panel; the chrome keeps them.
     const eyebrowGroup = css.replace(/\/\*[\s\S]*?\*\//g, "").match(/^[^{}]*\{\s*font-family:\s*var\(--font-mono\);\s*font-size:\s*var\(--fs-mini\);\s*letter-spacing:\s*var\(--ls-eyebrow\);\s*text-transform:\s*uppercase;\s*\}/m)?.[0] ?? "";
     expect(eyebrowGroup).toContain(".app-crash-eyebrow");
-    for (const selector of [".panel-eyebrow", ".section-title", ".editable-list h3"]) {
+    for (const selector of [".panel-section h2", ".section-title", ".editable-list h3"]) {
       expect(eyebrowGroup, selector).not.toContain(selector);
     }
     expect(baseRule(".result-headline-item span")).not.toMatch(/text-transform/);
 
-    // The step navigation is the panel's primary action and gets the touch-size floor.
-    expect(baseRule(".workflow-nav button")).toMatch(/min-height:\s*var\(--control-h-touch\);/);
+    // The next step is the panel's way on and gets the touch-size floor.
+    expect(shellRule(".panel-next")).toMatch(/min-height:\s*var\(--control-h-touch\);/);
   });
 });

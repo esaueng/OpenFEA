@@ -1,26 +1,11 @@
-import { describe, expect, test } from "vitest";
-import { solverSurfaceMeshFromModel, type OpenFEAModelJson, type SolverSurfaceMesh, type SurfaceFacetJson, type SurfaceSetJson } from "@openfea/core";
+import { createKernelSync, KernelMemoryError } from "@openfea/kernel";
+import { describe, expect, test, vi } from "vitest";
+import { MAX_CORE_MODEL_ELEMENTS, solverSurfaceMeshFromModel, type OpenFEAModelJson, type SolverSurfaceMesh, type SurfaceFacetJson, type SurfaceSetJson } from "@openfea/core";
 import { solveCoreStatic } from "@openfea/solver-cpu";
 import { createStructuredCantileverModel } from "../../../packages/solver-cpu/tests/helpers";
-import { ResultSummarySchema, type DisplayModel, type RunVariantResult, type Study } from "@openfea/schema";
-import {
-  autoSolverBackend,
-  bracketMeshSizeMmForPreset,
-  buildOpenFeaCoreModelForStudy,
-  geometrySourceForStudy,
-  displayComponentToSolverFrame,
-  displayDirectionToSolverFrame,
-  explicitSolverBackend,
-  openFeaCoreEligibility,
-  resolveSolverBackend,
-  selectionPlaneMatches,
-  selectionPlaneTolerance,
-  staticEnvelopeVariant,
-  studyForCoreGeometryDispatch,
-  topologySpanIsUsable,
-  trySolveOpenFeaCoreStudy,
-  type CoreMeshStatistics
-} from "./index";
+import { MAX_RESULT_FIELD_VALUES, ResultSummarySchema, StudySchema, type DisplayModel, type Load, type RunVariantResult, type StructuralResultSummary, type Study } from "@openfea/schema";
+import { autoSolverBackend, bracketMeshSizeMmForPreset, buildOpenFeaCoreModelForStudy, geometrySourceForStudy, displayComponentToSolverFrame, displayPointToSolverFrame, displayDirectionToSolverFrame, explicitSolverBackend, openFeaCoreEligibility, resolveSolverBackend, topologySpanIsUsable, type CoreMeshStatistics } from "./index";
+import { solverWarnings, staticEnvelopeVariant, trySolveOpenFeaCoreStudy } from "./solve";
 
 function studyFixture(overrides: Partial<Study> = {}): Study {
   return {
@@ -87,22 +72,6 @@ function bracketDisplayModelFixture(): DisplayModel {
 }
 
 describe("topology mapping tolerance policy", () => {
-  test("makes the same selection-plane decision for equivalent metre and millimetre geometry", () => {
-    const axisSpanMeters = 0.18;
-    const characteristicLengthMeters = Math.hypot(0.18, 0.024, 0.024);
-    const scale = 1_000;
-
-    expect(selectionPlaneTolerance(axisSpanMeters * scale, characteristicLengthMeters * scale))
-      .toBeCloseTo(selectionPlaneTolerance(axisSpanMeters, characteristicLengthMeters) * scale, 12);
-
-    const insideRelativeOffset = axisSpanMeters * 0.5e-5;
-    const outsideRelativeOffset = axisSpanMeters * 2e-5;
-    expect(selectionPlaneMatches(insideRelativeOffset, axisSpanMeters, characteristicLengthMeters)).toBe(true);
-    expect(selectionPlaneMatches(insideRelativeOffset * scale, axisSpanMeters * scale, characteristicLengthMeters * scale)).toBe(true);
-    expect(selectionPlaneMatches(outsideRelativeOffset, axisSpanMeters, characteristicLengthMeters)).toBe(false);
-    expect(selectionPlaneMatches(outsideRelativeOffset * scale, axisSpanMeters * scale, characteristicLengthMeters * scale)).toBe(false);
-  });
-
   test("uses machine precision only to reject numerically collapsed spans", () => {
     expect(topologySpanIsUsable(0, 1)).toBe(false);
     expect(topologySpanIsUsable(32 * Number.EPSILON, 1)).toBe(false);
@@ -176,14 +145,13 @@ describe("display to solver frame conversion", () => {
     expect(displayDirectionToSolverFrame([0, -1, 0], undefined)).toEqual([0, -1, 0]);
   });
 
-  test("rewrites study load directions for cloud geometry dispatch", () => {
+  test("applies display-frame load directions in the solver frame", () => {
     const study = studyFixture({
       loads: [{ id: "load-1", type: "force", selectionRef: "selection-load-face", parameters: { value: 500, units: "N", direction: [0, -1, 0] }, status: "complete" }]
     });
-    const dispatched = studyForCoreGeometryDispatch(study, cantileverDisplayModel());
-    expect(dispatched.loads[0]?.parameters.direction).toEqual([0, 0, -1]);
-    expect(dispatched.loads[0]?.parameters.value).toBe(500);
-    // The original study must stay in display space for the viewer and local solves.
+    const { model } = buildOpenFeaCoreModelForStudy(study, cantileverDisplayModel());
+    expect(model.loads.map((load) => load.type === "surfaceForce" ? load.totalForce.map((value) => value + 0) : load.type)).toEqual([[0, 0, -500]]);
+    // The study itself stays in display space for the viewer.
     expect(study.loads[0]?.parameters.direction).toEqual([0, -1, 0]);
   });
 
@@ -198,11 +166,6 @@ describe("display to solver frame conversion", () => {
         { id: "all", type: "fixed", selectionRef: "selection-fixed-face", parameters: {}, status: "complete" }
       ]
     });
-    const dispatched = studyForCoreGeometryDispatch(study, sample);
-    expect(dispatched.constraints[0]?.parameters.components).toEqual(["z"]);
-    expect(dispatched.constraints[1]?.parameters).toEqual({});
-    expect(study.constraints[0]?.parameters.components).toEqual(["y"]);
-
     const { model } = buildOpenFeaCoreModelForStudy(study, sample);
     expect(model.boundaryConditions.map((condition) => "components" in condition ? condition.components : undefined)).toEqual([["z"], ["x", "y", "z"]]);
   });
@@ -365,7 +328,15 @@ describe("advanced load adapter contracts", () => {
     const coreBuild = buildOpenFeaCoreModelForStudy(study, cantileverDisplayModel());
     const remote = coreBuild.model.loads.find((load) => load.type === "remoteForce");
     expect(remote).toMatchObject({ type: "remoteForce", totalForce: [0, 0, -200] });
-    expect(remote?.type === "remoteForce" ? remote.remotePoint.every(Number.isFinite) : false).toBe(true);
+    // The beam is drawn 3.8 units long, from x = -1.9 and with its underside at y = -0.08.
+    const metres = 0.18 / 3.8;
+    if (remote?.type !== "remoteForce") throw new Error("Expected a remote force.");
+    [(2.4 + 1.9) * metres, 0.012, (0.8 + 0.08) * metres].forEach((value, axis) => expect(remote.remotePoint[axis]).toBeCloseTo(value, 12));
+    // Without its low end the scale comes from the top and the underside; with one side only there is none.
+    const { faces } = cantileverDisplayModel();
+    const facesWithout = (axis: number, sign: number) => faces.filter(({ normal }) => normal[axis] !== sign);
+    expect(displayPointToSolverFrame([0, 0, 0], { ...cantileverDisplayModel(), faces: facesWithout(0, -1) })![0]).toBeCloseTo(0.09, 2);
+    expect(displayPointToSolverFrame([0, 0, 0], { ...cantileverDisplayModel(), faces: facesWithout(0, -1).filter(({ normal }) => normal[1] !== -1) })).toBeNull();
     const solved = solveCoreStatic(coreBuild.model, { method: "sparse", solverMode: "sparse" });
     expect(solved.ok, solved.ok ? undefined : solved.error.message).toBe(true);
     if (!solved.ok) return;
@@ -410,8 +381,20 @@ describe("advanced load adapter contracts", () => {
     });
     expect(openFeaCoreEligibility(dynamicStudy, cantileverDisplayModel())).toEqual({
       ok: false,
-      reason: "Equivalent bolt preload is supported for static studies only."
+      reason: "Equivalent bolt preload is supported for static and buckling studies only."
     });
+  });
+
+  test("refuses entries and studies this version cannot solve", () => {
+    const study = StudySchema.parse({
+      ...studyFixture(),
+      loads: [{ id: "conv", type: "convection", selectionRef: "selection-load", parameters: {}, status: "complete" }]
+    });
+    const eligibility = openFeaCoreEligibility(study, cantileverDisplayModel());
+    expect(eligibility.ok ? "" : eligibility.reason).toMatch(/newer version of OpenFEA/);
+    const buckling = StudySchema.parse({ ...studyFixture(), type: "fatigue_v9" });
+    expect(openFeaCoreEligibility(buckling, cantileverDisplayModel()).ok).toBe(false);
+    expect(() => buildOpenFeaCoreModelForStudy(buckling, cantileverDisplayModel())).toThrow(/does not support this analysis type/);
   });
 });
 
@@ -452,6 +435,52 @@ describe("local core solve mesh statistics", () => {
     expect(stats!.freeDofs).toBeLessThan(stats!.totalDofs);
     expect(stats!.constrainedDofs).toBe(stats!.totalDofs - stats!.freeDofs);
     expect(stats!.representativeElementSizeMm).toBeGreaterThan(0);
+  });
+});
+
+describe("the force a static result was loaded with", () => {
+  const tip = (id: string, type: Load["type"], parameters: Record<string, unknown>) => ({ id, type, selectionRef: "selection-load-face", parameters, status: "complete" }) as Load;
+  const force = (id: string, value: number, direction: number[]) => tip(id, "force", { value, units: "N", direction });
+  const down = [0, -1, 0];
+  const up = [0, 1, 0];
+
+  function variantsOf(overrides: Partial<Study>) {
+    const solved = trySolveOpenFeaCoreStudy({ study: studyFixture({ meshSettings: { preset: "coarse", status: "complete" }, ...overrides } as Partial<Study>), runId: "run", displayModel: cantileverDisplayModel() });
+    if (!solved.ok) throw new Error(solved.reason);
+    return solved.result.variants!.map((variant) => variant.summary as StructuralResultSummary);
+  }
+
+  test("adds up the magnitudes of the applied forces, also where they cancel in the reaction", () => {
+    const [balanced] = variantsOf({ loads: [force("a", 1000, down), force("b", 950, up)] });
+    expect(balanced!.reactionForce).toBeCloseTo(50, 3);
+    expect(balanced!.loadSummary?.appliedLoadMagnitude).toBeCloseTo(1950, 6);
+    const [aligned] = variantsOf({ loads: [force("a", 1000, down), force("b", 950, down)] });
+    expect(aligned!.loadSummary?.appliedLoadMagnitude).toBeCloseTo(aligned!.reactionForce, 3);
+    // A pressure counts with its area: 2 MPa on the 24 x 24 mm end face.
+    const [pressed] = variantsOf({ loads: [tip("p", "pressure", { value: 2, units: "MPa" })] });
+    expect(pressed!.loadSummary?.appliedLoadMagnitude).toBeCloseTo(1152, 6);
+  });
+
+  test("scales each case of a combination with its factor", () => {
+    const [, , combined, envelope] = variantsOf({
+      loads: [force("a", 500, down), force("b", 250, down)],
+      loadCases: [{ id: "a", name: "A", enabled: true, loadIds: ["a"] }, { id: "b", name: "B", enabled: true, loadIds: ["b"] }],
+      loadCombinations: [{ id: "c", name: "C", enabled: true, factors: [{ caseId: "a", factor: 1 }, { caseId: "b", factor: -0.5 }] }]
+    });
+    expect(combined!.reactionForce).toBeCloseTo(375, 3);
+    expect(combined!.loadSummary?.appliedLoadMagnitude).toBeCloseTo(625, 6);
+    expect(envelope!.loadSummary).toBeUndefined();
+  });
+
+  test("names no force where something else loads the part too", () => {
+    const [heated] = variantsOf({ loads: [force("a", 500, down), tip("t", "temperature", { value: 80, referenceTemperature: 20, units: "degC" })] });
+    expect(heated!.loadSummary).toBeUndefined();
+    const study = studyFixture();
+    const [moved] = variantsOf({
+      loads: [force("a", 500, down)],
+      constraints: [...study.constraints, { id: "pd", type: "prescribed_displacement", selectionRef: "selection-load-face", parameters: { value: 0.5, units: "mm", component: "x" }, status: "complete" }]
+    } as Partial<Study>);
+    expect(moved!.loadSummary).toBeUndefined();
   });
 });
 
@@ -511,6 +540,16 @@ describe("load-case run variants", () => {
     expect(surfaceNodeCount).toBeGreaterThan(0);
     expect(envelope?.governingVariantIndices?.stress.length).toBe(surfaceNodeCount);
     expect(envelope?.governingVariantIndices?.displacement.length).toBe(surfaceNodeCount);
+    // Each principal measure takes its own worst case per node: none of them follows from one case's tensor.
+    const cases = solved.result.variants!.slice(0, -1);
+    const measure = (variant: RunVariantResult, component: string) => variant.fields.find((field) => field.location === "node" && field.component === component)!;
+    for (const [component, worst] of [["principal_max", Math.max], ["principal_min", Math.min], ["max_shear", Math.max]] as const) {
+      const fields = cases.map((variant) => measure(variant, component));
+      const shown = measure(envelope!, component);
+      expect(shown.values).toEqual(fields[0]!.values.map((_, node) => worst(...fields.map((field) => field.values[node]!))));
+      expect(shown).toMatchObject({ variantId: "envelope", min: Math.min(...shown.values), max: Math.max(...shown.values), units: "MPa" });
+    }
+    expect(envelope?.fields.some((field) => field.tensorValues)).toBe(false);
   });
 
   test("streams dynamic cases separately and retains only the active transient payload", () => {
@@ -598,7 +637,16 @@ describe("per-model solver backend resolution", () => {
     } as Study["meshSettings"];
   }
 
-  test("preserves a slender static solve's convergence warning in saved variant summaries", () => {
+  test("warns about partial convergence only when the residual is large enough to matter", () => {
+    const entry = (trueRelativeResidual?: number) => ({ partialConvergenceWarning: "partially converged", ...(trueRelativeResidual === undefined ? {} : { trueRelativeResidual }) });
+    expect(solverWarnings([entry(1.17e-10)])).toEqual([]);
+    expect(solverWarnings([entry(1e-6)])).toEqual([]);
+    expect(solverWarnings([entry(1.17e-10), entry(3e-5)])).toEqual([expect.objectContaining({ id: "partial-convergence", severity: "warning" })]);
+    // An unmeasured residual is not assumed to be small.
+    expect(solverWarnings([entry()])).toHaveLength(1);
+  });
+
+  test("keeps a slender static solve's harmless residual in the diagnostics, not in a warning", () => {
     const displayModel = cantileverDisplayModel();
     const model = createStructuredCantileverModel({ length: 40, width: 1, height: 1, force: 100, xDivisions: 40, yDivisions: 1, zDivisions: 1 });
     for (const [surfaceIndex, sourceSelectionRef, sourceFaceId] of [
@@ -617,17 +665,45 @@ describe("per-model solver backend resolution", () => {
       loadCombinations: [{ id: "combination", name: "Combination", enabled: true, factors: [{ caseId: "case-default", factor: 2 }] }]
     });
 
-    const outcome = trySolveOpenFeaCoreStudy({ study, displayModel, runId: "slender" });
+    // Conjugate gradients stall on this beam. They are only used when the factor does not fit.
+    const kernel = createKernelSync();
+    vi.spyOn(kernel, "analyze").mockImplementation(() => { throw new KernelMemoryError(2 ** 32); });
+    const outcome = trySolveOpenFeaCoreStudy({ study, displayModel, runId: "slender", kernel });
     expect(outcome.ok).toBe(true);
     if (!outcome.ok) return;
     expect(outcome.result.variants?.map((variant) => variant.kind)).toEqual(["case", "combination", "envelope"]);
-    for (const variant of outcome.result.variants ?? []) {
-      expect(ResultSummarySchema.parse(variant.summary).diagnostics).toContainEqual(expect.objectContaining({
-        id: "partial-convergence",
-        source: "solver",
-        message: expect.stringContaining("recomputed true relative residual")
-      }));
-    }
+    // A residual this small is no reason for a second warning.
+    const residuals = (outcome.result.diagnostics as Array<{ relativeResidual?: number }>).flatMap((entry) => entry.relativeResidual ?? []);
+    expect(residuals.length).toBeGreaterThan(0);
+    expect(Math.max(...residuals)).toBeLessThan(1e-6);
+    expect(ResultSummarySchema.parse(outcome.result.variants?.[0]?.summary).diagnostics).toEqual([expect.objectContaining({ id: "iterative-solver" })]);
+
+    const direct = trySolveOpenFeaCoreStudy({ study, displayModel, runId: "slender-direct" });
+    if (!direct.ok) throw new Error(direct.reason);
+    for (const variant of direct.result.variants ?? []) expect(ResultSummarySchema.parse(variant.summary).diagnostics).toEqual([]);
+  });
+
+  test("says how much memory the direct solver lacked", () => {
+    const [warning] = solverWarnings([{ linearSolver: { method: "iterative", fallbackReason: "factor-exceeds-memory", requiredBytes: 5.24e9, availableBytes: 2 ** 32 } }]);
+    expect(warning).toMatchObject({
+      id: "iterative-solver",
+      message: "The direct solver needs about 5.2 GB of memory for this mesh, and this browser can use 4.3 GB for it. An iterative solver was used instead. " +
+        "It is slower and less accurate on slender parts. To avoid it, use a coarser mesh, or a fine mesh only where it matters (local sizes)."
+    });
+  });
+
+  test("lets a stored result hold one value per element of the largest mesh", () => {
+    expect(MAX_RESULT_FIELD_VALUES).toBeGreaterThanOrEqual(MAX_CORE_MODEL_ELEMENTS);
+  });
+
+  test("reports a refused allocation outside the solver in words", () => {
+    const outcome = trySolveOpenFeaCoreStudy({
+      study: autoStudy(),
+      displayModel: cantileverDisplayModel(),
+      runId: "no-memory",
+      hooks: { onProgress: () => { throw new RangeError("Array buffer allocation failed"); } }
+    });
+    expect(outcome).toMatchObject({ ok: false, code: "out-of-memory", reason: expect.stringContaining("The browser ran out of memory during the solve.") as string });
   });
 
   test("treats unset, auto, legacy, retired-cloud, and unknown backend values as no explicit choice", () => {
@@ -897,7 +973,7 @@ describe("per-model solver backend resolution", () => {
     });
 
     expect(() => buildOpenFeaCoreModelForStudy(study, cantileverDisplayModel())).toThrow(
-      /could not map selection selection-step-face-3 to Core surface facets/
+      /^Support FS 1: the mesh has no surface for "STEP face 3"\./
     );
   });
 
@@ -1013,6 +1089,25 @@ describe("static result envelopes", () => {
     expect(envelope?.fields.find((field) => field.type === "displacement")).toMatchObject({ min: 2, max: 2 });
     // Without a surface mesh reference there is nothing to anchor a peak to.
     expect(envelope?.summary).not.toHaveProperty("peakLocations");
+  });
+
+  test("reports the governing case's unaveraged peak, the one its safety factor is based on", () => {
+    const variant = (id: string, maxStress: number, safetyFactor: number, node: number): RunVariantResult => ({
+      id,
+      name: id,
+      kind: "case",
+      summary: {
+        maxStress, maxStressUnits: "MPa", maxDisplacement: 1, maxDisplacementUnits: "mm", safetyFactor, reactionForce: 1, reactionForceUnits: "N",
+        peakLocations: { stress: { surfaceMeshId: "solver-surface", surfaceNodeIndex: node } }
+      },
+      fields: [
+        { id: `${id}-stress`, runId: "run", type: "stress", component: "von_mises", location: "node", values: [30, 32], min: 30, max: 32, units: "MPa", surfaceMeshRef: "solver-surface" },
+        { id: `${id}-displacement`, runId: "run", type: "displacement", location: "node", values: [1, 1], vectors: [[0, 0, 1], [0, 0, 1]], min: 1, max: 1, units: "mm", surfaceMeshRef: "solver-surface" }
+      ]
+    } as RunVariantResult);
+    const envelope = staticEnvelopeVariant([variant("case-a", 45, 2, 0), variant("case-b", 40, 2.25, 1)], "run");
+    expect(envelope.summary).toMatchObject({ maxStress: 45, safetyFactor: 2, peakLocations: { stress: { surfaceNodeIndex: 0 } } });
+    expect(envelope.fields[0]).toMatchObject({ values: [30, 32], max: 32 });
   });
 
   test("locates envelope peaks at their solver surface nodes", () => {

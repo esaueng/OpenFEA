@@ -14,6 +14,7 @@ import {
   type SolveProgressEvent
 } from "../src";
 import { minimumPositiveFinite } from "../src/dynamic-mdof";
+import { barModel } from "./bar-model";
 
 const densityModel = {
   ...singleTetStaticFixture,
@@ -97,7 +98,7 @@ describe("solveDynamicLinearTetMDOF", () => {
       type: "bodyForceDensity",
       volume: 1 / 6,
       totalAppliedForce: [0, 0, -100],
-      distribution: "hrz_volume"
+      distribution: "consistent_volume"
     });
   });
 
@@ -196,6 +197,32 @@ describe("solveDynamicLinearTetMDOF", () => {
     expect(result.diagnostics.frameCount).toBe(4);
     expect(result.diagnostics.solver).toBe("opencae-core-mdof-newmark");
     expect(result.diagnostics.totalMass).toBeGreaterThan(0);
+  });
+
+  test("stores the peaks that fall between two output times", () => {
+    const bar = barModel({ size: [100, 10, 6], cells: [6, 1, 1] });
+    const suddenly: OpenFEAModelJson = {
+      ...bar,
+      loads: [{ name: "tip", type: "surfaceForce", surfaceSet: "right", totalForce: [0, 0, 10] }],
+      steps: [{ name: "step", type: "dynamicLinear", boundaryConditions: ["clamp"], loads: ["tip"], startTime: 0, endTime: 0.004, timeStep: 2e-5, outputInterval: 2e-5, loadProfile: "step", dampingRatio: 0.02 }]
+    };
+    const everyStep = solveDynamicLinearTetMDOF(suddenly);
+    const sparse = solveDynamicLinearTetMDOF(suddenly, { outputInterval: 0.002 });
+    if (!everyStep.ok || !sparse.ok) throw new Error("solve");
+
+    const { frames } = sparse.result;
+    const times = frames.map((frame) => frame.timeSeconds);
+    expect(times).toEqual([...times].sort((left, right) => left - right));
+    expect(times).toEqual(expect.arrayContaining([0, 0.002, 0.004]));
+    expect(times.length).toBeGreaterThan(3);
+    expect(times.length).toBeLessThanOrEqual(5);
+    expect(frames.map((frame) => [frame.frameIndex, frame.displacement.frameIndex])).toEqual(frames.map((_, index) => [index, index]));
+    expect(sparse.diagnostics.convergence.map((entry) => entry.timeSeconds)).toEqual(times);
+
+    expect(sparse.diagnostics.peakDisplacement).toBeCloseTo(everyStep.diagnostics.peakDisplacement, 12);
+    expect(sparse.diagnostics.maxVonMisesStress / everyStep.diagnostics.maxVonMisesStress).toBeGreaterThan(0.98);
+    const atOutputTimes = frames.filter((frame) => [0, 0.002, 0.004].includes(frame.timeSeconds));
+    expect(Math.max(...atOutputTimes.flatMap((frame) => [...frame.vonMisesPeak!.values])) / everyStep.diagnostics.maxVonMisesStress).toBeLessThan(0.9);
   });
 
   test("returns frame-aware Core result fields and a valid surface mesh", () => {

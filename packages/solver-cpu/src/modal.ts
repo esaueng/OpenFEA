@@ -1,9 +1,12 @@
-import type { NormalizedOpenFEAModel } from "@openfea/core";
+import { MAX_MODE_COUNT, type NormalizedOpenFEAModel } from "@openfea/core";
 import { modalMassParticipation, solverMassUnits } from "./modal-participation";
 import { modalCoreResultFromSolve } from "./results";
+import type { Kernel } from "@openfea/kernel";
+import { directUnlessIterative, LinearSystem, nodesOfFreeDofs, stageHooks, type LinearSolverDiagnostics, type LinearSolverMethod } from "./linear-system";
 import { boundedStructuralMaxDofs, structuralDofCount, structuralDofLimitError } from "./limits";
+import { interruptionError } from "./memory";
 import { getNormalizedModel } from "./solver";
-import { conjugateGradient, csrDiagonal, csrMatVec, norm, type CsrMatrix } from "./sparse";
+import { csrDiagonal, csrMatVec, norm, type CsrMatrix } from "./sparse";
 import { sparseRoundingGamma } from "./sparse-policy";
 import { expandFreeVector, prepareStructuralSystem, type PreparedStructuralSystem } from "./structural-system";
 import type {
@@ -26,7 +29,11 @@ const DEFAULT_SUBSPACE_ITERATIONS = 30;
 const DEFAULT_INNER_TOLERANCE = 1e-9;
 const FREQUENCY_ESTIMATE_INNER_TOLERANCE = 1e-8;
 const DEFAULT_FREQUENCY_ESTIMATE_ITERATIONS = 4;
-const DEFAULT_TET10_PROJECTION_DOF_THRESHOLD = 50_000;
+/** Relative eigenvalue gap wide enough to place the mode-count limit in. */
+const MODE_GAP = 1e-3;
+/** Shares of the progress meter: factorization, then the eigensolver, then checking the modes. */
+const FACTORED = 0.6;
+const SEEDED = 0.95;
 /**
  * Products summed in one row of r = Kx - lambda*M*x beyond the stiffness row:
  * the lumped-mass product and the subtraction. Sizes the gamma_n rounding bound.
@@ -39,14 +46,6 @@ const MODAL_RESIDUAL_EXTRA_TERMS = 2;
 const MODAL_FLOOR_STAGNATION_RATIO = 0.5;
 /** Jacobi stop for the projected Rayleigh-Ritz problem: |a_pq| <= eps * sqrt(|a_pp a_qq|). */
 const RAYLEIGH_RITZ_RELATIVE_OFF_DIAGONAL = Number.EPSILON;
-
-export type ModalMeshProjection = {
-  sourceElementOrder: "Tet10";
-  solveElementOrder: "Tet4";
-  sourceDofs: number;
-  solveDofs: number;
-  reason: "local-modal-performance";
-};
 
 export type ModalSubspaceMode = {
   modeIndex: number;
@@ -80,28 +79,26 @@ export type ModalSubspaceResult =
       /** Modes accepted at their rounding floor because the requested tolerance is below it. */
       precisionLimitedModes?: ModalPrecisionLimitedMode[];
       precisionLimitWarning?: string;
+      linearSolver: LinearSolverDiagnostics;
+      modeCountCheck?: ModeCountCheck;
     }
   | { ok: false; error: CpuSolverError };
+
+/**
+ * Independent count of the natural frequencies below a limit just above the
+ * highest reported mode. `counted` above `reported` means a mode was missed.
+ */
+export type ModeCountCheck = { belowHz: number; counted: number; reported: number };
 
 export function solveModalLinearTet(input: CpuSolverInput, options: ModalCpuOptions = {}): ModalCpuSolveResult {
   const normalized = getNormalizedModel(input);
   if (!normalized.ok) return normalized;
-  const sourceModel = normalized.model;
-  const sourceDofs = structuralDofCount(sourceModel);
-  const projected = linearizeTet10ModelForModal(sourceModel);
-  const model = projected.model;
+  const { model } = normalized;
   const dofs = structuralDofCount(model);
   const maxDofs = boundedStructuralMaxDofs(options.maxDofs);
   const limitError = structuralDofLimitError(dofs, maxDofs);
-  const dofLimit = { maximum: maxDofs, appliedTo: "solve_model" as const, sourceDofs, solveDofs: dofs };
-  if (limitError) {
-    return failure(limitError.code, limitError.message, {
-      dofs,
-      sourceDofs,
-      dofLimit,
-      ...(projected.projection ? { meshProjection: projected.projection } : {})
-    });
-  }
+  const dofLimit = { maximum: maxDofs, appliedTo: "solve_model" as const, sourceDofs: dofs, solveDofs: dofs };
+  if (limitError) return failure(limitError.code, limitError.message, { dofs, sourceDofs: dofs, dofLimit });
   const step = model.steps[options.stepIndex ?? 0];
   if (!step || step.type !== "modal") {
     return failure("invalid-modal-step", "Selected modal solve requires a modal step.");
@@ -113,7 +110,7 @@ export function solveModalLinearTet(input: CpuSolverInput, options: ModalCpuOpti
     );
   }
   const requestedModeCount = clampModeCount(options.modeCount ?? step.modeCount);
-  const prepared = prepareStructuralSystem(model, step.boundaryConditions, [], options.hooks, "Modal");
+  const prepared = prepareStructuralSystem(model, step.boundaryConditions, [], options.hooks, "Modal", undefined, options.kernel);
   if (!prepared.ok) return prepared;
   const tolerance = finitePositive(options.modalTolerance) ?? DEFAULT_MODAL_TOLERANCE;
   const subspace = solveModalSubspace(prepared.system, requestedModeCount, {
@@ -122,6 +119,8 @@ export function solveModalLinearTet(input: CpuSolverInput, options: ModalCpuOpti
     maxCgIterations: options.maxIterations,
     preconditioner: modalPreconditioner(options.preconditioner),
     ssorOmega: options.ssorOmega,
+    linearSolver: options.linearSolver,
+    kernel: options.kernel,
     hooks: options.hooks
   });
   if (!subspace.ok) return subspace;
@@ -137,13 +136,13 @@ export function solveModalLinearTet(input: CpuSolverInput, options: ModalCpuOpti
     free: prepared.system.free,
     totalMass: prepared.system.totalMass,
     massUnits: solverMassUnits(model),
-    computedOnProjectedModel: Boolean(projected.projection),
+    computedOnProjectedModel: false,
     // Report Γ with the same sign as the exported, sign-normalized shape.
     modes: subspace.modes.map((mode) => ({ modeIndex: mode.modeIndex, vector: signAlignedModeVector(mode.vector) }))
   });
   const diagnostics: ModalCpuDiagnostics = {
     dofs,
-    sourceDofs,
+    sourceDofs: dofs,
     dofLimit,
     freeDofs: prepared.system.free.length,
     constrainedDofs: prepared.system.constraints.size,
@@ -158,10 +157,8 @@ export function solveModalLinearTet(input: CpuSolverInput, options: ModalCpuOpti
       precisionLimitedModes: subspace.precisionLimitedModes,
       precisionLimitWarning: subspace.precisionLimitWarning
     } : {}),
-    ...(projected.projection ? {
-      approximationWarning: modalProjectionWarning(projected.projection),
-      meshProjection: projected.projection
-    } : {}),
+    linearSolver: subspace.linearSolver,
+    ...(subspace.modeCountCheck ? { modeCountCheck: subspace.modeCountCheck } : {}),
     solver: "opencae-core-block-shift-invert"
   };
   const result = { modes, massParticipation };
@@ -170,94 +167,6 @@ export function solveModalLinearTet(input: CpuSolverInput, options: ModalCpuOpti
     result: { ...result, coreResult: modalCoreResultFromSolve(model, result, diagnostics) },
     diagnostics
   };
-}
-
-/**
- * Reduce oversized quadratic meshes to their corner-node Tet4 topology for a
- * local modal solve. The source project and mesh are never mutated. A caller
- * receives structured projection diagnostics so the approximation cannot be
- * mistaken for a full quadratic solve.
- */
-export function linearizeTet10ModelForModal(
-  model: NormalizedOpenFEAModel,
-  dofThreshold = DEFAULT_TET10_PROJECTION_DOF_THRESHOLD
-): { model: NormalizedOpenFEAModel; projection?: ModalMeshProjection } {
-  const sourceDofs = model.counts.nodes * 3;
-  if (sourceDofs <= dofThreshold || !model.elementBlocks.some((block) => block.type === "Tet10")) {
-    return { model };
-  }
-
-  const cornerNodes = new Set<number>();
-  for (const block of model.elementBlocks) {
-    const nodeCount = block.type === "Tet10" ? 10 : 4;
-    for (let offset = 0; offset < block.connectivity.length; offset += nodeCount) {
-      for (let local = 0; local < 4; local += 1) cornerNodes.add(block.connectivity[offset + local]);
-    }
-  }
-  const sourceNodeIds = [...cornerNodes].sort((left, right) => left - right);
-  const oldToNew = new Int32Array(model.counts.nodes);
-  oldToNew.fill(-1);
-  sourceNodeIds.forEach((node, index) => { oldToNew[node] = index; });
-  const coordinates = new Float64Array(sourceNodeIds.length * 3);
-  for (let index = 0; index < sourceNodeIds.length; index += 1) {
-    const source = sourceNodeIds[index] * 3;
-    coordinates[index * 3] = model.nodes.coordinates[source];
-    coordinates[index * 3 + 1] = model.nodes.coordinates[source + 1];
-    coordinates[index * 3 + 2] = model.nodes.coordinates[source + 2];
-  }
-
-  const elementBlocks = model.elementBlocks.map((block) => {
-    const sourceNodeCount = block.type === "Tet10" ? 10 : 4;
-    const elementCount = block.connectivity.length / sourceNodeCount;
-    const connectivity = new Uint32Array(elementCount * 4);
-    for (let element = 0; element < elementCount; element += 1) {
-      for (let local = 0; local < 4; local += 1) {
-        connectivity[element * 4 + local] = mappedNode(oldToNew, block.connectivity[element * sourceNodeCount + local]);
-      }
-    }
-    return { ...block, type: "Tet4" as const, connectivity };
-  });
-  const nodeSets = model.nodeSets.map((nodeSet) => ({
-    ...nodeSet,
-    nodes: Uint32Array.from(new Set(Array.from(nodeSet.nodes)
-      .map((node) => oldToNew[node])
-      .filter((node) => node >= 0)))
-  }));
-  const surfaceFacets = model.surfaceFacets.map((facet) => ({
-    ...facet,
-    nodes: Uint32Array.from(Array.from(facet.nodes).slice(0, 3).map((node) => mappedNode(oldToNew, node)))
-  }));
-  const projectedModel: NormalizedOpenFEAModel = {
-    ...model,
-    nodes: { coordinates },
-    elementBlocks,
-    nodeSets,
-    surfaceFacets,
-    counts: { ...model.counts, nodes: sourceNodeIds.length }
-  };
-  const solveDofs = projectedModel.counts.nodes * 3;
-  return {
-    model: projectedModel,
-    projection: {
-      sourceElementOrder: "Tet10",
-      solveElementOrder: "Tet4",
-      sourceDofs,
-      solveDofs,
-      reason: "local-modal-performance"
-    }
-  };
-}
-
-function mappedNode(oldToNew: Int32Array, sourceNode: number): number {
-  const mapped = oldToNew[sourceNode];
-  if (mapped < 0) throw new Error(`Modal Tet10 projection could not map corner node ${sourceNode}.`);
-  return mapped;
-}
-
-function modalProjectionWarning(projection: ModalMeshProjection): string {
-  return `Local modal analysis used a linear Tet4 projection (${projection.solveDofs.toLocaleString()} DOFs) of the ` +
-    `${projection.sourceDofs.toLocaleString()}-DOF quadratic mesh to keep the browser solve tractable. ` +
-    "Natural frequencies may differ from a full Tet10 solve.";
 }
 
 export function solveModalSubspace(
@@ -269,6 +178,8 @@ export function solveModalSubspace(
     maxCgIterations?: number;
     preconditioner?: "none" | "jacobi" | "ssor";
     ssorOmega?: number;
+    linearSolver?: LinearSolverMethod;
+    kernel?: Kernel;
     hooks?: ModalCpuOptions["hooks"];
     /**
      * Dynamic Rayleigh calibration compatibility path. Modal analysis never
@@ -292,13 +203,60 @@ export function solveModalSubspace(
     return solveFrequencyEstimate(system, options.frequencyEstimateSeed, {
       iterations: positiveInteger(options.frequencyEstimateIterations) ?? DEFAULT_FREQUENCY_ESTIMATE_ITERATIONS,
       maxCgIterations: options.maxCgIterations,
+      linearSolver: options.linearSolver,
+      kernel: options.kernel,
       hooks: options.hooks
     });
   }
-  const blockSize = Math.min(target + 2, size);
+  const created = LinearSystem.create(system.stiffness, nodesOfFreeDofs(system.free), {
+    linearSolver: directUnlessIterative(options.linearSolver),
+    kernel: options.kernel,
+    maxIterations: options.maxCgIterations,
+    preconditioner: options.preconditioner ?? "jacobi",
+    ssorOmega: options.ssorOmega,
+    hooks: stageHooks(options.hooks, 0, FACTORED),
+    modeCount: iteratedModes(target, size)
+  });
+  if (!created.ok) return created;
+  const linearSystem = created.system;
+  try {
+    return iterateSubspace(system, linearSystem, target, options);
+  } catch (error) {
+    const interrupted = interruptionError(error);
+    if (!interrupted) throw error;
+    return { ok: false, error: interrupted };
+  } finally {
+    linearSystem.dispose();
+  }
+}
+
+/** The last modes of a block converge slowly, so two more are iterated than asked for. */
+function iteratedModes(target: number, size: number): number {
+  return Math.min(target + 2, size);
+}
+
+type SubspaceOptions = NonNullable<Parameters<typeof solveModalSubspace>[2]>;
+
+function iterateSubspace(
+  system: PreparedStructuralSystem,
+  linearSystem: LinearSystem,
+  target: number,
+  options: SubspaceOptions
+): ModalSubspaceResult {
+  if (linearSystem.singular) return insufficientConstraints();
+  const direct = linearSystem.method === "direct";
+  const size = system.free.length;
+  const blockSize = iteratedModes(target, size);
   const tolerance = finitePositive(options.tolerance) ?? DEFAULT_MODAL_TOLERANCE;
   const maxSubspaceIterations = positiveInteger(options.maxSubspaceIterations) ?? DEFAULT_SUBSPACE_ITERATIONS;
-  let basis = deterministicInitialBlock(size, blockSize);
+  // The eigensolver leaves the passes below to check its modes; without a
+  // factorization they start from a fixed pattern and find the modes themselves.
+  const seeding = stageHooks(options.hooks, FACTORED, SEEDED);
+  const seeds = linearSystem.lowestModes(system.mass, blockSize, (fraction) => {
+    seeding?.onProgress?.({ phase: "solve", completed: fraction, total: 1 });
+    return seeding?.shouldCancel?.() ?? false;
+  }) ?? [];
+  let basis = [...seeds, ...deterministicInitialBlock(size, blockSize).slice(seeds.length)];
   if (!massOrthonormalize(basis, system.mass)) return insufficientConstraints();
   const residualGamma = sparseRoundingGamma(csrMaxRowNonZeros(system.stiffness) + MODAL_RESIDUAL_EXTRA_TERMS);
   let latestModes: ModalSubspaceMode[] = [];
@@ -313,14 +271,11 @@ export function solveModalSubspace(
     for (let blockIndex = 0; blockIndex < basis.length; blockIndex += 1) {
       const vector = basis[blockIndex];
       const rhs = massProduct(system.mass, vector);
-      const solved = conjugateGradient(system.stiffness, rhs, {
+      const solved = linearSystem.solve(rhs, {
         // Never ask CG for a relative residual below this vector's own
         // representation floor: past it, more CG iterations shrink only the
         // recursive residual while the true residual stays put.
         tolerance: Math.max(modalInnerTolerance(iteration), basisInnerFloors?.[blockIndex] ?? 0),
-        maxIterations: options.maxCgIterations,
-        preconditioner: options.preconditioner ?? "jacobi",
-        ssorOmega: options.ssorOmega,
         initialGuess: modalInverseInitialGuess(vector, basisEigenvalues?.[blockIndex]),
         hooks: modalInnerSolveHooks(
           options.hooks,
@@ -363,19 +318,28 @@ export function solveModalSubspace(
     latestConverged = converged;
     options.hooks?.onProgress?.({
       phase: "solve",
-      completed: iteration,
-      total: maxSubspaceIterations,
+      ...(direct
+        ? { completed: SEEDED + (1 - SEEDED) * (converged.length / target), total: 1 }
+        : { completed: iteration, total: maxSubspaceIterations }),
       iteration,
       relativeResidual: latestModes.reduce((maximum, mode) => Math.max(maximum, mode.scaledResidual), 0)
     });
     if (converged.length === target) {
+      const linearSolver = linearSystem.diagnostics();
+      const modeCountCheck = countModes(system, linearSystem, blockModes.map((entry) => entry.mode), target);
       return {
         ok: true,
         modes: converged,
         requestedModeCount: target,
         blockSize,
         subspaceIterations: iteration,
-        ...precisionLimitReport(converged, tolerance)
+        ...precisionLimitReport(converged, tolerance),
+        linearSolver,
+        ...(modeCountCheck ? { modeCountCheck } : {}),
+        ...(modeCountCheck && modeCountCheck.counted > modeCountCheck.reported ? {
+          warning: `The model has ${modeCountCheck.counted} natural frequencies below ${modeCountCheck.belowHz.toPrecision(4)} Hz, ` +
+            `but only ${modeCountCheck.reported} were found. Request more modes to see the rest.`
+        } : {})
       };
     }
     basis = ritzVectors;
@@ -394,8 +358,28 @@ export function solveModalSubspace(
     blockSize,
     subspaceIterations: completedIterations,
     warning,
-    ...precisionLimitReport(converged, tolerance)
+    ...precisionLimitReport(converged, tolerance),
+    linearSolver: linearSystem.diagnostics()
   };
+}
+
+/** Checks for missed modes at a frequency between the last reported mode and the next one. */
+function countModes(
+  system: PreparedStructuralSystem,
+  linearSystem: LinearSystem,
+  modes: ModalSubspaceMode[],
+  target: number
+): ModeCountCheck | undefined {
+  // The limit must fall in a gap: repeated frequencies continue past the target.
+  for (let reported = target; reported < modes.length; reported += 1) {
+    const below = modes[reported - 1].eigenvalue;
+    const above = modes[reported].eigenvalue;
+    if (!(above > below * (1 + MODE_GAP))) continue;
+    const limit = Math.sqrt(below * above);
+    const counted = linearSystem.countModesBelow(limit, system.mass);
+    return counted === undefined ? undefined : { belowHz: Math.sqrt(limit) / (2 * Math.PI), counted, reported };
+  }
+  return undefined;
 }
 
 /**
@@ -501,7 +485,29 @@ function modalInverseInitialGuess(vector: Float64Array, eigenvalue: number | und
 function solveFrequencyEstimate(
   system: PreparedStructuralSystem,
   seed: Float64Array,
-  options: { iterations: number; maxCgIterations?: number; hooks?: ModalCpuOptions["hooks"] }
+  options: { iterations: number; maxCgIterations?: number; linearSolver?: LinearSolverMethod; kernel?: Kernel; hooks?: ModalCpuOptions["hooks"] }
+): ModalSubspaceResult {
+  const created = LinearSystem.create(system.stiffness, nodesOfFreeDofs(system.free), {
+    linearSolver: directUnlessIterative(options.linearSolver),
+    kernel: options.kernel,
+    tolerance: FREQUENCY_ESTIMATE_INNER_TOLERANCE,
+    maxIterations: options.maxCgIterations,
+    preconditioner: "jacobi",
+    hooks: options.hooks
+  });
+  if (!created.ok) return created;
+  try {
+    return created.system.singular ? insufficientConstraints() : iterateFrequencyEstimate(system, created.system, seed, options);
+  } finally {
+    created.system.dispose();
+  }
+}
+
+function iterateFrequencyEstimate(
+  system: PreparedStructuralSystem,
+  linearSystem: LinearSystem,
+  seed: Float64Array,
+  options: { iterations: number; hooks?: ModalCpuOptions["hooks"] }
 ): ModalSubspaceResult {
   const size = system.free.length;
   let vector = Float64Array.from(seed);
@@ -520,13 +526,7 @@ function solveFrequencyEstimate(
     if (!(massNorm > 0) || !Number.isFinite(massNorm)) return insufficientConstraints();
     const rhs = new Float64Array(size);
     for (let index = 0; index < size; index += 1) rhs[index] = (system.mass[index] * vector[index]) / massNorm;
-    const solved = conjugateGradient(system.stiffness, rhs, {
-      tolerance: FREQUENCY_ESTIMATE_INNER_TOLERANCE,
-      maxIterations: options.maxCgIterations,
-      jacobi: true,
-      initialGuess: vector,
-      hooks: options.hooks
-    });
+    const solved = linearSystem.solve(rhs, { initialGuess: vector });
     if (!solved.ok) {
       if (solved.error.code === "cancelled") return { ok: false, error: solved.error };
       return insufficientConstraints();
@@ -554,7 +554,8 @@ function solveFrequencyEstimate(
     }],
     requestedModeCount: 1,
     blockSize: 1,
-    subspaceIterations: options.iterations
+    subspaceIterations: options.iterations,
+    linearSolver: linearSystem.diagnostics()
   };
 }
 
@@ -787,7 +788,7 @@ function dot(left: Float64Array, right: Float64Array): number {
 }
 
 function clampModeCount(value: number): number {
-  return Math.min(10, Math.max(1, Math.floor(Number.isFinite(value) ? value : DEFAULT_MODE_COUNT)));
+  return Math.min(MAX_MODE_COUNT, Math.max(1, Math.floor(Number.isFinite(value) ? value : DEFAULT_MODE_COUNT)));
 }
 
 function positiveInteger(value: unknown): number | undefined {

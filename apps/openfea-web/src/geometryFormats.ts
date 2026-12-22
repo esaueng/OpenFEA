@@ -37,7 +37,7 @@ export const PREVIEW_ONLY_GEOMETRY_NOTICE = "STL and OBJ files are viewport prev
  * preview scope, not a deferred feature. The Model step states the limit
  * at upload time so no STL user reaches Mesh or Run with a runnable
  * button; the Mesh panel and run gate enforce the same rule. */
-export const STL_PREVIEW_SCOPE_NOTE = "STL/OBJ scope: viewport preview and face picking only — meshing and solving need STEP.";
+export const STL_PREVIEW_SCOPE_NOTE = "Only STEP (or STP) files can be simulated; STL and OBJ files can only be viewed.";
 
 function formatList(items: readonly string[]): string {
   if (items.length < 2) return items[0] ?? "";

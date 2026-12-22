@@ -1,0 +1,2 @@
+# Compiled kernel, embedded as text.
+packages/kernel/src/generated/*.ts linguist-generated=true -diff

@@ -40,7 +40,7 @@ img {
   align-items: safe center;
   justify-content: center;
   overflow: auto;
-  /* From the theme tokens, like .simulation-type-screen: the fixed dark gradient kept the
+  /* From the theme tokens: the fixed dark gradient kept the
      start screen dark with the light theme chosen. */
   background:
     radial-gradient(ellipse 80% 50% at 50% 0%, rgba(77, 163, 255, 0.06), transparent 70%),
@@ -55,33 +55,12 @@ img {
   display: contents;
 }
 
-.simulation-type-screen {
-  position: relative;
-  min-height: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  overflow: hidden;
-  background:
-    radial-gradient(ellipse 80% 50% at 50% 0%, rgba(77, 163, 255, 0.06), transparent 70%),
-    linear-gradient(var(--color-bg), color-mix(in srgb, var(--color-bg) 92%, #000));
-  padding: var(--sp-5);
+/* It only holds the focus so that the keys named on its buttons work; it is not a control. */
+.start-screen:focus {
+  outline: none;
 }
 
 .start-screen::before {
-  position: absolute;
-  inset: 0;
-  content: "";
-  background:
-    linear-gradient(rgba(77, 163, 255, 0.055) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(77, 163, 255, 0.055) 1px, transparent 1px);
-  background-size: 42px 42px;
-  background-position: 50% 50%;
-  mask-image: radial-gradient(circle at center, black 0%, black 36%, transparent 72%);
-  pointer-events: none;
-}
-
-.simulation-type-screen::before {
   position: absolute;
   inset: 0;
   content: "";
@@ -139,9 +118,7 @@ img {
 
 /* One eyebrow. This recipe was retyped across twelve rules; each of them still owns its
    own colour and layout, but the type treatment lives here so changing it is one edit.
-   Every class name is unchanged — the pinned CSS tests look selectors up literally, and
-   RightPanel.test.tsx pins .panel-eyebrow's exact markup. */
-.simulation-type-header small,
+   Every class name is unchanged — the pinned CSS tests look selectors up literally. */
 .storage-recovery-header small,
 .app-crash-eyebrow,
 .app-crash-detail span {
@@ -191,7 +168,8 @@ img {
   border-top: 1px solid rgba(139, 148, 158, 0.16);
 }
 
-.recent-projects li > span {
+.recent-projects li > span,
+.recent-project-delete > span {
   min-width: 0;
   flex: 1;
 }
@@ -230,6 +208,19 @@ img {
 .recent-projects button:focus-visible {
   color: var(--color-accent);
   border-color: var(--color-accent-border);
+}
+
+.recent-project-rename,
+.recent-project-delete {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+.recent-project-rename input {
+  min-width: 0;
+  flex: 1;
 }
 
 .start-inline-error {
@@ -295,16 +286,6 @@ img {
   color: var(--color-text);
   font-size: var(--fs-md);
   font-weight: var(--fw-medium);
-}
-
-.segmented.start-analysis-type {
-  flex: 0 0 auto;
-  grid-template-columns: repeat(4, auto);
-}
-
-.start-analysis-type button {
-  padding: 0 var(--sp-3);
-  white-space: nowrap;
 }
 
 .recent-projects li:first-child {
@@ -397,10 +378,6 @@ img {
 .sample-option-grid {
   display: grid;
   gap: var(--sp-25);
-}
-
-.start-sample-grid {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
 .panel-sample-grid {
@@ -749,18 +726,6 @@ img {
   font-size: var(--fs-sm);
 }
 
-.simulation-type-card {
-  position: relative;
-  z-index: 1;
-}
-
-.simulation-type-header small {
-  display: block;
-  margin-bottom: 3px;
-  color: var(--color-text-muted);
-}
-
-.simulation-picker-layout,
 .material-library-layout {
   min-height: 0;
   display: grid;
@@ -768,7 +733,6 @@ img {
   overflow: hidden;
 }
 
-.simulation-choice-list,
 .material-list-pane {
   min-height: 0;
   overflow: auto;
@@ -776,7 +740,6 @@ img {
   background: var(--color-surface-2);
 }
 
-.simulation-choice-list h3,
 .material-list-pane h3 {
   padding: var(--sp-25) var(--sp-4);
   color: var(--color-text-muted);
@@ -786,7 +749,6 @@ img {
   border-bottom: var(--border-thin);
 }
 
-.simulation-choice-card,
 .material-list button {
   width: 100%;
   display: flex;
@@ -799,192 +761,20 @@ img {
   text-align: left;
 }
 
-.simulation-choice-card {
-  min-height: 168px;
-  flex-direction: column;
-  align-items: stretch;
-  gap: var(--sp-3);
-  padding: var(--sp-4);
-}
-
-.simulation-choice-card span {
-  display: grid;
-  gap: var(--sp-1);
-}
-
-.simulation-choice-card strong {
-  color: var(--color-text);
-  font-size: var(--fs-md);
-}
-
-.simulation-choice-card small {
-  color: var(--color-text-muted);
-  font-size: var(--fs-sm);
-}
-
-.simulation-choice-card:hover:not(.active),
-.simulation-choice-card:focus-visible:not(.active),
 .material-list button:hover:not(.active),
 .material-list button:focus-visible:not(.active) {
   background: var(--color-surface-hover);
 }
 
-.simulation-choice-card.active,
 .material-list button.active {
   background: color-mix(in srgb, var(--color-accent) 16%, transparent);
   color: var(--color-accent);
 }
 
-.analysis-description,
 .material-preview-pane {
   min-height: 0;
   overflow: auto;
   padding: var(--sp-5);
-}
-
-.analysis-showcase {
-  position: relative;
-  width: 100%;
-  aspect-ratio: 2 / 1;
-  overflow: hidden;
-  margin: 0;
-  background: #080d14;
-  border: var(--border-thin);
-  border-radius: var(--radius-sm);
-}
-
-.simulation-choice-card.active .analysis-showcase {
-  border-color: color-mix(in srgb, var(--color-accent) 72%, transparent);
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--color-accent) 36%, transparent);
-}
-
-.analysis-showcase::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background:
-    linear-gradient(180deg, rgba(5, 9, 16, 0.3), transparent 26%, transparent 68%, rgba(5, 9, 16, 0.42));
-  pointer-events: none;
-}
-
-.analysis-showcase img {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-.analysis-showcase-overlay {
-  position: absolute;
-  inset: 0;
-  z-index: 1;
-  width: 100%;
-  height: 100%;
-  pointer-events: none;
-  overflow: visible;
-}
-
-.showcase-support-post,
-.showcase-support-hatch,
-.showcase-load-shaft,
-.showcase-load-chevron,
-.showcase-callout-leader,
-.showcase-callout-anchor,
-.showcase-frame-cross {
-  fill: none;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
-.showcase-support-post {
-  stroke: rgba(159, 195, 232, 0.85);
-  stroke-width: 1.5;
-}
-
-.showcase-support-hatch {
-  stroke: rgba(159, 195, 232, 0.55);
-  stroke-width: 1.25;
-}
-
-.showcase-load-shaft,
-.showcase-load-chevron {
-  stroke: rgba(159, 195, 232, 0.9);
-  stroke-width: 1.5;
-}
-
-.showcase-callout-leader {
-  stroke: rgba(159, 195, 232, 0.6);
-  stroke-width: 1.25;
-}
-
-.showcase-callout-anchor {
-  stroke: rgba(159, 195, 232, 0.85);
-  stroke-width: 1.25;
-}
-
-.showcase-frame-cross {
-  stroke: rgba(159, 195, 232, 0.8);
-  stroke-width: 1.25;
-}
-
-.showcase-label,
-.showcase-frame-label {
-  fill: #c8dcf2;
-  font-family: var(--font-ui);
-  font-size: 13px;
-  font-weight: var(--fw-semibold);
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  paint-order: stroke;
-  stroke: rgba(6, 10, 17, 0.7);
-  stroke-width: 3px;
-  stroke-linejoin: round;
-}
-
-.showcase-label--load {
-  fill: #f0d49c;
-}
-
-.analysis-showcase--compact .showcase-callout,
-.analysis-showcase--compact .showcase-frame-label {
-  display: none;
-}
-
-.analysis-description p {
-  max-width: 620px;
-  color: var(--color-text-muted);
-  line-height: var(--lh-loose);
-}
-
-.selected-analysis-summary {
-  display: flex;
-  flex-direction: column;
-}
-
-.selected-analysis-summary .analysis-showcase--large {
-  width: calc(100% + var(--sp-5) * 2);
-  margin: calc(var(--sp-5) * -1) calc(var(--sp-5) * -1) var(--sp-5);
-  border-top: 0;
-  border-right: 0;
-  border-bottom: var(--border-thin);
-  border-left: 0;
-  border-radius: 0;
-}
-
-.analysis-tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--sp-2);
-}
-
-.analysis-tags span {
-  padding: 5px 9px;
-  color: var(--color-text-muted);
-  background: var(--color-surface-2);
-  border: var(--border-thin);
-  border-radius: 999px;
-  font-size: var(--fs-xs);
-  text-transform: uppercase;
 }
 
 .material-search {
@@ -1137,19 +927,11 @@ img {
   color: var(--color-error);
 }
 
-.section-plane-controls {
-  display: grid;
-  gap: var(--sp-3);
-  margin: var(--sp-3) 0 var(--sp-4);
-}
-
 @media (max-width: 860px) {
-  .simulation-picker-layout,
   .material-library-layout {
     grid-template-columns: 1fr;
   }
 
-  .simulation-choice-list,
   .material-list-pane {
     max-height: 280px;
     border-right: 0;
@@ -1280,246 +1062,12 @@ img {
   box-shadow: 0 0 0 2px var(--color-accent-dim);
 }
 
-.breadcrumb-sep {
-  color: var(--color-text-subtle);
-}
-
 .topbar-tools {
   position: relative;
   display: flex;
   align-items: center;
   gap: var(--sp-2);
   margin-left: auto;
-}
-
-/* The workflow stepper (plan 035, increment 1): the step names, each over a short
-   bar that fills in as the workflow progresses. It replaced the 124px left rail, so
-   the viewer gets that width back. The rail's state rules carry over: a bar means
-   present and valid, a warning glyph means blocked, never colour alone. */
-/* The stepper keeps its measured width and the project-name chip (which ellipsizes)
-   gives way. Shrinking alongside the name used to clip the list: the thermal labels
-   ("Temperatures", "Heat loads") overflowed by 7px at 1024px with Temperatures current
-   and by ~32px just above 1180px, where every label shows. */
-.step-nav {
-  flex: none;
-  min-width: 0;
-  margin: 0 auto;
-}
-
-.step-nav-list {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-1);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.step-nav-item {
-  display: flex;
-}
-
-.step-nav-step {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--sp-1);
-  min-width: var(--control-h-sm);
-  min-height: var(--control-h-md);
-  padding: 0 var(--sp-25);
-  color: var(--color-text-subtle);
-  border-radius: var(--radius-md);
-  font-size: var(--fs-base);
-  white-space: nowrap;
-  transition: background-color 120ms ease, color 120ms ease;
-}
-
-/* The progress bar: a 1px track for a step still to do, a 2px bar once it is done
-   or current, so thickness carries the state as well as colour. */
-.step-nav-step::after {
-  content: "";
-  position: absolute;
-  right: var(--sp-25);
-  bottom: 0;
-  left: var(--sp-25);
-  height: 1px;
-  border-radius: 1px;
-  background: var(--color-border-strong);
-}
-
-.step-nav-step.done {
-  color: var(--color-text-muted);
-}
-
-.step-nav-step.done::after {
-  height: 2px;
-  background: var(--color-success);
-}
-
-/* The done state's shape cue: a small tick badge in the button's top-right corner, so
-   completion does not rest on the bar's green alone. Absolutely placed so it takes no
-   width: the stepper's tiers are measured to the pixel. */
-.step-nav-check {
-  position: absolute;
-  top: 0;
-  right: 0;
-  width: 9px;
-  height: 9px;
-  flex: none;
-  color: var(--color-success);
-  pointer-events: none;
-}
-
-.step-nav-step.active {
-  color: var(--color-text);
-  font-weight: var(--fw-semibold);
-}
-
-.step-nav-step.active::after {
-  height: 2px;
-  background: var(--color-accent);
-}
-
-.step-nav-step:hover:not(:disabled) {
-  color: var(--color-text);
-  background: var(--color-surface-2);
-}
-
-.step-nav-step:disabled {
-  cursor: not-allowed;
-  opacity: 0.45;
-}
-
-/* Shown only in the compact tiers, where the names give way. */
-.step-nav-icon {
-  display: none;
-  flex: none;
-}
-
-.step-nav-flag {
-  flex: none;
-  color: var(--color-warning);
-}
-
-.step-nav-flag.error {
-  color: var(--color-error);
-}
-
-/* At laptop widths the study name gives way to the stepper; the step labels need
-   ~700px and the name sits in the Run panel and the page title anyway. */
-@media (max-width: 1520px) {
-  .topbar .breadcrumb-sep,
-  .topbar .breadcrumb > span:last-child {
-    display: none;
-  }
-
-}
-
-@media (max-width: 1280px) {
-  .topbar .step-nav-list {
-    gap: 2px;
-  }
-
-  .topbar .step-nav-step {
-    padding: 0 var(--sp-2);
-  }
-
-  .topbar .step-nav-step::after {
-    right: var(--sp-2);
-    left: var(--sp-2);
-  }
-}
-
-/* Measured: every label needs ~400px (~452px with the thermal labels), which the bar
-   has down to 1181px, the project name giving way for the rest. Below that
-   the other steps show an icon over their bar and only the current step keeps its
-   name (measured: 247px against 241px at 981px with an icon as well).
-   The labels are clipped, not removed, so each keeps its accessible name (and a
-   title on hover). */
-@media (max-width: 1180px) {
-  .step-nav-step:not(.active) .step-nav-icon {
-    display: block;
-  }
-
-  .step-nav-step:not(.active) {
-    padding: 0 var(--sp-1);
-  }
-
-  .step-nav-step:not(.active)::after {
-    right: var(--sp-1);
-    left: var(--sp-1);
-  }
-
-  .step-nav-step:not(.active) .step-nav-label {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip: rect(0 0 0 0);
-    white-space: nowrap;
-  }
-
-  /* An icon alone does not say where Tab has landed: the focused step shows its name. */
-  .step-nav-step:not(.active):focus-visible .step-nav-label {
-    position: static;
-    width: auto;
-    height: auto;
-    overflow: visible;
-    clip: auto;
-  }
-}
-
-/* Narrow: the top bar has no room, so a sticky strip under it carries the stepper.
-   Only one of the two copies is ever displayed (display:none also drops the hidden
-   copy from the accessibility tree, so there is one "Simulation workflow" landmark). */
-.step-nav-strip {
-  display: none;
-}
-
-@media (max-width: 980px) {
-  .topbar .step-nav {
-    display: none;
-  }
-
-  .step-nav-strip {
-    position: sticky;
-    top: var(--topbar-h);
-    z-index: 1;
-    display: block;
-    padding: var(--sp-1) var(--sp-3);
-    overflow-x: auto;
-    background: var(--color-surface);
-    border-bottom: var(--border-thin);
-  }
-
-  .step-nav-strip .step-nav {
-    margin: 0;
-  }
-}
-
-/* The strip is full width, so from 480px every label fits again. */
-@media (min-width: 480px) and (max-width: 980px) {
-  .step-nav-strip .step-nav-step:not(.active) {
-    padding: 0 var(--sp-25);
-  }
-
-  .step-nav-strip .step-nav-step:not(.active)::after {
-    right: var(--sp-25);
-    left: var(--sp-25);
-  }
-
-  .step-nav-strip .step-nav-icon {
-    display: none;
-  }
-
-  .step-nav-strip .step-nav-step:not(.active) .step-nav-label {
-    position: static;
-    width: auto;
-    height: auto;
-    overflow: visible;
-    clip: auto;
-  }
 }
 
 /* Theme and units moved here from the rail footer. Outside .topbar-tools on
@@ -1562,6 +1110,47 @@ img {
 
 .project-menu-row .segmented {
   grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.project-menu-commands {
+  display: grid;
+  gap: 2px;
+}
+
+.project-menu-commands button {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-width: 0;
+  min-height: var(--control-h-md);
+  padding: 0 var(--sp-2);
+  color: var(--color-text);
+  border-radius: var(--radius-sm);
+  font-size: var(--fs-sm);
+  text-align: left;
+}
+
+.project-menu-commands button:hover {
+  background: var(--color-surface-hover);
+}
+
+.project-menu-commands button > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.project-menu-commands kbd {
+  margin-left: auto;
+}
+
+.project-menu-recent {
+  padding-top: var(--sp-2);
+  border-top: var(--border-thin);
+}
+
+.project-menu-recent > span {
+  padding: 0 var(--sp-2);
 }
 
 .project-menu-tools .secondary {
@@ -1812,7 +1401,7 @@ img {
 
 .shortcut-popover-backdrop {
   position: fixed;
-  z-index: var(--z-modal-backdrop);
+  z-index: var(--z-popover-backdrop);
   inset: 0;
   background: rgba(4, 8, 12, 0.28);
 }
@@ -1933,6 +1522,8 @@ img {
   --run-progress: 0%;
   position: relative;
   isolation: isolate;
+  /* Long project and study names give way, not the run button. */
+  flex: none;
   min-height: var(--control-h-lg);
   overflow: hidden;
   white-space: nowrap;
@@ -2144,7 +1735,10 @@ img {
   }
 }
 
-.topbar-action.running {
+/* Also hovered: the pointer is still on the button just after it started the run. */
+.topbar-action.running,
+.topbar-action.running:hover,
+.theme-light .topbar-action.running:hover {
   color: var(--color-text);
   background: var(--color-surface-2);
   border-color: var(--color-accent-border);
@@ -2163,10 +1757,6 @@ img {
     color-mix(in srgb, var(--color-accent) 32%, var(--color-surface-2))
   );
   transition: width 160ms linear;
-}
-
-.theme-light .topbar-action.running {
-  color: var(--color-text);
 }
 
 .workspace {
@@ -2356,22 +1946,19 @@ img {
   border-radius: 50%;
 }
 
+/* Centred above the toolbar, so it never slides under it as the panes beside the viewer
+   take width. */
 .viewer-orbit-hint {
   position: absolute;
-  left: var(--sp-4);
-  bottom: var(--sp-4);
+  left: 50%;
+  bottom: calc(var(--sp-4) + var(--control-h-xl) + var(--sp-2));
+  transform: translateX(-50%);
+  white-space: nowrap;
   z-index: var(--z-viewer-overlay);
   margin: 0;
   color: var(--color-text-muted);
   font-size: var(--fs-sm);
   pointer-events: none;
-}
-
-/* Below 1100px the hint would sit under the toolbar. */
-@media (max-width: 1100px) {
-  .viewer-orbit-hint {
-    display: none;
-  }
 }
 
 .viewer-shell canvas {
@@ -2759,24 +2346,18 @@ img {
    touched the collapsible's border. */
 .panel-body .collapsible-section + .outline-action,
 .panel-body .collapsible-section + .field-error,
+.panel-body .collapsible-section + .field,
 .panel-body .collapsible-help-anchor + .outline-action,
 .panel-body .collapsible-help-anchor + .field-error {
   margin-top: var(--gap-block);
 }
 
-/* Step line, then the question, then one helper sentence. */
+/* The name it has in the outline, then one helper sentence. */
 .panel-header {
   display: grid;
   gap: var(--sp-15);
   padding: var(--sp-4) var(--sp-4) var(--sp-3);
   border-bottom: var(--border-thin);
-}
-
-/* Inside the panel, labels are sentence case at reading size: uppercase tracked mono
-   reads as instrument output, not as a heading. Eyebrows stay in the chrome. */
-.panel-eyebrow {
-  color: var(--color-text-subtle);
-  font-size: var(--fs-sm);
 }
 
 .panel-section h2 {
@@ -2785,14 +2366,6 @@ img {
   font-size: var(--fs-lg);
   font-weight: var(--fw-medium);
   letter-spacing: 0;
-}
-
-/* The question a step answers is the panel's display line. Results keeps --fs-lg:
-   its KPI figures are the display level there. */
-.panel-section h2.panel-question {
-  font-size: var(--fs-xl);
-  line-height: var(--lh-tight);
-  text-wrap: balance;
 }
 
 .panel-header .helper {
@@ -2824,18 +2397,6 @@ img {
   border-radius: var(--radius-sm);
   font-size: var(--fs-sm);
   line-height: var(--lh-snug);
-}
-
-.study-type-warning {
-  margin-top: var(--sp-2);
-}
-
-.study-type-warning .text-button {
-  display: inline;
-  padding: 0;
-  min-height: 0;
-  color: inherit;
-  text-decoration: underline;
 }
 
 .panel-warning > svg {
@@ -2881,68 +2442,6 @@ img {
   min-height: 0;
   padding: 14px var(--sp-4);
   overflow-y: auto;
-}
-
-.workflow-nav {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  gap: var(--sp-2);
-  padding: var(--sp-3) var(--sp-4);
-  border-top: var(--border-thin);
-  background: var(--color-surface);
-}
-
-.workflow-nav button {
-  min-width: 0;
-  min-height: var(--control-h-touch);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--sp-2);
-}
-
-/* Back is a quiet text action beside the one primary button. It keeps its place
-   (disabled, not hidden) on the first step so Continue never moves. */
-.workflow-nav-back {
-  padding: 0 var(--sp-3);
-  color: var(--color-text-muted);
-  border-radius: var(--radius-md);
-  font-weight: var(--fw-medium);
-}
-
-.workflow-nav-back:hover:not(:disabled) {
-  color: var(--color-text);
-  background: var(--color-surface-2);
-}
-
-.workflow-nav-back:disabled {
-  cursor: not-allowed;
-  opacity: 0.45;
-}
-
-.workflow-nav-label {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.workflow-nav kbd {
-  min-width: 18px;
-  padding: 1px 5px;
-  color: var(--color-text-muted);
-  background: color-mix(in srgb, var(--color-text) 5%, transparent);
-  border: var(--border-thin);
-  border-radius: var(--radius-sm);
-  font-family: var(--font-mono);
-  font-size: var(--fs-mini);
-  font-weight: var(--fw-medium);
-  line-height: var(--lh-tight);
-  text-align: center;
-}
-
-.workflow-nav .primary kbd {
-  color: inherit;
 }
 
 .field {
@@ -3447,34 +2946,6 @@ img {
   border-radius: var(--radius-md);
 }
 
-.segmented.analysis-type {
-  grid-template-columns: repeat(3, 1fr);
-}
-
-.segmented.sample-analysis-type-grid {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
-.segmented.sample-analysis-type-grid button:nth-child(2n) {
-  border-right: 0;
-}
-
-.segmented.sample-analysis-type-grid button:nth-child(-n + 2) {
-  border-bottom: var(--border-thin);
-}
-
-.segmented.run-analysis-type {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
-.segmented.run-analysis-type button:nth-child(2n) {
-  border-right: 0;
-}
-
-.segmented.run-analysis-type button:nth-child(-n + 2) {
-  border-bottom: var(--border-thin);
-}
-
 /* Result mode: three per row, wrapping to a second row for the dynamic
    velocity/acceleration fields. Every button not in the last row gets the
    row divider; the last column and the last button drop the column divider. */
@@ -3630,6 +3101,12 @@ input {
   width: 100%;
 }
 
+/* A placeholder here is the value in use when the field is empty, so it must be as readable as other text. */
+::placeholder {
+  color: var(--color-text-muted);
+  opacity: 1;
+}
+
 .hidden-file-input {
   position: fixed;
   width: 1px;
@@ -3640,7 +3117,7 @@ input {
 
 .input-with-unit {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 56px;
+  grid-template-columns: minmax(0, 1fr) auto;
   overflow: hidden;
   background: var(--color-bg);
   border: var(--border-input);
@@ -3664,9 +3141,13 @@ input {
   outline: none;
 }
 
+/* Long units such as BTU/(h·ft²·°F) widen the box instead of being cut off. */
 .input-with-unit > span {
   display: grid;
   place-items: center;
+  min-width: 56px;
+  padding: 0 var(--sp-2);
+  white-space: nowrap;
   color: var(--color-text-muted);
   /* Mixed from the border token, not a fixed dark slate: on the light theme's input
      ground a hardcoded #2a3441 at 45% composited to a mid grey and dropped the muted
@@ -4002,7 +3483,7 @@ input {
 }
 
 .primary {
-  color: #06111e;
+  color: var(--color-on-accent);
   background: var(--color-accent);
   border-color: var(--color-accent);
 }
@@ -4069,7 +3550,8 @@ input {
   background: color-mix(in srgb, var(--color-error) 12%, transparent);
 }
 
-button:disabled {
+button:disabled,
+.outline-action[aria-disabled="true"] {
   cursor: not-allowed;
   opacity: 0.45;
 }
@@ -4112,10 +3594,6 @@ button:disabled {
 /* On Results the footer's last slot holds the report and export actions (plan 035,
    increment 4): the step has nowhere to continue to, and the primary action stays in
    view however long the panel scrolls. */
-.workflow-nav-slot {
-  min-width: 0;
-}
-
 .result-actions-footer {
   display: grid;
   gap: var(--sp-2);
@@ -4231,8 +3709,7 @@ button:disabled {
   cursor: not-allowed;
 }
 
-.button-grid,
-.result-buttons {
+.button-grid {
   grid-template-columns: 1fr;
 }
 
@@ -4346,17 +3823,6 @@ button:disabled {
 
 .editable-list {
   margin-top: 14px;
-}
-
-.dimension-box {
-  margin-bottom: 14px;
-}
-
-.dimension-box p {
-  margin: var(--sp-2) 0 0;
-  color: var(--color-text-muted);
-  font-size: var(--fs-sm);
-  line-height: var(--lh-loose);
 }
 
 .editable-list h3,
@@ -4629,23 +4095,19 @@ button:disabled {
   white-space: nowrap;
 }
 
+/* A toggle and a remove glyph elsewhere stand in taller, three-column rows. */
+.load-case-row .compact-toggle,
+.load-combination-row .compact-toggle {
+  margin: 0;
+}
+
+.load-case-row > .remove-glyph {
+  grid-column: 4;
+  grid-row: 1;
+}
+
 .load-case-row > small.load-case-empty {
   color: var(--color-warning);
-}
-
-/* Assembly connection rows: kind, approximation chip (contact), then the face pair. */
-.connection-row > span {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--sp-1) var(--sp-2);
-  min-width: 0;
-}
-
-.connection-row > span > small {
-  flex-basis: 100%;
-  min-width: 0;
-  overflow-wrap: anywhere;
 }
 
 .load-combination-row {
@@ -4762,25 +4224,6 @@ button:disabled {
 
 .convergence-card h3 {
   margin: 0;
-}
-
-.convergence-probe-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--sp-2);
-}
-
-.convergence-probe-grid label {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: center;
-  gap: 5px;
-  min-width: 0;
-}
-
-.convergence-probe-grid input {
-  min-width: 0;
-  width: 100%;
 }
 
 .convergence-record {
@@ -5087,46 +4530,8 @@ button:disabled {
   margin: var(--sp-2) 0 0;
 }
 
-input[aria-invalid="true"] {
+:is(input, select, .segmented)[aria-invalid="true"] {
   border-color: var(--color-error);
-}
-
-.checklist {
-  display: grid;
-  gap: var(--sp-25);
-  margin-top: 0;
-  padding: var(--sp-1) 0 var(--sp-3);
-}
-
-.check {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--sp-25);
-  color: var(--color-text-muted);
-  font-size: var(--fs-md);
-  line-height: var(--lh-tight);
-}
-
-/* The tick box only. `.check > span` used to style every child span, so the
-   done state painted the label itself green-on-green (2026-09 refinement). */
-.check-mark {
-  flex: none;
-  width: 18px;
-  height: 18px;
-  display: grid;
-  place-items: center;
-  border: var(--border-strong);
-  border-radius: var(--radius-md);
-}
-
-.check.done {
-  color: var(--color-text);
-}
-
-.check.done > .check-mark {
-  color: var(--color-success);
-  background: color-mix(in srgb, var(--color-success) 14%, transparent);
-  border-color: var(--color-success);
 }
 
 .placement-chip {
@@ -5136,35 +4541,6 @@ input[aria-invalid="true"] {
 }
 
 .placement-field .placement-chip {
-  margin: 0;
-}
-
-/* Model step view tools: four peers in one grid instead of four lone rows. */
-.view-tool-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--sp-2);
-}
-
-.view-tool-grid button {
-  min-width: 0;
-  justify-content: flex-start;
-  padding-inline: var(--sp-25);
-}
-
-.view-tool-detail {
-  display: grid;
-  gap: var(--sp-2);
-  margin-top: var(--gap-block);
-}
-
-.view-tool-detail > .field-label-with-help {
-  color: var(--color-text-muted);
-  font-size: var(--fs-sm);
-  font-weight: var(--fw-medium);
-}
-
-.view-tool-detail .dimension-box {
   margin: 0;
 }
 
@@ -5216,24 +4592,6 @@ input[aria-invalid="true"] {
 }
 
 /* Additional faces for multi-face supports and loads. */
-.face-picker {
-  min-width: 0;
-  padding: 0;
-  border: 0;
-}
-
-.face-picker > legend {
-  display: flex;
-  justify-content: space-between;
-  width: 100%;
-  padding: 0;
-  margin-bottom: var(--sp-15);
-}
-
-.face-picker-meta {
-  color: var(--color-text-subtle);
-  font-weight: var(--fw-regular);
-}
 
 .face-picker-list {
   display: grid;
@@ -5291,52 +4649,6 @@ input[aria-invalid="true"] {
 .legend span {
   height: 10px;
   border-radius: var(--radius-sm);
-}
-
-.concept-card-list {
-  display: grid;
-  gap: var(--sp-25);
-}
-
-.concept-card {
-  display: grid;
-  align-items: center;
-  min-height: 54px;
-  padding: var(--sp-25) var(--sp-3);
-  background: var(--color-surface-2);
-  border: var(--border-thin);
-  border-radius: var(--radius-md);
-}
-
-.concept-card {
-  grid-template-columns: 24px minmax(0, 1fr);
-  gap: var(--sp-25);
-}
-
-.concept-icon {
-  display: grid;
-  place-items: center;
-  color: var(--color-accent);
-}
-
-.concept-icon.warning {
-  color: var(--color-warning);
-}
-
-.concept-card strong,
-.concept-card small {
-  display: block;
-}
-
-.concept-card strong {
-  color: var(--color-text);
-  font-weight: var(--fw-medium);
-}
-
-.concept-card small {
-  margin-top: 2px;
-  color: var(--color-text-muted);
-  font-size: var(--fs-xs);
 }
 
 .bottom-panel {
@@ -5435,7 +4747,13 @@ input[aria-invalid="true"] {
 }
 
 /* The study summary is the part of the strip that gives way first: the status
-   dot and word stay whole while "2 supports, 3 loads" ellipsizes. */
+   dot and word stay whole while "2 supports, 3 loads" ellipsizes. A flex box
+   would cut its text without the ellipsis. */
+.status-groups > .status-message,
+.status-groups > .status-summary {
+  display: block;
+}
+
 .status-summary {
   min-width: 0;
   overflow: hidden;
@@ -5972,8 +5290,7 @@ input[aria-invalid="true"] {
     background: var(--color-surface);
   }
 
-  /* One layer above the sticky step strip (z-index 1, later in the DOM), which
-     otherwise painted over the top bar's Project menu and shortcut popovers. */
+  /* Above the workspace, so that the menus it opens are not painted over. */
   .topbar {
     top: 0;
     z-index: var(--z-sticky-topbar);
@@ -5985,7 +5302,7 @@ input[aria-invalid="true"] {
 
   .workspace {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto minmax(440px, 58vh) auto;
+    grid-template-rows: minmax(440px, 58vh) auto;
   }
 
   .side-panel {
@@ -5999,11 +5316,6 @@ input[aria-invalid="true"] {
 
   /* .topbar-tools (undo, redo, Keys) stays until 640px: hiding it here left undo
      with no pointer path at all while the bar had ~400px spare. */
-  .breadcrumb-sep,
-  .breadcrumb > span:last-child {
-    display: none;
-  }
-
   .bottom-content {
     right: 0;
     left: 0;
@@ -6013,8 +5325,7 @@ input[aria-invalid="true"] {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .start-action-grid,
-  .start-sample-grid {
+  .start-action-grid {
     grid-template-columns: minmax(0, 1fr);
   }
 
@@ -6036,6 +5347,11 @@ input[aria-invalid="true"] {
 }
 
 @media (max-width: 640px) {
+  /* A phone's viewer has no line to spare between the part and the toolbar. */
+  .viewer-orbit-hint {
+    display: none;
+  }
+
   /* The viewer toolbar drops its words and keeps each name as an accessible label. */
   .viewer-toolbar-label {
     position: absolute;
@@ -6107,19 +5423,8 @@ input[aria-invalid="true"] {
     display: none;
   }
 
-  /* Undo and redo stay: hiding the whole group left a phone with no way to take back a
-     change. The validation gallery and keyboard-guide buttons give way and move into
-     the Project menu (ProjectMenuTools); the group's gap goes with them. The guide's
-     popover still lives here, so it is exempt, and it pins to the viewport because the
-     narrowed group no longer reaches the bar's right edge. */
-  .topbar-tools {
-    gap: 0;
-  }
-
-  .topbar-tools > :not(.history-tools, .shortcut-popover, .shortcut-popover-backdrop) {
-    display: none;
-  }
-
+  /* The guide and the menus pin to the viewport because their buttons no longer
+     reach the bar's right edge. */
   .topbar-tools > .shortcut-popover,
   .project-menu-popover {
     position: fixed;
@@ -6131,6 +5436,7 @@ input[aria-invalid="true"] {
     overflow-y: auto;
   }
 
+  .topbar-tools,
   .history-tools {
     gap: 0;
   }
@@ -6158,15 +5464,6 @@ input[aria-invalid="true"] {
 
   .start-column {
     gap: var(--sp-5);
-  }
-
-  .segmented.start-analysis-type {
-    width: 100%;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
-
-  .start-analysis-type button {
-    padding: 0;
   }
 
   .start-footer {
@@ -6203,9 +5500,7 @@ input[aria-invalid="true"] {
      on a phone. 40px is the floor here; desktop keeps its compact sizes. */
   .topbar-action,
   .storage-status-button,
-  .start-action,
-  .start-analysis-type button,
-  .workflow-nav button {
+  .start-action {
     min-height: var(--control-h-touch);
   }
 
@@ -6215,8 +5510,10 @@ input[aria-invalid="true"] {
     display: none;
   }
 
+  /* The scale is the last row here; keep its top value off the resize grip. */
   .analysis-legend {
     min-height: 0;
+    padding-bottom: var(--sp-5);
   }
 
   /* The legend and the view cube covered much of a 390px viewer. The legend starts
@@ -6228,6 +5525,15 @@ input[aria-invalid="true"] {
   }
 
   .analysis-legend .legend-basis {
+    display: none;
+  }
+
+  /* The peak is marked on the part and heads the panel below. */
+  .status-groups > .status-summary {
+    display: none;
+  }
+
+  .analysis-legend .legend-peak {
     display: none;
   }
 }
@@ -6243,7 +5549,7 @@ input[aria-invalid="true"] {
   }
 
   .workspace {
-    grid-template-rows: auto minmax(240px, 44vh) minmax(0, 1fr);
+    grid-template-rows: minmax(240px, 44vh) minmax(0, 1fr);
     min-height: 0;
   }
 
@@ -6581,6 +5887,15 @@ input[aria-invalid="true"] {
   color: var(--color-error);
 }
 
+.workspace-notice.success {
+  background: color-mix(in srgb, var(--color-success) 12%, var(--color-surface));
+  border-color: color-mix(in srgb, var(--color-success) 35%, transparent);
+}
+
+.workspace-notice.success > svg {
+  color: var(--color-success);
+}
+
 .workspace-notice-body {
   display: grid;
   gap: var(--sp-1);
@@ -6597,28 +5912,6 @@ input[aria-invalid="true"] {
   padding: 0;
   min-height: 0;
   text-decoration: underline;
-}
-
-.check-copy {
-  display: grid;
-  gap: 2px;
-  min-width: 0;
-  padding-top: 1px;
-}
-
-.check-blockers {
-  color: var(--color-warning);
-  font-size: var(--fs-xs);
-  line-height: var(--lh-snug);
-}
-
-/* Run opens before setup is complete; each unmet readiness row links to its step. */
-.check-go-to {
-  justify-self: start;
-  padding: 0;
-  font-size: var(--fs-xs);
-  text-decoration: underline;
-  text-underline-offset: 2px;
 }
 
 /* The status bar's latest message; it gives way before the state word does. */
@@ -6665,13 +5958,6 @@ input[aria-invalid="true"] {
   border-color: var(--color-warning);
 }
 
-/* A readiness row the run itself completes (a mesh built on demand): unticked, not blocking. */
-.check-pending {
-  color: var(--color-text-subtle);
-  font-size: var(--fs-xs);
-  line-height: var(--lh-snug);
-}
-
 /* Results computed before the latest study change: the verdict and headline stay
    readable but lose their pass/fail colour, and say they are outdated. */
 .result-outdated-label {
@@ -6690,16 +5976,23 @@ input[aria-invalid="true"] {
 }
 
 .result-answer.outdated .failure-assessment,
+.result-answer.outdated .failure-assessment *,
+.result-answer.outdated .result-headline,
+.result-answer.outdated .result-headline * {
+  color: var(--color-text-muted);
+}
+
+.result-answer.outdated .failure-assessment,
 .result-answer.outdated .result-headline {
-  opacity: 0.6;
   filter: grayscale(1);
 }
 
 /* Solve progress over the viewer on every step; the notice keeps the top-right corner. */
+/* Stands on the toolbar, which stays usable during a run. */
 .solve-progress-overlay {
   position: absolute;
   left: 50%;
-  bottom: var(--sp-3);
+  bottom: calc(var(--sp-4) + var(--control-h-xl) + var(--sp-2));
   z-index: var(--z-viewer-overlay);
   transform: translateX(-50%);
   width: min(420px, calc(100% - 2 * var(--sp-3)));

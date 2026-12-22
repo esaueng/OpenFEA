@@ -1,0 +1,788 @@
+// @vitest-environment happy-dom
+import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import type { DisplayFace, Study } from "@openfea/schema";
+import { IDBFactory } from "fake-indexeddb";
+import "fake-indexeddb/auto";
+import { StrictMode } from "react";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { App } from "./App";
+import type { CadViewer } from "./components/CadViewer";
+import { loadLocalRunResults, saveLocalRunResults } from "./lib/localResultsStore";
+import { buildLocalProjectFile, type LocalResultBundle } from "./projectFile";
+import { defaultWorkspaceServices } from "./state/services";
+import { computedResults, fakeSolver, sampleProject, staticResults, withGeneratedMesh } from "./state/testSupport";
+
+// The first test also loads the whole workspace, which takes seconds on a busy machine.
+configure({ asyncUtilTimeout: 15_000 });
+vi.setConfig({ testTimeout: 30_000 });
+
+type ViewerProps = Parameters<typeof CadViewer>[0];
+
+const viewer = vi.hoisted(() => ({ props: null as unknown }));
+
+// The 3D view needs WebGL. Its props are what the workspace shows in it.
+vi.mock("./components/CadViewer", () => ({
+  CadViewer: (props: unknown) => {
+    viewer.props = props;
+    return <section aria-label="3D view" />;
+  }
+}));
+
+const viewerProps = () => viewer.props as ViewerProps;
+const sample = await sampleProject();
+const realServices = { ...defaultWorkspaceServices };
+let solver: ReturnType<typeof fakeSolver>;
+
+beforeEach(() => {
+  vi.stubGlobal("indexedDB", new IDBFactory());
+  // Wide enough for the outline to stay docked beside the viewer.
+  (window as unknown as { happyDOM: { setViewport: (size: { width: number; height: number }) => void } }).happyDOM.setViewport({ width: 1440, height: 900 });
+  localStorage.clear();
+  sessionStorage.clear();
+  viewer.props = null;
+  solver = fakeSolver();
+  Object.assign(defaultWorkspaceServices, realServices, solver.services, {
+    getResults: async (runId: string) => (await loadLocalRunResults<LocalResultBundle>(runId)) ?? Promise.reject(new Error("The results are not stored.")),
+    generateMesh: async (_id: string, _preset: string, study: Study) => ({ study: withGeneratedMesh(study), message: "Mesh generated." })
+  });
+});
+
+afterEach(cleanup);
+
+async function openSample() {
+  const view = render(<App />);
+  fireEvent.click(await screen.findByRole("button", { name: /Try a sample/ }));
+  await screen.findByRole("region", { name: "3D view" });
+  return view;
+}
+
+const outline = () => within(screen.getByRole("tree", { name: "Project outline" }));
+const item = (name: string) => outline().getByRole("treeitem", { name: new RegExp(`^${name}\\b`) });
+const goTo = (section: string) => fireEvent.click(item(section));
+const openItem = () => outline().getByRole("treeitem", { selected: true }).querySelector(".outline-row-label")!.textContent;
+/** Chooses from the menu of an outline row. */
+function choose(name: string, action: string) {
+  fireEvent.contextMenu(item(name));
+  fireEvent.click(within(screen.getByRole("menu")).getByRole("menuitem", { name: new RegExp(`^${action}`) }));
+}
+const runButton = () => within(screen.getByRole("banner")).getByRole<HTMLButtonElement>("button", { name: "Run simulation" });
+const face = (id: string): DisplayFace => sample.displayModel.faces.find((item) => item.id === id)!;
+const statusBar = () => document.querySelector("footer")!.textContent;
+
+async function generateMesh() {
+  goTo("Mesh");
+  fireEvent.click(screen.getByRole("button", { name: /generate mesh/i }));
+  await waitFor(() => expect(runButton().disabled).toBe(false));
+}
+
+async function startRun() {
+  fireEvent.click(runButton());
+  await waitFor(() => expect(solver.isListening()).toBe(true));
+}
+
+async function finishRun(maxStress = 3, results = staticResults) {
+  const runId = `run-local-${solver.calls.length}`;
+  await saveLocalRunResults(runId, results(runId, maxStress));
+  await act(async () => { await solver.emit({ type: "complete", message: "Simulation complete.", elapsedMs: 900 }); });
+  await waitFor(() => expect(openItem()).toBe("Results"));
+}
+
+async function solveSample() {
+  await openSample();
+  await generateMesh();
+  await startRun();
+  await finishRun();
+}
+
+/** Changes a load the way a user does, so the results on screen no longer match. */
+function removeLoad() {
+  goTo("Loads");
+  fireEvent.click(screen.getByRole("button", { name: /^Remove .* load$/ }));
+}
+
+describe("opening the workspace", () => {
+  test("a sample opens on its geometry with the outline beside the viewer", async () => {
+    await openSample();
+    expect(openItem()).toBe("Geometry");
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("OpenFEA: Bracket Demo");
+    expect(within(screen.getByRole("banner")).getByRole("button", { name: "Back to start menu" }).textContent).toContain("Beta");
+  });
+
+  test("an action from the start screen is not lost when effects run twice", async () => {
+    // StrictMode's simulated unmount used to abort the sample load that the
+    // start screen had just asked for, so the click did nothing.
+    render(<StrictMode><App /></StrictMode>);
+    fireEvent.click(await screen.findByRole("button", { name: /Try a sample/ }));
+    await screen.findByRole("region", { name: "3D view" });
+    expect(screen.queryByRole("button", { name: /Try a sample/ })).toBeNull();
+  });
+
+  test("a reload brings back the project, the step and the results", async () => {
+    await solveSample();
+    window.dispatchEvent(new Event("pagehide"));
+    cleanup();
+    viewer.props = null;
+    render(<App />);
+    expect(screen.getByRole("status").textContent).toContain("Restoring your workspace");
+    await waitFor(() => expect(viewerProps()?.resultsEligible).toBe(true));
+    expect(openItem()).toBe("Results");
+    expect(viewerProps().resultsStale).toBe(false);
+  });
+
+  test("a project without a study asks for the analysis type and then starts its setup", async () => {
+    const file = buildLocalProjectFile({ ...sample.project, name: "Empty", studies: [] }, sample.displayModel);
+    const { container } = render(<App />);
+    await screen.findByRole("button", { name: /Try a sample/ });
+    fireEvent.change(container.querySelector("input[type=file]")!, { target: { files: [new File([JSON.stringify(file)], "empty.json")] } });
+    const add = await screen.findByRole("button", { name: "Add study" });
+    fireEvent.click(screen.getByRole("radio", { name: /^Modal/ }));
+    fireEvent.click(add);
+    await screen.findByRole("region", { name: "3D view" });
+    expect(item("Modal Analysis").getAttribute("aria-expanded")).toBe("true");
+    expect(openItem()).toBe("Material");
+  });
+
+  test("a file that cannot be read says why on the start screen", async () => {
+    const { container } = render(<App />);
+    await screen.findByRole("button", { name: /Try a sample/ });
+    fireEvent.change(container.querySelector("input[type=file]")!, { target: { files: [new File(["not a project"], "broken.json")] } });
+    expect((await screen.findByRole("alert")).textContent).toBeTruthy();
+  });
+});
+
+describe("a project this browser cannot store", () => {
+  test("is not left before the user decides, on the start screen too", async () => {
+    const save = vi.fn(async () => "saved" as const);
+    defaultWorkspaceServices.prepareBlobSaveToDisk = async () => ({ save });
+    await openSample();
+    vi.spyOn(indexedDB, "open").mockImplementation(() => { throw new Error("Browser storage is full."); });
+    removeLoad();
+    fireEvent.click(screen.getByRole("button", { name: "Back to start menu" }));
+    const newProject = () => fireEvent.click(screen.getByRole("button", { name: /^New study/ }));
+    newProject();
+    const question = await screen.findByRole("dialog", { name: "Save this project first?" });
+    expect(question.textContent).toContain("Starting a new project closes “Bracket Demo”.");
+    fireEvent.click(within(question).getAllByRole("button", { name: "Keep this project" })[0]!);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    newProject();
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Save to file" }));
+    await screen.findByRole("button", { name: "Untitled Project" });
+    expect(save).toHaveBeenCalledOnce();
+  });
+
+  test("is not closed by a file that leaves its results out", async () => {
+    defaultWorkspaceServices.prepareBlobSaveToDisk = async () => ({ save: async () => "saved" as const });
+    await openSample();
+    await startRun();
+    await finishRun();
+    removeLoad();
+    vi.spyOn(indexedDB, "open").mockImplementation(() => { throw new Error("Browser storage is full."); });
+    fireEvent.click(screen.getByRole("button", { name: "Back to start menu" }));
+    fireEvent.click(screen.getByRole("button", { name: /^New study/ }));
+    const question = await screen.findByRole("dialog", { name: "Save this project first?" });
+    expect(question.textContent).toContain("This browser could not store its latest changes, so they are lost unless you save the project to a file.");
+    fireEvent.click(within(question).getByRole("button", { name: "Save to file" }));
+    const second = await screen.findByRole("dialog", { name: "Close this project?" });
+    expect(second.textContent).toMatch(/The results of .* are not in the file because they are outdated\..* What neither the file nor this browser holds is lost when the project closes\./);
+    expect(within(second).queryByRole("button", { name: "Save to file" })).toBeNull();
+    fireEvent.click(within(second).getByRole("button", { name: "Close anyway" }));
+    await screen.findByRole("button", { name: "Untitled Project" });
+  });
+});
+
+describe("setting up a study", () => {
+  test("a pick in the viewer selects a face and adds nothing until the button is pressed", async () => {
+    await openSample();
+    goTo("Supports");
+    const supports = () => screen.getAllByRole("button", { name: /^Remove FS \d+ / }).length;
+    act(() => viewerProps().onSelectFace(face("face-web-front")));
+    expect(viewerProps().selectedFaceId).toBe("face-web-front");
+    expect(supports()).toBe(1);
+    fireEvent.click(screen.getByRole("button", { name: /^Add fixed support/i }));
+    expect(supports()).toBe(2);
+    fireEvent.click(screen.getByRole("button", { name: "Undo last change" }));
+    expect(supports()).toBe(1);
+  });
+
+  test("another step starts without the face picked for the last one", async () => {
+    await openSample();
+    goTo("Supports");
+    act(() => viewerProps().onSelectFace(face("face-web-front")));
+    goTo("Loads");
+    expect(viewerProps().selectedFaceId).toBeNull();
+  });
+
+  test("the undo button names what it takes back", async () => {
+    await openSample();
+    removeLoad();
+    expect(screen.getByRole("button", { name: "Undo last change" }).title).toBe("Undo: Remove load");
+  });
+});
+
+describe("running", () => {
+  test("a blocked run says what is missing, also to assistive technology", async () => {
+    await openSample();
+    removeLoad();
+    expect(runButton().disabled).toBe(true);
+    const reason = document.getElementById(runButton().getAttribute("aria-describedby")!)!;
+    expect(reason.textContent).toMatch(/^Run is blocked\. Complete before running: .*load/i);
+  });
+
+  test("the run button shows the progress and stops the run", async () => {
+    await openSample();
+    await generateMesh();
+    await startRun();
+    await act(async () => { await solver.emit({ type: "progress", progress: 42, message: "Solving." }); });
+    // The progress floats over the viewer whichever step is open.
+    goTo("Material");
+    expect(screen.getByRole("progressbar").getAttribute("aria-valuenow")).toBe("42");
+    const stop = within(screen.getByRole("banner")).getByRole("button", { name: "Stop simulation: 42% complete" });
+    expect(stop.textContent).toContain("Stop 42%");
+    fireEvent.click(stop);
+    await waitFor(() => expect(solver.cancelled).toHaveLength(1));
+    expect(runButton().disabled).toBe(false);
+  });
+
+  test("a run that cannot start says so instead of leaving the button dead", async () => {
+    defaultWorkspaceServices.runSimulation = async () => { throw new Error("The mesh is too large for this device."); };
+    await openSample();
+    await generateMesh();
+    goTo("Solver settings");
+    fireEvent.click(runButton());
+    await waitFor(() => expect(screen.getAllByText(/The mesh is too large for this device\./).length).toBeGreaterThan(0));
+    expect(runButton().disabled).toBe(false);
+  });
+
+  test("a finished run opens Results with the fields it computed", async () => {
+    await solveSample();
+    expect(viewerProps()).toMatchObject({ viewMode: "results", resultsEligible: true, resultsStale: false });
+    expect(viewerProps().surfaceMesh?.id).toBe("surface");
+  });
+});
+
+describe("an edit that is still open in its form", () => {
+  const field = (name: string | RegExp) => screen.getByRole<HTMLInputElement>("textbox", { name });
+  const number = (name: string | RegExp) => screen.getByRole<HTMLInputElement>("spinbutton", { name });
+  const type = (input: HTMLInputElement, value: string) => fireEvent.change(input, { target: { value } });
+  const undoTitle = () => screen.getByRole("button", { name: "Undo last change" }).title;
+  const solvedStudy = () => solver.calls.at(-1)!.study;
+  const solvedLoad = () => solvedStudy().loads[0]!.parameters.value;
+  const next = () => fireEvent.click(screen.getByRole("button", { name: /^Next:/ }));
+  function runFromSearch() {
+    fireEvent.keyDown(document.body, { key: "k", ctrlKey: true });
+    const search = screen.getByRole("combobox", { name: "Search commands" });
+    fireEvent.change(search, { target: { value: "run simulation" } });
+    fireEvent.keyDown(search, { key: "Enter" });
+  }
+  function typeLoad(value: string) {
+    goTo("L1");
+    type(field("Force"), value);
+  }
+
+  test("is solved as the viewer shows it, as one undo step", async () => {
+    // The arrow in the viewer said 2500 N while the solver was given 1000 N.
+    await openSample();
+    typeLoad("2500");
+    expect(viewerProps().loadMarkers?.[0]?.value).toBe(2500);
+    await startRun();
+    expect(solvedLoad()).toBe(2500);
+    expect(undoTitle()).toBe("Undo: Edit load");
+    expect(screen.queryByRole("group", { name: /^L1 load editor/ })).toBeNull();
+    await finishRun();
+    fireEvent.click(screen.getByRole("button", { name: "Undo last change" }));
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Undo last change" }).disabled).toBe(true);
+    expect(viewerProps().resultsStale).toBe(true);
+  });
+
+  test("is solved too when the run is started from the command search", async () => {
+    await openSample();
+    typeLoad("2500");
+    runFromSearch();
+    await waitFor(() => expect(solver.isListening()).toBe(true));
+    expect(solvedLoad()).toBe(2500);
+  });
+
+  test("a form that was only opened changes nothing", async () => {
+    await openSample();
+    goTo("L1");
+    await startRun();
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Undo last change" }).disabled).toBe(true);
+    await finishRun();
+  });
+
+  test("Next stores it, from the button and from the keyboard", async () => {
+    await openSample();
+    typeLoad("2500");
+    next();
+    expect(openItem()).toBe("Mesh");
+    expect(item("L1").textContent).toMatch(/2,500\sN/);
+    typeLoad("1200");
+    fireEvent.keyDown(document.body, { key: "n" });
+    expect(openItem()).toBe("Mesh");
+    expect(item("L1").textContent).toMatch(/1,200\sN/);
+  });
+
+  test("starts and leaves nothing when it cannot be used, and says why at the field", async () => {
+    await openSample();
+    typeLoad("abc");
+    for (const act of [() => fireEvent.click(runButton()), runFromSearch, next, () => fireEvent.keyDown(document.body, { key: "n" })]) {
+      (document.activeElement as HTMLElement).blur();
+      act();
+      await waitFor(() => expect(document.activeElement).toBe(field("Force")));
+      expect(field("Force").value).toBe("abc");
+      expect(statusBar()).toContain("Correct the open edit first.");
+    }
+    expect(solver.calls).toHaveLength(0);
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Undo last change" }).disabled).toBe(true);
+  });
+
+  test("a support that holds no direction is not solved as one that holds all", async () => {
+    await openSample();
+    goTo("FS 1");
+    fireEvent.click(screen.getByRole("radio", { name: "Chosen components" }));
+    const direction = (name: string) => screen.getByRole<HTMLInputElement>("checkbox", { name });
+    for (const name of ["X", "Y", "Z"]) fireEvent.click(direction(name));
+    for (const act of [() => fireEvent.click(runButton()), next]) {
+      (document.activeElement as HTMLElement).blur();
+      act();
+      await waitFor(() => expect(document.activeElement).toBe(direction("X")));
+      expect(openItem()).toBe("FS 1");
+      expect(statusBar()).toContain("Correct the open edit first. Support FS 1 must hold at least one of x, y and z.");
+    }
+    expect(solver.calls).toHaveLength(0);
+    fireEvent.click(direction("X"));
+    await startRun();
+    expect(solvedStudy().constraints[0]!.parameters.components).toEqual(["x"]);
+  });
+
+  test("covers supports, materials, mesh sizes and solver settings", async () => {
+    await openSample();
+    goTo("FS 1");
+    fireEvent.click(screen.getByRole("radio", { name: "Chosen components" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "X" }));
+    await startRun();
+    expect(solvedStudy().constraints[0]!.parameters.components).toEqual(["y", "z"]);
+    await finishRun();
+
+    goTo("Mesh");
+    type(field("Element size"), "6");
+    await startRun();
+    expect(solvedStudy().meshSettings.targetSizeMm).toBe(6);
+    await finishRun();
+
+    goTo("Solver settings");
+    fireEvent.click(screen.getByRole("checkbox", { name: "Material can yield" }));
+    type(number("Load steps"), "7");
+    await startRun();
+    expect(solvedStudy().solverSettings).toMatchObject({ loadSteps: 7 });
+    await finishRun();
+  });
+
+  test("a material that was only previewed is stored by Next and by Run", async () => {
+    await openSample();
+    const preview = (name: RegExp) => {
+      goTo("Material");
+      fireEvent.click(screen.getByRole("button", { name: /^Change base material/ }));
+      const library = within(screen.getByRole("dialog", { name: "Material library" }));
+      fireEvent.click(library.getByRole("button", { name }));
+      fireEvent.click(library.getByRole("button", { name: "Select material" }));
+    };
+    preview(/^Steel/);
+    expect(item("Material").textContent).toContain("Aluminum 6061");
+    next();
+    expect(item("Material").textContent).toContain("Steel");
+    preview(/^Aluminum 6061/);
+    await startRun();
+    expect(solvedStudy().materialAssignments[0]!.materialId).toBe("mat-aluminum-6061");
+  });
+
+  test("undo while its form is open shows the stored value again", async () => {
+    await openSample();
+    typeLoad("2500");
+    next();
+    goTo("L1");
+    expect(field("Force").value).toBe("2500");
+    fireEvent.click(screen.getByRole("button", { name: "Undo last change" }));
+    expect(field("Force").value).toBe("1000");
+    await startRun();
+    expect(solvedLoad()).toBe(1000);
+  });
+
+  test("a setting the solver cannot take holds the run back until it is corrected", async () => {
+    await openSample();
+    goTo("Mesh");
+    type(field("Element size"), "-3");
+    fireEvent.blur(field("Element size"));
+    fireEvent.click(runButton());
+    await waitFor(() => expect(document.activeElement).toBe(field("Element size")));
+    expect(statusBar()).toContain("Enter a size above zero.");
+    expect(solver.calls).toHaveLength(0);
+    type(field("Element size"), "6");
+    await startRun();
+    expect(solvedStudy().meshSettings.targetSizeMm).toBe(6);
+  });
+
+  test("a finished run does not close it, and says that the results are ready", async () => {
+    await openSample();
+    await startRun();
+    typeLoad("2500");
+    const runId = "run-local-1";
+    await saveLocalRunResults(runId, staticResults(runId, 3));
+    await act(async () => { await solver.emit({ type: "complete", message: "Simulation complete.", elapsedMs: 900 }); });
+    const notice = await screen.findByText("Results are ready");
+    expect(field("Force").value).toBe("2500");
+    expect(openItem()).toBe("L1");
+    expect(statusBar()).toContain("Results are ready. Go to Results to see the finished run.");
+    fireEvent.click(within(notice.parentElement!).getByRole("button", { name: "Go to Results" }));
+    expect(openItem()).toBe("Results");
+    goTo("Loads");
+    expect(screen.queryByText("Results are ready")).toBeNull();
+  });
+
+  test("a finished run does not close a form for a new entry, or a dialog, that is in use", async () => {
+    await openSample();
+    await startRun();
+    goTo("Supports");
+    fireEvent.change(screen.getByRole("combobox", { name: "Support type" }), { target: { value: "prescribed_displacement" } });
+    const runId = "run-local-1";
+    await saveLocalRunResults(runId, staticResults(runId, 3));
+    await act(async () => { await solver.emit({ type: "complete", message: "Simulation complete.", elapsedMs: 900 }); });
+    await screen.findByText("Results are ready");
+    expect(openItem()).toBe("Supports");
+    expect(screen.getByRole<HTMLInputElement>("combobox", { name: "Support type" }).value).toBe("prescribed_displacement");
+
+    goTo("Material");
+    await startRun();
+    fireEvent.click(screen.getByRole("button", { name: /^Change base material/ }));
+    await saveLocalRunResults("run-local-2", staticResults("run-local-2", 3));
+    await act(async () => { await solver.emit({ type: "complete", message: "Simulation complete.", elapsedMs: 900 }); });
+    await screen.findByText("Results are ready");
+    expect(screen.getByRole("dialog", { name: "Material library" })).toBeTruthy();
+  });
+});
+
+describe("a new entry that is still being set up", () => {
+  const complete = async () => {
+    const runId = `run-local-${solver.calls.length}`;
+    await saveLocalRunResults(runId, staticResults(runId, 3));
+    await act(async () => { await solver.emit({ type: "complete", message: "Simulation complete.", elapsedMs: 900 }); });
+  };
+  const newLoad = () => {
+    goTo("Loads");
+    act(() => viewerProps().onSelectFace(face("face-web-front")));
+    fireEvent.change(screen.getByRole("textbox", { name: "Force" }), { target: { value: "9000" } });
+  };
+
+  test("is not solved, and that is said while the run can still be stopped", async () => {
+    await openSample();
+    newLoad();
+    await startRun();
+    expect(solver.calls[0]!.study.loads.map((load) => load.parameters.value)).toEqual([1000]);
+    const notice = (await screen.findByText("Not part of this run")).parentElement!;
+    expect(notice.textContent).toContain("The new load was not added before the run started. To include it, press Add load and run again.");
+    fireEvent.click(within(notice.parentElement!).getByRole("button", { name: /Dismiss/ }));
+    expect(screen.queryByText("Not part of this run")).toBeNull();
+    fireEvent.click(within(screen.getByRole("banner")).getByRole("button", { name: /^Stop simulation/ }));
+
+    // Dismissing it was about that run, not about the next one.
+    await startRun();
+    expect(screen.getByText("Not part of this run")).toBeTruthy();
+    await complete();
+    expect(await screen.findByText("Results are ready")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Add load" }));
+    await startRun();
+    expect(screen.queryByText("Not part of this run")).toBeNull();
+    expect(solver.calls[2]!.study.loads.map((load) => load.parameters.value)).toEqual([1000, 9000]);
+  });
+
+  test("is named when Next leaves it behind", async () => {
+    await openSample();
+    newLoad();
+    fireEvent.click(screen.getByRole("button", { name: /^Next:/ }));
+    expect(openItem()).toBe("Mesh");
+    expect(statusBar()).toContain("The new load was not added. To include it, go back and add it.");
+    goTo("Supports");
+    fireEvent.click(screen.getByRole("radio", { name: "Chosen components" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "X" }));
+    fireEvent.keyDown(document.body, { key: "n" });
+    expect(openItem()).toBe("Loads");
+    expect(statusBar()).toContain("The new fixed support was not added. To include it, go back and add it.");
+  });
+
+  test("a part being built is not lost to a finished run", async () => {
+    await openSample();
+    await startRun();
+    goTo("Geometry");
+    const lengths = () => within(screen.getByText("Build a simple part").closest("details")!).getAllByRole<HTMLInputElement>("textbox");
+    fireEvent.change(lengths()[0]!, { target: { value: "77" } });
+    await complete();
+    expect(await screen.findByText("Results are ready")).toBeTruthy();
+    expect(openItem()).toBe("Geometry");
+    expect(lengths()[0]!.value).toBe("77");
+  });
+});
+
+describe("the first thing to do about a result", () => {
+  const coarsely = (runId: string): LocalResultBundle => {
+    const bundle = computedResults(runId);
+    const mesh = { elementType: "Tet10", elements: 900, nodes: 2_000, flaggedElements: 0 };
+    return { ...bundle, summary: { ...bundle.summary, solveRecord: { mesh, equations: {}, stress: { elementPeak: 3, nodalAverageAtPeak: 2, peakSite: "elsewhere" } } } as unknown as LocalResultBundle["summary"] };
+  };
+
+  test("is one button: a finer mesh, solved again", async () => {
+    await openSample();
+    await startRun();
+    await finishRun(3, coarsely);
+    fireEvent.click(screen.getByRole("button", { name: "Run again with the fine mesh" }));
+    await waitFor(() => expect(solver.calls).toHaveLength(2));
+    expect(solver.calls[1]!.study.meshSettings.preset).toBe("fine");
+    await finishRun(3, coarsely);
+    expect(await screen.findByRole("button", { name: "Run again with the ultra mesh" })).toBeTruthy();
+    // For results that no longer belong to the study, the run button is the thing to press.
+    removeLoad();
+    goTo("Results");
+    expect(screen.queryByRole("button", { name: /Run again with/ })).toBeNull();
+  });
+
+  test("can be started only when the run button can, and changes nothing before that", async () => {
+    let checking = 0;
+    defaultWorkspaceServices.runMeshConvergence = () => { checking += 1; return new Promise(() => {}); };
+    await openSample();
+    await generateMesh();
+    await startRun();
+    await finishRun(3, coarsely);
+    const again = () => screen.getByRole<HTMLButtonElement>("button", { name: "Run again with the fine mesh" });
+    expect(again().disabled).toBe(false);
+    goTo("Mesh");
+    fireEvent.click(screen.getByRole("button", { name: "Check convergence" }));
+    await waitFor(() => expect(checking).toBe(1));
+    goTo("Results");
+    expect(runButton().disabled).toBe(true);
+    expect(again().disabled).toBe(true);
+    fireEvent.click(again());
+    expect(viewerProps().resultsStale).toBe(false);
+    expect(item("Mesh").getAttribute("aria-label")).toContain("Medium · 557 nodes, complete");
+  });
+});
+
+describe("results after an edit", () => {
+  test("stay, marked outdated, until the edit is undone or the study is solved again", async () => {
+    await solveSample();
+    removeLoad();
+    goTo("Results");
+    expect(viewerProps()).toMatchObject({ resultsEligible: true, resultsStale: true });
+    expect(statusBar()).toContain("Results outdated");
+    expect(within(document.querySelector<HTMLElement>(".viewer-column")!).getByText("Results outdated")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Undo last change" }));
+    expect(viewerProps().resultsStale).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Redo last change" }));
+    expect(viewerProps()).toMatchObject({ resultsEligible: true, resultsStale: true });
+  });
+});
+
+describe("studies", () => {
+  function addStudy(name: RegExp, { copy = true } = {}) {
+    fireEvent.click(screen.getByRole("button", { name: "New study" }));
+    const dialog = within(screen.getByRole("dialog", { name: "New study" }));
+    fireEvent.click(dialog.getByRole("radio", { name }));
+    if (!copy) fireEvent.click(dialog.getByRole("checkbox", { name: /^Copy the setup/ }));
+    fireEvent.click(dialog.getByRole("button", { name: "Add study" }));
+    expect(screen.queryByRole("dialog", { name: "New study" })).toBeNull();
+  }
+
+  test("another analysis is another study, and the first keeps its setup and results", async () => {
+    await solveSample();
+    addStudy(/^Steady-State Thermal/);
+    expect(item("Steady-State Thermal").getAttribute("aria-expanded")).toBe("true");
+    expect(item("Static Stress").getAttribute("aria-label")).toContain("Results current");
+    expect(viewerProps().resultsEligible).toBe(false);
+    goTo("Static Stress");
+    goTo("Results");
+    expect(viewerProps()).toMatchObject({ resultsEligible: true, resultsStale: false });
+  });
+
+  test("are renamed in place, duplicated and deleted from their menu", async () => {
+    await openSample();
+    choose("Static Stress", "Rename");
+    const field = () => screen.getByRole("textbox", { name: "Study name" });
+    fireEvent.change(field(), { target: { value: " " } });
+    fireEvent.keyDown(field(), { key: "Enter" });
+    expect(outline().getByRole("alert").textContent).toBe("Enter a study name.");
+    fireEvent.change(field(), { target: { value: "Lift case" } });
+    fireEvent.keyDown(field(), { key: "Enter" });
+    expect(screen.queryByRole("textbox", { name: "Study name" })).toBeNull();
+    choose("Lift case", "Duplicate");
+    expect(item("Lift case copy").getAttribute("aria-expanded")).toBe("true");
+    choose("Lift case copy", "Delete");
+    expect(item("Lift case").getAttribute("aria-expanded")).toBe("true");
+  });
+
+  test("an empty study starts at its material and says what it lacks", async () => {
+    await openSample();
+    addStudy(/^Modal/, { copy: false });
+    expect(openItem()).toBe("Material");
+    expect(item("Modal Analysis").getAttribute("aria-label")).toContain("2 to complete");
+    expect(runButton().disabled).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Next: add a support" }));
+    expect(openItem()).toBe("Supports");
+  });
+});
+
+describe("the outline", () => {
+  const press = (key: string, init = {}) => fireEvent.keyDown(document.activeElement!, { key, ...init });
+  const focused = () => document.activeElement?.getAttribute("data-row");
+
+  test("is one tab stop, and the arrow keys walk through it", async () => {
+    await openSample();
+    const items = outline().getAllByRole("treeitem");
+    expect(items.filter((element) => element.tabIndex === 0)).toHaveLength(1);
+    items[0]!.focus();
+    press("ArrowDown");
+    press("ArrowDown");
+    expect(focused()).toBe("step:material");
+    press("ArrowLeft");
+    expect(focused()).toMatch(/^study:/);
+    press("ArrowRight");
+    expect(focused()).toBe("step:material");
+    press("End");
+    expect(focused()).toBe("step:results");
+    press("Enter");
+    expect(openItem()).toBe("Results");
+  });
+
+  test("Delete removes the entry and leaves the focus above it", async () => {
+    await openSample();
+    item("L1").focus();
+    press("Delete");
+    expect(outline().queryByRole("treeitem", { name: /^L1/ })).toBeNull();
+    expect(focused()).toBe("step:loads");
+    expect(item("Loads").getAttribute("aria-label")).toContain("Add a load");
+  });
+
+  test("an entry marks its face in the viewer", async () => {
+    await openSample();
+    goTo("L1");
+    expect(openItem()).toBe("L1");
+    expect(viewerProps().selectedFaceId).toBe("face-load-top");
+    goTo("Loads");
+    expect(viewerProps().selectedFaceId).toBeNull();
+  });
+
+  test("an entry opens for editing, and closing it goes back to its section", async () => {
+    await openSample();
+    const editor = () => screen.queryByRole("group", { name: /^L1 load editor/ });
+    goTo("L1");
+    expect(editor()).toBeTruthy();
+    fireEvent.click(within(editor()!).getByRole("button", { name: "Cancel" }));
+    expect(editor()).toBeNull();
+    expect(openItem()).toBe("Loads");
+    // The same entry opens again, also from its menu.
+    choose("L1", "Edit L1");
+    expect(editor()).toBeTruthy();
+    goTo("FS 1");
+    expect(screen.getByRole("button", { name: "Save" })).toBeTruthy();
+    expect(openItem()).toBe("FS 1");
+    goTo("Loads");
+    expect(editor()).toBeNull();
+  });
+
+  test("the menu opens from the keyboard and gives the focus back", async () => {
+    await openSample();
+    item("L1").focus();
+    press("F10", { shiftKey: true });
+    expect(document.activeElement?.textContent).toContain("Edit L1");
+    press("ArrowDown");
+    expect(document.activeElement?.textContent).toContain("Remove L1");
+    press("Escape");
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(focused()).toMatch(/^load:/);
+  });
+
+  test("can be hidden, which is remembered", async () => {
+    await openSample();
+    fireEvent.click(screen.getByRole("button", { name: "Project outline" }));
+    expect(screen.queryByRole("tree")).toBeNull();
+    cleanup();
+    await openSample();
+    expect(screen.queryByRole("tree")).toBeNull();
+  });
+});
+
+describe("searching for a command", () => {
+  test("Ctrl K finds and runs one from the keyboard", async () => {
+    await openSample();
+    fireEvent.keyDown(document.body, { key: "k", ctrlKey: true });
+    const field = await screen.findByRole("combobox", { name: "Search commands" });
+    expect(document.activeElement).toBe(field);
+    fireEvent.change(field, { target: { value: "pressure" } });
+    expect(within(screen.getByRole("listbox", { name: "Commands" })).getByRole("option", { selected: true }).textContent).toContain("Add a pressure");
+    fireEvent.keyDown(field, { key: "Enter" });
+    expect(screen.queryByRole("combobox", { name: "Search commands" })).toBeNull();
+    expect(openItem()).toBe("Loads");
+  });
+
+  test("a command that cannot run now stays open and says why", async () => {
+    await openSample();
+    fireEvent.click(screen.getByRole("button", { name: "Search commands" }));
+    const field = await screen.findByRole("combobox", { name: "Search commands" });
+    fireEvent.change(field, { target: { value: "redo" } });
+    expect(within(screen.getByRole("listbox", { name: "Commands" })).getByRole("option", { selected: true }).textContent).toContain("Nothing to redo.");
+    fireEvent.keyDown(field, { key: "Enter" });
+    expect(screen.getByRole("combobox", { name: "Search commands" })).toBe(field);
+  });
+});
+
+describe("the top bar", () => {
+  test("only one of its panels is open at a time, and Escape closes it", async () => {
+    await openSample();
+    const dialogs = () => screen.queryAllByRole("dialog").map((dialog) => dialog.getAttribute("aria-label") ?? dialog.id);
+    fireEvent.click(screen.getByRole("button", { name: "Project" }));
+    fireEvent.click(screen.getByRole("button", { name: "Keyboard shortcuts" }));
+    expect(dialogs()).toEqual(["Keyboard shortcuts"]);
+    fireEvent.click(screen.getByRole("button", { name: /^Project storage/ }));
+    expect(screen.queryByRole("dialog", { name: "Keyboard shortcuts" })).toBeNull();
+    expect(document.getElementById("project-storage-notice")).not.toBeNull();
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(document.getElementById("project-storage-notice")).toBeNull();
+  });
+
+  test("the project is renamed through a named field", async () => {
+    await openSample();
+    fireEvent.click(screen.getByRole("button", { name: "Bracket Demo" }));
+    const field = screen.getByRole("textbox", { name: "Project name" });
+    fireEvent.change(field, { target: { value: "Lift arm" } });
+    fireEvent.keyDown(field, { key: "Enter" });
+    expect(await screen.findByRole("button", { name: "Lift arm" })).toBeTruthy();
+  });
+
+  test("the storage card keeps the remembered choice and saves the project to a file", async () => {
+    const saved: string[] = [];
+    defaultWorkspaceServices.prepareBlobSaveToDisk = async (name) => ({ save: async () => { saved.push(name); return "saved"; } });
+    localStorage.setItem("opencae.workspace.cloud-backup.preference.v1", "local");
+    await openSample();
+    fireEvent.click(screen.getByRole("button", { name: "Project storage: local only" }));
+    fireEvent.click(screen.getByRole("button", { name: /Download project file/ }));
+    await waitFor(() => expect(saved).toEqual([expect.stringMatching(/\.json$/)]));
+  });
+
+  test("the skip link moves the focus to the workspace", async () => {
+    await openSample();
+    fireEvent.click(screen.getByRole("link", { name: "Skip to main content" }));
+    expect(document.activeElement).toBe(screen.getByRole("main"));
+  });
+
+  test("the Project menu opens a stored project from Recent", async () => {
+    await openSample();
+    fireEvent.click(screen.getByRole("button", { name: "Bracket Demo" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Project name" }), { target: { value: "First" } });
+    fireEvent.keyDown(screen.getByRole("textbox", { name: "Project name" }), { key: "Enter" });
+    const openMenu = () => fireEvent.click(screen.getByRole("button", { name: "Project" }));
+    openMenu();
+    fireEvent.click(screen.getByRole("button", { name: /^New project/ }));
+    await screen.findByRole("button", { name: "Untitled Project" });
+    openMenu();
+    fireEvent.click(await screen.findByRole("button", { name: /^First/ }));
+    expect(await screen.findByRole("button", { name: "First" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Untitled Project" })).toBeNull();
+  });
+});

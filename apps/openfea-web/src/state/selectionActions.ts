@@ -1,0 +1,212 @@
+import type { DisplayFace, Study } from "@openfea/schema";
+import type { NamedSelectionManagerActions } from "../components/panels/NamedSelectionsDialog";
+import { EMPTY_CONNECTION_PAIR, pickConnectionFace, type ConnectionPair } from "../connections";
+import { applyFacePick, selectionCountLabel, toggleAdditionalRef, workingSelectionFaceIds, type PickIntent } from "../components/viewer/selection";
+import { createNamedFaceSelection, deleteNamedSelection, faceSelectionForFace, faceSelectionLookup, managedNamedSelections, namedSelectionFacesFor, renameNamedSelection, selectionFaceIds, workingSelectionForNamedSelection } from "../namedSelections";
+import { nextSelectedPayloadObject, shouldClearPayloadSelectionOnViewerMiss } from "../payloadSelection";
+import { stepFaceRecordForId } from "../stepFaces";
+import type { PayloadObjectSelection } from "../workspaceViewTypes";
+import type { DocumentActions } from "./documentActions";
+import { navigateToEntry, navigateToStep, selectionOfRefs, trackStep } from "./navigation";
+import type { EntryKind } from "./outline";
+import type { WorkspaceRuntime } from "./runtime";
+import { stepRegistryOf } from "./stepRegistry";
+import type { StepId } from "./steps";
+import { patchedStudy } from "./studyEdit";
+import { patchSlice, studyOf, withMessage, type SelectionState, type WorkspaceState } from "./workspaceState";
+
+type Point = [number, number, number];
+
+export type SelectionActions = ReturnType<typeof createSelectionActions>;
+
+export function createSelectionActions(runtime: WorkspaceRuntime, documentActions: Pick<DocumentActions, "editStudy">) {
+  const { store } = runtime;
+
+  return {
+    goToStep(step: StepId): void {
+      if (step !== store.getState().navigation.activeStep) trackStep(step);
+      store.update((state) => navigateToStep(state, step));
+    },
+
+    /** Opens the editor of a support or load, and marks the faces it acts on. */
+    openEntry(kind: EntryKind, id: string): void {
+      store.update((state) => {
+        const study = studyOf(state);
+        return study ? navigateToEntry(state, study, kind, id) : state;
+      });
+    },
+
+    closeEntry(): void {
+      store.update((state) => (state.navigation.openEntry ? navigateToStep(state, state.navigation.activeStep) : state));
+    },
+
+    /**
+     * Select, then act: a pick only chooses the face, and the panel's Add button
+     * commits it. Ctrl/Cmd-click adds or removes a face while placing supports or loads.
+     * While joining bodies, every pick chooses one side of the connection.
+     */
+    pickFace(face: DisplayFace, point?: Point, payloadObject?: PayloadObjectSelection, pick?: { intent: PickIntent }): void {
+      store.update((state) => {
+        const { activeStep } = state.navigation;
+        if (activeStep === "connections") return pickedConnectionFace(state, face);
+        const placing = activeStep === "supports" || activeStep === "loads";
+        const isPayloadPick = activeStep === "loads" && state.drafts.loadType === "gravity";
+        return pick?.intent === "toggle" && placing && !isPayloadPick && studyOf(state)
+          ? toggledFace(state, face, point)
+          : pickedFace(state, face, point, payloadObject, isPayloadPick);
+      });
+    },
+
+    setConnectionPair(pair: ConnectionPair): void {
+      store.update((state) => withConnectionPair(state, pair));
+    },
+
+    toggleAdditionalRef(selectionRef: string): void {
+      store.update((state) => patchSelection(state, toggleAdditionalRef(state.selection, selectionRef)));
+    },
+
+    /** A click on empty space. Only a payload pick is cleared by it. */
+    missViewer(): void {
+      store.update((state) => (shouldClearPayloadSelectionOnViewerMiss({ activeStep: state.navigation.activeStep, draftLoadType: state.drafts.loadType })
+        ? patchSlice(state, "selection", { payloadObject: null, loadPoint: null })
+        : state));
+    },
+
+    createNamedSelection(name: string): string | null {
+      const state = store.getState();
+      const study = studyOf(state);
+      if (!study) return null;
+      const faces = namedSelectionFacesFor(study, runtime.select.workingFaceIds(state), state.document.displayModel?.faces ?? [], (faceId) => stepFingerprint(state, faceId));
+      const created = createNamedFaceSelection(study, name, faces, crypto.randomUUID());
+      if (!created.ok) return created.error;
+      editNamedSelections("Save named selection", created.namedSelections, `Named selection ${created.selection.name} saved with ${faces.length} face${faces.length === 1 ? "" : "s"}.`);
+      // The working selection is now exactly the saved one, so the next Add reuses it.
+      store.update((current) => patchSlice(current, "selection", { namedSelectionId: created.selection.id }));
+      return null;
+    },
+
+    renameNamedSelection(selectionId: string, name: string): string | null {
+      const study = studyOf(store.getState());
+      if (!study) return null;
+      const renamed = renameNamedSelection(study, selectionId, name);
+      if (!renamed.ok) return renamed.error;
+      editNamedSelections("Rename named selection", renamed.namedSelections, `Named selection renamed to ${renamed.selection.name}.`);
+      return null;
+    },
+
+    deleteNamedSelection(selectionId: string): string | null {
+      const study = studyOf(store.getState());
+      if (!study) return null;
+      const deleted = deleteNamedSelection(study, selectionId);
+      if (!deleted.ok) return deleted.error;
+      const name = managedNamedSelections(study).find((item) => item.id === selectionId)?.name ?? "Named selection";
+      editNamedSelections("Delete named selection", deleted.namedSelections, `Named selection ${name} deleted.`);
+      store.update((state) => (state.selection.namedSelectionId === selectionId ? patchSlice(state, "selection", { namedSelectionId: null }) : state));
+      return null;
+    },
+
+    useNamedSelection(selectionId: string): void {
+      store.update((state) => {
+        const study = studyOf(state);
+        const next = study && workingSelectionForNamedSelection(study, selectionId);
+        if (!study || !next) return state;
+        const name = managedNamedSelections(study).find((item) => item.id === selectionId)?.name ?? "Named selection";
+        return withMessage(
+          patchSelection(state, { ...next, loadPoint: loadPointFor(state, next.primaryFaceId) }),
+          `${name} selected. ${selectionCountLabel(selectionFaceIds(study, selectionId).length)}.`
+        );
+      });
+    }
+  };
+
+  function editNamedSelections(label: string, namedSelections: Study["namedSelections"], message: string): void {
+    documentActions.editStudy(label, (study) => ({ study: patchedStudy(study, { namedSelections }), message }));
+  }
+}
+
+/** The manager the Supports and Loads panels take, for the current selection. */
+export function namedSelectionManager(boundSelectionId: string | null, faceLabels: ReadonlyMap<string, string>, workingFaceIds: readonly string[], actions: SelectionActions): NamedSelectionManagerActions {
+  return {
+    selectedFaceNames: workingFaceIds.map((faceId) => faceLabels.get(faceId) ?? faceId),
+    boundSelectionId,
+    onCreate: actions.createNamedSelection,
+    onRename: actions.renameNamedSelection,
+    onDelete: actions.deleteNamedSelection,
+    onUse: actions.useNamedSelection
+  };
+}
+
+function patchSelection(state: WorkspaceState, patch: Partial<SelectionState>): WorkspaceState {
+  return patchSlice(state, "selection", patch);
+}
+
+function pickedFace(state: WorkspaceState, face: DisplayFace, point: Point | undefined, payloadObject: PayloadObjectSelection | undefined, isPayloadPick: boolean): WorkspaceState {
+  const study = studyOf(state);
+  const { activeStep } = state.navigation;
+  const working = study ? applyFacePick(state.selection, face.id, "replace", faceSelectionLookup(study)).selection : state.selection;
+  const picked = patchSelection(withDisplayFace(state, face), {
+    primaryFaceId: face.id,
+    extraRefs: working.extraRefs,
+    namedSelectionId: working.namedSelectionId,
+    payloadObject: nextSelectedPayloadObject({ activeStep, draftLoadType: state.drafts.loadType, current: state.selection.payloadObject, payloadObject }),
+    loadPoint: activeStep !== "loads" ? null : (isPayloadPick ? payloadObject?.center ?? state.selection.payloadObject?.center : undefined) ?? point ?? face.center
+  });
+  return withMessage(picked, `${face.label} selected.`);
+}
+
+function withConnectionPair(state: WorkspaceState, pair: ConnectionPair): WorkspaceState {
+  const study = studyOf(state);
+  if (!study) return state;
+  const chosen = pair.filter((ref): ref is string => ref !== null);
+  return patchSlice({ ...state, selection: selectionOfRefs(study, chosen) }, "drafts", { connectionPair: chosen.length ? pair : EMPTY_CONNECTION_PAIR });
+}
+
+function pickedConnectionFace(state: WorkspaceState, face: DisplayFace): WorkspaceState {
+  const study = studyOf(state);
+  const ref = study && faceSelectionForFace(study, face.id)?.id;
+  if (!ref) return withMessage(state, `${face.label} cannot be connected.`);
+  const pair = pickConnectionFace(state.drafts.connectionPair, ref);
+  return withMessage(withConnectionPair(state, pair), pair.includes(ref) ? `${face.label} selected.` : `${face.label} removed from the selection.`);
+}
+
+function toggledFace(state: WorkspaceState, face: DisplayFace, point: Point | undefined): WorkspaceState {
+  const study = studyOf(state);
+  if (!study) return state;
+  const lookup = faceSelectionLookup(study);
+  const { selection: next, outcome } = applyFacePick(state.selection, face.id, "toggle", lookup);
+  const primaryChanged = next.primaryFaceId !== state.selection.primaryFaceId;
+  const loadPoint = state.navigation.activeStep === "loads" && next.primaryFaceId === face.id ? point ?? face.center : loadPointFor(state, next.primaryFaceId);
+  const toggled = patchSelection(withDisplayFace(state, face), {
+    primaryFaceId: next.primaryFaceId,
+    extraRefs: next.extraRefs,
+    namedSelectionId: next.namedSelectionId,
+    ...(primaryChanged ? { loadPoint } : {})
+  });
+  const count = selectionCountLabel(workingSelectionFaceIds(next, lookup).length);
+  switch (outcome) {
+    case "unavailable": return withMessage(toggled, `${face.label} cannot join a multi-face selection; pick it on its own.`);
+    case "removed": return withMessage(toggled, `${face.label} removed from the selection. ${count}.`);
+    case "added": return withMessage(toggled, `${face.label} added to the selection. ${count}.`);
+    case "primary":
+    case "unchanged":
+      return withMessage(toggled, `${face.label} selected.`);
+  }
+}
+
+/** Remembers a face the viewer found on the model that the display list did not have yet. */
+function withDisplayFace(state: WorkspaceState, face: DisplayFace): WorkspaceState {
+  const { displayModel } = state.document;
+  if (!displayModel || displayModel.faces.some((item) => item.id === face.id)) return state;
+  return patchSlice(state, "document", { displayModel: { ...displayModel, faces: [...displayModel.faces, face] } });
+}
+
+function loadPointFor(state: WorkspaceState, faceId: string | null): Point | null {
+  if (state.navigation.activeStep !== "loads") return null;
+  return state.document.displayModel?.faces.find((face) => face.id === faceId)?.center ?? null;
+}
+
+/** A STEP face's B-rep fingerprint, the identity named selections persist. */
+function stepFingerprint(state: WorkspaceState, faceId: string): string | null {
+  const registry = stepRegistryOf(state);
+  return registry ? stepFaceRecordForId(registry, faceId)?.fingerprint ?? null : null;
+}

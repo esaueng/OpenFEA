@@ -1,171 +1,267 @@
-/* Step panel extracted from RightPanel.tsx: file move only, no behavior change.
+/* The Supports and Loads steps. Types, labels, help text, quantities and units come
+   from the study, constraint and load registries in @openfea/study-core.
    Shared contracts live in ./RightPanelProps; panels never import each other. */
-import { useEffect, useId, useMemo, useReducer, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useReducer, useRef, useState, type ReactNode } from "react";
 
-import { Gauge, Plus, ScanLine, Weight, X } from "lucide-react";
+import { Gauge, Plus, ScanLine, Thermometer, Weight, X } from "lucide-react";
 
 import { massKgForPayloadMaterial, payloadMaterialForId, payloadMaterials, type PayloadMaterialCategory } from "@openfea/materials";
 
-import { elasticSupportStiffness, fixedSupportComponents, SUPPORT_COMPONENTS, type Constraint, type DisplayFace, type DisplayModel, type Load, type LoadCase, type LoadCombination, type Study, type SupportComponent } from "@openfea/schema";
-import { selectionRefsFor } from "@openfea/study-core";
+import { assertNever, isSupportedConstraintType, isSupportedLoadType, SUPPORT_COMPONENTS, type Constraint, type DisplayFace, type DisplayModel, type Load, type LoadCase, type LoadCombination, type Project, type Study, type SupportComponent, type SupportedConstraintType, type SupportedLoadType } from "@openfea/schema";
+import { CONSTRAINT_DEFINITIONS, LOAD_DEFINITIONS, parameterProblems, selectionRefsFor, STUDY_TYPES, type BoundaryControl, type BoundaryDefinition } from "@openfea/study-core";
 
-import { createViewerLoadMarkers, directionLabelForLoad, directionLabelForVector, directionVectorForLabel, equivalentForceForLoad, LOAD_DIRECTION_LABELS, loadMagnitudeError, loadMarkerOrdinalLabel, payloadObjectForLoad, unitsForLoadType, type LoadApplicationPoint, type LoadDirectionLabel, type LoadType, type PayloadLoadMetadata, type PayloadMassMode } from "../../loadPreview";
+import { createViewerLoadMarkers, directionForLoadType, directionLabelForLoad, directionLabelForVector, directionVectorForLabel, equivalentForceForLoad, LOAD_DIRECTION_LABELS, loadMagnitudeError, loadMarkerOrdinalLabel, payloadObjectForLoad, storedLoadDirectionVector, unitsForLoadType, type LoadApplicationPoint, type LoadDirectionLabel, type LoadType, type PayloadLoadMetadata, type PayloadMassMode } from "../../loadPreview";
 import { type PayloadObjectSelection } from "../../workspaceViewTypes";
 
-import { supportDisplayLabel } from "../../supportLabels";
-import { DEFAULT_FOUNDATION_MODULUS_N_PER_M3, displayFacesForEntry, ELASTIC_SUPPORT_APPROXIMATION_NOTE, ELASTIC_SUPPORT_DEVELOPMENT_NOTE, elasticSupportParameters, fixedSupportParameters, foundationModulusDisplayUnit, foundationModulusForDisplay, foundationModulusFromDisplay, isPartialFixedSupport, structuralSupportDescription, SUPPORT_COMPONENT_DEVELOPMENT_NOTE, symmetryCheckForFaces, SYMMETRY_MODAL_NOTE, SYMMETRY_SUPPORT_TOLERANCE_NOTE } from "../../supportDescriptions";
+import { supportBlocking } from "../../supportEntries";
+import { nextSupportLabel, storedEntryLabel, supportDisplayLabels } from "../../supportLabels";
+import { displayFacesForEntry, displayFacesWithFirst, facesInGlobalAxes, ELASTIC_SUPPORT_DEVELOPMENT_NOTE, fixedSupportParameters, isPartialFixedSupport, SUPPORT_COMPONENT_DEVELOPMENT_NOTE, supportDescriptionInGlobalAxes, swapComponentFrame, symmetryCheckForFaces, SYMMETRY_MODAL_NOTE, SYMMETRY_SUPPORT_TOLERANCE_NOTE, type SymmetryFaceCheck } from "../../supportDescriptions";
 
-import { formatDensity, formatDisplayNumber, formatMass, formatVolume, lengthForUnits, loadValueForUnits, temperatureForUnits, type UnitSystem } from "../../unitDisplay";
+import { formatDensity, formatDisplayNumber, formatMass, formatVolume, loadValueForUnits, storedLoadValue, type UnitSystem } from "../../unitDisplay";
 import { stepFaceLabelForUnits } from "../../stepFaceLabels";
+import { facesAreaMm2, fixedDirectionText, loadEffect, pressureActionOnFaces, pressureDirectionText, supportEffect } from "../../boundaryEffects";
+import { sampleSolidVolumeMm3 } from "../../modelPanelState";
 import { handleRadioGroupKeyDown, radioTabIndex } from "../radioGroupKeyboard";
 
 import type { RightPanelProps } from "./RightPanelProps";
 import { WorkingSelectionBar } from "./NamedSelectionsDialog";
 import { isManagedNamedSelection, selectionFaceIds } from "../../namedSelections";
+import { selectionDisplayName } from "../../selectionLabels";
+import { loadMovedToFace } from "../../state/loadCommands";
+import { QuantityField } from "./QuantityField";
+import { RemotePointField, remotePointProblem } from "./RemotePointField";
+import { DirectionField, EffectLine, EntryPlacement, useEntryMove, useOpenEntry } from "./BoundaryFields";
+import { useNewEntryEdit, useOpenEdit } from "./useOpenEdit";
 import { noopDraftPayloadPreviewChange } from "./RightPanelProps";
 import { Panel, sameLoadDirection, structuralLoadCasesForPanel } from "./PanelChrome";
-import { Callout, Collapsible, EmptyEditableList, HelpLabel, Info, PlacementReadout, SectionTitle, SupportIcon, defaultValueForLoadType, directionOptionLabel, directionPhrase, formatEquivalentForce, formatInputValue, formatNumber, loadTypeLabel, selectionForFace } from "./PanelChrome";
-export function SupportsPanel({ project, displayModel, selectedFace, study, draftSupportTemperature, onDraftSupportTemperatureChange, onAddSupport, onUpdateSupport, onRemoveSupport, additionalSelectionRefs, onToggleAdditionalSelectionRef, namedSelectionManager }: RightPanelProps) {
+import { Callout, Collapsible, HelpLabel, Info, PlacementReadout, SectionTitle, SupportIcon, defaultValueForLoadType, directionPhrase, formatEquivalentForce, loadTypeLabel, selectionForFace } from "./PanelChrome";
+
+type EntryParameters = Record<string, unknown>;
+
+const ORIGIN: LoadApplicationPoint = [0, 0, 0];
+
+export function SupportsPanel({ project, displayModel, selectedFace, study, draftSupportTemperature, onDraftSupportTemperatureChange, onAddSupport, onUpdateSupport, onRemoveSupport, additionalSelectionRefs, onToggleAdditionalSelectionRef, namedSelectionManager, openEntryId, onEntryClosed }: RightPanelProps) {
   const unitSystem = project.unitSystem;
-  const selectedFromViewport = selectedFace ? selectionForFace(study, selectedFace.id) : undefined;
-  const thermal = study.type === "steady_state_thermal";
-  const modal = study.type === "modal_analysis";
+  const { constraintTypes, terms, physics } = STUDY_TYPES[study.type];
+  const [editingId, setEditingId] = useOpenEntry(study.constraints.filter(({ type }) => isSupportedConstraintType(type)), openEntryId, onEntryClosed);
+  const [chosenType, setChosenType] = useState<SupportedConstraintType | null>(null);
+  const type = chosenType && constraintTypes.includes(chosenType) ? chosenType : constraintTypes[0];
+  // One draft per type, so trying another type does not lose what was typed.
+  const [drafts, setDrafts] = useState<Partial<Record<SupportedConstraintType, EntryParameters>>>({});
   // Multi-face BCs (Decision 2): the viewer pick seeds the first face;
   // additional faces toggle on from the selection list below. The checklist
   // clears once a support is added, so the next Add starts from one face.
   const [extraSelectionRefs, toggleExtraRef] = useAdditionalFaces(study.constraints.length, additionalSelectionRefs, onToggleAdditionalSelectionRef);
+  const definition = CONSTRAINT_DEFINITIONS[type ?? "unsupported"];
+  const newSupport = useNewEntryEdit(study.constraints.length, { noun: definition.noun, button: `Add ${definition.noun}` });
+  const list = (
+    <SupportEditorList editingId={editingId} onEditingIdChange={setEditingId} study={study} displayModel={displayModel} unitSystem={unitSystem} retargetFace={selectedFace} onUpdateSupport={onUpdateSupport} onRemoveSupport={onRemoveSupport} />
+  );
   // The draft temperature lives in the workspace so a viewer pick uses the
-  // typed value too (2026-09 review D12); fall back to local state for callers
-  // that do not supply it. Stored and drafted in °C (the solver's value);
-  // entered and shown in the project's units.
-  const [localTemperature, setLocalTemperature] = useState(20);
-  const temperature = draftSupportTemperature ?? localTemperature;
-  const setTemperature = onDraftSupportTemperatureChange ?? setLocalTemperature;
-  // Prescribed displacement: imposed motion along one axis, stored in mm (the
-  // study format; the adapter converts to solver units) and entered in the
-  // project's length unit. Zero behaves as a fixed component; the solver treats
-  // it as a Dirichlet value.
-  const [displacementKind, setDisplacementKind] = useState<StructuralSupportKind>("fixed");
-  const [displacementValueMm, setDisplacementValueMm] = useState(0);
-  const [displacementComponent, setDisplacementComponent] = useState<"x" | "y" | "z">("z");
-  // Per-component fixed supports (plan 036 R1.4): all three until the user chooses.
-  const [fixedComponents, setFixedComponents] = useState<SupportComponent[]>([...SUPPORT_COMPONENTS]);
-  // Elastic (foundation) support, plan 036 R1.5: stored in N/m^3, entered in
-  // N/mm^3 (SI) or lbf/in^3 (US).
-  const [normalStiffness, setNormalStiffness] = useState(DEFAULT_FOUNDATION_MODULUS_N_PER_M3);
-  const [tangentialStiffness, setTangentialStiffness] = useState(DEFAULT_FOUNDATION_MODULUS_N_PER_M3);
-  const prescribedDisplacement = displacementKind === "prescribed_displacement" && !thermal && !modal;
-  const symmetrySupport = displacementKind === "symmetry" && !thermal;
-  const elasticSupport = displacementKind === "elastic_support" && !thermal;
-  const fixedSupport = !thermal && !prescribedDisplacement && !symmetrySupport && !elasticSupport;
-  const displacementValid = Number.isFinite(displacementValueMm);
-  const stiffnessError = elasticSupport ? foundationStiffnessError(normalStiffness, tangentialStiffness) : null;
-  const addLabel = thermal ? "Add prescribed temperature" : prescribedDisplacement ? "Add prescribed displacement" : symmetrySupport ? "Add symmetry support" : elasticSupport ? "Add elastic support" : study.constraints.length ? "Add another fixed support" : "Add fixed support";
+  // typed value too (2026-09 review D12).
+  const parameters: EntryParameters = {
+    ...definition.defaultParameters(),
+    ...(type && drafts[type]),
+    ...(type === "prescribed_temperature" && draftSupportTemperature !== undefined ? { value: draftSupportTemperature } : {})
+  };
+  function changeParameters(next: EntryParameters) {
+    setDrafts((current) => ({ ...current, [type as string]: next }));
+    if (type === "prescribed_temperature") onDraftSupportTemperatureChange?.(Number(next.value));
+  }
+  const selectedFromViewport = selectedFace ? selectionForFace(study, selectedFace.id) : undefined;
+  const faceOptions = definition.multiFace ? additionalFaceOptions(study).filter((selection) => selection.id !== selectedFromViewport?.id) : [];
+  // A face checked here and then picked in the viewer is the primary face, not an extra.
+  const extraRefsForAdd = definition.multiFace ? extraSelectionRefs.filter((ref) => ref !== selectedFromViewport?.id) : [];
+  const faceCount = extraRefsForAdd.length + (selectedFromViewport ? 1 : 0);
   // The panel button used to stack a second support on a face that already
   // had one; the viewer-click path already refused that (2026-09 review D2).
-  const existingOnSelection = selectedFromViewport ? study.constraints.find((support) => support.selectionRef === selectedFromViewport.id) : undefined;
-  const duplicateSupportError = existingOnSelection
-    ? `${thermal ? "A temperature boundary" : "A support"} already exists on ${selectedFromViewport?.name ?? "this face"}. Edit or remove it below.`
+  const existingOnSelection = selectedFromViewport && type ? supportBlocking(study.constraints, selectedFromViewport.id, { ...parameters, type }) : undefined;
+  const feedback = useDuplicateFeedback(study.constraints, JSON.stringify([selectedFromViewport?.id, type, parameters]), existingOnSelection?.id);
+  const justAddedNotice = selectedFromViewport && feedback === "just_added"
+    ? `Added to ${selectionDisplayName(study, displayModel, selectedFromViewport.id, unitSystem)}. Pick another face to add another ${terms.support}.`
     : null;
-  const faceOptions = additionalFaceOptions(study);
-  // A face checked here and then picked in the viewer is the primary face, not an extra.
-  const extraRefsForAdd = extraSelectionRefs.filter((ref) => ref !== selectedFromViewport?.id);
-  const appliedRefs = [selectedFromViewport?.id, ...extraRefsForAdd].filter((ref): ref is string => Boolean(ref));
+  const duplicateSupportError = feedback === "duplicate"
+    ? `A ${terms.support} already exists on ${selectedFromViewport?.name ?? "this face"}. Edit or remove it above.`
+    : null;
   // A symmetry face is pre-checked on the display normal; the solve repeats
   // the check on the solver mesh, which is authoritative.
-  const symmetryCheck = symmetrySupport && selectedFace
-    ? symmetryCheckForFaces([selectedFace, ...displayFacesForEntry(study, displayModel, { selectionRef: "", selectionRefs: extraRefsForAdd })])
-    : undefined;
-  const symmetryError = symmetryCheck && !symmetryCheck.ok ? symmetryCheck.message : null;
-  const componentsError = fixedSupport && fixedComponents.length === 0;
-  const addDisabled = !selectedFromViewport || Boolean(duplicateSupportError) || (thermal && !Number.isFinite(temperature)) || (prescribedDisplacement && !displacementValid) || Boolean(symmetryError) || componentsError || Boolean(stiffnessError);
-  const addOptions = thermal
-    ? { type: "prescribed_temperature" as const, value: temperature }
-    : prescribedDisplacement
-      ? { type: "prescribed_displacement" as const, value: displacementValueMm, component: displacementComponent }
-      : symmetrySupport
-        ? { type: "symmetry" as const }
-        : elasticSupport
-          ? { type: "elastic_support" as const, normalStiffness, tangentialStiffness }
-          : { type: "fixed" as const, components: fixedComponents };
+  const faces = selectedFace ? displayFacesWithFirst(study, displayModel, selectedFace, extraRefsForAdd) : [];
+  const symmetryCheck = type === "symmetry" ? symmetryCheckForFaces(facesInGlobalAxes(faces, displayModel)) : undefined;
+  const faceError = duplicateSupportError ?? symmetryError(symmetryCheck);
+  if (!type) return <UnsupportedStudyPanel study={study} step="supports">{list}</UnsupportedStudyPanel>;
+  const parameterErrors = parameterErrorsByKey(definition, parameters, nextSupportLabel(study.constraints, type));
+  const formError = faceError ?? otherParameterError(definition, parameterErrors);
+  const addError = faceError ?? Object.values(parameterErrors)[0];
+  const draftIsComplete = Boolean(selectedFromViewport) && !addError;
   return (
-    <Panel title={thermal ? "Temperature boundaries" : "Supports"} question={thermal ? "Where is the temperature fixed?" : "Where is it held still?"} step="supports" helper={thermal ? "Select a face and prescribe its steady boundary temperature." : "Choose where the part is held fixed. Select a face, or click inside a cylindrical hole to constrain its wall. You can add more than one support."} study={study}>
-      <PlacementReadout selectedRef={selectedFromViewport} label={selectedFromViewport ? selectionDisplayName(study, displayModel, selectedFromViewport.id, unitSystem) : undefined} fallbackLabel={selectedFace ? stepFaceLabelForUnits(selectedFace.label, selectedFace.area, unitSystem) : undefined} helpId="supportPlacement" />
-      {thermal && <TemperatureField valueCelsius={temperature} unitSystem={unitSystem} onChange={setTemperature} />}
-      {!thermal && (
-        <label className="field">Support type
-          <select value={modal && displacementKind === "prescribed_displacement" ? "fixed" : displacementKind} onChange={(event) => setDisplacementKind(event.currentTarget.value as StructuralSupportKind)}>
-            <option value="fixed">Fixed support</option>
-            <option value="symmetry">Symmetry / roller</option>
-            <option value="elastic_support">Elastic support (foundation)</option>
-            {!modal && <option value="prescribed_displacement">Prescribed displacement</option>}
-          </select>
-        </label>
+    <Panel
+      title={terms.supportsTitle}
+      helper={physics === "thermal"
+        ? "Keep faces at a set temperature. A steady study needs at least one."
+        : "Hold the part where it is fixed or guided. Choose a type, then select a face."}
+    >
+      {list}
+      <div hidden={editingId !== null} {...newSupport}>
+        <SectionTitle>Add a {terms.support}</SectionTitle>
+        <TypeField helpId="supportType" label={supportTypeLabel(study)} value={type} options={constraintTypes} definitions={CONSTRAINT_DEFINITIONS} onChange={setChosenType} />
+        <PlacementReadout selectedRef={selectedFromViewport} label={selectedFromViewport ? selectionDisplayName(study, displayModel, selectedFromViewport.id, unitSystem) : undefined} fallbackLabel={selectedFace ? stepFaceLabelForUnits(selectedFace.label, selectedFace.area, unitSystem) : undefined} helpId="supportPlacement" />
+        {namedSelectionManager && definition.multiFace ? <WorkingSelectionBar study={study} manager={namedSelectionManager} /> : null}
+        <SupportParameterFields key={type} type={type} parameters={parameters} displayModel={displayModel} unitSystem={unitSystem} errors={parameterErrors} modal={study.type === "modal_analysis"} onChange={changeParameters} />
+        <EffectLine text={supportEffect({ type, parameters }, faces, displayModel, unitSystem) ?? pendingSupportEffect(type, faces)} />
+        {faceOptions.length > 0 && (
+          <AdditionalFacesPicker
+            options={faceOptions.map((selection) => ({ id: selection.id, name: selectionDisplayName(study, displayModel, selection.id, unitSystem) }))}
+            selectedRefs={extraSelectionRefs}
+            onToggle={toggleExtraRef}
+          />
+        )}
+        {formError && <p className="field-error" role="alert">{formError}</p>}
+        <button
+          className="outline-action wide"
+          disabled={!draftIsComplete}
+          aria-disabled={justAddedNotice ? true : undefined}
+          title={addError ?? justAddedNotice ?? undefined}
+          onClick={() => {
+            if (!selectedFromViewport || !draftIsComplete || justAddedNotice) return;
+            const { units: _units, ...values } = parameters;
+            onAddSupport(selectedFromViewport.id, { ...values, type }, extraRefsForAdd.length ? { selectionRefs: extraRefsForAdd } : undefined);
+          }}
+        ><Plus size={18} />Add {definition.noun}{faceCount > 1 ? ` (${faceCount} faces)` : ""}</button>
+        {draftIsComplete && justAddedNotice && <p className="field-note" role="status">{justAddedNotice}</p>}
+      </div>
+      {(type === "symmetry" || isPartialFixedSupport({ type, parameters }) || study.constraints.some((support) => support.type === "symmetry" || isPartialFixedSupport(support))) && (
+        <p className="field-note new-support-note">{SUPPORT_COMPONENT_DEVELOPMENT_NOTE}</p>
       )}
-      {fixedSupport && <FixedComponentsField components={fixedComponents} onChange={setFixedComponents} />}
-      {elasticSupport && (
-        <>
-          <FoundationStiffnessField label="Normal stiffness" valueNPerM3={normalStiffness} unitSystem={unitSystem} onChange={setNormalStiffness} />
-          <FoundationStiffnessField label="Tangential stiffness" valueNPerM3={tangentialStiffness} unitSystem={unitSystem} onChange={setTangentialStiffness} />
-          <p className="field-note">{ELASTIC_SUPPORT_APPROXIMATION_NOTE}</p>
-          {stiffnessError && <p className="field-error" role="alert">{stiffnessError}</p>}
-        </>
-      )}
-      {symmetrySupport && (
-        <p className="field-note">
-          {symmetryCheck?.ok ? `Holds ${symmetryCheck.component.toUpperCase()}, the face normal. ` : ""}{SYMMETRY_SUPPORT_TOLERANCE_NOTE}{modal ? ` ${SYMMETRY_MODAL_NOTE}` : ""}
-        </p>
-      )}
-      {symmetryError && <p className="field-error" role="alert">{symmetryError}</p>}
-      {prescribedDisplacement && (
-        <>
-          <DisplacementField valueMm={displacementValueMm} unitSystem={unitSystem} onChange={setDisplacementValueMm} />
-          <label className="field">Component
-            <select value={displacementComponent} onChange={(event) => setDisplacementComponent(event.currentTarget.value as "x" | "y" | "z")}>
-              <option value="x">X</option>
-              <option value="y">Y</option>
-              <option value="z">Z</option>
-            </select>
-          </label>
-        </>
-      )}
-      {duplicateSupportError && <p className="field-error" role="alert">{duplicateSupportError}</p>}
-      {!thermal && !modal && faceOptions.length > 1 && (
-        <AdditionalFacesPicker
-          options={faceOptions.filter((selection) => selection.id !== selectedFromViewport?.id).map((selection) => ({ id: selection.id, name: selectionDisplayName(study, displayModel, selection.id, unitSystem) }))}
-          selectedRefs={extraSelectionRefs}
-          onToggle={toggleExtraRef}
-        />
-      )}
-      {namedSelectionManager && !modal ? <WorkingSelectionBar study={study} manager={namedSelectionManager} /> : null}
-      <button className="outline-action wide" disabled={addDisabled} title={duplicateSupportError ?? symmetryError ?? undefined} onClick={() => selectedFromViewport && !addDisabled && onAddSupport(selectedFromViewport.id, addOptions, extraRefsForAdd.length ? { selectionRefs: extraRefsForAdd } : undefined)}><Plus size={18} />{addLabel}{appliedRefs.length > 1 ? ` (${appliedRefs.length} faces)` : ""}</button>
-      <SupportEditorList study={study} displayModel={displayModel} unitSystem={unitSystem} retargetFace={selectedFace} onUpdateSupport={onUpdateSupport} onRemoveSupport={onRemoveSupport} />
-      <Callout>{thermal ? "At least one prescribed temperature is required to make the conduction system unique." : "A fixed support holds the selected face in the chosen directions (all three by default). A symmetry/roller support holds only the face-normal direction. An elastic support rests the face on springs."}</Callout>
-      {!thermal && (symmetrySupport || (fixedSupport && fixedComponents.length < SUPPORT_COMPONENTS.length) || study.constraints.some((support) => support.type === "symmetry" || isPartialFixedSupport(support))) && (
-        <p className="field-note">{SUPPORT_COMPONENT_DEVELOPMENT_NOTE}</p>
-      )}
-      {!thermal && (elasticSupport || study.constraints.some((support) => support.type === "elastic_support")) && (
-        <p className="field-note">{ELASTIC_SUPPORT_DEVELOPMENT_NOTE}</p>
+      {(type === "elastic_support" || study.constraints.some((support) => support.type === "elastic_support")) && (
+        <p className="field-note new-support-note">{ELASTIC_SUPPORT_DEVELOPMENT_NOTE}</p>
       )}
     </Panel>
   );
 }
 
-type StructuralSupportKind = "fixed" | "symmetry" | "elastic_support" | "prescribed_displacement";
+function symmetryError(check: SymmetryFaceCheck | undefined): string | null {
+  return check && !check.ok ? check.message : null;
+}
 
-/** A foundation modulus entered in the project's unit (N/mm^3 or lbf/in^3) and stored in N/m^3. */
-export function FoundationStiffnessField({ label, valueNPerM3, unitSystem, onChange }: { label: string; valueNPerM3: number; unitSystem: UnitSystem; onChange: (valueNPerM3: number) => void }) {
-  const unit = foundationModulusDisplayUnit(unitSystem);
+/** A study made by a newer version: its entries stay listed and can be removed, and nothing can be added. */
+function UnsupportedStudyPanel({ study, step, children }: { study: Study; step: "supports" | "loads"; children: ReactNode }) {
+  const { terms, description } = STUDY_TYPES[study.type];
   return (
-    <label className="field">{label}<span className="input-with-unit"><input type="number" min={0} aria-label={label} value={formatInputValue(foundationModulusForDisplay(valueNPerM3, unitSystem))} onChange={(event) => onChange(foundationModulusFromDisplay(Number(event.currentTarget.value), unitSystem))} /><span>{unit.label}</span></span></label>
+    <Panel title={step === "supports" ? terms.supportsTitle : terms.loadsTitle} helper={description}>
+      {children}
+    </Panel>
   );
 }
 
-function foundationStiffnessError(normal: number, tangential: number): string | null {
-  const values = [normal, tangential];
-  if (!values.every((value) => Number.isFinite(value) && value >= 0)) return "Stiffness must be zero or positive.";
-  if (!values.some((value) => value > 0)) return "Give the elastic support a positive normal or tangential stiffness.";
-  return null;
+function supportTypeLabel(study: Pick<Study, "type">): string {
+  return STUDY_TYPES[study.type].physics === "thermal" ? "Boundary type" : "Support type";
+}
+
+/** The type leads the form, with one plain sentence on what the chosen type does. */
+function TypeField<T extends SupportedConstraintType | SupportedLoadType>({ helpId, label, value, options, definitions, onChange }: {
+  helpId: "supportType" | "loadType";
+  label: string;
+  value: T;
+  options: readonly T[];
+  definitions: Record<T, BoundaryDefinition>;
+  onChange: (type: T) => void;
+}) {
+  const helpTextId = useId();
+  return (
+    <label className="field">
+      <HelpLabel helpId={helpId}>{label}</HelpLabel>
+      <select aria-label={label} aria-describedby={helpTextId} value={value} onChange={(event) => onChange(event.currentTarget.value as T)}>
+        {options.map((option) => <option key={option} value={option}>{definitions[option].label}</option>)}
+      </select>
+      <span id={helpTextId} className="field-note">{definitions[value].help}</span>
+    </label>
+  );
+}
+
+/** What is wrong with an entry's parameters, by the parameter it is about. */
+function parameterErrorsByKey(definition: BoundaryDefinition, parameters: EntryParameters, entryName: string): Record<string, string> {
+  return Object.fromEntries(parameterProblems(definition, parameters).map((problem) => [problem.key, problem.message(entryName)]));
+}
+
+/** The error no quantity field shows. */
+function otherParameterError(definition: BoundaryDefinition, errors: Record<string, string>): string | undefined {
+  return Object.entries(errors).find(([key]) => !definition.quantities.some((quantity) => quantity.key === key))?.[1];
+}
+
+/** Holds the place of an effect that needs a face area and a value. */
+function pendingSupportEffect(type: SupportedConstraintType, faces: readonly DisplayFace[]): string | null {
+  const result = type === "elastic_support" ? "total stiffness" : type === "convection" ? "heat loss" : null;
+  return result && pendingEffect(result, faces);
+}
+
+function pendingEffect(result: string, faces: readonly DisplayFace[]): string {
+  if (!faces.length) return `Pick a face to see the ${result}.`;
+  if (facesAreaMm2(faces) === undefined) return `This model does not give the face area, so the ${result} is not shown.`;
+  return `Enter a value to see the ${result}.`;
+}
+
+/** The fields of one support type, shared by the add and edit forms. */
+function SupportParameterFields({ type, parameters, errors, displayModel, unitSystem, modal, onChange }: {
+  type: SupportedConstraintType;
+  parameters: EntryParameters;
+  displayModel: DisplayModel;
+  errors: Record<string, string>;
+  unitSystem: UnitSystem;
+  modal: boolean;
+  onChange: (parameters: EntryParameters) => void;
+}) {
+  const definition = CONSTRAINT_DEFINITIONS[type];
+  return (
+    <>
+      {definition.quantities.map((quantity) => (
+        <QuantityField
+          key={quantity.key}
+          label={quantity.label}
+          kind={quantity.kind}
+          value={Number(parameters[quantity.key] ?? quantity.defaultValue)}
+          unitSystem={unitSystem}
+          error={errors[quantity.key]}
+          onChange={(value) => onChange({ ...parameters, [quantity.key]: value })}
+        />
+      ))}
+      {definition.controls.map((control) => <SupportControl key={control} control={control} parameters={parameters} displayModel={displayModel} onChange={onChange} />)}
+      {definition.caution && <p className="field-note">{definition.caution}</p>}
+      {type === "symmetry" && (
+        <p className="field-note">
+          {SYMMETRY_SUPPORT_TOLERANCE_NOTE}{modal ? ` ${SYMMETRY_MODAL_NOTE}` : ""}
+        </p>
+      )}
+    </>
+  );
+}
+
+function SupportControl({ control, parameters, displayModel, onChange }: { control: BoundaryControl; parameters: EntryParameters; displayModel: DisplayModel; onChange: (parameters: EntryParameters) => void }) {
+  switch (control) {
+    case "held_components":
+      // Absent components hold all three; an empty list is a choice still to be made.
+      return (
+        <FixedComponentsField
+          components={Array.isArray(parameters.components) ? swapComponentFrame(parameters.components as SupportComponent[], displayModel) : SUPPORT_COMPONENTS}
+          onChange={(components) => onChange({ ...parameters, components: swapComponentFrame(components, displayModel) })}
+        />
+      );
+    case "displacement_component":
+      return (
+        <label className="field">Component
+          <select value={String(parameters.component)} onChange={(event) => onChange({ ...parameters, component: event.currentTarget.value })}>
+            {SUPPORT_COMPONENTS.map((component) => <option key={component} value={component}>{component.toUpperCase()}</option>)}
+          </select>
+        </label>
+      );
+    case "direction":
+    case "payload_object":
+    case "remote_point":
+    case "opposing_face":
+    case "temperature_source":
+      return null;
+    default:
+      return assertNever(control, "support control");
+  }
 }
 
 /**
@@ -213,6 +309,7 @@ export function FixedComponentsField({ components, onChange }: { components: rea
             <label className="toggle" key={component}>
               <input
                 type="checkbox"
+                aria-invalid={components.length === 0 || undefined}
                 checked={components.includes(component)}
                 onChange={() => onChange(components.includes(component)
                   ? components.filter((candidate) => candidate !== component)
@@ -232,15 +329,11 @@ export function FixedComponentsField({ components, onChange }: { components: rea
  * Extra faces for a multi-face support or load. A bounded, scrolling list so a
  * model with many faces cannot push the Add button off the panel.
  */
-function AdditionalFacesPicker({ options, selectedRefs, onToggle }: { options: ReadonlyArray<{ id: string; name: string }>; selectedRefs: readonly string[]; onToggle: (ref: string) => void }) {
+function AdditionalFacesPicker({ options, selectedRefs, note, onToggle }: { options: ReadonlyArray<{ id: string; name: string }>; selectedRefs: readonly string[]; note?: string | null; onToggle: (ref: string) => void }) {
   const selectedCount = options.filter((option) => selectedRefs.includes(option.id)).length;
   return (
-    <fieldset className="field face-picker">
-      <legend>
-        Additional faces
-        <span className="face-picker-meta">{selectedCount ? `${selectedCount} selected` : "Optional"}</span>
-      </legend>
-      <div className="face-picker-list">
+    <Collapsible title="Additional faces" subtitle={selectedCount ? `${selectedCount} selected` : "Optional"} defaultOpen={selectedCount > 0}>
+      <div className="face-picker-list" role="group" aria-label="Additional faces">
         {options.map((selection) => (
           <label className="face-picker-row" key={selection.id}>
             <input type="checkbox" checked={selectedRefs.includes(selection.id)} onChange={() => onToggle(selection.id)} />
@@ -248,7 +341,8 @@ function AdditionalFacesPicker({ options, selectedRefs, onToggle }: { options: R
           </label>
         ))}
       </div>
-    </fieldset>
+      {note && <p className="field-note">{note}</p>}
+    </Collapsible>
   );
 }
 
@@ -293,36 +387,6 @@ function additionalFaceOptions(study: Study) {
   return study.namedSelections.filter((selection) => selection.entityType === "face" && !isManagedNamedSelection(selection));
 }
 
-/** Boundary temperature: stored in °C, entered in the project's temperature unit. */
-export function TemperatureField({ valueCelsius, unitSystem, onChange }: { valueCelsius: number; unitSystem: UnitSystem; onChange: (valueCelsius: number) => void }) {
-  const display = temperatureForUnits(valueCelsius, "°C", unitSystem);
-  return (
-    <label className="field">Temperature<span className="input-with-unit"><input type="number" value={formatInputValue(display.value)} onChange={(event) => onChange(temperatureForUnits(Number(event.currentTarget.value), display.units, "SI").value)} /><span>{display.units}</span></span></label>
-  );
-}
-
-/** Prescribed displacement: stored in mm, entered in the project's length unit. */
-export function DisplacementField({ valueMm, unitSystem, onChange }: { valueMm: number; unitSystem: UnitSystem; onChange: (valueMm: number) => void }) {
-  const display = lengthForUnits(valueMm, "mm", unitSystem);
-  return (
-    <label className="field">Displacement<span className="input-with-unit"><input type="number" value={formatInputValue(display.value)} onChange={(event) => onChange(lengthForUnits(Number(event.currentTarget.value), display.units, "SI").value)} /><span>{display.units}</span></span></label>
-  );
-}
-
-/** One selection's display name: its face label, with a STEP area suffix in project units. */
-function selectionDisplayName(study: Study, displayModel: DisplayModel, selectionRef: string, unitSystem: UnitSystem): string {
-  const selection = study.namedSelections.find((candidate) => candidate.id === selectionRef);
-  if (!selection) return "selected face";
-  if (isManagedNamedSelection(selection)) {
-    const count = selectionFaceIds(study, selection.id).length;
-    return `${selection.name} (${count} face${count === 1 ? "" : "s"})`;
-  }
-  const geometryRef = selection.geometryRefs[0];
-  const label = geometryRef?.label ?? selection.name;
-  const face = geometryRef?.entityType === "face" ? displayModel.faces.find((candidate) => candidate.id === geometryRef.entityId) : undefined;
-  return stepFaceLabelForUnits(label, face?.area, unitSystem);
-}
-
 /**
  * Every face a support or load acts on, primary first. Same refs, order and
  * de-duplication the adapter (and the report's selectionLabels) use.
@@ -360,31 +424,37 @@ function additionalFaceCountLabel(names: readonly string[]): string {
  * over that combined set, and a pressure or traction at full value on each face.
  */
 export function multiFaceLoadNote(type: LoadType, faceCount: number): string | null {
-  if (faceCount < 2) return null;
-  if (type === "force") return `The total force is shared across all ${faceCount} faces in proportion to their area, not applied in full to each face.`;
-  if (type === "remote_force") return `The remote force and its moment are distributed over the combined area of all ${faceCount} faces.`;
-  if (type === "pressure" || type === "surface_traction") return `The full ${type === "pressure" ? "pressure" : "traction"} acts on each of the ${faceCount} faces.`;
-  return null;
+  return faceCount < 2 ? null : LOAD_DEFINITIONS[type].multiFaceNote?.form(faceCount) ?? null;
 }
 
-/** The load this panel just added, and the draft that added it. */
-export type JustAddedLoad = { loadId: string; draftKey: string } | null;
+/** The entry this panel just added, and the draft that added it. */
+export type JustAdded = { entryId: string; draftKey: string } | null;
 
 /**
- * Tracks the load an Add just created. A single new load id marks it; any
- * change of the draft (face, type, magnitude, direction) forgets it, so a draft
- * that later returns to an existing load is refused as a duplicate again.
+ * Tracks the entry an Add just created. A single new id marks it; any change of
+ * the draft (face, type, magnitude, direction) forgets it, so a draft that later
+ * returns to an existing entry is refused as a duplicate again.
  */
-export function justAddedLoadAfterChange(previousIds: readonly string[], nextIds: readonly string[], draftKey: string, current: JustAddedLoad): JustAddedLoad {
+export function justAddedAfterChange(previousIds: readonly string[], nextIds: readonly string[], draftKey: string, current: JustAdded): JustAdded {
   const added = nextIds.filter((id) => !previousIds.includes(id));
-  if (nextIds.length > previousIds.length && added.length === 1) return { loadId: added[0]!, draftKey };
-  if (current && (current.draftKey !== draftKey || !nextIds.includes(current.loadId))) return null;
+  if (nextIds.length > previousIds.length && added.length === 1) return { entryId: added[0]!, draftKey };
+  if (current && (current.draftKey !== draftKey || !nextIds.includes(current.entryId))) return null;
   return current;
 }
 
-export function duplicateLoadFeedback(duplicateLoadId: string | undefined, justAdded: JustAddedLoad, draftKey: string): "duplicate" | "just_added" | null {
-  if (!duplicateLoadId) return null;
-  return justAdded?.loadId === duplicateLoadId && justAdded.draftKey === draftKey ? "just_added" : "duplicate";
+export function duplicateFeedback(duplicateId: string | undefined, justAdded: JustAdded, draftKey: string): "duplicate" | "just_added" | null {
+  if (!duplicateId) return null;
+  return justAdded?.entryId === duplicateId && justAdded.draftKey === draftKey ? "just_added" : "duplicate";
+}
+
+/** Right after an Add the face is still selected, so the new entry blocks its own draft. That is no error. */
+function useDuplicateFeedback(entries: ReadonlyArray<{ id: string }>, draftKey: string, duplicateId: string | undefined): ReturnType<typeof duplicateFeedback> {
+  const ids = entries.map((entry) => entry.id);
+  const [tracking, setTracking] = useState<{ ids: string[]; draftKey: string; justAdded: JustAdded }>(() => ({ ids, draftKey, justAdded: null }));
+  const justAdded = justAddedAfterChange(tracking.ids, ids, draftKey, tracking.justAdded);
+  // Updated during render, not in an effect, so the error never flashes for one frame.
+  if (tracking.draftKey !== draftKey || tracking.ids.join("\n") !== ids.join("\n")) setTracking({ ids, draftKey, justAdded });
+  return duplicateFeedback(duplicateId, justAdded, draftKey);
 }
 
 const AXIS_DIRECTION_LABELS: readonly LoadDirectionLabel[] = ["+X", "-X", "+Y", "-Y", "+Z", "-Z"];
@@ -434,10 +504,74 @@ export function loadDirectionDescription(load: Load, displayModel: DisplayModel,
 }
 
 /** The complete face list under a multi-face row; a single-face row shows nothing extra. */
-function EntryFaceList({ names, note }: { names: readonly string[]; note?: string | null }) {
+function EntryFaceList({ names, note }: { names: readonly string[]; note?: string }) {
   if (names.length < 2) return null;
-  return <small className="entry-face-list">Faces ({names.length}): {names.join(" + ")}{note ? ` — ${note}` : ""}</small>;
+  return <small className="entry-face-list">Faces ({names.length}): {names.join(" + ")}{note ? ` (${note})` : ""}</small>;
 }
+
+/**
+ * One support or load in its list. The summary is a real button, sibling to
+ * Remove and to the load-case select: a div[role=button] wrapping them would
+ * nest interactive content inside a control. Without `onEdit` the row is
+ * read-only.
+ */
+function EntryRow({ name, icon, title, detail, effect, editing, triggerRef, onEdit, onRemove, assignment, children }: {
+  name: string;
+  icon: ReactNode;
+  title: string;
+  detail: string;
+  /** What the solver does with it. */
+  effect?: string | null;
+  editing: boolean;
+  triggerRef: (node: HTMLButtonElement | null) => void;
+  onEdit?: () => void;
+  onRemove: () => void;
+  assignment?: ReactNode;
+  children?: ReactNode;
+}) {
+  const rowRef = useRef<HTMLDivElement>(null);
+  // An editor opened from the study outline may be below the fold.
+  useEffect(() => {
+    if (editing) rowRef.current?.scrollIntoView?.({ block: "nearest" });
+  }, [editing]);
+  const summary = <>{icon}<strong>{title}</strong><small>{detail}</small></>;
+  return (
+    <div className="editable-item load-item" ref={rowRef}>
+      <div className="editable-summary">
+        {onEdit
+          ? <button className="editable-summary-trigger" type="button" ref={triggerRef} aria-label={`Edit ${name}`} aria-expanded={editing} disabled={editing} onClick={onEdit}>{summary}</button>
+          : summary}
+        {assignment}
+        <button className="remove-glyph" type="button" aria-label={`Remove ${name}`} onClick={onRemove}><X size={16} /></button>
+      </div>
+      {effect && !editing ? <small className="entry-effect">{effect}</small> : null}
+      {children}
+    </div>
+  );
+}
+
+/** Holds the place of an effect that needs a face area and a value. */
+function pendingLoadEffect(type: LoadType, faces: readonly DisplayFace[]): string | null {
+  const results: Partial<Record<LoadType, string>> = { force: "average pressure", pressure: "total force", surface_traction: "total force", heat_flux: "total heat" };
+  const result = results[type];
+  return result ? pendingEffect(result, faces) : null;
+}
+
+/** Only a pressure can follow a closed bore; any other load needs one direction. */
+function noFaceDirectionError(alongFaceNormal: boolean, direction: readonly number[] | undefined): string | null {
+  return !alongFaceNormal && direction && Math.hypot(...direction) === 0
+    ? "The sides of this face point different ways and cancel out, so it has no single direction. Choose Along axis."
+    : null;
+}
+
+type LoadEntry = Pick<Load, "type" | "parameters">;
+
+function samePressureSide(left: LoadEntry, right: LoadEntry, faces: readonly DisplayFace[]): boolean {
+  const [first, second] = [pressureActionOnFaces(left, faces), pressureActionOnFaces(right, faces)];
+  return first.kind === "normal" && second.kind === "normal" && first.sense === second.sense;
+}
+
+const UNSUPPORTED_ENTRY_NOTE = "Kept in the project file. Remove it to solve this study here.";
 
 export function LoadsPanel({
   project,
@@ -460,114 +594,118 @@ export function LoadsPanel({
   onLoadCasesChange,
   additionalSelectionRefs,
   onToggleAdditionalSelectionRef,
-  namedSelectionManager
+  namedSelectionManager,
+  openEntryId,
+  onEntryClosed
 }: RightPanelProps) {
-  const [editingLoadId, setEditingLoadId] = useState<string | null>(null);
-  const thermal = study.type === "steady_state_thermal";
+  const unitSystem = project.unitSystem;
+  const { loadTypes, terms, physics } = STUDY_TYPES[study.type];
+  const offeredTypes: readonly SupportedLoadType[] = loadTypes;
+  const [editingLoadId, setEditingLoadId] = useOpenEntry(study.loads.filter(({ type }) => isSupportedLoadType(type)), openEntryId, onEntryClosed);
+  const loadType = offeredTypes.find((type) => type === draftLoadType) ?? offeredTypes[0];
+  const definition = LOAD_DEFINITIONS[loadType ?? "unsupported"];
+  const carriesPayload = definition.controls.includes("payload_object");
+  const noun = carriesPayload ? definition.noun : terms.load;
+  const newLoad = useNewEntryEdit(study.loads.length, { noun, button: `Add ${noun}` });
+  const quantity = definition.quantities[0];
+  const directed = definition.controls.includes("direction");
+  const alongFaceNormal = definition.alongFaceNormal === true;
+  const direction = directionForLoadType(loadType ?? "unsupported", draftLoadDirection);
+  const needsRemotePoint = definition.controls.includes("remote_point");
+  const needsOpposingFace = definition.controls.includes("opposing_face");
+  const actsOnBody = definition.selection === "body";
   const selectedFromViewport = selectedFace ? selectionForFace(study, selectedFace.id) : undefined;
   const bodySelection = study.namedSelections.find((selection) => selection.entityType === "body");
-  const placementSelection = draftLoadType === "gravity" ? undefined : draftLoadType === "volume_force" || draftLoadType === "heat_generation" ? bodySelection : selectedFromViewport;
-  const units = unitsForLoadType(draftLoadType);
-  const valueLabel = draftLoadType === "gravity" ? "Payload mass" : draftLoadType === "heat_flux" ? "Inward heat flux" : draftLoadType === "heat_generation" ? "Volumetric heat generation" : "Magnitude";
-  const addLabel = draftLoadType === "gravity" ? "Add payload mass" : thermal ? "Add thermal load" : "Add load";
+  const placementSelection = carriesPayload ? undefined : actsOnBody ? bodySelection : selectedFromViewport;
+  const units = unitsForLoadType(loadType ?? "unsupported");
   const [payloadMaterialId, setPayloadMaterialId] = useState("payload-steel");
   const [payloadMassMode, setPayloadMassMode] = useState<PayloadMassMode>("material");
-  const [remotePoint, setRemotePoint] = useState<LoadApplicationPoint>(() => selectedLoadPoint ?? selectedFace?.center ?? [0, 0, 0]);
+  // A typed point stays until another one is picked in the viewer.
+  const [typedRemotePoint, setTypedRemotePoint] = useState<{ point: LoadApplicationPoint; pick: LoadApplicationPoint | null } | null>(null);
+  const remotePoint = typedRemotePoint && typedRemotePoint.pick === selectedLoadPoint ? typedRemotePoint.point : selectedLoadPoint ?? selectedFace?.center ?? ORIGIN;
   const secondaryFaceOptions = useMemo(
     () => study.namedSelections.filter((selection) => selection.entityType === "face" && selection.id !== selectedFromViewport?.id),
     [selectedFromViewport?.id, study.namedSelections]
   );
   // Multi-face loads (Decision 2): extra faces share the same magnitude and
-  // direction. The adapter unions their facets into one surface set, so a
-  // total force is shared by area over the combined faces while a pressure or
-  // traction acts in full on each (see multiFaceLoadNote). The checklist
-  // clears once a load is added.
+  // direction. The checklist clears once a load is added.
   const [extraLoadRefs, toggleExtraLoadRef] = useAdditionalFaces(study.loads.length, additionalSelectionRefs, onToggleAdditionalSelectionRef);
-  const faceOptionsForLoad = additionalFaceOptions(study);
-  const extraFacesApply = !thermal && draftLoadType !== "gravity" && draftLoadType !== "volume_force" && draftLoadType !== "heat_generation" && draftLoadType !== "bolt_preload";
-  const extraLoadRefsForAdd = extraFacesApply ? extraLoadRefs.filter((ref) => ref !== placementSelection?.id) : [];
-  const draftMultiFaceNote = multiFaceLoadNote(draftLoadType, extraLoadRefsForAdd.length + 1);
+  const faceOptions = definition.multiFace ? additionalFaceOptions(study).filter((selection) => selection.id !== placementSelection?.id) : [];
+  const extraLoadRefsForAdd = definition.multiFace ? extraLoadRefs.filter((ref) => ref !== placementSelection?.id) : [];
+  const draftMultiFaceNote = multiFaceLoadNote(loadType ?? "unsupported", extraLoadRefsForAdd.length + 1);
   const [secondarySelectionRef, setSecondarySelectionRef] = useState(secondaryFaceOptions[0]?.id ?? "");
   const payloadVolumeM3 = selectedPayloadObject?.volumeM3;
   const calculatedPayloadMass = payloadVolumeM3 ? massKgForPayloadMaterial(payloadMaterialId, payloadVolumeM3) : 0;
-  const effectiveDraftValue = draftLoadType === "gravity" && payloadMassMode === "material" && calculatedPayloadMass > 0 ? calculatedPayloadMass : draftLoadValue;
-  const displayDraftLoad = loadValueForUnits(effectiveDraftValue, units, project.unitSystem);
-  const selectedPayloadMaterial = payloadMaterialForId(payloadMaterialId);
+  const effectiveDraftValue = carriesPayload && payloadMassMode === "material" && calculatedPayloadMass > 0 ? calculatedPayloadMass : draftLoadValue;
+  const displayDraftLoad = loadValueForUnits(effectiveDraftValue, units, unitSystem);
   const canAddPayloadMass = payloadMassMode === "manual" ? draftLoadValue > 0 : calculatedPayloadMass > 0;
-  const draftMagnitudeError = loadMagnitudeError(effectiveDraftValue, study.type);
-  const hasDraftPlacement = draftLoadType === "gravity"
+  const [extraDrafts, setExtraDrafts] = useState<Partial<Record<LoadType, LoadExtras>>>({});
+  const extras = { ...defaultLoadExtras(definition), ...(loadType ? extraDrafts[loadType] : undefined) };
+  const thermalStudies = thermalStudiesOf(project);
+  const magnitudeError = loadMagnitudeError(effectiveDraftValue, loadType ?? "unsupported");
+  const extrasErrors = loadExtrasErrors(definition, effectiveDraftValue, extras);
+  const draftFaces = selectedFace && !carriesPayload && !actsOnBody ? displayFacesWithFirst(study, displayModel, selectedFace, extraLoadRefsForAdd) : [];
+  const directionVector = directed && selectedFace ? directionVectorForLabel(direction, selectedFace, displayModel) : undefined;
+  const directionError = noFaceDirectionError(alongFaceNormal, directionVector);
+  const draftLoad: Pick<Load, "type" | "parameters"> = {
+    type: loadType ?? "unsupported",
+    parameters: { value: effectiveDraftValue, units, ...(directionVector ? { direction: directionVector, directionMode: direction } : {}) }
+  };
+  const draftEffect = loadEffect(draftLoad, draftFaces, unitSystem, sampleSolidVolumeMm3(displayModel.coreCloudGeometry)) ?? pendingLoadEffect(draftLoad.type, draftFaces);
+  const hasDraftPlacement = carriesPayload
     ? Boolean(selectedPayloadObject) && canAddPayloadMass
-    : draftLoadType === "volume_force" || draftLoadType === "heat_generation"
-      ? Boolean(bodySelection)
-      : draftLoadType === "bolt_preload"
-        ? Boolean(selectedFace && secondarySelectionRef)
-        : Boolean(selectedFace);
+    : actsOnBody ? Boolean(bodySelection) : Boolean(selectedFace) && (!needsOpposingFace || Boolean(secondarySelectionRef));
+  const structuralStudy = study.type === "static_stress" || study.type === "dynamic_structural" ? study : null;
+  const loadCases = structuralStudy ? structuralLoadCasesForPanel(structuralStudy) : [];
+  // Unless one is chosen, a load goes to a case that waits for its first one.
+  const [chosenCaseId, setChosenCaseId] = useState<string | null>(null);
+  const targetCase = loadCases.find(({ id }) => id === chosenCaseId) ?? loadCases.find(({ enabled, loadIds }) => enabled && !loadIds.length) ?? loadCases[0];
   // A second click on Add stacked an identical load on the same face and
   // silently doubled the applied force (2026-09 review D2). Refuse the exact
-  // duplicate and point at the edit form instead.
+  // duplicate and point at the edit form instead. The same load in another
+  // case is no duplicate: the cases are solved apart.
   const duplicateLoad = placementSelection
-    ? study.loads.find((load) => load.selectionRef === placementSelection.id && load.type === draftLoadType
-        && (thermal || !selectedFace || sameLoadDirection(load.parameters.direction, directionVectorForLabel(draftLoadDirection, selectedFace, displayModel)))
+    ? study.loads.find((load) => load.selectionRef === placementSelection.id && load.type === loadType
+        && (!targetCase || targetCase.loadIds.includes(load.id))
+        && (!directionVector || (alongFaceNormal ? samePressureSide(load, draftLoad, draftFaces) : sameLoadDirection(load.parameters.direction, directionVector)))
         && Number(load.parameters.value) === effectiveDraftValue)
     : undefined;
-  // Right after a successful Add the face is still selected and the draft
-  // still matches, so the guard above would flag the load just created as a
-  // duplicate. Say it was added instead; the guard (and the disabled Add) stay,
-  // and the red error returns once the draft changes and comes back to it.
-  const draftKey = [placementSelection?.id ?? "", draftLoadType, effectiveDraftValue, draftLoadDirection].join("|");
-  // Updated during render (not in an effect) so the red error never flashes
-  // for one frame between the Add and the bookkeeping.
-  const loadIds = study.loads.map((load) => load.id);
-  const [loadTracking, setLoadTracking] = useState<{ ids: string[]; draftKey: string; justAdded: JustAddedLoad }>(() => ({ ids: loadIds, draftKey, justAdded: null }));
-  if (loadTracking.draftKey !== draftKey || loadTracking.ids.join("\n") !== loadIds.join("\n")) {
-    setLoadTracking({ ids: loadIds, draftKey, justAdded: justAddedLoadAfterChange(loadTracking.ids, loadIds, draftKey, loadTracking.justAdded) });
-  }
-  const duplicateFeedback = duplicateLoadFeedback(duplicateLoad?.id, justAddedLoadAfterChange(loadTracking.ids, loadIds, draftKey, loadTracking.justAdded), draftKey);
-  const duplicateLoadError = duplicateFeedback === "duplicate"
-    ? `A ${loadTypeLabel(draftLoadType).toLowerCase()} of ${formatNumber(displayDraftLoad.value)} ${displayDraftLoad.units} is already applied to ${placementSelection?.name ?? "this face"}. Edit it to change the magnitude.`
+  const feedback = useDuplicateFeedback(study.loads, [placementSelection?.id ?? "", loadType, effectiveDraftValue, direction].join("|"), duplicateLoad?.id);
+  const duplicateLoadError = feedback === "duplicate"
+    ? `A ${definition.noun} of ${formatDisplayNumber(displayDraftLoad.value)} ${displayDraftLoad.units} is already applied to ${placementSelection?.name ?? "this face"}. Edit it to change the magnitude.`
     : null;
-  const justAddedNotice = duplicateFeedback === "just_added"
-    ? `Added to ${placementSelection ? selectionDisplayName(study, displayModel, placementSelection.id, project.unitSystem) : "this face"}. Pick another face, or change the magnitude or direction, to add another load.`
+  const justAddedNotice = feedback === "just_added"
+    ? `Added to ${placementSelection ? selectionDisplayName(study, displayModel, placementSelection.id, unitSystem) : "this face"}. Pick another face, or change the magnitude${directed ? " or direction" : ""}, to add another load.`
     : null;
-  const draftAddError = draftMagnitudeError ?? duplicateLoadError;
-  const canAddDraftLoad = hasDraftPlacement && !draftAddError && !justAddedNotice;
-  const payloadMetadata: PayloadLoadMetadata = draftLoadType === "gravity"
+  const formError = (needsRemotePoint ? remotePointProblem(remotePoint) : null) ?? directionError ?? duplicateLoadError;
+  const draftAddError = magnitudeError ?? Object.values(extrasErrors)[0] ?? formError;
+  const draftIsComplete = hasDraftPlacement && !draftAddError;
+  const canAddDraftLoad = draftIsComplete && !justAddedNotice;
+  const payloadMetadata: PayloadLoadMetadata = carriesPayload
     ? {
       payloadMaterialId,
       ...(payloadVolumeM3 ? { payloadVolumeM3 } : {}),
       payloadMassMode
     }
     : {};
-  function handleDraftValueChange(displayValue: number) {
-    const baseValue = loadValueForUnits(displayValue, displayDraftLoad.units, "SI");
-    onDraftLoadValueChange(baseValue.value);
-  }
+  // The draft is shared by every study: a type this study does not take moves to its first one.
   useEffect(() => {
-    if (thermal && draftLoadType !== "heat_flux" && draftLoadType !== "heat_generation") {
-      onDraftLoadTypeChange("heat_flux");
-      onDraftLoadValueChange(defaultValueForLoadType("heat_flux"));
-    } else if (!thermal && (draftLoadType === "heat_flux" || draftLoadType === "heat_generation")) {
-      onDraftLoadTypeChange("force");
-      onDraftLoadValueChange(defaultValueForLoadType("force"));
-    }
-  }, [draftLoadType, onDraftLoadTypeChange, onDraftLoadValueChange, thermal]);
+    if (!loadType || loadType === draftLoadType) return;
+    onDraftLoadTypeChange(loadType);
+    onDraftLoadValueChange(defaultValueForLoadType(loadType));
+  }, [draftLoadType, loadType, onDraftLoadTypeChange, onDraftLoadValueChange]);
   useEffect(() => {
     onDraftPayloadPreviewChange(
-      draftLoadType === "gravity"
+      carriesPayload
         ? { value: effectiveDraftValue, metadata: payloadMetadata }
         : null
     );
-  }, [draftLoadType, effectiveDraftValue, onDraftPayloadPreviewChange, payloadMassMode, payloadMaterialId, payloadVolumeM3]);
-  useEffect(() => {
-    if (draftLoadType === "remote_force" && selectedLoadPoint) setRemotePoint(selectedLoadPoint);
-  }, [draftLoadType, selectedLoadPoint]);
+  }, [carriesPayload, effectiveDraftValue, onDraftPayloadPreviewChange, payloadMassMode, payloadMaterialId, payloadVolumeM3]);
   useEffect(() => {
     if (!secondaryFaceOptions.some((selection) => selection.id === secondarySelectionRef)) {
       setSecondarySelectionRef(secondaryFaceOptions[0]?.id ?? "");
     }
   }, [secondaryFaceOptions, secondarySelectionRef]);
-  const structuralStudy = study.type === "static_stress" || study.type === "dynamic_structural" ? study : null;
-  const loadCases = structuralStudy ? structuralLoadCasesForPanel(structuralStudy) : [];
   const loadCombinations = study.type === "static_stress" ? study.loadCombinations ?? [] : [];
   function assignLoadToCase(loadId: string, caseId: string) {
     if (!onLoadCasesChange) return;
@@ -578,118 +716,91 @@ export function LoadsPanel({
         : loadCase.loadIds.filter((id) => id !== loadId)
     })), loadCombinations);
   }
+  const list = (
+    <LoadEditorList thermalStudies={thermalStudies} editingId={editingLoadId} onEditingIdChange={setEditingLoadId} study={study} displayModel={displayModel} unitSystem={unitSystem} loadCases={loadCases} retargetFace={selectedFace} onAssignLoadToCase={assignLoadToCase} onUpdateLoad={onUpdateLoad} onPreviewLoadEdit={onPreviewLoadEdit} onRemoveLoad={onRemoveLoad} />
+  );
+  if (!loadType) return <UnsupportedStudyPanel study={study} step="loads">{list}</UnsupportedStudyPanel>;
+  const placementHelp = carriesPayload
+    ? "Choose the object the part carries, then add its weight as a load."
+    : actsOnBody ? "This load acts on the whole body." : `Select a face on the model, then add the ${terms.load}.`;
   return (
-    <Panel title={thermal ? "Thermal loads" : "Loads"} question={thermal ? "Where does heat go in or out?" : draftLoadType === "gravity" || draftLoadType === "volume_force" ? "What load does it carry?" : "Where does the force push?"} step="loads" helper={thermal ? (draftLoadType === "heat_generation" ? "Apply uniform heat generation throughout the selected body." : "Select a face and apply inward surface heat flux.") : draftLoadType === "gravity" ? "Choose the object carrying payload mass, then add its weight as a load." : draftLoadType === "volume_force" ? "Apply a force density to the selected structural body." : "Select a face on the model, then add the load."} study={study}>
-      <div hidden={editingLoadId !== null}>
+    <Panel title={terms.loadsTitle} helper={`${physics === "thermal" ? "Heat going in or out of the part." : "What pushes, pulls or weighs on the part."} ${placementHelp}`}>
+      {list}
+      <div hidden={editingLoadId !== null} {...newLoad}>
+      <SectionTitle>Add a {terms.load}</SectionTitle>
+      <TypeField
+        helpId="loadType"
+        label="Load type"
+        value={loadType}
+        options={offeredTypes}
+        definitions={LOAD_DEFINITIONS}
+        onChange={(type) => {
+          onDraftLoadTypeChange(type);
+          if (type !== loadType) onDraftLoadValueChange(defaultValueForLoadType(type));
+        }}
+      />
       <PlacementReadout
         helpId="loadPlacement"
         selectedRef={placementSelection}
-        label={placementSelection ? selectionDisplayName(study, displayModel, placementSelection.id, project.unitSystem) : undefined}
-        fallbackLabel={selectedPayloadObject?.label ?? (selectedFace ? stepFaceLabelForUnits(selectedFace.label, selectedFace.area, project.unitSystem) : undefined)}
+        label={placementSelection ? selectionDisplayName(study, displayModel, placementSelection.id, unitSystem) : undefined}
+        fallbackLabel={selectedPayloadObject?.label ?? (selectedFace ? stepFaceLabelForUnits(selectedFace.label, selectedFace.area, unitSystem) : undefined)}
         detail={selectedPayloadObject ? "object selected" : selectedLoadPoint ? "point picked" : undefined}
       />
-      {draftLoadType === "gravity" ? (
+      {namedSelectionManager && definition.multiFace ? <WorkingSelectionBar study={study} manager={namedSelectionManager} /> : null}
+      {carriesPayload ? (
         <PayloadMassControls
-          unitSystem={project.unitSystem}
+          unitSystem={unitSystem}
           payloadObject={selectedPayloadObject}
           payloadMaterialId={payloadMaterialId}
           payloadMassMode={payloadMassMode}
           manualMassKg={draftLoadValue}
+          calculatedMassKg={calculatedPayloadMass}
+          massKg={effectiveDraftValue}
+          error={magnitudeError}
           onPayloadMaterialChange={setPayloadMaterialId}
           onPayloadMassModeChange={setPayloadMassMode}
-          onManualMassChange={handleDraftValueChange}
+          onManualMassChange={onDraftLoadValueChange}
         />
-      ) : (
-        <label className="field">
-          <HelpLabel helpId="loadMagnitude">{valueLabel}</HelpLabel>
-          <span className="input-with-unit">
-            <input
-              id="load-value"
-              type="number"
-              value={formatInputValue(displayDraftLoad.value)}
-              onChange={(event) => handleDraftValueChange(Number(event.currentTarget.value))}
-            />
-            <span>{displayDraftLoad.units}</span>
-          </span>
-        </label>
-      )}
-      {draftLoadType === "gravity" && (
-        <>
-          <Info label="Selected density" value={formatDensity(selectedPayloadMaterial.density, "kg/m^3", project.unitSystem)} />
-          <Info label="Calculated mass" value={formatMass(calculatedPayloadMass, "kg", project.unitSystem)} />
-          <Callout>{formatEquivalentForce(equivalentForceForLoad({ type: "gravity", parameters: { value: effectiveDraftValue } }), project.unitSystem)} equivalent weight.</Callout>
-        </>
-      )}
-      {draftLoadType === "remote_force" ? (
-        <fieldset className="field">
-          <legend>Remote point coordinates ({REMOTE_POINT_UNIT_LABEL})</legend>
-          <RemotePointInputs point={remotePoint} onChange={setRemotePoint} />
-          <small>{remotePointFrameNote(project.unitSystem)} Distributed force and moment only; this is not a rigid MPC coupling.</small>
-        </fieldset>
+      ) : quantity ? (
+        <LoadQuantityFields definition={definition} value={effectiveDraftValue} extras={extras} thermalStudies={thermalStudies} unitSystem={unitSystem} error={magnitudeError} extrasErrors={extrasErrors} onValueChange={onDraftLoadValueChange} onExtrasChange={(next) => setExtraDrafts((current) => ({ ...current, [loadType]: next }))} />
       ) : null}
-      {draftLoadType === "bolt_preload" ? (
-        <>
-          <label className="field">Opposing face<select value={secondarySelectionRef} onChange={(event) => setSecondarySelectionRef(event.currentTarget.value)}>
-            <option value="">Choose a different face</option>
-            {secondaryFaceOptions.map((selection) => <option key={selection.id} value={selection.id}>{selection.name}</option>)}
-          </select></label>
-          <Callout>Bonded-linear approximation only: no contact, slip, or fastener stiffness.</Callout>
-        </>
-      ) : null}
-      {!thermal && <DirectionChoice value={draftLoadDirection} onChange={onDraftLoadDirectionChange} />}
-      {/* Load type, its explanation and extra faces are the advanced half of the form
-          (plan 035, increment 2). The section opens itself whenever any of them is in use. */}
-      <Collapsible
-        title="More options"
-        subtitle={loadTypeLabel(draftLoadType)}
-        defaultOpen={draftLoadType !== (thermal ? "heat_flux" : "force") || extraLoadRefs.length > 0}
-      >
-      <label className="field">
-        <HelpLabel helpId="loadType">Load type</HelpLabel>
-        <select
-          value={draftLoadType}
-          onChange={(event) => {
-            const type = event.currentTarget.value as LoadType;
-            onDraftLoadTypeChange(type);
-            if (type !== draftLoadType) onDraftLoadValueChange(defaultValueForLoadType(type));
-          }}
-        >
-          {thermal ? <><option value="heat_flux">Surface heat flux</option><option value="heat_generation">Volumetric heat generation</option></> : <>
-            <option value="force">Face force (total)</option>
-            <option value="pressure">Pressure</option>
-            <option value="surface_traction">Surface traction</option>
-            <option value="volume_force">Volume force</option>
-            <option value="remote_force">Remote force</option>
-            {study.type === "static_stress" ? <option value="bolt_preload">Equivalent bolt preload</option> : null}
-            <option value="gravity">Payload mass</option>
-          </>}
-        </select>
-      </label>
-      {draftLoadType === "force" ? <Callout>Face force is a total force distributed over the selected face. Its visual point does not affect the solve.</Callout> : null}
-      {extraFacesApply && faceOptionsForLoad.length > 1 && (
+      {directed && <DirectionField alongFaceNormal={alongFaceNormal} value={direction} invalid={directionError !== null} onChange={onDraftLoadDirectionChange} />}
+      <EffectLine text={draftEffect} />
+      {needsRemotePoint && <RemotePointField point={remotePoint} displayModel={displayModel} unitSystem={unitSystem} onChange={(point) => setTypedRemotePoint({ point, pick: selectedLoadPoint })} />}
+      {needsOpposingFace && <OpposingFaceField value={secondarySelectionRef} options={secondaryFaceOptions} onChange={setSecondarySelectionRef} />}
+      {definition.caution && <Callout>{definition.caution}</Callout>}
+      {faceOptions.length > 0 && (
         <AdditionalFacesPicker
-          options={faceOptionsForLoad.filter((selection) => selection.id !== placementSelection?.id).map((selection) => ({ id: selection.id, name: selectionDisplayName(study, displayModel, selection.id, project.unitSystem) }))}
+          options={faceOptions.map((selection) => ({ id: selection.id, name: selectionDisplayName(study, displayModel, selection.id, unitSystem) }))}
           selectedRefs={extraLoadRefs}
+          note={draftMultiFaceNote}
           onToggle={toggleExtraLoadRef}
         />
       )}
-      </Collapsible>
-      {draftMultiFaceNote && <Callout>{draftMultiFaceNote}</Callout>}
-      {namedSelectionManager && extraFacesApply ? <WorkingSelectionBar study={study} manager={namedSelectionManager} /> : null}
-      {hasDraftPlacement && draftAddError && <p className="field-error" role="alert">{draftAddError}</p>}
-      {hasDraftPlacement && !draftAddError && justAddedNotice && <p className="panel-copy" role="status">{justAddedNotice}</p>}
-      <button className="outline-action wide" disabled={!canAddDraftLoad} title={draftAddError ?? justAddedNotice ?? undefined} onClick={() => canAddDraftLoad && onAddLoad(
-        draftLoadType,
+      {loadCases.length > 1 && targetCase && (
+        <label className="field">Load case
+          <select value={targetCase.id} onChange={(event) => setChosenCaseId(event.currentTarget.value)}>
+            {loadCases.map((loadCase) => <option key={loadCase.id} value={loadCase.id}>{loadCase.name}</option>)}
+          </select>
+        </label>
+      )}
+      {hasDraftPlacement && formError && <p className="field-error" role="alert">{formError}</p>}
+      {/* Not disabled right after an Add, or the keyboard would lose its place. */}
+      <button className="outline-action wide" disabled={!draftIsComplete} aria-disabled={justAddedNotice ? true : undefined} title={draftAddError ?? justAddedNotice ?? undefined} onClick={() => canAddDraftLoad && onAddLoad(
+        loadType,
         effectiveDraftValue,
         placementSelection?.id,
-        draftLoadDirection,
+        direction,
         {
           ...payloadMetadata,
-          ...(draftLoadType === "remote_force" ? { remotePoint } : {}),
-          ...(draftLoadType === "bolt_preload" ? { secondarySelectionRef } : {}),
+          ...extras,
+          ...(needsRemotePoint ? { remotePoint } : {}),
+          ...(needsOpposingFace ? { secondarySelectionRef } : {}),
+          ...(loadCases.length > 1 && targetCase ? { loadCaseId: targetCase.id } : {}),
           ...(extraLoadRefsForAdd.length ? { selectionRefs: extraLoadRefsForAdd } : {})
         }
-      )}>{/* selectionRefs travel in payloadMetadata and are split out by the workspace handler. */}<Plus size={18} />{addLabel}{extraLoadRefsForAdd.length ? ` (${extraLoadRefsForAdd.length + 1} faces)` : ""}</button>
+      )}>{/* selectionRefs and loadCaseId travel in payloadMetadata and are split out by the workspace handler. */}<Plus size={18} />Add {noun}{extraLoadRefsForAdd.length ? ` (${extraLoadRefsForAdd.length + 1} faces)` : ""}</button>
+      {draftIsComplete && justAddedNotice && <p className="field-note" role="status">{justAddedNotice}</p>}
       </div>
       {structuralStudy && (
         <Collapsible
@@ -706,76 +817,18 @@ export function LoadsPanel({
           />
         </Collapsible>
       )}
-      <LoadEditorList editingId={editingLoadId} onEditingIdChange={setEditingLoadId} study={study} displayModel={displayModel} unitSystem={project.unitSystem} loadCases={loadCases} retargetFace={selectedFace} onAssignLoadToCase={assignLoadToCase} onUpdateLoad={onUpdateLoad} onPreviewLoadEdit={onPreviewLoadEdit} onRemoveLoad={onRemoveLoad} />
     </Panel>
   );
 }
 
-/**
- * The remote point lives in the viewer's display frame (a viewport pick or a
- * face centre). The adapter maps it onto the solver mesh by the part's extents,
- * so it is not a physical length and is labelled by frame rather than mm/in.
- */
-const REMOTE_POINT_UNIT_LABEL = "viewer frame";
-
-function remotePointFrameNote(unitSystem: UnitSystem): string {
-  return `Viewer-frame coordinates, as picked on the model; they are mapped onto the part for the solve and are not ${lengthForUnits(1, "mm", unitSystem).units} values.`;
-}
-
-function RemotePointInputs({ point, onChange }: { point: LoadApplicationPoint; onChange: (point: LoadApplicationPoint) => void }) {
+function OpposingFaceField({ value, options, invalid, onChange }: { value: string; options: Study["namedSelections"]; invalid?: boolean; onChange: (selectionRef: string) => void }) {
   return (
-    <div className="vector-inputs">
-      {(["X", "Y", "Z"] as const).map((axis, index) => (
-        <label key={axis}>{axis}<input type="number" aria-label={`Remote point ${axis} (${REMOTE_POINT_UNIT_LABEL})`} value={point[index]} onChange={(event) => {
-          const next = [...point] as LoadApplicationPoint;
-          next[index] = Number(event.currentTarget.value);
-          onChange(next);
-        }} /></label>
-      ))}
-    </div>
-  );
-}
-
-const AXIS_DIRECTIONS = LOAD_DIRECTION_LABELS.filter((label) => label !== "Normal" && label !== "Opposite normal");
-
-/**
- * Direction as three plain choices. These are display labels only: the stored
- * directionMode values ("Opposite normal", "Normal", ±X/±Y/±Z) and the vectors
- * directionVectorForLabel builds from them are unchanged. "Normal" is the face's
- * outward normal, so "Opposite normal" is the one that pushes into the face.
- */
-function DirectionChoice({ value, onChange }: { value: LoadDirectionLabel; onChange: (direction: LoadDirectionLabel) => void }) {
-  const mode = value === "Opposite normal" ? "into" : value === "Normal" ? "out" : "axis";
-  const choices = [
-    { id: "into", label: "Into face", title: "Pushes into the selected face (opposite its outward normal)", direction: "Opposite normal" as const },
-    { id: "out", label: "Out of face", title: "Pulls away from the selected face (along its outward normal)", direction: "Normal" as const },
-    { id: "axis", label: "Along axis", title: "Acts along a global axis", direction: (AXIS_DIRECTIONS as readonly LoadDirectionLabel[]).includes(value) ? value : "-Z" as const }
-  ];
-  return (
-    <div className="field direction-field">
-      <HelpLabel helpId="loadDirection">Direction</HelpLabel>
-      <div className="segmented direction-choice" role="radiogroup" aria-label="Direction" onKeyDown={handleRadioGroupKeyDown}>
-        {choices.map((choice) => (
-          <button
-            key={choice.id}
-            type="button"
-            role="radio"
-            aria-checked={mode === choice.id}
-            tabIndex={radioTabIndex(mode === choice.id)}
-            className={mode === choice.id ? "active" : ""}
-            title={choice.title}
-            onClick={() => { if (mode !== choice.id) onChange(choice.direction); }}
-          >
-            {choice.label}
-          </button>
-        ))}
-      </div>
-      {mode === "axis" ? (
-        <select aria-label="Axis direction" value={value} onChange={(event) => onChange(event.currentTarget.value as LoadDirectionLabel)}>
-          {AXIS_DIRECTIONS.map((option) => <option key={option} value={option}>{directionOptionLabel(option)}</option>)}
-        </select>
-      ) : null}
-    </div>
+    <label className="field">Opposing face
+      <select value={value} aria-invalid={invalid || undefined} onChange={(event) => onChange(event.currentTarget.value)}>
+        <option value="">Choose a different face</option>
+        {options.map((selection) => <option key={selection.id} value={selection.id}>{selection.name}</option>)}
+      </select>
+    </label>
   );
 }
 
@@ -787,6 +840,9 @@ function PayloadMassControls({
   payloadMaterialId,
   payloadMassMode,
   manualMassKg,
+  calculatedMassKg,
+  massKg,
+  error,
   onPayloadMaterialChange,
   onPayloadMassModeChange,
   onManualMassChange
@@ -796,14 +852,18 @@ function PayloadMassControls({
   payloadMaterialId: string;
   payloadMassMode: PayloadMassMode;
   manualMassKg: number;
+  /** Density times model volume; 0 while no closed object is selected. */
+  calculatedMassKg: number;
+  /** The mass the load applies. */
+  massKg: number;
+  error: string | null;
   onPayloadMaterialChange: (materialId: string) => void;
   onPayloadMassModeChange: (mode: PayloadMassMode) => void;
-  onManualMassChange: (displayValue: number) => void;
+  onManualMassChange: (massKg: number) => void;
 }) {
   const materialListId = useId();
   const selectedPayloadMaterial = payloadMaterialForId(payloadMaterialId);
   const [materialQuery, setMaterialQuery] = useState(selectedPayloadMaterial.name);
-  const displayManualMass = loadValueForUnits(manualMassKg, "kg", unitSystem);
   const volumeSource = payloadObject?.volumeStatus === "estimated" ? "estimated from bounds" : payloadObject?.volumeSource ?? "not available";
 
   useEffect(() => {
@@ -851,15 +911,10 @@ function PayloadMassControls({
           <small>Use a measured mass instead of material density times model volume.</small>
         </span>
       </label>
-      {payloadMassMode === "manual" && (
-        <label className="field">
-          <HelpLabel helpId="loadMagnitude">Payload mass</HelpLabel>
-          <span className="input-with-unit">
-            <input type="number" value={formatInputValue(displayManualMass.value)} onChange={(event) => onManualMassChange(Number(event.currentTarget.value))} />
-            <span>{displayManualMass.units}</span>
-          </span>
-        </label>
-      )}
+      {payloadMassMode === "manual" && <QuantityField label={<HelpLabel helpId="loadMagnitude">Payload mass</HelpLabel>} kind="mass" value={manualMassKg} unitSystem={unitSystem} error={error} onChange={onManualMassChange} />}
+      <Info label="Selected density" value={formatDensity(selectedPayloadMaterial.density, "kg/m^3", unitSystem)} />
+      <Info label="Calculated mass" value={formatMass(calculatedMassKg, "kg", unitSystem)} />
+      <Callout>{formatEquivalentForce(equivalentForceForLoad({ type: "gravity", parameters: { value: massKg } }), unitSystem)} equivalent weight.</Callout>
     </>
   );
 }
@@ -943,9 +998,10 @@ function LoadCasesEditor({ studyType, loadCases, loadCombinations, onChange }: {
   );
 }
 
-function LoadEditorList({ editingId, onEditingIdChange, study, displayModel, unitSystem, loadCases, retargetFace, onAssignLoadToCase, onUpdateLoad, onPreviewLoadEdit, onRemoveLoad }: { editingId: string | null; onEditingIdChange: (loadId: string | null) => void; study: Study; displayModel: DisplayModel; unitSystem: UnitSystem; loadCases: LoadCase[]; retargetFace?: DisplayFace | null; onAssignLoadToCase: (loadId: string, caseId: string) => void; onUpdateLoad: (load: Load, targetFace?: DisplayFace) => void; onPreviewLoadEdit: (load: Load | null) => void; onRemoveLoad: (loadId: string) => void }) {
+function LoadEditorList({ thermalStudies, editingId, onEditingIdChange, study, displayModel, unitSystem, loadCases, retargetFace, onAssignLoadToCase, onUpdateLoad, onPreviewLoadEdit, onRemoveLoad }: { thermalStudies: readonly Study[]; editingId: string | null; onEditingIdChange: (loadId: string | null) => void; study: Study; displayModel: DisplayModel; unitSystem: UnitSystem; loadCases: LoadCase[]; retargetFace?: DisplayFace | null; onAssignLoadToCase: (loadId: string, caseId: string) => void; onUpdateLoad: (load: Load, targetFace?: DisplayFace) => void; onPreviewLoadEdit: (load: Load | null) => void; onRemoveLoad: (loadId: string) => void }) {
   const loadItemRefs = useRef(new Map<string, HTMLButtonElement>());
-  if (!study.loads.length) return <EmptyEditableList title="Loads" />;
+  if (!study.loads.length) return null;
+  const { terms } = STUDY_TYPES[study.type];
   const loadLabelsById = new Map(createViewerLoadMarkers({ study, displayModel }).map((marker) => [marker.id, loadMarkerOrdinalLabel(marker)]));
 
   function finishEditing(loadId: string) {
@@ -955,77 +1011,69 @@ function LoadEditorList({ editingId, onEditingIdChange, study, displayModel, uni
 
   return (
     <div className="editable-list">
-      <h3>Loads</h3>
-      {study.loads.map((load) => {
+      <h3>{study.loads.length} {study.loads.length === 1 ? terms.load : terms.loads}</h3>
+      {study.loads.map((load, index) => {
         const editing = editingId === load.id;
+        const definition = LOAD_DEFINITIONS[load.type];
+        const supported = isSupportedLoadType(load.type);
         const units = String(load.parameters.units ?? unitsForLoadType(load.type));
         const displayLoad = loadValueForUnits(Number(load.parameters.value ?? 0), units, unitSystem);
         const selection = study.namedSelections.find((candidate) => candidate.id === load.selectionRef);
         const selectedFace = displayModel.faces.find((candidate) => candidate.id === selection?.geometryRefs[0]?.entityId);
+        const faces = displayFacesForEntry(study, displayModel, load);
+        const fixedPressureDirection = definition.alongFaceNormal && faces.length > 0 && pressureActionOnFaces(load, faces).kind === "traction";
         // Multi-face loads list every face, not only the first (Decision 2).
         const faceNames = entryFaceNames(study, displayModel, load, unitSystem);
-        const label = `${entryNamedSelectionPrefix(study, load)}${faceNames[0]}${additionalFaceCountLabel(faceNames)}`;
+        const placement = `${entryNamedSelectionPrefix(study, load)}${faceNames[0]}${additionalFaceCountLabel(faceNames)}`;
         const payloadObject = payloadObjectForLoad(load);
         const payloadMaterial = load.type === "gravity" && typeof load.parameters.payloadMaterialId === "string" ? payloadMaterialForId(load.parameters.payloadMaterialId).name : "";
         // A face force's picked point is only where its arrow is drawn; the solve
         // spreads the total over the face, so it is not described as a point load.
         const pointLabel = payloadObject
           ? ` · ${payloadObject.label}${payloadMaterial ? ` · ${payloadMaterial}` : ""}`
-          : load.type === "remote_force" ? " · via remote point" : "";
+          : definition.controls.includes("remote_point") ? " · via remote point" : "";
+        const direction = definition.alongFaceNormal
+          ? ` · ${pressureDirectionText(load, faces, displayModel)}`
+          : definition.controls.includes("direction") ? ` · ${loadDirectionDescription(load, displayModel, selectedFace)}` : "";
         const equivalentForce = load.type === "gravity" ? ` · ${formatEquivalentForce(equivalentForceForLoad(load), unitSystem)} weight` : "";
-        const loadLabel = loadLabelsById.get(load.id);
+        const loadLabel = loadLabelsById.get(load.id) ?? storedEntryLabel(load) ?? `L${index + 1}`;
         const loadCaseId = loadCases.find((loadCase) => loadCase.loadIds.includes(load.id))?.id ?? loadCases[0]?.id ?? "";
-        const editLabel = `Edit ${loadLabel ? `${loadLabel} ` : ""}${load.type} load`;
-        const beginEdit = () => onEditingIdChange(load.id);
         return (
-          <div className="editable-item load-item" key={load.id}>
-            {/* The row's summary is a real button, sibling to Remove and to the
-                load-case select. It used to be a div[role=button] wrapping
-                them, which nests interactive content inside a control. */}
-            <div className="editable-summary">
-              <button
-                className="editable-summary-trigger"
-                type="button"
-                ref={(node) => {
-                  if (node) loadItemRefs.current.set(load.id, node);
-                  else loadItemRefs.current.delete(load.id);
-                }}
-                aria-label={editLabel}
-                aria-expanded={editing}
-                disabled={editing}
-                onClick={beginEdit}
-              >
-                <span className={`item-icon load-type-icon ${load.type}`}><LoadTypeIcon type={load.type} /></span>
-                <strong>{loadLabel ? `${loadLabel} · ` : ""}{loadTypeLabel(load.type)} · {formatNumber(displayLoad.value)} {displayLoad.units}</strong>
-                <small>{load.type === "heat_flux" || load.type === "heat_generation"
-                  ? label
-                  : `${label}${pointLabel} · ${loadDirectionDescription(load, displayModel, selectedFace)}${equivalentForce}`}</small>
-              </button>
-              {loadCases.length > 1 && (
-                <label className="load-case-assignment">
-                  <span>Case</span>
-                  <select value={loadCaseId} onChange={(event) => onAssignLoadToCase(load.id, event.currentTarget.value)}>
-                    {loadCases.map((loadCase) => <option key={loadCase.id} value={loadCase.id}>{loadCase.name}</option>)}
-                  </select>
-                </label>
-              )}
-              <button
-                className="remove-glyph"
-                type="button"
-                aria-label={`Remove ${loadTypeLabel(load.type)} load`}
-                onClick={() => onRemoveLoad(load.id)}
-              >
-                <X size={16} />
-              </button>
-            </div>
-            <EntryFaceList names={faceNames} note={multiFaceLoadRowNote(load.type)} />
+          <EntryRow
+            key={load.id}
+            name={`${loadLabel} ${definition.noun}${supported ? " load" : ""}`}
+            icon={<span className={`item-icon load-type-icon ${load.type}`}><LoadTypeIcon type={load.type} /></span>}
+            title={`${loadLabel} · ${supported && definition.quantities.length === 1 ? `${loadTypeLabel(load.type)} · ${formatDisplayNumber(displayLoad.value)} ${displayLoad.units}` : definition.describe(load, { unitSystem, formatNumber: formatDisplayNumber })}`}
+            detail={supported ? `${placement}${pointLabel}${direction}${equivalentForce}` : UNSUPPORTED_ENTRY_NOTE}
+            effect={supported ? loadEffect(load, faces, unitSystem, sampleSolidVolumeMm3(displayModel.coreCloudGeometry)) : null}
+            editing={editing}
+            triggerRef={(node) => {
+              if (node) loadItemRefs.current.set(load.id, node);
+              else loadItemRefs.current.delete(load.id);
+            }}
+            onEdit={supported ? () => onEditingIdChange(load.id) : undefined}
+            onRemove={() => onRemoveLoad(load.id)}
+            assignment={loadCases.length > 1 && (
+              <label className="load-case-assignment">
+                <span>Case</span>
+                <select value={loadCaseId} onChange={(event) => onAssignLoadToCase(load.id, event.currentTarget.value)}>
+                  {loadCases.map((loadCase) => <option key={loadCase.id} value={loadCase.id}>{loadCase.name}</option>)}
+                </select>
+              </label>
+            )}
+          >
+            <EntryFaceList names={faceNames} note={definition.multiFaceNote?.row} />
+            {fixedPressureDirection && !editing ? <p className="entry-warning">This direction is fixed and not square to the face, so the solver applies it as a traction. Edit it to press into the face.</p> : null}
             {editing ? (
               <LoadEditForm
+                // Undo while the form is open shows what the load is now.
+                key={JSON.stringify(load)}
                 load={load}
                 study={study}
                 displayModel={displayModel}
                 unitSystem={unitSystem}
-                accessibleName={`${loadLabel ?? loadTypeLabel(load.type)} load editor`}
+                accessibleName={`${loadLabel} load editor`}
+                thermalStudies={thermalStudies}
                 retargetFace={retargetFace}
                 onPreviewChange={onPreviewLoadEdit}
                 onCancel={() => finishEditing(load.id)}
@@ -1036,55 +1084,61 @@ function LoadEditorList({ editingId, onEditingIdChange, study, displayModel, uni
                 }}
               />
             ) : null}
-          </div>
+          </EntryRow>
         );
       })}
     </div>
   );
 }
 
-export function LoadEditForm({ load, study, displayModel, unitSystem, accessibleName, retargetFace, onSave, onCancel, onPreviewChange }: { load: Load; study: Study; displayModel: DisplayModel; unitSystem: UnitSystem; accessibleName: string; retargetFace?: DisplayFace | null; onSave: (load: Load, targetFace?: DisplayFace) => void; onCancel: () => void; onPreviewChange: (load: Load | null) => void }) {
-  const [type, setType] = useState<LoadType>(load.type);
-  // Re-targeting (2026-09 review D3): a face picked while editing can become
-  // the new target; the direction preview follows it.
-  const [moveToPicked, setMoveToPicked] = useState(false);
-  const [value, setValue] = useState(() => {
-    const initialUnits = String(load.parameters.units ?? unitsForLoadType(load.type));
-    return formatInputValue(loadValueForUnits(Number(load.parameters.value ?? 500), initialUnits, unitSystem).value);
+/** Types an existing load can become where it is: same kind of selection, and no object to pick first. */
+function editableLoadTypes(study: Study, load: Load, bodySelected: boolean): SupportedLoadType[] {
+  const offered: readonly SupportedLoadType[] = STUDY_TYPES[study.type].loadTypes;
+  const types = offered.filter((type) => {
+    const { selection, controls } = LOAD_DEFINITIONS[type];
+    return type === load.type || (selection === (bodySelected ? "body" : "face") && !controls.includes("payload_object"));
   });
+  return isSupportedLoadType(load.type) && !types.includes(load.type) ? [load.type, ...types] : types;
+}
+
+export function LoadEditForm({ load, study, thermalStudies = [], displayModel, unitSystem, accessibleName, retargetFace, onSave, onCancel, onPreviewChange }: { load: Load; study: Study; thermalStudies?: readonly Study[]; displayModel: DisplayModel; unitSystem: UnitSystem; accessibleName: string; retargetFace?: DisplayFace | null; onSave: (load: Load, targetFace?: DisplayFace) => void; onCancel: () => void; onPreviewChange: (load: Load | null) => void }) {
+  const [type, setType] = useState<LoadType>(load.type);
+  const definition = LOAD_DEFINITIONS[type];
+  const quantity = definition.quantities[0];
+  const directed = definition.controls.includes("direction");
+  const alongFaceNormal = definition.alongFaceNormal === true;
+  const carriesPayload = definition.controls.includes("payload_object");
+  const needsRemotePoint = definition.controls.includes("remote_point");
+  const needsOpposingFace = definition.controls.includes("opposing_face");
+  const [value, setValue] = useState(() => storedLoadValue(Number(load.parameters.value ?? defaultValueForLoadType(load.type)), load.parameters.units));
+  const [extras, setExtras] = useState<LoadExtras>(() => ({ ...defaultLoadExtras(LOAD_DEFINITIONS[load.type]), ...storedLoadExtras(load.parameters) }));
   const selectedRef = study.namedSelections.find((selection) => selection.id === load.selectionRef);
   const selectionIsBody = selectedRef?.entityType === "body";
   const selectedFace = selectedRef?.geometryRefs[0];
   const selectedDisplayFace = displayModel.faces.find((face) => face.id === selectedFace?.entityId);
-  const [direction, setDirection] = useState<LoadDirectionLabel>(() => storedLoadDirectionLabel(load, displayModel, selectedDisplayFace));
+  // Null keeps what is stored, which may be a direction no choice describes.
+  const [chosenDirection, setChosenDirection] = useState<LoadDirectionLabel | null>(null);
   const [payloadMaterialId, setPayloadMaterialId] = useState(String(load.parameters.payloadMaterialId ?? "payload-steel"));
   const [payloadMassMode, setPayloadMassMode] = useState<PayloadMassMode>(load.parameters.payloadMassMode === "manual" ? "manual" : "material");
-  const [remotePoint, setRemotePoint] = useState<LoadApplicationPoint>(() => finiteVector3(load.parameters.remotePoint) ?? selectedDisplayFace?.center ?? [0, 0, 0]);
+  const [remotePoint, setRemotePoint] = useState<LoadApplicationPoint>(() => finiteVector3(load.parameters.remotePoint) ?? selectedDisplayFace?.center ?? ORIGIN);
   const secondaryFaceOptions = useMemo(
     () => study.namedSelections.filter((selection) => selection.entityType === "face" && selection.id !== load.selectionRef),
     [load.selectionRef, study.namedSelections]
   );
   const [secondarySelectionRef, setSecondarySelectionRef] = useState(typeof load.parameters.secondarySelectionRef === "string" ? load.parameters.secondarySelectionRef : secondaryFaceOptions[0]?.id ?? "");
-  const units = unitsForLoadType(type);
-  const displayUnits = loadValueForUnits(defaultValueForLoadType(type), units, unitSystem).units;
   const payloadObject = payloadObjectForLoad(load) ?? null;
   const payloadVolumeM3 = positiveNumber(load.parameters.payloadVolumeM3) ? load.parameters.payloadVolumeM3 : payloadObject?.volumeM3;
   const calculatedPayloadMass = payloadVolumeM3 ? massKgForPayloadMaterial(payloadMaterialId, payloadVolumeM3) : 0;
-  const manualMassKg = loadValueForUnits(Number(value), displayUnits, "SI").value;
-  const editedValue = type === "gravity" && payloadMassMode === "material" && calculatedPayloadMass > 0 ? calculatedPayloadMass : manualMassKg;
+  const editedValue = carriesPayload && payloadMassMode === "material" && calculatedPayloadMass > 0 ? calculatedPayloadMass : value;
   // Memoized on scalar inputs: a fresh object here would retrigger the preview effect every render and loop with the parent setState.
-  const payloadMetadata = useMemo<PayloadLoadMetadata>(() => type === "gravity"
-    ? { payloadMaterialId, ...(payloadVolumeM3 ? { payloadVolumeM3 } : {}), payloadMassMode }
-    : type === "remote_force"
-      ? { remotePoint }
-      : type === "bolt_preload"
-        ? { secondarySelectionRef }
-        : {}, [payloadMassMode, payloadMaterialId, payloadVolumeM3, remotePoint, secondarySelectionRef, type]);
-  const selectedPayloadMaterial = payloadMaterialForId(payloadMaterialId);
-  const pickedElsewhere = retargetFace && !selectionIsBody && retargetFace.id !== selectedFace?.entityId ? retargetFace : null;
-  // The stored face label carries the importer's mm² suffix; show it in the project's units.
-  const pickedFaceLabel = pickedElsewhere ? stepFaceLabelForUnits(pickedElsewhere.label, pickedElsewhere.area, unitSystem) : "";
-  const targetFace = moveToPicked && pickedElsewhere ? pickedElsewhere : undefined;
+  const metadata = useMemo<PayloadLoadMetadata>(() => ({
+    ...(carriesPayload ? { payloadMaterialId, ...(payloadVolumeM3 ? { payloadVolumeM3 } : {}), payloadMassMode } : {}),
+    ...(needsRemotePoint ? { remotePoint } : {}),
+    ...(needsOpposingFace ? { secondarySelectionRef } : {})
+  }), [carriesPayload, needsOpposingFace, needsRemotePoint, payloadMassMode, payloadMaterialId, payloadVolumeM3, remotePoint, secondarySelectionRef]);
+  const move = useEntryMove(retargetFace, [selectedFace?.entityId, ...displayFacesForEntry(study, displayModel, load).map((face) => face.id), ...(needsOpposingFace ? selectionFaceIds(study, secondarySelectionRef) : [])]);
+  const canMove = !selectionIsBody && !carriesPayload;
+  const targetFace = canMove ? move.target : undefined;
   const directionFace: DisplayFace = useMemo(() => targetFace ?? selectedDisplayFace ?? ({
     id: selectedFace?.entityId ?? "selected-face",
     label: selectedFace?.label ?? "selected face",
@@ -1093,109 +1147,110 @@ export function LoadEditForm({ load, study, displayModel, unitSystem, accessible
     normal: [0, 1, 0],
     stressValue: 0
   }), [selectedDisplayFace, selectedFace?.entityId, selectedFace?.label, targetFace]);
-  const previewLoad = useMemo(() => editedLoadForForm(load, type, value, displayUnits, units, direction, directionFace, displayModel, payloadMetadata, editedValue), [direction, directionFace, displayModel, displayUnits, editedValue, load, payloadMetadata, type, units, value]);
-  const magnitudeError = loadMagnitudeError(editedValue, study.type);
-  const opposingFaceError = type === "bolt_preload" && (!secondarySelectionRef || secondarySelectionRef === load.selectionRef)
+  const faces = useMemo(() => targetFace
+    ? displayFacesWithFirst(study, displayModel, targetFace, load.selectionRefs)
+    : displayFacesForEntry(study, displayModel, load), [displayModel, load, study, targetFace]);
+  const directionParameters = useMemo(() => {
+    const stored = editedLoadDirection(load, study, displayModel, selectedDisplayFace);
+    if (type === load.type && chosenDirection === null && (!targetFace || !stored.followsFace)) {
+      const { direction, directionMode } = load.parameters;
+      return { direction, ...(directionMode === undefined ? {} : { directionMode }) };
+    }
+    const label = directionForLoadType(type, chosenDirection ?? stored.label);
+    return { direction: directionVectorForLabel(label, directionFace, displayModel), directionMode: label };
+  }, [chosenDirection, directionFace, displayModel, load, selectedDisplayFace, study, targetFace, type]);
+  const previewLoad = useMemo<Load>(() => ({
+    ...load,
+    type,
+    parameters: {
+      ...(type === load.type ? withoutLoadExtras(load.parameters) : parametersForNewLoadType(load.parameters)),
+      ...extras,
+      value: editedValue,
+      units: unitsForLoadType(type),
+      ...(directed ? directionParameters : {}),
+      ...metadata
+    }
+  }), [directed, directionParameters, editedValue, extras, load, metadata, type]);
+  const pressureAction = alongFaceNormal ? pressureActionOnFaces(previewLoad, faces) : null;
+  const shownDirection = !pressureAction
+    ? storedLoadDirectionLabel(previewLoad, displayModel, directionFace)
+    : pressureAction.kind === "traction" ? null : pressureAction.sense > 0 ? "Opposite normal" : "Normal";
+  const magnitudeError = loadMagnitudeError(editedValue, type);
+  const extrasErrors = loadExtrasErrors(definition, editedValue, extras);
+  const directionError = noFaceDirectionError(alongFaceNormal, directed ? storedLoadDirectionVector(previewLoad) : undefined);
+  const opposingFaceError = needsOpposingFace && (!secondarySelectionRef || secondarySelectionRef === load.selectionRef)
     ? "Choose a different opposing face."
     : null;
-  const remotePointError = type === "remote_force" && !remotePoint.every((component) => Number.isFinite(component))
-    ? "Remote point coordinates must be numbers."
-    : null;
-  const saveBlockedBy = magnitudeError ?? opposingFaceError ?? remotePointError;
-  const magnitudeErrorId = `${load.id}-magnitude-error`;
+  const remotePointError = needsRemotePoint ? remotePointProblem(remotePoint) : null;
+  const formError = opposingFaceError ?? remotePointError ?? directionError;
+  const saveBlockedBy = magnitudeError ?? Object.values(extrasErrors)[0] ?? formError;
 
   useEffect(() => {
-    onPreviewChange(previewLoad);
+    onPreviewChange(targetFace && selectionForFace(study, targetFace.id) ? loadMovedToFace(study, previewLoad, targetFace).load : previewLoad);
     return () => onPreviewChange(null);
-  }, [onPreviewChange, previewLoad]);
+  }, [onPreviewChange, previewLoad, study, targetFace]);
+
+  function changeOpposingFace(selectionRef: string) {
+    // The face selected in the viewer may be the one that was opposing: it was no new place then, so it is none now.
+    if (!move.target) move.choose(false);
+    setSecondarySelectionRef(selectionRef);
+  }
+
+  const save = () => onSave(previewLoad, targetFace);
+  const [openedLoad] = useState(previewLoad);
+  const form = useOpenEdit<HTMLDivElement>(targetFace || !sameEntry(previewLoad, openedLoad) ? { commit: save, problem: saveBlockedBy } : null);
 
   return (
-    <div className="edit-form" role="group" aria-label={accessibleName}>
-      <label className="field">
-        <HelpLabel helpId="loadType">Load type</HelpLabel>
-        <select value={type} onChange={(event) => setType(event.currentTarget.value as LoadType)}>
-          {selectionIsBody ? (
-            <>
-              <option value="volume_force">Volume force</option>
-              <option value="gravity">Payload mass</option>
-            </>
-          ) : (
-            <>
-              <option value="force">Face force (total)</option>
-              <option value="pressure">Pressure</option>
-              <option value="surface_traction">Surface traction</option>
-              <option value="remote_force">Remote force</option>
-              {study.type === "static_stress" ? <option value="bolt_preload">Equivalent bolt preload</option> : null}
-            </>
-          )}
-        </select>
-      </label>
-      {type === "gravity" ? (
-        <>
-          <PayloadMassControls
-            unitSystem={unitSystem}
-            payloadObject={payloadObject}
-            payloadMaterialId={payloadMaterialId}
-            payloadMassMode={payloadMassMode}
-            manualMassKg={manualMassKg}
-            onPayloadMaterialChange={setPayloadMaterialId}
-            onPayloadMassModeChange={setPayloadMassMode}
-            onManualMassChange={(displayValue) => setValue(formatInputValue(displayValue))}
-          />
-          <Info label="Selected density" value={formatDensity(selectedPayloadMaterial.density, "kg/m^3", unitSystem)} />
-          <Info label="Calculated mass" value={formatMass(calculatedPayloadMass, "kg", unitSystem)} />
-          <Callout>{formatEquivalentForce(equivalentForceForLoad({ type: "gravity", parameters: { value: editedValue } }), unitSystem)} equivalent weight.</Callout>
-        </>
-      ) : (
-        <label className="field">
-          <HelpLabel helpId="loadMagnitude">Magnitude</HelpLabel>
-          <span className="input-with-unit">
-            <input
-              type="number"
-              value={value}
-              aria-invalid={magnitudeError ? true : undefined}
-              aria-describedby={magnitudeError ? magnitudeErrorId : undefined}
-              onChange={(event) => setValue(event.currentTarget.value)}
-            />
-            <span>{displayUnits}</span>
-          </span>
-        </label>
+    <div className="edit-form" role="group" aria-label={accessibleName} ref={form}>
+      {isSupportedLoadType(type) && (
+        <TypeField
+          helpId="loadType"
+          label="Load type"
+          value={type}
+          options={editableLoadTypes(study, load, selectionIsBody)}
+          definitions={LOAD_DEFINITIONS}
+          onChange={(next) => {
+            // A number means nothing in another unit: 500 N is not 500 kPa.
+            if (LOAD_DEFINITIONS[next].quantities[0]?.kind !== quantity?.kind) setValue(defaultValueForLoadType(next));
+            setExtras(defaultLoadExtras(LOAD_DEFINITIONS[next]));
+            setType(next);
+          }}
+        />
       )}
-      {magnitudeError && <p className="field-error" id={magnitudeErrorId} role="alert">{magnitudeError}</p>}
-      <PlacementReadout selectedRef={selectedRef} label={selectedRef ? selectionDisplayName(study, displayModel, selectedRef.id, unitSystem) : undefined} />
-      {type === "remote_force" ? (
-        <fieldset className="field"><legend>Remote point coordinates ({REMOTE_POINT_UNIT_LABEL})</legend>
-          <RemotePointInputs point={remotePoint} onChange={setRemotePoint} />
-          <small>{remotePointFrameNote(unitSystem)}</small>
-        </fieldset>
+      {carriesPayload ? (
+        <PayloadMassControls
+          unitSystem={unitSystem}
+          payloadObject={payloadObject}
+          payloadMaterialId={payloadMaterialId}
+          payloadMassMode={payloadMassMode}
+          manualMassKg={value}
+          calculatedMassKg={calculatedPayloadMass}
+          massKg={editedValue}
+          error={magnitudeError}
+          onPayloadMaterialChange={setPayloadMaterialId}
+          onPayloadMassModeChange={setPayloadMassMode}
+          onManualMassChange={setValue}
+        />
+      ) : quantity ? (
+        <LoadQuantityFields definition={definition} value={value} extras={extras} thermalStudies={thermalStudies} unitSystem={unitSystem} error={magnitudeError} extrasErrors={extrasErrors} onValueChange={setValue} onExtrasChange={setExtras} />
       ) : null}
-      {type === "bolt_preload" ? (
-        <label className="field">Opposing face<select value={secondarySelectionRef} onChange={(event) => setSecondarySelectionRef(event.currentTarget.value)}>
-          <option value="">Choose a different face</option>
-          {secondaryFaceOptions.map((selection) => <option key={selection.id} value={selection.id}>{selection.name}</option>)}
-        </select></label>
-      ) : null}
-      <label className="field">
-        <HelpLabel helpId="loadDirection">Direction</HelpLabel>
-        <select value={direction} onChange={(event) => setDirection(event.currentTarget.value as LoadDirectionLabel)}>
-          {LOAD_DIRECTION_LABELS.map((option) => (
-            <option key={option} value={option}>{directionOptionLabel(option)}</option>
-          ))}
-        </select>
-      </label>
-      {pickedElsewhere && (
-        <label className="toggle">
-          <input type="checkbox" aria-label={`Move to ${pickedFaceLabel}`} checked={moveToPicked} onChange={(event) => setMoveToPicked(event.currentTarget.checked)} />
-          <span>Move to {pickedFaceLabel} (picked in the viewer)</span>
-        </label>
+      {directed && <DirectionField alongFaceNormal={alongFaceNormal} value={shownDirection} invalid={directionError !== null} onChange={setChosenDirection} />}
+      {pressureAction?.kind === "traction" && (
+        <Callout>This pressure keeps the fixed direction {fixedDirectionText(pressureAction.direction, displayModel)}, which is not square to its face. The solver applies it as a traction in that direction. Choose a side above to make it act square to the face.</Callout>
       )}
+      <EffectLine text={loadEffect(previewLoad, faces, unitSystem, sampleSolidVolumeMm3(displayModel.coreCloudGeometry)) ?? pendingLoadEffect(type, faces)} />
+      {needsRemotePoint && <RemotePointField point={remotePoint} displayModel={displayModel} unitSystem={unitSystem} onChange={setRemotePoint} />}
+      {needsOpposingFace && <OpposingFaceField value={secondarySelectionRef} options={secondaryFaceOptions} invalid={opposingFaceError !== null} onChange={changeOpposingFace} />}
+      {definition.caution && <Callout>{definition.caution}</Callout>}
+      <EntryPlacement selection={selectedRef} label={selectedRef ? selectionDisplayName(study, displayModel, selectedRef.id, unitSystem) : undefined} otherPlaces={load.selectionRefs?.length} move={canMove ? move : null} unitSystem={unitSystem} />
+      {formError && <p className="field-error" role="alert">{formError}</p>}
       <div className="edit-actions">
         <button
           className="primary"
           type="button"
           disabled={Boolean(saveBlockedBy)}
           title={saveBlockedBy ?? undefined}
-          onClick={() => !saveBlockedBy && onSave(previewLoad, targetFace)}
+          onClick={() => !saveBlockedBy && save()}
         >
           Save
         </button>
@@ -1205,19 +1260,104 @@ export function LoadEditForm({ load, study, displayModel, unitSystem, accessible
   );
 }
 
-function editedLoadForForm(load: Load, type: LoadType, value: string, displayUnits: string, units: string, direction: LoadDirectionLabel, directionFace: DisplayFace, displayModel: DisplayModel, payloadMetadata: PayloadLoadMetadata = {}, overrideValue?: number): Load {
+/** Whether a form still holds what it opened with. */
+function sameEntry(left: Load | Constraint, right: Load | Constraint): boolean {
+  return JSON.stringify(left) === JSON.stringify(right);
+}
+
+/** The label of a load's stored direction, and whether that direction moves with the face. */
+function editedLoadDirection(load: Load, study: Study, displayModel: DisplayModel, face: DisplayFace | undefined): { label: LoadDirectionLabel; followsFace: boolean } {
+  if (!LOAD_DEFINITIONS[load.type].alongFaceNormal) {
+    const label = storedLoadDirectionLabel(load, displayModel, face);
+    return { label, followsFace: label === "Normal" || label === "Opposite normal" };
+  }
+  const action = pressureActionOnFaces(load, displayFacesForEntry(study, displayModel, load));
+  return action.kind === "traction"
+    ? { label: storedLoadDirectionLabel(load, displayModel, face), followsFace: false }
+    : { label: action.sense > 0 ? "Opposite normal" : "Normal", followsFace: true };
+}
+
+/** What a load asks for besides its magnitude: more quantities, and where temperatures come from. */
+type LoadExtras = Pick<PayloadLoadMetadata, "referenceTemperature" | "sourceStudyId">;
+
+function defaultLoadExtras(definition: BoundaryDefinition): LoadExtras {
+  return Object.fromEntries(definition.quantities.slice(1).map(({ key, defaultValue }) => [key, defaultValue]));
+}
+
+function storedLoadExtras({ referenceTemperature, sourceStudyId }: EntryParameters): LoadExtras {
   return {
-    ...load,
-    type,
-    parameters: {
-      ...load.parameters,
-      value: overrideValue ?? loadValueForUnits(Number(value), displayUnits, "SI").value,
-      units,
-      direction: directionVectorForLabel(direction, directionFace, displayModel),
-      directionMode: direction,
-      ...(type === "gravity" || type === "remote_force" || type === "bolt_preload" ? payloadMetadata : {})
-    }
+    ...(typeof referenceTemperature === "number" ? { referenceTemperature } : {}),
+    ...(typeof sourceStudyId === "string" ? { sourceStudyId } : {})
   };
+}
+
+function withoutLoadExtras({ referenceTemperature: _reference, sourceStudyId: _source, ...parameters }: EntryParameters): EntryParameters {
+  return parameters;
+}
+
+function loadExtrasErrors(definition: BoundaryDefinition, value: number, extras: LoadExtras): Record<string, string> {
+  return definition.quantities.length > 1 ? parameterErrorsByKey(definition, { value, ...extras }, "load") : {};
+}
+
+function thermalStudiesOf(project: Project): Study[] {
+  return project.studies.filter((candidate) => STUDY_TYPES[candidate.type].physics === "thermal");
+}
+
+function LoadQuantityFields({ definition, value, extras, thermalStudies, unitSystem, error, extrasErrors, onValueChange, onExtrasChange }: {
+  definition: BoundaryDefinition;
+  value: number;
+  extras: LoadExtras;
+  thermalStudies: readonly Study[];
+  unitSystem: UnitSystem;
+  error: string | null;
+  extrasErrors: Record<string, string>;
+  onValueChange: (value: number) => void;
+  onExtrasChange: (extras: LoadExtras) => void;
+}) {
+  const [magnitude, ...others] = definition.quantities;
+  const choosesSource = definition.controls.includes("temperature_source");
+  return (
+    <>
+      {choosesSource && (
+        <label className="field">
+          Temperature from
+          <select
+            value={extras.sourceStudyId ?? ""}
+            onChange={(event) => {
+              const { sourceStudyId: _source, ...rest } = extras;
+              // The field is hidden while a study gives the temperatures, so it cannot keep an unreadable value.
+              if (!Number.isFinite(value) && magnitude) onValueChange(magnitude.defaultValue);
+              onExtrasChange(event.currentTarget.value ? { ...rest, sourceStudyId: event.currentTarget.value } : rest);
+            }}
+          >
+            <option value="">One value for the whole body</option>
+            {thermalStudies.map((candidate) => <option key={candidate.id} value={candidate.id}>{candidate.name}</option>)}
+            {extras.sourceStudyId && !thermalStudies.some((candidate) => candidate.id === extras.sourceStudyId) && <option value={extras.sourceStudyId}>Deleted study</option>}
+          </select>
+          {!thermalStudies.length && <span className="field-note">Add a thermal study to this project to use the temperatures it finds.</span>}
+        </label>
+      )}
+      {magnitude && !extras.sourceStudyId && (
+        <QuantityField label={<HelpLabel helpId="loadMagnitude">{magnitude.label}</HelpLabel>} kind={magnitude.kind} value={value} unitSystem={unitSystem} error={error ?? extrasErrors[magnitude.key]} onChange={onValueChange} />
+      )}
+      {others.map((quantity) => (
+        <QuantityField
+          key={quantity.key}
+          label={quantity.label}
+          kind={quantity.kind}
+          value={Number(extras[quantity.key as keyof LoadExtras] ?? quantity.defaultValue)}
+          unitSystem={unitSystem}
+          error={extrasErrors[quantity.key]}
+          onChange={(next) => onExtrasChange({ ...extras, [quantity.key]: next })}
+        />
+      ))}
+    </>
+  );
+}
+
+/** What survives a change of type: the label and where the arrow is drawn, not another type's own fields. */
+function parametersForNewLoadType({ label, applicationPoint }: EntryParameters): EntryParameters {
+  return { ...(label === undefined ? {} : { label }), ...(applicationPoint === undefined ? {} : { applicationPoint }) };
 }
 
 function positiveNumber(value: unknown): value is number {
@@ -1230,77 +1370,49 @@ function finiteVector3(value: unknown): LoadApplicationPoint | null {
     : null;
 }
 
-/**
- * Support summary in project units. Values are stored canonically — °C for a
- * boundary temperature, mm for a prescribed displacement — which is what the
- * adapter reads regardless of the stored `units` text.
- */
-function supportValueLabel(support: Constraint, unitSystem: UnitSystem, faces: readonly DisplayFace[] = []): string {
-  const structural = structuralSupportDescription(support, faces, unitSystem);
-  if (structural) return structural;
-  const value = Number(support.parameters.value ?? 0);
-  if (support.type === "prescribed_temperature") {
-    const temperature = temperatureForUnits(value, "°C", unitSystem);
-    return `Prescribed temperature (${formatDisplayNumber(temperature.value)}\u00a0${temperature.units})`;
-  }
-  const displacement = lengthForUnits(value, "mm", unitSystem);
-  return `Prescribed displacement (${formatDisplayNumber(displacement.value)}\u00a0${displacement.units} ${String(support.parameters.component ?? "z")})`;
-}
-
-/** A support that changes type drops the fixed-only component list and the elastic-only stiffnesses. */
-function withoutFixedComponents(parameters: Record<string, unknown>): Record<string, unknown> {
-  const { components: _components, normalStiffness: _normal, tangentialStiffness: _tangential, ...rest } = parameters;
-  if (rest.units === "N/m^3") delete rest.units;
-  return rest;
-}
-
-function multiFaceLoadRowNote(type: LoadType): string | null {
-  if (type === "force") return "total force shared by area";
-  if (type === "remote_force") return "force and moment shared over the combined area";
-  if (type === "pressure" || type === "surface_traction") return "full value on each face";
-  return null;
-}
-
-function SupportEditorList({ study, displayModel, unitSystem, retargetFace, onUpdateSupport, onRemoveSupport }: { study: Study; displayModel: DisplayModel; unitSystem: UnitSystem; retargetFace?: DisplayFace | null; onUpdateSupport: (support: Constraint, targetFace?: DisplayFace) => void; onRemoveSupport: (supportId: string) => void }) {
-  const [editingId, setEditingId] = useState<string | null>(null);
+function SupportEditorList({ editingId, onEditingIdChange, study, displayModel, unitSystem, retargetFace, onUpdateSupport, onRemoveSupport }: { editingId: string | null; onEditingIdChange: (supportId: string | null) => void; study: Study; displayModel: DisplayModel; unitSystem: UnitSystem; retargetFace?: DisplayFace | null; onUpdateSupport: (support: Constraint, targetFace?: DisplayFace) => void; onRemoveSupport: (supportId: string) => void }) {
   // Mirrors the load rows: closing the form must return focus to the control
   // that opened it, or the form's unmount drops focus to <body>.
   const editButtonRefs = useRef(new Map<string, HTMLButtonElement>());
-  if (!study.constraints.length) return <EmptyEditableList title="Supports" />;
+  if (!study.constraints.length) return null;
+  const { terms } = STUDY_TYPES[study.type];
+  const labels = supportDisplayLabels(study.constraints);
 
   function finishEditing(supportId: string) {
-    setEditingId(null);
+    onEditingIdChange(null);
     window.requestAnimationFrame(() => editButtonRefs.current.get(supportId)?.focus());
   }
 
-  let fixedSupportCount = 0;
-  let prescribedSupportCount = 0;
-  let thermalSupportCount = 0;
-  let symmetrySupportCount = 0;
-  let elasticSupportCount = 0;
-  const supportItems = study.constraints.map((support) => {
-    const supportOrdinal = support.type === "fixed" ? ++fixedSupportCount : support.type === "prescribed_temperature" ? ++thermalSupportCount : support.type === "symmetry" ? ++symmetrySupportCount : support.type === "elastic_support" ? ++elasticSupportCount : ++prescribedSupportCount;
-    return { support, displayLabel: supportDisplayLabel(support, supportOrdinal) };
-  });
-
   return (
     <div className="editable-list">
-      <h3>Supports</h3>
-      {supportItems.map(({ support, displayLabel }) => {
+      <h3>{study.constraints.length} {study.constraints.length === 1 ? terms.support : terms.supports}</h3>
+      {study.constraints.map((support) => {
         const editing = editingId === support.id;
+        const supported = isSupportedConstraintType(support.type);
+        const displayLabel = labels.get(support.id) ?? support.id;
         // Multi-face supports list every face, not only the first (Decision 2).
         const faceNames = entryFaceNames(study, displayModel, support, unitSystem);
+        const faces = displayFacesForEntry(study, displayModel, support);
         return (
-          <div className="editable-item" key={support.id}>
-            <div className="editable-summary">
-              <span className="item-icon warning"><SupportIcon /></span>
-              <strong>{displayLabel} · {supportValueLabel(support, unitSystem, displayFacesForEntry(study, displayModel, support))}</strong>
-              <small>{entryNamedSelectionPrefix(study, support)}{faceNames[0]}{additionalFaceCountLabel(faceNames)}</small>
-              <button className="remove-glyph" type="button" aria-label="Remove support" onClick={() => onRemoveSupport(support.id)}><X size={16} /></button>
-            </div>
+          <EntryRow
+            key={support.id}
+            name={`${displayLabel} ${CONSTRAINT_DEFINITIONS[support.type].noun}`}
+            icon={<span className="item-icon warning"><SupportIcon /></span>}
+            title={`${displayLabel} · ${supportDescriptionInGlobalAxes(support, faces, displayModel, unitSystem)}`}
+            detail={supported ? `${entryNamedSelectionPrefix(study, support)}${faceNames[0]}${additionalFaceCountLabel(faceNames)}` : UNSUPPORTED_ENTRY_NOTE}
+            effect={supported ? supportEffect(support, faces, displayModel, unitSystem) : null}
+            editing={editing}
+            triggerRef={(node) => {
+              if (node) editButtonRefs.current.set(support.id, node);
+              else editButtonRefs.current.delete(support.id);
+            }}
+            onEdit={supported ? () => onEditingIdChange(support.id) : undefined}
+            onRemove={() => onRemoveSupport(support.id)}
+          >
             <EntryFaceList names={faceNames} />
             {editing ? (
               <SupportEditForm
+                key={JSON.stringify(support)}
                 support={support}
                 study={study}
                 displayModel={displayModel}
@@ -1312,20 +1424,8 @@ function SupportEditorList({ study, displayModel, unitSystem, retargetFace, onUp
                   finishEditing(support.id);
                 }}
               />
-            ) : (
-              <button
-                className="secondary wide"
-                type="button"
-                ref={(node) => {
-                  if (node) editButtonRefs.current.set(support.id, node);
-                  else editButtonRefs.current.delete(support.id);
-                }}
-                onClick={() => setEditingId(support.id)}
-              >
-                Edit support
-              </button>
-            )}
-          </div>
+            ) : null}
+          </EntryRow>
         );
       })}
     </div>
@@ -1333,86 +1433,58 @@ function SupportEditorList({ study, displayModel, unitSystem, retargetFace, onUp
 }
 
 function LoadTypeIcon({ type }: { type: LoadType }) {
-  if (type === "pressure" || type === "surface_traction") return <Gauge size={16} />;
-  if (type === "gravity") return <Weight size={16} />;
+  const kind = LOAD_DEFINITIONS[type].quantities[0]?.kind;
+  if (kind === "pressure") return <Gauge size={16} />;
+  if (kind === "mass") return <Weight size={16} />;
+  if (kind === "temperature") return <Thermometer size={16} />;
   return <ScanLine size={16} />;
 }
 
 export function SupportEditForm({ support, study, displayModel, unitSystem, retargetFace, onSave, onCancel }: { support: Constraint; study: Study; displayModel: DisplayModel; unitSystem: UnitSystem; retargetFace?: DisplayFace | null; onSave: (support: Constraint, targetFace?: DisplayFace) => void; onCancel: () => void }) {
-  const thermal = study.type === "steady_state_thermal";
+  const offered: readonly SupportedConstraintType[] = STUDY_TYPES[study.type].constraintTypes;
   const [type, setType] = useState<Constraint["type"]>(support.type);
-  const [temperature, setTemperature] = useState(Number(support.parameters.value ?? 20));
-  const [displacementValueMm, setDisplacementValueMm] = useState(Number(support.parameters.value ?? 0));
-  const [displacementComponent, setDisplacementComponent] = useState<"x" | "y" | "z">(
-    support.parameters.component === "x" || support.parameters.component === "y" || support.parameters.component === "z"
-      ? support.parameters.component
-      : "z"
-  );
-  const [components, setComponents] = useState<SupportComponent[]>(support.type === "fixed" ? fixedSupportComponents(support) : [...SUPPORT_COMPONENTS]);
-  const initialStiffness = elasticSupportStiffness(support);
-  const [normalStiffness, setNormalStiffness] = useState(support.type === "elastic_support" ? initialStiffness.normal : DEFAULT_FOUNDATION_MODULUS_N_PER_M3);
-  const [tangentialStiffness, setTangentialStiffness] = useState(support.type === "elastic_support" ? initialStiffness.tangential : DEFAULT_FOUNDATION_MODULUS_N_PER_M3);
+  const [parameters, setParameters] = useState<EntryParameters>(() => ({ ...CONSTRAINT_DEFINITIONS[support.type].defaultParameters(), ...support.parameters }));
+  const definition = CONSTRAINT_DEFINITIONS[type];
   const selectedRef = study.namedSelections.find((selection) => selection.id === support.selectionRef);
-  // Re-targeting (2026-09 review D3): a face picked while editing can become
-  // the new target; before, the pick added a second support instead.
-  const [moveToPicked, setMoveToPicked] = useState(false);
-  const pickedElsewhere = retargetFace && !selectedRef?.geometryRefs.some((ref) => ref.entityId === retargetFace.id) ? retargetFace : null;
-  const pickedFaceLabel = pickedElsewhere ? stepFaceLabelForUnits(pickedElsewhere.label, pickedElsewhere.area, unitSystem) : "";
-  const targetFace = moveToPicked && pickedElsewhere ? pickedElsewhere : undefined;
-  function savedParameters(): Record<string, unknown> {
-    if (thermal) return { ...support.parameters, value: temperature, units: "°C" };
-    if (type === "prescribed_displacement") return { ...support.parameters, value: displacementValueMm, units: "mm", component: displacementComponent };
+  const move = useEntryMove(retargetFace, displayFacesForEntry(study, displayModel, support).map((face) => face.id));
+  const targetFace = move.target;
+  const faces = targetFace
+    ? displayFacesWithFirst(study, displayModel, targetFace, support.selectionRefs)
+    : displayFacesForEntry(study, displayModel, support);
+  const faceError = type === "symmetry" ? symmetryError(symmetryCheckForFaces(facesInGlobalAxes(faces, displayModel))) : null;
+  const parameterErrors = parameterErrorsByKey(definition, parameters, supportDisplayLabels(study.constraints).get(support.id) ?? "");
+  const formError = faceError ?? otherParameterError(definition, parameterErrors);
+  const error = formError ?? Object.values(parameterErrors)[0];
+  function savedParameters(): EntryParameters {
     // Holding all three components stores no list, exactly like a pre-R1.4 support.
-    if (type === "fixed") return fixedSupportParameters(support.parameters, components);
-    if (type === "elastic_support") return elasticSupportParameters(support.parameters, normalStiffness, tangentialStiffness);
-    return withoutFixedComponents(support.parameters);
+    return type === "fixed" && Array.isArray(parameters.components)
+      ? fixedSupportParameters(parameters, parameters.components as SupportComponent[])
+      : parameters;
   }
+  function changeType(next: SupportedConstraintType) {
+    setType(next);
+    const { label } = support.parameters;
+    setParameters(next === support.type
+      ? { ...CONSTRAINT_DEFINITIONS[next].defaultParameters(), ...support.parameters }
+      : { ...(label === undefined ? {} : { label }), ...CONSTRAINT_DEFINITIONS[next].defaultParameters() });
+  }
+  const editedSupport: Constraint = { ...support, type, parameters: savedParameters() };
+  const save = () => onSave(editedSupport, targetFace);
+  const [openedSupport] = useState(editedSupport);
+  const form = useOpenEdit<HTMLDivElement>(targetFace || !sameEntry(editedSupport, openedSupport) ? { commit: save, problem: error } : null);
   return (
-    <div className="edit-form">
-      {pickedElsewhere && (
-        <label className="toggle">
-          <input type="checkbox" aria-label={`Move to ${pickedFaceLabel}`} checked={moveToPicked} onChange={(event) => setMoveToPicked(event.currentTarget.checked)} />
-          <span>Move to {pickedFaceLabel} (picked in the viewer)</span>
-        </label>
-      )}
-      <label className="field">
-        <HelpLabel helpId="supportType">Support type</HelpLabel>
-        <select value={type} onChange={(event) => setType(event.currentTarget.value as Constraint["type"])}>
-          {thermal
-            ? <option value="prescribed_temperature">Prescribed temperature</option>
-            : <>
-              <option value="fixed">Fixed support</option>
-              <option value="symmetry">Symmetry / roller</option>
-              <option value="elastic_support">Elastic support (foundation)</option>
-              {(study.type !== "modal_analysis" || type === "prescribed_displacement") && <option value="prescribed_displacement">Prescribed displacement</option>}
-            </>}
-        </select>
-      </label>
-      {thermal && <TemperatureField valueCelsius={temperature} unitSystem={unitSystem} onChange={setTemperature} />}
-      {!thermal && type === "fixed" && <FixedComponentsField components={components} onChange={setComponents} />}
-      {!thermal && type === "symmetry" && <p className="field-note">{SYMMETRY_SUPPORT_TOLERANCE_NOTE}</p>}
-      {!thermal && type === "elastic_support" && (
+    <div className="edit-form" ref={form}>
+      {isSupportedConstraintType(type) && isSupportedConstraintType(support.type) && (
         <>
-          <FoundationStiffnessField label="Normal stiffness" valueNPerM3={normalStiffness} unitSystem={unitSystem} onChange={setNormalStiffness} />
-          <FoundationStiffnessField label="Tangential stiffness" valueNPerM3={tangentialStiffness} unitSystem={unitSystem} onChange={setTangentialStiffness} />
-          <p className="field-note">{ELASTIC_SUPPORT_APPROXIMATION_NOTE}</p>
+          <TypeField helpId="supportType" label={supportTypeLabel(study)} value={type} options={offered.includes(support.type) ? offered : [support.type, ...offered]} definitions={CONSTRAINT_DEFINITIONS} onChange={changeType} />
+          <SupportParameterFields key={type} type={type} parameters={parameters} displayModel={displayModel} unitSystem={unitSystem} errors={parameterErrors} modal={study.type === "modal_analysis"} onChange={setParameters} />
+          <EffectLine text={supportEffect({ type, parameters }, faces, displayModel, unitSystem) ?? pendingSupportEffect(type, faces)} />
         </>
       )}
-      {!thermal && type === "prescribed_displacement" && (
-        <>
-          <DisplacementField valueMm={displacementValueMm} unitSystem={unitSystem} onChange={setDisplacementValueMm} />
-          <label className="field">Component
-            <select value={displacementComponent} onChange={(event) => setDisplacementComponent(event.currentTarget.value as "x" | "y" | "z")}>
-              <option value="x">X</option>
-              <option value="y">Y</option>
-              <option value="z">Z</option>
-            </select>
-          </label>
-        </>
-      )}
-      <PlacementReadout selectedRef={selectedRef} label={selectedRef ? selectionDisplayName(study, displayModel, selectedRef.id, unitSystem) : undefined} />
+      <EntryPlacement selection={selectedRef} label={selectedRef ? selectionDisplayName(study, displayModel, selectedRef.id, unitSystem) : undefined} otherPlaces={support.selectionRefs?.length} move={move} unitSystem={unitSystem} />
+      {formError && <p className="field-error" role="alert">{formError}</p>}
       <div className="edit-actions">
-        <button className="primary" type="button" disabled={(thermal && !Number.isFinite(temperature)) || (!thermal && type === "prescribed_displacement" && !Number.isFinite(displacementValueMm)) || (!thermal && type === "fixed" && components.length === 0) || (!thermal && type === "elastic_support" && Boolean(foundationStiffnessError(normalStiffness, tangentialStiffness)))} onClick={() => onSave({ ...support, type, parameters: savedParameters() }, targetFace)}>Save</button>
+        <button className="primary" type="button" disabled={Boolean(error)} title={error ?? undefined} onClick={() => !error && save()}>Save</button>
         <button className="secondary" type="button" onClick={onCancel}>Cancel</button>
       </div>
     </div>

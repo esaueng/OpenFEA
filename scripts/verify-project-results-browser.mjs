@@ -115,7 +115,8 @@ async function callInPage(cdp, fn, ...args) {
 let activeCdp;
 
 async function run() {
-  spawnChild("pnpm", ["--filter", "@openfea/web", "exec", "vite", "--host", "127.0.0.1", "--port", String(PORT), "--strictPort"], { cwd: repoRoot });
+  // Vite's lock also counts a server that was just killed. The port is this script's own, so it may run beside others.
+  spawnChild("pnpm", ["--filter", "@openfea/web", "exec", "vite", "--host", "127.0.0.1", "--port", String(PORT), "--strictPort", "--bypass-lock"], { cwd: repoRoot });
   await waitFor("Vite", async () => (await fetch(`http://127.0.0.1:${PORT}/`)).ok);
   spawnChild(chromeBinary(), ["--headless=new", "--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--disable-dev-shm-usage", "--no-first-run", "--no-default-browser-check", `--user-data-dir=${profileDir}`, `--remote-debugging-port=${CDP_PORT}`, "about:blank"]);
   const cdp = await connectCdp();
@@ -242,9 +243,10 @@ async function run() {
       let hash = null;
       store?.getState().scene.traverse(object => {
         const geometry = object.geometry;
-        const position = geometry?.getAttribute('position');
-        if (!object.isMesh || geometry?.getAttribute('color')?.count !== nodeCount || !position) return;
-        const bytes = new Uint8Array(position.array.buffer, position.array.byteOffset, position.array.byteLength);
+        // The mode shape reaches the vertex shader as displacements; positions stay undeformed.
+        const displacement = geometry?.getAttribute('resultDisplacement');
+        if (!object.isMesh || !geometry.getAttribute('resultScalar') || !(displacement?.count >= nodeCount)) return;
+        const bytes = new Uint8Array(displacement.array.buffer, displacement.array.byteOffset, displacement.array.byteLength);
         let value = 2166136261;
         for (const byte of bytes) value = Math.imul(value ^ byte, 16777619);
         hash = value >>> 0;

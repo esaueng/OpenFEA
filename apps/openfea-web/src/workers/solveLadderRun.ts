@@ -4,10 +4,10 @@
 //
 // Static solves split the production solveCoreStatic path into its two public
 // halves (prepareStaticLinearTetSystem + solvePreparedStaticLoadCase) so that
-// assembly and CG time are measured directly instead of inferred from
+// assembly and solve time are measured directly instead of inferred from
 // throttled progress events. Options are the ones the solve pipeline would
-// pass (boundedSolverSettings + sparse mode), so the preconditioner is the
-// production auto choice (SSOR) unless a caller overrides it.
+// pass (boundedSolverSettings + sparse mode), so the linear solver is the
+// production choice unless a caller overrides it.
 import { normalizeModelJson, validateCoreResult } from "@openfea/core";
 import { BROWSER_SOLVE_LIMITS, boundedSolverSettings } from "@openfea/solve-pipeline";
 import {
@@ -16,6 +16,8 @@ import {
   solveCoreModal,
   solvePreparedStaticLoadCase,
   type CpuSolverOptions,
+  type LinearSolverDiagnostics,
+  type LinearSolverMethod,
   type SolveProgressEvent
 } from "@openfea/solver-cpu";
 import {
@@ -33,7 +35,8 @@ export type LadderCaseRequest = {
   order: LadderOrder;
   rung: LadderRung;
   analysis: LadderAnalysis;
-  /** Reference runs only: override the production preconditioner / tolerance. */
+  /** Reference runs only: override the production solver / preconditioner / tolerance. */
+  linearSolver?: LinearSolverMethod;
   preconditioner?: "jacobi" | "ssor";
   tolerance?: number;
 };
@@ -66,7 +69,7 @@ export type LadderCaseResult =
         normalizeMs?: number;
         /** Static: element loop + CSR build + constraint reduction. Modal/dynamic: first->last assemble event. */
         assembleMs?: number;
-        /** Static: RHS reduction + preconditioned CG (ends at the final CG progress event). */
+        /** Static: RHS reduction, then factorization and solve, or preconditioned CG (ends at the final solve progress event). */
         solveMs?: number;
         /** Static: displacement scatter, reactions, stress recovery, Core result build. */
         recoverMs?: number;
@@ -74,11 +77,13 @@ export type LadderCaseResult =
       };
       solver: {
         cgIterations?: number;
-        /** True residual ||K u - f|| / ||f|| over free DOFs, recomputed after CG (static). */
+        /** True residual ||K u - f|| / ||f|| over free DOFs (static). */
         finalRelativeResidual?: number;
         matrixNonZeros?: number;
         estimatedMatrixBytes?: number;
-        /** Modal: block subspace iterations; inner CG solves are not individually reported. */
+        /** Direct solver: factor size and work, and the worst backward error over the solves. */
+        linearSolver?: LinearSolverDiagnostics;
+        /** Modal: block subspace iterations. */
         subspaceIterations?: number;
         convergedModeCount?: number;
         frequenciesHz?: number[];
@@ -87,11 +92,12 @@ export type LadderCaseResult =
         cgIterationsTotal?: number;
         cgIterationsMaxPerStep?: number;
         peakDisplacement?: number;
-        meshProjection?: string;
       };
       parity?: LadderParity;
       coreResultValid: boolean;
       heap: { method: string; peakBytes?: number };
+      /** WebAssembly memory of the kernel. It never shrinks, so this is its peak. */
+      kernelBytes?: number;
     }
   | { ok: false; caseId: string; analysis: LadderAnalysis; error: string; code?: string; timings?: Record<string, number> };
 
@@ -130,7 +136,7 @@ export function createHeapSampler(): HeapSampler {
   };
 }
 
-export function runLadderCase(request: LadderCaseRequest): LadderCaseResult {
+export function runLadderCase(request: LadderCaseRequest, kernel?: CpuSolverOptions["kernel"]): LadderCaseResult {
   const caseId = ladderCaseId(request);
   const generateStart = performance.now();
   const fixture = buildLadderFixture(request.shape, request.order, request.rung);
@@ -157,6 +163,8 @@ export function runLadderCase(request: LadderCaseRequest): LadderCaseResult {
     ...(bounded as CpuSolverOptions),
     stepIndex,
     hooks,
+    kernel,
+    ...(request.linearSolver ? { linearSolver: request.linearSolver } : {}),
     ...(request.preconditioner ? { preconditioner: request.preconditioner } : {}),
     ...(request.tolerance !== undefined ? { tolerance: request.tolerance } : {})
   };
@@ -189,9 +197,10 @@ export function runLadderCase(request: LadderCaseRequest): LadderCaseResult {
     progress.solveLast = undefined;
     const solved = solvePreparedStaticLoadCase(prepared.system, ["tipShear"], options);
     const solveEnd = performance.now();
+    prepared.system.linearSystem?.dispose();
     heap.sample();
     if (!solved.ok) return fail(solved.error.message, solved.error.code, { generateMs, normalizeMs, assembleMs, solveMs: solveEnd - solveStart });
-    const cgEnd = progress.solveLast ?? solveEnd;
+    const lastSolveEvent = progress.solveLast ?? solveEnd;
     const diagnostics = solved.diagnostics;
     const coreResult = solved.result.coreResult;
     return {
@@ -200,24 +209,26 @@ export function runLadderCase(request: LadderCaseRequest): LadderCaseResult {
       fixture: fixtureSummary,
       analysis: "static",
       appliedLimitMaxDofs: BROWSER_SOLVE_LIMITS.maxDofs,
-      settings: { maxIterations: options.maxIterations, tolerance: options.tolerance, preconditioner: diagnostics.preconditioner ?? "unknown" },
+      settings: { maxIterations: options.maxIterations, tolerance: options.tolerance, preconditioner: diagnostics.preconditioner ?? "none (direct)" },
       timings: {
         generateMs,
         normalizeMs,
         assembleMs,
-        solveMs: cgEnd - solveStart,
-        recoverMs: solveEnd - cgEnd,
+        solveMs: lastSolveEvent - solveStart,
+        recoverMs: solveEnd - lastSolveEvent,
         totalSolveMs: normalizeMs + assembleMs + (solveEnd - solveStart)
       },
       solver: {
         cgIterations: diagnostics.iterations,
         finalRelativeResidual: diagnostics.relativeResidual,
         matrixNonZeros: diagnostics.matrixNonZeros,
-        estimatedMatrixBytes: diagnostics.estimatedMatrixBytes
+        estimatedMatrixBytes: diagnostics.estimatedMatrixBytes,
+        linearSolver: diagnostics.linearSolver
       },
       parity: staticParity(fixture, solved.result.displacement, solved.result.reactionForce),
       coreResultValid: coreResult ? validateCoreResult(coreResult).ok : false,
-      heap: { method: heap.method, peakBytes: heap.peak() }
+      heap: { method: heap.method, peakBytes: heap.peak() },
+      kernelBytes: kernel?.memoryBytes
     };
   }
 
@@ -235,17 +246,18 @@ export function runLadderCase(request: LadderCaseRequest): LadderCaseResult {
       fixture: fixtureSummary,
       analysis: "modal",
       appliedLimitMaxDofs: BROWSER_SOLVE_LIMITS.maxDofs,
-      settings: { maxIterations: options.maxIterations, tolerance: options.tolerance, preconditioner: options.preconditioner ?? "jacobi (modal default)" },
+      settings: { maxIterations: options.maxIterations, tolerance: options.tolerance, preconditioner: diagnostics.linearSolver?.method === "direct" ? "none (direct)" : options.preconditioner ?? "jacobi (modal default)" },
       timings: { generateMs, ...assembleSpan(progress), totalSolveMs },
       solver: {
         subspaceIterations: diagnostics.subspaceIterations,
         convergedModeCount: diagnostics.convergedModeCount,
         frequenciesHz: frequencies,
-        ...(diagnostics.meshProjection ? { meshProjection: `${diagnostics.meshProjection.sourceElementOrder}->${diagnostics.meshProjection.solveElementOrder} (${diagnostics.meshProjection.solveDofs} solve DOFs)` } : {})
+        linearSolver: diagnostics.linearSolver
       },
       // solveCoreModal already rejects results that fail validateCoreResult.
       coreResultValid: true,
-      heap: { method: heap.method, peakBytes: heap.peak() }
+      heap: { method: heap.method, peakBytes: heap.peak() },
+      kernelBytes: kernel?.memoryBytes
     };
   }
 
@@ -261,17 +273,19 @@ export function runLadderCase(request: LadderCaseRequest): LadderCaseResult {
     fixture: fixtureSummary,
     analysis: "dynamic",
     appliedLimitMaxDofs: BROWSER_SOLVE_LIMITS.maxDofs,
-    settings: { maxIterations: options.maxIterations, tolerance: options.tolerance, preconditioner: diagnostics.preconditioner ?? options.preconditioner ?? "jacobi (dynamic default)" },
+    settings: { maxIterations: options.maxIterations, tolerance: options.tolerance, preconditioner: diagnostics.linearSolver?.method === "direct" ? "none (direct)" : options.preconditioner ?? "jacobi (dynamic default)" },
     timings: { generateMs, ...assembleSpan(progress), totalSolveMs },
     solver: {
       frameCount: diagnostics.frameCount,
       cgIterationsTotal: iterations.reduce((sum, value) => sum + value, 0),
       cgIterationsMaxPerStep: iterations.length ? Math.max(...iterations) : 0,
       peakDisplacement: diagnostics.peakDisplacement,
-      finalRelativeResidual: diagnostics.convergence.at(-1)?.relativeResidual
+      finalRelativeResidual: diagnostics.convergence.at(-1)?.relativeResidual,
+      linearSolver: diagnostics.linearSolver
     },
     coreResultValid: true,
-    heap: { method: heap.method, peakBytes: heap.peak() }
+    heap: { method: heap.method, peakBytes: heap.peak() },
+    kernelBytes: kernel?.memoryBytes
   };
 }
 

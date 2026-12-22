@@ -1,0 +1,34 @@
+{
+  "name": "@openfea/kernel",
+  "version": "0.1.0",
+  "description": "OpenFEA numerical kernel: a Rust sparse direct solver and eigensolver compiled to WebAssembly, with TypeScript bindings.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./helper": {
+      "types": "./dist/helper.d.ts",
+      "import": "./dist/helper.js"
+    },
+    "./memory": {
+      "types": "./dist/memory.d.ts",
+      "import": "./dist/memory.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "build:wasm": "node scripts/build-wasm.mjs",
+    "verify:wasm": "node scripts/build-wasm.mjs --check",
+    "test:rust": "cargo test --release",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "lint:rust": "cargo fmt --check && cargo clippy --release --all-targets -- -D warnings"
+  }
+}

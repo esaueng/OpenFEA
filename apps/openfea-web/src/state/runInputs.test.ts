@@ -1,0 +1,91 @@
+import type { Project, Study } from "@openfea/schema";
+import { describe, expect, test } from "vitest";
+import { meshInputsSignature, runInputsSignature } from "./runInputs";
+import { sampleProject } from "./testSupport";
+
+const { project, displayModel, study } = await sampleProject();
+const base = runInputsSignature(project, study, displayModel);
+const signature = (nextStudy: Study, nextProject: Project = project) => runInputsSignature(nextProject, nextStudy, displayModel);
+const patched = (patch: Partial<Study>) => ({ ...study, ...patch }) as Study;
+
+describe("runInputsSignature", () => {
+  test.each<[string, Partial<Study>]>([
+    ["a load", { loads: [{ ...study.loads[0]!, parameters: { ...study.loads[0]!.parameters, value: 250 } }] }],
+    ["a support", { constraints: [] }],
+    ["the material", { materialAssignments: [{ ...study.materialAssignments[0]!, materialId: "mat-steel" }] }],
+    ["the solver settings", { solverSettings: { ...study.solverSettings, smallDisplacement: false } } as Partial<Study>],
+    ["the mesh", { meshSettings: { ...study.meshSettings, preset: "fine" } }],
+    ["a typed element size", { meshSettings: { ...study.meshSettings, targetSizeMm: 4 } }],
+    ["a face of a selection that carries a load", {
+      namedSelections: study.namedSelections.map((selection) => (selection.id === study.loads[0]!.selectionRef
+        ? { ...selection, geometryRefs: [{ ...selection.geometryRefs[0]!, entityId: "face-base-end" }] }
+        : selection))
+    }]
+  ])("changes with %s", (_name, patch) => {
+    expect(signature(patched(patch))).not.toBe(base);
+  });
+
+  test.each<[string, Partial<Study>]>([
+    ["the study's name", { name: "Renamed" }],
+    ["an entry's label", { loads: [{ ...study.loads[0]!, parameters: { ...study.loads[0]!.parameters, label: "L9" } }] }],
+    ["the safety factor basis", { safetyFactorBasis: { strength: "ultimate" } } as Partial<Study>],
+    ["a selection nothing uses", { namedSelections: study.namedSelections.filter((selection) => selection.id !== "selection-face-rib-side") }],
+    ["the key order of an entry", { loads: [JSON.parse(JSON.stringify(study.loads[0], Object.keys(study.loads[0]!).reverse().concat("value", "units", "direction")))] }]
+  ])("does not change with %s, which never reaches the solver", (_name, patch) => {
+    expect(signature(patched(patch))).toBe(base);
+  });
+
+  test("changes with an assigned custom material's properties, not with another one's", () => {
+    const material = (id: string, youngsModulus: number) => ({ id, name: id, youngsModulus }) as unknown as NonNullable<Project["customMaterials"]>[number];
+    const assigned = patched({ materialAssignments: [{ ...study.materialAssignments[0]!, materialId: "custom-1" }] });
+    const withMaterials = (...customMaterials: NonNullable<Project["customMaterials"]>) => signature({ ...assigned }, { ...project, customMaterials });
+    const solved = withMaterials(material("custom-1", 70e9), material("custom-2", 1));
+    expect(withMaterials(material("custom-1", 71e9), material("custom-2", 1))).not.toBe(solved);
+    expect(withMaterials(material("custom-1", 70e9), material("custom-2", 2))).toBe(solved);
+  });
+
+  test("changes with the thermal study a temperature load reads, and with no other", () => {
+    const thermal = (id: string, value: number) => ({ ...study, id, type: "steady_state_thermal", constraints: [{ ...study.constraints[0]!, type: "prescribed_temperature", parameters: { value } }], loads: [] }) as unknown as Study;
+    const heated = patched({ loads: [{ ...study.loads[0]!, type: "temperature", parameters: { referenceTemperature: 20, sourceStudyId: "thermal-1" } }] });
+    const withStudies = (...studies: Study[]) => signature({ ...heated }, { ...project, studies: [heated, ...studies] });
+    const solved = withStudies(thermal("thermal-1", 80), thermal("thermal-2", 1));
+    expect(withStudies(thermal("thermal-1", 90), thermal("thermal-2", 1))).not.toBe(solved);
+    expect(withStudies(thermal("thermal-2", 1))).not.toBe(solved);
+    expect(withStudies(thermal("thermal-1", 80), thermal("thermal-2", 2))).toBe(solved);
+  });
+});
+
+describe("meshInputsSignature", () => {
+  const meshInputs = (nextStudy: Study) => meshInputsSignature(project, nextStudy, displayModel);
+  const [first, second] = study.namedSelections.filter((selection) => selection.entityType === "face").map((selection) => selection.id);
+  const contact = { id: "contact", type: "contact", source: first!, target: second!, formulation: "frictionless", kinematics: "small_sliding", status: "ready" } as const;
+  const carried = (value: number, payloadId: string) => ({ ...study.loads[0]!, type: "gravity", parameters: { ...study.loads[0]!.parameters, value, payloadObject: { id: payloadId, label: "Motor" } } }) as Study["loads"][number];
+
+  test("does not change with what only the solver reads", () => {
+    const base = meshInputs(study);
+    for (const patch of [
+      { name: "Renamed" },
+      { loads: [] },
+      { constraints: [] },
+      { materialAssignments: [{ ...study.materialAssignments[0]!, materialId: "mat-steel" }] },
+      { solverSettings: { ...study.solverSettings, smallDisplacement: false } }
+    ] as Array<Partial<Study>>) expect(meshInputs(patched(patch))).toBe(base);
+    expect(meshInputs(patched({ contacts: [{ ...contact, frictionCoefficient: 0.2 }] }))).toBe(meshInputs(patched({ contacts: [contact] })));
+  });
+
+  test("changes with the element sizes, the connections and the bodies that stay out of the mesh", () => {
+    const { id, source, target, kinematics, status } = contact;
+    const signatures = [
+      study,
+      patched({ meshSettings: { ...study.meshSettings, preset: "fine" } }),
+      patched({ meshSettings: { ...study.meshSettings, targetSizeMm: 4 } }),
+      patched({ meshSettings: { ...study.meshSettings, localSizing: [{ id: "ls-1", faceId: "step-face-1", fingerprint: "", sizeMm: 1 }] } }),
+      patched({ contacts: [contact] }),
+      patched({ contacts: [{ id, type: "tie", source, target, kinematics, status }] }),
+      patched({ loads: [carried(5, "step-object-1")] }),
+      patched({ loads: [carried(5, "step-object-2")] })
+    ].map(meshInputs);
+    expect(new Set(signatures).size).toBe(signatures.length);
+    expect(meshInputs(patched({ loads: [carried(9, "step-object-1")] }))).toBe(signatures[6]);
+  });
+});

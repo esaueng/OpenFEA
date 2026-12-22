@@ -12,15 +12,16 @@ import {
 } from "@openfea/core";
 import { solveCoreStatic } from "@openfea/solver-cpu";
 import type { ResultField } from "@openfea/schema";
-import { buildSolverSurfaceResultGeometry, finalVisualScaleForDisplacementField, solverSurfaceResultFields } from "./CadViewer";
-import { RESULT_DEFORMATION_CAP_FRACTION } from "../resultDeformation";
-import { resultColorForValue, SAFETY_FACTOR_FIXED_RANGE, type ResolvedResultColorScale } from "../resultColorScale";
+import { surfaceDeformation } from "../resultDeformation";
+import { solverSurfaceResultFields } from "../solverSurfaceFields";
+import { reciprocalSafetyFactor } from "../resultSelection";
+import { ResultSurfaceView } from "./viewer/results/resultSurfaceView";
 import type { SolverSurfaceMesh } from "../projectFile";
 import type { ResultMode, StressComponent } from "../workspaceViewTypes";
 
 /*
  * Parity between the app's solver-surface render path (solverSurfaceResultFields ->
- * buildSolverSurfaceResultGeometry) and the retired `@openfea/viewer` package's
+ * ResultSurfaceView) and the retired `@openfea/viewer` package's
  * buildSolverSurfaceRenderGeometry (plan 024 baseline row, plan 036 item 0.10).
  *
  * fixtures/viewer-solver-surface-parity.json holds, per case, the Core solver-surface
@@ -31,16 +32,19 @@ import type { ResultMode, StressComponent } from "../workspaceViewTypes";
  * the live-solve tests check that current Core output still takes the same path.
  *
  * The viewer returned positions, indices, Float32 values, min/max, nodeMap and raw
- * displacement vectors for stress contours only. It had no normals, colours or
- * deformation; the app produces those and the assertions below pin them as well.
+ * displacement vectors for stress contours only. It had no normals or deformation; the
+ * app produces those and the assertions below pin them as well. Colours are looked up from
+ * the value in the fragment shader, so what is pinned here is the value the shader gets;
+ * resultColorScale.test.ts pins the lookup.
+ *
+ * The app draws a node on a sharp edge as one vertex per smooth side, so its buffers are
+ * compared through `vertexNode`, the surface node behind each vertex.
  */
 
 // Float32 round-to-nearest is within 2^-24 relative; one extra bit of slack.
 const FLOAT32_RELATIVE_TOLERANCE = 2 ** -23;
-// Unit normals from three.js computeVertexNormals on Float32 positions.
+// Unit normals summed from Float32 positions.
 const NORMAL_TOLERANCE = 1e-6;
-// Linear-sRGB channel values from the same ramp; viewer values are Float32-rounded.
-const COLOR_CHANNEL_TOLERANCE = 1e-5;
 // m-N-s-Pa vs mm-N-s-MPa solves of the identical model, compared in MPa / mm output units.
 const UNIT_SYSTEM_RELATIVE_TOLERANCE = 1e-6;
 
@@ -178,19 +182,62 @@ function readFixture(): ParityFixture {
   return JSON.parse(readFileSync(FIXTURE_URL, "utf8")) as ParityFixture;
 }
 
-function colorScaleFor(resultMode: ResultMode, component: StressComponent | undefined, min: number, max: number): ResolvedResultColorScale {
-  if (resultMode === "safety_factor") return { type: resultMode, ...SAFETY_FACTOR_FIXED_RANGE, bands: "continuous" };
-  return { type: resultMode, ...(component ? { component } : {}), min, max, bands: "continuous" };
-}
-
 function expectRelativeClose(actual: number, expected: number, relative: number, scale = Math.abs(expected)) {
   expect(Math.abs(actual - expected)).toBeLessThanOrEqual(relative * scale);
+}
+
+type DrawnSurface = {
+  /** Surface node behind each vertex, and the vertex triples. */
+  vertexNode: number[];
+  indices: number[];
+  positions: Float32Array;
+  normals: Float32Array;
+  scalars: Float32Array;
+};
+
+/** What the viewport draws for a selection, read back from the buffers it uploads. */
+function drawnSurface(input: {
+  surfaceMesh: SolverSurfaceMesh;
+  scalarField: ResultField;
+  displacementField?: ResultField;
+  displacementPeakMagnitude?: number;
+  showDeformed: boolean;
+}): DrawnSurface & { vectorScale: number } {
+  const { vectorScale } = surfaceDeformation({
+    surfaceMesh: input.surfaceMesh,
+    displacementField: input.displacementField,
+    displacementPeakMagnitude: input.displacementPeakMagnitude ?? 0,
+    emphasis: 1,
+    showDeformed: input.showDeformed
+  });
+  const view = new ResultSurfaceView(input.surfaceMesh);
+  view.setDeformationScale(vectorScale);
+  view.showFields(input.scalarField, input.displacementField);
+  const { geometry } = view;
+  const drawn = {
+    vectorScale,
+    vertexNode: Array.from(geometry.topology.vertexNode),
+    indices: Array.from(geometry.topology.indices),
+    positions: Float32Array.from(view.mesh.drawnGeometry().getAttribute("position").array),
+    normals: Float32Array.from(geometry.surface.getAttribute("normal").array),
+    scalars: Float32Array.from(geometry.surface.getAttribute("resultScalar").array)
+  };
+  view.dispose();
+  return drawn;
 }
 
 function boundingDiagonal(positions: ArrayLike<number>): number {
   const box = new THREE.Box3();
   for (let index = 0; index < positions.length; index += 3) box.expandByPoint(new THREE.Vector3(positions[index], positions[index + 1], positions[index + 2]));
   return box.getSize(new THREE.Vector3()).length();
+}
+
+/** Positions and connectivity are bit-identical Float32 / integer buffers, node for node. */
+function expectSameShape(drawn: DrawnSurface, viewer: ViewerCapture) {
+  expect(drawn.indices.map((vertex) => drawn.vertexNode[vertex])).toEqual(viewer.indices);
+  drawn.vertexNode.forEach((node, vertex) => {
+    expect(Array.from(drawn.positions.subarray(vertex * 3, vertex * 3 + 3))).toEqual(viewer.positions.slice(node * 3, node * 3 + 3));
+  });
 }
 
 /** Asserts the app reproduces every property the viewer package exposed, plus the app-only render attributes. */
@@ -223,80 +270,39 @@ function expectAppMatchesViewer(input: ParityInput, viewer: ViewerCapture) {
       expectRelativeClose(value, viewerField.values[index]!, FLOAT32_RELATIVE_TOLERANCE);
     });
 
-    const undeformed = buildSolverSurfaceResultGeometry({
-      surfaceMesh,
-      scalarField: selected.scalarField,
-      displacementField: selected.displacementField,
-      resultMode: mode.resultMode,
-      showDeformed: false,
-      deformationScale: 1,
-      displacementPeakMagnitude: selected.displacementPeakMagnitude
-    });
-    const position = undeformed.getAttribute("position") as THREE.BufferAttribute;
-    const normal = undeformed.getAttribute("normal") as THREE.BufferAttribute;
-    const color = undeformed.getAttribute("color") as THREE.BufferAttribute;
+    const undeformed = drawnSurface({ surfaceMesh, ...selected, showDeformed: false });
+    expectSameShape(undeformed, viewer);
 
-    // Positions and connectivity are bit-identical Float32 / Uint32 buffers.
-    expect(Array.from(position.array as Float32Array)).toEqual(viewer.positions);
-    expect(Array.from(undeformed.index!.array as Uint32Array)).toEqual(viewer.indices);
-    expect(undeformed.userData.openfeaSolverSurfaceMeshId).toBe(viewer.surfaceMeshId);
-    expect(undeformed.userData.openfeaSolverSurfaceFieldId).toBe(mode.fieldId);
-
-    // Normals: the viewer emitted none; the app's must equal three.js vertex normals of the viewer buffers.
-    const reference = new THREE.BufferGeometry();
-    reference.setAttribute("position", new THREE.BufferAttribute(new Float32Array(viewer.positions), 3));
-    reference.setIndex(new THREE.BufferAttribute(new Uint32Array(viewer.indices), 1));
-    reference.computeVertexNormals();
-    const referenceNormal = reference.getAttribute("normal") as THREE.BufferAttribute;
-    expect(normal.count).toBe(vertexCount);
-    for (let index = 0; index < vertexCount; index += 1) {
-      const appNormal = new THREE.Vector3(normal.getX(index), normal.getY(index), normal.getZ(index));
-      expect(Math.abs(appNormal.length() - 1)).toBeLessThanOrEqual(NORMAL_TOLERANCE);
-      expect(Math.abs(appNormal.x - referenceNormal.getX(index))).toBeLessThanOrEqual(NORMAL_TOLERANCE);
-      expect(Math.abs(appNormal.y - referenceNormal.getY(index))).toBeLessThanOrEqual(NORMAL_TOLERANCE);
-      expect(Math.abs(appNormal.z - referenceNormal.getZ(index))).toBeLessThanOrEqual(NORMAL_TOLERANCE);
+    // The block's faces are flat, so every vertex carries the normal of the facet it draws.
+    for (let corner = 0; corner < undeformed.indices.length; corner += 3) {
+      const triangle = undeformed.indices.slice(corner, corner + 3);
+      const [a, b, c] = triangle.map((vertex) => new THREE.Vector3().fromArray(undeformed.positions, vertex * 3)) as [THREE.Vector3, THREE.Vector3, THREE.Vector3];
+      const facetNormal = new THREE.Triangle(a, b, c).getNormal(new THREE.Vector3());
+      for (const vertex of triangle) {
+        expect(facetNormal.distanceTo(new THREE.Vector3().fromArray(undeformed.normals, vertex * 3))).toBeLessThanOrEqual(NORMAL_TOLERANCE);
+      }
     }
 
-    // Colours encode the viewer's per-vertex value on the field's own scale.
-    const scale = colorScaleFor(mode.resultMode, mode.stressComponent, viewerField.min, viewerField.max);
-    for (let index = 0; index < vertexCount; index += 1) {
-      const expected = new THREE.Color(resultColorForValue(viewerField.values[index]!, scale));
-      expect(Math.abs(color.getX(index) - expected.r)).toBeLessThanOrEqual(COLOR_CHANNEL_TOLERANCE);
-      expect(Math.abs(color.getY(index) - expected.g)).toBeLessThanOrEqual(COLOR_CHANNEL_TOLERANCE);
-      expect(Math.abs(color.getZ(index) - expected.b)).toBeLessThanOrEqual(COLOR_CHANNEL_TOLERANCE);
-    }
+    // The value the shader colours is the viewer's per-vertex value, bit for bit.
+    undeformed.vertexNode.forEach((node, vertex) => expect(undeformed.scalars[vertex]).toBe(viewerField.values[node]));
 
-    // Displacement: the viewer exposed raw output-unit vectors; the app bakes them into
-    // positions with one visual scale. Recover the vectors and compare.
+    // Displacement: the viewer exposed raw output-unit vectors; the app draws them with one
+    // scale. Recover the vectors and compare.
     const viewerVectors = viewer.displacementVectors;
     expect(viewerVectors).toHaveLength(vertexCount * 3);
     if (!viewerVectors || !selected.displacementField) continue;
-    const deformed = buildSolverSurfaceResultGeometry({
-      surfaceMesh,
-      scalarField: selected.scalarField,
-      displacementField: selected.displacementField,
-      resultMode: mode.resultMode,
-      showDeformed: true,
-      deformationScale: 1,
-      displacementPeakMagnitude: selected.displacementPeakMagnitude
+    const deformed = drawnSurface({ surfaceMesh, ...selected, showDeformed: true });
+    expect(deformed.vectorScale).toBeGreaterThan(0);
+    const coordinateMagnitude = deformed.positions.reduce((largest, value) => Math.max(largest, Math.abs(value)), 0);
+    // Two Float32 roundings of coordinates of this magnitude, divided back by the scale.
+    const vectorTolerance = (4 * FLOAT32_RELATIVE_TOLERANCE * coordinateMagnitude) / deformed.vectorScale;
+    deformed.vertexNode.forEach((node, vertex) => {
+      for (let axis = 0; axis < 3; axis += 1) {
+        const recovered = (deformed.positions[vertex * 3 + axis]! - viewer.positions[node * 3 + axis]!) / deformed.vectorScale;
+        const expected = viewerVectors[node * 3 + axis]!;
+        expect(Math.abs(recovered - expected)).toBeLessThanOrEqual(vectorTolerance + FLOAT32_RELATIVE_TOLERANCE * Math.abs(expected));
+      }
     });
-    const deformedPosition = deformed.getAttribute("position") as THREE.BufferAttribute;
-    const visualScale = finalVisualScaleForDisplacementField(
-      boundingDiagonal(viewer.positions),
-      selected.displacementField,
-      1,
-      RESULT_DEFORMATION_CAP_FRACTION,
-      selected.displacementPeakMagnitude
-    ).finalVisualScale;
-    expect(visualScale).toBeGreaterThan(0);
-    let coordinateMagnitude = 0;
-    for (const value of deformedPosition.array as Float32Array) coordinateMagnitude = Math.max(coordinateMagnitude, Math.abs(value));
-    // Two Float32 roundings of coordinates of this magnitude, divided back by the visual scale.
-    const vectorTolerance = (4 * FLOAT32_RELATIVE_TOLERANCE * coordinateMagnitude) / visualScale;
-    for (let index = 0; index < viewerVectors.length; index += 1) {
-      const recovered = ((deformedPosition.array as Float32Array)[index]! - viewer.positions[index]!) / visualScale;
-      expect(Math.abs(recovered - viewerVectors[index]!)).toBeLessThanOrEqual(vectorTolerance + FLOAT32_RELATIVE_TOLERANCE * Math.abs(viewerVectors[index]!));
-    }
   }
 }
 
@@ -315,7 +321,7 @@ function expectTri6SurfaceIsFullyRendered(input: ParityInput, viewer: ViewerCapt
 describe("solver-surface render parity with the retired @openfea/viewer package", () => {
   const fixture = readFixture();
 
-  test.each(PARITY_CASES)("$id: app positions, indices, normals, values, colours and displacement match the viewer capture", ({ id, order }) => {
+  test.each(PARITY_CASES)("$id: app positions, indices, normals, values and displacement match the viewer capture", ({ id, order }) => {
     const { input, viewer } = fixture.cases[id];
     expect(viewer.source).toBe("solver_surface_mesh");
     expectAppMatchesViewer(input, viewer);
@@ -343,16 +349,7 @@ describe("solver-surface render parity with the retired @openfea/viewer package"
     const deformedShape = (entry: ParityFixture["cases"][ParityCaseId]) => {
       const fields = appFieldsFromCore(entry.input.fields);
       const selected = solverSurfaceResultFields(entry.input.surfaceMesh, fields, "stress", "von_mises")!;
-      const geometry = buildSolverSurfaceResultGeometry({
-        surfaceMesh: entry.input.surfaceMesh,
-        scalarField: selected.scalarField,
-        displacementField: selected.displacementField,
-        resultMode: "stress",
-        showDeformed: true,
-        deformationScale: 1,
-        displacementPeakMagnitude: selected.displacementPeakMagnitude
-      });
-      const positions = (geometry.getAttribute("position") as THREE.BufferAttribute).array as Float32Array;
+      const { positions } = drawnSurface({ surfaceMesh: entry.input.surfaceMesh, ...selected, showDeformed: true });
       const extent = boundingDiagonal(entry.viewer.positions);
       return Array.from(positions, (value) => value / extent);
     };
@@ -367,18 +364,13 @@ describe("solver-surface render parity with the retired @openfea/viewer package"
       const selected = solverSurfaceResultFields(input.surfaceMesh, fields, mode.resultMode);
       expect(selected?.scalarField.id).toBe(mode.fieldId);
       if (!selected) continue;
-      const geometry = buildSolverSurfaceResultGeometry({
-        surfaceMesh: input.surfaceMesh,
-        scalarField: selected.scalarField,
-        displacementField: selected.displacementField,
-        resultMode: mode.resultMode,
-        showDeformed: false,
-        deformationScale: 1
-      });
-      expect(Array.from((geometry.getAttribute("position") as THREE.BufferAttribute).array as Float32Array)).toEqual(viewer.positions);
-      expect(Array.from(geometry.index!.array as Uint32Array)).toEqual(viewer.indices);
+      const drawn = drawnSurface({ surfaceMesh: input.surfaceMesh, ...selected, showDeformed: false });
+      expectSameShape(drawn, viewer);
       const source = input.fields.find((field) => field.id === mode.fieldId)!;
       expect(selected.scalarField.values).toEqual(source.values);
+      // A safety factor reaches the shader as its reciprocal, which inverts it per pixel.
+      const stored = source.values.map((value) => Math.fround(mode.resultMode === "safety_factor" ? reciprocalSafetyFactor(value) : value));
+      drawn.vertexNode.forEach((node, vertex) => expect(drawn.scalars[vertex]).toBe(stored[node]));
     }
     // The displacement contour is the magnitude of the vectors the viewer exposed.
     const displacement = input.fields.find((field) => field.id === "displacement-surface")!;
@@ -394,14 +386,9 @@ describe("solver-surface render parity with the retired @openfea/viewer package"
     const fields = appFieldsFromCore(input.fields);
     const stress = fields.find((field) => field.id === "stress-surface")!;
     const displacement = fields.find((field) => field.id === "displacement-surface")!;
-    const build = (scalarField: ResultField, displacementField?: ResultField) => () => buildSolverSurfaceResultGeometry({
-      surfaceMesh: input.surfaceMesh,
-      scalarField,
-      displacementField,
-      resultMode: "stress",
-      showDeformed: true,
-      deformationScale: 1
-    });
+    const build = (scalarField: ResultField, displacementField?: ResultField) => () => (
+      new ResultSurfaceView(input.surfaceMesh).showFields(scalarField, displacementField)
+    );
     const replaced = (replacement: ResultField) => fields.map((field) => (field.id === replacement.id ? replacement : field));
 
     // Field shorter than the surface: the builder throws and field selection declines the
@@ -427,19 +414,11 @@ describe("solver-surface render parity with the retired @openfea/viewer package"
 
   test("rejects malformed surface topology the viewer passed through", () => {
     const { input } = fixture.cases["Tet4-m"];
-    const fields = appFieldsFromCore(input.fields);
-    const stress = fields.find((field) => field.id === "stress-surface")!;
     const outOfRange: SolverSurfaceMesh = {
       ...input.surfaceMesh,
       triangles: [...input.surfaceMesh.triangles.slice(1), [0, 1, input.surfaceMesh.nodes.length]]
     };
-    expect(() => buildSolverSurfaceResultGeometry({
-      surfaceMesh: outOfRange,
-      scalarField: stress,
-      resultMode: "stress",
-      showDeformed: false,
-      deformationScale: 1
-    })).toThrow(/missing surface node/i);
+    expect(() => new ResultSurfaceView(outOfRange)).toThrow(/missing surface node/i);
   });
 
   test.each(PARITY_CASES)("$id: a live Core solve still takes the solver-surface path with the captured topology", ({ order, units, id }) => {

@@ -1,9 +1,12 @@
 import type { PluginOption } from "vite";
 
-// Emscripten starts its pthreads by importing this same module. Keep that
-// worker entry as an untouched asset: Vite cannot statically infer the
-// upstream workerOptions variable. The asset receives the already-compiled
-// shared WASM module from Emscripten; it does not fetch a second binary.
+// Emscripten starts its pthreads by importing its own module again, from a
+// Worker whose options Vite cannot infer statically.
+//
+// A build ships the module as one file that starts its threads from itself.
+// The meshing worker, the validation worker and the pthreads all load that
+// file; bundled into each of them it would ship three times. The dev server
+// keeps the module in the graph and only gets a URL for the pthread entry.
 //
 // The dev server serves node_modules files with a version query
 // (gmsh-core.mjs?v=<hash>), so match on the path without its query; otherwise
@@ -11,6 +14,7 @@ import type { PluginOption } from "vite";
 // every dev mesh fails. Asset-style imports of the same file (the ?url this
 // plugin adds, ?raw, ?worker) are not the module itself and stay untouched.
 const MODULE_CACHE_QUERY_KEYS = new Set(["v", "t", "import"]);
+const UPSTREAM_PTHREAD = 'new Worker(new URL("gmsh-core.mjs",import.meta.url),workerOptions)';
 
 export function isGmshPthreadEntry(id: string): boolean {
   const [path = "", query = ""] = id.split("?", 2);
@@ -19,19 +23,39 @@ export function isGmshPthreadEntry(id: string): boolean {
 }
 
 export function gmshPthreadAsset(): PluginOption {
+  let building = false;
   return {
     name: "openfea:gmsh-pthread-asset",
     enforce: "pre",
+    configResolved(config) {
+      building = config.command === "build";
+    },
     transform(code, id) {
       if (!isGmshPthreadEntry(id)) return null;
-      const original = 'new Worker(new URL("gmsh-core.mjs",import.meta.url),workerOptions)';
-      if (code.split(original).length !== 2) {
+      if (code.split(UPSTREAM_PTHREAD).length !== 2) {
         throw new Error("Gmsh pthread entry changed; review its browser packaging before upgrading.");
       }
+      if (!building) {
+        return {
+          code: 'import openfeaPthreadUrl from "./gmsh-core.mjs?url";\n' + code.replace(
+            UPSTREAM_PTHREAD, 'new Worker(new URL(openfeaPthreadUrl,import.meta.url),workerOptions)'
+          ),
+          map: null
+        };
+      }
+      const module = this.emitFile({
+        type: "asset",
+        name: "gmsh-core.mjs",
+        source: code.replace(UPSTREAM_PTHREAD, "new Worker(import.meta.url,workerOptions)")
+      });
       return {
-        code: 'import openfeaPthreadUrl from "./gmsh-core.mjs?url";\n' + code.replace(
-          original, 'new Worker(new URL(openfeaPthreadUrl,import.meta.url),workerOptions)'
-        ),
+        // The .wasm import emits the binary that compressGmshWasmForDeploy packs.
+        code: `import wasmUrl from "./gmsh-core.wasm?url";
+export default async (options) => {
+  const { default: createModule } = await import(/* @vite-ignore */ import.meta.ROLLUP_FILE_URL_${module});
+  return createModule({ locateFile: (name) => (name.endsWith(".wasm") ? wasmUrl : name), ...options });
+};
+`,
         map: null
       };
     }

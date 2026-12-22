@@ -6,6 +6,7 @@ import {
   appendResultProbe,
   availableStressComponents,
   barycentricVector,
+  derivedStressFieldsForComponent,
   governingVariantIdForProbe,
   interpolateScalarFromSamples,
   resolveResultProbe,
@@ -81,6 +82,16 @@ describe("active result field selection", () => {
     expect(selectActiveResultField({ fields: [field()], resultMode: "stress", stressComponent: "principal_max" }).scalarField).toBeUndefined();
   });
 
+  test("ignores the tensor an older envelope copied from its first load case", () => {
+    const envelope = field({ variantId: "envelope", component: "von_mises", tensorValues: new Array<number>(18).fill(5) });
+    expect(availableStressComponents([envelope])).toEqual(["von_mises"]);
+    expect(selectActiveResultField({ fields: [envelope], resultMode: "stress", stressComponent: "principal_max", surfaceMesh }).scalarField).toBeUndefined();
+    expect(derivedStressFieldsForComponent([envelope], "principal_max")).toEqual([]);
+    const own = field({ id: "sigma-1", variantId: "envelope", component: "principal_max" });
+    expect(availableStressComponents([envelope, own])).toEqual(["von_mises", "principal_max"]);
+    expect(selectActiveResultField({ fields: [envelope, own], resultMode: "stress", stressComponent: "principal_max", surfaceMesh }).scalarField).toBe(own);
+  });
+
   test("separates modal identities and selects the requested mode", () => {
     const mode1 = field({ id: "mode-1", type: "mode_shape", units: "normalized", modeIndex: 1, vectors: [[1, 0, 0], [0, 0, 0], [0, 0, 0]] });
     const mode2 = field({ id: "mode-2", type: "mode_shape", units: "normalized", modeIndex: 2, vectors: [[0, 1, 0], [0, 0, 0], [0, 0, 0]] });
@@ -104,6 +115,17 @@ describe("result probes", () => {
     expect(barycentricVector([[0, 0, 0], [1, 2, 3], [2, 4, 6]], [0, 1, 2], weights)).toEqual([1.3, 2.6, 3.9]);
     expect(barycentricPoint(surfaceMesh.nodes, [0, 1, 2], weights)).toEqual([0.3, 0.5, 0]);
     expect(resolveResultProbe({ id: "probe-1", anchor: { kind: "surface", surfaceMeshId: surfaceMesh.id, triangle: [0, 1, 2], barycentric: weights } }, field(), surfaceMesh)).toMatchObject({ value: 28, point: [0.3, 0.5, 0] });
+  });
+
+  test("reads a safety factor between nodes from the stress, as the contour does", () => {
+    const halfway = (values: number[], weights: [number, number, number] = [0.5, 0.5, 0]) =>
+      resolveResultProbe({ id: "probe-1", anchor: { kind: "surface", surfaceMeshId: surfaceMesh.id, triangle: [0, 1, 2], barycentric: weights } }, field({ type: "safety_factor", component: undefined, values }), surfaceMesh)?.value;
+    // Stresses of 200 and 50 MPa under a strength of 100 average to 125 MPa.
+    expect(halfway([0.5, 2, 2])).toBeCloseTo(0.8, 12);
+    expect(halfway([0.5, 2, 7], [0, 1, 0])).toBeCloseTo(2, 12);
+    // Without stress at one node, the other gives all of it.
+    expect(halfway([3, Number.POSITIVE_INFINITY, 1])).toBeCloseTo(6, 12);
+    expect(halfway([3, Number.NaN, 1])).toBeUndefined();
   });
 
   test("maps compact envelope indices to the barycentrically governing variant", () => {

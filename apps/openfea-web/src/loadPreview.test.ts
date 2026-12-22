@@ -459,14 +459,14 @@ describe("load preview helpers", () => {
   test("mirrors the domain validator's load-magnitude rule at the point of entry", () => {
     // Structural magnitudes are positive; direction is chosen separately, so a
     // negative number is a mistake rather than a reversed load.
-    expect(loadMagnitudeError(500, "static_stress")).toBeNull();
-    expect(loadMagnitudeError(-1, "static_stress")).toContain("greater than zero");
-    expect(loadMagnitudeError(0, "static_stress")).toContain("cannot be zero");
-    expect(loadMagnitudeError(Number.NaN, "static_stress")).toBe("Enter a number.");
-    expect(loadMagnitudeError(-1, "dynamic_structural")).toContain("greater than zero");
+    expect(loadMagnitudeError(500, "force")).toBeNull();
+    expect(loadMagnitudeError(-1, "force")).toContain("greater than zero");
+    expect(loadMagnitudeError(0, "force")).toContain("cannot be zero");
+    expect(loadMagnitudeError(Number.NaN, "force")).toBe("Enter a number.");
+    expect(loadMagnitudeError(-1, "pressure")).toContain("greater than zero");
 
     // Inward surface heat flux is signed: negative is cooling.
-    expect(loadMagnitudeError(-500, "steady_state_thermal")).toBeNull();
-    expect(loadMagnitudeError(0, "steady_state_thermal")).toContain("cannot be zero");
+    expect(loadMagnitudeError(-500, "heat_flux")).toBeNull();
+    expect(loadMagnitudeError(0, "heat_flux")).toContain("cannot be zero");
   });
 });

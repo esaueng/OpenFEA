@@ -15,6 +15,7 @@ export type {
   DynamicTet4CpuOptions,
   DynamicTet4CpuResult,
   DynamicTet4CpuSolveResult,
+  InterfaceNodalStress,
   ModalCpuDiagnostics,
   ModalCpuOptions,
   ModalCpuResult,
@@ -26,6 +27,7 @@ export type {
   SolverHooks,
   StaticLinearTet4CpuResult,
   StaticLinearTet4CpuSolveResult,
+  StressErrorEstimate,
   Tet4ElementStiffnessResult,
   Tet4GeometryResult
 } from "./types";
@@ -36,16 +38,20 @@ export {
   boundedThermalMaxDofs,
   DEFAULT_STRUCTURAL_MAX_DOFS,
   DEFAULT_THERMAL_MAX_DOFS,
+  estimateFactorCost,
+  structuralDofBudget,
   structuralDofCount,
-  structuralDofLimitError
+  structuralDofLimitError,
+  type FactorCost,
+  type PartShape
 } from "./limits";
+export { outOfMemoryError } from "./memory";
 export { computeLinearElasticDMatrix } from "./material";
 export {
   computeTet4BMatrix,
   computeTet4ElementStiffness,
   computePrincipalStressMeasures,
-  computeVonMisesStress,
-  smoothNodalScalarField
+  computeVonMisesStress
 } from "./element";
 export {
   computeTet10BMatrix,
@@ -58,7 +64,8 @@ export {
   TET10_GAUSS_WEIGHT,
   TET10_NODE_COUNT
 } from "./element-tet10";
-export { recoverNodalStressTensorsFromElements, recoverNodalVonMisesFromElements } from "./recovery";
+export { estimateStressError, recoverElementResults } from "./recovery";
+export type { ElementResultRecovery } from "./recovery";
 export { solveDenseLinearSystem } from "./linear-solve";
 export {
   addSparseEntry,
@@ -107,14 +114,14 @@ export type {
 export { solvePreviewSdofTet4Cpu } from "./dynamic";
 export { solveDynamicLinearTetLoadCases, solveDynamicLinearTetMDOF, solveDynamicMdofTet4Cpu } from "./dynamic-mdof";
 export type { DynamicLoadCaseBatchSolveResult, DynamicLoadCaseInput, DynamicLoadCaseSolve } from "./dynamic-mdof";
-export { linearizeTet10ModelForModal, solveModalLinearTet, solveModalSubspace } from "./modal";
-export type { ModalMeshProjection } from "./modal";
+export { solveModalLinearTet, solveModalSubspace } from "./modal";
+export type { ModeCountCheck } from "./modal";
+export type { LinearSolverDiagnostics, LinearSolverMethod } from "./linear-system";
 export { modalMassParticipation, solverMassUnits } from "./modal-participation";
 export {
   assembleNodalForcesWithDiagnostics,
   collectConstraints,
   combineStaticLinearTetResults,
-  recoverElementResults,
   prepareStaticLinearTetSystem,
   solvePreparedStaticLoadCase,
   solveStaticLinearTet,
@@ -146,8 +153,19 @@ export {
   SOLVER_CPU_VERSION
 } from "./results";
 export {
+  solveCoreBuckling,
   solveCoreDynamic,
+  solveCoreHarmonic,
   solveCoreModal,
+  solveCoreNonlinear,
   solveCorePreviewDynamic,
   solveCoreStatic
 } from "./core-api";
+export { solveLinearBuckling } from "./buckling";
+export type { BucklingDiagnostics, BucklingMode, BucklingRequest, BucklingSolveResult } from "./buckling";
+export { solveHarmonicResponse } from "./harmonic";
+export type { HarmonicDiagnostics, HarmonicField, HarmonicPoint, HarmonicRequest, HarmonicSolveResult } from "./harmonic";
+export { needsNonlinearSolve, solveStaticNonlinear } from "./nonlinear";
+export { stageHooks } from "./linear-system";
+export type { LoadStepRecord, NonlinearDiagnostics, NonlinearRequest, NonlinearResult, NonlinearSolveResult } from "./nonlinear";
+export type { ContactPairResult } from "./contact";

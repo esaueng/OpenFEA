@@ -1,8 +1,10 @@
 import type { PackedPreparedPlaybackCache } from "./resultPlaybackCache";
+import type { ResultFieldType } from "@openfea/schema/analysisTypes";
+import type { Load } from "@openfea/schema";
 export type { StressComponent } from "@openfea/schema";
 
 export type ViewMode = "model" | "mesh" | "results";
-export type ResultMode = "stress" | "displacement" | "safety_factor" | "velocity" | "acceleration" | "mode_shape" | "temperature" | "heat_flux";
+export type ResultMode = ResultFieldType;
 export type ThemeMode = "dark" | "light";
 export type ProjectionMode = "perspective" | "orthographic";
 export type PrintLayerOrientation = "x" | "y" | "z";
@@ -37,8 +39,10 @@ export interface ViewerLoadMarker {
   faceId: string;
   point?: [number, number, number];
   payloadObject?: PayloadObjectSelection;
-  type: string;
+  type: Load["type"];
   value: number;
+  /** The load takes its values from another study, so `value` is not used. */
+  fromStudy?: boolean;
   units: string;
   direction: [number, number, number];
   directionLabel: string;

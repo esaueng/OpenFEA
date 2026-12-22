@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { workspaceNoticeFor } from "./workspaceNotice";
 
-const quiet = { meshError: null, meshing: false, runError: null, solverRunning: false, resultsOutdatedBy: null, dismissedKey: null };
+const quiet = { meshError: null, meshing: false, runError: null, solverRunning: false, resultsOutdatedBy: null, canRun: true, dismissedKey: null };
 
 describe("workspaceNoticeFor", () => {
   test("shows a rejected import without mislabeling the retained simulation as failed", () => {
@@ -14,18 +14,14 @@ describe("workspaceNoticeFor", () => {
     expect(workspaceNoticeFor(quiet)).toBeNull();
   });
 
-  test("names the edit that cleared the results and points at Run", () => {
+  test("names the edit that outdated the results and offers to run again", () => {
     const notice = workspaceNoticeFor({ ...quiet, resultsOutdatedBy: "Load updated." });
-    expect(notice).toMatchObject({ tone: "warning", title: "Results outdated", step: "run" });
-    expect(notice?.message).toBe("Load updated. The results shown are from before this change and cannot be reported or exported. Re-run to update them.");
+    expect(notice).toMatchObject({ tone: "warning", title: "Results outdated", rerun: true });
+    expect(notice?.message).toBe("Load updated. The results shown are from before this change and cannot be reported or exported.");
   });
 
-  test("points the outdated-results notice at Mesh when the edit also cleared the mesh", () => {
-    // "Go to Run" dead-ended here: there was nothing to re-run until the mesh was regenerated.
-    const notice = workspaceNoticeFor({ ...quiet, resultsOutdatedBy: "Mesh settings updated.", meshReady: false });
-    expect(notice).toMatchObject({ tone: "warning", title: "Results outdated", step: "mesh", stepLabel: "Mesh" });
-    expect(notice?.message).toBe("Mesh settings updated. The results shown are from before this change and cannot be reported or exported. Regenerate the mesh, then re-run to update them.");
-    expect(workspaceNoticeFor({ ...quiet, resultsOutdatedBy: "Load updated.", meshReady: true })).toMatchObject({ step: "run", stepLabel: "Run" });
+  test("does not offer to run a study the same edit left incomplete", () => {
+    expect(workspaceNoticeFor({ ...quiet, resultsOutdatedBy: "Load removed.", canRun: false })).toMatchObject({ title: "Results outdated", rerun: false });
   });
 
   test("surfaces a failed run everywhere, but not while a new run is in flight", () => {

@@ -83,12 +83,21 @@ function singleAssignedMaterial(
   if (distinct.size > 1) {
     return { reason: "The bodies have different materials or process settings. Re-basing the safety factor needs one material strength for the whole model." };
   }
-  const assignment = assignments[0]!;
+  return effectiveAssignedMaterial(study, assignments[0]!, customMaterials, displayModel) ?? { reason: "The assigned material is not in this project." };
+}
+
+/** One assigned material as the solver receives it, or null when the project does not hold it. */
+export function effectiveAssignedMaterial(
+  study: Study,
+  assignment: Study["materialAssignments"][number],
+  customMaterials: readonly CustomMaterial[],
+  displayModel: DisplayModel | null | undefined
+): AssignedStrength | null {
   let material: Material;
   try {
     material = resolveMaterial(assignment.materialId, customMaterials);
   } catch {
-    return { reason: "The assigned material is not in this project." };
+    return null;
   }
   const criticalLayerAxis = displayModel
     ? inferGlobalCriticalPrintAxis(study, displayModel.faces.map((face) => ({
@@ -198,11 +207,6 @@ function fallbackReason(option: SafetyFactorBasisOption): string {
 export function safetyFactorLimitPhrase(strength: SafetyFactorStrength): string {
   if (strength === "ultimate") return "the material ultimate strength";
   return strength === "allowable" ? "the allowable stress" : "the material yield limit";
-}
-
-/** "Min safety factor (yield, von Mises)". */
-export function safetyFactorLabelWithBasis(label: string, basis: Pick<ResolvedSafetyFactorBasis, "shortLabel">): string {
-  return `${label} (${basis.shortLabel})`;
 }
 
 /**

@@ -1,6 +1,8 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
+import { deformWithResult } from "./viewer/results/resultMaterials";
+import { ResultSurfaceMesh } from "./viewer/results/ResultSurfaceMesh";
 
 /**
  * The active section plane in world space (three.js clipping-plane convention:
@@ -132,7 +134,13 @@ function createStencilMaterial(side: THREE.Side, operation: THREE.StencilOp): TH
   });
 }
 
-type CapHelpers = { back: THREE.Mesh; front: THREE.Mesh };
+/** Drafting-style hatching: a cut face with no result on it must not read as a contour colour. */
+export function hatchCutFace(shader: { fragmentShader: string }) {
+  shader.fragmentShader = shader.fragmentShader.replace("#include <color_fragment>", `#include <color_fragment>
+	if (mod(gl_FragCoord.x + gl_FragCoord.y, 10.0) < 1.5) diffuseColor.rgb *= 0.55;`);
+}
+
+type CapHelpers = { back: THREE.Mesh; front: THREE.Mesh; ownMaterials: boolean };
 
 export function SectionCap({ bounds, color }: { bounds: THREE.Box3 | null; color: string }) {
   const plane = useContext(SectionPlaneContext);
@@ -162,7 +170,7 @@ export function SectionCap({ bounds, color }: { bounds: THREE.Box3 | null; color
   }, [stencilMaterials]);
 
   useFrame(() => {
-    if (plane) syncCapHelpers(scene, helpersRef.current, stencilMaterials);
+    if (plane) syncCapHelpers(scene, helpersRef.current, stencilMaterials, plane);
   });
 
   const placement = useMemo(() => {
@@ -186,6 +194,7 @@ export function SectionCap({ bounds, color }: { bounds: THREE.Box3 | null; color
       <meshStandardMaterial
         color={color}
         side={THREE.DoubleSide}
+        onBeforeCompile={hatchCutFace}
         stencilWrite
         // stencilRef defaults to 0: draw where the count is non-zero, then reset it to 0.
         stencilFunc={THREE.NotEqualStencilFunc}
@@ -197,18 +206,38 @@ export function SectionCap({ bounds, color }: { bounds: THREE.Box3 | null; color
   );
 }
 
-function syncCapHelpers(scene: THREE.Scene, helpers: Map<THREE.Mesh, CapHelpers>, materials: { back: THREE.Material; front: THREE.Material }) {
+/** Exported for tests: attaches a stencil pair to every clippable closed mesh. */
+export function syncCapHelpers(
+  scene: THREE.Object3D,
+  helpers: Map<THREE.Mesh, CapHelpers>,
+  materials: { back: THREE.MeshBasicMaterial; front: THREE.MeshBasicMaterial },
+  plane: THREE.Plane
+) {
   const seen = new Set<THREE.Mesh>();
   scene.traverse((object) => {
     if (!(object as THREE.Mesh).isMesh || !hasSectionClippableAncestor(object)) return;
     const mesh = object as THREE.Mesh;
+    // The cut face of this mesh is drawn from volume data instead.
+    if (mesh.userData.openfeaSectionCapSupplied === true) return;
     if (!isClosedTriangleMesh(mesh.geometry)) return;
     seen.add(mesh);
     let pair = helpers.get(mesh);
     if (!pair) {
-      pair = { back: capHelper(mesh.geometry, materials.back), front: capHelper(mesh.geometry, materials.front) };
+      // A result surface is displaced by its shader, so its stencil passes must be too.
+      const deformed = mesh instanceof ResultSurfaceMesh;
+      const passes = deformed
+        ? { back: deformWithResult(materials.back.clone(), mesh.uniforms), front: deformWithResult(materials.front.clone(), mesh.uniforms) }
+        : materials;
+      pair = { back: capHelper(mesh.geometry, passes.back), front: capHelper(mesh.geometry, passes.front), ownMaterials: deformed };
       mesh.add(pair.back, pair.front);
       helpers.set(mesh, pair);
+    }
+    if (pair.ownMaterials && (pair.back.material as THREE.Material).clippingPlanes?.[0] !== plane) {
+      for (const helper of [pair.back, pair.front]) {
+        const material = helper.material as THREE.Material;
+        material.clippingPlanes = [plane];
+        material.needsUpdate = true;
+      }
     }
     if (pair.back.geometry !== mesh.geometry) {
       pair.back.geometry = mesh.geometry;
@@ -217,9 +246,16 @@ function syncCapHelpers(scene: THREE.Scene, helpers: Map<THREE.Mesh, CapHelpers>
   });
   for (const [mesh, pair] of helpers) {
     if (seen.has(mesh)) continue;
-    mesh.remove(pair.back, pair.front);
+    detachCapHelpers(mesh, pair);
     helpers.delete(mesh);
   }
+}
+
+function detachCapHelpers(mesh: THREE.Mesh, pair: CapHelpers) {
+  mesh.remove(pair.back, pair.front);
+  if (!pair.ownMaterials) return;
+  (pair.back.material as THREE.Material).dispose();
+  (pair.front.material as THREE.Material).dispose();
 }
 
 function capHelper(geometry: THREE.BufferGeometry, material: THREE.Material): THREE.Mesh {
@@ -233,6 +269,6 @@ function capHelper(geometry: THREE.BufferGeometry, material: THREE.Material): TH
 }
 
 function removeCapHelpers(helpers: Map<THREE.Mesh, CapHelpers>) {
-  for (const [mesh, pair] of helpers) mesh.remove(pair.back, pair.front);
+  for (const [mesh, pair] of helpers) detachCapHelpers(mesh, pair);
   helpers.clear();
 }

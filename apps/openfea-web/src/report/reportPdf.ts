@@ -2,7 +2,9 @@ import { jsPDF } from "jspdf";
 import { autoTable } from "jspdf-autotable";
 import regularFontUrl from "./fonts/IBMPlexSans-Regular.ttf?url";
 import semiBoldFontUrl from "./fonts/IBMPlexSans-SemiBold.ttf?url";
-import type { ReportBoundaryFigure, ReportData, ReportFigure, ReportRow, ReportTable } from "./reportData";
+import { QUALITY_STATUS_LABEL, type ConditionalAssessment } from "../resultQuality";
+import { displayUnitText } from "../unitDisplay";
+import type { ReportBoundaryFigure, ReportChart, ReportData, ReportFigure, ReportRow, ReportTable } from "./reportTypes";
 import { REPORT_LAYOUT, REPORT_THEME, REPORT_TYPE } from "./reportTheme";
 
 const FONT_FAMILY = "IBMPlexSans";
@@ -10,6 +12,24 @@ const BUILTIN_FONT = "helvetica";
 const FOOTER_GAP = 7;
 /** Mesh / solver / study lines above the page footer on the cover. */
 const COVER_FOOTER_HEIGHT = 15;
+/** Plot area of a curve, the room its value labels take on the left and its frequency labels below. */
+const CHART_HEIGHT = 58;
+const CHART_LABEL_WIDTH = 14;
+const CHART_AXIS_SPACE = 11;
+
+const VERDICT_COLORS: Record<ConditionalAssessment["status"], { color: string; fill: string }> = {
+  pass: { color: REPORT_THEME.success, fill: REPORT_THEME.successSoft },
+  conditional: { color: REPORT_THEME.accent, fill: REPORT_THEME.accentSoft },
+  warning: { color: REPORT_THEME.warning, fill: REPORT_THEME.warningSoft },
+  fail: { color: REPORT_THEME.error, fill: REPORT_THEME.errorSoft },
+  unknown: { color: REPORT_THEME.warning, fill: REPORT_THEME.warningSoft }
+};
+
+const STATUS_COLORS: Record<string, string> = {
+  [QUALITY_STATUS_LABEL.pass]: REPORT_THEME.success,
+  [QUALITY_STATUS_LABEL.check]: REPORT_THEME.warning,
+  [QUALITY_STATUS_LABEL.concern]: REPORT_THEME.error
+};
 
 let fontAssetsPromise: Promise<{ regular: string; semiBold: string } | null> | null = null;
 let logoAssetPromise: Promise<string | null> | null = null;
@@ -34,8 +54,22 @@ export async function renderReportPdf(data: ReportData): Promise<Blob> {
   return new Blob([doc.output("arraybuffer")], { type: "application/pdf" });
 }
 
+interface TableOptions {
+  compact?: boolean;
+  columnShares?: readonly number[];
+  statusColumn?: number;
+}
+
+const COMPACT_TABLE_TYPE = 8.6;
+const KEY_VALUE_SHARES = [0.38, 0.62] as const;
+
+function keyValues(rows: readonly ReportRow[]): ReportTable {
+  return { headers: ["Item", "Value"], rows: rows.map((row) => [row.label, row.value]) };
+}
+
 class PdfReport {
   private y: number = REPORT_LAYOUT.margin;
+  private sections = 0;
   private readonly pageWidth: number;
   private readonly pageHeight: number;
   private readonly contentWidth: number;
@@ -66,89 +100,62 @@ class PdfReport {
 
     this.verdictBox();
     if (this.data.provenanceTier !== "production_fea") {
-      this.callout(this.data.provenanceLabel, "warning", 10);
-      this.y += 5;
+      this.callout(this.data.provenanceLabel);
     }
     this.kpiRow();
 
     const footerTop = this.pageHeight - REPORT_LAYOUT.footerHeight - COVER_FOOTER_HEIGHT;
-    this.figure(this.data.figures.stress, Math.max(42, footerTop - this.y - 2), { fill: true });
+    const [primary] = this.data.figures;
+    if (primary) this.figure(primary, Math.max(42, footerTop - this.y - 2), { fill: true });
     this.coverFooter(footerTop);
   }
 
   modelDefinition(): void {
     this.addPage();
-    this.sectionHeading(1, "Geometry");
-    this.keyValueRows(this.data.geometry);
-    this.subheading("Geometry files");
-    this.table(this.data.geometryFiles);
+    this.section("Geometry", keyValues(this.data.geometry));
+    this.subsection("Geometry files", this.data.geometryFiles);
 
-    this.sectionHeading(2, "Material");
-    this.table(this.data.materials);
-    this.subheading("Manufacturing");
-    this.table(this.data.manufacturing);
+    this.section("Material", this.data.materials);
+    this.subsection("Manufacturing", this.data.manufacturing);
 
     // Keep the heading with the figure: like result figures, the boundary view
     // claims most of the remaining page when it strands below a heading.
-    this.sectionHeading(3, "Boundary conditions", this.hasBoundaryFigure() ? 130 : REPORT_LAYOUT.sectionKeepTogether);
-    if (this.hasBoundaryFigure()) this.boundaryFigure(this.data.boundaryFigure, 108);
-    this.subheading("Supports");
-    this.table(this.data.supports);
-    this.subheading("Loads");
-    this.table(this.data.loads);
+    this.sectionHeading("Boundary conditions", 130);
+    this.boundaryFigure(this.data.boundaryFigure, 108);
+    this.subsection("Supports", this.data.supports);
+    this.subsection("Loads", this.data.loads);
 
-    this.sectionHeading(4, "Mesh");
-    this.keyValueRows(this.data.mesh);
-    if (this.data.meshConvergence) {
-      this.subheading("Mesh convergence (coarse → medium → fine)");
-      this.table(this.data.meshConvergence);
-      this.footnote(this.data.meshConvergence.footnote);
-    }
+    this.section("Mesh", keyValues(this.data.mesh));
+    if (this.data.meshConvergence) this.subsection("Mesh convergence", this.data.meshConvergence);
+    if (this.data.meshQuality) this.subsection("Mesh quality", keyValues(this.data.meshQuality));
 
-    if (this.data.meshQuality) {
-      this.subheading("Mesh quality");
-      this.keyValueRows(this.data.meshQuality);
-    }
-
-    this.sectionHeading(5, "Solver");
-    this.keyValueRows(this.data.solver);
+    this.section("Solver", keyValues(this.data.solver));
   }
 
   results(): void {
     // Keep the heading with its first figure: a figure claims up to 96mm, so a
     // heading that fits alone in less strands itself above a page break.
-    this.sectionHeading(6, "Result figures", 108);
-    this.figure(this.data.figures.stress, 82);
-    this.ensureSpace(36);
-    this.figure(this.data.figures.displacement, 82);
+    this.sectionHeading("Result figures", 108);
+    for (const figure of this.data.figures) {
+      this.ensureSpace(36);
+      this.figure(figure, 82);
+    }
 
-    this.sectionHeading(7, "Results table");
-    this.keyValueRows(this.data.results);
+    for (const chart of this.data.charts ?? []) this.chart(chart);
+
+    this.section("Results", keyValues(this.data.results));
     if (this.data.loadCapacity.length) {
-      this.subheading("Load capacity (reverse check)");
-      this.keyValueRows(this.data.loadCapacity);
-      const note = this.data.loadCapacityNote ?? "Estimated by linearly scaling the current result against the material yield limit; verify with a run at the target load.";
-      const noteLines = this.splitText(note, this.contentWidth, REPORT_TYPE.caption);
-      this.ensureSpace(noteLines.length * 3.5 + 4);
-      this.text(noteLines, REPORT_LAYOUT.margin, this.y, REPORT_TYPE.caption, REPORT_THEME.inkMuted);
-      this.y += noteLines.length * 3.5 + 5;
+      this.subsection("Load capacity (reverse check)", { ...keyValues(this.data.loadCapacity), footnote: this.data.loadCapacityNote });
     }
-    if (this.data.transientResults.length) {
-      this.subheading("Transient results");
-      this.keyValueRows(this.data.transientResults);
-    }
-    if (this.data.massParticipation) {
-      this.subheading("Modal mass participation");
-      this.table(this.data.massParticipation, { compact: true });
-      this.footnote(this.data.massParticipation.footnote);
-    }
+    if (this.data.transientResults.length) this.subsection("Transient results", keyValues(this.data.transientResults));
+    for (const { title, table } of this.data.analysisTables ?? []) this.subsection(title, table);
+    if (this.data.naturalFrequencies) this.subsection("Natural frequencies", this.data.naturalFrequencies);
+    if (this.data.massParticipation) this.subsection("Modal mass participation", this.data.massParticipation, { compact: true });
 
-    this.sectionHeading(8, "Diagnostics & limitations");
-    const diagnostics = [...this.data.diagnostics];
-    if (this.data.includeSmoothingDisclaimer) {
-      diagnostics.push("Displayed contours are smoothed for visualization; the summary max stress is the unaveraged element peak.");
-    }
-    if (!diagnostics.length) diagnostics.push("No active diagnostics were reported for this result.");
+    this.section("Result quality", this.data.resultQuality, { compact: true, columnShares: [0.18, 0.2, 0.1, 0.52], statusColumn: 2 });
+
+    const diagnostics = this.data.diagnostics.length ? this.data.diagnostics : ["The solver reported no warnings for this result."];
+    this.sectionHeading("Diagnostics and limitations", 13 + this.bulletHeight(diagnostics[0]!));
     for (const diagnostic of diagnostics) this.bullet(diagnostic);
   }
 
@@ -181,22 +188,15 @@ class PdfReport {
     this.doc.line(REPORT_LAYOUT.margin, REPORT_LAYOUT.margin + 11, this.pageWidth - REPORT_LAYOUT.margin, REPORT_LAYOUT.margin + 11);
   }
 
-  /** Keeps `verdictLine()` wording (title — message) inside a tinted box. */
+  /** The verdict and the reason for it, in a box tinted by how far it can be relied on. */
   private verdictBox(): void {
     const assessment = this.data.failureAssessment;
-    const color = assessment.status === "pass" ? REPORT_THEME.success : assessment.status === "fail" ? REPORT_THEME.error : REPORT_THEME.warning;
-    const fill = assessment.status === "pass" ? REPORT_THEME.successSoft : assessment.status === "fail" ? REPORT_THEME.errorSoft : REPORT_THEME.warningSoft;
+    const { color, fill } = VERDICT_COLORS[assessment.status];
     const padX = 4;
     const textX = REPORT_LAYOUT.margin + padX + 4;
-    const textWidth = this.contentWidth - (textX - REPORT_LAYOUT.margin) - padX;
     const lineHeight = 4.4;
-    this.doc.setFont(this.fontFamily, "bold");
-    this.doc.setFontSize(REPORT_TYPE.body);
-    const titleWidth = this.doc.getTextWidth(assessment.title);
-    const firstLineWidth = textWidth - titleWidth - 2;
-    const firstLines = this.splitText(`— ${assessment.message}`, firstLineWidth, REPORT_TYPE.body);
-    const restLines = firstLines.length > 1 ? this.splitText(firstLines.slice(1).join(" "), textWidth, REPORT_TYPE.body) : [];
-    const height = 7 + (1 + restLines.length) * lineHeight;
+    const lines = this.splitText(assessment.message, this.contentWidth - (textX - REPORT_LAYOUT.margin) - padX, REPORT_TYPE.body);
+    const height = 7 + (1 + lines.length) * lineHeight;
     const top = this.y;
 
     this.doc.setFillColor(fill);
@@ -206,8 +206,7 @@ class PdfReport {
     const baseline = top + 3.5 + lineHeight * 0.8;
     this.doc.circle(REPORT_LAYOUT.margin + padX + 1.2, baseline - 1.2, 1.1, "F");
     this.text(assessment.title, textX, baseline, REPORT_TYPE.body, REPORT_THEME.ink, "bold");
-    this.text(firstLines[0] ?? "", textX + titleWidth + 2, baseline, REPORT_TYPE.body, REPORT_THEME.ink);
-    if (restLines.length) this.text(restLines, textX, baseline + lineHeight, REPORT_TYPE.body, REPORT_THEME.ink);
+    this.text(lines, textX, baseline + lineHeight, REPORT_TYPE.body, REPORT_THEME.ink);
     this.y = top + height + 6;
   }
 
@@ -215,26 +214,30 @@ class PdfReport {
   private kpiRow(): void {
     const rows = this.data.keyResults;
     if (!rows.length) return;
-    const perRow = 4;
+    const perRow = Math.min(4, rows.length);
     const cellWidth = this.contentWidth / perRow;
-    const cellHeight = 15;
+    const labelSize = 6.4;
+    const labelLineHeight = 2.7;
     this.doc.setDrawColor(REPORT_THEME.ink);
     this.doc.setLineWidth(0.5);
     this.doc.line(REPORT_LAYOUT.margin, this.y, this.pageWidth - REPORT_LAYOUT.margin, this.y);
     for (let start = 0; start < rows.length; start += perRow) {
       const top = this.y;
-      rows.slice(start, start + perRow).forEach((row, index) => {
+      const cells = rows.slice(start, start + perRow).map((row) => ({ ...row, lines: this.splitText(row.label.toUpperCase(), cellWidth - 4, labelSize) }));
+      const labelHeight = (Math.max(...cells.map((cell) => cell.lines.length)) - 1) * labelLineHeight;
+      const cellHeight = 15 + labelHeight;
+      cells.forEach((row, index) => {
         const x = REPORT_LAYOUT.margin + index * cellWidth;
         if (index > 0) {
           this.doc.setDrawColor(REPORT_THEME.hairline);
           this.doc.setLineWidth(0.2);
           this.doc.line(x - 2, top + 2.5, x - 2, top + cellHeight - 1.5);
         }
-        this.text(row.label.toUpperCase(), x, top + 5.5, 6.4, REPORT_THEME.inkMuted);
+        row.lines.forEach((line, lineIndex) => this.text(line, x, top + 5.5 + lineIndex * labelLineHeight, labelSize, REPORT_THEME.inkMuted));
         // Long values (e.g. "Unit missing") step down rather than run into the next cell.
         const size = this.splitText(row.value, cellWidth - 4, REPORT_TYPE.keyValue, "bold").length > 1 ? 10.5 : REPORT_TYPE.keyValue;
         const value = this.splitText(row.value, cellWidth - 4, size, "bold")[0] ?? row.value;
-        this.text(value, x, top + 12.5, size, REPORT_THEME.ink, "bold");
+        this.text(value, x, top + 12.5 + labelHeight, size, REPORT_THEME.ink, "bold");
       });
       this.y = top + cellHeight;
     }
@@ -258,7 +261,7 @@ class PdfReport {
     const solver = [find(this.data.coverMeta, "Solver"), find(this.data.coverMeta, "Version"), find(this.data.coverMeta, "Method")]
       .filter((value) => value && value !== "--")
       .join(" · ");
-    const study = `${this.data.studyName} · ${this.data.unitSystemLabel}`;
+    const study = `${this.data.projectName} · ${this.data.studyName} · ${this.data.unitSystemLabel}`;
     this.doc.setDrawColor(REPORT_THEME.hairline);
     this.doc.setLineWidth(0.2);
     this.doc.line(REPORT_LAYOUT.margin, top, this.pageWidth - REPORT_LAYOUT.margin, top);
@@ -273,10 +276,11 @@ class PdfReport {
     });
   }
 
-  private sectionHeading(number: number, title: string, keepTogether: number = REPORT_LAYOUT.sectionKeepTogether): void {
+  private sectionHeading(title: string, keepTogether: number): void {
     this.ensureSpace(keepTogether);
+    this.sections += 1;
     this.y += 2;
-    this.text(`${number}  ${title}`, REPORT_LAYOUT.margin, this.y, REPORT_TYPE.section, REPORT_THEME.accent, "bold");
+    this.text(`${this.sections}  ${title}`, REPORT_LAYOUT.margin, this.y, REPORT_TYPE.section, REPORT_THEME.accent, "bold");
     this.y += 3;
     this.doc.setDrawColor(REPORT_THEME.accent);
     this.doc.setLineWidth(0.5);
@@ -284,14 +288,72 @@ class PdfReport {
     this.y += 6;
   }
 
-  private subheading(title: string): void {
-    this.ensureSpace(18);
-    this.text(title, REPORT_LAYOUT.margin, this.y, 10, REPORT_THEME.ink, "bold");
-    this.y += 4;
+  private section(title: string, table: ReportTable, options?: TableOptions): void {
+    this.sectionHeading(title, this.tableKeepTogether(table, options) + 13);
+    this.table(table, options);
   }
 
-  private keyValueRows(rows: ReportRow[]): void {
-    this.table({ headers: ["Item", "Value"], rows: rows.map((row) => [row.label, row.value]) });
+  /** One curve on plain axes: grid lines at the value ticks, and the peak named at its point. */
+  private chart({ title, curve, xLabel, yLabel, peakLabel, caption }: ReportChart): void {
+    const captionLines = this.splitText(caption, this.contentWidth, REPORT_TYPE.caption);
+    this.ensureSpace(CHART_HEIGHT + CHART_AXIS_SPACE + captionLines.length * 3.5 + 16);
+    this.text(title, REPORT_LAYOUT.margin, this.y, 10, REPORT_THEME.ink, "bold");
+    this.y += 5;
+    this.text(yLabel, REPORT_LAYOUT.margin, this.y, REPORT_TYPE.caption, REPORT_THEME.inkMuted);
+    this.y += 3;
+
+    const left = REPORT_LAYOUT.margin + CHART_LABEL_WIDTH;
+    const width = this.contentWidth - CHART_LABEL_WIDTH;
+    const bottom = this.y + CHART_HEIGHT;
+    const place = (point: { x: number; y: number }) => [left + point.x * width, bottom - point.y * CHART_HEIGHT] as const;
+    this.doc.setDrawColor(REPORT_THEME.hairline);
+    this.doc.setLineWidth(0.15);
+    for (const { at, label } of curve.yTicks) {
+      const y = bottom - at * CHART_HEIGHT;
+      this.doc.line(left, y, left + width, y);
+      this.text(label, left - 2, y + 1, REPORT_TYPE.caption, REPORT_THEME.inkMuted, "normal", "right");
+    }
+    for (const { at, label } of curve.xTicks) this.text(label, left + at * width, bottom + 4.5, REPORT_TYPE.caption, REPORT_THEME.inkMuted, "normal", "center");
+    this.text(xLabel, left + width, bottom + 9, REPORT_TYPE.caption, REPORT_THEME.inkMuted, "normal", "right");
+
+    this.doc.setDrawColor(REPORT_THEME.accent);
+    this.doc.setLineWidth(0.5);
+    for (let index = 1; index < curve.points.length; index += 1) {
+      const [x1, y1] = place(curve.points[index - 1]!);
+      const [x2, y2] = place(curve.points[index]!);
+      this.doc.line(x1, y1, x2, y2);
+    }
+    const peak = curve.points[curve.peak]!;
+    const [peakX, peakY] = place(peak);
+    this.doc.setFillColor(REPORT_THEME.accent);
+    this.doc.circle(peakX, peakY, 1, "F");
+    this.text(peakLabel, peakX + (peak.x > 0.5 ? -2.5 : 2.5), peakY + 1, REPORT_TYPE.caption, REPORT_THEME.ink, "bold", peak.x > 0.5 ? "right" : "left");
+
+    this.y = bottom + CHART_AXIS_SPACE + 3;
+    this.text(captionLines, REPORT_LAYOUT.margin, this.y, REPORT_TYPE.caption, REPORT_THEME.inkMuted);
+    this.y += captionLines.length * 3.5 + 6;
+  }
+
+  private subsection(title: string, table: ReportTable, options?: TableOptions): void {
+    this.ensureSpace(this.tableKeepTogether(table, options) + 6);
+    this.text(title, REPORT_LAYOUT.margin, this.y, 10, REPORT_THEME.ink, "bold");
+    this.y += 4;
+    this.table(table, options);
+  }
+
+  /** Space a table needs to stay on one page; one longer than a page starts where it is. */
+  private tableKeepTogether(table: ReportTable, options: TableOptions = {}): number {
+    const size = options.compact ? COMPACT_TABLE_TYPE : REPORT_TYPE.body;
+    const padding = options.compact ? 3 : 4.2;
+    const shares = options.columnShares ?? (table.headers.length === 2 ? KEY_VALUE_SHARES : undefined);
+    const lines = (row: readonly string[]) => (shares
+      ? Math.max(1, ...row.map((cell, index) => this.splitText(cell, this.contentWidth * shares[index]! - padding, size).length))
+      : 1);
+    const rowHeights = [table.headers, ...table.rows].map((row) => padding + lines(row) * size * 0.41);
+    const footnote = table.footnote ? this.splitText(table.footnote, this.contentWidth, REPORT_TYPE.caption).length * 3.5 + 5 : 0;
+    const height = rowHeights.reduce((sum, value) => sum + value, 0) + footnote;
+    const page = this.pageHeight - REPORT_LAYOUT.margin - REPORT_LAYOUT.footerHeight - FOOTER_GAP;
+    return height + 20 <= page ? height : 22;
   }
 
   private footnote(note: string | undefined): void {
@@ -302,23 +364,23 @@ class PdfReport {
     this.y += lines.length * 3.5 + 5;
   }
 
-  private table(table: ReportTable, options: { compact?: boolean; keyResults?: boolean; headerless?: boolean } = {}): void {
-    this.ensureSpace(22);
-    const rows = table.rows.length ? table.rows : [[table.emptyMessage ?? "Not available (--)", ...table.headers.slice(1).map(() => "--")]];
+  private table(table: ReportTable, options: TableOptions = {}): void {
+    const rows = table.rows.length ? table.rows.map((row) => row.map(displayUnitText)) : [[{ content: table.emptyMessage ?? "Not available (--)", colSpan: table.headers.length }]];
+    const keyValue = table.headers.length === 2;
     autoTable(this.doc, {
       startY: this.y,
       margin: { left: REPORT_LAYOUT.margin, right: REPORT_LAYOUT.margin, bottom: REPORT_LAYOUT.footerHeight + FOOTER_GAP },
       tableWidth: this.contentWidth,
       theme: "plain",
-      head: [table.headers],
+      head: [table.headers.map(displayUnitText)],
       body: rows,
-      showHead: options.headerless ? false : "everyPage",
+      showHead: "everyPage",
       pageBreak: "auto",
       rowPageBreak: "avoid",
       styles: {
         font: this.fontFamily,
         fontStyle: "normal",
-        fontSize: options.compact ? 8.6 : REPORT_TYPE.body,
+        fontSize: options.compact ? COMPACT_TABLE_TYPE : REPORT_TYPE.body,
         textColor: REPORT_THEME.ink,
         cellPadding: options.compact ? 1.5 : 2.1,
         lineColor: REPORT_THEME.hairline,
@@ -335,16 +397,20 @@ class PdfReport {
         lineColor: REPORT_THEME.hairline
       },
       didParseCell: (hook) => {
-        if (!options.keyResults || hook.section !== "body" || hook.column.index !== 1) return;
-        hook.cell.styles.fontSize = REPORT_TYPE.keyValue;
+        if (keyValue && hook.section === "head" && hook.column.index === 1) hook.cell.styles.halign = "right";
+        if (options.statusColumn === undefined || hook.section !== "body" || hook.column.index !== options.statusColumn) return;
+        hook.cell.styles.textColor = STATUS_COLORS[hook.cell.text.join(" ")] ?? REPORT_THEME.ink;
         hook.cell.styles.fontStyle = "bold";
       },
-      columnStyles: table.headers.length === 2
-        ? { 0: { cellWidth: this.contentWidth * 0.38 }, 1: { halign: "right" } }
-        : undefined
+      columnStyles: options.columnShares
+        ? Object.fromEntries(options.columnShares.map((share, index) => [index, { cellWidth: this.contentWidth * share }]))
+        : keyValue
+          ? { 0: { cellWidth: this.contentWidth * KEY_VALUE_SHARES[0] }, 1: { halign: "right" } }
+          : undefined
     });
     const finalY = (this.doc as jsPDF & { lastAutoTable?: { finalY?: number } }).lastAutoTable?.finalY;
     this.y = (finalY ?? this.y + 18) + 5;
+    this.footnote(table.footnote);
   }
 
   /**
@@ -387,19 +453,14 @@ class PdfReport {
       this.text(figure.unavailableLabel, imageX + imageAreaWidth / 2, imageY + frameHeight / 2, REPORT_TYPE.body, REPORT_THEME.inkMuted, "normal", "center");
     }
 
-    this.legend(imageX + imageAreaWidth + gap, imageY, legendWidth, frameHeight, figure);
+    this.legend(imageX + imageAreaWidth + gap, imageY, frameHeight, figure.legend);
     this.y += frameHeight + 4;
     const captionLines = this.splitText(figure.caption, this.contentWidth, REPORT_TYPE.caption);
     this.text(captionLines, REPORT_LAYOUT.margin, this.y, REPORT_TYPE.caption, REPORT_THEME.inkMuted);
     this.y += captionLines.length * 3.5 + 6;
   }
 
-  private hasBoundaryFigure(): boolean {
-    return Boolean(this.data.boundaryFigure.png || this.data.boundaryFigure.markerKey.length);
-  }
-
-  // Full-width viewer snapshot of the support/load markers on the undeformed
-  // model; a textual marker key replaces the result figures' color ramp.
+  // Full-width viewer snapshot of the support/load markers on the undeformed model.
   private boundaryFigure(figure: ReportBoundaryFigure, maxHeight: number): void {
     this.ensureSpace(Math.min(maxHeight + 20, 118));
     this.text(figure.title, REPORT_LAYOUT.margin, this.y, 10, REPORT_THEME.ink, "bold");
@@ -434,57 +495,54 @@ class PdfReport {
     }
     this.y += frameHeight + 4;
 
-    for (const key of figure.markerKey) {
-      const lines = this.splitText(key, this.contentWidth - 4, REPORT_TYPE.caption);
-      this.ensureSpace(lines.length * 3.5 + 2);
-      this.text(lines, REPORT_LAYOUT.margin + 4, this.y, REPORT_TYPE.caption, REPORT_THEME.ink);
-      this.doc.setFillColor(REPORT_THEME.accent);
-      this.doc.rect(REPORT_LAYOUT.margin, this.y - 1.5, 2, 0.4, "F");
-      this.y += lines.length * 3.5 + 1;
-    }
     const captionLines = this.splitText(figure.caption, this.contentWidth, REPORT_TYPE.caption);
     this.ensureSpace(captionLines.length * 3.5 + 4);
     this.text(captionLines, REPORT_LAYOUT.margin, this.y + 1, REPORT_TYPE.caption, REPORT_THEME.inkMuted);
     this.y += captionLines.length * 3.5 + 7;
   }
 
-  private legend(x: number, y: number, width: number, height: number, figure: ReportFigure): void {
+  private legend(x: number, y: number, height: number, { colors, min, max }: ReportFigure["legend"]): void {
+    if (!colors.length) return;
     const barWidth = 5;
     const barHeight = Math.max(18, height - 18);
-    const segmentHeight = barHeight / REPORT_THEME.ramp.length;
+    const segmentHeight = barHeight / colors.length;
     const barY = y + 8;
-    for (let index = 0; index < REPORT_THEME.ramp.length; index += 1) {
-      this.doc.setFillColor(REPORT_THEME.ramp[REPORT_THEME.ramp.length - 1 - index]!);
-      this.doc.rect(x, barY + index * segmentHeight, barWidth, segmentHeight + 0.1, "F");
-    }
+    colors.forEach((color, index) => {
+      this.doc.setFillColor(color);
+      const fromTop = colors.length - 1 - index;
+      this.doc.rect(x, barY + fromTop * segmentHeight, barWidth, segmentHeight + (fromTop < colors.length - 1 ? 0.1 : 0), "F");
+    });
     this.doc.setDrawColor(REPORT_THEME.hairline);
     this.doc.rect(x, barY, barWidth, barHeight);
-    this.text(figure.legendMax, x + barWidth + 2, barY + 2, 7.2, REPORT_THEME.ink, "bold");
-    this.text(figure.legendMin, x + barWidth + 2, barY + barHeight, 7.2, REPORT_THEME.ink, "bold");
+    this.text(max, x + barWidth + 2, barY + 2, 7.2, REPORT_THEME.ink, "bold");
+    this.text(min, x + barWidth + 2, barY + barHeight, 7.2, REPORT_THEME.ink, "bold");
     this.text("Max", x, y + 4, 6.8, REPORT_THEME.inkMuted);
     this.text("Min", x, Math.min(y + height, barY + barHeight + 4), 6.8, REPORT_THEME.inkMuted);
-    void width;
   }
 
   private bullet(message: string): void {
     const lines = this.splitText(message, this.contentWidth - 7, REPORT_TYPE.body);
-    const height = Math.max(5, lines.length * 4.2);
-    this.ensureSpace(height + 2);
+    const height = this.bulletHeight(message);
+    this.ensureSpace(height);
     this.doc.setFillColor(REPORT_THEME.accent);
     this.doc.circle(REPORT_LAYOUT.margin + 1.2, this.y - 1, 0.7, "F");
     this.text(lines, REPORT_LAYOUT.margin + 5, this.y, REPORT_TYPE.body, REPORT_THEME.ink);
-    this.y += height + 1;
+    this.y += height;
   }
 
-  private callout(message: string | string[], tone: "success" | "warning" | "error", height: number): void {
-    const color = tone === "success" ? REPORT_THEME.success : tone === "error" ? REPORT_THEME.error : REPORT_THEME.warning;
-    const fill = tone === "success" ? REPORT_THEME.successSoft : tone === "error" ? REPORT_THEME.errorSoft : REPORT_THEME.warningSoft;
-    this.doc.setFillColor(fill);
-    this.doc.setDrawColor(color);
+  private bulletHeight(message: string): number {
+    return Math.max(6, this.splitText(message, this.contentWidth - 7, REPORT_TYPE.body).length * 4.2 + 1);
+  }
+
+  private callout(message: string): void {
+    const lines = this.splitText(message, this.contentWidth - 8, REPORT_TYPE.body, "bold");
+    const height = 5.6 + lines.length * 4.4;
+    this.doc.setFillColor(REPORT_THEME.warningSoft);
+    this.doc.setDrawColor(REPORT_THEME.warning);
     this.doc.setLineWidth(0.35);
     this.doc.roundedRect(REPORT_LAYOUT.margin, this.y, this.contentWidth, height, 1.5, 1.5, "FD");
-    this.text(message, REPORT_LAYOUT.margin + 4, this.y + 6.2, REPORT_TYPE.body, color, "bold");
-    this.y += height;
+    this.text(lines, REPORT_LAYOUT.margin + 4, this.y + 6.2, REPORT_TYPE.body, REPORT_THEME.warning, "bold");
+    this.y += height + 5;
   }
 
   private ensureSpace(requiredHeight: number): void {
@@ -500,7 +558,7 @@ class PdfReport {
   private splitText(value: string, width: number, size: number, weight: "normal" | "bold" = "normal"): string[] {
     this.doc.setFont(this.fontFamily, weight);
     this.doc.setFontSize(size);
-    return this.doc.splitTextToSize(value, width) as string[];
+    return this.doc.splitTextToSize(displayUnitText(value), width) as string[];
   }
 
   private text(
@@ -515,7 +573,7 @@ class PdfReport {
     this.doc.setFont(this.fontFamily, weight);
     this.doc.setFontSize(size);
     this.doc.setTextColor(color);
-    this.doc.text(value, x, y, { align });
+    this.doc.text(typeof value === "string" ? displayUnitText(value) : value, x, y, { align });
   }
 }
 

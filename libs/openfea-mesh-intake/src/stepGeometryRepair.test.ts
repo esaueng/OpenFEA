@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import { parseGmshMeshToCoreVolumeMesh } from "./gmshMeshParser";
+import { parseGmshMeshToCoreVolumeMesh, type GmshMesh } from "./gmshMeshParser";
 import {
   inspectStepGeometry,
   loadGmshWasm,
@@ -160,7 +160,7 @@ describe("STEP geometry inspection and repair", () => {
     await expect(repairStepGeometry(singleSheetStep)).rejects.toBeInstanceOf(StepGeometryError);
     await expect(meshStepToMshV2(singleSheetStep, { meshSizeMm: 3 })).rejects.toMatchObject({
       name: "StepGeometryError",
-      message: expect.stringContaining("Use Fix open surfaces on the Model step")
+      message: expect.stringContaining("Use Fix open surfaces under Geometry")
     });
   });
 
@@ -177,7 +177,7 @@ describe("STEP geometry inspection and repair", () => {
     });
     expect((composed as Error).message).toContain("Automatic geometry repair was also tried");
     expect((composed as Error).message).toContain("was discarded");
-    expect((composed as Error).message).toContain("Use Fix open surfaces on the Model step");
+    expect((composed as Error).message).toContain("Use Fix open surfaces under Geometry");
     expect((composed as Error).message).not.toContain(repairError.message);
   });
 
@@ -213,7 +213,7 @@ describe("STEP geometry inspection and repair", () => {
     const meshed = await meshStepToMshV2(trayWithDisconnectedPayloadStep, {
       elementOrder: 1,
       meshSizeMm: 4,
-      structuralBodyBounds: [{ min: [0, 0, 0], max: [20, 16, 4] }]
+      structuralBodies: [{ min: [0, 0, 0], max: [20, 16, 4] }]
     });
     const artifact = parseGmshMeshToCoreVolumeMesh(meshed.msh, { units: "mm" });
     expect(artifact.metadata.connectedComponentCount).toBe(1);
@@ -273,7 +273,7 @@ function addPlanarFace(gmsh: GmshApi, points: readonly [Point3, Point3, Point3, 
   gmsh.model.occ.addPlaneSurface([wire]);
 }
 
-function tetrahedronCount(msh: string): number {
+function tetrahedronCount(msh: GmshMesh): number {
   const artifact = parseGmshMeshToCoreVolumeMesh(msh, {
     units: "mm",
     diagnostics: ["STEP geometry repair regression"]

@@ -1,3 +1,4 @@
+import { WEBGPU_DEVICE_LOST_CODE, WEBGPU_OUT_OF_MEMORY_CODE } from "./failure-codes";
 import { DEFAULT_STRUCTURAL_MAX_DOFS } from "@openfea/solver-cpu";
 
 export const MAX_WEBGPU_TET4_DOFS = 500_000;
@@ -8,10 +9,6 @@ export const CPU_TET_DOF_THRESHOLD = DEFAULT_STRUCTURAL_MAX_DOFS;
  * and end-to-end browser benchmarks establish a safe release ceiling.
  */
 export const WEBGPU_TET4_AUTOMATIC_ENABLED = false;
-/** Fixed failure code: the GPU device was lost (driver reset, GPU process crash, eviction). */
-export const WEBGPU_DEVICE_LOST_CODE = "webgpu-device-lost";
-/** Fixed failure code: the GPU refused to allocate the solver buffers. */
-export const WEBGPU_OUT_OF_MEMORY_CODE = "webgpu-out-of-memory";
 // How long a failed readback waits for device.lost to settle before deciding
 // the failure was something else. Loss is reported asynchronously.
 const DEVICE_LOST_SETTLE_MS = 50;

@@ -1,13 +1,19 @@
-export { isModalResultSummary, isStructuralResultSummary, isThermalResultSummary } from "./resultKinds";
+export { isBucklingResultSummary, isModalResultSummary, isModeShapeResultSummary, isStructuralResultSummary, isThermalResultSummary, studyTypeOfResult } from "./resultKinds";
 import { z } from "zod";
-import { SUPPORT_COMPONENTS, type SupportComponent } from "./supports";
-export { SUPPORT_COMPONENTS, elasticSupportStiffness, fixedSupportComponents } from "./supports";
+export { ELASTIC_SUPPORT_STIFFNESS_UNITS, SUPPORT_COMPONENTS, elasticSupportStiffness, fixedSupportComponents } from "./supports";
 export type { SupportComponent } from "./supports";
+import { CONSTRAINT_TYPES, LOAD_TYPES, RESULT_FIELD_TYPES, STUDY_ANALYSIS_TYPES, UNSUPPORTED_TYPE, type ResultFieldType } from "./analysisTypes";
+export { CONSTRAINT_TYPES, LOAD_TYPES, RESULT_FIELD_TYPES, STUDY_ANALYSIS_TYPES, UNSUPPORTED_TYPE, assertNever, isResultFieldType, isSupportedConstraintType, isSupportedLoadType, isSupportedStudyType } from "./analysisTypes";
+export type { ResultFieldType, SupportedConstraintType, SupportedLoadType, SupportedStudyType } from "./analysisTypes";
+import { carryUnsupportedEntry, keepingUnknownFields } from "./unsupportedEntries";
+import { CONSTRAINT_PARAMETER_SCHEMAS } from "./boundaryParameters";
+export { ABSOLUTE_ZERO_CELSIUS, CONSTRAINT_PARAMETER_SCHEMAS, LOAD_PARAMETER_SCHEMAS, constraintParameters, loadParameters } from "./boundaryParameters";
+export type { ConstraintParameters, LoadParameters } from "./boundaryParameters";
 import { boundedLocalInput, firstIssueOnly, safeParseLocalPayload } from "./localPayloadValidation";
 export { safeParseLocalPayload } from "./localPayloadValidation";
 
-import { MAX_PROJECT_NAME_LENGTH, MAX_LOAD_CASES, MAX_LOAD_COMBINATIONS, MAX_LOAD_COMBINATION_FACTORS, MAX_DISPLAY_MODEL_FACES, MAX_EMBEDDED_MODEL_BYTES, MAX_VISUAL_MESH_BYTES, MAX_RESULT_FIELD_VALUES, MAX_RESULT_FIELD_SAMPLES, MAX_RESULT_FIELDS, MAX_RESULT_UNIT_LENGTH } from "./limits";
-export { MAX_PROJECT_NAME_LENGTH, MAX_LOAD_CASES, MAX_LOAD_COMBINATIONS, MAX_LOAD_COMBINATION_FACTORS, MAX_DISPLAY_MODEL_FACES, MAX_EMBEDDED_MODEL_BYTES, MAX_VISUAL_MESH_BYTES, MAX_RESULT_FIELD_VALUES, MAX_RESULT_FIELD_SAMPLES, MAX_RESULT_FIELDS, MAX_RESULT_VARIANTS, MAX_RESULT_UNIT_LENGTH } from "./limits";
+import { MAX_LOAD_STEPS, MAX_MODE_COUNT, MAX_PROJECT_NAME_LENGTH, MAX_SWEEP_FREQUENCIES, MAX_LOAD_CASES, MAX_LOAD_COMBINATIONS, MAX_LOAD_COMBINATION_FACTORS, MAX_DISPLAY_MODEL_FACES, MAX_EMBEDDED_MODEL_BYTES, MAX_VISUAL_MESH_BYTES, MAX_RESULT_FIELD_VALUES, MAX_RESULT_FIELD_SAMPLES, MAX_RESULT_FIELDS, MAX_RESULT_UNIT_LENGTH } from "./limits";
+export { MAX_LOAD_STEPS, MAX_MODE_COUNT, MAX_PROJECT_NAME_LENGTH, MAX_SWEEP_FREQUENCIES, MAX_LOAD_CASES, MAX_LOAD_COMBINATIONS, MAX_LOAD_COMBINATION_FACTORS, MAX_DISPLAY_MODEL_FACES, MAX_EMBEDDED_MODEL_BYTES, MAX_VISUAL_MESH_BYTES, MAX_RESULT_FIELD_VALUES, MAX_RESULT_FIELD_SAMPLES, MAX_RESULT_FIELDS, MAX_RESULT_VARIANTS, MAX_RESULT_UNIT_LENGTH } from "./limits";
 
 const MAX_EMBEDDED_MODEL_BASE64_LENGTH = Math.ceil(MAX_EMBEDDED_MODEL_BYTES / 3) * 4;
 const MAX_VISUAL_MESH_BASE64_LENGTH = Math.ceil(MAX_VISUAL_MESH_BYTES / 3) * 4;
@@ -81,6 +87,9 @@ const MaterialPrintProfileSchema = z
     }
   });
 
+/** Far above any solid, so only a unit mistake exceeds it. */
+export const MAX_THERMAL_EXPANSION_PER_KELVIN = 1e-3;
+
 export const MaterialSchema = z.object({
   id: z.string(),
   name: z.string(),
@@ -97,6 +106,12 @@ export const MaterialSchema = z.object({
   ultimateStrength: z.number().positive().optional(),
   /** Catalog value in W/(m*K); converted explicitly when building mm-based Core models. */
   thermalConductivity: z.number().positive().optional(),
+  /**
+   * Optional secant coefficient of linear thermal expansion in 1/K, near room
+   * temperature. Zero and negative values are real for a few alloys and
+   * ceramics, so only the magnitude is bounded.
+   */
+  thermalExpansionCoefficient: z.number().min(-MAX_THERMAL_EXPANSION_PER_KELVIN).max(MAX_THERMAL_EXPANSION_PER_KELVIN).optional(),
   printProfile: MaterialPrintProfileSchema.optional()
 });
 
@@ -121,67 +136,56 @@ export const NamedSelectionSchema = z.object({
   fingerprint: z.string()
 });
 
-/** Storage unit of elastic-support stiffness (foundation modulus) in studies. */
-export const ELASTIC_SUPPORT_STIFFNESS_UNITS = "N/m^3";
+/**
+ * Fields only an entry of an unknown type carries: the type string the newer
+ * version wrote, and every field the base shape has no place for.
+ */
+const unsupportedEntryShape = {
+  unsupportedType: z.string().optional(),
+  unsupportedFields: z.record(z.string(), z.unknown()).optional()
+};
 
-export const ConstraintSchema = z.object({
+const boundaryEntryShape = {
   id: z.string(),
+  /** One or more face selection ids the entry applies to (multi-face BCs, Decision 2). */
+  selectionRef: z.string(),
+  selectionRefs: z.array(z.string()).optional(),
+  /**
+   * Stored loosely so old projects keep opening. `CONSTRAINT_PARAMETER_SCHEMAS`
+   * and `LOAD_PARAMETER_SCHEMAS` give the typed shape per type.
+   */
+  parameters: z.record(z.string(), z.unknown()),
+  status: z.enum(["not_started", "ready", "warning", "complete"])
+};
+
+const unsupportedBoundaryEntryFallbacks = () => ({ selectionRef: "", parameters: {}, status: "warning" });
+
+export const ConstraintSchema = z.preprocess(carryUnsupportedEntry(CONSTRAINT_TYPES, boundaryEntryShape, unsupportedBoundaryEntryFallbacks), z.object({
+  ...boundaryEntryShape,
+  ...unsupportedEntryShape,
   /**
    * `symmetry` (plan 036 R1.4) is a symmetry/roller support: it constrains the
    * displacement component normal to an axis-aligned face. `elastic_support`
    * (plan 036 R1.5) is a Winkler foundation with `normalStiffness` and
    * `tangentialStiffness` in N/m^3. Every older type parses unchanged.
    */
-  type: z.enum(["fixed", "prescribed_displacement", "prescribed_temperature", "symmetry", "elastic_support"]),
-  /** One or more face selection ids the constraint applies to (multi-face BCs, Decision 2). */
-  selectionRef: z.string(),
-  selectionRefs: z.array(z.string()).optional(),
-  parameters: z.record(z.string(), z.unknown()),
-  status: z.enum(["not_started", "ready", "warning", "complete"])
+  type: z.enum([...CONSTRAINT_TYPES, UNSUPPORTED_TYPE])
 }).superRefine((constraint, context) => {
-  if (constraint.type === "elastic_support") {
-    const { normalStiffness, tangentialStiffness, units } = constraint.parameters;
-    const values = [normalStiffness, tangentialStiffness];
-    if (!values.every((value) => typeof value === "number" && Number.isFinite(value) && value >= 0) || !values.some((value) => typeof value === "number" && value > 0)) {
-      context.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ["parameters"],
-        message: "Elastic support stiffnesses must be finite, non-negative numbers in N/m^3, with at least one positive."
-      });
-    }
-    if (units !== undefined && units !== ELASTIC_SUPPORT_STIFFNESS_UNITS) {
-      context.addIssue({ code: z.ZodIssueCode.custom, path: ["parameters", "units"], message: `Elastic support stiffness is stored in ${ELASTIC_SUPPORT_STIFFNESS_UNITS}.` });
-    }
-    return;
+  // Only the shapes that shipped with a storage rule are refused here. Every
+  // other type was once saved unchecked, so an incomplete entry still opens
+  // and `validateStudy` reports it.
+  if (constraint.type !== "fixed" && constraint.type !== "elastic_support") return;
+  const parameters = CONSTRAINT_PARAMETER_SCHEMAS[constraint.type].safeParse(constraint.parameters);
+  for (const issue of parameters.error?.issues ?? []) {
+    context.addIssue({ code: z.ZodIssueCode.custom, path: ["parameters", ...issue.path], message: issue.message });
   }
-  // Per-component fixed supports (plan 036 R1.4): an optional, non-empty set
-  // of distinct global components. Absent means all three, so every fixed
-  // support saved before the field existed still holds x, y and z.
-  if (constraint.type !== "fixed" || constraint.parameters.components === undefined) return;
-  const components = constraint.parameters.components;
-  if (
-    !Array.isArray(components) ||
-    components.length === 0 ||
-    components.some((component) => !SUPPORT_COMPONENTS.includes(component as SupportComponent)) ||
-    new Set(components).size !== components.length
-  ) {
-    context.addIssue({
-      code: z.ZodIssueCode.custom,
-      path: ["parameters", "components"],
-      message: "Fixed support components must be a non-empty list of distinct x, y and z."
-    });
-  }
-});
+}));
 
-export const LoadSchema = z.object({
-  id: z.string(),
-  type: z.enum(["force", "pressure", "gravity", "surface_traction", "volume_force", "remote_force", "bolt_preload", "heat_flux", "heat_generation"]),
-  selectionRef: z.string(),
-  /** Additional face selection ids the load applies to (multi-face BCs, Decision 2). */
-  selectionRefs: z.array(z.string()).optional(),
-  parameters: z.record(z.string(), z.unknown()),
-  status: z.enum(["not_started", "ready", "warning", "complete"])
-});
+export const LoadSchema = z.preprocess(carryUnsupportedEntry(LOAD_TYPES, boundaryEntryShape, unsupportedBoundaryEntryFallbacks), z.object({
+  ...boundaryEntryShape,
+  ...unsupportedEntryShape,
+  type: z.enum([...LOAD_TYPES, UNSUPPORTED_TYPE])
+}));
 
 export const LoadCaseSchema = z.object({
   id: boundedId,
@@ -203,7 +207,7 @@ export const LoadCombinationSchema = z.object({
 });
 
 const Vec3Schema = z.tuple([finiteNumber, finiteNumber, finiteNumber]);
-export const StudyAnalysisTypeSchema = z.enum(["static_stress", "dynamic_structural", "modal_analysis", "steady_state_thermal"]);
+export const StudyAnalysisTypeSchema = z.enum(STUDY_ANALYSIS_TYPES);
 export const MeshQualitySchema = z.enum(["coarse", "medium", "fine", "ultra"]);
 // "auto" means the user never made an explicit backend choice; the run router
 // resolves it (local — the client cloud solve path was retired in B4a). An
@@ -238,8 +242,38 @@ export const DynamicSolverSettingsSchema = z.object({
 export const ModalSolverSettingsSchema = z.object({
   backend: SolverBackendSchema.optional(),
   fidelity: SimulationFidelitySchema.optional(),
-  modeCount: z.number().int().min(1).max(10).default(6)
+  modeCount: z.number().int().min(1).max(MAX_MODE_COUNT).default(6)
 });
+
+export const BucklingSolverSettingsSchema = z.object({
+  backend: SolverBackendSchema.optional(),
+  fidelity: SimulationFidelitySchema.optional(),
+  modeCount: z.number().int().min(1).max(MAX_MODE_COUNT).default(3)
+});
+
+/** Loosely bounded, like the dynamic settings: `validateStudy` reports what is unusable. */
+export const HarmonicSolverSettingsSchema = z.object({
+  backend: SolverBackendSchema.optional(),
+  fidelity: SimulationFidelitySchema.optional(),
+  minimumFrequency: z.number().default(0),
+  maximumFrequency: z.number().default(2_000),
+  /** Share of critical damping, the same in every mode. */
+  dampingRatio: z.number().default(0.02),
+  /** Evenly spaced frequencies; the solver adds the resonances between them. */
+  frequencyCount: z.number().int().min(2).max(MAX_SWEEP_FREQUENCIES).default(120)
+});
+
+export const StaticSolverSettingsSchema = z.object({
+  backend: SolverBackendSchema.optional(),
+  fidelity: SimulationFidelitySchema.optional(),
+  /**
+   * Materials flow at their yield strength and carry no more stress (elastic,
+   * perfectly plastic). Without it stress keeps rising past yield.
+   */
+  yielding: z.boolean().optional(),
+  /** Steps a nonlinear solve applies the load in; absent, the solver decides. */
+  loadSteps: z.number().int().min(1).max(MAX_LOAD_STEPS).optional()
+}).passthrough();
 
 export const AnalysisSampleSchema = z.object({
   point: Vec3Schema,
@@ -285,8 +319,13 @@ export const ResultProvenanceSchema = z.object({
   loadProfile: z.string().optional(),
   dynamicProfile: z.string().optional(),
   accelerationSource: z.string().optional(),
-  coreSolver: z.string().optional()
+  coreSolver: z.string().optional(),
+  /** Set when a project file is opened, whatever the file says: the rest of this record is then the file's own claim. */
+  importedFromFile: z.boolean().optional()
 });
+
+/** The solver of a result from a project file that does not say what computed it. Earlier versions wrote it for every such result. */
+export const IMPORTED_PROJECT_SOLVER = "imported-project";
 
 /** Historical validator retained only for restoring results from the retired runner. */
 export const CoreCloudResultProvenanceSchema = ResultProvenanceSchema.superRefine((provenance, context) => {
@@ -307,7 +346,7 @@ export const CoreCloudResultProvenanceSchema = ResultProvenanceSchema.superRefin
   }
 });
 
-export const ResultProvenanceTierSchema = z.enum(["production_fea", "core_preview", "local_estimate", "analytical_benchmark", "imported_legacy", "unknown"]);
+export const ResultProvenanceTierSchema = z.enum(["production_fea", "core_preview", "local_estimate", "analytical_benchmark", "imported_file", "imported_legacy", "unknown"]);
 export const StudyRunStatusSchema = z.enum(["queued", "running", "complete", "complete_preview", "complete_estimate", "complete_benchmark", "complete_legacy", "failed", "cancelled"]);
 const terminalRunResultStatuses = new Set(["complete", "complete_preview", "complete_estimate", "complete_benchmark", "complete_legacy"]);
 
@@ -317,7 +356,7 @@ export const ResultFieldSchema = z.object({
   id: boundedId,
   runId: boundedId,
   variantId: boundedId.optional(),
-  type: z.enum(["stress", "displacement", "safety_factor", "velocity", "acceleration", "mode_shape", "temperature", "heat_flux"]),
+  type: z.enum(RESULT_FIELD_TYPES),
   component: StressComponentSchema.optional(),
   location: z.enum(["node", "element", "face"]),
   values: z.array(finiteNumber).max(MAX_RESULT_FIELD_VALUES),
@@ -336,6 +375,8 @@ export const ResultFieldSchema = z.object({
   modeIndex: z.number().int().min(1).optional(),
   frequencyHz: finiteNumber.positive().optional(),
   eigenvalue: finiteNumber.positive().optional(),
+  /** Multiplier on the applied loads at which this buckling mode appears. */
+  loadFactor: finiteNumber.positive().optional(),
   scaledResidual: finiteNumber.nonnegative().optional(),
   provenance: ResultProvenanceSchema.optional()
 }).superRefine((field, context) => {
@@ -433,6 +474,9 @@ export const MeshSettingsSchema = z.object({
   // Optional and additive: projects saved before local sizing have none. An
   // unreadable list is dropped rather than failing the whole project load.
   localSizing: z.array(MeshLocalSizeSchema).max(MAX_MESH_LOCAL_SIZES).optional().catch(undefined),
+  // An element size that replaces the preset's, in model millimetres. An
+  // unreadable one is dropped, which leaves the preset in charge.
+  targetSizeMm: finiteNumber.positive().optional().catch(undefined),
   summary: z
     .object({
       nodes: z.number(),
@@ -504,6 +548,10 @@ export const MeshConnectionSchema = z.object({
   target: z.string(),
   formulation: z.literal("frictionless").optional(),
   kinematics: z.literal("small_sliding").default("small_sliding"),
+  /** Contact only, static studies only: the faces may come apart, close gaps and slide. Absent, they stay together. */
+  separation: z.boolean().optional(),
+  /** Coulomb friction of a contact that may separate; absent, it slides freely. */
+  frictionCoefficient: z.number().nonnegative().optional(),
   searchTolerance: z.number().positive().optional(),
   penaltyScale: z.number().positive().optional(),
   status: z.enum(["not_started", "ready", "warning", "complete"]).default("ready")
@@ -558,10 +606,7 @@ const StructuralVariantSchema = z.object({
 
 const StaticStudyBaseSchema = StudyBaseSchema.merge(StructuralVariantSchema).merge(StructuralResultSettingsSchema).extend({
   type: z.literal("static_stress"),
-  solverSettings: z.object({
-    backend: SolverBackendSchema.optional(),
-    fidelity: SimulationFidelitySchema.optional()
-  }).passthrough()
+  solverSettings: StaticSolverSettingsSchema
 });
 export const StaticStudySchema = StaticStudyBaseSchema.superRefine((study, context) => validateStructuralVariants(study, context, true));
 
@@ -576,6 +621,16 @@ export const ModalStudySchema = StudyBaseSchema.extend({
   solverSettings: ModalSolverSettingsSchema
 });
 
+export const BucklingStudySchema = StudyBaseSchema.extend({
+  type: z.literal("linear_buckling"),
+  solverSettings: BucklingSolverSettingsSchema
+});
+
+export const HarmonicStudySchema = StudyBaseSchema.merge(StructuralResultSettingsSchema).extend({
+  type: z.literal("harmonic_response"),
+  solverSettings: HarmonicSolverSettingsSchema
+});
+
 export const ThermalStudySchema = StudyBaseSchema.extend({
   type: z.literal("steady_state_thermal"),
   solverSettings: z.object({
@@ -584,8 +639,50 @@ export const ThermalStudySchema = StudyBaseSchema.extend({
   }).passthrough()
 });
 
-const StudyUnionSchema = z.union([StaticStudySchema, DynamicStudySchema, ModalStudySchema, ThermalStudySchema]);
-export const StudySchema = z.preprocess(migrateLegacyStructuralVariants, StudyUnionSchema);
+const studyFields = StudyBaseSchema.shape;
+
+/** A study type this version does not know. It is shown, saved and never solved. */
+export const UnsupportedStudySchema = StudyBaseSchema.extend({
+  ...unsupportedEntryShape,
+  geometryScope: keepingUnknownFields(studyFields.geometryScope),
+  materialAssignments: keepingUnknownFields(studyFields.materialAssignments),
+  namedSelections: keepingUnknownFields(studyFields.namedSelections),
+  contacts: keepingUnknownFields(studyFields.contacts),
+  constraints: keepingUnknownFields(studyFields.constraints),
+  loads: keepingUnknownFields(studyFields.loads),
+  meshSettings: keepingUnknownFields(studyFields.meshSettings),
+  validation: keepingUnknownFields(studyFields.validation),
+  runs: keepingUnknownFields(studyFields.runs),
+  loadCases: keepingUnknownFields(studyFields.loadCases.unwrap()).optional(),
+  loadCombinations: keepingUnknownFields(studyFields.loadCombinations.unwrap()).optional(),
+  type: z.literal(UNSUPPORTED_TYPE),
+  solverSettings: z.object({
+    backend: SolverBackendSchema.optional(),
+    fidelity: SimulationFidelitySchema.optional()
+  }).passthrough()
+});
+
+const carryUnsupportedStudy = carryUnsupportedEntry(STUDY_ANALYSIS_TYPES, UnsupportedStudySchema.shape, () => ({
+  projectId: "",
+  name: "Unsupported study",
+  geometryScope: [],
+  materialAssignments: [],
+  namedSelections: [],
+  contacts: [],
+  constraints: [],
+  loads: [],
+  meshSettings: { preset: "medium", status: "not_started" },
+  solverSettings: {},
+  validation: [],
+  runs: []
+}));
+
+const StudyUnionSchema = z.union([StaticStudySchema, DynamicStudySchema, ModalStudySchema, BucklingStudySchema, HarmonicStudySchema, ThermalStudySchema, UnsupportedStudySchema]);
+export const StudySchema = z.preprocess(prepareStoredStudy, StudyUnionSchema);
+
+function prepareStoredStudy(value: unknown): unknown {
+  return migrateLegacyStructuralVariants(carryUnsupportedStudy(value));
+}
 
 function migrateLegacyStructuralVariants(value: unknown): unknown {
   if (!value || typeof value !== "object") return value;
@@ -715,6 +812,13 @@ export const MeshConvergenceRungSchema = z.object({
   stressUnits: z.string().optional(),
   probeDisplacement: z.number().nonnegative().optional(),
   displacementUnits: z.string().optional(),
+  /** Largest nodal displacement of the case. Records saved before it was tracked have only the probe. */
+  maxDisplacement: z.number().nonnegative().optional(),
+  elementType: z.enum(["Tet4", "Tet10"]).optional(),
+  /** Where the stress peak sits, for telling a converging peak from a singular corner. */
+  peakStressSite: z.enum(["support_edge", "inside_corner", "elsewhere"]).optional(),
+  /** Why the optional probe has no value on this rung; the rung itself is still complete. */
+  probeSkipReason: z.string().optional(),
   skipReason: z.string().optional()
 }).superRefine((rung, context) => {
   if (rung.status !== "complete") {
@@ -731,14 +835,30 @@ export const MeshConvergenceRungSchema = z.object({
     "actualMeshSizeMm",
     "rawElementPeakVonMises",
     "stressUnits",
-    "probeDisplacement",
     "displacementUnits"
   ] as const;
   for (const key of required) {
     if (rung[key] !== undefined) continue;
     context.addIssue({ code: z.ZodIssueCode.custom, path: [key], message: `Completed convergence rung requires ${key}.` });
   }
+  if (rung.maxDisplacement === undefined && rung.probeDisplacement === undefined) {
+    context.addIssue({ code: z.ZodIssueCode.custom, path: ["maxDisplacement"], message: "Completed convergence rung requires maxDisplacement or probeDisplacement." });
+  }
 });
+
+type ConvergenceDisplacementRung = { maxDisplacement?: number; probeDisplacement?: number };
+
+/**
+ * The displacement a ladder is judged on: the maximum when every rung has it,
+ * otherwise the probe, which is all that older records carry. Never a mix.
+ */
+export function convergenceDisplacements(rungs: readonly ConvergenceDisplacementRung[]): number[] | null {
+  for (const key of ["maxDisplacement", "probeDisplacement"] as const) {
+    const values = rungs.map((rung) => rung[key]);
+    if (values.every((value): value is number => value !== undefined)) return values;
+  }
+  return null;
+}
 
 export const MeshConvergenceRecordSchema = z.object({
   id: z.string().min(1),
@@ -746,11 +866,22 @@ export const MeshConvergenceRecordSchema = z.object({
   caseId: z.string().min(1),
   createdAt: z.string(),
   completedAt: z.string(),
+  /**
+   * Optional displacement probe. With `coordinateSpace: "solver"` the point is
+   * in millimetres in the solver frame. Older records omit it; their points are
+   * in the viewer's display space and carry no usable length unit.
+   */
   probe: z.object({
     point: Vec3Schema,
     source: z.enum(["explicit", "primary_load"]),
-    label: z.string().optional()
-  }),
+    label: z.string().optional(),
+    coordinateSpace: z.literal("solver").optional(),
+    units: z.literal("mm").optional()
+  }).optional(),
+  /** Digest of everything the ladder solved but the mesh; see `convergenceSetupFingerprint` in the web app. */
+  setupFingerprint: z.string().max(64).optional(),
+  /** Set when a project file is opened, whatever the file says: the record is then the file's own claim. */
+  importedFromFile: z.boolean().optional(),
   rungs: z.array(MeshConvergenceRungSchema).length(3),
   classification: z.enum(["apparent_convergence", "unconverged", "inconclusive"]),
   lastStepChanges: z.object({
@@ -771,10 +902,11 @@ export const MeshConvergenceRecordSchema = z.object({
   const completeRungs = record.rungs.filter((rung) =>
     rung.status === "complete"
       && rung.totalDofs !== undefined
-      && rung.probeDisplacement !== undefined
       && rung.rawElementPeakVonMises !== undefined
   );
+  const displacements = convergenceDisplacements(completeRungs);
   if (completeRungs.length !== 3
+    || !displacements
     || completeRungs.some((rung, index) => index > 0 && rung.totalDofs! <= completeRungs[index - 1]!.totalDofs!)) {
     if (record.classification !== "inconclusive") {
       context.addIssue({
@@ -800,7 +932,7 @@ export const MeshConvergenceRecordSchema = z.object({
     return scale <= Number.MIN_VALUE ? 0 : Math.abs(current - previous) / scale;
   };
   const expectedChanges = {
-    displacement: relativeChange(medium.probeDisplacement!, fine.probeDisplacement!),
+    displacement: relativeChange(displacements[1]!, displacements[2]!),
     stress: relativeChange(medium.rawElementPeakVonMises!, fine.rawElementPeakVonMises!)
   };
   const expectedClassification = expectedChanges.displacement <= 0.05 + 1e-12
@@ -825,6 +957,46 @@ export const MeshConvergenceRecordSchema = z.object({
   }
 });
 
+const shortText = z.string().max(300);
+
+/** One part of a run's setup in plain words, so that two runs can be compared. */
+export const RunSetupItemSchema = z.object({
+  key: shortText,
+  label: shortText,
+  parts: z.array(shortText).max(8),
+  /** The same words in US units, where they differ. */
+  partsUS: z.array(shortText).max(8).optional(),
+  /** Tells apart values that read the same. */
+  digest: shortText
+});
+
+/** What stays of a finished run once a later one replaces its fields. */
+export const RunHistoryRecordSchema = z.object({
+  version: z.literal(1),
+  runId: boundedId,
+  studyId: boundedId,
+  finishedAt: shortText,
+  /** The load case, combination or envelope that the figures belong to, when the run solved several. */
+  caseName: shortText.optional(),
+  mesh: z.object({ nodes: z.number().int().positive(), elements: z.number().int().positive() }).optional(),
+  /** Share of the load carried, when the part could not take all of it. */
+  loadFraction: z.number().min(0).max(1).optional(),
+  figures: z.array(z.object({ id: shortText, value: z.number(), units: shortText })).max(12),
+  setup: z.array(RunSetupItemSchema).max(200),
+  /** Covers everything the solver read, also what `setup` has no words for. */
+  setupDigest: shortText,
+  /** Set when a project file is opened, whatever the file says: the record is then the file's own claim. */
+  importedFromFile: z.boolean().optional()
+});
+/** Runs kept for each study. */
+export const RUN_HISTORY_LIMIT = 20;
+
+/** A record this version cannot read is left out; it never keeps a project from opening. */
+const RunHistorySchema = z.array(z.unknown()).transform((records) => records.flatMap((record) => {
+  const parsed = RunHistoryRecordSchema.safeParse(record);
+  return parsed.success ? [parsed.data] : [];
+})).optional().catch(undefined);
+
 export const ProjectSchema = z.object({
   id: boundedId,
   name: z.string().min(1).max(MAX_PROJECT_NAME_LENGTH),
@@ -833,6 +1005,8 @@ export const ProjectSchema = z.object({
   geometryFiles: z.array(GeometryFileSchema),
   customMaterials: z.array(CustomMaterialSchema).optional(),
   convergenceRecords: z.array(MeshConvergenceRecordSchema).optional(),
+  /** Finished runs of every study, oldest first. */
+  runHistory: RunHistorySchema,
   studies: z.array(StudySchema),
   createdAt: z.string(),
   updatedAt: z.string()
@@ -840,11 +1014,14 @@ export const ProjectSchema = z.object({
 
 // Keep the public schemas' full diagnostic contract. At the untrusted local
 // boundary the same constraints stop after the first cross-reference issue.
-const LocalStudySchema = z.preprocess(migrateLegacyStructuralVariants, z.union([
+const LocalStudySchema = z.preprocess(prepareStoredStudy, z.union([
   StaticStudyBaseSchema.superRefine(firstIssueOnly((study, context) => validateStructuralVariants(study, context, true))),
   DynamicStudyBaseSchema.superRefine(firstIssueOnly((study, context) => validateStructuralVariants(study, context, false))),
   ModalStudySchema,
-  ThermalStudySchema
+  BucklingStudySchema,
+  HarmonicStudySchema,
+  ThermalStudySchema,
+  UnsupportedStudySchema
 ]));
 const LocalProjectSchema = ProjectSchema.extend({ studies: z.array(LocalStudySchema) });
 export function safeParseLocalProject(value: unknown) {
@@ -864,10 +1041,104 @@ export const MeshSummarySchema = z.object({
   resultSampleCoordinateSpace: z.string().optional()
 });
 
+/**
+ * Relative residual above which a linear solve is worth a warning. On the
+ * cantilever and beam samples a residual of 1e-6 moves the displacements by
+ * about 1e-10 of their maximum. A part a thousand times worse conditioned would
+ * still be far inside its own mesh error at this level, which is also where
+ * commercial iterative solvers stop by default.
+ */
+export const SIGNIFICANT_RELATIVE_RESIDUAL = 1e-6;
+
+/**
+ * What the solve itself recorded, kept with its result so labels, checks and
+ * the report never have to be re-derived from an editable study. Every field is
+ * a measurement; an absent one was not measured.
+ */
+export const SolveRecordSchema = z.object({
+  version: z.literal(1),
+  solvedAt: z.string().max(64).optional(),
+  /** Wall time of the solve, without meshing. */
+  solveMs: z.number().nonnegative().optional(),
+  mesh: z.object({
+    elementType: z.enum(["Tet4", "Tet10", "mixed"]),
+    nodes: z.number().int().positive(),
+    elements: z.number().int().positive(),
+    totalDofs: z.number().int().positive(),
+    freeDofs: z.number().int().nonnegative(),
+    elementSizeMm: z.number().positive().optional(),
+    preset: MeshQualitySchema.optional(),
+    /** Elements outside the shape thresholds of the mesh quality report. */
+    flaggedElements: z.number().int().nonnegative().optional()
+  }),
+  equations: z.object({
+    /** Largest relative residual over every linear solve, or backward error when a direct solver reports that instead. */
+    residual: z.number().nonnegative().optional(),
+    residualKind: z.enum(["relative_residual", "backward_error"]).optional(),
+    /** Unbalanced force over applied force (structural) or heat (thermal). */
+    equilibriumError: z.number().nonnegative().optional()
+  }),
+  stress: z.object({
+    /** Unaveraged element peak and the nodal average at the same surface node, in the summary's stress units. */
+    elementPeak: z.number().nonnegative(),
+    nodalAverageAtPeak: z.number().nonnegative().optional(),
+    /** Relative energy-norm error estimate, when the solver reports one. */
+    energyNormError: z.number().nonnegative().optional(),
+    peakPointMm: Vec3Schema.optional(),
+    peakSite: z.enum(["support_edge", "inside_corner", "elsewhere"]).optional(),
+    distanceToSupportMm: z.number().nonnegative().optional()
+  }).optional(),
+  /** The body with the lowest safety factor and its material, where the bodies differ in strength. */
+  governingBody: z.object({ body: z.string().max(256), material: z.string().max(256) }).optional(),
+  /** First natural frequency the transient solver used to set its damping. */
+  fundamentalFrequencyHz: z.number().positive().optional()
+});
+
 export const ResultPeakLocationSchema = z.object({
   surfaceMeshId: boundedId,
   surfaceNodeIndex: z.number().int().min(0),
   elementIndex: z.number().int().min(0).optional()
+});
+
+/** Mirrors @openfea/core CoreFrequencyResponse. */
+export const FrequencyResponseSummarySchema = z.object({
+  analysisType: z.literal("harmonic_response"),
+  method: z.literal("mode_superposition"),
+  dampingRatio: finiteNumber.positive(),
+  minimumHz: finiteNumber.nonnegative(),
+  maximumHz: finiteNumber.positive(),
+  frequenciesHz: z.array(finiteNumber.nonnegative()).min(1),
+  displacementAmplitudes: z.array(finiteNumber.nonnegative()).min(1),
+  displacementUnits: z.string().max(MAX_RESULT_UNIT_LENGTH),
+  peakFrequencyHz: finiteNumber.nonnegative(),
+  modeFrequenciesHz: z.array(finiteNumber.positive()),
+  warning: z.string().max(2_048).optional()
+}).refine((response) => response.displacementAmplitudes.length === response.frequenciesHz.length, {
+  message: "A frequency response needs one amplitude per swept frequency.",
+  path: ["displacementAmplitudes"]
+});
+
+/** Mirrors @openfea/core CoreNonlinearSummary: forces in N, areas in mm², pressures in MPa, gaps in mm. */
+export const NonlinearSummarySchema = z.object({
+  loadSteps: z.number().int().min(1),
+  /** Share of the load the part carries. Below 1 it gave way, and every result is at that share. */
+  loadFraction: finiteNumber.positive().max(1),
+  contacts: z.array(z.object({
+    source: z.string(),
+    target: z.string(),
+    force: Vec3Schema,
+    areaInContact: finiteNumber.nonnegative(),
+    totalArea: finiteNumber.nonnegative(),
+    maximumPressure: finiteNumber.nonnegative(),
+    maximumGap: finiteNumber.nonnegative(),
+    slidingFraction: finiteNumber.min(0).max(1).optional()
+  })).optional(),
+  plasticity: z.object({
+    maxPlasticStrain: finiteNumber.nonnegative(),
+    yieldedElements: z.number().int().nonnegative(),
+    elementCount: z.number().int().nonnegative()
+  }).optional(),
+  warning: z.string().max(2_048).optional()
 });
 
 export const StructuralResultSummarySchema = z.object({
@@ -887,9 +1158,12 @@ export const StructuralResultSummarySchema = z.object({
   reactionForceUnits: z.string().max(MAX_RESULT_UNIT_LENGTH),
   resultTier: ResultProvenanceTierSchema.optional(),
   provenance: ResultProvenanceSchema.optional(),
+  /** Optional and additive: results saved before it existed omit it; an unreadable one is dropped, not fatal. */
+  solveRecord: SolveRecordSchema.optional().catch(undefined),
   diagnostics: z.array(DiagnosticSchema).optional().default([]),
   loadSummary: z
     .object({
+      /** Magnitudes of the applied forces added up, in `reactionForceUnits`. Absent where something other than a force stresses the part too. */
       appliedLoadMagnitude: z.number().optional(),
       peakReactionForce: z.number().optional(),
       currentFrameReactionForce: z.number().optional(),
@@ -912,6 +1186,10 @@ export const StructuralResultSummarySchema = z.object({
       peakDisplacement: z.number()
     })
     .optional(),
+  /** Present for a frequency response, whose stress and displacement are amplitudes at `peakFrequencyHz`. */
+  frequencyResponse: FrequencyResponseSummarySchema.optional(),
+  /** Present when contact could open or slide, or materials could yield. */
+  nonlinear: NonlinearSummarySchema.optional(),
   /** Reported peaks located on the solver surface mesh; absent when a peak is not on it. */
   peakLocations: z
     .object({
@@ -936,29 +1214,63 @@ export const ModalMassParticipationSchema = z.object({
     effectiveMass: FiniteTripleSchema,
     effectiveMassRatio: FiniteTripleSchema,
     cumulativeEffectiveMassRatio: FiniteTripleSchema
-  })).max(10)
+  })).max(MAX_MODE_COUNT)
 });
 
 export const ModalResultSummarySchema = z.object({
   analysisType: z.literal("modal_analysis"),
-  requestedModeCount: z.number().int().min(1).max(10),
-  convergedModeCount: z.number().int().min(0).max(10),
+  requestedModeCount: z.number().int().min(1).max(MAX_MODE_COUNT),
+  convergedModeCount: z.number().int().min(0).max(MAX_MODE_COUNT),
   modes: z.array(z.object({
     modeIndex: z.number().int().min(1),
     frequencyHz: z.number().positive(),
     eigenvalue: z.number().positive(),
     scaledResidual: z.number().nonnegative(),
     fieldId: z.string()
-  })).max(10),
+  })).max(MAX_MODE_COUNT),
   /** Optional: modal results saved before participation was reported omit it. */
   massParticipation: ModalMassParticipationSchema.optional(),
   warning: z.string().optional(),
   resultTier: ResultProvenanceTierSchema.optional(),
   provenance: ResultProvenanceSchema.optional(),
+  /** Optional and additive: results saved before it existed omit it; an unreadable one is dropped, not fatal. */
+  solveRecord: SolveRecordSchema.optional().catch(undefined),
   diagnostics: z.array(DiagnosticSchema).optional().default([])
 }).superRefine((summary, context) => {
   if (summary.modes.length !== summary.convergedModeCount) {
     context.addIssue({ code: z.ZodIssueCode.custom, path: ["modes"], message: "Modal mode entries must match the converged mode count." });
+  }
+});
+
+/** Mirrors @openfea/core CoreBucklingSolveSummary. */
+export const BucklingResultSummarySchema = z.object({
+  analysisType: z.literal("linear_buckling"),
+  requestedModeCount: z.number().int().min(1).max(MAX_MODE_COUNT),
+  convergedModeCount: z.number().int().min(0).max(MAX_MODE_COUNT),
+  modes: z.array(z.object({
+    modeIndex: z.number().int().min(1),
+    /** Multiplier on every applied load at which this mode appears. */
+    loadFactor: finiteNumber.positive(),
+    scaledResidual: z.number().nonnegative(),
+    fieldId: z.string()
+  })).max(MAX_MODE_COUNT),
+  /** The linear static solution under the applied loads, which the factors multiply. */
+  reference: z.object({
+    maxStress: finiteNumber,
+    maxStressUnits: z.string().max(MAX_RESULT_UNIT_LENGTH),
+    maxDisplacement: finiteNumber,
+    maxDisplacementUnits: z.string().max(MAX_RESULT_UNIT_LENGTH),
+    /** Load factor at which the part first reaches yield. */
+    yieldLoadFactor: finiteNumber.positive().optional()
+  }),
+  warning: z.string().max(2_048).optional(),
+  resultTier: ResultProvenanceTierSchema.optional(),
+  provenance: ResultProvenanceSchema.optional(),
+  solveRecord: SolveRecordSchema.optional().catch(undefined),
+  diagnostics: z.array(DiagnosticSchema).optional().default([])
+}).superRefine((summary, context) => {
+  if (summary.modes.length !== summary.convergedModeCount) {
+    context.addIssue({ code: z.ZodIssueCode.custom, path: ["modes"], message: "Buckling mode entries must match the converged mode count." });
   }
 });
 
@@ -976,10 +1288,12 @@ export const ThermalResultSummarySchema = z.object({
   energyBalanceRelativeError: z.number().nonnegative(),
   resultTier: ResultProvenanceTierSchema.optional(),
   provenance: ResultProvenanceSchema.optional(),
+  /** Optional and additive: results saved before it existed omit it; an unreadable one is dropped, not fatal. */
+  solveRecord: SolveRecordSchema.optional().catch(undefined),
   diagnostics: z.array(DiagnosticSchema).optional().default([])
 });
 
-export const ResultSummarySchema = z.union([StructuralResultSummarySchema, ModalResultSummarySchema, ThermalResultSummarySchema]);
+export const ResultSummarySchema = z.union([StructuralResultSummarySchema, ModalResultSummarySchema, BucklingResultSummarySchema, ThermalResultSummarySchema]);
 
 export const RunVariantKindSchema = z.enum(["case", "combination", "envelope"]);
 export const GoverningVariantIndexSchema = z.object({
@@ -1010,6 +1324,8 @@ export const RunEventSchema = z.object({
   type: z.enum(["state", "progress", "message", "log", "diagnostic", "complete", "cancelled", "error"]),
   progress: z.number().min(0).max(100).optional(),
   message: z.string(),
+  /** Why a run failed, for error events: the solver's own code, such as `singular-system`. */
+  code: z.string().optional(),
   diagnostic: DiagnosticSchema.optional(),
   elapsedMs: z.number().min(0).optional(),
   estimatedDurationMs: z.number().min(0).optional(),
@@ -1019,11 +1335,18 @@ export const RunEventSchema = z.object({
 
 export type Diagnostic = z.infer<typeof DiagnosticSchema>;
 export type StudyAnalysisType = z.infer<typeof StudyAnalysisTypeSchema>;
+/** Includes the inert `"unsupported"` stand-in; `StudyAnalysisType` does not. */
+export type StudyType = Study["type"];
+export type ConstraintType = Constraint["type"];
+export type LoadType = Load["type"];
 export type MeshQuality = z.infer<typeof MeshQualitySchema>;
 export type SolverBackend = z.infer<typeof SolverBackendSchema>;
 export type SimulationFidelity = z.infer<typeof SimulationFidelitySchema>;
 export type DynamicSolverSettings = z.infer<typeof DynamicSolverSettingsSchema>;
 export type ModalSolverSettings = z.infer<typeof ModalSolverSettingsSchema>;
+export type BucklingSolverSettings = z.infer<typeof BucklingSolverSettingsSchema>;
+export type HarmonicSolverSettings = z.infer<typeof HarmonicSolverSettingsSchema>;
+export type StaticSolverSettings = z.infer<typeof StaticSolverSettingsSchema>;
 export type MeshConnection = z.infer<typeof MeshConnectionSchema>;
 export type MeshLocalSize = z.infer<typeof MeshLocalSizeSchema>;
 export type Material =z.infer<typeof MaterialSchema>;
@@ -1049,14 +1372,41 @@ export type MeshQualityMetrics = z.infer<typeof MeshQualityMetricsSchema>;
 export type StructuralResultSummary = Omit<z.infer<typeof StructuralResultSummarySchema>, "diagnostics"> & { diagnostics?: Diagnostic[] };
 export type ModalMassParticipation = z.infer<typeof ModalMassParticipationSchema>;
 export type ModalResultSummary = Omit<z.infer<typeof ModalResultSummarySchema>, "diagnostics"> & { diagnostics?: Diagnostic[] };
+export type BucklingResultSummary = Omit<z.infer<typeof BucklingResultSummarySchema>, "diagnostics"> & { diagnostics?: Diagnostic[] };
+export type FrequencyResponseSummary = z.infer<typeof FrequencyResponseSummarySchema>;
+export type NonlinearSummary = z.infer<typeof NonlinearSummarySchema>;
 export type ThermalResultSummary = Omit<z.infer<typeof ThermalResultSummarySchema>, "diagnostics"> & { diagnostics?: Diagnostic[] };
-export type ResultSummary = StructuralResultSummary | ModalResultSummary | ThermalResultSummary;
+export type ResultSummary = StructuralResultSummary | ModalResultSummary | BucklingResultSummary | ThermalResultSummary;
 export type RunVariantKind = z.infer<typeof RunVariantKindSchema>;
 export type GoverningVariantIndex = z.infer<typeof GoverningVariantIndexSchema>;
-export type RunVariantResult = Omit<z.infer<typeof RunVariantResultSchema>, "summary"> & { summary: ResultSummary };
+/** The solid mesh of a result. Mirrors `CoreVolumeMesh` of @openfea/core. */
+export interface ResultVolumeMesh {
+  /** x, y, z per node, undeformed, in the coordinates of the result surface mesh. */
+  nodePositions: Float32Array;
+  connectivity: Uint32Array;
+  nodesPerElement: 4 | 10;
+  /** Yield strength at each node in MPa, 0 where its material has none. */
+  yieldStrengths?: Float32Array;
+}
+/** The fields inside the part at one moment, or of one mode. Mirrors `CoreVolumeState`. */
+export interface ResultVolumeState {
+  frameIndex?: number;
+  modeIndex?: number;
+  fields: Array<{ type: ResultFieldType; component?: StressComponent; units: string; values: Float32Array }>;
+  /** x, y, z per node, in the unit of the displacement or mode-shape field. */
+  displacement?: Float32Array;
+}
+export type RunVariantResult = Omit<z.infer<typeof RunVariantResultSchema>, "summary"> & {
+  summary: ResultSummary;
+  /** Values inside the part. Kept out of the schema: they are typed arrays, stored on this device only or encoded in a project file. */
+  volumeStates?: ResultVolumeState[];
+};
 export type RunVariantRef = z.infer<typeof RunVariantRefSchema>;
 export type MeshConvergenceRung = z.infer<typeof MeshConvergenceRungSchema>;
 export type MeshConvergenceRecord = z.infer<typeof MeshConvergenceRecordSchema>;
+export type RunSetupItem = z.infer<typeof RunSetupItemSchema>;
+export type RunHistoryRecord = z.infer<typeof RunHistoryRecordSchema>;
+export type SolveRecord = z.infer<typeof SolveRecordSchema>;
 export type StudyRun = z.infer<typeof StudyRunSchema>;
 export type Study = z.infer<typeof StudySchema>;
 export type Project = z.infer<typeof ProjectSchema>;
@@ -1068,6 +1418,13 @@ export type SafetyFactorBasis = z.infer<typeof SafetyFactorBasisSchema>;
 export type RunTimingEstimate = Pick<RunEvent, "elapsedMs" | "estimatedDurationMs" | "estimatedRemainingMs">;
 
 export function classifyResultProvenance(provenance: ResultProvenance | undefined): ResultProvenanceTier {
+  if (provenance?.solver === IMPORTED_PROJECT_SOLVER) return "imported_file";
+  const tier = claimedProvenanceTier(provenance);
+  // A file can claim a finite element solve; only a run here can show it.
+  return tier === "production_fea" && provenance?.importedFromFile ? "imported_file" : tier;
+}
+
+function claimedProvenanceTier(provenance: ResultProvenance | undefined): ResultProvenanceTier {
   if (!provenance) return "unknown";
   if (isLegacyResultProvenance(provenance)) return "imported_legacy";
   if (provenance.kind === "analytical_benchmark") return "analytical_benchmark";
@@ -1093,14 +1450,26 @@ export function isRunResultReadyStatus(status: StudyRun["status"]): boolean {
   return terminalRunResultStatuses.has(status);
 }
 
+/** Core solvers that assemble and solve real volume elements. */
+const CORE_VOLUME_SOLVERS: ReadonlySet<string> = new Set([
+  "opencae-core-cloud",
+  "opencae-core-sparse-tet",
+  "opencae-core-nonlinear-tet",
+  "opencae-core-mdof-tet",
+  "opencae-core-modal-tet",
+  "opencae-core-buckling-tet",
+  "opencae-core-harmonic-tet",
+  "opencae-core-steady-thermal"
+]);
+
 export function isPreviewResultProvenance(provenance: ResultProvenance | undefined): boolean {
   if (!provenance) return false;
   return provenance.solver === "opencae-core-preview-sdof" ||
     provenance.solver === "opencae-core-preview-tet4" ||
-    // Browser-local structured blocks are reconstructed from display metadata,
-    // not from a volume mesh of the source geometry.  Never allow a producer to
-    // promote that proxy to production merely by claiming computed Core output.
-    (provenance.meshSource === "structured_block_core" && provenance.solver !== "opencae-core-cloud") ||
+    // A structured block is the exact geometry of the built-in block models (an
+    // upload always needs a volume mesh), so a Core solve on it is computed FEA.
+    // Any other solver claiming that mesh source stays a preview.
+    (provenance.meshSource === "structured_block_core" && !CORE_VOLUME_SOLVERS.has(provenance.solver)) ||
     provenance.meshSource === "structured_block_proxy" ||
     provenance.meshSource === "display_bounds_proxy" ||
     provenance.resultSource === "computed_preview";
@@ -1134,11 +1503,18 @@ const FAILURE_ASSESSMENT_WORDING: Record<SafetyFactorStrength, { limit: string; 
  * the study's basis after re-basing the summary. It defaults to yield.
  */
 export function assessResultFailure(
-  summary: Pick<StructuralResultSummary, "safetyFactor" | "maxStress" | "maxStressUnits">,
+  summary: Pick<StructuralResultSummary, "safetyFactor" | "maxStress" | "maxStressUnits" | "solveRecord">,
   strength: SafetyFactorStrength = "yield"
 ): FailureAssessment {
   const wording = FAILURE_ASSESSMENT_WORDING[strength] ?? FAILURE_ASSESSMENT_WORDING.yield;
   const safetyFactor = Number(summary.safetyFactor);
+  if (summary.maxStress === 0) {
+    return {
+      status: "unknown",
+      title: "No stress in the part",
+      message: "The loads do not strain the part. A load on a face that is fixed goes straight into the support. Check where the loads and supports are."
+    };
+  }
   if (!Number.isFinite(safetyFactor) || safetyFactor <= 0) {
     return {
       status: "unknown",
@@ -1147,12 +1523,14 @@ export function assessResultFailure(
     };
   }
 
-  const stressText = `${formatAssessmentNumber(summary.maxStress)} ${summary.maxStressUnits}`;
+  // The highest stress of a part with several materials can sit in a stronger body than the one that yields.
+  const governing = summary.solveRecord?.governingBody;
+  const factorText = `Safety factor is ${formatAssessmentNumber(safetyFactor)}${governing ? `, lowest in ${governing.body} (${governing.material})` : ""}.`;
   if (safetyFactor < 1) {
     return {
       status: "fail",
       title: wording.failTitle,
-      message: `Peak stress is ${stressText}, which exceeds ${wording.limit}.`
+      message: `${factorText} ${governing ? "The stress there" : "Where it is lowest, the stress"} exceeds ${wording.limit}.`
     };
   }
 
@@ -1160,14 +1538,14 @@ export function assessResultFailure(
     return {
       status: "warning",
       title: "Low safety margin",
-      message: `Safety factor is ${formatAssessmentNumber(safetyFactor)}. Increase material strength, section size, or reduce load.`
+      message: `${factorText} Increase material strength, section size, or reduce load.`
     };
   }
 
   return {
     status: "pass",
     title: wording.passTitle,
-    message: `Safety factor is ${formatAssessmentNumber(safetyFactor)}. Peak stress is below ${wording.limit}.`
+    message: `${factorText} Peak stress is below ${wording.limit}.`
   };
 }
 

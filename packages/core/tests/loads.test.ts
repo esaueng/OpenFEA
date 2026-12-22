@@ -4,13 +4,9 @@ import {
   assembleNodalLoadVector,
   assembleNodalLoadVectorWithDiagnostics
 } from "../src/loads";
-import {
-  extractBoundarySurfaceFacets,
-  TET10_HRZ_EDGE_MASS_FRACTION,
-  TET10_HRZ_VERTEX_MASS_FRACTION,
-  tet10Volume
-} from "../src/mesh";
+import { extractBoundarySurfaceFacets, tet10Volume } from "../src/mesh";
 import { elevateTet4MeshToTet10 } from "../src/mesh-elevate";
+import { normalizeModelJson } from "../src/normalize";
 
 const coordinates = [
   0, 0, 0,
@@ -90,13 +86,74 @@ describe("assembleNodalLoadVector", () => {
     expect(diagnostics.perLoad[0].selectedArea).toBeCloseTo(Math.sqrt(3) / 2);
   });
 
-  test("uses facet normals when pressure direction is omitted", () => {
+  test("pushes positive pressure into the material when no direction is given", () => {
     const model = baseModel();
     model.loads = [{ name: "pressure", type: "pressure", surfaceSet: "sloped", pressure: 10 }];
 
     const vector = assembleNodalLoadVector(model, ["pressure"]);
 
-    expectApproxVector(sumVector(vector), [5, 5, 5]);
+    expectApproxVector(sumVector(vector), [-5, -5, -5]);
+  });
+
+  test("finds the inward side from the owning element, not from the facet's winding or stored normal", () => {
+    const model = baseModel();
+    const facet = model.surfaceFacets![0]!;
+    model.surfaceFacets![0] = { ...facet, nodes: [facet.nodes[0]!, facet.nodes[2]!, facet.nodes[1]!], normal: facet.normal!.map((value) => -value) as [number, number, number] };
+    model.loads = [{ name: "pressure", type: "pressure", surfaceSet: "sloped", pressure: 10 }];
+
+    expectApproxVector(sumVector(assembleNodalLoadVector(model, ["pressure"])), [-5, -5, -5]);
+  });
+
+  test("uniform pressure on a closed curved Tet10 is self-equilibrated and does the work -p dV", () => {
+    const model = tet10Model();
+    // Moving the midside node of edge (1,2) by d adds (dx + dy) / 6 to the volume of the unit element.
+    model.nodes.coordinates[5 * 3] = 0.6;
+    model.nodes.coordinates[5 * 3 + 1] = 0.6;
+    const volume = 1 / 6 + (0.1 + 0.1) / 6;
+    model.surfaceFacets = extractBoundarySurfaceFacets(model);
+    model.surfaceSets = [{ name: "skin", facets: [0, 1, 2, 3] }];
+    model.loads = [{ name: "pressure", type: "pressure", surfaceSet: "skin", pressure: 7 }];
+
+    const { vector, diagnostics } = assembleNodalLoadVectorWithDiagnostics(model, ["pressure"]);
+
+    expect(diagnostics.errors).toEqual([]);
+    for (const value of sumVector(vector)) expect(value).toBeCloseTo(0, 12);
+    for (const value of momentAboutOrigin(model.nodes.coordinates, vector)) expect(value).toBeCloseTo(0, 12);
+    // Virtual work of a uniform expansion u = x, for which dV = 3 V.
+    const work = vector.reduce((sum, force, dof) => sum + force * model.nodes.coordinates[dof]!, 0);
+    expect(work).toBeCloseTo(-7 * 3 * volume, 12);
+  });
+
+  test("integrates surface loads over the true area of curved Tri6 facets", () => {
+    const radius = 2;
+    const height = 3;
+    const model = cylinderStripModel(radius, height, 4);
+    const trueArea = Math.PI / 2 * radius * height;
+    model.loads = [
+      { name: "traction", type: "surfaceTraction", surfaceSet: "bore", traction: [0, 0, 5] },
+      { name: "directed", type: "pressure", surfaceSet: "bore", pressure: 5, direction: [0, 0, 1] },
+      { name: "pressure", type: "pressure", surfaceSet: "bore", pressure: 5 }
+    ];
+    // At 22.5 degrees per facet the quadratic arcs miss 2.5e-5 of the area; flat corner triangles miss 6.4e-3.
+    const areaTolerance = 5e-5;
+
+    const traction = assembleNodalLoadVectorWithDiagnostics(model, ["traction"]);
+    expect(traction.diagnostics.errors).toEqual([]);
+    expect(Math.abs(traction.diagnostics.perLoad[0]!.surfaceArea! / trueArea - 1)).toBeLessThan(areaTolerance);
+    expect(Math.abs(sumVector(traction.vector)[2] / (5 * trueArea) - 1)).toBeLessThan(areaTolerance);
+    const directed = assembleNodalLoadVector(model, ["directed"]);
+    expect(Math.abs(sumVector(directed)[2] / (5 * trueArea) - 1)).toBeLessThan(areaTolerance);
+
+    // True pressure is radial at every node, with the projected-area resultant.
+    const pressure = assembleNodalLoadVector(model, ["pressure"]);
+    expectApproxVector(sumVector(pressure), [-5 * radius * height, -5 * radius * height, 0]);
+    let radial = 0;
+    for (let node = 0; node < model.nodes.coordinates.length / 3; node += 1) {
+      const angle = Math.atan2(model.nodes.coordinates[node * 3 + 1]!, model.nodes.coordinates[node * 3]!);
+      const [fx, fy] = nodeForce(pressure, node);
+      radial += fx * Math.cos(angle) + fy * Math.sin(angle);
+    }
+    expect(Math.abs(radial / (-5 * trueArea) - 1)).toBeLessThan(1e-4);
   });
 
   test("assembles bodyGravity from material density and Tet4 volume", () => {
@@ -110,26 +167,26 @@ describe("assembleNodalLoadVector", () => {
     expectApproxVector(diagnostics.totalAppliedForce, [0, 0, -19.62]);
   });
 
-  test("assembles bodyGravity on Tet10 with the HRZ lumped-mass distribution", () => {
+  test("assembles bodyGravity on Tet10 with the consistent weights", () => {
     const model = baseModel();
     const elevated = elevateTet4MeshToTet10({ coordinates, elements: [[0, 1, 2, 3]] });
     model.nodes = { coordinates: elevated.coordinates };
     model.elementBlocks = [{ name: "solid", type: "Tet10", material: "steel", connectivity: elevated.elements[0]! as number[] }];
     model.surfaceFacets = extractBoundarySurfaceFacets(model);
     model.loads = [{ name: "gravity", type: "bodyGravity", acceleration: [0, 0, -9.81] }];
+    // The solver assembles the normalized model, whose connectivity is a Uint32Array.
+    const normalized = normalizeModelJson(model);
+    if (!normalized.ok) throw new Error("model did not normalize");
 
-    const { vector, diagnostics } = assembleNodalLoadVectorWithDiagnostics(model, ["gravity"]);
+    for (const input of [model, normalized.model]) {
+      const { vector, diagnostics } = assembleNodalLoadVectorWithDiagnostics(input, ["gravity"]);
 
-    expect(diagnostics.errors).toEqual([]);
-    // Total force must equal mass times acceleration regardless of order.
-    expectApproxVector(sumVector(vector), [0, 0, -19.62]);
-    expectApproxVector(diagnostics.totalAppliedForce, [0, 0, -19.62]);
-    // HRZ fractions: corners carry TET10_HRZ_VERTEX_MASS_FRACTION each,
-    // midsides TET10_HRZ_EDGE_MASS_FRACTION each.
-    const cornerForce = nodeForce(vector, 0)[2];
-    const midsideForce = nodeForce(vector, 4)[2];
-    expect(cornerForce).toBeCloseTo(-19.62 * TET10_HRZ_VERTEX_MASS_FRACTION, 10);
-    expect(midsideForce).toBeCloseTo(-19.62 * TET10_HRZ_EDGE_MASS_FRACTION, 10);
+      expect(diagnostics.errors).toEqual([]);
+      expectApproxVector(sumVector(vector), [0, 0, -19.62]);
+      expectApproxVector(diagnostics.totalAppliedForce, [0, 0, -19.62]);
+      for (const node of [0, 1, 2, 3]) expect(nodeForce(vector, node)[2]).toBeCloseTo(-19.62 * (-1 / 20), 10);
+      for (const node of [4, 5, 6, 7, 8, 9]) expect(nodeForce(vector, node)[2]).toBeCloseTo(-19.62 / 5, 10);
+    }
   });
 
   test("normalizes a non-unit pressure direction instead of scaling the load", () => {
@@ -227,10 +284,10 @@ describe("assembleNodalLoadVector", () => {
     expect(result.diagnostics.errors).toEqual([]);
     expectApproxVector(sumVector(result.vector), [2, -1, 0.5]);
     for (const node of [0, 1, 2, 3]) expectApproxVector(nodeForce(result.vector, node), [0.5, -0.25, 0.125]);
-    expect(result.diagnostics.perLoad[0]).toMatchObject({ volume: 1 / 6, distribution: "hrz_volume" });
+    expect(result.diagnostics.perLoad[0]).toMatchObject({ volume: 1 / 6, distribution: "consistent_volume" });
   });
 
-  test("uses positive HRZ Tet10 body-force weights and conserves the exact resultant", () => {
+  test("does the exact virtual work of a Tet10 body force on every quadratic field", () => {
     const model = tet10Model();
     model.loads = [{ name: "body", type: "bodyForceDensity", elementSet: "all", forceDensity: [0, 0, 60] }];
 
@@ -239,14 +296,15 @@ describe("assembleNodalLoadVector", () => {
     expect(result.diagnostics.errors).toEqual([]);
     expect(tet10Volume(model.nodes.coordinates, model.elementBlocks[0].connectivity)).toBeCloseTo(1 / 6, 12);
     expectApproxVector(sumVector(result.vector), [0, 0, 10]);
-    for (const node of [0, 1, 2, 3]) {
-      expect(nodeForce(result.vector, node)[2]).toBeCloseTo(10 * TET10_HRZ_VERTEX_MASS_FRACTION, 12);
-      expect(nodeForce(result.vector, node)[2]).toBeGreaterThan(0);
-    }
-    for (const node of [4, 5, 6, 7, 8, 9]) {
-      expect(nodeForce(result.vector, node)[2]).toBeCloseTo(10 * TET10_HRZ_EDGE_MASS_FRACTION, 12);
-      expect(nodeForce(result.vector, node)[2]).toBeGreaterThan(0);
-    }
+    for (const node of [0, 1, 2, 3]) expect(nodeForce(result.vector, node)[2]).toBeCloseTo(-10 / 20, 12);
+    for (const node of [4, 5, 6, 7, 8, 9]) expect(nodeForce(result.vector, node)[2]).toBeCloseTo(10 / 5, 12);
+    // Integrals of 1, x, x² and xy over the unit element are 1/6, 1/24, 1/60 and 1/120.
+    const workOf = (field: (x: number, y: number) => number) => Array.from({ length: 10 }, (_, node) =>
+      nodeForce(result.vector, node)[2] * field(model.nodes.coordinates[node * 3]!, model.nodes.coordinates[node * 3 + 1]!)
+    ).reduce((sum, value) => sum + value, 0);
+    expect(workOf((x) => x)).toBeCloseTo(60 / 24, 12);
+    expect(workOf((x) => x * x)).toBeCloseTo(60 / 60, 12);
+    expect(workOf((x, y) => x * y)).toBeCloseTo(60 / 120, 12);
   });
 
   test("distributes a remote force as an equilibrated six-component wrench", () => {
@@ -385,6 +443,27 @@ function tet10Model(): OpenFEAModelJson {
   model.elementSets = [{ name: "all", elements: [0] }];
   model.surfaceFacets = [];
   model.surfaceSets = [];
+  return model;
+}
+
+/** Tri6 facets on a quarter cylinder about z, midside nodes on the circle, outward winding. */
+function cylinderStripModel(radius: number, height: number, divisions: number): OpenFEAModelJson {
+  const model = baseModel();
+  const nodes: number[] = [];
+  const at = (i: number, k: number) => i * 3 + k;
+  for (let i = 0; i <= 2 * divisions; i += 1) {
+    const angle = (i / (2 * divisions)) * (Math.PI / 2);
+    for (let k = 0; k <= 2; k += 1) nodes.push(radius * Math.cos(angle), radius * Math.sin(angle), (k / 2) * height);
+  }
+  model.nodes = { coordinates: nodes };
+  model.surfaceFacets = [];
+  for (let i = 0; i < 2 * divisions; i += 2) {
+    model.surfaceFacets.push(
+      { id: i, element: 0, elementFace: 0, nodes: [at(i, 0), at(i + 2, 0), at(i + 2, 2), at(i + 1, 0), at(i + 2, 1), at(i + 1, 1)] },
+      { id: i + 1, element: 0, elementFace: 0, nodes: [at(i, 0), at(i + 2, 2), at(i, 2), at(i + 1, 1), at(i + 1, 2), at(i, 1)] }
+    );
+  }
+  model.surfaceSets = [{ name: "bore", facets: model.surfaceFacets.map((facet) => facet.id) }];
   return model;
 }
 

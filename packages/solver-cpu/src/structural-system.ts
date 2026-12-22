@@ -5,6 +5,8 @@ import {
   type LoadAssemblyDiagnostics,
   type NormalizedOpenFEAModel
 } from "@openfea/core";
+import type { Kernel } from "@openfea/kernel";
+import { findFreeMotions } from "./free-motion";
 import { computeTet4Geometry } from "./geometry";
 import {
   computeTet10Volume,
@@ -37,7 +39,7 @@ export type PreparedStructuralSystem = {
     connectionCount: number;
     equationCount: number;
     unmatchedSourceNodes: number;
-    formulation: "node-to-surface-penalty-mpc";
+    formulation: "mortar-penalty";
     kinematics: "small_sliding";
   };
   free: Int32Array;
@@ -50,12 +52,23 @@ export function prepareStructuralSystem(
   loadNames: string[] = [],
   hooks?: SolverHooks,
   analysisLabel: "Dynamic" | "Modal" = "Dynamic",
-  massFloor = analysisLabel === "Dynamic" ? 1e-12 : 0
+  massFloor = analysisLabel === "Dynamic" ? 1e-12 : 0,
+  kernel?: Kernel
 ): { ok: true; system: PreparedStructuralSystem } | { ok: false; error: CpuSolverError } {
-  const stiffness = assembleSparseStiffness(model, hooks, boundaryConditionNames);
+  const stiffness = assembleSparseStiffness(model, hooks, boundaryConditionNames, kernel);
   if (!stiffness.ok) return stiffness;
   const constraints = collectConstraints(model, boundaryConditionNames);
   if (!constraints.ok) return constraints;
+  // Vibration has no meaning for a part that can drift away. In a run over time that is just motion.
+  if (analysisLabel === "Modal" && findFreeMotions(model, constraints.values, boundaryConditionNames, stiffness.joint ? [stiffness.joint] : []).length) {
+    return {
+      ok: false,
+      error: {
+        code: "insufficient-modal-constraints",
+        message: "The supports and contacts leave part of the model free to move. Vibration analysis needs every part held: add a support, or a tie where parts stick together."
+      }
+    };
+  }
   const free = enumerateFreeDofs(model.counts.nodes * 3, constraints.values);
   const loadAssembly = assembleNodalLoadVectorWithDiagnostics(model, loadNames);
   if (loadAssembly.diagnostics.errors.length > 0) {
@@ -178,14 +191,16 @@ export function assembleLumpedMass(model: NormalizedOpenFEAModel, analysisLabel:
   return { ok: true, dofMass, totalMass };
 }
 
+/** Full vector from free values, with `constraintScale` times the prescribed value at each constrained DOF. */
 export function expandFreeVector(
   dofs: number,
   free: Int32Array,
   reduced: Float64Array,
-  constraints?: Map<number, number>
+  constraints?: Map<number, number>,
+  constraintScale = 1
 ): Float64Array {
   const full = new Float64Array(dofs);
-  for (const [dof, value] of constraints ?? []) full[dof] = value;
+  for (const [dof, value] of constraints ?? []) if (value !== 0) full[dof] = constraintScale * value;
   for (let index = 0; index < free.length; index += 1) full[free[index]] = reduced[index];
   return full;
 }

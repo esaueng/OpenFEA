@@ -1,0 +1,175 @@
+import * as THREE from "three";
+import { describe, expect, test, vi } from "vitest";
+import { ResultSurfaceView } from "../results/resultSurfaceView";
+import { captureExcludedObjects, createRenderedFrameCaptureController, opaqueContentCropRect, REPORT_CAPTURE_BACKGROUND, renderReportCapture, reportCaptureBounds } from "./reportCapture";
+
+function expectVectorCloseTo(actual: THREE.Vector3, expected: number[]) {
+  expect(actual.x).toBeCloseTo(expected[0] ?? 0);
+  expect(actual.y).toBeCloseTo(expected[1] ?? 0);
+  expect(actual.z).toBeCloseTo(expected[2] ?? 0);
+}
+
+describe("report capture", () => {
+  test("captures pixels only after the requested WebGL frame has rendered", async () => {
+    let afterRender: (() => void) | null = null;
+    let renderedPixels = "data:image/png;base64,initial-frame";
+    const invalidate = vi.fn();
+    const readPixels = vi.fn(() => renderedPixels);
+    const unsubscribe = vi.fn();
+    const controller = createRenderedFrameCaptureController({
+      invalidate,
+      readPixels,
+      subscribeAfterRender: (callback) => {
+        afterRender = callback;
+        return unsubscribe;
+      }
+    });
+
+    const capture = controller.capture();
+    expect(invalidate).toHaveBeenCalledOnce();
+    expect(readPixels).not.toHaveBeenCalled();
+
+    renderedPixels = "data:image/png;base64,peak-frame";
+    afterRender!();
+
+    await expect(capture).resolves.toBe("data:image/png;base64,peak-frame");
+    expect(readPixels).toHaveBeenCalledOnce();
+    controller.dispose();
+    expect(unsubscribe).toHaveBeenCalledOnce();
+  });
+
+  test("report capture renders white-background tight-fit frames, then restores the live viewer", () => {
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color("#070b10");
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(2, 1, 1));
+    mesh.position.set(5, 0, 0);
+    scene.add(mesh);
+    const hidden = new THREE.Mesh(new THREE.BoxGeometry(80, 80, 80));
+    hidden.visible = false;
+    scene.add(hidden);
+    const camera = new THREE.PerspectiveCamera(42, 1.6);
+    camera.position.set(40, 40, 40);
+    camera.lookAt(5, 0, 0);
+    camera.updateMatrixWorld();
+    const originalQuaternion = camera.quaternion.clone();
+
+    const renderedFrames: Array<{ background: string | null; position: THREE.Vector3 }> = [];
+    const gl = {
+      render: vi.fn((renderScene: THREE.Scene, renderCamera: THREE.Camera) => {
+        renderedFrames.push({
+          background: renderScene.background instanceof THREE.Color ? `#${renderScene.background.getHexString()}` : null,
+          position: renderCamera.position.clone()
+        });
+      }),
+      domElement: { toDataURL: vi.fn(() => "data:image/png;base64,report-frame") }
+    };
+
+    const png = renderReportCapture(gl, scene, camera);
+
+    expect(png).toBe("data:image/png;base64,report-frame");
+    expect(renderedFrames).toHaveLength(2);
+    // The captured frame renders on the report page background, framed tight on
+    // the visible mesh (the invisible box must not inflate the fit).
+    expect(renderedFrames[0]!.background).toBe(REPORT_CAPTURE_BACKGROUND);
+    expect(renderedFrames[0]!.position.distanceTo(new THREE.Vector3(5, 0, 0))).toBeLessThan(6);
+    // The repaint after the capture restores the interactive viewer exactly.
+    expect(renderedFrames[1]!.background).toBe("#070b10");
+    expectVectorCloseTo(renderedFrames[1]!.position, [40, 40, 40]);
+    expect(scene.background instanceof THREE.Color && `#${scene.background.getHexString()}`).toBe("#070b10");
+    expectVectorCloseTo(camera.position, [40, 40, 40]);
+    expect(camera.quaternion.angleTo(originalQuaternion)).toBeCloseTo(0);
+  });
+
+  test("capture hides tagged view-gizmo objects while retaining model annotations", () => {
+    const scene = new THREE.Scene();
+    const model = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1));
+    const annotation = new THREE.Mesh(new THREE.SphereGeometry(0.1));
+    annotation.userData.openfeaAnnotation = true;
+    const gizmo = new THREE.Group();
+    gizmo.userData.openfeaCaptureExclude = true;
+    gizmo.add(new THREE.Mesh(new THREE.BoxGeometry(100, 100, 100)));
+    scene.add(model, annotation, gizmo);
+    const camera = new THREE.PerspectiveCamera(42, 1.6);
+    camera.position.set(4, 4, 4);
+    camera.lookAt(0, 0, 0);
+    const visibility: Array<{ annotation: boolean; gizmo: boolean }> = [];
+    const gl = {
+      render: vi.fn(() => visibility.push({ annotation: annotation.visible, gizmo: gizmo.visible })),
+      domElement: { toDataURL: vi.fn(() => "data:image/png;base64,capture") }
+    };
+
+    expect(captureExcludedObjects(scene)).toEqual([gizmo]);
+    renderReportCapture(gl, scene, camera);
+    expect(visibility).toEqual([
+      { annotation: true, gizmo: false },
+      { annotation: true, gizmo: true }
+    ]);
+  });
+
+  test("orthographic report capture restores position, orientation, and frustum", () => {
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color("#070b10");
+    scene.add(new THREE.Mesh(new THREE.BoxGeometry(4, 2, 1)));
+    const camera = new THREE.OrthographicCamera(-12, 12, 8, -8, 0.1, 1000);
+    camera.zoom = 1.7;
+    camera.position.set(10, 12, 8);
+    camera.up.set(0, 0, 1);
+    camera.lookAt(0, 0, 0);
+    camera.updateProjectionMatrix();
+    camera.updateMatrixWorld();
+    const originalPosition = camera.position.clone();
+    const originalQuaternion = camera.quaternion.clone();
+    const originalFrustum = [camera.left, camera.right, camera.top, camera.bottom, camera.zoom];
+    const capturedFrusta: number[][] = [];
+    const gl = {
+      render: vi.fn((_scene: THREE.Scene, renderCamera: THREE.Camera) => {
+        const ortho = renderCamera as THREE.OrthographicCamera;
+        capturedFrusta.push([ortho.left, ortho.right, ortho.top, ortho.bottom, ortho.zoom]);
+      }),
+      domElement: { width: 800, height: 500, toDataURL: vi.fn(() => "data:image/png;base64,ortho") }
+    };
+
+    expect(renderReportCapture(gl, scene, camera)).toBe("data:image/png;base64,ortho");
+    expect(capturedFrusta[0]).not.toEqual(originalFrustum);
+    expect(capturedFrusta[1]).toEqual(originalFrustum);
+    expectVectorCloseTo(camera.position, originalPosition.toArray());
+    expect(camera.quaternion.angleTo(originalQuaternion)).toBeCloseTo(0);
+  });
+
+  test("report captures crop to their content so the PDF frame is not filled with page background", () => {
+    // 6x4 page-white frame with a 2x2 block of ink at (2,1).
+    const width = 6;
+    const height = 4;
+    const data = new Uint8ClampedArray(width * height * 4).fill(255);
+    for (const [x, y] of [[2, 1], [3, 1], [2, 2], [3, 2]] as Array<[number, number]>) {
+      const offset = (y * width + x) * 4;
+      data[offset] = 20;
+      data[offset + 1] = 30;
+      data[offset + 2] = 40;
+    }
+
+    expect(opaqueContentCropRect({ data, width, height }, { padding: 0 })).toEqual({ x: 2, y: 1, width: 2, height: 2 });
+    // Padding widens the crop but never past the frame it came from.
+    expect(opaqueContentCropRect({ data, width, height }, { padding: 5 })).toEqual({ x: 0, y: 0, width: 6, height: 4 });
+    // Antialiased near-white ink still reads as page background.
+    const faint = new Uint8ClampedArray(width * height * 4).fill(255);
+    faint[0] = 250;
+    expect(opaqueContentCropRect({ data: faint, width, height }, { padding: 0 })).toBeNull();
+    expect(opaqueContentCropRect({ data: faint, width, height }, { padding: 0, threshold: 252 })).toEqual({ x: 0, y: 0, width: 1, height: 1 });
+    // An all-background capture keeps the uncropped frame rather than a zero-size image.
+    expect(opaqueContentCropRect({ data: new Uint8ClampedArray(width * height * 4).fill(255), width, height })).toBeNull();
+    expect(opaqueContentCropRect({ data: new Uint8ClampedArray(0), width: 0, height: 0 })).toBeNull();
+  });
+
+  test("frames the deformed shape, which only the shader knows", () => {
+    const view = new ResultSurfaceView({ id: "surface", nodes: [[0, 0, 0], [1, 0, 0], [0, 1, 0]], triangles: [[0, 1, 2]] });
+    view.setDeformationScale(10);
+    view.geometry.setDisplacement([[0, 0, 1], [0, 0, 1], [0, 0, 1]]);
+    view.mesh.invalidateBounds();
+    const bounds = reportCaptureBounds(new THREE.Scene().add(view.mesh));
+
+    expectVectorCloseTo(bounds!.min, [0, 0, 10]);
+    expectVectorCloseTo(bounds!.max, [1, 1, 10]);
+    expect(reportCaptureBounds(new THREE.Scene())).toBeNull();
+  });
+});

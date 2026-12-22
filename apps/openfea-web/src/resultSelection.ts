@@ -78,7 +78,7 @@ const derivedStressFieldCache = new WeakMap<ResultField, Map<StressComponent, Re
 export function availableStressComponents(fields: ResultField[]): StressComponent[] {
   const components: StressComponent[] = [];
   if (fields.some((field) => field.type === "stress")) components.push("von_mises");
-  if (fields.some(hasStressTensors)) components.push("principal_max", "principal_min", "max_shear");
+  if (fields.some(derivesStressMeasures)) components.push("principal_max", "principal_min", "max_shear");
   for (const component of ["principal_max", "principal_min", "max_shear"] as const) {
     if (fields.some((field) => field.type === "stress" && field.component === component) && !components.includes(component)) components.push(component);
   }
@@ -103,7 +103,7 @@ export function selectActiveResultField({
     field.type === resultMode && (resultMode !== "stress" || stressComponentForField(field) === stressComponent)
   );
   if (resultMode === "stress" && stressComponent !== "von_mises" && candidates.length === 0) {
-    candidates = frameFields.filter(hasStressTensors).map((field) => derivedStressField(field, stressComponent));
+    candidates = frameFields.filter(derivesStressMeasures).map((field) => derivedStressField(field, stressComponent));
   }
   const scalarField = surfaceMesh
     ? candidates.find((field) => isAlignedSurfaceNodeField(field, surfaceMesh))
@@ -125,13 +125,19 @@ export function selectActiveResultField({
 
 export function derivedStressFieldsForComponent(fields: ResultField[], component: StressComponent): ResultField[] {
   if (component === "von_mises") return fields.filter((field) => field.type === "stress" && stressComponentForField(field) === component);
-  return fields.filter(hasStressTensors).map((field) => derivedStressField(field, component));
+  return fields.filter(derivesStressMeasures).map((field) => derivedStressField(field, component));
 }
 
-function hasStressTensors(field: ResultField): boolean {
+/** Whether the principal and shear stresses of this field follow from its own tensor. */
+export function derivesStressMeasures(field: ResultField): boolean {
   return field.type === "stress"
     && stressComponentForField(field) === "von_mises"
-    && field.tensorValues?.length === field.values.length * 6;
+    && stressTensorOf(field)?.length === field.values.length * 6;
+}
+
+/** The stress tensor that belongs to the field's values. Envelopes stored by older versions carry their first load case's. */
+export function stressTensorOf(field: ResultField): ResultField["tensorValues"] {
+  return field.variantId === "envelope" ? undefined : field.tensorValues;
 }
 
 function derivedStressField(source: ResultField, component: StressComponent): ResultField {
@@ -188,7 +194,7 @@ export function resolveResultProbe(
     if (!surfaceMesh || pin.anchor.surfaceMeshId !== surfaceMesh.id) return null;
     if (!isAlignedSurfaceNodeField(scalarField, surfaceMesh)) return null;
     const point = barycentricPoint(surfaceMesh.nodes, pin.anchor.triangle, pin.anchor.barycentric);
-    const value = barycentricScalar(scalarField.values, pin.anchor.triangle, pin.anchor.barycentric);
+    const value = surfaceValue(scalarField, pin.anchor.triangle, pin.anchor.barycentric);
     if (!point || !Number.isFinite(value)) return null;
     return { id: pin.id, anchor: pin.anchor, point, value, units: scalarField.units };
   }
@@ -197,6 +203,26 @@ export function resolveResultProbe(
   const value = interpolateScalarFromSamples(pin.anchor.point, samples);
   if (!Number.isFinite(value)) return null;
   return { id: pin.id, anchor: pin.anchor, point: pin.anchor.point, value, units: scalarField.units };
+}
+
+/**
+ * Stress runs in a straight line across a triangle and the safety factor
+ * divides by it, so the factor follows its reciprocal. The contour draws it so too.
+ */
+function surfaceValue(field: ResultField, triangle: [number, number, number], barycentric: [number, number, number]): number {
+  if (field.type !== "safety_factor") return barycentricScalar(field.values, triangle, barycentric);
+  const corners = triangle.map((node) => field.values[node]);
+  if (corners.some((corner) => corner === undefined || Number.isNaN(corner))) return Number.NaN;
+  return 1 / barycentricScalar(corners.map(reciprocalSafetyFactor), [0, 1, 2], barycentric);
+}
+
+/** Stands in for 1/0 in a reciprocal safety factor. */
+const MAX_RECIPROCAL = 1e6;
+
+export function reciprocalSafetyFactor(value: number | undefined): number {
+  if (value === undefined || Number.isNaN(value)) return MAX_RECIPROCAL;
+  if (!Number.isFinite(value)) return value > 0 ? 0 : MAX_RECIPROCAL;
+  return value > 1 / MAX_RECIPROCAL ? 1 / value : MAX_RECIPROCAL;
 }
 
 /** Resolve the compact envelope index near a barycentric surface probe. */

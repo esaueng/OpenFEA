@@ -1,7 +1,7 @@
 // End-to-end A-M2 parity test: wasm-mesh the bracket with the EXACT meshing
 // settings recorded in the B0 golden fixture (medium preset -> meshSize 12 mm,
-// elementOrder 1 per the production api.ts bracket override), build the Core
-// model with the mirrored cloud builder, solve with @openfea/solver-cpu's
+// elementOrder 1 per the production api.ts bracket override), apply the
+// recorded study to it, solve with @openfea/solver-cpu's
 // solveCoreStatic (the same entry point the deployed runner calls), and
 // compare against the frozen production response.
 //
@@ -13,18 +13,18 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import type { OpenFEAModelJson } from "@openfea/core";
 import { solveCoreStatic } from "@openfea/solver-cpu";
 import { beforeAll, describe, expect, it } from "vitest";
 import { bracketGeoScript, bracketGeometrySourceMetadata } from "./bracketGeo";
-import { buildCoreModelFromCloudMesh } from "./coreModelFromMesh";
 import { parseGmshMeshToCoreVolumeMesh } from "./gmshMeshParser";
+import { coreModelOnMesh, studyFixture } from "./testStudy";
 import type { CoreVolumeMeshArtifact } from "./types";
 import { meshGeoScriptToMshV2 } from "./wasmMesher";
 
 type GoldenFixture = {
   request: {
     study: Record<string, unknown>;
-    displayModel: Record<string, unknown>;
     geometry: { descriptor: Record<string, unknown>; units?: "mm" | "m" };
     solverSettings: Record<string, unknown> & { elementOrder?: number };
   };
@@ -42,28 +42,29 @@ const goldenPath = join(
 describe("wasm-meshed bracket vs Core Cloud golden (plan A-M2)", () => {
   let golden: GoldenFixture;
   let artifact: CoreVolumeMeshArtifact;
-  let model: ReturnType<typeof buildCoreModelFromCloudMesh>;
+  let model: OpenFEAModelJson;
+
+  const meshScript = async (geoScript: string) => {
+    const meshed = await meshGeoScriptToMshV2(geoScript, { elementOrder: golden.request.solverSettings.elementOrder as 1 });
+    const parsed = parseGmshMeshToCoreVolumeMesh(meshed.msh, {
+      units: golden.request.geometry.units ?? "mm",
+      sourceSelectionRefs: bracketGeometrySourceMetadata(),
+      diagnostics: ["A-M2 golden parity test"]
+    });
+    // The recorded request already holds solver-frame directions.
+    return { artifact: parsed, model: coreModelOnMesh(parsed, studyFixture(golden.request.study)) };
+  };
 
   beforeAll(async () => {
     golden = JSON.parse(readFileSync(goldenPath, "utf8")) as GoldenFixture;
     // The golden bracket was meshed with elementOrder 1 (production api.ts
     // override: curved native Tet10 can invert around the drilled holes).
     expect(golden.request.solverSettings.elementOrder).toBe(1);
-    const meshed = await meshGeoScriptToMshV2(bracketGeoScript(golden.request.geometry.descriptor), {
-      elementOrder: golden.request.solverSettings.elementOrder as 1
-    });
-    artifact = parseGmshMeshToCoreVolumeMesh(meshed.msh, {
-      units: golden.request.geometry.units ?? "mm",
-      sourceSelectionRefs: bracketGeometrySourceMetadata(),
-      diagnostics: ["A-M2 golden parity test"]
-    });
-    model = buildCoreModelFromCloudMesh({
-      study: golden.request.study,
-      displayModel: golden.request.displayModel,
-      volumeMesh: artifact,
-      analysisType: "static_stress",
-      solverSettings: golden.request.solverSettings
-    });
+    // The recorded run merged the coplanar sides of the base and the upright.
+    // The product keeps their seam (see the last test), which moves nodes.
+    const recorded = bracketGeoScript(golden.request.geometry.descriptor).replace("Geometry.OCCUnionUnify = 0;", "Geometry.OCCUnionUnify = 1;");
+    expect(recorded).toContain("Geometry.OCCUnionUnify = 1;");
+    ({ artifact, model } = await meshScript(recorded));
   }, 180_000);
 
   it("reproduces the golden mesh within 10 percent (same .geo, same settings, wasm gmsh build)", () => {
@@ -98,6 +99,17 @@ describe("wasm-meshed bracket vs Core Cloud golden (plan A-M2)", () => {
     expect(Math.abs(summary.maxStress - goldenSummary.maxStress) / goldenSummary.maxStress).toBeLessThan(0.02);
     expect(Math.abs(summary.maxDisplacement - goldenSummary.maxDisplacement) / goldenSummary.maxDisplacement).toBeLessThan(0.02);
     expect(Math.abs(summary.reactionForce - goldenSummary.reactionForce) / goldenSummary.reactionForce).toBeLessThan(0.001);
+  });
+
+  it("moves the deflection less than 2 percent and the peak stress less than 3 by keeping the seam between base and upright", { timeout: 180_000 }, async () => {
+    const seamed = await meshScript(bracketGeoScript(golden.request.geometry.descriptor));
+    const solved = solveCoreStatic(seamed.model, { ...golden.request.solverSettings, method: "sparse", solverMode: "sparse" });
+    if (!solved.ok) throw new Error(JSON.stringify(solved.error));
+    const { maxStress, maxDisplacement, reactionForce } = solved.result.summary;
+    const goldenSummary = golden.response.summary;
+    expect(Math.abs(maxStress - goldenSummary.maxStress) / goldenSummary.maxStress).toBeLessThan(0.03);
+    expect(Math.abs(maxDisplacement - goldenSummary.maxDisplacement) / goldenSummary.maxDisplacement).toBeLessThan(0.02);
+    expect(Math.abs(reactionForce - goldenSummary.reactionForce) / goldenSummary.reactionForce).toBeLessThan(0.001);
   });
 
   // The adapter-contract test lives in

@@ -1,0 +1,113 @@
+import { describe, expect, test, vi } from "vitest";
+import { rowCommands, searchCommands, workspaceCommands, type WorkspaceCommand } from "./commands";
+import { activeStudyOf, sampleProject, staticResults, withGeneratedMesh } from "./testSupport";
+import { createWorkspace } from "./workspace";
+import { resultSessionReducer } from "./resultSession";
+import { openDocument } from "./projectDocument";
+
+async function opened() {
+  const { project, displayModel } = await sampleProject();
+  const workspace = createWorkspace();
+  workspace.store.update((state) => ({ ...state, document: openDocument(project, displayModel), navigation: { homeRequested: false, activeStep: "model", openEntry: null } }));
+  const { store } = workspace;
+  const commands = () => workspaceCommands(workspace, store.getState());
+  const command = (id: string) => commands().find((item) => item.id === id)!;
+  return { workspace, store, commands, command, study: () => activeStudyOf(workspace) };
+}
+
+const found = (commands: readonly WorkspaceCommand[], query: string) => searchCommands(commands, query).map((command) => command.id);
+
+describe("the command list", () => {
+  test("has one entry per action, each with a name of its own", async () => {
+    const { commands } = await opened();
+    const all = commands();
+    expect(new Set(all.map((command) => command.id)).size).toBe(all.length);
+    expect(new Set(all.map((command) => command.label)).size).toBe(all.length);
+    expect(all[0]!.id).toBe("run");
+  });
+
+  test("keeps an action that cannot be done now, with the reason", async () => {
+    const { command, workspace, study } = await opened();
+    expect(command("run").unavailable).toBeUndefined();
+    workspace.documents.removeLoad(study().loads[0]!.id);
+    expect(command("run").unavailable).toMatch(/^Still to do: .*load/i);
+    expect(command("redo").unavailable).toBe("Nothing to redo");
+    expect(command("undo")).toMatchObject({ label: "Undo: Remove load", unavailable: undefined });
+  });
+
+  test("a word people know from their work leads to the section it belongs to", async () => {
+    const { commands } = await opened();
+    for (const [word, id] of [["bolt", "loads"], ["convergence", "mesh"], ["yield", "material"], ["yield", "run"], ["damping", "run"], ["clamp", "supports"], ["density", "material"]]) {
+      expect(found(commands(), word!).some((command) => command.startsWith("go:") && command.endsWith(id!)), word).toBe(true);
+    }
+  });
+
+  test("adding a load opens the Loads section with that type chosen and its usual value", async () => {
+    const { command, store } = await opened();
+    command("add-load:pressure").run();
+    expect(store.getState().navigation.activeStep).toBe("loads");
+    expect(store.getState().drafts.loadType).toBe("pressure");
+    expect(store.getState().drafts.loadValue).toBeGreaterThan(0);
+  });
+
+  test("offers only what the analysis can use", async () => {
+    const { commands, workspace } = await opened();
+    workspace.documents.createStudyFromActive("modal_analysis");
+    expect(commands().filter((command) => command.id.startsWith("add-load:"))).toEqual([]);
+    expect(commands().some((command) => command.id.startsWith("open-study:"))).toBe(true);
+  });
+
+  test("shows result measures once there are results, and opens Results with them", async () => {
+    const { commands, command, store, study } = await opened();
+    expect(commands().some((item) => item.group === "Results")).toBe(false);
+    store.update((state) => ({ ...state, results: resultSessionReducer({}, { type: "completed", studyId: study().id, runId: "run-1", bundle: staticResults("run-1"), inputsSignature: "a", currentSignature: "a", elapsedMs: 1 }) }));
+    command("show:displacement").run();
+    expect(store.getState()).toMatchObject({ navigation: { activeStep: "results" }, viewer: { resultMode: "displacement" } });
+    expect(command("report").unavailable).toBeUndefined();
+  });
+});
+
+describe("searching", () => {
+  test("matches words in any order and puts names before keywords", async () => {
+    const { commands } = await opened();
+    const all = commands();
+    expect(found(all, "")).toHaveLength(all.length);
+    expect(found(all, "mesh")[0]).toBe("go:step:mesh");
+    expect(found(all, "mesh generate")).toContain("mesh");
+    expect(found(all, "pressure")[0]).toBe("add-load:pressure");
+    expect(found(all, "inside")).toEqual(["section"]);
+    expect(found(all, "zzz")).toEqual([]);
+  });
+});
+
+describe("the menu of an outline row", () => {
+  test("edits and removes an entry", async () => {
+    const { workspace, store, study } = await opened();
+    const row = workspace.select.outline(store.getState()).find((item) => item.target.kind === "load")!;
+    const menu = rowCommands(workspace, store.getState(), row, vi.fn());
+    expect(menu.map((item) => item.label)).toEqual(["Edit L1", "Remove L1"]);
+    menu[1]!.run();
+    expect(study().loads).toEqual([]);
+  });
+
+  test("renames, duplicates and deletes a study, and opens one that is not open", async () => {
+    const { workspace, store } = await opened();
+    const rename = vi.fn();
+    const menuOf = (name: string) => rowCommands(workspace, store.getState(), workspace.select.outline(store.getState()).find((item) => item.label === name)!, rename);
+    menuOf("Static Stress").find((item) => item.label === "Duplicate")!.run();
+    expect(menuOf("Static Stress copy").map((item) => item.label)).toEqual(["Rename", "Duplicate", "Delete"]);
+    expect(menuOf("Static Stress")[0]!.label).toBe("Open");
+    menuOf("Static Stress").find((item) => item.label === "Rename")!.run();
+    expect(rename).toHaveBeenCalledOnce();
+    menuOf("Static Stress copy").at(-1)!.run();
+    expect(store.getState().document.project!.studies).toHaveLength(1);
+  });
+
+  test("a section has a menu only when something can be done to it", async () => {
+    const { workspace, store } = await opened();
+    const menuOf = (id: string) => rowCommands(workspace, store.getState(), workspace.select.outline(store.getState()).find((item) => item.id === id)!, vi.fn());
+    expect(menuOf("step:mesh").map((item) => item.label)).toEqual(["Generate mesh"]);
+    expect(menuOf("step:material")).toEqual([]);
+    expect(withGeneratedMesh(activeStudyOf(workspace)).meshSettings.status).toBe("complete");
+  });
+});

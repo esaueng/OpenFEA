@@ -1,0 +1,154 @@
+import * as THREE from "three";
+import { describe, expect, test } from "vitest";
+import { cameraDistanceForBounds, cameraForProjection, cameraVerticalSpanAtTarget, cameraViewForAxis, defaultHomeViewTarget, fitOrthographicCamera, orthographicVerticalSpanForBounds, panCamera, resizeProjectionCamera, viewerCameraResetPose } from "./cameraPoses";
+
+function expectVectorCloseTo(actual: THREE.Vector3, expected: number[]) {
+  expect(actual.x).toBeCloseTo(expected[0] ?? 0);
+  expect(actual.y).toBeCloseTo(expected[1] ?? 0);
+  expect(actual.z).toBeCloseTo(expected[2] ?? 0);
+}
+
+describe("projection switching", () => {
+  test("projection switching preserves the target, direction, and apparent scale", () => {
+    const target = new THREE.Vector3(1, -2, 0.5);
+    const perspective = new THREE.PerspectiveCamera(42, 1.6, 0.1, 1000);
+    perspective.position.set(9, 6, 7);
+    perspective.up.set(0, 0, 1);
+    perspective.lookAt(target);
+    perspective.updateMatrixWorld();
+    const originalDirection = perspective.position.clone().sub(target).normalize();
+    const originalSpan = cameraVerticalSpanAtTarget(perspective, target);
+
+    const orthographic = cameraForProjection(perspective, target, "orthographic", 1.6);
+    expect(orthographic).toBeInstanceOf(THREE.OrthographicCamera);
+    expect((orthographic as THREE.OrthographicCamera & { manual?: boolean }).manual).toBe(true);
+    expect(cameraVerticalSpanAtTarget(orthographic, target)).toBeCloseTo(originalSpan, 10);
+    expect(orthographic.position.clone().sub(target).normalize().angleTo(originalDirection)).toBeLessThan(1e-9);
+
+    const roundTrip = cameraForProjection(orthographic, target, "perspective", 1.6);
+    expect(roundTrip).toBeInstanceOf(THREE.PerspectiveCamera);
+    expect(cameraVerticalSpanAtTarget(roundTrip, target)).toBeCloseTo(originalSpan, 10);
+    expect(roundTrip.position.clone().sub(target).normalize().angleTo(originalDirection)).toBeLessThan(1e-9);
+    expect(roundTrip.up.angleTo(perspective.up)).toBeLessThan(1e-9);
+  });
+
+  test("orthographic fit and resize preserve a finite frustum and scale", () => {
+    const bounds = new THREE.Box3(new THREE.Vector3(-2, -1, -0.5), new THREE.Vector3(2, 1, 0.5));
+    const target = bounds.getCenter(new THREE.Vector3());
+    const direction = new THREE.Vector3(1, 1, 1).normalize();
+    const up = new THREE.Vector3(0, 0, 1);
+    const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 1000);
+    camera.position.copy(target).addScaledVector(direction, 10);
+    camera.up.copy(up);
+    camera.lookAt(target);
+
+    const expectedSpan = orthographicVerticalSpanForBounds(bounds, target, direction, up, 2, 1.28);
+    fitOrthographicCamera(camera, bounds, target, direction, up, 2, 1.28);
+    expect(camera.top - camera.bottom).toBeCloseTo(expectedSpan, 10);
+    expect(camera.right - camera.left).toBeCloseTo(expectedSpan * 2, 10);
+
+    resizeProjectionCamera(camera, 0.5);
+    expect(camera.top - camera.bottom).toBeCloseTo(expectedSpan, 10);
+    expect(camera.right - camera.left).toBeCloseTo(expectedSpan * 0.5, 10);
+    expect(Number.isFinite(camera.projectionMatrix.elements[0])).toBe(true);
+  });
+
+  test("shift-pan uses the visible orthographic frustum instead of camera distance", () => {
+    const camera = new THREE.OrthographicCamera(-2, 2, 2, -2, 0.1, 1000);
+    camera.zoom = 2;
+    camera.position.set(0, 0, 10);
+    camera.lookAt(0, 0, 0);
+    camera.updateMatrixWorld();
+    const target = new THREE.Vector3();
+
+    panCamera(camera, target, 0, 10, 100);
+
+    expect(target.y).toBeCloseTo(0.2, 10);
+    expect(camera.position.y).toBeCloseTo(0.2, 10);
+  });
+});
+
+describe("camera poses", () => {
+  test("maps gizmo Z clicks to a clockwise square top view", () => {
+    const topView = cameraViewForAxis("z");
+
+    expect(topView.direction.toArray()).toEqual([0, 0, 1]);
+    expect(topView.up.toArray()).toEqual([-1, 0, 0]);
+  });
+
+  test("fits camera distance to the projected bounds width", () => {
+    const bounds = new THREE.Box3(new THREE.Vector3(-5, -0.5, -0.5), new THREE.Vector3(5, 0.5, 0.5));
+    const distance = cameraDistanceForBounds(
+      bounds,
+      new THREE.Vector3(0, 0, 1),
+      new THREE.Vector3(0, 1, 0),
+      42,
+      1,
+      1.2
+    );
+
+    expect(distance).toBeCloseTo((0.5 + 5 / Math.tan(THREE.MathUtils.degToRad(21))) * 1.2);
+  });
+
+  test("fits camera distance to long model depth in side view", () => {
+    const bounds = new THREE.Box3(new THREE.Vector3(-5, -0.5, -0.5), new THREE.Vector3(5, 0.5, 0.5));
+    const distance = cameraDistanceForBounds(
+      bounds,
+      new THREE.Vector3(1, 0, 0),
+      new THREE.Vector3(0, 0, 1),
+      42,
+      1,
+      1.2
+    );
+
+    expect(distance).toBeCloseTo((5 + 0.5 / Math.tan(THREE.MathUtils.degToRad(21))) * 1.2);
+  });
+
+  test("fits isometric reset distance to the projected diagonal height", () => {
+    const bounds = new THREE.Box3(new THREE.Vector3(-5, -5, -5), new THREE.Vector3(5, 5, 5));
+    const view = {
+      direction: new THREE.Vector3(1, 1, 1).normalize(),
+      up: new THREE.Vector3(0, 0, 1).projectOnPlane(new THREE.Vector3(1, 1, 1).normalize()).normalize()
+    };
+
+    const distance = cameraDistanceForBounds(bounds, view.direction, view.up, 42, 1, 1.28);
+
+    expect(distance).toBeCloseTo(30.92, 1);
+  });
+
+  test("pans the default home target lower so the model appears higher in the viewport", () => {
+    const bounds = new THREE.Box3(new THREE.Vector3(-5, -5, -5), new THREE.Vector3(5, 5, 5));
+    const direction = new THREE.Vector3(1, 1, 1).normalize();
+    const up = new THREE.Vector3(0, 0, 1).projectOnPlane(direction).normalize();
+    const center = bounds.getCenter(new THREE.Vector3());
+    const target = defaultHomeViewTarget(bounds, direction, up);
+
+    expect(target.clone().sub(center).dot(up)).toBeLessThan(0);
+    expect(target.clone().sub(center).dot(up)).toBeCloseTo(-1.47, 1);
+  });
+
+  test("computes an idempotent home camera pose for repeated reset clicks", () => {
+    const bounds = new THREE.Box3(new THREE.Vector3(-5, -1, -0.5), new THREE.Vector3(5, 1, 0.5));
+    const center = bounds.getCenter(new THREE.Vector3());
+    const firstPose = viewerCameraResetPose(bounds, center, 10, null, 42, 16 / 9);
+    const secondPose = viewerCameraResetPose(bounds, center, 10, null, 42, 16 / 9);
+
+    expect(firstPose.position.toArray()).toEqual(secondPose.position.toArray());
+    expect(firstPose.target.toArray()).toEqual(secondPose.target.toArray());
+    expect(firstPose.up.toArray()).toEqual(secondPose.up.toArray());
+  });
+
+  test("computes corner gizmo camera poses from signed diagonal directions", () => {
+    const bounds = new THREE.Box3(new THREE.Vector3(-5, -5, -5), new THREE.Vector3(5, 5, 5));
+    const center = bounds.getCenter(new THREE.Vector3());
+    const pose = viewerCameraResetPose(bounds, center, 10, { kind: "corner", direction: [-1, 1, 1] }, 42, 1);
+    const direction = pose.position.clone().sub(pose.target).normalize();
+    const expectedDirection = new THREE.Vector3(-1, 1, 1).normalize();
+    const expectedUp = new THREE.Vector3(0, 0, 1).projectOnPlane(expectedDirection).normalize();
+
+    expectVectorCloseTo(direction, expectedDirection.toArray());
+    expectVectorCloseTo(pose.up, expectedUp.toArray());
+    expect(pose.target.toArray()).toEqual(center.toArray());
+    expect(pose.position.distanceTo(pose.target)).toBeCloseTo(cameraDistanceForBounds(bounds, expectedDirection, expectedUp, 42, 1, 1.28));
+  });
+});

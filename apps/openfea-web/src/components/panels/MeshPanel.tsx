@@ -1,125 +1,75 @@
 /* Step panel extracted from RightPanel.tsx: file move only, no behavior change.
    Shared contracts live in ./RightPanelProps; panels never import each other. */
-import { useEffect, useState } from "react";
+import { useMemo, useState } from "react";
+import "../../styles/result-quality.css";
 
-import { AlertTriangle, Eye, Grid3X3, Plus, ScanLine, Wrench, X } from "lucide-react";
+import { AlertTriangle, Eye, Grid3X3, ScanLine, Wrench, X } from "lucide-react";
 
-import type { MeshConnection, MeshConvergenceRecord, MeshQuality } from "@openfea/schema";
+import { convergenceDisplacements } from "@openfea/schema";
+import type { MeshConvergenceRecord, MeshConvergenceRung } from "@openfea/schema";
 
 import { PREVIEW_ONLY_GEOMETRY_NOTICE, isPreviewOnlyGeometry } from "../../geometryFormats";
 
-import { meshTargetSizeMmForPreset } from "../../lib/api";
-
-import { defaultConvergenceProbe } from "../../meshConvergence";
+import { CHECK_FROM_FILE_NOTE, convergenceRecordForCase, solverFrameExtentsMm, type SolverFrameExtents } from "../../meshConvergence";
+import { EXTRAPOLATION_NOTE, analyzeConvergence, convergenceHeadline, describeConvergence, formatConvergenceValue, formatPercent, type ConvergenceAnalysis } from "../../meshConvergenceAnalysis";
 import { stepGeometryMetadataForProject } from "../../stepGeometryState";
 
-import { formatLength, lengthForUnits, stressForUnits, type UnitSystem } from "../../unitDisplay";
+import { formatDisplayNumber, formatLength, lengthForUnits, stressForUnits, type UnitSystem } from "../../unitDisplay";
 
 import type { RightPanelProps } from "./RightPanelProps";
 import { MeshQualityCard } from "./MeshQualityCard";
 import { MeshLocalSizingSection } from "./MeshLocalSizingSection";
-import { Panel, meshPresetDescription, seedProbeCoordinate, structuralLoadCasesForPanel } from "./PanelChrome";
-import { MESH_PRESETS } from "./RightPanelProps";
-import { Callout, Collapsible, HelpLabel, Info, SectionTitle, capitalize, selectionLabelForPanel } from "./PanelChrome";
-export function MeshPanel({ project, displayModel, study, selectedFace, viewMode, onViewModeChange, onGenerateMesh, onConnectionsChange, onMeshLocalSizingChange, onCancelMesh, meshPhaseProgress, showWorstMeshElements = false, onShowWorstMeshElementsChange, meshError, onRepairModel, isRepairingModel = false, onRunMeshConvergence, onCancelMeshConvergence, convergenceBusy = false, convergenceProgress = "" }: RightPanelProps) {
+import { MeshSizeSection, useMeshSizeForm } from "./MeshSizeSection";
+import { QuantityField } from "./QuantityField";
+import { useOpenEdit } from "./useOpenEdit";
+import { Panel, structuralLoadCasesForPanel } from "./PanelChrome";
+import { Collapsible, Info, capitalize } from "./PanelChrome";
+export function MeshPanel({ project, displayModel, study, selectedFace, viewMode, onViewModeChange, onGenerateMesh, onMeshSizingChange, onMeshLocalSizingChange, onCancelMesh, meshPhaseProgress, showWorstMeshElements = false, onShowWorstMeshElementsChange, meshError, onRepairModel, isRepairingModel = false, onRunMeshConvergence, onCancelMeshConvergence, convergenceBusy = false, convergenceProgress = "" }: RightPanelProps) {
   const unitSystem = project.unitSystem;
-  const [preset, setPreset] = useState<MeshQuality>(study.meshSettings.preset);
+  const sizeForm = useMeshSizeForm(study, displayModel, unitSystem);
   const meshing = Boolean(meshPhaseProgress);
   const meshSummary = study.meshSettings.summary;
+  const askedSizeMm = typeof meshSummary?.density?.requestedMeshSizeMm === "number" ? meshSummary.density.requestedMeshSizeMm : sizeForm.plan?.sizeMm;
   const hasVerifiedMeshSummary = meshSummary?.source === "core_solver" || meshSummary?.source === "wasm_gmsh";
   const stepGeometry = stepGeometryMetadataForProject(project);
   const stepGeometryResolvedByMesh = Boolean(study.meshSettings.summary?.artifacts?.actualCoreModel);
   const previewOnlyGeometry = isPreviewOnlyGeometry(displayModel) && !stepGeometryResolvedByMesh;
   const staticStudy = study.type === "static_stress" ? study : null;
   const convergenceCases = staticStudy ? structuralLoadCasesForPanel(staticStudy).filter((loadCase) => loadCase.enabled && loadCase.loadIds.length) : [];
-  const [convergenceCaseId, setConvergenceCaseId] = useState(convergenceCases[0]?.id ?? "");
-  const initialProbe = staticStudy && convergenceCaseId ? defaultConvergenceProbe(staticStudy, convergenceCaseId, displayModel) : null;
-  const [probeCoordinates, setProbeCoordinates] = useState<[string, string, string]>(() => initialProbe
-    ? initialProbe.point.map(seedProbeCoordinate) as [string, string, string]
-    : ["", "", ""]);
-  const [probeEdited, setProbeEdited] = useState(false);
-  useEffect(() => {
-    if (!staticStudy || !convergenceCases.length) return;
-    const caseId = convergenceCases.some((loadCase) => loadCase.id === convergenceCaseId) ? convergenceCaseId : convergenceCases[0]!.id;
-    if (caseId !== convergenceCaseId) setConvergenceCaseId(caseId);
-    const probe = defaultConvergenceProbe(staticStudy, caseId, displayModel);
-    setProbeCoordinates(probe ? probe.point.map(seedProbeCoordinate) as [string, string, string] : ["", "", ""]);
-    setProbeEdited(false);
-  }, [displayModel, staticStudy?.id, staticStudy?.loads, staticStudy?.loadCases, convergenceCaseId]);
-  const probePoint = probeCoordinates.map(Number) as [number, number, number];
-  const validProbe = probeCoordinates.every((value) => value.trim() !== "") && probePoint.every(Number.isFinite);
-  const latestRecord = [...(project.convergenceRecords ?? [])]
-    .reverse()
-    .find((record) => record.studyId === study.id && record.caseId === convergenceCaseId);
-  const faceSelections = study.namedSelections.filter((selection) => selection.entityType === "face");
-  const [connectionType, setConnectionType] = useState<MeshConnection["type"]>("tie");
-  const [connectionSource, setConnectionSource] = useState(faceSelections[0]?.id ?? "");
-  const [connectionTarget, setConnectionTarget] = useState(faceSelections[1]?.id ?? "");
-
-  function selectConvergenceCase(caseId: string) {
-    setConvergenceCaseId(caseId);
-    if (!staticStudy) return;
-    const probe = defaultConvergenceProbe(staticStudy, caseId, displayModel);
-    setProbeCoordinates(probe ? probe.point.map(seedProbeCoordinate) as [string, string, string] : ["", "", ""]);
-    setProbeEdited(false);
-  }
+  const [chosenCaseId, setChosenCaseId] = useState(convergenceCases[0]?.id ?? "");
+  const convergenceCaseId = convergenceCases.some((loadCase) => loadCase.id === chosenCaseId) ? chosenCaseId : convergenceCases[0]?.id ?? "";
+  const [probeEnabled, setProbeEnabled] = useState(false);
+  const [probePointMm, setProbePointMm] = useState<[number, number, number]>([Number.NaN, Number.NaN, Number.NaN]);
+  const validProbe = probePointMm.every(Number.isFinite);
+  useOpenEdit(probeEnabled && probePointMm.some(Number.isFinite) ? {} : null);
+  const extents = useMemo(() => probeEnabled ? solverFrameExtentsMm(study, displayModel) : null, [probeEnabled, study, displayModel]);
+  const latestConvergence = staticStudy && convergenceRecordForCase({ project, study: staticStudy, caseId: convergenceCaseId, displayModel });
 
   function runConvergence() {
-    if (!staticStudy || !validProbe || !convergenceCaseId) return;
-    const fallback = defaultConvergenceProbe(staticStudy, convergenceCaseId, displayModel);
-    onRunMeshConvergence?.(convergenceCaseId, {
-      point: probePoint,
-      source: probeEdited ? "explicit" : fallback?.source ?? "explicit",
-      ...(probeEdited ? { label: "Explicit displacement probe" } : fallback?.label ? { label: fallback.label } : {})
-    });
+    if (!staticStudy || !convergenceCaseId || (probeEnabled && !validProbe)) return;
+    onRunMeshConvergence?.(convergenceCaseId, probeEnabled ? { point: probePointMm } : undefined);
   }
 
   return (
-    <Panel title="Mesh" question="How finely should it be divided?" step="mesh" helper="The mesh breaks the model into small pieces so OpenFEA can calculate results." study={study}>
-      <div className="field">
-        <HelpLabel helpId="meshQuality">Quality preset</HelpLabel>
-        <div className="segmented mesh-quality" role="group" aria-label="Mesh quality">
-          {MESH_PRESETS.map((option) => (
-            <button key={option} className={preset === option ? "active" : ""} type="button" aria-pressed={preset === option} disabled={meshing || convergenceBusy} onClick={() => setPreset(option)}>{capitalize(option)}</button>
-          ))}
-        </div>
-      </div>
+    <Panel title="Mesh" helper="The mesh divides the part into small elements. Smaller elements follow the result more closely and take longer to solve.">
+      <MeshSizeSection study={study} unitSystem={unitSystem} form={sizeForm} meshed={hasVerifiedMeshSummary} disabled={meshing || convergenceBusy} onChange={onMeshSizingChange} />
       <MeshLocalSizingSection
         study={study}
         displayModel={displayModel}
         selectedFace={selectedFace}
         unitSystem={unitSystem}
-        preset={preset}
+        meshPlan={sizeForm.stepPlan}
         disabled={meshing || convergenceBusy}
         onChange={onMeshLocalSizingChange}
       />
-      {displayModel.bodyCount > 1 || study.contacts.length ? (
-        <section className="load-case-editor" aria-label="Assembly connections">
-          <SectionTitle>Assembly connections</SectionTitle>
-          <label className="field">Behavior<select value={connectionType} onChange={(event) => setConnectionType(event.currentTarget.value as MeshConnection["type"])}><option value="tie">Tied</option><option value="contact">Frictionless contact</option><option value="fuse">Boolean fuse</option></select></label>
-          <label className="field">Source face<select value={connectionSource} onChange={(event) => setConnectionSource(event.currentTarget.value)}>{faceSelections.map((selection) => <option key={selection.id} value={selection.id}>{selection.name}</option>)}</select></label>
-          <label className="field">Target face<select value={connectionTarget} onChange={(event) => setConnectionTarget(event.currentTarget.value)}>{faceSelections.map((selection) => <option key={selection.id} value={selection.id}>{selection.name}</option>)}</select></label>
-          <button className="secondary wide" type="button" disabled={!connectionSource || !connectionTarget || connectionSource === connectionTarget || !onConnectionsChange} onClick={() => onConnectionsChange?.([...study.contacts, {
-            id: `connection-${crypto.randomUUID()}`,
-            type: connectionType,
-            source: connectionSource,
-            target: connectionTarget,
-            ...(connectionType === "contact" ? { formulation: "frictionless" as const } : {}),
-            kinematics: "small_sliding",
-            status: "ready"
-          }])}><Plus size={16} />Add connection</button>
-          {study.contacts.map((connection) => <div className="load-case-row connection-row" key={connection.id}><span><strong>{connection.type === "tie" ? "Tied" : connection.type === "contact" ? "Frictionless contact" : "Boolean fuse"}</strong>{connection.type === "contact" && <span className="result-tier-chip approximation" title="Small-sliding, frictionless node-to-surface penalty contact">Penalty contact (approximation)</span>}<small>{selectionLabelForPanel(study, connection.source)} → {selectionLabelForPanel(study, connection.target)}</small></span><button className="remove-glyph" type="button" aria-label="Remove connection" onClick={() => onConnectionsChange?.(study.contacts.filter((candidate) => candidate.id !== connection.id))}><X size={15} /></button></div>)}
-          {connectionType === "contact" && <Callout>Small-sliding, frictionless node-to-surface penalty contact. Large sliding and friction are outside this beta.</Callout>}
-        </section>
-      ) : null}
       {previewOnlyGeometry && <p className="panel-warning" role="alert">{PREVIEW_ONLY_GEOMETRY_NOTICE}</p>}
       <button
         className="primary wide"
         type="button"
-        disabled={convergenceBusy || previewOnlyGeometry || (meshing && !onCancelMesh)}
+        disabled={convergenceBusy || previewOnlyGeometry || sizeForm.blocked || (meshing && !onCancelMesh)}
         aria-label={meshing ? "Stop mesh generation" : "Generate mesh"}
         title={previewOnlyGeometry ? PREVIEW_ONLY_GEOMETRY_NOTICE : undefined}
-        onClick={() => meshing ? onCancelMesh?.() : onGenerateMesh(preset)}
+        onClick={() => meshing ? onCancelMesh?.() : onGenerateMesh()}
       >
         {meshing ? <X size={18} /> : <Grid3X3 size={18} />}
         {meshing ? "Stop meshing" : "Generate mesh"}
@@ -127,7 +77,7 @@ export function MeshPanel({ project, displayModel, study, selectedFace, viewMode
       {meshError && !meshing && (
         <div className="mesh-failure" role="alert">
           <p className="panel-warning"><AlertTriangle size={16} />{meshError}</p>
-          <button className="secondary wide" type="button" disabled={convergenceBusy} onClick={() => onGenerateMesh(preset)}>
+          <button className="secondary wide" type="button" disabled={convergenceBusy} onClick={() => onGenerateMesh()}>
             <Grid3X3 size={16} />Try meshing again
           </button>
         </div>
@@ -164,7 +114,6 @@ export function MeshPanel({ project, displayModel, study, selectedFace, viewMode
           <p className="panel-copy mesh-progress-message" aria-live="polite">{meshPhaseProgress.message}</p>
         </>
       )}
-      <Callout>{capitalize(preset)} creates {meshPresetDescription(preset)} (target element size {formatLength(meshTargetSizeMmForPreset(preset), "mm", unitSystem)}).</Callout>
       {meshSummary && (
         <div className="summary-box">
           {hasVerifiedMeshSummary ? (
@@ -181,7 +130,7 @@ export function MeshPanel({ project, displayModel, study, selectedFace, viewMode
             </>
           )}
           {/* "Analysis samples" meant nothing to a user; the element size does (2026-09 review F5). */}
-          <Info label="Target element size" value={formatLength(typeof meshSummary.density?.requestedMeshSizeMm === "number" ? meshSummary.density.requestedMeshSizeMm : meshTargetSizeMmForPreset(preset), "mm", unitSystem)} />
+          {askedSizeMm !== undefined && <Info label="Target element size" value={formatLength(askedSizeMm, "mm", unitSystem)} />}
           {typeof meshSummary.density?.actualMeshSizeMm === "number" && meshSummary.density.actualMeshSizeMm !== meshSummary.density.requestedMeshSizeMm && (
             <Info label="Meshed at" value={formatLength(meshSummary.density.actualMeshSizeMm, "mm", unitSystem)} />
           )}
@@ -191,7 +140,7 @@ export function MeshPanel({ project, displayModel, study, selectedFace, viewMode
       {meshSummary && stepGeometryResolvedByMesh && (
         <button
           type="button"
-          className={viewMode === "mesh" ? "primary wide" : "secondary wide"}
+          className={`${viewMode === "mesh" ? "primary" : "secondary"} wide mesh-view-toggle`}
           aria-pressed={viewMode === "mesh"}
           onClick={() => onViewModeChange(viewMode === "mesh" ? "model" : "mesh")}
         >
@@ -214,39 +163,41 @@ export function MeshPanel({ project, displayModel, study, selectedFace, viewMode
           {meshSummary.warnings.map((warning) => <li key={warning}><AlertTriangle size={14} aria-hidden="true" />{warning}</li>)}
         </ul>
       )}
-      <p className="panel-copy">Meshing runs locally in your browser at the selected quality. Preset-only summaries do not predict solver mesh counts; actual node and element counts appear with the results.</p>
+      {meshSummary && !hasVerifiedMeshSummary && <p className="panel-copy mesh-not-made">This study has no mesh yet. Its nodes and elements are counted once it is generated.</p>}
       {staticStudy ? (
-        <Collapsible title="Mesh convergence" subtitle="Coarse → fine" defaultOpen={convergenceBusy || Boolean(latestRecord)}>
+        <Collapsible title="Mesh convergence" subtitle="Are the results mesh independent?" defaultOpen={convergenceBusy || Boolean(latestConvergence)}>
         <section className="convergence-card" aria-label="Static mesh convergence">
-          <p className="panel-copy">Runs an isolated static case at coarse, medium, then fine. Your working mesh and active results stay unchanged.</p>
+          <p className="panel-copy">Solves one case on coarse, medium and fine meshes and compares max displacement and peak stress. Your mesh and results stay unchanged.</p>
           <label className="field">
             <span>Static case</span>
-            <select value={convergenceCaseId} disabled={convergenceBusy} onChange={(event) => selectConvergenceCase(event.currentTarget.value)}>
+            <select value={convergenceCaseId} disabled={convergenceBusy} onChange={(event) => setChosenCaseId(event.currentTarget.value)}>
               {convergenceCases.map((loadCase) => <option key={loadCase.id} value={loadCase.id}>{loadCase.name}</option>)}
             </select>
           </label>
-          <div className="field">
-            <span>Displacement probe ({displayModel.dimensions?.units ?? "model units"})</span>
-            <div className="convergence-probe-grid">
-              {(["X", "Y", "Z"] as const).map((axis, index) => (
-                <label key={axis}>
-                  <span>{axis}</span>
-                  <input
-                    type="number"
-                    value={probeCoordinates[index]}
+          <label className="toggle">
+            <input type="checkbox" checked={probeEnabled} disabled={convergenceBusy} onChange={(event) => setProbeEnabled(event.currentTarget.checked)} />
+            <span>Also track displacement at a point</span>
+          </label>
+          {probeEnabled && (
+            <div className="field">
+              <span>Point on the surface (global axes)</span>
+              <div className="probe-fields">
+                {(["X", "Y", "Z"] as const).map((axis, index) => (
+                  <QuantityField
+                    key={axis}
+                    label={axis}
+                    kind="length"
+                    value={probePointMm[index]!}
+                    unitSystem={unitSystem}
                     disabled={convergenceBusy}
-                    onChange={(event) => {
-                      const next = [...probeCoordinates] as [string, string, string];
-                      next[index] = event.currentTarget.value;
-                      setProbeCoordinates(next);
-                      setProbeEdited(true);
-                    }}
+                    onChange={(value) => setProbePointMm((point) => point.map((current, position) => position === index ? value : current) as [number, number, number])}
                   />
-                </label>
-              ))}
+                ))}
+              </div>
+              <small>{extents ? probeRangeText(extents, unitSystem) : "Generate a mesh to see the range of coordinates."}</small>
             </div>
-          </div>
-          {!validProbe && <p className="panel-warning"><AlertTriangle size={16} />Choose a finite displacement probe point before running convergence.</p>}
+          )}
+          {probeEnabled && !validProbe && <p className="panel-warning"><AlertTriangle size={16} />Enter X, Y and Z for the point, or turn it off.</p>}
           {convergenceBusy && onCancelMeshConvergence ? (
             // Three meshes and three solves can take minutes; the ladder stops the
             // in-flight mesh or solve worker and saves no record.
@@ -254,12 +205,12 @@ export function MeshPanel({ project, displayModel, study, selectedFace, viewMode
               <X size={16} />Stop convergence
             </button>
           ) : (
-            <button className="secondary wide" type="button" disabled={!onRunMeshConvergence || convergenceBusy || meshing || !validProbe || !convergenceCaseId} onClick={runConvergence}>
-              <ScanLine size={16} />{convergenceBusy ? "Running convergence…" : "Run coarse → medium → fine"}
+            <button className="secondary wide" type="button" disabled={!onRunMeshConvergence || convergenceBusy || meshing || previewOnlyGeometry || (probeEnabled && !validProbe) || !convergenceCaseId} onClick={runConvergence}>
+              <ScanLine size={16} />{convergenceBusy ? "Running convergence…" : "Check convergence"}
             </button>
           )}
           {convergenceBusy && <p className="panel-copy" aria-live="polite">{convergenceProgress || "Running convergence study."}</p>}
-          {latestRecord && <ConvergenceRecordCard record={latestRecord} unitSystem={unitSystem} />}
+          {latestConvergence && <ConvergenceRecordCard record={latestConvergence.record} current={latestConvergence.current} unitSystem={unitSystem} />}
         </section>
         </Collapsible>
       ) : (
@@ -269,40 +220,67 @@ export function MeshPanel({ project, displayModel, study, selectedFace, viewMode
   );
 }
 
-function ConvergenceRecordCard({ record, unitSystem }: { record: MeshConvergenceRecord; unitSystem: UnitSystem }) {
-  const classification = record.classification === "apparent_convergence"
-    ? "Apparent convergence"
-    : record.classification === "unconverged"
-      ? "Unconverged"
-      : "Inconclusive";
+function probeRangeText({ min, max }: SolverFrameExtents, unitSystem: UnitSystem): string {
+  const units = lengthForUnits(1, "mm", unitSystem).units;
+  const bound = (value: number) => formatDisplayNumber(lengthForUnits(value, "mm", unitSystem).value);
+  return `The part spans ${(["X", "Y", "Z"] as const).map((axis, index) => `${axis} ${bound(min[index]!)} to ${bound(max[index]!)}`).join(", ")} ${units}.`;
+}
+
+function ConvergenceRecordCard({ record, current, unitSystem }: { record: MeshConvergenceRecord; current: boolean; unitSystem: UnitSystem }) {
+  const analysis = analyzeConvergence(record);
+  const finest = [...record.rungs].reverse().find((rung) => rung.status === "complete");
+  const probed = record.rungs.filter((rung) => rung.status === "complete" && rung.probeDisplacement !== undefined && rung.maxDisplacement !== undefined);
+  const probeReason = record.rungs.find((rung) => rung.probeSkipReason)?.probeSkipReason;
   return (
     <div className="convergence-record">
-      <strong>{classification}</strong>
-      {record.lastStepChanges && (
-        <small>Last step: displacement {(record.lastStepChanges.displacement * 100).toFixed(1)}% · stress {(record.lastStepChanges.stress * 100).toFixed(1)}%</small>
+      <strong>{convergenceHeadline(record)}</strong>
+      {!current && <p className="panel-warning"><AlertTriangle size={16} />This check was made for another setup or by an earlier version. Run it again for the study as it is now.</p>}
+      {current && record.importedFromFile && <p className="panel-warning"><AlertTriangle size={16} />{CHECK_FROM_FILE_NOTE}</p>}
+      <ConvergenceQuantityCard analysis={analysis.displacement} unitSystem={unitSystem} />
+      <ConvergenceQuantityCard analysis={analysis.peak_stress} unitSystem={unitSystem} site={finest?.peakStressSite} />
+      {(analysis.displacement.extrapolated !== undefined || analysis.peak_stress.extrapolated !== undefined) && <p className="panel-copy">{EXTRAPOLATION_NOTE}</p>}
+      {probed.length > 0 && (
+        <p className="panel-copy">Displacement at the tracked point: {probed.map((rung) => formatCompactQuantity(rung.probeDisplacement, rung.displacementUnits, unitSystem, lengthForUnits)).join(", ")}.</p>
       )}
+      {probeReason && <p className="panel-warning"><AlertTriangle size={16} />{probeReason}</p>}
       <ConvergenceChart record={record} />
       <div className="convergence-rungs">
         {record.rungs.map((rung) => (
           <div key={rung.requestedPreset} className={`convergence-rung ${rung.status}`}>
             <span>{capitalize(rung.requestedPreset)}</span>
-            <small>{rung.totalDofs?.toLocaleString() ?? "--"} total · {rung.freeDofs?.toLocaleString() ?? "--"} free DOF</small>
-            <small>{rung.actualNodeCount?.toLocaleString() ?? "--"} nodes · {rung.actualElementCount?.toLocaleString() ?? "--"} elements · {formatCompactQuantity(rung.actualMeshSizeMm, "mm", unitSystem, lengthForUnits)}</small>
-            <small>{rung.status === "complete"
-              ? `${formatCompactQuantity(rung.probeDisplacement, rung.displacementUnits, unitSystem, lengthForUnits)} · ${formatCompactQuantity(rung.rawElementPeakVonMises, rung.stressUnits, unitSystem, stressForUnits)}`
+            <div>
+              <small>{rung.totalDofs?.toLocaleString() ?? "--"} total · {rung.freeDofs?.toLocaleString() ?? "--"} free DOF</small>
+              <small>{rung.actualNodeCount?.toLocaleString() ?? "--"} nodes · {rung.actualElementCount?.toLocaleString() ?? "--"} {rung.elementType ? `${rung.elementType} ` : ""}elements · {formatCompactQuantity(rung.actualMeshSizeMm, "mm", unitSystem, lengthForUnits)}</small>
+              <small>{rung.status === "complete"
+              ? `${formatCompactQuantity(rung.maxDisplacement ?? rung.probeDisplacement, rung.displacementUnits, unitSystem, lengthForUnits)} · ${formatCompactQuantity(rung.rawElementPeakVonMises, rung.stressUnits, unitSystem, stressForUnits)}`
               : rung.skipReason ?? capitalize(rung.status)}</small>
+            </div>
           </div>
         ))}
       </div>
-      <p className="panel-copy">Apparent convergence requires three increasing-DOF rungs, ≤5% displacement change, and ≤10% raw element stress change.</p>
+    </div>
+  );
+}
+
+function ConvergenceQuantityCard({ analysis, unitSystem, site }: { analysis: ConvergenceAnalysis; unitSystem: UnitSystem; site?: MeshConvergenceRung["peakStressSite"] }) {
+  return (
+    <div className="convergence-quantity" data-verdict={analysis.verdict}>
+      <p className="panel-copy">{describeConvergence(analysis, unitSystem, site)}</p>
+      <div className="summary-box">
+        {analysis.values.length === 3 && <Info label={`${analysis.label}, fine mesh`} value={formatConvergenceValue(analysis, analysis.values[2]!, unitSystem)} />}
+        {analysis.lastChange !== undefined && <Info label="Change in last step" value={formatPercent(analysis.lastChange)} />}
+        {analysis.observedOrder !== undefined && <Info label="Observed order of convergence" value={analysis.observedOrder.toFixed(1)} />}
+        {analysis.extrapolated !== undefined && <Info label="Mesh-independent estimate" value={formatConvergenceValue(analysis, analysis.extrapolated, unitSystem)} />}
+      </div>
     </div>
   );
 }
 
 function ConvergenceChart({ record }: { record: MeshConvergenceRecord }) {
   const plottable = record.rungs.filter((rung) => rung.totalDofs !== undefined);
-  const complete = plottable.filter((rung) => rung.status === "complete" && rung.probeDisplacement !== undefined && rung.rawElementPeakVonMises !== undefined);
-  if (!plottable.length) return null;
+  const complete = plottable.filter((rung) => rung.status === "complete" && rung.rawElementPeakVonMises !== undefined);
+  const displacementValues = convergenceDisplacements(complete);
+  if (!plottable.length || !displacementValues) return null;
   const dofs = plottable.map((rung) => rung.totalDofs!);
   const minDof = Math.min(...dofs);
   const maxDof = Math.max(...dofs);
@@ -312,13 +290,12 @@ function ConvergenceChart({ record }: { record: MeshConvergenceRecord }) {
     const max = Math.max(...values);
     return 82 - ((value - min) / Math.max(Number.EPSILON, max - min)) * 58;
   };
-  const displacementValues = complete.map((rung) => rung.probeDisplacement!);
   const stressValues = complete.map((rung) => rung.rawElementPeakVonMises!);
-  const displacementPoints = complete.map((rung) => `${x(rung.totalDofs!)},${normalizedY(rung.probeDisplacement!, displacementValues)}`).join(" ");
+  const displacementPoints = complete.map((rung, index) => `${x(rung.totalDofs!)},${normalizedY(displacementValues[index]!, displacementValues)}`).join(" ");
   const stressPoints = complete.map((rung) => `${x(rung.totalDofs!)},${normalizedY(rung.rawElementPeakVonMises!, stressValues)}`).join(" ");
   return (
-    <svg className="convergence-chart" viewBox="0 0 240 112" role="img" aria-label="Probe displacement and raw element peak stress versus actual degrees of freedom. Displacement: solid line, round markers. Stress: dashed line, square markers.">
-      <title>Convergence metrics versus actual degrees of freedom</title>
+    <svg className="convergence-chart" viewBox="0 0 240 112" role="img" aria-label="Displacement and peak stress versus degrees of freedom, each scaled to its own range. Displacement: solid line, round markers. Stress: dashed line, square markers.">
+      <title>Convergence of displacement and peak stress with degrees of freedom</title>
       <line x1="18" y1="86" x2="222" y2="86" className="chart-axis" />
       <line x1="18" y1="18" x2="18" y2="86" className="chart-axis" />
       {/* The two series differ by more than colour: displacement is a solid line
@@ -326,9 +303,9 @@ function ConvergenceChart({ record }: { record: MeshConvergenceRecord }) {
           legend below repeats both encodings. */}
       {displacementPoints && <polyline points={displacementPoints} className="chart-displacement" data-series="displacement" />}
       {stressPoints && <polyline points={stressPoints} className="chart-stress" data-series="stress" strokeDasharray={STRESS_DASH} />}
-      {complete.map((rung) => (
+      {complete.map((rung, index) => (
         <g key={`point-${rung.requestedPreset}`}>
-          <ConvergenceMarker series="displacement" cx={x(rung.totalDofs!)} cy={normalizedY(rung.probeDisplacement!, displacementValues)} />
+          <ConvergenceMarker series="displacement" cx={x(rung.totalDofs!)} cy={normalizedY(displacementValues[index]!, displacementValues)} />
           <ConvergenceMarker series="stress" cx={x(rung.totalDofs!)} cy={normalizedY(rung.rawElementPeakVonMises!, stressValues)} />
         </g>
       ))}
@@ -369,10 +346,11 @@ function formatCompactQuantity(
 ): string {
   if (value === undefined || !Number.isFinite(value)) return "--";
   const converted = units ? convert(value, units, unitSystem) : { value, units: "" };
-  return `${formatCompact(converted.value)} ${converted.units}`.trim();
+  return `${formatFourFigures(converted.value)} ${converted.units}`.trim();
 }
 
-function formatCompact(value: number | undefined): string {
-  if (value === undefined || !Number.isFinite(value)) return "--";
-  return Math.abs(value) >= 100 ? value.toFixed(1) : Math.abs(value) >= 1 ? value.toFixed(3) : value.toExponential(3);
+/** Fixed significant figures, so neighbouring rungs that differ in the fourth do not read as equal. */
+function formatFourFigures(value: number): string {
+  if (!Number.isFinite(value)) return "--";
+  return Math.abs(value) >= 1000 ? value.toLocaleString(undefined, { maximumFractionDigits: 0 }) : value !== 0 && Math.abs(value) < 0.001 ? value.toExponential(3) : value.toPrecision(4);
 }

@@ -1,4 +1,5 @@
 import {
+  MAX_MODE_COUNT,
   OPENFEA_LEGACY_MODEL_SCHEMA_VERSION,
   OPENFEA_MODEL_SCHEMA,
   OPENFEA_MODEL_SCHEMA_VERSION,
@@ -16,7 +17,8 @@ import { computeTet4SignedVolume, connectedComponents, nodesPerElement } from ".
 const COMPONENTS = new Set(["x", "y", "z"]);
 const ELEMENT_TYPES = new Set(["Tet4", "Tet10"]);
 const DYNAMIC_PROFILES = new Set(["step", "ramp", "quasi_static", "half_sine", "sinusoidal"]);
-export const MAX_CORE_MODEL_ELEMENTS = 500_000;
+/** Room for a Tet4 mesh of the largest model the solvers take: 500,000 DOF have about 900,000 elements. */
+export const MAX_CORE_MODEL_ELEMENTS = 1_200_000;
 
 export function validateModelJson(input: unknown): ValidationReport {
   const errors: ValidationIssue[] = [];
@@ -62,15 +64,16 @@ export function validateModelJson(input: unknown): ValidationReport {
   const surfaceFacetIds = validateSurfaceFacets(input.surfaceFacets, elementValidation.elements, nodeCount, errors);
   const surfaceSetNames = validateSurfaceSets(input.surfaceSets, surfaceFacetIds, errors);
   const boundaryConditionNames = validateBoundaryConditions(input.boundaryConditions, nodeSetNames, surfaceSetNames, errors);
-  const loadTypes = validateLoads(input.loads, nodeSetNames, elementSetNames, surfaceSetNames, input.schemaVersion, errors);
+  const loadTypes = validateLoads(input.loads, nodeSetNames, elementSetNames, surfaceSetNames, input.schemaVersion, nodeCount, errors);
   validateSteps(input.steps, boundaryConditionNames, new Set(loadTypes.keys()), loadTypes, errors);
   validateThermalSchemaVersion(input.schemaVersion, input.boundaryConditions, input.loads, input.steps, errors);
-  validateElasticSupportSteps(input.boundaryConditions, input.steps, errors);
+  validateConditionSteps(input.boundaryConditions, input.steps, errors);
   validateCoordinateSystem(input.coordinateSystem, errors);
   validateMeshProvenance(input.meshProvenance, errors);
   validateMeshConnections(input.meshConnections, surfaceSetNames, errors);
   validateInertialMaterialDensity(input.steps, input.elementBlocks, materials.densityByName, errors);
   validateThermalMaterialConductivity(input.steps, input.elementBlocks, materials.conductivityByName, errors);
+  validateThermalExpansion(input, loadTypes, errors);
 
   if (elementValidation.connectivityOk && elementValidation.totalElements > 1) {
     const components = connectedComponents({ elementBlocks: elementValidation.blocks });
@@ -248,9 +251,27 @@ function validateMaterials(materials: unknown, errors: ValidationIssue[]): { nam
     if (material.thermalConductivity !== undefined && (!isFiniteNumber(material.thermalConductivity) || material.thermalConductivity <= 0)) {
       errors.push(issue("invalid-thermal-conductivity", "thermalConductivity must be a positive finite number.", `${path}.thermalConductivity`));
     }
+    if (material.hardening !== undefined && !isHardeningCurve(material.hardening)) {
+      errors.push(issue("invalid-hardening", "hardening must be pairs of plastic strain and positive stress that start at zero strain and never decrease.", `${path}.hardening`));
+    }
+    if (material.thermalExpansion !== undefined && !isFiniteNumber(material.thermalExpansion)) {
+      errors.push(issue("invalid-thermal-expansion", "thermalExpansion must be a finite number.", `${path}.thermalExpansion`));
+    }
   });
 
   return { names: validNames, densityByName, conductivityByName };
+}
+
+function isHardeningCurve(curve: unknown): boolean {
+  if (!Array.isArray(curve) || !curve.length) return false;
+  let [strain, stress] = [-1, Number.MIN_VALUE];
+  for (const pair of curve) {
+    if (!Array.isArray(pair) || pair.length !== 2 || !pair.every(isFiniteNumber)) return false;
+    if (strain < 0 ? pair[0] !== 0 : pair[0] <= strain) return false;
+    if (pair[1] < stress) return false;
+    [strain, stress] = pair;
+  }
+  return true;
 }
 
 function validateElementBlocks(
@@ -576,6 +597,17 @@ function validateBoundaryConditions(
       return;
     }
 
+    if (bc.type === "convection") {
+      validateSurfaceSetReference(bc.surfaceSet, surfaceSetNames, `${path}.surfaceSet`, errors);
+      if (!isFiniteNumber(bc.coefficient) || bc.coefficient <= 0) {
+        errors.push(issue("invalid-convection-coefficient", "Convection coefficient must be a positive finite number.", `${path}.coefficient`));
+      }
+      if (!isFiniteNumber(bc.ambientTemperature)) {
+        errors.push(issue("invalid-ambient-temperature", "Convection ambientTemperature must be finite.", `${path}.ambientTemperature`));
+      }
+      return;
+    }
+
     if (bc.type === "prescribedTemperature") {
       validateBoundarySelection(bc, nodeSetNames, surfaceSetNames, path, errors);
       if (!isFiniteNumber(bc.value)) {
@@ -584,7 +616,7 @@ function validateBoundaryConditions(
       return;
     }
 
-    errors.push(issue("invalid-boundary-condition-type", "Boundary condition type must be fixed, prescribedDisplacement, prescribedTemperature, or elasticSupport.", `${path}.type`));
+    errors.push(issue("invalid-boundary-condition-type", "Boundary condition type must be fixed, prescribedDisplacement, prescribedTemperature, convection, or elasticSupport.", `${path}.type`));
   });
   return names;
 }
@@ -619,6 +651,7 @@ function validateLoads(
   elementSetNames: Set<string>,
   surfaceSetNames: Set<string>,
   schemaVersion: unknown,
+  nodeCount: number,
   errors: ValidationIssue[]
 ): Map<string, string> {
   if (!Array.isArray(loads)) {
@@ -698,6 +731,16 @@ function validateLoads(
       }
       return;
     }
+    if (load.type === "temperature") {
+      const values: unknown[] = Array.isArray(load.temperature) ? load.temperature : [load.temperature];
+      if (!values.every(isFiniteNumber) || (Array.isArray(load.temperature) && values.length !== nodeCount)) {
+        errors.push(issue("invalid-temperature", "Temperature must be a finite number, or one finite number per node.", `${path}.temperature`));
+      }
+      if (!isFiniteNumber(load.referenceTemperature)) {
+        errors.push(issue("invalid-reference-temperature", "referenceTemperature must be finite.", `${path}.referenceTemperature`));
+      }
+      return;
+    }
     if (load.type === "surfaceHeatFlux") {
       validateSurfaceSetReference(load.surfaceSet, surfaceSetNames, `${path}.surfaceSet`, errors);
       if (!isFiniteNumber(load.flux)) errors.push(issue("invalid-surface-heat-flux", "Surface heat flux must be finite.", `${path}.flux`));
@@ -748,10 +791,13 @@ function validateSteps(
         errors.push(issue("structural-load-thermal-step", "Steady thermal steps accept heat flux and volumetric generation loads only.", `${path}.loads`));
       }
       if (!Array.isArray(step.boundaryConditions) || step.boundaryConditions.length === 0) {
-        errors.push(issue("missing-thermal-temperature", "Steady thermal analysis requires at least one prescribed temperature.", `${path}.boundaryConditions`));
+        errors.push(issue("missing-thermal-temperature", "Steady thermal analysis requires a prescribed temperature or convection.", `${path}.boundaryConditions`));
       }
     }
     if (step.type === "dynamicLinear") {
+      if (Array.isArray(step.loads) && step.loads.some((loadName) => typeof loadName === "string" && loadTypes.get(loadName) === "temperature")) {
+        errors.push(issue("temperature-static-only", "Temperature loads are supported for staticLinear steps only.", `${path}.loads`));
+      }
       if (Array.isArray(step.loads) && step.loads.some((loadName) => typeof loadName === "string" && loadTypes.get(loadName) === "equivalentBoltPreload")) {
         errors.push(issue("bolt-preload-static-only", "Equivalent bolt preload is supported for staticLinear steps only.", `${path}.loads`));
       }
@@ -770,8 +816,8 @@ function validateSteps(
       validateOptionalNonNegative(step.rayleighBeta, `${path}.rayleighBeta`, "invalid-rayleigh-beta", errors);
     }
     if (step.type === "modal") {
-      if (!isInteger(step.modeCount) || step.modeCount < 1 || step.modeCount > 10) {
-        errors.push(issue("invalid-modal-mode-count", "Modal modeCount must be an integer from 1 through 10.", `${path}.modeCount`));
+      if (!isInteger(step.modeCount) || step.modeCount < 1 || step.modeCount > MAX_MODE_COUNT) {
+        errors.push(issue("invalid-modal-mode-count", `Modal modeCount must be an integer from 1 through ${MAX_MODE_COUNT}.`, `${path}.modeCount`));
       }
       if (!Array.isArray(step.boundaryConditions) || step.boundaryConditions.length === 0) {
         errors.push(issue("missing-modal-support", "Modal analysis requires at least one support in the supports step.", `${path}.boundaryConditions`));
@@ -780,14 +826,20 @@ function validateSteps(
   });
 }
 
-/** Elastic supports add structural stiffness; a thermal step would silently ignore them. */
-function validateElasticSupportSteps(boundaryConditions: unknown, steps: unknown, errors: ValidationIssue[]): void {
+/** A structural step would silently ignore convection, and a thermal step an elastic support. */
+function validateConditionSteps(boundaryConditions: unknown, steps: unknown, errors: ValidationIssue[]): void {
   if (!Array.isArray(boundaryConditions) || !Array.isArray(steps)) return;
-  const elastic = new Set(boundaryConditions.flatMap((condition) => isRecord(condition) && condition.type === "elasticSupport" && typeof condition.name === "string" ? [condition.name] : []));
-  if (!elastic.size) return;
+  const typeOf = new Map(boundaryConditions.flatMap((condition) => isRecord(condition) ? [[condition.name, condition.type]] : []));
   steps.forEach((step, index) => {
-    if (!isRecord(step) || step.type !== "steadyStateThermal" || !Array.isArray(step.boundaryConditions)) return;
-    if (step.boundaryConditions.some((name) => typeof name === "string" && elastic.has(name))) {
+    if (!isRecord(step) || !Array.isArray(step.boundaryConditions)) return;
+    const uses = (type: string) => (step.boundaryConditions as unknown[]).some((name) => typeOf.get(name) === type);
+    if (step.type !== "steadyStateThermal") {
+      if (uses("convection")) {
+        errors.push(issue("convection-structural-step", "Convection requires a steadyStateThermal step.", `$.steps[${index}].boundaryConditions`));
+      }
+      return;
+    }
+    if (uses("elasticSupport")) {
       errors.push(issue("elastic-support-thermal-step", "Elastic supports are structural and cannot be used in a steadyStateThermal step.", `$.steps[${index}].boundaryConditions`));
     }
   });
@@ -803,10 +855,10 @@ function validateThermalSchemaVersion(
   if (schemaVersion === OPENFEA_MODEL_SCHEMA_VERSION) return;
   if (Array.isArray(boundaryConditions)) {
     boundaryConditions.forEach((condition, index) => {
-      if (isRecord(condition) && condition.type === "prescribedTemperature") {
+      if (isRecord(condition) && (condition.type === "prescribedTemperature" || condition.type === "convection")) {
         errors.push(issue(
           "thermal-feature-requires-schema-0.4.0",
-          "Prescribed temperature boundary conditions require schemaVersion 0.4.0.",
+          "Thermal boundary conditions require schemaVersion 0.4.0.",
           `$.boundaryConditions[${index}].type`
         ));
       }
@@ -814,7 +866,7 @@ function validateThermalSchemaVersion(
   }
   if (Array.isArray(loads)) {
     loads.forEach((load, index) => {
-      if (isRecord(load) && (load.type === "surfaceHeatFlux" || load.type === "volumetricHeatGeneration")) {
+      if (isRecord(load) && (load.type === "surfaceHeatFlux" || load.type === "volumetricHeatGeneration" || load.type === "temperature")) {
         errors.push(issue(
           "thermal-feature-requires-schema-0.4.0",
           "Thermal loads require schemaVersion 0.4.0.",
@@ -945,6 +997,24 @@ function validateThermalMaterialConductivity(
   });
 }
 
+/** An active temperature load needs the expansion of every solved material. */
+function validateThermalExpansion(input: Record<string, unknown>, loadTypes: Map<string, string>, errors: ValidationIssue[]): void {
+  const { steps, elementBlocks, materials } = input;
+  if (!Array.isArray(steps) || !Array.isArray(elementBlocks) || !Array.isArray(materials)) return;
+  const active = steps.some((step) => isRecord(step) && Array.isArray(step.loads)
+    && step.loads.some((name) => typeof name === "string" && loadTypes.get(name) === "temperature"));
+  if (!active) return;
+  const known = new Set(materials.flatMap((material) => isRecord(material) && isFiniteNumber(material.thermalExpansion) ? [material.name] : []));
+  elementBlocks.forEach((block, index) => {
+    if (!isRecord(block) || known.has(block.material)) return;
+    errors.push(issue(
+      "missing-thermal-expansion",
+      "Temperature loads require thermalExpansion for every solved element block.",
+      `$.elementBlocks[${index}].material`
+    ));
+  });
+}
+
 function validateMeshConnections(meshConnections: unknown, surfaceSetNames: Set<string>, errors: ValidationIssue[]): void {
   if (meshConnections === undefined) return;
   if (!Array.isArray(meshConnections)) {
@@ -979,6 +1049,15 @@ function validateMeshConnections(meshConnections: unknown, surfaceSetNames: Set<
       errors.push(issue("invalid-mesh-connection-penalty", "Mesh connection penaltyScale must be positive.", `${path}.penaltyScale`));
     }
     if (connection.formulation !== undefined && connection.formulation !== "frictionless") errors.push(issue("invalid-contact-formulation", "Only frictionless contact is supported.", `${path}.formulation`));
+    if (connection.separation !== undefined && typeof connection.separation !== "boolean") errors.push(issue("invalid-contact-separation", "Contact separation must be true or false.", `${path}.separation`));
+    if (connection.separation === true && connection.type !== "contact") errors.push(issue("invalid-contact-separation", "Only a contact can separate.", `${path}.separation`));
+    if (connection.frictionCoefficient !== undefined) {
+      if (!isFiniteNumber(connection.frictionCoefficient) || connection.frictionCoefficient < 0) {
+        errors.push(issue("invalid-friction-coefficient", "The friction coefficient must be zero or positive.", `${path}.frictionCoefficient`));
+      } else if (connection.frictionCoefficient > 0 && connection.separation !== true) {
+        errors.push(issue("invalid-friction-coefficient", "Friction needs a contact that can separate.", `${path}.frictionCoefficient`));
+      }
+    }
     if (connection.kinematics !== undefined && connection.kinematics !== "small_sliding") errors.push(issue("invalid-contact-kinematics", "Only small_sliding contact is supported.", `${path}.kinematics`));
   });
 }
@@ -1075,7 +1154,7 @@ function activeBoundaryNodes(model: OpenFEAModelJson, boundaryConditionNames: st
   const nodes = new Set<number>();
   for (const condition of model.boundaryConditions) {
     if (!active.has(condition.name)) continue;
-    if ((condition.type === "fixed" || condition.type === "prescribedTemperature") && "surfaceSet" in condition && condition.surfaceSet) {
+    if ((condition.type === "fixed" || condition.type === "prescribedTemperature" || condition.type === "convection") && "surfaceSet" in condition && condition.surfaceSet) {
       const surfaceSet = surfaceSets.get(condition.surfaceSet);
       for (const facetId of surfaceSet?.facets ?? []) {
         for (const node of facetById.get(facetId)?.nodes ?? []) nodes.add(node);
@@ -1118,7 +1197,7 @@ function activeLoadNodes(model: OpenFEAModelJson, loadNames: string[], facets = 
       }
     } else if (load.type === "volumetricHeatGeneration") {
       for (const node of nodesForElementSet(model, load.elementSet)) nodes.add(node);
-    } else if (load.type === "bodyGravity") {
+    } else if (load.type === "bodyGravity" || load.type === "temperature") {
       for (let node = 0; node < Math.floor(model.nodes.coordinates.length / 3); node += 1) nodes.add(node);
     }
   }
@@ -1138,7 +1217,7 @@ function hasBoundarySurfaceSelection(model: OpenFEAModelJson, boundaryConditionN
   let sawSupportedCondition = false;
   for (const condition of model.boundaryConditions) {
     if (!active.has(condition.name)) continue;
-    if ((condition.type === "fixed" || condition.type === "elasticSupport") && "surfaceSet" in condition && condition.surfaceSet) {
+    if ((condition.type === "fixed" || condition.type === "elasticSupport" || condition.type === "convection") && "surfaceSet" in condition && condition.surfaceSet) {
       if ((surfaceSetsByName.get(condition.surfaceSet)?.facets.length ?? 0) === 0) return false;
       sawSupportedCondition = true;
       continue;
@@ -1184,7 +1263,7 @@ function hasLoadSurfaceSelection(model: OpenFEAModelJson, loadNames: string[]): 
       if (!(nodeSets.get(load.nodeSet)?.nodes.length ?? 0)) return false;
       continue;
     }
-    if (load.type === "bodyGravity") continue;
+    if (load.type === "bodyGravity" || load.type === "temperature") continue;
   }
   return sawLoad || loadNames.length === 0;
 }

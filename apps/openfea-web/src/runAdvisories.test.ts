@@ -31,34 +31,23 @@ function study(type: Study["type"], options: { nodes?: number; elementOrder?: 1 
 
 const ids = (advisories: ReturnType<typeof runAdvisoriesForStudy>) => advisories.map((advisory) => advisory.id);
 
-describe("slender long-run warning", () => {
-  test("appears for a slender part whose projected run is long, with the range and the first-look advice", () => {
-    // 50k nodes = 150k DOF Tet10 static on a 50:1 bar: the ladder's 22-minute case.
-    const advisories = runAdvisoriesForStudy(study("static_stress", { nodes: 50_000, elementOrder: 2 }), SLENDER);
-    const warning = advisories.find((advisory) => advisory.id === "slender-long-run");
+describe("long-run warning", () => {
+  const transient = { startTime: 0, endTime: 5, timeStep: 0.001, outputInterval: 0.005, dampingRatio: 0.02, integrationMethod: "newmark_average_acceleration", loadProfile: "ramp" };
+
+  test("appears with the range and what shortens the run when a run takes long", () => {
+    const long = { ...study("dynamic_structural", { nodes: 20_000, elementOrder: 2 }), solverSettings: transient } as Study;
+    const warning = runAdvisoriesForStudy(long, BLOCK).find((advisory) => advisory.id === "long-run");
     expect(warning?.tone).toBe("warning");
-    expect(warning?.text).toContain("bounding box about 50:1");
-    expect(warning?.text).toMatch(/projected to take about \d+–\d+ min/);
-    expect(warning?.text).toContain("try a coarser mesh preset.");
-    expect(warning?.text).toContain("approximate and depends on your browser and device");
+    expect(warning?.text).toMatch(/estimated to take about \d+/);
+    expect(warning?.text).toContain("a longer output interval");
   });
 
-  test("suggests fewer modes for a slender modal study", () => {
-    const warning = runAdvisoriesForStudy(study("modal_analysis", { nodes: 10_000, elementOrder: 2, modeCount: 6 }), SLENDER).find((advisory) => advisory.id === "slender-long-run");
-    expect(warning?.text).toContain("request fewer modes");
+  test.each([["compact", BLOCK], ["slender", SLENDER]] as const)("does not appear for an ordinary static study of a %s part", (_name, model) => {
+    expect(ids(runAdvisoriesForStudy(study("static_stress", { nodes: 50_000, elementOrder: 2 }), model))).not.toContain("long-run");
   });
 
-  test.each(["static_stress", "modal_analysis", "dynamic_structural", "steady_state_thermal"] as const)("does not appear for a compact part (%s)", (type) => {
-    expect(ids(runAdvisoriesForStudy(study(type, { nodes: 50_000, elementOrder: 2 }), BLOCK))).not.toContain("slender-long-run");
-  });
-
-  test("does not appear for a slender part whose run is short", () => {
-    // 2k nodes Tet4 static: well under the long-run threshold even at 50:1.
-    expect(ids(runAdvisoriesForStudy(study("static_stress", { nodes: 2_000, elementOrder: 1 }), SLENDER))).not.toContain("slender-long-run");
-  });
-
-  test("does not appear before a mesh exists (no DOF count to project from)", () => {
-    expect(ids(runAdvisoriesForStudy(study("static_stress"), SLENDER))).not.toContain("slender-long-run");
+  test("does not appear before a mesh exists (no size to estimate from)", () => {
+    expect(ids(runAdvisoriesForStudy(study("static_stress"), SLENDER))).not.toContain("long-run");
   });
 });
 
@@ -80,9 +69,8 @@ describe("Tet4 bending-locking note", () => {
     expect(ids(runAdvisoriesForStudy(study("static_stress"), SLENDER))).not.toContain("tet4-bending-locking");
   });
 
-  test("covers a large quadratic modal mesh that the solver projects to Tet4", () => {
-    const note = runAdvisoriesForStudy(study("modal_analysis", { nodes: 40_000, elementOrder: 2 }), SLENDER).find((advisory) => advisory.id === "tet4-bending-locking");
-    expect(note?.text).toContain("Tet4 projection of the quadratic mesh");
+  test("does not appear for a large quadratic modal mesh, which is solved as it is", () => {
+    expect(ids(runAdvisoriesForStudy(study("modal_analysis", { nodes: 40_000, elementOrder: 2 }), SLENDER))).not.toContain("tet4-bending-locking");
   });
 
   test.each([
@@ -100,5 +88,29 @@ describe("Tet4 bending-locking note", () => {
     expect(tet4BendingLockingApplies({ analysis: "static", elementOrder: "Tet4", aspectRatio: 19.9 })).toBe(false);
     expect(tet4BendingLockingApplies({ analysis: "modal", elementOrder: "Tet10", aspectRatio: 50 })).toBe(false);
     expect(tet4BendingLockingApplies({ analysis: "static", elementOrder: "Tet4", aspectRatio: null })).toBe(false);
+  });
+});
+
+describe("a load that goes straight into a support", () => {
+  const face = (id: string) => ({ id: `s-${id}`, name: id, entityType: "face" as const, geometryRefs: [{ bodyId: "body", entityType: "face" as const, entityId: id, label: id }], fingerprint: id });
+  const load = (id: string, type: Study["loads"][number]["type"], ...faces: string[]) => ({ id, type, selectionRef: `s-${faces[0]}`, selectionRefs: faces.slice(1).map((name) => `s-${name}`), parameters: { label: id.toUpperCase(), value: 1, direction: [0, 0, -1] }, status: "complete" as const });
+  const advice = (patch: Partial<Study>, type: Study["type"] = "static_stress") => runAdvisoriesForStudy({
+    ...study(type),
+    namedSelections: ["base", "end"].map(face),
+    constraints: [{ id: "c", type: "fixed", selectionRef: "s-base", parameters: {}, status: "complete" }],
+    ...patch
+  } as Study, BLOCK).find(({ id }) => id === "load-on-support")?.text;
+
+  test("is named, in static and dynamic studies", () => {
+    expect(advice({ loads: [load("l1", "force", "base"), load("l2", "force", "end")] })).toMatch(/^L1 acts on a face that is fixed/);
+    expect(advice({ loads: [load("l1", "pressure", "base")] }, "dynamic_structural")).toMatch(/^L1 /);
+    expect(advice({ loads: [load("l1", "force", "base"), load("l2", "pressure", "base")] })).toMatch(/^L1, L2 act on faces/);
+  });
+
+  test("is not a load that also acts elsewhere, or one the support holds in some directions only", () => {
+    expect(advice({ loads: [load("l1", "force", "base", "end")] })).toBeUndefined();
+    expect(advice({ loads: [load("l1", "bolt_preload", "base")] })).toBeUndefined();
+    expect(advice({ loads: [load("l1", "force", "base")], constraints: [{ id: "c", type: "fixed", selectionRef: "s-base", parameters: { components: ["y"] }, status: "complete" }] })).toBeUndefined();
+    expect(advice({ loads: [load("l1", "force", "base")], constraints: [{ id: "c", type: "prescribed_displacement", selectionRef: "s-base", parameters: { component: "z", value: 0 }, status: "complete" }] as Study["constraints"] })).toBeUndefined();
   });
 });

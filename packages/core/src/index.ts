@@ -5,6 +5,7 @@ export type {
   BodyGravityLoadJson,
   CoordinateSystemJson,
   DisplacementComponent,
+  ConvectionBoundaryConditionJson,
   ElasticSupportBoundaryConditionJson,
   DynamicLinearStepJson,
   DynamicLoadProfileJson,
@@ -14,6 +15,7 @@ export type {
   ElementType,
   FixedBoundaryConditionJson,
   EquivalentBoltPreloadLoadJson,
+  TemperatureLoadJson,
   IsotropicLinearElasticMaterialJson,
   LoadJson,
   MeshConnectionJson,
@@ -53,6 +55,7 @@ export type {
   ValidationReport
 } from "./model-json";
 export {
+  MAX_MODE_COUNT,
   OPENFEA_LEGACY_MODEL_SCHEMA_VERSION,
   OPENFEA_MODEL_SCHEMA,
   OPENFEA_MODEL_SCHEMA_VERSION,
@@ -118,8 +121,11 @@ export {
   TET10_HRZ_VERTEX_MASS_FRACTION,
   tet10JacobianDeterminant,
   tet4Volume,
+  tet10ShapeVolumes,
   tet10Volume
 } from "./mesh";
+export type { FacetIntegration } from "./facet-integration";
+export { facetQuadrature, integrateFacet } from "./facet-integration";
 export type {
   LoadAssemblyDiagnostics,
   LoadAssemblyError,
@@ -145,6 +151,12 @@ export {
   assembleNodalLoadVectorWithDiagnostics
 } from "./loads";
 export type {
+  CoreBucklingModeSummary,
+  CoreBucklingSolveResult,
+  CoreBucklingSolveSummary,
+  CoreContactPairSummary,
+  CoreFrequencyResponse,
+  CoreNonlinearSummary,
   CoreResultField,
   CoreResultValidationIssue,
   CoreResultValidationReport,
@@ -162,6 +174,10 @@ export type {
   CoreResultPeakLocation,
   CoreResultPeakLocations,
   CoreTransientSummary,
+  CoreVolumeField,
+  CoreVolumeMesh,
+  CoreVolumeResult,
+  CoreVolumeState,
   ProductionSurfaceFieldInvariantInput,
   ProductionSurfaceFieldInvariantOptions,
   SolverSurfaceMesh
@@ -170,10 +186,12 @@ export {
   assertProductionSurfaceFieldInvariant,
   createCoreResultField,
   solverSurfaceMeshFromModel,
+  solverSurfaceWithOwners,
+  solverVolumeWithOwners,
   validateProductionSurfaceFieldInvariant,
   validateCoreResult
 } from "./results";
 export type { FiniteExtrema } from "./numeric";
 export { finiteExtrema } from "./numeric";
 export { normalizeModelJson } from "./normalize";
-export { preflightCoreModel, validateModelJson } from "./validation";
+export { MAX_CORE_MODEL_ELEMENTS, preflightCoreModel, validateModelJson } from "./validation";

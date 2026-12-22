@@ -4,6 +4,9 @@ export const OPENFEA_PREVIOUS_MODEL_SCHEMA_VERSION = "0.3.0";
 export const OPENFEA_LEGACY_MODEL_SCHEMA_VERSION = "0.2.0";
 export const OPENFEA_OLDEST_MODEL_SCHEMA_VERSION = "0.1.0";
 
+/** Most vibration or buckling modes one solve reports. */
+export const MAX_MODE_COUNT = 30;
+
 export type OpenFEAModelSchemaVersion =
   | typeof OPENFEA_MODEL_SCHEMA_VERSION
   | typeof OPENFEA_PREVIOUS_MODEL_SCHEMA_VERSION
@@ -49,6 +52,14 @@ export type IsotropicLinearElasticMaterialJson = {
   density?: number;
   /** Isotropic conductivity in W/(m*K) for m-N-s-Pa or W/(mm*K) for mm-N-s-MPa. */
   thermalConductivity?: number;
+  /** Secant coefficient of linear thermal expansion, per kelvin. */
+  thermalExpansion?: number;
+  /**
+   * Yield stress against equivalent plastic strain, as pairs joined by straight
+   * lines and constant after the last one. Starts at zero strain; neither value
+   * may decrease. Only the nonlinear static solver lets the material yield.
+   */
+  hardening?: Array<[plasticStrain: number, stress: number]>;
 };
 
 export type ElementBlockJson = {
@@ -120,6 +131,13 @@ export type MeshConnectionJson = {
   penaltyScale?: number;
   formulation?: "frictionless";
   kinematics?: "small_sliding";
+  /**
+   * Contact only: the surfaces may come apart, close gaps and slide. Without
+   * it a contact holds in both directions, which keeps the model linear.
+   */
+  separation?: boolean;
+  /** Coulomb coefficient of a separable contact. */
+  frictionCoefficient?: number;
 };
 
 export type PhysicalGroupJson = {
@@ -136,6 +154,7 @@ export type BoundaryConditionJson =
   | FixedBoundaryConditionJson
   | PrescribedDisplacementBoundaryConditionJson
   | PrescribedTemperatureBoundaryConditionJson
+  | ConvectionBoundaryConditionJson
   | ElasticSupportBoundaryConditionJson;
 
 /**
@@ -186,6 +205,20 @@ export type PrescribedTemperatureBoundaryConditionJson = {
   | { surfaceSet: string; nodeSet?: never }
 );
 
+/**
+ * Heat exchange with a fluid, q = h (T∞ − T) into the body. The film
+ * coefficient is in W/(m²·K) for m-N-s-Pa or W/(mm²·K) for mm-N-s-MPa.
+ * Thermal steps only.
+ */
+export type ConvectionBoundaryConditionJson = {
+  name: string;
+  type: "convection";
+  surfaceSet: string;
+  coefficient: number;
+  /** Fluid temperature in degrees Celsius. */
+  ambientTemperature: number;
+};
+
 export type DisplacementComponent = "x" | "y" | "z";
 
 export type LoadJson =
@@ -197,6 +230,7 @@ export type LoadJson =
   | BodyForceDensityLoadJson
   | RemoteForceLoadJson
   | EquivalentBoltPreloadLoadJson
+  | TemperatureLoadJson
   | SurfaceHeatFluxLoadJson
   | VolumetricHeatGenerationLoadJson;
 
@@ -222,8 +256,9 @@ export type PressureLoadJson = {
   pressure: number;
   /**
    * Optional load direction. Must be a nonzero vector when present; the solver
-   * normalizes it, so any nonzero magnitude is accepted. Omitted means
-   * pressure acts along each facet's outward normal.
+   * normalizes it, so any nonzero magnitude is accepted. Omitted means true
+   * pressure: a positive value pushes into the material against the local
+   * outward normal, following the curvature of quadratic facets.
    */
   direction?: [number, number, number];
 };
@@ -271,6 +306,19 @@ export type EquivalentBoltPreloadLoadJson = {
   surfaceSetB: string;
   axis: [number, number, number];
   preloadForce: number;
+};
+
+/**
+ * Thermal strain α (T − T_ref) of the whole model. The temperature is uniform,
+ * or given at every node, for example by a steady thermal solve on the same mesh.
+ */
+export type TemperatureLoadJson = {
+  name: string;
+  type: "temperature";
+  /** Degrees Celsius. */
+  temperature: number | number[];
+  /** Temperature at which the model is free of thermal strain, in degrees Celsius. */
+  referenceTemperature: number;
 };
 
 /** Positive heat flux enters the body; units follow coordinateSystem solver length. */

@@ -15,10 +15,11 @@ import {
   type LocalSizingReport,
   type MeshSizeEstimate
 } from "@openfea/mesh-intake/localSizing";
+import { curvatureRadius, curvatureSizedFace, measurePart, type CurvedFace, type PartMeasure } from "@openfea/mesh-intake/meshSizing";
 import type { StepFaceRecord, StepFaceRegistry } from "./stepFaces";
 
-/** Same floor the STEP mesher enforces for its global size (MIN_BROWSER_MESH_SIZE_MM). */
-export const MIN_LOCAL_MESH_SIZE_MM = 0.5;
+/** Low enough for the bores of a part a few millimetres long; the DOF preflight stops a size this small on a large face. */
+export const MIN_LOCAL_MESH_SIZE_MM = 0.05;
 export const MAX_LOCAL_MESH_SIZES = MAX_LOCAL_MESH_SIZE_RULES;
 /** Fingerprint-geometry agreement when a face id now names a slightly different tessellation. */
 const FINGERPRINT_AREA_RELATIVE_TOLERANCE = 0.05;
@@ -75,13 +76,14 @@ export function upsertMeshLocalSizes(
 
 /**
  * Mesh settings with the mesh discarded but the user's setup kept: the
- * preset and the local sizing rules survive every "regenerate the mesh"
- * reset (geometry migration, imported-mesh discard, setup edits).
+ * preset, the typed element size and the local sizing rules survive every
+ * "regenerate the mesh" reset (geometry migration, imported-mesh discard, setup edits).
  */
 export function meshSettingsWithoutMesh(meshSettings: Study["meshSettings"]): Study["meshSettings"] {
   return {
     preset: meshSettings.preset,
     status: "not_started",
+    ...(meshSettings.targetSizeMm !== undefined ? { targetSizeMm: meshSettings.targetSizeMm } : {}),
     ...(meshSettings.localSizing?.length ? { localSizing: meshSettings.localSizing } : {})
   };
 }
@@ -152,31 +154,35 @@ export function localSizeTargetsForRegistry(
   return targets;
 }
 
-/** Closed-shell volume (divergence theorem) and boundary area of the tessellated bodies, in mm³ and mm². */
-export function registryVolumeAndArea(registry: Pick<StepFaceRegistry, "meshes">, meshIndices?: readonly number[]): { volume: number; area: number } {
-  const included = meshIndices ? new Set(meshIndices) : null;
-  let volume = 0;
-  let area = 0;
-  registry.meshes.forEach((mesh, meshIndex) => {
-    if (included && !included.has(meshIndex)) return;
-    const p = mesh.positions;
-    const ix = mesh.indices;
-    let signed = 0;
-    for (let index = 0; index + 2 < ix.length; index += 3) {
-      const a = ix[index]! * 3;
-      const b = ix[index + 1]! * 3;
-      const c = ix[index + 2]! * 3;
-      const ax = p[a]!, ay = p[a + 1]!, az = p[a + 2]!;
-      const bx = p[b]!, by = p[b + 1]!, bz = p[b + 2]!;
-      const cx = p[c]!, cy = p[c + 1]!, cz = p[c + 2]!;
-      signed += ax * (by * cz - bz * cy) - ay * (bx * cz - bz * cx) + az * (bx * cy - by * cx);
-      const ux = bx - ax, uy = by - ay, uz = bz - az;
-      const vx = cx - ax, vy = cy - ay, vz = cz - az;
-      area += Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx) / 2;
-    }
-    volume += Math.abs(signed) / 6;
-  });
-  return { volume, area };
+const partMeasures = new WeakMap<object, Map<string, PartMeasure>>();
+
+/** Volume, area, length and wall thickness of the tessellated bodies, in mm. Measured once per registry. */
+export function stepPartMeasure(registry: Pick<StepFaceRegistry, "meshes">, meshIndices?: readonly number[]): PartMeasure {
+  const key = meshIndices?.join(",") ?? "all";
+  const cached = partMeasures.get(registry) ?? new Map<string, PartMeasure>();
+  partMeasures.set(registry, cached);
+  let measure = cached.get(key);
+  if (!measure) {
+    measure = measurePart(meshIndices ? meshIndices.flatMap((index) => registry.meshes[index] ?? []) : registry.meshes);
+    cached.set(key, measure);
+  }
+  return measure;
+}
+
+const curvedFaces = new WeakMap<object, Array<CurvedFace & { faceId: string; meshIndex: number }>>();
+
+/** The faces curvature sizing refines. Measured once per registry. */
+export function stepCurvedFaces(registry: Pick<StepFaceRegistry, "faces" | "meshes">, meshIndices?: readonly number[]): Array<CurvedFace & { faceId: string }> {
+  let faces = curvedFaces.get(registry);
+  if (!faces) {
+    faces = registry.faces.flatMap(({ faceId, meshIndex, area, triangleRange }) => {
+      const mesh = registry.meshes[meshIndex];
+      const radius = mesh && curvatureRadius(mesh, triangleRange);
+      return radius === undefined ? [] : [{ faceId, meshIndex, area, radius }];
+    });
+    curvedFaces.set(registry, faces);
+  }
+  return meshIndices ? faces.filter((face) => meshIndices.includes(face.meshIndex)) : faces;
 }
 
 export type MeshLocalSizingPlan = {
@@ -195,6 +201,8 @@ export function planMeshLocalSizing(input: {
   rules: readonly MeshLocalSize[] | undefined;
   registry: Pick<StepFaceRegistry, "faces" | "meshes" | "bounds">;
   globalSizeMm: number;
+  /** Elements around a full circle, when the mesh is curvature-sized. */
+  curvatureSegments?: number;
   elementOrder: 1 | 2;
   maxDofs: number;
   meshIndices?: readonly number[];
@@ -202,16 +210,20 @@ export function planMeshLocalSizing(input: {
   if (!input.rules?.length) return null;
   const { resolved, unresolved } = resolveMeshLocalSizes(input.rules, input.registry);
   const targets = localSizeTargetsForRegistry(resolved, input.registry, input.meshIndices);
-  const { volume, area } = registryVolumeAndArea(input.registry, input.meshIndices);
+  const { volume, surfaceArea } = stepPartMeasure(input.registry, input.meshIndices);
+  const { curvatureSegments, globalSizeMm } = input;
+  const curved = curvatureSegments === undefined ? [] : stepCurvedFaces(input.registry, input.meshIndices)
+    .filter((face) => !targets.some((target) => target.faceId === face.faceId))
+    .map((face) => curvatureSizedFace(face, globalSizeMm, curvatureSegments));
   const recordsByFace = new Map(resolved.map(({ record }) => [record.faceId, record]));
   const estimate = estimateMeshSize({
     volume,
-    surfaceArea: area,
-    globalSize: input.globalSizeMm,
-    faces: targets.map((target) => {
+    surfaceArea,
+    globalSize: globalSizeMm,
+    faces: [...curved, ...targets.map((target) => {
       const cylinder = recordsByFace.get(target.faceId)?.cylinder;
       return { area: target.area, size: target.size, ...(cylinder ? { cylinder: { radius: cylinder.radius, interior: cylinder.interior } } : {}) };
-    })
+    })]
   });
   return { targets, unresolved, estimate, preflight: localSizingPreflight(estimate, { elementOrder: input.elementOrder, maxDofs: input.maxDofs }) };
 }
@@ -236,7 +248,7 @@ export function meshLocalSizingWarnings(
   }
   for (const entry of report?.unmatched ?? []) {
     warnings.push(entry.reason === "not_finer_than_global"
-      ? `Local size on ${name(entry.targetId, entry.faceId)} was not applied: it is not finer than the preset element size.`
+      ? `Local size on ${name(entry.targetId, entry.faceId)} was not applied: it is not finer than the element size of the rest of the part.`
       : `Local size on ${name(entry.targetId, entry.faceId)} was not applied: the mesher could not identify that face after import.`);
   }
   return warnings;

@@ -1,6 +1,7 @@
 // Dedicated worker for the ?solveLadder harness: generates one deterministic
 // ladder fixture and solves it with the production CPU solver, off the main
 // thread like a real browser solve.
+import { acquireSolveKernel } from "./solveKernel";
 import { runLadderCase, type LadderCaseRequest, type LadderCaseResult } from "./solveLadderRun";
 
 type WorkerScope = {
@@ -11,17 +12,20 @@ type WorkerScope = {
 const workerScope = self as unknown as WorkerScope;
 
 workerScope.addEventListener("message", (event) => {
-  if (event.data?.kind !== "run") return;
+  if (event.data?.kind === "run") void run(event.data.request);
+});
+
+async function run(request: LadderCaseRequest): Promise<void> {
   let result: LadderCaseResult;
   try {
-    result = runLadderCase(event.data.request);
+    result = runLadderCase(request, await acquireSolveKernel());
   } catch (error) {
     result = {
       ok: false,
-      caseId: `${event.data.request.shape}-${event.data.request.order.toLowerCase()}-${event.data.request.rung}-${event.data.request.analysis}`,
-      analysis: event.data.request.analysis,
+      caseId: `${request.shape}-${request.order.toLowerCase()}-${request.rung}-${request.analysis}`,
+      analysis: request.analysis,
       error: error instanceof Error ? `${error.message}\n${error.stack ?? ""}` : String(error)
     };
   }
   workerScope.postMessage({ kind: "result", result });
-});
+}

@@ -1,4 +1,4 @@
-import type { DisplayModel, ResultField, ResultSummary, RunVariantRef, RunVariantResult, Study } from "@openfea/schema";
+import type { DisplayModel, ResultField, ResultSummary, ResultVolumeMesh, ResultVolumeState, RunVariantRef, RunVariantResult, Study } from "@openfea/schema";
 
 /**
  * Solver-backend routing, extracted from index.ts (file move only, no
@@ -12,17 +12,17 @@ export type NormalizedBrowserSolverBackend = "opencae_core_local";
 
 export { STANDARD_GRAVITY } from "@openfea/units";
 export const DEFAULT_DYNAMIC_OUTPUT_INTERVAL_SECONDS = 0.005;
-export const MIN_DYNAMIC_OUTPUT_INTERVAL_SECONDS = 0.005;
 
 export type OpenFeaCoreEligibility =
   | { ok: true }
   | { ok: false; reason: string };
 
 export type OpenFeaCoreSolveOutcome =
-  | { ok: true; result: BackendLocalSolveResult; solverBackend: "opencae-core-sparse-tet" | "opencae-core-mdof-tet" | "opencae-core-modal-tet" | "opencae-core-steady-thermal" | "opencae-core-webgpu-matrix-free-tet4" }
+  /** `solverBackend` is the Core solver named in the result provenance. */
+  | { ok: true; result: BackendLocalSolveResult; solverBackend: string }
   | { ok: false; reason: string; code?: string };
 
-/** Structural mirror of LocalSolveResult (defined in index.ts); kept in sync by the typecheck. */
+/** Structural mirror of LocalSolveResult (defined in solve.ts); kept in sync by the typecheck. */
 export type BackendLocalSolveResult = {
   summary: ResultSummary;
   fields: ResultField[];
@@ -30,13 +30,15 @@ export type BackendLocalSolveResult = {
   variantRefs?: RunVariantRef[];
   activeVariantId?: string;
   surfaceMesh?: unknown;
+  volumeMesh?: ResultVolumeMesh;
+  volumeStates?: ResultVolumeState[];
   diagnostics?: unknown[];
   artifacts?: Record<string, unknown>;
 };
 
 export const COMPLEX_CORE_MESH_REQUIRED_REASON =
   "This geometry needs a volume mesh before it can solve, and in-browser meshing is unavailable here " +
-  "(opt-out build, unsupported browser, or no meshable geometry source). Generate a mesh on the Mesh step, " +
+  "(opt-out build, unsupported browser, or no meshable geometry source). Generate a mesh under Mesh, " +
   "or rebuild with in-browser meshing enabled. Results are never estimated.";
 export const OPENFEA_CORE_MESH_REQUIRED_REASON = "OpenFEA Core requires a procedural or uploaded geometry source to generate a volume mesh for this study.";
 

@@ -86,12 +86,10 @@ describe("local-first architecture guard", () => {
   });
 
   test("web source imports the adapter through one style (no relative deep-link mix)", () => {
-    // workers/openfeaCoreSolve.ts is the declared re-export shim; web modules
-    // must not also reach into the adapter package through other spellings.
+    // Web modules reach the adapter only through its two package entries.
     const offenders = [];
     for (const absolute of webSourceFiles()) {
       const relative = absolute.slice(WEB_SRC.length + 1);
-      if (relative === "workers/openfeaCoreSolve.ts") continue;
       const source = readFileSync(absolute, "utf8");
       if (/(["'])@openfea\/core-adapter\/dist\//.test(source)) {
         offenders.push(`${relative}: deep-links @openfea/core-adapter/dist`);

@@ -6,6 +6,7 @@ import { registerOfflineCaching } from "./lib/registerOfflineCaching";
 import "./theme/fonts.css";
 import "./theme/tokens.css";
 import "./styles/app.css";
+import "./styles/shell.css";
 
 registerOfflineCaching();
 

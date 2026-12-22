@@ -2,6 +2,8 @@ export {
   CoreCloudMeshingError,
   parseCoreVolumeMeshJson,
   parseGmshMeshToCoreVolumeMesh,
+  parseMshText,
+  type GmshMesh,
   type ParseOptions
 } from "./gmshMeshParser";
 export {
@@ -12,12 +14,8 @@ export {
   bracketSolidVolumeMm3,
   type BracketGeometryDescriptor
 } from "./bracketGeo";
-export {
-  buildCoreModelFromCloudMesh,
-  mapSelectionToSurfaceSet,
-  type SelectionMappingDiagnostic,
-  type SelectionMappingMode
-} from "./coreModelFromMesh";
+export { enclosedVolume, matchStepBodies, type StepBodyBounds, type StepBodyShape } from "./stepBodyMatching";
+export { coreMeshModelFromVolumeMesh, UNASSIGNED_MATERIAL_NAME } from "./coreModelFromMesh";
 export {
   attributeFacetsToStepFaces,
   buildStepAttributionTessellation,
@@ -61,6 +59,17 @@ export {
   type MeshSizeEstimateInput
 } from "./localSizing";
 export {
+  CURVATURE_MIN_SIZE_RATIO,
+  curvatureRadius,
+  measurePart,
+  meshNodeBudget,
+  meshSizingForPart,
+  type CurvedFace,
+  type MeshSizePreset,
+  type MeshSizing,
+  type PartMeasure
+} from "./meshSizing";
+export {
   configureGmshWasmModuleOptions,
   diagnoseStepMeshFailure,
   generateBoxWithBoreStep,
@@ -85,7 +94,7 @@ export {
   type StepMeshResult,
   type StepMeshWasmOptions,
   type StepMultiBodyFusionReport,
-  type StepBodyBounds,
+  type MeshBudgetCoarsening,
   type StepBodyIdentity,
   type StepGeometryInspection,
   type StepGeometryInspectionWithPreview,
@@ -95,10 +104,7 @@ export {
   type StepSurfacePreviewMesh
 } from "./wasmMesher";
 export type {
-  CloudAnalysisType,
-  CloudStudyLike,
   CloudVolumeElement,
   CoreVolumeMeshArtifact,
-  ElementOrderFallbackMetadata,
   SourceSelectionMetadata
 } from "./types";

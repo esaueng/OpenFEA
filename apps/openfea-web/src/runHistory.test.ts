@@ -1,0 +1,130 @@
+import { describe, expect, test } from "vitest";
+import { ProjectSchema, RUN_HISTORY_LIMIT } from "@openfea/schema";
+import type { Project, ResultSummary, RunHistoryRecord, RunVariantResult, Study } from "@openfea/schema";
+import { openLocalProjectPayload } from "./localProjectFactory";
+import { buildLocalProjectFile } from "./projectFile";
+import { comparableStudies, createRunRecord, runFigures, runHistoryRow, runHistoryTable, runRecordsOf, withRunRecord } from "./runHistory";
+import { computedResults, sampleProject } from "./state/testSupport";
+
+const { project, displayModel, study } = await sampleProject();
+
+function recordOf(runId: string, maxStress: number, { nextStudy = study, nextProject = project, patch = {} }: { nextStudy?: Study; nextProject?: Project; patch?: Partial<RunHistoryRecord> } = {}): RunHistoryRecord {
+  return { ...createRunRecord({ runId, project: nextProject, study: nextStudy, displayModel, bundle: computedResults(runId, maxStress) })!, ...patch };
+}
+const withRecords = (...records: RunHistoryRecord[]) => records.reduce(withRunRecord, project);
+
+describe("the figures of a run", () => {
+  const computed = { diagnostics: [] };
+  test("follow the analysis", () => {
+    expect(runFigures(computedResults("run", 60).summary).map(({ id, value, units }) => [id, value, units])).toEqual([["stress", 60, "MPa"], ["displacement", 0.01, "mm"], ["safety_factor", 276 / 60, ""]]);
+    const mode = { modeIndex: 1, scaledResidual: 0, fieldId: "mode-1" };
+    expect(runFigures({ ...computed, analysisType: "modal_analysis", requestedModeCount: 1, convergedModeCount: 1, modes: [{ ...mode, frequencyHz: 81.5, eigenvalue: 1 }] })).toEqual([{ id: "frequency", value: 81.5, units: "Hz" }]);
+    expect(runFigures({ ...computed, analysisType: "linear_buckling", requestedModeCount: 1, convergedModeCount: 1, modes: [{ ...mode, loadFactor: 4.2 }], reference: { maxStress: 1, maxStressUnits: "MPa", maxDisplacement: 1, maxDisplacementUnits: "mm" } })).toEqual([{ id: "load_factor", value: 4.2, units: "" }]);
+    const thermal = { ...computed, analysisType: "steady_state_thermal", minTemperature: 20, maxTemperature: 85, temperatureUnits: "°C", maxHeatFlux: 1000, heatFluxUnits: "W/m^2", appliedHeat: 1, generatedHeat: 0, reactionHeat: -1, heatRateUnits: "W", energyBalanceRelativeError: 0 } as ResultSummary;
+    expect(runFigures(thermal).map(({ id, value }) => [id, value])).toEqual([["temperature", 85], ["heat_flux", 1000]]);
+  });
+
+  test("leave out a safety factor that could not be computed", () => {
+    const { summary } = computedResults("run", 60);
+    expect(runFigures({ ...summary, safetyFactor: 0 } as ResultSummary).map(({ id }) => id)).toEqual(["stress", "displacement"]);
+  });
+});
+
+describe("a run record", () => {
+  test("takes the envelope of a run with several load cases, and says so", () => {
+    const bundle = computedResults("run", 40);
+    const envelope = { id: "envelope", name: "Envelope", kind: "envelope", summary: computedResults("run", 90).summary, fields: [] } as RunVariantResult;
+    const record = createRunRecord({ runId: "run", project, study, displayModel, bundle: { ...bundle, variants: [{ ...envelope, id: "case-1", name: "Case 1", kind: "case", summary: bundle.summary }, envelope], activeVariantId: "case-1" } });
+    expect(record).toMatchObject({ caseName: "Envelope", figures: [{ id: "stress", value: 90 }, {}, {}] });
+  });
+
+  test("is not written for a result that no finite element solve computed", () => {
+    const bundle = computedResults("run", 40);
+    const estimate = { ...bundle.summary, provenance: { kind: "local_estimate", solver: "estimate", solverVersion: "1", meshSource: "structured_block_proxy", resultSource: "computed_preview", units: "mm-N-s-MPa" } } as ResultSummary;
+    expect(createRunRecord({ runId: "run", project, study, displayModel, bundle: { ...bundle, summary: estimate } })).toBeNull();
+    const imported = { ...bundle.summary, provenance: { ...bundle.summary.provenance!, importedFromFile: true } };
+    expect(createRunRecord({ runId: "run", project, study, displayModel, bundle: { ...bundle, summary: imported } })).toBeNull();
+  });
+
+  test("survives the project file and carries no fields", () => {
+    const saved = withRecords(recordOf("run-1", 60));
+    const opened = ProjectSchema.parse(JSON.parse(JSON.stringify(saved)));
+    expect(opened.runHistory).toEqual(saved.runHistory);
+    expect(JSON.stringify(opened.runHistory).length).toBeLessThan(4000);
+  });
+});
+
+describe("the history in a project", () => {
+  test("keeps the newest runs of each study", () => {
+    const other = { ...study, id: "study-other" } as Study;
+    let current = withRecords(recordOf("other-1", 5, { nextStudy: other }));
+    for (let run = 1; run <= RUN_HISTORY_LIMIT + 3; run += 1) current = withRunRecord(current, recordOf(`run-${run}`, run));
+    const kept = runRecordsOf(current, study.id).map((record) => record.runId);
+    expect(kept).toHaveLength(RUN_HISTORY_LIMIT);
+    expect([kept[0], kept.at(-1)]).toEqual(["run-4", `run-${RUN_HISTORY_LIMIT + 3}`]);
+    expect(runRecordsOf(current, other.id)).toHaveLength(1);
+  });
+
+  test("opens without it, and without the records it cannot read", () => {
+    expect(ProjectSchema.parse(project)).not.toHaveProperty("runHistory");
+    const good = recordOf("run-1", 60);
+    expect(ProjectSchema.parse({ ...project, runHistory: [good, { ...good, version: 2 }, "nonsense"] }).runHistory).toEqual([good]);
+    expect(ProjectSchema.parse({ ...project, runHistory: "nonsense" }).runHistory).toBeUndefined();
+  });
+});
+
+describe("the table", () => {
+  const thicker = { ...project, geometryFiles: [{ ...project.geometryFiles[0]!, filename: "thicker.step" }] };
+  const history = withRecords(recordOf("run-1", 100), recordOf("run-2", 82, { nextProject: thicker }), recordOf("run-3", 82, { nextProject: thicker }));
+
+  test("compares every run with the one before it, newest first", () => {
+    const { columns, rows } = runHistoryTable(history, study.id);
+    expect(columns.map(({ label, units }) => `${label} ${units}`.trim())).toEqual(["Peak stress MPa", "Peak displacement mm", "Safety factor, yield"]);
+    expect(rows.map((row) => [row.runId, row.cells[0], row.setupChanges?.length ?? null])).toEqual([
+      ["run-3", { value: "82", change: "same" }, 0],
+      ["run-2", { value: "82", change: "−18%" }, 1],
+      ["run-1", { value: "100", change: null }, null]
+    ]);
+    expect(rows[1]!.cells[2]!.change).toBe("+22%");
+    expect(rows[1]!.setupChanges![0]).toMatch(/^Geometry: .+ → thicker\.step$/);
+  });
+
+  test("shows figures in the project's units with the same relative change", () => {
+    const { columns, rows } = runHistoryTable({ ...history, unitSystem: "US" }, study.id);
+    expect(columns[0]!.units).toBe("ksi");
+    expect(rows[2]!.cells[0]!.value).toBe("14.5");
+    expect(rows[1]!.cells[0]!.change).toBe("−18%");
+  });
+
+  test("gives a temperature change in degrees, not as a share", () => {
+    const heat = (runId: string, value: number) => recordOf(runId, 1, { patch: { figures: [{ id: "temperature", value, units: "°C" }] } });
+    const heated = withRecords(heat("run-1", 80), heat("run-2", 92.5));
+    expect(runHistoryTable(heated, study.id).rows[0]!.cells).toEqual([{ value: "92.5", change: "+12.5°" }]);
+    expect(runHistoryTable({ ...heated, unitSystem: "US" }, study.id).rows[0]!.cells).toEqual([{ value: "198.5", change: "+22.5°" }]);
+  });
+
+  test("says which runs came with a project file, whatever the file says about them", () => {
+    const saved = withRecords(recordOf("run-1", 100), recordOf("run-2", 82, { patch: { importedFromFile: false } }));
+    const opened = openLocalProjectPayload(JSON.parse(JSON.stringify(buildLocalProjectFile(saved, displayModel)))).project;
+    const { rows } = runHistoryTable(withRunRecord(opened, recordOf("run-3", 82)), study.id);
+    expect(rows.map((row) => [row.runId, row.fromFile])).toEqual([["run-3", undefined], ["run-2", true], ["run-1", true]]);
+  });
+
+  test("does not compare figures taken at different shares of the load", () => {
+    const failed = withRecords(recordOf("run-1", 100), recordOf("run-2", 250, { patch: { loadFraction: 0.6 } }));
+    const [row] = runHistoryTable(failed, study.id).rows;
+    expect(row).toMatchObject({ loadFraction: 0.6, setupChanges: [] });
+    expect(row!.cells.map((cell) => cell!.change)).toEqual([null, null, null]);
+  });
+
+  test("puts another study's latest run beside this one's", () => {
+    const other = { ...study, id: "study-other", name: "Steel", loads: [{ ...study.loads[0]!, parameters: { ...study.loads[0]!.parameters, value: 2000 } }] } as Study;
+    const modal = { ...study, id: "study-modal", type: "modal_analysis" } as unknown as Study;
+    const both = { ...withRecords(recordOf("run-1", 100), recordOf("run-other", 200, { nextStudy: other }), recordOf("run-modal", 1, { nextStudy: modal })), studies: [study, other, modal, { ...study, id: "never-run" } as Study] };
+    expect(comparableStudies(both, study).map((candidate) => candidate.id)).toEqual(["study-other"]);
+    const { columns } = runHistoryTable(both, study.id);
+    const row = runHistoryRow(runRecordsOf(both, other.id)[0]!, runRecordsOf(both, study.id)[0], columns, "SI");
+    expect(row.cells[0]).toEqual({ value: "200", change: "+100%" });
+    expect(row.setupChanges).toEqual(["L1: Force 1,000 N → Force 2,000 N"]);
+  });
+});

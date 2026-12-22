@@ -1,37 +1,37 @@
-import { useState } from "react";
-import { FlaskConical, Keyboard, Moon, Settings2, Sun, X } from "lucide-react";
+import { useRef } from "react";
+import { FilePlus2, FlaskConical, FolderOpen, Keyboard, Menu, Moon, Save, Sun, X } from "lucide-react";
 import { useFocusTrap } from "../hooks/useFocusTrap";
-import { useMediaQuery } from "../hooks/useMediaQuery";
+import { useProjectLibrary } from "../hooks/useProjectLibrary";
+import type { ProjectShelf } from "../lib/projectShelf";
 import { handleRadioGroupKeyDown, radioTabIndex } from "./radioGroupKeyboard";
 import { GITHUB_URL, KofiLink } from "./KofiLink";
+import { PROJECT_FILE_ACCEPT, projectSummary } from "./RecentProjects";
 import type { UnitSystem } from "../unitDisplay";
 import type { ThemeMode } from "../workspaceViewTypes";
 
 interface ProjectMenuProps {
+  open: boolean;
+  onToggle: () => void;
+  onClose: () => void;
+  library: ProjectShelf;
+  /** The open project, which Recent leaves out. */
+  openProjectId: string | null;
+  onNewProject: () => void;
+  onOpenProjectFile: (file: File) => void;
+  onOpenStored: (id: string) => void;
+  onSaveToFile: () => void;
   themeMode: ThemeMode;
   unitSystem: UnitSystem;
   onThemeModeChange: (mode: ThemeMode) => void;
   onUnitSystemChange: (unitSystem: UnitSystem) => void;
-  /** Called when the menu opens, so the bar can close its other popovers. */
-  onOpen?: () => void;
-  /** Top-bar tools hidden at phone width; the menu lists them there instead. */
-  onOpenValidationGallery?: () => void;
-  onOpenShortcutGuide?: () => void;
+  onOpenValidationGallery: () => void;
+  onOpenShortcutGuide: () => void;
 }
 
-/** Matches the app.css breakpoint that hides the validation gallery and shortcut buttons. */
-export const PHONE_TOPBAR_QUERY = "(max-width: 640px)";
+const MAX_MENU_RECENTS = 5;
 
-/**
- * Appearance, units and project links. Theme and units lived in the workflow rail's footer;
- * when the rail became a top-bar stepper (plan 035, increment 1) they moved here so they stay
- * one click away. The Ko-fi and GitHub links left the status bar in increment 6.
- */
-export function ProjectMenu({ themeMode, unitSystem, onThemeModeChange, onUnitSystemChange, onOpen, onOpenValidationGallery, onOpenShortcutGuide }: ProjectMenuProps) {
-  const [open, setOpen] = useState(false);
-  const popoverRef = useFocusTrap<HTMLDivElement>(open, () => setOpen(false));
-  const phoneTopbar = useMediaQuery(PHONE_TOPBAR_QUERY);
-
+/** New, open, save and recent projects, then theme, units and project links. */
+export function ProjectMenu({ open, onToggle, onClose, ...menu }: ProjectMenuProps) {
   return (
     <>
       <button
@@ -41,60 +41,90 @@ export function ProjectMenu({ themeMode, unitSystem, onThemeModeChange, onUnitSy
         aria-controls="workspace-project-menu"
         title="Project"
         aria-label="Project"
-        onClick={() => { if (!open) onOpen?.(); setOpen((value) => !value); }}
+        onClick={onToggle}
       >
-        <Settings2 size={17} aria-hidden="true" />
+        <Menu size={17} aria-hidden="true" />
       </button>
-      {open ? (
-        <>
-          <div className="shortcut-popover-backdrop" aria-hidden="true" onMouseDown={() => setOpen(false)} />
-          <div ref={popoverRef} className="project-menu-popover" id="workspace-project-menu" role="dialog" aria-modal="true" aria-label="Project">
-            <div className="project-menu-header">
-              <strong>Project</strong>
-              <button className="shortcut-popover-close" type="button" aria-label="Close project menu" onClick={() => setOpen(false)}>
-                <X size={16} aria-hidden="true" />
+      {open ? <ProjectMenuPopover onClose={onClose} {...menu} /> : null}
+    </>
+  );
+}
+
+function ProjectMenuPopover({ onClose, library, openProjectId, onNewProject, onOpenProjectFile, onOpenStored, onSaveToFile, themeMode, unitSystem, onThemeModeChange, onUnitSystemChange, onOpenValidationGallery, onOpenShortcutGuide }: Omit<ProjectMenuProps, "open" | "onToggle">) {
+  const popoverRef = useFocusTrap<HTMLDivElement>(true, onClose);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const recent = useProjectLibrary(library).entries?.filter((entry) => entry.id !== openProjectId).slice(0, MAX_MENU_RECENTS) ?? [];
+  const thenClose = (act: () => void) => () => { onClose(); act(); };
+
+  return (
+    <>
+      <div className="shortcut-popover-backdrop" aria-hidden="true" onMouseDown={onClose} />
+      <div ref={popoverRef} className="project-menu-popover" id="workspace-project-menu" role="dialog" aria-modal="true" aria-label="Project">
+        <div className="project-menu-header">
+          <strong>Project</strong>
+          <button className="shortcut-popover-close" type="button" aria-label="Close project menu" onClick={onClose}>
+            <X size={16} aria-hidden="true" />
+          </button>
+        </div>
+        <div className="project-menu-commands">
+          <button type="button" onClick={thenClose(onNewProject)}><FilePlus2 size={15} aria-hidden="true" />New project</button>
+          <button type="button" onClick={() => fileInputRef.current?.click()}><FolderOpen size={15} aria-hidden="true" />Open file</button>
+          <button type="button" onClick={thenClose(onSaveToFile)}><Save size={15} aria-hidden="true" />Save to file<kbd>Ctrl/Cmd S</kbd></button>
+          <input
+            ref={fileInputRef}
+            className="visually-hidden"
+            type="file"
+            aria-label="Open project file"
+            tabIndex={-1}
+            accept={PROJECT_FILE_ACCEPT}
+            onChange={(event) => {
+              const file = event.currentTarget.files?.[0];
+              if (file) thenClose(() => onOpenProjectFile(file))();
+            }}
+          />
+        </div>
+        {recent.length ? (
+          <div className="project-menu-commands project-menu-recent" role="group" aria-labelledby="project-menu-recent">
+            <span id="project-menu-recent">Recent</span>
+            {recent.map((entry) => (
+              <button key={entry.id} type="button" title={projectSummary(entry)} onClick={thenClose(() => onOpenStored(entry.id))}>
+                <span>{entry.name}</span>
               </button>
-            </div>
-            <div className="project-menu-row">
-              <span id="project-menu-theme">Theme</span>
-              <div className="segmented" role="radiogroup" aria-labelledby="project-menu-theme" onKeyDown={handleRadioGroupKeyDown}>
-                <button type="button" role="radio" aria-checked={themeMode === "dark"} tabIndex={radioTabIndex(themeMode === "dark")} className={themeMode === "dark" ? "active" : ""} onClick={() => onThemeModeChange("dark")}>
-                  <Moon size={14} aria-hidden="true" />Dark
-                </button>
-                <button type="button" role="radio" aria-checked={themeMode === "light"} tabIndex={radioTabIndex(themeMode === "light")} className={themeMode === "light" ? "active" : ""} onClick={() => onThemeModeChange("light")}>
-                  <Sun size={14} aria-hidden="true" />Light
-                </button>
-              </div>
-            </div>
-            <div className="project-menu-row">
-              <span id="project-menu-units">Units</span>
-              <div className="segmented" role="radiogroup" aria-labelledby="project-menu-units" onKeyDown={handleRadioGroupKeyDown}>
-                <button type="button" role="radio" aria-checked={unitSystem === "SI"} tabIndex={radioTabIndex(unitSystem === "SI")} className={unitSystem === "SI" ? "active" : ""} onClick={() => onUnitSystemChange("SI")}>
-                  Metric (mm)
-                </button>
-                <button type="button" role="radio" aria-checked={unitSystem === "US"} tabIndex={radioTabIndex(unitSystem === "US")} className={unitSystem === "US" ? "active" : ""} onClick={() => onUnitSystemChange("US")}>
-                  Imperial (in)
-                </button>
-              </div>
-            </div>
-            {phoneTopbar && onOpenValidationGallery && onOpenShortcutGuide ? (
-              <ProjectMenuTools
-                onOpenValidationGallery={() => { setOpen(false); onOpenValidationGallery(); }}
-                onOpenShortcutGuide={() => { setOpen(false); onOpenShortcutGuide(); }}
-              />
-            ) : null}
-            <ProjectMenuLinks />
+            ))}
           </div>
-        </>
-      ) : null}
+        ) : null}
+        <div className="project-menu-row">
+          <span id="project-menu-theme">Theme</span>
+          <div className="segmented" role="radiogroup" aria-labelledby="project-menu-theme" onKeyDown={handleRadioGroupKeyDown}>
+            <button type="button" role="radio" aria-checked={themeMode === "dark"} tabIndex={radioTabIndex(themeMode === "dark")} className={themeMode === "dark" ? "active" : ""} onClick={() => onThemeModeChange("dark")}>
+              <Moon size={14} aria-hidden="true" />Dark
+            </button>
+            <button type="button" role="radio" aria-checked={themeMode === "light"} tabIndex={radioTabIndex(themeMode === "light")} className={themeMode === "light" ? "active" : ""} onClick={() => onThemeModeChange("light")}>
+              <Sun size={14} aria-hidden="true" />Light
+            </button>
+          </div>
+        </div>
+        <div className="project-menu-row">
+          <span id="project-menu-units">Units</span>
+          <div className="segmented" role="radiogroup" aria-labelledby="project-menu-units" onKeyDown={handleRadioGroupKeyDown}>
+            <button type="button" role="radio" aria-checked={unitSystem === "SI"} tabIndex={radioTabIndex(unitSystem === "SI")} className={unitSystem === "SI" ? "active" : ""} onClick={() => onUnitSystemChange("SI")}>
+              Metric (mm)
+            </button>
+            <button type="button" role="radio" aria-checked={unitSystem === "US"} tabIndex={radioTabIndex(unitSystem === "US")} className={unitSystem === "US" ? "active" : ""} onClick={() => onUnitSystemChange("US")}>
+              Imperial (in)
+            </button>
+          </div>
+        </div>
+        <ProjectMenuTools onOpenValidationGallery={onOpenValidationGallery} onOpenShortcutGuide={onOpenShortcutGuide} />
+        <ProjectMenuLinks />
+      </div>
     </>
   );
 }
 
 /**
- * The validation gallery and keyboard guide, which the top bar drops below 640px
- * (only undo and redo keep their buttons there). Choosing one closes this menu
- * and opens that dialog, whose focus trap returns focus to the Project button.
+ * The validation gallery and keyboard guide. Choosing one closes this menu and
+ * opens that dialog, whose focus trap returns focus to the Project button.
  */
 export function ProjectMenuTools({ onOpenValidationGallery, onOpenShortcutGuide }: { onOpenValidationGallery: () => void; onOpenShortcutGuide: () => void }) {
   return (

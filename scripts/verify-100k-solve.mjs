@@ -386,7 +386,7 @@ function engineGates(label, result, gates) {
     return;
   }
   if (result.dofs < 90_000 || result.dofs > 100_000) gates.push(`${label}: dofs ${result.dofs} outside the 90k..100k target band`);
-  if (result.appliedLimitMaxDofs !== 150_000) gates.push(`${label}: bench ran under maxDofs ${result.appliedLimitMaxDofs}, expected the current 150000-DOF product ceiling`);
+  if (result.appliedLimitMaxDofs !== 500_000) gates.push(`${label}: bench ran under maxDofs ${result.appliedLimitMaxDofs}, expected the current 500000-DOF product ceiling`);
   if (!result.sanity.finiteMaxStress) gates.push(`${label}: maxStress not finite/positive`);
   if (!result.sanity.finiteMaxDisplacement) gates.push(`${label}: maxDisplacement not finite/positive`);
   if (!result.sanity.reactionMatchesApplied) {

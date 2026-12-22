@@ -1,4 +1,5 @@
-import type { DisplayModel, Study } from "@openfea/schema";
+import type { DisplayModel, Load, Study } from "@openfea/schema";
+import { LOAD_DEFINITIONS, selectionRefsFor } from "@openfea/study-core";
 
 import {
   type EstimateAnalysis,
@@ -8,11 +9,13 @@ import {
   boundingBoxAspectRatio,
   elementOrderForStudy,
   estimateAnalysisForStudy,
-  formatAspectRatio,
   formatSolveTimeRange,
   isSlenderAspectRatio,
   solveTimeEstimateForStudy
 } from "./lib/runTimeEstimate";
+import { selectionFaceIds } from "./namedSelections";
+import { isPartialFixedSupport } from "./supportDescriptions";
+import { loadDisplayLabels } from "./supportLabels";
 
 /**
  * Non-blocking Run-panel warnings (plan 036 Release A). Unlike readiness rows
@@ -20,7 +23,7 @@ import {
  * cost or where the element choice limits accuracy, before they wait for it.
  */
 export interface RunAdvisory {
-  id: "slender-long-run" | "tet4-bending-locking";
+  id: "long-run" | "load-on-support" | "tet4-bending-locking";
   tone: "warning" | "note";
   title: string;
   text: string;
@@ -36,45 +39,57 @@ export const TET4_BENDING_LOCKING_NOTE =
   "Linear Tet4 elements are too stiff in bending: on a 50:1 benchmark cantilever they gave 5–14% less deflection than beam theory, where Tet10 was within 1%. " +
   "On a slender or thin part, Tet4 displacements are likely low and natural frequencies high; Tet10 is recommended for bending-dominated parts.";
 
-const ANALYSIS_LABEL: Record<EstimateAnalysis, string> = {
-  static: "static",
-  modal: "modal",
-  dynamic: "dynamic",
-  thermal: "thermal"
+/** What shortens a run most, by what its time goes into. */
+const SHORTER_RUN: Record<EstimateAnalysis, string> = {
+  static: "try a coarser mesh",
+  modal: "try a coarser mesh or fewer modes",
+  dynamic: "try a coarser mesh, an earlier end time or a longer output interval",
+  thermal: "try a coarser mesh"
 };
 
 /** Whether the Tet4 bending-locking caveat applies: structural static or modal, Tet4, slender or thin by the bounding-box heuristic. */
-export function tet4BendingLockingApplies(input: { analysis: EstimateAnalysis; elementOrder: EstimateElementOrder; aspectRatio: number | null }): boolean {
+export function tet4BendingLockingApplies(input: { analysis: EstimateAnalysis | null; elementOrder: EstimateElementOrder; aspectRatio: number | null }): boolean {
   return (input.analysis === "static" || input.analysis === "modal") && input.elementOrder === "Tet4" && isSlenderAspectRatio(input.aspectRatio);
-}
-
-export function slenderLongRunApplies(estimate: SolveTimeEstimate | null): estimate is SolveTimeEstimate {
-  return Boolean(estimate && estimate.slender && estimate.centralSeconds > LONG_RUN_WARNING_SECONDS);
 }
 
 export function runAdvisoriesForStudy(study: Study, displayModel: Pick<DisplayModel, "dimensions"> | null | undefined, estimate: SolveTimeEstimate | null = solveTimeEstimateForStudy(study, displayModel)): RunAdvisory[] {
   const advisories: RunAdvisory[] = [];
-  const aspectRatio = estimate?.aspectRatio ?? boundingBoxAspectRatio(displayModel?.dimensions);
-  const analysis = estimate?.analysis ?? estimateAnalysisForStudy(study);
-
-  if (slenderLongRunApplies(estimate)) {
-    const shorter = analysis === "modal" ? "try a coarser mesh preset or request fewer modes" : "try a coarser mesh preset";
+  const lost = loadsOnFixedFaces(study);
+  if (lost.length) {
+    const labels = loadDisplayLabels(study.loads);
+    const names = lost.map((load) => labels.get(load.id)).join(", ");
     advisories.push({
-      id: "slender-long-run",
+      id: "load-on-support",
       tone: "warning",
-      title: "Long solve expected",
-      text: `This part is slender (bounding box about ${formatAspectRatio(estimate.aspectRatio!)}), and the ${ANALYSIS_LABEL[analysis]} solve is projected to take ${formatSolveTimeRange(estimate)}. ` +
-        "Slender, bending-dominated parts need far more solver iterations than compact ones (17–23x on the benchmark). " +
-        `For a first look, ${shorter}. The estimate is approximate and depends on your browser and device.`
+      title: "Load on a fixed face",
+      text: lost.length === 1
+        ? `${names} acts on a face that is fixed, so the support takes it and the part does not feel it. Move the load or the support to another face.`
+        : `${names} act on faces that are fixed, so the supports take them and the part does not feel them. Move the loads or the supports to other faces.`
     });
   }
-
-  const elementOrder = estimate?.elementOrder ?? elementOrderForStudy(study);
-  if (tet4BendingLockingApplies({ analysis, elementOrder, aspectRatio })) {
-    const projected = estimate?.modalProjectedToTet4
-      ? " This modal solve runs on a Tet4 projection of the quadratic mesh (above 50k DOF), so the same applies."
-      : "";
-    advisories.push({ id: "tet4-bending-locking", tone: "note", title: "Tet4 bending stiffness", text: `${TET4_BENDING_LOCKING_NOTE}${projected}` });
+  if (estimate && estimate.centralSeconds > LONG_RUN_WARNING_SECONDS) {
+    advisories.push({
+      id: "long-run",
+      tone: "warning",
+      title: "Long solve expected",
+      text: `This run is estimated to take ${formatSolveTimeRange(estimate)}. For a first look, ${SHORTER_RUN[estimate.analysis]}.`
+    });
+  }
+  if (tet4BendingLockingApplies({ analysis: estimateAnalysisForStudy(study), elementOrder: elementOrderForStudy(study), aspectRatio: boundingBoxAspectRatio(displayModel?.dimensions) })) {
+    advisories.push({ id: "tet4-bending-locking", tone: "note", title: "Tet4 bending stiffness", text: TET4_BENDING_LOCKING_NOTE });
   }
   return advisories;
+}
+
+/** Loads whose faces are all held in every direction: they go straight into the support. */
+function loadsOnFixedFaces(study: Study): Load[] {
+  if (study.type !== "static_stress" && study.type !== "dynamic_structural") return [];
+  const facesOf = (entry: Parameters<typeof selectionRefsFor>[0]) => selectionRefsFor(entry).flatMap((ref) => selectionFaceIds(study, ref));
+  const fixed = new Set(study.constraints.filter((constraint) => constraint.type === "fixed" && !isPartialFixedSupport(constraint)).flatMap(facesOf));
+  return study.loads.filter((load) => {
+    const { selection, controls } = LOAD_DEFINITIONS[load.type];
+    const faces = facesOf(load);
+    // Loads on a body, and preload between two faces, strain the part all the same.
+    return selection === "face" && !controls.includes("opposing_face") && faces.length > 0 && faces.every((face) => fixed.has(face));
+  });
 }

@@ -11,9 +11,8 @@
 //      deterministic across engines: identical wasm binary + input). An
 //      adaptive retry re-scales the size by cbrt(nodes/target) if an engine
 //      ever lands outside the 90k..100k band.
-//   2. Builds the Core model exactly like the A-M3 STEP path (face registry ->
-//      attribution -> buildCoreModelFromCloudMesh) and stores it as the
-//      study's wasm mesh artifact.
+//   2. Stores the mesh exactly like the A-M3 STEP path (face registry ->
+//      attribution -> mesh model) as the study's wasm mesh artifact.
 //   3. Solves through the dedicated solve worker (solveWorkerClient) under the
 //      production BROWSER_SOLVE_LIMITS, capturing per-phase wall times and CG
 //      iterations from the real solver progress events, plus peak JS heap
@@ -25,8 +24,7 @@
 //
 // scripts/verify-100k-solve.mjs drives this in headless Chrome AND Playwright
 // WebKit and hard-gates on both engines succeeding with matching results. It
-// does not certify performance at the 150k guarded product ceiling.
-import { buildCoreModelFromCloudMesh, type SelectionMappingDiagnostic } from "@openfea/mesh-intake";
+// does not certify performance at the guarded product ceiling.
 import { BROWSER_SOLVE_LIMITS, type SolveProgressEvent } from "@openfea/solve-pipeline";
 import { unpackCoreVolumeMeshArtifact, type MeshWorkerPhase } from "./meshProtocol";
 import { meshStepFileInWorker } from "./meshWorkerClient";
@@ -194,25 +192,8 @@ export async function runSolveBench(options: { meshSizeMm?: number; minDofs?: nu
     }
 
     markPhase("building-model");
-    const mappingDiagnostics: SelectionMappingDiagnostic[] = [];
-    const model = buildCoreModelFromCloudMesh({
-      study: {
-        id: scenario.study.id,
-        type: "static_stress",
-        materialAssignments: scenario.study.materialAssignments,
-        namedSelections: scenario.study.namedSelections,
-        constraints: scenario.study.constraints,
-        loads: scenario.study.loads,
-        solverSettings: scenario.study.solverSettings as Record<string, unknown>
-      },
-      displayModel: scenario.displayModel,
-      volumeMesh: artifact,
-      analysisType: "static_stress",
-      solverSettings: { elementOrder: 2 },
-      mappingDiagnostics
-    });
-    const dofs = model.nodes.coordinates.length;
-    const solvableStudy = studyWithWasmMeshSummary({ study: scenario.study, artifact, model, mappingDiagnostics });
+    const dofs = artifact.nodes.coordinates.length;
+    const solvableStudy = studyWithWasmMeshSummary({ study: scenario.study, artifact });
 
     // Solve through the REAL dedicated solve worker under production limits.
     const phases: Record<string, PhaseTiming> = {};

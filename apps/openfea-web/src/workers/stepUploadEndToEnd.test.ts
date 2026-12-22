@@ -1,27 +1,23 @@
 // A-M3 stage 6: STEP upload end-to-end in Node — registry -> simulated
 // face selections by real faceId -> gmsh-wasm mesh -> facet->face
-// attribution -> Core model build -> solveCoreStatic via the adapter.
+// attribution -> study on the mesh -> solveCoreStatic, all via the adapter.
 //
-// Hard acceptance gate: for STEP models, selection mapping resolves via
-// bySelection/byFace and NEVER the geometric fallback (asserted through the
-// A-M3 mapping diagnostics). Physics gate: the solved reaction force must
+// Hard acceptance gate: every support and load reaches exactly the facets
+// attributed to its face. Physics gate: the solved reaction force must
 // equal the applied 500 N load (equilibrium), with finite sane stresses.
 import { readFileSync } from "node:fs";
 import { beforeAll, describe, expect, it } from "vitest";
 import { isStructuralResultSummary } from "@openfea/schema";
 import {
   attributeFacetsToStepFaces,
-  buildCoreModelFromCloudMesh,
   meshStepToMshV2,
   parseGmshMeshToCoreVolumeMesh,
-  type CoreVolumeMeshArtifact,
-  type SelectionMappingDiagnostic
+  type CoreVolumeMeshArtifact
 } from "@openfea/mesh-intake";
-import type { OpenFEAModelJson } from "@openfea/core";
 import type { DisplayModel, Study } from "@openfea/schema";
 import { StudySchema } from "@openfea/schema";
-import { hasActualCoreVolumeMesh, openFeaCoreEligibility, trySolveOpenFeaCoreStudy } from "@openfea/core-adapter";
-import { studyForCoreGeometryDispatch } from "./openfeaCoreSolve";
+import { buildOpenFeaCoreModelForStudy, hasActualCoreVolumeMesh, openFeaCoreEligibility, type SelectionMappingDiagnostic } from "@openfea/core-adapter";
+import { trySolveOpenFeaCoreStudy } from "@openfea/core-adapter/solve";
 import { buildStepFaceRegistry, stepAttributionForRegistry, type StepFaceRegistry } from "../stepFaces";
 import {
   STEP_PROOF_LOAD_NEWTONS,
@@ -39,8 +35,8 @@ describe("STEP upload end-to-end (registry -> selection -> mesh -> attribution -
   let study: Study;
   let displayModel: DisplayModel;
   let artifact: CoreVolumeMeshArtifact;
-  let model: OpenFEAModelJson;
-  const mappingDiagnostics: SelectionMappingDiagnostic[] = [];
+  let solvableStudy: Study;
+  let selectionMapping: SelectionMappingDiagnostic[];
 
   beforeAll(async () => {
     const stepText = readFileSync(fixtureUrl, "utf8");
@@ -63,24 +59,9 @@ describe("STEP upload end-to-end (registry -> selection -> mesh -> attribution -
     artifact = parseGmshMeshToCoreVolumeMesh(meshed.msh, { units: "mm", diagnostics: ["A-M3 E2E"] });
     attributeFacetsToStepFaces(artifact, stepAttributionForRegistry(registry));
 
-    // 4. Core model build from the dispatched study (lib/wasmMeshing.ts contract).
-    const dispatchStudy = studyForCoreGeometryDispatch(study, displayModel);
-    model = buildCoreModelFromCloudMesh({
-      study: {
-        id: dispatchStudy.id,
-        type: "static_stress",
-        materialAssignments: dispatchStudy.materialAssignments,
-        namedSelections: dispatchStudy.namedSelections,
-        constraints: dispatchStudy.constraints,
-        loads: dispatchStudy.loads,
-        solverSettings: dispatchStudy.solverSettings as Record<string, unknown>
-      },
-      displayModel,
-      volumeMesh: artifact,
-      analysisType: "static_stress",
-      solverSettings: { elementOrder: 2 },
-      mappingDiagnostics
-    });
+    // 4. The adapter applies the study to the stored mesh (lib/wasmMeshing.ts contract).
+    solvableStudy = studyWithWasmMeshSummary({ study, artifact });
+    ({ selectionMapping } = buildOpenFeaCoreModelForStudy(solvableStudy, displayModel));
   }, 300_000);
 
   it("builds a schema-valid study with selections that reference real registry faces", () => {
@@ -92,22 +73,16 @@ describe("STEP upload end-to-end (registry -> selection -> mesh -> attribution -
     expect(support.geometryRefs[0]?.entityId).not.toBe(load.geometryRefs[0]?.entityId);
   });
 
-  it("HARD GATE: selection mapping resolves via byFace, never the geometric fallback", () => {
-    expect(mappingDiagnostics).toHaveLength(2);
-    for (const diagnostic of mappingDiagnostics) {
-      expect(["bySelection", "byFace"]).toContain(diagnostic.mode);
-      expect(diagnostic.mode).not.toBe("geometric");
-      expect(diagnostic.matchedFacetCount).toBeGreaterThan(0);
-    }
-    const roles = mappingDiagnostics.map((diagnostic) => diagnostic.role).sort();
-    expect(roles).toEqual(["fixed_support", "load_surface"]);
+  it("HARD GATE: the support and the load map by their face ids", () => {
+    expect(selectionMapping.map(({ role, mode }) => [role, mode])).toEqual([["fixed_support", "byFace"], ["load_surface", "byFace"]]);
+    for (const diagnostic of selectionMapping) expect(diagnostic.matchedFacetCount).toBeGreaterThan(0);
   });
 
   it("maps the fixed support onto the x=0 face and the load onto the bored top face", () => {
-    const supportDiagnostic = mappingDiagnostics.find((diagnostic) => diagnostic.role === "fixed_support")!;
-    const loadDiagnostic = mappingDiagnostics.find((diagnostic) => diagnostic.role === "load_surface")!;
+    const { model } = buildOpenFeaCoreModelForStudy(solvableStudy, displayModel);
+    const [supportDiagnostic, loadDiagnostic] = selectionMapping as [SelectionMappingDiagnostic, SelectionMappingDiagnostic];
     const facetsOf = (setName: string) => {
-      const set = artifact.surfaceSets.find((candidate) => candidate.name === setName)!;
+      const set = model.surfaceSets!.find((candidate) => candidate.name === setName)!;
       const ids = new Set(set.facets);
       return artifact.surfaceFacets.filter((facet) => ids.has(facet.id));
     };
@@ -142,28 +117,13 @@ describe("STEP upload end-to-end (registry -> selection -> mesh -> attribution -
           }
         : selection)
     };
-    const diagnostics: SelectionMappingDiagnostic[] = [];
-    const dispatchStudy = studyForCoreGeometryDispatch(cylindricalStudy, displayModel);
-    const cylindricalModel = buildCoreModelFromCloudMesh({
-      study: {
-        id: dispatchStudy.id,
-        type: "static_stress",
-        materialAssignments: dispatchStudy.materialAssignments,
-        namedSelections: dispatchStudy.namedSelections,
-        constraints: dispatchStudy.constraints,
-        loads: dispatchStudy.loads,
-        solverSettings: dispatchStudy.solverSettings as Record<string, unknown>
-      },
-      displayModel,
-      volumeMesh: artifact,
-      analysisType: "static_stress",
-      solverSettings: { elementOrder: 2 },
-      mappingDiagnostics: diagnostics
-    });
+    const { model: cylindricalModel, selectionMapping: diagnostics } = buildOpenFeaCoreModelForStudy(
+      studyWithWasmMeshSummary({ study: cylindricalStudy, artifact }),
+      displayModel
+    );
 
     const supportDiagnostic = diagnostics.find((diagnostic) => diagnostic.role === "fixed_support");
-    expect(["bySelection", "byFace"]).toContain(supportDiagnostic?.mode);
-    expect(supportDiagnostic!.matchedFacetCount).toBeGreaterThan(0);
+    expect(supportDiagnostic?.mode).toBe("byFace");
     const supportSet = cylindricalModel.surfaceSets?.find((surfaceSet) => surfaceSet.name === supportDiagnostic!.surfaceSet);
     expect(supportSet?.facets.length).toBeGreaterThan(0);
     const supportFacetIds = new Set(supportSet!.facets);
@@ -179,7 +139,6 @@ describe("STEP upload end-to-end (registry -> selection -> mesh -> attribution -
   });
 
   it("solves through the adapter with reaction equal to the applied load", { timeout: 300_000 }, () => {
-    const solvableStudy = studyWithWasmMeshSummary({ study, artifact, model, mappingDiagnostics });
     expect(hasActualCoreVolumeMesh(solvableStudy, displayModel)).toBe(true);
     const eligibility = openFeaCoreEligibility(solvableStudy, displayModel);
     expect(eligibility.ok, eligibility.ok ? undefined : eligibility.reason).toBe(true);
@@ -202,7 +161,7 @@ describe("STEP upload end-to-end (registry -> selection -> mesh -> attribution -
 
     console.log(
       `[A-M3 E2E] nodes=${artifact.metadata.nodeCount} elements=${artifact.metadata.elementCount} ` +
-        `mapping=${mappingDiagnostics.map((diagnostic) => `${diagnostic.role}:${diagnostic.mode}`).join(",")} ` +
+        `mapping=${selectionMapping.map((diagnostic) => `${diagnostic.role}:${diagnostic.mode}`).join(",")} ` +
         `maxStress=${summary.maxStress.toFixed(3)}${summary.maxStressUnits} ` +
         `maxDisplacement=${summary.maxDisplacement.toExponential(3)}${summary.maxDisplacementUnits} ` +
         `reaction=${summary.reactionForce.toFixed(2)}${summary.reactionForceUnits} applied=${STEP_PROOF_LOAD_NEWTONS}N`

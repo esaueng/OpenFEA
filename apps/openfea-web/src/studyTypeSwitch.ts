@@ -1,37 +1,25 @@
-import type { Study } from "@openfea/schema";
+import type { Study, SupportedStudyType } from "@openfea/schema";
+import { STUDY_TYPES } from "@openfea/study-core";
 
-export const STUDY_TYPE_LABELS: Record<Study["type"], string> = {
-  static_stress: "Static",
-  dynamic_structural: "Dynamic",
-  modal_analysis: "Modal",
-  steady_state_thermal: "Thermal"
-};
-
-export interface StudyTypeSwitchConsequence {
-  supports: number;
-  loads: number;
-  message: string;
+/** Supports a study of `target` can use, including those it applies but does not offer. */
+export function supportsFor(study: Pick<Study, "constraints">, target: SupportedStudyType): Study["constraints"] {
+  const { constraintTypes, carriedConstraintTypes = [] } = STUDY_TYPES[target];
+  const accepted = new Set<string>([...constraintTypes, ...carriedConstraintTypes]);
+  return study.constraints.filter((constraint) => accepted.has(constraint.type));
 }
 
-/**
- * What handleChangeStudyType (WorkspaceApp) will discard if the study switches
- * to `target`. Structural ↔ thermal clears every support/boundary and load in
- * either direction; switches among the structural types keep them (modal
- * merely ignores loads). Returns null when nothing is lost, so callers can
- * switch without ceremony.
- */
-export function studyTypeSwitchConsequence(
-  study: Pick<Study, "type" | "constraints" | "loads">,
-  target: Study["type"]
-): StudyTypeSwitchConsequence | null {
-  if (study.type === target) return null;
-  const leavingThermal = study.type === "steady_state_thermal";
-  if (leavingThermal === (target === "steady_state_thermal")) return null;
-  const supports = study.constraints.length;
-  const loads = study.loads.length;
-  if (supports + loads === 0) return null;
-  const parts: string[] = [];
-  if (supports) parts.push(`${supports} ${leavingThermal ? (supports === 1 ? "thermal boundary" : "thermal boundaries") : (supports === 1 ? "support" : "supports")}`);
-  if (loads) parts.push(`${loads} ${loads === 1 ? "load" : "loads"}`);
-  return { supports, loads, message: `Switching to ${STUDY_TYPE_LABELS[target]} clears ${parts.join(" and ")}.` };
+export function loadsFor(study: Pick<Study, "loads">, target: SupportedStudyType): Study["loads"] {
+  const accepted = new Set<string>(STUDY_TYPES[target].loadTypes);
+  return study.loads.filter((load) => accepted.has(load.type));
+}
+
+/** The words for the part of a study's setup that `target` has no use for, or null when it can use all of it. */
+export function notCopied(study: Study, target: SupportedStudyType): string | null {
+  const { terms } = STUDY_TYPES[study.type];
+  const all = (kept: number, total: number, word: string) => (kept === total ? null : kept ? `some of the ${word}` : word);
+  const parts = [
+    all(supportsFor(study, target).length, study.constraints.length, terms.supports),
+    all(loadsFor(study, target).length, study.loads.length, terms.loads)
+  ].filter((part) => part !== null);
+  return parts.length ? parts.join(" and ") : null;
 }

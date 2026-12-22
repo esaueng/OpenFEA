@@ -1,4 +1,5 @@
 import type { Constraint, Load } from "@openfea/schema";
+import { CONSTRAINT_DEFINITIONS } from "@openfea/study-core";
 
 /**
  * Entry labels are assigned once, at creation, and stored in `parameters.label`
@@ -13,33 +14,40 @@ export function storedEntryLabel(entry: { parameters?: Record<string, unknown> }
 }
 
 export function supportLabelPrefix(type: Constraint["type"]): string {
-  if (type === "fixed") return "FS";
-  if (type === "symmetry") return "SYM";
-  if (type === "elastic_support") return "ES";
-  return "PD";
+  return CONSTRAINT_DEFINITIONS[type].labelPrefix;
 }
 
 export function supportDisplayLabel(support: Pick<Constraint, "type"> & { parameters?: Record<string, unknown> }, ordinal: number) {
   return storedEntryLabel(support) ?? `${supportLabelPrefix(support.type)} ${ordinal}`;
 }
 
+/**
+ * Every support's label by id. The support list, the viewer markers and the next
+ * free label all read this one numbering.
+ */
+export function supportDisplayLabels(constraints: readonly Constraint[]): Map<string, string> {
+  const ordinals = new Map<string, number>();
+  return new Map(constraints.map((support) => {
+    const prefix = supportLabelPrefix(support.type);
+    const ordinal = (ordinals.get(prefix) ?? 0) + 1;
+    ordinals.set(prefix, ordinal);
+    return [support.id, supportDisplayLabel(support, ordinal)];
+  }));
+}
+
 /** The next free label for a new support of `type`, never reusing one already on the study. */
 export function nextSupportLabel(constraints: readonly Constraint[], type: Constraint["type"]): string {
-  const prefix = supportLabelPrefix(type);
-  const ordinals = new Map<string, number>();
-  const used = constraints.map((support) => {
-    const supportPrefix = supportLabelPrefix(support.type);
-    const ordinal = (ordinals.get(supportPrefix) ?? 0) + 1;
-    ordinals.set(supportPrefix, ordinal);
-    return supportDisplayLabel(support, ordinal);
-  });
-  return nextFreeLabel(used, `${prefix} `);
+  return nextFreeLabel([...supportDisplayLabels(constraints).values()], `${supportLabelPrefix(type)} `);
+}
+
+/** Every load's label by id: the stored one, or its place in the list for loads older than stored labels. */
+export function loadDisplayLabels(loads: readonly Load[]): Map<string, string> {
+  return new Map(loads.map((load, index) => [load.id, storedEntryLabel(load) ?? `L${index + 1}`]));
 }
 
 /** The next free load label (`L1`, `L2`, …), never reusing one already on the study. */
 export function nextLoadLabel(loads: readonly Load[]): string {
-  const used = loads.map((load, index) => storedEntryLabel(load) ?? `L${index + 1}`);
-  return nextFreeLabel(used, "L");
+  return nextFreeLabel([...loadDisplayLabels(loads).values()], "L");
 }
 
 function nextFreeLabel(used: readonly string[], prefix: string): string {

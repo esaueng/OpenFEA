@@ -5,7 +5,7 @@ export interface ModelPanelProjectState {
   geometryFiles: Array<{ metadata?: Record<string, unknown> }>;
 }
 
-export function shouldShowSampleModelPicker(project: ModelPanelProjectState) {
+export function isSampleProject(project: ModelPanelProjectState) {
   return project.geometryFiles.some((file) => file.metadata?.source === "sample" || typeof file.metadata?.sampleModel === "string");
 }
 
@@ -31,13 +31,6 @@ export function sampleSolidVolumeMm3(geometry: CoreCloudGeometry | undefined): n
     volume = bracketSolidVolumeMm3(geometry.descriptor as BracketGeometryDescriptor) * mmPerUnit ** 3;
   }
   return volume !== undefined && Number.isFinite(volume) && volume > 0 ? volume : undefined;
-}
-
-/** What the solver meshes for a built-in sample, worded like the Results mesh-source label. */
-export function sampleSolverGeometryLabel(geometry: CoreCloudGeometry | undefined): string | undefined {
-  if (geometry?.kind === "sample_procedural") return "Procedural sample (simplified)";
-  if (geometry?.kind === "structured_block") return "Structured block";
-  return undefined;
 }
 
 /** Mass in grams of `volumeMm3` (mm^3) at `densityKgPerM3` (kg/m^3): 1 mm^3 at 1 kg/m^3 is 1e-6 g. */

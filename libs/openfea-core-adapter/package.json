@@ -3,8 +3,10 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
+  "sideEffects": false,
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./solve": "./src/solve.ts"
   },
   "dependencies": {
     "@openfea/core": "workspace:*",
@@ -16,5 +18,8 @@
     "@openfea/study-core": "workspace:*",
     "@openfea/units": "workspace:*"
   },
-  "license": "Apache-2.0"
+  "license": "Apache-2.0",
+  "devDependencies": {
+    "@openfea/kernel": "workspace:*"
+  }
 }

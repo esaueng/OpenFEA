@@ -1,16 +1,70 @@
 // Keep existing storage identifiers so the OpenFEA rename preserves saved data and preferences.
 export const AUTOSAVE_STORAGE_KEY = "opencae.workspace.autosave.v1";
 export const AUTOSAVE_UI_STORAGE_KEY = "opencae.workspace.ui.autosave.v1";
+const POINTER_STORAGE_KEY = "openfea.workspace.open-project.v1";
 
 export interface StorageLike {
   getItem: (key: string) => string | null;
   setItem: (key: string, value: string) => void;
 }
 
+export interface EditableStorage extends StorageLike {
+  removeItem: (key: string) => void;
+}
+
+/**
+ * Which project of the library is open. Projects live in IndexedDB, which can
+ * only be read asynchronously; this small record lets the first paint choose
+ * between the start screen and restoring, in the right theme.
+ */
+export interface WorkspacePointer {
+  projectId: string | null;
+  themeMode: "dark" | "light";
+}
+
 export function getBrowserStorage(): StorageLike | null {
+  return getEditableStorage();
+}
+
+export function getEditableStorage(): EditableStorage | null {
   if (typeof window === "undefined") return null;
   try {
     return window.localStorage;
+  } catch {
+    return null;
+  }
+}
+
+/** A tab's own storage, so reloading one of two tabs reopens that tab's project. */
+function getTabStorage(): StorageLike | null {
+  if (typeof window === "undefined") return null;
+  try {
+    return window.sessionStorage ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export function readWorkspacePointer(storage = getBrowserStorage(), tabStorage = getTabStorage()): WorkspacePointer | null {
+  return parsePointer(readStorageItem(tabStorage, POINTER_STORAGE_KEY)) ?? parsePointer(readStorageItem(storage, POINTER_STORAGE_KEY));
+}
+
+export function writeWorkspacePointer(pointer: WorkspacePointer, storage = getBrowserStorage(), tabStorage = getTabStorage()): void {
+  for (const target of [tabStorage, storage]) {
+    try {
+      target?.setItem(POINTER_STORAGE_KEY, JSON.stringify({ version: 1, ...pointer }));
+    } catch {
+      // The project itself is saved elsewhere; it is still listed under Recent.
+    }
+  }
+}
+
+function parsePointer(payload: string | null): WorkspacePointer | null {
+  if (!payload) return null;
+  try {
+    const value = JSON.parse(payload) as { version?: unknown; projectId?: unknown; themeMode?: unknown } | null;
+    if (value?.version !== 1) return null;
+    return { projectId: typeof value.projectId === "string" ? value.projectId : null, themeMode: value.themeMode === "light" ? "light" : "dark" };
   } catch {
     return null;
   }
@@ -25,12 +79,14 @@ export function readStorageItem(storage: StorageLike | null, key: string): strin
   }
 }
 
+/** Whether there is a project to reopen: one in the library, or one an earlier version autosaved. */
 export function hasAutosavedWorkspace(storage = getBrowserStorage()): boolean {
-  return Boolean(readStorageItem(storage, AUTOSAVE_STORAGE_KEY));
+  return Boolean(readStorageItem(storage, AUTOSAVE_STORAGE_KEY)) || Boolean(readWorkspacePointer(storage)?.projectId);
 }
 
 /**
- * Read only the lightweight UI autosave on the boot path.
+ * Read only the pointer, or the lightweight UI autosave of an earlier version,
+ * on the boot path.
  *
  * The restore shell renders before the lazy workspace chunk, so waiting for
  * WorkspaceApp to parse the full project would paint the default dark theme
@@ -38,6 +94,8 @@ export function hasAutosavedWorkspace(storage = getBrowserStorage()): boolean {
  * the saved workspace without parsing a potentially multi-megabyte autosave.
  */
 export function readAutosavedThemeMode(storage = getBrowserStorage()): "dark" | "light" {
+  const pointer = readWorkspacePointer(storage);
+  if (pointer && !readStorageItem(storage, AUTOSAVE_STORAGE_KEY)) return pointer.themeMode;
   const payload = readStorageItem(storage, AUTOSAVE_UI_STORAGE_KEY);
   if (!payload) return "dark";
   try {

@@ -10,8 +10,13 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./failure-codes": {
+      "types": "./dist/failure-codes.d.ts",
+      "import": "./dist/failure-codes.js"
     }
   },
+  "sideEffects": false,
   "dependencies": {
     "@openfea/core": "workspace:*",
     "@openfea/solver-cpu": "workspace:*"

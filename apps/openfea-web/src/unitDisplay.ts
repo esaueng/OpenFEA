@@ -1,15 +1,15 @@
 import { formatDisplayNumber, SIGNIFICANT_DIGITS } from "./formatDisplayNumber";
-export { formatDisplayNumber } from "./formatDisplayNumber";
-import { classifyResultProvenance, isModalResultSummary, isThermalResultSummary } from "@openfea/schema";
-import type { DisplayModel, ModalResultSummary, Project, ResultField, ResultProvenance, ResultSummary, StructuralResultSummary, Study, ThermalResultSummary } from "@openfea/schema";
+import { IMPORTED_PROJECT_SOLVER, assertNever, classifyResultProvenance, isBucklingResultSummary, isModalResultSummary, isStructuralResultSummary, isThermalResultSummary, studyTypeOfResult } from "@openfea/schema";
+import type { BucklingResultSummary, DisplayModel, Material, ModalResultSummary, Project, ResultField, ResultProvenance, ResultSummary, StructuralResultSummary, Study, ThermalResultSummary } from "@openfea/schema";
 
+import { MATERIAL_PROPERTIES, STUDY_TYPES, type MaterialProperty } from "@openfea/study-core";
+import { KILOGRAMS_PER_POUND, KPA_PER_PSI, MM_PER_INCH, NEWTONS_PER_LBF, UNIT_KINDS, displayUnit, toDisplayUnit, type UnitKind } from "@openfea/units";
+
+export { formatDisplayNumber } from "./formatDisplayNumber";
 export type UnitSystem = Project["unitSystem"];
 
-const MM_PER_INCH = 25.4;
-const MPA_PER_KSI = 6.894757293168361;
-const NEWTONS_PER_LBF = 4.4482216152605;
-const KPA_PER_PSI = 6.894757293168361;
-const KG_PER_LB = 0.45359237;
+const MPA_PER_KSI = KPA_PER_PSI;
+const KG_PER_LB = KILOGRAMS_PER_POUND;
 const CUBIC_MM_PER_CUBIC_INCH = MM_PER_INCH ** 3;
 const CUBIC_CM_PER_CUBIC_METER = 1_000_000;
 const CUBIC_IN_PER_CUBIC_METER = 61_023.7440947323;
@@ -21,7 +21,6 @@ const CUBIC_IN_PER_CUBIC_METER = 61_023.7440947323;
  * nothing tied them together. One constant, one unit.
  */
 export const KG_PER_M3_PER_LB_PER_IN3 = 27_679.9047102;
-const NEWTONS_PER_CUBIC_METER_PER_LBF_PER_CUBIC_INCH = 271_447.14116097;
 
 export function formatUnitSystemLabel(unitSystem: UnitSystem): string {
   return unitSystem === "US" ? "Imperial · in" : "Metric · mm";
@@ -80,6 +79,15 @@ export function formatMaterialStress(valuePa: number, unitSystem: UnitSystem): s
   return formatStress(valuePa / 1_000_000, "MPa", unitSystem);
 }
 
+/** One material property in the project's unit. */
+export function formatMaterialProperty(material: Material, property: MaterialProperty, unitSystem: UnitSystem): string {
+  const value = material[property];
+  if (value === undefined) return "Not specified";
+  const { kind } = MATERIAL_PROPERTIES[property];
+  if (kind === "density") return formatDensity(value, "kg/m^3", unitSystem);
+  return `${formatDisplayNumber(toDisplayUnit(value, kind, unitSystem))} ${displayUnit(kind, unitSystem).symbol}`.trim();
+}
+
 /**
  * The unit a project enters and reads stresses in: MPa for SI, ksi for US. It is
  * the unit material strengths and result stresses display in (`stressForUnits`).
@@ -98,36 +106,73 @@ export function stressPascalsFromProjectUnits(value: number, unitSystem: UnitSys
   return (unitSystem === "US" ? value * MPA_PER_KSI : value) * 1_000_000;
 }
 
+/**
+ * Every unit a stored load or heat result may name, with its size in the kind's
+ * stored unit. New loads use the kind's own unit; older files and models meshed
+ * in mm also hold the others, which the solver path reads by name.
+ */
+const STORED_UNITS = new Map<string, { kind: UnitKind; storedPerUnit: number }>(Object.entries({
+  N: { kind: "force", storedPerUnit: 1 },
+  kN: { kind: "force", storedPerUnit: 1000 },
+  lbf: { kind: "force", storedPerUnit: UNIT_KINDS.force.US.storedPerUnit },
+  Pa: { kind: "pressure", storedPerUnit: 1e-3 },
+  kPa: { kind: "pressure", storedPerUnit: 1 },
+  MPa: { kind: "pressure", storedPerUnit: 1000 },
+  psi: { kind: "pressure", storedPerUnit: UNIT_KINDS.pressure.US.storedPerUnit },
+  kg: { kind: "mass", storedPerUnit: 1 },
+  lb: { kind: "mass", storedPerUnit: UNIT_KINDS.mass.US.storedPerUnit },
+  "N/m³": { kind: "force_density", storedPerUnit: 1 },
+  "kN/m³": { kind: "force_density", storedPerUnit: 1000 },
+  "N/mm³": { kind: "force_density", storedPerUnit: 1e9 },
+  "lbf/in³": { kind: "force_density", storedPerUnit: UNIT_KINDS.force_density.US.storedPerUnit },
+  "W/m²": { kind: "heat_flux", storedPerUnit: 1 },
+  "W/mm²": { kind: "heat_flux", storedPerUnit: 1e6 },
+  "BTU/(h·ft²)": { kind: "heat_flux", storedPerUnit: UNIT_KINDS.heat_flux.US.storedPerUnit },
+  "W/m³": { kind: "heat_generation", storedPerUnit: 1 },
+  "W/mm³": { kind: "heat_generation", storedPerUnit: 1e9 },
+  "BTU/(h·ft³)": { kind: "heat_generation", storedPerUnit: UNIT_KINDS.heat_generation.US.storedPerUnit }
+}));
+
+/** A load magnitude or heat value in the project's unit; a unit this table does not know is shown as stored. */
 export function loadValueForUnits(value: number, units: string, unitSystem: UnitSystem): { value: number; units: string } {
-  if (units === "N" || units === "lbf") return forceForUnits(value, units, unitSystem);
-  if (units === "kPa" || units === "psi") return pressureForUnits(value, units, unitSystem);
-  if (units === "kg" || units === "lb") return massForUnits(value, units, unitSystem);
-  if (units === "N/m^3" && unitSystem === "US") return { value: value / NEWTONS_PER_CUBIC_METER_PER_LBF_PER_CUBIC_INCH, units: "lbf/in^3" };
-  if (units === "lbf/in^3" && unitSystem === "SI") return { value: value * NEWTONS_PER_CUBIC_METER_PER_LBF_PER_CUBIC_INCH, units: "N/m^3" };
-  return { value, units };
+  const stored = STORED_UNITS.get(displayUnitText(units));
+  if (!stored) return { value, units };
+  const symbol = displayUnit(stored.kind, unitSystem).symbol;
+  if (symbol === displayUnitText(units)) return { value, units: symbol };
+  return { value: toDisplayUnit(value * stored.storedPerUnit, stored.kind, unitSystem), units: symbol };
+}
+
+/** A load's magnitude in the unit new loads of its type are stored in, whatever unit the file names. */
+export function storedLoadValue(value: number, units: unknown): number {
+  const stored = typeof units === "string" ? STORED_UNITS.get(displayUnitText(units)) : undefined;
+  return stored ? value * stored.storedPerUnit : value;
 }
 
 export function resultSummaryForUnits(summary: StructuralResultSummary, unitSystem: UnitSystem): StructuralResultSummary;
 export function resultSummaryForUnits(summary: ModalResultSummary, unitSystem: UnitSystem): ModalResultSummary;
+export function resultSummaryForUnits(summary: BucklingResultSummary, unitSystem: UnitSystem): BucklingResultSummary;
 export function resultSummaryForUnits(summary: ThermalResultSummary, unitSystem: UnitSystem): ThermalResultSummary;
 export function resultSummaryForUnits(summary: ResultSummary, unitSystem: UnitSystem): ResultSummary;
 export function resultSummaryForUnits(summary: ResultSummary, unitSystem: UnitSystem): ResultSummary {
   if (isModalResultSummary(summary)) return summary;
   if (isThermalResultSummary(summary)) {
-    if (unitSystem === "SI" && summary.temperatureUnits === "°F") {
-      return {
-        ...summary,
-        minTemperature: (summary.minTemperature - 32) * 5 / 9,
-        maxTemperature: (summary.maxTemperature - 32) * 5 / 9,
-        temperatureUnits: "°C"
-      };
-    }
-    if (unitSystem === "SI" || summary.temperatureUnits === "°F") return summary;
+    const minimum = temperatureForUnits(summary.minTemperature, summary.temperatureUnits, unitSystem);
+    const heatFlux = loadValueForUnits(summary.maxHeatFlux, summary.heatFluxUnits, unitSystem);
     return {
       ...summary,
-      minTemperature: summary.minTemperature * 9 / 5 + 32,
-      maxTemperature: summary.maxTemperature * 9 / 5 + 32,
-      temperatureUnits: "°F"
+      minTemperature: minimum.value,
+      maxTemperature: temperatureForUnits(summary.maxTemperature, summary.temperatureUnits, unitSystem).value,
+      temperatureUnits: minimum.units as ThermalResultSummary["temperatureUnits"],
+      maxHeatFlux: heatFlux.value,
+      heatFluxUnits: heatFlux.units
+    };
+  }
+  if (isBucklingResultSummary(summary)) {
+    const stress = stressForUnits(summary.reference.maxStress, summary.reference.maxStressUnits, unitSystem);
+    const displacement = lengthForUnits(summary.reference.maxDisplacement, summary.reference.maxDisplacementUnits, unitSystem);
+    return {
+      ...summary,
+      reference: { ...summary.reference, maxStress: stress.value, maxStressUnits: stress.units, maxDisplacement: displacement.value, maxDisplacementUnits: displacement.units }
     };
   }
   const stress = stressForUnits(summary.maxStress, summary.maxStressUnits, unitSystem);
@@ -141,16 +186,28 @@ export function resultSummaryForUnits(summary: ResultSummary, unitSystem: UnitSy
       peakDisplacement: lengthForUnits(summary.transient.peakDisplacement, summary.maxDisplacementUnits, unitSystem).value
     }
     : undefined;
+  const response = summary.frequencyResponse;
+  const frequencyResponse = response
+    ? {
+      ...response,
+      displacementAmplitudes: response.displacementAmplitudes.map((amplitude) => lengthForUnits(amplitude, response.displacementUnits, unitSystem).value),
+      displacementUnits: lengthForUnits(0, response.displacementUnits, unitSystem).units
+    }
+    : undefined;
   return {
     ...summary,
     failureAssessment: undefined,
     ...(transient ? { transient } : {}),
+    ...(frequencyResponse ? { frequencyResponse } : {}),
     maxStress: stress.value,
     maxStressUnits: stress.units,
     maxDisplacement: displacement.value,
     maxDisplacementUnits: displacement.units,
     reactionForce: reaction.value,
-    reactionForceUnits: reaction.units
+    reactionForceUnits: reaction.units,
+    ...(summary.loadSummary?.appliedLoadMagnitude !== undefined ? {
+      loadSummary: { ...summary.loadSummary, appliedLoadMagnitude: forceForUnits(summary.loadSummary.appliedLoadMagnitude, summary.reactionForceUnits, unitSystem).value }
+    } : {})
   };
 }
 
@@ -191,26 +248,33 @@ export function resultValueFromDisplayUnits(field: Pick<ResultField, "type" | "u
   // Temperature conversion is affine, so it cannot be inverted by dividing
   // through the converted value of one (the offset would corrupt the range).
   if (field.type === "temperature") {
-    if (unitSystem === "US" && field.units !== "°F") return (value - 32) * 5 / 9;
-    if (unitSystem === "SI" && field.units === "°F") return value * 9 / 5 + 32;
-    return value;
+    return temperatureForUnits(value, unitSystem === "US" ? "°F" : "°C", field.units === "°F" ? "US" : "SI").value;
   }
   const displayUnitValue = resultValueForUnits(field, 1, unitSystem).value;
   return Number.isFinite(displayUnitValue) && Math.abs(displayUnitValue) > Number.EPSILON ? value / displayUnitValue : value;
 }
 
-function resultValueConverter(field: Pick<ResultField, "type" | "units">, unitSystem: UnitSystem) {
-  if (field.type === "temperature" && unitSystem === "US" && field.units !== "°F") {
-    return (value: number) => ({ value: value * 9 / 5 + 32, units: "°F" });
+function resultValueConverter(field: Pick<ResultField, "type" | "units">, unitSystem: UnitSystem): ((value: number) => { value: number; units: string }) | undefined {
+  switch (field.type) {
+    case "temperature":
+      return (value) => temperatureForUnits(value, field.units, unitSystem);
+    case "stress":
+    case "contact_pressure":
+      return (value) => stressForUnits(value, field.units, unitSystem);
+    case "plastic_strain":
+      return (value) => ({ value: field.units === "ratio" ? value * 100 : value, units: "%" });
+    case "displacement":
+    case "velocity":
+    case "acceleration":
+      return (value) => lengthForUnits(value, field.units, unitSystem);
+    case "heat_flux":
+      return (value) => loadValueForUnits(value, field.units, unitSystem);
+    case "safety_factor":
+    case "mode_shape":
+      return undefined;
+    default:
+      return assertNever(field.type, "result field type");
   }
-  if (field.type === "temperature" && unitSystem === "SI" && field.units === "°F") {
-    return (value: number) => ({ value: (value - 32) * 5 / 9, units: "°C" });
-  }
-  return field.type === "stress"
-    ? (value: number) => stressForUnits(value, field.units, unitSystem)
-    : field.type === "displacement" || field.type === "velocity" || field.type === "acceleration"
-      ? (value: number) => lengthForUnits(value, field.units, unitSystem)
-      : undefined;
 }
 
 export function formatResultProvenanceLabel(provenance: ResultProvenance | undefined): string {
@@ -219,10 +283,9 @@ export function formatResultProvenanceLabel(provenance: ResultProvenance | undef
   if (tier === "core_preview") return "OpenFEA Core Preview (coarse block proxy)";
   if (tier === "local_estimate") return "Estimate (not FEA)";
   if (tier === "analytical_benchmark") return "Analytical benchmark";
-  if (tier === "production_fea") {
-    if (provenance?.runnerVersion?.startsWith("browser-")) return "OpenFEA Core Local (in-browser)";
-    return provenance?.solver === "opencae-core-cloud" ? "OpenCAE Core Cloud" : "OpenFEA Core Local";
-  }
+  const solver = provenance?.solver === "opencae-core-cloud" ? "OpenCAE Core Cloud" : "OpenFEA Core Local";
+  if (tier === "imported_file") return provenance?.solver === IMPORTED_PROJECT_SOLVER ? "Project file, solver not recorded" : `${solver} (according to a project file, not confirmed by a new run)`;
+  if (tier === "production_fea") return provenance?.runnerVersion?.startsWith("browser-") ? "OpenFEA Core Local (in-browser)" : solver;
   return "Unknown result source";
 }
 
@@ -239,27 +302,26 @@ export function formatResultMetric(value: number, units: string | undefined): st
  * precision of `formatDisplayNumber` so every readout in the app and in the
  * PDF report rounds at one place and by one rule.
  */
-export function formatResultNumber(value: number): string {
-  return formatDisplayNumber(value);
+/** "–" for a figure the result does not have, such as the safety factor of a part without stress. */
+export function formatResultNumber(value: number | undefined): string {
+  return Number.isFinite(value) ? formatDisplayNumber(value!) : "–";
 }
 
 export function solverMethodForResult(resultSummary: ResultSummary, study: Study): string {
   const provenanceMethod = (resultSummary.provenance as Record<string, unknown> | undefined)?.coreSolver;
   if (typeof provenanceMethod === "string" && provenanceMethod) return provenanceMethod;
-  if (isModalResultSummary(resultSummary)) return "block_shift_invert_modal";
-  if (isThermalResultSummary(resultSummary)) return "sparse_steady_thermal";
-  if (resultSummary.transient) return "mdof_dynamic";
-  return defaultSolverMethodForStudy(study);
+  if (isStructuralResultSummary(resultSummary) && resultSummary.nonlinear) return "nonlinear_static";
+  const type = studyTypeOfResult(resultSummary);
+  return defaultSolverMethodForStudy(type === "static_stress" ? study : { type });
 }
 
-export function defaultSolverMethodForStudy(study: Pick<Study, "type">): "sparse_static" | "mdof_dynamic" | "block_shift_invert_modal" | "sparse_steady_thermal" {
-  if (study.type === "dynamic_structural") return "mdof_dynamic";
-  if (study.type === "modal_analysis") return "block_shift_invert_modal";
-  if (study.type === "steady_state_thermal") return "sparse_steady_thermal";
-  return "sparse_static";
+/** "--" for a study this version cannot solve. */
+export function defaultSolverMethodForStudy(study: Pick<Study, "type">): string {
+  return STUDY_TYPES[study.type].solver?.method ?? "--";
 }
 
 export function solverRunnerLabelForResult(provenance: ResultProvenance | undefined): string {
+  if (provenance?.solver === IMPORTED_PROJECT_SOLVER) return "--";
   if (provenance?.runnerVersion?.startsWith("browser-")) return "in-browser solve worker";
   return provenance?.solver === "opencae-core-cloud" ? "cloud container" : "local core worker";
 }
@@ -269,7 +331,7 @@ export function formatMeshSourceLabel(meshSource: ResultProvenance["meshSource"]
     if (displayModel?.coreCloudGeometry?.kind === "sample_procedural") return "Procedural sample mesh (simplified)";
     return "Actual volume mesh";
   }
-  if (meshSource === "structured_block_core") return "Structured block Core";
+  if (meshSource === "structured_block_core") return "Structured tetrahedral mesh of the block";
   if (meshSource === "opencae_core_tet4") return "OpenFEA Core Tet4";
   if (meshSource === "structured_block_proxy" || meshSource === "display_bounds_proxy") return "OpenFEA Core Preview";
   if (typeof meshSource === "string" && meshSource) return meshSource.replaceAll("_", " ");
@@ -296,9 +358,9 @@ export function displayModelForUnits(displayModel: DisplayModel, unitSystem: Uni
   return {
     ...displayModel,
     dimensions: {
-      x: roundBoundingDimension(x.value),
-      y: roundBoundingDimension(y.value),
-      z: roundBoundingDimension(z.value),
+      x: x.value,
+      y: y.value,
+      z: z.value,
       units: x.units
     }
   };
@@ -352,12 +414,6 @@ export function forceForUnits(value: number, units: string, unitSystem: UnitSyst
   return { value, units };
 }
 
-export function pressureForUnits(value: number, units: string, unitSystem: UnitSystem): { value: number; units: string } {
-  if (unitSystem === "US" && units === "kPa") return { value: value / KPA_PER_PSI, units: "psi" };
-  if (unitSystem === "SI" && units === "psi") return { value: value * KPA_PER_PSI, units: "kPa" };
-  return { value, units };
-}
-
 export function massForUnits(value: number, units: string, unitSystem: UnitSystem): { value: number; units: string } {
   if (unitSystem === "US" && units === "g") return { value: value / 1000 / KG_PER_LB, units: "lb" };
   if (unitSystem === "SI" && units === "lb") return { value: value * KG_PER_LB, units: "kg" };
@@ -394,13 +450,6 @@ export function densityForUnits(value: number, units: string, unitSystem: UnitSy
  * bounding dimension is never small enough to collapse to zero. Do not reach
  * for this on result data — use `formatDisplayNumber` at the point of display.
  */
-function roundBoundingDimension(value: number): number {
-  if (!Number.isFinite(value)) return value;
-  const magnitude = Math.abs(value);
-  if (magnitude >= 100) return Math.round(value * 10) / 10;
-  if (magnitude >= 10) return Math.round(value * 100) / 100;
-  return Math.round(value * 1000) / 1000;
-}
 
 /**
  * Screen form of an ASCII unit: "kg/m^3" -> "kg/m³". Units are stored and exported with

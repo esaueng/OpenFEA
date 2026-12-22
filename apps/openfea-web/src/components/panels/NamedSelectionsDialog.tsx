@@ -4,6 +4,7 @@ import type { Study } from "@openfea/schema";
 import { useFocusTrap } from "../../hooks/useFocusTrap";
 import { managedNamedSelections, MAX_NAMED_SELECTION_NAME_LENGTH, namedSelectionUsage, selectionFaceIds } from "../../namedSelections";
 import { selectionCountLabel } from "../viewer/selection";
+import { useOpenEdit } from "./useOpenEdit";
 
 /**
  * What the workspace lets the Supports and Loads panels do with named
@@ -58,6 +59,7 @@ export function NamedSelectionsDialog({ study, manager, onClose }: { study: Stud
   const [renameValue, setRenameValue] = useState("");
   const [renameError, setRenameError] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
+  useOpenEdit({});
   const selections = managedNamedSelections(study);
   const faceNames = manager.selectedFaceNames;
   const titleId = `${baseId}-title`;

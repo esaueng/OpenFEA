@@ -1,22 +1,23 @@
-import type { OpenFEAModelJson } from "@openfea/core";
+import type { SolverSurfaceMesh } from "@openfea/core";
+import { loadKernel } from "@openfea/kernel";
 import {
-  buildCoreModelFromCloudMesh,
   elevateVolumeMeshArtifactToTet10,
   enforceWasmMeshQualityGate,
   meshGeoScriptToMshV2,
   meshStepToMshV2,
   parseGmshMeshToCoreVolumeMesh,
-  attributeFacetsToStepFaces,
-  type CoreVolumeMeshArtifact,
-  type SelectionMappingDiagnostic
+  attributeFacetsToStepFaces
 } from "@openfea/mesh-intake";
 import { BROWSER_SOLVE_LIMITS, solveStudyModelWithCorePipeline } from "@openfea/solve-pipeline";
-import { isStructuralResultSummary, StudySchema, type DisplayModel, type StructuralResultSummary } from "@openfea/schema";
-import { trySolveOpenFeaCoreStudy } from "../workers/openfeaCoreSolve";
+import { isStructuralResultSummary, StudySchema, type DisplayModel, type ResultField, type StructuralResultSummary } from "@openfea/schema";
+import { solverUnitsToMm } from "../peakStressSite";
+import { buildOpenFeaCoreModelForStudy } from "@openfea/core-adapter";
+import { trySolveOpenFeaCoreStudy } from "@openfea/core-adapter/solve";
 import { buildStepFaceRegistry, stepAttributionForRegistry } from "../stepFaces";
 import { STEP_PROOF_LOAD_NEWTONS, stepProofScenario, studyWithWasmMeshSummary } from "../workers/stepProofScenario";
 import boxWithBoreStep from "../../../../libs/openfea-mesh-intake/fixtures/box-with-bore.step?raw";
 import type { ValidationBenchmarkId, ValidationBenchmarkResult, ValidationMetric } from "./benchmarkRegistry";
+import { sectionAverage } from "./surfaceSection";
 import { validationOcctImportOptions } from "./validationWasmRuntime";
 
 const FORCE_N = 500;
@@ -30,7 +31,11 @@ const CANTILEVER_TIP_MM = 1000 * (
   (FORCE_N * CANTILEVER_LENGTH_M ** 3) / (3 * YOUNG_PA * CANTILEVER_INERTIA_M4)
   + (FORCE_N * CANTILEVER_LENGTH_M) / ((5 / 6) * (YOUNG_PA / (2 * (1 + POISSON))) * CANTILEVER_AREA_M2)
 );
-const CANTILEVER_STRESS_MPA = (FORCE_N * CANTILEVER_LENGTH_M * (CANTILEVER_SIDE_M / 2) / CANTILEVER_INERTIA_M4) / 1e6;
+/** Mid-span: far enough from the clamp and the loaded end for beam theory to be exact. */
+const CANTILEVER_STATION_M = CANTILEVER_LENGTH_M / 2;
+const CANTILEVER_BENDING_MPA = (FORCE_N * (CANTILEVER_LENGTH_M - CANTILEVER_STATION_M) * (CANTILEVER_SIDE_M / 2) / CANTILEVER_INERTIA_M4) / 1e6;
+
+const CANTILEVER_DETAIL = "Steel, 180 × 24 × 24 mm, 500 N transverse tip load, medium preset";
 
 const cantileverDisplayModel: DisplayModel = {
   id: "display-validation-cantilever",
@@ -57,6 +62,7 @@ const BENCH_MESH_SIZE_MM = 2.22;
 export async function runValidationBenchmark(id: ValidationBenchmarkId): Promise<ValidationBenchmarkResult> {
   const startedAt = performance.now();
   const measuredAt = new Date().toISOString();
+  await loadKernel();
   if (id === "cantilever-static") return runCantilever(startedAt, measuredAt);
   if (id === "plate-with-hole") return runPlateWithHole(startedAt, measuredAt);
   return runScale100k(startedAt, measuredAt);
@@ -77,7 +83,7 @@ function runCantilever(startedAt: number, measuredAt: string): ValidationBenchma
     ],
     contacts: [],
     constraints: [{ id: "constraint-fixed", type: "fixed", selectionRef: "selection-fixed", parameters: {}, status: "complete" }],
-    loads: [{ id: "load-force", type: "force", selectionRef: "selection-load", parameters: { value: FORCE_N, units: "N", direction: [0, 0, -1] }, status: "complete" }],
+    loads: [{ id: "load-force", type: "force", selectionRef: "selection-load", parameters: { value: FORCE_N, units: "N", direction: [0, -1, 0] }, status: "complete" }],
     meshSettings: { preset: "medium", status: "complete", meshRef: "validation/mesh.json" },
     solverSettings: { backend: "opencae_core_local", fidelity: "standard" },
     validation: [],
@@ -87,15 +93,19 @@ function runCantilever(startedAt: number, measuredAt: string): ValidationBenchma
   if (!outcome.ok) throw new Error(outcome.reason);
   if (!isStructuralResultSummary(outcome.result.summary)) throw new Error("Cantilever validation returned non-structural results.");
   const summary = outcome.result.summary;
+  const { surface, axialStress } = surfaceStress(outcome.result.surfaceMesh, outcome.result.fields);
+  // The solver frame is Z up: the display's downward load bends the beam about Y.
+  const top = sectionAverage(surface, axialStress, CANTILEVER_STATION_M, ([, , z]) => Math.abs(z - CANTILEVER_SIDE_M) < ON_FACE * CANTILEVER_SIDE_M);
+  requireFullSection(top.length, CANTILEVER_SIDE_M);
   const metrics: ValidationMetric[] = [
-    { id: "tip-displacement", label: "Tip displacement", value: summary.maxDisplacement, units: summary.maxDisplacementUnits, reference: CANTILEVER_TIP_MM, tolerancePercent: 3 },
-    { id: "root-stress", label: "Peak von Mises", value: summary.maxStress, units: summary.maxStressUnits, reference: CANTILEVER_STRESS_MPA, tolerancePercent: 35 },
-    { id: "reaction", label: "Reaction", value: summary.reactionForce, units: summary.reactionForceUnits, reference: FORCE_N, tolerancePercent: 0.2 }
+    { id: "tip-displacement", label: "Tip displacement", value: summary.maxDisplacement, units: summary.maxDisplacementUnits, reference: CANTILEVER_TIP_MM, tolerancePercent: 1 },
+    { id: "bending-stress", label: "Bending stress at mid-span", value: top.average, units: "MPa", reference: CANTILEVER_BENDING_MPA, tolerancePercent: 2 },
+    { id: "reaction", label: "Reaction", value: summary.reactionForce, units: summary.reactionForceUnits, reference: FORCE_N, tolerancePercent: 0.1 }
   ];
   return result("cantilever-static", measuredAt, startedAt, metrics, [
-    `${outcome.solverBackend}`,
-    `Displacement ratio ${(summary.maxDisplacement / CANTILEVER_TIP_MM).toFixed(4)}`,
-    `Stress ratio ${(summary.maxStress / CANTILEVER_STRESS_MPA).toFixed(4)}`
+    CANTILEVER_DETAIL,
+    "Stress is averaged across the top face at mid-span.",
+    `Peak stress at the clamped root is ${summary.maxStress.toFixed(1)} MPa. It rises with every refinement, so it has no reference and is not judged.`
   ]);
 }
 
@@ -111,7 +121,7 @@ async function runPlateWithHole(startedAt: number, measuredAt: string): Promise<
   });
   enforceWasmMeshQualityGate(tet4, meshed.qualityMinSICN, "Plate-with-hole validation");
   const artifact = elevateVolumeMeshArtifactToTet10(tet4);
-  const model = plateModel(artifact);
+  const { model } = buildOpenFeaCoreModelForStudy(studyWithWasmMeshSummary({ study: plateStudy, artifact }), plateDisplayModel);
   const outcome = solveStudyModelWithCorePipeline({
     model,
     analysisType: "static_stress",
@@ -120,16 +130,21 @@ async function runPlateWithHole(startedAt: number, measuredAt: string): Promise<
   });
   if (!outcome.ok) throw new Error(outcome.error.message);
   const summary = structuralSummary(outcome.result.summary);
-  const measuredKt = summary.maxStress / SIGMA_NET_MPA;
+  const { surface, axialStress } = surfaceStress(outcome.result.surfaceMesh, outcome.result.fields);
+  const scale = solverUnitsToMm(model.coordinateSystem?.solverUnits ?? "m-N-s-Pa");
+  // Both ends of the diameter across the load, averaged through the thickness.
+  const holeEdge = sectionAverage(surface, axialStress, LENGTH_MM / 2 / scale, ([x, y]) =>
+    Math.abs(Math.hypot(x * scale - LENGTH_MM / 2, y * scale - WIDTH_MM / 2) - HOLE_RADIUS_MM) < HOLE_WALL_BAND * HOLE_RADIUS_MM);
+  requireFullSection(holeEdge.length * scale, 2 * THICKNESS_MM);
   const metrics: ValidationMetric[] = [
-    { id: "kt", label: "Net-section Kt", value: measuredKt, units: "", reference: KT_NET_ORACLE, tolerancePercent: 15 },
-    { id: "reaction", label: "Reaction", value: summary.reactionForce, units: summary.reactionForceUnits, reference: PLATE_FORCE_N, tolerancePercent: 1 },
+    { id: "kt", label: "Net-section Kt", value: holeEdge.average / SIGMA_NET_MPA, units: "", reference: KT_NET_ORACLE, tolerancePercent: 3 },
+    { id: "reaction", label: "Reaction", value: summary.reactionForce, units: summary.reactionForceUnits, reference: PLATE_FORCE_N, tolerancePercent: 0.1 },
     { id: "quality", label: "Minimum SICN", value: artifact.metadata.meshQuality.minSICN ?? 0, units: "" }
   ];
   return result("plate-with-hole", measuredAt, startedAt, metrics, [
     `${artifact.metadata.nodeCount.toLocaleString()} nodes`,
-    `${artifact.metadata.elementCount.toLocaleString()} Tet10 elements`,
-    `Peak ${summary.maxStress.toFixed(3)} MPa`
+    `${artifact.metadata.elementCount.toLocaleString()} Tet10 elements, refined at the hole edge`,
+    "Kt is the hoop stress at the hole edge averaged through the thickness, which is what the plane-stress reference describes."
   ]);
 }
 
@@ -144,26 +159,9 @@ async function runScale100k(startedAt: number, measuredAt: string): Promise<Vali
   const meshed = await meshStepToMshV2(boxWithBoreStep, { elementOrder: 2, meshSizeMm: BENCH_MESH_SIZE_MM });
   const artifact = parseGmshMeshToCoreVolumeMesh(meshed.msh, { units: "mm", diagnostics: ["in-app 100k validation"] });
   attributeFacetsToStepFaces(artifact, stepAttributionForRegistry(registry));
-  const mappingDiagnostics: SelectionMappingDiagnostic[] = [];
-  const model = buildCoreModelFromCloudMesh({
-    study: {
-      id: scenario.study.id,
-      type: "static_stress",
-      materialAssignments: scenario.study.materialAssignments,
-      namedSelections: scenario.study.namedSelections,
-      constraints: scenario.study.constraints,
-      loads: scenario.study.loads,
-      solverSettings: scenario.study.solverSettings as Record<string, unknown>
-    },
-    displayModel: scenario.displayModel,
-    volumeMesh: artifact,
-    analysisType: "static_stress",
-    solverSettings: { elementOrder: 2 },
-    mappingDiagnostics
-  });
-  const dofs = model.nodes.coordinates.length;
+  const dofs = artifact.nodes.coordinates.length;
   if (dofs < 90_000 || dofs > BROWSER_SOLVE_LIMITS.maxDofs) throw new Error(`Scale validation generated ${dofs} DOF outside the production band.`);
-  const study = studyWithWasmMeshSummary({ study: scenario.study, artifact, model, mappingDiagnostics });
+  const study = studyWithWasmMeshSummary({ study: scenario.study, artifact });
   const solveStartedAt = performance.now();
   const outcome = trySolveOpenFeaCoreStudy({ study, runId: "run-validation-100k", displayModel: scenario.displayModel });
   const solveMs = performance.now() - solveStartedAt;
@@ -171,7 +169,7 @@ async function runScale100k(startedAt: number, measuredAt: string): Promise<Vali
   const summary = structuralSummary(outcome.result.summary);
   const metrics: ValidationMetric[] = [
     { id: "dofs", label: "Degrees of freedom", value: dofs, units: "DOF" },
-    { id: "reaction", label: "Reaction", value: summary.reactionForce, units: summary.reactionForceUnits, reference: STEP_PROOF_LOAD_NEWTONS, tolerancePercent: 1 },
+    { id: "reaction", label: "Reaction", value: summary.reactionForce, units: summary.reactionForceUnits, reference: STEP_PROOF_LOAD_NEWTONS, tolerancePercent: 0.1 },
     { id: "solve-time", label: "Solve time", value: solveMs / 1000, units: "s" }
   ];
   return result("scale-100k", measuredAt, startedAt, metrics, [
@@ -181,22 +179,48 @@ async function runScale100k(startedAt: number, measuredAt: string): Promise<Vali
   ]);
 }
 
-function plateModel(artifact: CoreVolumeMeshArtifact): OpenFEAModelJson {
-  const mappingDiagnostics: SelectionMappingDiagnostic[] = [];
-  return buildCoreModelFromCloudMesh({
-    study: {
-      id: "study-validation-plate",
-      type: "static_stress",
-      materialAssignments: [{ materialId: "mat-steel" }],
-      constraints: [{ id: "constraint-fixed", type: "fixed", selectionRef: "FS1" }],
-      loads: [{ id: "load-tension", type: "force", selectionRef: "L1", parameters: { value: PLATE_FORCE_N, units: "N", direction: [1, 0, 0] } }]
-    },
-    volumeMesh: artifact,
-    analysisType: "static_stress",
-    solverSettings: { elementOrder: 2 },
-    mappingDiagnostics
-  });
+/** Fraction of the section size within which a node counts as on a flat face. */
+const ON_FACE = 1e-6;
+/** Straight-sided mid-edge nodes sit slightly inside the curved hole wall. */
+const HOLE_WALL_BAND = 0.02;
+/** A sampled line shorter than this share of the section has missed part of the face. */
+const FULL_SECTION = 0.95;
+
+function requireFullSection(length: number, expected: number): void {
+  if (!(length >= FULL_SECTION * expected)) throw new Error("The solved surface does not cover the section the reference stress is defined on.");
 }
+
+/** Axial stress (MPa) at each node of the solver surface. */
+function surfaceStress(surfaceMesh: unknown, fields: readonly Pick<ResultField, "id" | "units">[]): { surface: SolverSurfaceMesh; axialStress: (node: number) => number } {
+  const field = (fields as ReadonlyArray<Pick<ResultField, "id" | "units" | "tensorValues">>).find((candidate) => candidate.tensorValues?.length);
+  if (!field?.tensorValues || field.units !== "MPa") throw new Error("The solve returned no surface stress tensor in MPa.");
+  const tensor = field.tensorValues;
+  return { surface: surfaceMesh as SolverSurfaceMesh, axialStress: (node) => tensor[node * 6]! };
+}
+
+/** The .geo script names its loaded and fixed ends after these selections. */
+const plateStudy = StudySchema.parse({
+  id: "study-validation-plate",
+  projectId: "project-validation",
+  name: "Plate with hole validation",
+  type: "static_stress",
+  geometryScope: [],
+  materialAssignments: [{ id: "mat-assignment", materialId: "mat-steel", selectionRef: "body", parameters: {}, status: "complete" }],
+  namedSelections: [],
+  contacts: [],
+  constraints: [{ id: "constraint-fixed", type: "fixed", selectionRef: "FS1", parameters: {}, status: "complete" }],
+  loads: [{ id: "load-tension", type: "force", selectionRef: "L1", parameters: { value: PLATE_FORCE_N, units: "N", direction: [1, 0, 0] }, status: "complete" }],
+  meshSettings: { preset: "medium", status: "complete" },
+  solverSettings: {}
+});
+
+const plateDisplayModel: DisplayModel = {
+  id: "display-uploaded",
+  name: "Validation plate with hole",
+  bodyCount: 1,
+  dimensions: { x: LENGTH_MM, y: WIDTH_MM, z: THICKNESS_MM, units: "mm" },
+  faces: []
+};
 
 function plateWithHoleGeoScript(): string {
   const cx = LENGTH_MM / 2;

@@ -1,5 +1,6 @@
-import type { DisplayModel, Project, ResultField, ResultSummary, RunVariantRef, RunVariantResult } from "@openfea/schema";
-import type { ResultViewCaptures } from "./report/captureResultViews";
+import type { DisplayModel, Project, ResultField, ResultSummary, ResultVolumeMesh, ResultVolumeState, RunVariantRef, RunVariantResult } from "@openfea/schema";
+import { withoutVolume } from "./resultVolume";
+import { withFileVolume, type FileResultVolume } from "./resultVolumeFile";
 
 export interface SolverSurfaceMesh {
   id: string;
@@ -34,8 +35,12 @@ export interface LocalResultBundle {
   variantRefs?: RunVariantRef[];
   activeVariantId?: string;
   surfaceMesh?: SolverSurfaceMesh;
+  /** The solid mesh and the values of the shown variant on it. In memory and in browser storage only. */
+  volumeMesh?: ResultVolumeMesh;
+  volumeStates?: ResultVolumeState[];
+  /** The same values, for every variant, in a project file. */
+  volume?: FileResultVolume;
   solverMeshSummary?: SolverMeshStatistics;
-  reportCaptures?: ResultViewCaptures;
 }
 
 export interface LocalProjectFile {
@@ -44,7 +49,34 @@ export interface LocalProjectFile {
   savedAt: string;
   project: Project;
   displayModel: DisplayModel;
+  /** The study that was open. Absent in files from before projects could hold several. */
+  activeStudyId?: string;
+  /** Results of the project's first study. */
   results?: LocalResultBundle;
+  /** Results of its other studies. */
+  studyResults?: StudyResultBundle[];
+}
+
+export interface StudyResultBundle extends LocalResultBundle {
+  studyId: string;
+}
+
+/** A project's results as a file holds them, from results by study id. */
+export function projectFileResults(project: Project, bundles: Readonly<Record<string, LocalResultBundle | undefined>>): Pick<LocalProjectFile, "results" | "studyResults"> {
+  const [first, ...others] = project.studies;
+  const results = first && bundles[first.id];
+  const studyResults = others.flatMap((study): StudyResultBundle[] => {
+    const bundle = bundles[study.id];
+    return bundle ? [{ studyId: study.id, ...bundle }] : [];
+  });
+  return { ...(results ? { results } : {}), ...(studyResults.length ? { studyResults } : {}) };
+}
+
+export function resultBundlesByStudy({ project, results, studyResults }: Pick<LocalProjectFile, "project" | "results" | "studyResults">): Record<string, LocalResultBundle> {
+  const bundles: Record<string, LocalResultBundle> = {};
+  if (results && project.studies[0]) bundles[project.studies[0].id] = results;
+  for (const { studyId, ...bundle } of studyResults ?? []) bundles[studyId] = bundle;
+  return bundles;
 }
 
 export async function portableResultBundle(
@@ -74,16 +106,20 @@ export function buildLocalProjectFile(
   project: Project,
   displayModel: DisplayModel,
   savedAt = new Date().toISOString(),
-  results?: LocalResultBundle
+  results?: LocalResultBundle,
+  { activeStudyId, studyResults, volumes = "omit" }: Pick<LocalProjectFile, "activeStudyId" | "studyResults"> & { volumes?: "omit" | "include" } = {}
 ): LocalProjectFile {
   const projectWithEmbeddedModel = embedDisplayModelFileIfNeeded(project, displayModel);
+  const asJson = volumes === "include" ? withFileVolume : withoutVolume;
   return {
     format: "openfea-local-project",
     version: 2,
     savedAt,
     project: { ...projectWithEmbeddedModel, updatedAt: savedAt },
     displayModel,
-    ...(results ? { results } : {})
+    ...(activeStudyId ? { activeStudyId } : {}),
+    ...(results ? { results: asJson(results) } : {}),
+    ...(studyResults?.length ? { studyResults: studyResults.map((bundle) => asJson(bundle)) } : {})
   };
 }
 

@@ -1,4 +1,4 @@
-import type { ResultField, ResultSummary, RunVariantRef, RunVariantResult } from "@openfea/schema";
+import type { ResultField, ResultSummary, ResultVolumeMesh, ResultVolumeState, RunVariantRef, RunVariantResult } from "@openfea/schema";
 import {
   packedResultFieldsForPlaybackTransferables,
   preparedPlaybackTransferables,
@@ -14,6 +14,9 @@ export interface LocalSolveResult {
   activeVariantId?: string;
   /** Solver-space render surface mesh returned by the local Core worker. */
   surfaceMesh?: unknown;
+  /** The solid mesh and the values inside the part for `fields`; each variant has its own values. */
+  volumeMesh?: ResultVolumeMesh;
+  volumeStates?: ResultVolumeState[];
   /** Solver diagnostics entries (core-solve-diagnostics, phase diagnostics, ...). */
   diagnostics?: unknown[];
   artifacts?: Record<string, unknown> & {

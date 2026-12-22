@@ -16,7 +16,7 @@ describe("setting help content", () => {
   // Help that describes behaviour the app does not have is worse than no help:
   // these two entries each shipped a claim the code contradicted.
   test("does not promise model rotation the orientation buttons never perform", () => {
-    // handleRotateModel only aims the camera (WorkspaceApp.tsx), and
+    // The orientation buttons only aim the camera (state/viewerActions.ts), and
     // rotateDisplayModel has no production call site, so displayModel.orientation
     // stays zero and the panel only offers Reset for a project saved rotated.
     expect(SETTING_HELP.orientation.body).not.toMatch(/rotates the (imported )?model/i);
