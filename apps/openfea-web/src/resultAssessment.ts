@@ -26,7 +26,7 @@ export function assessBuckling({ modes, reference, warning }: Pick<BucklingResul
   const factor = formatResultNumber(first.loadFactor);
   const yieldFactor = reference.yieldLoadFactor;
   const yieldsFirst = yieldFactor !== undefined && yieldFactor < first.loadFactor
-    ? ` Its peak stress reaches yield before that, at ${formatResultNumber(yieldFactor)} times the load, so strength is the limit.`
+    ? ` It reaches yield before that, at ${formatResultNumber(yieldFactor)} times the load, so strength is the limit.`
     : "";
   if (first.loadFactor < 1) {
     return { status: "fail", title: "Buckles under the applied load", message: `The part buckles at ${factor} times the applied load.${yieldsFirst}` };

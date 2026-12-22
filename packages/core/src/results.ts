@@ -234,7 +234,7 @@ export type CoreBucklingSolveSummary = {
     maxStressUnits: "MPa";
     maxDisplacement: number;
     maxDisplacementUnits: "mm";
-    /** Load factor at which the peak stress reaches yield; absent without a yield strength. */
+    /** Load factor at which the part first reaches yield; absent without a yield strength. */
     yieldLoadFactor?: number;
   };
   warning?: string;

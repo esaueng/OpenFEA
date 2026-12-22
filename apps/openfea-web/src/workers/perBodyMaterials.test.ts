@@ -8,8 +8,11 @@ import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 import { coreMeshModelFromVolumeMesh, parseGmshMeshToCoreVolumeMesh, type CoreVolumeMeshArtifact } from "@openfea/mesh-intake";
 import { buildOpenFeaCoreModelForStudy, openFeaCoreEligibility } from "@openfea/core-adapter";
-import { StudySchema, type CustomMaterial, type DisplayModel, type ResultField, type Study } from "@openfea/schema";
+import { ResultSummarySchema, StudySchema, type CustomMaterial, type DisplayModel, type ResultField, type StructuralResultSummary, type Study } from "@openfea/schema";
 import { trySolveOpenFeaCoreStudy } from "@openfea/core-adapter/solve";
+import { assessStructuralResult } from "../resultAssessment";
+import { createSolveRecorder } from "../solveRecord";
+import type { LocalSolveResult } from "./performanceProtocol";
 
 /** Relative tolerance for closed-form agreement (exact for Tet4 up to linear-solve round-off). */
 const CLOSED_FORM_RELATIVE_TOLERANCE = 1e-6;
@@ -78,6 +81,46 @@ describe("per-body materials: two bars in series", () => {
     const expected = new Set([MATERIAL_A.yieldStrength / stressPa, MATERIAL_B.yieldStrength / stressPa].map((value) => value.toPrecision(6)));
     expect(new Set(safety.map((value) => value.toPrecision(6)))).toEqual(expected);
     expectRelative(result.summary.safetyFactor, MATERIAL_B.yieldStrength / stressPa, CLOSED_FORM_RELATIVE_TOLERANCE);
+  });
+
+  test("the verdict names the body that yields, not the one with the highest stress", () => {
+    // Bent like a cantilever: the stress is highest at the root, in the strong body.
+    const strong = { ...MATERIAL_A, name: "Strong", yieldStrength: 880e6 };
+    const weak = { ...MATERIAL_B, name: "Weak", yieldStrength: 70e6 };
+    const customMaterials = [strong, weak];
+    const base = perBodyStudy("static_stress");
+    const load = { ...base.loads[0]!, parameters: { value: 4000, units: "N", direction: [0, 0, -1] } };
+    const study = withStoredMesh({
+      ...base,
+      constraints: [{ id: "fixed", type: "fixed", selectionRef: "selection-x0", parameters: {}, status: "complete" }],
+      loads: [load, { ...load, id: "light", parameters: { ...load.parameters, value: 400 } }],
+      loadCases: [{ id: "light", name: "Light", enabled: true, loadIds: ["light"] }, { id: "heavy", name: "Heavy", enabled: true, loadIds: ["pull"] }],
+      loadCombinations: []
+    } as Study, "m");
+    const solved = trySolveOpenFeaCoreStudy({ study, runId: "run", displayModel: displayModel(), customMaterials });
+    if (!solved.ok) throw new Error(solved.reason);
+    const recorder = createSolveRecorder({ study, displayModel: displayModel(), customMaterials });
+    const { variants } = recorder.result(solved.result as unknown as LocalSolveResult, { solvedAt: "2026-07-14T12:00:00.000Z", solveMs: 1 });
+    const summaries = variants!.map((variant) => ResultSummarySchema.parse(variant.summary) as StructuralResultSummary);
+    expect(variants!.map((variant) => variant.kind)).toEqual(["case", "case", "envelope"]);
+    const [, heavy] = summaries;
+    expect(heavy!.safetyFactor).toBeLessThan(1);
+    // The highest stress is far below what the material there can take.
+    expect(heavy!.maxStress * 1e6).toBeLessThan(strong.yieldStrength / 2);
+    expect(heavy!.maxStress * 1e6 * heavy!.safetyFactor).toBeGreaterThan(weak.yieldStrength * 1.2);
+    for (const summary of summaries) expect(summary.solveRecord?.governingBody).toEqual({ body: "Body 2", material: "Weak" });
+    const message = assessStructuralResult(heavy!, "yield").message;
+    expect(message).toMatch(/^Safety factor is 0\.\d+, lowest in Body 2 \(Weak\)\. The stress there exceeds the assigned material yield limit\.$/);
+  });
+
+  test("one strength needs no body in the verdict", () => {
+    const study = withStoredMesh(perBodyStudy("static_stress"), "m");
+    const alike = CUSTOM_MATERIALS.map((material) => ({ ...material, yieldStrength: 100e6 }));
+    const solved = trySolveOpenFeaCoreStudy({ study, runId: "run", displayModel: displayModel(), customMaterials: alike });
+    if (!solved.ok) throw new Error(solved.reason);
+    const { summary } = createSolveRecorder({ study, displayModel: displayModel(), customMaterials: alike }).result(solved.result as unknown as LocalSolveResult, { solvedAt: "2026-07-14T12:00:00.000Z", solveMs: 1 });
+    expect(summary.solveRecord).toBeDefined();
+    expect(summary.solveRecord).not.toHaveProperty("governingBody");
   });
 
   test("gate 2: steady conduction through two conductivities gives the closed-form interface temperature", () => {

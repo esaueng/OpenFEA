@@ -327,6 +327,8 @@ report and export names the basis.
 - No library material lists an ultimate strength, so that choice needs a
   material of your own that has one.
 - A part whose bodies have different materials or print settings stays on yield.
+  The verdict then names the body with the lowest factor, which need not be the
+  one with the highest stress.
 - **Load for a target safety factor** says how far the loads can grow until the
   safety factor falls to the value you type. It is a force when all forces push
   the same way. Where they push against each other, or a temperature or an

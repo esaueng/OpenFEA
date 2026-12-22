@@ -1066,6 +1066,8 @@ export const SolveRecordSchema = z.object({
     peakSite: z.enum(["support_edge", "inside_corner", "elsewhere"]).optional(),
     distanceToSupportMm: z.number().nonnegative().optional()
   }).optional(),
+  /** The body with the lowest safety factor and its material, where the bodies differ in strength. */
+  governingBody: z.object({ body: z.string().max(256), material: z.string().max(256) }).optional(),
   /** First natural frequency the transient solver used to set its damping. */
   fundamentalFrequencyHz: z.number().positive().optional()
 });
@@ -1236,7 +1238,7 @@ export const BucklingResultSummarySchema = z.object({
     maxStressUnits: z.string().max(MAX_RESULT_UNIT_LENGTH),
     maxDisplacement: finiteNumber,
     maxDisplacementUnits: z.string().max(MAX_RESULT_UNIT_LENGTH),
-    /** Load factor at which the peak stress reaches yield. */
+    /** Load factor at which the part first reaches yield. */
     yieldLoadFactor: finiteNumber.positive().optional()
   }),
   warning: z.string().max(2_048).optional(),
@@ -1472,7 +1474,7 @@ const FAILURE_ASSESSMENT_WORDING: Record<SafetyFactorStrength, { limit: string; 
  * the study's basis after re-basing the summary. It defaults to yield.
  */
 export function assessResultFailure(
-  summary: Pick<StructuralResultSummary, "safetyFactor" | "maxStress" | "maxStressUnits">,
+  summary: Pick<StructuralResultSummary, "safetyFactor" | "maxStress" | "maxStressUnits" | "solveRecord">,
   strength: SafetyFactorStrength = "yield"
 ): FailureAssessment {
   const wording = FAILURE_ASSESSMENT_WORDING[strength] ?? FAILURE_ASSESSMENT_WORDING.yield;
@@ -1485,12 +1487,14 @@ export function assessResultFailure(
     };
   }
 
-  const stressText = `${formatAssessmentNumber(summary.maxStress)} ${summary.maxStressUnits}`;
+  // The highest stress of a part with several materials can sit in a stronger body than the one that yields.
+  const governing = summary.solveRecord?.governingBody;
+  const factorText = `Safety factor is ${formatAssessmentNumber(safetyFactor)}${governing ? `, lowest in ${governing.body} (${governing.material})` : ""}.`;
   if (safetyFactor < 1) {
     return {
       status: "fail",
       title: wording.failTitle,
-      message: `Peak stress is ${stressText}, which exceeds ${wording.limit}.`
+      message: `${factorText} ${governing ? "The stress there" : "Where it is lowest, the stress"} exceeds ${wording.limit}.`
     };
   }
 
@@ -1498,14 +1502,14 @@ export function assessResultFailure(
     return {
       status: "warning",
       title: "Low safety margin",
-      message: `Safety factor is ${formatAssessmentNumber(safetyFactor)}. Increase material strength, section size, or reduce load.`
+      message: `${factorText} Increase material strength, section size, or reduce load.`
     };
   }
 
   return {
     status: "pass",
     title: wording.passTitle,
-    message: `Safety factor is ${formatAssessmentNumber(safetyFactor)}. Peak stress is below ${wording.limit}.`
+    message: `${factorText} Peak stress is below ${wording.limit}.`
   };
 }
 
