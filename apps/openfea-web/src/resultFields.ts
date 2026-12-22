@@ -2,6 +2,7 @@ import { finiteExtrema, type FiniteExtrema } from "@openfea/core";
 import { isStructuralResultSummary, studyTypeOfResult } from "@openfea/schema/resultKinds";
 import { STUDY_TYPES } from "@openfea/study-core";
 import type { ResultField, ResultSummary, StructuralResultSummary } from "@openfea/schema";
+import { averagingFor, type ResultAveraging } from "./resultAveraging";
 import { semanticResultFieldKey, stressComponentForField } from "./resultSelection";
 import { formatDisplayNumber } from "./formatDisplayNumber";
 import type { ResultMode } from "./workspaceViewTypes";
@@ -667,11 +668,13 @@ function unpackInterpolatedFieldForSlots(
   const count = descriptor.surfaceMeshRef ? lowerLength : Math.max(lowerLength, upperLength);
   const lowerOffset = fieldOffsets[lowerSlot] ?? 0;
   const upperOffset = fieldOffsets[upperSlot] ?? 0;
+  const averaging = averagingFor(descriptor);
+  const { toMean, fromMean } = averaging;
   const fieldValues = new Array<number>(count);
   for (let index = 0; index < count; index += 1) {
     const lowerValue = index < lowerLength ? values[lowerOffset + index] ?? 0 : values[upperOffset + index] ?? 0;
     const upperValue = index < upperLength ? values[upperOffset + index] ?? 0 : values[lowerOffset + index] ?? 0;
-    fieldValues[index] = lerp(lowerValue, upperValue, blend);
+    fieldValues[index] = fromMean(lerp(toMean(lowerValue), toMean(upperValue), blend));
   }
   const lowerVectors = unpackVectorsForSlot(lowerSlot, vectorOffsets, vectorLengths, vectors);
   const upperVectors = unpackVectorsForSlot(upperSlot, vectorOffsets, vectorLengths, vectors);
@@ -681,7 +684,7 @@ function unpackInterpolatedFieldForSlots(
   const fieldTensors = interpolateFlatValues(lowerTensors, upperTensors, blend, descriptor.surfaceMeshRef ? lowerTensors.length : undefined);
   const lowerSamples = unpackSamplesForSlot(lowerSlot, sampleOffsets, sampleLengths, sampleValues, samplePoints, sampleNormals, sampleVectors);
   const upperSamples = unpackSamplesForSlot(upperSlot, sampleOffsets, sampleLengths, sampleValues, samplePoints, sampleNormals, sampleVectors);
-  const samples = lowerSamples.length && upperSamples.length ? interpolateSamples(lowerSamples, upperSamples, blend) : lowerSamples;
+  const samples = lowerSamples.length && upperSamples.length ? interpolateSamples(lowerSamples, upperSamples, blend, averaging) : lowerSamples;
   return {
     ...descriptor,
     id: `${descriptor.id}-visual-${framePositionId(frameIndex)}`,
@@ -840,6 +843,7 @@ function interpolateField(lowerField: ResultField, upperField: ResultField, blen
   // max(lower, upper) length would break that alignment if one frame ever carried a
   // mismatched array, so pin the blended arrays to the lower frame's node count.
   const targetLength = lowerField.surfaceMeshRef ? lowerField.values.length : undefined;
+  const averaging = averagingFor(lowerField);
   const vectors = interpolatedVectorsForFields(lowerField.vectors ?? [], upperField.vectors ?? [], blend, lowerField.surfaceMeshRef ? lowerField.vectors?.length ?? 0 : undefined);
   const tensorValues = lowerField.tensorValues?.length && upperField.tensorValues?.length
     ? interpolateNumbers(lowerField.tensorValues, upperField.tensorValues, blend, lowerField.surfaceMeshRef ? lowerField.tensorValues.length : undefined)
@@ -847,7 +851,7 @@ function interpolateField(lowerField: ResultField, upperField: ResultField, blen
   return {
     ...lowerField,
     id: `${lowerField.id}-visual-${framePosition.toFixed(3)}`,
-    values: interpolateNumbers(lowerField.values, upperField.values, blend, targetLength),
+    values: interpolateNumbers(lowerField.values.map(averaging.toMean), upperField.values.map(averaging.toMean), blend, targetLength).map(averaging.fromMean),
     min: lerp(lowerField.min, upperField.min, blend),
     max: lerp(lowerField.max, upperField.max, blend),
     frameIndex: framePosition,
@@ -855,7 +859,7 @@ function interpolateField(lowerField: ResultField, upperField: ResultField, blen
     ...(tensorValues?.length ? { tensorValues } : {}),
     ...(vectors.length ? { vectors } : {}),
     ...(lowerField.samples?.length && upperField.samples?.length
-      ? { samples: interpolateSamples(lowerField.samples, upperField.samples, blend) }
+      ? { samples: interpolateSamples(lowerField.samples, upperField.samples, blend, averaging) }
       : {})
   };
 }
@@ -865,13 +869,13 @@ function interpolateNumbers(lowerValues: number[], upperValues: number[], blend:
   return Array.from({ length: count }, (_, index) => lerp(lowerValues[index] ?? upperValues[index] ?? 0, upperValues[index] ?? lowerValues[index] ?? 0, blend));
 }
 
-function interpolateSamples(lowerSamples: NonNullable<ResultField["samples"]>, upperSamples: NonNullable<ResultField["samples"]>, blend: number): NonNullable<ResultField["samples"]> {
+function interpolateSamples(lowerSamples: NonNullable<ResultField["samples"]>, upperSamples: NonNullable<ResultField["samples"]>, blend: number, { toMean, fromMean }: ResultAveraging): NonNullable<ResultField["samples"]> {
   return lowerSamples.map((lowerSample, index) => {
     const upperSample = upperSamples[index];
     if (!upperSample) return lowerSample;
     return {
       ...lowerSample,
-      value: lerp(lowerSample.value, upperSample.value, blend),
+      value: fromMean(lerp(toMean(lowerSample.value), toMean(upperSample.value), blend)),
       vector: interpolateVector(lowerSample.vector, upperSample.vector, blend)
     };
   });

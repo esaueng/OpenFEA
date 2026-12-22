@@ -196,6 +196,21 @@ describe("element-stress recovery onto the solver surface (smooth contour fix)",
     }
   });
 
+  test("carries an element safety factor onto the surface through the stress, not the ratio", () => {
+    const line = { ...surfaceMesh, nodes: [[0, 0, 0], [1, 0, 0], [3, 0, 0]] as [number, number, number][], triangles: [[0, 1, 2]] as [number, number, number][] };
+    const recovered = (values: [number, number]) => recoverSurfaceNodeScalarField(line, [{
+      ...elementStressField(),
+      type: "safety_factor",
+      units: "",
+      samples: [{ point: [0, 0, 0], normal: [0, 0, 1], value: values[0] }, { point: [2, 0, 0], normal: [0, 0, 1], value: values[1] }]
+    }], "safety_factor")!.values;
+    expect(recovered([0.5, 2])[0]).toBeCloseTo(0.5, 12);
+    expect(recovered([0.5, 2])[1]).toBeCloseTo(0.8, 12);
+    // An element without stress stores 0: it is safe, not at its limit.
+    expect(recovered([0.5, 0])[1]).toBeCloseTo(1, 12);
+    expect(recovered([0, 0])).toEqual([10_000, 10_000, 10_000]);
+  });
+
   test("does not recover vector modes or when a real node field already exists", () => {
     expect(recoverSurfaceNodeScalarField(surfaceMesh, [elementStressField()], "displacement")).toBeNull();
     const nodeStress: ResultField = {
