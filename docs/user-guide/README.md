@@ -275,7 +275,7 @@ Each analysis opens on its answer.
 | Analysis | Shows |
 | - | - |
 | Static | Stress (von Mises, principal and tensor components), displacement, safety factor. Contact pressure and plastic strain where they apply |
-| Buckling | The load factor of each mode. The lowest decides: at 3 the part buckles under three times your loads, below 1 before they are reached. Real parts are never perfectly straight and buckle earlier |
+| Buckling | The load factor of each mode. The lowest decides: at 3 the part buckles under three times your loads, below 1 before they are reached. Of a temperature it multiplies the difference from the stress-free temperature. Real parts are never perfectly straight and buckle earlier |
 | Modal | Frequencies, mode shapes and how much of the mass each mode moves. The size of a mode shape has no physical meaning |
 | Frequency response | Amplitude against frequency, with the peaks marked, and the stress and displacement at the frequency you choose |
 | Dynamic | Frames over time, opened at the highest stress, with velocity and acceleration |
@@ -333,7 +333,10 @@ report and export names the basis.
 - **Load for a target safety factor** says how far the loads can grow until the
   safety factor falls to the value you type. It is a force when all forces push
   the same way. Where they push against each other, or a temperature or an
-  imposed displacement also stresses the part, it is a factor for every load.
+  imposed displacement also stresses the part, it is a factor for every load and
+  imposed displacement. Of a temperature, multiply the difference from the
+  stress-free temperature, not the temperature itself: with 20 °C stress-free,
+  30 °C and a factor of 3 become 50 °C.
 
 ### Run history
 

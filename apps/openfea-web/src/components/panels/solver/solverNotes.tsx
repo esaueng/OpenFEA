@@ -1,6 +1,7 @@
 import type { ComponentType } from "react";
 import type { DisplayModel, DynamicSolverSettings, HarmonicSolverSettings, MeshConnection, Project, Study, StudyType, SupportedStudyType } from "@openfea/schema";
 import { isNonlinearStudy, openingContacts, solverSettingsDefinition, yields, type NumberSetting, type SolverSettingKey } from "@openfea/study-core";
+import { scaledLoads } from "../../../resultAssessment";
 import { SLOW_LOAD_PERIODS, STEPS_PER_PERIOD } from "../../../resultQuality";
 import { effectiveAssignedMaterial } from "../../../safetyFactorBasis";
 import type { NaturalFrequencies } from "../../../state/naturalFrequencies";
@@ -151,10 +152,10 @@ function ModalStudyButton({ project, onOpenStudyOfType }: Pick<SolverNoteProps, 
   return <button className="text-button" type="button" onClick={() => onOpenStudyOfType("modal_analysis")}>{exists ? "Open the modal study" : "Add a modal study"}</button>;
 }
 
-function LoadFactorNote() {
+function LoadFactorNote({ study }: SolverNoteProps) {
   return (
     <div className="solver-note">
-      <p>Each mode has a load factor: how many times larger all loads together would have to be for the part to buckle in that shape. At 3 it buckles under three times your loads, below 1 before they are reached. The lowest factor decides.</p>
+      <p>Each mode has a load factor: how many times larger {scaledLoads(study)} would have to be, all at the same time, for the part to buckle in that shape. At 3 it buckles under three times your loads, below 1 before they are reached. The lowest factor decides.</p>
       <p>The calculation assumes that the part is perfectly shaped and stays elastic until then. Real parts are slightly bent and may yield first, so they buckle at a lower load. Keep a margin.</p>
     </div>
   );

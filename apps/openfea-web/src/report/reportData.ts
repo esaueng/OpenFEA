@@ -298,7 +298,7 @@ function bucklingReportData(input: BuildReportDataInput, summary: BucklingResult
       })
     ],
     results: [
-      { label: "Load factor", value: "Multiplies every load in the study together" },
+      { label: "Load factor", value: `Multiplies ${scaledLoads(input.study)} at the same time` },
       { label: "Max stress under the applied load", value: formatResultMetric(reference.maxStress, reference.maxStressUnits) },
       { label: "Max displacement under the applied load", value: formatResultMetric(reference.maxDisplacement, reference.maxDisplacementUnits) },
       ...(stressAtBuckling ? [{ label: "Max stress at the lowest buckling load", value: formatResultMetric(stressAtBuckling, reference.maxStressUnits) }] : []),

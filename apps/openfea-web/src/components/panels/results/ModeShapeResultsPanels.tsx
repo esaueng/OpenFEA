@@ -2,7 +2,7 @@ import type { CSSProperties } from "react";
 import { AlertTriangle, FileDown, Pause, Play } from "lucide-react";
 import type { BucklingResultSummary, ModalResultSummary } from "@openfea/schema";
 import { MODAL_DIRECTIONS, PROJECTED_PARTICIPATION_NOTE, cumulativeParticipation, formatMassKg, formatMassPercent, formatMassTripleKg } from "../../../modalMassParticipation";
-import { BUCKLING_LIMIT_NOTE, assessBuckling, formatLoadFactor } from "../../../resultAssessment";
+import { BUCKLING_LIMIT_NOTE, assessBuckling, formatLoadFactor, scaledLoads } from "../../../resultAssessment";
 import { resultScaleCssGradient } from "../../../resultColorScale";
 import { dynamicPlaybackFrames } from "../../../resultFields";
 import { frameIndexForRoundedPlaybackOrdinal, playbackOrdinalForSolverFramePosition } from "../../../resultPlaybackTimeline";
@@ -154,7 +154,7 @@ export function BucklingResultsPanelContent({
       ]} />
       <ResultQualityCard quality={quality} study={study} unitSystem={project.unitSystem} onRemedy={resultsOutdated ? undefined : shared.onQualityRemedy} />
       </ResultAnswer>
-      <p className="panel-copy">{`A load factor multiplies every load in the study together. ${BUCKLING_LIMIT_NOTE}`}</p>
+      <p className="panel-copy">{`A load factor multiplies ${scaledLoads(study)} at the same time. ${BUCKLING_LIMIT_NOTE}`}</p>
       <SectionTitle>Buckling modes</SectionTitle>
       <div className="modal-mode-table" role="group" aria-label="Buckling modes" aria-busy={resultControlsBusy || undefined} title={resultControlsBusy ? REPORT_CAPTURE_BUSY_TITLE : undefined}>
         {modes.map((mode) => (

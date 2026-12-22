@@ -508,6 +508,15 @@ describe("buildReportData", () => {
     expect(report({ study: moved, resultSummary: { ...productionSummary, loadSummary: undefined } }).loadCapacity[0]!.value).toBe("1.8x every load and imposed displacement");
   });
 
+  test("a temperature grows by its difference from the stress-free one, also in a buckling load factor", () => {
+    const study = bracketDemoProject.studies[0]!;
+    const heated = { ...study, loads: [...study.loads, { ...study.loads[0]!, id: "heat", type: "temperature", parameters: { value: 80, referenceTemperature: 20, units: "°C" } }] } as Study;
+    const scaled = "every load (for a temperature, its difference from the stress-free temperature)";
+    expect(report({ study: heated, resultSummary: { ...productionSummary, loadSummary: undefined } }).loadCapacity[0]!.value).toBe(`1.8x ${scaled}`);
+    const buckling = report({ study: { ...heated, type: "linear_buckling", solverSettings: { modeCount: 2 } } as Study, resultSummary: bucklingSummary, resultFields: [], captures: {} });
+    expect(buckling.results[0]).toEqual({ label: "Load factor", value: `Multiplies ${scaled} at the same time` });
+  });
+
   test("defaults the reverse-check target to 1.5 and omits it when the reaction force is invalid", () => {
     const data = report();
     expect(data.loadCapacity).toContainEqual({ label: "Target factor of safety", value: "1.5" });
