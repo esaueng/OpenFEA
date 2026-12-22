@@ -194,4 +194,4 @@ export {
 export type { FiniteExtrema } from "./numeric";
 export { finiteExtrema } from "./numeric";
 export { normalizeModelJson } from "./normalize";
-export { preflightCoreModel, validateModelJson } from "./validation";
+export { MAX_CORE_MODEL_ELEMENTS, preflightCoreModel, validateModelJson } from "./validation";

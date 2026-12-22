@@ -15,6 +15,10 @@
     "./helper": {
       "types": "./dist/helper.d.ts",
       "import": "./dist/helper.js"
+    },
+    "./memory": {
+      "types": "./dist/memory.d.ts",
+      "import": "./dist/memory.js"
     }
   },
   "scripts": {

@@ -10,7 +10,7 @@ import type { Kernel } from "@openfea/kernel";
 import { collectTetCoordinates, computeTet4ElementStiffness, computeTet4Geometry } from "./element";
 import { computeTet10ElementStiffness, TET10_NODE_COUNT } from "./element-tet10";
 import { solveDenseLinearSystem } from "./linear-solve";
-import { LinearSystem, nodesOfFreeDofs, type LinearSolveResult, type LinearSystemOptions } from "./linear-system";
+import { directUnlessIterative, LinearSystem, nodesOfFreeDofs, type LinearSolveResult, type LinearSystemOptions } from "./linear-system";
 import { boundedStructuralMaxDofs, structuralDofCount, structuralDofLimitError } from "./limits";
 import { computeLinearElasticDMatrix } from "./material";
 import { assembleMeshConnectionStiffness, separableContacts, type ConnectionAssemblyDiagnostics } from "./connections";
@@ -287,7 +287,10 @@ export function solvePreparedStaticLoadCase(
   return finished.ok ? { ...finished, reducedSolution: solve.solution } : finished;
 }
 
-/** Batch static cases on one factorization, or with warm starts when the solver is iterative. */
+/**
+ * Batch static cases on one factorization, or with warm starts when the caller
+ * asks for the iterative solver. Only a single case may fall back to it.
+ */
 export function solveStaticLinearTetLoadCases(
   input: CpuSolverInput,
   boundaryConditionNames: string[],
@@ -296,11 +299,12 @@ export function solveStaticLinearTetLoadCases(
 ): StaticLoadCaseBatchSolveResult {
   const prepared = prepareStaticLinearTetSystem(input, boundaryConditionNames, options);
   if (!prepared.ok) return prepared;
+  const solving = cases.length > 1 ? { ...options, linearSolver: directUnlessIterative(options.linearSolver) } : options;
   const solvedCases: StaticLoadCaseSolve[] = [];
   let initialGuess: Float64Array | undefined;
   try {
     for (const loadCase of cases) {
-      const solved = solvePreparedStaticLoadCase(prepared.system, loadCase.loadNames, options, initialGuess);
+      const solved = solvePreparedStaticLoadCase(prepared.system, loadCase.loadNames, solving, initialGuess);
       if (!solved.ok) return { ...solved, caseId: loadCase.id };
       initialGuess = solved.reducedSolution;
       solvedCases.push({

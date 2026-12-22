@@ -42,10 +42,8 @@ describe("long-run warning", () => {
     expect(warning?.text).toContain("a longer output interval");
   });
 
-  test.each(["static_stress", "modal_analysis", "steady_state_thermal"] as const)("does not appear for a %s run at the size limit, slender or not", (type) => {
-    const largest = study(type, { nodes: 50_000, elementOrder: 2 });
-    expect(ids(runAdvisoriesForStudy(largest, BLOCK))).not.toContain("long-run");
-    expect(ids(runAdvisoriesForStudy(largest, SLENDER))).not.toContain("long-run");
+  test.each([["compact", BLOCK], ["slender", SLENDER]] as const)("does not appear for an ordinary static study of a %s part", (_name, model) => {
+    expect(ids(runAdvisoriesForStudy(study("static_stress", { nodes: 50_000, elementOrder: 2 }), model))).not.toContain("long-run");
   });
 
   test("does not appear before a mesh exists (no size to estimate from)", () => {

@@ -128,7 +128,7 @@ describe("public Core solver APIs", () => {
       expect(result.ok).toBe(false);
       expect(result.ok ? undefined : result.error).toEqual({
         code: "max-dofs-exceeded",
-        message: "Model has 12 DOFs, which exceeds maxDofs 3."
+        message: "The model has 12 degrees of freedom, more than the 3 allowed here. Use a coarser mesh, or a fine mesh only where it matters (local sizes)."
       });
       expect(result.ok ? undefined : result.diagnostics?.dofs).toBe(12);
     }

@@ -1,8 +1,8 @@
 import type { NormalizedElementBlock, NormalizedOpenFEAModel } from "@openfea/core";
-import { InvalidElementError, type Kernel } from "@openfea/kernel";
+import type { Kernel, SolidOperators } from "@openfea/kernel";
 import { TET10_GAUSS_POINTS } from "./element-tet10";
 import { sharedKernel } from "./linear-system";
-import { explainInvalidElement, solidMeshForKernel } from "./stiffness-assembly";
+import { assemblyError, solidMeshForKernel } from "./stiffness-assembly";
 import type { CpuSolverError } from "./types";
 
 /** T − T_ref at every node from the active temperature loads, or undefined without one. */
@@ -25,14 +25,14 @@ export function thermalStrainForces(model: NormalizedOpenFEAModel, change: Float
   | { ok: false; error: CpuSolverError } {
   const solidMesh = solidMeshForKernel(model);
   if (!solidMesh.ok) return solidMesh;
-  const solid = (kernel?.usable ? kernel : sharedKernel()).createSolid(solidMesh.mesh);
+  let solid: SolidOperators | undefined;
   try {
+    solid = (kernel?.usable ? kernel : sharedKernel()).createSolid(solidMesh.mesh);
     return { ok: true, forces: solid.thermalLoad(change) };
   } catch (error) {
-    if (!(error instanceof InvalidElementError)) throw error;
-    return { ok: false, error: explainInvalidElement(solidMesh.mesh, error.elementIndex) };
+    return { ok: false, error: assemblyError(error, solidMesh.mesh) };
   } finally {
-    solid.dispose();
+    solid?.dispose();
   }
 }
 

@@ -74,7 +74,9 @@ export function solveSteadyStateThermal(
   const model = normalized.model;
   const nodeCount = model.counts.nodes;
   const maxDofs = boundedThermalMaxDofs(options.maxDofs);
-  if (nodeCount > maxDofs) return fail("max-dofs-exceeded", `Thermal model has ${nodeCount} DOFs, which exceeds maxDofs ${maxDofs}.`);
+  if (nodeCount > maxDofs) {
+    return fail("max-dofs-exceeded", `The thermal model has ${nodeCount.toLocaleString("en-US")} nodes, more than the ${maxDofs.toLocaleString("en-US")} allowed here. Use a coarser mesh.`);
+  }
   const step = model.steps[options.stepIndex ?? 0];
   if (!step || step.type !== "steadyStateThermal") return fail("invalid-step", "Selected step must have type steadyStateThermal.");
 

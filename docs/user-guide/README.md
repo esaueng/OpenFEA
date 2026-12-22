@@ -350,12 +350,22 @@ history is saved in the project file, and undo does not remove it.
 Everything runs on your computer, in one browser tab. A model is refused with
 the reason when it does not fit; it is never solved in part.
 
-The verified automatic browser route is guarded at 150,000 DOF (degrees of
-freedom: three per node, one in a thermal study). Verified means that every 150k
-static case in the [solve ladder](../validation/solve-ladder.md) finished in
-Chromium within the memory budget and passed its checks, not that such solves
-are fast: on a busy 4-core machine a compact block took up to 39 seconds and a
-slender bar up to 10. More load cases, modes or stored frames take longer.
+The solver keeps its working data in memory. How much it needs depends on the
+shape of the part as well as on the number of unknowns (degrees of freedom, DOF:
+three per node, one in a thermal study). With the 4.3 GB a browser gives it, a
+solid block fits up to about 300,000 DOF and a slender bar up to the overall
+limit of 500,000. On a computer with less than 8 GB of memory both limits are
+lower; Firefox and Safari do not say how much there is, so OpenFEA cannot adapt
+to it there.
+
+**Fine** and **Ultra** meshes stay inside what the part allows. If a small
+element size asks for more, OpenFEA says how much memory the model needs and how
+much there is. A static study with one load case and a thermal study are then
+solved by a slower, iterative method, with a warning. Other studies are refused.
+Use a coarser mesh, or small elements only where they matter (local sizes).
+
+**Solver settings** shows an estimated range for the solve time. The
+[solve ladder](../validation/solve-ladder.md) lists what was measured.
 
 ## Where projects are kept
 

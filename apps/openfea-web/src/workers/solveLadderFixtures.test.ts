@@ -12,7 +12,7 @@ import {
 } from "./solveLadderFixtures";
 import { runLadderCase } from "./solveLadderRun";
 
-const shapes: LadderShape[] = ["block", "slender"];
+const shapes: LadderShape[] = ["block", "bracket", "slender"];
 const orders: LadderOrder[] = ["Tet4", "Tet10"];
 const rungs = Object.keys(LADDER_RUNG_TARGET_DOFS) as LadderRung[];
 
@@ -30,9 +30,9 @@ describe("solve-ladder fixtures", () => {
     }
   });
 
-  it("is deterministic and conforming with positively oriented elements", () => {
-    const fixture = buildLadderFixture("slender", "Tet4", "30k");
-    expect(buildLadderFixture("slender", "Tet4", "30k").fingerprint).toBe(fixture.fingerprint);
+  it.each(shapes)("makes a deterministic, conforming %s with positively oriented elements", (shape) => {
+    const fixture = buildLadderFixture(shape, "Tet4", "30k");
+    expect(buildLadderFixture(shape, "Tet4", "30k").fingerprint).toBe(fixture.fingerprint);
     const { coordinates } = fixture.model.nodes;
     const connectivity = fixture.model.elementBlocks[0]!.connectivity;
     const faceUse = new Map<string, number>();
@@ -46,9 +46,11 @@ describe("solve-ladder fixtures", () => {
       }
     }
     expect(Math.max(...faceUse.values())).toBe(2);
-    const { nx, ny, nz } = fixture.grid;
+    const { nx, ny, nz, wallCells } = fixture.grid;
     const boundaryFaces = [...faceUse.values()].filter((count) => count === 1).length;
-    expect(boundaryFaces).toBe(4 * (ny * nz + nx * nz + nx * ny));
+    // An L has the outline of its bounding rectangle, and less area.
+    const profile = nx * nz - (wallCells === undefined ? 0 : (nx - wallCells) * (nz - wallCells));
+    expect(boundaryFaces).toBe(2 * (2 * profile + 2 * (nx + nz) * ny));
   });
 
   it("puts Tet10 midside nodes on the half grid", () => {
@@ -60,9 +62,9 @@ describe("solve-ladder fixtures", () => {
 
   it("covers static at every rung and the modal/dynamic baseline at 30k", () => {
     const cases = ladderCases();
-    expect(cases.filter((entry) => entry.analysis === "static")).toHaveLength(12);
+    expect(cases.filter((entry) => entry.analysis === "static")).toHaveLength(30);
     expect(cases.filter((entry) => entry.analysis !== "static").every((entry) => entry.rung === "30k")).toBe(true);
-    expect(cases).toHaveLength(20);
+    expect(cases).toHaveLength(42);
   });
 
   it("uses the hand-checked Timoshenko reference for the slender cantilever", () => {

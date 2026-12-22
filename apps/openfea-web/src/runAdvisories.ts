@@ -48,7 +48,7 @@ export function tet4BendingLockingApplies(input: { analysis: EstimateAnalysis | 
   return (input.analysis === "static" || input.analysis === "modal") && input.elementOrder === "Tet4" && isSlenderAspectRatio(input.aspectRatio);
 }
 
-export function runAdvisoriesForStudy(study: Study, displayModel: Pick<DisplayModel, "dimensions"> | null | undefined, estimate: SolveTimeEstimate | null = solveTimeEstimateForStudy(study)): RunAdvisory[] {
+export function runAdvisoriesForStudy(study: Study, displayModel: Pick<DisplayModel, "dimensions"> | null | undefined, estimate: SolveTimeEstimate | null = solveTimeEstimateForStudy(study, displayModel)): RunAdvisory[] {
   const advisories: RunAdvisory[] = [];
   if (estimate && estimate.centralSeconds > LONG_RUN_WARNING_SECONDS) {
     advisories.push({
@@ -62,4 +62,15 @@ export function runAdvisoriesForStudy(study: Study, displayModel: Pick<DisplayMo
     advisories.push({ id: "tet4-bending-locking", tone: "note", title: "Tet4 bending stiffness", text: TET4_BENDING_LOCKING_NOTE });
   }
   return advisories;
+}
+
+function shorterRun(analysis: EstimateAnalysis): string {
+  switch (analysis) {
+    case "modal":
+      return "use a coarser mesh or request fewer modes";
+    case "dynamic":
+      return "use a coarser mesh, a longer time step or a longer output interval";
+    default:
+      return "use a coarser mesh";
+  }
 }

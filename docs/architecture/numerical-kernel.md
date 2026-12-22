@@ -11,7 +11,7 @@ What should run the numerics if OpenFEA is to come close to paid FEA systems whi
 1. **Write our own kernel, limited to numerics.** `packages/kernel` is a dependency-free Rust crate compiled to WebAssembly. It holds sparse factorization, eigenvalues and element matrices.
 2. **Keep TypeScript for everything else.** Model validation, boundary conditions, provenance, reports and the interface stay where they are.
 3. **Keep Gmsh and OpenCASCADE** for meshing and CAD. Nothing we could write in years would match them.
-4. **Keep the TypeScript conjugate-gradient solver.** It checks the kernel independently in tests and takes over when a factor does not fit in memory.
+4. **Keep the TypeScript conjugate-gradient solver.** It checks the kernel independently in tests and takes over for a single static or thermal solve whose factor does not fit in memory.
 
 ## Why not rewrite the whole project?
 
@@ -41,9 +41,9 @@ CalculiX, run natively and outside the product, remains useful as a validation r
 
 ## Limits
 
-- **The factor sets the ceiling, not the number of unknowns.** WebAssembly addresses 4 GB. Chunky solids reach that near 250,000–300,000 unknowns, thin ones near 400,000. A cube with a million unknowns needs an 18 GB factor.
+- **The factor sets the ceiling, not the number of unknowns.** WebAssembly addresses 4 GB. A block reaches that just above 300,000 unknowns, an L-bracket just below 500,000, a 50:1 bar above that ([measurements](../validation/solve-ladder.md)). A cube with a million unknowns needs an 18 GB factor.
 - **No pivoting.** The factorization is safe for supported structures and for eigenvalue shifts. Lagrange-multiplier contact and mixed displacement-pressure elements need pivoting first, or a penalty or augmented form.
-- **Loss of the last digits.** Slender parts leave a relative residual near 3e-7 whatever the solver. The kernel therefore accepts a solution by its backward error (1e-13), which measures what the solver can control.
+- **Loss of the last digits.** Slender parts leave a relative residual near 1e-7 whatever the solver. The kernel therefore accepts a solution by its backward error (1e-13), which measures what the solver can control.
 
 ## What comes next in the kernel
 

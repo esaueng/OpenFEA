@@ -1,10 +1,11 @@
 import type { NormalizedOpenFEAModel, OpenFEAModelJson } from "@openfea/core";
-import { KernelMemoryError, KernelStoppedError, KernelTrapError, type Kernel, type SolidOperators, type SparseFactor } from "@openfea/kernel";
+import type { Kernel, SolidOperators, SparseFactor } from "@openfea/kernel";
 import { separableContacts } from "./connections";
 import { ContactForces, type ContactPairResult } from "./contact";
 import { findContactPoints, modelDiagonal, type ContactPair } from "./contact-geometry";
-import { MAX_FACTOR_BYTES, nodesOfFreeDofs, sharedKernel } from "./linear-system";
+import { nodesOfFreeDofs, sharedKernel } from "./linear-system";
 import { DEFAULT_LOAD_STEPS } from "./limits";
+import { interruptionError, isMemoryShortage, memoryShortage, shortageError } from "./memory";
 import { averageAtNodes } from "./recovery";
 import { assembleNodalForcesWithDiagnostics, finishStaticSolve, getNormalizedModel, prepareStaticLinearTetSystem, type AppliedLoads, type PreparedStaticLinearTetSystem } from "./solver";
 import { csrMatVec } from "./sparse";
@@ -113,9 +114,9 @@ export function solveStaticNonlinear(input: CpuSolverInput, request: NonlinearRe
     const failed = problem.solve(1 / steps);
     return failed ? { ok: false, error: failed } : problem.finish();
   } catch (error) {
-    if (error instanceof KernelStoppedError) return failure("cancelled", "Solve cancelled.");
-    if (error instanceof KernelMemoryError || error instanceof KernelTrapError) return tooLarge();
-    throw error;
+    const interrupted = interruptionError(error);
+    if (!interrupted) throw error;
+    return { ok: false, error: interrupted };
   } finally {
     problem.dispose();
   }
@@ -217,7 +218,7 @@ class NonlinearProblem {
         size = Math.min(largest, size * 2);
         continue;
       }
-      if (!this.yielding || failed.code === "factor-exceeds-memory") return failed;
+      if (!this.yielding || isMemoryShortage(failed)) return failed;
       size /= 4;
       if (size >= SMALLEST_STEP) {
         this.displacement = before.displacement;
@@ -335,7 +336,8 @@ class NonlinearProblem {
       const matrix = this.assembly.matrix(this.displacement, { touching: this.iterations === 0, proximal: this.proximal ? PROXIMAL : 0, softening });
       if (!this.factor) {
         this.factor = this.kernel.analyze(matrix, nodesOfFreeDofs(this.system.free));
-        if (this.factor.plan.factorBytes > MAX_FACTOR_BYTES) return tooLarge().error;
+        const shortage = memoryShortage(this.kernel, this.factor.plan, matrix);
+        if (shortage) return shortageError(shortage);
       }
       const info = this.factor.factorize(matrix.values, stop);
       if (info.perturbedPivots === 0) return { solution: this.factor.solveRefined(residual).solution };
@@ -443,10 +445,6 @@ function largestLength(vectors: Float64Array): number {
   let most = 0;
   for (let index = 0; index < vectors.length; index += 3) most = Math.max(most, Math.hypot(vectors[index], vectors[index + 1], vectors[index + 2]));
   return most;
-}
-
-function tooLarge(): { ok: false; error: CpuSolverError } {
-  return failure("factor-exceeds-memory", "This analysis needs the direct solver, and the model is too large for it. Use a coarser mesh.");
 }
 
 const UNCONSTRAINED: CpuSolverError = {

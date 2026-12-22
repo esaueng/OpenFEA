@@ -5,7 +5,7 @@ import { isStructuralResultSummary } from "@openfea/schema";
 import type { DisplayModel, Project, RunEvent, Study } from "@openfea/schema";
 import { readStepFileForDisplay } from "../stepDisplayTessellation";
 import { coreMeshStatisticsForStudy } from "@openfea/core-adapter";
-import { MAX_MESH_NODES } from "@openfea/mesh-intake/meshSizing";
+import { meshNodeBudget } from "@openfea/mesh-intake/meshSizing";
 import { cancelRun, createProject, dynamicOutputFrameEstimate, generateMesh, geometryWithMeshPreset, getResults, importLocalProject, loadSampleProject, runSimulation, subscribeToRun, uploadModel, withDerivedSafetyFactorSurfaceField, withFieldRunIds } from "./api";
 
 const TestFile = globalThis.File ?? class extends Blob {
@@ -406,8 +406,10 @@ describe("api", () => {
     const solved = coreMeshStatisticsForStudy(typed, sample.displayModel);
     expect([solved.nodes, solved.elements]).toEqual([typed.meshSettings.summary!.nodes, typed.meshSettings.summary!.elements]);
     const tooFine = (await at(1)).meshSettings.summary!;
-    expect(tooFine.nodes).toBeLessThanOrEqual(MAX_MESH_NODES);
-    expect(tooFine.nodes).toBeGreaterThan(0.8 * MAX_MESH_NODES);
+    const { x, y, z } = sample.displayModel.dimensions!;
+    const maxNodes = meshNodeBudget({ volume: x * y * z, surfaceArea: 2 * (x * y + y * z + x * z), diagonal: Math.hypot(x, y, z) });
+    expect(tooFine.nodes).toBeLessThanOrEqual(maxNodes);
+    expect(tooFine.nodes).toBeGreaterThan(0.8 * maxNodes);
     expect(tooFine.warnings).toEqual([expect.stringMatching(/^A mesh at 1 mm would need about 2,600,283 DOF, above the [\d,]+ DOF limit, so the element size was increased to [\d.]+ mm\./)]);
   });
 

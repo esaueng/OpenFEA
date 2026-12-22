@@ -121,15 +121,15 @@ describe("Solver settings: time estimate", () => {
   test("shows an approximate range, labelled as device-dependent, once a mesh exists", () => {
     const html = renderRun(meshedStudy("static_stress", 10_000, 2), blockModel);
     expect(html).toMatch(/<span>Estimated solve time<\/span><strong>(under 10 s|about [^<]+)<\/strong>/);
-    expect(html).toContain("Approximate, from benchmark solves in a browser scaled to 30,000 unknowns.");
-    expect(html).toContain("your device change it a lot. Meshing is not included.");
+    expect(html).toMatch(/Approximate, for (<!-- -->)?30,000(<!-- -->)? unknowns, the shape of this part and (<!-- -->)?\d+ solver threads?/);
+    expect(html).toContain("Your browser and device change it a lot. Meshing is not included.");
     expect(html).not.toContain("The range is wider here");
   });
 
   test("waits for the mesh instead of estimating from preset counts", () => {
     const html = renderRun(meshedStudy("static_stress", null, 2), blockModel);
     expect(html).toContain("<span>Estimated solve time</span><strong>After meshing</strong>");
-    expect(html).not.toContain("benchmark solves");
+    expect(html).not.toContain("Approximate, for");
   });
 
   test("hides the pre-run estimate while a run is in progress", () => {
@@ -137,9 +137,9 @@ describe("Solver settings: time estimate", () => {
     expect(html).not.toContain("Estimated solve time");
   });
 
-  test("says why the range is wider for an analysis the ladder did not measure", () => {
-    const html = renderRun(meshedStudy("steady_state_thermal", 30_000, 2), blockModel);
-    expect(html).toContain("The range is wider here: Thermal solves were not benchmarked");
+  test("says why the range is wider for an analysis that was not timed", () => {
+    const html = renderRun(meshedStudy("steady_state_thermal", 80_000, 2), blockModel);
+    expect(html).toContain("The range is wider here: Thermal runs have not been timed");
   });
 
   test("names the nonlinear method and gives no time for it", () => {
@@ -150,8 +150,15 @@ describe("Solver settings: time estimate", () => {
 });
 
 describe("Solver settings: warnings", () => {
-  test.each(["static_stress", "modal_analysis", "steady_state_thermal"] as const)("shows no warning for a %s study at the size limit", (type) => {
-    expect(renderRun(meshedStudy(type, 50_000, 2), blockModel)).not.toContain("run-advisory");
+  test("warns about a long solve", () => {
+    const study = meshedStudy("modal_analysis", 90_000, 2);
+    const html = renderRun({ ...study, solverSettings: { ...study.solverSettings, modeCount: 30 } } as Study, blockModel);
+    expect(html).toContain('class="panel-warning run-advisory" data-advisory="long-run"');
+    expect(html).toMatch(/This run is estimated to take about \d+–\d+ min\. For a first look, try a coarser mesh or fewer modes\./);
+  });
+
+  test.each([["compact", blockModel], ["slender", slenderModel]])("shows no warning for an ordinary static study of a %s part", (_name, model) => {
+    expect(renderRun(meshedStudy("static_stress", 50_000, 2), model)).not.toContain("run-advisory");
   });
 
   test("adds the Tet4 bending note for a slender static Tet4 part", () => {

@@ -17,8 +17,8 @@ export { acceptedNumber as editableNumberCommitValue, limitsMessage as dynamicSe
 export function RunPanel({ project, study, displayModel, runProgress, runError, solveElapsedMs, canCancelSimulation, onUpdateSolverSettings, onChangeStudyType, runReadiness, naturalFrequencies, onStepSelect }: RightPanelProps) {
   const running = canCancelSimulation ?? (runProgress > 0 && runProgress < 100);
   const nonlinear = isNonlinearStudy(study);
-  // Fitted to benchmark solves in the browser; see lib/runTimeEstimate.ts.
-  const estimate = solveTimeEstimateForStudy(study);
+  // From the unknowns, the shape of the part and the threads; see lib/runTimeEstimate.ts.
+  const estimate = solveTimeEstimateForStudy(study, displayModel);
   return (
     <Panel title="Solver settings" helper={solverSettingsDefinition(study).purpose}>
       {runError && !running && <p className="panel-warning" role="alert"><AlertTriangle size={16} aria-hidden="true" />The last run failed. {runError}</p>}
@@ -47,8 +47,8 @@ export function RunPanel({ project, study, displayModel, runProgress, runError, 
       </div>
       {!running && estimate && (
         <p className="panel-copy run-time-estimate-note">
-          Approximate, from benchmark solves in a browser scaled to {estimate.dofs.toLocaleString()} unknowns. The shape of the part and your device change it a lot. Meshing is not included.
-          {estimate.extrapolationReasons.length > 0 && !isShortRun(estimate) && ` The range is wider here: ${estimate.extrapolationReasons.join(" ")}`}
+          Approximate, for {estimate.dofs.toLocaleString()} unknowns, the shape of this part and {estimate.threads === 1 ? "1 solver thread" : `${estimate.threads} solver threads`}. Your browser and device change it a lot. Meshing is not included.
+          {estimate.uncertainties.length > 0 && !isShortRun(estimate) && ` The range is wider here: ${estimate.uncertainties.join(" ")}`}
         </p>
       )}
     </Panel>

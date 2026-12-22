@@ -38,9 +38,14 @@ export {
   boundedThermalMaxDofs,
   DEFAULT_STRUCTURAL_MAX_DOFS,
   DEFAULT_THERMAL_MAX_DOFS,
+  estimateFactorCost,
+  structuralDofBudget,
   structuralDofCount,
-  structuralDofLimitError
+  structuralDofLimitError,
+  type FactorCost,
+  type PartShape
 } from "./limits";
+export { outOfMemoryError } from "./memory";
 export { computeLinearElasticDMatrix } from "./material";
 export {
   computeTet4BMatrix,

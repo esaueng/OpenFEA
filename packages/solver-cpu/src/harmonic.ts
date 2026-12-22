@@ -1,7 +1,7 @@
 import type { NormalizedOpenFEAModel } from "@openfea/core";
-import { KernelStoppedError } from "@openfea/kernel";
 import { countNegativePivots, LinearSystem, nodesOfFreeDofs, stageHooks, type LinearSolverDiagnostics } from "./linear-system";
 import { boundedStructuralMaxDofs, structuralDofCount, structuralDofLimitError } from "./limits";
+import { interruptionError } from "./memory";
 import { atAngle, cyclicPeak, cyclicVonMises } from "./cycle";
 import { elasticSupportForce } from "./elastic-support";
 import { recoverCyclicElementStress, recoverElementResults, type CyclicElementStress, type ElementResultRecovery } from "./recovery";
@@ -107,8 +107,9 @@ export function solveHarmonicResponse(input: CpuSolverInput, request: HarmonicRe
   try {
     return respond(model, system, request, options);
   } catch (error) {
-    if (error instanceof KernelStoppedError) return failure("cancelled", "Solve cancelled.");
-    throw error;
+    const interrupted = interruptionError(error);
+    if (!interrupted) throw error;
+    return { ok: false, error: interrupted };
   }
 }
 
@@ -119,8 +120,10 @@ function respond(model: NormalizedOpenFEAModel, system: PreparedStructuralSystem
   const below = countNegativePivots(shifted(system.stiffness, system.mass, shift), system.free, options);
   options.hooks?.onProgress?.({ phase: "solve", completed: 0.3, total: 1 });
 
+  const count = Math.min(below ?? MAX_MODES, MAX_MODES, system.free.length);
   const created = LinearSystem.create(system.stiffness, nodesOfFreeDofs(system.free), {
     linearSolver: "direct",
+    modeCount: count,
     kernel: options.kernel,
     hooks: stageHooks(options.hooks, 0.3, 0.6)
   });
@@ -130,7 +133,6 @@ function respond(model: NormalizedOpenFEAModel, system: PreparedStructuralSystem
     if (linearSystem.singular) {
       return failure("insufficient-modal-constraints", "The supports leave part of the model free to move. Harmonic analysis needs a fully supported part.");
     }
-    const count = Math.min(below ?? MAX_MODES, MAX_MODES, system.free.length);
     const solved = count > 0
       ? linearSystem.sparseFactor!.eigen({
           operator: system.mass,

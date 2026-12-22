@@ -1,9 +1,9 @@
 import { createKernelSync, KernelMemoryError } from "@openfea/kernel";
 import { describe, expect, test, vi } from "vitest";
-import { solverSurfaceMeshFromModel, type OpenFEAModelJson, type SolverSurfaceMesh, type SurfaceFacetJson, type SurfaceSetJson } from "@openfea/core";
+import { MAX_CORE_MODEL_ELEMENTS, solverSurfaceMeshFromModel, type OpenFEAModelJson, type SolverSurfaceMesh, type SurfaceFacetJson, type SurfaceSetJson } from "@openfea/core";
 import { solveCoreStatic } from "@openfea/solver-cpu";
 import { createStructuredCantileverModel } from "../../../packages/solver-cpu/tests/helpers";
-import { ResultSummarySchema, StudySchema, type DisplayModel, type RunVariantResult, type Study } from "@openfea/schema";
+import { MAX_RESULT_FIELD_VALUES, ResultSummarySchema, StudySchema, type DisplayModel, type RunVariantResult, type Study } from "@openfea/schema";
 import { autoSolverBackend, bracketMeshSizeMmForPreset, buildOpenFeaCoreModelForStudy, geometrySourceForStudy, displayComponentToSolverFrame, displayPointToSolverFrame, displayDirectionToSolverFrame, explicitSolverBackend, openFeaCoreEligibility, resolveSolverBackend, topologySpanIsUsable, type CoreMeshStatistics } from "./index";
 import { solverWarnings, staticEnvelopeVariant, trySolveOpenFeaCoreStudy } from "./solve";
 
@@ -625,6 +625,29 @@ describe("per-model solver backend resolution", () => {
     const direct = trySolveOpenFeaCoreStudy({ study, displayModel, runId: "slender-direct" });
     if (!direct.ok) throw new Error(direct.reason);
     for (const variant of direct.result.variants ?? []) expect(ResultSummarySchema.parse(variant.summary).diagnostics).toEqual([]);
+  });
+
+  test("says how much memory the direct solver lacked", () => {
+    const [warning] = solverWarnings([{ linearSolver: { method: "iterative", fallbackReason: "factor-exceeds-memory", requiredBytes: 5.24e9, availableBytes: 2 ** 32 } }]);
+    expect(warning).toMatchObject({
+      id: "iterative-solver",
+      message: "The direct solver needs about 5.2 GB of memory for this mesh, and this browser can use 4.3 GB for it. An iterative solver was used instead. " +
+        "It is slower and less accurate on slender parts. To avoid it, use a coarser mesh, or a fine mesh only where it matters (local sizes)."
+    });
+  });
+
+  test("lets a stored result hold one value per element of the largest mesh", () => {
+    expect(MAX_RESULT_FIELD_VALUES).toBeGreaterThanOrEqual(MAX_CORE_MODEL_ELEMENTS);
+  });
+
+  test("reports a refused allocation outside the solver in words", () => {
+    const outcome = trySolveOpenFeaCoreStudy({
+      study: autoStudy(),
+      displayModel: cantileverDisplayModel(),
+      runId: "no-memory",
+      hooks: { onProgress: () => { throw new RangeError("Array buffer allocation failed"); } }
+    });
+    expect(outcome).toMatchObject({ ok: false, code: "out-of-memory", reason: expect.stringContaining("The browser ran out of memory during the solve.") as string });
   });
 
   test("treats unset, auto, legacy, retired-cloud, and unknown backend values as no explicit choice", () => {

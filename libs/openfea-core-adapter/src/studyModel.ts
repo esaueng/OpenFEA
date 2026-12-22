@@ -30,7 +30,7 @@ import {
   type LoadCombination,
   type Study
 } from "@openfea/schema";
-import { BROWSER_SOLVE_LIMITS } from "@openfea/solve-pipeline/limits";
+import { structuralDofBudget } from "@openfea/solve-pipeline/limits";
 import { STUDY_TYPES, inferGlobalCriticalPrintAxis } from "@openfea/study-core";
 import type { SelectionMappingDiagnostic } from "./faceMapping";
 import { dimensionMeters, displayModelUsesUprightSolverFrame, vector3, type DisplayFrameTransform } from "./frames";
@@ -752,8 +752,10 @@ const LOCAL_MAX_DIVISIONS_PER_AXIS = 32;
 // Structured-block tier for simple geometry with no separate geometry source:
 // ~8000 Tet10 nodes (~24000 DOFs), kept below the guarded local CPU ceiling.
 const LOCAL_STRUCTURED_BLOCK_TET10_NODE_BUDGET = 8000;
-/** A typed element size may ask for more than the presets do: as much as the browser solves. */
-const TYPED_SIZE_BLOCK_NODE_BUDGET = Math.floor(BROWSER_SOLVE_LIMITS.maxDofs / 3);
+/** A typed element size may ask for more than the presets do: as much as the direct solver has memory for. */
+function typedSizeNodeBudget([x, y, z]: [number, number, number]): number {
+  return Math.floor(structuralDofBudget({ volume: x * y * z, surfaceArea: 2 * (x * y + y * z + x * z), diagonal: Math.hypot(x, y, z) }) / 3);
+}
 
 type BlockMeshSettings = Pick<Study["meshSettings"], "preset" | "targetSizeMm">;
 
@@ -776,23 +778,24 @@ function blockGridForDimensions(dimensions: [number, number, number], { preset, 
     nodes: tet10GridNodes(divisions),
     elements: 6 * divisions[0] * divisions[1] * divisions[2],
     cellSizeMm: Math.max(...dimensions.map((dimension, axis) => dimension / divisions[axis]!)) * 1000,
-    ...(typed && typed.requestedNodes > TYPED_SIZE_BLOCK_NODE_BUDGET
-      ? { coarsened: { requestedSizeMm: targetSizeMm!, requestedNodes: typed.requestedNodes, maxNodes: TYPED_SIZE_BLOCK_NODE_BUDGET } }
+    ...(typed && typed.requestedNodes > typed.maxNodes
+      ? { coarsened: { requestedSizeMm: targetSizeMm!, requestedNodes: typed.requestedNodes, maxNodes: typed.maxNodes } }
       : {})
   };
 }
 
 /** Cells no longer than the size asked for, at least two along each side, and coarser where they would exceed the node budget. */
-function divisionsForTypedSize(dimensions: [number, number, number], requestedSize: number): { divisions: [number, number, number]; requestedNodes: number } {
+function divisionsForTypedSize(dimensions: [number, number, number], requestedSize: number): { divisions: [number, number, number]; requestedNodes: number; maxNodes: number } {
   const divisionsAt = (size: number) => dimensions.map((dimension) => Math.max(2, Math.ceil(dimension / size - 1e-9))) as [number, number, number];
   const requestedNodes = tet10GridNodes(divisionsAt(requestedSize));
+  const maxNodes = typedSizeNodeBudget(dimensions);
   let size = requestedSize;
   let divisions = divisionsAt(size);
-  while (tet10GridNodes(divisions) > TYPED_SIZE_BLOCK_NODE_BUDGET) {
-    size *= Math.max(1.01, Math.cbrt(tet10GridNodes(divisions) / TYPED_SIZE_BLOCK_NODE_BUDGET));
+  while (tet10GridNodes(divisions) > maxNodes) {
+    size *= Math.max(1.01, Math.cbrt(tet10GridNodes(divisions) / maxNodes));
     divisions = divisionsAt(size);
   }
-  return { divisions, requestedNodes };
+  return { divisions, requestedNodes, maxNodes };
 }
 
 function tet10GridNodes([x, y, z]: [number, number, number]): number {

@@ -1,7 +1,8 @@
 // What the mesher is asked for on a STEP part. The mesh request and the Mesh
 // panel both plan with this, so the panel shows the size that will be used.
 import type { Study } from "@openfea/schema";
-import { MESH_DOF_BUDGET, meshSizingForPart, type MeshSizing, type PartMeasure } from "@openfea/mesh-intake/meshSizing";
+import { structuralDofBudget } from "@openfea/solve-pipeline/limits";
+import { meshSizingForPart, type MeshSizing, type PartMeasure } from "@openfea/mesh-intake/meshSizing";
 import { planMeshLocalSizing, stepCurvedFaces, stepPartMeasure, studyRequestedElementOrder, type MeshLocalSizingPlan } from "./meshLocalSizing";
 import type { StepFaceRegistry } from "./stepFaces";
 import { planStepStructuralBodies, type StepStructuralBodyPlan } from "./stepStructuralBodies";
@@ -37,7 +38,7 @@ export function planStepMesh(study: Study, registry: StepFaceRegistry): StepMesh
       globalSizeMm: sizing.size,
       curvatureSegments: sizing.curvatureSegments,
       elementOrder: studyRequestedElementOrder(study.solverSettings as Record<string, unknown> | undefined),
-      maxDofs: MESH_DOF_BUDGET,
+      maxDofs: structuralDofBudget(part),
       meshIndices
     })
   };

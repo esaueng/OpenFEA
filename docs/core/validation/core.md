@@ -34,9 +34,9 @@ Supported mesh-native primitives:
 
 ## Solver Assumptions
 
-The CPU reference solver assumes small-strain, linear isotropic elasticity on Tet4 or Tet10 meshes. The sparse static path assembles a CSR stiffness matrix and solves free DOFs with conjugate gradient. The dynamic MDOF path uses positive lumped mass, optional Rayleigh damping, and Newmark average acceleration.
+The CPU reference solver assumes small-strain, linear isotropic elasticity on Tet4 or Tet10 meshes. The sparse static path assembles a CSR stiffness matrix and factors it with the numerical kernel. The dynamic MDOF path uses positive lumped mass, optional Rayleigh damping, and Newmark average acceleration, with one factorization per time-step size.
 
-Constraints must remove rigid-body modes. Missing or insufficient constraints are expected to fail clearly, usually through a singular CG system.
+Constraints must remove rigid-body modes. Missing or insufficient constraints are expected to fail clearly: the factorization finds a vanishing pivot, and the load does work on the free motion. If the load does not push that way, the solve succeeds and says that displacements are only relative.
 
 Production APIs do not fall back to local estimates, display-bounds proxy solves, or preview dynamic scaling. A model that identifies its mesh source as a display-bounds proxy is rejected with:
 
@@ -130,7 +130,8 @@ The former container runner is retired and is not an execution path. Its fixture
 
 - CPU solving supports Tet4 and Tet10, but both remain small-strain linear elements and require valid, non-inverted Jacobians.
 - Remote force is a distributed wrench rather than rigid MPC coupling. Equivalent bolt preload is a bonded-linear load pair rather than contact or a fastener element.
-- The sparse static and thermal solvers use CG with automatic SSOR preconditioning and expect a symmetric positive-definite constrained system. The guarded CPU ceiling is 150,000 DOF.
+- Every CPU solver factors its matrix directly and expects a symmetric positive-definite constrained system. A solution counts as converged by its backward error (at most 1e-13), because the relative residual of slender parts stalls near 1e-7 whatever the solver. Conjugate gradients with SSOR preconditioning take over for a single static load case or a thermal study whose factor does not fit in memory, and serve as an independent check in the tests.
+- The number of unknowns is limited to 500,000 DOF (166,666 nodes for a thermal study). Below that the memory of the factorization decides, and it depends on the shape of the part: see [solve-ladder.md](../../validation/solve-ladder.md).
 - Ties and contacts use a mortar method, so meshes that do not match pass a uniform stress to within 0.2% (`tests/connections.test.ts`). A contact without `separation` is linear and holds in both directions. A contact with `separation: true` opens, closes gaps and slides, with optional Coulomb friction, and is solved by `solveStaticNonlinear`. Gates: uniform pressure between non-matching meshes, gap closure, lift-off, Hertz line contact (peak pressure within 3%), and stick and slip limits (`tests/contact.test.ts`). Approximations: sliding stays small compared with a facet, and vibration, buckling and the other linear analyses hold the contact closed.
 - Steady conduction supports temperature, convection, surface heat flux, and volumetric generation (NAFEMS T4 within 0.1 °C). Radiation and transient thermal response are not implemented.
 - A `temperature` load applies thermal strain, uniform or per node, in static, contact and buckling solves. Coupling is one way: temperature drives stress, not the reverse, and material properties do not vary with temperature. Gates: stress-free expansion, a bar between rigid walls, a thick cylinder heated by conduction (hoop stress within 0.6%, second-order convergence) and Euler buckling of a heated column (`tests/thermal-stress.test.ts`).

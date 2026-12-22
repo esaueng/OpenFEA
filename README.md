@@ -24,7 +24,7 @@ Import CAD or create an analytic STEP part, assign materials and boundary condit
 | Results | Stress, displacement, safety factor, contact pressure, plastic strain, buckling factors, frequencies and mode shapes, response curves, temperature, and heat flux as applicable, on the surface and on section cuts. A result-quality card says how far to trust them, and a run history shows what changed. |
 | Sharing | Portable `.openfea.json` projects with geometry and saved results, an offline HTML result viewer, selected-state CSV/VTU, and PDF reports. |
 
-The [user guide](docs/user-guide/README.md) explains each workflow and its limits, including contact with small sliding, equivalent bolt preload, and the guarded 150,000-DOF browser solve ceiling. The WebGPU package supports development benchmarks; automatic large-model GPU routing is currently disabled.
+The [user guide](docs/user-guide/README.md) explains each workflow and its limits, including contact with small sliding, equivalent bolt preload, and the size limits of browser solves. The WebGPU package supports development benchmarks; automatic large-model GPU routing is currently disabled.
 
 ## Quick start
 

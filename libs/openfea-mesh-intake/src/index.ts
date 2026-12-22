@@ -61,9 +61,8 @@ export {
 export {
   CURVATURE_MIN_SIZE_RATIO,
   curvatureRadius,
-  MAX_MESH_NODES,
   measurePart,
-  MESH_DOF_BUDGET,
+  meshNodeBudget,
   meshSizingForPart,
   type CurvedFace,
   type MeshSizePreset,

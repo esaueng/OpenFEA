@@ -15,20 +15,23 @@ import {
   type OpenFEAModelJson
 } from "@openfea/core";
 
-export type LadderShape = "block" | "slender";
+export type LadderShape = "block" | "bracket" | "slender";
 export type LadderOrder = "Tet4" | "Tet10";
 export type LadderAnalysis = "static" | "modal" | "dynamic";
 
-/** Total-DOF targets. The top rung must stay at or under the 150k product ceiling, which counts ALL DOFs. */
-export const LADDER_RUNG_TARGET_DOFS = { "30k": 30_000, "75k": 75_000, "150k": 150_000 } as const;
+/** Total-DOF targets, constrained DOFs included. */
+export const LADDER_RUNG_TARGET_DOFS = { "30k": 30_000, "75k": 75_000, "150k": 150_000, "300k": 300_000, "500k": 500_000 } as const;
 export type LadderRung = keyof typeof LADDER_RUNG_TARGET_DOFS;
 
 /**
- * mm-N-s-MPa. "block" is the well-conditioned variant (2:1:1 stocky cantilever);
- * "slender" is the ill-conditioned one (50:1:1 cantilever, bending-dominated).
+ * mm-N-s-MPa. The three shapes span what decides the cost of a factorization:
+ * "block" is a stocky 2:1:1 cantilever with the largest cross-sections to
+ * eliminate, "bracket" two walls joined in an L, and "slender" a 50:1:1
+ * cantilever with small cross-sections and the worst conditioning.
  */
-export const LADDER_SHAPES: Record<LadderShape, { length: number; width: number; height: number; tipForceN: number }> = {
+export const LADDER_SHAPES: Record<LadderShape, { length: number; width: number; height: number; tipForceN: number; wall?: number }> = {
   block: { length: 200, width: 100, height: 100, tipForceN: 10_000 },
+  bracket: { length: 120, width: 60, height: 120, wall: 12, tipForceN: 500 },
   slender: { length: 1000, width: 20, height: 20, tipForceN: 100 }
 };
 
@@ -59,23 +62,18 @@ const MAX_CELL_ASPECT = 2;
 const DOF_TARGET_SLACK = 0.05;
 const MAX_CROSS_SECTION_DIVISIONS = 64;
 
-export type LadderGrid = { nx: number; ny: number; nz: number; nodes: number; dofs: number };
+export type LadderGrid = {
+  nx: number;
+  ny: number;
+  nz: number;
+  /** Cells through each wall of the bracket, which has walls along x = 0 and z = 0. */
+  wallCells?: number;
+  nodes: number;
+  dofs: number;
+};
 
 export function ladderGrid(shape: LadderShape, order: LadderOrder, targetDofs: number): LadderGrid {
-  const dims = LADDER_SHAPES[shape];
-  const m = order === "Tet10" ? 2 : 1;
-  const candidates: Array<LadderGrid & { cellAspect: number }> = [];
-  for (let n = 1; n <= MAX_CROSS_SECTION_DIVISIONS; n += 1) {
-    const ny = n;
-    const nz = Math.max(1, Math.round((n * dims.height) / dims.width));
-    const layerNodes = (m * ny + 1) * (m * nz + 1);
-    const nx = Math.floor((Math.floor(targetDofs / 3) / layerNodes - 1) / m);
-    if (nx < 1) continue;
-    const cellAspect = dims.length / nx / (dims.width / ny);
-    if (cellAspect > MAX_CELL_ASPECT || cellAspect < 1 / MAX_CELL_ASPECT) continue;
-    const nodes = (m * nx + 1) * layerNodes;
-    candidates.push({ nx, ny, nz, nodes, dofs: nodes * 3, cellAspect });
-  }
+  const candidates = shape === "bracket" ? bracketGrids(order, targetDofs) : barGrids(shape, order, targetDofs);
   const nearTarget = candidates.filter((candidate) => candidate.dofs >= (1 - DOF_TARGET_SLACK) * targetDofs);
   const pool = nearTarget.length ? nearTarget : candidates;
   const distortion = (candidate: { cellAspect: number }) => Math.abs(Math.log(candidate.cellAspect));
@@ -87,6 +85,55 @@ export function ladderGrid(shape: LadderShape, order: LadderOrder, targetDofs: n
   if (!picked) throw new Error(`No ${order} ${shape} grid fits ${targetDofs} DOFs within cell aspect ${MAX_CELL_ASPECT}.`);
   const { cellAspect: _cellAspect, ...grid } = picked;
   return grid;
+}
+
+type GridCandidate = LadderGrid & { cellAspect: number };
+
+function barGrids(shape: LadderShape, order: LadderOrder, targetDofs: number): GridCandidate[] {
+  const dims = LADDER_SHAPES[shape];
+  const m = order === "Tet10" ? 2 : 1;
+  const candidates: GridCandidate[] = [];
+  for (let n = 1; n <= MAX_CROSS_SECTION_DIVISIONS; n += 1) {
+    const ny = n;
+    const nz = Math.max(1, Math.round((n * dims.height) / dims.width));
+    const layerNodes = (m * ny + 1) * (m * nz + 1);
+    const nx = Math.floor((Math.floor(targetDofs / 3) / layerNodes - 1) / m);
+    if (nx < 1) continue;
+    const cellAspect = dims.length / nx / (dims.width / ny);
+    if (cellAspect > MAX_CELL_ASPECT || cellAspect < 1 / MAX_CELL_ASPECT) continue;
+    const nodes = (m * nx + 1) * layerNodes;
+    candidates.push({ nx, ny, nz, nodes, dofs: nodes * 3, cellAspect });
+  }
+  return candidates;
+}
+
+/** Both legs get the same cells, so the grid is symmetric about the corner. */
+function bracketGrids(order: LadderOrder, targetDofs: number): GridCandidate[] {
+  const { length, width, wall } = LADDER_SHAPES.bracket;
+  const m = order === "Tet10" ? 2 : 1;
+  const candidates: GridCandidate[] = [];
+  for (let wallCells = 1; wallCells <= MAX_CROSS_SECTION_DIVISIONS; wallCells += 1) {
+    for (let legCells = 1; legCells <= 20 * wallCells; legCells += 1) {
+      const divisions = wallCells + legCells;
+      const layerNodes = (m * divisions + 1) ** 2 - (m * legCells) ** 2;
+      const ny = Math.floor((Math.floor(targetDofs / 3) / layerNodes - 1) / m);
+      if (ny < 1) continue;
+      const edges = [wall! / wallCells, (length - wall!) / legCells, width / ny];
+      const cellAspect = Math.max(...edges) / Math.min(...edges);
+      if (cellAspect > MAX_CELL_ASPECT) continue;
+      const nodes = (m * ny + 1) * layerNodes;
+      candidates.push({ nx: divisions, ny, nz: divisions, wallCells, nodes, dofs: nodes * 3, cellAspect });
+    }
+  }
+  return candidates;
+}
+
+/** Grid planes along one axis; the bracket spaces its walls and its legs separately. */
+function gridPlanes(extent: number, divisions: number, wall?: number, wallCells?: number): number[] {
+  return Array.from({ length: divisions + 1 }, (_, index) => {
+    if (wall === undefined || wallCells === undefined) return (extent * index) / divisions;
+    return index <= wallCells ? (wall * index) / wallCells : wall + ((extent - wall) * (index - wallCells)) / (divisions - wallCells);
+  });
 }
 
 export type LadderFixture = {
@@ -112,15 +159,19 @@ export function ladderFixtureId(shape: LadderShape, order: LadderOrder, rung: La
 export function buildLadderFixture(shape: LadderShape, order: LadderOrder, rung: LadderRung): LadderFixture {
   const dims = LADDER_SHAPES[shape];
   const grid = ladderGrid(shape, order, LADDER_RUNG_TARGET_DOFS[rung]);
-  const { nx, ny, nz } = grid;
+  const { nx, ny, nz, wallCells } = grid;
+  const xs = gridPlanes(dims.length, nx, dims.wall, wallCells);
+  const ys = gridPlanes(dims.width, ny);
+  const zs = gridPlanes(dims.height, nz, dims.wall, wallCells);
   const coordinates: number[] = [];
-  const nodeIndex = (i: number, j: number, k: number) => (i * (ny + 1) + j) * (nz + 1) + k;
+  const nodeIds = new Int32Array((nx + 1) * (ny + 1) * (nz + 1)).fill(-1);
+  const nodeIndex = (i: number, j: number, k: number) => nodeIds[(i * (ny + 1) + j) * (nz + 1) + k]!;
   for (let i = 0; i <= nx; i += 1) {
-    const x = (dims.length * i) / nx;
     for (let j = 0; j <= ny; j += 1) {
-      const y = (dims.width * j) / ny;
       for (let k = 0; k <= nz; k += 1) {
-        coordinates.push(x, y, (dims.height * k) / nz);
+        if (wallCells !== undefined && i > wallCells && k > wallCells) continue;
+        nodeIds[(i * (ny + 1) + j) * (nz + 1) + k] = coordinates.length / 3;
+        coordinates.push(xs[i]!, ys[j]!, zs[k]!);
       }
     }
   }
@@ -128,6 +179,7 @@ export function buildLadderFixture(shape: LadderShape, order: LadderOrder, rung:
   for (let i = 0; i < nx; i += 1) {
     for (let j = 0; j < ny; j += 1) {
       for (let k = 0; k < nz; k += 1) {
+        if (wallCells !== undefined && i >= wallCells && k >= wallCells) continue;
         const c0 = nodeIndex(i, j, k);
         const c1 = nodeIndex(i + 1, j, k);
         const c2 = nodeIndex(i + 1, j + 1, k);
@@ -252,10 +304,10 @@ function fingerprintMesh(coordinates: number[], connectivity: number[]): string 
 
 export type LadderCase = { shape: LadderShape; order: LadderOrder; rung: LadderRung; analysis: LadderAnalysis };
 
-/** Static at every rung; modal + dynamic (Jacobi-preconditioned) at 30k only, as the R5.2 SSOR baseline. */
+/** Static at every rung; modal and dynamic at 30k only. */
 export function ladderCases(): LadderCase[] {
   const cases: LadderCase[] = [];
-  const shapes: LadderShape[] = ["block", "slender"];
+  const shapes: LadderShape[] = ["block", "bracket", "slender"];
   const orders: LadderOrder[] = ["Tet4", "Tet10"];
   for (const rung of Object.keys(LADDER_RUNG_TARGET_DOFS) as LadderRung[]) {
     for (const shape of shapes) {

@@ -167,7 +167,7 @@ async function meshWorkerRunExclusive(options: WasmMeshOptions, cancellationGene
   // Narrow subpaths, not the package barrel: the barrel also exports the gmsh
   // mesher, whose dynamic import of the Emscripten glue would otherwise emit a
   // main-thread copy of that glue (~72 kB gzip) that only the workers run.
-  const [client, bracketGeo, { bracketSizeWithinNodeBudget, MAX_MESH_NODES }, elementOrders, coreModelFromMesh] = await Promise.all([
+  const [client, bracketGeo, { bracketSizeWithinNodeBudget }, elementOrders, coreModelFromMesh] = await Promise.all([
     import("../workers/meshWorkerClient"),
     import("@openfea/mesh-intake/bracketGeo"),
     import("@openfea/mesh-intake/meshSizing"),
@@ -206,11 +206,11 @@ async function meshWorkerRunExclusive(options: WasmMeshOptions, cancellationGene
     requestedMeshSizeMm = finitePositive(geometry.descriptor?.meshSize);
     actualMeshSizeMm = requestedMeshSizeMm;
     if (requestedMeshSizeMm) {
-      const { size, requestedNodes } = bracketSizeWithinNodeBudget(geometry.descriptor ?? {}, requestedMeshSizeMm, elementOrder);
+      const { size, requestedNodes, maxNodes } = bracketSizeWithinNodeBudget(geometry.descriptor ?? {}, requestedMeshSizeMm, elementOrder);
       if (size > requestedMeshSizeMm) {
         actualMeshSizeMm = size;
         budgetNote = formatBudgetCoarseningNote(
-          { requestedMeshSizeMm, usedMeshSizeMm: size, sizeFactor: size / requestedMeshSizeMm, requestedNodeCount: requestedNodes, maxNodeCount: MAX_MESH_NODES },
+          { requestedMeshSizeMm, usedMeshSizeMm: size, sizeFactor: size / requestedMeshSizeMm, requestedNodeCount: requestedNodes, maxNodeCount: maxNodes },
           { elementOrder, localSizes: false }
         );
       }
@@ -344,7 +344,7 @@ async function meshWorkerRunExclusive(options: WasmMeshOptions, cancellationGene
       elementOrder: actualElementOrder,
       // Plan 036 R2.2: which rules reached the mesh, and the pre-mesh estimate
       // they were admitted on (sizes in STEP model mm).
-      ...(stepPlan ? { sizeBasis: stepPlan.sizing.basis, curvatureSegments: stepPlan.sizing.curvatureSegments } : {}),
+      ...(stepPlan ? { sizeBasis: stepPlan.sizing.basis, curvatureSegments: stepPlan.sizing.curvatureSegments, part: stepPlan.part } : {}),
       ...(stepPlan?.localSizing
         ? {
             localSizing: {

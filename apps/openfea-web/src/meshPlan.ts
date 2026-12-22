@@ -1,7 +1,7 @@
 // What meshing a study would give, worked out before meshing, for the Mesh panel.
 import type { DisplayModel, Study } from "@openfea/schema";
 import { geometrySourceForStudy, isComplexGeometry, structuredBlockGrid } from "@openfea/core-adapter";
-import { bracketSizeWithinNodeBudget, LARGEST_MESHER_SIZE_RATIO, MAX_MESH_NODES, sizeWithinNodeBudget } from "@openfea/mesh-intake/meshSizing";
+import { bracketSizeWithinNodeBudget, LARGEST_MESHER_SIZE_RATIO, meshNodeBudget, sizeWithinNodeBudget } from "@openfea/mesh-intake/meshSizing";
 import { bracketDescriptorForMesh } from "./lib/meshEstimates";
 import { studyRequestedElementOrder } from "./meshLocalSizing";
 import type { StepMeshPlan } from "./stepMeshPlan";
@@ -26,13 +26,13 @@ export function meshPlanForStudy(study: Study, displayModel: DisplayModel, stepP
   if (geometry?.kind === "sample_procedural" && geometry.sampleId === "bracket") {
     const descriptor = bracketDescriptorForMesh(geometry.descriptor ?? {}, study.meshSettings);
     const sizeMm = descriptor.meshSize;
-    const { size: fitting, requestedNodes } = bracketSizeWithinNodeBudget(descriptor, sizeMm, studyRequestedElementOrder(study.solverSettings as Record<string, unknown> | undefined));
+    const { size: fitting, requestedNodes, maxNodes } = bracketSizeWithinNodeBudget(descriptor, sizeMm, studyRequestedElementOrder(study.solverSettings as Record<string, unknown> | undefined));
     const { x, y, z } = displayModel.dimensions ?? { x: Number.NaN, y: 0, z: 0 };
     return {
       sizeMm,
       nodes: requestedNodes,
       exact: false,
-      ...(fitting > sizeMm ? { coarser: { sizeMm: fitting, maxNodes: MAX_MESH_NODES } } : {}),
+      ...(fitting > sizeMm ? { coarser: { sizeMm: fitting, maxNodes } } : {}),
       ...(Number.isFinite(x) ? { largestSizeMm: largestMesherSizeMm(Math.hypot(x, y, z)) } : {})
     };
   }
@@ -47,13 +47,14 @@ function planForStepPart(study: Study, { part, sizing, localSizing }: StepMeshPl
   const elementOrder = studyRequestedElementOrder(study.solverSettings as Record<string, unknown> | undefined);
   const estimate = localSizing?.estimate ?? sizing.estimate;
   const nodes = elementOrder === 2 ? estimate.tet10Nodes : estimate.tet4Nodes;
+  const maxNodes = meshNodeBudget(part);
   return {
     sizeMm: sizing.size,
     nodes,
     exact: false,
     // The local sizing section has its own words for local sizes that do not fit.
-    ...(nodes > MAX_MESH_NODES && !localSizing?.preflight.message
-      ? { coarser: { sizeMm: sizeWithinNodeBudget(part, sizing.size, elementOrder, nodes), maxNodes: MAX_MESH_NODES } }
+    ...(nodes > maxNodes && !localSizing?.preflight.message
+      ? { coarser: { sizeMm: sizeWithinNodeBudget(part, sizing.size, elementOrder, nodes), maxNodes } }
       : {}),
     largestSizeMm: largestMesherSizeMm(part.diagonal)
   };

@@ -301,7 +301,7 @@ describe("block shift-invert modal solver", () => {
     expect(solved.ok).toBe(true);
     if (!solved.ok) return;
     expect(solved.diagnostics.dofLimit).toEqual({
-      maximum: 150_000,
+      maximum: 500_000,
       appliedTo: "solve_model",
       sourceDofs: 12,
       solveDofs: 12

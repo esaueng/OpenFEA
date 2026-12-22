@@ -24,7 +24,7 @@
 //
 // scripts/verify-100k-solve.mjs drives this in headless Chrome AND Playwright
 // WebKit and hard-gates on both engines succeeding with matching results. It
-// does not certify performance at the 150k guarded product ceiling.
+// does not certify performance at the guarded product ceiling.
 import { BROWSER_SOLVE_LIMITS, type SolveProgressEvent } from "@openfea/solve-pipeline";
 import { unpackCoreVolumeMeshArtifact, type MeshWorkerPhase } from "./meshProtocol";
 import { meshStepFileInWorker } from "./meshWorkerClient";

@@ -1,6 +1,6 @@
 import { Worker } from "node:worker_threads";
-import { afterAll, describe, expect, it } from "vitest";
-import { createKernel, createKernelSync, InvalidElementError, KernelStoppedError, type Kernel, type SpawnKernelHelper, type SymmetricCsr } from "../src/index";
+import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
+import { createKernel, createKernelSync, InvalidElementError, KernelMemoryError, KernelStoppedError, KernelTrapError, type Kernel, type SpawnKernelHelper, type SymmetricCsr } from "../src/index";
 
 /** Seven-point Laplacian on an n³ grid, times `shift` added to the diagonal. */
 function laplacian(n: number, shift = 0): SymmetricCsr {
@@ -232,5 +232,44 @@ describe("solid operators", () => {
     const outside = connectivity.slice();
     outside[5] = 8;
     expect(() => kernel.createSolid({ ...mesh, blocks: [{ ...mesh.blocks[0], connectivity: outside }] })).toThrow(/missing node/);
+  });
+});
+
+describe("memory", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("works past 2 GiB, where addresses arrive as negative numbers", () => {
+    const kernel = createKernelSync();
+    const matrix = laplacian(8);
+    const expected = Float64Array.from({ length: matrix.rowCount }, (_, i) => i + 1);
+    // The block is never touched, so it costs address space and no memory.
+    const solution = kernel.withScratch(2 ** 31 - 2 ** 20, () => {
+      const factor = kernel.analyze(matrix);
+      factor.factorize();
+      return factor.solve([multiply(matrix, expected)])[0];
+    });
+    expect(kernel.memoryBytes).toBeGreaterThan(2 ** 31);
+    solution.forEach((value, index) => expect(Math.abs(value - expected[index])).toBeLessThan(1e-10 * expected.length));
+  });
+
+  it("reports a refused allocation and stays usable", () => {
+    const kernel = createKernelSync();
+    const refused = () => kernel.withScratch(2 ** 31 - 16, () => kernel.withScratch(2 ** 31 - 16, () => undefined));
+    expect(refused).toThrow(KernelMemoryError);
+    expect(kernel.usable).toBe(true);
+  });
+
+  it("turns an abort in any call into an error and retires the kernel", () => {
+    const kernel = createKernelSync();
+    expect(() => kernel.raw.solid_new(2 ** 30)).toThrow(KernelTrapError);
+    expect(kernel.usable).toBe(false);
+  });
+
+  it("leaves half of a small device to the page", async () => {
+    vi.stubGlobal("navigator", { deviceMemory: 2 });
+    expect(createKernelSync().maxMemoryBytes).toBe(2 ** 30);
+    const threaded = await createKernel({ threads: 2, spawnHelper });
+    expect(threaded.maxMemoryBytes).toBe(2 ** 30);
+    threaded.dispose();
   });
 });

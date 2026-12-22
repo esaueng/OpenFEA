@@ -253,7 +253,7 @@ function fmt(value: number): string {
 }
 
 /** The bracket's analytic volume, surface and bore walls, in mm. */
-export type BracketMeasure = { volume: number; surfaceArea: number; bores: Array<{ radius: number; area: number }> };
+export type BracketMeasure = { volume: number; surfaceArea: number; diagonal: number; bores: Array<{ radius: number; area: number }> };
 
 // The analytic measure of the solid bracketGeoScript describes, so the UI can
 // report the mass of the geometry that is actually meshed and solved, and say
@@ -290,6 +290,7 @@ export function bracketMeasure(descriptor: BracketGeometryDescriptor = {}): Brac
   return {
     volume: solids - total(({ radius, length }) => Math.PI * radius ** 2 * length),
     surfaceArea: baseSurface + uprightSides + ribSurface + total(({ radius, length }) => 2 * Math.PI * radius * (length - radius)),
+    diagonal: Math.hypot(Math.max(baseLength, uprightWidth), Math.max(baseDepth, uprightDepth), uprightHeight),
     bores: holes.map(({ radius, length }) => ({ radius, area: 2 * Math.PI * radius * length }))
   };
 }

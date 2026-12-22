@@ -35,6 +35,7 @@ import {
   solveCoreStatic,
   solveStaticLinearTetLoadCases,
   stageHooks,
+  structuralDofLimitError,
   type CpuSolverOptions,
   type SolverHooks
 } from "@openfea/solver-cpu";
@@ -238,7 +239,7 @@ export function solveStudyModelWithCorePipeline(input: SolveStudyModelWithCorePi
     }));
     return {
       ok: false,
-      status: result.error.code === "actual-volume-mesh-required" || result.error.code === "insufficient-modal-constraints" ? 422 : 500,
+      status: solveFailureStatus(result.error),
       error: result.error,
       diagnostics: [...prepared.diagnostics, ...(result.diagnostics ? [result.diagnostics] : [])],
       artifacts: prepared.artifacts
@@ -358,7 +359,7 @@ export function solveStaticVariantsWithCorePipeline(input: {
   if (!batch.ok) {
     return {
       ok: false,
-      status: batch.error.code === "max-dofs-exceeded" ? 422 : 500,
+      status: solveFailureStatus(batch.error),
       error: batch.error,
       diagnostics: [...diagnostics, ...(batch.diagnostics ? [batch.diagnostics] : [])],
       ...(batch.caseId ? { caseId: batch.caseId } : {})
@@ -422,7 +423,7 @@ function solveNonlinearVariants(
       hooks: stageHooks(input.hooks, solved.length / variants.length, (solved.length + 1) / variants.length)
     });
     if (!outcome.ok) {
-      return { ok: false, status: outcome.error.code === "max-dofs-exceeded" ? 422 : 500, ...owner, error: outcome.error, diagnostics };
+      return { ok: false, status: solveFailureStatus(outcome.error), ...owner, error: outcome.error, diagnostics };
     }
     solved.push({ id, result: stampAndValidateStaticVariant(outcome.result, runnerVersion, diagnostics) });
   }
@@ -480,7 +481,7 @@ export function solveDynamicVariantsWithCorePipeline(input: {
   if (!solved.ok) {
     return {
       ok: false,
-      status: solved.error.code === "max-dofs-exceeded" ? 422 : 500,
+      status: solveFailureStatus(solved.error),
       error: solved.error,
       diagnostics: solved.diagnostics ? [...diagnostics, solved.diagnostics] : diagnostics,
       ...(solved.caseId ? { caseId: solved.caseId } : {})
@@ -514,6 +515,13 @@ type PreparedState = {
   diagnostics: unknown[];
   artifacts?: Record<string, unknown>;
 };
+
+/** Failures that a change of the study or its mesh resolves. */
+const STUDY_FAILURES = new Set(["actual-volume-mesh-required", "insufficient-modal-constraints", "max-dofs-exceeded", "factor-exceeds-memory"]);
+
+function solveFailureStatus({ code }: { code: string }): number {
+  return STUDY_FAILURES.has(code) ? 422 : 500;
+}
 
 function failure(status: number, error: CorePipelineError): CorePipelineOutcome {
   return { ok: false, status, error };
@@ -691,15 +699,8 @@ function dynamicBudgetGuard(
   settings: CorePipelineSolverSettings,
   limits: SolveLimits
 ): CorePipelineError | undefined {
-  const modelDofs = model.nodes?.coordinates?.length ?? 0;
-  const maxDofs = positiveInteger(settings.maxDofs) ?? limits.maxDofs;
-  if (modelDofs > maxDofs) {
-    return {
-      code: "max-dofs-exceeded",
-      message: `Dynamic solve requires ${modelDofs} DOFs, above the in-browser limit of ${maxDofs}. ` +
-        "Choose a coarser mesh preset (or a larger characteristic mesh size) to stay within the browser budget."
-    };
-  }
+  const limitError = structuralDofLimitError(model.nodes?.coordinates?.length ?? 0, positiveInteger(settings.maxDofs) ?? limits.maxDofs);
+  if (limitError) return limitError;
   const steps = dynamicIntegrationSteps(settings);
   if (steps > limits.maxTimeSteps) {
     const estimate = estimateDynamicRuntime({ steps });

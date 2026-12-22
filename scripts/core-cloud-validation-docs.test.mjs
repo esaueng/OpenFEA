@@ -35,10 +35,10 @@ describe("validation and retirement documentation", () => {
     expect(readme).toContain("## Historical: Validate Deployed Cloud (retired 2026-07)");
     expect(readme).toContain("cloud-retirement.md");
     expect(readme).toContain("goldenParity.test.ts");
-    expect(readme).toContain("150,000-DOF guarded product ceiling");
+    expect(readme).toContain("500,000-DOF guarded product ceiling");
     expect(readme).toContain("approximately 100,000-DOF Chromium/WebKit benchmark");
     expect(architecture).toContain("`BROWSER_SOLVE_LIMITS.maxDofs` is the code authority");
-    expect(architecture).toContain("currently 150,000 DOF");
+    expect(architecture).toContain("currently 500,000 DOF");
     expect(architecture).toContain("approximately 100,000 DOF");
     expect(architecture).not.toContain("browser product limit is 100,000 DOF");
     // No instructions may point at the removed cloud endpoints or gates.
