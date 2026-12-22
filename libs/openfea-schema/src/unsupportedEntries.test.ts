@@ -110,6 +110,32 @@ describe("entries written by a newer version", () => {
     expect(carryUnsupportedEntry(["acoustic"], {}, () => ({}))(parsed.studies[0])).toMatchObject(future);
   });
 
+  it("gives a newer version back what it wrote inside the fields this version reads", () => {
+    const future = {
+      ...futureStudy,
+      materialAssignments: [{ id: "steel", materialId: "mat-steel", selectionRef: "body", status: "complete", surfaceFinish: "ground" }],
+      contacts: [{ id: "joint", type: "contact", source: "a", target: "b", kinematics: "small_sliding", status: "ready", gapConductance: 5 }],
+      constraints: [{ ...staticStudy.constraints[0], frame: { axis: "cylindrical" } }],
+      loads: [{ ...staticStudy.loads[0], table: [[0, 1]] }, convection],
+      loadCases: [{ id: "case-default", name: "Default", enabled: true, loadIds: ["force", "convection"], cycleCount: 5000 }],
+      meshSettings: { preset: "fine", status: "complete", boundaryLayers: { count: 3 } }
+    };
+    const saved = JSON.parse(JSON.stringify(ProjectSchema.parse(project([JSON.parse(JSON.stringify(ProjectSchema.parse(project([future])).studies[0]))]))));
+    // The fields stay in place, so an edit made here is not undone by a second copy.
+    expect(saved.studies[0]).toMatchObject({ loadCases: future.loadCases, meshSettings: future.meshSettings });
+    expect(saved.studies[0].unsupportedFields).toEqual({ fatigueOptions: future.fatigueOptions });
+    const restore = carryUnsupportedEntry(["fatigue_v9", "convection", "force"], {}, () => ({}));
+    const restored = restore(saved.studies[0]) as typeof future;
+    expect({ ...restored, loads: restored.loads.map(restore) }).toEqual(future);
+  });
+
+  it("carries a field whose value this version would drop or change", () => {
+    const future = { ...futureStudy, solverSettings: { backend: "remote_v9" }, meshSettings: { preset: "fine", status: "complete", localSizing: [{ id: "a", edgeId: "edge-1", sizeMm: 1 }] } };
+    const parsed = StudySchema.parse(future);
+    expect(parsed).toMatchObject({ meshSettings: { preset: "medium", status: "not_started" }, unsupportedFields: { meshSettings: future.meshSettings, solverSettings: future.solverSettings } });
+    expect(carryUnsupportedEntry(["fatigue_v9"], {}, () => ({}))(JSON.parse(JSON.stringify(parsed)))).toMatchObject({ meshSettings: future.meshSettings, solverSettings: future.solverSettings });
+  });
+
   it("still rejects a malformed entry of a known type, saved directly or as unsupported", () => {
     expect(StudySchema.safeParse({ ...staticStudy, solverSettings: 4 }).success).toBe(false);
     expect(StudySchema.safeParse({ ...staticStudy, type: "unsupported", unsupportedType: "static_stress", loads: 4 }).success).toBe(false);

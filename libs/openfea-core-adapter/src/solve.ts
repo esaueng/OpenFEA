@@ -21,6 +21,7 @@ import {
   type ResultVolumeMesh,
   type ResultVolumeState,
   type LoadCase,
+  type NonlinearSummary,
   type RunVariantResult,
   type RunVariantRef,
   type Study,
@@ -632,6 +633,7 @@ export function staticEnvelopeVariant(variants: RunVariantResult[], runId: strin
   const maxDisplacement = Math.max(displacementExtent.max, 0);
   const peakLocations = envelopePeakLocations(referenceStress, stress, maxFieldStress, referenceDisplacement, displacement, maxDisplacement);
   const governingPeak = governing && governing.maxStress >= maxFieldStress ? governing.peakLocations?.stress : undefined;
+  const nonlinear = envelopeNonlinear(variants);
   return {
     id: "envelope",
     name: "Envelope",
@@ -645,6 +647,7 @@ export function staticEnvelopeVariant(variants: RunVariantResult[], runId: strin
       reactionForce: Math.max(reactionForce, 0),
       reactionForceUnits: structuralSummaries[0]?.reactionForceUnits ?? "N",
       provenance: structuralSummaries[0]?.provenance,
+      ...(nonlinear ? { nonlinear } : {}),
       diagnostics: [...new Map(structuralSummaries.flatMap((summary) => (summary.diagnostics ?? [])
         .filter((diagnostic) => diagnostic.id === "partial-convergence" || diagnostic.id === PRESSURE_AS_TRACTION_DIAGNOSTIC_ID)
         .map((diagnostic) => [diagnostic.message, diagnostic] as const))).values()],
@@ -684,6 +687,31 @@ export function staticEnvelopeVariant(variants: RunVariantResult[], runId: strin
   };
 }
 
+/** What limits the envelope: the variant that carried the least of its load, and the most yielding in any of them. */
+function envelopeNonlinear(variants: RunVariantResult[]): NonlinearSummary | undefined {
+  const solves = variants.flatMap(({ name, summary }) => "nonlinear" in summary && summary.nonlinear ? [{ name, ...summary.nonlinear }] : []);
+  if (!solves.length) return undefined;
+  const weakest = solves.reduce((worst, solve) => solve.loadFraction < worst.loadFraction ? solve : worst);
+  const yielding = solves.flatMap(({ plasticity }) => plasticity ?? []);
+  const others = solves.filter(({ loadFraction }) => loadFraction < 1).length - 1;
+  return {
+    loadSteps: Math.max(...solves.map(({ loadSteps }) => loadSteps)),
+    loadFraction: weakest.loadFraction,
+    // No pair is listed: the force between two parts belongs to one variant.
+    ...(solves.some(({ contacts }) => contacts) ? { contacts: [] } : {}),
+    ...(yielding.length ? {
+      plasticity: {
+        maxPlasticStrain: Math.max(...yielding.map(({ maxPlasticStrain }) => maxPlasticStrain)),
+        yieldedElements: Math.max(...yielding.map(({ yieldedElements }) => yieldedElements)),
+        elementCount: yielding[0]!.elementCount
+      }
+    } : {}),
+    ...(weakest.loadFraction < 1 ? {
+      warning: `${weakest.name} gives way at ${Math.round(weakest.loadFraction * 1000) / 10}% of its load${others ? `, and ${others} more before the full load` : ""}. The envelope shows the last state that held.`
+    } : {})
+  };
+}
+
 /**
  * The worst value of each other surface measure, node by node over the variants.
  * The safety factor uses the strength of the node's own material, which one peak
@@ -694,7 +722,8 @@ const ENVELOPE_SURFACE_MEASURES: Array<{ id: string; type: ResultField["type"]; 
   { id: "envelope-stress-principal-max-surface", type: "stress", component: "principal_max", worst: Math.max },
   { id: "envelope-stress-principal-min-surface", type: "stress", component: "principal_min", worst: Math.min },
   { id: "envelope-stress-max-shear-surface", type: "stress", component: "max_shear", worst: Math.max },
-  { id: "envelope-safety-factor-surface", type: "safety_factor", worst: Math.min }
+  { id: "envelope-safety-factor-surface", type: "safety_factor", worst: Math.min },
+  { id: "envelope-plastic-strain-surface", type: "plastic_strain", worst: Math.max }
 ];
 
 function envelopeSurfaceFields(variants: RunVariantResult[], runId: string): ResultField[] {

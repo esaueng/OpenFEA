@@ -5,7 +5,7 @@ export type { SupportComponent } from "./supports";
 import { CONSTRAINT_TYPES, LOAD_TYPES, RESULT_FIELD_TYPES, STUDY_ANALYSIS_TYPES, UNSUPPORTED_TYPE, type ResultFieldType } from "./analysisTypes";
 export { CONSTRAINT_TYPES, LOAD_TYPES, RESULT_FIELD_TYPES, STUDY_ANALYSIS_TYPES, UNSUPPORTED_TYPE, assertNever, isResultFieldType, isSupportedConstraintType, isSupportedLoadType, isSupportedStudyType } from "./analysisTypes";
 export type { ResultFieldType, SupportedConstraintType, SupportedLoadType, SupportedStudyType } from "./analysisTypes";
-import { carryUnsupportedEntry } from "./unsupportedEntries";
+import { carryUnsupportedEntry, keepingUnknownFields } from "./unsupportedEntries";
 import { CONSTRAINT_PARAMETER_SCHEMAS } from "./boundaryParameters";
 export { ABSOLUTE_ZERO_CELSIUS, CONSTRAINT_PARAMETER_SCHEMAS, LOAD_PARAMETER_SCHEMAS, constraintParameters, loadParameters } from "./boundaryParameters";
 export type { ConstraintParameters, LoadParameters } from "./boundaryParameters";
@@ -639,9 +639,22 @@ export const ThermalStudySchema = StudyBaseSchema.extend({
   }).passthrough()
 });
 
+const studyFields = StudyBaseSchema.shape;
+
 /** A study type this version does not know. It is shown, saved and never solved. */
 export const UnsupportedStudySchema = StudyBaseSchema.extend({
   ...unsupportedEntryShape,
+  geometryScope: keepingUnknownFields(studyFields.geometryScope),
+  materialAssignments: keepingUnknownFields(studyFields.materialAssignments),
+  namedSelections: keepingUnknownFields(studyFields.namedSelections),
+  contacts: keepingUnknownFields(studyFields.contacts),
+  constraints: keepingUnknownFields(studyFields.constraints),
+  loads: keepingUnknownFields(studyFields.loads),
+  meshSettings: keepingUnknownFields(studyFields.meshSettings),
+  validation: keepingUnknownFields(studyFields.validation),
+  runs: keepingUnknownFields(studyFields.runs),
+  loadCases: keepingUnknownFields(studyFields.loadCases.unwrap()).optional(),
+  loadCombinations: keepingUnknownFields(studyFields.loadCombinations.unwrap()).optional(),
   type: z.literal(UNSUPPORTED_TYPE),
   solverSettings: z.object({
     backend: SolverBackendSchema.optional(),

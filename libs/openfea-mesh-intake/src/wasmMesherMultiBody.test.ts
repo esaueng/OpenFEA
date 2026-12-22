@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 import { parseGmshMeshToCoreVolumeMesh } from "./gmshMeshParser";
 import { generateDisjointBarsStep, generateOverlappingTBarStep, generateSeriesBarsStep, generateTouchingTBarStep } from "./stepFixtures";
 import { coreModelOnMesh, studyFixture } from "./testStudy";
-import { diagnoseStepMeshFailure, meshStepToMshV2, StepGeometryError } from "./wasmMesher";
+import { diagnoseStepMeshFailure, loadGmshWasm, meshStepToMshV2, StepGeometryError } from "./wasmMesher";
 
 describe("multi-body STEP fusion", () => {
   it("fuses two overlapping solids into one meshable part", { timeout: 300_000 }, async () => {
@@ -119,6 +119,43 @@ describe("per-body STEP meshing (plan 036 R1.3)", () => {
         { name: "body:step-object-2", shape: { min: [-10, -30, 0], max: [10, 30, 10] } }
       ]
     })).rejects.toThrow(/STEP bodies overlap[\s\S]*use one material for the whole model\.$/);
+  });
+});
+
+describe("a body that is left out as a payload, beside per-body materials", () => {
+  /** A wedge too sharp for good elements, so that the mesher goes on to repair it, and a box above it. */
+  async function wedgeAndPayloadStep(): Promise<string> {
+    const gmsh = await loadGmshWasm();
+    gmsh.initialize();
+    try {
+      gmsh.option.setNumber("General.Terminal", 0);
+      const { occ } = gmsh.model;
+      const corners = [[0, 0], [40, 0], [40, 0.4]].map(([x, z]) => occ.addPoint(x!, 0, z!));
+      const edges = corners.map((corner, index) => occ.addLine(corner, corners[(index + 1) % 3]!));
+      occ.extrude([2, occ.addPlaneSurface([occ.addCurveLoop(edges)])], 0, 20, 0);
+      occ.addBox(5, 5, 8, 8, 6, 12);
+      occ.synchronize();
+      gmsh.write("/wedge.step");
+      return gmsh.FS.readFile("/wedge.step", { encoding: "utf8" }) as string;
+    } finally {
+      gmsh.finalize();
+    }
+  }
+
+  it("does not stop the repair of the body that stays", { timeout: 300_000 }, async () => {
+    const wedge = { min: [0, 0, 0] as [number, number, number], max: [40, 20, 0.4] as [number, number, number] };
+    const payload = { min: [5, 5, 8] as [number, number, number], max: [13, 11, 20] as [number, number, number] };
+    const repairPhases: string[] = [];
+    const result = await meshStepToMshV2(await wedgeAndPayloadStep(), {
+      elementOrder: 1,
+      meshSizeMm: 10,
+      structuralBodies: [wedge],
+      bodyIdentities: [{ name: "body:wedge", shape: wedge }, { name: "body:payload", shape: payload }],
+      onPhase: ({ attempt, phase }) => { if (attempt?.stage === "repair") repairPhases.push(phase); }
+    });
+    expect(repairPhases).toContain("write");
+    const artifact = parseGmshMeshToCoreVolumeMesh(result.msh, { units: "mm" });
+    expect(new Set(artifact.elements.map((element) => element.physicalName))).toEqual(new Set(["body:wedge"]));
   });
 });
 

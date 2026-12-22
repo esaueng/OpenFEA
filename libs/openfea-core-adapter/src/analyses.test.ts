@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { ResultSummarySchema, StudySchema, isBucklingResultSummary, isStructuralResultSummary, isThermalResultSummary, type Constraint, type DisplayModel, type Load, type ResultSummary, type Study } from "@openfea/schema";
+import { ResultSummarySchema, StudySchema, isBucklingResultSummary, isStructuralResultSummary, isThermalResultSummary, type Constraint, type DisplayModel, type Load, type NonlinearSummary, type ResultSummary, type Study } from "@openfea/schema";
 import { buildOpenFeaCoreModelForStudy } from "./index";
 import { trySolveOpenFeaCoreStudy } from "./solve";
 
@@ -205,6 +205,32 @@ describe("yielding", () => {
     if (!isStructuralResultSummary(elastic)) throw new Error("not structural");
     expect(elastic.nonlinear).toBeUndefined();
     within(elastic.maxStress, 1.25 * 276, 0.02);
+  });
+
+  test("the envelope says that a load case gave way", () => {
+    const yieldForce = 276e6 * 0.02 ** 2;
+    const pull = (id: string, factor: number) => ({ ...load("force", "right", { value: factor * yieldForce, units: "N", direction: [1, 0, 0] }), id });
+    const result = solve({
+      ...study("static_stress", {
+        material: "mat-aluminum-6061",
+        constraints: (["left", "front", "bottom"] as const).map((face) => support("symmetry", face)),
+        loads: [pull("service", 0.5), pull("overload", 2)],
+        solverSettings: { yielding: true }
+      }),
+      loadCases: [{ id: "service", name: "Service", enabled: true, loadIds: ["service"] }, { id: "overload", name: "Overload", enabled: true, loadIds: ["overload"] }]
+    } as Study, block(60, 20));
+    const [service, overload, envelope] = result.variants!;
+    const nonlinearOf = ({ summary }: NonNullable<typeof envelope>) => (ResultSummarySchema.parse(summary) as { nonlinear?: NonlinearSummary }).nonlinear!;
+    expect(nonlinearOf(service!).loadFraction).toBe(1);
+    expect(nonlinearOf(overload!).loadFraction).toBeLessThan(1);
+    expect(nonlinearOf(envelope!)).toEqual({
+      ...nonlinearOf(overload!),
+      loadSteps: expect.any(Number),
+      warning: expect.stringMatching(/^Overload gives way at (49|50)(\.\d)?% of its load\. /)
+    });
+    // The plot that yielding offers has its field in the envelope too.
+    const strainOf = ({ fields }: NonNullable<typeof envelope>) => fields.find(({ type }) => type === "plastic_strain")!;
+    expect(strainOf(envelope!)).toMatchObject({ variantId: "envelope", values: strainOf(overload!).values });
   });
 });
 

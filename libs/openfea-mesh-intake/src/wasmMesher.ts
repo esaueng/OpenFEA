@@ -796,6 +796,9 @@ function meshStepSession(
       gmsh.option.setNumber("Geometry.OCCUnionUnify", 0);
       if (options.structuralBodies?.length) {
         retainStructuralStepVolumes(gmsh, options.structuralBodies);
+        // A body that is left out has no volume to carry a name.
+        const kept = new Set(entityTags(gmsh, 3));
+        for (const tag of [...(bodyNames?.keys() ?? [])]) if (!kept.has(tag)) bodyNames!.delete(tag);
       }
       // A STEP file exported as several touching or overlapping solids meshes
       // per-volume into disconnected (or double-counted) tetrahedra that the
