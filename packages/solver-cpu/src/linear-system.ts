@@ -278,6 +278,26 @@ export class LinearSystem {
   }
 }
 
+/**
+ * Number of negative eigenvalues of a symmetric matrix, by Sylvester's law of
+ * inertia. Undefined when the matrix is singular or too costly to factor.
+ */
+export function countNegativePivots(matrix: CsrMatrix, free: Int32Array, options: Pick<LinearSystemOptions, "kernel" | "hooks">): number | undefined {
+  const kernel = options.kernel?.usable ? options.kernel : sharedKernel();
+  let factor: SparseFactor | undefined;
+  try {
+    factor = kernel.analyze(matrix, nodesOfFreeDofs(free));
+    if (factor.plan.factorFlops > MAX_COUNT_CHECK_FLOPS || factor.plan.factorBytes > MAX_FACTOR_BYTES) return undefined;
+    const { negativePivots, perturbedPivots } = factor.factorize(undefined, () => options.hooks?.shouldCancel?.() ?? false);
+    return perturbedPivots === 0 ? negativePivots : undefined;
+  } catch (error) {
+    if (error instanceof KernelMemoryError || error instanceof KernelTrapError) return undefined;
+    throw error;
+  } finally {
+    factor?.dispose();
+  }
+}
+
 /** Reports the 0–1 progress of one stage as the share `from`–`to` of the whole solve. */
 export function stageHooks(hooks: SolverHooks | undefined, from: number, to: number): SolverHooks | undefined {
   if (!hooks) return undefined;

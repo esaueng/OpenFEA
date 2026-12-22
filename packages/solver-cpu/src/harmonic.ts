@@ -1,0 +1,321 @@
+import type { NormalizedOpenFEAModel } from "@openfea/core";
+import { KernelStoppedError } from "@openfea/kernel";
+import { countNegativePivots, LinearSystem, nodesOfFreeDofs, stageHooks, type LinearSolverDiagnostics } from "./linear-system";
+import { boundedStructuralMaxDofs, structuralDofCount, structuralDofLimitError } from "./limits";
+import { getNormalizedModel, recoverElementResults } from "./solver";
+import type { CsrMatrix } from "./sparse";
+import { expandFreeVector, prepareStructuralSystem, type PreparedStructuralSystem } from "./structural-system";
+import type { CpuSolverError, CpuSolverInput, CpuSolverOptions } from "./types";
+
+/**
+ * Steady vibration under loads that all vary as cos(2πft) with one phase.
+ * Mode superposition: every mode up to `MODE_RANGE` times the highest swept
+ * frequency responds dynamically, and the stiffness of all higher modes enters
+ * through a static correction, so the low-frequency end equals the static
+ * solution exactly. Damping is one ratio of critical, the same in every mode.
+ */
+export type HarmonicRequest = {
+  boundaryConditions: string[];
+  loads: string[];
+  /** Shaking of the supports: acceleration amplitude in solver units. Displacements are then relative to the supports. */
+  baseAcceleration?: [number, number, number];
+  minimumHz: number;
+  maximumHz: number;
+  /** Evenly spaced frequencies; resonances are added between them. */
+  pointCount?: number;
+  dampingRatio: number;
+  /** Frequencies to report whole fields at, besides the largest response. */
+  fieldFrequenciesHz?: number[];
+};
+
+export type HarmonicPoint = {
+  frequencyHz: number;
+  /** Largest displacement magnitude any node reaches during a cycle. */
+  peakDisplacement: number;
+  peakNode: number;
+};
+
+export type HarmonicField = {
+  frequencyHz: number;
+  /** Displacement in phase with the load and a quarter cycle behind it: u(t) = real·cos ωt + quadrature·sin ωt. */
+  real: Float64Array;
+  quadrature: Float64Array;
+  /** Largest displacement magnitude over a cycle, per node. */
+  displacementAmplitude: Float64Array;
+  /** Largest von Mises stress over a cycle, per node. */
+  vonMisesAmplitude: Float64Array;
+};
+
+export type HarmonicDiagnostics = {
+  dofs: number;
+  freeDofs: number;
+  totalMass: number;
+  dampingRatio: number;
+  modeFrequenciesHz: number[];
+  /** Every mode below this frequency takes part dynamically. */
+  modesCompleteToHz: number;
+  linearSolver: LinearSolverDiagnostics;
+  warning?: string;
+};
+
+export type HarmonicSolveResult =
+  | { ok: true; points: HarmonicPoint[]; fields: HarmonicField[]; diagnostics: HarmonicDiagnostics }
+  | { ok: false; error: CpuSolverError };
+
+/** Dynamic modes reach this far above the sweep; the static correction covers the rest within (1/1.5)⁴ of their own share. */
+const MODE_RANGE = 1.5;
+const MAX_MODES = 150;
+const DEFAULT_POINTS = 120;
+const TOLERANCE = 1e-8;
+
+type Mode = { omega: number; vector: Float64Array; force: number };
+
+export function solveHarmonicResponse(input: CpuSolverInput, request: HarmonicRequest, options: CpuSolverOptions = {}): HarmonicSolveResult {
+  const invalid = invalidRequest(request);
+  if (invalid) return invalid;
+  const normalized = getNormalizedModel(input);
+  if (!normalized.ok) return normalized;
+  const { model } = normalized;
+  const dofs = structuralDofCount(model);
+  const limitError = structuralDofLimitError(dofs, boundedStructuralMaxDofs(options.maxDofs));
+  if (limitError) return { ok: false, error: limitError };
+  const prepared = prepareStructuralSystem(model, request.boundaryConditions, request.loads, options.hooks, "Modal", undefined, options.kernel);
+  if (!prepared.ok) return prepared;
+  const { system } = prepared;
+  if ([...system.constraints.values()].some((value) => value !== 0)) {
+    return failure("unsupported-model", "Harmonic analysis does not support prescribed displacements. Use fixed supports or base acceleration.");
+  }
+  try {
+    return respond(model, system, request, options);
+  } catch (error) {
+    if (error instanceof KernelStoppedError) return failure("cancelled", "Solve cancelled.");
+    throw error;
+  }
+}
+
+function respond(model: NormalizedOpenFEAModel, system: PreparedStructuralSystem, request: HarmonicRequest, options: CpuSolverOptions): HarmonicSolveResult {
+  const load = excitation(system, request.baseAcceleration);
+  const completeToHz = MODE_RANGE * request.maximumHz;
+  const shift = (2 * Math.PI * completeToHz) ** 2;
+  const below = countNegativePivots(shifted(system.stiffness, system.mass, shift), system.free, options);
+  options.hooks?.onProgress?.({ phase: "solve", completed: 0.3, total: 1 });
+
+  const created = LinearSystem.create(system.stiffness, nodesOfFreeDofs(system.free), {
+    linearSolver: "direct",
+    kernel: options.kernel,
+    hooks: stageHooks(options.hooks, 0.3, 0.6)
+  });
+  if (!created.ok) return created;
+  const linearSystem = created.system;
+  try {
+    if (linearSystem.singular) {
+      return failure("insufficient-modal-constraints", "The supports leave part of the model free to move. Harmonic analysis needs a fully supported part.");
+    }
+    const count = Math.min(below ?? MAX_MODES, MAX_MODES, system.free.length);
+    const solved = count > 0
+      ? linearSystem.sparseFactor!.eigen({
+          operator: system.mass,
+          count,
+          tolerance: TOLERANCE,
+          onProgress: (fraction) => {
+            options.hooks?.onProgress?.({ phase: "solve", completed: 0.6 + 0.3 * fraction, total: 1 });
+            return options.hooks?.shouldCancel?.() ?? false;
+          }
+        })
+      : undefined;
+    const modes: Mode[] = (solved?.vectors ?? []).slice(0, solved?.convergedCount).map((vector, index) => ({
+      omega: 1 / Math.sqrt(solved!.values[index]),
+      vector,
+      force: dot(vector, load)
+    }));
+    const statically = linearSystem.solve(load);
+    if (!statically.ok) return statically;
+    // What the static solution holds beyond the modes: the higher modes, which
+    // move with the load as long as they stay well above the sweep.
+    const correction = statically.solution;
+    for (const { omega, vector, force } of modes) addScaled(correction, vector, -force / omega ** 2);
+
+    const superposition = new Superposition(system, modes, correction, request.dampingRatio);
+    const frequencies = sweepFrequencies(request, modes);
+    const points = frequencies.map((frequencyHz, index) => {
+      if (index % 10 === 0) options.hooks?.onProgress?.({ phase: "solve", completed: 0.9 + 0.1 * (index / frequencies.length), total: 1 });
+      return superposition.peak(frequencyHz);
+    });
+    const largest = points.reduce((best, point) => (point.peakDisplacement > best.peakDisplacement ? point : best));
+    const fields: HarmonicField[] = [];
+    for (const frequencyHz of new Set([largest.frequencyHz, ...(request.fieldFrequenciesHz ?? [])])) {
+      const field = recoverField(model, superposition, frequencyHz);
+      if (!field.ok) return field;
+      fields.push(field.field);
+    }
+    const complete = below !== undefined && modes.length >= below;
+    const highest = modes.length ? modes[modes.length - 1].omega / (2 * Math.PI) : 0;
+    return {
+      ok: true,
+      points,
+      fields,
+      diagnostics: {
+        dofs: model.counts.nodes * 3,
+        freeDofs: system.free.length,
+        totalMass: system.totalMass,
+        dampingRatio: request.dampingRatio,
+        modeFrequenciesHz: modes.map((mode) => mode.omega / (2 * Math.PI)),
+        modesCompleteToHz: complete ? completeToHz : highest,
+        linearSolver: linearSystem.diagnostics(),
+        ...(complete ? {} : {
+          warning: `Only the lowest ${modes.length} modes, up to ${highest.toPrecision(4)} Hz, respond dynamically. ` +
+            `Results above ${(highest / MODE_RANGE).toPrecision(4)} Hz are approximate. Lower the highest frequency.`
+        })
+      }
+    };
+  } finally {
+    linearSystem.dispose();
+  }
+}
+
+/** Evaluates the response at any frequency from the modes. */
+class Superposition {
+  constructor(
+    private readonly system: PreparedStructuralSystem,
+    private readonly modes: Mode[],
+    private readonly correction: Float64Array,
+    private readonly dampingRatio: number
+  ) {}
+
+  /** Response on the free unknowns, split into the parts in phase with the load and a quarter cycle behind. */
+  at(frequencyHz: number): { real: Float64Array; quadrature: Float64Array } {
+    const omega = 2 * Math.PI * frequencyHz;
+    const real = this.correction.slice();
+    const quadrature = new Float64Array(real.length);
+    for (const mode of this.modes) {
+      const stiffness = mode.omega ** 2 - omega ** 2;
+      const damping = 2 * this.dampingRatio * mode.omega * omega;
+      const scale = mode.force / (stiffness ** 2 + damping ** 2);
+      addScaled(real, mode.vector, scale * stiffness);
+      addScaled(quadrature, mode.vector, scale * damping);
+    }
+    return { real, quadrature };
+  }
+
+  full(frequencyHz: number, dofs: number): { real: Float64Array; quadrature: Float64Array } {
+    const { real, quadrature } = this.at(frequencyHz);
+    return { real: expandFreeVector(dofs, this.system.free, real), quadrature: expandFreeVector(dofs, this.system.free, quadrature) };
+  }
+
+  peak(frequencyHz: number): HarmonicPoint {
+    const { real, quadrature } = this.at(frequencyHz);
+    const { free } = this.system;
+    let peakDisplacement = -1;
+    let peakNode = 0;
+    const a = [0, 0, 0];
+    const b = [0, 0, 0];
+    for (let index = 0; index < free.length;) {
+      const node = Math.floor(free[index] / 3);
+      a.fill(0);
+      b.fill(0);
+      for (; index < free.length && Math.floor(free[index] / 3) === node; index += 1) {
+        a[free[index] % 3] = real[index];
+        b[free[index] % 3] = quadrature[index];
+      }
+      const amplitude = Math.sqrt(largestOverCycle(square(a), square(b), a[0] * b[0] + a[1] * b[1] + a[2] * b[2]));
+      if (amplitude > peakDisplacement) {
+        peakDisplacement = amplitude;
+        peakNode = node;
+      }
+    }
+    return { frequencyHz, peakDisplacement, peakNode };
+  }
+}
+
+function recoverField(model: NormalizedOpenFEAModel, superposition: Superposition, frequencyHz: number):
+  | { ok: true; field: HarmonicField }
+  | { ok: false; error: CpuSolverError } {
+  const { real, quadrature } = superposition.full(frequencyHz, model.counts.nodes * 3);
+  const inPhase = recoverElementResults(model, real);
+  if (!inPhase.ok) return inPhase;
+  const behind = recoverElementResults(model, quadrature);
+  if (!behind.ok) return behind;
+  const nodes = model.counts.nodes;
+  const displacementAmplitude = new Float64Array(nodes);
+  const vonMisesAmplitude = new Float64Array(nodes);
+  for (let node = 0; node < nodes; node += 1) {
+    const a = real.subarray(node * 3, node * 3 + 3);
+    const b = quadrature.subarray(node * 3, node * 3 + 3);
+    displacementAmplitude[node] = Math.sqrt(largestOverCycle(square(a), square(b), dot(a, b)));
+    const p = inPhase.nodalStress.subarray(node * 6, node * 6 + 6);
+    const q = behind.nodalStress.subarray(node * 6, node * 6 + 6);
+    vonMisesAmplitude[node] = Math.sqrt(largestOverCycle(vonMisesProduct(p, p), vonMisesProduct(q, q), vonMisesProduct(p, q)));
+  }
+  return { ok: true, field: { frequencyHz, real, quadrature, displacementAmplitude, vonMisesAmplitude } };
+}
+
+/** Largest value of A cos²θ + 2B cosθ sinθ + C sin²θ over a cycle. */
+function largestOverCycle(a: number, c: number, b: number): number {
+  return Math.max(0, (a + c) / 2 + Math.hypot((a - c) / 2, b));
+}
+
+/** The bilinear form whose value for equal arguments is the squared von Mises stress. */
+function vonMisesProduct(p: Float64Array, q: Float64Array): number {
+  return p[0] * q[0] + p[1] * q[1] + p[2] * q[2]
+    - 0.5 * (p[0] * q[1] + p[1] * q[0] + p[1] * q[2] + p[2] * q[1] + p[2] * q[0] + p[0] * q[2])
+    + 3 * (p[3] * q[3] + p[4] * q[4] + p[5] * q[5]);
+}
+
+function excitation(system: PreparedStructuralSystem, baseAcceleration?: [number, number, number]): Float64Array {
+  if (!baseAcceleration) return system.load;
+  return system.load.map((value, index) => value - system.mass[index] * baseAcceleration[system.free[index] % 3]);
+}
+
+/** Even spacing plus each resonance and the flanks of its peak, which a coarse sweep would miss. */
+function sweepFrequencies(request: HarmonicRequest, modes: Mode[]): number[] {
+  const { minimumHz, maximumHz, dampingRatio } = request;
+  const count = Math.max(2, Math.floor(request.pointCount ?? DEFAULT_POINTS));
+  const frequencies = new Set(Array.from({ length: count }, (_, index) => minimumHz + ((maximumHz - minimumHz) * index) / (count - 1)));
+  for (const { omega } of modes) {
+    const natural = omega / (2 * Math.PI);
+    // Displacement peaks at ω√(1 − 2ζ²) and falls to 1/√2 near ω(1 ± ζ).
+    const peak = natural * Math.sqrt(Math.max(0, 1 - 2 * dampingRatio ** 2));
+    for (const offset of [-3, -1, -0.5, 0, 0.5, 1, 3]) {
+      const frequency = peak * (1 + offset * dampingRatio);
+      if (frequency >= minimumHz && frequency <= maximumHz) frequencies.add(frequency);
+    }
+  }
+  return [...frequencies].sort((left, right) => left - right);
+}
+
+function shifted(stiffness: CsrMatrix, mass: Float64Array, shift: number): CsrMatrix {
+  const values = stiffness.values.slice();
+  for (let row = 0; row < stiffness.rowCount; row += 1) {
+    for (let entry = stiffness.rowPtr[row]; entry < stiffness.rowPtr[row + 1]; entry += 1) {
+      if (stiffness.colInd[entry] === row) values[entry] -= shift * mass[row];
+    }
+  }
+  return { ...stiffness, values };
+}
+
+function invalidRequest({ minimumHz, maximumHz, dampingRatio }: HarmonicRequest): HarmonicSolveResult | undefined {
+  if (!(minimumHz >= 0) || !(maximumHz > minimumHz) || !Number.isFinite(maximumHz)) {
+    return failure("invalid-frequency-range", "The highest frequency must be above the lowest, and neither can be negative.");
+  }
+  // Without damping the response at a resonance is infinite.
+  if (!(dampingRatio > 0) || dampingRatio >= 1) return failure("invalid-damping-ratio", "The damping ratio must be above 0 and below 1.");
+  return undefined;
+}
+
+function addScaled(target: Float64Array, source: Float64Array, scale: number): void {
+  for (let index = 0; index < target.length; index += 1) target[index] += scale * source[index];
+}
+
+function dot(left: ArrayLike<number>, right: ArrayLike<number>): number {
+  let sum = 0;
+  for (let index = 0; index < left.length; index += 1) sum += left[index] * right[index];
+  return sum;
+}
+
+function square(vector: ArrayLike<number>): number {
+  return dot(vector, vector);
+}
+
+function failure(code: string, message: string): { ok: false; error: CpuSolverError } {
+  return { ok: false, error: { code, message } };
+}

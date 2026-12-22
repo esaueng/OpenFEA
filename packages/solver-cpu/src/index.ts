@@ -152,3 +152,7 @@ export {
   solveCorePreviewDynamic,
   solveCoreStatic
 } from "./core-api";
+export { solveLinearBuckling } from "./buckling";
+export type { BucklingDiagnostics, BucklingMode, BucklingRequest, BucklingSolveResult } from "./buckling";
+export { solveHarmonicResponse } from "./harmonic";
+export type { HarmonicDiagnostics, HarmonicField, HarmonicPoint, HarmonicRequest, HarmonicSolveResult } from "./harmonic";
