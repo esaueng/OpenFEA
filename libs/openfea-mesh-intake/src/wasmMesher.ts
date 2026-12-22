@@ -15,6 +15,7 @@ import {
   type LocalSizingReport
 } from "./localSizing";
 import { MESH_QUALITY_REJECT_MIN_SICN } from "./meshQualityGate";
+import { matchStepBodies, StepBodyMatchError, type StepBodyBounds, type StepBodyShape } from "./stepBodyMatching";
 import type { ElementOrderFallbackMetadata } from "./types";
 import { BROWSER_SOLVE_LIMITS } from "@openfea/solve-pipeline/limits";
 
@@ -47,10 +48,10 @@ export type MeshWasmOptions = {
 export type StepMeshWasmOptions = MeshWasmOptions & {
   /** Characteristic mesh size in the STEP file's model units (our fixtures are mm). */
   meshSizeMm?: number;
-  /** Exact preview-body bounds to retain as structural solids; other disconnected STEP volumes are payload/visual-only. */
-  structuralBodyBounds?: StepBodyBounds[];
-  /** Exact STEP body groups requested by explicit pairwise Boolean-fuse connections. */
-  fuseBodyGroups?: StepBodyBounds[][];
+  /** Preview bodies to retain as structural solids; other disconnected STEP volumes are payload/visual-only. */
+  structuralBodies?: StepBodyShape[];
+  /** STEP body groups requested by explicit pairwise Boolean-fuse connections. */
+  fuseBodyGroups?: StepBodyShape[][];
   /** Preserve imported STEP volumes as separate mesh components for assembly connections. Defaults to false for legacy single-part studies. */
   preservePartIdentity?: boolean;
   /**
@@ -63,15 +64,10 @@ export type StepMeshWasmOptions = MeshWasmOptions & {
   bodyIdentities?: StepBodyIdentity[];
 };
 
-export type StepBodyBounds = {
-  min: [number, number, number];
-  max: [number, number, number];
-};
-
 export type StepBodyIdentity = {
   /** Physical volume name stamped on the body's elements. */
   name: string;
-  bounds: StepBodyBounds;
+  shape: StepBodyShape;
 };
 
 export type GeoMeshResult = {
@@ -733,8 +729,14 @@ function meshStepSession(
       // every top-level shape so validation can reject those open surfaces.
       gmsh.model.occ.importShapes("/in.step", false);
       gmsh.model.occ.synchronize();
-      if (options.structuralBodyBounds?.length) {
-        retainStructuralStepVolumes(gmsh, options.structuralBodyBounds);
+      // Matched on the imported volumes, before anything changes them, then
+      // carried through every operation that does.
+      const bodyNames = options.bodyIdentities?.length ? volumeBodyNames(gmsh, options.bodyIdentities) : undefined;
+      // A boolean union would merge coplanar faces of neighbouring bodies, and
+      // a merged face could belong to only one of the faces the viewer shows.
+      gmsh.option.setNumber("Geometry.OCCUnionUnify", 0);
+      if (options.structuralBodies?.length) {
+        retainStructuralStepVolumes(gmsh, options.structuralBodies);
       }
       // A STEP file exported as several touching or overlapping solids meshes
       // per-volume into disconnected (or double-counted) tetrahedra that the
@@ -742,9 +744,9 @@ function meshStepSession(
       // front; genuinely disjoint bodies are left alone (the payload-body plan
       // and the connected-component check own that case).
       if (options.fuseBodyGroups?.length) {
-        multiBodyFusion = fuseRequestedStepVolumeGroups(gmsh, options.fuseBodyGroups);
-      } else if (options.bodyIdentities?.length && !options.preservePartIdentity) {
-        fragmentStepVolumesConformally(gmsh);
+        multiBodyFusion = fuseRequestedStepVolumeGroups(gmsh, options.fuseBodyGroups, bodyNames);
+      } else if (bodyNames && !options.preservePartIdentity) {
+        fragmentStepVolumesConformally(gmsh, bodyNames);
       } else if (!options.preservePartIdentity) {
         multiBodyFusion = fuseImportedStepVolumes(gmsh);
       }
@@ -754,7 +756,13 @@ function meshStepSession(
         importedSurfaceCount >= COMPLEX_SEAM_REPAIR_SURFACE_THRESHOLD &&
         importedOpenBoundaryCurveCount > 0;
       if (repairProfile) {
+        const before = bodyNames && [...bodyNames].map(([tag, name]) => ({ name, shape: volumeShape(gmsh, tag) }));
         geometryRepair = repairImportedStepGeometry(gmsh, repairProfile, false);
+        // Healing renumbers volumes.
+        if (bodyNames && before) {
+          bodyNames.clear();
+          for (const [tag, name] of volumeBodyNames(gmsh, before)) bodyNames.set(tag, name);
+        }
       }
       if (entityTags(gmsh, 3).length === 0) {
         throw new StepGeometryError("The STEP import contains surfaces but no closed solid volume.");
@@ -771,8 +779,8 @@ function meshStepSession(
       // the parser) — the input the A-M3 facet->face attribution votes over.
       // Without physical groups gmsh writes physicalTag 0 for every element
       // and the parser collapses the whole boundary into one set.
-      // Matched after repair: healing may renumber volumes.
-      addPerSurfacePhysicalGroups(gmsh, options.bodyIdentities?.length ? volumeBodyNames(gmsh, options.bodyIdentities) : undefined);
+      if (bodyNames && entityTags(gmsh, 3).some((tag) => !bodyNames.has(tag))) throw unidentifiedBodyError("missing");
+      addPerSurfacePhysicalGroups(gmsh, bodyNames);
       // Local sizing runs on the final topology (after fuse/fragment/repair),
       // so the fields reference the surface tags gmsh actually meshes.
       if (options.localSizing?.length) localSizing = applyLocalSizeFields(gmsh, options.localSizing);
@@ -896,7 +904,7 @@ function fuseImportedStepVolumes(gmsh: GmshApi): StepMultiBodyFusionReport | und
   const volumeTags = entityTags(gmsh, 3);
   if (volumeTags.length <= 1) return undefined;
   if (volumeTags.length > MAX_AUTOMATIC_FUSION_VOLUMES) return undefined;
-  const candidates = volumeTags.map((tag) => ({ tag, bounds: boundsFromGmsh(gmsh.model.getBoundingBox(3, tag)) }));
+  const candidates = volumeTags.map((tag) => ({ tag, bounds: entityBounds(gmsh, 3, tag) }));
   const groups = overlappingVolumeGroups(candidates);
   let attempted = false;
   for (const group of groups) {
@@ -923,44 +931,28 @@ function fuseImportedStepVolumes(gmsh: GmshApi): StepMultiBodyFusionReport | und
 
 /**
  * Apply only the Boolean unions explicitly selected in the assembly editor.
- * Bounds are matched against the original OCC volumes before any topology is
+ * Bodies are matched against the original OCC volumes before any topology is
  * changed, preventing a source/target face pair from silently degenerating
  * into the former "fuse every imported body" behavior.
  */
-function fuseRequestedStepVolumeGroups(gmsh: GmshApi, requestedGroups: StepBodyBounds[][]): StepMultiBodyFusionReport {
+function fuseRequestedStepVolumeGroups(gmsh: GmshApi, requestedGroups: StepBodyShape[][], bodyNames: Map<number, string> | undefined): StepMultiBodyFusionReport {
   const volumeTags = entityTags(gmsh, 3);
   if (requestedGroups.reduce((sum, group) => sum + group.length, 0) > MAX_EXPLICIT_FUSION_VOLUMES) {
     throw new StepGeometryError("Boolean fuse selection exceeds the 32-body browser limit.");
   }
-  const candidates = volumeTags.map((tag) => ({
-    tag,
-    bounds: boundsFromGmsh(gmsh.model.getBoundingBox(3, tag))
-  }));
-  const unmatched = new Set(volumeTags);
-  const taggedGroups: number[][] = [];
-
-  for (const group of requestedGroups) {
-    if (group.length < 2) throw new StepGeometryError("Each Boolean fuse group must contain at least two STEP solid bodies.");
-    const tags: number[] = [];
-    for (const target of group) {
-      const ranked = candidates
-        .filter((candidate) => unmatched.has(candidate.tag))
-        .map((candidate) => ({ candidate, score: stepBoundsMatchScore(target, candidate.bounds) }))
-        .sort((left, right) => left.score - right.score);
-      const best = ranked[0];
-      if (!best || best.score > 0.1) {
-        throw new StepGeometryError("Could not identify a selected Boolean-fuse body in the imported STEP model.");
-      }
-      tags.push(best.candidate.tag);
-      unmatched.delete(best.candidate.tag);
-    }
-    taggedGroups.push(tags);
-  }
+  if (requestedGroups.some((group) => group.length < 2)) throw new StepGeometryError("Each Boolean fuse group must contain at least two STEP solid bodies.");
+  const matchedTags = volumeTagsForBodies(gmsh, requestedGroups.flat(), {
+    missing: "Could not identify a selected Boolean-fuse body in the imported STEP model.",
+    ambiguous: "Two bodies of the STEP file have the same place, size and volume, so the ones to fuse cannot be told apart. Remove the duplicate body in CAD."
+  });
+  let offset = 0;
+  const taggedGroups = requestedGroups.map((group) => matchedTags.slice(offset, offset += group.length));
 
   for (const tags of taggedGroups) {
     const [firstTag, ...restTags] = tags;
+    let fused: number[];
     try {
-      gmsh.model.occ.fuse([3, firstTag!], restTags.flatMap((tag) => [3, tag]));
+      fused = gmsh.model.occ.fuse([3, firstTag!], restTags.flatMap((tag) => [3, tag])).outDimTags;
       gmsh.model.occ.synchronize();
     } catch (error) {
       try {
@@ -970,14 +962,18 @@ function fuseRequestedStepVolumeGroups(gmsh: GmshApi, requestedGroups: StepBodyB
       }
       throw new StepGeometryError(`Boolean fuse failed for the selected STEP bodies: ${error instanceof Error ? error.message : "OpenCASCADE union failed."}`);
     }
+    if (fused.length !== 2) {
+      throw new StepGeometryError("Boolean fuse did not join every selected STEP body. Confirm that each selected body pair touches or overlaps.");
+    }
+    // Gmsh reports no input-to-output map for a union, but one group makes one
+    // volume. Fused bodies share one material (checked before meshing), so the
+    // first name stands for all of them.
+    const name = bodyNames?.get(firstTag!);
+    for (const tag of tags) bodyNames?.delete(tag);
+    if (name !== undefined) bodyNames!.set(fused[1]!, name);
   }
 
-  const fusedVolumeCount = entityTags(gmsh, 3).length;
-  const expectedMaximum = volumeTags.length - taggedGroups.reduce((reduction, group) => reduction + group.length - 1, 0);
-  if (fusedVolumeCount > expectedMaximum) {
-    throw new StepGeometryError("Boolean fuse did not join every selected STEP body. Confirm that each selected body pair touches or overlaps.");
-  }
-  return { inputVolumeCount: volumeTags.length, fusedVolumeCount };
+  return { inputVolumeCount: volumeTags.length, fusedVolumeCount: entityTags(gmsh, 3).length };
 }
 
 /**
@@ -987,7 +983,7 @@ function fuseRequestedStepVolumeGroups(gmsh: GmshApi, requestedGroups: StepBodyB
  * leave an intersection volume owned by two bodies, which has no single
  * material, so they are rejected.
  */
-function fragmentStepVolumesConformally(gmsh: GmshApi): void {
+function fragmentStepVolumesConformally(gmsh: GmshApi, bodyNames: Map<number, string>): void {
   const volumeTags = entityTags(gmsh, 3);
   if (volumeTags.length < 2) return;
   const [firstTag, ...restTags] = volumeTags;
@@ -999,71 +995,67 @@ function fragmentStepVolumesConformally(gmsh: GmshApi): void {
     throw new StepGeometryError(`Could not join the STEP bodies at their shared faces: ${error instanceof Error ? error.message : "OpenCASCADE fragment failed."}`);
   }
   const sourceCountByVolume = new Map<number, number>();
-  for (const dimTags of outDimTagsMap) {
-    for (let index = 0; index + 1 < dimTags.length; index += 2) {
-      if (dimTags[index] !== 3) continue;
-      const tag = dimTags[index + 1]!;
-      sourceCountByVolume.set(tag, (sourceCountByVolume.get(tag) ?? 0) + 1);
-    }
-  }
+  for (const tag of outDimTagsMap.flatMap(volumeTagsIn)) sourceCountByVolume.set(tag, (sourceCountByVolume.get(tag) ?? 0) + 1);
   if ([...sourceCountByVolume.values()].some((count) => count > 1)) {
     throw new StepGeometryError(
       `Two or more STEP bodies overlap. Per-body materials need bodies that touch without interpenetrating; remove the overlap in CAD or ${ONE_MATERIAL_ACTION}`
     );
   }
+  const inputNames = volumeTags.map((tag) => bodyNames.get(tag));
+  bodyNames.clear();
+  inputNames.forEach((name, input) => {
+    for (const tag of volumeTagsIn(outDimTagsMap[input] ?? [])) if (name !== undefined) bodyNames.set(tag, name);
+  });
 }
 
-/** Name each final volume after its source body: exact bounds first, else the first body inside a fused volume. */
+function volumeTagsIn(dimTags: readonly number[]): number[] {
+  return dimTags.filter((_value, index) => index % 2 === 1 && dimTags[index - 1] === 3);
+}
+
+/** Every body's volume tag and name. */
 function volumeBodyNames(gmsh: GmshApi, identities: readonly StepBodyIdentity[]): Map<number, string> {
-  const names = new Map<number, string>();
-  for (const tag of entityTags(gmsh, 3)) {
-    const bounds = boundsFromGmsh(gmsh.model.getBoundingBox(3, tag));
-    let best: { identity: StepBodyIdentity; score: number } | undefined;
-    for (const identity of identities) {
-      const score = stepBoundsMatchScore(identity.bounds, bounds);
-      if (!best || score < best.score) best = { identity, score };
-    }
-    const identity = best && best.score <= 0.1
-      ? best.identity
-      : identities.find((candidate) => boundsContain(bounds, candidate.bounds));
-    if (!identity) {
-      throw new StepGeometryError(`Could not match a meshed STEP volume to its source body, so per-body materials cannot be applied; ${ONE_MATERIAL_ACTION}`);
-    }
-    names.set(tag, identity.name);
+  const tags = volumeTagsForBodies(gmsh, identities.map((identity) => identity.shape), {
+    missing: unidentifiedBodyError("missing").message,
+    ambiguous: unidentifiedBodyError("ambiguous").message
+  });
+  return new Map(tags.map((tag, index) => [tag, identities[index]!.name]));
+}
+
+function unidentifiedBodyError(reason: StepBodyMatchError["reason"]): StepGeometryError {
+  return new StepGeometryError(reason === "missing"
+    ? `Could not match a meshed STEP volume to its source body, so per-body materials cannot be applied; ${ONE_MATERIAL_ACTION}`
+    : `Two bodies of the STEP file have the same place, size and volume, so their materials cannot be told apart. Remove the duplicate body in CAD or ${ONE_MATERIAL_ACTION}`);
+}
+
+/** The volume of each body, in order; bodies that cannot be told apart are an error, never a guess. */
+function volumeTagsForBodies(gmsh: GmshApi, bodies: readonly StepBodyShape[], messages: Record<StepBodyMatchError["reason"], string>): number[] {
+  const volumeTags = entityTags(gmsh, 3);
+  try {
+    return matchStepBodies(bodies, volumeTags.map((tag) => volumeShape(gmsh, tag))).map((index) => volumeTags[index]!);
+  } catch (error) {
+    if (error instanceof StepBodyMatchError) throw new StepGeometryError(messages[error.reason]);
+    throw error;
   }
-  return names;
 }
 
-function boundsContain(outer: StepBodyBounds, inner: StepBodyBounds): boolean {
-  const tolerance = 1e-6 * Math.max(Math.hypot(...boundsSize(outer)), 1e-9);
-  return [0, 1, 2].every((axis) =>
-    inner.min[axis]! >= outer.min[axis]! - tolerance && inner.max[axis]! <= outer.max[axis]! + tolerance
-  );
+function entityBounds(gmsh: GmshApi, dimension: 2 | 3, tag: number): StepBodyBounds {
+  const { xmin, ymin, zmin, xmax, ymax, zmax } = gmsh.model.getBoundingBox(dimension, tag);
+  return { min: [xmin, ymin, zmin], max: [xmax, ymax, zmax] };
 }
 
-function retainStructuralStepVolumes(gmsh: GmshApi, structuralBounds: StepBodyBounds[]): void {
+function volumeShape(gmsh: GmshApi, tag: number): StepBodyShape {
+  const { x, y, z } = gmsh.model.occ.getCenterOfMass(3, tag);
+  return { ...entityBounds(gmsh, 3, tag), volume: Math.abs(gmsh.model.occ.getMass(3, tag).mass), centroid: [x, y, z] };
+}
+
+function retainStructuralStepVolumes(gmsh: GmshApi, structuralBodies: StepBodyShape[]): void {
   const volumeTags = entityTags(gmsh, 3);
   if (volumeTags.length === 0) return;
-  if (structuralBounds.length >= volumeTags.length) return;
-
-  const candidates = volumeTags.map((tag) => ({
-    tag,
-    bounds: boundsFromGmsh(gmsh.model.getBoundingBox(3, tag))
+  if (structuralBodies.length >= volumeTags.length) return;
+  const retained = new Set(volumeTagsForBodies(gmsh, structuralBodies, {
+    missing: "Could not identify the selected structural body in the imported STEP model.",
+    ambiguous: "Two bodies of the STEP file have the same place, size and volume, so the supported one cannot be told apart. Remove the duplicate body in CAD."
   }));
-  const unmatched = new Set(volumeTags);
-  const retained = new Set<number>();
-  for (const target of structuralBounds) {
-    const ranked = candidates
-      .filter((candidate) => unmatched.has(candidate.tag))
-      .map((candidate) => ({ candidate, score: stepBoundsMatchScore(target, candidate.bounds) }))
-      .sort((left, right) => left.score - right.score);
-    const best = ranked[0];
-    if (!best || best.score > 0.1) {
-      throw new StepGeometryError("Could not identify the selected structural body in the imported STEP model.");
-    }
-    retained.add(best.candidate.tag);
-    unmatched.delete(best.candidate.tag);
-  }
 
   const removeDimTags = volumeTags.filter((tag) => !retained.has(tag)).flatMap((tag) => [3, tag]);
   if (removeDimTags.length === 0) return;
@@ -1072,49 +1064,6 @@ function retainStructuralStepVolumes(gmsh: GmshApi, structuralBounds: StepBodyBo
   if (entityTags(gmsh, 3).length !== retained.size) {
     throw new StepGeometryError("Could not isolate the selected structural STEP body for meshing.");
   }
-}
-
-function boundsFromGmsh(bounds: { xmin: number; ymin: number; zmin: number; xmax: number; ymax: number; zmax: number }): StepBodyBounds {
-  return {
-    min: [bounds.xmin, bounds.ymin, bounds.zmin],
-    max: [bounds.xmax, bounds.ymax, bounds.zmax]
-  };
-}
-
-function stepBoundsMatchScore(target: StepBodyBounds, candidate: StepBodyBounds): number {
-  const targetCenter = boundsCenter(target);
-  const candidateCenter = boundsCenter(candidate);
-  const targetSize = boundsSize(target);
-  const candidateSize = boundsSize(candidate);
-  const scale = Math.max(Math.hypot(...targetSize), Math.hypot(...candidateSize), 1e-9);
-  return (
-    Math.hypot(
-      targetCenter[0] - candidateCenter[0],
-      targetCenter[1] - candidateCenter[1],
-      targetCenter[2] - candidateCenter[2]
-    ) +
-    Math.hypot(
-      targetSize[0] - candidateSize[0],
-      targetSize[1] - candidateSize[1],
-      targetSize[2] - candidateSize[2]
-    )
-  ) / scale;
-}
-
-function boundsCenter(bounds: StepBodyBounds): [number, number, number] {
-  return [
-    (bounds.min[0] + bounds.max[0]) / 2,
-    (bounds.min[1] + bounds.max[1]) / 2,
-    (bounds.min[2] + bounds.max[2]) / 2
-  ];
-}
-
-function boundsSize(bounds: StepBodyBounds): [number, number, number] {
-  return [
-    bounds.max[0] - bounds.min[0],
-    bounds.max[1] - bounds.min[1],
-    bounds.max[2] - bounds.min[2]
-  ];
 }
 
 /**
@@ -1666,7 +1615,7 @@ function applyLocalSizeFields(gmsh: GmshApi, targets: readonly LocalSizeTarget[]
   for (const tag of entityTags(gmsh, 2)) {
     try {
       const center = gmsh.model.occ.getCenterOfMass(2, tag);
-      const bounds = boundsFromGmsh(gmsh.model.getBoundingBox(2, tag));
+      const bounds = entityBounds(gmsh, 2, tag);
       surfaces.push({ tag, area: gmsh.model.occ.getMass(2, tag).mass, centroid: [center.x, center.y, center.z], bounds });
       for (let axis = 0; axis < 3; axis += 1) {
         modelBounds.min[axis] = Math.min(modelBounds.min[axis]!, bounds.min[axis]!);
@@ -1860,7 +1809,8 @@ function overlappingVolumeGroups(candidates: Array<{ tag: number; bounds: StepBo
 }
 
 function stepBoundsOverlap(left: StepBodyBounds, right: StepBodyBounds): boolean {
-  const scale = Math.max(...boundsSize(left), ...boundsSize(right), 1);
+  const extents = [left, right].flatMap(({ min, max }) => max.map((value, axis) => value - min[axis]!));
+  const scale = Math.max(...extents, 1);
   const tolerance = scale * 1e-8;
   return left.min.every((minimum, axis) => minimum <= right.max[axis]! + tolerance && left.max[axis]! + tolerance >= right.min[axis]!);
 }

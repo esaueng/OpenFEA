@@ -12,6 +12,7 @@ export {
   bracketSolidVolumeMm3,
   type BracketGeometryDescriptor
 } from "./bracketGeo";
+export { enclosedVolume, matchStepBodies, type StepBodyBounds, type StepBodyShape } from "./stepBodyMatching";
 export { coreMeshModelFromVolumeMesh, UNASSIGNED_MATERIAL_NAME } from "./coreModelFromMesh";
 export {
   attributeFacetsToStepFaces,
@@ -80,7 +81,6 @@ export {
   type StepMeshResult,
   type StepMeshWasmOptions,
   type StepMultiBodyFusionReport,
-  type StepBodyBounds,
   type StepBodyIdentity,
   type StepGeometryInspection,
   type StepGeometryInspectionWithPreview,

@@ -213,7 +213,7 @@ describe("STEP geometry inspection and repair", () => {
     const meshed = await meshStepToMshV2(trayWithDisconnectedPayloadStep, {
       elementOrder: 1,
       meshSizeMm: 4,
-      structuralBodyBounds: [{ min: [0, 0, 0], max: [20, 16, 4] }]
+      structuralBodies: [{ min: [0, 0, 0], max: [20, 16, 4] }]
     });
     const artifact = parseGmshMeshToCoreVolumeMesh(meshed.msh, { units: "mm" });
     expect(artifact.metadata.connectedComponentCount).toBe(1);

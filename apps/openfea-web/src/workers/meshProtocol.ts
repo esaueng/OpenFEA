@@ -12,8 +12,8 @@ import type {
   MeshPhase,
   MeshTimings,
   SourceSelectionMetadata,
-  StepBodyBounds,
   StepBodyIdentity,
+  StepBodyShape,
   StepAttributionTessellation,
   StepGeometryInspection,
   StepGeometryRepairReport,
@@ -37,9 +37,9 @@ export type MeshWorkerPayloads = {
     units?: "mm" | "m";
     meshSizeMm?: number;
     /** Bounds of STEP bodies that participate structurally; disconnected payload/visual bodies are removed before meshing. */
-    structuralBodyBounds?: StepBodyBounds[];
+    structuralBodies?: StepBodyShape[];
     /** Exact connected groups selected by pairwise Boolean-fuse assembly connections. */
-    fuseBodyGroups?: StepBodyBounds[][];
+    fuseBodyGroups?: StepBodyShape[][];
     preservePartIdentity?: boolean;
     /** Per-body materials (plan 036 R1.3): name each meshed volume after its source body. */
     bodyIdentities?: StepBodyIdentity[];

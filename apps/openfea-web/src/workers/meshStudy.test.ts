@@ -4,12 +4,12 @@
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import * as intake from "@openfea/mesh-intake";
 import { generateBoxWithBoreStep } from "@openfea/mesh-intake";
-import { generateSmallBossStep, generateStripOnPlateStep } from "../../../../libs/openfea-mesh-intake/src/stepFixtures";
+import { generateDiagonalWedgesStep, generateSmallBossStep, generateStripOnPlateStep } from "../../../../libs/openfea-mesh-intake/src/stepFixtures";
 import { buildOpenFeaCoreModelForStudy, trySolveOpenFeaCoreStudy } from "@openfea/core-adapter";
 import { isStructuralResultSummary, StudySchema, type DisplayModel, type Load, type Study } from "@openfea/schema";
 import { generateWasmMeshForStudy } from "../lib/wasmMeshing";
 import { readStepFileForDisplay } from "../stepDisplayTessellation";
-import { stepFaceRegistryFromBase64, type StepFaceRecord, type StepFaceRegistry } from "../stepFaces";
+import { stepBodyShapeForMesh, stepFaceRegistryFromBase64, type StepFaceRecord, type StepFaceRegistry } from "../stepFaces";
 import { runMeshOperation } from "./meshOperations";
 import type { MeshWorkerPayloads } from "./meshProtocol";
 import { geometrySourceForStudy } from "./openfeaCoreSolve";
@@ -73,6 +73,30 @@ describe("a load added after meshing", { timeout: 240_000 }, () => {
     expect(loaded.length).toBeLessThanOrEqual(4);
     expect(loaded.reduce((total, facet) => total + facet.area! * 1e6, 0)).toBeCloseTo(16, 6);
     for (const facet of loaded) expect(facet.center![0]).toBeCloseTo(0.054, 9);
+  });
+});
+
+describe("materials of bodies with the same bounding box", { timeout: 240_000 }, () => {
+  it("follow each body into the mesh", async () => {
+    const part = await stepPart(await generateDiagonalWedgesStep());
+    const materials = part.registry.meshes.map((_mesh, index) => {
+      const [x, y] = stepBodyShapeForMesh(part.registry, index)!.centroid!;
+      return { bodyId: `step-object-${index + 1}`, materialId: x > y ? "mat-steel" : "mat-aluminum-6061" };
+    });
+    expect(new Set(materials.map((entry) => entry.materialId)).size).toBe(2);
+    const unmeshed = {
+      ...study(part, faceAt(part, [-1, 0, 0], [0, undefined, undefined]), [force(faceAt(part, [1, 0, 0], [40, undefined, undefined]), 100)]),
+      materialAssignments: materials.map((entry) => ({ id: entry.bodyId, ...entry, selectionRef: "body", parameters: {}, status: "complete" as const }))
+    };
+    const { model } = buildOpenFeaCoreModelForStudy(await mesh(part, unmeshed, 10), part.displayModel);
+    expect(model.elementBlocks).toHaveLength(2);
+    for (const block of model.elementBlocks) {
+      const corners = block.type === "Tet10" ? 10 : 4;
+      for (let element = 0; element < block.connectivity.length; element += corners) {
+        const [x, y] = [0, 1].map((axis) => block.connectivity.slice(element, element + 4).reduce((total, node) => total + model.nodes.coordinates[node * 3 + axis]!, 0));
+        expect(block.material).toBe(x! > y! ? "mat-steel" : "mat-aluminum-6061");
+      }
+    }
   });
 });
 

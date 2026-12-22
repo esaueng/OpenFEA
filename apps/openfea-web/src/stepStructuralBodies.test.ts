@@ -24,7 +24,7 @@ describe("STEP structural body planning", () => {
 
     expect(plan).toEqual({
       structuralMeshIndices: [0],
-      structuralBodyBounds: [{ min: [-2, -2, -1], max: [2, 2, 0] }],
+      structuralBodies: [{ min: [-2, -2, -1], max: [2, 2, 0] }],
       excludedBodyCount: 2,
       payloadContactFaceByLoadId: { "payload-rod-1": "step-face-0" }
     });
@@ -89,8 +89,8 @@ describe("STEP structural body planning", () => {
     study.materialAssignments = [assignment, { ...assignment, id: "b2", bodyId: "step-object-2", materialId: "mat-aluminum-6061" }];
 
     expect(stepMaterialBodyIdentities(study, registry)).toEqual([
-      { name: "body:step-object-1", bounds: { min: [0, 0, 0], max: [2, 2, 1] } },
-      { name: "body:step-object-2", bounds: { min: [2, 0, 0], max: [4, 2, 1] } }
+      { name: "body:step-object-1", shape: { min: [0, 0, 0], max: [2, 2, 1] } },
+      { name: "body:step-object-2", shape: { min: [2, 0, 0], max: [4, 2, 1] } }
     ]);
 
     study.namedSelections = [faceSelection("fuse-source", "step-face-0"), faceSelection("fuse-target", "step-face-1")];

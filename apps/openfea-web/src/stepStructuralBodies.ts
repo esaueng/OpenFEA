@@ -1,11 +1,11 @@
 import type { Study } from "@openfea/schema";
 import { payloadContactKey, type PayloadContact } from "@openfea/core-adapter";
-import type { StepBodyBounds, StepBodyIdentity } from "@openfea/mesh-intake";
+import type { StepBodyBounds, StepBodyIdentity, StepBodyShape } from "@openfea/mesh-intake";
 import { bodyElementBlockName, bodyLabelForId, materialAssignmentForBody } from "@openfea/materials";
 import { payloadObjectForLoad } from "./loadPreview";
 import {
   nearestStepFaceIdOnMeshes,
-  stepBodyBoundsForMesh,
+  stepBodyShapeForMesh,
   stepFaceRecordForId,
   stepMeshIndexFromObjectId,
   type StepFaceRegistry
@@ -19,7 +19,7 @@ import {
  */
 export type StepStructuralBodyPlan = {
   structuralMeshIndices: number[];
-  structuralBodyBounds: StepBodyBounds[];
+  structuralBodies: StepBodyShape[];
   excludedBodyCount: number;
   payloadContactFaceByLoadId: Record<string, string>;
 };
@@ -30,11 +30,11 @@ export type StepStructuralBodyPlan = {
  * the mesher can perform one deterministic OCC union per requested assembly
  * component without touching unrelated bodies.
  */
-export function stepFuseBodyGroups(study: Study, registry: StepFaceRegistry): StepBodyBounds[][] {
+export function stepFuseBodyGroups(study: Study, registry: StepFaceRegistry): StepBodyShape[][] {
   return stepFuseMeshIndexGroups(study, registry).map((meshIndices) => meshIndices.map((meshIndex) => {
-    const bounds = stepBodyBoundsForMesh(registry, meshIndex);
-    if (!bounds) throw new Error(`Could not determine STEP body bounds for Boolean fuse body ${meshIndex + 1}.`);
-    return bounds;
+    const shape = stepBodyShapeForMesh(registry, meshIndex);
+    if (!shape) throw new Error(`Could not measure STEP body ${meshIndex + 1} for its Boolean fuse.`);
+    return shape;
   }));
 }
 
@@ -55,8 +55,8 @@ export function stepMaterialBodyIdentities(study: Study, registry: StepFaceRegis
     }
   }
   return registry.meshes.flatMap((_mesh, meshIndex) => {
-    const bounds = stepBodyBoundsForMesh(registry, meshIndex);
-    return bounds ? [{ name: bodyElementBlockName(`step-object-${meshIndex + 1}`), bounds }] : [];
+    const shape = stepBodyShapeForMesh(registry, meshIndex);
+    return shape ? [{ name: bodyElementBlockName(`step-object-${meshIndex + 1}`), shape }] : [];
   });
 }
 
@@ -151,10 +151,10 @@ export function planStepStructuralBodies(study: Study, registry: StepFaceRegistr
   // failure, so activate this workflow only when the study identifies one.
   if (structuralMeshIndices.size !== 1) return null;
   const structural = [...structuralMeshIndices];
-  const structuralBodyBounds = structural
-    .map((meshIndex) => stepBodyBoundsForMesh(registry, meshIndex))
-    .filter((bounds): bounds is StepBodyBounds => Boolean(bounds));
-  if (structuralBodyBounds.length !== structural.length) return null;
+  const structuralBodies = structural
+    .map((meshIndex) => stepBodyShapeForMesh(registry, meshIndex))
+    .filter((shape): shape is StepBodyShape => Boolean(shape));
+  if (structuralBodies.length !== structural.length) return null;
 
   const payloadContactFaceByLoadId: Record<string, string> = {};
   for (const load of study.loads) {
@@ -171,7 +171,7 @@ export function planStepStructuralBodies(study: Study, registry: StepFaceRegistr
       continue;
     }
     if (structuralMeshIndices.has(payloadMeshIndex)) continue;
-    const bounds = stepBodyBoundsForMesh(registry, payloadMeshIndex);
+    const bounds = stepBodyShapeForMesh(registry, payloadMeshIndex);
     if (!bounds) return null;
     const direction = normalizedDirection(load.parameters.direction);
     const contactPoint = supportPointOnBounds(bounds, direction);
@@ -184,7 +184,7 @@ export function planStepStructuralBodies(study: Study, registry: StepFaceRegistr
   if (Object.keys(payloadContactFaceByLoadId).length === 0) return null;
   return {
     structuralMeshIndices: structural,
-    structuralBodyBounds,
+    structuralBodies,
     excludedBodyCount: nonEmptyMeshIndices.length - structural.length,
     payloadContactFaceByLoadId
   };

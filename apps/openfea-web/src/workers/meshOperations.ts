@@ -55,7 +55,7 @@ export async function runMeshOperation(
   const meshed = await intake.meshStepToMshV2(new Uint8Array(request.payload.stepContent), {
     elementOrder: request.payload.elementOrder,
     meshSizeMm: request.payload.meshSizeMm,
-    structuralBodyBounds: request.payload.structuralBodyBounds,
+    structuralBodies: request.payload.structuralBodies,
     fuseBodyGroups: request.payload.fuseBodyGroups,
     bodyIdentities: request.payload.bodyIdentities,
     preservePartIdentity: request.payload.preservePartIdentity,

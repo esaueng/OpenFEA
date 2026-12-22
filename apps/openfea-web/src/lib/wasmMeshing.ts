@@ -201,7 +201,7 @@ async function meshWorkerRunExclusive(options: WasmMeshOptions, cancellationGene
   let displayFrame: DisplayFrameTransform | undefined;
   let payloadContacts: PayloadContact[] = [];
   let stepStructuralBodyPlan: import("../stepStructuralBodies").StepStructuralBodyPlan | undefined;
-  let stepFuseBodyGroups: import("@openfea/mesh-intake").StepBodyBounds[][] | undefined;
+  let stepFuseBodyGroups: import("@openfea/mesh-intake").StepBodyShape[][] | undefined;
   let stepBodyIdentities: import("@openfea/mesh-intake").StepBodyIdentity[] | undefined;
   let localSizingPlan: MeshLocalSizingPlan | null = null;
   let localSizingReport: import("@openfea/mesh-intake").LocalSizingReport | undefined;
@@ -284,7 +284,7 @@ async function meshWorkerRunExclusive(options: WasmMeshOptions, cancellationGene
         elementOrder,
         units: geometry.units ?? "mm",
         meshSizeMm: options.meshSizeMm,
-        structuralBodyBounds: stepStructuralBodyPlan?.structuralBodyBounds,
+        structuralBodies: stepStructuralBodyPlan?.structuralBodies,
         fuseBodyGroups: stepFuseBodyGroups,
         bodyIdentities: stepBodyIdentities,
         preservePartIdentity: study.contacts.some((connection) => connection.type === "tie" || connection.type === "contact"),

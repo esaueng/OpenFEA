@@ -55,8 +55,8 @@ describe("multi-body STEP fusion", () => {
 
 describe("per-body STEP meshing (plan 036 R1.3)", () => {
   const SERIES_BODIES = [
-    { name: "body:step-object-1", bounds: { min: [0, 0, 0] as [number, number, number], max: [60, 20, 20] as [number, number, number] } },
-    { name: "body:step-object-2", bounds: { min: [60, 0, 0] as [number, number, number], max: [100, 20, 20] as [number, number, number] } }
+    { name: "body:step-object-1", shape: { min: [0, 0, 0] as [number, number, number], max: [60, 20, 20] as [number, number, number] } },
+    { name: "body:step-object-2", shape: { min: [60, 0, 0] as [number, number, number], max: [100, 20, 20] as [number, number, number] } }
   ];
   /** Tet4 reproduces the linear series-bar field exactly; this absorbs linear-solve round-off. */
   const CLOSED_FORM_RELATIVE_TOLERANCE = 1e-6;
@@ -115,8 +115,8 @@ describe("per-body STEP meshing (plan 036 R1.3)", () => {
       elementOrder: 1,
       meshSizeMm: 8,
       bodyIdentities: [
-        { name: "body:step-object-1", bounds: { min: [0, -10, 0], max: [160, 10, 10] } },
-        { name: "body:step-object-2", bounds: { min: [-10, -30, 0], max: [10, 30, 10] } }
+        { name: "body:step-object-1", shape: { min: [0, -10, 0], max: [160, 10, 10] } },
+        { name: "body:step-object-2", shape: { min: [-10, -30, 0], max: [10, 30, 10] } }
       ]
     })).rejects.toThrow(/STEP bodies overlap[\s\S]*use one material for the whole model\.$/);
   });
