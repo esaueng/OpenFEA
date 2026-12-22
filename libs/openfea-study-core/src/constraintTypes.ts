@@ -17,6 +17,7 @@ const stiffnessProblem = { id: "stiffness", message: (name: string) => `Elastic 
 export const CONSTRAINT_DEFINITIONS: Record<ConstraintType, BoundaryDefinition> = {
   fixed: {
     label: "Fixed",
+    noun: "fixed support",
     help: "Holds the face still in the chosen directions, all three by default.",
     physics: "structural",
     selection: "face",
@@ -36,6 +37,7 @@ export const CONSTRAINT_DEFINITIONS: Record<ConstraintType, BoundaryDefinition> 
   },
   prescribed_displacement: {
     label: "Displacement",
+    noun: "prescribed displacement",
     help: "Moves the face a set distance along one axis. Zero holds it still along that axis.",
     physics: "structural",
     selection: "face",
@@ -54,6 +56,7 @@ export const CONSTRAINT_DEFINITIONS: Record<ConstraintType, BoundaryDefinition> 
   },
   symmetry: {
     label: "Symmetry",
+    noun: "symmetry support",
     help: "Holds a flat face only in its normal direction, like a roller or a symmetry plane.",
     physics: "structural",
     selection: "face",
@@ -70,7 +73,9 @@ export const CONSTRAINT_DEFINITIONS: Record<ConstraintType, BoundaryDefinition> 
   },
   elastic_support: {
     label: "Elastic",
+    noun: "elastic support",
     help: "Rests the face on springs, like a rubber pad or soil.",
+    caution: "Winkler foundation: independent linear springs per unit area, normal and tangential to each face. They pull as well as push (no lift-off) and do not spread load through the foundation.",
     physics: "structural",
     selection: "face",
     labelPrefix: "ES",
@@ -88,6 +93,7 @@ export const CONSTRAINT_DEFINITIONS: Record<ConstraintType, BoundaryDefinition> 
   },
   prescribed_temperature: {
     label: "Temperature",
+    noun: "fixed temperature",
     help: "Keeps the face at a set temperature.",
     physics: "thermal",
     selection: "face",
@@ -97,12 +103,13 @@ export const CONSTRAINT_DEFINITIONS: Record<ConstraintType, BoundaryDefinition> 
     controls: [],
     multiFace: "each",
     parameters: CONSTRAINT_PARAMETER_SCHEMAS.prescribed_temperature,
-    problems: { value: { id: "value", message: (name) => `Boundary temperature ${name} needs a value above absolute zero.` } },
+    problems: { value: { id: "value", message: (name) => `Fixed temperature ${name} needs a value above absolute zero.` } },
     defaultParameters: () => defaultQuantities(temperature, "°C"),
-    describe: (entry, context) => `Prescribed temperature (${describeQuantity(Number(entry.parameters.value ?? 20), "temperature", context)})`
+    describe: (entry, context) => `Fixed temperature (${describeQuantity(Number(entry.parameters.value ?? 20), "temperature", context)})`
   },
   unsupported: {
     label: "Not supported",
+    noun: "unsupported entry",
     help: "Made by a newer version of OpenFEA. It is kept and saved, but this version cannot apply it.",
     physics: null,
     selection: "face",

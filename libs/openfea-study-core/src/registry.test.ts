@@ -66,8 +66,8 @@ describe("support and load registries", () => {
   it("describes entries in the project's units", () => {
     const context = (unitSystem: "SI" | "US") => ({ unitSystem, formatNumber: (value: number) => String(Number(value.toPrecision(4))) });
     const boundary = createConstraint("prescribed_temperature", { id: "t", selectionRef: "face-a", parameters: { value: 100 } });
-    expect(CONSTRAINT_DEFINITIONS.prescribed_temperature.describe(boundary, context("SI"))).toBe("Prescribed temperature (100\u00a0°C)");
-    expect(CONSTRAINT_DEFINITIONS.prescribed_temperature.describe(boundary, context("US"))).toBe("Prescribed temperature (212\u00a0°F)");
+    expect(CONSTRAINT_DEFINITIONS.prescribed_temperature.describe(boundary, context("SI"))).toBe("Fixed temperature (100\u00a0°C)");
+    expect(CONSTRAINT_DEFINITIONS.prescribed_temperature.describe(boundary, context("US"))).toBe("Fixed temperature (212\u00a0°F)");
     const flux = createLoad("heat_flux", { id: "q", selectionRef: "face-a" });
     expect(LOAD_DEFINITIONS.heat_flux.describe(flux, context("SI"))).toBe("Heat flux 10000\u00a0W/m²");
     expect(LOAD_DEFINITIONS.heat_flux.describe(flux, context("US"))).toBe("Heat flux 3170\u00a0BTU/(h·ft²)");

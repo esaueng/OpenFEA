@@ -87,6 +87,9 @@ const MaterialPrintProfileSchema = z
     }
   });
 
+/** Far above any solid, so only a unit mistake exceeds it. */
+export const MAX_THERMAL_EXPANSION_PER_KELVIN = 1e-3;
+
 export const MaterialSchema = z.object({
   id: z.string(),
   name: z.string(),
@@ -108,7 +111,7 @@ export const MaterialSchema = z.object({
    * temperature. Zero and negative values are real for a few alloys and
    * ceramics, so only the magnitude is bounded.
    */
-  thermalExpansionCoefficient: z.number().min(-1e-3).max(1e-3).optional(),
+  thermalExpansionCoefficient: z.number().min(-MAX_THERMAL_EXPANSION_PER_KELVIN).max(MAX_THERMAL_EXPANSION_PER_KELVIN).optional(),
   printProfile: MaterialPrintProfileSchema.optional()
 });
 

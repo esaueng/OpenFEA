@@ -7,6 +7,7 @@ export * from "./constraintTypes";
 export * from "./loadTypes";
 export * from "./materialProperties";
 export * from "./resultFields";
+export * from "./studySteps";
 export * from "./studyTypeLabels";
 export * from "./studyTypes";
 export * from "./validation";

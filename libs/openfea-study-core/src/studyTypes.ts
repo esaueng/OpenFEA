@@ -1,5 +1,6 @@
-import type { CustomMaterial, Diagnostic, DynamicSolverSettings, GeometryReference, ModalSolverSettings, NamedSelection, ResultFieldType, Study, StudyType, SupportedStudyType } from "@openfea/schema";
+import type { CustomMaterial, DynamicSolverSettings, GeometryReference, ModalSolverSettings, NamedSelection, ResultFieldType, Study, StudyType, SupportedStudyType } from "@openfea/schema";
 import type { Physics } from "./boundaryDefinition";
+import { STUDY_STEPS, type StudyStep } from "./studySteps";
 import { STUDY_TYPE_LABELS } from "./studyTypeLabels";
 import {
   diagnostic,
@@ -13,12 +14,10 @@ import {
   meshDiagnostics,
   supportDiagnostics,
   unsupportedStudyDiagnostic,
+  type StudyDiagnostic,
   type StudyEntryRules,
   type StudyValidationContext
 } from "./validation";
-
-export const STUDY_STEPS = ["model", "material", "supports", "loads", "mesh", "run", "results"] as const;
-export type StudyStep = (typeof STUDY_STEPS)[number];
 
 /** The words a study type uses for its supports and loads. */
 export interface StudyTerms {
@@ -32,7 +31,7 @@ export interface StudyTerms {
 }
 
 type StudyOf<K extends StudyType> = Extract<Study, { type: K }>;
-type Validate = (study: Study, customMaterials: readonly CustomMaterial[], context: StudyValidationContext) => Diagnostic[];
+type Validate = (study: Study, customMaterials: readonly CustomMaterial[], context: StudyValidationContext) => StudyDiagnostic[];
 
 /**
  * Everything the app knows about an analysis type except how to solve it. No
@@ -177,64 +176,64 @@ export function isStructuralStudyType(type: StudyType): boolean {
 }
 
 /** Everything that keeps `study` from being solved. Only the study's own definition can clear it. */
-export function validateStudy(study: Study, customMaterials: readonly CustomMaterial[] = [], context: StudyValidationContext = {}): Diagnostic[] {
+export function validateStudy(study: Study, customMaterials: readonly CustomMaterial[] = [], context: StudyValidationContext = {}): StudyDiagnostic[] {
   const definition = Object.hasOwn(STUDY_TYPES, study.type) ? studyTypeDefinition(study) : undefined;
   return definition ? definition.validate(study, customMaterials, context) : [unsupportedStudyDiagnostic(study)];
 }
 
-export function validateStaticStressStudy(study: Study, customMaterials: readonly CustomMaterial[] = [], context: StudyValidationContext = {}): Diagnostic[] {
+export function validateStaticStressStudy(study: Study, customMaterials: readonly CustomMaterial[] = [], context: StudyValidationContext = {}): StudyDiagnostic[] {
   const rules = STUDY_TYPES.static_stress;
   return [
     ...materialDiagnostics(study, rules, customMaterials, context),
-    ...(study.constraints.length ? [] : [diagnostic("validation-support", "Choose where the part is held fixed.")]),
+    ...(study.constraints.length ? [] : [diagnostic("supports", "validation-support", "Choose where the part is held fixed.")]),
     ...supportDiagnostics(study, rules),
     ...elasticRestraintDiagnostics(study),
-    ...(study.loads.length || drivenByImposedMotion(study) ? [] : [diagnostic("validation-load", "Choose where force, pressure, or payload weight is applied.")]),
+    ...(study.loads.length || drivenByImposedMotion(study) ? [] : [diagnostic("loads", "validation-load", "Choose where force, pressure, or payload weight is applied.")]),
     ...loadCaseDiagnostics(study, rules.usesLoadCombinations),
     ...loadDiagnostics(study, rules),
     ...meshDiagnostics(study)
   ];
 }
 
-export function validateDynamicStructuralStudy(study: Study, customMaterials: readonly CustomMaterial[] = [], context: StudyValidationContext = {}): Diagnostic[] {
+export function validateDynamicStructuralStudy(study: Study, customMaterials: readonly CustomMaterial[] = [], context: StudyValidationContext = {}): StudyDiagnostic[] {
   const rules = STUDY_TYPES.dynamic_structural;
   const settings = study.solverSettings as DynamicSolverSettings;
   return [
     ...materialDiagnostics(study, rules, customMaterials, context),
     ...loadDiagnostics(study, rules),
-    ...(study.loads.length ? [] : [diagnostic("validation-load", "Choose where force, pressure, or payload weight is applied.")]),
+    ...(study.loads.length ? [] : [diagnostic("loads", "validation-load", "Choose where force, pressure, or payload weight is applied.")]),
     ...loadCaseDiagnostics(study, rules.usesLoadCombinations),
     ...meshDiagnostics(study),
-    ...(study.constraints.length || settings.allowFreeMotion === true ? [] : [diagnostic("validation-dynamic-support", "Add at least one support or enable free motion for the dynamic run.")]),
+    ...(study.constraints.length || settings.allowFreeMotion === true ? [] : [diagnostic("supports", "validation-dynamic-support", "Add at least one support or enable free motion for the dynamic run.")]),
     ...supportDiagnostics(study, rules),
     ...elasticRestraintDiagnostics(study),
     ...dynamicSettingsDiagnostics(settings)
   ];
 }
 
-export function validateModalStudy(study: Study, customMaterials: readonly CustomMaterial[] = [], context: StudyValidationContext = {}): Diagnostic[] {
+export function validateModalStudy(study: Study, customMaterials: readonly CustomMaterial[] = [], context: StudyValidationContext = {}): StudyDiagnostic[] {
   const rules = STUDY_TYPES.modal_analysis;
   const { modeCount } = study.solverSettings as ModalSolverSettings;
   return [
     ...materialDiagnostics(study, rules, customMaterials, context),
-    ...(study.constraints.length ? [] : [diagnostic("validation-modal-support", "Add at least one support for modal analysis.")]),
+    ...(study.constraints.length ? [] : [diagnostic("supports", "validation-modal-support", "Add at least one support for modal analysis.")]),
     ...supportDiagnostics(study, rules),
     ...elasticRestraintDiagnostics(study),
     ...meshDiagnostics(study),
-    ...(Number.isInteger(modeCount) && modeCount >= 1 && modeCount <= 10 ? [] : [diagnostic("validation-modal-mode-count", "Modal mode count must be from 1 through 10.")])
+    ...(Number.isInteger(modeCount) && modeCount >= 1 && modeCount <= 10 ? [] : [diagnostic("run", "validation-modal-mode-count", "Modal mode count must be from 1 through 10.")])
   ];
 }
 
-export function validateSteadyStateThermalStudy(study: Study, customMaterials: readonly CustomMaterial[] = [], context: StudyValidationContext = {}): Diagnostic[] {
+export function validateSteadyStateThermalStudy(study: Study, customMaterials: readonly CustomMaterial[] = [], context: StudyValidationContext = {}): StudyDiagnostic[] {
   const rules = STUDY_TYPES.steady_state_thermal;
   // Without a prescribed temperature the conduction system is singular: every
   // solution shifted by a constant is equally valid.
   const held = study.constraints.some((constraint) => constraint.type === "prescribed_temperature");
   return [
     ...materialDiagnostics(study, rules, customMaterials, context),
-    ...(held ? [] : [diagnostic("validation-thermal-support", "Prescribe at least one boundary temperature.")]),
+    ...(held ? [] : [diagnostic("supports", "validation-thermal-support", "Prescribe at least one boundary temperature.")]),
     ...supportDiagnostics(study, rules),
-    ...(hasHeatFlowDriver(study) ? [] : [diagnostic("validation-thermal-load", "Add a heat load, or fix two faces at different temperatures so heat flows between them.")]),
+    ...(hasHeatFlowDriver(study) ? [] : [diagnostic("loads", "validation-thermal-load", "Add a heat load, or fix two faces at different temperatures so heat flows between them.")]),
     ...loadDiagnostics(study, rules),
     ...meshDiagnostics(study)
   ];

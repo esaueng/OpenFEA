@@ -19,6 +19,7 @@ function loadDefinition(type: SupportedLoadType, physics: "structural" | "therma
   const quantities: readonly QuantityInput[] = [{ key: "value", ...quantity }];
   return {
     ...text,
+    noun: text.label.toLowerCase(),
     physics,
     selection,
     labelPrefix: "L",
@@ -36,7 +37,7 @@ function loadDefinition(type: SupportedLoadType, physics: "structural" | "therma
 export const LOAD_DEFINITIONS: Record<LoadType, BoundaryDefinition> = {
   force: loadDefinition("force", "structural", {
     label: "Force",
-    help: "A total force spread over the face by area. The arrow's position does not change the solve.",
+    help: "A total force spread over the face by area. Its visual point does not affect the solve.",
     storedUnits: "N",
     quantity: { label: "Force", kind: "force", defaultValue: 500 },
     multiFace: "shared",
@@ -80,7 +81,7 @@ export const LOAD_DEFINITIONS: Record<LoadType, BoundaryDefinition> = {
   remote_force: loadDefinition("remote_force", "structural", {
     label: "Remote force",
     help: "A force acting at a point away from the face, applied as a force and a moment.",
-    caution: "Distributed force and moment only; this is not a rigid coupling.",
+    caution: "Distributed force and moment only; this is not a rigid MPC coupling.",
     storedUnits: "N",
     quantity: { label: "Force", kind: "force", defaultValue: 500 },
     controls: ["remote_point"],
@@ -107,7 +108,8 @@ export const LOAD_DEFINITIONS: Record<LoadType, BoundaryDefinition> = {
     help: "Heat entering through the face. A negative value takes heat out.",
     storedUnits: "W/m²",
     quantity: { label: "Inward heat flux", kind: "heat_flux", defaultValue: 10_000, signed: true },
-    multiFace: false
+    multiFace: "each",
+    multiFaceNote: { row: "full value on each face", form: (faceCount) => `The full heat flux enters each of the ${faceCount} faces.` }
   }),
   heat_generation: loadDefinition("heat_generation", "thermal", {
     label: "Heat generation",
@@ -119,6 +121,7 @@ export const LOAD_DEFINITIONS: Record<LoadType, BoundaryDefinition> = {
   }),
   unsupported: {
     label: "Not supported",
+    noun: "unsupported entry",
     help: "Made by a newer version of OpenFEA. It is kept and saved, but this version cannot apply it.",
     physics: null,
     selection: "face",

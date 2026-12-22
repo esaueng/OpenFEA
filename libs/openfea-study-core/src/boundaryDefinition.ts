@@ -50,6 +50,8 @@ export interface ParameterSchema {
 export interface BoundaryDefinition {
   /** Standard engineering name, shown as the choice in the panels. */
   label: string;
+  /** The same thing in running text: "Add fixed support", "Fixed support added". */
+  noun: string;
   /** What it does, in one plain sentence. */
   help: string;
   /** Limits of the model the user should know before relying on it. */

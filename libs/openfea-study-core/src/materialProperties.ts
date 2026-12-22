@@ -10,7 +10,7 @@ export interface MaterialPropertyDefinition {
 
 export const MATERIAL_PROPERTIES: Record<MaterialProperty, MaterialPropertyDefinition> = {
   youngsModulus: { label: "Young's modulus", kind: "strength" },
-  poissonRatio: { label: "Poisson ratio", kind: "ratio" },
+  poissonRatio: { label: "Poisson's ratio", kind: "ratio" },
   density: { label: "Density", kind: "density" },
   yieldStrength: { label: "Yield strength", kind: "strength" },
   ultimateStrength: { label: "Ultimate strength", kind: "strength" },
