@@ -280,10 +280,10 @@ describe("assembly connections", () => {
     expect(html.match(/<div class="load-case-row connection-row">/g)).toHaveLength(2);
     // One chip, on the contact row only: tied and fused rows are not approximated that way.
     expect(html.match(/<span class="result-tier-chip approximation"[^>]*>Penalty contact \(approximation\)<\/span>/g)).toHaveLength(1);
-    const contactRow = html.slice(html.indexOf("Frictionless contact</strong>"), html.indexOf("Tied</strong>"));
+    const contactRow = html.slice(html.indexOf("Contact</strong>"), html.indexOf("Tied</strong>"));
     expect(contactRow).toContain("Penalty contact (approximation)");
     // The draft form defaults to Tied, so the draft callout is not what carries the caveat here.
-    expect(html).not.toContain("node-to-surface penalty contact. Large sliding");
+    expect(html).not.toContain("Large sliding is not covered");
   });
 });
 

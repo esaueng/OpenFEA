@@ -233,13 +233,13 @@ describe("studies", () => {
 
   test("another analysis type is another study, and the first keeps its setup and results", async () => {
     await solveSample();
-    goTo("Run");
-    fireEvent.click(screen.getByRole("button", { name: "Thermal" }));
+    openStudies();
+    const menu = () => within(screen.getByRole("dialog", { name: "Studies" }));
+    fireEvent.click(menu().getByRole("button", { name: "Add Thermal study" }));
     expect(screen.getByRole("button", { name: "Study: Steady-State Thermal" })).toBeTruthy();
     expect(viewerProps().resultsEligible).toBe(false);
     openStudies();
-    const menu = within(screen.getByRole("dialog", { name: "Studies" }));
-    fireEvent.click(menu.getByRole("button", { name: /^Static Stress/ }));
+    fireEvent.click(menu().getByRole("button", { name: /^Static Stress/ }));
     goTo("Results");
     expect(viewerProps()).toMatchObject({ resultsEligible: true, resultsStale: false });
   });

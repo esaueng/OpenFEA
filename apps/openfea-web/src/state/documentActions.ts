@@ -152,10 +152,12 @@ export function createDocumentActions(runtime: WorkspaceRuntime) {
     },
 
     setConnections(contacts: MeshConnection[]): void {
-      editStudy("Edit connections", (study) => ({
-        study: patchedStudy(study, { contacts, meshSettings: meshSettingsWithoutMesh(study.meshSettings) }),
-        message: "Assembly connections updated. Regenerate the mesh."
-      }));
+      editStudy("Edit connections", (study) => meshedConnections(contacts) === meshedConnections(study.contacts)
+        ? { study: patchedStudy(study, { contacts }), message: "Contact updated." }
+        : {
+            study: patchedStudy(study, { contacts, meshSettings: meshSettingsWithoutMesh(study.meshSettings) }),
+            message: "Assembly connections updated. Regenerate the mesh."
+          });
     },
 
     setMeshLocalSizing(localSizing: MeshLocalSize[]): void {
@@ -258,4 +260,9 @@ export function createDocumentActions(runtime: WorkspaceRuntime) {
       return withMessage({ ...state, document }, document.lastChange);
     });
   }
+}
+
+/** What the mesh takes from the connections. Whether a contact opens or rubs is read by the solver alone. */
+function meshedConnections(connections: readonly MeshConnection[]): string {
+  return JSON.stringify(connections.map(({ id, type, source, target }) => [id, type, source, target]));
 }

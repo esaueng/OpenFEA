@@ -194,7 +194,7 @@ function residualLine(residual: number, kind: SolveRecord["equations"]["residual
 }
 
 /** A load spread over this many periods of the first mode overshoots its static response by at most 1/(10π), about 3%. */
-const SLOW_LOAD_PERIODS = 10;
+export const SLOW_LOAD_PERIODS = 10;
 
 function timeStepLine(transient: NonNullable<StructuralResultSummary["transient"]>, frequencyHz: number | undefined, loadProfile: string | undefined): QualityLine | null {
   if (frequencyHz === undefined) return null;

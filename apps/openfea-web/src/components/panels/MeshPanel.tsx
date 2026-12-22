@@ -1,6 +1,6 @@
 /* Step panel extracted from RightPanel.tsx: file move only, no behavior change.
    Shared contracts live in ./RightPanelProps; panels never import each other. */
-import { useMemo, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 import "../../styles/result-quality.css";
 
 import { AlertTriangle, Eye, Grid3X3, Plus, ScanLine, Wrench, X } from "lucide-react";
@@ -19,12 +19,17 @@ import { stepGeometryMetadataForProject } from "../../stepGeometryState";
 import { formatDisplayNumber, formatLength, lengthForUnits, stressForUnits, type UnitSystem } from "../../unitDisplay";
 
 import type { RightPanelProps } from "./RightPanelProps";
+import { ContactBehavior } from "./ContactBehavior";
 import { MeshQualityCard } from "./MeshQualityCard";
 import { MeshLocalSizingSection } from "./MeshLocalSizingSection";
 import { useStepMeshPlan } from "./useStepMeshPlan";
 import { Panel, meshPresetDescription, structuralLoadCasesForPanel } from "./PanelChrome";
 import { MESH_PRESETS } from "./RightPanelProps";
 import { Callout, Collapsible, HelpLabel, Info, SectionTitle, capitalize, selectionLabelForPanel } from "./PanelChrome";
+
+const CONNECTION_LABELS: Record<MeshConnection["type"], string> = { tie: "Tied", contact: "Contact", fuse: "Boolean fuse" };
+const CONNECTION_TYPES = Object.keys(CONNECTION_LABELS) as MeshConnection["type"][];
+
 export function MeshPanel({ project, displayModel, study, selectedFace, viewMode, onViewModeChange, onGenerateMesh, onConnectionsChange, onMeshLocalSizingChange, onCancelMesh, meshPhaseProgress, showWorstMeshElements = false, onShowWorstMeshElementsChange, meshError, onRepairModel, isRepairingModel = false, onRunMeshConvergence, onCancelMeshConvergence, convergenceBusy = false, convergenceProgress = "" }: RightPanelProps) {
   const unitSystem = project.unitSystem;
   const [preset, setPreset] = useState<MeshQuality>(study.meshSettings.preset);
@@ -80,7 +85,7 @@ export function MeshPanel({ project, displayModel, study, selectedFace, viewMode
       {displayModel.bodyCount > 1 || study.contacts.length ? (
         <section className="load-case-editor" aria-label="Assembly connections">
           <SectionTitle>Assembly connections</SectionTitle>
-          <label className="field">Behavior<select value={connectionType} onChange={(event) => setConnectionType(event.currentTarget.value as MeshConnection["type"])}><option value="tie">Tied</option><option value="contact">Frictionless contact</option><option value="fuse">Boolean fuse</option></select></label>
+          <label className="field">Behavior<select value={connectionType} onChange={(event) => setConnectionType(event.currentTarget.value as MeshConnection["type"])}>{CONNECTION_TYPES.map((type) => <option key={type} value={type}>{CONNECTION_LABELS[type]}</option>)}</select></label>
           <label className="field">Source face<select value={connectionSource} onChange={(event) => setConnectionSource(event.currentTarget.value)}>{faceSelections.map((selection) => <option key={selection.id} value={selection.id}>{selection.name}</option>)}</select></label>
           <label className="field">Target face<select value={connectionTarget} onChange={(event) => setConnectionTarget(event.currentTarget.value)}>{faceSelections.map((selection) => <option key={selection.id} value={selection.id}>{selection.name}</option>)}</select></label>
           <button className="secondary wide" type="button" disabled={!connectionSource || !connectionTarget || connectionSource === connectionTarget || !onConnectionsChange} onClick={() => onConnectionsChange?.([...study.contacts, {
@@ -92,8 +97,22 @@ export function MeshPanel({ project, displayModel, study, selectedFace, viewMode
             kinematics: "small_sliding",
             status: "ready"
           }])}><Plus size={16} />Add connection</button>
-          {study.contacts.map((connection) => <div className="load-case-row connection-row" key={connection.id}><span><strong>{connection.type === "tie" ? "Tied" : connection.type === "contact" ? "Frictionless contact" : "Boolean fuse"}</strong>{connection.type === "contact" && <span className="result-tier-chip approximation" title="Small-sliding, frictionless node-to-surface penalty contact">Penalty contact (approximation)</span>}<small>{selectionLabelForPanel(study, connection.source)} → {selectionLabelForPanel(study, connection.target)}</small></span><button className="remove-glyph" type="button" aria-label="Remove connection" onClick={() => onConnectionsChange?.(study.contacts.filter((candidate) => candidate.id !== connection.id))}><X size={15} /></button></div>)}
-          {connectionType === "contact" && <Callout>Small-sliding, frictionless node-to-surface penalty contact. Large sliding and friction are outside this beta.</Callout>}
+          {study.contacts.map((connection) => (
+            <Fragment key={connection.id}>
+              <div className="load-case-row connection-row">
+                <span>
+                  <strong>{CONNECTION_LABELS[connection.type]}</strong>
+                  {connection.type === "contact" && !connection.separation && <span className="result-tier-chip approximation" title="A stiff layer holds the faces together, so they can overlap very slightly.">Penalty contact (approximation)</span>}
+                  <small>{selectionLabelForPanel(study, connection.source)} → {selectionLabelForPanel(study, connection.target)}</small>
+                </span>
+                <button className="remove-glyph" type="button" aria-label="Remove connection" onClick={() => onConnectionsChange?.(study.contacts.filter((candidate) => candidate.id !== connection.id))}><X size={15} /></button>
+              </div>
+              {connection.type === "contact" && (
+                <ContactBehavior study={study} contact={connection} onChange={(contact) => onConnectionsChange?.(study.contacts.map((candidate) => candidate.id === contact.id ? contact : candidate))} />
+              )}
+            </Fragment>
+          ))}
+          {connectionType === "contact" && <Callout>The faces stay together and slide without friction. In a static study you can let them open and add friction once the contact is in the list. Large sliding is not covered.</Callout>}
         </section>
       ) : null}
       {previewOnlyGeometry && <p className="panel-warning" role="alert">{PREVIEW_ONLY_GEOMETRY_NOTICE}</p>}

@@ -1,5 +1,8 @@
-import { STUDY_TYPES, validateStudy, type StudyStep, type StudyTerms, type StudyValidationContext } from "@openfea/study-core";
-import type { CustomMaterial, Study } from "@openfea/schema";
+import { geometrySourceForStudy } from "@openfea/core-adapter";
+import { STUDY_TYPES, validateStudy, yields, type StudyStep, type StudyTerms, type StudyValidationContext } from "@openfea/study-core";
+import type { CustomMaterial, DisplayModel, Project, Study } from "@openfea/schema";
+import { isPreviewOnlyGeometry, PREVIEW_ONLY_GEOMETRY_NOTICE } from "./geometryFormats";
+import { stepGeometryMetadataForProject, stepGeometryNeedsRepair } from "./stepGeometryState";
 
 export interface RunReadinessItem {
   /** Stable row key (the stepper maps rows to steps by it); not always the copy shown. */
@@ -119,13 +122,39 @@ function capitalize(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
+const RUN_SETTINGS_ROW = "Run settings valid";
+const LINEAR_SAMPLE_CANNOT_YIELD = "The bracket sample is meshed with linear elements, which cannot follow yielding. Turn off “Material can yield”, or use it on a part imported from a STEP file.";
+
+/** Quadratic elements turn inside out around the bracket's holes, so its mesh is always linear. */
+function meshesWithLinearElements(study: Study, displayModel: DisplayModel): boolean {
+  const source = geometrySourceForStudy(study, displayModel);
+  return source?.kind === "sample_procedural" && source.sampleId === "bracket";
+}
+
+const CLOSED_SOLID_ROW = "Closed STEP solid";
+const MESHABLE_GEOMETRY_ROW = "Meshable geometry (STEP)";
+
+/** What the geometry itself keeps from being meshed or solved, in rows like the study's own. A part that has a mesh is judged by that. */
+export function geometryBlockers(project: Pick<Project, "geometryFiles"> | null, displayModel: DisplayModel | null, study: Study | null): RunReadinessItem[] {
+  if ((study?.meshSettings.summary?.artifacts as Record<string, unknown> | undefined)?.actualCoreModel) return [];
+  const blocker = (label: string, reason: string): RunReadinessItem => ({ label, done: false, blockers: [reason] });
+  return [
+    ...(stepGeometryNeedsRepair(project)
+      ? [blocker(CLOSED_SOLID_ROW, stepGeometryMetadataForProject(project)?.message ?? "The STEP file has open or invalid surfaces, so it does not enclose a solid.")]
+      : []),
+    ...(isPreviewOnlyGeometry(displayModel) ? [blocker(MESHABLE_GEOMETRY_ROW, PREVIEW_ONLY_GEOMETRY_NOTICE)] : []),
+    ...(study && displayModel && yields(study) && meshesWithLinearElements(study, displayModel) ? [blocker(RUN_SETTINGS_ROW, LINEAR_SAMPLE_CANNOT_YIELD)] : [])
+  ];
+}
+
 /**
  * The workflow step that resolves an unmet readiness row, with its rail label, so
  * the Run panel can offer "Go to <step>" beside each blocker. Rows the Run step
  * resolves itself (solver settings, unclaimed study diagnostics) return null.
  * Mirrors the stepper's own row-to-step map in StepNav.
  */
-export function readinessItemStep(label: string): { step: "material" | "supports" | "loads" | "mesh"; stepLabel: string } | null {
+export function readinessItemStep(label: string): { step: "model" | "material" | "supports" | "loads" | "mesh"; stepLabel: string } | null {
+  if (label === CLOSED_SOLID_ROW || label === MESHABLE_GEOMETRY_ROW) return { step: "model", stepLabel: "Model" };
   const row = READINESS_ROWS.find((candidate) => candidate.label === label);
   return row && row.step !== "run" ? { step: row.step, stepLabel: capitalize(row.step) } : null;
 }

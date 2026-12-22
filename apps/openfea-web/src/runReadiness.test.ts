@@ -1,7 +1,8 @@
 import { describe, expect, test } from "vitest";
 import { validateStudy } from "@openfea/study-core";
-import { StudySchema, type Study } from "@openfea/schema";
-import { MESH_BUILT_ON_RUN_NOTE, blockingReadinessItems, readinessForStudy, readinessItemStep, readinessItemText, studyHasGeneratedMesh } from "./runReadiness";
+import { StudySchema, type DisplayModel, type Project, type Study } from "@openfea/schema";
+import { sampleProject } from "./state/testSupport";
+import { MESH_BUILT_ON_RUN_NOTE, blockingReadinessItems, geometryBlockers, readinessForStudy, readinessItemStep, readinessItemText, studyHasGeneratedMesh } from "./runReadiness";
 
 describe("readinessItemStep", () => {
   test("links each fixable readiness row to the step that resolves it", () => {
@@ -269,5 +270,38 @@ describe("run readiness", () => {
 
     const zeroFlux = { ...thermalStudy, loads: [{ ...(thermalStudy.loads[0] as object), parameters: { value: 0, units: "W/m²" } }] } as unknown as Study;
     expect(readinessForStudy(zeroFlux).find((item) => item.label === "Load added")?.done).toBe(false);
+  });
+});
+
+describe("geometry that cannot be meshed", () => {
+  const unmeshed = { ...readyStaticStudy, meshSettings: { preset: "medium", status: "not_started" } } as Study;
+  const step = (status: string, message?: string) => ({ geometryFiles: [{ metadata: { source: "local-upload", stepGeometry: { status, message } } }] }) as unknown as Project;
+  const preview = { visualMesh: { format: "stl" } } as unknown as DisplayModel;
+
+  test("blocks the run with the reason, and links to the Model step", () => {
+    const [open] = geometryBlockers(step("invalid", "The file has 3 open edges."), null, unmeshed);
+    expect(open).toMatchObject({ label: "Closed STEP solid", done: false, blockers: ["The file has 3 open edges."] });
+    expect(readinessItemStep(open!.label)?.step).toBe("model");
+    const [mesh] = geometryBlockers(null, preview, unmeshed);
+    expect(mesh?.blockers[0]).toContain("Import STEP to simulate.");
+    expect(readinessItemStep(mesh!.label)?.step).toBe("model");
+  });
+
+  test("a sound solid, or a part that has a mesh, blocks nothing", () => {
+    expect(geometryBlockers(step("solid"), null, unmeshed)).toEqual([]);
+    const meshed = { ...unmeshed, meshSettings: { preset: "medium", status: "complete", summary: { artifacts: { actualCoreModel: {} } } } } as unknown as Study;
+    expect(geometryBlockers(step("invalid"), preview, meshed)).toEqual([]);
+  });
+
+  test("the bracket sample cannot yield, and says so before it is meshed for nothing", async () => {
+    const { project, displayModel, study } = await sampleProject();
+    const yielding = { ...study, solverSettings: { yielding: true } } as Study;
+    const [row] = geometryBlockers(project, displayModel, yielding);
+    expect(row).toMatchObject({ label: "Run settings valid", done: false });
+    expect(row!.blockers[0]).toContain("Turn off “Material can yield”");
+    expect(readinessItemStep(row!.label)).toBeNull();
+    expect(geometryBlockers(project, displayModel, study)).toEqual([]);
+    const beam = await sampleProject("static_stress", "cantilever");
+    expect(geometryBlockers(beam.project, beam.displayModel, { ...beam.study, solverSettings: { yielding: true } } as Study)).toEqual([]);
   });
 });

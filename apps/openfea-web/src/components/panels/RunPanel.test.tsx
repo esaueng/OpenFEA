@@ -119,21 +119,19 @@ function renderRun(study: Study, displayModel: DisplayModel, overrides: Partial<
   );
 }
 
-const runButton = (html: string) => html.match(/<button class="primary wide"[^>]*>/)?.[0] ?? "";
-
-describe("Run panel solve-time estimate", () => {
+describe("Solver settings: time estimate", () => {
   test("shows an approximate range, labelled as device-dependent, once a mesh exists", () => {
     const html = renderRun(meshedStudy("static_stress", 10_000, 2), blockModel);
     expect(html).toMatch(/<span>Estimated solve time<\/span><strong>(under 10 s|about [^<]+)<\/strong>/);
-    expect(html).toContain("Approximate range from in-browser benchmark solves, scaled for 30,000 DOF, Tet10");
-    expect(html).toContain("and a 2:1 bounding box");
-    expect(html).toContain("Actual time depends on your browser and device; meshing is not included.");
+    expect(html).toContain("Approximate, from benchmark solves in a browser scaled to 30,000 unknowns.");
+    expect(html).toContain("your device change it a lot. Meshing is not included.");
+    expect(html).not.toContain("The range is wider here");
   });
 
   test("waits for the mesh instead of estimating from preset counts", () => {
     const html = renderRun(meshedStudy("static_stress", null, 2), blockModel);
     expect(html).toContain("<span>Estimated solve time</span><strong>After meshing</strong>");
-    expect(html).not.toContain("Approximate range from in-browser benchmark solves");
+    expect(html).not.toContain("benchmark solves");
   });
 
   test("hides the pre-run estimate while a run is in progress", () => {
@@ -142,31 +140,20 @@ describe("Run panel solve-time estimate", () => {
   });
 
   test("says why the range is wider for an analysis the ladder did not measure", () => {
-    const html = renderRun(meshedStudy("steady_state_thermal", 10_000, 2), blockModel);
-    expect(html).toContain("Wider range: Thermal solves were not benchmarked");
+    const html = renderRun(meshedStudy("steady_state_thermal", 30_000, 2), blockModel);
+    expect(html).toContain("The range is wider here: Thermal solves were not benchmarked");
+  });
+
+  test("names the nonlinear method and gives no time for it", () => {
+    const html = renderRun({ ...meshedStudy("static_stress", 10_000, 2), solverSettings: { yielding: true } } as Study, blockModel);
+    expect(html).toContain("<span>Method</span><strong>Nonlinear static, load applied in steps</strong>");
+    expect(html).toContain("<span>Estimated solve time</span><strong>Not known in advance</strong>");
   });
 });
 
-describe("Run panel slender and Tet4 warnings", () => {
-  test("warns about a long slender solve without disabling Run", () => {
-    const html = renderRun(meshedStudy("static_stress", 50_000, 2), slenderModel);
-    expect(html).toContain('class="panel-warning run-advisory" data-advisory="slender-long-run"');
-    expect(html).toContain("<strong>Long solve expected.</strong>");
-    expect(html).toMatch(/projected to take about \d+–\d+ min/);
-    expect(html).toContain("For a first look, try a coarser mesh preset.");
-    expect(runButton(html)).not.toContain("disabled");
-    // Warnings sit in the Readiness section, before the settings.
-    expect(html.indexOf("slender-long-run")).toBeLessThan(html.indexOf("Simulation settings"));
-  });
-
-  test.each(["static_stress", "modal_analysis", "dynamic_structural", "steady_state_thermal"] as const)("shows no slender warning for a compact %s part", (type) => {
-    const html = renderRun(meshedStudy(type, 50_000, 2), blockModel);
-    expect(html).not.toContain("run-advisory");
-  });
-
-  test("offers fewer modes for a slender modal study", () => {
-    const html = renderRun(meshedStudy("modal_analysis", 10_000, 2), slenderModel);
-    expect(html).toContain("try a coarser mesh preset or request fewer modes");
+describe("Solver settings: warnings", () => {
+  test.each(["static_stress", "modal_analysis", "steady_state_thermal"] as const)("shows no warning for a %s study at the size limit", (type) => {
+    expect(renderRun(meshedStudy(type, 50_000, 2), blockModel)).not.toContain("run-advisory");
   });
 
   test("adds the Tet4 bending note for a slender static Tet4 part", () => {
@@ -175,13 +162,17 @@ describe("Run panel slender and Tet4 warnings", () => {
     expect(html).toContain("<strong>Tet4 bending stiffness.</strong>");
     expect(html).toContain("5–14% less deflection than beam theory");
     expect(html).toContain("Tet10 is recommended for bending-dominated parts");
-    // Short run: the bending note stands alone.
-    expect(html).not.toContain("slender-long-run");
-    expect(runButton(html)).not.toContain("disabled");
+    expect(html).not.toContain("long-run");
   });
 
   test("omits the Tet4 note for Tet10 and for dynamic studies", () => {
     expect(renderRun(meshedStudy("static_stress", 2_000, 2), slenderModel)).not.toContain("tet4-bending-locking");
     expect(renderRun(meshedStudy("dynamic_structural", 2_000, 1), slenderModel)).not.toContain("tet4-bending-locking");
+  });
+
+  test("shows why the last run failed until the next one starts", () => {
+    const study = meshedStudy("static_stress", 10_000, 2);
+    expect(renderRun(study, blockModel, { runError: "The part is not held." })).toMatch(/role="alert">.*The last run failed\. The part is not held\./);
+    expect(renderRun(study, blockModel, { runError: "The part is not held.", canCancelSimulation: true })).not.toContain("The last run failed");
   });
 });

@@ -17,6 +17,7 @@ import {
   openingContactDiagnostics,
   supportDiagnostics,
   unsupportedStudyDiagnostic,
+  yieldingDiagnostics,
   type StudyDiagnostic,
   type StudyEntryRules,
   type StudyValidationContext
@@ -233,7 +234,8 @@ export function validateStaticStressStudy(study: Study, customMaterials: readonl
     ...(study.loads.length || drivenByImposedMotion(study) ? [] : [diagnostic("loads", "validation-load", "Choose where force, pressure, or payload weight is applied.")]),
     ...loadCaseDiagnostics(study, rules.usesLoadCombinations),
     ...loadDiagnostics(study, rules),
-    ...meshDiagnostics(study)
+    ...meshDiagnostics(study),
+    ...yieldingDiagnostics(study)
   ];
 }
 

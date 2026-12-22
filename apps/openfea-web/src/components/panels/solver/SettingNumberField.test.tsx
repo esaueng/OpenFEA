@@ -1,0 +1,111 @@
+// @vitest-environment happy-dom
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, test, vi } from "vitest";
+import { acceptedNumber, limitsMessage, refusedNumberMessage } from "./numberSetting";
+import { SettingNumberField } from "./SettingNumberField";
+
+afterEach(cleanup);
+
+type FieldProps = Parameters<typeof SettingNumberField>[0];
+
+function field(patch: Partial<FieldProps> = {}) {
+  const onCommit = vi.fn<FieldProps["onCommit"]>();
+  const props: FieldProps = { label: "Time step", helpId: "dynamicTimeStep", unit: "s", value: 0.005, limits: { lower: { value: 0.0001 }, upper: { value: 1, because: "A run lasts at least one time step." } }, step: 0.0001, onCommit, ...patch };
+  const view = render(<SettingNumberField {...props} />);
+  const input = screen.getByRole<HTMLInputElement>("spinbutton");
+  return { input, onCommit, rerender: (next: Partial<FieldProps>) => view.rerender(<SettingNumberField {...props} {...next} />) };
+}
+
+const type = (input: HTMLInputElement, value: string) => fireEvent.change(input, { target: { value } });
+
+describe("a solver number", () => {
+  test("is stored once, on leaving the field or pressing Enter, not at every digit", () => {
+    const { input, onCommit } = field();
+    type(input, "0.0");
+    type(input, "0.00");
+    type(input, "0.002");
+    expect(onCommit).not.toHaveBeenCalled();
+    fireEvent.blur(input);
+    expect(onCommit.mock.calls).toEqual([[0.002]]);
+    type(input, "0.003");
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(onCommit.mock.calls).toEqual([[0.002], [0.003]]);
+  });
+
+  test("is stored before Ctrl+S saves the project", () => {
+    const { input, onCommit } = field();
+    type(input, "0.002");
+    fireEvent.keyDown(input, { key: "s", ctrlKey: true });
+    expect(onCommit).toHaveBeenCalledWith(0.002);
+  });
+
+  test("that is not allowed stays on screen with the reason and the value a run still uses", () => {
+    const { input, onCommit } = field();
+    type(input, "2");
+    expect(screen.queryByRole("alert")).toBeNull();
+    fireEvent.blur(input);
+    expect(onCommit).not.toHaveBeenCalled();
+    expect(input.value).toBe("2");
+    expect(input.getAttribute("aria-invalid")).toBe("true");
+    const alert = screen.getByRole("alert");
+    expect(alert.textContent).toBe("Enter a number from 0.0001 to 1 s. A run lasts at least one time step. A run still uses 0.005 s.");
+    expect(input.getAttribute("aria-describedby")).toBe(alert.id);
+    type(input, "0.5");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  test("returns to the stored value on Escape and when it changes elsewhere", () => {
+    const { input, onCommit, rerender } = field();
+    type(input, "7");
+    fireEvent.blur(input);
+    fireEvent.keyDown(input, { key: "Escape" });
+    expect(input.value).toBe("0.005");
+    expect(screen.queryByRole("alert")).toBeNull();
+    type(input, "7");
+    fireEvent.blur(input);
+    rerender({ value: 0.001 });
+    expect(input.value).toBe("0.001");
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(onCommit).not.toHaveBeenCalled();
+  });
+
+  test("can be left to the solver by emptying the field, where the solver has a value of its own", () => {
+    const { input, onCommit } = field({ label: "Load steps", unit: undefined, integer: true, value: 25, automatic: 10, limits: { lower: { value: 1 }, upper: { value: 200 } } });
+    expect(input.placeholder).toBe("Automatic (10)");
+    type(input, "");
+    fireEvent.blur(input);
+    expect(onCommit.mock.calls).toEqual([[undefined]]);
+  });
+
+  test("cannot be emptied otherwise", () => {
+    const { input, onCommit } = field();
+    type(input, "");
+    fireEvent.blur(input);
+    expect(onCommit).not.toHaveBeenCalled();
+    expect(screen.getByRole("alert").textContent).toContain("A run still uses 0.005 s.");
+  });
+});
+
+describe("limits in words", () => {
+  test("name the range that is allowed", () => {
+    expect(limitsMessage({ lower: { value: 1 }, upper: { value: 30 } }, undefined, true)).toBe("Enter a whole number from 1 to 30.");
+    expect(limitsMessage({ lower: { value: 0, exclusive: true }, upper: { value: 1, exclusive: true } })).toBe("Enter a number above 0 and below 1.");
+    expect(limitsMessage({ lower: { value: 0.005 } }, "s")).toBe("Enter a number of at least 0.005 s.");
+  });
+
+  test("give the reason only for the limit that was broken", () => {
+    const limits = { lower: { value: 0 }, upper: { value: 500, exclusive: true as const, because: "It must stay below the highest frequency." } };
+    expect(refusedNumberMessage("600", limits, "Hz")).toContain("It must stay below the highest frequency.");
+    expect(refusedNumberMessage("500", limits, "Hz")).toContain("It must stay below the highest frequency.");
+    expect(refusedNumberMessage("-1", limits, "Hz")).not.toContain("It must stay below");
+  });
+
+  test("decide what is accepted", () => {
+    expect(acceptedNumber("6.5", {}, true)).toBeNull();
+    expect(acceptedNumber("6", {}, true)).toBe(6);
+    expect(acceptedNumber("", {})).toBeNull();
+    expect(acceptedNumber("1e400", {})).toBeNull();
+    expect(acceptedNumber("0", { lower: { value: 0, exclusive: true } })).toBeNull();
+    expect(acceptedNumber("0", { lower: { value: 0 } })).toBe(0);
+  });
+});

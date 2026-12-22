@@ -5,7 +5,6 @@ import type { Project, ResultField, ResultSummary, Study } from "@openfea/schema
 import { printLayerOrientationForViewer } from "../appShellState";
 import { assignedFaceTintsForStudy } from "../assignedFaceTints";
 import { workingSelectionFaceIds } from "../components/viewer/selection";
-import { isPreviewOnlyGeometry } from "../geometryFormats";
 import { faceSelectionLookup, selectionFaceIds } from "../namedSelections";
 import { isResultDisplayEligible } from "../resultDisplayState";
 import { createPackedResultPlaybackCache, createResultFrameCache, synthesizeModalPhaseFields } from "../resultFields";
@@ -13,13 +12,13 @@ import { structuralHeadlineLabels } from "../resultHeadlineLabels";
 import { playbackOrdinalForSolverFramePosition } from "../resultPlaybackTimeline";
 import { automaticResultFieldRange, DEFAULT_RESULT_COLOR_SCALE_SETTING } from "../resultColorScale";
 import { derivedStressFieldsForComponent, governingVariantIdForProbe, resolveResultProbe, selectActiveResultField, semanticResultFieldKey, type ResolvedResultProbe } from "../resultSelection";
-import { blockingReadinessItems, readinessForStudy, readinessItemText } from "../runReadiness";
+import { blockingReadinessItems, geometryBlockers, readinessForStudy, readinessItemText } from "../runReadiness";
 import { rebaseSafetyFactorFields, rebaseSafetyFactorSummary, resolveSafetyFactorBasis } from "../safetyFactorBasis";
-import { stepGeometryNeedsRepair } from "../stepGeometryState";
 import { displayModelForUnits, formatResultMetric, resultFieldForUnits, resultSummaryForUnits, type UnitSystem } from "../unitDisplay";
 import { workspaceNoticeFor } from "../workspaceNotice";
 import type { PrintLayerOrientation, ResultMode } from "../workspaceViewTypes";
 import { resultColorScaleFor } from "./colorScale";
+import { knownNaturalFrequencies } from "./naturalFrequencies";
 import type { ResultData } from "./resultSession";
 import { createSelector } from "./store";
 import { draftLoadPreviewFor, loadMarkersFor, supportMarkersFor } from "./viewerMarkers";
@@ -209,15 +208,14 @@ export function createWorkspaceSelectors() {
   /** What still blocks a run, in the words of the Readiness list. */
   const missingRunItems = createSelector(
     (state: WorkspaceState) => [readiness(state), project(state), displayModel(state), study(state)],
-    (items, current, model, currentStudy) => {
-      const meshed = Boolean(meshArtifacts(currentStudy)?.actualCoreModel);
-      return [
-        ...blockingReadinessItems(items).map(readinessItemText),
-        ...(!meshed && stepGeometryNeedsRepair(current) ? ["Closed STEP solid"] : []),
-        // STL and OBJ files can be viewed but not volume-meshed.
-        ...(!meshed && isPreviewOnlyGeometry(model) ? ["Meshable geometry (STEP)"] : [])
-      ];
-    }
+    (items, current, model, currentStudy) => [...blockingReadinessItems(items), ...geometryBlockers(current, model, currentStudy)].map(readinessItemText)
+  );
+  /** Where the part resonates, for the settings that depend on it; null while no loaded result says. */
+  const naturalFrequencies = createSelector(
+    (state: WorkspaceState) => [state.results, project(state), study(state), displayModel(state)],
+    (sessions, current, currentStudy, model) => (current && (currentStudy?.type === "dynamic_structural" || currentStudy?.type === "harmonic_response")
+      ? knownNaturalFrequencies(sessions, current, currentStudy, model)
+      : null)
   );
   const canRun = (state: WorkspaceState) => Boolean(study(state)) && missingRunItems(state).length === 0 && !isSolverRunning(state) && !state.mesh.convergence;
   const canUndo = (state: WorkspaceState) => state.document.undo.length > 0 && !isSolverRunning(state) && !state.mesh.convergence;
@@ -279,7 +277,7 @@ export function createWorkspaceSelectors() {
     safetyFactorBasis, basisSummary, basisFields, resultSummaryForUi, resultFieldsForUi, resultPeaks,
     frameIndexes, visualFramePosition, visualOrdinalPosition, visibleFields, playbackCacheKey,
     activeResultSelection, resultDisplayEligible, canonicalField, colorScaleKey, colorScale, resolvedProbes,
-    modelBodyIds, readiness, missingRunItems, canRun, canUndo, canRedo, runError, meshError, runProgress, notice,
+    modelBodyIds, readiness, missingRunItems, naturalFrequencies, canRun, canUndo, canRedo, runError, meshError, runProgress, notice,
     assignedFaceTints, loadMarkers, supportMarkers, printLayerOrientation, meshPreviewSurface
   };
 }

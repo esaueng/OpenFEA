@@ -97,6 +97,7 @@ function panelData({ select }: Workspace): (state: WorkspaceState) => Omit<Panel
       canRunSimulation: select.canRun(state),
       missingRunItems: select.missingRunItems(state),
       runReadiness: select.readiness(state),
+      naturalFrequencies: select.naturalFrequencies(state),
       resultFrameIndex: playback.frameIndex,
       resultFramePosition: select.visualFramePosition(state),
       resultFrameOrdinalPosition: select.visualOrdinalPosition(state),

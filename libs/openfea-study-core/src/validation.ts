@@ -4,6 +4,7 @@ import { boundaryEntryName, parameterProblems, type BoundaryDefinition } from ".
 import { selectionRefsFor } from "./boundaryEntries";
 import { CONSTRAINT_DEFINITIONS } from "./constraintTypes";
 import { LOAD_DEFINITIONS } from "./loadTypes";
+import { openingContacts, yields } from "./solverSettings";
 import type { StudyStep } from "./studySteps";
 import { MATERIAL_PROPERTIES, missingMaterialProperties, type MaterialProperty } from "./materialProperties";
 
@@ -152,9 +153,20 @@ export function harmonicSettingsDiagnostics(settings: HarmonicSolverSettings): S
 
 /** Only a static solve can follow contact as it opens and slides; the others need faces that stay together. */
 export function openingContactDiagnostics(study: Study, rules: StudyEntryRules): StudyDiagnostic[] {
-  return study.contacts
-    .filter((connection) => connection.type === "contact" && connection.separation)
-    .map((connection) => diagnostic("model", `validation-contact-separation-${connection.id}`, `Contact ${connection.id} may open, which ${rules.studyPhrase} cannot follow. Set it to stay together, or tie the faces.`));
+  const faceName = (ref: string) => study.namedSelections.find((selection) => selection.id === ref)?.name ?? ref;
+  return openingContacts(study).map((connection) => diagnostic(
+    "mesh",
+    `validation-contact-separation-${connection.id}`,
+    `The contact between ${faceName(connection.source)} and ${faceName(connection.target)} may open, which ${rules.studyPhrase} cannot follow. Turn off “Can open” for it, or tie the faces.`
+  ));
+}
+
+/** Linear tetrahedra lock when a material flows, so the solver refuses them. */
+export function yieldingDiagnostics(study: Study): StudyDiagnostic[] {
+  const elementOrder = Number(study.meshSettings.summary?.density?.elementOrder);
+  return yields(study) && elementOrder === 1
+    ? [diagnostic("run", "validation-yielding-linear-elements", "Yielding needs quadratic elements, and this mesh has linear ones. Turn off “Material can yield”, or use it on a part imported from a STEP file, which is meshed with quadratic elements.")]
+    : [];
 }
 
 export function dynamicSettingsDiagnostics(settings: DynamicSolverSettings): StudyDiagnostic[] {

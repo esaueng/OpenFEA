@@ -4,6 +4,7 @@ import { separableContacts } from "./connections";
 import { ContactForces, type ContactPairResult } from "./contact";
 import { findContactPoints, modelDiagonal, type ContactPair } from "./contact-geometry";
 import { MAX_FACTOR_BYTES, nodesOfFreeDofs, sharedKernel } from "./linear-system";
+import { DEFAULT_LOAD_STEPS } from "./limits";
 import { averageAtNodes } from "./recovery";
 import { assembleNodalForcesWithDiagnostics, finishStaticSolve, getNormalizedModel, prepareStaticLinearTetSystem, type AppliedLoads, type PreparedStaticLinearTetSystem } from "./solver";
 import { csrMatVec } from "./sparse";
@@ -75,7 +76,6 @@ const MAX_NEWTON_STEPS = 60;
 const MAX_AUGMENTATIONS = 40;
 /** Added stiffness, relative to the diagonal, that holds parts nothing else holds. It vanishes from the converged solution. */
 const PROXIMAL = 1e-7;
-const DEFAULT_PLASTIC_STEPS = 10;
 /** Smallest part of the load tried before the part counts as given way. */
 const SMALLEST_STEP = 1 / 500;
 
@@ -106,7 +106,7 @@ export function solveStaticNonlinear(input: CpuSolverInput, request: NonlinearRe
   if (!prepared.ok) return prepared;
   const loads = combinedLoads(model, request.loads, options.kernel);
   if (!loads.ok) return loads;
-  const steps = request.loadSteps ?? (yields ? DEFAULT_PLASTIC_STEPS : 1);
+  const steps = request.loadSteps ?? (yields ? DEFAULT_LOAD_STEPS.yielding : DEFAULT_LOAD_STEPS.contactOnly);
   if (!Number.isInteger(steps) || steps < 1) return failure("invalid-load-steps", "The number of load steps must be a positive whole number.");
   const problem = new NonlinearProblem(model, prepared.system, loads, found && new ContactForces(model, pairs, found.points), yields, options);
   try {

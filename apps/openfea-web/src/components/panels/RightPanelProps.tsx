@@ -2,7 +2,7 @@
    Panels import from here; they never import each other. */
 import { useEffect, useLayoutEffect } from "react";
 
-import type { Constraint, CustomMaterial, DisplayFace, DisplayModel, DynamicSolverSettings, Load, LoadCase, LoadCombination, MeshConnection, MeshLocalSize, MeshQuality, ModalSolverSettings, Project, ResultField, ResultSummary, RunTimingEstimate, RunVariantRef, SafetyFactorBasis, Study, SupportedLoadType, SupportedStudyType } from "@openfea/schema";
+import type { Constraint, CustomMaterial, DisplayFace, DisplayModel, Load, LoadCase, LoadCombination, MeshConnection, MeshLocalSize, MeshQuality, Project, ResultField, ResultSummary, RunTimingEstimate, RunVariantRef, SafetyFactorBasis, Study, SupportedLoadType, SupportedStudyType } from "@openfea/schema";
 import type { ResolvedSafetyFactorBasis } from "../../safetyFactorBasis";
 
 import type { ModelBody } from "../../modelBodies";
@@ -17,6 +17,8 @@ import { type SampleAnalysisType, type SampleModelId } from "../../lib/api";
 import type { WasmMeshPhaseProgress } from "../../lib/wasmMeshing";
 import { type ConvergenceProbe } from "../../meshConvergence";
 import type { NamedSelectionManagerActions } from "./NamedSelectionsDialog";
+import type { NaturalFrequencies } from "../../state/naturalFrequencies";
+import type { SolverSettingsPatch } from "../../state/solverSettings";
 
 import { type RotationAxis } from "../../modelOrientation";
 
@@ -26,13 +28,6 @@ export const useIsomorphicLayoutEffect = typeof window === "undefined" ? useEffe
 export const DEFAULT_DYNAMIC_OUTPUT_INTERVAL_SECONDS = 0.005;
 export const MIN_DYNAMIC_OUTPUT_INTERVAL_SECONDS = 0.001;
 export const STRESS_EXAGGERATION_COMMIT_DELAY_MS = 120;
-export const DYNAMIC_LOAD_PROFILE_OPTIONS: Array<{ value: DynamicSolverSettings["loadProfile"]; label: string; helper: string }> = [
-  { value: "ramp", label: "Ramp to full load", helper: "Ramp: load starts at 0 and reaches full value at end time." },
-  { value: "step", label: "Step load", helper: "Step: full load is applied immediately." },
-  { value: "quasi_static", label: "Quasi-static ramp", helper: "Quasi-static: smooth eased ramp (3s²−2s³) that reduces inertial effects; not a step load." },
-  { value: "sinusoidal", label: "Half-sine pulse", helper: "Half-sine pulse: sin(πs) lobe over the window — zero at both ends, peaking mid-window." }
-];
-export const DEFAULT_DYNAMIC_LOAD_PROFILE_HELPER = DYNAMIC_LOAD_PROFILE_OPTIONS[0]?.helper ?? "Ramp: load starts at 0 and reaches full value at end time.";
 
 export interface RightPanelProps {
   activeStep: StepId;
@@ -176,6 +171,8 @@ export interface RightPanelProps {
   canRunSimulation: boolean;
   missingRunItems: string[];
   runReadiness: RunReadinessItem[];
+  /** Where the part resonates, when a loaded result knows; the solver settings size steps and sweeps by it. */
+  naturalFrequencies?: NaturalFrequencies | null;
   /** True while report figures are captured through the viewer; result-mode controls hold (2026-09 review D15). */
   resultControlsBusy?: boolean;
   /** True when the study changed after the shown results were computed; the verdict and headline read as outdated. */
@@ -198,7 +195,7 @@ export interface RightPanelProps {
 
 export const EMPTY_PARAMETERS: Record<string, unknown> = {};
 export const noopDraftPayloadPreviewChange = () => undefined;
-export type SolverSettingsPatch = Partial<DynamicSolverSettings & ModalSolverSettings>;
+export type { SolverSettingsPatch };
 export const MESH_PRESETS: MeshQuality[] = ["coarse", "medium", "fine", "ultra"];
 
 export function stressComponentLabel(component: StressComponent): string {
