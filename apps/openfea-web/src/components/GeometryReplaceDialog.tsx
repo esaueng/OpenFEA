@@ -15,13 +15,13 @@ interface GeometryReplaceDialogProps {
  * review D5); another project takes the place of one that this browser could
  * not store in full. The dialog names what goes and gives the user a way out.
  */
-export function GeometryReplaceDialog({ pending: { actionLabel, losses, unsavedProject, unsaved, problem, incompleteFile }, onConfirm, onSaveFirst, onCancel }: GeometryReplaceDialogProps) {
+export function GeometryReplaceDialog({ pending: { actionLabel, losses, unsavedProject, unsaved, problem, incompleteFile, changedSinceFile = false }, onConfirm, onSaveFirst, onCancel }: GeometryReplaceDialogProps) {
   const dialogRef = useFocusTrap<HTMLElement>(true, onCancel);
   const leaving = unsavedProject !== undefined;
-  // The file has all it can take, so writing it again would not help.
+  // Unless the project has changed since, the file has all it can take, and writing it again would not help.
   const [question, canSave, closeAnyway] = !leaving
     ? ["Replace the model?", false, "Replace and clear setup"]
-    : incompleteFile ? ["Close this project?", false, "Close anyway"] : ["Save this project first?", true, "Close without saving"];
+    : incompleteFile ? ["Close this project?", changedSinceFile, "Close anyway"] : ["Save this project first?", true, "Close without saving"];
   const keep = leaving ? "Keep this project" : "Keep current model";
   return (
     <div className="workflow-modal-backdrop" role="presentation">

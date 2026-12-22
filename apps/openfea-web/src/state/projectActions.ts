@@ -331,11 +331,11 @@ export function createProjectActions(runtime: WorkspaceRuntime, services: Projec
       const outcome = pending && await writeProjectFile();
       if (!outcome || store.getState().imports.pendingReplacement !== pending) return;
       say(runtime, outcome.message);
-      if (outcome.saved !== "all") return ask({ ...pending, problem: undefined, [outcome.saved === "part" ? "incompleteFile" : "problem"]: outcome.message });
+      if (outcome.saved !== "all") return ask({ ...pending, problem: undefined, ...(outcome.saved === "part" ? { incompleteFile: outcome.message, changedSinceFile: false } : { problem: outcome.message }) });
       // A run may have finished since the file was begun.
       const unsaved = await persistence.unsavedWork();
       if (store.getState().imports.pendingReplacement !== pending) return;
-      if (unsaved) ask({ ...pending, unsaved, problem: undefined, incompleteFile: "The project changed while the file was being written." });
+      if (unsaved) ask({ ...pending, unsaved, problem: undefined, incompleteFile: "The project changed while the file was being written.", changedSinceFile: true });
       else confirmPending();
     },
 
