@@ -53,7 +53,7 @@ export function createProjectActions(runtime: WorkspaceRuntime, services: Projec
    * the project before it finishes, so late work never overwrites newer work.
    * What a run or the mesher writes into the project meanwhile goes with it.
    */
-  async function replace(load: (signal: AbortSignal, isCurrent: () => boolean) => Promise<SampleProjectResponse>, show: (response: SampleProjectResponse) => void): Promise<ReplacementOutcome> {
+  async function replace<Loaded>(load: (signal: AbortSignal, isCurrent: () => boolean) => Promise<Loaded>, show: (loaded: Loaded) => void): Promise<ReplacementOutcome> {
     current?.abort();
     if (store.getState().notices.startError) store.update((state) => patchSlice(state, "notices", { startError: null }));
     const controller = new AbortController();
@@ -66,10 +66,10 @@ export function createProjectActions(runtime: WorkspaceRuntime, services: Projec
       if (latest !== source) controller.abort();
     });
     try {
-      const response = await load(controller.signal, isCurrent);
+      const loaded = await load(controller.signal, isCurrent);
       if (!isCurrent()) return dropped();
       stopWatching();
-      show(response);
+      show(loaded);
       return "shown";
     } catch (error) {
       if (isCurrent()) throw error;
@@ -85,7 +85,7 @@ export function createProjectActions(runtime: WorkspaceRuntime, services: Projec
     runs.abandon();
     meshes.abandon("The project was replaced.");
     if (replaces === "new project") void persistence.leaveProject();
-    store.update((state) => workspaceForProject(state, response, step));
+    store.update((state) => workspaceForProject(state, response, replaces, step));
     if (replaces === "new project") persistence.enterNewProject({ untouched });
   }
 
@@ -93,7 +93,7 @@ export function createProjectActions(runtime: WorkspaceRuntime, services: Projec
     runs.abandon();
     meshes.abandon("The project was closed.");
     void persistence.leaveProject();
-    const restored = restoredWorkspaceState(opened.record);
+    const restored = restoredWorkspaceState(opened.record, opened.bundles);
     store.update((state) => withMessage(withDefaultView({
       ...restored,
       navigation: { ...restored.navigation, homeRequested: false },
@@ -156,10 +156,12 @@ export function createProjectActions(runtime: WorkspaceRuntime, services: Projec
 
   async function openStoredNow(id: string): Promise<void> {
     try {
-      const opened = await storage.open(id);
-      if (!opened) throw new Error("This project could not be read from browser storage.");
-      current?.abort();
-      showStored(opened);
+      const outcome = await replace(async () => {
+        const opened = await storage.open(id);
+        if (!opened) throw new Error("This project could not be read from browser storage.");
+        return opened;
+      }, showStored);
+      if (outcome === "edited") failToOpen(notOpened("The other project"));
     } catch (error) {
       failToOpen(errorMessage(error, "Could not open the project."));
     }
@@ -227,6 +229,7 @@ export function createProjectActions(runtime: WorkspaceRuntime, services: Projec
     const state = store.getState();
     const { project, displayModel, activeStudyId } = state.document;
     if (!project || !displayModel) return null;
+    const projectId = persistence.openProjectId();
     try {
       // The picker needs the click or key press that started this, so it opens before anything is read.
       const target = await services.prepareBlobSaveToDisk(suggestedProjectFilename(project.name), {
@@ -256,7 +259,8 @@ export function createProjectActions(runtime: WorkspaceRuntime, services: Projec
         unreadable.length > 0 && resultsLeftOut(unreadable, "they could not be read from this browser")
       ].filter((sentence) => sentence !== false);
       const complete = resultsIncluded && !leftOut.length;
-      if (complete) persistence.noteFile(state);
+      // Another project may have been opened since.
+      if (complete && persistence.openProjectId() === projectId) persistence.noteFile(state);
       return { saved: complete ? "all" : "part", message: [headline, ...leftOut].join(" ") };
     } catch (error) {
       if (isAbortError(error)) return null;
@@ -269,6 +273,16 @@ export function createProjectActions(runtime: WorkspaceRuntime, services: Projec
     const { pendingReplacement } = store.getState().imports;
     store.update((state) => patchSlice(state, "imports", { pendingReplacement: null }));
     pendingReplacement?.proceed();
+  }
+
+  /** Back to the open project. Another one that is still being read does not replace it; a model that is read for it does. */
+  function returnToWorkspace(): void {
+    const { active, repairing } = store.getState().imports;
+    if (!active && !repairing) {
+      current?.abort();
+      current = null;
+    }
+    store.update((state) => patchSlice(state, "navigation", { homeRequested: false }));
   }
 
   return {
@@ -285,10 +299,7 @@ export function createProjectActions(runtime: WorkspaceRuntime, services: Projec
     openFile: (file: File): Promise<void> => leaveFor(`Opening ${file.name}`, () => openFileNow(file)),
 
     async openStored(id: string): Promise<void> {
-      if (id === persistence.openProjectId() && store.getState().document.project) {
-        store.update((state) => patchSlice(state, "navigation", { homeRequested: false }));
-        return;
-      }
+      if (id === persistence.openProjectId() && store.getState().document.project) return returnToWorkspace();
       await leaveFor("Opening another project", () => openStoredNow(id));
     },
 
@@ -320,8 +331,12 @@ export function createProjectActions(runtime: WorkspaceRuntime, services: Projec
       const outcome = pending && await writeProjectFile();
       if (!outcome || store.getState().imports.pendingReplacement !== pending) return;
       say(runtime, outcome.message);
-      if (outcome.saved === "all") confirmPending();
-      else ask({ ...pending, problem: undefined, [outcome.saved === "part" ? "incompleteFile" : "problem"]: outcome.message });
+      if (outcome.saved !== "all") return ask({ ...pending, problem: undefined, ...(outcome.saved === "part" ? { incompleteFile: outcome.message, changedSinceFile: false } : { problem: outcome.message }) });
+      // A run may have finished since the file was begun.
+      const unsaved = await persistence.unsavedWork();
+      if (store.getState().imports.pendingReplacement !== pending) return;
+      if (unsaved) ask({ ...pending, unsaved, problem: undefined, incompleteFile: "The project changed while the file was being written.", changedSinceFile: true });
+      else confirmPending();
     },
 
     cancelPending(): void {
@@ -354,14 +369,12 @@ export function createProjectActions(runtime: WorkspaceRuntime, services: Projec
       store.update((state) => ({ ...patchSlice(patchSlice(state, "navigation", { homeRequested: true }), "notices", { startError: null }), popover: null }));
     },
 
-    returnToWorkspace(): void {
-      store.update((state) => patchSlice(state, "navigation", { homeRequested: false }));
-    }
+    returnToWorkspace
   };
 }
 
 /** The workspace as it opens on a project that was just created, read from a file or given another model. */
-function workspaceForProject(state: WorkspaceState, response: SampleProjectResponse, step?: StepId): WorkspaceState {
+function workspaceForProject(state: WorkspaceState, response: SampleProjectResponse, replaces: Replacement, step?: StepId): WorkspaceState {
   const { project, displayModel } = response;
   const document = openDocument(project, displayModel, response.activeStudyId);
   const results = importedSessions(project, response);
@@ -373,7 +386,14 @@ function workspaceForProject(state: WorkspaceState, response: SampleProjectRespo
     results,
     navigation: { homeRequested: false, activeStep: "model", openEntry: null },
     selection: EMPTY_SELECTION,
-    drafts: { ...state.drafts, payloadPreview: null, loadEdit: null, printLayerOrientation: undefined },
+    drafts: {
+      ...state.drafts,
+      // What was typed for another project is no default for this one. The sample picked on the start screen is not about a project.
+      ...(replaces === "new project" ? { ...fresh.drafts, sampleModel: state.drafts.sampleModel, sampleAnalysisType: state.drafts.sampleAnalysisType } : {}),
+      payloadPreview: null,
+      loadEdit: null,
+      printLayerOrientation: undefined
+    },
     viewer: { ...state.viewer, viewMode: "model", captureViewMode: null, renderBounds: null, sectionPlane: fresh.viewer.sectionPlane, probes: [], probeLimitReached: false, showWorstMeshElements: false, highlightedBodyId: null, modeIndex: firstModeIndex(data) },
     playback: { ...fresh.playback, fps: state.playback.fps, reverseLoop: state.playback.reverseLoop },
     mesh: IDLE_MESH,

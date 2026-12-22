@@ -160,8 +160,8 @@ export function recordFromAutosave(workspace: AutosavedWorkspace): { record: Pro
   };
 }
 
-/** The workspace as it was when the record was saved. Result fields are read back separately. */
-export function restoredWorkspaceState(record: ProjectRecord): WorkspaceState {
+/** The workspace as it was when the record was saved. Result fields that are not in `bundles` are read back separately. */
+export function restoredWorkspaceState(record: ProjectRecord, bundles: Record<string, LocalResultBundle> = {}): WorkspaceState {
   const { ui } = record;
   const refreshed = refreshSampleGeometry(record.project, record.displayModel);
   const { project, correction } = refreshed;
@@ -191,7 +191,7 @@ export function restoredWorkspaceState(record: ProjectRecord): WorkspaceState {
     playback: { ...framePosition(ui.resultFrameIndex ?? 0), ...definedOnly({ fps: ui.resultPlaybackFps, reverseLoop: ui.resultPlaybackReverseLoop }) },
     messages: { status: ui.status, logs: ui.logs },
     preferences: { themeMode: ui.themeMode },
-    results: referencedSessions(record.results, project, displayModel, correction?.resultsOutdatedBy ?? null)
+    results: withBundles(referencedSessions(record.results, project, displayModel, correction?.resultsOutdatedBy ?? null), bundles)
   });
   return correction ? withMessage(state, correction.note) : state;
 }
@@ -207,6 +207,10 @@ function referencedSessions(refs: Record<string, ResultSessionRef>, project: Pro
       currentSignature: study ? runInputsSignature(project, study, displayModel) : ref.inputsSignature ?? ""
     });
   }, {});
+}
+
+function withBundles(referenced: ResultSessions, bundles: Record<string, LocalResultBundle>): ResultSessions {
+  return Object.entries(bundles).reduce((sessions, [studyId, bundle]) => resultSessionReducer(sessions, { type: "loaded", studyId, runId: sessions[studyId]?.runId ?? "", bundle }), referenced);
 }
 
 function framePosition(frameIndex: number) {

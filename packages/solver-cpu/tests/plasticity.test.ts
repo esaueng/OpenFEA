@@ -61,6 +61,7 @@ describe("a bar pulled past yield", () => {
     expect(nonlinear.loadFraction).toBeLessThanOrEqual(340 / 500);
     expect(nonlinear.loadFraction).toBeGreaterThan(340 / 500 - 0.01);
     expect(nonlinear.warning).toMatch(/gives way at 6[78]/);
+    expect(nonlinear.relativeResidual).toBeLessThanOrEqual(1e-8);
     expect(diagnostics.converged).toBe(false);
     // The last state that held is in balance with its own share of the load.
     result.vonMises.forEach((value) => expect(value / (500 * nonlinear.loadFraction)).toBeCloseTo(1, 6));

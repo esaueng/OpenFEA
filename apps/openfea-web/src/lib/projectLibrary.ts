@@ -149,6 +149,11 @@ export function createProjectLibrary(): ProjectLibrary {
   };
 }
 
+/** Whether a save failed for lack of room. */
+export function isStorageFull(error: unknown): boolean {
+  return error instanceof Error && (error.cause as DOMException | undefined)?.name === "QuotaExceededError";
+}
+
 function partKey(projectId: string, partId: string): string {
   return `${projectId}\u0000${partId}`;
 }
@@ -187,11 +192,11 @@ function requestResult<Result>(request: IDBRequest<Result>): Promise<Result> {
 
 function settleTransaction(transaction: IDBTransaction, resolve: () => void, reject: (error: Error) => void): void {
   transaction.oncomplete = () => resolve();
-  transaction.onerror = () => reject(storageError(transaction.error, "write"));
+  // A request that fails aborts its transaction, which names the reason only then.
   transaction.onabort = () => reject(storageError(transaction.error, "write"));
 }
 
 function storageError(error: DOMException | null, action: "open" | "read" | "write"): Error {
-  if (error?.name === "QuotaExceededError") return new Error("Browser storage is full.");
+  if (error?.name === "QuotaExceededError") return new Error("Browser storage is full.", { cause: error });
   return new Error(`Project storage ${action} failed${error?.message ? `: ${error.message}` : "."}`);
 }

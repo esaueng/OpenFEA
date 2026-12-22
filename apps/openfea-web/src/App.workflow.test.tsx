@@ -188,6 +188,32 @@ describe("a project this browser cannot store", () => {
     fireEvent.click(within(second).getByRole("button", { name: "Close anyway" }));
     await screen.findByRole("button", { name: "Untitled Project" });
   });
+
+  test("can be saved again when a run finished while its file was written", async () => {
+    // Only closing it without the results was offered, as if another file could not hold them either.
+    let choosePlace = () => undefined as void;
+    const save = vi.fn(async () => "saved" as const);
+    defaultWorkspaceServices.prepareBlobSaveToDisk = async () => {
+      await new Promise<void>((resolve) => { choosePlace = resolve; });
+      return { save };
+    };
+    defaultWorkspaceServices.getResults = async (runId) => staticResults(runId);
+    await openSample();
+    await generateMesh();
+    await startRun();
+    vi.spyOn(indexedDB, "open").mockImplementation(() => { throw new Error("Browser storage is full."); });
+    fireEvent.click(screen.getByRole("button", { name: "Back to start menu" }));
+    fireEvent.click(screen.getByRole("button", { name: /^New study/ }));
+    fireEvent.click(within(await screen.findByRole("dialog", { name: "Save this project first?" })).getByRole("button", { name: "Save to file" }));
+    await act(async () => { await solver.emit({ type: "complete", message: "Simulation complete.", elapsedMs: 900 }); });
+    choosePlace();
+    const second = await screen.findByRole("dialog", { name: "Close this project?" });
+    expect(second.textContent).toContain("The project changed while the file was being written. What neither the file nor this browser holds is lost when the project closes.");
+    fireEvent.click(within(second).getByRole("button", { name: "Save to file" }));
+    choosePlace();
+    await screen.findByRole("button", { name: "Untitled Project" });
+    expect(save).toHaveBeenCalledTimes(2);
+  });
 });
 
 describe("setting up a study", () => {
@@ -507,6 +533,188 @@ describe("a new entry that is still being set up", () => {
     fireEvent.keyDown(document.body, { key: "n" });
     expect(openItem()).toBe("Loads");
     expect(statusBar()).toContain("The new fixed support was not added. To include it, go back and add it.");
+  });
+
+  test("a picked face is named too, though no field was changed, and an added one is not", async () => {
+    await openSample();
+    for (const [step, noun] of [["Supports", "fixed support"], ["Loads", "load"]] as const) {
+      goTo(step);
+      act(() => viewerProps().onSelectFace(face("face-web-front")));
+      fireEvent.click(screen.getByRole("button", { name: /^Next:/ }));
+      expect(statusBar()).toContain(`The new ${noun} was not added. To include it, go back and add it.`);
+
+      goTo(step);
+      act(() => viewerProps().onSelectFace(face("face-web-front")));
+      fireEvent.click(screen.getByRole("button", { name: `Add ${noun}` }));
+      // The face stays picked after an Add.
+      expect(viewerProps().selectedFaceId).toBe("face-web-front");
+      fireEvent.click(screen.getByRole("button", { name: /^Next:/ }));
+      expect(statusBar()).not.toContain("was not added");
+    }
+  });
+
+  describe("with two load cases", () => {
+    const loadedFace = () => sample.study.namedSelections.find(({ id }) => id === sample.study.loads[0]!.selectionRef)!.geometryRefs[0]!.entityId;
+    const pick = (id: string) => act(() => viewerProps().onSelectFace(face(id)));
+    const click = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));
+    const caseSelect = () => screen.getByRole("combobox", { name: "Load case" }) as unknown as HTMLSelectElement;
+    // happy-dom does not keep selectedOptions up to date.
+    const formAimsAt = () => caseSelect().options[caseSelect().selectedIndex]!.textContent;
+    const caseId = (name: string) => [...caseSelect().options].find((option) => option.textContent === name)!.value;
+    const giveCase = (load: string, name: string) => {
+      const row = screen.getByRole("button", { name: `Edit ${load} force load` }).closest<HTMLElement>(".editable-item")!;
+      fireEvent.change(within(row).getByRole("combobox", { name: "Case" }), { target: { value: caseId(name) } });
+    };
+    const saysNotAdded = () => {
+      click(/^Next:/);
+      return statusBar().includes("The new load was not added.");
+    };
+    // L1 is in the first case and the second one is empty, so the form aims at that.
+    const openWithTwoCases = async () => {
+      await openSample();
+      goTo("Loads");
+      click("Add load case");
+      expect(formAimsAt()).toBe("Case 2");
+    };
+
+    test("a load in one does not stand in for a load still to be added to the other", async () => {
+      await openWithTwoCases();
+      pick(loadedFace());
+      expect(saysNotAdded()).toBe(true);
+    });
+
+    test("an Add takes the picked face, though the form then aims at the other case", async () => {
+      await openWithTwoCases();
+      pick("face-web-front");
+      click("Add load");
+      expect(formAimsAt()).toBe("Default");
+      expect(viewerProps().selectedFaceId).toBe("face-web-front");
+      expect(saysNotAdded()).toBe(false);
+    });
+
+    test("the same face picked again after an Add is for the case the form aims at", async () => {
+      await openWithTwoCases();
+      pick("face-web-front");
+      click("Add load");
+      pick(loadedFace());
+      pick("face-web-front");
+      expect(saysNotAdded()).toBe(true);
+    });
+
+    test("choosing the other case after an Add asks for one more load", async () => {
+      await openWithTwoCases();
+      pick("face-web-front");
+      click("Add load");
+      fireEvent.change(caseSelect(), { target: { value: caseId("Case 2") } });
+      fireEvent.change(caseSelect(), { target: { value: caseId("Default") } });
+      // The count of loads changes, so the form no longer counts as changed, but the face is still picked.
+      click("Remove L1 force load");
+      expect(viewerProps().selectedFaceId).toBe("face-web-front");
+      expect(saysNotAdded()).toBe(true);
+    });
+
+    test("an Add that is undone leaves the face to be added, though the other case has a load on it", async () => {
+      await openWithTwoCases();
+      pick(loadedFace());
+      click("Add load");
+      click("Undo last change");
+      expect(viewerProps().selectedFaceId).toBe(loadedFace());
+      expect(saysNotAdded()).toBe(true);
+    });
+
+    test("a load moved to the picked face takes it", async () => {
+      await openWithTwoCases();
+      click("Edit L1 force load");
+      pick("face-web-front");
+      click("Save");
+      expect(statusBar()).toContain("Load moved to");
+      expect(viewerProps().selectedFaceId).toBe("face-web-front");
+      expect(saysNotAdded()).toBe(false);
+    });
+
+    test("an Add keeps its picked face when a load moved there as well is put back", async () => {
+      await openWithTwoCases();
+      pick("face-web-front");
+      click("Add load");
+      click("Edit L1 force load");
+      click(/^Move it to/);
+      click("Save");
+      click("Undo last change");
+      expect(statusBar()).toContain("Undid: Move load.");
+      expect(viewerProps().selectedFaceId).toBe("face-web-front");
+      expect(saysNotAdded()).toBe(false);
+    });
+
+    test("a load on the picked face takes it when it is given the case the form aims at", async () => {
+      await openWithTwoCases();
+      pick(loadedFace());
+      giveCase("L1", "Case 2");
+      expect(formAimsAt()).toBe("Default");
+      expect(saysNotAdded()).toBe(false);
+    });
+
+    test("a load given another case than the form aims at does not take the pick", async () => {
+      await openWithTwoCases();
+      click("Add load case");
+      expect(formAimsAt()).toBe("Case 2");
+      pick(loadedFace());
+      giveCase("L1", "Case 3");
+      expect(saysNotAdded()).toBe(true);
+    });
+
+    test.each([
+      ["undone", () => click("Undo last change")],
+      ["taken back by hand", () => giveCase("L1", "Default")]
+    ])("the pick waits again when the change of case is %s", async (_how, takeBack) => {
+      await openWithTwoCases();
+      pick(loadedFace());
+      giveCase("L1", "Case 2");
+      takeBack();
+      expect(formAimsAt()).toBe("Case 2");
+      expect(viewerProps().selectedFaceId).toBe(loadedFace());
+      expect(saysNotAdded()).toBe(true);
+    });
+
+    test.each([
+      ["the added load", "L2", "Default"],
+      ["another load", "L1", "Case 2"]
+    ])("an Add keeps its picked face when %s is given another case", async (_which, load, loadCase) => {
+      await openWithTwoCases();
+      pick("face-web-front");
+      click("Add load");
+      giveCase(load, loadCase);
+      expect(viewerProps().selectedFaceId).toBe("face-web-front");
+      expect(saysNotAdded()).toBe(false);
+    });
+  });
+
+  test("a load that Undo brings back does not stand in for a picked face", async () => {
+    await openSample();
+    goTo("Loads");
+    fireEvent.click(screen.getByRole("button", { name: "Remove L1 force load" }));
+    act(() => viewerProps().onSelectFace(face("face-web-front")));
+    fireEvent.click(screen.getByRole("button", { name: "Undo last change" }));
+    expect(statusBar()).toContain("1 load");
+    expect(viewerProps().selectedFaceId).toBe("face-web-front");
+    fireEvent.click(screen.getByRole("button", { name: /^Next:/ }));
+    expect(statusBar()).toContain("The new load was not added.");
+  });
+
+  test("a face picked to move an entry that is being edited is not a new entry", async () => {
+    await openSample();
+    goTo("L1");
+    act(() => viewerProps().onSelectFace(face("face-web-front")));
+    fireEvent.click(screen.getByRole("button", { name: /^Next:/ }));
+    expect(statusBar()).not.toContain("was not added");
+  });
+
+  test("a run says that it goes on without a picked face", async () => {
+    await openSample();
+    goTo("Loads");
+    act(() => viewerProps().onSelectFace(face("face-web-front")));
+    await startRun();
+    expect(solver.calls[0]!.study.loads).toHaveLength(1);
+    expect((await screen.findByText("Not part of this run")).parentElement!.textContent).toContain("press Add load and run again");
   });
 
   test("a part being built is not lost to a finished run", async () => {

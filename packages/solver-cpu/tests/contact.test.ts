@@ -24,12 +24,12 @@ function push(model: OpenFEAModelJson, totalForce: [number, number, number]): Op
   return { ...model, loads: [{ name: "push", type: "surfaceForce", surfaceSet: "top.right", totalForce }] };
 }
 
-function solve(model: OpenFEAModelJson) {
-  return solveStaticNonlinear(model, { boundaryConditions: ["clamp"], loads: model.loads.map((load) => load.name) });
+function solve(model: OpenFEAModelJson, loadSteps?: number) {
+  return solveStaticNonlinear(model, { boundaryConditions: model.boundaryConditions.map(({ name }) => name), loads: model.loads.map(({ name }) => name), loadSteps });
 }
 
-function solved(model: OpenFEAModelJson) {
-  const result = solve(model);
+function solved(model: OpenFEAModelJson, loadSteps?: number) {
+  const result = solve(model, loadSteps);
   if (!result.ok) throw new Error(`${result.error.code}: ${result.error.message}`);
   return result;
 }
@@ -86,6 +86,52 @@ describe("contact that can separate", () => {
     expect(pair).toMatchObject({ areaInContact: 0, maximumPressure: 0 });
     expect(Math.hypot(...pair.force)).toBeLessThan(1e-6);
     expect(rough.maxDisplacement / apart(0).maxDisplacement).toBeCloseTo(1, 9);
+  });
+
+  test("a small pair sheds its friction beside a pair under a large force", () => {
+    const block = (length: number, youngModulus: number) => barModel({ size: [length, 10, 10], cells: [2, 2, 2], order: "Tet4", poissonRatio: 0.3, youngModulus });
+    const model: OpenFEAModelJson = {
+      ...assembly([
+        { prefix: "base.", offset: [0, 0, 0], model: block(20, E) },
+        { prefix: "top.", offset: [20, 0, 0], model: block(40, 5_000) },
+        { prefix: "anvil.", offset: [-20, 0, 0], model: block(20, E) },
+        { prefix: "press.", offset: [-40, 0, 0], model: block(20, E) }
+      ]),
+      boundaryConditions: [
+        { name: "clamp", type: "fixed", nodeSet: "anvil.rightNodes", components: ["x", "y", "z"] },
+        { name: "wall", type: "fixed", nodeSet: "top.rightNodes", components: ["x", "y", "z"] }
+      ],
+      loads: [
+        { name: "base", type: "surfaceForce", surfaceSet: "base.right", totalForce: [94, -7, 43] },
+        { name: "top", type: "surfaceForce", surfaceSet: "top.left", totalForce: [69, 51, -43] },
+        { name: "press", type: "surfaceForce", surfaceSet: "press.left", totalForce: [40_000, 0, 0] }
+      ],
+      meshConnections: [
+        { type: "contact", source: "top.left", target: "base.right", separation: true, frictionCoefficient: 1 },
+        { type: "tie", source: "base.left", target: "anvil.right" },
+        { type: "contact", source: "press.right", target: "anvil.left", separation: true, frictionCoefficient: 1 }
+      ]
+    };
+    const [small, large] = solved(model).diagnostics.nonlinear.contact!.pairs;
+    const [pressing, ...sideways] = small.force;
+    expect(Math.hypot(...sideways)).toBeLessThan(Math.abs(pressing) + 0.4);
+    expect(Math.abs(large.force[0])).toBeCloseTo(40_000, 0);
+  });
+
+  test.each([0, 0.3])("carries parts along without stress, friction %s", (frictionCoefficient) => {
+    const model = stack({ poissonRatio: 0.3, contact: { frictionCoefficient } });
+    for (const move of [[0.01, 0.05, 0], [0, 0.05, 0], [10, 3, -4]]) {
+      const { result, diagnostics } = solved({
+        ...model,
+        boundaryConditions: [
+          ...model.boundaryConditions,
+          ...(["x", "y", "z"] as const).map((component, axis) => ({ name: component, type: "prescribedDisplacement" as const, nodeSet: "top.rightNodes", component, value: move[axis] }))
+        ]
+      });
+      expect(Math.max(...result.vonMises)).toBeLessThan(1e-6);
+      expect(diagnostics.nonlinear.warning).toBeUndefined();
+      expect(diagnostics.maxDisplacement / Math.hypot(...move)).toBeCloseTo(1, 6);
+    }
   });
 
   test("reports a part that nothing holds", () => {
@@ -197,6 +243,134 @@ describe("contact that can separate", () => {
     expect(solve(loaded(4_400))).toMatchObject({ ok: false, error: { code: "unconstrained" } });
     expect(solve({ ...loaded(3_000), meshConnections: [{ type: "contact", source: "top.left", target: "base.right", separation: true }] }))
       .toMatchObject({ ok: false, error: { code: "unconstrained" } });
+  });
+
+  test("friction holds up to the same limit however many steps the load takes", () => {
+    const loaded = (sideways: number) => push(stack({ topLength: 4, contact: { frictionCoefficient: 0.4 } }), [-10_000, 0, sideways]);
+    const { maxDisplacement } = solved(loaded(3_600)).diagnostics;
+    for (const steps of [2, 10]) {
+      expect(solved(loaded(3_600), steps).diagnostics.maxDisplacement / maxDisplacement).toBeCloseTo(1, 2);
+      expect(solve(loaded(4_400), steps)).toMatchObject({ ok: false, error: { code: "unconstrained" } });
+    }
+  });
+
+  test("settles where friction and pressure push each other to and fro", () => {
+    const parts = assembly([
+      { prefix: "base.", offset: [0, 0, 0], model: barModel({ size: [20, 10, 10], cells: [2, 2, 2], order: "Tet10", poissonRatio: 0 }) },
+      { prefix: "top.", offset: [20, 0, 0], model: barModel({ size: [40, 10, 10], cells: [2, 2, 2], order: "Tet10", poissonRatio: 0, youngModulus: 5_000 }) }
+    ]);
+    const { diagnostics } = solved({
+      ...parts,
+      boundaryConditions: [
+        { name: "clamp", type: "fixed", nodeSet: "base.leftNodes", components: ["x", "y", "z"] },
+        { name: "wall", type: "fixed", nodeSet: "top.rightNodes", components: ["x", "y", "z"] }
+      ],
+      loads: [
+        { name: "base", type: "surfaceForce", surfaceSet: "base.right", totalForce: [620, -710, 648] },
+        { name: "top", type: "surfaceForce", surfaceSet: "top.left", totalForce: [-268, -793, 527] }
+      ],
+      meshConnections: [{ type: "contact", source: "top.left", target: "base.right", separation: true, frictionCoefficient: 0.6 }]
+    });
+    expect(diagnostics.nonlinear.warning).toBeUndefined();
+    expect(diagnostics.nonlinear.contact!.augmentations).toBeLessThan(30);
+  });
+
+  test.each([1, 10])("reports a part that tips off in %s load steps instead of a result far away", (loadSteps) => {
+    const model = push(stack({ topLength: 40, poissonRatio: 0.3, contact: { frictionCoefficient: 0.3 } }), [-1_000, 200, 100]);
+    expect(solve(model, loadSteps)).toMatchObject({ ok: false, error: { code: "unconstrained" } });
+  });
+
+  test("reports a small part that slides off a large one under a tiny load", () => {
+    const model: OpenFEAModelJson = {
+      ...assembly([
+        { prefix: "base.", offset: [0, 0, 0], model: barModel({ size: [200, 1_000, 1_000], cells: [2, 4, 4], order: "Tet4" }) },
+        { prefix: "top.", offset: [200, 500, 500], model: barModel({ size: [4, 10, 10], cells: [2, 2, 2], order: "Tet4" }) }
+      ]),
+      boundaryConditions: [{ name: "clamp", type: "fixed", nodeSet: "base.leftNodes", components: ["x", "y", "z"] }],
+      meshConnections: [{ type: "contact", source: "top.left", target: "base.right", separation: true, frictionCoefficient: 0.3 }]
+    };
+    expect(solve(push(model, [-1e-3, 0.48e-3, 0.36e-3]))).toMatchObject({ ok: false, error: { code: "unconstrained" } });
+  });
+
+  test.each([1, 10])("finds the friction that holds a part between two contacts in %s load steps", (loadSteps) => {
+    const block = (length: number, cells: [number, number, number], youngModulus = E) => barModel({ size: [length, 10, 10], cells, order: "Tet4", poissonRatio: 0, youngModulus });
+    const model: OpenFEAModelJson = {
+      ...assembly([
+        { prefix: "pad.", offset: [0, 0, 0], model: block(20, [2, 2, 2], 1) },
+        { prefix: "mid.", offset: [20, 0, 0], model: block(10, [2, 3, 3]) },
+        { prefix: "ram.", offset: [30, 0, 0], model: block(10, [2, 2, 2]) }
+      ]),
+      boundaryConditions: [
+        { name: "clamp", type: "fixed", nodeSet: "pad.leftNodes", components: ["x", "y", "z"] },
+        ...(["x", "y", "z"] as const).map((component, axis) => ({ name: `ram-${component}`, type: "prescribedDisplacement" as const, nodeSet: "ram.rightNodes", component, value: [-0.003, 0, 0][axis] }))
+      ],
+      loads: [
+        { name: "mid", type: "surfaceForce", surfaceSet: "mid.right", totalForce: [0, 0, 0.01] },
+        { name: "pad", type: "surfaceForce", surfaceSet: "pad.right", totalForce: [0, 0.008, 0.0085] }
+      ],
+      meshConnections: [
+        { type: "contact", source: "mid.left", target: "pad.right", separation: true, frictionCoefficient: 0.1 },
+        { type: "contact", source: "ram.left", target: "mid.right", separation: true, frictionCoefficient: 1 }
+      ]
+    };
+    const { maxDisplacement, nonlinear } = solved(model, loadSteps).diagnostics;
+    expect(nonlinear.warning).toBeUndefined();
+    expect(maxDisplacement).toBeCloseTo(0.01005, 4);
+  });
+
+  test("settles where friction and pressure build each other up", () => {
+    const strut = barModel({ size: [40, 10, 10], cells: [4, 2, 2], order: "Tet10", poissonRatio: 0.3, place: (x, y, z) => [x, y, z + 0.5 * x] });
+    const model: OpenFEAModelJson = {
+      ...assembly([
+        { prefix: "base.", offset: [0, -5, -10], model: barModel({ size: [10, 20, 30], cells: [1, 3, 4], order: "Tet10", poissonRatio: 0.3 }) },
+        { prefix: "top.", offset: [10, 0, 0], model: strut }
+      ]),
+      boundaryConditions: (["x", "y", "z"] as const).flatMap((component, axis) => [
+        { name: `base-${component}`, type: "prescribedDisplacement" as const, nodeSet: "base.leftNodes", component, value: [0, 0, 0.2][axis] },
+        { name: `top-${component}`, type: "prescribedDisplacement" as const, nodeSet: "top.rightNodes", component, value: [-0.01, 0, 0][axis] }
+      ]),
+      loads: [],
+      meshConnections: [{ type: "contact", source: "top.left", target: "base.right", separation: true, frictionCoefficient: 0.5 }]
+    };
+    const { warning, contact } = solved(model).diagnostics.nonlinear;
+    expect(warning).toBeUndefined();
+    const [pressing, ...sideways] = contact!.pairs[0].force;
+    expect(Math.hypot(...sideways) / Math.abs(pressing)).toBeCloseTo(0.5, 2);
+  });
+
+  test("friction does not depend on a softer part elsewhere", () => {
+    const block = (length: number, youngModulus = E) => barModel({ size: [length, 10, 10], cells: [2, 2, 2], poissonRatio: 0.3, youngModulus });
+    const friction = (softer?: number) => {
+      const model: OpenFEAModelJson = {
+        ...assembly([
+          { prefix: "base.", offset: [0, 0, 0], model: block(20) },
+          { prefix: "top.", offset: [20, 0, 0], model: block(10) },
+          ...(softer ? [{ prefix: "soft.", offset: [-10, 0, 0] as [number, number, number], model: block(10, softer) }] : [])
+        ]),
+        boundaryConditions: [
+          { name: "clamp", type: "fixed", nodeSet: "base.leftNodes", components: ["x", "y", "z"] },
+          { name: "slide", type: "prescribedDisplacement", nodeSet: "top.rightNodes", component: "z", value: 0.01 }
+        ],
+        meshConnections: [
+          { type: "contact", source: "top.left", target: "base.right", separation: true, frictionCoefficient: 0.5 },
+          ...(softer ? [{ type: "tie" as const, source: "soft.right", target: "base.left" }] : [])
+        ]
+      };
+      const pushed = push(model, [-10_000, 0, 0]);
+      if (softer) pushed.loads.push({ name: "soft", type: "surfaceForce", surfaceSet: "soft.left", totalForce: [20 * softer, 0, 0] });
+      return solved(pushed).diagnostics.nonlinear.contact!.pairs[0].force[2];
+    };
+    expect(friction(500) / friction()).toBeCloseTo(1, 3);
+  });
+
+  test("a part that slides as a whole slides over its whole contact", () => {
+    const model = push(stack({ topLength: 10, poissonRatio: 0.3, contact: { frictionCoefficient: 0.1 } }), [-10_000, 0, 0]);
+    const [pair] = solved({ ...model, boundaryConditions: [
+      ...model.boundaryConditions,
+      { name: "slide", type: "prescribedDisplacement", nodeSet: "top.rightNodes", component: "z", value: 1 }
+    ] }).diagnostics.nonlinear.contact!.pairs;
+    expect(Math.abs(pair.force[2])).toBeCloseTo(1_000, 0);
+    expect(pair.slidingFraction).toBeCloseTo(1, 6);
   });
 
   test("the linear solvers refuse a contact they would hold together", () => {

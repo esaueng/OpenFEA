@@ -1,6 +1,6 @@
 import { parseAutosavedWorkspacePayload } from "../appPersistence";
 import { resultBundlesByStudy, type LocalResultBundle } from "../projectFile";
-import { resultSessionReducer, type ResultSession } from "./resultSession";
+import { resultSessionReducer, resultsCameWithFile, type ResultSession } from "./resultSession";
 import { studyById } from "./projectDocument";
 import { errorMessage, type WorkspaceRuntime } from "./runtime";
 import type { WorkspaceServices } from "./services";
@@ -24,7 +24,9 @@ export function createResultLoader({ store }: WorkspaceRuntime, sources: ResultS
       const bundle = session.storedAs
         ? await sources.loadStored(session.storedAs)
         : await sources.getResults(session.runId, { projectId, studyId });
-      if (!bundle) throw new Error("The results saved with this project are no longer in browser storage. Run the simulation again.");
+      if (!bundle) throw new Error(resultsCameWithFile(session)
+        ? "The results that came with the project file are not in browser storage. Open the file again, or run the simulation again."
+        : "The results saved with this project are no longer in browser storage. Run the simulation again.");
       return { bundle, restored: false };
     } catch (storageError) {
       const backup = await sources.restoreBackup(session.runId).catch(() => null);

@@ -55,6 +55,18 @@ describe("QuantityField", () => {
     expect(onStored).toHaveBeenLastCalledWith(127);
   });
 
+  test("text that cannot be read stays with its error when the project's units change", () => {
+    // The field went blank, while the form still asked to correct the text in it.
+    const { rerender } = render(<Field kind="length" initial={3} />);
+    type("5 kN");
+    rerender(<Field kind="length" initial={3} unitSystem="US" />);
+    expect(input().value).toBe("5 kN");
+    expect(screen.getByRole("alert").textContent).toContain("kN measures force");
+    type("2");
+    rerender(<Field kind="length" initial={3} />);
+    expect(input().value).toBe("50.8");
+  });
+
   test("an empty field gives the form's own error, described to assistive technology", () => {
     render(<Field kind="length" initial={3} error="Enter a size." />);
     type("");

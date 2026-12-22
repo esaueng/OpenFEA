@@ -153,6 +153,9 @@ describe("result quality", () => {
     // The ladder converged on a finer mesh than this run used.
     expect(line(assess(structural({ maxDisplacement: 0.47 }), [settled]), "convergence")).toMatchObject({ status: "check", detail: expect.stringContaining("fine preset") });
     expect(line(assess(structural({ maxDisplacement: 0.5133 / 25.4, maxDisplacementUnits: "in" }), [settled], "US"), "convergence").status).toBe("pass");
+    // Meshes too alike to judge: the reason and what to do about it.
+    const alike = { ...settled, rungs: settled.rungs.map((rung, index) => ({ ...rung, actualElementCount: [8104, 10_543, 17_137][index]! })) };
+    expect(line(assess(structural(), [alike]), "convergence")).toMatchObject({ status: "check", value: "Inconclusive", detail: expect.stringContaining("The medium mesh is hardly finer than the coarse one"), remedy: "finer_mesh" });
     const heavier = { ...study, loads: study.loads.map((load) => ({ ...load, parameters: { ...load.parameters, value: 20 } })) } as typeof study;
     expect(line(assess(structural(), [convergence([1, 1, 1], [1, 1, 1], heavier)]), "convergence")).toMatchObject({ status: "check", value: "Out of date" });
   });
@@ -163,7 +166,10 @@ describe("result quality", () => {
     const run = (maxDisplacement: number, maxStress: number, maxStressUnits = "MPa") => line(assess(structural({ maxDisplacement, maxStress, maxStressUnits }), plate), "convergence");
     expect(run(2.4211, 6.849)).toMatchObject({ status: "check", detail: expect.stringMatching(/this run's peak stress is 8\.0% from that value/), remedy: "finer_mesh" });
     expect(run(2.3, 6.849).detail).toMatch(/displacement is 5\.\d% and peak stress is 8\.0% from that value/);
-    expect(run(2.4332, 7.311)).toMatchObject({ status: "pass" });
+    // Its steps shrink faster than the element can converge, so a pass does not claim that the mesh no longer matters.
+    expect(run(2.4332, 7.311)).toMatchObject({ status: "pass", detail: "The last refinement changed displacement by less than 0.1% and peak stress by 1.3%, which passes the check. The trend is too uneven to say how much error is left." });
+    const steady = convergence([0.5106, 0.5126, 0.5133], [37.6, 39.3, 40]);
+    expect(line(assess(structural(), [steady]), "convergence").detail).toBe("Displacement and peak stress no longer depend on the mesh.");
     expect(run(2.4332, 7.311 * 0.1450377, "ksi")).toMatchObject({ status: "pass" });
     // Three meshes that agree have no trend to extrapolate; the finest is then the reference.
     expect(line(assess(structural({ maxStress: 30 }), [convergence([0.5133, 0.512, 0.5133], [40.1, 39.9, 40])]), "convergence").status).toBe("check");
@@ -185,6 +191,15 @@ describe("result quality", () => {
     expect(shown({ kind: "envelope" })).toMatchObject({ status: "check", value: "Not checked for the envelope", remedy: "convergence_check" });
     // A result that does not say which case it is cannot borrow one of several.
     expect(shown()).toMatchObject({ status: "check", value: "Not checked" });
+  });
+
+  test("shows a warning about contact under the full load, which no verdict mentions", () => {
+    const contact = { source: "a", target: "b", force: [1, 0, 0] as [number, number, number], areaInContact: 1, totalArea: 1, maximumPressure: 1, maximumGap: 0 };
+    const nonlinear = { loadSteps: 1, loadFraction: 1, contacts: [contact] };
+    const lineOf = (patch: Partial<typeof nonlinear & { warning: string }>) => assess(structural({ nonlinear: { ...nonlinear, ...patch } })).lines.find(({ id }) => id === "contact_settled");
+    expect(lineOf({})).toBeUndefined();
+    expect(lineOf({ warning: "The friction forces did not settle." })).toMatchObject({ status: "check", detail: "The friction forces did not settle." });
+    expect(lineOf({ loadFraction: 0.5, warning: "The part gives way at 50% of the load." })).toBeUndefined();
   });
 
   test("a time step longer than a twentieth of the first period is called out", () => {

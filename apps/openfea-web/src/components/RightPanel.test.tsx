@@ -1891,6 +1891,7 @@ describe("RightPanel payload mass controls", () => {
     expect(html).toContain('<input type="checkbox"/><span>Also track displacement at a point</span>');
     expect(html).not.toContain("Point on the surface");
     expect(html).toContain("Inconclusive");
+    expect(html).toContain("The fine mesh is too large to solve in the browser. Simplify the part and check again.");
     expect(html).toContain("510,000 total · 509,970 free DOF");
     expect(html).toContain("170,000 nodes · 510,000 elements · 8.000 mm");
     expect(html).toContain("chart-skipped");

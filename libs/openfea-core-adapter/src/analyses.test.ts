@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
-import { ResultSummarySchema, StudySchema, isBucklingResultSummary, isStructuralResultSummary, isThermalResultSummary, type Constraint, type DisplayModel, type Load, type NonlinearSummary, type ResultSummary, type Study } from "@openfea/schema";
+import { ResultSummarySchema, StudySchema, isBucklingResultSummary, isStructuralResultSummary, isThermalResultSummary, type Constraint, type DisplayModel, type Load, type NonlinearSummary, type ResultSummary, type RunVariantResult, type Study } from "@openfea/schema";
 import { buildOpenFeaCoreModelForStudy } from "./index";
-import { trySolveOpenFeaCoreStudy } from "./solve";
+import { envelopeNonlinear, trySolveOpenFeaCoreStudy } from "./solve";
 
 /* Every analysis beyond the linear static one, from the study to the stored
    summary, against a closed-form answer. The parts are blocks along X. */
@@ -231,6 +231,17 @@ describe("yielding", () => {
     // The plot that yielding offers has its field in the envelope too.
     const strainOf = ({ fields }: NonNullable<typeof envelope>) => fields.find(({ type }) => type === "plastic_strain")!;
     expect(strainOf(envelope!)).toMatchObject({ variantId: "envelope", values: strainOf(overload!).values });
+    const inside = ({ volumeStates }: NonNullable<typeof envelope>) => volumeStates![0]!.fields.find(({ type }) => type === "plastic_strain")!;
+    expect(inside(envelope!).values).toEqual(inside(overload!).values);
+  });
+
+  test("the envelope passes on what the solver says about a case that carried its load", () => {
+    const variant = (name: string, nonlinear: Partial<NonlinearSummary>) => ({ name, summary: { nonlinear: { loadSteps: 1, loadFraction: 1, ...nonlinear } } }) as unknown as RunVariantResult;
+    const unsettled = variant("Bump", { warning: "The friction forces did not settle." });
+    expect(envelopeNonlinear([variant("Service", {}), unsettled])!.warning).toBe("Bump: The friction forces did not settle.");
+    expect(envelopeNonlinear([variant("Overload", { loadFraction: 0.5, warning: "The part gives way at 50% of the load." }), unsettled])!.warning)
+      .toBe("Overload gives way at 50% of its load. The envelope shows the last state that held. Bump: The friction forces did not settle.");
+    expect(envelopeNonlinear([variant("Service", {})])).not.toHaveProperty("warning");
   });
 });
 

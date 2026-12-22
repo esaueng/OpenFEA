@@ -171,6 +171,10 @@ describe("typed quantities", () => {
     expect(performance.now() - start).toBeLessThan(1000);
   });
 
+  it.each(["1e305", "1e305 MPa"])("refuses %j, which the stored unit cannot hold", (text) => {
+    expect(parseQuantity(text, "strength", "SI")).toEqual({ ok: false, empty: false, error: "This number is too large." });
+  });
+
   it("tells an empty field from a wrong one", () => {
     expect(parseQuantity(" ", "force", "SI")).toMatchObject({ ok: false, empty: true });
     expect(parseQuantity("N", "force", "SI")).toMatchObject({ ok: false, empty: false });

@@ -169,6 +169,8 @@ export interface PendingReplacement {
   problem?: string;
   /** What the file it was saved to does not hold, and why. */
   incompleteFile?: string;
+  /** The project changed while that file was written, so another one would hold more. */
+  changedSinceFile?: boolean;
   proceed: () => void;
 }
 
