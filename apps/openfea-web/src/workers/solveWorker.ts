@@ -1,6 +1,6 @@
 import type { SolveProgressEvent } from "@openfea/solve-pipeline";
-import { createSolveRecorder } from "../solveRecord";
-import { normalizeSolverBackend, trySolveOpenFeaCoreStudyAutomatic } from "./openfeaCoreSolve";
+import { normalizeSolverBackend } from "@openfea/core-adapter";
+import { solveRecorded } from "./recordedSolve";
 import { acquireSolveKernel, releaseSolveKernel } from "./solveKernel";
 import {
   isSolveWorkerResult,
@@ -67,41 +67,31 @@ async function handleSolve(id: string, payload: SolveWorkerSolvePayload): Promis
     if (normalizeSolverBackend(payload.study) !== "opencae_core_local") {
       throw new Error("Unsupported solver backend for a local solve. Simulations run locally in your browser with OpenFEA Core (the cloud backend was retired).");
     }
-    const recorder = createSolveRecorder(payload);
-    const startedAt = performance.now();
-    const outcome = await trySolveOpenFeaCoreStudyAutomatic({
-      study: payload.study,
-      sourceStudies: payload.sourceStudies,
-      runId: payload.runId,
-      displayModel: payload.displayModel,
-      customMaterials: payload.customMaterials,
+    const outcome = await solveRecorded(payload, {
       hooks: {
         onProgress,
         shouldCancel: () => cancelledRequestIds.has(id)
       },
       kernel: await acquireSolveKernel(),
-      onVariantComplete: (variant, surfaceMesh, diagnostics) => {
-        const stamped = recorder.variant(variant, surfaceMesh, diagnostics);
-        workerScope.postMessage({ kind: "variant", id, variant: stamped, surfaceMesh } satisfies SolveWorkerResponse, transferablesForVariant(stamped));
+      onVariantComplete: (variant, surfaceMesh) => {
+        workerScope.postMessage({ kind: "variant", id, variant, surfaceMesh } satisfies SolveWorkerResponse, transferablesForVariant(variant));
       }
     });
     if (!outcome.ok) {
       postResponse({ kind: "result", id, ok: false, error: normalizeSolveWorkerError(outcome.reason, outcome.code) });
       return;
     }
-    const solveMs = performance.now() - startedAt;
     const finalHeapBytes = sampleWorkerHeapBytes();
     if (finalHeapBytes !== undefined && (peakHeapBytes === undefined || finalHeapBytes > peakHeapBytes)) peakHeapBytes = finalHeapBytes;
-    const result = recorder.result(outcome.result, { solvedAt: new Date().toISOString(), solveMs });
     const message: SolveWorkerResponse = {
       kind: "result",
       id,
       ok: true,
       solverBackend: outcome.solverBackend,
-      result,
+      result: outcome.result,
       ...(peakHeapBytes !== undefined ? { workerPeakHeapBytes: peakHeapBytes } : {})
     };
-    workerScope.postMessage(message, transferablesForSolveResult(result));
+    workerScope.postMessage(message, transferablesForSolveResult(outcome.result));
   } catch (error) {
     postResponse({ kind: "result", id, ok: false, error: normalizeSolveWorkerError(error) });
   } finally {

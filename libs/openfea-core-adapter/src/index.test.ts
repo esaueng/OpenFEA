@@ -4,22 +4,8 @@ import { solverSurfaceMeshFromModel, type OpenFEAModelJson, type SolverSurfaceMe
 import { solveCoreStatic } from "@openfea/solver-cpu";
 import { createStructuredCantileverModel } from "../../../packages/solver-cpu/tests/helpers";
 import { ResultSummarySchema, StudySchema, type DisplayModel, type RunVariantResult, type Study } from "@openfea/schema";
-import {
-  autoSolverBackend,
-  bracketMeshSizeMmForPreset,
-  buildOpenFeaCoreModelForStudy,
-  solverWarnings,
-  geometrySourceForStudy,
-  displayComponentToSolverFrame,
-  displayDirectionToSolverFrame,
-  explicitSolverBackend,
-  openFeaCoreEligibility,
-  resolveSolverBackend,
-  staticEnvelopeVariant,
-  topologySpanIsUsable,
-  trySolveOpenFeaCoreStudy,
-  type CoreMeshStatistics
-} from "./index";
+import { autoSolverBackend, bracketMeshSizeMmForPreset, buildOpenFeaCoreModelForStudy, geometrySourceForStudy, displayComponentToSolverFrame, displayDirectionToSolverFrame, explicitSolverBackend, openFeaCoreEligibility, resolveSolverBackend, topologySpanIsUsable, type CoreMeshStatistics } from "./index";
+import { solverWarnings, staticEnvelopeVariant, trySolveOpenFeaCoreStudy } from "./solve";
 
 function studyFixture(overrides: Partial<Study> = {}): Study {
   return {

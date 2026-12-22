@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import { isStructuralResultSummary } from "@openfea/schema";
 import type { DisplayModel, Project, RunEvent, Study } from "@openfea/schema";
 import { readStepFileForDisplay } from "../stepDisplayTessellation";
-import { coreMeshStatisticsForStudy } from "../workers/openfeaCoreSolve";
+import { coreMeshStatisticsForStudy } from "@openfea/core-adapter";
 import { cancelRun, createProject, dynamicOutputFrameEstimate, generateMesh, geometryWithMeshPreset, getResults, importLocalProject, loadSampleProject, runSimulation, subscribeToRun, uploadModel, withDerivedSafetyFactorSurfaceField, withFieldRunIds } from "./api";
 
 const TestFile = globalThis.File ?? class extends Blob {
@@ -975,7 +975,7 @@ describe("mesh preset sizing for procedural geometry", () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response("missing", { status: 404 })));
     const sample = await loadSampleProject("bracket");
     const bracketStudy = sample.project.studies[0]!;
-    const { geometrySourceForStudy } = await import("../workers/openfeaCoreSolve");
+    const { geometrySourceForStudy } = await import("@openfea/core-adapter");
     const geometry = geometrySourceForStudy(bracketStudy, sample.displayModel);
     expect(geometry).not.toBeNull();
 

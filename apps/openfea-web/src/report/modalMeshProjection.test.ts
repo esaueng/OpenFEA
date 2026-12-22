@@ -7,7 +7,7 @@ import { isModalResultSummary, type Project, type ResultField, type ResultSummar
 import { parseResultBundle } from "../appPersistence";
 import { withFieldRunIds, type ResultsResponse } from "../lib/api";
 import { openLocalProjectPayload } from "../localProjectFactory";
-import { trySolveOpenFeaCoreStudy } from "../workers/openfeaCoreSolve";
+import { trySolveOpenFeaCoreStudy } from "@openfea/core-adapter/solve";
 import { buildReportData } from "./reportData";
 
 const PROJECTION_LINE = "Mesh projection for solve: Tet10 → Tet4 (local-modal-performance). Results are computed on the projected mesh.";

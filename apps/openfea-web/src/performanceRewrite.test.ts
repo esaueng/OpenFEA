@@ -4,7 +4,7 @@ import { describe, expect, test } from "vitest";
 import { staticImportsOf } from "./testing/staticImports";
 
 const apiSource = readFileSync(resolve(__dirname, "lib/api.ts"), "utf8");
-const coreAdapterSource = readFileSync(resolve(__dirname, "../../../libs/openfea-core-adapter/src/index.ts"), "utf8");
+const coreAdapterSource = readFileSync(resolve(__dirname, "../../../libs/openfea-core-adapter/src/solve.ts"), "utf8");
 const viteConfigSource = readFileSync(resolve(__dirname, "../vite.config.ts"), "utf8");
 const packageJson = JSON.parse(readFileSync(resolve(__dirname, "../package.json"), "utf8")) as {
   scripts: Record<string, string>;
@@ -37,6 +37,18 @@ describe("Worker UI performance rewrite boundaries", () => {
     expect(workspace.filter((name) => ["report/reportData.ts", "report/reportPdf.ts", "report/selectedResultExport.ts", "resultViewerHtml.ts"].includes(name))).toEqual([]);
   });
 
+  test("keeps the solvers out of the page: studies are described there and solved in the worker", () => {
+    const solvers = /^@openfea\/(kernel|solver-cpu|solver-webgpu|solve-pipeline|core-adapter\/solve)$/u;
+
+    expect([...staticImportsOf("WorkspaceApp.tsx")].filter((name) => solvers.test(name))).toEqual([]);
+    expect([...staticImportsOf("workers/solveWorker.ts")].filter((name) => solvers.test(name)).sort()).toEqual(["@openfea/core-adapter/solve", "@openfea/kernel"]);
+    // The study description itself must not reach them either.
+    const description = ["index", "backend", "entryLabels", "faceMapping", "frames", "pressureAction", "studyConditions", "studyModel", "topology-policy"]
+      .map((name) => readFileSync(resolve(__dirname, `../../../libs/openfea-core-adapter/src/${name}.ts`), "utf8")).join("\n");
+    expect(description).not.toMatch(/from "@openfea\/(kernel|solver-cpu|solver-webgpu|solve-pipeline)"/u);
+    expect(description).not.toContain('from "./solve"');
+  });
+
   test("keeps shared workspace view state out of the viewer component", () => {
     const persistenceSource = readFileSync(resolve(__dirname, "appPersistence.ts"), "utf8");
 
@@ -63,7 +75,6 @@ describe("Worker UI performance rewrite boundaries", () => {
     for (const entry of ["workers/performanceWorker.ts", "workers/performanceClient.ts"]) {
       const imports = [...staticImportsOf(entry)];
       expect(imports).toContain("workers/performanceProtocol.ts");
-      expect(imports).not.toContain("workers/openfeaCoreSolve.ts");
       expect(imports.filter((name) => /^@openfea\/(core-adapter|solve-pipeline|solver-cpu|solver-webgpu)\b/u.test(name))).toEqual([]);
     }
     expect(performanceProtocolSource).not.toContain("solveLocalStudy");

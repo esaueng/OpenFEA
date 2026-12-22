@@ -5,14 +5,15 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 import * as intake from "@openfea/mesh-intake";
 import { generateBoxWithBoreStep } from "@openfea/mesh-intake";
 import { generateDiagonalWedgesStep, generateSmallBossStep, generateStripOnPlateStep } from "../../../../libs/openfea-mesh-intake/src/stepFixtures";
-import { buildOpenFeaCoreModelForStudy, trySolveOpenFeaCoreStudy } from "@openfea/core-adapter";
+import { buildOpenFeaCoreModelForStudy } from "@openfea/core-adapter";
+import { trySolveOpenFeaCoreStudy } from "@openfea/core-adapter/solve";
 import { isStructuralResultSummary, StudySchema, type DisplayModel, type Load, type Study } from "@openfea/schema";
 import { generateWasmMeshForStudy } from "../lib/wasmMeshing";
 import { readStepFileForDisplay } from "../stepDisplayTessellation";
 import { stepBodyShapeForMesh, stepFaceRegistryFromBase64, type StepFaceRecord, type StepFaceRegistry } from "../stepFaces";
 import { runMeshOperation } from "./meshOperations";
 import type { MeshWorkerPayloads } from "./meshProtocol";
-import { geometrySourceForStudy } from "./openfeaCoreSolve";
+import { geometrySourceForStudy } from "@openfea/core-adapter";
 
 vi.stubGlobal("Worker", class {});
 vi.mock("./meshWorkerClient", () => ({

@@ -12,7 +12,9 @@ import {
 } from "@openfea/mesh-intake";
 import { unpackCoreVolumeMeshArtifact, type MeshWorkerPhase } from "./meshProtocol";
 import { meshGeoScriptInWorker, meshStepFileInWorker } from "./meshWorkerClient";
-import { buildOpenFeaCoreModelForStudy, mapStudySelections, trySolveOpenFeaCoreStudy } from "@openfea/core-adapter";
+import { loadKernel } from "@openfea/kernel";
+import { buildOpenFeaCoreModelForStudy, mapStudySelections } from "@openfea/core-adapter";
+import { trySolveOpenFeaCoreStudy } from "@openfea/core-adapter/solve";
 import { stepAttributionForRegistry, stepFaceRegistryFromBase64 } from "../stepFaces";
 import { meshLocalSizeForFace, planMeshLocalSizing } from "../meshLocalSizing";
 import { BROWSER_SOLVE_LIMITS } from "@openfea/solve-pipeline/limits";
@@ -143,6 +145,7 @@ async function runStepProof(): Promise<StepProofResult> {
     const artifact = unpackCoreVolumeMeshArtifact(meshed.packed);
     const solvableStudy = studyWithWasmMeshSummary({ study: scenario.study, artifact });
     const mapping = mapStudySelections(scenario.study, { model: coreMeshModelFromVolumeMesh(artifact) });
+    await loadKernel();
     const outcome = trySolveOpenFeaCoreStudy({ study: solvableStudy, runId: "run-meshproof-step", displayModel: scenario.displayModel });
     const summary = outcome.ok && isStructuralResultSummary(outcome.result.summary) ? outcome.result.summary : undefined;
     return {

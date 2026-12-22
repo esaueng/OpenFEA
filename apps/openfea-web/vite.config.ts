@@ -5,6 +5,7 @@ import { gzipSync } from "node:zlib";
 import { defineConfig, type PluginOption } from "vite";
 import react from "@vitejs/plugin-react";
 import { gmshPthreadAsset } from "./gmshPthreadAsset";
+import { kernelWasmAsset } from "./kernelWasmAsset";
 import { troikaFallbackFonts } from "./troikaFallbackFonts";
 import { VitePWA } from "vite-plugin-pwa";
 import { DONT_CACHE_BUST_URLS, MAX_PRECACHE_FILE_BYTES, PRECACHE_GLOB_IGNORES, PRECACHE_GLOB_PATTERNS, SERVER_NAVIGATION_DENYLIST, SW_FORCE_REFRESH_SCRIPT } from "./src/lib/offlinePrecache";
@@ -179,12 +180,12 @@ function offlineAssetCaching(): PluginOption {
 }
 
 export default defineConfig({
-  plugins: [react(), wasmMeshingDisabled ? null : gmshPthreadAsset(), troikaFallbackFonts(), stubJsPdfHtmlDependencies(), stubMeshWorkerClientWhenDisabled(), compressGmshWasmForDeploy(), offlineAssetCaching()],
+  plugins: [react(), kernelWasmAsset(), wasmMeshingDisabled ? null : gmshPthreadAsset(), troikaFallbackFonts(), stubJsPdfHtmlDependencies(), stubMeshWorkerClientWhenDisabled(), compressGmshWasmForDeploy(), offlineAssetCaching()],
   worker: {
     format: "es",
     // Worker sub-builds resolve their own imports, including nested worker
     // clients and the mesher package. Keep opt-out stubs active there too.
-    plugins: () => [stubMeshWorkerClientWhenDisabled(), ...(wasmMeshingDisabled ? [] : [gmshPthreadAsset()])],
+    plugins: () => [kernelWasmAsset(), stubMeshWorkerClientWhenDisabled(), ...(wasmMeshingDisabled ? [] : [gmshPthreadAsset()])],
     // Keep schema parsing in a shared module chunk so each worker entry stays
     // within the existing parse/compile budget as the schema library grows.
     rolldownOptions: {

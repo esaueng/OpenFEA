@@ -23,7 +23,7 @@ export type OpenFeaCoreSolveOutcome =
   | { ok: true; result: BackendLocalSolveResult; solverBackend: string }
   | { ok: false; reason: string; code?: string };
 
-/** Structural mirror of LocalSolveResult (defined in index.ts); kept in sync by the typecheck. */
+/** Structural mirror of LocalSolveResult (defined in solve.ts); kept in sync by the typecheck. */
 export type BackendLocalSolveResult = {
   summary: ResultSummary;
   fields: ResultField[];

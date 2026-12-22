@@ -1,6 +1,6 @@
 import { classifyResultProvenance, isPreviewResultProvenance, isStructuralResultSummary } from "@openfea/schema";
 import type { DisplayModel, ResultField, ResultProvenance, ResultSummary, Study } from "@openfea/schema";
-import { isComplexGeometry } from "./workers/openfeaCoreSolve";
+import { isComplexGeometry } from "@openfea/core-adapter";
 
 export const PREVIEW_GEOMETRY_WARNING = "OpenFEA Core Preview mesh does not match this geometry; deformed shape disabled.";
 export const INVALID_REACTION_WARNING = "Reaction force unavailable or invalid for this result.";

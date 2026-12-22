@@ -28,7 +28,7 @@ import type { MeshLocalSize, Study } from "@openfea/schema";
 import { buildStepFaceRegistry, stepAttributionForRegistry, type StepFaceRecord, type StepFaceRegistry } from "../stepFaces";
 import { meshLocalSizeForFace, planMeshLocalSizing } from "../meshLocalSizing";
 import { sectionAverage } from "../validation/surfaceSection";
-import { buildOpenFeaCoreModelForStudy } from "./openfeaCoreSolve";
+import { buildOpenFeaCoreModelForStudy } from "@openfea/core-adapter";
 import { stepProofScenario, studyWithWasmMeshSummary } from "./stepProofScenario";
 
 const PLATE = { lengthMm: 120, widthMm: 60, thicknessMm: 6, holeDiameterMm: 15 };

@@ -1,7 +1,8 @@
 import { describe, expect, test } from "vitest";
 import type { OpenFEAModelJson, SurfaceFacetJson } from "@openfea/core";
 import { StudySchema, type Constraint, type DisplayModel, type Load, type Study } from "@openfea/schema";
-import { buildOpenFeaCoreModelForStudy, mapStudySelections, payloadContactKey, trySolveOpenFeaCoreStudy } from "./index";
+import { buildOpenFeaCoreModelForStudy, mapStudySelections, payloadContactKey } from "./index";
+import { trySolveOpenFeaCoreStudy } from "./solve";
 
 // An uploaded 60 x 20 x 20 mm block in its own frame (Z up), meshed with a
 // structured grid and stamped with B-rep face ids the way the STEP mesher does.

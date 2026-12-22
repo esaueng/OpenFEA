@@ -7,7 +7,8 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isStructuralResultSummary } from "@openfea/schema";
 import type { DisplayModel, Study } from "@openfea/schema";
-import { buildOpenFeaCoreModelForStudy, hasActualCoreVolumeMesh, openFeaCoreEligibility, trySolveOpenFeaCoreStudy } from "@openfea/core-adapter";
+import { buildOpenFeaCoreModelForStudy, hasActualCoreVolumeMesh, openFeaCoreEligibility } from "@openfea/core-adapter";
+import { trySolveOpenFeaCoreStudy } from "@openfea/core-adapter/solve";
 import {
   bracketGeoScript,
   bracketGeometrySourceMetadata,

@@ -15,7 +15,7 @@ import {
   parseGmshMeshToCoreVolumeMesh
 } from "@openfea/mesh-intake";
 import { BROWSER_SOLVE_LIMITS } from "@openfea/solve-pipeline";
-import { trySolveOpenFeaCoreStudy } from "@openfea/core-adapter";
+import { trySolveOpenFeaCoreStudy } from "@openfea/core-adapter/solve";
 import { buildStepFaceRegistry, stepAttributionForRegistry } from "../stepFaces";
 import { STEP_PROOF_LOAD_NEWTONS, stepProofScenario, studyWithWasmMeshSummary } from "./stepProofScenario";
 

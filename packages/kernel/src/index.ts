@@ -1,5 +1,5 @@
 import type { KernelHelperStart } from "./helper";
-import { base64 as singleThreadedWasm } from "./generated/single";
+import * as singleThreadedCode from "./generated/single";
 
 export type { KernelHelperStart } from "./helper";
 
@@ -652,9 +652,18 @@ function denseBlocks(blockOf: Int32Array | Uint32Array | undefined, unknowns: nu
 
 let singleThreadedModule: WebAssembly.Module | undefined;
 
+/**
+ * Makes `createKernelSync`, and with it every solver, usable where the
+ * compiled code ships as a file: a web build. Elsewhere it does nothing.
+ */
+export async function loadKernel(): Promise<void> {
+  if (singleThreadedCode.url) singleThreadedModule ??= await WebAssembly.compile(await codeOf(singleThreadedCode));
+}
+
 /** Compiles and starts a single-threaded kernel without yielding. */
 export function createKernelSync(): Kernel {
-  singleThreadedModule ??= new WebAssembly.Module(decodeBase64(singleThreadedWasm));
+  if (!singleThreadedModule && singleThreadedCode.url) throw new Error("The numerical kernel is not loaded. Await loadKernel() first.");
+  singleThreadedModule ??= new WebAssembly.Module(decodeBase64(singleThreadedCode.base64));
   const host: KernelHost = {};
   return new Kernel(new WebAssembly.Instance(singleThreadedModule, { env: hostImports(host) }), host);
 }
@@ -673,12 +682,13 @@ export type CreateKernelOptions = {
  * supplies `spawnHelper`. Falls back to one thread rather than failing.
  */
 export async function createKernel(options: CreateKernelOptions = {}): Promise<Kernel> {
+  // Solvers start a single-threaded kernel of their own when this one fails.
+  await loadKernel();
   const helperCount = Math.max(0, Math.floor(options.threads ?? 1) - 1);
   if (helperCount === 0 || !options.spawnHelper || !sharedMemoryAvailable()) return createKernelSync();
   const memory = allocateSharedMemory();
   if (!memory) return createKernelSync();
-  const { base64 } = await import("./generated/threads");
-  const module = await WebAssembly.compile(decodeBase64(base64));
+  const module = await WebAssembly.compile(await codeOf(await import("./generated/threads")));
   const host: KernelHost = {};
   const instance = await WebAssembly.instantiate(module, { env: { memory, ...hostImports(host) } });
   const exports = instance.exports as unknown as KernelExports;
@@ -725,6 +735,13 @@ function allocateSharedMemory(): WebAssembly.Memory | undefined {
     }
   }
   return undefined;
+}
+
+async function codeOf(code: { base64: string; url: string | undefined }): Promise<BufferSource> {
+  if (!code.url) return decodeBase64(code.base64);
+  const response = await fetch(code.url);
+  if (!response.ok) throw new Error(`The numerical kernel could not be loaded (HTTP ${response.status}).`);
+  return response.arrayBuffer();
 }
 
 function decodeBase64(text: string): Uint8Array<ArrayBuffer> {

@@ -5,10 +5,13 @@ import { gmshPthreadAsset, isGmshPthreadEntry } from "../gmshPthreadAsset";
 const ENTRY = "/repo/node_modules/.pnpm/@loumalouomega+gmsh-wasm@0.4.0/node_modules/@loumalouomega/gmsh-wasm/dist/gmsh-core.mjs";
 const UPSTREAM = 'a;worker=new Worker(new URL("gmsh-core.mjs",import.meta.url),workerOptions);b';
 
-function transform(code: string, id: string) {
+type EmittedFile = { type: string; name: string; source: string };
+
+function transform(code: string, id: string, command: "serve" | "build" = "serve", emitted: EmittedFile[] = []) {
   const plugin = gmshPthreadAsset() as Plugin;
+  (plugin.configResolved as (config: { command: string }) => void)({ command });
   const hook = plugin.transform as (this: unknown, code: string, id: string) => { code: string } | null;
-  return hook.call({}, code, id);
+  return hook.call({ emitFile: (file: EmittedFile) => `ref${emitted.push(file)}` }, code, id);
 }
 
 describe("gmsh pthread asset plugin", () => {
@@ -25,6 +28,15 @@ describe("gmsh pthread asset plugin", () => {
     }
   });
 
+  test("a build ships the module once, as a file that starts its threads from itself", () => {
+    const emitted: EmittedFile[] = [];
+    const result = transform(UPSTREAM, ENTRY, "build", emitted);
+    expect(emitted).toEqual([{ type: "asset", name: "gmsh-core.mjs", source: "a;worker=new Worker(import.meta.url,workerOptions);b" }]);
+    expect(result?.code).toContain("import.meta.ROLLUP_FILE_URL_ref1");
+    expect(result?.code).toContain('import wasmUrl from "./gmsh-core.wasm?url";');
+    expect(result?.code).not.toContain("workerOptions");
+  });
+
   test("leaves asset-style imports of the same file and other modules alone", () => {
     for (const id of [`${ENTRY}?url`, `${ENTRY}?v=1&url`, `${ENTRY}?raw`, `${ENTRY}?worker`, "/repo/src/workers/meshWorker.ts"]) {
       expect(isGmshPthreadEntry(id)).toBe(false);
@@ -33,6 +45,8 @@ describe("gmsh pthread asset plugin", () => {
   });
 
   test("fails loudly if the upstream pthread entry changes shape", () => {
-    expect(() => transform("worker=new Worker(url,opts)", ENTRY)).toThrow(/Gmsh pthread entry changed/);
+    for (const command of ["serve", "build"] as const) {
+      expect(() => transform("worker=new Worker(url,opts)", ENTRY, command)).toThrow(/Gmsh pthread entry changed/);
+    }
   });
 });

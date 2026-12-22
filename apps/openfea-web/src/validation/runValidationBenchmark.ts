@@ -1,4 +1,5 @@
 import type { SolverSurfaceMesh } from "@openfea/core";
+import { loadKernel } from "@openfea/kernel";
 import {
   elevateVolumeMeshArtifactToTet10,
   enforceWasmMeshQualityGate,
@@ -10,7 +11,8 @@ import {
 import { BROWSER_SOLVE_LIMITS, solveStudyModelWithCorePipeline } from "@openfea/solve-pipeline";
 import { isStructuralResultSummary, StudySchema, type DisplayModel, type ResultField, type StructuralResultSummary } from "@openfea/schema";
 import { solverUnitsToMm } from "../peakStressSite";
-import { buildOpenFeaCoreModelForStudy, trySolveOpenFeaCoreStudy } from "../workers/openfeaCoreSolve";
+import { buildOpenFeaCoreModelForStudy } from "@openfea/core-adapter";
+import { trySolveOpenFeaCoreStudy } from "@openfea/core-adapter/solve";
 import { buildStepFaceRegistry, stepAttributionForRegistry } from "../stepFaces";
 import { STEP_PROOF_LOAD_NEWTONS, stepProofScenario, studyWithWasmMeshSummary } from "../workers/stepProofScenario";
 import boxWithBoreStep from "../../../../libs/openfea-mesh-intake/fixtures/box-with-bore.step?raw";
@@ -60,6 +62,7 @@ const BENCH_MESH_SIZE_MM = 2.22;
 export async function runValidationBenchmark(id: ValidationBenchmarkId): Promise<ValidationBenchmarkResult> {
   const startedAt = performance.now();
   const measuredAt = new Date().toISOString();
+  await loadKernel();
   if (id === "cantilever-static") return runCantilever(startedAt, measuredAt);
   if (id === "plate-with-hole") return runPlateWithHole(startedAt, measuredAt);
   return runScale100k(startedAt, measuredAt);

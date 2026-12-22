@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { ResultSummarySchema, StudySchema, isBucklingResultSummary, isStructuralResultSummary, isThermalResultSummary, type Constraint, type DisplayModel, type Load, type ResultSummary, type Study } from "@openfea/schema";
-import { buildOpenFeaCoreModelForStudy, trySolveOpenFeaCoreStudy } from "./index";
+import { buildOpenFeaCoreModelForStudy } from "./index";
+import { trySolveOpenFeaCoreStudy } from "./solve";
 
 /* Every analysis beyond the linear static one, from the study to the stored
    summary, against a closed-form answer. The parts are blocks along X. */

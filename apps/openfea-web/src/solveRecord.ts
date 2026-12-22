@@ -2,7 +2,7 @@ import { computeTetMeshQuality, type OpenFEAModelJson, type SolverSurfaceMesh } 
 import { isModeShapeResultSummary, isStructuralResultSummary, isThermalResultSummary } from "@openfea/schema";
 import type { CustomMaterial, DisplayModel, ResultField, ResultSummary, RunVariantResult, SolveRecord, Study } from "@openfea/schema";
 import { locatePeakStress, peakStressNode } from "./peakStressSite";
-import { buildOpenFeaCoreModelForStudy } from "./workers/openfeaCoreSolve";
+import { buildOpenFeaCoreModelForStudy } from "@openfea/core-adapter";
 import type { LocalSolveResult } from "./workers/performanceProtocol";
 
 export interface SolveRecordInput {

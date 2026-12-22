@@ -4,7 +4,7 @@ import { durationBucket, isAnalyticsEnabled, trackDetail, trackUsage } from "../
 import type { RunSubscription } from "../lib/api";
 import type { LocalResultBundle } from "../projectFile";
 import { hasDynamicPlaybackFrames, resultModesForSummary } from "../resultFields";
-import { resolveSolverBackend } from "../workers/openfeaCoreSolve";
+import { resolveSolverBackend } from "@openfea/core-adapter";
 import { openStep } from "./navigation";
 import { amendProject, replaceStudy, studyById } from "./projectDocument";
 import { firstModeIndex, resultSessionReducer, type ResultData } from "./resultSession";

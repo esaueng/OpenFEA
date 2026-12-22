@@ -13,7 +13,7 @@ import { describe, expect, test } from "vitest";
 import { coreMeshModelFromVolumeMesh, elevateVolumeMeshArtifactToTet10, parseGmshMeshToCoreVolumeMesh, type CoreVolumeMeshArtifact } from "@openfea/mesh-intake";
 import { buildOpenFeaCoreModelForStudy, openFeaCoreEligibility } from "@openfea/core-adapter";
 import { StudySchema, type Constraint, type CustomMaterial, type DisplayModel, type Study, type StudyAnalysisType } from "@openfea/schema";
-import { trySolveOpenFeaCoreStudy } from "./openfeaCoreSolve";
+import { trySolveOpenFeaCoreStudy } from "@openfea/core-adapter/solve";
 
 /** Relative tolerance against F/(kA) + Fh/(EA); limited by the CG relative residual (1e-10). */
 const FOUNDATION_CLOSED_FORM_RELATIVE_TOLERANCE = 1e-6;

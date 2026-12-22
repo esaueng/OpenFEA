@@ -16,7 +16,8 @@ import {
 } from "@openfea/mesh-intake";
 import type { DisplayModel, Study } from "@openfea/schema";
 import { StudySchema } from "@openfea/schema";
-import { buildOpenFeaCoreModelForStudy, hasActualCoreVolumeMesh, openFeaCoreEligibility, trySolveOpenFeaCoreStudy, type SelectionMappingDiagnostic } from "@openfea/core-adapter";
+import { buildOpenFeaCoreModelForStudy, hasActualCoreVolumeMesh, openFeaCoreEligibility, type SelectionMappingDiagnostic } from "@openfea/core-adapter";
+import { trySolveOpenFeaCoreStudy } from "@openfea/core-adapter/solve";
 import { buildStepFaceRegistry, stepAttributionForRegistry, type StepFaceRegistry } from "../stepFaces";
 import {
   STEP_PROOF_LOAD_NEWTONS,

@@ -15,7 +15,7 @@ import {
   MeshLocalSizingPreflightError,
   meshLocalSizingWarnings
 } from "../meshLocalSizing";
-import { geometrySourceForStudy, type CoreCloudGeometrySource } from "../workers/openfeaCoreSolve";
+import { geometrySourceForStudy, type CoreCloudGeometrySource } from "@openfea/core-adapter";
 import { unpackCoreVolumeMeshArtifact } from "../workers/meshProtocol";
 import type { MeshProgressListener } from "../workers/meshWorkerClient";
 

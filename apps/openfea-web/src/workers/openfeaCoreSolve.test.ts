@@ -3,18 +3,8 @@ import { isModalResultSummary, isStructuralResultSummary } from "@openfea/schema
 import type { DisplayModel, Study } from "@openfea/schema";
 import { bracketDemoProject, bracketDisplayModel } from "@openfea/samples";
 import { validateModelJson } from "@openfea/core";
-import {
-  buildOpenFeaCoreModelForStudy,
-  geometrySourceForStudy,
-  hasActualCoreVolumeMesh,
-  hasMeshableGeometrySource,
-  isComplexGeometry,
-  isSimpleBlockLikeDisplayModel,
-  normalizeSolverBackend,
-  OPENFEA_CORE_MESH_REQUIRED_REASON,
-  openFeaCoreEligibility,
-  trySolveOpenFeaCoreStudy
-} from "./openfeaCoreSolve";
+import { buildOpenFeaCoreModelForStudy, geometrySourceForStudy, hasActualCoreVolumeMesh, hasMeshableGeometrySource, isComplexGeometry, isSimpleBlockLikeDisplayModel, normalizeSolverBackend, OPENFEA_CORE_MESH_REQUIRED_REASON, openFeaCoreEligibility } from "@openfea/core-adapter";
+import { trySolveOpenFeaCoreStudy } from "@openfea/core-adapter/solve";
 
 const displayModel = {
   id: "display-cantilever",

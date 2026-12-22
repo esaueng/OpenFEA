@@ -5,7 +5,7 @@ import { createCaptureQueue, type ResultViewCaptures } from "../report/captureRe
 import { pngDataUrlToBlob, suggestedResultPngFilename } from "../report/resultPngExport";
 import type { SelectedResultExportFormat, SelectedResultExportInput, SelectedResultState } from "../report/selectedResultExport";
 import { rebaseSafetyFactorSummary } from "../safetyFactorBasis";
-import { buildOpenFeaCoreModelForStudy } from "../workers/openfeaCoreSolve";
+import { buildOpenFeaCoreModelForStudy } from "@openfea/core-adapter";
 import type { PlaybackController } from "./playbackController";
 import type { ResultData, ResultSession } from "./resultSession";
 import { errorMessage, say, type WorkspaceRuntime } from "./runtime";

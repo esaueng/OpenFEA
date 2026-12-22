@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import { ResultSummarySchema, isStructuralResultSummary, type Study } from "@openfea/schema";
 import { createLocalSampleProject } from "./localProjectFactory";
 import { createSolveRecorder } from "./solveRecord";
-import { trySolveOpenFeaCoreStudy } from "./workers/openfeaCoreSolve";
+import { trySolveOpenFeaCoreStudy } from "@openfea/core-adapter/solve";
 import type { LocalSolveResult } from "./workers/performanceProtocol";
 
 const timing = { solvedAt: "2026-07-14T12:00:00.000Z", solveMs: 1234 };

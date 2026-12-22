@@ -1,8 +1,7 @@
 import type { SolveProgressEvent } from "@openfea/solve-pipeline";
 import type { RunVariantResult } from "@openfea/schema";
 import { isAllocationFailure, reportFailureDiagnostic } from "../diagnosticSink";
-import { createSolveRecorder } from "../solveRecord";
-import { trySolveOpenFeaCoreStudyAutomatic, WEBGPU_DEVICE_LOST_CODE, WEBGPU_OUT_OF_MEMORY_CODE } from "./openfeaCoreSolve";
+import { WEBGPU_DEVICE_LOST_CODE, WEBGPU_OUT_OF_MEMORY_CODE } from "@openfea/core-adapter";
 import type { LocalSolveResult } from "./performanceProtocol";
 import {
   createSolveWorkerRequestId,
@@ -24,8 +23,8 @@ import { workerClientError } from "./workerClientError";
  *   CANCEL_TERMINATE_TIMEOUT_MS the worker is killed and recreated lazily.
  *   Only solve work lives on this worker, so termination never disturbs STL
  *   decode/playback on the shared performance worker.
- * - an inline fallback when Workers are unavailable (tests, SSR), running the
- *   same adapter path with the same hooks.
+ * - an inline fallback for tests, where Workers do not exist, running the same
+ *   adapter path with the same hooks.
  */
 
 export const CANCEL_TERMINATE_TIMEOUT_MS = 2000;
@@ -75,7 +74,8 @@ export function startLocalSolve(
   onProgress?: (event: SolveProgressEvent) => void,
   onVariantComplete?: (variant: RunVariantResult, surfaceMesh?: unknown) => void
 ): LocalSolveHandle {
-  if (typeof Worker === "undefined") return startInlineSolve(payload, onProgress, onVariantComplete);
+  // Every browser that can run the solver has workers; tests in Node do not.
+  if (!import.meta.env.PROD && typeof Worker === "undefined") return startInlineSolve(payload, onProgress, onVariantComplete);
 
   const id = createSolveWorkerRequestId();
   let worker: Worker;
@@ -154,26 +154,14 @@ function startInlineSolve(
         return;
       }
       try {
-        const recorder = createSolveRecorder(payload);
-        const startedAt = performance.now();
-        const outcome = await trySolveOpenFeaCoreStudyAutomatic({
-          study: payload.study,
-          runId: payload.runId,
-          displayModel: payload.displayModel,
-          customMaterials: payload.customMaterials,
-          hooks: {
-            onProgress,
-            shouldCancel: () => cancelled
-          },
-          onVariantComplete: (variant, surfaceMesh, diagnostics) => onVariantComplete?.(recorder.variant(variant, surfaceMesh, diagnostics), surfaceMesh)
-        });
+        const { solveRecorded } = await import("./recordedSolve");
+        const outcome = await solveRecorded(payload, { hooks: { onProgress, shouldCancel: () => cancelled }, onVariantComplete });
         if (!outcome.ok) {
           trackSolveFailureDiagnostic({ name: "Error", message: outcome.reason, code: outcome.code });
           reject(new LocalSolveError(outcome.reason, outcome.code));
           return;
         }
-        const solveMs = performance.now() - startedAt;
-        resolve({ result: recorder.result(outcome.result, { solvedAt: new Date().toISOString(), solveMs }), solverBackend: outcome.solverBackend });
+        resolve({ result: outcome.result, solverBackend: outcome.solverBackend });
       } catch (error) {
         if (error instanceof Error) trackSolveFailureDiagnostic(error);
         reject(error instanceof Error ? error : new LocalSolveError(String(error)));

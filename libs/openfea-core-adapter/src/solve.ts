@@ -1,0 +1,640 @@
+/** Solves a study. Kept apart from `studyModel.ts`, so the page can describe a study without loading the solvers. */
+import { finiteExtrema, solverSurfaceMeshFromModel, type OpenFEAModelJson, type CoreStructuralSolveResult } from "@openfea/core";
+import { solveSteadyStateThermal, type CpuSolverOptions, type DynamicLoadProfile } from "@openfea/solver-cpu";
+import { CPU_TET_DOF_THRESHOLD, MAX_WEBGPU_TET4_DOFS, WEBGPU_TET4_AUTOMATIC_ENABLED, solveStaticTet4ModelWebGpu } from "@openfea/solver-webgpu";
+import {
+  BROWSER_SOLVE_LIMITS,
+  solveDynamicVariantsWithCorePipeline,
+  solveStaticVariantsWithCorePipeline,
+  solveStudyModelWithCorePipeline,
+  type SolverHooks
+} from "@openfea/solve-pipeline";
+import {
+  SIGNIFICANT_RELATIVE_RESIDUAL,
+  type CustomMaterial,
+  type Diagnostic,
+  type DisplayModel,
+  type DynamicSolverSettings,
+  type ResultField,
+  type ResultSummary,
+  type LoadCase,
+  type LoadCombination,
+  type RunVariantResult,
+  type RunVariantRef,
+  type Study,
+  type SupportedStudyType
+} from "@openfea/schema";
+import { STUDY_TYPES } from "@openfea/study-core";
+import { loadLabel } from "./entryLabels";
+import { type Vec3 } from "./frames";
+import { PRESSURE_AS_TRACTION_DIAGNOSTIC_ID, thermalSourceOf } from "./studyConditions";
+import { type OpenFeaCoreSolveOutcome } from "./backend";
+import {
+  buildOpenFeaCoreModelForStudy,
+  dynamicSettingsForStudy,
+  meshStatisticsForCoreModel,
+  modalSettingsForStudy,
+  openFeaCoreEligibility,
+  structuralLoadCases,
+  structuralLoadCombinations,
+  type CoreMeshStatistics,
+  type CoreStudyModel
+} from "./studyModel";
+
+export type LocalSolveResult = {
+  summary: ResultSummary;
+  fields: ResultField[];
+  variants?: RunVariantResult[];
+  variantRefs?: RunVariantRef[];
+  activeVariantId?: string;
+  /** Solver-space render surface mesh returned by the local Core worker. */
+  surfaceMesh?: unknown;
+  /** Solver diagnostics entries (core-solve-diagnostics, phase diagnostics, ...). */
+  diagnostics?: unknown[];
+  artifacts?: Record<string, unknown> & {
+    meshConnectivity?: {
+      connectedComponents: number;
+    };
+    meshStatistics?: CoreMeshStatistics;
+  };
+};
+
+/**
+ * Browser-local solve using the high-fidelity model builder (surface sets,
+ * surfaceForce/pressure loads, and solver-frame rotation) and the local
+ * pipeline in @openfea/solve-pipeline under BROWSER_SOLVE_LIMITS.
+ */
+export function trySolveOpenFeaCoreStudy({ study, sourceStudies = [], runId, displayModel, customMaterials = [], hooks, kernel, onVariantComplete }: {
+  study: Study;
+  /** The thermal studies that temperature loads of `study` read; each is solved on the mesh of `study`. */
+  sourceStudies?: readonly Study[];
+  runId: string;
+  displayModel?: DisplayModel;
+  customMaterials?: readonly CustomMaterial[];
+  hooks?: SolverHooks;
+  /** Numerical kernel to solve with, for example one with helper threads. */
+  kernel?: CpuSolverOptions["kernel"];
+  onVariantComplete?: (variant: RunVariantResult, surfaceMesh?: unknown, diagnostics?: unknown[]) => void;
+}): OpenFeaCoreSolveOutcome {
+  const eligibility = openFeaCoreEligibility(study, displayModel, undefined, customMaterials);
+  if (!eligibility.ok) return eligibility;
+
+  try {
+    const kernelOptions = { hooks, kernel };
+    if (study.type === "steady_state_thermal") {
+      const coreBuild = buildOpenFeaCoreModelForStudy(study, displayModel, customMaterials);
+      const solved = solveThermalModel(coreBuild.model, kernelOptions);
+      return solved.ok ? thermalOutcome(coreBuild, solved, runId) : solveFailure(solved.error, "OpenFEA Core thermal solve failed");
+    }
+    const sources = temperaturesFromThermalStudies(study, sourceStudies, displayModel, customMaterials, kernelOptions);
+    if (!sources.ok) return sources;
+    const coreBuild = buildOpenFeaCoreModelForStudy(study, displayModel, customMaterials, sources.nodalTemperatures);
+    if (study.type === "static_stress") {
+      const loadCases = structuralLoadCases(study);
+      const enabledCombinations = structuralLoadCombinations(study).filter((combination) => combination.enabled);
+      const requiredCaseIds = new Set([
+        ...loadCases.filter((loadCase) => loadCase.enabled).map((loadCase) => loadCase.id),
+        ...enabledCombinations.flatMap((combination) => combination.factors.map((factor) => factor.caseId))
+      ]);
+      const solveCases = loadCases.filter((loadCase) => requiredCaseIds.has(loadCase.id));
+      const solved = solveStaticVariantsWithCorePipeline({
+        model: coreBuild.model,
+        cases: solveCases.map((loadCase) => ({ id: loadCase.id, stepIndex: coreStepIndexForLoadCase(coreBuild.model, loadCase.id) })),
+        combinations: enabledCombinations.map((combination) => ({ id: combination.id, factors: combination.factors })),
+        solverSettings: pipelineSolverSettingsForStudy(study),
+        limits: BROWSER_SOLVE_LIMITS,
+        hooks,
+        kernel
+      });
+      if (!solved.ok) return solveFailure(solved.error);
+      const caseById = new Map(loadCases.map((loadCase) => [loadCase.id, loadCase]));
+      const combinationById = new Map(enabledCombinations.map((combination) => [combination.id, combination]));
+      const solvedCaseById = new Map(solved.cases.map((entry) => [entry.id, entry.result]));
+      const variants: RunVariantResult[] = [
+        ...solved.cases
+          .filter((entry) => caseById.get(entry.id)?.enabled)
+          .map((entry) => runVariantFromCoreResult({
+            id: `case:${entry.id}`,
+            name: caseById.get(entry.id)?.name ?? entry.id,
+            kind: "case",
+            caseId: entry.id,
+            result: entry.result,
+            runId,
+            loadDiagnostics: loadDiagnosticsForCases(coreBuild, caseById.get(entry.id))
+          })),
+        ...solved.combinations.map((entry) => runVariantFromCoreResult({
+          id: `combination:${entry.id}`,
+          name: combinationById.get(entry.id)?.name ?? entry.id,
+          kind: "combination",
+          combinationId: entry.id,
+          result: entry.result,
+          runId,
+          convergenceInputs: combinationById.get(entry.id)?.factors.flatMap(({ caseId, factor }) => {
+            const input = solvedCaseById.get(caseId);
+            return factor !== 0 && input ? input.diagnostics : [];
+          }),
+          loadDiagnostics: loadDiagnosticsForCases(coreBuild, ...(combinationById.get(entry.id)?.factors ?? [])
+            .map(({ caseId, factor }) => factor !== 0 ? caseById.get(caseId) : undefined))
+        }))
+      ];
+      if (variants.length > 1) variants.push(staticEnvelopeVariant(variants, runId));
+      const active = variants[0];
+      if (!active) return { ok: false, code: "missing-load-cases", reason: "OpenFEA Core requires at least one enabled load case or combination." };
+      const surfaceMesh = solved.cases[0]?.result.surfaceMesh;
+      return {
+        ok: true,
+        solverBackend: solverOf(active.summary, study),
+        result: {
+          summary: active.summary,
+          fields: active.fields,
+          variants,
+          activeVariantId: active.id,
+          surfaceMesh,
+          diagnostics: solved.cases.flatMap((entry) => entry.result.diagnostics),
+          artifacts: {
+            ...(solved.cases[0]?.result.artifacts ?? {}),
+            ...(coreBuild.meshConnectivity ? { meshConnectivity: coreBuild.meshConnectivity } : {}),
+            meshStatistics: meshStatisticsForCoreModel(coreBuild)
+          }
+        }
+      };
+    }
+    if (study.type === "dynamic_structural") {
+      const loadCases = structuralLoadCases(study).filter((loadCase) => loadCase.enabled);
+      let firstCompleted: RunVariantResult | undefined;
+      const solved = solveDynamicVariantsWithCorePipeline({
+        model: coreBuild.model,
+        cases: loadCases.map((loadCase) => ({ id: loadCase.id, stepIndex: coreStepIndexForLoadCase(coreBuild.model, loadCase.id) })),
+        solverSettings: pipelineSolverSettingsForStudy(study),
+        limits: BROWSER_SOLVE_LIMITS,
+        hooks,
+        kernel,
+        onCaseComplete: (entry) => {
+          const loadCase = loadCases.find((candidate) => candidate.id === entry.id)!;
+          const variant = runVariantFromCoreResult({
+            id: `case:${entry.id}`,
+            name: loadCase.name,
+            kind: "case",
+            caseId: entry.id,
+            result: entry.result,
+            runId,
+            loadDiagnostics: loadDiagnosticsForCases(coreBuild, loadCase)
+          });
+          if (!firstCompleted) firstCompleted = variant;
+          onVariantComplete?.(variant, entry.result.surfaceMesh, entry.result.diagnostics);
+        }
+      });
+      if (!solved.ok) return solveFailure(solved.error);
+      const active = firstCompleted;
+      const firstCore = solved.cases[0]?.result;
+      if (!active || !firstCore) return { ok: false, code: "missing-load-cases", reason: "OpenFEA Core requires at least one enabled dynamic load case." };
+      return {
+        ok: true,
+        solverBackend: "opencae-core-mdof-tet",
+        result: {
+          summary: active.summary,
+          fields: active.fields,
+          variants: [active],
+          variantRefs: loadCases.map((loadCase) => ({
+            id: `case:${loadCase.id}`,
+            name: loadCase.name,
+            kind: "case",
+            caseId: loadCase.id,
+            persistedSeparately: true
+          })),
+          activeVariantId: active.id,
+          surfaceMesh: firstCore.surfaceMesh,
+          diagnostics: firstCore.diagnostics,
+          artifacts: {
+            ...(firstCore.artifacts ?? {}),
+            ...(coreBuild.meshConnectivity ? { meshConnectivity: coreBuild.meshConnectivity } : {}),
+            meshStatistics: meshStatisticsForCoreModel(coreBuild)
+          }
+        }
+      };
+    }
+    const solved = solveStudyModelWithCorePipeline({
+      model: coreBuild.model,
+      analysisType: study.type as Exclude<SupportedStudyType, "steady_state_thermal">,
+      solverSettings: pipelineSolverSettingsForStudy(study),
+      limits: BROWSER_SOLVE_LIMITS,
+      hooks,
+      kernel
+    });
+    if (!solved.ok) return solveFailure(solved.error);
+    // The local pipeline returns the stable mm-N-s-MPa summary, surface-aligned
+    // fields, and solver-surface mesh contract.
+    const result = solved.result as unknown as Omit<LocalSolveResult, "artifacts"> & { artifacts?: Record<string, unknown> };
+    return {
+      ok: true,
+      solverBackend: solverOf(result.summary, study),
+      result: {
+        ...result,
+        summary: { ...result.summary, diagnostics: [...solverWarnings(result.diagnostics ?? []), ...coreBuild.diagnosticsByLoadId.values()] },
+        artifacts: {
+          ...(result.artifacts ?? {}),
+          ...(coreBuild.meshConnectivity ? { meshConnectivity: coreBuild.meshConnectivity } : {}),
+          meshStatistics: meshStatisticsForCoreModel(coreBuild)
+        }
+      }
+    };
+  } catch (error) {
+    return { ok: false, reason: error instanceof Error ? error.message : "OpenFEA Core solve failed." };
+  }
+}
+
+function solveFailure(error: { code: string; message: string }, prefix = "OpenFEA Core solve failed"): { ok: false; code: string; reason: string } {
+  return { ok: false, code: error.code, reason: error.code === "cancelled" ? "OpenFEA Core solve cancelled." : `${prefix}: ${error.message}` };
+}
+
+/** The Core solver that made a result; the study type's usual one when the result does not say. */
+function solverOf(summary: ResultSummary, study: Study): string {
+  return summary.provenance?.solver ?? STUDY_TYPES[study.type].solver?.id ?? "opencae-core-sparse-tet";
+}
+
+function solveThermalModel(model: OpenFEAModelJson, options: Pick<CpuSolverOptions, "hooks" | "kernel">) {
+  const { maxDofs, maxIterations, tolerance } = BROWSER_SOLVE_LIMITS;
+  return solveSteadyStateThermal(model, { maxDofs, maxIterations, tolerance, ...options });
+}
+
+/**
+ * Solves the thermal studies that the study's temperature loads name, on the
+ * study's own mesh, so their temperatures need no transfer between meshes.
+ */
+function temperaturesFromThermalStudies(
+  study: Study,
+  sourceStudies: readonly Study[],
+  displayModel: DisplayModel | undefined,
+  customMaterials: readonly CustomMaterial[],
+  options: Pick<CpuSolverOptions, "hooks" | "kernel">
+): { ok: true; nodalTemperatures: Map<string, readonly number[]> } | { ok: false; code?: string; reason: string } {
+  const nodalTemperatures = new Map<string, readonly number[]>();
+  for (const load of study.loads) {
+    const sourceId = thermalSourceOf(load);
+    if (sourceId === undefined || nodalTemperatures.has(sourceId)) continue;
+    const source = sourceStudies.find((candidate) => candidate.id === sourceId);
+    if (source?.type !== "steady_state_thermal") {
+      return { ok: false, reason: `${loadLabel(study, load)}: the thermal study it takes its temperatures from no longer exists. Choose another one or enter a temperature.` };
+    }
+    const onThisMesh: Study = { ...source, meshSettings: study.meshSettings };
+    const eligibility = openFeaCoreEligibility(onThisMesh, displayModel, undefined, customMaterials);
+    if (!eligibility.ok) return { ok: false, reason: `${loadLabel(study, load)}: ${source.name} cannot be solved. ${eligibility.reason}` };
+    const solved = solveThermalModel(buildOpenFeaCoreModelForStudy(onThisMesh, displayModel, customMaterials).model, options);
+    if (!solved.ok) return solveFailure(solved.error, `OpenFEA Core could not solve ${source.name}`);
+    nodalTemperatures.set(sourceId, Array.from(solved.result.temperature));
+  }
+  return { ok: true, nodalTemperatures };
+}
+
+function thermalOutcome(coreBuild: CoreStudyModel, { result, diagnostics }: Extract<ReturnType<typeof solveSteadyStateThermal>, { ok: true }>, runId: string): OpenFeaCoreSolveOutcome {
+  const surfaceMesh = solverSurfaceMeshFromModel(coreBuild.model, `${runId}-surface`);
+  const nodeMap = surfaceMesh.nodeMap ?? [];
+  const temperature = nodeMap.map((node) => result.temperature[node] ?? 0);
+  const heatFlux = nodeMap.map((node) => result.heatFluxMagnitude[node] ?? 0);
+  const heatFluxVectors = nodeMap.map((node) => [result.heatFlux[node * 3] ?? 0, result.heatFlux[node * 3 + 1] ?? 0, result.heatFlux[node * 3 + 2] ?? 0] as Vec3);
+  const { min: minTemperature, max: maxTemperature } = finiteExtrema(temperature) ?? { min: 0, max: 0 };
+  const { min: minHeatFlux, max: maxHeatFlux } = finiteExtrema(heatFlux) ?? { min: 0, max: 0 };
+  const warnings = solverWarnings([diagnostics]);
+  const solver = "opencae-core-steady-thermal";
+  const provenance = { kind: "opencae_core_fea" as const, solver, meshSource: coreBuild.meshSource, resultSource: "computed" as const, units: coreBuild.model.coordinateSystem?.solverUnits ?? "m-N-s-Pa" };
+  const field = { runId, location: "node" as const, surfaceMeshRef: surfaceMesh.id, provenance };
+  return {
+    ok: true,
+    solverBackend: solver,
+    result: {
+      summary: {
+        analysisType: "steady_state_thermal",
+        minTemperature,
+        maxTemperature,
+        temperatureUnits: "°C",
+        maxHeatFlux,
+        heatFluxUnits: result.units.heatFlux,
+        appliedHeat: diagnostics.appliedSurfaceHeatW,
+        generatedHeat: diagnostics.generatedHeatW,
+        reactionHeat: diagnostics.reactionHeatW,
+        heatRateUnits: "W",
+        energyBalanceRelativeError: diagnostics.energyBalanceRelativeError,
+        ...(warnings.length ? { diagnostics: warnings } : {}),
+        provenance
+      },
+      fields: [
+        { ...field, id: `${runId}-temperature`, type: "temperature", values: temperature, min: minTemperature, max: maxTemperature, units: "°C" },
+        { ...field, id: `${runId}-heat-flux`, type: "heat_flux", values: heatFlux, vectors: heatFluxVectors, min: minHeatFlux, max: maxHeatFlux, units: result.units.heatFlux }
+      ],
+      surfaceMesh,
+      diagnostics: [diagnostics],
+      artifacts: { ...(coreBuild.meshConnectivity ? { meshConnectivity: coreBuild.meshConnectivity } : {}), meshStatistics: meshStatisticsForCoreModel(coreBuild) }
+    }
+  };
+}
+
+/** Automatic browser route: CPU through 150k DOFs. The experimental WebGPU
+ * matrix-free operator is gated until its CG loop is GPU-resident and the
+ * end-to-end large-model route has a benchmark-derived release ceiling. */
+export async function trySolveOpenFeaCoreStudyAutomatic(args: {
+  study: Study;
+  sourceStudies?: readonly Study[];
+  runId: string;
+  displayModel?: DisplayModel;
+  customMaterials?: readonly CustomMaterial[];
+  hooks?: SolverHooks;
+  /** Numerical kernel to solve with, for example one with helper threads. */
+  kernel?: CpuSolverOptions["kernel"];
+  onVariantComplete?: (variant: RunVariantResult, surfaceMesh?: unknown, diagnostics?: unknown[]) => void;
+}): Promise<OpenFeaCoreSolveOutcome> {
+  const { study, runId, displayModel, customMaterials = [], hooks, onVariantComplete } = args;
+  if (study.type !== "static_stress") return trySolveOpenFeaCoreStudy(args);
+  const eligibility = openFeaCoreEligibility(study, displayModel, undefined, customMaterials);
+  if (!eligibility.ok) return eligibility;
+  try {
+    const coreBuild = buildOpenFeaCoreModelForStudy(study, displayModel, customMaterials);
+    const dofs = coreBuild.model.nodes.coordinates.length;
+    if (dofs <= CPU_TET_DOF_THRESHOLD) return trySolveOpenFeaCoreStudy(args);
+    if (!WEBGPU_TET4_AUTOMATIC_ENABLED) {
+      return {
+        ok: false,
+        code: "webgpu-automatic-route-disabled",
+        reason: `Model has ${dofs.toLocaleString()} DOFs, above the verified ${CPU_TET_DOF_THRESHOLD.toLocaleString()}-DOF browser CPU ceiling. Automatic WebGPU CG is disabled until its iteration loop is GPU-resident and benchmarked end to end.`
+      };
+    }
+    if (dofs > MAX_WEBGPU_TET4_DOFS) {
+      return { ok: false, code: "max-dofs-exceeded", reason: `Model has ${dofs.toLocaleString()} DOFs, above the WebGPU Tet4 ceiling of ${MAX_WEBGPU_TET4_DOFS.toLocaleString()}.` };
+    }
+    if (coreBuild.model.elementBlocks.some((block) => block.type !== "Tet4")) {
+      return { ok: false, code: "webgpu-tet4-required", reason: `Models above ${CPU_TET_DOF_THRESHOLD.toLocaleString()} DOFs require an all-Tet4 mesh for automatic WebGPU execution.` };
+    }
+    if ((coreBuild.model.meshConnections?.length ?? 0) > 0) {
+      return { ok: false, code: "webgpu-connections-unsupported", reason: "Large tie/contact assembly models currently require the CPU penalty-operator route; the WebGPU matrix-free operator does not omit connection stiffness." };
+    }
+    const enabledCombinations = structuralLoadCombinations(study).filter((combination) => combination.enabled);
+    if (enabledCombinations.length) {
+      return { ok: false, code: "webgpu-combinations-unsupported", reason: "WebGPU matrix-free execution currently supports independent static load cases, not load combinations." };
+    }
+    const loadCases = structuralLoadCases(study).filter((loadCase) => loadCase.enabled);
+    if (!loadCases.length) return { ok: false, code: "missing-load-cases", reason: "OpenFEA Core requires at least one enabled static load case." };
+    const variants: RunVariantResult[] = [];
+    let firstCore: CoreStructuralSolveResult | undefined;
+    for (const loadCase of loadCases) {
+      if (hooks?.shouldCancel?.()) return { ok: false, code: "cancelled", reason: "OpenFEA Core solve cancelled." };
+      const stepIndex = coreStepIndexForLoadCase(coreBuild.model, loadCase.id);
+      const solved = await solveStaticTet4ModelWebGpu(coreBuild.model, stepIndex, {
+        tolerance: Math.max(BROWSER_SOLVE_LIMITS.tolerance, 1e-6),
+        maxIterations: BROWSER_SOLVE_LIMITS.maxIterations,
+        hooks
+      });
+      if (!solved.ok) return { ok: false, code: solved.error.code, reason: `OpenFEA Core WebGPU solve failed: ${solved.error.message}` };
+      firstCore ??= solved.result;
+      const variant = runVariantFromCoreResult({ id: `case:${loadCase.id}`, name: loadCase.name, kind: "case", caseId: loadCase.id, result: solved.result, runId, loadDiagnostics: loadDiagnosticsForCases(coreBuild, loadCase) });
+      variants.push(variant);
+      onVariantComplete?.(variant, solved.result.surfaceMesh, solved.result.diagnostics);
+    }
+    const active = variants[0];
+    if (!active || !firstCore) return { ok: false, code: "missing-load-cases", reason: "WebGPU solve returned no completed load case." };
+    return {
+      ok: true,
+      solverBackend: "opencae-core-webgpu-matrix-free-tet4",
+      result: {
+        summary: active.summary,
+        fields: active.fields,
+        variants,
+        activeVariantId: active.id,
+        surfaceMesh: firstCore.surfaceMesh,
+        diagnostics: firstCore.diagnostics,
+        artifacts: {
+          ...(firstCore.artifacts ?? {}),
+          ...(coreBuild.meshConnectivity ? { meshConnectivity: coreBuild.meshConnectivity } : {}),
+          meshStatistics: meshStatisticsForCoreModel(coreBuild)
+        }
+      }
+    };
+  } catch (error) {
+    return { ok: false, reason: error instanceof Error ? error.message : "OpenFEA Core automatic solve failed." };
+  }
+}
+
+/**
+ * Solver settings handed to the local browser pipeline. Static studies pass
+ * their study settings through (bounded by the pipeline); dynamic studies pass
+ * the same clamped transient settings that were written into the model's
+ * dynamicLinear step, so the run matches both the step and the UI's frame
+ * estimates.
+ */
+function pipelineSolverSettingsForStudy(study: Study): Record<string, unknown> {
+  if (study.type === "modal_analysis") {
+    return { ...study.solverSettings, modeCount: modalSettingsForStudy(study).modeCount };
+  }
+  if (study.type !== "dynamic_structural") return { ...study.solverSettings };
+  const settings = dynamicSettingsForStudy(study);
+  return {
+    ...study.solverSettings,
+    startTime: settings.startTime,
+    endTime: settings.endTime,
+    timeStep: settings.timeStep,
+    outputInterval: settings.outputInterval,
+    dampingRatio: settings.dampingRatio,
+    loadProfile: dynamicLoadProfileForCore(settings.loadProfile)
+  };
+}
+
+function coreStepIndexForLoadCase(model: OpenFEAModelJson, caseId: string): number {
+  const index = model.steps.findIndex((step) => step.name === `loadCase:${caseId}`);
+  if (index < 0) throw new Error(`OpenFEA Core model is missing the step for load case ${caseId}.`);
+  return index;
+}
+
+/**
+ * Solver warnings a user should see with the result. A partial-convergence
+ * warning counts only when the residual can matter: a solve that stopped at
+ * 1.2e-10 against a 1e-10 target is converged for every engineering purpose.
+ * The measured value always stays in the solver diagnostics.
+ */
+export function solverWarnings(entries: readonly unknown[]): Diagnostic[] {
+  const warnings = new Map<string, Diagnostic>();
+  const add = (id: string, message: unknown): void => {
+    if (typeof message === "string" && message) warnings.set(message, solverWarning(id, message));
+  };
+  for (const entry of entries) {
+    if (!entry || typeof entry !== "object") continue;
+    const { id, partialConvergenceWarning, trueRelativeResidual, precisionLimitWarning, linearSolver } = entry as {
+      id?: unknown;
+      partialConvergenceWarning?: unknown;
+      trueRelativeResidual?: unknown;
+      precisionLimitWarning?: unknown;
+      linearSolver?: { unconstrainedMotionWarning?: unknown; fallbackReason?: unknown };
+    };
+    const negligible = typeof trueRelativeResidual === "number" && trueRelativeResidual <= SIGNIFICANT_RELATIVE_RESIDUAL;
+    // A modal summary already states missing modes in its own warning.
+    if (id !== "modal-solve-diagnostics" && !negligible) add("partial-convergence", partialConvergenceWarning);
+    add("modal-precision-limit", precisionLimitWarning);
+    add("unconstrained-motion", linearSolver?.unconstrainedMotionWarning);
+    if (linearSolver?.fallbackReason === "factor-exceeds-memory") {
+      add("iterative-solver", "The model is too large for the direct solver in this browser, so an iterative solver was used. Slender parts are less accurate with it.");
+    }
+  }
+  return [...warnings.values()];
+}
+
+function solverWarning(id: string, message: string): Diagnostic {
+  return { id, severity: "warning", source: "solver", message, suggestedActions: [] };
+}
+
+function loadDiagnosticsForCases(coreBuild: CoreStudyModel, ...loadCases: Array<LoadCase | undefined>): Diagnostic[] {
+  const loadIds = new Set(loadCases.flatMap((loadCase) => loadCase?.loadIds ?? []));
+  return [...loadIds].flatMap((loadId) => coreBuild.diagnosticsByLoadId.get(loadId) ?? []);
+}
+
+function runVariantFromCoreResult({ id, name, kind, caseId, combinationId, result, runId, convergenceInputs = [], loadDiagnostics }: {
+  id: string;
+  name: string;
+  kind: "case" | "combination";
+  caseId?: string;
+  combinationId?: string;
+  result: CoreStructuralSolveResult;
+  runId: string;
+  convergenceInputs?: unknown[];
+  loadDiagnostics: readonly Diagnostic[];
+}): RunVariantResult {
+  const diagnostics = [...solverWarnings([...result.diagnostics, ...convergenceInputs]), ...loadDiagnostics];
+  return {
+    id,
+    name,
+    kind,
+    ...(caseId ? { caseId } : {}),
+    ...(combinationId ? { combinationId } : {}),
+    summary: { ...result.summary, ...(diagnostics.length ? { diagnostics } : {}) } as unknown as ResultSummary,
+    fields: result.fields.map((field) => ({ ...field, runId, variantId: id })) as unknown as ResultField[]
+  };
+}
+
+/** Pointwise static envelope; governing arrays index the compact variantIds table. */
+export function staticEnvelopeVariant(variants: RunVariantResult[], runId: string): RunVariantResult {
+  if (!variants.length) throw new Error("A static envelope requires at least one case or combination.");
+  const stressFields = variants.map((variant) => variant.fields.find((field) =>
+    field.type === "stress" && field.location === "node" && (field.component === undefined || field.component === "von_mises")
+  ));
+  const displacementFields = variants.map((variant) => variant.fields.find((field) => field.type === "displacement" && field.location === "node"));
+  const stressLength = stressFields[0]?.values.length ?? 0;
+  const displacementLength = displacementFields[0]?.values.length ?? 0;
+  if (!stressLength || !displacementLength || stressFields.some((field) => field?.values.length !== stressLength) || displacementFields.some((field) => field?.values.length !== displacementLength)) {
+    throw new Error("Static envelope fields must share aligned surface stress and displacement arrays.");
+  }
+  const stress = new Array<number>(stressLength).fill(Number.NEGATIVE_INFINITY);
+  const stressGoverning = new Array<number>(stressLength).fill(0);
+  for (let variantIndex = 0; variantIndex < stressFields.length; variantIndex += 1) {
+    const values = stressFields[variantIndex]!.values;
+    for (let node = 0; node < values.length; node += 1) {
+      if (values[node]! > stress[node]!) {
+        stress[node] = values[node]!;
+        stressGoverning[node] = variantIndex;
+      }
+    }
+  }
+  const displacement = new Array<number>(displacementLength).fill(0);
+  const displacementVectors = new Array<[number, number, number]>(displacementLength).fill([0, 0, 0]);
+  const displacementGoverning = new Array<number>(displacementLength).fill(0);
+  for (let variantIndex = 0; variantIndex < displacementFields.length; variantIndex += 1) {
+    const field = displacementFields[variantIndex]!;
+    for (let node = 0; node < field.values.length; node += 1) {
+      const vector = field.vectors?.[node] ?? [0, 0, 0];
+      const magnitude = Math.hypot(vector[0], vector[1], vector[2]);
+      if (magnitude > displacement[node]!) {
+        displacement[node] = magnitude;
+        displacementVectors[node] = [...vector];
+        displacementGoverning[node] = variantIndex;
+      }
+    }
+  }
+  const referenceStress = stressFields[0]!;
+  const referenceDisplacement = displacementFields[0]!;
+  const structuralSummaries = variants.map((variant) => variant.summary).filter((summary): summary is Extract<ResultSummary, { maxStress: number }> => "maxStress" in summary);
+  const stressExtent = finiteExtrema(stress) ?? { min: 0, max: 0 };
+  const displacementExtent = finiteExtrema(displacement) ?? { min: 0, max: 0 };
+  const safetyFactor = finiteExtrema(structuralSummaries, (summary) => {
+    const value = summary.safetyFactor;
+    return Number.isFinite(value) && value > 0 ? value : Number.NaN;
+  })?.min ?? Number.POSITIVE_INFINITY;
+  const reactionForce = finiteExtrema(structuralSummaries, (summary) => summary.reactionForce)?.max ?? 0;
+  // The surface field is nodally averaged; the reported peak and the safety factor
+  // beside it are the unaveraged element values of the governing variant.
+  const governing = structuralSummaries.reduce((worst, summary) => summary.maxStress > worst.maxStress ? summary : worst, structuralSummaries[0]!);
+  const maxFieldStress = Math.max(stressExtent.max, 0);
+  const maxStress = Math.max(maxFieldStress, governing?.maxStress ?? 0);
+  const maxDisplacement = Math.max(displacementExtent.max, 0);
+  const peakLocations = envelopePeakLocations(referenceStress, stress, maxFieldStress, referenceDisplacement, displacement, maxDisplacement);
+  const governingPeak = governing && governing.maxStress >= maxFieldStress ? governing.peakLocations?.stress : undefined;
+  return {
+    id: "envelope",
+    name: "Envelope",
+    kind: "envelope",
+    summary: {
+      maxStress,
+      maxStressUnits: referenceStress.units,
+      maxDisplacement,
+      maxDisplacementUnits: referenceDisplacement.units,
+      safetyFactor: Number.isFinite(safetyFactor) ? safetyFactor : 0,
+      reactionForce: Math.max(reactionForce, 0),
+      reactionForceUnits: structuralSummaries[0]?.reactionForceUnits ?? "N",
+      provenance: structuralSummaries[0]?.provenance,
+      diagnostics: [...new Map(structuralSummaries.flatMap((summary) => (summary.diagnostics ?? [])
+        .filter((diagnostic) => diagnostic.id === "partial-convergence" || diagnostic.id === PRESSURE_AS_TRACTION_DIAGNOSTIC_ID)
+        .map((diagnostic) => [diagnostic.message, diagnostic] as const))).values()],
+      ...(governingPeak ? { peakLocations: { ...peakLocations.peakLocations, stress: governingPeak } } : peakLocations)
+    },
+    fields: [
+      {
+        ...referenceStress,
+        id: "envelope-stress-surface",
+        runId,
+        variantId: "envelope",
+        component: "von_mises",
+        values: stress,
+        min: stressExtent.min,
+        max: maxFieldStress
+      },
+      {
+        ...referenceDisplacement,
+        id: "envelope-displacement-surface",
+        runId,
+        variantId: "envelope",
+        values: displacement,
+        vectors: displacementVectors,
+        min: displacementExtent.min,
+        max: maxDisplacement
+      }
+    ],
+    governingVariantIndices: {
+      variantIds: variants.map((variant) => variant.id),
+      stress: stressGoverning,
+      displacement: displacementGoverning
+    }
+  };
+}
+
+/** The envelope peaks are maxima of surface-node arrays, so their index is the location. */
+function envelopePeakLocations(
+  stressField: ResultField,
+  stress: number[],
+  maxStress: number,
+  displacementField: ResultField,
+  displacement: number[],
+  maxDisplacement: number
+): { peakLocations?: NonNullable<Extract<ResultSummary, { maxStress: number }>["peakLocations"]> } {
+  const locate = (field: ResultField, values: number[], peak: number) => {
+    if (!field.surfaceMeshRef || !(peak > 0)) return undefined;
+    const surfaceNodeIndex = values.indexOf(peak);
+    return surfaceNodeIndex >= 0 ? { surfaceMeshId: field.surfaceMeshRef, surfaceNodeIndex } : undefined;
+  };
+  const stressLocation = locate(stressField, stress, maxStress);
+  const displacementLocation = locate(displacementField, displacement, maxDisplacement);
+  if (!stressLocation && !displacementLocation) return {};
+  return {
+    peakLocations: {
+      ...(stressLocation ? { stress: stressLocation } : {}),
+      ...(displacementLocation ? { displacement: displacementLocation } : {})
+    }
+  };
+}
+
+function dynamicLoadProfileForCore(value: DynamicSolverSettings["loadProfile"]): DynamicLoadProfile {
+  return value === "quasi_static" ? "quasiStatic" : value;
+}

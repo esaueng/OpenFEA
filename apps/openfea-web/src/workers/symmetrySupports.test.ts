@@ -20,7 +20,7 @@ import { describe, expect, test } from "vitest";
 import { coreMeshModelFromVolumeMesh, elevateVolumeMeshArtifactToTet10, parseGmshMeshToCoreVolumeMesh, type CoreVolumeMeshArtifact } from "@openfea/mesh-intake";
 import { buildOpenFeaCoreModelForStudy, mapStudySelections } from "@openfea/core-adapter";
 import { StudySchema, type Constraint, type CustomMaterial, type DisplayModel, type Load, type Study } from "@openfea/schema";
-import { trySolveOpenFeaCoreStudy } from "./openfeaCoreSolve";
+import { trySolveOpenFeaCoreStudy } from "@openfea/core-adapter/solve";
 
 /**
  * Relative tolerance for a cut model against the full model on an exactly

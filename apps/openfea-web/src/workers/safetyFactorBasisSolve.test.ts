@@ -6,7 +6,7 @@
 import { describe, expect, test } from "vitest";
 import { StudySchema, type CustomMaterial, type DisplayModel, type ResultField, type StructuralResultSummary, type Study } from "@openfea/schema";
 import { rebaseSafetyFactorFields, rebaseSafetyFactorSummary, resolveSafetyFactorBasis } from "../safetyFactorBasis";
-import { trySolveOpenFeaCoreStudy } from "./openfeaCoreSolve";
+import { trySolveOpenFeaCoreStudy } from "@openfea/core-adapter/solve";
 
 /** Re-basing multiplies the solver's ratio by one constant; agreement is to round-off. */
 const ROUNDOFF_RELATIVE_TOLERANCE = 1e-12;
