@@ -1,6 +1,6 @@
 import type { DisplayFace, Study } from "@openfea/schema";
 import { LOAD_DEFINITIONS } from "@openfea/study-core";
-import { isApartFromCylinder } from "../bearingFaces";
+import { bearingAxis, isApartFromCylinder } from "../bearingFaces";
 import type { NamedSelectionManagerActions } from "../components/panels/NamedSelectionsDialog";
 import { EMPTY_CONNECTION_PAIR, pickConnectionFace, type ConnectionPair } from "../connections";
 import { applyFacePick, selectionCountLabel, toggleAdditionalRef, workingSelectionFaceIds, type PickIntent } from "../components/viewer/selection";
@@ -170,9 +170,13 @@ function pickedFace(state: WorkspaceState, face: DisplayFace, point: Point | und
 /** A bearing load acts on one hole or pin, so a pick on another one leaves the rest of the first behind. */
 function startsAnotherBearingLoad(state: WorkspaceState, face: DisplayFace): boolean {
   const study = studyOf(state);
-  if (!study || state.navigation.activeStep !== "loads" || !LOAD_DEFINITIONS[state.drafts.loadType].acrossCylinder) return false;
-  const chosenIds = workingSelectionFaceIds(state.selection, faceSelectionLookup(study));
-  return isApartFromCylinder((state.document.displayModel?.faces ?? []).filter(({ id }) => chosenIds.includes(id)), face);
+  const { selection, drafts: { loadEdit, loadType } } = state;
+  if (!study || state.navigation.activeStep !== "loads" || !LOAD_DEFINITIONS[loadEdit?.type ?? loadType].acrossCylinder) return false;
+  const chosenIds = workingSelectionFaceIds(selection, faceSelectionLookup(study));
+  const chosen = (state.document.displayModel?.faces ?? []).filter(({ id }) => chosenIds.includes(id));
+  // One pin may run through several holes on one axis: those ticked before the first pick stay.
+  if (!selection.primaryFaceId && bearingAxis([...chosen, face])) return false;
+  return isApartFromCylinder(chosen, face);
 }
 
 function withConnectionPair(state: WorkspaceState, pair: ConnectionPair): WorkspaceState {

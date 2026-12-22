@@ -372,6 +372,25 @@ describe("a bearing load", () => {
     expect(onUpdateLoad.mock.lastCall?.[1]).toBe(next[0]);
   });
 
+  test("a face added for another hole is given up with the move to it", () => {
+    const next = [half("next right", 1), half("next left", -1)].map((item): DisplayFace => ({ ...item, center: [item.center[0] + 10, 0, 0] }));
+    const part = { ...holed, faces: [...holed.faces, ...next] };
+    const onPreviewLoadEdit = vi.fn();
+    const panel = (selectedFace: DisplayFace | null) => <Bearing displayModel={part} study={holedStudy([acrossSplit], part.faces)} selectedFace={selectedFace} openEntryId="L1" onPreviewLoadEdit={onPreviewLoadEdit} />;
+    const { rerender } = render(panel(null));
+    rerender(panel(next[0]!));
+    fireEvent.click(button("Add it"));
+    expect(onPreviewLoadEdit.mock.lastCall?.[0]).toMatchObject({ selectionRef: "s-next right", selectionRefs: ["s-next left"] });
+    // Escape leaves no face picked; a click on the load's own hole gives the move up too.
+    for (const picked of [null, right]) {
+      rerender(panel(picked));
+      expect(button("Add it")).toBeTruthy();
+      expect(onPreviewLoadEdit.mock.lastCall?.[0]).toEqual(acrossSplit);
+    }
+    fireEvent.click(button("Add it"));
+    expect(onPreviewLoadEdit.mock.lastCall?.[0]).toEqual({ ...acrossSplit, selectionRefs: ["s-left"] });
+  });
+
   test("on a face whose axis is not known does not ask for the value it has", () => {
     const { surfaceAxis: _axis, surfaceRadius: _radius, surfaceLength: _length, ...older } = right;
     render(<Bearing displayModel={{ ...holed, faces: [top, older] }} selectedFace={older} />);

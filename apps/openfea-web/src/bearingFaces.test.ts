@@ -74,6 +74,11 @@ describe("the faces of a bearing load", () => {
     expect(isApartFromCylinder([], bore)).toBe(false);
     expect(isApartFromCylinder([right, flat], left)).toBe(false);
     expect(isApartFromCylinder([{ ...right, surfaceAxis: undefined }], left)).toBe(false);
+    // The next seat on the same axis is another hole, also when the faces chosen so far are not one hole.
+    const seat = arc("seat", 0, 90, { center: [0, 0, 12] });
+    expect(isApartFromCylinder([right, left], seat)).toBe(true);
+    expect(isApartFromCylinder([right, flat], seat)).toBe(true);
+    expect(isApartFromCylinder([right, seat], left)).toBe(false);
   });
 
   test("do not lead to another hole on the same axis", () => {

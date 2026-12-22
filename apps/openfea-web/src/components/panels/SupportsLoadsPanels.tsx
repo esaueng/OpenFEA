@@ -1241,7 +1241,9 @@ export function LoadEditForm({ load, study, thermalStudies = [], displayModel, u
     normal: [0, 1, 0],
     stressValue: 0
   }), [selectedDisplayFace, selectedFace?.entityId, selectedFace?.label, targetFace]);
-  const [completesHole, setCompletesHole] = useState(false);
+  // The face whose hole was completed: that choice is not about the hole of another face.
+  const [completedFaceId, setCompletedFaceId] = useState<string | null>(null);
+  const completesHole = completedFaceId === directionFace.id;
   const { placedLoad, faces, missingFaces } = useMemo(() => {
     const facesOf = ({ selectionRef, selectionRefs }: Load) => targetFace
       ? displayFacesWithFirst(study, displayModel, targetFace, selectionRefs)
@@ -1347,7 +1349,7 @@ export function LoadEditForm({ load, study, thermalStudies = [], displayModel, u
       {needsOpposingFace && <OpposingFaceField value={secondarySelectionRef} options={secondaryFaceOptions} invalid={opposingFaceError !== null} onChange={changeOpposingFace} />}
       {definition.caution && <Callout>{definition.caution}</Callout>}
       <EntryPlacement selection={selectedRef} label={selectedRef ? selectionDisplayName(study, displayModel, selectedRef.id, unitSystem) : undefined} otherPlaces={definition.acrossCylinder ? 0 : load.selectionRefs?.length} move={canMove ? move : null} unitSystem={unitSystem} />
-      <RestOfHoleOffer count={missingFaces.length} added={completesHole} onToggle={() => setCompletesHole(!completesHole)} />
+      <RestOfHoleOffer count={missingFaces.length} added={completesHole} onToggle={() => setCompletedFaceId(completesHole ? null : directionFace.id)} />
       {formError && <p className="field-error" role="alert">{formError}</p>}
       <div className="edit-actions">
         <button
