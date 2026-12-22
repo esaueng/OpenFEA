@@ -1,17 +1,9 @@
-import { classifyResultProvenance, isStructuralResultSummary } from "@openfea/schema";
+import { classifyResultProvenance, isPreviewResultProvenance, isStructuralResultSummary } from "@openfea/schema";
 import type { DisplayModel, ResultField, ResultProvenance, ResultSummary, Study } from "@openfea/schema";
 import { isComplexGeometry } from "./workers/openfeaCoreSolve";
 
 export const PREVIEW_GEOMETRY_WARNING = "OpenFEA Core Preview mesh does not match this geometry; deformed shape disabled.";
 export const INVALID_REACTION_WARNING = "Reaction force unavailable or invalid for this result.";
-
-export function isPreviewResultProvenance(provenance: ResultProvenance | undefined): boolean {
-  return provenance?.solver === "opencae-core-preview-sdof" ||
-    provenance?.solver === "opencae-core-preview-tet4" ||
-    provenance?.meshSource === "structured_block_proxy" ||
-    provenance?.meshSource === "display_bounds_proxy" ||
-    provenance?.resultSource === "computed_preview";
-}
 
 export interface ResultTierChip {
   label: string;
@@ -27,9 +19,17 @@ export interface ResultTierChip {
  */
 export function resultTierChip(provenance: ResultProvenance | undefined): ResultTierChip {
   const tier = classifyResultProvenance(provenance);
-  if (tier === "production_fea") return { label: "Computed FEA", tone: "computed", description: "Solved by the finite-element solver on the generated volume mesh." };
+  if (tier === "production_fea") {
+    return {
+      label: "Computed FEA",
+      tone: "computed",
+      description: provenance?.meshSource === "structured_block_core"
+        ? "Solved by the finite-element solver on a structured tetrahedral mesh of the block."
+        : "Solved by the finite-element solver on the generated volume mesh."
+    };
+  }
   if (tier === "core_preview") return { label: "Preview (coarse proxy)", tone: "approximation", description: "Solved on a coarse block proxy of the geometry, not on a volume mesh of the real part. Use it for orientation only." };
-  if (tier === "local_estimate") return { label: "Estimate — not FEA", tone: "approximation", description: "Approximate estimate, not a finite-element solve. Do not use it for design decisions." };
+  if (tier === "local_estimate") return { label: "Estimate, not FEA", tone: "approximation", description: "Approximate estimate, not a finite-element solve. Do not use it for design decisions." };
   if (tier === "analytical_benchmark") return { label: "Analytical benchmark", tone: "reference", description: "Closed-form reference solution used to check the solver, not a solve of this part." };
   if (tier === "imported_legacy") return { label: "Legacy result", tone: "historical", description: "Historical result from a retired backend. Re-run to get a current result." };
   return { label: "Unverified source", tone: "unknown", description: "The result does not state how it was produced." };
@@ -67,4 +67,36 @@ export function canShowReverseLoadCapacity(summary: ResultSummary, displayModel:
   if (hasInvalidReactionForce(summary, study)) return false;
   if (hasUnavailableReactionDiagnostic(summary)) return false;
   return true;
+}
+
+/** Readable name for a solver method id; an id this build does not know keeps its own words. */
+export function solverMethodLabel(method: string): string {
+  switch (method) {
+    case "sparse_static": return "Linear static";
+    case "mdof_dynamic": return "Linear transient, Newmark average acceleration";
+    case "block_shift_invert_modal": return "Block shift-invert eigensolver";
+    case "sparse_steady_thermal": return "Steady heat conduction";
+    default: return method.replaceAll("_", " ");
+  }
+}
+
+/**
+ * Fields are averaged at nodes for the contour, while the reported stress and
+ * safety-factor peaks are unaveraged element values. Displacement, velocity,
+ * acceleration, temperature and mode shape are solved at the nodes themselves.
+ */
+export function peakQualifier(fieldType: ResultField["type"]): string {
+  switch (fieldType) {
+    case "stress":
+    case "safety_factor":
+      return "element, unaveraged";
+    case "displacement":
+    case "velocity":
+    case "acceleration":
+    case "temperature":
+    case "mode_shape":
+      return "nodal";
+    case "heat_flux":
+      return "nodal average";
+  }
 }

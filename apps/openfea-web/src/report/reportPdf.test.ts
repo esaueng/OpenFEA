@@ -1,8 +1,8 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
-import { deflateSync } from "node:zlib";
+import { deflateSync, inflateSync } from "node:zlib";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import type { ReportData } from "./reportData";
+import type { ReportData } from "./reportTypes";
 import { boundaryFrameHeight, renderReportPdf } from "./reportPdf";
 
 const ONE_PIXEL_PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4XmOQz7/wHwAEbQJe8AlDgQAAAABJRU5ErkJggg==";
@@ -38,14 +38,14 @@ describe("renderReportPdf", () => {
     const { renderReportPdf: render } = await import("./reportPdf");
     const capture = syntheticStressCapture(1600, 900);
     const data = fixtureReport();
-    data.figures.stress.png = capture;
-    data.figures.displacement.png = capture;
+    data.figures[0]!.png = capture;
+    data.figures[1]!.png = capture;
     data.boundaryFigure.png = capture;
     mkdirSync(dirname(qaOutput), { recursive: true });
     writeFileSync(qaOutput, new Uint8Array(await (await render(data)).arrayBuffer()));
 
     const variant = fixtureReport();
-    variant.figures.stress.png = capture;
+    variant.figures[0]!.png = capture;
     variant.provenanceTier = "core_preview";
     variant.provenanceLabel = "OpenFEA Core preview (coarse mesh, not production FEA)";
     variant.failureAssessment = { status: "fail", title: "Exceeds allowable limit", message: "The reported factor of safety is below 1.0, so the part is expected to yield under this load case. Reduce the load or stiffen the section and re-run." };
@@ -70,6 +70,31 @@ describe("renderReportPdf", () => {
     expect(withTable.byteLength).toBeGreaterThan(without.byteLength);
   });
 
+  test("sets a wrapped headline label clear of the value under it", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline fixture")));
+    const cover = (await placedText(await renderReportPdf(fixtureReport())))[0]!;
+    const label = cover.filter(({ text }) => /^(MIN SAFETY FACTOR|\(YIELD|MISES\))/.test(text));
+    const value = cover.find(({ text }) => text === "1.8")!;
+    expect(label.length).toBeGreaterThan(1);
+    // PDF y runs up the page. 14 pt digits stand about 10 pt above their baseline.
+    for (const line of label) expect(line.y - value.y).toBeGreaterThan(10);
+    // Every value sits on one line, however many lines its label took.
+    expect(new Set(["142 MPa", "0.184 mm", "1.8", "500 N"].map((text) => cover.find((entry) => entry.text === text)!.y)).size).toBe(1);
+  });
+
+  test("keeps a heading and all rows of a short table on one page", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline fixture")));
+    for (let extra = 0; extra < 24; extra += 3) {
+      const data = fixtureReport();
+      data.results = Array.from({ length: 4 + extra }, (_, index) => ({ label: `Result ${index}`, value: `${index}` }));
+      data.naturalFrequencies = { headers: ["Mode", "Natural frequency", "Relative residual"], rows: Array.from({ length: 6 }, (_, index) => [`Mode ${index + 1}`, `${index} Hz`, "1.0e-9"]) };
+      const pages = await placedText(await renderReportPdf(data));
+      const pageOf = (text: string) => pages.findIndex((page) => page.some((entry) => entry.text === text));
+      expect(pageOf("Mode 6")).toBeGreaterThan(0);
+      expect([pageOf("Natural frequencies"), pageOf("Mode 1")]).toEqual([pageOf("Mode 6"), pageOf("Mode 6")]);
+    }
+  });
+
   test("renders an empty-data report with explicit unavailable values", async () => {
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline fixture")));
     const empty = fixtureReport();
@@ -84,10 +109,8 @@ describe("renderReportPdf", () => {
     empty.results = [];
     empty.loadCapacity = [];
     empty.diagnostics = [];
-    empty.figures.stress.png = undefined;
-    empty.figures.displacement.png = undefined;
+    empty.figures = [];
     empty.boundaryFigure.png = undefined;
-    empty.boundaryFigure.markerKey = [];
 
     await expect(renderReportPdf(empty)).resolves.toBeInstanceOf(Blob);
   });
@@ -124,6 +147,31 @@ describe("boundaryFrameHeight", () => {
     expect(boundaryFrameHeight(undefined, CONTENT_WIDTH, MAX_HEIGHT)).toBe(96);
   });
 });
+
+/** Every string on each page with its baseline position in points. */
+async function placedText(blob: Blob): Promise<Array<Array<{ text: string; x: number; y: number }>>> {
+  const bytes = Buffer.from(await blob.arrayBuffer());
+  const source = bytes.toString("latin1");
+  const pages: Array<Array<{ text: string; x: number; y: number }>> = [];
+  for (const match of source.matchAll(/stream\r?\n/g)) {
+    if (source.slice(match.index - 3, match.index) === "end") continue;
+    const start = match.index + match[0].length;
+    let content: string;
+    try {
+      content = inflateSync(bytes.subarray(start, source.indexOf("endstream", start))).toString("latin1");
+    } catch {
+      continue;
+    }
+    const placed: Array<{ text: string; x: number; y: number }> = [];
+    for (const block of content.matchAll(/BT\n([\s\S]*?)\nET/g)) {
+      const [, x, y] = block[1]!.match(/(-?[\d.]+) (-?[\d.]+) Td/) ?? [];
+      const text = [...block[1]!.matchAll(/\(((?:\\.|[^\\)])*)\) Tj/g)].map((entry) => entry[1]!.replace(/\\(.)/g, "$1")).join(" ");
+      if (x && y && text) placed.push({ text, x: Number(x), y: Number(y) });
+    }
+    if (placed.length) pages.push(placed);
+  }
+  return pages;
+}
 
 // A cantilever-shaped band coloured along its length on a white ground, standing in for a
 // real viewport capture so the QA PDF shows how the cover figure fills its frame.
@@ -191,50 +239,52 @@ function fixtureReport(): ReportData {
     projectName: "Cantilever Fixture",
     studyName: "Dynamic Structural",
     coverContext: "Cantilever · Aluminum 6061 · 500 N force",
-    unitSystemLabel: "SI (m, Pa)",
+    unitSystemLabel: "SI (mm, N, MPa)",
     provenanceTier: "production_fea",
     provenanceLabel: "OpenFEA Core Local (in-browser)",
     coverMeta: [
       { label: "Solver", value: "OpenFEA Core Local (in-browser)" },
       { label: "Version", value: "0.2.0" },
-      { label: "Method", value: "mdof_dynamic" },
-      { label: "Mesh", value: "Tet10 · 26,944 elements" }
+      { label: "Method", value: "Linear transient, Newmark average acceleration" }
     ],
     keyResults: [
       { label: "Max von Mises stress", value: "142 MPa" },
       { label: "Max displacement", value: "0.184 mm" },
-      { label: "Safety factor", value: "1.8" },
+      { label: "Min safety factor over time (yield, von Mises)", value: "1.8" },
       { label: "Reaction force", value: "500 N" }
     ],
-    failureAssessment: { status: "pass", title: "Within allowable limit", message: "The reported factor of safety is above 1.0." },
+    failureAssessment: { status: "conditional", title: "Unlikely to yield, if the checks below hold", message: "The factor of safety is above 1.0. Still to check: mesh convergence and peak location." },
     geometry: [{ label: "Source", value: "Sample model: Cantilever (procedural)" }],
     geometryFiles: { headers: ["File", "Format", "Size"], rows: [["cantilever.step", "STEP", "12.0 KB"]] },
     materials: { headers: ["Material / target", "Young's modulus", "Poisson ratio", "Density", "Yield strength"], rows: [["Aluminum 6061 / Body", "68,900 MPa", "0.33", "2,700 kg/m^3", "276 MPa"]] },
     manufacturing: { headers: ["Material / target", "Process", "Process settings"], rows: [["Aluminum 6061 / Body", "CNC machining", "Solid stock · Isotropic"]] },
-    supports: { headers: ["Support", "Target"], rows: [["Fixed support", "Fixed end"]] },
-    loads: { headers: ["Load", "Magnitude", "Direction", "Target"], rows: [["Force", "500 N", "[0, 0, -1]", "Free end"]] },
+    supports: { headers: ["Label", "Support", "Target"], rows: [["FS 1", "Fixed support (X, Y, Z)", "Fixed end"]] },
+    loads: { headers: ["Label", "Load", "Magnitude", "Direction", "Target"], rows: [["L1", "Face force (total)", "500 N", "Global -Z", "Free end"]] },
     boundaryFigure: {
       title: "Boundary conditions on model",
       png: ONE_PIXEL_PNG,
-      unavailableLabel: "Not captured for this run — open the Results view once, then regenerate the report.",
-      caption: "Support and load markers as placed in the study, shown on the undeformed model.",
-      markerKey: [
-        "FS n — fixed support on the constrained face (1 in this study)",
-        "L n — applied load at its application point; the arrow shows the load direction (1 in this study)"
-      ]
+      unavailableLabel: "The 3D view did not provide this image.",
+      caption: "Undeformed model. Labels match the Supports and Loads tables below. Arrows show the direction of each load."
     },
     mesh: [{ label: "Nodes", value: "42,381" }, { label: "Elements", value: "26,944" }, { label: "Element type", value: "Tet10" }],
     meshConvergence: null,
     meshQuality: [
       { label: "Elements checked", value: "26,944 Tet10 elements" },
-      { label: "Scaled Jacobian — worst / worst 5% / median", value: "0.214 / 0.512 / 0.803 (0 < 0.2)" },
+      { label: "Scaled Jacobian: worst, worst 5%, median", value: "0.214 / 0.512 / 0.803 (0 elements < 0.2)" },
       { label: "Tet10 det J ≤ 0 at a Gauss point", value: "0" },
-      { label: "Elements past any quality threshold", value: "12 of 26,944 (display only; thresholds are OpenFEA warning levels and do not block solving)" }
+      { label: "Elements past any limit", value: "12 of 26,944 (the limits are warning levels and do not block solving)" }
     ],
     solver: rows,
-    figures: {
-      stress: { title: "Von Mises stress", png: ONE_PIXEL_PNG, unavailableLabel: "Not available (--)", legendMin: "0 MPa", legendMax: "142 MPa", caption: "Von Mises stress (MPa). Automatically selected peak von Mises stress frame (frame 17 of 21, 0.0800 s). Deformed shape, ×2,150 exaggeration at ×1.8 emphasis (display only)." },
-      displacement: { title: "Displacement magnitude", png: ONE_PIXEL_PNG, unavailableLabel: "Not available (--)", legendMin: "0 mm", legendMax: "0.184 mm", caption: "Displacement magnitude (mm). Automatically selected peak displacement magnitude frame (frame 21 of 21, 0.1000 s). Deformed shape, ×2,150 exaggeration at ×1.8 emphasis (display only)." }
+    figures: [
+      { title: "Von Mises stress", png: ONE_PIXEL_PNG, unavailableLabel: "The 3D view did not provide this image.", legend: { min: "0 MPa", max: "142 MPa", colors: ["#0759d6", "#22c55e", "#ef4444"] }, caption: "Von Mises stress (MPa). Automatically selected peak von Mises stress frame (frame 17 of 21, 0.0800 s). Deformed shape, ×2,150 exaggeration (display only)." },
+      { title: "Displacement magnitude", png: ONE_PIXEL_PNG, unavailableLabel: "The 3D view did not provide this image.", legend: { min: "0 mm", max: "0.184 mm", colors: ["#440154", "#21918c", "#fde725"] }, caption: "Displacement magnitude (mm). Automatically selected peak displacement magnitude frame (frame 21 of 21, 0.1000 s). Deformed shape, ×2,150 exaggeration (display only)." }
+    ],
+    resultQuality: {
+      headers: ["Check", "Value", "Status", "What it means"],
+      rows: [
+        ["Force balance", "Closed to less than 0.1%", "Pass", "The reactions carry the applied load."],
+        ["Mesh convergence", "Not run", "Check", "One mesh cannot show how much the result depends on it. Run the mesh convergence check in the Mesh step."]
+      ]
     },
     results: rows,
     loadCapacity: [
@@ -245,7 +295,6 @@ function fixtureReport(): ReportData {
     ],
     transientResults: [],
     diagnostics: ["Fixture diagnostic."],
-    includeSmoothingDisclaimer: true,
     footerDisclaimer: "Development-grade analysis. Not a substitute for professional engineering review."
   };
 }

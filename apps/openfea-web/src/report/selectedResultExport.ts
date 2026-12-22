@@ -1,6 +1,7 @@
 import type { OpenFEAModelJson } from "@openfea/core";
 import type { ResultField } from "@openfea/schema";
 import type { SolverSurfaceMesh } from "../projectFile";
+import { formatResultProvenanceLabel } from "../unitDisplay";
 
 export const SELECTED_RESULT_EXPORT_SCHEMA_VERSION = "1.0.0";
 export const SELECTED_RESULT_EXPORT_MEMORY_BUDGET_BYTES = 128 * 1024 * 1024;
@@ -428,6 +429,10 @@ function exportMetadata(context: ExportContext): Array<[string, string]> {
     ["coordinate_system", "right-handed Z-up"],
     ["length_units", context.lengthUnits],
     ["value_basis", "canonical result contract"],
+    ["result_provenance", [...new Set(context.fields.map((field) => formatResultProvenanceLabel(field.provenance)))].join("; ")],
+    ...(context.fields.some((field) => field.type === "stress" && field.location === "node")
+      ? [["nodal_stress_basis", "average of the elements at each node; lower than the unaveraged element peak"] as [string, string]]
+      : []),
     ["selection_scope", "selected state only"],
     ["variant_id", input.variant?.id ?? "default"],
     ["variant_name", input.variant?.name ?? "Default"],

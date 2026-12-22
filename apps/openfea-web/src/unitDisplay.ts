@@ -307,7 +307,7 @@ export function formatMeshSourceLabel(meshSource: ResultProvenance["meshSource"]
     if (displayModel?.coreCloudGeometry?.kind === "sample_procedural") return "Procedural sample mesh (simplified)";
     return "Actual volume mesh";
   }
-  if (meshSource === "structured_block_core") return "Structured block Core";
+  if (meshSource === "structured_block_core") return "Structured tetrahedral mesh of the block";
   if (meshSource === "opencae_core_tet4") return "OpenFEA Core Tet4";
   if (meshSource === "structured_block_proxy" || meshSource === "display_bounds_proxy") return "OpenFEA Core Preview";
   if (typeof meshSource === "string" && meshSource) return meshSource.replaceAll("_", " ");

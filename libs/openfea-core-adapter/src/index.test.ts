@@ -8,6 +8,7 @@ import {
   autoSolverBackend,
   bracketMeshSizeMmForPreset,
   buildOpenFeaCoreModelForStudy,
+  solverWarningSummary,
   geometrySourceForStudy,
   displayComponentToSolverFrame,
   displayDirectionToSolverFrame,
@@ -611,7 +612,16 @@ describe("per-model solver backend resolution", () => {
     } as Study["meshSettings"];
   }
 
-  test("preserves a slender static solve's convergence warning in saved variant summaries", () => {
+  test("warns about partial convergence only when the residual is large enough to matter", () => {
+    const entry = (trueRelativeResidual?: number) => ({ partialConvergenceWarning: "partially converged", ...(trueRelativeResidual === undefined ? {} : { trueRelativeResidual }) });
+    expect(solverWarningSummary([entry(1.17e-10)])).toEqual({});
+    expect(solverWarningSummary([entry(1e-6)])).toEqual({});
+    expect(solverWarningSummary([entry(1.17e-10), entry(3e-5)]).diagnostics).toEqual([expect.objectContaining({ id: "partial-convergence", severity: "warning" })]);
+    // An unmeasured residual is not assumed to be small.
+    expect(solverWarningSummary([entry()]).diagnostics).toHaveLength(1);
+  });
+
+  test("keeps a slender static solve's harmless residual in the diagnostics, not in a warning", () => {
     const displayModel = cantileverDisplayModel();
     const model = createStructuredCantileverModel({ length: 40, width: 1, height: 1, force: 100, xDivisions: 40, yDivisions: 1, zDivisions: 1 });
     for (const [surfaceIndex, sourceSelectionRef, sourceFaceId] of [
@@ -637,18 +647,15 @@ describe("per-model solver backend resolution", () => {
     expect(outcome.ok).toBe(true);
     if (!outcome.ok) return;
     expect(outcome.result.variants?.map((variant) => variant.kind)).toEqual(["case", "combination", "envelope"]);
-    expect(outcome.result.variants?.[0]?.summary.diagnostics).toContainEqual(expect.objectContaining({ id: "iterative-solver" }));
+    // A residual this small is no reason for a second warning.
+    const residuals = (outcome.result.diagnostics as Array<{ relativeResidual?: number }>).flatMap((entry) => entry.relativeResidual ?? []);
+    expect(residuals.length).toBeGreaterThan(0);
+    expect(Math.max(...residuals)).toBeLessThan(1e-6);
+    expect(ResultSummarySchema.parse(outcome.result.variants?.[0]?.summary).diagnostics).toEqual([expect.objectContaining({ id: "iterative-solver" })]);
 
     const direct = trySolveOpenFeaCoreStudy({ study, displayModel, runId: "slender-direct" });
     if (!direct.ok) throw new Error(direct.reason);
-    for (const variant of direct.result.variants ?? []) expect(variant.summary.diagnostics ?? []).toEqual([]);
-    for (const variant of outcome.result.variants ?? []) {
-      expect(ResultSummarySchema.parse(variant.summary).diagnostics).toContainEqual(expect.objectContaining({
-        id: "partial-convergence",
-        source: "solver",
-        message: expect.stringContaining("recomputed true relative residual")
-      }));
-    }
+    for (const variant of direct.result.variants ?? []) expect(ResultSummarySchema.parse(variant.summary).diagnostics).toEqual([]);
   });
 
   test("treats unset, auto, legacy, retired-cloud, and unknown backend values as no explicit choice", () => {
@@ -1034,6 +1041,25 @@ describe("static result envelopes", () => {
     expect(envelope?.fields.find((field) => field.type === "displacement")).toMatchObject({ min: 2, max: 2 });
     // Without a surface mesh reference there is nothing to anchor a peak to.
     expect(envelope?.summary).not.toHaveProperty("peakLocations");
+  });
+
+  test("reports the governing case's unaveraged peak, the one its safety factor is based on", () => {
+    const variant = (id: string, maxStress: number, safetyFactor: number, node: number): RunVariantResult => ({
+      id,
+      name: id,
+      kind: "case",
+      summary: {
+        maxStress, maxStressUnits: "MPa", maxDisplacement: 1, maxDisplacementUnits: "mm", safetyFactor, reactionForce: 1, reactionForceUnits: "N",
+        peakLocations: { stress: { surfaceMeshId: "solver-surface", surfaceNodeIndex: node } }
+      },
+      fields: [
+        { id: `${id}-stress`, runId: "run", type: "stress", component: "von_mises", location: "node", values: [30, 32], min: 30, max: 32, units: "MPa", surfaceMeshRef: "solver-surface" },
+        { id: `${id}-displacement`, runId: "run", type: "displacement", location: "node", values: [1, 1], vectors: [[0, 0, 1], [0, 0, 1]], min: 1, max: 1, units: "mm", surfaceMeshRef: "solver-surface" }
+      ]
+    } as RunVariantResult);
+    const envelope = staticEnvelopeVariant([variant("case-a", 45, 2, 0), variant("case-b", 40, 2.25, 1)], "run");
+    expect(envelope.summary).toMatchObject({ maxStress: 45, safetyFactor: 2, peakLocations: { stress: { surfaceNodeIndex: 0 } } });
+    expect(envelope.fields[0]).toMatchObject({ values: [30, 32], max: 32 });
   });
 
   test("locates envelope peaks at their solver surface nodes", () => {

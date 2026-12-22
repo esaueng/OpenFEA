@@ -36,6 +36,7 @@ import {
   resolveMaterial
 } from "@openfea/materials";
 import {
+  SIGNIFICANT_RELATIVE_RESIDUAL,
   type Constraint,
   type CustomMaterial,
   type Diagnostic,
@@ -429,7 +430,7 @@ export function trySolveOpenFeaCoreStudy({ study, runId, displayModel, customMat
   hooks?: SolverHooks;
   /** Numerical kernel to solve with, for example one with helper threads. */
   kernel?: CpuSolverOptions["kernel"];
-  onVariantComplete?: (variant: RunVariantResult, surfaceMesh?: unknown) => void;
+  onVariantComplete?: (variant: RunVariantResult, surfaceMesh?: unknown, diagnostics?: unknown[]) => void;
 }): OpenFeaCoreSolveOutcome {
   const eligibility = openFeaCoreEligibility(study, displayModel, undefined, customMaterials);
   if (!eligibility.ok) return eligibility;
@@ -578,7 +579,7 @@ export function trySolveOpenFeaCoreStudy({ study, runId, displayModel, customMat
             runId
           });
           if (!firstCompleted) firstCompleted = variant;
-          onVariantComplete?.(variant, entry.result.surfaceMesh);
+          onVariantComplete?.(variant, entry.result.surfaceMesh, entry.result.diagnostics);
         }
       });
       if (!solved.ok) {
@@ -669,7 +670,7 @@ export async function trySolveOpenFeaCoreStudyAutomatic(args: {
   hooks?: SolverHooks;
   /** Numerical kernel to solve with, for example one with helper threads. */
   kernel?: CpuSolverOptions["kernel"];
-  onVariantComplete?: (variant: RunVariantResult, surfaceMesh?: unknown) => void;
+  onVariantComplete?: (variant: RunVariantResult, surfaceMesh?: unknown, diagnostics?: unknown[]) => void;
 }): Promise<OpenFeaCoreSolveOutcome> {
   const { study, runId, displayModel, customMaterials = [], hooks, onVariantComplete } = args;
   if (study.type !== "static_stress") return trySolveOpenFeaCoreStudy(args);
@@ -715,7 +716,7 @@ export async function trySolveOpenFeaCoreStudyAutomatic(args: {
       firstCore ??= solved.result;
       const variant = runVariantFromCoreResult({ id: `case:${loadCase.id}`, name: loadCase.name, kind: "case", caseId: loadCase.id, result: solved.result, runId });
       variants.push(variant);
-      onVariantComplete?.(variant, solved.result.surfaceMesh);
+      onVariantComplete?.(variant, solved.result.surfaceMesh, solved.result.diagnostics);
     }
     const active = variants[0];
     if (!active || !firstCore) return { ok: false, code: "missing-load-cases", reason: "WebGPU solve returned no completed load case." };
@@ -1430,21 +1431,29 @@ function coreStepIndexForLoadCase(model: OpenFEAModelJson, caseId: string): numb
   return index;
 }
 
-function solverWarningSummary(entries: readonly unknown[]): { diagnostics?: Diagnostic[] } {
+/**
+ * Solver warnings a user should see with the result. A partial-convergence
+ * warning counts only when the residual can matter: a solve that stopped at
+ * 1.2e-10 against a 1e-10 target is converged for every engineering purpose.
+ * The measured value always stays in the solver diagnostics.
+ */
+export function solverWarningSummary(entries: readonly unknown[]): { diagnostics?: Diagnostic[] } {
   const warnings = new Map<string, Diagnostic>();
   const add = (id: string, message: unknown): void => {
     if (typeof message === "string" && message) warnings.set(message, solverWarning(id, message));
   };
   for (const entry of entries) {
     if (!entry || typeof entry !== "object") continue;
-    const { id, partialConvergenceWarning, precisionLimitWarning, linearSolver } = entry as {
+    const { id, partialConvergenceWarning, trueRelativeResidual, precisionLimitWarning, linearSolver } = entry as {
       id?: unknown;
       partialConvergenceWarning?: unknown;
+      trueRelativeResidual?: unknown;
       precisionLimitWarning?: unknown;
       linearSolver?: { unconstrainedMotionWarning?: unknown; fallbackReason?: unknown };
     };
+    const negligible = typeof trueRelativeResidual === "number" && trueRelativeResidual <= SIGNIFICANT_RELATIVE_RESIDUAL;
     // A modal summary already states missing modes in its own warning.
-    if (id !== "modal-solve-diagnostics") add("partial-convergence", partialConvergenceWarning);
+    if (id !== "modal-solve-diagnostics" && !negligible) add("partial-convergence", partialConvergenceWarning);
     add("modal-precision-limit", precisionLimitWarning);
     add("unconstrained-motion", linearSolver?.unconstrainedMotionWarning);
     if (linearSolver?.fallbackReason === "factor-exceeds-memory") {
@@ -1527,8 +1536,14 @@ export function staticEnvelopeVariant(variants: RunVariantResult[], runId: strin
     return Number.isFinite(value) && value > 0 ? value : Number.NaN;
   })?.min ?? Number.POSITIVE_INFINITY;
   const reactionForce = finiteExtrema(structuralSummaries, (summary) => summary.reactionForce)?.max ?? 0;
-  const maxStress = Math.max(stressExtent.max, 0);
+  // The surface field is nodally averaged; the reported peak and the safety factor
+  // beside it are the unaveraged element values of the governing variant.
+  const governing = structuralSummaries.reduce((worst, summary) => summary.maxStress > worst.maxStress ? summary : worst, structuralSummaries[0]!);
+  const maxFieldStress = Math.max(stressExtent.max, 0);
+  const maxStress = Math.max(maxFieldStress, governing?.maxStress ?? 0);
   const maxDisplacement = Math.max(displacementExtent.max, 0);
+  const peakLocations = envelopePeakLocations(referenceStress, stress, maxFieldStress, referenceDisplacement, displacement, maxDisplacement);
+  const governingPeak = governing && governing.maxStress >= maxFieldStress ? governing.peakLocations?.stress : undefined;
   return {
     id: "envelope",
     name: "Envelope",
@@ -1545,7 +1560,7 @@ export function staticEnvelopeVariant(variants: RunVariantResult[], runId: strin
       diagnostics: [...new Map(structuralSummaries.flatMap((summary) => (summary.diagnostics ?? [])
         .filter((diagnostic) => diagnostic.id === "partial-convergence")
         .map((diagnostic) => [diagnostic.message, diagnostic] as const))).values()],
-      ...envelopePeakLocations(referenceStress, stress, maxStress, referenceDisplacement, displacement, maxDisplacement)
+      ...(governingPeak ? { peakLocations: { ...peakLocations.peakLocations, stress: governingPeak } } : peakLocations)
     },
     fields: [
       {
@@ -1556,7 +1571,7 @@ export function staticEnvelopeVariant(variants: RunVariantResult[], runId: strin
         component: "von_mises",
         values: stress,
         min: stressExtent.min,
-        max: maxStress
+        max: maxFieldStress
       },
       {
         ...referenceDisplacement,

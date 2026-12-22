@@ -1812,7 +1812,7 @@ img {
 
 .shortcut-popover-backdrop {
   position: fixed;
-  z-index: var(--z-modal-backdrop);
+  z-index: var(--z-popover-backdrop);
   inset: 0;
   background: rgba(4, 8, 12, 0.28);
 }
@@ -4006,7 +4006,7 @@ input {
 }
 
 .primary {
-  color: #06111e;
+  color: var(--color-on-accent);
   background: var(--color-accent);
   border-color: var(--color-accent);
 }

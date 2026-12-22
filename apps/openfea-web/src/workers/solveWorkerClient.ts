@@ -1,6 +1,7 @@
 import type { SolveProgressEvent } from "@openfea/solve-pipeline";
 import type { RunVariantResult } from "@openfea/schema";
 import { isAllocationFailure, reportFailureDiagnostic } from "../diagnosticSink";
+import { createSolveRecorder } from "../solveRecord";
 import { trySolveOpenFeaCoreStudyAutomatic, WEBGPU_DEVICE_LOST_CODE, WEBGPU_OUT_OF_MEMORY_CODE } from "./openfeaCoreSolve";
 import type { LocalSolveResult } from "./performanceProtocol";
 import {
@@ -153,6 +154,8 @@ function startInlineSolve(
         return;
       }
       try {
+        const recorder = createSolveRecorder(payload);
+        const startedAt = performance.now();
         const outcome = await trySolveOpenFeaCoreStudyAutomatic({
           study: payload.study,
           runId: payload.runId,
@@ -162,14 +165,15 @@ function startInlineSolve(
             onProgress,
             shouldCancel: () => cancelled
           },
-          onVariantComplete
+          onVariantComplete: (variant, surfaceMesh, diagnostics) => onVariantComplete?.(recorder.variant(variant, surfaceMesh, diagnostics), surfaceMesh)
         });
         if (!outcome.ok) {
           trackSolveFailureDiagnostic({ name: "Error", message: outcome.reason, code: outcome.code });
           reject(new LocalSolveError(outcome.reason, outcome.code));
           return;
         }
-        resolve({ result: outcome.result, solverBackend: outcome.solverBackend });
+        const solveMs = performance.now() - startedAt;
+        resolve({ result: recorder.result(outcome.result, { solvedAt: new Date().toISOString(), solveMs }), solverBackend: outcome.solverBackend });
       } catch (error) {
         if (error instanceof Error) trackSolveFailureDiagnostic(error);
         reject(error instanceof Error ? error : new LocalSolveError(String(error)));

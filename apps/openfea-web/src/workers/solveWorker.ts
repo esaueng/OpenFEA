@@ -1,4 +1,5 @@
 import type { SolveProgressEvent } from "@openfea/solve-pipeline";
+import { createSolveRecorder } from "../solveRecord";
 import { normalizeSolverBackend, trySolveOpenFeaCoreStudyAutomatic } from "./openfeaCoreSolve";
 import { acquireSolveKernel, releaseSolveKernel } from "./solveKernel";
 import {
@@ -66,6 +67,8 @@ async function handleSolve(id: string, payload: SolveWorkerSolvePayload): Promis
     if (normalizeSolverBackend(payload.study) !== "opencae_core_local") {
       throw new Error("Unsupported solver backend for a local solve. Simulations run locally in your browser with OpenFEA Core (the cloud backend was retired).");
     }
+    const recorder = createSolveRecorder(payload);
+    const startedAt = performance.now();
     const outcome = await trySolveOpenFeaCoreStudyAutomatic({
       study: payload.study,
       runId: payload.runId,
@@ -76,25 +79,28 @@ async function handleSolve(id: string, payload: SolveWorkerSolvePayload): Promis
         shouldCancel: () => cancelledRequestIds.has(id)
       },
       kernel: await acquireSolveKernel(),
-      onVariantComplete: (variant, surfaceMesh) => {
-        workerScope.postMessage({ kind: "variant", id, variant, surfaceMesh } satisfies SolveWorkerResponse, transferablesForVariant(variant));
+      onVariantComplete: (variant, surfaceMesh, diagnostics) => {
+        const stamped = recorder.variant(variant, surfaceMesh, diagnostics);
+        workerScope.postMessage({ kind: "variant", id, variant: stamped, surfaceMesh } satisfies SolveWorkerResponse, transferablesForVariant(stamped));
       }
     });
     if (!outcome.ok) {
       postResponse({ kind: "result", id, ok: false, error: normalizeSolveWorkerError(outcome.reason, outcome.code) });
       return;
     }
+    const solveMs = performance.now() - startedAt;
     const finalHeapBytes = sampleWorkerHeapBytes();
     if (finalHeapBytes !== undefined && (peakHeapBytes === undefined || finalHeapBytes > peakHeapBytes)) peakHeapBytes = finalHeapBytes;
+    const result = recorder.result(outcome.result, { solvedAt: new Date().toISOString(), solveMs });
     const message: SolveWorkerResponse = {
       kind: "result",
       id,
       ok: true,
       solverBackend: outcome.solverBackend,
-      result: outcome.result,
+      result,
       ...(peakHeapBytes !== undefined ? { workerPeakHeapBytes: peakHeapBytes } : {})
     };
-    workerScope.postMessage(message, transferablesForSolveResult(outcome.result));
+    workerScope.postMessage(message, transferablesForSolveResult(result));
   } catch (error) {
     postResponse({ kind: "result", id, ok: false, error: normalizeSolveWorkerError(error) });
   } finally {

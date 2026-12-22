@@ -791,6 +791,13 @@ export const MeshConvergenceRungSchema = z.object({
   stressUnits: z.string().optional(),
   probeDisplacement: z.number().nonnegative().optional(),
   displacementUnits: z.string().optional(),
+  /** Largest nodal displacement of the case. Records saved before it was tracked have only the probe. */
+  maxDisplacement: z.number().nonnegative().optional(),
+  elementType: z.enum(["Tet4", "Tet10"]).optional(),
+  /** Where the stress peak sits, for telling a converging peak from a singular corner. */
+  peakStressSite: z.enum(["support_edge", "inside_corner", "elsewhere"]).optional(),
+  /** Why the optional probe has no value on this rung; the rung itself is still complete. */
+  probeSkipReason: z.string().optional(),
   skipReason: z.string().optional()
 }).superRefine((rung, context) => {
   if (rung.status !== "complete") {
@@ -807,14 +814,30 @@ export const MeshConvergenceRungSchema = z.object({
     "actualMeshSizeMm",
     "rawElementPeakVonMises",
     "stressUnits",
-    "probeDisplacement",
     "displacementUnits"
   ] as const;
   for (const key of required) {
     if (rung[key] !== undefined) continue;
     context.addIssue({ code: z.ZodIssueCode.custom, path: [key], message: `Completed convergence rung requires ${key}.` });
   }
+  if (rung.maxDisplacement === undefined && rung.probeDisplacement === undefined) {
+    context.addIssue({ code: z.ZodIssueCode.custom, path: ["maxDisplacement"], message: "Completed convergence rung requires maxDisplacement or probeDisplacement." });
+  }
 });
+
+type ConvergenceDisplacementRung = { maxDisplacement?: number; probeDisplacement?: number };
+
+/**
+ * The displacement a ladder is judged on: the maximum when every rung has it,
+ * otherwise the probe, which is all that older records carry. Never a mix.
+ */
+export function convergenceDisplacements(rungs: readonly ConvergenceDisplacementRung[]): number[] | null {
+  for (const key of ["maxDisplacement", "probeDisplacement"] as const) {
+    const values = rungs.map((rung) => rung[key]);
+    if (values.every((value): value is number => value !== undefined)) return values;
+  }
+  return null;
+}
 
 export const MeshConvergenceRecordSchema = z.object({
   id: z.string().min(1),
@@ -822,11 +845,20 @@ export const MeshConvergenceRecordSchema = z.object({
   caseId: z.string().min(1),
   createdAt: z.string(),
   completedAt: z.string(),
+  /**
+   * Optional displacement probe. With `coordinateSpace: "solver"` the point is
+   * in millimetres in the solver frame. Older records omit it; their points are
+   * in the viewer's display space and carry no usable length unit.
+   */
   probe: z.object({
     point: Vec3Schema,
     source: z.enum(["explicit", "primary_load"]),
-    label: z.string().optional()
-  }),
+    label: z.string().optional(),
+    coordinateSpace: z.literal("solver").optional(),
+    units: z.literal("mm").optional()
+  }).optional(),
+  /** Digest of the material, supports and loads the ladder solved; see `convergenceSetupFingerprint` in the web app. */
+  setupFingerprint: z.string().max(64).optional(),
   rungs: z.array(MeshConvergenceRungSchema).length(3),
   classification: z.enum(["apparent_convergence", "unconverged", "inconclusive"]),
   lastStepChanges: z.object({
@@ -847,10 +879,11 @@ export const MeshConvergenceRecordSchema = z.object({
   const completeRungs = record.rungs.filter((rung) =>
     rung.status === "complete"
       && rung.totalDofs !== undefined
-      && rung.probeDisplacement !== undefined
       && rung.rawElementPeakVonMises !== undefined
   );
+  const displacements = convergenceDisplacements(completeRungs);
   if (completeRungs.length !== 3
+    || !displacements
     || completeRungs.some((rung, index) => index > 0 && rung.totalDofs! <= completeRungs[index - 1]!.totalDofs!)) {
     if (record.classification !== "inconclusive") {
       context.addIssue({
@@ -876,7 +909,7 @@ export const MeshConvergenceRecordSchema = z.object({
     return scale <= Number.MIN_VALUE ? 0 : Math.abs(current - previous) / scale;
   };
   const expectedChanges = {
-    displacement: relativeChange(medium.probeDisplacement!, fine.probeDisplacement!),
+    displacement: relativeChange(displacements[1]!, displacements[2]!),
     stress: relativeChange(medium.rawElementPeakVonMises!, fine.rawElementPeakVonMises!)
   };
   const expectedClassification = expectedChanges.displacement <= 0.05 + 1e-12
@@ -943,6 +976,57 @@ export const MeshSummarySchema = z.object({
   resultSampleCoordinateSpace: z.string().optional()
 });
 
+/**
+ * Relative residual above which a linear solve is worth a warning. On the
+ * cantilever and beam samples a residual of 1e-6 moves the displacements by
+ * about 1e-10 of their maximum. A part a thousand times worse conditioned would
+ * still be far inside its own mesh error at this level, which is also where
+ * commercial iterative solvers stop by default.
+ */
+export const SIGNIFICANT_RELATIVE_RESIDUAL = 1e-6;
+
+/**
+ * What the solve itself recorded, kept with its result so labels, checks and
+ * the report never have to be re-derived from an editable study. Every field is
+ * a measurement; an absent one was not measured.
+ */
+export const SolveRecordSchema = z.object({
+  version: z.literal(1),
+  solvedAt: z.string().max(64).optional(),
+  /** Wall time of the solve, without meshing. */
+  solveMs: z.number().nonnegative().optional(),
+  mesh: z.object({
+    elementType: z.enum(["Tet4", "Tet10", "mixed"]),
+    nodes: z.number().int().positive(),
+    elements: z.number().int().positive(),
+    totalDofs: z.number().int().positive(),
+    freeDofs: z.number().int().nonnegative(),
+    elementSizeMm: z.number().positive().optional(),
+    preset: MeshQualitySchema.optional(),
+    /** Elements outside the shape thresholds of the mesh quality report. */
+    flaggedElements: z.number().int().nonnegative().optional()
+  }),
+  equations: z.object({
+    /** Largest relative residual over every linear solve, or backward error when a direct solver reports that instead. */
+    residual: z.number().nonnegative().optional(),
+    residualKind: z.enum(["relative_residual", "backward_error"]).optional(),
+    /** Unbalanced force over applied force (structural) or heat (thermal). */
+    equilibriumError: z.number().nonnegative().optional()
+  }),
+  stress: z.object({
+    /** Unaveraged element peak and the nodal average at the same surface node, in the summary's stress units. */
+    elementPeak: z.number().nonnegative(),
+    nodalAverageAtPeak: z.number().nonnegative().optional(),
+    /** Relative energy-norm error estimate, when the solver reports one. */
+    energyNormError: z.number().nonnegative().optional(),
+    peakPointMm: Vec3Schema.optional(),
+    peakSite: z.enum(["support_edge", "inside_corner", "elsewhere"]).optional(),
+    distanceToSupportMm: z.number().nonnegative().optional()
+  }).optional(),
+  /** First natural frequency the transient solver used to set its damping. */
+  fundamentalFrequencyHz: z.number().positive().optional()
+});
+
 export const ResultPeakLocationSchema = z.object({
   surfaceMeshId: boundedId,
   surfaceNodeIndex: z.number().int().min(0),
@@ -1007,6 +1091,8 @@ export const StructuralResultSummarySchema = z.object({
   reactionForceUnits: z.string().max(MAX_RESULT_UNIT_LENGTH),
   resultTier: ResultProvenanceTierSchema.optional(),
   provenance: ResultProvenanceSchema.optional(),
+  /** Optional and additive: results saved before it existed omit it; an unreadable one is dropped, not fatal. */
+  solveRecord: SolveRecordSchema.optional().catch(undefined),
   diagnostics: z.array(DiagnosticSchema).optional().default([]),
   loadSummary: z
     .object({
@@ -1079,6 +1165,8 @@ export const ModalResultSummarySchema = z.object({
   warning: z.string().optional(),
   resultTier: ResultProvenanceTierSchema.optional(),
   provenance: ResultProvenanceSchema.optional(),
+  /** Optional and additive: results saved before it existed omit it; an unreadable one is dropped, not fatal. */
+  solveRecord: SolveRecordSchema.optional().catch(undefined),
   diagnostics: z.array(DiagnosticSchema).optional().default([])
 }).superRefine((summary, context) => {
   if (summary.modes.length !== summary.convergedModeCount) {
@@ -1131,6 +1219,8 @@ export const ThermalResultSummarySchema = z.object({
   energyBalanceRelativeError: z.number().nonnegative(),
   resultTier: ResultProvenanceTierSchema.optional(),
   provenance: ResultProvenanceSchema.optional(),
+  /** Optional and additive: results saved before it existed omit it; an unreadable one is dropped, not fatal. */
+  solveRecord: SolveRecordSchema.optional().catch(undefined),
   diagnostics: z.array(DiagnosticSchema).optional().default([])
 });
 
@@ -1222,6 +1312,7 @@ export type RunVariantResult = Omit<z.infer<typeof RunVariantResultSchema>, "sum
 export type RunVariantRef = z.infer<typeof RunVariantRefSchema>;
 export type MeshConvergenceRung = z.infer<typeof MeshConvergenceRungSchema>;
 export type MeshConvergenceRecord = z.infer<typeof MeshConvergenceRecordSchema>;
+export type SolveRecord = z.infer<typeof SolveRecordSchema>;
 export type StudyRun = z.infer<typeof StudyRunSchema>;
 export type Study = z.infer<typeof StudySchema>;
 export type Project = z.infer<typeof ProjectSchema>;
@@ -1258,14 +1349,23 @@ export function isRunResultReadyStatus(status: StudyRun["status"]): boolean {
   return terminalRunResultStatuses.has(status);
 }
 
+/** Core solvers that assemble and solve real volume elements. */
+const CORE_VOLUME_SOLVERS: ReadonlySet<string> = new Set([
+  "opencae-core-cloud",
+  "opencae-core-sparse-tet",
+  "opencae-core-mdof-tet",
+  "opencae-core-modal-tet",
+  "opencae-core-steady-thermal"
+]);
+
 export function isPreviewResultProvenance(provenance: ResultProvenance | undefined): boolean {
   if (!provenance) return false;
   return provenance.solver === "opencae-core-preview-sdof" ||
     provenance.solver === "opencae-core-preview-tet4" ||
-    // Browser-local structured blocks are reconstructed from display metadata,
-    // not from a volume mesh of the source geometry.  Never allow a producer to
-    // promote that proxy to production merely by claiming computed Core output.
-    (provenance.meshSource === "structured_block_core" && provenance.solver !== "opencae-core-cloud") ||
+    // A structured block is the exact geometry of the built-in block models (an
+    // upload always needs a volume mesh), so a Core solve on it is computed FEA.
+    // Any other solver claiming that mesh source stays a preview.
+    (provenance.meshSource === "structured_block_core" && !CORE_VOLUME_SOLVERS.has(provenance.solver)) ||
     provenance.meshSource === "structured_block_proxy" ||
     provenance.meshSource === "display_bounds_proxy" ||
     provenance.resultSource === "computed_preview";

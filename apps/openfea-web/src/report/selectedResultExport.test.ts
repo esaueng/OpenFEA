@@ -156,6 +156,15 @@ describe("selected-state raw result export", () => {
     expect(Number(elementTwo[stressScalar])).toBe(200);
   });
 
+  test("says what computed the exported values, and that nodal stress is averaged", () => {
+    const lines = (fields: ResultField[]) => text(buildSelectedResultExport({ ...input(), fields }, "csv")).split("\n").filter((line) => line.startsWith("#"));
+    const preview = { kind: "opencae_core_fea", solver: "opencae-core-preview-tet4", meshSource: "display_bounds_proxy", resultSource: "computed_preview", units: "mm-N-s-MPa" } as const;
+    const nodalStress: ResultField = { ...displacement, id: "stress-surface", type: "stress", units: "MPa", vectors: undefined };
+    expect(lines([{ ...displacement, provenance: preview }]).find((line) => line.startsWith("# result_provenance"))).toMatch(/preview/i);
+    expect(lines([displacement]).join()).not.toContain("nodal_stress_basis");
+    expect(lines([displacement, nodalStress]).join()).toContain("nodal_stress_basis,average of the elements at each node");
+  });
+
   test("writes a canonical VTU volume grid and maps surface-node fields without inventing interior values", () => {
     const vtu = text(buildSelectedResultExport(input(), "vtu"));
     const metadata = JSON.parse(new TextDecoder().decode(Uint8Array.from(numericDataArray(vtu, "OpenFEA.Metadata.UTF8")))) as Record<string, unknown>;

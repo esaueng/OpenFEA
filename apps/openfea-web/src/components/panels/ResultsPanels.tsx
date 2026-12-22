@@ -2,7 +2,7 @@
    Shared contracts live in ./RightPanelProps; panels never import each other. */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { AlertTriangle, Boxes, ChevronDown, ChevronLeft, ChevronRight, FileCode2, FileDown, FileImage, FolderDown, Pause, Play, ShieldCheck, Table2, X } from "lucide-react";
+import { AlertTriangle, Boxes, ChevronDown, ChevronLeft, ChevronRight, FileCode2, FileDown, FileImage, FolderDown, Pause, Play, ShieldCheck, ShieldQuestion, Table2, X } from "lucide-react";
 
 import { assessResultFailure, estimateAllowableLoadForSafetyFactor, isModalResultSummary, isThermalResultSummary } from "@openfea/schema";
 import type { ModalResultSummary, ResultField, ResultSummary, StructuralResultSummary, ThermalResultSummary } from "@openfea/schema";
@@ -16,10 +16,12 @@ import { formatDisplayNumber, formatMeshSourceLabel, formatResultMetric, formatR
 import { useFocusTrap } from "../../hooks/useFocusTrap";
 
 import { dynamicPlaybackFrames } from "../../resultFields";
-import { structuralHeadlineLabels } from "../../resultHeadlineLabels";
+import { boundaryHeatReadout, structuralHeadlineLabels } from "../../resultHeadlineLabels";
+import { formatPercent } from "../../meshConvergenceAnalysis";
+import { assessResultQuality, conditionalAssessment, lowEffectiveMassDirections, type ConditionalAssessment } from "../../resultQuality";
 import { MODAL_DIRECTIONS, PROJECTED_PARTICIPATION_NOTE, cumulativeParticipation, formatMassKg, formatMassPercent, formatMassTripleKg } from "../../modalMassParticipation";
 import { resultScaleCssGradient, validManualResultRange, type ResultColorScaleSetting } from "../../resultColorScale";
-import { INVALID_REACTION_WARNING, PREVIEW_GEOMETRY_WARNING, canShowReverseLoadCapacity, hasInvalidReactionForce, hasUnavailableReactionDiagnostic, resultTierChip, shouldBlockPreviewResultsForDisplayModel } from "../../resultProvenance";
+import { INVALID_REACTION_WARNING, PREVIEW_GEOMETRY_WARNING, canShowReverseLoadCapacity, hasInvalidReactionForce, hasUnavailableReactionDiagnostic, resultTierChip, shouldBlockPreviewResultsForDisplayModel, solverMethodLabel } from "../../resultProvenance";
 import {
   frameIndexForRoundedPlaybackOrdinal,
   playbackOrdinalForSolverFramePosition
@@ -30,6 +32,7 @@ import type { RightPanelProps } from "./RightPanelProps";
 import { Panel, formatProbeReading, themedPortalRoot } from "./PanelChrome";
 import { STRESS_EXAGGERATION_COMMIT_DELAY_MS, stressComponentLabel } from "./RightPanelProps";
 import { Callout, Collapsible, Headline, HelpLabel, Info, SectionTitle, formatLoadCapacity, interpolatedFrameTimeSeconds, peakDisplacementFrame } from "./PanelChrome";
+import { ResultQualityCard } from "./ResultQualityCard";
 import { SafetyFactorBasisControl } from "./SafetyFactorBasisControl";
 import { YIELD_SAFETY_FACTOR_BASIS, safetyFactorLimitPhrase, type ResolvedSafetyFactorBasis } from "../../safetyFactorBasis";
 export function ResultsPanel(props: RightPanelProps) {
@@ -73,6 +76,8 @@ export function ThermalResultsPanelContent({
   dataExportError,
   reportDisabled = false
 }: RightPanelProps & { resultSummary: ThermalResultSummary }) {
+  const quality = assessResultQuality({ summary: resultSummary, study, convergenceRecords: project.convergenceRecords, unitSystem: project.unitSystem });
+  const boundaryHeat = boundaryHeatReadout(resultSummary);
   return (
     <Panel title="Thermal results" step="results" helper="Inspect steady temperature and conductive heat-flux fields on the solved mesh." study={study}>
       <PartialConvergenceWarnings summary={resultSummary} />
@@ -83,6 +88,7 @@ export function ThermalResultsPanelContent({
         { label: "Max temperature", value: formatResultMetric(resultSummary.maxTemperature, resultSummary.temperatureUnits) },
         { label: "Peak heat flux", value: formatResultMetric(resultSummary.maxHeatFlux, resultSummary.heatFluxUnits) }
       ]} />
+      <ResultQualityCard quality={quality} />
       </ResultAnswer>
       {/* Answer first, then what to colour the model by (plan 035, increment 4). */}
       <SectionTitle>Show on model</SectionTitle>
@@ -94,12 +100,13 @@ export function ThermalResultsPanelContent({
         <p className="muted">Heat rates are shown in W.</p>
       )}
       <div className="summary-box">
-        <Info label="Energy balance error" value={formatResultMetric(resultSummary.energyBalanceRelativeError * 100, "%")} />
+        <Info label="Heat balance error" value={formatPercent(resultSummary.energyBalanceRelativeError)} />
       </div>
       <div className="summary-box">
         <Info label="Applied surface heat" value={formatResultMetric(resultSummary.appliedHeat, "W")} />
         <Info label="Generated heat" value={formatResultMetric(resultSummary.generatedHeat, "W")} />
-        <Info label="Boundary reaction" value={formatResultMetric(resultSummary.reactionHeat, "W")} />
+        <Info label={boundaryHeat.label} value={formatResultMetric(boundaryHeat.value, "W")} />
+        <Info label="Solver method" value={solverMethodLabel(solverMethodForResult(resultSummary, study))} />
         <Info label="Result source" value={resultSourceLabelForPanel(resultSummary)} />
       </div>
       <ResultActionsSlot slot={footerSlot}>
@@ -129,6 +136,7 @@ const MODE_SHAPE_LEGEND_GRADIENT = resultScaleCssGradient({ type: "displacement"
 
 export function ModalResultsPanelContent({
   footerSlot,
+  project,
   study,
   resultSummary,
   resultControlsBusy = false,
@@ -171,17 +179,21 @@ export function ModalResultsPanelContent({
   const participation = resultSummary.massParticipation;
   const activeParticipation = participation?.modes.find((mode) => mode.modeIndex === activeMode?.modeIndex);
   const resultProvenance = resultSummary.provenance;
+  const quality = assessResultQuality({ summary: resultSummary, study, convergenceRecords: project.convergenceRecords, unitSystem: project.unitSystem });
+  const lowMassDirections = participation?.modes.length ? lowEffectiveMassDirections(participation) : [];
   return (
     <Panel title="Results" step="results" helper="Inspect converged natural frequencies and normalized mode shapes." study={study}>
       {resultSummary.warning && <p className="panel-warning" role="status"><AlertTriangle size={16} />{resultSummary.warning}</p>}
       <ResultAnswer outdated={resultsOutdated}>
       <ResultTierBadge summary={resultSummary} />
       <Headline items={[
+        ...(resultSummary.modes[0] ? [{ label: "First natural frequency", value: `${formatDisplayNumber(resultSummary.modes[0].frequencyHz)} Hz` }] : []),
         { label: "Converged modes", value: `${resultSummary.convergedModeCount} / ${resultSummary.requestedModeCount}` }
       ]} />
+      <ResultQualityCard quality={quality} />
       </ResultAnswer>
       <div className="summary-box">
-        <Info label="Solver method" value="Block shift-invert" />
+        <Info label="Solver method" value={solverMethodLabel(solverMethodForResult(resultSummary, study))} />
         <Info label="Result source" value={resultSourceLabelForPanel(resultSummary)} />
         <Info label="Runner" value={solverRunnerLabelForResult(resultProvenance)} />
       </div>
@@ -239,6 +251,12 @@ export function ModalResultsPanelContent({
               </tr>
             </tfoot>
           </table>
+          {lowMassDirections.length > 0 && (
+            <p className="panel-warning" role="status">
+              <AlertTriangle size={16} />
+              {`These modes carry less than 90% of the mass free to move in ${lowMassDirections.join(", ")}. Request more modes before using them for a response in ${lowMassDirections.length === 1 ? "that direction" : "those directions"}.`}
+            </p>
+          )}
           <p className="modal-participation-note">
             {`Percent of total mass ${formatMassKg(participation.totalMass, participation.massUnits)}. Unconstrained mass X / Y / Z: ${formatMassTripleKg(participation.unconstrainedMass, participation.massUnits)}.`}
             {participation.computedOnProjectedModel ? ` ${PROJECTED_PARTICIPATION_NOTE}` : ""}
@@ -573,7 +591,9 @@ export function ResultsPanelContent({
   // Callers re-base the summary and fields to the study's basis before they get here;
   // without one (older embeddings, tests) the solver's yield basis is what they hold.
   const safetyFactorBasis: ResolvedSafetyFactorBasis = safetyFactorBasisProp ?? YIELD_SAFETY_FACTOR_BASIS;
-  const assessment = assessResultFailure(resultSummary, safetyFactorBasis.strength);
+  const activeVariant = resultVariants.find((variant) => variant.id === activeResultVariantId);
+  const quality = assessResultQuality({ summary: resultSummary, study, variant: activeVariant, convergenceRecords: project.convergenceRecords, unitSystem: project.unitSystem });
+  const assessment = conditionalAssessment(assessResultFailure(resultSummary, safetyFactorBasis.strength), quality);
   const loadCapacity = estimateAllowableLoadForSafetyFactor(resultSummary, targetSafetyFactor);
   const loadCapacityAtOne = estimateAllowableLoadForSafetyFactor(resultSummary, 1);
   const blockPreviewResults = shouldBlockPreviewResultsForDisplayModel(displayModel, resultSummary, resultFields, study);
@@ -581,7 +601,7 @@ export function ResultsPanelContent({
   const resultContractInvalid = resultContractHasMissingUnits(resultSummary, resultFields);
   const unitMissingDiagnostic = resultContractInvalid ? "Unit missing" : null;
   const canEstimateLoad = !resultContractInvalid && loadCapacity.status === "available" && canShowReverseLoadCapacity(resultSummary, displayModel, resultFields, study);
-  const AssessmentIcon = assessment.status === "pass" ? ShieldCheck : AlertTriangle;
+  const AssessmentIcon = ASSESSMENT_ICON[assessment.status];
   const frames = dynamicPlaybackFrames(resultFields);
   const hasPlayback = frames.length > 1;
   const activeFrame = frames.find((frame) => frame.frameIndex === resultFrameIndex) ?? frames[0];
@@ -594,7 +614,7 @@ export function ResultsPanelContent({
   const currentFrameNumber = frames.length ? Math.min(frames.length, Math.max(1, Math.floor(sliderPosition) + 1)) : 0;
   const peakDisplacement = peakDisplacementFrame(resultFields, resultSummary);
   // A dynamic summary holds peaks over time, not the frame being scrubbed.
-  const headlineLabels = structuralHeadlineLabels(resultSummary, safetyFactorBasis.shortLabel);
+  const headlineLabels = structuralHeadlineLabels(resultSummary, safetyFactorBasis.shortLabel, activeVariant?.kind);
   const peakMarkerPercent = peakDisplacement && hasPlayback ? playbackPeakMarkerPercent(frames, peakDisplacement.timeSeconds) : null;
   const peakMarkerLabel = peakDisplacement ? `Peak displacement at ${peakDisplacement.timeSeconds.toFixed(4)} s` : "";
   const resultProvenance = resultSummary.provenance;
@@ -693,6 +713,7 @@ export function ResultsPanelContent({
         { label: headlineLabels.safetyFactor, value: formatResultNumber(resultSummary.safetyFactor) },
         { label: headlineLabels.reactionForce, value: formatResultMetric(resultSummary.reactionForce, resultSummary.reactionForceUnits) }
       ]} />
+      <ResultQualityCard quality={quality} />
       </ResultAnswer>
       {/* Where the numbers came from, one line under them. The full run details fold away
           below; preview, estimate and legacy results keep their warnings in view. */}
@@ -897,20 +918,31 @@ export function ResultsPanelContent({
                 <span>FoS</span>
               </span>
             </label>
-            <div className="capacity-readout">
-              <span>Max total load</span>
-              <strong>{`${formatLoadCapacity(loadCapacity.allowableLoad)} ${loadCapacity.loadUnits}`}</strong>
-              <small>{`Current ${formatLoadCapacity(loadCapacity.currentLoad)} ${loadCapacity.loadUnits} · ${formatLoadCapacity(loadCapacity.loadScale)}x`}</small>
-              <small>{`Max force at 1.0 FoS · ${formatLoadCapacity(loadCapacityAtOne.allowableLoad)} ${loadCapacityAtOne.loadUnits}`}</small>
-            </div>
+            {resultSummary.transient || activeVariant?.kind === "envelope" ? (
+              // A transient's reaction is its last frame's and an envelope's is the largest of
+              // several cases; neither is the load that made the peak, so only the factor holds.
+              <div className="capacity-readout">
+                <span>Load multiplier</span>
+                <strong>{`${formatLoadCapacity(loadCapacity.loadScale)}x`}</strong>
+                <small>Scale every load by this factor to reach the target.</small>
+                <small>{`At 1.0 FoS · ${formatLoadCapacity(loadCapacityAtOne.loadScale)}x`}</small>
+              </div>
+            ) : (
+              <div className="capacity-readout">
+                <span>Max total load</span>
+                <strong>{`${formatLoadCapacity(loadCapacity.allowableLoad)} ${loadCapacity.loadUnits}`}</strong>
+                <small>{`Current ${formatLoadCapacity(loadCapacity.currentLoad)} ${loadCapacity.loadUnits} · ${formatLoadCapacity(loadCapacity.loadScale)}x`}</small>
+                <small>{`Max force at 1.0 FoS · ${formatLoadCapacity(loadCapacityAtOne.allowableLoad)} ${loadCapacityAtOne.loadUnits}`}</small>
+              </div>
+            )}
           </div>
         </Collapsible>
       )}
-      <Collapsible title="Run details" subtitle={solverMethodForResult(resultSummary, study)}>
+      <Collapsible title="Run details" subtitle={solverMethodLabel(solverMethodForResult(resultSummary, study))}>
       <div className="summary-box">
         <Info label="Result source" value={resultSourceLabelForPanel(resultSummary)} />
         <Info label="Mesh source" value={formatMeshSourceLabel(resultProvenance?.meshSource, displayModel)} />
-        <Info label="Solver method" value={solverMethodForResult(resultSummary, study)} />
+        <Info label="Solver method" value={solverMethodLabel(solverMethodForResult(resultSummary, study))} />
         <Info label="Runner" value={solverRunnerLabelForResult(resultProvenance)} />
       </div>
       </Collapsible>
@@ -942,6 +974,14 @@ export function ResultsPanelContent({
 function ResultActionsSlot({ slot, children }: { slot?: HTMLElement | null; children: ReactNode }) {
   return slot ? createPortal(<div className="result-actions-footer">{children}</div>, slot) : <>{children}</>;
 }
+
+const ASSESSMENT_ICON: Record<ConditionalAssessment["status"], typeof ShieldCheck> = {
+  pass: ShieldCheck,
+  conditional: ShieldQuestion,
+  warning: AlertTriangle,
+  fail: AlertTriangle,
+  unknown: AlertTriangle
+};
 
 const REPORT_CAPTURE_BUSY_TITLE = "Preparing report figures; the view switches briefly.";
 

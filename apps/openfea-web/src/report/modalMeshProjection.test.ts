@@ -101,9 +101,7 @@ function reportDiagnostics(study: Study, resultSummary: ResultSummary, resultFie
     runTiming: null,
     unitSystem,
     captures: {},
-    generatedAt: new Date("2026-11-13T12:00:00.000Z"),
-    exaggeration: 1,
-    showDeformed: false
+    generatedAt: new Date("2026-11-13T12:00:00.000Z")
   }).diagnostics;
 }
 

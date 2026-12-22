@@ -129,8 +129,7 @@ describe("mesh quality display", () => {
       runTiming: null,
       unitSystem: "SI" as const,
       captures: {},
-      generatedAt: new Date("2026-10-21T00:00:00.000Z"),
-      exaggeration: 1
+      generatedAt: new Date("2026-10-21T00:00:00.000Z")
     };
     const study = bracketDemoProject.studies[0]!;
     expect(buildReportData({ ...base, study }).meshQuality).toBeNull();

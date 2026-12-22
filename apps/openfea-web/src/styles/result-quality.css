@@ -1,0 +1,89 @@
+.result-quality {
+  margin: var(--gap-block) 0;
+}
+
+.result-quality ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.result-quality > ul,
+.result-quality-passed {
+  margin-top: var(--sp-2);
+  border: var(--border-thin);
+  border-radius: var(--card-radius);
+  background: var(--color-surface-2);
+}
+
+.result-quality li,
+.result-quality-passed > summary {
+  display: grid;
+  grid-template-columns: 15px minmax(0, 1fr) auto;
+  column-gap: var(--sp-2);
+  align-items: center;
+  padding: var(--sp-2) var(--sp-3);
+  font-size: var(--fs-sm);
+}
+
+.result-quality-passed > summary {
+  cursor: pointer;
+  list-style: none;
+}
+
+.result-quality-passed > summary::-webkit-details-marker {
+  display: none;
+}
+
+.result-quality-passed[open] > summary > svg:last-child {
+  transform: rotate(180deg);
+}
+
+.result-quality li + li,
+.result-quality-passed li {
+  border-top: var(--border-thin);
+}
+
+.result-quality li > strong,
+.result-quality li > small {
+  grid-column: 2 / -1;
+}
+
+.result-quality li > strong {
+  font-weight: var(--fw-medium);
+  overflow-wrap: anywhere;
+}
+
+.result-quality li > small {
+  color: var(--color-text-muted);
+  line-height: var(--lh-normal);
+}
+
+.result-quality li[data-status="pass"] > svg,
+.result-quality-passed > summary > svg:first-child {
+  color: var(--color-success);
+}
+
+.result-quality li[data-status="check"] > svg,
+.result-quality li[data-status="check"] > .result-quality-status {
+  color: var(--color-warning);
+}
+
+.result-quality li[data-status="concern"] > svg,
+.result-quality li[data-status="concern"] > .result-quality-status {
+  color: var(--color-error);
+}
+
+.convergence-quantity .summary-box {
+  margin-top: var(--sp-2);
+}
+
+.convergence-quantity .info-row strong {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.convergence-rung > div {
+  grid-column: 2 / -1;
+  display: grid;
+}

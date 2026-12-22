@@ -163,7 +163,7 @@ export interface RightPanelProps {
   /** Mesh view highlights the summary's worst elements (plan 036 R2.1). */
   showWorstMeshElements?: boolean;
   onShowWorstMeshElementsChange?: (show: boolean) => void;
-  onRunMeshConvergence?: (caseId: string, probe: ConvergenceProbe) => void;
+  onRunMeshConvergence?: (caseId: string, probe?: ConvergenceProbe) => void;
   /** Stops a running convergence ladder (its in-flight mesh or solve worker); no record is saved. */
   onCancelMeshConvergence?: () => void;
   convergenceBusy?: boolean;

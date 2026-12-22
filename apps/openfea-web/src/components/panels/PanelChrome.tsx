@@ -93,12 +93,6 @@ export function meshPresetDescription(preset: MeshQuality) {
   return "an ultra-dense mesh for the finest contour gradients";
 }
 
-export function seedProbeCoordinate(value: number): string {
-  if (!Number.isFinite(value)) return "";
-  const rounded = Number(value.toPrecision(4));
-  return String(Math.abs(rounded) < 1e-9 ? 0 : rounded);
-}
-
 export function formatProbeReading(probe: ResolvedResultProbe): string {
   const value = Number.isFinite(probe.value) ? formatDisplayNumber(probe.value) : "Unavailable";
   return `${value}${probe.units ? ` ${probe.units}` : ""}`;

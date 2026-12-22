@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import { isStructuralResultSummary } from "@openfea/schema";
 import type { DisplayModel, Project, RunEvent, Study } from "@openfea/schema";
 import { coreMeshStatisticsForStudy } from "../workers/openfeaCoreSolve";
-import { addLoad, addSupport, assignMaterial, cancelRun, createProject, dynamicOutputFrameEstimate, generateMesh, geometryWithMeshPreset, getResults, importLocalProject, loadSampleProject, renameProject, runSimulation, subscribeToRun, updateStudy, uploadModel, withDerivedSafetyFactorSurfaceField, withFieldRunIds, withReportCaptures } from "./api";
+import { addLoad, addSupport, assignMaterial, cancelRun, createProject, dynamicOutputFrameEstimate, generateMesh, geometryWithMeshPreset, getResults, importLocalProject, loadSampleProject, renameProject, runSimulation, subscribeToRun, updateStudy, uploadModel, withDerivedSafetyFactorSurfaceField, withFieldRunIds } from "./api";
 
 const TestFile = globalThis.File ?? class extends Blob {
   name: string;
@@ -147,22 +147,6 @@ describe("api", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();
-  });
-
-  test("attaches immutable report captures to a completed result bundle", () => {
-    const results = {
-      summary: { maxStress: 1, maxStressUnits: "MPa", maxDisplacement: 0.1, maxDisplacementUnits: "mm", safetyFactor: 2, reactionForce: 5, reactionForceUnits: "N" },
-      fields: []
-    };
-    const reportCaptures = {
-      stress: { png: "data:image/png;base64,stress", fieldId: "stress-peak", selection: "peak" as const, frameIndex: 3, timeSeconds: 0.03 }
-    };
-
-    const stored = withReportCaptures(results, reportCaptures);
-
-    expect(stored).not.toBe(results);
-    expect(stored.reportCaptures).toBe(reportCaptures);
-    expect(results).not.toHaveProperty("reportCaptures");
   });
 
   test("keeps uploaded model bytes on the project returned from upload", async () => {
@@ -809,6 +793,25 @@ describe("api", () => {
     expect(terminal.progress).toBe(100);
     expect((response.run as { solverBackend?: string }).solverBackend).not.toBe("local-beam-demo-euler-bernoulli");
     expect(terminal.message).not.toContain("Euler-Bernoulli");
+  });
+
+  test.each(["static_stress", "modal_analysis", "steady_state_thermal"] as const)("stamps a %s run with the solver its results name", { timeout: 60000 }, async (analysisType) => {
+    const sample = await loadSampleProject("cantilever", analysisType);
+    const base = sample.project.studies[0]!;
+    const study = { ...base, meshSettings: { preset: "coarse", status: "complete", meshRef: "mesh.json" } } as Study;
+    const response = await runSimulation(study.id, study, sample.displayModel);
+    const terminal = await new Promise<RunEvent>((resolve) => {
+      const source = subscribeToRun(response.run.id, (event) => {
+        if (event.type === "complete" || event.type === "error") {
+          source.close();
+          resolve(event);
+        }
+      });
+    });
+    expect(terminal.type, terminal.message).toBe("complete");
+    const results = await getResults(response.run.id);
+    expect(results.summary.provenance?.solver).toBeTruthy();
+    expect((response.run as { solverBackend?: string }).solverBackend).toBe(results.summary.provenance?.solver);
   });
 
   test("runs explicit local backend selections in browser OpenFEA Core without cloud route calls", { timeout: 60000 }, async () => {

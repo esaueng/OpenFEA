@@ -1,5 +1,8 @@
-import type { DisplayModel, MeshConvergenceRecord, MeshConvergenceRung, ResultField, RunVariantResult, Study } from "@openfea/schema";
+import { convergenceDisplacements, isStructuralResultSummary } from "@openfea/schema";
+import type { DisplayModel, MeshConvergenceRecord, MeshConvergenceRung, ResultField, ResultSummary, RunVariantResult, StructuralResultSummary, Study } from "@openfea/schema";
+import { displayDirectionToSolverFrame } from "@openfea/core-adapter";
 import { BROWSER_SOLVE_LIMITS } from "@openfea/solve-pipeline/limits";
+import { solverUnitsToMm } from "./peakStressSite";
 import { barycentricVector } from "./resultSelection";
 import type { SolverSurfaceMesh } from "./projectFile";
 
@@ -31,17 +34,23 @@ export type PreparedConvergenceMesh = {
 };
 
 export type ConvergenceSolveResult = {
+  summary: ResultSummary;
   fields: ResultField[];
   variants?: RunVariantResult[];
   surfaceMesh?: unknown;
+  artifacts?: Record<string, unknown>;
 };
 
-export type ConvergenceProbe = MeshConvergenceRecord["probe"];
+/** An optional extra measuring point, in millimetres in the solver frame. */
+export type ConvergenceProbe = {
+  point: [number, number, number];
+  label?: string;
+};
 
 export type MeshConvergenceRunInput = {
   study: StaticStudy;
   caseId: string;
-  probe: ConvergenceProbe;
+  probe?: ConvergenceProbe;
   prepareMesh: (preset: ConvergencePreset, isolatedStudy: StaticStudy) => Promise<PreparedConvergenceMesh>;
   solve: (study: StaticStudy, preset: ConvergencePreset) => Promise<ConvergenceSolveResult>;
   maxDofs?: number;
@@ -74,8 +83,6 @@ export async function runStaticMeshConvergence(input: MeshConvergenceRunInput): 
   const isolated = convergenceStudyForCase(input.study, input.caseId);
   const rungs: MeshConvergenceRung[] = [];
   const maxDofs = input.maxDofs ?? BROWSER_SOLVE_LIMITS.maxDofs;
-  let stableDefaultPoint: [number, number, number] | null = null;
-  let resolvedRecordProbe = input.probe;
 
   for (const preset of CONVERGENCE_PRESETS) {
     throwIfConvergenceCancelled(input.signal);
@@ -113,23 +120,11 @@ export async function runStaticMeshConvergence(input: MeshConvergenceRunInput): 
     input.onProgress?.(preset, "solve");
     try {
       const result = await input.solve(prepared.study, preset);
-      const resolved = convergenceMetrics(result, input.caseId, input.probe, stableDefaultPoint);
-      if (input.probe.source === "primary_load") {
-        const firstResolvedDefault = stableDefaultPoint === null;
-        stableDefaultPoint = resolved.resolvedPoint;
-        if (firstResolvedDefault) {
-          resolvedRecordProbe = {
-            ...input.probe,
-            point: resolved.recordPoint,
-            label: input.probe.label ?? "Primary load surface projection"
-          };
-        }
-      }
-      rungs.push({ ...base, status: "complete", ...resolved.metrics });
+      rungs.push({ ...base, status: "complete", ...convergenceMetrics(result, input.caseId, input.probe) });
       input.onProgress?.(preset, "complete");
     } catch (error) {
       throwIfConvergenceCancelled(input.signal);
-      rungs.push({ ...base, status: "failed", skipReason: errorMessage(error, "Solve or probe mapping failed.") });
+      rungs.push({ ...base, status: "failed", skipReason: errorMessage(error, "Solve failed.") });
       input.onProgress?.(preset, "failed");
     }
   }
@@ -142,7 +137,8 @@ export async function runStaticMeshConvergence(input: MeshConvergenceRunInput): 
     caseId: input.caseId,
     createdAt,
     completedAt: now(),
-    probe: resolvedRecordProbe,
+    ...(input.probe ? { probe: { ...input.probe, source: "explicit" as const, coordinateSpace: "solver" as const, units: "mm" as const } } : {}),
+    setupFingerprint: convergenceSetupFingerprint(input.study, input.caseId),
     rungs,
     classification: classification.classification,
     ...(classification.lastStepChanges ? { lastStepChanges: classification.lastStepChanges } : {})
@@ -168,32 +164,98 @@ export function convergenceStudyForCase(study: StaticStudy, caseId: string): Sta
   };
 }
 
-export function defaultConvergenceProbe(study: StaticStudy, caseId: string, displayModel: DisplayModel): ConvergenceProbe | null {
+/**
+ * Digest of what a ladder solved for one case: its material, supports and loads.
+ * A result set up differently is not covered by the ladder's verdict.
+ */
+export function convergenceSetupFingerprint(study: StaticStudy, caseId: string): string {
   const isolated = convergenceStudyForCase(study, caseId);
-  const load = isolated.loads[0];
-  if (!load) return null;
-  const applicationPoint = finiteVec3(load.parameters.applicationPoint);
-  if (applicationPoint) return { point: applicationPoint, source: "primary_load", label: "Primary load application point" };
-  const selection = isolated.namedSelections.find((candidate) => candidate.id === load.selectionRef);
-  const faceId = selection?.geometryRefs.find((reference) => reference.entityType === "face")?.entityId;
-  const face = displayModel.faces.find((candidate) => candidate.id === faceId);
-  return face ? { point: face.center, source: "primary_load", label: face.label } : null;
+  const text = canonicalJson({
+    materials: isolated.materialAssignments.map(({ materialId, bodyId, parameters }) => ({ materialId, bodyId, parameters })),
+    supports: isolated.constraints.map(({ type, selectionRef, selectionRefs, parameters }) => ({ type, selectionRef, selectionRefs, parameters })),
+    loads: isolated.loads.map(({ type, selectionRef, selectionRefs, parameters }) => ({ type, selectionRef, selectionRefs, parameters }))
+  });
+  // FNV-1a; this only has to notice an edit, not resist one.
+  let hash = 0x811c9dc5;
+  for (let index = 0; index < text.length; index += 1) {
+    hash = Math.imul(hash ^ text.charCodeAt(index), 0x01000193) >>> 0;
+  }
+  return `setup-${hash.toString(16).padStart(8, "0")}`;
+}
+
+function canonicalJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
+  if (value && typeof value === "object") {
+    return `{${Object.entries(value)
+      .filter(([, entry]) => entry !== undefined)
+      .sort(([left], [right]) => (left < right ? -1 : 1))
+      .map(([key, entry]) => `${JSON.stringify(key)}:${canonicalJson(entry)}`)
+      .join(",")}}`;
+  }
+  return JSON.stringify(value) ?? "null";
+}
+
+/** The newest ladder for a study, and whether it solved the setup the study has now. */
+export function convergenceRecordForStudy(
+  records: readonly MeshConvergenceRecord[] | undefined,
+  study: Study,
+  caseId?: string
+): { record: MeshConvergenceRecord; current: boolean } | null {
+  if (study.type !== "static_stress") return null;
+  const record = [...(records ?? [])].reverse().find((candidate) => candidate.studyId === study.id && (!caseId || candidate.caseId === caseId));
+  if (!record) return null;
+  try {
+    return { record, current: record.setupFingerprint === convergenceSetupFingerprint(study, record.caseId) };
+  } catch {
+    // The case it solved has since been removed or emptied.
+    return { record, current: false };
+  }
+}
+
+export type SolverFrameExtents = { min: [number, number, number]; max: [number, number, number] };
+
+/**
+ * Range of solver-frame coordinates a probe can take, in millimetres. Read from
+ * the generated mesh and its declared units, or from a block's own dimensions;
+ * null when neither exists yet.
+ */
+export function solverFrameExtentsMm(study: Study, displayModel: DisplayModel): SolverFrameExtents | null {
+  const artifacts = study.meshSettings.summary?.artifacts as { actualCoreModel?: { model?: unknown } } | undefined;
+  const model = artifacts?.actualCoreModel?.model as { nodes?: { coordinates?: ArrayLike<number> }; coordinateSystem?: { solverUnits?: "m-N-s-Pa" | "mm-N-s-MPa" } } | undefined;
+  const coordinates = model?.nodes?.coordinates;
+  const units = model?.coordinateSystem?.solverUnits;
+  if (coordinates?.length && units) {
+    const toMm = solverUnitsToMm(units);
+    const min: [number, number, number] = [Infinity, Infinity, Infinity];
+    const max: [number, number, number] = [-Infinity, -Infinity, -Infinity];
+    for (let index = 0; index < coordinates.length; index += 1) {
+      const axis = index % 3;
+      min[axis] = Math.min(min[axis]!, coordinates[index]! * toMm);
+      max[axis] = Math.max(max[axis]!, coordinates[index]! * toMm);
+    }
+    return { min, max };
+  }
+  const { dimensions } = displayModel;
+  if (!dimensions || displayModel.coreCloudGeometry?.kind !== "structured_block") return null;
+  const toMm = dimensions.units === "m" ? 1000 : 1;
+  const extent = displayDirectionToSolverFrame([dimensions.x * toMm, dimensions.y * toMm, dimensions.z * toMm], displayModel);
+  return { min: [0, 0, 0], max: [Math.abs(extent[0]), Math.abs(extent[1]), Math.abs(extent[2])] };
 }
 
 export function classifyConvergenceRungs(rungs: readonly MeshConvergenceRung[]): Pick<MeshConvergenceRecord, "classification" | "lastStepChanges"> {
-  const complete = rungs.filter((rung): rung is MeshConvergenceRung & Required<Pick<MeshConvergenceRung, "totalDofs" | "probeDisplacement" | "rawElementPeakVonMises">> =>
+  const complete = rungs.filter((rung): rung is MeshConvergenceRung & Required<Pick<MeshConvergenceRung, "totalDofs" | "rawElementPeakVonMises">> =>
     rung.status === "complete"
-      && finiteNonnegative(rung.probeDisplacement)
       && finiteNonnegative(rung.rawElementPeakVonMises)
       && finitePositive(rung.totalDofs)
   );
-  if (complete.length !== 3 || complete.some((rung, index) => index > 0 && rung.totalDofs <= complete[index - 1]!.totalDofs)) {
+  const displacements = convergenceDisplacements(complete);
+  if (complete.length !== 3 || !displacements || complete.some((rung, index) => index > 0 && rung.totalDofs <= complete[index - 1]!.totalDofs)) {
     return { classification: "inconclusive" };
   }
   const medium = complete[1]!;
   const fine = complete[2]!;
   const lastStepChanges = {
-    displacement: symmetricRelativeChange(medium.probeDisplacement, fine.probeDisplacement),
+    displacement: symmetricRelativeChange(displacements[1]!, displacements[2]!),
     stress: symmetricRelativeChange(medium.rawElementPeakVonMises, fine.rawElementPeakVonMises)
   };
   return {
@@ -209,103 +271,103 @@ export type MappedSurfaceProbe = {
   surfaceMeshId: string;
   triangle: [number, number, number];
   barycentric: [number, number, number];
-  point: [number, number, number];
-  distance: number;
-  tolerance: number;
-  coordinateScale: number;
+  /** Nearest surface point, distance and tolerance in millimetres. */
+  pointMm: [number, number, number];
+  distanceMm: number;
+  toleranceMm: number;
 };
 
-export function mapPointToNearestSurfaceTriangle(
-  point: [number, number, number],
-  surfaceMesh: SolverSurfaceMesh,
-  coordinateScales: readonly number[] = [1, 0.001, 1000]
-): MappedSurfaceProbe | null {
-  const nearest = nearestSurfaceTriangle(point, surfaceMesh, coordinateScales);
-  return nearest && nearest.distance <= nearest.tolerance + Number.EPSILON * Math.max(1, nearest.tolerance) ? nearest : null;
-}
+/**
+ * A typed coordinate rarely lies exactly on a meshed curved face, so a probe
+ * snaps to the surface within this fraction of the part's diagonal.
+ */
+const PROBE_SNAP_FRACTION = 0.01;
 
-function nearestSurfaceTriangle(
-  point: [number, number, number],
+/** Nearest solver-surface point to a probe given in millimetres; `meshUnitMm` is the mesh's declared length unit. */
+export function nearestSurfacePoint(
+  pointMm: [number, number, number],
   surfaceMesh: SolverSurfaceMesh,
-  coordinateScales: readonly number[] = [1, 0.001, 1000]
+  meshUnitMm: number
 ): MappedSurfaceProbe | null {
-  if (!finiteVec3(point) || !surfaceMesh.nodes.length || !surfaceMesh.triangles.length) return null;
+  if (!finiteVec3(pointMm) || !surfaceMesh.nodes.length || !surfaceMesh.triangles.length) return null;
   const diagonal = surfaceDiagonal(surfaceMesh.nodes);
   if (!Number.isFinite(diagonal) || diagonal <= 0) return null;
-  const tolerance = Math.max(diagonal * 1e-5, 1e-12);
-  let best: (MappedSurfaceProbe & { distanceSquared: number }) | undefined;
-  for (const coordinateScale of [...new Set(coordinateScales)]) {
-    if (!Number.isFinite(coordinateScale) || coordinateScale <= 0) continue;
-    const scaled: [number, number, number] = [point[0] * coordinateScale, point[1] * coordinateScale, point[2] * coordinateScale];
-    for (const triangle of surfaceMesh.triangles) {
-      const a = surfaceMesh.nodes[triangle[0]];
-      const b = surfaceMesh.nodes[triangle[1]];
-      const c = surfaceMesh.nodes[triangle[2]];
-      if (!a || !b || !c) continue;
-      const closest = closestPointOnTriangle(scaled, a, b, c);
-      if (!closest || (best && closest.distanceSquared >= best.distanceSquared - 1e-30)) continue;
-      best = {
-        surfaceMeshId: surfaceMesh.id,
-        triangle,
-        barycentric: closest.barycentric,
-        point: closest.point,
-        distance: Math.sqrt(closest.distanceSquared),
-        tolerance,
-        distanceSquared: closest.distanceSquared,
-        coordinateScale
-      };
-    }
+  const point = scaled(pointMm, 1 / meshUnitMm);
+  let best: { triangle: [number, number, number]; barycentric: [number, number, number]; point: [number, number, number]; distanceSquared: number } | undefined;
+  for (const triangle of surfaceMesh.triangles) {
+    const a = surfaceMesh.nodes[triangle[0]];
+    const b = surfaceMesh.nodes[triangle[1]];
+    const c = surfaceMesh.nodes[triangle[2]];
+    if (!a || !b || !c) continue;
+    const closest = closestPointOnTriangle(point, a, b, c);
+    if (!closest || (best && closest.distanceSquared >= best.distanceSquared)) continue;
+    best = { triangle, ...closest };
   }
   if (!best) return null;
-  const { distanceSquared: _distanceSquared, ...mapped } = best;
-  return mapped;
+  return {
+    surfaceMeshId: surfaceMesh.id,
+    triangle: best.triangle,
+    barycentric: best.barycentric,
+    pointMm: scaled(best.point, meshUnitMm),
+    distanceMm: Math.sqrt(best.distanceSquared) * meshUnitMm,
+    toleranceMm: diagonal * PROBE_SNAP_FRACTION * meshUnitMm
+  };
 }
 
-function convergenceMetrics(
-  result: ConvergenceSolveResult,
-  caseId: string,
-  probe: ConvergenceProbe,
-  stableDefaultPoint: [number, number, number] | null
-) {
+type ConvergenceMetrics = Pick<MeshConvergenceRung, "rawElementPeakVonMises" | "stressUnits" | "maxDisplacement" | "displacementUnits" | "elementType" | "peakStressSite" | "probeDisplacement" | "probeSkipReason">;
+
+function convergenceMetrics(result: ConvergenceSolveResult, caseId: string, probe: ConvergenceProbe | undefined): ConvergenceMetrics {
   const variant = result.variants?.find((candidate) => candidate.caseId === caseId || candidate.id === `case:${caseId}`);
-  const fields = variant?.fields ?? result.fields;
+  const summary = variant?.summary ?? result.summary;
+  if (!isStructuralResultSummary(summary)) throw new Error("Convergence solve returned no structural summary.");
+  // The same peaks the result panel and report print, so a ladder always answers
+  // the question of whether those numbers can be trusted.
+  if (!finiteNonnegative(summary.maxDisplacement) || !finiteNonnegative(summary.maxStress)) {
+    throw new Error("Convergence solve returned no finite peak displacement or stress.");
+  }
+  const elementType = summary.solveRecord?.mesh.elementType;
+  const peakStressSite = summary.solveRecord?.stress?.peakSite;
+  return {
+    rawElementPeakVonMises: summary.maxStress,
+    stressUnits: summary.maxStressUnits,
+    maxDisplacement: summary.maxDisplacement,
+    displacementUnits: summary.maxDisplacementUnits,
+    ...(elementType === "Tet4" || elementType === "Tet10" ? { elementType } : {}),
+    ...(peakStressSite ? { peakStressSite } : {}),
+    ...(probe ? probeMetrics(result, variant?.fields ?? result.fields, summary, probe) : {})
+  };
+}
+
+/** The probe is an extra: a point off the surface leaves a reason, not a failed rung. */
+function probeMetrics(
+  result: ConvergenceSolveResult,
+  fields: readonly ResultField[],
+  summary: StructuralResultSummary,
+  probe: ConvergenceProbe
+): Pick<MeshConvergenceRung, "probeDisplacement" | "probeSkipReason"> {
   const surfaceMesh = solverSurfaceMesh(result.surfaceMesh);
-  if (!surfaceMesh) throw new Error("Convergence solve returned no solver-surface mesh for the displacement probe.");
-  const seedPoint = stableDefaultPoint ?? probe.point;
-  const coordinateScales = stableDefaultPoint ? [1] : [1, 0.001, 1000];
-  const nearest = nearestSurfaceTriangle(seedPoint, surfaceMesh, coordinateScales);
-  if (!nearest) throw new Error("Displacement probe could not be mapped because the solver-surface mesh has no valid triangles.");
-  const mapped = nearest.distance <= nearest.tolerance + Number.EPSILON * Math.max(1, nearest.tolerance)
-    ? nearest
-    : null;
-  if (!mapped) {
-    throw new Error(`Displacement probe is ${formatDistance(nearest.distance)} from the nearest solver-surface triangle; allowed tolerance is ${formatDistance(nearest.tolerance)}.`);
+  const units = result.artifacts?.rawUnits;
+  if (!surfaceMesh || (units !== "m-N-s-Pa" && units !== "mm-N-s-MPa")) {
+    return { probeSkipReason: "The solve did not state its surface mesh and length unit, so the probe could not be placed." };
+  }
+  const mapped = nearestSurfacePoint(probe.point, surfaceMesh, solverUnitsToMm(units));
+  if (!mapped) return { probeSkipReason: "The solver surface has no valid triangles to place the probe on." };
+  if (mapped.distanceMm > mapped.toleranceMm) {
+    return { probeSkipReason: `The probe is ${mapped.distanceMm.toFixed(2)} mm from the surface of the part. Place it within ${mapped.toleranceMm.toFixed(2)} mm.` };
   }
   const displacement = fields.find((field) => field.type === "displacement"
     && field.location === "node"
     && field.surfaceMeshRef === surfaceMesh.id
     && field.vectors?.length === surfaceMesh.nodes.length);
-  if (!displacement?.vectors) throw new Error("Convergence solve returned no aligned displacement-vector surface field.");
-  const vector = barycentricVector(displacement.vectors, mapped.triangle, mapped.barycentric);
-  if (!vector) throw new Error("Displacement probe interpolation failed on the mapped solver-surface triangle.");
-  const stress = fields.find((field) => field.type === "stress"
-    && field.location === "element"
-    && (field.component === "von_mises" || field.id.includes("stress-von-mises-element")));
-  if (!stress) throw new Error("Convergence solve returned no raw element von Mises field.");
-  const rawElementPeakVonMises = maxFiniteAbsolute(stress.values);
-  if (!Number.isFinite(rawElementPeakVonMises)) throw new Error("Raw element von Mises field contained no finite values.");
-  return {
-    metrics: {
-      rawElementPeakVonMises,
-      stressUnits: stress.units,
-      probeDisplacement: Math.hypot(vector[0], vector[1], vector[2]),
-      displacementUnits: displacement.units
-    },
-    resolvedPoint: mapped.point,
-    recordPoint: stableDefaultPoint
-      ? mapped.point
-      : mapped.point.map((value) => value / mapped.coordinateScale) as [number, number, number]
-  };
+  const vector = displacement?.vectors ? barycentricVector(displacement.vectors, mapped.triangle, mapped.barycentric) : undefined;
+  if (!vector || displacement?.units !== summary.maxDisplacementUnits) {
+    return { probeSkipReason: "The solve returned no displacement vectors on the solver surface." };
+  }
+  return { probeDisplacement: Math.hypot(vector[0], vector[1], vector[2]) };
+}
+
+function scaled(point: [number, number, number], factor: number): [number, number, number] {
+  return [point[0] * factor, point[1] * factor, point[2] * factor];
 }
 
 function rungStatistics(preset: ConvergencePreset, statistics: ConvergenceMeshStatistics): RungStatistics | null {
@@ -395,10 +457,6 @@ function closestPointOnTriangle(
   return { barycentric, point: closest, distanceSquared: squaredNorm(subtract(point, closest)) };
 }
 
-function formatDistance(value: number): string {
-  return Number.isFinite(value) ? value.toExponential(3) : String(value);
-}
-
 function surfaceDiagonal(nodes: ArrayLike<[number, number, number]>): number {
   const min = [Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY];
   const max = [Number.NEGATIVE_INFINITY, Number.NEGATIVE_INFINITY, Number.NEGATIVE_INFINITY];
@@ -415,15 +473,6 @@ function surfaceDiagonal(nodes: ArrayLike<[number, number, number]>): number {
 function symmetricRelativeChange(previous: number, current: number): number {
   const scale = Math.max(Math.abs(previous), Math.abs(current));
   return scale <= Number.MIN_VALUE ? 0 : Math.abs(current - previous) / scale;
-}
-
-function maxFiniteAbsolute(values: ArrayLike<number>): number {
-  let max = Number.NEGATIVE_INFINITY;
-  for (let index = 0; index < values.length; index += 1) {
-    const value = values[index];
-    if (value !== undefined && Number.isFinite(value)) max = Math.max(max, Math.abs(value));
-  }
-  return max;
 }
 
 function finiteVec3(value: unknown): [number, number, number] | null {

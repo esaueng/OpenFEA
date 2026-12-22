@@ -112,8 +112,8 @@ export function meshQualityElementLabel(quality: MeshQualityMetrics): string {
 /** Key/value rows for the report's mesh section. */
 export function meshQualityReportRows(quality: MeshQualityMetrics): Array<{ label: string; value: string }> {
   const rows = meshQualityMetricRows(quality).map((row) => ({
-    label: `${row.label} — worst / worst 5% / median`,
-    value: `${formatMeshQualityStats(row)} (${row.flagged.toLocaleString()} ${row.thresholdLabel})`
+    label: `${row.label}: worst, worst 5%, median`,
+    value: `${formatMeshQualityStats(row)} (${row.flagged.toLocaleString()} ${row.flagged === 1 ? "element" : "elements"} ${row.thresholdLabel})`
   }));
   if (quality.flagged.tet10NonPositiveDetJ !== undefined) {
     rows.push({ label: "Tet10 det J ≤ 0 at a Gauss point", value: quality.flagged.tet10NonPositiveDetJ.toLocaleString() });
@@ -122,8 +122,8 @@ export function meshQualityReportRows(quality: MeshQualityMetrics): Array<{ labe
     rows.push({ label: "Zero-volume elements", value: quality.degenerateCount.toLocaleString() });
   }
   rows.push({
-    label: "Elements past any quality threshold",
-    value: `${quality.flagged.any.toLocaleString()} of ${quality.elementCount.toLocaleString()} (display only; thresholds are OpenFEA warning levels and do not block solving)`
+    label: "Elements past any limit",
+    value: `${quality.flagged.any.toLocaleString()} of ${quality.elementCount.toLocaleString()} (the limits are warning levels and do not block solving)`
   });
   return rows;
 }

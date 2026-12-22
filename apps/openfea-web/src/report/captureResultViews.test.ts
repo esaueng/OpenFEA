@@ -1,7 +1,9 @@
 import { describe, expect, test, vi } from "vitest";
 import type { ResultField } from "@openfea/schema";
+import type { SolverSurfaceMesh } from "../projectFile";
 import type { ResultMode, StressComponent, ViewMode } from "../workspaceViewTypes";
-import { BOUNDARY_CAPTURE_REVISION, REPORT_CAPTURE_REVISION, reportCapturesAreCurrent, captureResultViews, createCaptureQueue, peakResultField } from "./captureResultViews";
+import { resolveResultColorScale } from "../resultColorScale";
+import { captureResultViews, createCaptureQueue, peakResultField } from "./captureResultViews";
 
 const staticFields = [
   { id: "stress", runId: "run", type: "stress", location: "node", values: [1], min: 1, max: 1, units: "MPa" },
@@ -22,6 +24,8 @@ const thermalFields = [
   { id: "heat-flux", runId: "run", type: "heat_flux", location: "face", values: [0, 12], min: 0, max: 12, units: "W/m²" }
 ] satisfies ResultField[];
 
+const surfaceMesh = { id: "surface", nodes: [[0, 0, 0], [0, 100, 0]], triangles: [], coordinateSpace: "solver" } as unknown as SolverSurfaceMesh;
+
 function pendingFrame() {
   let arrive!: () => void;
   let release!: () => void;
@@ -31,14 +35,6 @@ function pendingFrame() {
 }
 
 describe("captureResultViews", () => {
-  test("rejects legacy blue screenshots and outdated thermal boundary captures", () => {
-    const figures = { stress: { png: "png", fieldId: "stress", selection: "static" as const }, displacement: { png: "png", fieldId: "displacement", selection: "static" as const } };
-    expect(reportCapturesAreCurrent(figures, staticFields, false)).toBe(false);
-    expect(reportCapturesAreCurrent({ ...figures, revision: REPORT_CAPTURE_REVISION }, staticFields, false)).toBe(true);
-    expect(reportCapturesAreCurrent({ ...figures, revision: REPORT_CAPTURE_REVISION, boundary: { png: "png", revision: 3 } }, staticFields, true)).toBe(false);
-    expect(reportCapturesAreCurrent({ ...figures, revision: REPORT_CAPTURE_REVISION, boundary: { png: "png", revision: BOUNDARY_CAPTURE_REVISION } }, staticFields, true)).toBe(true);
-  });
-
   test.each([true, false])("uses von Mises for reports even when a larger principal measure is selected (getter: %s)", async (hasGetter) => {
     let component: StressComponent = "principal_max";
     let mode: ResultMode = "stress";
@@ -48,7 +44,7 @@ describe("captureResultViews", () => {
       ...(hasGetter ? { getStressComponent: () => component } : {}), setStressComponent: (next) => { component = next; },
       getResultFrameIndex: () => frameIndex, setResultFrameIndex: (next) => { frameIndex = next; }, getPlaybackPlaying: () => false, setPlaybackPlaying: () => {},
       resultFields: [...dynamicFields, { ...dynamicFields[0]!, id: "principal-peak", component: "principal_max", values: [999, 1000] }],
-      surfaceMeshRef: "surface", capture: () => `data:image/png;base64,${component}`, isCurrent: () => true, waitForAnimationFrame: async () => {}
+      surfaceMesh, capture: () => `data:image/png;base64,${component}`, isCurrent: () => true, waitForAnimationFrame: async () => {}
     });
     expect(captures.stress?.fieldId).toBe("stress-surface-1");
     expect(captures.stress?.png).toBe("data:image/png;base64,von_mises");
@@ -97,14 +93,13 @@ describe("captureResultViews", () => {
       getPlaybackPlaying: () => playing,
       setPlaybackPlaying,
       resultFields: dynamicFields,
-      surfaceMeshRef: "surface",
+      surfaceMesh,
       capture,
       isCurrent: () => true,
       waitForAnimationFrame
     });
 
     expect(result).toEqual({
-      revision: REPORT_CAPTURE_REVISION,
       stress: {
         png: "data:image/png;base64,stress-1",
         fieldId: "stress-surface-1",
@@ -166,73 +161,89 @@ describe("captureResultViews", () => {
       captureBoundaryView: true
     });
 
-    expect(result.boundary).toEqual({ png: "data:image/png;base64,boundary", revision: BOUNDARY_CAPTURE_REVISION });
+    expect(result.boundary).toEqual({ png: "data:image/png;base64,boundary" });
     expect(viewModes).toEqual(["model", null]);
   });
 
-  test("boundary-only modal capture preserves phase and mode changes made while its frames are pending", async () => {
-    const fields: ResultField[] = [{
-      id: "mode-1", runId: "run-modal", type: "mode_shape", location: "node",
-      values: [1], vectors: [[1, 0, 0]], min: 0, max: 1, units: "normalized",
-      modeIndex: 1, frequencyHz: 100, eigenvalue: 394_784, scaledResidual: 1e-8
-    }];
-    const canonicalFields = structuredClone(fields);
-    // A boundary-only capture must not own the current result-mode selection.
-    let mode: ResultMode = "displacement";
-    let frameIndex = 0;
-    let captureViewMode: "model" | null = null;
-    const firstFrame = pendingFrame();
-    const secondFrame = pendingFrame();
-    const waitForAnimationFrame = vi.fn()
-      .mockImplementationOnce(firstFrame.wait)
-      .mockImplementationOnce(secondFrame.wait);
-    const setResultMode = vi.fn((next: ResultMode) => { mode = next; });
-    const setResultFrameIndex = vi.fn((next: number) => { frameIndex = next; });
-    const viewModes: ("model" | null)[] = [];
-    const capture = vi.fn(() => {
-      expect(captureViewMode).toBe("model");
-      return "data:image/png;base64,boundary";
-    });
-    const pendingCapture = captureResultViews({
+  test("waits for a viewer that applies settings some frames after they are requested", async () => {
+    const shown = { mode: "safety_factor" as ResultMode, frameIndex: 0, playing: true };
+    const requests: Array<{ dueFrame: number; apply: () => void }> = [];
+    let frame = 0;
+    const later = (apply: () => void) => { requests.push({ dueFrame: frame + 5, apply }); };
+    const renderFrame = async () => {
+      frame += 1;
+      while (requests.length && requests[0]!.dueFrame <= frame) requests.shift()!.apply();
+    };
+    const result = await captureResultViews({
       getViewMode: () => "results",
-      getResultMode: () => mode,
-      setResultMode,
-      getResultFrameIndex: () => frameIndex,
-      setResultFrameIndex,
-      getPlaybackPlaying: () => false,
-      setPlaybackPlaying: () => undefined,
-      resultFields: fields,
-      capture,
-      isCurrent: () => true,
-      waitForAnimationFrame,
-      setCaptureViewMode: (next) => { captureViewMode = next; viewModes.push(next); },
-      captureBoundaryView: true
+      getResultMode: () => shown.mode, setResultMode: (next) => later(() => { shown.mode = next; }),
+      getResultFrameIndex: () => shown.frameIndex, setResultFrameIndex: (next) => later(() => { shown.frameIndex = next; }),
+      getPlaybackPlaying: () => shown.playing, setPlaybackPlaying: (next) => later(() => { shown.playing = next; }),
+      resultFields: dynamicFields, surfaceMesh, isCurrent: () => true, waitForAnimationFrame: renderFrame,
+      capture: () => `${shown.mode}-${shown.frameIndex}`
     });
 
-    await firstFrame.arrived;
-    expect(capture).not.toHaveBeenCalled();
-    firstFrame.release();
-    await secondFrame.arrived;
-    expect(capture).not.toHaveBeenCalled();
-    expect(setResultFrameIndex).not.toHaveBeenCalled();
-    expect(setResultMode).not.toHaveBeenCalled();
-    // The user selects the modal display and half-cycle phase before capture ends.
-    mode = "mode_shape";
-    frameIndex = 12;
-    secondFrame.release();
-    const result = await pendingCapture;
+    expect(result.stress?.png).toBe("stress-1");
+    expect(result.displacement?.png).toBe("displacement-2");
+    for (let count = 0; count < 5; count += 1) await renderFrame();
+    expect(shown).toEqual({ mode: "safety_factor", frameIndex: 0, playing: true });
+  });
 
-    expect({ mode, frameIndex }).toEqual({ mode: "mode_shape", frameIndex: 12 });
-    expect(result).toEqual({
-      revision: REPORT_CAPTURE_REVISION,
-      boundary: { png: "data:image/png;base64,boundary", revision: BOUNDARY_CAPTURE_REVISION }
+  test("gives the view back when a new setting never reaches the viewer", async () => {
+    const requested: ResultMode[] = [];
+    await expect(captureResultViews({
+      getViewMode: () => "results",
+      getResultMode: () => "safety_factor", setResultMode: (next) => { requested.push(next); },
+      getResultFrameIndex: () => 0, setResultFrameIndex: () => undefined,
+      getPlaybackPlaying: () => false, setPlaybackPlaying: () => undefined,
+      resultFields: staticFields, isCurrent: () => true, waitForAnimationFrame: async () => undefined,
+      capture: () => "unused"
+    })).rejects.toThrow("The 3D view did not switch to the report figure");
+    expect(requested).toEqual(["stress", "safety_factor"]);
+  });
+
+  test("records how each figure was drawn: its own color scale and applied exaggeration", async () => {
+    let mode: ResultMode = "stress";
+    const fields = dynamicFields.map((field) => field.type === "displacement" ? { ...field, vectors: field.values.map((value): [number, number, number] => [value, 0, 0]) } : field);
+    const scaleFor = (type: ResultMode) => resolveResultColorScale({ type, automaticRange: { min: 0, max: type === "stress" ? 90 : 7 } });
+    const capture = (showDeformed: boolean) => captureResultViews({
+      getViewMode: () => "results",
+      getResultMode: () => mode, setResultMode: (next) => { mode = next; },
+      getResultFrameIndex: () => 0, setResultFrameIndex: () => undefined,
+      getPlaybackPlaying: () => false, setPlaybackPlaying: () => undefined,
+      getFigureSettings: () => ({ showDeformed, emphasis: 2, colorScale: scaleFor(mode) }),
+      resultFields: fields.filter((field) => field.frameIndex === 0), surfaceMesh, isCurrent: () => true,
+      waitForAnimationFrame: async () => undefined, capture: () => mode
     });
-    expect(reportCapturesAreCurrent(result, fields, true)).toBe(true);
-    expect(capture).toHaveBeenCalledOnce();
-    expect(waitForAnimationFrame).toHaveBeenCalledTimes(2);
-    expect(viewModes).toEqual(["model", null]);
-    expect(captureViewMode).toBeNull();
-    expect(fields).toEqual(canonicalFields);
+
+    const deformed = await capture(true);
+    expect(deformed.stress?.view?.colorScale).toEqual(scaleFor("stress"));
+    expect(deformed.displacement?.view?.colorScale).toEqual(scaleFor("displacement"));
+    expect(deformed.displacement?.view?.deformation).toMatchObject({ kind: "displacement" });
+    expect((await capture(false)).displacement?.view?.deformation).toBeNull();
+  });
+
+  test("captures the selected mode shape at full amplitude and returns to the phase on screen", async () => {
+    const modeShape = (modeIndex: number): ResultField => ({
+      id: `mode-${modeIndex}`, runId: "run-modal", type: "mode_shape", location: "node", surfaceMeshRef: "surface",
+      values: [1, 1], vectors: [[1, 0, 0], [0, 1, 0]], min: 0, max: 1, units: "normalized",
+      modeIndex, frequencyHz: 100 * modeIndex, eigenvalue: 394_784, scaledResidual: 1e-8
+    });
+    let mode: ResultMode = "mode_shape";
+    let frameIndex = 6;
+    let playing = true;
+    const result = await captureResultViews({
+      getViewMode: () => "results",
+      getResultMode: () => mode, setResultMode: (next) => { mode = next; },
+      getResultFrameIndex: () => frameIndex, setResultFrameIndex: (next) => { frameIndex = next; },
+      getPlaybackPlaying: () => playing, setPlaybackPlaying: (next) => { playing = next; },
+      getFigureSettings: () => ({ showDeformed: true, emphasis: 1.8, colorScale: resolveResultColorScale({ type: mode, automaticRange: { min: 0, max: 1 } }) }),
+      resultFields: [modeShape(1), modeShape(2)], surfaceMesh, modeIndex: 2,
+      capture: () => `${mode}-${frameIndex}-${playing}`, isCurrent: () => true, waitForAnimationFrame: async () => undefined
+    });
+
+    expect(result.displacement).toMatchObject({ png: "mode_shape-0-false", fieldId: "mode-2", selection: "static", view: { deformation: { kind: "mode_shape", factor: 1.8 } } });
+    expect({ mode, frameIndex, playing }).toEqual({ mode: "mode_shape", frameIndex: 6, playing: true });
   });
 
   test.each(["mode", "frame", "component", "playback"] as const)("rejects a peak figure when the user changes its %s before capture", async (changed) => {
@@ -249,7 +260,7 @@ describe("captureResultViews", () => {
       getStressComponent: () => component, setStressComponent: (next) => { component = next; },
       getResultFrameIndex: () => frameIndex, setResultFrameIndex: (next) => { frameIndex = next; },
       getPlaybackPlaying: () => playing, setPlaybackPlaying: (next) => { playing = next; },
-      resultFields: fields, surfaceMeshRef: "surface", capture, isCurrent: () => true,
+      resultFields: fields, surfaceMesh, capture, isCurrent: () => true,
       waitForAnimationFrame: vi.fn().mockResolvedValueOnce(undefined).mockImplementationOnce(frame.wait)
     });
     await frame.arrived;
@@ -280,7 +291,7 @@ describe("captureResultViews", () => {
       getResultMode: () => mode, setResultMode: (next) => { mode = next; },
       getResultFrameIndex: () => frameIndex, setResultFrameIndex: (next) => { frameIndex = next; },
       getPlaybackPlaying: () => false, setPlaybackPlaying: () => undefined,
-      resultFields: dynamicFields, surfaceMeshRef: "surface", isCurrent: () => true,
+      resultFields: dynamicFields, surfaceMesh, isCurrent: () => true,
       waitForAnimationFrame: async () => undefined,
       capture: async () => { await screenshot.wait(); return "data:image/png;base64,stale"; }
     });
@@ -307,7 +318,7 @@ describe("captureResultViews", () => {
       getResultMode: () => mode, setResultMode: (next) => { mode = next; },
       getResultFrameIndex: () => frameIndex, setResultFrameIndex: (next) => { frameIndex = next; },
       getPlaybackPlaying: () => playing, setPlaybackPlaying,
-      resultFields: dynamicFields, surfaceMeshRef: "surface", isCurrent: () => true, capture,
+      resultFields: dynamicFields, surfaceMesh, isCurrent: () => true, capture,
       waitForAnimationFrame: pendingStage === "frame" ? barrier.wait : async () => undefined
     });
     await barrier.arrived;
@@ -341,7 +352,7 @@ describe("captureResultViews", () => {
       getStressComponent: () => component, setStressComponent,
       getResultFrameIndex: () => frameIndex, setResultFrameIndex,
       getPlaybackPlaying: () => playing, setPlaybackPlaying,
-      resultFields: dynamicFields, surfaceMeshRef: "surface", capture,
+      resultFields: dynamicFields, surfaceMesh, capture,
       isCurrent: () => current, waitForAnimationFrame: frame.wait
     });
     await frame.arrived;
@@ -403,7 +414,7 @@ describe("captureResultViews", () => {
       getStressComponent: () => component, setStressComponent: (next) => { component = next; },
       getResultFrameIndex: () => frameIndex, setResultFrameIndex: (next) => { frameIndex = next; },
       getPlaybackPlaying: () => playing, setPlaybackPlaying: (next) => { playing = next; },
-      resultFields: dynamicFields, surfaceMeshRef: "surface", isCurrent: () => true,
+      resultFields: dynamicFields, surfaceMesh, isCurrent: () => true,
       waitForAnimationFrame: async () => undefined,
       capture: () => { throw new Error("capture unavailable"); }
     })).rejects.toThrow("capture unavailable");

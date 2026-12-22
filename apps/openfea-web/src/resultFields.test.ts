@@ -11,12 +11,34 @@ import {
   interpolatedFieldsForFramePosition,
   nextLoopedResultFrameIndex,
   normalizeTransientFieldRanges,
+  openingResultFrameIndex,
   packedResultPlaybackTransferables,
   resultFrameIndexes,
   solverMeshSummaryFromResults,
   synthesizeModalPhaseFields,
   withDerivedSurfaceSafetyFactorFields
 } from "./resultFields";
+
+describe("opening result frame", () => {
+  const frame = (frameIndex: number, stress: number[]): ResultField => ({
+    id: `stress-${frameIndex}`, runId: "run", type: "stress", location: "node", values: stress, min: 0, max: 50, units: "MPa", frameIndex, timeSeconds: frameIndex * 0.01
+  });
+  const summary: StructuralResultSummary = {
+    maxStress: 50, maxStressUnits: "MPa", maxDisplacement: 1, maxDisplacementUnits: "mm", safetyFactor: 2, reactionForce: 1, reactionForceUnits: "N",
+    transient: { analysisType: "dynamic_structural", startTime: 0, endTime: 0.03, timeStep: 0.01, outputInterval: 0.01, frameCount: 4, peakDisplacementTimeSeconds: 0.02, peakDisplacement: 1 }
+  };
+
+  test("a transient opens on its highest-stress frame, not on the unloaded first one", () => {
+    // Every frame carries the run-wide range, so the range alone cannot name the peak.
+    const fields = [frame(0, [0, 0]), frame(1, [10, 20]), frame(2, [30, 50]), frame(3, [5, 10])];
+    expect(openingResultFrameIndex(summary, fields)).toBe(2);
+  });
+
+  test("static, modal and thermal results have no frame to choose", () => {
+    const { transient: _transient, ...staticSummary } = summary;
+    expect(openingResultFrameIndex(staticSummary, [frame(0, [0]), frame(2, [50])])).toBe(0);
+  });
+});
 
 describe("result mode compatibility", () => {
   const structuralSummary: StructuralResultSummary = {
