@@ -70,7 +70,7 @@ import { nextSelectedPayloadObject, shouldClearPayloadSelectionOnViewerMiss } fr
 import { hasLegacyStepUploadFaces, hasUnresolvedStepFaceSelections, healStepFaceSelections, healStepHoleSupportSelections, legacyStepFaceHealMessage } from "./stepFaceHealing";
 import { stepGeometryNeedsRepair } from "./stepGeometryState";
 import { createLocalDynamicStructuralStudy, createLocalModalStudy, createLocalStaticStressStudy, createLocalThermalStudy } from "./localProjectFactory";
-import { compatibleResultModeForSummary, createPackedResultPlaybackCache, createResultFrameCache, hasDynamicPlaybackFrames, solverMeshSummaryFromResults, synthesizeModalPhaseFields, withDerivedSurfaceSafetyFactorFields, type SolverMeshSummary } from "./resultFields";
+import { compatibleResultModeForSummary, createPackedResultPlaybackCache, createResultFrameCache, hasDynamicPlaybackFrames, openingResultFrameIndex, solverMeshSummaryFromResults, synthesizeModalPhaseFields, withDerivedSurfaceSafetyFactorFields, type SolverMeshSummary } from "./resultFields";
 import { structuralHeadlineLabels } from "./resultHeadlineLabels";
 import { isStructuralStudy, rebaseSafetyFactorFields, rebaseSafetyFactorSummary, resolveSafetyFactorBasis } from "./safetyFactorBasis";
 import { appendResultProbe, availableStressComponents, derivedStressFieldsForComponent, governingVariantIdForProbe, MAX_RESULT_PROBES, resolveResultProbe, resultProbeTopologySignature, selectActiveResultField, semanticResultFieldKey, type ResultProbeAnchor, type ResultProbePin } from "./resultSelection";
@@ -723,6 +723,7 @@ export function WorkspaceApp({ initialAction = null, restoredWorkspace: provided
     setResultSurfaceMesh(results.surfaceMesh);
     setSolverMeshSummary(solverMeshSummaryFromResults(results));
     setReportCaptures(results.reportCaptures ? { runId, captures: results.reportCaptures } : null);
+    setResultFrameIndex(openingResultFrameIndex(results.summary, results.fields));
     setActiveRunId(runId);
     setCompletedRunId(runId);
     setRunProgress(100);
@@ -1490,7 +1491,7 @@ export function WorkspaceApp({ initialAction = null, restoredWorkspace: provided
       setSolverMeshSummary(response.results.solverMeshSummary ?? null);
       const restoredRunId = response.results.completedRunId ?? response.results.activeRunId ?? latestCompletedRunId(response.project.studies[0] ?? null, "") ?? "";
       setReportCaptures(response.results.reportCaptures && restoredRunId ? { runId: restoredRunId, captures: response.results.reportCaptures } : null);
-      setResultFrameIndex(0);
+      setResultFrameIndex(openingResultFrameIndex(response.results.summary, response.results.fields));
       setActiveRunId(response.results.activeRunId ?? restoredRunId);
       setCompletedRunId(restoredRunId);
       setRunProgress(100);
@@ -2685,7 +2686,7 @@ export function WorkspaceApp({ initialAction = null, restoredWorkspace: provided
           setResultSurfaceMesh(results.surfaceMesh);
           setSolverMeshSummary(solverMeshSummaryFromResults(results));
           setReportCaptures(results.reportCaptures ? { runId: response.run.id, captures: results.reportCaptures } : null);
-          setResultFrameIndex(0);
+          setResultFrameIndex(openingResultFrameIndex(results.summary, results.fields));
           setResultPlaybackPlaying(false);
           if (study.type === "dynamic_structural") setResultMode("stress");
           if (isThermalResultSummary(results.summary)) setResultMode("temperature");

@@ -1,0 +1,75 @@
+.result-quality {
+  margin: var(--gap-block) 0;
+}
+
+.result-quality-summary {
+  margin: var(--sp-1) 0 var(--sp-2);
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+}
+
+.result-quality ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: var(--border-thin);
+  border-radius: var(--card-radius);
+  background: var(--color-surface-2);
+}
+
+.result-quality li {
+  display: grid;
+  grid-template-columns: 15px minmax(0, 1fr) auto;
+  column-gap: var(--sp-2);
+  align-items: baseline;
+  padding: var(--sp-2) var(--sp-3);
+  font-size: var(--fs-sm);
+}
+
+.result-quality li + li {
+  border-top: var(--border-thin);
+}
+
+.result-quality li svg {
+  align-self: center;
+}
+
+.result-quality li > strong,
+.result-quality li > small {
+  grid-column: 2 / -1;
+}
+
+.result-quality li > strong {
+  font-weight: var(--fw-medium);
+  overflow-wrap: anywhere;
+}
+
+.result-quality li > small {
+  color: var(--color-text-muted);
+  line-height: var(--lh-loose);
+}
+
+.result-quality-status {
+  grid-column: 3;
+  grid-row: 1;
+  color: var(--color-text-muted);
+}
+
+.result-quality li.pass svg {
+  color: var(--color-success);
+}
+
+.result-quality li.check svg,
+.result-quality li.check .result-quality-status {
+  color: var(--color-warning);
+}
+
+.result-quality li.concern svg,
+.result-quality li.concern .result-quality-status {
+  color: var(--color-error);
+}
+
+.result-quality-summary.check,
+.result-quality-summary.concern {
+  color: var(--color-text);
+}

@@ -1,4 +1,4 @@
-import type { StructuralResultSummary } from "@openfea/schema";
+import type { RunVariantRef, StructuralResultSummary, ThermalResultSummary } from "@openfea/schema";
 
 export type StructuralHeadlineLabels = {
   stress: string;
@@ -17,11 +17,26 @@ export type StructuralHeadlineLabels = {
  * Demo) the peak is the end-of-ramp, full-load frame, so it legitimately
  * matches the static answer to display precision; the label has to say it is a
  * peak over time so it is not read as the static result shown for a dynamic run.
+ * An envelope mixes cases: its stress, displacement and reaction can each come
+ * from a different one.
  */
-export function structuralHeadlineLabels(summary: Pick<StructuralResultSummary, "transient">, safetyFactorBasis?: string): StructuralHeadlineLabels {
+export function structuralHeadlineLabels(
+  summary: Pick<StructuralResultSummary, "transient">,
+  safetyFactorBasis?: string,
+  variantKind?: RunVariantRef["kind"]
+): StructuralHeadlineLabels {
   // With a basis (plan 036 R3.4) the label says what the factor divides by and
   // that it is the model minimum: "Min safety factor (yield, von Mises)".
   const basis = safetyFactorBasis ? ` (${safetyFactorBasis})` : "";
+  if (variantKind === "envelope") {
+    return {
+      stress: "Max stress, any case",
+      displacement: "Max displacement, any case",
+      safetyFactor: `Min safety factor, any case${basis}`,
+      reactionForce: "Largest reaction force",
+      peak: "Peak, any case"
+    };
+  }
   if (!summary.transient) {
     return { stress: "Max stress", displacement: "Max displacement", safetyFactor: basis ? `Min safety factor${basis}` : "Safety factor", reactionForce: "Reaction force", peak: "Peak" };
   }
@@ -32,4 +47,14 @@ export function structuralHeadlineLabels(summary: Pick<StructuralResultSummary, 
     reactionForce: "Reaction force, final frame",
     peak: "Peak over time"
   };
+}
+
+/**
+ * Heat the fixed-temperature faces exchange. The solver reports it as heat put
+ * in, so a part that sheds its applied heat has a negative value.
+ */
+export function boundaryHeatReadout(summary: Pick<ThermalResultSummary, "reactionHeat">): { label: string; value: number } {
+  return summary.reactionHeat <= 0
+    ? { label: "Heat out at fixed temperatures", value: Math.abs(summary.reactionHeat) }
+    : { label: "Heat in at fixed temperatures", value: summary.reactionHeat };
 }

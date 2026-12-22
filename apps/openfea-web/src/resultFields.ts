@@ -67,6 +67,22 @@ export function dynamicPlaybackFrames(fields: ResultField[]): DynamicPlaybackFra
     .sort((left, right) => left.frameIndex - right.frameIndex);
 }
 
+/**
+ * Frame a finished run opens on. A transient starts at rest, so its first frame is
+ * an empty contour; the frame with the highest stress is the one it was run for.
+ */
+export function openingResultFrameIndex(summary: ResultSummary, fields: readonly ResultField[]): number {
+  if (!isStructuralResultSummary(summary) || !summary.transient) return 0;
+  let peak = { frameIndex: 0, value: 0 };
+  for (const { type, frameIndex, values } of fields) {
+    if (type !== "stress" || typeof frameIndex !== "number") continue;
+    // A field's own max can hold the whole run's range, so it is read from the values.
+    const value = finiteExtrema(values)?.max ?? 0;
+    if (value > peak.value) peak = { frameIndex, value };
+  }
+  return peak.frameIndex;
+}
+
 export function hasDynamicPlaybackFrames(summary: Pick<StructuralResultSummary, "transient">, fields: ResultField[]): boolean {
   if (!summary.transient || !Number.isFinite(summary.transient.frameCount) || summary.transient.frameCount <= 1) return false;
   const framedFields = fields.filter((field) => typeof field.frameIndex === "number");

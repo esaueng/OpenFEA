@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, test } from "vitest";
-import { structuralHeadlineLabels } from "./resultHeadlineLabels";
+import { boundaryHeatReadout, structuralHeadlineLabels } from "./resultHeadlineLabels";
 
 describe("structural headline labels", () => {
   test("static runs keep their plain labels", () => {
@@ -39,9 +39,25 @@ describe("structural headline labels", () => {
     expect(dynamic.safetyFactor).toBe("Min safety factor over time (ultimate, von Mises)");
   });
 
+  test("an envelope says each peak may come from a different case", () => {
+    expect(structuralHeadlineLabels({}, "yield, von Mises", "envelope")).toEqual({
+      stress: "Max stress, any case",
+      displacement: "Max displacement, any case",
+      safetyFactor: "Min safety factor, any case (yield, von Mises)",
+      reactionForce: "Largest reaction force",
+      peak: "Peak, any case"
+    });
+    expect(structuralHeadlineLabels({}, undefined, "case").stress).toBe("Max stress");
+  });
+
+  test("boundary heat states its direction instead of a signed reaction", () => {
+    expect(boundaryHeatReadout({ reactionHeat: -6.12 })).toEqual({ label: "Heat out at fixed temperatures", value: 6.12 });
+    expect(boundaryHeatReadout({ reactionHeat: 3 })).toEqual({ label: "Heat in at fixed temperatures", value: 3 });
+  });
+
   test("the results headline and the legend peak both use these labels", () => {
     const panel = readFileSync(resolve(__dirname, "components/panels/ResultsPanels.tsx"), "utf8");
-    expect(panel).toContain("structuralHeadlineLabels(resultSummary, safetyFactorBasis.shortLabel)");
+    expect(panel).toContain("structuralHeadlineLabels(resultSummary, safetyFactorBasis.shortLabel, activeVariant?.kind)");
     expect(panel).not.toMatch(/label: "Max stress", value: formatResultMetric\(resultSummary\.maxStress/);
     const workspace = readFileSync(resolve(__dirname, "WorkspaceApp.tsx"), "utf8");
     expect(workspace).toContain("structuralHeadlineLabels(resultSummaryForUi)");

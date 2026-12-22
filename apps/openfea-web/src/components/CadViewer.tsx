@@ -22,7 +22,7 @@ import { formatResultValue, normalizeValueForRender, resultProbeSamplesForFaces,
 import { barycentricPoint, resolveResultProbe, selectActiveResultField, type ResolvedResultProbe, type ResultProbeAnchor, type ResultProbePin } from "../resultSelection";
 import { packedPreparedPlaybackFieldSlot, packedPreparedPlaybackFrameOrdinal, type PackedPreparedPlaybackCache } from "../resultPlaybackCache";
 import { createVertexResultMapping, type VertexResultMapping } from "../resultVertexMapping";
-import { shouldBlockPreviewResultsForDisplayModel } from "../resultProvenance";
+import { peakQualifier, shouldBlockPreviewResultsForDisplayModel } from "../resultProvenance";
 import { stepPreviewFromBase64 } from "../stepPreview";
 import { tryNormalizedStlGeometryFromBuffer } from "../stlPreview";
 import { lengthForUnits, stressForUnits, type UnitSystem } from "../unitDisplay";
@@ -7313,8 +7313,8 @@ function ResultLegend({ resultMode, resultFields, unitSystem, meshSummary, surfa
       )}
       {safetyLimit !== null ? <span className="legend-limit-note"><i aria-hidden="true" />Line marks SF = {SAFETY_FACTOR_LIMIT}: {safetyFactorBasis?.limitNote ?? "below it the part yields"}</span> : null}
       {legendBasis ? <span className="legend-basis">{legendBasis}</span> : null}
-      {/* The bar shows the averaged surface field; the summary peak is the unaveraged element value (2026-09 review F8). */}
-      {peakLabel && <span className="legend-peak">{peakLabel} (element, unaveraged)</span>}
+      {/* The bar shows the averaged surface field; a stress peak is the unaveraged element value (2026-09 review F8). */}
+      {peakLabel && <span className="legend-peak">{peakLabel} ({peakQualifier(resultMode)})</span>}
       <span className="legend-meta">{meshStats.nodes} nodes · {meshStats.elements} elements</span>
     </div>
   );

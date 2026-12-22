@@ -461,7 +461,8 @@ describe("RightPanel payload mass controls", () => {
     expect(coreHtml).toContain("Mesh source");
     expect(coreHtml).toContain("Actual volume mesh");
     expect(coreHtml).toContain("Solver method");
-    expect(coreHtml).toContain("sparse_static");
+    expect(coreHtml).toContain("<strong>Linear static</strong>");
+    expect(coreHtml).not.toContain("sparse_static");
     expect(coreHtml).toContain("Runner");
     expect(coreHtml).toContain("cloud container");
     expect(coreHtml).not.toContain("Local fallback");
@@ -748,6 +749,8 @@ describe("RightPanel payload mass controls", () => {
     expect(markup).toContain("Cumulative");
     expect(markup).toContain("61.0%");
     expect(markup).toContain("60.9%");
+    expect(markup).toContain("Cumulative effective mass is below 90% in X, Y, Z.");
+    expect(markup).toContain("First natural frequency");
     // Solver tonnes (mm-N-s-MPa) display as kilograms.
     expect(markup).toContain("Percent of total mass 10.8 kg");
     expect(markup).toContain("0 kg / 0 kg / 6.588 kg");
@@ -781,6 +784,10 @@ describe("RightPanel payload mass controls", () => {
     expect(html).toContain("24.83 °C");
     expect(html).toContain("19,208 W/m²");
     expect(html).toContain("5.956e-9 %");
+    // The solver's signed reaction read as an unexplained negative heat.
+    expect(html).toContain("Heat out at fixed temperatures");
+    expect(html).toContain("6.12 W");
+    expect(html).not.toContain("-6.12");
   });
 
   test("states a mesh failure beside the control that produced it", () => {
@@ -2651,6 +2658,34 @@ describe("run readiness, tier labels and result capture locks", () => {
     expect(html).toContain("Run the simulation to solve for stress and displacement.");
   });
 
+  test("qualifies the safety-factor verdict with the result-quality card", () => {
+    const solveRecord = {
+      version: 1 as const,
+      mesh: { elementType: "Tet10" as const, nodes: 4941, elements: 2880, totalDofs: 14823, freeDofs: 14748, flaggedElements: 0 },
+      equations: { residual: 1.17e-10, residualKind: "relative_residual" as const, equilibriumError: 9e-12 },
+      stress: { elementPeak: 48.4, nodalAverageAtPeak: 41, peakSite: "support_edge" as const, distanceToSupportMm: 0 }
+    };
+    const html = renderPanel("results", { resultSummary: { ...resultSummary, maxStress: 48.4, safetyFactor: 5.7, provenance: computedProvenance, solveRecord } });
+    expect(html).toContain('<div class="failure-assessment conditional">');
+    expect(html).toContain("if the checks below hold");
+    expect(html).toContain('<section class="result-quality" aria-label="Result quality">');
+    expect(html).toContain("2,880 quadratic tetrahedra (Tet10)");
+    expect(html).toContain("Edge of a support");
+    // Each open line says what to do about it, and each line carries its verdict as text.
+    expect(html).toContain("Run Mesh convergence in the Mesh step.");
+    expect(html.match(/class="result-quality-status">(Pass|Check|Concern)</g)).toHaveLength(7);
+    // 1.17e-10 against a 1e-10 target is not worth a warning.
+    expect(html).toMatch(/data-check="residual"[^]*?Pass/);
+    expect(html).not.toContain("partially converged");
+  });
+
+  test("a transient reverse check scales the loads instead of quoting its last frame's reaction as the load", () => {
+    const transient = { analysisType: "dynamic_structural" as const, startTime: 0, endTime: 0.1, timeStep: 0.005, outputInterval: 0.005, frameCount: 21, peakDisplacementTimeSeconds: 0.1, peakDisplacement: 1 };
+    const html = renderPanel("results", { resultSummary: { ...resultSummary, maxStress: 48.4, safetyFactor: 5.7, reactionForce: 500, provenance: computedProvenance, transient } });
+    expect(html).toContain("Load multiplier");
+    expect(html).not.toContain("Max total load");
+  });
+
   test("shows a visible tier chip beside the verdict, mapped from the provenance tier", () => {
     const computed = renderPanel("results", { resultSummary: { ...resultSummary, provenance: computedProvenance } });
     expect(computed).toContain('<span class="result-tier-chip computed">Computed FEA</span>');
@@ -2854,7 +2889,10 @@ describe("live review follow-ups: mesh tick, outdated verdict, thermal wording, 
 
 describe("safety factor basis in the Results panel (plan 036 R3.4)", () => {
   const aluminumStudy: Study = { ...study, materialAssignments: [{ id: "assign-al", materialId: "mat-aluminum-6061", selectionRef: "selection-top", parameters: {}, status: "complete" }] };
-  const solved: ResultSummary = { ...resultSummary, maxStress: 142, safetyFactor: 1.8, maxDisplacement: 0.184, reactionForce: 500 };
+  const solved: ResultSummary = {
+    ...resultSummary, maxStress: 142, safetyFactor: 1.8, maxDisplacement: 0.184, reactionForce: 500,
+    provenance: { kind: "opencae_core_fea", solver: "opencae-core-sparse-tet", meshSource: "actual_volume_mesh", resultSource: "computed", units: "mm-N-s-MPa" }
+  };
 
   test("states the yield basis in the headline and explains why ultimate is unavailable", () => {
     const basis = resolveSafetyFactorBasis({ study: aluminumStudy, unitSystem: "SI" });

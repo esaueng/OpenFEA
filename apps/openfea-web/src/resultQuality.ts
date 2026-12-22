@@ -1,0 +1,325 @@
+import { SIGNIFICANT_RELATIVE_RESIDUAL, classifyResultProvenance, isModalResultSummary, isStructuralResultSummary, isThermalResultSummary } from "@openfea/schema";
+import type { FailureAssessment, MeshConvergenceRecord, ModalMassParticipation, ResultSummary, RunVariantRef, SolveRecord, StructuralResultSummary, Study } from "@openfea/schema";
+import { convergenceRecordForStudy } from "./meshConvergence";
+import { CONVERGED_WITHIN, analyzeConvergence, convergenceHeadline, formatPercent } from "./meshConvergenceAnalysis";
+import { MODAL_DIRECTIONS, cumulativeParticipation } from "./modalMassParticipation";
+import { resultTierChip } from "./resultProvenance";
+import { formatResultMetric, lengthForUnits, type UnitSystem } from "./unitDisplay";
+
+export type QualityStatus = "pass" | "check" | "concern";
+
+export interface QualityLine {
+  id: "source" | "record" | "mesh" | "shape" | "equilibrium" | "residual" | "stress_jump" | "energy_error" | "convergence" | "peak_location" | "time_step" | "modes" | "effective_mass";
+  label: string;
+  value: string;
+  status: QualityStatus;
+  /** What the value means and, when it is not a pass, what to do about it. */
+  detail: string;
+}
+
+export interface ResultQuality {
+  status: QualityStatus;
+  headline: string;
+  lines: QualityLine[];
+}
+
+export interface ResultQualityInput {
+  summary: ResultSummary;
+  study: Study;
+  variant?: Pick<RunVariantRef, "kind" | "caseId">;
+  convergenceRecords?: readonly MeshConvergenceRecord[];
+  unitSystem: UnitSystem;
+}
+
+export const QUALITY_STATUS_LABEL: Record<QualityStatus, string> = { pass: "Pass", check: "Check", concern: "Concern" };
+
+/** Upper limits for pass and check; anything above the second is a concern. */
+const LIMITS = {
+  flaggedElementShare: [0, 0.05],
+  equilibriumError: [1e-3, 1e-2],
+  residual: [SIGNIFICANT_RELATIVE_RESIDUAL, 100 * SIGNIFICANT_RELATIVE_RESIDUAL],
+  /** Unaveraged element stress over the average at the same node: 10% is a common acceptance level. */
+  stressJump: [0.1, 0.25],
+  energyNormError: [0.05, 0.1]
+} as const;
+
+/** Steps per period of the first mode: 20 keeps the Newmark period error under 1%; under 5 the vibration is lost. */
+export const STEPS_PER_PERIOD = { pass: 20, check: 5 } as const;
+
+/** Usual acceptance level for a mode set (seismic and vibration codes). */
+export const REQUIRED_EFFECTIVE_MASS = 0.9;
+
+/** Judges how far a result can be trusted, line by line, from what its own solve recorded. */
+export function assessResultQuality(input: ResultQualityInput): ResultQuality {
+  const { summary } = input;
+  const tier = classifyResultProvenance(summary.provenance);
+  if (tier !== "production_fea") {
+    // Mesh and solver checks say nothing about a result that is not a solve of this part.
+    const chip = resultTierChip(summary.provenance);
+    return finish([{ id: "source", label: "Result source", value: chip.label, status: "concern", detail: chip.description }]);
+  }
+  const record = summary.solveRecord;
+  return finish([
+    ...(record ? recordLines(record, summary, input.unitSystem) : [missingRecordLine()]),
+    ...(isModalResultSummary(summary) ? modalLines(summary.requestedModeCount, summary.convergedModeCount, summary.massParticipation) : []),
+    convergenceLine(input)
+  ]);
+}
+
+function finish(lines: QualityLine[]): ResultQuality {
+  const concerns = lines.filter((line) => line.status === "concern").length;
+  const checks = lines.filter((line) => line.status === "check").length;
+  const status: QualityStatus = concerns ? "concern" : checks ? "check" : "pass";
+  const count = (total: number, noun: string) => `${total} ${noun}${total === 1 ? "" : "s"}`;
+  const headline = status === "pass"
+    ? "All checks passed"
+    : [concerns ? count(concerns, "concern") : "", checks ? `${count(checks, "item")} to check` : ""].filter(Boolean).join(", ");
+  return { status, headline, lines };
+}
+
+function missingRecordLine(): QualityLine {
+  return { id: "record", label: "Solve record", value: "Not saved", status: "check", detail: "This result was saved by an earlier version, without its mesh and solver checks. Run it again to get them." };
+}
+
+function recordLines(record: SolveRecord, summary: ResultSummary, unitSystem: UnitSystem): QualityLine[] {
+  const lines: QualityLine[] = [meshLine(record.mesh)];
+  if (record.mesh.flaggedElements !== undefined) lines.push(shapeLine(record.mesh.flaggedElements, record.mesh.elements));
+  if (record.equations.equilibriumError !== undefined) lines.push(equilibriumLine(record.equations.equilibriumError, isThermalResultSummary(summary)));
+  if (record.equations.residual !== undefined) lines.push(residualLine(record.equations.residual, record.equations.residualKind, isModalResultSummary(summary)));
+  if (isStructuralResultSummary(summary)) {
+    if (summary.transient) {
+      const timeStep = timeStepLine(summary.transient, record.fundamentalFrequencyHz);
+      if (timeStep) lines.push(timeStep);
+    }
+    if (record.stress) lines.push(...stressLines(record.stress, unitSystem));
+  }
+  return lines;
+}
+
+function meshLine(mesh: SolveRecord["mesh"]): QualityLine {
+  const value = `${mesh.elements.toLocaleString()} ${elementTypeLabel(mesh.elementType)}`;
+  switch (mesh.elementType) {
+    case "Tet10":
+      return { id: "mesh", label: "Elements", value, status: "pass", detail: "Quadratic elements follow bending and stress gradients well." };
+    case "Tet4":
+      return { id: "mesh", label: "Elements", value, status: "check", detail: "Linear elements are too stiff in bending: displacement and stress read low on a coarse mesh. Refine the mesh and confirm with a mesh convergence check." };
+    case "mixed":
+      return { id: "mesh", label: "Elements", value, status: "check", detail: "Linear and quadratic elements are mixed. Read results away from where they meet." };
+  }
+}
+
+export function elementTypeLabel(type: SolveRecord["mesh"]["elementType"]): string {
+  switch (type) {
+    case "Tet4": return "linear tetrahedra (Tet4)";
+    case "Tet10": return "quadratic tetrahedra (Tet10)";
+    case "mixed": return "linear and quadratic tetrahedra";
+  }
+}
+
+function shapeLine(flagged: number, elements: number): QualityLine {
+  const share = flagged / elements;
+  const status = grade(share, LIMITS.flaggedElementShare);
+  return {
+    id: "shape",
+    label: "Poorly shaped elements",
+    value: flagged === 0 ? "None" : `${flagged.toLocaleString()} (${formatPercent(share)})`,
+    status,
+    detail: status === "pass"
+      ? "Every element is inside the shape limits."
+      : "Long or flat elements read stress badly. In the Mesh step use Show worst elements, and refine if any sit near the peak."
+  };
+}
+
+function equilibriumLine(error: number, thermal: boolean): QualityLine {
+  const status = grade(error, LIMITS.equilibriumError);
+  return {
+    id: "equilibrium",
+    label: thermal ? "Heat balance error" : "Force balance error",
+    value: formatPercent(error),
+    status,
+    detail: status === "pass"
+      ? thermal ? "Heat in equals heat out." : "Reactions balance the applied loads."
+      : thermal
+        ? "Heat in and out differ. Check the thermal boundary conditions and run again."
+        : "Reactions do not balance the applied loads. Check that the part is fully supported and run again."
+  };
+}
+
+function residualLine(residual: number, kind: SolveRecord["equations"]["residualKind"], modal: boolean): QualityLine {
+  const status = grade(residual, LIMITS.residual);
+  return {
+    id: "residual",
+    label: modal ? "Largest mode residual" : kind === "backward_error" ? "Solver backward error" : "Solver residual",
+    value: residual === 0 ? "0" : residual.toExponential(1),
+    status,
+    detail: status === "pass"
+      ? "The equations are solved far more exactly than the mesh can represent the part."
+      : "The equations are not fully solved, so every value carries extra error. Look for thin or barely supported regions, improve the mesh and run again."
+  };
+}
+
+function timeStepLine(transient: NonNullable<StructuralResultSummary["transient"]>, frequencyHz: number | undefined): QualityLine | null {
+  if (frequencyHz === undefined) return null;
+  const period = 1 / frequencyHz;
+  const steps = period / transient.timeStep;
+  const status: QualityStatus = steps >= STEPS_PER_PERIOD.pass ? "pass" : steps >= STEPS_PER_PERIOD.check ? "check" : "concern";
+  const framesMissPeaks = period / transient.outputInterval < STEPS_PER_PERIOD.check;
+  const needed = formatResultMetric(period / STEPS_PER_PERIOD.pass, "s");
+  return {
+    id: "time_step",
+    label: "Time steps per first-mode period",
+    value: steps >= 10 ? steps.toFixed(0) : Number(steps.toPrecision(2)).toString(),
+    status: status === "pass" && framesMissPeaks ? "check" : status,
+    detail: status === "pass"
+      ? framesMissPeaks
+        ? "The step follows the first mode, but peaks are read only at saved frames, which are too far apart to catch it. Shorten the output interval."
+        : `The step follows the first mode (${formatResultMetric(frequencyHz, "Hz")}).`
+      : `The part's first mode is ${formatResultMetric(frequencyHz, "Hz")}. Steps longer than ${needed} (a twentieth of its period) lose the vibration, so this shows only the slow response to the load. Use a step of ${needed} or less to see it ring.`
+  };
+}
+
+function stressLines(stress: NonNullable<SolveRecord["stress"]>, unitSystem: UnitSystem): QualityLine[] {
+  const lines: QualityLine[] = [];
+  if (stress.nodalAverageAtPeak !== undefined && stress.elementPeak > 0) {
+    const jump = Math.abs(stress.elementPeak - stress.nodalAverageAtPeak) / stress.elementPeak;
+    const status = grade(jump, LIMITS.stressJump);
+    lines.push({
+      id: "stress_jump",
+      label: "Stress jump at the peak",
+      value: formatPercent(jump),
+      status,
+      detail: status === "pass"
+        ? "Neighbouring elements agree on the peak stress."
+        : "Neighbouring elements disagree on the peak stress, so the mesh is too coarse there to pin it down. Refine around the peak."
+    });
+  }
+  if (stress.energyNormError !== undefined) {
+    const status = grade(stress.energyNormError, LIMITS.energyNormError);
+    lines.push({
+      id: "energy_error",
+      label: "Estimated mesh error (energy norm)",
+      value: formatPercent(stress.energyNormError),
+      status,
+      detail: status === "pass" ? "The mesh captures the overall stress field." : "The mesh misses part of the stress field. Use a finer preset."
+    });
+  }
+  if (stress.peakSite) lines.push(peakLocationLine(stress.peakSite, stress.distanceToSupportMm, unitSystem));
+  return lines;
+}
+
+function peakLocationLine(site: NonNullable<NonNullable<SolveRecord["stress"]>["peakSite"]>, distanceMm: number | undefined, unitSystem: UnitSystem): QualityLine {
+  const distance = distanceMm === undefined ? null : lengthForUnits(distanceMm, "mm", unitSystem);
+  const label = "Peak stress location";
+  switch (site) {
+    case "support_edge":
+      return { id: "peak_location", label, value: "Edge of a support", status: "check", detail: "A rigid support makes the stress at its edge grow without limit as the mesh is refined. Judge the part by the stress a few elements away, or model the real support stiffness." };
+    case "inside_corner":
+      return { id: "peak_location", label, value: "Sharp inside corner", status: "check", detail: "Stress at a perfectly sharp inside corner grows without limit as the mesh is refined. Model the real fillet radius, or judge the part by the stress a few elements away." };
+    case "elsewhere":
+      return { id: "peak_location", label, value: distance ? `${formatResultMetric(distance.value, distance.units)} from the nearest support` : "Away from sharp corners", status: "pass", detail: "Not at a support edge or a sharp inside corner, so it can settle as the mesh is refined." };
+  }
+}
+
+function modalLines(requested: number, converged: number, participation: ModalMassParticipation | undefined): QualityLine[] {
+  const lines: QualityLine[] = [{
+    id: "modes",
+    label: "Modes found",
+    value: `${converged} of ${requested}`,
+    status: converged >= requested ? "pass" : "concern",
+    detail: converged >= requested ? "Every requested mode converged." : "Some requested modes did not converge and are missing. Request fewer modes or improve the mesh."
+  }];
+  if (participation?.modes.length) lines.push(effectiveMassLine(participation));
+  return lines;
+}
+
+export function lowEffectiveMassDirections(participation: ModalMassParticipation): string[] {
+  const cumulative = cumulativeParticipation(participation);
+  return MODAL_DIRECTIONS.filter((_, index) => cumulative[index]! < REQUIRED_EFFECTIVE_MASS);
+}
+
+function effectiveMassLine(participation: ModalMassParticipation): QualityLine {
+  const cumulative = cumulativeParticipation(participation);
+  const low = lowEffectiveMassDirections(participation);
+  return {
+    id: "effective_mass",
+    label: "Cumulative effective mass",
+    value: MODAL_DIRECTIONS.map((direction, index) => `${direction} ${(cumulative[index]! * 100).toFixed(0)}%`).join(", "),
+    status: low.length ? "check" : "pass",
+    detail: low.length
+      ? `Below 90% in ${joinWords(low)}. These modes miss part of the part's response to base motion or loads in ${low.length === 1 ? "that direction" : "those directions"}. Request more modes if ${low.length === 1 ? "it matters" : "they matter"} to you.`
+      : "At least 90% in every direction, enough to represent the response to base motion."
+  };
+}
+
+function convergenceLine({ summary, study, variant, convergenceRecords, unitSystem }: ResultQualityInput): QualityLine {
+  const base = { id: "convergence" as const, label: "Mesh convergence" };
+  if (study.type !== "static_stress") {
+    return { ...base, value: "Not checked", status: "check", detail: `${convergenceSubject(summary)} Solve again with a finer mesh and compare before relying on them.` };
+  }
+  const found = convergenceRecordForStudy(convergenceRecords, study, variant?.kind === "case" ? variant.caseId : undefined);
+  if (!found) return { ...base, value: "Not checked", status: "check", detail: "One mesh cannot show its own error. Run Mesh convergence in the Mesh step." };
+  if (!found.current) return { ...base, value: "Out of date", status: "check", detail: "The convergence check was made for another setup. Run it again in the Mesh step." };
+  const { displacement, peak_stress: stress } = analyzeConvergence(found.record);
+  const value = convergenceHeadline(found.record);
+  if (displacement.verdict === "inconclusive") return { ...base, value, status: "check", detail: "The convergence check did not finish on three usable meshes. Look at its reasons in the Mesh step." };
+  // The ladder judges its own fine mesh; the working mesh may be coarser.
+  const shortfall = isStructuralResultSummary(summary) && displacement.extrapolated
+    ? Math.abs(lengthForUnits(summary.maxDisplacement, summary.maxDisplacementUnits, "SI").value - displacement.extrapolated) / displacement.extrapolated
+    : undefined;
+  if (displacement.verdict !== "converged") return { ...base, value, status: "concern", detail: "Displacement still changes with the mesh, so stress does too. Use a finer mesh." };
+  if (shortfall !== undefined && shortfall > CONVERGED_WITHIN.displacement) {
+    return { ...base, value, status: "check", detail: `The part converges on a finer mesh, but this run's displacement is ${formatPercent(shortfall)} from that value. Run with the fine preset.` };
+  }
+  switch (stress.verdict) {
+    case "converged": return { ...base, value, status: "pass", detail: "Displacement and peak stress no longer depend on the mesh." };
+    case "singular_suspected": return { ...base, value, status: "concern", detail: "Peak stress keeps rising with every refinement, so its value, and any safety factor from it, is set by the mesh. Displacement can be used." };
+    case "not_converged":
+    case "inconclusive": return { ...base, value, status: "concern", detail: "Displacement can be used, but peak stress still changes with the mesh. Refine around the peak." };
+  }
+}
+
+function convergenceSubject(summary: ResultSummary): string {
+  if (isModalResultSummary(summary)) return "Frequencies change with the mesh, usually falling as it is refined.";
+  if (isThermalResultSummary(summary)) return "Peak heat flux changes with the mesh.";
+  return "Peak stress changes with the mesh.";
+}
+
+export interface ConditionalAssessment {
+  /** `conditional`: the margin is there, but only if open checks hold. */
+  status: FailureAssessment["status"] | "conditional";
+  title: string;
+  message: string;
+}
+
+/**
+ * The safety-factor statement, qualified by the result it rests on. A margin is
+ * never stated outright while a check that could remove it is open; a shortfall
+ * stays a shortfall, because the open checks are not a reason to dismiss it.
+ */
+export function conditionalAssessment(assessment: FailureAssessment, quality: ResultQuality): ConditionalAssessment {
+  if (assessment.status === "unknown" || quality.status === "pass") return assessment;
+  const open = quality.lines.filter((line) => line.status === (quality.status === "concern" ? "concern" : "check")).map((line) => lowerFirst(line.label));
+  const list = joinWords(open);
+  const source = quality.lines.find((line) => line.id === "source");
+  if (source) {
+    return { ...assessment, status: assessment.status === "pass" ? "warning" : assessment.status, title: "Safety factor not reliable", message: `${assessment.message} ${source.detail}` };
+  }
+  if (assessment.status !== "pass") {
+    return { ...assessment, message: `${assessment.message} The stress behind it is not settled yet: see ${list} below.` };
+  }
+  return quality.status === "concern"
+    ? { status: "warning", title: "Safety factor not reliable yet", message: `${assessment.message} That stress cannot be relied on until this is resolved: ${list}.` }
+    : { status: "conditional", title: `${assessment.title}, if the checks below hold`, message: `${assessment.message} Still to check: ${list}.` };
+}
+
+function grade(value: number, [pass, check]: readonly [number, number]): QualityStatus {
+  return value <= pass ? "pass" : value <= check ? "check" : "concern";
+}
+
+function lowerFirst(text: string): string {
+  return text.charAt(0).toLowerCase() + text.slice(1);
+}
+
+function joinWords(words: readonly string[]): string {
+  return words.length <= 1 ? words.join("") : `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`;
+}

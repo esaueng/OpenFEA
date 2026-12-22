@@ -68,3 +68,35 @@ export function canShowReverseLoadCapacity(summary: ResultSummary, displayModel:
   if (hasUnavailableReactionDiagnostic(summary)) return false;
   return true;
 }
+
+/** Readable name for a solver method id; an id this build does not know keeps its own words. */
+export function solverMethodLabel(method: string): string {
+  switch (method) {
+    case "sparse_static": return "Linear static";
+    case "mdof_dynamic": return "Linear transient, Newmark average acceleration";
+    case "block_shift_invert_modal": return "Block shift-invert eigensolver";
+    case "sparse_steady_thermal": return "Steady heat conduction";
+    default: return method.replaceAll("_", " ");
+  }
+}
+
+/**
+ * Fields are averaged at nodes for the contour, while the reported stress and
+ * safety-factor peaks are unaveraged element values. Displacement, velocity,
+ * acceleration, temperature and mode shape are solved at the nodes themselves.
+ */
+export function peakQualifier(fieldType: ResultField["type"]): string {
+  switch (fieldType) {
+    case "stress":
+    case "safety_factor":
+      return "element, unaveraged";
+    case "displacement":
+    case "velocity":
+    case "acceleration":
+    case "temperature":
+    case "mode_shape":
+      return "nodal";
+    case "heat_flux":
+      return "nodal average";
+  }
+}
