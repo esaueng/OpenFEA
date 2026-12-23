@@ -113,8 +113,10 @@ export function opaqueContentCropRect(
   };
 }
 
-/** Room beside the drawn part for its labels, in CSS pixels. */
+/** Room beside the drawn part for its labels, in the pixels of the labels. */
 const LABEL_MARGIN = { x: 250, y: 70 };
+/** A picture is this many of those pixels high at most: a report makes it small, and its labels have to stay readable. */
+const PICTURE_HEIGHT = 420;
 
 // Best-effort crop of the just-rendered frame, with the labels of the view beside the part.
 // The labels are no part of the WebGL scene. Returns null whenever the canvas
@@ -125,10 +127,10 @@ function croppedReportCapturePng(domElement: ReportCaptureRenderer["domElement"]
   if (typeof document === "undefined" || typeof source.width !== "number" || typeof source.height !== "number" || !source.width || !source.height) return null;
   try {
     const labels = labelsOf(scene);
-    const pixelRatio = source.width / (source.clientWidth || source.width);
+    const scale = Math.max(source.width / (source.clientWidth || source.width), source.height / PICTURE_HEIGHT);
     const margin = labels.size ? LABEL_MARGIN : { x: 0, y: 0 };
-    const width = Math.round(source.width + 2 * margin.x * pixelRatio);
-    const height = Math.round(source.height + 2 * margin.y * pixelRatio);
+    const width = Math.round(source.width + 2 * margin.x * scale);
+    const height = Math.round(source.height + 2 * margin.y * scale);
     const readback = document.createElement("canvas");
     readback.width = width;
     readback.height = height;
@@ -138,13 +140,13 @@ function croppedReportCapturePng(domElement: ReportCaptureRenderer["domElement"]
     // without preserveDrawingBuffer — the same guarantee toDataURL relies on.
     readbackContext.fillStyle = REPORT_CAPTURE_BACKGROUND;
     readbackContext.fillRect(0, 0, width, height);
-    readbackContext.drawImage(source as CanvasImageSource, Math.round(margin.x * pixelRatio), Math.round(margin.y * pixelRatio));
-    readbackContext.scale(pixelRatio, pixelRatio);
-    const drawn = { width: source.width / pixelRatio, height: source.height / pixelRatio };
+    readbackContext.drawImage(source as CanvasImageSource, Math.round(margin.x * scale), Math.round(margin.y * scale));
+    readbackContext.scale(scale, scale);
+    const drawn = { width: source.width / scale, height: source.height / scale };
     const beside = <Point extends { x: number; y: number }>(point: Point) => ({ ...point, x: point.x + margin.x, y: point.y + margin.y });
     paintLabels(readbackContext, layoutLabels(
       labelsOnScreen(labels, sightOf(labels, scene, camera), camera, drawn).map((label) => ({ ...label, place: beside(label.place) })),
-      { width: width / pixelRatio, height: height / pixelRatio, outline: drawnOutline(scene, camera, drawn).map(beside), obstacles: [] }
+      { width: width / scale, height: height / scale, outline: drawnOutline(scene, camera, drawn).map(beside), obstacles: [] }
     ), SCENE_COLORS.light);
     const crop = opaqueContentCropRect(readbackContext.getImageData(0, 0, width, height));
     if (!crop || (crop.width === width && crop.height === height)) return null;

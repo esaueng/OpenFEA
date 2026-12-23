@@ -118,6 +118,20 @@ describe("report capture", () => {
     expect(drawn).toEqual([[SCENE_COLORS.light.load, "#8f979f"], [SCENE_COLORS.dark.load, "#8f979f"]]);
   });
 
+  test("writes the labels larger on a large canvas, because the page makes every picture small", () => {
+    const scaleOn = (clientHeight: number, pixelRatio: number) => {
+      const context = { scale: vi.fn(), fillRect: () => {}, drawImage: () => {}, getImageData: (_x: number, _y: number, width: number, height: number) => ({ width, height, data: new Uint8ClampedArray(width * height * 4) }) };
+      vi.stubGlobal("document", { createElement: () => ({ getContext: () => context }) });
+      const canvas = { width: 300 * pixelRatio, height: clientHeight * pixelRatio, clientWidth: 300, toDataURL: () => "" };
+      renderReportCapture({ render: () => {}, domElement: canvas }, new THREE.Scene(), new THREE.PerspectiveCamera(42, 1));
+      vi.unstubAllGlobals();
+      return context.scale.mock.lastCall![0] / pixelRatio;
+    };
+    expect(scaleOn(260, 1)).toBe(1);
+    expect(scaleOn(840, 1)).toBe(2);
+    expect(scaleOn(840, 2)).toBe(2);
+  });
+
   test("orthographic report capture restores position, orientation, and frustum", () => {
     const scene = new THREE.Scene();
     scene.background = new THREE.Color("#070b10");
