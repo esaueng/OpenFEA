@@ -739,23 +739,23 @@ img {
   height: 6px;
 }
 
-.donate-link.coffee-animating .coffee-mark svg {
+.donate-link:hover .coffee-mark svg {
   animation: coffee-mug-lift 1800ms cubic-bezier(0.19, 1, 0.22, 1) both;
 }
 
-.donate-link.coffee-animating .coffee-steam {
+.donate-link:hover .coffee-steam {
   animation: coffee-steam-rise 1800ms ease-out both;
 }
 
-.donate-link.coffee-animating .coffee-steam-two {
+.donate-link:hover .coffee-steam-two {
   animation-delay: 120ms;
 }
 
-.donate-link.coffee-animating .coffee-sparkle {
+.donate-link:hover .coffee-sparkle {
   animation: coffee-sparkle-pop 1800ms ease-out both;
 }
 
-.donate-link.coffee-animating .coffee-letter {
+.donate-link:hover .coffee-letter {
   animation: coffee-letter-wave 900ms cubic-bezier(0.19, 1, 0.22, 1) both;
   animation-delay: calc(var(--coffee-letter-index) * 28ms);
 }

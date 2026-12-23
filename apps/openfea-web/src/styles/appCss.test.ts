@@ -248,10 +248,10 @@ describe("app CSS", () => {
     const coffeeMark = cssRule(".coffee-mark");
     const coffeeLabel = cssRule(".coffee-label");
     const coffeeLetter = cssRule(".coffee-letter");
-    const activeMug = cssRule(".donate-link.coffee-animating .coffee-mark svg");
-    const activeSteam = cssRule(".donate-link.coffee-animating .coffee-steam");
-    const activeSparkle = cssRule(".donate-link.coffee-animating .coffee-sparkle");
-    const activeLetter = cssRule(".donate-link.coffee-animating .coffee-letter");
+    const activeMug = cssRule(".donate-link:hover .coffee-mark svg");
+    const activeSteam = cssRule(".donate-link:hover .coffee-steam");
+    const activeSparkle = cssRule(".donate-link:hover .coffee-sparkle");
+    const activeLetter = cssRule(".donate-link:hover .coffee-letter");
 
     expect(donateLink).toMatch(/color:\s*var\(--color-text-muted\)/);
     expect(donateLink).toMatch(/text-transform:\s*none/);
