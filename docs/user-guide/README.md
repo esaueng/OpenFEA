@@ -15,13 +15,17 @@ responsible engineer.
 
 ## Start
 
-The start page offers three ways in:
+The start page asks what you want to know about your part.
 
-- **Try a sample** opens a part that is already set up. Press **Run simulation**
-  to solve it. Under **Samples**, first choose what you want to find out, then a
-  part. Each part is offered only for the analyses it teaches something about,
-  and its card says what that is.
-- **New study** asks for the analysis type and then for your part.
+- **Your part**: choose a STEP file, or drop it anywhere on the page. **Build a
+  simple part from sizes** makes a plate, a ring, a cylinder or a coat hook
+  instead.
+- **Your questions**: tick one or more before you choose the part. Each becomes a
+  study of it, and the first one opens. The studies are separate: supports and
+  loads set in one do not appear in the others. Parts that slide or lift off,
+  and material that yields, are settings of a static study.
+- **Samples** opens a part that is already set up. Press **Run simulation** to
+  solve it. Each sample says what it teaches.
 - **Open a project file** loads a saved `.openfea.json` file with its geometry
   and results. The results are labeled **From project file**, because a file can
   be changed outside OpenFEA. Run the study again to confirm them. The same goes
@@ -30,7 +34,13 @@ The start page offers three ways in:
   history.
 
 Every project you open or create is a project of its own. Earlier ones stay
-under **Recent**, where you can rename or delete them.
+under **Your projects**, with the question of the study that was open last and
+its answer when the project was last saved. The ⋯ button of a row renames or
+deletes the project. A dash means that the answer is not known, for example for
+a project saved by an earlier version.
+
+On this page, N chooses a part, O opens a project file, and Enter goes on with
+the project that is still open.
 
 ## The workspace
 

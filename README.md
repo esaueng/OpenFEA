@@ -36,7 +36,7 @@ pnpm build:core
 pnpm --filter @openfea/web dev
 ```
 
-Open [localhost:5173](http://localhost:5173), choose **Try a sample** and then **Run simulation** to solve a prepared study, or choose **New study** to import your own geometry. OpenFEA Core packages live in this monorepo under `packages/*`; no sibling checkout is needed.
+Open [localhost:5173](http://localhost:5173), open one of the **Samples** and press **Run simulation** to solve a prepared study, or choose a STEP file of your own. OpenFEA Core packages live in this monorepo under `packages/*`; no sibling checkout is needed.
 
 The full product runs in the web app; `pnpm dev` is shorthand for the last command above. See [local development](docs/local-development/README.md).
 
