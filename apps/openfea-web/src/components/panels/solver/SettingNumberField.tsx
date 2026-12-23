@@ -15,6 +15,7 @@ import { acceptedNumber, numberText, refusedNumberMessage } from "./numberSettin
  */
 export function SettingNumberField({ label, helpId, className = "field", unit, value, automatic, limits, integer, step, live = false, viewOnly = false, onCommit }: {
   label: string;
+  /** Absent where the section around the field already explains it. */
   helpId?: SettingHelpId;
   className?: string;
   unit?: string;

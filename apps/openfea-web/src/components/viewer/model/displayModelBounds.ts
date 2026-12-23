@@ -1,8 +1,7 @@
 import type { DisplayFace, DisplayModel, ResultRenderBounds } from "@openfea/schema";
 import * as THREE from "three";
-import { BLOCK_SAMPLE_BOXES, type BlockSampleId } from "../../../blockSampleGeometry";
+import { BEAM_PAYLOAD, BLOCK_SAMPLE_BOXES, type BlockSampleId } from "../../../blockSampleGeometry";
 import { BRACKET_DISPLAY } from "../../../bracketDisplayGeometry";
-import { dimensionValuesForDisplayModel } from "../../../modelDimensions";
 import type { SampleModelKind } from "../../../modelSelection";
 import type { FaceSnapAxis, Vec3 } from "../../../snapping/types";
 import { clampNumber } from "../legend/legendMath";
@@ -16,11 +15,14 @@ export function modelKindForDisplayModel(displayModel: DisplayModel): SampleMode
   return "bracket";
 }
 
+/** Everything that is drawn, so for the Beam Demo also the payload that rests on the beam. */
 export function dimensionBoundsForDisplayModel(displayModel: DisplayModel) {
   const kind = modelKindForDisplayModel(displayModel);
   if (kind === "blank") return null;
   if (kind === "plate") {
-    return new THREE.Box3(new THREE.Vector3(-1.9, 0, -0.3), new THREE.Vector3(1.78, 0.8, 0.3));
+    const { center, length, height, width } = BEAM_PAYLOAD;
+    const payload = new THREE.Box3().setFromCenterAndSize(new THREE.Vector3(...center), new THREE.Vector3(length, height, width));
+    return blockBounds("plate").union(payload);
   }
   if (kind === "cantilever" || kind === "column") return blockBounds(kind);
   if (kind === "uploaded") {
@@ -87,8 +89,12 @@ export function resultRenderBoundsForBox(bounds: THREE.Box3): ResultRenderBounds
 }
 
 export function faceSnapAxesForDisplayModel(displayModel: DisplayModel, face: DisplayFace): FaceSnapAxis[] {
-  const bounds = dimensionBoundsForDisplayModel(displayModel);
-  const dimensions = dimensionValuesForDisplayModel(displayModel);
+  // The body that the stored sizes describe. A payload that rests on it is not
+  // part of it: a load picked there acts on the body, so it is measured there too.
+  const bounds = solverSurfaceDisplayBoundsForDisplayModel(displayModel, null);
+  // As stored, along the axes the part is drawn in: Y up for a sample, Z up for
+  // an upload. Only what the user reads swaps Y and Z of a sample.
+  const { dimensions } = displayModel;
   if (!bounds || !dimensions) return [];
   const normalAxis = dominantAxis(face.normal);
   return ([0, 1, 2] as const)
@@ -98,14 +104,14 @@ export function faceSnapAxesForDisplayModel(displayModel: DisplayModel, face: Di
 
 function faceSnapAxisForBounds(
   bounds: THREE.Box3,
-  dimensions: NonNullable<ReturnType<typeof dimensionValuesForDisplayModel>>,
+  dimensions: NonNullable<DisplayModel["dimensions"]>,
   center: [number, number, number],
   axisIndex: 0 | 1 | 2
 ): FaceSnapAxis[] {
   const minValue = bounds.min.getComponent(axisIndex);
   const maxValue = bounds.max.getComponent(axisIndex);
   const spanWorld = maxValue - minValue;
-  const spanUnits = dimensionValueForDisplayAxis(dimensions, axisIndex);
+  const spanUnits = [dimensions.x, dimensions.y, dimensions.z][axisIndex]!;
   if (!Number.isFinite(spanWorld) || !Number.isFinite(spanUnits) || spanWorld <= 0 || spanUnits <= 0) return [];
   const minPoint = [...center] as Vec3;
   const maxPoint = [...center] as Vec3;
@@ -121,12 +127,6 @@ function faceSnapAxisForBounds(
     units: dimensions.units,
     unitStep: dimensions.units === "in" ? 0.05 : 1
   }];
-}
-
-function dimensionValueForDisplayAxis(dimensions: NonNullable<ReturnType<typeof dimensionValuesForDisplayModel>>, axisIndex: 0 | 1 | 2) {
-  if (axisIndex === 0) return dimensions.x;
-  if (axisIndex === 2) return dimensions.y;
-  return dimensions.z;
 }
 
 function dominantAxis(vector: [number, number, number]) {

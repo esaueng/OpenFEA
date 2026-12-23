@@ -130,6 +130,8 @@ The material shown before you pick one is a suggestion: it is assigned by
   Hovering a row marks that body in the model. A body without its own material
   uses the material of the part. Bodies with different materials stay separate
   volumes, and the safety factor uses the strength of each.
+  A material chosen for one body waits there, marked "Not applied", while you
+  look at another. **Apply**, a run or going on to another section assigns it.
 - Thermal expansion is not set for PLA, PLA+, PETG, CF nylon and the tough and
   standard resins, because published values differ too much. Enter a measured
   value to use them with a temperature load.
