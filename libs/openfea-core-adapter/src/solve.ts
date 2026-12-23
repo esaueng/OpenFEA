@@ -561,6 +561,8 @@ function runVariantFromCoreResult({ id, name, kind, caseId, combinationId, resul
     ...(combinationId ? { combinationId } : {}),
     summary: {
       ...result.summary,
+      // Loads that cancel leave no factor, and a project takes no result without the number.
+      safetyFactor: result.summary.safetyFactor ?? 0,
       ...(appliedForce !== undefined ? { loadSummary: { appliedLoadMagnitude: appliedForce } } : {}),
       ...(diagnostics.length ? { diagnostics } : {})
     } as unknown as ResultSummary,

@@ -203,7 +203,7 @@ function structuralReportData(input: BuildReportDataInput, summary: StructuralRe
   const keyResults: ReportRow[] = [
     { label: `${labels.stress.replace("stress", "von Mises stress")}${everywhere}`, value: formatResultMetric(summary.maxStress, summary.maxStressUnits) },
     { label: labels.displacement, value: formatResultMetric(summary.maxDisplacement, summary.maxDisplacementUnits) },
-    { label: `${labels.safetyFactor}${everywhere}`, value: formatResultNumber(summary.safetyFactor) },
+    { label: `${labels.safetyFactor}${everywhere}`, value: formatResultNumber(summary.safetyFactor > 0 ? summary.safetyFactor : undefined) },
     { label: labels.reactionForce, value: formatResultMetric(summary.reactionForce, summary.reactionForceUnits) }
   ];
   return {

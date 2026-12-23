@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { StudySchema, type DisplayModel, type Load, type RunVariantResult, type StructuralResultSummary, type Study } from "@openfea/schema";
+import { StudySchema, RunVariantResultSchema, type DisplayModel, type Load, type RunVariantResult, type StructuralResultSummary, type Study } from "@openfea/schema";
 import { storedColumns, type LoadColumn } from "@openfea/study-core";
 import { trySolveOpenFeaCoreStudy } from "./solve";
 
@@ -90,6 +90,13 @@ describe("a load case of loads with factors", () => {
     const loads = LOADS.slice(0, 2);
     const columns = [column("both", { force: 1, pressure: 1 }), column("storm", { force: 1.5 }), column("off", { pressure: 2 }, false)];
     expect(solve(studyOf(loads, storedColumns(loads, columns))).map(({ id }) => id)).toEqual(["combination:both", "combination:storm", "envelope"]);
+  });
+
+  test("whose loads cancel gives a result a project can hold, beside those of the others", () => {
+    const loads = [load("a", "force", "right", { value: 100, units: "N", direction: [0, -1, 0] }), load("b", "force", "right", { value: 100, units: "N", direction: [0, -1, 0] })];
+    const variants = solve(studyOf(loads, storedColumns(loads, [column("both", { a: 1, b: 1 }), column("none", { a: 1, b: -1 })])));
+    expect(variants.map(({ summary }) => (summary as StructuralResultSummary).maxStress > 0)).toEqual([true, false, true]);
+    for (const variant of variants) expect(RunVariantResultSchema.safeParse(JSON.parse(JSON.stringify(variant))).success).toBe(true);
   });
 
   test("yields under the sum of its loads, not under each of them", () => {

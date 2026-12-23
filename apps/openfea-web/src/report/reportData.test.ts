@@ -424,6 +424,10 @@ describe("buildReportData", () => {
     expect(envelope.loadCapacity).toEqual([{ label: "Load multiplier to the goal", value: "0.9x every load" }]);
   });
 
+  test("states no safety factor for loads that cancel", () => {
+    expect(report({ resultSummary: { ...productionSummary, maxStress: 0, safetyFactor: 0 } }).keyResults).toContainEqual({ label: "Min safety factor (yield, von Mises)", value: "–" });
+  });
+
   test("uses the same US conversion pipeline as the results panel", () => {
     const data = report({ unitSystem: "US" });
 
