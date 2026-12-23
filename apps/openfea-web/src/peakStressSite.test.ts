@@ -1,8 +1,8 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { extractBoundarySurfaceFacets, solverSurfaceMeshFromModel, type OpenFEAModelJson } from "@openfea/core";
 import { peakStressNode } from "./peakStressSite";
 import { stressBeyond } from "./stressCurve";
-import { locatePeakStress, mapStressRegions, regionPeaks } from "./stressRegions";
+import { distancesOnSurface, locatePeakStress, mapStressRegions, regionPeaks } from "./stressRegions";
 
 type Vec3 = [number, number, number];
 
@@ -283,6 +283,21 @@ describe("stress regions", () => {
       const model = voxelModel([6, 2, 2], () => true, (x) => x === 0, ["x"]);
       const regions = regionPeaks(model, mapStressRegions(model), { stress: evenly(model) });
       expect(Object.keys(regions)).toEqual(["rest"]);
+      expect(distancesOnSurface(solverSurfaceMeshFromModel(model), () => model)).toEqual({});
+    });
+
+    test("the surface carries the distances the solve used, whatever frame it is drawn in, and is measured once", () => {
+      const model = withFaces(lOf(0.5), planeOf);
+      const surface = solverSurfaceMeshFromModel(model);
+      const drawn = { ...surface, coordinateSpace: "display_model" as const, nodes: surface.nodes.map((node) => node.map((value) => value * 7 - 3) as Vec3) };
+      const modelOf = vi.fn(() => model);
+      const { corner, held_edge: heldEdge } = distancesOnSurface(drawn, modelOf);
+      surface.nodes.forEach((node, index) => {
+        expect(corner![index]).toBeCloseTo(fromCorner(node), 9);
+        expect(heldEdge![index]).toBeCloseTo(fromHeldEdge(node), 9);
+      });
+      expect(distancesOnSurface(drawn, modelOf).corner).toBe(corner);
+      expect(modelOf).toHaveBeenCalledTimes(1);
     });
   });
 });
