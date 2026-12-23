@@ -1,6 +1,6 @@
-import { Line } from "@react-three/drei";
-import { getRootState, type ThreeEvent, useThree } from "@react-three/fiber";
-import { type ReactNode, useEffect } from "react";
+import { Billboard, Line } from "@react-three/drei";
+import { getRootState, type ThreeEvent, useFrame, useThree } from "@react-three/fiber";
+import { type ReactNode, useEffect, useRef } from "react";
 import * as THREE from "three";
 import { isPickClick } from "../selection";
 import { useSceneColors } from "../viewerContexts";
@@ -57,6 +57,26 @@ export function MarkLine({ points, lineWidth, tone = "text", opacity = 1, depthT
       <Line points={points} color={colors[tone]} lineWidth={lineWidth} transparent opacity={opacity} depthTest={depthTest} renderOrder={21} raycast={ignoreRays} />
     </>
   );
+}
+
+/** How long one CSS pixel is at a place of the scene. */
+export function worldPerPixel(camera: THREE.Camera, at: THREE.Vector3, viewHeight: number): number {
+  if (camera instanceof THREE.OrthographicCamera) return (camera.top - camera.bottom) / camera.zoom / viewHeight;
+  if (!(camera instanceof THREE.PerspectiveCamera)) return 1;
+  camera.updateMatrixWorld();
+  const depth = -at.clone().applyMatrix4(camera.matrixWorldInverse).z;
+  return 2 * Math.max(depth, camera.near) * Math.tan(THREE.MathUtils.degToRad(camera.getEffectiveFOV()) / 2) / viewHeight;
+}
+
+/** Faces the viewer and measures in CSS pixels, so text in it can be read at any zoom and on a part of any size. */
+export function InPixels({ position, children }: { position: [number, number, number]; children: ReactNode }) {
+  const group = useRef<THREE.Group>(null);
+  useFrame(({ camera, size }) => {
+    const { parent } = group.current!;
+    const pixel = worldPerPixel(camera, group.current!.getWorldPosition(new THREE.Vector3()), size.height);
+    group.current!.scale.setScalar(pixel / parent!.getWorldScale(new THREE.Vector3()).x);
+  });
+  return <group ref={group} position={position}><Billboard>{children}</Billboard></group>;
 }
 
 /** A ring with the same rim; an inner radius of 0 makes it a dot. */

@@ -369,6 +369,7 @@ export function CadViewer(props: CadViewerProps) {
                 displayModel={props.displayModel}
                 activeStep={props.activeStep}
                 followsPointer={followsPointer}
+                isEntryOpen={props.isEntryOpen}
                 payloadObjectSelectionMode={props.payloadObjectSelectionMode}
                 holeWallPicking={props.holeWallPicking}
                 selectedPayloadObject={props.selectedPayloadObject}

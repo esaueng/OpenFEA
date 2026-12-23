@@ -72,6 +72,8 @@ type ModelSceneProps = Pick<CadViewerProps,
   markerScale: number;
   /** Shows where a click would snap to. */
   followsPointer: boolean;
+  /** Then there is nothing to place, and where a click would snap to is not shown. */
+  isEntryOpen?: boolean;
   onUploadedPreviewBounds: (bounds: THREE.Box3) => void;
   /** Where the card of the picked faces stands. */
   cardAt?: readonly [number, number, number];
@@ -105,6 +107,7 @@ export function ModelScene({
   bounds,
   markerScale,
   followsPointer,
+  isEntryOpen = false,
   onUploadedPreviewBounds,
   cardAt,
   cardAnchor
@@ -292,7 +295,7 @@ export function ModelScene({
         />
       )}
       {cardAt && carried("card", cardAt, cardAnchor)}
-      {placementMode && snapResult && carried("snap", snapResult.rawSnapPoint, <SnapVisualization result={snapResult} mode={activeStep === "supports" ? "supports" : "loads"} />)}
+      {placementMode && !isEntryOpen && snapResult && carried("snap", snapResult.rawSnapPoint, <SnapVisualization result={snapResult} mode={activeStep === "supports" ? "supports" : "loads"} />)}
       {loads.map(({ marker, face }) => {
         const anchor = loadMarkerAnchor(marker, face);
         return carried(marker.id, anchor, (

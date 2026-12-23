@@ -40,6 +40,8 @@ export interface CadViewerProps extends Partial<LegendScaleActions> {
   onCloseFaceCard?: () => void;
   /** The open support or load, when its number is typed at its arrow. */
   boxedEntry?: EntryRef | null;
+  /** The form of a support or load is open: the pointer places nothing new. */
+  isEntryOpen?: boolean;
   /** Opens the row of a load or support. */
   onOpenEntry: (kind: EntryKind, id: string) => void;
   viewMode: ViewMode;

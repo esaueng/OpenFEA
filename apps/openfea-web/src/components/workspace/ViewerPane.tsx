@@ -62,6 +62,7 @@ function viewerData({ select, playback: player }: Workspace) {
       selectedPayloadObject: picksObject ? selection.payloadObject : null,
       faceCard: exports.capturing ? null : selection.card,
       boxedEntry: exports.capturing || playback.playing ? null : select.boxedEntry(state),
+      isEntryOpen: Boolean(navigation.openEntry),
       highlightedBodyId: navigation.activeStep === "material" ? viewer.highlightedBodyId : null,
       viewMode: select.drawnView(state),
       resultsEligible: select.resultDisplayEligible(state),
