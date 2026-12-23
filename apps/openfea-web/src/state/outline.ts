@@ -114,7 +114,7 @@ function studySections(input: OutlineInput, study: Study, gaps: readonly Gap[]):
   const row = (step: StepId, otherwise: OutlineStatus, detail?: string): SectionRow => {
     const [first, ...others] = gaps.filter((gap) => gap.step === step);
     if (first) {
-      const state = { status: statusOf([first, ...others]), note: [first, ...others].map((gap) => gap.detail).join(" ") };
+      const state = stateOf([first, ...others]);
       // What is still to do there comes before what is there.
       return section(study, step, state, first.missing === "hold" ? movement?.short : first.missing ? first.task : detail);
     }
@@ -138,6 +138,9 @@ function studySections(input: OutlineInput, study: Study, gaps: readonly Gap[]):
 const statusOf = (gaps: readonly Gap[]): OutlineStatus => (gaps.every(({ missing }) => missing) ? "todo" : "problem");
 
 type RowState = Pick<OutlineRow, "status" | "note">;
+
+/** The row itself says what the first is, and the note names the others. */
+const stateOf = (gaps: readonly Gap[]): RowState => ({ status: statusOf(gaps), note: gaps.map(({ missing, question, detail }, index) => (index && missing ? `${question} ${detail}` : detail)).join(" ") });
 
 function section(study: Study, step: StepId, state: RowState, detail?: string): SectionRow {
   return { id: `step:${step}`, level: 2, label: stepLabel(step, study), detail, ...state, target: { kind: "step", step } };
@@ -224,7 +227,7 @@ function entryRows(kind: EntryKind, study: Study, { unitSystem, displayModel }: 
   const context = { unitSystem, formatNumber: formatDisplayNumber };
   const row = (entry: Constraint | Load, name: string, value: string): OutlineRow => {
     const found = gaps.filter((gap) => gap.entry?.id === entry.id);
-    const state: RowState = found.length ? { status: statusOf(found), note: found.map((gap) => gap.detail).join(" ") } : { status: "none" };
+    const state: RowState = found.length ? stateOf(found) : { status: "none" };
     return { id: `${kind}:${entry.id}`, level: 3, label: name, detail: found[0]?.taskOfEntry ?? value, ...state, target: { kind, entryId: entry.id } };
   };
   if (kind === "support") {

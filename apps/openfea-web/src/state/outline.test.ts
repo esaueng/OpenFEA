@@ -65,6 +65,17 @@ describe("the outline", () => {
     expect(rows()[1]).toMatchObject({ status: "todo", note: "2 missing" });
   });
 
+  test("names each load that lacks its size, on the section too", async () => {
+    const { row, edit } = await outlined();
+    const unsized = (load: Study["loads"][number], id: string, type: string) => ({ ...load, id, type, parameters: { ...load.parameters, value: undefined } });
+    edit(({ loads, loadCases }) => ({
+      loads: [unsized(loads[0]!, "a", "force"), unsized(loads[0]!, "b", "pressure")] as never,
+      loadCases: loadCases?.map((loadCase) => ({ ...loadCase, loadIds: ["a", "b"] }))
+    }));
+    expect(row("load:b")).toMatchObject({ status: "todo", detail: "Type the pressure", note: "With its unit, such as 2 MPa or 300 psi." });
+    expect(row("step:loads")).toMatchObject({ status: "todo", detail: "Type the force of L1", note: "With its unit, such as 1.5 kN or 300 lbf. Type the pressure of L2. With its unit, such as 2 MPa or 300 psi." });
+  });
+
   test("marks the one entry that is wrong", async () => {
     const { row, edit, study, rows } = await outlined();
     edit(({ loads }) => ({ loads: [...loads, { ...loads[0]!, id: "bad", parameters: { ...loads[0]!.parameters, value: -1 } }] }));
