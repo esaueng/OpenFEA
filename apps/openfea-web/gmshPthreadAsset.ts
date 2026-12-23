@@ -4,9 +4,9 @@ import type { PluginOption } from "vite";
 // Worker whose options Vite cannot infer statically.
 //
 // A build ships the module as one file that starts its threads from itself.
-// The meshing worker, the validation worker and the pthreads all load that
-// file; bundled into each of them it would ship three times. The dev server
-// keeps the module in the graph and only gets a URL for the pthread entry.
+// The workers that mesh and the pthreads all load that file; bundled into the
+// workers it would ship twice. The dev server keeps the module in the graph
+// and only gets a URL for the pthread entry.
 //
 // The dev server serves node_modules files with a version query
 // (gmsh-core.mjs?v=<hash>), so match on the path without its query; otherwise

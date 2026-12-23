@@ -7,6 +7,7 @@ import react from "@vitejs/plugin-react";
 import { gmshPthreadAsset } from "./gmshPthreadAsset";
 import { kernelWasmAsset } from "./kernelWasmAsset";
 import { troikaFallbackFonts } from "./troikaFallbackFonts";
+import { workerEntries } from "./workerEntries";
 import { VitePWA } from "vite-plugin-pwa";
 import { DONT_CACHE_BUST_URLS, MAX_PRECACHE_FILE_BYTES, PRECACHE_GLOB_IGNORES, PRECACHE_GLOB_PATTERNS, SERVER_NAVIGATION_DENYLIST, SW_FORCE_REFRESH_SCRIPT } from "./src/lib/offlinePrecache";
 
@@ -17,9 +18,9 @@ const wasmMeshingDisabled = process.env.VITE_WASM_MESHING === "0";
 
 // When VITE_WASM_MESHING=0, swap the mesh worker client for a stub.
 // Rollup resolves dynamically imported modules before tree-shaking, so even
-// statically dead `import("./meshWorkerClient")` call sites trigger vite's
-// worker sub-build, which emits the meshWorker chunk plus the ~44 MB
-// gmsh-core.wasm asset into dist.
+// statically dead `import("./meshWorkerClient")` call sites make meshWorker an
+// entry of the build, which emits it plus the ~44 MB gmsh-core.wasm asset into
+// dist.
 function stubMeshWorkerClientWhenDisabled(): PluginOption {
   if (!wasmMeshingDisabled) return null;
   const clientStubPath = fileURLToPath(new URL("./src/workers/meshWorkerClient.disabled.ts", import.meta.url));
@@ -180,22 +181,7 @@ function offlineAssetCaching(): PluginOption {
 }
 
 export default defineConfig({
-  plugins: [react(), kernelWasmAsset(), wasmMeshingDisabled ? null : gmshPthreadAsset(), troikaFallbackFonts(), stubJsPdfHtmlDependencies(), stubMeshWorkerClientWhenDisabled(), compressGmshWasmForDeploy(), offlineAssetCaching()],
-  worker: {
-    format: "es",
-    // Worker sub-builds resolve their own imports, including nested worker
-    // clients and the mesher package. Keep opt-out stubs active there too.
-    plugins: () => [kernelWasmAsset(), stubMeshWorkerClientWhenDisabled(), ...(wasmMeshingDisabled ? [] : [gmshPthreadAsset()])],
-    // Keep schema parsing in a shared module chunk so each worker entry stays
-    // within the existing parse/compile budget as the schema library grows.
-    rolldownOptions: {
-      output: {
-        codeSplitting: {
-          groups: [{ name: "worker-schema", test: (id) => id.includes("/node_modules/.pnpm/zod@"), priority: 20 }]
-        }
-      }
-    }
-  },
+  plugins: [react(), workerEntries(), kernelWasmAsset(), wasmMeshingDisabled ? null : gmshPthreadAsset(), troikaFallbackFonts(), stubJsPdfHtmlDependencies(), stubMeshWorkerClientWhenDisabled(), compressGmshWasmForDeploy(), offlineAssetCaching()],
   optimizeDeps: {
     // Keep the Emscripten glue out of dev pre-bundling: esbuild would inline
     // it under /node_modules/.vite/deps, where its import.meta.url-relative
@@ -222,13 +208,19 @@ export default defineConfig({
           groups: [
             {
               name: "react-vendor",
-              test: (id) => id.includes("vite/preload-helper")
-                || id.includes("/node_modules/.pnpm/react@")
+              test: (id) => id.includes("/node_modules/.pnpm/react@")
                 || id.includes("/node_modules/.pnpm/react-dom@")
                 || id.includes("/node_modules/.pnpm/scheduler@"),
               priority: 30
             },
-            { name: "cad-import", test: /occt-import-js/, priority: 25 },
+            // The glue alone: the file that only needs the address of the .wasm must not load it.
+            { name: "cad-import", test: /occt-import-js\.js$/, priority: 25 },
+            {
+              // Small files of the start page that the workspace or a worker
+              // uses too. A chunk for each would add to the first download.
+              name: "start-shared",
+              test: /vite\/preload-helper|\/(analysisTypes|diagnosticSink|geometryFormats|resultVolume|sampleOptions|studyTypeLabels)\.ts$/
+            },
             {
               // Rolldown's maxSize splits the viewer dependency graph into
               // stable parse/compile tasks below the 500 KiB raw budget.

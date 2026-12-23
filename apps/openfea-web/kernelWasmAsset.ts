@@ -4,9 +4,9 @@ const GENERATED_CODE = /\/packages\/kernel\/dist\/generated\/(single|threads)\.j
 
 /**
  * Ships the numerical kernel as files. The package embeds its WebAssembly as
- * base64 text so that it runs anywhere without a fetch; a web build would then
- * carry a copy of the text in every worker that solves. The dev server keeps
- * the embedded text.
+ * base64 text so that it runs anywhere without a fetch; as JavaScript the text
+ * would be a third larger than the file and count against the budget for
+ * scripts. The dev server keeps the embedded text.
  */
 export function kernelWasmAsset(): PluginOption {
   return {
