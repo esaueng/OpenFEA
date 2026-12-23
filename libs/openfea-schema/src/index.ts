@@ -628,7 +628,7 @@ export const AcceptedPointSchema = z.object({
   point: z.enum(["corner", "held_edge"]),
   reason: z.string().trim().min(1).max(500),
   setupFingerprint: z.string().max(64),
-  /** The distance of `judgedFromMm` then. Absent where the study had none. */
+  /** The distance from which the stress was judged then. Absent for the one of the solve. */
   judgedFromMm: z.number().nonnegative().optional()
 });
 
@@ -849,7 +849,7 @@ const StressRegionPeakSchema = z.object({
 /**
  * What the rest of the part would carry if it started at another distance from
  * the corner or edge: from each `fromMm` on, up to the next, the highest stress
- * that lies farther away than that. The other one keeps its own distance. Zero
+ * that lies at least that far away. The other one keeps its own distance. Zero
  * is the highest stress of all, `usualMm` the one of `rest`.
  *
  * Every line where two faces meet has a distance that goes with the wall behind
@@ -858,6 +858,8 @@ const StressRegionPeakSchema = z.object({
  */
 const StressCurveSchema = z.object({
   usualMm: z.number().positive(),
+  /** The size of the element with the highest stress of the place, at most `usualMm`. Nearer than this the mesh does not tell, so its stress stays that of the place itself. */
+  meshMm: z.number().nonnegative(),
   steps: z.array(StressRegionPeakSchema.extend({ fromMm: z.number().nonnegative() })).min(1).max(64)
 });
 

@@ -631,7 +631,7 @@ describe("the distance from which the stress is judged", () => {
   type Curve = Array<[fromMm: number, stress: number]>;
   const at = (stress: number) => ({ stress, safetyFactor: YIELD / stress, pointMm: [stress, 2, 3] as [number, number, number] });
   /** A place with its curve, the usual distance being 4 mm. */
-  const curved = (values: Curve) => ({ ...at(values[0]![1]), bandMm: 4, curve: { usualMm: 4, steps: values.map(([fromMm, stress]) => ({ fromMm, ...at(stress) })) } });
+  const curved = (values: Curve) => ({ ...at(values[0]![1]), bandMm: 4, curve: { usualMm: 4, meshMm: Math.min(4, values[1]?.[0] ?? 0), steps: values.map(([fromMm, stress]) => ({ fromMm, ...at(stress) })) } });
   const withCurves = (regions: StressRegions): CaseValues => ({
     stress: Object.fromEntries(Object.entries(regions).map(([region, peak]) => [region, peak!.stress])),
     record: { stress: { elementPeak: regions.corner?.stress ?? regions.rest!.stress, regions } }
@@ -677,6 +677,12 @@ describe("the distance from which the stress is judged", () => {
     expect(answer.reasons).toContain("The elements at the sharp corner are too large to show the stress from 1 mm on, so this is the one at the sharp corner itself.");
     expect(actions(answer)).toEqual(["use_finer_mesh", "report"]);
     expect(actions(onCorner(from({ corner: 2 })))).toEqual(["report"]);
+    // The highest stress near the corner can also be beyond the distance, as at a hole beside it. A finer mesh does not change that.
+    const beside = corner([[0, 240], [2.5, 60]]);
+    beside.corner!.curve!.meshMm = 1;
+    const atHole = down(withCurves(beside), [], from({ corner: 2 }));
+    expect(atHole).toMatchObject({ kind: "no", next: [{ id: "report" }] });
+    expect(atHole.reasons.join()).not.toContain("too large");
   });
 
   test("at zero the corner itself is a finding, with the warning that finer meshes raise it", () => {

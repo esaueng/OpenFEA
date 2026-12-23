@@ -6,7 +6,7 @@ type Values = Array<[fromMm: number, stress: number, safetyFactor?: number]>;
 
 const pointMm: [number, number, number] = [1, 2, 3];
 const curve = (values: Values, usualMm = 4): StressCurve => ({
-  usualMm, steps: values.map(([fromMm, stress, safetyFactor]) => ({ fromMm, stress, pointMm, ...(safetyFactor ? { safetyFactor } : {}) }))
+  usualMm, meshMm: values[1]?.[0] ?? 0, steps: values.map(([fromMm, stress, safetyFactor]) => ({ fromMm, stress, pointMm, ...(safetyFactor ? { safetyFactor } : {}) }))
 });
 const place = (values: Values, usualMm?: number) => ({ stress: values[0]![1], pointMm, bandMm: 4, curve: curve(values, usualMm) });
 

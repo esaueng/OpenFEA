@@ -316,7 +316,10 @@ export function answerFor({ project, study, displayModel, result }: AnswerInput)
   const yieldFactor = elastic?.peak.safetyFactor ?? Number.POSITIVE_INFINITY;
   const isBeyondYield = yieldFactor < 1;
   // Closer than the elements there are large, the stress of the place itself is all the mesh can give.
-  const unresolved = open.find(({ id, judgedFrom }) => judgedFrom && strength?.region === "rest" && strength.peak.stress === strength.solved.regions[id]?.stress);
+  const unresolved = open.find(({ id, judgedFrom }) => {
+    const place = strength?.solved.regions[id];
+    return judgedFrom && strength?.region === "rest" && strength.peak.stress === place?.stress && judgedFrom.mm < place.curve!.meshMm;
+  });
   const notes = [
     ...(unresolved ? [`The elements at ${PLACE_NAMES[unresolved.id]} are too large to show the stress from ${unresolved.judgedFrom!.text} on, so this is the one at ${PLACE_NAMES[unresolved.id]} itself.`] : []),
     ...(canChoose ? [] : [`${EARLIER_VERSION}so its stress is judged from the usual distance. Run it again to judge it from the one you chose.`]),

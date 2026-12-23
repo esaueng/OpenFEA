@@ -154,18 +154,26 @@ function distancesFrom(region: OpenRegion, model: OpenFEAModelJson, map: Pick<St
     for (let start = 0; start < connectivity.length; start += nodesPerElement(type), element += 1) {
       const own = regionOfElement(map, element);
       if (own !== region && own !== "rest") continue;
+      const corners = connectivity.slice(start, start + 4);
       let { share, edge } = far;
-      for (let corner = 0; corner < 4; corner += 1) {
-        const node = nearestTo(connectivity[start + corner]!);
-        if (node.share < share) ({ share, edge } = node);
+      for (const corner of corners) {
+        const node = nearestTo(corner);
+        if (isNearer(node, { share, edge })) ({ share, edge } = node);
       }
       // Closer than its own size an element beside the edge does not tell, so it stays in.
-      const resolved = Math.max(share, Math.min(1, edge.elementSize / edge.bandWidth));
-      const isBeyond = (distance: number) => distance === 0 || (distance === usualMm ? own === "rest" : resolved > distance / usualMm);
+      const resolved = share < 1 ? Math.max(share, shareResolved(corners, edge, at)) : share;
+      const isBeyond = (distance: number) => distance === 0 || (distance === usualMm ? own === "rest" : resolved * usualMm >= distance * (1 - 1e-9));
       judgedSteps[element] = fromMm.findLastIndex(isBeyond) + 1;
     }
   }
   return { [region]: { usualMm, fromMm, judgedSteps } };
+}
+
+/** The size of an element by its corners, in shares of the band of an edge beside it and never more than one. */
+function shareResolved([a, b, c, d]: readonly number[], { bandWidth }: OpenEdge, at: (node: number) => Vec3): number {
+  // Each side belongs to two of the faces, so this is the mean of all six.
+  const size = (meanSide([a!, b!, c!], at) + meanSide([a!, b!, d!], at) + meanSide([a!, c!, d!], at) + meanSide([b!, c!, d!], at)) / 4;
+  return Math.min(1, size / bandWidth);
 }
 
 export interface PeakStressLocation {
@@ -270,6 +278,8 @@ export function regionPeaks(model: OpenFEAModelJson, map: StressRegionMap, resul
       const last = worstUpTo[steps - 1];
       if (steps && (last === undefined || demand(element) > demand(last))) worstUpTo[steps - 1] = element;
     });
+    const highest = worst[region]!;
+    const meshMm = usualMm * shareResolved(nodesOfElement(model, highest), map.edges[map.edgeOfElement[highest]!]!, nodeReader(model));
     const steps: Array<ReturnType<typeof peakAt> & { fromMm: number }> = [];
     let judged: number | undefined;
     for (let step = fromMm.length - 1; step >= 0; step -= 1) {
@@ -280,7 +290,7 @@ export function regionPeaks(model: OpenFEAModelJson, map: StressRegionMap, resul
         judged = candidate;
       }
     }
-    return { curve: { usualMm, steps: [{ fromMm: 0, ...peakAt(judged!) }, ...steps] } };
+    return { curve: { usualMm, meshMm, steps: [{ fromMm: 0, ...peakAt(judged!) }, ...steps] } };
   };
   const openPeak = (region: OpenRegion) => {
     const element = worst[region];
@@ -657,6 +667,9 @@ interface NearestEdge {
   edge: OpenEdge;
 }
 
+/** Where two lines meet, both are as near: the one with the thinner wall counts, whatever the order. */
+const isNearer = (one: NearestEdge, other: NearestEdge) => one.share < other.share || (one.share === other.share && one.edge.bandWidth < other.edge.bandWidth);
+
 /** Edges that lie close together and the box around them, halved until few are left, so that a point only looks at the ones near it. */
 interface EdgeTree {
   low: Vec3;
@@ -694,13 +707,13 @@ function nearestEdge(point: Vec3, { halves, edges }: EdgeTree, sofar: NearestEdg
     for (const edge of edges) {
       const distance = distanceToEdge(point, edge);
       const share = distance > 0 ? distance / edge.bandWidth : 0;
-      if (share < nearest.share) nearest = { share, edge };
+      if (isNearer({ share, edge }, nearest)) nearest = { share, edge };
     }
     return nearest;
   }
   const shares = [shareToBox(point, halves[0]), shareToBox(point, halves[1])] as const;
   for (const half of shares[0] <= shares[1] ? [0, 1] as const : [1, 0] as const) {
-    if (shares[half] < nearest.share) nearest = nearestEdge(point, halves[half], nearest);
+    if (shares[half] <= nearest.share) nearest = nearestEdge(point, halves[half], nearest);
   }
   return nearest;
 }

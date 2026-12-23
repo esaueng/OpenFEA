@@ -804,7 +804,7 @@ describe("buildReportData", () => {
     expect(withRun.rows.map((row) => [row[0], row[4], row[5]])).toEqual([["Coarse", "100 MPa", "60 MPa"], ["Medium", "140 MPa", "64 MPa"], ["Fine", "190 MPa", "66 MPa"], ["This run", "250 MPa", "66.5 MPa"]]);
 
     // Judged from another distance, the meshes are read from that one as well.
-    const beyond8 = <Regions extends { corner: { stress: number; pointMm: [number, number, number] } }>(regions: Regions, at0: number, at8: number) => ({ ...regions, corner: { ...regions.corner, curve: { usualMm: 5, steps: [{ fromMm: 0, stress: at0, pointMm: regions.corner.pointMm }, { fromMm: 8, stress: at8, pointMm: regions.corner.pointMm }] } } });
+    const beyond8 = <Regions extends { corner: { stress: number; pointMm: [number, number, number] } }>(regions: Regions, at0: number, at8: number) => ({ ...regions, corner: { ...regions.corner, curve: { usualMm: 5, meshMm: 5, steps: [{ fromMm: 0, stress: at0, pointMm: regions.corner.pointMm }, { fromMm: 8, stress: at8, pointMm: regions.corner.pointMm }] } } });
     const moved = report({
       study: { ...study, judgedFromMm: { corner: 8 } },
       project: withRecord({ ...record, setupFingerprint, rungs: inRegions.map((rung, index) => ({ ...rung, regions: beyond8(rung.regions, rung.regions.corner.stress, [50, 51, 52][index]!) })) }),

@@ -60,7 +60,7 @@ describe("what a static study asks of the part", () => {
 test("the stress regions of a solve and of a checked mesh are kept, and an unreadable one costs only itself", () => {
   const regions = { corner: { stress: 62.6, safetyFactor: 4.4, pointMm: [1, 2, 3], bandMm: 4, meshTooCoarse: true }, rest: { stress: 29, pointMm: [9, 2, 3] } };
   expect(StressRegionsSchema.parse(regions)).toEqual(regions);
-  const curve = { usualMm: 4, steps: [{ fromMm: 0, stress: 62.6, pointMm: [1, 2, 3] }, { fromMm: 4, stress: 29, safetyFactor: 9.5, pointMm: [9, 2, 3] }] };
+  const curve = { usualMm: 4, meshMm: 2, steps: [{ fromMm: 0, stress: 62.6, pointMm: [1, 2, 3] }, { fromMm: 4, stress: 29, safetyFactor: 9.5, pointMm: [9, 2, 3] }] };
   const curved = { ...regions, corner: { ...regions.corner, curve } };
   expect(StressRegionsSchema.parse(curved)).toEqual(curved);
   expect(StressRegionsSchema.parse({ ...regions, corner: { ...regions.corner, curve: { ...curve, steps: [] } } })).toEqual(regions);
