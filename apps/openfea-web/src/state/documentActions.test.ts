@@ -1,4 +1,4 @@
-import type { DisplayFace, Load, Study } from "@openfea/schema";
+import type { DisplayFace, Load, Study, SupportedStudyType } from "@openfea/schema";
 import type { OcctMesh } from "occt-import-js";
 import { describe, expect, test } from "vitest";
 import { buildStepFaceRegistry } from "../stepFaces";
@@ -161,6 +161,38 @@ describe("loads and supports that decide which bodies are meshed", () => {
     while (tray.study().meshSettings.status !== "complete") tray.documents.undo();
     expect(tray.study().meshSettings).toBe(meshSettings);
     expect(tray.meshedBodies()).toEqual([0]);
+  });
+
+  test.each<[string, SupportedStudyType, number[] | "all", boolean]>([
+    ["modal analysis, which has no loads,", "modal_analysis", "all", false],
+    ["thermal study, which has neither its loads nor its supports,", "steady_state_thermal", "all", false],
+    ["dynamic study, which has all of them,", "dynamic_structural", [0], true],
+    ["buckling study, which has all of them,", "linear_buckling", [0], true]
+  ])("a %s keeps the mesh only while the same bodies are meshed", async (_name, type, bodies, keeps) => {
+    const tray = await meshedTray();
+    const source = tray.study();
+
+    tray.documents.createStudyFromActive(type);
+
+    expect(tray.study().type).toBe(type);
+    expect(tray.meshedBodies()).toEqual(bodies);
+    expect(tray.study().meshSettings).toEqual(keeps ? source.meshSettings : { preset: source.meshSettings.preset, status: "not_started" });
+    expect(logOf(tray).join().includes("The next run builds a new mesh.")).toBe(!keeps);
+    expect(tray.store.getState().document.project!.studies[0]).toBe(source);
+  });
+
+  test("a copy keeps the mesh, and so does a study of another type where no body is left out", async () => {
+    const tray = await meshedTray();
+    const { id, meshSettings } = tray.study();
+    tray.documents.duplicateStudy(id);
+    expect(tray.study().id).not.toBe(id);
+    expect(tray.study().meshSettings).toBe(meshSettings);
+    expect(tray.meshedBodies()).toEqual([0]);
+
+    const beam = await meshedTray("payload-display-plate");
+    const { meshSettings: beamMesh } = beam.study();
+    beam.documents.createStudyFromActive("modal_analysis");
+    expect(beam.study().meshSettings).toBe(beamMesh);
   });
 
   test("another size of a load keeps the mesh, and so does every edit where no body is left out", async () => {
