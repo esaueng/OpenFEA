@@ -27,7 +27,7 @@ import { ResultTrust } from "./results/ResultTrust";
 import { ThermalFigures } from "./results/ThermalResultsPanel";
 
 export function ResultsPanel(props: RightPanelProps) {
-  const { resultSummary, resultsNote, answer = null, answerActions, study, displayModel, project, onAnswerAction, onOpenSheet } = props;
+  const { resultSummary, solverMeshSummary, resultsNote, answer = null, answerActions, study, displayModel, project, onAnswerAction, onOpenSheet } = props;
   if (!resultSummary) {
     return (
       <Panel title="Results">
@@ -46,7 +46,7 @@ export function ResultsPanel(props: RightPanelProps) {
       {isHeld && <GoalFindings {...props} answer={answer}>{study.type === "static_stress" && isStructuralResultSummary(resultSummary) ? <LoadCapacity {...props} resultSummary={resultSummary} /> : null}</GoalFindings>}
       <ResultTrust trust={trust} buttons={answerActions} onAction={onAnswerAction} onOpenSheet={onOpenSheet} />
       {answer && isAnalysisAnswer(answer) && answer.figuresAreUnreal
-        ? <div className="result-folds"><RunDetails summary={resultSummary} study={study} displayModel={displayModel} /></div>
+        ? <div className="result-folds"><RunDetails summary={resultSummary} study={study} displayModel={displayModel} solverMeshSummary={solverMeshSummary} /></div>
         : <Figures {...props} resultSummary={resultSummary} />}
       <ResultActions {...props} scope={isModeShapeResultSummary(resultSummary) ? "mode" : "state"} />
     </Panel>
@@ -93,6 +93,7 @@ function StructuralFigures(props: StructuralProps) {
     activeResultVariantId = resultVariants[0]?.id ?? "",
     resultProbes = [],
     resultProbeLimitReached = false,
+    solverMeshSummary,
     study,
     onRemoveResultProbe,
     onClearResultProbes
@@ -102,6 +103,7 @@ function StructuralFigures(props: StructuralProps) {
   const everywhere = staticAnswer?.openPoints.length ? ", everywhere" : "";
   const blockPreviewResults = shouldBlockPreviewResultsForDisplayModel(displayModel, resultSummary, resultFields, study);
   const unitsMissing = resultContractHasMissingUnits(resultSummary, resultFields);
+  const isStressAveraged = resultFields.some(({ type, location, surfaceMeshRef }) => type === "stress" && location === "node" && surfaceMeshRef);
   // A dynamic summary holds peaks over time, not the frame being scrubbed.
   const headlineLabels = structuralHeadlineLabels(resultSummary, safetyFactorBasis.shortLabel, activeVariant?.kind);
   const legacyResultWarning = legacyResultWarningForProvenance(resultSummary.provenance);
@@ -110,6 +112,7 @@ function StructuralFigures(props: StructuralProps) {
     <>
       <ResultPart title={activeVariant && resultVariants.length > 1 ? `Figures of ${activeVariant.name}` : "Figures"} outdated={resultsOutdated}>
         <Info label={`${headlineLabels.stress}${everywhere}`} value={formatResultMetric(resultSummary.maxStress, resultSummary.maxStressUnits)} />
+        {isStressAveraged && <p className="muted">This is the highest stress in one element, not averaged. The colors show averages at the nodes, so they can end lower.</p>}
         <Info label={headlineLabels.displacement} value={formatResultMetric(resultSummary.maxDisplacement, resultSummary.maxDisplacementUnits)} />
         {resultSummary.transient && <Info label="Time of the peak displacement" value={formatSeconds(resultSummary.transient.peakDisplacementTimeSeconds)} />}
         {/* A goal above has the one that leaves out what has no settled value. */}
@@ -158,7 +161,7 @@ function StructuralFigures(props: StructuralProps) {
             <SafetyFactorBasisControl basis={safetyFactorBasis} unitSystem={project.unitSystem} onChange={onSafetyFactorBasisChange} />
           </Collapsible>
         )}
-        <RunDetails summary={resultSummary} study={study} displayModel={displayModel} />
+        <RunDetails summary={resultSummary} study={study} displayModel={displayModel} solverMeshSummary={solverMeshSummary} />
       </div>
     </>
   );

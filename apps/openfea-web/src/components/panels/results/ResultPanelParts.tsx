@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { AlertTriangle } from "lucide-react";
-import type { DisplayModel, ResultSummary, Study } from "@openfea/schema";
+import type { DisplayModel, MeshSummary, ResultSummary, Study } from "@openfea/schema";
 import { resultTierChip, solverMethodLabel } from "../../../resultProvenance";
 import type { SettingHelpId } from "../../../settingHelp";
 import { formatMeshSourceLabel, formatResultProvenanceLabel, solverMethodForResult, solverRunnerLabelForResult } from "../../../unitDisplay";
@@ -42,17 +42,25 @@ export function ResultPart({ title, helpId, outdated = false, children }: { titl
 }
 
 /** How the figures were made. `children` are what one analysis has besides. */
-export function RunDetails({ summary, study, displayModel, children }: { summary: ResultSummary; study: Study; displayModel: DisplayModel; children?: ReactNode }) {
+export function RunDetails({ summary, study, displayModel, solverMeshSummary, children }: { summary: ResultSummary; study: Study; displayModel: DisplayModel; solverMeshSummary?: MeshSummary; children?: ReactNode }) {
+  const mesh = solverMeshSummary ?? study.meshSettings.summary;
   const method = solverMethodLabel(solverMethodForResult(summary, study));
   return (
     <Collapsible title="Run details" subtitle={method}>
       <Info label="Result source" value={resultSourceLabel(summary)} />
       <Info label="Mesh source" value={formatMeshSourceLabel(summary.provenance?.meshSource, displayModel)} />
+      {mesh && <Info label="Nodes" value={meshCount(mesh.nodes, mesh)} />}
+      {mesh && <Info label="Elements" value={meshCount(mesh.elements, mesh)} />}
       <Info label="Solver method" value={method} />
       <Info label="Runner" value={solverRunnerLabelForResult(summary.provenance)} />
       {children}
     </Collapsible>
   );
+}
+
+/** Before a mesh is made its preset only plans the counts. */
+function meshCount(count: number, { source }: MeshSummary): string {
+  return `${count.toLocaleString()}${source === "core_solver" ? "" : " (est.)"}`;
 }
 
 function resultSourceLabel(resultSummary: ResultSummary): string {

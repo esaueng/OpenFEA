@@ -12,6 +12,7 @@ export function ModalFigures({
   study,
   displayModel,
   resultSummary,
+  solverMeshSummary,
   resultsOutdated = false,
   selectedModeIndex = resultSummary.modes[0]?.modeIndex ?? 1
 }: RightPanelProps & { resultSummary: ModalResultSummary }) {
@@ -56,7 +57,7 @@ export function ModalFigures({
             </p>
           </Collapsible>
         )}
-        <RunDetails summary={resultSummary} study={study} displayModel={displayModel}>
+        <RunDetails summary={resultSummary} study={study} displayModel={displayModel} solverMeshSummary={solverMeshSummary}>
           {activeMode && (
             <>
               <SectionTitle>{`Shape ${activeMode.modeIndex}`}</SectionTitle>
@@ -79,6 +80,7 @@ export function BucklingFigures({
   study,
   displayModel,
   resultSummary,
+  solverMeshSummary,
   resultsOutdated = false
 }: RightPanelProps & { resultSummary: BucklingResultSummary }) {
   const { modes, reference } = resultSummary;
@@ -92,7 +94,7 @@ export function BucklingFigures({
         <p className="muted">{`A load factor multiplies ${scaledLoads(study)} at the same time.`}</p>
       </ResultPart>
       <div className="result-folds">
-        <RunDetails summary={resultSummary} study={study} displayModel={displayModel} />
+        <RunDetails summary={resultSummary} study={study} displayModel={displayModel} solverMeshSummary={solverMeshSummary} />
       </div>
     </>
   );

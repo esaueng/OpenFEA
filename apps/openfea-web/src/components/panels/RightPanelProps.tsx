@@ -2,7 +2,7 @@
    Panels import from here; they never import each other. */
 import { useEffect, useLayoutEffect } from "react";
 
-import type { CustomMaterial, DisplayFace, DisplayModel, MeshConnection, MeshLocalSize, Project, ResultField, ResultSummary, RunVariantRef, SafetyFactorBasis, Study, StudyGoal, SupportedStudyType } from "@openfea/schema";
+import type { CustomMaterial, DisplayFace, DisplayModel, MeshConnection, MeshLocalSize, MeshSummary, Project, ResultField, ResultSummary, RunVariantRef, SafetyFactorBasis, Study, StudyGoal, SupportedStudyType } from "@openfea/schema";
 import type { ResolvedSafetyFactorBasis } from "../../safetyFactorBasis";
 
 import type { ConnectionType } from "@openfea/study-core";
@@ -44,6 +44,8 @@ export interface RightPanelProps {
   sectionPlane?: SectionPlaneState;
   resultSummary: ResultSummary | null;
   resultFields?: ResultField[];
+  /** The mesh that the shown result was solved on. */
+  solverMeshSummary?: MeshSummary;
   /** What the safety factor in `resultSummary`/`resultFields` divides by (plan 036 R3.4); yield when absent. */
   safetyFactorBasis?: ResolvedSafetyFactorBasis;
   /** Stores a new basis on the study; results re-base without a re-run. */

@@ -6,7 +6,7 @@ import { Info } from "../PanelChrome";
 import type { RightPanelProps } from "../RightPanelProps";
 import { ResultPart, RunDetails } from "./ResultPanelParts";
 
-export function ThermalFigures({ project, study, displayModel, resultSummary, resultsOutdated }: RightPanelProps & { resultSummary: ThermalResultSummary }) {
+export function ThermalFigures({ project, study, displayModel, resultSummary, solverMeshSummary, resultsOutdated }: RightPanelProps & { resultSummary: ThermalResultSummary }) {
   const boundaryHeat = boundaryHeatReadout(resultSummary);
   return (
     <>
@@ -24,7 +24,7 @@ export function ThermalFigures({ project, study, displayModel, resultSummary, re
         {project.unitSystem === "US" && <p className="muted">Heat rates are shown in W.</p>}
       </ResultPart>
       <div className="result-folds">
-        <RunDetails summary={resultSummary} study={study} displayModel={displayModel} />
+        <RunDetails summary={resultSummary} study={study} displayModel={displayModel} solverMeshSummary={solverMeshSummary} />
       </div>
     </>
   );
