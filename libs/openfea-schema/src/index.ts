@@ -1141,7 +1141,7 @@ export const SolveRecordSchema = z.object({
     peakPointMm: Vec3Schema.optional(),
     peakSite: z.enum(["support_edge", "inside_corner", "elsewhere"]).optional(),
     distanceToSupportMm: z.number().nonnegative().optional(),
-    regions: StressRegionsSchema.optional()
+    regions: StressRegionsSchema.optional().catch(undefined)
   }).optional(),
   /** The body with the lowest safety factor and its material, where the bodies differ in strength. */
   governingBody: z.object({ body: z.string().max(256), material: z.string().max(256) }).optional(),
