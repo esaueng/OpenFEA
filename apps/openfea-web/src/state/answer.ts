@@ -680,16 +680,19 @@ const OBSTACLES = {
   displacement_size: { sentence: "The part moves too far for this analysis", step: "loads" }
 } as const satisfies Partial<Record<QualityLine["id"] | "load", Omit<Obstacle, "detail" | "solved">>>;
 
+/** Loads that cancel leave rounding errors, which are neither a stress nor a movement. */
+const isAtRest = ({ summary: { maxStress, safetyFactor = 0 }, movementMm }: SolvedCase) => (maxStress === 0 || safetyFactor > 1e12) && movementMm < 1e-12;
+
 /** The first of these measurements that is too far off to answer anything. */
 function obstacleOf(cases: readonly SolvedCase[], ids: ReadonlyArray<keyof typeof OBSTACLES>): Obstacle | undefined {
   for (const id of ids) {
     for (const solved of cases) {
-      const { quality, name, loadIds, summary } = solved;
+      const { quality, name, loadIds } = solved;
       // Loads that reach the part in another case cancel out in this one.
-      const isUnloaded = summary.maxStress === 0 && summary.maxDisplacement === 0
-        && !cases.some((other) => other.summary.maxStress > 0 && other.loadIds.some((id) => loadIds.includes(id)));
+      const isUnloaded = isAtRest(solved)
+        && !cases.some((other) => !isAtRest(other) && other.loadIds.some((id) => loadIds.includes(id)));
       const detail = id === "load"
-        ? isUnloaded && "Nothing in the part is stressed or moves. A load on a face that is held goes straight into the support."
+        ? isUnloaded && `Nothing in the part is stressed or moves. ${loadIds.length > 1 ? "The loads cancel each other, or are on faces that are held." : "A load on a face that is held goes straight into the support."}`
         : quality.find((line) => line.id === id && line.status === "concern")?.detail;
       if (detail) return { sentence: `${OBSTACLES[id].sentence}${forCase(name)}.`, detail, step: OBSTACLES[id].step, solved };
     }

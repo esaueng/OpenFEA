@@ -476,6 +476,9 @@ test("a load that goes straight into a support answers nothing", () => {
   // Loads that reach the part in another load case may cancel each other.
   const cancelled = variant("both", { stress: { rest: 0 }, movement: 0, summary: { maxStress: 0 } });
   expect(ask({ result: resultOf(variant("down", { stress: { rest: 60 } }), cancelled), study: withBoth }).kind).toBe("probably");
+  // What rounding leaves of loads that cancel is no stress with a safety factor of its own.
+  const rounded = variant("both", { stress: { rest: 3e-16 }, movement: 5e-19 });
+  expect(ask({ result: resultOf(rounded), study: withBoth })).toMatchObject({ kind: "undecided", sentence: "No load reaches the part.", reasons: ["Nothing in the part is stressed or moves. The loads cancel each other, or are on faces that are held."] });
 });
 
 describe("room", () => {
