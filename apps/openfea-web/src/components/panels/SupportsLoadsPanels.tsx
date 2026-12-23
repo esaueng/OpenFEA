@@ -30,6 +30,7 @@ import { WorkingSelectionBar } from "./NamedSelectionsDialog";
 import { isManagedNamedSelection, selectionFaceIds } from "../../namedSelections";
 import { selectionDisplayName } from "../../selectionLabels";
 import { loadMovedToFace, loadOnHoleFaces } from "../../state/loadCommands";
+import { facesThatStay } from "../../state/studyEdit";
 import { QuantityField } from "./QuantityField";
 import { RemotePointField, remotePointProblem } from "./RemotePointField";
 import { EffectLine, EntryPlacement, useEntryMove, useOpenEntry } from "./BoundaryFields";
@@ -1360,7 +1361,7 @@ export function LoadEditForm({ load, study, thermalStudies = [], displayModel, u
       {needsRemotePoint && <RemotePointField point={remotePoint} displayModel={displayModel} unitSystem={unitSystem} onChange={setRemotePoint} />}
       {needsOpposingFace && <OpposingFaceField value={secondarySelectionRef} options={secondaryFaceOptions} invalid={opposingFaceError !== null} onChange={setSecondarySelectionRef} />}
       {definition.caution && <Callout>{definition.caution}</Callout>}
-      <EntryPlacement selection={selectedRef} label={selectedRef ? selectionDisplayName(study, displayModel, selectedRef.id, unitSystem) : undefined} otherPlaces={definition.acrossCylinder ? 0 : load.selectionRefs?.length} move={canMove ? move : null} unitSystem={unitSystem} />
+      <EntryPlacement selection={selectedRef} label={selectedRef ? selectionDisplayName(study, displayModel, selectedRef.id, unitSystem) : undefined} stays={facesThatStay(load)} move={canMove ? move : null} unitSystem={unitSystem} />
       <RestOfHoleOffer count={missingFaces.length} added={completesHole} onToggle={() => setCompletedFaceId(completesHole ? null : directionFace.id)} />
       {formError && <p className="field-error" role="alert">{formError}</p>}
       <div className="edit-actions">
@@ -1607,7 +1608,7 @@ export function SupportEditForm({ support, study, displayModel, unitSystem, reta
           <EffectLine text={supportEffect({ type, parameters }, faces, displayModel, unitSystem) ?? pendingSupportEffect(type, faces)} />
         </>
       )}
-      <EntryPlacement selection={selectedRef} label={selectedRef ? selectionDisplayName(study, displayModel, selectedRef.id, unitSystem) : undefined} otherPlaces={support.selectionRefs?.length} move={move} unitSystem={unitSystem} />
+      <EntryPlacement selection={selectedRef} label={selectedRef ? selectionDisplayName(study, displayModel, selectedRef.id, unitSystem) : undefined} stays={facesThatStay(support)} move={move} unitSystem={unitSystem} />
       {formError && <p className="field-error" role="alert">{formError}</p>}
       <div className="edit-actions">
         <button className="primary" type="button" disabled={Boolean(error)} title={error ?? undefined} onClick={() => !error && save()}>Save</button>

@@ -6,12 +6,13 @@
   left: 0;
   z-index: var(--z-sticky-strip);
   width: max-content;
-  max-width: calc(100% - 2 * var(--sp-2));
+  max-width: min(420px, calc(100% - 2 * var(--sp-2)));
   color: var(--color-text);
   background: var(--color-surface);
   border: var(--border-strong);
   box-shadow: var(--shadow-panel);
   font-size: var(--fs-sm);
+  user-select: none;
   opacity: 0;
 }
 
@@ -40,6 +41,11 @@
   margin: 0;
   padding: var(--sp-1) var(--sp-3) var(--sp-1) var(--sp-25);
   line-height: 1.3;
+}
+
+.face-card button small {
+  display: block;
+  font-size: var(--fs-xs);
 }
 
 .face-card-actions > p > span {
@@ -178,6 +184,22 @@
     max-width: 100%;
     padding-block: 0;
     border-width: 0 1px 1px 0;
+  }
+
+  /* Low, and no wider than up to the view cube. */
+  .face-card {
+    max-width: calc(100% - 134px);
+  }
+
+  .face-card-actions,
+  .face-card-row:not(form) {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+  }
+
+  .face-card-actions > *,
+  .face-card-row:not(form) > * {
+    flex: none;
   }
 
   /* There is room for one of them. */

@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { createRef } from "react";
+import { createRef, StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { DisplayFace } from "@openfea/schema";
+import type { StepId } from "../../state/steps";
 import { sampleWorkspace } from "../../state/testSupport";
 import { createWorkspace, WorkspaceContext } from "../../state/workspace";
 import { useWorkspaceState } from "../../state/workspace";
@@ -18,11 +19,11 @@ afterEach(() => {
 
 const nameOf = ({ label }: DisplayFace) => ({ name: label, size: "60 × 40 mm", label: `${label} in the lists` });
 
-/** The card of these faces of the bracket, in Supports. */
-async function show(faceIds: string[], { behind = [], takesFocus = false }: { behind?: string[]; takesFocus?: boolean } = {}) {
+/** The card of these faces of the bracket, in Supports or another section. */
+async function show(faceIds: string[], { behind = [], takesFocus = false, step = "supports" }: { behind?: string[]; takesFocus?: boolean; step?: StepId } = {}) {
   const workspace = createWorkspace();
   const { store, selection } = workspace;
-  const sample = await sampleWorkspace("static_stress", { navigation: { activeStep: "supports" } });
+  const sample = await sampleWorkspace("static_stress", { navigation: { activeStep: step } });
   store.update(() => sample);
   const face = (id: string) => sample.document.displayModel!.faces.find((item) => item.id === id)!;
   const place: FaceCardPlace = { at: [1, 2, 3], behind };
@@ -31,7 +32,7 @@ async function show(faceIds: string[], { behind = [], takesFocus = false }: { be
   const element = createRef<HTMLDivElement>();
   // The view takes the card away once nothing asks for it.
   const View = () => useWorkspaceState((state) => state.selection.card !== null) && <FaceCard place={place} element={element} nameOf={nameOf} takesFocus={takesFocus} {...on} />;
-  render(<WorkspaceContext value={workspace}><View /></WorkspaceContext>);
+  render(<StrictMode><WorkspaceContext value={workspace}><View /></WorkspaceContext></StrictMode>);
   return { ...on, ...workspace, face, place, study: () => store.getState().document.project!.studies[0]! };
 }
 
@@ -118,6 +119,41 @@ describe("the card of a face", () => {
     expect(document.activeElement).toBe(button("Hold"));
     selection.closeCard();
     await vi.waitFor(() => expect(onLeave).toHaveBeenCalledOnce());
+  });
+
+  test("in Loads takes the keyboard at Force, which opens its form and holds nothing", async () => {
+    const { store, study } = await show(["face-web-front"], { takesFocus: true, step: "loads" });
+    const before = study().constraints;
+    expect(document.activeElement).toBe(button("Force"));
+    fireEvent.click(document.activeElement!);
+    expect(store.getState().drafts.askedForm).toBe("force");
+    expect(study().constraints).toBe(before);
+  });
+
+  test("its menu gives the keyboard back to its button", async () => {
+    await show(["face-web-front"], { takesFocus: true });
+    button("More for this face").focus();
+    fireEvent.click(button("More for this face"));
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(document.activeElement).toBe(button("More for this face"));
+  });
+
+  test("a press beside its controls leaves the keyboard where it is", async () => {
+    await show(["face-web-front"]);
+    expect(fireEvent.mouseDown(card().getByText("60 × 40 mm"))).toBe(false);
+    expect(fireEvent.mouseDown(button("Hold").querySelector("span")!)).toBe(true);
+  });
+
+  test("lists three of many entries, and the others in a menu", async () => {
+    const { store, documents, study, selection, face, place } = await show(["face-web-front"]);
+    for (const value of [1, 2, 3, 4, 5]) documents.addLoad("pressure", value, "selection-web-face", "Opposite normal");
+    selection.pickFace(face("face-web-front"), undefined, undefined, { intent: "replace", card: place });
+    const here = within(await screen.findByRole("group", { name: "Already here" }));
+    expect(here.getAllByRole("button").map(({ textContent }) => textContent!.split(" ")[0])).toEqual(["L2", "L3", "L4", "2"]);
+    fireEvent.click(here.getByRole("button", { name: "2 more here" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /^L6/ }));
+    expect(store.getState().navigation.openEntry).toEqual({ kind: "load", id: study().loads.at(-1)!.id });
   });
 });
 

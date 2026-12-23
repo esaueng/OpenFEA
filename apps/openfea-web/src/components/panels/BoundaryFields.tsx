@@ -33,11 +33,11 @@ export function useEntryMove(selectedFace: DisplayFace | null | undefined, ownFa
 }
 
 /** The entry's place, and the face picked in the viewer that it moves to. The line below is there before a pick, so the form does not move. */
-export function EntryPlacement({ selection, label, otherPlaces = 0, move, unitSystem }: { selection: NamedSelection | undefined; label: string | undefined; /** Places the entry acts on beside `selection`, which a move leaves alone. */ otherPlaces?: number; move: EntryMove | null; unitSystem: UnitSystem }) {
+export function EntryPlacement({ selection, label, stays = null, move, unitSystem }: { selection: NamedSelection | undefined; label: string | undefined; /** What to say of the other faces it acts on, which a move leaves alone. */ stays?: string | null; move: EntryMove | null; unitSystem: UnitSystem }) {
   // The stored face label carries the importer's mm² suffix; show it in the project's units.
   const pickedLabel = move?.picked ? stepFaceLabelForUnits(move.picked.label, move.picked.area, unitSystem) : null;
   const moving = Boolean(move?.target);
-  const effect = otherPlaces ? `takes the place of ${label ?? "its first face"} when saved; the other ${otherPlaces === 1 ? "face stays" : `${otherPlaces} faces stay`}` : "moves here when saved";
+  const effect = stays ? `takes the place of ${label ?? "its first face"} when saved; ${stays}` : "moves here when saved";
   return (
     <>
       <div role="status"><PlacementReadout selectedRef={selection} label={moving ? `${pickedLabel} (${effect})` : label} /></div>

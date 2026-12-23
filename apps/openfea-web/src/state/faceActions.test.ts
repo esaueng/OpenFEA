@@ -149,6 +149,18 @@ describe("while an entry is open", () => {
     expect(state().navigation.openEntry?.kind).toBe("load");
   });
 
+  test("moving one with several faces says which stay, before and after", async () => {
+    const { selection, pick, card, study, documents, store } = await picked(["face-web-front", "face-upright-left", "face-base-end"]);
+    card().actions[0]!.run();
+    const support = study().constraints.at(-1)!;
+    selection.openEntry("support", support.id);
+    pick("face-load-top");
+    expect(card().main).toMatchObject({ label: "Move FS 2 here", detail: "the other 2 faces stay" });
+    documents.updateSupport({ ...support, selectionRefs: support.selectionRefs!.slice(1) }, card().faces[0]);
+    expect(study().constraints.at(-1)!.selectionRefs).toHaveLength(1);
+    expect(logOf({ store })[0]).toBe("Support moved to Top load face; the other face stays.");
+  });
+
   test("a face it acts on already is no place to move it to", async () => {
     const { selection, pick, card, study } = await picked([], { step: "loads" });
     selection.openEntry("load", study().loads[0]!.id);

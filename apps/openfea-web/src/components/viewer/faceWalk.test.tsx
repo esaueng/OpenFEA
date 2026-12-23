@@ -56,6 +56,17 @@ test("Space adds and removes the face, and the walk goes on", () => {
   expect(told()).toMatch(/^Face 1 of/);
 });
 
+test("Enter on one of the picked faces opens the card for all of them, and on another picks that one alone", () => {
+  const { onSelectFace, press } = show({ selectedFaceId: faces[0]!.id, additionalSelectedFaceIds: [faces[1]!.id] });
+  press("ArrowRight");
+  press("Enter");
+  expect(onSelectFace.mock.lastCall![3]).toMatchObject({ intent: "keep" });
+  press("ArrowLeft");
+  press("Enter");
+  expect(onSelectFace.mock.lastCall![0]).toBe(faces.at(-1));
+  expect(onSelectFace.mock.lastCall![3]).toMatchObject({ intent: "replace" });
+});
+
 test("the walk starts at the picked face, and ends with Escape or when the keyboard leaves", () => {
   const { press, told, view } = show({ selectedFaceId: faces[0]!.id });
   press("ArrowRight");

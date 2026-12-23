@@ -3,7 +3,7 @@ import { createLoad, LOAD_DEFINITIONS, STUDY_TYPES } from "@openfea/study-core";
 import { directionForLoadType, directionParametersFor, type LoadDirectionChoice, type PayloadLoadMetadata, type PayloadObjectSelection } from "../loadPreview";
 import { namedSelectionAssignmentTarget } from "../namedSelections";
 import { nextLoadLabel } from "../supportLabels";
-import { additionalSelectionRefs, patchedStudy, selectionPatchForFace, type StudyEdit } from "./studyEdit";
+import { additionalSelectionRefs, movedMessage, patchedStudy, selectionPatchForFace, type StudyEdit } from "./studyEdit";
 
 export interface AddLoadInput {
   type: SupportedLoadType;
@@ -83,7 +83,7 @@ export function updateLoadInStudy(study: Study, load: Load, targetFace?: Display
       ...(moved ? { namedSelections: moved.namedSelections } : {}),
       loads: study.loads.map((item) => (item.id === load.id ? moved?.load ?? load : item))
     }),
-    message: targetFace ? `Load moved to ${targetFace.label}.` : "Load updated."
+    message: targetFace ? movedMessage("Load", load, targetFace) : "Load updated."
   };
 }
 

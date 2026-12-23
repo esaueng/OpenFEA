@@ -6,6 +6,7 @@ import { managedNamedSelections, selectionFaceIds } from "../namedSelections";
 import { navigateToStep } from "./navigation";
 import type { EntryKind } from "./outline";
 import { say } from "./runtime";
+import { facesThatStay } from "./studyEdit";
 import type { Workspace } from "./workspace";
 import { NEW_LOAD, patchSlice, studyOf, type WorkspaceState } from "./workspaceState";
 
@@ -13,6 +14,8 @@ import { NEW_LOAD, patchSlice, studyOf, type WorkspaceState } from "./workspaceS
 export interface FaceAction {
   id: string;
   label: string;
+  /** What the label alone does not say. */
+  detail?: string;
   key?: string;
   /** Why it cannot be done here. */
   unavailable?: string;
@@ -121,11 +124,12 @@ function moveAction({ edits, select, selection }: FaceWorkspace, state: Workspac
   const row = openEntry && select.outline(state).find(({ target }) => target.kind === openEntry.kind && target.entryId === openEntry.id);
   if (!row) return undefined;
   const ownFaces = facesOfEntry(study, openEntry.kind, openEntry.id);
-  const carriesPayload = openEntry.kind === "load" && study.loads.find(({ id }) => id === openEntry.id)?.type === "gravity";
-  if (!ownFaces.length || carriesPayload || ownFaces.includes(faceIds[0]!)) return undefined;
+  const entry = (openEntry.kind === "support" ? study.constraints : study.loads).find(({ id }) => id === openEntry.id);
+  if (!entry || !ownFaces.length || entry.type === "gravity" || ownFaces.includes(faceIds[0]!)) return undefined;
   return {
     id: "move",
     label: `Move ${row.label} here`,
+    detail: facesThatStay(entry) ?? undefined,
     run: () => {
       edits.moveEntry();
       selection.closeCard();

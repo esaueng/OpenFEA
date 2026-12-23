@@ -13,8 +13,9 @@ import { type FaceName, faceNameText } from "./faceNames";
 import { viewCubeBox } from "./gizmo/viewCubeLayout";
 import "../../styles/face-card.css";
 
-/** A card with more buttons than this for the faces behind would hide the part they are in. */
+/** A card with more buttons than these would hide the part. */
 const MAX_BEHIND = 3;
+const MAX_ENTRIES = 3;
 
 interface FaceCardProps {
   place: FaceCardPlace;
@@ -42,7 +43,7 @@ export function FaceCard({ place, element, nameOf, takesFocus, onLeave, onPoint,
 
   useLayoutEffect(() => {
     const card = element.current!;
-    if (takesFocus) card.querySelector<HTMLElement>(".primary, button")?.focus();
+    if (takesFocus) (card.querySelector<HTMLElement>(".primary") ?? card.querySelector("button"))?.focus();
     const resized = new ResizeObserver(() => invalidate());
     resized.observe(card);
     return () => {
@@ -61,11 +62,12 @@ export function FaceCard({ place, element, nameOf, takesFocus, onLeave, onPoint,
     const face = state.document.displayModel?.faces.find((item) => item.id === id);
     return face ? [{ face, deeper: place.behind.slice(index + 1) }] : [];
   }).slice(0, MAX_BEHIND);
+  const moreEntries = entries.slice(MAX_ENTRIES);
   const keys = state.preferences.singleKeyShortcuts;
   const menu = [...others, { id: "name", label: named ? "Rename…" : "Name this face…", run: () => setNaming(true) }];
 
   return (
-    <div ref={element} className="face-card" role="group" aria-label={`Actions for ${faceNameText(title)}`}>
+    <div ref={element} className="face-card" role="group" aria-label={`Actions for ${faceNameText(title)}`} onMouseDown={keepFocus}>
       <div className="face-card-actions">
         <p title={faces.map((face) => nameOf(face).label).join(", ")}>
           <strong>{title.name}</strong>
@@ -81,9 +83,10 @@ export function FaceCard({ place, element, nameOf, takesFocus, onLeave, onPoint,
       {entries.length ? (
         <div className="face-card-row" role="group" aria-label="Already here">
           <span aria-hidden="true">Here:</span>
-          {entries.map(({ kind, id, label, detail }) => (
+          {entries.slice(0, MAX_ENTRIES).map(({ kind, id, label, detail }) => (
             <button key={id} type="button" title={`Open ${label}`} onClick={() => selection.openEntry(kind, id)}><strong>{label}</strong> {detail}</button>
           ))}
+          {moreEntries.length ? <MenuButton label={`${moreEntries.length} more here`} items={() => moreEntries.map(({ kind, id, label, detail }) => ({ id, label: detail ? `${label}, ${detail}` : label, run: () => selection.openEntry(kind, id) }))}>{moreEntries.length} more</MenuButton> : null}
         </div>
       ) : null}
       {behind.length ? (
@@ -98,10 +101,15 @@ export function FaceCard({ place, element, nameOf, takesFocus, onLeave, onPoint,
   );
 }
 
-function ActionButton({ action: { label, key, unavailable }, main, hint, onRun }: { action: FaceAction; main: boolean; hint: boolean; onRun: () => void }) {
+/** A press beside the controls of the card leaves the keyboard where it is. */
+function keepFocus(event: MouseEvent) {
+  if (!(event.target as Element).closest("button, input")) event.preventDefault();
+}
+
+function ActionButton({ action: { label, detail, key, unavailable }, main, hint, onRun }: { action: FaceAction; main: boolean; hint: boolean; onRun: () => void }) {
   return (
     <button type="button" className={main ? "primary" : undefined} aria-disabled={unavailable ? true : undefined} title={unavailable} aria-keyshortcuts={key && hint ? key : undefined} onClick={onRun}>
-      {label}
+      <span>{label}{detail ? <small>{detail}</small> : null}</span>
       {key && hint ? <kbd aria-hidden="true">{key}</kbd> : null}
     </button>
   );

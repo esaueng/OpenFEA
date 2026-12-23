@@ -185,9 +185,12 @@ export function CadViewer(props: CadViewerProps) {
   const { faceCard } = props;
   const card = useRef<HTMLDivElement>(null);
   const [cardTakesFocus, setCardTakesFocus] = useState(false);
+  const focusView = () => canvas.current?.closest<HTMLElement>(".viewer-canvas")?.focus({ preventScroll: true });
   /** For a face that was not clicked itself. */
   const pickFace = (face: DisplayFace, { withKeyboard, intent = "replace", place = { at: face.center, behind: [] } }: { withKeyboard: boolean; intent?: PickIntent; place?: FaceCardPlace }) => {
     setCardTakesFocus(withKeyboard);
+    // Enter acts on the picked face in the view, not on the button that was clicked.
+    if (!withKeyboard) focusView();
     props.onSelectFace(face, face.center, undefined, { intent, card: props.activeStep === "connections" ? null : place });
   };
   const handleViewKey = (event: KeyboardEvent<HTMLElement>) => {
@@ -198,7 +201,7 @@ export function CadViewer(props: CadViewerProps) {
       props.onCloseFaceCard?.();
     } else if (event.key === "Enter" && walked >= 0) {
       setWalkedFaceId(null);
-      pickFace(faces[walked]!, { withKeyboard: true });
+      pickFace(faces[walked]!, { withKeyboard: true, intent: pickedFaceIds.includes(faces[walked]!.id) ? "keep" : "replace" });
     } else if (event.key === "Enter") {
       card.current?.querySelector<HTMLElement>(".primary")?.click();
     } else if (event.key === " " && walked >= 0) {
@@ -445,7 +448,7 @@ export function CadViewer(props: CadViewerProps) {
           element={card}
           nameOf={nameOf}
           takesFocus={cardTakesFocus}
-          onLeave={() => canvas.current?.closest<HTMLElement>(".viewer-canvas")?.focus({ preventScroll: true })}
+          onLeave={focusView}
           onPoint={setPointedFaceId}
           onPickBehind={(face, place, withKeyboard) => pickFace(face, { withKeyboard, place })}
         />

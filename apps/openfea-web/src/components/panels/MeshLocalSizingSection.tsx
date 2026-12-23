@@ -41,7 +41,8 @@ type Props = {
 } & Pick<RightPanelProps, "askedForm" | "onAskedFormOpened">;
 
 export function MeshLocalSizingSection({ study, displayModel, selectedFace, unitSystem, meshPlan, disabled, onChange, askedForm, onAskedFormOpened }: Props) {
-  const newForm = useAskedForm(askedForm, onAskedFormOpened);
+  // The size that is offered comes with the plan, and would push a cursor that is there before it to its end.
+  const newForm = useAskedForm(meshPlan && askedForm, onAskedFormOpened);
   const rules = study.meshSettings.localSizing ?? [];
   const [typedMm, setTypedMm] = useState<number | null>(null);
   const newSize = useNewEntryEdit(study.meshSettings.localSizing, { noun: "local mesh size", button: "Add to selected face" });

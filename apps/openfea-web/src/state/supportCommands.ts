@@ -1,7 +1,7 @@
 import type { Constraint, DisplayFace, Study } from "@openfea/schema";
 import { namedSelectionAssignmentTarget } from "../namedSelections";
 import { newSupport, type SupportOptions } from "../supportEntries";
-import { patchedStudy, selectionPatchForFace, type StudyEdit } from "./studyEdit";
+import { movedMessage, patchedStudy, selectionPatchForFace, type StudyEdit } from "./studyEdit";
 
 /**
  * Adds a support to the picked face, or to the reused named selection while the
@@ -38,7 +38,7 @@ export function updateSupportInStudy(study: Study, support: Constraint, targetFa
       ...(retarget ? { namedSelections: retarget.namedSelections } : {}),
       constraints: study.constraints.map((item) => (item.id === support.id ? nextSupport : item))
     }),
-    message: retarget && targetFace ? `Support moved to ${targetFace.label}.` : "Support updated."
+    message: targetFace ? movedMessage("Support", support, targetFace) : "Support updated."
   };
 }
 
