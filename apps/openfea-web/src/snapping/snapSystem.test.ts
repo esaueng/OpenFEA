@@ -1,11 +1,12 @@
 import { describe, expect, test } from "vitest";
 import * as THREE from "three";
+import { ignoreRays } from "../components/viewer/annotations/marks";
 import { inferConstraintSuggestion } from "./constraintInference";
 import { queryHoveredEntity } from "./geometryQuery";
 import { generateSnapCandidates } from "./snapGenerator";
 import { getSnapSuggestion, smoothSnapPoint } from "./snapController";
 import { selectBestSnapCandidate } from "./snapScoring";
-import { disableSnapOverlayRaycast, isSnapOverlayObject, snapConstructionGuides, snapIndicatorStyle, snapMeasurementGuides, snapMeasurementRuler, snapOverlayUserData, snapPreviewArrowStyle } from "./Visualization";
+import { SNAP_INDICATOR, SNAP_PREVIEW_ARROW, isSnapOverlayObject, snapConstructionGuides, snapMeasurementGuides, snapMeasurementRuler, snapOverlayUserData } from "./Visualization";
 import type { CursorRay, HoveredEntity, SnapCandidate } from "./types";
 
 function rayToward(point: [number, number, number]): CursorRay {
@@ -194,10 +195,11 @@ describe("constraint inference and controller", () => {
 
 describe("snap visualization guides", () => {
   test("keeps snap overlays out of pointer picking", () => {
-    const intersections: unknown[] = [];
-
-    expect(disableSnapOverlayRaycast(undefined, intersections as never[])).toBeUndefined();
-    expect(intersections).toHaveLength(0);
+    const mark = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial());
+    const ray = new THREE.Raycaster(new THREE.Vector3(0.2, 0.1, 1), new THREE.Vector3(0, 0, -1));
+    expect(ray.intersectObject(mark)).toHaveLength(1);
+    mark.raycast = ignoreRays;
+    expect(ray.intersectObject(mark)).toHaveLength(0);
   });
 
   test("marks snap overlay descendants for placement click fallback", () => {
@@ -214,16 +216,15 @@ describe("snap visualization guides", () => {
   });
 
   test("keeps the cursor placement marker visually compact", () => {
-    expect(snapIndicatorStyle({ candidateKind: "face-unit" })).toMatchObject({
+    expect(SNAP_INDICATOR).toMatchObject({
       ringInnerRadius: 0.032,
       ringOuterRadius: 0.044,
       dotRadius: 0.013
     });
-    expect(snapPreviewArrowStyle()).toMatchObject({
+    expect(SNAP_PREVIEW_ARROW).toEqual({
       length: 0.28,
       lineWidth: 1.45,
-      opacity: 0.58,
-      showHead: false
+      opacity: 0.58
     });
   });
 
@@ -239,8 +240,8 @@ describe("snap visualization guides", () => {
     });
 
     expect(guides).toEqual([
-      { kind: "centerline", points: [[-0.46, 0, 1], [0.46, 0, 1]], color: "#4da3ff", lineWidth: 2.2, opacity: 0.72 },
-      { kind: "centerline", points: [[0, -0.46, 1], [0, 0.46, 1]], color: "#4da3ff", lineWidth: 2.2, opacity: 0.72 }
+      { kind: "centerline", points: [[-0.46, 0, 1], [0.46, 0, 1]], lineWidth: 2.2, opacity: 0.72 },
+      { kind: "centerline", points: [[0, -0.46, 1], [0, 0.46, 1]], lineWidth: 2.2, opacity: 0.72 }
     ]);
   });
 
@@ -269,7 +270,7 @@ describe("snap visualization guides", () => {
     expect(ruler.lineWidth).toBeLessThan(1.3);
     expect(ruler.opacity).toBeLessThan(0.7);
     expect(ruler.fontSize).toBeLessThan(0.06);
-    expect(ruler.outlineWidth).toBeLessThan(0.006);
+    expect(ruler.outlineWidth).toBeLessThan(0.012);
     expect(ruler.line[0][2]).toBeCloseTo(1.014);
     expect(ruler.labelPosition[1]).toBeLessThan(0);
   });
@@ -293,8 +294,8 @@ describe("snap visualization guides", () => {
     });
 
     expect(guides).toEqual([
-      { kind: "alignment", points: [[-1, 0, 0], [1, 0, 0]], color: "#63e6be", lineWidth: 3.4, opacity: 0.88 },
-      { kind: "midpoint-tick", points: [[0, -0.14, 0], [0, 0.14, 0]], color: "#f8d77b", lineWidth: 3, opacity: 0.96 }
+      { kind: "alignment", points: [[-1, 0, 0], [1, 0, 0]], lineWidth: 3.4, opacity: 0.88 },
+      { kind: "midpoint-tick", points: [[0, -0.14, 0], [0, 0.14, 0]], lineWidth: 3, opacity: 0.96 }
     ]);
   });
 });

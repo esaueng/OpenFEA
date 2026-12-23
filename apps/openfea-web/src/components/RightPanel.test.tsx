@@ -2210,7 +2210,7 @@ describe("2026-09 interaction review stage 0 guards", () => {
     const html = renderPanel("mesh", { displayModel: stlModel });
 
     expect(html).toContain("OpenFEA cannot build a volume mesh from a triangle mesh");
-    expect(html).toMatch(/<button class="primary wide" type="button" disabled="" aria-label="Generate mesh"/);
+    expect(html).toMatch(/<button class="outline-action wide" type="button" disabled="" aria-label="Generate mesh"/);
     expect(renderPanel("mesh")).not.toContain("triangle mesh");
   });
 
@@ -2241,7 +2241,7 @@ describe("2026-09 interaction review stage 0 guards", () => {
     });
     const html = renderPanel("loads", { study: thermal });
 
-    expect(html).toContain("L1 · Heat flux · 10,000 W/m²");
+    expect(html).toContain('<span class="load-mark">L1</span> · Heat flux · 10,000 W/m²');
     expect(html).not.toContain("direction");
   });
 });
@@ -2299,7 +2299,7 @@ describe("mesh step shows the size it asks for and the mesh it made (2026-09 rev
       meshSettings: { preset: "medium", status: "complete", summary: { nodes: 1030, elements: 489, warnings: [], source: "wasm_gmsh", artifacts: { actualCoreModel: { model: {} } } } as Study["meshSettings"]["summary"] }
     };
     expect(renderPanel("mesh", { study: meshed, onViewModeChange: vi.fn() })).toContain("Show mesh in viewer");
-    expect(renderPanel("mesh", { study: meshed, viewMode: "mesh", onViewModeChange: vi.fn() })).toContain("Hide mesh");
+    expect(renderPanel("mesh", { study: meshed, viewMode: "mesh", onViewModeChange: vi.fn() })).toMatch(/class="secondary wide mesh-view-toggle" aria-pressed="true">.*?Hide mesh/);
     const estimated: Study = { ...study, meshSettings: { preset: "medium", status: "complete", summary: { nodes: 10, elements: 4, warnings: [] } } };
     expect(renderPanel("mesh", { study: estimated })).not.toContain("Show mesh in viewer");
   });

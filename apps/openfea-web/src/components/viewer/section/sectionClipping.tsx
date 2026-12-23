@@ -84,8 +84,8 @@ export function SectionClippingController({ state, bounds }: { state: SectionPla
   return null;
 }
 
-export const SECTION_CAP_COLOR_DARK = "#5b6878";
-export const SECTION_CAP_COLOR_LIGHT = "#9aa6b4";
+export const SECTION_CAP_COLOR_DARK = "#5a6168";
+export const SECTION_CAP_COLOR_LIGHT = "#a7aeb5";
 
 /**
  * On the section plane, above the model along world up (Z), or past the far Y edge for a Z
@@ -104,5 +104,5 @@ export function openSectionLabelPosition(state: SectionPlaneState, bounds: THREE
 
 export function OpenSectionLabel({ bounds, state }: { bounds: THREE.Box3; state: SectionPlaneState }) {
   const position = openSectionLabelPosition(state, bounds);
-  return position && <SceneLabel label="Open section" position={position.toArray()} tone="section" scale={boundaryMarkerScale(bounds)} />;
+  return position && <SceneLabel label="Open section" position={position.toArray()} scale={boundaryMarkerScale(bounds)} />;
 }

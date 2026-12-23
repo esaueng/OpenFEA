@@ -244,7 +244,7 @@ export function createViewerLoadMarkers({ study, loadPreviews = [], draftLoadPre
     if (!marker) return [];
     const stackIndex = faceCounts.get(marker.faceId) ?? 0;
     faceCounts.set(marker.faceId, stackIndex + 1);
-    return [{ ...marker, labelIndex: labelIndex++, stackIndex }];
+    return [{ ...marker, labelIndex: labelIndex++, stackIndex, ...(previewsById.has(load.id) && { edited: true }) }];
   });
   const draftMarker = markerFromDraftLoadPreview(draftLoadPreview, study, faceCounts, labelIndex, displayModel);
   return draftMarker ? [...markers, draftMarker] : markers;
@@ -300,17 +300,13 @@ export function loadMarkerViewportPresentation(marker: ViewerLoadMarker) {
     return {
       label: targetLabel ? `${loadMarkerOrdinalLabel(marker)} ${targetLabel}` : loadMarkerOrdinalLabel(marker),
       showArrow: false,
-      showLeader: true,
-      tone: "payload-mass" as const,
-      color: "#34d399"
+      showLeader: true
     };
   }
   return {
     label: loadMarkerDisplayLabel(marker),
     showArrow: marker.type !== "temperature",
-    showLeader: false,
-    tone: "load" as const,
-    color: "#f59e0b"
+    showLeader: false
   };
 }
 

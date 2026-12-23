@@ -1,0 +1,42 @@
+import { Line } from "@react-three/drei";
+import * as THREE from "three";
+import { useSceneColors } from "../viewerContexts";
+
+const RIM = 0.01;
+
+/** A mark is only seen. The part behind it stays what a click picks. */
+export const ignoreRays = () => undefined;
+
+interface MarkStyle {
+  tone?: "load" | "text";
+  opacity?: number;
+  depthTest?: boolean;
+}
+
+/** A line that lies on the part. Its rim has the colour of the view's ground, so it reads on grey, on a picked face and on a result. */
+export function MarkLine({ points, lineWidth, tone = "text", opacity = 1, depthTest = true }: MarkStyle & { points: [number, number, number][]; lineWidth: number }) {
+  const colors = useSceneColors();
+  return (
+    <>
+      <Line points={points} color={colors.ground} lineWidth={lineWidth + 2} transparent opacity={opacity} depthTest={depthTest} renderOrder={20} raycast={ignoreRays} />
+      <Line points={points} color={colors[tone]} lineWidth={lineWidth} transparent opacity={opacity} depthTest={depthTest} renderOrder={21} raycast={ignoreRays} />
+    </>
+  );
+}
+
+/** A ring with the same rim; an inner radius of 0 makes it a dot. */
+export function MarkRing({ inner, outer, tone = "text", opacity = 0.95, depthTest = false }: MarkStyle & { inner: number; outer: number }) {
+  const colors = useSceneColors();
+  return (
+    <>
+      <mesh renderOrder={20} raycast={ignoreRays}>
+        <ringGeometry args={[Math.max(0, inner - RIM), outer + RIM, 36]} />
+        <meshBasicMaterial color={colors.ground} side={THREE.DoubleSide} depthTest={depthTest} depthWrite={false} toneMapped={false} transparent opacity={opacity} />
+      </mesh>
+      <mesh renderOrder={21} raycast={ignoreRays}>
+        <ringGeometry args={[inner, outer, 36]} />
+        <meshBasicMaterial color={colors[tone]} side={THREE.DoubleSide} depthTest={depthTest} depthWrite={false} toneMapped={false} transparent opacity={opacity} />
+      </mesh>
+    </>
+  );
+}

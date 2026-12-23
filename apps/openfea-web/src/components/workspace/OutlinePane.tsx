@@ -217,7 +217,7 @@ function Row({ row, selected, tabStop, renaming, onOpen, onFocus, onKeyDown, onM
         ? <RenameField studyId={target.studyId} name={row.label} onDone={onRenamed} />
         : (
           <span className="outline-row-text">
-            <span className="outline-row-label">{row.label}</span>
+            <span className={target.kind === "load" ? "outline-row-label load-mark" : "outline-row-label"}>{row.label}</span>
             {isStudy ? <small>{[row.detail, row.note].filter(Boolean).join(" · ")}</small> : row.detail ? <span className="outline-row-detail">{row.detail}</span> : null}
           </span>
         )}

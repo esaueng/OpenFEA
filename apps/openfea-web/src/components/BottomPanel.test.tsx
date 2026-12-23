@@ -41,7 +41,6 @@ describe("BottomPanel", () => {
       <BottomPanel
         status="Results ready"
         logs={[{ message: "Ready", at: 1714000000000 }]}
-        meshStatus="Ready"
         solverStatus="Complete"
         onClearLogs={() => undefined}
       />
@@ -64,7 +63,6 @@ describe("BottomPanel", () => {
       <BottomPanel
         status="Ready"
         logs={[{ message: "Ready", at: 1714000000000 }]}
-        meshStatus="Ready"
         solverStatus="Idle"
         onClearLogs={() => undefined}
       />
@@ -82,14 +80,12 @@ describe("BottomPanel", () => {
       <BottomPanel
         status="OpenFEA Core solve failed: singular matrix."
         logs={[{ message: "OpenFEA Core solve failed: singular matrix.", at: 1714000000000 }]}
-        meshStatus="Ready"
         solverStatus="Idle"
         onClearLogs={() => undefined}
       />
     );
 
-    expect(html).toContain(">Solve failed</span>");
-    expect(html).not.toContain('class="status-state ready"');
+    expect(html).toContain('<span class="status-state error"><i></i><span class="status-state-label">Solve failed</span></span>');
   });
 
   test("defines visible and assistive copy-log feedback inside the logs drawer", () => {
@@ -116,7 +112,7 @@ describe("BottomPanel", () => {
   test("only claims results are ready when the solver actually finished one", () => {
     const pill = (status: string, solverStatus: string) =>
       renderToStaticMarkup(
-        <BottomPanel status={status} logs={[]} meshStatus="Ready" solverStatus={solverStatus} onClearLogs={() => undefined} />
+        <BottomPanel status={status} logs={[]} solverStatus={solverStatus} onClearLogs={() => undefined} />
       );
 
     // A mesh-convergence study leaves the working mesh and the active results untouched,
@@ -134,7 +130,6 @@ describe("BottomPanel", () => {
       <BottomPanel
         status="Could not open local project."
         logs={[{ message: "Could not open local project.", at: 1714000000000 }]}
-        meshStatus="Ready"
         solverStatus="Idle"
         onClearLogs={() => undefined}
       />
@@ -244,9 +239,13 @@ describe("BottomPanel", () => {
 
   test("shows the status dot, status text and study summary, with Help · Logs · Feedback on the right", () => {
     const html = renderToStaticMarkup(
-      <BottomPanel status="Ready" logs={[]} meshStatus="Ready" solverStatus="Idle" studySummary="1 support, 1 load" onClearLogs={() => undefined} />
+      <BottomPanel status="Ready" logs={[]} solverStatus="Idle" studySummary="1 support, 1 load" onClearLogs={() => undefined} />
     );
     expect(html).toContain('<span class="status-state ready"><i></i><span class="status-state-label">Ready</span></span>');
+    // "Ready" judges nothing: green is for a goal that is met, orange for something open.
+    const css = readFileSync(resolve(__dirname, "../styles/app.css"), "utf8");
+    expect(css).toMatch(/\n\.status-state i \{[^}]*background: var\(--color-text-subtle\);/);
+    expect(css).not.toContain(".status-state.ready");
     expect(html).toContain('<span class="status-summary">1 support, 1 load</span>');
     // Tips now lives under Help; there is no separate Tips tab.
     expect(textContent(html)).not.toContain("Tips");
@@ -260,12 +259,12 @@ describe("BottomPanel", () => {
 
   test("shows the latest message in a polite live region, not only the derived state word", () => {
     const html = renderToStaticMarkup(
-      <BottomPanel status="Support added." logs={[]} meshStatus="Ready" solverStatus="Idle" onClearLogs={() => undefined} />
+      <BottomPanel status="Support added." logs={[]} solverStatus="Idle" onClearLogs={() => undefined} />
     );
     expect(html).toContain('<span class="status-message" role="status" aria-live="polite" aria-atomic="true" title="Support added.">Support added.</span>');
     // While a solve runs the region holds one line instead of reading every ETA tick.
     const running = renderToStaticMarkup(
-      <BottomPanel status="Solving 42% · about 8 s remaining" logs={[]} meshStatus="Ready" solverStatus="Running" onClearLogs={() => undefined} />
+      <BottomPanel status="Solving 42% · about 8 s remaining" logs={[]} solverStatus="Running" onClearLogs={() => undefined} />
     );
     expect(running).toContain(">Simulation running.</span>");
   });
@@ -283,7 +282,7 @@ describe("BottomPanel", () => {
   });
 
   test("omits the summary when there is no study", () => {
-    const html = renderToStaticMarkup(<BottomPanel status="Ready" logs={[]} meshStatus="Not generated" solverStatus="Idle" onClearLogs={() => undefined} />);
+    const html = renderToStaticMarkup(<BottomPanel status="Ready" logs={[]} solverStatus="Idle" onClearLogs={() => undefined} />);
     expect(html).not.toContain("status-summary");
     expect(studySummaryLine(null)).toBe("");
   });

@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import type { ThemeMode } from "../../../workspaceViewTypes";
+import { SCENE_COLORS } from "../sceneColors";
 import { type GizmoViewTarget, type ViewCubeCornerDirection, type ViewCubeFaceLabel } from "../camera/cameraPoses";
 
 export const VIEWER_GIZMO_ALIGNMENT = "bottom-right";
@@ -13,11 +14,8 @@ export const VIEWER_GIZMO_COMPACT_SCALE = 26;
 export const VIEWER_GIZMO_COMPACT_MARGIN: [number, number] = [74, 112];
 export const VIEWER_AXIS_HEAD_RADIUS = 0.26;
 export const VIEWER_AXIS_LABEL_BADGE_RADIUS = 0.18;
-export const VIEWER_AXIS_LABEL_BADGE_COLOR = "#07111d";
 export const VIEWER_AXIS_LABEL_FONT_SIZE = 0.24;
 export const VIEWER_AXIS_LABEL_FONT_WEIGHT = 800;
-export const VIEWER_AXIS_LABEL_COLOR = "#ffffff";
-export const VIEWER_AXIS_LABEL_OUTLINE_COLOR = "#07111d";
 export const VIEWER_AXIS_LABEL_OUTLINE_WIDTH = 0.028;
 // Positive-octant view cube layout:
 // axis origin is one cube corner.
@@ -29,18 +27,15 @@ export const VIEWER_VIEW_CUBE_SIZE = 1.2;
 export const VIEWER_VIEW_CUBE_BODY_OPACITY = 1;
 export const VIEWER_VIEW_CUBE_FACE_OPACITY = 0.62;
 export const VIEWER_VIEW_CUBE_FACE_HOVER_OPACITY = 0.78;
-export const VIEWER_VIEW_CUBE_EDGE_COLOR = "#8fb4d8";
 
-/**
- * The view cube was the one viewer element that ignored the theme: a dark navy block
- * on the light viewport. Dark values are the ones it always rendered.
- */
+/** Greys only: the letters and the names on the faces tell the axes and the sides apart. */
 export function viewCubePalette(themeMode: ThemeMode = "dark") {
+  const { ground, text } = SCENE_COLORS[themeMode];
+  // The label outline is a halo in the ground colour: an outline as dark as the light
+  // theme's lettering merged the two into blobs.
   return themeMode === "light"
-    // The label outline is a halo in the ground colour: a near-black outline around
-    // the dark light-theme lettering merged the two into blobs.
-    ? { body: "#dfe8f2", face: "#c5d5e6", faceHover: "#8fb4d6", label: "#1f3347", labelHover: "#0b1a2a", labelOutline: "#eef3f8", edge: "#6f8dab", edgeActive: "#0b63b6" }
-    : { body: "#1d2b3d", face: "#31516b", faceHover: "#6da4c9", label: "#e4eef8", labelHover: "#ffffff", labelOutline: "#07111d", edge: VIEWER_VIEW_CUBE_EDGE_COLOR, edgeActive: "#d9ecff" };
+    ? { body: "#e3e6e9", face: "#d2d6da", faceHover: "#a7aeb5", edge: "#737b83", axis: "#585f67", label: text, labelOutline: ground }
+    : { body: "#1c1f22", face: "#343a40", faceHover: "#4d555d", edge: "#7d868f", axis: "#9aa2aa", label: text, labelOutline: ground };
 }
 
 export const VIEWER_VIEW_CUBE_FACE_LABEL_FONT_SIZE = 0.32;
@@ -71,10 +66,10 @@ export function viewerGizmoLayout() {
   };
 }
 
-export const GIZMO_AXES: Array<{ label: "X" | "Y" | "Z"; color: string; target: GizmoViewTarget; direction: [number, number, number] }> = [
-  { label: "X", color: "#ff4b7d", target: "+x", direction: [1, 0, 0] },
-  { label: "Y", color: "#2ddc94", target: "+y", direction: [0, 1, 0] },
-  { label: "Z", color: "#4da3ff", target: "+z", direction: [0, 0, 1] }
+export const GIZMO_AXES: Array<{ label: "X" | "Y" | "Z"; target: GizmoViewTarget; direction: [number, number, number] }> = [
+  { label: "X", target: "+x", direction: [1, 0, 0] },
+  { label: "Y", target: "+y", direction: [0, 1, 0] },
+  { label: "Z", target: "+z", direction: [0, 0, 1] }
 ];
 
 export interface ViewCubeFaceDescriptor {

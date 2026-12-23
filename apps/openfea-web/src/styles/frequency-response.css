@@ -43,13 +43,13 @@
 
 .frequency-response-curve {
   fill: none;
-  stroke: var(--color-accent);
+  stroke: var(--color-text);
   stroke-width: 2;
   stroke-linejoin: round;
 }
 
 .frequency-response-marker {
-  fill: var(--color-accent);
+  fill: var(--color-text);
   stroke: var(--color-surface);
   stroke-width: 2;
 }

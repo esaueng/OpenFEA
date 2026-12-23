@@ -18,10 +18,8 @@ import { payloadHighlightObjectId, payloadObjectFromEvent } from "./picking/payl
 import { pointForPlacementSnap, snapResultFromEvent } from "./picking/snapToModel";
 import { hasLiveStepFaceRegistry, stepFaceHitFromEvent, uploadedFaceHitFromEvent } from "./picking/stepPicking";
 import { isPickClick, type PickIntent, pickIntentForModifiers, shouldCreateUploadedFacePlaceholder } from "./selection";
+import { useSceneColors } from "./viewerContexts";
 import type { CadViewerProps, ModelPickHandlers, ModelSelectionHit } from "./viewerTypes";
-
-/** Neutral body colour; contours are the only place colour means a value. */
-const MODEL_BODY_COLOR = "#9aa7b4";
 
 type ModelSceneProps = Pick<CadViewerProps,
   | "displayModel"
@@ -80,8 +78,8 @@ export function ModelScene({
   const canPickFaces = !isResultView && takesPickedFaces(activeStep, displayModel);
   // Only a support or load has a place on its face to snap to.
   const placementMode = activeStep === "loads" || activeStep === "supports";
-  const activePayloadObjectId = payloadHighlightObjectId(payloadObjectSelectionMode, selectedPayloadObject ?? hoveredHit?.payloadObject ?? null)
-    ?? highlightedBodyId ?? undefined;
+  const colors = useSceneColors();
+  const payloadObjectId = payloadHighlightObjectId(payloadObjectSelectionMode, selectedPayloadObject ?? hoveredHit?.payloadObject ?? null);
   const markerScale = useMemo(() => (
     boundaryMarkerScale(modelKind === "uploaded" && uploadedPreviewBounds ? uploadedPreviewBounds : dimensionBoundsForDisplayModel(displayModel))
   ), [displayModel, modelKind, uploadedPreviewBounds]);
@@ -186,10 +184,11 @@ export function ModelScene({
           <SampleSolid
             kind={modelKind}
             displayModel={displayModel}
-            color={MODEL_BODY_COLOR}
             pickHandlers={canPickFaces ? pickHandlers : undefined}
             enableHoleWallPicking={holeWallPicking}
-            activePayloadObjectId={activePayloadObjectId}
+            highlightedObjectId={payloadObjectId ?? highlightedBodyId ?? undefined}
+            // The full text colour would hide the shape of a whole body.
+            highlightColor={payloadObjectId ? colors.load : colors.muted}
             selectedFaceId={selectedFaceId}
             additionalSelectedFaceIds={additionalSelectedFaceIds}
             assignedFaceTints={assignedFaceTints}
@@ -212,14 +211,14 @@ export function ModelScene({
         return (
           <SectionCulled key={marker.id} anchor={loadMarkerAnchor(marker, face)}>
             {marker.preview
-              ? <PickedLoadLocationMarker marker={marker} face={face} active={activeStep === "loads"} scale={markerScale} />
-              : <LoadGlyph marker={marker} face={face} active={activeStep === "loads"} labelPosition={boundaryLabelPositions.get(boundaryLabelKey("load", marker.id))} scale={markerScale} />}
+              ? <PickedLoadLocationMarker marker={marker} face={face} scale={markerScale} />
+              : <LoadGlyph marker={marker} face={face} labelPosition={boundaryLabelPositions.get(boundaryLabelKey("load", marker.id))} scale={markerScale} />}
           </SectionCulled>
         );
       })}
       {showBoundaryMarkers && supportMarkers.map((marker) => {
         const face = displayModel.faces.find((item) => item.id === marker.faceId);
-        return face ? <SectionCulled key={marker.id} anchor={face.center}><SupportGlyph kind={modelKind} marker={marker} face={face} active={activeStep === "supports"} labelPosition={boundaryLabelPositions.get(boundaryLabelKey("support", marker.id))} scale={markerScale * SUPPORT_GLYPH_EMPHASIS} /></SectionCulled> : null;
+        return face ? <SectionCulled key={marker.id} anchor={face.center}><SupportGlyph kind={modelKind} marker={marker} face={face} labelPosition={boundaryLabelPositions.get(boundaryLabelKey("support", marker.id))} scale={markerScale * SUPPORT_GLYPH_EMPHASIS} /></SectionCulled> : null;
       })}
     </group>
   );

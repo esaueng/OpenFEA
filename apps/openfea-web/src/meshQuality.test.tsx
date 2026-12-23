@@ -108,7 +108,11 @@ describe("mesh quality display", () => {
     expect(html).toContain("never block a solve");
     expect(html.match(/class="mesh-quality-histogram"/g)).toHaveLength(4);
     expect(html).toContain(`Show worst ${QUALITY.worstElements.length} elements`);
-    expect(html).toContain('aria-pressed="false"');
+    // On or off it is a switch, never the filled main action.
+    for (const showWorst of [true, false]) {
+      expect(renderToStaticMarkup(<MeshQualityCard quality={QUALITY} showWorst={showWorst} onShowWorstChange={() => undefined} />))
+        .toContain(`class="secondary wide" aria-pressed="${showWorst}"`);
+    }
     expect(renderToStaticMarkup(<MeshQualityCard quality={QUALITY} showWorst={false} />)).not.toContain("Show worst");
   });
 

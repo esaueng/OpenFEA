@@ -40,11 +40,7 @@ img {
   align-items: safe center;
   justify-content: center;
   overflow: auto;
-  /* From the theme tokens: the fixed dark gradient kept the
-     start screen dark with the light theme chosen. */
-  background:
-    radial-gradient(ellipse 80% 50% at 50% 0%, rgba(77, 163, 255, 0.06), transparent 70%),
-    linear-gradient(var(--color-bg), color-mix(in srgb, var(--color-bg) 92%, #000));
+  background: var(--color-bg);
   color: var(--color-text);
   padding: var(--sp-5);
 }
@@ -60,19 +56,6 @@ img {
   outline: none;
 }
 
-.start-screen::before {
-  position: absolute;
-  inset: 0;
-  content: "";
-  background:
-    linear-gradient(rgba(77, 163, 255, 0.055) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(77, 163, 255, 0.055) 1px, transparent 1px);
-  background-size: 42px 42px;
-  background-position: 50% 50%;
-  mask-image: radial-gradient(circle at center, black 0%, black 36%, transparent 72%);
-  pointer-events: none;
-}
-
 .start-brand {
   display: flex;
   flex-direction: column;
@@ -82,7 +65,7 @@ img {
 
 .app-not-found-code {
   margin: 0 0 var(--sp-2);
-  color: var(--color-accent);
+  color: var(--color-text-muted);
   font-family: var(--font-mono);
   font-size: var(--fs-lg);
   font-weight: var(--fw-semibold);
@@ -104,7 +87,6 @@ img {
 .start-mark {
   width: 48px;
   height: 48px;
-  color: var(--color-accent);
   margin-bottom: var(--sp-4);
 }
 
@@ -158,14 +140,14 @@ img {
   margin: 0;
   padding: 0 var(--sp-3);
   list-style: none;
-  background: color-mix(in srgb, var(--color-surface) 72%, transparent);
+  background: var(--color-surface);
   border: var(--border-thin);
   border-radius: var(--radius-md);
 }
 
 .recent-projects li {
   padding: var(--sp-25) 0;
-  border-top: 1px solid rgba(139, 148, 158, 0.16);
+  border-top: var(--border-thin);
 }
 
 .recent-projects li > span,
@@ -206,8 +188,8 @@ img {
 
 .recent-projects button:hover,
 .recent-projects button:focus-visible {
-  color: var(--color-accent);
-  border-color: var(--color-accent-border);
+  color: var(--color-text);
+  border-color: var(--color-border-strong);
 }
 
 .recent-project-rename,
@@ -317,33 +299,23 @@ img {
 }
 
 .start-action.primary {
-  color: var(--color-on-accent);
-  background: var(--color-accent);
-  border-color: var(--color-accent);
+  color: var(--color-on-action);
+  background: var(--color-action);
+  border-color: var(--color-action);
 }
 
 .start-action.secondary {
   color: var(--color-text);
-  background: color-mix(in srgb, var(--color-surface) 72%, transparent);
-}
-
-/* The light accent is dark, so the dark-theme lift (#69b3ff) and the near-black caption
-   ink would both drop the light on-accent text below AA. Darken and use the accent ink. */
-.theme-light .start-action.primary:hover {
-  background: color-mix(in srgb, var(--color-accent) 86%, #000);
-}
-
-.theme-light .start-action.primary small {
-  color: var(--color-on-accent);
+  background: var(--color-surface);
 }
 
 .start-action:hover {
   background: var(--color-surface-hover);
-  border-color: var(--color-accent-border);
+  border-color: var(--color-border-strong);
 }
 
 .start-action.primary:hover {
-  background: #69b3ff;
+  background: var(--color-action-hover);
 }
 
 .start-action strong,
@@ -354,7 +326,7 @@ img {
 
 .start-action small {
   margin-top: var(--sp-1);
-  color: rgba(6, 17, 30, 0.85);
+  color: inherit;
   font-size: var(--fs-sm);
   line-height: var(--lh-snug);
 }
@@ -393,13 +365,8 @@ img {
   padding: var(--sp-25);
   color: var(--color-text);
   text-align: left;
-  /* Translucent so the start screen's blueprint grid reads through. Mixed from the
-     surface token rather than hardcoded: this card renders both on the always-dark
-     start screen and inside the themed Model panel, where a fixed dark ground put
-     light-theme ink at 1.09:1. Value-identical against the dark tokens. */
-  background: color-mix(in srgb, var(--color-surface) 78%, transparent);
+  background: var(--color-surface);
   border: var(--border-thin);
-  border-color: color-mix(in srgb, var(--color-text-muted) 24%, transparent);
   border-radius: var(--radius-md);
   transition:
     transform var(--dur-fast) var(--ease-out),
@@ -412,19 +379,13 @@ img {
 .sample-option-card:focus-visible {
   transform: translateY(-1px);
   background: var(--color-surface-hover);
-  border-color: var(--color-accent-border);
+  border-color: var(--color-border-strong);
 }
 
 .sample-option-card.selected {
-  background: linear-gradient(
-    180deg,
-    color-mix(in srgb, var(--color-accent) 18%, transparent),
-    color-mix(in srgb, var(--color-surface) 90%, transparent)
-  );
-  border-color: var(--color-accent);
-  box-shadow:
-    inset 0 0 0 1px color-mix(in srgb, var(--color-accent) 32%, transparent),
-    0 14px 32px rgba(0, 0, 0, 0.22);
+  background: var(--color-selected);
+  border-color: var(--color-text);
+  box-shadow: inset 0 0 0 1px var(--color-text);
 }
 
 .sample-option-card.compact {
@@ -456,61 +417,25 @@ img {
   position: relative;
   height: 82px;
   overflow: hidden;
-  background:
-    linear-gradient(rgba(77, 163, 255, 0.08) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(77, 163, 255, 0.08) 1px, transparent 1px),
-    radial-gradient(circle at 68% 18%, rgba(77, 163, 255, 0.16), transparent 38%),
-    #081018;
-  background-size: 20px 20px, 20px 20px, auto, auto;
-  border: 1px solid rgba(139, 148, 158, 0.18);
-  border-radius: calc(var(--radius-md) - 2px);
+  background: var(--color-viewport-bg);
+  border: var(--border-thin);
+  border-radius: var(--radius-sm);
 
-  /* Machined-metal shading for the sample art. Kept local to the thumbnail
-     rather than in tokens.css: these are presentation values for one drawing,
-     not design tokens the rest of the app consumes. */
-  --sample-top-a: #ccd8e1;
-  --sample-top-b: #8494a0;
-  --sample-side-a: #90a0ac;
-  --sample-side-b: #54616c;
-  --sample-end-a: #6c7a86;
-  --sample-end-b: #3c4853;
-  --sample-pay-top-a: #fcd34d;
-  --sample-pay-top-b: #f59e0b;
-  --sample-pay-side-a: #f59e0b;
-  --sample-pay-side-b: #b45309;
-  --sample-pay-end-a: #d97706;
-  --sample-pay-end-b: #92400e;
-  --sample-edge: rgba(226, 232, 240, 0.26);
-  --sample-warn: #f8b928;
-  --sample-support: #22c55e;
-  --sample-ghost: rgba(125, 190, 255, 0.55);
-}
-
-/* The start screen is always dark, but these cards also render in the
-   RightPanel's compact form, which does follow the theme. */
-.theme-light .sample-thumbnail {
-  background:
-    linear-gradient(rgba(11, 99, 182, 0.07) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(11, 99, 182, 0.07) 1px, transparent 1px),
-    radial-gradient(circle at 68% 18%, rgba(11, 99, 182, 0.1), transparent 38%),
-    #f7f9fc;
-  border-color: rgba(83, 97, 112, 0.22);
-  --sample-top-a: #ffffff;
-  --sample-top-b: #c3cfd9;
-  --sample-side-a: #cfdae3;
-  --sample-side-b: #93a1ad;
-  --sample-end-a: #a8b4c0;
-  --sample-end-b: #75818d;
-  --sample-pay-top-a: #fbbf24;
-  --sample-pay-top-b: #d97706;
-  --sample-pay-side-a: #d97706;
-  --sample-pay-side-b: #92400e;
-  --sample-pay-end-a: #b45309;
-  --sample-pay-end-b: #78350f;
-  --sample-edge: rgba(23, 32, 43, 0.34);
-  --sample-warn: #b45309;
-  --sample-support: #15803d;
-  --sample-ghost: rgba(11, 99, 182, 0.5);
+  /* Shading for the sample art. Kept local to the thumbnail rather than in tokens.css:
+     these are presentation values for one drawing, not tokens the rest of the app uses. */
+  --sample-top-a: #d8dcdf;
+  --sample-top-b: #9aa2aa;
+  --sample-side-a: #a7aeb5;
+  --sample-side-b: #646c74;
+  --sample-end-a: #7d868f;
+  --sample-end-b: #4a5157;
+  --sample-pay-top-a: color-mix(in srgb, var(--color-load) 78%, #fff);
+  --sample-pay-top-b: var(--color-load);
+  --sample-pay-side-a: var(--color-load);
+  --sample-pay-side-b: color-mix(in srgb, var(--color-load) 66%, #000);
+  --sample-pay-end-a: color-mix(in srgb, var(--color-load) 80%, #000);
+  --sample-pay-end-b: color-mix(in srgb, var(--color-load) 50%, #000);
+  --sample-edge: color-mix(in srgb, var(--color-text) 30%, transparent);
 }
 
 .sample-thumbnail img,
@@ -526,15 +451,15 @@ img {
 }
 
 .sample-fixed-face {
-  fill: color-mix(in srgb, var(--sample-support) 26%, transparent);
-  stroke: color-mix(in srgb, var(--sample-support) 62%, transparent);
+  fill: color-mix(in srgb, var(--color-text) 16%, transparent);
+  stroke: color-mix(in srgb, var(--color-text) 62%, transparent);
   stroke-width: 1;
   stroke-linejoin: round;
 }
 
 .sample-hatch path {
   fill: none;
-  stroke: color-mix(in srgb, var(--sample-support) 62%, transparent);
+  stroke: color-mix(in srgb, var(--color-text) 62%, transparent);
   stroke-width: 1.2;
   stroke-linecap: round;
 }
@@ -543,32 +468,32 @@ img {
    run along the bottom edges rather than rings on the bolt holes. */
 .sample-ground path {
   fill: none;
-  stroke: color-mix(in srgb, var(--sample-support) 70%, transparent);
+  stroke: color-mix(in srgb, var(--color-text) 70%, transparent);
   stroke-width: 1;
   stroke-linecap: round;
 }
 
 .sample-ground .sample-ground-edge {
-  stroke: var(--sample-support);
+  stroke: var(--color-text);
   stroke-width: 1.6;
   stroke-linejoin: round;
 }
 
 .sample-load line {
-  stroke: var(--sample-warn);
+  stroke: var(--color-load);
   stroke-width: 3.2;
   stroke-linecap: round;
 }
 
 .sample-load path {
-  fill: var(--sample-warn);
+  fill: var(--color-load);
 }
 
 /* Steady-state thermal takes a heat flux and a reference temperature, not a
    force — so it gets a source and a sink glyph rather than a load arrow. */
 .sample-heat path {
   fill: none;
-  stroke: var(--sample-warn);
+  stroke: var(--color-load);
   stroke-width: 1.8;
   stroke-linecap: round;
 }
@@ -581,8 +506,8 @@ img {
 }
 
 .sample-ghost {
-  fill: color-mix(in srgb, var(--sample-ghost) 16%, transparent);
-  stroke: var(--sample-ghost);
+  fill: color-mix(in srgb, var(--color-text) 6%, transparent);
+  stroke: var(--color-text-subtle);
   stroke-width: 1;
   stroke-linejoin: round;
   stroke-dasharray: 3 2.5;
@@ -628,7 +553,7 @@ img {
 
 .start-credit:hover,
 .start-credit:focus-visible {
-  color: var(--color-accent);
+  color: var(--color-text);
   text-decoration: underline;
 }
 
@@ -640,7 +565,7 @@ img {
   gap: var(--sp-2) var(--sp-4);
   padding-top: var(--sp-4);
   color: var(--color-text-subtle);
-  border-top: 1px solid rgba(139, 148, 158, 0.16);
+  border-top: var(--border-thin);
   font-family: var(--font-mono);
   font-size: var(--fs-mini);
   line-height: 1;
@@ -665,7 +590,7 @@ img {
 
 .start-footer a:hover,
 .start-footer a:focus-visible {
-  color: var(--color-accent);
+  color: var(--color-text);
   text-decoration: underline;
 }
 
@@ -767,8 +692,8 @@ img {
 }
 
 .material-list button.active {
-  background: color-mix(in srgb, var(--color-accent) 16%, transparent);
-  color: var(--color-accent);
+  background: var(--color-selected);
+  box-shadow: inset 3px 0 0 var(--color-text);
 }
 
 .material-preview-pane {
@@ -795,9 +720,9 @@ img {
 }
 
 .material-search:focus-within {
-  border-color: var(--color-accent);
+  border-color: var(--color-text);
   /* The field inside has no box of its own, so the row carries the 2px focus ring. */
-  box-shadow: inset 0 0 0 2px var(--color-accent);
+  box-shadow: inset 0 0 0 2px var(--color-text);
 }
 
 .material-list-group + .material-list-group h3 {
@@ -886,15 +811,15 @@ img {
 
 .assigned-volumes span {
   padding: var(--sp-25) var(--sp-3);
-  color: var(--color-accent);
-  background: color-mix(in srgb, var(--color-accent) 12%, transparent);
-  border: 1px solid var(--color-accent);
+  color: var(--color-text);
+  background: var(--color-surface-2);
+  border: var(--border-strong);
   border-radius: var(--radius-sm);
 }
 
 .material-unverified,
 .material-editor-profile {
-  color: var(--color-warning, #d59b3a);
+  color: var(--color-warning);
   font-size: var(--fs-sm);
 }
 
@@ -987,7 +912,7 @@ img {
 
 .brand-button:hover,
 .brand-button:focus-visible {
-  color: var(--color-accent);
+  color: var(--color-text-muted);
 }
 
 .brand svg,
@@ -995,7 +920,7 @@ img {
   width: 18px;
   height: 18px;
   color: currentColor;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
 }
 
 .beta-tag {
@@ -1003,9 +928,8 @@ img {
   align-items: center;
   min-height: 16px;
   padding: 0 5px;
-  color: var(--color-accent);
-  background: var(--color-accent-dim);
-  border: 1px solid var(--color-accent-border);
+  color: var(--color-text-muted);
+  border: var(--border-strong);
   border-radius: var(--radius-sm);
   font-family: var(--font-mono);
   font-size: var(--fs-mini);
@@ -1047,19 +971,13 @@ img {
 }
 
 .breadcrumb-button:hover {
-  border-color: var(--color-accent-border);
-  background: var(--color-accent-dim);
+  border-color: var(--color-border-strong);
+  background: var(--color-surface-hover);
 }
 
 .breadcrumb-input {
   width: min(260px, 28vw);
   min-height: var(--control-h-sm);
-  outline: none;
-}
-
-.breadcrumb-input:focus {
-  border-color: var(--color-accent);
-  box-shadow: 0 0 0 2px var(--color-accent-dim);
 }
 
 .topbar-tools {
@@ -1191,7 +1109,7 @@ img {
 
 .project-menu-github:hover,
 .project-menu-github:focus-visible {
-  color: var(--color-accent);
+  color: var(--color-text);
   text-decoration: underline;
 }
 
@@ -1213,7 +1131,7 @@ img {
 .storage-status-button:focus-visible,
 .storage-status-button.unselected {
   color: var(--color-text);
-  border-color: var(--color-accent-border);
+  border-color: var(--color-border-strong);
 }
 
 .storage-status-button.cloud {
@@ -1231,7 +1149,7 @@ img {
   padding: 15px;
   color: var(--color-text);
   background: color-mix(in srgb, var(--color-surface) 96%, transparent);
-  border: 1px solid var(--color-accent-border);
+  border: var(--border-strong);
   border-radius: var(--radius-overlay);
   box-shadow: var(--shadow-panel);
   backdrop-filter: blur(12px);
@@ -1264,9 +1182,9 @@ img {
   display: grid;
   flex: 0 0 auto;
   place-items: center;
-  color: var(--color-accent);
-  background: var(--color-accent-dim);
-  border: 1px solid var(--color-accent-border);
+  color: var(--color-text);
+  background: var(--color-surface-2);
+  border: var(--border-thin);
   border-radius: var(--radius-md);
 }
 
@@ -1330,14 +1248,16 @@ img {
 }
 
 .storage-choice:hover,
-.storage-choice:focus-visible,
-.storage-choice.selected {
+.storage-choice:focus-visible {
   color: var(--color-text);
-  border-color: var(--color-accent-border);
+  border-color: var(--color-border-strong);
 }
 
 .storage-choice.selected {
-  background: var(--color-accent-dim);
+  color: var(--color-text);
+  background: var(--color-selected);
+  border-color: var(--color-text);
+  box-shadow: inset 0 0 0 1px var(--color-text);
 }
 
 .storage-choice:disabled {
@@ -1403,7 +1323,7 @@ img {
   position: fixed;
   z-index: var(--z-popover-backdrop);
   inset: 0;
-  background: rgba(4, 8, 12, 0.28);
+  background: rgba(0, 0, 0, 0.28);
 }
 
 .shortcut-popover {
@@ -1538,7 +1458,7 @@ img {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  color: #ffd6a3;
+  color: var(--color-text-muted);
   text-decoration: none;
   text-transform: none;
 }
@@ -1650,15 +1570,8 @@ img {
 .donate-link:focus-visible,
 .start-footer a.donate-link:hover,
 .start-footer a.donate-link:focus-visible {
-  color: #ffe2bd;
+  color: var(--color-text);
   text-decoration: none;
-}
-
-/* The warm peach only reads on dark surfaces; light theme reuses its amber token. */
-.theme-light .donate-link,
-.theme-light .donate-link:hover,
-.theme-light .donate-link:focus-visible {
-  color: var(--color-warning);
 }
 
 @keyframes coffee-mug-lift {
@@ -1737,11 +1650,10 @@ img {
 
 /* Also hovered: the pointer is still on the button just after it started the run. */
 .topbar-action.running,
-.topbar-action.running:hover,
-.theme-light .topbar-action.running:hover {
+.topbar-action.running:hover {
   color: var(--color-text);
   background: var(--color-surface-2);
-  border-color: var(--color-accent-border);
+  border-color: var(--color-border-strong);
   opacity: 1;
 }
 
@@ -1751,11 +1663,7 @@ img {
   z-index: var(--z-base);
   width: var(--run-progress);
   content: "";
-  background: linear-gradient(
-    90deg,
-    color-mix(in srgb, var(--color-accent) 52%, var(--color-surface-2)),
-    color-mix(in srgb, var(--color-accent) 32%, var(--color-surface-2))
-  );
+  background: var(--color-border-strong);
   transition: width 160ms linear;
 }
 
@@ -1829,9 +1737,9 @@ img {
 .viewer-toolbar button[aria-pressed="true"],
 .viewer-toolbar button[aria-expanded="true"],
 .viewer-toolbar-icon[aria-pressed="true"] {
-  color: var(--color-accent);
-  background: var(--color-accent-dim);
-  border-color: var(--color-accent-border);
+  color: var(--color-text);
+  background: var(--color-selected);
+  box-shadow: inset 0 -2px 0 var(--color-text);
 }
 
 .viewer-toolbar-menu-anchor {
@@ -1870,7 +1778,6 @@ img {
 
 .viewer-views-menu [role="menuitemradio"][aria-checked="true"]::before {
   content: "✓";
-  color: var(--color-accent);
 }
 
 .viewer-views-separator {
@@ -1930,7 +1837,7 @@ img {
   overflow: hidden;
   color: var(--color-text);
   background: var(--color-surface);
-  border: 1px solid var(--color-accent-border);
+  border: var(--border-strong);
   border-radius: 999px;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1942,7 +1849,7 @@ img {
   width: var(--sp-2);
   height: var(--sp-2);
   flex: none;
-  background: var(--color-accent);
+  background: var(--color-text);
   border-radius: 50%;
 }
 
@@ -1991,7 +1898,7 @@ img {
   padding: var(--sp-5);
   color: var(--color-text);
   background: color-mix(in srgb, var(--color-surface) 96%, transparent);
-  border: 1px solid var(--color-accent-border);
+  border: var(--border-strong);
   border-radius: var(--radius-md);
   text-align: center;
   box-shadow: var(--shadow-panel);
@@ -2012,7 +1919,7 @@ img {
 .viewer-import-filename {
   max-width: 100%;
   overflow: hidden;
-  color: var(--color-accent);
+  color: var(--color-text-muted);
   font-family: var(--font-mono);
   font-size: var(--fs-xs);
   text-overflow: ellipsis;
@@ -2022,8 +1929,8 @@ img {
 .viewer-import-spinner {
   width: 34px;
   height: 34px;
-  border: 3px solid var(--color-accent-dim);
-  border-top-color: var(--color-accent);
+  border: 3px solid var(--color-border);
+  border-top-color: var(--color-text);
   border-radius: 50%;
   animation: viewer-import-spin 800ms linear infinite;
 }
@@ -2056,8 +1963,8 @@ img {
   gap: var(--sp-15);
   padding: var(--sp-3) 14px;
   color: var(--color-text);
-  background: rgba(17, 24, 33, 0.92);
-  border: 1px solid var(--color-accent-border);
+  background: color-mix(in srgb, var(--color-surface) 92%, transparent);
+  border: var(--border-strong);
   border-radius: var(--radius-md);
   text-align: center;
   box-shadow: var(--shadow-panel);
@@ -2084,10 +1991,6 @@ img {
   font-size: var(--fs-xs);
 }
 
-.theme-light .model-notice {
-  background: rgba(255, 255, 255, 0.88);
-}
-
 .analysis-legend {
   position: absolute;
   top: 12px;
@@ -2106,7 +2009,7 @@ img {
   gap: calc(6px * var(--analysis-legend-scale, 1)) calc(12px * var(--analysis-legend-scale, 1));
   padding: calc(12px * var(--analysis-legend-scale, 1)) calc(14px * var(--analysis-legend-scale, 1)) calc(8px * var(--analysis-legend-scale, 1));
   color: var(--color-text);
-  background: rgba(17, 24, 33, 0.85);
+  background: color-mix(in srgb, var(--color-surface) 88%, transparent);
   border: var(--border-thin);
   border-radius: var(--radius-md);
   font-family: var(--font-mono);
@@ -2127,7 +2030,7 @@ img {
   width: 28px;
   height: 28px;
   padding: 0;
-  color: var(--color-accent);
+  color: var(--color-text-muted);
   background: transparent;
   border: 0;
   cursor: nwse-resize;
@@ -2152,7 +2055,6 @@ img {
 }
 
 .analysis-legend-resize:focus-visible {
-  outline: 2px solid var(--color-accent);
   outline-offset: -3px;
 }
 
@@ -2166,20 +2068,13 @@ img {
   white-space: nowrap;
 }
 
-.theme-light .analysis-legend {
-  color: var(--color-text);
-  background: rgba(255, 255, 255, 0.88);
-  border-color: rgba(82, 103, 130, 0.24);
-  box-shadow: 0 10px 28px rgba(37, 54, 73, 0.12);
-}
-
 .analysis-legend strong,
 .analysis-legend span {
   grid-column: 1 / -1;
 }
 
 .analysis-legend .legend-deformation-note {
-  color: var(--color-warning, #f59e0b);
+  color: var(--color-text);
   font-weight: var(--fw-semibold);
 }
 
@@ -2189,7 +2084,7 @@ img {
   width: 100%;
   height: calc(10px * var(--analysis-legend-scale, 1));
   margin: calc(5px * var(--analysis-legend-scale, 1)) 0 0;
-  border: 1px solid rgba(42, 52, 65, 0.7);
+  border: var(--border-strong);
 }
 
 /* Quarter ticks hang below the bar so each label has a mark to point at. */
@@ -2232,10 +2127,6 @@ img {
   width: 2px;
   height: 1em;
   background: var(--color-text);
-}
-
-.theme-light .analysis-legend .legend-scale {
-  border-color: rgba(82, 103, 130, 0.24);
 }
 
 /* Five labels placed at their own positions on the bar (0/25/50/75/100%) rather than in
@@ -2393,7 +2284,7 @@ img {
   margin: 0;
   padding: var(--sp-2) var(--sp-25);
   color: var(--color-warning);
-  background: color-mix(in srgb, var(--color-warning) 12%, transparent);
+  background: var(--color-warning-tint);
   border: 1px solid color-mix(in srgb, var(--color-warning) 35%, transparent);
   border-radius: var(--radius-sm);
   font-size: var(--fs-sm);
@@ -2420,10 +2311,8 @@ img {
   border-radius: var(--card-radius);
 }
 
-/* .panel-warning's amber clears AA on the panel's own surface but only reaches 3.67:1 on
-   this card's darker one, and --color-error is 4.37:1 there — also short. Severity is
-   already carried by the rail and the icon, so the message itself takes normal ink, which
-   is what a multi-line solver error wants to be read in anyway. */
+/* The rail and the icon carry the severity; a solver error of several lines is read in
+   normal ink. */
 .mesh-failure .panel-warning {
   margin: 0;
   color: var(--color-text);
@@ -2477,7 +2366,7 @@ img {
 
 .tooltip-trigger:hover,
 .tooltip-trigger:focus-visible {
-  color: var(--color-accent);
+  color: var(--color-text);
 }
 
 .field-tooltip {
@@ -2541,8 +2430,8 @@ img {
   width: 52px;
   height: 42px;
   overflow: hidden;
-  background: rgba(77, 166, 255, 0.08);
-  border: 1px solid rgba(77, 166, 255, 0.26);
+  background: var(--color-viewport-bg);
+  border: var(--border-thin);
   border-radius: var(--radius-sm);
 }
 
@@ -2558,8 +2447,8 @@ img {
   top: 12px;
   width: 24px;
   height: 16px;
-  background: rgba(142, 157, 171, 0.85);
-  border: 1px solid rgba(223, 234, 245, 0.75);
+  background: var(--color-border-input);
+  border: 1px solid var(--color-text-muted);
   transform: skewY(-18deg);
 }
 
@@ -2568,7 +2457,7 @@ img {
   top: 3px;
   width: 4px;
   height: 22px;
-  background: var(--color-warning);
+  background: var(--color-text);
   border-radius: 999px;
 }
 
@@ -2579,15 +2468,15 @@ img {
   bottom: -6px;
   border-left: 7px solid transparent;
   border-right: 7px solid transparent;
-  border-top: 10px solid var(--color-warning);
+  border-top: 10px solid var(--color-text);
 }
 
 .help-visual .help-grid {
   inset: 7px;
   opacity: 0.55;
   background-image:
-    linear-gradient(rgba(77, 166, 255, 0.45) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(77, 166, 255, 0.45) 1px, transparent 1px);
+    linear-gradient(var(--color-text-subtle) 1px, transparent 1px),
+    linear-gradient(90deg, var(--color-text-subtle) 1px, transparent 1px);
   background-size: 9px 9px;
 }
 
@@ -2600,13 +2489,8 @@ img {
   left: 25px;
   top: 7px;
   height: 24px;
-  background: var(--color-accent);
   transform: rotate(-42deg);
   transform-origin: bottom center;
-}
-
-.help-visual.axis .help-force::after {
-  border-top-color: var(--color-accent);
 }
 
 .help-visual.dimensions .help-force {
@@ -2614,7 +2498,6 @@ img {
   top: 30px;
   width: 36px;
   height: 2px;
-  background: var(--color-accent);
 }
 
 .help-visual.dimensions .help-force::before,
@@ -2624,8 +2507,8 @@ img {
   top: -3px;
   width: 8px;
   height: 8px;
-  border-top: 2px solid var(--color-accent);
-  border-left: 2px solid var(--color-accent);
+  border-top: 2px solid var(--color-text);
+  border-left: 2px solid var(--color-text);
 }
 
 .help-visual.dimensions .help-force::before {
@@ -2644,7 +2527,7 @@ img {
   width: 31px;
   height: 22px;
   background:
-    repeating-linear-gradient(0deg, rgba(77, 166, 255, 0.55) 0 2px, rgba(142, 157, 171, 0.9) 2px 5px);
+    repeating-linear-gradient(0deg, var(--color-text-muted) 0 2px, var(--color-border-input) 2px 5px);
   transform: skewY(-12deg);
 }
 
@@ -2653,7 +2536,6 @@ img {
   top: 31px;
   width: 36px;
   height: 2px;
-  background: var(--color-warning);
 }
 
 .help-visual.layers .help-force::after {
@@ -2661,11 +2543,11 @@ img {
 }
 
 .help-visual.load .help-force {
-  background: #8bcfff;
+  background: var(--color-load);
 }
 
 .help-visual.load .help-force::after {
-  border-top-color: #8bcfff;
+  border-top-color: var(--color-load);
 }
 
 .help-visual.support .help-force {
@@ -2673,7 +2555,6 @@ img {
   top: 24px;
   width: 36px;
   height: 4px;
-  background: var(--color-warning);
 }
 
 .help-visual.support .help-force::after {
@@ -2693,8 +2574,7 @@ img {
   top: 8px;
   width: 20px;
   height: 26px;
-  background: rgba(223, 234, 245, 0.9);
-  border-color: rgba(223, 234, 245, 0.9);
+  background: var(--color-surface-2);
   transform: none;
 }
 
@@ -2703,7 +2583,7 @@ img {
   top: 16px;
   width: 12px;
   height: 10px;
-  background: repeating-linear-gradient(0deg, rgba(11, 17, 24, 0.72) 0 1px, transparent 1px 4px);
+  background: repeating-linear-gradient(0deg, var(--color-text-subtle) 0 1px, transparent 1px 4px);
 }
 
 .range-field input[type="range"] {
@@ -2717,9 +2597,9 @@ img {
   background: transparent;
   cursor: pointer;
   --range-progress: 0%;
-  --range-track-bg: rgba(82, 103, 130, 0.38);
-  --range-track-fill: var(--color-accent);
-  --range-thumb-color: #f2f6fb;
+  --range-track-bg: var(--color-border-strong);
+  --range-track-fill: var(--color-text);
+  --range-thumb-color: var(--color-surface);
 }
 
 .range-field input[type="range"]::-webkit-slider-runnable-track {
@@ -2744,7 +2624,7 @@ img {
   appearance: none;
   -webkit-appearance: none;
   background: var(--range-track-fill);
-  box-shadow: 0 0 0 1px rgba(8, 12, 16, 0.5);
+  box-shadow: 0 0 0 1px var(--color-border-input);
 }
 
 .range-field input[type="range"]::-moz-range-track {
@@ -2765,27 +2645,27 @@ img {
   border: 2px solid var(--range-thumb-color);
   border-radius: 50%;
   background: var(--range-track-fill);
-  box-shadow: 0 0 0 1px rgba(8, 12, 16, 0.5);
+  box-shadow: 0 0 0 1px var(--color-border-input);
 }
 
 /* The focus ring lives on the thumb, not the input. The input's own outline is
    suppressed above — deliberately, since a rectangle around the whole track reads as the
    track being focused rather than the handle — but nothing ever replaced it, so six
    keyboard-operable sliders had no visible focus state at all (WCAG 2.4.7). The inner
-   surface-coloured ring separates the accent halo from the track underneath it, so the
+   surface-coloured ring separates the ring from the track underneath it, so the
    state reads on both the filled and unfilled sides in either theme. */
 .range-field input[type="range"]:focus-visible::-webkit-slider-thumb {
   box-shadow:
-    0 0 0 1px rgba(8, 12, 16, 0.5),
+    0 0 0 1px var(--color-border-input),
     0 0 0 3px var(--color-surface),
-    0 0 0 5px var(--color-accent);
+    0 0 0 5px var(--color-text);
 }
 
 .range-field input[type="range"]:focus-visible::-moz-range-thumb {
   box-shadow:
-    0 0 0 1px rgba(8, 12, 16, 0.5),
+    0 0 0 1px var(--color-border-input),
     0 0 0 3px var(--color-surface),
-    0 0 0 5px var(--color-accent);
+    0 0 0 5px var(--color-text);
 }
 
 .range-field input.playback-time-range {
@@ -2905,8 +2785,8 @@ img {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   overflow: hidden;
-  background: var(--color-bg);
-  border: var(--border-thin);
+  background: var(--color-field);
+  border: var(--border-input);
   border-radius: var(--radius-md);
 }
 
@@ -2931,16 +2811,10 @@ img {
 }
 
 /* The selected mode used the primary fill, so the list read as six buttons with one
-   call to action. Selection matches every other picker: accent tint and inset rule. */
+   call to action. Selection matches every other list: its ground and a bar at the left. */
 .modal-mode-table button[aria-pressed="true"] {
-  color: var(--color-text);
-  background: var(--color-accent-dim);
-  border-color: var(--color-accent-border);
-  box-shadow: inset 2px 0 0 var(--color-accent);
-}
-
-.modal-mode-table button[aria-pressed="true"] > strong {
-  color: var(--color-accent);
+  background: var(--color-selected);
+  box-shadow: inset 3px 0 0 var(--color-text);
 }
 
 .modal-mode-table button > span {
@@ -2977,7 +2851,8 @@ img {
 }
 
 .modal-participation-table tr[aria-current="true"] {
-  background: var(--color-accent-dim);
+  font-weight: var(--fw-semibold);
+  background: var(--color-selected);
 }
 
 .modal-participation-table tfoot th,
@@ -3012,9 +2887,18 @@ img {
 }
 
 .segmented button.active {
-  color: var(--color-accent);
-  background: var(--color-accent-dim);
-  box-shadow: inset 0 0 0 1px var(--color-accent-border);
+  color: var(--color-on-action);
+  background: var(--color-action);
+  font-weight: var(--fw-semibold);
+}
+
+/* Inside the segment: outside, the box clips the ring and a chosen neighbour has its colour. */
+.segmented button:focus-visible {
+  outline-offset: -4px;
+}
+
+.segmented button.active:focus-visible {
+  outline-color: var(--color-on-action);
 }
 
 select,
@@ -3040,7 +2924,7 @@ input {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   overflow: hidden;
-  background: var(--color-bg);
+  background: var(--color-field);
   border: var(--border-input);
   border-radius: var(--radius-md);
 }
@@ -3049,7 +2933,7 @@ input {
    draws the focus ring for it (a text field matches :focus-visible on any focus, so
    :focus-within is the same signal). */
 .input-with-unit:focus-within {
-  outline: 2px solid var(--color-accent);
+  outline: 2px solid var(--color-text);
   outline-offset: 1px;
 }
 
@@ -3070,9 +2954,6 @@ input {
   padding: 0 var(--sp-2);
   white-space: nowrap;
   color: var(--color-text-muted);
-  /* Mixed from the border token, not a fixed dark slate: on the light theme's input
-     ground a hardcoded #2a3441 at 45% composited to a mid grey and dropped the muted
-     unit label to 2.28:1. Value-identical against the dark tokens. */
   background: color-mix(in srgb, var(--color-border) 45%, transparent);
   border-left: var(--border-thin);
   font-family: var(--font-mono);
@@ -3120,9 +3001,8 @@ input {
   height: 34px;
   display: grid;
   place-items: center;
-  color: var(--color-success);
-  background: color-mix(in srgb, var(--color-success) 10%, transparent);
-  border: 1px solid color-mix(in srgb, var(--color-success) 35%, transparent);
+  color: var(--color-text-muted);
+  border: var(--border-thin);
   border-radius: var(--radius-sm);
 }
 
@@ -3152,7 +3032,10 @@ input {
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  color: var(--color-accent);
+  color: var(--color-link);
+  text-decoration: underline;
+  text-decoration-color: var(--color-border-input);
+  text-underline-offset: 3px;
   font-size: var(--fs-xs);
 }
 
@@ -3209,8 +3092,8 @@ input {
 }
 
 .material-body-row.active {
-  border-color: var(--color-accent);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-accent) 20%, transparent);
+  border-color: var(--color-text);
+  box-shadow: inset 0 0 0 1px var(--color-text);
 }
 
 .material-body-row.missing small {
@@ -3284,9 +3167,9 @@ input {
 }
 
 .material-process-option.active {
-  background: color-mix(in srgb, var(--color-accent) 10%, var(--color-surface-2));
-  border-color: var(--color-accent);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-accent) 20%, transparent);
+  background: var(--color-selected);
+  border-color: var(--color-text);
+  box-shadow: inset 0 0 0 1px var(--color-text);
 }
 
 .material-process-radio {
@@ -3294,20 +3177,20 @@ input {
   height: 20px;
   display: grid;
   place-items: center;
-  color: var(--color-on-accent);
+  color: var(--color-on-action);
   border: 1px solid var(--color-text-subtle);
   border-radius: 50%;
 }
 
 .material-process-option.active .material-process-radio {
-  background: var(--color-accent);
-  border-color: var(--color-accent);
+  background: var(--color-action);
+  border-color: var(--color-action);
 }
 
 .material-process-icon {
   display: grid;
   place-items: center;
-  color: var(--color-success);
+  color: var(--color-text-muted);
 }
 
 .material-process-copy,
@@ -3335,9 +3218,9 @@ input {
 .material-compatibility-note {
   margin: var(--sp-2) 0 0;
   padding: var(--sp-2) 9px;
-  color: var(--color-accent);
-  background: var(--color-accent-dim);
-  border-left: 2px solid var(--color-accent);
+  color: var(--color-text-muted);
+  background: var(--color-surface-2);
+  border-left: 2px solid var(--color-border-strong);
   border-radius: var(--radius-sm);
   font-size: var(--fs-xs);
   line-height: var(--lh-snug);
@@ -3399,22 +3282,23 @@ input {
 }
 
 .primary {
-  color: var(--color-on-accent);
-  background: var(--color-accent);
-  border-color: var(--color-accent);
+  color: var(--color-on-action);
+  background: var(--color-action);
+  border-color: var(--color-action);
 }
 
-/* Destructive confirm. The replace dialog's "Replace and clear setup" wore the
-   accent, so the irreversible choice looked like the recommended one. */
+.primary:hover {
+  background: var(--color-action-hover);
+}
+
+/* Destructive confirm: an irreversible choice must not look like the recommended one. */
 .primary.danger {
-  color: #fff;
-  background: var(--color-error-fill);
-  border-color: var(--color-error-fill);
+  background: var(--color-error);
+  border-color: var(--color-error);
 }
 
-.primary.danger:hover,
-.theme-light .primary.danger:hover {
-  background: color-mix(in srgb, var(--color-error-fill) 86%, #000);
+.primary.danger:hover {
+  background: color-mix(in srgb, var(--color-error) 86%, var(--color-text));
 }
 
 .secondary {
@@ -3423,19 +3307,14 @@ input {
 }
 
 .outline-action {
-  color: var(--color-accent);
-  background: var(--color-accent-dim);
-  border-color: var(--color-accent-border);
+  color: var(--color-text);
+  border-color: var(--color-border-input);
 }
 
-.primary:hover {
-  background: #69b3ff;
-}
-
-/* Light-theme accent is dark (#0b63b6), so primary buttons need light text
-   and a darkened (not lightened) hover to hold WCAG AA contrast. */
-.theme-light .primary:hover {
-  background: color-mix(in srgb, var(--color-accent) 85%, #06111e);
+/* A switch that is on, as in the bar of the view. Filled, it would pass for the main action. */
+.secondary[aria-pressed="true"] {
+  background: var(--color-selected);
+  box-shadow: inset 0 -2px 0 var(--color-text);
 }
 
 .secondary:hover,
@@ -3444,18 +3323,21 @@ input {
   background: var(--color-surface-hover);
 }
 
-/* Quiet inline action inside a section header ("Reset", "Clear All"). It carries no
-   chrome until hover, so the padding is what makes it a target rather than bare text. */
+/* Quiet inline action inside a section header ("Reset", "Clear All"). The padding is what
+   makes it a target rather than bare text. */
 .text-button {
   min-height: var(--control-h-sm);
   padding: var(--sp-1) var(--sp-2);
-  color: var(--color-accent);
+  color: var(--color-link);
   font-size: var(--fs-xs);
+  text-decoration: underline;
+  text-decoration-color: var(--color-border-input);
+  text-underline-offset: 3px;
   border-radius: var(--radius-sm);
 }
 
 .text-button:hover {
-  background: var(--color-accent-dim);
+  background: var(--color-surface-hover);
 }
 
 .text-button.danger-text {
@@ -3463,7 +3345,7 @@ input {
 }
 
 .text-button.danger-text:hover {
-  background: color-mix(in srgb, var(--color-error) 12%, transparent);
+  background: var(--color-error-tint);
 }
 
 button:disabled,
@@ -3472,23 +3354,27 @@ button:disabled,
   opacity: 0.45;
 }
 
-/* An accent fill at 45% opacity is still the most saturated thing in a panel footer, so
-   a disabled primary read as "loading" or "nearly ready" rather than "not available".
-   Drop it to the neutral surface instead; --color-text-muted on --color-surface-2 is the
-   pair already documented for AA in tokens.css. */
+/* A faded fill still reads as "loading" or "nearly ready" rather than "not available",
+   so a disabled primary drops to the neutral surface. */
 .primary:disabled {
   color: var(--color-text-muted);
-  background: var(--color-surface-2);
+  background: var(--color-bg);
   border-color: var(--color-border);
   opacity: 1;
 }
 
-/* The global focus ring is --color-accent one pixel outside the element. On an
-   accent-FILLED button that is the fill colour against itself, so it read as the button
-   growing by a pixel rather than as focus. Invert it against the fill and widen the gap. */
+/* The ring has the colour of the fill here. A wider gap keeps it from reading as the
+   button growing. */
 .primary:focus-visible {
-  outline-color: var(--color-text);
   outline-offset: 2px;
+}
+
+/* These fill a box that clips what is drawn outside them. */
+.outline-row:focus-visible,
+.breadcrumb-button:focus-visible,
+.base-material-selector:focus-visible,
+.material-list button:focus-visible {
+  outline-offset: -2px;
 }
 
 .wide {
@@ -3659,7 +3545,7 @@ button:disabled,
   gap: var(--sp-3);
   padding: var(--sp-1) 0;
   line-height: var(--lh-tight);
-  border-bottom: 1px dotted rgba(139, 148, 158, 0.28);
+  border-bottom: 1px dotted var(--color-border);
 }
 
 .info-row span {
@@ -3763,8 +3649,8 @@ button:disabled,
   margin: 14px 0 0;
   padding: var(--sp-25) var(--sp-3);
   color: var(--color-text-muted);
-  background: var(--color-accent-dim);
-  border-left: 2px solid var(--color-accent);
+  background: var(--color-surface-2);
+  border-left: 2px solid var(--color-border-strong);
   border-radius: var(--radius-sm);
   font-size: var(--fs-sm);
   line-height: var(--lh-loose);
@@ -3889,7 +3775,7 @@ button:disabled,
   margin: var(--sp-25) 0 0;
   padding: var(--sp-2) var(--sp-3) var(--sp-2) 26px;
   color: var(--color-text);
-  background: rgba(239, 68, 68, 0.12);
+  background: var(--color-error-tint);
   border-left: 2px solid var(--color-error);
   border-radius: var(--radius-sm);
   font-size: var(--fs-sm);
@@ -3929,7 +3815,7 @@ button:disabled,
   display: inline-grid;
   place-items: center;
   align-self: start;
-  color: var(--color-accent);
+  color: var(--color-text-muted);
 }
 
 .failure-assessment.fail .assessment-icon {
@@ -4115,7 +4001,7 @@ button:disabled,
   align-items: start;
   padding: var(--sp-15) var(--sp-25);
   color: var(--color-warning);
-  background: color-mix(in srgb, var(--color-warning) 12%, transparent);
+  background: var(--color-warning-tint);
   border: 1px solid color-mix(in srgb, var(--color-warning) 35%, transparent);
   border-radius: var(--radius-sm);
   font-size: var(--fs-sm);
@@ -4174,13 +4060,9 @@ button:disabled,
   stroke-width: 1;
 }
 
-.convergence-chart .chart-displacement {
-  stroke: var(--color-series-1);
-  fill: var(--color-surface-2);
-}
-
+.convergence-chart .chart-displacement,
 .convergence-chart .chart-stress {
-  stroke: var(--color-series-2);
+  stroke: var(--color-text);
   fill: var(--color-surface-2);
 }
 
@@ -4192,14 +4074,6 @@ button:disabled,
 .convergence-chart text {
   font-size: 8px;
   fill: var(--color-text-muted);
-}
-
-.convergence-chart .chart-displacement-label {
-  fill: var(--color-series-1);
-}
-
-.convergence-chart .chart-stress-label {
-  fill: var(--color-series-2);
 }
 
 .convergence-rungs {
@@ -4227,7 +4101,7 @@ button:disabled,
   display: grid;
   gap: 3px;
   padding-top: var(--sp-25);
-  border-top: 1px dotted rgba(139, 148, 158, 0.28);
+  border-top: 1px dotted var(--color-border);
 }
 
 .capacity-readout span,
@@ -4291,12 +4165,8 @@ button:disabled,
 
 .editable-item:has(.editable-summary-trigger:hover:not(:disabled)),
 .editable-item:has(.editable-summary-trigger:focus-visible) {
-  border-color: var(--color-accent-border);
+  border-color: var(--color-border-strong);
   background: var(--color-surface-hover);
-}
-
-.theme-light .editable-item {
-  background: rgba(255, 255, 255, 0.55);
 }
 
 .editable-summary {
@@ -4311,29 +4181,14 @@ button:disabled,
   height: 20px;
   display: inline-grid;
   place-items: center;
-  color: var(--color-accent);
+  color: var(--color-text-muted);
 }
 
 .editable-summary .load-type-icon {
   width: 18px;
   height: 18px;
   align-self: center;
-}
-
-.editable-summary .load-type-icon.pressure {
-  color: #39c8c8;
-}
-
-.theme-light .editable-summary .load-type-icon.pressure {
-  color: #0f766e;
-}
-
-.editable-summary .load-type-icon.gravity {
-  color: var(--color-success);
-}
-
-.editable-summary .item-icon.warning {
-  color: var(--color-warning);
+  color: var(--color-load);
 }
 
 .editable-summary strong {
@@ -4415,6 +4270,13 @@ button:disabled,
   line-height: var(--lh-loose);
 }
 
+/* Read out as nothing: the message says what is wrong. */
+.field-error::before {
+  content: "✕" / "";
+  margin-right: var(--sp-1);
+  font-weight: var(--fw-semibold);
+}
+
 /* Support notes (plan 036 R1.4): symmetry tolerance and development-grade labels. */
 .field-note {
   margin: 0;
@@ -4442,7 +4304,8 @@ button:disabled,
   margin: var(--sp-2) 0 0;
 }
 
-:is(input, select, .segmented)[aria-invalid="true"] {
+:is(input, select, .segmented)[aria-invalid="true"],
+.input-with-unit:has([aria-invalid="true"]) {
   border-color: var(--color-error);
 }
 
@@ -4457,9 +4320,9 @@ button:disabled,
 }
 
 .placement-chip.ready {
-  color: var(--color-accent);
-  border-color: var(--color-accent-border);
-  background: var(--color-accent-dim);
+  color: var(--color-text);
+  background: var(--color-selected);
+  border-color: var(--color-text);
 }
 
 .progress {
@@ -4467,22 +4330,21 @@ button:disabled,
   height: 22px;
   margin: 14px 0 var(--sp-2);
   overflow: hidden;
-  background: var(--color-bg);
-  border: var(--border-thin);
+  background: var(--color-field);
+  border: var(--border-input);
   border-radius: var(--radius-md);
 }
 
 .progress span {
   display: block;
   height: 100%;
-  background: var(--color-accent);
+  background: var(--color-text);
   transition: width var(--dur-base) var(--ease-out);
 }
 
 /* The label is centred over a bar whose ground changes as the fill passes under it, so
-   no single ink contrasts with both: in dark theme white read 2.4:1 on the accent fill,
-   in light theme 1.09:1 on the empty track. Giving it its own opaque plate makes it
-   legible at every fill level in both themes without moving the readout out of the bar. */
+   no single ink contrasts with both. Its own opaque plate makes it legible at every
+   fill level in both themes without moving the readout out of the bar. */
 .progress-label {
   position: absolute;
   top: 50%;
@@ -4596,23 +4458,20 @@ button:disabled,
   min-height: var(--control-h-sm);
   padding: 0 var(--sp-2);
   color: var(--color-text-muted);
-  background: rgba(11, 15, 20, 0.24);
+  background: var(--color-surface-2);
   border: var(--border-thin);
   border-radius: var(--radius-md);
   font-size: var(--fs-xs);
 }
 
-.theme-light .status-tabs button {
-  background: var(--color-surface-2);
+.status-tabs button:hover {
+  color: var(--color-text);
+  border-color: var(--color-border-strong);
 }
 
-/* Hover and selected may share a look; focus must not. Collapsing all three onto one rule
-   that ends in `outline: none` meant tabbing to these produced no visible change at all. */
-.status-tabs button:hover,
 .status-tabs button.active {
   color: var(--color-text);
-  background: var(--color-surface-2);
-  border-color: var(--color-accent-border);
+  box-shadow: inset 0 -2px 0 var(--color-text);
 }
 
 .count-pill {
@@ -4679,7 +4538,7 @@ button:disabled,
 
 .status-attribution:hover,
 .status-attribution:focus-visible {
-  color: var(--color-accent);
+  color: var(--color-text);
   text-decoration: underline;
 }
 
@@ -4699,22 +4558,26 @@ button:disabled,
 
 .status-link:hover,
 .status-link:focus-visible {
-  color: var(--color-accent);
+  color: var(--color-text);
 }
 
 .status-state i {
   width: 7px;
   height: 7px;
   border-radius: 999px;
-  background: var(--color-success);
+  background: var(--color-text-subtle);
 }
 
 .status-state.warning i {
   background: var(--color-warning);
 }
 
+.status-state.error i {
+  background: var(--color-error);
+}
+
 .status-state.running i {
-  background: var(--color-accent);
+  background: var(--color-text);
 }
 
 .bottom-content {
@@ -4724,14 +4587,10 @@ button:disabled,
   left: 0;
   z-index: var(--z-log-drawer);
   height: 320px;
-  background: rgba(17, 24, 33, 0.98);
+  background: var(--color-surface);
   border-top: var(--border-thin);
   border-right: var(--border-thin);
   border-left: var(--border-thin);
-}
-
-.theme-light .bottom-content {
-  background: var(--color-surface);
 }
 
 .bottom-resize-handle {
@@ -4759,7 +4618,7 @@ button:disabled,
 
 .bottom-resize-handle:hover::before,
 .bottom-resize-handle:focus-visible::before {
-  background: var(--color-accent);
+  background: var(--color-text);
 }
 
 .bottom-content pre {
@@ -4858,7 +4717,7 @@ button:disabled,
   min-height: var(--control-h-sm);
   padding: 0 var(--sp-25);
   color: var(--color-text-muted);
-  background: rgba(11, 15, 20, 0.32);
+  background: var(--color-surface-2);
   border: var(--border-thin);
   border-radius: var(--radius-md);
   font-size: var(--fs-xs);
@@ -4867,22 +4726,7 @@ button:disabled,
 .log-copy-button:hover,
 .log-clear-button:hover {
   color: var(--color-text);
-  background: var(--color-surface-2);
-  border-color: var(--color-accent-border);
-}
-
-.log-clear-button {
-  color: #e7b25a;
-  border-color: rgba(231, 178, 90, 0.35);
-}
-
-.theme-light .log-copy-button,
-.theme-light .log-clear-button {
-  background: var(--color-surface-2);
-}
-
-.theme-light .log-clear-button {
-  color: var(--color-warning);
+  border-color: var(--color-border-strong);
 }
 
 .log-clear-button:disabled {
@@ -4950,7 +4794,7 @@ button:disabled,
   margin-top: var(--sp-3);
   padding: var(--sp-25);
   color: var(--color-text-muted);
-  background: rgba(11, 15, 20, 0.2);
+  background: var(--color-surface-2);
   border: var(--border-thin);
   border-radius: var(--radius-md);
 }
@@ -5012,7 +4856,7 @@ button:disabled,
 .shortcut-key kbd {
   padding: 1px 5px;
   color: var(--color-text);
-  background: rgba(255, 255, 255, 0.045);
+  background: var(--color-bg);
   border: var(--border-thin);
   border-radius: var(--radius-sm);
   font: inherit;
@@ -5054,14 +4898,9 @@ button:disabled,
   align-items: start;
   padding: var(--sp-25);
   color: var(--color-text-muted);
-  background: color-mix(in srgb, var(--color-bg) 26%, transparent);
+  background: var(--color-surface-2);
   border: var(--border-thin);
   border-radius: var(--radius-md);
-}
-
-.theme-light .tip-card,
-.theme-light .shortcut-guide {
-  background: rgba(255, 255, 255, 0.55);
 }
 
 .tip-card strong,
@@ -5097,8 +4936,8 @@ button:disabled,
   top: -48px;
   z-index: var(--z-skip-link);
   padding: var(--sp-2) 14px;
-  background: var(--color-accent);
-  color: #04121f;
+  background: var(--color-action);
+  color: var(--color-on-action);
   border-radius: var(--radius-md);
   font-weight: var(--fw-medium);
   transition: top var(--dur-fast) var(--ease-out);
@@ -5107,10 +4946,6 @@ button:disabled,
 .skip-link:focus {
   top: 8px;
   outline: 2px solid var(--color-text);
-}
-
-.theme-light .skip-link {
-  color: #f8fbff;
 }
 
 /* Keyboard/SR face picker: present in the a11y tree and tab order at all times,
@@ -5153,8 +4988,8 @@ button:disabled,
 }
 
 .viewer-a11y-faces button[aria-pressed="true"] {
-  color: var(--color-accent);
-  border-color: var(--color-accent-border);
+  border-color: var(--color-text);
+  box-shadow: inset 0 0 0 1px var(--color-text);
 }
 
 @media (max-width: 980px) {
@@ -5460,8 +5295,8 @@ button:disabled,
   width: 34px;
   height: 34px;
   border-radius: var(--card-radius);
-  color: var(--color-accent);
-  background: color-mix(in srgb, var(--color-accent) 12%, transparent);
+  color: var(--color-text);
+  background: var(--color-surface-2);
 }
 
 .validation-gallery-body {
@@ -5491,10 +5326,13 @@ button:disabled,
   background: transparent;
 }
 
-.validation-benchmark-list button:hover,
-.validation-benchmark-list button.active {
-  border-color: var(--color-border-strong);
-  background: var(--color-surface);
+.validation-benchmark-list button:hover {
+  background: var(--color-surface-hover);
+}
+
+.validation-benchmark-list button[aria-current="true"] {
+  background: var(--color-selected);
+  box-shadow: inset 3px 0 0 var(--color-text);
 }
 
 .validation-benchmark-list button span:nth-child(2) {
@@ -5502,14 +5340,8 @@ button:disabled,
   gap: 3px;
 }
 
-.validation-status-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 999px;
-}
-
-.validation-status-dot.pass { background: var(--color-success); }
-.validation-status-dot.fail { background: var(--color-error); }
+.validation-status.pass { color: var(--color-success); }
+.validation-status.fail { color: var(--color-error); }
 
 .validation-benchmark-detail {
   overflow: auto;
@@ -5534,7 +5366,7 @@ button:disabled,
 }
 
 .validation-detail-title small {
-  color: var(--color-accent);
+  color: var(--color-text-muted);
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: .08em;
@@ -5550,15 +5382,15 @@ button:disabled,
   font-weight: 700;
 }
 
-.validation-pass-badge.pass { color: var(--color-success); background: color-mix(in srgb, var(--color-success) 12%, transparent); }
-.validation-pass-badge.fail { color: var(--color-error); background: color-mix(in srgb, var(--color-error) 12%, transparent); }
+.validation-pass-badge.pass { color: var(--color-success); background: var(--color-success-tint); }
+.validation-pass-badge.fail { color: var(--color-error); background: var(--color-error-tint); }
 
 .validation-oracle {
   display: grid;
   gap: var(--sp-1);
   margin: 18px 0;
   padding: var(--sp-3) 14px;
-  border-left: 3px solid var(--color-accent);
+  border-left: 2px solid var(--color-border-strong);
   background: var(--color-surface-2);
 }
 
@@ -5727,7 +5559,7 @@ button:disabled,
   line-height: var(--lh-snug);
   color: var(--color-text);
   /* Opaque: it sits over the model, which must not show through the text. */
-  background: color-mix(in srgb, var(--color-warning) 12%, var(--color-surface));
+  background: var(--color-warning-tint);
   border: 1px solid color-mix(in srgb, var(--color-warning) 35%, transparent);
   box-shadow: var(--shadow-panel);
 }
@@ -5738,7 +5570,7 @@ button:disabled,
 }
 
 .workspace-notice.error {
-  background: color-mix(in srgb, var(--color-error) 12%, var(--color-surface));
+  background: var(--color-error-tint);
   border-color: color-mix(in srgb, var(--color-error) 35%, transparent);
 }
 
@@ -5747,7 +5579,7 @@ button:disabled,
 }
 
 .workspace-notice.success {
-  background: color-mix(in srgb, var(--color-success) 12%, var(--color-surface));
+  background: var(--color-success-tint);
   border-color: color-mix(in srgb, var(--color-success) 35%, transparent);
 }
 
@@ -5805,10 +5637,6 @@ button:disabled,
   font-size: var(--fs-xs);
   font-weight: var(--fw-medium);
   white-space: nowrap;
-}
-
-.result-tier-chip.computed {
-  border-color: var(--color-success);
 }
 
 .result-tier-chip.approximation,
@@ -6068,7 +5896,7 @@ button:disabled,
 .legend-peak {
   display: block;
   margin-top: var(--sp-1);
-  color: var(--color-warning);
+  color: var(--color-text);
   font-size: var(--fs-xs);
 }
 
@@ -6088,7 +5916,7 @@ button:disabled,
   width: 10px;
   height: 10px;
   box-sizing: border-box;
-  background: var(--color-warning);
+  background: var(--color-text);
   border: 2px solid var(--color-viewport-bg);
   border-radius: 50%;
 }
@@ -6102,13 +5930,9 @@ button:disabled,
   font-family: var(--font-mono);
   font-size: var(--fs-xs);
   white-space: nowrap;
-  background: rgba(17, 24, 33, 0.92);
-  border: 1px solid var(--color-warning);
+  background: color-mix(in srgb, var(--color-surface) 92%, transparent);
+  border: var(--border-strong);
   border-radius: var(--radius-sm);
-}
-
-.theme-light .result-peak-callout-label {
-  background: rgba(255, 255, 255, 0.92);
 }
 
 /* Element-quality summary in the Mesh panel (plan 036 R2.1). */
@@ -6186,7 +6010,7 @@ button:disabled,
 }
 
 .mesh-quality-histogram .bar {
-  fill: var(--color-series-1);
+  fill: var(--color-text-subtle);
 }
 
 .mesh-quality-histogram .bar.past {

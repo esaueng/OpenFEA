@@ -2,7 +2,8 @@ import type { DisplayFace } from "@openfea/schema";
 import * as THREE from "three";
 import { describe, expect, test } from "vitest";
 import { formatStepFaceAreaMm2 } from "../../../stepFaceLabels";
-import { pixelsPerSceneUnit, readableLabelScale, sceneLabelColors, viewerFaceLabel } from "./sceneLabels";
+import { SCENE_COLORS } from "../sceneColors";
+import { pixelsPerSceneUnit, readableLabelScale, viewerFaceLabel } from "./sceneLabels";
 
 /** WCAG contrast ratio of two hex colours. */
 function contrast(a: string, b: string): number {
@@ -16,9 +17,10 @@ function contrast(a: string, b: string): number {
 
 describe("scene label colours", () => {
   // Labels are drawn into the canvas, where no DOM contrast check can reach them.
-  test.each(["load", "active-load", "payload-mass", "dimension", "print", "support", "section", "probe"] as const)("%s reads on both viewport grounds", (tone) => {
-    expect(contrast(sceneLabelColors(tone, "light").text, "#f7f9fc")).toBeGreaterThan(7);
-    expect(contrast(sceneLabelColors(tone, "dark").text, "#070b10")).toBeGreaterThan(7);
+  test.each(["dark", "light"] as const)("read on the ground of the view in the %s theme", (themeMode) => {
+    const { ground, load, text } = SCENE_COLORS[themeMode];
+    expect(contrast(text, ground)).toBeGreaterThan(7);
+    expect(contrast(load, ground)).toBeGreaterThan(7);
   });
 });
 

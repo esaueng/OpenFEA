@@ -67,7 +67,8 @@
 }
 
 .command-palette-list li[aria-selected="true"] {
-  background: var(--color-accent-dim);
+  background: var(--color-selected);
+  box-shadow: inset 3px 0 0 var(--color-text);
 }
 
 .command-palette-list li[aria-disabled="true"] {

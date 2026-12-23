@@ -155,6 +155,8 @@ function RunButton() {
   const progress = useWorkspaceState((state) => Math.round(Math.max(0, Math.min(100, state.run.progress))));
   const canRun = useWorkspaceState(select.canRun);
   const missing = useWorkspaceState((state) => select.missingRunItems(state).join(", "));
+  // With a current result on screen its report is the main action, not the same run again.
+  const resultCurrent = useWorkspaceState((state) => select.resultDisplayEligible(state) && !select.resultsOutdatedBy(state));
   if (running) {
     return (
       <button
@@ -173,7 +175,7 @@ function RunButton() {
   return (
     <>
       <button
-        className="primary topbar-action"
+        className={`${resultCurrent ? "secondary" : "primary"} topbar-action`}
         type="button"
         onClick={() => void runs.start()}
         disabled={!canRun}

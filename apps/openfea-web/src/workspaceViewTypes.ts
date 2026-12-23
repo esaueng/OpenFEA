@@ -51,6 +51,8 @@ export interface ViewerLoadMarker {
   label?: string;
   stackIndex: number;
   preview?: boolean;
+  /** Its form is open. */
+  edited?: boolean;
 }
 
 export interface ViewerSupportMarker {

@@ -5,10 +5,11 @@ import { installThreeConsoleFilter } from "../threeConsoleFilter";
 
 installThreeConsoleFilter();
 extend(THREE as unknown as Parameters<typeof extend>[0]);
-// The browser timers the scene uses, without a document.
+// The parts of the browser the scene uses, without a document.
 (globalThis as { window?: unknown }).window ??= {
   navigator: globalThis.navigator,
   location: { search: "" },
+  atob: globalThis.atob,
   setTimeout: globalThis.setTimeout,
   clearTimeout: globalThis.clearTimeout,
   requestAnimationFrame: (callback: FrameRequestCallback) => globalThis.setTimeout(() => callback(performance.now()), 0),

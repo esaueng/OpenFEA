@@ -2,6 +2,7 @@ import * as THREE from "three";
 import type { OcctImporter, OcctMesh } from "occt-import-js";
 import occtWasmUrl from "occt-import-js/dist/occt-import-js.wasm?url";
 import { meshVolumeM3FromTriangleSource, type Triangle } from "@openfea/units";
+import { PART_EDGE_COLOR } from "./components/viewer/sceneColors";
 import {
   loadStepSurfacePreviewFallback,
   occtMeshesFromStepSurfacePreview,
@@ -66,7 +67,7 @@ export function normalizedStepPreviewFromMeshes(meshes: OcctMesh[], color: strin
   const shareMaterials = options.shareMaterials === true;
   const group = new THREE.Group();
   const material = new THREE.MeshStandardMaterial({ color, metalness: 0.18, roughness: 0.54 });
-  const edgeMaterial = includeEdges ? new THREE.LineBasicMaterial({ color: "#c8d3df", transparent: true, opacity: 0.72 }) : null;
+  const edgeMaterial = includeEdges ? new THREE.LineBasicMaterial({ color: PART_EDGE_COLOR, transparent: true, opacity: 0.72 }) : null;
 
   for (const [index, importedMesh] of meshes.entries()) {
     const importedName = (importedMesh as { name?: unknown }).name;

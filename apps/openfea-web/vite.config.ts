@@ -159,8 +159,8 @@ function offlineAssetCaching(): PluginOption {
       description: "Local-first browser CAD and finite element analysis for static, dynamic, modal, and thermal studies.",
       start_url: "/",
       display: "standalone",
-      background_color: "#0b0f14",
-      theme_color: "#0b0f14",
+      background_color: "#17191b",
+      theme_color: "#17191b",
       icons: [{ src: "/openfea-logo.png", sizes: "512x512", type: "image/png" }]
     },
     workbox: {

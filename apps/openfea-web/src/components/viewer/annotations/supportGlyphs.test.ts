@@ -1,8 +1,8 @@
 import { describe, expect, test } from "vitest";
-import { holeSupportGlyphGeometry, supportGlyphAnchor, supportMarkerAnchor } from "./supportGlyphs";
+import { holeSupportRings, supportGlyphAnchor, supportMarkerAnchor } from "./supportGlyphs";
 
 describe("support glyphs", () => {
-  test("builds a rod marker through an internal cylindrical support", () => {
+  test("rings a held hole at both of its ends and leaves the hole open", () => {
     const face = {
       id: "step-face-hole",
       label: "Cylindrical hole wall F7",
@@ -17,15 +17,16 @@ describe("support glyphs", () => {
       interiorSurface: true
     };
 
-    const geometry = holeSupportGlyphGeometry(face, 0.5)!;
+    const rings = holeSupportRings(face, 0.5)!;
 
-    expect(geometry.axis).toEqual([0, 0, 1]);
-    expect(geometry.shaftRadius).toBeLessThan(face.surfaceRadius);
-    expect(geometry.collarRadius).toBeLessThan(face.surfaceRadius);
-    expect(geometry.shaftLength).toBeGreaterThan(face.surfaceLength);
-    expect(geometry.negativeEnd).toEqual([0.2, -0.1, 0.3 - geometry.shaftLength / 2]);
-    expect(geometry.positiveEnd).toEqual([0.2, -0.1, 0.3 + geometry.shaftLength / 2]);
-    expect(holeSupportGlyphGeometry({ ...face, interiorSurface: false }, 0.5)).toBeNull();
+    expect(rings.axis).toEqual([0, 0, 1]);
+    expect(rings.innerRadius).toBeGreaterThan(face.surfaceRadius);
+    // Clear of the part at each end, or the face around the hole would hide them.
+    expect(rings.ends[0].slice(0, 2)).toEqual([0.2, -0.1]);
+    expect(rings.ends[0][2]).toBeLessThan(0.1);
+    expect(rings.ends[1][2]).toBeGreaterThan(0.5);
+    expect(holeSupportRings({ ...face, interiorSurface: false }, 0.5)).toBeNull();
+    expect(holeSupportRings({ ...face, surfaceRadius: undefined }, 0.5)).toBeNull();
   });
 
   test("uses the real cantilever fixed face as the support callout anchor", () => {

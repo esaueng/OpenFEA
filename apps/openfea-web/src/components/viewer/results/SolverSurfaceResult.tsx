@@ -7,7 +7,7 @@ import type { PackedPreparedPlaybackCache } from "../../../resultPlaybackCache";
 import type { ResultProbeAnchor } from "../../../resultSelection";
 import type { ResultMode, ResultPlaybackFrameController } from "../../../workspaceViewTypes";
 import { resultColorScaleForField } from "../legend/legendMath";
-import { ResultColorScaleContext, SceneThemeContext, StressComponentContext } from "../viewerContexts";
+import { ResultColorScaleContext, StressComponentContext, useSceneColors } from "../viewerContexts";
 import { applyResultColorScale } from "./resultMaterials";
 import { packedSurfaceScalarSlot, ResultSurfaceView } from "./resultSurfaceView";
 import { surfaceProbeAnchorFromEvent } from "./surfaceProbes";
@@ -89,7 +89,7 @@ export function SolverSurfaceResult({
     return packedController.subscribe(showFrame);
   }, [deformed, invalidate, packedController, resultMode, stressComponent, view]);
 
-  const undeformedColor = useContext(SceneThemeContext) === "light" ? "#475569" : "#dbeafe";
+  const { text: undeformedColor } = useSceneColors();
   return (
     <group userData={{ openfeaSectionClippable: true }}>
       {deformed && (

@@ -534,9 +534,11 @@ function EntryFaceList({ names, note }: { names: readonly string[]; note?: strin
  * nest interactive content inside a control. Without `onEdit` the row is
  * read-only.
  */
-function EntryRow({ name, icon, title, detail, effect, editing, triggerRef, onEdit, onRemove, assignment, children }: {
+function EntryRow({ name, icon, mark, title, detail, effect, editing, triggerRef, onEdit, onRemove, assignment, children }: {
   name: string;
   icon: ReactNode;
+  /** L1 or S1, as it is written beside the arrow or the symbol in the view. */
+  mark: ReactNode;
   title: string;
   detail: string;
   /** What the solver does with it. */
@@ -553,7 +555,7 @@ function EntryRow({ name, icon, title, detail, effect, editing, triggerRef, onEd
   useEffect(() => {
     if (editing) rowRef.current?.scrollIntoView?.({ block: "nearest" });
   }, [editing]);
-  const summary = <>{icon}<strong>{title}</strong><small>{detail}</small></>;
+  const summary = <>{icon}<strong>{mark}{` · ${title}`}</strong><small>{detail}</small></>;
   return (
     <div className="editable-item load-item" ref={rowRef}>
       <div className="editable-summary">
@@ -1134,8 +1136,9 @@ function LoadEditorList({ thermalStudies, editingId, onEditingIdChange, study, d
           <EntryRow
             key={load.id}
             name={`${loadLabel} ${definition.noun}${supported && !definition.noun.endsWith("load") ? " load" : ""}`}
-            icon={<span className={`item-icon load-type-icon ${load.type}`}><LoadTypeIcon type={load.type} /></span>}
-            title={`${loadLabel} · ${supported && definition.quantities.length === 1 ? `${loadTypeLabel(load.type)} · ${formatDisplayNumber(displayLoad.value)} ${displayLoad.units}` : definition.describe(load, { unitSystem, formatNumber: formatDisplayNumber })}`}
+            icon={<span className="item-icon load-type-icon"><LoadTypeIcon type={load.type} /></span>}
+            mark={<span className="load-mark">{loadLabel}</span>}
+            title={supported && definition.quantities.length === 1 ? `${loadTypeLabel(load.type)} · ${formatDisplayNumber(displayLoad.value)} ${displayLoad.units}` : definition.describe(load, { unitSystem, formatNumber: formatDisplayNumber })}
             detail={supported ? `${placement}${pointLabel}${direction}${equivalentForce}` : UNSUPPORTED_ENTRY_NOTE}
             effect={supported ? loadEffect(load, faces, unitSystem, sampleSolidVolumeMm3(displayModel.coreCloudGeometry), displayModel.faces) : null}
             editing={editing}
@@ -1508,8 +1511,9 @@ function SupportEditorList({ editingId, onEditingIdChange, study, displayModel, 
           <EntryRow
             key={support.id}
             name={`${displayLabel} ${CONSTRAINT_DEFINITIONS[support.type].noun}`}
-            icon={<span className="item-icon warning"><SupportIcon /></span>}
-            title={`${displayLabel} · ${supportDescriptionInGlobalAxes(support, faces, displayModel, unitSystem)}`}
+            icon={<span className="item-icon"><SupportIcon /></span>}
+            mark={displayLabel}
+            title={supportDescriptionInGlobalAxes(support, faces, displayModel, unitSystem)}
             detail={supported ? `${entryNamedSelectionPrefix(study, support)}${faceNames[0]}${additionalFaceCountLabel(faceNames)}` : UNSUPPORTED_ENTRY_NOTE}
             effect={supported ? supportEffect(support, faces, displayModel, unitSystem) : null}
             editing={editing}

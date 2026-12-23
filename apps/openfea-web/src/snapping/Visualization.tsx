@@ -1,6 +1,8 @@
-import { Billboard, Line } from "@react-three/drei";
+import { Billboard } from "@react-three/drei";
 import { SceneLabelText } from "../components/SceneLabelText";
 import * as THREE from "three";
+import { ignoreRays, MarkLine, MarkRing } from "../components/viewer/annotations/marks";
+import { useSceneColors } from "../components/viewer/viewerContexts";
 import type { HoveredEntity, SnapMeasurement, SnapResult, Vec3 } from "./types";
 
 export const SNAP_OVERLAY_USER_DATA_KEY = "openfeaSnapOverlay";
@@ -16,10 +18,6 @@ export function isSnapOverlayObject(object: THREE.Object3D | null | undefined) {
     current = current.parent;
   }
   return false;
-}
-
-export function disableSnapOverlayRaycast(_raycaster?: THREE.Raycaster, _intersections?: THREE.Intersection[]) {
-  // Snap helpers are visual affordances only; model geometry must remain the pick target.
 }
 
 export function SnapVisualization({ result, mode }: { result: SnapResult | null; mode: "loads" | "supports" }) {
@@ -44,7 +42,6 @@ export interface SnapMeasurementRuler {
   ticks: Array<[Vec3, Vec3]>;
   labelPosition: Vec3;
   label: string;
-  color: string;
   lineWidth: number;
   opacity: number;
   fontSize: number;
@@ -55,7 +52,6 @@ export interface SnapMeasurementRuler {
 export interface SnapConstructionGuide {
   kind: "centerline" | "alignment" | "midpoint-tick";
   points: [Vec3, Vec3];
-  color: string;
   lineWidth: number;
   opacity: number;
 }
@@ -63,8 +59,8 @@ export interface SnapConstructionGuide {
 export function snapConstructionGuides(result: SnapResult): SnapConstructionGuide[] {
   if (result.hovered.type === "edge" && result.hovered.endpoints) {
     return [
-      { kind: "alignment", points: result.hovered.endpoints, color: "#63e6be", lineWidth: 3.4, opacity: 0.88 },
-      { kind: "midpoint-tick", points: midpointTick(result), color: "#f8d77b", lineWidth: 3, opacity: 0.96 }
+      { kind: "alignment", points: result.hovered.endpoints, lineWidth: 3.4, opacity: 0.88 },
+      { kind: "midpoint-tick", points: midpointTick(result), lineWidth: 3, opacity: 0.96 }
     ];
   }
 
@@ -77,7 +73,6 @@ export function snapConstructionGuides(result: SnapResult): SnapConstructionGuid
       origin.clone().add(axis.clone().multiplyScalar(-halfLength)).toArray() as Vec3,
       origin.clone().add(axis.clone().multiplyScalar(halfLength)).toArray() as Vec3
     ],
-    color: "#4da3ff",
     lineWidth: 2.2,
     opacity: 0.72
   }));
@@ -87,7 +82,7 @@ function SnapConstructionGuides({ result }: { result: SnapResult }) {
   return (
     <group>
       {snapConstructionGuides(result).map((guide, index) => (
-        <Line key={`${guide.kind}-${index}`} points={guide.points} color={guide.color} lineWidth={guide.lineWidth} transparent opacity={guide.opacity} raycast={disableSnapOverlayRaycast} />
+        <MarkLine key={`${guide.kind}-${index}`} points={guide.points} lineWidth={guide.lineWidth} opacity={guide.opacity} />
       ))}
     </group>
   );
@@ -105,27 +100,29 @@ function SnapMeasurementGuides({ result }: { result: SnapResult }) {
 
 function EdgeDistanceGuide({ measurement, normal }: { measurement: SnapMeasurement; normal: Vec3 }) {
   const ruler = snapMeasurementRuler(measurement, normal);
+  const { ground, text } = useSceneColors();
   return (
     <group>
-      <Line points={ruler.line} color={ruler.color} lineWidth={ruler.lineWidth} transparent opacity={ruler.opacity} raycast={disableSnapOverlayRaycast} />
+      <MarkLine points={ruler.line} lineWidth={ruler.lineWidth} opacity={ruler.opacity} />
       {ruler.ticks.map((tick, index) => (
-        <Line key={`tick-${index}`} points={tick} color={ruler.color} lineWidth={ruler.lineWidth} transparent opacity={ruler.opacity} raycast={disableSnapOverlayRaycast} />
+        <MarkLine key={`tick-${index}`} points={tick} lineWidth={ruler.lineWidth} opacity={ruler.opacity} />
       ))}
-      <Billboard position={ruler.labelPosition} renderOrder={52}>
+      <Billboard position={ruler.labelPosition}>
         <SceneLabelText
+          renderOrder={52}
           anchorX="center"
           anchorY="middle"
-          color="#dbeafe"
+          color={text}
           material-depthTest={false}
           material-depthWrite={false}
           material-toneMapped={false}
           fontSize={ruler.fontSize}
           letterSpacing={0}
           maxWidth={ruler.maxWidth}
-          outlineColor="#03101d"
-          outlineOpacity={0.74}
+          outlineColor={ground}
+          outlineOpacity={1}
           outlineWidth={ruler.outlineWidth}
-          raycast={disableSnapOverlayRaycast}
+          raycast={ignoreRays}
         >
           {ruler.label}
         </SceneLabelText>
@@ -154,11 +151,10 @@ export function snapMeasurementRuler(measurement: SnapMeasurement, normal: Vec3)
     ],
     labelPosition: midpoint.add(labelOffset).toArray() as Vec3,
     label: measurement.label,
-    color: "#8cc8ff",
     lineWidth: 1.15,
     opacity: 0.62,
     fontSize: 0.052,
-    outlineWidth: 0.005,
+    outlineWidth: 0.01,
     maxWidth: 0.8
   };
 }
@@ -177,44 +173,30 @@ function rulerTickDirection(normal: THREE.Vector3, lineDirection: THREE.Vector3)
 }
 
 export function HoveredEntityHighlight({ entity }: { entity: HoveredEntity }) {
-  const color = entity.type === "vertex" ? "#f8d77b" : entity.type === "edge" ? "#63e6be" : "#4da3ff";
-  if (entity.type === "edge" && entity.endpoints) {
-    return <Line points={entity.endpoints} color={color} lineWidth={3} transparent opacity={0.92} raycast={disableSnapOverlayRaycast} />;
-  }
+  if (entity.type === "edge" && entity.endpoints) return <MarkLine points={entity.endpoints} lineWidth={3} opacity={0.92} />;
   return (
     <Billboard position={entity.position}>
-      <mesh raycast={disableSnapOverlayRaycast}>
-        <ringGeometry args={[0.05, 0.07, 28]} />
-        <meshBasicMaterial color={color} depthTest={false} toneMapped={false} transparent opacity={0.92} />
-      </mesh>
+      <MarkRing inner={0.05} outer={0.07} />
     </Billboard>
   );
 }
 
+export const SNAP_INDICATOR = { ringInnerRadius: 0.032, ringOuterRadius: 0.044, ringOpacity: 0.88, dotRadius: 0.013, dotOpacity: 0.95 };
+export const SNAP_PREVIEW_ARROW = { length: 0.28, lineWidth: 1.45, opacity: 0.58 };
+
 export function SnapIndicator({ result }: { result: SnapResult }) {
-  const style = snapIndicatorStyle(result);
   return (
     <Billboard position={result.rawSnapPoint}>
-      <group>
-        <mesh raycast={disableSnapOverlayRaycast}>
-          <ringGeometry args={[style.ringInnerRadius, style.ringOuterRadius, 28]} />
-          <meshBasicMaterial color={style.color} depthTest={false} toneMapped={false} transparent opacity={style.ringOpacity} />
-        </mesh>
-        <mesh raycast={disableSnapOverlayRaycast}>
-          <sphereGeometry args={[style.dotRadius, 14, 14]} />
-          <meshBasicMaterial color={style.color} depthTest={false} toneMapped={false} transparent opacity={style.dotOpacity} />
-        </mesh>
-      </group>
+      <MarkRing inner={SNAP_INDICATOR.ringInnerRadius} outer={SNAP_INDICATOR.ringOuterRadius} opacity={SNAP_INDICATOR.ringOpacity} />
+      <MarkRing inner={0} outer={SNAP_INDICATOR.dotRadius} opacity={SNAP_INDICATOR.dotOpacity} />
     </Billboard>
   );
 }
 
 export function SnapForcePreview({ result }: { result: SnapResult }) {
   const end = new THREE.Vector3(...result.rawSnapPoint);
-  const direction = new THREE.Vector3(...result.direction).normalize();
-  const style = snapPreviewArrowStyle();
-  const start = end.clone().add(direction.clone().multiplyScalar(-style.length));
-  return <PreviewArrow start={start.toArray() as Vec3} end={end.toArray() as Vec3} color={style.color} lineWidth={style.lineWidth} opacity={style.opacity} showHead={style.showHead} />;
+  const start = end.clone().addScaledVector(new THREE.Vector3(...result.direction).normalize(), -SNAP_PREVIEW_ARROW.length);
+  return <MarkLine tone="load" points={[start.toArray(), end.toArray()]} lineWidth={SNAP_PREVIEW_ARROW.lineWidth} opacity={SNAP_PREVIEW_ARROW.opacity} />;
 }
 
 export function SnapSupportPreview({ result }: { result: SnapResult }) {
@@ -222,51 +204,9 @@ export function SnapSupportPreview({ result }: { result: SnapResult }) {
   const quaternion = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), normal);
   return (
     <group position={result.rawSnapPoint} quaternion={quaternion}>
-      <mesh raycast={disableSnapOverlayRaycast}>
-        <circleGeometry args={[0.095, 28]} />
-        <meshBasicMaterial color="#4da3ff" transparent opacity={0.58} side={THREE.DoubleSide} depthTest={false} toneMapped={false} />
-      </mesh>
-      <Line points={[[-0.11, -0.11, 0.01], [0.11, 0.11, 0.01]]} color="#4da3ff" lineWidth={2} raycast={disableSnapOverlayRaycast} />
-      <Line points={[[0.11, -0.11, 0.01], [-0.11, 0.11, 0.01]]} color="#4da3ff" lineWidth={2} raycast={disableSnapOverlayRaycast} />
-    </group>
-  );
-}
-
-export function snapIndicatorStyle(result: Pick<SnapResult, "candidateKind">) {
-  const color = result.candidateKind === "edge-midpoint" ? "#63e6be" : result.candidateKind === "vertex" ? "#f8d77b" : "#4da3ff";
-  return {
-    color,
-    ringInnerRadius: 0.032,
-    ringOuterRadius: 0.044,
-    ringOpacity: 0.88,
-    dotRadius: 0.013,
-    dotOpacity: 0.95
-  };
-}
-
-export function snapPreviewArrowStyle() {
-  return {
-    color: "#8cc8ff",
-    length: 0.28,
-    lineWidth: 1.45,
-    opacity: 0.58,
-    showHead: false
-  };
-}
-
-function PreviewArrow({ start, end, color, lineWidth = 2.4, opacity = 0.86, showHead = true }: { start: Vec3; end: Vec3; color: string; lineWidth?: number; opacity?: number; showHead?: boolean }) {
-  const direction = new THREE.Vector3(...end).sub(new THREE.Vector3(...start)).normalize();
-  const conePosition = new THREE.Vector3(...end).sub(direction.clone().multiplyScalar(0.035));
-  const quaternion = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction);
-  return (
-    <group>
-      <Line points={[start, end]} color={color} lineWidth={lineWidth} transparent opacity={opacity} raycast={disableSnapOverlayRaycast} />
-      {showHead && (
-        <mesh position={conePosition.toArray()} quaternion={quaternion} raycast={disableSnapOverlayRaycast}>
-          <coneGeometry args={[0.055, 0.14, 18]} />
-          <meshBasicMaterial color={color} depthTest={false} toneMapped={false} transparent opacity={opacity} />
-        </mesh>
-      )}
+      <MarkRing inner={0.078} outer={0.095} />
+      <MarkLine points={[[-0.11, -0.11, 0.01], [0.11, 0.11, 0.01]]} lineWidth={2} />
+      <MarkLine points={[[0.11, -0.11, 0.01], [-0.11, 0.11, 0.01]]} lineWidth={2} />
     </group>
   );
 }

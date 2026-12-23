@@ -8,7 +8,7 @@ import { RightPanel } from "../RightPanel";
 import { QuantityField, quantityFromText, quantityText } from "./QuantityField";
 import type { StepId } from "../../state/steps";
 import { readinessForStudy } from "../../runReadiness";
-import { assignedFaceTintsForStudy, LOAD_FACE_TINT, SUPPORT_FACE_TINT } from "../../assignedFaceTints";
+import { assignedFaceTintsForStudy } from "../../assignedFaceTints";
 import { stepFaceLabelForUnits } from "../../stepFaceLabels";
 import { areaForUnits, formatArea, temperatureForUnits } from "../../unitDisplay";
 import { directionVectorFor } from "../../loadPreview";
@@ -289,9 +289,9 @@ describe("multi-face supports and loads stay visible after creation", () => {
 
   test("every face of a multi-face support or load is tinted in the viewer", () => {
     expect(assignedFaceTintsForStudy(multiFaceStudy)).toEqual(expect.arrayContaining([
-      { faceId: "step-face-1", color: SUPPORT_FACE_TINT },
-      { faceId: "step-face-2", color: SUPPORT_FACE_TINT },
-      { faceId: "step-face-3", color: LOAD_FACE_TINT }
+      { faceId: "step-face-1", kind: "support" },
+      { faceId: "step-face-2", kind: "support" },
+      { faceId: "step-face-3", kind: "load" }
     ]));
     expect(assignedFaceTintsForStudy(multiFaceStudy)).toHaveLength(3);
     expect(assignedFaceTintsForStudy(null)).toEqual([]);
@@ -643,7 +643,7 @@ describe("the panels follow the study, support and load registries", () => {
     expect(supports).toContain('aria-label="Remove NS 1 unsupported entry"');
     expect(supports).not.toContain('aria-label="Edit NS 1');
     const loads = renderPanel("loads", { study: newer });
-    expect(loads).toContain("L1 · Not supported by this version (wind_v9)");
+    expect(loads).toContain('<span class="load-mark">L1</span> · Not supported by this version (wind_v9)');
     expect(loads).not.toContain('aria-label="Edit L1');
   });
 

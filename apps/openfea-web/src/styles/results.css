@@ -106,11 +106,11 @@
 .result-bar-cases [aria-pressed="true"],
 .result-bar-end [aria-pressed="true"] {
   color: var(--color-text);
-  box-shadow: inset 0 -2px var(--color-accent);
+  box-shadow: inset 0 -2px 0 var(--color-text);
 }
 
 .result-bar-end [aria-pressed="true"] {
-  background: var(--color-accent-dim);
+  background: var(--color-selected);
 }
 
 .result-bar-cases > .result-bar-menu:only-child {
@@ -229,7 +229,7 @@
 }
 
 .legend-end:hover:not(:disabled) {
-  color: var(--color-accent);
+  background: var(--color-surface-hover);
 }
 
 /* Over the numbers, so that nothing moves when it opens or closes. */
@@ -315,8 +315,8 @@
 
 .legend-choice button[aria-pressed="true"] {
   color: var(--color-text);
-  background: var(--color-accent-dim);
-  box-shadow: inset 0 -2px var(--color-accent);
+  background: var(--color-selected);
+  box-shadow: inset 0 -2px 0 var(--color-text);
 }
 
 @media (max-width: 640px), (pointer: coarse) {

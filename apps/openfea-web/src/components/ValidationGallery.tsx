@@ -71,10 +71,10 @@ export function ValidationGallery({ onClose }: { onClose: () => void }) {
                 <button
                   key={benchmark.id}
                   type="button"
-                  className={benchmark.id === selected.id ? "active" : ""}
+                  aria-current={benchmark.id === selected.id}
                   onClick={() => setSelectedId(benchmark.id)}
                 >
-                  <span className={`validation-status-dot ${passed ? "pass" : "fail"}`} />
+                  {passed ? <CheckCircle2 className="validation-status pass" size={15} aria-label="Passed" /> : <XCircle className="validation-status fail" size={15} aria-label="Failed" />}
                   <span><strong>{benchmark.title}</strong><small>{benchmark.category === "accuracy" ? "Accuracy" : "Performance"}{local ? " · local result" : " · release baseline"}</small></span>
                 </button>
               );

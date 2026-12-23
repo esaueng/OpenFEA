@@ -167,7 +167,6 @@ function StatusBar({ study }: { study: Study | null }) {
     <BottomPanel
       status={messages.status}
       logs={messages.logs}
-      meshStatus={study?.meshSettings.status === "complete" ? "Ready" : "Not generated"}
       solverStatus={solverStatus}
       studySummary={study ? studySummaryLine(study) : undefined}
       onClearLogs={clearLog}

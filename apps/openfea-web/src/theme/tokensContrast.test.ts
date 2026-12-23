@@ -1,12 +1,18 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, test } from "vitest";
+import { SCENE_COLORS } from "../components/viewer/sceneColors";
 
 /* WCAG contrast for the colour tokens, computed from tokens.css itself so a token edit
    that drops a pair below its floor fails here rather than in an audit. */
 
 const tokens = readFileSync(resolve(__dirname, "tokens.css"), "utf8").replace(/\r\n/g, "\n");
-const appCss = readFileSync(resolve(__dirname, "../styles/app.css"), "utf8").replace(/\r\n/g, "\n");
+const stylesDir = resolve(__dirname, "../styles");
+const sheets = [tokens, ...readdirSync(stylesDir).filter((name) => name.endsWith(".css")).map((name) => readFileSync(resolve(stylesDir, name), "utf8").replace(/\r\n/g, "\n"))];
+
+/** Every rule of every sheet, without comments and without the at-rule around it. */
+const rules = sheets.flatMap((sheet) => [...sheet.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)])
+  .map((match) => ({ selector: (match[1] ?? "").trim().replace(/\s+/g, " "), body: match[2] ?? "" }));
 
 const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -49,15 +55,9 @@ export function contrastRatio(foreground: string, background: string): number {
   return (light + 0.05) / (dark + 0.05);
 }
 
-/** `color-mix(in srgb, fg alpha%, bg)`, i.e. a translucent tint composited on a ground. */
-function tint(foreground: string, alpha: number, background: string): string {
-  const fg = channels(foreground);
-  const bg = channels(background);
-  return `#${fg.map((channel, index) => Math.round(channel * alpha + bg[index]! * (1 - alpha)).toString(16).padStart(2, "0")).join("")}`;
-}
-
 const THEMES: Theme[] = ["dark", "light"];
-const GROUNDS = ["--color-bg", "--color-surface", "--color-surface-2", "--color-surface-hover"];
+const GROUNDS = ["--color-bg", "--color-surface", "--color-surface-2", "--color-surface-hover", "--color-selected", "--color-field"];
+const STATUSES = ["--color-warning", "--color-error", "--color-success"];
 
 describe("design token contrast", () => {
   test("form-control borders reach 3:1 against every ground (WCAG 1.4.11)", () => {
@@ -79,69 +79,101 @@ describe("design token contrast", () => {
     expect(tokens).toMatch(/--border-input:\s*1px solid var\(--color-border-input\);/);
   });
 
-  test("status and body text reach 4.5:1 on every ground", () => {
-    const textTokens = ["--color-text", "--color-text-muted", "--color-text-subtle", "--color-accent", "--color-warning", "--color-error", "--color-success"];
+  test("text, links, loads and statuses reach 4.5:1 on every ground", () => {
+    const inks = ["--color-text", "--color-text-muted", "--color-text-subtle", "--color-link", "--color-load", ...STATUSES];
     for (const theme of THEMES) {
-      for (const name of textTokens) {
-        for (const ground of GROUNDS) {
+      for (const name of inks) {
+        for (const ground of [...GROUNDS, "--color-viewport-bg"]) {
           expect(contrastRatio(token(theme, name), token(theme, ground)), `${theme} ${name} on ${ground}`).toBeGreaterThanOrEqual(4.5);
         }
       }
     }
   });
 
-  test("error and success text stay legible on their own 12% tints", () => {
-    // Badges and notices set the status colour on a 12% wash of itself
-    // (.validation-pass-badge, .workspace-notice.error, .text-button.danger-text:hover).
-    // Every ground, hover included: a hovered danger button tints the hover surface.
+  test("each status and the text beside it stay legible on its tint", () => {
     for (const theme of THEMES) {
-      for (const name of ["--color-error", "--color-success"]) {
-        const ink = token(theme, name);
-        for (const ground of GROUNDS) {
-          expect(contrastRatio(ink, tint(ink, 0.12, token(theme, ground))), `${theme} ${name} on its tint over ${ground}`).toBeGreaterThanOrEqual(4.5);
+      for (const name of STATUSES) {
+        for (const ink of [name, "--color-text", "--color-text-muted"]) {
+          expect(contrastRatio(token(theme, ink), token(theme, `${name}-tint`)), `${theme} ${ink} on ${name}-tint`).toBeGreaterThanOrEqual(4.5);
         }
       }
     }
   });
 
-  test("light subtle text and error tint clear 4.5:1 on the hover surface", () => {
-    // The two pairs an earlier review measured below the floor (4.38:1 and 4.31:1).
-    const hover = token("light", "--color-surface-hover");
-    const error = token("light", "--color-error");
-    expect(contrastRatio(token("light", "--color-text-subtle"), hover)).toBeGreaterThanOrEqual(4.5);
-    expect(contrastRatio(error, tint(error, 0.12, hover))).toBeGreaterThanOrEqual(4.5);
-    // Subtle stays a step quieter than muted rather than collapsing onto it.
-    expect(token("light", "--color-text-subtle")).not.toBe(token("light", "--color-text-muted"));
-  });
-
-  test("destructive buttons keep white text above 4.5:1", () => {
+  test("subtle text stays a step quieter than muted text", () => {
     for (const theme of THEMES) {
-      expect(contrastRatio("#ffffff", token(theme, "--color-error-fill")), theme).toBeGreaterThanOrEqual(4.5);
+      const surface = token(theme, "--color-surface");
+      expect(contrastRatio(token(theme, "--color-text-subtle"), surface)).toBeLessThan(contrastRatio(token(theme, "--color-text-muted"), surface));
     }
   });
 
-  test("primary buttons keep their label above 4.5:1 on the accent fill in both themes", () => {
-    // .primary hard-coded the dark theme's near-black ink, 3.14:1 on the light accent.
-    for (const selector of [".primary", ".start-action.primary"]) {
-      const body = appCss.match(new RegExp(`^${escapeRegExp(selector)} \\{(?<body>[^}]*)\\}`, "m"))?.groups?.body ?? "";
-      const ink = body.match(/(?:^|\s)color:\s*var\((--[\w-]+)\)/)?.[1];
-      const fill = body.match(/background:\s*var\((--[\w-]+)\)/)?.[1];
-      expect(ink, `${selector} label takes a themed token`).toBeDefined();
-      expect(fill, `${selector} fill takes a themed token`).toBeDefined();
-      for (const theme of THEMES) {
-        expect(contrastRatio(token(theme, ink!), token(theme, fill!)), `${theme} ${selector}`).toBeGreaterThanOrEqual(4.5);
+  test("every rule that sets both its text and its ground keeps them 4.5:1 apart", () => {
+    const pairs = rules.flatMap(({ selector, body }) => {
+      const ink = body.match(/(?:^|[\s;])color:\s*var\((--color-[\w-]+)\)/)?.[1];
+      const ground = body.match(/(?:^|[\s;])background(?:-color)?:\s*var\((--color-[\w-]+)\)/)?.[1];
+      return ink && ground ? [{ selector, ink, ground }] : [];
+    });
+    // The main button, a chosen segment, a destructive button and the plain surfaces are among them.
+    expect(pairs.length).toBeGreaterThan(40);
+    expect(pairs).toContainEqual({ selector: ".primary", ink: "--color-on-action", ground: "--color-action" });
+    expect(pairs).toContainEqual({ selector: ".segmented button.active", ink: "--color-on-action", ground: "--color-action" });
+    for (const theme of THEMES) {
+      for (const { selector, ink, ground } of pairs) {
+        expect(contrastRatio(token(theme, ink), token(theme, ground)), `${theme} ${selector}`).toBeGreaterThanOrEqual(4.5);
       }
     }
   });
 
-  test("restores a solid 2px focus ring on form controls", () => {
-    // `input:focus { outline: none }` used to override :focus-visible and leave only a
-    // 12%-alpha halo around a focused field.
-    expect(tokens).not.toMatch(/input:focus, select:focus, textarea:focus \{[^}]*outline:\s*none/);
-    expect(tokens).toMatch(/input:focus-visible,\nselect:focus-visible,\ntextarea:focus-visible \{\s*outline:\s*2px solid var\(--color-accent\);/);
+  test("main and destructive buttons keep their label legible, pointed at or not", () => {
+    // Both take their label from .primary and change only the fill.
+    const fills = new Map(rules.map(({ selector, body }) => [selector, body.match(/background:\s*var\((--color-[\w-]+)\)/)?.[1]]));
+    expect(fills.get(".primary.danger")).toBe("--color-error");
+    for (const selector of [".primary:hover", ".primary.danger", ".start-action.primary:hover"]) {
+      for (const theme of THEMES) {
+        expect(contrastRatio(token(theme, "--color-on-action"), token(theme, fills.get(selector)!)), `${theme} ${selector}`).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
+
+  test("the view draws with the same colours as the frame", () => {
+    for (const theme of THEMES) {
+      expect(SCENE_COLORS[theme]).toEqual({
+        ground: token(theme, "--color-viewport-bg"),
+        text: token(theme, "--color-text"),
+        muted: token(theme, "--color-text-muted"),
+        load: token(theme, "--color-load"),
+        warning: token(theme, "--color-warning")
+      });
+    }
+  });
+
+  test("the frame holds no blue, which is left to the low end of the result scale", () => {
+    const frame = sheets.join("\n").replace(/--color-ramp-\d+:[^;]*;/g, "");
+    const colors = [...frame.matchAll(/#([0-9a-fA-F]{6})\b|#([0-9a-fA-F]{3})\b|rgba?\(\s*(\d+)[\s,]+(\d+)[\s,]+(\d+)/g)].map((match) => {
+      const [text, long, short] = match;
+      const hex = long ?? (short ? [...short].map((digit) => digit + digit).join("") : undefined);
+      return { text, channels: hex ? channels(`#${hex}`) : [Number(match[3]), Number(match[4]), Number(match[5])] as [number, number, number] };
+    });
+    expect(colors.length).toBeGreaterThan(50);
+    // A blue leads both other channels. The purple of loads leads the green alone, and the greys lead by a few steps.
+    const blue = colors.filter(({ channels: [red, green, blueChannel] }) => blueChannel - green > 24 && blueChannel - red > 24 && green >= red);
+    expect(blue.map(({ text }) => text)).toEqual([]);
+    expect(frame).not.toMatch(/--color-(?:on-)?accent/);
+    // Sliders and checkboxes are drawn by the browser, in its own blue unless told otherwise.
+    expect(rules.find(({ selector }) => selector === "input, select, textarea")?.body).toMatch(/accent-color:\s*var\(--color-action\);/);
+  });
+
+  test("draws the focus as a solid 2px ring in the text colour on every control", () => {
+    const ring = rules.find(({ selector }) => selector.startsWith("button:focus-visible"));
+    for (const control of ["a", "summary", "input", "select", "textarea", "[tabindex]"]) {
+      expect(ring?.selector.split(", ")).toContain(`${control}:focus-visible`);
+    }
+    expect(ring?.body).toMatch(/outline:\s*2px solid var\(--color-text\);/);
+    // `input:focus { outline: none }` used to override it and leave only a faint halo.
+    expect(rules.find(({ selector }) => selector === "input:focus, select:focus, textarea:focus")?.body).not.toMatch(/outline/);
     for (const theme of THEMES) {
       for (const ground of GROUNDS) {
-        expect(contrastRatio(token(theme, "--color-accent"), token(theme, ground)), `${theme} focus ring on ${ground}`).toBeGreaterThanOrEqual(3);
+        expect(contrastRatio(token(theme, "--color-text"), token(theme, ground)), `${theme} focus ring on ${ground}`).toBeGreaterThanOrEqual(3);
       }
     }
   });
