@@ -15,7 +15,7 @@ import { RemotePointField } from "../RemotePointField";
 import { StoredQuantityField } from "../StoredField";
 import { DirectionSelect } from "./DirectionSelect";
 import { EntryFaces } from "./EntryFaces";
-import { entryEffect, entryTitle, loadCasesOf, loadWarnings, restOfHole, sizeMeaning, unknownEffect, withTyped, type EntryContext } from "./entryText";
+import { entryEffect, entryTitle, forceAsWeight, loadCasesOf, loadWarnings, restOfHole, unknownEffect, withTyped, type EntryContext } from "./entryText";
 import { HeldDirections } from "./HeldDirections";
 import { PayloadFields } from "./PayloadFields";
 
@@ -44,8 +44,8 @@ export function EntryForm({ entry, entryRef, project, context, entries, takesCur
   const types = entryTypeOptions(study, entryRef, displayModel);
   const cases = loadCasesOf(study);
   const shown = typed ? withTyped(entry, typed.key, typed.value) : entry;
-  const meaning = load && sizeMeaning(shown as Load, context);
-  const effect = [meaning && capitalize(meaning), entryEffect(entryRef, shown, context) ?? unknownEffect(shown, context)].filter(Boolean).join(". ");
+  const weight = load && forceAsWeight(shown as Load, unitSystem);
+  const effect = [weight && capitalize(weight), entryEffect(entryRef, shown, context) ?? unknownEffect(shown, context)].filter(Boolean).join(". ");
   const fromStudy = typeof entry.parameters.sourceStudyId === "string";
   const [firstQuantity] = definition.quantities;
   const asked = missingQuantity(entry) ?? firstQuantity;

@@ -35,14 +35,19 @@ export function withTyped<Item extends Entry>(entry: Item, key: string, typed: n
   return { ...entry, parameters: { ...entry.parameters, [key]: Number.isNaN(typed) ? undefined : typed, ...(storedUnits ? { units: storedUnits } : {}) } };
 }
 
-/** What the size means, short enough to stand beside it: what a force weighs, or the total of a load by area. */
+/** What a force weighs. */
+export function forceAsWeight(load: Load, unitSystem: UnitSystem): string | null {
+  const value = storedQuantity(load, "value");
+  return LOAD_DEFINITIONS[load.type].quantities[0]?.kind === "force" && value !== undefined && value > 0 ? `about ${formatMass(value / STANDARD_GRAVITY, "kg", unitSystem)}` : null;
+}
+
+/** What the size means, short enough to stand beside it at the arrow. */
 export function sizeMeaning(load: Load, { study, displayModel, unitSystem }: EntryContext): string | null {
   const value = storedQuantity(load, "value");
-  const kind = LOAD_DEFINITIONS[load.type].quantities[0]?.kind;
-  if (value === undefined || value <= 0) return null;
-  if (kind === "force") return `about ${formatMass(value / STANDARD_GRAVITY, "kg", unitSystem)}`;
-  const area = kind === "pressure" ? facesAreaMm2(displayFacesForEntry(study, displayModel, load)) : undefined;
-  return area === undefined ? null : `${formatEquivalentForce(value * area / 1000, unitSystem)} in total`;
+  if (value === undefined || value <= 0 || LOAD_DEFINITIONS[load.type].quantities[0]?.kind !== "pressure") return forceAsWeight(load, unitSystem);
+  const area = facesAreaMm2(displayFacesForEntry(study, displayModel, load));
+  // Not "in total": what pushes on opposite sides cancels.
+  return area === undefined ? null : `adds up to ${formatEquivalentForce(value * area / 1000, unitSystem)}`;
 }
 
 /** What the solver does with an entry, in one line, when it can be known. */
