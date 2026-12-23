@@ -11,7 +11,7 @@ import type { ModelBody } from "../../modelBodies";
 
 import type { OpenEdits } from "../../state/openEdits";
 import type { StepId } from "../../state/steps";
-import type { NextSection } from "../../state/outline";
+import type { EntryKind, NextSection } from "../../state/outline";
 import type { SupportOptions } from "../../supportEntries";
 import { type LoadApplicationPoint, type LoadDirectionChoice, type LoadType, type PayloadLoadMetadata } from "../../loadPreview";
 import { type PayloadObjectSelection, type SectionPlaneState } from "../../workspaceViewTypes";
@@ -101,11 +101,13 @@ export interface RightPanelProps {
   onToggleAdditionalSelectionRef?: (selectionRef: string) => void;
   /**
    * The support or load whose editor is open in the Supports or Loads panel.
-   * Setting it opens that editor. `onEntryClosed` follows every close that did
-   * not come from this prop (Save, Cancel, removal, another entry opened in the
-   * panel), and should set it back to null so the same entry can open again.
+   * Setting it opens that editor, and a row of the panel asks for it with
+   * `onOpenEntry`. `onEntryClosed` follows every close that did not come from
+   * this prop (Save, Cancel, removal), and should set it back to null so the
+   * same entry can open again.
    */
   openEntryId?: string | null;
+  onOpenEntry?: (kind: EntryKind, entryId: string) => void;
   onEntryClosed?: () => void;
   /** Named-selection manager actions; the panels show the manager only when supplied. */
   namedSelectionManager?: NamedSelectionManagerActions;
@@ -180,7 +182,7 @@ export interface RightPanelProps {
   /** True when the study changed after the shown results were computed; the verdict and headline read as outdated. */
   resultsOutdated?: boolean;
   /** Where forms register what the study does not have yet, so that it is stored before anything else opens. */
-  openEdits?: Pick<OpenEdits, "register" | "registerEditor" | "check" | "commit">;
+  openEdits?: Pick<OpenEdits, "register" | "registerMove" | "check" | "commit">;
   resultFrameIndex?: number;
   resultFramePosition?: number;
   resultFrameOrdinalPosition?: number;

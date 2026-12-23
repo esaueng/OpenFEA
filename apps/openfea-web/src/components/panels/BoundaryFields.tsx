@@ -1,9 +1,11 @@
 /* Fields shared by the add and edit forms of supports and loads. */
 import { useContext, useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import type { DisplayFace, NamedSelection } from "@openfea/schema";
 import { stepFaceLabelForUnits } from "../../stepFaceLabels";
 import type { UnitSystem } from "../../unitDisplay";
 import { PlacementReadout } from "./PanelChrome";
+import { useIsomorphicLayoutEffect } from "./RightPanelProps";
 import { OpenEditsContext } from "./useOpenEdit";
 import "../../styles/forms.css";
 
@@ -20,16 +22,14 @@ export interface EntryMove {
   choose: (move: boolean) => void;
 }
 
-/** A face picked while an editor is open becomes the entry's new place. One that was selected before is only offered. */
+/** A face picked while an editor is open is offered as the entry's new place, here and in the card of the face. */
 export function useEntryMove(selectedFace: DisplayFace | null | undefined, ownFaceIds: readonly (string | undefined)[]): EntryMove {
+  const edits = useContext(OpenEditsContext);
   const picked = selectedFace && !ownFaceIds.includes(selectedFace.id) ? selectedFace : null;
-  const [declinedId, setDeclinedId] = useState(selectedFace?.id ?? null);
-  if (declinedId !== null && declinedId !== (selectedFace?.id ?? null)) setDeclinedId(null);
-  return {
-    picked,
-    target: picked && picked.id !== declinedId ? picked : undefined,
-    choose: (move) => setDeclinedId(move ? null : selectedFace?.id ?? null)
-  };
+  const [targetId, setTargetId] = useState<string | null>(null);
+  const choose = (move: boolean) => setTargetId(move && picked ? picked.id : null);
+  useIsomorphicLayoutEffect(() => edits?.registerMove(() => flushSync(() => choose(true))));
+  return { picked, target: picked && picked.id === targetId ? picked : undefined, choose };
 }
 
 /** The entry's place, and the face picked in the viewer that it moves to. The line below is there before a pick, so the form does not move. */
@@ -45,7 +45,7 @@ export function EntryPlacement({ selection, label, otherPlaces = 0, move, unitSy
         <p className="field-note move-to-picked">
           {pickedLabel
             ? <button className="text-button" type="button" onClick={() => move.choose(!moving)}>{moving ? `Keep it on ${label ?? "its face"}` : `Move it to ${pickedLabel}`}</button>
-            : "To move it, pick another face in the viewer."}
+            : "To move it, click another face."}
         </p>
       )}
     </>
@@ -53,13 +53,11 @@ export function EntryPlacement({ selection, label, otherPlaces = 0, move, unitSy
 }
 
 /**
- * Which entry's editor is open. The study outline opens one by setting
- * `openEntryId`; `onEntryClosed` reports every close that did not come from
- * there: Save, Cancel, removal, or another entry opened in the panel. The
- * editor that is open is stored before another one takes its place.
+ * Which entry's editor is open. The workspace opens one by setting `openEntryId`,
+ * also for a row of the panel, which asks for it with `onOpen`; `onEntryClosed` reports
+ * every close that did not come from there: Save, Cancel or removal.
  */
-export function useOpenEntry(entries: ReadonlyArray<{ id: string }>, openEntryId: string | null | undefined, onEntryClosed: (() => void) | undefined): [string | null, (entryId: string | null) => void] {
-  const edits = useContext(OpenEditsContext);
+export function useOpenEntry(entries: ReadonlyArray<{ id: string }>, openEntryId: string | null | undefined, onOpen: ((entryId: string) => void) | undefined, onEntryClosed: (() => void) | undefined): [string | null, (entryId: string | null) => void] {
   const requestedId = openEntryId ?? null;
   const [editingId, setEditingId] = useState(requestedId);
   const [lastRequestedId, setLastRequestedId] = useState(requestedId);
@@ -69,15 +67,11 @@ export function useOpenEntry(entries: ReadonlyArray<{ id: string }>, openEntryId
     if (requestedId !== null || editingId === lastRequestedId) setEditingId(requestedId);
   }
   const openId = entries.some((entry) => entry.id === editingId) ? editingId : null;
-  // The workspace knows only of an editor it opened itself, not of one opened from its row.
-  useEffect(() => (openId === null ? undefined : edits?.registerEditor(() => setEditingId(null))), [edits, openId]);
   const previous = useRef({ openId, requestedId });
   useEffect(() => {
     const before = previous.current;
     previous.current = { openId, requestedId };
     if (before.openId !== null && before.openId !== openId && before.requestedId === requestedId) onEntryClosed?.();
   }, [onEntryClosed, openId, requestedId]);
-  return [openId, (entryId) => {
-    if (entryId === null || openId === null || entryId === openId || edits?.commit() !== false) setEditingId(entryId);
-  }];
+  return [openId, (entryId) => (entryId !== null && onOpen ? onOpen(entryId) : setEditingId(entryId))];
 }

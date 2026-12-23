@@ -29,7 +29,7 @@ export type OpenEdits = ReturnType<typeof createOpenEdits>;
  */
 export function createOpenEdits(runtime: { store: WorkspaceStore }) {
   const edits = new Set<OpenEdit>();
-  const editors = new Set<() => void>();
+  let move: (() => void) | null = null;
 
   /** False when an open edit cannot be used: the user is at its field then, and reads why. */
   function check(): boolean {
@@ -62,13 +62,19 @@ export function createOpenEdits(runtime: { store: WorkspaceStore }) {
       return () => void edits.delete(edit);
     },
 
-    /** For the editor of an entry, also one with nothing changed in it. Returns the function that takes it off the list. */
-    registerEditor(close: () => void): () => void {
-      editors.add(close);
-      return () => void editors.delete(close);
+    /** For the editor of an entry: puts the entry on the picked face. */
+    registerMove(toPickedFace: () => void): () => void {
+      move = toPickedFace;
+      return () => {
+        if (move === toPickedFace) move = null;
+      };
     },
 
-    editorOpen: () => editors.size > 0,
+    /** Moves the entry in the open editor to the picked face, and stores it with whatever else was changed there. */
+    moveEntry(): void {
+      move?.();
+      commit();
+    },
 
     any: () => edits.size > 0,
 
@@ -92,7 +98,6 @@ export function createOpenEdits(runtime: { store: WorkspaceStore }) {
     finishStep(open: () => void): boolean {
       const left = newEntry();
       if (!commit()) return false;
-      editors.forEach((close) => close());
       const note = left && `The new ${left.noun} was not added. To include it, go back and add it.`;
       if (note) {
         // The user is told to go back for it, so its type, value and direction stay, also after another load was added.

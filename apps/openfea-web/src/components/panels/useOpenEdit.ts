@@ -2,7 +2,7 @@ import { createContext, useContext, useRef, useState, type KeyboardEvent, type R
 import type { NewEntry, OpenEdit, OpenEdits } from "../../state/openEdits";
 import { useIsomorphicLayoutEffect } from "./RightPanelProps";
 
-export const OpenEditsContext = createContext<Pick<OpenEdits, "register" | "registerEditor" | "check" | "commit"> | null>(null);
+export const OpenEditsContext = createContext<Pick<OpenEdits, "register" | "registerMove" | "check" | "commit"> | null>(null);
 
 /** Of a radio group, only the option that Tab reaches. */
 const CONTROL = 'input, select, button:not([tabindex="-1"])';

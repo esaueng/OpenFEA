@@ -1076,26 +1076,28 @@ describe("a new entry that is still being set up", () => {
       expect(saysNotAdded()).toBe(true);
     });
 
-    test("a load moved to the picked face takes it", async () => {
+    test("a load moved to the picked face takes it, and leaves nothing picked", async () => {
       await openWithTwoCases();
       click("Edit L1 force load");
       pick("face-web-front");
+      click(/^Move it to/);
       click("Save");
       expect(statusBar()).toContain("Load moved to");
-      expect(viewerProps().selectedFaceId).toBe("face-web-front");
+      expect(viewerProps().selectedFaceId).toBeNull();
       expect(saysNotAdded()).toBe(false);
     });
 
-    test("an Add keeps its picked face when a load moved there as well is put back", async () => {
+    test("after an Add, a load moved to the same face and put back asks for no other one", async () => {
       await openWithTwoCases();
       pick("face-web-front");
       click("Add load");
       click("Edit L1 force load");
+      pick("face-web-front");
       click(/^Move it to/);
       click("Save");
       click("Undo last change");
       expect(statusBar()).toContain("Undid: Move load.");
-      expect(viewerProps().selectedFaceId).toBe("face-web-front");
+      expect(viewerProps().selectedFaceId).toBeNull();
       expect(saysNotAdded()).toBe(false);
     });
 

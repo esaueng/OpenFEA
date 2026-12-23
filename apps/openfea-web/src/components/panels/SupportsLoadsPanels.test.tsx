@@ -234,7 +234,7 @@ describe("edit forms name a face picked in the viewer in project units", () => {
   test("the offer is absent when the pick is the entry's own face", () => {
     const html = renderToStaticMarkup(<SupportEditForm support={fixedSupport} study={editingStudy} displayModel={displayModel} unitSystem="US" retargetFace={displayModel.faces[0]!} onSave={vi.fn()} onCancel={vi.fn()} />);
     expect(html).not.toContain("Move it to");
-    expect(html).toContain("To move it, pick another face in the viewer.");
+    expect(html).toContain("To move it, click another face.");
   });
 });
 

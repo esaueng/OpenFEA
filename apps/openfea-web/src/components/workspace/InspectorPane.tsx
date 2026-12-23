@@ -110,6 +110,7 @@ function panelHandlers(workspace: Workspace): Omit<PanelHandlers, "onSampleModel
   const { documents, selection, viewer, meshes, playback, exports, projects } = workspace;
   return {
     onStepSelect: selection.goToStep,
+    onOpenEntry: selection.openEntry,
     onEntryClosed: selection.closeEntry,
     onToggleAdditionalSelectionRef: selection.toggleAdditionalRef,
 
