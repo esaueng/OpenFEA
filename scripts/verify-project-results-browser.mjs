@@ -171,7 +171,7 @@ async function run() {
     await evaluate(cdp, `document.querySelector('[aria-label="${direction} last change"]').click()`);
     // Undo/redo keep the previous results on screen but mark them outdated (they can't be
     // reported, exported or saved) instead of discarding them.
-    await waitFor("outdated results", () => evaluate(cdp, 'Boolean(document.querySelector(".result-bar-cases")) && document.querySelector(".result-bar-outdated")?.textContent === "Outdated" && document.body.innerText.includes("Results outdated")'));
+    await waitFor("outdated results", () => evaluate(cdp, 'Boolean(document.querySelector(".result-bar-cases")) && document.querySelector(".answer-strip")?.textContent.startsWith("Outdated.") && document.body.innerText.includes("Results outdated")'));
     const saved = await save();
     if (saved.results || saved.project.studies[0].loads[0].parameters.value !== 250) throw new Error(`${direction} saved stale results or did not restore the load`);
     console.log(`${direction}: load restored; results marked outdated in the UI and absent from the saved file.`);
