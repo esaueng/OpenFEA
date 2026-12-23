@@ -5,6 +5,7 @@ import { Children, type ComponentProps, isValidElement, type ReactElement, type 
 import { renderToStaticMarkup } from "react-dom/server";
 import * as THREE from "three";
 import { afterEach, describe, expect, test, vi } from "vitest";
+import { BEAM_PAYLOAD, BLOCK_SAMPLE_DIMENSIONS, PAYLOAD_FACE_ID } from "../blockSampleGeometry";
 import { modelToViewerMatrix } from "../modelOrientation";
 import type { SolverSurfaceMesh } from "../projectFile";
 import { CadViewer } from "./CadViewer";
@@ -272,6 +273,18 @@ describe("viewer scene", () => {
       expect(sunk).toBeGreaterThan(0.05);
       expect(straight.load.z - placeOf("load:a").z).toBeCloseTo(sunk, 4);
       expect(placeOf("support:b").distanceTo(straight.support)).toBeLessThan(1e-6);
+    });
+
+    test("a load on the payload block of the beam sample stands on the beam, which is all that was solved", async () => {
+      const payload = { ...held, id: PAYLOAD_FACE_ID, center: BEAM_PAYLOAD.center, normal: [0, 1, 0] as [number, number, number] };
+      const beam = { ...cantileverDisplayModel, id: "display-plate", faces: [payload] };
+      const { x, y, z } = BLOCK_SAMPLE_DIMENSIONS.plate;
+      const solved = { ...surfaceMesh, nodes: surfaceMesh.nodes.map(([a, b, c]) => [a / length * x / 1000, b / width * z / 1000, c / height * y / 1000] as [number, number, number]) };
+      scene = await mountScene(sceneFor({ ...onResult, displayModel: beam, surfaceMesh: solved, supportMarkers: [], loadMarkers: [{ ...loadMarkers[0]!, faceId: payload.id, direction: [0, -1, 0] }] }));
+      await scene.frame();
+      const gap = worldBounds((object) => isDrawn(object) && !isResult(object)).min.z - worldBounds(isResult).max.z;
+      expect(gap).toBeGreaterThan(0);
+      expect(gap).toBeLessThan(0.15);
     });
 
     test("a hidden result shows the set-up marks on the part again", async () => {

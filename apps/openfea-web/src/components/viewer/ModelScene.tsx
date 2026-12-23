@@ -1,6 +1,7 @@
 import type { ThreeEvent } from "@react-three/fiber";
 import { type RefObject, useEffect, useRef, useState } from "react";
 import type * as THREE from "three";
+import { PAYLOAD_FACE_ID } from "../../blockSampleGeometry";
 import { viewerPointToModelSpace } from "../../modelOrientation";
 import { faceForModelHit } from "../../modelSelection";
 import type { SnapResult } from "../../snapping/types";
@@ -11,6 +12,7 @@ import { LoadGlyph, loadMarkerAnchor, PickedLoadLocationMarker } from "./annotat
 import { PrintLayerOverlay } from "./annotations/printLayers";
 import { SUPPORT_GLYPH_EMPHASIS, SupportGlyph } from "./annotations/supportGlyphs";
 import { modelKindForDisplayModel } from "./model/displayModelBounds";
+import { BEAM_UNDER_PAYLOAD } from "./model/sampleGeometry";
 import { SampleSolid } from "./model/SampleSolids";
 import { SolidBodyVisibility } from "./model/SolidBodyVisibility";
 import { payloadHighlightObjectId, payloadObjectFromEvent } from "./picking/payloadPicking";
@@ -205,8 +207,10 @@ export function ModelScene({
       )}
       {placementMode && !isResultView && <SnapVisualization result={snapResult} mode={activeStep === "supports" ? "supports" : "loads"} />}
       {loadMarkers.map((marker) => {
-        const face = displayModel.faces.find((item) => item.id === marker.faceId);
-        if (!face) return null;
+        const loaded = displayModel.faces.find((item) => item.id === marker.faceId);
+        if (!loaded) return null;
+        // The payload block of the beam sample is not on the solved surface: its load stands on the beam below.
+        const face = result && modelKind === "plate" && loaded.id === PAYLOAD_FACE_ID ? { ...loaded, center: BEAM_UNDER_PAYLOAD } : loaded;
         const anchor = loadMarkerAnchor(marker, face);
         const glyph = marker.preview
           ? <PickedLoadLocationMarker marker={marker} face={face} scale={markerScale} />
