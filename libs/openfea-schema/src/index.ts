@@ -610,13 +610,26 @@ export const StudyGoalSchema = z.object({
 });
 
 /**
+ * How far from a sharp inside corner, and from the edge of a held face, the
+ * stress starts to be held against the goal. Zero judges the place itself.
+ * Absent, it starts where the solve says the rest of the part does.
+ */
+export const JudgedFromMmSchema = z.object({
+  corner: z.number().nonnegative().optional(),
+  held_edge: z.number().nonnegative().optional()
+});
+
+/**
  * The one open point the user accepts, and why. It holds for the setup with
- * this fingerprint: every input of a run but the mesh.
+ * this fingerprint: every input of a run but the mesh. It also holds for no
+ * larger distance than it was accepted for.
  */
 export const AcceptedPointSchema = z.object({
   point: z.enum(["corner", "held_edge"]),
   reason: z.string().trim().min(1).max(500),
-  setupFingerprint: z.string().max(64)
+  setupFingerprint: z.string().max(64),
+  /** The distance of `judgedFromMm` then. Absent where the study had none. */
+  judgedFromMm: z.number().nonnegative().optional()
 });
 
 const StructuralVariantSchema = z.object({
@@ -629,6 +642,7 @@ const StaticStudyBaseSchema = StudyBaseSchema.merge(StructuralVariantSchema).mer
   /** Absent in every project saved before it existed; the app then asks for its starting goal and says so. */
   goal: StudyGoalSchema.optional().catch(undefined),
   acceptedPoint: AcceptedPointSchema.optional().catch(undefined),
+  judgedFromMm: JudgedFromMmSchema.optional().catch(undefined),
   solverSettings: StaticSolverSettingsSchema
 });
 export const StaticStudySchema = StaticStudyBaseSchema.superRefine((study, context) => validateStructuralVariants(study, context, true));
@@ -832,11 +846,28 @@ const StressRegionPeakSchema = z.object({
   pointMm: Vec3Schema
 });
 
+/**
+ * What the rest of the part would carry if it started at another distance from
+ * the corner or edge: from each `fromMm` on, up to the next, the highest stress
+ * that lies farther away than that. The other one keeps its own distance. Zero
+ * is the highest stress of all, `usualMm` the one of `rest`.
+ *
+ * Every line where two faces meet has a distance that goes with the wall behind
+ * it. `usualMm` is the widest one; at a thinner wall the same share of its own
+ * distance is meant, so that all beyond `fromMm` is judged everywhere.
+ */
+const StressCurveSchema = z.object({
+  usualMm: z.number().positive(),
+  steps: z.array(StressRegionPeakSchema.extend({ fromMm: z.number().nonnegative() })).min(1).max(64)
+});
+
 const OpenRegionPeakSchema = StressRegionPeakSchema.extend({
   /** How far from the corner or edge the rest of the part starts, in millimetres. */
   bandMm: z.number().nonnegative(),
   /** The elements here are larger than the wall is thick, so the rest of the part beside them may be stressed higher than it reads. */
-  meshTooCoarse: z.boolean().optional()
+  meshTooCoarse: z.boolean().optional(),
+  /** Absent in results of earlier versions. */
+  curve: StressCurveSchema.optional().catch(undefined)
 });
 
 /**
@@ -1458,6 +1489,7 @@ export type RunVariantResult = Omit<z.infer<typeof RunVariantResultSchema>, "sum
 };
 export type RunVariantRef = z.infer<typeof RunVariantRefSchema>;
 export type StressRegions = z.infer<typeof StressRegionsSchema>;
+export type StressCurve = z.infer<typeof StressCurveSchema>;
 export type StressRegion = keyof StressRegions;
 export type MeshConvergenceRung = z.infer<typeof MeshConvergenceRungSchema>;
 export type MeshConvergenceRecord = z.infer<typeof MeshConvergenceRecordSchema>;
@@ -1473,6 +1505,7 @@ export type SafetyFactorStrength = z.infer<typeof SafetyFactorStrengthSchema>;
 export type SafetyFactorBasis = z.infer<typeof SafetyFactorBasisSchema>;
 export type StudyGoal = z.infer<typeof StudyGoalSchema>;
 export type AcceptedPoint = z.infer<typeof AcceptedPointSchema>;
+export type JudgedFromMm = z.infer<typeof JudgedFromMmSchema>;
 
 export type RunTimingEstimate = Pick<RunEvent, "elapsedMs" | "estimatedDurationMs" | "estimatedRemainingMs">;
 
