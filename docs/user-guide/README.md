@@ -383,7 +383,8 @@ At the view you also find:
   bands. On a phone the scale is a band above the part, and that menu also has
   the ends. A report names the limit its colours end at.
 - **Loads and supports.** An arrow shows each load of the case you see, in a
-  combination with its factor, such as **L1 1,000 N × 1.35**. The envelope shows
+  combination with its factor, such as **L1 1,000 N × 1.35**. A negative factor
+  turns the arrow round, and the label says **reversed**. The envelope shows
   the loads of every case it covers, without factors. Loads of a case that is
   switched off are left out. On an **outdated** result the arrows show the loads
   as they are now. Hatching runs along the edge of what is held, so the colours
@@ -391,7 +392,8 @@ At the view you also find:
 - **Labels** of loads, supports, the peak and probes stand beside the part, with
   a line to their place, or above it where there is no room. **behind** says that
   the part hides the place: click the label and the view turns to it. In a small
-  view with many loads the labels show only their names.
+  view with many loads the labels show only their names, and a label that finds
+  no room is left out until you turn or enlarge the view.
 - **Section** cuts the part open and shows the result inside the material on the
   same colours. Its stress is averaged at the nodes, like the surface colours,
   so it stays below the peak in the headline. A hatched cut has no result to
