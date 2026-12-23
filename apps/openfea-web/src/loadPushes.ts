@@ -8,14 +8,16 @@ import { cross, dot, isFlat, minus, unit, type FaceShape, type PartShape, type V
 /** What a load does to one body as a whole: its force in newtons, and the moment of that about the origin. */
 export interface Push {
   body: number;
+  /** The faces it acts on. */
+  on: string;
   force: Vec3;
   moment: Vec3;
   /** All of the load, also where it balances itself. */
   size: number;
   /** Where it acts. */
   points: readonly Vec3[];
-  /** How far the mesh of a round face can be off: the middle of the face, and the share of a pressure on it. */
-  doubt: { arm: number; share: number };
+  /** How far the mesh of a curved face can be off: the middle of the face, and the force of a pressure as a share of its size, in every direction or along one. */
+  doubt: { arm: number; share: number; along?: Vec3 };
 }
 
 /** A load with no size yet pushes with 1. Null when the load or the part does not say enough. */
@@ -49,19 +51,20 @@ export function pushesOf(study: Study, load: Load, shape: PartShape, contactFace
         ...forceAt(face, face.centroid, scaled(face.normalSum, -action.sense * pressure)),
         moment: scaled(face.normalMoment, -action.sense * pressure),
         size: pressure * face.area,
-        doubt: { arm: doubtOf(face).arm, share: isFlat(face) || isClosed([face]) ? 0 : 0.02 }
+        // Between flat ends it adds up to nothing across the axis, but the two ends need not have the same area in the mesh.
+        doubt: { arm: doubtOf(face).arm, share: isFlat(face) ? 0 : 0.02, along: face.round?.hasFlatEnds ? face.round.axis : undefined }
       }));
     }
     case "remote_force": {
       const point = vector(load.parameters.remotePoint);
-      return direction && point && isOneBody(faces) ? [{ ...forceAt(faces[0]!, shape.toGlobal(point), scaled(direction, value)), points: faces.flatMap(({ points }) => points) }] : null;
+      return direction && point && isOneBody(faces) ? [{ ...forceAt(faces[0]!, shape.toGlobal(point), scaled(direction, value)), on: idsOf(faces), points: faces.flatMap(({ points }) => points) }] : null;
     }
     case "bearing_load": {
       const { round } = faces[0]!;
       // On part of a hole it may push sideways as well.
       if (!direction || !round || !isOneBody(faces) || !isClosed(faces)) return null;
       const middle = faces.reduce((total, face) => total + dot(minus(face.centroid, round.center), round.axis) * face.area / area, 0);
-      return [{ ...forceAt(faces[0]!, minus(round.center, round.axis, -middle), scaled(direction, value)), points: faces.flatMap(({ points }) => points), doubt: NONE }];
+      return [{ ...forceAt(faces[0]!, minus(round.center, round.axis, -middle), scaled(direction, value)), on: idsOf(faces), points: faces.flatMap(({ points }) => points), doubt: NONE }];
     }
     case "bolt_preload": {
       const opposing = facesOf(selectionFaceIds(study, String(load.parameters.secondarySelectionRef)), shape);
@@ -75,6 +78,22 @@ export function pushesOf(study: Study, load: Load, shape: PartShape, contactFace
   }
 }
 
+/** Loads on the same faces meet at the nodes of the mesh, where they may cancel. A pressure on a curved face does not: it has no one direction. */
+export function summed(pushes: readonly Push[]): Push[] {
+  const sums = new Map<string, Push>();
+  const curved: Push[] = [];
+  for (const push of pushes) {
+    if (Math.hypot(...push.force) < 0.999 * push.size) {
+      curved.push(push);
+      continue;
+    }
+    const sum = sums.get(push.on);
+    const force = minus(push.force, sum?.force ?? [0, 0, 0], -1);
+    sums.set(push.on, { ...push, force, moment: minus(push.moment, sum?.moment ?? [0, 0, 0], -1), size: Math.hypot(...force) });
+  }
+  return [...sums.values(), ...curved];
+}
+
 const NONE = { arm: 0, share: 0 };
 
 /** The normals of a hole cancel when its faces go all the way round. */
@@ -84,13 +103,13 @@ function isClosed(faces: readonly FaceShape[]): boolean {
 }
 
 function forceAt(face: FaceShape, point: Vec3, force: Vec3): Push {
-  return { body: face.body, force, moment: cross(point, force), size: Math.hypot(...force), points: face.points, doubt: doubtOf(face) };
+  return { body: face.body, on: face.id, force, moment: cross(point, force), size: Math.hypot(...force), points: face.points, doubt: doubtOf(face) };
 }
 
 function doubtOf(face: FaceShape): Push["doubt"] {
   if (isFlat(face)) return NONE;
   const reach = Math.max(...face.points.map((corner) => Math.hypot(...minus(corner, face.centroid))));
-  return { arm: (isClosed([face]) ? 1e-4 : 1e-3) * reach, share: 0 };
+  return { arm: (face.round?.isSmall ? 0.02 : isClosed([face]) ? 1e-4 : 1e-3) * reach, share: 0 };
 }
 
 /** A force on the volume needs the one body and its middle. */
@@ -98,12 +117,16 @@ function weight(value: number, load: Load, direction: Vec3, { bodies }: PartShap
   const [[body, { min, max, volume }]] = [...bodies] as [[number, { min: Vec3; max: Vec3; volume?: { mm3: number; centroid: Vec3 } }]];
   if (bodies.size !== 1 || !volume) return null;
   const force = scaled(direction, forceDensityNewtonsPerCubicMeter(value, load.parameters.units) * volume.mm3 * 1e-9);
-  return [{ body, force, moment: cross(volume.centroid, force), size: Math.hypot(...force), points: [min, max], doubt: NONE }];
+  return [{ body, on: "body", force, moment: cross(volume.centroid, force), size: Math.hypot(...force), points: [min, max], doubt: NONE }];
 }
 
 function facesOf(ids: readonly string[], shape: PartShape): FaceShape[] | null {
   const faces = [...new Set(ids)].map(shape.face);
   return faces.length && faces.every((face) => face !== undefined) ? faces : null;
+}
+
+function idsOf(faces: readonly FaceShape[]): string {
+  return faces.map(({ id }) => id).join();
 }
 
 function isOneBody(faces: readonly FaceShape[]): boolean {

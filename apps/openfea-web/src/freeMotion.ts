@@ -1,10 +1,10 @@
 import { RigidResistance } from "@openfea/core";
 import { displayComponentToSolverFrame } from "@openfea/core-adapter";
 import { bodyLabelForId } from "@openfea/materials";
-import { elasticSupportStiffness, fixedSupportComponents, SUPPORT_COMPONENTS, type Constraint, type DisplayModel, type Study, type SupportComponent } from "@openfea/schema";
+import { elasticSupportStiffness, fixedSupportComponents, SUPPORT_COMPONENTS, type Constraint, type DisplayModel, type Load, type Study, type SupportComponent } from "@openfea/schema";
 import { drivenByImposedMotion, elasticRestraintDiagnostics, missingQuantity, selectionRefsFor } from "@openfea/study-core";
 import { freeMovementsOf, type FreeMovement, type HoleAxis } from "./freeMovements";
-import { pushesOf, type Push } from "./loadPushes";
+import { pushesOf, summed, type Push } from "./loadPushes";
 import { selectionFaceIds } from "./namedSelections";
 import { assemblyOf, type Assembly, type Joint } from "./partAssembly";
 import { across, cross, dot, isFlat, minus, partShape, type FaceShape, type Vec3 } from "./partShape";
@@ -44,11 +44,20 @@ export function freeMotionOf({ study, displayModel, registry }: { study: Study; 
   if (study.type === "steady_state_thermal") return null;
   const shape = partShape(displayModel, registry);
   const assembly = shape && assemblyOf(study, shape, registry);
-  const faceIds = study.loads.flatMap((load) => selectionRefsFor(load)).flatMap((ref) => selectionFaceIds(study, ref));
-  if (!assembly || !faceIds.every(assembly.shape.face)) return null;
+  if (!assembly || !study.loads.every((load) => isLoadOnMesh(study, load, assembly))) return null;
   const motion = motionOf(study, displayModel, assembly);
   const hold = motion && holdFor(study, displayModel, assembly, motion);
   return hold ? { ...motion, hold } : motion;
+}
+
+/** Whether every face of a load is one of the mesh. A carried body rests on another one. */
+function isLoadOnMesh(study: Study, load: Load, { indexOf, shape, plan }: Assembly): boolean {
+  if (plan?.payloadContactFaceByLoadId[load.id]) return true;
+  const opposing = load.type === "bolt_preload" ? [String(load.parameters.secondarySelectionRef)] : [];
+  return [...selectionRefsFor(load), ...opposing].flatMap((ref) => selectionFaceIds(study, ref)).every((id) => {
+    const face = shape.face(id);
+    return face && indexOf(face.body) !== undefined;
+  });
 }
 
 /** The supports with this addition, for the study to take in one step. */
@@ -210,9 +219,10 @@ function freeMotions({ parts }: Assembly, supports: readonly Resisted[], joints:
       for (const direction of (isLoose ? loose : firm)(index)) resistance.resist([{ part, point, factor: 1 }], direction, weight);
     });
   }
-  for (const { face, parts: [one, other], holdsSliding, isRound } of joints) {
+  for (const { face, parts: [one, other], holdsSliding, isRound, mayBrake } of joints) {
     face.points.forEach((point, index) => {
-      const directions = holdsSliding ? ALL_AXES : face.normals ? [face.normals[index]!] : isLoose ? [] : ALL_AXES;
+      const normal = face.normals?.[index];
+      const directions = holdsSliding || (!isLoose && (mayBrake || !normal)) ? ALL_AXES : normal ? [normal] : [];
       for (const direction of directions) {
         resistance.resist([{ part: one, point, factor: 1 }, { part: other, point, factor: -1 }], direction, isLoose && isRound ? LOOSE_ROUND_JOINT ** -2 : weight);
       }
@@ -233,14 +243,16 @@ function outcomeOf(study: Study, assembly: Assembly, motions: readonly Float64Ar
   let isAccepted: boolean | null = false;
   for (const { loadIds } of cases.filter(({ id, enabled }) => enabled || combined.has(id))) {
     const loads = study.loads.filter(({ id, type, parameters: { value } }) => loadIds.includes(id) && (value === undefined || type === "temperature" || (Number.isFinite(value) && Number(value) > 0)));
+    // Heat strains the part with forces of its own, beside which the solver may not notice the push.
+    const isHeated = loads.some(({ type }) => type === "temperature");
     // Any size of a load that has none yet pushes the same way, whatever the others do.
     const sized = loads.filter(({ parameters }) => parameters.value !== undefined);
     for (const together of [sized, ...loads.filter((load) => !sized.includes(load)).map((load) => [load])]) {
       if (!together.length) continue;
       const pushes = together.map((load) => pushesOf(study, load, assembly.shape, assembly.plan?.payloadContactFaceByLoadId[load.id]));
       const isPushed = pushes.some((some) => !some) ? null : pushesAlong(pushes.flatMap((some) => some!), motions, assembly);
-      if (isPushed) return "refused";
-      if (isAccepted !== null) isAccepted = isPushed === null ? null : true;
+      if (isPushed && !isHeated) return "refused";
+      if (isAccepted !== null) isAccepted = isPushed === false ? true : null;
     }
   }
   return isAccepted ? "accepted" : null;
@@ -249,23 +261,25 @@ function outcomeOf(study: Study, assembly: Assembly, motions: readonly Float64Ar
 /** Null when it is too close to tell. */
 function pushesAlong(pushes: readonly Push[], motions: readonly Float64Array[], { parts, indexOf, joints }: Assembly): boolean | null {
   const total = pushes.reduce((sum, { size }) => sum + size, 0);
+  const sums = summed(pushes);
   let isClose = false;
   for (const motion of motions) {
     let [power, unsure, most] = [0, 0, 0];
-    for (const { body, force, moment, size, points, doubt } of pushes) {
+    for (const { body, force, moment, size, points, doubt } of sums) {
       const part = indexOf(body);
       if (part === undefined) return null;
       const { center, radius } = parts[part]!;
       const middle: Vec3 = [center[0]!, center[1]!, center[2]!];
       const shift = [...motion.subarray(part * 6, part * 6 + 3)] as Vec3;
       const turn = [...motion.subarray(part * 6 + 3, part * 6 + 6)].map((value) => value / radius) as Vec3;
-      const own = dot(force, shift) + dot(minus(moment, cross(middle, force)), turn);
-      power += own;
-      unsure += size * doubt.arm * Math.hypot(...turn) + doubt.share * Math.abs(own);
-      most += size * points.reduce((sum, point) => sum + Math.hypot(...minus(shift, cross(turn, minus(point, middle)), -1)), 0) / points.length;
+      const moved = points.map((point) => minus(shift, cross(turn, minus(point, middle)), -1));
+      const mean = (lengthOf: (motion: Vec3) => number) => size * moved.reduce((sum, motion) => sum + lengthOf(motion), 0) / moved.length;
+      power += dot(force, shift) + dot(minus(moment, cross(middle, force)), turn);
+      unsure += size * doubt.arm * Math.hypot(...turn) + doubt.share * mean((motion) => (doubt.along ? Math.abs(dot(motion, doubt.along)) : Math.hypot(...motion)));
+      most += mean((motion) => Math.hypot(...motion));
     }
     if (most >= STILL * total && Math.abs(power) - unsure > (joints.some(({ isRound }) => isRound) ? PUSHES_ROUND_JOINT : PUSHES) * most) return true;
-    // Where the load acts on a body that does not take part, the solver compares two rounding errors.
+    // Where the loads cancel, or act on a body that does not take part, the solver compares two rounding errors.
     if (Math.abs(power) + unsure > PUSHES_NOT * most || most < STILL * total) isClose = true;
   }
   return isClose ? null : false;

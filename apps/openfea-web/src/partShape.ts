@@ -2,7 +2,7 @@ import { displayDirectionToSolverFrame, displayModelUsesUprightSolverFrame, disp
 import type { DisplayFace, DisplayModel } from "@openfea/schema";
 import { pointOnAxis } from "./bearingFaces";
 import { stepBodyShapeForMesh, type StepFaceRegistry } from "./stepFaces";
-import { findTouchingFaces } from "./touchingFaces";
+import { findTouchingFaces, type TouchingFaces } from "./touchingFaces";
 
 export type Vec3 = [number, number, number];
 type Triangle = [Vec3, Vec3, Vec3];
@@ -21,7 +21,18 @@ export interface FaceShape {
   points: Vec3[];
   /** The true normal at each of these points. Absent on a face that is neither flat nor round. */
   normals?: Vec3[];
-  round?: { axis: Vec3; center: Vec3; isHole: boolean };
+  round?: {
+    axis: Vec3;
+    center: Vec3;
+    radius: number;
+    isHole: boolean;
+    /** A coarse mesh may go around it in so few facets that they do not have its shape. */
+    isSmall: boolean;
+    /** Both ends lie across the axis. */
+    hasFlatEnds: boolean;
+  };
+  /** Its area over its longest reach, in the units of the points. */
+  width: number;
   /** Sum of the normals over the area, and that of their moments about the origin. */
   normalSum: Vec3;
   normalMoment: Vec3;
@@ -42,7 +53,7 @@ export interface PartShape {
   /** Undefined for a face that the part does not have. */
   face: (id: string) => FaceShape | undefined;
   /** Pairs of faces where bodies lie on each other. */
-  touching: () => ReadonlyArray<readonly [string, string]>;
+  touching: () => readonly TouchingFaces[];
   toGlobal: (displayVector: Vec3) => Vec3;
   toDisplay: (globalVector: Vec3) => Vec3;
 }
@@ -70,7 +81,7 @@ function shapeOfStep(registry: StepFaceRegistry): PartShape {
   const { scale, offset } = registry.normalization;
   const inView = (point: Vec3) => point.map((value, axis) => value * scale + offset[axis]!) as Vec3;
   const displayFaces = new Map(registry.displayFaces.map((face) => [face.id, face]));
-  let touching: Array<readonly [string, string]> | undefined;
+  let touching: TouchingFaces[] | undefined;
   return {
     bodies: new Map(registry.meshes.flatMap((mesh, index) => {
       const body = mesh.positions.length < 9 ? null : stepBodyShapeForMesh(registry, index);
@@ -87,10 +98,10 @@ function shapeOfStep(registry: StepFaceRegistry): PartShape {
         const vertex = indices[(record.triangleRange[0] + index) * 3 + corner]! * 3;
         return inView([positions[vertex]!, positions[vertex + 1]!, positions[vertex + 2]!]);
       }) as Triangle);
-      return shapeOfFace(face, record.meshIndex, triangles, scale ** -2);
+      return shapeOfFace(face, record.meshIndex, triangles, scale ** -2, scale * Math.hypot(...minus(registry.bounds.max, registry.bounds.min)));
     }),
     bodyId: (body) => `step-object-${body + 1}`,
-    touching: () => (touching ??= findTouchingFaces(registry).map(({ first, second }) => [first, second] as const)),
+    touching: () => (touching ??= findTouchingFaces(registry)),
     toGlobal: (vector) => vector,
     toDisplay: (vector) => vector
   };
@@ -100,24 +111,28 @@ function shapeOfStep(registry: StepFaceRegistry): PartShape {
 function shapeOfSample(displayModel: DisplayModel): PartShape | null {
   if (!displayModelUsesUprightSolverFrame(displayModel)) return null;
   const [origin, unit] = [displayPointToSolverFrame([0, 0, 0], displayModel), displayPointToSolverFrame([1, 0, 0], displayModel)];
-  if (!origin || !unit) return null;
+  if (!origin || !unit || !displayModel.dimensions) return null;
   const mmPerUnit = 1000 * Math.hypot(...minus(unit, origin));
   const toGlobal = (vector: Vec3) => displayDirectionToSolverFrame(vector, displayModel);
+  // A payload is drawn on its beam, with the face in the middle of it; the mesh ends at the top of the beam.
+  const top = (displayModel.dimensions.y - 1000 * origin[2]) / mmPerUnit;
+  const onMesh = ([x, y, z]: Vec3): Vec3 => [x, y, Math.min(z, top)];
   const faces = new Map(displayModel.faces.map((face) => [face.id, {
     ...face,
-    center: toGlobal(face.center),
+    center: onMesh(toGlobal(face.center)),
     normal: toGlobal(face.normal),
     ...(face.surfaceAxis ? { surfaceAxis: toGlobal(face.surfaceAxis) } : {})
   }]));
   const corners = [...faces.values()].flatMap((face) => trianglesOfSampleFace(face, mmPerUnit)).flat();
   if (!corners.length) return null;
   const extreme = (pick: (...values: number[]) => number) => [0, 1, 2].map((axis) => corners.reduce((best, point) => pick(best, point[axis]!), corners[0]![axis]!)) as Vec3;
+  const [min, max] = [extreme(Math.min), extreme(Math.max)];
   return {
-    bodies: new Map([[0, { min: extreme(Math.min), max: extreme(Math.max) }]]),
+    bodies: new Map([[0, { min, max }]]),
     face: remembered((id) => {
       const face = faces.get(id);
       const triangles = face ? trianglesOfSampleFace(face, mmPerUnit) : [];
-      return face && triangles.length ? shapeOfFace(face, 0, triangles, mmPerUnit ** 2) : undefined;
+      return face && triangles.length ? shapeOfFace(face, 0, triangles, mmPerUnit ** 2, Math.hypot(...minus(max, min))) : undefined;
     }),
     bodyId: () => undefined,
     touching: () => [],
@@ -152,7 +167,10 @@ function trianglesOfSampleFace({ area, center, normal, surfaceType, surfaceAxis,
 /** Directions in which the corners of a face are looked for. */
 const REACHES: readonly Vec3[] = [1, -1].flatMap((sign) => [[1, 0, 0], [0, 1, 0], [0, 0, 1], [1, 1, 1], [1, 1, -1], [1, -1, 1], [-1, 1, 1]].map((direction) => direction.map((value) => sign * value) as Vec3));
 
-function shapeOfFace(face: DisplayFace, body: number, triangles: readonly Triangle[], mm2PerUnit: number): FaceShape {
+/** Radius, relative to the diagonal of the part, that the coarsest elements still go around in eight. */
+const ROUND_ENOUGH = 0.025;
+
+function shapeOfFace(face: DisplayFace, body: number, triangles: readonly Triangle[], mm2PerUnit: number, diagonal: number): FaceShape {
   const farthest = REACHES.map(() => ({ reach: -Infinity, point: triangles[0]![0] }));
   const [centroid, normalSum, normalMoment]: [Vec3, Vec3, Vec3] = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
   const facets: FaceShape["facets"] = [];
@@ -181,13 +199,21 @@ function shapeOfFace(face: DisplayFace, body: number, triangles: readonly Triang
   const points = farthest.map(({ point }) => point).filter((point, index, all) => all.findIndex((other) => Math.hypot(...minus(point, other)) < 1e-9) === index);
   const axis = face.surfaceType === "planar" ? undefined : face.surfaceAxis;
   const center = axis && pointOnAxis(face, axis);
-  const round = axis && center ? { axis, center, isHole: Boolean(face.interiorSurface) } : undefined;
+  const along = axis ? triangles.flat().map((point) => dot(point, axis)) : [];
+  const [start, end] = [along.reduce((least, value) => Math.min(least, value), Infinity), along.reduce((most, value) => Math.max(most, value), -Infinity)];
+  const round = axis && center
+    ? {
+      axis, center, radius: face.surfaceRadius!, isHole: Boolean(face.interiorSurface), isSmall: face.surfaceRadius! < ROUND_ENOUGH * diagonal,
+      hasFlatEnds: along.every((value) => Math.min(value - start, end - value) < 1e-6 * (end - start))
+    }
+    : undefined;
   return {
     id: face.id,
     body,
     area,
     centroid: centroid.map((sum) => sum / area) as Vec3,
     points,
+    width: area / mm2PerUnit / Math.max(...points.flatMap((one) => points.map((other) => Math.hypot(...minus(one, other))))),
     ...(round ? { round, normals: points.map((point) => { const arm = minus(point, round.center); return unit(minus(arm, round.axis, dot(arm, round.axis))); }) } : {}),
     ...(face.surfaceType === "planar" ? { normals: points.map(() => unit(normalSum)) } : {}),
     normalSum,
