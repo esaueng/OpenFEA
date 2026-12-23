@@ -4,6 +4,7 @@ import { STUDY_TYPES, type ConnectionType } from "@openfea/study-core";
 import type { LoadDirectionChoice, PayloadLoadMetadata } from "../loadPreview";
 import { meshSettingsWithoutMesh } from "../meshLocalSizing";
 import { resetDisplayModelOrientation } from "../modelOrientation";
+import { faceSelectionForFace } from "../namedSelections";
 import { studyHasGeneratedMesh } from "../runReadiness";
 import { isStructuralStudy } from "../safetyFactorBasis";
 import { notCopied } from "../studyTypeSwitch";
@@ -14,14 +15,14 @@ import { deleteCustomMaterialFromProject, saveCustomMaterialInProject } from "./
 import { addLoadToStudy, removeLoadFromStudy, updateLoadInStudy } from "./loadCommands";
 import { assignMaterialInStudy } from "./materialCommands";
 import { setMeshSizingInStudy, type MeshSizing } from "./meshCommands";
-import { withDefaultView } from "./navigation";
+import { withDefaultView, withoutPicks } from "./navigation";
 import { activeStudy, commitProject, redoDocument, replaceStudy, studyById, undoDocument } from "./projectDocument";
 import { meshInputsSignature, setupFingerprint } from "./runInputs";
 import { say, stateOf, type WorkspaceRuntime } from "./runtime";
 import { updateSolverSettingsInStudy, type SolverSettingsPatch } from "./solverSettings";
 import { stepRegistryOf } from "./stepRegistry";
 import { addStudyToDocument, deleteStudyFromDocument, deriveStudyForType, duplicateOfStudy, newStudy, newStudyId, renameStudyInDocument, studyNameError, uniqueStudyName } from "./studyCommands";
-import { patchedStudy, type StudyEdit } from "./studyEdit";
+import { patchedStudy, selectionPatchForFace, type StudyEdit } from "./studyEdit";
 import { addSupportToStudy, removeSupportFromStudy, updateSupportInStudy } from "./supportCommands";
 import { isSolverRunning, patchSlice, studyOf, withMessage, type WorkspaceState } from "./workspaceState";
 
@@ -153,6 +154,15 @@ export function createDocumentActions(runtime: WorkspaceRuntime) {
         boundNamedSelectionId: state.selection.namedSelectionId,
         options
       }));
+    },
+
+    /** Fixes the picked faces at once. */
+    holdFaces(faces: readonly DisplayFace[]): void {
+      editBoundary("Add support", (study, state) => {
+        const { namedSelections } = faces.reduce((next, face) => patchedStudy(next, { namedSelections: selectionPatchForFace(next, face).namedSelections }), study);
+        const [selectionRef, ...selectionRefs] = faces.map((face) => faceSelectionForFace({ namedSelections }, face.id)!.id);
+        return addSupportToStudy(patchedStudy(study, { namedSelections }), { selectionRef, selectionRefs, boundNamedSelectionId: state.selection.namedSelectionId });
+      }, withoutPicks);
     },
 
     updateSupport(support: Constraint, targetFace?: DisplayFace): void {

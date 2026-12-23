@@ -90,7 +90,7 @@ describe("adding a pressure", () => {
 
   test("shows the total force it makes, and keeps the line before a face is picked", () => {
     const { rerender } = render(<Loads />);
-    expect(screen.getByText("Pick a face to see the total force.")).toBeTruthy();
+    expect(screen.getByText("The total force shows here once a face is picked.")).toBeTruthy();
     rerender(<Loads selectedFace={top} />);
     expect(screen.getByText("Total force 100 N over 1,000 mm².")).toBeTruthy();
     fireEvent.change(screen.getByRole("textbox", { name: /Magnitude|Pressure/ }), { target: { value: "2 bar" } });
@@ -124,6 +124,28 @@ describe("adding a pressure", () => {
     fireEvent.change(screen.getByRole("textbox", { name: /Magnitude|Pressure/ }), { target: { value: "5 kN" } });
     expect(screen.getAllByRole("alert").map((alert) => alert.textContent)).toEqual(["kN measures force, which does not fit here. Use kPa or psi."]);
     expect(button("Add load").disabled).toBe(true);
+  });
+});
+
+describe("the form a face card asks for", () => {
+  test("has the cursor in its size, with the number selected, and reports that once", () => {
+    const onAskedFormOpened = vi.fn();
+    render(<Loads selectedFace={top} askedForm="pressure" onAskedFormOpened={onAskedFormOpened} />);
+    const field = screen.getByRole<HTMLInputElement>("textbox", { name: /Pressure/ });
+    expect(document.activeElement).toBe(field);
+    expect([field.selectionStart, field.selectionEnd]).toEqual([0, field.value.length]);
+    expect(onAskedFormOpened).toHaveBeenCalledOnce();
+  });
+
+  test("is of the support type asked for, and has the cursor on its button where the type has no size", () => {
+    const { rerender } = render(<SupportsPanel {...props({ selectedFace: top, askedForm: "elastic_support" })} />);
+    expect((screen.getByRole("combobox", { name: /Support type/ }) as unknown as { value: string }).value).toBe("elastic_support");
+    expect((document.activeElement as HTMLElement).tagName).toBe("INPUT");
+    rerender(<SupportsPanel {...props({ selectedFace: top, askedForm: "symmetry" })} />);
+    expect(document.activeElement).toBe(button("Add symmetry support"));
+    // The type stays when the request is done with.
+    rerender(<SupportsPanel {...props({ selectedFace: top, askedForm: null })} />);
+    expect((screen.getByRole("combobox", { name: /Support type/ }) as unknown as { value: string }).value).toBe("symmetry");
   });
 });
 
@@ -751,7 +773,7 @@ describe("right after adding", () => {
     button("Add fixed support").focus();
     rerender(<SupportsPanel {...props({ selectedFace: top, study: studyWith({ constraints: [support("fs-1", "fixed", { fixed: true })] }) })} />);
     expect(screen.queryByRole("alert")).toBeNull();
-    expect(screen.getByRole("status").textContent).toBe("Added to Top face. Pick another face to add another support.");
+    expect(screen.getByRole("status").textContent).toBe("Added to Top face.");
     // The button rests, but keeps the keyboard's place.
     expect(document.activeElement).toBe(button("Add fixed support"));
     expect(button("Add fixed support").disabled).toBe(false);

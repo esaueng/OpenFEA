@@ -60,6 +60,21 @@ export function focusRowOfClosedForm(row: () => HTMLElement | undefined): void {
   window.requestAnimationFrame(() => row()?.focus());
 }
 
+/** Puts the cursor in the size of the new entry when the card of a face asks for its form, or else on its button. */
+export function useAskedForm(asked: string | null | undefined, onOpened: (() => void) | undefined): RefObject<HTMLDivElement | null> {
+  const form = useRef<HTMLDivElement>(null);
+  useIsomorphicLayoutEffect(() => {
+    if (!asked) return;
+    const section = form.current?.closest("details");
+    if (section) section.open = true;
+    const field = form.current?.querySelector<HTMLElement>(".input-with-unit input, button.wide:not(:disabled)") ?? form.current?.querySelector("select");
+    field?.focus();
+    if (field instanceof HTMLInputElement) field.select();
+    onOpened?.();
+  });
+  return form;
+}
+
 /**
  * The form for something new is in use from the first field changed until
  * `entries` changes, which is when it was added, and while it holds a `placed`
@@ -67,6 +82,7 @@ export function focusRowOfClosedForm(row: () => HTMLElement | undefined): void {
  */
 export function useNewEntryEdit(entries: unknown, adds?: NewEntry, placed = false): { onChange: () => void } {
   const [changedAt, setChangedAt] = useState<{ entries: unknown } | null>(null);
-  useOpenEdit(placed || (changedAt && Object.is(changedAt.entries, entries)) ? { adds } : null);
+  const changed = changedAt !== null && Object.is(changedAt.entries, entries);
+  useOpenEdit(changed || placed ? { adds, onlyPlaced: !changed } : null);
   return { onChange: () => setChangedAt({ entries }) };
 }

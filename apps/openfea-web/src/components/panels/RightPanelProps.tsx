@@ -11,6 +11,7 @@ import type { ModelBody } from "../../modelBodies";
 
 import type { OpenEdits } from "../../state/openEdits";
 import type { StepId } from "../../state/steps";
+import type { DraftState } from "../../state/workspaceState";
 import type { EntryKind, NextSection } from "../../state/outline";
 import type { SupportOptions } from "../../supportEntries";
 import { type LoadApplicationPoint, type LoadDirectionChoice, type LoadType, type PayloadLoadMetadata } from "../../loadPreview";
@@ -109,6 +110,9 @@ export interface RightPanelProps {
   openEntryId?: string | null;
   onOpenEntry?: (kind: EntryKind, entryId: string) => void;
   onEntryClosed?: () => void;
+  /** The form the card of a face asked for. Its panel puts the cursor in it and reports that. */
+  askedForm?: DraftState["askedForm"];
+  onAskedFormOpened?: () => void;
   /** Named-selection manager actions; the panels show the manager only when supplied. */
   namedSelectionManager?: NamedSelectionManagerActions;
   onFitView: () => void;

@@ -1775,7 +1775,7 @@ describe("RightPanel payload mass controls", () => {
 
     expect(markup).toContain(">Add load<");
     expect(markup).toContain('<button class="outline-action wide" disabled="">');
-    expect(markup).toContain("Select a face on the model, then add the load.");
+    expect(markup).toContain("No face picked. Click one on the part.");
   });
 
   test("allows a face force without a picked visual point", () => {
@@ -2080,7 +2080,7 @@ describe("RightPanel payload mass controls", () => {
 });
 
 test("hides the add-load workflow while editing and restores load-row focus", () => {
-  expect(rightPanelSource).toContain('<div hidden={editingLoadId !== null} {...newLoad}>');
+  expect(rightPanelSource).toContain('<div ref={newForm} hidden={editingLoadId !== null} {...newLoad}>');
   expect(rightPanelSource).toContain('role="group" aria-label={accessibleName}');
   expect(rightPanelSource).toContain("focusRowOfClosedForm(() => loadItemRefs.current.get(loadId))");
   // Cancelling the support form used to unmount it with nothing to focus, so

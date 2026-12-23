@@ -18,7 +18,7 @@ import { formatLength, type UnitSystem } from "../../unitDisplay";
 import { Callout, Collapsible } from "./PanelChrome";
 import { QuantityField } from "./QuantityField";
 import type { RightPanelProps } from "./RightPanelProps";
-import { useNewEntryEdit, useOpenEdit } from "./useOpenEdit";
+import { useAskedForm, useNewEntryEdit, useOpenEdit } from "./useOpenEdit";
 import type { StepMeshPlanState } from "./useStepMeshPlan";
 
 /**
@@ -38,9 +38,10 @@ type Props = {
   meshPlan: StepMeshPlanState | null;
   disabled: boolean;
   onChange?: (rules: MeshLocalSize[]) => void;
-};
+} & Pick<RightPanelProps, "askedForm" | "onAskedFormOpened">;
 
-export function MeshLocalSizingSection({ study, displayModel, selectedFace, unitSystem, meshPlan, disabled, onChange }: Props) {
+export function MeshLocalSizingSection({ study, displayModel, selectedFace, unitSystem, meshPlan, disabled, onChange, askedForm, onAskedFormOpened }: Props) {
+  const newForm = useAskedForm(askedForm, onAskedFormOpened);
   const rules = study.meshSettings.localSizing ?? [];
   const [typedMm, setTypedMm] = useState<number | null>(null);
   const newSize = useNewEntryEdit(study.meshSettings.localSizing, { noun: "local mesh size", button: "Add to selected face" });
@@ -84,7 +85,7 @@ export function MeshLocalSizingSection({ study, displayModel, selectedFace, unit
             ))}
           </ul>
         )}
-        <div className="local-sizing-add" {...newSize}>
+        <div ref={newForm} className="local-sizing-add" {...newSize}>
           <div onKeyDown={(event) => event.key === "Enter" && addToSelectedFace()}>
             <QuantityField label="Local size" kind="length" value={draftMm} unitSystem={unitSystem} error={tooSmallError(typedMm, unitSystem)} disabled={disabled} onChange={setTypedMm} />
           </div>
@@ -94,7 +95,7 @@ export function MeshLocalSizingSection({ study, displayModel, selectedFace, unit
           <p className="panel-copy">
             {sizableFace
               ? `Selected: ${stepFaceLabelForUnits(sizableFace.label, sizableFace.area, unitSystem)}.`
-              : "Select a face in the viewer (or with the keyboard face list) to add a local size."}
+              : "No face picked. Click one on the part."}
           </p>
         </div>
         {plan?.preflight.message && <p className="panel-warning" role="alert"><AlertTriangle size={16} />{plan.preflight.message}</p>}

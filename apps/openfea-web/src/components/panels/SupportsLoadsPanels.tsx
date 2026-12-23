@@ -34,7 +34,7 @@ import { QuantityField } from "./QuantityField";
 import { RemotePointField, remotePointProblem } from "./RemotePointField";
 import { EffectLine, EntryPlacement, useEntryMove, useOpenEntry } from "./BoundaryFields";
 import { DirectionField, typedDirectionProblem, type FaceSides } from "./DirectionField";
-import { focusRowOfClosedForm, useEntryForm, useNewEntryEdit } from "./useOpenEdit";
+import { focusRowOfClosedForm, useAskedForm, useEntryForm, useNewEntryEdit } from "./useOpenEdit";
 import { SettingNumberField } from "./solver/SettingNumberField";
 import { noopDraftPayloadPreviewChange } from "./RightPanelProps";
 import { Panel, sameLoadDirection, structuralLoadCasesForPanel } from "./PanelChrome";
@@ -44,12 +44,15 @@ type EntryParameters = Record<string, unknown>;
 
 const ORIGIN: LoadApplicationPoint = [0, 0, 0];
 
-export function SupportsPanel({ project, displayModel, selectedFace, study, draftSupportTemperature, onDraftSupportTemperatureChange, onAddSupport, onUpdateSupport, onRemoveSupport, additionalSelectionRefs, onToggleAdditionalSelectionRef, namedSelectionManager, openEntryId, onOpenEntry, onEntryClosed }: RightPanelProps) {
+export function SupportsPanel({ project, displayModel, selectedFace, study, draftSupportTemperature, onDraftSupportTemperatureChange, onAddSupport, onUpdateSupport, onRemoveSupport, additionalSelectionRefs, onToggleAdditionalSelectionRef, namedSelectionManager, openEntryId, onOpenEntry, onEntryClosed, askedForm, onAskedFormOpened }: RightPanelProps) {
   const unitSystem = project.unitSystem;
   const { constraintTypes, terms, physics } = STUDY_TYPES[study.type];
   const [editingId, setEditingId] = useOpenEntry(study.constraints.filter(({ type }) => isSupportedConstraintType(type)), openEntryId, onOpenEntry && ((id) => onOpenEntry("support", id)), onEntryClosed);
   const [chosenType, setChosenType] = useState<SupportedConstraintType | null>(null);
+  const askedType = constraintTypes.find((item) => item === askedForm);
+  if (askedType && askedType !== chosenType) setChosenType(askedType);
   const type = chosenType && constraintTypes.includes(chosenType) ? chosenType : constraintTypes[0];
+  const newForm = useAskedForm(askedForm, onAskedFormOpened);
   // One draft per type, so trying another type does not lose what was typed.
   const [drafts, setDrafts] = useState<Partial<Record<SupportedConstraintType, EntryParameters>>>({});
   // Multi-face BCs (Decision 2): the viewer pick seeds the first face;
@@ -82,7 +85,7 @@ export function SupportsPanel({ project, displayModel, selectedFace, study, draf
   const existingOnSelection = selectedFromViewport && type ? supportBlocking(study.constraints, selectedFromViewport.id, { ...parameters, type }) : undefined;
   const feedback = useDuplicateFeedback(study.constraints, JSON.stringify([selectedFromViewport?.id, type, parameters]), existingOnSelection?.id);
   const justAddedNotice = selectedFromViewport && feedback === "just_added"
-    ? `Added to ${selectionDisplayName(study, displayModel, selectedFromViewport.id, unitSystem)}. Pick another face to add another ${terms.support}.`
+    ? `Added to ${selectionDisplayName(study, displayModel, selectedFromViewport.id, unitSystem)}.`
     : null;
   const duplicateSupportError = feedback === "duplicate"
     ? `A ${terms.support} already exists on ${selectedFromViewport?.name ?? "this face"}. Edit or remove it above.`
@@ -102,10 +105,10 @@ export function SupportsPanel({ project, displayModel, selectedFace, study, draf
       title={terms.supportsTitle}
       helper={physics === "thermal"
         ? "Keep faces at a set temperature. A steady study needs at least one."
-        : "Hold the part where it is fixed or guided. Choose a type, then select a face."}
+        : "Hold the part where it is fixed or guided."}
     >
       {list}
-      <div hidden={editingId !== null} {...newSupport}>
+      <div ref={newForm} hidden={editingId !== null} {...newSupport}>
         <SectionTitle>Add a {terms.support}</SectionTitle>
         <TypeField helpId="supportType" label={supportTypeLabel(study)} value={type} options={constraintTypes} definitions={CONSTRAINT_DEFINITIONS} onChange={setChosenType} />
         <PlacementReadout selectedRef={selectedFromViewport} label={selectedFromViewport ? selectionDisplayName(study, displayModel, selectedFromViewport.id, unitSystem) : undefined} fallbackLabel={selectedFace ? stepFaceLabelForUnits(selectedFace.label, selectedFace.area, unitSystem) : undefined} helpId="supportPlacement" />
@@ -199,7 +202,7 @@ function pendingSupportEffect(type: SupportedConstraintType, faces: readonly Dis
 }
 
 function pendingEffect(result: string, faces: readonly DisplayFace[]): string {
-  if (!faces.length) return `Pick a face to see the ${result}.`;
+  if (!faces.length) return `The ${result} shows here once a face is picked.`;
   if (facesAreaMm2(faces) === undefined) return `This model does not give the face area, so the ${result} is not shown.`;
   return `Enter a value to see the ${result}.`;
 }
@@ -669,9 +672,12 @@ export function LoadsPanel({
   namedSelectionManager,
   openEntryId,
   onOpenEntry,
-  onEntryClosed
+  onEntryClosed,
+  askedForm,
+  onAskedFormOpened
 }: RightPanelProps) {
   const unitSystem = project.unitSystem;
+  const newForm = useAskedForm(askedForm, onAskedFormOpened);
   const { loadTypes, terms, physics } = STUDY_TYPES[study.type];
   const offeredTypes: readonly SupportedLoadType[] = loadTypes;
   const [editingLoadId, setEditingLoadId] = useOpenEntry(study.loads.filter(({ type }) => isSupportedLoadType(type)), openEntryId, onOpenEntry && ((id) => onOpenEntry("load", id)), onEntryClosed);
@@ -763,7 +769,7 @@ export function LoadsPanel({
     ? `A ${definition.noun} of ${formatDisplayNumber(displayDraftLoad.value)} ${displayDraftLoad.units} is already applied to ${placementSelection?.name ?? "this face"}. Edit it to change the magnitude.`
     : null;
   const justAddedNotice = feedback === "just_added"
-    ? `Added to ${placementSelection ? selectionDisplayName(study, displayModel, placementSelection.id, unitSystem) : "this face"}. Pick another face, or change the magnitude${directed ? " or direction" : ""}, to add another ${definition.noun}.`
+    ? `Added to ${placementSelection ? selectionDisplayName(study, displayModel, placementSelection.id, unitSystem) : "this face"}. Change the magnitude${directed ? " or direction" : ""} to add another ${definition.noun} here.`
     : null;
   const formError = (needsRemotePoint ? remotePointProblem(remotePoint) : null) ?? directionError ?? duplicateLoadError;
   const draftAddError = magnitudeError ?? Object.values(extrasErrors)[0] ?? formError;
@@ -831,11 +837,11 @@ export function LoadsPanel({
   if (!loadType) return <UnsupportedStudyPanel study={study} step="loads">{list}</UnsupportedStudyPanel>;
   const placementHelp = carriesPayload
     ? "Choose the object the part carries, then add its weight as a load."
-    : actsOnBody ? "This load acts on the whole body." : `Select a face on the model, then add the ${terms.load}.`;
+    : actsOnBody ? "This load acts on the whole body." : "";
   return (
-    <Panel title={terms.loadsTitle} helper={`${physics === "thermal" ? "Heat going in or out of the part." : "What pushes, pulls or weighs on the part."} ${placementHelp}`}>
+    <Panel title={terms.loadsTitle} helper={`${physics === "thermal" ? "Heat going in or out of the part." : "What pushes, pulls or weighs on the part."} ${placementHelp}`.trimEnd()}>
       {list}
-      <div hidden={editingLoadId !== null} {...newLoad}>
+      <div ref={newForm} hidden={editingLoadId !== null} {...newLoad}>
       <SectionTitle>Add a {terms.load}</SectionTitle>
       <TypeField
         helpId="loadType"

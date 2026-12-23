@@ -66,6 +66,8 @@ export interface FaceCardPlace {
   behind: readonly string[];
   /** The same place on the result, when its value can be read there. */
   probe?: ResultProbeAnchor;
+  /** The object there, which a payload mass can stand for. */
+  payloadObject?: PayloadObjectSelection;
 }
 
 export interface ViewerSupportMarker {

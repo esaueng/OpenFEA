@@ -13,6 +13,8 @@ export interface OpenEdit {
   /** Stores it, as the form's own Save does. Absent when the form has no Save to press for the user. */
   commit?: () => void;
   adds?: NewEntry;
+  /** Only its face was picked so far. */
+  onlyPlaced?: boolean;
   /** Why it cannot be stored as it is. */
   problem?: string | null;
   /** Puts the user at the field to correct. */
@@ -94,9 +96,9 @@ export function createOpenEdits(runtime: { store: WorkspaceStore }) {
     /** The entry still being set up, or null. */
     newEntry,
 
-    /** Goes on to another section, entry or study. False when the user has to correct something first, and stays. */
-    finishStep(open: () => void): boolean {
-      const left = newEntry();
+    /** Goes on to another section, entry or study, perhaps with the picked faces. False when the user has to correct something first, and stays. */
+    finishStep(open: () => void, { usesPick = false } = {}): boolean {
+      const left = usesPick && [...edits].every((edit) => !edit.adds || edit.onlyPlaced) ? null : newEntry();
       if (!commit()) return false;
       const note = left && `The new ${left.noun} was not added. To include it, go back and add it.`;
       if (note) {

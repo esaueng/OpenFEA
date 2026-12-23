@@ -1459,6 +1459,28 @@ describe("shortcuts", () => {
     await vi.waitFor(() => expect(active()).toBe("Down"));
   });
 
+  test("single keys act on the picked faces, before anything else they do", async () => {
+    const { workspace } = start();
+    await workspace.projects.loadSample();
+    const { store, selection } = workspace;
+    const study = () => activeStudyOf(workspace);
+    const pick = (id: string) => selection.pickFace(store.getState().document.displayModel!.faces.find((face) => face.id === id)!);
+    const held = study().constraints.length;
+    press("s");
+    expect(study().constraints).toHaveLength(held);
+    pick("face-web-front");
+    const input = document.body.appendChild(document.createElement("input"));
+    press("s", {}, input);
+    press("s", { ctrlKey: true });
+    input.remove();
+    expect(study().constraints).toHaveLength(held);
+    press("s");
+    expect(study().constraints).toHaveLength(held + 1);
+    pick("face-web-front");
+    press("f");
+    expect(store.getState()).toMatchObject({ navigation: { activeStep: "loads" }, drafts: { askedForm: "force" }, selection: { primaryFaceId: "face-web-front" } });
+  });
+
   test("single keys do nothing behind a dialog, on the start screen, or when switched off", async () => {
     const { workspace } = start();
     await workspace.projects.loadSample();

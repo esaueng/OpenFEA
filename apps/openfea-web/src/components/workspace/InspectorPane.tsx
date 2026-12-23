@@ -81,6 +81,7 @@ function panelData({ select }: Workspace): (state: WorkspaceState) => Omit<Panel
       selectedLoadPoint: selection.loadPoint,
       selectedPayloadObject: selection.payloadObject,
       additionalSelectionRefs: selection.extraRefs,
+      askedForm: drafts.askedForm,
       connectionPair: drafts.connectionPair,
       isRepairingModel: state.imports.repairing,
       modelBodies: viewer.modelBodies,
@@ -112,6 +113,7 @@ function panelHandlers(workspace: Workspace): Omit<PanelHandlers, "onSampleModel
     onStepSelect: selection.goToStep,
     onOpenEntry: selection.openEntry,
     onEntryClosed: selection.closeEntry,
+    onAskedFormOpened: () => viewer.setDraft({ askedForm: null }),
     onToggleAdditionalSelectionRef: selection.toggleAdditionalRef,
 
     onAssignMaterial: documents.assignMaterial,

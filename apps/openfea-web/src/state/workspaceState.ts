@@ -1,4 +1,4 @@
-import type { Load, ResultRenderBounds, RunTimingEstimate, Study } from "@openfea/schema";
+import type { Load, ResultRenderBounds, RunTimingEstimate, Study, SupportedConstraintType, SupportedLoadType } from "@openfea/schema";
 import { LOAD_DEFINITIONS, selectionRefsFor } from "@openfea/study-core";
 import type { WorkspaceLogEntry } from "../components/BottomPanel";
 import { workingSelectionFaceIds, type WorkingFaceSelection } from "../components/viewer/selection";
@@ -51,6 +51,8 @@ export interface DraftState {
   /** Prescribed temperature in °C. */
   supportTemperature: number;
   payloadPreview: { value: number; metadata: PayloadLoadMetadata } | null;
+  /** The form the card of a face asked for, until the cursor is in it. */
+  askedForm: SupportedConstraintType | SupportedLoadType | "local_size" | null;
   /** The two sides of the connection being set up. */
   connectionPair: ConnectionPair;
   /** The load being edited, drawn in place of its stored copy. */
@@ -245,6 +247,7 @@ export function initialWorkspaceState(seed: WorkspaceSeed = {}): WorkspaceState 
       ...NEW_LOAD,
       supportTemperature: 20,
       payloadPreview: null,
+      askedForm: null,
       connectionPair: EMPTY_CONNECTION_PAIR,
       loadEdit: null,
       printLayerOrientation: undefined,

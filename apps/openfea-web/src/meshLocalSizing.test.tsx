@@ -251,7 +251,7 @@ describe("Mesh panel local sizing controls", () => {
     );
     expect(html).toContain("Add to selected face");
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*>.*Add to selected face/);
-    expect(html).toContain("Select a face in the viewer");
+    expect(html).toContain("No face picked. Click one on the part.");
     expect(html).toMatch(/Local size<span class="input-with-unit"><input[^>]*><span[^>]*>mm<\/span>/);
     const nonStep = renderToStaticMarkup(
       <MeshLocalSizingSection study={studyWith()} displayModel={bracketDisplayModel} selectedFace={null} unitSystem="SI" meshPlan={null} disabled={false} onChange={() => undefined} />

@@ -4,7 +4,7 @@ import type { StepId } from "./steps";
 import { trackUsage } from "../analytics";
 import { selectionFaceIds, workingSelectionForNamedSelection } from "../namedSelections";
 import type { EntryKind } from "./outline";
-import { EMPTY_SELECTION, patchSlice, type PlainView, type SelectionState, type WorkspaceState } from "./workspaceState";
+import { EMPTY_SELECTION, patchSlice, studyOf, type PlainView, type SelectionState, type WorkspaceState } from "./workspaceState";
 
 /** Shows the part or its mesh in every section of a study; null shows the result again, or the part while there is none. */
 export function withPlainView(state: WorkspaceState, view: PlainView | null, studyId = state.document.activeStudyId): WorkspaceState {
@@ -26,6 +26,13 @@ export function navigateToEntry(state: WorkspaceState, study: Study, kind: Entry
   if (!entry) return state;
   const opened = navigateToStep(state, kind === "support" ? "supports" : "loads");
   return { ...opened, navigation: { ...opened.navigation, openEntry: { kind, id } }, selection: selectionOfRefs(study, selectionRefsFor(entry)) };
+}
+
+/** Only the faces of the entry that is open stay marked. */
+export function withoutPicks(state: WorkspaceState): WorkspaceState {
+  const { openEntry } = state.navigation;
+  const study = studyOf(state);
+  return openEntry && study ? navigateToEntry(state, study, openEntry.kind, openEntry.id) : { ...state, selection: EMPTY_SELECTION };
 }
 
 /** Marks every face the refs stand for. */

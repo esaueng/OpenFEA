@@ -9,7 +9,7 @@ import { nextSelectedPayloadObject } from "../payloadSelection";
 import { stepFaceRecordForId } from "../stepFaces";
 import type { PayloadObjectSelection } from "../workspaceViewTypes";
 import type { DocumentActions } from "./documentActions";
-import { navigateToEntry, navigateToStep, selectionOfRefs, trackStep } from "./navigation";
+import { navigateToEntry, navigateToStep, selectionOfRefs, trackStep, withoutPicks } from "./navigation";
 import type { EntryKind } from "./outline";
 import type { WorkspaceRuntime } from "./runtime";
 import { stepRegistryOf } from "./stepRegistry";
@@ -82,15 +82,23 @@ export function createSelectionActions(runtime: WorkspaceRuntime, documentAction
     clearPicks(): void {
       store.update((state) => {
         const { navigation: { openEntry }, selection, drafts } = state;
-        const study = studyOf(state);
-        if (openEntry && study) {
-          const back = navigateToEntry(state, study, openEntry.kind, openEntry.id);
+        if (openEntry) {
+          const back = withoutPicks(state);
           const { primaryFaceId, extraRefs } = back.selection;
           return primaryFaceId !== selection.primaryFaceId || extraRefs.length !== selection.extraRefs.length ? withMessage(back, "Selection cleared.") : back;
         }
         const picked = selection.primaryFaceId || selection.extraRefs.length || selection.payloadObject || drafts.connectionPair !== EMPTY_CONNECTION_PAIR;
         return picked ? withMessage(withConnectionPair(state, EMPTY_CONNECTION_PAIR), "Selection cleared.") : state;
       });
+    },
+
+    /** The picked faces have been used. */
+    releasePicks(): void {
+      store.update(withoutPicks);
+    },
+
+    closeCard(): void {
+      store.update((state) => (state.selection.card ? patchSelection(state, {}) : state));
     },
 
     createNamedSelection(name: string): string | null {
@@ -141,7 +149,10 @@ export function createSelectionActions(runtime: WorkspaceRuntime, documentAction
   };
 
   function editNamedSelections(label: string, namedSelections: Study["namedSelections"], message: string): void {
+    const { card } = store.getState().selection;
     documentActions.editStudy(label, (study) => ({ study: patchedStudy(study, { namedSelections }), message }));
+    // The faces are as they were, and their card shows the name.
+    store.update((state) => patchSlice(state, "selection", { card }));
   }
 }
 
@@ -172,7 +183,7 @@ function pickedFace(state: WorkspaceState, face: DisplayFace, point: Point | und
     extraRefs,
     namedSelectionId: samePick ? selection.namedSelectionId : null,
     payloadObject: nextSelectedPayloadObject({ activeStep, draftLoadType: state.drafts.loadType, current: state.selection.payloadObject, payloadObject }),
-    loadPoint: activeStep !== "loads" ? null : (isPayloadPick ? payloadObject?.center ?? state.selection.payloadObject?.center : undefined) ?? point ?? face.center
+    loadPoint: (isPayloadPick ? payloadObject?.center ?? state.selection.payloadObject?.center : undefined) ?? point ?? face.center
   });
   return withMessage(picked, `${face.label} selected.`);
 }
