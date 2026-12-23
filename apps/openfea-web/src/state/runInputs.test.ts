@@ -1,6 +1,6 @@
 import type { Project, Study } from "@openfea/schema";
 import { describe, expect, test } from "vitest";
-import { meshInputsSignature, runInputsSignature } from "./runInputs";
+import { meshInputsSignature, runInputsSignature, setupFingerprint } from "./runInputs";
 import { sampleProject } from "./testSupport";
 
 const { project, displayModel, study } = await sampleProject();
@@ -54,6 +54,20 @@ describe("runInputsSignature", () => {
     expect(withStudies(thermal("thermal-1", 90), thermal("thermal-2", 1))).not.toBe(solved);
     expect(withStudies(thermal("thermal-2", 1))).not.toBe(solved);
     expect(withStudies(thermal("thermal-1", 80), thermal("thermal-2", 2))).toBe(solved);
+  });
+});
+
+describe("how a direction was chosen", () => {
+  const withMode = (type: Study["loads"][number]["type"], directionMode: string | undefined) => patched({ loads: [{ ...study.loads[0]!, type, parameters: { ...study.loads[0]!.parameters, directionMode } }] } as Partial<Study>);
+
+  test("leaves a result current unless it is the side a pressure acts on", () => {
+    expect(signature(withMode("force", "-Z"))).toBe(signature(withMode("force", undefined)));
+    expect(signature(withMode("pressure", "Normal"))).not.toBe(signature(withMode("pressure", "Opposite normal")));
+  });
+
+  test("still counts in the digest that project files hold", () => {
+    const digest = (directionMode: string) => setupFingerprint(project, withMode("force", directionMode), displayModel);
+    expect(digest("-Z")).not.toBe(digest("custom"));
   });
 });
 

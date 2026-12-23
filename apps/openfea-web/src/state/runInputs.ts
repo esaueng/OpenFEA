@@ -1,7 +1,7 @@
 import type { DisplayModel, Load, Project, Study } from "@openfea/schema";
 import { payloadContactKey, thermalSourceOf } from "@openfea/core-adapter";
 import { hasPerBodyMaterialAssignments } from "@openfea/materials";
-import { selectionRefsFor } from "@openfea/study-core";
+import { LOAD_DEFINITIONS, selectionRefsFor } from "@openfea/study-core";
 import { stepMeshIndexFromObjectId } from "../stepFaces";
 
 /**
@@ -15,7 +15,14 @@ export function runInputsSignature(project: Pick<Project, "customMaterials" | "g
   const cached = signatureCache.get(study);
   const thermalStudies = thermalStudiesRead(project, study);
   if (cached && thermalStudies.length === cached.thermalStudies.length && thermalStudies.every((thermal, index) => thermal === cached.thermalStudies[index]) && cached.customMaterials === project.customMaterials && cached.geometryFiles === project.geometryFiles && cached.coreCloudGeometry === displayModel?.coreCloudGeometry) return cached.signature;
-  const signature = stableStringify({
+  const signature = solveInputs(project, study, displayModel, loadInputs);
+  signatureCache.set(study, { signature, thermalStudies, customMaterials: project.customMaterials, geometryFiles: project.geometryFiles, coreCloudGeometry: displayModel?.coreCloudGeometry });
+  return signature;
+}
+
+function solveInputs(project: Parameters<typeof runInputsSignature>[0], study: Study, displayModel: Parameters<typeof runInputsSignature>[2], inputsOf: (load: Load) => Load): string {
+  const thermalStudies = thermalStudiesRead(project, study);
+  return stableStringify({
     type: study.type,
     ...geometryInputs(project, displayModel),
     materials: study.materialAssignments.map(({ materialId, selectionRef, bodyId, parameters }) => ({
@@ -27,7 +34,7 @@ export function runInputsSignature(project: Pick<Project, "customMaterials" | "g
     })),
     contacts: study.contacts,
     constraints: study.constraints.map(withoutLabel),
-    loads: study.loads.map(withoutLabel),
+    loads: study.loads.map(inputsOf),
     loadCases: study.loadCases?.length ? study.loadCases : undefined,
     loadCombinations: study.loadCombinations?.length ? study.loadCombinations : undefined,
     solverSettings: solverInputs(study),
@@ -39,15 +46,16 @@ export function runInputsSignature(project: Pick<Project, "customMaterials" | "g
     },
     selections: selectionInputs(study, [...study.materialAssignments.map((assignment) => assignment.selectionRef), ...boundaryRefs(study), ...connectionRefs(study)]),
     // Their temperatures are solved on this study's mesh, so their own mesh does not matter.
-    thermalStudies: thermalStudies.length ? thermalStudies.map((thermal) => runInputsSignature(project, { ...thermal, meshSettings: study.meshSettings }, displayModel)) : undefined
+    thermalStudies: thermalStudies.length ? thermalStudies.map((thermal) => solveInputs(project, { ...thermal, meshSettings: study.meshSettings }, displayModel, inputsOf)) : undefined
   });
-  signatureCache.set(study, { signature, thermalStudies, customMaterials: project.customMaterials, geometryFiles: project.geometryFiles, coreCloudGeometry: displayModel?.coreCloudGeometry });
-  return signature;
 }
 
-/** Digest of every input of a run but the mesh: what holds for this setup holds on any mesh of it. */
+/**
+ * Digest of every input of a run but the mesh: what holds for this setup holds on any mesh of it.
+ * Project files hold it, so it goes on reading what it always did.
+ */
 export function setupFingerprint(project: Pick<Project, "customMaterials" | "geometryFiles" | "studies">, study: Study, displayModel?: Pick<DisplayModel, "coreCloudGeometry"> | null): string {
-  return inputsDigest(runInputsSignature(project, { ...study, meshSettings: { preset: "coarse", status: "not_started" } }, displayModel));
+  return inputsDigest(solveInputs(project, { ...study, meshSettings: { preset: "coarse", status: "not_started" } }, displayModel, withoutLabel));
 }
 
 /** Everything the mesher reads from the project, as one comparable string: a mesh fits its study while this stays the same. */
@@ -103,6 +111,12 @@ const signatureCache = new WeakMap<Study, {
 function withoutLabel<Entry extends { parameters: Record<string, unknown> }>(entry: Entry): Entry {
   const { label: _label, ...parameters } = entry.parameters;
   return { ...entry, parameters };
+}
+
+/** How a direction was chosen reaches the solver only for a pressure, as the side of its face. */
+function loadInputs(load: Load): Load {
+  const { directionMode, ...parameters } = withoutLabel(load).parameters;
+  return { ...load, parameters: LOAD_DEFINITIONS[load.type].alongFaceNormal ? { ...parameters, directionMode } : parameters };
 }
 
 function solverInputs(study: Study): Record<string, unknown> {
