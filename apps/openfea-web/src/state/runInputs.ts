@@ -1,7 +1,7 @@
 import type { DisplayModel, Load, Project, Study } from "@openfea/schema";
 import { payloadContactKey, thermalSourceOf } from "@openfea/core-adapter";
 import { hasPerBodyMaterialAssignments } from "@openfea/materials";
-import { LOAD_DEFINITIONS, selectionRefsFor } from "@openfea/study-core";
+import { holdsOneLoad, LOAD_DEFINITIONS, selectionRefsFor } from "@openfea/study-core";
 import { stepMeshIndexFromObjectId } from "../stepFaces";
 
 /**
@@ -35,7 +35,8 @@ function solveInputs(project: Parameters<typeof runInputsSignature>[0], study: S
     contacts: study.contacts,
     constraints: study.constraints.map(withoutLabel),
     loads: study.loads.map(inputsOf),
-    loadCases: study.loadCases?.length ? study.loadCases : undefined,
+    // A hidden case is named after its load when it is written, so its name follows the label late.
+    loadCases: study.loadCases?.length ? study.loadCases.map((loadCase) => (holdsOneLoad(loadCase) ? { ...loadCase, name: undefined } : loadCase)) : undefined,
     loadCombinations: study.loadCombinations?.length ? study.loadCombinations : undefined,
     solverSettings: solverInputs(study),
     mesh: {

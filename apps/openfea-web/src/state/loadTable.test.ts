@@ -78,6 +78,7 @@ describe("a change of the table", () => {
     expect(loadColumns(done(switchLoadColumn(study, "side", false)).study).map(({ enabled }) => enabled)).toEqual([true, false]);
     expect(renameLoadColumn(study, "side", "  ")).toEqual({ rejected: "A load case needs a name." });
     expect(setLoadFactor(study, "side", "L3", Number.NaN)).toEqual({ rejected: "A factor needs a number." });
+    expect(setLoadFactor(study, "side", "L3", -1e10)).toEqual({ rejected: "A factor can be 1,000,000,000 at most." });
     for (const nothing of [setLoadFactor(study, "side", "L3", 1), setLoadFactor(study, "side", "L1", 0), renameLoadColumn(study, "side", "Side"), switchLoadColumn(study, "side", true), removeLoadColumn(study, "gone")]) expect(nothing).toBeNull();
   });
 
@@ -101,10 +102,27 @@ describe("loads come and go", () => {
     expect(ProjectSchema.safeParse({ ...project, studies: [none] }).success).toBe(true);
   });
 
+  test("without the load that needed a factor the load cases are plain again, as a change of the table would store them", () => {
+    const factored = done(setLoadFactor(study, "side", "L1", 2)).study;
+    expect(stored(withoutLoad(factored, "L1"))).toEqual({ loadCases: [{ ...study.loadCases![0]!, loadIds: ["L2"] }, study.loadCases![1]], loadCombinations: [] });
+  });
+
   test("a new load joins a load case with factors as well as a plain one", () => {
     const factored = done(setLoadFactor(study, "down", "L1", 2)).study;
     expect(table(withNewLoad(factored, load("L4")) as Study)).toEqual({ Down: { L1: 2, L2: 1, L4: 1 }, Side: { L3: 1 } });
     expect(table(withNewLoad(done(addLoadColumn(factored)).study, load("L4")) as Study)).toMatchObject({ Down: { L1: 2, L2: 1 }, "Case 3": { L4: 1 } });
+  });
+
+  test("a new load does not go to a load case that is off while another one is on", () => {
+    const off = done(switchLoadColumn(study, "down", false)).study;
+    expect(table(withNewLoad(off, load("L4")) as Study)).toEqual({ Down: { L1: 1, L2: 1 }, Side: { L3: 1, L4: 1 } });
+    expect(table(withNewLoad(done(switchLoadColumn(off, "side", false)).study, load("L4")) as Study)).toMatchObject({ Down: { L4: 1 } });
+  });
+
+  test("a load case an earlier version made of a hidden one stays when it loses a load", () => {
+    const factored = done(setLoadFactor(study, "side", "L3", 1.5)).study;
+    const shared = { ...factored, loadCases: factored.loadCases!.map((loadCase) => (loadCase.id === "load:L3" ? { ...loadCase, name: "Wind", loadIds: ["L3", "L1"] } : loadCase)) } as Study;
+    expect(table(withoutLoad(shared, "L1"))).toEqual({ Down: { L2: 1 }, Wind: { L3: 1 }, Side: { L3: 1.5 } });
   });
 });
 
@@ -139,6 +157,14 @@ test("any row of changes gives what a plain table of numbers gives, in a file th
     const byLoad = (factors: ReadonlyMap<string, number>) => [...factors].sort(([left], [right]) => left.localeCompare(right));
     expect(loadColumns(current).map(({ factors, ...rest }) => ({ ...rest, factors: byLoad(factors) }))).toEqual([...expected].map(([columnId, { factors, ...rest }]) => ({ id: columnId, ...rest, factors: byLoad(factors) })));
   }
+});
+
+test("the name of a load that has a hidden case is no input of a run", () => {
+  const renamed = (of: Study) => ({ ...of, loads: of.loads.map((item) => (item.id === "L3" ? { ...item, parameters: { ...item.parameters, label: "Wind" } } : item)) }) as Study;
+  const factored = done(setLoadFactor(study, "side", "L3", 1.5)).study;
+  const written = done(setLoadFactor(done(setLoadFactor(renamed(factored), "side", "L3", 2)).study, "side", "L3", 1.5)).study;
+  expect(written.loadCases!.at(-1)!.name).toBe("Wind");
+  expect(runInputsSignature(project, written)).toBe(runInputsSignature(project, factored));
 });
 
 test("each change is one undo step, a refused one is none, and undo makes the results current again", async () => {
