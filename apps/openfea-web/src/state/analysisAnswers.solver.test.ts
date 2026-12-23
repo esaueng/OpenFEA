@@ -124,24 +124,27 @@ test("load over time: the worst saved moment, and the same words after a change"
   }
 }, 60_000);
 
+// Pushed at 45 degrees, a bar of two different stiffnesses swings in two directions at once.
+const period = 1 / 430.5;
+const swinging = {
+  sample: "cantilever", type: "dynamic_structural", dimensions: [180, 24, 17],
+  settings: { loadProfile: "step", endTime: 4 * period, timeStep: period / 50, outputInterval: period / 50, dampingRatio: 0.02 },
+  change: (study) => ({ ...study, loads: study.loads.map((load) => ({ ...load, parameters: { ...load.parameters, direction: [0, -Math.SQRT1_2, Math.SQRT1_2] } })) }) as Study
+} satisfies Asked;
+
 test("load over time: a later swing without damping goes further than the first with it", async () => {
-  // Pushed at 45 degrees, a bar of two different stiffnesses swings in two directions at once.
-  const period = 1 / 430.5;
-  const asked: Asked = {
-    sample: "cantilever", type: "dynamic_structural", dimensions: [180, 24, 17],
-    settings: { loadProfile: "step", endTime: 4 * period, timeStep: period / 50, outputInterval: period / 50, dampingRatio: 0.02 },
-    change: (study) => ({ ...study, loads: study.loads.map((load) => ({ ...load, parameters: { ...load.parameters, direction: [0, -Math.SQRT1_2, Math.SQRT1_2] } })) }) as Study
-  };
-  const { answer, summary } = await solveOn<StructuralResultSummary>([14, 10], asked);
-  const undamped = await solveOn<StructuralResultSummary>([10], { ...asked, settings: { ...asked.settings, dampingRatio: 0, endTime: 8 * period } });
+  const { answer, summary } = await solveOn<StructuralResultSummary>([14, 10], swinging);
+  const undamped = await solveOn<StructuralResultSummary>([10], { ...swinging, settings: { ...swinging.settings, dampingRatio: 0, endTime: 8 * period } });
   const swing = undamped.summary.maxDisplacement;
   expect(swing).toBeGreaterThan(1.05 * summary.maxDisplacement);
   expect(answer({ maxDisplacementMm: 0.99 * swing }).kind).toBe("undecided");
   expect(answer({ maxDisplacementMm: 1.02 * swing })).toMatchObject({ kind: "probably", line: "The 2% damping is an assumption, and later swings depend on it." });
-  // Measured damping does not help a run that ends before the later swing.
-  const measured = { ...asked.settings, dampingRatio: 0.002, dampingMeasured: true };
-  const short = await solveOn<StructuralResultSummary>([14, 10], { ...asked, settings: { ...measured, endTime: 0.75 * period } });
-  const long = await solveOn<StructuralResultSummary>([10], { ...asked, settings: { ...measured, endTime: 8 * period } });
+}, 120_000);
+
+test("load over time: measured damping does not help a run that ends before the later swing", async () => {
+  const measured = { ...swinging.settings, dampingRatio: 0.002, dampingMeasured: true };
+  const short = await solveOn<StructuralResultSummary>([14, 10], { ...swinging, settings: { ...measured, endTime: 0.75 * period } });
+  const long = await solveOn<StructuralResultSummary>([10], { ...swinging, settings: { ...measured, endTime: 8 * period } });
   const between = (short.summary.maxDisplacement + long.summary.maxDisplacement) / 2;
   expect(long.summary.maxDisplacement).toBeGreaterThan(1.02 * short.summary.maxDisplacement);
   expect(short.answer({ maxDisplacementMm: between })).toMatchObject({ kind: "probably", buttons: [{ label: "Run to 0.007 s" }] });
