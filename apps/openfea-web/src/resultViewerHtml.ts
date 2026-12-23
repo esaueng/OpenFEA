@@ -165,7 +165,7 @@ const FIELD_LABELS: Record<`${ResultField["type"]}:` | `stress:${StressComponent
   "displacement:": "Displacement magnitude",
   "safety_factor:": "Safety factor",
   "contact_pressure:": "Contact pressure",
-  "plastic_strain:": "Plastic strain, nodal average",
+  "plastic_strain:": "Permanent strain, nodal average",
   "velocity:": "Velocity magnitude",
   "acceleration:": "Acceleration magnitude",
   "mode_shape:": "Mode shape",

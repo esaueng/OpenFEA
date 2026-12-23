@@ -2,7 +2,7 @@ import { isStructuralResultSummary } from "@openfea/schema";
 import type { Study } from "@openfea/schema";
 import type { AnalysisAnswer, analysisAnswerFor } from "./analysisAnswers";
 import type { Answer, JudgedCase } from "./answer";
-import type { ResultSession } from "./resultSession";
+import type { ResultData } from "./resultSession";
 import type { WorkspaceRuntime } from "./runtime";
 import { watch } from "./store";
 import { patchSlice, type WorkspaceState } from "./workspaceState";
@@ -14,6 +14,9 @@ export type StudyAnswer = Answer | AnalysisAnswer;
 
 export const isAnalysisAnswer = (answer: StudyAnswer): answer is AnalysisAnswer => "figuresAreUnreal" in answer;
 
+/** What the word of another analysis rests on: a limit of the part, or the goal that decides. */
+export const decidingPart = ({ limit, goals }: AnalysisAnswer) => limit ?? goals.find(({ decides }) => decides);
+
 /** The answer of a plain static study, with the points it leaves open. */
 export const staticAnswerOf = (answer: StudyAnswer | null): Answer | null => (answer && !isAnalysisAnswer(answer) ? answer : null);
 
@@ -22,7 +25,7 @@ export type CaseVerdict = Pick<JudgedCase, "variantId" | "safetyFactor" | "decid
 
 export function caseVerdicts(answer: StudyAnswer | null): readonly CaseVerdict[] {
   if (!answer || !isAnalysisAnswer(answer)) return answer?.cases ?? [];
-  const decidingId = answer.goals.find(({ decides }) => decides)?.place.variantId;
+  const decidingId = decidingPart(answer)?.place.variantId;
   const factors = answer.goals.find(({ key }) => key === "safetyFactor")?.cases ?? [];
   const ids = new Set(answer.goals.flatMap(({ cases }) => cases.map(({ variantId }) => variantId)));
   return [...ids].map((variantId) => {
@@ -32,7 +35,7 @@ export function caseVerdicts(answer: StudyAnswer | null): readonly CaseVerdict[]
 }
 
 /** Whether the rule of the other analyses judges this result, so that nothing can be said before it is there. */
-export function judgedByRule(study: Study, session: Pick<ResultSession, "data"> | null | undefined): boolean {
+export function judgedByRule(study: Study, session: { data: Pick<ResultData, "summary"> | null } | null | undefined): boolean {
   if (study.type !== "static_stress") return study.type !== "unsupported";
   const summary = session?.data?.summary;
   return summary !== undefined && isStructuralResultSummary(summary) && summary.nonlinear?.plasticity !== undefined;

@@ -153,6 +153,14 @@ function withCaseNames(data: ResultData, study: Study): ResultData {
   return isSame ? data : { ...data, variantRefs, variants };
 }
 
+/** What each case, combination and envelope of a run gave, in the order of the run; without a summary where that is not known. */
+export function caseSummaries({ variants, variantRefs }: Pick<ResultData, "variantRefs" | "variants">): RunVariantRef[] {
+  return variantRefs.map((reference) => {
+    const summary = variants.find(({ id }) => id === reference.id)?.summary ?? reference.summary;
+    return { ...reference, summary };
+  });
+}
+
 /** The same run with another of its load cases shown. */
 export function dataOfVariant(data: ResultData, variant: RunVariantResult): ResultData {
   const persistedSeparately = data.variantRefs.find((reference) => reference.id === variant.id)?.persistedSeparately;
@@ -164,7 +172,11 @@ export function dataOfVariant(data: ResultData, variant: RunVariantResult): Resu
     activeVariantId: variant.id,
     // Dynamic cases are held one at a time: their transient fields stay
     // separate stored records.
-    variants: persistedSeparately ? [variant] : data.variants
+    ...(persistedSeparately ? {
+      variants: [variant],
+      // What the case it replaces gave stays known.
+      variantRefs: caseSummaries({ ...data, variants: [variant, ...data.variants] })
+    } : {})
   };
 }
 

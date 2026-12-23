@@ -1,20 +1,21 @@
 import { classifyResultProvenance, isStructuralResultSummary } from "@openfea/schema";
-import type { DisplayModel, Project, ResultField, ResultSummary, RunHistoryRecord, RunVariantRef, Study, StudyGoal } from "@openfea/schema";
+import type { DisplayModel, Project, ResultSummary, RunHistoryRecord, RunVariantRef, Study, StudyGoal } from "@openfea/schema";
 import { formatPercent } from "../meshConvergenceAnalysis";
 import { resultTierChip } from "../resultProvenance";
 import { assessResultQuality } from "../resultQuality";
-import { runRecordsOf } from "../runHistory";
+import { worstSavedMoment } from "../resultFields";
+import { ENVELOPE_NAME, runRecordsOf } from "../runHistory";
 import { resolveSafetyFactorBasis } from "../safetyFactorBasis";
 import { formatResultNumber } from "../unitDisplay";
 import {
   definitionFor, distanceFromBand, roundedUp, sharedChecks,
-  type AnalysisButton, type AnalysisCheck, type CheckState, type DefinedCheck, type GoalMoment, type HardLimit, type HeldValue, type SolvedRun, type SpokenGoal, type Verdict
+  type AnalysisButton, type AnalysisCheck, type CheckState, type DefinedCheck, type GoalMoment, type HardLimit, type HeldValue, type LimitSource, type SolvedRun, type SpokenGoal, type Verdict
 } from "./analysisDefinitions";
 import { forCase, type AnswerKind, type AnswerPlace, type GoalState } from "./answer";
 import { GOALS, goalOf, isStartingGoal, type GoalKey } from "./goals";
 import { MESH_PRESETS, finerMeshLabel, finerMeshSizing } from "./meshCommands";
 import { meshRoom, secondMesh } from "./meshRoom";
-import type { ResultData } from "./resultSession";
+import { caseSummaries, type ResultData } from "./resultSession";
 import { setupFingerprint } from "./runInputs";
 
 type AnalysisDefinition = NonNullable<ReturnType<typeof definitionFor>>;
@@ -72,6 +73,8 @@ export interface AnalysisAnswer {
   /** The study stores no goal, so the starting one applies. */
   isStartingGoal: boolean;
   goals: AnalysisGoal[];
+  /** What a part that yields, buckles or gives way was read from, where that speaks before any goal does. */
+  limit?: LimitSource;
   /** The figures are those of no state the part can be in, so none is shown. */
   figuresAreUnreal: boolean;
   /** The lines of "Can it be trusted?". One that lowers a goal is never settled. */
@@ -105,14 +108,15 @@ export function analysisAnswerFor(input: AnalysisAnswerInput): AnalysisAnswer | 
   const definition = definitionFor(study, result.summary);
   if (!definition) return null;
 
-  const runs = solvedRuns(input, goal);
+  const compare = comparisonFor(input);
+  const runs = solvedRuns(input, goal).map((run): SolvedRun => ({ ...run, elsewhere: compare(run, true).record }));
   const tier = classifyResultProvenance(result.summary.provenance);
   if (tier !== "production_fea" && tier !== "imported_file") {
     if (result.outdatedBy) return answer("outdated", "Outdated", { sentence: result.outdatedBy, buttons: [{ action: { id: "run_again" }, label: "Run again" }] });
     const chip = resultTierChip(result.summary.provenance);
     return answer("about", chip.label, { sentence: definition.plain(runs[0]!)[0], line: chip.description, reasons: [chip.description], goals: askedOf(definition, goal).map((key) => unjudged(definition, key, runs[0]!)), buttons: [{ action: { id: "run" }, label: "Run simulation" }] });
   }
-  const judged = judge(definition, runs, comparisonFor(input), unopenedCases(result));
+  const judged = judge(definition, runs, compare, unopenedCases(result));
   if (!result.outdatedBy) return answer(judged.kind, judged.word, judged);
   return answer("outdated", "Outdated", {
     sentence: result.outdatedBy,
@@ -130,7 +134,7 @@ export function analysisAnswerFor(input: AnalysisAnswerInput): AnalysisAnswer | 
 
 /* ---- The rule ---- */
 
-type Judged = Pick<AnalysisAnswer, "kind" | "word" | "sentence" | "line" | "reasons" | "buttons" | "goals" | "figuresAreUnreal" | "checks">;
+type Judged = Pick<AnalysisAnswer, "kind" | "word" | "sentence" | "line" | "reasons" | "buttons" | "goals" | "limit" | "figuresAreUnreal" | "checks">;
 
 interface JudgedRun {
   run: SolvedRun;
@@ -170,6 +174,7 @@ function judge(definition: AnalysisDefinition, runs: readonly SolvedRun[], compa
     const checks = [...own, ...sharedChecks(run, definition.hardLimit?.(run)?.isUnreal).filter(({ id }) => own.every((check) => check.id !== id)), ...unopened];
     return { run, checks, concern: checks.find(({ state }) => state === "concern") };
   });
+  const givesWay = cases.filter(({ run }) => definition.hardLimit?.(run)?.isUnreal);
   const keys = askedOf(definition, runs[0]!.goal);
   const stop = cases.flatMap(({ run, concern }) => {
     const limit = definition.hardLimit?.(run);
@@ -188,11 +193,11 @@ function judge(definition: AnalysisDefinition, runs: readonly SolvedRun[], compa
   const stops = stop !== undefined && !(stop.kind === "undecided" && top?.verdict === "no");
   const result = {
     figuresAreUnreal,
-    goals: figuresAreUnreal ? keys.map((key) => unjudged(definition, key, runs[0]!)) : inAllCases.map((solved): AnalysisGoal => {
+    goals: (figuresAreUnreal ? keys.map((key) => unjudged(definition, key, runs[0]!)) : inAllCases.map((solved): AnalysisGoal => {
       const { run: _run, met: _met, spoken: _spoken, compared: _compared, otherMesh: _otherMesh, ...item } = solved[0]!;
       return { ...item, decides: solved[0] === top && !stops, cases: casesOf(solved) };
-    }),
-    checks: [meshCheck(definition, runs[0]!, compare, goals, keys.length > 0 || figuresAreUnreal), ...mergedChecks(cases, inAllCases.flat())]
+    })).map((item) => (stop?.fails && item.verdict !== "no" ? missedBy(stop.fails, stop.source, item) : item)),
+    checks: [meshCheck(definition, runs[0]!, compare, goals, keys.length > 0 || figuresAreUnreal), ...mergedChecks(figuresAreUnreal ? givesWay : cases, inAllCases.flat())]
   };
 
   if (stops) return { ...result, ...stoppedBy(stop!) };
@@ -223,11 +228,21 @@ function judge(definition: AnalysisDefinition, runs: readonly SolvedRun[], compa
 
 const byWeight = (left: JudgedGoal, right: JudgedGoal) => RANK[right.verdict] - RANK[left.verdict] || Number(left.met) - Number(right.met);
 
-function stoppedBy({ kind, sentence, line, button, concern }: HardLimit & { concern?: DefinedCheck }): Pick<Judged, "kind" | "word" | "sentence" | "line" | "reasons" | "buttons"> {
+function stoppedBy({ kind, sentence, line, button, source, concern }: HardLimit & { concern?: DefinedCheck }): Pick<Judged, "kind" | "word" | "sentence" | "line" | "reasons" | "buttons" | "limit"> {
   // A solve that failed says little about why the part does.
   const second = concern?.detail ?? line;
-  return { kind, word: WORDS[kind], sentence, line: second, reasons: kind === "no" ? [] : [second], buttons: [concern?.button ?? button].flatMap((item) => item ?? []) };
+  return { kind, word: WORDS[kind], sentence, line: second, reasons: kind === "no" ? [] : [second], buttons: [concern?.button ?? button].flatMap((item) => item ?? []), ...(source ? { limit: source } : {}) };
 }
+
+/** No goal reads as met or open while the part fails. */
+const missedBy = (found: string, source: LimitSource | undefined, { key, label, asked, cases }: AnalysisGoal): AnalysisGoal => {
+  const { place = {}, timeSeconds, frequencyHz } = source ?? {};
+  return {
+    key, label, asked, found, place, state: "missed", verdict: "no", decides: false, readings: [], meshes: [], reasons: [],
+    ...(timeSeconds === undefined ? {} : { timeSeconds }), ...(frequencyHz === undefined ? {} : { frequencyHz }),
+    cases: cases.map((item) => (item.variantId === place.variantId ? { ...item, state: "missed" } : item))
+  };
+};
 
 const sentenceOf = (definition: AnalysisDefinition, key: GoalKey, run: SolvedRun, spoken: SpokenGoal) => (Number.isNaN(spoken.value) ? missingOf(definition, key, run)[0] : definition.goals[key]!.say(spoken, run));
 const missingOf = (definition: AnalysisDefinition, key: GoalKey, run: SolvedRun) => definition.goals[key]!.missing ?? definition.plain(run);
@@ -381,13 +396,14 @@ function meshCheck(definition: AnalysisDefinition, first: SolvedRun, compare: Co
     return { ...base, state: lowers || !isAsked ? "open" : "info", value: "Not compared", detail, button: otherMeshButton(comparison, run) };
   }
   const change = Math.max(...compared.map(({ reading }) => reading.change!));
+  const beside = definition.unsettledShare?.(run) ?? null;
   const settles = compared.every(({ reading }) => reading.settles);
   const nodes = [comparison.record!.mesh!.nodes, run.summary.solveRecord!.mesh.nodes].sort((left, right) => left - right).map((count) => count.toLocaleString());
   return {
     ...base,
-    state: lowers || !settles ? "open" : "ok",
-    value: settles ? (change < 0.001 ? "Agrees" : `Agrees within ${within(change)}`) : `Changes by ${formatPercent(change)}`,
-    detail: `Runs on ${nodes[0]} and ${nodes[1]} nodes with the same setup. What is asked for ${settles ? "hardly changes" : "still changes with a finer mesh"}.`,
+    state: lowers || !settles || beside !== null ? "open" : "ok",
+    value: !settles ? `Changes by ${formatPercent(change)}` : beside !== null ? `Yielding changes by ${formatPercent(beside)}` : change < 0.001 ? "Agrees" : `Agrees within ${within(change)}`,
+    detail: `Runs on ${nodes[0]} and ${nodes[1]} nodes with the same setup. What is asked for ${settles ? "hardly changes" : "still changes with a finer mesh"}${beside === null ? "" : `${settles ? ", but" : ", and"} the load at which the material yields does`}.`,
     ...(settles && !lowers ? {} : { button: finerMeshButton(run) })
   };
 }
@@ -411,40 +427,36 @@ function mergedChecks(cases: readonly JudgedRun[], judged: readonly JudgedGoal[]
 
 /** Each load case and combination; the envelope only repeats their extremes. */
 function solvedRuns({ project, study, displayModel, result }: AnalysisAnswerInput, goal: StudyGoal): SolvedRun[] {
-  const { summary: shown, variants, variantRefs, activeVariantId, fields, outdatedBy } = result!;
+  const { summary: shown, activeVariantId, fields, outdatedBy } = result!;
   const { unitSystem } = project;
-  const solved = variants.filter(({ kind }) => kind !== "envelope");
-  const isOneOfSeveral = Math.max(solved.length, variantRefs.filter(({ kind }) => kind !== "envelope").length) > 1;
+  const all = caseSummaries(result!).filter(({ kind }) => kind !== "envelope");
+  const solved = all.flatMap(({ summary, ...variant }) => (summary ? [{ summary, variant }] : []));
+  const isOneOfSeveral = all.length > 1;
   const basis = resolveSafetyFactorBasis({ study, customMaterials: project.customMaterials, displayModel, unitSystem });
   const bucklingStudies = new Set(project.studies.filter(({ type }) => type === "linear_buckling").map(({ id }) => id));
   const bucklingWasRun = project.runHistory?.some(({ studyId }) => bucklingStudies.has(studyId)) ?? false;
-  const entries: Array<{ summary: ResultSummary; variant?: RunVariantRef }> = solved.length ? solved.map((variant) => ({ summary: variant.summary, variant })) : [{ summary: shown }];
+  const entries: Array<{ summary: ResultSummary; variant?: RunVariantRef }> = solved.length ? solved : [{ summary: shown }];
   return entries.map(({ summary, variant }): SolvedRun => ({
     summary, study, displayModel, unitSystem, goal, bucklingWasRun,
     quality: assessResultQuality({ summary, study, displayModel, unitSystem }).lines,
     factorBasis: basis.factor,
     isCurrent: outdatedBy === null,
     ...(variant && isOneOfSeveral ? { variantId: variant.id, caseName: variant.name } : {}),
-    worstMomentSeconds: !variant || !isOneOfSeveral || variant.id === activeVariantId ? worstMoment(fields, summary) : undefined
+    // Runs of earlier versions did not keep it, so only the shown one can tell.
+    worstMomentSeconds: (isStructuralResultSummary(summary) ? summary.solveRecord?.stress?.worstMomentSeconds : undefined) ?? (!variant || variant.id === activeVariantId ? worstSavedMoment(summary, fields) : undefined)
   })).sort((left, right) => loadReached(left) - loadReached(right) || factorIn(left) - factorIn(right));
 }
 
 const loadReached = ({ summary }: SolvedRun) => (isStructuralResultSummary(summary) ? summary.nonlinear?.loadFraction : undefined) ?? 1;
 const factorIn = ({ summary }: SolvedRun) => (isStructuralResultSummary(summary) ? summary.safetyFactor : 0);
 
-/** When the lowest safety factor of the saved moments occurs. A moment without stress has a zero. */
-function worstMoment(fields: readonly ResultField[], summary: ResultSummary): number | undefined {
-  const lowest = isStructuralResultSummary(summary) ? summary.safetyFactor : 0;
-  return fields.find(({ type, location, min }) => type === "safety_factor" && location === "element" && lowest > 0 && Math.abs(min - lowest) <= 1e-6 * lowest)?.timeSeconds;
-}
-
-/** After a reload only the shown case of a run over time is in memory. */
-function unopenedCases({ variants, variantRefs }: Pick<ResultData, "variantRefs" | "variants">): DefinedCheck[] {
-  const [missing] = variantRefs.filter(({ id, kind }) => kind !== "envelope" && variants.every((variant) => variant.id !== id));
+/** Runs over time of earlier versions kept the figures of a case only with the case itself. */
+function unopenedCases(result: Pick<ResultData, "variantRefs" | "variants">): DefinedCheck[] {
+  const missing = caseSummaries(result).find(({ kind, summary }) => kind !== "envelope" && !summary);
   if (!missing) return [];
   const button: AnalysisButton = { action: { id: "show_result", variantId: missing.id }, label: `Show ${missing.name}` };
   return [{
-    id: "cases", state: "open", label: "Other load cases", value: "Not looked at", detail: "Only one load case is in memory. Another one can do worse.", button,
+    id: "cases", state: "open", label: "Other load cases", value: "Not looked at", detail: "What this load case gave is not known until it is shown. It can do worse.", button,
     lowers: ({ met }) => (met ? { to: "undecided", buttons: [button] } : null)
   }];
 }
@@ -455,6 +467,6 @@ function comparisonFor({ project, study, displayModel, result }: AnalysisAnswerI
   const { runId, outdatedBy, variants } = result!;
   // A changed study no longer says what its last run solved; the record of that run does.
   const fingerprint = outdatedBy ? records.find((record) => record.runId === runId)?.setupFingerprint : setupFingerprint(project, study, displayModel);
-  const envelope = variants.find(({ kind }) => kind === "envelope")?.name;
+  const envelope = variants.find(({ kind }) => kind === "envelope")?.name ?? ENVELOPE_NAME;
   return ({ summary, caseName }, isWorstCase) => secondMesh(summary.solveRecord?.mesh, fingerprint, records.filter((record) => record.caseName === caseName || (isWorstCase && record.caseName === envelope)));
 }

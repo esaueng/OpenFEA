@@ -62,6 +62,12 @@ export function structuralHeadlineLabels(
   };
 }
 
+export function convectedHeatReadouts({ convectedHeat }: Pick<ThermalResultSummary, "convectedHeat">): Array<{ label: string; value: number }> {
+  if (!convectedHeat) return [];
+  const { gained, lost } = convectedHeat;
+  return [...(lost || !gained ? [{ label: "Heat out to the air", value: lost }] : []), ...(gained ? [{ label: "Heat in from the air", value: gained }] : [])];
+}
+
 /**
  * Heat the fixed-temperature faces exchange. The solver reports it as heat put
  * in, so a part that sheds its applied heat has a negative value.

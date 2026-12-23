@@ -92,6 +92,7 @@ function viewerData({ select, playback: player }: Workspace) {
       meshPreviewSurface: select.meshPreviewSurface(state),
       captureBusy: exports.capturing,
       resultPeaks: select.resultPeaks(state),
+      shownState: select.shownState(state),
       resultPeakLocations: data && isStructuralResultSummary(data.summary) ? data.summary.peakLocations : undefined,
       resultMarks: exports.marks,
       notJudgedWithin: select.notJudgedWithin(state),

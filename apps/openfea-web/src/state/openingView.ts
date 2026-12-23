@@ -4,7 +4,7 @@ import { resultModesForSummary } from "../resultModes";
 import type { ResultMode } from "../workspaceViewTypes";
 import type { GoalMoment } from "./analysisDefinitions";
 import type { AnswerPlace } from "./answer";
-import { isAnalysisAnswer, type StudyAnswer } from "./answerRule";
+import { decidingPart, isAnalysisAnswer, type StudyAnswer } from "./answerRule";
 import type { GoalKey } from "./goals";
 import { positionAt } from "./positions";
 import { resultSessionReducer } from "./resultSession";
@@ -20,9 +20,16 @@ const QUANTITY_OF: Partial<Record<GoalKey, ResultMode>> = {
 };
 
 /** A new run first shows what decides its goal. The rule that knows can still be on its way when the run is done. */
-export function watchOpeningView({ store, select }: WorkspaceRuntime): () => void {
+export function watchOpeningView({ store, select }: WorkspaceRuntime, showVariant: (id: string) => Promise<void>): () => void {
   return watch(store, (state) => state.viewer.opensOnGoal && (!select.awaitsRule(state) || state.answerRule.failed), (isReady) => {
-    if (isReady) store.update((state) => patchSlice(shownAtGoal(state, select.answer(state)), "viewer", { opensOnGoal: false }));
+    if (!isReady) return;
+    const answer = select.answer(store.getState());
+    const data = sessionOf(store.getState())?.data;
+    store.update((state) => patchSlice(shownAtGoal(state, answer), "viewer", { opensOnGoal: false }));
+    // The cases of a run over time are read one at a time.
+    const id = answer && decidingOf(answer)?.place.variantId;
+    if (!data || !id || data.variants.some((variant) => variant.id === id)) return;
+    void showVariant(id).then(() => store.update((state) => (sessionOf(state)?.data?.activeVariantId === id ? shownAtGoal(state, select.answer(state)) : state)));
   });
 }
 
@@ -46,8 +53,8 @@ export function shownAtGoal(state: WorkspaceState, answer: StudyAnswer | null): 
 
 function decidingOf(answer: StudyAnswer): { quantity?: ResultMode; place: AnswerPlace; moment: GoalMoment } | null {
   if (isAnalysisAnswer(answer)) {
-    const goal = answer.goals.find(({ decides }) => decides);
-    return goal ? { quantity: QUANTITY_OF[goal.key], place: goal.place, moment: goal } : null;
+    const part = decidingPart(answer);
+    return part ? { ...(part.key ? { quantity: QUANTITY_OF[part.key] } : {}), place: part.place, moment: part } : null;
   }
   return answer.decides ? { quantity: answer.decides.quantity === "movement" ? "displacement" : "stress", place: answer.decides.place, moment: {} } : null;
 }

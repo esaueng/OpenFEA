@@ -26,6 +26,8 @@ export function describeRunFailure(study: Pick<Study, "contacts">, message: stri
       return { step: "connections", message };
     case "not-converged":
       return { step: slides ? "connections" : "supports", message };
+    case "no-buckling-shape":
+      return { step: "loads", message };
     case "factor-exceeds-memory":
     case "max-dofs-exceeded":
       return { step: "mesh", message };

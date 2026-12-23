@@ -51,12 +51,15 @@ describe("result legend", () => {
     expect(html).not.toMatch(/class="legend-basis"/);
   });
 
-  test("says of a shape that only the shape is known, and of which analysis it is", () => {
+  test("says of a shape that only the shape is known", () => {
     const shape: ResultField = { ...stressField, type: "mode_shape", location: "node", values: [0, 1], min: 0, max: 1, units: "normalized" };
-    const html = markup({ resultMode: "mode_shape", resultFields: [{ ...shape, frequencyHz: 80 }], deformationLabel: "Drawn × 1.8" });
+    const html = markup({ resultMode: "mode_shape", shownState: { shape: "Vibration shape" }, resultFields: [{ ...shape, frequencyHz: 80 }], deformationLabel: "Drawn × 1.8" });
     for (const words of ["Vibration shape", "share of the largest", "Drawn × 1.8", "Only the shape is known, not how far it moves."]) expect(html).toContain(words);
-    expect(markup({ resultMode: "mode_shape", resultFields: [{ ...shape, loadFactor: 2 }] })).toContain("Buckling shape");
     expect(markup({ flat: true, resultMode: "mode_shape", resultFields: [shape] })).toContain("Shape only, no size");
+  });
+
+  test("says at which frequency the part is drawn, also on the band above it", () => {
+    for (const flat of [false, true]) expect(markup({ flat, resultMode: "displacement", resultFields: [], shownState: { frequency: "at 373.5 Hz, where it moves most" } })).toContain("At 373.5 Hz, where it moves most");
   });
 
   test("states the safety-factor basis beside the limit mark", () => {

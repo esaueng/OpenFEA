@@ -1,3 +1,4 @@
+import { isModeShapeResultSummary } from "@openfea/schema";
 import type { DisplayModel, ResultRenderBounds, RunTimingEstimate, Study } from "@openfea/schema";
 import { loadColumns, type ConnectionType } from "@openfea/study-core";
 import type { WorkspaceLogEntry } from "../runLog";
@@ -22,7 +23,8 @@ import type { OpenPointId } from "./answer";
 import type { AnswerRule } from "./answerRule";
 import type { ComparisonState } from "./comparison";
 import { entryOf, kindOfType, STEP_OF, type EntryRef, type EntryType } from "./entryCommands";
-import { resultSessionReducer, type ResultSession, type ResultSessions } from "./resultSession";
+import { goalOf } from "./goals";
+import { firstModeIndex, resultSessionReducer, type ResultSession, type ResultSessions } from "./resultSession";
 import { runInputsSignature } from "./runInputs";
 import { shownStep, type StepId } from "./steps";
 import { createStore, shallowEqual, type Store } from "./store";
@@ -54,6 +56,8 @@ export interface DraftState {
   finerFaceId: string | null;
   /** The open entry, when it was made by opening it. Escape in its empty size takes it back. */
   madeEntryId: string | null;
+  /** Whether the movement that is asked for next takes the place of the strain. */
+  judgesByMovement: boolean;
   /** The two sides of the connection being set up. */
   connectionPair: ConnectionPair;
   connectionType: ConnectionType;
@@ -281,6 +285,7 @@ export function initialWorkspaceState(seed: WorkspaceSeed = {}): WorkspaceState 
       cursor: null,
       finerFaceId: null,
       madeEntryId: null,
+      judgesByMovement: false,
       connectionPair: EMPTY_CONNECTION_PAIR,
       connectionType: "tie",
       printLayerOrientation: undefined,
@@ -386,6 +391,7 @@ export function settleWorkspace(previous: WorkspaceState, next: WorkspaceState):
   if (study) state = settleStep(state, study);
   if (state.drafts.connectionPair !== EMPTY_CONNECTION_PAIR) state = settleConnectionPair(state, study, previousStudy);
   if (switchedStudy || sessionOf(state)?.data !== sessionOf(previous)?.data) state = settleOpeningFrame(settleResultView(state));
+  if (switchedStudy || state.document.project?.id !== previous.document.project?.id || sessionOf(state)?.runId !== sessionOf(previous)?.runId || sessionOf(state)?.outdatedBy !== sessionOf(previous)?.outdatedBy) state = settleExportErrors(state);
   // The elements are known by their place in the mesh.
   if (state.viewer.markedElements && study?.meshSettings.summary !== previousStudy?.meshSettings.summary) state = { ...state, viewer: { ...state.viewer, markedElements: null } };
   if (state.viewer.shownCaseId !== null && study !== previousStudy) state = settleShownCase(state, study);
@@ -486,8 +492,9 @@ function settleEntryDrafts(state: WorkspaceState, switchedStudy: boolean): Works
   const cursor = openEntry ? drafts.cursor : null;
   const finerFaceId = activeStep === "mesh" && !state.mesh.active && !state.mesh.convergence && state.selection.primaryFaceId === drafts.finerFaceId ? drafts.finerFaceId : null;
   const madeEntryId = openEntry?.id === drafts.madeEntryId ? drafts.madeEntryId : null;
-  if (nextType === drafts.nextType && cursor === drafts.cursor && finerFaceId === drafts.finerFaceId && madeEntryId === drafts.madeEntryId) return state;
-  return { ...state, drafts: { ...drafts, nextType, cursor, finerFaceId, madeEntryId } };
+  const judgesByMovement = drafts.judgesByMovement && activeStep === "goal" && !switchedStudy && goalOf(studyOf(state)!).maxPlasticStrain !== undefined;
+  if (nextType === drafts.nextType && cursor === drafts.cursor && finerFaceId === drafts.finerFaceId && madeEntryId === drafts.madeEntryId && judgesByMovement === drafts.judgesByMovement) return state;
+  return { ...state, drafts: { ...drafts, nextType, cursor, finerFaceId, madeEntryId, judgesByMovement } };
 }
 
 /** Not every study has loads, and only an assembly has connections. */
@@ -511,7 +518,7 @@ function settleStudySwitch(state: WorkspaceState): WorkspaceState {
     // A copied study has entries with the same ids.
     navigation: { ...state.navigation, openEntry: null },
     selection: EMPTY_SELECTION,
-    viewer: { ...state.viewer, shownCaseId: null, judgeLine: null, markedElements: null, highlightedBodyId: null, captureViewMode: null, opensOnGoal: false },
+    viewer: { ...state.viewer, shownCaseId: null, judgeLine: null, markedElements: null, highlightedBodyId: null, captureViewMode: null, opensOnGoal: false, modeIndex: firstModeIndex(sessionOf(state)?.data) },
     playback: { ...state.playback, frameIndex: 0, framePosition: 0, ordinalPosition: 0, playing: false }
   };
 }
@@ -547,8 +554,17 @@ function settleResultView(state: WorkspaceState): WorkspaceState {
   const resultMode = compatibleResultModeForSummary(data?.summary, state.viewer.resultMode);
   const components = data ? availableStressComponents(data.fields) : [];
   const stressComponent = components.length && !components.includes(state.viewer.stressComponent) ? "von_mises" : state.viewer.stressComponent;
-  if (resultMode === state.viewer.resultMode && stressComponent === state.viewer.stressComponent) return state;
-  return { ...state, viewer: { ...state.viewer, resultMode, stressComponent } };
+  const hasShape = !data || !isModeShapeResultSummary(data.summary) || data.summary.modes.some((mode) => mode.modeIndex === state.viewer.modeIndex);
+  const modeIndex = hasShape ? state.viewer.modeIndex : firstModeIndex(data);
+  if (resultMode === state.viewer.resultMode && stressComponent === state.viewer.stressComponent && hasShape) return state;
+  return { ...state, viewer: { ...state.viewer, resultMode, stressComponent, modeIndex } };
+}
+
+/** Why a file could not be made is about the result it was asked of. */
+function settleExportErrors(state: WorkspaceState): WorkspaceState {
+  const { report, png, html, data } = state.exports;
+  if ([report, png, html, data].every(({ error }) => error === null)) return state;
+  return patchSlice(state, "exports", { report: { ...report, error: null }, png: { ...png, error: null }, html: { ...html, error: null }, data: { ...data, error: null } });
 }
 
 /** The card stays until something is added on its faces, or its face or the result under it is gone. */

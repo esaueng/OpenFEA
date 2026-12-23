@@ -137,7 +137,7 @@ export const SOLVER_SETTINGS: { [K in StudyType]: SolverSettingsDefinition<Study
   },
   linear_buckling: {
     purpose: "Finds how far the loads can grow before the part suddenly gives way sideways, and the shape it takes.",
-    settings: [{ kind: "number", key: "modeCount", label: "Number of modes", integer: true, step: 1, limits: () => MODE_LIMITS }]
+    settings: [{ kind: "number", key: "modeCount", label: "Number of shapes", integer: true, step: 1, limits: () => MODE_LIMITS }]
   },
   harmonic_response: {
     purpose: "Finds how strongly the part shakes when every load repeats at the same frequency, for each frequency in a range.",
@@ -233,7 +233,7 @@ export const SOLVER_SETTINGS: { [K in StudyType]: SolverSettingsDefinition<Study
   },
   modal_analysis: {
     purpose: "Finds the frequencies at which the part vibrates on its own, and the shape of each vibration. Loads are not part of it.",
-    settings: [{ kind: "number", key: "modeCount", label: "Number of modes", integer: true, step: 1, limits: () => MODE_LIMITS, description: "The lowest frequencies are found first." }]
+    settings: [{ kind: "number", key: "modeCount", label: "Number of shapes", integer: true, step: 1, limits: () => MODE_LIMITS, description: "The lowest frequencies are found first." }]
   },
   steady_state_thermal: {
     purpose: "Finds the temperature and heat flow once nothing changes any more. There is nothing to set.",

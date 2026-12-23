@@ -16,8 +16,8 @@ import { meshQualityReportRows } from "../meshQualityDisplay";
 import { MODAL_DIRECTIONS, PROJECTED_PARTICIPATION_NOTE, cumulativeParticipation, formatMassPercent, formatModalMass, formatModalMassTriple } from "../modalMassParticipation";
 import { outOfRangeSide, resultColorForValue, type ResolvedResultColorScale } from "../resultColorScale";
 import { formatDeformationFactor } from "../resultDeformation";
-import { formatPlasticStrain, loadMultiplier, reactionIsAppliedLoad, scaledLoads } from "../resultAssessment";
-import { boundaryHeatReadout, structuralHeadlineLabels } from "../resultHeadlineLabels";
+import { formatPlasticStrain, loadMultiplier, reactionIsAppliedLoad, scaledLoads, yieldsAnywhere } from "../resultAssessment";
+import { boundaryHeatReadout, convectedHeatReadouts, structuralHeadlineLabels } from "../resultHeadlineLabels";
 import {
   INVALID_REACTION_WARNING,
   PREVIEW_GEOMETRY_WARNING,
@@ -200,12 +200,10 @@ function structuralReportData(input: BuildReportDataInput, summary: StructuralRe
     note: `Contours show nodal averages. The ${labels.stress.toLowerCase()} is the highest unaveraged element value, ${formatResultMetric(summary.maxStress, summary.maxStressUnits)}.`
   });
   const displacement = figureData("Displacement magnitude", "displacement", input.captures.displacement, fields, about);
-  const keyResults: ReportRow[] = [
-    { label: `${labels.stress.replace("stress", "von Mises stress")}${everywhere}`, value: formatResultMetric(summary.maxStress, summary.maxStressUnits) },
-    { label: labels.displacement, value: formatResultMetric(summary.maxDisplacement, summary.maxDisplacementUnits) },
-    { label: `${labels.safetyFactor}${everywhere}`, value: formatResultNumber(summary.safetyFactor > 0 ? summary.safetyFactor : undefined) },
-    { label: labels.reactionForce, value: formatResultMetric(summary.reactionForce, summary.reactionForceUnits) }
-  ];
+  const stressRow: ReportRow = { label: `${labels.stress.replace("stress", "von Mises stress")}${everywhere}`, value: formatResultMetric(summary.maxStress, summary.maxStressUnits) };
+  const factorRows: ReportRow[] = yieldsAnywhere(summary) ? [] : [{ label: `${labels.safetyFactor}${everywhere}`, value: formatResultNumber(summary.safetyFactor > 0 ? summary.safetyFactor : undefined) }];
+  const reactionRow: ReportRow = { label: labels.reactionForce, value: formatResultMetric(summary.reactionForce, summary.reactionForceUnits) };
+  const keyResults = [stressRow, { label: labels.displacement, value: formatResultMetric(summary.maxDisplacement, summary.maxDisplacementUnits) }, ...factorRows, reactionRow];
   if (hasUnrealFigures(answer)) {
     // Past the load it carries the other numbers are those of no state the part can be in.
     const carried = answer.checks.filter(({ id }) => id === "load_carried").map(({ label, value }) => ({ label, value }));
@@ -224,12 +222,12 @@ function structuralReportData(input: BuildReportDataInput, summary: StructuralRe
       ...(shownCase ? [shownCase] : []),
       ...(summary.nonlinear ? [{ label: "Load carried", value: `${formatPercent(summary.nonlinear.loadFraction)}${gaveWay(summary) ? ", the last state that held" : ""}` }] : []),
       // The table of the load cases has the others.
-      ...keyResults.filter((_row, index) => !isOneOfSeveral || index === REACTION_FORCE || (index !== DISPLACEMENT && everywhere)),
+      ...(isOneOfSeveral ? [...(everywhere ? [stressRow, ...factorRows] : []), reactionRow] : keyResults),
       ...(summary.frequencyResponse ? [
         { label: "Frequency of the largest response", value: formatFrequency(summary.frequencyResponse.peakFrequencyHz) },
         { label: "Not included", value: "Stress from steady loads, and fatigue" }
       ] : []),
-      { label: "Safety factor basis", value: basis.description },
+      ...(factorRows.length ? [{ label: "Safety factor basis", value: basis.description }] : []),
       ...peakStressRows(input)
     ],
     loadCapacity: loadCapacityRows(input, summary, fields),
@@ -240,10 +238,6 @@ function structuralReportData(input: BuildReportDataInput, summary: StructuralRe
     transientResults: transientRows(summary)
   };
 }
-
-/** Where they stand among the key results. */
-const DISPLACEMENT = 1;
-const REACTION_FORCE = 3;
 
 const gaveWay = ({ nonlinear }: StructuralResultSummary) => nonlinear !== undefined && nonlinear.loadFraction < 1;
 
@@ -292,7 +286,7 @@ function nonlinearTables({ loadSteps, contacts, plasticity }: NonlinearSummary, 
       rows: [
         ["Load steps", String(loadSteps)],
         ...(plasticity ? [
-          ["Largest plastic strain", formatPlasticStrain(plasticity.maxPlasticStrain)],
+          ["Largest permanent strain", formatPlasticStrain(plasticity.maxPlasticStrain)],
           ["Yielded elements", `${plasticity.yieldedElements.toLocaleString()} of ${plasticity.elementCount.toLocaleString()}`]
         ] : [])
       ]
@@ -427,6 +421,7 @@ function thermalReportData(input: BuildReportDataInput, summary: ThermalResultSu
       { label: "Applied surface heat", value: formatResultMetric(summary.appliedHeat, summary.heatRateUnits) },
       { label: "Generated heat", value: formatResultMetric(summary.generatedHeat, summary.heatRateUnits) },
       { label: boundary.label, value: formatResultMetric(boundary.value, summary.heatRateUnits) },
+      ...convectedHeatReadouts(summary).map(({ label, value }) => ({ label, value: formatResultMetric(value, summary.heatRateUnits) })),
       balance
     ]
   };
@@ -526,7 +521,7 @@ function casesTable(input: BuildReportDataInput): ReportTable | null {
       const { maxStress, maxStressUnits, maxDisplacement, maxDisplacementUnits, safetyFactor } = resultSummaryForUnits(rebaseSafetyFactorSummary(summary, basis.factor), unitSystem) as StructuralResultSummary;
       const judged = judgedCases.find(({ variantId }) => variantId === reference.id);
       if (hasUnrealFigures(answer) && gaveWay(summary)) return [name, contentOf(reference), MISSING, MISSING, MISSING, ...(hasGoal ? [judged ? GOAL_STATE_WORDS[judged.state] : MISSING] : [])];
-      const factor = judged && "safetyFactor" in judged ? judged.safetyFactor : safetyFactor > 0 ? safetyFactor : undefined;
+      const factor = judged && "safetyFactor" in judged ? judged.safetyFactor : safetyFactor > 0 && !yieldsAnywhere(summary) ? safetyFactor : undefined;
       return [
         name,
         contentOf(reference),

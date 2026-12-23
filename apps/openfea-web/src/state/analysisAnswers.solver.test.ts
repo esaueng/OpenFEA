@@ -59,7 +59,7 @@ async function solveOn<Summary>(meshes: Array<MeshQuality | number>, { sample, t
     study: { ...study, ...(goal ? { goal } : {}) } as Study,
     result: { runId: `run-${meshes.at(-1)}`, summary, fields, variants, variantRefs, activeVariantId, outdatedBy }
   })!;
-  return { answer, summary: summary as Summary, fields };
+  return { answer, summary: summary as Summary, fields, variantRefs, record: project.runHistory?.at(-1) };
 }
 
 /** With as many digits as the app shows. */
@@ -146,6 +146,25 @@ test("load over time: a later swing without damping goes further than the first 
   expect(long.summary.maxDisplacement).toBeGreaterThan(1.02 * short.summary.maxDisplacement);
   expect(short.answer({ maxDisplacementMm: between })).toMatchObject({ kind: "probably", buttons: [{ label: "Run to 0.007 s" }] });
 }, 120_000);
+
+test("load over time: each of two load cases counts, though only one is in memory", async () => {
+  const settings = { loadProfile: "step", endTime: 0.005, timeStep: 0.00005, outputInterval: 0.0002 };
+  const twice = (study: Study) => ({
+    ...study,
+    loads: study.loads.flatMap((load) => [load, { ...load, id: "stronger", parameters: { ...load.parameters, value: 1.5 * Number(load.parameters.value) } }]),
+    loadCases: [{ id: "light", name: "Light", enabled: true, loadIds: study.loads.map(({ id }) => id) }, { id: "heavy", name: "Heavy", enabled: true, loadIds: ["stronger"] }]
+  }) as Study;
+  const { answer, variantRefs, record } = await solveOn<StructuralResultSummary>(["coarse"], { sample: "cantilever", type: "dynamic_structural", settings, change: twice });
+  const [light, heavy] = variantRefs.map(({ summary }) => summary as StructuralResultSummary);
+  expect(heavy!.safetyFactor).toBeLessThan(0.8 * light!.safetyFactor);
+  expect(record).toMatchObject({ caseName: "Envelope" });
+  expect(record!.figures.find(({ id }) => id === "safety_factor")!.value).toBeCloseTo(heavy!.safetyFactor);
+  const { kind, sentence, line, goals } = answer({ safetyFactor: 1 });
+  expect(line).not.toMatch(/load case/);
+  expect(kind).toBe("probably");
+  expect(sentence).toContain(`Safety factor ${shown(heavy!.safetyFactor)}`);
+  expect(goals[0]).toMatchObject({ place: { variantId: variantRefs[1]!.id } });
+}, 60_000);
 
 test("yielding: carries the load, and the strain of one mesh says little", async () => {
   const { answer, summary: { maxDisplacement, nonlinear } } = await solveOn<StructuralResultSummary>(["coarse"], { sample: "bracket", type: "static_stress", settings: { yielding: true, loadSteps: 6 }, change: times(18) });

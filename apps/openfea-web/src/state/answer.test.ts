@@ -246,13 +246,6 @@ describe("no", () => {
     expect(answer.reasons[0]).toContain("The part carries 62% of the applied load.");
   });
 
-  test("a part that yields says how much of it does", () => {
-    const nonlinear = { loadFraction: 1, loadSteps: 8, plasticity: { maxPlasticStrain: 0.012, yieldedElements: 14, elementCount: 9000 } } as StructuralResultSummary["nonlinear"];
-    const answer = down({ stress: { rest: YIELD }, summary: { nonlinear } });
-    expect(answer).toMatchObject({ kind: "no", sentence: "Safety factor 1, asked 2." });
-    expect(answer.reasons.at(-1)).toBe("14 of 9,000 elements yield, with plastic strain up to 1.2%. The part keeps a permanent set there.");
-  });
-
   test("is measured against the strength the study chose", () => {
     const study = studyWith({ safetyFactorBasis: { strength: "allowable", allowableStress: 100e6 } });
     expect(down({ stress: { rest: 60 } }, [], study)).toMatchObject({ kind: "no", sentence: "Safety factor 1.667, asked 2." });
@@ -433,11 +426,6 @@ describe("beyond yield", () => {
     expect(answer.loadMultiplier).toBeUndefined();
     // What is too much without yielding is too much with it.
     expect(down({ stress: { rest: 448 }, movement: 3 }, [], limited)).toMatchObject({ kind: "no", goals: [{ state: "missed" }] });
-  });
-
-  test("a run in which the material yields does", () => {
-    const nonlinear = { loadFraction: 1, loadSteps: 8, plasticity: { maxPlasticStrain: 0.012, yieldedElements: 14, elementCount: 9000 } } as StructuralResultSummary["nonlinear"];
-    expect(down({ stress: { rest: 277 }, movement: 0.858, summary: { nonlinear } }, agreeing(277), limited).kind).toBe("yes");
   });
 
   test("is named where the strength is missed, and where nothing is asked", () => {
@@ -638,7 +626,7 @@ describe("what the answer hangs on", () => {
   });
 
   test("is the load case the sentence names, where the part gives way or is not in balance", () => {
-    const nonlinear = { loadFraction: 0.6, loadSteps: 8, plasticity: { maxPlasticStrain: 0.05, yieldedElements: 40, elementCount: 90 } } as StructuralResultSummary["nonlinear"];
+    const nonlinear = { loadFraction: 0.6, loadSteps: 8 } as StructuralResultSummary["nonlinear"];
     const gaveWay = ask({ result: resultOf(variant("down", { stress: { rest: 60 } }), variant("side", { stress: { rest: 40 }, summary: { nonlinear } })) });
     expect(gaveWay).toMatchObject({ sentence: "Gives way before the full load for Side.", decides: { value: "40 MPa, safety factor 6.9 at 60% of the load", place: { caseName: "Side" } } });
     expect(gaveWay.cases.map(({ state }) => state)).toEqual(["open", "missed"]);

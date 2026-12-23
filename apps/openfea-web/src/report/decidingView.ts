@@ -1,27 +1,28 @@
 import { isStructuralResultSummary } from "@openfea/schema";
-import type { ResultPeakLocation, StructuralResultSummary } from "@openfea/schema";
+import type { ResultPeakLocation, RunVariantResult, StructuralResultSummary } from "@openfea/schema";
 import { nearestSurfacePoint } from "../meshConvergence";
 import type { SolverSurfaceMesh } from "../projectFile";
 import type { Deciding } from "../state/answer";
-import { isAnalysisAnswer, type StudyAnswer } from "../state/answerRule";
+import { decidingPart, isAnalysisAnswer, type StudyAnswer } from "../state/answerRule";
 import { GOALS } from "../state/goals";
 import { dataOfVariant, type ResultData } from "../state/resultSession";
 import type { ResultMark } from "../workspaceViewTypes";
 
-/** The run with the load case that decides the answer, or as it is where that one is shown already or none decides. */
-export function decidingData(data: ResultData, answer: StudyAnswer | null): ResultData {
-  const id = decidingOf(answer)?.place.variantId;
-  const variant = id === data.activeVariantId ? undefined : data.variants.find((candidate) => candidate.id === id);
+/** The run with the load case that decides the answer, or as it is where that one is shown already, cannot be read or none decides. */
+export async function decidingData(data: ResultData, answer: StudyAnswer | null, readVariant: (id: string) => Promise<RunVariantResult>): Promise<ResultData> {
+  const id = (answer && isAnalysisAnswer(answer) ? decidingPart(answer) : answer?.decides)?.place.variantId;
+  if (!id || id === data.activeVariantId) return data;
+  const variant = data.variants.find((candidate) => candidate.id === id) ?? await readVariant(id).catch(() => undefined);
   return variant ? dataOfVariant(data, variant) : data;
 }
 
 /** What the answer rests on; undefined where that is no value of one place. */
 export function decidingOf(answer: StudyAnswer | null): Deciding | undefined {
   if (!answer || !isAnalysisAnswer(answer)) return answer?.decides;
-  const goal = answer.goals.find(({ decides }) => decides);
-  if (goal?.key !== "safetyFactor" && goal?.key !== "maxDisplacementMm") return undefined;
-  const isMovement = goal.key === "maxDisplacementMm";
-  return { quantity: isMovement ? "movement" : "safety_factor", place: goal.place, ...(goal.value === undefined ? {} : { value: isMovement ? goal.found : `${GOALS.safetyFactor.label} ${goal.found}` }) };
+  const part = decidingPart(answer);
+  if (part?.key !== "safetyFactor" && part?.key !== "maxDisplacementMm") return undefined;
+  const isMovement = part.key === "maxDisplacementMm";
+  return { quantity: isMovement ? "movement" : "safety_factor", place: part.place, ...(part.value === undefined ? {} : { value: isMovement ? part.found : `${GOALS.safetyFactor.label} ${part.found}` }) };
 }
 
 /** The place the answer hangs on, and the one of the judged stress where that is another. None where the run cannot tell its value. */

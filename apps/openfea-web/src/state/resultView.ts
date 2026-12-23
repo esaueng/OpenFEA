@@ -6,8 +6,9 @@ import { availableStressComponents } from "../resultSelection";
 import { rebaseSafetyFactorSummary } from "../safetyFactorBasis";
 import { formatDisplayNumber, formatResultNumber } from "../unitDisplay";
 import type { ResultMode, StressComponent } from "../workspaceViewTypes";
+import type { AnalysisAnswer } from "./analysisAnswers";
 import type { JudgedCase } from "./answer";
-import type { ResultData } from "./resultSession";
+import { caseSummaries, type ResultData } from "./resultSession";
 
 export const REPORT_CAPTURE_BUSY_TITLE = "Preparing report figures; the view switches briefly.";
 
@@ -66,8 +67,10 @@ export function resultQuantities(summary: ResultSummary, fields: ResultField[], 
 export interface ResultCase {
   id: string;
   name: string;
-  /** Missing where the case is not in memory or has no safety factor, and for an envelope, which repeats the worst. */
+  /** Missing where what the case gave is not known or it has no safety factor, and for an envelope, which repeats the worst. */
   safetyFactor?: string;
+  /** What a goal of another quantity found in it, where that decides. */
+  found?: string;
   /** The one that decides, or without a goal the one with the lowest safety factor. */
   worst: boolean;
   /** Whether it misses the goal. */
@@ -95,14 +98,13 @@ export function resultShapes(summary: BucklingResultSummary | ModalResultSummary
 /** `basisFactor` re-bases the stored safety factors to the study's choice. */
 export function resultCases({ variants, variantRefs }: Pick<ResultData, "variants" | "variantRefs">, basisFactor: number, judged: ReadonlyArray<Pick<JudgedCase, "variantId" | "safetyFactor" | "state" | "decides">> = []): ResultCase[] {
   if (variantRefs.length < 2) return [];
-  const cases = variantRefs.map(({ id, name, kind }) => {
-    const held = variants.find((variant) => variant.id === id);
-    const summary = held && rebaseSafetyFactorSummary(held.summary, basisFactor);
+  const cases = caseSummaries({ variants, variantRefs }).map(({ id, name, kind, summary: stored }) => {
+    const summary = stored && rebaseSafetyFactorSummary(stored, basisFactor);
     const own = summary && isStructuralResultSummary(summary) && summary.safetyFactor > 0 ? summary.safetyFactor : Number.POSITIVE_INFINITY;
     // Where the study has a goal, its answer leaves out the places whose stress has no value.
     const answered = judged.find((item) => item.variantId === id);
     const factor = answered ? answered.safetyFactor ?? Number.POSITIVE_INFINITY : own;
-    const isKnown = Boolean(held) && !(answered && answered.safetyFactor === undefined);
+    const isKnown = Boolean(summary) && !(answered && answered.safetyFactor === undefined);
     return { id, missed: answered?.state === "missed", name: kind === "envelope" && !/envelope/i.test(name) ? `${name} · envelope` : name, isEnvelope: kind === "envelope", isKnown, factor };
   });
   // The one the answer hangs on need not have the lowest factor. Without an answer, one that is not known could be lower still.
@@ -117,4 +119,22 @@ export function resultCases({ variants, variantRefs }: Pick<ResultData, "variant
     worst: id === worstId,
     missed
   }));
+}
+
+/**
+ * The cases as the shared rule judges them, with what the goal that decides found
+ * in each. A factor against yield says nothing of a part that yields, and a part
+ * that gives way has no figure at all.
+ */
+export function judgedCases(cases: readonly ResultCase[], { kind, checks, goals, limit, figuresAreUnreal }: AnalysisAnswer, yields: boolean): ResultCase[] {
+  const missed = new Set(goals.flatMap(({ cases: solved }) => solved.filter(({ state }) => state === "missed").map(({ variantId }) => variantId)));
+  if (kind === "no" && limit?.place.variantId) missed.add(limit.place.variantId);
+  const deciding = goals.find(({ decides }) => decides);
+  const isEveryCaseKnown = checks.every(({ id }) => id !== "cases");
+  return cases.map((item) => {
+    const { id, name } = item;
+    const solved = deciding?.cases.find(({ variantId }) => variantId === id);
+    if (deciding && solved) return { id, name, ...(deciding.key === "safetyFactor" && solved.value !== undefined ? { safetyFactor: solved.found } : { found: solved.found }), worst: isEveryCaseKnown && solved === deciding.cases[0], missed: missed.has(id) };
+    return yields || figuresAreUnreal ? { id, name, worst: false, missed: missed.has(id) } : { ...item, missed: missed.has(id) };
+  });
 }

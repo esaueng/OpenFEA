@@ -10,7 +10,7 @@ import { Callout, HelpLabel, Panel } from "./PanelChrome";
 import { QuantityBox, quantityText } from "./QuantityField";
 import type { RightPanelProps } from "./RightPanelProps";
 import { SafetyFactorBasisControl } from "./SafetyFactorBasisControl";
-import { StoredQuantityField, useStoredText } from "./StoredField";
+import { askFor, StoredQuantityField, useStoredText } from "./StoredField";
 import { GoalMark } from "./results/GoalFindings";
 
 type NumberGoal = Exclude<GoalKey, "clearBandHz">;
@@ -22,6 +22,8 @@ const EXAMPLE_BAND = [45, 55] as const;
 /** Once the material yields, how far the part moves says more than a factor against yield. */
 const YIELDING_ORDER: readonly GoalKey[] = ["maxDisplacementMm", "maxPlasticStrain", "safetyFactor"];
 
+const WHAT_TO_TYPE: Partial<Record<UnitKind, string>> = { temperature: "temperature", length: "length", frequency: "frequency", strain: "strain" };
+
 const ABSOLUTE_ZERO_C = -273.15;
 
 function problemOf(kind: UnitKind, value: number): string | null {
@@ -30,7 +32,7 @@ function problemOf(kind: UnitKind, value: number): string | null {
 }
 
 /** What the study asks of the part. The last run is held against it at once: a new goal needs no new run. */
-export function GoalPanel({ project, study, answer = null, safetyFactorBasis, resultSummary, onGoalChange, onSafetyFactorBasisChange, onStepSelect }: RightPanelProps) {
+export function GoalPanel({ project, study, answer = null, judgesByMovement = false, safetyFactorBasis, resultSummary, onGoalChange, onSafetyFactorBasisChange, onStepSelect }: RightPanelProps) {
   if (study.type === "unsupported") return null;
   const goal = goalOf(study);
   const start = STARTING_GOALS[study.type];
@@ -40,10 +42,12 @@ export function GoalPanel({ project, study, answer = null, safetyFactorBasis, re
   // A strain that was asked before stays in sight, so that it can be taken back.
   const keys = yields ? YIELDING_ORDER : goals.filter((key) => key !== "maxPlasticStrain" || goal.maxPlasticStrain !== undefined);
   const asksNothing = Object.keys(goal).length === 0;
-  const isJudged = answer && answer.kind !== "outdated" && answer.kind !== "about" && !(isAnalysisAnswer(answer) && answer.figuresAreUnreal);
+  const isJudged = answer && answer.kind !== "outdated" && answer.kind !== "about" && !(isAnalysisAnswer(answer) && answer.figuresAreUnreal && answer.kind !== "no");
   const found = isJudged ? goalLinesOf(answer) : [];
   const change = (key: GoalKey, value: StudyGoal[GoalKey]) => {
-    const { [key]: _before, ...others } = goal;
+    const others: StudyGoal = { ...goal };
+    delete others[key];
+    if (judgesByMovement && key === "maxDisplacementMm" && value !== undefined) delete others.maxPlasticStrain;
     onGoalChange?.({ ...others, ...(value === undefined ? {} : { [key]: value }) });
   };
   const startText = start?.safetyFactor ? `a safety factor of ${start.safetyFactor}` : `${start?.minLoadFactor} times the load`;
@@ -55,6 +59,7 @@ export function GoalPanel({ project, study, answer = null, safetyFactorBasis, re
             ? <BandField band={goal.clearBandHz} unitSystem={unitSystem} onStore={(band) => change(key, band)} />
             : <NumberField goalKey={key} value={goal[key]} unitSystem={unitSystem} onStore={(value) => change(key, value)} />}
           <FoundValue line={found.find((line) => line.key === key)} />
+          {key === "maxPlasticStrain" && judgesByMovement ? <p className="muted">It goes once you enter the largest movement.</p> : null}
           {key === "safetyFactor" && safetyFactorBasis ? <SafetyFactorBasisControl basis={safetyFactorBasis} unitSystem={unitSystem} onChange={onSafetyFactorBasisChange} /> : null}
         </div>
       ))}
@@ -88,6 +93,7 @@ function NumberField({ goalKey, value, unitSystem, onStore }: { goalKey: NumberG
     <StoredQuantityField
       name={label}
       label={goalKey === "safetyFactor" ? <HelpLabel helpId="goalSafetyFactor">{text}</HelpLabel> : <span>{text}</span>}
+      what={WHAT_TO_TYPE[kind] ?? "number"}
       kind={kind}
       value={value}
       unitSystem={unitSystem}
@@ -109,6 +115,8 @@ function BandField({ band, unitSystem, onStore }: { band: StudyGoal["clearBandHz
     stored: band,
     shown,
     read(texts) {
+      const unread = texts.findIndex((text) => text.trim() && !/\d/.test(text));
+      if (unread >= 0) return { at: unread, problem: askFor("frequency", `${EXAMPLE_BAND[unread]} Hz`) };
       const [from, to] = texts.map((text) => parseQuantity(text, "frequency", unitSystem));
       if (!from!.ok && from!.empty && !to!.ok && to!.empty) return band ? { store: () => onStore(undefined) } : null;
       if (!from!.ok) return { at: 0, problem: from!.empty ? "Type the lower end too." : from!.error };

@@ -56,13 +56,6 @@ export function frameIndexForPlaybackOrdinal(frameIndexes: number[], ordinalPosi
   return frames[index] ?? frames[0] ?? 0;
 }
 
-export function frameIndexForRoundedPlaybackOrdinal(frameIndexes: number[], ordinalPosition: number): number {
-  const frames = normalizedFrameIndexes(frameIndexes);
-  if (!frames.length) return 0;
-  const index = Math.max(0, Math.min(frames.length - 1, Math.round(ordinalPosition)));
-  return frames[index] ?? frames[0] ?? 0;
-}
-
 export function loopedPlaybackOrdinalPosition(frameCount: number, ordinalPosition: number): number {
   if (!Number.isFinite(frameCount) || frameCount < 2) return 0;
   return (((ordinalPosition % frameCount) + frameCount) % frameCount);

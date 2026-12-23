@@ -525,7 +525,7 @@ describe("RightPanel payload mass controls", () => {
   test("skips loads for modal readiness and shows mode-count settings", () => {
     const modalStudy: Study = { ...study, name: "Modal Analysis", type: "modal_analysis", solverSettings: { modeCount: 6 } };
     const markup = renderPanel("run", { study: modalStudy });
-    expect(markup).toContain("Number of modes");
+    expect(markup).toContain("Number of shapes");
     expect(markup).toMatch(/role="spinbutton"[^>]*aria-valuemin="1" aria-valuemax="30"[^>]*value="6"/);
     expect(markup).not.toContain("Load added");
     expect(markup).toContain("<span>Method</span><strong>Block shift-invert eigensolver</strong>");
@@ -568,7 +568,7 @@ describe("RightPanel payload mass controls", () => {
     // Modal exports share the Results panel's Export menu; its items render only
     // while open, so the labels are checked on the builder that feeds it.
     expect(markup).toContain("export-menu-trigger");
-    expect(resultExportMenuItems({ onExportResultData: vi.fn() }, "mode").map((item) => item.label)).toEqual(["Selected-mode CSV", "Selected-mode VTU"]);
+    expect(resultExportMenuItems({ onExportResultData: vi.fn() }, "mode").map((item) => item.label)).toEqual(["Selected-shape CSV", "Selected-shape VTU"]);
     expect(markup).not.toContain("Effective mass");
   });
 
@@ -1704,7 +1704,7 @@ describe("run readiness, tier labels and result capture locks", () => {
     expect(missed).not.toContain("everywhere");
     const nothingAsked = renderPanel("results", { study: { ...study, goal: {} } as Study, resultSummary: solvedSummary({ rest: 200 }) });
     expect(nothingAsked).not.toContain("<table>");
-    expect(nothingAsked).toContain("Change the goal");
+    expect(nothingAsked).toContain("Set a goal");
     // With nothing asked there is nothing the corner could be in the way of.
     const cornerWithoutGoal = renderPanel("results", { study: { ...study, goal: {} } as Study, resultSummary: solvedSummary({ corner: 300, rest: 60 }) });
     expect(cornerWithoutGoal).toContain("<span>Left out</span>");

@@ -16,13 +16,7 @@ describe("strength verdict of a nonlinear result", () => {
     expect(assessStructuralResult(summary, strength).message).toContain("62%");
   });
 
-  test("local yielding at the full load is a warning, not a failure", () => {
-    const verdict = assessStructuralResult(nonlinearSummary, strength);
-    expect(verdict.status).toBe("warning");
-    expect(verdict.message).toContain("14 of 9,000 elements yield, with plastic strain up to 1.2%");
-  });
-
-  test("without yielding, the factor of safety decides", () => {
+  test("under the full load the factor of safety decides", () => {
     const elastic = { ...nonlinearSummary, safetyFactor: 3, nonlinear: { ...nonlinearDetails, plasticity: undefined } };
     expect(assessStructuralResult(elastic, strength)).toEqual(assessResultFailure(elastic, strength));
   });

@@ -74,9 +74,9 @@ const CASES: Array<[AskedRun, string]> = [
   [{ ...RESPONSE, goal: { maxDisplacementMm: 0.5 } }, "No. Moves 1.242 mm at 600.8 Hz, asked at most 0.5 mm. | It would take 5% damping. One metal part has 4% at most."],
   [{ ...RESPONSE, goal: { maxDisplacementMm: 0.25 } }, "No. Moves 1.242 mm at 600.8 Hz, asked at most 0.25 mm. | It would take 10% damping. One metal part has 4% at most."],
   [RESPONSE, "Moves most at 600.8 Hz, by 1.242 mm. | That is with 2% damping, which is assumed."],
-  [{ ...RESPONSE, goal: { maxDisplacementMm: 1 }, change: (summary) => { summary.maxDisplacement *= 0.8; summary.frequencyResponse.dampingRatio = 0.025; } }, "Undecided. Moves 0.993 mm at 600.8 Hz, asked at most 1 mm. | It holds as long as the damping is above 2.49%. The 2.5% is an assumption. [Enter the damping]"],
-  [{ run: "harmonicHalf" }, "Undecided. With 0.5% damping the material yields at 601 Hz. | With 0.73% or more it does not. The 0.5% is an assumption. [Enter the damping]"],
-  [{ run: "harmonicLow" }, "Undecided. With 0.2% damping the material yields at 601 Hz. | With 0.73% or more it does not. The 0.2% is an assumption. [Enter the damping]"],
+  [{ ...RESPONSE, goal: { maxDisplacementMm: 1 }, change: (summary) => { summary.maxDisplacement *= 0.8; summary.frequencyResponse.dampingRatio = 0.025; } }, "Undecided. Moves 0.993 mm at 600.8 Hz, asked at most 1 mm. | It holds as long as the damping is above 2.49%. If the 2.5% was measured on the part, tick that in Solver settings. [Go to that setting]"],
+  [{ run: "harmonicHalf" }, "Undecided. With 0.5% damping the material yields at 601 Hz. | With 0.73% or more it does not. If the 0.5% was measured on the part, tick that in Solver settings. [Go to that setting]"],
+  [{ run: "harmonicLow" }, "Undecided. With 0.2% damping the material yields at 601 Hz. | With 0.73% or more it does not. If the 0.2% was measured on the part, tick that in Solver settings. [Go to that setting]"],
   [{ run: "harmonicFine", goal: { maxDisplacementMm: 20 }, change: (summary) => { summary.frequencyResponse.peakFrequencyHz = 4500; } }, "Undecided. Moves 1.242 mm at 4,500 Hz, asked at most 20 mm. | The largest swing sits at the end of the range. It can be larger beyond it. [Widen the range / Enter the damping]"],
 
   [overTime({ safetyFactor: 2, maxDisplacementMm: 12 }), "Probably. Safety factor 8.018 at the worst saved moment, 0.016 s, asked 2. | Stress is looked at in 22 saved moments only. Between them it can be higher. [Save every 0.003 s and run]"],
@@ -91,7 +91,7 @@ const CASES: Array<[AskedRun, string]> = [
   [{ run: "dynamic5All", other: "dynamicAll", result: { fields: momentsWith(7.9626341, 0.018) } }, "Probably. Safety factor 7.963 at the worst saved moment, 0.018 s, asked 2. | The 2% damping is an assumption, and later swings depend on it. [Enter the damping]"],
   [{ run: "dynamic5", goal: { maxDisplacementMm: 20 }, change: (summary) => { summary.transient.peakDisplacementTimeSeconds = 0.1; } }, "Undecided. Moves 10.92 mm at 0.1 s, asked at most 20 mm. | The movement is still growing at the last moment. [Run to 0.2 s / Run with 3.5 mm elements]"],
   [{ run: "dynamic5", goal: {}, change: timesTheLoad(9) }, "Undecided. The material yields at the edge of the support. | What that edge reads grows with every finer mesh. The rest of the part holds. [Show where]"],
-  [{ run: "dynamic5", goal: {}, change: timesTheLoad(12) }, "No. The material yields under this load, at 0.861 of it. | This is away from the edge of the support, at the worst saved moment."],
+  [{ run: "dynamic5", goal: {}, change: timesTheLoad(12) }, "No. The material yields under this load, at 0.861 of it. | This is away from the edge of the support, at the worst saved moment. [Show where]"],
 
   [{ ...YIELDING, goal: { maxPlasticStrain: 0.02 } }, "Undecided. Carries the whole load, with 1.24% permanent strain, asked at most 2%. | It was 0.822% on the coarser mesh. It grows with the mesh, so it has no settled value. [Judge by movement / Use a part with fillets]"],
   [{ ...YIELDING, goal: { maxPlasticStrain: 0.005 } }, "Undecided. Carries the whole load, with 1.24% permanent strain, asked at most 0.5%. | It was 0.822% on the coarser mesh. It grows with the mesh, so it has no settled value. [Judge by movement / Use a part with fillets]"],
@@ -235,8 +235,18 @@ test.each(GAVE_WAY)("$run that did not carry the whole load shows no figure of i
   for (const id of ["displacement_size", "stress_jump", "energy_error", "peak_location", "spot", "stretch", "yields"]) expect(ids).not.toContain(id);
   expect(answer.checks[0]).toMatchObject({ id: "meshes", value: "Not compared" });
   expect(answer.goals.map(({ key }) => key).sort()).toEqual(Object.keys(asked.goal!).sort());
-  for (const goal of answer.goals) expect(goal).toMatchObject({ found: "Not judged", state: "open", readings: [] });
+  const said = answer.kind === "no" ? { found: "Gives way", state: "missed", verdict: "no" } : { found: "Not judged", state: "open", verdict: "undecided" };
+  for (const goal of answer.goals) expect(goal).toMatchObject({ ...said, decides: false, readings: [] });
   expect(askRun({ ...asked, result: { outdatedBy: "The load changed." } }).figuresAreUnreal).toBe(true);
+});
+
+test("the checks of a run that gives way in one load case are those of that case", () => {
+  const variants = (["yieldFine", "yield20000"] as const).map((run) => ({ id: run, name: run === "yieldFine" ? "Light" : "Heavy", kind: "case" as const, summary: summaryOf(run), fields: [] }));
+  const answer = askRun({ run: "yield20000", goal: { maxDisplacementMm: 2 }, result: { variants, variantRefs: variants.map(({ id, name, kind }) => ({ id, name, kind })), activeVariantId: "yieldFine", summary: variants[0]!.summary } });
+  expect(answer).toMatchObject({ kind: "no", figuresAreUnreal: true });
+  const ids = answer.checks.map(({ id }) => id);
+  expect(ids).toContain("load_carried");
+  for (const id of ["peak_location", "stress_jump", "yields"]) expect(ids).not.toContain(id);
 });
 
 test("every analysis can be asked what its study can store", () => {
@@ -283,8 +293,31 @@ describe("a failing run is never better than before", () => {
   test("no shape at all is no number to judge", () => {
     const warning = "This load does not buckle the part. Buckling needs compression.";
     const answer = askRun({ run: "buckling", change: (summary) => { summary.modes = []; summary.convergedModeCount = 0; summary.warning = warning; } });
-    expect(said(answer)).toBe(`Undecided. No buckling shape was found. | ${warning}`);
+    expect(said(answer)).toBe(`Undecided. No buckling shape was found. | ${warning} [Go to Loads]`);
     expect(answer.goals[0]).toMatchObject({ found: "none", state: "open" });
+  });
+
+  test("a goal is not open where the part fails before it, whatever its figure", () => {
+    const early = (summary: Changeable) => { summary.reference.yieldLoadFactor = 0.6; };
+    expect(askRun({ run: "buckling5", goal: { minLoadFactor: 2 }, change: early })).toMatchObject({ kind: "no", goals: [{ found: "Yields", state: "missed", verdict: "no", readings: [], reasons: [] }] });
+    const weak = (summary: Changeable) => { summary.modes[0].loadFactor = 0.8; };
+    expect(askRun({ run: "buckling5", goal: { minLoadFactor: 0.5 }, change: weak }).goals[0]).toMatchObject({ found: "Buckles", state: "missed" });
+    const answer = askRun({ run: "dynamic5All", change: timesTheLoad(14), goal: { maxDisplacementMm: 1000 } });
+    expect(answer).toMatchObject({ kind: "no", goals: [{ found: "Yields", state: "missed", decides: false }] });
+  });
+
+  test("yielding before buckling is only open where a finer mesh keeps changing it", () => {
+    const early = (summary: Changeable) => { summary.reference.yieldLoadFactor /= 25; };
+    expect(askRun({ run: "buckling5", change: early, goal: { minLoadFactor: 2 } }).kind).toBe("no");
+    const answer = askRun({ run: "buckling5", other: "buckling", change: early, goal: { minLoadFactor: 2 } });
+    expect(answer).toMatchObject({ kind: "undecided", sentence: "The material yields somewhere under this load, at 0.805 of it.", line: "What yields grows with a finer mesh, so it can be a sharp corner or a support edge." });
+    expect(answer.checks.find(({ id }) => id === "meshes")).toMatchObject({ state: "open", value: "Yielding changes by 13%" });
+    expect(answer.goals[0]!.state).not.toBe("met");
+    // Far above the load it changes nothing.
+    expect(askRun({ run: "buckling5", other: "buckling", goal: { minLoadFactor: 1 } }).checks.find(({ id }) => id === "meshes")!.state).toBe("ok");
+    const thick = (summary: Changeable) => { summary.modes[0].loadFactor *= 100; };
+    expect(askRun({ run: "buckling5", goal: { minLoadFactor: 18.5 }, change: thick }).kind).toBe("probably");
+    expect(askRun({ run: "buckling5", other: "buckling", goal: { minLoadFactor: 18.5 }, change: thick })).toMatchObject({ kind: "undecided", line: answer.line });
   });
 
   test("a sure miss is told, also where the strength is undecided", () => {
@@ -499,9 +532,29 @@ describe("several load cases", () => {
     expect(asked({}, [lift, variant("Push", 12)])).toMatchObject({ kind: "no", sentence: "The material yields under this load for Push, at 0.861 of it." });
   });
 
-  test("one that is not in memory keeps a met goal open", () => {
+  test("all of them answer while only one is in memory, whichever that is", () => {
+    const withSummary = (item: RunVariantResult) => ({ ...ref(item), persistedSeparately: true, summary: item.summary });
+    for (const shown of [lift, push]) {
+      const answer = (goal: StudyGoal) => askRun({ run: "dynamic5", goal, result: { variants: [shown], variantRefs: [lift, push].map(withSummary), activeVariantId: shown.id, summary: shown.summary } });
+      expect(answer({ safetyFactor: 3 })).toMatchObject({ sentence: "Safety factor 4.009 for Push at the worst saved moment, asked 3.", goals: [{ place: { variantId: "case:Push" }, cases: [{ variantId: "case:Push" }, { variantId: "case:Lift" }] }] });
+      expect(answer({ maxDisplacementMm: 5 }).sentence).toContain("for Lift");
+      expect(answer({ safetyFactor: 3 }).checks.map(({ id }) => id)).not.toContain("cases");
+    }
+  });
+
+  test("the one that yields is what the answer rests on, with its place and moment", () => {
+    const yields = variant("Push", 12);
+    (yields.summary as Changeable).solveRecord.stress.worstMomentSeconds = 0.016;
+    expect(asked({ maxDisplacementMm: 100 }, [lift, yields])).toMatchObject({
+      kind: "no", goals: [{ decides: false }],
+      limit: { key: "safetyFactor", found: "0.861", timeSeconds: 0.016, place: { variantId: "case:Push", caseName: "Push", region: "rest", pointMm: [0, 5, 15] } },
+      buttons: [{ action: { id: "show_where", place: { variantId: "case:Push" } } }]
+    });
+  });
+
+  test("one of which nothing is known keeps a met goal open", () => {
     const answer = asked({ maxDisplacementMm: 12 }, [lift]);
-    expect(answer).toMatchObject({ kind: "undecided", line: "Only one load case is in memory. Another one can do worse.", buttons: [{ action: { id: "show_result", variantId: "case:Push" }, label: "Show Push" }, {}] });
+    expect(answer).toMatchObject({ kind: "undecided", line: "What this load case gave is not known until it is shown. It can do worse.", buttons: [{ action: { id: "show_result", variantId: "case:Push" }, label: "Show Push" }, {}] });
     expect(asked({ maxDisplacementMm: 5 }, [lift]).kind).toBe("no");
   });
 });

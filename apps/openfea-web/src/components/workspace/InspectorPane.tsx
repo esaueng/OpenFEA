@@ -42,6 +42,7 @@ function panelData({ select }: Workspace): (state: WorkspaceState) => Omit<Panel
       resultsNote: olderRunNote(state, outdated),
       answer: select.answer(state),
       answerActions: select.panelActions(state),
+      judgesByMovement: drafts.judgesByMovement,
       gaps: select.gaps(state),
       setup: state.setup,
       safetyFactorBasis: isStructuralStudy(studyOf(state)) ? select.safetyFactorBasis(state) : undefined,

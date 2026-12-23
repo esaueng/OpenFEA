@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import { ProjectSchema, RUN_HISTORY_LIMIT } from "@openfea/schema";
 import type { Project, ResultSummary, RunHistoryRecord, RunVariantResult, Study } from "@openfea/schema";
 import { openLocalProjectPayload } from "./localProjectFactory";
+import { nonlinearSummary } from "./newAnalysisFixtures";
 import { buildLocalProjectFile } from "./projectFile";
 import { comparableStudies, createRunRecord, runFigures, runHistoryTable, runName, runRecordsOf, withRunNumbers, withRunRecord } from "./runHistory";
 import { computedResults, sampleProject } from "./state/testSupport";
@@ -158,6 +159,26 @@ describe("the table", () => {
     expect(rows.map(({ strength }) => strength)).toEqual([undefined, undefined, undefined]);
     const { rows: apart } = runHistoryTable(history, study.id, new Map([["run-3", judged(30, null, "allowable 100 MPa")], ["run-2", judged(40)]]));
     expect(apart.map(({ strength }) => strength)).toEqual(["allowable 100 MPa", "yield", "yield"]);
+  });
+
+  test("has no figures of a part that gave way, and no safety factor of one that yields", () => {
+    const strained = (loadFraction?: number) => ({ patch: { ...(loadFraction ? { loadFraction } : {}), figures: [...recordOf("run", 250).figures, { id: "plastic_strain", value: 0.1, units: "" }] } });
+    const [gaveWay, held] = runHistoryTable(withRecords(recordOf("run-1", 250, strained()), recordOf("run-2", 250, strained(0.9))), study.id).rows;
+    expect(gaveWay).toMatchObject({ isUnreal: true, cells: [null, null, null] });
+    expect(held!.isUnreal).toBeUndefined();
+    expect(held!.cells[0]).toMatchObject({ value: "250" });
+    const ids = (yieldedElements: number) => runFigures({ ...nonlinearSummary, nonlinear: { ...nonlinearSummary.nonlinear!, plasticity: { ...nonlinearSummary.nonlinear!.plasticity!, yieldedElements } } }).map(({ id }) => id);
+    expect(ids(14)).not.toContain("safety_factor");
+    expect(ids(0)).toContain("safety_factor");
+  });
+
+  test("a run of cases that are kept one by one is recorded by the worst of them", () => {
+    const run = computedResults("run", 40);
+    const refs = [40, 90].map((maxStress, index) => ({ id: `case-${index}`, name: `Case ${index}`, kind: "case" as const, summary: computedResults("run", maxStress).summary }));
+    const record = (variantRefs: typeof refs) => createRunRecord({ runId: "run", project, study, displayModel, bundle: { ...run, variantRefs, activeVariantId: "case-0" } as never })!;
+    expect(record(refs)).toMatchObject({ caseName: "Envelope", figures: [{ id: "stress", value: 90 }, {}, { id: "safety_factor", value: 276 / 90 }] });
+    // One of them is not known, so the figures are those of the case that is shown.
+    expect(record([refs[0]!, { ...refs[1]!, summary: undefined as never }])).toMatchObject({ caseName: "Case 0", figures: [{ value: 40 }, {}, {}] });
   });
 });
 

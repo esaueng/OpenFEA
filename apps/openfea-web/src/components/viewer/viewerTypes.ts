@@ -79,6 +79,8 @@ export interface CadViewerProps extends Partial<LegendScaleActions> {
   captureBusy?: boolean;
   /** Headline peak per result mode for the legend, e.g. `Peak 2.147 MPa` (2026-09 review F8). */
   resultPeaks?: Partial<Record<ResultMode, string>>;
+  /** The name of the shown shape, or the frequency that a frequency response is drawn at. */
+  shownState?: { shape?: string; frequency?: string };
   /** What the safety factor divides by (plan 036 R3.4); the legend names it. Yield when absent. */
   safetyFactorBasis?: SafetyFactorLegendBasis;
   /** What the scale of the shown result can end at, and what it ends at now. */

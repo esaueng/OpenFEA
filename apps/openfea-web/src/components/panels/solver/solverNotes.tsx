@@ -42,7 +42,7 @@ export const STUDY_NOTES: Partial<Record<StudyType, ComponentType<SolverNoteProp
 function DampingNote({ study, onChange }: SolverNoteProps) {
   return (
     <label className="toggle">
-      <input type="checkbox" checked={(study.solverSettings as HarmonicSolverSettings).dampingMeasured === true} onChange={(event) => onChange?.({ dampingMeasured: event.currentTarget.checked || undefined })} />
+      <input type="checkbox" name="dampingMeasured" checked={(study.solverSettings as HarmonicSolverSettings).dampingMeasured === true} onChange={(event) => onChange?.({ dampingMeasured: event.currentTarget.checked || undefined })} />
       This damping was measured on the part
     </label>
   );

@@ -53,7 +53,7 @@ describe("what the list of projects says about the open study", () => {
     const fromFile = (summary: object) => ({ ...computedResults("run"), summary: { ...summary, provenance: { ...production, importedFromFile: true } } as ResultSummary });
     const origin = "From project file, not run here.";
     expect(libraryStudyOf(await solved("static_stress", fromFile(computedResults("run", 200).summary)))?.answer).toMatchObject({ word: "Undecided", sentence: `Safety factor 1.38, asked 2. ${origin}` });
-    expect(libraryStudyOf(await solved("dynamic_structural", fromFile(overTime)))?.answer).toMatchObject({ word: "Undecided", sentence: expect.stringMatching(/^Safety factor 69 at the worst saved moment, asked 2\. .+ not run here\.$/) });
+    expect(libraryStudyOf(await solved("dynamic_structural", fromFile(overTime)))?.answer).toMatchObject({ word: "Probably", sentence: expect.stringMatching(/^Safety factor 69 at the worst saved moment, asked 2\. .+ not run here\.$/) });
     const low = { ...bucklingSummary, modes: [{ ...bucklingSummary.modes[0]!, loadFactor: 2 }], reference: { ...bucklingSummary.reference, yieldLoadFactor: undefined } };
     expect(libraryStudyOf(await solved("linear_buckling", fromFile(low)))?.answer).toMatchObject({ word: "No", sentence: `Buckles at 2 times the load, asked 3. ${origin}` });
   });

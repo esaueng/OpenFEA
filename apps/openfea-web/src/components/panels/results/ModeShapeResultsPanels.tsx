@@ -23,7 +23,7 @@ export function ModalFigures({
     <>
       <ResultPart title="Figures" outdated={resultsOutdated}>
         {resultSummary.modes[0] && <Info label="First natural frequency" value={`${formatDisplayNumber(resultSummary.modes[0].frequencyHz)} Hz`} />}
-        <Info label="Converged modes" value={`${resultSummary.convergedModeCount} / ${resultSummary.requestedModeCount}`} />
+        <Info label="Shapes found" value={`${resultSummary.convergedModeCount} / ${resultSummary.requestedModeCount}`} />
       </ResultPart>
       <div className="result-folds">
         {participation && participation.modes.length > 0 && (

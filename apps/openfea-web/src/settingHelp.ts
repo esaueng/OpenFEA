@@ -57,7 +57,7 @@ export interface SettingHelp {
 export const SETTING_HELP: Record<SettingHelpId, SettingHelp> = {
   modalMassParticipation: {
     title: "Effective mass",
-    body: "Shows how much of the part's mass each mode moves along global X, Y and Z, as a percent of the total model mass, with a cumulative row for all listed modes. A mode with a large share in a direction responds strongly to shaking or base acceleration in that direction; a common check is that the listed modes together reach about 80-90% in each direction you care about. Mass at supported points never moves, so the cumulative value can only approach the unconstrained mass, not 100%. Values use the same lumped mass the frequency solve used, and are computed on the linear Tet4 model when the solve projected a large quadratic mesh.",
+    body: "Shows how much of the part's mass each shape moves along global X, Y and Z, as a percent of the total model mass, with a cumulative row for all listed shapes. A shape with a large share in a direction responds strongly to shaking or base acceleration in that direction; a common check is that the listed shapes together reach about 80-90% in each direction you care about. Mass at supported points never moves, so the cumulative value can only approach the unconstrained mass, not 100%. Values use the same lumped mass the frequency solve used, and are computed on the linear Tet4 model when the solve projected a large quadratic mesh.",
     visual: "results"
   },
   pinnedProbes: {
@@ -76,8 +76,8 @@ export const SETTING_HELP: Record<SettingHelpId, SettingHelp> = {
     visual: "results"
   },
   modeCount: {
-    title: "Number of modes",
-    body: "How many vibration or buckling shapes to calculate, from 1 to 30. The lowest come first and usually matter most: the lowest natural frequency is the easiest to excite, and the lowest buckling load is the one that decides. More modes take longer. Results say how many were found, which can be fewer than asked for.",
+    title: "Number of shapes",
+    body: "How many vibration or buckling shapes to calculate, from 1 to 30. The lowest come first and usually matter most: the lowest natural frequency is the easiest to excite, and the lowest buckling load is the one that decides. More shapes take longer. Results say how many were found, which can be fewer than asked for.",
     visual: "results"
   },
   sweepRange: {

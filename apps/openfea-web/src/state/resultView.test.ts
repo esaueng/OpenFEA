@@ -1,8 +1,9 @@
 import type { ResultSummary } from "@openfea/schema";
 import { describe, expect, test } from "vitest";
 import { nonlinearSummary } from "../newAnalysisFixtures";
+import type { AnalysisAnswer } from "./analysisAnswers";
 import type { ResultData } from "./resultSession";
-import { resultCases, resultQuantities } from "./resultView";
+import { judgedCases, resultCases, resultQuantities } from "./resultView";
 import { dynamicResults, staticResults } from "./testSupport";
 
 const labels = (summary: ResultSummary, fields = staticResults("run-1").fields) => resultQuantities(summary, fields, "von_mises").map(({ label }) => label);
@@ -11,7 +12,7 @@ describe("what the colors can show", () => {
   test("follows the analysis, by the names of the results", () => {
     expect(labels(staticResults("run-1").summary)).toEqual(["Stress, von Mises", "Displacement", "Safety factor"]);
     expect(labels(dynamicResults("run-1").summary)).toEqual(["Stress, von Mises", "Displacement", "Safety factor", "Velocity", "Acceleration"]);
-    expect(labels(nonlinearSummary)).toEqual(expect.arrayContaining(["Contact pressure", "Plastic strain"]));
+    expect(labels(nonlinearSummary)).toEqual(expect.arrayContaining(["Contact pressure", "Permanent strain"]));
     expect(labels({ analysisType: "steady_state_thermal", minTemperature: 20, maxTemperature: 25 } as ResultSummary, [])).toEqual(["Temperature", "Heat flux"]);
     expect(labels({ analysisType: "modal_analysis", modes: [] } as unknown as ResultSummary, [])).toEqual(["Vibration shape"]);
     expect(labels({ analysisType: "linear_buckling", modes: [] } as unknown as ResultSummary, [])).toEqual(["Buckling shape"]);
@@ -60,6 +61,17 @@ describe("the load cases of a result", () => {
     expect(worst(all)).toBe("Dead");
     // One that is not in memory was not judged, so it could decide.
     expect(worst(all.filter(({ id }) => id !== "Both"))).toBeUndefined();
+  });
+
+  test("of a part that yields have what decides in place of a factor against yield", () => {
+    const judge = (answer: object, yields = true) => judgedCases(cases(), { kind: "no", checks: [], goals: [], figuresAreUnreal: false, ...answer } as unknown as AnalysisAnswer, yields);
+    const solved = [{ variantId: "Wind", found: "3 mm", value: 3, state: "missed" }, { variantId: "Dead", found: "1 mm", value: 1, state: "met" }];
+    const byMovement = judge({ goals: [{ key: "maxDisplacementMm", decides: true, cases: solved }] });
+    expect(byMovement.map(({ safetyFactor, found, worst, missed }) => [safetyFactor, found, worst, missed])).toEqual([[undefined, "1 mm", false, false], [undefined, "3 mm", true, true], [undefined, undefined, false, false], [undefined, undefined, false, false]]);
+    const gaveWay = judge({ figuresAreUnreal: true, limit: { place: { variantId: "Wind" } } });
+    expect(gaveWay.map(({ safetyFactor, missed }) => [safetyFactor, missed])).toEqual([[undefined, false], [undefined, true], [undefined, false], [undefined, false]]);
+    // Where nothing yields, the factor stays.
+    expect(judge({}, false)[1]!.safetyFactor).toBe("4");
   });
 
   test("are none for a single one", () => {

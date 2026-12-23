@@ -347,9 +347,8 @@ export function answerFor({ project, study, displayModel, result }: AnswerInput)
     : `Moves ${found}${forCase(place.caseName)}, allowed ${limit}.`);
   const accepted = openPoints.filter((point) => point.acceptedReason);
   const governing = strength?.solved.summary.solveRecord?.governingBody;
-  const yielding = cases.find(({ summary: { nonlinear } }) => nonlinear?.loadFraction === 1 && nonlinear.plasticity?.yieldedElements);
   // Beyond yield only a run that lets the material yield knows how far the part moves. At a corner or a held edge the stress says nothing about it.
-  const elastic = worstOf(solved.filter(({ summary, known }) => !summary.nonlinear?.plasticity && known !== "peak"), ["rest"]);
+  const elastic = worstOf(solved.filter(({ known }) => known !== "peak"), ["rest"]);
   const yieldFactor = elastic?.peak.safetyFactor ?? Number.POSITIVE_INFINITY;
   const isBeyondYield = yieldFactor < 1;
   // Closer than the elements there are large, the stress of the place itself is all the mesh can give.
@@ -362,7 +361,6 @@ export function answerFor({ project, study, displayModel, result }: AnswerInput)
     ...(canChoose ? [] : [`${EARLIER_VERSION}so its stress is judged from the usual distance. Run it again to judge it from the one you chose.`]),
     ...endless.map((id) => `Stress at ${PLACE_NAMES[id]} is judged here as it is on this mesh. It rises with every finer mesh.`),
     ...(asked === undefined ? [] : openPoints.filter((point) => !point.blocks).map(({ note }) => note)),
-    ...(yielding ? [assessStructuralResult(yielding.summary, basis.strength).message] : []),
     ...(isBeyondYield ? [YIELDS] : []),
     ...(loose.length ? [MOVES_RELATIVELY] : []),
     ...(governing ? [`The lowest safety factor of the whole part is in ${governing.body} (${governing.material}).`] : []),
@@ -439,7 +437,7 @@ export function answerFor({ project, study, displayModel, result }: AnswerInput)
   });
 
   const gaveWay = cases.find(gaveWayIn);
-  const lacksYielding = goal.maxPlasticStrain !== undefined && cases.some(({ summary }) => !summary.nonlinear?.plasticity);
+  const lacksYielding = goal.maxPlasticStrain !== undefined;
   if (asked === undefined && limitMm === undefined && !lacksYielding) {
     const trouble = gaveWay ? assessStructuralResult(gaveWay.summary, basis.strength).message : obstacleOf(cases, ["equilibrium", "residual", "load", "displacement_size"])?.detail;
     const stress = strength ? `Highest stress ${stressText(strength)}${away}${forCase(strength.solved.name)}, safety factor ${factorText(factor)}. ` : "";

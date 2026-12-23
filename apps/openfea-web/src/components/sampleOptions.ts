@@ -44,7 +44,7 @@ type SampleStudyWords = Pick<SampleStudyOption, "support" | "load" | "lesson">;
 
 const BASE_HELD = "Base held";
 const END_HELD = "One end held";
-const MODES = "6 natural modes";
+const MODES = "6 vibration shapes";
 const COOLED = "20 °C reference";
 const HEATED = "10 kW/m² heat flux";
 

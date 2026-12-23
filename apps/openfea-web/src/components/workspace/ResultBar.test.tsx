@@ -3,6 +3,7 @@ import { loadColumns } from "@openfea/study-core";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import type { StructuralResultSummary, Study, StudyGoal } from "@openfea/schema";
+import { harmonicSummary } from "../../newAnalysisFixtures";
 import type { LocalResultBundle } from "../../projectFile";
 import { showLoadCase } from "../../state/answerActions";
 import { analysisAnswerFor } from "../../state/analysisAnswers";
@@ -308,6 +309,16 @@ describe("how the part is drawn", () => {
     fireEvent.click(screen.getByRole("menuitemcheckbox", { name: /^Mesh/ }));
     expect(viewer().showElementEdges).toBe(true);
   });
+});
+
+test("a frequency response says at which frequency the part is drawn, where there is room", async () => {
+  const bundle = { ...computedResults("run-1"), summary: harmonicSummary } as LocalResultBundle;
+  await show(bundle);
+  expect(bar().getByText("at 120 Hz, where it moves most")).toBeTruthy();
+  cleanup();
+  roomFor(200);
+  await show(bundle);
+  expect(bar().queryByText(/where it moves most/)).toBeNull();
 });
 
 /** Shapes of a vibration run. */

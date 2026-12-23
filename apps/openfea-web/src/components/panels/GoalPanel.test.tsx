@@ -124,6 +124,11 @@ test("holds the figures of an outdated run against no goal", () => {
   expect(found(showOther({ run: "buckling5", other: "buckling", solved: true, outdatedBy: "Load updated." }))).toEqual([]);
 });
 
+test("shows no figure of a part that gives way beside its goal, only that it is missed", () => {
+  const container = showOther({ run: "yield20000", goal: { maxDisplacementMm: 2 }, solved: true });
+  expect(found(container)).toEqual(["Found Gives wayMissed"]);
+});
+
 test("stores the two ends of a band together, and says which one is missing or wrong", () => {
   showOther({ run: "modal", goal: { minFrequencyHz: 40 } });
   type(field("Lower end"), "45");
@@ -155,4 +160,14 @@ test("a new goal is judged on the run that is there", () => {
   const result = { runId: "run-now", summary: summaryOf(asked.run), fields: [], variants: [], variantRefs: [], activeVariantId: "", outdatedBy: null };
   const answerTo = (minLoadFactor: number) => studyAnswerOf({ project, study: { ...study, goal: { minLoadFactor } } as Study, displayModel, result })!.kind;
   expect([answerTo(1e6), answerTo(1e-3)]).toEqual(["no", expect.not.stringMatching(/^(no|outdated)$/)]);
+});
+
+test("says what to type where the text has no number in it", async () => {
+  await show();
+  type(factor(), "high");
+  expect(screen.getByRole("alert").textContent).toBe("Type a number, such as 2.");
+  cleanup();
+  await show();
+  type(movement(), "small");
+  expect(screen.getByRole("alert").textContent).toBe("Type a length, such as 0.5 mm.");
 });

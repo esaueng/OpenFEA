@@ -1,13 +1,14 @@
 import { isStructuralResultSummary } from "@openfea/schema";
 import type { DisplayModel, Project, RunVariantRef, StructuralResultSummary, Study } from "@openfea/schema";
 import { columnOfResult, loadColumns, solvedColumns } from "@openfea/study-core";
+import { yieldsAnywhere } from "../resultAssessment";
 import { isMovementRelative, structuralHeadlineLabels } from "../resultHeadlineLabels";
 import { resultTierChip } from "../resultProvenance";
 import { formatDisplayNumber, formatResultNumber, formatStress, forceForUnits, lengthForUnits, stressForUnits } from "../unitDisplay";
 import { answerFor, factorText, goalResult, judgedPlaceText, movementMm, type AnswerPlace, type GoalResult } from "./answer";
 import { isAnalysisAnswer, judgedByRule, staticAnswerOf, type StudyAnswer } from "./answerRule";
 import type { GoalKey } from "./goals";
-import type { ResultData } from "./resultSession";
+import { caseSummaries, type ResultData } from "./resultSession";
 import type { ResultCase, ResultQuantity } from "./resultView";
 
 /** A figure of one load case. */
@@ -63,7 +64,9 @@ export function caseResultsFor({ project, study, displayModel, data, outdatedBy,
   if (analysis?.figuresAreUnreal) return null;
   const { unitSystem } = project;
   const columns = loadColumns(study);
-  const variants = data.variants.filter(({ kind }) => kind !== "envelope");
+  // A case that is not in memory can still have what it gave.
+  const known = caseSummaries(data).flatMap(({ summary, ...reference }) => (summary && reference.kind !== "envelope" ? [{ ...reference, summary }] : []));
+  const variants = known.length ? known : data.variants.filter(({ kind }) => kind !== "envelope");
   const solved = (variants.length ? variants : [{ summary: data.summary }]).flatMap((variant) => {
     const reference: RunVariantRef | undefined = "id" in variant ? variant : undefined;
     // A run of one load case may not name it. One that is named and gone has no column.
@@ -105,7 +108,8 @@ export function caseResultsFor({ project, study, displayModel, data, outdatedBy,
   const { safetyFactor: askedFactor, maxDisplacementMm } = asked;
   const note = (...parts: Array<string | false | undefined>) => parts.filter(Boolean).join(", ");
   const largestForce = Math.max(...solved.map(({ summary: { reactionForce, loadSummary } }) => Math.max(reactionForce, loadSummary?.appliedLoadMagnitude ?? 0)));
-  const factorOf = ({ safetyFactor }: StructuralResultSummary) => (safetyFactor > 0 ? safetyFactor * basisFactor : undefined);
+  // Against yield it says nothing once the material yields.
+  const factorOf = (summary: StructuralResultSummary) => (summary.safetyFactor > 0 && !yieldsAnywhere(summary) ? summary.safetyFactor * basisFactor : undefined);
   const rows: CaseResultRow[] = [
     {
       id: "safety_factor",

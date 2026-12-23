@@ -124,7 +124,7 @@ describe("other analyses", () => {
   const ofType = (type: Study["type"]) => ({ ...study, type }) as Study;
   const thermal = (maxTemperature: number) => ({ analysisType: "steady_state_thermal", maxTemperature, minTemperature: 20, temperatureUnits: "°C", maxHeatFlux: maxTemperature / 100, heatFluxUnits: "W/mm^2", provenance: FROM_SOLVER }) as unknown as ResultSummary;
   const modal = (frequencyHz: number) => ({ analysisType: "modal_analysis", modes: [{ modeIndex: 1, frequencyHz }], provenance: FROM_SOLVER }) as unknown as ResultSummary;
-  const buckling = (loadFactor: number) => ({ analysisType: "linear_buckling", modes: [{ modeIndex: 1, loadFactor }], provenance: FROM_SOLVER }) as unknown as ResultSummary;
+  const buckling = (loadFactor: number) => ({ analysisType: "linear_buckling", modes: [{ modeIndex: 1, loadFactor }], reference: { maxStress: 10, maxStressUnits: "MPa", maxDisplacement: 0.1, maxDisplacementUnits: "mm" }, provenance: FROM_SOLVER }) as unknown as ResultSummary;
 
   const compared = (type: Study["type"], left: ResultSummary, right: ResultSummary, unitSystem?: "US") => compare(run(1, left, { study: ofType(type), record: { mesh: { nodes: 9, elements: 9 } } }), run(2, right, { study: ofType(type), record: { mesh: { nodes: 9, elements: 9 } } }), unitSystem);
 
@@ -351,6 +351,24 @@ describe("what cannot be compared", () => {
     const both = compare(run(1, gaveWay), run(2, gaveWay));
     expect(sentence(both)).toBe("Run 1 and Run 2 are stressed the same: 270 MPa.");
     expect(texts(both)).toEqual(["Both gave way at 62% of their load, and these are the figures at that share."]);
+  });
+});
+
+describe("yielding", () => {
+  const yields = (loadFraction: number, yieldedElements = 20) => structural({ stress: { rest: 270, corner: 300 }, summary: { nonlinear: { loadFraction, plasticity: { yieldedElements, maxPlasticStrain: 0.02 } } as never } });
+
+  test("a part that gave way has no figures to compare", () => {
+    expect(compare(run(1), run(2, yields(0.62)))).toMatchObject({ refused: "Run 2 gave way before the whole load, so it has no figures to compare.", quantities: [] });
+    expect(compare(run(1, yields(0.5)), run(2, yields(0.62))).refused).toBe("Run 1 and Run 2 gave way before the whole load, so they have no figures to compare.");
+    const record = { ...recordOf("run-2"), loadFraction: 0.62, figures: [{ id: "stress", value: 270, units: "MPa" }, { id: "plastic_strain", value: 0.02, units: "" }] };
+    expect(compareRuns({ run: run(1), caseId: run(1).cases[0]!.id }, { run: comparedRunOfRecord("Run 2", "static_stress", record), caseId: "" }, "SI").refused).toBe("Run 2 gave way before the whole load, so it has no figures to compare.");
+  });
+
+  test("a part that yields and holds is compared without a factor against yield, and with no stress left out", () => {
+    const comparison = compare(run(1, yields(1)), run(2, yields(1)));
+    expect(comparison.refused).toBeUndefined();
+    expect(comparison.quantities.map(({ id }) => id)).toEqual(["stress", "displacement"]);
+    expect(run(1, yields(1)).answer).toBeNull();
   });
 });
 

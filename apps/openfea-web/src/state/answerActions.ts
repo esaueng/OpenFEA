@@ -9,6 +9,7 @@ import type { UnitSystem } from "../unitDisplay";
 import type { AnalysisAction } from "./analysisDefinitions";
 import type { AnswerPlace } from "./answer";
 import { entryName, type EntryRef } from "./entryCommands";
+import { goalOf } from "./goals";
 import { finerMeshLabel, finerMeshSizing } from "./meshCommands";
 import type { ResultQuantity } from "./resultView";
 import { stepLabel, type StepId } from "./steps";
@@ -149,7 +150,13 @@ function act(workspace: ActionWorkspace, action: StripAction): void {
     case "edit_setting": return openField("run", `input[name="${action.key}"]`);
     case "edit_support": return entries.open({ kind: "support", id: action.entryId }, true);
     case "set_goal": return openField("goal", "[data-goal] input");
-    case "judge_by_movement": return openField("goal", '[data-goal="maxDisplacementMm"] input');
+    case "judge_by_movement": {
+      if (!edits.commit()) return;
+      const { maxPlasticStrain: _strain, ...others } = goalOf(studyOf(store.getState())!);
+      if (others.maxDisplacementMm !== undefined) return documents.setGoal(others);
+      openField("goal", '[data-goal="maxDisplacementMm"] input');
+      return store.update((current) => patchSlice(current, "drafts", { judgesByMovement: true }));
+    }
     case "show_where": return void showPlace(workspace, action.place);
     case "show_result":
       viewer.setPlainView(null);

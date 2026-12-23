@@ -170,7 +170,7 @@ describe("after a run", () => {
   test("the other analyses answer with the shared rule", async () => {
     const { summary, ...bundle } = dynamicResults("run-1");
     const { strip } = await open("dynamic_structural", { ...bundle, summary: { ...summary, provenance: computedResults("run-1").summary.provenance } as typeof summary });
-    expect(strip()).toMatchObject({ sign: "undecided", word: "Undecided", sentence: "Safety factor 69 at the worst saved moment, asked 2." });
+    expect(strip()).toMatchObject({ sign: "probable", word: "Probably", sentence: "Safety factor 69 at the worst saved moment, asked 2." });
   });
 });
 

@@ -2,15 +2,17 @@ import { classifyResultProvenance, isBucklingResultSummary, isModalResultSummary
 import type { DisplayModel, ResultSummary, RunHistoryRecord, RunVariantRef, Study } from "@openfea/schema";
 import { solvedLoadCaseId } from "../meshConvergence";
 import { analyzeConvergence, analyzeRegionStress, formatPercent, type ConvergenceAnalysis } from "../meshConvergenceAnalysis";
+import { yieldsAnywhere } from "../resultAssessment";
 import { resultTierChip } from "../resultProvenance";
 import { isMovementRelative } from "../resultHeadlineLabels";
-import { definitionOf, factorLabel, figureChange, figureForUnits, JUDGED_FIGURES as STRESSES, runFigures, SAME_WITHIN, strengthText, type RunFigure, type RunFigureId } from "../runHistory";
+import { isUnreal, definitionOf, factorLabel, figureChange, figureForUnits, JUDGED_FIGURES as STRESSES, runFigures, SAME_WITHIN, strengthText, type RunFigure, type RunFigureId } from "../runHistory";
 import { setupChangesBetween, type RunSetup } from "../runSetup";
 import { assessResultQuality, type QualityLine } from "../resultQuality";
 import { resolveSafetyFactorBasis, YIELD_SAFETY_FACTOR_BASIS, type ResolvedSafetyFactorBasis } from "../safetyFactorBasis";
 import { formatLength, formatResultMetric, formatResultNumber, lengthForUnits, stressForUnits, type UnitSystem } from "../unitDisplay";
 import type { ResultMode } from "../workspaceViewTypes";
 import { answerFor, judgedPeakOf, meshCheckOf, regionsOf, YIELDS, type Answer, type AnswerInput, type OpenPointId } from "./answer";
+import { judgedByRule } from "./answerRule";
 import { goalOf } from "./goals";
 
 /** One load case, combination or envelope of a run. A run without them has one with an empty id. */
@@ -145,7 +147,9 @@ export function comparedRun({ runId, name, cases, judging, record, setup = recor
   const basis = resolveSafetyFactorBasis({ study, customMaterials: project.customMaterials, displayModel, unitSystem: project.unitSystem });
   const envelope = cases.find(({ kind }) => kind === "envelope");
   const variants = cases.flatMap(({ kind, ...item }) => (kind ? [{ ...item, kind, fields: [] }] : []));
-  const answer = answerFor({ project, study, displayModel, result: { summary: (envelope ?? cases[0]!).summary, variants, outdatedBy: null } });
+  const { summary: worst } = envelope ?? cases[0]!;
+  // Yielding is judged by another rule, which leaves no stress out.
+  const answer = judgedByRule(study, { data: { summary: worst } }) ? null : answerFor({ project, study, displayModel, result: { summary: worst, variants, outdatedBy: null } });
   return {
     runId,
     name,
@@ -316,9 +320,17 @@ const listed = (sides: readonly NamedSide[]) => sides.map(({ name }) => name).jo
 function whyRefused(sides: Sides): string | undefined {
   const [left, right] = sides;
   if (left.run.type !== right.run.type) return `${left.name} and ${right.name} are different analyses.`;
+  const unreal = sides.filter(({ run, solved }) => hasNoRealFigures(run, solved));
+  if (unreal.length) return `${listed(unreal)} gave way before the whole load, so ${unreal.length > 1 ? "they have" : "it has"} no figures to compare.`;
   // A run of the history is always a computed one.
   const other = sides.find(({ solved: { summary } }) => summary && !["production_fea", "imported_file"].includes(classifyResultProvenance(summary.provenance)));
   return other ? `Only computed results can be compared, and ${other.name} is marked “${resultTierChip(other.solved.summary!.provenance).label}”.` : undefined;
+}
+
+/** Whether the part yielded and gave way in that case, or in any that an envelope is made of. Its figures are then those of no state it can be in. */
+export function hasNoRealFigures(run: ComparedRun, solved: ComparedCase): boolean {
+  if (!run.judging) return Boolean(run.record && isUnreal(run.record));
+  return (solved.kind === "envelope" ? run.cases : [solved]).some(({ summary }) => summary && isStructuralResultSummary(summary) && (summary.nonlinear?.loadFraction ?? 1) < 1 && yieldsAnywhere(summary));
 }
 
 /** The share of its load at which the part gave way, as text. */
@@ -339,7 +351,7 @@ function doubts(sides: Sides, gaveWayAt: string | undefined, unitSystem: UnitSys
     const { project, study, displayModel } = judging;
     const summaries = (solved.kind === "envelope" ? cases.filter(({ kind }) => kind !== "envelope") : [solved]).flatMap(({ summary }) => summary ?? []);
     return [...new Set(summaries.flatMap((summary) => {
-      const own = answerFor({ project, study, displayModel, result: { summary, variants: [], outdatedBy: null } });
+      const own = judgedByRule(study, { data: { summary } }) ? null : answerFor({ project, study, displayModel, result: { summary, variants: [], outdatedBy: null } });
       const { lines } = assessResultQuality({ summary, study, displayModel, unitSystem });
       const isSweepTooShort = ({ id, status }: QualityLine) => id === "peak_in_sweep" && status !== "pass";
       return [

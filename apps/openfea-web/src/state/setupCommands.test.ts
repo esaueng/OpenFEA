@@ -102,6 +102,8 @@ describe("solver settings", () => {
     expect(settings({ dampingRatio: 0.01 }, measured)).toMatchObject({ dampingMeasured: true });
     const changed = settings({ dampingRatio: 0.03 }, measured) as { dampingMeasured?: boolean };
     expect(changed.dampingMeasured).toBeUndefined();
+    expect(updateSolverSettingsInStudy(measured, { dampingRatio: 0.03 }).message).toBe("Solver settings updated. The new damping is not marked as measured.");
+    expect(updateSolverSettingsInStudy(source, { dampingRatio: 0.03 }).message).toBe("Solver settings updated.");
   });
 
   test("switching yielding off leaves the study as it was before, so its results are current again", () => {

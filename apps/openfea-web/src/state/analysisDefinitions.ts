@@ -1,11 +1,11 @@
 import { MAX_LOAD_STEPS, MAX_MODE_COUNT, isBucklingResultSummary, isModalResultSummary, isStructuralResultSummary, isThermalResultSummary } from "@openfea/schema";
 import type { BucklingResultSummary, DisplayModel, MeshQuality, ModalResultSummary, ResultSummary, RunHistoryRecord, StressRegion, StructuralResultSummary, Study, StudyGoal, ThermalResultSummary } from "@openfea/schema";
 import { BROWSER_SOLVE_LIMITS, shortestOutputInterval, transientFrameBudget } from "@openfea/solve-pipeline/limits";
-import { STUDY_TYPE_LABELS, type SolverSettingKey } from "@openfea/study-core";
+import { STUDY_TYPES, STUDY_TYPE_LABELS, type SolverSettingKey } from "@openfea/study-core";
 import { displayUnit, toDisplayUnit } from "@openfea/units";
 import { CONVERGED_WITHIN, formatPercent } from "../meshConvergenceAnalysis";
-import { formatPlasticStrain as percent } from "../resultAssessment";
-import { STEPS_PER_PERIOD, lowEffectiveMassDirections, movesAsWhole, type QualityLine } from "../resultQuality";
+import { formatLoadReached, formatPlasticStrain as percent } from "../resultAssessment";
+import { SLOW_LOAD_PERIODS, STEPS_PER_PERIOD, lowEffectiveMassDirections, movesAsWhole, type QualityLine } from "../resultQuality";
 import { capitalize, joinWords, lowerFirst } from "../textCase";
 import { formatLength, formatResultMetric, formatResultNumber, formatStress, temperatureForUnits, type UnitSystem } from "../unitDisplay";
 import { AMPLE_ROOM, CAME_WITH_FILE, factorText, forCase, movementMm, nothingLoaded, type AnswerAction, type AnswerPlace } from "./answer";
@@ -51,7 +51,7 @@ export type AnalysisAction =
   | AnswerAction
   | { id: "run_with_settings"; settings: SolverSettingsPatch }
   | { id: "run_on_mesh"; preset: MeshQuality }
-  | { id: "edit_setting"; key: SolverSettingKey }
+  | { id: "edit_setting"; key: SolverSettingKey | "dampingMeasured" }
   | { id: "edit_support"; entryId: string }
   | { id: "judge_by_movement" | "set_goal" }
   | { id: "show_where"; place: AnswerPlace }
@@ -81,6 +81,8 @@ export interface SolvedRun<Summary extends ResultSummary = ResultSummary> {
   bucklingWasRun: boolean;
   /** The study still says what the run used. */
   isCurrent: boolean;
+  /** The same setup on another mesh. */
+  elsewhere?: RunHistoryRecord;
 }
 
 /** A value held against its goal, before the doubts about the run are weighed. */
@@ -167,8 +169,21 @@ export interface HardLimit {
   sentence: string;
   line: string;
   button?: AnalysisButton;
+  /** Of a No: what stands as found for a goal that the figures alone would not miss. */
+  fails?: string;
   /** The figures are those of no state the part can be in, so no goal is held against them. */
   isUnreal?: true;
+  /** What it was read from; absent where the run does not say where that is. */
+  source?: LimitSource;
+}
+
+/** The place, load case and moment that a hard limit speaks of, and what was found there. */
+export interface LimitSource extends GoalMoment {
+  /** The goal that asks for the same quantity; absent where none is shown. */
+  key?: GoalKey;
+  value?: number;
+  found: string;
+  place: AnswerPlace;
 }
 
 interface AnalysisDefinition<Summary extends ResultSummary = ResultSummary> {
@@ -176,6 +191,8 @@ interface AnalysisDefinition<Summary extends ResultSummary = ResultSummary> {
   reads(summary: ResultSummary, study: Study): boolean;
   goals: Partial<Record<GoalKey, GoalDefinition<Summary>>>;
   hardLimit?(run: SolvedRun<Summary>): HardLimit | null;
+  /** By which share something that is not asked, but can decide, changes from mesh to mesh, where that is too much. */
+  unsettledShare?(run: SolvedRun<Summary>): number | null;
   /** The checks of this analysis. The shared ones follow, except those with the same id. */
   checks(run: SolvedRun<Summary>): DefinedCheck[];
   /** The second line where no check speaks. */
@@ -200,6 +217,12 @@ export function roundedUp(value: number, digits = 2): number {
   return Number((Math.ceil(value / step - 1e-9) * step).toPrecision(digits));
 }
 
+function roundedDown(value: number, digits = 2): number {
+  if (value <= 0) return 0;
+  const step = 10 ** (Math.floor(Math.log10(value)) - digits + 1);
+  return Number((Math.floor(value / step + 1e-9) * step).toPrecision(digits));
+}
+
 /** Rounded up, with as many digits as it takes to tell it from the larger one in use. */
 function turningValue(value: number, used: number, digits = 2): number {
   while (digits < 6 && value < used && roundedUp(value, digits) >= used) digits += 1;
@@ -213,8 +236,8 @@ function figureOf(record: RunHistoryRecord, id: string, convert: (value: number,
 
 const runWith = (settings: SolverSettingsPatch, label: string): AnalysisButton => ({ action: { id: "run_with_settings", settings }, label });
 const RUN_AGAIN: AnalysisButton = { action: { id: "run_again" }, label: "Run again" };
-const ENTER_DAMPING: AnalysisButton = { action: { id: "edit_setting", key: "dampingRatio" }, label: "Enter the damping" };
 const JUDGE_BY_MOVEMENT: AnalysisButton = { action: { id: "judge_by_movement" }, label: "Judge by movement" };
+const GO_TO_LOADS: AnalysisButton = { action: { id: "go_to", step: "loads" }, label: "Go to Loads" };
 const USE_FILLETS: AnalysisButton = { action: { id: "use_part_with_fillets" }, label: "Use a part with fillets" };
 
 /** A run that finds twice as many shapes, or none where no more can be asked for. */
@@ -270,7 +293,7 @@ export function sharedChecks({ quality, summary, variantId, study }: SolvedRun, 
     ...(isUnloaded ? [{
       id: "load", state: "concern" as const, label: "Load on the part", value: "None",
       detail: nothingLoaded(study.loads.length),
-      button: { action: { id: "go_to" as const, step: "loads" as const }, label: "Go to Loads" }
+      button: GO_TO_LOADS
     }] : []),
     ...quality.filter(({ id }) => id !== "convergence" && !(isUnreal && FROM_FIGURES.has(id))).map((line) => (line.id === "equilibrium" ? balanceLine(summary, line) : line)).map((line): DefinedCheck => {
       const { id, status, detail, value } = line;
@@ -311,6 +334,24 @@ const yieldsFirst = (run: SolvedRun<BucklingResultSummary>) => {
   return yields !== undefined && yields < bucklingFactor(run) ? `The material yields before that, at ${times(yields)}.` : null;
 };
 
+/** Rankine's formula, on the safe side of tested columns. */
+const bucklesAndYields = (factor: number, yields: number) => 1 / (1 / factor + 1 / yields);
+
+/** What another mesh changes at the load at which the material yields, where the answer hangs on that; null where it does not. */
+function yieldChange(run: SolvedRun<BucklingResultSummary>): { share: number; text: string } | null {
+  const value = run.summary.reference.yieldLoadFactor;
+  const mesh = run.summary.solveRecord?.mesh;
+  const [other] = (run.elsewhere && figureOf(run.elsewhere, "yield_load_factor")) ?? [];
+  if (value === undefined || other === undefined || !mesh || !run.elsewhere?.mesh) return null;
+  const share = Math.abs(value - other) / value;
+  const limit = run.goal.minLoadFactor ?? 0;
+  const turnsGoal = bucklesAndYields(bucklingFactor(run), value) >= limit && value * (1 - share) < limit;
+  if (share <= CONVERGED_WITHIN.peak_stress || (value >= 1 && !turnsGoal)) return null;
+  const isLowerOnFiner = value < other === mesh.nodes > run.elsewhere.mesh.nodes;
+  return { share, text: isLowerOnFiner ? "What yields grows with a finer mesh, so it can be a sharp corner or a support edge." : "The load at which the material yields still changes with the mesh." };
+}
+const NO_SHAPE = "No buckling shape was found.";
+
 const buckling: AnalysisDefinition<BucklingResultSummary> = {
   reads: isBucklingResultSummary,
   goals: {
@@ -327,30 +368,34 @@ const buckling: AnalysisDefinition<BucklingResultSummary> = {
     const factor = bucklingFactor(run);
     const yields = run.summary.reference.yieldLoadFactor ?? Number.POSITIVE_INFINITY;
     if (yields < 1 && !(factor <= yields)) {
+      const change = yieldChange(run);
+      if (change) return { kind: "undecided", sentence: `The material yields somewhere under this load, at ${ofTheLoad(yields)} of it.`, line: change.text };
       const place = `Where it yields is not kept, so a ${lowerFirst(STUDY_TYPE_LABELS.static_stress.label)} study shows the place.`;
-      return { kind: "no", sentence: `The material yields under this load, at ${ofTheLoad(yields)} of it.`, line: Number.isFinite(factor) ? `That is before it buckles, at ${times(factor)}. ${place}` : place };
+      return { kind: "no", fails: "Yields", sentence: `The material yields under this load, at ${ofTheLoad(yields)} of it.`, line: Number.isFinite(factor) ? `That is before it buckles, at ${times(factor)}. ${place}` : place };
     }
-    if (factor < 1) return { kind: "no", sentence: `Buckles under this load, at ${ofTheLoad(factor)} of it.`, line: PERFECT_SHAPE };
-    return null;
+    if (factor < 1) return { kind: "no", fails: "Buckles", sentence: `Buckles under this load, at ${ofTheLoad(factor)} of it.`, line: PERFECT_SHAPE };
+    // Earlier versions kept such a run as a result.
+    return Number.isNaN(factor) ? { kind: "undecided", sentence: NO_SHAPE, line: run.summary.warning ?? PERFECT_SHAPE, button: GO_TO_LOADS } : null;
   },
+  unsettledShare: (run) => yieldChange(run)?.share ?? null,
   checks: (run) => {
     const { summary } = run;
     const factor = bucklingFactor(run);
     const yields = summary.reference.yieldLoadFactor;
-    // Rankine's formula, on the safe side of tested columns.
-    const together = yields === undefined ? factor : 1 / (1 / factor + 1 / yields);
+    const change = yieldChange(run);
+    const together = yields === undefined ? factor : bucklesAndYields(factor, yields);
     return [
       yields === undefined
         ? { id: "yield", state: "open", label: "Yields after it buckles", value: "Not known", detail: "The strength of the material is not given, so it can yield before it buckles.", lowers: whenMet("probably") }
         : {
           id: "yield",
-          state: yields < factor ? "info" : "ok",
+          state: change ? "open" : yields < factor ? "info" : "ok",
           label: "Yields after it buckles",
-          value: yields < factor ? `No, at ${formatResultNumber(yields)}×` : `${formatResultNumber(yields)}×`,
-          detail: yields < factor ? `Strength is the limit of this part, not buckling. Ask it in a ${lowerFirst(STUDY_TYPE_LABELS.static_stress.label)} study.` : "The material still holds where the part buckles.",
-          lowers: ({ met, limit }) => (met && together < limit ? {
+          value: change ? `Changes by ${formatPercent(change.share)}` : yields < factor ? `No, at ${formatResultNumber(yields)}×` : `${formatResultNumber(yields)}×`,
+          detail: change ? change.text : yields < factor ? `Strength is the limit of this part, not buckling. Ask it in a ${lowerFirst(STUDY_TYPE_LABELS.static_stress.label)} study.` : "The material still holds where the part buckles.",
+          lowers: ({ met, limit }) => (met && (change || together < limit) ? {
             to: "undecided",
-            text: yields < limit ? `${yieldsFirst(run)} Strength is the limit here.` : `The material yields at ${times(yields)}. Buckling and yielding together can let go at ${formatResultNumber(Number(together.toPrecision(3)))} times.`
+            text: change ? change.text : yields < limit ? `${yieldsFirst(run)} Strength is the limit here.` : `The material yields at ${times(yields)}. Buckling and yielding together can let go at ${formatResultNumber(Number(together.toPrecision(3)))} times.`
           } : null)
         },
       { id: "perfect", state: "assumed", label: "Perfect shape", value: "Assumed", detail: "A real part is a little bent and its load a little off the line, so it buckles earlier. Thin curved shells can buckle at a third of this number or less.", lowers: whenMet("probably", PERFECT_SHAPE) },
@@ -359,7 +404,7 @@ const buckling: AnalysisDefinition<BucklingResultSummary> = {
     ];
   },
   line: (run) => yieldsFirst(run) ?? PERFECT_SHAPE,
-  plain: (run) => (run.summary.modes.length ? [`Buckles at ${times(bucklingFactor(run))}.`, yieldsFirst(run) ?? PERFECT_SHAPE] : ["No buckling shape was found.", run.summary.warning ?? PERFECT_SHAPE])
+  plain: (run) => (run.summary.modes.length ? [`Buckles at ${times(bucklingFactor(run))}.`, yieldsFirst(run) ?? PERFECT_SHAPE] : [NO_SHAPE, run.summary.warning ?? PERFECT_SHAPE])
 };
 
 /* ---- Vibration ---- */
@@ -443,10 +488,12 @@ interface StressPlace {
   /** The place where the stress belongs to the mesh; absent where the highest stress is away from any, or where nobody knows. */
   at?: SingularPlace;
   /** Of the rest of the part, against yield; absent when the run does not tell it apart. */
-  rest?: { stress: number; safetyFactor: number };
+  rest?: { stress: number; safetyFactor: number; place: AnswerPlace };
   place: AnswerPlace;
-  show: { button?: AnalysisButton };
 }
+
+/** Leads to a place, where the run knows it. */
+const show = (place: AnswerPlace): { button?: AnalysisButton } => (place.pointMm ? { button: { action: { id: "show_where", place }, label: "Show where" } } : {});
 
 function stressPlace({ summary: { maxStress, safetyFactor, solveRecord }, variantId, caseName }: SolvedRun<StructuralResultSummary>): StressPlace {
   const { regions, peakSite, peakPointMm } = solveRecord?.stress ?? {};
@@ -455,30 +502,38 @@ function stressPlace({ summary: { maxStress, safetyFactor, solveRecord }, varian
     ? factor("rest") <= Math.min(factor("corner"), factor("held_edge")) ? undefined : factor("corner") < factor("held_edge") ? "corner" as const : "held_edge" as const
     : peakSite === "support_edge" ? "held_edge" as const : peakSite === "inside_corner" ? "corner" as const : undefined;
   const pointMm = (at && regions?.[at]?.pointMm) ?? peakPointMm;
-  const place: AnswerPlace = { ...(variantId ? { variantId, caseName } : {}), ...(at ? { region: at } : {}), ...(pointMm ? { pointMm } : {}) };
+  const inCase = variantId ? { variantId, caseName } : {};
+  const place: AnswerPlace = { ...inCase, ...(at ? { region: at } : {}), ...(pointMm ? { pointMm } : {}) };
   return {
     ...(at ? { at } : {}),
     ...(regions?.rest?.safetyFactor !== undefined
-      ? { rest: { stress: regions.rest.stress, safetyFactor: regions.rest.safetyFactor } }
-      : peakSite === "elsewhere" ? { rest: { stress: Math.abs(maxStress), safetyFactor } } : {}),
-    place,
-    show: pointMm ? { button: { action: { id: "show_where", place }, label: "Show where" } } : {}
+      ? { rest: { stress: regions.rest.stress, safetyFactor: regions.rest.safetyFactor, place: { ...inCase, region: "rest", pointMm: regions.rest.pointMm } } }
+      : peakSite === "elsewhere" ? { rest: { stress: Math.abs(maxStress), safetyFactor, place } } : {}),
+    place
   };
 }
 
+/** What a limit of strength is read from: `factor` is the one against yield there. */
+function strengthSource({ factorBasis, worstMomentSeconds, summary }: SolvedRun<StructuralResultSummary>, place: AnswerPlace, factor: number): LimitSource {
+  const value = factor * factorBasis;
+  const { frequencyResponse } = summary;
+  return { key: "safetyFactor", value, found: factorText(value), place, ...(frequencyResponse ? { frequencyHz: frequencyResponse.peakFrequencyHz } : worstMomentSeconds === undefined ? {} : { timeSeconds: worstMomentSeconds }) };
+}
+
 /** Yielding of an elastic run at a place whose stress has no value of its own, or at one that is not known. */
-function yieldsAtOpenPlace({ at, rest, show }: StressPlace, where: string): HardLimit {
-  if (!at) return { kind: "undecided", sentence: `The material yields${where}.`, line: "Where it yields is not known. At a sharp corner or the edge of a support the stress grows with every finer mesh.", ...show };
+function yieldsAtOpenPlace(run: SolvedRun<StructuralResultSummary>, { at, rest, place }: StressPlace, where: string): HardLimit {
+  const found = { kind: "undecided" as const, source: strengthSource(run, place, yieldFactorOf(run.summary)), ...show(place) };
+  if (!at) return { ...found, sentence: `The material yields${where}.`, line: "Where it yields is not known. At a sharp corner or the edge of a support the stress grows with every finer mesh." };
   const { name, rise } = SINGULAR_PLACES[at];
-  return { kind: "undecided", sentence: `The material yields${where} at ${name}.`, line: `${rise} ${rest ? "The rest of the part holds." : "What the rest of the part has is not known."}`, ...show };
+  return { ...found, sentence: `The material yields${where} at ${name}.`, line: `${rise} ${rest ? "The rest of the part holds." : "What the rest of the part has is not known."}` };
 }
 
 /** `metThere` is what a goal gets that is met at a place where a finer mesh reads more. */
 function placeCheck(run: SolvedRun<StructuralResultSummary>, metThere: Lowering["to"]): DefinedCheck {
   const { summary, unitSystem, factorBasis } = run;
-  const place = stressPlace(run);
-  const { at, rest, show } = place;
-  const base = { id: "peak_location", label: "Place of the highest stress", ...show, touches: ["safetyFactor"] as const };
+  const { at, rest, place } = stressPlace(run);
+  const { button } = show(place);
+  const base = { id: "peak_location", label: "Place of the highest stress", ...(button ? { button } : {}), touches: ["safetyFactor"] as const };
   const restText = rest ? `Away from it the highest stress is ${formatStress(rest.stress, summary.maxStressUnits, unitSystem)}, safety factor ${factorText(rest.safetyFactor * factorBasis)}.` : "What the rest of the part has is not known.";
   if (!at && rest) return { ...base, state: "ok", value: "Away from sharp corners", detail: "Not at a support edge or a sharp inside corner, so it can settle as the mesh is refined." };
   return {
@@ -487,14 +542,14 @@ function placeCheck(run: SolvedRun<StructuralResultSummary>, metThere: Lowering[
     value: at ? SINGULAR_PLACES[at].within : "Not known",
     detail: at ? `It sits at ${SINGULAR_PLACES[at].name}, where every finer mesh reads more. ${restText}` : "At a sharp corner or the edge of a support the stress grows with every finer mesh. This run does not say whether the highest one sits there.",
     lowers: ({ met, value, limit }) => {
-      if (met) return at && value < AMPLE_ROOM * limit ? { to: metThere, text: `The highest stress sits at ${SINGULAR_PLACES[at].name}. ${SINGULAR_PLACES[at].rise}`, buttons: metThere === "undecided" && show.button ? [show.button] : [] } : null;
+      if (met) return at && value < AMPLE_ROOM * limit ? { to: metThere, text: `The highest stress sits at ${SINGULAR_PLACES[at].name}. ${SINGULAR_PLACES[at].rise}`, buttons: metThere === "undecided" && button ? [button] : [] } : null;
       if (rest && rest.safetyFactor * factorBasis < limit) return null;
-      if (!at) return { to: "undecided", text: "Where the highest stress sits is not known, and at a sharp corner or the edge of a support it grows with every finer mesh.", ...(show.button ? { buttons: [show.button] } : {}) };
+      if (!at) return { to: "undecided", text: "Where the highest stress sits is not known, and at a sharp corner or the edge of a support it grows with every finer mesh.", ...(button ? { buttons: [button] } : {}) };
       const { name, rise } = SINGULAR_PLACES[at];
       const text = rest
         ? `Only ${name} misses it, and ${lowerFirst(rise).replace(/\.$/, "")}. The rest has ${factorText(rest.safetyFactor * factorBasis)}.`
         : `The highest stress sits at ${name}. ${rise} What the rest of the part has is not known.`;
-      return { to: "undecided", text, ...(show.button ? { buttons: [show.button] } : {}) };
+      return { to: "undecided", text, ...(button ? { buttons: [button] } : {}) };
     }
   };
 }
@@ -532,6 +587,13 @@ function usedDamping(study: Study, ratio: number): UsedDamping {
   const settings = study.type === "harmonic_response" || study.type === "dynamic_structural" ? study.solverSettings : undefined;
   return { ratio, isMeasured: settings?.dampingMeasured === true && settings.dampingRatio === ratio };
 }
+
+const STARTING_DAMPING = STUDY_TYPES.harmonic_response.defaultSettings().dampingRatio;
+/** Whoever has typed another damping is asked where it comes from, not for a number once more. */
+const assumedText = (ratio: number) => (ratio === STARTING_DAMPING ? `The ${percent(ratio)} is an assumption.` : `If the ${percent(ratio)} was measured on the part, tick that in Solver settings.`);
+const dampingButton = (ratio = STARTING_DAMPING): AnalysisButton => (ratio === STARTING_DAMPING
+  ? { action: { id: "edit_setting", key: "dampingRatio" }, label: "Enter the damping" }
+  : { action: { id: "edit_setting", key: "dampingMeasured" }, label: "Go to that setting" });
 
 const dampingValue = ({ ratio, isMeasured }: UsedDamping) => `${percent(ratio)}, ${isMeasured ? "measured" : "assumed"}`;
 
@@ -581,15 +643,16 @@ const frequencyResponse: AnalysisDefinition<StructuralResultSummary> = {
     const { damping: { ratio, isMeasured }, peakFrequencyHz, dampingFor } = responseOf(run);
     const place = stressPlace(run);
     const where = ` at ${hertz(peakFrequencyHz)}`;
-    if (!place.rest || place.rest.safetyFactor >= 1) return yieldsAtOpenPlace(place, `${where}${place.at ? "," : ""}`);
-    const { safetyFactor } = place.rest;
+    if (!place.rest || place.rest.safetyFactor >= 1) return yieldsAtOpenPlace(run, place, `${where}${place.at ? "," : ""}`);
+    const { safetyFactor, place: point } = place.rest;
+    const source = strengthSource(run, point, safetyFactor);
     const needed = dampingFor(safetyFactor);
-    if (isMeasured || needed > USUAL_DAMPING.most) return { kind: "no", sentence: `The material yields${where}, at ${ofTheLoad(safetyFactor)} of this load.`, line: dampingCannotHelp(run, safetyFactor) };
+    if (isMeasured || needed > USUAL_DAMPING.most) return { kind: "no", fails: "Yields", sentence: `The material yields${where}, at ${ofTheLoad(safetyFactor)} of this load.`, line: dampingCannotHelp(run, safetyFactor), source, ...show(point) };
     return {
-      kind: "undecided",
+      kind: "undecided", source,
       sentence: `With ${percent(ratio)} damping the material yields${where}.`,
-      line: `With ${percent(roundedUp(needed))} or more it does not. The ${percent(ratio)} is an assumption.`,
-      button: ENTER_DAMPING
+      line: `With ${percent(roundedUp(needed))} or more it does not. ${assumedText(ratio)}`,
+      button: dampingButton(ratio)
     };
   },
   checks: (run) => {
@@ -609,16 +672,16 @@ const frequencyResponse: AnalysisDefinition<StructuralResultSummary> = {
         value: dampingValue(damping),
         detail: `At a natural frequency the swing halves when the damping doubles.${isMeasured ? "" : ` One metal part has about ${percent(USUAL_DAMPING.least)} to ${usualMost}. Nothing in the file says that this was measured.`}`,
         ...(isMeasured ? {} : {
-          button: ENTER_DAMPING,
+          button: dampingButton(ratio),
           lowers: ({ met, value, limit }: HeldValue): Lowering | null => {
             const turn = dampingFor(limit / value);
             if (!met && turn > USUAL_DAMPING.most) return null;
             const text = met
               ? turn > USUAL_DAMPING.least
-                ? `It holds as long as the damping is above ${percent(turningValue(turn, ratio))}. The ${percent(ratio)} is an assumption.`
+                ? `It holds as long as the damping is above ${percent(turningValue(turn, ratio))}. ${assumedText(ratio)}`
                 : `It holds with as little as ${percent(USUAL_DAMPING.least)} damping, but the damping was not measured.`
-              : `With ${percent(roundedUp(turn))} damping or more it would hold. The ${percent(ratio)} is an assumption.`;
-            return { to: met && turn <= USUAL_DAMPING.least ? "probably" : "undecided", text, buttons: [ENTER_DAMPING] };
+              : `With ${percent(roundedUp(turn))} damping or more it would hold. ${assumedText(ratio)}`;
+            return { to: met && turn <= USUAL_DAMPING.least ? "probably" : "undecided", text, buttons: [dampingButton(ratio)] };
           }
         })
       },
@@ -656,15 +719,21 @@ function motionOf({ summary, study, isCurrent, worstMomentSeconds }: SolvedRun<S
   const frequency = summary.solveRecord?.fundamentalFrequencyHz;
   const swingsUntil = (time: number | undefined) => (frequency === undefined || time === undefined ? undefined : (time - startTime) * frequency);
   const mesh = summary.solveRecord?.mesh;
+  const profile = loadProfile ?? summary.provenance?.loadProfile ?? settings?.loadProfile;
+  const calculatedSwings = swingsUntil(endTime);
   const finest = mesh ? shortestOutputInterval(Math.min(transientFrameBudget(mesh, BROWSER_SOLVE_LIMITS.transientFieldBytes), BROWSER_SOLVE_LIMITS.maxFrames), transient) : timeStep;
   return {
     ...transient,
     damping: dampingRatio === undefined ? undefined : usedDamping(study, dampingRatio),
     /** Natural swings up to the largest movement, and up to the worst saved moment for the strength. */
     swings: { maxDisplacementMm: swingsUntil(peakDisplacementTimeSeconds), safetyFactor: swingsUntil(worstMomentSeconds) },
-    calculatedSwings: swingsUntil(endTime),
+    calculatedSwings,
     frequency,
-    isSudden: (loadProfile ?? summary.provenance?.loadProfile ?? settings?.loadProfile) === "step",
+    isSudden: profile === "step",
+    /** Full only at the end of the run, so that is where the most is expected. */
+    isRamp: profile === "ramp" || profile === "quasi_static" || profile === "quasiStatic",
+    /** Spread over so many swings that the part follows it almost as it would a load that stays. */
+    isSlow: profile !== undefined && profile !== "step" && (calculatedSwings ?? 0) >= SLOW_LOAD_PERIODS,
     isStillGrowing: peakDisplacementTimeSeconds >= endTime - Math.max(outputInterval, timeStep) - 1e-9,
     keepsEveryStep: outputInterval <= timeStep * (1 + 1e-9),
     /** The shortest interval between saved moments that fits in memory. */
@@ -683,47 +752,54 @@ const isFirstSwing = ({ isSudden, swings }: Motion, key: MotionKey) => isSudden 
 /** About how much another damping changes the largest movement or stress: how far it goes without any, and what is left of it with the most a metal part has. */
 function dampingRange(motion: Motion, key: MotionKey): { most: number; least: number } {
   const ratio = motion.damping?.ratio ?? 0;
+  // Under a load that comes on evenly a part swings about where it would rest, by at most one part in 2π times the swings of the run.
+  if (motion.isRamp && motion.calculatedSwings) {
+    const off = Math.min(1 / (2 * Math.PI * motion.calculatedSwings), 0.9);
+    return { most: (1 + off) / (1 - off), least: (1 - off) / (1 + off) };
+  }
   if (isFirstSwing(motion, key)) return { most: SEVERAL_SHAPES * 2 / overshoot(ratio), least: Math.min(1, overshoot(USUAL_DAMPING.most) / overshoot(ratio)) };
   // An estimate: the part that swings dies away with every swing, and the part that stays does not, so about this much can come or go.
   const swings = motion.swings[key] ?? motion.swings.maxDisplacementMm ?? 1;
   return { most: Math.exp(2 * Math.PI * ratio * swings), least: Math.exp(-2 * Math.PI * Math.max(USUAL_DAMPING.most - ratio, 0) * swings) };
 }
 
-const assumedDamping = ({ damping }: Motion) => (damping ? `The ${percent(damping.ratio)} is an assumption.` : "The damping is an assumption.");
+const assumedDamping = ({ damping }: Motion) => (damping ? assumedText(damping.ratio) : "The damping is an assumption.");
 
 function dampingOverTime(motion: Motion): DefinedCheck {
-  const { damping, isStillGrowing } = motion;
+  const { damping, isStillGrowing, isRamp, isSlow } = motion;
   if (damping?.isMeasured) return { id: "damping", state: "ok", label: "Damping", value: dampingValue(damping), detail: "It sets how fast the swing dies away." };
   // Any damping holds what none at all holds, and the end of the run speaks for a movement that has not turned back.
-  const cannotTakeAway = damping?.ratio === 0 || isStillGrowing;
+  const cannotTakeAway = damping?.ratio === 0 || (isStillGrowing && !isRamp);
   const assumption = assumedDamping(motion);
   return {
     id: "damping",
-    state: cannotTakeAway ? "info" : "assumed",
+    state: cannotTakeAway || (isRamp && isSlow) ? "info" : "assumed",
     loweredState: "assumed",
     label: "Damping",
     value: damping ? dampingValue(damping) : "Assumed",
-    detail: "It sets how fast the swing dies away, so later swings depend on it.",
-    button: ENTER_DAMPING,
+    detail: isRamp && isSlow ? "The load comes on so slowly that the part hardly swings, so damping changes little." : "It sets how fast the swing dies away, so later swings depend on it.",
+    button: dampingButton(motion.damping?.ratio),
     lowers: ({ key, met, value, limit }) => {
       const { most, least } = dampingRange(motion, key as MotionKey);
       /** What the goal allows, against what the run gives. */
       const share = key === "safetyFactor" ? value / limit : limit / value;
       if (!met) return share >= least ? { to: "undecided", text: `Damping can change this. ${assumption}` } : null;
       if (cannotTakeAway) return null;
-      return share < most
-        ? { to: "undecided", text: `With less damping it could miss. ${assumption}` }
-        : { to: "probably", text: `The ${damping ? `${percent(damping.ratio)} ` : ""}damping is an assumption, and later swings depend on it.` };
+      if (share < most) return { to: "undecided", text: `With less damping it could miss. ${assumption}` };
+      return isRamp && isSlow ? null : { to: "probably", text: `The ${damping ? `${percent(damping.ratio)} ` : ""}damping is an assumption, and ${isRamp ? "how far the part swings depends" : "later swings depend"} on it.` };
     }
   };
 }
 
 /** Whether the calculated time shows the largest swing. */
-function lateCheck({ startTime, endTime, frequency, calculatedSwings, isStillGrowing, isSudden, peakDisplacementTimeSeconds }: Motion): DefinedCheck {
+function lateCheck({ startTime, endTime, frequency, calculatedSwings, isStillGrowing, isSudden, isRamp, peakDisplacementTimeSeconds }: Motion): DefinedCheck {
   const base = { id: "late", label: "Largest swing before the end" };
+  if (isRamp) return { ...base, state: "info", label: "After the end", value: "Not computed", detail: "The load is full at the end; what comes after is not computed." };
   const isCut = isSudden && !(calculatedSwings !== undefined && calculatedSwings >= SEVERAL_SWINGS - 1e-6);
   const value = `${formatResultNumber(peakDisplacementTimeSeconds)} of ${seconds(endTime)}`;
   if (!isStillGrowing && !isCut) return { ...base, state: "ok", value, detail: "Within the calculated time the movement turned back and did not go as far again." };
+  // Every other load is stretched to the end time, so that a longer run would be about another load.
+  if (!isSudden) return { ...base, state: "open", value: "Still growing", detail: "The movement is still growing at the last moment, and what comes after is not computed.", lowers: whenMet("undecided") };
   const wanted = Math.max(2 * (endTime - startTime), frequency ? SEVERAL_SWINGS / frequency : 0);
   const until = Math.min(roundedUp(startTime + wanted), BROWSER_SOLVE_LIMITS.endTimeSeconds);
   const longer = until > endTime ? { button: runWith({ endTime: until }, `Run to ${seconds(until)}`) } : {};
@@ -732,17 +808,32 @@ function lateCheck({ startTime, endTime, frequency, calculatedSwings, isStillGro
   return { ...base, state: "open", value, detail: `${covered} The load stays on, and a later swing can go further.`, ...longer, lowers: whenMet("probably", undefined, longer.button) };
 }
 
+/** Aims a little below the longest step that would do, because the next run gives a slightly other value. */
+const STEP_MARGIN = 0.9;
+
 /** A step that is long against one swing moves every value a little, on every mesh alike. */
-function timeStepCheck({ startTime, endTime, timeStep, frequency }: Motion, { status, value, detail }: QualityLine): DefinedCheck {
-  const room = TIME_STEP_ROOM * (STEPS_PER_PERIOD.pass * timeStep * (frequency ?? 0)) ** 2;
-  const shorter = timeStep / 2;
-  const canBeShorter = shorter >= BROWSER_SOLVE_LIMITS.minTimeStepSeconds && (endTime - startTime) / shorter <= BROWSER_SOLVE_LIMITS.maxTimeSteps;
-  const buttons = canBeShorter ? [runWith({ timeStep: shorter }, `Run with steps of ${seconds(shorter)}`)] : [];
+function timeStepCheck({ startTime, endTime, timeStep, frequency = 0, isSlow }: Motion, { status, value, detail }: QualityLine): DefinedCheck {
+  const twentieths = STEPS_PER_PERIOD.pass * timeStep * frequency;
+  // Under a slow load there is hardly a swing to follow.
+  const room = isSlow ? 0 : TIME_STEP_ROOM * twentieths ** 2;
+  /** One run with the step that is short enough, for a value that is this share away from the goal. */
+  const shorter = (distance = 1): AnalysisButton[] => {
+    const step = roundedDown(timeStep / twentieths * Math.min(1, STEP_MARGIN * Math.sqrt(distance / TIME_STEP_ROOM)));
+    return step < timeStep && step >= BROWSER_SOLVE_LIMITS.minTimeStepSeconds && (endTime - startTime) / step <= BROWSER_SOLVE_LIMITS.maxTimeSteps
+      ? [runWith({ timeStep: step }, `Run with steps of ${seconds(step)}`)]
+      : [];
+  };
   return {
     id: "time_step", state: status === "pass" ? "ok" : "open", label: "Steps in one swing", value, detail,
     lowers: ({ met, value: found, limit }) => {
-      if (Math.abs(found - limit) <= room * found) return { to: "undecided", text: "It is too close to the goal: a shorter time step could still change the word.", buttons };
-      return met && status !== "pass" ? { to: status === "concern" ? "undecided" : "probably", buttons } : null;
+      const distance = Math.abs(found - limit) / found;
+      if (distance <= room) {
+        return {
+          to: "undecided", buttons: shorter(distance),
+          text: status === "pass" ? "It is too close to the goal: a shorter time step could still change the word." : `With ${value} steps in one swing the calculation can be off by more than what is left to the goal.`
+        };
+      }
+      return met && status !== "pass" ? { to: status === "concern" ? "undecided" : "probably", buttons: shorter() } : null;
     }
   };
 }
@@ -765,12 +856,13 @@ const loadOverTime: AnalysisDefinition<StructuralResultSummary> = {
   hardLimit: (run) => {
     if (!(yieldFactorOf(run.summary) < 1)) return null;
     const place = stressPlace(run);
-    if (!place.rest || place.rest.safetyFactor >= 1) return yieldsAtOpenPlace(place, forCase(run.caseName));
+    if (!place.rest || place.rest.safetyFactor >= 1) return yieldsAtOpenPlace(run, place, forCase(run.caseName));
     const motion = motionOf(run);
-    const { at, rest: { safetyFactor } } = place;
+    const { at, rest: { safetyFactor, place: point } } = place;
+    const source = strengthSource(run, point, safetyFactor);
     const yields = `The material yields under this load${forCase(run.caseName)}, at ${ofTheLoad(safetyFactor)} of it.`;
-    if (!motion.damping?.isMeasured && safetyFactor / dampingRange(motion, "safetyFactor").least >= 1) return { kind: "undecided", sentence: yields, line: `Damping can change this. ${assumedDamping(motion)}`, button: ENTER_DAMPING };
-    return { kind: "no", sentence: yields, line: `This is away from ${at ? SINGULAR_PLACES[at].name : "sharp corners and the edge of the support"}, at the worst saved moment.` };
+    if (!motion.damping?.isMeasured && safetyFactor / dampingRange(motion, "safetyFactor").least >= 1) return { kind: "undecided", source, sentence: yields, line: `Damping can change this. ${assumedDamping(motion)}`, button: dampingButton(motion.damping?.ratio) };
+    return { kind: "no", fails: "Yields", source, sentence: yields, line: `This is away from ${at ? SINGULAR_PLACES[at].name : "sharp corners and the edge of the support"}, at the worst saved moment.`, ...show(point) };
   },
   checks: (run) => {
     const motion = motionOf(run);
@@ -826,7 +918,6 @@ function plasticityOf({ summary }: SolvedRun<StructuralResultSummary>) {
 }
 
 /** What it has carried when it is not all of the load. Never reads as all of it. */
-const shareCarried = ({ loadFraction, isStretched }: ReturnType<typeof plasticityOf>) => percent(isStretched ? Math.min(Math.round(loadFraction * 1000) / 1000, 0.999) : Math.floor(loadFraction * 1000) / 1000);
 const placeNames = (places: readonly SingularPlace[], conjunction?: "or") => joinWords(places.map((place) => SINGULAR_PLACES[place].name), conjunction);
 
 const STRETCHED = "It stretches more than this calculation can follow";
@@ -885,11 +976,12 @@ const yielding: AnalysisDefinition<StructuralResultSummary> = {
     const state = plasticityOf(run);
     const { loadFraction, loadSteps, isStretched } = state;
     if (loadFraction >= 1) return null;
-    if (isStretched) return { kind: "no", isUnreal: true, sentence: `Gives way before the full load${forCase(run.caseName)}, at ${shareCarried(state)} of it at the latest.`, line: "Past that the part stretches without carrying more. How far it moves there is not shown, because it is not real." };
+    const source: LimitSource = { found: `Up to ${formatLoadReached(state.loadFraction)} of the load`, place: run.variantId ? { variantId: run.variantId, caseName: run.caseName } : {} };
+    if (isStretched) return { kind: "no", fails: "Gives way", isUnreal: true, source, sentence: `Gives way before the full load${forCase(run.caseName)}, at ${formatLoadReached(state.loadFraction)} of it at the latest.`, line: "Past that the part stretches without carrying more. How far it moves there is not shown, because it is not real." };
     const finer = Math.min(4 * loadSteps, MAX_LOAD_STEPS);
     return {
-      kind: "undecided", isUnreal: true,
-      sentence: `Solved up to ${shareCarried(state)} of the load only${forCase(run.caseName)}.`,
+      kind: "undecided", isUnreal: true, source,
+      sentence: `Solved up to ${formatLoadReached(state.loadFraction)} of the load only${forCase(run.caseName)}.`,
       line: "The calculation stopped there without the part giving way.",
       ...(finer > loadSteps ? { button: runWith({ loadSteps: finer }, `Run in ${finer} load steps`) } : {})
     };
@@ -897,7 +989,7 @@ const yielding: AnalysisDefinition<StructuralResultSummary> = {
   checks: (run) => {
     const state = plasticityOf(run);
     const { loadFraction, yields, restYields, openPlaces, yieldedText, isStretched, loadSteps } = state;
-    if (loadFraction < 1) return [{ id: "load_carried", state: "open", label: "Load carried", value: shareCarried(state), detail: "The calculation found no balance under more of the load than this." }];
+    if (loadFraction < 1) return [{ id: "load_carried", state: "open", label: "Load carried", value: formatLoadReached(state.loadFraction), detail: "The calculation found no balance under more of the load than this." }];
     const isNearYield = yields ? null : nearYield(run);
     const where = yieldsWhere(state);
     const strainButtons = [JUDGE_BY_MOVEMENT, ...(openPlaces.includes("corner") && !(isStretched && restYields) ? [USE_FILLETS] : [])];

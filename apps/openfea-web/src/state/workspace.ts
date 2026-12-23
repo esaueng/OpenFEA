@@ -164,7 +164,7 @@ export function createWorkspace({ opened = null, storage = createProjectStorage(
         watchStepModel(runtime),
         watchSetup(runtime),
         loadAnswerRule(runtime),
-        watchOpeningView(runtime),
+        watchOpeningView(runtime, runs.showVariant),
         results.start(),
         comparison.start(),
         playback.start(),

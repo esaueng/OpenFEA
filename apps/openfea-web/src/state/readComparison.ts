@@ -4,7 +4,7 @@ import { describeRunSetup } from "../runSetup";
 import type { ResultMode } from "../workspaceViewTypes";
 import { judgedPlaceText } from "./answer";
 import { goalOf } from "./goals";
-import { compareRuns, sharedCases, sideNames, type ComparedQuantity, type ComparedRun, type Comparison } from "./compare";
+import { compareRuns, hasNoRealFigures, sharedCases, sideNames, type ComparedQuantity, type ComparedRun, type Comparison } from "./compare";
 import { readRun, type ReadRun } from "./comparedRuns";
 import { comparePictures, type ComparedPicture } from "./comparePictures";
 import type { ComparedChoice, ComparedPair, ComparedSideId } from "./comparison";
@@ -84,7 +84,8 @@ export function createComparisonReader() {
       const comparison = compareRuns(...sides, project.unitSystem);
       const pictured = comparison.quantities.flatMap(({ mode }) => (mode ? [{ mode, label: resultQuantityLabel(mode, "von_mises") }] : []));
       const mode = (pictured.find((item) => item.mode === wantedMode) ?? pictured[0])?.mode ?? wantedMode;
-      const [leftData, rightData] = await Promise.all([pictureOf(choices.left.runId, left, leftCase), pictureOf(choices.right.runId, right, rightCase)]);
+      const [isLeftUnreal, isRightUnreal] = sides.map(({ run, caseId }) => hasNoRealFigures(run, run.cases.find(({ id }) => id === caseId)!)) as [boolean, boolean];
+      const [leftData, rightData] = await Promise.all([isLeftUnreal ? null : pictureOf(choices.left.runId, left, leftCase), isRightUnreal ? null : pictureOf(choices.right.runId, right, rightCase)]);
       const drawn = comparePictures(mode, { ...sides[0], data: leftData }, { ...sides[1], data: rightData }, project.unitSystem);
       const names = sideNames(...sides);
       const side = (id: ComparedSideId, index: 0 | 1): ShownSide => {
@@ -100,7 +101,7 @@ export function createComparisonReader() {
           fromFile: comparison.limits.some((limit) => limit.id === "from_file") && Boolean(run.record?.importedFromFile),
           cases: run.cases,
           picture,
-          ...(picture ? {} : withoutPicture(state, run, choices[id].studyId)),
+          ...(picture ? {} : [isLeftUnreal, isRightUnreal][index] ? { noPicture: `${run.name} gave way before the whole load, so its colors would mean nothing.`, canRunAgain: false } : withoutPicture(state, run, choices[id].studyId)),
           figures: [...comparison.quantities].sort((one, next) => HEAD_ORDER.lastIndexOf(next.id) - HEAD_ORDER.lastIndexOf(one.id)).map((quantity) => ({ id: quantity.id, text: figureText(quantity, id) + (quantity.id === "stress" ? placeText(run, comparison) : "") })),
           ...underGoal(run, caseId, comparison)
         };

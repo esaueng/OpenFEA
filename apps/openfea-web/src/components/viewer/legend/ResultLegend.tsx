@@ -4,10 +4,10 @@ import type { SolverSurfaceMesh } from "../../../projectFile";
 import { outOfRangeKey, resultScaleCssGradient, SAFETY_FACTOR_LIMIT, safetyFactorLimitPosition } from "../../../resultColorScale";
 import { isSolverSurfaceNodeField } from "../../../resultDeformation";
 import { formatResultValue } from "../../../resultFields";
+import { capitalize } from "../../../textCase";
 import type { UnitSystem } from "../../../unitDisplay";
 import type { ResultMode } from "../../../workspaceViewTypes";
 import type { OpenPointId } from "../../../state/answer";
-import { shapeQuantityLabel } from "../../../state/resultView";
 import { notJudgedText } from "../results/notJudged";
 import { PART_COLOR, SCENE_COLORS } from "../sceneColors";
 import { ResultColorScaleContext, StressComponentContext } from "../viewerContexts";
@@ -30,6 +30,7 @@ export function ResultLegend({
   surfaceMesh,
   deformationLabel,
   peakLabel,
+  shownState = {},
   safetyFactorBasis,
   notJudged = [],
   origin,
@@ -44,6 +45,8 @@ export function ResultLegend({
   surfaceMesh?: SolverSurfaceMesh;
   deformationLabel?: string | null;
   peakLabel?: string;
+  /** The name of the shown shape, or the frequency that a frequency response is drawn at. */
+  shownState?: { shape?: string; frequency?: string };
   safetyFactorBasis?: SafetyFactorLegendBasis;
   /** The places whose hatching the part shows. */
   notJudged?: readonly OpenPointId[];
@@ -65,7 +68,7 @@ export function ResultLegend({
   const field = surfaceField ?? selectedResultField(resultFields, resultMode);
   const unit = field?.units ?? resultLegendFallbackUnit(resultMode, unitSystem);
   const isShape = resultMode === "mode_shape";
-  const title = isShape ? shapeQuantityLabel(field?.loadFactor !== undefined) : resultLegendTitle(resultMode, stressComponent, safetyFactorBasis);
+  const title = shownState.shape ?? resultLegendTitle(resultMode, stressComponent, safetyFactorBasis);
   const colorScale = contextColorScale ?? resultColorScaleForField(field, resultMode);
   const legendRange = resultLegendRange(field, colorScale);
   const ticks = legendRange ? resultLegendTicks({ type: colorScale.type, ...legendRange }) : null;
@@ -195,6 +198,7 @@ export function ResultLegend({
   const showAbove = rangeKey.above && (!endsAtLimit || overLimit);
   const keys = (
     <>
+      {shownState.frequency ? <span className="legend-basis">{capitalize(shownState.frequency)}</span> : null}
       {isShape ? <span className="legend-basis">{flat ? "Shape only, no size" : "Only the shape is known, not how far it moves."}</span> : null}
       {notJudged.length ? <span className="legend-basis"><i className="legend-hatch" style={HATCH_STYLE} aria-hidden="true" />{flat ? "Not judged" : notJudgedText(notJudged)}</span> : null}
       {showBelow || showAbove ? (

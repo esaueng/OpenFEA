@@ -183,7 +183,7 @@ function solverDetail(study: Study): string | undefined {
   switch (study.type) {
     case "modal_analysis":
     case "linear_buckling":
-      return `${study.solverSettings.modeCount} mode${study.solverSettings.modeCount === 1 ? "" : "s"}`;
+      return `${study.solverSettings.modeCount} shape${study.solverSettings.modeCount === 1 ? "" : "s"}`;
     case "harmonic_response":
       return `${formatDisplayNumber(study.solverSettings.minimumFrequency)}–${formatDisplayNumber(study.solverSettings.maximumFrequency)} Hz`;
     case "dynamic_structural":

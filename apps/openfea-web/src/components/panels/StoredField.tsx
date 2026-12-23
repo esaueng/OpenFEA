@@ -75,16 +75,18 @@ export function useStoredText({ name, stored, shown, read }: { name: string; sto
 }
 
 /** What to type, for text without a number in it. */
-function askFor(name: string, example: string): string {
+export function askFor(name: string, example: string): string {
   const what = name.toLowerCase();
   return `Type ${/^[aeiou]/.test(what) ? "an" : "a"} ${what}, such as ${example}.`;
 }
 
 /** One number with its unit. It takes other units too, such as "5 kN" or "2 in". */
-export function StoredQuantityField({ name, label = name, kind, value, unitSystem, example, placeholder = example, plain = (text) => text, optional = false, check, onStore, onTyped, takesCursor = false, onCursorTaken, ...box }: {
+export function StoredQuantityField({ name, label = name, what = name, kind, value, unitSystem, example, placeholder = example, plain = (text) => text, optional = false, check, onStore, onTyped, takesCursor = false, onCursorTaken, ...box }: {
   /** Names the field in messages, and on screen where no `label` does. */
   name: string;
   label?: ReactNode;
+  /** What to type, where the name does not say it. */
+  what?: string;
   className?: string;
   "aria-label"?: string;
   disabled?: boolean;
@@ -116,9 +118,9 @@ export function StoredQuantityField({ name, label = name, kind, value, unitSyste
     read([text = ""]) {
       const parsed = parse(text);
       if (!parsed.ok) {
-        if (!parsed.empty) return { problem: /\d/.test(text) ? parsed.error : askFor(name, example) };
+        if (!parsed.empty) return { problem: /\d/.test(text) ? parsed.error : askFor(what, example) };
         if (value === undefined) return null;
-        return optional ? { store: () => onStore(undefined) } : { problem: askFor(name, example) };
+        return optional ? { store: () => onStore(undefined) } : { problem: askFor(what, example) };
       }
       // The same number in other digits or units is no change.
       if (quantityText(parsed.stored, kind, unitSystem) === shown) return null;
