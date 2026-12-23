@@ -55,6 +55,11 @@ export function createSelectionActions(runtime: WorkspaceRuntime, documentAction
       });
     },
 
+    /** Marks the faces of named selections on the part. None takes every mark away. */
+    markSurfaces(refs: readonly string[]): void {
+      store.update((state) => ({ ...state, selection: selectionOfRefs(studyOf(state)!, refs) }));
+    },
+
     /** Opens the form of a support or load, and marks the faces it acts on. */
     openEntry(kind: EntryKind, id: string): void {
       const { openEntry } = store.getState().navigation;

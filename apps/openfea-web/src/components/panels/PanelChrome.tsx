@@ -264,5 +264,8 @@ export function formatNumber(value: number) {
 
 export function formatSeconds(value: number) {
   if (!Number.isFinite(value)) return "--";
-  return `${value.toLocaleString(undefined, { maximumFractionDigits: 6 })} s`;
+  return `${secondsText(value)} s`;
 }
+
+/** Fine enough to tell any two saved moments apart. */
+export const secondsText = (value: number) => value.toLocaleString(undefined, { maximumFractionDigits: 6 });

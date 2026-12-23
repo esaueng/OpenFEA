@@ -95,8 +95,9 @@ export function createWorkspace({ opened = null, storage = createProjectStorage(
   };
 
   function openSheet(tab: WorkspaceState["sheet"]["tab"]): void {
-    if (store.getState().sheet.tab === tab) return;
-    edits.leave(() => store.update((state) => patchSlice(state, "sheet", { tab })), IN_SHEET);
+    const { sheet } = store.getState();
+    if (sheet.tab === tab && (sheet.isChosen || tab === null)) return;
+    edits.leave(() => store.update((state) => patchSlice(state, "sheet", { tab, isChosen: true })), IN_SHEET);
   }
 
   return {
@@ -146,7 +147,7 @@ export function createWorkspace({ opened = null, storage = createProjectStorage(
     openSheet,
 
     resizeSheet(height: number): void {
-      store.update((state) => patchSlice(state, "sheet", { height }));
+      store.update((state) => patchSlice(state, "sheet", { height, isChosen: true }));
     },
 
     dismissNotice(dismissedKey: string): void {

@@ -9,7 +9,7 @@ import { readRun, type ReadRun } from "./comparedRuns";
 import { comparePictures, type ComparedPicture } from "./comparePictures";
 import type { ComparedChoice, ComparedPair, ComparedSideId } from "./comparison";
 import { studyById } from "./projectDocument";
-import { resultQuantityLabel } from "./resultView";
+import { resultQuantityLabel, shapeQuantityLabel } from "./resultView";
 import type { ResultData } from "./resultSession";
 import type { WorkspaceState } from "./workspaceState";
 
@@ -82,8 +82,8 @@ export function createComparisonReader() {
       if (left.run.runId === right.run.runId && leftCase === rightCase) return { impossible: `The load cases of ${left.run.name} cannot be compared: what it was solved with is not known any more. Run again to compare them.` };
       const sides = [{ run: left.run, caseId: leftCase }, { run: right.run, caseId: rightCase }] as const;
       const comparison = compareRuns(...sides, project.unitSystem);
-      const pictured = comparison.quantities.flatMap(({ mode }) => (mode ? [{ mode, label: resultQuantityLabel(mode, "von_mises") }] : []));
-      const mode = (pictured.find((item) => item.mode === wantedMode) ?? pictured[0])?.mode ?? wantedMode;
+      const inCommon = comparison.quantities.flatMap(({ id, mode }) => (mode ? [{ mode, label: mode === "mode_shape" ? shapeQuantityLabel(id === "load_factor") : resultQuantityLabel(mode, "von_mises") }] : []));
+      const mode = (inCommon.find((item) => item.mode === wantedMode) ?? inCommon[0])?.mode ?? wantedMode;
       const [isLeftUnreal, isRightUnreal] = sides.map(({ run, caseId }) => hasNoRealFigures(run, run.cases.find(({ id }) => id === caseId)!)) as [boolean, boolean];
       const [leftData, rightData] = await Promise.all([isLeftUnreal ? null : pictureOf(choices.left.runId, left, leftCase), isRightUnreal ? null : pictureOf(choices.right.runId, right, rightCase)]);
       const drawn = comparePictures(mode, { ...sides[0], data: leftData }, { ...sides[1], data: rightData }, project.unitSystem);
@@ -110,10 +110,13 @@ export function createComparisonReader() {
       pictures = new Map([...pictures].filter(([key]) => key === `${choices.left.runId} ${leftCase}` || key === `${choices.right.runId} ${rightCase}`));
       // What was asked for stays, so that it comes back with a run that has it.
       const asked = (own: ComparedChoice, ownCase: string, isOtherKept: boolean): ComparedChoice => ({ ...own, caseId: own.caseId ?? (isOtherKept ? ownCase : undefined) });
+      const shownSides = { left: side("left", 0), right: side("right", 1) };
+      // With a run that gave way there is no figure in common, and the picture of the other one still shows something.
+      const pictured = inCommon.length || !(shownSides.left.picture ?? shownSides.right.picture) ? inCommon : [{ mode, label: resultQuantityLabel(mode, "von_mises") }];
       return {
         left: asked(choices.left, leftCase, rightCase === choices.right.caseId),
         right: asked(choices.right, rightCase, leftCase === choices.left.caseId),
-        shown: { left: side("left", 0), right: side("right", 1), comparison, mode, pictured, cases: left.run.runId === right.run.runId ? [] : sharedCases(left.run, right.run), scale: drawn.scale, displacementPeak: drawn.displacementPeak, ...otherCaseThan(choices, sides) }
+        shown: { ...shownSides, comparison, mode, pictured, cases: left.run.runId === right.run.runId ? [] : sharedCases(left.run, right.run), scale: drawn.scale, displacementPeak: drawn.displacementPeak, ...otherCaseThan(choices, sides) }
       };
     }
   };

@@ -92,7 +92,7 @@ export function createViewerActions({ store, select }: WorkspaceRuntime) {
       store.update((state) => {
         if (state.playback.playing) return state;
         if (state.viewer.probes.length >= MAX_RESULT_PROBES) {
-          return withMessage(patchSlice(state, "viewer", { probeLimitReached: true }), `Probe limit reached (${MAX_RESULT_PROBES}). Remove a pin before adding another.`);
+          return withMessage(patchSlice(state, "viewer", { probeLimitReached: true }), `${MAX_RESULT_PROBES} points are pinned, and there can be no more. Remove one ${select.resultPositions(state)?.kind === "moments" ? "in the table Over time" : "under Results"} to pin another.`);
         }
         const { pins, limitReached } = appendResultProbe([...state.viewer.probes], anchor, `probe-${crypto.randomUUID()}`, judgedAtMm);
         return patchSlice(state, "viewer", { probes: pins, probeLimitReached: limitReached });

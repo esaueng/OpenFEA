@@ -86,7 +86,7 @@ function panelData({ select }: Workspace): (state: WorkspaceState) => Omit<Panel
   };
 }
 
-function olderRunNote({ run, document: { activeStudyId } }: WorkspaceState, isOutdated: boolean): string | undefined {
+export function olderRunNote({ run, document: { activeStudyId } }: WorkspaceState, isOutdated: boolean): string | undefined {
   if (run.active && run.active.studyId === activeStudyId) return "These are the figures of the run before. The new ones replace them when it is done.";
   if (run.stoppedStudyId && run.stoppedStudyId === activeStudyId) return "These are the figures of the run before the stopped one.";
   return isOutdated ? "These are the figures of the run before the change." : undefined;

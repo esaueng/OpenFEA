@@ -2,7 +2,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { deflateSync, inflateSync } from "node:zlib";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { responseCurve } from "../frequencyResponseCurve";
+import { responseCurve } from "../valueCurve";
 import { frequencyResponse } from "../newAnalysisFixtures";
 import type { ReportChart, ReportData } from "./reportTypes";
 import { pictureHeight, renderReportPdf } from "./reportPdf";

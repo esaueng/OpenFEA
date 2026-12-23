@@ -1,6 +1,8 @@
 import { isModeShapeResultSummary } from "@openfea/schema";
+import { matchesMedia, ONE_COLUMN_QUERY } from "../hooks/useMediaQuery";
 import { dynamicPlaybackFrames } from "../resultFields";
 import { resultModesForSummary } from "../resultModes";
+import { runRecordsOf } from "../runHistory";
 import type { ResultMode } from "../workspaceViewTypes";
 import type { GoalMoment } from "./analysisDefinitions";
 import type { AnswerPlace } from "./answer";
@@ -9,8 +11,9 @@ import type { GoalKey } from "./goals";
 import { positionAt } from "./positions";
 import { resultSessionReducer } from "./resultSession";
 import type { WorkspaceRuntime } from "./runtime";
+import { analysisTabOf } from "./sheetTabs";
 import { watch } from "./store";
-import { patchSlice, sessionOf, type WorkspaceState } from "./workspaceState";
+import { patchSlice, sessionOf, studyOf, type WorkspaceState } from "./workspaceState";
 
 /** What the colors show for a goal. The others are asked of analyses with one quantity. */
 const QUANTITY_OF: Partial<Record<GoalKey, ResultMode>> = {
@@ -25,12 +28,20 @@ export function watchOpeningView({ store, select }: WorkspaceRuntime, showVarian
     if (!isReady) return;
     const answer = select.answer(store.getState());
     const data = sessionOf(store.getState())?.data;
-    store.update((state) => patchSlice(shownAtGoal(state, answer), "viewer", { opensOnGoal: false }));
+    store.update((state) => withAnalysisTable(patchSlice(shownAtGoal(state, answer), "viewer", { opensOnGoal: false })));
     // The cases of a run over time are read one at a time.
     const id = answer && decidingOf(answer)?.place.variantId;
     if (!data || !id || data.variants.some((variant) => variant.id === id)) return;
     void showVariant(id).then(() => store.update((state) => (sessionOf(state)?.data?.activeVariantId === id ? shownAtGoal(state, select.answer(state)) : state)));
   });
+}
+
+/** The table of an analysis opens by itself once, after the first run that fills it. In one column it would take the place of the panel. */
+function withAnalysisTable(state: WorkspaceState): WorkspaceState {
+  const { sheet, document: { project } } = state;
+  const study = studyOf(state);
+  const opens = study && project && analysisTabOf(study) && !sheet.isChosen && sheet.tab === null && runRecordsOf(project, study.id).length <= 1 && !matchesMedia(ONE_COLUMN_QUERY);
+  return opens ? patchSlice(state, "sheet", { tab: "analysis" }) : state;
 }
 
 /** The load case, quantity, shape and moment that decide the goal; what is shown already where no goal decides. */

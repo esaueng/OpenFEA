@@ -16,15 +16,17 @@ const isWellShaped = (mesh: SolvedMesh) => mesh.flaggedElements !== undefined &&
 /**
  * The finest other mesh the same setup was solved on: clearly finer or coarser,
  * with the same elements, and well shaped, as this one has to be too. `refused`
- * says why there is none: one of the two is too poorly shaped to show anything, or
- * `fromFile` is only the claim of a project file. A record of an earlier version
+ * says why there is none: one of the two is too poorly shaped to show anything,
+ * `fromFile` is only the claim of a project file, or all are nearly as fine as this one. A record of an earlier version
  * names no setup.
  */
-export function secondMesh(mesh: SolvedMesh | undefined, setupFingerprint: string | undefined, records: readonly RunHistoryRecord[]): { record?: RunHistoryRecord; refused?: "this" | "other" | "file"; fromFile?: RunHistoryRecord } {
+export function secondMesh(mesh: SolvedMesh | undefined, setupFingerprint: string | undefined, records: readonly RunHistoryRecord[]): { record?: RunHistoryRecord; refused?: "this" | "other" | "file" | "alike"; fromFile?: RunHistoryRecord } {
   if (!mesh || setupFingerprint === undefined) return {};
-  const solved = records
+  const onRecord = records
     .flatMap((record) => (record.mesh && record.setupFingerprint === setupFingerprint && record.loadFraction === undefined ? [{ record, mesh: record.mesh }] : []))
-    .filter((other) => other.mesh.elementType === mesh.elementType && refinement(other.mesh, mesh) >= MINIMUM_REFINEMENT_RATIO)
+    .filter((other) => other.mesh.elementType === mesh.elementType);
+  const solved = onRecord
+    .filter((other) => refinement(other.mesh, mesh) >= MINIMUM_REFINEMENT_RATIO)
     .sort((left, right) => right.mesh.elements - left.mesh.elements);
   const others = solved.filter(({ record }) => !record.importedFromFile);
   const found = isWellShaped(mesh) ? others.find((other) => isWellShaped(other.mesh)) : undefined;
@@ -32,7 +34,8 @@ export function secondMesh(mesh: SolvedMesh | undefined, setupFingerprint: strin
   if (solved.length && isPoorlyShaped(mesh)) return { refused: "this" };
   if (others.some((other) => isPoorlyShaped(other.mesh))) return { refused: "other" };
   const fromFile = solved.find(({ record }) => record.importedFromFile)?.record;
-  return fromFile ? { refused: "file", fromFile } : {};
+  if (fromFile) return { refused: "file", fromFile };
+  return onRecord.some((other) => other.mesh.elements !== mesh.elements) ? { refused: "alike" } : {};
 }
 
 /**

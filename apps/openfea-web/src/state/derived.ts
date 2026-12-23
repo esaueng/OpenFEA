@@ -320,6 +320,7 @@ export function createWorkspaceSelectors() {
       return resultShapes(summary, new Set(readings.flatMap(({ state, shape }) => (state === "missed" && shape ? [shape] : []))));
     }
   );
+  /** All that the last result can be shown at, also while something else is on the part. */
   const resultPositions = createSelector(
     (state: WorkspaceState) => [resultSummaryForUi(state), resultFieldsForUi(state)],
     (summary, fields) => (summary ? positionsOf(summary, fields) : null)
@@ -417,6 +418,11 @@ export function createWorkspaceSelectors() {
       ? meshCheckOf({ project: current, study: active, displayModel: model, shown: variants?.find(({ id }) => id === shownId) })
       : null)
   );
+  /** Whether the mesh check reads what two runs on record say. Finer meshes are solved in a row for plain static stress, and what such a check found holds for the setup it was made for. */
+  const comparesTwoMeshes = (state: WorkspaceState) => {
+    const said = answer(state);
+    return study(state)?.type !== "static_stress" || (said !== null && isAnalysisAnswer(said) && !meshCheck(state)?.current);
+  };
   /** From how far on the stress is judged around each place it is left out of. It follows the line while that is dragged. */
   const leftOutWithin = createSelector(
     (state: WorkspaceState) => [staticAnswer(state)?.openPoints, state.viewer.judgeLine],
@@ -537,8 +543,8 @@ export function createWorkspaceSelectors() {
     safetyFactorBasis, basisSummary, basisFields, resultSummaryForUi, resultFieldsForUi, resultPeaks, shownState,
     frameIndexes, visualFramePosition, visualOrdinalPosition, visibleFields, playbackCacheKey,
     activeResultSelection, resultDisplayEligible, canonicalField, colorScaleKey, colorScale, pins, resolvedProbes, sectionContours, automaticDeformationFactor,
-    viewMode, drawnView, quantities, cases, shownCase, newLoadCase, caseResults, shapes, positions, bentShape, drawnBent, showsModes,
-    modelBodyIds, gaps, movement, takeOver, answer, staticAnswer, awaitsRule, figuresAreUnreal, meshCheck, notJudgedWithin, outline, openRow, naturalFrequencies, canRun, canUndo, canRedo, runError, meshError, runProgress, notice, strip, answerActions, panelActions, reportDisabled,
+    viewMode, drawnView, quantities, cases, shownCase, newLoadCase, caseResults, shapes, positions, resultPositions, bentShape, drawnBent, showsModes,
+    modelBodyIds, gaps, movement, takeOver, answer, staticAnswer, awaitsRule, figuresAreUnreal, meshCheck, comparesTwoMeshes, notJudgedWithin, outline, openRow, naturalFrequencies, canRun, canUndo, canRedo, runError, meshError, runProgress, notice, strip, answerActions, panelActions, reportDisabled,
     assignedFaceTints, loadMarkers, caseLoadMarkers, resultLoadMarkers, holeWallPicking, boxedEntry, supportMarkers, printLayerOrientation, meshPreviewSurface
   };
 }

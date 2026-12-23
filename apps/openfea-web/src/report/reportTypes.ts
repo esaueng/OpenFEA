@@ -1,5 +1,5 @@
 import type { ResultProvenanceTier } from "@openfea/schema";
-import type { ResponseCurve } from "../frequencyResponseCurve";
+import type { ValueCurve } from "../valueCurve";
 import type { Strip } from "../state/answerStrip";
 
 /** Printed where the study or the result does not hold the value. */
@@ -53,7 +53,7 @@ export interface ReportFigure {
 
 export interface ReportChart {
   title: string;
-  curve: ResponseCurve;
+  curve: ValueCurve;
   xLabel: string;
   yLabel: string;
   /** Printed beside the highest point. */

@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState, type CSSProperties, type FocusEvent, type KeyboardEvent } from "react";
 import { ChevronDown, ChevronLeft, ChevronRight, Pause, Play } from "lucide-react";
-import { swingName, type Positions } from "../../state/positions";
+import { showFrame } from "../../state/answerActions";
+import { positionShown, swingName, type Positions } from "../../state/positions";
 import { REPORT_CAPTURE_BUSY_TITLE } from "../../state/resultView";
 import { shallowEqual } from "../../state/store";
 import { useWorkspace, useWorkspaceState, type Workspace } from "../../state/workspace";
@@ -21,7 +22,7 @@ export function PlayRow() {
 
 function PlayControls({ positions }: { positions: Positions }) {
   const workspace = useWorkspace();
-  const { playback, viewer } = workspace;
+  const { playback } = workspace;
   const { ordinal, playing, fps, reverseLoop, preparing, busy } = useWorkspaceState(useMemo(() => playData(workspace), [workspace]), shallowEqual);
   const row = useRef<HTMLDivElement>(null);
   /** The control that the Tab key comes to. The arrows go to the others. */
@@ -29,17 +30,13 @@ function PlayControls({ positions }: { positions: Positions }) {
 
   const { frameIndexes } = positions;
   const last = frameIndexes.length - 1;
-  const position = Math.min(last, Math.floor(ordinal));
+  const position = positionShown(positions, ordinal);
   const moments = positions.kind === "moments" ? positions : null;
   const largest = moments?.largest ?? null;
   const text = moments ? formatSeconds(moments.seconds[position]!) : swingName(position, frameIndexes.length);
   const count = moments ? `${position + 1} of ${frameIndexes.length}` : null;
 
-  const show = (next: number) => {
-    viewer.setPlainView(null);
-    playback.pause();
-    playback.showFrame(frameIndexes[Math.max(0, Math.min(last, next))]!);
-  };
+  const show = (next: number) => showFrame(workspace, frameIndexes[Math.max(0, Math.min(last, next))]!);
 
   function handleKeyDown(event: KeyboardEvent<HTMLDivElement>): void {
     const { target, key } = event;

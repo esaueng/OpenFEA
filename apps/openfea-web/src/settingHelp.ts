@@ -57,12 +57,12 @@ export interface SettingHelp {
 export const SETTING_HELP: Record<SettingHelpId, SettingHelp> = {
   modalMassParticipation: {
     title: "Effective mass",
-    body: "Shows how much of the part's mass each shape moves along global X, Y and Z, as a percent of the total model mass, with a cumulative row for all listed shapes. A shape with a large share in a direction responds strongly to shaking or base acceleration in that direction; a common check is that the listed shapes together reach about 80-90% in each direction you care about. Mass at supported points never moves, so the cumulative value can only approach the unconstrained mass, not 100%. Values use the same lumped mass the frequency solve used, and are computed on the linear Tet4 model when the solve projected a large quadratic mesh.",
+    body: "How much of the mass that is free to move each shape shifts along X, Y and Z, and all listed shapes together. A shape with a large share along an axis responds strongly when the part is shaken along it. It is a common check that the shapes together reach about 80 to 90% along each axis that matters. Mass at the supports never moves and is not counted. The shares use the mass of the frequency solve, and the linear Tet4 model where a large quadratic mesh was simplified for it.",
     visual: "results"
   },
   pinnedProbes: {
     title: "Pinned probes",
-    body: "Click the result surface to pin a reading at that spot; up to 20 pins. Each pin re-reads whatever the panel is currently showing, so switching result mode, stress component, or frame updates every pinned number. Readings are interpolated between the nearest solved values rather than copied from a single node. Stress is averaged over the elements around the spot, so it can read below the highest element value. You cannot place a pin while playback is running, and pins are cleared when the run, model, mesh, or variant changes.",
+    body: "Click the result surface to pin a reading at that spot; up to 20 pins. Each pin re-reads whatever the panel is currently showing, so switching result mode, stress component, or frame updates every pinned number. Of a load over time each pin has a column in the table, with its reading at every saved moment. Readings are interpolated between the nearest solved values rather than copied from a single node. Stress is averaged over the elements around the spot, so it can read below the highest element value. You cannot place a pin while playback is running, and pins are cleared when the run, model, mesh, or variant changes.",
     visual: "results"
   },
   sectionPlane: {

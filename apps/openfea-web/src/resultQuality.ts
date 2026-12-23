@@ -3,7 +3,7 @@ import { SIGNIFICANT_RELATIVE_RESIDUAL, classifyResultProvenance, isBucklingResu
 import type { DisplayModel, FrequencyResponseSummary, ModalMassParticipation, NonlinearSummary, ResultSummary, SolveRecord, StructuralResultSummary, Study } from "@openfea/schema";
 import { drivenByImposedMotion } from "@openfea/study-core";
 import { formatPercent } from "./meshConvergenceAnalysis";
-import { MODAL_DIRECTIONS, cumulativeParticipation } from "./modalMassParticipation";
+import { MODAL_DIRECTIONS, cumulativeParticipation, massShareText } from "./modalMassParticipation";
 import { INVALID_REACTION_WARNING, hasInvalidReactionForce, hasUnavailableReactionDiagnostic, resultTierChip } from "./resultProvenance";
 import { joinWords } from "./textCase";
 import { formatResultMetric, formatResultNumber, lengthForUnits, type UnitSystem } from "./unitDisplay";
@@ -418,7 +418,7 @@ function effectiveMassLine(participation: ModalMassParticipation): QualityLine {
   return {
     id: "effective_mass",
     label: "Cumulative effective mass",
-    value: MODAL_DIRECTIONS.map((direction, index) => `${direction} ${Math.floor(captured[index]! * 100 + 1e-6)}%`).join(", "),
+    value: MODAL_DIRECTIONS.map((direction, index) => `${direction} ${massShareText(captured[index]!)}`).join(", "),
     status: low.length ? "check" : "pass",
     detail: low.length
       ? `Below 90% of the mass free to move in ${joinWords(low)}. A response to base motion or loads in ${low.length === 1 ? "that direction" : "those directions"} needs more modes.`

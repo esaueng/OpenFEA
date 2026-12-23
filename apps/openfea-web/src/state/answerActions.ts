@@ -145,7 +145,7 @@ function act(workspace: ActionWorkspace, action: StripAction): void {
       const finer = finerMeshSizing(studyOf(state)!.meshSettings, action.beyondCheck);
       return finer && select.canRun(state) ? runWith(() => documents.setMeshSizing(finer)) : open("mesh");
     }
-    case "run_on_mesh": return runWith(() => documents.setMeshSizing({ preset: action.preset }));
+    case "run_on_mesh": return runWith(() => documents.setMeshSizing({ preset: action.preset, targetSizeMm: action.targetSizeMm }));
     case "run_with_settings": return runWith(() => documents.updateSolverSettings(action.settings));
     case "edit_setting": return openField("run", `input[name="${action.key}"]`);
     case "edit_support": return entries.open({ kind: "support", id: action.entryId }, true);
@@ -195,6 +195,26 @@ function act(workspace: ActionWorkspace, action: StripAction): void {
 /** What is asked for is shown on the part, not beside another run. The table it was asked in stays. */
 function leaveComparison(store: Workspace["store"]): void {
   store.update((state) => (state.comparison ? patchSlice(withMessage(withoutComparison(state), "The comparison is closed."), "sheet", state.sheet) : state));
+}
+
+/** Shows a shape on the part. */
+export function showShape({ store, viewer }: Pick<Workspace, "store" | "viewer">, modeIndex: number): void {
+  leaveComparison(store);
+  viewer.selectMode(modeIndex);
+}
+
+/** Shows a moment of a load over time, or of the swing of a shape, and stops there. */
+export function showFrame({ store, viewer, playback }: Pick<Workspace, "store" | "viewer" | "playback">, frameIndex: number): void {
+  leaveComparison(store);
+  viewer.setPlainView(null);
+  playback.pause();
+  playback.showFrame(frameIndex);
+}
+
+/** Marks the two sides of a contact on the part, or nothing any more. */
+export function showContact({ store, selection }: Pick<Workspace, "store" | "selection">, sides: readonly string[]): void {
+  leaveComparison(store);
+  selection.markSurfaces(sides);
 }
 
 const STRESS: Pick<ResultQuantity, "resultMode" | "stressComponent"> = { resultMode: "stress", stressComponent: "von_mises" };

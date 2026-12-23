@@ -7,39 +7,54 @@ export interface CurveTick {
   label: string;
 }
 
-/** A frequency response laid out in the unit square, for the panel and the report to draw. */
-export interface ResponseCurve {
-  points: Array<{ x: number; y: number }>;
-  /** Index of the largest amplitude in `points`. */
+/** Values over a frequency or a time, laid out in the unit square for the table under the part and the report to draw. */
+export interface ValueCurve {
+  points: Array<{ x: number; y: number; /** Higher than the scale goes. */ isCut?: boolean }>;
+  /** Index of the largest value in `points`. */
   peak: number;
   xTicks: CurveTick[];
   yTicks: CurveTick[];
   logarithmic: boolean;
+  /** Where the asked value lies; absent where it is off the scale. */
+  asked?: number;
+  /** Where the scale ends, if values go past it. */
+  cutAbove?: number;
 }
 
 /** Amplitudes spread wider than this need a logarithmic axis to stay readable away from the peaks. */
 const LOG_AXIS_SPREAD = 30;
 const TARGET_TICKS = 5;
+/** An asked value farther over the largest one would press the curve flat. */
+const ASKED_REACH = 3;
 
-export function responseCurve({ frequenciesHz, displacementAmplitudes: amplitudes }: Pick<FrequencyResponseSummary, "frequenciesHz" | "displacementAmplitudes">): ResponseCurve {
-  const [start, end] = [frequenciesHz[0]!, frequenciesHz.at(-1)!];
+/** `top` is where the scale ends at the latest; higher values are marked as cut. */
+export function valueCurve(xs: readonly number[], values: readonly number[], { asked, top: limit = Infinity, mayBeLogarithmic = false }: { asked?: number; top?: number; mayBeLogarithmic?: boolean } = {}): ValueCurve {
+  const [start, end] = [xs[0]!, xs.at(-1)!];
   const span = end - start || 1;
-  const highest = Math.max(...amplitudes);
-  const lowest = Math.min(...amplitudes);
-  const logarithmic = lowest > 0 && highest / lowest > LOG_AXIS_SPREAD;
-  const bottom = logarithmic ? Math.floor(Math.log10(lowest)) : 0;
-  const top = logarithmic ? Math.ceil(Math.log10(highest) + 0.02) : highest * 1.08 || 1;
-  const height = (amplitude: number) => ((logarithmic ? Math.log10(amplitude) : amplitude) - bottom) / (top - bottom);
+  const drawn = values.map((value) => Math.min(value, limit));
+  const [least, most] = [Math.min(...drawn), Math.max(...drawn)];
+  const isOnScale = asked !== undefined && asked > 0 && asked <= Math.max(most, 0) * ASKED_REACH;
+  const [lowest, highest] = isOnScale ? [Math.min(least, asked), Math.max(most, asked)] : [least, most];
+  const logarithmic = mayBeLogarithmic && least > 0 && most / least > LOG_AXIS_SPREAD;
+  const bottom = logarithmic ? Math.floor(Math.log10(lowest)) : Math.min(0, lowest * 1.08);
+  const top = logarithmic ? Math.ceil(Math.log10(highest) + 0.02) : Math.max(0, highest * 1.08) || (bottom < 0 ? 0 : 1);
+  const height = (value: number) => ((logarithmic ? Math.log10(value) : value) - bottom) / (top - bottom);
   return {
-    points: frequenciesHz.map((frequency, index) => ({ x: (frequency - start) / span, y: height(amplitudes[index]!) })),
-    peak: amplitudes.indexOf(highest),
-    xTicks: linearTicks(start, end).map((frequency) => ({ at: (frequency - start) / span, label: formatDisplayNumber(frequency) })),
+    points: xs.map((x, index) => ({ x: (x - start) / span, y: height(drawn[index]!), ...(values[index]! > limit ? { isCut: true } : {}) })),
+    peak: values.indexOf(Math.max(...values)),
+    xTicks: linearTicks(start, end).map((x) => ({ at: (x - start) / span, label: formatDisplayNumber(x) })),
     yTicks: logarithmic
       ? decadeTicks(bottom, top).map((decade) => ({ at: (decade - bottom) / (top - bottom), label: decadeLabel(decade) }))
-      : linearTicks(0, top).map((amplitude) => ({ at: height(amplitude), label: formatDisplayNumber(amplitude) })),
-    logarithmic
+      : linearTicks(bottom, top).map((value) => ({ at: height(value), label: formatDisplayNumber(value) })),
+    logarithmic,
+    ...(isOnScale ? { asked: height(asked) } : {}),
+    ...(values.some((value) => value > limit) ? { cutAbove: limit } : {})
   };
 }
+
+/** The largest amplitude anywhere on the part over the swept frequencies. */
+export const responseCurve = ({ frequenciesHz, displacementAmplitudes }: Pick<FrequencyResponseSummary, "frequenciesHz" | "displacementAmplitudes">, asked?: number): ValueCurve =>
+  valueCurve(frequenciesHz, displacementAmplitudes, { asked, mayBeLogarithmic: true });
 
 function linearTicks(start: number, end: number): number[] {
   const rough = (end - start) / TARGET_TICKS;
@@ -60,8 +75,8 @@ function decadeLabel(decade: number): string {
   return decade >= -3 && decade <= 4 ? String(Number((10 ** decade).toPrecision(1))) : `1e${decade}`;
 }
 
-/** The point of the sweep nearest `x`, a fraction of its frequency range. */
-export function nearestCurvePoint(curve: ResponseCurve, x: number): number {
+/** The point of the curve nearest `x`, a fraction of its range. */
+export function nearestCurvePoint(curve: Pick<ValueCurve, "points">, x: number): number {
   let nearest = 0;
   for (let index = 1; index < curve.points.length; index += 1) {
     if (Math.abs(curve.points[index]!.x - x) < Math.abs(curve.points[nearest]!.x - x)) nearest = index;

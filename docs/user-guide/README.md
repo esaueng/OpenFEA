@@ -83,12 +83,13 @@ In the outline:
 - On narrow screens it opens as a drawer.
 
 **The tables** open from the row of tabs at the bottom, above that row and under
-the part: [Loads and cases](#load-cases), [Mesh check](#mesh), [Runs](#runs),
+the part: the [table of the analysis](#the-table-of-the-analysis),
+[Loads and cases](#load-cases), [Mesh check](#mesh), [Runs](#runs),
 [Element shapes](#mesh) and **Log**. A second click or Esc closes one. Drag its upper edge, or move the
 edge with the arrow keys, for more or less room. In a narrow window the table
 takes the place of the panel, and closes when you open a section, a load or a
 support; what you typed in a form is still there after it. The number behind a
-name says how many load cases, meshes, runs, poor elements or lines it holds. The rest of
+name says how many shapes, moments, load cases, meshes, runs, poor elements or lines it holds. The rest of
 the row says what is going on. **Log** keeps those messages; it can be copied
 and cleared.
 
@@ -491,7 +492,8 @@ The elements can be shown while the mesh is in this browser, not in a project
 opened from a file; run it again then. An element that is folded over is the
 exception to the limits: the solver rejects it, and the mesh needs another size.
 
-**Mesh check** (for static stress) solves one load case on the coarse, medium and
+**Mesh check** says whether the result still depends on the mesh. For static stress
+of a material that does not yield it solves one load case on the coarse, medium and
 fine presets: press **Check with finer meshes** there or under **Mesh**. The
 table has what each mesh found, and what changes from mesh to mesh.
 
@@ -537,6 +539,15 @@ connection or a solver setting. The [answer](#the-answer) goes by the last two
 meshes: they agree when the largest movement differs by no more than 2% and the
 stress it judges by no more than 5%, and the run is that close to the finest one.
 A run on a still finer mesh counts as one more mesh of the check.
+
+For every other analysis, and for a part that yields, the check compares two runs that
+differ only in the mesh. Run the study, change the mesh and run it again, or press the
+button there: it names the mesh that is worth trying next. The table then has both
+runs side by side, with each natural frequency or load factor, the largest movement or
+the temperatures, and how much each changed. Runs that are far apart ask for a third,
+finer one. Two meshes of nearly the same size show nothing about each other: the button
+then names an element size that differs enough. The answer above the part uses the same
+comparison.
 
 ### Solver settings
 
@@ -664,9 +675,9 @@ scaled from the result, so confirm it with a run.
 | - | - |
 | Static stress | Stress (von Mises, principal and tensor components), displacement, safety factor. Contact pressure and permanent strain where they apply |
 | Buckling | The load factor of each shape. The lowest decides: at 3 the part buckles under three times your loads, below 1 before they are reached. Of a temperature it multiplies the difference from the stress-free temperature. Real parts are never perfectly straight and buckle earlier |
-| Vibration | Frequencies, shapes and how much of the mass each shape moves. The size of a shape has no physical meaning |
+| Vibration | Frequencies, shapes and how much of the free mass each shape moves. The size of a shape has no physical meaning |
 | Frequency response | Amplitude against frequency, with the peaks marked, and the stress and displacement at the frequency where the part moves most |
-| Load over time | The saved moments, with velocity and acceleration |
+| Load over time | The saved moments, each value over time, with velocity and acceleration |
 | Heat | Temperature, heat flow, and how well heat in and heat out balance |
 
 If a run with contact cannot carry the full load, the result is the last state
@@ -748,6 +759,30 @@ At the view you also find:
   show: while an animation plays, for older results, and for very large runs
   that keep only their peak frame.
 - **Probes.** Click the part to read a value, on its surface and not on a cut.
+
+### The table of the analysis
+
+Most analyses have a table of their own, the first in the row of
+[tables](#the-workspace) at the bottom. It opens by itself after the first run,
+unless you have opened or closed a table before, and is then as high as what is in it.
+After that it stays as you leave it. On a phone it stays closed until you open it.
+
+| Table | Has |
+| - | - |
+| **Buckling shapes** | At how many times the load each shape buckles, the load then, and where the material yields between them. Shapes after that line do not count: the material gives way first |
+| **Natural frequencies** | Each frequency, how far it is from the band you want to keep free, how the part moves and what share of the mass moves along X, Y and Z |
+| **Frequencies** | The largest movement at each frequency as a curve, with the goal as a dashed line and the natural frequencies beside it |
+| **Over time** | A curve of the quantity on the part, with a dot for each saved moment, and the moments beside it. Every point you pin on the part has a column. A stress that is kept on the surface only is marked as averaged there |
+| **Contacts** | For static stress with contacts that can open: what each carries, how much of it touches, the highest pressure, the largest gap and how much slides |
+
+Click a shape or a moment, or go through them with the arrow keys, and the part
+shows it. The bar and the row under the part follow, and the table follows them.
+Point at the curve of the frequencies to read it, press on the one over time to go to
+a moment, or use the arrow keys on either. A contact marks its two faces on the part.
+While you [compare](#compare-two-runs-or-load-cases) two runs, a shape or a moment
+takes you back to the open result.
+
+In a narrow window **Curve** and **Numbers** take turns.
 
 ### How far to trust them
 
