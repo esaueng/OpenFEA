@@ -134,26 +134,32 @@ The answer strip asks for one thing at a time and has the button that answers it
 1. **Is this its real size?** Only for a STEP file you just loaded, with its
    dimensions in the view. **Yes** ends the question, and so does going on with
    the setup. **No** leads to **Geometry**: export the part again in the right
-   unit and load it as a new part. OpenFEA does not scale a STEP file.
+   unit and choose **Replace part**. OpenFEA does not scale a STEP file.
 2. **What is it made of?** Four usual materials, or **All materials**. A click
-   gives the material to every body that has none.
+   gives the material to every body that has none. If another study of the part
+   has a material, that one comes first, such as **Aluminum 6061, as in Static
+   Stress**.
 3. **What holds it?** and **What pushes or pulls on it?** Click that face. If
    another study of the part has supports and loads already, **Take over from …**
-   copies those this analysis can use and says what it left out.
+   copies those this analysis can use, with the connections if this study has
+   none, and says what it left out or changed.
 4. **Give L1 a size.** For a load without one.
 5. **The part can slide along X.** See [a part that can move](#a-part-that-can-move).
 
 The questions are an offer. You can do everything in any order, and a question
 goes away when its gap is closed. **2 missing** beside the question lists all that
-is still to do; choose one to go there. **Results** shows the same list before a
-run, with the total load, what holds the part and the mesh the run will use.
+is still to do. Choose one to go there; a row that says **Hold it there too**
+does it at once. **Results** shows the same list before a run, with the loads,
+what holds the part and the mesh the run will use. The loads of one load case are
+added up as arrows, so equal loads from opposite sides cancel out.
 
 ### Pick a face
 
 Click a face, in any section and also on a result. A card opens beside the click.
 It names the face and its size and has what you can do there. In **Results** and
 **Connections** a click has a use of its own, see below; there a right click or a
-long press opens the card.
+long press opens the card. **Results** opens it with a click too until there is a
+result.
 
 - **Hold** fixes the face at once. **Force**, **Pressure** and the types under
   **⋯** open their form for this face with the cursor in its size. A thermal
@@ -255,13 +261,16 @@ needs at least one of the two.
 OpenFEA looks at the faces of the supports and connections and works out how the
 part, or one body of it, could still move as a whole. An arrow at the part shows
 the direction, a double arrow for sliding and an arc for turning, and **Supports**
-in the outline says for example "Free along X".
+in the outline says for example "X free". The arrow also shows over an outdated
+result.
 
 - When the load pushes that way, a run has no single answer. The strip says so
   and offers **Hold it there too** if one of the supports can hold that direction
-  as well. It is one undo step.
+  as well, such as "FS 1 also holds X". It is one undo step. Otherwise add a
+  support, or tie the bodies that slide.
 - When the load does not push that way, you can run. The stresses are valid, and
-  the displacements are only relative.
+  the displacements are only relative. The answer then says so, and a goal for
+  the movement stays undecided.
 
 The check needs a load, and it does not see everything: a run can still stop
 because something is free to move. Then the strip says so in general words.
