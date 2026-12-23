@@ -40,11 +40,11 @@ describe("AppErrorBoundary", () => {
     expect(html).toContain("Something in the app crashed.");
     expect(html).toContain("Reload OpenFEA");
     // The message is surfaced, not swallowed.
-    expect(html).toContain("viewer exploded");
+    expect(html).toMatch(/<details><summary>Reported error<\/summary><code>viewer exploded<\/code>/);
     // And it says where the user's work stands rather than leaving them guessing.
     expect(html).toContain("still autosaved in this browser");
 
     boundary.state = { error, autosavePresent: false };
-    expect(renderToStaticMarkup(boundary.render() as JSX.Element)).toContain("start from the home screen");
+    expect(renderToStaticMarkup(boundary.render() as JSX.Element)).toContain("open the start page");
   });
 });

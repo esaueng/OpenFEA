@@ -16,6 +16,7 @@ const rightPanel = [
   "panels/RightPanelProps.tsx"
 ].map((relative) => readFileSync(resolve(__dirname, "../components", relative), "utf8")).join("\n");
 const sheetCss = readFileSync(resolve(__dirname, "sheet.css"), "utf8");
+const dialogsCss = readFileSync(resolve(__dirname, "dialogs.css"), "utf8");
 const storageCss = readFileSync(resolve(__dirname, "storage.css"), "utf8");
 const keysCss = readFileSync(resolve(__dirname, "keys-dialog.css"), "utf8");
 
@@ -68,7 +69,7 @@ describe("app CSS", () => {
     // readable in one place. Bare z-index values are still allowed for ordering
     // siblings inside a single component's stacking context.
     const scale = ["--z-base", "--z-viewer-overlay", "--z-sticky-topbar", "--z-viewer-import-overlay",
-      "--z-popover-backdrop", "--z-popover", "--z-modal-backdrop", "--z-gallery-backdrop",
+      "--z-popover-backdrop", "--z-popover", "--z-modal-backdrop",
       "--z-tooltip", "--z-skip-link"];
     const depths = scale.map((name) => {
       const match = tokens.match(new RegExp(`${name}:\\s*(\\d+);`));
@@ -82,10 +83,20 @@ describe("app CSS", () => {
     expect(bareDepths.every((depth) => depth === 1), `unnamed app layer depth in app.css: ${bareDepths.filter((depth) => depth !== 1).join(", ")}`).toBe(true);
   });
 
+  test("draws every dialog from one sheet", () => {
+    for (const [sheet, selector] of [[dialogsCss, ".workflow-modal-backdrop"], [css, ".shortcut-popover-backdrop"], [readFileSync(resolve(__dirname, "command-palette.css"), "utf8"), ".command-palette-backdrop"]] as const) {
+      expect(baseRule(selector, sheet), selector).toMatch(/background:\s*var\(--color-backdrop\)/);
+    }
+    // No weight above medium, no pill, and only type steps of the scale.
+    expect(dialogsCss).not.toMatch(/font-weight:\s*\d|999px|font-size:\s*[\d.]/);
+    // A dialog's own width wins, whichever sheet is loaded first.
+    expect(dialogsCss).toContain(":where(.workflow-modal) {");
+  });
+
   test("modal dialogs cover every popover, the storage card included", () => {
     const depth = (name: string) => Number(tokens.match(new RegExp(`${name}:\\s*(\\d+);`))?.[1]);
     expect(baseRule(".storage-recovery-card", storageCss)).toMatch(/z-index:\s*var\(--z-popover\)/);
-    expect(baseRule(".workflow-modal-backdrop")).toMatch(/z-index:\s*var\(--z-modal-backdrop\)/);
+    expect(baseRule(".workflow-modal-backdrop", dialogsCss)).toMatch(/z-index:\s*var\(--z-modal-backdrop\)/);
     expect(depth("--z-modal-backdrop")).toBeGreaterThan(depth("--z-popover"));
     expect(depth("--z-popover")).toBeGreaterThan(depth("--z-popover-backdrop"));
   });
@@ -183,7 +194,7 @@ describe("app CSS", () => {
     const paletteCss = readFileSync(resolve(__dirname, "command-palette.css"), "utf8");
     expect(shellRule(".outline-row.selected")).toMatch(bar);
     expect(baseRule('.command-palette-list li[aria-selected="true"]', paletteCss)).toMatch(bar);
-    expect(baseRule(".material-list button.active")).toMatch(bar);
+    expect(baseRule('.dialog-list button[aria-pressed="true"]', dialogsCss)).toMatch(bar);
     expect(baseRule('.modal-mode-table button[aria-pressed="true"]')).toMatch(bar);
     expect(shellRule(".study-type-option:has(input:checked)")).toMatch(ring);
     expect(baseRule(".material-process-option.active")).toMatch(ring);
@@ -200,7 +211,8 @@ describe("app CSS", () => {
     expect(baseRule(".segmented")).toMatch(/overflow:\s*hidden;/);
     expect(baseRule(".segmented button:focus-visible")).toMatch(/outline-offset:\s*-4px;/);
     expect(baseRule(".segmented button.active:focus-visible")).toMatch(/outline-color:\s*var\(--color-on-action\);/);
-    expect(cssRule(".outline-row:focus-visible,\n.breadcrumb-button:focus-visible,\n.base-material-selector:focus-visible,\n.material-list button:focus-visible")).toMatch(/outline-offset:\s*-2px;/);
+    expect(cssRule(".outline-row:focus-visible,\n.breadcrumb-button:focus-visible,\n.base-material-selector:focus-visible")).toMatch(/outline-offset:\s*-2px;/);
+    expect(baseRule(".dialog-list button:focus-visible", dialogsCss)).toMatch(/outline-offset:\s*-2px;/);
   });
 
   test("marks a wrong value on the box of its field and gives the reason a sign", () => {
@@ -436,19 +448,16 @@ describe("app CSS", () => {
     expect(css).not.toMatch(/font-weight:\s*600;/);
     expect(css).not.toMatch(/line-height:\s*1\.(35|45);/);
 
-    // Zero-use tokens are gone; --radius-pill is NOT dead (one real consumer) and is 10px,
-    // so the 999px pills must keep their literal or they visibly square off.
+    // Zero-use tokens are gone.
     expect(tokens).not.toContain("--sp-7:");
     expect(tokens).not.toContain("--log-drawer-h:");
     expect(css).toMatch(/border-radius:\s*999px/);
   });
 
-  test("keeps one eyebrow recipe and one card recipe rather than a copy per component", () => {
-    // The mono/mini/tracked/uppercase eyebrow was retyped across twelve rules. It lives in
-    // one grouped rule now; each component still owns its own colour and layout, and every
-    // class name is unchanged because the assertions here look selectors up literally.
-    const eyebrowCopies = [...css.matchAll(/letter-spacing:\s*var\(--ls-eyebrow\);/g)].length;
-    expect(eyebrowCopies).toBeLessThanOrEqual(4);
+  test("sets headings in sentence case and keeps one card recipe rather than a copy per component", () => {
+    // The mono, tracked, uppercase line above a title was retyped across twelve rules.
+    for (const sheet of [css, dialogsCss, storageCss]) expect(sheet).not.toMatch(/letter-spacing:(?!\s*0;)/);
+    expect([...`${css}${dialogsCss}${storageCss}`.matchAll(/([^{}]*)\{[^}]*text-transform:\s*uppercase/g)].map((match) => match[1]!.trim())).toEqual([".beta-tag"]);
 
     // .section-title used to be declared twice: once beside .panel-eyebrow and again in
     // .editable-list h3, which re-declared all five properties at equal specificity later
@@ -556,12 +565,6 @@ describe("app CSS", () => {
     // Button labels stay at 13px so the two-up view grid and Back/Next fit one line.
     expect(baseRule(":where(.side-panel) button")).toMatch(/font-size:\s*var\(--fs-sm\);/);
 
-    // No uppercase tracked eyebrows inside the panel; the chrome keeps them.
-    const eyebrowGroup = css.replace(/\/\*[\s\S]*?\*\//g, "").match(/^[^{}]*\{\s*font-family:\s*var\(--font-mono\);\s*font-size:\s*var\(--fs-mini\);\s*letter-spacing:\s*var\(--ls-eyebrow\);\s*text-transform:\s*uppercase;\s*\}/m)?.[0] ?? "";
-    expect(eyebrowGroup).toContain(".app-crash-eyebrow");
-    for (const selector of [".panel-section h2", ".section-title", ".editable-list h3"]) {
-      expect(eyebrowGroup, selector).not.toContain(selector);
-    }
   });
 });
 

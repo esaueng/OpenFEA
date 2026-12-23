@@ -16,9 +16,7 @@ img {
   display: flex;
   align-items: center;
   justify-content: center;
-  color: var(--color-text-subtle);
-  font-family: var(--font-mono);
-  font-size: var(--fs-xs);
+  color: var(--color-text);
   background: var(--color-bg);
 }
 
@@ -47,281 +45,6 @@ img {
   margin: 0;
   font-size: var(--fs-display);
   font-weight: var(--fw-medium);
-}
-
-/* One eyebrow. This recipe was retyped across twelve rules; each of them still owns its
-   own colour and layout, but the type treatment lives here so changing it is one edit.
-   Every class name is unchanged — the pinned CSS tests look selectors up literally. */
-.app-crash-eyebrow,
-.app-crash-detail span {
-  font-family: var(--font-mono);
-  font-size: var(--fs-mini);
-  letter-spacing: var(--ls-eyebrow);
-  text-transform: uppercase;
-}
-
-.workflow-modal-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: var(--z-modal-backdrop);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: var(--sp-5);
-  background: rgba(0, 0, 0, 0.58);
-}
-
-.workflow-modal {
-  width: min(980px, calc(100vw - 48px));
-  max-height: calc(100vh - 48px);
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  color: var(--color-text);
-  background: var(--color-surface);
-  border: var(--border-thin);
-  border-radius: var(--radius-overlay);
-  box-shadow: var(--shadow-panel);
-}
-
-.workflow-modal-header,
-.workflow-modal-footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--sp-4);
-  padding: var(--sp-4);
-  border-bottom: var(--border-thin);
-}
-
-.workflow-modal-header h2,
-.material-list-pane h3,
-.material-preview-pane h3 {
-  margin: 0;
-  color: var(--color-text);
-}
-
-/* A dialog title set at body size read as one more line of copy. */
-.workflow-modal-header h2 {
-  font-size: var(--fs-lg);
-}
-
-.workflow-modal-footer {
-  border-top: var(--border-thin);
-  border-bottom: 0;
-}
-
-.material-library-layout {
-  min-height: 0;
-  display: grid;
-  grid-template-columns: minmax(250px, 34%) minmax(0, 1fr);
-  overflow: hidden;
-}
-
-.material-list-pane {
-  min-height: 0;
-  overflow: auto;
-  border-right: var(--border-thin);
-  background: var(--color-surface-2);
-}
-
-.material-list-pane h3 {
-  padding: var(--sp-25) var(--sp-4);
-  color: var(--color-text-muted);
-  font-size: var(--fs-xs);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  border-bottom: var(--border-thin);
-}
-
-.material-list button {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  padding: 9px var(--sp-4);
-  color: var(--color-text);
-  background: transparent;
-  border: 0;
-  border-bottom: var(--border-thin);
-  text-align: left;
-}
-
-.material-list button:hover:not(.active),
-.material-list button:focus-visible:not(.active) {
-  background: var(--color-surface-hover);
-}
-
-.material-list button.active {
-  background: var(--color-selected);
-  box-shadow: inset 3px 0 0 var(--color-text);
-}
-
-.material-preview-pane {
-  min-height: 0;
-  overflow: auto;
-  padding: var(--sp-5);
-}
-
-.material-search {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-2);
-  padding: var(--sp-3);
-  border-bottom: var(--border-thin);
-}
-
-.material-search input {
-  min-width: 0;
-  flex: 1;
-  color: var(--color-text);
-  background: transparent;
-  border: 0;
-  outline: none;
-}
-
-.material-search:focus-within {
-  border-color: var(--color-text);
-  /* The field inside has no box of its own, so the row carries the 2px focus ring. */
-  box-shadow: inset 0 0 0 2px var(--color-text);
-}
-
-.material-list-group + .material-list-group h3 {
-  border-top: var(--border-thin);
-}
-
-.material-list button > span,
-.material-list button strong,
-.material-list button small {
-  min-width: 0;
-  display: block;
-}
-
-.material-list button strong {
-  color: inherit;
-  font-size: var(--fs-sm);
-  font-weight: var(--fw-medium);
-}
-
-.material-list button small {
-  margin-top: 3px;
-  color: var(--color-text-muted);
-  font-size: var(--fs-xs);
-}
-
-.material-list-empty {
-  margin: 0;
-  padding: var(--sp-4);
-  color: var(--color-text-muted);
-  font-size: var(--fs-sm);
-  line-height: var(--lh-loose);
-}
-
-.material-preview-category {
-  margin: 5px 0 var(--sp-4);
-  color: var(--color-text-muted);
-  font-size: var(--fs-sm);
-}
-
-.material-preview-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(150px, auto);
-  gap: var(--sp-4);
-  align-items: baseline;
-  padding: 11px 0;
-  border-bottom: var(--border-thin);
-}
-
-.material-preview-row span {
-  color: var(--color-text-muted);
-}
-
-.material-compatible-processes {
-  display: grid;
-  gap: var(--sp-2);
-  margin-top: var(--sp-5);
-}
-
-.material-compatible-processes ul {
-  display: grid;
-  gap: 0;
-  margin: 0;
-  padding: 0;
-  overflow: hidden;
-  list-style: none;
-  background: var(--color-surface-2);
-  border: var(--border-thin);
-  border-radius: var(--radius-sm);
-}
-
-.material-compatible-processes li {
-  padding: 9px 11px;
-  color: var(--color-text);
-  font-size: var(--fs-sm);
-}
-
-.material-compatible-processes li + li {
-  border-top: var(--border-thin);
-}
-
-.assigned-volumes {
-  display: grid;
-  gap: var(--sp-2);
-  margin-top: var(--sp-5);
-}
-
-.assigned-volumes span {
-  padding: var(--sp-25) var(--sp-3);
-  color: var(--color-text);
-  background: var(--color-surface-2);
-  border: var(--border-strong);
-  border-radius: var(--radius-sm);
-}
-
-.material-unverified,
-.material-editor-profile {
-  color: var(--color-warning);
-  font-size: var(--fs-sm);
-}
-
-.material-editor {
-  display: grid;
-  gap: var(--sp-3);
-}
-
-.material-editor label {
-  display: grid;
-  gap: var(--sp-15);
-  color: var(--color-text-muted);
-  font-size: var(--fs-sm);
-}
-
-.material-editor input,
-.material-editor select {
-  width: 100%;
-}
-
-.material-editor-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--sp-2);
-  margin-top: var(--sp-4);
-}
-
-.material-editor-error {
-  margin: 0;
-  color: var(--color-error);
-}
-
-@media (max-width: 860px) {
-  .material-library-layout {
-    grid-template-columns: 1fr;
-  }
-
-  .material-list-pane {
-    max-height: 280px;
-    border-right: 0;
-    border-bottom: var(--border-thin);
-  }
 }
 
 /* `color` is re-declared here, not just inherited from html/body: body resolves
@@ -585,7 +308,7 @@ img {
   position: fixed;
   z-index: var(--z-popover-backdrop);
   inset: 0;
-  background: rgba(0, 0, 0, 0.28);
+  background: var(--color-backdrop);
 }
 
 .shortcut-popover-close {
@@ -2465,8 +2188,7 @@ button:disabled,
 /* These fill a box that clips what is drawn outside them. */
 .outline-row:focus-visible,
 .breadcrumb-button:focus-visible,
-.base-material-selector:focus-visible,
-.material-list button:focus-visible {
+.base-material-selector:focus-visible {
   outline-offset: -2px;
 }
 
@@ -3295,216 +3017,6 @@ button:disabled,
     min-height: 0;
   }
 }
-.validation-gallery-backdrop {
-  z-index: var(--z-gallery-backdrop);
-}
-
-.validation-gallery {
-  width: min(1040px, calc(100vw - 32px));
-  max-height: min(760px, calc(100vh - 32px));
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto;
-  overflow: hidden;
-  border: var(--border-strong);
-  border-radius: var(--radius-overlay);
-  background: var(--color-surface);
-  box-shadow: 0 24px 80px rgb(0 0 0 / 42%);
-}
-
-.validation-gallery-header,
-.validation-gallery-footer {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-3);
-  padding: var(--sp-4) 18px;
-  border-bottom: var(--border-thin);
-}
-
-.validation-gallery-header > span:nth-child(2) {
-  display: grid;
-  gap: 2px;
-  flex: 1;
-}
-
-.validation-gallery-header small,
-.validation-gallery-footer p,
-.validation-benchmark-list small,
-.validation-run-meta small {
-  color: var(--color-text-muted);
-}
-
-.validation-gallery-heading-icon {
-  display: grid;
-  place-items: center;
-  width: 34px;
-  height: 34px;
-  border-radius: var(--card-radius);
-  color: var(--color-text);
-  background: var(--color-surface-2);
-}
-
-.validation-gallery-body {
-  display: grid;
-  grid-template-columns: 290px minmax(0, 1fr);
-  min-height: 0;
-}
-
-.validation-benchmark-list {
-  overflow: auto;
-  padding: var(--sp-3);
-  border-right: var(--border-thin);
-  background: var(--color-surface-2);
-}
-
-.validation-benchmark-list button {
-  width: 100%;
-  display: grid;
-  grid-template-columns: auto 1fr;
-  align-items: center;
-  gap: var(--sp-25);
-  padding: var(--sp-3);
-  border: 1px solid transparent;
-  border-radius: var(--card-radius);
-  color: var(--color-text);
-  text-align: left;
-  background: transparent;
-}
-
-.validation-benchmark-list button:hover {
-  background: var(--color-surface-hover);
-}
-
-.validation-benchmark-list button[aria-current="true"] {
-  background: var(--color-selected);
-  box-shadow: inset 3px 0 0 var(--color-text);
-}
-
-.validation-benchmark-list button span:nth-child(2) {
-  display: grid;
-  gap: 3px;
-}
-
-.validation-status.pass { color: var(--color-success); }
-.validation-status.fail { color: var(--color-error); }
-
-.validation-benchmark-detail {
-  overflow: auto;
-  padding: var(--sp-5);
-}
-
-.validation-benchmark-detail > p {
-  max-width: 720px;
-  color: var(--color-text-subtle);
-}
-
-.validation-detail-title {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--sp-4);
-}
-
-.validation-detail-title h2 {
-  margin: var(--sp-1) 0 0;
-  font-size: 24px;
-}
-
-.validation-detail-title small {
-  color: var(--color-text-muted);
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: .08em;
-}
-
-.validation-pass-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sp-15);
-  padding: var(--sp-15) var(--sp-25);
-  border-radius: 999px;
-  font-size: 12px;
-  font-weight: 700;
-}
-
-.validation-pass-badge.pass { color: var(--color-success); background: var(--color-success-tint); }
-.validation-pass-badge.fail { color: var(--color-error); background: var(--color-error-tint); }
-
-.validation-oracle {
-  display: grid;
-  gap: var(--sp-1);
-  margin: 18px 0;
-  padding: var(--sp-3) 14px;
-  border-left: 2px solid var(--color-border-strong);
-  background: var(--color-surface-2);
-}
-
-.validation-oracle span { color: var(--color-text-subtle); }
-
-.validation-metric-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--sp-25);
-}
-
-.validation-metric-grid article {
-  display: grid;
-  gap: 5px;
-  padding: 14px;
-  border: var(--border-thin);
-  border-radius: var(--card-radius);
-  background: var(--color-surface-2);
-}
-
-.validation-metric-grid article small,
-.validation-metric-grid article span { color: var(--color-text-muted); }
-.validation-metric-grid article strong { font-size: 20px; }
-.validation-metric-grid article span { font-size: 12px; }
-
-.validation-run-meta {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  margin-top: 20px;
-}
-
-.validation-run-meta span { display: grid; gap: 2px; }
-
-/* A flex row put each marker in the gap, where it attached to the previous item
-   ("solver•"). Inline items with a leading separator instead. */
-.validation-detail-list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--sp-1) 0;
-  margin: 0;
-  padding: 0;
-  color: var(--color-text-subtle);
-  list-style: none;
-}
-
-.validation-detail-list li + li::before {
-  content: "·";
-  margin: 0 var(--sp-2);
-  color: var(--color-text-subtle);
-}
-
-.validation-gallery-footer {
-  justify-content: flex-end;
-  border-top: var(--border-thin);
-  border-bottom: 0;
-}
-
-.validation-gallery-footer p {
-  margin: 0 auto 0 0;
-  font-size: 12px;
-}
-
-@media (max-width: 760px) {
-  .validation-gallery-body { grid-template-columns: 1fr; }
-  .validation-benchmark-list { display: flex; border-right: 0; border-bottom: var(--border-thin); }
-  .validation-benchmark-list button { min-width: 220px; }
-  .validation-metric-grid { grid-template-columns: 1fr; }
-}
-
 /* ── App crash screen ──────────────────────────────────────────────────────
    Rendered by AppErrorBoundary when the tree throws. Deliberately not themed
    through .app-shell: the shell is exactly what has just failed to render, so
@@ -3521,69 +3033,44 @@ button:disabled,
 .app-crash-card {
   width: min(460px, 100%);
   display: grid;
+  justify-items: start;
   gap: var(--sp-3);
-  padding: var(--sp-6);
+  padding: var(--sp-5);
   background: var(--color-surface);
   border: var(--border-thin);
-  border-radius: var(--radius-md);
-  box-shadow: var(--shadow-panel);
-}
-
-.app-crash-eyebrow {
-  margin: 0;
-  color: var(--color-error);
+  border-radius: var(--radius-overlay);
 }
 
 .app-crash-card h1 {
   margin: 0;
   font-size: var(--fs-lg);
-  font-weight: var(--fw-medium);
-  line-height: var(--lh-tight);
 }
 
-.app-crash-copy {
+.app-crash-card p {
   margin: 0;
   color: var(--color-text-muted);
-  font-size: var(--fs-base);
-  line-height: var(--lh-normal);
 }
 
-.app-crash-actions {
-  display: flex;
+.app-crash-card details {
+  width: 100%;
+  display: grid;
   gap: var(--sp-2);
 }
 
-.app-crash-actions .primary {
-  padding: 0 var(--sp-4);
-  min-height: var(--control-h-lg);
-  border: var(--border-thin);
-  border-radius: var(--radius-md);
+.app-crash-card summary {
+  min-height: var(--control-h-sm);
 }
 
-.app-crash-detail {
-  display: grid;
-  gap: var(--sp-1);
-  margin: 0;
-  padding-top: var(--sp-3);
-  border-top: var(--border-thin);
-}
-
-.app-crash-detail span {
-  color: var(--color-text-subtle);
-}
-
-.app-crash-detail code {
+.app-crash-card code {
+  display: block;
+  margin-bottom: var(--sp-2);
   overflow-wrap: anywhere;
-  color: var(--color-text);
-  font-family: var(--font-mono);
-  font-size: var(--fs-xs);
-  line-height: var(--lh-normal);
 }
 
-.app-crash-footnote {
-  margin: 0;
-  color: var(--color-text-subtle);
-  font-size: var(--fs-xs);
+@media (max-width: 640px), (pointer: coarse) {
+  .app-crash-card :is(button, summary) {
+    min-height: var(--control-h-touch);
+  }
 }
 
 /* 2026-09 review: workspace-wide notice (D7) and rail step states (D14). */
@@ -3677,32 +3164,6 @@ button:disabled,
 .result-tier-chip.historical,
 .result-tier-chip.unknown {
   border-color: var(--color-warning);
-}
-
-.validation-metric-grid article .validation-metric-tolerance.outside {
-  color: var(--color-error);
-}
-
-/* 2026-09 review D5: confirm before geometry replacement clears the setup. */
-.geometry-replace-dialog {
-  max-width: 480px;
-}
-
-.geometry-replace-body {
-  display: grid;
-  gap: var(--sp-2);
-  padding: var(--sp-3);
-}
-
-.geometry-replace-body .panel-warning {
-  display: flex;
-  gap: var(--sp-2);
-  align-items: flex-start;
-}
-
-.geometry-replace-body .panel-warning > svg {
-  flex: none;
-  margin-top: 2px;
 }
 
 /* 2026-09 review F11: frame stepping beside Play. */

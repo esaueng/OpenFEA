@@ -86,8 +86,6 @@
   --lh-normal: 1.5;
   --lh-loose: 1.7;
 
-  --ls-eyebrow: 0.14em;
-
   /* ── Spacing scale (4-based) ──────────────────────────────
      --sp-15 and --sp-25 are the half-steps the stylesheet had already been writing
      by hand ~115 times; naming them is what lets the component tier below exist. */
@@ -134,13 +132,13 @@
   /* ── Radii ────────────────────────────────────────────── */
   --radius-sm: 2px;
   --radius-md: 2px;
-  --radius-pill: 10px;
-  /* Floating surfaces (dialogs, popovers, the gallery). Controls and cards stay at
-     --radius-md; overlays ranged 4-18px with no rule between them. */
-  --radius-overlay: 8px;
+  /* Floating surfaces (dialogs, popovers). */
+  --radius-overlay: 2px;
 
   /* ── Shadows ──────────────────────────────────────────── */
   --shadow-panel: 0 14px 38px rgba(0, 0, 0, 0.32);
+  /* What lies under an open dialog or popover. */
+  --color-backdrop: rgba(0, 0, 0, 0.45);
 
   /* ── Layout dimensions ────────────────────────────────── */
   --topbar-h: 44px;
@@ -173,7 +171,6 @@
   --z-popover-backdrop: 25;
   --z-popover: 30;
   --z-modal-backdrop: 40;
-  --z-gallery-backdrop: 120;
   --z-tooltip: 1000;
   --z-skip-link: 9999;
 }

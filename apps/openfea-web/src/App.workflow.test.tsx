@@ -159,7 +159,7 @@ describe("opening the workspace", () => {
     cleanup();
     viewer.props = null;
     render(<App />);
-    expect(screen.getByRole("status").textContent).toContain("Restoring your workspace");
+    expect(screen.getByRole("status").textContent).toContain("Opening the workspace…");
     await waitFor(() => expect(viewerProps()?.resultsEligible).toBe(true));
     expect(openItem()).toBe("Results");
     expect(isOutdated()).toBe(false);

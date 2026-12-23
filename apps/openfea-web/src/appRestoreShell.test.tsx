@@ -28,7 +28,7 @@ describe("workspace restore shell", () => {
     const html = renderToStaticMarkup(<App />);
 
     expect(html).toContain('class="workspace-restoring theme-dark"');
-    expect(html).toContain("Restoring your workspace");
+    expect(html).toContain("Opening the workspace…");
     expect(html).not.toContain("Choose a STEP file");
   });
 
