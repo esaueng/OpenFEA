@@ -16,8 +16,6 @@ const USUAL_SIZES = ["desktop", "tablet", "phone"];
  * An entry that no longer matches in one of its views fails like a new fault, so it goes when its fault goes.
  */
 const KNOWN_FAULTS = [
-  { part: 6, kind: "small target", in: ["phone workspace", "phone material panel", "phone result"], what: ".viewer-toolbar button" },
-  { part: 6, kind: "small target", in: ["phone result"], what: ".legend-end" },
   { part: 7, kind: "small target", in: ["phone material panel"], what: ".tooltip-trigger" },
   { part: 7, kind: "small target", in: ["phone dialog"], what: ".material-search input" },
   { part: 7, kind: "small target", in: ["phone result"], what: ".export-menu-trigger" },
@@ -364,6 +362,11 @@ export async function checkLayout({ cdp, callInPage, waitFor, restore }) {
   await restore(solved, { ...ui, themeMode: "light", activeStep: "results", viewMode: "results", resultMode: "stress", runProgress: 100, completedRunId: solved.results.completedRunId });
   await shown(".view-label");
   await check("result");
+  const viewMenu = () => pressed(".result-bar-end > .result-bar-menu:last-child");
+  await check("view menu", { layer: ".popup-menu", sizes: ["phone"], open: viewMenu, close: ".popup-menu [role=menuitemcheckbox]:last-child" });
+  // The menu went with the choice of its last item, the section.
+  await check("section", { layer: ".section-controls", sizes: ["phone", "tablet"] });
+  await pressed(".section-close");
   const place = (nth) => () => pressed(`.phone-places button:nth-child(${nth})`);
   const openTable = async () => {
     await place(3)();

@@ -719,7 +719,7 @@ button.view-label::after {
 
 @media (pointer: coarse) {
   button.view-label::after {
-    inset: -10px;
+    inset: -6px;
   }
 }
 

@@ -2,6 +2,7 @@ import { addAfterEffect, useFrame, useThree } from "@react-three/fiber";
 import { Fragment, type RefObject, useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { convexOutline, isRunOver, layoutLabels, placeBox, type ScreenBox, type ScreenPoint } from "../../../calloutLabelLayout";
+import { COARSE_POINTER_QUERY, matchesMedia } from "../../../hooks/useMediaQuery";
 import type { EntryKind } from "../../../state/outline";
 import { type Store, useStore } from "../../../state/store";
 import type { ThemeMode } from "../../../workspaceViewTypes";
@@ -21,6 +22,8 @@ export interface LabelView {
 }
 export const NO_LABELS: LabelView = { frame: { x: 0, y: 0, width: 0, height: 0 }, labels: [] };
 
+/** Of two labels one over the other a finger then finds each: their targets, in results.css, end where the next label begins. */
+const TOUCHED_LABEL_HEIGHT = 28;
 const WIDEST_LABEL = 250;
 /** How often the labels are asked whether the part hides their place while something moves. After one such time without a move the view rests. */
 const LOOK_MS = 200;
@@ -68,7 +71,9 @@ export function ViewLabelTracker({ store, compact, playing, interacting, reduced
       const floating = box.current;
       const boxId = floating?.dataset.label;
       const boxSize = { width: floating?.offsetWidth ?? 0, height: floating?.offsetHeight ?? 0 };
-      const all = labelsOnScreen(found, sight, camera, viewport, Math.min(WIDEST_LABEL, viewport.width * 0.6));
+      const isTouched = matchesMedia(COARSE_POINTER_QUERY);
+      const all = labelsOnScreen(found, sight, camera, viewport, Math.min(WIDEST_LABEL, viewport.width * 0.6))
+        .map((label) => (isTouched ? { ...label, height: TOUCHED_LABEL_HEIGHT } : label));
       const boxed = all.find(({ id }) => id === boxId);
       const labels = all.filter((label) => label !== boxed);
       const obstacles = [...(shell ? obstaclesIn(shell, bounds, floating) : []), ...(hasViewCube ? [viewCubeBox(viewport, compact)] : [])];
