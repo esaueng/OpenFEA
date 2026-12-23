@@ -1,6 +1,7 @@
 import { StudySchema, type DisplayModel, type Study } from "@openfea/schema";
 import { validateStudy } from "@openfea/study-core";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
+import { COARSE_POINTER_QUERY } from "../hooks/useMediaQuery";
 import { studyDiagnostics } from "../runReadiness";
 import { gapsOf, meshGaps, missingText } from "./gaps";
 
@@ -64,6 +65,15 @@ describe("what is asked for", () => {
     const preload = (value?: number) => ({ ...readyStaticStudy, loads: [{ ...load!, type: "bolt_preload", parameters: { ...load!.parameters, value } }] }) as Study;
     expect(gapsFor(preload())).toMatchObject([{ missing: "size", taskOfEntry: "Type the preload" }, { missing: "face" }]);
     expect(gapsFor(preload(500))).toMatchObject([{ step: "loads", missing: "face", task: "Choose the face L1 pulls against", taskOfEntry: "Choose the face it pulls against" }]);
+  });
+
+  test("with a finger the other face of a bolt preload is asked for without Ctrl", () => {
+    const preload = { ...readyStaticStudy, loads: [{ ...load!, type: "bolt_preload" }] } as Study;
+    const detail = () => gapsFor(preload).find(({ missing }) => missing === "face")!.detail;
+    expect(detail()).toContain("Ctrl/Cmd-click");
+    vi.stubGlobal("window", { matchMedia: (query: string) => ({ matches: query === COARSE_POINTER_QUERY }) });
+    expect(detail()).toBe("Choose it in the form.");
+    vi.unstubAllGlobals();
   });
 
   test("a part comes before all else, and so does one that cannot be meshed", () => {

@@ -1,9 +1,13 @@
 // @vitest-environment happy-dom
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
+import { COARSE_POINTER_QUERY } from "../../hooks/useMediaQuery";
 import { bore, button, field, showPart, studyWith, support, type } from "./boundary/testPart";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 const named = (id: string, name: string, faceIds: string[]) => ({ id, name, entityType: "face" as const, geometryRefs: faceIds.map((entityId) => ({ bodyId: "body", entityType: "face" as const, entityId, label: entityId })), fingerprint: `faceset:v1:${JSON.stringify(faceIds)}` });
 const [used, spare] = [named("selection-named-used", "Bolt holes", ["top", "side"]), named("selection-named-spare", "Spare", ["side"])];
@@ -22,6 +26,12 @@ describe("the faces that have a name", () => {
     cleanup();
     show([]);
     expect(section().getByText(/^None yet\. Click a face, or several with Ctrl or Cmd, and choose Name this face/)).toBeTruthy();
+  });
+
+  test("with a finger are named without Ctrl", () => {
+    vi.spyOn(window, "matchMedia").mockImplementation((query) => ({ matches: query === COARSE_POINTER_QUERY, addEventListener() {}, removeEventListener() {} }) as unknown as MediaQueryList);
+    show([]);
+    expect(section().getByText(/^None yet\. Tap a face\./).textContent).not.toContain("Ctrl");
   });
 
   test("are marked in the view by a click, and are what the next support or load acts on", () => {

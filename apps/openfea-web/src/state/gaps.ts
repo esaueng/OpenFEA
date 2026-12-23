@@ -1,6 +1,7 @@
 import type { DisplayModel, Study } from "@openfea/schema";
 import { missingQuantity, STUDY_TYPES, type QuantityInput, type StudyDiagnostic, type StudyGap } from "@openfea/study-core";
 import { studyDiagnostics } from "../runReadiness";
+import { COARSE_POINTER_QUERY, matchesMedia } from "../hooks/useMediaQuery";
 import type { MovementNote } from "../setupFindings";
 import { lowerFirst } from "../textCase";
 import { entryName, entryOf, STEP_OF, type EntryRef } from "./entryCommands";
@@ -98,7 +99,7 @@ function missingGaps(study: Study, missing: StudyGap, found: readonly StudyDiagn
     case "face": return found.map(({ entryId }) => {
       const { ref, name, step } = entryPlace(study, entryId!);
       const task = `Choose the face ${name} pulls against`;
-      return { id: `face:${entryId}`, missing, task, taskOfEntry: OPPOSING_FACE_TASK, question: `${task}.`, detail: `Ctrl/Cmd-click that face while ${name} is open, or choose it in the form.`, step, entry: ref };
+      return { id: `face:${entryId}`, missing, task, taskOfEntry: OPPOSING_FACE_TASK, question: `${task}.`, detail: matchesMedia(COARSE_POINTER_QUERY) ? "Choose it in the form." : `Ctrl/Cmd-click that face while ${name} is open, or choose it in the form.`, step, entry: ref };
     });
   }
 }

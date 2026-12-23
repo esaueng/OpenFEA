@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { Pencil, X } from "lucide-react";
 import type { Study } from "@openfea/schema";
+import { COARSE_POINTER_QUERY, useMediaQuery } from "../../hooks/useMediaQuery";
 import { managedNamedSelections, MAX_NAMED_SELECTION_NAME_LENGTH, namedSelectionNameError, namedSelectionUsage, selectionFaceIds } from "../../namedSelections";
 import { SectionTitle } from "./PanelChrome";
 import type { RightPanelProps } from "./RightPanelProps";
@@ -15,6 +16,7 @@ export function NamedFaces({ study, pickedNameId, onPick, onRename, onDelete }: 
   onRename: RightPanelProps["onRenameNamedSelection"];
   onDelete: RightPanelProps["onDeleteNamedSelection"];
 }) {
+  const coarsePointer = useMediaQuery(COARSE_POINTER_QUERY);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const section = useRef<HTMLElement>(null);
   /** A rename that ends with a key leaves the focus on the name. */
@@ -55,7 +57,7 @@ export function NamedFaces({ study, pickedNameId, onPick, onRename, onDelete }: 
             );
           })}
         </ul>
-      ) : <p className="panel-copy">None yet. Click a face, or several with Ctrl or Cmd, and choose Name this face in the menu of its card. Supports and loads can share a name.</p>}
+      ) : <p className="panel-copy">None yet. {coarsePointer ? "Tap a face. The menu of its card adds more faces and gives them a name." : "Click a face, or several with Ctrl or Cmd, and choose Name this face in the menu of its card."} Supports and loads can share a name.</p>}
     </section>
   );
 }
