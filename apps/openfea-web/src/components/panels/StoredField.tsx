@@ -44,7 +44,11 @@ export function useStoredText({ name, stored, shown, read }: { name: string; sto
     problem: current?.left ? problem : null,
     /** The box that is at fault, where one alone is. */
     problemAt: refused?.at,
-    setText: (index: number, text: string) => setTyped({ over, left: current?.left ?? false, texts: (current?.texts ?? shown).map((other, position) => (position === index ? text : other)) }),
+    setText(index: number, text: string): void {
+      const texts = (current?.texts ?? shown).map((other, position) => (position === index ? text : other));
+      // Typed back to what is stored, it is not typed any more.
+      setTyped(texts.join("\n") === shown.join("\n") ? null : { over, left: current?.left ?? false, texts });
+    },
     group: {
       ref: group,
       // Without typed text of its own a field leaves undo and redo to the project.
@@ -57,7 +61,7 @@ export function useStoredText({ name, stored, shown, read }: { name: string; sto
         if (event.key === "Enter" && !event.ctrlKey && !event.metaKey) {
           event.preventDefault();
           leave();
-        } else if (event.key === "Escape" && current && current.texts.join("\n") !== shown.join("\n")) {
+        } else if (event.key === "Escape" && current) {
           // The text alone: the form around the field stays open.
           event.stopPropagation();
           setTyped(null);

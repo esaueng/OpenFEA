@@ -733,7 +733,7 @@ describe("a project file", () => {
     expect(logOf(workspace)[0]).toBe("Project saved to local disk. The results of Static Stress are not in the file because they are outdated. Run the simulation again, then save again to include them.");
   });
 
-  test("a form that is still open goes into the file, and one that cannot be stored stops the save", async () => {
+  test("a form that is still open goes into the file, and what cannot be stored stays out and is said", async () => {
     const { workspace, saved } = start();
     await workspace.projects.loadSample();
     const load = activeStudyOf(workspace).loads[0]!;
@@ -744,8 +744,9 @@ describe("a project file", () => {
 
     workspace.edits.register({ commit: () => undefined, problem: "The force is not a number." });
     await workspace.projects.saveToFile();
-    expect(saved).toHaveLength(1);
-    expect(logOf(workspace)[0]).toContain("The force is not a number.");
+    expect(saved).toHaveLength(2);
+    expect((await savedFile(saved[1]!.blob)).project.studies[0]!.loads[0]!.parameters.value).toBe(750);
+    expect(workspace.store.getState().messages.status).toMatch(/^What you typed was not taken\. The force is not a number\. Project saved to local disk\./);
   });
 
   test("names the studies whose results could not be read, and holds the rest", async () => {
@@ -1014,14 +1015,14 @@ describe("when the browser cannot store the project", () => {
       expect(logOf(workspace)[0]).toBe("What you typed was not taken. Type a force, such as 1.5 kN.");
     });
 
-    test("nor over a form that cannot be stored as it is", async () => {
+    test("also with a text that cannot be stored, which is said", async () => {
       const { workspace } = await unsaved();
-      const showProblem = vi.fn();
-      workspace.edits.register({ commit: () => undefined, problem: "The force is not a number.", showProblem });
+      workspace.edits.register({ commit: () => undefined, problem: "The force is not a number." });
       await create(workspace);
-      expect(showProblem).toHaveBeenCalled();
-      expect(pending(workspace)).toBeNull();
-      expect(project(workspace).name).toBe("Unsaved");
+      expect(pending(workspace)).toMatchObject({ unsavedProject: "Unsaved" });
+      workspace.projects.confirmPending();
+      await vi.waitFor(() => expect(logOf(workspace)).toContain("What you typed was not taken. The force is not a number."));
+      expect(project(workspace).name).toBe("New part");
     });
 
     test("and stays open when results are missing from that file", async () => {

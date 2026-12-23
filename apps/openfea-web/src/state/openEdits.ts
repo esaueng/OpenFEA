@@ -31,6 +31,13 @@ export function createOpenEdits(runtime: { store: WorkspaceStore }) {
 
   const refused = () => [...edits].find(({ problem }) => problem);
 
+  /** Stores what can be used, and returns the words for what cannot. */
+  function untaken(): string | null {
+    storeUsable();
+    const edit = refused();
+    return edit ? `What you typed was not taken. ${edit.problem}` : null;
+  }
+
   return {
     /** Returns the function that takes the edit off the list. */
     register(edit: OpenEdit): () => void {
@@ -42,6 +49,8 @@ export function createOpenEdits(runtime: { store: WorkspaceStore }) {
 
     storeUsable,
 
+    untaken,
+
     /** For what would go on with other numbers than the user reads on screen, such as a run. False when a text cannot be used: the user is at its field then, and reads why. */
     commit(): boolean {
       storeUsable();
@@ -52,16 +61,24 @@ export function createOpenEdits(runtime: { store: WorkspaceStore }) {
       return false;
     },
 
-    /** Goes on to another section, entry or study. Text that cannot be used stays behind, and the user is told so. */
-    leave(open: () => void): void {
-      storeUsable();
-      const edit = refused();
-      edits.clear();
-      const note = edit && `What you typed was not taken. ${edit.problem}`;
-      if (note) say(runtime, note);
-      open();
-      // What opens may have its own message. The note goes first, where a narrow status bar does not cut it off.
-      if (note) runtime.store.update((state) => (state.messages.status === note ? state : patchSlice(state, "messages", { status: `${note} ${state.messages.status}` })));
+    /**
+     * Goes on to another section, entry or study. Text that cannot be used stays behind, and the user is told so.
+     * `open` returns false when it was refused: then the field stays, and so does its text.
+     */
+    leave(open: () => unknown): void {
+      const note = untaken();
+      const left = [...edits];
+      const { status } = runtime.store.getState().messages;
+      if (open() === false) return;
+      left.forEach((edit) => edits.delete(edit));
+      if (note) sayBefore(runtime, note, status);
     }
   };
+}
+
+/** Says a note before what was said since `earlier`, where a narrow status bar does not cut it off. */
+export function sayBefore(runtime: { store: WorkspaceStore }, note: string, earlier: string): void {
+  const { status } = runtime.store.getState().messages;
+  say(runtime, note);
+  if (status !== earlier) runtime.store.update((state) => patchSlice(state, "messages", { status: `${note} ${status}` }));
 }

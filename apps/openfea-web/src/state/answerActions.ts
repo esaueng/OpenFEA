@@ -60,7 +60,7 @@ function buttonText(action: StripAction, step: StepId | null, { study, canRun, u
   }
 }
 
-export function doAnswerAction({ store, select, documents, selection, runs, meshes, exports }: Pick<Workspace, "store" | "select" | "documents" | "selection" | "runs" | "meshes" | "exports">, action: StripAction): void {
+export function doAnswerAction({ store, select, edits, documents, selection, runs, meshes, exports }: Pick<Workspace, "store" | "select" | "edits" | "documents" | "selection" | "runs" | "meshes" | "exports">, action: StripAction): void {
   const state = store.getState();
   // The button that was pressed goes, so the keyboard follows to the section it opened.
   const open = (step: StepId) => {
@@ -80,6 +80,7 @@ export function doAnswerAction({ store, select, documents, selection, runs, mesh
       const finer = finerMeshSizing(studyOf(state)!.meshSettings, action.beyondCheck);
       // Without a run the new size would only take the mesh and the current results away.
       if (!finer || !select.canRun(state)) return open("mesh");
+      if (!edits.commit()) return;
       documents.setMeshSizing(finer);
       return void runs.start();
     }

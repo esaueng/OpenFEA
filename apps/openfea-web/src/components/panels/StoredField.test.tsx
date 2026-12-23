@@ -114,6 +114,16 @@ describe("a number that is stored when its field is left", () => {
     document.body.removeEventListener("keydown", keys);
   });
 
+  test("text typed back to what is stored leaves nothing to take back, so undo is the project's", () => {
+    show();
+    const isStored = () => input().closest("[data-stored]") !== null;
+    expect(isStored()).toBe(true);
+    type("5000");
+    expect(isStored()).toBe(false);
+    type("500");
+    expect(isStored()).toBe(true);
+  });
+
   test("a value that changes elsewhere, as by undo, takes the place of the typed text", () => {
     const { onStore, stored } = show();
     type("7");
