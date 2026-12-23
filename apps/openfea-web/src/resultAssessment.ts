@@ -1,49 +1,13 @@
 import { assessResultFailure } from "@openfea/schema";
-import type { BucklingResultSummary, DisplayModel, FailureAssessment, ResultField, SafetyFactorStrength, StructuralResultSummary, Study } from "@openfea/schema";
+import type { DisplayModel, FailureAssessment, ResultField, SafetyFactorStrength, StructuralResultSummary, Study } from "@openfea/schema";
 import { drivenByImposedMotion } from "@openfea/study-core";
 import { formatPercent } from "./meshConvergenceAnalysis";
 import { canShowReverseLoadCapacity } from "./resultProvenance";
 import { formatResultNumber } from "./unitDisplay";
 
-/**
- * Margin the verdict asks for. The computed factor is for a perfect part under
- * perfectly placed loads; real parts buckle below it, so a factor of about three
- * is a common design target.
- */
-export const BUCKLING_FACTOR_TARGET = 3;
-
-export const BUCKLING_LIMIT_NOTE = "Linear buckling assumes a perfectly shaped, elastic part, so real parts buckle at a lower load.";
-
 /** "4.2 x applied load": the factor multiplies everything `scaledLoads` names. */
 export function formatLoadFactor(loadFactor: number): string {
   return `${formatResultNumber(loadFactor)}× applied load`;
-}
-
-export function assessBuckling({ modes, reference, warning }: Pick<BucklingResultSummary, "modes" | "reference" | "warning">): FailureAssessment {
-  const [first] = modes;
-  if (!first) {
-    return { status: "unknown", title: "No buckling mode found", message: warning ?? "No load factor converged. Refine the mesh or change the supports and run again." };
-  }
-  const factor = formatResultNumber(first.loadFactor);
-  const yieldFactor = reference.yieldLoadFactor;
-  const yieldsFirst = yieldFactor !== undefined && yieldFactor < first.loadFactor
-    ? ` It reaches yield before that, at ${formatResultNumber(yieldFactor)} times the load, so strength is the limit.`
-    : "";
-  // Buckling is no margin for a part that yields first, so yield counts here as it does in a static result.
-  const strength = yieldFactor === undefined ? undefined : assessResultFailure({ ...reference, safetyFactor: yieldFactor }).status;
-  if (first.loadFactor < 1) {
-    return { status: "fail", title: "Buckles under the applied load", message: `The part buckles at ${factor} times the applied load.${yieldsFirst}` };
-  }
-  if (strength === "fail") {
-    return { status: "fail", title: "Yields under the applied load", message: `The part buckles at ${factor} times the applied load.${yieldsFirst}` };
-  }
-  if (first.loadFactor < BUCKLING_FACTOR_TARGET) {
-    return { status: "warning", title: "Low margin against buckling", message: `The part buckles at ${factor} times the applied load. A factor of ${BUCKLING_FACTOR_TARGET} or more is a common target, because real parts buckle earlier than this ideal value.${yieldsFirst}` };
-  }
-  if (strength === "warning") {
-    return { status: "warning", title: "Low margin against yield", message: `The part buckles at ${factor} times the applied load.${yieldsFirst}` };
-  }
-  return { status: "pass", title: "Buckling margin is above the usual target", message: `The part buckles at ${factor} times the applied load; ${BUCKLING_FACTOR_TARGET} is a common target.${yieldsFirst}` };
 }
 
 /**
