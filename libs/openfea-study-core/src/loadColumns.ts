@@ -32,15 +32,28 @@ export function storedLoadCases({ loads, loadCases }: StudyLoads): LoadCase[] {
 
 export function loadColumns(study: StudyLoads): LoadColumn[] {
   const cases = storedLoadCases(study);
-  const columns = cases.filter((loadCase) => !holdsOneLoad(loadCase)).map(({ loadIds, ...loadCase }): LoadColumn => ({ ...loadCase, factors: new Map(loadIds.map((id) => [id, 1])) }));
-  const caseIds = new Set(columns.map(({ id }) => id));
-  return [...columns, ...(study.loadCombinations ?? []).map(({ id, factors, ...combination }): LoadColumn => {
-    const byLoad = new Map<string, number>();
-    for (const { caseId, factor } of factors) {
-      for (const loadId of cases.find((loadCase) => loadCase.id === caseId)?.loadIds ?? []) byLoad.set(loadId, (byLoad.get(loadId) ?? 0) + factor);
-    }
-    return { ...combination, id: caseIds.has(id) ? `combination:${id}` : id, factors: new Map([...byLoad].filter(([, factor]) => factor !== 0)) };
-  })];
+  const own = cases.filter((loadCase) => !holdsOneLoad(loadCase));
+  const combinations = study.loadCombinations ?? [];
+  const holders = study.loads.map(({ id }) => holderId(id));
+  const caseIds = new Set([...holders, ...own.map(({ id }) => id)]);
+  const taken = new Set([...caseIds, ...combinations.map(({ id }) => id)]);
+  // An earlier version may have switched a hidden case on, or added loads to it, and may use an id for a case and a combination.
+  const free = (kind: string, id: string): string => {
+    const next = `${kind}:${id}`;
+    if (taken.has(next)) return free(kind, next);
+    taken.add(next);
+    return next;
+  };
+  return [
+    ...own.map(({ loadIds, ...loadCase }): LoadColumn => ({ ...loadCase, id: holders.includes(loadCase.id) ? free("case", loadCase.id) : loadCase.id, factors: new Map(loadIds.map((id) => [id, 1])) })),
+    ...combinations.map(({ id, factors, ...combination }): LoadColumn => {
+      const byLoad = new Map<string, number>();
+      for (const { caseId, factor } of factors) {
+        for (const loadId of cases.find((loadCase) => loadCase.id === caseId)?.loadIds ?? []) byLoad.set(loadId, (byLoad.get(loadId) ?? 0) + factor);
+      }
+      return { ...combination, id: caseIds.has(id) ? free("combination", id) : id, factors: new Map([...byLoad].filter(([, factor]) => factor !== 0)) };
+    })
+  ];
 }
 
 /** The columns a run solves. */
@@ -64,7 +77,7 @@ export const columnOfResult = (columns: readonly LoadColumn[], { id, caseId, com
  */
 export function storedColumns(loads: readonly Pick<Load, "id" | "parameters">[], table: readonly LoadColumn[]): { loadCases: LoadCase[]; loadCombinations: LoadCombination[] } {
   const columns = table.map(({ factors, ...column }): LoadColumn => ({ ...column, factors: new Map(loads.flatMap(({ id }) => (factors.get(id) ? [[id, factors.get(id)!]] : []))) }));
-  const count = plainColumns(loads, columns);
+  const count = plainColumns(columns);
   const cases = columns.slice(0, count).map(({ factors, ...column }): LoadCase => ({ ...column, loadIds: [...factors.keys()] }));
   const placed = new Set(cases.flatMap(({ loadIds }) => loadIds));
   // Earlier versions show these by name.
@@ -84,10 +97,10 @@ export function storedColumns(loads: readonly Pick<Load, "id" | "parameters">[],
 }
 
 /** How many of the first columns can be stored as plain cases. */
-function plainColumns(loads: readonly Pick<Load, "id">[], columns: readonly LoadColumn[]): number {
+function plainColumns(columns: readonly LoadColumn[]): number {
   const taken = new Set<string>();
-  const count = firstWhere(columns, ({ id, factors }) => {
-    const isPlain = [...factors].every(([loadId, factor]) => factor === 1 && !taken.has(loadId)) && !loads.some((load) => holderId(load.id) === id);
+  const count = firstWhere(columns, ({ factors }) => {
+    const isPlain = [...factors].every(([loadId, factor]) => factor === 1 && !taken.has(loadId));
     for (const loadId of factors.keys()) taken.add(loadId);
     return !isPlain;
   });

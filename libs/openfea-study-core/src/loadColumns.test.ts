@@ -45,6 +45,20 @@ describe("load columns", () => {
     expect(loadColumns({ ...study, loadCases: study.loadCases!.map((loadCase) => ({ ...loadCase, enabled: true })) }).map(({ name }) => name)).toEqual(["Mine", "b"]);
   });
 
+  it("keeps every id apart when an earlier version used the hidden cases as load cases", () => {
+    const factored = written(["a", "b"], [column("one", { a: 2, b: 1 })]);
+    const [first, second] = factored.loadCases!;
+    let study: Study = { ...factored, loadCases: [{ ...first!, enabled: true }, { ...second!, loadIds: ["b", "a"] }] } as Study;
+    const read = table(loadColumns(study));
+    expect(read.map(({ id, factors }) => [id, factors])).toEqual([["case:load:a", { a: 1 }], ["case:load:b", { a: 1, b: 1 }], ["one", { a: 3, b: 1 }]]);
+    for (let round = 0; round < 3; round += 1) {
+      study = StudySchema.parse({ ...study, ...storedColumns(study.loads, loadColumns(study)) });
+      expect(table(loadColumns(study))).toEqual(read);
+    }
+    const ids = [...study.loadCases!, ...study.loadCombinations!].map(({ id }) => id);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
   it("keeps plain load cases until a load needs a factor or a second one", () => {
     const plain = written(["a", "b"], [column("one", { a: 1 }), column("two", { b: 1 }), column("three", {})]);
     expect(plain.loadCases!.map(({ id }) => id)).toEqual(["one", "two", "three"]);
