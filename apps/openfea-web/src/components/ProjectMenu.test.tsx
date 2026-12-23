@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import "fake-indexeddb/auto";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import type { ComponentProps } from "react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import type { LibraryEntry } from "../lib/projectLibrary";
 import { BUILDER_URL, FEEDBACK_URL, GITHUB_URL, GUIDE_URL } from "../links";
@@ -14,7 +15,7 @@ afterEach(() => {
 
 const entry = (id: string): LibraryEntry => ({ id, name: `Project ${id}`, studyCount: 1, savedAt: 1, lastOpenedAt: 1, resultKeys: [], revision: 1, untouched: false });
 
-function renderMenu({ open = true, stored = [] as LibraryEntry[] } = {}) {
+function renderMenu({ open = true, stored = [] as LibraryEntry[], ...props }: Partial<ComponentProps<typeof ProjectMenu>> & { stored?: LibraryEntry[] } = {}) {
   const calls: string[] = [];
   const call = (name: string) => vi.fn((...args: unknown[]) => { calls.push([name, ...args.map((arg) => (arg instanceof File ? arg.name : arg)).filter((arg) => typeof arg === "string")].join(" ")); });
   render(
@@ -22,27 +23,35 @@ function renderMenu({ open = true, stored = [] as LibraryEntry[] } = {}) {
       open={open}
       onToggle={call("toggle")}
       onClose={call("close")}
+      name="Lift arm"
+      onRename={call("rename")}
+      redoLabel={undefined}
+      onRedo={call("redo")}
       library={{ list: async () => stored, rename: vi.fn(), remove: vi.fn() }}
       openProjectId="open"
       onNewProject={call("new")}
       onOpenProjectFile={call("file")}
       onOpenStored={call("stored")}
       onSaveToFile={call("save")}
+      storagePreference={null}
+      storageNeeded={false}
+      onOpenStorage={call("storage")}
       themeMode="dark"
       unitSystem="SI"
       onThemeModeChange={call("theme")}
       onUnitSystemChange={call("units")}
       onOpenValidationGallery={call("gallery")}
       onOpenShortcutGuide={call("shortcuts")}
+      {...props}
     />
   );
   return calls;
 }
 
 describe("ProjectMenu", () => {
-  test("is one click away in the top bar", () => {
+  test("opens from the project's name in the top bar", () => {
     const calls = renderMenu({ open: false });
-    const button = screen.getByRole("button", { name: "Project" });
+    const button = screen.getByRole("button", { name: "Project: Lift arm" });
     expect(button.getAttribute("aria-expanded")).toBe("false");
     expect(button.getAttribute("aria-controls")).toBe("workspace-project-menu");
     fireEvent.click(button);
@@ -55,6 +64,49 @@ describe("ProjectMenu", () => {
     fireEvent.click(screen.getByRole("button", { name: /^Save to file/ }));
     fireEvent.change(screen.getByLabelText("Open project file"), { target: { files: [new File(["{}"], "wing.json")] } });
     expect(calls).toEqual(["close", "new", "close", "save", "close", "file wing.json"]);
+  });
+
+  test("renames the project when its field is left or Enter is pressed, and gives an emptied field its name back", () => {
+    const calls = renderMenu();
+    const field = screen.getByRole<HTMLInputElement>("textbox", { name: "Project name" });
+    fireEvent.change(field, { target: { value: "Bracket" } });
+    fireEvent.blur(field);
+    fireEvent.change(field, { target: { value: " " } });
+    fireEvent.blur(field);
+    expect(field.value).toBe("Lift arm");
+    fireEvent.change(field, { target: { value: "Hook" } });
+    fireEvent.keyDown(field, { key: "s", ctrlKey: true });
+    // Not prevented, the key would also press the button that gets the focus back.
+    expect(fireEvent.keyDown(field, { key: "Enter" })).toBe(false);
+    expect(calls).toEqual(["rename Bracket", "rename  ", "rename Hook", "rename Hook", "close"]);
+  });
+
+  test("Escape drops a typed name", () => {
+    const calls = renderMenu();
+    const field = screen.getByRole("textbox", { name: "Project name" });
+    fireEvent.change(field, { target: { value: "Hook" } });
+    fireEvent.keyDown(field, { key: "Escape" });
+    cleanup();
+    expect(calls).toEqual(["close"]);
+  });
+
+  test("names what it makes again, and offers nothing when there is nothing", () => {
+    renderMenu();
+    expect(screen.queryByRole("button", { name: /^Redo/ })).toBeNull();
+    cleanup();
+    const calls = renderMenu({ redoLabel: "Add force" });
+    fireEvent.click(screen.getByRole("button", { name: "Redo: Add force" }));
+    expect(calls).toEqual(["close", "redo"]);
+  });
+
+  test("says what was chosen for storage, and in the bar that a choice is needed", () => {
+    renderMenu({ storagePreference: "local" });
+    expect(screen.getByRole("button", { name: "Storage Local only" })).toBeTruthy();
+    cleanup();
+    const calls = renderMenu({ storageNeeded: true });
+    expect(screen.getByRole("button", { name: "Project: Lift arm Choose storage" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Storage Not chosen" }));
+    expect(calls).toEqual(["storage"]);
   });
 
   test("offers the five latest other projects", async () => {

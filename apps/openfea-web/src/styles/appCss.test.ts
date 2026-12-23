@@ -16,6 +16,7 @@ const rightPanel = [
   "panels/PanelChrome.tsx",
   "panels/RightPanelProps.tsx"
 ].map((relative) => readFileSync(resolve(__dirname, "../components", relative), "utf8")).join("\n");
+const topBarCss = readFileSync(resolve(__dirname, "top-bar.css"), "utf8");
 const sheetCss = readFileSync(resolve(__dirname, "sheet.css"), "utf8");
 const dialogsCss = readFileSync(resolve(__dirname, "dialogs.css"), "utf8");
 const noticeCss = readFileSync(resolve(__dirname, "notice.css"), "utf8");
@@ -355,15 +356,15 @@ describe("app CSS", () => {
     // Seven literal heights (24/26/28/30/32/34/44px) were in use against three tokens,
     // so neighbouring controls drifted: the top bar alone ran 24, 28, 32 and 34px.
     const controls: Array<[string, "min-height" | "height" | "width"]> = [
-      [".brand-button", "min-height"], [".breadcrumb-button", "min-height"], [".breadcrumb-input", "min-height"],
+      [".brand-button,\n.project-button,\n.outline-button,\n.command-search", "min-height"], [".project-menu-commands button", "min-height"],
       [".icon-button", "height"], [".icon-button", "width"],
-      [".storage-status-button", "min-height"], [".shortcut-popover-close", "height"],
+      [".shortcut-popover-close", "height"],
       [".tooltip-trigger", "height"], [".segmented button", "min-height"], [".text-button", "min-height"],
       [".remove-glyph", "height"], [".sheet-tabs button", "min-height"],
       [".viewer-toolbar button,\n.viewer-toolbar-icon", "min-height"]
     ];
     for (const [selector, property] of controls) {
-      expect(baseRule(selector, css + sheetCss), `${selector} ${property}`).toMatch(new RegExp(`(?:^|\\s)${property}:\\s*var\\(--control-h-(sm|md|lg|xl|touch)\\);`));
+      expect(baseRule(selector, css + sheetCss + topBarCss), `${selector} ${property}`).toMatch(new RegExp(`(?:^|\\s)${property}:\\s*var\\(--control-h-(sm|md|lg|xl|touch)\\);`));
     }
     const primaryGroup = css.match(/\.primary,\n\.secondary,\n\.outline-action \{[^}]*\}/)?.[0] ?? "";
     expect(primaryGroup).toMatch(/min-height:\s*var\(--control-h-lg\)/);
@@ -397,8 +398,7 @@ describe("app CSS", () => {
 
   test("sets headings in sentence case and keeps one card recipe rather than a copy per component", () => {
     // The mono, tracked, uppercase line above a title was retyped across twelve rules.
-    for (const sheet of [css, dialogsCss, storageCss]) expect(sheet).not.toMatch(/letter-spacing:(?!\s*0;)/);
-    expect([...`${css}${dialogsCss}${storageCss}`.matchAll(/([^{}]*)\{[^}]*text-transform:\s*uppercase/g)].map((match) => match[1]!.trim())).toEqual([".beta-tag"]);
+    for (const sheet of [css, dialogsCss, storageCss, topBarCss]) expect(sheet).not.toMatch(/letter-spacing:(?!\s*0;)|text-transform:\s*uppercase/);
 
     // .section-title used to be declared twice: once beside .panel-eyebrow and again in
     // .editable-list h3, which re-declared all five properties at equal specificity later

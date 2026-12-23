@@ -3,7 +3,7 @@
 .storage-recovery-card {
   position: fixed;
   top: calc(var(--topbar-h) + var(--sp-3));
-  right: calc(var(--context-w) + var(--sp-3));
+  left: calc(var(--outline-w) + var(--sp-3));
   z-index: var(--z-popover);
   width: min(390px, calc(100vw - 24px));
   max-height: calc(100dvh - var(--topbar-h) - var(--sp-5));
@@ -110,16 +110,16 @@
   margin-top: 2px;
 }
 
-@media (max-width: 980px) {
+@media (max-width: 1180px) {
   .storage-recovery-card {
-    right: var(--sp-3);
+    left: var(--sp-3);
   }
 }
 
 @media (max-width: 640px) {
   .storage-recovery-card {
     top: calc(var(--topbar-h) + var(--sp-2));
-    right: var(--sp-2);
+    left: var(--sp-2);
     width: calc(100vw - 16px);
   }
 

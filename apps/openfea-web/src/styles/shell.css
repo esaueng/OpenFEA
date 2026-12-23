@@ -1,5 +1,4 @@
-/* The workspace shell: outline, top bar controls that belong to it, panel footer,
-   study picker and popup menus. Panels and the viewer are styled in app.css. */
+/* The workspace shell: outline, panel footer, study picker and popup menus. Panels and the viewer are styled in app.css. */
 
 .workspace.with-outline {
   grid-template-columns: var(--outline-w) minmax(360px, 1fr) var(--context-w);
@@ -257,71 +256,6 @@
   white-space: normal;
 }
 
-/* ---- Top bar ---- */
-
-.outline-button {
-  min-width: 0;
-  min-height: var(--control-h-lg);
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sp-2);
-  padding: 0 var(--sp-15);
-  color: var(--color-text-muted);
-  border-radius: var(--radius-md);
-  font-size: var(--fs-sm);
-}
-
-.outline-button:hover,
-.outline-button[aria-expanded="true"] {
-  color: var(--color-text);
-  background: var(--color-surface-2);
-}
-
-.outline-button svg {
-  flex: none;
-}
-
-.outline-button span {
-  max-width: 260px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.command-search {
-  flex: 0 1 260px;
-  min-width: 0;
-  min-height: 30px;
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sp-2);
-  margin-left: auto;
-  padding: 0 var(--sp-2);
-  color: var(--color-text-muted);
-  background: var(--color-surface-2);
-  border: var(--border-thin);
-  border-radius: var(--radius-md);
-  font-size: var(--fs-sm);
-}
-
-.command-search svg {
-  flex: none;
-}
-
-.command-search:hover {
-  color: var(--color-text);
-  border-color: var(--color-border-strong);
-}
-
-.command-search span {
-  flex: 1;
-  overflow: hidden;
-  text-align: left;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.command-search kbd,
 .popup-menu kbd {
   flex: none;
   color: var(--color-text-muted);
@@ -526,30 +460,7 @@
 
 /* ---- Narrow screens ---- */
 
-@media (max-width: 1180px) {
-  /* The words give way to the name of what is open; the icon keeps the search. */
-  .command-search {
-    flex: none;
-    margin-left: auto;
-    padding: 0 var(--sp-2);
-  }
-
-  .command-search span,
-  .command-search kbd {
-    display: none;
-  }
-
-  .command-search ~ .topbar-tools {
-    margin-left: 0;
-  }
-}
-
 @media (max-width: 640px) {
-  /* The panel under the viewer names what is open; the button keeps its full name for screen readers. */
-  .outline-button span {
-    display: none;
-  }
-
   .study-type-list {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -568,9 +479,7 @@
 
 @media (pointer: coarse) {
   .outline-row,
-  .outline-row.level-3,
-  .outline-button,
-  .command-search {
+  .outline-row.level-3 {
     min-height: var(--control-h-touch);
   }
 }

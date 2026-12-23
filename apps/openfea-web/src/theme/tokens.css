@@ -141,7 +141,7 @@
   --color-backdrop: rgba(0, 0, 0, 0.45);
 
   /* ── Layout dimensions ────────────────────────────────── */
-  --topbar-h: 44px;
+  --topbar-h: 40px;
   --sheet-row-h: 30px;
   /* Grows past 1560px wide so the panel keeps pace with a large viewer; at
      1920 the fixed 344px left it 18% of the screen and wrapped its headline. */
@@ -173,6 +173,13 @@
   --z-modal-backdrop: 40;
   --z-tooltip: 1000;
   --z-skip-link: 9999;
+}
+
+/* One column, which is a tablet or a phone. */
+@media (max-width: 980px) {
+  :root {
+    --topbar-h: 44px;
+  }
 }
 
 .theme-light {

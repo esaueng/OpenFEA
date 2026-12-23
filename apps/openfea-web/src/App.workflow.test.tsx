@@ -141,7 +141,7 @@ describe("opening the workspace", () => {
     await openSample();
     expect(openItem()).toBe("Geometry");
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("OpenFEA: Bracket Demo");
-    expect(within(screen.getByRole("banner")).getByRole("button", { name: "Back to start menu" }).textContent).toContain("Beta");
+    expect(within(screen.getByRole("banner")).getByRole("button", { name: "Back to start page" }).textContent).toContain("Beta");
   });
 
   test("an action from the start screen is not lost when effects run twice", async () => {
@@ -208,7 +208,7 @@ describe("opening the workspace", () => {
     await openSample();
     await generateMesh();
     await startRun();
-    fireEvent.click(screen.getByRole("button", { name: "Back to start menu" }));
+    fireEvent.click(screen.getByRole("button", { name: "Back to start page" }));
     expect(screen.getByText("Its simulation is running.")).toBeTruthy();
     const row = async () => (await screen.findByRole("button", { name: "Bracket Demo" })).closest("tr")!.textContent;
     expect(await row()).toContain("Not run yet");
@@ -226,7 +226,7 @@ describe("a project this browser cannot store", () => {
     await openSample();
     vi.spyOn(indexedDB, "open").mockImplementation(() => { throw new Error("Browser storage is full."); });
     removeLoad();
-    fireEvent.click(screen.getByRole("button", { name: "Back to start menu" }));
+    fireEvent.click(screen.getByRole("button", { name: "Back to start page" }));
     newProject();
     const question = await screen.findByRole("dialog", { name: "Save this project first?" });
     expect(question.textContent).toContain("Starting a new project closes “Bracket Demo”.");
@@ -234,7 +234,7 @@ describe("a project this browser cannot store", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
     newProject();
     fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Save to file" }));
-    await screen.findByRole("button", { name: "New part" });
+    await screen.findByRole("button", { name: "Project: New part" });
     expect(save).toHaveBeenCalledOnce();
   });
 
@@ -245,7 +245,7 @@ describe("a project this browser cannot store", () => {
     await finishRun();
     removeLoad();
     vi.spyOn(indexedDB, "open").mockImplementation(() => { throw new Error("Browser storage is full."); });
-    fireEvent.click(screen.getByRole("button", { name: "Back to start menu" }));
+    fireEvent.click(screen.getByRole("button", { name: "Back to start page" }));
     newProject();
     const question = await screen.findByRole("dialog", { name: "Save this project first?" });
     expect(question.textContent).toContain("This browser could not store its latest changes, so they are lost unless you save the project to a file.");
@@ -254,7 +254,7 @@ describe("a project this browser cannot store", () => {
     expect(second.textContent).toMatch(/The results of .* are not in the file because they are outdated\..* What neither the file nor this browser holds is lost when the project closes\./);
     expect(within(second).queryByRole("button", { name: "Save to file" })).toBeNull();
     fireEvent.click(within(second).getByRole("button", { name: "Close anyway" }));
-    await screen.findByRole("button", { name: "New part" });
+    await screen.findByRole("button", { name: "Project: New part" });
   });
 
   test("can be saved again when a run finished while its file was written", async () => {
@@ -270,7 +270,7 @@ describe("a project this browser cannot store", () => {
     vi.spyOn(indexedDB, "open").mockImplementation(() => { throw new Error("Browser storage is full."); });
     await generateMesh();
     await startRun();
-    fireEvent.click(screen.getByRole("button", { name: "Back to start menu" }));
+    fireEvent.click(screen.getByRole("button", { name: "Back to start page" }));
     newProject();
     fireEvent.click(within(await screen.findByRole("dialog", { name: "Save this project first?" })).getByRole("button", { name: "Save to file" }));
     await act(async () => { await solver.emit({ type: "complete", message: "Simulation complete.", elapsedMs: 900 }); });
@@ -279,7 +279,7 @@ describe("a project this browser cannot store", () => {
     expect(second.textContent).toContain("The project changed while the file was being written. What neither the file nor this browser holds is lost when the project closes.");
     fireEvent.click(within(second).getByRole("button", { name: "Save to file" }));
     choosePlace();
-    await screen.findByRole("button", { name: "New part" });
+    await screen.findByRole("button", { name: "Project: New part" });
     expect(save).toHaveBeenCalledTimes(2);
   });
 });
@@ -344,7 +344,7 @@ describe("setting up a study", () => {
 
   test("the size of the part limits the mesh in inches as it does in millimetres", async () => {
     await openSample();
-    fireEvent.click(screen.getByRole("button", { name: "Project" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Project: / }));
     fireEvent.click(screen.getByRole("radio", { name: "Imperial (in)" }));
     goTo("Mesh");
     const size = field("Element size");
@@ -386,7 +386,8 @@ describe("the picked faces", () => {
     fireEvent.contextMenu(item("L1"));
     escape(screen.getByRole("menu"));
     expect(screen.queryByRole("menu")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: /^Project storage/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^Project: / }));
+    fireEvent.click(screen.getByRole("button", { name: /^Storage/ }));
     escape(window);
     expect(document.getElementById("project-storage-notice")).toBeNull();
     expect(picked()).toBe("face-web-front");
@@ -1203,27 +1204,33 @@ describe("the top bar", () => {
   test("only one of its panels is open at a time, and Escape closes it", async () => {
     await openSample();
     const dialogs = () => screen.queryAllByRole("dialog").map((dialog) => dialog.getAttribute("aria-label") ?? dialog.id);
-    fireEvent.click(screen.getByRole("button", { name: "Project" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Project: / }));
     fireEvent.click(screen.getByRole("button", { name: "Keyboard shortcuts" }));
     await screen.findByRole("dialog", { name: "Keyboard shortcuts" });
     expect(dialogs()).toEqual(["Keyboard shortcuts"]);
     fireEvent.keyDown(document.activeElement!, { key: "Escape" });
     expect(dialogs()).toEqual([]);
-    fireEvent.click(screen.getByRole("button", { name: "Project" }));
-    fireEvent.click(screen.getByRole("button", { name: /^Project storage/ }));
+    const menuButton = screen.getByRole("button", { name: /^Project: / });
+    menuButton.focus();
+    fireEvent.click(menuButton);
+    fireEvent.click(screen.getByRole("button", { name: /^Storage/ }));
     expect(screen.queryByRole("dialog", { name: "Project" })).toBeNull();
-    expect(document.getElementById("project-storage-notice")).not.toBeNull();
-    fireEvent.keyDown(window, { key: "Escape" });
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Close project storage" }));
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
     expect(document.getElementById("project-storage-notice")).toBeNull();
+    expect(document.activeElement).toBe(menuButton);
   });
 
   test("the project is renamed through a named field", async () => {
     await openSample();
-    fireEvent.click(screen.getByRole("button", { name: "Bracket Demo" }));
+    const menuButton = screen.getByRole("button", { name: "Project: Bracket Demo" });
+    menuButton.focus();
+    fireEvent.click(menuButton);
     const field = screen.getByRole("textbox", { name: "Project name" });
     fireEvent.change(field, { target: { value: "Lift arm" } });
     fireEvent.keyDown(field, { key: "Enter" });
-    expect(await screen.findByRole("button", { name: "Lift arm" })).toBeTruthy();
+    expect(menuButton.textContent).toBe("Project: Lift arm");
+    expect(document.activeElement).toBe(menuButton);
   });
 
   test("the storage card keeps the remembered choice and saves the project to a file", async () => {
@@ -1231,7 +1238,8 @@ describe("the top bar", () => {
     defaultWorkspaceServices.prepareBlobSaveToDisk = async (name) => ({ save: async () => { saved.push(name); return "saved"; } });
     localStorage.setItem("opencae.workspace.cloud-backup.preference.v1", "local");
     await openSample();
-    fireEvent.click(screen.getByRole("button", { name: "Project storage: local only" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Project: / }));
+    fireEvent.click(screen.getByRole("button", { name: "Storage Local only" }));
     fireEvent.click(screen.getByRole("button", { name: /Download project file/ }));
     await waitFor(() => expect(saved).toEqual([expect.stringMatching(/\.json$/)]));
   });
@@ -1244,17 +1252,16 @@ describe("the top bar", () => {
 
   test("the Project menu opens a stored project from Recent", async () => {
     await openSample();
-    fireEvent.click(screen.getByRole("button", { name: "Bracket Demo" }));
+    const openMenu = () => fireEvent.click(screen.getByRole("button", { name: /^Project: / }));
+    openMenu();
     fireEvent.change(screen.getByRole("textbox", { name: "Project name" }), { target: { value: "First" } });
     fireEvent.keyDown(screen.getByRole("textbox", { name: "Project name" }), { key: "Enter" });
-    const openMenu = () => fireEvent.click(screen.getByRole("button", { name: "Project" }));
     openMenu();
     fireEvent.click(screen.getByRole("button", { name: /^New project/ }));
     newProject();
-    await screen.findByRole("button", { name: "New part" });
+    await screen.findByRole("button", { name: "Project: New part" });
     openMenu();
     fireEvent.click(await screen.findByRole("button", { name: /^First/ }));
-    expect(await screen.findByRole("button", { name: "First" })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "New part" })).toBeNull();
+    expect(await screen.findByRole("button", { name: "Project: First" })).toBeTruthy();
   });
 });

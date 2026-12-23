@@ -1,5 +1,6 @@
 import { useRef } from "react";
-import { FilePlus2, FlaskConical, FolderOpen, Keyboard, Menu, Moon, Save, Sun, X } from "lucide-react";
+import { ChevronDown, FilePlus2, FlaskConical, FolderOpen, HardDrive, Keyboard, Moon, RotateCcw, Save, Sun, X } from "lucide-react";
+import type { CloudBackupPreference } from "../cloudBackup";
 import { useFocusTrap } from "../hooks/useFocusTrap";
 import { useProjectLibrary } from "../hooks/useProjectLibrary";
 import type { LibraryEntry } from "../lib/projectLibrary";
@@ -15,6 +16,11 @@ interface ProjectMenuProps {
   open: boolean;
   onToggle: () => void;
   onClose: () => void;
+  name: string;
+  onRename: (name: string) => void;
+  /** What can be made again; undefined when nothing can. */
+  redoLabel: string | undefined;
+  onRedo: () => void;
   library: ProjectShelf;
   /** The open project, which Recent leaves out. */
   openProjectId: string | null;
@@ -22,6 +28,10 @@ interface ProjectMenuProps {
   onOpenProjectFile: (file: File) => void;
   onOpenStored: (id: string) => void;
   onSaveToFile: () => void;
+  storagePreference: CloudBackupPreference | null;
+  /** The project no longer fits in this browser, and nobody has said what to do then. */
+  storageNeeded: boolean;
+  onOpenStorage: () => void;
   themeMode: ThemeMode;
   unitSystem: UnitSystem;
   onThemeModeChange: (mode: ThemeMode) => void;
@@ -33,27 +43,25 @@ interface ProjectMenuProps {
 const MAX_MENU_RECENTS = 5;
 const SAVED_AT = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 
-/** New, open, save and recent projects, then theme, units and project links. */
-export function ProjectMenu({ open, onToggle, onClose, ...menu }: ProjectMenuProps) {
+const STORAGE_CHOICE = { cloud: "Recovery on", local: "Local only" };
+
+/** The project's name with its menu: rename, new, open, save, storage and recent projects, then theme, units and project links. */
+export function ProjectMenu({ open, onToggle, ...menu }: ProjectMenuProps) {
   return (
     <>
-      <button
-        className="icon-button"
-        type="button"
-        aria-expanded={open}
-        aria-controls="workspace-project-menu"
-        title="Project"
-        aria-label="Project"
-        onClick={onToggle}
-      >
-        <Menu size={17} aria-hidden="true" />
+      <button className="project-button" type="button" aria-expanded={open} aria-controls="workspace-project-menu" title={menu.name} onClick={onToggle}>
+        <span className="project-button-text">
+          <span><span className="visually-hidden">Project: </span>{menu.name}</span>
+          {menu.storageNeeded ? <small className="storage-needed">Choose storage</small> : null}
+        </span>
+        <ChevronDown size={14} aria-hidden="true" />
       </button>
-      {open ? <ProjectMenuPopover onClose={onClose} {...menu} /> : null}
+      {open ? <ProjectMenuPopover {...menu} /> : null}
     </>
   );
 }
 
-function ProjectMenuPopover({ onClose, library, openProjectId, onNewProject, onOpenProjectFile, onOpenStored, onSaveToFile, themeMode, unitSystem, onThemeModeChange, onUnitSystemChange, onOpenValidationGallery, onOpenShortcutGuide }: Omit<ProjectMenuProps, "open" | "onToggle">) {
+function ProjectMenuPopover({ onClose, name, onRename, redoLabel, onRedo, library, openProjectId, onNewProject, onOpenProjectFile, onOpenStored, onSaveToFile, storagePreference, storageNeeded, onOpenStorage, themeMode, unitSystem, onThemeModeChange, onUnitSystemChange, onOpenValidationGallery, onOpenShortcutGuide }: Omit<ProjectMenuProps, "open" | "onToggle">) {
   const popoverRef = useFocusTrap<HTMLDivElement>(true, onClose);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const recent = useProjectLibrary(library).entries?.filter((entry) => entry.id !== openProjectId).slice(0, MAX_MENU_RECENTS) ?? [];
@@ -61,7 +69,8 @@ function ProjectMenuPopover({ onClose, library, openProjectId, onNewProject, onO
 
   return (
     <>
-      <div className="shortcut-popover-backdrop" aria-hidden="true" onMouseDown={onClose} />
+      {/* The press leaves the name's field, which stores it; the click closes the menu. */}
+      <div className="shortcut-popover-backdrop" aria-hidden="true" onClick={onClose} />
       <div ref={popoverRef} className="project-menu-popover" id="workspace-project-menu" role="dialog" aria-modal="true" aria-label="Project">
         <div className="project-menu-header">
           <strong>Project</strong>
@@ -69,10 +78,38 @@ function ProjectMenuPopover({ onClose, library, openProjectId, onNewProject, onO
             <X size={16} aria-hidden="true" />
           </button>
         </div>
+        <label className="project-menu-row">
+          <span>Project name</span>
+          <input
+            defaultValue={name}
+            onBlur={({ currentTarget }) => {
+              onRename(currentTarget.value);
+              if (!currentTarget.value.trim()) currentTarget.value = name;
+            }}
+            onKeyDown={(event) => {
+              if (event.nativeEvent.isComposing) return;
+              const isEnter = event.key === "Enter";
+              // The key also saves the project to a file, with the name as it is typed.
+              const isSave = (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s";
+              if (isEnter || isSave) onRename(event.currentTarget.value);
+              if (!isEnter) return;
+              // Or the key would also press the button that gets the focus back.
+              event.preventDefault();
+              onClose();
+            }}
+          />
+        </label>
         <div className="project-menu-commands">
+          {redoLabel === undefined ? null : (
+            <button className="project-menu-redo" type="button" onClick={thenClose(onRedo)}><RotateCcw className="redo-icon" size={15} aria-hidden="true" /><span>Redo: {redoLabel}</span></button>
+          )}
           <button type="button" onClick={thenClose(onNewProject)}><FilePlus2 size={15} aria-hidden="true" />New project</button>
           <button type="button" onClick={() => fileInputRef.current?.click()}><FolderOpen size={15} aria-hidden="true" />Open file</button>
           <button type="button" onClick={thenClose(onSaveToFile)}><Save size={15} aria-hidden="true" />Save to file<kbd>Ctrl/Cmd S</kbd></button>
+          <button className="project-menu-storage" type="button" onClick={onOpenStorage}>
+            <HardDrive size={15} aria-hidden="true" />Storage
+            <small className={storageNeeded ? "storage-needed" : undefined}>{storagePreference ? STORAGE_CHOICE[storagePreference] : "Not chosen"}</small>
+          </button>
           <input
             ref={fileInputRef}
             className="visually-hidden"
@@ -131,7 +168,7 @@ function projectSummary({ studyCount, savedAt }: LibraryEntry): string {
 
 /**
  * The validation gallery and keyboard guide. Choosing one closes this menu and
- * opens that dialog, whose focus trap returns focus to the Project button.
+ * opens that dialog, whose focus trap returns focus to the project's name.
  */
 export function ProjectMenuTools({ onOpenValidationGallery, onOpenShortcutGuide }: { onOpenValidationGallery: () => void; onOpenShortcutGuide: () => void }) {
   return (

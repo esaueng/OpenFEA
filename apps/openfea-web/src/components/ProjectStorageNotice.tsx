@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import { downloadDiagnosticReport } from '../analytics';
 import { CloudUpload, Download, HardDrive, X } from "lucide-react";
 import type { CloudBackupPreference } from "../cloudBackup";
@@ -34,8 +35,19 @@ export function ProjectStorageNotice({ preference, busy, recoveryNeeded, analyti
     ? ["No project upload", "Manual file saves"]
     : ["Encrypted in this browser", "Deleted after 30 days"];
 
+  const cardRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const card = cardRef.current;
+    const before = document.activeElement;
+    card?.querySelector("button")?.focus();
+    return () => {
+      const { activeElement } = document;
+      if (before instanceof HTMLElement && (!activeElement || activeElement === document.body || card?.contains(activeElement))) before.focus();
+    };
+  }, []);
+
   return (
-    <aside className="storage-recovery-card" id="project-storage-notice" aria-labelledby="project-storage-title">
+    <aside ref={cardRef} className="storage-recovery-card" id="project-storage-notice" aria-labelledby="project-storage-title">
       <header className="storage-recovery-header">
         <span>
           <small>Project storage</small>

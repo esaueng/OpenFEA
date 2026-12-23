@@ -770,7 +770,8 @@ allow it. A project that no longer fits says **Not saved in this browser**. Then
 - **Save to file** (Ctrl/⌘ S) writes a complete `.openfea.json` file. A file over
   96 MiB is saved without the values inside the material or, if that is not
   enough, without results, and OpenFEA says so.
-- **Storage** in the top bar offers an encrypted recovery copy. It is encrypted
+- **Storage** in the project menu offers an encrypted recovery copy, and the
+  project's name in the top bar says **Choose storage** then. It is encrypted
   in the browser, and only the encrypted data is uploaded; the key stays with
   you. Copies expire after 30 days and are used only when the browser's own copy
   is gone. All users share a daily limit (10 GiB per UTC day by default); when it

@@ -60,250 +60,6 @@ img {
   color: var(--color-text);
 }
 
-.topbar {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: var(--sp-3);
-  min-width: 0;
-  padding: 0 var(--sp-3);
-  color: var(--color-text-muted);
-  background: var(--color-surface);
-  border-bottom: var(--border-thin);
-}
-
-.brand {
-  gap: 7px;
-  color: var(--color-text);
-  font-size: var(--fs-md);
-  font-weight: var(--fw-medium);
-}
-
-/* Compact controls still need a 24px target (WCAG 2.5.8). Padding grows the
-   hit area without moving the 18px mark itself; the 44px topbar absorbs it. */
-.brand-button {
-  min-height: var(--control-h-sm);
-  display: inline-flex;
-  align-items: center;
-  padding: 0 2px;
-  border: 0;
-  background: transparent;
-  cursor: pointer;
-}
-
-.brand-button:hover,
-.brand-button:focus-visible {
-  color: var(--color-text-muted);
-}
-
-.brand img {
-  width: 18px;
-  height: 18px;
-  color: currentColor;
-  border-radius: var(--radius-sm);
-}
-
-.beta-tag {
-  display: inline-flex;
-  align-items: center;
-  min-height: 16px;
-  padding: 0 5px;
-  color: var(--color-text-muted);
-  border: var(--border-strong);
-  border-radius: var(--radius-sm);
-  font-family: var(--font-mono);
-  font-size: var(--fs-mini);
-  line-height: 1;
-  text-transform: uppercase;
-}
-
-.topbar-divider {
-  width: 1px;
-  height: 20px;
-  background: var(--color-border);
-}
-
-.breadcrumb {
-  min-width: 0;
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sp-2);
-  overflow: hidden;
-  white-space: nowrap;
-}
-
-.breadcrumb-chip {
-  max-width: 220px;
-  overflow: hidden;
-  padding: 1px 7px;
-  color: var(--color-text);
-  background: var(--color-surface-2);
-  border: var(--border-thin);
-  border-radius: var(--radius-sm);
-  font-size: var(--fs-xs);
-  text-overflow: ellipsis;
-}
-
-.breadcrumb-button {
-  min-height: var(--control-h-sm);
-  cursor: text;
-  text-align: left;
-}
-
-.breadcrumb-button:hover {
-  border-color: var(--color-border-strong);
-  background: var(--color-surface-hover);
-}
-
-.breadcrumb-input {
-  width: min(260px, 28vw);
-  min-height: var(--control-h-sm);
-}
-
-.topbar-tools {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: var(--sp-2);
-  margin-left: auto;
-}
-
-/* Theme and units moved here from the rail footer. Outside .topbar-tools on
-   purpose: most of that group is hidden at phone width, and these must stay reachable. */
-.project-menu-anchor {
-  position: relative;
-}
-
-.project-menu-popover {
-  position: absolute;
-  z-index: var(--z-popover);
-  top: calc(100% + 10px);
-  right: 0;
-  display: grid;
-  gap: var(--sp-3);
-  width: min(320px, calc(100vw - 24px));
-  padding: var(--sp-3);
-  color: var(--color-text-muted);
-  background: var(--color-surface);
-  border: var(--border-thin);
-  border-radius: var(--radius-overlay);
-  box-shadow: var(--shadow-panel);
-}
-
-.project-menu-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  color: var(--color-text);
-}
-
-.project-menu-row {
-  display: grid;
-  gap: var(--sp-15);
-}
-
-.project-menu-commands {
-  display: grid;
-  gap: 2px;
-}
-
-.project-menu-commands button {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-2);
-  min-width: 0;
-  min-height: var(--control-h-md);
-  padding: 0 var(--sp-2);
-  color: var(--color-text);
-  border-radius: var(--radius-sm);
-  font-size: var(--fs-sm);
-  text-align: left;
-}
-
-.project-menu-commands button:hover {
-  background: var(--color-surface-hover);
-}
-
-.project-menu-commands button > span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.project-menu-commands kbd {
-  margin-left: auto;
-}
-
-.project-menu-recent {
-  padding-top: var(--sp-2);
-  border-top: var(--border-thin);
-}
-
-.project-menu-recent > span {
-  padding: 0 var(--sp-2);
-}
-
-.project-menu-tools .secondary {
-  justify-content: flex-start;
-  gap: var(--sp-2);
-}
-
-.project-menu-row .segmented button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--sp-15);
-}
-
-.project-menu-links {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0 var(--sp-4);
-  padding-top: var(--sp-2);
-  border-top: var(--border-thin);
-  font-size: var(--fs-xs);
-}
-
-.project-menu-links a {
-  min-height: var(--control-h-md);
-  display: inline-flex;
-  align-items: center;
-  color: var(--color-text-muted);
-  text-decoration: none;
-  text-underline-offset: 3px;
-}
-
-.project-menu-links a:hover,
-.project-menu-links a:focus-visible {
-  color: var(--color-text);
-  text-decoration: underline;
-}
-
-.storage-status-button {
-  min-height: var(--control-h-lg);
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sp-15);
-  padding: 0 9px;
-  color: var(--color-text-muted);
-  background: var(--color-surface-2);
-  border: var(--border-thin);
-  border-radius: var(--radius-md);
-  font-size: var(--fs-xs);
-  white-space: nowrap;
-}
-
-.storage-status-button:hover,
-.storage-status-button:focus-visible,
-.storage-status-button.unselected {
-  color: var(--color-text);
-  border-color: var(--color-border-strong);
-}
-
-.storage-status-button.cloud {
-  color: var(--color-success);
-}
-
 .shortcut-popover-backdrop {
   position: fixed;
   z-index: var(--z-popover-backdrop);
@@ -326,12 +82,6 @@ img {
   background: var(--color-surface-2);
 }
 
-.history-tools {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sp-1);
-}
-
 .icon-button {
   width: var(--control-h-lg);
   height: var(--control-h-lg);
@@ -341,18 +91,9 @@ img {
   border-radius: var(--radius-md);
 }
 
-.history-button {
-  border: 0;
-  background: transparent;
-}
-
 .icon-button svg {
   width: 18px;
   height: 18px;
-}
-
-.redo-icon {
-  transform: scaleX(-1);
 }
 
 .icon-button:hover {
@@ -2187,7 +1928,6 @@ button:disabled,
 
 /* These fill a box that clips what is drawn outside them. */
 .outline-row:focus-visible,
-.breadcrumb-button:focus-visible,
 .base-material-selector:focus-visible {
   outline-offset: -2px;
 }
@@ -2914,21 +2654,11 @@ button:disabled,
     overflow: auto;
   }
 
-  .topbar,
   .sheet-row {
     position: sticky;
     z-index: 1;
-    background: var(--color-surface);
-  }
-
-  /* Above the workspace, so that the menus it opens are not painted over. */
-  .topbar {
-    top: 0;
-    z-index: var(--z-sticky-topbar);
-  }
-
-  .sheet-row {
     bottom: 0;
+    background: var(--color-surface);
   }
 
   .workspace {
@@ -2940,62 +2670,6 @@ button:disabled,
     border-top: var(--border-thin);
     border-left: 0;
   }
-
-  .topbar {
-    gap: var(--sp-2);
-  }
-}
-
-@media (max-width: 640px) {
-  .storage-status-button {
-    width: var(--control-h-touch);
-    min-width: var(--control-h-touch);
-    justify-content: center;
-    padding: 0;
-  }
-
-  .storage-status-button > span {
-    display: none;
-  }
-
-  /* The menu pins to the viewport because its button no longer reaches the bar's
-     right edge. */
-  .project-menu-popover {
-    position: fixed;
-    top: calc(var(--topbar-h) + var(--sp-2));
-    right: var(--sp-3);
-    left: var(--sp-3);
-    width: auto;
-    max-height: calc(100dvh - var(--topbar-h) - var(--sp-6));
-    overflow-y: auto;
-  }
-
-  .topbar-tools,
-  .history-tools {
-    gap: 0;
-  }
-
-  /* Undo and redo need ~80px; the wordmark and Beta tag give it back. The mark stays
-     (its svg is sized in px) and the button keeps its "Back to start menu" name. */
-  .brand-button {
-    font-size: 0;
-    gap: 0;
-  }
-
-  .brand-button .beta-tag,
-  .topbar-divider-project {
-    display: none;
-  }
-
-  .breadcrumb-chip {
-    max-width: 130px;
-  }
-
-  /* Touch targets: 40px is the floor here; desktop keeps its compact sizes. */
-  .storage-status-button {
-    min-height: var(--control-h-touch);
-  }
-
 }
 
 /* Phone portrait: scrolling the page to reach the panel carried the 3D view off screen.

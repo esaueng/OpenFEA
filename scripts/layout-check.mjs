@@ -15,19 +15,11 @@ const PHONE_WORKSPACE = ["phone workspace", "phone material panel", "phone resul
  * An entry that no longer matches in one of its views fails like a new fault, so it goes when its fault goes.
  */
 const KNOWN_FAULTS = [
-  { part: 4, kind: "small target", in: PHONE_WORKSPACE, what: ".brand-button" },
-  { part: 4, kind: "small target", in: PHONE_WORKSPACE, what: ".breadcrumb-button" },
-  { part: 4, kind: "small target", in: PHONE_WORKSPACE, what: ".command-search" },
-  { part: 5, kind: "small target", in: PHONE_WORKSPACE, what: ".outline-button" },
   { part: 5, kind: "focus ring cut", in: PHONE_WORKSPACE, what: ".sheet-tabs button" },
   { part: 5, kind: "focus ring cut", in: ["phone workspace"], what: ".face-strip button" },
   { part: 6, kind: "small target", in: ["phone material panel", "phone result"], what: ".viewer-toolbar button" },
   { part: 6, kind: "small target", in: ["phone result"], what: ".legend-end" },
   { part: 7, kind: "small target", in: ["phone material panel"], what: ".tooltip-trigger" },
-  { part: 7, kind: "small target", in: ["phone project menu"], what: ".project-menu-commands button" },
-  { part: 7, kind: "small target", in: ["phone project menu"], what: ".segmented button" },
-  { part: 7, kind: "small target", in: ["phone project menu"], what: ".project-menu-tools button" },
-  { part: 7, kind: "small target", in: ["phone project menu"], what: ".project-menu-links a" },
   { part: 7, kind: "small target", in: ["phone storage card"], what: ".storage-recovery-card > .secondary" },
   { part: 7, kind: "small target", in: ["phone dialog"], what: ".material-search input" },
   { part: 7, kind: "small target", in: ["phone result"], what: ".export-menu-trigger" },
@@ -276,10 +268,15 @@ export async function checkLayout({ cdp, callInPage, waitFor, restore }) {
     }, 30_000, 100);
   }
 
+  const openStorage = async () => {
+    await pressed(".project-button");
+    await pressed(".project-menu-storage");
+  };
+
   async function check(place, { layer = null, open, close } = {}) {
     for (const size of Object.keys(SIZES)) {
       await setSize(size);
-      if (open) await pressed(open);
+      if (open) await open();
       if (layer) await shown(layer);
       problems.push(...await problemsOf(`${size} ${place}`, layer, SIZES[size].touch ? 40 : 24));
       if (close) await pressed(close);
@@ -298,21 +295,21 @@ export async function checkLayout({ cdp, callInPage, waitFor, restore }) {
   await shown(".entry-form input");
   await shown(".view-label");
   await check("workspace");
-  await check("project menu", { layer: ".project-menu-popover", open: "[aria-label='Project']", close: "[aria-label='Close project menu']" });
-  await check("storage card", { layer: ".storage-recovery-card", open: ".storage-status-button", close: "[aria-label='Close project storage']" });
+  await check("project menu", { layer: ".project-menu-popover", open: () => pressed(".project-button"), close: "[aria-label='Close project menu']" });
+  await check("storage card", { layer: ".storage-recovery-card", open: openStorage, close: "[aria-label='Close project storage']" });
 
   await pressed("[data-row='step:material']");
   await shown(".base-material-selector");
   await check("material panel");
   // The dialog also has to cover the storage card, which stays open.
-  await pressed(".storage-status-button");
+  await openStorage();
   await pressed(".base-material-selector");
   await check("dialog", { layer: ".workflow-modal" });
 
   await restore(solved, { ...ui, themeMode: "light", activeStep: "results", viewMode: "results", resultMode: "stress", runProgress: 100, completedRunId: solved.results.completedRunId });
   await shown(".view-label");
   await check("result");
-  await check("export menu", { layer: ".export-menu-popover", open: ".export-menu-trigger", close: ".export-menu-trigger" });
+  await check("export menu", { layer: ".export-menu-popover", open: () => pressed(".export-menu-trigger"), close: ".export-menu-trigger" });
 
   await cdp.send("Emulation.clearDeviceMetricsOverride");
   await cdp.send("Emulation.setEmulatedMedia", { features: [] });

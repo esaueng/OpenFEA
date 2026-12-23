@@ -1,0 +1,358 @@
+/* The bar above the workspace, and the project menu under its name. */
+
+.topbar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-width: 0;
+  padding: 0 var(--sp-3);
+  color: var(--color-text-muted);
+  background: var(--color-surface);
+  border-bottom: var(--border-thin);
+}
+
+.brand-button,
+.project-button,
+.outline-button,
+.command-search {
+  min-width: 0;
+  min-height: var(--control-h-md);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: 0 var(--sp-15);
+  border-radius: var(--radius-md);
+}
+
+.topbar svg {
+  flex: none;
+}
+
+/* On touch these are as high as the bar. */
+:is(.brand-button, .project-button, .outline-button, .command-search):focus-visible {
+  outline-offset: -2px;
+}
+
+.brand-button {
+  flex: none;
+  color: var(--color-text);
+  font-size: var(--fs-md);
+  font-weight: var(--fw-medium);
+}
+
+.brand-button:hover,
+.project-button:hover,
+.project-button[aria-expanded="true"],
+.outline-button:hover,
+.outline-button[aria-expanded="true"] {
+  color: var(--color-text);
+  background: var(--color-surface-2);
+}
+
+.brand-button img {
+  width: 18px;
+  height: 18px;
+}
+
+.brand-button small {
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-regular);
+}
+
+.brand-back {
+  display: none;
+}
+
+.outline-button {
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+}
+
+.outline-button span {
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.command-search {
+  flex: 0 1 260px;
+  margin-left: auto;
+  padding: 0 var(--sp-2);
+  color: var(--color-text-muted);
+  background: var(--color-surface-2);
+  border: var(--border-thin);
+  font-size: var(--fs-sm);
+}
+
+.command-search:hover {
+  color: var(--color-text);
+  border-color: var(--color-border-strong);
+}
+
+.command-search span {
+  flex: 1;
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.command-search kbd {
+  flex: none;
+  color: var(--color-text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--fs-mini);
+}
+
+.history-tools {
+  display: flex;
+  gap: var(--sp-1);
+  margin-left: auto;
+}
+
+.redo-icon {
+  transform: scaleX(-1);
+}
+
+/* ---- Project menu ---- */
+
+.project-menu-anchor {
+  position: relative;
+  min-width: 0;
+}
+
+.project-button {
+  max-width: 100%;
+  color: var(--color-text);
+  font-size: var(--fs-base);
+}
+
+.project-button-text {
+  min-width: 0;
+  display: flex;
+  gap: 0 var(--sp-2);
+  align-items: baseline;
+}
+
+.project-button-text > span {
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.storage-needed {
+  flex: none;
+  color: var(--color-warning);
+  font-size: var(--fs-sm);
+}
+
+.project-menu-popover {
+  position: absolute;
+  z-index: var(--z-popover);
+  top: calc(100% + var(--sp-15));
+  left: 0;
+  display: grid;
+  gap: var(--sp-3);
+  width: 320px;
+  max-height: calc(100dvh - var(--topbar-h) - var(--sp-4));
+  padding: var(--sp-3);
+  overflow-y: auto;
+  color: var(--color-text-muted);
+  background: var(--color-surface);
+  border: var(--border-thin);
+  border-radius: var(--radius-overlay);
+  box-shadow: var(--shadow-panel);
+}
+
+.project-menu-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--color-text);
+}
+
+.project-menu-row {
+  display: grid;
+  gap: var(--sp-15);
+}
+
+.project-menu-row input {
+  width: 100%;
+}
+
+.project-menu-commands {
+  display: grid;
+  gap: 2px;
+}
+
+.project-menu-commands button {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-width: 0;
+  min-height: var(--control-h-md);
+  padding: 0 var(--sp-2);
+  color: var(--color-text);
+  border-radius: var(--radius-sm);
+  font-size: var(--fs-sm);
+  text-align: left;
+}
+
+.project-menu-commands button:hover {
+  background: var(--color-surface-hover);
+}
+
+.project-menu-commands button > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.project-menu-commands :is(kbd, small) {
+  margin-left: auto;
+}
+
+.project-menu-commands small {
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+}
+
+.project-menu-commands .storage-needed {
+  color: var(--color-warning);
+}
+
+/* On a phone alone, where the bar has no room for it. */
+.project-menu-commands .project-menu-redo {
+  display: none;
+}
+
+.project-menu-recent {
+  padding-top: var(--sp-2);
+  border-top: var(--border-thin);
+}
+
+.project-menu-recent > span {
+  padding: 0 var(--sp-2);
+}
+
+.project-menu-tools .secondary {
+  justify-content: flex-start;
+  gap: var(--sp-2);
+}
+
+.project-menu-row .segmented button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-15);
+}
+
+.project-menu-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--sp-4);
+  padding-top: var(--sp-2);
+  border-top: var(--border-thin);
+  font-size: var(--fs-xs);
+}
+
+.project-menu-links a {
+  min-height: var(--control-h-md);
+  display: inline-flex;
+  align-items: center;
+  color: var(--color-text-muted);
+  text-decoration: none;
+  text-underline-offset: 3px;
+}
+
+.project-menu-links a:hover,
+.project-menu-links a:focus-visible {
+  color: var(--color-text);
+  text-decoration: underline;
+}
+
+/* ---- Narrow screens ---- */
+
+@media (max-width: 1180px) {
+  /* The words give way to the name of what is open; the icon keeps the search. */
+  .command-search {
+    flex: none;
+  }
+
+  .command-search :is(span, kbd) {
+    display: none;
+  }
+
+  .command-search + .history-tools {
+    margin-left: 0;
+  }
+}
+
+@media (max-width: 980px) {
+  /* The page scrolls here. Above the workspace, so that the menu is not painted over. */
+  .topbar {
+    position: sticky;
+    top: 0;
+    z-index: var(--z-sticky-topbar);
+  }
+}
+
+@media (max-width: 640px) {
+  .topbar {
+    gap: var(--sp-1);
+    padding: 0 var(--sp-1);
+  }
+
+  .brand-back {
+    display: block;
+  }
+
+  .brand-button > :is(img, span),
+  .outline-button span,
+  .history-tools .redo-button {
+    display: none;
+  }
+
+  .command-search {
+    background: none;
+    border-color: transparent;
+  }
+
+  .project-button-text {
+    flex-direction: column;
+    align-items: stretch;
+    line-height: var(--lh-tight);
+    text-align: left;
+  }
+
+  .project-menu-commands .project-menu-redo {
+    display: flex;
+  }
+
+  .project-menu-popover {
+    position: fixed;
+    top: calc(var(--topbar-h) + var(--sp-2));
+    right: var(--sp-2);
+    left: var(--sp-2);
+    width: auto;
+  }
+}
+
+@media (max-width: 640px), (pointer: coarse) {
+  .brand-button,
+  .outline-button,
+  .command-search,
+  .project-menu-links a {
+    min-width: var(--control-h-touch);
+    justify-content: center;
+  }
+
+  .topbar :is(.brand-button, .project-button, .outline-button, .command-search),
+  .project-menu-popover :is(button, input, a) {
+    min-height: var(--control-h-touch);
+  }
+}
