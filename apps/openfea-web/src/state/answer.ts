@@ -188,6 +188,10 @@ const EARLIER_VERSION = "This result was saved by an earlier version, ";
 const REST_NOT_KEPT = `${EARLIER_VERSION}which did not keep the highest stress of the rest of the part.`;
 const YIELDS = "The material yields before this load, so the part moves more than calculated.";
 
+export const CAME_WITH_FILE = "This result came with a project file. Run it again to confirm it.";
+export const NOTHING_LOADED = "Nothing in the part is stressed or moves. A load on a face that is held goes straight into the support.";
+const NEEDS_YIELDING = "Permanent strain is only known when the material can yield.";
+
 export const outdatedSentence = (outdatedBy: string) => `${outdatedBy} The part still shows the last run.`;
 
 /** The places whose stress an answer leaves out, or an empty text. */
@@ -347,7 +351,8 @@ export function answerFor({ project, study, displayModel, result }: AnswerInput)
   });
 
   const gaveWay = cases.find(gaveWayIn);
-  if (asked === undefined && limitMm === undefined) {
+  const lacksYielding = goal.maxPlasticStrain !== undefined && cases.some(({ summary }) => !summary.nonlinear?.plasticity);
+  if (asked === undefined && limitMm === undefined && !lacksYielding) {
     const trouble = gaveWay ? assessStructuralResult(gaveWay.summary, basis.strength).message : obstacleOf(cases, ["equilibrium", "residual", "load", "displacement_size"])?.detail;
     const stress = strength ? `Highest stress ${stressText(strength)}${away}${forCase(strength.solved.name)}, safety factor ${factorText(factor)}. ` : "";
     return judged("figures", "Values", `${stress}Moves ${lengthText(movement.movementMm)}${forCase(movement.name)}.`, {
@@ -411,6 +416,8 @@ export function answerFor({ project, study, displayModel, result }: AnswerInput)
       next: [{ id: "report" }]
     }, stateOf);
   }
+
+  if (lacksYielding) return undecided(NEEDS_YIELDING, ['Turn on "Material can yield" and run again.'], [{ id: "go_to", step: "run" }, { id: "report" }]);
 
   const lead = accepted.length ? "With 1 point you accepted. " : "";
   const sentence = `${lead}${goals.map((item) => sentenceOf(item, away)).join(" ")}`;
@@ -587,7 +594,7 @@ function obstacleOf(cases: readonly SolvedCase[], ids: ReadonlyArray<keyof typeo
       // A combination may well cancel out.
       const isUnloaded = caseId !== undefined && summary.maxStress === 0 && summary.maxDisplacement === 0;
       const detail = id === "load"
-        ? isUnloaded && "Nothing in the part is stressed or moves. A load on a face that is held goes straight into the support."
+        ? isUnloaded && NOTHING_LOADED
         : quality.find((line) => line.id === id && line.status === "concern")?.detail;
       if (detail) return { sentence: `${OBSTACLES[id].sentence}${forCase(name)}.`, detail, step: OBSTACLES[id].step, solved };
     }
@@ -604,7 +611,7 @@ function gapsOf(solved: SolvedCase, { isFromFile, judgedRegions, away }: { isFro
   const has = (id: QualityLine["id"]) => quality.some((line) => line.id === id);
   const isSolved = has("residual") && (summary.nonlinear !== undefined || has("equilibrium"));
   return [
-    ...(isFromFile ? [{ rank: 0, text: "This result came with a project file. Run it again to confirm it.", action: { id: "run_again" as const } }] : []),
+    ...(isFromFile ? [{ rank: 0, text: CAME_WITH_FILE, action: { id: "run_again" as const } }] : []),
     ...(!isSolved || known !== "regions"
       ? [{ rank: 1, text: `${EARLIER_VERSION}without everything the answer needs. Run it again.`, action: { id: "run_again" as const } }]
       : []),

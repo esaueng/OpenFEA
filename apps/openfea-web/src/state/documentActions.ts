@@ -125,6 +125,7 @@ export function createDocumentActions(runtime: WorkspaceRuntime) {
         if (unusable) return { rejected: GOAL_LIMITS[unusable as keyof StudyGoal] ?? "A goal needs a number above zero." };
         const asked = Object.keys(goal) as (keyof StudyGoal)[];
         if (asked.some((key) => !STUDY_TYPES[study.type].goals.includes(key))) return { rejected: `This goal does not apply to ${STUDY_TYPES[study.type].studyPhrase}.` };
+        if (goal.maxPlasticStrain !== undefined && study.type === "static_stress" && !study.solverSettings.yielding) return { rejected: 'Permanent strain is only known when the material can yield. Turn on "Material can yield" first.' };
         return { study: { ...study, goal }, message: "Goal changed. The results stay as they are." };
       });
     },

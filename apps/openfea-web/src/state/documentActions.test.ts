@@ -158,6 +158,7 @@ describe("the goal of the other studies", () => {
   ])("%s takes one in one undo step, which leaves its run current and goes with a copy", async (type, goal) => {
     const { documents, ...runtime } = await workspace();
     documents.createStudyFromActive(type);
+    if (goal.maxPlasticStrain) documents.updateSolverSettings({ yielding: true });
     const goalOfActive = () => (activeStudyOf(runtime) as { goal?: StudyGoal }).goal;
     const signatureNow = () => runInputsSignature(runtime.store.getState().document.project!, activeStudyOf(runtime), runtime.store.getState().document.displayModel);
     const [before, solved, steps] = [activeStudyOf(runtime), signatureNow(), runtime.store.getState().document.undo.length];
@@ -178,7 +179,8 @@ describe("the goal of the other studies", () => {
     ["modal_analysis", { clearBandHz: [55, 45] }, "The band needs two frequencies, the lower one first."],
     ["steady_state_thermal", { maxTemperatureC: -300 }, "A temperature goal has to be above absolute zero."],
     ["linear_buckling", { minLoadFactor: 0 }, "A goal needs a number above zero."],
-    ["linear_buckling", { safetyFactor: 2 }, "This goal does not apply to a buckling study."]
+    ["linear_buckling", { safetyFactor: 2 }, "This goal does not apply to a buckling study."],
+    ["static_stress", { maxPlasticStrain: 0.02 }, 'Permanent strain is only known when the material can yield. Turn on "Material can yield" first.']
   ])("%s refuses one it cannot be judged by", async (type, goal, message) => {
     const { documents, ...runtime } = await workspace();
     documents.createStudyFromActive(type);
