@@ -1,7 +1,7 @@
 import type { Study } from "@openfea/schema";
-import { STUDY_TYPES } from "@openfea/study-core";
+import { solvedColumns, STUDY_TYPES } from "@openfea/study-core";
 import { AlertTriangle, Check, ChevronRight, Circle, CircleDashed } from "lucide-react";
-import { solvedLoads, studyHasGeneratedMesh } from "../../../runReadiness";
+import { studyHasGeneratedMesh } from "../../../runReadiness";
 import { HOLD_TOO, type StripAction } from "../../../state/answerActions";
 import { closingAction } from "../../../state/answerStrip";
 import type { Gap } from "../../../state/gaps";
@@ -83,12 +83,11 @@ function usedRows(study: Study, unitSystem: UnitSystem, gaps: readonly Gap[], { 
 
 function loadRow(study: Study, unitSystem: UnitSystem, gaps: readonly Gap[], totalForce: number | null): UsedRow {
   if (!study.loads.length) return gaps.some(({ missing }) => missing === "load") ? { label: "Loads", value: "None yet", state: "open" } : { label: "Loads", value: "None, a support moves the part" };
-  const { cases, combinations } = solvedLoads(study);
-  const count = (items: readonly unknown[], noun: string) => (items.length ? [`${items.length} ${noun}${items.length === 1 ? "" : "s"}`] : []);
-  if (cases.length + combinations.length !== 1 || !cases[0]) return { label: "Loads", value: [...count(cases, "load case"), ...count(combinations, "combination")].join(" and ") || "None switched on" };
-  const [loads] = cases;
-  if (totalForce === null || (!totalForce && loads.length < 2)) return { label: "Loads", value: String(loads.length) };
-  return { label: loads.length > 1 ? "Loads added up" : "Load", value: totalForce ? formatForce(totalForce, "N", unitSystem) : "0 N, they cancel out" };
+  const [only, ...others] = solvedColumns(study);
+  if (!only || others.length) return { label: "Loads", value: only ? `${others.length + 1} load cases` : "None switched on" };
+  const count = only.factors.size;
+  if (totalForce === null || (!totalForce && count < 2)) return { label: "Loads", value: String(count) };
+  return { label: count > 1 ? "Loads added up" : "Load", value: totalForce ? formatForce(totalForce, "N", unitSystem) : "0 N, they cancel out" };
 }
 
 function heldState({ constraints }: Study, isChecking: boolean, findings: SetupState["findings"]): Pick<UsedRow, "value" | "state"> {

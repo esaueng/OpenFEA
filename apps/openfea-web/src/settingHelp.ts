@@ -92,7 +92,7 @@ export const SETTING_HELP: Record<SettingHelpId, SettingHelp> = {
   },
   loadCombinations: {
     title: "Load combinations",
-    body: "Superposes already-solved load cases with signed factors, for example 1.0 x Down together with -0.5 x Side, and adds each enabled combination as its own result variant. Factors may be negative. A combination re-uses the results already computed for its cases instead of solving again, so it adds little to run time, and von Mises is recomputed from the combined stress tensor rather than scaled from each case. A case referenced by an enabled combination is solved even when that case itself is disabled; it simply does not appear as a result of its own. Static studies only. When a run produces more than one variant, a governing envelope variant is added alongside them.",
+    body: "Applies the loads of several load cases together, each times a factor, for example 1.0 x Down together with -0.5 x Side, and adds each enabled combination as its own result. Factors may be negative. The combined loads are solved like those of a load case, so contacts that open and yielding count too, and the check with finer meshes works the same way. In a linear study the cases and combinations share the costly part of the solve. The cases in a combination may be disabled; they are then no results of their own. The factor of a temperature applies to its difference from the stress-free temperature. Supports keep the movement they impose. Static studies only. When a run produces more than one variant, a governing envelope variant is added alongside them.",
     visual: "load"
   },
   simulationProperties: {
@@ -222,7 +222,7 @@ export const SETTING_HELP: Record<SettingHelpId, SettingHelp> = {
   },
   loadCases: {
     title: "Load cases",
-    body: "Groups loads into named scenarios that share the same geometry, supports, material, and mesh, so only the loads differ between them. Every load belongs to exactly one case: add a second case and the form of each load offers a Load case to move it to. Only enabled cases are solved and returned as results. A disabled case is still solved behind the scenes when an enabled combination needs it, but it never appears as a result of its own. A case cannot be deleted while it still holds loads, or while a combination refers to it.",
+    body: "Groups loads into named scenarios that share the same geometry, supports, material, and mesh, so only the loads differ between them. Every load belongs to one case: add a second case and the form of each load offers a Load case to move it to. Only enabled cases are solved. The loads of a disabled case still act in the enabled combinations that refer to it. A case cannot be deleted while it still holds loads, or while a combination refers to it.",
     visual: "load"
   },
   meshQuality: {

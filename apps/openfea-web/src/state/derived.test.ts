@@ -126,6 +126,7 @@ describe("what the viewer and the panels are given", () => {
     const markers = ["down", "side", "wind", "off"].map(marker);
     const study = {
       ...studyOf(state())!,
+      loads: ["down", "side", "wind", "off"].map((id) => ({ ...studyOf(state())!.loads[0]!, id })),
       loadCases: [
         { id: "case-down", name: "Down", enabled: true, loadIds: ["down"] },
         { id: "case-side", name: "Side", enabled: true, loadIds: ["side"] },

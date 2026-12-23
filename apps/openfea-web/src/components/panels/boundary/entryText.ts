@@ -1,7 +1,7 @@
 /* What the list, the form and the box at the arrow say of a support or load. */
 import { payloadMaterialForId } from "@openfea/materials";
 import type { Constraint, DisplayFace, DisplayModel, Load, LoadCase, Study } from "@openfea/schema";
-import { boundaryDefinition, CONSTRAINT_DEFINITIONS, LOAD_DEFINITIONS, missingQuantity, selectionRefsFor, STUDY_TYPES } from "@openfea/study-core";
+import { boundaryDefinition, CONSTRAINT_DEFINITIONS, LOAD_DEFINITIONS, missingQuantity, selectionRefsFor, storedLoadCases, STUDY_TYPES } from "@openfea/study-core";
 import { displayUnit, toDisplayUnit } from "@openfea/units";
 import { otherFacesOfCylinder } from "../../../bearingFaces";
 import { facesAreaMm2, loadEffect, pressureActionOnFaces, pressureDirectionText, pressureForce, supportEffect } from "../../../boundaryEffects";
@@ -108,11 +108,8 @@ export function entryLines({ kind }: Pick<EntryRef, "kind">, entry: Entry, conte
   };
 }
 
-/** The load cases of a study that has them; one without a list has all its loads in one. */
-export function loadCasesOf(study: Study): LoadCase[] {
-  if (!STUDY_TYPES[study.type].usesLoadCases) return [];
-  return study.loadCases?.length ? study.loadCases : [{ id: "case-default", name: "Default", enabled: true, loadIds: study.loads.map(({ id }) => id) }];
-}
+/** The stored load cases of a study that has them. */
+export const loadCasesOf = (study: Study): LoadCase[] => (STUDY_TYPES[study.type].usesLoadCases ? storedLoadCases(study) : []);
 
 export function entryTitle(type: Entry["type"]): string {
   return type in LOAD_DEFINITIONS ? LOAD_DEFINITIONS[type as Load["type"]].label : CONSTRAINT_DEFINITIONS[type as Constraint["type"]].label;

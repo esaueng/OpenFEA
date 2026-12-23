@@ -8,7 +8,7 @@ import {
   studyTypeOfResult
 } from "@openfea/schema";
 import type { BucklingResultSummary, DisplayModel, FrequencyResponseSummary, MeshConvergenceRung, ModalMassParticipation, ModalResultSummary, NonlinearSummary, Project, ResultField, ResultSummary, RunTimingEstimate, RunVariantRef, StructuralResultSummary, Study, ThermalResultSummary } from "@openfea/schema";
-import { STUDY_TYPES, inferGlobalCriticalPrintAxis, loadProfileLabel } from "@openfea/study-core";
+import { columnOfResult, STUDY_TYPES, inferGlobalCriticalPrintAxis, loadColumns, loadProfileLabel } from "@openfea/study-core";
 import { responseAtModes, responseCurve } from "../frequencyResponseCurve";
 import { convergenceRecordForCase, runAsFinerMesh, solvedLoadCaseId } from "../meshConvergence";
 import { EXTRAPOLATION_NOTE, analyzeConvergence, formatConvergenceValue, formatPercent, statedEstimate } from "../meshConvergenceAnalysis";
@@ -27,7 +27,7 @@ import {
   solverMethodLabel
 } from "../resultProvenance";
 import { QUALITY_STATUS_LABEL, assessResultQuality, elementTypeLabel, openCheckNames, type ResultQuality } from "../resultQuality";
-import { combinedCases, loadCaseLoads } from "../runSetup";
+import { loadsInColumn } from "../runSetup";
 import { fieldWithOwnValueRange, formatResultValue, type SolverMeshSummary } from "../resultFields";
 import { TET4_BENDING_LOCKING_NOTE, tet4BendingLockingApplies } from "../runAdvisories";
 import { YIELD_SAFETY_FACTOR_BASIS, rebaseSafetyFactorSummary, safetyFactorLimitPhrase, type ResolvedSafetyFactorBasis } from "../safetyFactorBasis";
@@ -357,13 +357,8 @@ function bucklingReportData(input: BuildReportDataInput, summary: BucklingResult
 
 function caseRow(input: BuildReportDataInput): ReportRow[] {
   const { study, variant } = input;
-  const cases = study.type === "static_stress" || study.type === "dynamic_structural" ? study.loadCases ?? [] : [];
-  if (!variant || (cases.length < 2 && variant.kind === "case")) return [];
-  switch (variant.kind) {
-    case "case": return [{ label: "Load case", value: variant.name }];
-    case "combination": return [{ label: "Load combination", value: variant.name }];
-    case "envelope": return [{ label: "Load cases", value: `${variant.name}: the highest value of any case at each point` }];
-  }
+  if (!variant || (loadColumns(study).length < 2 && variant.kind !== "envelope")) return [];
+  return [variant.kind === "envelope" ? { label: "Load cases", value: `${variant.name}: the highest value of any case at each point` } : { label: "Load case", value: variant.name }];
 }
 
 /** What the solve recorded about the peak, in the solver's own axes. */
@@ -502,16 +497,15 @@ function computedLine(mesh: readonly ReportRow[], solver: readonly ReportRow[], 
   ].filter(Boolean).join(" · ");
 }
 
-/** Every load case and combination with the values that are held against the goal. An envelope only repeats them. */
+/** Every load case with the values that are held against the goal. An envelope only repeats them. */
 function casesTable(input: BuildReportDataInput): ReportTable | null {
   const { study, answer, variant, unitSystem } = input;
   const cases = input.cases?.filter(({ kind }) => kind !== "envelope") ?? [];
   if (cases.length < 2 || (study.type !== "static_stress" && study.type !== "dynamic_structural")) return null;
-  const { loadCases = [], loadCombinations = [] } = study as Pick<Extract<Study, { type: "static_stress" }>, "loadCases" | "loadCombinations">;
-  const contentOf = ({ caseId, combinationId }: RunVariantRef) => {
-    const loadCase = loadCases.find(({ id }) => id === caseId);
-    const combination = loadCombinations.find(({ id }) => id === combinationId);
-    return loadCase ? loadCaseLoads(study, loadCase) : combination ? combinedCases(loadCases, combination) : MISSING;
+  const columns = loadColumns(study);
+  const contentOf = (reference: RunVariantRef) => {
+    const column = columnOfResult(columns, reference);
+    return column ? loadsInColumn(study, column) : MISSING;
   };
   const basis = input.safetyFactorBasis ?? YIELD_SAFETY_FACTOR_BASIS;
   const leftOut = judgedPlaceText(answer?.openPoints ?? []);
@@ -917,7 +911,7 @@ function massParticipationTable(participation: ModalMassParticipation, unitSyste
   };
 }
 
-/** The meshes of every load case that has been checked, with what they show. A combination has no check of its own. */
+/** The meshes of every load case that has been checked, with what they show. */
 function meshConvergenceTable(input: BuildReportDataInput): ReportTable | null {
   const { project, displayModel, unitSystem, study, variant, answer, cases = [], resultSummary } = input;
   if (study.type !== "static_stress") return null;
@@ -927,10 +921,10 @@ function meshConvergenceTable(input: BuildReportDataInput): ReportTable | null {
   const checks = caseIds.flatMap((caseId) => {
     const found = convergenceRecordForCase({ project, study, caseId, displayModel });
     if (!found) return [];
-    const solved = caseId === shownId ? resultSummary : cases.find((candidate) => candidate.caseId === caseId)?.summary;
+    const solved = caseId === shownId ? resultSummary : cases.find((candidate) => solvedLoadCaseId(study, candidate) === caseId)?.summary;
     // The answer goes on from a run that is finer than the check.
     const run = found.current && solved && isStructuralResultSummary(solved) ? runAsFinerMesh(found.record, solved) : undefined;
-    return [{ ...found, run, name: study.loadCases?.find(({ id }) => id === caseId)?.name ?? caseId }];
+    return [{ ...found, run, name: loadColumns(study).find(({ id }) => id === caseId)?.name ?? caseId }];
   });
   if (!checks.length) return null;
   // Four digits: the meshes often differ by less than a readout elsewhere would show.

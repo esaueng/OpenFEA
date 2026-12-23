@@ -1,5 +1,5 @@
-import type { DisplayModel, LoadCase, LoadCombination, RunVariantRef, Study } from "@openfea/schema";
-import { selectionRefsFor, STUDY_TYPES } from "@openfea/study-core";
+import type { DisplayModel, RunVariantRef, Study } from "@openfea/schema";
+import { columnOfResult, loadColumns, selectionRefsFor, solvedColumns, STUDY_TYPES } from "@openfea/study-core";
 import { createViewerLoadMarkers } from "../loadPreview";
 import { isManagedNamedSelection } from "../namedSelections";
 import { supportDisplayLabels } from "../supportLabels";
@@ -17,22 +17,15 @@ export function loadMarkersFor(study: Study | null, displayModel: DisplayModel |
 }
 
 /**
- * The loads behind a shown result, each with the factor of its load case or combination. An
+ * The loads behind a shown result, each with the factor it has in that load case. An
  * envelope has no factors of its own: it shows every load of the cases it covers.
  */
 export function resultLoadMarkersFor(markers: ViewerLoadMarker[], study: Study | null, shown: RunVariantRef | undefined): ViewerLoadMarker[] {
-  const cases = study && "loadCases" in study && study.loadCases?.length ? study.loadCases : null;
-  const combinations = study && "loadCombinations" in study ? study.loadCombinations ?? [] : [];
-  const factorIn = ({ factors }: LoadCombination, caseId: string) => factors.reduce((sum, entry) => (entry.caseId === caseId ? sum + entry.factor : sum), 0);
-  const factorOf = ({ id, enabled }: LoadCase) => {
-    if (shown?.kind === "case") return id === shown.caseId ? 1 : 0;
-    if (shown?.kind !== "combination") return enabled || combinations.some((entry) => entry.enabled && factorIn(entry, id) !== 0) ? 1 : 0;
-    const combination = combinations.find((entry) => entry.id === shown.combinationId);
-    return combination ? factorIn(combination, id) : 0;
-  };
+  if (!study) return [];
+  const column = shown && shown.kind !== "envelope" ? columnOfResult(loadColumns(study), shown) : undefined;
+  const solved = solvedColumns(study);
   return markers.flatMap((marker) => {
-    const loadCase = cases?.find(({ loadIds }) => loadIds.includes(marker.id));
-    const factor = cases ? loadCase && factorOf(loadCase) : 1;
+    const factor = shown && shown.kind !== "envelope" ? column?.factors.get(marker.id) : solved.some(({ factors }) => factors.has(marker.id)) ? 1 : 0;
     return factor ? [{ ...marker, factor }] : [];
   });
 }

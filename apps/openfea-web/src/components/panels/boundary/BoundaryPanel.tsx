@@ -1,5 +1,5 @@
 /* The Supports and the Loads section: the form of the open entry, or the list and what can be added. */
-import { STUDY_TYPES } from "@openfea/study-core";
+import { holdsOneLoad, STUDY_TYPES } from "@openfea/study-core";
 import { managedNamedSelections } from "../../../namedSelections";
 import { entryOf } from "../../../state/entryCommands";
 import type { EntryKind } from "../../../state/outline";
@@ -27,6 +27,7 @@ export function BoundaryPanel({ kind, project, study, displayModel, openEntry, e
   const { terms, physics, description, constraintTypes, loadTypes } = STUDY_TYPES[study.type];
   const offers = kind === "support" ? constraintTypes.length : loadTypes.length;
   const cases = kind === "load" ? loadCasesOf(study) : [];
+  const shownCases = cases.filter((loadCase) => !holdsOneLoad(loadCase));
   const combinations = study.type === "static_stress" ? study.loadCombinations ?? [] : [];
   return (
     <Panel title={kind === "support" ? terms.supportsTitle : terms.loadsTitle} helper={offers ? HELPERS[kind][physics === "thermal" ? "thermal" : "structural"] : description}>
@@ -44,9 +45,9 @@ export function BoundaryPanel({ kind, project, study, displayModel, openEntry, e
       {cases.length && (study.type === "static_stress" || study.type === "dynamic_structural") ? (
         <Collapsible
           title="Load cases"
-          subtitle={`${cases.length} case${cases.length === 1 ? "" : "s"}${combinations.length ? ` · ${combinations.length} combination${combinations.length === 1 ? "" : "s"}` : ""}`}
+          subtitle={`${shownCases.length} case${shownCases.length === 1 ? "" : "s"}${combinations.length ? ` · ${combinations.length} combination${combinations.length === 1 ? "" : "s"}` : ""}`}
           helpId="loadCases"
-          defaultOpen={cases.length > 1 || combinations.length > 0}
+          defaultOpen={shownCases.length > 1 || combinations.length > 0}
         >
           <LoadCasesEditor studyType={study.type} loadCases={cases} loadCombinations={combinations} onChange={(nextCases, nextCombinations) => onLoadCasesChange?.(nextCases, nextCombinations)} />
         </Collapsible>

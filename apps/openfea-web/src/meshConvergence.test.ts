@@ -17,6 +17,7 @@ import {
 } from "./meshConvergence";
 import { analyzeConvergence, analyzeRegionStress, convergenceHeadline, describeConvergence, lastMeshesAgree } from "./meshConvergenceAnalysis";
 import { buildLocalProjectFile } from "./projectFile";
+import { loadColumns, storedColumns } from "@openfea/study-core";
 import { amendProject, commitProject, openDocument, redoDocument, undoDocument } from "./state/projectDocument";
 
 const study: Extract<Study, { type: "static_stress" }> = {
@@ -279,6 +280,20 @@ describe("static mesh convergence", () => {
     // Without a declared unit the point cannot be placed; guessing one is what broke this study before.
     const undeclared = await run([250, 250, 0], "unknown");
     expect(undeclared.rungs[0]?.probeSkipReason).toContain("length unit");
+  });
+
+  test("solves the loads of a load case times their factors, and notices when a factor changes", () => {
+    const { loads, loadCases, loadCombinations } = convergenceStudyForCase(study, "combo");
+    expect(loads.map(({ id }) => id)).toEqual(["load-a", "load-b"]);
+    expect(loadColumns({ loads, loadCases, loadCombinations })).toEqual([{ id: "combo", name: "Combo", enabled: true, factors: new Map([["load-a", 1], ["load-b", -1]]) }]);
+    const fingerprint = (changed: typeof study, caseId = "combo") => convergenceSetupFingerprint({ project, study: changed, caseId });
+    const doubled = { ...study, loadCombinations: [{ ...study.loadCombinations![0]!, factors: [{ caseId: "case-a", factor: 1 }, { caseId: "case-b", factor: -2 }] }] };
+    expect(fingerprint(doubled)).not.toBe(fingerprint(study));
+    expect(fingerprint(doubled, "case-a")).toBe(fingerprint(study, "case-a"));
+    // The same factors stored another way are the same setup.
+    const table = { ...study, ...storedColumns(study.loads, loadColumns(study).filter(({ id }) => id === "combo")) };
+    expect(table.loadCases!.map(({ id }) => id)).toEqual(["load:load-a", "load:load-b"]);
+    expect(fingerprint(table)).toBe(fingerprint(study));
   });
 
   test("isolates one case and notices when the setup it solved has changed", () => {

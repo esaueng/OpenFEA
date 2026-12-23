@@ -20,6 +20,8 @@ export interface Push {
   doubt: { arm: number; share: number; along?: Vec3 };
 }
 
+export const timesFactor = (push: Push, factor: number): Push => ({ ...push, force: scaled(push.force, factor), moment: scaled(push.moment, factor), size: push.size * Math.abs(factor) });
+
 /** A load with no size yet pushes with 1. Null when the load or the part does not say enough. */
 export function pushesOf(study: Study, load: Load, shape: PartShape, contactFace: string | undefined): Push[] | null {
   if (load.type === "temperature") return [];

@@ -1,3 +1,4 @@
+import { storedColumns } from "@openfea/study-core";
 import { describe, expect, test } from "vitest";
 import { bracketDemoProject, bracketDisplayModel } from "@openfea/samples";
 import type { MeshConvergenceRecord, Project, ResultField, ResultSummary, SolveRecord, StructuralResultSummary, Study } from "@openfea/schema";
@@ -899,6 +900,15 @@ describe("a run with several load cases", () => {
     expect(results.map(({ value }) => value)).not.toContain("219 MPa");
   });
 
+  test("with factors names the loads in each, and beside each load where it acts", () => {
+    const table = { ...study, ...storedColumns(study.loads, [{ id: "down", name: "Down", enabled: true, factors: new Map([[load.id, 1]]) }, { id: "both", name: "Down and wind", enabled: true, factors: new Map([[load.id, 1.35], ["side", 1.5]]) }]) } as Study;
+    const { cases, loads } = report({ ...ofBoth, study: table, cases: [solved[0]!, solved[2]!] });
+    expect(cases!.rows.map((row) => row[1])).toEqual(["L1", "1.35 × L1, 1.5 × L2"]);
+    expect(loads.rows.map((row) => row.at(-1))).toEqual(["Down, 1.35 × Down and wind", "1.5 × Down and wind"]);
+    const alone = { ...study, ...storedColumns(study.loads, [{ id: "down", name: "Down", enabled: true, factors: new Map([[load.id, 1.35]]) }]) } as Study;
+    expect(report({ study: alone }).loads.rows.map((row) => row.at(-1))).toEqual(["1.35 × Down", "None"]);
+  });
+
   test("claims nothing for a case the project no longer has the results of", () => {
     const { cases } = report({ ...ofBoth, cases: [down, wind, both].map((reference) => (reference === wind ? reference : solved.find(({ id }) => id === reference.id)!)) });
     expect(cases!.rows[1]).toEqual(["Wind", "L2", "--", "--", "--", "--"]);
@@ -945,6 +955,8 @@ describe("a run with several load cases", () => {
     expect(both.headers.slice(0, 2)).toEqual(["Load case", "Mesh"]);
     expect(both.rows.map((row) => row.slice(0, 2))).toEqual([["Down", "Coarse"], ["", "Medium"], ["", "Fine"], ["Wind", "Coarse"], ["", "Medium"], ["", "Fine"]]);
     expect(both.groups).toEqual([3, 3]);
+    // A load case with factors has a check of its own.
+    expect(checksOf("both").rows[0]!.slice(0, 2)).toEqual(["Down and wind", "Coarse"]);
     // The rows of one check still say whose they are.
     expect(checksOf("wind").rows[0]!.slice(0, 2)).toEqual(["Wind", "Coarse"]);
   });

@@ -42,18 +42,13 @@ export function MeshCheckTab({ study }: { study: StaticStudy }) {
   const shown = variants.find(({ id }) => id === shownId);
   const deciding = variants.find(({ id }) => id === answer?.judgedStress?.place.variantId);
   const followed = shown?.kind === "envelope" ? deciding : shown;
-  const optionId = chosen?.shownId === shownId ? chosen.id : followed?.kind === "combination" ? followed.id : solvedLoadCaseId(study, followed);
-  const combinations = variants.filter(({ kind }) => kind === "combination");
-  const combination = combinations.find(({ id }) => id === optionId);
-  const { cases, caseId, ...found } = meshCheckOf({ project, study, displayModel, chosenId: optionId });
-  const variant = combination ?? variants.find((item) => solvedLoadCaseId(study, item) === caseId);
-  // A combination is solved on no mesh but that of the run.
-  const record = combination ? undefined : found.record;
+  const optionId = chosen?.shownId === shownId ? chosen.id : solvedLoadCaseId(study, followed);
+  const { cases, caseId, record, current } = meshCheckOf({ project, study, displayModel, chosenId: optionId });
+  const variant = variants.find((item) => solvedLoadCaseId(study, item) === caseId);
   // What a check found for another setup says nothing about the study as it is.
-  const check = found.current ? record : undefined;
+  const check = current ? record : undefined;
   const summary = variants.length ? variant?.summary : solvedLoadCaseId(study, undefined) === caseId ? data?.summary : undefined;
   const run = summary && isStructuralResultSummary(summary) ? summary : undefined;
-  const options = [...cases, ...combinations];
 
   const linesOf = useMemo(() => Object.fromEntries(PLACES.map((place) => [place, stressLines(place, check, run)])) as Record<OpenPointId, StressLine[]>, [check, run]);
   const places = PLACES.filter((place) => linesOf[place].length);
@@ -63,7 +58,7 @@ export function MeshCheckTab({ study }: { study: StaticStudy }) {
   const shownView = views.find((item) => item === view) ?? places.find(isMovable) ?? (check ? "part" : places[0]);
 
   function choose(nextId: string): void {
-    const target = variants.find((item) => item.id === nextId || solvedLoadCaseId(study, item) === nextId);
+    const target = variants.find((item) => solvedLoadCaseId(study, item) === nextId);
     setChosen({ id: nextId, shownId: target?.id ?? shownId });
     if (target) void runs.showVariant(target.id);
   }
@@ -88,15 +83,15 @@ export function MeshCheckTab({ study }: { study: StaticStudy }) {
     }
   } : undefined;
 
-  const checkRun = combination ? null : <CheckRun study={study} caseId={caseId} hasRecord={Boolean(record)} unitSystem={unitSystem} onRun={(probe) => void meshes.runConvergence(caseId!, probe)} onStop={meshes.cancelConvergence} />;
+  const checkRun = <CheckRun study={study} caseId={caseId} hasRecord={Boolean(record)} unitSystem={unitSystem} onRun={(probe) => void meshes.runConvergence(caseId!, probe)} onStop={meshes.cancelConvergence} />;
 
   return (
     <div className="check-tab">
-      {options.length > 1 || views.length > 1 ? (
+      {cases.length > 1 || views.length > 1 ? (
         <div className="check-choices">
-          {options.length > 1 ? (
+          {cases.length > 1 ? (
             <label className="sheet-choice"><span>Load case</span>
-              <select value={combination?.id ?? caseId} onChange={(event) => choose(event.currentTarget.value)}>{options.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}</select>
+              <select value={caseId} onChange={(event) => choose(event.currentTarget.value)}>{cases.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}</select>
             </label>
           ) : null}
           {views.length > 1 ? (
@@ -106,11 +101,11 @@ export function MeshCheckTab({ study }: { study: StaticStudy }) {
               </select>
             </label>
           ) : null}
-          {deciding && variant && deciding !== variant ? <p>{`${deciding.name} has the highest stress that is judged. `}<button className="text-button" type="button" onClick={() => { if (edits.commit()) choose(deciding.id); }}>Look at it</button></p> : null}
+          {deciding && variant && deciding !== variant ? <p>{`${deciding.name} has the highest stress that is judged. `}<button className="text-button" type="button" onClick={() => { if (edits.commit()) choose(solvedLoadCaseId(study, deciding)!); }}>Look at it</button></p> : null}
           {shown?.kind === "envelope" && variant ? <p>{`The part shows ${shown.name}. This is about ${variant.name}${deciding === variant ? ", which has the highest stress that is judged" : ""}.`}</p> : null}
         </div>
       ) : null}
-      {record && !found.current ? <p className="panel-warning"><AlertTriangle size={16} />This check was made for another setup or by an earlier version, so its meshes are not compared here. Run it again for the study as it is now.</p> : null}
+      {record && !current ? <p className="panel-warning"><AlertTriangle size={16} />This check was made for another setup or by an earlier version, so its meshes are not compared here. Run it again for the study as it is now.</p> : null}
       {check?.importedFromFile ? <p className="panel-warning"><AlertTriangle size={16} />{CHECK_FROM_FILE_NOTE}</p> : null}
       {place ? (
         <StressCurveChart
@@ -127,8 +122,7 @@ export function MeshCheckTab({ study }: { study: StaticStudy }) {
         {!check && !places.length && (run || !record) ? <p><strong>{run ? "One mesh cannot tell how close its result is." : "No check yet."}</strong></p> : null}
         {check && !place ? <p><strong>{`${convergenceHeadline(check)}.`}</strong></p> : null}
         {run && !places.length && answer?.openPoints.length ? <p>{`This result was saved by an earlier version, which did not keep the stress by its distance from ${answer.openPoints.map(({ id }) => NAMES_IN_TEXT[id]).join(" and ")}. Run it again to see how far that reaches.`}</p> : null}
-        {place ? <PlaceReading place={place} study={study} check={check} run={run} lines={lines} isCombination={combination !== undefined} isLeftOut={openPoint !== undefined} isMovable={judge !== undefined} blocks={openPoint?.blocks ?? false} unitSystem={unitSystem} /> : null}
-        {combination && !place ? <p>{ONE_CASE_AT_A_TIME}</p> : null}
+        {place ? <PlaceReading place={place} study={study} check={check} run={run} lines={lines} isLeftOut={openPoint !== undefined} isMovable={judge !== undefined} blocks={openPoint?.blocks ?? false} unitSystem={unitSystem} /> : null}
         {check ? null : checkRun}
         {judge && place && run ? (
           <>
@@ -172,17 +166,15 @@ function JudgedStress({ place, mm, run, openPoints, basisFactor, unitSystem }: {
   );
 }
 
-const ONE_CASE_AT_A_TIME = "Finer meshes solve one load case at a time, so a combination has only the stress of its own run. Look at its load cases to see from where on the meshes agree.";
 const USE_FINER_MESH: StripAction = { id: "use_finer_mesh", beyondCheck: true };
 
 /** What the meshes say of the stress near a place, in words. */
-function PlaceReading({ place, study, check, run, lines, isCombination, isLeftOut, isMovable, blocks, unitSystem }: {
+function PlaceReading({ place, study, check, run, lines, isLeftOut, isMovable, blocks, unitSystem }: {
   place: OpenPointId;
   study: StaticStudy;
   check?: MeshConvergenceRecord;
   run?: StructuralResultSummary;
   lines: readonly StressLine[];
-  isCombination: boolean;
   /** Whether the answer leaves the stress there out, and whether that can be chosen. */
   isLeftOut: boolean;
   isMovable: boolean;
@@ -204,7 +196,7 @@ function PlaceReading({ place, study, check, run, lines, isCombination, isLeftOu
     return (
       <>
         <p><strong>{`One mesh cannot tell from where on its stress near ${name} holds.`}</strong></p>
-        <p>{why}{isCombination ? ONE_CASE_AT_A_TIME : "Farther away the meshes agree. Finer meshes show from where."}</p>
+        <p>{why}Farther away the meshes agree. Finer meshes show from where.</p>
         {farther}
       </>
     );

@@ -2,9 +2,9 @@ import { RigidResistance } from "@openfea/core";
 import { displayComponentToSolverFrame } from "@openfea/core-adapter";
 import { bodyLabelForId } from "@openfea/materials";
 import { elasticSupportStiffness, fixedSupportComponents, SUPPORT_COMPONENTS, type Constraint, type DisplayModel, type Load, type Study, type SupportComponent } from "@openfea/schema";
-import { drivenByImposedMotion, elasticRestraintDiagnostics, missingQuantity, selectionRefsFor } from "@openfea/study-core";
+import { drivenByImposedMotion, elasticRestraintDiagnostics, missingQuantity, selectionRefsFor, solvedColumns } from "@openfea/study-core";
 import { freeMovementsOf, type FreeMovement, type HoleAxis } from "./freeMovements";
-import { pushesOf, summed, type Push } from "./loadPushes";
+import { pushesOf, summed, timesFactor, type Push } from "./loadPushes";
 import { selectionFaceIds } from "./namedSelections";
 import { assemblyOf, type Assembly, type Joint } from "./partAssembly";
 import { across, cross, dot, isFlat, minus, partShape, type FaceShape, type Vec3 } from "./partShape";
@@ -257,18 +257,16 @@ function outcomeOf(study: Study, assembly: Assembly, motions: readonly Float64Ar
   if (study.type !== "static_stress") return "refused";
   if (!study.loads.length) return drivenByImposedMotion(study) ? "accepted" : null;
 
-  const cases = study.loadCases?.length ? study.loadCases : [{ id: "", enabled: true, loadIds: study.loads.map(({ id }) => id) }];
-  const combined = new Set((study.loadCombinations ?? []).filter(({ enabled }) => enabled).flatMap(({ factors }) => factors.map(({ caseId }) => caseId)));
   let isAccepted: boolean | null = false;
-  for (const { loadIds } of cases.filter(({ id, enabled }) => enabled || combined.has(id))) {
-    const loads = study.loads.filter(({ id, type, parameters: { value } }) => loadIds.includes(id) && (value === undefined || type === "temperature" || (Number.isFinite(value) && Number(value) > 0)));
+  for (const { factors } of solvedColumns(study)) {
+    const loads = study.loads.filter(({ id, type, parameters: { value } }) => factors.has(id) && (value === undefined || type === "temperature" || (Number.isFinite(value) && Number(value) > 0)));
     // Heat strains the part with forces of its own, beside which the solver may not notice the push.
     const isHeated = loads.some(({ type }) => type === "temperature");
     // Any size of a load that has none yet pushes the same way, whatever the others do.
     const sized = loads.filter(({ parameters }) => parameters.value !== undefined);
     for (const together of [sized, ...loads.filter((load) => !sized.includes(load)).map((load) => [load])]) {
       if (!together.length) continue;
-      const pushes = together.map((load) => pushesOf(study, load, assembly.shape, assembly.plan?.payloadContactFaceByLoadId[load.id]));
+      const pushes = together.map((load) => pushesOf(study, load, assembly.shape, assembly.plan?.payloadContactFaceByLoadId[load.id])?.map((push) => timesFactor(push, factors.get(load.id)!)));
       const isPushed = pushes.some((some) => !some) ? null : pushesAlong(pushes.flatMap((some) => some!), motions, assembly);
       if (isPushed && !isHeated) return "refused";
       if (isAccepted !== null) isAccepted = isPushed === false ? true : null;

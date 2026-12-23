@@ -39,7 +39,11 @@ const rungsOf = ({ withCorner = true } = {}): MeshConvergenceRung[] => MESHES.ma
 async function show({ record, variants = false, solved = true, withCorner = true, unitSystem = "SI" }: { record?: Partial<MeshConvergenceRecord>; /** Two load cases, their sum with more stress, and the envelope. */ variants?: boolean; solved?: boolean; withCorner?: boolean; unitSystem?: UnitSystem } = {}) {
   const sample = await sampleProject();
   const { loadCases: [first] = [], ...rest } = sample.study as StaticStudy;
-  const study: StaticStudy = { ...rest, loadCases: [first!, ...(variants ? [{ ...first!, id: "side", name: "Side" }] : [])] };
+  const study: StaticStudy = {
+    ...rest,
+    loadCases: [first!, ...(variants ? [{ ...first!, id: "side", name: "Side", loadIds: ["side"] }] : [])],
+    ...(variants ? { loads: [...rest.loads, { ...rest.loads[0]!, id: "side" }], loadCombinations: [{ id: "both", name: "Both", enabled: true, factors: [{ caseId: first!.id, factor: 1 }, { caseId: "side", factor: 1 }] }] } : {})
+  };
   const caseId = first!.id;
   const project = { ...sample.project, unitSystem, studies: [study] };
   const checked = record ? {
@@ -64,7 +68,7 @@ async function show({ record, variants = false, solved = true, withCorner = true
     const solvedCases: RunVariantResult[] = variants ? [
       { id: "one", name: first!.name, kind: "case", caseId, summary, fields: bundle.fields },
       { id: "two", name: "Side", kind: "case", caseId: "side", summary: summaryOf([60, 30, 20]), fields: bundle.fields },
-      { id: "both", name: "Both", kind: "combination", summary: summaryOf([170, 90, 60]), fields: bundle.fields },
+      { id: "both", name: "Both", kind: "combination", combinationId: "both", summary: summaryOf([170, 90, 60]), fields: bundle.fields },
       { id: "worst", name: "Worst of all", kind: "envelope", summary: summaryOf([170, 90, 60]), fields: bundle.fields }
     ] : [];
     const signature = runInputsSignature(checked, study, sample.displayModel);
@@ -231,8 +235,8 @@ describe("around a sharp corner", () => {
     expect(judged().judgedFromMm).toBeUndefined();
   });
 
-  test("a combination has its own line and no check, and another case that decides is named", async () => {
-    const { runs, store } = await show({ record: {}, variants: true });
+  test("a load case with factors has its own line and check, and another one that decides is named", async () => {
+    const { runs, store, runConvergence } = await show({ record: {}, variants: true });
     // The part shows the first case, and the combination of both has more stress.
     expect(text()).toContain("Both has the highest stress that is judged.");
     const showVariant = vi.spyOn(runs, "showVariant");
@@ -240,8 +244,8 @@ describe("around a sharp corner", () => {
     expect(showVariant).toHaveBeenCalledWith("both");
     await waitFor(() => expect(screen.getByRole("combobox", { name: "Load case" })).toHaveProperty("value", "both"));
     expect(document.querySelectorAll(".curve-lines > g")).toHaveLength(1);
-    expect(text()).toContain("Finer meshes solve one load case at a time");
-    expect(screen.queryByRole("button", { name: /Check again|Check with finer meshes/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Check with finer meshes" }));
+    expect(runConvergence).toHaveBeenCalledWith("both", undefined);
     // The envelope is of no case of its own, so the one that decides stands for it.
     act(() => store.update((state) => ({ ...state, results: resultSessionReducer(state.results, { type: "variantShown", studyId: state.document.activeStudyId!, runId: "run-1", variant: sessionOf(state)!.data!.variants.find(({ kind }) => kind === "envelope")! }) })));
     expect(screen.getByRole("combobox", { name: "Load case" })).toHaveProperty("value", "both");

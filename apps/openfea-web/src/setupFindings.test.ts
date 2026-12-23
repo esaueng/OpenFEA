@@ -46,6 +46,8 @@ describe("the loads added up", () => {
   test("are those of the one load case that is solved", () => {
     expect(total({})).toBeCloseTo(500, 6);
     expect(total({ patch: { loadCases: [loadCase("a", ["load-0"]), loadCase("b", ["load-1"], false)] } })).toBeCloseTo(300, 6);
+    const held = [loadCase("load:load-0", ["load-0"], false), loadCase("load:load-1", ["load-1"], false)];
+    expect(total({ patch: { loadCases: held, loadCombinations: [{ id: "a", name: "a", enabled: true, factors: [{ caseId: "load:load-0", factor: 2 }, { caseId: "load:load-1", factor: -2 }] }] } })).toBeCloseTo(1000, 6);
   });
 
   test("have no single size in several cases, nor while one has none", () => {

@@ -13,7 +13,7 @@ import {
   type ManufacturingProcess
 } from "@openfea/materials";
 import type { Constraint, DisplayFace, DisplayModel, Load, Material, Project, Study } from "@openfea/schema";
-import { LOAD_DEFINITIONS, STUDY_TYPES } from "@openfea/study-core";
+import { LOAD_DEFINITIONS, loadColumns, STUDY_TYPES } from "@openfea/study-core";
 import { pressureActionOnFaces } from "../boundaryEffects";
 import { equivalentForceForLoad, unitsForLoadType } from "../loadPreview";
 import { manufacturingSettingsLabel } from "../manufacturingText";
@@ -268,8 +268,10 @@ function supportOrdinal(constraints: readonly Constraint[], index: number): numb
 }
 
 export function loadTable(project: Project, study: Study, displayModel: DisplayModel | null, unitSystem: UnitSystem): ReportTable {
-  const cases = "loadCases" in study ? study.loadCases ?? [] : [];
-  const showCase = cases.length > 1;
+  const columns = loadColumns(study);
+  const showCase = columns.length > 1 || study.loads.some(({ id }) => columns[0]?.factors.get(id) !== 1);
+  const casesOf = ({ id }: Load) => columns.filter(({ factors }) => factors.has(id)).map(({ name, enabled, factors }) =>
+    `${factors.get(id) === 1 ? "" : `${factors.get(id)} × `}${name}${enabled ? "" : " (not solved)"}`).join(", ");
   return {
     headers: ["Label", "Load", "Magnitude", "Direction", "Target", ...(showCase ? ["Load case"] : [])],
     rows: study.loads.map((load, index) => [
@@ -280,7 +282,7 @@ export function loadTable(project: Project, study: Study, displayModel: DisplayM
       load.type === "bolt_preload" && typeof load.parameters.secondarySelectionRef === "string"
         ? `${selectionLabels(study, load.selectionRef, load.selectionRefs)} and ${selectionLabel(study, load.parameters.secondarySelectionRef)}`
         : selectionLabels(study, load.selectionRef, load.selectionRefs),
-      ...(showCase ? [cases.filter((loadCase) => loadCase.loadIds.includes(load.id)).map((loadCase) => loadCase.enabled ? loadCase.name : `${loadCase.name} (not solved)`).join(", ") || "None"] : [])
+      ...(showCase ? [casesOf(load) || "None"] : [])
     ]),
     emptyMessage: STUDY_TYPES[study.type].usesLoads ? "No loads recorded." : "Loads are not used in modal analysis."
   };

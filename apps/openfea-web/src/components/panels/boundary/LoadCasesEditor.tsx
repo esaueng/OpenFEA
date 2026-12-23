@@ -1,5 +1,6 @@
 import { Plus, X } from "lucide-react";
 import type { LoadCase, LoadCombination } from "@openfea/schema";
+import { holdsOneLoad } from "@openfea/study-core";
 import { SectionTitle } from "../PanelChrome";
 import { SettingNumberField } from "../solver/SettingNumberField";
 
@@ -10,6 +11,7 @@ export function LoadCasesEditor({ studyType, loadCases, loadCombinations, onChan
   onChange: (loadCases: LoadCase[], loadCombinations: LoadCombination[]) => void;
 }) {
   const referencedCaseIds = new Set(loadCombinations.flatMap((combination) => combination.factors.map((factor) => factor.caseId)));
+  const shownCases = loadCases.filter((loadCase) => !holdsOneLoad(loadCase));
   const updateCase = (caseId: string, patch: Partial<LoadCase>) => onChange(
     loadCases.map((loadCase) => loadCase.id === caseId ? { ...loadCase, ...patch } : loadCase),
     loadCombinations
@@ -20,7 +22,7 @@ export function LoadCasesEditor({ studyType, loadCases, loadCombinations, onChan
   );
   return (
     <section className="load-case-editor" aria-label="Load cases">
-      {loadCases.map((loadCase) => {
+      {shownCases.map((loadCase) => {
         const canDelete = loadCases.length > 1 && loadCase.loadIds.length === 0 && !referencedCaseIds.has(loadCase.id);
         return (
           <div className="load-case-row" key={loadCase.id}>
@@ -37,7 +39,7 @@ export function LoadCasesEditor({ studyType, loadCases, loadCombinations, onChan
       })}
       <button className="outline-action wide" type="button" onClick={() => onChange([
         ...loadCases,
-        { id: `case-${crypto.randomUUID()}`, name: `Case ${loadCases.length + 1}`, enabled: true, loadIds: [] }
+        { id: `case-${crypto.randomUUID()}`, name: `Case ${shownCases.length + 1}`, enabled: true, loadIds: [] }
       ], loadCombinations)}><Plus size={16} />Add load case</button>
       {studyType === "static_stress" && (
         <>

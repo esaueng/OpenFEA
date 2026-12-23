@@ -26,6 +26,7 @@ const baseStudy = {
 } as unknown as StaticStudy;
 
 const studyWith = (patch: Partial<StaticStudy>): StaticStudy => ({ ...baseStudy, ...patch });
+const withBoth = studyWith({ loadCombinations: [{ id: "both", name: "Both", enabled: true, factors: [{ caseId: "down", factor: 1 }, { caseId: "side", factor: 1 }] }] });
 const projectWith = (convergenceRecords: MeshConvergenceRecord[] = [], study: Study = baseStudy): AnswerInput["project"] => ({ geometryFiles: [], studies: [study], unitSystem: "SI", convergenceRecords });
 
 function regionsOf(stresses: Regions, tooCoarse = false): StressRegions {
@@ -71,10 +72,10 @@ function variant(caseId: "down" | "side" | "both", values: CaseValues): RunVaria
 const resultOf = (...variants: RunVariantResult[]): AnswerInput["result"] => ({ summary: variants[0]!.summary, variants, outdatedBy: null });
 
 /** A finished check with finer meshes: the values of coarse, medium and fine. */
-function check(caseId: "down" | "side", stresses: Array<[number, number, number]> | null, regions: Array<keyof StressRegions>, movement: [number, number, number] = [0.049, 0.05, 0.05], patch: Partial<MeshConvergenceRecord> = {}): MeshConvergenceRecord {
+function check(caseId: "down" | "side" | "both", stresses: Array<[number, number, number]> | null, regions: Array<keyof StressRegions>, movement: [number, number, number] = [0.049, 0.05, 0.05], patch: Partial<MeshConvergenceRecord> = {}): MeshConvergenceRecord {
   return {
     id: `check-${caseId}`, studyId: "study", caseId, createdAt: "", completedAt: "", classification: "unconverged",
-    setupFingerprint: convergenceSetupFingerprint({ project: projectWith(), study: baseStudy, caseId, displayModel }),
+    setupFingerprint: convergenceSetupFingerprint({ project: projectWith(), study: withBoth, caseId, displayModel }),
     rungs: (["coarse", "medium", "fine"] as const).map((requestedPreset, mesh) => ({
       requestedPreset, status: "complete", elementType: "Tet10", actualElementCount: [360, 1242, 2880][mesh]!, actualNodeCount: 1000, totalDofs: 3000 * (mesh + 1), freeDofs: 3000, actualMeshSizeMm: 10,
       maxDisplacement: movement[mesh]!, displacementUnits: "mm", rawElementPeakVonMises: stresses ? Math.max(...stresses.map((values) => values[mesh]!)) : 60, stressUnits: "MPa",
@@ -168,11 +169,18 @@ describe("probably", () => {
     expect(actions(answer)).toEqual(next);
   });
 
-  test("a combination whose cases are checked, but not itself", () => {
+  test("a load case with factors that was not checked, though all others are", () => {
     const result = resultOf(variant("down", { stress: { rest: 60 } }), variant("side", { stress: { rest: 40 } }), variant("both", { stress: { rest: 80 } }));
-    const answer = ask({ result, project: projectWith([check("down", [SETTLED], ["rest"]), check("side", [[38, 39, 40]], ["rest"])]) });
-    expect(answer).toMatchObject({ kind: "probably", sentence: "Safety factor 3.45 for Both, asked 2.", next: [{ id: "report" }] });
-    expect(answer.reasons[0]).toBe("Both: A check with finer meshes covers load cases, not a combination of them.");
+    const answer = ask({ result, project: projectWith([check("down", [SETTLED], ["rest"]), check("side", [[38, 39, 40]], ["rest"])]), study: withBoth });
+    expect(answer).toMatchObject({ kind: "probably", sentence: "Safety factor 3.45 for Both, asked 2.", next: [{ id: "check_finer_meshes", caseId: "both" }, { id: "report" }] });
+    expect(answer.reasons[0]).toBe("Both: It has not been checked yet how much the result changes with finer meshes.");
+  });
+
+  test("a load that no load case has, because the run left it out", () => {
+    const study = studyWith({ loadCases: [baseStudy.loadCases![0]!, { id: "load:l2", name: "L2", enabled: false, loadIds: ["l2"] }] });
+    const answer = down({ stress: { rest: 60 } }, [check("down", [SETTLED], ["rest"])], study);
+    expect(answer).toMatchObject({ kind: "probably", next: [{ id: "go_to", step: "loads" }, { id: "report" }] });
+    expect(answer.reasons[0]).toBe("L2 is in no load case, so this run did not solve it.");
   });
 
   test("a held edge that meets the goal on one mesh, with the hint that it rises", () => {
@@ -180,6 +188,14 @@ describe("probably", () => {
     expect(answer).toMatchObject({ kind: "probably", sentence: "Safety factor 2.76, asked 2.", openPoints: [] });
     expect(answer.reasons).toContain("The highest stress is at the edge of a held face, where it rises with finer meshes.");
   });
+});
+
+test("yes for a load case with factors, once each of them was checked with finer meshes", () => {
+  const result = resultOf(variant("down", { stress: { rest: 60 } }), variant("both", { stress: { rest: 80 } }));
+  const records = [check("down", [SETTLED], ["rest"]), check("both", [[78, 79, 80]], ["rest"])];
+  expect(ask({ result, project: projectWith(records), study: withBoth })).toMatchObject({ kind: "yes", sentence: "Safety factor 3.45 for Both, asked 2." });
+  const stronger = studyWith({ loadCombinations: [{ ...withBoth.loadCombinations![0]!, factors: [{ caseId: "down", factor: 1.2 }, { caseId: "side", factor: 1 }] }] });
+  expect(ask({ result, project: projectWith(records), study: stronger }).reasons[0]).toBe("Both: The check with finer meshes was made for another setup.");
 });
 
 describe("no", () => {
@@ -457,9 +473,9 @@ describe("linear elements", () => {
 test("a load that goes straight into a support answers nothing", () => {
   const unloaded = variant("down", { stress: { rest: 60 }, movement: 0, summary: { maxStress: 0 } });
   expect(ask({ result: resultOf(unloaded) })).toMatchObject({ kind: "undecided", sentence: "No load reaches the part.", next: [{ id: "go_to", step: "loads" }] });
-  // Cases may cancel each other in a combination.
+  // Loads that reach the part in another load case may cancel each other.
   const cancelled = variant("both", { stress: { rest: 0 }, movement: 0, summary: { maxStress: 0 } });
-  expect(ask({ result: resultOf(variant("down", { stress: { rest: 60 } }), cancelled) }).kind).toBe("probably");
+  expect(ask({ result: resultOf(variant("down", { stress: { rest: 60 } }), cancelled), study: withBoth }).kind).toBe("probably");
 });
 
 describe("room", () => {

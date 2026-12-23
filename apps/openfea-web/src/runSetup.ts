@@ -1,11 +1,11 @@
 import { bodyLabelForId, manufacturingProcessForId, normalizeManufacturingParameters, resolveMaterial } from "@openfea/materials";
-import type { DisplayModel, Load, LoadCase, LoadCombination, Project, RunHistoryRecord, RunSetupItem, Study } from "@openfea/schema";
-import { LOAD_DEFINITIONS, loadProfileLabel, selectionRefsFor, STUDY_TYPES } from "@openfea/study-core";
+import type { DisplayModel, Load, LoadCombination, Project, RunHistoryRecord, RunSetupItem, Study } from "@openfea/schema";
+import { holdsOneLoad, LOAD_DEFINITIONS, loadColumns, loadProfileLabel, selectionRefsFor, STUDY_TYPES, type LoadColumn } from "@openfea/study-core";
 import { storedDirectionText, unitsForLoadType } from "./loadPreview";
 import { manufacturingSettingsLabel } from "./manufacturingText";
 import { geometryInputs, inputsDigest, runInputsSignature, thermalStudiesRead } from "./state/runInputs";
 import { displayFacesForEntry, supportDescription } from "./supportDescriptions";
-import { storedEntryLabel, supportDisplayLabels } from "./supportLabels";
+import { loadDisplayLabels, storedEntryLabel, supportDisplayLabels } from "./supportLabels";
 import { formatDisplayNumber, formatLength, loadValueForUnits, type UnitSystem } from "./unitDisplay";
 
 /** Limits of `RunSetupItemSchema` and of the list in a run record. */
@@ -140,19 +140,12 @@ function directionText(label: string): string {
 }
 
 function loadCaseTexts(study: Study): SetupText[] {
-  const cases = "loadCases" in study ? study.loadCases ?? [] : [];
-  const combinations = "loadCombinations" in study ? study.loadCombinations ?? [] : [];
-  const [first] = cases;
-  const allLoadsTogether = cases.length === 1 && combinations.length === 0 && first!.enabled && study.loads.every((load) => first!.loadIds.includes(load.id));
+  if (!STUDY_TYPES[study.type].usesLoadCases) return [];
+  const columns = loadColumns(study);
+  const allLoadsTogether = columns.length === 1 && columns[0]!.enabled && study.loads.every(({ id }) => columns[0]!.factors.get(id) === 1);
   if (allLoadsTogether) return [];
-  return [
-    ...cases.map((loadCase) => wordsOnly(`case:${loadCase.id}`, `Load case "${loadCase.name}"`, [loadCaseLoads(study, loadCase), loadCase.enabled ? "" : "not solved"])),
-    ...combinations.map((combination) => wordsOnly(
-      `combination:${combination.id}`,
-      `Combination "${combination.name}"`,
-      [combinedCases(cases, combination), combination.enabled ? "" : "not solved"]
-    ))
-  ];
+  // Earlier records tell the two ways to store one apart.
+  return columns.map((column) => wordsOnly(`${combinationOf(study, column) ? "combination" : "case"}:${column.id}`, `Load case "${column.name}"`, [loadsInColumn(study, column), column.enabled ? "" : "not solved"]));
 }
 
 /** An entry whose words say all there is to it. Its ids differ from study to study and are no change. */
@@ -160,13 +153,19 @@ function wordsOnly(key: string, label: string, parts: string[]): SetupText {
   return { key, label, parts, source: parts };
 }
 
-export function combinedCases(cases: readonly LoadCase[], { factors }: LoadCombination): string {
-  return factors.map(({ caseId, factor }) => `${factor} × ${cases.find(({ id }) => id === caseId)?.name ?? caseId}`).join(" + ");
+/** Such as "L1, 1.5 × L2". A combination of load cases names those, as earlier records of a run do. */
+export function loadsInColumn(study: Study, column: LoadColumn): string {
+  const { factors } = column;
+  if (!factors.size) return "no loads";
+  const parts = combinationOf(study, column)?.factors.map(({ caseId, factor }) => ({ factor, loadCase: study.loadCases!.find(({ id }) => id === caseId) }));
+  if (parts?.every(({ loadCase }) => loadCase && !holdsOneLoad(loadCase))) return parts.map(({ factor, loadCase }) => `${factor} × ${loadCase!.name}`).join(" + ");
+  const labels = loadDisplayLabels(study.loads);
+  return study.loads.filter((load) => factors.has(load.id)).map(({ id }) => `${factors.get(id) === 1 ? "" : `${factors.get(id)} × `}${labels.get(id)}`).join(", ");
 }
 
-export function loadCaseLoads(study: Study, { loadIds }: LoadCase): string {
-  const labels = study.loads.flatMap((load, index) => loadIds.includes(load.id) ? [storedEntryLabel(load) ?? `L${index + 1}`] : []);
-  return labels.join(", ") || "no loads";
+/** What a load case is stored as, where that is not one of its own. */
+function combinationOf({ loadCases, loadCombinations }: Study, { id }: LoadColumn): LoadCombination | undefined {
+  return loadCases?.some((loadCase) => loadCase.id === id) ? undefined : loadCombinations?.find((combination) => combination.id === id || `combination:${combination.id}` === id);
 }
 
 const CONNECTION_LABELS: Record<Study["contacts"][number]["type"], string> = { tie: "tied", contact: "contact", fuse: "fused" };

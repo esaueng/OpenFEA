@@ -1,6 +1,7 @@
 import { convergenceDisplacements, isStructuralResultSummary } from "@openfea/schema";
-import type { DisplayModel, LoadCase, MeshConvergenceRecord, MeshConvergenceRung, Project, ResultField, ResultSummary, RunVariantRef, RunVariantResult, StructuralResultSummary, Study } from "@openfea/schema";
+import type { DisplayModel, MeshConvergenceRecord, MeshConvergenceRung, Project, ResultField, ResultSummary, RunVariantRef, RunVariantResult, StructuralResultSummary, Study } from "@openfea/schema";
 import { displayDirectionToSolverFrame } from "@openfea/core-adapter";
+import { columnOfResult, loadColumns, storedColumns } from "@openfea/study-core";
 import { BROWSER_SOLVE_LIMITS } from "@openfea/solve-pipeline/limits";
 import { isRefined } from "./meshConvergenceAnalysis";
 import { solverUnitsToMm } from "./peakStressSite";
@@ -120,7 +121,7 @@ export async function runStaticMeshConvergence(input: MeshConvergenceRunInput): 
     input.onProgress?.(preset, "solve");
     try {
       const result = await input.solve(prepared.study, preset);
-      rungs.push({ ...base, status: "complete", ...convergenceMetrics(result, input.caseId, input.probe) });
+      rungs.push({ ...base, status: "complete", ...convergenceMetrics(result, input.probe) });
       input.onProgress?.(preset, "complete");
     } catch (error) {
       throwIfConvergenceCancelled(input.signal);
@@ -145,22 +146,15 @@ export async function runStaticMeshConvergence(input: MeshConvergenceRunInput): 
   };
 }
 
-/** The load cases of a study. One without any has all its loads in one. */
-export function staticCasesOf(study: StaticStudy): LoadCase[] {
-  return study.loadCases?.length ? study.loadCases : [{ id: "case-default", name: "Default", enabled: true, loadIds: study.loads.map((load) => load.id) }];
-}
-
 export function convergenceStudyForCase(study: StaticStudy, caseId: string): StaticStudy {
-  const selected = staticCasesOf(study).find((loadCase) => loadCase.id === caseId);
+  const selected = loadColumns(study).find(({ id }) => id === caseId);
   if (!selected) throw new Error(`Static load case ${caseId} does not exist.`);
-  const loadIds = new Set(selected.loadIds);
-  const loads = study.loads.filter((load) => loadIds.has(load.id));
+  const loads = study.loads.filter(({ id }) => selected.factors.has(id));
   if (!loads.length) throw new Error(`Static load case ${selected.name} has no loads to converge.`);
   return {
     ...study,
     loads,
-    loadCases: [{ ...selected, enabled: true, loadIds: loads.map((load) => load.id) }],
-    loadCombinations: [],
+    ...storedColumns(loads, [{ ...selected, enabled: true }]),
     meshSettings: { preset: "coarse", status: "not_started" },
     runs: []
   };
@@ -180,18 +174,21 @@ export interface ConvergenceSetup {
  * covered by the ladder's verdict.
  */
 export function convergenceSetupFingerprint({ project, study, caseId, displayModel }: ConvergenceSetup): string {
-  // The isolated study holds the loads of the case, so the name of the case does not matter.
-  return setupFingerprint(project, { ...convergenceStudyForCase(study, caseId), loadCases: [] }, displayModel);
+  // The loads and their factors say it all: neither the name of the case nor how it is stored matters.
+  const isolated = convergenceStudyForCase(study, caseId);
+  const { factors } = loadColumns(isolated)[0]!;
+  const loads = isolated.loads.map((load) => (factors.get(load.id) === 1 ? load : { ...load, parameters: { ...load.parameters, factor: factors.get(load.id) } }));
+  return setupFingerprint(project, { ...isolated, loads, loadCases: [], loadCombinations: [] }, displayModel);
 }
 
 /**
- * The load case a result answers for. A combination or an envelope has none; a
- * result that does not say which it is has the study's own, if there is only one.
+ * The load case a result answers for. An envelope has none; a result that
+ * does not say which it is has the study's own, if there is only one.
  */
-export function solvedLoadCaseId(study: StaticStudy, variant: Pick<RunVariantRef, "kind" | "caseId"> | undefined): string | undefined {
-  if (variant) return variant.kind === "case" ? variant.caseId : undefined;
-  if (!study.loadCases?.length) return "case-default";
-  const enabled = study.loadCases.filter((loadCase) => loadCase.enabled);
+export function solvedLoadCaseId(study: StaticStudy, variant: Pick<RunVariantRef, "id" | "caseId" | "combinationId"> | undefined): string | undefined {
+  const columns = loadColumns(study);
+  if (variant) return columnOfResult(columns, variant)?.id ?? variant.caseId ?? variant.combinationId;
+  const enabled = columns.filter((column) => column.enabled);
   return enabled.length === 1 ? enabled[0]!.id : undefined;
 }
 
@@ -320,8 +317,9 @@ export function nearestSurfacePoint(
 
 type ConvergenceMetrics = Pick<MeshConvergenceRung, "rawElementPeakVonMises" | "stressUnits" | "maxDisplacement" | "displacementUnits" | "elementType" | "peakStressSite" | "regions" | "probeDisplacement" | "probeSkipReason">;
 
-function convergenceMetrics(result: ConvergenceSolveResult, caseId: string, probe: ConvergenceProbe | undefined): ConvergenceMetrics {
-  const variant = result.variants?.find((candidate) => candidate.caseId === caseId || candidate.id === `case:${caseId}`);
+/** The study that was solved has the one load case. */
+function convergenceMetrics(result: ConvergenceSolveResult, probe: ConvergenceProbe | undefined): ConvergenceMetrics {
+  const variant = result.variants?.[0];
   const summary = variant?.summary ?? result.summary;
   if (!isStructuralResultSummary(summary)) throw new Error("Convergence solve returned no structural summary.");
   // The same peaks the result panel and report print, so a ladder always answers

@@ -76,6 +76,13 @@ describe("the outline", () => {
     expect(row("step:loads")).toMatchObject({ status: "todo", detail: "Type the force of L1", note: "With its unit, such as 1.5 kN or 300 lbf. Type the pressure of L2. With its unit, such as 2 MPa or 300 psi." });
   });
 
+  test("says of a load in no load case that no run solves it, which blocks nothing", async () => {
+    const { row, edit } = await outlined();
+    edit(({ loads, loadCases }) => ({ loads: [...loads, { ...loads[0]!, id: "spare" }], loadCases: [...loadCases!, { id: "load:spare", name: "spare", enabled: false, loadIds: ["spare"] }] }));
+    expect(row("load:spare")).toMatchObject({ status: "none", note: "In no load case, so no run solves it." });
+    expect(row("step:loads").status).toBe("done");
+  });
+
   test("marks the one entry that is wrong", async () => {
     const { row, edit, study, rows } = await outlined();
     edit(({ loads }) => ({ loads: [...loads, { ...loads[0]!, id: "bad", parameters: { ...loads[0]!.parameters, value: -1 } }] }));

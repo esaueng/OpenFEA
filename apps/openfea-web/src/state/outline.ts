@@ -1,5 +1,5 @@
 import type { Constraint, CustomMaterial, DisplayModel, Load, Project, Study, StudyGoal } from "@openfea/schema";
-import { CONNECTION_DEFINITIONS, CONNECTION_TYPES, CONSTRAINT_DEFINITIONS, LOAD_DEFINITIONS, STUDY_TYPES } from "@openfea/study-core";
+import { CONNECTION_DEFINITIONS, CONNECTION_TYPES, CONSTRAINT_DEFINITIONS, LOAD_DEFINITIONS, loadsInNoColumn, STUDY_TYPES } from "@openfea/study-core";
 import { materialCatalog } from "@openfea/materials";
 import { sampleOptionFor } from "../components/sampleOptions";
 import type { SampleModelId } from "../lib/api";
@@ -225,9 +225,10 @@ export function goalText({ safetyFactor, maxDisplacementMm }: StudyGoal, unitSys
 
 function entryRows(kind: EntryKind, study: Study, { unitSystem, displayModel }: OutlineInput, gaps: readonly Gap[]): OutlineRow[] {
   const context = { unitSystem, formatNumber: formatDisplayNumber };
+  const unused = new Set(kind === "load" ? loadsInNoColumn(study).map(({ id }) => id) : []);
   const row = (entry: Constraint | Load, name: string, value: string): OutlineRow => {
     const found = gaps.filter((gap) => gap.entry?.id === entry.id);
-    const state: RowState = found.length ? stateOf(found) : { status: "none" };
+    const state: RowState = found.length ? stateOf(found) : { status: "none", ...(unused.has(entry.id) ? { note: "In no load case, so no run solves it." } : {}) };
     return { id: `${kind}:${entry.id}`, level: 3, label: name, detail: found[0]?.taskOfEntry ?? value, ...state, target: { kind, entryId: entry.id } };
   };
   if (kind === "support") {

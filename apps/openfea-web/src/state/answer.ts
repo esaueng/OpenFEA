@@ -1,5 +1,6 @@
 import { classifyResultProvenance, isStructuralResultSummary } from "@openfea/schema";
 import type { AcceptedPoint, DisplayModel, JudgedFromMm, MeshConvergenceRecord, MeshConvergenceRung, Project, RunVariantRef, StressCurve, StressRegion, StructuralResultSummary, Study, StudyGoal } from "@openfea/schema";
+import { loadColumns, loadsInNoColumn } from "@openfea/study-core";
 import { CHECK_FROM_FILE_NOTE, convergenceRecordForCase, runAsFinerMesh, solvedLoadCaseId, type ConvergenceSetup } from "../meshConvergence";
 import { CONVERGED_WITHIN, analyzeConvergence, analyzeRegionStress, distanceFromFinest, formatPercent, inconclusiveAdvice, lastMeshesAgree, type ConvergenceAnalysis } from "../meshConvergenceAnalysis";
 import { moreLoaded } from "../peakStressSite";
@@ -11,6 +12,7 @@ import { resolveSafetyFactorBasis } from "../safetyFactorBasis";
 import { regionsBeyond } from "../stressCurve";
 import { capitalize } from "../textCase";
 import { formatLength, formatResultNumber, formatStress, lengthForUnits, stressForUnits } from "../unitDisplay";
+import { inNoLoadCase } from "./loadTable";
 import type { ResultData } from "./resultSession";
 import { setupFingerprint } from "./runInputs";
 import type { StepId } from "./steps";
@@ -164,8 +166,9 @@ interface SolvedCase extends Reading {
   /** Absent when there is only one. */
   name?: string;
   variantId?: string;
-  /** Absent for a combination, which a mesh check does not cover. */
+  /** Absent where the result does not say which load case it is of. */
   caseId?: string;
+  loadIds: readonly string[];
   summary: StructuralResultSummary;
   /** `regions` for a run that told them apart; earlier versions kept only the highest stress, and some of them its `site`. */
   known: "regions" | "site" | "peak";
@@ -412,7 +415,7 @@ export function answerFor({ project, study, displayModel, result }: AnswerInput)
       label: "Finer meshes",
       ...(isCompared && !meshGap
         ? { value: "Agree", status: "pass", detail: `The two finest meshes agree within ${formatPercent(CONVERGED_WITHIN.displacement)} on movement and ${formatPercent(CONVERGED_WITHIN.peak_stress)} on stress.` }
-        : { value: isCompared ? "Still open" : "Not compared", status: "check", detail: meshGap?.text ?? "Only the load cases can be compared, not a combination of them." })
+        : { value: isCompared ? "Still open" : "Not compared", status: "check", detail: meshGap?.text ?? NOT_CHECKED })
     },
     ...rest
   });
@@ -529,7 +532,8 @@ export function answerFor({ project, study, displayModel, result }: AnswerInput)
     ], stateOf, disputes[0]?.about ?? (unsettled && stressAt(unsettled)));
   }
 
-  const gap = firstGap(cases, (solved) => gapsOf(solved, { isFromFile: tier === "imported_file", judgedRegions: judgesStress ? judgedRegions : [], away, endless }));
+  const unused = loadsInNoColumn(study);
+  const gap = firstGap(cases, (solved) => gapsOf(solved, { isFromFile: tier === "imported_file", unused: unused.length ? `${inNoLoadCase(study, unused)}, so this run did not solve ${unused.length > 1 ? "them" : "it"}.` : "", judgedRegions: judgesStress ? judgedRegions : [], away, endless }));
   if (!gap) return judged("yes", "Yes", sentence, { reasons: [...highest(away), ...notes], next: [{ id: "report" }] }, stateOf);
   const risesAtHeldEdge = strength?.region === "held_edge" && !strength.solved.check.record;
   return judged("probably", "Probably", sentence, {
@@ -546,6 +550,7 @@ function solvedCases(
   // The envelope only repeats the extremes of the cases.
   const solved = variants.filter((variant) => variant.kind !== "envelope");
   const entries: Array<{ summary: typeof summary; variant?: RunVariantRef }> = solved.length ? solved.map((variant) => ({ summary: variant.summary, variant })) : [{ summary }];
+  const columns = loadColumns(study);
   return entries.flatMap(({ summary: ofCase, variant }): SolvedCase[] => {
     if (!isStructuralResultSummary(ofCase)) return [];
     const caseId = solvedLoadCaseId(study, variant);
@@ -553,12 +558,13 @@ function solvedCases(
     return [{
       ...(entries.length > 1 && variant ? { name: variant.name, variantId: variant.id } : {}),
       ...(caseId !== undefined ? { caseId } : {}),
+      loadIds: [...columns.find(({ id }) => id === caseId)?.factors.keys() ?? []],
       summary: ofCase,
       movementMm: movementMm(ofCase),
       regions: regions ?? { [peakSite === "inside_corner" ? "corner" : peakSite === "support_edge" ? "held_edge" : "rest"]: peakOf(ofCase) },
       known: regions ? "regions" : peakSite ? "site" : "peak",
       quality: qualityOf(ofCase),
-      check: caseId === undefined ? {} : meshCheckOf({ project, study, displayModel, caseId }, ofCase)
+      check: caseId === undefined ? { gap: { rank: MESH_RANK, text: NOT_CHECKED } } : meshCheckOf({ project, study, displayModel, caseId }, ofCase)
     }];
   });
 }
@@ -569,11 +575,12 @@ function peakOf({ maxStress, safetyFactor, solveRecord }: StructuralResultSummar
 }
 
 const MESH_RANK = 3;
+const NOT_CHECKED = "It has not been checked yet how much the result changes with finer meshes.";
 
 function meshCheckOf(setup: ConvergenceSetup & { project: AnswerInput["project"] }, summary: StructuralResultSummary): MeshCheck {
   const action: AnswerAction = { id: "check_finer_meshes", caseId: setup.caseId };
   const found = convergenceRecordForCase(setup);
-  if (!found) return { gap: { rank: MESH_RANK, text: "It has not been checked yet how much the result changes with finer meshes.", action } };
+  if (!found) return { gap: { rank: MESH_RANK, text: NOT_CHECKED, action } };
   if (!found.current) return { gap: { rank: MESH_RANK, text: "The check with finer meshes was made for another setup.", action } };
   if (found.record.importedFromFile) return { record: found.record, gap: { rank: MESH_RANK, text: CHECK_FROM_FILE_NOTE, action } };
   // A run on a finer mesh goes on where the check ended.
@@ -605,8 +612,7 @@ function openPointsOf(solved: readonly SolvedCase[], misses: (peak: Peak) => boo
 
 /** Whether the stress at a place stops changing on meshes fine enough to show it, in every load case. */
 function settlesIn(region: OpenPointId, cases: readonly SolvedCase[]): boolean {
-  const loadCases = cases.filter(({ caseId }) => caseId !== undefined);
-  return loadCases.length > 0 && loadCases.every(({ check: { record, gap } }) =>
+  return cases.every(({ check: { record, gap } }) =>
     record !== undefined && !gap && !record.rungs.at(-1)!.regions?.[region]?.meshTooCoarse && analyzeRegionStress(record, [region])?.verdict === "converged");
 }
 
@@ -678,9 +684,10 @@ const OBSTACLES = {
 function obstacleOf(cases: readonly SolvedCase[], ids: ReadonlyArray<keyof typeof OBSTACLES>): Obstacle | undefined {
   for (const id of ids) {
     for (const solved of cases) {
-      const { quality, name, caseId, summary } = solved;
-      // A combination may well cancel out.
-      const isUnloaded = caseId !== undefined && summary.maxStress === 0 && summary.maxDisplacement === 0;
+      const { quality, name, loadIds, summary } = solved;
+      // Loads that reach the part in another case cancel out in this one.
+      const isUnloaded = summary.maxStress === 0 && summary.maxDisplacement === 0
+        && !cases.some((other) => other.summary.maxStress > 0 && other.loadIds.some((id) => loadIds.includes(id)));
       const detail = id === "load"
         ? isUnloaded && "Nothing in the part is stressed or moves. A load on a face that is held goes straight into the support."
         : quality.find((line) => line.id === id && line.status === "concern")?.detail;
@@ -691,8 +698,8 @@ function obstacleOf(cases: readonly SolvedCase[], ids: ReadonlyArray<keyof typeo
 }
 
 /** What is not shown yet of one case whose figures meet the goal. */
-function gapsOf(solved: SolvedCase, { isFromFile, judgedRegions, away, endless }: { isFromFile: boolean; judgedRegions: readonly StressRegion[]; away: string; endless: readonly OpenPointId[] }): Gap[] {
-  const { summary, known, quality, caseId } = solved;
+function gapsOf(solved: SolvedCase, { isFromFile, unused, judgedRegions, away, endless }: { isFromFile: boolean; unused: string; judgedRegions: readonly StressRegion[]; away: string; endless: readonly OpenPointId[] }): Gap[] {
+  const { summary, known, quality } = solved;
   const toCheck = (id: QualityLine["id"], rank: number, step?: StepId): Gap[] => quality
     .filter((line) => line.id === id && line.status === "check")
     .map(({ detail }) => ({ rank, text: detail, ...(step ? { action: { id: "go_to", step } } : {}) }));
@@ -703,12 +710,12 @@ function gapsOf(solved: SolvedCase, { isFromFile, judgedRegions, away, endless }
     ...(!isSolved || known !== "regions"
       ? [{ rank: 1, text: `${EARLIER_VERSION}without everything the answer needs. Run it again.`, action: { id: "run_again" as const } }]
       : []),
+    ...(unused ? [{ rank: 2, text: unused, action: { id: "go_to" as const, step: "loads" as const } }] : []),
     ...toCheck("equilibrium", 2, "supports"),
     ...toCheck("residual", 2, "mesh"),
     ...toCheck("contact_settled", 2, "connections"),
     ...meshGapsOf(solved, judgedRegions, away, endless),
-    ...toCheck("displacement_size", MESH_RANK + 1),
-    ...(caseId === undefined ? [{ rank: MESH_RANK + 2, text: "A check with finer meshes covers load cases, not a combination of them." }] : [])
+    ...toCheck("displacement_size", MESH_RANK + 1)
   ];
 }
 

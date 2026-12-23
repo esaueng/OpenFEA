@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { Project, Study } from "@openfea/schema";
-import { STUDY_TYPES } from "@openfea/study-core";
+import { storedColumns, STUDY_TYPES } from "@openfea/study-core";
 import { describeRunSetup, runSetupChanges } from "./runSetup";
 import { createLocalStudy } from "./localProjectFactory";
 import { sampleProject } from "./state/testSupport";
@@ -44,6 +44,14 @@ describe("what a run changed in the setup", () => {
   test("lists load cases once the loads no longer act together", () => {
     const cases = [{ id: "case-default", name: "Default", enabled: true, loadIds: [load!.id] }, { id: "wind", name: "Wind", enabled: false, loadIds: [] }];
     expect(changesTo({ loadCases: cases } as Partial<Study>)).toEqual(['Load case "Default" added (L1)', 'Load case "Wind" added (no loads, not solved)']);
+  });
+
+  test("lists load cases with factors by their loads, never by how they are stored", () => {
+    const loads = [load!, { ...load!, id: "second", parameters: { ...load!.parameters, label: "L2" } }];
+    const factored = (factor: number) => describeSetup({ ...study, loads, ...storedColumns(loads, [{ id: "one", name: "One", enabled: true, factors: new Map([[load!.id, 1], ["second", factor]]) }, { id: "two", name: "Two", enabled: false, factors: new Map([[load!.id, 1]]) }]) } as Study);
+    const { setup } = factored(1.5);
+    expect(setup.filter(({ label }) => label.startsWith("Load case")).map(({ label, parts }) => [label, ...parts])).toEqual([['Load case "One"', "L1, 1.5 × L2", ""], ['Load case "Two"', "L1", "not solved"]]);
+    expect(runSetupChanges(factored(1.5), factored(2), "SI")).toEqual(['Load case "One": L1, 1.5 × L2 → L1, 2 × L2']);
   });
 
   test("shows a new model by its file and size", () => {

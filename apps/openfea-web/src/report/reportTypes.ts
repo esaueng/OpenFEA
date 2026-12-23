@@ -88,7 +88,7 @@ export interface ReportData {
   points: ReportPoint[];
   /** Mesh, solver and time of the solve in one line. */
   computed: string;
-  /** Every load case and combination of the run; null for a single one. */
+  /** Every load case of the run; null for a single one. */
   cases: ReportTable | null;
   keyResults: ReportRow[];
   /** The load case they belong to, where there are several. */

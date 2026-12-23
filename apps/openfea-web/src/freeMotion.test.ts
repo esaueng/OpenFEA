@@ -30,6 +30,21 @@ const words = (part: Part, setup: Setup) => {
   return text && `${text.title} ${text.detail}`;
 };
 
+test("a load case is judged by the sum of its loads, each times its factor", () => {
+  const cases = (...factors: number[][]) => ({
+    loadCases: ["load-0", "load-1"].map((id) => ({ id: `load:${id}`, name: id, enabled: false, loadIds: [id] })),
+    loadCombinations: factors.map((ofLoads, index) => ({ id: `column-${index}`, name: `Case ${index}`, enabled: true, factors: ofLoads.map((factor, at) => ({ caseId: `load:load-${at}`, factor })) }))
+  });
+  const detail = (...factors: number[][]) => words(box, { supports: [fixed(face(1), "y", "z")], loads: [force(face(5), X, 300), force(face(5), [-1, 0, 0], 100)], patch: cases(...factors) });
+  const driven = "so a run has no single answer";
+  expect(detail([1, 1])).toContain(driven);
+  // They cancel out, and what the solver then does with the rounding cannot be told.
+  expect(detail([1, 3])).toBeNull();
+  expect(detail([0, 1])).toContain(driven);
+  // One load case that drives it is enough.
+  expect(detail([1, 3], [2, 1])).toContain(driven);
+});
+
 describe("in words", () => {
   test.each<[string, Setup, string]>([
     ["a slide the load drives", { supports: [fixed(face(1), "y", "z")], loads: [force(face(5), X)] }, "The part can slide along X. Nothing holds it there, so a run has no single answer."],

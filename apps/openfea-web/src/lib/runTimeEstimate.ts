@@ -1,6 +1,6 @@
 import type { DisplayModel, DynamicSolverSettings, Study } from "@openfea/schema";
 import { estimateFactorCost, structuralDofBudget, type PartShape } from "@openfea/solve-pipeline/limits";
-import { isNonlinearStudy, outputIntervalFor } from "@openfea/study-core";
+import { isNonlinearStudy, loadColumns, outputIntervalFor } from "@openfea/study-core";
 
 import { studyHasGeneratedMesh } from "../runReadiness";
 import { solveThreadCount } from "./solveThreads";
@@ -190,7 +190,7 @@ function transientWork({ startTime, endTime, timeStep, outputInterval }: Dynamic
 }
 
 function enabledLoadCaseCount(study: Extract<Study, { type: "static_stress" | "dynamic_structural" }>): number {
-  return study.loadCases?.filter((loadCase) => loadCase.enabled !== false).length || 1;
+  return loadColumns(study).filter(({ enabled }) => enabled).length || 1;
 }
 
 /** The shape recorded when the part was meshed; otherwise its bounding box, which overstates the cost of a hollow part. */

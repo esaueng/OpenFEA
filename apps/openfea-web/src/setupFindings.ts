@@ -1,9 +1,9 @@
 import type { Constraint, DisplayModel, Study } from "@openfea/schema";
+import { solvedColumns } from "@openfea/study-core";
 import { constraintsWithHold, freeMotionOf, freeMotionText, holdText, movementText } from "./freeMotion";
 import type { FreeMovement } from "./freeMovements";
-import { pushesOf } from "./loadPushes";
+import { pushesOf, timesFactor } from "./loadPushes";
 import { partShape, type Vec3 } from "./partShape";
-import { solvedLoads } from "./runReadiness";
 import type { StepFaceRegistry } from "./stepFaces";
 
 /** What the faces of the part say about the setup of a study. Worked out by code that is loaded when it is needed. */
@@ -73,9 +73,11 @@ export function setupFindings(input: SetupFindingsInput): SetupFindings {
 
 function totalForceOf({ study, displayModel, registry }: SetupFindingsInput): number | null {
   const shape = partShape(displayModel, registry);
-  const { cases: [only, ...others], combinations } = solvedLoads(study);
-  if (!shape || !only || others.length || combinations.length || only.some(({ parameters }) => parameters.value === undefined)) return null;
-  const pushes = only.map((load) => pushesOf(study, load, shape, undefined));
+  const [only, ...others] = solvedColumns(study);
+  if (!shape || !only || others.length) return null;
+  const loads = study.loads.filter(({ id }) => only.factors.has(id));
+  if (loads.some(({ parameters }) => parameters.value === undefined)) return null;
+  const pushes = loads.map((load) => pushesOf(study, load, shape, undefined)?.map((push) => timesFactor(push, only.factors.get(load.id)!)));
   const forces = pushes.flatMap((some) => (some ?? []).map(({ force }) => force));
   if (!forces.length || pushes.some((some) => !some)) return null;
   const total = Math.hypot(...[0, 1, 2].map((axis) => forces.reduce((sum, force) => sum + force[axis]!, 0)));

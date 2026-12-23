@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import { ArrowLeft, MoreHorizontal } from "lucide-react";
 import type { Constraint, Load, Project, SupportComponent } from "@openfea/schema";
 import { SUPPORT_COMPONENTS } from "@openfea/schema";
-import { boundaryDefinition, LOAD_DEFINITIONS, missingQuantity, STUDY_TYPES, type BoundaryControl } from "@openfea/study-core";
+import { boundaryDefinition, holdsOneLoad, LOAD_DEFINITIONS, missingQuantity, STUDY_TYPES, type BoundaryControl } from "@openfea/study-core";
 import { bearingAxis, nearestDirectionAcross, runsAlongAxis } from "../../../bearingFaces";
 import { directionChoiceForVector, storedLoadDirectionVector, type LoadApplicationPoint } from "../../../loadPreview";
 import { isInEmptyNumber, type EntryActions } from "../../../state/entryActions";
@@ -43,7 +43,9 @@ export function EntryForm({ entry, entryRef, project, context, entries, takesCur
   const name = entryName(study, entryRef);
   const load = entryRef.kind === "load" ? entry as Load : null;
   const types = entryTypeOptions(study, entryRef, displayModel);
-  const cases = loadCasesOf(study);
+  // Where its load case is one of a table with factors, it has no other to go to.
+  const cases = loadCasesOf(study).filter((loadCase) => !holdsOneLoad(loadCase));
+  const loadCase = cases.find(({ loadIds }) => loadIds.includes(entryRef.id));
   const shown = typed ? withTyped(entry, typed.key, typed.value) : entry;
   const weight = load && forceAsWeight(shown as Load, unitSystem);
   const effect = [weight && capitalize(weight), entryEffect(entryRef, shown, context) ?? unknownEffect(shown, context)].filter(Boolean).join(". ");
@@ -142,10 +144,10 @@ export function EntryForm({ entry, entryRef, project, context, entries, takesCur
             </select>
           </label>
         ) : null}
-        {load && cases.length > 1 ? (
+        {loadCase && cases.length > 1 ? (
           <label className="field">
             <span>Load case</span>
-            <select value={(cases.find(({ loadIds }) => loadIds.includes(load.id)) ?? cases[0])!.id} onChange={(event) => onResult(entries.setLoadCase(load.id, event.currentTarget.value))}>
+            <select value={loadCase.id} onChange={(event) => onResult(entries.setLoadCase(entryRef.id, event.currentTarget.value))}>
               {cases.map(({ id, name: caseName }) => <option key={id} value={id}>{caseName}</option>)}
             </select>
           </label>
