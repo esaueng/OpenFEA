@@ -1538,15 +1538,6 @@ export function isLegacyResultProvenance(provenance: ResultProvenance | undefine
   return new RegExp(["calcu", "lix"].join(""), "i").test(provenance?.solver ?? "");
 }
 
-export interface LoadCapacityEstimate {
-  status: "available" | "unknown";
-  targetSafetyFactor: number;
-  currentLoad: number;
-  allowableLoad: number;
-  loadScale: number;
-  loadUnits: string;
-}
-
 /**
  * The verdict wording per safety-factor basis (plan 036 R3.4). The yield entry
  * is the wording every result carried before the basis existed.
@@ -1622,39 +1613,6 @@ function formatAssessmentNumber(value: number): string {
   if (magnitude >= 10) return value.toLocaleString(undefined, { maximumFractionDigits: 2 });
   if (magnitude >= 0.1) return value.toLocaleString(undefined, { maximumFractionDigits: 3 });
   return value.toLocaleString(undefined, { maximumSignificantDigits: 4 });
-}
-
-export function estimateAllowableLoadForSafetyFactor(
-  summary: Pick<StructuralResultSummary, "safetyFactor" | "reactionForce" | "reactionForceUnits">,
-  targetSafetyFactor: number
-): LoadCapacityEstimate {
-  const currentSafetyFactor = Number(summary.safetyFactor);
-  const currentLoad = Number(summary.reactionForce);
-  const target = Number(targetSafetyFactor);
-  if (!Number.isFinite(currentSafetyFactor) || currentSafetyFactor <= 0 || !Number.isFinite(currentLoad) || currentLoad <= 0 || !Number.isFinite(target) || target <= 0) {
-    return {
-      status: "unknown",
-      targetSafetyFactor: Number.isFinite(target) ? target : 0,
-      currentLoad: Number.isFinite(currentLoad) ? currentLoad : 0,
-      allowableLoad: 0,
-      loadScale: 0,
-      loadUnits: summary.reactionForceUnits
-    };
-  }
-
-  const loadScale = currentSafetyFactor / target;
-  return {
-    status: "available",
-    targetSafetyFactor: target,
-    currentLoad,
-    allowableLoad: roundAssessmentNumber(currentLoad * loadScale),
-    loadScale: roundAssessmentNumber(loadScale),
-    loadUnits: summary.reactionForceUnits
-  };
-}
-
-function roundAssessmentNumber(value: number): number {
-  return Math.round(value * 1000) / 1000;
 }
 
 export interface DisplayFace {
