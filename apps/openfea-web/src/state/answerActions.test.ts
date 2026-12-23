@@ -55,6 +55,13 @@ describe("the report", () => {
     // Its pictures are taken, so the section that was open comes back.
     await settled();
     expect(workspace.store.getState().navigation.activeStep).toBe("goal");
+    // So does the form of a load or support.
+    const openEntry = { kind: "load", id: study.loads[0]!.id } as const;
+    workspace.selection.openEntry(openEntry.kind, openEntry.id);
+    doAnswerAction(workspace, { id: "report" });
+    expect(workspace.store.getState().navigation).toMatchObject({ activeStep: "results", openEntry: null });
+    await settled();
+    expect(workspace.store.getState().navigation).toMatchObject({ activeStep: "loads", openEntry });
   });
 
   test("stays in the results with what went wrong", async () => {

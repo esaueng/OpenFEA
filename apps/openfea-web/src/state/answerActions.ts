@@ -95,7 +95,10 @@ export function doAnswerAction({ store, select, edits, documents, selection, run
       void exports.generateReport().then(() => {
         const { exports: { report }, navigation } = store.getState();
         // What went wrong is read beside the results.
-        if (!report.error && navigation.activeStep === "results") selection.goToStep(state.navigation.activeStep);
+        if (report.error || navigation.activeStep !== "results") return;
+        const { activeStep, openEntry } = state.navigation;
+        if (openEntry) selection.openEntry(openEntry.kind, openEntry.id);
+        else selection.goToStep(activeStep);
       });
   }
 }
