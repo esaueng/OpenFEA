@@ -92,7 +92,7 @@ function touchingShare(small: FaceGeometry, large: FaceGeometry, tolerance: numb
     for (; sample < SAMPLES && (sample + 0.5) * total <= passed * SAMPLES; sample += 1) {
       const point = pointInTriangle(small.triangles, triangle, sample);
       const normal = small.normals.subarray(triangle * 3, triangle * 3 + 3);
-      if (liesOn(large, point, normal, tolerance)) touching += 1;
+      if (boxesMeet({ min: point, max: point }, large.box, tolerance) && liesOn(large, point, normal, tolerance)) touching += 1;
     }
   });
   return touching / SAMPLES;
@@ -110,25 +110,31 @@ function pointInTriangle(triangles: Float64Array, triangle: number, sample: numb
   return [at(0), at(1), at(2)];
 }
 
-function liesOn(face: FaceGeometry, point: Vec3, normal: ArrayLike<number>, tolerance: number): boolean {
-  for (let triangle = 0; triangle < face.areas.length; triangle += 1) {
-    const n: Vec3 = [face.normals[triangle * 3]!, face.normals[triangle * 3 + 1]!, face.normals[triangle * 3 + 2]!];
-    if (n[0] * normal[0]! + n[1] * normal[1]! + n[2] * normal[2]! > FACING) continue;
-    const a = triangle * 9;
-    const offset: Vec3 = [point[0] - face.triangles[a]!, point[1] - face.triangles[a + 1]!, point[2] - face.triangles[a + 2]!];
-    if (Math.abs(dot(offset, n)) <= tolerance && insideEdges(face.triangles.subarray(a, a + 9), point, n)) return true;
+/** Runs for every sample and triangle, so it makes no arrays. */
+function liesOn({ triangles, normals, areas }: FaceGeometry, point: Vec3, normal: ArrayLike<number>, tolerance: number): boolean {
+  for (let triangle = 0; triangle < areas.length; triangle += 1) {
+    const [n, corner] = [triangle * 3, triangle * 9];
+    if (normals[n]! * normal[0]! + normals[n + 1]! * normal[1]! + normals[n + 2]! * normal[2]! > FACING) continue;
+    const distance = (point[0] - triangles[corner]!) * normals[n]! + (point[1] - triangles[corner + 1]!) * normals[n + 1]! + (point[2] - triangles[corner + 2]!) * normals[n + 2]!;
+    if (Math.abs(distance) <= tolerance && insideEdges(triangles, corner, point, normals, n)) return true;
   }
   return false;
 }
 
 /** Whether a point, seen along the normal, is inside the triangle. Its rim does not count, so faces that only share an edge do not touch. */
-function insideEdges(corners: ArrayLike<number>, point: Vec3, normal: Vec3): boolean {
-  return [0, 3, 6].every((from, index) => {
-    const to = [3, 6, 0][index]!;
-    const side: Vec3 = [corners[to]! - corners[from]!, corners[to + 1]! - corners[from + 1]!, corners[to + 2]! - corners[from + 2]!];
-    const offset: Vec3 = [point[0] - corners[from]!, point[1] - corners[from + 1]!, point[2] - corners[from + 2]!];
-    return dot(cross(side, offset), normal) >= 0;
-  });
+function insideEdges(triangles: Float64Array, corner: number, point: Vec3, normals: Float64Array, n: number): boolean {
+  for (let edge = 0; edge < 9; edge += 3) {
+    const from = corner + edge;
+    const to = corner + (edge + 3) % 9;
+    const sideX = triangles[to]! - triangles[from]!;
+    const sideY = triangles[to + 1]! - triangles[from + 1]!;
+    const sideZ = triangles[to + 2]! - triangles[from + 2]!;
+    const x = point[0] - triangles[from]!;
+    const y = point[1] - triangles[from + 1]!;
+    const z = point[2] - triangles[from + 2]!;
+    if ((sideY * z - sideZ * y) * normals[n]! + (sideZ * x - sideX * z) * normals[n + 1]! + (sideX * y - sideY * x) * normals[n + 2]! < 0) return false;
+  }
+  return true;
 }
 
 function boxesMeet(left: Box, right: Box, tolerance: number): boolean {
@@ -141,8 +147,4 @@ function edge(corners: readonly number[], corner: 1 | 2): Vec3 {
 
 function cross(a: Vec3, b: Vec3): Vec3 {
   return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-}
-
-function dot(a: Vec3, b: Vec3): number {
-  return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 }

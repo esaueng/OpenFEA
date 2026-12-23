@@ -11,14 +11,14 @@ const DASHES = ["1 8", "1 4", "6 4", undefined];
 /**
  * The highest stress that lies at least so far from a place, one line for each
  * mesh. The line where judging starts can be dragged and moved with the arrow
- * keys: `onMove` follows it, `onMoved` says that it was let go, `onCancel`
- * that it goes back to where it was.
+ * keys, once `mayMove` lets it: `onMove` follows it, `onMoved` says that it was
+ * let go, `onCancel` that it goes back to where it was.
  */
 export function StressCurveChart({ lines, endMm, line, placeName, unitSystem }: {
   lines: readonly StressLine[];
   /** Where the scale ends. */
   endMm: number;
-  line?: { mm: number; onMove: (mm: number) => void; onMoved: (mm: number) => void; onCancel: () => void };
+  line?: { mm: number; mayMove: () => boolean; onMove: (mm: number) => void; onMoved: (mm: number) => void; onCancel: () => void };
   /** As it follows "from". */
   placeName: string;
   unitSystem: UnitSystem;
@@ -64,7 +64,7 @@ export function StressCurveChart({ lines, endMm, line, placeName, unitSystem }: 
     const next = { ArrowLeft: line.mm - by, ArrowDown: line.mm - by, ArrowRight: line.mm + by, ArrowUp: line.mm + by, PageDown: line.mm - 10 * by, PageUp: line.mm + 10 * by, Home: 0, End: endMm }[event.key];
     if (next === undefined) return;
     event.preventDefault();
-    moveTo(next);
+    if (isMoved.current || line.mayMove()) moveTo(next);
   }
 
   /** One step to undo for a whole drag, or for as long as a key is held. */
@@ -133,7 +133,12 @@ export function StressCurveChart({ lines, endMm, line, placeName, unitSystem }: 
             aria-valuenow={formatNumber(line.mm * lengthUnit.value)}
             aria-valuetext={formatLength(line.mm, "mm", unitSystem)}
             transform={`translate(${x(line.mm)} 0)`}
-            onPointerDown={(event) => { isDragged.current = true; event.currentTarget.focus(); event.currentTarget.setPointerCapture(event.pointerId); }}
+            onPointerDown={(event) => {
+              event.currentTarget.focus();
+              if (!line.mayMove()) return;
+              isDragged.current = true;
+              event.currentTarget.setPointerCapture(event.pointerId);
+            }}
             onPointerMove={(event) => { if (isDragged.current) moveTo(pointed(event)); }}
             onPointerUp={letGo}
             onPointerCancel={cancel}

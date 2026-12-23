@@ -52,15 +52,6 @@ export function goesAllRound({ normal, surfaceAxis }: DisplayFace): boolean {
   return surfaceAxis !== undefined && Math.hypot(...perpendicular(normal, surfaceAxis)) <= CLOSED_MEAN_NORMAL;
 }
 
-/** True when this face is part of another hole or pin than each of these, also when that lies further along the same axis. */
-export function isApartFromCylinder(faces: readonly DisplayFace[], face: DisplayFace): boolean {
-  return faces.length > 0 && faces.every((chosen) => {
-    if (chosen.id === face.id) return false;
-    const axis = bearingAxis([chosen, face]);
-    return axis === null || Boolean(axis && chosen.surfaceLength && face.surfaceLength && !overlapAlongAxis(chosen, face, axis));
-  });
-}
-
 /** Touching ends are no overlap. */
 function overlapAlongAxis(left: DisplayFace, right: DisplayFace, axis: Vec3): boolean {
   if (!left.surfaceLength || !right.surfaceLength) return false;

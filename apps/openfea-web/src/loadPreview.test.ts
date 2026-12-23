@@ -274,97 +274,22 @@ describe("load preview helpers", () => {
     expect(markers).toEqual([]);
   });
 
-  test("creates a lightweight preview marker for a selected load point", () => {
+  test("a load stands at the point where it was put, and one without its number has none", () => {
     const point: [number, number, number] = [1.2, 2.1, 3.05];
-    const draftLoad: Load = {
-      id: "draft-load",
-      type: "force",
-      selectionRef: "selection-side",
-      parameters: { value: 500, units: "N", direction: [0, 0, -1], applicationPoint: point },
-      status: "complete"
-    };
-
+    const load = (id: string, selectionRef: string, parameters: Load["parameters"]): Load => ({ id, type: "force", selectionRef, parameters: { units: "N", ...parameters }, status: "complete" });
     const markers = createViewerLoadMarkers({
-      study,
-      draftLoadPreview: { load: draftLoad, selection }
+      study: { ...study, namedSelections: [selection, secondSelection], loads: [load("load-1", "selection-side", { value: 500, direction: [0, 0, -1] }), load("load-2", "selection-back", { direction: [1, 0, 0], applicationPoint: point })] } as unknown as Study
     });
 
-    expect(markers).toHaveLength(1);
-    expect(markers[0]).toMatchObject({
-      id: "draft-load",
-      faceId: "face-side",
-      point,
-      preview: true,
-      labelIndex: 0,
-      stackIndex: 0
-    });
+    expect(markers).toHaveLength(2);
+    expect(labelOf(markers[0]!)).toBe("L1 F 500 N -Z");
+    expect(markers[1]).toMatchObject({ id: "load-2", faceId: "face-back", point, labelIndex: 1, stackIndex: 0 });
+    expect(markers[1]!.value).toBeUndefined();
   });
 
-  test("numbers unsaved draft markers after saved loads without changing saved marker labels", () => {
-    const savedLoad: Load = {
-      id: "load-1",
-      type: "force",
-      selectionRef: "selection-side",
-      parameters: { value: 500, units: "N", direction: [0, 0, -1] },
-      status: "complete"
-    };
-    const draftLoad: Load = {
-      id: "draft-load",
-      type: "pressure",
-      selectionRef: "selection-back",
-      parameters: { value: 100, units: "kPa", direction: [1, 0, 0], applicationPoint: [2, 3, 4] },
-      status: "complete"
-    };
-
-    const markers = createViewerLoadMarkers({
-      study: { ...study, loads: [savedLoad] } as unknown as Study,
-      draftLoadPreview: { load: draftLoad, selection: secondSelection }
-    });
-
-    expect(markers.map(labelOf)).toEqual(["L1 F 500 N -Z", "L2 P 100 kPa +X"]);
-    expect(markers[1]).toMatchObject({
-      id: "draft-load",
-      faceId: "face-back",
-      preview: true,
-      labelIndex: 1,
-      stackIndex: 0
-    });
-  });
-
-  test("creates preview marker display from draft load inputs", () => {
-    const draftLoad: Load = {
-      id: "draft-load",
-      type: "pressure",
-      selectionRef: "selection-side",
-      parameters: { value: 250, units: "kPa", direction: [0, 1, 0], applicationPoint: [1, 2, 3] },
-      status: "complete"
-    };
-
-    const markers = createViewerLoadMarkers({
-      study,
-      draftLoadPreview: { load: draftLoad, selection }
-    });
-
-    expect(markers).toHaveLength(1);
-    expect(markers[0]?.preview).toBe(true);
-    expect(markers[0]?.point).toEqual([1, 2, 3]);
-  });
-
-  test("does not create an unsaved draft marker without a valid draft selection", () => {
-    const draftLoad: Load = {
-      id: "draft-load",
-      type: "force",
-      selectionRef: "missing-selection",
-      parameters: { value: 500, units: "N", direction: [0, 0, -1], applicationPoint: [1, 2, 3] },
-      status: "complete"
-    };
-
-    const markers = createViewerLoadMarkers({
-      study,
-      draftLoadPreview: { load: draftLoad, selection: undefined }
-    });
-
-    expect(markers).toEqual([]);
+  test("a load on a face that the study does not know has no arrow", () => {
+    const load: Load = { id: "load-1", type: "force", selectionRef: "missing-selection", parameters: { value: 500, units: "N", direction: [0, 0, -1], applicationPoint: [1, 2, 3] }, status: "complete" };
+    expect(createViewerLoadMarkers({ study: { ...study, loads: [load] } as unknown as Study })).toEqual([]);
   });
 
   test("reads saved load direction and label for existing markers", () => {
@@ -413,7 +338,7 @@ describe("load preview helpers", () => {
       status: "complete"
     };
 
-    expect(loadMarkerFromLoad(load, study, 0, false, legacySampleDisplayModel)?.directionLabel).toBe("Opposite normal");
+    expect(loadMarkerFromLoad(load, study, 0, legacySampleDisplayModel)?.directionLabel).toBe("Opposite normal");
     expect(directionLabelForVector(load.parameters.direction, legacySampleDisplayModel, face)).toBe("Opposite normal");
   });
 
@@ -426,7 +351,7 @@ describe("load preview helpers", () => {
       status: "complete"
     };
 
-    const marker = loadMarkerFromLoad(load, study, 0, false, legacySampleDisplayModel);
+    const marker = loadMarkerFromLoad(load, study, 0, legacySampleDisplayModel);
 
     expect(marker?.direction).toEqual([0, -1, 0]);
     expect(marker?.directionLabel).toBe("-Z");
@@ -450,40 +375,16 @@ describe("load preview helpers", () => {
     expect(markers[0]?.id).toBe("load-1");
   });
 
-  test("uses edited load previews for viewer markers before the edit is saved", () => {
-    const savedLoad: Load = {
-      id: "load-1",
-      type: "force",
-      selectionRef: "selection-side",
-      parameters: { value: 500, units: "N", direction: [0, 0, -1] },
-      status: "complete"
-    };
-    const previewLoad: Load = {
-      ...savedLoad,
-      parameters: { ...savedLoad.parameters, direction: [0, 1, 0] }
-    };
-
-    const markers = createViewerLoadMarkers({
-      study: { ...study, loads: [savedLoad] } as unknown as Study,
-      loadPreviews: [previewLoad]
-    });
-
-    expect(markers).toHaveLength(1);
-    expect(markers[0]).toMatchObject({
-      id: "load-1",
-      direction: [0, 1, 0],
-      directionLabel: "+Y",
-      labelIndex: 0,
-      stackIndex: 0,
-      edited: true
-    });
-    expect(createViewerLoadMarkers({ study: { ...study, loads: [savedLoad] } as unknown as Study, loadPreviews: [] })[0]).not.toHaveProperty("edited");
+  test("the load whose form is open is marked as the one that is edited", () => {
+    const load = (id: string): Load => ({ id, type: "force", selectionRef: "selection-side", parameters: { value: 500, units: "N", direction: [0, 1, 0] }, status: "complete" });
+    const markers = (openId?: string) => createViewerLoadMarkers({ study: { ...study, loads: [load("load-1"), load("load-2")] } as unknown as Study, openId });
+    expect(markers("load-2").map(({ id, directionLabel, edited }) => [id, directionLabel, edited])).toEqual([["load-1", "+Y", undefined], ["load-2", "+Y", true]]);
+    for (const marker of markers()) expect(marker).not.toHaveProperty("edited");
   });
 
-  test("draws no arrow while a typed direction cannot be read or has no length, and points an older load without one down", () => {
-    const down: Load = { id: "load-1", type: "force", selectionRef: "selection-side", parameters: { value: 500, units: "N" }, status: "complete" };
-    const markersFor = (parameters: Load["parameters"]) => createViewerLoadMarkers({ study: { ...study, loads: [down] } as unknown as Study, loadPreviews: [{ ...down, parameters: { ...down.parameters, ...parameters } }] });
-    for (const x of [Number.NaN, 0]) expect(markersFor({ direction: [x, 0, 0], directionMode: "XYZ" })).toEqual([]);
+  test("draws no arrow for a direction without a length, and points an older load without one down", () => {
+    const markersFor = (parameters: Load["parameters"]) => createViewerLoadMarkers({ study: { ...study, loads: [{ id: "load-1", type: "force", selectionRef: "selection-side", parameters: { value: 500, units: "N", ...parameters }, status: "complete" }] } as unknown as Study });
+    expect(markersFor({ direction: [0, 0, 0], directionMode: "XYZ" })).toEqual([]);
     expect(markersFor({})).toMatchObject([{ direction: [0, 0, -1], directionLabel: "-Z" }]);
   });
 

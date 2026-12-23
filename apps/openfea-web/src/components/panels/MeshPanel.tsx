@@ -15,7 +15,7 @@ import { MeshLocalSizingSection } from "./MeshLocalSizingSection";
 import { MeshSizeSection, useMeshSizeForm } from "./MeshSizeSection";
 import { Info, Panel, SectionTitle } from "./PanelChrome";
 
-export function MeshPanel({ project, displayModel, study, selectedFace, meshShown, onShowMesh, onGenerateMesh, onMeshSizingChange, onMeshLocalSizingChange, onCancelMesh, meshPhaseProgress, meshError, onRepairModel, isRepairingModel = false, meshCheck, onOpenSheet, onRunMeshConvergence, onCancelMeshConvergence, convergenceBusy = false, convergenceProgress = "", askedForm, onAskedFormOpened }: RightPanelProps) {
+export function MeshPanel({ project, displayModel, study, selectedFace, meshShown, onShowMesh, onGenerateMesh, onMeshSizingChange, onMeshLocalSizingChange, onCancelMesh, meshPhaseProgress, meshError, onRepairModel, isRepairingModel = false, meshCheck, onOpenSheet, onRunMeshConvergence, onCancelMeshConvergence, convergenceBusy = false, convergenceProgress = "", finerMeshAsked, onFinerMeshMade }: RightPanelProps) {
   const unitSystem = project.unitSystem;
   const sizeForm = useMeshSizeForm(study, displayModel, unitSystem);
   const meshing = Boolean(meshPhaseProgress);
@@ -38,8 +38,8 @@ export function MeshPanel({ project, displayModel, study, selectedFace, meshShow
         meshPlan={sizeForm.stepPlan}
         disabled={meshing || convergenceBusy}
         onChange={onMeshLocalSizingChange}
-        askedForm={askedForm}
-        onAskedFormOpened={onAskedFormOpened}
+        asked={finerMeshAsked}
+        onAskTaken={onFinerMeshMade}
       />
       {previewOnlyGeometry && <p className="panel-warning" role="alert">{PREVIEW_ONLY_GEOMETRY_NOTICE}</p>}
       <button

@@ -29,6 +29,8 @@ export interface LabelRoom {
   outline: readonly ScreenPoint[];
   /** What else stands in the view: the color scale, the toolbar, the view cube. */
   obstacles: readonly ScreenBox[];
+  /** The box of the open entry where it stands for a label: no other line runs across it. */
+  box?: PlacedLabel;
 }
 
 const EDGE = 4;
@@ -64,15 +66,75 @@ export function layoutLabels<Label extends LabelToPlace>(labels: readonly Label[
     if (spot && isFree(spot, room, [...staying.values()], 0)) staying.set(label.id, { ...label, ...spot });
   }
   const placed: Array<Label & Spot> = [];
+  const box = room.box ? [room.box] : [];
   for (const label of order) {
     staying.delete(label.id);
     const old = before.get(label.id);
-    const spot = bestSpot(label, room, [...placed, ...staying.values()], old, motion)
+    const spot = bestSpot(label, room, [...box, ...placed, ...staying.values()], old, motion)
       // Those whose turn is still to come make way for a label that finds no room otherwise. While the view turns only the first may ask for it.
-      ?? (label.first || motion === "resting" ? bestSpot(label, room, placed, old, motion) : null);
+      ?? (label.first || motion === "resting" ? bestSpot(label, room, [...box, ...placed], old, motion) : null);
     if (spot) placed.push({ ...label, ...spot });
   }
   return placed;
+}
+
+const BOX_STEP = 16;
+const BOX_COST = { panel: 100_000, mark: 1000, crossing: 300, partPerPixel: 0.05 };
+/** How near a line may pass a mark. */
+const MARK_RADIUS = 10;
+
+/**
+ * Places the box of the open entry, which is larger than a label, before all labels: near its
+ * place but clear of the panels and the marks, and beside the part where the view has the
+ * room. It takes the least bad spot where none is free, and stays where it is until another
+ * is much better, so that it does not move under the hand that types in it.
+ */
+export function placeBox({ place, width, height }: Omit<LabelToPlace, "id">, room: LabelRoom & {
+  /** Points that have to stay in sight: along the arrows, and what the labels are about. */
+  marks: readonly ScreenPoint[];
+  /** What other lines lead to, which its own line must not run through. */
+  places: readonly ScreenPoint[];
+}, before: ScreenPoint | undefined, motion: "turning" | "resting"): ScreenBox & { lineStart: ScreenPoint } {
+  const last = { x: Math.max(EDGE, room.width - EDGE - width), y: Math.max(EDGE, room.height - EDGE - height) };
+  const boxAt = ({ x, y }: ScreenPoint) => ({ x, y, width, height, lineStart: { x: clamp(place.x, x, x + width), y: clamp(place.y, y, y + height) } });
+  const costOf = (box: ReturnType<typeof boxAt>, limit: number) => {
+    let cost = distance(box.lineStart, place);
+    if (cost >= limit) return cost;
+    cost += BOX_COST.panel * room.obstacles.filter((panel) => overlaps(box, panel, GAP_BETWEEN)).length
+      + BOX_COST.mark * room.marks.filter((mark) => overlaps(box, { ...mark, width: 0, height: 0 }, MARK_RADIUS)).length
+      + BOX_COST.crossing * room.places.filter((point) => distanceToLine(point, box.lineStart, place) < MARK_RADIUS).length;
+    return cost < limit ? cost + BOX_COST.partPerPixel * coveredPart(box, room.outline) : cost;
+  };
+  const stay = before && boxAt({ x: clamp(before.x, EDGE, last.x), y: clamp(before.y, EDGE, last.y) });
+  let best = stay ?? boxAt(last);
+  let bestCost = stay ? costOf(stay, Infinity) - LEAVE_COST[motion] : Infinity;
+  for (const y of steps(last.y)) {
+    for (const x of steps(last.x)) {
+      const box = boxAt({ x, y });
+      const cost = costOf(box, bestCost);
+      if (cost < bestCost) [best, bestCost] = [box, cost];
+    }
+  }
+  return best;
+}
+
+function steps(last: number): number[] {
+  return [...Array.from({ length: Math.ceil((last - EDGE) / BOX_STEP) }, (_, step) => EDGE + step * BOX_STEP), last];
+}
+
+/** How much of the part lies under a box, in square pixels. */
+function coveredPart({ x, y, width, height }: ScreenBox, outline: readonly ScreenPoint[]): number {
+  const band = height / 4;
+  return [0, 1, 2, 3].reduce((covered, index) => {
+    const [from, to] = reach(outline, "x", y + index * band, y + (index + 1) * band) ?? [0, 0];
+    return covered + Math.max(0, Math.min(to, x + width) - Math.max(from, x)) * band;
+  }, 0);
+}
+
+function distanceToLine(point: ScreenPoint, start: ScreenPoint, end: ScreenPoint): number {
+  const [dx, dy] = [end.x - start.x, end.y - start.y];
+  const along = clamp(((point.x - start.x) * dx + (point.y - start.y) * dy) / (dx * dx + dy * dy || 1), 0, 1);
+  return distance(point, { x: start.x + along * dx, y: start.y + along * dy });
 }
 
 function bestSpot(label: LabelToPlace, room: LabelRoom, others: readonly PlacedLabel[], before: PlacedLabel | undefined, motion: "turning" | "resting"): Spot | null {

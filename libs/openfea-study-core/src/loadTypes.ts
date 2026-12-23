@@ -6,9 +6,12 @@ const SIGNED_MAGNITUDE: ParameterProblem = { id: "value", message: (name) => `Lo
 const DIRECTION: ParameterProblem = { id: "direction", message: (name) => `Load ${name} needs a 3D direction vector.` };
 
 const bodyTemperature: readonly QuantityInput[] = [
-  { key: "value", label: "Temperature", kind: "temperature", defaultValue: 80, signed: true },
-  { key: "referenceTemperature", label: "Stress-free temperature", kind: "temperature", defaultValue: 20, signed: true }
+  { key: "value", label: "Temperature", kind: "temperature", example: { SI: "80 °C", US: "180 °F" }, signed: true },
+  { key: "referenceTemperature", label: "Stress-free temperature", kind: "temperature", defaultValue: 20, example: { SI: "20 °C", US: "68 °F" }, signed: true }
 ];
+
+const FORCE_EXAMPLE = { SI: "1.5 kN", US: "300 lbf" };
+const PRESSURE_EXAMPLE = { SI: "2 MPa", US: "300 psi" };
 
 type LoadShape = Pick<BoundaryDefinition, "label" | "help" | "caution" | "alongFaceNormal" | "acrossCylinder" | "multiFace" | "multiFaceNote" | "restriction"> & {
   storedUnits: string;
@@ -44,7 +47,7 @@ export const LOAD_DEFINITIONS: Record<LoadType, BoundaryDefinition> = {
     label: "Force",
     help: "A total force spread over the face by area. Its visual point does not affect the solve.",
     storedUnits: "N",
-    quantity: { label: "Force", kind: "force", defaultValue: 500 },
+    quantity: { label: "Force", kind: "force", example: FORCE_EXAMPLE },
     multiFace: "shared",
     multiFaceNote: {
       row: "total force shared by area",
@@ -56,7 +59,7 @@ export const LOAD_DEFINITIONS: Record<LoadType, BoundaryDefinition> = {
     help: "Force per area on the face, at right angles to it everywhere.",
     alongFaceNormal: true,
     storedUnits: "kPa",
-    quantity: { label: "Pressure", kind: "pressure", defaultValue: 100 },
+    quantity: { label: "Pressure", kind: "pressure", example: PRESSURE_EXAMPLE },
     multiFace: "each",
     multiFaceNote: { row: "full value on each face", form: (faceCount) => `The full pressure acts on each of the ${faceCount} faces.` }
   }),
@@ -64,7 +67,7 @@ export const LOAD_DEFINITIONS: Record<LoadType, BoundaryDefinition> = {
     label: "Payload mass",
     help: "The weight of a carried object, placed on the part.",
     storedUnits: "kg",
-    quantity: { label: "Payload mass", kind: "mass", defaultValue: 5 },
+    quantity: { label: "Payload mass", kind: "mass", example: { SI: "5 kg", US: "10 lb" } },
     controls: ["payload_object"],
     multiFace: false
   }),
@@ -72,7 +75,7 @@ export const LOAD_DEFINITIONS: Record<LoadType, BoundaryDefinition> = {
     label: "Surface traction",
     help: "Force per area dragged along or pulled off the face.",
     storedUnits: "kPa",
-    quantity: { label: "Traction", kind: "pressure", defaultValue: 100 },
+    quantity: { label: "Traction", kind: "pressure", example: PRESSURE_EXAMPLE },
     multiFace: "each",
     multiFaceNote: { row: "full value on each face", form: (faceCount) => `The full traction acts on each of the ${faceCount} faces.` }
   }),
@@ -80,7 +83,7 @@ export const LOAD_DEFINITIONS: Record<LoadType, BoundaryDefinition> = {
     label: "Body force",
     help: "Force per volume through the whole body, such as its own weight or acceleration.",
     storedUnits: "N/m^3",
-    quantity: { label: "Force per volume", kind: "force_density", defaultValue: 1000 },
+    quantity: { label: "Force per volume", kind: "force_density", example: { SI: "77 kN/m³", US: "0.28 lbf/in³" } },
     selection: "body",
     multiFace: false
   }),
@@ -89,7 +92,7 @@ export const LOAD_DEFINITIONS: Record<LoadType, BoundaryDefinition> = {
     help: "A force acting at a point away from the face, applied as a force and a moment.",
     caution: "The force and its moment are spread over the face, which can still bend. It is not a rigid link (MPC).",
     storedUnits: "N",
-    quantity: { label: "Force", kind: "force", defaultValue: 500 },
+    quantity: { label: "Force", kind: "force", example: FORCE_EXAMPLE },
     controls: ["remote_point"],
     problems: { remotePoint: { id: "remote-point", message: (name) => `Remote force ${name} needs explicit remote-point coordinates.` } },
     multiFace: "shared",
@@ -104,7 +107,7 @@ export const LOAD_DEFINITIONS: Record<LoadType, BoundaryDefinition> = {
     caution: "The pressure is highest where the force points and fades to zero a quarter turn away. That shape is assumed: the pin's own stiffness, its clearance and friction are left out.",
     acrossCylinder: true,
     storedUnits: "N",
-    quantity: { label: "Force", kind: "force", defaultValue: 500 },
+    quantity: { label: "Force", kind: "force", example: FORCE_EXAMPLE },
     restriction: { id: "push-only", message: (name) => `Load ${name} is a bearing load, which can only push. It applies to static, dynamic and buckling studies only.` },
     multiFace: "shared",
     multiFaceNote: {
@@ -117,7 +120,7 @@ export const LOAD_DEFINITIONS: Record<LoadType, BoundaryDefinition> = {
     help: "Equal and opposite clamping force between two faces.",
     caution: "An approximation: it only pulls the two faces together. The joint cannot open or slip, and the bolt has no stiffness.",
     storedUnits: "N",
-    quantity: { label: "Preload", kind: "force", defaultValue: 500 },
+    quantity: { label: "Preload", kind: "force", example: FORCE_EXAMPLE },
     controls: ["opposing_face"],
     problems: { secondarySelectionRef: { id: "secondary-selection", message: (name) => `Bolt preload ${name} needs a different opposing face selection.` } },
     restriction: { id: "static-only", message: (name) => `Load ${name} is an equivalent bolt preload and is static-only.` },
@@ -154,7 +157,7 @@ export const LOAD_DEFINITIONS: Record<LoadType, BoundaryDefinition> = {
     label: "Heat flux",
     help: "Heat entering through the face. A negative value takes heat out.",
     storedUnits: "W/m²",
-    quantity: { label: "Inward heat flux", kind: "heat_flux", defaultValue: 10_000, signed: true },
+    quantity: { label: "Inward heat flux", kind: "heat_flux", example: { SI: "10 kW/m²", US: "3000 BTU/(h·ft²)" }, signed: true },
     multiFace: "each",
     multiFaceNote: { row: "full value on each face", form: (faceCount) => `The full heat flux enters each of the ${faceCount} faces.` }
   }),
@@ -162,7 +165,7 @@ export const LOAD_DEFINITIONS: Record<LoadType, BoundaryDefinition> = {
     label: "Heat generation",
     help: "Heat made evenly through the whole body, such as electrical losses.",
     storedUnits: "W/m³",
-    quantity: { label: "Heat per volume", kind: "heat_generation", defaultValue: 1_000_000, signed: true },
+    quantity: { label: "Heat per volume", kind: "heat_generation", example: { SI: "1 MW/m³", US: "100000 BTU/(h·ft³)" }, signed: true },
     selection: "body",
     multiFace: false
   }),

@@ -4,6 +4,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import type { MeshConvergenceRecord, MeshConvergenceRung, RunVariantResult, StressCurve, StructuralResultSummary, StressRegions } from "@openfea/schema";
 import { convergenceSetupFingerprint } from "../../meshConvergence";
 import type { StaticStudy } from "../../state/meshCheck";
+import type { OpenEdit } from "../../state/openEdits";
 import { openDocument } from "../../state/projectDocument";
 import { resultSessionReducer } from "../../state/resultSession";
 import { runInputsSignature } from "../../state/runInputs";
@@ -11,6 +12,7 @@ import { computedResults, sampleProject } from "../../state/testSupport";
 import { createWorkspace, useWorkspaceState, WorkspaceContext } from "../../state/workspace";
 import { patchSlice, sessionOf, studyOf } from "../../state/workspaceState";
 import type { UnitSystem } from "../../unitDisplay";
+import { OpenEditsContext } from "../panels/useOpenEdit";
 import { MeshCheckTab } from "./MeshCheckTab";
 
 afterEach(cleanup);
@@ -49,7 +51,8 @@ async function show({ record, variants = false, solved = true, withCorner = true
     } as MeshConvergenceRecord]
   } : project;
   const workspace = createWorkspace();
-  const { store, select, meshes } = workspace;
+  const { store, select, meshes, edits } = workspace;
+  const sheetEdits = { ...edits, register: (edit: OpenEdit) => edits.register({ ...edit, inSheet: true }) };
   store.update((state) => ({ ...state, document: openDocument(checked, sample.displayModel), navigation: { homeRequested: false, activeStep: "results", openEntry: null } }));
   if (solved) {
     const bundle = computedResults("run-1", 110);
@@ -70,7 +73,7 @@ async function show({ record, variants = false, solved = true, withCorner = true
   const runConvergence = vi.spyOn(meshes, "runConvergence").mockResolvedValue(undefined);
   const cancelConvergence = vi.spyOn(meshes, "cancelConvergence");
   const Tab = () => <MeshCheckTab study={useWorkspaceState(studyOf) as StaticStudy} />;
-  const { unmount } = render(<WorkspaceContext value={workspace}><Tab /></WorkspaceContext>);
+  const { unmount } = render(<WorkspaceContext value={workspace}><OpenEditsContext value={sheetEdits}><Tab /></OpenEditsContext></WorkspaceContext>);
   return { store, runs: workspace.runs, unmount, notJudged: () => select.notJudgedWithin(store.getState()), caseId, runConvergence, cancelConvergence, answer: () => select.answer(store.getState())!, judged: () => studyOf(store.getState()) as StaticStudy };
 }
 
@@ -185,6 +188,27 @@ describe("around a sharp corner", () => {
     }
     document.removeEventListener("keydown", outside);
     fireEvent.blur(field);
+    expect(judged().judgedFromMm).toBeUndefined();
+  });
+
+  test("a distance that cannot be used holds the line and another case back until it is put right", async () => {
+    const { runs, store, judged } = await show({ record: {}, variants: true });
+    const showVariant = vi.spyOn(runs, "showVariant");
+    const field = screen.getByRole<HTMLInputElement>("textbox", { name: "Judge the stress from" });
+    fireEvent.change(field, { target: { value: "21" } });
+    fireEvent.blur(field);
+    line().setPointerCapture = vi.fn();
+    fireEvent.keyDown(line(), { key: "PageUp" });
+    fireEvent.pointerDown(line(), { pointerId: 1, clientX: 40 });
+    fireEvent.click(screen.getByRole("button", { name: "Look at it" }));
+    expect(store.getState().viewer.judgeLine).toBeNull();
+    expect(showVariant).not.toHaveBeenCalled();
+    expect(store.getState().messages.status).toBe("Correct what is typed first. Distance: The stress is kept up to 20 mm from it. Type that or less.");
+    await waitFor(() => expect(document.activeElement).toBe(field));
+    // Another case has a line of its own, so its field goes and the text with it.
+    fireEvent.change(screen.getByRole("combobox", { name: "Load case" }), { target: { value: "side" } });
+    expect(store.getState().messages.status).toContain("What you typed was not taken.");
+    expect(screen.getByRole<HTMLInputElement>("textbox", { name: "Judge the stress from" }).value).toBe("4");
     expect(judged().judgedFromMm).toBeUndefined();
   });
 

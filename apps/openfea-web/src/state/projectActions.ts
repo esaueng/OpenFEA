@@ -16,6 +16,7 @@ import type { ResultLoader } from "./resultLoader";
 import { firstModeIndex, newFileResultsKey, resultBundleForSession, resultSessionReducer, type ResultSessions } from "./resultSession";
 import { runInputsSignature } from "./runInputs";
 import type { RunController } from "./runController";
+import { ALL_FIELDS, sayBefore } from "./openEdits";
 import { errorMessage, isAbortError, say, type WorkspaceRuntime } from "./runtime";
 import type { WorkspaceServices } from "./services";
 import { watch } from "./store";
@@ -132,11 +133,16 @@ export function createProjectActions(runtime: WorkspaceRuntime, services: Projec
    * risk when this browser could not store all of it; then the user decides first.
    */
   async function leaveFor(actionLabel: string, proceed: () => Promise<void>): Promise<void> {
-    // What an open form holds belongs to the project that is left, and the question below would cover the form.
-    if (!edits.commit()) return;
+    // What is typed belongs to the project that is left.
+    const note = edits.untaken();
+    const go = async () => {
+      const { status } = store.getState().messages;
+      await proceed();
+      if (note) sayBefore(runtime, note, status);
+    };
     const unsaved = await persistence.unsavedWork();
-    if (!unsaved) return proceed();
-    ask({ actionLabel, losses: [], unsavedProject: store.getState().document.project?.name, unsaved, proceed: () => void proceed() });
+    if (!unsaved) return go();
+    ask({ actionLabel, losses: [], unsavedProject: store.getState().document.project?.name, unsaved, proceed: () => void go() });
   }
 
   async function openSample(sample: SampleModelId, analysisType: SampleAnalysisType): Promise<void> {
@@ -379,9 +385,9 @@ export function createProjectActions(runtime: WorkspaceRuntime, services: Projec
     },
 
     async saveToFile(): Promise<void> {
-      if (!edits.commit()) return;
+      const note = edits.untaken();
       const outcome = await writeProjectFile();
-      if (outcome) say(runtime, outcome.message);
+      if (outcome) say(runtime, note ? `${note} ${outcome.message}` : outcome.message);
     },
 
     /** Closes the open project and deletes it from the library. Another one that is being read still opens. */
@@ -399,8 +405,7 @@ export function createProjectActions(runtime: WorkspaceRuntime, services: Projec
 
     showStart(): void {
       // The start screen takes the open forms off the page.
-      if (!edits.commit()) return;
-      store.update((state) => ({ ...patchSlice(patchSlice(state, "navigation", { homeRequested: true }), "notices", { startError: null }), popover: null }));
+      edits.leave(() => store.update((state) => ({ ...patchSlice(patchSlice(state, "navigation", { homeRequested: true }), "notices", { startError: null }), popover: null })), ALL_FIELDS);
     },
 
     returnToWorkspace
@@ -424,8 +429,6 @@ function workspaceForProject(state: WorkspaceState, response: SampleProjectRespo
       ...state.drafts,
       // What was typed for another project is no default for this one. The sample picked on the start screen is not about a project.
       ...(replaces === "new project" ? { ...fresh.drafts, sampleModel: state.drafts.sampleModel, sampleAnalysisType: state.drafts.sampleAnalysisType } : {}),
-      payloadPreview: null,
-      loadEdit: null,
       printLayerOrientation: undefined
     },
     viewer: { ...state.viewer, plainViews: {}, captureViewMode: null, renderBounds: null, sectionPlane: fresh.viewer.sectionPlane, probes: [], probeLimitReached: false, judgeLine: null, markedElements: null, highlightedBodyId: null, modeIndex: firstModeIndex(data) },

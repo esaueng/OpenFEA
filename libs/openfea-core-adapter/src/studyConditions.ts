@@ -13,7 +13,6 @@ import {
   type SurfaceSetJson
 } from "@openfea/core";
 import type { Constraint, Diagnostic, DisplayModel, Load, Study } from "@openfea/schema";
-import { elasticSupportStiffness } from "@openfea/schema/supports";
 import { LOAD_DEFINITIONS, STUDY_TYPES, selectionRefsFor } from "@openfea/study-core";
 import { foundationModulusToSolverUnits, pressureToSolverStress, type SolverUnitSystem } from "@openfea/units";
 import { STANDARD_GRAVITY } from "./backend";
@@ -120,7 +119,7 @@ export function studyConditionsOnMesh(study: Study, displayModel: DisplayModel, 
 /** True when the load does something: it has a magnitude and, where its type needs one, a direction. */
 export function loadActs(load: Load): boolean {
   const value = load.parameters.value;
-  if (load.type === "temperature") return thermalSourceOf(load) !== undefined || value !== load.parameters.referenceTemperature;
+  if (load.type === "temperature") return thermalSourceOf(load) !== undefined || (value !== undefined && value !== load.parameters.referenceTemperature);
   if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) return false;
   return load.type === "pressure" || normalize(vector3(load.parameters.direction)) !== null;
 }
@@ -158,13 +157,12 @@ function supportsOnMesh(
         break;
       case "elastic_support": {
         // Winkler foundation (plan 036 R1.5): study values are N/m^3.
-        const stiffness = elasticSupportStiffness(constraint);
         boundaryConditions.push({
           name: `elasticSupport${index}`,
           type: "elasticSupport",
           surfaceSet: surfaceSet.name,
-          normalStiffness: foundationModulusToSolverUnits(stiffness.normal, solverUnits),
-          tangentialStiffness: foundationModulusToSolverUnits(stiffness.tangential, solverUnits)
+          normalStiffness: foundationModulusToSolverUnits(requiredNumber(constraint, label, "normal stiffness", "normalStiffness"), solverUnits),
+          tangentialStiffness: foundationModulusToSolverUnits(requiredNumber(constraint, label, "tangential stiffness", "tangentialStiffness"), solverUnits)
         });
         break;
       }
@@ -527,7 +525,7 @@ function perVolumeInSolverUnits(value: number, units: unknown, perM3: string, pe
   return isPerMm3 ? value * 1e9 : value;
 }
 
-function forceDensityNewtonsPerCubicMeter(value: number, units: unknown): number {
+export function forceDensityNewtonsPerCubicMeter(value: number, units: unknown): number {
   switch (normalizedUnits(units, "n/m^3")) {
     case "kn/m^3": return value * 1_000;
     case "n/mm^3": return value * 1_000_000_000;

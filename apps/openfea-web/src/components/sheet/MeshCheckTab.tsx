@@ -8,6 +8,7 @@ import { factorText, judgedPeakOf, type OpenPointId } from "../../state/answer";
 import { answerButtons, doAnswerAction, type StripAction } from "../../state/answerActions";
 import { NAMES_IN_TEXT, POINT_TITLES } from "../../state/answerWords";
 import { meshCheckOf, type StaticStudy } from "../../state/meshCheck";
+import { IN_SHEET } from "../../state/openEdits";
 import { useWorkspace, useWorkspaceState } from "../../state/workspace";
 import { isSolverRunning } from "../../state/workspaceState";
 import { meshesAgreeFromMm } from "../../stressCurve";
@@ -23,7 +24,7 @@ const PLACES: readonly OpenPointId[] = ["corner", "held_edge"];
 /** From where on the stress of a static study can be relied on, and what finer meshes say of it. */
 export function MeshCheckTab({ study }: { study: StaticStudy }) {
   const workspace = useWorkspace();
-  const { select, runs, meshes, documents, viewer } = workspace;
+  const { select, edits, runs, meshes, documents, viewer } = workspace;
   const project = useWorkspaceState((state) => state.document.project)!;
   const displayModel = useWorkspaceState((state) => state.document.displayModel)!;
   const data = useWorkspaceState((state) => (select.resultsOutdatedBy(state) ? null : select.resultData(state)));
@@ -71,8 +72,7 @@ export function MeshCheckTab({ study }: { study: StaticStudy }) {
   const usualMm = lines.at(-1)?.curve.usualMm ?? 0;
   const openPoint = place && answer?.openPoints.find(({ id }) => id === place);
   const storedMm = openPoint ? openPoint.judgedFrom?.mm ?? usualMm : 0;
-  const isLive = live !== null && live.place === place;
-  const lineMm = isLive ? live.mm : storedMm;
+  const lineMm = live !== null && live.place === place ? live.mm : storedMm;
 
   const judge = place && isMovable(place) ? {
     mm: lineMm,
@@ -95,17 +95,17 @@ export function MeshCheckTab({ study }: { study: StaticStudy }) {
         <div className="check-choices">
           {options.length > 1 ? (
             <label className="sheet-choice"><span>Load case</span>
-              <select value={combination?.id ?? caseId} onChange={(event) => choose(event.currentTarget.value)}>{options.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}</select>
+              <select value={combination?.id ?? caseId} onChange={({ currentTarget: { value } }) => edits.leave(() => choose(value), IN_SHEET)}>{options.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}</select>
             </label>
           ) : null}
           {views.length > 1 ? (
             <label className="sheet-choice"><span>Look at</span>
-              <select value={shownView} onChange={(event) => setView(event.currentTarget.value as OpenPointId | "part")}>
+              <select value={shownView} onChange={({ currentTarget: { value } }) => edits.leave(() => setView(value as OpenPointId | "part"), IN_SHEET)}>
                 {views.map((item) => <option key={item} value={item}>{item === "part" ? "Stress and movement of the part" : POINT_TITLES[item]}</option>)}
               </select>
             </label>
           ) : null}
-          {deciding && variant && deciding !== variant ? <p>{`${deciding.name} has the highest stress that is judged. `}<button className="text-button" type="button" onClick={() => choose(deciding.id)}>Look at it</button></p> : null}
+          {deciding && variant && deciding !== variant ? <p>{`${deciding.name} has the highest stress that is judged. `}<button className="text-button" type="button" onClick={() => { if (edits.commit()) choose(deciding.id); }}>Look at it</button></p> : null}
           {shown?.kind === "envelope" && variant ? <p>{`The part shows ${shown.name}. This is about ${variant.name}${deciding === variant ? ", which has the highest stress that is judged" : ""}.`}</p> : null}
         </div>
       ) : null}
@@ -117,7 +117,7 @@ export function MeshCheckTab({ study }: { study: StaticStudy }) {
           lines={lines}
           // Far enough to see the meshes come together. It only grows when a dragged line has been let go.
           endMm={(storedMm > 2.4 * usualMm || lineMm > 3 * usualMm ? CURVE_REACH : 3) * usualMm}
-          line={judge && { mm: lineMm, onMove: judge.move, onMoved: judge.store, onCancel: () => judge.move(null) }}
+          line={judge && { mm: lineMm, mayMove: edits.commit, onMove: judge.move, onMoved: judge.store, onCancel: () => judge.move(null) }}
           placeName={NAMES_IN_TEXT[place]}
           unitSystem={unitSystem}
         />
@@ -131,7 +131,7 @@ export function MeshCheckTab({ study }: { study: StaticStudy }) {
         {check ? null : checkRun}
         {judge && place && run ? (
           <>
-            <JudgeField mm={lineMm} storedMm={storedMm} usualMm={usualMm} isLive={isLive} onMove={judge.move} onStore={judge.store} unitSystem={unitSystem} />
+            <JudgeField key={`${place} ${optionId}`} mm={lineMm} storedMm={storedMm} usualMm={usualMm} onMove={judge.move} onStore={judge.store} unitSystem={unitSystem} />
             <JudgedStress place={place} mm={lineMm} run={run} openPoints={answer!.openPoints} basisFactor={basisFactor} unitSystem={unitSystem} />
             {lineMm > 0
               ? <p className="muted">Or drag the line. The hatched elements on the part follow. Where a wall is thinner they reach less far, in the same proportion.</p>

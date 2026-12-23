@@ -134,10 +134,8 @@ export function planStepStructuralBodies(study: Study, registry: StepFaceRegistr
   if (payloadLoads.length === 0) return null;
 
   const structuralMeshIndices = new Set<number>();
-  const structuralSelectionRefs = [
-    ...study.constraints.map((constraint) => constraint.selectionRef),
-    ...study.loads.filter((load) => load.type !== "gravity").map((load) => load.selectionRef)
-  ];
+  const structuralSelectionRefs = [...study.constraints, ...study.loads.filter((load) => load.type !== "gravity")]
+    .flatMap(({ selectionRef, selectionRefs = [] }) => [selectionRef, ...selectionRefs]);
   for (const selectionRef of structuralSelectionRefs) {
     const selection = study.namedSelections.find((candidate) => candidate.id === selectionRef);
     for (const ref of selection?.geometryRefs ?? []) {

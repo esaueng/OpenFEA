@@ -47,7 +47,8 @@ export interface ViewerLoadMarker {
   point?: [number, number, number];
   payloadObject?: PayloadObjectSelection;
   type: Load["type"];
-  value: number;
+  /** Absent as long as nobody has given the load a size. */
+  value?: number;
   /** The load takes its values from another study, so `value` is not used. */
   fromStudy?: boolean;
   units: string;
@@ -57,7 +58,6 @@ export interface ViewerLoadMarker {
   /** Label stored at creation (`L3`); absent on loads created before labels were persisted. */
   label?: string;
   stackIndex: number;
-  preview?: boolean;
   /** Its form is open. */
   edited?: boolean;
   /** Over a result: what the shown load case or combination multiplies the load by. */
@@ -72,8 +72,6 @@ export interface FaceCardPlace {
   behind: readonly string[];
   /** The same place on the result, when its value can be read there. */
   probe?: ResultProbeAnchor;
-  /** The object there, which a payload mass can stand for. */
-  payloadObject?: PayloadObjectSelection;
 }
 
 export interface ViewerSupportMarker {

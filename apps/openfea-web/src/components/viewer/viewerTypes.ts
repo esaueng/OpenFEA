@@ -12,6 +12,7 @@ import type { SnapResult } from "../../snapping/types";
 import type { UnitSystem } from "../../unitDisplay";
 import type { FaceCardPlace, PayloadObjectSelection, PrintLayerOrientation, ProjectionMode, ResultMark, ResultMode, ResultPlaybackFrameController, SectionPlaneState, StressComponent, ThemeMode, ViewerLoadMarker, ViewerSupportMarker, ViewMode } from "../../workspaceViewTypes";
 import type { ResultColorScaleControl } from "../../state/colorScale";
+import type { EntryRef } from "../../state/entryCommands";
 import type { EntryKind } from "../../state/outline";
 import type { StepId } from "../../state/steps";
 import type { LegendScaleActions } from "./legend/LegendScaleControls";
@@ -24,7 +25,7 @@ export interface CadViewerProps extends Partial<LegendScaleActions> {
   importingModelFilename?: string;
   activeStep: StepId;
   selectedFaceId: string | null;
-  /** Faces in the working selection besides the primary pick (Ctrl/Cmd-click or the Additional faces checklist). */
+  /** Faces in the working selection besides the primary pick (Ctrl/Cmd-click). */
   additionalSelectedFaceIds?: readonly string[];
   assignedFaceTints?: ViewerFaceTint[];
   payloadObjectSelectionMode: boolean;
@@ -38,6 +39,10 @@ export interface CadViewerProps extends Partial<LegendScaleActions> {
   /** Where the card of the picked faces stands. */
   faceCard?: FaceCardPlace | null;
   onCloseFaceCard?: () => void;
+  /** The open support or load, when its number is typed at its arrow. */
+  boxedEntry?: EntryRef | null;
+  /** The form of a support or load is open: the pointer places nothing new. */
+  isEntryOpen?: boolean;
   /** Opens the row of a load or support. */
   onOpenEntry: (kind: EntryKind, id: string) => void;
   viewMode: ViewMode;

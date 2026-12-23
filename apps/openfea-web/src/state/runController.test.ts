@@ -1,6 +1,7 @@
 import type { Study } from "@openfea/schema";
 import { describe, expect, test, vi } from "vitest";
 import { createDocumentActions } from "./documentActions";
+import { createEntryActions } from "./entryActions";
 import { EDITED_DURING_RUN_REASON, resultSessionReducer } from "./resultSession";
 import { createRunController, messageWithEta, truncationMessageForDiagnostics } from "./runController";
 import type { WorkspaceRuntime } from "./runtime";
@@ -11,7 +12,8 @@ async function workspace({ type, results }: { type?: Parameters<typeof sampleWor
   const runtime = runtimeFor(await sampleWorkspace(type));
   const solver = fakeSolver(results);
   const onResultsNotStored = vi.fn();
-  return { ...runtime, solver, onResultsNotStored, documents: createDocumentActions(runtime), runs: createRunController(runtime, solver.services, { onResultsNotStored }) };
+  const documents = createDocumentActions(runtime);
+  return { ...runtime, solver, onResultsNotStored, documents, entries: createEntryActions(runtime, documents), runs: createRunController(runtime, solver.services, { onResultsNotStored }) };
 }
 
 describe("a run", () => {
@@ -54,8 +56,8 @@ describe("a run", () => {
   });
 
   test("says what is missing instead of starting", async () => {
-    const { store, runs, solver, documents } = await workspace();
-    documents.removeSupport(activeStudyOf({ store }).constraints[0]!.id);
+    const { store, runs, solver, entries } = await workspace();
+    entries.remove({ kind: "support", id: activeStudyOf({ store }).constraints[0]!.id });
     await runs.start();
     expect(solver.calls).toHaveLength(0);
     expect(logOf({ store })[0]).toBe("Add a support before you run the simulation.");
@@ -190,10 +192,10 @@ describe("the run history", () => {
   });
 
   test("describes the setup that was solved, not the one edited meanwhile", async () => {
-    const { store, runs, solver, history, documents } = await solved();
+    const { store, runs, solver, history, entries } = await solved();
     await runs.start();
     solver.calls[0]!.options?.onStudyMeshed?.(withGeneratedMesh(solver.calls[0]!.study, 9999));
-    documents.updateLoad({ ...activeStudyOf({ store }).loads[0]!, parameters: { ...activeStudyOf({ store }).loads[0]!.parameters, value: 5000 } });
+    entries.setQuantity({ kind: "load", id: activeStudyOf({ store }).loads[0]!.id }, "value", 5000);
     await solver.emit({ type: "complete" });
     expect(history()[0]!.setup.find((item) => item.label === "L1")!.parts[0]).toBe("Force 1,000 N");
   });
@@ -218,10 +220,10 @@ describe("the run history", () => {
 });
 
 describe("undo after a run that built the mesh", () => {
-  const solvedAfter = async (edit: (documents: ReturnType<typeof createDocumentActions>, study: Study) => void) => {
+  const solvedAfter = async (edit: (context: Awaited<ReturnType<typeof workspace>>, study: Study) => void) => {
     const context = await workspace();
     context.documents.setMeshSizing({ preset: "medium", targetSizeMm: 9 });
-    edit(context.documents, activeStudyOf(context));
+    edit(context, activeStudyOf(context));
     await context.runs.start();
     context.solver.calls[0]!.options?.onStudyMeshed?.(withGeneratedMesh(context.solver.calls[0]!.study, 9999));
     await context.solver.emit({ type: "complete" });
@@ -230,7 +232,7 @@ describe("undo after a run that built the mesh", () => {
   const nodes = (context: Pick<WorkspaceRuntime, "store">) => activeStudyOf(context).meshSettings.summary?.nodes;
 
   test("a new name undone keeps the mesh and the results", async () => {
-    const context = await solvedAfter((documents) => documents.renameProject("Other"));
+    const context = await solvedAfter(({ documents }) => documents.renameProject("Other"));
     context.documents.undo();
     expect(nodes(context)).toBe(9999);
     expect(sessionFor(context)?.outdatedBy).toBeNull();
@@ -240,7 +242,7 @@ describe("undo after a run that built the mesh", () => {
   });
 
   test("a load undone keeps the mesh, and the results are current once it is redone", async () => {
-    const context = await solvedAfter((documents, study) => documents.updateLoad({ ...study.loads[0]!, parameters: { ...study.loads[0]!.parameters, value: 42 } }));
+    const context = await solvedAfter(({ entries }, study) => entries.setQuantity({ kind: "load", id: study.loads[0]!.id }, "value", 42));
     context.documents.undo();
     expect(nodes(context)).toBe(9999);
     expect(sessionFor(context)?.outdatedBy).toBe("Undid: Edit load.");
@@ -276,9 +278,9 @@ describe("edits while a run is running", () => {
 
   test("results of the old setup arrive outdated", async () => {
     // They used to be shown as the current answer.
-    const { store, runs, solver, documents } = await workspace();
+    const { store, runs, solver, entries } = await workspace();
     await runs.start();
-    documents.updateLoad({ ...activeStudyOf({ store }).loads[0]!, parameters: { ...activeStudyOf({ store }).loads[0]!.parameters, value: 5000 } });
+    entries.setQuantity({ kind: "load", id: activeStudyOf({ store }).loads[0]!.id }, "value", 5000);
     await solver.emit({ type: "complete" });
     expect(sessionFor({ store })).toMatchObject({ outdatedBy: EDITED_DURING_RUN_REASON });
   });

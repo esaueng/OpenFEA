@@ -51,6 +51,38 @@ describe("geometry query", () => {
     expect(vertex?.type).toBe("vertex");
     expect(vertex).toMatchObject({ faceId: expect.any(String), position: [1, 1, 1] });
   });
+
+  /** A flat top with a wall at x = 0. */
+  function partInTriangles() {
+    const triangles = [
+      [-1, -1, 0], [0, -1, 0], [0, 1, 0],
+      [-1, -1, 0], [0, 1, 0], [-1, 1, 0],
+      [0, -1, 0], [0, -1, 1], [0, 1, 1],
+      [0, -1, 0], [0, 1, 1], [0, 1, 0]
+    ];
+    const geometry = new THREE.BufferGeometry().setAttribute("position", new THREE.Float32BufferAttribute(triangles.flat(), 3));
+    const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
+    mesh.updateMatrixWorld(true);
+    return mesh;
+  }
+
+  test("takes a side of a triangle for an edge only where the part has one", () => {
+    const at = (x: number, y: number) => queryHoveredEntity(rayToward([x, y, 0]), { objects: [partInTriangles()], thresholdWorld: 0.08 })?.type;
+    // The diagonal of the flat top.
+    expect(at(-0.5, 0.02)).toBe("face");
+    expect(at(-0.7, -0.38)).toBe("face");
+    // Its rim, and the inner corner to the wall.
+    expect(at(-0.98, 0.3)).toBe("edge");
+    expect(at(-0.02, 0.3)).toBe("edge");
+  });
+
+  test("does not take the facets of a hole for edges", () => {
+    const pipe = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 2, 24, 1, true));
+    pipe.rotation.set(0, Math.PI / 48, 0);
+    pipe.updateMatrixWorld(true);
+    const seen = [0.02, 0.06, 0.11].map((x) => queryHoveredEntity(rayToward([x, 0.3, 1]), { objects: [pipe], thresholdWorld: 0.08 })?.type);
+    expect(seen).toEqual(["face", "face", "face"]);
+  });
 });
 
 describe("snap generation and scoring", () => {
@@ -111,7 +143,7 @@ describe("snap generation and scoring", () => {
     expect(result).toMatchObject({
       candidateKind: "face-unit",
       rawSnapPoint: [0.24, 0.027, 1],
-      measurements: [{ label: "38 mm from edge", start: [1, 0.027, 1], end: [0.24, 0.027, 1] }]
+      measurements: [{ label: "38 mm from the end of the part", start: [1, 0.027, 1], end: [0.24, 0.027, 1] }]
     });
   });
 
@@ -241,25 +273,23 @@ describe("snap visualization guides", () => {
       suggestionType: "force",
       candidateKind: "face-unit",
       score: 0,
-      measurements: [{ kind: "edge-distance", start: [1, 0, 1], end: [0.24, 0, 1], label: "38 mm from edge", value: 38, units: "mm" }]
+      measurements: [{ kind: "edge-distance", start: [1, 0, 1], end: [0.24, 0, 1], label: "38 mm from the end of the part", value: 38, units: "mm" }]
     });
 
-    expect(guides).toEqual([{ kind: "edge-distance", start: [1, 0, 1], end: [0.24, 0, 1], label: "38 mm from edge", value: 38, units: "mm" }]);
+    expect(guides).toEqual([{ kind: "edge-distance", start: [1, 0, 1], end: [0.24, 0, 1], label: "38 mm from the end of the part", value: 38, units: "mm" }]);
   });
 
   test("renders edge distance as a subtle ruler on the part", () => {
     const ruler = snapMeasurementRuler(
-      { kind: "edge-distance", start: [1, 0, 1], end: [0.24, 0, 1], label: "38 mm from edge", value: 38, units: "mm" },
+      { kind: "edge-distance", start: [1, 0, 1], end: [0.24, 0, 1], label: "38 mm from the end of the part", value: 38, units: "mm" },
       [0, 0, 1]
     );
 
     expect(ruler.ticks).toHaveLength(3);
     expect(ruler.lineWidth).toBeLessThan(1.3);
     expect(ruler.opacity).toBeLessThan(0.7);
-    expect(ruler.fontSize).toBeLessThan(0.06);
-    expect(ruler.outlineWidth).toBeLessThan(0.012);
     expect(ruler.line[0][2]).toBeCloseTo(1.014);
-    expect(ruler.labelPosition[1]).toBeLessThan(0);
+    expect(ruler.labelPosition).toEqual(new THREE.Vector3(...ruler.line[0]).lerp(new THREE.Vector3(...ruler.line[1]), 0.5).toArray());
   });
 
   test("builds an edge alignment line and midpoint tick at the snap target", () => {

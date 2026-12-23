@@ -61,14 +61,15 @@ function buttonText(action: StripAction, step: StepId | null, { study, canRun, u
   }
 }
 
-export function doAnswerAction({ store, select, documents, selection, runs, meshes, exports, openSheet }: Pick<Workspace, "store" | "select" | "documents" | "selection" | "runs" | "meshes" | "exports" | "openSheet">, action: StripAction): void {
+export function doAnswerAction({ store, select, edits, documents, selection, runs, meshes, exports, openSheet }: Pick<Workspace, "store" | "select" | "edits" | "documents" | "selection" | "runs" | "meshes" | "exports" | "openSheet">, action: StripAction): void {
   const state = store.getState();
   // The button that was pressed goes, so the keyboard follows to what it opened in the panel.
   const open = (step: StepId, takeKeyboard = () => document.querySelector<HTMLElement>(".side-panel h2")?.focus()) => {
-    if (!selection.goToStep(step)) return;
+    selection.goToStep(step);
     if (matchesMedia(ONE_COLUMN_QUERY)) openSheet(null);
     requestAnimationFrame(takeKeyboard);
   };
+  if ((action.id === "accept" || action.id === "use_part_with_fillets") && !edits.commit()) return;
   switch (action.id) {
     case "run":
     case "run_again":
@@ -82,6 +83,7 @@ export function doAnswerAction({ store, select, documents, selection, runs, mesh
       const finer = finerMeshSizing(studyOf(state)!.meshSettings, action.beyondCheck);
       // Without a run the new size would only take the mesh and the current results away.
       if (!finer || !select.canRun(state)) return open("mesh");
+      if (!edits.commit()) return;
       documents.setMeshSizing(finer);
       return void runs.start();
     }
@@ -89,7 +91,8 @@ export function doAnswerAction({ store, select, documents, selection, runs, mesh
     case "accept": return open("results", openAcceptForm);
     case "report":
       // The report takes its pictures from the view of the results.
-      if (selection.goToStep("results")) void exports.generateReport().then(() => {
+      selection.goToStep("results");
+      void exports.generateReport().then(() => {
         const { exports: { report }, navigation } = store.getState();
         // What went wrong is read beside the results.
         if (!report.error && navigation.activeStep === "results") selection.goToStep(state.navigation.activeStep);

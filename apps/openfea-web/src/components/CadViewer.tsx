@@ -18,6 +18,7 @@ import { type LabelView, NO_LABELS, ViewLabels, ViewLabelTracker } from "./viewe
 import { BoundsCameraReset, DemandOrbitControls, GizmoCameraReset, ProjectionCameraController, ShiftPanControls } from "./viewer/camera/CameraControllers";
 import { DEFAULT_CAMERA_FOV, type GizmoViewRequest, ISO_CAMERA_UP, VIEWER_FIT_MARGIN, VIEWER_ISOMETRIC_GIZMO_VIEW, viewerContentFitKey, type ViewerOrbitControls } from "./viewer/camera/cameraPoses";
 import { CaptureBridge } from "./viewer/capture/reportCapture";
+import { EntryBox } from "./viewer/EntryBox";
 import { FaceCard, FaceCardAnchor } from "./viewer/FaceCard";
 import { faceNames, faceNameText, nextFace } from "./viewer/faceNames";
 import { CleanAxisGizmo } from "./viewer/gizmo/ViewCube";
@@ -78,7 +79,8 @@ export function CadViewer(props: CadViewerProps) {
   const prefersReducedMotion = useMediaQuery(REDUCED_MOTION_QUERY);
   const coarsePointer = useMediaQuery(COARSE_POINTER_QUERY);
   const [shell, isLow] = useIsLow();
-  const compactViewer = useMediaQuery(VIEWER_COMPACT_QUERY) || isLow;
+  const isNarrow = useMediaQuery(VIEWER_COMPACT_QUERY);
+  const compactViewer = isNarrow || isLow;
   // The orbit hint teaches the three gestures once, then stays gone (per browser).
   const [orbitHintDismissed, setOrbitHintDismissed] = useState(() => {
     try { return window.localStorage.getItem(ORBIT_HINT_STORAGE_KEY) === "1"; } catch { return false; }
@@ -188,6 +190,7 @@ export function CadViewer(props: CadViewerProps) {
   const followsPointer = (props.activeStep === "supports" || props.activeStep === "loads") && !viewerInteracting;
   const { faceCard } = props;
   const card = useRef<HTMLDivElement>(null);
+  const entryBox = useRef<HTMLDivElement>(null);
   const [cardTakesFocus, setCardTakesFocus] = useState(false);
   const focusView = () => canvas.current?.closest<HTMLElement>(".viewer-canvas")?.focus({ preventScroll: true });
   /** For a face that was not clicked itself. */
@@ -373,6 +376,7 @@ export function CadViewer(props: CadViewerProps) {
                 displayModel={props.displayModel}
                 activeStep={props.activeStep}
                 followsPointer={followsPointer}
+                isEntryOpen={props.isEntryOpen}
                 payloadObjectSelectionMode={props.payloadObjectSelectionMode}
                 holeWallPicking={props.holeWallPicking}
                 selectedPayloadObject={props.selectedPayloadObject}
@@ -410,7 +414,7 @@ export function CadViewer(props: CadViewerProps) {
         {sectionPlane.enabled && sectionBounds ? <OpenSectionLabel bounds={sectionBounds} state={sectionPlane} /> : null}
         <SectionCap bounds={sectionBounds} color={isLightTheme ? SECTION_CAP_COLOR_LIGHT : SECTION_CAP_COLOR_DARK} />
         <DemandOrbitControls controlsRef={controlsRef} onInteractionChange={handleViewerInteractionChange} reducedMotion={prefersReducedMotion} />
-        <ViewLabelTracker store={labels} compact={compactViewer} playing={props.resultPlaybackPlaying} interacting={viewerInteracting} reducedMotion={prefersReducedMotion} controlsRef={controlsRef} />
+        <ViewLabelTracker store={labels} compact={compactViewer} playing={props.resultPlaybackPlaying} interacting={viewerInteracting} reducedMotion={prefersReducedMotion} controlsRef={controlsRef} box={entryBox} boxFixed={isNarrow} />
         <MenuPress />
         {asksForFace && part ? <HiddenFacesTracker part={part} displayModel={props.displayModel} onFound={setHiddenFaceIds} /> : null}
         <ShiftPanControls controlsRef={controlsRef} onInteractionChange={handleViewerInteractionChange} />
@@ -423,6 +427,7 @@ export function CadViewer(props: CadViewerProps) {
         {viewerStatsEnabled && <ViewerRendererStatsProbe />}
       </Canvas>
       <ViewLabels store={labels} themeMode={props.themeMode} onOpenEntry={props.onOpenEntry} />
+      {props.boxedEntry ? <EntryBox key={props.boxedEntry.id} entryRef={props.boxedEntry} element={entryBox} labels={labels} /> : null}
       {!props.importingModelFilename && !scenePainted && sceneLoadingPhase === "visible" ? (
         <div className="viewer-import-overlay" role="status" aria-live="polite" aria-atomic="true">
           <div className="viewer-import-card">

@@ -19,7 +19,6 @@ describe("the keyboard shortcuts", () => {
     expect(WORKSPACE_KEYS).toEqual([
       { keys: ["Ctrl/Cmd", "K"], label: "Search commands" },
       { keys: ["Ctrl/Cmd", "Enter"], label: "Run simulation" },
-      { keys: ["N"], label: "Next section" },
       { keys: ["H"], label: "Fit view / home view" },
       { keys: ["S"], label: "Picked face: hold it, or set its temperature" },
       { keys: ["F"], label: "Picked face: add a force or a heat flux" },
@@ -33,7 +32,7 @@ describe("the keyboard shortcuts", () => {
       { keys: ["B"], label: "On a result: bent shape" },
       { keys: ["E"], label: "On a result: mesh" },
       { keys: ["R"], label: "On a result: end the color scale at the limit or at this result" },
-      { keys: ["Esc"], label: "Clear the picked faces, or close the table under the part" },
+      { keys: ["Esc"], label: "Take back what is typed or picked, else close the open form, else the table under the part" },
       { keys: ["Ctrl/Cmd", "S"], label: "Save project" },
       { keys: ["Ctrl/Cmd", "Z"], label: "Undo" },
       { keys: ["Shift", "Ctrl/Cmd", "Z"], label: "Redo" }

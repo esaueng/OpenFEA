@@ -6,11 +6,12 @@ import type { ThemeMode } from "../workspaceViewTypes";
 import { resultViewCommands } from "./commands";
 import { createWorkspaceSelectors } from "./derived";
 import { createDocumentActions } from "./documentActions";
+import { createEntryActions } from "./entryActions";
 import { createExportController } from "./exportController";
 import { runFaceKey } from "./faceActions";
 import { createMeshController } from "./meshController";
 import { withDefaultView } from "./navigation";
-import { createOpenEdits } from "./openEdits";
+import { createOpenEdits, IN_SHEET } from "./openEdits";
 import { createPersistence } from "./persistence";
 import { createPlaybackController, type AnimationClock } from "./playbackController";
 import { createProjectActions } from "./projectActions";
@@ -49,7 +50,8 @@ export function createWorkspace({ opened = null, storage = createProjectStorage(
   const runtime: WorkspaceRuntime = { store, select, edits };
 
   const documents = createDocumentActions(runtime);
-  const selection = createSelectionActions(runtime, documents);
+  const entries = createEntryActions(runtime, documents);
+  const selection = createSelectionActions(runtime, documents, entries);
   const viewer = createViewerActions(runtime);
   const recovery = createStorageRecovery(runtime, { ...defaultRecoveryServices, ...replacedRecovery });
   const persistence = createPersistence(runtime, storage, shelf, { onSaveFailed: () => void recovery.offer() });
@@ -75,11 +77,17 @@ export function createWorkspace({ opened = null, storage = createProjectStorage(
     remove: (id) => (id === persistence.openProjectId() ? projects.deleteOpenProject() : shelf.remove(id))
   };
 
+  function openSheet(tab: WorkspaceState["sheet"]["tab"]): void {
+    if (store.getState().sheet.tab === tab) return;
+    edits.leave(() => store.update((state) => patchSlice(state, "sheet", { tab })), IN_SHEET);
+  }
+
   return {
     store,
     select,
     edits,
     documents,
+    entries,
     selection,
     viewer,
     recovery,
@@ -117,9 +125,7 @@ export function createWorkspace({ opened = null, storage = createProjectStorage(
     },
 
     /** Opens a table under the part, or closes the sheet. */
-    openSheet(tab: WorkspaceState["sheet"]["tab"]): void {
-      store.update((state) => (state.sheet.tab === tab ? state : patchSlice(state, "sheet", { tab })));
-    },
+    openSheet,
 
     resizeSheet(height: number): void {
       store.update((state) => patchSlice(state, "sheet", { height }));
@@ -148,8 +154,7 @@ export function createWorkspace({ opened = null, storage = createProjectStorage(
           undo: documents.undo,
           redo: documents.redo,
           fitView: viewer.fitDefaultView,
-          goToStep: selection.goToStep,
-          usePickedFaces: (key) => runFaceKey({ store, select, edits, documents, selection, viewer }, key),
+          usePickedFaces: (key) => runFaceKey({ store, select, edits, entries, selection, viewer }, key),
           changeResultView(key) {
             const state = store.getState();
             const command = resultViewCommands({ runs, select, viewer }, state).find(({ shortcut }) => shortcut?.toLowerCase() === key);
@@ -157,9 +162,7 @@ export function createWorkspace({ opened = null, storage = createProjectStorage(
             return Boolean(command);
           },
           escape() {
-            const before = store.getState();
-            selection.clearPicks();
-            if (store.getState() === before && before.sheet.tab) store.update((state) => patchSlice(state, "sheet", { tab: null }));
+            if (!selection.escape()) openSheet(null);
           }
         })
       ];

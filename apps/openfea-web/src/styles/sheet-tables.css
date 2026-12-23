@@ -193,12 +193,9 @@
   display: grid;
   justify-items: start;
   gap: var(--sp-2);
+  /* Clear of the way out, under which it scrolls. */
+  padding-right: 40px;
   font-size: var(--fs-sm);
-}
-
-.check-tab > .check-side:nth-child(-n + 2),
-.shapes-side {
-  padding-right: 32px;
 }
 
 .check-tab > .check-side:first-child {

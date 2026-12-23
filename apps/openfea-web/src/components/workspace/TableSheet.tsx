@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type RefObject } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type RefObject } from "react";
 import { X } from "lucide-react";
 import type { Study } from "@openfea/schema";
 import { ONE_COLUMN_QUERY, useMediaQuery } from "../../hooks/useMediaQuery";
@@ -8,6 +8,7 @@ import { sheetTabsFor } from "../../state/sheetTabs";
 import { shallowEqual } from "../../state/store";
 import { useWorkspace, useWorkspaceState, type Workspace } from "../../state/workspace";
 import { isSolverRunning, type SheetTab, type WorkspaceState } from "../../state/workspaceState";
+import { OpenEditsContext } from "../panels/useOpenEdit";
 import "../../styles/sheet.css";
 
 const SheetContents = lazy(() => import("../sheet/SheetContents").then((module) => ({ default: module.SheetContents })));
@@ -32,10 +33,10 @@ function counted(value: number | undefined, one: string, many: string): Count {
 
 /** The row at the bottom: the tabs of the sheet, and what the workspace is doing. */
 export function SheetRow({ study }: { study: Study | null }) {
-  const { openSheet } = useWorkspace();
+  const workspace = useWorkspace();
   const openTab = useWorkspaceState((state) => state.sheet.tab);
   return (
-    <footer className="sheet-row" onKeyDown={(event) => closeOnEscape(event, openTab, openSheet)}>
+    <footer className="sheet-row" onKeyDown={(event) => closeOnEscape(event, openTab, workspace)}>
       <div className="sheet-tabs" role="group" aria-label="Tables">
         {sheetTabsFor(study !== null).map(({ id, label }) => <SheetTabButton key={id} id={id} label={label} open={openTab === id} />)}
       </div>
@@ -55,10 +56,12 @@ function SheetTabButton({ id, label, open }: { id: SheetTab; label: string; open
   );
 }
 
-function closeOnEscape(event: KeyboardEvent, tab: SheetTab | null, openSheet: Workspace["openSheet"]): void {
-  if (event.key !== "Escape" || !tab || event.defaultPrevented) return;
+/** The sheet is the last thing that Escape closes, also from within it. */
+function closeOnEscape(event: KeyboardEvent, tab: SheetTab | null, { selection, openSheet }: Workspace): void {
+  // An open help text closes first.
+  if (event.key !== "Escape" || !tab || event.defaultPrevented || (event.target as Element).matches(".tooltip-trigger[aria-describedby]")) return;
   event.stopPropagation();
-  close(tab, openSheet);
+  if (!selection.escape()) close(tab, openSheet);
 }
 
 /** The keyboard goes back to the tab. */
@@ -69,7 +72,8 @@ function close(tab: SheetTab, openSheet: Workspace["openSheet"]): void {
 
 /** One table over the row. It takes its height from the part, which stays in view. */
 export function TableSheet({ study }: { study: Study | null }) {
-  const { openSheet } = useWorkspace();
+  const workspace = useWorkspace();
+  const { edits, openSheet } = workspace;
   const { tab: openTab, height } = useWorkspaceState((state) => state.sheet);
   const tab = sheetTabsFor(study !== null).find(({ id }) => id === openTab);
   useCloseForPanel();
@@ -78,13 +82,16 @@ export function TableSheet({ study }: { study: Study | null }) {
   useEffect(() => {
     if (tab && !document.activeElement?.closest(".sheet-tabs, .sheet")) ref.current?.focus();
   }, [tab]);
+  const sheetEdits = useMemo((): typeof edits => ({ ...edits, register: (edit) => edits.register({ ...edit, inSheet: true }) }), [edits]);
   if (!tab) return null;
   return (
-    <section ref={ref} className="sheet" id="table-sheet" aria-label={tab.label} tabIndex={-1} style={{ "--sheet-h": `${height}px` } as CSSProperties} onKeyDown={(event) => closeOnEscape(event, tab.id, openSheet)}>
+    <section ref={ref} className="sheet" id="table-sheet" aria-label={tab.label} tabIndex={-1} style={{ "--sheet-h": `${height}px` } as CSSProperties} onKeyDown={(event) => closeOnEscape(event, tab.id, workspace)}>
       <SheetEdge sheet={ref} height={height} />
       <button className="icon-button sheet-close" type="button" aria-label={`Close ${tab.label.toLowerCase()}`} title="Close (Esc)" onClick={() => close(tab.id, openSheet)}><X size={16} aria-hidden="true" /></button>
       <div className="sheet-body">
-        <Suspense fallback={null}><SheetContents tab={tab.id} study={study} /></Suspense>
+        <OpenEditsContext value={sheetEdits}>
+          <Suspense fallback={null}><SheetContents tab={tab.id} study={study} /></Suspense>
+        </OpenEditsContext>
       </div>
     </section>
   );

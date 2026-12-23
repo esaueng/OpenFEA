@@ -8,8 +8,8 @@
 //   on macOS) toggles a face in or out of the working selection.
 // - STEP picks resolve to persistent B-rep face IDs through the face registry
 //   (triangle attribution first, then the exact point/normal fallback).
-// - The working selection is the primary face plus the "Additional faces"
-//   selection refs, the same model the Supports and Loads panels persist as
+// - The working selection is the primary face plus the selection refs of the
+//   other picked faces, the same model a support or load persists as
 //   `selectionRef` + `selectionRefs`.
 import type { Object3D } from "three";
 import type { StepFaceRegistry } from "../../stepFaces";
@@ -126,10 +126,10 @@ export function resolveStepPickFaceId(
 
 /**
  * The faces a support or load is about to act on: the primary face (viewer
- * pick) plus the "Additional faces" as named-selection refs, which is what the
- * panels store as `selectionRef` + `selectionRefs`. `namedSelectionId` is set
- * while the selection is exactly a reused named selection (manager "Use") and
- * cleared by any change.
+ * pick) plus the other picked faces as named-selection refs, which is what the
+ * entry stores as `selectionRef` + `selectionRefs`. `namedSelectionId` is set
+ * while the faces were marked by their name, in Geometry or in the menu of
+ * faces, and cleared by any change.
  */
 export type WorkingFaceSelection = {
   primaryFaceId: string | null;
@@ -195,12 +195,6 @@ export function applyFacePick(state: WorkingFaceSelection, faceId: string, inten
   }
   if (!ref) return { selection: state, outcome: "unavailable" };
   return { selection: { ...state, extraRefs: [...state.extraRefs, ref], namedSelectionId: null }, outcome: "added" };
-}
-
-/** Tick or untick one "Additional faces" entry (panel checklist or keyboard). */
-export function toggleAdditionalRef(state: WorkingFaceSelection, ref: string): WorkingFaceSelection {
-  const extraRefs = state.extraRefs.includes(ref) ? state.extraRefs.filter((candidate) => candidate !== ref) : [...state.extraRefs, ref];
-  return { ...state, extraRefs, namedSelectionId: null };
 }
 
 /** Every face in the working selection, primary first, de-duplicated. */

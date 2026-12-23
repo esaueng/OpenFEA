@@ -1,19 +1,21 @@
 import { addAfterEffect, useFrame, useThree } from "@react-three/fiber";
 import { Fragment, type RefObject, useEffect, useRef, useState } from "react";
 import * as THREE from "three";
-import { convexOutline, isRunOver, layoutLabels, type ScreenBox, type ScreenPoint } from "../../../calloutLabelLayout";
+import { convexOutline, isRunOver, layoutLabels, placeBox, type ScreenBox, type ScreenPoint } from "../../../calloutLabelLayout";
 import type { EntryKind } from "../../../state/outline";
 import { type Store, useStore } from "../../../state/store";
 import type { ThemeMode } from "../../../workspaceViewTypes";
 import { orbitTurn, type OrbitTurn, type ViewerOrbitControls } from "../camera/cameraPoses";
 import { viewCubeBox } from "../gizmo/viewCubeLayout";
 import { SCENE_COLORS } from "../sceneColors";
-import { drawnOutline, isHidden, labelColor, labelRuns, labelsOf, labelsOnScreen, type LabelSight, labelTitle, leaderOf, type PlacedSceneLabel, sightOf } from "./sceneLabels";
+import { arrowsOnScreen, drawnOutline, isHidden, labelColor, labelRuns, labelsOf, labelsOnScreen, type LabelSight, labelTitle, leaderOf, placeOnScreen, type PlacedSceneLabel, sightOf } from "./sceneLabels";
 
 export interface LabelView {
   /** Where the canvas stands in the viewer. */
   frame: ScreenBox;
   labels: PlacedSceneLabel[];
+  /** The place of the box that stands for one of the labels. */
+  box?: ScreenPoint & { id: string };
   /** Turns the view until the place of a label is in sight. */
   turnTo?: (id: string) => void;
 }
@@ -25,7 +27,7 @@ const LOOK_MS = 200;
 const TURN_MS = 420;
 
 /** Lays the labels out after each frame in which the camera or the scene has changed. */
-export function ViewLabelTracker({ store, compact, playing, interacting, reducedMotion, controlsRef }: {
+export function ViewLabelTracker({ store, compact, playing, interacting, reducedMotion, controlsRef, box, boxFixed }: {
   store: Store<LabelView>;
   compact: boolean;
   /** While the part moves by itself the labels stand still where it does not reach them, and only their lines follow. */
@@ -34,6 +36,10 @@ export function ViewLabelTracker({ store, compact, playing, interacting, reduced
   interacting: boolean;
   reducedMotion: boolean;
   controlsRef: RefObject<ViewerOrbitControls | null>;
+  /** The box of the open entry. It takes the room of the label that it names. */
+  box: RefObject<HTMLElement | null>;
+  /** On a phone the box has a fixed place, and its label stays. */
+  boxFixed: boolean;
 }) {
   const { camera, gl, invalidate, scene } = useThree();
   const turn = useRef<OrbitTurn & { start: number | null } | null>(null);
@@ -55,23 +61,50 @@ export function ViewLabelTracker({ store, compact, playing, interacting, reduced
       if ([...found.keys()].some((id) => !sight.has(id))) sight = sightOf(found, scene, camera, sight);
       const bounds = canvas.getBoundingClientRect();
       const viewport = { width: bounds.width, height: bounds.height };
-      const labels = labelsOnScreen(found, sight, camera, viewport, Math.min(WIDEST_LABEL, viewport.width * 0.6));
-      const obstacles = [...(shell ? obstaclesIn(shell, bounds) : []), viewCubeBox(viewport, compact)];
+      const floating = boxFixed ? null : box.current;
+      const boxId = floating?.dataset.label;
+      const boxSize = { width: floating?.offsetWidth ?? 0, height: floating?.offsetHeight ?? 0 };
+      const all = labelsOnScreen(found, sight, camera, viewport, Math.min(WIDEST_LABEL, viewport.width * 0.6));
+      const boxed = all.find(({ id }) => id === boxId);
+      const labels = all.filter((label) => label !== boxed);
+      const obstacles = [...(shell ? obstaclesIn(shell, bounds, floating) : []), viewCubeBox(viewport, compact)];
       // Rounded, because the controls let the camera drift by less than anyone sees.
       const cameraPose = [...camera.matrixWorld.elements, ...camera.projectionMatrix.elements].map((value) => Number(value.toFixed(6)));
       const nextView = JSON.stringify([cameraPose, obstacles]);
-      const nextShown = JSON.stringify(labels.map(({ id, behind }) => [id, behind]));
+      const nextShown = JSON.stringify(all.map(({ id, behind }) => [id, behind]));
       const outline = drawnOutline(scene, camera, viewport);
-      const nextInputs = JSON.stringify([nextView, outline.map(({ x, y }) => [Math.round(x), Math.round(y)]), labels]);
+      const nextInputs = JSON.stringify([nextView, outline.map(({ x, y }) => [Math.round(x), Math.round(y)]), all, boxId, boxSize]);
       if (nextInputs === inputs && motion === "turning") return;
-      const { labels: before } = store.getState();
+      const { labels: labelsBefore, box: boxBefore } = store.getState();
+      const before = labelsBefore.filter(({ id }) => id !== boxId);
       const still = playing && nextView === view;
       swept = still ? convexOutline([...swept, ...outline]) : outline;
+      const origin = shell?.getBoundingClientRect() ?? bounds;
+      const frame = { x: bounds.left - origin.left, y: bounds.top - origin.top, ...viewport };
+      const spot = boxSpot();
+      const boxLabel = boxed && spot ? { ...boxed, ...spot, side: "over" as const, shift: 0 } : undefined;
+      const room = { ...viewport, outline: swept, obstacles: spot ? [...obstacles, spot] : obstacles, box: boxLabel };
       const placed = still && nextShown === shown && !before.some((label) => isRunOver(label, swept))
         ? before.map((label) => ({ ...label, ...labels.find(({ id }) => id === label.id)! }))
-        : layoutLabels(labels, { ...viewport, outline: swept, obstacles }, before, motion);
-      const origin = shell?.getBoundingClientRect() ?? bounds;
-      store.update((current) => ({ ...current, labels: placed, frame: { x: bounds.left - origin.left, y: bounds.top - origin.top, ...viewport } }));
+        : layoutLabels(labels, room, before, motion);
+      store.update((current) => ({
+        ...current,
+        frame,
+        labels: boxLabel ? [...placed, boxLabel] : placed,
+        box: boxId && spot ? { id: boxId, x: spot.x + frame.x, y: spot.y + frame.y } : undefined
+      }));
+
+      /** The box is placed first, and the labels go round it. */
+      function boxSpot(): ReturnType<typeof placeBox> | null {
+        const end = boxId && found.get(boxId)?.ends[sight.get(boxId)?.end ?? 0];
+        if (!end) return null;
+        return placeBox(
+          { place: boxed?.place ?? placeOnScreen(end, camera, viewport) ?? { x: viewport.width / 2, y: 0 }, ...boxSize },
+          { ...viewport, outline: swept, obstacles, marks: [...arrowsOnScreen(scene, camera, viewport), ...all.map(({ place }) => place)], places: labels.map(({ place }) => place) },
+          boxBefore?.id === boxId ? { x: boxBefore.x - frame.x, y: boxBefore.y - frame.y } : undefined,
+          motion
+        );
+      }
       [inputs, view, shown, state] = [nextInputs, nextView, nextShown, motion === "turning" ? "moved" : "settled"];
     };
 
@@ -107,7 +140,7 @@ export function ViewLabelTracker({ store, compact, playing, interacting, reduced
       window.clearTimeout(timer);
       unsubscribe();
     };
-  }, [camera, compact, controlsRef, gl, invalidate, playing, scene, store]);
+  }, [box, boxFixed, camera, compact, controlsRef, gl, invalidate, playing, scene, store]);
 
   useEffect(() => {
     if (interacting) turn.current = null;
@@ -126,8 +159,10 @@ export function ViewLabelTracker({ store, compact, playing, interacting, reduced
 }
 
 /** What else stands over the canvas in the viewer, apart from notes that cover all of it. */
-export function obstaclesIn(shell: HTMLElement, canvas: DOMRect, placed?: Element): ScreenBox[] {
-  return [...shell.children].flatMap((element) => {
+export function obstaclesIn(shell: HTMLElement, canvas: DOMRect, placed?: Element | null): ScreenBox[] {
+  // A notice stands over the viewer from outside it.
+  const notices = shell.parentElement?.querySelectorAll(":scope > .workspace-notice") ?? [];
+  return [...shell.children, ...notices].flatMap((element) => {
     if (element === placed || element.classList.contains("view-labels") || element.querySelector("canvas")) return [];
     const { left, top, width, height } = element.getBoundingClientRect();
     return width * height > 0 && width * height < canvas.width * canvas.height / 2
@@ -143,7 +178,7 @@ function entryOf(labelId: string): { kind: EntryKind; id: string } | null {
 }
 
 export function ViewLabels({ store, themeMode, onOpenEntry }: { store: Store<LabelView>; themeMode: ThemeMode; onOpenEntry: (kind: EntryKind, id: string) => void }) {
-  const { frame, labels, turnTo } = useStore(store, (view) => view);
+  const { frame, labels, box, turnTo } = useStore(store, (view) => view);
   // A label that was pressed stays a button while it has the focus, also when it is in sight again.
   const [pressed, setPressed] = useState<string | null>(null);
   const colors = SCENE_COLORS[themeMode];
@@ -164,20 +199,21 @@ export function ViewLabels({ store, themeMode, onOpenEntry }: { store: Store<Lab
         })}
       </svg>
       {labels.map(({ id, label, behind, title, x, y, width: labelled, height: tall }) => {
-        const box = { transform: `translate(${Math.round(x)}px, ${Math.round(y)}px)`, width: labelled, height: tall, borderColor: labelColor(label, colors) };
+        if (id === box?.id) return null;
+        const place = { transform: `translate(${Math.round(x)}px, ${Math.round(y)}px)`, width: labelled, height: tall, borderColor: labelColor(label, colors) };
         // The space is for whoever hears or copies the text; on screen there is a gap.
         const text = labelRuns(label, behind).map((run) => (
           <Fragment key={run.part}>{" "}<span className={`view-label-${run.part}`} style={run.part === "name" ? { color: labelColor(label, colors) } : undefined}>{run.text}</span></Fragment>
         ));
         const entry = entryOf(id);
-        if (!entry && !behind && pressed !== id) return <span key={id} className="view-label" style={box} title={title}>{text}</span>;
+        if (!entry && !behind && pressed !== id) return <span key={id} className="view-label" style={place} title={title}>{text}</span>;
         const full = title ?? labelTitle(label);
         return (
           <button
             key={id}
             type="button"
             className="view-label"
-            style={box}
+            style={place}
             title={entry ? `Open ${full}` : behind ? `${full}. It is on the far side: press to turn the part to it` : title}
             onClick={() => {
               if (entry) return onOpenEntry(entry.kind, entry.id);

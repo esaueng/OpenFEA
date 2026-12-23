@@ -72,6 +72,26 @@ describe("the sheet under the part", () => {
     expect(document.activeElement).toBe(tab(/^Log/));
   });
 
+  test("Escape in it takes back what is picked first, then closes the form, then the table", async () => {
+    const workspace = await show();
+    const state = workspace.store.getState;
+    const { constraints: [support] } = studyOf(state())!;
+    const freeFace = state().document.displayModel!.faces.find(({ id }) => id === "face-web-front")!;
+    act(() => {
+      workspace.selection.openEntry("support", support!.id);
+      workspace.openSheet("log");
+      workspace.selection.pickFace(freeFace, [0, 0, 0]);
+    });
+    const edge = screen.getByRole("separator", { name: "Height of the table" });
+    const seen = () => [state().selection.primaryFaceId === freeFace.id, state().navigation.openEntry !== null, state().sheet.tab !== null];
+    const steps = [seen()];
+    while (state().sheet.tab !== null && steps.length < 6) {
+      fireEvent.keyDown(edge, { key: "Escape" });
+      steps.push(seen());
+    }
+    expect(steps).toEqual([[true, true, true], [false, true, true], [false, false, true], [false, false, false]]);
+  });
+
   test("takes the keyboard where a link elsewhere opened it", async () => {
     const workspace = await show();
     act(() => workspace.openSheet("log"));

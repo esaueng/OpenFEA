@@ -1,7 +1,5 @@
 import { isEditableShortcutTarget } from "../appShellState";
 import type { WorkspaceRuntime } from "./runtime";
-import { visibleSteps, type StepId } from "./steps";
-import { studyOf } from "./workspaceState";
 
 export interface ShortcutActions {
   openCommands: () => void;
@@ -10,12 +8,11 @@ export interface ShortcutActions {
   undo: () => void;
   redo: () => void;
   fitView: () => void;
-  goToStep: (step: StepId) => void;
   /** Uses the picked faces; false when the key does not. */
   usePickedFaces: (key: string) => boolean;
   /** Changes how the result on the part is shown; false when the key does not. */
   changeResultView: (key: string) => boolean;
-  /** Clears the picked faces, or else closes the sheet. */
+  /** Takes back one thing: what is picked, the open form, or the open table. */
   escape: () => void;
 }
 
@@ -33,7 +30,7 @@ export function listenForShortcuts({ store }: WorkspaceRuntime, actions: Shortcu
     const key = event.key.toLowerCase();
     const editing = isEditableShortcutTarget(event.target as HTMLElement | null);
     const inDialog = target.document.querySelector('[role="dialog"]') !== null;
-    const hasOwnUndo = editing && !(event.target as HTMLElement).matches(`select, ${WITHOUT_TEXT}`);
+    const hasOwnUndo = editing && !(event.target as HTMLElement).matches(`select, ${WITHOUT_TEXT}, [data-stored] *`);
     if (event.metaKey || event.ctrlKey) {
       // Saving works even while typing, so the request is never silently dropped.
       if (key === "s") {
@@ -64,24 +61,10 @@ export function listenForShortcuts({ store }: WorkspaceRuntime, actions: Shortcu
       actions.fitView();
       return;
     }
-    if (actions.usePickedFaces(key) || actions.changeResultView(key)) {
-      event.preventDefault();
-      return;
-    }
-    const study = studyOf(state);
-    const step = study && stepForShortcut(key, state.navigation.activeStep, visibleSteps(study, state.viewer.modelBodies.length));
-    if (!step) return;
-    event.preventDefault();
-    actions.goToStep(step);
+    if (actions.usePickedFaces(key) || actions.changeResultView(key)) event.preventDefault();
   }
   target.addEventListener("keydown", handle);
   return () => target.removeEventListener("keydown", handle);
-}
-
-/** N opens the section after this one in the outline. */
-export function stepForShortcut(key: string, activeStep: StepId, steps: readonly StepId[]): StepId | null {
-  const index = steps.indexOf(activeStep);
-  return key.toLowerCase() !== "n" || index < 0 ? null : steps[index + 1] ?? null;
 }
 
 const SINGLE_KEY_STORAGE_KEY = "opencae.shortcuts.singleKey";

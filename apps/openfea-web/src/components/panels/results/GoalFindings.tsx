@@ -10,7 +10,7 @@ import type { RightPanelProps } from "../RightPanelProps";
 const STATE_ICONS: Record<GoalState, LucideIcon> = { met: Check, missed: X, open: Contrast };
 
 /** What the goal asks against what the run found, and the places that stand between the two. `children` follow the table. */
-export function GoalFindings({ answer, onStepSelect, onShowPlace, onAcceptPoint, onWithdrawAcceptance, onOpenSheet, children }: { answer: Answer; children?: ReactNode } & Pick<RightPanelProps, "onStepSelect" | "onShowPlace" | "onAcceptPoint" | "onWithdrawAcceptance" | "onOpenSheet">) {
+export function GoalFindings({ answer, onStepSelect, onShowPlace, onAcceptPoint, onWithdrawAcceptance, onAnswerAction, onOpenSheet, children }: { answer: Answer; children?: ReactNode } & Pick<RightPanelProps, "onStepSelect" | "onShowPlace" | "onAcceptPoint" | "onWithdrawAcceptance" | "onAnswerAction" | "onOpenSheet">) {
   const { goals, openPoints } = answer;
   return (
     <>
@@ -41,8 +41,8 @@ export function GoalFindings({ answer, onStepSelect, onShowPlace, onAcceptPoint,
           state={pointStateText(point, answer)}
           canAccept={answer.next.some((action) => action.id === "accept" && action.point === point.id)}
           onOpenCheck={onOpenSheet && (() => onOpenSheet("mesh_check"))}
-          onReplacePart={() => onStepSelect("model")}
-          onAccept={(reason) => onAcceptPoint?.(point.id, reason, point.judgedFrom?.mm)}
+          onReplacePart={() => onAnswerAction?.({ id: "use_part_with_fillets" })}
+          onAccept={(reason) => onAcceptPoint?.(point.id, reason, point.judgedFrom?.mm) ?? false}
           onWithdraw={() => onWithdrawAcceptance?.()}
         />
       ))}
@@ -68,7 +68,7 @@ function GoalRow({ goal, answer, onShowPlace }: { goal: GoalResult; answer: Answ
   );
 }
 
-function OpenPointBlock({ point, decides, state, canAccept, onOpenCheck, onReplacePart, onAccept, onWithdraw }: { point: OpenPoint; decides: boolean; state: string; canAccept: boolean; onOpenCheck?: () => void; onReplacePart: () => void; onAccept: (reason: string) => void; onWithdraw: () => void }) {
+function OpenPointBlock({ point, decides, state, canAccept, onOpenCheck, onReplacePart, onAccept, onWithdraw }: { point: OpenPoint; decides: boolean; state: string; canAccept: boolean; onOpenCheck?: () => void; onReplacePart: () => void; onAccept: (reason: string) => boolean; onWithdraw: () => void }) {
   const { id, note, blocks, acceptedReason, lapsedReason } = point;
   const ref = useRef<HTMLElement>(null);
   const [isBlank, setBlank] = useState(false);
@@ -79,8 +79,7 @@ function OpenPointBlock({ point, decides, state, canAccept, onOpenCheck, onRepla
     const reason = String(new FormData(event.currentTarget).get("reason")).trim();
     setBlank(!reason);
     if (!reason) return event.currentTarget.querySelector("textarea")!.focus();
-    onAccept(reason);
-    moveFocus();
+    if (onAccept(reason)) moveFocus();
   };
   return (
     <section ref={ref} className={decides ? "result-part open-point decides" : "result-part open-point"} aria-label={POINT_TITLES[id]}>

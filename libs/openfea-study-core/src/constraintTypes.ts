@@ -1,21 +1,19 @@
-import { CONSTRAINT_PARAMETER_SCHEMAS, ELASTIC_SUPPORT_STIFFNESS_UNITS, SUPPORT_COMPONENTS, elasticSupportStiffness, fixedSupportComponents, type Constraint, type ConstraintType } from "@openfea/schema";
+import { CONSTRAINT_PARAMETER_SCHEMAS, ELASTIC_SUPPORT_STIFFNESS_UNITS, SUPPORT_COMPONENTS, fixedSupportComponents, type Constraint, type ConstraintType } from "@openfea/schema";
 import { defaultQuantities, describeQuantity, type BoundaryDefinition, type QuantityInput } from "./boundaryDefinition";
 
-/** 0.05 N/mm^3 (50 MN/m^3), a stiff rubber pad or firm soil; both directions positive so the part is held. */
-export const DEFAULT_FOUNDATION_MODULUS_N_PER_M3 = 5e7;
+/** A stiff rubber pad or firm soil. */
+const FOUNDATION_EXAMPLE = { SI: "0.05 N/mm³", US: "200 lbf/in³" };
 
-/** Still air around a warm part, W/(m²·K). */
-export const DEFAULT_CONVECTION_W_PER_M2K = 10;
-
-const displacement: readonly QuantityInput[] = [{ key: "value", label: "Displacement", kind: "length", defaultValue: 0, signed: true }];
-const temperature: readonly QuantityInput[] = [{ key: "value", label: "Temperature", kind: "temperature", defaultValue: 20, signed: true }];
+// Zero is no guess: it holds the face still.
+const displacement: readonly QuantityInput[] = [{ key: "value", label: "Displacement", kind: "length", defaultValue: 0, example: { SI: "0.5 mm", US: "0.02 in" }, signed: true }];
+const temperature: readonly QuantityInput[] = [{ key: "value", label: "Temperature", kind: "temperature", example: { SI: "80 °C", US: "180 °F" }, signed: true }];
 const convection: readonly QuantityInput[] = [
-  { key: "coefficient", label: "Heat transfer coefficient", kind: "heat_transfer_coefficient", defaultValue: DEFAULT_CONVECTION_W_PER_M2K },
-  { key: "ambientTemperature", label: "Fluid temperature", kind: "temperature", defaultValue: 20, signed: true }
+  { key: "coefficient", label: "Heat transfer coefficient", kind: "heat_transfer_coefficient", example: { SI: "10 W/(m²·K)", US: "2 BTU/(h·ft²·°F)" } },
+  { key: "ambientTemperature", label: "Fluid temperature", kind: "temperature", defaultValue: 20, example: { SI: "20 °C", US: "68 °F" }, signed: true }
 ];
 const foundation: readonly QuantityInput[] = [
-  { key: "normalStiffness", label: "Normal stiffness", kind: "foundation_modulus", defaultValue: DEFAULT_FOUNDATION_MODULUS_N_PER_M3 },
-  { key: "tangentialStiffness", label: "Tangential stiffness", kind: "foundation_modulus", defaultValue: DEFAULT_FOUNDATION_MODULUS_N_PER_M3 }
+  { key: "normalStiffness", label: "Normal stiffness", kind: "foundation_modulus", example: FOUNDATION_EXAMPLE },
+  { key: "tangentialStiffness", label: "Tangential stiffness", kind: "foundation_modulus", example: FOUNDATION_EXAMPLE }
 ];
 
 const stiffnessProblem = { id: "stiffness", message: (name: string) => `Elastic support ${name} needs a positive normal or tangential stiffness.` };
@@ -59,7 +57,7 @@ export const CONSTRAINT_DEFINITIONS: Record<ConstraintType, BoundaryDefinition> 
       component: { id: "component", message: (name) => `Support ${name} needs a displacement component (x, y, or z).` }
     },
     defaultParameters: () => ({ ...defaultQuantities(displacement, "mm"), component: "z" }),
-    describe: (entry, context) => `Prescribed displacement (${describeQuantity(Number(entry.parameters.value ?? 0), "length", context)} ${String(entry.parameters.component ?? "z")})`
+    describe: (entry, context) => `Prescribed displacement (${describeQuantity(entry.parameters.value, "length", context)} ${String(entry.parameters.component ?? "z")})`
   },
   symmetry: {
     label: "Symmetry",
@@ -93,10 +91,8 @@ export const CONSTRAINT_DEFINITIONS: Record<ConstraintType, BoundaryDefinition> 
     parameters: CONSTRAINT_PARAMETER_SCHEMAS.elastic_support,
     problems: { normalStiffness: stiffnessProblem, tangentialStiffness: stiffnessProblem },
     defaultParameters: () => defaultQuantities(foundation, ELASTIC_SUPPORT_STIFFNESS_UNITS),
-    describe: (entry, context) => {
-      const stiffness = elasticSupportStiffness(entry as Pick<Constraint, "type" | "parameters">);
-      return `Elastic support (normal ${describeQuantity(stiffness.normal, "foundation_modulus", context)}, tangential ${describeQuantity(stiffness.tangential, "foundation_modulus", context)})`;
-    }
+    describe: (entry, context) =>
+      `Elastic support (normal ${describeQuantity(entry.parameters.normalStiffness, "foundation_modulus", context)}, tangential ${describeQuantity(entry.parameters.tangentialStiffness, "foundation_modulus", context)})`
   },
   prescribed_temperature: {
     label: "Temperature",
@@ -112,7 +108,7 @@ export const CONSTRAINT_DEFINITIONS: Record<ConstraintType, BoundaryDefinition> 
     parameters: CONSTRAINT_PARAMETER_SCHEMAS.prescribed_temperature,
     problems: { value: { id: "value", message: (name) => `Fixed temperature ${name} needs a value above absolute zero.` } },
     defaultParameters: () => defaultQuantities(temperature, "°C"),
-    describe: (entry, context) => `Fixed temperature (${describeQuantity(Number(entry.parameters.value ?? 20), "temperature", context)})`
+    describe: (entry, context) => `Fixed temperature (${describeQuantity(entry.parameters.value, "temperature", context)})`
   },
   convection: {
     label: "Convection",

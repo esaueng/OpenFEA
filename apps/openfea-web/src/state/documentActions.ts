@@ -1,29 +1,25 @@
 import { AcceptedPointSchema, JudgedFromMmSchema, StudyGoalSchema } from "@openfea/schema";
-import type { AcceptedPoint, Constraint, CustomMaterial, DisplayFace, Load, LoadCase, LoadCombination, MeshConnection, MeshLocalSize, Project, SafetyFactorBasis, Study, StudyGoal, SupportedLoadType, SupportedStudyType } from "@openfea/schema";
+import type { AcceptedPoint, CustomMaterial, LoadCase, LoadCombination, MeshConnection, MeshLocalSize, Project, SafetyFactorBasis, Study, StudyGoal, SupportedStudyType } from "@openfea/schema";
 import { STUDY_TYPES, type ConnectionType } from "@openfea/study-core";
-import type { LoadDirectionChoice, PayloadLoadMetadata } from "../loadPreview";
 import { meshSettingsWithoutMesh } from "../meshLocalSizing";
 import { resetDisplayModelOrientation } from "../modelOrientation";
-import { faceSelectionForFace } from "../namedSelections";
 import { studyHasGeneratedMesh } from "../runReadiness";
 import { isStructuralStudy } from "../safetyFactorBasis";
 import { notCopied } from "../studyTypeSwitch";
-import type { SupportOptions } from "../supportEntries";
 import type { UnitSystem } from "../unitDisplay";
 import { connectTouchingFacesInStudy } from "./connectionCommands";
 import { deleteCustomMaterialFromProject, saveCustomMaterialInProject } from "./customMaterials";
-import { addLoadToStudy, removeLoadFromStudy, updateLoadInStudy } from "./loadCommands";
 import { assignMaterialInStudy } from "./materialCommands";
 import { setMeshSizingInStudy, type MeshSizing } from "./meshCommands";
 import { withDefaultView, withoutPicks } from "./navigation";
+import { ALL_FIELDS } from "./openEdits";
 import { activeStudy, commitProject, redoDocument, replaceStudy, studyById, undoDocument } from "./projectDocument";
 import { meshInputsSignature, setupFingerprint } from "./runInputs";
 import { say, stateOf, type WorkspaceRuntime } from "./runtime";
 import { updateSolverSettingsInStudy, type SolverSettingsPatch } from "./solverSettings";
 import { stepRegistryOf } from "./stepRegistry";
 import { addStudyToDocument, deleteStudyFromDocument, deriveStudyForType, duplicateOfStudy, newStudy, newStudyId, renameStudyInDocument, studyNameError, uniqueStudyName } from "./studyCommands";
-import { patchedStudy, selectionPatchForFace, type StudyEdit } from "./studyEdit";
-import { addSupportToStudy, removeSupportFromStudy, updateSupportInStudy } from "./supportCommands";
+import { patchedStudy, type StudyEdit } from "./studyEdit";
 import { isSolverRunning, patchSlice, studyOf, withMessage, type WorkspaceState } from "./workspaceState";
 
 export type DocumentActions = ReturnType<typeof createDocumentActions>;
@@ -32,21 +28,27 @@ export type DocumentActions = ReturnType<typeof createDocumentActions>;
 export function createDocumentActions(runtime: WorkspaceRuntime) {
   const { store, edits } = runtime;
 
-  function editStudy(label: string, edit: (study: Study, state: WorkspaceState) => StudyEdit | { rejected: string } | null, after?: (state: WorkspaceState) => WorkspaceState): void {
+  /** Returns why the edit was refused, or null. */
+  function editStudy(label: string, edit: (study: Study, state: WorkspaceState) => StudyEdit | { rejected: string } | null, after?: (state: WorkspaceState) => WorkspaceState): string | null {
+    let refused: string | null = null;
     store.update((state) => {
       const study = studyOf(state);
       const { project } = state.document;
       const result = study && project ? edit(study, state) : null;
       if (!result || !project) return state;
-      if ("rejected" in result) return withMessage(state, result.rejected);
+      if ("rejected" in result) {
+        refused = result.rejected;
+        return withMessage(state, refused);
+      }
       const next = withMessage({ ...state, document: commitProject(state.document, { label, change: result.message }, replaceStudy(project, result.study)) }, result.message);
       return after ? after(next) : next;
     });
+    return refused;
   }
 
   /** An edit of a support or load. Those can decide which bodies are meshed, and a mesh of other bodies does not fit any more. */
-  function editBoundary(...[label, edit, after]: Parameters<typeof editStudy>): void {
-    editStudy(label, (study, state) => {
+  function editBoundary(...[label, edit, after]: Parameters<typeof editStudy>): string | null {
+    return editStudy(label, (study, state) => {
       const { project } = state.document;
       const result = edit(study, state);
       if (!project || !result || "rejected" in result || !studyHasGeneratedMesh(study)) return result;
@@ -65,26 +67,27 @@ export function createDocumentActions(runtime: WorkspaceRuntime) {
   }
 
   function createStudy(type: SupportedStudyType): void {
-    edits.finishStep(() => store.update((state) => {
+    edits.leave(() => store.update((state) => {
       const { project, displayModel } = state.document;
       if (!project || !displayModel) return state;
       const study = newStudy(type, project, displayModel);
       const next = { ...state, document: addStudyToDocument(state.document, study, "Add study") };
       return withMessage(patchSlice(next, "navigation", { activeStep: displayModel.bodyCount > 0 ? "material" : "model" }), `${study.name} study added.`);
-    }));
+    }), ALL_FIELDS);
   }
 
   function activateStudy(studyId: string): void {
     if (studyId === store.getState().document.activeStudyId) return;
-    edits.finishStep(() => store.update((state) => {
+    edits.leave(() => store.update((state) => {
       const study = studyById(state.document.project, studyId);
       if (!study) return state;
       return withMessage(patchSlice(state, "document", { activeStudyId: study.id }), `${study.name} opened.`);
-    }));
+    }), ALL_FIELDS);
   }
 
   return {
     editStudy,
+    editBoundary,
 
     renameProject(name: string): void {
       editProject("Rename project", (project) => {
@@ -117,14 +120,14 @@ export function createDocumentActions(runtime: WorkspaceRuntime) {
       });
     },
 
-    /** Goes on without the stress at one open point, for as long as the setup stays what it is now and no more is left out than the answer says. */
-    acceptPoint(point: AcceptedPoint["point"], reason: string, judgedFromMm?: number): void {
-      editStudy("Accept open point", (study, { document: { project, displayModel } }) => {
+    /** Goes on without the stress at one open point, for as long as the setup stays what it is now and no more is left out than the answer says. Returns whether it does. */
+    acceptPoint(point: AcceptedPoint["point"], reason: string, judgedFromMm?: number): boolean {
+      return edits.commit() && editStudy("Accept open point", (study, { document: { project, displayModel } }) => {
         if (study.type !== "static_stress" || !project) return null;
         const accepted = AcceptedPointSchema.safeParse({ point, reason, setupFingerprint: setupFingerprint(project, study, displayModel), judgedFromMm });
         if (!accepted.success) return { rejected: "Write down why this point does not matter, in 500 characters or fewer." };
         return { study: { ...study, acceptedPoint: accepted.data }, message: "Open point accepted." };
-      });
+      }) === null;
     },
 
     withdrawAcceptance(): void {
@@ -156,66 +159,6 @@ export function createDocumentActions(runtime: WorkspaceRuntime) {
 
     assignMaterial(materialId: string, parameters?: Record<string, unknown>, options?: { bodyId?: string }): void {
       editStudy("Assign material", (study, state) => assignMaterialInStudy(study, { materialId, parameters, bodyId: options?.bodyId, customMaterials: state.document.project?.customMaterials }));
-    },
-
-    addSupport(selectionRef: string | undefined, options?: SupportOptions, extras?: { selectionRefs?: string[] }): void {
-      editBoundary("Add support", (study, state) => addSupportToStudy(study, {
-        selectionRef,
-        selectionRefs: extras?.selectionRefs,
-        boundNamedSelectionId: state.selection.namedSelectionId,
-        options
-      }));
-    },
-
-    /** Fixes the picked faces at once. */
-    holdFaces(faces: readonly DisplayFace[]): void {
-      editBoundary("Add support", (study, state) => {
-        const { namedSelections } = faces.reduce((next, face) => patchedStudy(next, { namedSelections: selectionPatchForFace(next, face).namedSelections }), study);
-        const [selectionRef, ...selectionRefs] = faces.map((face) => faceSelectionForFace({ namedSelections }, face.id)!.id);
-        return addSupportToStudy(patchedStudy(study, { namedSelections }), { selectionRef, selectionRefs, boundNamedSelectionId: state.selection.namedSelectionId });
-      }, withoutPicks);
-    },
-
-    updateSupport(support: Constraint, targetFace?: DisplayFace): void {
-      editBoundary(targetFace ? "Move support" : "Edit support", (study) => updateSupportInStudy(study, support, targetFace));
-    },
-
-    removeSupport(supportId: string): void {
-      editBoundary("Remove support", (study) => removeSupportFromStudy(study, supportId));
-    },
-
-    /** Returns the id of the new load, if one was added. */
-    addLoad(type: SupportedLoadType, value: number, selectionRef: string | undefined, direction: LoadDirectionChoice, metadata?: PayloadLoadMetadata): string | undefined {
-      let addedId: string | undefined;
-      editBoundary(
-        "Add load",
-        (study, state) => {
-          const added = state.document.displayModel && addLoadToStudy(study, {
-            type,
-            value,
-            selectionRef,
-            direction,
-            metadata,
-            boundNamedSelectionId: state.selection.namedSelectionId,
-            selectedFace: runtime.select.selectedFace(state),
-            selectedLoadPoint: state.selection.loadPoint,
-            selectedPayloadObject: state.selection.payloadObject,
-            displayModel: state.document.displayModel
-          });
-          addedId = added?.study.loads.at(-1)?.id;
-          return added;
-        },
-        (state) => patchSlice(patchSlice(state, "selection", { loadPoint: null, ...(type === "gravity" ? { payloadObject: null } : {}) }), "drafts", { loadAdded: true })
-      );
-      return addedId;
-    },
-
-    updateLoad(load: Load, targetFace?: DisplayFace): void {
-      editBoundary(targetFace ? "Move load" : "Edit load", (study) => updateLoadInStudy(study, load, targetFace));
-    },
-
-    removeLoad(loadId: string): void {
-      editBoundary("Remove load", (study) => removeLoadFromStudy(study, loadId));
     },
 
     setLoadCases(loadCases: LoadCase[], loadCombinations: LoadCombination[]): void {
@@ -258,7 +201,7 @@ export function createDocumentActions(runtime: WorkspaceRuntime) {
 
     /** Adds a study set up from the active one, which keeps its setup and results. */
     createStudyFromActive(type: SupportedStudyType): void {
-      edits.finishStep(() => store.update((state) => {
+      edits.leave(() => store.update((state) => {
         const { project } = state.document;
         const from = activeStudy(state.document);
         if (!project || !from) return state;
@@ -269,19 +212,19 @@ export function createDocumentActions(runtime: WorkspaceRuntime) {
           { ...state, document: addStudyToDocument(state.document, study, "Add study") },
           `${study.name} study added from ${from.name}.${dropped ? ` ${dropped.charAt(0).toUpperCase()}${dropped.slice(1)} were not copied because they do not apply to this analysis.` : ""}${remesh ? " The next run builds a new mesh." : ""}`
         );
-      }));
+      }), ALL_FIELDS);
     },
 
     activateStudy,
 
     duplicateStudy(studyId: string): void {
-      edits.finishStep(() => store.update((state) => {
+      edits.leave(() => store.update((state) => {
         const { project } = state.document;
         const source = studyById(project, studyId);
         if (!project || !source) return state;
         const copy = duplicateOfStudy(project, source, newStudyId());
         return withMessage({ ...state, document: addStudyToDocument(state.document, copy, "Duplicate study") }, `${source.name} duplicated as ${copy.name}.`);
-      }));
+      }), ALL_FIELDS);
     },
 
     /** Returns why the name was refused, or null once the study is renamed. */
@@ -304,8 +247,8 @@ export function createDocumentActions(runtime: WorkspaceRuntime) {
       if (run.active?.studyId === studyId || mesh.active?.studyId === studyId || mesh.convergence?.studyId === studyId) {
         return say(runtime, `Stop the running work on ${study.name} before deleting it.`);
       }
-      // Undo then brings back what the open form held too.
-      if (studyId === document.activeStudyId) edits.commitUsable();
+      // Undo then brings back what was typed too.
+      if (studyId === document.activeStudyId) edits.storeUsable();
       store.update((state) => withMessage({ ...state, document: deleteStudyFromDocument(state.document, studyId) }, `${study.name} deleted. Undo brings it back with its results.`));
     },
 
@@ -326,18 +269,17 @@ export function createDocumentActions(runtime: WorkspaceRuntime) {
     }
   };
 
-  /** An edit that is still open is the latest change. Undo takes it back first, and storing it would leave nothing to redo. */
+  /** What is typed is the latest change, so it is stored first and undo takes it back. */
   function stepHistory(direction: "undo" | "redo"): void {
     const state = store.getState();
     if (isSolverRunning(state) || state.mesh.convergence) return;
-    if (direction === "redo" && state.document.redo.length && edits.changing()) {
-      return say(runtime, "Cancel the open edit first. Saving it would leave nothing to redo.");
-    }
-    if (direction === "undo" && !edits.commit()) return;
+    edits.storeUsable();
     store.update((current) => {
       if (!current.document[direction].length) return current;
       const document = direction === "undo" ? undoDocument(current.document) : redoDocument(current.document);
-      return withMessage({ ...current, document }, document.lastChange);
+      const next = { ...current, document };
+      // The open entry may be on other faces again.
+      return withMessage(current.navigation.openEntry && !current.selection.card ? withoutPicks(next) : next, document.lastChange);
     });
   }
 }

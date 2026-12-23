@@ -7,7 +7,6 @@ import "../styles/keys-dialog.css";
 export const WORKSPACE_KEYS: ReadonlyArray<{ keys: string[]; label: string }> = [
   { keys: ["Ctrl/Cmd", "K"], label: "Search commands" },
   { keys: ["Ctrl/Cmd", "Enter"], label: "Run simulation" },
-  { keys: ["N"], label: "Next section" },
   { keys: ["H"], label: "Fit view / home view" },
   { keys: ["S"], label: "Picked face: hold it, or set its temperature" },
   { keys: ["F"], label: "Picked face: add a force or a heat flux" },
@@ -21,7 +20,7 @@ export const WORKSPACE_KEYS: ReadonlyArray<{ keys: string[]; label: string }> = 
   { keys: ["B"], label: "On a result: bent shape" },
   { keys: ["E"], label: "On a result: mesh" },
   { keys: ["R"], label: "On a result: end the color scale at the limit or at this result" },
-  { keys: ["Esc"], label: "Clear the picked faces, or close the table under the part" },
+  { keys: ["Esc"], label: "Take back what is typed or picked, else close the open form, else the table under the part" },
   { keys: ["Ctrl/Cmd", "S"], label: "Save project" },
   { keys: ["Ctrl/Cmd", "Z"], label: "Undo" },
   { keys: ["Shift", "Ctrl/Cmd", "Z"], label: "Redo" }
@@ -53,7 +52,7 @@ export function KeysDialog({ onClose }: { onClose: () => void }) {
             <input type="checkbox" aria-label="Single-key shortcuts" checked={singleKeyShortcuts} onChange={toggleSingleKeyShortcuts} />
             <span>
               <strong>Single-key shortcuts</strong>
-              <small>Enable the keys without Ctrl or Cmd, such as N and H, when you are not typing in a field.</small>
+              <small>Enable the keys without Ctrl or Cmd, such as F and H, when you are not typing in a field.</small>
             </span>
           </label>
           <a href={GUIDE_URL} target="_blank" rel="noreferrer">Read the user guide</a>

@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 import { effectiveMaterialProperties, starterMaterials } from "@openfea/materials";
 import { StudySchema, safeParseLocalProject, type CustomMaterial, type ResultField, type StructuralResultSummary, type Study } from "@openfea/schema";
-import { PASCALS_PER_PSI } from "@openfea/units";
+import { displayUnit, fromDisplayUnit, PASCALS_PER_PSI, toDisplayUnit } from "@openfea/units";
 import {
   DEFAULT_SAFETY_FACTOR_BASIS,
   rebaseSafetyFactorFields,
@@ -13,7 +13,6 @@ import {
   stressLimitOf
 } from "./safetyFactorBasis";
 import { SAFETY_FACTOR_DISPLAY_CAP, SAFETY_FACTOR_DISPLAY_FLOOR } from "./resultFields";
-import { projectStressUnit, stressPascalsFromProjectUnits, stressPascalsToProjectUnits } from "./unitDisplay";
 
 /** Re-basing multiplies by one constant, so agreement is to floating-point round-off. */
 const ROUNDOFF_RELATIVE_TOLERANCE = 1e-12;
@@ -263,18 +262,18 @@ describe("the stress limit of a result", () => {
 
 describe("allowable stress units", () => {
   test("SI projects enter MPa and US projects enter ksi; storage is Pa", () => {
-    expect(projectStressUnit("SI")).toBe("MPa");
-    expect(projectStressUnit("US")).toBe("ksi");
-    expect(stressPascalsFromProjectUnits(137.9, "SI")).toBe(137.9e6);
+    expect(displayUnit("strength", "SI").symbol).toBe("MPa");
+    expect(displayUnit("strength", "US").symbol).toBe("ksi");
+    expect(fromDisplayUnit(137.9, "strength", "SI")).toBe(137.9e6);
     // 20 ksi is 20,000 psi: the US entry agrees with the psi definition in @openfea/units.
-    expectRelative(stressPascalsFromProjectUnits(20, "US"), 20_000 * PASCALS_PER_PSI, ROUNDOFF_RELATIVE_TOLERANCE);
-    expectRelative(stressPascalsToProjectUnits(stressPascalsFromProjectUnits(20, "US"), "US"), 20, ROUNDOFF_RELATIVE_TOLERANCE);
-    expectRelative(stressPascalsToProjectUnits(137.9e6, "SI"), 137.9, ROUNDOFF_RELATIVE_TOLERANCE);
+    expectRelative(fromDisplayUnit(20, "strength", "US"), 20_000 * PASCALS_PER_PSI, ROUNDOFF_RELATIVE_TOLERANCE);
+    expectRelative(toDisplayUnit(fromDisplayUnit(20, "strength", "US"), "strength", "US"), 20, ROUNDOFF_RELATIVE_TOLERANCE);
+    expectRelative(toDisplayUnit(137.9e6, "strength", "SI"), 137.9, ROUNDOFF_RELATIVE_TOLERANCE);
   });
 
   test("the same allowable gives the same safety factor whichever unit it was typed in", () => {
-    const fromKsi = stressPascalsFromProjectUnits(20, "US");
-    const fromMpa = stressPascalsFromProjectUnits(stressPascalsToProjectUnits(fromKsi, "SI"), "SI");
+    const fromKsi = fromDisplayUnit(20, "strength", "US");
+    const fromMpa = fromDisplayUnit(toDisplayUnit(fromKsi, "strength", "SI"), "strength", "SI");
     const study = legacyStudy();
     const us = resolveSafetyFactorBasis({ study: withBasis(study, { strength: "allowable", allowableStress: fromKsi }), customMaterials: [SHOP_STEEL], unitSystem: "US" });
     const si = resolveSafetyFactorBasis({ study: withBasis(study, { strength: "allowable", allowableStress: fromMpa }), customMaterials: [SHOP_STEEL], unitSystem: "SI" });

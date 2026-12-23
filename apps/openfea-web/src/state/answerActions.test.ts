@@ -102,6 +102,25 @@ describe("a form in the panel while a table is open", () => {
   });
 });
 
+describe("over a text that cannot be used", () => {
+  test.each([{ id: "run" }, { id: "check_finer_meshes", caseId: "down" }, { id: "use_finer_mesh" }, { id: "accept", point: "corner" }, { id: "use_part_with_fillets" }] as const)("$id does not start, and the user is at the field", async (action) => {
+    const solver = fakeSolver();
+    const workspace = createWorkspace({ services: solver.services });
+    const ready = await sampleWorkspace("static_stress", { navigation: { activeStep: "results" } });
+    workspace.store.update(() => ready);
+    const showProblem = vi.fn();
+    workspace.edits.register({ commit: vi.fn(), problem: "Distance: Type a distance of 0 or more.", showProblem, inSheet: true });
+    const before = workspace.store.getState();
+    doAnswerAction(workspace, action);
+    await settled();
+    expect(showProblem).toHaveBeenCalledOnce();
+    expect(solver.calls).toHaveLength(0);
+    const { document, navigation, messages } = workspace.store.getState();
+    expect({ document, navigation }).toEqual({ document: before.document, navigation: before.navigation });
+    expect(messages.status).toBe("Correct what is typed first. Distance: Type a distance of 0 or more.");
+  });
+});
+
 describe("the place of a goal", () => {
   test("is shown in its load case, as stress, with one pin", async () => {
     const workspace = createWorkspace({ services: fakeSolver().services });
@@ -143,6 +162,16 @@ describe("a finer mesh as the next step", () => {
     await settled();
     expect(activeStudyOf(workspace).meshSettings.preset).toBe("ultra");
     expect(solver.calls).toHaveLength(1);
+  });
+
+  test("changes nothing while a field shows what cannot be used", async () => {
+    workspace.edits.register({ commit: vi.fn(), problem: "The force is not a number." });
+    const before = workspace.store.getState().document;
+    doAnswerAction(workspace, { id: "use_finer_mesh" });
+    await settled();
+    expect(workspace.store.getState().document).toBe(before);
+    expect(workspace.store.getState().messages.status).toBe("Correct what is typed first. The force is not a number.");
+    expect(solver.calls).toHaveLength(0);
   });
 
   test("changes nothing while a run cannot start, and opens the mesh", async () => {

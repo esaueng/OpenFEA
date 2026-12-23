@@ -15,25 +15,6 @@ export type LoadDirection = [number, number, number];
 /** A named direction, or typed components along the global axes, of any length. */
 export type LoadDirectionChoice = LoadDirectionLabel | LoadDirection;
 export type LoadApplicationPoint = [number, number, number];
-export type PayloadMassMode = "material" | "manual";
-export interface PayloadLoadMetadata {
-  payloadMaterialId?: string;
-  payloadVolumeM3?: number;
-  payloadMassMode?: PayloadMassMode;
-  remotePoint?: LoadApplicationPoint;
-  secondarySelectionRef?: string;
-  /** Temperature loads: where the body is free of stress, and the thermal study its temperatures come from. */
-  referenceTemperature?: number;
-  sourceStudyId?: string;
-  /** Multi-face loads (Decision 2): extra face selection ids sharing this load. */
-  selectionRefs?: string[];
-  /** The case the load joins; the first one when absent. */
-  loadCaseId?: string;
-}
-export interface DraftLoadPreview {
-  load: Load;
-  selection?: Pick<Study["namedSelections"][number], "id" | "geometryRefs">;
-}
 export { STANDARD_GRAVITY };
 
 export const AXIS_DIRECTION_VECTORS: Record<Exclude<LoadDirectionLabel, "Normal" | "Opposite normal">, LoadDirection> = {
@@ -73,7 +54,7 @@ export function loadMagnitudeError(valueSi: number, type: LoadType): string | nu
 }
 
 export function equivalentForceForLoad(load: Pick<Load, "type" | "parameters">): number {
-  const rawValue = Number(load.parameters.value ?? 0);
+  const rawValue = Number(load.parameters.value);
   if (!Number.isFinite(rawValue) || rawValue <= 0) return 0;
   if (load.type === "gravity") return rawValue * STANDARD_GRAVITY;
   return rawValue;
@@ -207,12 +188,12 @@ export function payloadObjectForLoad(load: Load): PayloadObjectSelection | undef
   };
 }
 
-export function loadMarkerFromLoad(load: Load, study: Study, stackIndex: number, preview = false, displayModel?: DisplayModel): ViewerLoadMarker | null {
+export function loadMarkerFromLoad(load: Load, study: Study, stackIndex: number, displayModel?: DisplayModel): ViewerLoadMarker | null {
   const selection = study.namedSelections.find((item) => item.id === load.selectionRef);
   const faceId = selection?.geometryRefs[0]?.entityId;
   if (!faceId) return null;
   const face = LOAD_DEFINITIONS[load.type].acrossCylinder ? undefined : displayModel?.faces.find((candidate) => candidate.id === faceId);
-  // Only an older load without any direction points down. One that is being typed and cannot be read, or is 0, 0, 0, has no arrow.
+  // Only an older load without any direction points down.
   const direction = load.parameters.direction ?? ([0, 0, -1] as LoadDirection);
   if (!isDirection(direction) || (load.parameters.directionMode === TYPED_DIRECTION_MODE && Math.hypot(...direction) === 0)) return null;
   const payloadObject = payloadObjectForLoad(load);
@@ -224,53 +205,31 @@ export function loadMarkerFromLoad(load: Load, study: Study, stackIndex: number,
       : applicationPointForLoad(load) ?? (load.type === "gravity" ? payloadObject?.center : undefined),
     payloadObject,
     type: load.type,
-    value: Number(load.parameters.value ?? 0),
+    ...(typeof load.parameters.value === "number" ? { value: load.parameters.value } : {}),
     units: String(load.parameters.units ?? unitsForLoadType(load.type)),
     direction,
     directionLabel: storedDirectionText(load, displayModel, face),
     ...(typeof load.parameters.sourceStudyId === "string" ? { fromStudy: true } : {}),
     labelIndex: stackIndex,
     stackIndex,
-    ...(typeof load.parameters.label === "string" && load.parameters.label.trim() ? { label: load.parameters.label.trim() } : {}),
-    ...(preview ? { preview: true } : {})
+    ...(typeof load.parameters.label === "string" && load.parameters.label.trim() ? { label: load.parameters.label.trim() } : {})
   };
 }
 
-export function createViewerLoadMarkers({ study, loadPreviews = [], draftLoadPreview, displayModel }: { study: Study | null; loadPreviews?: Load[]; draftLoadPreview?: DraftLoadPreview; displayModel?: DisplayModel }): ViewerLoadMarker[] {
+export function createViewerLoadMarkers({ study, displayModel, openId }: { study: Study | null; displayModel?: DisplayModel; openId?: string }): ViewerLoadMarker[] {
   if (!study) return [];
-  const previewsById = new Map(loadPreviews.map((load) => [load.id, load]));
   const faceCounts = new Map<string, number>();
   let labelIndex = 0;
-  const markers = study.loads.flatMap((load) => {
-    const marker = loadMarkerFromLoad(previewsById.get(load.id) ?? load, study, 0, false, displayModel);
+  return study.loads.flatMap((load) => {
+    const marker = loadMarkerFromLoad(load, study, 0, displayModel);
     if (!marker) return [];
     const stackIndex = faceCounts.get(marker.faceId) ?? 0;
     faceCounts.set(marker.faceId, stackIndex + 1);
-    return [{ ...marker, labelIndex: labelIndex++, stackIndex, ...(previewsById.has(load.id) && { edited: true }) }];
+    return [{ ...marker, labelIndex: labelIndex++, stackIndex, ...(load.id === openId && { edited: true }) }];
   });
-  const draftMarker = markerFromDraftLoadPreview(draftLoadPreview, study, faceCounts, labelIndex, displayModel);
-  return draftMarker ? [...markers, draftMarker] : markers;
 }
 
-function markerFromDraftLoadPreview(
-  draftLoadPreview: DraftLoadPreview | undefined,
-  study: Study,
-  faceCounts: Map<string, number>,
-  labelIndex: number,
-  displayModel?: DisplayModel
-): ViewerLoadMarker | null {
-  if (!draftLoadPreview?.selection) return null;
-  const draftStudy = study.namedSelections.some((selection) => selection.id === draftLoadPreview.selection?.id)
-    ? study
-    : { ...study, namedSelections: [...study.namedSelections, draftLoadPreview.selection as Study["namedSelections"][number]] };
-  const marker = loadMarkerFromLoad(draftLoadPreview.load, draftStudy, 0, true, displayModel);
-  if (!marker) return null;
-  const stackIndex = faceCounts.get(marker.faceId) ?? 0;
-  faceCounts.set(marker.faceId, stackIndex + 1);
-  return { ...marker, labelIndex, stackIndex, preview: true };
-}
-
-export function loadMarkerOrdinalLabel(marker: ViewerLoadMarker) {
+function loadMarkerOrdinalLabel(marker: ViewerLoadMarker) {
   // A label stored at creation never renumbers (2026-09 review F2, stable ids);
   // legacy loads without one fall back to their position.
   return marker.label ?? `L${marker.labelIndex + 1}`;
@@ -279,6 +238,7 @@ export function loadMarkerOrdinalLabel(marker: ViewerLoadMarker) {
 function loadMarkerText(marker: ViewerLoadMarker) {
   const { controls, label: kindLabel } = LOAD_DEFINITIONS[marker.type];
   if (marker.fromStudy) return withFactor(`${kindLabel} from a thermal study`, marker.factor);
+  if (marker.value === undefined) return `${kindLabel}, no size yet`;
   const size = `${formatLoadMarkerValue(marker.value)} ${marker.units}`;
   // On a result the arrow says the rest, and the label leaves the part in sight. The arrow of a
   // load with a negative factor is turned round, and a minus here would turn it back.

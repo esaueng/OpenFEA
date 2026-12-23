@@ -49,3 +49,8 @@
   color: var(--color-text-muted);
   font-size: var(--fs-xs);
 }
+
+.connection-face {
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-regular);
+}
