@@ -4,7 +4,6 @@ import { useWorkspace, useWorkspaceState } from "../../state/workspace";
 import { GeometryReplaceDialog } from "../GeometryReplaceDialog";
 import { ProjectStorageNotice } from "../ProjectStorageNotice";
 import { CommandPalette } from "./CommandPalette";
-import { OutlineDrawer } from "./OutlinePane";
 import { NewStudyDialog } from "./StudyTypePicker";
 
 const KeysDialog = lazy(() => import("../KeysDialog").then((module) => ({ default: module.KeysDialog })));
@@ -19,7 +18,6 @@ export function WorkspaceDialogs() {
   return (
     <>
       {popover === "storage" ? <StorageNotice onClose={close} /> : null}
-      {popover === "outline" ? <OutlineDrawer /> : null}
       {popover === "newStudy" ? <NewStudyDialog source={study} onClose={close} /> : null}
       <ReplacementQuestion />
       {/* Loaded with the workspace: anything typed while it loads would reach the page's shortcuts. */}

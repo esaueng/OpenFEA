@@ -475,6 +475,14 @@ img {
   pointer-events: none;
 }
 
+/* Clear of the view cube, which stands close to the middle here. */
+@media (min-width: 981px) and (max-width: 1240px) {
+  .viewer-orbit-hint {
+    left: var(--sp-4);
+    transform: none;
+  }
+}
+
 .viewer-shell canvas {
   display: block;
   width: 100% !important;
@@ -2485,59 +2493,6 @@ button:disabled,
   outline: 2px solid var(--color-text);
 }
 
-@media (max-width: 980px) {
-  /* The shell's middle row is minmax(0, 1fr) at full size, which pins the workspace to
-     exactly the leftover height. Once .workspace stacks it asks for a 440px viewer plus a
-     panel, so on a short viewport the panel row collapsed — measured 440px/1px at 900x500,
-     i.e. the entire controls panel one pixel tall. `auto` lets the workspace take its
-     intrinsic height and the shell scroll instead.
-
-     The chrome then has to stay put, which is why the bar and strip go sticky: without
-     that, scrolling down to the panel carries save/undo and the status readout off screen
-     and leaves the row of tabs floating over nothing. */
-  .app-shell {
-    grid-template-rows: var(--topbar-h) minmax(min-content, 1fr) auto;
-    overflow: auto;
-  }
-
-  .sheet-row {
-    position: sticky;
-    z-index: 1;
-    bottom: 0;
-    background: var(--color-surface);
-  }
-
-  .workspace {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto minmax(440px, 58vh) auto;
-  }
-
-  .side-panel {
-    border-top: var(--border-thin);
-    border-left: 0;
-  }
-}
-
-/* Phone portrait: scrolling the page to reach the panel carried the 3D view off screen.
-   The shell stops scrolling, the viewer keeps a fixed share of the height and the panel
-   body scrolls on its own beneath it. Gated on height so a short landscape phone keeps
-   the 980px tier's page scroll (whose comment explains the collapse it prevents). */
-@media (max-width: 640px) and (min-height: 560px) {
-  .app-shell {
-    grid-template-rows: var(--topbar-h) minmax(0, 1fr) auto;
-    overflow: hidden;
-  }
-
-  .workspace {
-    --phone-view-h: max(270px, 42vh);
-    grid-template-rows: auto var(--phone-view-h) minmax(0, 1fr);
-    min-height: 0;
-  }
-
-  .side-panel {
-    min-height: 0;
-  }
-}
 /* ── App crash screen ──────────────────────────────────────────────────────
    Rendered by AppErrorBoundary when the tree throws. Deliberately not themed
    through .app-shell: the shell is exactly what has just failed to render, so

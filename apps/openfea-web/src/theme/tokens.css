@@ -143,10 +143,9 @@
   /* ── Layout dimensions ────────────────────────────────── */
   --topbar-h: 40px;
   --sheet-row-h: 30px;
-  /* Grows past 1560px wide so the panel keeps pace with a large viewer; at
-     1920 the fixed 344px left it 18% of the screen and wrapped its headline. */
-  --outline-w: 248px;
-  --context-w: clamp(344px, 22vw, 420px);
+  --outline-w: 264px;
+  /* Past 1490px it keeps pace with the view. */
+  --context-w: clamp(328px, 22vw, 420px);
 
   /* ── Motion ───────────────────────────────────────────── */
   --dur-fast: 100ms;
@@ -163,10 +162,8 @@
      stacking context and is not an app layer. */
   --z-base: 0;
   --z-viewer-overlay: 2;
-  /* The sticky answer strip and top bar at narrow widths: the strip above the view,
-     the bar above both, so that nothing covers its popovers; below every modal layer. */
-  --z-sticky-strip: 3;
-  --z-sticky-topbar: 4;
+  /* The card of a face over the other things in the view. */
+  --z-face-card: 3;
   --z-viewer-import-overlay: 20;
   --z-popover-backdrop: 25;
   --z-popover: 30;
@@ -175,7 +172,14 @@
   --z-skip-link: 9999;
 }
 
-/* One column, which is a tablet or a phone. */
+@media (max-width: 1180px) {
+  :root {
+    --outline-w: 216px;
+    --context-w: 296px;
+  }
+}
+
+/* A phone or an upright tablet. */
 @media (max-width: 980px) {
   :root {
     --topbar-h: 44px;

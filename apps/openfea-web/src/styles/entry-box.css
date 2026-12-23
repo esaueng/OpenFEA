@@ -62,28 +62,6 @@
   white-space: nowrap;
 }
 
-/* A phone has no room beside the part, so the box takes the place of the toolbar. */
-@media (max-width: 640px), (max-width: 980px) and (max-height: 500px) {
-  .entry-box {
-    top: auto;
-    right: var(--sp-2);
-    bottom: var(--sp-2);
-    left: var(--sp-2);
-    width: auto;
-    max-width: none;
-    opacity: 1;
-  }
-
-  .entry-box .stored-field {
-    flex: 1 1 112px;
-    width: auto;
-  }
-
-  .viewer-shell:has(> .entry-box) > .viewer-toolbar {
-    display: none;
-  }
-}
-
 @media (pointer: coarse) {
   .entry-box input,
   .entry-box select {

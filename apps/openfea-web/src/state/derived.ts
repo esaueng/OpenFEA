@@ -481,10 +481,13 @@ export function createWorkspaceSelectors() {
       : NO_BUTTONS)
   );
   /** The others, for the result panel, which has the open points and the report in places of their own. */
-  const panelActions = createSelector(
+  const actionsAfter = (shown: number) => createSelector(
     (state: WorkspaceState) => [answerActions(state), strip(state)?.sign === "question"],
-    (buttons, isQuestion) => (isQuestion ? [] : buttons).slice(2).filter(({ action }) => action.id !== "accept" && action.id !== "use_part_with_fillets" && action.id !== "report")
+    (buttons, isQuestion) => (isQuestion ? [] : buttons).slice(shown).filter(({ action }) => action.id !== "accept" && action.id !== "use_part_with_fillets" && action.id !== "report")
   );
+  const panelActions = actionsAfter(2);
+  /** On a phone only the main one stands outside the panel. */
+  const phonePanelActions = actionsAfter(1);
 
   const assignedFaceTints = createSelector((state: WorkspaceState) => [study(state)], (current) => assignedFaceTintsForStudy(current));
   const loadMarkers = createSelector(
@@ -538,7 +541,7 @@ export function createWorkspaceSelectors() {
     frameIndexes, visualFramePosition, visualOrdinalPosition, visibleFields, playbackCacheKey,
     activeResultSelection, resultDisplayEligible, canonicalField, colorScaleKey, colorScale, pins, resolvedProbes, sectionContours, automaticDeformationFactor,
     viewMode, drawnView, quantities, cases, shownCase, newLoadCase, caseResults, shapes, positions, bentShape, drawnBent, showsModes,
-    modelBodyIds, gaps, movement, takeOver, answer, staticAnswer, awaitsRule, figuresAreUnreal, meshCheck, notJudgedWithin, outline, openRow, naturalFrequencies, canRun, canUndo, canRedo, runError, meshError, runProgress, notice, strip, answerActions, panelActions, reportDisabled,
+    modelBodyIds, gaps, movement, takeOver, answer, staticAnswer, awaitsRule, figuresAreUnreal, meshCheck, notJudgedWithin, outline, openRow, naturalFrequencies, canRun, canUndo, canRedo, runError, meshError, runProgress, notice, strip, answerActions, panelActions, phonePanelActions, reportDisabled,
     assignedFaceTints, loadMarkers, caseLoadMarkers, resultLoadMarkers, holeWallPicking, boxedEntry, supportMarkers, printLayerOrientation, meshPreviewSurface
   };
 }

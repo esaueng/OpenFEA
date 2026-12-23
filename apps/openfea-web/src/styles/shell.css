@@ -12,20 +12,6 @@
   border-right: var(--border-thin);
 }
 
-.outline-drawer {
-  position: fixed;
-  z-index: var(--z-popover);
-  top: calc(var(--topbar-h) + var(--sp-2));
-  bottom: calc(var(--sheet-row-h) + var(--sp-2));
-  left: var(--sp-2);
-  width: min(320px, calc(100vw - 16px));
-  overflow: hidden;
-  background: var(--color-surface);
-  border: var(--border-thin);
-  border-radius: var(--radius-overlay);
-  box-shadow: var(--shadow-panel);
-}
-
 .outline {
   height: 100%;
   display: flex;
@@ -487,7 +473,13 @@
 
 @media (pointer: coarse) {
   .outline-row,
-  .outline-row.level-3 {
+  .outline-row.level-3,
+  .outline-header .text-button {
     min-height: var(--control-h-touch);
+  }
+
+  .outline-row-menu {
+    width: var(--control-h-touch);
+    height: var(--control-h-touch);
   }
 }

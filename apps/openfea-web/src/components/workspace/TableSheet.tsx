@@ -1,20 +1,21 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type RefObject } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type RefObject } from "react";
 import { X } from "lucide-react";
 import type { Study } from "@openfea/schema";
 import { loadColumns } from "@openfea/study-core";
-import { ONE_COLUMN_QUERY, useMediaQuery } from "../../hooks/useMediaQuery";
 import { runRecordsOf } from "../../runHistory";
 import { liveStatusMessage, solveOutcomeAnnouncement, statusForDisplay } from "../../state/statusText";
-import { sheetTabsFor } from "../../state/sheetTabs";
+import { COMPARISON_TAB, openTable, sheetTabsFor } from "../../state/sheetTabs";
 import { shallowEqual } from "../../state/store";
 import { useWorkspace, useWorkspaceState, type Workspace } from "../../state/workspace";
 import { isSolverRunning, type SheetTab, type WorkspaceState } from "../../state/workspaceState";
 import { OpenEditsContext } from "../panels/useOpenEdit";
+import { SheetEdge } from "./SheetEdge";
 import "../../styles/sheet.css";
 
 const SheetContents = lazy(() => import("../sheet/SheetContents").then((module) => ({ default: module.SheetContents })));
 
 const MIN_HEIGHT = 180;
+const STARTING_HEIGHT = 320;
 /** What the part keeps of the window, less on a very low one. Matches sheet.css. */
 const viewHeight = () => Math.min(300, Math.max(120, window.innerHeight - 400));
 
@@ -44,19 +45,30 @@ export function SheetRow({ study }: { study: Study | null }) {
   const isComparing = useWorkspaceState((state) => state.comparison !== null);
   return (
     <footer className="sheet-row" onKeyDown={(event) => closeOnEscape(event, openTab, workspace)}>
-      <div className="sheet-tabs" role="group" aria-label="Tables">
-        {sheetTabsFor(study, isComparing).map(({ id, label }) => <SheetTabButton key={id} id={id} label={label} open={openTab === id} />)}
-      </div>
+      <SheetTabs tabs={sheetTabsFor(study, isComparing)} openTab={openTab} />
       <WorkspaceStatus />
     </footer>
   );
 }
 
-function SheetTabButton({ id, label, open }: { id: SheetTab; label: string; open: boolean }) {
+function SheetTabs({ tabs, openTab, staysOpen = false }: { tabs: ReturnType<typeof sheetTabsFor>; openTab: SheetTab | null; staysOpen?: boolean }) {
+  const ref = useRef<HTMLDivElement>(null);
+  // On a phone not all of them fit.
+  useEffect(() => {
+    if (staysOpen) ref.current!.querySelector("[aria-pressed=true]")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [openTab, staysOpen]);
+  return (
+    <div ref={ref} className="sheet-tabs" role="group" aria-label="Tables">
+      {tabs.map(({ id, label }) => <SheetTabButton key={id} id={id} label={label} open={openTab === id} staysOpen={staysOpen} />)}
+    </div>
+  );
+}
+
+function SheetTabButton({ id, label, open, staysOpen }: { id: SheetTab; label: string; open: boolean; staysOpen: boolean }) {
   const { openSheet, select } = useWorkspace();
   const shown = useWorkspaceState((state) => (id === "comparison" ? null : COUNTS[id](state, select)), shallowEqual);
   return (
-    <button type="button" data-sheet-tab={id} aria-expanded={open} aria-controls={open ? "table-sheet" : undefined} title={shown ? `${label}: ${shown.value.toLocaleString()} ${shown.of}` : undefined} onClick={() => openSheet(open ? null : id)}>
+    <button type="button" data-sheet-tab={id} {...(staysOpen ? { "aria-pressed": open } : { "aria-expanded": open, "aria-controls": open ? "table-sheet" : undefined })} title={shown ? `${label}: ${shown.value.toLocaleString()} ${shown.of}` : undefined} onClick={() => openSheet(open && !staysOpen ? null : id)}>
       {label}
       {shown ? <span className="count-pill">{shown.value.toLocaleString()}<span className="visually-hidden"> {shown.of}</span></span> : null}
     </button>
@@ -72,31 +84,36 @@ function closeOnEscape(event: KeyboardEvent, tab: SheetTab | null, { store, comp
   else if (!selection.escape()) close(tab, openSheet);
 }
 
-/** The keyboard goes back to the tab. */
+/** The keyboard goes back to the tab, or to the bar of a phone, which has the tabs in the sheet. */
 function close(tab: SheetTab, openSheet: Workspace["openSheet"]): void {
-  document.querySelector<HTMLElement>(`[data-sheet-tab="${tab}"]`)?.focus();
+  document.querySelector<HTMLElement>(`.phone-bar [data-place="tables"], .sheet-row [data-sheet-tab="${tab}"]`)?.focus();
   openSheet(null);
 }
 
-/** One table over the row. It takes its height from the part, which stays in view. */
-export function TableSheet({ study }: { study: Study | null }) {
+/** One table over the row. It takes its height from the part, which stays in view. On a phone it stands in the place of the panel, under its tabs. */
+export function TableSheet({ study, onPhone = false }: { study: Study | null; onPhone?: boolean }) {
   const workspace = useWorkspace();
   const { edits, openSheet } = workspace;
-  const { tab: openTab, height } = useWorkspaceState((state) => state.sheet);
+  const open = useWorkspaceState((state) => openTable(state, study));
+  const height = useWorkspaceState((state) => state.sheet.height) ?? STARTING_HEIGHT;
   const isComparing = useWorkspaceState((state) => state.comparison !== null);
-  const tab = sheetTabsFor(study, isComparing).find(({ id }) => id === openTab);
-  useCloseForPanel();
+  // A comparison leaves the panel nothing to show there.
+  const tab = open ?? (onPhone && isComparing ? COMPARISON_TAB : undefined);
   const ref = useRef<HTMLElement>(null);
   // Opened from anywhere but its own tab, the keyboard goes on in it.
   useEffect(() => {
-    if (tab && !document.activeElement?.closest(".sheet-tabs, .sheet")) ref.current?.focus();
+    if (tab && !document.activeElement?.closest(".sheet-tabs, .sheet, .phone-bar")) ref.current?.focus();
   }, [tab]);
   const sheetEdits = useMemo((): typeof edits => ({ ...edits, register: (edit) => edits.register({ ...edit, inSheet: true }) }), [edits]);
   if (!tab) return null;
   return (
-    <section ref={ref} className="sheet" id="table-sheet" aria-label={tab.label} tabIndex={-1} style={{ "--sheet-h": `${height}px` } as CSSProperties} onKeyDown={(event) => closeOnEscape(event, tab.id, workspace)}>
-      <SheetEdge sheet={ref} height={height} />
-      <button className="icon-button sheet-close" type="button" aria-label={`Close ${tab.label.toLowerCase()}`} title="Close (Esc)" onClick={() => close(tab.id, openSheet)}><X size={16} aria-hidden="true" /></button>
+    <section ref={ref} className="sheet" id="table-sheet" aria-label={tab.label} tabIndex={-1} style={onPhone ? undefined : { "--sheet-h": `${height}px` } as CSSProperties} onKeyDown={(event) => closeOnEscape(event, tab.id, workspace)}>
+      {!onPhone ? (
+        <>
+          <WideSheetEdge sheet={ref} wanted={height} />
+          <button className="icon-button sheet-close" type="button" aria-label={`Close ${tab.label.toLowerCase()}`} title="Close (Esc)" onClick={() => close(tab.id, openSheet)}><X size={16} aria-hidden="true" /></button>
+        </>
+      ) : tab === COMPARISON_TAB ? null : <SheetTabs tabs={sheetTabsFor(study, false)} openTab={tab.id} staysOpen />}
       <div className="sheet-body">
         <OpenEditsContext value={sheetEdits}>
           <Suspense fallback={null}><SheetContents tab={tab.id} study={study} /></Suspense>
@@ -104,19 +121,6 @@ export function TableSheet({ study }: { study: Study | null }) {
       </div>
     </section>
   );
-}
-
-/** Where the sheet is in the place of the panel, whatever opens in the panel takes that place back. */
-function useCloseForPanel(): void {
-  const { openSheet } = useWorkspace();
-  const oneColumn = useMediaQuery(ONE_COLUMN_QUERY);
-  const place = useWorkspaceState(({ navigation: { activeStep, openEntry } }) => `${activeStep} ${openEntry?.id ?? ""}`);
-  const placeBefore = useRef(place);
-  useEffect(() => {
-    if (placeBefore.current === place) return;
-    placeBefore.current = place;
-    if (oneColumn) openSheet(null);
-  }, [oneColumn, openSheet, place]);
 }
 
 /** How high the sheet can be: what the answer and the part leave of the workspace. */
@@ -134,51 +138,12 @@ function useMaxHeight(sheet: RefObject<HTMLElement | null>): number {
   return maxHeight;
 }
 
-function SheetEdge({ sheet, height: wanted }: { sheet: RefObject<HTMLElement | null>; height: number }) {
-  const { resizeSheet } = useWorkspace();
-  const drag = useRef<{ y: number; height: number } | null>(null);
-  const maxHeight = useMaxHeight(sheet);
-  const height = Math.min(wanted, maxHeight);
-  const resize = (next: number) => resizeSheet(Math.min(maxHeight, Math.max(MIN_HEIGHT, next)));
-
-  function resizeByKey(event: KeyboardEvent): void {
-    const next = { ArrowUp: height + 24, ArrowDown: height - 24, Home: MIN_HEIGHT, End: maxHeight }[event.key];
-    if (next === undefined) return;
-    event.preventDefault();
-    resize(next);
-  }
-
-  function stop(event: PointerEvent): void {
-    drag.current = null;
-    if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
-  }
-
-  return (
-    <div
-      className="sheet-edge"
-      role="separator"
-      tabIndex={0}
-      aria-orientation="horizontal"
-      aria-label="Height of the table"
-      aria-valuenow={height}
-      aria-valuemin={MIN_HEIGHT}
-      aria-valuemax={Number.isFinite(maxHeight) ? maxHeight : undefined}
-      title="Drag, or use the arrow keys"
-      onPointerDown={(event) => {
-        event.preventDefault();
-        event.currentTarget.focus();
-        drag.current = { y: event.clientY, height };
-        event.currentTarget.setPointerCapture(event.pointerId);
-      }}
-      onPointerMove={({ clientY }) => { if (drag.current) resize(drag.current.height + drag.current.y - clientY); }}
-      onPointerUp={stop}
-      onPointerCancel={stop}
-      onKeyDown={resizeByKey}
-    />
-  );
+function WideSheetEdge({ sheet, wanted }: { sheet: RefObject<HTMLElement | null>; wanted: number }) {
+  const max = useMaxHeight(sheet);
+  return <SheetEdge height={Math.min(wanted, max)} min={MIN_HEIGHT} max={max} label="Height of the table" />;
 }
 
-function WorkspaceStatus() {
+export function WorkspaceStatus() {
   const { select } = useWorkspace();
   const status = useWorkspaceState((state) => state.messages.status);
   const solverStatus = useWorkspaceState((state) => solverStatusOf(state, select));

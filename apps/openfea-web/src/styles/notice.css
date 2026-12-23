@@ -76,22 +76,6 @@
   flex: 1;
 }
 
-/* On a phone the panel makes room for it: the part would not fit above the tools any more. */
-@media (max-width: 640px) and (min-height: 560px) {
-  .workspace:has(.workspace-notice) {
-    grid-template-rows: auto auto minmax(0, 1fr);
-  }
-
-  .workspace-notice ~ .viewer-shell {
-    flex: none;
-    height: var(--phone-view-h);
-  }
-
-  .result-bar + .viewer-column > .workspace-notice ~ .viewer-shell {
-    height: calc(var(--phone-view-h) - var(--control-h-touch) - 1px);
-  }
-}
-
 @media (max-width: 640px), (pointer: coarse) {
   .workspace-notice > button {
     min-width: var(--control-h-touch);

@@ -229,7 +229,8 @@ export type SheetTab = "comparison" | "loads_and_cases" | "mesh_check" | "runs" 
 /** The sheet with the tables under the part. Kept while the page is open, never in the file. */
 export interface SheetState {
   tab: SheetTab | null;
-  height: number;
+  /** Null until it is dragged. */
+  height: number | null;
 }
 
 export interface PreferenceState {
@@ -263,6 +264,7 @@ export interface WorkspaceState {
   /** Two runs or load cases side by side, in the place of the result. */
   comparison: ComparisonState | null;
   /** What is open over the workspace. One value, so two can never be open together. */
+  /** The outline is one on a phone only, where it takes the place of the panel. */
   popover: "project" | "outline" | "commands" | "newStudy" | "shortcuts" | "storage" | "gallery" | null;
 }
 
@@ -337,7 +339,7 @@ export function initialWorkspaceState(seed: WorkspaceSeed = {}): WorkspaceState 
     notices: slice({ importError: null, failed: null, startError: null, readyRunId: null, dismissedKey: null }, seed.notices),
     storage: slice({ preference: null, recoveryNeeded: false, backupBusy: false, saveFailed: false }, seed.storage),
     preferences: slice({ themeMode: "dark", singleKeyShortcuts: true, outlineDocked: true }, seed.preferences),
-    sheet: slice({ tab: null, height: 320 }, seed.sheet),
+    sheet: slice({ tab: null, height: null }, seed.sheet),
     comparison: null,
     popover: null
   };

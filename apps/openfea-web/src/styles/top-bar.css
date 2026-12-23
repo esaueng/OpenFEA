@@ -67,14 +67,6 @@
 
 .outline-button {
   color: var(--color-text-muted);
-  font-size: var(--fs-sm);
-}
-
-.outline-button span {
-  max-width: 260px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .command-search {
@@ -277,8 +269,8 @@
 
 /* ---- Narrow screens ---- */
 
-@media (max-width: 1180px) {
-  /* The words give way to the name of what is open; the icon keeps the search. */
+@media (max-width: 980px) {
+  /* The words give way to the name of the project; the icon keeps the search. */
   .command-search {
     flex: none;
   }
@@ -289,15 +281,6 @@
 
   .command-search + .history-tools {
     margin-left: 0;
-  }
-}
-
-@media (max-width: 980px) {
-  /* The page scrolls here. Above the workspace, so that the menu is not painted over. */
-  .topbar {
-    position: sticky;
-    top: 0;
-    z-index: var(--z-sticky-topbar);
   }
 }
 
@@ -312,7 +295,6 @@
   }
 
   .brand-button > :is(img, span),
-  .outline-button span,
   .history-tools .redo-button {
     display: none;
   }

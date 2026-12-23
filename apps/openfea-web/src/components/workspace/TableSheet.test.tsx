@@ -104,7 +104,7 @@ describe("the sheet under the part", () => {
     const workspace = await show();
     act(() => workspace.openSheet("log"));
     const edge = screen.getByRole("separator");
-    const height = () => workspace.store.getState().sheet.height;
+    const height = () => Number(screen.getByRole("separator").getAttribute("aria-valuenow"));
     const before = height();
     fireEvent.keyDown(edge, { key: "ArrowUp" });
     expect(height()).toBe(before + 24);

@@ -67,8 +67,8 @@ you choose from a list is stored at once. Each stored change is one undo step.
 - A field that is left as it was changes nothing, also when you typed the same
   number in another unit.
 - Text that cannot be used stays in its field with the reason under it, and the
-  old value goes on. When you leave the form, the row at the bottom says that it
-  was not taken. What needs the number waits until it is put right: a run, a mesh,
+  old value goes on. When you leave the form, the row at the bottom, or the
+  **Log** on a phone, says that it was not taken. What needs the number waits until it is put right: a run, a mesh,
   a check with finer meshes, accepting an open place, or moving where the stress
   is judged from.
 - Escape does one thing at a time. It takes back what you typed in the field,
@@ -80,17 +80,22 @@ In the outline:
 - Right-click a row, or use its ⋯ button, for what you can do with it.
 - Arrow keys walk through the rows, Enter opens, F2 renames a study, Delete
   removes.
-- On narrow screens it opens as a drawer.
 
 **The tables** open from the row of tabs at the bottom, above that row and under
 the part: [Loads and cases](#load-cases), [Mesh check](#mesh), [Runs](#runs),
 [Element shapes](#mesh) and **Log**. A second click or Esc closes one. Drag its upper edge, or move the
-edge with the arrow keys, for more or less room. In a narrow window the table
-takes the place of the panel, and closes when you open a section, a load or a
-support; what you typed in a form is still there after it. The number behind a
-name says how many load cases, meshes, runs, poor elements or lines it holds. The rest of
+edge with the arrow keys, for more or less room. The number behind a name says
+how many load cases, meshes, runs, poor elements or lines it holds. The rest of
 the row says what is going on. **Log** keeps those messages; it can be copied
 and cleared.
+
+**On a phone or an upright tablet** the outline, the panel and the tables take
+turns in one sheet under the part, or beside it when the phone lies. **Outline**,
+**Details** and **Tables** in the bar at the lower edge choose between them, and
+what you typed in a form stays there. Opening a section, a load or a support
+shows Details. At the right of the bar is the next step: what is missing, run,
+stop, or what the answer asks for. Drag the upper edge of the sheet for more or
+less room.
 
 **The Project menu** opens from the project's name in the top bar. There you
 rename the project, start, open or save one, and choose its storage, the units
@@ -286,7 +291,7 @@ face from the list under **Choose a face**. Supports and loads work the same way
   the new support or load back, as long as you changed nothing else about it.
 - While its form is open, a box with the same size and direction stands at its
   arrow. Beside it you read what the size means, such as **about 153 kg**. On a
-  phone it stands below the part, in place of the view buttons.
+  phone there is only the form, under the part.
 - To add a face, Ctrl-click it (⌘-click on macOS) or use **Add a face**. The same
   click or the × at its name takes it off; one face has to stay. A plain click
   opens the card of the face, with **Move … here** and **Add to …**.
@@ -728,7 +733,7 @@ At the view you also find:
   or where the material changed after the run. Click a number at either end to
   type your own: values below it are grey, values above it magenta, and the
   scale lists both. The **⋯** menu switches between continuous colours and 8
-  bands. On a phone, or in a low view as over an open table, the scale is a band
+  bands. On a phone, or in a small view as over an open table, the scale is a band
   above the part, and that menu also has the ends. A report names the limit its colours end at.
 - **Loads and supports.** An arrow shows each load of the case you see, with
   its factor, such as **L1 1,000 N × 1.35**. A negative factor
@@ -821,7 +826,7 @@ offers the run before.
   either of them holds: that is what the answer is for.
 - Both pictures share one colour scale and one exaggeration of the bent shape,
   and turn, move and zoom together. Each has its name and its main figures over
-  it, marks its own highest judged value, and hatches what it does not judge.
+  it, on a phone in the table under it, marks its own highest judged value, and hatches what it does not judge.
   The scale ends at the higher of the two judged stresses. Magenta is above it
   and not judged.
   Loads, supports and values you picked are not drawn.

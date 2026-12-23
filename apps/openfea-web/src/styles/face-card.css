@@ -4,7 +4,7 @@
   position: absolute;
   top: 0;
   left: 0;
-  z-index: var(--z-sticky-strip);
+  z-index: var(--z-face-card);
   width: max-content;
   max-width: min(420px, calc(100% - 2 * var(--sp-2)));
   color: var(--color-text);
@@ -96,6 +96,11 @@
 .face-card button:hover,
 .face-strip button:hover {
   background: var(--color-surface-hover);
+}
+
+/* The strip scrolls, and would cut a ring outside of the button. */
+.face-strip button:focus-visible {
+  outline-offset: -2px;
 }
 
 .face-strip button[aria-pressed="true"] {

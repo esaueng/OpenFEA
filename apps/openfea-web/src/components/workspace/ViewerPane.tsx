@@ -123,13 +123,16 @@ function shownLoadMarkers(select: Workspace["select"], state: WorkspaceState) {
   return isOnResult ? select.resultLoadMarkers(state) : select.caseLoadMarkers(state);
 }
 
-function viewerHandlers({ viewer, selection, playback, exports }: Workspace) {
+function viewerHandlers({ viewer, selection, playback, exports, showDetails }: Workspace) {
   return {
     onViewerMiss: selection.clearPicks,
     onSelectFace: selection.pickFace,
     onCloseFaceCard: selection.closeCard,
     onFacesAdded: () => selection.collectFaces(false),
-    onOpenEntry: selection.openEntry,
+    onOpenEntry: (kind, id) => {
+      selection.openEntry(kind, id);
+      showDetails();
+    },
     onAddResultProbe: viewer.addProbe,
     onFitView: viewer.fitDefaultView,
     onToggleDimensions: viewer.toggleDimensions,

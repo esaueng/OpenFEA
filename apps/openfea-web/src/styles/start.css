@@ -1,6 +1,8 @@
 /* The start page and the rows it shares with the inspector. */
 .start-page {
   height: 100%;
+  padding-right: env(safe-area-inset-right);
+  padding-left: env(safe-area-inset-left);
   display: flex;
   flex-direction: column;
   color: var(--color-text);

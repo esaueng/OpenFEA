@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, test } from "vitest";
-import { PHONE_QUERY } from "../hooks/useMediaQuery";
+import { ONE_COLUMN_QUERY, PHONE_QUERY } from "../hooks/useMediaQuery";
 import { STRESS_RAMP } from "../resultColorScale";
 
 const css = readFileSync(resolve(__dirname, "app.css"), "utf8").replace(/\r\n/g, "\n");
@@ -23,7 +23,7 @@ const dialogsCss = readFileSync(resolve(__dirname, "dialogs.css"), "utf8");
 const noticeCss = readFileSync(resolve(__dirname, "notice.css"), "utf8");
 const storageCss = readFileSync(resolve(__dirname, "storage.css"), "utf8");
 const faceCardCss = readFileSync(resolve(__dirname, "face-card.css"), "utf8");
-const entryBoxCss = readFileSync(resolve(__dirname, "entry-box.css"), "utf8");
+const phoneFrameCss = readFileSync(resolve(__dirname, "phone-frame.css"), "utf8");
 const keysCss = readFileSync(resolve(__dirname, "keys-dialog.css"), "utf8");
 
 function cssRule(selector: string) {
@@ -69,7 +69,7 @@ describe("app CSS", () => {
     // Every app-level layer resolves through a token so the stacking order is
     // readable in one place. Bare z-index values are still allowed for ordering
     // siblings inside a single component's stacking context.
-    const scale = ["--z-base", "--z-viewer-overlay", "--z-sticky-topbar", "--z-viewer-import-overlay",
+    const scale = ["--z-base", "--z-viewer-overlay", "--z-face-card", "--z-viewer-import-overlay",
       "--z-popover-backdrop", "--z-popover", "--z-modal-backdrop",
       "--z-tooltip", "--z-skip-link"];
     const depths = scale.map((name) => {
@@ -285,10 +285,8 @@ describe("app CSS", () => {
     expect(rule(".sheet-status")).toMatch(/overflow:\s*hidden/);
     expect(rule(".status-message")).toMatch(/text-overflow:\s*ellipsis/);
 
-    // On a phone the state has a line of its own, over the tabs, which scroll.
-    const phone = sheetCss.slice(sheetCss.indexOf("@media (max-width: 640px)"));
-    expect(phone).toMatch(/\.sheet-status \{\s*order: -1;/);
-    expect(phone).toMatch(/\.sheet-tabs \{\s*overflow-x: auto;/);
+    // On a phone the tabs are in the sheet, and scroll.
+    expect(phoneFrameCss).toMatch(/\.sheet > \.sheet-tabs \{[^}]*overflow-x: auto;/);
     // The base rule keeps the Ko-fi wordmark laid out at full width.
     expect(cssRule(".coffee-label")).toMatch(/display:\s*inline-flex/);
   });
@@ -467,7 +465,7 @@ describe("app CSS", () => {
     // time, so `padding: var(--typo) 6px` silently becomes `padding: 0` — a class of bug
     // the literal-declaration assertions above are structurally blind to.
     // Only properties written by component code at runtime may go unresolved here.
-    const runtimeAssigned = new Set(["--analysis-legend-scale", "--sheet-h", "--play-mark"]);
+    const runtimeAssigned = new Set(["--analysis-legend-scale", "--sheet-h", "--phone-sheet-h", "--play-mark"]);
     const names = (source: string, pattern: RegExp) =>
       [...source.matchAll(pattern)].flatMap((match) => (match[1] ? [match[1]] : []));
     const styles = readdirSync(__dirname).filter((name) => name.endsWith(".css")).map((name) => readFileSync(resolve(__dirname, name), "utf8")).join("\n");
@@ -506,6 +504,7 @@ test("a converted value leaves the typed text of a half-width field in sight", (
   expect(baseRule(`${halfWidth} > .quantity-converted`, formsCss)).toMatch(/white-space:\s*normal;/);
 });
 
-test("the card of a face and the box at an arrow take their phone layout where the view takes it", () => {
-  for (const sheet of [faceCardCss, entryBoxCss]) expect(sheet).toContain(`@media ${PHONE_QUERY} {`);
+test("the card of a face and the frame of a phone take their layout where the code takes it", () => {
+  expect(faceCardCss).toContain(`@media ${PHONE_QUERY} {`);
+  expect(phoneFrameCss).toContain(`@media ${ONE_COLUMN_QUERY} {`);
 });

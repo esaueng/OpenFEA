@@ -1,4 +1,4 @@
-import { isStructuralResultSummary } from "@openfea/schema";
+import { classifyResultProvenance, isStructuralResultSummary } from "@openfea/schema";
 import type { DisplayModel, Project, RunVariantRef, StructuralResultSummary, Study } from "@openfea/schema";
 import { columnOfResult, loadColumns, solvedColumns } from "@openfea/study-core";
 import { yieldsAnywhere } from "../resultAssessment";
@@ -157,7 +157,7 @@ export function caseResultsFor({ project, study, displayModel, data, outdatedBy,
     isOutdated: outdatedBy !== null,
     notes: [
       ...(outdatedBy ? [{ word: "Outdated", text: `${outdatedBy} These are the values of the last run.` }] : []),
-      ...(chip.tone === "computed" ? [] : [{ word: chip.label, text: chip.description }])
+      ...(chip.tone === "computed" ? [] : [{ word: chip.label, text: classifyResultProvenance(first.summary.provenance) === "imported_file" ? "Run again to confirm." : chip.description }])
     ]
   };
 }

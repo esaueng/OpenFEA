@@ -17,7 +17,7 @@
 }
 
 .log-actions {
-  padding: var(--sp-2) 48px var(--sp-2) var(--sp-3);
+  padding: var(--sp-2) calc(var(--sp-2) + var(--close-room)) var(--sp-2) var(--sp-3);
   color: var(--color-text-muted);
   border-bottom: var(--border-thin);
   font-size: var(--fs-sm);
@@ -56,7 +56,7 @@
 
 .sheet-empty {
   margin: 0;
-  padding: var(--sp-4) 48px var(--sp-4) var(--sp-3);
+  padding: var(--sp-4) calc(var(--sp-2) + var(--close-room)) var(--sp-4) var(--sp-3);
   color: var(--color-text-muted);
 }
 
@@ -125,7 +125,7 @@
 }
 
 .cases-tab > .field-error {
-  margin: var(--sp-2) 48px var(--sp-2) var(--sp-3);
+  margin: var(--sp-2) calc(var(--sp-2) + var(--close-room)) var(--sp-2) var(--sp-3);
 }
 
 .cases-table {
@@ -437,7 +437,7 @@
 
 .runs-tab > table {
   /* The way out of the sheet stands at its top right. */
-  width: calc(100% - 40px);
+  width: calc(100% - var(--close-room));
 }
 
 .run-tick {
@@ -451,6 +451,11 @@
 .runs-tab > .muted {
   margin: var(--sp-2) 0 0;
   font-size: var(--fs-sm);
+}
+
+/* What changed is read as words also where the table is wider than its sheet. */
+.runs-tab td > p {
+  min-width: 160px;
 }
 
 .runs-tab tbody th {
@@ -500,7 +505,7 @@
 
 /* The way out of the sheet stands at its top right. */
 .check-tab > :is(.check-choices, .panel-warning) {
-  margin-right: 40px;
+  margin-right: var(--close-room);
 }
 
 .check-side,
@@ -509,7 +514,7 @@
   justify-items: start;
   gap: var(--sp-2);
   /* Clear of the way out, under which it scrolls. */
-  padding-right: 40px;
+  padding-right: var(--close-room);
   font-size: var(--fs-sm);
 }
 
@@ -638,7 +643,7 @@
   display: flex;
   flex-wrap: wrap;
   gap: 0 var(--sp-3);
-  padding-right: 40px;
+  padding-right: var(--close-room);
   font-size: var(--fs-sm);
 }
 
@@ -831,11 +836,6 @@
   .shapes-tab,
   .runs-tab {
     overflow-x: auto;
-  }
-
-  /* The table is wider than the sheet here, so the way out needs a line of its own. */
-  .runs-tab {
-    padding-top: calc(var(--control-h-touch) + var(--sp-2));
   }
 }
 

@@ -25,7 +25,7 @@ import { EntryBox } from "./viewer/EntryBox";
 import { FaceCard, FaceCardAnchor } from "./viewer/FaceCard";
 import { faceNames, faceNameText, nextFace } from "./viewer/faceNames";
 import { CleanAxisGizmo } from "./viewer/gizmo/ViewCube";
-import { VIEWER_COMPACT_HEIGHT, VIEWER_GIZMO_ALIGNMENT, VIEWER_GIZMO_COMPACT_MARGIN, VIEWER_GIZMO_COMPACT_SCALE, VIEWER_GIZMO_MARGIN, VIEWER_GIZMO_SCALE } from "./viewer/gizmo/viewCubeLayout";
+import { VIEWER_COMPACT_HEIGHT, VIEWER_COMPACT_WIDTH, VIEWER_GIZMO_ALIGNMENT, VIEWER_GIZMO_COMPACT_MARGIN, VIEWER_GIZMO_COMPACT_SCALE, VIEWER_GIZMO_MARGIN, VIEWER_GIZMO_SCALE } from "./viewer/gizmo/viewCubeLayout";
 import { legendDeformationLabel, resultColorScaleForField, selectedResultField } from "./viewer/legend/legendMath";
 import { ResultLegend } from "./viewer/legend/ResultLegend";
 import { boundaryMarkerScale, dimensionBoundsForDisplayModel, modelKindForDisplayModel, resultRenderBoundsForBox, solverSurfaceDisplayBoundsForDisplayModel } from "./viewer/model/displayModelBounds";
@@ -86,10 +86,10 @@ export function CadViewer(props: CadViewerProps) {
   const [viewerInteracting, setViewerInteracting] = useState(false);
   const prefersReducedMotion = useMediaQuery(REDUCED_MOTION_QUERY);
   const coarsePointer = useMediaQuery(COARSE_POINTER_QUERY);
-  const [shell, isLow] = useIsLow();
+  const [shell, isSmall] = useIsSmall();
   const isPhone = useMediaQuery(PHONE_QUERY);
   const isNarrow = useMediaQuery(ONE_PICTURE_QUERY);
-  const compactViewer = isPhone || isLow;
+  const compactViewer = isPhone || isSmall;
   // The orbit hint teaches the three gestures once, then stays gone (per browser).
   const [orbitHintDismissed, setOrbitHintDismissed] = useState(() => {
     try { return window.localStorage.getItem(ORBIT_HINT_STORAGE_KEY) === "1"; } catch { return false; }
@@ -451,7 +451,7 @@ export function CadViewer(props: CadViewerProps) {
         {sectionPlane.enabled && sectionBounds ? <OpenSectionLabel bounds={sectionBounds} state={sectionPlane} /> : null}
         <SectionCap bounds={sectionBounds} color={isLightTheme ? SECTION_CAP_COLOR_LIGHT : SECTION_CAP_COLOR_DARK} />
         <DemandOrbitControls controlsRef={controlsRef} onInteractionChange={handleViewerInteractionChange} reducedMotion={prefersReducedMotion} />
-        <ViewLabelTracker store={labels} compact={compactViewer} playing={props.resultPlaybackPlaying} interacting={viewerInteracting} reducedMotion={prefersReducedMotion} controlsRef={controlsRef} box={entryBox} isPhone={isPhone} />
+        <ViewLabelTracker store={labels} compact={compactViewer} playing={props.resultPlaybackPlaying} interacting={viewerInteracting} reducedMotion={prefersReducedMotion} controlsRef={controlsRef} box={entryBox} hasViewCube={!isPhone} />
         <MenuPress />
         {asksForFace && part ? <HiddenFacesTracker part={part} displayModel={props.displayModel} onFound={setHiddenFaceIds} /> : null}
         <ShiftPanControls controlsRef={controlsRef} onInteractionChange={handleViewerInteractionChange} />
@@ -467,7 +467,7 @@ export function CadViewer(props: CadViewerProps) {
       </Canvas>
       <ViewLabels store={labels} themeMode={props.themeMode} onOpenEntry={props.onOpenEntry} />
       {compared && Compare ? <Compare.ComparedFrame compared={compared} isNarrow={isNarrow} copy={setCopy} labels={labelsOfCopy} themeMode={props.themeMode} /> : null}
-      {props.boxedEntry ? <EntryBox key={props.boxedEntry.id} entryRef={props.boxedEntry} element={entryBox} labels={labels} /> : null}
+      {props.boxedEntry && !isPhone ? <EntryBox key={props.boxedEntry.id} entryRef={props.boxedEntry} element={entryBox} labels={labels} /> : null}
       {!props.importingModelFilename && !scenePainted && sceneLoadingPhase === "visible" ? (
         <div className="viewer-import-overlay" role="status" aria-live="polite" aria-atomic="true">
           <div className="viewer-import-card">
@@ -562,14 +562,14 @@ export function CadViewer(props: CadViewerProps) {
   );
 }
 
-function useIsLow() {
+function useIsSmall() {
   const ref = useRef<HTMLElement>(null);
-  const [isLow, setLow] = useState(false);
+  const [isSmall, setSmall] = useState(false);
   useEffect(() => {
-    const observer = new ResizeObserver(([entry]) => setLow(entry!.contentRect.height < VIEWER_COMPACT_HEIGHT));
+    const observer = new ResizeObserver(([entry]) => setSmall(entry!.contentRect.height < VIEWER_COMPACT_HEIGHT || entry!.contentRect.width < VIEWER_COMPACT_WIDTH));
     // Not the view itself: a low view gets the notice as a row under it, which must not keep it low.
     observer.observe(ref.current!.parentElement!);
     return () => observer.disconnect();
   }, []);
-  return [ref, isLow] as const;
+  return [ref, isSmall] as const;
 }

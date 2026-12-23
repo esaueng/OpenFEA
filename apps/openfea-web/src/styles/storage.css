@@ -114,7 +114,7 @@
   margin-top: 2px;
 }
 
-@media (max-width: 1180px) {
+@media (max-width: 980px) {
   .storage-recovery-card {
     left: var(--sp-3);
   }

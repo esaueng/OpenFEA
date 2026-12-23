@@ -36,7 +36,7 @@ export function CompareStrip() {
   const { comparison: actions, openSheet } = useWorkspace();
   const { shown } = useComparison();
   const isTableOpen = useWorkspaceState((state) => state.sheet.tab === "comparison");
-  const isOneColumn = useMediaQuery(ONE_COLUMN_QUERY);
+  const inPhoneFrame = useMediaQuery(ONE_COLUMN_QUERY);
   const { sentence, relation, limit } = wordsOf(shown);
   return (
     <section className="answer-strip comparing" aria-label="Comparison">
@@ -44,11 +44,13 @@ export function CompareStrip() {
         <p className="answer-sentence" role="status" aria-atomic="true">{displayUnitText(sentence)}</p>
         {[relation, limit].map((text, index) => (text ? <p key={index} className="answer-reason" title={displayUnitText(text)}>{displayUnitText(text)}</p> : null))}
       </div>
-      <div className="answer-actions">
-        {/* In one column the table is open from the start, and has its own way to close. */}
-        {isTableOpen && isOneColumn ? null : <button className="secondary" type="button" aria-expanded={isTableOpen} aria-controls={isTableOpen ? "table-sheet" : undefined} onClick={() => openSheet(isTableOpen ? null : "comparison")}>Table</button>}
-        <button className="secondary" type="button" title="Back to the result (Esc)" onClick={actions.close}>Close <kbd aria-hidden="true">Esc</kbd></button>
-      </div>
+      {/* On a phone the table is always there, and the bar has the way out. */}
+      {inPhoneFrame ? null : (
+        <div className="answer-actions">
+          <button className="secondary" type="button" aria-expanded={isTableOpen} aria-controls={isTableOpen ? "table-sheet" : undefined} onClick={() => openSheet(isTableOpen ? null : "comparison")}>Table</button>
+          <button className="secondary" type="button" title="Back to the result (Esc)" onClick={actions.close}>Close <kbd aria-hidden="true">Esc</kbd></button>
+        </div>
+      )}
     </section>
   );
 }

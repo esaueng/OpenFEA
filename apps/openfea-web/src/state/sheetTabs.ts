@@ -1,6 +1,6 @@
 import type { Study } from "@openfea/schema";
 import { loadTableRules } from "./loadTable";
-import type { SheetTab } from "./workspaceState";
+import type { SheetTab, WorkspaceState } from "./workspaceState";
 
 interface SheetTabWords { id: SheetTab; label: string; needsStudy: boolean; keywords: string }
 
@@ -14,10 +14,13 @@ const SHEET_TABS: readonly SheetTabWords[] = [
 ];
 
 /** Only while two results are compared. */
-const COMPARISON_TAB: SheetTabWords = { id: "comparison", label: "Comparison", needsStudy: true, keywords: "difference" };
+export const COMPARISON_TAB: SheetTabWords = { id: "comparison", label: "Comparison", needsStudy: true, keywords: "difference" };
 
 /** Not every analysis has load cases. */
 export const sheetTabsFor = (study: Study | null, isComparing: boolean): SheetTabWords[] => [
   ...(isComparing ? [COMPARISON_TAB] : []),
   ...SHEET_TABS.filter(({ id, needsStudy }) => (id === "loads_and_cases" ? study !== null && loadTableRules(study).hasColumns : study !== null || !needsStudy))
 ];
+
+/** The table that is open, where the study has it. */
+export const openTable = ({ sheet: { tab }, comparison }: WorkspaceState, study: Study | null) => sheetTabsFor(study, comparison !== null).find(({ id }) => id === tab);
