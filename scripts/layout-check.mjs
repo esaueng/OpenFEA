@@ -1,12 +1,14 @@
 // Measures the interface in the browser: targets, overlaps, contrast and focus rings on the start page,
-// in the workspace, at a result and in what opens over them. Part of verify-project-results-browser.mjs;
+// in the workspace, at a face, at a result and in what opens over them. Part of verify-project-results-browser.mjs;
 // alone: node scripts/verify-project-results-browser.mjs --layout-only
 
 const SIZES = {
   desktop: { width: 1440, height: 900, touch: false },
   tablet: { width: 1024, height: 768, touch: false },
-  phone: { width: 390, height: 844, touch: true }
+  phone: { width: 390, height: 844, touch: true },
+  "small phone": { width: 360, height: 640, touch: true }
 };
+const USUAL_SIZES = ["desktop", "tablet", "phone"];
 
 const PHONE_WORKSPACE = ["phone workspace", "phone material panel", "phone result"];
 
@@ -16,11 +18,10 @@ const PHONE_WORKSPACE = ["phone workspace", "phone material panel", "phone resul
  */
 const KNOWN_FAULTS = [
   { part: 5, kind: "focus ring cut", in: PHONE_WORKSPACE, what: ".sheet-tabs button" },
-  { part: 5, kind: "focus ring cut", in: ["phone workspace"], what: ".face-strip button" },
+  { part: 5, kind: "focus ring cut", in: ["phone workspace", "phone adding faces"], what: ".face-strip button" },
   { part: 6, kind: "small target", in: ["phone material panel", "phone result"], what: ".viewer-toolbar button" },
   { part: 6, kind: "small target", in: ["phone result"], what: ".legend-end" },
   { part: 7, kind: "small target", in: ["phone material panel"], what: ".tooltip-trigger" },
-  { part: 7, kind: "small target", in: ["phone storage card"], what: ".storage-recovery-card > .secondary" },
   { part: 7, kind: "small target", in: ["phone dialog"], what: ".material-search input" },
   { part: 7, kind: "small target", in: ["phone result"], what: ".export-menu-trigger" },
   { part: 7, kind: "small target", in: ["phone export menu"], what: ".export-menu-item" }
@@ -112,6 +113,27 @@ function measure({ layer, minTarget, known }) {
   const workspace = document.querySelector(".app-shell");
   if (workspace && workspace.scrollHeight > workspace.clientHeight + 1) report("page scrolls", workspace, `${workspace.scrollHeight} in ${workspace.clientHeight}`);
 
+  /** Why a line of text cannot be read whole, where a parent cuts it that does not scroll. */
+  function cutBy(inside, line) {
+    for (const parent of withParents(inside)) {
+      const { overflowX, overflowY, textOverflow, position } = style(parent);
+      if (/auto|scroll/.test(overflowX + overflowY)) return null;
+      if (overflowX !== "visible") {
+        const by = box(parent);
+        const [across, down] = [Math.min(line.right, by.right) - Math.max(line.left, by.left), Math.min(line.bottom, by.bottom) - Math.max(line.top, by.top)];
+        // A line that is hidden whole is meant to be: it belongs to what is closed, or is past the last line of a clamp.
+        if (across > 1 && down > 1) {
+          if (down < line.height * 0.8) return `${Math.round(down)} of ${Math.round(line.height)} px of its height`;
+          if (across < line.width - 2 && textOverflow !== "ellipsis") return `${Math.round(across)} of ${Math.round(line.width)} px of its width`;
+        }
+      }
+      if (position === "fixed") return null;
+    }
+    return null;
+  }
+  const projectName = root.querySelector(".project-button-text > span");
+  if (projectName && projectName.scrollWidth > projectName.clientWidth) report("text cut", projectName, `${projectName.clientWidth} of ${projectName.scrollWidth} px of its width`);
+
   const texts = [];
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   while (walker.nextNode()) {
@@ -119,7 +141,10 @@ function measure({ layer, minTarget, known }) {
     if (!walker.currentNode.data.trim() || !isShown(element) || element.closest("option, script, style")) continue;
     const range = document.createRange();
     range.selectNodeContents(walker.currentNode);
-    const lines = [...range.getClientRects()].map((line) => visiblePart(element, line)).filter(({ width, height }) => width > 1 && height > 1);
+    const rects = [...range.getClientRects()].filter(({ width }) => width > 1);
+    const cut = rects.reduce((found, line) => found ?? cutBy(element, line), null);
+    if (cut) report("text cut", element, `shows ${cut}`);
+    const lines = rects.map((line) => visiblePart(element, line)).filter(({ width, height }) => width > 1 && height > 1);
     texts.push({ words: walker.currentNode.data, element, lines, font: style(element).fontSize + style(element).fontWeight });
   }
   for (const [index, first] of texts.entries()) for (const second of texts.slice(index + 1)) {
@@ -268,13 +293,22 @@ export async function checkLayout({ cdp, callInPage, waitFor, restore }) {
     }, 30_000, 100);
   }
 
+  /** A click on the upright of the bracket, right of the middle and over it. */
+  async function pickFace() {
+    const [x, y] = await callInPage(cdp, () => {
+      const { left, top, width, height } = document.querySelector(".viewer-canvas").getBoundingClientRect();
+      return [left + width / 2 + height * 0.13, top + height * 0.3];
+    });
+    for (const type of ["mouseMoved", "mousePressed", "mouseReleased"]) await cdp.send("Input.dispatchMouseEvent", { type, x, y, ...(type === "mouseMoved" ? {} : { button: "left", clickCount: 1 }) });
+  }
+
   const openStorage = async () => {
     await pressed(".project-button");
     await pressed(".project-menu-storage");
   };
 
-  async function check(place, { layer = null, open, close } = {}) {
-    for (const size of Object.keys(SIZES)) {
+  async function check(place, { layer = null, open, close, sizes = USUAL_SIZES } = {}) {
+    for (const size of sizes) {
       await setSize(size);
       if (open) await open();
       if (layer) await shown(layer);
@@ -298,6 +332,27 @@ export async function checkLayout({ cdp, callInPage, waitFor, restore }) {
   await check("project menu", { layer: ".project-menu-popover", open: () => pressed(".project-button"), close: "[aria-label='Close project menu']" });
   await check("storage card", { layer: ".storage-recovery-card", open: openStorage, close: "[aria-label='Close project storage']" });
 
+  // Its longest form: a load is open, and there is a face behind the click.
+  await waitFor("the card of a face", async () => {
+    if (await callInPage(cdp, () => Boolean(document.querySelector(".face-card.placed [aria-label='Behind it']")))) return true;
+    await pickFace();
+    return false;
+  });
+  await check("face card", { layer: ".face-card" });
+  await check("adding faces", {
+    layer: ".face-strip",
+    sizes: ["phone"],
+    open: async () => {
+      await pressed("[aria-label='More for this face']");
+      await pressed(".popup-menu [role=menuitem]");
+    },
+    close: ".face-strip button"
+  });
+
+  await pressed(".outline-header .text-button");
+  await check("new study", { layer: ".study-type-dialog", sizes: [...USUAL_SIZES, "small phone"] });
+  await pressed("[aria-label='Close new study']");
+
   await pressed("[data-row='step:material']");
   await shown(".base-material-selector");
   await check("material panel");
@@ -314,5 +369,5 @@ export async function checkLayout({ cdp, callInPage, waitFor, restore }) {
   await cdp.send("Emulation.clearDeviceMetricsOverride");
   await cdp.send("Emulation.setEmulatedMedia", { features: [] });
   if (problems.length) throw new Error(`The layout is not as it should be.\n${problems.join("\n")}`);
-  console.log(`Layout: start page, workspace, menus, a dialog and a result measured at ${Object.keys(SIZES).length} sizes. Known faults left: ${KNOWN_FAULTS.length}.`);
+  console.log(`Layout: start page, workspace, the card of a face, menus, dialogs and a result measured at ${USUAL_SIZES.length} sizes. Known faults left: ${KNOWN_FAULTS.length}.`);
 }
