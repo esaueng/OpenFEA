@@ -157,8 +157,11 @@
   flex: none;
 }
 
-.face-strip ~ .viewer-orbit-hint {
-  bottom: calc(var(--sp-4) + 2 * var(--control-h-xl) + var(--sp-2));
+@media (min-width: 641px) {
+  .face-strip ~ .viewer-orbit-hint,
+  .face-strip ~ .viewer-section-card {
+    bottom: calc(var(--sp-4) + 2 * var(--control-h-xl) + var(--sp-2));
+  }
 }
 
 .viewer-canvas:focus-visible {
@@ -167,9 +170,14 @@
 }
 
 @media (max-width: 640px) {
+  /* The view is low: at its lower edge the strip would lie on the part. */
   .face-strip {
-    max-width: calc(100% - 146px);
+    top: 0;
+    bottom: auto;
+    left: 0;
+    max-width: 100%;
     padding-block: 0;
+    border-width: 0 1px 1px 0;
   }
 
   /* There is room for one of them. */

@@ -151,7 +151,7 @@ reaches only what is still to be seen; the cut itself is no face.
 touch screen, opens the card in every section. In Results it also has **Read the
 value here**. A result that came without its part has no faces to pick.
 
-**Not in sight:** at the lower edge of the view names the largest faces that are
+**Not in sight:** at the edge of the view names the largest faces that are
 turned away from you while you set up supports, loads or connections. They work
 like those behind a click, so you do not have to turn the part.
 
