@@ -118,6 +118,8 @@ export interface Answer {
   isStartingGoal: boolean;
   goals: GoalResult[];
   openPoints: OpenPoint[];
+  /** The places judged at a distance of zero whose stress does not settle. */
+  judgedAtPlace?: OpenPointId[];
   cases: JudgedCase[];
   /** What the answer hangs on: the goal that is missed, what keeps it undecided, or else the goal with the least room. Only current results of this part have it. */
   decides?: Deciding;
@@ -192,7 +194,7 @@ interface Found {
   peak: Peak;
 }
 
-export const STRESS_REGIONS = ["corner", "held_edge", "rest"] as const;
+const STRESS_REGIONS = ["corner", "held_edge", "rest"] as const;
 const PLACE_NAMES: Record<StressRegion, string> = { corner: "the sharp corner", held_edge: "the edge of the held face", rest: "the rest of the part" };
 
 const EARLIER_VERSION = "This result was saved by an earlier version, ";
@@ -210,9 +212,21 @@ export function judgedPlaceText(openPoints: ReadonlyArray<Pick<OpenPoint, "id" |
   ].join(" and ");
 }
 
+/** Without a distance it is left out as far as usual. */
+interface LeftOutPlace {
+  id: OpenPointId;
+  judgedFrom?: { mm: number };
+}
+
 /** The regions of a mesh as the answer judges them. Undefined where its solve did not keep what the chosen distances need. */
-export const judgedRegionsOf = <Regions extends SolvedRegions>(regions: Regions, openPoints: ReadonlyArray<Pick<OpenPoint, "id" | "judgedFrom">>) =>
+const judgedRegionsOf = <Regions extends SolvedRegions>(regions: Regions, openPoints: readonly LeftOutPlace[]) =>
   regionsBeyond(regions, Object.fromEntries(openPoints.map(({ id, judgedFrom }) => [id, judgedFrom?.mm])));
+
+/** The highest stress of a mesh that is held against the goal, and the region it is in. */
+export function judgedPeakOf(regions: SolvedRegions, openPoints: readonly LeftOutPlace[]): { region: StressRegion; peak: Peak } | undefined {
+  const judged = judgedRegionsOf(regions, openPoints);
+  return judged && worstIn(judged, STRESS_REGIONS.filter((region) => openPoints.every(({ id }) => id !== region)));
+}
 
 /** The places whose stress an answer leaves out, or an empty text. */
 export const leftOutText = (openPoints: ReadonlyArray<{ id: OpenPointId }>) => openPoints.map(({ id }) => PLACE_NAMES[id]).join(" and ");
@@ -271,6 +285,9 @@ export function answerFor({ project, study, displayModel, result }: AnswerInput)
   const isJudged = !hidden || (judgedWorst !== undefined && (missesFactor(judgedWorst.peak) || moreLoaded(judgedWorst.peak, hidden.peak) === judgedWorst.peak));
   const strength = isJudged ? judgedWorst : hasRoom(factorOf(hidden!.peak)) ? hidden : undefined;
   const factor = strength && factorOf(strength.peak);
+  // What only a line farther out leaves out must not make room for the rest.
+  const usualWorst = worstOf(solved, judgedRegions);
+  const restHasRoom = hasRoom(factor) && (!usualWorst || hasRoom(factorOf(usualWorst.peak)));
   const movement = cases.reduce((most, next) => (next.movementMm > most.movementMm ? next : most));
 
   const { acceptedPoint } = study;
@@ -285,14 +302,14 @@ export function answerFor({ project, study, displayModel, result }: AnswerInput)
     const own = factorOf(found.peak);
     const reason = acceptedPoint?.point === id ? acceptedPoint.reason : undefined;
     // Room in the rest says little where the point itself already misses the goal.
-    const blocks = asked !== undefined && !(reason && isAccepted) && !hasRoom(own) && !(hasRoom(factor) && (own ?? 0) >= asked);
+    const blocks = asked !== undefined && !(reason && isAccepted) && !hasRoom(own) && !(restHasRoom && (own ?? 0) >= asked);
     return {
       id,
       note: reason && isAccepted
         ? `You accepted ${PLACE_NAMES[id]}: ${reason}`
         : blocks || asked === undefined
           ? `${text} On this mesh ${isOfPlace ? "it is" : "the highest stress left out is"} ${stressText(found)}${forCase(found.solved.name)}, a safety factor of ${factorText(own)}.`
-          : `Stress at ${PLACE_NAMES[id]} has no settled value, but with at least ${AMPLE_ROOM} times the asked safety factor it does not stand in the way.`,
+          : `Stress at ${PLACE_NAMES[id]} has no settled value, but ${hasRoom(own) ? "with" : "the rest of the part has"} at least ${AMPLE_ROOM} times the asked safety factor${hasRoom(own) ? "" : ", so"} it does not stand in the way.`,
       stress: stressText(found),
       safetyFactor: factorText(own),
       ...(found.peak.bandMm !== undefined ? { leftOutWithin: { mm: chosenMm, text: lengthText(chosenMm) } } : {}),
@@ -380,6 +397,7 @@ export function answerFor({ project, study, displayModel, result }: AnswerInput)
       const state = missed ? "missed" : goals.length && goals.every((item) => stateOf(item, solved) === "met") ? "met" : "open";
       return solved.variantId ? [{ variantId: solved.variantId, ...(found ? { stress: stressText(found), safetyFactor: factorOf(found.peak) } : {}), state }] : [];
     }),
+    ...(endless.length ? { judgedAtPlace: endless } : {}),
     decides: decidingOf(stateOf),
     ...(judgedStress ? { judgedStress } : {}),
     ...(kind !== "undecided" && canScale ? { loadMultiplier: multiplier } : {}),
@@ -618,10 +636,17 @@ function riseAtHeldEdge(record: MeshConvergenceRecord, others: readonly StressRe
 function worstOf(cases: readonly SolvedCase[], regions: readonly StressRegion[]): Found | undefined {
   let worst: Found | undefined;
   for (const solved of cases) {
-    for (const region of regions) {
-      const peak = solved.regions[region];
-      if (peak && moreLoaded(worst?.peak, peak) === peak) worst = { solved, region, peak };
-    }
+    const found = worstIn(solved.regions, regions);
+    if (found && moreLoaded(worst?.peak, found.peak) === found.peak) worst = { solved, ...found };
+  }
+  return worst;
+}
+
+function worstIn(solved: SolvedRegions, regions: readonly StressRegion[]): { region: StressRegion; peak: Peak } | undefined {
+  let worst: { region: StressRegion; peak: Peak } | undefined;
+  for (const region of regions) {
+    const peak = solved[region];
+    if (peak && moreLoaded(worst?.peak, peak) === peak) worst = { region, peak };
   }
   return worst;
 }

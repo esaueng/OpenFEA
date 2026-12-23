@@ -28,11 +28,10 @@ import {
 } from "../resultProvenance";
 import { QUALITY_STATUS_LABEL, assessResultQuality, elementTypeLabel, openCheckNames, type ResultQuality } from "../resultQuality";
 import { combinedCases, loadCaseLoads } from "../runSetup";
-import { moreLoaded } from "../peakStressSite";
 import { fieldWithOwnValueRange, formatResultValue, type SolverMeshSummary } from "../resultFields";
 import { TET4_BENDING_LOCKING_NOTE, tet4BendingLockingApplies } from "../runAdvisories";
 import { YIELD_SAFETY_FACTOR_BASIS, rebaseSafetyFactorSummary, safetyFactorLimitPhrase, type ResolvedSafetyFactorBasis } from "../safetyFactorBasis";
-import { STRESS_REGIONS, factorText, judgedPlaceText, judgedRegionsOf, type Answer, type GoalResult } from "../state/answer";
+import { factorText, judgedPeakOf, judgedPlaceText, type Answer, type GoalResult } from "../state/answer";
 import type { Strip } from "../state/answerStrip";
 import { GOAL_STATE_WORDS, POINT_TITLES, askedText, placeText, pointDetails, pointStateText, reasonsOf } from "../state/answerWords";
 import { capitalize, lowerFirst } from "../textCase";
@@ -942,10 +941,7 @@ function meshConvergenceTable(input: BuildReportDataInput): ReportTable | null {
   };
   // It goes by the stress outside what it leaves out as well.
   const openPoints = answer?.openPoints ?? [];
-  const judgedStress = ({ regions = {} }: MeshConvergenceRung) => {
-    const judged = judgedRegionsOf(regions, openPoints);
-    return STRESS_REGIONS.filter((region) => openPoints.every(({ id }) => id !== region)).map((region) => judged?.[region]).reduce(moreLoaded, undefined)?.stress;
-  };
+  const judgedStress = ({ regions = {} }: MeshConvergenceRung) => judgedPeakOf(regions, openPoints)?.peak.stress;
   const leftOut = checks.some(({ current, record }) => current && record.rungs.some(({ regions }) => regions)) ? judgedPlaceText(openPoints) : "";
   const { displacement, peak_stress: stress } = analyzeConvergence(checks[0]!.record);
   const estimates = checks.flatMap(({ name, record }) => {

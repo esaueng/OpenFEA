@@ -439,7 +439,7 @@ describe("room", () => {
   test("ten times the asked factor lets an open corner stand, and names it", () => {
     const answer = down({ stress: { corner: 60, rest: 13 } });
     expect(answer).toMatchObject({ kind: "probably", openPoints: [{ id: "corner", blocks: false }] });
-    expect(answer.reasons).toContain("Stress at the sharp corner has no settled value, but with at least 10 times the asked safety factor it does not stand in the way.");
+    expect(answer.reasons).toContain("Stress at the sharp corner has no settled value, but the rest of the part has at least 10 times the asked safety factor, so it does not stand in the way.");
     expect(down({ stress: { corner: 60, rest: 14 } }).kind).toBe("undecided");
   });
 
@@ -693,6 +693,12 @@ describe("the distance from which the stress is judged", () => {
     expect(answer).toMatchObject({ kind: "undecided", openPoints: [{ blocks: true, stress: "150 MPa", safetyFactor: "1.84", place: { pointMm: [150, 2, 3] } }] });
     expect(answer.openPoints[0]!.note).toContain("On this mesh the highest stress left out is 150 MPa, a safety factor of 1.84.");
     expect(answer).not.toHaveProperty("loadMultiplier");
+  });
+
+  test("farther out no distance makes an open point stand aside, however little stress is left beyond it", () => {
+    // The corner has 4.6 times its strength. Beyond 16 mm the rest has 34, more than ten times what is asked, from the usual distance on only 6.9.
+    const values = withCurves(corner([[0, 60], [4, 40], [16, 8]], 40));
+    for (const mm of [undefined, 4, 5, 16, 30]) expect(down(values, [], from(mm === undefined ? undefined : { corner: mm }))).toMatchObject({ kind: "undecided", openPoints: [{ blocks: true }] });
   });
 
   test("at zero the corner itself is a finding, with the warning that finer meshes raise it", () => {
