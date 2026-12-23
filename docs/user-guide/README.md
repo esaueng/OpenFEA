@@ -699,40 +699,47 @@ is marked. A run keeps its number, also when older ones leave the list.
 Stress and safety factor are those the answer judges, so without a sharp inside
 corner or a held edge; the head of the column then says **judged**. **Whole
 part** under a figure means that only the highest value of the whole part is
-known of that run. It is not set against a judged one.
+known of that run. It is not set against a judged one. **No picture** marks a
+run of which this browser has only the figures left.
 
 The list is saved in the project file, and undo does not remove it.
 
 ### Compare two runs or load cases
 
 **Compare** over the part, or C, sets the shown run beside the one before it.
-With one run and several load cases it takes the shown case and the most
-stressed other one. You can also tick two runs under **Runs**, or Ctrl-click
-(⌘-click on macOS; long press by touch) a load case over the part to set it
-beside the shown one. After a new run the button offers the run before.
+With one run and several load cases it takes the shown case and the worst other
+one. You can also tick two runs under **Runs**, or Ctrl-click (⌘-click on macOS;
+long press by touch) a load case over the part to set it beside the shown one.
+The command search offers the shown case with the worst other one too, and so
+does the menu that the cases fold into on a phone. After a new run the button
+offers the run before.
 
 - The line at the top says how the two differ, then what you changed between
-  them and the most important limit of the comparison. It never says whether
+  them, and below that the most important limit of the comparison. It never says whether
   either of them holds: that is what the answer is for.
 - Both pictures share one colour scale and one exaggeration of the bent shape,
   and turn, move and zoom together. Each has its name and its main figures over
   it, marks its own highest judged value, and hatches what it does not judge.
+  The scale ends at the higher of the two judged stresses. Magenta is above it
+  and not judged.
   Loads, supports and values you picked are not drawn.
 - **Flip**, or X, shows one at a time at the same place. **Side by side** brings
   back both. In a narrow window there is always one, and **Show Run 3** changes
   to the other.
 - The two names over the part are menus: choose another run there, or the latest
   run of another study of the same type. Load cases that both have are chosen
-  once for both; otherwise each side has its own.
+  once for both; otherwise each side has its own. Where a run does not have the
+  case you chose, another one that both have is shown and named, until you choose
+  a run that has it.
 - **Table** opens all figures with their change, everything that was changed,
   and all limits in words.
 - **Close** or Esc brings back the result as it was, with its load case, view and
-  table. Opening a section, starting a run or a mesh, or taking one of the two
-  out of the project closes the comparison too.
+  table. Opening a section, editing the setup, undo of such an edit, starting a
+  run or a mesh, or taking one of the two out of the project closes it too.
 
 The browser keeps light pictures of earlier runs on this computer, as far as
-there is room. A project file has the picture of the latest run only. Where a
-picture is missing, its half says why, and the figures and the sentence still
+there is room. A project file has the picture of the latest run only, and the
+browser keeps that one too when you run again. Where a picture is missing, its half says why, and the figures and the sentence still
 work. **Run it again** stands there when the study still has the setup of that
 run.
 
