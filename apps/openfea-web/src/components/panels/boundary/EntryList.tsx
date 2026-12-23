@@ -4,6 +4,7 @@ import type { Load } from "@openfea/schema";
 import { boundaryDefinition, missingQuantity, STUDY_TYPES } from "@openfea/study-core";
 import type { EntryActions } from "../../../state/entryActions";
 import { entryName, type Entry } from "../../../state/entryCommands";
+import { numberTask } from "../../../state/gaps";
 import type { EntryKind } from "../../../state/outline";
 import { displayFacesForEntry } from "../../../supportDescriptions";
 import { entryEffect, entryLines, faceText, loadCasesOf, loadWarnings, restOfHole, type EntryContext } from "./entryText";
@@ -48,7 +49,7 @@ function EntryRow({ kind, entry, context, onOpen, onRemove }: { kind: EntryKind;
         {supported ? <button className="editable-summary-trigger" type="button" data-entry={entry.id} onClick={onOpen}>{text}</button> : text}
         <button className="remove-glyph" type="button" aria-label={`Remove ${name}`} onClick={onRemove}><X size={16} /></button>
       </div>
-      {supported && missing ? <Note warns>Type the {missing.label.toLowerCase()}.</Note> : null}
+      {supported && missing ? <Note warns>{numberTask(missing)}.</Note> : null}
       {effect ? <Note>{effect}</Note> : null}
       {faces.length > 1 ? <Note>{faces.length} faces: {faces.map((face) => faceText(face, unitSystem)).join(", ")}{boundaryDefinition(entry.type).multiFaceNote ? ` (${boundaryDefinition(entry.type).multiFaceNote!.row})` : ""}</Note> : null}
       {load && supported ? loadWarnings(load, context).map((warning) => <Note key={warning} warns>{warning}</Note>) : null}

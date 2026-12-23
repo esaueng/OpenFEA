@@ -18,6 +18,7 @@ import type { StepGeometryMetadata } from "../lib/api";
 import { createLocalSampleProject } from "../localProjectFactory";
 import { convergenceSetupFingerprint } from "../meshConvergence";
 import { rebaseSafetyFactorSummary, resolveSafetyFactorBasis } from "../safetyFactorBasis";
+import type { MovementNote, SetupFindings } from "../setupFindings";
 
 const rightPanelSource = [
   "RightPanel.tsx",
@@ -1474,116 +1475,67 @@ describe("RightPanel payload mass controls", () => {
     expect(html).not.toContain('aria-label="Stop mesh generation" disabled');
   });
 
-  test("shows static convergence controls, persisted metrics, and capped SVG markers", () => {
-    const convergenceStudy = {
-      ...study,
-      loads: [{ id: "load-1", type: "force", selectionRef: "selection-top", parameters: { value: 10, units: "N", direction: [0, 0, -1], applicationPoint: [0, 0, 0] }, status: "complete" }],
-      loadCases: [{ id: "case-default", name: "Default", enabled: true, loadIds: ["load-1"] }],
-      loadCombinations: []
-    } satisfies Study;
-    const completeRung = {
-      status: "complete" as const,
-      actualNodeCount: 100,
-      actualElementCount: 300,
-      totalDofs: 300,
-      freeDofs: 270,
-      actualMeshSizeMm: 12,
-      rawElementPeakVonMises: 42,
-      stressUnits: "MPa",
-      probeDisplacement: 0.15,
-      displacementUnits: "mm"
-    };
-    const convergenceProject: Project = {
-      ...project,
-      convergenceRecords: [{
-        id: "convergence-1",
-        studyId: study.id,
-        caseId: "case-default",
-        createdAt: "2026-07-14T12:00:00.000Z",
-        completedAt: "2026-07-14T12:01:00.000Z",
-        probe: { point: [0, 0, 0], source: "primary_load" },
-        classification: "inconclusive",
-        rungs: [
-          { ...completeRung, requestedPreset: "coarse" },
-          { ...completeRung, requestedPreset: "medium", totalDofs: 600 },
-          { requestedPreset: "fine", status: "skipped", actualNodeCount: 170_000, actualElementCount: 510_000, totalDofs: 510_000, freeDofs: 509_970, actualMeshSizeMm: 8, skipReason: "Generated mesh exceeds the 500,000 DOF cap." }
-        ]
-      }]
-    };
-
-    const html = renderPanel("mesh", { project: convergenceProject, study: convergenceStudy, onRunMeshConvergence: vi.fn() });
-
-    expect(html).toContain("Check convergence");
-    // The peaks are tracked by default; the extra point is opt-in.
-    expect(html).toContain('<input type="checkbox"/><span>Also track displacement at a point</span>');
-    expect(html).not.toContain("Point on the surface");
-    expect(html).toContain("Inconclusive");
-    expect(html).toContain("The fine mesh is too large to solve in the browser. Simplify the part and check again.");
-    expect(html).toContain("510,000 total · 509,970 free DOF");
-    expect(html).toContain("170,000 nodes · 510,000 elements · 8.000 mm");
-    expect(html).toContain("chart-skipped");
-    expect(html).toContain("Displacement and peak stress versus degrees of freedom, each scaled to its own range.");
-  });
-
-  test("states what a finished convergence ladder means for displacement and for peak stress", () => {
-    const convergenceStudy = {
-      ...study,
-      loads: [{ id: "load-1", type: "force", selectionRef: "selection-top", parameters: { value: 10, units: "N", direction: [0, 0, -1] }, status: "complete" }],
-      loadCases: [{ id: "case-default", name: "Default", enabled: true, loadIds: ["load-1"] }],
-      loadCombinations: []
-    } satisfies Study;
-    if (convergenceStudy.type !== "static_stress") throw new Error("Expected a static study.");
-    const rungs = ([["coarse", 360, 775, 0.51059, 45.11], ["medium", 1242, 2303, 0.5126, 47.18], ["fine", 2880, 4941, 0.51326, 48.4]] as const)
-      .map(([requestedPreset, actualElementCount, actualNodeCount, maxDisplacement, rawElementPeakVonMises]) => ({
-        requestedPreset,
-        status: "complete" as const,
-        actualElementCount,
-        actualNodeCount,
-        totalDofs: actualNodeCount * 3,
-        freeDofs: actualNodeCount * 3 - 75,
-        actualMeshSizeMm: 10,
-        elementType: "Tet10" as const,
-        peakStressSite: "support_edge" as const,
-        maxDisplacement,
-        displacementUnits: "mm",
-        rawElementPeakVonMises,
-        stressUnits: "MPa"
-      }));
-    const record = {
-      id: "convergence-1",
-      studyId: study.id,
-      caseId: "case-default",
-      createdAt: "2026-07-14T12:00:00.000Z",
-      completedAt: "2026-07-14T12:01:00.000Z",
-      setupFingerprint: convergenceSetupFingerprint({ project, study: convergenceStudy, caseId: "case-default", displayModel }),
-      classification: "apparent_convergence" as const,
-      rungs
-    };
-    const html = renderPanel("mesh", { project: { ...project, convergenceRecords: [record] }, study: convergenceStudy, onRunMeshConvergence: vi.fn() });
-
-    expect(html).toContain("<strong>Displacement converged, peak stress not converging</strong>");
-    expect(html).toContain("Max displacement is mesh independent to about 0.2%. It is heading to 0.514 mm.");
-    expect(html).toContain("It sits at the edge of a rigid support, where linear elasticity has no finite stress.");
-    expect(html).toContain("not a solved result");
-    expect(html).toContain("4,941 nodes · 2,880 Tet10 elements");
-    expect(html).toContain("0.5133 mm · 48.40 MPa");
-    expect(html).not.toContain("Run it again");
-    expect(renderPanel("mesh", { project: { ...project, convergenceRecords: [{ ...record, importedFromFile: true }] }, study: convergenceStudy, onRunMeshConvergence: vi.fn() })).toContain("This convergence check came with a project file. Run it again to confirm it.");
-
-    const edited = { ...convergenceStudy, loads: convergenceStudy.loads.map((load) => ({ ...load, parameters: { ...load.parameters, value: 20 } })) } as Study;
-    expect(renderPanel("mesh", { project: { ...project, convergenceRecords: [record] }, study: edited, onRunMeshConvergence: vi.fn() })).toContain("Run it again for the study as it is now.");
+  test("says in a few lines how the finer meshes compare, and leads to the table that has it all", () => {
+    const meshCheck = { cases: [], caseId: "case-default", current: false };
+    const html = renderPanel("mesh", { meshCheck });
+    expect(html).toContain("Finer meshes show how far the result still depends on the mesh.");
+    expect(html).toContain("Check with finer meshes</button>");
+    expect(html).toContain(">Open the mesh check</button>");
+    const busy = renderPanel("mesh", { meshCheck, convergenceBusy: true, convergenceProgress: "Solving the medium mesh." });
+    expect(busy).toContain("Solving the medium mesh.");
+    expect(busy).toContain("Stop the check</button>");
+    // Only a static study can be checked.
+    expect(renderPanel("mesh")).not.toContain("Open the mesh check");
   });
 
   test("shows an empty results state instead of fabricated numbers when no run has completed", () => {
     const html = renderPanel("results", { resultSummary: null });
 
-    expect(html).toContain("Run a simulation to see results.");
+    // What the run will use stands there instead.
+    expect(html).toContain("What the run uses");
+    expect(html).toContain("Held against all movement");
     expect(renderPanel("results", { resultSummary: null, canCancelSimulation: true, resultsPending: true })).toContain("The simulation is running.");
     // The results of another study's run do not open here.
-    expect(renderPanel("results", { resultSummary: null, canCancelSimulation: true })).toContain("Run a simulation to see results.");
+    expect(renderPanel("results", { resultSummary: null, canCancelSimulation: true })).toContain("What the run uses");
     expect(html).not.toContain("Max stress");
     expect(html).not.toContain("Safety factor");
     expect(html).not.toContain("Result mode");
+  });
+
+  test("lists all that is missing before a run, each with the click that closes it", () => {
+    const gaps = [
+      { id: "support", missing: "support" as const, task: "Hold the part", question: "", detail: "Where it is bolted.", step: "supports" as const },
+      { id: "check:l", task: "Check L1", question: "", detail: "L1 needs a positive finite magnitude.", step: "loads" as const, entry: { kind: "load" as const, id: "l" } }
+    ];
+    const html = renderPanel("results", { resultSummary: null, gaps, study: { ...study, loads: [{ id: "l", type: "force", selectionRef: "selection-top", parameters: {}, status: "complete" }] }, setup: { isChecking: false, findings: { isHeld: false, movement: null, totalForce: 1500 } } });
+    expect(html).toMatch(/<button[^>]*>.*?Hold the part<.*?<button[^>]*>.*?Check L1<small>L1 needs a positive finite magnitude\.<\/small>/);
+    expect(html.slice(html.indexOf("What the run uses</h3>"))).toContain("1,500 N");
+  });
+
+  test("says what the run uses as far as it is known", () => {
+    const load = (id: string) => ({ id, type: "force" as const, selectionRef: "selection-top", parameters: { value: 100 }, status: "complete" as const });
+    const support = { id: "s", type: "fixed" as const, selectionRef: "selection-top", parameters: {}, status: "complete" as const };
+    const rows = (patch: Partial<Study>, findings: SetupFindings | null, isChecking = false) => {
+      const html = renderPanel("results", { resultSummary: null, study: { ...study, constraints: [support], loads: [load("a"), load("b")], ...patch } as Study, setup: { isChecking, findings } });
+      return [...html.slice(html.indexOf("What the run uses</h3>")).matchAll(/lucide-(check|circle|circle-dashed)[ "][^]*?<span>(.*?)<\/span><strong>(.*?)<\/strong>/g)].map(([, icon, label, value]) => `${icon}: ${label}: ${value}`).slice(0, 2);
+    };
+    const found = (patch: Partial<SetupFindings>): SetupFindings => ({ isHeld: true, movement: null, totalForce: 200, ...patch });
+    const loadCase = (id: string, enabled = true) => ({ id, name: id, loadIds: [id], enabled });
+    expect(rows({}, found({}))).toEqual(["check: Loads added up: 200 N", "check: Held against all movement: Yes"]);
+    expect(rows({}, found({ totalForce: 0 }))[0]).toBe("check: Loads added up: 0 N, they cancel out");
+    expect(rows({ loadCases: [loadCase("a"), loadCase("b", false)] }, found({ totalForce: 100 }))[0]).toBe("check: Load: 100 N");
+    expect(rows({ loadCases: [loadCase("a"), loadCase("b")] }, found({ totalForce: null }))[0]).toBe("check: Loads: 2 load cases");
+    // No check mark for what only a run tells, or what the last one denied.
+    expect(rows({}, null, true)[1]).toBe("circle-dashed: Held against all movement: Checking");
+    expect(rows({}, null)[1]).toBe("circle-dashed: Held against all movement: Checked when it runs");
+    expect(rows({}, found({ isHeld: false }))[1]).toBe("circle: Held against all movement: No, the last run found it free");
+  });
+
+  test("a row that changes the study says so instead of pointing somewhere", () => {
+    const gaps = [{ id: "hold", missing: "hold" as const, task: "The part can slide along X", question: "", detail: "", step: "supports" as const }];
+    const row = (hold: MovementNote["hold"]) => renderPanel("results", { resultSummary: null, gaps, setup: { isChecking: false, findings: { isHeld: false, totalForce: null, movement: { isRefused: true, title: "", detail: "", short: "X free", step: "supports", bodies: [], hold } } } }).match(/The part can slide along X.*?<\/button>/)![0];
+    expect(row({ constraints: [], does: "FS 1 also holds X" })).toContain("<strong>Hold it there too</strong>");
+    expect(row(null)).toContain("lucide-chevron-right");
   });
 
   test("reads from the goal to the checks, the figures, the details and last the downloads", () => {
@@ -1927,6 +1879,15 @@ describe("mesh step shows the size it asks for and the mesh it made (2026-09 rev
     expect(renderPanel("mesh", { displayModel: bracketModel })).toContain("target element size 7.5 mm");
     // A model the app cannot mesh has no size of its own to state.
     expect(renderPanel("mesh")).not.toContain("element size 7.5 mm");
+  });
+
+  test("says at the mesh when elements are folded over, for the solver will reject them", () => {
+    const withFolded = (tet10NonPositiveDetJ: number): Study => ({
+      ...study,
+      meshSettings: { preset: "medium", status: "complete", summary: { nodes: 1030, elements: 489, warnings: [], source: "wasm_gmsh", qualityMetrics: { elementType: "Tet10", elementCount: 489, metrics: {}, worstElements: [], flagged: { any: 1, tet10NonPositiveDetJ } } } as unknown as Study["meshSettings"]["summary"] }
+    });
+    expect(renderPanel("mesh", { study: withFolded(1) })).toMatch(/<p class="panel-warning" role="alert">.*?1 Tet10 element has det J ≤ 0 at a solver Gauss point: it is folded over, and the solver will reject it\. Generate the mesh at another element size\./);
+    expect(renderPanel("mesh", { study: withFolded(0) })).not.toContain("det J");
   });
 
   test("offers to show the generated mesh only when a real volume mesh exists", () => {

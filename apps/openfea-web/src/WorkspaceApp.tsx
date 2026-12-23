@@ -3,12 +3,12 @@ import type { DisplayModel, Project, Study } from "@openfea/schema";
 import type { WorkspaceInitialAction } from "./App";
 import { shouldShowStartScreen } from "./appShellState";
 import { readAutosavedThemeMode } from "./autosaveStorage";
-import { BottomPanel, studySummaryLine } from "./components/BottomPanel";
 import { NEW_START, StartScreen, type StartInput } from "./components/StartScreen";
 import { AnswerStrip } from "./components/workspace/AnswerStrip";
 import { InspectorPane } from "./components/workspace/InspectorPane";
 import { OutlinePane } from "./components/workspace/OutlinePane";
 import { FirstStudyScreen } from "./components/workspace/StudyTypePicker";
+import { SheetRow, TableSheet } from "./components/workspace/TableSheet";
 import { OUTLINE_DRAWER_QUERY, TopBar } from "./components/workspace/TopBar";
 import { ViewerPane } from "./components/workspace/ViewerPane";
 import { ReplacementQuestion, WorkspaceDialogs } from "./components/workspace/WorkspaceDialogs";
@@ -17,7 +17,7 @@ import { useKeepFocus } from "./hooks/useKeepFocus";
 import { useMediaQuery } from "./hooks/useMediaQuery";
 import { createProjectStorage, type OpenedProject } from "./state/projectStorage";
 import { createWorkspace, useWorkspace, useWorkspaceState, WorkspaceContext, type Workspace } from "./state/workspace";
-import { isSolverRunning, patchSlice, studyOf, withMessage, type WorkspaceState } from "./state/workspaceState";
+import { isSolverRunning, patchSlice, studyOf, withMessage } from "./state/workspaceState";
 
 interface WorkspaceAppProps {
   /** What the start screen was asked for. Without it the last open project is restored. */
@@ -145,8 +145,11 @@ function NoStudyWorkspace({ project }: { project: Project }) {
   return (
     <div className={`app-shell theme-${themeMode}`}>
       <TopBar project={project} hasStudy={false} />
-      <FirstStudyScreen />
-      <StatusBar study={null} />
+      <div className="workspace without-study">
+        <FirstStudyScreen />
+        <TableSheet study={null} />
+      </div>
+      <SheetRow study={null} />
       <WorkspaceDialogs />
     </div>
   );
@@ -177,32 +180,10 @@ function StudyWorkspace({ project, displayModel, viewerModel, study }: { project
         <AnswerStrip />
         <ViewerPane displayModel={viewerModel} study={study} />
         <InspectorPane project={project} displayModel={displayModel} study={study} />
+        <TableSheet study={study} />
       </main>
-      <StatusBar study={study} />
+      <SheetRow study={study} />
       <WorkspaceDialogs />
     </div>
   );
-}
-
-function StatusBar({ study }: { study: Study | null }) {
-  const { select, clearLog } = useWorkspace();
-  const messages = useWorkspaceState((state) => state.messages);
-  const solverStatus = useWorkspaceState((state) => solverStatusOf(state, select));
-  return (
-    <BottomPanel
-      status={messages.status}
-      logs={messages.logs}
-      solverStatus={solverStatus}
-      studySummary={study ? studySummaryLine(study) : undefined}
-      onClearLogs={clearLog}
-    />
-  );
-}
-
-function solverStatusOf(state: WorkspaceState, select: Workspace["select"]): string {
-  if (isSolverRunning(state)) return "Running";
-  if (state.mesh.active) return "Meshing";
-  if (select.runError(state)) return "Error";
-  if (select.resultsOutdatedBy(state)) return "Outdated";
-  return select.resultDisplayEligible(state) ? "Complete" : "Idle";
 }

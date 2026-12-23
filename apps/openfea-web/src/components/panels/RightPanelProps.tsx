@@ -11,7 +11,7 @@ import type { ModelBody } from "../../modelBodies";
 
 import type { OpenEdits } from "../../state/openEdits";
 import type { StepId } from "../../state/steps";
-import type { DraftState } from "../../state/workspaceState";
+import type { DraftState, SetupState, SheetTab } from "../../state/workspaceState";
 import type { EntryActions } from "../../state/entryActions";
 import type { EntryRef, EntryType } from "../../state/entryCommands";
 import type { EntryKind } from "../../state/outline";
@@ -19,9 +19,10 @@ import { type SectionPlaneState } from "../../workspaceViewTypes";
 import { type ResolvedResultProbe } from "../../resultSelection";
 import { type SampleAnalysisType, type SampleModelId } from "../../lib/api";
 import type { WasmMeshPhaseProgress } from "../../lib/wasmMeshing";
-import { type ConvergenceProbe } from "../../meshConvergence";
 import type { Answer, AnswerPlace, OpenPointId } from "../../state/answer";
 import type { AnswerButton } from "../../state/answerActions";
+import type { MeshCheck } from "../../state/meshCheck";
+import type { Gap } from "../../state/gaps";
 import type { MeshSizing } from "../../state/meshCommands";
 import type { NaturalFrequencies } from "../../state/naturalFrequencies";
 import type { SolverSettingsPatch } from "../../state/solverSettings";
@@ -50,10 +51,13 @@ export interface RightPanelProps {
   answer?: Answer | null;
   /** What the answer offers and the strip has no room for. */
   answerActions?: readonly AnswerButton[];
+  /** What keeps the study from running, and what the faces of the part say about its setup. */
+  gaps?: readonly Gap[];
+  setup?: Pick<SetupState, "isChecking" | "findings">;
   onAnswerAction?: (action: AnswerButton["action"]) => void;
   onGoalChange?: (goal: StudyGoal) => void;
   onShowPlace?: (place: AnswerPlace) => void;
-  onAcceptPoint?: (point: OpenPointId, reason: string) => void;
+  onAcceptPoint?: (point: OpenPointId, reason: string, judgedFromMm?: number) => boolean;
   onWithdrawAcceptance?: () => void;
   resultProbes?: ResolvedResultProbe[];
   resultProbeLimitReached?: boolean;
@@ -142,10 +146,8 @@ export interface RightPanelProps {
   onMeshLocalSizingChange?: (localSizing: MeshLocalSize[]) => void;
   onCancelMesh?: () => void;
   meshPhaseProgress?: WasmMeshPhaseProgress | null;
-  /** Mesh view highlights the summary's worst elements (plan 036 R2.1). */
-  showWorstMeshElements?: boolean;
-  onShowWorstMeshElementsChange?: (show: boolean) => void;
-  onRunMeshConvergence?: (caseId: string, probe?: ConvergenceProbe) => void;
+  meshCheck?: MeshCheck | null;
+  onRunMeshConvergence?: (caseId: string) => void;
   /** Stops a running convergence ladder (its in-flight mesh or solve worker); no record is saved. */
   onCancelMeshConvergence?: () => void;
   convergenceBusy?: boolean;
@@ -175,6 +177,8 @@ export interface RightPanelProps {
   onResultPlaybackFpsChange?: (fps: number) => void;
   onResultPlaybackReverseLoopChange?: (enabled: boolean) => void;
   onStepSelect: (step: StepId) => void;
+  /** Opens a table of the sheet under the part. */
+  onOpenSheet?: (tab: SheetTab) => void;
 }
 
 export const EMPTY_PARAMETERS: Record<string, unknown> = {};

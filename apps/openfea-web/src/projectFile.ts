@@ -11,6 +11,8 @@ export interface SolverSurfaceMesh {
   source?: string;
   nodeMap?: number[];
   volumeNodeCount?: number;
+  /** For each node the distances past which its stress is left out around the places where it belongs to the mesh. Absent in results of earlier versions. */
+  distancesMm?: { corner?: number[]; held_edge?: number[] };
 }
 
 export interface EmbeddedModelFile {

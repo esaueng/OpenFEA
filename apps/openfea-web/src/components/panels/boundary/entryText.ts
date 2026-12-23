@@ -10,6 +10,7 @@ import { equivalentForceForLoad, payloadObjectForLoad, STANDARD_GRAVITY } from "
 import { sampleSolidVolumeMm3 } from "../../../modelPanelState";
 import { isManagedNamedSelection } from "../../../namedSelections";
 import { entryName, sameLoadAs, storedQuantity, type Entry, type EntryRef } from "../../../state/entryCommands";
+import { OPPOSING_FACE_TASK } from "../../../state/gaps";
 import { inStoredUnit } from "../../../state/outline";
 import { stepFaceLabelForUnits } from "../../../stepFaceLabels";
 import { displayFacesForEntry, supportDescriptionInGlobalAxes } from "../../../supportDescriptions";
@@ -73,7 +74,7 @@ export function loadWarnings(load: Load, { study, displayModel }: EntryContext):
   return [
     ...(fixed ? [`This pressure acts ${pressureDirectionText(load, displayFacesForEntry(study, displayModel, load), displayModel)}, which is not square to its face, so the solver applies it as a traction. Choose a side to make it act square to the face.`] : []),
     ...(place ? [place] : []),
-    ...(load.type === "bolt_preload" && !load.parameters.secondarySelectionRef ? ["Choose the face it pulls against."] : []),
+    ...(load.type === "bolt_preload" && !load.parameters.secondarySelectionRef ? [`${OPPOSING_FACE_TASK}.`] : []),
     ...(twin ? [`${entryName(study, { kind: "load", id: twin.id })} is the same load on the same ${displayFacesForEntry(study, displayModel, load).length > 1 ? "faces" : "face"}. Both count.`] : [])
   ];
 }

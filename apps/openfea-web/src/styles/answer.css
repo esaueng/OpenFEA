@@ -28,6 +28,26 @@
   overflow-wrap: break-word;
 }
 
+.answer-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--sp-3);
+}
+
+.answer-gaps {
+  min-height: var(--control-h-sm);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  color: var(--color-warning);
+  font-size: var(--fs-base);
+}
+
+.answer-gaps:hover {
+  text-decoration: underline;
+}
+
 .answer-sentence {
   color: var(--color-text);
   font-size: var(--fs-xl);
@@ -51,7 +71,7 @@
   color: var(--color-success);
 }
 
-.answer-strip:is([data-sign="undecided"], [data-sign="missing"], [data-sign="outdated"]) strong {
+.answer-strip:is([data-sign="undecided"], [data-sign="outdated"]) strong {
   color: var(--color-warning);
 }
 
@@ -67,12 +87,25 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Two lines at most; the result panel has all of it. A failure has no other place, so it is never cut. */
-.answer-strip:not([data-sign="problem"], [data-sign="missing"]) .answer-reason {
+/* Two lines at most where the result panel has all of it. What has no other place is never cut. */
+.answer-strip:is([data-sign="met"], [data-sign="probable"], [data-sign="undecided"], [data-sign="missed"], [data-sign="outdated"]) .answer-reason {
   display: -webkit-box;
   overflow: hidden;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
+}
+
+.answer-why {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--sp-2);
+}
+
+.answer-why .text-button {
+  min-height: 24px;
+  padding: 0;
+  font-size: var(--fs-sm);
 }
 
 .answer-actions {
@@ -133,18 +166,20 @@
     font-size: var(--fs-lg);
   }
 
-  /* The result panel leaves out what the answer still asks for. */
-  .answer-strip:not([data-sign="problem"], [data-sign="missing"], [data-sign="probable"]) .answer-reason:not(.is-progress) {
+  /* The result panel has these; it leaves out what a probable answer still asks for. */
+  .answer-strip:is([data-sign="met"], [data-sign="undecided"], [data-sign="missed"], [data-sign="outdated"]) .answer-why {
     display: none;
   }
 
   .answer-actions {
     flex: 0 1 auto;
+    flex-wrap: wrap;
   }
 }
 
 @media (max-width: 640px), (pointer: coarse) {
-  .answer-actions button {
+  .answer-actions button,
+  .answer-gaps {
     min-height: var(--control-h-touch);
   }
 }

@@ -42,6 +42,15 @@ describe("the command list", () => {
     }
   });
 
+  test("opens each table of the sheet, by what it is about too", async () => {
+    const { commands, command, store } = await opened();
+    for (const [word, tab] of [["convergence", "mesh_check"], ["history", "runs"], ["jacobian", "element_shapes"], ["errors", "log"]]) {
+      expect(found(commands(), word!), word).toContain(`table:${tab}`);
+    }
+    command("table:runs").run();
+    expect(store.getState().sheet.tab).toBe("runs");
+  });
+
   test("adding a load opens the Loads section, which offers that type first for the next picked face", async () => {
     const { command, store, study } = await opened();
     const { loads } = study();

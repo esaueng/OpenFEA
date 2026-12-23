@@ -43,6 +43,8 @@ function panelData({ select }: Workspace): (state: WorkspaceState) => Omit<Panel
       resultControlsBusy: exports.capturing,
       answer: select.answer(state),
       answerActions: select.panelActions(state),
+      gaps: select.gaps(state),
+      setup: state.setup,
       safetyFactorBasis: isStructuralStudy(studyOf(state)) ? select.safetyFactorBasis(state) : undefined,
       resultVariants: data?.variantRefs,
       activeResultVariantId: data?.activeVariantId,
@@ -72,7 +74,7 @@ function panelData({ select }: Workspace): (state: WorkspaceState) => Omit<Panel
       modelBodies: viewer.modelBodies,
       selectedBodyId: bodyIdForFace(viewer.modelBodies, selection.primaryFaceId) ?? null,
       meshPhaseProgress: mesh.active?.progress ?? null,
-      showWorstMeshElements: viewer.showWorstMeshElements,
+      meshCheck: select.meshCheck(state),
       meshError: select.meshError(state),
       convergenceBusy: mesh.convergence !== null,
       convergenceProgress: mesh.convergence?.progress ?? "",
@@ -102,6 +104,7 @@ function panelHandlers(workspace: Workspace): Omit<PanelHandlers, "onSampleModel
   }
   return {
     onStepSelect: selection.goToStep,
+    onOpenSheet: workspace.openSheet,
     onOpenEntry: selection.openEntry,
     onEntryCursorTaken: () => viewer.setDraft({ cursor: null }),
     onFinerMeshMade: () => viewer.setDraft({ finerFaceId: null }),
@@ -137,7 +140,6 @@ function panelHandlers(workspace: Workspace): Omit<PanelHandlers, "onSampleModel
     onShowMesh: (show) => viewer.setPlainView(show ? "mesh" : null),
     onSectionPlaneChange: (sectionPlane) => viewer.setViewer({ sectionPlane }),
     onHighlightBody: (highlightedBodyId) => viewer.setViewer({ highlightedBodyId }),
-    onShowWorstMeshElementsChange: (showWorstMeshElements) => viewer.setViewer({ showWorstMeshElements }),
     onSelectedModeIndexChange: viewer.selectMode,
     onToggleDimensions: viewer.toggleDimensions,
     onRemoveResultProbe: viewer.removeProbe,
@@ -145,7 +147,7 @@ function panelHandlers(workspace: Workspace): Omit<PanelHandlers, "onSampleModel
 
     onGenerateMesh: () => void meshes.generate(),
     onCancelMesh: meshes.cancel,
-    onRunMeshConvergence: (caseId, probe) => void meshes.runConvergence(caseId, probe),
+    onRunMeshConvergence: (caseId) => void meshes.runConvergence(caseId),
     onCancelMeshConvergence: meshes.cancelConvergence,
 
     onResultFrameChange: playback.showFrame,

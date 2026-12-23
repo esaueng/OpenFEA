@@ -18,8 +18,8 @@ import { isPartialFixedSupport } from "./supportDescriptions";
 import { loadDisplayLabels } from "./supportLabels";
 
 /**
- * Non-blocking Run-panel warnings (plan 036 Release A). Unlike readiness rows
- * (runReadiness.ts) these never gate Run: they tell the user what a run will
+ * Non-blocking Run-panel warnings (plan 036 Release A). Unlike gaps
+ * (state/gaps.ts) these never gate Run: they tell the user what a run will
  * cost or where the element choice limits accuracy, before they wait for it.
  */
 export interface RunAdvisory {

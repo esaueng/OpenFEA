@@ -1,7 +1,8 @@
 import { describe, expect, test } from "vitest";
 import { extractBoundarySurfaceFacets, solverSurfaceMeshFromModel, type OpenFEAModelJson } from "@openfea/core";
 import { peakStressNode } from "./peakStressSite";
-import { locatePeakStress, mapStressRegions, regionPeaks } from "./stressRegions";
+import { stressBeyond } from "./stressCurve";
+import { distancesOnSurface, locatePeakStress, mapStressRegions, regionPeaks } from "./stressRegions";
 
 type Vec3 = [number, number, number];
 
@@ -212,5 +213,129 @@ describe("stress regions", () => {
       // 0.4 of the base, which is thinner than the post.
       expect(edges[0]!.bandWidth).toBeCloseTo(1.2, 9);
     }
+  });
+
+  describe("at other distances", () => {
+    /** The nearest corner node of each element to something. */
+    const nearestNode = (model: OpenFEAModelJson, distance: (point: Vec3) => number) => {
+      const { connectivity } = model.elementBlocks[0]!;
+      return Array.from({ length: connectivity.length / 4 }, (_, element) =>
+        Math.min(...connectivity.slice(element * 4, element * 4 + 4).map((node) => distance(model.nodes.coordinates.slice(node * 3, node * 3 + 3) as unknown as Vec3))));
+    };
+    const fromCorner = ([x, , z]: Vec3) => Math.hypot(x - 3, z - 3);
+    /** The held face is 3 by 2 mm: 0.4 of the 3 mm leg on two of its sides, on the others 0.4 of the 2 mm of depth, which count 1.5 times. */
+    const fromHeldEdge = ([x, y, z]: Vec3) => {
+      const beside = Math.max(x - 3, 0);
+      return Math.min(Math.hypot(Math.min(x, Math.abs(3 - x)), 10 - z), 1.5 * Math.hypot(beside, Math.min(y, 2 - y), 10 - z));
+    };
+    const highest = (values: readonly number[], keep: (element: number) => boolean) => Math.max(...values.filter((_, element) => keep(element)));
+
+    test.each([1, 0.5])("each value is the highest stress beyond its distance, with the other place left out as usual (%d mm cells)", (cell) => {
+      const model = withFaces(lOf(cell), planeOf);
+      const stress = stressIn(model);
+      const regions = regionPeaks(model, mapStressRegions(model), { stress });
+      const [toCorner, toHeldEdge] = [nearestNode(model, fromCorner), nearestNode(model, fromHeldEdge)];
+      // The mean side of an element: three sides of a cell, two diagonals of its faces and the one through it.
+      const elementSize = (cell * (3 + 2 * Math.SQRT2 + Math.sqrt(3))) / 6;
+      for (const [region, own, other] of [["corner", toCorner, toHeldEdge], ["held_edge", toHeldEdge, toCorner]] as const) {
+        const { usualMm, meshMm, steps } = regions[region]!.curve!;
+        expect(usualMm).toBe(1.2);
+        // The next of the distances above the size of the highest element, 0.63 mm, which counts 1.5 times at the thinner sides of the held face.
+        expect(meshMm).toBe(cell === 1 ? 1.2 : region === "corner" ? 0.71 : 1);
+        for (const distance of [0, 0.01, 0.13, 0.5, 1, 1.1, 1.2, 1.6, 2, 3.2, 5, 5.6]) {
+          // An element in both bands is the corner's. One that lies exactly as far away is beyond, except from the usual distance.
+          const isOther = (element: number) => other[element]! <= 1.2 && (region === "held_edge" || own[element]! > 1.2);
+          const isBeyond = (element: number) => distance === 0 || own[element]! > distance || (own[element] === distance && distance !== 1.2) || (own[element]! <= 1.2 && distance < Math.min(1.2, elementSize));
+          expect(stressBeyond({ usualMm, meshMm, steps }, distance).stress).toBe(highest(stress, (element) => !isOther(element) && isBeyond(element)));
+        }
+        expect(steps[0]).toMatchObject({ fromMm: 0, stress: highest(stress, (element) => !(other[element]! <= 1.2 && (region === "held_edge" || own[element]! > 1.2))) });
+        expect(stressBeyond({ usualMm, meshMm, steps }, usualMm).stress).toBe(regions.rest!.stress);
+        for (const [index, { fromMm, stress: value }] of steps.slice(1).entries()) {
+          expect(fromMm).toBeGreaterThan(steps[index]!.fromMm);
+          expect(value).toBeLessThan(steps[index]!.stress);
+        }
+      }
+      expect(regions.corner!.curve!.steps[0]!.stress).toBe(Math.max(...stress));
+    });
+
+    test("with two walls the same share of each one's own distance is meant, and the wider one is named", () => {
+      // Ribs 2 and 5 mm thick on a block 12 mm thick: 0.8 and 2 mm.
+      const model = withFaces(voxelModel([24, 2, 24], (x, _y, z) => z < 12 || (x >= 4 && x < 6) || (x >= 14 && x < 19), (_x, _y, z) => z === 0, ["z"]), planeOf);
+      const share = nearestNode(model, ([x, , z]) => Math.min(...[4, 6].map((corner) => Math.hypot(x - corner, z - 12) / 0.8), ...[14, 19].map((corner) => Math.hypot(x - corner, z - 12) / 2)));
+      const stress = share.map((value, element) => 100 / (1 + value) + element * 1e-6);
+      const { corner, rest } = regionPeaks(model, mapStressRegions(model), { stress });
+      expect(corner!.curve!.usualMm).toBeCloseTo(2, 9);
+      expect(stressBeyond(corner!.curve!, 2).stress).toBe(rest!.stress);
+      expect(rest!.stress).toBe(highest(stress, (element) => share[element]! > 1));
+      expect(stressBeyond(corner!.curve!, 5).stress).toBe(highest(stress, (element) => share[element]! > 2.5 - 1e-9));
+    });
+
+    test("a part gives the same curve however it lies and in whatever unit it is solved", () => {
+      // Elements of different sizes along the corner, so that a node between two of them is as near to both.
+      const uneven = withFaces(lOf(0.5), planeOf);
+      const moved = (place: (point: Vec3) => Vec3, solverUnits = uneven.coordinateSystem!.solverUnits): OpenFEAModelJson => ({
+        ...uneven,
+        coordinateSystem: { ...uneven.coordinateSystem!, solverUnits },
+        nodes: { coordinates: Array.from({ length: uneven.nodes.coordinates.length / 3 }, (_, node) => {
+          const [x, y, z] = uneven.nodes.coordinates.slice(node * 3, node * 3 + 3) as unknown as Vec3;
+          return place([x, y * y, z]);
+        }).flat() }
+      });
+      const stress = stressIn(uneven).map((_, element) => 1 + ((element * 37) % 101) + element * 1e-3);
+      const curves = (model: OpenFEAModelJson) => {
+        const { corner, held_edge: heldEdge } = regionPeaks(model, mapStressRegions(model), { stress });
+        return [corner!.curve!, heldEdge!.curve!].map(({ usualMm, meshMm, steps }) => [usualMm.toFixed(6), meshMm.toFixed(6), ...steps.map((step) => [step.fromMm, step.stress])]);
+      };
+      const [cos, sin] = [Math.cos(0.7), Math.sin(0.7)];
+      const expected = curves(moved((point) => point));
+      expect(curves(moved(([x, y, z]) => [cos * x - sin * y + 30, sin * x + cos * y - 30, z + 7]))).toEqual(expected);
+      expect(curves(moved((point) => point.map((value) => value / 1000) as Vec3, "m-N-s-Pa"))).toEqual(expected);
+    });
+
+    test("where bodies differ in strength the lowest safety factor stands for what lies beyond", () => {
+      const model = withFaces(lOf(0.5), planeOf);
+      const stress = stressIn(model);
+      const distance = nearestNode(model, fromCorner);
+      const weak = distance.findIndex((value) => value > 2.1 && value < 2.3);
+      const safetyFactor = stress.map((value, element) => (element === weak ? 20 : 1000) / value);
+      const { curve } = regionPeaks(model, mapStressRegions(model), { stress, safetyFactor }).corner!;
+      expect(stressBeyond(curve!, 1.2)).toMatchObject({ stress: stress[weak], safetyFactor: safetyFactor[weak] });
+      expect(stressBeyond(curve!, 2.5).safetyFactor).toBeGreaterThan(safetyFactor[weak]!);
+    });
+
+    test("a part with neither a corner nor a held edge has no curve", () => {
+      const model = voxelModel([6, 2, 2], () => true, (x) => x === 0, ["x"]);
+      const regions = regionPeaks(model, mapStressRegions(model), { stress: evenly(model) });
+      expect(Object.keys(regions)).toEqual(["rest"]);
+      expect(distancesOnSurface(solverSurfaceMeshFromModel(model), model, mapStressRegions(model))).toEqual({});
+    });
+
+    test.each([1, 0.5])("outside what the surface marks as left out no stress is higher than the one judged, in whatever frame it is drawn (%d mm cells)", (cell) => {
+      const model = withFaces(lOf(cell), planeOf);
+      const surface = solverSurfaceMeshFromModel(model);
+      const drawn = { ...surface, coordinateSpace: "display_model" as const, nodes: surface.nodes.map((node) => node.map((value) => value * 7 - 3) as Vec3) };
+      const map = mapStressRegions(model);
+      const leftOutPast = distancesOnSurface(drawn, model, map);
+      const elementsAt = surface.nodeMap.map(() => new Set<number>());
+      model.elementBlocks[0]!.connectivity.forEach((node, index) => elementsAt[surface.nodeMap.indexOf(node)]?.add(Math.floor(index / 4)));
+      const regionOf = (element: number) => map.edges[map.edgeOfElement[element]!]?.region;
+      const stress = stressIn(model).map((value, element) => value + ((element * 37) % 101) / 10);
+      const regions = regionPeaks(model, map, { stress });
+      for (const region of ["corner", "held_edge"] as const) {
+        const { usualMm, steps } = regions[region]!.curve!;
+        for (const distance of [0, 0.3, 1, usualMm, 1.6, 3, 5.5]) {
+          const judged = stressBeyond(regions[region]!.curve!, distance).stress;
+          leftOutPast[region]!.forEach((past, node) => {
+            const around = [...elementsAt[node]!].filter((element) => regionOf(element) === undefined || regionOf(element) === region);
+            if (past >= distance) expect(highest(stress, (element) => around.includes(element))).toBeLessThanOrEqual(judged);
+          });
+        }
+        // At the usual distance it is the elements that the solve keeps apart, no more and no less.
+        leftOutPast[region]!.forEach((past, node) => expect(past < usualMm).toBe([...elementsAt[node]!].some((element) => regionOf(element) === region)));
+        // Nearer than the elements are large nothing is left out, as the curve has it.
+        expect(Math.min(...leftOutPast[region]!)).toBeGreaterThanOrEqual(steps[0]!.fromMm);
+        expect(leftOutPast[region]!.some((past) => past < 0.3)).toBe(false);
+      }
+    });
   });
 });

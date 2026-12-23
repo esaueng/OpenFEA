@@ -7,10 +7,10 @@ import { colorScaleSettingFromDisplay } from "./colorScale";
 import { withDefaultView, withPlainView } from "./navigation";
 import type { ResultQuantity } from "./resultView";
 import type { WorkspaceRuntime } from "./runtime";
-import { patchSlice, withMessage, type DraftState, type PlainView, type ViewerState } from "./workspaceState";
+import { dimensionsShown, patchSlice, withMessage, type DraftState, type PlainView, type ViewerState } from "./workspaceState";
 
 /** Fields a control sets directly, with nothing else to keep in step. */
-type ViewerSettings = Partial<Pick<ViewerState, "projectionMode" | "resultMode" | "stressComponent" | "sectionPlane" | "stressExaggeration" | "deformationScaleMode" | "showWorstMeshElements" | "highlightedBodyId" | "renderBounds">>;
+type ViewerSettings = Partial<Pick<ViewerState, "projectionMode" | "resultMode" | "stressComponent" | "sectionPlane" | "stressExaggeration" | "deformationScaleMode" | "highlightedBodyId" | "renderBounds" | "judgeLine">>;
 
 export function createViewerActions({ store, select }: WorkspaceRuntime) {
   return {
@@ -27,6 +27,11 @@ export function createViewerActions({ store, select }: WorkspaceRuntime) {
       store.update((state) => withPlainView(state, view));
     },
 
+    /** Draws elements over the mesh, the only view that shows them. */
+    markElements(markedElements: ViewerState["markedElements"]): void {
+      store.update((state) => patchSlice(markedElements ? withPlainView(state, "mesh") : state, "viewer", { markedElements }));
+    },
+
     /** A stress measure stays chosen while another quantity is shown. */
     showQuantity({ resultMode, stressComponent }: Pick<ResultQuantity, "resultMode" | "stressComponent">): void {
       store.update((state) => patchSlice(withPlainView(state, null), "viewer", { resultMode, ...(stressComponent ? { stressComponent } : {}) }));
@@ -41,7 +46,10 @@ export function createViewerActions({ store, select }: WorkspaceRuntime) {
     },
 
     toggleDimensions(): void {
-      store.update((state) => patchSlice(state, "viewer", { showDimensions: !state.viewer.showDimensions }));
+      store.update((state) => {
+        const isShown = dimensionsShown(state);
+        return patchSlice(isShown ? patchSlice(state, "imports", { drawsSize: false }) : state, "viewer", { showDimensions: !isShown });
+      });
     },
 
     fitDefaultView(): void {

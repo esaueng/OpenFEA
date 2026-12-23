@@ -69,6 +69,63 @@
   line-height: var(--lh-normal);
 }
 
+/* ---- Before a run ---- */
+
+.before-run ul {
+  margin: var(--sp-15) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.before-run li + li {
+  border-top: var(--border-thin);
+}
+
+.before-run li > button,
+.before-run li:not(:has(> button)) {
+  width: 100%;
+  min-height: var(--control-h-lg);
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-15) 0;
+  text-align: left;
+}
+
+.before-run li > button:hover {
+  background: var(--color-surface-2);
+}
+
+.before-run li svg {
+  flex: none;
+}
+
+.before-run li span {
+  min-width: 0;
+  flex: 1;
+}
+
+.before-run li small {
+  display: block;
+  color: var(--color-text-muted);
+}
+
+.before-run li strong {
+  color: var(--color-text-muted);
+  font-weight: var(--fw-regular);
+  text-align: right;
+}
+
+.before-run-open {
+  color: var(--color-warning);
+}
+
+@media (max-width: 640px), (pointer: coarse) {
+  .before-run li > button {
+    min-height: var(--control-h-touch);
+  }
+}
+
 /* ---- Goal against found ---- */
 
 .goal-findings table {
@@ -79,6 +136,7 @@
 }
 
 .goal-findings table .text-button {
+  display: flex;
   padding-inline: 0;
   font-size: var(--fs-sm);
 }

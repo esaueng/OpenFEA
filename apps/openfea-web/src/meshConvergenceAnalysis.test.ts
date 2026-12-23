@@ -95,6 +95,18 @@ describe("mesh convergence analysis", () => {
     expect(analyzeConvergence(ladder(() => 1, (h) => 12 * h ** 0.2)).peak_stress.verdict).toBe("not_converged");
   });
 
+  test("a finer mesh is only advised where it can settle the value", () => {
+    // Order 0.8, still far from its estimate.
+    const { displacement, peak_stress: stress } = analyzeConvergence(ladder((h) => 1 - 0.5 * h ** 0.8, (h) => 12 - 8 * h ** 0.8));
+    expect(stress.verdict).toBe("not_converged");
+    expect(describeConvergence(stress, "SI", "elsewhere")).toContain("Refine further before using it.");
+    expect(describeConvergence(displacement, "SI", "inside_corner")).toContain("Refine further before using it.");
+    for (const site of ["inside_corner", "support_edge"] as const) {
+      expect(describeConvergence(stress, "SI", site)).toContain("has no finite stress. Read the stress a few elements away from it");
+      expect(describeConvergence(stress, "SI", site)).not.toContain("Refine");
+    }
+  });
+
   test("accepts oscillating values only inside the tolerance band", () => {
     const wobble = (amplitude: number) => (h: number) => 1 + (h === SIZES[1] ? amplitude : 0);
     expect(analyzeConvergence(ladder(wobble(0.01), () => 10)).displacement.verdict).toBe("converged");

@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import type { DisplayModel, MeshConvergenceRecord, Project, ResultProvenance, RunVariantResult, SolveRecord, StressRegions, StructuralResultSummary, Study } from "@openfea/schema";
 import { convergenceSetupFingerprint } from "../meshConvergence";
 import { answerFor, type Answer, type AnswerInput } from "./answer";
+import { placeText, pointDetails } from "./answerWords";
 import { setupFingerprint } from "./runInputs";
 
 type StaticStudy = Extract<Study, { type: "static_stress" }>;
@@ -242,6 +243,33 @@ describe("no", () => {
   });
 });
 
+describe("a part that a run left free to move", () => {
+  const loose: Partial<StructuralResultSummary> = { diagnostics: [{ id: "unconstrained-motion", severity: "warning", source: "solver", message: "", suggestedActions: [] }] };
+  const asks = (goal: StaticStudy["goal"]) => studyWith({ goal });
+
+  test.each([["below", 0.05], ["above", 0.2]])("leaves a movement %s the limit undecided, and says what to hold", (_name, movement) => {
+    const answer = down({ stress: { rest: 60 }, movement, summary: loose }, [check("down", [SETTLED], ["rest"])], asks({ safetyFactor: 2, maxDisplacementMm: 0.1 }));
+    expect(answer).toMatchObject({
+      kind: "undecided", sentence: "Nothing holds the part in some direction, so how far it moves is not known.",
+      goals: [{ quantity: "safety_factor", state: "met" }, { quantity: "movement", state: "open" }], next: [{ id: "go_to", step: "supports" }, { id: "report" }]
+    });
+    expect(answer.loadMultiplier).toBeUndefined();
+  });
+
+  test("is judged on its stress, with a note on the movement", () => {
+    const answer = down({ stress: { rest: 60 }, summary: loose }, [check("down", [SETTLED], ["rest"])]);
+    expect(answer.kind).toBe("yes");
+    expect(answer.reasons.at(-1)).toContain("how far it moves is not known");
+    expect(down({ stress: { rest: 160 }, movement: 0.2, summary: loose }, [], asks({ safetyFactor: 2, maxDisplacementMm: 0.1 }))).toMatchObject({ kind: "no", sentence: "Safety factor 1.725, asked 2.", goals: [{ state: "missed" }, { state: "open" }] });
+    expect(down({ stress: { rest: 60 }, summary: loose }, [], asks({})).reasons[0]).toContain("how far it moves is not known");
+  });
+
+  test("still misses the goal by another load case that is held", () => {
+    const answer = ask({ result: resultOf(variant("down", { stress: { rest: 60 }, movement: 0.3, summary: loose }), variant("side", { stress: { rest: 60 }, movement: 0.2 })), study: asks({ maxDisplacementMm: 0.1 }) });
+    expect(answer).toMatchObject({ kind: "no", sentence: "Moves 0.2 mm for Side, allowed 0.1 mm.", cases: [{ state: "open" }, { state: "missed" }] });
+  });
+});
+
 describe("what finer meshes say, for the checks of the result", () => {
   test.each<[string, Answer, string, string]>([
     ["not compared", down({ stress: { rest: 60 } }), "Not compared", "has not been checked yet"],
@@ -256,7 +284,7 @@ describe("undecided", () => {
   test("a sharp corner with no settled value, with the room the rest has", () => {
     const answer = down({ stress: { corner: 110, rest: 62 } });
     expect(answer).toMatchObject({ kind: "undecided", word: "Undecided", sentence: "Safety factor 4.452 away from the sharp corner, asked 2." });
-    expect(answer.openPoints).toEqual([{ id: "corner", note: expect.stringContaining("grows without limit"), stress: "110 MPa", safetyFactor: "2.509", leftOutWithin: "4 mm", place: { region: "corner", pointMm: [1, 2, 3] }, blocks: true }]);
+    expect(answer.openPoints).toEqual([{ id: "corner", note: expect.stringContaining("grows without limit"), stress: "110 MPa", safetyFactor: "2.509", leftOutWithin: { mm: 4, text: "4 mm" }, place: { region: "corner", pointMm: [1, 2, 3] }, blocks: true }]);
     expect(answer.reasons.slice(1)).toEqual(["The sharp corner would miss the goal only above 2.226 times the highest stress of the rest.", "Highest stress 62 MPa away from the sharp corner, 138 MPa allowed."]);
     expect(answer.goals).toMatchObject([{ state: "open" }]);
     expect(answer.next).toEqual([{ id: "use_part_with_fillets" }, { id: "accept", point: "corner" }, { id: "check_finer_meshes", caseId: "down" }, { id: "report" }]);
@@ -446,7 +474,7 @@ describe("room", () => {
   test("ten times the asked factor lets an open corner stand, and names it", () => {
     const answer = down({ stress: { corner: 60, rest: 13 } });
     expect(answer).toMatchObject({ kind: "probably", openPoints: [{ id: "corner", blocks: false }] });
-    expect(answer.reasons).toContain("Stress at the sharp corner has no settled value, but with at least 10 times the asked safety factor it does not stand in the way.");
+    expect(answer.reasons).toContain("Stress at the sharp corner has no settled value, but the rest of the part has at least 10 times the asked safety factor, so it does not stand in the way.");
     expect(down({ stress: { corner: 60, rest: 14 } }).kind).toBe("undecided");
   });
 
@@ -632,4 +660,174 @@ test("figures are in the units of the project", () => {
   const answer = ask({ result: resultOf(variant("down", { stress: { rest: 60 }, movement: 1.27 })), study, project });
   expect(answer.sentence).toBe("Safety factor 4.6, asked 2. Moves 0.05 in, allowed 0.1 in.");
   expect(answer.reasons.at(-1)).toBe("Highest stress 8.702 ksi, 20.02 ksi allowed.");
+});
+
+describe("the distance from which the stress is judged", () => {
+  type Curve = Array<[fromMm: number, stress: number]>;
+  const at = (stress: number) => ({ stress, safetyFactor: YIELD / stress, pointMm: [stress, 2, 3] as [number, number, number] });
+  /** A place with its curve, the usual distance being 4 mm. */
+  const curved = (values: Curve) => ({ ...at(values[0]![1]), bandMm: 4, curve: { usualMm: 4, meshMm: Math.min(4, values[1]?.[0] ?? 0), steps: values.map(([fromMm, stress]) => ({ fromMm, ...at(stress) })) } });
+  const withCurves = (regions: StressRegions): CaseValues => ({
+    stress: Object.fromEntries(Object.entries(regions).map(([region, peak]) => [region, peak!.stress])),
+    record: { stress: { elementPeak: regions.corner?.stress ?? regions.rest!.stress, regions } }
+  });
+  const corner = (values: Curve, rest = 60): StressRegions => ({ corner: curved(values), rest: at(rest) });
+  /** 276 MPa over the stress: 1.15, 1.84, 4.6 and 9.2. */
+  const STEEP: Curve = [[0, 240], [2, 150], [4, 60], [8, 30]];
+  const from = (judgedFromMm: StaticStudy["judgedFromMm"], study = baseStudy): StaticStudy => ({ ...study, judgedFromMm });
+  const onCorner = (study: StaticStudy, records: MeshConvergenceRecord[] = []) => down(withCurves(corner(STEEP)), records, study);
+  /** The check of these curves on three meshes. */
+  const checkOf = (...meshes: [StressRegions, StressRegions, StressRegions]): MeshConvergenceRecord => {
+    const record = check("down", null, []);
+    return { ...record, rungs: record.rungs.map((rung, mesh) => ({ ...rung, regions: meshes[mesh]!, rawElementPeakVonMises: meshes[mesh]!.corner!.stress })) };
+  };
+
+  test("nobody chose one: the answer is the one without the curve", () => {
+    const { curve: _curve, ...without } = curved(STEEP);
+    expect(onCorner(baseStudy)).toEqual(down(withCurves({ corner: without, rest: at(60) })));
+  });
+
+  test("farther out the point stays open, and every text says from where on", () => {
+    const answer = onCorner(from({ corner: 8 }));
+    expect(answer).toMatchObject({
+      kind: "undecided", sentence: "Safety factor 9.2 from 8 mm beyond the sharp corner, asked 2.",
+      openPoints: [{ id: "corner", blocks: true, judgedFrom: { mm: 8, text: "8 mm" }, leftOutWithin: { mm: 8, text: "8 mm" } }],
+      goals: [{ found: "9.2", place: { region: "rest", pointMm: [30, 2, 3] } }],
+      judgedStress: { value: "30 MPa, safety factor 9.2" }
+    });
+    expect(answer.reasons).toContain("Highest stress 30 MPa from 8 mm beyond the sharp corner, 138 MPa allowed.");
+    expect(placeText({ region: "rest" }, answer.openPoints)).toBe("From 8 mm beyond the sharp inside corner");
+    expect(pointDetails(answer.openPoints[0]!)).toEqual(["Stress within 8 mm of it is left out."]);
+  });
+
+  test("nearer more is judged, and a shortfall there is one", () => {
+    expect(onCorner(from({ corner: 2 }))).toMatchObject({ kind: "no", sentence: "Safety factor 1.84 from 2 mm beyond the sharp corner, asked 2.", goals: [{ state: "missed", place: { pointMm: [150, 2, 3] } }], openPoints: [{ id: "corner" }] });
+    // Between two steps the nearer one counts.
+    expect(onCorner(from({ corner: 3.9 })).goals[0]!.found).toBe("1.84");
+  });
+
+  test("nearer than its elements are large, it says that it is the stress of the corner itself, and a finer mesh helps", () => {
+    const answer = onCorner(from({ corner: 1 }));
+    expect(answer).toMatchObject({ kind: "no", sentence: "Safety factor 1.15 from 1 mm beyond the sharp corner, asked 2." });
+    expect(answer.reasons).toContain("The elements at the sharp corner are too large to show the stress from 1 mm on, so this is the one at the sharp corner itself.");
+    expect(actions(answer)).toEqual(["use_finer_mesh", "report"]);
+    expect(actions(onCorner(from({ corner: 2 })))).toEqual(["report"]);
+    // The highest stress near the corner can also be beyond the distance, as at a hole beside it. A finer mesh does not change that.
+    const beside = corner([[0, 240], [2.5, 60]]);
+    beside.corner!.curve!.meshMm = 1;
+    const atHole = down(withCurves(beside), [], from({ corner: 2 }));
+    expect(atHole).toMatchObject({ kind: "no", next: [{ id: "report" }] });
+    expect(atHole.reasons.join()).not.toContain("too large");
+  });
+
+  test("farther out nothing is hidden: a shortfall that is left out keeps the answer open", () => {
+    // The corner has ample room, a hole 6 mm from it misses the goal.
+    const hole: StressRegions = { corner: { ...curved([[0, 150], [8, 5]]), ...at(10) }, rest: at(150) };
+    expect(down(withCurves(hole))).toMatchObject({ kind: "no" });
+    const answer = down(withCurves(hole), [], from({ corner: 8 }));
+    expect(answer).toMatchObject({ kind: "undecided", openPoints: [{ blocks: true, stress: "150 MPa", safetyFactor: "1.84", place: { pointMm: [150, 2, 3] } }] });
+    expect(answer.openPoints[0]!.note).toContain("On this mesh the highest stress left out is 150 MPa, a safety factor of 1.84.");
+    expect(answer).not.toHaveProperty("loadMultiplier");
+  });
+
+  test("farther out no distance makes an open point stand aside, however little stress is left beyond it", () => {
+    // The corner has 4.6 times its strength. Beyond 16 mm the rest has 34, more than ten times what is asked, from the usual distance on only 6.9.
+    const values = withCurves(corner([[0, 60], [4, 40], [16, 8]], 40));
+    for (const mm of [undefined, 4, 5, 16, 30]) expect(down(values, [], from(mm === undefined ? undefined : { corner: mm }))).toMatchObject({ kind: "undecided", openPoints: [{ blocks: true }] });
+  });
+
+  test("at zero the corner itself is a finding, with the warning that finer meshes raise it", () => {
+    const answer = onCorner(from({ corner: 0 }));
+    expect(answer).toMatchObject({ kind: "no", sentence: "Safety factor 1.15, asked 2.", openPoints: [], goals: [{ place: { region: "corner" } }] });
+    expect(answer.reasons).toContain("Stress at the sharp corner is judged here as it is on this mesh. It rises with every finer mesh.");
+    expect(actions(answer)).toEqual(["use_part_with_fillets", "report"]);
+  });
+
+  test("a finer mesh is not offered for the corner itself, but where the rest still changes", () => {
+    const rising = checkOf(corner([[0, 60], [4, 38]], 38), corner([[0, 80], [4, 39]], 39), corner([[0, 110], [4, 40]], 40));
+    const run = withCurves(corner([[0, 110], [4, 40]], 40));
+    const atCorner = down(run, [rising], from({ corner: 0 }));
+    // One more step like the last one, 27 percent, gives 151 MPa: more than the 138 allowed.
+    expect(atCorner).toMatchObject({ kind: "undecided", openPoints: [] });
+    expect(atCorner.reasons[0]).toContain("one more step like it misses the goal");
+    expect(actions(atCorner)).toEqual(["use_part_with_fillets", "report"]);
+    const withRoom = down(run, [rising], from({ corner: 0 }, studyWith({ goal: { safetyFactor: 1.2 } })));
+    expect(withRoom).toMatchObject({ kind: "probably", meshes: { value: "Still open" }, next: [{ id: "use_part_with_fillets" }, { id: "report" }] });
+    expect(withRoom.reasons[0]).toBe("Stress still changes with the mesh, by 27% in the last step.");
+    const restRises = checkOf(corner([[0, 60], [2, 40]], 38), corner([[0, 80], [2, 60]], 39), corner([[0, 130], [2, 100]], 40));
+    expect(actions(down(withCurves(corner([[0, 130], [2, 100]], 40)), [restRises], from({ corner: 2 })))).toContain("use_finer_mesh");
+  });
+
+  test("a corner that settles needs no warning", () => {
+    const settled = checkOf(corner([[0, 57]], 40), corner([[0, 59.6]], 40), corner([[0, 60]], 40));
+    const answer = down(withCurves(corner([[0, 60]], 40)), [settled], from({ corner: 0 }));
+    expect(answer).toMatchObject({ kind: "yes", sentence: "Safety factor 4.6, asked 2." });
+    expect(answer.reasons.join()).not.toContain("rises with every finer mesh");
+  });
+
+  test("the meshes of a check are compared from the same distance on", () => {
+    const meshes = checkOf(corner([[0, 100], [2, 70]], 20), corner([[0, 140], [2, 80]], 20), corner([[0, 200], [2, 81]], 20));
+    const accepted = accept("corner", from({ corner: 2 }));
+    expect(down(withCurves(corner([[0, 200], [2, 81]], 20)), [meshes], { ...accepted, acceptedPoint: { ...accepted.acceptedPoint!, judgedFromMm: 2 } })).toMatchObject({ kind: "yes", meshes: { value: "Agree" } });
+    const older = { ...meshes, rungs: meshes.rungs.map((rung) => ({ ...rung, regions: regionsOf({ corner: rung.regions!.corner!.stress, rest: 20 }) })) };
+    expect(down(withCurves(corner([[0, 200], [2, 81]], 20)), [older], { ...accepted, acceptedPoint: { ...accepted.acceptedPoint!, judgedFromMm: 2 } }))
+      .toMatchObject({ kind: "probably", next: [{ id: "check_finer_meshes" }, { id: "report" }] });
+  });
+
+  test("an accepted point lapses when more is left out than it was accepted for, and only then", () => {
+    const study = accept("corner");
+    expect(onCorner(study)).toMatchObject({ kind: "probably", openPoints: [{ acceptedReason: "The real part has a 4 mm fillet there" }] });
+    expect(onCorner(from({ corner: 3 }, studyWith({ ...study, goal: { safetyFactor: 1.5 } }))).openPoints[0]).toMatchObject({ acceptedReason: expect.any(String) });
+    const lapsed = onCorner(from({ corner: 8 }, study));
+    expect(lapsed).toMatchObject({ kind: "undecided", openPoints: [{ blocks: true, lapsedReason: "The real part has a 4 mm fillet there", lapsedFrom: "4 mm" }] });
+    expect(lapsed.openPoints[0]).not.toHaveProperty("acceptedReason");
+    expect(pointDetails(lapsed.openPoints[0]!)[1]).toBe("It was accepted with less left out, only within 4 mm of it: The real part has a 4 mm fillet there");
+    // Accepted for 8 mm it holds there and for the usual 4 mm.
+    const wide = { ...study, acceptedPoint: { ...study.acceptedPoint!, judgedFromMm: 8 } };
+    for (const chosen of [from({ corner: 8 }, wide), wide]) expect(onCorner(chosen).openPoints[0]!.acceptedReason).toBeDefined();
+    // Accepted for less than the usual distance it does not hold for that.
+    expect(onCorner({ ...study, acceptedPoint: { ...study.acceptedPoint!, judgedFromMm: 3 } }).openPoints[0]).toMatchObject({ lapsedReason: expect.any(String), lapsedFrom: "3 mm" });
+    // The distance of the solve has more digits than its text: typed as it reads it is the same.
+    const uneven = corner(STEEP);
+    uneven.corner!.curve!.usualMm = 7.0567;
+    expect(down(withCurves(uneven), [], from({ corner: 7.057 }, study)).openPoints[0]).toMatchObject({ judgedFrom: { text: "7.057 mm" }, acceptedReason: expect.any(String) });
+  });
+
+  test("a result without the curve keeps the usual distance and says that a new run is needed", () => {
+    const answer = down({ stress: { corner: 240, rest: 60 } }, [], from({ corner: 8 }));
+    expect(answer).toMatchObject({ kind: "undecided", sentence: "Safety factor 4.6 away from the sharp corner, asked 2.", openPoints: [{ leftOutWithin: { mm: 4, text: "4 mm" } }] });
+    expect(answer.openPoints[0]).not.toHaveProperty("judgedFrom");
+    expect(answer.reasons).toContain("This result was saved by an earlier version, so its stress is judged from the usual distance. Run it again to judge it from the one you chose.");
+  });
+
+  test("a corner and a held edge each have their own", () => {
+    const both: StressRegions = { corner: curved(STEEP), held_edge: curved([[0, 200], [2, 100], [4, 60], [8, 40]]), rest: at(60) };
+    const answers = (judgedFromMm?: StaticStudy["judgedFromMm"]) => down(withCurves(both), [], from(judgedFromMm));
+    expect(answers().sentence).toBe("Safety factor 4.6 away from the sharp corner and the edge of the held face, asked 2.");
+    expect(answers({ corner: 8 }).sentence).toBe("Safety factor 9.2 from 8 mm beyond the sharp corner and away from the edge of the held face, asked 2.");
+    expect(answers({ held_edge: 2 }).sentence).toBe("Safety factor 2.76 from 2 mm beyond the edge of the held face and away from the sharp corner, asked 2.");
+    expect(answers({ corner: 8, held_edge: 8 }).sentence).toBe("Safety factor 9.2 from 8 mm beyond the sharp corner and from 8 mm beyond the edge of the held face, asked 2.");
+    const atEdge = answers({ held_edge: 0 });
+    expect(atEdge).toMatchObject({ kind: "no", openPoints: [{ id: "corner" }], goals: [{ place: { region: "held_edge" } }] });
+    expect(actions(atEdge)).toEqual(["report"]);
+  });
+
+  test("every load case and combination is judged from it, and the load multiplier follows", () => {
+    const result = resultOf(variant("down", withCurves(corner(STEEP))), variant("side", withCurves(corner([[0, 100], [4, 20], [8, 15]], 20))), variant("both", withCurves(corner([[0, 300], [2, 170], [4, 69], [8, 40]], 69))));
+    const answerAt = (mm: number | undefined) => {
+      const accepted = accept("corner");
+      return ask({ result, study: { ...accepted, ...(mm === undefined ? {} : { judgedFromMm: { corner: mm } }), acceptedPoint: { ...accepted.acceptedPoint!, judgedFromMm: 8 } } });
+    };
+    expect(answerAt(undefined).cases.map(({ stress }) => stress)).toEqual(["60 MPa", "20 MPa", "69 MPa"]);
+    expect(answerAt(8).cases.map(({ stress, state }) => [stress, state])).toEqual([["30 MPa", "met"], ["15 MPa", "met"], ["40 MPa", "met"]]);
+    expect(answerAt(2).cases.map(({ state }) => state)).toEqual(["missed", "met", "missed"]);
+    expect(answerAt(undefined).loadMultiplier).toBeCloseTo(2, 9);
+    expect(answerAt(8).loadMultiplier).toBeCloseTo(3.45, 9);
+  });
+
+  test("how far the part moves beyond yield does not depend on it", () => {
+    const study = { ...accept("corner"), goal: { safetyFactor: 0.5, maxDisplacementMm: 1 } };
+    const values = withCurves(corner([[0, 500], [4, 300], [8, 200]], 300));
+    expect(down(values, [], from({ corner: 8 }, study))).toMatchObject({ kind: "undecided", sentence: "The material yields before this load, so the part moves more than calculated." });
+  });
 });

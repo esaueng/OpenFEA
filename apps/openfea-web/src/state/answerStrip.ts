@@ -1,22 +1,26 @@
 import { isBucklingResultSummary, isModalResultSummary, isThermalResultSummary } from "@openfea/schema";
 import type { DisplayModel, Project, ResultSummary, Study } from "@openfea/schema";
+import { resolveMaterial } from "@openfea/materials";
 import { formatPercent } from "../meshConvergenceAnalysis";
 import { formatSolveTimeRange, solveTimeEstimateForStudy } from "../lib/runTimeEstimate";
 import { assessBuckling, assessStructuralResult } from "../resultAssessment";
+import { dimensionValuesForDisplayModel, sizeLabel, unusualSizeWarning } from "../modelDimensions";
 import { resultTierChip } from "../resultProvenance";
 import { assessResultQuality, conditionalAssessment } from "../resultQuality";
 import type { ResolvedSafetyFactorBasis } from "../safetyFactorBasis";
-import { capitalize, lowerFirst } from "../textCase";
+import { lowerFirst } from "../textCase";
 import { formatResultMetric, formatResultNumber, type UnitSystem } from "../unitDisplay";
 import { outdatedSentence, type Answer, type AnswerKind } from "./answer";
 import type { StripAction } from "./answerActions";
-import { firstMissing, goalText, type OutlineRow } from "./outline";
+import type { Gap } from "./gaps";
+import { goalText } from "./outline";
+import { USUAL_MATERIALS } from "./materialCommands";
 import { studyById } from "./projectDocument";
 import type { ResultSession } from "./resultSession";
 import type { StepId } from "./steps";
-import type { MeshState, RunState, StudyFailure } from "./workspaceState";
+import type { ImportState, MeshState, RunState, SetupState, StudyFailure } from "./workspaceState";
 
-export type StripSign = "met" | "probable" | "undecided" | "missed" | "problem" | "missing" | "outdated";
+export type StripSign = "met" | "probable" | "undecided" | "missed" | "problem" | "outdated" | "question";
 
 /** What the answer strip says. */
 export interface Strip {
@@ -27,16 +31,21 @@ export interface Strip {
   reason?: string;
   /** How far the work is. It changes too often to be read out. */
   progress?: { text: string; share?: number };
+  /** The first is the main one. A question shows them all, anything else the first two. */
   actions: StripAction[];
+  /** All that keeps the study from running, beside the question about the first. */
+  gaps?: readonly Gap[];
 }
 
 export interface StripInput {
   project: Project;
   study: Study;
   displayModel: DisplayModel;
-  rows: readonly OutlineRow[];
-  /** What still blocks a run, in the words of the readiness list. */
-  missing: readonly string[];
+  gaps: readonly Gap[];
+  sizeQuestion: ImportState["sizeQuestion"];
+  setup: SetupState;
+  /** Whose supports and loads this study could use. */
+  takeOver: Study | null;
   run: Pick<RunState, "active" | "progress" | "phase" | "timing" | "failure">;
   mesh: MeshState;
   session: ResultSession | null;
@@ -52,8 +61,8 @@ const STOP: StripAction[] = [{ id: "stop" }];
 
 /** The one line about the open study: what is going on, what is missing, or what the last run says. */
 export function answerStrip(input: StripInput): Strip {
-  const { session, missing } = input;
-  const beforeAnswer = workInProgress(input) ?? failureStrip(input);
+  const { session, gaps } = input;
+  const beforeAnswer = workInProgress(input) ?? failureStrip(input) ?? sizeStrip(input);
   if (beforeAnswer) return beforeAnswer;
   // Results that are not read yet say nothing any more once the study has changed.
   if (session && !session.data && !session.outdatedBy) {
@@ -62,13 +71,13 @@ export function answerStrip(input: StripInput): Strip {
       : { sign: "problem", word: "The stored results could not be opened", reason: session.readError, actions: [{ id: "run_again" }] };
   }
   const isShown = Boolean(session?.data);
-  if (missing.length && (!isShown || session?.outdatedBy)) return missingStrip(input, isShown);
+  if (gaps.length && (!isShown || session?.outdatedBy)) return gapStrip(input, isShown);
   if (!isShown) return readyStrip(input);
   return resultStatement(input);
 }
 
 /** What the shown result says. The strip, the report and the offline viewer all state it from here. */
-export function resultStatement(input: Omit<StripInput, "rows" | "missing" | "run" | "mesh">): Strip {
+export function resultStatement(input: Pick<StripInput, "project" | "study" | "displayModel" | "session" | "summary" | "basis" | "answer">): Strip {
   if (!input.answer) return analysisStatement(input);
   const { kind, word, sentence, reasons, next } = input.answer;
   return { sign: SIGNS[kind], word: kind === "figures" ? undefined : word, sentence, reason: reasons[0], actions: next };
@@ -97,35 +106,75 @@ function workInProgress({ project, study, run, mesh }: StripInput): Strip | null
   return null;
 }
 
-function failureStrip({ study, run, mesh }: StripInput): Strip | null {
+function failureStrip({ study, run, mesh, gaps }: StripInput): Strip | null {
   const ofStudy = (failure: StudyFailure | null) => (failure?.studyId === study.id ? failure : null);
   const meshFailure = ofStudy(mesh.failure);
   if (meshFailure) return { sign: "problem", word: "Meshing failed", reason: meshFailure.message, actions: [{ id: "go_to", step: "mesh" }, { id: "run" }] };
   const runFailure = ofStudy(run.failure);
-  if (!runFailure) return null;
+  // What is free to move and how is worth more than the words of the solver.
+  if (!runFailure || (runFailure.isFreeToMove && gaps.length)) return null;
   const { message, step } = runFailure;
   return { sign: "problem", word: "The run failed", reason: message, actions: [...(step ? [{ id: "go_to" as const, step }] : []), { id: "run_again" }] };
 }
 
-function missingStrip({ rows, study, missing }: StripInput, isShown: boolean): Strip {
-  const first = firstMissing(rows, study);
+function sizeStrip({ sizeQuestion, displayModel, project }: StripInput): Strip | null {
+  const dimensions = sizeQuestion && dimensionValuesForDisplayModel(displayModel);
+  if (!dimensions) return null;
+  if (sizeQuestion === "wrong") {
+    return { sign: "question", sentence: "Export the part again in the right unit, then replace it here.", reason: "The file is used as it is, so its size cannot be changed here.", actions: [{ id: "go_to", step: "model" }, { id: "size_is_right", label: "The size is right" }] };
+  }
   return {
-    sign: "missing",
-    word: "Not ready to run",
-    sentence: first ? `${capitalize(first.phrase)}.` : `${missing.join(", ")}.`,
-    reason: [first?.problem, first && first.others > 0 ? `${first.others} more to complete.` : "", isShown ? "The part still shows the last run." : ""].filter(Boolean).join(" "),
-    actions: first ? [{ id: "go_to", step: first.step }] : []
+    sign: "question",
+    // The size stays in one piece where the line breaks.
+    sentence: `Is this its real size? ${sizeLabel(dimensions, project.unitSystem).replaceAll(" ", "\u00a0")}`,
+    reason: unusualSizeWarning(dimensions, project.unitSystem) ?? "A file drawn in inches and read as millimeters comes out 25 times too small.",
+    actions: [{ id: "size_is_right", label: "Yes" }, { id: "size_is_wrong" }]
   };
 }
 
-function readyStrip({ study, displayModel, project, answer }: StripInput): Strip {
+function gapStrip(input: StripInput, isShown: boolean): Strip {
+  const { gaps } = input;
+  const { question, detail } = gaps[0]!;
+  return { sign: "question", sentence: question, reason: isShown ? `${detail} The part still shows the last run.` : detail, actions: closingActions(gaps[0]!, input), gaps };
+}
+
+function closingActions(gap: Gap, { study, project, takeOver, setup }: StripInput): StripAction[] {
+  const { missing } = gap;
+  if (missing === "material") return materialActions(study, project);
+  if (takeOver && (missing === "support" || missing === "load")) return [{ id: "take_over", study: takeOver }, closingAction(gap, setup)];
+  return [closingAction(gap, setup)];
+}
+
+/** Another study of the part may know what it is made of. */
+function materialActions(study: Study, { studies, customMaterials }: Project): StripAction[] {
+  const source = study.materialAssignments.length ? undefined : studies.find(({ materialAssignments }) => materialAssignments.length);
+  const [first, ...others] = new Set(source?.materialAssignments.map(({ materialId }) => materialId));
+  const usual = USUAL_MATERIALS.filter((materialId) => others.length || materialId !== first);
+  return [
+    ...(source ? [{ id: "take_material" as const, study: source, label: `${others.length ? "Materials" : `${resolveMaterial(first!, customMaterials).name},`} as in ${source.name}` }] : []),
+    ...usual.map((materialId) => ({ id: "give_material" as const, materialId })),
+    { id: "all_materials" }
+  ];
+}
+
+/** The one click that closes a gap, or leads to where it is closed. */
+export function closingAction({ missing, entry, step }: Gap, { findings }: Pick<SetupState, "findings">): StripAction {
+  const hold = missing === "hold" && findings?.movement?.hold;
+  if (hold) return { id: "hold_too", does: hold.does };
+  return entry ? { id: "open_entry", entry, lacksFace: missing === "face" } : { id: "go_to", step };
+}
+
+function readyStrip({ study, displayModel, project, answer, setup: { isChecking, findings } }: StripInput): Strip {
+  const actions: StripAction[] = [{ id: "run" }];
+  if (isChecking) return { sentence: "Checking what holds the part.", actions };
   const nodes = study.meshSettings.summary?.nodes;
   const estimate = solveTimeEstimateForStudy(study, displayModel);
+  const movement = findings?.movement;
   return {
     word: "Ready to run",
     sentence: nodes && estimate ? `${nodes.toLocaleString()} nodes, ${formatSolveTimeRange(estimate)}.` : "The mesh is made first.",
-    reason: answer ? goalReason(answer, project.unitSystem) : undefined,
-    actions: [{ id: "run" }]
+    reason: movement ? `${movement.title} ${movement.detail}` : answer ? goalReason(answer, project.unitSystem) : undefined,
+    actions
   };
 }
 

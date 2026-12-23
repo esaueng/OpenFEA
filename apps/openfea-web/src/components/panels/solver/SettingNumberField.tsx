@@ -4,6 +4,7 @@ import type { SettingHelpId } from "../../../settingHelp";
 import { NumberInput } from "../NumberInput";
 import { HelpLabel } from "../PanelChrome";
 import { useOpenEdit } from "../useOpenEdit";
+import { useStoreAfterPress } from "../useStoreAfterPress";
 import { acceptedNumber, numberText, refusedNumberMessage } from "./numberSetting";
 
 /**
@@ -94,7 +95,7 @@ export function SettingNumberField({ label, helpId, className = "field", unit, v
         placeholder={automatic === undefined ? undefined : `Automatic (${numberText(automatic)})`}
         aria-invalid={invalid ? true : undefined}
         aria-describedby={invalid ? noteId : undefined}
-        onBlur={commit}
+        onBlur={useStoreAfterPress(commit)}
         onKeyDown={(event) => {
           const saving = (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s";
           if (event.key === "Enter" || saving) commit();

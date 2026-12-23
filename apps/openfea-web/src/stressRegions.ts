@@ -1,6 +1,6 @@
 import { extractBoundarySurfaceFacets, type BoundaryConditionJson, type OpenFEAModelJson, type SolverSurfaceMesh } from "@openfea/core";
 import type { SolveRecord, StressRegion, StressRegions } from "@openfea/schema";
-import { mostLoadedSurfaceNode, nodesOfElement, nodesPerElement, solverLengthToMm } from "./peakStressSite";
+import { CURVE_REACH, mostLoadedSurfaceNode, nodesOfElement, nodesPerElement, solverLengthToMm } from "./peakStressSite";
 
 type Vec3 = [number, number, number];
 type OpenRegion = Exclude<StressRegion, "rest">;
@@ -66,13 +66,118 @@ export interface StressRegionMap {
   edgeOfElement: Int32Array;
   /** For each node the directions it is held in, as bits. */
   heldDirections: Uint8Array;
+  /** For each kind of edge the part has, how far its elements are from it. */
+  distances: Partial<Record<OpenRegion, ElementDistances>>;
+}
+
+/**
+ * Distances from the edges of one kind, on the scale of the widest band. What
+ * is as far from its own line, in shares of the band there, is as far on it.
+ */
+interface ElementDistances {
+  usualMm: number;
+  fromMm: readonly number[];
+  /** With how many of the first of these distances each element is still judged. None for one in the band of the other kind. */
+  judgedSteps: Uint8Array;
+  /** Past which distance each element is left out. */
+  leftOutPastMm: Float64Array;
+  /** The first of these distances that an element at the edge is small enough to show. */
+  shownFromMm: (element: number) => number;
 }
 
 /** Splits a part into what lies at its sharp inside corners, at the edges of its clamped faces, and the rest. */
 export function mapStressRegions(model: OpenFEAModelJson): StressRegionMap {
   const heldDirections = directionsHeld(model);
   const edges = openEdges(model, heldDirections);
-  return { edges, edgeOfElement: edgesOfElements(model, edges), heldDirections };
+  const map = { edges, edgeOfElement: edgesOfElements(model, edges), heldDirections };
+  return { ...map, distances: { ...distancesFrom("corner", model, map), ...distancesFrom("held_edge", model, map) } };
+}
+
+/** Nearer than this share of the band there are no elements in most meshes. */
+const NEAREST_STEP = 0.1;
+const STEPS_PER_DECADE = 20;
+/** In shares of the band. Past the last step it makes no difference how far something is. */
+const FAR_AWAY = 2 * CURVE_REACH;
+
+/** Round distances, which are the same for every mesh of a part, and the one that applies as long as nobody chooses another. */
+function distanceSteps(usualMm: number): number[] {
+  const steps = [0, usualMm];
+  for (let step = Math.ceil(STEPS_PER_DECADE * Math.log10(NEAREST_STEP * usualMm)); step <= STEPS_PER_DECADE * Math.log10(CURVE_REACH * usualMm); step += 1) {
+    const distance = Number((10 ** (step / STEPS_PER_DECADE)).toPrecision(2));
+    if (Math.abs(distance - usualMm) > 1e-6 * usualMm) steps.push(distance);
+  }
+  return steps.sort((left, right) => left - right);
+}
+
+/**
+ * For each node of a solved surface the distance past which the stress there is
+ * left out, in millimetres on the scale of the stress curves, for corners and for
+ * held edges. An element is left out whole, so it is the least of the elements
+ * around the node. A kind of edge the part does not have is absent.
+ */
+export function distancesOnSurface({ nodeMap }: Pick<SolverSurfaceMesh, "nodeMap">, model: OpenFEAModelJson, { distances }: Pick<StressRegionMap, "distances">): Partial<Record<OpenRegion, number[]>> {
+  const ofNodes = ({ usualMm, leftOutPastMm }: ElementDistances) => {
+    const least = new Float64Array(model.nodes.coordinates.length / 3).fill(FAR_AWAY * usualMm);
+    let element = 0;
+    for (const { connectivity, type } of model.elementBlocks) {
+      const size = nodesPerElement(type);
+      connectivity.forEach((node, index) => { least[node] = Math.min(least[node]!, leftOutPastMm[element + Math.floor(index / size)]!); });
+      element += connectivity.length / size;
+    }
+    return nodeMap.map((node) => Number(least[node]!.toPrecision(4)));
+  };
+  const { corner, held_edge: heldEdge } = distances;
+  return { ...(corner ? { corner: ofNodes(corner) } : {}), ...(heldEdge ? { held_edge: ofNodes(heldEdge) } : {}) };
+}
+
+/** The widest band of these edges, without the last digits, which differ from mesh to mesh. Zero where none has one. */
+function usualDistanceMm(edges: readonly OpenEdge[], model: OpenFEAModelJson): number {
+  const widest = edges.reduce((width, { bandWidth }) => Math.max(width, bandWidth), 0);
+  return Number((widest * solverLengthToMm(model)).toPrecision(9));
+}
+
+function distancesFrom(region: OpenRegion, model: OpenFEAModelJson, map: Pick<StressRegionMap, "edges" | "edgeOfElement">): StressRegionMap["distances"] {
+  const edges = map.edges.filter((edge) => edge.region === region);
+  const usualMm = usualDistanceMm(edges, model);
+  if (!usualMm) return {};
+  const fromMm = distanceSteps(usualMm);
+  const at = nodeReader(model);
+  const tree = edgeTree(edges);
+  const far: NearestEdge = { share: FAR_AWAY, edge: edges[0]! };
+  const ofNode: Array<NearestEdge | undefined> = [];
+  const nearestTo = (node: number) => ofNode[node] ??= nearestEdge(at(node), tree, far);
+  const nearestOf = (corners: readonly number[]) => corners.reduce((nearest, corner) => (isNearer(nearestTo(corner), nearest) ? nearestTo(corner) : nearest), far);
+  const judgedSteps = new Uint8Array(map.edgeOfElement.length);
+  // One in the band of the other kind is left out there, never here.
+  const leftOutPastMm = new Float64Array(judgedSteps.length).fill(far.share * usualMm);
+  let element = 0;
+  for (const { connectivity, type } of model.elementBlocks) {
+    for (let start = 0; start < connectivity.length; start += nodesPerElement(type), element += 1) {
+      const own = regionOfElement(map, element);
+      if (own !== region && own !== "rest") continue;
+      const corners = connectivity.slice(start, start + 4);
+      const { share, edge } = nearestOf(corners);
+      // Closer than its own size an element beside the edge does not tell, so it stays in.
+      const resolved = share < 1 ? Math.max(share, shareResolved(corners, edge, at)) : share;
+      const isBeyond = (distance: number) => distance === 0 || (distance === usualMm ? own === "rest" : resolved * usualMm >= distance * (1 - 1e-9));
+      judgedSteps[element] = fromMm.findLastIndex(isBeyond) + 1;
+      // As above, the usual distance splits the elements by their region.
+      leftOutPastMm[element] = usualMm * (own === "rest" ? Math.max(1, resolved) : Math.min(0.99, resolved));
+    }
+  }
+  const shownFromMm = (element: number) => {
+    const corners = nodesOfElement(model, element).slice(0, 4);
+    const sizeMm = usualMm * shareResolved(corners, nearestOf(corners).edge, at);
+    return Math.min(usualMm, fromMm.find((distance) => distance * (1 - 1e-9) > sizeMm)!);
+  };
+  return { [region]: { usualMm, fromMm, judgedSteps, leftOutPastMm, shownFromMm } };
+}
+
+/** The size of an element by its corners, in shares of the band of an edge beside it and never more than one. */
+function shareResolved([a, b, c, d]: readonly number[], { bandWidth }: OpenEdge, at: (node: number) => Vec3): number {
+  // Each side belongs to two of the faces, so this is the mean of all six.
+  const size = (meanSide([a!, b!, c!], at) + meanSide([a!, b!, d!], at) + meanSide([a!, c!, d!], at) + meanSide([b!, c!, d!], at)) / 4;
+  return Math.min(1, size / bandWidth);
 }
 
 export interface PeakStressLocation {
@@ -106,7 +211,7 @@ export function locatePeakStress(
   };
 }
 
-function regionOfElement({ edges, edgeOfElement }: StressRegionMap, element: number): StressRegion {
+function regionOfElement({ edges, edgeOfElement }: Pick<StressRegionMap, "edges" | "edgeOfElement">, element: number): StressRegion {
   return edges[edgeOfElement[element]!]?.region ?? "rest";
 }
 
@@ -167,13 +272,35 @@ export function regionPeaks(model: OpenFEAModelJson, map: StressRegionMap, resul
     const factor = safetyFactor?.[element] ?? 0;
     return { stress: stress[element]!, ...(factor > 0 ? { safetyFactor: factor } : {}), pointMm: placeOfElement(model, element, results) };
   };
+  const curveOf = (region: OpenRegion) => {
+    const distances = map.distances[region];
+    if (!distances) return {};
+    const { usualMm, fromMm, judgedSteps, shownFromMm } = distances;
+    // The worst element of each group that drops out at the same distance.
+    const worstUpTo: Array<number | undefined> = fromMm.map(() => undefined);
+    judgedSteps.forEach((steps, element) => {
+      const last = worstUpTo[steps - 1];
+      if (steps && (last === undefined || demand(element) > demand(last))) worstUpTo[steps - 1] = element;
+    });
+    const steps: Array<ReturnType<typeof peakAt> & { fromMm: number }> = [];
+    let judged: number | undefined;
+    for (let step = fromMm.length - 1; step >= 0; step -= 1) {
+      const candidate = worstUpTo[step];
+      if (candidate !== undefined && (judged === undefined || demand(candidate) > demand(judged))) {
+        // The one so far starts where this one drops out.
+        if (judged !== undefined) steps.unshift({ fromMm: fromMm[step + 1]!, ...peakAt(judged) });
+        judged = candidate;
+      }
+    }
+    return { curve: { usualMm, meshMm: shownFromMm(worst[region]!), steps: [{ fromMm: 0, ...peakAt(judged!) }, ...steps] } };
+  };
   const openPeak = (region: OpenRegion) => {
     const element = worst[region];
     if (element === undefined) return {};
     // What a band too wide takes from the rest only matters where it carries more than the rest does.
     const meshTooCoarse = (besideCoarseEdge[region] ?? 0) > (worst.rest === undefined ? 0 : stress[worst.rest]!);
     const bandMm = map.edges[map.edgeOfElement[element]!]!.bandWidth * solverLengthToMm(model);
-    return { [region]: { ...peakAt(element), bandMm, ...(meshTooCoarse ? { meshTooCoarse } : {}) } };
+    return { [region]: { ...peakAt(element), bandMm, ...(meshTooCoarse ? { meshTooCoarse } : {}), ...curveOf(region) } };
   };
   return { ...openPeak("corner"), ...openPeak("held_edge"), ...(worst.rest !== undefined ? { rest: peakAt(worst.rest) } : {}) };
 }
@@ -534,6 +661,69 @@ function distanceToEdge([x, y, z]: Vec3, { start, end }: OpenEdge): number {
   const [fromX, fromY, fromZ] = [x - start[0], y - start[1], z - start[2]];
   const share = Math.max(0, Math.min(1, (fromX * alongX + fromY * alongY + fromZ * alongZ) / (alongX ** 2 + alongY ** 2 + alongZ ** 2)));
   return Math.hypot(fromX - share * alongX, fromY - share * alongY, fromZ - share * alongZ);
+}
+
+interface NearestEdge {
+  /** The distance in shares of the band there. */
+  share: number;
+  edge: OpenEdge;
+}
+
+/** Where two lines meet, both are as near: the one with the thinner wall counts, whatever the order. */
+const isNearer = (one: NearestEdge, other: NearestEdge) => one.share < other.share || (one.share === other.share && one.edge.bandWidth < other.edge.bandWidth);
+
+/** Edges that lie close together and the box around them, halved until few are left, so that a point only looks at the ones near it. */
+interface EdgeTree {
+  low: Vec3;
+  high: Vec3;
+  widestBand: number;
+  edges: readonly OpenEdge[];
+  halves?: readonly [EdgeTree, EdgeTree];
+}
+
+const EDGES_PER_LEAF = 4;
+
+function edgeTree(edges: readonly OpenEdge[]): EdgeTree {
+  const low: Vec3 = [Infinity, Infinity, Infinity];
+  const high: Vec3 = [-Infinity, -Infinity, -Infinity];
+  let widestBand = 0;
+  for (const { start, end, bandWidth } of edges) {
+    widestBand = Math.max(widestBand, bandWidth);
+    for (let axis = 0; axis < 3; axis += 1) {
+      low[axis] = Math.min(low[axis]!, start[axis]!, end[axis]!);
+      high[axis] = Math.max(high[axis]!, start[axis]!, end[axis]!);
+    }
+  }
+  const box = { low, high, widestBand, edges };
+  if (edges.length <= EDGES_PER_LEAF) return box;
+  const size = subtract(high, low);
+  const longest = size.indexOf(Math.max(...size));
+  const sorted = [...edges].sort((left, right) => left.start[longest]! + left.end[longest]! - right.start[longest]! - right.end[longest]!);
+  const middle = sorted.length >> 1;
+  return { ...box, halves: [edgeTree(sorted.slice(0, middle)), edgeTree(sorted.slice(middle))] };
+}
+
+function nearestEdge(point: Vec3, { halves, edges }: EdgeTree, sofar: NearestEdge): NearestEdge {
+  let nearest = sofar;
+  if (!halves) {
+    for (const edge of edges) {
+      const distance = distanceToEdge(point, edge);
+      const share = distance > 0 ? distance / edge.bandWidth : 0;
+      if (isNearer({ share, edge }, nearest)) nearest = { share, edge };
+    }
+    return nearest;
+  }
+  const shares = [shareToBox(point, halves[0]), shareToBox(point, halves[1])] as const;
+  for (const half of shares[0] <= shares[1] ? [0, 1] as const : [1, 0] as const) {
+    if (shares[half] <= nearest.share) nearest = nearestEdge(point, halves[half], nearest);
+  }
+  return nearest;
+}
+
+/** No edge in the box is nearer than this. */
+function shareToBox([x, y, z]: Vec3, { low, high, widestBand }: EdgeTree): number {
+  const distance = Math.hypot(Math.max(low[0] - x, 0, x - high[0]), Math.max(low[1] - y, 0, y - high[1]), Math.max(low[2] - z, 0, z - high[2]));
+  return distance > 0 ? distance / widestBand : 0;
 }
 
 function outwardNormals(corners: readonly Vec3[], at: (node: number) => Vec3): Vec3[] {

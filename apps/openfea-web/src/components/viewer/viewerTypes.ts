@@ -3,10 +3,12 @@ import type { ThreeEvent } from "@react-three/fiber";
 import type { ReactNode } from "react";
 import type { RotationAxis } from "../../modelOrientation";
 import type { SolverSurfaceMesh } from "../../projectFile";
+import type { LeftOutWithin } from "../../state/answer";
 import type { ResolvedResultColorScale } from "../../resultColorScale";
 import type { DeformationScaleMode } from "../../resultDeformation";
 import type { PackedPreparedPlaybackCache } from "../../resultPlaybackCache";
 import type { ResultProbeAnchor, ResultProbePin } from "../../resultSelection";
+import type { FreeBody } from "../../setupFindings";
 import type { SnapResult } from "../../snapping/types";
 import type { UnitSystem } from "../../unitDisplay";
 import type { FaceCardPlace, PayloadObjectSelection, PrintLayerOrientation, ProjectionMode, ResultMark, ResultMode, ResultPlaybackFrameController, SectionPlaneState, StressComponent, ThemeMode, ViewerLoadMarker, ViewerSupportMarker, ViewMode } from "../../workspaceViewTypes";
@@ -84,6 +86,8 @@ export interface CadViewerProps extends Partial<LegendScaleActions> {
   resultPeakLocations?: Partial<Record<"stress" | "displacement", ResultPeakLocation>>;
   /** What a report figure marks beside the peak, or in its place where both are the same. */
   resultMarks?: readonly ResultMark[];
+  /** From how far on the stress around each of these places is judged. Nearer than that the part is hatched. */
+  notJudgedWithin?: LeftOutWithin;
   resultPlaybackBufferCache?: PackedPreparedPlaybackCache | null;
   resultPlaybackFrameController?: ResultPlaybackFrameController;
   meshSummary?: MeshSummary;
@@ -101,6 +105,8 @@ export interface CadViewerProps extends Partial<LegendScaleActions> {
   viewAxisSignal: number;
   loadMarkers: ViewerLoadMarker[];
   supportMarkers: ViewerSupportMarker[];
+  /** What nothing holds yet. */
+  freeBodies?: readonly FreeBody[];
   printLayerOrientation: PrintLayerOrientation | null;
   onMeasureDisplayModelDimensions?: (dimensions: NonNullable<DisplayModel["dimensions"]>) => void;
   onResultRenderBoundsChange?: (bounds: ResultRenderBounds | null) => void;

@@ -1,6 +1,6 @@
 import type { DisplayFace, Load, Study, StudyGoal, SupportedStudyType } from "@openfea/schema";
 import type { OcctMesh } from "occt-import-js";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { buildStepFaceRegistry } from "../stepFaces";
 import { planStepStructuralBodies } from "../stepStructuralBodies";
 import { createDocumentActions } from "./documentActions";
@@ -124,15 +124,50 @@ describe("the goal of a static study", () => {
     expect(staticStudyOf(runtime).acceptedPoint?.point).toBe("corner");
   });
 
+  test("a point is not accepted over a text that cannot be used", async () => {
+    const { documents, ...runtime } = await workspace();
+    const before = activeStudyOf(runtime);
+    const off = runtime.edits.register({ commit: vi.fn(), problem: "Distance: Type a distance of 0 or more.", inSheet: true });
+    expect(documents.acceptPoint("corner", "The casting has a fillet there")).toBe(false);
+    expect(activeStudyOf(runtime)).toBe(before);
+    off();
+    expect(documents.acceptPoint("corner", " ")).toBe(false);
+    expect(documents.acceptPoint("corner", "The casting has a fillet there")).toBe(true);
+  });
+
+  test("moving where the stress is judged from is one step to undo, and leaves the results as they are", async () => {
+    const { documents, ...runtime } = await workspace();
+    const { project, displayModel } = runtime.store.getState().document;
+    const before = activeStudyOf(runtime);
+    const inputs = runInputsSignature(project!, before, displayModel);
+    documents.judgeStressFrom("corner", 8);
+    documents.judgeStressFrom("held_edge", 0);
+    expect(staticStudyOf(runtime).judgedFromMm).toEqual({ corner: 8, held_edge: 0 });
+    expect(runInputsSignature(runtime.store.getState().document.project!, activeStudyOf(runtime), displayModel)).toBe(inputs);
+    // It holds for the distance the answer was given for, which an older result does not take from the study.
+    documents.acceptPoint("corner", "The casting has a fillet there", 8);
+    expect(staticStudyOf(runtime).acceptedPoint!.judgedFromMm).toBe(8);
+    documents.undo();
+    documents.undo();
+    expect(staticStudyOf(runtime).judgedFromMm).toEqual({ corner: 8 });
+    documents.judgeStressFrom("corner", -1);
+    expect(logOf(runtime)[0]).toBe("The distance needs a number of zero or more.");
+    documents.judgeStressFrom("corner", undefined);
+    expect(activeStudyOf(runtime)).not.toHaveProperty("judgedFromMm");
+    expect(activeStudyOf(runtime)).toEqual(before);
+  });
+
   test("a copy keeps goal and acceptance, a static study made from this one the goal", async () => {
     const { documents, ...runtime } = await workspace();
     documents.setGoal({ safetyFactor: 3 });
+    documents.judgeStressFrom("corner", 8);
     documents.acceptPoint("corner", "The casting has a fillet there");
     const source = staticStudyOf(runtime);
     documents.duplicateStudy(source.id);
     expect(staticStudyOf(runtime)).toMatchObject({ goal: { safetyFactor: 3 }, acceptedPoint: source.acceptedPoint });
     documents.createStudyFromActive("static_stress");
     expect(staticStudyOf(runtime).goal).toEqual({ safetyFactor: 3 });
+    expect(staticStudyOf(runtime).judgedFromMm).toEqual({ corner: 8 });
     expect(activeStudyOf(runtime)).not.toHaveProperty("acceptedPoint");
     documents.createStudyFromActive("modal_analysis");
     expect(activeStudyOf(runtime)).not.toHaveProperty("goal");
@@ -143,6 +178,7 @@ describe("the goal of a static study", () => {
     const before = activeStudyOf(runtime);
     documents.setGoal({ safetyFactor: 3 });
     documents.acceptPoint("corner", "The casting has a fillet there");
+    documents.judgeStressFrom("corner", 8);
     expect(activeStudyOf(runtime)).toBe(before);
   });
 });

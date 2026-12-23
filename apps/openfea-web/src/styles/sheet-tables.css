@@ -1,0 +1,532 @@
+/* What stands in the sheet under the part. */
+
+/* The log */
+
+.log-tab {
+  height: 100%;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+
+.log-actions,
+.log-actions > [role="group"] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+.log-actions {
+  padding: var(--sp-2) 48px var(--sp-2) var(--sp-3);
+  color: var(--color-text-muted);
+  border-bottom: var(--border-thin);
+  font-size: var(--fs-sm);
+}
+
+.log-tab pre {
+  margin: 0;
+  padding: var(--sp-2) var(--sp-3);
+  overflow: auto;
+  color: var(--color-text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+}
+
+.log-line {
+  display: grid;
+  grid-template-columns: max-content 2.5em minmax(0, 1fr);
+  gap: 0 var(--sp-2);
+  line-height: 1.6;
+}
+
+.log-line > span:last-child {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.log-line[data-level="OK"] > span:nth-child(2) {
+  color: var(--color-success);
+}
+
+.log-line[data-level="ERR"] > :is(span:nth-child(2), span:last-child) {
+  color: var(--color-error);
+}
+
+/* The tables */
+
+.sheet-empty {
+  margin: 0;
+  padding: var(--sp-4) 48px var(--sp-4) var(--sp-3);
+  color: var(--color-text-muted);
+}
+
+.sheet-empty > p {
+  margin: 0 0 var(--sp-3);
+}
+
+.sheet-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.sheet-table :is(th, td) {
+  padding: var(--sp-15) var(--sp-3) var(--sp-15) 0;
+  border-bottom: var(--border-thin);
+  text-align: left;
+  vertical-align: top;
+}
+
+.sheet-table .is-number {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.sheet-table thead th {
+  color: var(--color-text-muted);
+  font-weight: var(--fw-regular);
+  vertical-align: bottom;
+}
+
+.sheet-table tbody th {
+  font-weight: var(--fw-medium);
+}
+
+.sheet-table small {
+  display: block;
+  color: var(--color-text-muted);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-regular);
+}
+
+.sheet-table p {
+  margin: 0;
+}
+
+.sheet-choice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1) var(--sp-2);
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+}
+
+.sheet-choice select {
+  width: auto;
+  max-width: 260px;
+}
+
+/* The runs */
+
+.runs-tab {
+  padding: var(--sp-2) var(--sp-3) var(--sp-3);
+}
+
+.runs-tab > :first-child {
+  /* The way out of the sheet stands at its top right. */
+  margin-right: 40px;
+}
+
+.runs-tab > table:first-child {
+  width: calc(100% - 40px);
+}
+
+.runs-tab > .muted {
+  margin: var(--sp-2) 0 0;
+  font-size: var(--fs-sm);
+}
+
+.runs-tab tbody th {
+  min-width: 130px;
+}
+
+.sheet-table th:first-child {
+  padding-left: var(--sp-25);
+}
+
+.sheet-table tr:is([aria-current], :has(.text-button[aria-pressed="true"])) > th {
+  box-shadow: inset 3px 0 0 var(--color-text);
+}
+
+.sheet-table th > .text-button {
+  min-height: 24px;
+  padding: 0;
+  font-size: var(--fs-sm);
+  text-align: left;
+}
+
+/* A chart at the left, what it says beside it, the figures under both. */
+
+.check-tab,
+.shapes-tab {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(240px, 300px);
+  align-items: start;
+  gap: var(--sp-2) var(--sp-5);
+  padding: var(--sp-3);
+}
+
+.check-choices,
+.check-figures,
+.check-tab > .panel-warning,
+.shapes-tab > .sheet-table {
+  grid-column: 1 / -1;
+}
+
+.check-choices {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2) var(--sp-4);
+  font-size: var(--fs-sm);
+}
+
+/* The way out of the sheet stands at its top right. */
+.check-tab > :is(.check-choices, .panel-warning) {
+  margin-right: 40px;
+}
+
+.check-side,
+.shapes-side {
+  display: grid;
+  justify-items: start;
+  gap: var(--sp-2);
+  /* Clear of the way out, under which it scrolls. */
+  padding-right: 40px;
+  font-size: var(--fs-sm);
+}
+
+.check-tab > .check-side:first-child {
+  grid-column: 1 / -1;
+  max-width: 60ch;
+}
+
+.check-tab p,
+.shapes-tab p {
+  margin: 0;
+  line-height: var(--lh-normal);
+}
+
+.check-tab [data-status="check"],
+.shapes-tab [data-status="check"] {
+  color: var(--color-warning);
+}
+
+:is(.check-side, .check-choices) .text-button {
+  min-height: 24px;
+  padding: 0;
+  font-size: var(--fs-sm);
+}
+
+.check-actions,
+.judge-field {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--sp-1) var(--sp-3);
+}
+
+.judge-field .field {
+  width: 150px;
+  margin: 0;
+}
+
+.check-figure {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--sp-2);
+  margin: 0;
+}
+
+.check-figure dt {
+  color: var(--color-text-muted);
+}
+
+.check-figure dd {
+  margin: 0;
+}
+
+.check-figure dd:not(.muted) {
+  font-weight: var(--fw-medium);
+  font-variant-numeric: tabular-nums;
+}
+
+.check-run {
+  width: 100%;
+  display: grid;
+  justify-items: start;
+  gap: var(--sp-2);
+}
+
+.check-run:last-child:not(:first-child) {
+  padding-top: var(--sp-2);
+  border-top: var(--border-thin);
+}
+
+.check-run small {
+  color: var(--color-text-muted);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-normal);
+}
+
+.check-point {
+  min-width: 0;
+  display: grid;
+  gap: var(--sp-1);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.check-point > div {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--sp-2);
+}
+
+.check-point .field {
+  margin: 0;
+}
+
+.check-figures {
+  min-width: 0;
+  display: grid;
+  gap: var(--sp-3);
+  padding-top: var(--sp-3);
+  border-top: var(--border-thin);
+  font-size: var(--fs-sm);
+}
+
+.table-scroll {
+  overflow-x: auto;
+}
+
+.sheet-table [data-verdict] > th {
+  min-width: 220px;
+}
+
+/* The charts. One ink: the lines differ in their dashes, and each has its name at its end. */
+
+.stress-curve,
+.shapes-chart {
+  min-width: 0;
+  margin: 0;
+}
+
+:is(.stress-curve, .shapes-chart) figcaption {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--sp-3);
+  padding-right: 40px;
+  font-size: var(--fs-sm);
+}
+
+:is(.stress-curve, .shapes-chart) figcaption span {
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.curve-reading {
+  width: 100%;
+  min-height: 1.5em;
+}
+
+.stress-curve svg {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  overflow: visible;
+}
+
+/* A finger moves the line sideways and scrolls the table up and down. On the line alone browsers ignore this. */
+.stress-curve svg:has(.curve-judged) {
+  touch-action: pan-y;
+}
+
+.stress-curve text {
+  fill: var(--color-text-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.curve-axes line {
+  stroke: var(--color-border);
+  stroke-width: 1;
+}
+
+.curve-lines :is(path, polyline) {
+  fill: none;
+  stroke: var(--color-text);
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+
+.curve-lines text {
+  fill: var(--color-text);
+}
+
+.curve-lines .curve-leader {
+  stroke: var(--color-text-subtle);
+  stroke-width: 1;
+}
+
+.curve-lines :is(circle, rect) {
+  fill: var(--color-surface);
+  stroke: var(--color-text);
+  stroke-width: 2;
+}
+
+.curve-lines .curve-near {
+  stroke: var(--color-text-subtle);
+  stroke-width: 1;
+}
+
+.curve-zone rect:first-child {
+  fill: var(--color-warning-tint);
+}
+
+#not-judged-hatch line {
+  stroke: var(--color-warning);
+  stroke-width: 1.5;
+  opacity: 0.55;
+}
+
+.curve-hit,
+.curve-grip {
+  fill: transparent;
+}
+
+.curve-judged {
+  cursor: ew-resize;
+}
+
+.curve-judged line {
+  stroke: var(--color-warning);
+  stroke-width: 2;
+}
+
+.curve-knob {
+  fill: var(--color-surface);
+  stroke: var(--color-warning);
+  stroke-width: 2;
+}
+
+.curve-judged text {
+  fill: var(--color-text);
+  font-weight: var(--fw-medium);
+  paint-order: stroke;
+  stroke: var(--color-surface);
+  stroke-width: 4px;
+}
+
+.curve-judged:focus {
+  outline: none;
+}
+
+.curve-judged:focus-visible .curve-knob {
+  fill: var(--color-warning);
+  outline: 2px solid var(--color-text);
+  outline-offset: 2px;
+}
+
+/* Bars that can be picked */
+
+.shapes-plot {
+  margin-top: 22px;
+  overflow-x: auto;
+}
+
+.shapes-bars {
+  position: relative;
+  min-width: 480px;
+  height: 130px;
+  display: flex;
+  border-bottom: 1px solid var(--color-border-strong);
+}
+
+.shapes-bars button {
+  flex: 1;
+  min-width: 24px;
+  display: flex;
+  align-items: flex-end;
+  padding: 0 1px;
+}
+
+.shapes-bars button:disabled {
+  opacity: 1;
+}
+
+.shapes-bars button:not(:disabled):hover {
+  background: var(--color-surface-hover);
+}
+
+.shapes-bars button span {
+  width: 100%;
+  background: var(--color-text-subtle);
+  border-radius: 3px 3px 0 0;
+}
+
+.shapes-bars [data-past] span {
+  background: var(--color-warning);
+}
+
+.shapes-bars [aria-pressed="true"] {
+  background: var(--color-selected);
+  box-shadow: inset 0 0 0 1px var(--color-text);
+}
+
+.shapes-limit {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-left: 1px dashed var(--color-warning);
+  font-style: normal;
+  pointer-events: none;
+}
+
+.shapes-limit span {
+  position: absolute;
+  top: 0;
+  left: 6px;
+  color: var(--color-text);
+  font-size: var(--fs-xs);
+  white-space: nowrap;
+}
+
+.shapes-axis {
+  min-width: 480px;
+  display: flex;
+  justify-content: space-between;
+  color: var(--color-text-muted);
+  font-size: var(--fs-xs);
+}
+
+@media (max-width: 760px) {
+  .check-tab,
+  .shapes-tab {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .shapes-tab,
+  .runs-tab {
+    overflow-x: auto;
+  }
+
+  /* The table is wider than the sheet here, so the way out needs a line of its own. */
+  .runs-tab {
+    padding-top: calc(var(--control-h-touch) + var(--sp-2));
+  }
+}
+
+@media (max-width: 640px), (pointer: coarse) {
+  .curve-grip {
+    x: -20px;
+    width: 40px;
+  }
+
+  :is(.check-tab, .shapes-tab, .log-tab, .runs-tab) :is(button, select):not([data-bar]) {
+    min-height: var(--control-h-touch);
+  }
+}

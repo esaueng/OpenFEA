@@ -163,11 +163,18 @@
   flex: none;
 }
 
-@media (min-width: 641px) {
-  .face-strip ~ .viewer-orbit-hint,
-  .face-strip ~ .viewer-section-card {
-    bottom: calc(var(--sp-4) + 2 * var(--control-h-xl) + var(--sp-2));
-  }
+.viewer-shell:not(.compact) .face-strip ~ :is(.viewer-orbit-hint, .viewer-section-card) {
+  bottom: calc(var(--sp-4) + 2 * var(--control-h-xl) + var(--sp-2));
+}
+
+/* In a low view the strip would lie on the part at the lower edge. */
+.viewer-shell.compact .face-strip {
+  top: 0;
+  bottom: auto;
+  left: 0;
+  max-width: 100%;
+  padding-block: 0;
+  border-width: 0 1px 1px 0;
 }
 
 .viewer-canvas:focus-visible {
@@ -176,16 +183,6 @@
 }
 
 @media (max-width: 640px) {
-  /* The view is low: at its lower edge the strip would lie on the part. */
-  .face-strip {
-    top: 0;
-    bottom: auto;
-    left: 0;
-    max-width: 100%;
-    padding-block: 0;
-    border-width: 0 1px 1px 0;
-  }
-
   /* Low, and no wider than up to the view cube. */
   .face-card {
     max-width: calc(100% - 134px);

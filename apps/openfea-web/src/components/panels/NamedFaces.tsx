@@ -5,6 +5,7 @@ import { managedNamedSelections, MAX_NAMED_SELECTION_NAME_LENGTH, namedSelection
 import { SectionTitle } from "./PanelChrome";
 import type { RightPanelProps } from "./RightPanelProps";
 import { useStoredText } from "./StoredField";
+import { useStoreAfterPress } from "./useStoreAfterPress";
 
 /** The faces the user gave a name. Marked by it, they are what the next support or load acts on. */
 export function NamedFaces({ study, pickedNameId, onPick, onRename, onDelete }: {
@@ -72,13 +73,14 @@ function NameField({ id, name, study, onRename, onDone }: { id: string; name: st
     }
   });
   const refused = namedSelectionNameError(study, text, id) !== null;
+  const close = useStoreAfterPress(() => onDone(false));
   return (
     <div
       className="named-faces-rename"
       {...group}
       onBlur={(event) => {
         group.onBlur(event);
-        if (!refused) onDone(false);
+        if (!refused) close();
       }}
       onKeyDown={(event) => {
         group.onKeyDown(event);

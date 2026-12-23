@@ -10,7 +10,7 @@ const bundle = computedResults("run-1");
 const run = { ...bundle, summary: { ...bundle.summary, peakLocations } } as unknown as ResultData;
 const withRegions = (regions: Record<string, number>) => ({
   ...run,
-  summary: { ...run.summary, maxStress: Math.max(...Object.values(regions)), solveRecord: { stress: { regions: Object.fromEntries(Object.entries(regions).map(([region, stress]) => [region, { stress }])) } } }
+  summary: { ...run.summary, maxStress: Math.max(...Object.values(regions)), solveRecord: { stress: { regions: Object.fromEntries(Object.entries(regions).map(([region, stress]) => [region, { stress, pointMm: [0, 0, 0] }])) } } }
 }) as unknown as ResultData;
 
 describe("the picture of what decides", () => {
@@ -44,6 +44,11 @@ describe("the picture of what decides", () => {
     expect(decidingMarks(shown, answerWith(corner, { kind: "undecided", judgedStress })).map(({ label }) => label)).toEqual(["Open: 60 MPa, safety factor 4.6", "Judged: 40 MPa, safety factor 6.9"]);
     expect(decidingMarks(shown, answerWith(corner, { kind: "undecided", judgedStress: { ...judgedStress, place: { ...judgedStress.place, variantId: "side" } } }))).toHaveLength(1);
     expect(decidingMarks(shown, answerWith(judgedStress, { judgedStress }))).toHaveLength(1);
+  });
+
+  test("marks the judged stress where it is, not at the highest one that a farther distance leaves out", () => {
+    const farther = { quantity: "safety_factor", value: "30 MPa", place: { region: "rest", pointMm: [100, 0, 0] } } satisfies Deciding;
+    expect(decidingMarks(withRegions({ rest: 60, corner: 50 }), answerWith(farther))[0]!.location).toEqual({ surfaceMeshId: "surface", surfaceNodeIndex: 0 });
   });
 
   test("marks nothing where the run cannot tell the value", () => {

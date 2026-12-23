@@ -94,12 +94,14 @@ export function createSelectionActions(runtime: WorkspaceRuntime, documentAction
 
     clearPicks,
 
-    /** Escape outside a field: first what is picked, then what is asked for next, then the open form. */
-    escape(): void {
-      if (clearPicks()) return;
+    /** Escape outside a field: first what is picked, then what is asked for next, then the open form. False when there was none of these. */
+    escape(): boolean {
+      if (clearPicks()) return true;
       const { navigation: { openEntry }, drafts } = store.getState();
       if (openEntry) entries.escape(openEntry);
       else if (drafts.nextType) store.update((state) => patchSlice(state, "drafts", { nextType: null }));
+      else return false;
+      return true;
     },
 
     /** The picked faces have been used. */

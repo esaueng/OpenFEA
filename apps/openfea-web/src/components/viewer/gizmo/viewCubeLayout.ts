@@ -11,6 +11,8 @@ export const VIEWER_GIZMO_SCALE = 40;
    gizmo keeps the same proportions (margin/scale) at about two-thirds the size, and stands
    above the toolbar, which takes most of the width there. */
 export const VIEWER_COMPACT_QUERY = "(max-width: 640px)";
+/** Lower than this, as over an open table, the view is laid out as on a phone. */
+export const VIEWER_COMPACT_HEIGHT = 405;
 export const VIEWER_GIZMO_COMPACT_SCALE = 26;
 export const VIEWER_GIZMO_COMPACT_MARGIN: [number, number] = [74, 112];
 /** The corner of the view the cube and its axis letters take at any turn. */

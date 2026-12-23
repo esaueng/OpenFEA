@@ -145,7 +145,7 @@
 
   /* ── Layout dimensions ────────────────────────────────── */
   --topbar-h: 44px;
-  --statusbar-h: 30px;
+  --sheet-row-h: 30px;
   /* Grows past 1560px wide so the panel keeps pace with a large viewer; at
      1920 the fixed 344px left it 18% of the screen and wrapped its headline. */
   --outline-w: 248px;
@@ -171,7 +171,6 @@
      the bar above both, so that nothing covers its popovers; below every modal layer. */
   --z-sticky-strip: 3;
   --z-sticky-topbar: 4;
-  --z-log-drawer: 5;
   --z-viewer-import-overlay: 20;
   --z-popover-backdrop: 25;
   --z-popover: 30;

@@ -5,7 +5,7 @@
 - [Choose an analysis](#choose-an-analysis)
 - [Set up a study](#set-up-a-study): [geometry](#geometry), [material](#material), [supports](#supports), [loads](#loads), [connections](#connections), [mesh](#mesh), [solver settings](#solver-settings), [goal](#goal)
 - [Run](#run)
-- [Results](#results): [the answer](#the-answer), [how far to trust them](#how-far-to-trust-them), [safety factor](#safety-factor), [run history](#run-history)
+- [Results](#results): [the answer](#the-answer), [how far to trust them](#how-far-to-trust-them), [safety factor](#safety-factor), [runs](#runs)
 - [Reports and exports](#reports-and-exports)
 - [Size limits](#size-limits)
 - [Where projects are kept](#where-projects-are-kept)
@@ -30,8 +30,7 @@ The start page asks what you want to know about your part.
   and results. The results are labeled **From project file**, because a file can
   be changed outside OpenFEA. Run the study again to confirm them. The same goes
   for the mesh-convergence checks in the file: until you run a check again, it
-  stays an open item. The runs it brings are marked **from file** in the run
-  history.
+  stays an open item. The runs it brings are marked **from file** under **Runs**.
 
 Every project you open or create is a project of its own. Earlier ones stay
 under **Your projects**, with the question of the study that was open last and
@@ -48,13 +47,15 @@ the project that is still open.
 
 ## The workspace
 
-**The answer strip** above the part says where the open study stands: what is
-still missing, how far a run is, and after a run the [answer](#the-answer). The
-button beside it is always the next thing to do.
+**The answer strip** above the part says where the open study stands: it asks for
+[what is still missing](#what-is-missing), shows how far a run is, and after a run
+gives the [answer](#the-answer). The button beside it is always the next thing to
+do.
 
 **The outline** on the left lists the project: its geometry, its studies, and
 everything in the open study with its value and state. Click a row to open it on
-the right. A row that needs something says so, and so do the rows above it.
+the right. A row that needs something says what to do, such as "Hold the part",
+and the study above it counts what is missing.
 Clicking a load or support, here or its arrow, mark or label in the view, opens
 its form and marks its faces in the model.
 
@@ -65,16 +66,30 @@ you choose from a list is stored at once. Each stored change is one undo step.
 - A field that is left as it was changes nothing, also when you typed the same
   number in another unit.
 - Text that cannot be used stays in its field with the reason under it, and the
-  old value goes on. When you leave the form, the status bar says that it was not
-  taken. A run does not start until it is put right.
-- Escape in a field takes back what you typed there. Otherwise it closes the
-  form.
+  old value goes on. When you leave the form, the row at the bottom says that it
+  was not taken. What needs the number waits until it is put right: a run, a mesh,
+  a check with finer meshes, accepting an open place, or moving where the stress
+  is judged from.
+- Escape does one thing at a time. It takes back what you typed in the field,
+  then what is picked with its card, then it closes the open form, and last the
+  open table.
+
+In the outline:
 
 - Right-click a row, or use its ⋯ button, for what you can do with it.
-- Arrow keys walk through the outline, Enter opens, F2 renames a study, Delete
+- Arrow keys walk through the rows, Enter opens, F2 renames a study, Delete
   removes.
-- The answer strip names what is missing.
-- On narrow screens the outline opens as a drawer.
+- On narrow screens it opens as a drawer.
+
+**The tables** open from the row of tabs at the bottom, above that row and under
+the part: [Mesh check](#mesh), [Runs](#runs), [Element shapes](#mesh)
+and **Log**. A second click or Esc closes one. Drag its upper edge, or move the
+edge with the arrow keys, for more or less room. In a narrow window the table
+takes the place of the panel, and closes when you open a section, a load or a
+support; what you typed in a form is still there after it. The number behind a
+name says how many meshes, runs, poor elements or lines it holds. The rest of
+the row says what is going on. **Log** keeps those messages; it can be copied
+and cleared.
 
 **Search** (Ctrl K, ⌘K on macOS) finds every command, section, load and support
 by name.
@@ -93,10 +108,10 @@ by name.
 | B | On a result: bent shape on or off |
 | E | On a result: mesh on or off |
 | R | On a result: end the colour scale at the limit or at this result |
-| Esc | Clear the picked faces, or close the open form |
+| Esc | Take back what is typed or picked, else close the open form, else the table under the part |
 
-The keys without Ctrl can be turned off under **Keyboard shortcuts** in the
-Project menu; the hints for them then go too. They do nothing while you type in
+**Keyboard shortcuts** in the Project menu, or in the search, lists these keys.
+The keys without Ctrl can be turned off there; the hints for them then go too. They do nothing while you type in
 a field. The keys for a result work in every section of a study that has one, and
 bring it back where you look at the plain part or its mesh.
 
@@ -129,12 +144,41 @@ hardening, creep, and properties that change with temperature.
 
 ## Set up a study
 
+### What is missing
+
+The answer strip asks for one thing at a time and has the button that answers it:
+
+1. **Is this its real size?** Only for a STEP file you just loaded, with its
+   dimensions in the view. **Yes** ends the question, and so does going on with
+   the setup. **No** leads to **Geometry**: export the part again in the right
+   unit and choose **Replace part**. OpenFEA does not scale a STEP file.
+2. **What is it made of?** Four usual materials, or **All materials**. A click
+   gives the material to every body that has none. If another study of the part
+   has a material, that one comes first, such as **Aluminum 6061, as in Static
+   Stress**.
+3. **What holds it?** and **What pushes or pulls on it?** Click that face. If
+   another study of the part has supports and loads already, **Take over from …**
+   copies those this analysis can use, with the connections if this study has
+   none, and says what it left out or changed.
+4. **Type the force of L1.** For a load or support without its number, such as a
+   spring support without its stiffness. The button opens its form with the cursor
+   in that field. A bolt preload also asks for the face it pulls against.
+5. **The part can slide along X.** See [a part that can move](#a-part-that-can-move).
+
+The questions are an offer. You can do everything in any order, and a question
+goes away when its gap is closed. **2 missing** beside the question lists all that
+is still to do. Choose one to go there; a row that says **Hold it there too**
+does it at once. **Results** shows the same list before a run, with the loads,
+what holds the part and the mesh the run will use. The loads of one load case are
+added up as arrows, so equal loads from opposite sides cancel out.
+
 ### Pick a face
 
 Click a face, in any section and also on a result. A card opens beside the click.
 It names the face and its size and has what you can do there. In **Results** and
 **Connections** a click has a use of its own, see below; there a right click or a
-long press opens the card.
+long press opens the card. **Results** opens it with a click too until there is a
+result.
 
 - **Hold** fixes the face at once. **Force**, **Pressure** and the types under
   **⋯** act on it at once too, and the cursor stands in a box at the arrow for
@@ -143,7 +187,8 @@ long press opens the card.
   STEP part **Finer mesh here** opens the local size. Enter does the filled one.
 - **Here:** lists the supports and loads the face already has. Click one to open
   it. While one is open, the card begins with **Move … here**: a click only picks
-  the face, and this button moves the load or support to it. Of an entry on
+  the face, and this button moves the load or support to it. Right after you made
+  one, Enter goes on with what the answer strip asks for instead. Of an entry on
   several faces it moves the first, and the card says how many stay.
 - **Behind it:** lists the faces a straight line through your click meets
   further back. Point at one to see it through the part, click it to pick it.
@@ -218,8 +263,8 @@ face from the list under **Choose a face**. Supports and loads work the same way
 - The support or load is there at once and opens in its form: size, direction,
   faces, what else its type needs, its type, and its load case when there are
   several. **Remove** is in the **⋯** menu.
-- A size is never filled in for you. Until you type it, the arrow is dashed, the
-  outline asks for it and the study does not run. Escape in the empty field takes
+- A size is never filled in for you. Until you type it, the arrow is dashed and
+  the study does not run. Escape in the empty field takes
   the new support or load back, as long as you changed nothing else about it.
 - While its form is open, a box with the same size and direction stands at its
   arrow. Beside it you read what the size means, such as **about 153 kg**. On a
@@ -251,6 +296,25 @@ In a thermal study this section is called **Temperatures**. A **Temperature**
 keeps a face at a set value. **Convection** exchanges heat with air or water:
 enter the heat transfer coefficient and the temperature of the fluid. A study
 needs at least one of the two.
+
+#### A part that can move
+
+OpenFEA looks at the faces of the supports and connections and works out how the
+part, or one body of it, could still move as a whole. An arrow at the part shows
+the direction, a double arrow for sliding and an arc for turning, and **Supports**
+in the outline says for example "X free". The arrow also shows over an outdated
+result.
+
+- When the load pushes that way, a run has no single answer. The strip says so
+  and offers **Hold it there too** if one of the supports can hold that direction
+  as well, such as "FS 1 also holds X". It is one undo step. Otherwise add a
+  support, or tie the bodies that slide.
+- When the load does not push that way, you can run. The stresses are valid, and
+  the displacements are only relative. The answer then says so, and a goal for
+  the movement stays undecided.
+
+The check needs a load, and it does not see everything: a run can still stop
+because something is free to move. Then the strip says so in general words.
 
 ### Loads
 
@@ -368,14 +432,50 @@ quarter of the element size, which you can change to any size from 0.05 mm. Size
 CAD face; if a new version of the part changed that face, the mesh warns you and
 leaves it at the overall size. Edges cannot be sized.
 
-**Element quality** lists the worst, worst-5% and median values of four shape
-measures with a warning count for each. **Show worst elements** marks the 20
-worst in the mesh view. The numbers are for review and never block a run.
+**Element shapes** shows how many elements have which value of a shape measure,
+with the warning limit as a line. Four measures can be chosen in the table under
+it, which has the worst, worst-5% and median values and how many elements are
+past the limit. Click a bar to see its elements on the part, or **Show worst
+elements** for the 20 worst. The limits are for review and never block a run.
+The elements can be shown while the mesh is in this browser, not in a project
+opened from a file; run it again then. An element that is folded over is the
+exception to the limits: the solver rejects it, and the mesh needs another size.
 
-**Mesh convergence** (static studies) solves one load case on the coarse, medium
-and fine presets and follows the largest displacement and stress, and the
-displacement at a point if you give one. For each it says whether the value
-still depends on the mesh and estimates where it is heading. A displacement
+**Mesh check** (static studies) solves one load case on the coarse, medium and
+fine presets: press **Check with finer meshes** there or under **Mesh**. The
+table has what each mesh found, and what changes from mesh to mesh.
+
+A part with a sharp inside corner or an edge of a held face gets a chart of the
+stress around it, with one line for each mesh. A line gives the highest stress
+that lies at least so far from the place. Near it every finer mesh shows a
+higher stress. Farther away the lines come together, and the text beside the
+chart says from which distance on. The run judges the stress from the marked
+distance on, usually 0.4 of the wall behind the corner. Drag that line, move it
+with the arrow keys or type a distance, up to five times the usual one, to judge
+from elsewhere; an emptied field is the usual distance again. Esc takes a move
+back that is not finished. The distance is saved in the study when you let go of
+the line or leave the field, and each is one undo step. The answer says from where it judges, and goes by
+the highest stress beyond. An open place stays open however far out you judge
+from. At 0 the stress of the place itself is judged, which rises with every finer
+mesh. Where the wall is thinner, the band around that part of the corner is
+narrower in the same proportion.
+
+The part shows what is left out **hatched** over its stress and safety factor,
+with the label **Not judged, sharp corner**, also in pictures and reports. An
+element that reaches into the band is left out as a whole, so the hatching follows
+the elements. It follows the line while you drag it. The cut face of a section is
+not hatched. A result of an earlier version has neither the chart nor the hatching
+until you run the study again.
+
+The table is about the load case or combination that the part shows, and for the
+envelope about the one with the highest stress that is judged. Another can be
+chosen there. A combination has only the line of its own run. After a change of
+the setup the meshes of the last check stay in the table, but are no longer
+compared with the run until you check again.
+
+For the whole part the check follows the largest movement and stress, and the
+movement at a point if you give one. For each it says whether the value
+still depends on the mesh and estimates where it is heading. A movement
 counts as settled within 2% of that estimate, a stress within 5%. A stress peak
 at a support edge or a sharp inside corner cannot settle, and the check says so.
 When the three meshes are too alike to judge, as on a part with engraved text,
@@ -424,8 +524,9 @@ at any time: it is one undo step, and the results stay current.
 
 ## Run
 
-**Run simulation** is in the answer strip above the part. When something is
-missing, the strip names it instead and leads to it. While a run is going it
+**Run simulation** is in the answer strip above the part once nothing is missing.
+Before that the strip asks for [what is missing](#what-is-missing), and Ctrl/⌘
+Enter names it. While a run is going it
 shows the phase and the progress, and **Stop** ends it. A run that is stopped or
 fails leaves the last results in place, and the strip says why it failed and
 where to look.
@@ -452,6 +553,8 @@ limit with finer meshes, so its value says nothing about the real part. Stress a
 the **edge of a held face** can do the same. The stress near an open place is
 left out, the answer says how much room the rest has, and the panel offers:
 
+- **See how far it reaches** opens the [mesh check](#mesh), with the stress
+  by distance from the place.
 - **Use a part with fillets**, with the radius the real part has. This is the
   way to a clear answer.
 - **Accept…** with your reason, when you know that the place does not matter.
@@ -523,8 +626,8 @@ At the view you also find:
   or where the material changed after the run. Click a number at either end to
   type your own: values below it are grey, values above it magenta, and the
   scale lists both. The **⋯** menu switches between continuous colours and 8
-  bands. On a phone the scale is a band above the part, and that menu also has
-  the ends. A report names the limit its colours end at.
+  bands. On a phone, or in a low view as over an open table, the scale is a band
+  above the part, and that menu also has the ends. A report names the limit its colours end at.
 - **Loads and supports.** An arrow shows each load of the case you see, in a
   combination with its factor, such as **L1 1,000 N × 1.35**. A negative factor
   turns the arrow round, and the label says **reversed**. The envelope shows
@@ -551,7 +654,8 @@ opens to what it means and what to do about it: element type and count, badly
 shaped elements, balance of forces or heat, the solver's residual, how much
 neighbouring elements disagree at the stress peak, and finer meshes. Once finer
 meshes agree, the checks that only estimate what the mesh misses count as
-passed. The checks that passed are folded away. It also compares the largest
+passed. The checks that passed are folded away. The rows for the mesh, finer
+meshes and element shapes lead to their tables. It also compares the largest
 displacement with the size of the part: every solve assumes small displacements,
 so past 5% of the longest side take the numbers as approximate, and past 10% do
 not rely on them. When the solver had to assume something about a load, such as
@@ -582,14 +686,15 @@ stored result and never solves again. Every report and export names the basis.
   The result then names the body with the lowest factor, which need not be the
   one with the highest stress.
 
-### Run history
+### Runs
 
-The last 20 finished runs of a study are listed with their mesh size and main
-figures, the change against the run before, and what changed in the setup, for
-example `Mesh: medium → fine` or `L1: Force 500 N → Force 800 N`. **Compare with
-another study** adds the latest run of another study of the same type. Only the
-latest run can be shown on the model; earlier ones keep their figures. The
-history is saved in the project file, and undo does not remove it.
+**Runs** at the bottom lists the last 20 finished runs of a study, one row each:
+when it ran, what changed in the setup, for example `Mesh: medium → fine` or
+`L1: Force 500 N → Force 800 N`, its main figures with the change against the
+run before, and its number of nodes. The run on the part is marked. **Compare
+with another study** adds the latest run of another study of the same type. Only
+the latest run can be shown on the part; earlier ones keep their figures. The
+list is saved in the project file, and undo does not remove it.
 
 ## Reports and exports
 

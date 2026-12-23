@@ -393,20 +393,101 @@ describe("the picked faces", () => {
     escape(help);
     expect(picked()).toBeNull();
   });
+
+  test("stay when Undo brings a load back", async () => {
+    await openSample();
+    removeLoad();
+    pick();
+    undo();
+    expect(statusBar()).toContain("Undid: Remove load.");
+    expect(viewerProps().loadMarkers.map(({ id }) => id)).toContain("load-force");
+    expect(picked()).toBe("face-web-front");
+  });
+
+  test("go with the second Escape, after what is typed and before the open form and the table", async () => {
+    await openSample();
+    fireEvent.click(screen.getByRole("button", { name: /^Log/ }));
+    goTo("L1");
+    type(field("Force"), "2 mm");
+    pick();
+    const seen = () => [picked() === "face-web-front", screen.queryByRole("textbox", { name: "Force" }) !== null, screen.queryByRole("region", { name: "Log" }) !== null];
+    const typed = () => field("Force").value;
+    expect(seen()).toEqual([true, true, true]);
+    escape(field("Force"));
+    expect(typed()).toBe("1000");
+    expect(seen()).toEqual([true, true, true]);
+    escape();
+    expect(seen()).toEqual([false, true, true]);
+    escape();
+    expect(seen()).toEqual([false, false, true]);
+    escape();
+    expect(seen()).toEqual([false, false, false]);
+  });
 });
 
 describe("running", () => {
+  test("a question is answered in the strip, which goes on to the next with the keyboard still in it", async () => {
+    await openSample();
+    addStudy(/^Modal/, { copy: false });
+    const status = strip().getByRole("status");
+    const steel = strip().getByRole("button", { name: "Steel" });
+    steel.focus();
+    fireEvent.click(steel);
+    // The same element is read out again, once, and nothing of it is a button.
+    expect(strip().getByRole("status")).toBe(status);
+    expect(status.textContent).toBe("What holds it? Click that face.");
+    expect(status.querySelector("button")).toBeNull();
+    // The sample is held in another study.
+    await waitFor(() => expect(document.activeElement?.textContent).toMatch(/^Take over from /));
+    fireEvent.click(document.activeElement!);
+    expect(status.textContent).toMatch(/^Ready to run\./);
+    fireEvent.click(screen.getByRole("button", { name: /^Undo/ }));
+    expect(status.textContent).toBe("What holds it? Click that face.");
+  });
+
   test("a blocked run says what is missing, also to assistive technology", async () => {
     await openSample();
     removeLoad();
     goTo("Material");
-    expect(strip().getByRole("status").textContent).toMatch(/^Not ready to run\. .*load/i);
+    expect(strip().getByRole("status").textContent).toBe("What pushes or pulls on it? Click that face.");
     expect(strip().queryByRole("button", { name: /^Run/ })).toBeNull();
     fireEvent.keyDown(document.body, { key: "Enter", ctrlKey: true });
     expect(statusBar()).toMatch(/load/i);
     expect(solver.calls).toHaveLength(0);
     fireEvent.click(strip().getByRole("button", { name: "Go to Loads" }));
     expect(openItem()).toBe("Loads");
+  });
+
+  test("a part that can move shows how, also over the last result, and is held from the list of what is missing", async () => {
+    await solveSample();
+    expect(viewerProps().freeBodies).toBeUndefined();
+    goTo("FS 1");
+    click("Z");
+    goTo("Results");
+    await waitFor(() => expect(viewerProps().freeBodies).toHaveLength(1));
+    expect(isOutdated()).toBe(true);
+    expect(viewerProps().viewMode).toBe("results");
+    const [missing] = strip().getAllByRole("button", { name: "1 missing" });
+    fireEvent.click(missing!);
+    // A row that changes the study at once says so.
+    const row = screen.getByRole("menuitem", { name: /^The part can slide along Z.*Hold it there too$/ });
+    fireEvent.click(row);
+    expect(statusBar()).toContain("FS 1 also holds Z.");
+    // That is the setup the result was solved with.
+    expect(isOutdated()).toBe(false);
+    expect(viewerProps().freeBodies).toBeUndefined();
+  });
+
+  test("a load without its size opens with the cursor in it", async () => {
+    const [study] = structuredClone(sample.project.studies);
+    delete study!.loads[0]!.parameters.value;
+    const file = buildLocalProjectFile({ ...sample.project, studies: [study!] }, sample.displayModel);
+    render(<App />);
+    await screen.findByRole("button", { name: "Bracket, Static stress" });
+    fireEvent.change(screen.getByLabelText("Part file"), { target: { files: [new File([JSON.stringify(file)], "load.json")] } });
+    await screen.findByRole("region", { name: "3D view" });
+    fireEvent.click(strip().getByRole("button", { name: "Open L1" }));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Force" })));
   });
 
   test("Ctrl+Enter runs from a field too, and the strip shows the progress and stops the run", async () => {
@@ -597,10 +678,11 @@ describe("what is typed in a form", () => {
 
   test("covers supports, materials, mesh sizes and solver settings", async () => {
     await openSample();
+    // Free along Y, across the load, the part is still held enough to run. The sample's Y is the solver's z.
     goTo("FS 1");
-    click("X");
+    click("Y");
     await startRun();
-    expect(solvedStudy().constraints[0]!.parameters.components).toEqual(["y", "z"]);
+    expect(solvedStudy().constraints[0]!.parameters.components).toEqual(["x", "y"]);
     await finishRun();
 
     goTo("Mesh");
@@ -1003,11 +1085,13 @@ describe("studies", () => {
     await openSample();
     addStudy(/^Modal/, { copy: false });
     expect(openItem()).toBe("Material");
-    expect(item("Modal Analysis").getAttribute("aria-label")).toContain("2 to complete");
+    expect(item("Modal Analysis").getAttribute("aria-label")).toContain("2 missing");
     // Its place is open already, so the strip has no button that goes there.
-    expect(strip().getByRole("status").textContent).toBe("Not ready to run. Choose a material.");
-    expect(strip().getByText("1 more to complete.")).toBeTruthy();
-    expect(strip().queryByRole("button")).toBeNull();
+    expect(strip().getByRole("status").textContent).toBe("What is it made of?");
+    expect(strip().queryByRole("button", { name: "All materials" })).toBeNull();
+    fireEvent.click(strip().getByRole("button", { name: "2 missing" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Hold the part" }));
+    expect(openItem()).toBe("Supports");
   });
 });
 
@@ -1121,9 +1205,13 @@ describe("the top bar", () => {
     const dialogs = () => screen.queryAllByRole("dialog").map((dialog) => dialog.getAttribute("aria-label") ?? dialog.id);
     fireEvent.click(screen.getByRole("button", { name: "Project" }));
     fireEvent.click(screen.getByRole("button", { name: "Keyboard shortcuts" }));
+    await screen.findByRole("dialog", { name: "Keyboard shortcuts" });
     expect(dialogs()).toEqual(["Keyboard shortcuts"]);
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    expect(dialogs()).toEqual([]);
+    fireEvent.click(screen.getByRole("button", { name: "Project" }));
     fireEvent.click(screen.getByRole("button", { name: /^Project storage/ }));
-    expect(screen.queryByRole("dialog", { name: "Keyboard shortcuts" })).toBeNull();
+    expect(screen.queryByRole("dialog", { name: "Project" })).toBeNull();
     expect(document.getElementById("project-storage-notice")).not.toBeNull();
     fireEvent.keyDown(window, { key: "Escape" });
     expect(document.getElementById("project-storage-notice")).toBeNull();

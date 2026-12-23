@@ -11,7 +11,7 @@ import { createExportController } from "./exportController";
 import { runFaceKey } from "./faceActions";
 import { createMeshController } from "./meshController";
 import { withDefaultView } from "./navigation";
-import { createOpenEdits } from "./openEdits";
+import { createOpenEdits, IN_SHEET } from "./openEdits";
 import { createPersistence } from "./persistence";
 import { createPlaybackController, type AnimationClock } from "./playbackController";
 import { createProjectActions } from "./projectActions";
@@ -23,6 +23,7 @@ import type { WorkspaceRuntime } from "./runtime";
 import { createSelectionActions } from "./selectionActions";
 import { defaultWorkspaceServices, type WorkspaceServices } from "./services";
 import { listenForShortcuts, readOutlineDocked, readSingleKeyShortcuts, rememberOutlineDocked, rememberSingleKeyShortcuts } from "./shortcuts";
+import { watchSetup } from "./setupCheck";
 import { watchStepModel } from "./stepModel";
 import { createStorageRecovery, defaultRecoveryServices, type RecoveryServices } from "./storageRecovery";
 import { useStore } from "./store";
@@ -77,6 +78,11 @@ export function createWorkspace({ opened = null, storage = createProjectStorage(
     remove: (id) => (id === persistence.openProjectId() ? projects.deleteOpenProject() : shelf.remove(id))
   };
 
+  function openSheet(tab: WorkspaceState["sheet"]["tab"]): void {
+    if (store.getState().sheet.tab === tab) return;
+    edits.leave(() => store.update((state) => patchSlice(state, "sheet", { tab })), IN_SHEET);
+  }
+
   return {
     store,
     select,
@@ -119,6 +125,13 @@ export function createWorkspace({ opened = null, storage = createProjectStorage(
       store.update((state) => (state.popover === popover ? state : { ...state, popover }));
     },
 
+    /** Opens a table under the part, or closes the sheet. */
+    openSheet,
+
+    resizeSheet(height: number): void {
+      store.update((state) => patchSlice(state, "sheet", { height }));
+    },
+
     dismissNotice(dismissedKey: string): void {
       store.update((state) => patchSlice(state, "notices", { dismissedKey }));
     },
@@ -132,6 +145,7 @@ export function createWorkspace({ opened = null, storage = createProjectStorage(
       const stops = [
         persistence.start(),
         watchStepModel(runtime),
+        watchSetup(runtime),
         results.start(),
         playback.start(),
         exports.start(),
@@ -149,7 +163,9 @@ export function createWorkspace({ opened = null, storage = createProjectStorage(
             if (command && !command.unavailable) command.run();
             return Boolean(command);
           },
-          escape: selection.escape
+          escape() {
+            if (!selection.escape()) openSheet(null);
+          }
         })
       ];
       return () => stops.reverse().forEach((stop) => stop());

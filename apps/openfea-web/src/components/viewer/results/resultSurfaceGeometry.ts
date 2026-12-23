@@ -8,6 +8,8 @@ export function finiteOr0(value: number | undefined): number {
   return value !== undefined && Number.isFinite(value) ? value : 0;
 }
 
+const FAR = 1e9;
+
 /** Displacement per surface node: tuples from a result field, or a slice of a packed cache. */
 export type NodeVectors =
   | readonly (readonly [number, number, number])[]
@@ -84,6 +86,13 @@ export class ResultSurfaceGeometry {
       target[vertex] = reciprocal ? reciprocalSafetyFactor(value) : finiteOr0(value);
     }
     this.scalar.needsUpdate = true;
+  }
+
+  /** For each surface node the distances past which its stress is left out around a sharp corner and a held edge. A place the part does not have is far from all. */
+  setDistances({ corner, held_edge: heldEdge }: NonNullable<SolverSurfaceMesh["distancesMm"]>): void {
+    const distances = new Float32Array(this.topology.vertexNode.length * 2);
+    this.topology.vertexNode.forEach((node, vertex) => distances.set([corner?.[node] ?? FAR, heldEdge?.[node] ?? FAR], vertex * 2));
+    this.surface.setAttribute("resultDistances", new THREE.BufferAttribute(distances, 2));
   }
 
   /** Displacement in the field's units, or null for an undeformed frame. */

@@ -17,7 +17,7 @@
   position: fixed;
   z-index: var(--z-popover);
   top: calc(var(--topbar-h) + var(--sp-2));
-  bottom: calc(var(--statusbar-h) + var(--sp-2));
+  bottom: calc(var(--sheet-row-h) + var(--sp-2));
   left: var(--sp-2);
   width: min(320px, calc(100vw - 16px));
   overflow: hidden;
@@ -158,6 +158,10 @@
   color: var(--color-text-muted);
   font-size: var(--fs-xs);
   text-align: right;
+}
+
+.outline-row:is(.todo, .problem):not(.level-3) .outline-row-detail {
+  color: var(--color-warning);
 }
 
 .outline-row small {

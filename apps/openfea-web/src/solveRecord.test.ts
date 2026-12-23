@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import { ResultSummarySchema, isStructuralResultSummary, type Study } from "@openfea/schema";
 import { createLocalSampleProject } from "./localProjectFactory";
 import { createSolveRecorder } from "./solveRecord";
+import type { SolverSurfaceMesh } from "./projectFile";
 import { trySolveOpenFeaCoreStudy } from "@openfea/core-adapter/solve";
 import type { LocalSolveResult } from "./workers/performanceProtocol";
 
@@ -35,6 +36,15 @@ describe("solve record", () => {
     expect(result.variants?.every((variant) => variant.summary.solveRecord)).toBe(true);
     expect(ResultSummarySchema.parse(summary).solveRecord).toEqual(record);
     expect(bare.summary.solveRecord).toBeUndefined();
+    // Each surface node knows how far it is from the clamped root, for the hatching on the part.
+    const surface = result.surfaceMesh as SolverSurfaceMesh;
+    expect(surface.distancesMm!.corner).toBeUndefined();
+    expect(surface.distancesMm!.held_edge).toHaveLength(surface.nodes.length);
+    // The elements at the edge are left out from the usual distance on, the others only farther out.
+    const { usualMm } = record.stress!.regions!.held_edge!.curve!;
+    expect(surface.distancesMm!.held_edge!.some((past) => past < usualMm)).toBe(true);
+    expect(surface.distancesMm!.held_edge!.some((past) => past > usualMm)).toBe(true);
+    expect(JSON.stringify(bare.surfaceMesh)).not.toContain("distancesMm");
   });
 
   test("every static case records the highest stress of each region, and the envelope the worst case of each", async () => {
@@ -50,6 +60,10 @@ describe("solve record", () => {
       expect(regions.held_edge!.stress).toBeGreaterThan(regions.rest!.stress);
       expect(regions.held_edge!.bandMm).toBeCloseTo(9.6, 6);
       expect(regions.corner).toBeUndefined();
+      const { usualMm, steps } = regions.held_edge!.curve!;
+      expect(usualMm).toBe(9.6);
+      expect(steps[0]!.stress).toBe(regions.held_edge!.stress);
+      expect(steps.find(({ fromMm }) => fromMm === usualMm)!.stress).toBe(regions.rest!.stress);
       // The yield strength of the sample's aluminium over the stress.
       expect(regions.rest!.safetyFactor! * regions.rest!.stress).toBeCloseTo(276, 6);
     }
@@ -57,6 +71,7 @@ describe("solve record", () => {
     expect(envelope!.held_edge!.stress).toBe(Math.max(...cases.map((regions) => regions.held_edge!.stress)));
     expect(envelope!.rest!.stress).toBe(Math.max(...cases.map((regions) => regions.rest!.stress)));
     expect(envelope!.corner).toBeUndefined();
+    expect(envelope!.held_edge).not.toHaveProperty("curve");
   });
 
   test("a modal solve records the order it was solved with and its worst mode residual", { timeout: 60000 }, async () => {

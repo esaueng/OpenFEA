@@ -1,23 +1,27 @@
 import type { MeshSummary, ResultField } from "@openfea/schema";
 import { type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, useContext, useId, useRef, useState } from "react";
-import { useMediaQuery } from "../../../hooks/useMediaQuery";
 import type { SolverSurfaceMesh } from "../../../projectFile";
 import { outOfRangeKey, resultScaleCssGradient, SAFETY_FACTOR_LIMIT, safetyFactorLimitPosition } from "../../../resultColorScale";
 import { isSolverSurfaceNodeField } from "../../../resultDeformation";
 import { formatResultValue } from "../../../resultFields";
 import type { UnitSystem } from "../../../unitDisplay";
 import type { ResultMode } from "../../../workspaceViewTypes";
-import { VIEWER_COMPACT_QUERY } from "../gizmo/viewCubeLayout";
+import type { OpenPointId } from "../../../state/answer";
+import { notJudgedText } from "../results/notJudged";
+import { PART_COLOR, SCENE_COLORS } from "../sceneColors";
 import { ResultColorScaleContext, StressComponentContext } from "../viewerContexts";
 import { legendMeshStats, legendPeakText, legendTickExponent, legendTickMultiplier, RESULT_LEGEND_MIN_HEIGHT, RESULT_LEGEND_MIN_WIDTH, RESULT_LEGEND_NO_VALUE, RESULT_LEGEND_VIEWPORT_INSET, resultColorScaleForField, resultLegendBasis, resultLegendContentScale, resultLegendFallbackUnit, resultLegendKeyboardResize, resultLegendRange, resultLegendResizeDimensions, type ResultLegendResizeDrag, type ResultLegendSize, type ResultLegendTick, resultLegendTicks, resultLegendTitle, type SafetyFactorLegendBasis, selectedResultField } from "./legendMath";
 import { type LegendScaleProps, type ScaleEnd, ScaleEndChoice, ScaleEndField, ScaleMenu } from "./LegendScaleControls";
 
 const RANGE_KEY_STYLE: CSSProperties = { display: "flex", flexWrap: "wrap", gap: "2px 12px" };
 const RANGE_SWATCH_STYLE: CSSProperties = { display: "inline-block", width: "1.4em", height: "0.7em", marginRight: "0.4em", borderRadius: 2 };
+/** The strokes the part has there. */
+const HATCH_STYLE: CSSProperties = { background: `repeating-linear-gradient(135deg, ${SCENE_COLORS.light.text} 0 2px, ${SCENE_COLORS.light.ground} 2px 4px, ${PART_COLOR} 4px 7px)` };
 /** Above this many characters the values at the quarters run into the ends. */
 const ROOMY_TICK_LENGTH = 7;
 
 export function ResultLegend({
+  flat = false,
   resultMode,
   resultFields,
   unitSystem,
@@ -26,8 +30,11 @@ export function ResultLegend({
   deformationLabel,
   peakLabel,
   safetyFactorBasis,
+  notJudged = [],
   scaleControls
 }: {
+  /** In a small view the scale is a band above the part, which it would cover otherwise. */
+  flat?: boolean;
   resultMode: ResultMode;
   resultFields: ResultField[];
   unitSystem: UnitSystem;
@@ -36,13 +43,13 @@ export function ResultLegend({
   deformationLabel?: string | null;
   peakLabel?: string;
   safetyFactorBasis?: SafetyFactorLegendBasis;
+  /** The places whose hatching the part shows. */
+  notJudged?: readonly OpenPointId[];
   /** Lets the ends and the colors of the scale be changed. */
   scaleControls?: Omit<LegendScaleProps, "fixedScale">;
 }) {
   const stressComponent = useContext(StressComponentContext);
   const contextColorScale = useContext(ResultColorScaleContext);
-  // On a narrow screen the scale is a band above the part, which it would cover otherwise.
-  const flat = useMediaQuery(VIEWER_COMPACT_QUERY);
   const legendRef = useRef<HTMLDivElement | null>(null);
   const resizeDragRef = useRef<ResultLegendResizeDrag | null>(null);
   const [legendSize, setLegendSize] = useState<ResultLegendSize | null>(null);
@@ -183,6 +190,7 @@ export function ResultLegend({
   const showAbove = rangeKey.above && (!endsAtLimit || overLimit);
   const keys = (
     <>
+      {notJudged.length ? <span className="legend-basis"><i className="legend-hatch" style={HATCH_STYLE} aria-hidden="true" />{flat ? "Not judged" : notJudgedText(notJudged)}</span> : null}
       {showBelow || showAbove ? (
         <span className="legend-basis" style={RANGE_KEY_STYLE}>
           {showBelow ? <span><i aria-hidden="true" style={{ ...RANGE_SWATCH_STYLE, background: rangeKey.below! }} />Below {ticks?.[0]?.label}</span> : null}

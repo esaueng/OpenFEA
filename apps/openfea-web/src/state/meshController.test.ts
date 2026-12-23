@@ -89,7 +89,7 @@ describe("meshing", () => {
     entries.remove({ kind: "support", id: activeStudyOf({ store }).constraints[0]!.id });
     await meshes.generate();
     expect(services.generateMesh).not.toHaveBeenCalled();
-    expect(select.meshError(store.getState())).toMatch(/^Complete the study before meshing: /);
+    expect(select.meshError(store.getState())).toBe("Missing before it can be meshed: hold the part.");
   });
 
   test("a failure is shown; a cancelled mesh is not a failure", async () => {

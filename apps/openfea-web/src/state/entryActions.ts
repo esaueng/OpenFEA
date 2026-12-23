@@ -73,6 +73,14 @@ export function createEntryActions(runtime: WorkspaceRuntime, documents: Pick<Do
       });
     },
 
+    /** Opens the form of one that lacks something, with the cursor in its number, also when it is open already. */
+    open(ref: EntryRef, inNumber: boolean): void {
+      const { openEntry } = store.getState().navigation;
+      const open = () => store.update((state) => opened(state, ref, inNumber ? "form" : null, state));
+      if (openEntry?.kind === ref.kind && openEntry.id === ref.id) open();
+      else edits.leave(open);
+    },
+
     setQuantity: (ref: EntryRef, key: string, stored: number) => change("Edit", ref, (study, _displayModel, state) => setEntryQuantity(study, ref, key, stored, select.unitSystem(state))),
     setDirection: (ref: EntryRef, choice: LoadDirectionChoice) => change("Edit", ref, (study, displayModel) => setLoadDirection(study, ref, choice, displayModel)),
     setRemotePoint: (ref: EntryRef, remotePoint: [number, number, number]) => change("Edit", ref, (study) => setEntryParameters(study, ref, { remotePoint }, "remote point changed")),
@@ -115,7 +123,7 @@ export function isInEmptyNumber({ target }: { target: EventTarget }): boolean {
 }
 
 /** The form of an entry, with the cursor where its number is typed. */
-function opened(state: WorkspaceState, ref: EntryRef, wanted: "box" | "form", before: WorkspaceState): WorkspaceState {
+function opened(state: WorkspaceState, ref: EntryRef, wanted: DraftState["cursor"], before: WorkspaceState): WorkspaceState {
   const study = studyOf(state);
   const entry = study && entryOf(study, ref);
   if (!study || !entry) return state;

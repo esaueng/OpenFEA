@@ -1,23 +1,24 @@
-import { AcceptedPointSchema, StudyGoalSchema } from "@openfea/schema";
+import { AcceptedPointSchema, JudgedFromMmSchema, StudyGoalSchema } from "@openfea/schema";
 import type { AcceptedPoint, CustomMaterial, LoadCase, LoadCombination, MeshConnection, MeshLocalSize, Project, SafetyFactorBasis, Study, StudyGoal, SupportedStudyType } from "@openfea/schema";
 import { STUDY_TYPES, type ConnectionType } from "@openfea/study-core";
 import { meshSettingsWithoutMesh } from "../meshLocalSizing";
 import { resetDisplayModelOrientation } from "../modelOrientation";
 import { studyHasGeneratedMesh } from "../runReadiness";
 import { isStructuralStudy } from "../safetyFactorBasis";
-import { notCopied } from "../studyTypeSwitch";
+import { boundariesFor } from "../studyTypeSwitch";
 import type { UnitSystem } from "../unitDisplay";
 import { connectTouchingFacesInStudy } from "./connectionCommands";
 import { deleteCustomMaterialFromProject, saveCustomMaterialInProject } from "./customMaterials";
-import { assignMaterialInStudy } from "./materialCommands";
+import { assignMaterialInStudy, giveMaterialInStudy, takeMaterialsFrom } from "./materialCommands";
 import { setMeshSizingInStudy, type MeshSizing } from "./meshCommands";
 import { withDefaultView, withoutPicks } from "./navigation";
+import { ALL_FIELDS } from "./openEdits";
 import { activeStudy, commitProject, redoDocument, replaceStudy, studyById, undoDocument } from "./projectDocument";
 import { meshInputsSignature, setupFingerprint } from "./runInputs";
 import { say, stateOf, type WorkspaceRuntime } from "./runtime";
 import { updateSolverSettingsInStudy, type SolverSettingsPatch } from "./solverSettings";
 import { stepRegistryOf } from "./stepRegistry";
-import { addStudyToDocument, deleteStudyFromDocument, deriveStudyForType, duplicateOfStudy, newStudy, newStudyId, renameStudyInDocument, studyNameError, uniqueStudyName } from "./studyCommands";
+import { addStudyToDocument, deleteStudyFromDocument, deriveStudyForType, duplicateOfStudy, newStudy, newStudyId, renameStudyInDocument, studyNameError, uniqueStudyName, withBoundariesOf } from "./studyCommands";
 import { patchedStudy, type StudyEdit } from "./studyEdit";
 import { isSolverRunning, patchSlice, studyOf, withMessage, type WorkspaceState } from "./workspaceState";
 
@@ -79,7 +80,7 @@ export function createDocumentActions(runtime: WorkspaceRuntime) {
       const study = newStudy(type, project, displayModel);
       const next = { ...state, document: addStudyToDocument(state.document, study, "Add study") };
       return withMessage(patchSlice(next, "navigation", { activeStep: displayModel.bodyCount > 0 ? "material" : "model" }), `${study.name} study added.`);
-    }));
+    }), ALL_FIELDS);
   }
 
   function activateStudy(studyId: string): void {
@@ -88,7 +89,7 @@ export function createDocumentActions(runtime: WorkspaceRuntime) {
       const study = studyById(state.document.project, studyId);
       if (!study) return state;
       return withMessage(patchSlice(state, "document", { activeStudyId: study.id }), `${study.name} opened.`);
-    }));
+    }), ALL_FIELDS);
   }
 
   return {
@@ -130,14 +131,14 @@ export function createDocumentActions(runtime: WorkspaceRuntime) {
       });
     },
 
-    /** Goes on without the stress at one open point, for as long as the setup stays what it is now. */
-    acceptPoint(point: AcceptedPoint["point"], reason: string): void {
-      editStudy("Accept open point", (study, { document: { project, displayModel } }) => {
+    /** Goes on without the stress at one open point, for as long as the setup stays what it is now and no more is left out than the answer says. Returns whether it does. */
+    acceptPoint(point: AcceptedPoint["point"], reason: string, judgedFromMm?: number): boolean {
+      return edits.commit() && editStudy("Accept open point", (study, { document: { project, displayModel } }) => {
         if (study.type !== "static_stress" || !project) return null;
-        const accepted = AcceptedPointSchema.safeParse({ point, reason, setupFingerprint: setupFingerprint(project, study, displayModel) });
+        const accepted = AcceptedPointSchema.safeParse({ point, reason, setupFingerprint: setupFingerprint(project, study, displayModel), judgedFromMm });
         if (!accepted.success) return { rejected: "Write down why this point does not matter, in 500 characters or fewer." };
         return { study: { ...study, acceptedPoint: accepted.data }, message: "Open point accepted." };
-      });
+      }) === null;
     },
 
     withdrawAcceptance(): void {
@@ -145,6 +146,17 @@ export function createDocumentActions(runtime: WorkspaceRuntime) {
         if (study.type !== "static_stress" || !study.acceptedPoint) return null;
         const { acceptedPoint: _withdrawn, ...rest } = study;
         return { study: rest, message: "Point no longer accepted." };
+      });
+    },
+
+    /** Holds the stress against the goal from this distance of a place on. Without one it is the usual distance again. */
+    judgeStressFrom(point: AcceptedPoint["point"], distanceMm: number | undefined): void {
+      editStudy("Move where the stress is judged from", (study) => {
+        if (study.type !== "static_stress" || study.judgedFromMm?.[point] === distanceMm) return null;
+        const { judgedFromMm: { [point]: _before, ...others } = {}, ...rest } = study;
+        const judgedFromMm = JudgedFromMmSchema.safeParse({ ...others, ...(distanceMm === undefined ? {} : { [point]: distanceMm }) });
+        if (!judgedFromMm.success) return { rejected: "The distance needs a number of zero or more." };
+        return { study: { ...rest, ...(Object.keys(judgedFromMm.data).length ? { judgedFromMm: judgedFromMm.data } : {}) }, message: "The stress is judged from another distance. The results stay as they are." };
       });
     },
 
@@ -158,6 +170,39 @@ export function createDocumentActions(runtime: WorkspaceRuntime) {
 
     assignMaterial(materialId: string, parameters?: Record<string, unknown>, options?: { bodyId?: string }): void {
       editStudy("Assign material", (study, state) => assignMaterialInStudy(study, { materialId, parameters, bodyId: options?.bodyId, customMaterials: state.document.project?.customMaterials }));
+    },
+
+    /** To every body that has none. */
+    giveMaterial(materialId: string): void {
+      if (!edits.commit()) return;
+      editStudy("Assign material", (study, state) => giveMaterialInStudy(study, materialId, runtime.select.modelBodyIds(state)));
+    },
+
+    /** Uses the materials of another study of this part. */
+    takeMaterial(studyId: string): void {
+      if (!edits.commit()) return;
+      editStudy("Assign material", (study, { document: { project } }) => {
+        const source = studyById(project, studyId);
+        return source ? takeMaterialsFrom(study, source) : null;
+      });
+    },
+
+    /** Uses the supports, loads, load cases and connections of another study of this part. */
+    takeOver(studyId: string): void {
+      if (!edits.commit()) return;
+      editBoundary("Take over setup", (study, state) => {
+        const source = studyById(state.document.project, studyId);
+        return source && study.type !== "unsupported" ? withBoundariesOf(study, source, study.type) : null;
+      });
+    },
+
+    /** Holds what is still free to move, with the smallest addition to a support that is there. */
+    holdThePart(): void {
+      if (!edits.commit()) return;
+      editBoundary("Hold the part", (study, { setup }) => {
+        const hold = setup.findings?.movement?.hold;
+        return hold ? { study: patchedStudy(study, { constraints: hold.constraints }), message: `${hold.does}.` } : null;
+      });
     },
 
     setLoadCases(loadCases: LoadCase[], loadCombinations: LoadCombination[]): void {
@@ -205,13 +250,12 @@ export function createDocumentActions(runtime: WorkspaceRuntime) {
         const from = activeStudy(state.document);
         if (!project || !from) return state;
         const study = deriveStudyForType(from, type, { id: newStudyId(), name: uniqueStudyName(project, STUDY_TYPES[type].fullLabel) });
-        const dropped = notCopied(from, type);
         const remesh = studyHasGeneratedMesh(from) && !studyHasGeneratedMesh(study);
         return withMessage(
           { ...state, document: addStudyToDocument(state.document, study, "Add study") },
-          `${study.name} study added from ${from.name}.${dropped ? ` ${dropped.charAt(0).toUpperCase()}${dropped.slice(1)} were not copied because they do not apply to this analysis.` : ""}${remesh ? " The next run builds a new mesh." : ""}`
+          [`${study.name} study added from ${from.name}.`, ...boundariesFor(from, type).notes, ...(remesh ? ["The next run builds a new mesh."] : [])].join(" ")
         );
-      }));
+      }), ALL_FIELDS);
     },
 
     activateStudy,
@@ -223,7 +267,7 @@ export function createDocumentActions(runtime: WorkspaceRuntime) {
         if (!project || !source) return state;
         const copy = duplicateOfStudy(project, source, newStudyId());
         return withMessage({ ...state, document: addStudyToDocument(state.document, copy, "Duplicate study") }, `${source.name} duplicated as ${copy.name}.`);
-      }));
+      }), ALL_FIELDS);
     },
 
     /** Returns why the name was refused, or null once the study is renamed. */

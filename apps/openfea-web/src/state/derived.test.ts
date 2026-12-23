@@ -145,9 +145,9 @@ describe("what the viewer and the panels are given", () => {
 
   test("a value nobody changed keeps its identity, so nothing renders again for it", async () => {
     const { select, state, store } = await solved();
-    const before = [select.visibleFields(state()), select.loadMarkers(state()), select.resultLoadMarkers(state()), select.assignedFaceTints(state()), select.readiness(state())];
+    const before = [select.visibleFields(state()), select.loadMarkers(state()), select.resultLoadMarkers(state()), select.assignedFaceTints(state()), select.gaps(state())];
     store.update((current) => patchSlice(current, "run", { progress: 50 }));
-    const after = [select.visibleFields(state()), select.loadMarkers(state()), select.resultLoadMarkers(state()), select.assignedFaceTints(state()), select.readiness(state())];
+    const after = [select.visibleFields(state()), select.loadMarkers(state()), select.resultLoadMarkers(state()), select.assignedFaceTints(state()), select.gaps(state())];
     before.forEach((value, index) => expect(after[index]).toBe(value));
     expect(activeStudyOf({ store }).loads.length).toBe(select.loadMarkers(state()).length);
   });

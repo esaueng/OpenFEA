@@ -9,6 +9,9 @@ export type StructuralHeadlineLabels = {
   peak: string;
 };
 
+/** The run went ahead with a part that nothing holds in some direction, so only where its points stand to each other is known. */
+export const isMovementRelative = ({ diagnostics }: Pick<StructuralResultSummary, "diagnostics">) => diagnostics?.some(({ id }) => id === "unconstrained-motion") === true;
+
 /**
  * What each structural headline number is. A dynamic run's summary holds the
  * peak over every output frame (stress, displacement), the minimum safety
@@ -22,7 +25,7 @@ export type StructuralHeadlineLabels = {
  * from a different one.
  */
 export function structuralHeadlineLabels(
-  summary: Pick<StructuralResultSummary, "transient" | "frequencyResponse">,
+  summary: Pick<StructuralResultSummary, "transient" | "frequencyResponse" | "diagnostics">,
   safetyFactorBasis?: string,
   variantKind?: RunVariantRef["kind"]
 ): StructuralHeadlineLabels {
@@ -48,7 +51,7 @@ export function structuralHeadlineLabels(
     };
   }
   if (!summary.transient) {
-    return { stress: "Max stress", displacement: "Max displacement", safetyFactor: basis ? `Min safety factor${basis}` : "Safety factor", reactionForce: "Reaction force", peak: "Peak" };
+    return { stress: "Max stress", displacement: `Max displacement${isMovementRelative(summary) ? ", relative only" : ""}`, safetyFactor: basis ? `Min safety factor${basis}` : "Safety factor", reactionForce: "Reaction force", peak: "Peak" };
   }
   return {
     stress: "Peak stress over time",

@@ -1,19 +1,19 @@
 import { lazy, Suspense, useMemo, type ReactNode } from "react";
 import { isStructuralResultSummary } from "@openfea/schema";
 import type { DisplayModel, Study } from "@openfea/schema";
-import { worstElementOverlayGeometry } from "../../meshQualityOverlay";
+import { elementOverlayGeometry } from "../../meshQualityOverlay";
 import { isStructuralStudy } from "../../safetyFactorBasis";
 import { meshArtifacts } from "../../state/derived";
 import { shallowEqual } from "../../state/store";
 import { useWorkspace, useWorkspaceState, type Workspace } from "../../state/workspace";
-import { studyOf, type WorkspaceState } from "../../state/workspaceState";
+import { dimensionsShown, studyOf, type WorkspaceState } from "../../state/workspaceState";
 import { WorkspaceNoticeBanner } from "../panels/PanelChrome";
 import { ResultBar } from "./ResultBar";
 
 const lazyCadViewerImport = () => import("../CadViewer").then((module) => ({ default: module.CadViewer }));
 const CadViewer = lazy(lazyCadViewerImport);
 // Viewer-only (three.js); loaded with the first "Show worst elements" toggle.
-const WorstElementsOverlay = lazy(() => import("../viewer/WorstElementsOverlay"));
+const MarkedElementsOverlay = lazy(() => import("../viewer/MarkedElementsOverlay"));
 
 type ViewerProps = Parameters<typeof CadViewer>[0];
 
@@ -39,7 +39,7 @@ export function ViewerPane({ displayModel, study }: { displayModel: DisplayModel
             </div>
           </section>
         )}>
-          <CadViewer {...data} {...handlers} displayModel={displayModel} meshSummary={data.meshSummary ?? study.meshSettings.summary} meshPreviewOverlay={useWorstElementsOverlay(study)} />
+          <CadViewer {...data} {...handlers} displayModel={displayModel} meshSummary={data.meshSummary ?? study.meshSettings.summary} meshPreviewOverlay={useMarkedElementsOverlay(study)} />
         </Suspense>
       </div>
     </div>
@@ -72,7 +72,7 @@ function viewerData({ select, playback: player }: Workspace) {
       resultPlaybackPlaying: playback.playing,
       // The boundary figure hides the dimension overlay: its lines and labels
       // sit outside the model and would make the report camera zoom far out.
-      showDimensions: viewer.captureViewMode === "model" ? false : viewer.showDimensions,
+      showDimensions: viewer.captureViewMode !== "model" && dimensionsShown(state),
       stressExaggeration: viewer.stressExaggeration,
       deformationScaleMode: viewer.deformationScaleMode,
       showElementEdges: viewer.showElementEdges,
@@ -90,6 +90,7 @@ function viewerData({ select, playback: player }: Workspace) {
       resultPeaks: select.resultPeaks(state),
       resultPeakLocations: data && isStructuralResultSummary(data.summary) ? data.summary.peakLocations : undefined,
       resultMarks: exports.marks,
+      notJudgedWithin: select.notJudgedWithin(state),
       safetyFactorBasis: isStructuralStudy(studyOf(state)) ? select.safetyFactorBasis(state) : undefined,
       assignedFaceTints: select.assignedFaceTints(state),
       resultPlaybackBufferCache: packed,
@@ -104,6 +105,7 @@ function viewerData({ select, playback: player }: Workspace) {
       // The loads of the shown case. Where loads are set up, and in the report's figure of the set-up, all of them.
       loadMarkers: data?.fields.length && navigation.activeStep !== "loads" && viewer.captureViewMode !== "model" ? select.resultLoadMarkers(state) : select.loadMarkers(state),
       supportMarkers: select.supportMarkers(state),
+      freeBodies: exports.capturing ? undefined : select.movement(state)?.bodies,
       printLayerOrientation: select.printLayerOrientation(state)
     } satisfies Partial<ViewerProps>;
   };
@@ -134,19 +136,13 @@ function viewerHandlers({ viewer, selection, playback, exports }: Workspace) {
   } satisfies Partial<ViewerProps>;
 }
 
-function useWorstElementsOverlay(study: Study): ReactNode {
-  const shown = useWorkspaceState((state) => state.viewer.showWorstMeshElements);
+function useMarkedElementsOverlay(study: Study): ReactNode {
+  const marked = useWorkspaceState((state) => state.viewer.markedElements);
   const model = meshArtifacts(study)?.actualCoreModel?.model;
-  const worstElements = study.meshSettings.summary?.qualityMetrics?.worstElements;
   return useMemo(() => {
-    if (!shown || !model || !worstElements?.length) return null;
-    try {
-      const geometry = worstElementOverlayGeometry(model, worstElements);
-      return geometry ? <Suspense fallback={null}><WorstElementsOverlay geometry={geometry} /></Suspense> : null;
-    } catch {
-      return null;
-    }
-  }, [model, shown, worstElements]);
+    const geometry = marked && model ? elementOverlayGeometry(model, marked.indices) : null;
+    return geometry ? <Suspense fallback={null}><MarkedElementsOverlay geometry={geometry} /></Suspense> : null;
+  }, [marked, model]);
 }
 
 function WorkspaceNoticeOverlay() {

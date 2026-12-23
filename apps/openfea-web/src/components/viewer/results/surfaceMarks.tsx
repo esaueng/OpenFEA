@@ -15,7 +15,7 @@ import { faceRim, type SolvedFaces } from "./solvedFaces";
 /** Marks on a result follow the shape as it is drawn. They read it before each frame, so playback needs no render of React. */
 type Follow = (mesh: ResultSurfaceMesh) => void;
 
-function useDrawnShape(surface: RefObject<ResultSurfaceMesh | null>, follow: Follow) {
+export function useDrawnShape(surface: RefObject<ResultSurfaceMesh | null>, follow: Follow) {
   const last = useRef<{ mesh?: ResultSurfaceMesh; shape?: string; follow?: Follow }>({});
   useFrame(() => {
     const mesh = surface.current;

@@ -246,6 +246,9 @@ export function describeConvergence(
   const { label, verdict, lastChange, estimatedError, uneven } = analysis;
   const stated = statedEstimate(analysis);
   const estimate = stated !== undefined ? formatConvergenceValue(analysis, stated, unitSystem) : null;
+  const readBeside = `${singularityCause(peakStressSite)} Read the stress a few elements away from it, or model the real fillet or support stiffness.`;
+  // A finer mesh does not settle a stress that has no finite value.
+  const advice = analysis.quantity === "peak_stress" && (peakStressSite === "inside_corner" || peakStressSite === "support_edge") ? readBeside : "Refine further before using it.";
   switch (verdict) {
     case "inconclusive":
       // The last change is only taken between meshes that can be compared.
@@ -259,10 +262,10 @@ export function describeConvergence(
         : `${label} is mesh independent: the last step changed it by ${formatPercent(lastChange ?? 0)}.`;
     case "not_converged":
       return estimate && estimatedError !== undefined
-        ? `${label} still changes with the mesh. The fine mesh is about ${formatPercent(estimatedError)} from the estimate of ${estimate}. Refine further before using it.`
-        : `${label} still changes with the mesh, by ${formatPercent(lastChange ?? 0)} in the last step and with no steady trend. Refine further before using it.`;
+        ? `${label} still changes with the mesh. The fine mesh is about ${formatPercent(estimatedError)} from the estimate of ${estimate}. ${advice}`
+        : `${label} still changes with the mesh, by ${formatPercent(lastChange ?? 0)} in the last step and with no steady trend. ${advice}`;
     case "singular_suspected":
-      return `${label} keeps rising as the mesh is refined, by ${formatPercent(lastChange ?? 0)} in the last step. ${singularityCause(peakStressSite)} Read the stress a few elements away from it, or model the real fillet or support stiffness.`;
+      return `${label} keeps rising as the mesh is refined, by ${formatPercent(lastChange ?? 0)} in the last step. ${readBeside}`;
   }
 }
 

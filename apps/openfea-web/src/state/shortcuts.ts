@@ -12,7 +12,7 @@ export interface ShortcutActions {
   usePickedFaces: (key: string) => boolean;
   /** Changes how the result on the part is shown; false when the key does not. */
   changeResultView: (key: string) => boolean;
-  /** Takes back one thing: what is picked, or the open form. */
+  /** Takes back one thing: what is picked, the open form, or the open table. */
   escape: () => void;
 }
 

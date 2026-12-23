@@ -22,20 +22,22 @@ import { capitalize } from "../../textCase";
 import type { RightPanelProps } from "./RightPanelProps";
 import { Callout, Collapsible, Info, Panel, SectionTitle, formatProbeReading, interpolatedFrameTimeSeconds, peakDisplacementFrame } from "./PanelChrome";
 import { SafetyFactorBasisControl } from "./SafetyFactorBasisControl";
+import { BeforeRun } from "./results/BeforeRun";
 import { GoalFindings } from "./results/GoalFindings";
 import { FrequencyResponseChart } from "./results/FrequencyResponseChart";
 import { BucklingResultsPanelContent, ModalResultsPanelContent } from "./results/ModeShapeResultsPanels";
 import { NonlinearResultDetails } from "./results/NonlinearResultDetails";
 import { AssessmentText, PartialConvergenceWarnings, ResultActions, ResultPart, ResultTier, rangeProgressPercent, resultSourceLabelForPanel } from "./results/ResultPanelParts";
 import { ResultTrust } from "./results/ResultTrust";
-import { RunHistory } from "./results/RunHistory";
 import { ThermalResultsPanelContent } from "./results/ThermalResultsPanel";
 
 export function ResultsPanel(props: RightPanelProps) {
   if (!props.resultSummary) {
     return (
       <Panel title="Results">
-        <Callout>{props.resultsPending ? "The simulation is running. Its results open here when it is done." : "Run a simulation to see results."}</Callout>
+        {props.resultsPending
+          ? <Callout>The simulation is running. Its results open here when it is done.</Callout>
+          : <BeforeRun study={props.study} unitSystem={props.project.unitSystem} gaps={props.gaps ?? []} setup={props.setup ?? { isChecking: false, findings: null }} onAnswerAction={props.onAnswerAction} />}
       </Panel>
     );
   }
@@ -57,6 +59,7 @@ export function ResultsPanelContent(props: RightPanelProps & { resultSummary: St
     displayModel,
     answer = null,
     answerActions = [],
+    onOpenSheet,
     onAnswerAction,
     // Callers re-base the summary and fields to the study's basis before they get here;
     // without one (older embeddings, tests) the solver's yield basis is what they hold.
@@ -120,7 +123,7 @@ export function ResultsPanelContent(props: RightPanelProps & { resultSummary: St
       <PartialConvergenceWarnings summary={resultSummary} />
       {answer?.meshes && <GoalFindings {...props} answer={answer}>{loadCapacity}</GoalFindings>}
       {!isStatic && <AssessmentText assessment={conditionalAssessment(assessStructuralResult(resultSummary, safetyFactorBasis.strength), quality)} />}
-      <ResultTrust quality={quality} buttons={answerActions} onAction={onAnswerAction} />
+      <ResultTrust quality={quality} buttons={answerActions} onAction={onAnswerAction} onOpenSheet={onOpenSheet} />
       <ResultPart title={activeVariant && resultVariants.length > 1 ? `Figures of ${activeVariant.name}` : "Figures"} outdated={resultsOutdated}>
         <Info label={answer?.openPoints.length ? `${headlineLabels.stress}, everywhere` : headlineLabels.stress} value={formatResultMetric(resultSummary.maxStress, resultSummary.maxStressUnits)} />
         <Info label={headlineLabels.displacement} value={formatResultMetric(resultSummary.maxDisplacement, resultSummary.maxDisplacementUnits)} />
@@ -235,7 +238,6 @@ export function ResultsPanelContent(props: RightPanelProps & { resultSummary: St
             <SafetyFactorBasisControl basis={safetyFactorBasis} unitSystem={project.unitSystem} onChange={onSafetyFactorBasisChange} />
           </Collapsible>
         )}
-        <RunHistory key={study.id} project={project} study={study} />
         <Collapsible title="Run details" subtitle={solverMethodLabel(solverMethodForResult(resultSummary, study))}>
           <Info label="Result source" value={resultSourceLabelForPanel(resultSummary)} />
           <Info label="Mesh source" value={formatMeshSourceLabel(resultProvenance?.meshSource, displayModel)} />

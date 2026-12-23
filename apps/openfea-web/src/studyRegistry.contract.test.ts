@@ -11,8 +11,9 @@ import { quantityFromText, quantityText } from "./components/panels/QuantityFiel
 import { openLocalProjectPayload } from "./localProjectFactory";
 import { buildLocalProjectFile } from "./projectFile";
 import { loadTable, supportTable } from "./report/reportModelSections";
-import { readinessForStudy } from "./runReadiness";
+import { studyDiagnostics } from "./runReadiness";
 import { createWorkspaceSelectors } from "./state/derived";
+import { gapsOf } from "./state/gaps";
 import { openDocument } from "./state/projectDocument";
 import { runInputsSignature } from "./state/runInputs";
 import { deriveStudyForType } from "./state/studyCommands";
@@ -106,6 +107,8 @@ function reopened(study: Study): Study {
   return openLocalProjectPayload(file).project.studies[0]!;
 }
 
+const gapsFor = (study: Study) => gapsOf({ study, displayModel, diagnostics: studyDiagnostics(study) });
+
 /** The study with one number of its first support or load not typed yet. */
 function withoutNumber(study: Study, kind: "constraints" | "loads", key: string): Study {
   const [{ parameters: { [key]: _missing, ...parameters }, ...entry }] = study[kind] as [Constraint | Load];
@@ -123,17 +126,17 @@ describe.each(STUDY_ANALYSIS_TYPES)("study type %s", (type) => {
   test("a study set up with its first support and load is ready to run", () => {
     const study = readyStudy(type);
     expect(validateStudy(study)).toEqual([]);
-    expect(readinessForStudy(study).flatMap((item) => item.blockers)).toEqual([]);
+    expect(gapsFor(study)).toEqual([]);
   });
 
-  test("an empty study is not ready, and every problem has a row to stand in", () => {
+  test("an empty study is not ready, and is asked for in the place of every problem", () => {
     const empty = createStudy(type, { id: "study-1", projectId: "project-1" });
-    const rows = readinessForStudy(empty);
     const steps = new Set(validateStudy(empty).map((problem) => problem.step));
     expect(steps).toContain("material");
     for (const step of steps) expect(definition.steps).toContain(step);
-    expect(rows.flatMap((row) => row.blockers).length).toBe(validateStudy(empty).length);
-    expect(rows.map((row) => row.label)).not.toContain("Study valid");
+    const gaps = gapsFor(empty);
+    expect(new Set(gaps.map(({ step }) => step))).toEqual(steps);
+    for (const { id, task, question, detail } of gaps) expectText({ [`${id} task`]: task, [`${id} question`]: question, [`${id} detail`]: detail });
   });
 
   test("comes back unchanged from a project file, with every support and load it takes", () => {
@@ -166,7 +169,7 @@ describe.each(STUDY_ANALYSIS_TYPES)("study type %s", (type) => {
         const project = projectOf(study);
         const [{ id }] = study[kind] as [Constraint | Load];
         expect(validateStudy(study), what).toEqual([expect.objectContaining({ entryId: id, missing: "size" })]);
-        expect(readinessForStudy(study).flatMap(({ blockers }) => blockers), what).toHaveLength(1);
+        expect(gapsFor(study), what).toMatchObject([{ missing: "size", task: expect.stringMatching(new RegExp(`^Type the ${label.toLowerCase()} of `)), entry: { id } }]);
         expect(reopened(study), what).toEqual(study);
         expect(runInputsSignature(project, study), what).not.toBe(runInputsSignature(project, ready));
         const rows = createWorkspaceSelectors().outline(initialWorkspaceState({ document: openDocument(project, displayModel) }));
@@ -194,7 +197,9 @@ describe.each(STUDY_ANALYSIS_TYPES)("study type %s", (type) => {
   });
 
   test("has a complete set of labels, steps, properties and results", () => {
-    expectText({ label: definition.label, fullLabel: definition.fullLabel, description: definition.description, studyPhrase: definition.studyPhrase, ...definition.terms });
+    expectText({ label: definition.label, fullLabel: definition.fullLabel, description: definition.description, studyPhrase: definition.studyPhrase });
+    const { askSupport, askLoad, ...terms } = definition.terms;
+    for (const texts of [terms, askSupport, askLoad]) expectText({ ...texts });
     expectText({ solver: definition.solver!.label, method: definition.solver!.method.replaceAll("_", " ") });
     const { name, question } = sampleAnalysisOptionFor(type);
     expectText({ name, question });

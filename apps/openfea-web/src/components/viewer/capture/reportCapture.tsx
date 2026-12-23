@@ -5,6 +5,8 @@ import { layoutLabels } from "../../../calloutLabelLayout";
 import type { ViewMode } from "../../../workspaceViewTypes";
 import { drawnOutline, labelsOf, labelsOnScreen, paintLabels, type SceneColors, sightOf } from "../annotations/sceneLabels";
 import { CAMERA_EPSILON, cameraDistanceForBounds, fitOrthographicCamera, ISO_CAMERA_DIRECTION, ISO_CAMERA_UP } from "../camera/cameraPoses";
+import { HATCH_SPACING } from "../results/resultMaterials";
+import { ResultSurfaceMesh } from "../results/ResultSurfaceMesh";
 import { SCENE_COLORS } from "../sceneColors";
 
 // Report figures land on a white PDF page, so captures re-render on white with a
@@ -185,6 +187,7 @@ export function renderReportCapture(gl: ReportCaptureRenderer, scene: THREE.Scen
   } : null;
   const excludedObjects = captureExcludedObjects(scene);
   const restoreColors = paintForPaper(scene);
+  const restoreHatching = hatchForPaper(scene, gl.domElement);
   try {
     for (const object of excludedObjects) object.visible = false;
     scene.background = new THREE.Color(REPORT_CAPTURE_BACKGROUND);
@@ -230,6 +233,7 @@ export function renderReportCapture(gl: ReportCaptureRenderer, scene: THREE.Scen
     scene.background = previousBackground;
     for (const object of excludedObjects) object.visible = true;
     restoreColors();
+    restoreHatching();
     camera.position.copy(previousPosition);
     camera.quaternion.copy(previousQuaternion);
     camera.up.copy(previousUp);
@@ -250,6 +254,17 @@ export function renderReportCapture(gl: ReportCaptureRenderer, scene: THREE.Scen
     camera.updateMatrixWorld();
     gl.render(scene, camera);
   }
+}
+
+/** A picture is made smaller than the view, and its hatching has to stay as readable as its labels. */
+function hatchForPaper(scene: THREE.Object3D, canvas: ReportCaptureRenderer["domElement"]): () => void {
+  const spacings: Array<{ uniform: { value: number }; before: number }> = [];
+  scene.traverseVisible((object) => {
+    if (object instanceof ResultSurfaceMesh) spacings.push({ uniform: object.uniforms.hatchSpacing, before: object.uniforms.hatchSpacing.value });
+  });
+  const { height = PICTURE_HEIGHT } = canvas as Partial<HTMLCanvasElement>;
+  for (const { uniform, before } of spacings) uniform.value = Math.max(before, HATCH_SPACING * height / PICTURE_HEIGHT);
+  return () => spacings.forEach(({ uniform, before }) => { uniform.value = before; });
 }
 
 /** The marks have the colours of the open theme. On the white of a picture they need those of the light one. */

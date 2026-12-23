@@ -4,6 +4,7 @@ import { parseQuantity, type UnitKind } from "@openfea/units";
 import type { UnitSystem } from "../../unitDisplay";
 import { QuantityBox, quantityText } from "./QuantityField";
 import { useOpenEdit } from "./useOpenEdit";
+import { useStoreAfterPress } from "./useStoreAfterPress";
 
 /** What the typed text comes to: something to store, or why it cannot be stored. Null when it is what the study has. */
 export type Typed = { store: () => void } | { problem: string; at?: number } | null;
@@ -37,6 +38,8 @@ export function useStoredText({ name, stored, shown, read }: { name: string; sto
     }
   } : null);
 
+  const leaveAfterPress = useStoreAfterPress(leave);
+
   return {
     texts: current?.texts ?? shown,
     typed: current !== null,
@@ -54,7 +57,7 @@ export function useStoredText({ name, stored, shown, read }: { name: string; sto
       // Without typed text of its own a field leaves undo and redo to the project.
       "data-stored": current ? undefined : "",
       onBlur(event: FocusEvent) {
-        if (!event.currentTarget.contains(event.relatedTarget)) leave();
+        if (!event.currentTarget.contains(event.relatedTarget)) leaveAfterPress();
       },
       onKeyDown(event: KeyboardEvent) {
         if (event.nativeEvent.isComposing) return;
@@ -129,6 +132,10 @@ export function StoredQuantityField({ name, label = name, kind, value, unitSyste
     reported.current = typedValue;
     onTyped?.(typedValue);
   });
+  const reportTo = useRef(onTyped);
+  useEffect(() => { reportTo.current = onTyped; });
+  // A field that goes away takes its text with it.
+  useEffect(() => () => reportTo.current?.(null), []);
   useEffect(() => {
     if (!takesCursor) return;
     const input = field.group.ref.current?.querySelector("input");

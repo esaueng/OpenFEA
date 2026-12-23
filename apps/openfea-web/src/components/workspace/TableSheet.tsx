@@ -1,0 +1,209 @@
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type RefObject } from "react";
+import { X } from "lucide-react";
+import type { Study } from "@openfea/schema";
+import { ONE_COLUMN_QUERY, useMediaQuery } from "../../hooks/useMediaQuery";
+import { runRecordsOf } from "../../runHistory";
+import { liveStatusMessage, solveOutcomeAnnouncement, statusForDisplay } from "../../state/statusText";
+import { sheetTabsFor } from "../../state/sheetTabs";
+import { shallowEqual } from "../../state/store";
+import { useWorkspace, useWorkspaceState, type Workspace } from "../../state/workspace";
+import { isSolverRunning, type SheetTab, type WorkspaceState } from "../../state/workspaceState";
+import { OpenEditsContext } from "../panels/useOpenEdit";
+import "../../styles/sheet.css";
+
+const SheetContents = lazy(() => import("../sheet/SheetContents").then((module) => ({ default: module.SheetContents })));
+
+const MIN_HEIGHT = 180;
+/** What the part keeps of the window, less on a very low one. Matches sheet.css. */
+const viewHeight = () => Math.min(300, Math.max(120, window.innerHeight - 400));
+
+type Count = { value: number; of: string } | null;
+
+/** Shown behind the name of a tab. */
+const COUNTS: Record<SheetTab, (state: WorkspaceState, select: Workspace["select"]) => Count> = {
+  mesh_check: (state, select) => counted(select.meshCheck(state)?.record?.rungs.filter(({ status }) => status === "complete").length, "mesh", "meshes"),
+  runs: ({ document: { project, activeStudyId } }) => counted(project && activeStudyId ? runRecordsOf(project, activeStudyId).length : 0, "run", "runs"),
+  element_shapes: (state, select) => counted(select.study(state)?.meshSettings.summary?.qualityMetrics?.flagged.any, "poor element", "poor elements"),
+  log: ({ messages }) => counted(messages.logs.length, "line", "lines")
+};
+
+function counted(value: number | undefined, one: string, many: string): Count {
+  return value ? { value, of: value === 1 ? one : many } : null;
+}
+
+/** The row at the bottom: the tabs of the sheet, and what the workspace is doing. */
+export function SheetRow({ study }: { study: Study | null }) {
+  const workspace = useWorkspace();
+  const openTab = useWorkspaceState((state) => state.sheet.tab);
+  return (
+    <footer className="sheet-row" onKeyDown={(event) => closeOnEscape(event, openTab, workspace)}>
+      <div className="sheet-tabs" role="group" aria-label="Tables">
+        {sheetTabsFor(study !== null).map(({ id, label }) => <SheetTabButton key={id} id={id} label={label} open={openTab === id} />)}
+      </div>
+      <WorkspaceStatus />
+    </footer>
+  );
+}
+
+function SheetTabButton({ id, label, open }: { id: SheetTab; label: string; open: boolean }) {
+  const { openSheet, select } = useWorkspace();
+  const shown = useWorkspaceState((state) => COUNTS[id](state, select), shallowEqual);
+  return (
+    <button type="button" data-sheet-tab={id} aria-expanded={open} aria-controls={open ? "table-sheet" : undefined} title={shown ? `${label}: ${shown.value.toLocaleString()} ${shown.of}` : undefined} onClick={() => openSheet(open ? null : id)}>
+      {label}
+      {shown ? <span className="count-pill">{shown.value.toLocaleString()}<span className="visually-hidden"> {shown.of}</span></span> : null}
+    </button>
+  );
+}
+
+/** The sheet is the last thing that Escape closes, also from within it. */
+function closeOnEscape(event: KeyboardEvent, tab: SheetTab | null, { selection, openSheet }: Workspace): void {
+  // An open help text closes first.
+  if (event.key !== "Escape" || !tab || event.defaultPrevented || (event.target as Element).matches(".tooltip-trigger[aria-describedby]")) return;
+  event.stopPropagation();
+  if (!selection.escape()) close(tab, openSheet);
+}
+
+/** The keyboard goes back to the tab. */
+function close(tab: SheetTab, openSheet: Workspace["openSheet"]): void {
+  document.querySelector<HTMLElement>(`[data-sheet-tab="${tab}"]`)?.focus();
+  openSheet(null);
+}
+
+/** One table over the row. It takes its height from the part, which stays in view. */
+export function TableSheet({ study }: { study: Study | null }) {
+  const workspace = useWorkspace();
+  const { edits, openSheet } = workspace;
+  const { tab: openTab, height } = useWorkspaceState((state) => state.sheet);
+  const tab = sheetTabsFor(study !== null).find(({ id }) => id === openTab);
+  useCloseForPanel();
+  const ref = useRef<HTMLElement>(null);
+  // Opened from anywhere but its own tab, the keyboard goes on in it.
+  useEffect(() => {
+    if (tab && !document.activeElement?.closest(".sheet-tabs, .sheet")) ref.current?.focus();
+  }, [tab]);
+  const sheetEdits = useMemo((): typeof edits => ({ ...edits, register: (edit) => edits.register({ ...edit, inSheet: true }) }), [edits]);
+  if (!tab) return null;
+  return (
+    <section ref={ref} className="sheet" id="table-sheet" aria-label={tab.label} tabIndex={-1} style={{ "--sheet-h": `${height}px` } as CSSProperties} onKeyDown={(event) => closeOnEscape(event, tab.id, workspace)}>
+      <SheetEdge sheet={ref} height={height} />
+      <button className="icon-button sheet-close" type="button" aria-label={`Close ${tab.label.toLowerCase()}`} title="Close (Esc)" onClick={() => close(tab.id, openSheet)}><X size={16} aria-hidden="true" /></button>
+      <div className="sheet-body">
+        <OpenEditsContext value={sheetEdits}>
+          <Suspense fallback={null}><SheetContents tab={tab.id} study={study} /></Suspense>
+        </OpenEditsContext>
+      </div>
+    </section>
+  );
+}
+
+/** Where the sheet is in the place of the panel, whatever opens in the panel takes that place back. */
+function useCloseForPanel(): void {
+  const { openSheet } = useWorkspace();
+  const oneColumn = useMediaQuery(ONE_COLUMN_QUERY);
+  const place = useWorkspaceState(({ navigation: { activeStep, openEntry } }) => `${activeStep} ${openEntry?.id ?? ""}`);
+  const placeBefore = useRef(place);
+  useEffect(() => {
+    if (placeBefore.current === place) return;
+    placeBefore.current = place;
+    if (oneColumn) openSheet(null);
+  }, [oneColumn, openSheet, place]);
+}
+
+/** How high the sheet can be: what the answer and the part leave of the workspace. */
+function useMaxHeight(sheet: RefObject<HTMLElement | null>): number {
+  const [maxHeight, setMaxHeight] = useState(Infinity);
+  useEffect(() => {
+    const workspace = sheet.current!.parentElement!;
+    const strip = workspace.querySelector(".answer-strip");
+    const measure = () => setMaxHeight(Math.max(MIN_HEIGHT, workspace.clientHeight - (strip?.clientHeight ?? 0) - viewHeight()));
+    measure();
+    const observer = new ResizeObserver(measure);
+    for (const element of [workspace, strip]) if (element) observer.observe(element);
+    return () => observer.disconnect();
+  }, [sheet]);
+  return maxHeight;
+}
+
+function SheetEdge({ sheet, height: wanted }: { sheet: RefObject<HTMLElement | null>; height: number }) {
+  const { resizeSheet } = useWorkspace();
+  const drag = useRef<{ y: number; height: number } | null>(null);
+  const maxHeight = useMaxHeight(sheet);
+  const height = Math.min(wanted, maxHeight);
+  const resize = (next: number) => resizeSheet(Math.min(maxHeight, Math.max(MIN_HEIGHT, next)));
+
+  function resizeByKey(event: KeyboardEvent): void {
+    const next = { ArrowUp: height + 24, ArrowDown: height - 24, Home: MIN_HEIGHT, End: maxHeight }[event.key];
+    if (next === undefined) return;
+    event.preventDefault();
+    resize(next);
+  }
+
+  function stop(event: PointerEvent): void {
+    drag.current = null;
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+  }
+
+  return (
+    <div
+      className="sheet-edge"
+      role="separator"
+      tabIndex={0}
+      aria-orientation="horizontal"
+      aria-label="Height of the table"
+      aria-valuenow={height}
+      aria-valuemin={MIN_HEIGHT}
+      aria-valuemax={Number.isFinite(maxHeight) ? maxHeight : undefined}
+      title="Drag, or use the arrow keys"
+      onPointerDown={(event) => {
+        event.preventDefault();
+        event.currentTarget.focus();
+        drag.current = { y: event.clientY, height };
+        event.currentTarget.setPointerCapture(event.pointerId);
+      }}
+      onPointerMove={({ clientY }) => { if (drag.current) resize(drag.current.height + drag.current.y - clientY); }}
+      onPointerUp={stop}
+      onPointerCancel={stop}
+      onKeyDown={resizeByKey}
+    />
+  );
+}
+
+function WorkspaceStatus() {
+  const { select } = useWorkspace();
+  const status = useWorkspaceState((state) => state.messages.status);
+  const solverStatus = useWorkspaceState((state) => solverStatusOf(state, select));
+  const word = statusForDisplay(status, solverStatus);
+  // The outcome of a run is put before the message that was current when it ended,
+  // until a newer one replaces it. Derived while rendering, so that the bare message
+  // is never announced first.
+  const [trackedSolverStatus, setTrackedSolverStatus] = useState(solverStatus);
+  const [solveOutcome, setSolveOutcome] = useState<{ text: string; status: string } | null>(null);
+  if (trackedSolverStatus !== solverStatus) {
+    setTrackedSolverStatus(solverStatus);
+    const text = solveOutcomeAnnouncement(trackedSolverStatus, solverStatus);
+    setSolveOutcome(text ? { text, status } : null);
+  }
+  const message = liveStatusMessage(status, solverStatus, solveOutcome);
+  return (
+    <div className="sheet-status" role="group" aria-label="Status">
+      <span className={`status-state ${toneOf(word, solverStatus)}`}><i /><span className="status-state-label">{word}</span></span>
+      {/* A polite live region. During a solve it holds one line instead of reading every tick. */}
+      <span className="status-message" role="status" aria-live="polite" aria-atomic="true" title={message || undefined}>{message}</span>
+    </div>
+  );
+}
+
+function toneOf(word: string, solverStatus: string): string {
+  if (solverStatus === "Running" || solverStatus === "Meshing") return "running";
+  if (word === "Solve failed") return "error";
+  return word === "Needs attention" || word === "Results outdated" ? "warning" : "ready";
+}
+
+function solverStatusOf(state: WorkspaceState, select: Workspace["select"]): string {
+  if (isSolverRunning(state)) return "Running";
+  if (state.mesh.active) return "Meshing";
+  if (select.runError(state)) return "Error";
+  if (select.resultsOutdatedBy(state)) return "Outdated";
+  return select.resultDisplayEligible(state) ? "Complete" : "Idle";
+}

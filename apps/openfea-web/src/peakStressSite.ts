@@ -1,5 +1,8 @@
 import type { OpenFEAModelJson, SolverSurfaceMesh } from "@openfea/core";
 
+/** Where the stress curve of a corner or held edge ends, in shares of the usual distance. Beyond, the place no longer matters. */
+export const CURVE_REACH = 5;
+
 export function solverLengthToMm(model: Pick<OpenFEAModelJson, "coordinateSystem">): number {
   return solverUnitsToMm(model.coordinateSystem?.solverUnits ?? "m-N-s-Pa");
 }

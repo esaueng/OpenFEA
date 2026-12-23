@@ -112,7 +112,7 @@ function PartSize({ displayModel, unitSystem, fromFile }: { displayModel: Displa
             : " If this is not the size of the real part, the file was exported in the wrong unit.")}
         </small>
       </div>
-      {warning && <p className="panel-warning" role="alert"><AlertTriangle size={16} />{warning}</p>}
+      {warning && <p className="panel-warning" role="alert"><AlertTriangle size={16} />{warning} If it is wrong, export the part again from your CAD program in the right unit and replace it here.</p>}
     </>
   );
 }

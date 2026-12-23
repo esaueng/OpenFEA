@@ -5,7 +5,7 @@ import { drivenByImposedMotion } from "@openfea/study-core";
 import { formatPercent } from "./meshConvergenceAnalysis";
 import { MODAL_DIRECTIONS, cumulativeParticipation } from "./modalMassParticipation";
 import { resultTierChip } from "./resultProvenance";
-import { lowerFirst } from "./textCase";
+import { joinWords, lowerFirst } from "./textCase";
 import { formatResultMetric, formatResultNumber, lengthForUnits, type UnitSystem } from "./unitDisplay";
 
 export type QualityStatus = "pass" | "check" | "concern";
@@ -183,7 +183,7 @@ function shapeLine(flagged: number, elements: number, affected: MeshAffects): Qu
     status,
     detail: status === "pass"
       ? "Every element is inside the shape limits."
-      : `Long or flat elements read ${affected.quantity} badly. Under Mesh, use Show worst elements, and refine if any sit where the result matters.`
+      : `Long or flat elements read ${affected.quantity} badly. Look where they are, and refine if any sit where the result matters.`
   };
 }
 
@@ -462,8 +462,4 @@ export function openCheckNames(quality: ResultQuality): string {
 
 function grade(value: number, [pass, check]: readonly [number, number]): QualityStatus {
   return value <= pass ? "pass" : value <= check ? "check" : "concern";
-}
-
-export function joinWords(words: readonly string[], conjunction: "and" | "or" = "and"): string {
-  return words.length <= 1 ? words.join("") : `${words.slice(0, -1).join(", ")} ${conjunction} ${words.at(-1)}`;
 }

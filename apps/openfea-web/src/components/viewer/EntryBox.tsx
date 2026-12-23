@@ -4,6 +4,7 @@ import type { Load } from "@openfea/schema";
 import { LOAD_DEFINITIONS, missingQuantity } from "@openfea/study-core";
 import { isInEmptyNumber } from "../../state/entryActions";
 import { entryName, entryOf, quantityAtArrow, quantityProblem, storedQuantity, type EntryRef } from "../../state/entryCommands";
+import { numberTask } from "../../state/gaps";
 import { type Store, useStore } from "../../state/store";
 import { useWorkspace, useWorkspaceState } from "../../state/workspace";
 import { DirectionSelect } from "../panels/boundary/DirectionSelect";
@@ -79,7 +80,7 @@ export function EntryBox({ entryRef, element, labels }: { entryRef: EntryRef; el
           onCursorTaken={() => viewer.setDraft({ cursor: null })}
         />
         {load && LOAD_DEFINITIONS[load.type].controls.includes("direction") ? <DirectionSelect load={load} study={study} displayModel={displayModel} typed={false} onChange={(direction) => entries.setDirection(entryRef, direction)} /> : null}
-        {meaning || missing ? <span className="entry-box-meaning">{meaning ?? `Type the ${missing!.label.toLowerCase()}`}</span> : null}
+        {meaning || missing ? <span className="entry-box-meaning">{meaning ?? numberTask(missing!)}</span> : null}
       </div>
     </OpenEditsContext>
   );

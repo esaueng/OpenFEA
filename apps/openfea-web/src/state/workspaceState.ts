@@ -1,12 +1,13 @@
-import type { ResultRenderBounds, RunTimingEstimate, Study } from "@openfea/schema";
+import type { DisplayModel, ResultRenderBounds, RunTimingEstimate, Study } from "@openfea/schema";
 import type { ConnectionType } from "@openfea/study-core";
-import type { WorkspaceLogEntry } from "../components/BottomPanel";
+import type { WorkspaceLogEntry } from "../runLog";
 import type { WorkingFaceSelection } from "../components/viewer/selection";
 import type { CloudBackupPreference } from "../cloudBackup";
 import { EMPTY_CONNECTION_PAIR, type ConnectionPair } from "../connections";
 import type { SampleAnalysisType, SampleModelId } from "../lib/api";
 import type { WasmMeshPhaseProgress } from "../lib/wasmMeshing";
 import type { ModelBody } from "../modelBodies";
+import type { MovementNote, SetupFindings } from "../setupFindings";
 import type { RotationAxis } from "../modelOrientation";
 import type { SelectedResultExportFormat } from "../report/selectedResultExport";
 import type { ResultColorScaleSettings } from "../resultColorScale";
@@ -17,6 +18,7 @@ import type { PreparedPlaybackFrameCache } from "../resultPlaybackCache";
 import { availableStressComponents, resultProbeTopologySignature, type ResultProbePin } from "../resultSelection";
 import { DEFAULT_SECTION_PLANE, type FaceCardPlace, type PayloadObjectSelection, type PrintLayerOrientation, type ProjectionMode, type ResultMark, type ResultMode, type SectionPlaneState, type StressComponent, type ThemeMode, type ViewMode } from "../workspaceViewTypes";
 import { activeStudy, EMPTY_DOCUMENT, studyById, type DocumentState } from "./projectDocument";
+import type { OpenPointId } from "./answer";
 import { entryOf, kindOfType, STEP_OF, type EntryRef, type EntryType } from "./entryCommands";
 import { resultSessionReducer, type ResultSession, type ResultSessions } from "./resultSession";
 import { runInputsSignature } from "./runInputs";
@@ -87,7 +89,10 @@ export interface ViewerState {
   renderBounds: ResultRenderBounds | null;
   probes: readonly ResultProbePin[];
   probeLimitReached: boolean;
-  showWorstMeshElements: boolean;
+  /** The line of the mesh check while it is dragged, before the study has it. */
+  judgeLine: { place: OpenPointId; mm: number } | null;
+  /** Elements drawn over the mesh, and what they were chosen by. */
+  markedElements: { by: string; indices: readonly number[] } | null;
   modelBodies: ModelBody[];
   highlightedBodyId: string | null;
 }
@@ -113,6 +118,16 @@ export interface StudyFailure {
   message: string;
   /** The section where it can be put right. */
   step?: StepId;
+  /** The run stopped because something was free to move. */
+  isFreeToMove?: boolean;
+}
+
+/** What the faces of the part say about the setup of the open study. */
+export interface SetupState {
+  isChecking: boolean;
+  findings: SetupFindings | null;
+  /** How the part can move in each study that was open, for as long as neither changes. */
+  known: ReadonlyArray<{ study: Study; displayModel: DisplayModel; movement: MovementNote | null }>;
 }
 
 export interface RunState {
@@ -165,6 +180,10 @@ export interface ImportState {
   /** The file that is being read on the start page: a part for a new project, or a project. */
   startingFrom: { kind: "part" | "project"; name: string } | null;
   repairing: boolean;
+  /** Whether a part that was just read has its real size. Asked until it is answered or something is set up. */
+  sizeQuestion: "asked" | "wrong" | null;
+  /** The question draws the dimensions, until they are switched off. */
+  drawsSize: boolean;
   /** A change that waits for confirmation because work would be lost. */
   pendingReplacement: PendingReplacement | null;
 }
@@ -195,6 +214,14 @@ export interface StorageState {
   saveFailed: boolean;
 }
 
+export type SheetTab = "mesh_check" | "runs" | "element_shapes" | "log";
+
+/** The sheet with the tables under the part. Kept while the page is open, never in the file. */
+export interface SheetState {
+  tab: SheetTab | null;
+  height: number;
+}
+
 export interface PreferenceState {
   themeMode: ThemeMode;
   singleKeyShortcuts: boolean;
@@ -213,12 +240,14 @@ export interface WorkspaceState {
   playback: PlaybackState;
   run: RunState;
   mesh: MeshState;
+  setup: SetupState;
   exports: ExportState;
   imports: ImportState;
   messages: MessageState;
   notices: NoticeState;
   storage: StorageState;
   preferences: PreferenceState;
+  sheet: SheetState;
   /** What is open over the workspace. One value, so two can never be open together. */
   popover: "project" | "outline" | "commands" | "newStudy" | "shortcuts" | "storage" | "gallery" | null;
 }
@@ -267,7 +296,8 @@ export function initialWorkspaceState(seed: WorkspaceSeed = {}): WorkspaceState 
       renderBounds: null,
       probes: [],
       probeLimitReached: false,
-      showWorstMeshElements: false,
+      judgeLine: null,
+      markedElements: null,
       modelBodies: [],
       highlightedBodyId: null
     }, seed.viewer),
@@ -275,6 +305,7 @@ export function initialWorkspaceState(seed: WorkspaceSeed = {}): WorkspaceState 
     playback: slice({ frameIndex: 0, framePosition: 0, ordinalPosition: 0, playing: false, fps: 12, reverseLoop: false, cache: { status: "idle" } }, seed.playback),
     run: slice(IDLE_RUN, seed.run),
     mesh: slice(IDLE_MESH, seed.mesh),
+    setup: slice({ isChecking: false, findings: null, known: [] }, seed.setup),
     exports: slice({
       capturing: false,
       marks: [],
@@ -283,11 +314,12 @@ export function initialWorkspaceState(seed: WorkspaceSeed = {}): WorkspaceState 
       html: { busy: false, error: null },
       data: { busy: null, error: null }
     }, seed.exports),
-    imports: slice({ active: null, startingFrom: null, repairing: false, pendingReplacement: null }, seed.imports),
+    imports: slice({ active: null, startingFrom: null, repairing: false, sizeQuestion: null, drawsSize: true, pendingReplacement: null }, seed.imports),
     messages: slice({ status: "Ready", logs: [{ message: "Ready | Local Mode", at: Date.now() }] }, seed.messages),
     notices: slice({ importError: null, failed: null, openNote: null, startError: null, readyRunId: null, dismissedKey: null }, seed.notices),
     storage: slice({ preference: null, recoveryNeeded: false, backupBusy: false, saveFailed: false }, seed.storage),
     preferences: slice({ themeMode: "dark", singleKeyShortcuts: true, outlineDocked: true }, seed.preferences),
+    sheet: slice({ tab: null, height: 320 }, seed.sheet),
     popover: null
   };
 }
@@ -315,6 +347,10 @@ export function sessionOf(state: WorkspaceState): ResultSession | null {
   return studyId ? state.results[studyId] ?? null : null;
 }
 
+export function dimensionsShown({ viewer, imports }: WorkspaceState): boolean {
+  return viewer.showDimensions || (imports.sizeQuestion !== null && imports.drawsSize);
+}
+
 export function isSolverRunning(state: WorkspaceState): boolean {
   return state.run.active !== null;
 }
@@ -326,6 +362,7 @@ export function settleWorkspace(previous: WorkspaceState, next: WorkspaceState):
     state = settleResultCurrency(state);
   }
   state = settleFailures(previous, state);
+  if (state.imports.sizeQuestion && isSetUp(state)) state = patchSlice(state, "imports", { sizeQuestion: null });
   const study = studyOf(state);
   const previousStudy = studyOf(previous);
   const switchedStudy = study?.id !== previousStudy?.id;
@@ -333,6 +370,8 @@ export function settleWorkspace(previous: WorkspaceState, next: WorkspaceState):
   if (study) state = settleStep(state, study);
   if (state.drafts.connectionPair !== EMPTY_CONNECTION_PAIR) state = settleConnectionPair(state, study, previousStudy);
   if (switchedStudy || sessionOf(state)?.data !== sessionOf(previous)?.data) state = settleOpeningFrame(settleResultView(state));
+  // The elements are known by their place in the mesh.
+  if (state.viewer.markedElements && study?.meshSettings.summary !== previousStudy?.meshSettings.summary) state = { ...state, viewer: { ...state.viewer, markedElements: null } };
   if (state.navigation.openEntry) state = settleOpenEntry(state, study);
   state = settleCard(previous, state, study, previousStudy);
   state = settleEntryDrafts(state, switchedStudy);
@@ -342,6 +381,11 @@ export function settleWorkspace(previous: WorkspaceState, next: WorkspaceState):
   if (state.navigation.activeStep === "results" && state.notices.readyRunId) state = { ...state, notices: { ...state.notices, readyRunId: null } };
   if (state.navigation.activeStep !== "results" && state.playback.playing) state = { ...state, playback: { ...state.playback, playing: false } };
   return state;
+}
+
+/** Whoever goes on with a part takes its size for right. */
+function isSetUp({ document: { project } }: WorkspaceState): boolean {
+  return !project || project.studies.some(({ materialAssignments, constraints, loads }) => materialAssignments.length || constraints.length || loads.length);
 }
 
 /** Why a run or mesh failed is about the study as it was. An edit may have put it right. */
@@ -411,7 +455,7 @@ function settleStudySwitch(state: WorkspaceState): WorkspaceState {
     // A copied study has entries with the same ids.
     navigation: { ...state.navigation, openEntry: null },
     selection: EMPTY_SELECTION,
-    viewer: { ...state.viewer, showWorstMeshElements: false, highlightedBodyId: null, captureViewMode: null },
+    viewer: { ...state.viewer, judgeLine: null, markedElements: null, highlightedBodyId: null, captureViewMode: null },
     playback: { ...state.playback, frameIndex: 0, framePosition: 0, ordinalPosition: 0, playing: false }
   };
 }

@@ -18,10 +18,10 @@ const labels = (actions: StripAction[], patch: Partial<AnswerButtonContext> = {}
   answerButtons(actions, { study, activeStep: "results", canRun: true, unitSystem: "SI", report: { busy: false, disabled: false }, ...patch }).map(({ label, disabled }) => (disabled ? `(${label})` : label));
 
 describe("the buttons of an answer", () => {
-  test("say what they do, and hold back what can not start", () => {
+  test("say what they do, and leave out what can not start", () => {
     const actions: StripAction[] = [{ id: "run" }, { id: "check_finer_meshes", caseId: "down" }, { id: "accept", point: "corner" }, { id: "report" }];
     expect(labels(actions)).toEqual(["Run simulation", "Check with finer meshes", "Accept…", "Download report"]);
-    expect(labels(actions, { canRun: false, report: { busy: true, disabled: false } })).toEqual(["(Run simulation)", "(Check with finer meshes)", "Accept…", "(Generating…)"]);
+    expect(labels(actions, { canRun: false, report: { busy: true, disabled: false } })).toEqual(["Accept…", "(Generating…)"]);
   });
 
   test("leave out what leads to where the user already is", () => {
@@ -43,6 +43,26 @@ describe("the buttons of an answer", () => {
   });
 });
 
+describe("a load or support that lacks something", () => {
+  const number = { id: "open_entry", entry: { kind: "load", id: study.loads[0]!.id }, lacksFace: false } as const;
+
+  test("is opened by its name, and not offered while it is open", () => {
+    expect(labels([number])).toEqual(["Open L1"]);
+    expect(labels([number], { openEntry: number.entry })).toEqual([]);
+  });
+
+  test("gets the cursor in its number, also from the list while it is open already", async () => {
+    const workspace = createWorkspace({ services: fakeSolver().services });
+    const ready = await sampleWorkspace();
+    workspace.store.update(() => ready);
+    doAnswerAction(workspace, number);
+    expect(workspace.store.getState()).toMatchObject({ navigation: { activeStep: "loads", openEntry: number.entry }, drafts: { cursor: "form" } });
+    workspace.viewer.setDraft({ cursor: null });
+    doAnswerAction(workspace, number);
+    expect(workspace.store.getState().drafts.cursor).toBe("form");
+  });
+});
+
 describe("the report", () => {
   test("is made from the results, wherever it is asked for", async () => {
     const workspace = createWorkspace({ services: fakeSolver().services });
@@ -55,6 +75,13 @@ describe("the report", () => {
     // Its pictures are taken, so the section that was open comes back.
     await settled();
     expect(workspace.store.getState().navigation.activeStep).toBe("goal");
+    // So does the form of a load or support.
+    const openEntry = { kind: "load", id: study.loads[0]!.id } as const;
+    workspace.selection.openEntry(openEntry.kind, openEntry.id);
+    doAnswerAction(workspace, { id: "report" });
+    expect(workspace.store.getState().navigation).toMatchObject({ activeStep: "results", openEntry: null });
+    await settled();
+    expect(workspace.store.getState().navigation).toMatchObject({ activeStep: "loads", openEntry });
   });
 
   test("stays in the results with what went wrong", async () => {
@@ -79,6 +106,45 @@ describe("a section to open", () => {
     for (const action of [{ id: "go_to", step: "loads" }, { id: "use_part_with_fillets" }] as const) doAnswerAction(workspace, action);
     expect(workspace.store.getState().navigation.activeStep).toBe("model");
     expect(focus).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("a form in the panel while a table is open", () => {
+  test("is reached, for in one column the table stands in its place", async () => {
+    const workspace = createWorkspace({ services: fakeSolver().services });
+    const ready = await sampleWorkspace("static_stress", { navigation: { activeStep: "results" } });
+    workspace.store.update(() => ready);
+    let isOneColumn = false;
+    vi.stubGlobal("window", { matchMedia: (query: string) => ({ matches: isOneColumn && query === "(max-width: 980px)" }) });
+    const form = Object.assign(new (class HTMLDetailsElement {})(), { open: false, querySelector: () => null });
+    vi.stubGlobal("HTMLDetailsElement", form.constructor);
+    vi.stubGlobal("document", { querySelector: () => null, getElementById: () => form });
+    workspace.openSheet("mesh_check");
+    doAnswerAction(workspace, { id: "accept", point: "corner" });
+    expect(form.open).toBe(true);
+    expect(workspace.store.getState().sheet.tab).toBe("mesh_check");
+    isOneColumn = true;
+    doAnswerAction(workspace, { id: "accept", point: "corner" });
+    expect(workspace.store.getState().sheet.tab).toBeNull();
+  });
+});
+
+describe("over a text that cannot be used", () => {
+  test.each([{ id: "run" }, { id: "check_finer_meshes", caseId: "down" }, { id: "use_finer_mesh" }, { id: "accept", point: "corner" }, { id: "use_part_with_fillets" }] as const)("$id does not start, and the user is at the field", async (action) => {
+    const solver = fakeSolver();
+    const workspace = createWorkspace({ services: solver.services });
+    const ready = await sampleWorkspace("static_stress", { navigation: { activeStep: "results" } });
+    workspace.store.update(() => ready);
+    const showProblem = vi.fn();
+    workspace.edits.register({ commit: vi.fn(), problem: "Distance: Type a distance of 0 or more.", showProblem, inSheet: true });
+    const before = workspace.store.getState();
+    doAnswerAction(workspace, action);
+    await settled();
+    expect(showProblem).toHaveBeenCalledOnce();
+    expect(solver.calls).toHaveLength(0);
+    const { document, navigation, messages } = workspace.store.getState();
+    expect({ document, navigation }).toEqual({ document: before.document, navigation: before.navigation });
+    expect(messages.status).toBe("Correct what is typed first. Distance: Type a distance of 0 or more.");
   });
 });
 

@@ -400,6 +400,17 @@ describe("app persistence", () => {
     expect(parseResultBundle({ summary, fields, surfaceMesh: { ...unmapped, volumeNodeCount: 2 } })?.surfaceMesh).toBeUndefined();
   });
 
+  test("keeps how far the surface is from a sharp corner, and drops what does not fit the surface", async () => {
+    const { parseResultBundle } = await import("./appPersistence");
+    const surfaceMesh = { id: "surface-1", nodes: [[0, 0, 0], [1, 0, 0], [0, 1, 0]], triangles: [[0, 1, 2]] };
+    const read = (distancesMm?: unknown) => parseResultBundle({ summary, fields, surfaceMesh: { ...surfaceMesh, distancesMm } })?.surfaceMesh;
+    expect(read({ corner: [0, 1.5, 4], held_edge: [0, 1] })?.distancesMm).toEqual({ corner: [0, 1.5, 4] });
+    for (const unreadable of [undefined, "far", { corner: [0, -1, 4] }, { corner: [0, null, 4] }]) {
+      expect(read(unreadable)?.nodes).toHaveLength(3);
+      expect(read(unreadable)).not.toHaveProperty("distancesMm");
+    }
+  });
+
   test("retains a surface that repeats volume nodes on a material interface", async () => {
     const { parseResultBundle } = await import("./appPersistence");
     // Two triangles of different materials share edge 1-2 but not its surface nodes.

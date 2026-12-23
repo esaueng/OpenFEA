@@ -28,11 +28,10 @@ import {
 } from "../resultProvenance";
 import { QUALITY_STATUS_LABEL, assessResultQuality, elementTypeLabel, openCheckNames, type ResultQuality } from "../resultQuality";
 import { combinedCases, loadCaseLoads } from "../runSetup";
-import { moreLoaded } from "../peakStressSite";
 import { fieldWithOwnValueRange, formatResultValue, type SolverMeshSummary } from "../resultFields";
 import { TET4_BENDING_LOCKING_NOTE, tet4BendingLockingApplies } from "../runAdvisories";
 import { YIELD_SAFETY_FACTOR_BASIS, rebaseSafetyFactorSummary, safetyFactorLimitPhrase, type ResolvedSafetyFactorBasis } from "../safetyFactorBasis";
-import { STRESS_REGIONS, factorText, leftOutText, type Answer, type GoalResult } from "../state/answer";
+import { factorText, judgedPeakOf, judgedPlaceText, type Answer, type GoalResult } from "../state/answer";
 import type { Strip } from "../state/answerStrip";
 import { GOAL_STATE_WORDS, POINT_TITLES, askedText, placeText, pointDetails, pointStateText, reasonsOf } from "../state/answerWords";
 import { capitalize, lowerFirst } from "../textCase";
@@ -515,7 +514,7 @@ function casesTable(input: BuildReportDataInput): ReportTable | null {
     return loadCase ? loadCaseLoads(study, loadCase) : combination ? combinedCases(loadCases, combination) : MISSING;
   };
   const basis = input.safetyFactorBasis ?? YIELD_SAFETY_FACTOR_BASIS;
-  const leftOut = leftOutText(answer?.openPoints ?? []);
+  const leftOut = judgedPlaceText(answer?.openPoints ?? []);
   const hasGoal = isJudged(answer);
   const unread = cases.filter(({ summary }) => !summary).map(({ name }) => name);
   const labels = isStructuralResultSummary(input.resultSummary) ? structuralHeadlineLabels(input.resultSummary) : null;
@@ -527,7 +526,7 @@ function casesTable(input: BuildReportDataInput): ReportTable | null {
     return capitalize([id === weakest?.id ? "lowest safety factor" : "", id === variant?.id ? "shown in the figures" : ""].filter(Boolean).join(", "));
   };
   return {
-    headers: ["Load case", "What acts", `Safety factor${leftOut ? ` away from ${leftOut}` : ""}`, leftOut ? `Stress away from ${leftOut}` : labels.stress, labels.displacement, ...(hasGoal ? ["Goal"] : [])],
+    headers: ["Load case", "What acts", `Safety factor${leftOut ? ` ${leftOut}` : ""}`, leftOut ? `Stress ${leftOut}` : labels.stress, labels.displacement, ...(hasGoal ? ["Goal"] : [])],
     rows: cases.map(({ summary, ...reference }) => {
       const name = [reference.name, roleOf(reference.id)].filter(Boolean).join("\n");
       if (!summary || !isStructuralResultSummary(summary)) return [name, contentOf(reference), MISSING, MISSING, MISSING, ...(hasGoal ? [MISSING] : [])];
@@ -942,8 +941,8 @@ function meshConvergenceTable(input: BuildReportDataInput): ReportTable | null {
   };
   // It goes by the stress outside what it leaves out as well.
   const openPoints = answer?.openPoints ?? [];
-  const judgedStress = ({ regions = {} }: MeshConvergenceRung) => STRESS_REGIONS.filter((region) => openPoints.every(({ id }) => id !== region)).map((region) => regions[region]).reduce(moreLoaded, undefined)?.stress;
-  const leftOut = checks.some(({ current, record }) => current && record.rungs.some(({ regions }) => regions)) ? leftOutText(openPoints) : "";
+  const judgedStress = ({ regions = {} }: MeshConvergenceRung) => judgedPeakOf(regions, openPoints)?.peak.stress;
+  const leftOut = checks.some(({ current, record }) => current && record.rungs.some(({ regions }) => regions)) ? judgedPlaceText(openPoints) : "";
   const { displacement, peak_stress: stress } = analyzeConvergence(checks[0]!.record);
   const estimates = checks.flatMap(({ name, record }) => {
     const analyses = analyzeConvergence(record);
@@ -955,7 +954,7 @@ function meshConvergenceTable(input: BuildReportDataInput): ReportTable | null {
   const outdated = checks.filter(({ current }) => !current).map(({ name }) => name);
   const meshes = checks.map(({ record, run }) => [...record.rungs, ...(run ? [run] : [])]);
   return {
-    headers: [...(isSeveral ? ["Load case"] : []), "Mesh", "Elements", "DOFs", displacement.label, stress.label, ...(leftOut ? [`Stress away from ${leftOut}`] : []), "Status"],
+    headers: [...(isSeveral ? ["Load case"] : []), "Mesh", "Elements", "DOFs", displacement.label, stress.label, ...(leftOut ? [`Stress ${leftOut}`] : []), "Status"],
     groups: meshes.map(({ length }) => length),
     rows: checks.flatMap(({ name, run, current }, check) => meshes[check]!.map((rung, index) => [
       ...(isSeveral ? [index === 0 ? name : ""] : []),

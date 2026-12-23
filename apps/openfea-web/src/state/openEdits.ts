@@ -1,3 +1,4 @@
+import { matchesMedia, ONE_COLUMN_QUERY } from "../hooks/useMediaQuery";
 import { say } from "./runtime";
 import { patchSlice, type WorkspaceStore } from "./workspaceState";
 
@@ -9,9 +10,16 @@ export interface OpenEdit {
   problem?: string | null;
   /** Puts the user at the field. */
   showProblem?: () => void;
+  /** Its field stands in the sheet under the part, and goes when that does. */
+  inSheet?: boolean;
 }
 
 export type OpenEdits = ReturnType<typeof createOpenEdits>;
+
+type Which = (edit: OpenEdit) => boolean;
+export const ALL_FIELDS: Which = () => true;
+export const IN_SHEET: Which = ({ inSheet }) => inSheet === true;
+export const OUTSIDE_SHEET: Which = ({ inSheet }) => !inSheet;
 
 /**
  * The fields that hold typed text. A field stores its text when it is left; this
@@ -29,12 +37,12 @@ export function createOpenEdits(runtime: { store: WorkspaceStore }) {
     }
   }
 
-  const refused = () => [...edits].find(({ problem }) => problem);
+  const refused = (which: Which = ALL_FIELDS) => [...edits].find((edit) => edit.problem && which(edit));
 
   /** Stores what can be used, and returns the words for what cannot. */
-  function untaken(): string | null {
+  function untaken(which: Which = ALL_FIELDS): string | null {
     storeUsable();
-    const edit = refused();
+    const edit = refused(which);
     return edit ? `What you typed was not taken. ${edit.problem}` : null;
   }
 
@@ -45,17 +53,19 @@ export function createOpenEdits(runtime: { store: WorkspaceStore }) {
       return () => void edits.delete(edit);
     },
 
-    any: () => edits.size > 0,
+    any: (which: Which = ALL_FIELDS) => [...edits].some(which),
 
     storeUsable,
 
-    untaken,
+    untaken: () => untaken(),
 
     /** For what would go on with other numbers than the user reads on screen, such as a run. False when a text cannot be used: the user is at its field then, and reads why. */
     commit(): boolean {
       storeUsable();
       const edit = refused();
       if (!edit) return true;
+      // In one column an open table hides the fields of the panel.
+      if (!edit.inSheet && matchesMedia(ONE_COLUMN_QUERY)) runtime.store.update((state) => (state.sheet.tab ? patchSlice(state, "sheet", { tab: null }) : state));
       edit.showProblem?.();
       say(runtime, `Correct what is typed first. ${edit.problem}`);
       return false;
@@ -64,10 +74,11 @@ export function createOpenEdits(runtime: { store: WorkspaceStore }) {
     /**
      * Goes on to another section, entry or study. Text that cannot be used stays behind, and the user is told so.
      * `open` returns false when it was refused: then the field stays, and so does its text.
+     * `which` are the fields that go: the sheet under the part stays open for another section or entry.
      */
-    leave(open: () => unknown): void {
-      const note = untaken();
-      const left = [...edits];
+    leave(open: () => unknown, which: Which = OUTSIDE_SHEET): void {
+      const note = untaken(which);
+      const left = [...edits].filter(which);
       const { status } = runtime.store.getState().messages;
       if (open() === false) return;
       left.forEach((edit) => edits.delete(edit));

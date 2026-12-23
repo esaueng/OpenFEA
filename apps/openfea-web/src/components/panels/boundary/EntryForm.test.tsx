@@ -115,7 +115,7 @@ describe("Escape", () => {
     const app = open(studyWith({ loads: [force] }));
     const view = document.body.appendChild(Object.assign(document.createElement("div"), { className: "viewer-canvas", tabIndex: 0 }));
     view.focus();
-    act(() => app.selection.escape());
+    act(() => void app.selection.escape());
     await waitFor(() => expect(document.activeElement).toBe(button(/^L1 · Force/)));
     view.remove();
   });
@@ -622,6 +622,17 @@ describe("a support", () => {
     expect(select("Type").value).toBe("symmetry");
     expect(screen.getByText(/within 1° of the global X, Y or Z axis/)).toBeTruthy();
     expect(screen.queryByRole("group", { name: "Held directions" })).toBeNull();
+  });
+
+  test("Enter goes on to the stiffness that is still missing, and stays when none is", () => {
+    openSupport(["FS 1", "elastic_support", { units: "N/m^3" }]);
+    field("Normal stiffness").focus();
+    type("Normal stiffness", "5");
+    fireEvent.keyDown(field("Normal stiffness"), { key: "Enter" });
+    expect(document.activeElement).toBe(field("Tangential stiffness"));
+    type("Tangential stiffness", "2");
+    fireEvent.keyDown(field("Tangential stiffness"), { key: "Enter" });
+    expect(document.activeElement).toBe(field("Tangential stiffness"));
   });
 
   test("an elastic one has both stiffnesses in the project's unit and says what it approximates", () => {

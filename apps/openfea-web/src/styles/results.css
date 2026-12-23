@@ -322,16 +322,40 @@
   }
 }
 
-/* On a narrow screen the scale is a band between the bar and the part. */
-@media (max-width: 640px) {
-  .viewer-shell.results-view {
-    display: grid;
-    grid-template-rows: auto minmax(0, 1fr);
-  }
+/* In a small view the scale is a band between the bar and the part. */
+.viewer-shell.compact.results-view {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+}
 
-  .viewer-canvas,
-  .face-strip {
-    grid-row: 2;
+.viewer-shell.compact :is(.viewer-canvas, .face-strip) {
+  grid-row: 2;
+}
+
+/* It has no line to spare between the part and the toolbar. */
+.viewer-shell.compact .viewer-orbit-hint {
+  display: none;
+}
+
+/* The toolbar drops its words and keeps each name as an accessible label. */
+.viewer-shell.compact .viewer-toolbar-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.viewer-shell.compact .viewer-toolbar button {
+  padding: 0 var(--sp-25);
+}
+
+/* A low view that is wide has room beside the part, not under it. */
+@media (min-width: 641px) {
+  .viewer-shell.compact .viewer-toolbar {
+    left: var(--sp-4);
+    transform: none;
   }
 }
 
@@ -373,67 +397,20 @@
   gap: var(--sp-1);
 }
 
+.legend-hatch {
+  display: inline-block;
+  width: 1.8em;
+  height: 0.9em;
+  margin-right: 0.5em;
+  vertical-align: -0.1em;
+  border: 1px solid var(--color-text-muted);
+  border-radius: 2px;
+}
+
 .viewer-section-note {
   margin: 0;
   color: var(--color-text-muted);
   font-size: var(--fs-sm);
-  line-height: var(--lh-normal);
-}
-
-.run-history {
-  width: 100%;
-  table-layout: fixed;
-  border-collapse: collapse;
-  font-size: var(--fs-sm);
-  font-variant-numeric: tabular-nums;
-}
-
-.run-history th,
-.run-history td {
-  padding: var(--sp-1) var(--sp-2) 0 0;
-  font-weight: var(--fw-regular);
-  text-align: left;
-  vertical-align: top;
-  overflow-wrap: anywhere;
-}
-
-.run-history thead th {
-  padding-bottom: var(--sp-2);
-  color: var(--color-text-muted);
-}
-
-.run-history thead small {
-  display: block;
-}
-
-.run-history tbody {
-  border-top: var(--border-thin);
-}
-
-.run-history tbody th {
-  padding-top: var(--sp-2);
-  font-weight: var(--fw-medium);
-}
-
-.run-history tbody tr:last-child td {
-  padding-bottom: var(--sp-2);
-}
-
-.run-history small {
-  color: var(--color-text-muted);
-  font-size: var(--fs-xs);
-  font-weight: var(--fw-regular);
-}
-
-.run-history td > small {
-  display: block;
-}
-
-.run-history ul {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  color: var(--color-text-muted);
   line-height: var(--lh-normal);
 }
 
@@ -502,6 +479,12 @@ button.view-label::after {
 .view-label-name {
   flex: none;
   font-weight: var(--fw-semibold);
+}
+
+.view-label-name:only-child {
+  flex: initial;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .view-label-note {

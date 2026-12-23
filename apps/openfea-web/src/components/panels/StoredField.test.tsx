@@ -42,6 +42,24 @@ describe("a number that is stored when its field is left", () => {
     expect(onStore).toHaveBeenCalledTimes(1);
   });
 
+  test.each([["1.5 kN", [[1500]], undefined], ["2 mm", [], "mm measures length"]])("waits with %s until a pressed button had its click, for that may move or go when it is stored", async (text, storedValues, why) => {
+    const { edits, onStore } = show();
+    const button = document.body.appendChild(document.createElement("button"));
+    const seen: unknown[] = [];
+    button.addEventListener("click", () => seen.push([onStore.mock.calls.length, reason(), edits.any()]));
+    type(text);
+    fireEvent.mouseDown(button);
+    fireEvent.blur(input());
+    fireEvent.mouseUp(button);
+    fireEvent.click(button);
+    // Nothing moved yet, and what the button does can take the text.
+    expect(seen).toEqual([[0, undefined, true]]);
+    await act(() => new Promise((done) => setTimeout(done)));
+    expect(onStore.mock.calls).toEqual(storedValues);
+    if (why) expect(reason()).toContain(why);
+    button.remove();
+  });
+
   test("a value that only looks different is no change", () => {
     // 100 lbf is 444.8221615260501 N, which the field shows with six digits.
     const { edits, onStore } = show({ value: 444.8221615260501 });
