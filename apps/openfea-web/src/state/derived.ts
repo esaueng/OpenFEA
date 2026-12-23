@@ -34,7 +34,7 @@ import { entryOf, quantityAtArrow } from "./entryCommands";
 import { meshCheckOf } from "./meshCheck";
 import { knownNaturalFrequencies } from "./naturalFrequencies";
 import { caseSummaries, type ResultData } from "./resultSession";
-import { caseResultsFor, type CaseResults } from "./caseResults";
+import { caseResultsFor, type CaseResultRow, type CaseResults } from "./caseResults";
 import { positionsOf } from "./positions";
 import { judgedCases, resultCases, resultQuantities, resultShapes, shapeQuantityLabel, type ResultCase, type ResultQuantity, type ResultShape } from "./resultView";
 import { outlineRows, type OutlineRow } from "./outline";
@@ -55,6 +55,8 @@ const NO_CASES: ResultCase[] = [];
 const NO_SHAPES: ResultShape[] = [];
 const NO_PROBES: ResolvedResultProbe[] = [];
 const NO_BUTTONS: AnswerButton[] = [];
+/** On a pin, where the name of the row would claim the highest or lowest of the whole part. */
+const PIN_WORDS: Partial<Record<CaseResultRow["id"], string>> = { stress: "Judged", strain: "Judged", safety_factor: "Safety factor" };
 
 type MeshArtifacts = { actualCoreModel?: { model?: Parameters<typeof solverSurfaceMeshFromModel>[0] } } | undefined;
 
@@ -238,7 +240,7 @@ export function createWorkspaceSelectors() {
       const row = results?.rows.find(({ quantity }) => quantity?.resultMode === resultMode && (quantity.stressComponent ?? stressComponent) === stressComponent);
       const shown = [...(row?.figures.values() ?? [])].find(({ place }) => place && place.variantId === variantId);
       return probes.map((pin) => (row && shown?.text && pin.judgedAtMm && String(pin.judgedAtMm) === String(shown.place?.pointMm)
-        ? { ...pin, judged: `${row.id === "stress" ? "Judged" : row.label} ${shown.text}${row.unit ? ` ${row.unit}` : ""}` }
+        ? { ...pin, judged: `${PIN_WORDS[row.id] ?? row.label} ${shown.text}${row.unit ? ` ${row.unit}` : ""}` }
         : pin));
     }
   );

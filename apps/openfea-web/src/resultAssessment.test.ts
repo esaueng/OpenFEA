@@ -56,7 +56,7 @@ describe("a load multiplier for a part that is heated too", () => {
       return outcome.result.summary as StructuralResultSummary;
     };
     const first = solve(study);
-    const loadScale = loadMultiplier({ summary: first, displayModel, fields: [], study, answer: { loadMultiplier: first.safetyFactor / 1.5 } })!;
+    const loadScale = loadMultiplier({ summary: first, basisFactor: 1, displayModel, fields: [], study, answer: { loadMultiplier: first.safetyFactor / 1.5 } })!;
     expect(loadScale).toBeGreaterThan(2);
     expect(solve(scaled(study, loadScale, byRise(loadScale))).safetyFactor).toBeCloseTo(1.5, 2);
     expect(solve(scaled(study, loadScale, byReading(loadScale))).safetyFactor).toBeLessThan(1);
@@ -84,12 +84,17 @@ describe("a load multiplier for a part that is heated too", () => {
     const { project, displayModel } = await createLocalSampleProject("cantilever", "static_stress");
     const summary: StructuralResultSummary = { maxStress: 46, maxStressUnits: "MPa", maxDisplacement: 0.1, maxDisplacementUnits: "mm", safetyFactor: 6, reactionForce: 500, reactionForceUnits: "N", provenance: { kind: "opencae_core_fea", solver: "opencae-core-sparse-tet", meshSource: "actual_volume_mesh", resultSource: "computed", units: "mm-N-s-MPa" } };
     const [study] = project.studies;
-    const of = (answer: Parameters<typeof loadMultiplier>[0]["answer"], patch: Partial<StructuralResultSummary> = {}, type = study!.type) => loadMultiplier({ summary: { ...summary, ...patch }, displayModel, fields: [], study: { ...study!, type } as Study, answer });
+    const of = (answer: Parameters<typeof loadMultiplier>[0]["answer"], patch: Partial<StructuralResultSummary> = {}, type = study!.type) => loadMultiplier({ summary: { ...summary, ...patch }, basisFactor: 2, displayModel, fields: [], study: { ...study!, type } as Study, answer });
     expect(of({ loadMultiplier: 3 })).toBe(3);
     // Something else decides first, and stress that does not grow with the load.
     expect(of({})).toBeNull();
     expect(of({ loadMultiplier: 3 }, { nonlinear: nonlinearDetails })).toBeNull();
     expect(of(null, {}, "dynamic_structural")).toBe(6);
+    // The edge of a support says nothing of the limit, so the rest of the part does, on the basis of the study too.
+    const at = (safetyFactor: number) => ({ stress: 250 / safetyFactor, safetyFactor, pointMm: [0, 0, 0] as [number, number, number] });
+    const told = (edge: number, rest: number) => of(null, { solveRecord: { version: 1, stress: { regions: { held_edge: at(edge), rest: at(rest) } } } as StructuralResultSummary["solveRecord"] }, "dynamic_structural");
+    expect(told(3, 5)).toBe(10);
+    expect(told(5, 3)).toBe(6);
   });
 
   test("names everything the stress is in proportion to", () => {

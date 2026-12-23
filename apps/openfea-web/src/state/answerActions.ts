@@ -4,8 +4,9 @@ import type { Study } from "@openfea/schema";
 import { columnOfResult, loadColumns } from "@openfea/study-core";
 import { ONE_COLUMN_QUERY, matchesMedia } from "../hooks/useMediaQuery";
 import { nearestSurfacePoint } from "../meshConvergence";
+import { AWAY_FROM_OPEN_PLACES } from "../resultAssessment";
 import { openingResultFrameIndex } from "../resultFields";
-import type { UnitSystem } from "../unitDisplay";
+import { formatResultMetric, type UnitSystem } from "../unitDisplay";
 import type { AnalysisAction } from "./analysisDefinitions";
 import type { AnswerPlace } from "./answer";
 import { entryName, type EntryRef } from "./entryCommands";
@@ -223,16 +224,22 @@ export function addLoadCase(workspace: Pick<Workspace, "store" | "select" | "run
 }
 
 /** Shows the stress, or what else the place is of, in its load case and at its moment, with a pin where the point is known. */
-export async function showPlace({ store, runs, viewer, playback }: Pick<Workspace, "store" | "runs" | "viewer" | "playback">, { variantId, pointMm, timeSeconds, quantity = STRESS }: AnswerPlace): Promise<void> {
+export async function showPlace({ store, runs, viewer, playback }: Pick<Workspace, "store" | "runs" | "viewer" | "playback">, { variantId, region, pointMm, timeSeconds, quantity = STRESS }: AnswerPlace): Promise<void> {
   leaveComparison(store);
   if (variantId) await runs.showVariant(variantId);
   const data = sessionOf(store.getState())?.data;
   if (!data?.surfaceMesh || (variantId && data.activeVariantId !== variantId)) return;
   viewer.showQuantity(quantity);
+  let otherMoment = "";
   if (isStructuralResultSummary(data.summary) && data.summary.transient) {
     playback.pause();
     const moments = positionsOf(data.summary, data.fields);
-    playback.showFrame(timeSeconds !== undefined && moments?.kind === "moments" ? moments.frameIndexes[positionAt(moments.seconds, timeSeconds)]! : openingResultFrameIndex(data.summary, data.fields));
+    if (timeSeconds !== undefined && moments?.kind === "moments") {
+      const position = positionAt(moments.seconds, timeSeconds);
+      playback.showFrame(moments.frameIndexes[position]!);
+      const [shown, named] = [moments.seconds[position]!, timeSeconds].map((seconds) => formatResultMetric(seconds, "s"));
+      if (shown !== named) otherMoment = ` The colors are those at ${shown}, the saved moment nearest to ${named}.`;
+    } else playback.showFrame(openingResultFrameIndex(data.summary, data.fields));
   }
   if (!pointMm) return;
   // Solver surfaces are in metres.
@@ -241,8 +248,9 @@ export async function showPlace({ store, runs, viewer, playback }: Pick<Workspac
   const { surfaceMeshId, triangle, barycentric } = nearest;
   const isPinned = store.getState().viewer.probes.some(({ judgedAtMm }) => String(judgedAtMm) === String(pointMm));
   if (!isPinned) viewer.addProbe({ kind: "surface", surfaceMeshId, triangle, barycentric }, pointMm);
+  const what = region === "rest" ? `the ${quantity.resultMode === "plastic_strain" ? "permanent strain" : "stress"} ${AWAY_FROM_OPEN_PLACES}` : "it";
   store.update((state) => withMessage(state, judgedByRule(studyOf(state)!, { data })
-    ? "Pinned where it is highest. The colors there are averaged and can show less."
+    ? `Pinned where ${what} is highest. The colors there are averaged and can show less.${otherMoment}`
     : "Pinned with the judged value. The colors there are averaged and can show less stress."));
 }
 

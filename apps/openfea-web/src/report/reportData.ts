@@ -16,7 +16,7 @@ import { meshQualityReportRows } from "../meshQualityDisplay";
 import { MODAL_DIRECTIONS, PROJECTED_PARTICIPATION_NOTE, cumulativeParticipation, formatMassPercent, formatModalMass, formatModalMassTriple } from "../modalMassParticipation";
 import { outOfRangeSide, resultColorForValue, type ResolvedResultColorScale } from "../resultColorScale";
 import { formatDeformationFactor } from "../resultDeformation";
-import { formatPlasticStrain, loadMultiplier, reactionIsAppliedLoad, scaledLoads, yieldsAnywhere } from "../resultAssessment";
+import { AWAY_FROM_OPEN_PLACES, formatPlasticStrain, largestStrainLabel, loadMultiplier, reactionIsAppliedLoad, restBehindPeak, scaledLoads, yieldsAnywhere } from "../resultAssessment";
 import { boundaryHeatReadout, convectedHeatReadouts, headlineReaction, structuralHeadlineLabels } from "../resultHeadlineLabels";
 import {
   INVALID_REACTION_WARNING,
@@ -33,7 +33,7 @@ import { TET4_BENDING_LOCKING_NOTE, tet4BendingLockingApplies } from "../runAdvi
 import { YIELD_SAFETY_FACTOR_BASIS, rebaseSafetyFactorSummary, safetyFactorLimitPhrase, type ResolvedSafetyFactorBasis } from "../safetyFactorBasis";
 import { factorText, judgedPeakOf, judgedPlaceText, type Answer, type GoalState } from "../state/answer";
 import type { AnalysisAnswer } from "../state/analysisAnswers";
-import { isAnalysisAnswer, staticAnswerOf, type StudyAnswer } from "../state/answerRule";
+import { everywhereText, isAnalysisAnswer, staticAnswerOf, type StudyAnswer } from "../state/answerRule";
 import type { Strip } from "../state/answerStrip";
 import { GOAL_STATE_WORDS, POINT_TITLES, askedText, goalLinesOf, pointDetails, pointStateText, reasonsOf, type GoalLine } from "../state/answerWords";
 import { TRUST_LABELS, TRUST_ORDER, trustOf, type Trust } from "../state/trust";
@@ -185,7 +185,7 @@ function structuralReportData(input: BuildReportDataInput, summary: StructuralRe
   const { answer } = input;
   // The answer leaves these places out, the highest and lowest values do not.
   const staticAnswer = staticAnswerOf(answer);
-  const everywhere = staticAnswer?.openPoints.length ? ", everywhere" : "";
+  const everywhere = everywhereText(answer, summary);
   const [shownCase] = caseRow(input);
   const caseName = shownCase && input.variant?.name;
   const isOneOfSeveral = (input.cases?.length ?? 0) > 1;
@@ -216,7 +216,7 @@ function structuralReportData(input: BuildReportDataInput, summary: StructuralRe
     ...(summary.frequencyResponse ? { charts: [frequencyResponseChart(summary.frequencyResponse)] } : {}),
     analysisTables: [
       ...(summary.frequencyResponse ? [frequencyResponseTable(summary.frequencyResponse)] : []),
-      ...(summary.nonlinear ? nonlinearTables(summary.nonlinear, input.study, input.unitSystem) : [])
+      ...(summary.nonlinear ? nonlinearTables(summary.nonlinear, largestStrainLabel(summary), input.study, input.unitSystem) : [])
     ],
     results: [
       ...(shownCase ? [shownCase] : []),
@@ -232,7 +232,7 @@ function structuralReportData(input: BuildReportDataInput, summary: StructuralRe
     ],
     loadCapacity: loadCapacityRows(input, summary, fields),
     loadCapacityNote: [
-      `Estimated by linearly scaling the current result ${staticAnswer ? "to the goal" : `against ${safetyFactorLimitPhrase(basis.strength)}`}; verify with a run at that load.`,
+      `Estimated by linearly scaling the current result ${staticAnswer ? "to the goal" : `against ${safetyFactorLimitPhrase(basis.strength)}${restBehindPeak(summary) ? ` ${AWAY_FROM_OPEN_PLACES}` : ""}`}; verify with a run at that load.`,
       !staticAnswer && trust.status === "concern" ? "The safety factor behind this estimate is not reliable yet, see \"Can it be trusted?\"." : ""
     ].filter(Boolean).join(" "),
     transientResults: transientRows(summary)
@@ -277,7 +277,7 @@ function frequencyResponseTable(response: FrequencyResponseSummary): ReportAnaly
 }
 
 /** Contact forces and yielding of a nonlinear static result, whose quantities are stored in N, mm and MPa. */
-function nonlinearTables({ loadSteps, contacts, plasticity }: NonlinearSummary, study: Study, unitSystem: UnitSystem): ReportAnalysisTable[] {
+function nonlinearTables({ loadSteps, contacts, plasticity }: NonlinearSummary, strainLabel: string, study: Study, unitSystem: UnitSystem): ReportAnalysisTable[] {
   const inUnits = ({ value, units }: { value: number; units: string }) => formatResultMetric(value, units);
   const tables: ReportAnalysisTable[] = [{
     title: "Nonlinear solution",
@@ -286,7 +286,7 @@ function nonlinearTables({ loadSteps, contacts, plasticity }: NonlinearSummary, 
       rows: [
         ["Load steps", String(loadSteps)],
         ...(plasticity ? [
-          ["Largest permanent strain", formatPlasticStrain(plasticity.maxPlasticStrain)],
+          [strainLabel, formatPlasticStrain(plasticity.maxPlasticStrain)],
           ["Yielded elements", `${plasticity.yieldedElements.toLocaleString()} of ${plasticity.elementCount.toLocaleString()}`]
         ] : [])
       ]
@@ -444,7 +444,11 @@ function casesOf(answer: StudyAnswer | null): Array<{ variantId?: string; state:
   for (const { variantId, state } of answer.goals.flatMap(({ cases }) => cases)) {
     if (state === "missed" || !states.has(variantId) || (state === "open" && states.get(variantId) === "met")) states.set(variantId, state);
   }
-  return [...states].map(([variantId, state]) => ({ variantId, state }));
+  const factors = answer.goals.find(({ key }) => key === "safetyFactor")?.cases;
+  return [...states].map(([variantId, state]) => {
+    const safetyFactor = factors?.find((item) => item.variantId === variantId)?.value;
+    return { variantId, state, ...(safetyFactor === undefined ? {} : { safetyFactor }) };
+  });
 }
 
 function goalsTable({ marks = [], captures, resultSummary }: BuildReportDataInput, answer: StudyAnswer): ReportTable | null {
@@ -507,6 +511,9 @@ function casesTable(input: BuildReportDataInput): ReportTable | null {
   const unread = cases.filter(({ summary }) => !summary).map(({ name }) => name);
   const labels = isStructuralResultSummary(input.resultSummary) ? structuralHeadlineLabels(input.resultSummary) : null;
   if (!labels) return null;
+  // Highest and lowest values count the places that the answer of another analysis leaves out.
+  const everywhere = cases.some(({ summary }) => summary && isStructuralResultSummary(summary) && everywhereText(answer, summary)) && !leftOut ? ", everywhere" : "";
+  const isFactorJudged = judgedCases.some(({ safetyFactor }) => safetyFactor !== undefined);
   const main = cases.findIndex(({ id }) => id === variant?.id);
   const weakest = hasGoal ? undefined : weakestCase(input);
   const roleOf = (id: string) => {
@@ -514,7 +521,7 @@ function casesTable(input: BuildReportDataInput): ReportTable | null {
     return capitalize([id === weakest?.id ? "lowest safety factor" : "", id === variant?.id ? "shown in the figures" : ""].filter(Boolean).join(", "));
   };
   return {
-    headers: ["Load case", "What acts", `Safety factor${leftOut ? ` ${leftOut}` : ""}`, leftOut ? `Stress ${leftOut}` : labels.stress, labels.displacement, ...(hasGoal ? ["Goal"] : [])],
+    headers: ["Load case", "What acts", `Safety factor${leftOut ? ` ${leftOut}` : isFactorJudged ? "" : everywhere}`, leftOut ? `Stress ${leftOut}` : `${labels.stress}${everywhere}`, labels.displacement, ...(hasGoal ? ["Goal"] : [])],
     rows: cases.map(({ summary, ...reference }) => {
       const name = [reference.name, roleOf(reference.id)].filter(Boolean).join("\n");
       if (!summary || !isStructuralResultSummary(summary)) return [name, contentOf(reference), MISSING, MISSING, MISSING, ...(hasGoal ? [MISSING] : [])];
@@ -677,7 +684,7 @@ function loadCapacityRows(input: BuildReportDataInput, summary: StructuralResult
   const { displayModel, study } = input;
   const answer = staticAnswerOf(input.answer);
   if (hasMissingUnits(summary, fields) || !displayModel) return [];
-  const multiplier = loadMultiplier({ summary, displayModel, fields, study, answer });
+  const multiplier = loadMultiplier({ summary, basisFactor: (input.safetyFactorBasis ?? YIELD_SAFETY_FACTOR_BASIS).factor, displayModel, fields, study, answer });
   if (multiplier === null) return [];
   const limit = answer ? "to the goal" : `to FoS 1.0, ${(input.safetyFactorBasis ?? YIELD_SAFETY_FACTOR_BASIS).shortLabel}`;
   // The goal is held against the worst case, whose load is not always the shown one.

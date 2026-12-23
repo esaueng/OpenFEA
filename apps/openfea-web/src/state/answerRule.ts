@@ -1,5 +1,6 @@
 import { isStructuralResultSummary } from "@openfea/schema";
-import type { Study } from "@openfea/schema";
+import type { StructuralResultSummary, Study } from "@openfea/schema";
+import { restBehindPeak } from "../resultAssessment";
 import type { AnalysisAnswer, analysisAnswerFor } from "./analysisAnswers";
 import type { Answer, JudgedCase } from "./answer";
 import type { ResultData } from "./resultSession";
@@ -20,6 +21,12 @@ export const decidingPart = ({ limit, goals }: AnalysisAnswer) => limit ?? goals
 /** The answer of a plain static study, with the points it leaves open. */
 export const staticAnswerOf = (answer: StudyAnswer | null): Answer | null => (answer && !isAnalysisAnswer(answer) ? answer : null);
 
+/** What follows the name of a highest or lowest value that counts the places the answer leaves out. */
+export function everywhereText(answer: StudyAnswer | null, summary: StructuralResultSummary): string {
+  const leavesOut = answer && (isAnalysisAnswer(answer) ? restBehindPeak(summary) : answer.openPoints.length);
+  return leavesOut ? ", everywhere" : "";
+}
+
 /** What an answer says of each of several load cases: how safe it is, and whether the answer hangs on it. */
 export type CaseVerdict = Pick<JudgedCase, "variantId" | "safetyFactor" | "decides">;
 
@@ -35,7 +42,7 @@ export function caseVerdicts(answer: StudyAnswer | null): readonly CaseVerdict[]
 }
 
 /** Whether the rule of the other analyses judges this result, so that nothing can be said before it is there. */
-export function judgedByRule(study: Study, session: { data: Pick<ResultData, "summary"> | null } | null | undefined): boolean {
+export function judgedByRule(study: Pick<Study, "type">, session: { data: Pick<ResultData, "summary"> | null } | null | undefined): boolean {
   if (study.type !== "static_stress") return study.type !== "unsupported";
   const summary = session?.data?.summary;
   return summary !== undefined && isStructuralResultSummary(summary) && summary.nonlinear?.plasticity !== undefined;

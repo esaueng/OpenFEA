@@ -273,8 +273,8 @@ describe("after a run", () => {
   describe("of a load over time, which another rule judges", () => {
     const overTime = { ...asked, type: "dynamic_structural", solverSettings: { startTime: 0, endTime: 0.1, timeStep: 0.005, outputInterval: 0.005, dampingRatio: 0.02 } } as unknown as Study;
     const goals = [
-      { key: "safetyFactor", decides: false, state: "met", place: { variantId: "case:wind" }, cases: [{ variantId: "case:wind", state: "met" }, { variantId: "case:down", state: "met" }] },
-      { key: "maxDisplacementMm", decides: true, state: "missed", place: { variantId: "case:down" }, cases: [{ variantId: "case:down", state: "missed" }, { variantId: "case:wind", state: "met" }] }
+      { key: "safetyFactor", decides: false, state: "met", place: { variantId: "case:wind" }, cases: [{ variantId: "case:wind", state: "met", place: { variantId: "case:wind" } }, { variantId: "case:down", state: "met", place: { variantId: "case:down" } }] },
+      { key: "maxDisplacementMm", decides: true, state: "missed", place: { variantId: "case:down" }, cases: [{ variantId: "case:down", state: "missed", place: { variantId: "case:down" } }, { variantId: "case:wind", state: "met", place: { variantId: "case:wind" } }] }
     ];
     const answerWith = (figuresAreUnreal: boolean) => (app: ReturnType<typeof show>) => act(() => app.store.update((state) => ({
       ...state, answerRule: { judge: () => ({ kind: "no", goal: { safetyFactor: 2, maxDisplacementMm: 0.1 }, goals, checks: [], buttons: [], reasons: [], figuresAreUnreal }) as never, failed: false }
@@ -287,6 +287,40 @@ describe("after a run", () => {
       expect(app.select.cases(app.store.getState()).map(({ name, worst, missed }) => [name, worst, missed])).toEqual([["Down", true, true], ["Wind", false, false]]);
       expect([figure("movement", "down"), figure("safety_factor", "wind")]).toEqual(["0.05, misses the goal", "1.38"]);
       expect(cell("row:movement").textContent).toContain("goal 0.1 or less");
+    });
+
+    test("the force at the supports is the largest of all moments", () => {
+      const transient = { peakDisplacementTimeSeconds: 0.05, peakReactionForce: 1720 };
+      const app = show(overTime, solved.map((item) => ({ ...item, summary: { ...item.summary, transient } as unknown as Partial<ResultSummary> })));
+      answerWith(false)(app);
+      expect(cell("row:reaction").textContent).toContain("Largest reaction force over time");
+      expect(figure("reaction", "down")).toBe("1,720");
+    });
+
+    test("the factor is the one the goal is held against, and leads to its place", async () => {
+      const at = (safetyFactor: number) => ({ stress: 276 / safetyFactor, safetyFactor, pointMm: [0, 0, 0] });
+      const solveRecord = { version: 1, stress: { elementPeak: 60, regions: { held_edge: { ...at(1.2), bandMm: 5 }, rest: at(1.8) } } };
+      const byRest = goals.map((goal) => (goal.key === "safetyFactor" ? { ...goal, state: "missed", cases: goal.cases.map((item) => (item.variantId === "case:down" ? { ...item, value: 1.8, found: "1.8", state: "missed", place: { variantId: "case:down", region: "rest" } } : item)) } : goal));
+      const app = show(overTime, [{ ...solved[0]!, summary: { ...solved[0]!.summary, safetyFactor: 1.2, solveRecord } as unknown as Partial<ResultSummary> }, solved[1]!]);
+      act(() => app.store.update((state) => ({ ...state, answerRule: { judge: () => ({ kind: "no", goal: { safetyFactor: 2 }, goals: byRest, checks: [], buttons: [], reasons: [], figuresAreUnreal: false }) as never, failed: false } })));
+      expect(figure("safety_factor", "down")).toBe("1.8, misses the goal");
+      expect(cell("row:safety_factor").textContent).not.toContain("everywhere");
+      expect(cell("row:safety_factor").textContent).toContain("goal 2 or more, away from sharp corners and the edges of supports");
+      // The stress is still the highest of all.
+      expect(cell("row:stress").textContent).toContain("MPa, everywhere");
+    });
+
+    test("where the material yields the permanent strain stands for the factor", async () => {
+      const yields = (maxPlasticStrain: number) => ({ nonlinear: { loadSteps: 1, loadFraction: 1, contacts: [], plasticity: { maxPlasticStrain, yieldedElements: maxPlasticStrain ? 5 : 0, elementCount: 90 } } });
+      const strains = [{ variantId: "case:down", state: "missed", found: "3%", place: { variantId: "case:down", region: "rest", pointMm: [1, 2, 3] } }, { variantId: "case:wind", state: "met", found: "0%", place: { variantId: "case:wind" } }];
+      const app = show({ ...asked, goal: { maxPlasticStrain: 0.02 } } as Study, solved.map((item, index) => ({ ...item, summary: { ...item.summary, ...yields([0.03, 0][index]!) } as unknown as Partial<ResultSummary> })));
+      act(() => app.store.update((state) => ({ ...state, answerRule: { judge: () => ({ kind: "no", goal: { maxPlasticStrain: 0.02 }, goals: [{ key: "maxPlasticStrain", decides: true, state: "missed", place: strains[0]!.place, cases: strains }], checks: [], buttons: [], reasons: [], figuresAreUnreal: false }) as never, failed: false } })));
+      expect(cell("row:strain").textContent).toBe("Largest permanent straingoal 2% or less, away from sharp corners and the edges of supports");
+      expect([figure("strain", "down"), figure("strain", "wind")]).toEqual(["3%, misses the goal", "0%"]);
+      expect(cell("row:safety_factor")).toBeNull();
+      await act(async () => { fireEvent.click(cell("figure:strain:wind")); });
+      expect(app.store.getState().viewer.resultMode).toBe("plastic_strain");
+      expect(sessionOf(app.store.getState())?.data?.activeVariantId).toBe("case:wind");
     });
 
     test("figures of a state the part cannot be in are left out", () => {

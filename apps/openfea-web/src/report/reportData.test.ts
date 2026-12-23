@@ -1150,6 +1150,9 @@ describe("report sections of the newer analyses", () => {
     expect(data.statement.sentence).toBe("The material yields under this load, asked a safety factor of 2.");
     const [solution, contact] = data.analysisTables!;
     expect(solution!.table.rows).toEqual([["Load steps", "8"], ["Largest permanent strain", "1.2%"], ["Yielded elements", "14 of 9,000"]]);
+    const strain = (share: number) => ({ strain: share, pointMm: [0, 0, 0] as [number, number, number] });
+    const cornered = report({ study: base, resultSummary: { ...nonlinearSummary, solveRecord: { version: 1, mesh: { elementType: "Tet10", nodes: 9, elements: 9, totalDofs: 27, freeDofs: 20 }, equations: { residual: 0, residualKind: "relative_residual", equilibriumError: 0 }, plasticStrain: { corner: strain(0.012), rest: strain(0.004) } } as StructuralResultSummary["solveRecord"] } });
+    expect(cornered.analysisTables![0]!.table.rows[1]).toEqual(["Largest permanent strain, everywhere", "1.2%"]);
     expect(data.results).toContainEqual({ label: "Load carried", value: "100%" });
     // A factor against yield says nothing of a part that yields.
     expect(rows(data).some((row) => /^Safety factor/.test(row))).toBe(false);
@@ -1174,6 +1177,25 @@ describe("report sections of the newer analyses", () => {
     expect(rows(data)).toEqual(["Load carried: 90.9%", "Load carried: 90.9%", expect.stringMatching(/^Load steps: \d+$/)]);
     expect(data.goals!.rows).toEqual([["Largest movement, at most 2 mm", "Gives way", "--", "Missed"]]);
     expect(data.loadCapacity).toEqual([]);
+  });
+
+  test("a load over time has one number for its limit, and says what counts the edge of the support", () => {
+    const asked = { run: "dynamic5", goal: { safetyFactor: 12 } } as const;
+    const { study, displayModel } = setupOf(asked);
+    const answer = askRun(asked);
+    const data = report({ study, displayModel, answer, resultSummary: summaryOf("dynamic5") as StructuralResultSummary });
+    expect(answer.goals[0]).toMatchObject({ found: "10.33", place: { region: "rest" } });
+    expect(data.goals!.rows[0]!.slice(0, 3)).toEqual(["Safety factor, at least 12", "10.33", "Away from sharp corners and the edges of supports"]);
+    expect(rows(data)).toEqual(expect.arrayContaining(["Peak von Mises stress over time, everywhere: 8.106 MPa", expect.stringMatching(/^Min safety factor over time .*, everywhere: 8\.018$/)]));
+    expect(data.loadCapacity[0]!.value).toMatch(/^10\.33x every load/);
+    expect(data.loadCapacityNote).toContain("against the material yield limit away from sharp corners and the edges of supports;");
+
+    // The table of the load cases holds the factor that was judged, too.
+    const cases = ["Lift", "Push"].map((name) => ({ id: `case:${name}`, name, kind: "case" as const, caseId: name, fields: [], summary: summaryOf("dynamic5") as StructuralResultSummary }));
+    const judged = askRun({ ...asked, result: { variants: cases, variantRefs: cases.map(({ id, name, kind }) => ({ id, name, kind })), activeVariantId: "case:Lift" } });
+    const table = report({ study, displayModel, answer: judged, resultSummary: cases[0]!.summary, variant: cases[0], cases }).cases!;
+    expect(table.headers.slice(2, 4)).toEqual(["Safety factor", "Peak stress over time, everywhere"]);
+    expect(table.rows.map((row) => row.slice(2, 4))).toEqual([["10.33", "8.106 MPa"], ["10.33", "8.106 MPa"]]);
   });
 
   test("the table of load cases has no figures of the one that gives way", () => {

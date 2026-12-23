@@ -12,6 +12,7 @@ import type { MeshWorkerPayloads } from "../workers/meshProtocol";
 import { compareRuns, sharedCases, type ComparedRun } from "./compare";
 import { comparePictures } from "./comparePictures";
 import { readRun, runsOnRecord, type ReadRun } from "./comparedRuns";
+import { createComparisonReader } from "./readComparison";
 import { activeStudyOf } from "./testSupport";
 import { createWorkspace, type Workspace } from "./workspace";
 
@@ -145,7 +146,8 @@ describe("two runs of each analysis", () => {
   });
 
   test("a load over time: the moment of the highest stress", async () => {
-    const runs = await runTwice(await open("cantilever", "dynamic_structural"), scaled(2));
+    const workspace = await open("cantilever", "dynamic_structural");
+    const runs = await runTwice(workspace, scaled(2));
     expect(sentenceOf(compared(runs), "stress")).toMatch(/^Run 2 is stressed 2 times as high as Run 1: /);
     const caseId = runs.right.run.cases[0]!.id;
     const [left, right] = await Promise.all([runs.left, runs.right].map(async ({ run, pictureOf }) => ({ run, caseId, data: await pictureOf(caseId) })));
@@ -155,6 +157,12 @@ describe("two runs of each analysis", () => {
     // What the picture says it reaches is what it shows, not the range of the whole run.
     expect(Math.max(...stress.values) / stress.max).toBeCloseTo(1, 6);
     expect(scale.max).toBeLessThanOrEqual(stress.max * 1.2);
+    // The highest of all is at the edge of the support, which the answer leaves out.
+    expect(compared(runs).quantities.filter(({ label }) => label.endsWith(", everywhere")).map(({ id }) => id)).toEqual(["stress", "safety_factor"]);
+    const side = ({ run }: ReadRun) => ({ studyId: activeStudyOf(workspace).id, runId: run.runId });
+    const shown = await createComparisonReader().read(workspace.store.getState(), { left: side(runs.left), right: side(runs.right) }, "stress");
+    if ("impossible" in shown) throw new Error(shown.impossible);
+    expect(shown.shown.left.figures.map(({ text }) => text)).toEqual([expect.stringMatching(/^factor [\d.]+ everywhere$/), expect.stringMatching(/^moves /), expect.stringMatching(/^stress up to [\d.]+ MPa everywhere$/)]);
   });
 
   test("shaking: each at its own worst frequency", async () => {

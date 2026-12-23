@@ -6,11 +6,11 @@ import type { ResultField, ResultSummary, StructuralResultSummary, Study } from 
 import { STUDY_TYPES } from "@openfea/study-core";
 
 import { formatResultMetric, formatResultNumber, hasResultUnit, legacyResultWarningForProvenance } from "../../unitDisplay";
-import { loadMultiplier, reactionIsAppliedLoad, scaledLoads, yieldsAnywhere } from "../../resultAssessment";
+import { AWAY_FROM_OPEN_PLACES, loadMultiplier, reactionIsAppliedLoad, restBehindPeak, scaledLoads, yieldsAnywhere } from "../../resultAssessment";
 import { headlineReaction, structuralHeadlineLabels } from "../../resultHeadlineLabels";
 import { PREVIEW_GEOMETRY_WARNING, shouldBlockPreviewResultsForDisplayModel } from "../../resultProvenance";
 import { YIELD_SAFETY_FACTOR_BASIS, safetyFactorLimitPhrase } from "../../safetyFactorBasis";
-import { isAnalysisAnswer, staticAnswerOf } from "../../state/answerRule";
+import { everywhereText, isAnalysisAnswer, staticAnswerOf } from "../../state/answerRule";
 import { trustOf } from "../../state/trust";
 import { capitalize } from "../../textCase";
 
@@ -66,13 +66,13 @@ type StructuralProps = RightPanelProps & { resultSummary: StructuralResultSummar
 /** How much larger the loads may be, where stress is in proportion to them. */
 function LoadCapacity({ resultSummary, displayModel, resultFields = [], resultVariants = [], study, answer = null, safetyFactorBasis = YIELD_SAFETY_FACTOR_BASIS }: StructuralProps) {
   if (resultContractHasMissingUnits(resultSummary, resultFields)) return null;
-  const multiplier = loadMultiplier({ summary: resultSummary, displayModel, fields: resultFields, study, answer: staticAnswerOf(answer) });
+  const multiplier = loadMultiplier({ summary: resultSummary, basisFactor: safetyFactorBasis.factor, displayModel, fields: resultFields, study, answer: staticAnswerOf(answer) });
   if (multiplier === null) return null;
   const isStatic = study.type === "static_stress";
   return (
     <>
       <Info label={isStatic ? "Load multiplier to the goal" : "Load multiplier to the limit"} value={`${formatResultNumber(multiplier)}×${reactionIsAppliedLoad(resultSummary) && resultVariants.length < 2 ? `, ${formatResultMetric(multiplier * resultSummary.reactionForce, resultSummary.reactionForceUnits)}` : ""}`} />
-      <p className="muted">{`${capitalize(scaledLoads(study))} times this just ${isStatic ? "meets the goal" : `reaches ${safetyFactorLimitPhrase(safetyFactorBasis.strength)}`}. It is scaled from this result, so confirm it with a run.`}</p>
+      <p className="muted">{`${capitalize(scaledLoads(study))} times this just ${isStatic ? "meets the goal" : `reaches ${safetyFactorLimitPhrase(safetyFactorBasis.strength)}${restBehindPeak(resultSummary) ? ` ${AWAY_FROM_OPEN_PLACES}` : ""}`}. It is scaled from this result, so confirm it with a run.`}</p>
     </>
   );
 }
@@ -99,7 +99,7 @@ function StructuralFigures(props: StructuralProps) {
   } = props;
   const activeVariant = resultVariants.find((variant) => variant.id === activeResultVariantId);
   const staticAnswer = staticAnswerOf(answer);
-  const everywhere = staticAnswer?.openPoints.length ? ", everywhere" : "";
+  const everywhere = everywhereText(answer, resultSummary);
   const blockPreviewResults = shouldBlockPreviewResultsForDisplayModel(displayModel, resultSummary, resultFields, study);
   const unitsMissing = resultContractHasMissingUnits(resultSummary, resultFields);
   // A dynamic summary holds peaks over time, not the frame being scrubbed.
@@ -150,7 +150,7 @@ function StructuralFigures(props: StructuralProps) {
           )}
         </section>
       )}
-      {resultSummary.nonlinear && <NonlinearResultDetails nonlinear={resultSummary.nonlinear} unitSystem={project.unitSystem} surfaceName={(surface) => contactSurfaceName(study, surface)} />}
+      {resultSummary.nonlinear && <NonlinearResultDetails summary={{ ...resultSummary, nonlinear: resultSummary.nonlinear }} unitSystem={project.unitSystem} surfaceName={(surface) => contactSurfaceName(study, surface)} />}
       <div className="result-folds">
         {/* Beside the goal where a study can ask for one. */}
         {!STUDY_TYPES[study.type].goals.includes("safetyFactor") && (
