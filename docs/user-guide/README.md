@@ -48,13 +48,15 @@ the project that is still open.
 
 ## The workspace
 
-**The answer strip** above the part says where the open study stands: what is
-still missing, how far a run is, and after a run the [answer](#the-answer). The
-button beside it is always the next thing to do.
+**The answer strip** above the part says where the open study stands: it asks for
+[what is still missing](#what-is-missing), shows how far a run is, and after a run
+gives the [answer](#the-answer). The button beside it is always the next thing to
+do.
 
 **The outline** on the left lists the project: its geometry, its studies, and
 everything in the open study with its value and state. Click a row to open it on
-the right. A row that needs something says so, and so do the rows above it.
+the right. A row that needs something says what to do, such as "Hold the part",
+and the study above it counts what is missing.
 Clicking a load or support, here or its arrow, mark or label in the view, opens
 it for editing and marks its faces in the model.
 
@@ -68,7 +70,7 @@ cancel it. A value that cannot be used keeps its form open and says why.
 - Arrow keys walk through the outline, Enter opens, F2 renames a study, Delete
   removes.
 - **Next: …** at the bottom of the right panel opens the section below, from the
-  top of the outline to the bottom. The answer strip names what is missing.
+  top of the outline to the bottom.
 - On narrow screens the outline opens as a drawer.
 
 **Search** (Ctrl K, ⌘K on macOS) finds every command, section, load and support
@@ -124,6 +126,27 @@ covered: large displacements and rotations, impact, fatigue, shells and beams,
 hardening, creep, and properties that change with temperature.
 
 ## Set up a study
+
+### What is missing
+
+The answer strip asks for one thing at a time and has the button that answers it:
+
+1. **Is this its real size?** Only for a STEP file you just loaded, with its
+   dimensions in the view. **Yes** ends the question, and so does going on with
+   the setup. **No** leads to **Geometry**: export the part again in the right
+   unit and load it as a new part. OpenFEA does not scale a STEP file.
+2. **What is it made of?** Four usual materials, or **All materials**. A click
+   gives the material to every body that has none.
+3. **What holds it?** and **What pushes or pulls on it?** Click that face. If
+   another study of the part has supports and loads already, **Take over from …**
+   copies those this analysis can use and says what it left out.
+4. **Give L1 a size.** For a load without one.
+5. **The part can slide along X.** See [a part that can move](#a-part-that-can-move).
+
+The questions are an offer. You can do everything in any order, and a question
+goes away when its gap is closed. **2 missing** beside the question lists all that
+is still to do; choose one to go there. **Results** shows the same list before a
+run, with the total load, what holds the part and the mesh the run will use.
 
 ### Pick a face
 
@@ -226,6 +249,22 @@ In a thermal study this section is called **Temperatures**. A **Temperature**
 keeps a face at a set value. **Convection** exchanges heat with air or water:
 enter the heat transfer coefficient and the temperature of the fluid. A study
 needs at least one of the two.
+
+#### A part that can move
+
+OpenFEA looks at the faces of the supports and connections and works out how the
+part, or one body of it, could still move as a whole. An arrow at the part shows
+the direction, a double arrow for sliding and an arc for turning, and **Supports**
+in the outline says for example "Free along X".
+
+- When the load pushes that way, a run has no single answer. The strip says so
+  and offers **Hold it there too** if one of the supports can hold that direction
+  as well. It is one undo step.
+- When the load does not push that way, you can run. The stresses are valid, and
+  the displacements are only relative.
+
+The check needs a load, and it does not see everything: a run can still stop
+because something is free to move. Then the strip says so in general words.
 
 ### Loads
 
@@ -398,8 +437,9 @@ at any time: it is one undo step, and the results stay current.
 
 ## Run
 
-**Run simulation** is in the answer strip above the part. When something is
-missing, the strip names it instead and leads to it. While a run is going it
+**Run simulation** is in the answer strip above the part once nothing is missing.
+Before that the strip asks for [what is missing](#what-is-missing), and Ctrl/⌘
+Enter names it. While a run is going it
 shows the phase and the progress, and **Stop** ends it. A run that is stopped or
 fails leaves the last results in place, and the strip says why it failed and
 where to look.
