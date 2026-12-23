@@ -333,8 +333,11 @@ type DeltaStats = {
  * listed here is a contract change and must fail.
  */
 function additiveKeysAfterRecordedRunner(path: string): string[] {
-  // Values inside the part; volume.test.ts in solver-cpu holds them to the surface fields.
-  if (path === "response") return ["volume"];
+  // Values inside the part, and the highest stress of each element over every step;
+  // volume.test.ts and stress-history.test.ts in solver-cpu hold them to the fields.
+  if (path === "response") return ["volume", "elementPeaks"];
+  // What the run looked at in every step; stress-history.test.ts compares it with a run that saves them all.
+  if (path === "response.summary.transient") return ["peakStressTimeSeconds", "peakReactionForce", "peakReactionTimeSeconds"];
   // Principal/max-shear identity metadata on result fields.
   if (/^response\.fields\[\d+\]$/u.test(path)) return ["component", "tensorValues"];
   // Solver memory budgeting (bb06839), preconditioner identity (SSOR), and
@@ -357,7 +360,10 @@ function additiveKeysAfterRecordedRunner(path: string): string[] {
       "recursiveRelativeResidual",
       "trueResidualRestarts",
       "partialConvergenceWarning",
-      "stressErrorEstimate"
+      "stressErrorEstimate",
+      "peakStressTimeSeconds",
+      "peakSupportForce",
+      "peakSupportForceTimeSeconds"
     ];
   }
   // Where the reported peaks sit on the solver surface mesh (on-model callout);

@@ -1,5 +1,5 @@
 /** Solves a study. Kept apart from `studyModel.ts`, so the page can describe a study without loading the solvers. */
-import { assembleNodalLoadVectorWithDiagnostics, finiteExtrema, solverSurfaceMeshFromModel, solverVolumeWithOwners, type CoreVolumeResult, type OpenFEAModelJson, type CoreStructuralSolveResult } from "@openfea/core";
+import { assembleNodalLoadVectorWithDiagnostics, finiteExtrema, solverSurfaceMeshFromModel, solverVolumeWithOwners, type CoreElementPeaks, type CoreVolumeResult, type OpenFEAModelJson, type CoreStructuralSolveResult } from "@openfea/core";
 import { outOfMemoryError, solveSteadyStateThermal, type CpuSolverOptions, type DynamicLoadProfile, type LinearSolverDiagnostics } from "@openfea/solver-cpu";
 import { SMALLER_MESH } from "@openfea/solver-cpu/limits";
 import { CPU_TET_DOF_THRESHOLD, MAX_WEBGPU_TET4_DOFS, WEBGPU_TET4_AUTOMATIC_ENABLED, solveStaticTet4ModelWebGpu } from "@openfea/solver-webgpu";
@@ -60,6 +60,8 @@ export type LocalSolveResult = {
   volumeStates?: ResultVolumeState[];
   /** Solver diagnostics entries (core-solve-diagnostics, phase diagnostics, ...). */
   diagnostics?: unknown[];
+  /** Of a run over time: the highest stress of each element over every time step, for whoever tells places apart. Not to be saved. */
+  elementPeaks?: CoreElementPeaks;
   artifacts?: Record<string, unknown> & {
     meshConnectivity?: {
       connectedComponents: number;
@@ -83,7 +85,7 @@ export function trySolveOpenFeaCoreStudy({ study, sourceStudies = [], runId, dis
   hooks?: SolverHooks;
   /** Numerical kernel to solve with, for example one with helper threads. */
   kernel?: CpuSolverOptions["kernel"];
-  onVariantComplete?: (variant: RunVariantResult, surfaceMesh?: unknown, diagnostics?: unknown[]) => void;
+  onVariantComplete?: (variant: RunVariantResult, result: Pick<LocalSolveResult, "surfaceMesh" | "diagnostics" | "elementPeaks">) => void;
 }): OpenFeaCoreSolveOutcome {
   const eligibility = openFeaCoreEligibility(study, displayModel, undefined, customMaterials);
   if (!eligibility.ok) return eligibility;
@@ -186,7 +188,7 @@ export function trySolveOpenFeaCoreStudy({ study, sourceStudies = [], runId, dis
             loadDiagnostics: loadDiagnosticsForCases(coreBuild, loadCase)
           });
           if (!firstCompleted) firstCompleted = variant;
-          onVariantComplete?.(variant, entry.result.surfaceMesh, entry.result.diagnostics);
+          onVariantComplete?.(variant, entry.result);
         }
       });
       if (!solved.ok) return solveFailure(solved.error);
@@ -211,6 +213,7 @@ export function trySolveOpenFeaCoreStudy({ study, sourceStudies = [], runId, dis
           surfaceMesh: firstCore.surfaceMesh,
           ...volumeOf(firstCore.volume, active),
           diagnostics: firstCore.diagnostics,
+          elementPeaks: firstCore.elementPeaks,
           artifacts: {
             ...(firstCore.artifacts ?? {}),
             ...(coreBuild.meshConnectivity ? { meshConnectivity: coreBuild.meshConnectivity } : {}),
@@ -375,7 +378,7 @@ export async function trySolveOpenFeaCoreStudyAutomatic(args: {
   hooks?: SolverHooks;
   /** Numerical kernel to solve with, for example one with helper threads. */
   kernel?: CpuSolverOptions["kernel"];
-  onVariantComplete?: (variant: RunVariantResult, surfaceMesh?: unknown, diagnostics?: unknown[]) => void;
+  onVariantComplete?: (variant: RunVariantResult, result: Pick<LocalSolveResult, "surfaceMesh" | "diagnostics" | "elementPeaks">) => void;
 }): Promise<OpenFeaCoreSolveOutcome> {
   const { study, runId, displayModel, customMaterials = [], hooks, onVariantComplete } = args;
   if (study.type !== "static_stress" || !WEBGPU_TET4_AUTOMATIC_ENABLED) return trySolveOpenFeaCoreStudy(args);
@@ -414,7 +417,7 @@ export async function trySolveOpenFeaCoreStudyAutomatic(args: {
       firstCore ??= solved.result;
       const variant = runVariantFromCoreResult({ id: `case:${loadCase.id}`, name: loadCase.name, kind: "case", caseId: loadCase.id, result: solved.result, runId, loadDiagnostics: loadDiagnosticsForCases(coreBuild, loadCase) });
       variants.push(variant);
-      onVariantComplete?.(variant, solved.result.surfaceMesh, solved.result.diagnostics);
+      onVariantComplete?.(variant, solved.result);
     }
     const active = variants[0];
     if (!active || !firstCore) return { ok: false, code: "missing-load-cases", reason: "WebGPU solve returned no completed load case." };
@@ -691,7 +694,7 @@ export function envelopeNonlinear(variants: RunVariantResult[]): NonlinearSummar
   const solves = variants.flatMap(({ name, summary }) => "nonlinear" in summary && summary.nonlinear ? [{ name, ...summary.nonlinear }] : []);
   if (!solves.length) return undefined;
   const weakest = solves.reduce((worst, solve) => solve.loadFraction < worst.loadFraction ? solve : worst);
-  const yielding = solves.flatMap(({ plasticity }) => plasticity ?? []);
+  const yielding = solves.flatMap(({ plasticity }) => plasticity ?? []).sort((left, right) => right.maxPlasticStrain - left.maxPlasticStrain);
   const others = solves.filter(({ loadFraction }) => loadFraction < 1).length - 1;
   const warnings = [
     ...(weakest.loadFraction < 1 ? [`${weakest.name} gives way at ${Math.round(weakest.loadFraction * 1000) / 10}% of its load${others ? `, and ${others} more before the full load` : ""}. The envelope shows the last state that held.`] : []),
@@ -703,11 +706,7 @@ export function envelopeNonlinear(variants: RunVariantResult[]): NonlinearSummar
     // No pair is listed: the force between two parts belongs to one variant.
     ...(solves.some(({ contacts }) => contacts) ? { contacts: [] } : {}),
     ...(yielding.length ? {
-      plasticity: {
-        maxPlasticStrain: Math.max(...yielding.map(({ maxPlasticStrain }) => maxPlasticStrain)),
-        yieldedElements: Math.max(...yielding.map(({ yieldedElements }) => yieldedElements)),
-        elementCount: yielding[0]!.elementCount
-      }
+      plasticity: { ...yielding[0]!, yieldedElements: Math.max(...yielding.map(({ yieldedElements }) => yieldedElements)) }
     } : {}),
     ...(warnings.length ? { warning: warnings.join(" ").slice(0, MAX_WARNING_LENGTH) } : {})
   };

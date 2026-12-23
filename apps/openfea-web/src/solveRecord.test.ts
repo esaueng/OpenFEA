@@ -2,7 +2,9 @@ import { describe, expect, test } from "vitest";
 import { ResultSummarySchema, isStructuralResultSummary, type Study } from "@openfea/schema";
 import { createLocalSampleProject } from "./localProjectFactory";
 import { createSolveRecorder } from "./solveRecord";
+import { mapStressRegions } from "./stressRegions";
 import type { SolverSurfaceMesh } from "./projectFile";
+import { buildOpenFeaCoreModelForStudy } from "@openfea/core-adapter";
 import { trySolveOpenFeaCoreStudy } from "@openfea/core-adapter/solve";
 import type { LocalSolveResult } from "./workers/performanceProtocol";
 
@@ -14,7 +16,7 @@ async function solvedSample(analysisType: Parameters<typeof createLocalSamplePro
   const outcome = trySolveOpenFeaCoreStudy({ study, runId: "run", displayModel });
   if (!outcome.ok) throw new Error(outcome.reason);
   const result = outcome.result as unknown as LocalSolveResult;
-  return { result: createSolveRecorder({ study, displayModel }).result(result, timing), bare: result };
+  return { result: createSolveRecorder({ study, displayModel }).result(result, timing), bare: result, study, displayModel };
 }
 
 describe("solve record", () => {
@@ -104,6 +106,41 @@ describe("solve record", () => {
     expect(record.fundamentalFrequencyHz).toBeLessThan(analytic * 1.25);
     expect(record.equations.residual).toBeLessThan(1e-6);
     expect(record.stress?.peakSite).toBe("support_edge");
+  });
+
+  test("a dynamic solve records the highest stress of each region over every step", { timeout: 60000 }, async () => {
+    const solverSettings = { loadProfile: "step", endTime: 0.004, timeStep: 0.0001, dampingRatio: 0.02 };
+    const solvedAt = (outputInterval: number) => solvedSample("dynamic_structural", (study) => ({ ...study, solverSettings: { ...study.solverSettings, ...solverSettings, outputInterval } }) as Study);
+    const { result: few, study, displayModel } = await solvedAt(0.002);
+    const { result: every } = await solvedAt(0.0001);
+    const regions = few.summary.solveRecord!.stress!.regions!;
+    expect(regions.held_edge!.stress).toBeGreaterThan(regions.rest!.stress);
+    expect(regions.corner).toBeUndefined();
+    expect(regions.rest!.safetyFactor! * regions.rest!.stress).toBeCloseTo(276, 6);
+    // The second way: every element of every moment, saved, and split by the bands of the static analysis.
+    const { edgeOfElement } = mapStressRegions(buildOpenFeaCoreModelForStudy(study, displayModel).model);
+    const moments = every.fields.filter(({ id }) => id.endsWith("stress-von-mises-element"));
+    expect(moments).toHaveLength(41);
+    for (const [region, isIn] of [["held_edge", (edge: number) => edge >= 0], ["rest", (edge: number) => edge < 0]] as const) {
+      const highest = moments
+        .map(({ values, timeSeconds }) => ({ timeSeconds, stress: Math.max(...values.filter((_, element) => isIn(edgeOfElement[element]!))) }))
+        .reduce((most, moment) => (moment.stress > most.stress ? moment : most));
+      expect(regions[region]!.stress / highest.stress).toBeCloseTo(1, 9);
+      expect(regions[region]!.timeSeconds).toBe(highest.timeSeconds);
+    }
+    // Nothing of what was only needed for this is kept.
+    expect(few).not.toHaveProperty("elementPeaks");
+    expect(ResultSummarySchema.parse(few.summary).solveRecord).toEqual(few.summary.solveRecord);
+  });
+
+  test("a frequency response records the highest stress of each region at its largest swing", { timeout: 60000 }, async () => {
+    const { result } = await solvedSample("harmonic_response");
+    const { summary } = result;
+    if (!isStructuralResultSummary(summary)) throw new Error("Expected a structural summary.");
+    const regions = summary.solveRecord!.stress!.regions!;
+    expect(regions.held_edge!.stress).toBeCloseTo(summary.maxStress, 6);
+    expect(regions.rest!.stress).toBeLessThan(regions.held_edge!.stress);
+    expect(regions.rest).not.toHaveProperty("timeSeconds");
   });
 
   test("an unreadable record is dropped instead of losing the saved result", async () => {

@@ -146,3 +146,33 @@ test("a result keeps the heat through the air and the load profile of its run, a
   expect(read(3)).toBeUndefined();
   expect(StructuralResultSummarySchema.parse(moving).transient).not.toHaveProperty("loadProfile");
 });
+
+test("what a run says of every step is kept, and an unreadable part costs only itself", () => {
+  const older = {
+    maxStress: 1, maxStressUnits: "MPa", maxDisplacement: 1, maxDisplacementUnits: "mm", safetyFactor: 2, reactionForce: 0, reactionForceUnits: "N", diagnostics: [],
+    transient: { analysisType: "dynamic_structural", integrationMethod: "newmark_average_acceleration", startTime: 0, endTime: 1, timeStep: 0.1, outputInterval: 0.1, frameCount: 11, peakDisplacementTimeSeconds: 0.5, peakDisplacement: 1 },
+    nonlinear: {
+      loadSteps: 2, loadFraction: 1,
+      contacts: [{ source: "a", target: "b", force: [3, 0, 40], areaInContact: 5, totalArea: 6, maximumPressure: 7, maximumGap: 0 }],
+      plasticity: { maxPlasticStrain: 0.01, yieldedElements: 3, elementCount: 90 }
+    }
+  };
+  expect(StructuralResultSummarySchema.parse(older)).toEqual(older);
+  const changed = (transient: object, nonlinear: object, contact: object, plasticity: object) => ({
+    ...older,
+    transient: { ...older.transient, ...transient },
+    nonlinear: { ...older.nonlinear, ...nonlinear, contacts: [{ ...older.nonlinear.contacts[0]!, ...contact }], plasticity: { ...older.nonlinear.plasticity, ...plasticity } }
+  });
+  const newer = changed(
+    { peakStressTimeSeconds: 0.4, peakReactionForce: 12, peakReactionTimeSeconds: 0.3 },
+    { loadStepHistory: [{ loadFraction: 0.5, maxDisplacement: 0.4 }, { loadFraction: 1, maxDisplacement: 1, maxPlasticStrain: 0.01 }] },
+    { normalForce: [0, 0, 40], frictionForce: [3, 0, 0] },
+    { maxPlasticStrainAt: { elementIndex: 4, pointMm: [1, 2, 3] } }
+  );
+  expect(StructuralResultSummarySchema.parse(newer)).toEqual(newer);
+  const unreadable = changed({ peakStressTimeSeconds: "late", peakReactionForce: -1 }, { loadStepHistory: [{ loadFraction: 0 }] }, { normalForce: [1], frictionForce: "none" }, { maxPlasticStrainAt: { elementIndex: -1 } });
+  expect(StructuralResultSummarySchema.parse(unreadable)).toEqual(older);
+  const solve = { version: 1, mesh: { elementType: "Tet10", nodes: 10, elements: 1, totalDofs: 30, freeDofs: 12 }, equations: {} };
+  expect(SolveRecordSchema.parse({ ...solve, largestStrainRegion: "held_edge" })).toEqual({ ...solve, largestStrainRegion: "held_edge" });
+  expect(SolveRecordSchema.parse({ ...solve, largestStrainRegion: "middle" })).toEqual(solve);
+});

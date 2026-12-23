@@ -1,10 +1,10 @@
-import { computeTetMeshQuality, type OpenFEAModelJson, type SolverSurfaceMesh } from "@openfea/core";
+import { computeTetMeshQuality, type CoreElementPeaks, type OpenFEAModelJson, type SolverSurfaceMesh } from "@openfea/core";
 import { bodyIdFromElementBlockName, bodyLabelForId, materialAssignmentForBody, resolveMaterial } from "@openfea/materials";
 import { isModeShapeResultSummary, isStructuralResultSummary, isThermalResultSummary } from "@openfea/schema";
 import type { CustomMaterial, DisplayModel, ResultField, ResultSummary, RunVariantResult, SolveRecord, StressRegions, Study } from "@openfea/schema";
 import { moreLoaded, peakStressNode } from "./peakStressSite";
 import { worstSavedMoment } from "./resultFields";
-import { distancesOnSurface, locatePeakStress, mapStressRegions, regionPeaks, type StressRegionMap } from "./stressRegions";
+import { distancesOnSurface, locatePeakStress, mapStressRegions, regionOfElement, regionPeaks, type StressRegionMap } from "./stressRegions";
 import { buildOpenFeaCoreModelForStudy } from "@openfea/core-adapter";
 import type { LocalSolveResult } from "./workers/performanceProtocol";
 
@@ -16,11 +16,14 @@ export interface SolveRecordInput {
 
 type SolverEntry = Record<string, unknown>;
 
+/** What a solve hands over next to its summaries and fields. The element values of a run over time stop here: they are only needed to tell places apart. */
+type SolvedExtras = { surfaceMesh?: unknown; diagnostics?: readonly unknown[]; elementPeaks?: CoreElementPeaks };
+
 export interface SolveRecorder {
   /** Stamps a case that is saved on its own while the solve proceeds. */
-  variant(variant: RunVariantResult, surfaceMesh: unknown, diagnostics: readonly unknown[] | undefined): RunVariantResult;
+  variant(variant: RunVariantResult, solved: SolvedExtras): RunVariantResult;
   /** Stamps every summary of the finished solve. */
-  result(result: LocalSolveResult, timing: { solvedAt: string; solveMs: number }): LocalSolveResult;
+  result(result: LocalSolveResult & SolvedExtras, timing: { solvedAt: string; solveMs: number }): LocalSolveResult;
 }
 
 /**
@@ -32,18 +35,19 @@ export function createSolveRecorder(input: SolveRecordInput): SolveRecorder {
   let model: OpenFEAModelJson | undefined;
   let regions: StressRegionMap | undefined;
   const modelOf = () => model ??= buildOpenFeaCoreModelForStudy(input.study, input.displayModel, input.customMaterials).model;
-  const context = (surfaceMesh: unknown, diagnostics: readonly unknown[] | undefined): RecordContext => ({
+  const context = ({ surfaceMesh, diagnostics, elementPeaks }: SolvedExtras): RecordContext => ({
     model: modelOf(),
     regions: () => regions ??= mapStressRegions(modelOf()),
     surfaceMesh: surfaceMesh as SolverSurfaceMesh | undefined,
     entries: (diagnostics ?? []).filter((entry): entry is SolverEntry => Boolean(entry) && typeof entry === "object"),
+    elementPeaks,
     study: input.study,
     customMaterials: input.customMaterials
   });
   return {
-    variant: (variant, surfaceMesh, diagnostics) => stampVariant(variant, context(surfaceMesh, diagnostics)),
-    result: (result, timing) => {
-      const shared = { ...context(result.surfaceMesh, result.diagnostics), timing };
+    variant: (variant, solved) => stampVariant(variant, context(solved)),
+    result: ({ elementPeaks, ...result }, timing) => {
+      const shared = { ...context({ ...result, elementPeaks }), timing };
       return {
         ...result,
         ...(input.study.type === "static_stress" && shared.surfaceMesh ? { surfaceMesh: { ...shared.surfaceMesh, distancesMm: distancesOnSurface(shared.surfaceMesh, modelOf(), shared.regions()) } } : {}),
@@ -59,6 +63,7 @@ type RecordContext = {
   regions: () => StressRegionMap;
   surfaceMesh?: SolverSurfaceMesh;
   entries: SolverEntry[];
+  elementPeaks?: CoreElementPeaks;
   study: Study;
   customMaterials?: readonly CustomMaterial[];
   timing?: { solvedAt: string; solveMs: number };
@@ -72,6 +77,7 @@ function stampSummary(summary: ResultSummary, fields: readonly ResultField[], co
   const { entries, timing } = context;
   const stress = isStructuralResultSummary(summary) ? stressRecord(summary, fields, context) : undefined;
   const body = governingBody(fields, context);
+  const strainAt = isStructuralResultSummary(summary) ? summary.nonlinear?.plasticity?.maxPlasticStrainAt : undefined;
   const fundamentalFrequencyHz = firstPositive(entries.map((entry) => numberAt(entry.rayleighCalibration, "fundamentalFrequencyHz")));
   const solveRecord: SolveRecord = {
     version: 1,
@@ -80,6 +86,7 @@ function stampSummary(summary: ResultSummary, fields: readonly ResultField[], co
     equations: equationRecord(summary, entries),
     ...(stress ? { stress } : {}),
     ...(body ? { governingBody: body } : {}),
+    ...(strainAt ? { largestStrainRegion: regionOfElement(context.regions(), strainAt.elementIndex) } : {}),
     ...(fundamentalFrequencyHz !== undefined ? { fundamentalFrequencyHz } : {})
   };
   return { ...summary, solveRecord };
@@ -148,7 +155,7 @@ function equationRecord(summary: ResultSummary, entries: readonly SolverEntry[])
 function stressRecord(
   summary: Extract<ResultSummary, { maxStress: number }>,
   fields: readonly ResultField[],
-  { model, regions, surfaceMesh, entries, study }: RecordContext
+  { model, regions, surfaceMesh, entries, elementPeaks }: RecordContext
 ): SolveRecord["stress"] {
   // Transient peaks are over time, so the surface field to compare with is the
   // frame that reaches the highest recovered stress.
@@ -164,7 +171,8 @@ function stressRecord(
   const nodalAverageAtPeak = peakIndex !== undefined ? finiteAtLeast(nodal?.values[peakIndex], 0) : undefined;
   const energyNormError = energyNormErrorOf(entries);
   const worstMomentSeconds = worstSavedMoment(summary, fields);
-  const elementStress = study.type === "static_stress" ? fields.find((field) => field.id === "stress-von-mises-element") : undefined;
+  // The elements of a run over time are held at their highest over every step, not at one moment.
+  const elementStress = elementPeaks?.vonMises ?? fields.find((field) => field.id === "stress-von-mises-element")?.values;
   return {
     elementPeak: Math.abs(summary.maxStress),
     ...(nodalAverageAtPeak !== undefined ? { nodalAverageAtPeak } : {}),
@@ -177,8 +185,9 @@ function stressRecord(
     } : {}),
     ...(elementStress ? {
       regions: regionPeaks(model, regions(), {
-        stress: elementStress.values,
-        safetyFactor: fields.find((field) => field.type === "safety_factor" && field.location === "element")?.values,
+        stress: elementStress,
+        safetyFactor: elementPeaks ? elementPeaks.safetyFactor : fields.find((field) => field.type === "safety_factor" && field.location === "element")?.values,
+        timeSeconds: elementPeaks?.timeSeconds,
         surfaceMesh,
         averaged: nodal?.values
       })
