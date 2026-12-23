@@ -571,8 +571,8 @@ At the view you also find:
   or where the material changed after the run. Click a number at either end to
   type your own: values below it are grey, values above it magenta, and the
   scale lists both. The **⋯** menu switches between continuous colours and 8
-  bands. On a phone the scale is a band above the part, and that menu also has
-  the ends. A report names the limit its colours end at.
+  bands. On a phone, or in a low view as over an open table, the scale is a band
+  above the part, and that menu also has the ends. A report names the limit its colours end at.
 - **Loads and supports.** An arrow shows each load of the case you see, in a
   combination with its factor, such as **L1 1,000 N × 1.35**. A negative factor
   turns the arrow round, and the label says **reversed**. The envelope shows
