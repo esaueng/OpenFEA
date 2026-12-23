@@ -9,9 +9,10 @@ import type { UnitSystem } from "../unitDisplay";
 import type { AnalysisAction } from "./analysisDefinitions";
 import type { AnswerPlace } from "./answer";
 import { entryName, type EntryRef } from "./entryCommands";
+import { judgedByRule } from "./answerRule";
 import { goalOf } from "./goals";
 import { finerMeshLabel, finerMeshSizing } from "./meshCommands";
-import type { ResultQuantity } from "./resultView";
+import { positionAt, positionsOf } from "./positions";
 import { stepLabel, type StepId } from "./steps";
 import type { Workspace } from "./workspace";
 import { patchSlice, sessionOf, studyOf, withMessage, withoutComparison } from "./workspaceState";
@@ -197,7 +198,7 @@ function leaveComparison(store: Workspace["store"]): void {
   store.update((state) => (state.comparison ? patchSlice(withMessage(withoutComparison(state), "The comparison is closed."), "sheet", state.sheet) : state));
 }
 
-const STRESS: Pick<ResultQuantity, "resultMode" | "stressComponent"> = { resultMode: "stress", stressComponent: "von_mises" };
+const STRESS: NonNullable<AnswerPlace["quantity"]> = { resultMode: "stress", stressComponent: "von_mises" };
 
 /** Shows a load case on the part: its result, or its loads on the plain part while the last run did not solve it. */
 export function showLoadCase({ store, select, runs, viewer }: Pick<Workspace, "store" | "select" | "runs" | "viewer">, columnId: string): void {
@@ -221,8 +222,8 @@ export function addLoadCase(workspace: Pick<Workspace, "store" | "select" | "run
   return id;
 }
 
-/** Shows the stress, or what else is asked for, in the load case of the place, at its highest moment, with a pin where the point is known. */
-export async function showPlace({ store, runs, viewer, playback }: Pick<Workspace, "store" | "runs" | "viewer" | "playback">, { variantId, pointMm }: AnswerPlace, quantity = STRESS): Promise<void> {
+/** Shows the stress, or what else the place is of, in its load case and at its moment, with a pin where the point is known. */
+export async function showPlace({ store, runs, viewer, playback }: Pick<Workspace, "store" | "runs" | "viewer" | "playback">, { variantId, pointMm, timeSeconds, quantity = STRESS }: AnswerPlace): Promise<void> {
   leaveComparison(store);
   if (variantId) await runs.showVariant(variantId);
   const data = sessionOf(store.getState())?.data;
@@ -230,7 +231,8 @@ export async function showPlace({ store, runs, viewer, playback }: Pick<Workspac
   viewer.showQuantity(quantity);
   if (isStructuralResultSummary(data.summary) && data.summary.transient) {
     playback.pause();
-    playback.showFrame(openingResultFrameIndex(data.summary, data.fields));
+    const moments = positionsOf(data.summary, data.fields);
+    playback.showFrame(timeSeconds !== undefined && moments?.kind === "moments" ? moments.frameIndexes[positionAt(moments.seconds, timeSeconds)]! : openingResultFrameIndex(data.summary, data.fields));
   }
   if (!pointMm) return;
   // Solver surfaces are in metres.
@@ -239,7 +241,9 @@ export async function showPlace({ store, runs, viewer, playback }: Pick<Workspac
   const { surfaceMeshId, triangle, barycentric } = nearest;
   const isPinned = store.getState().viewer.probes.some(({ judgedAtMm }) => String(judgedAtMm) === String(pointMm));
   if (!isPinned) viewer.addProbe({ kind: "surface", surfaceMeshId, triangle, barycentric }, pointMm);
-  store.update((state) => withMessage(state, "Pinned with the judged value. The colors there are averaged and can show less stress."));
+  store.update((state) => withMessage(state, judgedByRule(studyOf(state)!, { data })
+    ? "Pinned where it is highest. The colors there are averaged and can show less."
+    : "Pinned with the judged value. The colors there are averaged and can show less stress."));
 }
 
 export const ACCEPT_FORM_ID = "accept-point";

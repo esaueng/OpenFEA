@@ -537,8 +537,8 @@ describe("what a run says of every step", () => {
 
   test("a part that yields away from the edge does so at its own moment", () => {
     const { kind, line, limit } = overAllSteps({}, timesTheLoad(12));
-    expect([kind, line]).toEqual(["no", "This is away from the edge of the support, at the worst moment."]);
-    expect(limit).toMatchObject({ timeSeconds: 0.018, place: { region: "rest" } });
+    expect([kind, line]).toEqual(["no", "This is away from the edge of the support, at 0.018 s."]);
+    expect(limit).toMatchObject({ timeSeconds: 0.018, place: { region: "rest", timeSeconds: 0.018 } });
   });
 
   const history = [0.2, 0.4, 0.6, 0.8, 0.85, 1].map((loadFraction, step) => ({ loadFraction, maxDisplacement: step, maxPlasticStrain: [0, 0.001, 0.004, 0.03, 0.09, 0.588][step] }));

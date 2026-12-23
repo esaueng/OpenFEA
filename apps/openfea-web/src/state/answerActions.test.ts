@@ -174,6 +174,9 @@ describe("the place of a goal", () => {
     workspace.playback.showFrame(1);
     await showPlace(workspace, { pointMm: [250, 250, 5] });
     expect(workspace.store.getState()).toMatchObject({ playback: { frameIndex: 3, playing: false }, viewer: { resultMode: "stress" } });
+    // A place with a moment of its own is shown at the nearest saved one, and as what it is a place of.
+    await showPlace(workspace, { pointMm: [250, 250, 5], timeSeconds: 0.011, quantity: { resultMode: "displacement" } });
+    expect(workspace.store.getState()).toMatchObject({ playback: { frameIndex: 2 }, viewer: { resultMode: "displacement" }, messages: { status: "Pinned where it is highest. The colors there are averaged and can show less." } });
   });
 });
 

@@ -488,7 +488,7 @@ interface StressPlace {
   /** The place where the stress belongs to the mesh; absent where the highest stress is away from any, or where nobody knows. */
   at?: SingularPlace;
   /** Of the rest of the part, against yield; absent when the run does not tell it apart. */
-  rest?: { stress: number; safetyFactor: number; place: AnswerPlace; timeSeconds?: number };
+  rest?: { stress: number; safetyFactor: number; place: AnswerPlace };
   place: AnswerPlace;
 }
 
@@ -502,21 +502,23 @@ function stressPlace({ summary: { maxStress, safetyFactor, solveRecord }, varian
     ? factor("rest") <= Math.min(factor("corner"), factor("held_edge")) ? undefined : factor("corner") < factor("held_edge") ? "corner" as const : "held_edge" as const
     : peakSite === "support_edge" ? "held_edge" as const : peakSite === "inside_corner" ? "corner" as const : undefined;
   const pointMm = (at && regions?.[at]?.pointMm) ?? peakPointMm;
+  const momentOf = (region: StressRegion) => (regions?.[region]?.timeSeconds === undefined ? {} : { timeSeconds: regions[region].timeSeconds });
   const inCase = variantId ? { variantId, caseName } : {};
-  const place: AnswerPlace = { ...inCase, ...(at ? { region: at } : {}), ...(pointMm ? { pointMm } : {}) };
+  const place: AnswerPlace = { ...inCase, ...(at ? { region: at } : {}), ...(pointMm ? { pointMm } : {}), ...momentOf(at ?? "rest") };
   return {
     ...(at ? { at } : {}),
     ...(regions?.rest?.safetyFactor !== undefined
-      ? { rest: { stress: regions.rest.stress, safetyFactor: regions.rest.safetyFactor, timeSeconds: regions.rest.timeSeconds, place: { ...inCase, region: "rest", pointMm: regions.rest.pointMm } } }
+      ? { rest: { stress: regions.rest.stress, safetyFactor: regions.rest.safetyFactor, place: { ...inCase, region: "rest", pointMm: regions.rest.pointMm, ...momentOf("rest") } } }
       : peakSite === "elsewhere" ? { rest: { stress: Math.abs(maxStress), safetyFactor, place } } : {}),
     place
   };
 }
 
 /** What a limit of strength is read from: `factor` is the one against yield there. */
-function strengthSource({ factorBasis, worstMomentSeconds, summary }: SolvedRun<StructuralResultSummary>, place: AnswerPlace, factor: number, timeSeconds = worstMomentSeconds): LimitSource {
+function strengthSource({ factorBasis, worstMomentSeconds, summary }: SolvedRun<StructuralResultSummary>, place: AnswerPlace, factor: number): LimitSource {
   const value = factor * factorBasis;
   const { frequencyResponse } = summary;
+  const timeSeconds = place.timeSeconds ?? worstMomentSeconds;
   return { key: "safetyFactor", value, found: factorText(value), place, ...(frequencyResponse ? { frequencyHz: frequencyResponse.peakFrequencyHz } : timeSeconds === undefined ? {} : { timeSeconds }) };
 }
 
@@ -861,11 +863,11 @@ const loadOverTime: AnalysisDefinition<StructuralResultSummary> = {
     const place = stressPlace(run);
     if (!place.rest || place.rest.safetyFactor >= 1) return yieldsAtOpenPlace(run, place, forCase(run.caseName));
     const motion = motionOf(run);
-    const { at, rest: { safetyFactor, place: point, timeSeconds } } = place;
-    const source = strengthSource(run, point, safetyFactor, timeSeconds);
+    const { at, rest: { safetyFactor, place: point } } = place;
+    const source = strengthSource(run, point, safetyFactor);
     const yields = `The material yields under this load${forCase(run.caseName)}, at ${ofTheLoad(safetyFactor)} of it.`;
     if (!motion.damping?.isMeasured && safetyFactor / dampingRange(motion, "safetyFactor").least >= 1) return { kind: "undecided", source, sentence: yields, line: `Damping can change this. ${assumedDamping(motion)}`, button: dampingButton(motion.damping?.ratio) };
-    return { kind: "no", fails: "Yields", source, sentence: yields, line: `This is away from ${at ? SINGULAR_PLACES[at].name : "sharp corners and the edge of the support"}, ${atWorst(run.summary)}.`, ...show(point) };
+    return { kind: "no", fails: "Yields", source, sentence: yields, line: `This is away from ${at ? SINGULAR_PLACES[at].name : "sharp corners and the edge of the support"}, ${point.timeSeconds === undefined ? atWorst(run.summary) : `at ${seconds(point.timeSeconds)}`}.`, ...show(point) };
   },
   checks: (run) => {
     const motion = motionOf(run);
@@ -923,7 +925,8 @@ function plasticityOf({ summary, variantId, caseName }: SolvedRun<StructuralResu
     strainPlace: {
       ...(variantId ? { variantId, caseName } : {}),
       ...(strainRegion ? { region: strainRegion } : {}),
-      ...(maxPlasticStrainAt ? { pointMm: maxPlasticStrainAt.pointMm } : {})
+      ...(maxPlasticStrainAt ? { pointMm: maxPlasticStrainAt.pointMm } : {}),
+      quantity: { resultMode: "plastic_strain" }
     } satisfies AnswerPlace,
     /** At which share of the load the strain passes a limit, as a sentence that follows another; empty where the run does not say. */
     passes: (limit: number) => {

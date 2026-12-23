@@ -369,6 +369,6 @@ function Figure({ row, columnId, figure, note }: { row: CaseResultRow; columnId:
   const { text, isMissed, place } = figure;
   const content = <>{isMissed ? <X className="missed" size={13} aria-hidden="true" /> : null}{text}{isMissed ? <span className="visually-hidden">, misses the goal</span> : null}{note ? <small>{note}</small> : null}</>;
   return place && row.quantity
-    ? <button type="button" data-cell={cell} title="Show it on the part" onClick={() => void showPlace(workspace, place, row.quantity)}>{content}</button>
+    ? <button type="button" data-cell={cell} title="Show it on the part" onClick={() => void showPlace(workspace, { ...place, quantity: row.quantity })}>{content}</button>
     : <span data-cell={cell}>{content}</span>;
 }
