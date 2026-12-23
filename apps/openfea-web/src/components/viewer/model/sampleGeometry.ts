@@ -2,7 +2,6 @@ import * as THREE from "three";
 import { BEAM_PAYLOAD, BLOCK_SAMPLE_BOXES, blockFaceIdAt, type BlockSampleId, PAYLOAD_FACE_ID } from "../../../blockSampleGeometry";
 import { BRACKET_DISPLAY } from "../../../bracketDisplayGeometry";
 
-const BEAM_PAYLOAD_HEIGHT = 0.42;
 export const BEAM_PAYLOAD_OBJECT_ID = "payload-display-plate";
 export const BEAM_PAYLOAD_LABEL = "end payload mass";
 export const BEAM_PAYLOAD_CENTER = BEAM_PAYLOAD.center;
@@ -135,7 +134,7 @@ export function createBlockGeometry(sample: BlockSampleId): THREE.BufferGeometry
 }
 
 export function createBeamPayloadGeometry() {
-  const geometry = new THREE.BoxGeometry(BEAM_PAYLOAD.length, BEAM_PAYLOAD_HEIGHT, 0.5, 8, 6, 8);
+  const geometry = new THREE.BoxGeometry(BEAM_PAYLOAD.length, BEAM_PAYLOAD.height, BEAM_PAYLOAD.width, 8, 6, 8);
   geometry.translate(...BEAM_PAYLOAD_CENTER);
   geometry.computeVertexNormals();
   geometry.userData.faceIds = new Array<string>(geometry.index!.count / 3).fill(PAYLOAD_FACE_ID);

@@ -1,6 +1,6 @@
 import type { DisplayFace, DisplayModel, ResultRenderBounds } from "@openfea/schema";
 import * as THREE from "three";
-import { BLOCK_SAMPLE_BOXES, type BlockSampleId } from "../../../blockSampleGeometry";
+import { BEAM_PAYLOAD, BLOCK_SAMPLE_BOXES, type BlockSampleId } from "../../../blockSampleGeometry";
 import { BRACKET_DISPLAY } from "../../../bracketDisplayGeometry";
 import type { SampleModelKind } from "../../../modelSelection";
 import type { FaceSnapAxis, Vec3 } from "../../../snapping/types";
@@ -15,11 +15,14 @@ export function modelKindForDisplayModel(displayModel: DisplayModel): SampleMode
   return "bracket";
 }
 
+/** Everything that is drawn, so for the Beam Demo also the payload that rests on the beam. */
 export function dimensionBoundsForDisplayModel(displayModel: DisplayModel) {
   const kind = modelKindForDisplayModel(displayModel);
   if (kind === "blank") return null;
   if (kind === "plate") {
-    return new THREE.Box3(new THREE.Vector3(-1.9, 0, -0.3), new THREE.Vector3(1.78, 0.8, 0.3));
+    const { center, length, height, width } = BEAM_PAYLOAD;
+    const payload = new THREE.Box3().setFromCenterAndSize(new THREE.Vector3(...center), new THREE.Vector3(length, height, width));
+    return blockBounds("plate").union(payload);
   }
   if (kind === "cantilever" || kind === "column") return blockBounds(kind);
   if (kind === "uploaded") {

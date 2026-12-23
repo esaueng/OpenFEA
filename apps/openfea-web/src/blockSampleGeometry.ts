@@ -17,6 +17,8 @@ const BEAM_LENGTH_MM = 160;
 export const BEAM_PAYLOAD = {
   center: [1.48, 0.49, 0] as [number, number, number],
   length: 0.58,
+  height: 0.42,
+  width: 0.5,
   volumeM3: 0.00018432
 };
 
