@@ -98,6 +98,8 @@ function flatExtents(part: PartFaces, faceId: string, toMm: ToMm): number[] | nu
   };
   const corners = inMm(triangles);
   const rim = inMm(new THREE.EdgesGeometry(triangles, 180));
+  // The payload of the beam sample is a whole block.
+  if (!rim.length) return null;
   const middle = rim.reduce((sum, end) => sum.add(end), new THREE.Vector3()).divideScalar(rim.length);
   const reaches = rim.map((end) => end.distanceTo(middle));
   const reach = reaches.reduce((most, next) => Math.max(most, next), 0);

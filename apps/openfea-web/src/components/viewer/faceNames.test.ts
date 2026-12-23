@@ -2,6 +2,8 @@ import { bracketDisplayModel } from "@openfea/samples";
 import type { DisplayFace, DisplayModel } from "@openfea/schema";
 import * as THREE from "three";
 import { describe, expect, test } from "vitest";
+import { PAYLOAD_FACE_ID } from "../../blockSampleGeometry";
+import { sampleProject } from "../../state/testSupport";
 import type { StepFaceRegistry } from "../../stepFaces";
 import type { UnitSystem } from "../../unitDisplay";
 import { faceNames, faceNameText, nextFace } from "./faceNames";
@@ -76,6 +78,12 @@ describe("the name of a face", () => {
   test("is the sample's own where it has one", () => {
     const nameOf = faceNames({ displayModel: bracketDisplayModel, part: partFaces("bracket", null), registry: null, unitSystem: "SI" });
     expect(faceNameText(nameOf(bracketDisplayModel.faces.find(({ id }) => id === "face-load-top")!))).toBe("Top load face, 34 × 18 mm");
+  });
+
+  test("gives the area that the payload of the beam rests on, for it is no single face", async () => {
+    const { displayModel } = await sampleProject("static_stress", "plate");
+    const nameOf = faceNames({ displayModel, part: partFaces("plate", null), registry: null, unitSystem: "SI" });
+    expect(faceNameText(nameOf(displayModel.faces.find(({ id }) => id === PAYLOAD_FACE_ID)!))).toBe("End payload mass, 370.2 mm²");
   });
 });
 
