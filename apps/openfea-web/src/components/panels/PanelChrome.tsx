@@ -288,7 +288,7 @@ export function PlacementReadout({ selectedRef, label: labelOverride, fallbackLa
   const label = labelOverride ?? selectedRef?.geometryRefs[0]?.label ?? fallbackLabel;
   const chip = (
     <div className={label ? "placement-chip ready" : "placement-chip"}>
-      {label ? `Selected ${label}${detail ? ` · ${detail}` : ""}` : "Select a face in the model viewport"}
+      {label ? `Selected ${label}${detail ? ` · ${detail}` : ""}` : "No face picked. Click one on the part."}
     </div>
   );
   if (!helpId) return chip;

@@ -209,7 +209,7 @@ export function legacyAutosave(project: Project, displayModel: DisplayModel, { r
     version: 1,
     savedAt,
     projectFile: { format: "openfea-local-project", version: 2, savedAt, project, displayModel, ...(results ? { results } : {}) },
-    ui: { activeStep: "results", viewMode: "results", resultMode: "displacement", completedRunId: results?.completedRunId ?? "", undoStack: [], redoStack: [], status: "Ready", logs: [], ...ui }
+    ui: { activeStep: "results", resultMode: "displacement", completedRunId: results?.completedRunId ?? "", undoStack: [], redoStack: [], status: "Ready", logs: [], ...ui }
   });
 }
 

@@ -24,7 +24,7 @@ import { QuantityField } from "./QuantityField";
 import { useOpenEdit } from "./useOpenEdit";
 import { Panel, structuralLoadCasesForPanel } from "./PanelChrome";
 import { Collapsible, Info } from "./PanelChrome";
-export function MeshPanel({ project, displayModel, study, selectedFace, viewMode, onViewModeChange, onGenerateMesh, onMeshSizingChange, onMeshLocalSizingChange, onCancelMesh, meshPhaseProgress, showWorstMeshElements = false, onShowWorstMeshElementsChange, meshError, onRepairModel, isRepairingModel = false, onRunMeshConvergence, onCancelMeshConvergence, convergenceBusy = false, convergenceProgress = "" }: RightPanelProps) {
+export function MeshPanel({ project, displayModel, study, selectedFace, meshShown, onShowMesh, onGenerateMesh, onMeshSizingChange, onMeshLocalSizingChange, onCancelMesh, meshPhaseProgress, showWorstMeshElements = false, onShowWorstMeshElementsChange, meshError, onRepairModel, isRepairingModel = false, onRunMeshConvergence, onCancelMeshConvergence, convergenceBusy = false, convergenceProgress = "", askedForm, onAskedFormOpened }: RightPanelProps) {
   const unitSystem = project.unitSystem;
   const sizeForm = useMeshSizeForm(study, displayModel, unitSystem);
   const meshing = Boolean(meshPhaseProgress);
@@ -61,6 +61,8 @@ export function MeshPanel({ project, displayModel, study, selectedFace, viewMode
         meshPlan={sizeForm.stepPlan}
         disabled={meshing || convergenceBusy}
         onChange={onMeshLocalSizingChange}
+        askedForm={askedForm}
+        onAskedFormOpened={onAskedFormOpened}
       />
       {previewOnlyGeometry && <p className="panel-warning" role="alert">{PREVIEW_ONLY_GEOMETRY_NOTICE}</p>}
       <button
@@ -141,10 +143,10 @@ export function MeshPanel({ project, displayModel, study, selectedFace, viewMode
         <button
           type="button"
           className="secondary wide mesh-view-toggle"
-          aria-pressed={viewMode === "mesh"}
-          onClick={() => onViewModeChange(viewMode === "mesh" ? "model" : "mesh")}
+          aria-pressed={meshShown}
+          onClick={() => onShowMesh(!meshShown)}
         >
-          <Eye size={16} />{viewMode === "mesh" ? "Hide mesh" : "Show mesh in viewer"}
+          <Eye size={16} />{meshShown ? "Hide mesh" : "Show mesh in viewer"}
         </button>
       )}
       {meshSummary?.qualityMetrics && hasVerifiedMeshSummary && (
@@ -154,7 +156,7 @@ export function MeshPanel({ project, displayModel, study, selectedFace, viewMode
           onShowWorstChange={stepGeometryResolvedByMesh && onShowWorstMeshElementsChange ? (show) => {
             onShowWorstMeshElementsChange(show);
             // Highlights are drawn in the mesh view only.
-            if (show && viewMode !== "mesh") onViewModeChange("mesh");
+            if (show) onShowMesh(true);
           } : undefined}
         />
       )}

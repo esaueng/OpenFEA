@@ -42,9 +42,14 @@ export function bearingAxis(faces: readonly DisplayFace[]): LoadDirection | null
 export function otherFacesOfCylinder(faces: readonly DisplayFace[], partFaces: readonly DisplayFace[]): DisplayFace[] {
   const axis = bearingAxis(faces);
   if (!axis) return [];
-  const open = faces.filter(({ normal }) => Math.hypot(...perpendicular(normal, axis)) > CLOSED_MEAN_NORMAL);
+  const open = faces.filter((face) => !goesAllRound(face));
   return partFaces.filter((face) => face.surfaceType !== "planar" && !faces.some(({ id }) => id === face.id)
     && open.some((chosen) => sameCylinder(chosen, axis, face) === true && overlapAlongAxis(chosen, face, axis)));
+}
+
+/** A face of a hole or pin that is the whole of it. */
+export function goesAllRound({ normal, surfaceAxis }: DisplayFace): boolean {
+  return surfaceAxis !== undefined && Math.hypot(...perpendicular(normal, surfaceAxis)) <= CLOSED_MEAN_NORMAL;
 }
 
 /** True when this face is part of another hole or pin than each of these, also when that lies further along the same axis. */

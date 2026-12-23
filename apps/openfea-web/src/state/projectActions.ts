@@ -7,7 +7,7 @@ import { MAX_LOCAL_PROJECT_FILE_BYTES, type SampleAnalysisType, type SampleModel
 import { buildLocalProjectFile, portableResultBundle, projectFileResults, resultBundlesByStudy, suggestedProjectFilename, type LocalProjectFile, type LocalResultBundle } from "../projectFile";
 import type { MeshController } from "./meshController";
 import { withoutVolume } from "../resultVolume";
-import { openStep, withDefaultView } from "./navigation";
+import { withDefaultView } from "./navigation";
 import type { PersistenceController } from "./persistence";
 import { openDocument, studyById } from "./projectDocument";
 import { restoredWorkspaceState } from "./projectRecord";
@@ -427,13 +427,13 @@ function workspaceForProject(state: WorkspaceState, response: SampleProjectRespo
       loadEdit: null,
       printLayerOrientation: undefined
     },
-    viewer: { ...state.viewer, viewMode: "model", captureViewMode: null, renderBounds: null, sectionPlane: fresh.viewer.sectionPlane, probes: [], probeLimitReached: false, showWorstMeshElements: false, highlightedBodyId: null, modeIndex: firstModeIndex(data) },
+    viewer: { ...state.viewer, plainViews: {}, captureViewMode: null, renderBounds: null, sectionPlane: fresh.viewer.sectionPlane, probes: [], probeLimitReached: false, showWorstMeshElements: false, highlightedBodyId: null, modeIndex: firstModeIndex(data) },
     playback: { ...fresh.playback, fps: state.playback.fps, reverseLoop: state.playback.reverseLoop },
     mesh: IDLE_MESH,
     notices: { ...fresh.notices, openNote: response.notice ?? null },
     storage: { ...state.storage, recoveryNeeded: false }
   });
-  return withMessage(openStep(opened, step ?? (data ? "results" : "model")), response.message ?? "Project opened.");
+  return withMessage(patchSlice(opened, "navigation", { activeStep: step ?? (data ? "results" : "model") }), response.message ?? "Project opened.");
 }
 
 function importedSessions(project: Project, response: SampleProjectResponse): ResultSessions {

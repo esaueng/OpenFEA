@@ -31,7 +31,7 @@ import { AUTOSAVE_STORAGE_KEY, AUTOSAVE_UI_STORAGE_KEY, getBrowserStorage, readS
 import type { WorkspaceLogEntry } from "./components/BottomPanel";
 import type { StepId } from "./state/steps";
 import type { SampleAnalysisType, SampleModelId } from "./lib/api";
-import type { PayloadObjectSelection, ProjectionMode, ResultMode, StressComponent, ThemeMode, ViewMode } from "./workspaceViewTypes";
+import type { PayloadObjectSelection, ProjectionMode, ResultMode, StressComponent, ThemeMode } from "./workspaceViewTypes";
 import type { ResultColorScaleSettings } from "./resultColorScale";
 import { isDeformationFactor, type DeformationScaleMode } from "./resultDeformation";
 import type { SectionPlaneState } from "./workspaceViewTypes";
@@ -50,7 +50,6 @@ export interface WorkspaceUiSnapshot {
   selectedFaceId: string | null;
   selectedLoadPoint: LoadApplicationPoint | null;
   selectedPayloadObject: PayloadObjectSelection | null;
-  viewMode: ViewMode;
   themeMode: ThemeMode;
   projectionMode?: ProjectionMode;
   resultMode: ResultMode;
@@ -96,7 +95,6 @@ export interface AutosavedWorkspaceUiSnapshot {
   ui: WorkspaceUiSnapshot;
 }
 
-const VIEW_MODES: ViewMode[] = ["model", "mesh", "results"];
 const RESULT_MODES: readonly ResultMode[] = RESULT_FIELD_TYPES;
 const STRESS_COMPONENTS: StressComponent[] = ["von_mises", "principal_max", "principal_min", "max_shear"];
 const THEMES: ThemeMode[] = ["dark", "light"];
@@ -503,7 +501,6 @@ export function parseUiSnapshot(value: unknown): WorkspaceUiSnapshot | null {
     selectedFaceId: typeof value.selectedFaceId === "string" ? value.selectedFaceId : null,
     selectedLoadPoint: isVector3(value.selectedLoadPoint) ? value.selectedLoadPoint : null,
     selectedPayloadObject: parsePayloadObject(value.selectedPayloadObject),
-    viewMode: readEnum(value.viewMode, VIEW_MODES, "model"),
     themeMode: readEnum(value.themeMode, THEMES, "dark"),
     projectionMode: readEnum(value.projectionMode, PROJECTION_MODES, "perspective"),
     resultMode: readEnum(value.resultMode, RESULT_MODES, "stress"),

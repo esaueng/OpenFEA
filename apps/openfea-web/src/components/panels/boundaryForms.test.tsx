@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 
 import { useState } from "react";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { StudySchema, type Constraint, type DisplayFace, type DisplayModel, type Load, type Project, type Study } from "@openfea/schema";
 import type { LoadDirectionChoice, LoadType } from "../../loadPreview";
@@ -90,7 +90,7 @@ describe("adding a pressure", () => {
 
   test("shows the total force it makes, and keeps the line before a face is picked", () => {
     const { rerender } = render(<Loads />);
-    expect(screen.getByText("Pick a face to see the total force.")).toBeTruthy();
+    expect(screen.getByText("The total force shows here once a face is picked.")).toBeTruthy();
     rerender(<Loads selectedFace={top} />);
     expect(screen.getByText("Total force 100 N over 1,000 mm².")).toBeTruthy();
     fireEvent.change(screen.getByRole("textbox", { name: /Magnitude|Pressure/ }), { target: { value: "2 bar" } });
@@ -124,6 +124,28 @@ describe("adding a pressure", () => {
     fireEvent.change(screen.getByRole("textbox", { name: /Magnitude|Pressure/ }), { target: { value: "5 kN" } });
     expect(screen.getAllByRole("alert").map((alert) => alert.textContent)).toEqual(["kN measures force, which does not fit here. Use kPa or psi."]);
     expect(button("Add load").disabled).toBe(true);
+  });
+});
+
+describe("the form a face card asks for", () => {
+  test("has the cursor in its size, with the number selected, and reports that once", () => {
+    const onAskedFormOpened = vi.fn();
+    render(<Loads selectedFace={top} askedForm="pressure" onAskedFormOpened={onAskedFormOpened} />);
+    const field = screen.getByRole<HTMLInputElement>("textbox", { name: /Pressure/ });
+    expect(document.activeElement).toBe(field);
+    expect([field.selectionStart, field.selectionEnd]).toEqual([0, field.value.length]);
+    expect(onAskedFormOpened).toHaveBeenCalledOnce();
+  });
+
+  test("is of the support type asked for, and has the cursor on its button where the type has no size", () => {
+    const { rerender } = render(<SupportsPanel {...props({ selectedFace: top, askedForm: "elastic_support" })} />);
+    expect((screen.getByRole("combobox", { name: /Support type/ }) as unknown as { value: string }).value).toBe("elastic_support");
+    expect((document.activeElement as HTMLElement).tagName).toBe("INPUT");
+    rerender(<SupportsPanel {...props({ selectedFace: top, askedForm: "symmetry" })} />);
+    expect(document.activeElement).toBe(button("Add symmetry support"));
+    // The type stays when the request is done with.
+    rerender(<SupportsPanel {...props({ selectedFace: top, askedForm: null })} />);
+    expect((screen.getByRole("combobox", { name: /Support type/ }) as unknown as { value: string }).value).toBe("symmetry");
   });
 });
 
@@ -175,6 +197,7 @@ describe("a direction in X, Y and Z", () => {
     const form = within(screen.getByRole("group", { name: "L1 load editor" }));
     expect(["X", "Y", "Z"].map((axis) => form.getByRole<HTMLInputElement>("textbox", { name: axis }).value)).toEqual(["0", "0", "-1"]);
     rerender(panel({ directionMode: "XYZ" }, side));
+    fireEvent.click(button("Move it to Side face"));
     fireEvent.click(form.getByRole("button", { name: "Save" }));
     expect(onUpdateLoad.mock.lastCall?.[0].parameters).toMatchObject({ direction: [0, 0, -1], directionMode: "XYZ" });
     expect(onUpdateLoad.mock.lastCall?.[1]).toBe(side);
@@ -182,6 +205,7 @@ describe("a direction in X, Y and Z", () => {
     // Without a stored choice, as in the samples, the load still follows its face.
     const older = render(panel({}, null));
     older.rerender(panel({}, side));
+    fireEvent.click(button("Move it to Side face"));
     fireEvent.click(button("Save"));
     expect(onUpdateLoad.mock.lastCall?.[0].parameters).toMatchObject({ direction: [-1, 0, 0], directionMode: "Opposite normal" });
   });
@@ -288,6 +312,7 @@ describe("a bearing load", () => {
     const panel = (selectedFace: DisplayFace | null) => <Bearing study={holedStudy([typed])} selectedFace={selectedFace} openEntryId="L1" />;
     const { rerender } = render(panel(null));
     rerender(panel(top));
+    fireEvent.click(button("Move it to Top face"));
     expect(within(screen.getByRole("group", { name: "L1 load editor" })).getByRole("alert").textContent).toMatch(/needs a round hole or a round pin/);
     expect(wrong()).toEqual([]);
   });
@@ -406,6 +431,7 @@ describe("a bearing load", () => {
     const form = within(screen.getByRole("group", { name: "L1 load editor" }));
     expect(form.queryByRole("button", { name: "Add it" })).toBeNull();
     rerender(panel(next[0]!));
+    fireEvent.click(button("Move it to Hole next right"));
     expect(form.getByText("Selected Hole next right (moves here when saved)")).toBeTruthy();
     expect(form.queryByRole("alert")).toBeNull();
     expect(onPreviewLoadEdit.mock.lastCall?.[0]).toMatchObject({ selectionRef: "s-next right", parameters: { applicationPoint: next[0]!.center } });
@@ -424,6 +450,7 @@ describe("a bearing load", () => {
     const panel = (selectedFace: DisplayFace | null) => <Bearing displayModel={part} study={holedStudy([acrossSplit], part.faces)} selectedFace={selectedFace} openEntryId="L1" onPreviewLoadEdit={onPreviewLoadEdit} />;
     const { rerender } = render(panel(null));
     rerender(panel(next[0]!));
+    fireEvent.click(button("Move it to Hole next right"));
     fireEvent.click(button("Add it"));
     expect(onPreviewLoadEdit.mock.lastCall?.[0]).toMatchObject({ selectionRef: "s-next right", selectionRefs: ["s-next left"] });
     // Escape leaves no face picked; a click on the load's own hole gives the move up too.
@@ -494,14 +521,17 @@ describe("picking a face while an editor is open", () => {
   const force = load("L1", "force", { value: 500, units: "N", direction: [0, 0, -1], directionMode: "-Z", applicationPoint: [1, 2, 3] });
   const study = studyWith({ loads: [force], constraints: [support("FS 1", "fixed", { fixed: true })] });
 
-  test("moves a load there on save, and shows it there before", () => {
+  test("only offers the face; a load asked to move there does so on save, and is shown there before", () => {
     const onUpdateLoad = vi.fn();
     const onPreviewLoadEdit = vi.fn();
     const panel = (selectedFace: DisplayFace | null) => <Loads study={study} selectedFace={selectedFace} openEntryId="L1" onUpdateLoad={onUpdateLoad} onPreviewLoadEdit={onPreviewLoadEdit} />;
     const { rerender } = render(panel(top));
     const editor = within(screen.getByRole("group", { name: /L1/ }));
-    expect(editor.getByText("To move it, pick another face in the viewer.")).toBeTruthy();
+    expect(editor.getByText("To move it, click another face.")).toBeTruthy();
     rerender(panel({ ...side, center: [7, 8, 9] }));
+    expect(editor.getByRole("status").textContent).toBe("Selected Top face");
+    expect(onPreviewLoadEdit.mock.lastCall?.[0]).toMatchObject({ selectionRef: "s-top" });
+    fireEvent.click(button("Move it to Side face"));
     expect(editor.getByRole("status").textContent).toBe("Selected Side face (moves here when saved)");
     expect(onPreviewLoadEdit.mock.lastCall?.[0]).toMatchObject({ selectionRef: "s-side", parameters: { applicationPoint: [7, 8, 9] } });
     fireEvent.click(editor.getByRole("button", { name: "Save" }));
@@ -515,8 +545,9 @@ describe("picking a face while an editor is open", () => {
     const { rerender } = render(panel(null));
     const editor = within(screen.getByRole("group", { name: /L1/ }));
     rerender(panel(side));
-    expect(editor.getByText("To move it, pick another face in the viewer.")).toBeTruthy();
+    expect(editor.getByText("To move it, click another face.")).toBeTruthy();
     rerender(panel(bore));
+    fireEvent.click(button("Move it to Bore"));
     expect(editor.getByRole("status").textContent).toBe("Selected Bore (takes the place of Top face when saved; the other face stays)");
     fireEvent.click(editor.getByRole("button", { name: "Save" }));
     expect(onUpdateLoad.mock.lastCall?.[0].selectionRefs).toEqual(["s-side"]);
@@ -531,17 +562,16 @@ describe("picking a face while an editor is open", () => {
     const { rerender } = render(panel(null));
     const editor = within(screen.getByRole("group", { name: /L1/ }));
     rerender(panel(side));
-    expect(editor.getByText("To move it, pick another face in the viewer.")).toBeTruthy();
+    expect(editor.getByText("To move it, click another face.")).toBeTruthy();
     expect(editor.getByRole("status").textContent).toBe("Selected Top face");
     rerender(panel(side));
     fireEvent.change(editor.getByRole("combobox", { name: /Opposing/ }), { target: { value: "s-bore" } });
     expect(editor.getByRole("status").textContent).toBe("Selected Top face");
     fireEvent.change(editor.getByRole("combobox", { name: /Opposing/ }), { target: { value: "s-side" } });
     rerender(panel(bore));
+    fireEvent.click(button("Move it to Bore"));
     expect(editor.getByRole("status").textContent).toBe("Selected Bore (moves here when saved)");
     // Choosing the picked face as the opposing one leaves the load where it is.
-    rerender(panel(bore));
-    expect(editor.getByRole("status").textContent).toBe("Selected Bore (moves here when saved)");
     fireEvent.change(editor.getByRole("combobox", { name: /Opposing/ }), { target: { value: "s-bore" } });
     expect(editor.getByRole("status").textContent).toBe("Selected Top face");
     fireEvent.click(editor.getByRole("button", { name: "Save" }));
@@ -549,12 +579,14 @@ describe("picking a face while an editor is open", () => {
     expect(onUpdateLoad.mock.lastCall?.[1]).toBeUndefined();
   });
 
-  test("can be taken back, and a face selected before the editor opened is only offered", () => {
+  test("a move can be taken back, and is given up with the face it was to", () => {
     const onUpdateSupport = vi.fn();
     const panel = (selectedFace: DisplayFace | null) => <SupportsPanel {...props({ study, selectedFace, openEntryId: "FS 1", onUpdateSupport })} />;
     const { rerender } = render(panel(bore));
-    expect(button("Move it to Bore")).toBeTruthy();
+    fireEvent.click(button("Move it to Bore"));
     rerender(panel(side));
+    expect(button("Move it to Side face")).toBeTruthy();
+    fireEvent.click(button("Move it to Side face"));
     fireEvent.click(button("Keep it on Top face"));
     fireEvent.click(button("Save"));
     expect(onUpdateSupport.mock.lastCall?.[1]).toBeUndefined();
@@ -587,6 +619,31 @@ describe("the point of a remote force", () => {
     fireEvent.change(coordinate("Z"), { target: { value: "" } });
     expect(button("Add load").disabled).toBe(true);
     expect(screen.getByRole("alert").textContent).toBe("Enter X, Y and Z for the point where the force acts.");
+  });
+});
+
+describe("moving the open entry from the card of a face", () => {
+  const edits = () => createOpenEdits({ store: createWorkspaceStore() });
+
+  test("stores it on the face that is picked, together with what was changed in its form", () => {
+    const [openEdits, onUpdateLoad] = [edits(), vi.fn()];
+    const force = load("L1", "force", { value: 500, units: "N", direction: [0, 0, -1], directionMode: "-Z" });
+    render(<OpenEditsContext value={openEdits}><Loads study={studyWith({ loads: [force] })} selectedFace={side} openEntryId="L1" onUpdateLoad={onUpdateLoad} /></OpenEditsContext>);
+    fireEvent.change(within(screen.getByRole("group", { name: /L1/ })).getByRole("textbox", { name: "Force" }), { target: { value: "700" } });
+    act(() => openEdits.moveEntry());
+    expect(onUpdateLoad).toHaveBeenCalledTimes(1);
+    expect(onUpdateLoad.mock.lastCall?.[0].parameters.value).toBe(700);
+    expect(onUpdateLoad.mock.lastCall?.[1]).toBe(side);
+  });
+
+  test("keeps the form open and says why when the entry cannot act there", () => {
+    const [store, onUpdateLoad] = [createWorkspaceStore(), vi.fn()];
+    const openEdits = createOpenEdits({ store });
+    render(<OpenEditsContext value={openEdits}><Loads study={studyWith({ loads: [load("L1", "force", { value: 500, units: "N", direction: [0, 0, -1], directionMode: "Opposite normal" })] })} selectedFace={bore} openEntryId="L1" onUpdateLoad={onUpdateLoad} /></OpenEditsContext>);
+    act(() => openEdits.moveEntry());
+    expect(onUpdateLoad).not.toHaveBeenCalled();
+    expect(store.getState().messages.status).toMatch(/^Correct the open edit first\. .*Choose Along axis\./);
+    expect(within(screen.getByRole("group", { name: /L1/ })).getByRole("status").textContent).toBe("Selected Bore (moves here when saved)");
   });
 });
 
@@ -679,6 +736,14 @@ describe("opening an entry from outside the panel", () => {
     expect(onClosed).not.toHaveBeenCalled();
   });
 
+  test("a row asks the workspace to open its editor", () => {
+    const onOpenEntry = vi.fn();
+    render(<Loads study={loads} openEntryId={null} onOpenEntry={onOpenEntry} />);
+    fireEvent.click(screen.getByRole("button", { name: /^Edit L2/ }));
+    expect(onOpenEntry).toHaveBeenCalledWith("load", "L2");
+    expect(openEditor()).toEqual([]);
+  });
+
   test("without the prop, a row still opens its own editor", () => {
     render(<Loads study={loads} />);
     fireEvent.click(screen.getByRole("button", { name: /^Edit L1/ }));
@@ -708,7 +773,7 @@ describe("right after adding", () => {
     button("Add fixed support").focus();
     rerender(<SupportsPanel {...props({ selectedFace: top, study: studyWith({ constraints: [support("fs-1", "fixed", { fixed: true })] }) })} />);
     expect(screen.queryByRole("alert")).toBeNull();
-    expect(screen.getByRole("status").textContent).toBe("Added to Top face. Pick another face to add another support.");
+    expect(screen.getByRole("status").textContent).toBe("Added to Top face.");
     // The button rests, but keeps the keyboard's place.
     expect(document.activeElement).toBe(button("Add fixed support"));
     expect(button("Add fixed support").disabled).toBe(false);

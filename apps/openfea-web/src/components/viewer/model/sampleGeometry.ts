@@ -15,18 +15,6 @@ export function sampleFaceIds(geometry: THREE.BufferGeometry): readonly string[]
   return (geometry.userData.faceIds as string[] | undefined) ?? [];
 }
 
-/** The part of a sample's surface that is one of its faces; null when the geometry does not have it. */
-export function sampleFaceGeometry(geometry: THREE.BufferGeometry, faceId: string): THREE.BufferGeometry | null {
-  const source = geometry.getAttribute("position");
-  const corners = sampleFaceIds(geometry).flatMap((id, triangle) => id === faceId ? [0, 1, 2].map((corner) => triangle * 3 + corner) : []);
-  if (!corners.length) return null;
-  const positions = corners.flatMap((corner) => {
-    const vertex = geometry.index ? geometry.index.getX(corner) : corner;
-    return [source.getX(vertex), source.getY(vertex), source.getZ(vertex)];
-  });
-  return new THREE.BufferGeometry().setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
-}
-
 /**
  * The closed boundary of the solved bracket, face by face: a flat L-shaped plate with a rib in
  * the corner, two vertical holes through the base and one across the upright. Neighbouring

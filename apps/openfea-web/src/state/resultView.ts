@@ -1,7 +1,7 @@
 import { isStructuralResultSummary } from "@openfea/schema";
 import type { ResultField, ResultSummary } from "@openfea/schema";
 import { RESULT_FIELDS } from "@openfea/study-core";
-import { resultModesForSummary } from "../resultFields";
+import { resultModesForSummary } from "../resultModes";
 import { availableStressComponents } from "../resultSelection";
 import { rebaseSafetyFactorSummary } from "../safetyFactorBasis";
 import { formatResultNumber } from "../unitDisplay";
@@ -82,7 +82,7 @@ export function resultCases({ variants, variantRefs }: Pick<ResultData, "variant
     const answered = judged.find((item) => item.variantId === id);
     const factor = answered ? answered.safetyFactor ?? Number.POSITIVE_INFINITY : own;
     const isKnown = Boolean(held) && !(answered && answered.safetyFactor === undefined);
-    return { id, missed: answered?.missed ?? false, name: kind === "envelope" && !/envelope/i.test(name) ? `${name} · envelope` : name, isEnvelope: kind === "envelope", isKnown, factor };
+    return { id, missed: answered?.state === "missed", name: kind === "envelope" && !/envelope/i.test(name) ? `${name} · envelope` : name, isEnvelope: kind === "envelope", isKnown, factor };
   });
   // A case whose factor is not known, or that is not in memory, could be lower still.
   const compared = cases.filter(({ isEnvelope }) => !isEnvelope);

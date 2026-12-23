@@ -11,6 +11,8 @@ export interface ShortcutActions {
   redo: () => void;
   fitView: () => void;
   goToStep: (step: StepId) => void;
+  /** Uses the picked faces; false when the key does not. */
+  usePickedFaces: (key: string) => boolean;
   /** Changes how the result on the part is shown; false when the key does not. */
   changeResultView: (key: string) => boolean;
   clearPicks: () => void;
@@ -61,7 +63,7 @@ export function listenForShortcuts({ store }: WorkspaceRuntime, actions: Shortcu
       actions.fitView();
       return;
     }
-    if (actions.changeResultView(key)) {
+    if (actions.usePickedFaces(key) || actions.changeResultView(key)) {
       event.preventDefault();
       return;
     }

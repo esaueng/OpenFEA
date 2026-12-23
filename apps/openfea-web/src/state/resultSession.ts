@@ -116,21 +116,7 @@ export function resultSessionReducer(sessions: ResultSessions, action: ResultSes
       return updateSession(sessions, action, (session) => {
         if (!session.data) return session;
         const { variant } = action;
-        const persistedSeparately = session.data.variantRefs.find((reference) => reference.id === variant.id)?.persistedSeparately;
-        return {
-          ...session,
-          activeVariantId: variant.id,
-          data: {
-            ...session.data,
-            summary: variant.summary,
-            fields: withDerivedSurfaceSafetyFactorFields({ summary: variant.summary, fields: variant.fields }),
-            volumeStates: variant.volumeStates,
-            activeVariantId: variant.id,
-            // Dynamic cases are held one at a time: their transient fields stay
-            // separate stored records.
-            variants: persistedSeparately ? [variant] : session.data.variants
-          }
-        };
+        return { ...session, activeVariantId: variant.id, data: dataOfVariant(session.data, variant) };
       });
     case "discarded": {
       if (!sessions[action.studyId]) return sessions;
@@ -140,6 +126,21 @@ export function resultSessionReducer(sessions: ResultSessions, action: ResultSes
     case "reset":
       return Object.keys(sessions).length ? {} : sessions;
   }
+}
+
+/** The same run with another of its load cases shown. */
+export function dataOfVariant(data: ResultData, variant: RunVariantResult): ResultData {
+  const persistedSeparately = data.variantRefs.find((reference) => reference.id === variant.id)?.persistedSeparately;
+  return {
+    ...data,
+    summary: variant.summary,
+    fields: withDerivedSurfaceSafetyFactorFields({ summary: variant.summary, fields: variant.fields }),
+    volumeStates: variant.volumeStates,
+    activeVariantId: variant.id,
+    // Dynamic cases are held one at a time: their transient fields stay
+    // separate stored records.
+    variants: persistedSeparately ? [variant] : data.variants
+  };
 }
 
 /** Whether a run that just finished could not be stored in this browser. */

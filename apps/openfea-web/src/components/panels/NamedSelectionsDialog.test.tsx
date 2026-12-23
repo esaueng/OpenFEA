@@ -76,7 +76,7 @@ describe("NamedSelectionsDialog", () => {
 
   test("cannot save an empty selection and says how to build one", () => {
     const html = renderToStaticMarkup(<NamedSelectionsDialog study={{ ...study, namedSelections: study.namedSelections.slice(0, 2), constraints: [] } as Study} manager={manager({ selectedFaceNames: [] })} onClose={vi.fn()} />);
-    expect(html).toContain("No faces selected. Pick a face in the viewer, Ctrl-click (⌘-click on Mac) to add more, then save them here.");
+    expect(html).toContain("No face is picked. Close this, pick the faces in the view with Ctrl-click (⌘-click on Mac), then save them here.");
     expect(html).toContain('<button class="primary" type="submit" disabled="">Save selection</button>');
     expect(html).toContain("None yet.");
   });

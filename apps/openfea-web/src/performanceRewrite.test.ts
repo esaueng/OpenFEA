@@ -67,15 +67,16 @@ describe("Worker UI performance rewrite boundaries", () => {
     expect(apiSource).not.toContain(removedFallbackSolver);
   });
 
-  test("keeps the solver runtime out of the shared performance worker bundle", () => {
+  test("keeps the solver runtime, the schemas and three.js out of the start of the shared performance worker", () => {
     // Solves run only on the dedicated solve worker. The performance worker
-    // handles playback/STL/STEP work; importing the adapter here would bundle a
-    // second full copy of the solver into its chunk (~65 KB gzip).
+    // handles playback/STL/STEP work; importing the adapter or the study
+    // registry here would have it load the solver or every schema at its start.
+    // three.js is for the STL and STEP previews, which load it when asked for.
     const performanceProtocolSource = readFileSync(resolve(__dirname, "workers/performanceProtocol.ts"), "utf8");
     for (const entry of ["workers/performanceWorker.ts", "workers/performanceClient.ts"]) {
       const imports = [...staticImportsOf(entry)];
       expect(imports).toContain("workers/performanceProtocol.ts");
-      expect(imports.filter((name) => /^@openfea\/(core-adapter|solve-pipeline|solver-cpu|solver-webgpu)\b/u.test(name))).toEqual([]);
+      expect(imports.filter((name) => /^@openfea\/(core-adapter|solve-pipeline|solver-cpu|solver-webgpu|study-core)\b|^@openfea\/schema$|^three\b/u.test(name))).toEqual([]);
     }
     expect(performanceProtocolSource).not.toContain("solveLocalStudy");
   });

@@ -98,7 +98,10 @@ export function normalizedStepPreviewFromMeshes(meshes: OcctMesh[], color: strin
       // Generate the outline from the exact same refined display geometry as
       // the shaded surface. Boundary curves therefore share every sampled
       // point with the visible silhouette instead of drifting away from it.
-      mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(geometry, 15), edgeMaterial!));
+      const edges = new THREE.LineSegments(new THREE.EdgesGeometry(geometry, 15), edgeMaterial!);
+      // A ray hits a line also beside it, in front of the face that is seen there.
+      edges.raycast = () => undefined;
+      mesh.add(edges);
     }
     group.add(mesh);
   }

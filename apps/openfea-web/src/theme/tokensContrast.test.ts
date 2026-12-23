@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, test } from "vitest";
 import { SCENE_COLORS } from "../components/viewer/sceneColors";
+import { REPORT_THEME } from "../report/reportTheme";
 
 /* WCAG contrast for the colour tokens, computed from tokens.css itself so a token edit
    that drops a pair below its floor fails here rather than in an audit. */
@@ -145,6 +146,17 @@ describe("design token contrast", () => {
         warning: token(theme, "--color-warning")
       });
     }
+  });
+
+  test("the report prints with the same colours as the frame", () => {
+    expect(REPORT_THEME).toEqual({
+      ink: token("light", "--color-text"),
+      muted: token("light", "--color-text-muted"),
+      line: token("light", "--color-border-strong"),
+      success: token("light", "--color-success"),
+      warning: token("light", "--color-warning"),
+      error: token("light", "--color-error")
+    });
   });
 
   test("the frame holds no blue, which is left to the low end of the result scale", () => {

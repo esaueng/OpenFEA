@@ -358,7 +358,6 @@ function persistedParts(state: WorkspaceState) {
     loadDirection: drafts.loadDirection,
     sampleModel: drafts.sampleModel,
     sampleAnalysisType: drafts.sampleAnalysisType,
-    viewMode: viewer.viewMode,
     projectionMode: viewer.projectionMode,
     resultMode: viewer.resultMode,
     modeIndex: viewer.modeIndex,

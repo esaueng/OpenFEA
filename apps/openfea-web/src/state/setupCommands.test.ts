@@ -5,6 +5,7 @@ import { assignMaterialInStudy } from "./materialCommands";
 import { setMeshSizingInStudy } from "./meshCommands";
 import { updateSolverSettingsInStudy } from "./solverSettings";
 import { deriveStudyForType } from "./studyCommands";
+import { facesThatStay } from "./studyEdit";
 import type { SupportOptions } from "../supportEntries";
 import { addSupportToStudy, updateSupportInStudy } from "./supportCommands";
 import { sampleProject, withGeneratedMesh } from "./testSupport";
@@ -168,6 +169,7 @@ describe("loads", () => {
     expect(loadOnHoleFaces(load, false, ["third"]).selectionRefs).toEqual(["left", "third"]);
     expect(loadOnHoleFaces(load, true, ["next"]).selectionRefs).toEqual(["next"]);
     expect(loadOnHoleFaces(load, true, [])).not.toHaveProperty("selectionRefs");
+    expect([facesThatStay(load), facesThatStay({ ...load, type: "force" })]).toEqual([null, "the other face stays"]);
   });
 });
 

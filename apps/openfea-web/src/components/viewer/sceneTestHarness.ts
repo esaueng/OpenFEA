@@ -25,26 +25,33 @@ export interface TestScene {
   render(element: ReactNode): Promise<void>;
   /** Runs one frame, with every `useFrame` callback. */
   frame(): Promise<void>;
-  /** Clicks where the camera sees a point of the scene. */
-  click(point: THREE.Vector3, modifiers?: { ctrlKey?: boolean }): Promise<void>;
+  /** Clicks where the camera sees a point of the scene, with button 2 for a right click. */
+  click(point: THREE.Vector3, modifiers?: { ctrlKey?: boolean; button?: 2 }): Promise<void>;
+  /** Moves the pointer there, and returns the cursor it then has. */
+  pointAt(point: THREE.Vector3): Promise<string>;
   unmount(): Promise<void>;
 }
 
 export async function mountScene(element: ReactNode, size = { width: 1200, height: 800 }): Promise<TestScene> {
-  const target = new EventTarget();
-  const canvas = Object.assign(target, {
-    ...size,
-    style: {},
-    clientWidth: size.width,
-    clientHeight: size.height,
-    closest: () => null,
-    getBoundingClientRect: () => ({ left: 0, top: 0, ...size }),
-    getRootNode: () => target,
-    ownerDocument: target,
-    hasPointerCapture: () => false,
-    setPointerCapture: () => {},
-    releasePointerCapture: () => {}
-  }) as unknown as HTMLCanvasElement;
+  const stubElement = () => {
+    const target = new EventTarget();
+    return Object.assign(target, {
+      ...size,
+      style: {},
+      clientWidth: size.width,
+      clientHeight: size.height,
+      closest: () => null,
+      getBoundingClientRect: () => ({ left: 0, top: 0, ...size }),
+      getRootNode: () => target,
+      ownerDocument: target,
+      hasPointerCapture: () => false,
+      setPointerCapture: () => {},
+      releasePointerCapture: () => {}
+    }) as unknown as HTMLCanvasElement;
+  };
+  const canvas = stubElement();
+  // Fiber listens on the element around the canvas.
+  const container = stubElement();
   const renderer = {
     domElement: canvas,
     autoClear: true,
@@ -73,17 +80,26 @@ export async function mountScene(element: ReactNode, size = { width: 1200, heigh
     });
   };
   await render(element);
-  state.events.connect?.(canvas);
+  state.events.connect?.(container);
+  const send = (types: string[], point: THREE.Vector3, modifiers = {}) => act(async () => {
+    state.camera.updateMatrixWorld();
+    const { x, y } = point.clone().project(state.camera);
+    const at = { offsetX: ((x + 1) / 2) * size.width, offsetY: ((1 - y) / 2) * size.height };
+    for (const type of types) {
+      const event = Object.assign(new Event(type, { cancelable: true }), at, { clientX: at.offsetX, clientY: at.offsetY, isPrimary: true, ...modifiers });
+      canvas.dispatchEvent(event);
+      if (!event.cancelBubble) container.dispatchEvent(event);
+    }
+  });
   return {
     get state() { return state; },
     render,
     frame: () => act(async () => state.advance((time += 16))),
-    click: (point, modifiers) => act(async () => {
-      state.camera.updateMatrixWorld();
-      const { x, y } = point.clone().project(state.camera);
-      const at = { offsetX: ((x + 1) / 2) * size.width, offsetY: ((1 - y) / 2) * size.height };
-      for (const type of ["pointerdown", "pointerup", "click"]) target.dispatchEvent(Object.assign(new Event(type), at, { clientX: at.offsetX, clientY: at.offsetY, ...modifiers }));
-    }),
+    click: (point, modifiers) => send(["pointerdown", "pointerup", modifiers?.button === 2 ? "contextmenu" : "click"], point, modifiers),
+    pointAt: async (point) => {
+      await send(["pointermove"], point);
+      return canvas.style.cursor;
+    },
     unmount: () => act(async () => root.unmount())
   };
 }

@@ -128,8 +128,8 @@ describe("report capture", () => {
       return context.scale.mock.lastCall![0] / pixelRatio;
     };
     expect(scaleOn(260, 1)).toBe(1);
-    expect(scaleOn(840, 1)).toBe(2);
-    expect(scaleOn(840, 2)).toBe(2);
+    expect(scaleOn(720, 1)).toBe(2);
+    expect(scaleOn(720, 2)).toBe(2);
   });
 
   test("orthographic report capture restores position, orientation, and frustum", () => {

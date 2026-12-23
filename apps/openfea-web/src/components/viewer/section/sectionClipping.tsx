@@ -46,10 +46,9 @@ function applySectionClipping(
 ) {
   root.traverse((object) => {
     if (!hasSectionClippableAncestor(object)) return;
-    const { isMesh, isLine } = object as THREE.Object3D & { isMesh?: boolean; isLine?: boolean };
-    if ((isMesh || isLine) && !raycasts.has(object)) {
+    if ((object as THREE.Mesh).isMesh && !raycasts.has(object)) {
       raycasts.set(object, object.raycast);
-      object.raycast = isMesh ? raycastOfSection(object as THREE.Mesh, plane) : raycastOfKeptEdges(object, plane);
+      object.raycast = raycastOfSection(object as THREE.Mesh, plane);
     }
     const materialValue = (object as THREE.Mesh | THREE.LineSegments).material;
     const materials = Array.isArray(materialValue) ? materialValue : materialValue ? [materialValue] : [];
@@ -78,16 +77,6 @@ function restoreSectionClipping({ materials, raycasts }: Unclipped) {
   materials.clear();
   for (const [object, raycast] of raycasts) object.raycast = raycast;
   raycasts.clear();
-}
-
-/** An edge is picked as the face beside it. */
-function raycastOfKeptEdges(edges: THREE.Object3D, plane: THREE.Plane): THREE.Object3D["raycast"] {
-  const { raycast } = edges;
-  return (raycaster, hits) => {
-    const found: THREE.Intersection[] = [];
-    raycast.call(edges, raycaster, found);
-    hits.push(...found.filter(({ point }) => !isPointCutAwayBySection(plane, point)));
-  };
 }
 
 /** Whether this is the invisible target over the opening of a hole, and the section cuts that hole open. */

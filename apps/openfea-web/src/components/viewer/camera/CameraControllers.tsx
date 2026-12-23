@@ -139,16 +139,18 @@ export function ShiftPanControls({ controlsRef, onInteractionChange }: { control
 /**
  * Frames the model when it changes (`contentFitKey`) or when asked to (the two signals), and
  * at no other time. Everything else the fit reads is taken when it runs: a new camera from
- * the projection toggle, a resized window or a step change must leave the view alone.
+ * the projection toggle, a resized window or a step change must leave the view alone. So must
+ * the pictures of a report, for which an opened project may load its part for the first time.
  */
-export function BoundsCameraReset({ contentFitKey, signal, viewAxis, viewAxisSignal, controlsRef }: { contentFitKey: string; signal: number; viewAxis: RotationAxis | null; viewAxisSignal: number; controlsRef: MutableRefObject<ViewerOrbitControls | null> }) {
+export function BoundsCameraReset({ contentFitKey, signal, viewAxis, viewAxisSignal, controlsRef, isCapturing = false }: { contentFitKey: string; signal: number; viewAxis: RotationAxis | null; viewAxisSignal: number; controlsRef: MutableRefObject<ViewerOrbitControls | null>; isCapturing?: boolean }) {
   const bounds = useBounds();
   const { camera, invalidate, size } = useThree();
-  const latest = useRef({ bounds, camera, invalidate, size, viewAxis });
+  const latest = useRef({ bounds, camera, invalidate, size, viewAxis, isCapturing });
   useLayoutEffect(() => {
-    latest.current = { bounds, camera, invalidate, size, viewAxis };
+    latest.current = { bounds, camera, invalidate, size, viewAxis, isCapturing };
   });
   useEffect(() => {
+    if (latest.current.isCapturing) return;
     let cancelled = false;
     let frameId = 0;
     let retryFrameId = 0;

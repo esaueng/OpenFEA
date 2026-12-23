@@ -7,6 +7,7 @@ import { resultViewCommands } from "./commands";
 import { createWorkspaceSelectors } from "./derived";
 import { createDocumentActions } from "./documentActions";
 import { createExportController } from "./exportController";
+import { runFaceKey } from "./faceActions";
 import { createMeshController } from "./meshController";
 import { withDefaultView } from "./navigation";
 import { createOpenEdits } from "./openEdits";
@@ -139,9 +140,10 @@ export function createWorkspace({ opened = null, storage = createProjectStorage(
           redo: documents.redo,
           fitView: viewer.fitDefaultView,
           goToStep: selection.goToStep,
+          usePickedFaces: (key) => runFaceKey({ store, select, edits, documents, selection, viewer }, key),
           changeResultView(key) {
             const state = store.getState();
-            const command = select.resultOnPart(state) ? resultViewCommands({ runs, select, selection, viewer }, state).find(({ shortcut }) => shortcut?.toLowerCase() === key) : undefined;
+            const command = resultViewCommands({ runs, select, viewer }, state).find(({ shortcut }) => shortcut?.toLowerCase() === key);
             if (command && !command.unavailable) command.run();
             return Boolean(command);
           },

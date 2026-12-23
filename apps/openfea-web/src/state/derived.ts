@@ -20,7 +20,7 @@ import { rebaseSafetyFactorFields, rebaseSafetyFactorSummary, resolveSafetyFacto
 import { sectionContours as sectionContoursFor } from "../sectionContours";
 import { displayModelForUnits, formatResultMetric, resultFieldForUnits, resultSummaryForUnits, type UnitSystem } from "../unitDisplay";
 import { workspaceNoticeFor } from "../workspaceNotice";
-import type { PrintLayerOrientation, ResultMode } from "../workspaceViewTypes";
+import type { PrintLayerOrientation, ResultMode, ViewMode } from "../workspaceViewTypes";
 import { answerFor, goalOf, type Answer } from "./answer";
 import { answerButtons, type AnswerButton } from "./answerActions";
 import { answerStrip } from "./answerStrip";
@@ -249,8 +249,13 @@ export function createWorkspaceSelectors() {
     }
   );
 
-  /** Whether the open step shows a result, or could: it can be hidden. */
-  const resultOnPart = (state: WorkspaceState) => state.navigation.activeStep === "results" && resultFields(state).length > 0;
+  /** Once a study has a result its part shows it in every section. A result without a surface has nothing to draw there: only Results says so. */
+  const viewMode = (state: WorkspaceState): ViewMode => {
+    const drawn = resultFields(state).length > 0 && (state.navigation.activeStep === "results" || resultData(state)?.surfaceMesh !== undefined);
+    return state.viewer.plainViews[state.document.activeStudyId ?? ""] ?? (drawn ? "results" : "model");
+  };
+  /** What the view draws: for the pictures of an export the result or the set-up, whatever the user looks at. */
+  const drawnView = (state: WorkspaceState): ViewMode => state.viewer.captureViewMode ?? viewMode(state);
   const quantities = createSelector(
     (state: WorkspaceState) => [resultData(state)?.summary ?? null, resultFields(state), state.viewer.stressComponent],
     (summary, fields, stressComponent) => (summary ? resultQuantities(summary, fields, stressComponent) : NO_QUANTITIES)
@@ -298,6 +303,11 @@ export function createWorkspaceSelectors() {
       ? outlineRows({ project: current, displayModel: model, activeStudyId, bodyIds, geometryProblems: geometryBlockers(current, model, active).flatMap(({ blockers }) => blockers), unitSystem: units, results, running, meshing, runFailure, meshFailure, answers: currentAnswers })
       : NO_ROWS)
   );
+  /** The support or load whose form is open. */
+  const openRow = (state: WorkspaceState) => {
+    const { openEntry } = state.navigation;
+    return openEntry ? outline(state).find(({ target }) => target.kind === openEntry.kind && target.entryId === openEntry.id) : undefined;
+  };
   const next = createSelector(
     (state: WorkspaceState) => [outline(state), study(state), state.navigation.activeStep],
     (rows, active, activeStep) => (active ? nextSection(rows, active, activeStep) : null)
@@ -399,8 +409,8 @@ export function createWorkspaceSelectors() {
     safetyFactorBasis, basisSummary, basisFields, resultSummaryForUi, resultFieldsForUi, resultPeaks,
     frameIndexes, visualFramePosition, visualOrdinalPosition, visibleFields, playbackCacheKey,
     activeResultSelection, resultDisplayEligible, canonicalField, colorScaleKey, colorScale, resolvedProbes, sectionContours, automaticDeformationFactor,
-    resultOnPart, quantities, cases, bentShape, showsModes,
-    modelBodyIds, readiness, answer, outline, next, missingRunItems, naturalFrequencies, canRun, canUndo, canRedo, runError, meshError, runProgress, notice, strip, answerActions, panelActions, reportDisabled,
+    viewMode, drawnView, quantities, cases, bentShape, showsModes,
+    modelBodyIds, readiness, answer, outline, openRow, next, missingRunItems, naturalFrequencies, canRun, canUndo, canRedo, runError, meshError, runProgress, notice, strip, answerActions, panelActions, reportDisabled,
     assignedFaceTints, loadMarkers, resultLoadMarkers, holeWallPicking, supportMarkers, printLayerOrientation, meshPreviewSurface
   };
 }

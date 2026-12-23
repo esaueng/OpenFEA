@@ -35,14 +35,14 @@ async function show(bundle = staticResults("run-1"), viewer: Partial<ViewerState
   const project = { ...sample.project, studies: sample.project.studies.map((study) => ({ ...study, ...(goal ? { goal } : {}) }) as Study) };
   const workspace = createWorkspace();
   const { store } = workspace;
-  store.update((state) => ({ ...patchSlice(state, "viewer", { viewMode: "results", ...viewer }), document: openDocument(project, displayModel), navigation: { homeRequested: false, activeStep: "results", openEntry: null } }));
+  store.update((state) => ({ ...patchSlice(state, "viewer", viewer), document: openDocument(project, displayModel), navigation: { homeRequested: false, activeStep: "results", openEntry: null } }));
   store.update((state) => {
     const signature = runInputsSignature(project, studyOf(state)!, displayModel);
     return { ...state, results: resultSessionReducer({}, { type: "completed", studyId: studyOf(state)!.id, runId: "run-1", bundle, inputsSignature: signature, currentSignature: signature, elapsedMs: 1 }) };
   });
   const view = (current: Workspace) => <WorkspaceContext value={current}><ResultBar /></WorkspaceContext>;
   render(view(workspace));
-  return { workspace, store, viewer: () => store.getState().viewer };
+  return { workspace, store, viewer: () => store.getState().viewer, viewMode: () => workspace.select.viewMode(store.getState()) };
 }
 
 const bar = () => within(screen.getByRole("group", { name: "What the part shows" }));
@@ -65,7 +65,7 @@ describe("what the colors show", () => {
     const { viewer } = await show({ ...bundle, fields: [{ ...bundle.fields[0]!, tensorValues }, bundle.fields[1]!] });
     fireEvent.click(button("Colors show: Stress, von Mises"));
     const items = () => screen.getAllByRole("menuitemradio").map((item) => item.querySelector("span")!.firstChild!.textContent);
-    expect(items()).toEqual(["Stress, von Mises", "Stress, σ₁", "Stress, σ₃", "Stress, max shear", "Displacement", "Safety factor"]);
+    expect(items()).toEqual(["Stress, von Mises", "Stress, σ₁", "Stress, σ₃", "Stress, max shear", "Displacement", "Safety factor", "Part", "Mesh"]);
     expect(document.activeElement?.getAttribute("aria-checked")).toBe("true");
     fireEvent.click(screen.getByRole("menuitemradio", { name: /^Stress, max shear/ }));
     expect(viewer()).toMatchObject({ resultMode: "stress", stressComponent: "max_shear" });
@@ -111,12 +111,12 @@ describe("load cases", () => {
     expect(bar().queryByRole("group", { name: "Load case" })).toBeNull();
   });
 
-  // Nine buttons at most: the quantity, four cases, bent, its scale, mesh and hide.
+  // Eight buttons at most: the quantity, four cases, bent, its scale and mesh.
   test.each([
-    [1070, "whole names", ["Down92", "Side4 worst", "Wind46", "All cases · envelope"], false],
-    [990, "every figure", ["Down92", "Side4 worst", "Wind46", "All cases · envelope"], false],
-    [960, "the figures of the shown one and the worst", ["Down92", "Side4 worst", "Wind", "All cases · envelope"], false],
-    [900, "the switches", ["Down", "Sideworst", "Wind", "All cases · envelope"], false],
+    [970, "whole names", ["Down92", "Side4 worst", "Wind46", "All cases · envelope"], false],
+    [890, "every figure", ["Down92", "Side4 worst", "Wind46", "All cases · envelope"], false],
+    [860, "the figures of the shown one and the worst", ["Down92", "Side4 worst", "Wind", "All cases · envelope"], false],
+    [800, "the switches", ["Down", "Sideworst", "Wind", "All cases · envelope"], false],
     [600, "all cases", ["Down", "Sideworst", "Wind", "All cases · envelope"], true],
     [500, "the shown one and the worst", ["Down", "Sideworst", "+2"], true],
     [300, "the shown one", ["Downnot the worst"], true]
@@ -124,7 +124,7 @@ describe("load cases", () => {
     roomFor(room);
     await show(threeCases(), { showDeformed: true });
     expect(cases().map((tab) => tab.textContent)).toEqual(words);
-    expect(screen.getByRole("group", { name: "What the part shows" }).classList.contains("short")).toBe(room < 1070);
+    expect(screen.getByRole("group", { name: "What the part shows" }).classList.contains("short")).toBe(room < 970);
     expect(Boolean(bar().queryByRole("button", { name: /^View/ }))).toBe(switchesInMenu);
     if (words.length === 4) return;
     fireEvent.click(cases().at(-1)!);
@@ -155,13 +155,13 @@ describe("load cases", () => {
     expect(cases()[0]!.getAttribute("aria-label")).toContain(names[0]);
   });
 
-  test("stay while the result is hidden, and one of them brings it back", async () => {
-    const { workspace, viewer } = await show(threeCases());
-    fireEvent.click(button("Hide"));
+  test("stay while the part is shown without its result, and one of them brings it back", async () => {
+    const { workspace, viewMode } = await show(threeCases());
+    fireEvent.click(button(/^Colors show/));
+    fireEvent.click(screen.getByRole("menuitemradio", { name: /^Part/ }));
     expect(cases()).toHaveLength(4);
-    expect(bar().getByText("Result hidden")).toBeTruthy();
     await act(async () => { fireEvent.click(cases()[1]!); });
-    expect(viewer().viewMode).toBe("results");
+    expect(viewMode()).toBe("results");
     expect(workspace.select.resultData(workspace.store.getState())!.activeVariantId).toBe("side");
   });
 });
@@ -178,7 +178,7 @@ describe("the focus", () => {
   });
 
   test("stays at the end of the bar after Bent and after the scale of the bent shape", async () => {
-    roomFor(350);
+    roomFor(250);
     const { viewer } = await show();
     button(/^View/).focus();
     fireEvent.click(button(/^View/));
@@ -251,26 +251,31 @@ describe("how the part is drawn", () => {
     expect(bar().queryByRole("button", { name: /^Scale/ })).toBeNull();
   });
 
-  test("without the result, and the bar stays to bring it back", async () => {
-    const { viewer } = await show();
-    fireEvent.click(button("Hide"));
-    expect(viewer().viewMode).toBe("model");
-    expect(bar().getAllByRole("button")).toHaveLength(1);
-    expect(document.activeElement).toBe(button("Show the result"));
-    fireEvent.click(button("Show the result"));
-    expect(viewer().viewMode).toBe("results");
+  test("without the result, from the menu that also brings it back", async () => {
+    const { viewMode } = await show();
+    const choose = (from: string, name: RegExp) => {
+      button(`Colors show: ${from}`).focus();
+      fireEvent.click(button(`Colors show: ${from}`));
+      fireEvent.click(screen.getByRole("menuitemradio", { name }));
+    };
+    choose("Stress, von Mises", /^Part/);
+    expect(viewMode()).toBe("model");
+    expect(bar().getAllByRole("button")).toEqual([button("Colors show: Part")]);
+    expect(document.activeElement).toBe(button("Colors show: Part"));
+    choose("Part", /^Mesh/);
+    expect(viewMode()).toBe("mesh");
+    choose("Mesh", /^Displacement/);
+    expect(viewMode()).toBe("results");
+    expect(button("Bent")).toBeTruthy();
   });
 
-  test("from the View menu, which leaves the focus on what undoes it", async () => {
+  test("from the View menu, where the bar is narrow", async () => {
     roomFor(250);
     const { viewer } = await show(undefined, { showDeformed: true });
     fireEvent.click(button(/^View/));
     expect(screen.getByRole("menuitemcheckbox", { name: /^Bent shape/ }).getAttribute("aria-checked")).toBe("true");
     fireEvent.click(screen.getByRole("menuitemcheckbox", { name: /^Mesh/ }));
     expect(viewer().showElementEdges).toBe(true);
-    fireEvent.click(button(/^View/));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Hide the result" }));
-    expect(document.activeElement).toBe(button("Show the result"));
   });
 });
 
@@ -278,7 +283,7 @@ test("everything is held while the figures of a report are captured", async () =
   const { store } = await show(threeCases(), { showDeformed: true });
   act(() => store.update((state) => patchSlice(state, "exports", { capturing: true })));
   const buttons = bar().getAllByRole<HTMLButtonElement>("button");
-  expect(buttons).toHaveLength(9);
+  expect(buttons).toHaveLength(8);
   expect(buttons.every((item) => item.disabled)).toBe(true);
 });
 
@@ -289,8 +294,10 @@ test("an outdated result can still be looked at", async () => {
   expect(viewer().showDeformed).toBe(true);
 });
 
-test("the bar is only over a result", async () => {
-  const { workspace } = await show();
+test("the bar stays in every section of a study with a result, and goes with it", async () => {
+  const { workspace, store } = await show();
   act(() => void workspace.selection.goToStep("loads"));
+  expect(button("Colors show: Stress, von Mises")).toBeTruthy();
+  act(() => store.update((state) => ({ ...state, results: {} })));
   expect(screen.queryByRole("group", { name: "What the part shows" })).toBeNull();
 });

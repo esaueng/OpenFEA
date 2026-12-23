@@ -5,7 +5,7 @@ import { EDITED_DURING_RUN_REASON, resultSessionReducer } from "./resultSession"
 import { createRunController, messageWithEta, truncationMessageForDiagnostics } from "./runController";
 import type { WorkspaceRuntime } from "./runtime";
 import { activeStudyOf, computedResults, dynamicResults, fakeSolver, logOf, runEvent, runtimeFor, sampleWorkspace, sessionFor, staticResults, withGeneratedMesh } from "./testSupport";
-import { patchSlice } from "./workspaceState";
+import { EMPTY_SELECTION, patchSlice } from "./workspaceState";
 
 async function workspace({ type, results }: { type?: Parameters<typeof sampleWorkspace>[0]; results?: Parameters<typeof fakeSolver>[0] } = {}) {
   const runtime = runtimeFor(await sampleWorkspace(type));
@@ -29,10 +29,28 @@ describe("a run", () => {
     await solver.emit({ type: "complete", message: "Simulation complete.", elapsedMs: 4200 });
     expect(store.getState().run.active).toBeNull();
     expect(store.getState().navigation.activeStep).toBe("results");
-    expect(store.getState().viewer.viewMode).toBe("results");
+    expect(select.viewMode(store.getState())).toBe("results");
     // The measured time is kept, so a report can state it.
     expect(sessionFor({ store })).toMatchObject({ runId: "run-local-1", elapsedMs: 4200, outdatedBy: null });
     expect(solver.isListening()).toBe(false);
+  });
+
+  test("opens Results with nothing picked, so that a key does not change the study it was made for", async () => {
+    const { store, runs, solver } = await workspace();
+    store.update((state) => patchSlice(state, "selection", { primaryFaceId: "face-load-top", card: { at: [0, 0, 0], behind: [] } }));
+    await runs.start();
+    await solver.emit({ type: "complete", message: "Simulation complete." });
+    expect(store.getState().navigation.activeStep).toBe("results");
+    expect(store.getState().selection).toEqual(EMPTY_SELECTION);
+  });
+
+  test.each([["closes a card that offers a value of the last one", { kind: "surface" }], ["leaves another card open", undefined]])("that ends in Results %s", async (_name, probe) => {
+    const { store, runs, solver } = await workspace();
+    store.update((state) => patchSlice(patchSlice(state, "navigation", { activeStep: "results" }), "selection", { primaryFaceId: "face-load-top", card: { at: [0, 0, 0], behind: [], probe: probe as never } }));
+    await runs.start();
+    await solver.emit({ type: "complete", message: "Simulation complete." });
+    expect(store.getState().selection.primaryFaceId).toBe("face-load-top");
+    expect(store.getState().selection.card !== null).toBe(probe === undefined);
   });
 
   test("says what is missing instead of starting", async () => {

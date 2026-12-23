@@ -5,25 +5,10 @@ import { ignoreRays, MarkLine, MarkRing } from "../components/viewer/annotations
 import { useSceneColors } from "../components/viewer/viewerContexts";
 import type { HoveredEntity, SnapMeasurement, SnapResult, Vec3 } from "./types";
 
-export const SNAP_OVERLAY_USER_DATA_KEY = "openfeaSnapOverlay";
-
-export function snapOverlayUserData() {
-  return { [SNAP_OVERLAY_USER_DATA_KEY]: true };
-}
-
-export function isSnapOverlayObject(object: THREE.Object3D | null | undefined) {
-  let current: THREE.Object3D | null | undefined = object;
-  while (current) {
-    if (current.userData[SNAP_OVERLAY_USER_DATA_KEY] === true) return true;
-    current = current.parent;
-  }
-  return false;
-}
-
 export function SnapVisualization({ result, mode }: { result: SnapResult | null; mode: "loads" | "supports" }) {
   if (!result) return null;
   return (
-    <group renderOrder={40} userData={snapOverlayUserData()}>
+    <group renderOrder={40}>
       <HoveredEntityHighlight entity={result.hovered} />
       <SnapConstructionGuides result={result} />
       <SnapMeasurementGuides result={result} />

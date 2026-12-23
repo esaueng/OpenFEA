@@ -213,7 +213,7 @@ function assignmentProcess(material: Material, parameters: Record<string, unknow
   return processId ? manufacturingProcessForId(processId) : undefined;
 }
 
-function selectionLabel(study: Study, selectionRef: string): string {
+export function selectionLabel(study: Study, selectionRef: string): string {
   return study.namedSelections.find((selection) => selection.id === selectionRef)?.name ?? selectionRef ?? MISSING;
 }
 
@@ -362,27 +362,9 @@ export function boundaryFigureData(study: Study, png: string | undefined): Repor
     unavailableLabel: "The 3D view did not provide this image.",
     caption: [
       "Undeformed model.",
-      names.length ? `Labels match the ${names.join(" and ")} table${names.length > 1 ? "s" : ""} below.` : "",
+      names.length ? `Labels match the ${names.join(" and ")} table${names.length > 1 ? "s" : ""}.` : "",
       showsArrows ? "Arrows show the direction of each load." : "",
       hasPayload ? "Payload masses are marked at the payload body." : ""
     ].filter(Boolean).join(" ")
   };
-}
-
-/** One line under the cover title: model, material and load. More than one of each is counted, not listed. */
-export function coverContextLine(input: { project: Project; study: Study; displayModel: DisplayModel | null; unitSystem: UnitSystem }): string {
-  const { study } = input;
-  const more = (count: number) => (count > 1 ? ` (+${count - 1} more)` : "");
-  const assignments = study.materialAssignments;
-  const firstMaterial = assignments[0] ? tryResolveReportMaterial(assignments[0].materialId, input.project.customMaterials) : undefined;
-  const material = assignments[0]
-    ? `${firstMaterial ? reportMaterialName(firstMaterial) : assignments[0].materialId}${more(assignments.length)}`
-    : "No material";
-  const [firstLoad] = study.loads;
-  const load = !STUDY_TYPES[study.type].usesLoads
-    ? "Free vibration"
-    : firstLoad
-      ? `${[loadMagnitude(firstLoad, input.project, input.unitSystem), loadTypeLabel(firstLoad.type).toLowerCase()].filter((part) => part !== MISSING).join(" ")}${more(study.loads.length)}`
-      : "No loads";
-  return [input.displayModel?.name || input.project.name, material, load].join(" · ");
 }

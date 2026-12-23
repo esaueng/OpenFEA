@@ -63,8 +63,8 @@ export function useKeepFocus(rootRef: RefObject<HTMLElement | null>, mainRef: Re
   }, [mainRef, rootRef]);
 }
 
-/** The controls to go on with. A help mark is no place to arrive at, nor is the face list, which opens over the part. */
+/** The controls to go on with. A help mark is no place to arrive at. */
 function controlsOf(region: HTMLElement): HTMLElement[] {
   return Array.from(region.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR))
-    .filter((control) => !control.matches(".tooltip-trigger, .viewer-a11y-faces *") && (control.checkVisibility?.() ?? !control.closest("[hidden]")));
+    .filter((control) => !control.matches(".tooltip-trigger") && (control.checkVisibility?.() ?? !control.closest("[hidden]")));
 }

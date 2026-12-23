@@ -100,3 +100,20 @@ test("a button that stores the form by itself is refused for the same reason, an
   expect(logOf(open)[0]).toBe("Correct the open edit first. Infill density: mm measures length.");
   expect(open.storedForce()).toBe(open.load.parameters.value);
 });
+
+test("a form that goes on with the picked faces leaves nothing behind, unless more than its face was chosen", async () => {
+  const { edits, store } = runtimeFor(await sampleWorkspace());
+  const adds = { noun: "support", button: "Add support" };
+  const goOn = vi.fn();
+  const leave = edits.register({ adds, onlyPlaced: true });
+  const told = () => logOf({ store }).filter((message) => message.startsWith("The new support was not added.")).length;
+  edits.finishStep(goOn, { usesPick: true });
+  expect(told()).toBe(0);
+  edits.finishStep(goOn);
+  expect(told()).toBe(1);
+  leave();
+  edits.register({ adds });
+  edits.finishStep(goOn, { usesPick: true });
+  expect(told()).toBe(2);
+  expect(goOn).toHaveBeenCalledTimes(3);
+});

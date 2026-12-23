@@ -76,17 +76,9 @@
   max-width: 150px;
 }
 
-.result-bar-name,
 .result-bar > .result-bar-menu {
   color: var(--color-text);
   font-weight: var(--fw-medium);
-}
-
-.result-bar-name {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sp-1);
-  padding: 0 var(--sp-2);
 }
 
 .result-bar-cases,
@@ -333,14 +325,18 @@
 /* On a narrow screen the scale is a band between the bar and the part. */
 @media (max-width: 640px) {
   .viewer-shell.results-view {
-    display: flex;
-    flex-direction: column;
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+
+  .viewer-canvas,
+  .face-strip {
+    grid-row: 2;
   }
 }
 
 .legend-band {
-  order: -1;
-  flex: none;
+  grid-row: 1;
   position: relative;
   z-index: 1;
   display: grid;
