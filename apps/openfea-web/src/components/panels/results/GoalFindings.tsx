@@ -41,7 +41,7 @@ export function GoalFindings({ answer, onStepSelect, onShowPlace, onAcceptPoint,
           state={pointStateText(point, answer)}
           canAccept={answer.next.some((action) => action.id === "accept" && action.point === point.id)}
           onReplacePart={() => onStepSelect("model")}
-          onAccept={(reason) => onAcceptPoint?.(point.id, reason)}
+          onAccept={(reason) => onAcceptPoint?.(point.id, reason, point.judgedFrom?.mm)}
           onWithdraw={() => onWithdrawAcceptance?.()}
         />
       ))}

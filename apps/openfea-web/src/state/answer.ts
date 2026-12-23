@@ -276,8 +276,9 @@ export function answerFor({ project, study, displayModel, result }: AnswerInput)
     const found = worstOf(cases, [id])!;
     const isOfPlace = found.peak.stress === worstOf(solved, [id])!.peak.stress;
     const usualMm = found.peak.curve?.usualMm ?? found.peak.bandMm ?? 0;
-    const acceptedMm = acceptedPoint?.judgedFromMm ?? usualMm;
-    const isAccepted = isSameSetup && (judgedFrom?.mm ?? usualMm) <= acceptedMm;
+    const [chosenMm, acceptedMm] = [judgedFrom?.mm ?? usualMm, acceptedPoint?.judgedFromMm ?? usualMm];
+    // A distance that reads the same is the same: the one of the solve has more digits than the one somebody types.
+    const isAccepted = isSameSetup && (chosenMm <= acceptedMm || lengthText(chosenMm) === lengthText(acceptedMm));
     const own = factorOf(found.peak);
     const reason = acceptedPoint?.point === id ? acceptedPoint.reason : undefined;
     // Room in the rest says little where the point itself already misses the goal.

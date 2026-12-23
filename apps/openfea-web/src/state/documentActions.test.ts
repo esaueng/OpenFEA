@@ -131,7 +131,8 @@ describe("the goal of a static study", () => {
     documents.judgeStressFrom("held_edge", 0);
     expect(staticStudyOf(runtime).judgedFromMm).toEqual({ corner: 8, held_edge: 0 });
     expect(runInputsSignature(runtime.store.getState().document.project!, activeStudyOf(runtime), displayModel)).toBe(inputs);
-    documents.acceptPoint("corner", "The casting has a fillet there");
+    // It holds for the distance the answer was given for, which an older result does not take from the study.
+    documents.acceptPoint("corner", "The casting has a fillet there", 8);
     expect(staticStudyOf(runtime).acceptedPoint!.judgedFromMm).toBe(8);
     documents.undo();
     documents.undo();

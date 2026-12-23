@@ -744,6 +744,12 @@ describe("the distance from which the stress is judged", () => {
     // Accepted for 8 mm it holds there and for the usual 4 mm.
     const wide = { ...study, acceptedPoint: { ...study.acceptedPoint!, judgedFromMm: 8 } };
     for (const chosen of [from({ corner: 8 }, wide), wide]) expect(onCorner(chosen).openPoints[0]!.acceptedReason).toBeDefined();
+    // Accepted for less than the usual distance it does not hold for that.
+    expect(onCorner({ ...study, acceptedPoint: { ...study.acceptedPoint!, judgedFromMm: 3 } }).openPoints[0]).toMatchObject({ lapsedReason: expect.any(String), lapsedFrom: "3 mm" });
+    // The distance of the solve has more digits than its text: typed as it reads it is the same.
+    const uneven = corner(STEEP);
+    uneven.corner!.curve!.usualMm = 7.0567;
+    expect(down(withCurves(uneven), [], from({ corner: 7.057 }, study)).openPoints[0]).toMatchObject({ judgedFrom: { text: "7.057 mm" }, acceptedReason: expect.any(String) });
   });
 
   test("a result without the curve keeps the usual distance and says that a new run is needed", () => {

@@ -56,7 +56,7 @@ export interface RightPanelProps {
   onAnswerAction?: (action: AnswerButton["action"]) => void;
   onGoalChange?: (goal: StudyGoal) => void;
   onShowPlace?: (place: AnswerPlace) => void;
-  onAcceptPoint?: (point: OpenPointId, reason: string) => void;
+  onAcceptPoint?: (point: OpenPointId, reason: string, judgedFromMm?: number) => void;
   onWithdrawAcceptance?: () => void;
   resultProbes?: ResolvedResultProbe[];
   resultProbeLimitReached?: boolean;

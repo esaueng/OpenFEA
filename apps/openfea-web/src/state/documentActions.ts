@@ -117,11 +117,11 @@ export function createDocumentActions(runtime: WorkspaceRuntime) {
       });
     },
 
-    /** Goes on without the stress at one open point, for as long as the setup stays what it is now. */
-    acceptPoint(point: AcceptedPoint["point"], reason: string): void {
+    /** Goes on without the stress at one open point, for as long as the setup stays what it is now and no more is left out than the answer says. */
+    acceptPoint(point: AcceptedPoint["point"], reason: string, judgedFromMm?: number): void {
       editStudy("Accept open point", (study, { document: { project, displayModel } }) => {
         if (study.type !== "static_stress" || !project) return null;
-        const accepted = AcceptedPointSchema.safeParse({ point, reason, setupFingerprint: setupFingerprint(project, study, displayModel), judgedFromMm: study.judgedFromMm?.[point] });
+        const accepted = AcceptedPointSchema.safeParse({ point, reason, setupFingerprint: setupFingerprint(project, study, displayModel), judgedFromMm });
         if (!accepted.success) return { rejected: "Write down why this point does not matter, in 500 characters or fewer." };
         return { study: { ...study, acceptedPoint: accepted.data }, message: "Open point accepted." };
       });
