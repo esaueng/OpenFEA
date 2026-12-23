@@ -78,7 +78,7 @@ describe("supports and loads of another study", () => {
     const { study: dynamic, message } = taken(source, "dynamic_structural");
     expect(dynamic).toMatchObject({ loadCases: [{ enabled: true }, { enabled: true }], loadCombinations: [] });
     expect(studyDiagnostics(dynamic)).toEqual([]);
-    expect(message).toContain("Both was not copied because this analysis has no combinations.");
+    expect(message).toContain("Both was not copied because this analysis takes each load once and in full.");
     expect(taken(source, "static_stress").study).toMatchObject({ loadCases: source.loadCases, loadCombinations: source.loadCombinations });
   });
 
@@ -102,7 +102,7 @@ describe("supports and loads of another study", () => {
       expect(dynamic.loadCases!.filter(({ enabled }) => enabled)).toEqual([{ id: "a", name: "Use", enabled: true, loadIds: ["dead", "live"] }, { id: "b", name: "Storm", enabled: true, loadIds: ["wind"] }]);
       expect(dynamic.loadCombinations).toEqual([]);
       expect(studyDiagnostics(dynamic)).toEqual([]);
-      expect(message).toBe(`Supports and loads taken over from ${study.name}. Lift was not copied because this analysis has no combinations. Use and Storm are not the same here, because this analysis takes each load once and in full.`);
+      expect(message).toBe(`Supports and loads taken over from ${study.name}. Lift was not copied because this analysis takes each load once and in full. Use and Storm are not the same here, because this analysis takes each load once and in full.`);
     });
 
     test("an analysis that joins all loads leaves out what no load case has", () => {

@@ -3,7 +3,7 @@ import { loadColumns } from "@openfea/study-core";
 import { describe, expect, test } from "vitest";
 import { studyDiagnostics } from "../runReadiness";
 import { createDocumentActions } from "./documentActions";
-import { addLoadColumn, duplicateLoadColumn, loadTableRules, removeLoadColumn, renameLoadColumn, setLoadFactor, switchLoadColumn, withNewLoad, withoutLoad } from "./loadTable";
+import { addLoadColumn, duplicateLoadColumn, isOnePlainCase, loadTableRules, removeLoadColumn, renameLoadColumn, setLoadFactor, switchLoadColumn, withNewLoad, withoutLoad } from "./loadTable";
 import { runInputsSignature } from "./runInputs";
 import { deriveStudyForType } from "./studyCommands";
 import type { Edit } from "./studyEdit";
@@ -63,6 +63,7 @@ describe("a change of the table", () => {
     const copied = done(duplicateLoadColumn(done(setLoadFactor(study, "side", "L1", -2)).study, "side")).study;
     expect(table(copied)).toMatchObject({ Side: { L1: -2, L3: 1 }, "Side copy": { L1: -2, L3: 1 } });
     expect(new Set(loadColumns(copied).map(({ id }) => id)).size).toBe(3);
+    expect(Object.keys(table(done(duplicateLoadColumn(copied, "side")).study))).toEqual(["Down", "Side", "Side copy", "Side copy 2"]);
   });
 
   test("deleting a load case leaves its loads, names those in none, and stops at the last one", () => {
@@ -111,6 +112,19 @@ describe("loads come and go", () => {
     const factored = done(setLoadFactor(study, "down", "L1", 2)).study;
     expect(table(withNewLoad(factored, load("L4")) as Study)).toEqual({ Down: { L1: 2, L2: 1, L4: 1 }, Side: { L3: 1 } });
     expect(table(withNewLoad(done(addLoadColumn(factored)).study, load("L4")) as Study)).toMatchObject({ Down: { L1: 2, L2: 1 }, "Case 3": { L4: 1 } });
+  });
+
+  test("a new load stays out of a load case that combines the one it goes into", () => {
+    const combined = { ...study, loadCombinations: [{ id: "both", name: "Both", enabled: true, factors: [{ caseId: "down", factor: 1.35 }, { caseId: "side", factor: 1.5 }] }] } as Study;
+    const next = { ...combined, ...withNewLoad(combined, load("L4"), "side") } as Study;
+    expect(table(next)).toEqual({ Down: { L1: 1, L2: 1 }, Side: { L3: 1, L4: 1 }, Both: { L1: 1.35, L2: 1.35, L3: 1.5 } });
+    expect(ProjectSchema.safeParse({ ...project, studies: [next] }).success).toBe(true);
+  });
+
+  test("the only load case has its head while it is off, so that it can be switched on", () => {
+    const one = { ...study, loadCases: [{ id: "down", name: "Down", enabled: true, loadIds: ["L1", "L2", "L3"] }] } as Study;
+    expect(isOnePlainCase(one)).toBe(true);
+    expect(isOnePlainCase(done(switchLoadColumn(one, "down", false)).study)).toBe(false);
   });
 
   test("a new load does not go to a load case that is off while another one is on", () => {

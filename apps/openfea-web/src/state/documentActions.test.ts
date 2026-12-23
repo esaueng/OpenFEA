@@ -1,4 +1,5 @@
 import type { DisplayFace, Load, Study, SupportedStudyType } from "@openfea/schema";
+import { loadColumns } from "@openfea/study-core";
 import type { OcctMesh } from "occt-import-js";
 import { describe, expect, test, vi } from "vitest";
 import { buildStepFaceRegistry } from "../stepFaces";
@@ -122,6 +123,27 @@ describe("the goal of a static study", () => {
     expect(activeStudyOf(runtime)).not.toHaveProperty("acceptedPoint");
     documents.undo();
     expect(staticStudyOf(runtime).acceptedPoint?.point).toBe("corner");
+  });
+
+  test("an accepted point stays accepted when a load case gets another name, in one step to undo", async () => {
+    const { documents, ...runtime } = await workspace();
+    documents.acceptPoint("corner", "The casting has a fillet there");
+    const isAccepted = () => {
+      const { project, displayModel } = runtime.store.getState().document;
+      return staticStudyOf(runtime).acceptedPoint?.setupFingerprint === setupFingerprint(project!, activeStudyOf(runtime), displayModel);
+    };
+    const [column] = loadColumns(activeStudyOf(runtime));
+    documents.loadTable.rename(column!.id, "Storm");
+    expect(isAccepted()).toBe(true);
+    documents.undo();
+    expect(loadColumns(activeStudyOf(runtime))[0]!.name).toBe(column!.name);
+    expect(isAccepted()).toBe(true);
+    // One that had lapsed does not come back with a name.
+    documents.setMeshSizing({ preset: "coarse" });
+    documents.loadTable.setFactor(column!.id, activeStudyOf(runtime).loads[0]!.id, 2);
+    expect(isAccepted()).toBe(false);
+    documents.loadTable.rename(column!.id, "Storm");
+    expect(isAccepted()).toBe(false);
   });
 
   test("a point is not accepted over a text that cannot be used", async () => {

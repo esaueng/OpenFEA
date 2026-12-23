@@ -83,7 +83,7 @@ describe("a new support or load", () => {
     expect(next.loadCases?.[0]?.loadIds).toEqual([study.loads[0]!.id, entry.id]);
     expect(done(removeEntryFromStudy(next, ref)).study.loadCases?.[0]?.loadIds).toEqual([study.loads[0]!.id]);
     const cases = (...loadIds: string[][]) => ({ ...study, loadCases: loadIds.map((ids, index) => ({ id: `case-${index}`, name: `Case ${index}`, enabled: true, loadIds: ids })) }) as Study;
-    const sizes = ({ study: { loadCases } }: { study: Study }) => loadCases!.map(({ loadIds }) => loadIds.length);
+    const sizes = (of: { study: Study }) => loadColumns(of.study).map(({ factors }) => factors.size);
     expect(sizes(added("force", on(web), cases(["load-force"], [])))).toEqual([1, 1]);
     expect(sizes(added("force", on(web), cases([], [])))).toEqual([1, 0]);
   });

@@ -1,5 +1,5 @@
 import { MAX_LOAD_CASES, MAX_RESULT_VARIANTS, type Load, type Study } from "@openfea/schema";
-import { loadColumns, loadsInNoColumn, storedColumns, storedLoadCases, STUDY_TYPES, type LoadColumn } from "@openfea/study-core";
+import { loadColumns, loadsInNoColumn, storedColumns, STUDY_TYPES, type LoadColumn } from "@openfea/study-core";
 import { loadDisplayLabels } from "../supportLabels";
 import { joinWords } from "../textCase";
 import { formatDisplayNumber } from "../unitDisplay";
@@ -42,10 +42,7 @@ export function setLoadFactor(study: Study, columnId: string, loadId: string, fa
 /** An empty one. */
 export function addLoadColumn(study: Study): Edit {
   const columns = loadColumns(study);
-  const names = new Set(columns.map(({ name }) => name));
-  let number = columns.length + 1;
-  while (names.has(`Case ${number}`)) number += 1;
-  return withColumnAdded(study, columns, `Case ${number}`, new Map());
+  return withColumnAdded(study, columns, freeName(columns, (number) => `Case ${number}`, columns.length + 1), new Map());
 }
 
 export function duplicateLoadColumn(study: Study, columnId: string): Edit {
@@ -53,7 +50,7 @@ export function duplicateLoadColumn(study: Study, columnId: string): Edit {
   const column = columns.find(({ id }) => id === columnId);
   if (!column) return null;
   if (!loadTableRules(study).takesFactors) return { rejected: `In ${STUDY_TYPES[study.type].studyPhrase} a load is in one load case only, so a load case cannot be copied.` };
-  return withColumnAdded(study, columns, `${column.name.slice(0, 120)} copy`, column.factors);
+  return withColumnAdded(study, columns, freeName(columns, (number) => `${column.name.slice(0, 120)} copy${number > 1 ? ` ${number}` : ""}`, 1), column.factors);
 }
 
 /** Its loads stay in the study. */
@@ -88,16 +85,13 @@ export function inNoLoadCase(study: Study, loads: readonly Load[]): string {
 /** Whether there is nothing to say of load cases yet: all loads act together, each in full. */
 export function isOnePlainCase(study: Study): boolean {
   const [first, second] = loadColumns(study);
-  return !second && study.loads.every(({ id }) => first?.factors.get(id) === 1);
+  return !second && Boolean(first?.enabled) && study.loads.every(({ id }) => first!.factors.get(id) === 1);
 }
 
 export function withNewLoad(study: Study, load: Load, shownCaseId?: string): Study | { rejected: string } {
   const next = patchedStudy(study, { loads: [...study.loads, load] });
   if (!loadTableRules(study).hasColumns) return next;
   const target = columnForNewLoad(study, shownCaseId);
-  const loadCases = storedLoadCases(study);
-  // A combination of load cases takes over what is added to them.
-  if (loadCases.some(({ id }) => id === target.id)) return patchedStudy(next, { loadCases: loadCases.map((loadCase) => (loadCase.id === target.id ? { ...loadCase, loadIds: [...loadCase.loadIds, load.id] } : loadCase)) });
   const edit = changed(next, loadColumns(study).map((column) => (column.id === target.id ? withFactor(column, load.id, 1) : column)), "");
   return "rejected" in edit ? edit : edit.study;
 }
@@ -111,6 +105,12 @@ export function columnForNewLoad(study: Study, shownCaseId?: string): LoadColumn
 export function withoutLoad(study: Study, loadId: string): Study {
   const loads = study.loads.filter(({ id }) => id !== loadId);
   return patchedStudy(study, { loads, ...(loadTableRules(study).hasColumns ? storedColumns(loads, loadColumns(study)) : {}) });
+}
+
+function freeName(columns: readonly LoadColumn[], nameOf: (number: number) => string, first: number): string {
+  for (let number = first; ; number += 1) {
+    if (!columns.some(({ name }) => name === nameOf(number))) return nameOf(number);
+  }
 }
 
 const withFactor = (column: LoadColumn, loadId: string, factor: number): LoadColumn => ({ ...column, factors: new Map([...column.factors, [loadId, factor]]) });

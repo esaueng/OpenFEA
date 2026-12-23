@@ -1,5 +1,5 @@
 import { AcceptedPointSchema, JudgedFromMmSchema, StudyGoalSchema } from "@openfea/schema";
-import type { AcceptedPoint, CustomMaterial, LoadCase, LoadCombination, MeshConnection, MeshLocalSize, Project, SafetyFactorBasis, Study, StudyGoal, SupportedStudyType } from "@openfea/schema";
+import type { AcceptedPoint, CustomMaterial, MeshConnection, MeshLocalSize, Project, SafetyFactorBasis, Study, StudyGoal, SupportedStudyType } from "@openfea/schema";
 import { STUDY_TYPES, type ConnectionType } from "@openfea/study-core";
 import { meshSettingsWithoutMesh } from "../meshLocalSizing";
 import { resetDisplayModelOrientation } from "../modelOrientation";
@@ -201,7 +201,14 @@ export function createDocumentActions(runtime: WorkspaceRuntime) {
       add: () => editStudy("Add load case", addLoadColumn),
       duplicate: (columnId: string) => editStudy("Duplicate load case", (study) => duplicateLoadColumn(study, columnId)),
       remove: (columnId: string) => editStudy("Delete load case", (study) => removeLoadColumn(study, columnId)),
-      rename: (columnId: string, name: string) => editStudy("Rename load case", (study) => renameLoadColumn(study, columnId, name)),
+      rename: (columnId: string, name: string) => editStudy("Rename load case", (study, { document: { project, displayModel } }) => {
+        const edit = renameLoadColumn(study, columnId, name);
+        if (!edit || "rejected" in edit || edit.study.type !== "static_stress" || !project) return edit;
+        const { acceptedPoint } = edit.study;
+        // The fingerprint reads the names of load cases, but what was accepted does not depend on them.
+        if (acceptedPoint?.setupFingerprint !== setupFingerprint(project, study, displayModel)) return edit;
+        return { ...edit, study: { ...edit.study, acceptedPoint: { ...acceptedPoint, setupFingerprint: setupFingerprint(project, edit.study, displayModel) } } };
+      }),
       setEnabled: (columnId: string, enabled: boolean) => editStudy("Switch load case", (study) => switchLoadColumn(study, columnId, enabled))
     },
 

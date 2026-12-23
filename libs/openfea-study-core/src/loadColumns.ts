@@ -26,7 +26,7 @@ export function holdsOneLoad({ id, enabled, loadIds }: LoadCase): boolean {
 }
 
 /** The load cases of a study as stored. One without any has all its loads in one. */
-export function storedLoadCases({ loads, loadCases }: StudyLoads): LoadCase[] {
+function storedLoadCases({ loads, loadCases }: StudyLoads): LoadCase[] {
   return loadCases?.length ? loadCases : [{ id: "case-default", name: "Default", enabled: true, loadIds: loads.map(({ id }) => id) }];
 }
 
