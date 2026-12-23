@@ -41,6 +41,21 @@ describe("what the list of projects says about the open study", () => {
     expect(libraryStudyOf(await solved("linear_buckling", buckling(8)))?.answer).toMatchObject({ word: "Solved", tone: "plain" });
   });
 
+  test("says of results that came with a file that they were not run here", async () => {
+    const fromFile = (summary: object) => ({ ...computedResults("run"), summary: { ...summary, provenance: { ...production, importedFromFile: true } } as ResultSummary });
+    const origin = "From project file, not run here.";
+    expect(libraryStudyOf(await solved("static_stress", fromFile(computedResults("run", 200).summary)))?.answer).toMatchObject({ word: "Undecided", sentence: `Safety factor 1.38, asked 2. ${origin}` });
+    expect(libraryStudyOf(await solved("dynamic_structural", fromFile(computedResults("run").summary)))?.answer).toEqual({ word: "Solved", sentence: origin, tone: "plain" });
+    const low = { ...bucklingSummary, modes: [{ ...bucklingSummary.modes[0]!, loadFactor: 2 }], reference: { ...bucklingSummary.reference, yieldLoadFactor: undefined } };
+    expect(libraryStudyOf(await solved("linear_buckling", fromFile(low)))?.answer).toMatchObject({ word: "Low margin against buckling", sentence: expect.stringMatching(/not run here\.$/) });
+  });
+
+  test("is nothing when the results cannot be made sense of", async () => {
+    const state = await solved("static_stress", computedResults("run"));
+    const results = Object.fromEntries(Object.entries(state.results).map(([id, session]) => [id, { ...session, data: { ...session.data!, variants: null as never } }]));
+    expect(libraryStudyOf({ ...state, results })).toEqual({ type: "static_stress", answer: undefined });
+  });
+
   test("keeps the label of a result that is no solve of the part", async () => {
     const estimate = staticResults("run");
     for (const type of ["static_stress", "dynamic_structural"] as const) {

@@ -21,13 +21,21 @@ export function libraryStudyOf(state: WorkspaceState): LibraryStudy | undefined 
   if (!session) return about({ word: "Not run yet", tone: "plain" });
   if (session.outdatedBy) return about({ word: "Outdated", sentence: session.outdatedBy, tone: "plain" });
   if (!session.data) return about();
-  const answer = answerFor({ project, study, displayModel, result: { ...session.data, outdatedBy: null } });
-  return about(answer ? { word: answer.word, sentence: answer.sentence, tone: TONES[answer.kind] } : answerWithoutGoal(session.data.summary));
+  try {
+    const { summary } = session.data;
+    const goal = answerFor({ project, study, displayModel, result: { ...session.data, outdatedBy: null } });
+    const answer: LibraryAnswer = goal ? { word: goal.word, sentence: goal.sentence, tone: TONES[goal.kind] } : answerWithoutGoal(summary);
+    return about(classifyResultProvenance(summary.provenance) === "imported_file" ? { ...answer, sentence: [answer.sentence, "From project file, not run here."].filter(Boolean).join(" ") } : answer);
+  } catch {
+    // Stored results are not checked when they are read, and the project has to be saved all the same.
+    return about();
+  }
 }
 
 /** An analysis that asks no goal of the part is solved, and only buckling can say that the part fails. */
 function answerWithoutGoal(summary: ResultSummary): LibraryAnswer {
-  if (classifyResultProvenance(summary.provenance) !== "production_fea") return { word: resultTierChip(summary.provenance).label, tone: "plain" };
+  const tier = classifyResultProvenance(summary.provenance);
+  if (tier !== "production_fea" && tier !== "imported_file") return { word: resultTierChip(summary.provenance).label, tone: "plain" };
   if (!isBucklingResultSummary(summary)) return { word: "Solved", tone: "plain" };
   const { status, title, message } = assessBuckling(summary);
   // A margin still depends on the checks in the results, so only its lack is a word here.

@@ -263,6 +263,19 @@ describe("opening another project", () => {
     expect(await listed()).toEqual({ type: "modal_analysis", answer: { word: "Not run yet", tone: "plain" } });
   });
 
+  test("results that make no sense keep the project from being answered, not from being saved", async () => {
+    // It was said to be larger than this browser can keep.
+    const { workspace, solver } = start();
+    await workspace.projects.loadSample();
+    await solve(workspace, solver);
+    const { id } = activeStudyOf(workspace);
+    workspace.store.update((state) => ({ ...state, results: { ...state.results, [id]: { ...state.results[id]!, data: { ...state.results[id]!.data!, summary: computedResults("run").summary, variants: null as never } } } }));
+    workspace.documents.renameProject("Odd");
+    await workspace.persistence.flush();
+    expect(await shelf.list()).toMatchObject([{ name: "Odd", openStudy: { type: "static_stress", answer: undefined } }]);
+    expect(workspace.store.getState().storage.saveFailed).toBe(false);
+  });
+
   test("another part opens whole, not with the section cut of the last one", async () => {
     const { workspace } = start();
     await workspace.projects.loadSample();
