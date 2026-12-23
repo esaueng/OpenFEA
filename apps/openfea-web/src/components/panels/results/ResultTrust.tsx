@@ -9,6 +9,7 @@ import { SectionTitle } from "../PanelChrome";
 const TABLES: Partial<Record<string, { tab: SheetTab; label: string }>> = {
   mesh: { tab: "mesh_check", label: "Open the mesh check" },
   convergence: { tab: "mesh_check", label: "Open the mesh check" },
+  meshes: { tab: "mesh_check", label: "Open the mesh check" },
   shape: { tab: "element_shapes", label: "Open the element shapes" }
 };
 

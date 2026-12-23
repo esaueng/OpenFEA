@@ -226,6 +226,27 @@ describe("contacts", () => {
   });
 });
 
+describe("the mesh check", () => {
+  test("of a vibration sets each natural frequency of two meshes side by side, in the words of the answer", async () => {
+    await show({ run: "modal5", other: "modal", goal: { minFrequencyHz: 20 }, tab: "mesh_check" });
+    expect(screen.getByRole("region").textContent).toMatch(/^Agrees within 0\.\d+%Runs on [\d,]+ and [\d,]+ nodes with the same setup\./);
+    const [head, first] = rowsOf("The same setup on two meshes");
+    expect(head).toMatch(/^Of the whole part \| Run 1[\d,]+ nodes \| Run 2[\d,]+ nodes \| Change$/);
+    expect(first).toBe("Shape 1 | 30.97 Hz | 30.92 Hz | −0.2%");
+  });
+
+  test("of heat has the figures that are kept to compare too", async () => {
+    await show({ run: "heatFine", other: "heatMedium", goal: { maxTemperatureC: 100 }, tab: "mesh_check" });
+    expect(rowsOf("The same setup on two meshes").map((text) => text.split(" | ")[0])).toEqual(["Of the whole part", "Max temperature", "Min temperature", "Max heat flux"]);
+  });
+
+  test("of one mesh offers the next run", async () => {
+    await show({ run: "buckling5", tab: "mesh_check" });
+    expect(screen.getByRole("region").textContent).toContain("Two runs that differ only in the mesh are compared by themselves.");
+    expect(screen.queryByRole("table")).toBeNull();
+  });
+});
+
 test("before the first run each table says what comes there", async () => {
   const { store } = await show({ run: "buckling5" });
   act(() => store.update((state) => ({ ...state, results: {} })));

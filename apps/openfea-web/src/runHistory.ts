@@ -29,13 +29,19 @@ const RUN_FIGURES = {
   heat_flux: { label: "Max heat flux", field: "heat_flux" }
 } satisfies Record<string, RunFigureDefinition>;
 
-/** Kept to compare one mesh with another, and not a column of the table. */
-type ComparedFigureId = "coldest" | "plastic_strain" | "yield_load_factor";
+/** Kept to compare one mesh with another, and not a column of the table of runs. */
+const COMPARED_FIGURES = {
+  coldest: { label: "Min temperature", field: "temperature", change: "difference" },
+  plastic_strain: { label: "Permanent strain" },
+  yield_load_factor: { label: "Load factor at yield" }
+} satisfies Record<string, RunFigureDefinition>;
+
+const ALL_FIGURES: Record<string, RunFigureDefinition> = { ...RUN_FIGURES, ...COMPARED_FIGURES };
 
 export type RunFigureId = keyof typeof RUN_FIGURES;
 
 export function runFigures(summary: ResultSummary): RunFigure[] {
-  const figure = (id: RunFigureId | ComparedFigureId, value: number | undefined, units = ""): RunFigure[] =>
+  const figure = (id: RunFigureId | keyof typeof COMPARED_FIGURES, value: number | undefined, units = ""): RunFigure[] =>
     value === undefined || !Number.isFinite(value) ? [] : [{ id, value, units }];
   if (isModalResultSummary(summary)) return figure("frequency", summary.modes[0]?.frequencyHz, "Hz");
   if (isBucklingResultSummary(summary)) return [...figure("load_factor", summary.modes[0]?.loadFactor), ...figure("yield_load_factor", summary.reference.yieldLoadFactor)];
@@ -259,7 +265,7 @@ export function runHistoryTable(project: Pick<Project, "runHistory" | "unitSyste
 }
 
 export function definitionOf(id: string): RunFigureDefinition {
-  return RUN_FIGURES[id as RunFigureId];
+  return ALL_FIGURES[id]!;
 }
 
 export function figureForUnits({ id, value, units }: RunFigure, unitSystem: UnitSystem): { value: number; units: string } {

@@ -1,6 +1,7 @@
 import { memo, useEffect, useMemo, useState } from "react";
 import type { Study } from "@openfea/schema";
 import { runsOnRecord, type RunsOnRecord } from "../../state/comparedRuns";
+import { isAnalysisAnswer } from "../../state/answerRule";
 import { compareParts } from "../../state/comparison";
 import { shallowEqual } from "../../state/store";
 import { sessionOf, type SheetTab, type WorkspaceState } from "../../state/workspaceState";
@@ -11,6 +12,7 @@ import { LoadCasesTab } from "./LoadCasesTab";
 import { LogTab } from "./LogTab";
 import { MeshCheckTab } from "./MeshCheckTab";
 import { RunsTab } from "./RunsTab";
+import { TwoMeshesTab } from "./TwoMeshesTab";
 import "../../styles/sheet-tables.css";
 import "../../styles/analysis-tabs.css";
 
@@ -25,8 +27,16 @@ export const SheetContents = memo(function SheetContents({ tab, study }: { tab: 
   if (tab === "runs") return <RunsOfStudy key={study.id} study={study} />;
   if (tab === "element_shapes") return <ElementShapesTab study={study} />;
   if (tab === "analysis") return <AnalysisTab key={study.id} study={study} />;
-  return <MeshCheckTab key={study.id} study={study} />;
+  return <MeshCheckOfStudy key={study.id} study={study} />;
 });
+
+/** Finer meshes are solved in a row for plain static stress. The other answers read what two runs on record say. */
+function MeshCheckOfStudy({ study }: { study: Study }) {
+  const { select } = useWorkspace();
+  const answer = useWorkspaceState(select.answer);
+  const hasCheck = useWorkspaceState((state) => select.meshCheck(state)?.record !== undefined);
+  return study.type === "static_stress" && (hasCheck || !answer || !isAnalysisAnswer(answer)) ? <MeshCheckTab study={study} /> : <TwoMeshesTab study={study} answer={answer} />;
+}
 
 function RunsOfStudy({ study }: { study: Study }) {
   const { store, comparison: { open, close, choose } } = useWorkspace();
