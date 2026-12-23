@@ -1,4 +1,5 @@
 // Regression: history must invalidate results; portable files must contain all dynamic cases.
+// First it measures the layout (layout-check.mjs); with --layout-only it stops there.
 // Run with: node scripts/verify-project-results-browser.mjs (Chrome; ports 5199 and 9337).
 import { spawn, spawnSync } from "node:child_process";
 import assert from "node:assert/strict";
@@ -7,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createCdpClient } from "./browser-cdp.mjs";
+import { checkLayout } from "./layout-check.mjs";
 
 const PORT = Number(process.env.PORT ?? 5199);
 const CDP_PORT = Number(process.env.CDP_PORT ?? 9337);
@@ -118,7 +120,7 @@ async function run() {
   // Vite's lock also counts a server that was just killed. The port is this script's own, so it may run beside others.
   spawnChild("pnpm", ["--filter", "@openfea/web", "exec", "vite", "--host", "127.0.0.1", "--port", String(PORT), "--strictPort", "--bypass-lock"], { cwd: repoRoot });
   await waitFor("Vite", async () => (await fetch(`http://127.0.0.1:${PORT}/`)).ok);
-  spawnChild(chromeBinary(), ["--headless=new", "--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--disable-dev-shm-usage", "--no-first-run", "--no-default-browser-check", `--user-data-dir=${profileDir}`, `--remote-debugging-port=${CDP_PORT}`, "about:blank"]);
+  spawnChild(chromeBinary(), ["--headless=new", "--window-size=1440,900", "--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--disable-dev-shm-usage", "--no-first-run", "--no-default-browser-check", `--user-data-dir=${profileDir}`, `--remote-debugging-port=${CDP_PORT}`, "about:blank"]);
   const cdp = await connectCdp();
   activeCdp = cdp;
   const errors = [];
@@ -166,6 +168,8 @@ async function run() {
   }
   const projectFile = { format: "openfea-local-project", version: 2, savedAt: new Date().toISOString(), project: fixture.project, displayModel: fixture.displayModel, results: fixture.results };
   const ui = { activeStep: "results", viewMode: "results", homeRequested: false, resultMode: "stress", logs: [], undoStack: [fixture.previous], redoStack: [], runProgress: 100, completedRunId: "run-local-history-proof" };
+  await checkLayout({ cdp, callInPage, waitFor, restore });
+  if (process.argv.includes("--layout-only")) return;
   for (const direction of ["Undo", "Redo"]) {
     await restore(projectFile, { ...ui, undoStack: direction === "Undo" ? [fixture.previous] : [], redoStack: direction === "Redo" ? [fixture.previous] : [] });
     await evaluate(cdp, `document.querySelector('[aria-label="${direction} last change"]').click()`);

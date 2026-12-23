@@ -1,11 +1,13 @@
 import { Plus, X } from "lucide-react";
 import type { DisplayFace } from "@openfea/schema";
 import { boundaryDefinition } from "@openfea/study-core";
+import { COARSE_POINTER_QUERY, useMediaQuery } from "../../../hooks/useMediaQuery";
 import { displayFacesForEntry } from "../../../supportDescriptions";
 import { selectionFaceIds } from "../../../namedSelections";
 import type { EntryActions } from "../../../state/entryActions";
 import type { Entry, EntryRef } from "../../../state/entryCommands";
 import { SectionTitle } from "../PanelChrome";
+import { addFaceHint } from "../../viewer/viewerText";
 import { faceText, usedNames, type EntryContext } from "./entryText";
 import { FaceMenu } from "./FaceMenu";
 
@@ -21,6 +23,7 @@ export function EntryFaces({ entry, entryRef, name, context, rest, entries, onRe
   onResult: (refused: string | null) => void;
 }) {
   const { study, displayModel, unitSystem } = context;
+  const coarsePointer = useMediaQuery(COARSE_POINTER_QUERY);
   const { controls, multiFace, multiFaceNote } = boundaryDefinition(entry.type);
   const faces = displayFacesForEntry(study, displayModel, entry);
   const faceIds = faces.map(({ id }) => id);
@@ -45,7 +48,7 @@ export function EntryFaces({ entry, entryRef, name, context, rest, entries, onRe
         {multiFace
           ? <FaceMenu label="Add a face" context={context} except={faceIds} onFace={(face) => onResult(entries.addFaces(entryRef, [face]))}><Plus size={14} aria-hidden="true" /></FaceMenu>
           : <FaceMenu label="Choose another face" context={context} except={faceIds} onFace={(face) => onResult(entries.move(entryRef, face))} />}
-        <span className="field-note">{multiFace ? "Or Ctrl/Cmd-click a face on the part." : "Or click a face on the part."}</span>
+        <span className="field-note">{multiFace ? addFaceHint(name, coarsePointer) : "Or click a face on the part."}</span>
       </div>
       {controls.includes("opposing_face") ? (
         <div className="opposing-face">
@@ -53,7 +56,7 @@ export function EntryFaces({ entry, entryRef, name, context, rest, entries, onRe
           {opposing ? <ul className="face-chips"><li><span>{faceText(opposing, unitSystem)}</span></li></ul> : null}
           <div className="entry-face-actions">
             <FaceMenu label={opposing ? "Choose another opposing face" : "Choose the opposing face"} context={context} except={[...faceIds, ...(opposing ? [opposing.id] : [])]} onFace={(face) => onResult(entries.setOpposingFace(entryRef, face))} />
-            <span className="field-note">Or Ctrl/Cmd-click it on the part.</span>
+            {coarsePointer ? null : <span className="field-note">Or Ctrl/Cmd-click it on the part.</span>}
           </div>
         </div>
       ) : null}

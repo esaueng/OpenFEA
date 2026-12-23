@@ -4,6 +4,10 @@ export const REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)";
 export const COARSE_POINTER_QUERY = "(pointer: coarse)";
 /** Up to this width the workspace is one column, and an open table stands in the place of the panel. Matches sheet.css. */
 export const ONE_COLUMN_QUERY = "(max-width: 980px)";
+/** Up to this width two compared pictures share one place. Matches compare.css. */
+export const ONE_PICTURE_QUERY = "(max-width: 640px)";
+/** A phone, upright or lying. Matches face-card.css and entry-box.css. */
+export const PHONE_QUERY = "(max-width: 640px), (max-width: 980px) and (max-height: 500px)";
 
 function mediaQueryList(query: string): MediaQueryList | null {
   if (typeof window === "undefined" || typeof window.matchMedia !== "function") return null;

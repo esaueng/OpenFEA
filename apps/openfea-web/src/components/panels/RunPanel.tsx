@@ -42,7 +42,7 @@ export function RunPanel({ project, study, displayModel, runProgress, solveElaps
         {!running && <Info label="Estimated solve time" value={estimate ? formatSolveTimeRange(estimate) : nonlinear ? "Not known in advance" : "After meshing"} />}
       </div>
       {!running && estimate && (
-        <p className="panel-copy run-time-estimate-note">
+        <p className="panel-copy">
           Approximate, for {estimate.dofs.toLocaleString()} unknowns, the shape of this part and {estimate.threads === 1 ? "1 solver thread" : `${estimate.threads} solver threads`}. Your browser and device change it a lot. Meshing is not included.
           {estimate.uncertainties.length > 0 && !isShortRun(estimate) && ` The range is wider here: ${estimate.uncertainties.join(" ")}`}
         </p>

@@ -72,6 +72,8 @@ type ModelSceneProps = Pick<CadViewerProps,
   markerScale: number;
   /** Shows where a click would snap to. */
   followsPointer: boolean;
+  /** Then a click on the result picks the face too. */
+  addingFaces: boolean;
   /** Then there is nothing to place, and where a click would snap to is not shown. */
   isEntryOpen?: boolean;
   onUploadedPreviewBounds: (bounds: THREE.Box3) => void;
@@ -107,6 +109,7 @@ export function ModelScene({
   bounds,
   markerScale,
   followsPointer,
+  addingFaces,
   isEntryOpen = false,
   onUploadedPreviewBounds,
   cardAt,
@@ -207,7 +210,7 @@ export function ModelScene({
     // R3F calls this for any object hit at both pointer-down and pointer-up regardless of
     // travel, so a drag that starts and ends on the same face would pick it.
     if (!isPickClick(event.delta)) return;
-    const inResults = activeStep === "results" && result !== null;
+    const inResults = activeStep === "results" && result !== null && !addingFaces;
     const probe = (inResults && onAddResultProbe && valueAt(event)) || undefined;
     if (inResults && !menu) {
       if (!probe) return;

@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { describe, expect, test } from "vitest";
 import { VIEWER_ISOMETRIC_GIZMO_VIEW, gizmoViewTargetToRequest } from "../camera/cameraPoses";
 import { SCENE_COLORS } from "../sceneColors";
-import { VIEWER_AXIS_HEAD_RADIUS, VIEWER_AXIS_LABEL_BADGE_RADIUS, VIEWER_AXIS_LABEL_FONT_SIZE, VIEWER_AXIS_LABEL_FONT_WEIGHT, VIEWER_AXIS_LABEL_OUTLINE_WIDTH, VIEWER_COMPACT_HEIGHT, VIEWER_COMPACT_QUERY, VIEWER_GIZMO_ALIGNMENT, VIEWER_GIZMO_AXIS_LENGTH, VIEWER_GIZMO_COMPACT_MARGIN, VIEWER_GIZMO_COMPACT_SCALE, VIEWER_GIZMO_LABEL_DISTANCE, VIEWER_GIZMO_MARGIN, VIEWER_GIZMO_SCALE, VIEWER_VIEW_CUBE_BODY_OPACITY, VIEWER_VIEW_CUBE_CORNER_HIT_RADIUS, VIEWER_VIEW_CUBE_CORNER_RADIUS, VIEWER_VIEW_CUBE_FACE_HOVER_OPACITY, VIEWER_VIEW_CUBE_FACE_LABEL_FONT_SIZE, VIEWER_VIEW_CUBE_FACE_OPACITY, VIEWER_VIEW_CUBE_SIZE, getViewCubeCornerDescriptors, getViewCubeFaceDescriptors, shouldShowViewCubeFaceLabel, viewCubeFaceToGizmoTarget, viewCubePalette, viewerGizmoLayout } from "./viewCubeLayout";
+import { VIEWER_AXIS_HEAD_RADIUS, VIEWER_AXIS_LABEL_BADGE_RADIUS, VIEWER_AXIS_LABEL_FONT_SIZE, VIEWER_AXIS_LABEL_FONT_WEIGHT, VIEWER_AXIS_LABEL_OUTLINE_WIDTH, VIEWER_COMPACT_HEIGHT, VIEWER_GIZMO_ALIGNMENT, VIEWER_GIZMO_AXIS_LENGTH, VIEWER_GIZMO_COMPACT_MARGIN, VIEWER_GIZMO_COMPACT_SCALE, VIEWER_GIZMO_LABEL_DISTANCE, VIEWER_GIZMO_MARGIN, VIEWER_GIZMO_SCALE, VIEWER_VIEW_CUBE_BODY_OPACITY, VIEWER_VIEW_CUBE_CORNER_HIT_RADIUS, VIEWER_VIEW_CUBE_CORNER_RADIUS, VIEWER_VIEW_CUBE_FACE_HOVER_OPACITY, VIEWER_VIEW_CUBE_FACE_LABEL_FONT_SIZE, VIEWER_VIEW_CUBE_FACE_OPACITY, VIEWER_VIEW_CUBE_SIZE, getViewCubeCornerDescriptors, getViewCubeFaceDescriptors, shouldShowViewCubeFaceLabel, viewCubeFaceToGizmoTarget, viewCubePalette, viewerGizmoLayout } from "./viewCubeLayout";
 
 function expectVectorCloseTo(actual: THREE.Vector3, expected: number[]) {
   expect(actual.x).toBeCloseTo(expected[0] ?? 0);
@@ -21,8 +21,7 @@ describe("view gizmo layout", () => {
     expect(VIEWER_GIZMO_MARGIN[0]).toBeGreaterThan(83);
   });
 
-  test("shrinks the gizmo on phone-width viewers in the same proportions", () => {
-    expect(VIEWER_COMPACT_QUERY).toBe("(max-width: 640px)");
+  test("shrinks the gizmo in low views in the same proportions", () => {
     // Over an open table on a window 900 px high the view is 403 px: the full scale card would lie on the part.
     expect(VIEWER_COMPACT_HEIGHT).toBeGreaterThan(403);
     expect(VIEWER_GIZMO_COMPACT_SCALE).toBeLessThan(VIEWER_GIZMO_SCALE);

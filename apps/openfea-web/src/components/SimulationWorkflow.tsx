@@ -6,6 +6,7 @@ import { MATERIAL_PROPERTIES, type MaterialProperty } from "@openfea/study-core"
 import { useFocusTrap } from "../hooks/useFocusTrap";
 import { displayUnitText, formatMaterialProperty, type UnitSystem } from "../unitDisplay";
 import { QuantityField } from "./panels/QuantityField";
+import "../styles/dialogs.css";
 
 interface MaterialLibraryModalProps {
   open: boolean;
@@ -100,53 +101,53 @@ export function MaterialLibraryModal({
   if (!open) return null;
   return (
     <div className="workflow-modal-backdrop" role="presentation">
-      <section ref={dialogRef} className="workflow-modal material-library-dialog" role="dialog" aria-modal="true" aria-labelledby="material-library-title">
+      <section ref={dialogRef} className="workflow-modal" role="dialog" aria-modal="true" aria-labelledby="material-library-title">
         <header className="workflow-modal-header">
           <h2 id="material-library-title">Material library</h2>
           <button className="icon-button" type="button" onClick={onClose} aria-label="Close material library">
             <X size={18} />
           </button>
         </header>
-        <div className="material-library-layout">
-          <aside className="material-list-pane">
+        <div className="dialog-columns">
+          <aside className="dialog-list">
             <label className="material-search">
               <span className="visually-hidden">Search materials</span>
               <input value={query} onChange={(event) => setQuery(event.currentTarget.value)} placeholder="Search materials" />
-              <Search size={18} />
+              <Search size={18} aria-hidden="true" />
             </label>
             {groupedMaterials.map((group) => (
-              <div className="material-list-group" key={group.id}>
+              <div key={group.id}>
                 <h3>{group.label}</h3>
-                <div className="material-list">
-                  {group.materials.map((material) => {
-                    const processCount = compatibleManufacturingProcessesFor(material).length;
-                    return (
-                      <button key={material.id} className={material.id === draftMaterialId ? "active" : ""} type="button" aria-pressed={material.id === draftMaterialId} onClick={() => setDraftMaterialId(material.id)} onDoubleClick={() => onApply(material.id)}>
-                        <span>
-                          <strong>{material.name}</strong>
-                          <small>{processCount} compatible {processCount === 1 ? "process" : "processes"}</small>
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
+                {group.materials.map((material) => {
+                  const processCount = compatibleManufacturingProcessesFor(material).length;
+                  return (
+                    <button key={material.id} type="button" aria-pressed={material.id === draftMaterialId} onClick={() => setDraftMaterialId(material.id)} onDoubleClick={() => onApply(material.id)}>
+                      <span>
+                        <strong>{material.name}</strong>
+                        <small>{processCount} compatible {processCount === 1 ? "process" : "processes"}</small>
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
             ))}
-            {groupedMaterials.length === 0 ? <p className="material-list-empty">No materials match “{query}”.</p> : null}
+            {groupedMaterials.length === 0 ? <p>No materials match “{query}”.</p> : null}
           </aside>
-          <article className="material-preview-pane">
+          <article className="dialog-detail">
             {editor ? (
               <MaterialEditor draft={editor} unitSystem={unitSystem} error={editorError} onChange={updateEditor} onCancel={() => setEditor(null)} onSave={saveEditor} />
             ) : (
               <>
                 <h3>{selectedMaterial.name}</h3>
-                <p className="material-preview-category">{materialCategoryLabel(selectedMaterial)}</p>
+                <p>{materialCategoryLabel(selectedMaterial)}</p>
                 {selectedIsCustom ? <p className="material-unverified">User-supplied · unverified</p> : null}
                 <PreviewRow label="Material behavior" value="Linear elastic" />
                 <PreviewRow label="Directional dependency" value="Isotropic" />
                 {PROPERTY_ORDER.map((property) => (
-                  <PreviewRow key={property} label={MATERIAL_PROPERTIES[property].label} value={formatMaterialProperty(selectedMaterial, property, unitSystem)} />
+                  <PreviewRow key={property} label={MATERIAL_PROPERTIES[property].label} value={displayUnitText(formatMaterialProperty(selectedMaterial, property, unitSystem))} />
                 ))}
+                <PreviewRow label="Compatible processes" value={compatibleProcesses.map((process) => process.label).join(", ")} />
+                <PreviewRow label="Apply to" value={assignedSelectionLabel} />
                 <div className="material-editor-actions">
                   <button className="secondary" type="button" onClick={() => beginEditor(selectedMaterial, false)} disabled={!onSaveCustomMaterial}>Duplicate &amp; edit</button>
                   {selectedIsCustom ? <button className="secondary" type="button" onClick={() => beginEditor(selectedMaterial, true)}>Edit</button> : null}
@@ -162,16 +163,6 @@ export function MaterialLibraryModal({
                       }}
                     >Delete</button>
                   ) : null}
-                </div>
-                <div className="material-compatible-processes">
-                  <strong>Compatible processes</strong>
-                  <ul>
-                    {compatibleProcesses.map((process) => <li key={process.id}>{process.label}</li>)}
-                  </ul>
-                </div>
-                <div className="assigned-volumes">
-                  <strong>Apply to</strong>
-                  <span>{assignedSelectionLabel}</span>
                 </div>
               </>
             )}
@@ -236,11 +227,11 @@ function MaterialEditor({ draft, unitSystem, error, onChange, onCancel, onSave }
   onSave: () => void;
 }) {
   return (
-    <div className="material-editor">
+    <div>
       <h3>Edit custom material</h3>
       <p className="material-unverified">User-supplied · unverified</p>
-      <label>Name<input value={draft.name} onChange={(event) => onChange({ name: event.currentTarget.value })} /></label>
-      <label>Category<select value={draft.category} onChange={(event) => onChange({ category: event.currentTarget.value as MaterialEditorDraft["category"] })}>
+      <label className="field">Name<input value={draft.name} onChange={(event) => onChange({ name: event.currentTarget.value })} /></label>
+      <label className="field">Category<select value={draft.category} onChange={(event) => onChange({ category: event.currentTarget.value as MaterialEditorDraft["category"] })}>
         <option value="metal">Metal</option><option value="plastic">Plastic</option><option value="composite">Composite</option><option value="resin">Resin</option>
       </select></label>
       {PROPERTY_ORDER.map((property) => (
@@ -256,7 +247,7 @@ function MaterialEditor({ draft, unitSystem, error, onChange, onCancel, onSave }
           })}
         />
       ))}
-      {draft.printProfile ? <p className="material-editor-profile">Copied {draft.printProfile.process} print profile retained.</p> : <p className="material-editor-profile">No additive profile. CNC/bulk use is unvalidated.</p>}
+      {draft.printProfile ? <p className="material-unverified">Copied {draft.printProfile.process} print profile retained.</p> : <p className="material-unverified">No additive profile. CNC/bulk use is unvalidated.</p>}
       {error ? <p className="material-editor-error" role="alert">{error}</p> : null}
       <div className="material-editor-actions"><button className="secondary" type="button" onClick={onCancel}>Cancel edit</button><button className="primary" type="button" onClick={onSave}>Save custom material</button></div>
     </div>
@@ -265,9 +256,9 @@ function MaterialEditor({ draft, unitSystem, error, onChange, onCancel, onSave }
 
 function PreviewRow({ label, value }: { label: string; value: string }) {
   return (
-    <div className="material-preview-row">
+    <div className="dialog-row">
       <span>{label}</span>
-      <strong>{displayUnitText(value)}</strong>
+      <strong>{value}</strong>
     </div>
   );
 }

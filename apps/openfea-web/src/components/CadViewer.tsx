@@ -5,7 +5,7 @@ import type { DisplayFace } from "@openfea/schema";
 import type { SolverSurfaceMesh } from "../projectFile";
 import * as THREE from "three";
 import { watchWebGlContextLoss } from "../diagnosticSink";
-import { COARSE_POINTER_QUERY, REDUCED_MOTION_QUERY, useMediaQuery } from "../hooks/useMediaQuery";
+import { COARSE_POINTER_QUERY, ONE_PICTURE_QUERY, PHONE_QUERY, REDUCED_MOTION_QUERY, useMediaQuery } from "../hooks/useMediaQuery";
 import { baseModelRotationRadians, modelRotationRadians } from "../modelOrientation";
 import { shouldBlockPreviewResultsForDisplayModel } from "../resultProvenance";
 import { surfaceDeformation } from "../resultDeformation";
@@ -25,7 +25,7 @@ import { EntryBox } from "./viewer/EntryBox";
 import { FaceCard, FaceCardAnchor } from "./viewer/FaceCard";
 import { faceNames, faceNameText, nextFace } from "./viewer/faceNames";
 import { CleanAxisGizmo } from "./viewer/gizmo/ViewCube";
-import { VIEWER_COMPACT_HEIGHT, VIEWER_COMPACT_QUERY, VIEWER_GIZMO_ALIGNMENT, VIEWER_GIZMO_COMPACT_MARGIN, VIEWER_GIZMO_COMPACT_SCALE, VIEWER_GIZMO_MARGIN, VIEWER_GIZMO_SCALE } from "./viewer/gizmo/viewCubeLayout";
+import { VIEWER_COMPACT_HEIGHT, VIEWER_GIZMO_ALIGNMENT, VIEWER_GIZMO_COMPACT_MARGIN, VIEWER_GIZMO_COMPACT_SCALE, VIEWER_GIZMO_MARGIN, VIEWER_GIZMO_SCALE } from "./viewer/gizmo/viewCubeLayout";
 import { legendDeformationLabel, resultColorScaleForField, selectedResultField } from "./viewer/legend/legendMath";
 import { ResultLegend } from "./viewer/legend/ResultLegend";
 import { boundaryMarkerScale, dimensionBoundsForDisplayModel, modelKindForDisplayModel, resultRenderBoundsForBox, solverSurfaceDisplayBoundsForDisplayModel } from "./viewer/model/displayModelBounds";
@@ -87,8 +87,9 @@ export function CadViewer(props: CadViewerProps) {
   const prefersReducedMotion = useMediaQuery(REDUCED_MOTION_QUERY);
   const coarsePointer = useMediaQuery(COARSE_POINTER_QUERY);
   const [shell, isLow] = useIsLow();
-  const isNarrow = useMediaQuery(VIEWER_COMPACT_QUERY);
-  const compactViewer = isNarrow || isLow;
+  const isPhone = useMediaQuery(PHONE_QUERY);
+  const isNarrow = useMediaQuery(ONE_PICTURE_QUERY);
+  const compactViewer = isPhone || isLow;
   // The orbit hint teaches the three gestures once, then stays gone (per browser).
   const [orbitHintDismissed, setOrbitHintDismissed] = useState(() => {
     try { return window.localStorage.getItem(ORBIT_HINT_STORAGE_KEY) === "1"; } catch { return false; }
@@ -186,12 +187,14 @@ export function CadViewer(props: CadViewerProps) {
   const [pointedFaceId, setPointedFaceId] = useState<string | null>(null);
   const [walkedFaceId, setWalkedFaceId] = useState<string | null>(null);
   const shownFaceId = pointedFaceId ?? walkedFaceId;
-  const asksForFace = (props.activeStep === "supports" || props.activeStep === "loads" || props.activeStep === "connections") && !props.captureBusy && !props.resultPlaybackPlaying;
+  const { faceCard } = props;
+  const adding = faceCard?.adding === true;
+  const asksForFace = (adding || props.activeStep === "supports" || props.activeStep === "loads" || props.activeStep === "connections") && !props.captureBusy && !props.resultPlaybackPlaying;
   const hiddenFaces = asksForFace ? hiddenFaceIds.flatMap((faceId) => faces.find(({ id }) => id === faceId) ?? []) : [];
   const walked = faces.findIndex(({ id }) => id === walkedFaceId);
+  const walkedText = walked < 0 ? null : `Face ${walked + 1} of ${faces.length}: ${faceNameText(nameOf(faces[walked]!))}${adding ? `, ${pickedFaceIds.includes(faces[walked]!.id) ? "picked" : "not picked"}` : ""}`;
   // Only a support or load has a place on its face to snap to. A view that turns under the pointer needs no search for it.
   const followsPointer = (props.activeStep === "supports" || props.activeStep === "loads") && !viewerInteracting;
-  const { faceCard } = props;
   const card = useRef<HTMLDivElement>(null);
   const entryBox = useRef<HTMLDivElement>(null);
   const [cardTakesFocus, setCardTakesFocus] = useState(false);
@@ -203,6 +206,10 @@ export function CadViewer(props: CadViewerProps) {
     if (!withKeyboard) focusView();
     props.onSelectFace(face, face.center, undefined, { intent, card: props.activeStep === "connections" ? null : place });
   };
+  const endAdding = (withKeyboard: boolean) => {
+    setCardTakesFocus(withKeyboard);
+    props.onFacesAdded?.();
+  };
   const handleViewKey = (event: KeyboardEvent<HTMLElement>) => {
     if (event.altKey || event.ctrlKey || event.metaKey) return;
     const next = nextFace(event.key, faces, walkedFaceId ?? props.selectedFaceId);
@@ -212,6 +219,8 @@ export function CadViewer(props: CadViewerProps) {
     } else if (event.key === "Enter" && walked >= 0) {
       setWalkedFaceId(null);
       pickFace(faces[walked]!, { withKeyboard: true, intent: pickedFaceIds.includes(faces[walked]!.id) ? "keep" : "replace" });
+    } else if (event.key === "Enter" && adding) {
+      endAdding(true);
     } else if (event.key === "Enter") {
       card.current?.querySelector<HTMLElement>(".primary")?.click();
     } else if (event.key === " " && walked >= 0) {
@@ -274,7 +283,7 @@ export function CadViewer(props: CadViewerProps) {
       aria-label="3D CAD viewer"
       onPointerDown={orbitHintDismissed ? undefined : dismissOrbitHint}
     >
-      <Canvas ref={canvas} className="viewer-canvas" {...(places && Compare ? { role: "img", "aria-labelledby": Compare.pictureTextId(places.inScene), "aria-hidden": !compared!.shown[places.inScene].picture } : { tabIndex: 0, role: "application", "aria-label": "The part. The arrow keys walk through its faces, Enter picks one.", onKeyDown: handleViewKey })} onBlur={() => setWalkedFaceId(null)} frameloop="demand" dpr={viewerDpr} gl={VIEWER_GL_OPTIONS} camera={{ position: [4.8, 4.8, 4.8], up: ISO_CAMERA_UP.toArray(), fov: DEFAULT_CAMERA_FOV }} onCreated={({ gl }) => { gl.localClippingEnabled = true; watchWebGlContextLoss(gl); }} onPointerMissed={(event) => { if (isEmptyClick(event)) props.onViewerMiss(); }}>
+      <Canvas ref={canvas} className="viewer-canvas" {...(places && Compare ? { role: "img", "aria-labelledby": Compare.pictureTextId(places.inScene), "aria-hidden": !compared!.shown[places.inScene].picture } : { tabIndex: 0, role: "application", "aria-label": "The part. The arrow keys walk through its faces, Enter picks one.", onKeyDown: handleViewKey })} onBlur={() => setWalkedFaceId(null)} frameloop="demand" dpr={viewerDpr} gl={VIEWER_GL_OPTIONS} camera={{ position: [4.8, 4.8, 4.8], up: ISO_CAMERA_UP.toArray(), fov: DEFAULT_CAMERA_FOV }} onCreated={({ gl }) => { gl.localClippingEnabled = true; watchWebGlContextLoss(gl); }} onPointerMissed={(event) => { if (isEmptyClick(event) && !adding) props.onViewerMiss(); }}>
         <SceneFirstFrameSignal onPainted={handleScenePainted} />
         <ProjectionCameraController projectionMode={projectionMode} controlsRef={controlsRef} />
         <SectionClippingController state={sectionPlane} bounds={sectionBounds} />
@@ -412,6 +421,7 @@ export function CadViewer(props: CadViewerProps) {
                 }}
                 onOpenEntry={props.onOpenEntry}
                 // The values of a moving result change under the pointer.
+                addingFaces={adding}
                 onAddResultProbe={props.resultPlaybackPlaying ? undefined : props.onAddResultProbe}
                 loadMarkers={props.loadMarkers}
                 supportMarkers={props.supportMarkers}
@@ -428,7 +438,7 @@ export function CadViewer(props: CadViewerProps) {
                 markerScale={markerScale}
                 onUploadedPreviewBounds={setUploadedPreviewBounds}
                 cardAt={faceCard?.at}
-                cardAnchor={faceCard && <FaceCardAnchor at={faceCard.at} element={card} compact={compactViewer} />}
+                cardAnchor={faceCard && !adding && <FaceCardAnchor at={faceCard.at} element={card} compact={compactViewer} isPhone={isPhone} />}
               />
               {props.freeBodies?.map((body, index) => <FreeMotion key={index} id={String(index)} body={body} />)}
               {showDimensionOverlay && <ModelDimensionOverlay displayModel={props.displayModel} uploadedPreviewBounds={uploadedPreviewBounds} />}
@@ -440,16 +450,18 @@ export function CadViewer(props: CadViewerProps) {
         {sectionPlane.enabled && sectionBounds ? <OpenSectionLabel bounds={sectionBounds} state={sectionPlane} /> : null}
         <SectionCap bounds={sectionBounds} color={isLightTheme ? SECTION_CAP_COLOR_LIGHT : SECTION_CAP_COLOR_DARK} />
         <DemandOrbitControls controlsRef={controlsRef} onInteractionChange={handleViewerInteractionChange} reducedMotion={prefersReducedMotion} />
-        <ViewLabelTracker store={labels} compact={compactViewer} playing={props.resultPlaybackPlaying} interacting={viewerInteracting} reducedMotion={prefersReducedMotion} controlsRef={controlsRef} box={entryBox} boxFixed={isNarrow} />
+        <ViewLabelTracker store={labels} compact={compactViewer} playing={props.resultPlaybackPlaying} interacting={viewerInteracting} reducedMotion={prefersReducedMotion} controlsRef={controlsRef} box={entryBox} isPhone={isPhone} />
         <MenuPress />
         {asksForFace && part ? <HiddenFacesTracker part={part} displayModel={props.displayModel} onFound={setHiddenFaceIds} /> : null}
         <ShiftPanControls controlsRef={controlsRef} onInteractionChange={handleViewerInteractionChange} />
-        <GizmoHelper alignment={VIEWER_GIZMO_ALIGNMENT} margin={compactViewer ? VIEWER_GIZMO_COMPACT_MARGIN : VIEWER_GIZMO_MARGIN} userData={{ openfeaCaptureExclude: true }}>
-          <CleanAxisGizmo
-            scale={compactViewer ? VIEWER_GIZMO_COMPACT_SCALE : VIEWER_GIZMO_SCALE}
-            onSelectView={(view) => setGizmoViewRequest((request) => ({ view, signal: request.signal + 1 }))}
-          />
-        </GizmoHelper>
+        {isPhone ? null : (
+          <GizmoHelper alignment={VIEWER_GIZMO_ALIGNMENT} margin={compactViewer ? VIEWER_GIZMO_COMPACT_MARGIN : VIEWER_GIZMO_MARGIN} userData={{ openfeaCaptureExclude: true }}>
+            <CleanAxisGizmo
+              scale={compactViewer ? VIEWER_GIZMO_COMPACT_SCALE : VIEWER_GIZMO_SCALE}
+              onSelectView={(view) => setGizmoViewRequest((request) => ({ view, signal: request.signal + 1 }))}
+            />
+          </GizmoHelper>
+        )}
         {viewerStatsEnabled && <ViewerRendererStatsProbe />}
       </Canvas>
       <ViewLabels store={labels} themeMode={props.themeMode} onOpenEntry={props.onOpenEntry} />
@@ -485,9 +497,9 @@ export function CadViewer(props: CadViewerProps) {
           <span>{MISSING_RESULT_SURFACE_NOTE}</span>
         </div>
       ) : null}
-      <p className={walked >= 0 ? "face-strip" : "visually-hidden"} role="status">{walked >= 0 ? `Face ${walked + 1} of ${faces.length}: ${faceNameText(nameOf(faces[walked]!))}` : null}</p>
-      {hiddenFaces.length && walked < 0 ? <HiddenFaces faces={hiddenFaces} pickedFaceIds={pickedFaceIds} nameOf={nameOf} onPoint={setPointedFaceId} onPick={(face, event) => pickFace(face, { withKeyboard: event.detail === 0, intent: pickIntentForModifiers(event) })} /> : null}
-      {faceCard ? (
+      <p className={walkedText && !adding ? "face-strip" : "visually-hidden"} role="status">{walkedText}</p>
+      {adding || (hiddenFaces.length && !walkedText) ? <HiddenFaces faces={walkedText ? [] : hiddenFaces} walkedText={walkedText} pickedFaceIds={pickedFaceIds} nameOf={nameOf} onPoint={setPointedFaceId} onPick={(face, event) => pickFace(face, { withKeyboard: event.detail === 0, intent: pickIntentForModifiers(event) })} onDone={adding ? (event) => endAdding(event.detail === 0) : undefined} /> : null}
+      {faceCard && !adding ? (
         <FaceCard
           // Another place is another card.
           key={JSON.stringify([faceCard.at, faceCard.behind])}
@@ -495,6 +507,7 @@ export function CadViewer(props: CadViewerProps) {
           element={card}
           nameOf={nameOf}
           takesFocus={cardTakesFocus}
+          isPhone={isPhone}
           onLeave={focusView}
           onPoint={setPointedFaceId}
           onPickBehind={(face, place, withKeyboard) => pickFace(face, { withKeyboard, place })}
@@ -553,7 +566,8 @@ function useIsLow() {
   const [isLow, setLow] = useState(false);
   useEffect(() => {
     const observer = new ResizeObserver(([entry]) => setLow(entry!.contentRect.height < VIEWER_COMPACT_HEIGHT));
-    observer.observe(ref.current!);
+    // Not the view itself: a low view gets the notice as a row under it, which must not keep it low.
+    observer.observe(ref.current!.parentElement!);
     return () => observer.disconnect();
   }, []);
   return [ref, isLow] as const;

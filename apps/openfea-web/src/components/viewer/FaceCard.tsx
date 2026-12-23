@@ -13,9 +13,9 @@ import { type FaceName, faceNameText } from "./faceNames";
 import { viewCubeBox } from "./gizmo/viewCubeLayout";
 import "../../styles/face-card.css";
 
-/** A card with more buttons than these would hide the part. */
+/** A card with more buttons than these in a row would hide the part. */
+const MAX_IN_ROW = { phone: 1, wide: 3 };
 const MAX_BEHIND = 3;
-const MAX_ENTRIES = 3;
 
 interface FaceCardProps {
   place: FaceCardPlace;
@@ -24,6 +24,7 @@ interface FaceCardProps {
   nameOf: (face: DisplayFace) => FaceName;
   /** Opened with the keyboard, which goes on in it. */
   takesFocus: boolean;
+  isPhone: boolean;
   /** Gives the keyboard back to the view. */
   onLeave: () => void;
   /** Shows a face through the part; null ends it. */
@@ -33,7 +34,7 @@ interface FaceCardProps {
 }
 
 /** What can be done with the picked faces, beside the click. */
-export function FaceCard({ place, element, nameOf, takesFocus, onLeave, onPoint, onPickBehind }: FaceCardProps) {
+export function FaceCard({ place, element, nameOf, takesFocus, isPhone, onLeave, onPoint, onPickBehind }: FaceCardProps) {
   const workspace = useWorkspace();
   const { selection } = workspace;
   const state = useWorkspaceState((current) => current);
@@ -55,26 +56,43 @@ export function FaceCard({ place, element, nameOf, takesFocus, onLeave, onPoint,
 
   const content = faceCardContent(workspace, state);
   if (!content) return null;
-  const { faces, named, actions, others, main, entries } = content;
+  const { faces, named, actions, extras, others, main, entries } = content;
+  const inRow = isPhone ? MAX_IN_ROW.phone : MAX_IN_ROW.wide;
   const own: Omit<FaceName, "label"> = faces.length === 1 ? nameOf(faces[0]!) : { name: `${faces.length} faces` };
   const title = named ? { name: named.name, size: own.size ?? own.name } : own;
   const behind = place.behind.flatMap((id, index) => {
     const face = state.document.displayModel?.faces.find((item) => item.id === id);
     return face ? [{ face, deeper: place.behind.slice(index + 1) }] : [];
   }).slice(0, MAX_BEHIND);
-  const moreEntries = entries.slice(MAX_ENTRIES);
+  const moreEntries = entries.slice(inRow);
+  const moreBehind = behind.slice(inRow);
   const keys = state.preferences.singleKeyShortcuts;
-  const menu = [...others, { id: "name", label: named ? "Rename…" : "Name this face…", run: () => setNaming(true) }];
+  const menu = [
+    {
+      id: "faces",
+      label: "Add faces",
+      run: () => {
+        selection.collectFaces(true);
+        onLeave();
+      }
+    },
+    ...others,
+    { id: "name", label: named ? "Rename…" : faces.length > 1 ? "Name these faces…" : "Name this face…", run: () => setNaming(true) }
+  ];
+  const buttonFor = (action: FaceAction) => <ActionButton key={action.id} action={action} main={action.id === main?.id} hint={keys} onRun={() => runFaceAction(workspace, action)} />;
 
   return (
     <div ref={element} className="face-card" role="group" aria-label={`Actions for ${faceNameText(title)}`} onMouseDown={keepFocus}>
       <div className="face-card-actions">
         <p title={faces.map((face) => nameOf(face).label).join(", ")}>
-          <strong>{title.name}</strong>
+          <strong className={named || faces.length === 1 ? undefined : "face-count"}>{title.name}</strong>
           {title.size ? <span>{title.size}</span> : null}
         </p>
-        {actions.map((action) => <ActionButton key={action.id} action={action} main={action.id === main?.id} hint={keys} onRun={() => runFaceAction(workspace, action)} />)}
-        <MenuButton label="More for this face" title="More" items={() => menu}><MoreHorizontal size={16} aria-hidden="true" /></MenuButton>
+        <div className="face-card-buttons">
+          {actions.map(buttonFor)}
+          <MenuButton label="More for this face" title="More" items={() => menu}><MoreHorizontal size={16} aria-hidden="true" /></MenuButton>
+        </div>
+        {extras.length ? <div className="face-card-buttons">{extras.map(buttonFor)}</div> : null}
       </div>
       {naming ? <NameForm name={named?.name ?? ""} onSave={(name) => (named ? selection.renameNamedSelection(named.id, name) : selection.createNamedSelection(name))} onClose={() => {
         element.current?.querySelector("button")?.focus();
@@ -83,8 +101,8 @@ export function FaceCard({ place, element, nameOf, takesFocus, onLeave, onPoint,
       {entries.length ? (
         <div className="face-card-row" role="group" aria-label="Already here">
           <span aria-hidden="true">Here:</span>
-          {entries.slice(0, MAX_ENTRIES).map(({ kind, id, label, detail }) => (
-            <button key={id} type="button" title={`Open ${label}`} onClick={() => selection.openEntry(kind, id)}><strong>{label}</strong> {detail}</button>
+          {entries.slice(0, inRow).map(({ kind, id, label, detail }) => (
+            <button key={id} type="button" title={`Open ${label}`} aria-label={isPhone && detail ? `${label}, ${detail}` : undefined} onClick={() => selection.openEntry(kind, id)}><strong>{label}</strong> {isPhone ? null : detail}</button>
           ))}
           {moreEntries.length ? <MenuButton label={`${moreEntries.length} more here`} items={() => moreEntries.map(({ kind, id, label, detail }) => ({ id, label: detail ? `${label}, ${detail}` : label, run: () => selection.openEntry(kind, id) }))}>{moreEntries.length} more</MenuButton> : null}
         </div>
@@ -92,9 +110,10 @@ export function FaceCard({ place, element, nameOf, takesFocus, onLeave, onPoint,
       {behind.length ? (
         <div className="face-card-row" role="group" aria-label="Behind it">
           <span aria-hidden="true">Behind it:</span>
-          {behind.map(({ face, deeper }) => (
-            <FaceButton key={face.id} face={face} nameOf={nameOf} onPoint={onPoint} onPick={(event) => onPickBehind(face, { at: place.at, behind: deeper }, event.detail === 0)} />
+          {behind.slice(0, inRow).map(({ face, deeper }) => (
+            <FaceButton key={face.id} face={face} sized={!isPhone || nameOf(face).name === own.name} nameOf={nameOf} onPoint={onPoint} onPick={(event) => onPickBehind(face, { at: place.at, behind: deeper }, event.detail === 0)} />
           ))}
+          {moreBehind.length ? <MenuButton label={`${moreBehind.length} more behind it`} items={() => moreBehind.map(({ face, deeper }) => ({ id: face.id, label: faceNameText(nameOf(face)), run: (withKeyboard) => onPickBehind(face, { at: place.at, behind: deeper }, withKeyboard) }))}>+{moreBehind.length}</MenuButton> : null}
         </div>
       ) : null}
     </div>
@@ -144,7 +163,7 @@ export function FaceButton({ face, picked, sized = true, nameOf, onPoint, onPick
 }
 
 /** Keeps the card beside its place on the part, after each frame. */
-export function FaceCardAnchor({ at, element, compact }: { at: readonly [number, number, number]; element: RefObject<HTMLDivElement | null>; compact: boolean }) {
+export function FaceCardAnchor({ at, element, compact, isPhone }: { at: readonly [number, number, number]; element: RefObject<HTMLDivElement | null>; compact: boolean; isPhone: boolean }) {
   const anchor = useRef<THREE.Group>(null);
   const { camera, gl } = useThree();
   // Ends together with the anchor: a frame can be drawn before other effects do.
@@ -157,7 +176,7 @@ export function FaceCardAnchor({ at, element, compact }: { at: readonly [number,
       if (!card) return;
       const canvas = gl.domElement.getBoundingClientRect();
       const { x, y } = anchor.current!.getWorldPosition(point).project(camera);
-      const obstacles = [...obstaclesIn(shell, canvas, card), viewCubeBox(canvas, compact)];
+      const obstacles = [...obstaclesIn(shell, canvas, card), ...(isPhone ? [] : [viewCubeBox(canvas, compact)])];
       const next = placeCard({ x: (x + 1) / 2 * canvas.width, y: (1 - y) / 2 * canvas.height }, { width: card.offsetWidth, height: card.offsetHeight }, { width: canvas.width, height: canvas.height, obstacles }, spot);
       spot = next.spot;
       const origin = shell.getBoundingClientRect();
@@ -165,6 +184,6 @@ export function FaceCardAnchor({ at, element, compact }: { at: readonly [number,
       card.classList.add("placed");
     };
     return addAfterEffect(place);
-  }, [camera, compact, element, gl]);
+  }, [camera, compact, element, gl, isPhone]);
   return <group ref={anchor} position={at} />;
 }

@@ -92,6 +92,10 @@ name says how many load cases, meshes, runs, poor elements or lines it holds. Th
 the row says what is going on. **Log** keeps those messages; it can be copied
 and cleared.
 
+**The Project menu** opens from the project's name in the top bar. There you
+rename the project, start, open or save one, and choose its storage, the units
+and the theme. On a phone Redo is there too.
+
 **Search** (Ctrl K, ⌘K on macOS) finds every command, section, load and support
 by name.
 
@@ -194,12 +198,15 @@ result.
   study offers **Temperature**, **Convection** and **Heat flux** instead. On a
   STEP part **Finer mesh here** opens the local size. Enter does the filled one.
 - **Here:** lists the supports and loads the face already has. Click one to open
-  it. While one is open, the card begins with **Move … here**: a click only picks
-  the face, and this button moves the load or support to it. Right after you made
-  one, Enter goes on with what the answer strip asks for instead. Of an entry on
-  several faces it moves the first, and the card says how many stay.
+  it. While one is open, the card also has **Move … here**: a click only picks
+  the face, and this button moves the load or support to it. **Add to …** beside
+  it lets the load or support act on the new face too. Right after you made one,
+  Enter goes on with what the answer strip asks for instead. Of an entry on
+  several faces **Move … here** moves the first, and the card says how many stay.
 - **Behind it:** lists the faces a straight line through your click meets
   further back. Point at one to see it through the part, click it to pick it.
+- **Add faces** under **⋯** is for several faces without a key, as on a phone. Each
+  next click or tap adds a face or takes it away. **Done** opens the card of them all.
 - **Name this face…** under **⋯** keeps the face, or all picked faces, under a
   name. The names are listed in [Geometry](#geometry).
 
@@ -216,6 +223,9 @@ of the two faces to join.
 **Not in sight:** at the edge of the view names the largest faces that are
 turned away from you while you set up supports, loads or connections. They work
 like those behind a click, so you do not have to turn the part.
+
+**On a phone** there is no view cube; the views are in the toolbar. The card shows
+one face behind and one load or support, and the others in a menu beside it.
 
 **From the keyboard**, Tab to the view. The arrow keys go through the faces and
 their names are read out. Enter picks the face and opens its card, Space adds it
@@ -279,7 +289,7 @@ face from the list under **Choose a face**. Supports and loads work the same way
   phone it stands below the part, in place of the view buttons.
 - To add a face, Ctrl-click it (⌘-click on macOS) or use **Add a face**. The same
   click or the × at its name takes it off; one face has to stay. A plain click
-  opens the card of the face, with **Move … here**.
+  opens the card of the face, with **Move … here** and **Add to …**.
 - Another **Type** keeps the size only where the number means the same. A force
   becomes a remote force with its size; as a pressure it asks for a new one. A
   type that acts on one face takes the other faces off, and says so.
@@ -375,8 +385,8 @@ because something is free to move. Then the strip says so in general words.
   so. Choosing a side in its form makes it an ordinary pressure.
 
 **Several faces.** Pick them with Ctrl-click (⌘-click on macOS) before you choose
-the type, or add them in the form. A name keeps a set of faces so that several
-supports and loads can use it.
+the type, or with **Add faces** in the menu of the card, or add them in the form.
+A name keeps a set of faces so that several supports and loads can use it.
 
 ### Load cases
 
@@ -905,8 +915,9 @@ allow it. A project that no longer fits says **Not saved in this browser**. Then
 - **Save to file** (Ctrl/⌘ S) writes a complete `.openfea.json` file. A file over
   96 MiB is saved without the values inside the material or, if that is not
   enough, without results, and OpenFEA says so.
-- **Storage** in the top bar offers an encrypted recovery copy. It is encrypted
-  in the browser, and only the encrypted data is uploaded; the key stays with
+- **Storage** in the project menu offers an encrypted recovery copy, and the
+  project's name in the top bar says **Choose storage** if you have not chosen
+  yet. The copy is encrypted in the browser, and only the encrypted data is uploaded; the key stays with
   you. Copies expire after 30 days and are used only when the browser's own copy
   is gone. All users share a daily limit (10 GiB per UTC day by default); when it
   is reached, copies are possible again after 00:00 UTC.

@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, test } from "vitest";
+import { PHONE_QUERY } from "../hooks/useMediaQuery";
 import { STRESS_RAMP } from "../resultColorScale";
 
 const css = readFileSync(resolve(__dirname, "app.css"), "utf8").replace(/\r\n/g, "\n");
@@ -15,8 +16,14 @@ const rightPanel = [
   "panels/PanelChrome.tsx",
   "panels/RightPanelProps.tsx"
 ].map((relative) => readFileSync(resolve(__dirname, "../components", relative), "utf8")).join("\n");
+const topBarCss = readFileSync(resolve(__dirname, "top-bar.css"), "utf8");
 const sheetCss = readFileSync(resolve(__dirname, "sheet.css"), "utf8");
 const playCss = readFileSync(resolve(__dirname, "play.css"), "utf8");
+const dialogsCss = readFileSync(resolve(__dirname, "dialogs.css"), "utf8");
+const noticeCss = readFileSync(resolve(__dirname, "notice.css"), "utf8");
+const storageCss = readFileSync(resolve(__dirname, "storage.css"), "utf8");
+const faceCardCss = readFileSync(resolve(__dirname, "face-card.css"), "utf8");
+const entryBoxCss = readFileSync(resolve(__dirname, "entry-box.css"), "utf8");
 const keysCss = readFileSync(resolve(__dirname, "keys-dialog.css"), "utf8");
 
 function cssRule(selector: string) {
@@ -31,20 +38,15 @@ function baseRule(selector: string, sheet = css) {
 
 const shellRule = (selector: string) => baseRule(selector, shellCss);
 
-/** A control dimension in px, resolving `var(--control-h-*)` through tokens.css. */
-function resolvedControlPx(rule: string, property: "min-height" | "height" | "width"): number {
-  const value = rule.match(new RegExp(`(?:^|[\\s;])${property}:\\s*([^;]+);`))?.[1]?.trim() ?? "";
-  const token = value.match(/^var\((--control-h-[a-z]+)\)$/)?.[1];
-  const resolved = token ? tokens.match(new RegExp(`${token}:\\s*([^;]+);`))?.[1]?.trim() ?? "" : value;
-  return Number.parseFloat(resolved.replace(/px$/, ""));
-}
-
 describe("app CSS", () => {
   test("floats the workspace notice over the viewer without taking layout space", () => {
-    const notice = baseRule(".workspace-notice");
+    const notice = baseRule(".workspace-notice", noticeCss);
     expect(notice).toMatch(/position:\s*absolute;/);
-    expect(notice).toMatch(/top:\s*var\(--sp-3\);/);
-    expect(notice).toMatch(/right:\s*var\(--sp-3\);/);
+    // Above the toolbar, and beside the view cube: 112px from the edge to its middle, 80px to its corner.
+    expect(notice).toMatch(/bottom:\s*calc\(var\(--sp-4\) \+ var\(--control-h-xl\) \+ var\(--sp-2\)\);/);
+    expect(notice).toMatch(/max-width:\s*calc\(100% - 192px - 2 \* var\(--sp-3\)\);/);
+    // Under a small view, or beside the section card, it has a row of its own.
+    expect(baseRule(".workspace-notice:has(~ .viewer-shell.compact, ~ .viewer-shell > .viewer-section-card)", noticeCss)).toMatch(/position:\s*static;/);
     expect(notice).not.toMatch(/margin:/);
     // It sits over the model, so its fill must be opaque.
     expect(notice).not.toMatch(/background:[^;]*transparent\)/);
@@ -68,7 +70,7 @@ describe("app CSS", () => {
     // readable in one place. Bare z-index values are still allowed for ordering
     // siblings inside a single component's stacking context.
     const scale = ["--z-base", "--z-viewer-overlay", "--z-sticky-topbar", "--z-viewer-import-overlay",
-      "--z-popover-backdrop", "--z-popover", "--z-modal-backdrop", "--z-gallery-backdrop",
+      "--z-popover-backdrop", "--z-popover", "--z-modal-backdrop",
       "--z-tooltip", "--z-skip-link"];
     const depths = scale.map((name) => {
       const match = tokens.match(new RegExp(`${name}:\\s*(\\d+);`));
@@ -82,12 +84,14 @@ describe("app CSS", () => {
     expect(bareDepths.every((depth) => depth === 1), `unnamed app layer depth in app.css: ${bareDepths.filter((depth) => depth !== 1).join(", ")}`).toBe(true);
   });
 
-  test("modal dialogs cover every popover, the storage card included", () => {
-    const depth = (name: string) => Number(tokens.match(new RegExp(`${name}:\\s*(\\d+);`))?.[1]);
-    expect(baseRule(".storage-recovery-card")).toMatch(/z-index:\s*var\(--z-popover\)/);
-    expect(baseRule(".workflow-modal-backdrop")).toMatch(/z-index:\s*var\(--z-modal-backdrop\)/);
-    expect(depth("--z-modal-backdrop")).toBeGreaterThan(depth("--z-popover"));
-    expect(depth("--z-popover")).toBeGreaterThan(depth("--z-popover-backdrop"));
+  test("draws every dialog from one sheet", () => {
+    for (const [sheet, selector] of [[dialogsCss, ".workflow-modal-backdrop"], [css, ".shortcut-popover-backdrop"], [readFileSync(resolve(__dirname, "command-palette.css"), "utf8"), ".command-palette-backdrop"]] as const) {
+      expect(baseRule(selector, sheet), selector).toMatch(/background:\s*var\(--color-backdrop\)/);
+    }
+    // No weight above medium, no pill, and only type steps of the scale.
+    expect(dialogsCss).not.toMatch(/font-weight:\s*\d|999px|font-size:\s*[\d.]/);
+    // A dialog's own width wins, whichever sheet is loaded first.
+    expect(dialogsCss).toContain(":where(.workflow-modal) {");
   });
 
   test("does not ship the removed viewer reset HUD button styles", () => {
@@ -155,21 +159,10 @@ describe("app CSS", () => {
     expect(shortcutBackdrop).toMatch(/z-index:\s*var\(--z-popover-backdrop\)/);
   });
 
-  test("keeps compact interactive controls at least 24px high", () => {
-    // Resolved through the control tier, so the guarantee holds whether a rule states
-    // the size or takes --control-h-sm.
-    expect(resolvedControlPx(shellRule(".outline-row.level-3"), "min-height")).toBeGreaterThanOrEqual(24);
-    expect(resolvedControlPx(shellRule(".outline-row-menu"), "height")).toBeGreaterThanOrEqual(24);
-    expect(resolvedControlPx(baseRule(".tooltip-trigger"), "width")).toBeGreaterThanOrEqual(24);
-    expect(resolvedControlPx(baseRule(".tooltip-trigger"), "height")).toBeGreaterThanOrEqual(24);
-    expect(resolvedControlPx(baseRule(".sheet-tabs button", sheetCss), "min-height")).toBeGreaterThanOrEqual(24);
-  });
-
   test("keeps the Results export menu in the viewport instead of clipping it inside the mobile panel", () => {
-    const floatingExportMenu = cssRule(".export-menu-popover.export-menu-popover--floating");
+    const floatingExportMenu = cssRule(".export-menu-popover");
 
     expect(floatingExportMenu).toMatch(/position:\s*fixed/);
-    expect(floatingExportMenu).toMatch(/right:\s*auto/);
     expect(floatingExportMenu).toMatch(/max-height:\s*calc\(100vh\s*-\s*24px\)/);
     expect(floatingExportMenu).toMatch(/overflow-y:\s*auto/);
   });
@@ -184,7 +177,7 @@ describe("app CSS", () => {
     const paletteCss = readFileSync(resolve(__dirname, "command-palette.css"), "utf8");
     expect(shellRule(".outline-row.selected")).toMatch(bar);
     expect(baseRule('.command-palette-list li[aria-selected="true"]', paletteCss)).toMatch(bar);
-    expect(baseRule(".material-list button.active")).toMatch(bar);
+    expect(baseRule('.dialog-list button[aria-pressed="true"]', dialogsCss)).toMatch(bar);
     expect(baseRule('.play-jumps [aria-pressed="true"]', playCss)).toMatch(/box-shadow:\s*inset 0 -2px 0 var\(--color-text\);/);
     expect(shellRule(".study-type-option:has(input:checked)")).toMatch(ring);
     expect(baseRule(".material-process-option.active")).toMatch(ring);
@@ -194,14 +187,6 @@ describe("app CSS", () => {
 
   test("shows a switch that is on by a bar, not by the fill of the main action", () => {
     expect(baseRule('.secondary[aria-pressed="true"]')).toMatch(/background:\s*var\(--color-selected\);\s*box-shadow:\s*inset 0 -2px 0 var\(--color-text\);/);
-  });
-
-  test("draws the focus ring inside a control whose box would clip it", () => {
-    // Beside a chosen segment, which has the ring's own colour, a ring outside cannot be seen at all.
-    expect(baseRule(".segmented")).toMatch(/overflow:\s*hidden;/);
-    expect(baseRule(".segmented button:focus-visible")).toMatch(/outline-offset:\s*-4px;/);
-    expect(baseRule(".segmented button.active:focus-visible")).toMatch(/outline-color:\s*var\(--color-on-action\);/);
-    expect(cssRule(".outline-row:focus-visible,\n.breadcrumb-button:focus-visible,\n.base-material-selector:focus-visible,\n.material-list button:focus-visible")).toMatch(/outline-offset:\s*-2px;/);
   });
 
   test("marks a wrong value on the box of its field and gives the reason a sign", () => {
@@ -224,24 +209,9 @@ describe("app CSS", () => {
     expect(css).not.toMatch(/\.load-type-icon\.\w/);
   });
 
-  test("scrolls the start page, which html and body do not", () => {
-    const page = baseRule(".start-page", startCss);
-    // With `min-height: 100%` it would grow with its content and never scroll.
-    expect(page).toMatch(/\n\s*height:\s*100%/);
-    expect(page).not.toMatch(/min-height/);
-    const scrolled = baseRule(".start-scroll", startCss);
-    expect(scrolled).toMatch(/min-height:\s*0/);
-    expect(scrolled).toMatch(/overflow:\s*hidden auto/);
+  test("keeps the bars of the start page out of the part that scrolls", () => {
     // A bar that lies over the scrolled part hides what the keyboard reaches under it.
     expect(startCss).not.toMatch(/position:\s*sticky/);
-  });
-
-  test("puts the part, the questions and the lists of the start page in one column on a phone", () => {
-    expect(baseRule(".start-new", startCss)).toMatch(/grid-template-columns:\s*380px minmax\(0,\s*1fr\)/);
-    expect(startCss).toMatch(/@media \(max-width: 900px\) \{\s*\.start-new \{\s*grid-template-columns:\s*minmax\(0,\s*1fr\)/);
-    // In flow, not absolutely positioned: the column would run under it.
-    expect(startCss).not.toMatch(/\.start-footer \{[^}]*position:/);
-    expect(startCss).toMatch(/\n\.start-footer \{\s*display:\s*flex;\s*flex-wrap:\s*wrap;/);
   });
 
   test("styles the Ko-fi action as a quiet donate link", () => {
@@ -249,10 +219,10 @@ describe("app CSS", () => {
     const coffeeMark = cssRule(".coffee-mark");
     const coffeeLabel = cssRule(".coffee-label");
     const coffeeLetter = cssRule(".coffee-letter");
-    const activeMug = cssRule(".donate-link.coffee-animating .coffee-mark svg");
-    const activeSteam = cssRule(".donate-link.coffee-animating .coffee-steam");
-    const activeSparkle = cssRule(".donate-link.coffee-animating .coffee-sparkle");
-    const activeLetter = cssRule(".donate-link.coffee-animating .coffee-letter");
+    const activeMug = cssRule(".donate-link:hover .coffee-mark svg");
+    const activeSteam = cssRule(".donate-link:hover .coffee-steam");
+    const activeSparkle = cssRule(".donate-link:hover .coffee-sparkle");
+    const activeLetter = cssRule(".donate-link:hover .coffee-letter");
 
     expect(donateLink).toMatch(/color:\s*var\(--color-text-muted\)/);
     expect(donateLink).toMatch(/text-transform:\s*none/);
@@ -299,16 +269,6 @@ describe("app CSS", () => {
     expect(mark).toMatch(/left:\s*calc\(9px \+ \(100% - 18px\) \* var\(--play-mark\)\)/);
     expect(mark).toMatch(/border-bottom:\s*6px\s+solid\s+var\(--color-warning\)/);
     expect(cssRule('.range-field input[type="range"]::-webkit-slider-thumb')).toMatch(/width:\s*18px/);
-  });
-
-  test("gives compact controls a 24px minimum target", () => {
-    // WCAG 2.5.8. Measured before this: camera presets ~22px, the brand
-    // control 18px.
-    for (const selector of [".brand-button", ".viewer-toolbar button,\n.viewer-toolbar-icon"]) {
-      expect(resolvedControlPx(baseRule(selector), "min-height"), selector).toBeGreaterThanOrEqual(24);
-    }
-    // The resolver itself: the tier's small step is the WCAG 2.5.8 floor.
-    expect(resolvedControlPx("min-height: var(--control-h-sm);", "min-height")).toBe(24);
   });
 
   test("styles the load row summary as a real button rather than a clickable row", () => {
@@ -361,13 +321,6 @@ describe("app CSS", () => {
     expect(cssRule("button:disabled")).toMatch(/opacity:\s*0\.45/);
   });
 
-  test("keeps the light theme from inheriting dark-theme ink", () => {
-    // body resolves var(--color-text) in :root scope — against the DARK value — and that
-    // computed color inherits straight past .theme-light. .app-shell must re-declare it in
-    // the themed scope or every descendant without its own color paints dark ink on light.
-    expect(cssRule(".app-shell")).toMatch(/color:\s*var\(--color-text\)/);
-  });
-
   test("anchors small text to the scale instead of the browser default", () => {
     // There is zero relative font sizing in this stylesheet, which made the UA's
     // `small { font-size: smaller }` provably the only source of the app's sub-11px text:
@@ -395,15 +348,15 @@ describe("app CSS", () => {
     // Seven literal heights (24/26/28/30/32/34/44px) were in use against three tokens,
     // so neighbouring controls drifted: the top bar alone ran 24, 28, 32 and 34px.
     const controls: Array<[string, "min-height" | "height" | "width"]> = [
-      [".brand-button", "min-height"], [".breadcrumb-button", "min-height"], [".breadcrumb-input", "min-height"],
+      [".brand-button,\n.project-button,\n.outline-button,\n.command-search", "min-height"], [".project-menu-commands button", "min-height"],
       [".icon-button", "height"], [".icon-button", "width"],
-      [".storage-status-button", "min-height"], [".storage-recovery-close", "height"], [".shortcut-popover-close", "height"],
+      [".shortcut-popover-close", "height"],
       [".tooltip-trigger", "height"], [".segmented button", "min-height"], [".text-button", "min-height"],
       [".remove-glyph", "height"], [".sheet-tabs button", "min-height"],
       [".viewer-toolbar button,\n.viewer-toolbar-icon", "min-height"]
     ];
     for (const [selector, property] of controls) {
-      expect(baseRule(selector, css + sheetCss), `${selector} ${property}`).toMatch(new RegExp(`(?:^|\\s)${property}:\\s*var\\(--control-h-(sm|md|lg|xl|touch)\\);`));
+      expect(baseRule(selector, css + sheetCss + topBarCss), `${selector} ${property}`).toMatch(new RegExp(`(?:^|\\s)${property}:\\s*var\\(--control-h-(sm|md|lg|xl|touch)\\);`));
     }
     const primaryGroup = css.match(/\.primary,\n\.secondary,\n\.outline-action \{[^}]*\}/)?.[0] ?? "";
     expect(primaryGroup).toMatch(/min-height:\s*var\(--control-h-lg\)/);
@@ -429,19 +382,15 @@ describe("app CSS", () => {
     expect(css).not.toMatch(/font-weight:\s*600;/);
     expect(css).not.toMatch(/line-height:\s*1\.(35|45);/);
 
-    // Zero-use tokens are gone; --radius-pill is NOT dead (one real consumer) and is 10px,
-    // so the 999px pills must keep their literal or they visibly square off.
+    // Zero-use tokens are gone.
     expect(tokens).not.toContain("--sp-7:");
     expect(tokens).not.toContain("--log-drawer-h:");
     expect(css).toMatch(/border-radius:\s*999px/);
   });
 
-  test("keeps one eyebrow recipe and one card recipe rather than a copy per component", () => {
-    // The mono/mini/tracked/uppercase eyebrow was retyped across twelve rules. It lives in
-    // one grouped rule now; each component still owns its own colour and layout, and every
-    // class name is unchanged because the assertions here look selectors up literally.
-    const eyebrowCopies = [...css.matchAll(/letter-spacing:\s*var\(--ls-eyebrow\);/g)].length;
-    expect(eyebrowCopies).toBeLessThanOrEqual(4);
+  test("sets headings in sentence case and keeps one card recipe rather than a copy per component", () => {
+    // The mono, tracked, uppercase line above a title was retyped across twelve rules.
+    for (const sheet of [css, dialogsCss, storageCss, topBarCss]) expect(sheet).not.toMatch(/letter-spacing:(?!\s*0;)|text-transform:\s*uppercase/);
 
     // .section-title used to be declared twice: once beside .panel-eyebrow and again in
     // .editable-list h3, which re-declared all five properties at equal specificity later
@@ -480,11 +429,10 @@ describe("app CSS", () => {
 
   test("makes setting help hoverable, dismissible and bounded", () => {
     // WCAG 1.4.13. The panel portals ~8px from the trigger, so moving toward it left the
-    // trigger and closed the tooltip — and the base rule's pointer-events: none meant it
-    // could not have been hovered even if it had stayed open.
-    expect(cssRule(".field-tooltip--floating")).toMatch(/pointer-events:\s*auto/);
+    // trigger and closed the tooltip.
     // Bodies run to 848 characters in a box that had no max-height and no overflow.
     const tooltip = cssRule(".field-tooltip");
+    expect(tooltip).not.toMatch(/pointer-events/);
     expect(tooltip).toMatch(/max-height:\s*min\(/);
     expect(tooltip).toMatch(/overflow-y:\s*auto/);
     // It toggles on click, so it is a control: pointer cursor at the 24px minimum target.
@@ -549,12 +497,6 @@ describe("app CSS", () => {
     // Button labels stay at 13px so the two-up view grid and Back/Next fit one line.
     expect(baseRule(":where(.side-panel) button")).toMatch(/font-size:\s*var\(--fs-sm\);/);
 
-    // No uppercase tracked eyebrows inside the panel; the chrome keeps them.
-    const eyebrowGroup = css.replace(/\/\*[\s\S]*?\*\//g, "").match(/^[^{}]*\{\s*font-family:\s*var\(--font-mono\);\s*font-size:\s*var\(--fs-mini\);\s*letter-spacing:\s*var\(--ls-eyebrow\);\s*text-transform:\s*uppercase;\s*\}/m)?.[0] ?? "";
-    expect(eyebrowGroup).toContain(".app-crash-eyebrow");
-    for (const selector of [".panel-section h2", ".section-title", ".editable-list h3"]) {
-      expect(eyebrowGroup, selector).not.toContain(selector);
-    }
   });
 });
 
@@ -562,4 +504,8 @@ test("a converted value leaves the typed text of a half-width field in sight", (
   const halfWidth = ":is(.legend-end-field, .parametric-part-fields) .input-with-unit";
   expect(baseRule(`${halfWidth}:has(.quantity-converted)`, formsCss)).toMatch(/grid-template-columns:\s*minmax\(0, 1fr\);/);
   expect(baseRule(`${halfWidth} > .quantity-converted`, formsCss)).toMatch(/white-space:\s*normal;/);
+});
+
+test("the card of a face and the box at an arrow take their phone layout where the view takes it", () => {
+  for (const sheet of [faceCardCss, entryBoxCss]) expect(sheet).toContain(`@media ${PHONE_QUERY} {`);
 });

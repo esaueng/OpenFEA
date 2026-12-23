@@ -1,5 +1,5 @@
 import { ChevronDown, Ellipsis } from "lucide-react";
-import { ONE_COLUMN_QUERY, useMediaQuery } from "../../hooks/useMediaQuery";
+import { ONE_COLUMN_QUERY, ONE_PICTURE_QUERY, useMediaQuery } from "../../hooks/useMediaQuery";
 import { comparableStudies, runHistoryTable, runName, runRecordsOf } from "../../runHistory";
 import { otherSide, type ComparedSideId, type ComparisonState } from "../../state/comparison";
 import { studyById } from "../../state/projectDocument";
@@ -8,7 +8,6 @@ import { useWorkspace, useWorkspaceState } from "../../state/workspace";
 import { studyOf, type WorkspaceState } from "../../state/workspaceState";
 import { displayUnitText } from "../../unitDisplay";
 import { MenuButton, type PopupMenuItem } from "../ui/PopupMenu";
-import { VIEWER_COMPACT_QUERY } from "../viewer/gizmo/viewCubeLayout";
 import { useFittingStep } from "../workspace/ResultBar";
 import "../../styles/compare.css";
 
@@ -65,7 +64,7 @@ export function CompareBar() {
   const singleKeys = useWorkspaceState((state) => state.preferences.singleKeyShortcuts);
   const showDeformed = useWorkspaceState((state) => state.viewer.showDeformed);
   const showElementEdges = useWorkspaceState((state) => state.viewer.showElementEdges);
-  const isPhone = useMediaQuery(VIEWER_COMPACT_QUERY);
+  const isPhone = useMediaQuery(ONE_PICTURE_QUERY);
   const { shown, alone } = comparison;
   const { cases, pictured, mode } = shown;
   const { ref, step, keepFocus } = useFittingStep(SHORT, JSON.stringify([shown.left.runName, shown.right.runName, mode, cases, shown.left.caseId, shown.right.caseId, isPhone]));

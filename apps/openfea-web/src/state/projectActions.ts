@@ -224,7 +224,7 @@ export function createProjectActions(runtime: WorkspaceRuntime, services: Projec
       extension === "step" || extension === "stp" ? "Reading the model and checking its STEP topology..." : "Reading the model..."
     ));
     const stopped = run.active ? " The simulation that was running was stopped." : "";
-    const fail = (message: string, kept = "") => store.update((state) => withMessage(patchSlice(state, "notices", { importError: `${message}${kept}${stopped}` }), message));
+    const fail = (message: string, kept = "") => store.update((state) => withMessage(patchSlice(state, "notices", { importError: `${message}${kept}${stopped}` }), `${message}${kept}${stopped}`));
     const isForeign = isStepOfAnotherProgram(file);
     try {
       const outcome = await replace((signal, isCurrent) => services.uploadModel(project.id, file, project, { signal, isCurrent }), (response) => show(response, { replaces: "geometry" }));
@@ -233,7 +233,7 @@ export function createProjectActions(runtime: WorkspaceRuntime, services: Projec
       if (outcome === "overtaken") say(runtime, `${file.name} was not loaded because its project was closed or given another model.`);
     } catch (error) {
       trackDetail("error_import");
-      fail(errorMessage(error, "Could not read the model."), " The current model, study, and results were kept.");
+      fail(errorMessage(error, "Could not read the model."), " Your project is unchanged.");
     } finally {
       setTimeout(() => {
         store.update((state) => (state.imports.active?.id === id ? patchSlice(state, "imports", { active: null }) : state));
@@ -448,7 +448,7 @@ function workspaceForProject(state: WorkspaceState, response: SampleProjectRespo
     playback: { ...fresh.playback, fps: state.playback.fps, reverseLoop: state.playback.reverseLoop },
     mesh: IDLE_MESH,
     imports: { ...state.imports, sizeQuestion: null },
-    notices: { ...fresh.notices, openNote: response.notice ?? null },
+    notices: fresh.notices,
     storage: { ...state.storage, recoveryNeeded: false }
   });
   return withMessage(patchSlice(opened, "navigation", { activeStep: step ?? (data ? "results" : "model") }), response.message ?? "Project opened.");

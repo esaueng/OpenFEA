@@ -90,7 +90,7 @@ export function createRunController(runtime: WorkspaceRuntime, services: RunServ
       ...current,
       playback: { ...current.playback, playing: false },
       // Dismissing the notice for an earlier run was not about this one.
-      notices: { ...current.notices, failed: null, openNote: null },
+      notices: { ...current.notices, failed: null },
       run: { ...IDLE_RUN, active: { studyId: study.id, runId: null }, phase: "Starting simulation run." }
     }, "Starting simulation run."), runDiagnosticsMessage(study, displayModel)));
 
@@ -238,7 +238,7 @@ export function createRunController(runtime: WorkspaceRuntime, services: RunServ
       try {
         const held = session.data.variants.find((candidate) => candidate.id === variantId);
         // A run of this browser can have the id that the file names, but its results did not come with the file.
-        if (!held && resultsCameWithFile(session)) throw new Error("The project file does not hold the results of this load case. Run the simulation to see them.");
+        if (!held && resultsCameWithFile(session)) throw new Error("The project file does not hold the results of this load case, so run the simulation to see them.");
         const variant = held ?? await services.getRunVariant(runId, variantId);
         if (request !== variantGeneration) return;
         store.update((current) => {

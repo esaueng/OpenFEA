@@ -93,3 +93,13 @@ test("a side of a connection is picked without a card", () => {
   press("Enter");
   expect(onSelectFace.mock.lastCall![3]).toEqual({ intent: "replace", card: null });
 });
+
+test("while faces are added the walk says whether its face is picked, beside the number and Done", () => {
+  const { press, told } = show({ selectedFaceId: faces[0]!.id, additionalSelectedFaceIds: [faces[1]!.id], faceCard: { at: faces[0]!.center, behind: [], adding: true } });
+  press("ArrowRight");
+  expect(told()).toMatch(/^Face 2 of .+, picked$/);
+  press("ArrowRight");
+  expect(told()).toMatch(/^Face 3 of .+, not picked$/);
+  expect(screen.getByText("2 faces")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Done" })).toBeTruthy();
+});

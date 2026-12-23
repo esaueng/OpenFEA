@@ -1,12 +1,17 @@
 import type { DisplayFace } from "@openfea/schema";
 import { describe, expect, test } from "vitest";
 import { formatStepFaceAreaMm2 } from "../../stepFaceLabels";
-import { viewerFaceLabel, viewerOrbitHint } from "./viewerText";
+import { addFaceHint, viewerFaceLabel, viewerOrbitHint } from "./viewerText";
 
 test("the orbit hint names the gestures of the pointer in hand", () => {
   expect(viewerOrbitHint(false)).toContain("right-drag to pan");
   expect(viewerOrbitHint(true)).toContain("two-finger drag to pan");
   expect(viewerOrbitHint(true)).not.toContain("scroll");
+});
+
+test("the hint for one more face names Ctrl only where there is a mouse", () => {
+  expect(addFaceHint("L1", false)).toContain("Ctrl/Cmd-click");
+  expect(addFaceHint("L1", true)).toBe("Or tap a face on the part and choose Add to L1.");
 });
 
 describe("face labels", () => {

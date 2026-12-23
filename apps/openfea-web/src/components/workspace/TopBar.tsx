@@ -1,21 +1,21 @@
 import { useMemo } from "react";
-import { CloudUpload, HardDrive, PanelLeft, RotateCcw, Search } from "lucide-react";
+import { ArrowLeft, PanelLeft, RotateCcw, Search } from "lucide-react";
 import type { Project } from "@openfea/schema";
-import type { CloudBackupPreference } from "../../cloudBackup";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { useWorkspace, useWorkspaceState } from "../../state/workspace";
 import { OpenFeaLogoMark } from "../OpenFeaLogoMark";
 import { ProjectMenu } from "../ProjectMenu";
 import { currentPlace } from "./OutlinePane";
-import { ProjectNameChip } from "./ProjectNameChip";
+import "../../styles/top-bar.css";
 
-/** Below this width the outline opens over the viewer instead of beside it. Matches shell.css. */
+/** Below this width the outline opens over the viewer instead of beside it. Matches top-bar.css. */
 export const OUTLINE_DRAWER_QUERY = "(max-width: 1180px)";
 
 export function TopBar({ project, hasStudy }: { project: Project; hasStudy: boolean }) {
   const workspace = useWorkspace();
   const { documents, projects, library, persistence, select, openPopover, togglePopover } = workspace;
   const popover = useWorkspaceState((state) => state.popover);
+  const storage = useWorkspaceState((state) => state.storage);
   const themeMode = useWorkspaceState((state) => state.preferences.themeMode);
   const canUndo = useWorkspaceState(select.canUndo);
   const canRedo = useWorkspaceState(select.canRedo);
@@ -24,39 +24,28 @@ export function TopBar({ project, hasStudy }: { project: Project; hasStudy: bool
   return (
     <header className="topbar">
       {hasStudy ? <OutlineButton /> : null}
-      <button className="brand brand-button" type="button" onClick={projects.showStart} title="Back to start menu" aria-label="Back to start menu">
-        <OpenFeaLogoMark />OpenFEA <span className="beta-tag">Beta</span>
+      <button className="brand-button" type="button" onClick={projects.showStart} title="Back to start page" aria-label="Back to start page">
+        <ArrowLeft className="brand-back" size={18} aria-hidden="true" />
+        <OpenFeaLogoMark /><span>OpenFEA <small>Beta</small></span>
       </button>
-      <div className="topbar-divider topbar-divider-project" />
-      <div className="breadcrumb">
-        <ProjectNameChip name={project.name} onRename={documents.renameProject} />
-      </div>
-      {hasStudy ? (
-        <button className="command-search" type="button" aria-label="Search commands" aria-haspopup="dialog" title="Search commands (Ctrl/Cmd K)" onClick={() => openPopover("commands")}>
-          <Search size={15} aria-hidden="true" /><span>Search commands</span><kbd>Ctrl K</kbd>
-        </button>
-      ) : null}
-      <div className="topbar-tools" aria-label="Workspace tools">
-        <div className="history-tools" role="group" aria-label="Undo and redo">
-          <button className="icon-button history-button" type="button" title={undoLabel ? `Undo: ${undoLabel}` : "Undo last change"} aria-label="Undo last change" disabled={!canUndo} onClick={documents.undo}>
-            <RotateCcw size={18} aria-hidden="true" />
-          </button>
-          <button className="icon-button history-button" type="button" title={redoLabel ? `Redo: ${redoLabel}` : "Redo last change"} aria-label="Redo last change" disabled={!canRedo} onClick={documents.redo}>
-            <RotateCcw className="redo-icon" size={18} aria-hidden="true" />
-          </button>
-        </div>
-      </div>
       <div className="project-menu-anchor">
         <ProjectMenu
           open={popover === "project"}
           onToggle={() => togglePopover("project")}
           onClose={() => openPopover(null)}
+          name={project.name}
+          onRename={documents.renameProject}
+          redoLabel={canRedo ? redoLabel : undefined}
+          onRedo={documents.redo}
           library={library}
           openProjectId={persistence.openProjectId()}
           onNewProject={projects.showStart}
           onOpenProjectFile={(file) => void projects.openFile(file)}
           onOpenStored={(id) => void projects.openStored(id)}
           onSaveToFile={() => void projects.saveToFile()}
+          storagePreference={storage.preference}
+          storageNeeded={storage.recoveryNeeded && storage.preference === null}
+          onOpenStorage={() => openPopover("storage")}
           themeMode={themeMode}
           unitSystem={project.unitSystem}
           onThemeModeChange={workspace.setTheme}
@@ -65,7 +54,19 @@ export function TopBar({ project, hasStudy }: { project: Project; hasStudy: bool
           onOpenShortcutGuide={() => openPopover("shortcuts")}
         />
       </div>
-      <StorageButton open={popover === "storage"} onToggle={() => togglePopover("storage")} />
+      {hasStudy ? (
+        <button className="command-search" type="button" aria-label="Search commands" aria-haspopup="dialog" title="Search commands (Ctrl/Cmd K)" onClick={() => openPopover("commands")}>
+          <Search size={16} aria-hidden="true" /><span>Search commands</span><kbd>Ctrl K</kbd>
+        </button>
+      ) : null}
+      <div className="history-tools" role="group" aria-label="Undo and redo">
+        <button className="icon-button" type="button" title={undoLabel ? `Undo: ${undoLabel}` : "Undo last change"} aria-label="Undo last change" disabled={!canUndo} onClick={documents.undo}>
+          <RotateCcw aria-hidden="true" />
+        </button>
+        <button className="icon-button redo-button" type="button" title={redoLabel ? `Redo: ${redoLabel}` : "Redo last change"} aria-label="Redo last change" disabled={!canRedo} onClick={documents.redo}>
+          <RotateCcw className="redo-icon" aria-hidden="true" />
+        </button>
+      </div>
     </header>
   );
 }
@@ -90,31 +91,4 @@ function OutlineButton() {
       {drawer ? <span>{place}</span> : null}
     </button>
   );
-}
-
-function StorageButton({ open, onToggle }: { open: boolean; onToggle: () => void }) {
-  const preference = useWorkspaceState((state) => state.storage.preference);
-  const { label, spoken } = storageStatus(preference);
-  return (
-    <button
-      className={`storage-status-button ${preference ?? "unselected"}`}
-      type="button"
-      aria-label={`Project storage: ${spoken}`}
-      aria-expanded={open}
-      aria-controls="project-storage-notice"
-      title="Review project storage choice"
-      onClick={onToggle}
-    >
-      {preference === "cloud" ? <CloudUpload size={15} aria-hidden="true" /> : <HardDrive size={15} aria-hidden="true" />}
-      <span>{label}</span>
-    </button>
-  );
-}
-
-function storageStatus(preference: CloudBackupPreference | null): { label: string; spoken: string } {
-  switch (preference) {
-    case "cloud": return { label: "Recovery on", spoken: "recovery on" };
-    case "local": return { label: "Local only", spoken: "local only" };
-    case null: return { label: "Storage", spoken: "choose storage" };
-  }
 }

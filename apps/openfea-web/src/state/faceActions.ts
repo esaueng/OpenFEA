@@ -1,9 +1,9 @@
-import type { DisplayFace, Study } from "@openfea/schema";
-import { CONSTRAINT_DEFINITIONS, LOAD_DEFINITIONS, selectionRefsFor, STUDY_TYPES } from "@openfea/study-core";
+import type { DisplayFace, DisplayModel, Study } from "@openfea/schema";
+import { boundaryDefinition, CONSTRAINT_DEFINITIONS, LOAD_DEFINITIONS, selectionRefsFor, STUDY_TYPES } from "@openfea/study-core";
 import { bearingAxis } from "../bearingFaces";
 import { isLocalSizableFace } from "../meshLocalSizing";
 import { managedNamedSelections, selectionFaceIds } from "../namedSelections";
-import { entryOf, placeProblem, type EntryType } from "./entryCommands";
+import { addFacesToEntry, entryOf, placeProblem, type EntryType } from "./entryCommands";
 import { navigateToStep } from "./navigation";
 import type { EntryKind } from "./outline";
 import { say } from "./runtime";
@@ -29,6 +29,8 @@ export interface FaceCardContent {
   named: { id: string; name: string } | null;
   /** On the card itself; the others are in its menu. */
   actions: FaceAction[];
+  /** What this place alone offers: something with the open entry, or the value of the result here. */
+  extras: FaceAction[];
   others: FaceAction[];
   /** What Enter does. */
   main: FaceAction | undefined;
@@ -61,20 +63,21 @@ export function faceCardContent(workspace: FaceWorkspace, state: WorkspaceState)
     ...(faces.length === 1 && isLocalSizableFace(faces[0]) ? [{ id: "local_size", label: "Finer mesh here", unavailable: state.mesh.active || state.mesh.convergence ? "The part is being meshed. Wait until that has ended, or stop it." : undefined, run: () => refineHere(workspace, faces[0]!.id) }] : [])
   ];
   const probe = activeStep === "results" ? state.selection.card?.probe : undefined;
-  const first = moveAction(workspace, state, study, faces[0]!) ?? (probe && {
+  const withEntry = openEntryActions(workspace, state, study, faces, displayModel);
+  const extras = withEntry.length || !probe ? withEntry : [{
     id: "read",
     label: "Read the value here",
     run: () => {
       viewer.addProbe(probe);
       selection.releasePicks();
     }
-  });
+  }];
   const usual = state.drafts.nextType ?? { supports: constraintTypes[0], loads: loadTypes[0], mesh: "local_size" }[activeStep as string];
   // Elsewhere, Enter answers what the strip asks. So it does after an entry was made here, which stays where it was put.
   const asked = { support: constraintTypes[0], load: loadTypes[0] }[select.gaps(state)[0]?.missing as string];
   const isJustMade = state.navigation.openEntry !== null && state.navigation.openEntry.id === state.drafts.madeEntryId;
   const answer = isJustMade ? offered.find(({ id }) => id === asked) : undefined;
-  const main = answer ?? first ?? offered.find(({ id }) => id === (usual ?? asked));
+  const main = answer ?? extras[0] ?? offered.find(({ id }) => id === (usual ?? asked));
   const isOnCard = ({ id }: FaceAction) => id in ON_CARD || id === main?.id;
   return {
     faces,
@@ -82,7 +85,8 @@ export function faceCardContent(workspace: FaceWorkspace, state: WorkspaceState)
       const members = new Set(selectionFaceIds(study, id));
       return members.size === faceIds.length && faceIds.every((faceId) => members.has(faceId));
     }) ?? null,
-    actions: [...(answer ? [answer] : []), ...(first ? [first] : []), ...offered.filter((item) => isOnCard(item) && item !== answer)],
+    actions: [...(answer ? [answer] : []), ...offered.filter((item) => isOnCard(item) && item !== answer)],
+    extras,
     others: offered.filter((item) => !isOnCard(item)),
     main,
     entries
@@ -120,18 +124,19 @@ function facesOfEntry(study: Study, kind: EntryKind, id: string): string[] {
   return refs.flatMap((ref) => (typeof ref === "string" ? selectionFaceIds(study, ref) : []));
 }
 
-/** Puts the open entry on the picked face, unless it acts there or has no place on a face. */
-function moveAction({ entries, select }: FaceWorkspace, state: WorkspaceState, study: Study, face: DisplayFace): FaceAction | undefined {
+/** Puts the open entry on the picked face, or adds the picked faces to those it has. */
+function openEntryActions({ entries, select }: FaceWorkspace, state: WorkspaceState, study: Study, faces: readonly DisplayFace[], displayModel: DisplayModel): FaceAction[] {
   const { openEntry } = state.navigation;
   const entry = openEntry && entryOf(study, openEntry);
   const ownFaces = openEntry ? facesOfEntry(study, openEntry.kind, openEntry.id) : [];
-  if (!openEntry || !entry || !ownFaces.length || entry.type === "gravity" || ownFaces.includes(face.id)) return undefined;
-  return {
-    id: "move",
-    label: `Move ${select.openRow(state)?.label} here`,
-    detail: facesThatStay(entry) ?? undefined,
-    run: () => void entries.move(openEntry, face)
-  };
+  const others = faces.filter(({ id }) => !ownFaces.includes(id));
+  if (!openEntry || !entry || !ownFaces.length || entry.type === "gravity" || !others.length) return [];
+  const name = select.openRow(state)?.label;
+  const added = boundaryDefinition(entry.type).multiFace ? addFacesToEntry(study, openEntry, others, displayModel) : null;
+  return [
+    ...(faces.length === 1 ? [{ id: "move", label: `Move ${name} here`, detail: facesThatStay(entry) ?? undefined, run: () => void entries.move(openEntry, faces[0]!) }] : []),
+    ...(added ? [{ id: "add", label: `Add to ${name}`, unavailable: "rejected" in added ? added.rejected : undefined, run: () => void entries.addFaces(openEntry, others) }] : [])
+  ];
 }
 
 /** Opens the mesh section, where the picked face gets a size with the cursor in it. */

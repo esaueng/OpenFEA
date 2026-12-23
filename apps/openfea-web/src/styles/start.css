@@ -21,7 +21,7 @@
 
 .start-bar {
   flex: none;
-  height: 40px;
+  height: var(--topbar-h);
   display: flex;
   align-items: center;
   gap: var(--sp-2);
@@ -197,10 +197,6 @@
 
 .start-question-list label:not(:has(:disabled)):hover {
   background: var(--color-surface-hover);
-}
-
-.start-question-list input {
-  margin: 0;
 }
 
 .start-question-list label:has(:checked) > span {

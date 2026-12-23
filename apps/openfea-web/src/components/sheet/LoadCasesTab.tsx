@@ -109,7 +109,7 @@ export function LoadCasesTab({ study }: { study: Study }) {
     if (!column) return;
     const keys: Record<string, () => void> = {
       F2: () => edit(`name:${column.id}`),
-      Delete: () => menuItems(column).find(({ id, unavailable }) => id === "delete" && !unavailable)?.run(),
+      Delete: () => menuItems(column).find(({ id, unavailable }) => id === "delete" && !unavailable)?.run(true),
       ContextMenu: () => openMenu(column, cell),
       ...(event.shiftKey ? { F10: () => openMenu(column, cell) } : {})
     };

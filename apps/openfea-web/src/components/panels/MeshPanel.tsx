@@ -90,7 +90,7 @@ export function MeshPanel({ project, displayModel, study, selectedFace, meshShow
             <span style={{ width: `${Math.round(((meshPhaseProgress.phaseIndex + 1) / meshPhaseProgress.phaseCount) * 100)}%` }} />
             <strong className="progress-label">{meshPhaseProgress.phaseIndex + 1} / {meshPhaseProgress.phaseCount}</strong>
           </div>
-          <p className="panel-copy mesh-progress-message">{meshPhaseProgress.message}</p>
+          <p className="panel-copy">{meshPhaseProgress.message}</p>
         </>
       )}
       {meshSummary && (

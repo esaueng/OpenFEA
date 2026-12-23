@@ -17,6 +17,7 @@ import { SETTING_HELP, type SettingHelpId, type SettingHelpVisual } from "../../
 
 import { getViewportTooltipPosition } from "../../tooltipPosition";
 import { displayUnitText, forceForUnits, formatDisplayNumber, type UnitSystem } from "../../unitDisplay";
+import "../../styles/notice.css";
 
 export const useIsomorphicLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
 
@@ -36,16 +37,13 @@ export function WorkspaceNoticeBanner({ notice, activeStep, onDismiss, onGoToSte
   return (
     <div className={`workspace-notice ${notice.tone}`} role={notice.tone === "error" ? "alert" : "status"}>
       {notice.tone === "success" ? <Check size={16} aria-hidden="true" /> : <AlertTriangle size={16} aria-hidden="true" />}
-      <div className="workspace-notice-body">
-        <strong>{notice.title}</strong>
-        <p>{notice.message}</p>
-        {showStepLink && (
-          <button type="button" className="text-button" onClick={() => notice.step && onGoToStep?.(notice.step)}>
-            Go to {notice.stepLabel ?? notice.step}
-          </button>
-        )}
-      </div>
-      {onDismiss && <button type="button" className="remove-glyph" aria-label="Dismiss notice" onClick={onDismiss}><X size={16} /></button>}
+      <p><strong>{notice.title}</strong>. {notice.message}</p>
+      {showStepLink && (
+        <button type="button" className="text-button" onClick={() => notice.step && onGoToStep?.(notice.step)}>
+          Go to {notice.stepLabel ?? notice.step}
+        </button>
+      )}
+      {onDismiss && <button type="button" className="remove-glyph" aria-label="Dismiss notice" onClick={onDismiss}><X size={16} aria-hidden="true" /></button>}
     </div>
   );
 }
@@ -105,8 +103,7 @@ export function SettingHelpTrigger({ helpId }: { helpId: SettingHelpId }) {
   const closeTimerRef = useRef(0);
 
   /* WCAG 1.4.13 Hoverable: the panel portals ~8px from the trigger, so moving the pointer
-     toward it left the trigger and closed the tooltip before it could be reached — and
-     .field-tooltip's `pointer-events: none` meant it could not be hovered anyway. The
+     toward it left the trigger and closed the tooltip before it could be reached. The
      grace period spans the gap; the portaled node cancels it on enter. */
   const cancelClose = () => window.clearTimeout(closeTimerRef.current);
   const closeSoon = () => {
@@ -183,7 +180,7 @@ export function SettingHelpTrigger({ helpId }: { helpId: SettingHelpId }) {
           <span
             ref={tooltipRef}
             id={tooltipId}
-            className="field-tooltip field-tooltip--floating"
+            className="field-tooltip"
             role="tooltip"
             style={tooltipStyle}
             onMouseEnter={cancelClose}

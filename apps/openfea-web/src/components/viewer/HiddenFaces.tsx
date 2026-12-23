@@ -41,21 +41,37 @@ export function HiddenFacesTracker({ part, displayModel, onFound }: { part: Part
   return null;
 }
 
-export function HiddenFaces({ faces, pickedFaceIds, nameOf, onPoint, onPick }: {
+/** The faces that cannot be clicked from here, and while faces are added to the picked ones, how many there are. */
+export function HiddenFaces({ faces, walkedText, pickedFaceIds, nameOf, onPoint, onPick, onDone }: {
   faces: readonly DisplayFace[];
+  /** The face that the arrow keys have reached. */
+  walkedText: string | null;
   pickedFaceIds: readonly string[];
   nameOf: (face: DisplayFace) => FaceName;
   onPoint: (faceId: string | null) => void;
   onPick: (face: DisplayFace, event: MouseEvent) => void;
+  /** Ends the adding of faces. */
+  onDone?: (event: MouseEvent) => void;
 }) {
   useEffect(() => () => onPoint(null), [onPoint]);
   const names = faces.map((face) => nameOf(face).name);
   return (
-    <div className="face-strip" role="group" aria-label="Faces that are not in sight">
-      <span aria-hidden="true">Not in sight:</span>
-      {faces.map((face, index) => (
-        <FaceButton key={face.id} face={face} picked={pickedFaceIds.includes(face.id)} sized={names.indexOf(names[index]!) !== names.lastIndexOf(names[index]!)} nameOf={nameOf} onPoint={onPoint} onPick={(event) => onPick(face, event)} />
-      ))}
+    <div className="face-strip">
+      {onDone ? (
+        <>
+          {walkedText ? <span aria-hidden="true">{walkedText}.</span> : null}
+          <strong>{pickedFaceIds.length === 1 ? `1 face${walkedText ? "" : ". Pick the others."}` : `${pickedFaceIds.length} faces`}</strong>
+          <button type="button" onClick={onDone}>Done</button>
+        </>
+      ) : null}
+      {faces.length ? (
+        <div role="group" aria-label="Faces that are not in sight">
+          <span aria-hidden="true">Not in sight:</span>
+          {faces.map((face, index) => (
+            <FaceButton key={face.id} face={face} picked={pickedFaceIds.includes(face.id)} sized={names.indexOf(names[index]!) !== names.lastIndexOf(names[index]!)} nameOf={nameOf} onPoint={onPoint} onPick={(event) => onPick(face, event)} />
+          ))}
+        </div>
+      ) : null}
     </div>
   );
 }

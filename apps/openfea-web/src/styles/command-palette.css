@@ -6,7 +6,7 @@
   align-items: flex-start;
   justify-content: center;
   padding: min(12vh, 96px) var(--sp-4) var(--sp-4);
-  background: rgba(0, 0, 0, 0.4);
+  background: var(--color-backdrop);
 }
 
 .command-palette {

@@ -460,7 +460,6 @@ export function createWorkspaceSelectors() {
     (notices, storage, shownRunId) => workspaceNoticeFor({
       importError: notices.importError,
       failed: notices.failed,
-      openNote: notices.openNote,
       readyRunId: notices.readyRunId === shownRunId ? notices.readyRunId : null,
       storageWarning: storageWarningFor(storage),
       dismissedKey: notices.dismissedKey
@@ -545,9 +544,9 @@ export function createWorkspaceSelectors() {
 }
 
 function storageWarningFor({ saveFailed, recoveryNeeded, preference }: WorkspaceState["storage"]): string | null {
-  if (saveFailed) return "Recent changes could not be stored. Save the project to a file before you close this page.";
+  if (saveFailed) return "Save the recent changes to a file before you close this page.";
   // The user already chose what happens to results this browser cannot keep.
-  if (recoveryNeeded && preference === null) return "The latest results are too large for this browser's storage. Save the project to a file to keep them.";
+  if (recoveryNeeded && preference === null) return "The latest results are too large. Save the project to a file to keep them.";
   return null;
 }
 

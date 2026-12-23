@@ -191,7 +191,7 @@ export function ResultExportMenu({ items }: { items: ResultExportItem[] }) {
       </button>
       {open && typeof document !== "undefined" && createPortal(
         <div
-          className="export-menu-popover export-menu-popover--floating"
+          className="export-menu-popover"
           role="menu"
           aria-label="Export formats"
           ref={menuRef}

@@ -21,7 +21,7 @@ afterEach(() => {
 const nameOf = ({ label }: DisplayFace) => ({ name: label, size: "60 × 40 mm", label: `${label} in the lists` });
 
 /** The card of these faces of the bracket, in Supports or another section. */
-async function show(faceIds: string[], { behind = [], takesFocus = false, step = "supports" }: { behind?: string[]; takesFocus?: boolean; step?: StepId } = {}) {
+async function show(faceIds: string[], { behind = [], takesFocus = false, step = "supports", isPhone = false }: { behind?: string[]; takesFocus?: boolean; step?: StepId; isPhone?: boolean } = {}) {
   const workspace = createWorkspace();
   const { store, selection } = workspace;
   const sample = await sampleWorkspace("static_stress", { navigation: { activeStep: step } });
@@ -32,7 +32,7 @@ async function show(faceIds: string[], { behind = [], takesFocus = false, step =
   const on = { onLeave: vi.fn(), onPoint: vi.fn(), onPickBehind: vi.fn() };
   const element = createRef<HTMLDivElement>();
   // The view takes the card away once nothing asks for it.
-  const View = () => useWorkspaceState((state) => state.selection.card !== null) && <FaceCard place={place} element={element} nameOf={nameOf} takesFocus={takesFocus} {...on} />;
+  const View = () => useWorkspaceState((state) => state.selection.card !== null) && <FaceCard place={place} element={element} nameOf={nameOf} takesFocus={takesFocus} isPhone={isPhone} {...on} />;
   render(<StrictMode><WorkspaceContext value={workspace}><View /></WorkspaceContext></StrictMode>);
   return { ...on, ...workspace, face, place, study: () => store.getState().document.project!.studies[0]! };
 }
@@ -91,6 +91,34 @@ describe("the card of a face", () => {
     expect(onPoint).toHaveBeenLastCalledWith("face-load-top");
     fireEvent.click(first, { detail: 1 });
     expect(onPickBehind).toHaveBeenLastCalledWith(face("face-load-top"), { at: place.at, behind: ["face-base-left"] }, false);
+  });
+
+  test("on a phone shows one face behind and one entry, and the others in menus", async () => {
+    const { onPickBehind, face, place, store, documents, selection } = await show(["face-load-top"], { behind: ["face-web-front", "face-base-left", "face-base-end"], isPhone: true });
+    const behind = within(card().getByRole("group", { name: "Behind it" }));
+    expect(behind.getAllByRole("button").map(({ textContent }) => textContent)).toEqual([face("face-web-front").label, "+2"]);
+    fireEvent.click(behind.getByRole("button", { name: "2 more behind it" }));
+    const third = { name: `${face("face-base-left").label}, 60 × 40 mm` };
+    fireEvent.click(screen.getByRole("menuitem", third), { detail: 1 });
+    expect(onPickBehind).toHaveBeenLastCalledWith(face("face-base-left"), { at: place.at, behind: ["face-base-end"] }, false);
+    // Chosen with a key, so the keyboard goes on in the new card.
+    fireEvent.click(behind.getByRole("button", { name: "2 more behind it" }));
+    fireEvent.click(screen.getByRole("menuitem", third));
+    expect(onPickBehind).toHaveBeenLastCalledWith(face("face-base-left"), { at: place.at, behind: ["face-base-end"] }, true);
+    documents.editStudy("Add a pressure", (current) => ({ study: patchedStudy(current, { loads: [...current.loads, { id: "load-2", type: "pressure" as const, selectionRef: "selection-load-face", parameters: { value: 2, units: "kPa" }, status: "complete" as const }] }), message: "" }));
+    selection.pickFace(face("face-load-top"), undefined, undefined, { intent: "replace", card: place });
+    const here = within(await screen.findByRole("group", { name: "Already here" }));
+    expect(here.getAllByRole("button").map(({ textContent }) => textContent!.trim())).toEqual(["L1", "1 more"]);
+    fireEvent.click(here.getByRole("button", { name: /^L1/ }));
+    expect(store.getState().navigation.openEntry?.kind).toBe("load");
+  });
+
+  test("its menu lets the next picks add faces, with the keyboard in the view", async () => {
+    const { store, onLeave } = await show(["face-web-front"]);
+    fireEvent.click(button("More for this face"));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Add faces" }));
+    expect(store.getState().selection.card).toEqual({ at: [1, 2, 3], behind: [], adding: true });
+    expect(onLeave).toHaveBeenCalled();
   });
 
   test("gives the faces a name of their own, and says why one is refused", async () => {
@@ -164,11 +192,25 @@ test("the faces that are not in sight are told apart by their size only where th
   const { document: { displayModel } } = await sampleWorkspace();
   const [first, second, third] = displayModel!.faces;
   const [onPoint, onPick] = [vi.fn(), vi.fn()];
-  render(<HiddenFaces faces={[first!, { ...second!, label: first!.label }, third!]} pickedFaceIds={[third!.id]} nameOf={nameOf} onPoint={onPoint} onPick={onPick} />);
+  render(<HiddenFaces walkedText={null} faces={[first!, { ...second!, label: first!.label }, third!]} pickedFaceIds={[third!.id]} nameOf={nameOf} onPoint={onPoint} onPick={onPick} />);
   const buttons = within(screen.getByRole("group", { name: "Faces that are not in sight" })).getAllByRole("button");
   expect(buttons.map((item) => [item.textContent, item.getAttribute("aria-pressed")])).toEqual([[`${first!.label}, 60 × 40 mm`, "false"], [`${first!.label}, 60 × 40 mm`, "false"], [third!.label, "true"]]);
   fireEvent.pointerEnter(buttons[1]!);
   expect(onPoint).toHaveBeenLastCalledWith(second!.id);
   fireEvent.click(buttons[1]!);
   expect(onPick.mock.lastCall![0]).toMatchObject({ id: second!.id });
+});
+
+test("while faces are added their number is shown, with the button that ends it", async () => {
+  const { document: { displayModel } } = await sampleWorkspace();
+  const onDone = vi.fn();
+  const strip = (pickedFaceIds: string[], faces: DisplayFace[] = []) => <HiddenFaces walkedText={null} faces={faces} pickedFaceIds={pickedFaceIds} nameOf={nameOf} onPoint={vi.fn()} onPick={vi.fn()} onDone={onDone} />;
+  const { rerender } = render(strip(["a"]));
+  expect(screen.getByText("1 face. Pick the others.")).toBeTruthy();
+  expect(screen.queryByRole("group")).toBeNull();
+  rerender(strip(["a", "b", "c"], displayModel!.faces.slice(0, 1)));
+  expect(screen.getByText("3 faces")).toBeTruthy();
+  expect(screen.getByRole("group", { name: "Faces that are not in sight" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Done" }));
+  expect(onDone).toHaveBeenCalledOnce();
 });

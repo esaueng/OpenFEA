@@ -108,7 +108,7 @@ export function ComparedScene({ compared, own, copy, labels, pictures, controlsR
         <>
           <OrbitControls ref={beside} domElement={copy} enableDamping={!reducedMotion} dampingFactor={0.08} zoomToCursor onChange={() => invalidate()} onStart={() => onInteractionChange(true)} onEnd={() => onInteractionChange(false)} />
           <ShiftPanControls controlsRef={beside} pane={copy} onInteractionChange={onInteractionChange} />
-          <ViewLabelTracker store={labels} compact={isCompact} playing={false} interacting={isTurning} reducedMotion={reducedMotion} controlsRef={beside} box={NO_BOX} boxFixed={false} pane={copy} within={withinRight} />
+          <ViewLabelTracker store={labels} compact={isCompact} playing={false} interacting={isTurning} reducedMotion={reducedMotion} controlsRef={beside} box={NO_BOX} isPhone={false} pane={copy} within={withinRight} />
         </>
       ) : null}
     </>

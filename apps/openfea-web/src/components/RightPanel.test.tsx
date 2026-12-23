@@ -1382,7 +1382,7 @@ describe("RightPanel payload mass controls", () => {
   });
 
   test("ports the open export menu to viewport coordinates so panel overflow cannot clip mobile actions", () => {
-    expect(rightPanelSource).toContain('className="export-menu-popover export-menu-popover--floating"');
+    expect(rightPanelSource).toContain('className="export-menu-popover"');
     expect(rightPanelSource).toContain("getViewportTooltipPosition({");
     expect(rightPanelSource).toContain("setMenuStyle({ top: position.top, left: position.left, width: menuWidth });");
     expect(rightPanelSource).toContain("!menuRef.current?.contains(target)");
@@ -1628,7 +1628,7 @@ describe("workspace notice (2026-09 review F7)", () => {
     const html = banner("material");
 
     expect(html).toContain('class="workspace-notice success"');
-    expect(html).toContain("Results are ready");
+    expect(html).toContain("<p><strong>Results are ready</strong>. The run has finished.</p>");
     expect(html).toContain("Go to Results");
     expect(html).toContain('aria-label="Dismiss notice"');
     // On the step itself the link is redundant.

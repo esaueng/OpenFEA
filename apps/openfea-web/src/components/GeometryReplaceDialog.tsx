@@ -1,7 +1,8 @@
-import { AlertTriangle, X } from "lucide-react";
+import { X } from "lucide-react";
 import { useFocusTrap } from "../hooks/useFocusTrap";
 import { formatGeometryReplacementLosses } from "../geometryReplacement";
 import type { PendingReplacement } from "../state/workspaceState";
+import "../styles/dialogs.css";
 
 interface GeometryReplaceDialogProps {
   pending: PendingReplacement;
@@ -32,9 +33,8 @@ export function GeometryReplaceDialog({ pending: { actionLabel, losses, unsavedP
             <X size={18} />
           </button>
         </header>
-        <div className="geometry-replace-body">
-          <p className="panel-warning" id="geometry-replace-copy">
-            <AlertTriangle size={16} aria-hidden="true" />
+        <div className="dialog-body">
+          <p id="geometry-replace-copy">
             {leaving
               ? `${actionLabel} closes “${unsavedProject}”. ${incompleteFile
                 ? `${incompleteFile} What neither the file nor this browser holds is lost when the project closes.`

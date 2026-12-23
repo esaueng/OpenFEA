@@ -1,0 +1,311 @@
+/* Every dialog: a head with its name, what it holds, and a foot with the answer. */
+
+.workflow-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-modal-backdrop);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--sp-4);
+  background: var(--color-backdrop);
+}
+
+/* Weighs nothing, so that a dialog can set its own width in a file that is loaded before this one. */
+:where(.workflow-modal) {
+  width: min(980px, calc(100vw - 32px));
+}
+
+.workflow-modal {
+  max-height: calc(100dvh - 32px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  color: var(--color-text);
+  background: var(--color-surface);
+  border: var(--border-thin);
+  border-radius: var(--radius-overlay);
+  box-shadow: var(--shadow-panel);
+}
+
+.workflow-modal-header,
+.workflow-modal-footer {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-4);
+  padding: var(--sp-3) var(--sp-4);
+}
+
+.workflow-modal-header {
+  border-bottom: var(--border-thin);
+}
+
+.workflow-modal-footer {
+  border-top: var(--border-thin);
+}
+
+.workflow-modal-header > button,
+.workflow-modal-footer > button {
+  flex: none;
+}
+
+.workflow-modal-header h2 {
+  margin: 0;
+  font-size: var(--fs-lg);
+}
+
+.workflow-modal-header p,
+.workflow-modal-footer p {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+}
+
+.dialog-body {
+  min-height: 0;
+  display: grid;
+  gap: var(--sp-3);
+  padding: var(--sp-4);
+  overflow: auto;
+}
+
+.dialog-body p {
+  margin: 0;
+}
+
+.geometry-replace-dialog {
+  width: min(480px, calc(100vw - 32px));
+}
+
+.geometry-replace-dialog .workflow-modal-footer {
+  flex-wrap: wrap;
+}
+
+/* ---- A list at the left, what is chosen in it at the right ---- */
+
+/* As high whatever it shows, so that nothing moves while a search is typed. */
+.workflow-modal:has(> .dialog-columns) {
+  height: min(720px, calc(100dvh - 32px));
+}
+
+.dialog-columns {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(220px, 32%) minmax(0, 1fr);
+  overflow: hidden;
+}
+
+.dialog-list {
+  min-height: 0;
+  overflow: auto;
+  border-right: var(--border-thin);
+}
+
+.dialog-list button {
+  width: 100%;
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-4);
+  text-align: left;
+}
+
+.dialog-list button:hover {
+  background: var(--color-surface-hover);
+}
+
+.dialog-list button[aria-pressed="true"] {
+  background: var(--color-selected);
+  box-shadow: inset 3px 0 0 var(--color-text);
+}
+
+/* The list clips what is drawn outside it. */
+.dialog-list button:focus-visible {
+  outline-offset: -2px;
+}
+
+.dialog-list :is(strong, small) {
+  display: block;
+}
+
+.dialog-list strong {
+  font-weight: var(--fw-medium);
+}
+
+.dialog-list small {
+  color: var(--color-text-muted);
+}
+
+.dialog-list h3 {
+  margin: 0;
+  padding: var(--sp-3) var(--sp-4) var(--sp-1);
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+}
+
+.dialog-list > p {
+  margin: 0;
+  padding: var(--sp-4);
+  color: var(--color-text-muted);
+}
+
+.dialog-detail {
+  min-height: 0;
+  overflow: auto;
+  padding: var(--sp-4) var(--sp-5) var(--sp-5);
+}
+
+.dialog-detail h3 {
+  margin: 0;
+  font-size: var(--fs-md);
+}
+
+.dialog-detail > p {
+  margin: var(--sp-1) 0 var(--sp-3);
+  color: var(--color-text-muted);
+}
+
+.dialog-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--sp-4);
+  padding: var(--sp-15) 0;
+  border-bottom: var(--border-thin);
+}
+
+.dialog-row > :first-child {
+  flex: none;
+  max-width: 50%;
+  color: var(--color-text-muted);
+}
+
+.dialog-row > :last-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  text-align: right;
+}
+
+.dialog-row strong {
+  font-weight: var(--fw-medium);
+}
+
+/* ---- Material library ---- */
+
+.material-search {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-4);
+  color: var(--color-text-muted);
+  background: var(--color-surface);
+  border-bottom: var(--border-thin);
+}
+
+.material-search input,
+.material-search input:focus-visible {
+  min-width: 0;
+  flex: 1;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  outline: none;
+}
+
+/* The field inside has no box of its own, so the row carries the ring. */
+.material-search:has(input:focus-visible) {
+  outline: 2px solid var(--color-text);
+  outline-offset: -2px;
+}
+
+.dialog-detail .material-unverified {
+  margin: var(--sp-1) 0 var(--sp-3);
+  color: var(--color-warning);
+}
+
+.material-editor-error {
+  margin: 0;
+  color: var(--color-error);
+}
+
+.material-editor-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  margin-top: var(--sp-4);
+}
+
+/* ---- Validation gallery ---- */
+
+.validation-status {
+  flex: none;
+  margin-top: 2px;
+}
+
+.validation-status.pass {
+  color: var(--color-success);
+}
+
+.validation-status.fail,
+.validation-metric-tolerance.outside {
+  color: var(--color-error);
+}
+
+.validation-title {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--sp-4);
+}
+
+.validation-title .validation-status {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+}
+
+.dialog-row small {
+  display: block;
+  color: var(--color-text-muted);
+}
+
+.validation-detail-list {
+  margin: var(--sp-4) 0 0;
+  padding: 0 0 0 var(--sp-4);
+  color: var(--color-text-muted);
+}
+
+@media (max-width: 640px) {
+  .dialog-columns {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+
+  .dialog-list {
+    max-height: 34dvh;
+    border-right: 0;
+    border-bottom: var(--border-thin);
+  }
+
+  .dialog-detail {
+    padding-inline: var(--sp-4);
+  }
+
+  .geometry-replace-dialog .workflow-modal-footer {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}
+
+@media (max-width: 640px), (pointer: coarse) {
+  .workflow-modal :is(.primary, .secondary),
+  .material-search {
+    min-height: var(--control-h-touch);
+  }
+}

@@ -86,9 +86,6 @@
   --lh-normal: 1.5;
   --lh-loose: 1.7;
 
-  --ls-eyebrow: 0.14em;
-  --ls-tagline: 0.2em;
-
   /* ── Spacing scale (4-based) ──────────────────────────────
      --sp-15 and --sp-25 are the half-steps the stylesheet had already been writing
      by hand ~115 times; naming them is what lets the component tier below exist. */
@@ -135,16 +132,16 @@
   /* ── Radii ────────────────────────────────────────────── */
   --radius-sm: 2px;
   --radius-md: 2px;
-  --radius-pill: 10px;
-  /* Floating surfaces (dialogs, popovers, the gallery). Controls and cards stay at
-     --radius-md; overlays ranged 4-18px with no rule between them. */
-  --radius-overlay: 8px;
+  /* Floating surfaces (dialogs, popovers). */
+  --radius-overlay: 2px;
 
   /* ── Shadows ──────────────────────────────────────────── */
   --shadow-panel: 0 14px 38px rgba(0, 0, 0, 0.32);
+  /* What lies under an open dialog or popover. */
+  --color-backdrop: rgba(0, 0, 0, 0.45);
 
   /* ── Layout dimensions ────────────────────────────────── */
-  --topbar-h: 44px;
+  --topbar-h: 40px;
   --sheet-row-h: 30px;
   /* Grows past 1560px wide so the panel keeps pace with a large viewer; at
      1920 the fixed 344px left it 18% of the screen and wrapped its headline. */
@@ -154,7 +151,6 @@
   /* ── Motion ───────────────────────────────────────────── */
   --dur-fast: 100ms;
   --dur-base: 200ms;
-  --dur-slow: 500ms;
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
 
@@ -175,9 +171,15 @@
   --z-popover-backdrop: 25;
   --z-popover: 30;
   --z-modal-backdrop: 40;
-  --z-gallery-backdrop: 120;
   --z-tooltip: 1000;
   --z-skip-link: 9999;
+}
+
+/* One column, which is a tablet or a phone. */
+@media (max-width: 980px) {
+  :root {
+    --topbar-h: 44px;
+  }
 }
 
 .theme-light {
@@ -249,10 +251,6 @@ button {
   border: none;
   cursor: pointer;
   padding: 0;
-}
-
-button:disabled {
-  cursor: not-allowed;
 }
 
 /* Hover and press states snapped: 10 transitions in the whole stylesheet, none on
@@ -368,14 +366,4 @@ input[type="radio"] {
   background: var(--color-border-strong);
   background-clip: padding-box;
   border: 2px solid transparent;
-}
-
-/* ─────────────────────────────────────────────────────────────
-   Utility: mono
-   Use sparingly — prefer the <code> element or component props.
-   ───────────────────────────────────────────────────────────── */
-
-.mono {
-  font-family: var(--font-mono);
-  font-feature-settings: "zero" 1;
 }

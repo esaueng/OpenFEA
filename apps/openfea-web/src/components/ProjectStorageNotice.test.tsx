@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, test, vi } from "vitest";
 import { ProjectStorageNotice } from "./ProjectStorageNotice";
@@ -89,5 +91,16 @@ describe("ProjectStorageNotice", () => {
     expect(html).toContain("No automatic upload");
     expect(html).toContain('type="checkbox"');
     expect(optedOut).toContain("Optional usage analytics");
+  });
+
+  test("lays out the analytics choice with a rule that exists", () => {
+    // The class named a rule of another component. That rule went, and title and text ran together.
+    const html = renderToStaticMarkup(
+      <ProjectStorageNotice preference={null} busy={false} recoveryNeeded={false} analyticsEnabled={false} onChooseCloud={vi.fn()} onChooseLocal={vi.fn()} onAnalyticsEnabledChange={vi.fn()} onDismiss={vi.fn()} />
+    );
+    const css = readFileSync(resolve(__dirname, "../styles/storage.css"), "utf8");
+    const classes = html.match(/<label class="([^"]*)"/)![1]!.split(" ");
+    for (const name of classes) expect(css, name).toMatch(new RegExp(`^\\.${name} \\{\\s*display: grid;`, "m"));
+    expect(css).toMatch(/\.storage-recovery-card strong,\s*\.storage-recovery-card small \{\s*display: block;/);
   });
 });

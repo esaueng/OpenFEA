@@ -242,9 +242,9 @@ function StartFooter() {
     <footer className="start-footer">
       <span className="local-runtime">
         Runs locally in your browser
-        {offlineLabel ? <span className="offline-readiness" role="status">{` · ${offlineLabel}`}</span> : null}
+        {offlineLabel ? <span role="status">{` · ${offlineLabel}`}</span> : null}
       </span>
-      <span className="start-footer-links">
+      <span>
         <a href={BUILDER_URL} target="_blank" rel="noreferrer">Built by Esau Engineering</a>
         <span aria-hidden="true"> · </span>
         <KofiLink />
