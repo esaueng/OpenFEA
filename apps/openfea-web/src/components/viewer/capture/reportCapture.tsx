@@ -1,8 +1,11 @@
 import { addAfterEffect, useThree } from "@react-three/fiber";
 import { useEffect, useLayoutEffect } from "react";
 import * as THREE from "three";
+import { layoutLabels } from "../../../calloutLabelLayout";
 import type { ViewMode } from "../../../workspaceViewTypes";
+import { drawnOutline, labelsOf, labelsOnScreen, paintLabels, type SceneColors, sightOf } from "../annotations/sceneLabels";
 import { CAMERA_EPSILON, cameraDistanceForBounds, fitOrthographicCamera, ISO_CAMERA_DIRECTION, ISO_CAMERA_UP } from "../camera/cameraPoses";
+import { SCENE_COLORS } from "../sceneColors";
 
 // Report figures land on a white PDF page, so captures re-render on white with a
 // tighter fit than the interactive viewer before reading pixels.
@@ -110,15 +113,22 @@ export function opaqueContentCropRect(
   };
 }
 
-// Best-effort crop of the just-rendered frame. Returns null whenever the canvas
+/** Room beside the drawn part for its labels, in CSS pixels. */
+const LABEL_MARGIN = { x: 250, y: 70 };
+
+// Best-effort crop of the just-rendered frame, with the labels of the view beside the part.
+// The labels are no part of the WebGL scene. Returns null whenever the canvas
 // cannot be read back (notably the plain object stubs used in tests), leaving
 // the caller on the uncropped path.
-function croppedReportCapturePng(domElement: ReportCaptureRenderer["domElement"]): string | null {
+function croppedReportCapturePng(domElement: ReportCaptureRenderer["domElement"], scene: THREE.Scene, camera: THREE.Camera): string | null {
   const source = domElement as Partial<HTMLCanvasElement>;
-  const width = source.width;
-  const height = source.height;
-  if (typeof document === "undefined" || typeof width !== "number" || typeof height !== "number" || !width || !height) return null;
+  if (typeof document === "undefined" || typeof source.width !== "number" || typeof source.height !== "number" || !source.width || !source.height) return null;
   try {
+    const labels = labelsOf(scene);
+    const pixelRatio = source.width / (source.clientWidth || source.width);
+    const margin = labels.size ? LABEL_MARGIN : { x: 0, y: 0 };
+    const width = Math.round(source.width + 2 * margin.x * pixelRatio);
+    const height = Math.round(source.height + 2 * margin.y * pixelRatio);
     const readback = document.createElement("canvas");
     readback.width = width;
     readback.height = height;
@@ -126,7 +136,16 @@ function croppedReportCapturePng(domElement: ReportCaptureRenderer["domElement"]
     if (!readbackContext) return null;
     // Same synchronous tick as gl.render, so the drawing buffer is still intact
     // without preserveDrawingBuffer — the same guarantee toDataURL relies on.
-    readbackContext.drawImage(source as CanvasImageSource, 0, 0);
+    readbackContext.fillStyle = REPORT_CAPTURE_BACKGROUND;
+    readbackContext.fillRect(0, 0, width, height);
+    readbackContext.drawImage(source as CanvasImageSource, Math.round(margin.x * pixelRatio), Math.round(margin.y * pixelRatio));
+    readbackContext.scale(pixelRatio, pixelRatio);
+    const drawn = { width: source.width / pixelRatio, height: source.height / pixelRatio };
+    const beside = <Point extends { x: number; y: number }>(point: Point) => ({ ...point, x: point.x + margin.x, y: point.y + margin.y });
+    paintLabels(readbackContext, layoutLabels(
+      labelsOnScreen(labels, sightOf(labels, scene, camera), camera, drawn).map((label) => ({ ...label, place: beside(label.place) })),
+      { width: width / pixelRatio, height: height / pixelRatio, outline: drawnOutline(scene, camera, drawn).map(beside), obstacles: [] }
+    ), SCENE_COLORS.light);
     const crop = opaqueContentCropRect(readbackContext.getImageData(0, 0, width, height));
     if (!crop || (crop.width === width && crop.height === height)) return null;
     const cropped = document.createElement("canvas");
@@ -163,6 +182,7 @@ export function renderReportCapture(gl: ReportCaptureRenderer, scene: THREE.Scen
     zoom: orthographicCamera.zoom
   } : null;
   const excludedObjects = captureExcludedObjects(scene);
+  const restoreColors = paintForPaper(scene);
   try {
     for (const object of excludedObjects) object.visible = false;
     scene.background = new THREE.Color(REPORT_CAPTURE_BACKGROUND);
@@ -203,10 +223,11 @@ export function renderReportCapture(gl: ReportCaptureRenderer, scene: THREE.Scen
       camera.updateMatrixWorld();
     }
     gl.render(scene, camera);
-    return croppedReportCapturePng(gl.domElement) ?? gl.domElement.toDataURL("image/png");
+    return croppedReportCapturePng(gl.domElement, scene, camera) ?? gl.domElement.toDataURL("image/png");
   } finally {
     scene.background = previousBackground;
     for (const object of excludedObjects) object.visible = true;
+    restoreColors();
     camera.position.copy(previousPosition);
     camera.quaternion.copy(previousQuaternion);
     camera.up.copy(previousUp);
@@ -227,6 +248,22 @@ export function renderReportCapture(gl: ReportCaptureRenderer, scene: THREE.Scen
     camera.updateMatrixWorld();
     gl.render(scene, camera);
   }
+}
+
+/** The marks have the colours of the open theme. On the white of a picture they need those of the light one. */
+function paintForPaper(scene: THREE.Object3D): () => void {
+  const paper = new Map(Object.entries(SCENE_COLORS.dark).map(([tone, color]) => [new THREE.Color(color).getHex(), SCENE_COLORS.light[tone as keyof SceneColors]]));
+  const painted: Array<{ color: THREE.Color; before: THREE.Color }> = [];
+  scene.traverseVisible((object) => {
+    for (const material of [(object as THREE.Mesh).material].flat()) {
+      const color = (material as { color?: THREE.Color } | undefined)?.color;
+      const onPaper = color?.isColor ? paper.get(color.getHex()) : undefined;
+      if (!color || !onPaper) continue;
+      painted.push({ color, before: color.clone() });
+      color.set(onPaper);
+    }
+  });
+  return () => painted.forEach(({ color, before }) => color.copy(before));
 }
 
 export function captureExcludedObjects(root: THREE.Object3D): THREE.Object3D[] {

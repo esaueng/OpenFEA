@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { describe, expect, test, vi } from "vitest";
 import { ResultSurfaceView } from "../results/resultSurfaceView";
+import { SCENE_COLORS } from "../sceneColors";
 import { captureExcludedObjects, createRenderedFrameCaptureController, opaqueContentCropRect, REPORT_CAPTURE_BACKGROUND, renderReportCapture, reportCaptureBounds } from "./reportCapture";
 
 function expectVectorCloseTo(actual: THREE.Vector3, expected: number[]) {
@@ -104,6 +105,17 @@ describe("report capture", () => {
       { annotation: true, gizmo: false },
       { annotation: true, gizmo: true }
     ]);
+  });
+
+  test("draws marks for white paper whatever theme is open, and gives them back their colours", () => {
+    const scene = new THREE.Scene();
+    const [arrow, body] = [SCENE_COLORS.dark.load, "#8f979f"].map((color) => new THREE.MeshBasicMaterial({ color }));
+    scene.add(new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), arrow), new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), body));
+    const colors = () => [arrow!, body!].map(({ color }) => `#${color.getHexString()}`);
+    const drawn: string[][] = [];
+    const gl = { render: vi.fn(() => drawn.push(colors())), domElement: { toDataURL: vi.fn(() => "data:image/png;base64,paper") } };
+    renderReportCapture(gl, scene, new THREE.PerspectiveCamera(42, 1.6));
+    expect(drawn).toEqual([[SCENE_COLORS.light.load, "#8f979f"], [SCENE_COLORS.dark.load, "#8f979f"]]);
   });
 
   test("orthographic report capture restores position, orientation, and frustum", () => {
