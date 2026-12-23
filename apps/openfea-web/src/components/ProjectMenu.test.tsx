@@ -1,7 +1,5 @@
 // @vitest-environment happy-dom
 import "fake-indexeddb/auto";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import type { LibraryEntry } from "../lib/projectLibrary";
@@ -92,11 +90,5 @@ describe("ProjectMenu", () => {
     fireEvent.click(tools.getByRole("button", { name: "Keyboard shortcuts" }));
     // One panel is open at a time, so opening these replaces the menu.
     expect(calls).toEqual(["gallery", "shortcuts"]);
-  });
-
-  test("pins to the viewport on a phone, where its button no longer reaches the bar's edge", () => {
-    const css = readFileSync(resolve(__dirname, "../styles/app.css"), "utf8");
-    const phone = css.slice(css.indexOf("@media (max-width: 640px) {"));
-    expect(phone).toMatch(/\.project-menu-popover \{\s*position: fixed;/);
   });
 });

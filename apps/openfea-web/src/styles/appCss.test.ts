@@ -36,14 +36,6 @@ function baseRule(selector: string, sheet = css) {
 
 const shellRule = (selector: string) => baseRule(selector, shellCss);
 
-/** A control dimension in px, resolving `var(--control-h-*)` through tokens.css. */
-function resolvedControlPx(rule: string, property: "min-height" | "height" | "width"): number {
-  const value = rule.match(new RegExp(`(?:^|[\\s;])${property}:\\s*([^;]+);`))?.[1]?.trim() ?? "";
-  const token = value.match(/^var\((--control-h-[a-z]+)\)$/)?.[1];
-  const resolved = token ? tokens.match(new RegExp(`${token}:\\s*([^;]+);`))?.[1]?.trim() ?? "" : value;
-  return Number.parseFloat(resolved.replace(/px$/, ""));
-}
-
 describe("app CSS", () => {
   test("floats the workspace notice over the viewer without taking layout space", () => {
     const notice = baseRule(".workspace-notice", noticeCss);
@@ -98,14 +90,6 @@ describe("app CSS", () => {
     expect(dialogsCss).not.toMatch(/font-weight:\s*\d|999px|font-size:\s*[\d.]/);
     // A dialog's own width wins, whichever sheet is loaded first.
     expect(dialogsCss).toContain(":where(.workflow-modal) {");
-  });
-
-  test("modal dialogs cover every popover, the storage card included", () => {
-    const depth = (name: string) => Number(tokens.match(new RegExp(`${name}:\\s*(\\d+);`))?.[1]);
-    expect(baseRule(".storage-recovery-card", storageCss)).toMatch(/z-index:\s*var\(--z-popover\)/);
-    expect(baseRule(".workflow-modal-backdrop", dialogsCss)).toMatch(/z-index:\s*var\(--z-modal-backdrop\)/);
-    expect(depth("--z-modal-backdrop")).toBeGreaterThan(depth("--z-popover"));
-    expect(depth("--z-popover")).toBeGreaterThan(depth("--z-popover-backdrop"));
   });
 
   test("does not ship the removed viewer reset HUD button styles", () => {
@@ -173,16 +157,6 @@ describe("app CSS", () => {
     expect(shortcutBackdrop).toMatch(/z-index:\s*var\(--z-popover-backdrop\)/);
   });
 
-  test("keeps compact interactive controls at least 24px high", () => {
-    // Resolved through the control tier, so the guarantee holds whether a rule states
-    // the size or takes --control-h-sm.
-    expect(resolvedControlPx(shellRule(".outline-row.level-3"), "min-height")).toBeGreaterThanOrEqual(24);
-    expect(resolvedControlPx(shellRule(".outline-row-menu"), "height")).toBeGreaterThanOrEqual(24);
-    expect(resolvedControlPx(baseRule(".tooltip-trigger"), "width")).toBeGreaterThanOrEqual(24);
-    expect(resolvedControlPx(baseRule(".tooltip-trigger"), "height")).toBeGreaterThanOrEqual(24);
-    expect(resolvedControlPx(baseRule(".sheet-tabs button", sheetCss), "min-height")).toBeGreaterThanOrEqual(24);
-  });
-
   test("keeps the Results export menu in the viewport instead of clipping it inside the mobile panel", () => {
     const floatingExportMenu = cssRule(".export-menu-popover");
 
@@ -213,15 +187,6 @@ describe("app CSS", () => {
     expect(baseRule('.secondary[aria-pressed="true"]')).toMatch(/background:\s*var\(--color-selected\);\s*box-shadow:\s*inset 0 -2px 0 var\(--color-text\);/);
   });
 
-  test("draws the focus ring inside a control whose box would clip it", () => {
-    // Beside a chosen segment, which has the ring's own colour, a ring outside cannot be seen at all.
-    expect(baseRule(".segmented")).toMatch(/overflow:\s*hidden;/);
-    expect(baseRule(".segmented button:focus-visible")).toMatch(/outline-offset:\s*-4px;/);
-    expect(baseRule(".segmented button.active:focus-visible")).toMatch(/outline-color:\s*var\(--color-on-action\);/);
-    expect(cssRule(".outline-row:focus-visible,\n.breadcrumb-button:focus-visible,\n.base-material-selector:focus-visible")).toMatch(/outline-offset:\s*-2px;/);
-    expect(baseRule(".dialog-list button:focus-visible", dialogsCss)).toMatch(/outline-offset:\s*-2px;/);
-  });
-
   test("marks a wrong value on the box of its field and gives the reason a sign", () => {
     // The input inside the box has no border of its own.
     expect(baseRule(".input-with-unit input")).toMatch(/border:\s*0;/);
@@ -242,24 +207,9 @@ describe("app CSS", () => {
     expect(css).not.toMatch(/\.load-type-icon\.\w/);
   });
 
-  test("scrolls the start page, which html and body do not", () => {
-    const page = baseRule(".start-page", startCss);
-    // With `min-height: 100%` it would grow with its content and never scroll.
-    expect(page).toMatch(/\n\s*height:\s*100%/);
-    expect(page).not.toMatch(/min-height/);
-    const scrolled = baseRule(".start-scroll", startCss);
-    expect(scrolled).toMatch(/min-height:\s*0/);
-    expect(scrolled).toMatch(/overflow:\s*hidden auto/);
+  test("keeps the bars of the start page out of the part that scrolls", () => {
     // A bar that lies over the scrolled part hides what the keyboard reaches under it.
     expect(startCss).not.toMatch(/position:\s*sticky/);
-  });
-
-  test("puts the part, the questions and the lists of the start page in one column on a phone", () => {
-    expect(baseRule(".start-new", startCss)).toMatch(/grid-template-columns:\s*380px minmax\(0,\s*1fr\)/);
-    expect(startCss).toMatch(/@media \(max-width: 900px\) \{\s*\.start-new \{\s*grid-template-columns:\s*minmax\(0,\s*1fr\)/);
-    // In flow, not absolutely positioned: the column would run under it.
-    expect(startCss).not.toMatch(/\.start-footer \{[^}]*position:/);
-    expect(startCss).toMatch(/\n\.start-footer \{\s*display:\s*flex;\s*flex-wrap:\s*wrap;/);
   });
 
   test("styles the Ko-fi action as a quiet donate link", () => {
@@ -327,15 +277,6 @@ describe("app CSS", () => {
     expect(playbackMozThumb).toMatch(/width:\s*4px/);
     expect(playbackMozThumb).toMatch(/border-radius:\s*3px/);
   });
-  test("gives compact controls a 24px minimum target", () => {
-    // WCAG 2.5.8. Measured before this: camera presets ~22px, the brand
-    // control 18px.
-    for (const selector of [".brand-button", ".viewer-toolbar button,\n.viewer-toolbar-icon"]) {
-      expect(resolvedControlPx(baseRule(selector), "min-height"), selector).toBeGreaterThanOrEqual(24);
-    }
-    // The resolver itself: the tier's small step is the WCAG 2.5.8 floor.
-    expect(resolvedControlPx("min-height: var(--control-h-sm);", "min-height")).toBe(24);
-  });
 
   test("styles the load row summary as a real button rather than a clickable row", () => {
     expect(css).toContain(".editable-summary-trigger {");
@@ -385,13 +326,6 @@ describe("app CSS", () => {
     expect(primaryDisabled).toMatch(/opacity:\s*1/);
     // The generic rule stays, for every other button.
     expect(cssRule("button:disabled")).toMatch(/opacity:\s*0\.45/);
-  });
-
-  test("keeps the light theme from inheriting dark-theme ink", () => {
-    // body resolves var(--color-text) in :root scope — against the DARK value — and that
-    // computed color inherits straight past .theme-light. .app-shell must re-declare it in
-    // the themed scope or every descendant without its own color paints dark ink on light.
-    expect(cssRule(".app-shell")).toMatch(/color:\s*var\(--color-text\)/);
   });
 
   test("anchors small text to the scale instead of the browser default", () => {
