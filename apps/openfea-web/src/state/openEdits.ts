@@ -72,6 +72,9 @@ export function createOpenEdits(runtime: { store: WorkspaceStore }) {
 
     any: () => edits.size > 0,
 
+    /** Whether what exists is being changed, not only something new set up. */
+    changing: () => [...edits].some((edit) => edit.commit),
+
     /** For a button that stores the form by itself. */
     check,
 
@@ -90,11 +93,15 @@ export function createOpenEdits(runtime: { store: WorkspaceStore }) {
       const left = newEntry();
       if (!commit()) return false;
       editors.forEach((close) => close());
-      // The user is told to go back for it, so what the form holds stays, also after another load was added.
-      if (left) runtime.store.update((state) => patchSlice(state, "drafts", { loadAdded: false }));
+      const note = left && `The new ${left.noun} was not added. To include it, go back and add it.`;
+      if (note) {
+        // The user is told to go back for it, so its type, value and direction stay, also after another load was added.
+        runtime.store.update((state) => patchSlice(state, "drafts", { loadAdded: false }));
+        say(runtime, note);
+      }
       open();
-      // Last, so that it is what the user reads.
-      if (left) say(runtime, `The new ${left.noun} was not added. To include it, go back and add it.`);
+      // What opens may have its own message. The note goes first, where a narrow status bar does not cut it off.
+      if (note) runtime.store.update((state) => (state.messages.status === note ? state : patchSlice(state, "messages", { status: `${note} ${state.messages.status}` })));
       return true;
     }
   };

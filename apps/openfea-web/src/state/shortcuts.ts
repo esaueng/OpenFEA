@@ -26,16 +26,17 @@ export function listenForShortcuts({ store }: WorkspaceRuntime, actions: Shortcu
     if (!state.document.project || !state.document.displayModel) return;
     const key = event.key.toLowerCase();
     const editing = isEditableShortcutTarget(event.target as HTMLElement | null);
+    const inDialog = target.document.querySelector('[role="dialog"]') !== null;
     const hasOwnUndo = editing && !(event.target as HTMLElement).matches(`select, ${WITHOUT_TEXT}`);
     if (event.metaKey || event.ctrlKey) {
       // Saving works even while typing, so the request is never silently dropped.
       if (key === "s") {
         event.preventDefault();
         actions.saveToFile();
-      } else if (key === "k" && !state.navigation.homeRequested && !target.document.querySelector('[role="dialog"]')) {
+      } else if (key === "k" && !state.navigation.homeRequested && !inDialog) {
         event.preventDefault();
         actions.openCommands();
-      } else if (!hasOwnUndo && !state.navigation.homeRequested && (key === "z" || (key === "y" && event.ctrlKey))) {
+      } else if (!hasOwnUndo && !state.navigation.homeRequested && !inDialog && (key === "z" || (key === "y" && event.ctrlKey))) {
         event.preventDefault();
         if (key === "y" || event.shiftKey) actions.redo();
         else actions.undo();
@@ -48,7 +49,7 @@ export function listenForShortcuts({ store }: WorkspaceRuntime, actions: Shortcu
       return;
     }
     // Single keys can be switched off (WCAG 2.1.4) and never reach behind a dialog.
-    if (event.altKey || editing || state.navigation.homeRequested || !state.preferences.singleKeyShortcuts || target.document.querySelector('[role="dialog"]')) return;
+    if (event.altKey || editing || state.navigation.homeRequested || !state.preferences.singleKeyShortcuts || inDialog) return;
     if (key === "h") {
       event.preventDefault();
       actions.fitView();

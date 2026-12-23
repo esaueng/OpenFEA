@@ -41,9 +41,10 @@ Clicking a load or support opens it for editing and marks its faces in the
 model.
 
 An edit is saved by **Save** or Enter, and also when you go on to something
-else: another row, another study, **Next** or a run. It is one undo step, and
-Undo takes it back before it leads to another study. A value that cannot be used
-keeps its form open and says why. **Cancel** gives the edit up.
+else: another row, another study, **Next** or a run. It is one undo step. While
+its form is still open, Undo takes the edit back first, and Redo waits until you
+cancel it. A value that cannot be used keeps its form open and says why.
+**Cancel** gives the edit up.
 
 - Right-click a row, or use its ⋯ button, for what you can do with it.
 - Arrow keys walk through the outline, Enter opens, F2 renames a study, Delete
@@ -177,7 +178,8 @@ needs at least one of the two.
 - After you add a load, the form keeps its type and size for one more like it. It
   starts again from a force of 500 N once you leave the section or the study,
   unless a face was already picked for the next one: OpenFEA then says that this
-  load was not added, and the form keeps what you entered.
+  load was not added, and the form keeps its type, size and direction. Pick the
+  face again and check the other fields.
 - A direction is a side of the face, a global axis, or any direction you give as
   X, Y and Z along the global axes. Its length does not matter, so an editor shows
   the largest of the three as 1. When you move the load to another face, a side

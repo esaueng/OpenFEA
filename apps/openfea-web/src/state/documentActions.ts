@@ -266,18 +266,18 @@ export function createDocumentActions(runtime: WorkspaceRuntime) {
     }
   };
 
+  /** An edit that is still open is the latest change. Undo takes it back first, and storing it would leave nothing to redo. */
   function stepHistory(direction: "undo" | "redo"): void {
-    const stepped = direction === "undo" ? undoDocument : redoDocument;
     const state = store.getState();
     if (isSolverRunning(state) || state.mesh.convergence) return;
-    const step = () => store.update((current) => {
+    if (direction === "redo" && state.document.redo.length && edits.changing()) {
+      return say(runtime, "Cancel the open edit first. Saving it would leave nothing to redo.");
+    }
+    if (direction === "undo" && !edits.commit()) return;
+    store.update((current) => {
       if (!current.document[direction].length) return current;
-      const document = stepped(current.document);
+      const document = direction === "undo" ? undoDocument(current.document) : redoDocument(current.document);
       return withMessage({ ...current, document }, document.lastChange);
     });
-    // An open form is stored before another study opens. That is then the latest change:
-    // Undo takes it back first, and Redo has nothing left to bring back.
-    if (stepped(state.document).activeStudyId === state.document.activeStudyId) step();
-    else edits.finishStep(step);
   }
 }
