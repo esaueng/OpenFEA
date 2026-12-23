@@ -234,6 +234,33 @@ describe("no", () => {
   });
 });
 
+describe("a part that a run left free to move", () => {
+  const loose: Partial<StructuralResultSummary> = { diagnostics: [{ id: "unconstrained-motion", severity: "warning", source: "solver", message: "", suggestedActions: [] }] };
+  const asks = (goal: StaticStudy["goal"]) => studyWith({ goal });
+
+  test.each([["below", 0.05], ["above", 0.2]])("leaves a movement %s the limit undecided, and says what to hold", (_name, movement) => {
+    const answer = down({ stress: { rest: 60 }, movement, summary: loose }, [check("down", [SETTLED], ["rest"])], asks({ safetyFactor: 2, maxDisplacementMm: 0.1 }));
+    expect(answer).toMatchObject({
+      kind: "undecided", sentence: "Nothing holds the part in some direction, so how far it moves is not known.",
+      goals: [{ quantity: "safety_factor", state: "met" }, { quantity: "movement", state: "open" }], next: [{ id: "go_to", step: "supports" }, { id: "report" }]
+    });
+    expect(answer.loadMultiplier).toBeUndefined();
+  });
+
+  test("is judged on its stress, with a note on the movement", () => {
+    const answer = down({ stress: { rest: 60 }, summary: loose }, [check("down", [SETTLED], ["rest"])]);
+    expect(answer.kind).toBe("yes");
+    expect(answer.reasons.at(-1)).toContain("how far it moves is not known");
+    expect(down({ stress: { rest: 160 }, movement: 0.2, summary: loose }, [], asks({ safetyFactor: 2, maxDisplacementMm: 0.1 }))).toMatchObject({ kind: "no", sentence: "Safety factor 1.725, asked 2.", goals: [{ state: "missed" }, { state: "open" }] });
+    expect(down({ stress: { rest: 60 }, summary: loose }, [], asks({})).reasons[0]).toContain("how far it moves is not known");
+  });
+
+  test("still misses the goal by another load case that is held", () => {
+    const answer = ask({ result: resultOf(variant("down", { stress: { rest: 60 }, movement: 0.3, summary: loose }), variant("side", { stress: { rest: 60 }, movement: 0.2 })), study: asks({ maxDisplacementMm: 0.1 }) });
+    expect(answer).toMatchObject({ kind: "no", sentence: "Moves 0.2 mm for Side, allowed 0.1 mm.", cases: [{ state: "open" }, { state: "missed" }] });
+  });
+});
+
 describe("what finer meshes say, for the checks of the result", () => {
   test.each<[string, Answer, string, string]>([
     ["not compared", down({ stress: { rest: 60 } }), "Not compared", "has not been checked yet"],

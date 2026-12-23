@@ -4,6 +4,7 @@ import { CHECK_FROM_FILE_NOTE, convergenceRecordForCase, runAsFinerMesh, solvedL
 import { CONVERGED_WITHIN, analyzeConvergence, analyzeRegionStress, distanceFromFinest, formatPercent, inconclusiveAdvice, lastMeshesAgree, type ConvergenceAnalysis } from "../meshConvergenceAnalysis";
 import { moreLoaded } from "../peakStressSite";
 import { assessStructuralResult } from "../resultAssessment";
+import { isMovementRelative } from "../resultHeadlineLabels";
 import { resultTierChip } from "../resultProvenance";
 import { assessResultQuality, type QualityLine } from "../resultQuality";
 import { resolveSafetyFactorBasis } from "../safetyFactorBasis";
@@ -187,6 +188,7 @@ const PLACE_NAMES: Record<StressRegion, string> = { corner: "the sharp corner", 
 const EARLIER_VERSION = "This result was saved by an earlier version, ";
 const REST_NOT_KEPT = `${EARLIER_VERSION}which did not keep the highest stress of the rest of the part.`;
 const YIELDS = "The material yields before this load, so the part moves more than calculated.";
+const MOVES_RELATIVELY = "Nothing holds the part in some direction, so how far it moves is not known.";
 
 export const outdatedSentence = (outdatedBy: string) => `${outdatedBy} The part still shows the last run.`;
 
@@ -239,7 +241,10 @@ export function answerFor({ project, study, displayModel, result }: AnswerInput)
   const isJudged = !hidden || (judgedWorst !== undefined && (missesFactor(judgedWorst.peak) || moreLoaded(judgedWorst.peak, hidden.peak) === judgedWorst.peak));
   const strength = isJudged ? judgedWorst : hasRoom(factorOf(hidden!.peak)) ? hidden : undefined;
   const factor = strength && factorOf(strength.peak);
-  const movement = cases.reduce((most, next) => (next.movementMm > most.movementMm ? next : most));
+  const mostMoved = (among: SolvedCase[]) => among.reduce((most, next) => (next.movementMm > most.movementMm ? next : most));
+  const loose = cases.filter(({ summary }) => isMovementRelative(summary));
+  const tooFar = cases.filter((solved) => limitMm !== undefined && solved.movementMm > limitMm && !loose.includes(solved));
+  const movement = mostMoved(tooFar.length ? tooFar : cases);
 
   const { acceptedPoint } = study;
   const isAccepted = acceptedPoint !== undefined && acceptedPoint.setupFingerprint === setupFingerprint(project, study, displayModel);
@@ -285,6 +290,7 @@ export function answerFor({ project, study, displayModel, result }: AnswerInput)
     ...(asked === undefined ? [] : openPoints.filter((point) => !point.blocks).map(({ note }) => note)),
     ...(yielding ? [assessStructuralResult(yielding.summary, basis.strength).message] : []),
     ...(isBeyondYield ? [YIELDS] : []),
+    ...(loose.length ? [MOVES_RELATIVELY] : []),
     ...(governing ? [`The lowest safety factor of the whole part is in ${governing.body} (${governing.material}).`] : []),
     ...(basis.fallbackReason ? [basis.fallbackReason] : [])
   ];
@@ -299,14 +305,14 @@ export function answerFor({ project, study, displayModel, result }: AnswerInput)
   };
   const finestOf = new Map(cases.map((solved) => [solved, finestReading(solved.check, judgedRegions)]));
   // A finer mesh knows better than this run, so a goal only one of them meets is neither met nor missed.
-  const misses = (item: Measured, solved: SolvedCase) => !meets(item, solved) && !(finestOf.get(solved) && meets(item, finestOf.get(solved)!));
+  const misses = (item: Measured, solved: SolvedCase) => !(item.quantity === "movement" && loose.includes(solved)) && !meets(item, solved) && !(finestOf.get(solved) && meets(item, finestOf.get(solved)!));
   const gaveWayIn = ({ summary }: SolvedCase) => summary.nonlinear !== undefined && summary.nonlinear.loadFraction < 1;
   const meshGap = firstGap(cases, (solved) => meshGapsOf(solved, judgesStress ? judgedRegions : [], away));
   const isCompared = cases.some(({ check }) => check.record);
   const roomOf = ({ quantity, value, limit }: Measured) => (quantity === "safety_factor" ? value / limit : limit / value);
   const multiplier = Math.min(...goals.map(roomOf));
   // Stress and movement grow in proportion to the loads up to yield, and a place left out would decide before the goal does.
-  const canScale = Number.isFinite(multiplier) && multiplier <= yieldFactor && openPoints.every(({ acceptedReason }) => acceptedReason);
+  const canScale = !(limitMm !== undefined && loose.length) && Number.isFinite(multiplier) && multiplier <= yieldFactor && openPoints.every(({ acceptedReason }) => acceptedReason);
   /** The state of a goal, or of it in one case. */
   type StateOf = (goal: Measured, solved?: SolvedCase) => GoalState;
   const movementOf = (solved: SolvedCase): Deciding => ({ quantity: "movement", value: lengthText(solved.movementMm), place: placeOf(solved) });
@@ -351,7 +357,7 @@ export function answerFor({ project, study, displayModel, result }: AnswerInput)
     const trouble = gaveWay ? assessStructuralResult(gaveWay.summary, basis.strength).message : obstacleOf(cases, ["equilibrium", "residual", "load", "displacement_size"])?.detail;
     const stress = strength ? `Highest stress ${stressText(strength)}${away}${forCase(strength.solved.name)}, safety factor ${factorText(factor)}. ` : "";
     return judged("figures", "Values", `${stress}Moves ${lengthText(movement.movementMm)}${forCase(movement.name)}.`, {
-      reasons: [...(trouble ? [trouble] : []), ...(strength ? [] : [REST_NOT_KEPT]), "Nothing is asked of the part, so nothing is judged.", ...notes],
+      reasons: [...(trouble ? [trouble] : []), ...(strength ? [] : [REST_NOT_KEPT]), ...(loose.length ? [MOVES_RELATIVELY] : []), "Nothing is asked of the part, so nothing is judged.", ...notes.filter((note) => note !== MOVES_RELATIVELY)],
       next: [...(strength ? [] : [{ id: "run_again" as const }]), { id: "report" }]
     });
   }
@@ -396,7 +402,7 @@ export function answerFor({ project, study, displayModel, result }: AnswerInput)
   /** What the doubts leave of each goal. */
   const stateOf: StateOf = (item, solved) => {
     if (solved ? misses(item, solved) : missed.includes(item)) return "missed";
-    const isOpen = item.quantity === "movement" ? isBeyondYield : blocking.length > 0 || isCoarse;
+    const isOpen = item.quantity === "movement" ? isBeyondYield || (solved ? loose.includes(solved) : loose.length > 0) : blocking.length > 0 || isCoarse;
     return isOpen || linear || disputes.some(({ quantity }) => quantity === item.quantity) ? "open" : "met";
   };
 
@@ -416,6 +422,9 @@ export function answerFor({ project, study, displayModel, result }: AnswerInput)
   const sentence = `${lead}${goals.map((item) => sentenceOf(item, away)).join(" ")}`;
   const movesTooFar = obstacleOf(cases, ["displacement_size"]);
   if (movesTooFar) return blockedBy(movesTooFar);
+  if (limitMm !== undefined && loose.length) {
+    return undecided(MOVES_RELATIVELY, ["The load does not push it that way, so the stresses are valid. Hold the part there and run again."], [{ id: "go_to", step: "supports" }, { id: "report" }], stateOf, movementOf(mostMoved(loose)));
+  }
   if (limitMm !== undefined && elastic && isBeyondYield) {
     return undecided(YIELDS, [`Stress reaches ${stressText(elastic)}, and the material yields at ${stressText(elastic, yieldFactor)}. Turn on "Material can yield" and run again to see how far the part moves.`], [{ id: "go_to", step: "run" }, { id: "report" }], stateOf, movementOf(elastic.solved));
   }
