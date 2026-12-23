@@ -123,6 +123,14 @@
   font-size: var(--fs-base);
 }
 
+/* One that opened by itself takes no more than it needs. */
+@media (min-width: 981px) {
+  .sheet[data-fits] {
+    height: auto;
+    max-height: var(--sheet-h);
+  }
+}
+
 .workspace > .viewer-pane {
   grid-area: 2 / -3 / 3 / -2;
 }

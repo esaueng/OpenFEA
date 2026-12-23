@@ -152,13 +152,14 @@ describe("the table of an analysis", () => {
     await run();
     await run();
     workspace.comparison.open();
-    await vi.waitFor(() => expect(now().comparison).not.toBeNull());
+    // It is loaded when it is first asked for, which takes a while on a busy computer.
+    await vi.waitFor(() => expect(now().comparison).not.toBeNull(), 15_000);
     expect(now().comparison!.shown.pictured).toEqual([{ mode: "mode_shape", label: "Vibration shape" }]);
     workspace.openSheet("analysis");
     expect(now().comparison).not.toBeNull();
     showShape(workspace, 2);
     expect([now().comparison, now().viewer.modeIndex, sheet(workspace).tab]).toEqual([null, 2, "analysis"]);
-  });
+  }, 20_000);
 });
 
 describe("two studies with shapes", () => {

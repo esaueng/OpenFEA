@@ -232,7 +232,7 @@ export type SheetTab = "comparison" | "analysis" | "loads_and_cases" | "mesh_che
 export interface SheetState {
   tab: SheetTab | null;
   height: number;
-  /** Whether a person has opened or closed a table. From then on none opens by itself. */
+  /** Whether a person has opened, closed or resized a table. From then on none opens by itself. */
   isChosen: boolean;
 }
 

@@ -35,7 +35,7 @@ const COUNTS: Record<Exclude<SheetTab, "comparison">, (state: WorkspaceState, se
     const count = study ? loadColumns(study).length : 0;
     return count > 1 ? counted(count, "load case", "load cases") : null;
   },
-  mesh_check: (state, select) => counted(select.meshCheck(state)?.record?.rungs.filter(({ status }) => status === "complete").length, "mesh", "meshes"),
+  mesh_check: (state, select) => counted(select.comparesTwoMeshes(state) ? 0 : select.meshCheck(state)?.record?.rungs.filter(({ status }) => status === "complete").length, "mesh", "meshes"),
   runs: ({ document: { project, activeStudyId } }) => counted(project && activeStudyId ? runRecordsOf(project, activeStudyId).length : 0, "run", "runs"),
   element_shapes: (state, select) => counted(select.study(state)?.meshSettings.summary?.qualityMetrics?.flagged.any, "poor element", "poor elements"),
   log: ({ messages }) => counted(messages.logs.length, "line", "lines")
@@ -45,10 +45,13 @@ function counted(value: number | undefined, one: string, many: string): Count {
   return value ? { value, of: value === 1 ? one : many } : null;
 }
 
+/** A table that opened by itself waits for the first result of the open study. */
+const openTableOf = (select: Workspace["select"]) => (state: WorkspaceState): SheetTab | null => (state.sheet.tab === "analysis" && !state.sheet.isChosen && !select.resultData(state) ? null : state.sheet.tab);
+
 /** The row at the bottom: the tabs of the sheet, and what the workspace is doing. */
 export function SheetRow({ study }: { study: Study | null }) {
   const workspace = useWorkspace();
-  const openTab = useWorkspaceState((state) => state.sheet.tab);
+  const openTab = useWorkspaceState(openTableOf(workspace.select));
   const isComparing = useWorkspaceState((state) => state.comparison !== null);
   return (
     <footer className="sheet-row" onKeyDown={(event) => closeOnEscape(event, openTab, workspace)}>
@@ -90,20 +93,22 @@ function close(tab: SheetTab, openSheet: Workspace["openSheet"]): void {
 export function TableSheet({ study }: { study: Study | null }) {
   const workspace = useWorkspace();
   const { edits, openSheet } = workspace;
-  const { tab: openTab, height, isChosen } = useWorkspaceState((state) => state.sheet);
+  const openTab = useWorkspaceState(openTableOf(workspace.select));
+  const { height, isChosen } = useWorkspaceState((state) => state.sheet);
   const isComparing = useWorkspaceState((state) => state.comparison !== null);
   const tab = sheetTabsFor(study, isComparing).find(({ id }) => id === openTab);
+  const openId = tab?.id;
   useCloseForPanel();
   const ref = useRef<HTMLElement>(null);
   // Opened from anywhere but its own tab, the keyboard goes on in it. One that opened by itself takes no keyboard.
   useEffect(() => {
-    if (tab && isChosen && !document.activeElement?.closest(".sheet-tabs, .sheet")) ref.current?.focus();
-  }, [tab, isChosen]);
+    if (openId && isChosen && !document.activeElement?.closest(".sheet-tabs, .sheet")) ref.current?.focus();
+  }, [openId, isChosen]);
   const sheetEdits = useMemo((): typeof edits => ({ ...edits, register: (edit) => edits.register({ ...edit, inSheet: true }) }), [edits]);
   if (!tab) return null;
   return (
-    <section ref={ref} className="sheet" id="table-sheet" aria-label={tab.label} tabIndex={-1} style={{ "--sheet-h": `${height}px` } as CSSProperties} onKeyDown={(event) => closeOnEscape(event, tab.id, workspace)}>
-      <SheetEdge sheet={ref} height={height} />
+    <section ref={ref} className="sheet" id="table-sheet" data-fits={!isChosen || undefined} aria-label={tab.label} tabIndex={-1} style={{ "--sheet-h": `${height}px` } as CSSProperties} onKeyDown={(event) => closeOnEscape(event, tab.id, workspace)}>
+      <SheetEdge sheet={ref} height={isChosen ? height : null} />
       <button className="icon-button sheet-close" type="button" aria-label={`Close ${tab.label.toLowerCase()}`} title="Close (Esc)" onClick={() => close(tab.id, openSheet)}><X size={16} aria-hidden="true" /></button>
       <div className="sheet-body">
         <OpenEditsContext value={sheetEdits}>
@@ -127,26 +132,27 @@ function useCloseForPanel(): void {
   }, [oneColumn, openSheet, place]);
 }
 
-/** How high the sheet can be: what the answer and the part leave of the workspace. */
-function useMaxHeight(sheet: RefObject<HTMLElement | null>): number {
-  const [maxHeight, setMaxHeight] = useState(Infinity);
+/** How high the sheet is, and can be: what the answer and the part leave of the workspace. */
+function useHeights(sheet: RefObject<HTMLElement | null>): { own: number; most: number } {
+  const [heights, setHeights] = useState({ own: 0, most: Infinity });
   useEffect(() => {
     const workspace = sheet.current!.parentElement!;
     const strip = workspace.querySelector(".answer-strip");
-    const measure = () => setMaxHeight(Math.max(MIN_HEIGHT, workspace.clientHeight - (strip?.clientHeight ?? 0) - viewHeight()));
+    const measure = () => setHeights({ own: sheet.current!.offsetHeight, most: Math.max(MIN_HEIGHT, workspace.clientHeight - (strip?.clientHeight ?? 0) - viewHeight()) });
     measure();
     const observer = new ResizeObserver(measure);
-    for (const element of [workspace, strip]) if (element) observer.observe(element);
+    for (const element of [workspace, strip, sheet.current]) if (element) observer.observe(element);
     return () => observer.disconnect();
   }, [sheet]);
-  return maxHeight;
+  return heights;
 }
 
-function SheetEdge({ sheet, height: wanted }: { sheet: RefObject<HTMLElement | null>; height: number }) {
+/** `height` is null while the sheet is as high as what is in it. */
+function SheetEdge({ sheet, height: wanted }: { sheet: RefObject<HTMLElement | null>; height: number | null }) {
   const { resizeSheet } = useWorkspace();
   const drag = useRef<{ y: number; height: number } | null>(null);
-  const maxHeight = useMaxHeight(sheet);
-  const height = Math.min(wanted, maxHeight);
+  const { own, most: maxHeight } = useHeights(sheet);
+  const height = Math.min(wanted ?? own, maxHeight);
   const resize = (next: number) => resizeSheet(Math.min(maxHeight, Math.max(MIN_HEIGHT, next)));
 
   function resizeByKey(event: KeyboardEvent): void {

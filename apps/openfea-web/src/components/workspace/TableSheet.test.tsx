@@ -98,6 +98,49 @@ describe("the sheet under the part", () => {
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("region", { name: "Log" })));
   });
 
+  test("leaves the keyboard where it is when what is in the open table changes, and when it opened by itself", async () => {
+    const workspace = await show();
+    act(() => workspace.documents.createStudy("modal_analysis"));
+    render(<input aria-label="A field" />);
+    const field = screen.getByRole("textbox", { name: "A field" });
+    act(() => workspace.store.update((state) => patchSlice(state, "sheet", { tab: "runs", isChosen: false })));
+    field.focus();
+    // Each key in a form replaces the study.
+    const type = (name: string) => act(() => void workspace.documents.renameStudy(studyOf(workspace.store.getState())!.id, name));
+    type("Stres");
+    expect(document.activeElement).toBe(field);
+    act(() => workspace.openSheet("log"));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("region", { name: "Log" })));
+    act(() => workspace.openSheet("analysis"));
+    field.focus();
+    type("Stress");
+    expect(document.activeElement).toBe(field);
+  });
+
+  test("the table of an analysis that opened by itself waits for a result of the next study, one that was chosen does not", async () => {
+    const workspace = await show();
+    act(() => workspace.documents.createStudy("modal_analysis"));
+    act(() => workspace.store.update((state) => patchSlice(state, "sheet", { tab: "analysis", isChosen: false })));
+    expect(screen.queryByRole("region", { name: "Natural frequencies" })).toBeNull();
+    expect(tab(/^Natural frequencies/).getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(tab(/^Natural frequencies/));
+    expect(await within(screen.getByRole("region", { name: "Natural frequencies" })).findByText(/^Run the study/)).toBeTruthy();
+  });
+
+  test("is as high as what is in it until its height is chosen", async () => {
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(700);
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(210);
+    const workspace = await show();
+    act(() => workspace.store.update((state) => patchSlice(state, "sheet", { tab: "runs", isChosen: false })));
+    const sheet = screen.getByRole("region", { name: "Runs" });
+    expect(sheet.hasAttribute("data-fits")).toBe(true);
+    const edge = screen.getByRole("separator");
+    expect(edge.getAttribute("aria-valuenow")).toBe("210");
+    fireEvent.keyDown(edge, { key: "ArrowUp" });
+    expect(sheet.hasAttribute("data-fits")).toBe(false);
+    expect(workspace.store.getState().sheet).toMatchObject({ height: 234, isChosen: true });
+  });
+
   test("changes its height with the arrow keys and leaves room for the part", async () => {
     // The workspace, here without an answer above the part, on a window 768 high.
     vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(700);
