@@ -50,7 +50,6 @@ export function workspaceUiSnapshot(state: WorkspaceState): WorkspaceUiSnapshot 
     selectedFaceId: selection.primaryFaceId,
     selectedLoadPoint: selection.loadPoint,
     selectedPayloadObject: selection.payloadObject,
-    viewMode: viewer.viewMode,
     themeMode: preferences.themeMode,
     projectionMode: viewer.projectionMode,
     resultMode: viewer.resultMode,
@@ -175,7 +174,6 @@ export function restoredWorkspaceState(record: ProjectRecord, bundles: Record<st
     selection: { primaryFaceId: ui.selectedFaceId, loadPoint: ui.selectedLoadPoint, payloadObject: ui.selectedPayloadObject },
     drafts: { loadType: ui.draftLoadType, loadValue: ui.draftLoadValue, loadDirection: ui.draftLoadDirection, sampleModel: ui.sampleModel, sampleAnalysisType: ui.sampleAnalysisType },
     viewer: {
-      viewMode: ui.viewMode,
       resultMode: ui.resultMode,
       showDeformed: ui.showDeformed,
       showDimensions: ui.showDimensions,

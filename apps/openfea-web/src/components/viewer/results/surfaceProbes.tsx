@@ -84,6 +84,8 @@ interface SurfaceResultProbeMarkersProps {
   stressComponent: StressComponent;
   vectorScale: number;
   playbackController?: ResultPlaybackFrameController;
+  /** A click on the result pins a value there, so one on a pin must not reach it. Elsewhere it picks the face below. */
+  clickPins: boolean;
 }
 
 /** Following playback unpacks every field of a frame, so nothing subscribes without a pin. */
@@ -99,7 +101,8 @@ function PinnedSurfaceProbes({
   resultMode,
   stressComponent,
   vectorScale,
-  playbackController
+  playbackController,
+  clickPins
 }: SurfaceResultProbeMarkersProps) {
   const fields = usePlaybackProbeFields(fallbackFields, playbackController);
   const selected = useMemo(
@@ -125,7 +128,7 @@ function PinnedSurfaceProbes({
       localPoint[1] * scale + offset[1],
       localPoint[2] * scale + offset[2]
     ] as [number, number, number];
-    return [<SectionCulled key={reading.id} anchor={point}><UserResultProbeMarker reading={reading} point={point} index={index} /></SectionCulled>];
+    return [<SectionCulled key={reading.id} anchor={point}><UserResultProbeMarker reading={reading} point={point} index={index} clickPins={clickPins} /></SectionCulled>];
   });
 }
 
@@ -199,7 +202,7 @@ export function ResultPeakCallout({
   );
 }
 
-function UserResultProbeMarker({ reading, point, index }: { reading: ResolvedResultProbe; point: [number, number, number]; index: number }) {
+function UserResultProbeMarker({ reading, point, index, clickPins }: { reading: ResolvedResultProbe; point: [number, number, number]; index: number; clickPins: boolean }) {
   const resultColorScale = useContext(ResultColorScaleContext);
   const { text: ring } = useSceneColors();
   const markerColor = resultColorScale ? colorForScaleValue(reading.value, resultColorScale) : ring;
@@ -208,11 +211,11 @@ function UserResultProbeMarker({ reading, point, index }: { reading: ResolvedRes
   // (measured 1.2:1). The core keeps the value colour; a neutral ring carries the contrast.
   return (
     <group>
-      <mesh position={point} renderOrder={51} onClick={(event) => event.stopPropagation()}>
+      <mesh position={point} renderOrder={51} onClick={clickPins ? (event) => event.stopPropagation() : undefined}>
         <sphereGeometry args={[0.058, 18, 18]} />
         <meshBasicMaterial color={ring} depthTest={false} toneMapped={false} />
       </mesh>
-      <mesh position={point} renderOrder={52} onClick={(event) => event.stopPropagation()}>
+      <mesh position={point} renderOrder={52}>
         <sphereGeometry args={[0.04, 18, 18]} />
         <meshBasicMaterial color={markerColor} depthTest={false} toneMapped={false} />
       </mesh>

@@ -1,6 +1,7 @@
 import type { PackedPreparedPlaybackCache } from "./resultPlaybackCache";
 import type { ResultFieldType } from "@openfea/schema/analysisTypes";
 import type { Load } from "@openfea/schema";
+import type { ResultProbeAnchor } from "./resultSelection";
 export type { StressComponent } from "@openfea/schema";
 
 export type ViewMode = "model" | "mesh" | "results";
@@ -55,6 +56,18 @@ export interface ViewerLoadMarker {
   edited?: boolean;
   /** Over a result: what the shown load case or combination multiplies the load by. */
   factor?: number;
+}
+
+/** Where the card of the picked faces stands, and what else the click there met. */
+export interface FaceCardPlace {
+  /** In display coordinates, on the part without load. */
+  at: [number, number, number];
+  /** The faces behind the picked one, from the front to the back. */
+  behind: readonly string[];
+  /** The same place on the result, when its value can be read there. */
+  probe?: ResultProbeAnchor;
+  /** The object there, which a payload mass can stand for. */
+  payloadObject?: PayloadObjectSelection;
 }
 
 export interface ViewerSupportMarker {

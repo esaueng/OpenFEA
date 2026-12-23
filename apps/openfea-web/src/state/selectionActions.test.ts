@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import { newConnection } from "../connections";
 import { faceSelectionForFace } from "../namedSelections";
 import { createDocumentActions } from "./documentActions";
+import { withPlainView } from "./navigation";
 import { createSelectionActions } from "./selectionActions";
 import { activeStudyOf, logOf, runtimeFor, sampleWorkspace, sessionFor, staticResults } from "./testSupport";
 import { resultSessionReducer } from "./resultSession";
@@ -26,8 +27,8 @@ describe("picking a face", () => {
     expect(logOf({ store })[0]).toBe(`${face("face-web-front").label} selected.`);
   });
 
-  test("with Ctrl or Cmd adds and removes faces while placing supports or loads", async () => {
-    const { store, selection, selected, select, face } = await workspace();
+  test("with Ctrl or Cmd adds and removes faces in every section", async () => {
+    const { store, selection, select, face } = await workspace();
     selection.pickFace(face("face-web-front"));
     selection.pickFace(face("face-load-top"), undefined, undefined, { intent: "toggle" });
     expect(select.workingFaceIds(store.getState())).toEqual(["face-web-front", "face-load-top"]);
@@ -35,21 +36,54 @@ describe("picking a face", () => {
     expect(select.workingFaceIds(store.getState())).toEqual(["face-web-front"]);
     store.update((state) => patchSlice(state, "navigation", { activeStep: "model" }));
     selection.pickFace(face("face-load-top"), undefined, undefined, { intent: "toggle" });
-    expect(selected()).toMatchObject({ primaryFaceId: "face-load-top", extraRefs: [] });
+    expect(select.workingFaceIds(store.getState())).toEqual(["face-web-front", "face-load-top"]);
+    // Without a key the face is picked by itself.
+    selection.pickFace(face("face-load-top"));
+    expect(select.workingFaceIds(store.getState())).toEqual(["face-load-top"]);
+  });
+
+  test("opens its card, which acts on every picked face, and stays until something is added there or its face is gone", async () => {
+    const { store, selection, selected, select, face, documents } = await workspace("model");
+    const card = { at: [1, 2, 3] as [number, number, number], behind: ["face-base-bottom"] };
+    selection.pickFace(face("face-web-front"), undefined, undefined, { intent: "replace", card });
+    expect(selected().card).toBe(card);
+    selection.pickFace(face("face-load-top"), undefined, undefined, { intent: "toggle", card });
+    const again = { ...card, at: [3, 2, 1] as [number, number, number] };
+    selection.pickFace(face("face-web-front"), undefined, undefined, { intent: "keep", card: again });
+    expect(select.workingFaceIds(store.getState())).toEqual(["face-web-front", "face-load-top"]);
+    expect(selected().card).toBe(again);
+    documents.renameStudy(activeStudyOf({ store }).id, "Other name");
+    selection.createNamedSelection("Lid");
+    documents.undo();
+    expect(selected().card).toBe(again);
+    documents.addLoad("pressure", 1, "selection-web-face", "Opposite normal");
+    expect(selected()).toMatchObject({ primaryFaceId: "face-web-front", card: null });
+    selection.pickFace(face("face-web-front"), undefined, undefined, { intent: "replace", card });
+    store.update((state) => patchSlice(state, "document", { displayModel: { ...state.document.displayModel!, faces: state.document.displayModel!.faces.slice(0, 2) } }));
+    expect(selected().card).toBeNull();
+  });
+
+  test("again with Ctrl or Cmd lets go of it, and closes its card", async () => {
+    const { selection, selected, face } = await workspace("model");
+    const card = { at: [1, 2, 3] as [number, number, number], behind: [] };
+    selection.pickFace(face("face-web-front"), undefined, undefined, { intent: "replace", card });
+    selection.pickFace(face("face-web-front"), undefined, undefined, { intent: "toggle", card });
+    expect(selected()).toMatchObject({ primaryFaceId: null, card: null });
   });
 
   test("with Ctrl or Cmd marks nothing while an editor is open, which moves an entry to one face", async () => {
-    const { store, edits, selection, selected, face } = await workspace("loads");
+    const { store, selection, selected, face } = await workspace("loads");
+    const { loads, constraints } = activeStudyOf({ store });
+    const toggle = () => selection.pickFace(face("face-web-front"), undefined, undefined, { intent: "toggle" });
+    selection.openEntry("load", loads[0]!.id);
     const before = selected();
-    const toggle = () => selection.pickFace(face("face-load-top"), undefined, undefined, { intent: "toggle" });
-    const close = edits.registerEditor(() => undefined);
     toggle();
     expect(selected()).toBe(before);
-    expect(logOf({ store })[0]).toMatch(/^Faces cannot be added to the selection while a load is edited\./);
-    close();
+    expect(logOf({ store })[0]).toBe("Faces cannot be added to the selection while a load is edited. Click a face and choose Move L1 here, or close the form to select several.");
+    selection.closeEntry();
     toggle();
-    expect(selected().primaryFaceId).toBe("face-load-top");
-    selection.openEntry("support", activeStudyOf({ store }).constraints[0]!.id);
+    expect(selected().primaryFaceId).toBe("face-web-front");
+    selection.openEntry("support", constraints[0]!.id);
     toggle();
     expect(selected().extraRefs).toEqual([]);
     expect(logOf({ store })[0]).toMatch(/while a support is edited/);
@@ -77,14 +111,13 @@ describe("picking a face", () => {
     };
     expect(pickedAfterWholeHole("bearing_load", "face-base-left")).toEqual(["face-base-left"]);
     expect(pickedAfterWholeHole("bearing_load", "face-web-front")).toEqual(["face-web-front", "face-load-top"]);
-    // Another load may act on faces anywhere on the part.
-    expect(pickedAfterWholeHole("force", "face-base-left")).toEqual(["face-base-left", "face-load-top"]);
+    expect(pickedAfterWholeHole("force", "face-web-front")).toEqual(["face-web-front"]);
     // The load being edited counts, not the type the form for a new one was left at.
     const editing = (type: "bearing_load" | "force") => store.update((state) => patchSlice(state, "drafts", { loadEdit: { ...studyOf(state)!.loads[0]!, type } }));
     editing("bearing_load");
-    expect(pickedAfterWholeHole("force", "face-base-left")).toEqual(["face-base-left"]);
+    expect(pickedAfterWholeHole("force", "face-web-front")).toEqual(["face-web-front", "face-load-top"]);
     editing("force");
-    expect(pickedAfterWholeHole("bearing_load", "face-base-left")).toEqual(["face-base-left", "face-load-top"]);
+    expect(pickedAfterWholeHole("bearing_load", "face-web-front")).toEqual(["face-web-front"]);
     store.update((state) => patchSlice(state, "drafts", { loadEdit: null }));
     // The next seat along the same axis is another hole, unless it was ticked first, for a pin through both.
     expect(pickedAfterWholeHole("bearing_load", "face-base-bottom")).toEqual(["face-base-bottom"]);
@@ -167,6 +200,15 @@ describe("joining two bodies", () => {
     expect(select.workingFaceIds(store.getState())).toEqual(["face-web-front", "face-load-top"]);
   });
 
+  test("a face that is held from its card meanwhile leaves the chosen side chosen and marked", async () => {
+    const { store, select, selection, documents, face, pair, refOf } = await assembly();
+    selection.pickFace(face("face-web-front"));
+    selection.pickFace(face("face-load-top"), undefined, undefined, { intent: "replace", card: { at: [0, 0, 0], behind: [] } });
+    documents.holdFaces([face("face-load-top")]);
+    expect(pair()).toEqual([refOf("face-web-front"), null]);
+    expect(select.workingFaceIds(store.getState())).toEqual(["face-web-front"]);
+  });
+
   test("both sides are free again once the picks are cleared", async () => {
     const { selection, selected, face, pair } = await assembly();
     selection.pickFace(face("face-web-front"));
@@ -195,17 +237,30 @@ describe("joining two bodies", () => {
 });
 
 describe("steps", () => {
-  test("another step starts without a selection and shows its own view", async () => {
-    const { store, selection, selected, face } = await workspace();
+  test("another step starts without a selection", async () => {
+    const { selection, selected, face } = await workspace();
     selection.pickFace(face("face-web-front"));
     selection.goToStep("results");
     expect(selected().primaryFaceId).toBeNull();
-    expect(store.getState().viewer.viewMode).toBe("results");
-    selection.goToStep("loads");
-    expect(store.getState().viewer.viewMode).toBe("model");
-    store.update((state) => patchSlice(state, "viewer", { viewMode: "mesh" }));
+  });
+
+  test("every step shows the result, until the user looks at the part or its mesh instead", async () => {
+    const { store, select, selection, documents } = await workspace();
+    const { id } = activeStudyOf({ store });
+    const shown = () => select.viewMode(store.getState());
+    expect(shown()).toBe("model");
+    store.update((state) => ({ ...state, results: resultSessionReducer({}, { type: "completed", studyId: id, runId: "run-1", bundle: staticResults("run-1"), inputsSignature: "a", currentSignature: "a", elapsedMs: 1 }) }));
+    const inEverySection = (["model", "loads", "results"] as const).map((step) => [selection.goToStep(step), shown()]);
+    expect(inEverySection).toEqual([[true, "results"], [true, "results"], [true, "results"]]);
+    store.update((state) => withPlainView(state, "mesh"));
     selection.goToStep("supports");
-    expect(store.getState().viewer.viewMode).toBe("mesh");
+    expect(shown()).toBe("mesh");
+    documents.duplicateStudy(id);
+    expect(shown()).toBe("model");
+    documents.activateStudy(id);
+    expect(shown()).toBe("mesh");
+    store.update((state) => withPlainView(state, null));
+    expect(shown()).toBe("results");
   });
 });
 

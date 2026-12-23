@@ -55,8 +55,8 @@ button beside it is always the next thing to do.
 **The outline** on the left lists the project: its geometry, its studies, and
 everything in the open study with its value and state. Click a row to open it on
 the right. A row that needs something says so, and so do the rows above it.
-Clicking a load or support opens it for editing and marks its faces in the
-model.
+Clicking a load or support, here or its arrow, mark or label in the view, opens
+it for editing and marks its faces in the model.
 
 An edit is saved by **Save** or Enter, and also when you go on to something
 else: another row, another study, **Next** or a run. It is one undo step. While
@@ -82,16 +82,19 @@ by name.
 | Ctrl/⌘ Z, Shift Ctrl/⌘ Z | Undo, redo |
 | H | Fit the part in the view |
 | N | Next section |
-| 1, 2 | Results: show stress, displacement |
-| , and . | Results: load case before and after |
-| B | Results: bent shape on or off |
-| E | Results: mesh on or off |
-| R | Results: end the colour scale at the limit or at this result |
+| S, F, P | Hold the picked faces, or put a force or a pressure on them. In a thermal study S is a temperature and F a heat flux |
+| Arrow keys, Enter | In the view: go through the faces, pick one, then do the filled action of its card |
+| 1, 2 | On a result: show stress, displacement |
+| , and . | On a result: load case before and after |
+| B | On a result: bent shape on or off |
+| E | On a result: mesh on or off |
+| R | On a result: end the colour scale at the limit or at this result |
 | Esc | Clear the picked faces |
 
 The keys without Ctrl can be turned off under **Keyboard shortcuts** in the
 Project menu; the hints for them then go too. They do nothing while you type in
-a field. A key for results brings a hidden result back.
+a field. The keys for a result work in every section of a study that has one, and
+bring it back where you look at the plain part or its mesh.
 
 **Typed units.** Every number field takes a number in the unit beside it, or a
 number with another unit, such as `5 kN`, `2 in`, `150 psi`, `70 GPa`, `5 ms` or
@@ -121,6 +124,45 @@ covered: large displacements and rotations, impact, fatigue, shells and beams,
 hardening, creep, and properties that change with temperature.
 
 ## Set up a study
+
+### Pick a face
+
+Click a face, in any section and also on a result. A card opens beside the click.
+It names the face and its size and has what you can do there. In **Results** and
+**Connections** a click has a use of its own, see below; there a right click or a
+long press opens the card.
+
+- **Hold** fixes the face at once. **Force**, **Pressure** and the types under
+  **⋯** open their form for this face with the cursor in its size. A thermal
+  study offers **Temperature**, **Convection** and **Heat flux** instead. On a
+  STEP part **Finer mesh here** opens the local size. Enter does the filled one.
+- **Here:** lists the supports and loads the face already has. Click one to open
+  it. While one is open, the card begins with **Move … here**: a click only picks
+  the face, and this button moves the load or support to it. Of an entry on
+  several faces it moves the first, and the card says how many stay.
+- **Behind it:** lists the faces a straight line through your click meets
+  further back. Point at one to see it through the part, click it to pick it.
+- **Name this face…** under **⋯** keeps the face, or all picked faces, under a
+  name.
+
+Ctrl-click (⌘-click on macOS) adds a face to the picked ones or takes it out.
+Escape or a click on empty space clears them. A drag turns the view, Shift and a
+drag moves it, and neither picks. While **Section** cuts the part open, a click
+reaches only what is still to be seen; the cut itself is no face.
+
+**In Results** a click reads the value there. The card that a right click opens
+also has **Read the value here**. A result that came without its part has no
+faces to pick. **In Connections** a click chooses the first and then the second
+of the two faces to join.
+
+**Not in sight:** at the edge of the view names the largest faces that are
+turned away from you while you set up supports, loads or connections. They work
+like those behind a click, so you do not have to turn the part.
+
+**From the keyboard**, Tab to the view. The arrow keys go through the faces and
+their names are read out. Enter picks the face and opens its card, Space adds it
+to the picked ones or takes it out, and Escape closes the card and goes back to
+the view.
 
 ### Geometry
 
@@ -163,8 +205,8 @@ The material shown before you pick one is a suggestion: it is assigned by
 
 ### Supports
 
-Choose the type, pick a face, and add it. The form says beforehand which
-directions the support holds.
+Pick a face and press **Hold**, or choose a type in the form or under **⋯** and
+add it. The form says beforehand which directions the support holds.
 
 | Type | What it does |
 | - | - |
@@ -243,14 +285,9 @@ case. Add cases, rename or disable them, and give each load to one case: the for
 asks for it once there are several. Static studies can also combine cases with
 signed factors.
 
-**Several faces.** Click a face, then Ctrl-click (⌘-click on macOS) others to
-add or remove them. This is for a new support or load; while one is edited, a
-click moves it to that face. Esc or a click on empty space clears them. While
-**Section** cuts the part open, a click reaches only what is still to be seen;
-the cut itself is no face. From the keyboard, Tab to the face list at the top
-left of the model, turn on **Add to selection**, and press Enter on each face.
-**Named selections…** keeps a set of faces under a name so that several supports
-and loads can use it.
+**Several faces.** Ctrl-click (⌘-click on macOS) the others, or tick them under
+**Additional faces**. **Named selections…** keeps a set of faces under a name so
+that several supports and loads can use it.
 
 ### Connections
 
@@ -300,10 +337,10 @@ to choose how fine the mesh is.
 - Changing the preset or the size discards the old mesh. Undo brings it back.
 
 **Local sizing** (STEP parts) gives one face a finer mesh that grows back to the
-overall size away from it. Click a face, type a size of at least 0.05 mm, and
-choose **Add to selected face**. Sizes belong to the CAD face; if a new version
-of the part changed that face, the mesh warns you and leaves it at the overall
-size. Edges cannot be sized.
+overall size away from it. Click a face, press **Finer mesh here**, type a size
+of at least 0.05 mm, and choose **Add to selected face**. Sizes belong to the
+CAD face; if a new version of the part changed that face, the mesh warns you and
+leaves it at the overall size. Edges cannot be sized.
 
 **Element quality** lists the worst, worst-5% and median values of four shape
 measures with a warning count for each. **Show worst elements** marks the 20
@@ -428,6 +465,9 @@ The bar over the part says what you see and changes it:
 
 - **The first menu** chooses what the colours show, for example **Stress, von
   Mises**, **Displacement** or **Safety factor**. It lists what this result has.
+  **Part** and **Mesh** at its end show the plain part or its element mesh
+  instead. The result stays on the part in every section until you choose one of
+  them, also while you change a load or a support.
 - **Load cases.** With several cases, each has a tab, and so has each
   combination and the **Envelope**: the highest stress at each node over all of
   them, and the case it came from. A tab shows the lowest safety factor of its
@@ -440,10 +480,8 @@ The bar over the part says what you see and changes it:
   A mode shape has an amplitude instead, which changes only the picture.
 - **Mesh** draws the solved mesh over the result, so you can see how many
   elements carry a peak.
-- **Hide** shows the part without its result. A report or an exported picture
-  shows it again first.
 
-In a narrow window the last three move into **View**, and load cases into a menu.
+In a narrow window the last two move into **View**, and load cases into a menu.
 The shown case and the worst one stay in the bar the longest.
 
 At the view you also find:
@@ -543,6 +581,8 @@ history is saved in the project file, and undo does not remove it.
   Vector** with a factor of 1 is the true shape. Values that exist only on the surface are `NaN` inside the part. A
   file that would need more than 128 MB of memory is refused, not shortened.
 - **PNG** is a picture of the view, with its loads, supports and labels.
+  Like the figures of a report it shows the result, also while you look at
+  **Part** or **Mesh**, and leaves that choice as it is.
 
 ## Size limits
 

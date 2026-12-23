@@ -9,13 +9,14 @@ import type { PackedPreparedPlaybackCache } from "../../resultPlaybackCache";
 import type { ResultProbeAnchor, ResultProbePin } from "../../resultSelection";
 import type { SnapResult } from "../../snapping/types";
 import type { UnitSystem } from "../../unitDisplay";
-import type { PayloadObjectSelection, PrintLayerOrientation, ProjectionMode, ResultMode, ResultPlaybackFrameController, SectionPlaneState, StressComponent, ThemeMode, ViewerLoadMarker, ViewerSupportMarker, ViewMode } from "../../workspaceViewTypes";
+import type { FaceCardPlace, PayloadObjectSelection, PrintLayerOrientation, ProjectionMode, ResultMode, ResultPlaybackFrameController, SectionPlaneState, StressComponent, ThemeMode, ViewerLoadMarker, ViewerSupportMarker, ViewMode } from "../../workspaceViewTypes";
 import type { ResultColorScaleControl } from "../../state/colorScale";
+import type { EntryKind } from "../../state/outline";
 import type { StepId } from "../../state/steps";
 import type { LegendScaleActions } from "./legend/LegendScaleControls";
 import type { SafetyFactorLegendBasis } from "./legend/legendMath";
 import type { ResultVolumeField } from "./results/volumeSection";
-import type { PickIntent } from "./selection";
+import type { FacePick } from "./selection";
 
 export interface CadViewerProps extends Partial<LegendScaleActions> {
   displayModel: DisplayModel;
@@ -32,8 +33,12 @@ export interface CadViewerProps extends Partial<LegendScaleActions> {
   /** STEP body (`step-object-<n>`) to highlight, e.g. while its material row is hovered. */
   highlightedBodyId?: string | null;
   onViewerMiss: () => void;
-  /** `pick.intent` is `toggle` for Ctrl/Cmd-click (add or remove the face) and `replace` for a plain pick. */
-  onSelectFace: (face: DisplayFace, point?: [number, number, number], payloadObject?: PayloadObjectSelection, pick?: { intent: PickIntent }) => void;
+  onSelectFace: (face: DisplayFace, point?: [number, number, number], payloadObject?: PayloadObjectSelection, pick?: FacePick) => void;
+  /** Where the card of the picked faces stands. */
+  faceCard?: FaceCardPlace | null;
+  onCloseFaceCard?: () => void;
+  /** Opens the row of a load or support. */
+  onOpenEntry: (kind: EntryKind, id: string) => void;
   viewMode: ViewMode;
   resultsEligible?: boolean;
   resultMode: ResultMode;
@@ -62,8 +67,6 @@ export interface CadViewerProps extends Partial<LegendScaleActions> {
   meshPreviewOverlay?: ReactNode;
   /** True while report figures are captured through this viewer (2026-09 review D15). */
   captureBusy?: boolean;
-  /** Results are from before a study edit; drawn read-only with an outdated note (2026-09 review D4). */
-  resultsStale?: boolean;
   /** Headline peak per result mode for the legend, e.g. `Peak 2.147 MPa` (2026-09 review F8). */
   resultPeaks?: Partial<Record<ResultMode, string>>;
   /** What the safety factor divides by (plan 036 R3.4); the legend names it. Yield when absent. */
@@ -84,7 +87,7 @@ export interface CadViewerProps extends Partial<LegendScaleActions> {
   /** View toolbar actions (plan 035, increment 3). */
   onFitView?: () => void;
   onToggleDimensions?: () => void;
-  onViewModeChange?: (mode: ViewMode) => void;
+  onShowMesh?: (show: boolean) => void;
   onSectionPlaneChange?: (plane: SectionPlaneState) => void;
   fitSignal: number;
   viewAxis: RotationAxis | null;
@@ -100,11 +103,13 @@ export interface CadViewerProps extends Partial<LegendScaleActions> {
   onViewReady?: (viewMode: ViewMode) => void;
 }
 
-export type ModelSelectionHit = { face: DisplayFace; point: [number, number, number]; payloadObject?: PayloadObjectSelection; snapResult?: SnapResult | null };
+/** `at` is where the face was hit; `point` may have snapped to a place near it. */
+export type ModelSelectionHit = { face: DisplayFace; point: [number, number, number]; at: [number, number, number]; payloadObject?: PayloadObjectSelection; snapResult?: SnapResult | null };
 export type ModelPickHandlers = {
   onPointerMove?: (event: ThreeEvent<PointerEvent>) => void;
   onPointerOut?: () => void;
   onClick?: (event: ThreeEvent<MouseEvent>) => void;
+  onContextMenu?: (event: ThreeEvent<MouseEvent>) => void;
 };
 
 /** A face that carries a support or load (2026-09 review F2). */

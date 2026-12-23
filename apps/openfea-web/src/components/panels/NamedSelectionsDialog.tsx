@@ -125,7 +125,7 @@ export function NamedSelectionsDialog({ study, manager, onClose }: { study: Stud
             <p className="panel-copy">
               {faceNames.length
                 ? `${selectionCountLabel(faceNames.length)}: ${faceNames.join(", ")}.`
-                : "No faces selected. Pick a face in the viewer, Ctrl-click (⌘-click on Mac) to add more, then save them here."}
+                : "No face is picked. Close this, pick the faces in the view with Ctrl-click (⌘-click on Mac), then save them here."}
             </p>
             <label className="field">Name
               <input

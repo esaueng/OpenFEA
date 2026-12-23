@@ -50,13 +50,13 @@ type BlockFace = readonly [id: string, label: string, color: string, normal: Poi
 /** The payload's face comes first: it lies on the beam's top, which has a face of its own. */
 export const PAYLOAD_FACE_ID = "face-load-top";
 
-/** All six sides of each bar. The first four ids are older than the others, whichever sides they stand for. */
+/** All six sides of each bar, with the words of the view cube. The first four ids are older than the others, whichever sides they stand for. */
 const FACES: Record<BlockSampleId, readonly BlockFace[]> = {
   plate: [
     ["face-base-left", "Fixed end face", "#4da3ff", [-1, 0, 0], 82],
     ["face-web-front", "Beam top face", "#22c55e", [0, 1, 0], 92],
-    ["face-base-bottom", "Beam front face", "#8b949e", [0, 0, 1], 58],
-    ["face-side-back", "Beam back face", "#8b949e", [0, 0, -1], 0],
+    ["face-base-bottom", "Beam back face", "#8b949e", [0, 0, 1], 58],
+    ["face-side-back", "Beam front face", "#8b949e", [0, 0, -1], 0],
     ["face-side-bottom", "Beam bottom face", "#8b949e", [0, -1, 0], 0],
     ["face-end-free", "Free end face", "#8b949e", [1, 0, 0], 0]
   ],
@@ -65,16 +65,16 @@ const FACES: Record<BlockSampleId, readonly BlockFace[]> = {
     ["face-load-top", "Free end load face", "#f59e0b", [1, 0, 0], 96],
     ["face-web-front", "Top beam face", "#22c55e", [0, 1, 0], 74],
     ["face-base-bottom", "Beam bottom face", "#8b949e", [0, -1, 0], 46],
-    ["face-side-front", "Beam front face", "#8b949e", [0, 0, 1], 0],
-    ["face-side-back", "Beam back face", "#8b949e", [0, 0, -1], 0]
+    ["face-side-front", "Beam back face", "#8b949e", [0, 0, 1], 0],
+    ["face-side-back", "Beam front face", "#8b949e", [0, 0, -1], 0]
   ],
   column: [
     ["face-base-left", "Bottom face", "#4da3ff", [0, -1, 0], 0],
     ["face-load-top", "Top face", "#f59e0b", [0, 1, 0], 0],
-    ["face-web-front", "Wide side face", "#22c55e", [1, 0, 0], 0],
-    ["face-side-wide-back", "Wide back face", "#22c55e", [-1, 0, 0], 0],
-    ["face-base-bottom", "Narrow side face", "#8b949e", [0, 0, 1], 0],
-    ["face-side-narrow-back", "Narrow back face", "#8b949e", [0, 0, -1], 0]
+    ["face-web-front", "Wide left face", "#22c55e", [1, 0, 0], 0],
+    ["face-side-wide-back", "Wide right face", "#22c55e", [-1, 0, 0], 0],
+    ["face-base-bottom", "Narrow back face", "#8b949e", [0, 0, 1], 0],
+    ["face-side-narrow-back", "Narrow front face", "#8b949e", [0, 0, -1], 0]
   ]
 };
 

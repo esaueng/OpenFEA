@@ -59,8 +59,9 @@ function viewerData({ select, playback: player }: Workspace) {
       payloadObjectSelectionMode: navigation.activeStep === "loads" && drafts.loadType === "gravity",
       holeWallPicking: select.holeWallPicking(state),
       selectedPayloadObject: selection.payloadObject,
+      faceCard: exports.capturing ? null : selection.card,
       highlightedBodyId: navigation.activeStep === "material" ? viewer.highlightedBodyId : null,
-      viewMode: viewer.captureViewMode ?? viewer.viewMode,
+      viewMode: select.drawnView(state),
       resultsEligible: select.resultDisplayEligible(state),
       resultMode: viewer.resultMode,
       stressComponent: viewer.stressComponent,
@@ -68,7 +69,7 @@ function viewerData({ select, playback: player }: Workspace) {
       resultPlaybackPlaying: playback.playing,
       // The boundary figure hides the dimension overlay: its lines and labels
       // sit outside the model and would make the report camera zoom far out.
-      showDimensions: viewer.captureViewMode ? false : viewer.showDimensions,
+      showDimensions: viewer.captureViewMode === "model" ? false : viewer.showDimensions,
       stressExaggeration: viewer.stressExaggeration,
       deformationScaleMode: viewer.deformationScaleMode,
       showElementEdges: viewer.showElementEdges,
@@ -83,7 +84,6 @@ function viewerData({ select, playback: player }: Workspace) {
       surfaceMesh: data?.surfaceMesh,
       meshPreviewSurface: select.meshPreviewSurface(state),
       captureBusy: exports.capturing,
-      resultsStale: Boolean(select.resultsOutdatedBy(state)),
       resultPeaks: select.resultPeaks(state),
       resultPeakLocations: data && isStructuralResultSummary(data.summary) ? data.summary.peakLocations : undefined,
       safetyFactorBasis: isStructuralStudy(studyOf(state)) ? select.safetyFactorBasis(state) : undefined,
@@ -97,8 +97,8 @@ function viewerData({ select, playback: player }: Workspace) {
       fitSignal: viewer.fitSignal,
       viewAxis: viewer.viewAxis,
       viewAxisSignal: viewer.viewAxisSignal,
-      // The report's figure of the set-up shows every load, also when it is taken from the results.
-      loadMarkers: navigation.activeStep === "results" && !viewer.captureViewMode ? select.resultLoadMarkers(state) : select.loadMarkers(state),
+      // The loads of the shown case. Where loads are set up, and in the report's figure of the set-up, all of them.
+      loadMarkers: data?.fields.length && navigation.activeStep !== "loads" && viewer.captureViewMode !== "model" ? select.resultLoadMarkers(state) : select.loadMarkers(state),
       supportMarkers: select.supportMarkers(state),
       printLayerOrientation: select.printLayerOrientation(state)
     } satisfies Partial<ViewerProps>;
@@ -109,12 +109,14 @@ function viewerHandlers({ viewer, selection, playback, exports }: Workspace) {
   return {
     onViewerMiss: selection.clearPicks,
     onSelectFace: selection.pickFace,
+    onCloseFaceCard: selection.closeCard,
+    onOpenEntry: selection.openEntry,
     onAddResultProbe: viewer.addProbe,
     onFitView: viewer.fitDefaultView,
     onToggleDimensions: viewer.toggleDimensions,
     onColorScaleChange: viewer.setColorScale,
     onScaleEnd: viewer.setScaleEnd,
-    onViewModeChange: (viewMode) => viewer.setViewer({ viewMode }),
+    onShowMesh: (show) => viewer.setPlainView(show ? "mesh" : null),
     onSectionPlaneChange: (sectionPlane) => viewer.setViewer({ sectionPlane }),
     onProjectionModeChange: (projectionMode) => viewer.setViewer({ projectionMode }),
     onMeasureDisplayModelDimensions: (dimensions) => {

@@ -75,11 +75,12 @@ describe("the place of a goal", () => {
     const variants = ["down", "side"].map((id) => ({ ...computedResults("run"), id, name: id, kind: "case" as const }));
     const bundle = { ...computedResults("run"), variants, variantRefs: variants.map(({ id, name, kind }) => ({ id, name, kind })), activeVariantId: "down" };
     workspace.store.update(() => ({ ...ready, results: resultSessionReducer(ready.results, { type: "completed", studyId: study.id, runId: "run", bundle, inputsSignature: "s", currentSignature: "s", elapsedMs: null }) }));
-    workspace.viewer.setViewer({ viewMode: "model", resultMode: "displacement" });
+    workspace.viewer.setPlainView("model");
+    workspace.viewer.setViewer({ resultMode: "displacement" });
     for (let press = 0; press < 2; press += 1) await showPlace(workspace, { variantId: "side", pointMm: [250, 250, 5] });
     expect(sessionFor(workspace)!.data!.activeVariantId).toBe("side");
-    const { viewMode, resultMode, stressComponent, probes } = workspace.store.getState().viewer;
-    expect({ viewMode, resultMode, stressComponent }).toEqual({ viewMode: "results", resultMode: "stress", stressComponent: "von_mises" });
+    const { resultMode, stressComponent, probes } = workspace.store.getState().viewer;
+    expect({ viewMode: workspace.select.viewMode(workspace.store.getState()), resultMode, stressComponent }).toEqual({ viewMode: "results", resultMode: "stress", stressComponent: "von_mises" });
     expect(workspace.store.getState().messages.status).toMatch(/^Pinned\./);
     // The surface is in metres.
     expect(probes.map(({ anchor }) => anchor)).toEqual([{ kind: "surface", surfaceMeshId: "surface", triangle: [0, 1, 2], barycentric: [0.5, 0.25, 0.25] }]);

@@ -1,39 +1,30 @@
 import type { DisplayModel } from "@openfea/schema";
 import { Edges } from "@react-three/drei";
 import { Html } from "../Html";
-import { useContext, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useContext, useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { OBJLoader } from "three/examples/jsm/loaders/OBJLoader.js";
 import { SUPPORTED_GEOMETRY_FORMAT_LABEL } from "../../../geometryFormats";
 import { highlightPayloadObjectMeshes } from "../../../payloadObjectHighlight";
 import { stepPreviewFromBase64 } from "../../../stepPreview";
-import { createStepFaceHighlightMesh, stepFacesApi, warmStepFaceRegistry } from "../picking/stepPicking";
-import { highlightedSelectionFaceIds } from "../selection";
+import { warmStepFaceRegistry } from "../picking/stepPicking";
 import { PART_COLOR, PART_EDGE_COLOR } from "../sceneColors";
-import { SceneThemeContext } from "../viewerContexts";
-import type { ModelPickHandlers, ViewerFaceTint } from "../viewerTypes";
+import { SolidShownContext } from "../viewerContexts";
+import type { ModelPickHandlers } from "../viewerTypes";
 import { base64ToArrayBuffer, disposeObjectTree, uploadedStlGeometryFromBase64, volumeM3FromThreeGeometry } from "./threeGeometry";
 
 export function UploadedSolid({
   displayModel,
   pickHandlers,
-  enableHoleWallPicking,
   highlightedObjectId,
   highlightColor,
-  selectedFaceId,
-  additionalSelectedFaceIds,
-  assignedFaceTints,
   onMeasureDisplayModelDimensions,
   onUploadedPreviewBounds
 }: {
   displayModel?: DisplayModel;
   pickHandlers?: ModelPickHandlers;
-  enableHoleWallPicking?: boolean;
   highlightedObjectId?: string;
   highlightColor: string;
-  selectedFaceId?: string | null;
-  additionalSelectedFaceIds?: readonly string[];
-  assignedFaceTints?: ViewerFaceTint[];
   onMeasureDisplayModelDimensions?: (dimensions: NonNullable<DisplayModel["dimensions"]>) => void;
   onUploadedPreviewBounds?: (bounds: THREE.Box3) => void;
 }) {
@@ -42,12 +33,8 @@ export function UploadedSolid({
       <UploadedNativeCadModel
         displayModel={displayModel}
         pickHandlers={pickHandlers}
-        enableHoleWallPicking={enableHoleWallPicking}
         highlightedObjectId={highlightedObjectId}
         highlightColor={highlightColor}
-        selectedFaceId={selectedFaceId}
-        additionalSelectedFaceIds={additionalSelectedFaceIds}
-        assignedFaceTints={assignedFaceTints}
         onMeasureDisplayModelDimensions={onMeasureDisplayModelDimensions}
         onUploadedPreviewBounds={onUploadedPreviewBounds}
       />
@@ -61,85 +48,23 @@ export function UploadedSolid({
 function UploadedNativeCadModel({
   displayModel,
   pickHandlers,
-  enableHoleWallPicking,
   highlightedObjectId,
   highlightColor,
-  selectedFaceId,
-  additionalSelectedFaceIds,
-  assignedFaceTints,
   onMeasureDisplayModelDimensions,
   onUploadedPreviewBounds
 }: {
   displayModel: DisplayModel;
   pickHandlers?: ModelPickHandlers;
-  enableHoleWallPicking?: boolean;
   highlightedObjectId?: string;
   highlightColor: string;
-  selectedFaceId?: string | null;
-  additionalSelectedFaceIds?: readonly string[];
-  assignedFaceTints?: ViewerFaceTint[];
   onMeasureDisplayModelDimensions?: (dimensions: NonNullable<DisplayModel["dimensions"]>) => void;
   onUploadedPreviewBounds?: (bounds: THREE.Box3) => void;
 }) {
   const filename = displayModel.nativeCad?.filename ?? displayModel.name;
-  const themeMode = useContext(SceneThemeContext);
   const [preview, setPreview] = useState<{ status: "loading" | "ready" | "error"; object?: THREE.Group; message?: string }>({ status: "loading" });
-  const [stepRegistryVersion, setStepRegistryVersion] = useState(0);
 
-  // Warm the B-rep face registry (A-M3) so raycast picking and the selected
-  // face highlight have synchronous access; bump a version so the highlight
-  // effect re-runs once the registry resolves.
-  const nativeCadContentBase64 = displayModel.nativeCad?.contentBase64;
-  const holeWallPickDisks = useMemo(() => {
-    if (!enableHoleWallPicking || !nativeCadContentBase64 || !stepFacesApi) return [];
-    const registry = stepFacesApi.peekStepFaceRegistryForBase64(nativeCadContentBase64);
-    return registry ? stepFacesApi.stepHoleWallPickDisks(registry) : [];
-  }, [enableHoleWallPicking, nativeCadContentBase64, stepRegistryVersion]);
-  useEffect(() => {
-    let cancelled = false;
-    const warm = warmStepFaceRegistry(nativeCadContentBase64);
-    void warm?.then(() => {
-      if (!cancelled) setStepRegistryVersion((version) => version + 1);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [nativeCadContentBase64]);
-
-  // Faces that carry a support or load stay marked, so an assignment is
-  // visible on the model itself and not only as a callout
-  // label; before, only the transient selection was highlighted (2026-09 review F2).
-  // Every face in the working selection (the primary pick plus Ctrl/Cmd-click
-  // and checklist additions) is highlighted; its assignment mark steps aside.
-  const selectedFaceIds = useMemo(
-    () => highlightedSelectionFaceIds(selectedFaceId, additionalSelectedFaceIds),
-    [additionalSelectedFaceIds, selectedFaceId]
-  );
-  useEffect(() => {
-    const api = stepFacesApi;
-    const target = preview.object;
-    if (!api || !nativeCadContentBase64 || !target) return undefined;
-    const registry = api.peekStepFaceRegistryForBase64(nativeCadContentBase64);
-    if (!registry) return undefined;
-    const marks = [
-      ...(assignedFaceTints ?? []).filter(({ faceId }) => !selectedFaceIds.includes(faceId)),
-      ...selectedFaceIds.map((faceId) => ({ faceId, kind: "picked" as const }))
-    ];
-    const attached = marks.flatMap(({ faceId, kind }) => {
-      const record = api.isStepFaceId(faceId) ? api.stepFaceRecordForId(registry, faceId) : undefined;
-      const parent = record && target.children[record.meshIndex];
-      if (!record || !(parent instanceof THREE.Mesh)) return [];
-      const highlight = createStepFaceHighlightMesh(registry, record, kind, themeMode);
-      parent.add(highlight);
-      return [highlight];
-    });
-    return () => {
-      for (const highlight of attached) {
-        highlight.removeFromParent();
-        disposeObjectTree(highlight);
-      }
-    };
-  }, [assignedFaceTints, nativeCadContentBase64, preview.object, selectedFaceIds, stepRegistryVersion, themeMode]);
+  // Picking reads the faces at once, so they have to be there before the first click.
+  useEffect(() => void warmStepFaceRegistry(displayModel.nativeCad?.contentBase64), [displayModel.nativeCad?.contentBase64]);
 
   useEffect(() => {
     let cancelled = false;
@@ -172,10 +97,10 @@ function UploadedNativeCadModel({
 
   if (preview.status === "loading") {
     return (
-      <Html center position={[0, 0.35, 0]} className="model-notice">
+      <ModelNotice>
         <strong>Loading STEP preview</strong>
         <span>{filename}</span>
-      </Html>
+      </ModelNotice>
     );
   }
 
@@ -183,41 +108,7 @@ function UploadedNativeCadModel({
     return <UnsupportedUploadedModelNotice filename={`${filename} ${preview.message ?? ""}`.trim()} />;
   }
 
-  return (
-    <group {...pickHandlers}>
-      <primitive object={preview.object} />
-      {holeWallPickDisks.map((disk, index) => (
-        <StepHoleWallPickTarget key={`${disk.faceId}-${index}`} disk={disk} />
-      ))}
-    </group>
-  );
-}
-
-function StepHoleWallPickTarget({ disk }: { disk: import("../../../stepFaces").StepHoleWallPickDisk }) {
-  const [nx, ny, nz] = disk.normal;
-  const quaternion = useMemo(
-    () => new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), new THREE.Vector3(nx, ny, nz).normalize()),
-    [nx, ny, nz]
-  );
-  return (
-    <mesh
-      name={`Pick ${disk.faceId} cylindrical hole wall`}
-      position={disk.center}
-      quaternion={quaternion}
-      userData={{ openfeaStepFaceId: disk.faceId }}
-    >
-      <circleGeometry args={[disk.radius, 48]} />
-      <meshBasicMaterial
-        colorWrite={false}
-        depthTest={false}
-        depthWrite={false}
-        opacity={0}
-        side={THREE.DoubleSide}
-        toneMapped={false}
-        transparent
-      />
-    </mesh>
-  );
+  return <primitive object={preview.object} {...pickHandlers} />;
 }
 
 function UploadedStlModel({ displayModel, pickHandlers, highlightedObjectId, highlightColor }: { displayModel: DisplayModel; pickHandlers?: ModelPickHandlers; highlightedObjectId?: string; highlightColor: string }) {
@@ -312,11 +203,17 @@ function UnsupportedUploadedModelNotice({ filename }: { filename: string }) {
         <boxGeometry args={[1, 1, 1]} />
         <meshBasicMaterial transparent opacity={0} />
       </mesh>
-      <Html center position={[0, 0.35, 0]} className="model-notice">
+      <ModelNotice>
         <strong>Preview unavailable</strong>
         <span>{filename.replace(" uploaded model", "")}</span>
         <small>This local viewer can import {SUPPORTED_GEOMETRY_FORMAT_LABEL} files. Replace this model with a supported file.</small>
-      </Html>
+      </ModelNotice>
     </group>
   );
+}
+
+/** Says why there is no part to see. A result stands for a part that is not drawn. */
+function ModelNotice({ children }: { children: ReactNode }) {
+  if (!useContext(SolidShownContext)) return null;
+  return <Html center position={[0, 0.35, 0]} className="model-notice">{children}</Html>;
 }

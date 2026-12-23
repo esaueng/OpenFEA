@@ -32,6 +32,7 @@ const VIEWPORT_MARGIN = 8;
 /** A menu opened at a point. Focus goes to the chosen item, or else the first, and back to where it was when it closes. */
 export function PopupMenu({ label, items, at, anchor, onClose }: PopupMenuProps) {
   const menuRef = useRef<HTMLDivElement>(null);
+  const [previous] = useState(() => document.activeElement);
   const [position, setPosition] = useState(at);
 
   useLayoutEffect(() => {
@@ -43,14 +44,13 @@ export function PopupMenu({ label, items, at, anchor, onClose }: PopupMenuProps)
   }, [at]);
 
   useEffect(() => {
-    const previous = document.activeElement;
     const buttons = menuItems(menuRef.current);
     (buttons.find((button) => button.matches('[role="menuitemradio"][aria-checked="true"]')) ?? buttons[0])?.focus();
     return () => {
       // An item that moved focus itself, such as Rename, keeps it.
       if (previous instanceof HTMLElement && (document.activeElement === document.body || document.activeElement === null)) previous.focus();
     };
-  }, []);
+  }, [previous]);
 
   function handleKeyDown(event: KeyboardEvent<HTMLDivElement>): void {
     event.stopPropagation();

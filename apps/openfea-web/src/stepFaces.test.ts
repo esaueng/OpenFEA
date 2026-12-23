@@ -13,10 +13,10 @@ import {
   stepFaceFingerprint,
   stepFaceIdForMeshTriangle,
   stepFaceRecordForId,
-  stepHoleWallPickDisks,
   stepSupportFaceIdForPickedFace,
   type StepFaceRegistry
 } from "./stepFaces";
+import { holeOpenings } from "./components/viewer/picking/holeOpenings";
 
 const FIXTURE_DIMENSIONS_MM = { x: 60, y: 40, z: 20, boreDiameter: 12 };
 
@@ -135,7 +135,7 @@ describe("STEP face registry (box-with-bore fixture)", () => {
   it("creates support-only pick disks across both cylindrical hole openings", () => {
     const boreArea = 2 * Math.PI * (FIXTURE_DIMENSIONS_MM.boreDiameter / 2) * FIXTURE_DIMENSIONS_MM.z;
     const boreFace = registry.faces.find((face) => Math.abs(face.area - boreArea) / boreArea < 0.02)!;
-    const disks = stepHoleWallPickDisks(registry);
+    const disks = holeOpenings(registry);
 
     expect(disks).toHaveLength(2);
     expect(disks.every((disk) => disk.faceId === boreFace.faceId)).toBe(true);

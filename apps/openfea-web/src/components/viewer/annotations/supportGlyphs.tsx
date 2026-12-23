@@ -102,6 +102,10 @@ function SupportSign({ position, normal, innerRadius, dot = false, scale }: { po
   const reach = innerRadius + 0.121;
   return (
     <group position={position} quaternion={quaternion} scale={scale}>
+      {/* What a click hits: the whole sign, but not a hole it goes round. */}
+      <mesh visible={false}>
+        <ringGeometry args={[dot ? 0 : innerRadius, reach + 0.045, 24]} />
+      </mesh>
       <MarkRing inner={innerRadius} outer={innerRadius + 0.02} depthTest />
       {dot && <MarkRing inner={0} outer={0.026} depthTest />}
       {[0, Math.PI / 2, Math.PI, Math.PI * 1.5].map((angle) => (

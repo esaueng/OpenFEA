@@ -30,11 +30,12 @@ import { WorkingSelectionBar } from "./NamedSelectionsDialog";
 import { isManagedNamedSelection, selectionFaceIds } from "../../namedSelections";
 import { selectionDisplayName } from "../../selectionLabels";
 import { loadMovedToFace, loadOnHoleFaces } from "../../state/loadCommands";
+import { facesThatStay } from "../../state/studyEdit";
 import { QuantityField } from "./QuantityField";
 import { RemotePointField, remotePointProblem } from "./RemotePointField";
 import { EffectLine, EntryPlacement, useEntryMove, useOpenEntry } from "./BoundaryFields";
 import { DirectionField, typedDirectionProblem, type FaceSides } from "./DirectionField";
-import { focusRowOfClosedForm, useEntryForm, useNewEntryEdit } from "./useOpenEdit";
+import { focusRowOfClosedForm, useAskedForm, useEntryForm, useNewEntryEdit } from "./useOpenEdit";
 import { SettingNumberField } from "./solver/SettingNumberField";
 import { noopDraftPayloadPreviewChange } from "./RightPanelProps";
 import { Panel, sameLoadDirection, structuralLoadCasesForPanel } from "./PanelChrome";
@@ -44,12 +45,15 @@ type EntryParameters = Record<string, unknown>;
 
 const ORIGIN: LoadApplicationPoint = [0, 0, 0];
 
-export function SupportsPanel({ project, displayModel, selectedFace, study, draftSupportTemperature, onDraftSupportTemperatureChange, onAddSupport, onUpdateSupport, onRemoveSupport, additionalSelectionRefs, onToggleAdditionalSelectionRef, namedSelectionManager, openEntryId, onEntryClosed }: RightPanelProps) {
+export function SupportsPanel({ project, displayModel, selectedFace, study, draftSupportTemperature, onDraftSupportTemperatureChange, onAddSupport, onUpdateSupport, onRemoveSupport, additionalSelectionRefs, onToggleAdditionalSelectionRef, namedSelectionManager, openEntryId, onOpenEntry, onEntryClosed, askedForm, onAskedFormOpened }: RightPanelProps) {
   const unitSystem = project.unitSystem;
   const { constraintTypes, terms, physics } = STUDY_TYPES[study.type];
-  const [editingId, setEditingId] = useOpenEntry(study.constraints.filter(({ type }) => isSupportedConstraintType(type)), openEntryId, onEntryClosed);
+  const [editingId, setEditingId] = useOpenEntry(study.constraints.filter(({ type }) => isSupportedConstraintType(type)), openEntryId, onOpenEntry && ((id) => onOpenEntry("support", id)), onEntryClosed);
   const [chosenType, setChosenType] = useState<SupportedConstraintType | null>(null);
+  const askedType = constraintTypes.find((item) => item === askedForm);
+  if (askedType && askedType !== chosenType) setChosenType(askedType);
   const type = chosenType && constraintTypes.includes(chosenType) ? chosenType : constraintTypes[0];
+  const newForm = useAskedForm(askedForm, onAskedFormOpened);
   // One draft per type, so trying another type does not lose what was typed.
   const [drafts, setDrafts] = useState<Partial<Record<SupportedConstraintType, EntryParameters>>>({});
   // Multi-face BCs (Decision 2): the viewer pick seeds the first face;
@@ -82,7 +86,7 @@ export function SupportsPanel({ project, displayModel, selectedFace, study, draf
   const existingOnSelection = selectedFromViewport && type ? supportBlocking(study.constraints, selectedFromViewport.id, { ...parameters, type }) : undefined;
   const feedback = useDuplicateFeedback(study.constraints, JSON.stringify([selectedFromViewport?.id, type, parameters]), existingOnSelection?.id);
   const justAddedNotice = selectedFromViewport && feedback === "just_added"
-    ? `Added to ${selectionDisplayName(study, displayModel, selectedFromViewport.id, unitSystem)}. Pick another face to add another ${terms.support}.`
+    ? `Added to ${selectionDisplayName(study, displayModel, selectedFromViewport.id, unitSystem)}.`
     : null;
   const duplicateSupportError = feedback === "duplicate"
     ? `A ${terms.support} already exists on ${selectedFromViewport?.name ?? "this face"}. Edit or remove it above.`
@@ -102,10 +106,10 @@ export function SupportsPanel({ project, displayModel, selectedFace, study, draf
       title={terms.supportsTitle}
       helper={physics === "thermal"
         ? "Keep faces at a set temperature. A steady study needs at least one."
-        : "Hold the part where it is fixed or guided. Choose a type, then select a face."}
+        : "Hold the part where it is fixed or guided."}
     >
       {list}
-      <div hidden={editingId !== null} {...newSupport}>
+      <div ref={newForm} hidden={editingId !== null} {...newSupport}>
         <SectionTitle>Add a {terms.support}</SectionTitle>
         <TypeField helpId="supportType" label={supportTypeLabel(study)} value={type} options={constraintTypes} definitions={CONSTRAINT_DEFINITIONS} onChange={setChosenType} />
         <PlacementReadout selectedRef={selectedFromViewport} label={selectedFromViewport ? selectionDisplayName(study, displayModel, selectedFromViewport.id, unitSystem) : undefined} fallbackLabel={selectedFace ? stepFaceLabelForUnits(selectedFace.label, selectedFace.area, unitSystem) : undefined} helpId="supportPlacement" />
@@ -199,7 +203,7 @@ function pendingSupportEffect(type: SupportedConstraintType, faces: readonly Dis
 }
 
 function pendingEffect(result: string, faces: readonly DisplayFace[]): string {
-  if (!faces.length) return `Pick a face to see the ${result}.`;
+  if (!faces.length) return `The ${result} shows here once a face is picked.`;
   if (facesAreaMm2(faces) === undefined) return `This model does not give the face area, so the ${result} is not shown.`;
   return `Enter a value to see the ${result}.`;
 }
@@ -668,12 +672,16 @@ export function LoadsPanel({
   onToggleAdditionalSelectionRef,
   namedSelectionManager,
   openEntryId,
-  onEntryClosed
+  onOpenEntry,
+  onEntryClosed,
+  askedForm,
+  onAskedFormOpened
 }: RightPanelProps) {
   const unitSystem = project.unitSystem;
+  const newForm = useAskedForm(askedForm, onAskedFormOpened);
   const { loadTypes, terms, physics } = STUDY_TYPES[study.type];
   const offeredTypes: readonly SupportedLoadType[] = loadTypes;
-  const [editingLoadId, setEditingLoadId] = useOpenEntry(study.loads.filter(({ type }) => isSupportedLoadType(type)), openEntryId, onEntryClosed);
+  const [editingLoadId, setEditingLoadId] = useOpenEntry(study.loads.filter(({ type }) => isSupportedLoadType(type)), openEntryId, onOpenEntry && ((id) => onOpenEntry("load", id)), onEntryClosed);
   const loadType = offeredTypes.find((type) => type === draftLoadType) ?? offeredTypes[0];
   const definition = LOAD_DEFINITIONS[loadType ?? "unsupported"];
   const carriesPayload = definition.controls.includes("payload_object");
@@ -735,9 +743,9 @@ export function LoadsPanel({
   const targetCase = loadCases.find(({ id }) => id === chosenCaseId) ?? loadCases.find(({ enabled, loadIds }) => enabled && !loadIds.length) ?? loadCases[0];
   // The same load in another case is no duplicate, and does not stand in for one still to be added: the cases are solved apart.
   const loadsOfTargetCase = targetCase ? study.loads.filter((load) => targetCase.loadIds.includes(load.id)) : study.loads;
-  // A load that is added to the pick, moved to it, or given the case that waited for it takes the pick, but leaves it
-  // picked while the form goes on to aim at another case. That load still counts: in any case it was added or moved
-  // in, and otherwise in the case it was given.
+  // A load that is added to the pick, or given the case that waited for it, takes the pick, but leaves it picked while
+  // the form goes on to aim at another case. That load still counts: in any case it was added in, and otherwise in
+  // the case it was given.
   const pickedId = carriesPayload ? selectedPayloadObject?.id : selectedFace?.id;
   const [taken, setTaken] = useState<{ pickedId: string | undefined; by: Array<{ loadId: string; caseId?: string }> } | null>(null);
   if (taken && taken.pickedId !== pickedId) setTaken(null);
@@ -762,7 +770,7 @@ export function LoadsPanel({
     ? `A ${definition.noun} of ${formatDisplayNumber(displayDraftLoad.value)} ${displayDraftLoad.units} is already applied to ${placementSelection?.name ?? "this face"}. Edit it to change the magnitude.`
     : null;
   const justAddedNotice = feedback === "just_added"
-    ? `Added to ${placementSelection ? selectionDisplayName(study, displayModel, placementSelection.id, unitSystem) : "this face"}. Pick another face, or change the magnitude${directed ? " or direction" : ""}, to add another ${definition.noun}.`
+    ? `Added to ${placementSelection ? selectionDisplayName(study, displayModel, placementSelection.id, unitSystem) : "this face"}. Change the magnitude${directed ? " or direction" : ""} to add another ${definition.noun} here.`
     : null;
   const formError = (needsRemotePoint ? remotePointProblem(remotePoint) : null) ?? directionError ?? duplicateLoadError;
   const draftAddError = magnitudeError ?? Object.values(extrasErrors)[0] ?? formError;
@@ -824,21 +832,17 @@ export function LoadsPanel({
     );
     if (addedId) takePick(addedId);
   }
-  function updateLoad(load: Load, targetFace?: DisplayFace) {
-    if (targetFace) takePick(load.id);
-    onUpdateLoad(load, targetFace);
-  }
   const list = (
-    <LoadEditorList thermalStudies={thermalStudies} editingId={editingLoadId} onEditingIdChange={setEditingLoadId} study={study} displayModel={displayModel} unitSystem={unitSystem} loadCases={loadCases} retargetFace={selectedFace} onAssignLoadToCase={assignLoadToCase} onUpdateLoad={updateLoad} onPreviewLoadEdit={onPreviewLoadEdit} onRemoveLoad={onRemoveLoad} />
+    <LoadEditorList thermalStudies={thermalStudies} editingId={editingLoadId} onEditingIdChange={setEditingLoadId} study={study} displayModel={displayModel} unitSystem={unitSystem} loadCases={loadCases} retargetFace={selectedFace} onAssignLoadToCase={assignLoadToCase} onUpdateLoad={onUpdateLoad} onPreviewLoadEdit={onPreviewLoadEdit} onRemoveLoad={onRemoveLoad} />
   );
   if (!loadType) return <UnsupportedStudyPanel study={study} step="loads">{list}</UnsupportedStudyPanel>;
   const placementHelp = carriesPayload
     ? "Choose the object the part carries, then add its weight as a load."
-    : actsOnBody ? "This load acts on the whole body." : `Select a face on the model, then add the ${terms.load}.`;
+    : actsOnBody ? "This load acts on the whole body." : "";
   return (
-    <Panel title={terms.loadsTitle} helper={`${physics === "thermal" ? "Heat going in or out of the part." : "What pushes, pulls or weighs on the part."} ${placementHelp}`}>
+    <Panel title={terms.loadsTitle} helper={`${physics === "thermal" ? "Heat going in or out of the part." : "What pushes, pulls or weighs on the part."} ${placementHelp}`.trimEnd()}>
       {list}
-      <div hidden={editingLoadId !== null} {...newLoad}>
+      <div ref={newForm} hidden={editingLoadId !== null} {...newLoad}>
       <SectionTitle>Add a {terms.load}</SectionTitle>
       <TypeField
         helpId="loadType"
@@ -1243,9 +1247,9 @@ export function LoadEditForm({ load, study, thermalStudies = [], displayModel, u
     ...(needsRemotePoint ? { remotePoint } : {}),
     ...(needsOpposingFace ? { secondarySelectionRef } : {})
   }), [carriesPayload, needsOpposingFace, needsRemotePoint, payloadMassMode, payloadMaterialId, payloadVolumeM3, remotePoint, secondarySelectionRef]);
-  const move = useEntryMove(retargetFace, [selectedFace?.entityId, ...displayFacesForEntry(study, displayModel, load).map((face) => face.id), ...(needsOpposingFace ? selectionFaceIds(study, secondarySelectionRef) : [])]);
   const canMove = !selectionIsBody && !carriesPayload;
-  const targetFace = canMove ? move.target : undefined;
+  const move = useEntryMove(canMove ? retargetFace : null, [selectedFace?.entityId, ...displayFacesForEntry(study, displayModel, load).map((face) => face.id), ...(needsOpposingFace ? selectionFaceIds(study, secondarySelectionRef) : [])]);
+  const targetFace = move.target;
   const directionFace: DisplayFace = useMemo(() => targetFace ?? selectedDisplayFace ?? ({
     id: selectedFace?.entityId ?? "selected-face",
     label: selectedFace?.label ?? "selected face",
@@ -1310,12 +1314,6 @@ export function LoadEditForm({ load, study, thermalStudies = [], displayModel, u
     return () => onPreviewChange(null);
   }, [onPreviewChange, previewLoad, study, targetFace]);
 
-  function changeOpposingFace(selectionRef: string) {
-    // The face selected in the viewer may be the one that was opposing: it was no new place then, so it is none now.
-    if (!move.target) move.choose(false);
-    setSecondarySelectionRef(selectionRef);
-  }
-
   const save = () => onSave(previewLoad, targetFace);
   const [openedLoad] = useState(previewLoad);
   const form = useEntryForm({ changed: Boolean(targetFace) || !sameEntry(previewLoad, openedLoad), problem: saveBlockedBy, save, close: onCancel });
@@ -1361,9 +1359,9 @@ export function LoadEditForm({ load, study, thermalStudies = [], displayModel, u
       )}
       <EffectLine text={loadEffect(previewLoad, faces, unitSystem, sampleSolidVolumeMm3(displayModel.coreCloudGeometry), displayModel.faces) ?? pendingLoadEffect(previewLoad, faces)} />
       {needsRemotePoint && <RemotePointField point={remotePoint} displayModel={displayModel} unitSystem={unitSystem} onChange={setRemotePoint} />}
-      {needsOpposingFace && <OpposingFaceField value={secondarySelectionRef} options={secondaryFaceOptions} invalid={opposingFaceError !== null} onChange={changeOpposingFace} />}
+      {needsOpposingFace && <OpposingFaceField value={secondarySelectionRef} options={secondaryFaceOptions} invalid={opposingFaceError !== null} onChange={setSecondarySelectionRef} />}
       {definition.caution && <Callout>{definition.caution}</Callout>}
-      <EntryPlacement selection={selectedRef} label={selectedRef ? selectionDisplayName(study, displayModel, selectedRef.id, unitSystem) : undefined} otherPlaces={definition.acrossCylinder ? 0 : load.selectionRefs?.length} move={canMove ? move : null} unitSystem={unitSystem} />
+      <EntryPlacement selection={selectedRef} label={selectedRef ? selectionDisplayName(study, displayModel, selectedRef.id, unitSystem) : undefined} stays={facesThatStay(load)} move={canMove ? move : null} unitSystem={unitSystem} />
       <RestOfHoleOffer count={missingFaces.length} added={completesHole} onToggle={() => setCompletedFaceId(completesHole ? null : directionFace.id)} />
       {formError && <p className="field-error" role="alert">{formError}</p>}
       <div className="edit-actions">
@@ -1610,7 +1608,7 @@ export function SupportEditForm({ support, study, displayModel, unitSystem, reta
           <EffectLine text={supportEffect({ type, parameters }, faces, displayModel, unitSystem) ?? pendingSupportEffect(type, faces)} />
         </>
       )}
-      <EntryPlacement selection={selectedRef} label={selectedRef ? selectionDisplayName(study, displayModel, selectedRef.id, unitSystem) : undefined} otherPlaces={support.selectionRefs?.length} move={move} unitSystem={unitSystem} />
+      <EntryPlacement selection={selectedRef} label={selectedRef ? selectionDisplayName(study, displayModel, selectedRef.id, unitSystem) : undefined} stays={facesThatStay(support)} move={move} unitSystem={unitSystem} />
       {formError && <p className="field-error" role="alert">{formError}</p>}
       <div className="edit-actions">
         <button className="primary" type="button" disabled={Boolean(error)} title={error ?? undefined} onClick={() => !error && save()}>Save</button>

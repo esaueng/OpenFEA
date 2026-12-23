@@ -9,7 +9,7 @@ import { createRunRecord, withRunRecord } from "../runHistory";
 import { resolveSolverBackend } from "@openfea/core-adapter";
 import { describeRunFailure } from "../runFailure";
 import { capitalize } from "../textCase";
-import { openStep } from "./navigation";
+import { navigateToStep, withPlainView } from "./navigation";
 import { firstMissing } from "./outline";
 import { amendProject, replaceStudy, studyById } from "./projectDocument";
 import { firstModeIndex, isUnstoredRun, resultsCameWithFile, resultSessionReducer, type ResultData } from "./resultSession";
@@ -263,7 +263,7 @@ function completeRun(state: WorkspaceState, { runId, inputs, bundle, elapsedMs, 
   });
   const record = createRunRecord({ runId, project: inputs.project, study: inputs.study, displayModel: inputs.displayModel, bundle });
   const document = record ? { ...state.document, project: withRunRecord(project, record) } : state.document;
-  const finished: WorkspaceState = { ...state, document, results, run: IDLE_RUN };
+  const finished = withPlainView({ ...state, document, results, run: IDLE_RUN }, null, study.id);
   if (study.id !== activeStudyId) return withMessage(finished, `Results for ${study.name} are ready.`);
   const data = results[study.id]?.data ?? null;
   const shown: WorkspaceState = {
@@ -271,7 +271,7 @@ function completeRun(state: WorkspaceState, { runId, inputs, bundle, elapsedMs, 
     viewer: { ...finished.viewer, ...resultViewAfterRun(data) },
     playback: { ...finished.playback, frameIndex: 0, framePosition: 0, ordinalPosition: 0, playing: false }
   };
-  if (!stay || state.navigation.activeStep === "results") return openStep(shown, "results");
+  if (!stay || state.navigation.activeStep === "results") return navigateToStep(shown, "results");
   return withMessage(patchSlice(shown, "notices", { readyRunId: runId }), "Go to Results to see the finished run.");
 }
 

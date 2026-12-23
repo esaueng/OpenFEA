@@ -22,16 +22,21 @@ const placed = (patch: Partial<PlacedSceneLabel> & Pick<PlacedSceneLabel, "label
   id: patch.label.id, x: 10, y: 20, width: 90, height: 22, place: { x: 200, y: 31 }, lineStart: { x: 100, y: 31 }, side: "left", shift: 0, behind: false, ...patch
 });
 
-test("labels are text beside the part; one that is behind is a button that turns the part to it", () => {
-  const turnTo = vi.fn();
+test("a label is text beside the part; one that is behind is a button that turns the part to it, and one of a load opens the load", () => {
+  const [turnTo, onOpenEntry] = [vi.fn(), vi.fn()];
   const frame = { x: 0, y: 0, width: 400, height: 300 };
   const load = placed({ label: { id: "load:a", name: "L1", text: "1,000 N × 1.35", tone: "load" }, title: "L1 1,000 N × 1.35" });
   const peak = placed({ label: { id: "peak", text: "Peak 146 MPa over the limit", tone: "over", peak: true }, behind: true });
-  const store = createStore<LabelView>({ frame, labels: [load, peak], turnTo });
-  render(<ViewLabels store={store} themeMode="dark" />);
+  const probe = placed({ label: { id: "probe", text: "12 MPa" } });
+  const store = createStore<LabelView>({ frame, labels: [load, peak, probe], turnTo });
+  render(<ViewLabels store={store} themeMode="dark" onOpenEntry={onOpenEntry} />);
 
-  expect(screen.getByTitle("L1 1,000 N × 1.35").textContent).toBe(" L1 1,000 N × 1.35");
-  expect(screen.getAllByRole("button")).toHaveLength(1);
+  expect(screen.getByText("12 MPa").closest("button")).toBeNull();
+  expect(screen.getAllByRole("button")).toHaveLength(2);
+  const arrow = screen.getByRole("button", { name: "L1 1,000 N × 1.35" });
+  expect(arrow.title).toBe("Open L1 1,000 N × 1.35");
+  fireEvent.click(arrow);
+  expect(onOpenEntry).toHaveBeenCalledWith("load", "a");
   const button = screen.getByRole("button", { name: /^Peak 146 MPa over the limit\s*behind$/ });
   expect(button.title).toMatch(/far side/);
   button.focus();

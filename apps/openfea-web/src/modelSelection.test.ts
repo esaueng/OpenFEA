@@ -1,9 +1,24 @@
+import type { DisplayFace } from "@openfea/schema";
 import { describe, expect, test } from "vitest";
 import { BLOCK_SAMPLE_BOXES, BLOCK_SAMPLE_FACES, type BlockSampleId } from "./blockSampleGeometry";
 import { BRACKET_DISPLAY, BRACKET_DISPLAY_FACES, bracketDisplayPoint } from "./bracketDisplayGeometry";
+import * as THREE from "three";
+import { createBeamPayloadGeometry, createBlockGeometry, createBracketGeometry, sampleFaceIds } from "./components/viewer/model/sampleGeometry";
 import { faceForModelHit } from "./modelSelection";
 
-const pick = (x: number, y: number, z: number) => faceForModelHit("bracket", BRACKET_DISPLAY_FACES, { x, y, z })?.id;
+/** The face at a point of the surface, found by the triangle there, as a click finds it. */
+function hitAt(kind: BlockSampleId | "bracket", geometry: THREE.BufferGeometry, faces: DisplayFace[], point: { x: number; y: number; z: number }) {
+  const { array } = geometry.getAttribute("position");
+  const [at, nearest] = [new THREE.Vector3(point.x, point.y, point.z), new THREE.Vector3()];
+  const distances = sampleFaceIds(geometry).map((_, triangle) => {
+    const [a, b, c] = [0, 1, 2].map((corner) => new THREE.Vector3().fromArray(array, 3 * (geometry.index?.getX(3 * triangle + corner) ?? 3 * triangle + corner)));
+    return new THREE.Triangle(a, b, c).closestPointToPoint(at, nearest).distanceTo(at);
+  });
+  return faceForModelHit(kind, faces, point, sampleFaceIds(geometry)[distances.indexOf(Math.min(...distances))]);
+}
+
+const bracket = createBracketGeometry();
+const pick = (x: number, y: number, z: number) => hitAt("bracket", bracket, BRACKET_DISPLAY_FACES, { x, y, z })?.id;
 const pickMm = (x: number, y: number, z: number) => pick(...bracketDisplayPoint([x, y, z]));
 
 describe("model hit selection", () => {
@@ -38,6 +53,13 @@ describe("model hit selection", () => {
     expect(pick(BRACKET_DISPLAY.endX, 0.5, -BRACKET_DISPLAY.halfWidth / 2)).toBe("face-base-end");
   });
 
+  test("picks what was hit right beside an edge, not a face that starts there", () => {
+    const { baseTopY, halfWidth, outerX } = BRACKET_DISPLAY;
+    const hit = (x: number, y: number, z: number, triangleFaceId: string) => faceForModelHit("bracket", BRACKET_DISPLAY_FACES, { x, y, z }, triangleFaceId)?.id;
+    for (const side of [-1, 1]) expect(hit(0.5, baseTopY + 1e-6, side * (halfWidth - 1e-3), "face-base-bottom")).toBe("face-base-bottom");
+    expect(hit(outerX, baseTopY + 1e-6, 0, "face-base-heel")).toBe("face-base-heel");
+  });
+
   test("picks a hole of the base by its wall or its rim, from either side", () => {
     expect(pickMm(74, 17, 5)).toBe("face-base-hole-1");
     expect(pickMm(100, 23.5, 10)).toBe("face-base-hole-2");
@@ -52,7 +74,7 @@ describe("model hit selection", () => {
       // A corner of the side, not its middle: a long bar's sides are far from their centres there.
       const point = [0.45 * size[0], centerY + 0.45 * size[1], 0.45 * size[2]];
       point[axis] = (axis === 1 ? centerY : 0) + (side * size[axis]!) / 2;
-      const face = faceForModelHit(sample, faces, { x: point[0]!, y: point[1]!, z: point[2]! });
+      const face = hitAt(sample, createBlockGeometry(sample), faces, { x: point[0]!, y: point[1]!, z: point[2]! });
       expect(face?.normal[axis]).toBe(side);
       return face!.id;
     }));
@@ -61,16 +83,16 @@ describe("model hit selection", () => {
 
   test("picks the payload, not the beam's top under it", () => {
     const [x, y, z] = BLOCK_SAMPLE_FACES.plate.find((face) => face.id === "face-load-top")!.center;
-    expect(faceForModelHit("plate", BLOCK_SAMPLE_FACES.plate, { x, y, z })?.id).toBe("face-load-top");
+    expect(hitAt("plate", createBeamPayloadGeometry(), BLOCK_SAMPLE_FACES.plate, { x, y, z })?.id).toBe("face-load-top");
     // It is wider than the beam, so its underside sticks out on both sides.
     const { size, centerY } = BLOCK_SAMPLE_BOXES.plate;
     for (const side of [-1, 1]) {
-      expect(faceForModelHit("plate", BLOCK_SAMPLE_FACES.plate, { x, y: centerY + size[1] / 2, z: side * size[2] * 0.55 })?.id).toBe("face-load-top");
+      expect(hitAt("plate", createBeamPayloadGeometry(), BLOCK_SAMPLE_FACES.plate, { x, y: centerY + size[1] / 2, z: side * size[2] * 0.55 })?.id).toBe("face-load-top");
     }
   });
 
   test("selects nothing where the model lists no face, instead of a neighbour", () => {
-    expect(faceForModelHit("bracket", BRACKET_DISPLAY_FACES.slice(0, 1), { x: BRACKET_DISPLAY.endX, y: 0.5, z: 0 })).toBeNull();
-    expect(faceForModelHit("blank", BRACKET_DISPLAY_FACES, { x: 0, y: 0, z: 0 })).toBeNull();
+    expect(hitAt("bracket", bracket, BRACKET_DISPLAY_FACES.slice(0, 1), { x: BRACKET_DISPLAY.endX, y: 0.5, z: 0 })).toBeNull();
+    expect(faceForModelHit("bracket", BRACKET_DISPLAY_FACES, { x: BRACKET_DISPLAY.endX, y: 0.5, z: 0 }, undefined)).toBeNull();
   });
 });

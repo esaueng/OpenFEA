@@ -8,6 +8,7 @@ import { sampleProject } from "../../state/testSupport";
 import { MeshLocalSizingSection } from "./MeshLocalSizingSection";
 import { MeshPanel } from "./MeshPanel";
 import type { RightPanelProps } from "./RightPanelProps";
+import type { StepMeshPlanState } from "./useStepMeshPlan";
 
 afterEach(cleanup);
 
@@ -15,7 +16,7 @@ async function renderMeshPanel(sample: "bracket" | "cantilever", { unitSystem = 
   const { project, displayModel, study } = await sampleProject("static_stress", sample);
   const handlers = { onGenerateMesh: vi.fn(), onMeshSizingChange: vi.fn() };
   const props = {
-    project: { ...project, unitSystem }, displayModel, selectedFace: null, viewMode: "model", onViewModeChange: vi.fn(),
+    project: { ...project, unitSystem }, displayModel, selectedFace: null,
     study: { ...study, meshSettings: { preset: "medium", status: "not_started", ...meshSettings } },
     ...handlers
   } as unknown as RightPanelProps;
@@ -129,6 +130,19 @@ describe("local sizes", () => {
     fireEvent.change(field, { target: { value: "0.1 in" } });
     fireEvent.blur(field);
     expect(onChange.mock.lastCall?.[0]).toEqual([{ ...rule, sizeMm: expect.closeTo(2.54, 9) }]);
+  });
+
+  test("asked for from the card of a face, the size offered is selected as soon as it is known", async () => {
+    const { study } = await sampleProject();
+    const [plan, onAskedFormOpened] = [{ registry: null, plan: { sizing: { size: 4 }, localSizing: null } } as unknown as StepMeshPlanState, vi.fn()];
+    const section = (meshPlan: StepMeshPlanState | null) => <MeshLocalSizingSection study={study} displayModel={stepModel} selectedFace={bore} unitSystem="SI" meshPlan={meshPlan} disabled={false} askedForm="local_size" onAskedFormOpened={onAskedFormOpened} />;
+    const { rerender } = render(section(null));
+    expect(onAskedFormOpened).not.toHaveBeenCalled();
+    rerender(section(plan));
+    const field = screen.getByRole<HTMLInputElement>("textbox", { name: "Local size" });
+    expect(document.activeElement).toBe(field);
+    expect([field.value, field.selectionStart, field.selectionEnd]).toEqual(["1", 0, 1]);
+    expect(onAskedFormOpened).toHaveBeenCalledOnce();
   });
 
   test("Enter adds one to the selected face; leaving the field does not", async () => {
