@@ -2,6 +2,7 @@ import { writeWorkspacePointer } from "../autosaveStorage";
 import { deleteLocalRunResults, UNLISTED_RESULTS_KEPT_MS } from "../lib/localResultsStore";
 import { isStorageFull } from "../lib/projectLibrary";
 import type { ProjectShelf } from "../lib/projectShelf";
+import { holdUpdates } from "../lib/updateHold";
 import { resultBundleForSession, resultsCameWithFile } from "./resultSession";
 import { libraryStudyOf } from "./libraryStudy";
 import { studyById, withProjectName } from "./projectDocument";
@@ -27,6 +28,8 @@ interface OpenSlot {
   inFile: ProjectContent | null;
   /** When results were stored, by their key; `LISTED` once the library lists them. */
   storedResults: Map<string, number>;
+  /** Lets a new version reload the page. Before the first save it would lose a part that is too large for the journal. */
+  allowUpdates: () => void;
 }
 
 const LISTED = Infinity;
@@ -95,6 +98,7 @@ export function createPersistence(runtime: WorkspaceRuntime, storage: ProjectSto
       const outcome = await saveProject(target, state, () => storage.save(target.slot, record, isUntouched(target, state), changed, libraryStudyOf(state)));
       if (typeof outcome === "object") continueWithCopy(target, record.project.name, outcome.copy);
       target.stored = projectContent(state);
+      target.allowUpdates();
       try {
         if (await storeFileResults(target, state)) await storage.removeMigratedAutosave(target.slot, record);
       } finally {
@@ -204,7 +208,7 @@ export function createPersistence(runtime: WorkspaceRuntime, storage: ProjectSto
 
     /** Continues saving a project that was just read from storage. */
     adopt(project: OpenedProject): void {
-      open = { slot: project.slot, untouchedProject: project.untouched ? project.record.project : null, stored: project.unsaved ? null : projectContent(store.getState()), inFile: null, storedResults: new Map() };
+      open = { slot: project.slot, untouchedProject: project.untouched ? project.record.project : null, stored: project.unsaved ? null : projectContent(store.getState()), inFile: null, storedResults: new Map(), allowUpdates: () => undefined };
       // Results read back from storage need no second copy; those that arrived in memory do.
       for (const [studyId, ref] of Object.entries(project.record.results)) {
         if (ref.storedAs && !project.bundles[studyId]) open.storedResults.set(ref.storedAs, LISTED);
@@ -253,6 +257,7 @@ export function createPersistence(runtime: WorkspaceRuntime, storage: ProjectSto
           if (target.slot.revision === 0) await deleteLocalRunResults([...target.storedResults].flatMap(([storedAs, storedTime]) => (storedTime !== LISTED && resultsCameWithFile({ storedAs }) ? storedAs : [])));
         }).catch(() => undefined);
       }
+      queue = queue.then(target.allowUpdates);
       open = null;
       return queue;
     },
@@ -265,6 +270,7 @@ export function createPersistence(runtime: WorkspaceRuntime, storage: ProjectSto
       unsaved = false;
       writePointer();
       if (!target) return queue;
+      target.allowUpdates();
       const removal = queue.then(() => shelf.remove(target.slot.id));
       // A failed removal is the caller's to report. Later saves go on.
       queue = removal.catch(() => undefined);
@@ -273,7 +279,7 @@ export function createPersistence(runtime: WorkspaceRuntime, storage: ProjectSto
 
     /** The document now holds a project the library does not know. */
     enterNewProject({ untouched }: { untouched: boolean }): string {
-      open = { slot: storage.newSlot(), untouchedProject: untouched ? store.getState().document.project : null, stored: null, inFile: null, storedResults: new Map() };
+      open = { slot: storage.newSlot(), untouchedProject: untouched ? store.getState().document.project : null, stored: null, inFile: null, storedResults: new Map(), allowUpdates: holdUpdates() };
       unsaved = false;
       scheduleSave();
       writePointer();

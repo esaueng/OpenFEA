@@ -353,6 +353,21 @@ describe("starting a project from a part", () => {
     await creating;
     expect(project(workspace).name).toBe("Bracket Demo");
   });
+
+  test("a new version does not reload the page before the project is stored", async () => {
+    const held: string[] = [];
+    vi.stubGlobal("navigator", { locks: { request: async (name: string, _options: object, work: () => Promise<void>) => {
+      held.push(name);
+      await work();
+      held.splice(held.indexOf(name), 1);
+    } } });
+    const { workspace } = start({ storage: createProjectStorage({ locks: null }) });
+    await create(workspace);
+    expect(held).toEqual(["openfea.hold-update"]);
+    await workspace.persistence.flush();
+    await vi.waitFor(() => expect(held).toEqual([]));
+    vi.unstubAllGlobals();
+  });
 });
 
 describe("opening a project in the list that takes long to read", () => {
