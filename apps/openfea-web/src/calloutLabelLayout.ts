@@ -37,43 +37,64 @@ const GAP_TO_PLACE = 14;
 const GAP_BETWEEN = 6;
 const SHIFTS = Array.from({ length: 25 }, (_, step) => (step % 2 ? 1 : -1) * Math.ceil(step / 2) * 12);
 const CROSSING_COST = 300;
-/** How many pixels nearer another spot has to be before a label leaves the one it has. */
-const STAY_BONUS = 60;
-/** Room a new spot needs beyond the gaps, so that a label does not change sides with every pixel. */
-const NEW_SPOT_SLACK = 8;
+/** A label that finds no room beside the part belongs above its place. */
+const UNDER_THE_PLACE_COST = 500;
+/** What a move costs, per pixel: a label that has to leave its spot goes to one nearby. */
+const MOVE_COST = 0.5;
+/** How much better another spot has to be before a label leaves the one it has. */
+const LEAVE_COST = { turning: 300, resting: 60 };
+/** Room another side needs beyond the gaps while the view turns, or a label would change sides with every pixel. */
+const TURNING_SLACK = 8;
 
 /**
  * Places all labels of the view together: beside the part and near what they are about, clear
  * of each other and of the obstacles, or above their place where there is no room. A label
- * stays where it was until that spot is taken or much worse than another. One that fits
- * nowhere is left out.
+ * stays where it was until that spot is taken or much worse than another, above all while the
+ * view turns. One that fits nowhere is left out.
  */
-export function layoutLabels<Label extends LabelToPlace>(labels: readonly Label[], room: LabelRoom, previous: readonly PlacedLabel[] = []): Array<Label & Spot> {
-  const before = new Map(previous.map((label) => [label.id, label]));
-  const placed: Array<Label & Spot> = [];
-  const order = [...labels].sort((a, b) => Number(b.first ?? false) - Number(a.first ?? false) || Number(before.has(b.id)) - Number(before.has(a.id)) || a.place.y - b.place.y || a.place.x - b.place.x);
+export function layoutLabels<Label extends LabelToPlace>(labels: readonly Label[], room: LabelRoom, previous: readonly PlacedLabel[] = [], motion: "turning" | "resting" = "resting"): Array<Label & Spot> {
+  const before = new Map(previous.map((label, turn) => [label.id, { ...label, turn }]));
+  const turnOf = ({ id }: Label) => before.get(id)?.turn ?? previous.length;
+  const order = [...labels].sort((a, b) => Number(b.first ?? false) - Number(a.first ?? false) || turnOf(a) - turnOf(b) || a.place.y - b.place.y || a.place.x - b.place.x);
+  // Whoever can stay does, so that one label on the move does not push the next one away.
+  const staying = new Map<string, Label & Spot>();
   for (const label of order) {
-    const spot = besideThePart(label, room, placed, before.get(label.id)) ?? overThePlace(label, room, placed);
+    const old = before.get(label.id);
+    const spot = old && spotAt(label, old.side, old.shift, room);
+    if (spot && isFree(spot, room, [...staying.values()], 0)) staying.set(label.id, { ...label, ...spot });
+  }
+  const placed: Array<Label & Spot> = [];
+  for (const label of order) {
+    staying.delete(label.id);
+    const old = before.get(label.id);
+    const spot = bestSpot(label, room, [...placed, ...staying.values()], old, motion)
+      // Those whose turn is still to come make way for a label that finds no room otherwise. While the view turns only the first may ask for it.
+      ?? (label.first || motion === "resting" ? bestSpot(label, room, placed, old, motion) : null);
     if (spot) placed.push({ ...label, ...spot });
   }
   return placed;
 }
 
-function besideThePart(label: LabelToPlace, room: LabelRoom, placed: readonly PlacedLabel[], before: PlacedLabel | undefined): Spot | null {
+function bestSpot(label: LabelToPlace, room: LabelRoom, others: readonly PlacedLabel[], before: PlacedLabel | undefined, motion: "turning" | "resting"): Spot | null {
   let best: Spot | null = null;
   let bestCost = Infinity;
-  for (const side of ["left", "right", "above", "below"] as const) {
+  for (const side of ["left", "right", "above", "below", "over"] as const) {
+    if (side === "over" && best) break;
     for (const shift of SHIFTS) {
-      const spot = spotBeside(label, side, shift, room.outline);
-      const stays = before?.side === side && before.shift === shift;
-      if (!isFree(spot, room, placed, before && !stays ? NEW_SPOT_SLACK : 0)) continue;
+      const spot = spotAt(label, side, shift, room);
+      if (!isFree(spot, room, others, motion === "turning" && before && before.side !== side ? TURNING_SLACK : 0)) continue;
       const cost = distance(spot.lineStart, label.place) + Math.abs(shift) / 2
-        + CROSSING_COST * placed.filter((other) => crosses({ ...spot, place: label.place }, other)).length
-        - (stays ? STAY_BONUS : 0);
+        + (side === "over" && shift > 0 ? UNDER_THE_PLACE_COST : 0)
+        + CROSSING_COST * others.filter((other) => crosses({ ...spot, place: label.place }, other)).length
+        + (before && (before.side !== side || before.shift !== shift) ? LEAVE_COST[motion] + MOVE_COST * distance(spot, before) : 0);
       if (cost < bestCost) [best, bestCost] = [spot, cost];
     }
   }
   return best;
+}
+
+function spotAt(label: LabelToPlace, side: LabelSide, shift: number, room: LabelRoom): Spot {
+  return side === "over" ? spotOver(label, shift, room) : spotBeside(label, side, shift, room.outline);
 }
 
 function spotBeside(label: LabelToPlace, side: Exclude<LabelSide, "over">, shift: number, outline: readonly ScreenPoint[]): Spot {
@@ -90,21 +111,11 @@ function spotBeside(label: LabelToPlace, side: Exclude<LabelSide, "over">, shift
   return { width, height, x, y, side, shift, lineStart: { x: clamp(place.x, x + 6, x + width - 6), y: side === "above" ? y + height : y } };
 }
 
-/** Above the place, stacked upwards over what is there already; below it when that runs out of the view. */
-function overThePlace(label: LabelToPlace, room: LabelRoom, placed: readonly PlacedLabel[]): Spot | null {
-  const { place, width, height } = label;
+/** Above the place, the further the more it is shifted up, or below it when it is shifted down. */
+function spotOver({ place, width, height }: LabelToPlace, shift: number, room: LabelRoom): Spot {
   const x = clamp(place.x - width / 2, EDGE, room.width - EDGE - width);
-  for (const up of [true, false]) {
-    let y = up ? place.y - GAP_TO_PART - height : place.y + GAP_TO_PART;
-    for (;;) {
-      const spot: Spot = { width, height, x, y, side: "over", shift: 0, lineStart: { x: clamp(place.x, x + 6, x + width - 6), y: up ? y + height : y } };
-      if (!isInside(spot, room, 0)) break;
-      const blocking = [...placed, ...room.obstacles].find((other) => overlaps(spot, other, GAP_BETWEEN));
-      if (!blocking) return spot;
-      y = up ? blocking.y - GAP_BETWEEN - height : blocking.y + blocking.height + GAP_BETWEEN;
-    }
-  }
-  return null;
+  const y = shift > 0 ? place.y + GAP_TO_PART + shift : place.y - GAP_TO_PART - height + shift;
+  return { width, height, x, y, side: "over", shift, lineStart: { x: clamp(place.x, x + 6, x + width - 6), y: shift > 0 ? y : y + height } };
 }
 
 /** From where to where the outline reaches along one axis, inside a band across the other. */

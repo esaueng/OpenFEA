@@ -69,7 +69,7 @@ describe("labels of the view", () => {
     for (let step = 0; step < 60; step += 1) {
       const angle = step / 60;
       const turned = ({ x, y }: { x: number; y: number }) => ({ x: 475 + (x - 475) * Math.cos(angle) - (y - 320) * 0.3 * Math.sin(angle), y: 320 + (y - 320) * Math.cos(angle * 0.4) + (x - 475) * 0.2 * Math.sin(angle) });
-      const now = layoutLabels(many.slice(0, 5).map((entry) => ({ ...entry, place: turned(entry.place) })), { ...room, outline: part.map(turned) }, before);
+      const now = layoutLabels(many.slice(0, 5).map((entry) => ({ ...entry, place: turned(entry.place) })), { ...room, outline: part.map(turned) }, before, "turning");
       for (const spot of now) {
         const old = before.find(({ id }) => id === spot.id);
         if (!old) continue;
@@ -80,6 +80,38 @@ describe("labels of the view", () => {
     }
     // Five labels over a turn of a radian.
     expect(changes).toBeLessThan(6);
+  });
+
+  test("move seldom and never there and back while a phone turns the view", () => {
+    // A bar seen from above at a slant, turned by a third of a circle in small steps.
+    const seen = ([x, y, z]: readonly [number, number, number], turn: number) => {
+      const [across, away] = [x * Math.cos(turn) - y * Math.sin(turn), x * Math.sin(turn) + y * Math.cos(turn)];
+      return { x: 170 + 75 * across, y: 130 - 75 * (0.8 * z + 0.5 * away) };
+    };
+    const corners = [-1.2, 1.2].flatMap((x) => [-0.3, 0.3].flatMap((y) => [-0.4, 0.4].map((z) => [x, y, z] as const)));
+    const places = [[-1.2, 0, 0.4], [1.2, 0, 0], [0.9, 0.3, 0.4], [0.3, -0.3, 0], [0.6, 0, 0.4]] as const;
+    const obstacles = [{ x: 103, y: 202, width: 184, height: 44 }, { x: 274, y: 90, width: 90, height: 90 }];
+    const history = new Map<string, Array<{ x: number; y: number; step: number }>>();
+    let before: PlacedLabel[] = [];
+    let jumps = 0;
+    for (let step = 0; step < 240; step += 1) {
+      const turn = 0.5 + step / 240 * 2.1;
+      const now = layoutLabels(places.map((at, index) => ({ ...label(`L${index}`, 0, 0, index ? 82 : 140), place: seen(at, turn) })), { width: 390, height: 262, outline: convexOutline(corners.map((corner) => seen(corner, turn))), obstacles }, before, "turning");
+      expectApart([...now, ...obstacles]);
+      for (const { id, x, y } of now) {
+        const spots = history.get(id) ?? [];
+        history.set(id, spots);
+        const last = spots.at(-1);
+        if (last && Math.hypot(x - last.x, y - last.y) <= 25) Object.assign(last, { x, y, step });
+        else {
+          if (last) jumps += 1;
+          expect(spots.slice(-3, -1).some((spot) => step - spot.step < 20 && Math.hypot(x - spot.x, y - spot.y) < 25)).toBe(false);
+          spots.push({ x, y, step });
+        }
+      }
+      before = now;
+    }
+    expect(jumps).toBeLessThan(15);
   });
 
   test("leave a spot that something else has taken", () => {
