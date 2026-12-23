@@ -118,7 +118,7 @@ async function run() {
   // Vite's lock also counts a server that was just killed. The port is this script's own, so it may run beside others.
   spawnChild("pnpm", ["--filter", "@openfea/web", "exec", "vite", "--host", "127.0.0.1", "--port", String(PORT), "--strictPort", "--bypass-lock"], { cwd: repoRoot });
   await waitFor("Vite", async () => (await fetch(`http://127.0.0.1:${PORT}/`)).ok);
-  spawnChild(chromeBinary(), ["--headless=new", "--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--disable-dev-shm-usage", "--no-first-run", "--no-default-browser-check", `--user-data-dir=${profileDir}`, `--remote-debugging-port=${CDP_PORT}`, "about:blank"]);
+  spawnChild(chromeBinary(), ["--headless=new", "--window-size=1440,900", "--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--disable-dev-shm-usage", "--no-first-run", "--no-default-browser-check", `--user-data-dir=${profileDir}`, `--remote-debugging-port=${CDP_PORT}`, "about:blank"]);
   const cdp = await connectCdp();
   activeCdp = cdp;
   const errors = [];
