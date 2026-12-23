@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { pngDataUrlToBlob, suggestedResultPngFilename } from "./resultPngExport";
+import { pngDataUrlToBlob, suggestedComparisonPngFilename, suggestedResultPngFilename } from "./resultPngExport";
 
 describe("result PNG export", () => {
   test("names static and transient files from project, field, component, frame, and time", () => {
@@ -13,6 +13,10 @@ describe("result PNG export", () => {
       projectName: "",
       resultMode: "displacement"
     })).toBe("openfea-project_displacement_static.png");
+  });
+
+  test("names a picture of two after both", () => {
+    expect(suggestedComparisonPngFilename({ projectName: "Wing", resultMode: "stress", names: ["Run 2", "Run 3 of Steel"] })).toBe("wing_stress-von-mises_run-2-and-run-3-of-steel.png");
   });
 
   test("converts a PNG data URL to an image Blob and rejects another media type", async () => {

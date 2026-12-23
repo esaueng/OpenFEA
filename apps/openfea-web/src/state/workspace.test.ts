@@ -8,7 +8,9 @@ import { BRACKET_CORE_CLOUD_GEOMETRY } from "../bracketGeometryMigration";
 import { sampleOptionFor } from "../components/sampleOptions";
 import { deleteLocalRunResults, loadLocalRunResults, saveLocalRunResults } from "../lib/localResultsStore";
 import { createProjectShelf, projectJournalKey } from "../lib/projectShelf";
+import { keptRuns, saveRunCopy } from "../lib/runCopyStore";
 import { buildLocalProjectFile, type LocalProjectFile, type LocalResultBundle } from "../projectFile";
+import type { RunCopy } from "../runCopy";
 import { createRunRecord, withRunRecord } from "../runHistory";
 import { createProjectStorage } from "./projectStorage";
 import { defaultWorkspaceServices } from "./services";
@@ -77,6 +79,19 @@ async function solve(workspace: Workspace, solver: ReturnType<typeof fakeSolver>
   await vi.waitFor(() => expect(sessionFor(workspace)?.data?.summary).toMatchObject({ maxStress }));
 }
 
+/** Solves once more with results a finite element solve computed, and waits for the light copy of the run. */
+async function solveAndKeep(workspace: Workspace, solver: ReturnType<typeof fakeSolver>, maxStress = 3): Promise<string> {
+  if (!activeStudyOf(workspace).meshSettings.summary?.source) await workspace.meshes.generate();
+  await workspace.runs.start();
+  const runId = `run-local-${solver.calls.length}`;
+  await saveLocalRunResults(runId, computedResults(runId, maxStress));
+  await solver.emit({ type: "complete", elapsedMs: 1200 });
+  await vi.waitFor(async () => expect(await pictured()).toContain(runId));
+  return runId;
+}
+
+const pictured = async () => [...await keptRuns()].flatMap(([runId, { hasPicture }]) => (hasPicture ? runId : []));
+
 /** Results that did not fit into the browser's storage. */
 function notStored(runId: string): LocalResultBundle {
   const bundle = staticResults(runId);
@@ -96,6 +111,50 @@ function heldLocks(): string[] {
 
 const names = async () => (await shelf.list()).map((entry) => entry.name);
 const project = (workspace: Workspace) => workspace.store.getState().document.project!;
+
+describe("light copies of runs", () => {
+  test("stay with the project that lists them and go with it", async () => {
+    const { workspace, solver } = start();
+    await workspace.projects.loadSample();
+    const runIds = [await solveAndKeep(workspace, solver, 3), await solveAndKeep(workspace, solver, 5)];
+    await workspace.persistence.flush();
+    const [entry] = await shelf.list();
+    expect(entry).toMatchObject({ runIds, resultKeys: [runIds[1]] });
+    expect(await pictured()).toEqual(runIds);
+    await workspace.library.remove(entry!.id);
+    expect((await keptRuns()).size).toBe(0);
+  });
+
+  test("stay while undo can bring their study back", async () => {
+    const { workspace, solver } = start();
+    await workspace.projects.loadSample();
+    const runId = await solveAndKeep(workspace, solver);
+    const { id } = activeStudyOf(workspace);
+    workspace.documents.duplicateStudy(id);
+    workspace.documents.deleteStudy(id);
+    expect(project(workspace).runHistory).toEqual([]);
+    await workspace.persistence.flush();
+    expect((await shelf.list())[0]!.runIds).toEqual([runId]);
+    workspace.documents.undo();
+    expect(project(workspace).runHistory!.map((record) => record.runId)).toEqual([runId]);
+  });
+
+  test("are neither in a project file nor asked for by one", async () => {
+    const { workspace, solver } = start();
+    await workspace.projects.loadSample();
+    await solveAndKeep(workspace, solver, 3);
+    await solveAndKeep(workspace, solver, 5);
+    const { blob } = projectFileBlob(buildLocalProjectFile(project(workspace), workspace.store.getState().document.displayModel!));
+    const file = JSON.parse(await blob.text()) as LocalProjectFile;
+    expect(file.project.runHistory!.map(({ runId }) => runId)).toEqual(["run-local-1", "run-local-2"]);
+    expect(JSON.stringify(file)).not.toContain("setupFingerprint");
+    await workspace.library.remove(workspace.persistence.openProjectId()!);
+
+    await workspace.projects.openFile(new File([await blob.text()], "shared.json"));
+    await workspace.persistence.flush();
+    expect((await shelf.list())[0]!.runIds).toEqual([]);
+  });
+});
 
 describe("reloading the page", () => {
   test("brings back every study with its own results, and which one was open", async () => {
@@ -788,7 +847,7 @@ describe("a project file", () => {
     await workspace.persistence.flush();
     const { workspace: reloaded, solver } = await reload();
     expect(studyNote(reloaded)).toBe("Results from file");
-    expect(project(reloaded).runHistory).toEqual([{ ...runRecord, importedFromFile: true }]);
+    expect(project(reloaded).runHistory).toEqual([{ ...runRecord, number: 1, importedFromFile: true }]);
     await vi.waitFor(() => expect(sessionFor(reloaded)?.data?.summary.provenance).toMatchObject({ kind: "opencae_core_fea", importedFromFile: true }));
     await solve(reloaded, solver, 5);
     expect(studyNote(reloaded)).toBe("Results current");
@@ -1337,6 +1396,24 @@ describe("when the browser cannot store the project", () => {
       expect(disk.used(RESULTS)).toBeGreaterThan(0.99 * size.results);
       await workspace.persistence.leaveProject();
       expect(disk.used(RESULTS)).toBeGreaterThan(0.99 * size.results);
+    });
+
+    test("pictures of runs give way to an edit before any results do", async () => {
+      const { workspace, solver } = start({ recovery });
+      await workspace.projects.loadSample();
+      const large = { id: "surface", nodes: new Float32Array(100_000), triangles: new Uint32Array(3) };
+      await saveRunCopy({ runId: "earlier", savedAt: Date.now() - 1000, cases: [] } as unknown as RunCopy, [{ content: large, bytes: 40 * 1024 * 1024 }, { caseId: "", content: { fields: [] }, bytes: 0 }], []);
+      const latest = await solveAndKeep(workspace, solver, 3);
+      await workspace.persistence.flush();
+      expect(await pictured()).toEqual(["earlier", latest]);
+      const results = disk.used(RESULTS);
+      room.left = 0;
+      workspace.documents.renameProject("Edited");
+      await workspace.persistence.flush();
+      expect(await names()).toEqual(["Edited"]);
+      expect(await pictured()).toEqual([latest]);
+      expect([...(await keptRuns()).keys()]).toEqual(["earlier", latest]);
+      expect(disk.used(RESULTS)).toBe(results);
     });
 
     describe("results that wait for their project", () => {

@@ -5,7 +5,7 @@
 - [Choose an analysis](#choose-an-analysis)
 - [Set up a study](#set-up-a-study): [geometry](#geometry), [material](#material), [supports](#supports), [loads](#loads), [connections](#connections), [mesh](#mesh), [solver settings](#solver-settings), [goal](#goal)
 - [Run](#run)
-- [Results](#results): [the answer](#the-answer), [how far to trust them](#how-far-to-trust-them), [safety factor](#safety-factor), [runs](#runs)
+- [Results](#results): [the answer](#the-answer), [how far to trust them](#how-far-to-trust-them), [safety factor](#safety-factor), [runs](#runs), [comparing two of them](#compare-two-runs-or-load-cases)
 - [Reports and exports](#reports-and-exports)
 - [Size limits](#size-limits)
 - [Where projects are kept](#where-projects-are-kept)
@@ -108,7 +108,9 @@ by name.
 | B | On a result: bent shape on or off |
 | E | On a result: mesh on or off |
 | R | On a result: end the colour scale at the limit or at this result |
-| Esc | Take back what is typed or picked, else close the open form, else the table under the part |
+| C | On a result: compare two runs or load cases, and back |
+| X | While comparing: one at a time, at the same place |
+| Esc | Close the comparison, else take back what is typed or picked, else close the open form, else the table under the part |
 
 **Keyboard shortcuts** in the Project menu, or in the search, lists these keys.
 The keys without Ctrl can be turned off there; the hints for them then go too. They do nothing while you type in
@@ -717,12 +719,57 @@ stored result and never solves again. Every report and export names the basis.
 ### Runs
 
 **Runs** at the bottom lists the last 20 finished runs of a study, one row each:
-when it ran, what changed in the setup, for example `Mesh: medium → fine` or
-`L1: Force 500 N → Force 800 N`, its main figures with the change against the
-run before, and its number of nodes. The run on the part is marked. **Compare
-with another study** adds the latest run of another study of the same type. Only
-the latest run can be shown on the part; earlier ones keep their figures. The
-list is saved in the project file, and undo does not remove it.
+its number, when it ran, what changed in the setup, for example
+`Mesh: medium → fine` or `L1: Force 500 N → Force 800 N`, its main figures with
+the change against the run before, and its number of nodes. The run on the part
+is marked. A run keeps its number, also when older ones leave the list.
+
+Stress and safety factor are those the answer judges, so without a sharp inside
+corner or a held edge; the head of the column then says **judged**. **Whole
+part** under a figure means that only the highest value of the whole part is
+known of that run. It is not set against a judged one. **No picture** marks a
+run of which this browser has only the figures left.
+
+The list is saved in the project file, and undo does not remove it.
+
+### Compare two runs or load cases
+
+**Compare** over the part, or C, sets the shown run beside the one before it.
+With one run and several load cases it takes the shown case and the worst other
+one. You can also tick two runs under **Runs**, or Ctrl-click (⌘-click on macOS;
+long press by touch) a load case over the part to set it beside the shown one.
+The command search offers the shown case with the worst other one too, and so
+does the menu that the cases fold into on a phone. After a new run the button
+offers the run before.
+
+- The line at the top says how the two differ, then what you changed between
+  them, and below that the most important limit of the comparison. It never says whether
+  either of them holds: that is what the answer is for.
+- Both pictures share one colour scale and one exaggeration of the bent shape,
+  and turn, move and zoom together. Each has its name and its main figures over
+  it, marks its own highest judged value, and hatches what it does not judge.
+  The scale ends at the higher of the two judged stresses. Magenta is above it
+  and not judged.
+  Loads, supports and values you picked are not drawn.
+- **Flip**, or X, shows one at a time at the same place. **Side by side** brings
+  back both. In a narrow window there is always one, and **Show Run 3** changes
+  to the other.
+- The two names over the part are menus: choose another run there, or the latest
+  run of another study of the same type. Load cases that both have are chosen
+  once for both; otherwise each side has its own. Where a run does not have the
+  case you chose, another one that both have is shown and named, until you choose
+  a run that has it.
+- **Table** opens all figures with their change, everything that was changed,
+  and all limits in words.
+- **Close** or Esc brings back the result as it was, with its load case, view and
+  table. Opening a section, editing the setup, undo of such an edit, starting a
+  run or a mesh, or taking one of the two out of the project closes it too.
+
+The browser keeps light pictures of earlier runs on this computer, as far as
+there is room. A project file has the picture of the latest run only, and the
+browser keeps that one too when you run again. Where a picture is missing, its half says why, and the figures and the sentence still
+work. **Run it again** stands there when the study still has the setup of that
+run.
 
 ## Reports and exports
 
@@ -759,6 +806,7 @@ list is saved in the project file, and undo does not remove it.
   Vector** with a factor of 1 is the true shape. Values that exist only on the surface are `NaN` inside the part. A
   file that would need more than 128 MB of memory is refused, not shortened.
 - **PNG** is a picture of the view, with its loads, supports and labels.
+  While you compare, it has both pictures with their names and the scale.
   Like the figures of a report it shows the result, also while you look at
   **Part** or **Mesh**, and leaves that choice as it is.
 

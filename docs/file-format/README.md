@@ -110,6 +110,12 @@ A result's `provenance` names what computed it: `kind`, `solver`, version fields
 
 The project's `convergenceRecords` and `runHistory` entries get the same optional `importedFromFile: true` when a project file is opened. A convergence check with it never counts as passed until it is run again, and the run history labels such a run "from file". Records of projects opened by earlier versions do not carry the marker.
 
+A `runHistory` entry has an optional `number`, a positive whole number that is counted in each study and names the run in the app ("Run 3"). A run keeps it when older entries leave the list. Entries without one get theirs by their order when the project is opened, and a number that is not higher than the one before it in the same study, or is above 1,000,000, is replaced.
+
+The optional `keptAs` of an entry with `importedFromFile` is the key under which this browser keeps the light copy of that run, once a run made here has replaced the results that came with the file. It means nothing elsewhere, so it is taken out of every project file that is opened.
+
+The light copies of earlier runs that the browser keeps for comparing them (see [the browser-local runtime](../architecture/browser-local-runtime.md#light-copies-of-runs)) are not part of a project file or an encrypted backup. On another computer an earlier run therefore has the figures in `runHistory` and no picture, while the results in the file have both.
+
 The outer `openfea-local-project` container remains version 2 because the new study and result shapes are backward-readable additions. Legacy structural summary/field bundles continue parsing as one Default run variant.
 
 ## Self-contained result viewer

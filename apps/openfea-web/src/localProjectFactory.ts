@@ -196,7 +196,7 @@ function markRecordsFromFile(project: Project): Project {
   return {
     ...project,
     ...(project.convergenceRecords ? { convergenceRecords: project.convergenceRecords.map(marked) } : {}),
-    ...(project.runHistory ? { runHistory: project.runHistory.map(marked) } : {})
+    ...(project.runHistory ? { runHistory: project.runHistory.map(({ keptAs: _keptAs, ...record }) => marked(record)) } : {})
   };
 }
 

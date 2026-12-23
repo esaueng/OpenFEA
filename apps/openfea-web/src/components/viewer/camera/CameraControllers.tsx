@@ -63,11 +63,11 @@ export function DemandOrbitControls({ controlsRef, onInteractionChange, reducedM
   );
 }
 
-export function ShiftPanControls({ controlsRef, onInteractionChange }: { controlsRef: MutableRefObject<ViewerOrbitControls | null>; onInteractionChange?: (interacting: boolean) => void }) {
+export function ShiftPanControls({ controlsRef, onInteractionChange, pane }: { controlsRef: MutableRefObject<ViewerOrbitControls | null>; onInteractionChange?: (interacting: boolean) => void; pane?: HTMLElement }) {
   const { camera, gl, invalidate } = useThree();
+  const element = pane ?? gl.domElement;
 
   useEffect(() => {
-    const element = gl.domElement;
     const drag = {
       active: false,
       pointerId: -1,
@@ -131,7 +131,7 @@ export function ShiftPanControls({ controlsRef, onInteractionChange }: { control
       const controls = controlsRef.current;
       if (controls) controls.enabled = true;
     };
-  }, [camera, controlsRef, gl, invalidate, onInteractionChange]);
+  }, [camera, controlsRef, element, invalidate, onInteractionChange]);
 
   return null;
 }

@@ -2,6 +2,7 @@ import { STUDY_ANALYSIS_TYPES, type Study } from "@openfea/schema";
 import { boundaryDefinition, loadColumns, STUDY_TYPES } from "@openfea/study-core";
 import { FEEDBACK_URL, GUIDE_URL } from "../links";
 import { addLoadCase, doAnswerAction, showLoadCase } from "./answerActions";
+import { comparisonCommands, offeredCases, offeredPair } from "./comparison";
 import { meshGaps, type Gap } from "./gaps";
 import type { EntryKind, OutlineRow } from "./outline";
 import { loadTableRules } from "./loadTable";
@@ -51,11 +52,10 @@ export function workspaceCommands(workspace: Workspace, state: WorkspaceState): 
   return [
     ...(study ? studyCommands(workspace, state, study) : []),
     ...(study ? navigationCommands(workspace, state) : []),
-    ...sheetTabsFor(study).map(({ id, label, keywords }): WorkspaceCommand => ({ id: `table:${id}`, label: `Open ${label.toLowerCase()}`, group: "Go to", keywords: `table ${keywords}`, run: () => workspace.openSheet(id) })),
+    ...sheetTabsFor(study, state.comparison !== null).map(({ id, label, keywords }): WorkspaceCommand => ({ id: `table:${id}`, label: `Open ${label.toLowerCase()}`, group: "Go to", keywords: `table ${keywords}`, run: () => workspace.openSheet(id) })),
     ...(study ? loadCaseCommands(workspace, study) : []),
     ...(study ? additionCommands(workspace, study) : []),
-    ...resultViewCommands(workspace, state),
-    ...resultCommands(workspace, state),
+    ...(state.comparison ? comparisonCommands(workspace, state) : [...resultViewCommands(workspace, state), ...resultCommands(workspace, state)]),
     ...viewCommands(workspace, state),
     ...projectCommands(workspace, state)
   ];
@@ -153,7 +153,8 @@ function navigationCommands(workspace: Workspace, state: WorkspaceState): Worksp
 }
 
 /** Opens what an outline row stands for. */
-export function openRow({ documents, selection, openSheet }: Workspace, { target }: Pick<OutlineRow, "target">): void {
+export function openRow({ comparison, documents, selection, openSheet }: Workspace, { target }: Pick<OutlineRow, "target">): void {
+  comparison.close();
   switch (target.kind) {
     case "step": return selection.goToStep(target.step);
     case "study": return documents.activateStudy(target.studyId);
@@ -183,7 +184,7 @@ function additionCommands({ entries }: Workspace, study: Study): WorkspaceComman
 }
 
 /** What the bar over the part does. Each brings the result back on the part, so that its effect is seen. */
-export function resultViewCommands({ runs, select, viewer }: Pick<Workspace, "runs" | "select" | "viewer">, state: WorkspaceState): WorkspaceCommand[] {
+export function resultViewCommands({ runs, select, viewer, comparison }: Pick<Workspace, "runs" | "select" | "viewer" | "comparison">, state: WorkspaceState): WorkspaceCommand[] {
   if (!select.resultFields(state).length) return [];
   const { resultMode, showDeformed, showElementEdges } = state.viewer;
   const unavailable = state.exports.capturing ? REPORT_CAPTURE_BUSY_TITLE : undefined;
@@ -205,6 +206,9 @@ export function resultViewCommands({ runs, select, viewer }: Pick<Workspace, "ru
   const scaleSettled = !toLimit && control?.range === "result" ? "The colors already span this result" : undefined;
   const fixedScale = resultMode === "safety_factor";
   const shown = select.viewMode(state) === "results";
+  const judged = select.answer(state)?.cases;
+  const offered = offeredPair(state, judged);
+  const otherCase = offeredCases(state, judged);
   return [
     ...select.quantities(state).map((quantity) => {
       const { id, label, shortcut } = quantity;
@@ -214,6 +218,8 @@ export function resultViewCommands({ runs, select, viewer }: Pick<Workspace, "ru
       caseBeside("previous-case", "Previous load case", ",", cases[active - 1], "This is the first load case"),
       caseBeside("next-case", "Next load case", ".", cases[active + 1], "This is the last load case")
     ] : []),
+    { id: "compare", label: "otherName" in offered ? `Compare with ${offered.otherName}` : "Compare two runs or load cases", group: "Results", keywords: "difference side by side earlier before", shortcut: "C", unavailable: "unavailable" in offered ? offered.unavailable : undefined, run: () => comparison.open() },
+    ...(otherCase && "otherName" in offered && offered.right.runId !== offered.left.runId ? [{ id: "compare-cases", label: `Compare with ${otherCase.otherName}`, group: "Results", keywords: "load case difference side by side", run: () => comparison.open(otherCase) } as const] : []),
     ...(select.bentShape(state) === "available" ? [command({ id: "deformed", label: showDeformed ? "Hide the bent shape" : "Show the bent shape", keywords: "deformed deformation displacement", shortcut: "B", run: viewer.toggleDeformed })] : []),
     command({ id: "result-mesh", label: showElementEdges ? "Hide the mesh on the result" : "Show the mesh on the result", keywords: "element edges wireframe", shortcut: "E", run: viewer.toggleElementEdges }),
     ...(fixedScale && scaleSettled ? [] : [command({ id: "scale-end", label: toLimit ? `Color up to the ${control!.limit!.name.toLowerCase()}` : fixedScale ? "Use the fixed scale" : "Color the range of this result", keywords: "scale legend strength yield goal limit", shortcut: "R", unavailable: unavailable ?? scaleSettled, run: () => viewer.setScaleEnd(toLimit ? "limit" : "result") })]),
@@ -244,9 +250,10 @@ function viewCommands({ select, viewer }: Workspace, state: WorkspaceState): Wor
     { id: "fit", label: "Fit the part in the view", group: "View", keywords: "home reset zoom isometric", shortcut: "H", run: viewer.fitDefaultView },
     ...(["x", "y", "z"] as const).map((axis): WorkspaceCommand => ({ id: `view:${axis}`, label: `Look along ${axis.toUpperCase()}`, group: "View", keywords: "front side top camera", run: () => viewer.viewAlong(axis) })),
     { id: "projection", label: projectionMode === "perspective" ? "Use parallel projection" : "Use perspective", group: "View", keywords: "orthographic camera", run: () => viewer.setViewer({ projectionMode: projectionMode === "perspective" ? "orthographic" : "perspective" }) },
-    { id: "section", label: sectionPlane.enabled ? "Remove the section cut" : "Cut the part open", group: "View", keywords: "section plane inside clip", run: () => viewer.setViewer({ sectionPlane: { ...sectionPlane, enabled: !sectionPlane.enabled } }) },
+    // Both parts of a comparison are whole and in colour.
+    ...(state.comparison ? [] : [{ id: "section", label: sectionPlane.enabled ? "Remove the section cut" : "Cut the part open", group: "View", keywords: "section plane inside clip", run: () => viewer.setViewer({ sectionPlane: { ...sectionPlane, enabled: !sectionPlane.enabled } }) },
     { id: "mesh-view", label: meshShown ? "Hide the mesh" : "Show the mesh", group: "View", keywords: "elements wireframe", run: () => viewer.setPlainView(meshShown ? null : "mesh") },
-    { id: "dimensions", label: dimensionsShown(state) ? "Hide dimensions" : "Show dimensions", group: "View", keywords: "size measure", run: viewer.toggleDimensions }
+    { id: "dimensions", label: dimensionsShown(state) ? "Hide dimensions" : "Show dimensions", group: "View", keywords: "size measure", run: viewer.toggleDimensions }] satisfies WorkspaceCommand[])
   ];
 }
 

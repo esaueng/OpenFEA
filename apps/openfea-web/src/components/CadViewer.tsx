@@ -2,6 +2,7 @@ import { Bounds, GizmoHelper } from "@react-three/drei";
 import { Canvas } from "@react-three/fiber";
 import { type KeyboardEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { DisplayFace } from "@openfea/schema";
+import type { SolverSurfaceMesh } from "../projectFile";
 import * as THREE from "three";
 import { watchWebGlContextLoss } from "../diagnosticSink";
 import { COARSE_POINTER_QUERY, REDUCED_MOTION_QUERY, useMediaQuery } from "../hooks/useMediaQuery";
@@ -9,6 +10,7 @@ import { baseModelRotationRadians, modelRotationRadians } from "../modelOrientat
 import { shouldBlockPreviewResultsForDisplayModel } from "../resultProvenance";
 import { surfaceDeformation } from "../resultDeformation";
 import { solverSurfaceResultFields } from "../solverSurfaceFields";
+import { compareParts } from "../state/comparison";
 import { createStore } from "../state/store";
 import { DEFAULT_SECTION_PLANE, type FaceCardPlace, type ViewMode } from "../workspaceViewTypes";
 import { useStepFaceRegistry } from "./panels/useStepFaceRegistry";
@@ -18,7 +20,7 @@ import { FreeMotion } from "./viewer/annotations/freeMotion";
 import { type LabelView, NO_LABELS, ViewLabels, ViewLabelTracker } from "./viewer/annotations/ViewLabels";
 import { BoundsCameraReset, DemandOrbitControls, GizmoCameraReset, ProjectionCameraController, ShiftPanControls } from "./viewer/camera/CameraControllers";
 import { DEFAULT_CAMERA_FOV, type GizmoViewRequest, ISO_CAMERA_UP, VIEWER_FIT_MARGIN, VIEWER_ISOMETRIC_GIZMO_VIEW, viewerContentFitKey, type ViewerOrbitControls } from "./viewer/camera/cameraPoses";
-import { CaptureBridge } from "./viewer/capture/reportCapture";
+import { CaptureBridge, type PictureSet } from "./viewer/capture/reportCapture";
 import { EntryBox } from "./viewer/EntryBox";
 import { FaceCard, FaceCardAnchor } from "./viewer/FaceCard";
 import { faceNames, faceNameText, nextFace } from "./viewer/faceNames";
@@ -74,6 +76,11 @@ export function CadViewer(props: CadViewerProps) {
   const resultSurface = useRef<ResultSurfaceMesh | null>(null);
   const surfaceHandlers = useRef<ModelPickHandlers | null>(null);
   const [labels] = useState(() => createStore<LabelView>(NO_LABELS));
+  const { compared } = props;
+  const ownPicture = useRef<THREE.Group>(null);
+  const [copy, setCopy] = useState<HTMLCanvasElement | null>(null);
+  const [labelsOfCopy] = useState(() => createStore<LabelView>(NO_LABELS));
+  const pictures = useRef<PictureSet | null>(null);
   const [uploadedPreviewBounds, setUploadedPreviewBounds] = useState<THREE.Box3 | null>(null);
   const [gizmoViewRequest, setGizmoViewRequest] = useState<{ view: GizmoViewRequest | null; signal: number }>({ view: null, signal: 0 });
   const [viewerInteracting, setViewerInteracting] = useState(false);
@@ -143,18 +150,13 @@ export function CadViewer(props: CadViewerProps) {
   // Solver surfaces are in metres, far smaller than the unit-scale display model, so the
   // surface is scaled and centred into the display model's bounds.
   const solvedSurface = solverSurfaceResult ? props.surfaceMesh : undefined;
-  const solverSurfaceFootprint = useMemo(() => {
-    if (!solvedSurface) return null;
-    const displayBounds = solverSurfaceDisplayBoundsForDisplayModel(props.displayModel, uploadedPreviewBounds);
-    return solverSurfaceDisplayFootprint(solvedSurface, displayBounds, baseModelRotation);
-  }, [baseModelRotation, props.displayModel, solvedSurface, uploadedPreviewBounds]);
+  const footprintOf = useCallback((surfaceMesh: SolverSurfaceMesh) => (
+    solverSurfaceDisplayFootprint(surfaceMesh, solverSurfaceDisplayBoundsForDisplayModel(props.displayModel, uploadedPreviewBounds), baseModelRotation)
+  ), [baseModelRotation, props.displayModel, uploadedPreviewBounds]);
+  const solverSurfaceFootprint = useMemo(() => (solvedSurface ? footprintOf(solvedSurface) : null), [footprintOf, solvedSurface]);
   // A structured-grid mesh leaves no preview artifact, but once solved its surface is known.
   const meshViewSurface = effectiveViewMode === "mesh" ? props.meshPreviewSurface ?? props.surfaceMesh : undefined;
-  const meshViewFootprint = useMemo(() => {
-    if (!meshViewSurface) return null;
-    const displayBounds = solverSurfaceDisplayBoundsForDisplayModel(props.displayModel, uploadedPreviewBounds);
-    return solverSurfaceDisplayFootprint(meshViewSurface, displayBounds, baseModelRotation);
-  }, [baseModelRotation, meshViewSurface, props.displayModel, uploadedPreviewBounds]);
+  const meshViewFootprint = useMemo(() => (meshViewSurface ? footprintOf(meshViewSurface) : null), [footprintOf, meshViewSurface]);
   const surfaceToWorld = useMemo(() => {
     const matrix = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(...modelRotation));
     if (!solverSurfaceFootprint) return matrix;
@@ -244,6 +246,8 @@ export function CadViewer(props: CadViewerProps) {
     mode: props.deformationScaleMode
   }), [effectiveShowDeformed, props.deformationScaleMode, props.stressExaggeration, props.surfaceMesh, solverSurfaceResult]);
   const resultColorScale = props.resultColorScale ?? resultColorScaleForField(solverSurfaceResult?.scalarField ?? selectedResultField(resultFields, props.resultMode), props.resultMode, stressComponent);
+  const Compare = compared ? compareParts() : null;
+  const places = compared && Compare ? Compare.placesOf(compared, isNarrow) : null;
   const viewerStatsEnabled = isViewerRendererStatsEnabled();
   const handleViewerInteractionChange = (interacting: boolean) => {
     setViewerInteracting(interacting);
@@ -264,12 +268,13 @@ export function CadViewer(props: CadViewerProps) {
       <SectionPlaneContext.Provider value={sectionClipPlane}>
     <section
       ref={shell}
-      className={`viewer-shell${effectiveViewMode === "results" ? " results-view" : ""}${compactViewer ? " compact" : ""}`}
+      className={`viewer-shell${effectiveViewMode === "results" ? " results-view" : ""}${compactViewer ? " compact" : ""}${places ? " comparing" : ""}`}
+      data-in-scene={places ? (places.isSplit ? places.inScene : "alone") : undefined}
       aria-busy={props.importingModelFilename ? true : undefined}
       aria-label="3D CAD viewer"
       onPointerDown={orbitHintDismissed ? undefined : dismissOrbitHint}
     >
-      <Canvas ref={canvas} className="viewer-canvas" tabIndex={0} role="application" aria-label="The part. The arrow keys walk through its faces, Enter picks one." onKeyDown={handleViewKey} onBlur={() => setWalkedFaceId(null)} frameloop="demand" dpr={viewerDpr} gl={VIEWER_GL_OPTIONS} camera={{ position: [4.8, 4.8, 4.8], up: ISO_CAMERA_UP.toArray(), fov: DEFAULT_CAMERA_FOV }} onCreated={({ gl }) => { gl.localClippingEnabled = true; watchWebGlContextLoss(gl); }} onPointerMissed={(event) => { if (isEmptyClick(event)) props.onViewerMiss(); }}>
+      <Canvas ref={canvas} className="viewer-canvas" {...(places && Compare ? { role: "img", "aria-labelledby": Compare.pictureTextId(places.inScene), "aria-hidden": !compared!.shown[places.inScene].picture } : { tabIndex: 0, role: "application", "aria-label": "The part. The arrow keys walk through its faces, Enter picks one.", onKeyDown: handleViewKey })} onBlur={() => setWalkedFaceId(null)} frameloop="demand" dpr={viewerDpr} gl={VIEWER_GL_OPTIONS} camera={{ position: [4.8, 4.8, 4.8], up: ISO_CAMERA_UP.toArray(), fov: DEFAULT_CAMERA_FOV }} onCreated={({ gl }) => { gl.localClippingEnabled = true; watchWebGlContextLoss(gl); }} onPointerMissed={(event) => { if (isEmptyClick(event)) props.onViewerMiss(); }}>
         <SceneFirstFrameSignal onPainted={handleScenePainted} />
         <ProjectionCameraController projectionMode={projectionMode} controlsRef={controlsRef} />
         <SectionClippingController state={sectionPlane} bounds={sectionBounds} />
@@ -303,7 +308,7 @@ export function CadViewer(props: CadViewerProps) {
           viewAxis={props.viewAxis}
           viewAxisSignal={props.viewAxisSignal}
         />
-        <CaptureBridge register={props.onRegisterCapture} viewMode={effectiveViewMode} onViewReady={props.onViewReady} />
+        <CaptureBridge register={props.onRegisterCapture} viewMode={effectiveViewMode} onViewReady={props.onViewReady} pictures={pictures} />
         <color attach="background" args={[SCENE_COLORS[props.themeMode].ground]} />
         <ambientLight intensity={lights.ambient} />
         <directionalLight position={lights.position} intensity={lights.directional} />
@@ -319,59 +324,78 @@ export function CadViewer(props: CadViewerProps) {
                 {props.meshPreviewSurface ? props.meshPreviewOverlay : null}
               </group>
             )}
-            {effectiveViewMode === "results" && solverSurfaceResult && (
-              <group scale={solverSurfaceFootprint?.scale ?? 1} position={solverSurfaceFootprint?.position ?? [0, 0, 0]}>
-                <SolverSurfaceResult
-                  surfaceMesh={props.surfaceMesh!}
-                  scalarField={solverSurfaceResult.scalarField}
-                  displacementField={solverSurfaceResult.displacementField}
+            <group ref={ownPicture}>
+              {effectiveViewMode === "results" && solverSurfaceResult && (
+                <group scale={solverSurfaceFootprint?.scale ?? 1} position={solverSurfaceFootprint?.position ?? [0, 0, 0]}>
+                  <SolverSurfaceResult
+                    surfaceMesh={props.surfaceMesh!}
+                    scalarField={solverSurfaceResult.scalarField}
+                    displacementField={solverSurfaceResult.displacementField}
+                    resultMode={props.resultMode}
+                    deformation={deformation}
+                    showElementEdges={props.showElementEdges ?? false}
+                    sectionCapSupplied={Boolean(props.resultVolumeField)}
+                    playbackController={props.resultPlaybackFrameController}
+                    playbackCache={props.resultPlaybackBufferCache}
+                    surface={resultSurface}
+                    handlers={surfaceHandlers}
+                    followsPointer={followsPointer}
+                    solved={facesOnSurface}
+                    marks={marks}
+                    through={through}
+                    notJudgedWithin={props.notJudgedWithin}
+                  />
+                  <NotJudgedLabels places={notJudged} surface={resultSurface} surfaceMesh={props.surfaceMesh!} />
+                  {props.supportMarkers.map((marker) => (
+                    <HeldRim key={marker.id} marker={marker} faces={props.displayModel.faces} solved={facesOnSurface} surface={resultSurface} surfaceMesh={props.surfaceMesh!} displayToSurface={displayToSurface} scale={markerScale} compact={compactViewer} onOpen={() => props.onOpenEntry("support", marker.id)} />
+                  ))}
+                  {props.resultVolumeField && (
+                    <VolumeSectionCap field={props.resultVolumeField} vectorScale={deformation.vectorScale} colorScale={resultColorScale} meshToWorld={surfaceToWorld} />
+                  )}
+                </group>
+              )}
+              {effectiveViewMode === "results" && solverSurfaceResult && props.surfaceMesh && (
+                <SurfaceResultProbeMarkers
+                  fallbackFields={resultFields}
+                  surfaceMesh={props.surfaceMesh}
+                  footprint={solverSurfaceFootprint}
+                  pins={props.resultProbes ?? []}
                   resultMode={props.resultMode}
-                  deformation={deformation}
-                  showElementEdges={props.showElementEdges ?? false}
-                  sectionCapSupplied={Boolean(props.resultVolumeField)}
+                  stressComponent={stressComponent}
+                  vectorScale={deformation.vectorScale}
                   playbackController={props.resultPlaybackFrameController}
-                  playbackCache={props.resultPlaybackBufferCache}
-                  surface={resultSurface}
-                  handlers={surfaceHandlers}
-                  followsPointer={followsPointer}
-                  solved={facesOnSurface}
-                  marks={marks}
-                  through={through}
-                  notJudgedWithin={props.notJudgedWithin}
+                  clickPins={props.activeStep === "results"}
                 />
-                <NotJudgedLabels places={notJudged} surface={resultSurface} surfaceMesh={props.surfaceMesh!} />
-                {props.supportMarkers.map((marker) => (
-                  <HeldRim key={marker.id} marker={marker} faces={props.displayModel.faces} solved={facesOnSurface} surface={resultSurface} surfaceMesh={props.surfaceMesh!} displayToSurface={displayToSurface} scale={markerScale} compact={compactViewer} onOpen={() => props.onOpenEntry("support", marker.id)} />
-                ))}
-                {props.resultVolumeField && (
-                  <VolumeSectionCap field={props.resultVolumeField} vectorScale={deformation.vectorScale} colorScale={resultColorScale} meshToWorld={surfaceToWorld} />
-                )}
-              </group>
-            )}
-            {effectiveViewMode === "results" && solverSurfaceResult && props.surfaceMesh && (
-              <SurfaceResultProbeMarkers
-                fallbackFields={resultFields}
-                surfaceMesh={props.surfaceMesh}
-                footprint={solverSurfaceFootprint}
-                pins={props.resultProbes ?? []}
-                resultMode={props.resultMode}
-                stressComponent={stressComponent}
-                vectorScale={deformation.vectorScale}
-                playbackController={props.resultPlaybackFrameController}
-                clickPins={props.activeStep === "results"}
+              )}
+              {effectiveViewMode === "results" && solverSurfaceResult && props.surfaceMesh && !props.resultPlaybackPlaying && peakCallouts.map((callout) => (
+                <ResultPeakCallout
+                  key={callout.id}
+                  {...callout}
+                  surfaceMesh={props.surfaceMesh!}
+                  overLimit={callout.id === "peak" && Boolean(props.colorScaleControl?.overLimit)}
+                  footprint={solverSurfaceFootprint}
+                  displacementField={solverSurfaceResult.displacementField}
+                  vectorScale={deformation.vectorScale}
+                />
+              ))}
+            </group>
+            {compared && Compare ? (
+              <Compare.ComparedScene
+                compared={compared}
+                own={ownPicture}
+                copy={copy}
+                labels={labelsOfCopy}
+                pictures={pictures}
+                controlsRef={controlsRef}
+                footprintOf={footprintOf}
+                view={props}
+                isNarrow={isNarrow}
+                isCompact={compactViewer}
+                isTurning={viewerInteracting}
+                reducedMotion={prefersReducedMotion}
+                onInteractionChange={handleViewerInteractionChange}
               />
-            )}
-            {effectiveViewMode === "results" && solverSurfaceResult && props.surfaceMesh && !props.resultPlaybackPlaying && peakCallouts.map((callout) => (
-              <ResultPeakCallout
-                key={callout.id}
-                {...callout}
-                surfaceMesh={props.surfaceMesh!}
-                overLimit={callout.id === "peak" && Boolean(props.colorScaleControl?.overLimit)}
-                footprint={solverSurfaceFootprint}
-                displacementField={solverSurfaceResult.displacementField}
-                vectorScale={deformation.vectorScale}
-              />
-            ))}
+            ) : null}
             <group rotation={baseModelRotation}>
               <ModelScene
                 displayModel={props.displayModel}
@@ -429,6 +453,7 @@ export function CadViewer(props: CadViewerProps) {
         {viewerStatsEnabled && <ViewerRendererStatsProbe />}
       </Canvas>
       <ViewLabels store={labels} themeMode={props.themeMode} onOpenEntry={props.onOpenEntry} />
+      {compared && Compare ? <Compare.ComparedFrame compared={compared} isNarrow={isNarrow} copy={setCopy} labels={labelsOfCopy} themeMode={props.themeMode} /> : null}
       {props.boxedEntry ? <EntryBox key={props.boxedEntry.id} entryRef={props.boxedEntry} element={entryBox} labels={labels} /> : null}
       {!props.importingModelFilename && !scenePainted && sceneLoadingPhase === "visible" ? (
         <div className="viewer-import-overlay" role="status" aria-live="polite" aria-atomic="true">
@@ -455,7 +480,7 @@ export function CadViewer(props: CadViewerProps) {
           <span>Preparing report figures… the view switches briefly.</span>
         </div>
       ) : null}
-      {effectiveViewMode === "results" && !solverSurfaceResult ? (
+      {effectiveViewMode === "results" && !solverSurfaceResult && !compared ? (
         <div className="viewer-capture-overlay" role="status">
           <span>{MISSING_RESULT_SURFACE_NOTE}</span>
         </div>
@@ -475,7 +500,7 @@ export function CadViewer(props: CadViewerProps) {
           onPickBehind={(face, place, withKeyboard) => pickFace(face, { withKeyboard, place })}
         />
       ) : null}
-      {!orbitHintDismissed ? (
+      {!orbitHintDismissed && !compared ? (
         <p className="viewer-orbit-hint">{viewerOrbitHint(coarsePointer)}</p>
       ) : null}
       <ViewerToolbar
@@ -483,7 +508,8 @@ export function CadViewer(props: CadViewerProps) {
         showDimensions={props.showDimensions}
         sectionPlane={props.sectionPlane}
         sectionNote={effectiveViewMode === "results" ? props.sectionNote : undefined}
-        meshShown={props.resultFields.length ? null : props.viewMode === "mesh"}
+        meshShown={props.resultFields.length || compared ? null : props.viewMode === "mesh"}
+        viewOnly={compared !== undefined}
         onCameraView={(view) => setGizmoViewRequest((request) => ({ view: view === "iso" ? VIEWER_ISOMETRIC_GIZMO_VIEW : view, signal: request.signal + 1 }))}
         onProjectionModeChange={props.onProjectionModeChange}
         onFitView={props.onFitView}
@@ -502,7 +528,8 @@ export function CadViewer(props: CadViewerProps) {
           deformationLabel={legendDeformationLabel(deformation, props.resultMode, props.stressExaggeration)}
           peakLabel={props.resultPeaks?.[props.resultMode]}
           safetyFactorBasis={props.safetyFactorBasis}
-          notJudged={notJudged}
+          notJudged={places && Compare ? Compare.placesLeftOut(compared!.shown) : notJudged}
+          origin={places && Compare ? Compare.originOf(compared!.shown) : undefined}
           scaleControls={props.colorScaleControl && props.onColorScaleChange && props.onScaleEnd ? {
             control: props.colorScaleControl,
             busy: props.captureBusy === true,

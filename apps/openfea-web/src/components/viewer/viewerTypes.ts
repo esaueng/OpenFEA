@@ -16,12 +16,15 @@ import type { ResultColorScaleControl } from "../../state/colorScale";
 import type { EntryRef } from "../../state/entryCommands";
 import type { EntryKind } from "../../state/outline";
 import type { StepId } from "../../state/steps";
+import type { ComparedView } from "../compare/comparedView";
 import type { LegendScaleActions } from "./legend/LegendScaleControls";
 import type { SafetyFactorLegendBasis } from "./legend/legendMath";
 import type { ResultVolumeField } from "./results/volumeSection";
 import type { FacePick } from "./selection";
 
 export interface CadViewerProps extends Partial<LegendScaleActions> {
+  /** Two results, one of which is given as the result of the viewer. */
+  compared?: ComparedView;
   displayModel: DisplayModel;
   importingModelFilename?: string;
   activeStep: StepId;

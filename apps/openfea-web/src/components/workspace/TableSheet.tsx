@@ -21,7 +21,7 @@ const viewHeight = () => Math.min(300, Math.max(120, window.innerHeight - 400));
 type Count = { value: number; of: string } | null;
 
 /** Shown behind the name of a tab. */
-const COUNTS: Record<SheetTab, (state: WorkspaceState, select: Workspace["select"]) => Count> = {
+const COUNTS: Record<Exclude<SheetTab, "comparison">, (state: WorkspaceState, select: Workspace["select"]) => Count> = {
   loads_and_cases: (state, select) => {
     const study = select.study(state);
     const count = study ? loadColumns(study).length : 0;
@@ -41,10 +41,11 @@ function counted(value: number | undefined, one: string, many: string): Count {
 export function SheetRow({ study }: { study: Study | null }) {
   const workspace = useWorkspace();
   const openTab = useWorkspaceState((state) => state.sheet.tab);
+  const isComparing = useWorkspaceState((state) => state.comparison !== null);
   return (
     <footer className="sheet-row" onKeyDown={(event) => closeOnEscape(event, openTab, workspace)}>
       <div className="sheet-tabs" role="group" aria-label="Tables">
-        {sheetTabsFor(study).map(({ id, label }) => <SheetTabButton key={id} id={id} label={label} open={openTab === id} />)}
+        {sheetTabsFor(study, isComparing).map(({ id, label }) => <SheetTabButton key={id} id={id} label={label} open={openTab === id} />)}
       </div>
       <WorkspaceStatus />
     </footer>
@@ -53,7 +54,7 @@ export function SheetRow({ study }: { study: Study | null }) {
 
 function SheetTabButton({ id, label, open }: { id: SheetTab; label: string; open: boolean }) {
   const { openSheet, select } = useWorkspace();
-  const shown = useWorkspaceState((state) => COUNTS[id](state, select), shallowEqual);
+  const shown = useWorkspaceState((state) => (id === "comparison" ? null : COUNTS[id](state, select)), shallowEqual);
   return (
     <button type="button" data-sheet-tab={id} aria-expanded={open} aria-controls={open ? "table-sheet" : undefined} title={shown ? `${label}: ${shown.value.toLocaleString()} ${shown.of}` : undefined} onClick={() => openSheet(open ? null : id)}>
       {label}
@@ -62,12 +63,13 @@ function SheetTabButton({ id, label, open }: { id: SheetTab; label: string; open
   );
 }
 
-/** The sheet is the last thing that Escape closes, also from within it. */
-function closeOnEscape(event: KeyboardEvent, tab: SheetTab | null, { selection, openSheet }: Workspace): void {
+/** Escape closes the sheet last, also from within it. A comparison is over whatever is open in it. */
+function closeOnEscape(event: KeyboardEvent, tab: SheetTab | null, { store, comparison, selection, openSheet }: Workspace): void {
   // An open help text closes first.
   if (event.key !== "Escape" || !tab || event.defaultPrevented || (event.target as Element).matches(".tooltip-trigger[aria-describedby]")) return;
   event.stopPropagation();
-  if (!selection.escape()) close(tab, openSheet);
+  if (store.getState().comparison) comparison.close();
+  else if (!selection.escape()) close(tab, openSheet);
 }
 
 /** The keyboard goes back to the tab. */
@@ -81,7 +83,8 @@ export function TableSheet({ study }: { study: Study | null }) {
   const workspace = useWorkspace();
   const { edits, openSheet } = workspace;
   const { tab: openTab, height } = useWorkspaceState((state) => state.sheet);
-  const tab = sheetTabsFor(study).find(({ id }) => id === openTab);
+  const isComparing = useWorkspaceState((state) => state.comparison !== null);
+  const tab = sheetTabsFor(study, isComparing).find(({ id }) => id === openTab);
   useCloseForPanel();
   const ref = useRef<HTMLElement>(null);
   // Opened from anywhere but its own tab, the keyboard goes on in it.

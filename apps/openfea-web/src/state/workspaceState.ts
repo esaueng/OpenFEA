@@ -19,11 +19,12 @@ import { availableStressComponents, resultProbeTopologySignature, type ResultPro
 import { DEFAULT_SECTION_PLANE, type FaceCardPlace, type PayloadObjectSelection, type PrintLayerOrientation, type ProjectionMode, type ResultMark, type ResultMode, type SectionPlaneState, type StressComponent, type ThemeMode, type ViewMode } from "../workspaceViewTypes";
 import { activeStudy, EMPTY_DOCUMENT, studyById, type DocumentState } from "./projectDocument";
 import type { OpenPointId } from "./answer";
+import type { ComparisonState } from "./comparison";
 import { entryOf, kindOfType, STEP_OF, type EntryRef, type EntryType } from "./entryCommands";
 import { resultSessionReducer, type ResultSession, type ResultSessions } from "./resultSession";
 import { runInputsSignature } from "./runInputs";
 import { shownStep, type StepId } from "./steps";
-import { createStore, type Store } from "./store";
+import { createStore, shallowEqual, type Store } from "./store";
 
 export const WORKSPACE_LOG_LIMIT = 100;
 
@@ -216,7 +217,7 @@ export interface StorageState {
   saveFailed: boolean;
 }
 
-export type SheetTab = "loads_and_cases" | "mesh_check" | "runs" | "element_shapes" | "log";
+export type SheetTab = "comparison" | "loads_and_cases" | "mesh_check" | "runs" | "element_shapes" | "log";
 
 /** The sheet with the tables under the part. Kept while the page is open, never in the file. */
 export interface SheetState {
@@ -250,6 +251,8 @@ export interface WorkspaceState {
   storage: StorageState;
   preferences: PreferenceState;
   sheet: SheetState;
+  /** Two runs or load cases side by side, in the place of the result. */
+  comparison: ComparisonState | null;
   /** What is open over the workspace. One value, so two can never be open together. */
   popover: "project" | "outline" | "commands" | "newStudy" | "shortcuts" | "storage" | "gallery" | null;
 }
@@ -323,6 +326,7 @@ export function initialWorkspaceState(seed: WorkspaceSeed = {}): WorkspaceState 
     storage: slice({ preference: null, recoveryNeeded: false, backupBusy: false, saveFailed: false }, seed.storage),
     preferences: slice({ themeMode: "dark", singleKeyShortcuts: true, outlineDocked: true }, seed.preferences),
     sheet: slice({ tab: null, height: 320 }, seed.sheet),
+    comparison: null,
     popover: null
   };
 }
@@ -385,7 +389,36 @@ export function settleWorkspace(previous: WorkspaceState, next: WorkspaceState):
   if (state.navigation.activeStep === "results" && state.notices.readyRunId) state = { ...state, notices: { ...state.notices, readyRunId: null } };
   if (state.document.project !== previous.document.project || state.results !== previous.results) state = settleCaseNames(state);
   if (state.navigation.activeStep !== "results" && state.playback.playing) state = { ...state, playback: { ...state.playback, playing: false } };
-  return state;
+  return previous.comparison && state.comparison ? settleComparison(previous, state) : state;
+}
+
+/** A comparison ends with what it is about, and when the user goes on with the study. */
+function settleComparison(previous: WorkspaceState, state: WorkspaceState): WorkspaceState {
+  const { left, right } = state.comparison!;
+  const isThere = ({ studyId, runId }: typeof left) => Boolean(studyById(state.document.project, studyId)) && (state.results[studyId]?.runId === runId || state.document.project?.runHistory?.some((record) => record.runId === runId));
+  const isBusy = ({ run, mesh }: WorkspaceState) => Boolean(run.active || mesh.active || mesh.convergence);
+  const [study, before] = [studyOf(state), studyOf(previous)];
+  const note = !isThere(left) || !isThere(right)
+    ? "The comparison is closed: one of its runs is no longer in the project."
+    : isBusy(state) && !isBusy(previous) ? "The comparison is closed: a calculation started."
+    // The message says what was edited, or undone.
+    : study && study.id === before?.id && isSetupChanged(before, study) ? `${state.messages === previous.messages ? "The setup changed." : state.messages.status} The comparison is closed.`
+    : state.navigation !== previous.navigation || state.document.activeStudyId !== previous.document.activeStudyId || state.exports.capturing ? "The comparison is closed."
+    : null;
+  return note ? withMessage(withoutComparison(state), note) : state;
+}
+
+/** Whether anything but its name differs in a study. */
+function isSetupChanged(before: Study, after: Study): boolean {
+  const setupOf = ({ name: _name, runs: _runs, validation: _validation, ...setup }: Study) => setup;
+  return !shallowEqual(setupOf(before), setupOf(after));
+}
+
+/** Back to the result as it was shown before. */
+export function withoutComparison(state: WorkspaceState): WorkspaceState {
+  if (!state.comparison) return state;
+  const { tab, ...drawn } = state.comparison.before;
+  return patchSlice(patchSlice({ ...state, comparison: null }, "viewer", drawn), "sheet", { tab });
 }
 
 /** Whoever goes on with a part takes its size for right. */

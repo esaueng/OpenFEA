@@ -10,7 +10,7 @@ import { finerMeshSizing } from "./meshCommands";
 import type { ResultQuantity } from "./resultView";
 import { stepLabel, type StepId } from "./steps";
 import type { Workspace } from "./workspace";
-import { patchSlice, sessionOf, studyOf, withMessage } from "./workspaceState";
+import { patchSlice, sessionOf, studyOf, withMessage, withoutComparison } from "./workspaceState";
 
 export type StripAction =
   | AnswerAction
@@ -165,10 +165,16 @@ function act(workspace: ActionWorkspace, action: StripAction): void {
   }
 }
 
+/** What is asked for is shown on the part, not beside another run. The table it was asked in stays. */
+function leaveComparison(store: Workspace["store"]): void {
+  store.update((state) => (state.comparison ? patchSlice(withMessage(withoutComparison(state), "The comparison is closed."), "sheet", state.sheet) : state));
+}
+
 const STRESS: Pick<ResultQuantity, "resultMode" | "stressComponent"> = { resultMode: "stress", stressComponent: "von_mises" };
 
 /** Shows a load case on the part: its result, or its loads on the plain part while the last run did not solve it. */
 export function showLoadCase({ store, select, runs, viewer }: Pick<Workspace, "store" | "select" | "runs" | "viewer">, columnId: string): void {
+  leaveComparison(store);
   const state = store.getState();
   const variants = select.resultData(state)?.variantRefs ?? [];
   const columns = loadColumns(studyOf(state)!);
@@ -190,6 +196,7 @@ export function addLoadCase(workspace: Pick<Workspace, "store" | "select" | "run
 
 /** Shows the stress, or what else is asked for, in the load case of the place, with a pin where the point is known. */
 export async function showPlace({ store, runs, viewer }: Pick<Workspace, "store" | "runs" | "viewer">, { variantId, pointMm }: AnswerPlace, quantity = STRESS): Promise<void> {
+  leaveComparison(store);
   if (variantId) await runs.showVariant(variantId);
   const data = sessionOf(store.getState())?.data;
   if (!data?.surfaceMesh || (variantId && data.activeVariantId !== variantId)) return;
