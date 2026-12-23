@@ -5,6 +5,7 @@ import { IDBFactory } from "fake-indexeddb";
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { deleteRunCopies, loadRunCopy } from "../../lib/runCopyStore";
+import { nonlinearDetails } from "../../newAnalysisFixtures";
 import { buildLocalProjectFile, type LocalResultBundle } from "../../projectFile";
 import type { JudgedCase } from "../../state/answer";
 import { showLoadCase, showPlace } from "../../state/answerActions";
@@ -231,6 +232,16 @@ describe("a comparison", () => {
     expect(screen.getByText(/^The picture of Run 1/)).toBeTruthy();
     expect(screen.getByRole("button", { name: "Run it again" })).toBeTruthy();
     expect(document.querySelectorAll("canvas")).toHaveLength(0);
+  });
+
+  test("names the picture of the one side that has one, where the other gave way", async () => {
+    const { workspace, solve } = await start();
+    await solve(20, (bundle) => ({ ...bundle, summary: { ...bundle.summary, nonlinear: { ...nonlinearDetails, loadFraction: 0.5 } } as typeof bundle.summary }));
+    pullBy(workspace, 800);
+    await solve(10);
+    const { shown } = await opened(workspace);
+    expect([shown.left.picture, shown.right.picture]).toEqual([null, expect.anything()]);
+    expect(shown.pictured).toEqual([{ mode: shown.mode, label: "Stress, von Mises" }]);
   });
 
   test("ends when the setup is edited, and says what was done", async () => {

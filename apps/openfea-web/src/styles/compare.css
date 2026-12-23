@@ -170,6 +170,12 @@
   min-height: 0;
 }
 
+/* The unit takes a line of its own where the name needs the room. */
+.viewer-shell.comparing > .analysis-legend .legend-heading {
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+
 /* The table */
 
 .compare-table {
