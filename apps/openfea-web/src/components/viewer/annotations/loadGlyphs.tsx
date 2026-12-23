@@ -71,7 +71,9 @@ export function bearingLoadArrow(marker: ViewerLoadMarker, face: DisplayFace, sc
 /** The way the arrow of a load points, unless it is a bearing load. A pressure all round a hole or pin has no single direction, so it has no arrow. */
 export function loadArrowDirection(marker: ViewerLoadMarker, face: DisplayFace): THREE.Vector3 {
   if (LOAD_DEFINITIONS[marker.type].alongFaceNormal && (face.surfaceType === "cylindrical" || !faceNormalIsUsable(face))) return new THREE.Vector3();
-  return marker.directionLabel === "Normal" ? new THREE.Vector3(...face.normal).normalize() : markerDirectionInModelSpace(marker);
+  const direction = marker.directionLabel === "Normal" ? new THREE.Vector3(...face.normal).normalize() : markerDirectionInModelSpace(marker);
+  // A combination with a negative factor turns the load round.
+  return (marker.factor ?? 1) < 0 ? direction.negate() : direction;
 }
 
 function markerDirectionInModelSpace(marker: ViewerLoadMarker) {

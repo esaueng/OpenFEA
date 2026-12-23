@@ -280,8 +280,9 @@ function loadMarkerText(marker: ViewerLoadMarker) {
   const { controls, label: kindLabel } = LOAD_DEFINITIONS[marker.type];
   if (marker.fromStudy) return withFactor(`${kindLabel} from a thermal study`, marker.factor);
   const size = `${formatLoadMarkerValue(marker.value)} ${marker.units}`;
-  // On a result the arrow says the rest, and the label leaves the part in sight.
-  if (marker.factor !== undefined) return withFactor(size, marker.factor);
+  // On a result the arrow says the rest, and the label leaves the part in sight. The arrow of a
+  // load with a negative factor is turned round, and a minus here would turn it back.
+  if (marker.factor !== undefined) return marker.factor < 0 && hasArrow(marker) ? `${withFactor(size, -marker.factor)}, reversed` : withFactor(size, marker.factor);
   if (!controls.includes("direction")) return `${kindLabel} ${size}`;
   const kind = marker.type === "pressure" || marker.type === "surface_traction" ? "P" : "F";
   return `${kind} ${size} ${markerDirectionText(marker.directionLabel)}`;
@@ -301,12 +302,16 @@ function markerDirectionText(direction: string) {
   return direction;
 }
 
+function hasArrow({ type }: ViewerLoadMarker) {
+  return type !== "gravity" && type !== "temperature";
+}
+
 export function loadMarkerViewportPresentation(marker: ViewerLoadMarker) {
   const payload = marker.type === "gravity";
   return {
     name: loadMarkerOrdinalLabel(marker),
     text: payload && marker.factor === undefined ? marker.payloadObject?.label?.trim() : loadMarkerText(marker),
-    showArrow: !payload && marker.type !== "temperature",
+    showArrow: hasArrow(marker),
     showRing: payload
   };
 }

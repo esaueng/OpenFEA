@@ -20,7 +20,10 @@ test("labels thermal inputs as heat rather than force in viewer and report captu
 test("over a result a label leaves the direction to the arrow and gives the factor of its case", () => {
   const marker = { id: "a", faceId: "f", type: "force", value: 1000, units: "N", direction: [1, 0, 0], directionLabel: "+X", labelIndex: 0, stackIndex: 0 } as const;
   const textAt = (factor?: number) => labelOf({ ...marker, direction: [1, 0, 0], factor });
-  expect([undefined, 1, 1.35, -0.5].map(textAt)).toEqual(["L1 F 1,000 N +X", "L1 1,000 N", "L1 1,000 N × 1.35", "L1 1,000 N × -0.5"]);
+  expect([undefined, 1, 1.35].map(textAt)).toEqual(["L1 F 1,000 N +X", "L1 1,000 N", "L1 1,000 N × 1.35"]);
+  // The arrow of a reversed load is turned round. A load without an arrow keeps the minus.
+  expect([-1, -1.5].map(textAt)).toEqual(["L1 1,000 N, reversed", "L1 1,000 N × 1.5, reversed"]);
+  expect(labelOf({ ...marker, type: "gravity", value: 2, units: "kg", direction: [0, 0, -1], factor: -1.5 })).toBe("L1 2 kg × -1.5");
   // A light mass or a weak force is not rounded to nothing.
   expect([1.447, 0.04].map((value) => labelOf({ ...marker, direction: [1, 0, 0], value, factor: 1 }))).toEqual(["L1 1.447 N", "L1 0.04 N"]);
 });

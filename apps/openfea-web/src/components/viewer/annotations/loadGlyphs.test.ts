@@ -31,6 +31,13 @@ describe("load glyphs", () => {
     expect(loadGlyphSurfacePoint(marker, face).toArray()).toEqual([0.5, 0.5, 0]);
   });
 
+  test("turns the arrow round where a combination takes the load with a negative factor", () => {
+    const face: DisplayFace = { id: "top", label: "Top", color: "#fff", center: [0, 0, 0], normal: [0, 0, 1], stressValue: 0 };
+    const directionAt = (directionLabel: string, factor?: number) => loadArrowDirection({ id: "load-1", faceId: "top", type: "force", value: 400, units: "N", direction: [0, 1, 0], directionLabel, labelIndex: 0, stackIndex: 0, factor }, face).toArray().map((value) => value || 0);
+    expect([undefined, 1.5, -1.5].map((factor) => directionAt("+Y", factor))).toEqual([[0, 1, 0], [0, 1, 0], [0, -1, 0]]);
+    expect(directionAt("Normal", -1.5)).toEqual([0, 0, -1]);
+  });
+
   describe("a bearing load", () => {
     // A bore of radius 0.2 and length 1 along Y, all the way round.
     const bore: DisplayFace = { id: "bore", label: "Bore", color: "#fff", center: [1, 0, 0], normal: [0, 0, 0], stressValue: 0, surfaceType: "cylindrical", surfaceAxis: [0, 1, 0], surfaceRadius: 0.2, surfaceLength: 1, interiorSurface: true };
