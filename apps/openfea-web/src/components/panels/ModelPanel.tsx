@@ -16,7 +16,7 @@ import { SampleChooser } from "./SampleChooser";
 import { useNewEntryEdit } from "./useOpenEdit";
 
 /** The part itself: what was loaded, how big it is, and how to replace it. Samples and built parts come after. */
-export function ModelPanel({ project, displayModel, study, sampleModel, sampleAnalysisType = "static_stress", onRotateModel, onResetModelOrientation, onLoadSample, onUploadModel, onRepairModel, isRepairingModel = false, modelBodies = [] }: RightPanelProps) {
+export function ModelPanel({ project, displayModel, study, sampleModel, sampleAnalysisType = "static_stress", onRotateModel, onResetModelOrientation, onLoadSample, onUploadModel, onRepairModel, isRepairingModel = false, modelBodies = [], answer }: RightPanelProps) {
   const uploadInputRef = useRef<HTMLInputElement | null>(null);
   const newPart = useNewEntryEdit(project.geometryFiles);
   const geometry = project.geometryFiles[0];
@@ -71,6 +71,7 @@ export function ModelPanel({ project, displayModel, study, sampleModel, sampleAn
         <Upload size={16} />
         {hasPart ? "Replace part" : "Upload part"}
       </button>
+      {answer?.openPoints.some(({ id, blocks }) => id === "corner" && blocks) && <Callout>For fillets at the sharp corner, add them in your CAD program and load its STEP file here. Supports and loads have to be placed again.</Callout>}
       {!hasPart && <Callout>Reads {SUPPORTED_GEOMETRY_FORMAT_LABEL} files. {STL_PREVIEW_SCOPE_NOTE}</Callout>}
 
       {hasPart && <OrientationControls displayModel={displayModel} onRotateModel={onRotateModel} onResetModelOrientation={onResetModelOrientation} />}

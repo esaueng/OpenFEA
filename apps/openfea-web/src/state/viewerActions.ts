@@ -23,7 +23,7 @@ export function createViewerActions({ store, select }: WorkspaceRuntime) {
     },
 
     /** A stress measure stays chosen while another quantity is shown. */
-    showQuantity({ resultMode, stressComponent }: ResultQuantity): void {
+    showQuantity({ resultMode, stressComponent }: Pick<ResultQuantity, "resultMode" | "stressComponent">): void {
       store.update((state) => patchSlice(state, "viewer", { viewMode: "results", resultMode, ...(stressComponent ? { stressComponent } : {}) }));
     },
 

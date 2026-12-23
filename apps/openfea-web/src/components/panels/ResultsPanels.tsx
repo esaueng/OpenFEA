@@ -17,9 +17,10 @@ import {
   playbackOrdinalForSolverFramePosition
 } from "../../resultPlaybackTimeline";
 import { YIELD_SAFETY_FACTOR_BASIS, safetyFactorLimitPhrase, type ResolvedSafetyFactorBasis } from "../../safetyFactorBasis";
+import { capitalize } from "../../textCase";
 
 import type { RightPanelProps } from "./RightPanelProps";
-import { Callout, Collapsible, Info, capitalize, Panel, SectionTitle, formatProbeReading, interpolatedFrameTimeSeconds, peakDisplacementFrame } from "./PanelChrome";
+import { Callout, Collapsible, Info, Panel, SectionTitle, formatProbeReading, interpolatedFrameTimeSeconds, peakDisplacementFrame } from "./PanelChrome";
 import { SafetyFactorBasisControl } from "./SafetyFactorBasisControl";
 import { GoalFindings } from "./results/GoalFindings";
 import { FrequencyResponseChart } from "./results/FrequencyResponseChart";
@@ -89,7 +90,7 @@ export function ResultsPanelContent(props: RightPanelProps & { resultSummary: St
   const blockPreviewResults = shouldBlockPreviewResultsForDisplayModel(displayModel, resultSummary, resultFields, study);
   const reactionForceInvalid = hasInvalidReactionForce(resultSummary, study) || hasUnavailableReactionDiagnostic(resultSummary);
   const unitsMissing = resultContractHasMissingUnits(resultSummary, resultFields);
-  const multiplier = unitsMissing ? null : loadMultiplier({ summary: resultSummary, displayModel, fields: resultFields, study, goals: isStatic ? answer?.goals ?? [] : undefined });
+  const multiplier = unitsMissing ? null : loadMultiplier({ summary: resultSummary, displayModel, fields: resultFields, study, answer });
   const frames = dynamicPlaybackFrames(resultFields);
   const hasPlayback = frames.length > 1;
   const activeFrame = frames.find((frame) => frame.frameIndex === resultFrameIndex) ?? frames[0];
@@ -123,8 +124,8 @@ export function ResultsPanelContent(props: RightPanelProps & { resultSummary: St
       <ResultPart title={activeVariant && resultVariants.length > 1 ? `Figures of ${activeVariant.name}` : "Figures"} outdated={resultsOutdated}>
         <Info label={answer?.openPoints.length ? `${headlineLabels.stress}, everywhere` : headlineLabels.stress} value={formatResultMetric(resultSummary.maxStress, resultSummary.maxStressUnits)} />
         <Info label={headlineLabels.displacement} value={formatResultMetric(resultSummary.maxDisplacement, resultSummary.maxDisplacementUnits)} />
-        {/* The goal above has the one of a static study, which leaves out what has no settled value. */}
-        {!isStatic && <Info label={headlineLabels.safetyFactor} value={formatResultNumber(resultSummary.safetyFactor)} />}
+        {/* A goal above has the one that leaves out what has no settled value. */}
+        {!answer?.goals.some(({ quantity }) => quantity === "safety_factor") && <Info label={answer?.openPoints.length ? `${headlineLabels.safetyFactor}, everywhere` : headlineLabels.safetyFactor} value={formatResultNumber(resultSummary.safetyFactor)} />}
         <Info label={headlineLabels.reactionForce} value={formatResultMetric(resultSummary.reactionForce, resultSummary.reactionForceUnits)} />
         {!isStatic && loadCapacity}
       </ResultPart>

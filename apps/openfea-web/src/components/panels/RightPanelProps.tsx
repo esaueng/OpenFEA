@@ -19,7 +19,7 @@ import { type ResolvedResultProbe } from "../../resultSelection";
 import { type SampleAnalysisType, type SampleModelId } from "../../lib/api";
 import type { WasmMeshPhaseProgress } from "../../lib/wasmMeshing";
 import { type ConvergenceProbe } from "../../meshConvergence";
-import type { Answer, OpenPointId } from "../../state/answer";
+import type { Answer, AnswerPlace, OpenPointId } from "../../state/answer";
 import type { AnswerButton } from "../../state/answerActions";
 import type { MeshSizing } from "../../state/meshCommands";
 import type { NamedSelectionManagerActions } from "./NamedSelectionsDialog";
@@ -54,6 +54,7 @@ export interface RightPanelProps {
   answerActions?: readonly AnswerButton[];
   onAnswerAction?: (action: AnswerButton["action"]) => void;
   onGoalChange?: (goal: StudyGoal) => void;
+  onShowPlace?: (place: AnswerPlace) => void;
   onAcceptPoint?: (point: OpenPointId, reason: string) => void;
   onWithdrawAcceptance?: () => void;
   resultProbes?: ResolvedResultProbe[];
@@ -62,7 +63,6 @@ export interface RightPanelProps {
   onClearResultProbes?: () => void;
   resultVariants?: RunVariantRef[];
   activeResultVariantId?: string;
-  /** Empty while the result has only one. */
   runProgress: number;
   meshError?: string | null;
   /** Wall time of the run that produced the current results, once it is no longer an estimate. */

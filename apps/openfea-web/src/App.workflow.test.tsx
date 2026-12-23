@@ -1145,6 +1145,10 @@ describe("the next step of the answer", () => {
     const accept = screen.getByText("Accept…", { selector: "summary" }).closest("details")!;
     accept.open = true;
     const reason = within(accept).getByRole("textbox", { name: "Why does the stress there not matter?" });
+    fireEvent.change(reason, { target: { value: "  " } });
+    fireEvent.click(within(accept).getByRole("button", { name: "Accept this point" }));
+    expect(within(accept).getByRole("alert").textContent).toBe("Write a reason.");
+    expect(document.activeElement).toBe(reason);
     fireEvent.change(reason, { target: { value: "The real part has a radius of 3 mm." } });
     fireEvent.click(within(accept).getByRole("button", { name: "Accept this point" }));
     expect(strip().getByRole("status").textContent).toMatch(/^Probably\. With 1 point you accepted\. /);
