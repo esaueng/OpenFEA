@@ -803,6 +803,17 @@ describe("buildReportData", () => {
     expect(withRun.headers).toEqual(["Mesh", "Elements", "DOFs", "Max displacement", "Peak von Mises stress", "Stress away from the sharp corner", "Status"]);
     expect(withRun.rows.map((row) => [row[0], row[4], row[5]])).toEqual([["Coarse", "100 MPa", "60 MPa"], ["Medium", "140 MPa", "64 MPa"], ["Fine", "190 MPa", "66 MPa"], ["This run", "250 MPa", "66.5 MPa"]]);
 
+    // Judged from another distance, the meshes are read from that one as well.
+    const beyond8 = <Regions extends { corner: { stress: number; pointMm: [number, number, number] } }>(regions: Regions, at0: number, at8: number) => ({ ...regions, corner: { ...regions.corner, curve: { usualMm: 5, steps: [{ fromMm: 0, stress: at0, pointMm: regions.corner.pointMm }, { fromMm: 8, stress: at8, pointMm: regions.corner.pointMm }] } } });
+    const moved = report({
+      study: { ...study, judgedFromMm: { corner: 8 } },
+      project: withRecord({ ...record, setupFingerprint, rungs: inRegions.map((rung, index) => ({ ...rung, regions: beyond8(rung.regions, rung.regions.corner.stress, [50, 51, 52][index]!) })) }),
+      resultSummary: { ...finer, solveRecord: { ...finer.solveRecord!, stress: { elementPeak: 250, regions: beyond8(finer.solveRecord!.stress!.regions as (typeof inRegions)[number]["regions"], 250, 52.5) } } }
+    });
+    expect(moved.meshConvergence!.headers[5]).toBe("Stress from 8 mm beyond the sharp corner");
+    expect(moved.meshConvergence!.rows.map((row) => row[5])).toEqual(["50 MPa", "51 MPa", "52 MPa", "52.5 MPa"]);
+    expect(JSON.stringify(moved)).not.toContain("way from the sharp");
+
     const capped = report({ project: withRecord({ ...record, setupFingerprint, rungs: [rungs[0]!, { requestedPreset: "medium", status: "skipped", skipReason: "150k DOF ceiling" }, rungs[2]!] }) }).meshConvergence!;
     expect(capped.rows[1]).toEqual(["Medium", "--", "--", "--", "--", "Skipped: 150k DOF ceiling"]);
     expect(capped.footnote).toContain("The medium mesh is too large to solve in the browser. Simplify the part and check again.");

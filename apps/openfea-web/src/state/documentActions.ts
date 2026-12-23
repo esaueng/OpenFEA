@@ -1,4 +1,4 @@
-import { AcceptedPointSchema, StudyGoalSchema } from "@openfea/schema";
+import { AcceptedPointSchema, JudgedFromMmSchema, StudyGoalSchema } from "@openfea/schema";
 import type { AcceptedPoint, Constraint, CustomMaterial, DisplayFace, Load, LoadCase, LoadCombination, MeshConnection, MeshLocalSize, Project, SafetyFactorBasis, Study, StudyGoal, SupportedLoadType, SupportedStudyType } from "@openfea/schema";
 import { STUDY_TYPES, type ConnectionType } from "@openfea/study-core";
 import type { LoadDirectionChoice, PayloadLoadMetadata } from "../loadPreview";
@@ -121,7 +121,7 @@ export function createDocumentActions(runtime: WorkspaceRuntime) {
     acceptPoint(point: AcceptedPoint["point"], reason: string): void {
       editStudy("Accept open point", (study, { document: { project, displayModel } }) => {
         if (study.type !== "static_stress" || !project) return null;
-        const accepted = AcceptedPointSchema.safeParse({ point, reason, setupFingerprint: setupFingerprint(project, study, displayModel) });
+        const accepted = AcceptedPointSchema.safeParse({ point, reason, setupFingerprint: setupFingerprint(project, study, displayModel), judgedFromMm: study.judgedFromMm?.[point] });
         if (!accepted.success) return { rejected: "Write down why this point does not matter, in 500 characters or fewer." };
         return { study: { ...study, acceptedPoint: accepted.data }, message: "Open point accepted." };
       });
@@ -132,6 +132,17 @@ export function createDocumentActions(runtime: WorkspaceRuntime) {
         if (study.type !== "static_stress" || !study.acceptedPoint) return null;
         const { acceptedPoint: _withdrawn, ...rest } = study;
         return { study: rest, message: "Point no longer accepted." };
+      });
+    },
+
+    /** Holds the stress against the goal from this distance of a place on. Without one it is the usual distance again. */
+    judgeStressFrom(point: AcceptedPoint["point"], distanceMm: number | undefined): void {
+      editStudy("Move where the stress is judged from", (study) => {
+        if (study.type !== "static_stress" || study.judgedFromMm?.[point] === distanceMm) return null;
+        const { judgedFromMm: { [point]: _before, ...others } = {}, ...rest } = study;
+        const judgedFromMm = JudgedFromMmSchema.safeParse({ ...others, ...(distanceMm === undefined ? {} : { [point]: distanceMm }) });
+        if (!judgedFromMm.success) return { rejected: "The distance needs a number of zero or more." };
+        return { study: { ...rest, ...(Object.keys(judgedFromMm.data).length ? { judgedFromMm: judgedFromMm.data } : {}) }, message: "The stress is judged from another distance. The results stay as they are." };
       });
     },
 
