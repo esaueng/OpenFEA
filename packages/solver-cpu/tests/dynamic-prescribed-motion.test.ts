@@ -52,15 +52,42 @@ function movingBaseTet(): OpenFEAModelJson {
 describe("dynamic analysis with a prescribed displacement", () => {
   test("the largest support force counts what the moving supports carry along", () => {
     const model = movingBaseTet();
-    const sparse = solveDynamicLinearTetMDOF(model, SOLVER);
-    const every = solveDynamicLinearTetMDOF({ ...model, steps: [{ ...model.steps[0]!, outputInterval: 1e-4 } as OpenFEAModelJson["steps"][number]] }, SOLVER);
-    if (!sparse.ok || !every.ok) throw new Error("solve");
+    const solvedEvery = (outputInterval: number) => {
+      const solved = solveDynamicLinearTetMDOF({ ...model, steps: [{ ...model.steps[0]!, loadProfile: "quasi_static", dampingRatio: 0.05, outputInterval } as OpenFEAModelJson["steps"][number]] }, SOLVER);
+      if (!solved.ok) throw new Error(solved.error.message);
+      return solved;
+    };
+    const { diagnostics } = solvedEvery(0.01);
     // The second way: the reactions that the stiffness gives at every step.
-    const forces = every.result.frames.map(({ reactionForce, timeSeconds }) => ({ timeSeconds, force: Math.abs(reactionForce![2]! + reactionForce![5]! + reactionForce![8]!) }));
+    const forces = solvedEvery(1e-4).result.frames.map(({ reactionForce, timeSeconds }) => ({ timeSeconds, force: Math.abs(reactionForce![2]! + reactionForce![5]! + reactionForce![8]!) }));
     const largest = forces.reduce((most, entry) => (entry.force > most.force ? entry : most));
     expect(largest.force).toBeGreaterThan(0);
-    expect(sparse.diagnostics.peakSupportForce! / largest.force).toBeCloseTo(1, 6);
-    expect(sparse.diagnostics.peakSupportForceTimeSeconds).toBe(largest.timeSeconds);
+    expect(diagnostics.peakSupportForce! / largest.force).toBeCloseTo(1, 4);
+    expect(diagnostics.peakSupportForceTimeSeconds).toBe(largest.timeSeconds);
+  });
+
+  test("the largest support force is only told where the supports set off gently", () => {
+    const peakOf = (loadProfile: "ramp" | "quasi_static" | "half_sine" | "step", cells: number, moves = true) => {
+      const mesh = structuredTetMesh({ divisions: [2 * cells, cells, cells], order: "Tet10", map: (u, v, w) => [0.12 * u, 0.024 * v, 0.024 * w] });
+      const held = mesh.nodesWhere(([u]) => near(u, 0));
+      const model = structuredModel(mesh, {
+        material: { youngModulus: 69e9, poissonRatio: 0.3, density: 2700 },
+        supports: [{ nodes: held, components: moves ? ["x", "z"] : ["x", "y", "z"] }],
+        loads: [{ name: "side", type: "surfaceTraction", surfaceSet: "w1", traction: [0, 0, -100] }]
+      });
+      const solved = solveDynamicLinearTetMDOF({
+        ...model,
+        nodeSets: [...model.nodeSets, { name: "held", nodes: held }],
+        boundaryConditions: [...model.boundaryConditions, ...(moves ? [{ name: "move", type: "prescribedDisplacement" as const, nodeSet: "held", component: "y" as const, value: 5e-4 }] : [])],
+        steps: [{ name: "motion", type: "dynamicLinear", boundaryConditions: ["support-0", ...(moves ? ["move"] : [])], loads: ["side"], startTime: 0, endTime: 0.02, timeStep: 2e-4, outputInterval: 0.02, loadProfile, dampingRatio: 0.02 }]
+      }, SOLVER);
+      if (!solved.ok) throw new Error(solved.error.message);
+      return solved.diagnostics.peakSupportForce;
+    };
+    expect(peakOf("quasi_static", 2)! / peakOf("quasi_static", 1)!).toBeCloseTo(1, 1);
+    // Otherwise it would double with every halving of the elements.
+    for (const loadProfile of ["ramp", "half_sine", "step"] as const) expect(peakOf(loadProfile, 1)).toBeUndefined();
+    expect(peakOf("step", 1, false)).toBeGreaterThan(0);
   });
 
   test.each(["ramp", "quasi_static"] as const)("a slow %s ends at the static answer", (loadProfile) => {

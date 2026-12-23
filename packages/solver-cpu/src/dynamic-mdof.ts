@@ -214,7 +214,7 @@ function solveDynamicPreparedSystem(
   const followed = StressHistory.create(model);
   if (!followed.ok) return followed;
   const stressHistory = followed.history;
-  const supportForce = supportForceOverTime(system, rayleighAlpha);
+  const supportForce = movesSuddenly(system, profileAt(settings.startTime, settings)) ? undefined : supportForceOverTime(system, rayleighAlpha);
   const peaks: { displacement?: Peak; stress?: Peak; utilization?: Peak; supportForce?: Peak } = {};
   const comparePeaks = (state: MotionState): void => {
     const profile = profileAt(state.time, settings);
@@ -223,7 +223,7 @@ function solveDynamicPreparedSystem(
     peaks.displacement = higherPeak(peaks.displacement, { value: maxNodeVectorNorm(displacement), state });
     peaks.stress = higherPeak(peaks.stress, { value: stress, state });
     peaks.utilization = higherPeak(peaks.utilization, { value: utilization, state });
-    peaks.supportForce = higherPeak(peaks.supportForce, { value: supportForce(state, profile), state });
+    if (supportForce) peaks.supportForce = higherPeak(peaks.supportForce, { value: supportForce(state, profile), state });
   };
   comparePeaks(state);
 
@@ -295,8 +295,7 @@ function solveDynamicPreparedSystem(
     peakVelocity,
     peakAcceleration,
     peakStressTimeSeconds: round(peaks.stress!.state.time, 9),
-    peakSupportForce: peaks.supportForce!.value,
-    peakSupportForceTimeSeconds: round(peaks.supportForce!.state.time, 9),
+    ...(peaks.supportForce ? { peakSupportForce: peaks.supportForce.value, peakSupportForceTimeSeconds: round(peaks.supportForce.state.time, 9) } : {}),
     minSafetyFactor,
     convergence,
     totalMass: system.totalMass,
@@ -745,6 +744,10 @@ function recoverDynamicEquilibrium(
   }
   return { reactionForce, relativeImbalance: referenceSquared > 0 ? Math.sqrt(residualSquared / referenceSquared) : 0 };
 }
+
+/** Supports that set off at full speed, or are moved at once, push with a force that has no limit as the elements get smaller. */
+const movesSuddenly = ({ constraints }: ReducedSystem, start: ProfilePoint): boolean =>
+  (start.scale !== 0 || start.rate !== 0) && [...constraints.values()].some((value) => value !== 0);
 
 /**
  * The size of the total support force at any moment, from the balance of the
