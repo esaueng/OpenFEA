@@ -121,6 +121,14 @@ describe("renderReportPdf", () => {
     expect(new Set(["142 MPa", "0.184 mm", "1.8", "500 N"].map((text) => cover.find((entry) => entry.text === text)!.y)).size).toBe(1);
   });
 
+  test("names the load case of the headline figures above them, clear of their labels", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline fixture")));
+    const cover = (await placedText(await renderReportPdf({ ...fixtureReport(), keyResultsOf: "Figures of Down" })))[0]!;
+    const of = cover.find(({ text }) => text === "Figures of Down");
+    const label = cover.find(({ text }) => text === "REACTION FORCE");
+    expect(of!.y - label!.y).toBeGreaterThan(8);
+  });
+
   test("keeps a heading and all rows of a short table on one page", async () => {
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline fixture")));
     for (let extra = 0; extra < 24; extra += 3) {
@@ -292,7 +300,7 @@ function fixtureReport(): ReportData {
       { label: "Min safety factor over time (yield, von Mises)", value: "1.8" },
       { label: "Reaction force", value: "500 N" }
     ],
-    failureAssessment: { status: "conditional", title: "Unlikely to yield, if the checks below hold", message: "The factor of safety is above 1.0. Still to check: mesh convergence and peak location." },
+    failureAssessment: { status: "conditional", title: "Unlikely to yield, if the open checks hold", message: "The factor of safety is above 1.0. Still to check: mesh convergence and peak location." },
     geometry: [{ label: "Source", value: "Sample model: Cantilever (procedural)" }],
     geometryFiles: { headers: ["File", "Format", "Size"], rows: [["cantilever.step", "STEP", "12.0 KB"]] },
     materials: { headers: ["Material / target", "Young's modulus", "Poisson ratio", "Density", "Yield strength"], rows: [["Aluminum 6061 / Body", "68,900 MPa", "0.33", "2,700 kg/m^3", "276 MPa"]] },

@@ -28,7 +28,7 @@ export interface CapturedFigureView {
   deformation: ResolvedDeformation | null;
   /** The scale the colors were taken from, in the units on screen. */
   colorScale: ResolvedResultColorScale;
-  /** What the material takes, "Yield strength", where the scale ends at it. */
+  /** The name of the limit the scale ends at. */
   limitName?: string;
 }
 
