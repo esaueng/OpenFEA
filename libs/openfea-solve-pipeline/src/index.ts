@@ -39,7 +39,7 @@ import {
   type CpuSolverOptions,
   type SolverHooks
 } from "@openfea/solver-cpu";
-import { BROWSER_SOLVE_LIMITS, CLOUD_SOLVER_LIMITS, type SolveLimits } from "./limits";
+import { BROWSER_SOLVE_LIMITS, CLOUD_SOLVER_LIMITS, shortestOutputInterval, transientFrameBudget, type SolveLimits } from "./limits";
 
 export type { SolveProgressEvent, SolverHooks } from "@openfea/solver-cpu";
 export { BROWSER_SOLVE_LIMITS, CLOUD_SOLVER_LIMITS, type SolveLimits } from "./limits";
@@ -568,7 +568,7 @@ export function boundedSolverSettings(
     // instead of exhausting the worker heap holding all Float64 frames.
     const dofAwareMaxFrames = Math.min(
       limits.maxFrames,
-      transientFrameBudget(model, limits.transientFieldBytes)
+      transientFrameBudget(meshCounts(model), limits.transientFieldBytes)
     );
     settings.maxFrames = Math.min(requestedMaxFrames ?? dofAwareMaxFrames, dofAwareMaxFrames);
     if (requestedMaxFrames !== undefined && settings.maxFrames < requestedMaxFrames) {
@@ -598,8 +598,7 @@ export function boundedSolverSettings(
     settings.startTime = startTime;
     // Too many frames for the memory are spread over the whole run. Ending it
     // sooner would also change the load, which follows the length of the run.
-    const intervals = Math.max(settings.maxFrames - TRANSIENT_EXTRA_FRAMES, 1);
-    const fitting = Math.ceil((settings.endTime - startTime) / intervals / settings.timeStep - 1e-9) * settings.timeStep;
+    const fitting = shortestOutputInterval(settings.maxFrames, { startTime, endTime: settings.endTime, timeStep: settings.timeStep });
     settings.outputInterval = Math.max(
       requestedOutputInterval ?? settings.timeStep,
       limits.minOutputIntervalSeconds,
@@ -629,16 +628,7 @@ export function boundedSolverSettings(
   return settings;
 }
 
-/** Frames next to one per output interval: the start, a last one at the end time, and the two peaks in between. */
-const TRANSIENT_EXTRA_FRAMES = 4;
-
-// During result conversion each stored frame retains both the raw dynamic fields
-// and the Core result fields. Budget the peak, not only the raw frame: nodal
-// displacement/velocity/acceleration, stress, reactions and derived surface
-// fields plus element strain/stress/von Mises/safety-factor fields, all Float64.
-// Cap the frame count so a large mesh cannot exhaust the worker heap.
-// The byte budget is configurable for deterministic fixture replay.
-function transientFrameBudget(model: OpenFEAModelJson, transientFieldBytes: number): number {
+function meshCounts(model: OpenFEAModelJson): { nodes: number; elements: number } {
   const nodes = Math.max(Math.floor((model.nodes?.coordinates?.length ?? 0) / 3), 1);
   const elements = Math.max(
     (model.elementBlocks ?? []).reduce((count, block) => {
@@ -647,8 +637,7 @@ function transientFrameBudget(model: OpenFEAModelJson, transientFieldBytes: numb
     }, 0),
     1
   );
-  const bytesPerFrame = (nodes * 36 + elements * 17) * 8;
-  return Math.max(Math.floor(transientFieldBytes / bytesPerFrame), TRANSIENT_EXTRA_FRAMES + 1);
+  return { nodes, elements };
 }
 
 function resourceLimitsDiagnostic(
