@@ -3,7 +3,7 @@ import { useContext, useEffect, useRef, useState } from "react";
 import type { DisplayFace, NamedSelection } from "@openfea/schema";
 import { stepFaceLabelForUnits } from "../../stepFaceLabels";
 import type { UnitSystem } from "../../unitDisplay";
-import { HelpLabel, PlacementReadout } from "./PanelChrome";
+import { PlacementReadout } from "./PanelChrome";
 import { OpenEditsContext } from "./useOpenEdit";
 import "../../styles/forms.css";
 
