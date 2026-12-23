@@ -355,7 +355,7 @@ describe("incomplete entries", () => {
     expect(missing.length).toBeGreaterThan(15);
     for (const [type, entryType, key] of missing) {
       const typed = Object.fromEntries(boundaryDefinition(entryType).quantities.map((quantity) => [quantity.key, 5]));
-      const { [key]: _missing, ...parameters } = { ...place, ...typed };
+      const { [key]: _missing, ...parameters }: Record<string, unknown> = { ...place, ...typed };
       const isLoad = entryType in LOAD_DEFINITIONS;
       const thermal = type === "steady_state_thermal";
       const input = study({
