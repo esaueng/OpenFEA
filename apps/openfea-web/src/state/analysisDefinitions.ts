@@ -1269,7 +1269,7 @@ const heat: AnalysisDefinition<ThermalResultSummary> = {
     return [
       melts ? {
         id: "melting", state: "open", label: "Heat the material takes", value: "Too hot", detail: melts,
-        button: { action: { id: "go_to", step: run.study.loads.length ? "loads" : "supports" }, label: run.study.loads.length ? "Go to Loads" : "Go to Supports" }, lowers: whenMet("undecided")
+        button: { action: { id: "go_to", step: run.study.loads.length ? "loads" : "supports" }, label: run.study.loads.length ? "Go to Heat loads" : "Go to Temperatures" }, lowers: whenMet("undecided")
       } : {
         id: "melting", state: "info", label: "Heat the material takes", value: "Not known", detail: `The material data does not say how hot ${joinWords(run.materials.map(({ name }) => name)) || "it"} may get. Compare the warmest place with a data sheet.`
       },

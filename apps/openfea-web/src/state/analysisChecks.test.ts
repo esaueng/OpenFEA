@@ -286,13 +286,15 @@ describe("heat and the air", () => {
     test("is never a yes, whichever end is asked for, and a miss stays one", () => {
       const plastic = { ...HEAT, study: made("mat-acrylic"), change: hot(16079) };
       const line = "No plastic of the material library stays solid there: the last one melts at 343 °C.";
-      const button = { action: { id: "go_to", step: "loads" }, label: "Go to Loads" };
+      const button = { action: { id: "go_to", step: "loads" }, label: "Go to Heat loads" };
       expect(askRun({ ...plastic, goal: { maxTemperatureC: 20000 } })).toMatchObject({ kind: "undecided", line, buttons: [button] });
       expect(askRun({ ...plastic, goal: { minTemperatureC: 0 } })).toMatchObject({ kind: "undecided", line });
       expect(askRun({ ...plastic, goal: { maxTemperatureC: 100 } })).toMatchObject({ kind: "no", line });
       const unasked = askRun({ ...plastic, goal: {} });
       expect(unasked).toMatchObject({ kind: "figures", line });
       expect(check(unasked, "melting")).toMatchObject({ state: "open", value: "Too hot", button });
+      const held = (study: Study) => ({ ...plastic.study(study), loads: [] }) as Study;
+      expect(check(askRun({ ...plastic, study: held }), "melting").button).toEqual({ action: { id: "go_to", step: "supports" }, label: "Go to Temperatures" });
     });
 
     test("depends on what the part is made of", () => {
