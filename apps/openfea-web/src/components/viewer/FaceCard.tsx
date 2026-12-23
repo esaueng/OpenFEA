@@ -147,7 +147,8 @@ export function FaceButton({ face, picked, sized = true, nameOf, onPoint, onPick
 export function FaceCardAnchor({ at, element, compact }: { at: readonly [number, number, number]; element: RefObject<HTMLDivElement | null>; compact: boolean }) {
   const anchor = useRef<THREE.Group>(null);
   const { camera, gl } = useThree();
-  useEffect(() => {
+  // Ends together with the anchor: a frame can be drawn before other effects do.
+  useLayoutEffect(() => {
     const shell = gl.domElement.closest<HTMLElement>(".viewer-shell")!;
     const point = new THREE.Vector3();
     let spot: number | undefined;
