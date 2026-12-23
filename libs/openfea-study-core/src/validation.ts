@@ -251,16 +251,18 @@ export function loadCaseDiagnostics(study: Study, { usesLoadCombinations, studyP
       }
     }
   }
-  return [...diagnostics, ...reversedBearingLoads(study).map(({ columnId, loadId, message }) => diagnostic("loads", `validation-load-case-push-only-${columnId}-${loadId}`, message))];
+  return [...diagnostics, ...reversedOneWayLoads(study).map(({ columnId, loadId, message }) => diagnostic("loads", `validation-load-case-one-way-${columnId}-${loadId}`, message))];
 }
 
-/** Bearing loads that an enabled load case multiplies by a negative factor: their pressure would pull on the hole. */
-export function reversedBearingLoads(study: Pick<Study, "loads" | "loadCases" | "loadCombinations">): Array<{ columnId: string; loadId: string; message: string }> {
-  const bearingLoads = study.loads.filter(({ type }) => type === "bearing_load");
-  return !bearingLoads.length ? [] : loadColumns(study).filter(({ enabled }) => enabled).flatMap((column) => bearingLoads.filter(({ id }) => column.factors.get(id)! < 0).map((load) => ({
+/** Loads that act one way only and that an enabled load case multiplies by a negative factor: a bearing would pull on its hole, a bolt push its faces apart. */
+export function reversedOneWayLoads(study: Pick<Study, "loads" | "loadCases" | "loadCombinations">): Array<{ columnId: string; loadId: string; message: string }> {
+  const oneWay = study.loads.filter(({ type }) => type === "bearing_load" || type === "bolt_preload");
+  return !oneWay.length ? [] : loadColumns(study).filter(({ enabled }) => enabled).flatMap((column) => oneWay.filter(({ id }) => column.factors.get(id)! < 0).map((load) => ({
     columnId: column.id,
     loadId: load.id,
-    message: `Load case ${column.name} multiplies bearing load ${boundaryEntryName(load)} by a negative factor, but it can only push. Use a positive factor, or add a bearing load in the other direction.`
+    message: load.type === "bearing_load"
+      ? `Load case ${column.name} multiplies bearing load ${boundaryEntryName(load)} by a negative factor, but it can only push. Use a positive factor, or add a bearing load in the other direction.`
+      : `Load case ${column.name} multiplies bolt preload ${boundaryEntryName(load)} by a negative factor, but it can only clamp. Use a positive factor.`
   })));
 }
 

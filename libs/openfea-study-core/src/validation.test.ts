@@ -518,6 +518,18 @@ describe("validateStaticStressStudy", () => {
     expect(messages(-1)).toEqual([expect.stringMatching(/^Load case Reversed multiplies bearing load BL by a negative factor, but it can only push\./)]);
   });
 
+  it("rejects an enabled combination that turns a bolt preload into a push", () => {
+    const messages = (factor: number) => validateStudy({
+      ...readyStudy,
+      loads: [{ id: "bolt", type: "bolt_preload", selectionRef: "face", parameters: { value: 500, axis: [0, -1, 0], secondarySelectionRef: "face", label: "BP" }, status: "complete" }],
+      loadCases: [{ id: "a", name: "Tight", enabled: true, loadIds: ["bolt"] }],
+      loadCombinations: [{ id: "c", name: "Reversed", enabled: true, factors: [{ caseId: "a", factor }] }]
+    }).map((item) => item.message).filter((message) => message.includes("negative factor"));
+
+    expect(messages(1.5)).toEqual([]);
+    expect(messages(-1)).toEqual(["Load case Reversed multiplies bolt preload BP by a negative factor, but it can only clamp. Use a positive factor."]);
+  });
+
   it("rejects a bearing load in a study whose loads swing or heat", () => {
     const loads: Study["loads"] = [{ id: "pin", type: "bearing_load", selectionRef: "face", parameters: { value: 500, direction: [0, -1, 0] }, status: "complete" }];
     for (const type of ["harmonic_response", "steady_state_thermal"] as const) {

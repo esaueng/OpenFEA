@@ -31,7 +31,7 @@ import {
   type Study
 } from "@openfea/schema";
 import { structuralDofBudget } from "@openfea/solve-pipeline/limits";
-import { STUDY_TYPES, drivenByImposedMotion, inferGlobalCriticalPrintAxis, loadColumns, outputIntervalFor, reversedBearingLoads } from "@openfea/study-core";
+import { STUDY_TYPES, drivenByImposedMotion, inferGlobalCriticalPrintAxis, loadColumns, outputIntervalFor, reversedOneWayLoads } from "@openfea/study-core";
 import type { SelectionMappingDiagnostic } from "./faceMapping";
 import { dimensionMeters, displayModelUsesUprightSolverFrame, vector3, type DisplayFrameTransform } from "./frames";
 import { displayFaceSurfaceSets, loadActs, studyConditionsOnMesh, type PayloadContact } from "./studyConditions";
@@ -241,7 +241,7 @@ export function openFeaCoreEligibility(
   // the applied-load gate but keep the load-case gate below.
   const isDriven = study.loads.length === 0 && drivenByImposedMotion(study);
   if (!study.loads.length && !isDriven) return { ok: false, reason: "OpenFEA Core requires at least one load." };
-  const reversed = reversedBearingLoads(study)[0];
+  const reversed = reversedOneWayLoads(study)[0];
   if (reversed) return { ok: false, reason: reversed.message };
   const columns = loadColumns(study).filter(({ enabled }) => enabled);
   if (!columns.length) return { ok: false, reason: "OpenFEA Core requires at least one enabled load case." };
