@@ -8,7 +8,7 @@ import { firstMissing, nextSection, outlineRows, type OutlineRow } from "./outli
 import { resultSessionReducer } from "./resultSession";
 import { createSelectionActions } from "./selectionActions";
 import { runInputsSignature } from "./runInputs";
-import { activeStudyOf, runtimeFor, sampleWorkspace, staticResults } from "./testSupport";
+import { activeStudyOf, computedResults, runtimeFor, sampleWorkspace, staticResults } from "./testSupport";
 import { patchSlice, studyOf } from "./workspaceState";
 
 async function outlined(type: Parameters<typeof sampleWorkspace>[0] = "static_stress") {
@@ -106,7 +106,9 @@ describe("the outline", () => {
       const signature = runInputsSignature(state.document.project!, studyOf(state)!, state.document.displayModel);
       return { ...patchSlice(state, "run", { active: null }), results: resultSessionReducer({}, { type: "completed", studyId: id, runId: "run-1", bundle: staticResults("run-1"), inputsSignature: signature, currentSignature: signature, elapsedMs: 1 }) };
     });
-    expect(row(`study:${id}`)).toMatchObject({ status: "done", note: "Results current" });
+    // An estimate is held against no goal, so it gets no mark.
+    expect(row(`study:${id}`)).toMatchObject({ status: "current", note: "Results current" });
+    expect(row("step:results")).toMatchObject({ status: "current", detail: "Current" });
     documents.updateLoad({ ...study().loads[0]!, parameters: { ...study().loads[0]!.parameters, value: 750 } });
     expect(row("step:results")).toMatchObject({ status: "outdated", detail: "Outdated" });
     expect(row(`study:${id}`).note).toBe("Results outdated");
@@ -192,7 +194,7 @@ describe("the goal of a static study", () => {
   test("says how the last run answers it, and leaves nothing to complete", async () => {
     const { store, rows } = await outlined();
     const { document, results } = store.getState();
-    const answered = (kind: Answer["kind"]) => outlineRows({ project: document.project!, displayModel: document.displayModel!, activeStudyId: document.activeStudyId, unitSystem: "SI", results, running: null, meshing: null, runFailure: null, meshFailure: null, answer: { kind } as Answer });
+    const answered = (kind: Answer["kind"]) => outlineRows({ project: document.project!, displayModel: document.displayModel!, activeStudyId: document.activeStudyId, unitSystem: "SI", results, running: null, meshing: null, runFailure: null, meshFailure: null, answers: new Map([[document.activeStudyId!, { kind } as Answer]]) });
     const goal = (kind: Answer["kind"]) => answered(kind).find(({ id }) => id === "step:goal")!;
     expect((["not_run", "outdated", "about"] as const).map((kind) => goal(kind).note)).toEqual(["Open", "Open", "Open"]);
     expect(goal("yes")).toMatchObject({ status: "done", note: "Met" });
@@ -200,6 +202,33 @@ describe("the goal of a static study", () => {
     expect(goal("undecided")).toMatchObject({ status: "undecided", note: "Undecided" });
     expect(goal("no")).toMatchObject({ status: "missed", note: "Missed" });
     expect(answered("no")[1]!.note).toBe(rows()[1]!.note);
+  });
+
+  test("marks the study and its results with the answer, also where the study is folded", async () => {
+    const { store, row, study, documents } = await outlined();
+    const { id } = study();
+    const solved = (bundle: ReturnType<typeof computedResults>) => store.update((state) => {
+      const signature = runInputsSignature(state.document.project!, studyOf(state)!, state.document.displayModel);
+      return { ...state, results: resultSessionReducer({}, { type: "completed", studyId: id, runId: "run-1", bundle, inputsSignature: signature, currentSignature: signature, elapsedMs: 1 }) };
+    });
+    solved(computedResults("run-1"));
+    expect(row(`study:${id}`)).toMatchObject({ status: "probable", note: "Goal probably met" });
+    expect(row("step:results")).toMatchObject({ status: "probable", detail: "Probably", note: expect.stringMatching(/^Safety factor /) });
+    documents.setGoal({ maxDisplacementMm: 1e-9 });
+    expect(row("step:results")).toMatchObject({ status: "missed", detail: "No" });
+    documents.duplicateStudy(id);
+    expect(study().id).not.toBe(id);
+    expect(row(`study:${id}`)).toMatchObject({ status: "missed", note: "Goal missed" });
+    documents.activateStudy(id);
+    documents.setGoal({});
+    expect(row(`study:${id}`)).toMatchObject({ status: "current", note: "Results current" });
+  });
+
+  test("results that could not be read back are something to look at", async () => {
+    const { store, row, study } = await outlined();
+    const session = { runId: "run-1", elapsedMs: null, inputsSignature: null, outdatedBy: null };
+    store.update((state) => ({ ...state, results: resultSessionReducer(resultSessionReducer({}, { type: "referenced", studyId: study().id, session, currentSignature: "a" }), { type: "readFailed", studyId: study().id, runId: "run-1", message: "Storage is gone." }) }));
+    expect(row("step:results")).toMatchObject({ status: "problem", detail: "Not opened", note: "Storage is gone." });
   });
 });
 
@@ -253,6 +282,6 @@ describe("opening a row", () => {
 test("a project without a study outlines its geometry alone", async () => {
   const state = await sampleWorkspace();
   const project = { ...state.document.project!, studies: [] };
-  const rows = outlineRows({ project, displayModel: state.document.displayModel!, activeStudyId: null, unitSystem: "SI", results: {}, running: null, meshing: null, runFailure: null, meshFailure: null, answer: null });
+  const rows = outlineRows({ project, displayModel: state.document.displayModel!, activeStudyId: null, unitSystem: "SI", results: {}, running: null, meshing: null, runFailure: null, meshFailure: null, answers: new Map() });
   expect(rows.map((row) => row.id)).toEqual(["geometry"]);
 });

@@ -1,5 +1,5 @@
 import { useRef, useState, type FocusEvent, type KeyboardEvent, type MouseEvent } from "react";
-import { AlertTriangle, Anchor, ArrowDownToLine, Box, ChartColumn, Check, ChevronDown, ChevronRight, Circle, Clock, Contrast, Ellipsis, Grid3x3, Layers3, Link2, LoaderCircle, Plus, SlidersHorizontal, Target, X, type LucideIcon } from "lucide-react";
+import { AlertTriangle, Anchor, ArrowDownToLine, Box, ChartColumn, Check, ChevronDown, ChevronRight, Circle, Clock, Contrast, Ellipsis, EqualApproximately, Grid3x3, Layers3, Link2, LoaderCircle, Plus, SlidersHorizontal, Target, X, type LucideIcon } from "lucide-react";
 import { useFocusTrap } from "../../hooks/useFocusTrap";
 import { isDestructive, openRow, rowCommands, type WorkspaceCommand } from "../../state/commands";
 import type { OutlineRow, OutlineStatus } from "../../state/outline";
@@ -24,11 +24,12 @@ const STATUS_ICONS: Record<OutlineStatus, { icon: LucideIcon; words: string } | 
   done: { icon: Check, words: "complete" },
   todo: { icon: Circle, words: "to do" },
   problem: { icon: AlertTriangle, words: "needs attention" },
-  probable: { icon: Contrast, words: "probably met" },
+  probable: { icon: EqualApproximately, words: "probably met" },
   missed: { icon: X, words: "missed" },
   undecided: { icon: Contrast, words: "undecided" },
   outdated: { icon: Clock, words: "outdated" },
   busy: { icon: LoaderCircle, words: "in progress" },
+  current: null,
   none: null
 };
 
