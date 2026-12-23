@@ -56,7 +56,7 @@ export interface RightPanelProps {
   answerActions?: readonly AnswerButton[];
   /** What keeps the study from running, and what the faces of the part say about its setup. */
   gaps?: readonly Gap[];
-  setup?: SetupState;
+  setup?: Pick<SetupState, "isChecking" | "findings">;
   onAnswerAction?: (action: AnswerButton["action"]) => void;
   onGoalChange?: (goal: StudyGoal) => void;
   onShowPlace?: (place: AnswerPlace) => void;

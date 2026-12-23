@@ -6,7 +6,7 @@ import { isStructuralStudy } from "../../safetyFactorBasis";
 import { meshArtifacts } from "../../state/derived";
 import { shallowEqual } from "../../state/store";
 import { useWorkspace, useWorkspaceState, type Workspace } from "../../state/workspace";
-import { studyOf, type WorkspaceState } from "../../state/workspaceState";
+import { dimensionsShown, studyOf, type WorkspaceState } from "../../state/workspaceState";
 import { WorkspaceNoticeBanner } from "../panels/PanelChrome";
 import { ResultBar } from "./ResultBar";
 
@@ -69,8 +69,7 @@ function viewerData({ select, playback: player }: Workspace) {
       resultPlaybackPlaying: playback.playing,
       // The boundary figure hides the dimension overlay: its lines and labels
       // sit outside the model and would make the report camera zoom far out.
-      // They answer whether the part has its real size.
-      showDimensions: viewer.captureViewMode === "model" ? false : viewer.showDimensions || state.imports.sizeQuestion !== null,
+      showDimensions: viewer.captureViewMode !== "model" && dimensionsShown(state),
       stressExaggeration: viewer.stressExaggeration,
       deformationScaleMode: viewer.deformationScaleMode,
       showElementEdges: viewer.showElementEdges,
@@ -102,8 +101,7 @@ function viewerData({ select, playback: player }: Workspace) {
       // The loads of the shown case. Where loads are set up, and in the report's figure of the set-up, all of them.
       loadMarkers: data?.fields.length && navigation.activeStep !== "loads" && viewer.captureViewMode !== "model" ? select.resultLoadMarkers(state) : select.loadMarkers(state),
       supportMarkers: select.supportMarkers(state),
-      // Older results are of a part that was held in another way.
-      freeBodies: exports.capturing || (select.drawnView(state) === "results" && select.resultsOutdatedBy(state)) ? undefined : select.movement(state)?.bodies,
+      freeBodies: exports.capturing ? undefined : select.movement(state)?.bodies,
       printLayerOrientation: select.printLayerOrientation(state)
     } satisfies Partial<ViewerProps>;
   };

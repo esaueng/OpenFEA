@@ -1,3 +1,4 @@
+import type { DisplayModel, Study } from "@openfea/schema";
 import type { SetupFindings, setupFindings } from "../setupFindings";
 import type { StepFaceRegistry } from "../stepFaces";
 import type { WorkspaceRuntime } from "./runtime";
@@ -19,12 +20,17 @@ export function watchSetup({ store }: WorkspaceRuntime, load = loadRule, readReg
     return { study, displayModel: state.document.displayModel, wasRefused: failure !== null && failure.studyId === study?.id && failure.isFreeToMove === true };
   };
   const keep = (isChecking: boolean, findings: SetupFindings | null = null) => store.update((state) => patchSlice(state, "setup", { isChecking, findings }));
+  const remember = (study: Study, displayModel: DisplayModel, { movement }: SetupFindings) => store.update((state) => patchSlice(state, "setup", {
+    known: [...state.setup.known.filter((other) => other.study.id !== study.id && state.document.project?.studies.includes(other.study)), { study, displayModel, movement }]
+  }));
 
   return watch(store, inputs, ({ study, displayModel, wasRefused }) => {
     if (!study || !displayModel || !(study.constraints.length || study.loads.length)) return keep(false);
     const look = (registry: StepFaceRegistry | null) => {
       try {
-        keep(false, rule!({ study, displayModel, registry, wasRefused }));
+        const findings = rule!({ study, displayModel, registry, wasRefused });
+        keep(false, findings);
+        remember(study, displayModel, findings);
       } catch {
         // The solver says itself what is wrong.
         keep(false);

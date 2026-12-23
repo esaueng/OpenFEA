@@ -17,9 +17,10 @@ export type StripAction =
   | { id: "size_is_wrong" }
   | { id: "give_material"; materialId: string }
   | { id: "all_materials" }
+  | { id: "take_material"; study: Study; label: string }
   | { id: "take_over"; study: Study }
   | { id: "open_entry"; kind: EntryKind; entryId: string }
-  | { id: "hold_too" };
+  | { id: "hold_too"; does: string };
 
 export interface AnswerButton {
   action: StripAction;
@@ -46,6 +47,8 @@ export function answerButtons(actions: readonly StripAction[], context: AnswerBu
     return [{ action, ...buttonText(action, step, context) }];
   });
 }
+
+export const HOLD_TOO = "Hold it there too";
 
 const NEEDS_RUN: ReadonlySet<StripAction["id"]> = new Set(["run", "run_again", "check_finer_meshes"]);
 
@@ -75,21 +78,36 @@ function buttonText(action: StripAction, step: StepId | null, { study, unitSyste
     case "check_finer_meshes": return { label: "Check with finer meshes" };
     case "accept": return { label: "Accept…" };
     case "report": return { label: report.busy ? "Generating…" : "Download report", disabled: report.busy || report.disabled };
-    case "size_is_right": return { label: action.label };
+    case "size_is_right":
+    case "take_material": return { label: action.label };
     case "size_is_wrong": return { label: "No" };
     case "give_material": return { label: resolveMaterial(action.materialId, []).name };
     case "all_materials": return { label: "All materials" };
     case "take_over": return { label: `Take over from ${action.study.name}` };
     case "open_entry": return { label: `Open ${(action.kind === "load" ? loadDisplayLabels(study.loads) : supportDisplayLabels(study.constraints)).get(action.entryId)}` };
-    case "hold_too": return { label: "Hold it there too" };
+    case "hold_too": return { label: HOLD_TOO };
   }
 }
 
-export function doAnswerAction({ store, select, documents, selection, runs, meshes, exports }: Pick<Workspace, "store" | "select" | "documents" | "selection" | "runs" | "meshes" | "exports">, action: StripAction): void {
+type ActionWorkspace = Pick<Workspace, "store" | "select" | "documents" | "selection" | "runs" | "meshes" | "exports">;
+
+const focusNext = (selector: string) => void requestAnimationFrame(() => document.querySelector<HTMLElement>(selector)?.focus());
+
+/** Does it, and keeps the keyboard at the next question when the control that was pressed goes with this one. */
+export function doAnswerAction(workspace: ActionWorkspace, action: StripAction): void {
+  act(workspace, action);
+  requestAnimationFrame(() => {
+    if (document.activeElement !== document.body) return;
+    const strip = document.querySelector(".answer-strip");
+    ["button.primary", ".answer-actions button", "button"].map((control) => strip?.querySelector<HTMLElement>(control)).find(Boolean)?.focus();
+  });
+}
+
+function act({ store, select, documents, selection, runs, meshes, exports }: ActionWorkspace, action: StripAction): void {
   const state = store.getState();
   // The button that was pressed goes, so the keyboard follows to the section it opened.
   const open = (step: StepId) => {
-    if (selection.goToStep(step)) requestAnimationFrame(() => document.querySelector<HTMLElement>(".side-panel h2")?.focus());
+    if (selection.goToStep(step)) focusNext(".side-panel h2");
   };
   switch (action.id) {
     case "run":
@@ -113,8 +131,12 @@ export function doAnswerAction({ store, select, documents, selection, runs, mesh
       return open("model");
     case "give_material": return documents.giveMaterial(action.materialId);
     case "all_materials": return open("material");
+    case "take_material": return documents.takeMaterial(action.study.id);
     case "take_over": return documents.takeOver(action.study.id);
-    case "open_entry": return selection.openEntry(action.kind, action.entryId);
+    case "open_entry":
+      selection.openEntry(action.kind, action.entryId);
+      // What it lacks is typed next.
+      return focusNext(".edit-form .input-with-unit input");
     case "hold_too": return documents.holdThePart();
     case "check_finer_meshes": return void meshes.runConvergence(action.caseId);
     case "accept":

@@ -413,7 +413,7 @@ describe("running", () => {
     expect(status.textContent).toBe("What holds it? Click that face.");
     expect(status.querySelector("button")).toBeNull();
     // The sample is held in another study.
-    expect(document.activeElement?.textContent).toMatch(/^Take over from /);
+    await waitFor(() => expect(document.activeElement?.textContent).toMatch(/^Take over from /));
     fireEvent.click(document.activeElement!);
     expect(status.textContent).toMatch(/^Ready to run\./);
     fireEvent.click(screen.getByRole("button", { name: /^Undo/ }));
@@ -431,6 +431,40 @@ describe("running", () => {
     expect(solver.calls).toHaveLength(0);
     fireEvent.click(strip().getByRole("button", { name: "Go to Loads" }));
     expect(openItem()).toBe("Loads");
+  });
+
+  test("a part that can move shows how, also over the last result, and is held from the list of what is missing", async () => {
+    await solveSample();
+    expect(viewerProps().freeBodies).toBeUndefined();
+    goTo("FS 1");
+    fireEvent.click(screen.getByRole("radio", { name: "Chosen components" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Z" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    goTo("Results");
+    await waitFor(() => expect(viewerProps().freeBodies).toHaveLength(1));
+    expect(isOutdated()).toBe(true);
+    expect(viewerProps().viewMode).toBe("results");
+    const [missing] = strip().getAllByRole("button", { name: "1 missing" });
+    fireEvent.click(missing!);
+    // A row that changes the study at once says so.
+    const row = screen.getByRole("menuitem", { name: /^The part can slide along Z.*Hold it there too$/ });
+    fireEvent.click(row);
+    expect(statusBar()).toContain("FS 1 also holds Z.");
+    // That is the setup the result was solved with.
+    expect(isOutdated()).toBe(false);
+    expect(viewerProps().freeBodies).toBeUndefined();
+  });
+
+  test("a load without its size opens with the cursor in it", async () => {
+    const [study] = structuredClone(sample.project.studies);
+    delete study!.loads[0]!.parameters.value;
+    const file = buildLocalProjectFile({ ...sample.project, studies: [study!] }, sample.displayModel);
+    render(<App />);
+    await screen.findByRole("button", { name: "Bracket, Static stress" });
+    fireEvent.change(screen.getByLabelText("Part file"), { target: { files: [new File([JSON.stringify(file)], "load.json")] } });
+    await screen.findByRole("region", { name: "3D view" });
+    fireEvent.click(strip().getByRole("button", { name: "Open L1" }));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Force" })));
   });
 
   test("Ctrl+Enter runs from a field too, and the strip shows the progress and stops the run", async () => {

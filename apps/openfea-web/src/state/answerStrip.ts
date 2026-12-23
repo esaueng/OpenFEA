@@ -1,5 +1,6 @@
 import { isBucklingResultSummary, isModalResultSummary, isThermalResultSummary } from "@openfea/schema";
 import type { DisplayModel, Project, ResultSummary, Study } from "@openfea/schema";
+import { resolveMaterial } from "@openfea/materials";
 import { formatPercent } from "../meshConvergenceAnalysis";
 import { formatSolveTimeRange, solveTimeEstimateForStudy } from "../lib/runTimeEstimate";
 import { assessBuckling, assessStructuralResult } from "../resultAssessment";
@@ -124,7 +125,8 @@ function sizeStrip({ sizeQuestion, displayModel, project }: StripInput): Strip |
   }
   return {
     sign: "question",
-    sentence: `Is this its real size? ${sizeLabel(dimensions, project.unitSystem)}`,
+    // The size stays in one piece where the line breaks.
+    sentence: `Is this its real size? ${sizeLabel(dimensions, project.unitSystem).replaceAll(" ", "\u00a0")}`,
     reason: unusualSizeWarning(dimensions, project.unitSystem) ?? "A file drawn in inches and read as millimeters comes out 25 times too small.",
     actions: [{ id: "size_is_right", label: "Yes" }, { id: "size_is_wrong" }]
   };
@@ -136,16 +138,29 @@ function gapStrip(input: StripInput, isShown: boolean): Strip {
   return { sign: "question", sentence: question, reason: isShown ? `${detail} The part still shows the last run.` : detail, actions: closingActions(gaps[0]!, input), gaps };
 }
 
-function closingActions(gap: Gap, { takeOver, setup }: StripInput): StripAction[] {
+function closingActions(gap: Gap, { study, project, takeOver, setup }: StripInput): StripAction[] {
   const { missing } = gap;
-  if (missing === "material") return [...USUAL_MATERIALS.map((materialId) => ({ id: "give_material" as const, materialId })), { id: "all_materials" }];
+  if (missing === "material") return materialActions(study, project);
   if (takeOver && (missing === "support" || missing === "load")) return [{ id: "take_over", study: takeOver }, closingAction(gap, setup)];
   return [closingAction(gap, setup)];
 }
 
+/** Another study of the part may know what it is made of. */
+function materialActions(study: Study, { studies, customMaterials }: Project): StripAction[] {
+  const source = study.materialAssignments.length ? undefined : studies.find(({ materialAssignments }) => materialAssignments.length);
+  const [first, ...others] = new Set(source?.materialAssignments.map(({ materialId }) => materialId));
+  const usual = USUAL_MATERIALS.filter((materialId) => others.length || materialId !== first);
+  return [
+    ...(source ? [{ id: "take_material" as const, study: source, label: `${others.length ? "Materials" : `${resolveMaterial(first!, customMaterials).name},`} as in ${source.name}` }] : []),
+    ...usual.map((materialId) => ({ id: "give_material" as const, materialId })),
+    { id: "all_materials" }
+  ];
+}
+
 /** The one click that closes a gap, or leads to where it is closed. */
-export function closingAction({ missing, entry, step }: Gap, { findings }: SetupState): StripAction {
-  if (missing === "hold" && findings?.movement?.supportsThatHold) return { id: "hold_too" };
+export function closingAction({ missing, entry, step }: Gap, { findings }: Pick<SetupState, "findings">): StripAction {
+  const hold = missing === "hold" && findings?.movement?.hold;
+  if (hold) return { id: "hold_too", does: hold.does };
   return entry ? { id: "open_entry", kind: entry.kind, entryId: entry.id } : { id: "go_to", step };
 }
 

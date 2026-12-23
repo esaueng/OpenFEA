@@ -1,5 +1,5 @@
 import { boundaryEntryName, diagnostic, LOAD_DEFINITIONS, STUDY_TYPES, validateStudy, type StudyDiagnostic, type StudyValidationContext } from "@openfea/study-core";
-import type { CustomMaterial, DisplayModel, Project, Study } from "@openfea/schema";
+import type { CustomMaterial, DisplayModel, Load, LoadCombination, Project, Study } from "@openfea/schema";
 import { bearingProblem } from "./bearingFaces";
 import { isPreviewOnlyGeometry, PREVIEW_ONLY_GEOMETRY_NOTICE } from "./geometryFormats";
 import { storedLoadDirectionVector } from "./loadPreview";
@@ -48,4 +48,11 @@ export function geometryProblems(project: Pick<Project, "geometryFiles">, displa
       : []),
     ...(isPreviewOnlyGeometry(displayModel) ? [PREVIEW_ONLY_GEOMETRY_NOTICE] : [])
   ];
+}
+
+/** The loads of each load case that a run solves by itself, and the combinations it makes of them. */
+export function solvedLoads(study: Study): { cases: Load[][]; combinations: LoadCombination[] } {
+  const { usesLoadCases, usesLoadCombinations } = STUDY_TYPES[study.type];
+  const sets = usesLoadCases && study.loadCases?.length ? study.loadCases.filter(({ enabled }) => enabled).map(({ loadIds }) => study.loads.filter(({ id }) => loadIds.includes(id))) : [study.loads];
+  return { cases: sets.filter((loads) => loads.length), combinations: usesLoadCombinations ? (study.loadCombinations ?? []).filter(({ enabled }) => enabled) : [] };
 }

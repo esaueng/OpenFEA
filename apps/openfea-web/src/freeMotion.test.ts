@@ -51,10 +51,10 @@ describe("in words", () => {
   test("a pin turns about its hole", async () => {
     const pin = await stepPart(await generatePinInBlockStep(0), 12);
     const setup: Setup = { supports: [fixed(face(0))], loads: [force(face(8), Z)], contacts: [{ type: "contact", source: face(6), target: face(7) }] };
-    expect(words(pin, setup)).toBe("Body 2 can slide along Z and turn about the hole axis. Nothing holds it there, so a run has no single answer.");
+    expect(words(pin, setup)).toBe("Body 2 can slide along Z and turn about the hole. Nothing holds it there, so a run has no single answer.");
     const [body] = motion(pin, studyOf(pin, setup))!.bodies;
     expect(body!.ids).toEqual(["step-object-2"]);
-    expect(freeMotionText(motion(pin, studyOf(pin, setup))!, "static_stress")!.short).toBe("Body 2 free along Z");
+    expect(freeMotionText(motion(pin, studyOf(pin, setup))!, "static_stress")!.short).toBe("Body 2: Z free");
     expect(body!.movements.map(({ kind, along }) => [kind, along])).toEqual([["slide", "z"], ["turn", "hole"]]);
     const { scale, offset } = pin.registry!.normalization;
     const [x, y] = body!.movements[1]!.point!;

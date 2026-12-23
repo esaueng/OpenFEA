@@ -84,7 +84,7 @@ export function createProjectActions(runtime: WorkspaceRuntime, services: Projec
   }
 
   function askSize(): void {
-    store.update((state) => patchSlice(state, "imports", { sizeQuestion: "asked" }));
+    store.update((state) => patchSlice(state, "imports", { sizeQuestion: "asked", drawsSize: true }));
   }
 
   function endReplacement(): void {

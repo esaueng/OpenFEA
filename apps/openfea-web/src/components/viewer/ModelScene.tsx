@@ -204,7 +204,7 @@ export function ModelScene({
     // R3F calls this for any object hit at both pointer-down and pointer-up regardless of
     // travel, so a drag that starts and ends on the same face would pick it.
     if (!isPickClick(event.delta)) return;
-    const inResults = activeStep === "results";
+    const inResults = activeStep === "results" && result !== null;
     const probe = (inResults && onAddResultProbe && valueAt(event)) || undefined;
     if (inResults && !menu) {
       if (!probe) return;

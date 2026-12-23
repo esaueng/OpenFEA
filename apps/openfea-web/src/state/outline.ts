@@ -47,8 +47,8 @@ export interface OutlineInput {
   bodyIds?: string[];
   /** Why the part cannot be meshed as it is. */
   geometryProblems?: readonly string[];
-  /** How the part can still move in the open study. */
-  movement?: MovementNote | null;
+  /** How the part can still move in each study, where that was looked at. */
+  movements?: ReadonlyMap<string, MovementNote | null>;
   unitSystem: UnitSystem;
   results: ResultSessions;
   running: { studyId: string } | null;
@@ -67,7 +67,7 @@ export function outlineRows(input: OutlineInput): OutlineRow[] {
   return [geometryRow(input), ...input.project.studies.flatMap((study) => {
     const isOpen = study.id === input.activeStudyId;
     const diagnostics = studyDiagnostics(study, input.project.customMaterials, { bodyIds: input.bodyIds, displayModel: input.displayModel });
-    const gaps = gapsOf({ study, displayModel: input.displayModel, diagnostics, geometryProblems: input.geometryProblems, movement: isOpen ? input.movement : null });
+    const gaps = gapsOf({ study, displayModel: input.displayModel, diagnostics, geometryProblems: input.geometryProblems, movement: input.movements?.get(study.id) });
     const row = studyRow(input, study, gaps);
     return isOpen ? [row, ...studySections(input, study, gaps, diagnostics).flatMap((section) => [section.row, ...section.entries])] : [row];
   })];
@@ -91,7 +91,7 @@ function geometryRow({ displayModel, bodyIds, geometryProblems = [], project }: 
   };
 }
 
-function studyRow({ results, running, meshing, answers }: OutlineInput, study: Study, gaps: readonly Gap[]): OutlineRow {
+function studyRow({ activeStudyId, movements, results, running, meshing, answers }: OutlineInput, study: Study, gaps: readonly Gap[]): OutlineRow {
   const session = results[study.id];
   const [status, note] = ((): [OutlineStatus, string] => {
     if (running?.studyId === study.id) return ["busy", "Running"];
@@ -101,7 +101,7 @@ function studyRow({ results, running, meshing, answers }: OutlineInput, study: S
     const goal = goalState(answers.get(study.id));
     if (session && goal) return [goal.status, `Goal ${goal.note.toLowerCase()}${resultsCameWithFile(session) ? ", from file" : ""}`];
     if (session) return ["current", resultsCameWithFile(session) ? "Results from file" : "Results current"];
-    return ["none", "Ready to run"];
+    return ["none", study.id === activeStudyId || movements?.has(study.id) ? "Ready to run" : "Not run yet"];
   })();
   const { label } = STUDY_TYPES[study.type];
   const typed = study.name.toLowerCase().includes(label.toLowerCase()) ? undefined : label;
@@ -109,7 +109,8 @@ function studyRow({ results, running, meshing, answers }: OutlineInput, study: S
 }
 
 function studySections(input: OutlineInput, study: Study, gaps: readonly Gap[], diagnostics: readonly StudyDiagnostic[]): Section[] {
-  const { movement, unitSystem, project } = input;
+  const { unitSystem, project } = input;
+  const movement = input.movements?.get(study.id);
   const row = (step: StepId, otherwise: OutlineStatus, detail?: string): SectionRow => {
     const [first, ...others] = gaps.filter((gap) => gap.step === step);
     if (first) {

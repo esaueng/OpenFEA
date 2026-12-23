@@ -5,7 +5,7 @@ import { meshGaps } from "./gaps";
 import type { EntryKind, OutlineRow } from "./outline";
 import { REPORT_CAPTURE_BUSY_TITLE, type ResultCase } from "./resultView";
 import type { StepId } from "./steps";
-import { isSolverRunning, NEW_LOAD, studyOf, type WorkspaceState } from "./workspaceState";
+import { dimensionsShown, isSolverRunning, NEW_LOAD, studyOf, type WorkspaceState } from "./workspaceState";
 import type { Workspace } from "./workspace";
 
 export type CommandGroup = "Study" | "Go to" | "Add" | "View" | "Results" | "Project";
@@ -226,7 +226,7 @@ function resultCommands(workspace: Workspace, state: WorkspaceState): WorkspaceC
 }
 
 function viewCommands({ select, viewer }: Workspace, state: WorkspaceState): WorkspaceCommand[] {
-  const { showDimensions, projectionMode, sectionPlane } = state.viewer;
+  const { projectionMode, sectionPlane } = state.viewer;
   const meshShown = select.viewMode(state) === "mesh";
   return [
     { id: "fit", label: "Fit the part in the view", group: "View", keywords: "home reset zoom isometric", shortcut: "H", run: viewer.fitDefaultView },
@@ -234,7 +234,7 @@ function viewCommands({ select, viewer }: Workspace, state: WorkspaceState): Wor
     { id: "projection", label: projectionMode === "perspective" ? "Use parallel projection" : "Use perspective", group: "View", keywords: "orthographic camera", run: () => viewer.setViewer({ projectionMode: projectionMode === "perspective" ? "orthographic" : "perspective" }) },
     { id: "section", label: sectionPlane.enabled ? "Remove the section cut" : "Cut the part open", group: "View", keywords: "section plane inside clip", run: () => viewer.setViewer({ sectionPlane: { ...sectionPlane, enabled: !sectionPlane.enabled } }) },
     { id: "mesh-view", label: meshShown ? "Hide the mesh" : "Show the mesh", group: "View", keywords: "elements wireframe", run: () => viewer.setPlainView(meshShown ? null : "mesh") },
-    { id: "dimensions", label: showDimensions ? "Hide dimensions" : "Show dimensions", group: "View", keywords: "size measure", run: viewer.toggleDimensions }
+    { id: "dimensions", label: dimensionsShown(state) ? "Hide dimensions" : "Show dimensions", group: "View", keywords: "size measure", run: viewer.toggleDimensions }
   ];
 }
 

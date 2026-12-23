@@ -1,4 +1,4 @@
-import type { Load, ResultRenderBounds, RunTimingEstimate, Study, SupportedConstraintType, SupportedLoadType } from "@openfea/schema";
+import type { DisplayModel, Load, ResultRenderBounds, RunTimingEstimate, Study, SupportedConstraintType, SupportedLoadType } from "@openfea/schema";
 import { LOAD_DEFINITIONS, selectionRefsFor } from "@openfea/study-core";
 import type { WorkspaceLogEntry } from "../components/BottomPanel";
 import { workingSelectionFaceIds, type WorkingFaceSelection } from "../components/viewer/selection";
@@ -8,7 +8,7 @@ import type { SampleAnalysisType, SampleModelId } from "../lib/api";
 import type { WasmMeshPhaseProgress } from "../lib/wasmMeshing";
 import type { LoadDirectionChoice, LoadType, PayloadLoadMetadata } from "../loadPreview";
 import type { ModelBody } from "../modelBodies";
-import type { SetupFindings } from "../setupFindings";
+import type { MovementNote, SetupFindings } from "../setupFindings";
 import type { RotationAxis } from "../modelOrientation";
 import { faceSelectionLookup, selectionFaceIds } from "../namedSelections";
 import type { SelectedResultExportFormat } from "../report/selectedResultExport";
@@ -127,6 +127,8 @@ export interface StudyFailure {
 export interface SetupState {
   isChecking: boolean;
   findings: SetupFindings | null;
+  /** How the part can move in each study that was open, for as long as neither changes. */
+  known: ReadonlyArray<{ study: Study; displayModel: DisplayModel; movement: MovementNote | null }>;
 }
 
 export interface RunState {
@@ -183,6 +185,8 @@ export interface ImportState {
   repairing: boolean;
   /** Whether a part that was just read has its real size. Asked until it is answered or something is set up. */
   sizeQuestion: "asked" | "wrong" | null;
+  /** The question draws the dimensions, until they are switched off. */
+  drawsSize: boolean;
   /** A change that waits for confirmation because work would be lost. */
   pendingReplacement: PendingReplacement | null;
 }
@@ -296,7 +300,7 @@ export function initialWorkspaceState(seed: WorkspaceSeed = {}): WorkspaceState 
     playback: slice({ frameIndex: 0, framePosition: 0, ordinalPosition: 0, playing: false, fps: 12, reverseLoop: false, cache: { status: "idle" } }, seed.playback),
     run: slice(IDLE_RUN, seed.run),
     mesh: slice(IDLE_MESH, seed.mesh),
-    setup: slice({ isChecking: false, findings: null }, seed.setup),
+    setup: slice({ isChecking: false, findings: null, known: [] }, seed.setup),
     exports: slice({
       capturing: false,
       marks: [],
@@ -305,7 +309,7 @@ export function initialWorkspaceState(seed: WorkspaceSeed = {}): WorkspaceState 
       html: { busy: false, error: null },
       data: { busy: null, error: null }
     }, seed.exports),
-    imports: slice({ active: null, startingFrom: null, repairing: false, sizeQuestion: null, pendingReplacement: null }, seed.imports),
+    imports: slice({ active: null, startingFrom: null, repairing: false, sizeQuestion: null, drawsSize: true, pendingReplacement: null }, seed.imports),
     messages: slice({ status: "Ready", logs: [{ message: "Ready | Local Mode", at: Date.now() }] }, seed.messages),
     notices: slice({ importError: null, failed: null, openNote: null, startError: null, readyRunId: null, dismissedKey: null }, seed.notices),
     storage: slice({ preference: null, recoveryNeeded: false, backupBusy: false, saveFailed: false }, seed.storage),
@@ -335,6 +339,10 @@ export function studyOf(state: WorkspaceState): Study | null {
 export function sessionOf(state: WorkspaceState): ResultSession | null {
   const studyId = state.document.activeStudyId;
   return studyId ? state.results[studyId] ?? null : null;
+}
+
+export function dimensionsShown({ viewer, imports }: WorkspaceState): boolean {
+  return viewer.showDimensions || (imports.sizeQuestion !== null && imports.drawsSize);
 }
 
 export function isSolverRunning(state: WorkspaceState): boolean {

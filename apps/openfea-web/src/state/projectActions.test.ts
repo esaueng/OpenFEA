@@ -5,7 +5,8 @@ import { projectRecordOf, restoredWorkspaceState, type ProjectRecord } from "./p
 import { createResultLoader } from "./resultLoader";
 import { createDocumentActions } from "./documentActions";
 import { computedResults, runtimeFor, sampleProject, sampleWorkspace } from "./testSupport";
-import { initialWorkspaceState } from "./workspaceState";
+import { createViewerActions } from "./viewerActions";
+import { dimensionsShown, initialWorkspaceState } from "./workspaceState";
 
 test("a file takes the results of the project it was asked for, not of one opened meanwhile", async () => {
   const seed = await sampleWorkspace();
@@ -63,9 +64,17 @@ describe("the size of a new part", () => {
 
   test("is asked once, until something is set up", async () => {
     const { store, select, strip, documents, create } = await created("part.STP", foreign);
-    expect(strip()).toMatchObject({ sentence: expect.stringMatching(/^Is this its real size\? [\d.,]+ × [\d.,]+ × [\d.,]+ mm$/), actions: [{ id: "size_is_right", label: "Yes" }, { id: "size_is_wrong" }] });
+    expect(strip()).toMatchObject({ sentence: expect.stringMatching(/^Is this its real size\? [\d.,]+\u00a0×\u00a0[\d.,]+\u00a0×\u00a0[\d.,]+\u00a0mm$/), actions: [{ id: "size_is_right", label: "Yes" }, { id: "size_is_wrong" }] });
     // It is a question, not a condition.
     expect(select.gaps(store.getState()).map(({ id }) => id)).toEqual(["material", "support", "load"]);
+    // The sizes are drawn at the part while it is asked, unless they are switched off.
+    const viewer = createViewerActions({ store, select } as never);
+    expect(dimensionsShown(store.getState())).toBe(true);
+    viewer.toggleDimensions();
+    expect(dimensionsShown(store.getState())).toBe(false);
+    viewer.toggleDimensions();
+    expect(dimensionsShown(store.getState())).toBe(true);
+    viewer.toggleDimensions();
     documents.giveMaterial("mat-steel");
     expect(strip().sentence).toBe("What holds it? Click that face.");
     documents.undo();

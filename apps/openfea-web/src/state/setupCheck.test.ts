@@ -29,7 +29,7 @@ describe("what the faces say about the setup", () => {
   test("is worked out after the rule is loaded, and kept up to date after that", async () => {
     const { store, select, hold, strip } = await bracketHeld("x", "y", "z");
     const stop = watchSetup({ store } as never, rule);
-    expect(store.getState().setup).toEqual({ isChecking: true, findings: null });
+    expect(store.getState().setup).toMatchObject({ isChecking: true, findings: null });
     // Checking stops nobody.
     expect(strip().actions).toEqual([{ id: "run" }]);
     expect(select.canRun(store.getState())).toBe(true);
@@ -45,15 +45,16 @@ describe("what the faces say about the setup", () => {
     watchSetup({ store } as never, rule);
     await settled();
     const { movement } = store.getState().setup.findings!;
-    expect(strip()).toMatchObject({ sign: "question", sentence: movement!.title, reason: "Nothing holds it there, so a run has no single answer.", actions: [{ id: "hold_too" }] });
+    expect(strip()).toMatchObject({ sign: "question", sentence: movement!.title, reason: "Nothing holds it there, so a run has no single answer.", actions: [{ id: "hold_too", does: "FS 1 also holds Z" }] });
     expect(strip().sentence).toMatch(/^The part can slide along [XYZ]/);
     // The sample is drawn with its y up, which is Z everywhere the user reads.
-    expect(row("step:supports")).toMatchObject({ status: "todo", detail: "Free along Z" });
+    expect(row("step:supports")).toMatchObject({ status: "todo", detail: "Z free" });
     expect(row(`support:${study().constraints[0]!.id}`).detail).toBe("Fixed support (X, Y; Z free)");
     expect(select.canRun(store.getState())).toBe(false);
     const before = study();
     const steps = store.getState().document.undo.length;
     documents.holdThePart();
+    expect(logOf({ store })[0]).toBe("FS 1 also holds Z.");
     expect(study().constraints[0]!.parameters.components ?? ["x", "y", "z"]).toHaveLength(3);
     expect(store.getState().document.undo).toHaveLength(steps + 1);
     expect(strip().word).toBe("Ready to run");
@@ -84,6 +85,20 @@ describe("what the faces say about the setup", () => {
     expect(strip()).toMatchObject({ sign: "problem", word: "The run failed", reason: "Something is free to move." });
   });
 
+  test("a study that is left keeps what was found, and one that was not opened yet says so", async () => {
+    const { store, documents, row, study } = await bracketHeld("x", "z");
+    watchSetup({ store } as never, rule);
+    await settled();
+    const loose = study();
+    documents.createStudyFromActive("modal_analysis");
+    await settled();
+    expect(study().id).not.toBe(loose.id);
+    expect(row(`study:${loose.id}`)).toMatchObject({ status: "todo" });
+    // Without what was found it does not claim to be ready.
+    store.update((state) => patchSlice(state, "setup", { known: [] }));
+    expect(row(`study:${loose.id}`)).toMatchObject({ status: "none", note: "Not run yet" });
+  });
+
   test("a result of just this setup shows that the part was held", async () => {
     const { store, select, study } = await bracketHeld("x", "z");
     watchSetup({ store } as never, rule);
@@ -100,7 +115,7 @@ describe("what the faces say about the setup", () => {
     const { store, strip } = await bracketHeld("x");
     watchSetup({ store } as never, () => Promise.reject(new Error("offline")));
     await settled();
-    expect(store.getState().setup).toEqual({ isChecking: false, findings: null });
+    expect(store.getState().setup).toMatchObject({ isChecking: false, findings: null });
     expect(strip().word).toBe("Ready to run");
   });
 
@@ -114,11 +129,11 @@ describe("what the faces say about the setup", () => {
   });
 });
 
-const FREE = { isRefused: false, title: "The part can slide along X.", detail: "Nothing holds it there, but the load does not push that way: stresses are valid, displacements are only relative.", short: "Free along X", step: "supports" as const, bodies: [], supportsThatHold: null };
+const FREE = { isRefused: false, title: "The part can slide along X.", detail: "Nothing holds it there, but the load does not push that way: stresses are valid, displacements are only relative.", short: "Free along X", step: "supports" as const, bodies: [], hold: null };
 
 test("without a proposal the strip leads to where the part is held", () => {
   const gap = { id: "hold", missing: "hold" as const, task: "", question: "", detail: "", step: "connections" as const };
-  expect(closingAction(gap, { isChecking: false, findings: { isHeld: false, movement: FREE, totalForce: null } })).toEqual({ id: "go_to", step: "connections" });
+  expect(closingAction(gap, { findings: { isHeld: false, movement: FREE, totalForce: null } })).toEqual({ id: "go_to", step: "connections" });
 });
 
 describe("what closes a gap with one click", () => {
@@ -135,6 +150,21 @@ describe("what closes a gap with one click", () => {
     documents.giveMaterial("mat-steel");
     expect(study().materialAssignments.map(({ bodyId, materialId }) => [bodyId, materialId])).toEqual([["step-object-2", "mat-aluminum-6061"], ["step-object-1", "mat-steel"], ["step-object-3", "mat-steel"]]);
     expect(store.getState().document.undo).toHaveLength(steps + 1);
+  });
+
+  test("a new study is asked first about the material that another one has", async () => {
+    const { documents, strip, study } = await bracketHeld("x", "y", "z");
+    const source = study();
+    documents.createStudy("static_stress");
+    const [first, ...others] = strip().actions;
+    expect(first).toMatchObject({ id: "take_material", study: { id: source.id }, label: `Aluminum 6061, as in ${source.name}` });
+    // It is offered once.
+    expect(others).toEqual([{ id: "give_material", materialId: "mat-steel" }, { id: "give_material", materialId: "mat-stainless-304" }, { id: "give_material", materialId: "mat-pla" }, { id: "all_materials" }]);
+    documents.takeMaterial(source.id);
+    expect(study().materialAssignments).toMatchObject(source.materialAssignments.map(({ materialId }) => ({ materialId })));
+    expect(strip().sentence).toBe("What holds it? Click that face.");
+    documents.undo();
+    expect(study().materialAssignments).toEqual([]);
   });
 
   test("supports and loads come over from another study, without those this analysis has no use for", async () => {

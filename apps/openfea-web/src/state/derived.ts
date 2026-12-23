@@ -10,6 +10,7 @@ import { faceSelectionLookup, selectionFaceIds } from "../namedSelections";
 import { isResultDisplayEligible } from "../resultDisplayState";
 import { createPackedResultPlaybackCache, createResultFrameCache, synthesizeModalPhaseFields } from "../resultFields";
 import { structuralHeadlineLabels } from "../resultHeadlineLabels";
+import type { MovementNote } from "../setupFindings";
 import { playbackOrdinalForSolverFramePosition } from "../resultPlaybackTimeline";
 import { automaticResultFieldRange, DEFAULT_RESULT_COLOR_SCALE_SETTING } from "../resultColorScale";
 import { derivedStressFieldsForComponent, governingVariantIdForProbe, resolveResultProbe, selectActiveResultField, semanticResultFieldKey, type ResolvedResultProbe } from "../resultSelection";
@@ -285,12 +286,15 @@ export function createWorkspaceSelectors() {
     (state: WorkspaceState) => [project(state), displayModel(state), study(state)],
     (current, model, active) => (current && model ? geometryProblems(current, model, active) : NO_PROBLEMS)
   );
-  /** How the part can still move. Null when it cannot, when that is not known, and when a run of this setup showed that it is held. */
-  const movement = (state: WorkspaceState) => {
-    const found = state.setup.findings?.movement ?? null;
-    const session = sessionOf(state);
-    return found?.isRefused && session && !session.outdatedBy ? null : found;
-  };
+  /** How the part can still move in each study, where that was looked at. Null when it cannot, and when a run of this setup showed that it is held. */
+  const movements = createSelector(
+    (state: WorkspaceState) => [project(state)?.studies, displayModel(state), state.setup.known, state.results],
+    (studies, model, known, results): ReadonlyMap<string, MovementNote | null> => new Map(known.filter((item) => studies?.includes(item.study) && item.displayModel === model).map(({ study: { id }, movement: found }) => {
+      const session = results[id];
+      return [id, found?.isRefused && session && !session.outdatedBy ? null : found];
+    }))
+  );
+  const movement = (state: WorkspaceState) => movements(state).get(state.document.activeStudyId ?? "") ?? null;
   /** All that keeps the open study from running, in the order the app asks for it. */
   const gaps = createSelector(
     (state: WorkspaceState) => [study(state), project(state)?.customMaterials, modelBodyIds(state), displayModel(state), partProblems(state), movement(state)],
@@ -319,9 +323,9 @@ export function createWorkspaceSelectors() {
   const runningStudy = createSelector((state: WorkspaceState) => [state.run.active?.studyId], (studyId) => (studyId ? { studyId } : null));
   const meshingStudy = createSelector((state: WorkspaceState) => [state.mesh.active?.studyId], (studyId) => (studyId ? { studyId } : null));
   const outline = createSelector(
-    (state: WorkspaceState) => [project(state), displayModel(state), state.document.activeStudyId, modelBodyIds(state), unitSystem(state), state.results, runningStudy(state), meshingStudy(state), state.run.failure, state.mesh.failure, answers(state), partProblems(state), movement(state)],
+    (state: WorkspaceState) => [project(state), displayModel(state), state.document.activeStudyId, modelBodyIds(state), unitSystem(state), state.results, runningStudy(state), meshingStudy(state), state.run.failure, state.mesh.failure, answers(state), partProblems(state), movements(state)],
     (current, model, activeStudyId, bodyIds, units, results, running, meshing, runFailure, meshFailure, currentAnswers, problems, found) => (current && model
-      ? outlineRows({ project: current, displayModel: model, activeStudyId, bodyIds, geometryProblems: problems, movement: found, unitSystem: units, results, running, meshing, runFailure, meshFailure, answers: currentAnswers })
+      ? outlineRows({ project: current, displayModel: model, activeStudyId, bodyIds, geometryProblems: problems, movements: found, unitSystem: units, results, running, meshing, runFailure, meshFailure, answers: currentAnswers })
       : NO_ROWS)
   );
   /** The support or load whose form is open. */

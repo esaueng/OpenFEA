@@ -17,6 +17,12 @@ export function giveMaterialInStudy(study: Study, materialId: string, bodyIds: r
   }, null);
 }
 
+/** The materials of another study of the same part. */
+export function takeMaterialsFrom(study: Study, { name, materialAssignments }: Study): StudyEdit {
+  const { selectionRef } = bodySelectionOf(study);
+  return withMaterials(study, materialAssignments.map((assignment) => ({ ...assignment, selectionRef })), `Material taken over from ${name}.`);
+}
+
 /** Assigns a material to the whole model, or to one body of a multi-body model. */
 export function assignMaterialInStudy(
   study: Study,
@@ -31,12 +37,11 @@ export function assignMaterialInStudy(
   if (parameters.manufacturingProcessId !== undefined) {
     assertCompatibleManufacturingProcess(materialId, parameters.manufacturingProcessId, customMaterials);
   }
-  const bodySelection = study.namedSelections.find((selection) => selection.entityType === "body");
-  const selectionRef = bodySelection?.id ?? study.geometryScope[0]?.entityId ?? "selection-body-local";
+  const { selectionRef, label: part } = bodySelectionOf(study);
   if (!bodyId) {
     return {
       study: { ...study, materialAssignments: [{ id: "assign-material-current", materialId, selectionRef, parameters, status: "complete" }] },
-      message: `${name} assigned to ${bodySelection?.name ?? "model"}.`
+      message: `${name} assigned to ${part}.`
     };
   }
   const label = bodyLabelForId(bodyId);
@@ -46,11 +51,20 @@ export function assignMaterialInStudy(
     ...study.materialAssignments.filter((assignment) => assignment.bodyId !== bodyId),
     { id: `assign-material-${bodyId}`, materialId, selectionRef, bodyId, parameters, status: "complete" }
   ];
+  return withMaterials(study, materialAssignments, `${name} assigned to ${label}.`);
+}
+
+function bodySelectionOf(study: Study): { selectionRef: string; label: string } {
+  const selection = study.namedSelections.find(({ entityType }) => entityType === "body");
+  return { selectionRef: selection?.id ?? study.geometryScope[0]?.entityId ?? "selection-body-local", label: selection?.name ?? "model" };
+}
+
+function withMaterials(study: Study, materialAssignments: Study["materialAssignments"], message: string): StudyEdit {
   // A mesh whose elements do not say which body they belong to cannot give each its own material.
-  const remesh = study.meshSettings.status === "complete" && !meshCarriesBodyIdentity(study);
+  const remesh = materialAssignments.some(({ bodyId }) => bodyId) && study.meshSettings.status === "complete" && !meshCarriesBodyIdentity(study);
   return {
     study: { ...study, materialAssignments, ...(remesh ? { meshSettings: meshSettingsWithoutMesh(study.meshSettings) } : {}) },
-    message: `${name} assigned to ${label}.${remesh ? " Regenerate the mesh so each body keeps its own material." : ""}`
+    message: `${message}${remesh ? " Regenerate the mesh so each body keeps its own material." : ""}`
   };
 }
 

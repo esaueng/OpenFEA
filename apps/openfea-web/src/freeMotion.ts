@@ -11,6 +11,7 @@ import { across, cross, dot, isFlat, minus, partShape, type FaceShape, type Vec3
 import type { StepFaceRegistry } from "./stepFaces";
 import { displayFacesForEntry, facesInGlobalAxes, fixedSupportParameters, isPartialFixedSupport, swapComponentFrame, symmetryCheckForFaces } from "./supportDescriptions";
 import { newSupport } from "./supportEntries";
+import { supportDisplayLabels } from "./supportLabels";
 import { capitalize, joinWords } from "./textCase";
 
 /**
@@ -61,6 +62,13 @@ function isLoadOnMesh(study: Study, load: Load, { indexOf, shape, plan }: Assemb
   });
 }
 
+/** What this addition does, such as "FS 1 also holds X". */
+export function holdText({ constraints }: Pick<Study, "constraints">, { supportId, components }: Hold): string {
+  const label = supportDisplayLabels(constraints).get(supportId);
+  const axes = joinWords(components.map((component) => component.toUpperCase()));
+  return constraints.find(({ id }) => id === supportId)?.type === "fixed" ? `${label} also holds ${axes}` : `The face of ${label} is also held along ${axes}`;
+}
+
 /** The supports with this addition, for the study to take in one step. */
 export function constraintsWithHold({ constraints }: Pick<Study, "constraints">, displayModel: DisplayModel, { supportId, components }: Hold): Constraint[] {
   const support = constraints.find(({ id }) => id === supportId);
@@ -85,15 +93,15 @@ export function freeMotionText({ outcome, bodies, isWholePart }: FreeMotion, typ
   const title = [...movers].map(([ways, names]) => (ways ? `${capitalize(joinWords(names))} can ${ways}.` : `Nothing holds ${joinWords(names)}.`)).join(" ");
   const [joint, meaning] = meaningOf(outcome, type);
   const names = isWholePart ? [] : bodies.flatMap(({ ids }) => ids).map(bodyLabel);
-  const short = names.length > 1 ? `${names.length} bodies can move` : capitalize([...names, shortWaysOf(bodies[0]!.movements)].join(" "));
+  const ways = shortWaysOf(bodies[0]!.movements);
+  const short = names.length > 1 ? `${names.length} bodies can move` : names.length ? `${names[0]}: ${ways}` : capitalize(ways);
   if ([...movers.keys()].every((ways) => !ways)) return { title, detail: `${capitalize(meaning)}.`, short };
   return { title, detail: `Nothing holds ${names.length > 1 ? "them" : "it"} there, ${joint} ${meaning}.`, short };
 }
 
 /** What the arrows at a body mean. */
 export function movementText(movements: readonly FreeMovement[]): string {
-  const ways = waysOf(movements);
-  return ways ? `Can ${ways}` : "Nothing holds it";
+  return movements.length === 6 ? "Nothing holds it" : capitalize(phrasesOf(movements, "slides along", "turns about").join(", "));
 }
 
 /** Such as "slide along X and turn about Z". Empty for a body that can move in every way. */
@@ -101,9 +109,12 @@ function waysOf(movements: readonly FreeMovement[]): string {
   return movements.length === 6 ? "" : joinWords(phrasesOf(movements, "slide along", "turn about"));
 }
 
-/** Such as "free along X", without the turns that come with it. */
+/** Such as "X, Y free", without the turns that come with it. */
 function shortWaysOf(movements: readonly FreeMovement[]): string {
-  return movements.length === 6 ? "not held" : `free ${phrasesOf(movements, "along", "about")[0]}`;
+  if (movements.length === 6) return "not held";
+  const slides = movements.filter(({ kind }) => kind === "slide");
+  if (!slides.length) return "can turn";
+  return slides.every(({ along }) => along) ? `${slides.map(nameOf).join(", ")} free` : "can slide";
 }
 
 function phrasesOf(movements: readonly FreeMovement[], slide: string, turn: string): string[] {
@@ -120,7 +131,7 @@ function meaningOf(outcome: "refused" | "accepted", type: Study["type"]): [joint
 }
 
 function nameOf({ kind, along }: FreeMovement): string {
-  if (along === "hole") return "the hole axis";
+  if (along === "hole") return "the hole";
   return along ? along.toUpperCase() : kind === "slide" ? "the direction shown" : "the axis shown";
 }
 

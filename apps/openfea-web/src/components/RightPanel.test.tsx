@@ -18,6 +18,7 @@ import type { StepGeometryMetadata } from "../lib/api";
 import { createLocalSampleProject } from "../localProjectFactory";
 import { convergenceSetupFingerprint } from "../meshConvergence";
 import { rebaseSafetyFactorSummary, resolveSafetyFactorBasis } from "../safetyFactorBasis";
+import type { MovementNote, SetupFindings } from "../setupFindings";
 
 const rightPanelSource = [
   "RightPanel.tsx",
@@ -1776,7 +1777,7 @@ describe("RightPanel payload mass controls", () => {
 
     // What the run will use stands there instead.
     expect(html).toContain("What the run uses");
-    expect(html).toContain("Total load");
+    expect(html).toContain("Held against all movement");
     expect(renderPanel("results", { resultSummary: null, canCancelSimulation: true, resultsPending: true })).toContain("The simulation is running.");
     // The results of another study's run do not open here.
     expect(renderPanel("results", { resultSummary: null, canCancelSimulation: true })).toContain("What the run uses");
@@ -1793,6 +1794,32 @@ describe("RightPanel payload mass controls", () => {
     const html = renderPanel("results", { resultSummary: null, gaps, study: { ...study, loads: [{ id: "l", type: "force", selectionRef: "selection-top", parameters: {}, status: "complete" }] }, setup: { isChecking: false, findings: { isHeld: false, movement: null, totalForce: 1500 } } });
     expect(html).toMatch(/<button[^>]*>.*?Hold the part<.*?<button[^>]*>.*?Check L1<small>L1 needs a positive finite magnitude\.<\/small>/);
     expect(html.slice(html.indexOf("What the run uses</h3>"))).toContain("1,500 N");
+  });
+
+  test("says what the run uses as far as it is known", () => {
+    const load = (id: string) => ({ id, type: "force" as const, selectionRef: "selection-top", parameters: { value: 100 }, status: "complete" as const });
+    const support = { id: "s", type: "fixed" as const, selectionRef: "selection-top", parameters: {}, status: "complete" as const };
+    const rows = (patch: Partial<Study>, findings: SetupFindings | null, isChecking = false) => {
+      const html = renderPanel("results", { resultSummary: null, study: { ...study, constraints: [support], loads: [load("a"), load("b")], ...patch } as Study, setup: { isChecking, findings } });
+      return [...html.slice(html.indexOf("What the run uses</h3>")).matchAll(/lucide-(check|circle|circle-dashed)[ "][^]*?<span>(.*?)<\/span><strong>(.*?)<\/strong>/g)].map(([, icon, label, value]) => `${icon}: ${label}: ${value}`).slice(0, 2);
+    };
+    const found = (patch: Partial<SetupFindings>): SetupFindings => ({ isHeld: true, movement: null, totalForce: 200, ...patch });
+    const loadCase = (id: string, enabled = true) => ({ id, name: id, loadIds: [id], enabled });
+    expect(rows({}, found({}))).toEqual(["check: Loads added up: 200 N", "check: Held against all movement: Yes"]);
+    expect(rows({}, found({ totalForce: 0 }))[0]).toBe("check: Loads added up: 0 N, they cancel out");
+    expect(rows({ loadCases: [loadCase("a"), loadCase("b", false)] }, found({ totalForce: 100 }))[0]).toBe("check: Load: 100 N");
+    expect(rows({ loadCases: [loadCase("a"), loadCase("b")] }, found({ totalForce: null }))[0]).toBe("check: Loads: 2 load cases");
+    // No check mark for what only a run tells, or what the last one denied.
+    expect(rows({}, null, true)[1]).toBe("circle-dashed: Held against all movement: Checking");
+    expect(rows({}, null)[1]).toBe("circle-dashed: Held against all movement: Checked when it runs");
+    expect(rows({}, found({ isHeld: false }))[1]).toBe("circle: Held against all movement: No, the last run found it free");
+  });
+
+  test("a row that changes the study says so instead of pointing somewhere", () => {
+    const gaps = [{ id: "hold", missing: "hold" as const, task: "The part can slide along X", question: "", detail: "", step: "supports" as const }];
+    const row = (hold: MovementNote["hold"]) => renderPanel("results", { resultSummary: null, gaps, setup: { isChecking: false, findings: { isHeld: false, totalForce: null, movement: { isRefused: true, title: "", detail: "", short: "X free", step: "supports", bodies: [], hold } } } }).match(/The part can slide along X.*?<\/button>/)![0];
+    expect(row({ constraints: [], does: "FS 1 also holds X" })).toContain("<strong>Hold it there too</strong>");
+    expect(row(null)).toContain("lucide-chevron-right");
   });
 
   test("reads from the goal to the checks, the figures, the details and last the downloads", () => {

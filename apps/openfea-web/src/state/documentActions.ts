@@ -13,7 +13,7 @@ import type { UnitSystem } from "../unitDisplay";
 import { connectTouchingFacesInStudy } from "./connectionCommands";
 import { deleteCustomMaterialFromProject, saveCustomMaterialInProject } from "./customMaterials";
 import { addLoadToStudy, removeLoadFromStudy, updateLoadInStudy } from "./loadCommands";
-import { assignMaterialInStudy, giveMaterialInStudy } from "./materialCommands";
+import { assignMaterialInStudy, giveMaterialInStudy, takeMaterialsFrom } from "./materialCommands";
 import { setMeshSizingInStudy, type MeshSizing } from "./meshCommands";
 import { withDefaultView, withoutPicks } from "./navigation";
 import { activeStudy, commitProject, redoDocument, replaceStudy, studyById, undoDocument } from "./projectDocument";
@@ -152,6 +152,14 @@ export function createDocumentActions(runtime: WorkspaceRuntime) {
       editStudy("Assign material", (study, state) => giveMaterialInStudy(study, materialId, runtime.select.modelBodyIds(state)));
     },
 
+    /** Uses the materials of another study of this part. */
+    takeMaterial(studyId: string): void {
+      editStudy("Assign material", (study, { document: { project } }) => {
+        const source = studyById(project, studyId);
+        return source ? takeMaterialsFrom(study, source) : null;
+      });
+    },
+
     /** Uses the supports, loads, load cases and connections of another study of this part. */
     takeOver(studyId: string): void {
       edits.finishStep(() => editBoundary("Take over setup", (study, state) => {
@@ -163,8 +171,8 @@ export function createDocumentActions(runtime: WorkspaceRuntime) {
     /** Holds what is still free to move, with the smallest addition to a support that is there. */
     holdThePart(): void {
       edits.finishStep(() => editBoundary("Hold the part", (study, { setup }) => {
-        const constraints = setup.findings?.movement?.supportsThatHold;
-        return constraints ? { study: patchedStudy(study, { constraints }), message: "The support holds the part there too." } : null;
+        const hold = setup.findings?.movement?.hold;
+        return hold ? { study: patchedStudy(study, { constraints: hold.constraints }), message: `${hold.does}.` } : null;
       }));
     },
 
