@@ -22,11 +22,6 @@
   background: var(--color-surface-hover);
 }
 
-.sample-analysis-picker button[aria-pressed="true"] {
-  background: var(--color-selected);
-  border-color: var(--color-text);
-}
-
 .sample-analysis-picker strong {
   font-size: var(--fs-sm);
   font-weight: var(--fw-medium);
@@ -187,4 +182,11 @@
   .start-samples .start-sample-list .sample-option-card .sample-thumbnail {
     height: 66px;
   }
+}
+
+/* Last, so that no border set above takes the ring away. */
+.sample-analysis-picker button[aria-pressed="true"] {
+  background: var(--color-selected);
+  border-color: var(--color-text);
+  box-shadow: inset 0 0 0 1px var(--color-text);
 }

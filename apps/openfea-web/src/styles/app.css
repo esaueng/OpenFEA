@@ -1248,13 +1248,13 @@ img {
 }
 
 .storage-choice:hover,
-.storage-choice:focus-visible,
-.storage-choice.selected {
+.storage-choice:focus-visible {
   color: var(--color-text);
   border-color: var(--color-border-strong);
 }
 
 .storage-choice.selected {
+  color: var(--color-text);
   background: var(--color-selected);
   border-color: var(--color-text);
   box-shadow: inset 0 0 0 1px var(--color-text);
@@ -2973,6 +2973,15 @@ img {
   font-weight: var(--fw-semibold);
 }
 
+/* Inside the segment: outside, the box clips the ring and a chosen neighbour has its colour. */
+.segmented button:focus-visible {
+  outline-offset: -4px;
+}
+
+.segmented button.active:focus-visible {
+  outline-color: var(--color-on-action);
+}
+
 select,
 input {
   width: 100%;
@@ -3436,9 +3445,16 @@ button:disabled,
 
 /* The ring has the colour of the fill here. A wider gap keeps it from reading as the
    button growing. */
-.primary:focus-visible,
-.segmented button.active:focus-visible {
+.primary:focus-visible {
   outline-offset: 2px;
+}
+
+/* These fill a box that clips what is drawn outside them. */
+.outline-row:focus-visible,
+.breadcrumb-button:focus-visible,
+.base-material-selector:focus-visible,
+.material-list button:focus-visible {
+  outline-offset: -2px;
 }
 
 .wide {
@@ -4342,6 +4358,13 @@ button:disabled,
   line-height: var(--lh-loose);
 }
 
+/* Read out as nothing: the message says what is wrong. */
+.field-error::before {
+  content: "✕" / "";
+  margin-right: var(--sp-1);
+  font-weight: var(--fw-semibold);
+}
+
 /* Support notes (plan 036 R1.4): symmetry tolerance and development-grade labels. */
 .field-note {
   margin: 0;
@@ -4369,7 +4392,8 @@ button:disabled,
   margin: var(--sp-2) 0 0;
 }
 
-:is(input, select, .segmented)[aria-invalid="true"] {
+:is(input, select, .segmented)[aria-invalid="true"],
+.input-with-unit:has([aria-invalid="true"]) {
   border-color: var(--color-error);
 }
 

@@ -298,6 +298,17 @@ textarea:focus-visible,
   outline-offset: 1px;
 }
 
+/* High contrast drops grounds and shadows, and with them the marks of what is chosen. */
+@media (forced-colors: active) {
+  [aria-pressed="true"],
+  [aria-selected="true"],
+  [aria-checked="true"],
+  .study-type-option:has(input:checked) {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}
+
 input, select, textarea {
   font-family: inherit;
   font-size: inherit;

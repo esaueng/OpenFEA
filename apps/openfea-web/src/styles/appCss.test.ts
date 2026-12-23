@@ -193,6 +193,28 @@ describe("app CSS", () => {
     expect(shellRule(".study-type-option:has(input:checked)")).toMatch(ring);
     expect(baseRule(".sample-option-card.selected")).toMatch(ring);
     expect(baseRule(".material-process-option.active")).toMatch(ring);
+    // The narrow and the compact picker draw their own borders; the ring has to come after them.
+    const samplesCss = readFileSync(resolve(__dirname, "samples.css"), "utf8");
+    const chosenAnalysis = '.sample-analysis-picker button[aria-pressed="true"]';
+    expect(baseRule(chosenAnalysis, samplesCss)).toMatch(ring);
+    expect(samplesCss.lastIndexOf("border-color: var(--color-border)")).toBeLessThan(samplesCss.indexOf(chosenAnalysis));
+    // High contrast drops grounds and shadows, so there the choice is an outline.
+    expect(tokens).toMatch(/@media \(forced-colors: active\) \{\s*\[aria-pressed="true"\],\s*\[aria-selected="true"\],\s*\[aria-checked="true"\],\s*\.study-type-option:has\(input:checked\) \{\s*outline:\s*2px solid Highlight;/);
+  });
+
+  test("draws the focus ring inside a control whose box would clip it", () => {
+    // Beside a chosen segment, which has the ring's own colour, a ring outside cannot be seen at all.
+    expect(baseRule(".segmented")).toMatch(/overflow:\s*hidden;/);
+    expect(baseRule(".segmented button:focus-visible")).toMatch(/outline-offset:\s*-4px;/);
+    expect(baseRule(".segmented button.active:focus-visible")).toMatch(/outline-color:\s*var\(--color-on-action\);/);
+    expect(cssRule(".outline-row:focus-visible,\n.breadcrumb-button:focus-visible,\n.base-material-selector:focus-visible,\n.material-list button:focus-visible")).toMatch(/outline-offset:\s*-2px;/);
+  });
+
+  test("marks a wrong value on the box of its field and gives the reason a sign", () => {
+    // The input inside the box has no border of its own.
+    expect(baseRule(".input-with-unit input")).toMatch(/border:\s*0;/);
+    expect(cssRule('.input-with-unit:has([aria-invalid="true"])')).toMatch(/border-color:\s*var\(--color-error\);/);
+    expect(baseRule(".field-error::before")).toMatch(/content:\s*"✕" \/ "";/);
   });
 
   test("tells a link from text by its underline", () => {
@@ -399,7 +421,7 @@ describe("app CSS", () => {
 
   test("makes filled buttons legible when focused and when disabled", () => {
     // The ring has the colour of the fill here, so it needs a wider gap to read as focus.
-    expect(css).toMatch(/\.primary:focus-visible,\n\.segmented button\.active:focus-visible \{\s*outline-offset:\s*2px;/);
+    expect(baseRule(".primary:focus-visible")).toMatch(/outline-offset:\s*2px;/);
 
     // A faded fill still reads as "loading" rather than "unavailable", so a disabled
     // primary drops to the ground of the frame instead.
