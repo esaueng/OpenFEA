@@ -1,4 +1,4 @@
-import { isModeShapeResultSummary, isStructuralResultSummary } from "@openfea/schema";
+import { isBucklingResultSummary, isModeShapeResultSummary, isStructuralResultSummary } from "@openfea/schema";
 import type { DisplayModel, Project, RunEvent, RunTimingEstimate, Study } from "@openfea/schema";
 import { missingQuantity } from "@openfea/study-core";
 import { durationBucket, isAnalyticsEnabled, trackDetail, trackUsage } from "../analytics";
@@ -10,6 +10,7 @@ import { resultModesForSummary } from "../resultModes";
 import { createRunRecord, withRunRecord } from "../runHistory";
 import { resolveSolverBackend } from "@openfea/core-adapter";
 import { describeRunFailure } from "../runFailure";
+import { formatResultNumber } from "../unitDisplay";
 import { entryOf } from "./entryCommands";
 import { missingText } from "./gaps";
 import { navigateToStep, withPlainView } from "./navigation";
@@ -170,6 +171,11 @@ export function createRunController(runtime: WorkspaceRuntime, services: RunServ
     generation += 1;
     if (inputs.study.type === "dynamic_structural" && (!isStructuralResultSummary(bundle.summary) || !hasDynamicPlaybackFrames(bundle.summary, bundle.fields))) {
       fail(studyId, "The results over time did not include animation frames.");
+      return;
+    }
+    if (isBucklingResultSummary(bundle.summary) && !bundle.summary.modes.length) {
+      const { warning, reference: { yieldLoadFactor } } = bundle.summary;
+      fail(studyId, [warning ?? "No buckling shape was found.", yieldLoadFactor === undefined ? "" : `The material yields at ${formatResultNumber(yieldLoadFactor)} times the load.`].filter(Boolean).join(" "), "no-buckling-shape");
       return;
     }
     // An open table stays beside the results, except in one column.

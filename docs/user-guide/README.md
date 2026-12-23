@@ -514,7 +514,8 @@ The defaults suit most studies. What can be changed:
   fewer are stored; the run is not cut short.
 - **This damping was measured on the part** says that the damping ratio of a
   frequency response or load over time study is no guess. Until then an answer
-  that hangs on it calls it an assumption. No run changes with it.
+  that hangs on it calls it an assumption. No run changes with it. Another
+  damping ratio takes the tick away.
 
 A nonlinear study takes longer, solves every case and combination on its own,
 and its results cannot be scaled: twice the load no longer gives twice the
@@ -591,7 +592,10 @@ answered from their own checks:
 - Two runs of the same setup on different meshes are compared by themselves. The
   strip offers the finer mesh while the value is too close to the goal to tell.
 - **Buckling** is computed for a perfect shape. When the material yields first,
-  the part does not reach the buckling load, and the strip says so.
+  the part does not reach the buckling load, and the strip says so. Where that
+  load falls with a finer mesh it stays **Undecided**, because a sharp corner
+  can be the reason. A load that buckles nothing, such as a pull, ends the run
+  with that message and the way to the loads.
 - **Frequency response and load over time** depend on the damping, and say when
   a usual other damping would change the word.
 - **A part that gives way** before the full load is a **No** with the share it

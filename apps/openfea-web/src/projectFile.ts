@@ -101,7 +101,7 @@ export async function portableResultBundle(
     ...results,
     variants: [...variants.values()],
     // Portable cases must remain available in memory when switching cases after import.
-    variantRefs: results.variantRefs.map(({ persistedSeparately: _persistedSeparately, ...reference }) => reference)
+    variantRefs: results.variantRefs.map(({ persistedSeparately: _persistedSeparately, summary: _summary, ...reference }) => reference)
   };
 }
 

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { RUN_HISTORY_LIMIT, type Project, type Study } from "@openfea/schema";
-import { formatPercent } from "../../meshConvergenceAnalysis";
+import { formatLoadReached } from "../../resultAssessment";
 import { comparableStudies, runHistoryRow, runHistoryTable, runRecordsOf, type RunHistoryRow } from "../../runHistory";
 import { SettingHelpTrigger } from "../panels/PanelChrome";
 
@@ -72,7 +72,7 @@ function runNotes(row: RunHistoryRow, unchanged: string): string[] {
   return [
     ...(row.setupChanges === null ? ["First run"] : row.setupChanges.length ? row.setupChanges : [unchanged]),
     ...(row.caseName ? [`Figures of ${row.caseName}`] : []),
-    ...(row.loadFraction !== undefined ? [`The part gave way at ${formatPercent(row.loadFraction)} of the load, and the figures are from the last state that held`] : [])
+    ...(row.loadFraction !== undefined ? [`Solved up to ${formatLoadReached(row.loadFraction)} of the load, ${row.isUnreal ? "so it has no figures" : "and the figures are from the last state that held"}`] : [])
   ];
 }
 

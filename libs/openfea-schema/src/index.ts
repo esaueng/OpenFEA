@@ -1215,6 +1215,8 @@ export const SolveRecordSchema = z.object({
     peakPointMm: Vec3Schema.optional(),
     peakSite: z.enum(["support_edge", "inside_corner", "elsewhere"]).optional(),
     distanceToSupportMm: z.number().nonnegative().optional(),
+    /** When the lowest safety factor of the saved moments of a run over time occurs. */
+    worstMomentSeconds: z.number().optional(),
     regions: StressRegionsSchema.optional().catch(undefined)
   }).optional(),
   /** The body with the lowest safety factor and its material, where the bodies differ in strength. */
@@ -1450,7 +1452,11 @@ export const RunVariantRefSchema = RunVariantResultSchema.pick({
   kind: true,
   caseId: true,
   combinationId: true
-}).extend({ persistedSeparately: z.boolean().optional() });
+}).extend({
+  persistedSeparately: z.boolean().optional(),
+  /** What a case that is persisted separately gave, known without reading it. Results saved before it existed omit it. */
+  summary: ResultSummarySchema.optional().catch(undefined)
+});
 
 export const RunEventSchema = z.object({
   runId: z.string(),
@@ -1534,7 +1540,7 @@ export type RunVariantResult = Omit<z.infer<typeof RunVariantResultSchema>, "sum
   /** Values inside the part. Kept out of the schema: they are typed arrays, stored on this device only or encoded in a project file. */
   volumeStates?: ResultVolumeState[];
 };
-export type RunVariantRef = z.infer<typeof RunVariantRefSchema>;
+export type RunVariantRef = Omit<z.infer<typeof RunVariantRefSchema>, "summary"> & { summary?: ResultSummary };
 export type StressRegions = z.infer<typeof StressRegionsSchema>;
 export type StressCurve = z.infer<typeof StressCurveSchema>;
 export type StressRegion = keyof StressRegions;

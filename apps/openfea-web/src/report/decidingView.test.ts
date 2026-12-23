@@ -1,4 +1,6 @@
 import { describe, expect, test } from "vitest";
+import type { RunVariantResult } from "@openfea/schema";
+import type { AnalysisAnswer } from "../state/analysisAnswers";
 import type { Answer, Deciding } from "../state/answer";
 import type { ResultData } from "../state/resultSession";
 import { computedResults } from "../state/testSupport";
@@ -14,12 +16,18 @@ const withRegions = (regions: Record<string, number>) => ({
 }) as unknown as ResultData;
 
 describe("the picture of what decides", () => {
-  test("is of the load case that decides, and else of the one that is open", () => {
+  test("is of the load case that decides, and else of the one that is open", async () => {
     const side = { ...computedResults("run-1", 150), id: "side", name: "Side", kind: "case" };
     const two = { ...run, variants: [{ ...run, id: "down", name: "Down", kind: "case" }, side], variantRefs: [], activeVariantId: "down" } as unknown as ResultData;
-    expect(decidingData(two, answerWith({ quantity: "safety_factor", place: { variantId: "side" } }))).toMatchObject({ activeVariantId: "side", summary: { maxStress: 150 } });
-    expect(decidingData(two, answerWith({ quantity: "safety_factor", place: { variantId: "down" } }))).toBe(two);
-    expect(decidingData(two, null)).toBe(two);
+    const read = async (id: string) => (id === "side" ? side : Promise.reject(new Error("gone"))) as RunVariantResult;
+    expect(await decidingData(two, answerWith({ quantity: "safety_factor", place: { variantId: "side" } }), read)).toMatchObject({ activeVariantId: "side", summary: { maxStress: 150 } });
+    expect(await decidingData(two, answerWith({ quantity: "safety_factor", place: { variantId: "down" } }), read)).toBe(two);
+    expect(await decidingData(two, null, read)).toBe(two);
+    // Of a run over time one case is in memory. The limit that a case passes decides like a goal.
+    const one = { ...two, variants: two.variants.slice(0, 1), variantRefs: [{ id: "down", name: "Down", kind: "case", persistedSeparately: true }, { id: "side", name: "Side", kind: "case", persistedSeparately: true }] } as ResultData;
+    const stopped = (variantId: string) => ({ kind: "no", goals: [], figuresAreUnreal: false, limit: { found: "0.8", place: { variantId } } }) as unknown as AnalysisAnswer;
+    expect(await decidingData(one, stopped("side"), read)).toMatchObject({ activeVariantId: "side", variants: [{ id: "side" }] });
+    expect(await decidingData(one, stopped("lost"), read)).toBe(one);
   });
 
   test("marks the highest value of the quantity that decides", () => {

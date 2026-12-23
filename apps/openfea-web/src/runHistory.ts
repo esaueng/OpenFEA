@@ -1,7 +1,8 @@
-import { classifyResultProvenance, isBucklingResultSummary, isModalResultSummary, isThermalResultSummary, RUN_HISTORY_LIMIT } from "@openfea/schema";
+import { classifyResultProvenance, isBucklingResultSummary, isModalResultSummary, isStructuralResultSummary, isThermalResultSummary, RUN_HISTORY_LIMIT } from "@openfea/schema";
 import type { DisplayModel, Project, ResultFieldType, ResultSummary, RunHistoryRecord, SolveRecord, Study } from "@openfea/schema";
 import type { LocalResultBundle } from "./projectFile";
 import { describeRunSetup, runSetupChanges } from "./runSetup";
+import { yieldsAnywhere } from "./resultAssessment";
 import { setupFingerprint } from "./state/runInputs";
 import { formatResultNumber, resultValueForUnits, type UnitSystem } from "./unitDisplay";
 
@@ -28,7 +29,7 @@ const RUN_FIGURES = {
 } satisfies Record<string, RunFigureDefinition>;
 
 /** Kept to compare one mesh with another, and not a column of the table. */
-type ComparedFigureId = "coldest" | "plastic_strain";
+type ComparedFigureId = "coldest" | "plastic_strain" | "yield_load_factor";
 
 type RunFigureId = keyof typeof RUN_FIGURES;
 
@@ -36,7 +37,7 @@ export function runFigures(summary: ResultSummary): RunFigure[] {
   const figure = (id: RunFigureId | ComparedFigureId, value: number | undefined, units = ""): RunFigure[] =>
     value === undefined || !Number.isFinite(value) ? [] : [{ id, value, units }];
   if (isModalResultSummary(summary)) return figure("frequency", summary.modes[0]?.frequencyHz, "Hz");
-  if (isBucklingResultSummary(summary)) return figure("load_factor", summary.modes[0]?.loadFactor);
+  if (isBucklingResultSummary(summary)) return [...figure("load_factor", summary.modes[0]?.loadFactor), ...figure("yield_load_factor", summary.reference.yieldLoadFactor)];
   if (isThermalResultSummary(summary)) {
     return [
       ...figure("temperature", summary.maxTemperature, summary.temperatureUnits),
@@ -47,7 +48,7 @@ export function runFigures(summary: ResultSummary): RunFigure[] {
   return [
     ...figure("stress", summary.maxStress, summary.maxStressUnits),
     ...figure("displacement", summary.maxDisplacement, summary.maxDisplacementUnits),
-    ...figure("safety_factor", summary.safetyFactor > 0 ? summary.safetyFactor : undefined),
+    ...figure("safety_factor", summary.safetyFactor > 0 && !yieldsAnywhere(summary) ? summary.safetyFactor : undefined),
     ...figure("resonance", summary.frequencyResponse?.peakFrequencyHz, "Hz"),
     ...figure("plastic_strain", summary.nonlinear?.plasticity?.maxPlasticStrain)
   ];
@@ -82,11 +83,20 @@ function recordedMesh(solved: (Pick<SolveRecord["mesh"], "nodes" | "elements"> &
   return { nodes, elements, ...(elementType ? { elementType } : {}), ...(flaggedElements !== undefined ? { flaggedElements } : {}) };
 }
 
+export const ENVELOPE_NAME = "Envelope";
+
 /** A run of several load cases is recorded by its envelope: the worst value of any of them. */
 function summaryOfRun(bundle: LocalResultBundle): { summary: ResultSummary; caseName?: string } {
   const variants = bundle.variants ?? [];
   const envelope = variants.find((variant) => variant.kind === "envelope");
   if (envelope) return { summary: envelope.summary, caseName: envelope.name };
+  // A run over time has none, because its cases are kept one by one.
+  const cases = (bundle.variantRefs ?? []).flatMap(({ summary }) => (summary && isStructuralResultSummary(summary) ? [summary] : []));
+  if (cases.length > 1 && cases.length === bundle.variantRefs!.length) {
+    const highest = (key: "maxStress" | "maxDisplacement") => Math.max(...cases.map((summary) => summary[key]));
+    const summary = { ...cases[0]!, maxStress: highest("maxStress"), maxDisplacement: highest("maxDisplacement"), safetyFactor: Math.min(...cases.map(({ safetyFactor }) => safetyFactor)) };
+    return { summary, caseName: ENVELOPE_NAME };
+  }
   const shown = (bundle.variantRefs?.length ?? variants.length) > 1
     ? [...variants, ...(bundle.variantRefs ?? [])].find((variant) => variant.id === bundle.activeVariantId)
     : undefined;
@@ -124,6 +134,8 @@ export interface RunHistoryRow {
   nodes?: number;
   caseName?: string;
   loadFraction?: number;
+  /** The part yielded under less than the whole load, so its figures are those of no state it can be in. */
+  isUnreal?: boolean;
   /** The figures came with a project file. */
   fromFile?: boolean;
   /** One cell for each column; null where the run has no such figure. */
@@ -156,7 +168,8 @@ function runHistoryColumns(record: RunHistoryRecord | undefined, unitSystem: Uni
 
 /** `reference` is the run its figures and setup are compared with. */
 export function runHistoryRow(record: RunHistoryRecord, reference: RunHistoryRecord | undefined, columns: readonly RunHistoryColumn[], unitSystem: UnitSystem): RunHistoryRow {
-  // A part that gave way has its figures at a share of the load, which is not the same question.
+  // A part that was solved in part has its figures at a share of the load, which is not the same question.
+  const isUnreal = record.loadFraction !== undefined && record.figures.some(({ id }) => id === "plastic_strain");
   const comparable = reference && reference.loadFraction === record.loadFraction ? reference : undefined;
   return {
     runId: record.runId,
@@ -164,11 +177,12 @@ export function runHistoryRow(record: RunHistoryRecord, reference: RunHistoryRec
     ...(record.mesh ? { nodes: record.mesh.nodes } : {}),
     ...(record.caseName ? { caseName: record.caseName } : {}),
     ...(record.loadFraction !== undefined ? { loadFraction: record.loadFraction } : {}),
+    ...(isUnreal ? { isUnreal } : {}),
     ...(record.importedFromFile ? { fromFile: true } : {}),
     cells: columns.map(({ id }) => {
       const figure = record.figures.find((candidate) => candidate.id === id);
       const earlier = comparable?.figures.find((candidate) => candidate.id === id);
-      if (!figure) return null;
+      if (!figure || isUnreal) return null;
       const { value } = figureForUnits(figure, unitSystem);
       return {
         value: formatResultNumber(value),

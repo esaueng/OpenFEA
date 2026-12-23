@@ -42,6 +42,12 @@ export function openingResultFrameIndex(summary: ResultSummary, fields: readonly
   return peak.frameIndex;
 }
 
+/** When the lowest safety factor of the saved moments occurs. A moment without stress has a zero. */
+export function worstSavedMoment(summary: ResultSummary, fields: readonly ResultField[]): number | undefined {
+  const lowest = isStructuralResultSummary(summary) ? summary.safetyFactor : 0;
+  return fields.find(({ type, location, min }) => type === "safety_factor" && location === "element" && lowest > 0 && Math.abs(min - lowest) <= 1e-6 * lowest)?.timeSeconds;
+}
+
 export function hasDynamicPlaybackFrames(summary: Pick<StructuralResultSummary, "transient">, fields: ResultField[]): boolean {
   if (!summary.transient || !Number.isFinite(summary.transient.frameCount) || summary.transient.frameCount <= 1) return false;
   const framedFields = fields.filter((field) => typeof field.frameIndex === "number");

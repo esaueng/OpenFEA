@@ -12,7 +12,7 @@ import type { ResultMark, ViewMode } from "../workspaceViewTypes";
 import { resultStatement } from "./answerStrip";
 import type { PlaybackController } from "./playbackController";
 import { withPlainView } from "./navigation";
-import { resultsCameWithFile, type ResultData, type ResultSession } from "./resultSession";
+import { caseSummaries, resultsCameWithFile, type ResultData, type ResultSession } from "./resultSession";
 import { errorMessage, say, type WorkspaceRuntime } from "./runtime";
 import type { WorkspaceServices } from "./services";
 import { watch } from "./store";
@@ -271,7 +271,7 @@ export function createExportController(runtime: WorkspaceRuntime, services: Expo
         const target = await services.prepareBlobSaveToDisk(suggestedName, { description: "PDF report", accept: { "application/pdf": [".pdf"] } });
         if (target === "cancelled") return null;
         const answer = select.answer(state);
-        const reported = { ...shown, data: decidingData(shown.data, answer) };
+        const reported = { ...shown, data: await decidingData(shown.data, answer, (id) => services.getRunVariant(shown.session.runId, id)) };
         const cases = await casesOf(shown);
         const marks = decidingMarks(reported.data, answer);
         const captures = await captureFigures(shown, reported.data, marks);
@@ -292,10 +292,10 @@ export function createExportController(runtime: WorkspaceRuntime, services: Expo
   /** The load cases of the run with their values. One that can no longer be read has none. */
   async function casesOf({ session, data }: ShownResult): Promise<NonNullable<ReportInput["cases"]>> {
     const cases: Array<NonNullable<ReportInput["cases"]>[number]> = [];
-    for (const reference of data.variantRefs) {
-      const held = data.variants.find(({ id }) => id === reference.id);
-      const variant = held || resultsCameWithFile(session) ? held : await services.getRunVariant(session.runId, reference.id).catch(() => undefined);
-      cases.push({ ...reference, ...(variant ? { summary: variant.summary } : {}) });
+    for (const reference of caseSummaries(data)) {
+      const isUnread = !reference.summary && !resultsCameWithFile(session);
+      const summary = isUnread ? (await services.getRunVariant(session.runId, reference.id).catch(() => undefined))?.summary : reference.summary;
+      cases.push({ ...reference, ...(summary ? { summary } : {}) });
     }
     return cases;
   }

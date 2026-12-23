@@ -29,7 +29,7 @@ describe("the rule of the other analyses", () => {
     show({ ...dynamicResults("run").summary, provenance } as ResultSummary);
     expect(strip()).toEqual({ sentence: "Opening the stored results.", actions: [] });
     await vi.waitFor(() => expect(store.getState().answerRule.judge).not.toBeNull());
-    expect(strip()).toMatchObject({ sign: "undecided", word: "Undecided" });
+    expect(strip()).toMatchObject({ sign: "probable", word: "Probably" });
     stop();
   });
 
@@ -64,7 +64,7 @@ describe("a run that was stopped", () => {
     const { strip } = await stopped("dynamic_structural", { ...dynamicResults("run").summary, provenance } as ResultSummary);
     expect(strip()).toEqual({
       word: "Stopped", sentence: "Nothing of the stopped run was kept.",
-      reason: "Still shown is the run before it: Undecided. Safety factor 69 at the worst saved moment, asked 2.", actions: [{ id: "run_again" }]
+      reason: "Still shown is the run before it: Probably. Safety factor 69 at the worst saved moment, asked 2.", actions: [{ id: "run_again" }]
     });
     const changed = await stopped("static_stress", computedResults("run").summary);
     changed.store.update((state) => ({ ...state, results: { [changed.studyId]: { ...state.results[changed.studyId]!, outdatedBy: "Mesh quality set to ultra." } } }));
@@ -109,6 +109,13 @@ describe("one word everywhere", () => {
     expect(strip).toMatchObject({ word: answer.word, sentence: answer.sentence });
     expect(resultStatement({ answer: select.answer(state) })).toEqual(strip);
     expect(select.outline(state).find(({ target }) => target.kind === "study")!.note).toMatch(/^(Goal |Answer: )/);
+  });
+
+  test("a goal of a part that fails before it is missed in the outline and in the panel too", async () => {
+    const asked: AskedRun = { run: "buckling5", goal: { minLoadFactor: 2 }, change: (summary) => { summary.reference.yieldLoadFactor = 0.6; } };
+    const { state, select } = await workspaceOf(asked);
+    expect(select.strip(state)).toMatchObject({ word: "No" });
+    expect(select.outline(state).find(({ id }) => id === "section:goal" || id.endsWith(":goal"))).toMatchObject({ note: "Missed" });
   });
 
   test("a part that gives way is drawn without colours and keeps no figure in sight", async () => {

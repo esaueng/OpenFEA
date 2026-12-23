@@ -43,6 +43,17 @@ describe("the runs of a study", () => {
     expect(rows(render(withRun(opened, "run-2", 82))).map((row) => row.includes("from file"))).toEqual([false, true]);
   });
 
+  test("that were solved in part say how far, and only a part that yields has no figures", () => {
+    const partly = (figures: object[] = []) => {
+      const own = withRun(project, "run-1", 250);
+      return rows(render({ ...own, runHistory: own.runHistory!.map((record) => ({ ...record, loadFraction: 0.9996, figures: [...record.figures, ...figures] })) as Project["runHistory"] }))[0]!;
+    };
+    expect(partly()).toContain("Solved up to 99.9% of the load, and the figures are from the last state that held");
+    expect(partly()).toContain("250");
+    expect(partly([{ id: "plastic_strain", value: 0.1, units: "" }])).toContain("Solved up to 99.9% of the load, so it has no figures");
+    expect(partly([{ id: "plastic_strain", value: 0.1, units: "" }])).not.toContain("250");
+  });
+
   test("are all listed", () => {
     const many = Array.from({ length: 7 }, (_, index) => index).reduce((target, index) => withRun(target, `run-${index}`, 50 + index), project);
     expect(rows(render(many))).toHaveLength(7);

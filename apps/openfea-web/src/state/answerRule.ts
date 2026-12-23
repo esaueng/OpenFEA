@@ -14,6 +14,9 @@ export type StudyAnswer = Answer | AnalysisAnswer;
 
 export const isAnalysisAnswer = (answer: StudyAnswer): answer is AnalysisAnswer => "figuresAreUnreal" in answer;
 
+/** What the word of another analysis rests on: a limit of the part, or the goal that decides. */
+export const decidingPart = ({ limit, goals }: AnalysisAnswer) => limit ?? goals.find(({ decides }) => decides);
+
 /** The answer of a plain static study, with the points it leaves open. */
 export const staticAnswerOf = (answer: StudyAnswer | null): Answer | null => (answer && !isAnalysisAnswer(answer) ? answer : null);
 

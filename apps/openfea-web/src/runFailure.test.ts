@@ -16,6 +16,10 @@ test("a solve that did not settle is sent to its contacts, or to the supports wh
   expect(describeRunFailure(study(), "No.", "not-converged")).toEqual({ step: "supports", message: "No." });
 });
 
+test("a load that does not buckle the part is sent to its loads", () => {
+  expect(describeRunFailure(study(), "This load does not buckle the part.", "no-buckling-shape")).toEqual({ step: "loads", message: "This load does not buckle the part." });
+});
+
 test("other failures keep the solver's words, with the section to go to when there is one", () => {
   expect(describeRunFailure(study(), "Too large.", "factor-exceeds-memory")).toEqual({ step: "mesh", message: "Too large." });
   expect(describeRunFailure(study(), "Unknown.", undefined)).toEqual({ message: "Unknown." });

@@ -1,34 +1,33 @@
-import { assessResultFailure } from "@openfea/schema";
-import type { DisplayModel, FailureAssessment, ResultField, SafetyFactorStrength, StructuralResultSummary, Study } from "@openfea/schema";
+import { assessResultFailure, isStructuralResultSummary } from "@openfea/schema";
+import type { DisplayModel, FailureAssessment, ResultField, ResultSummary, SafetyFactorStrength, StructuralResultSummary, Study } from "@openfea/schema";
 import { drivenByImposedMotion } from "@openfea/study-core";
 import { formatPercent } from "./meshConvergenceAnalysis";
 import { canShowReverseLoadCapacity } from "./resultProvenance";
 import { formatResultNumber } from "./unitDisplay";
 
 /**
- * The strength verdict of a structural result. A part that yields sits at its
- * yield stress however much load is left, so for it the factor of safety no
- * longer measures the margin and the load it carried does.
+ * The strength verdict of a result without yielding: its safety factor, unless
+ * contact stopped the run before the full load.
  */
 export function assessStructuralResult(summary: StructuralResultSummary, strength: SafetyFactorStrength): FailureAssessment {
   const { nonlinear } = summary;
   if (nonlinear && nonlinear.loadFraction < 1) {
     return { status: "fail", title: "Gives way before the full load", message: `The part carries ${formatPercent(nonlinear.loadFraction)} of the applied load. ${nonlinear.warning ?? "Every value shown is at that share of the load."}` };
   }
-  if (nonlinear?.plasticity?.yieldedElements) {
-    const { maxPlasticStrain, yieldedElements, elementCount } = nonlinear.plasticity;
-    return {
-      status: "warning",
-      title: "Yields in places, carries the full load",
-      message: `${yieldedElements.toLocaleString()} of ${elementCount.toLocaleString()} elements yield, with plastic strain up to ${formatPlasticStrain(maxPlasticStrain)}. The part keeps a permanent set there.`
-    };
-  }
   return assessResultFailure(summary, strength);
+}
+
+/** Past its strength the stress stops rising, so its safety factor measures nothing any more. */
+export function yieldsAnywhere(summary: ResultSummary): boolean {
+  return isStructuralResultSummary(summary) && (summary.nonlinear?.plasticity?.yieldedElements ?? 0) > 0;
 }
 
 export function formatPlasticStrain(strain: number): string {
   return `${formatResultNumber(strain * 100)}%`;
 }
+
+/** The part of the load that a run reached, which never reads as all of it. */
+export const formatLoadReached = (fraction: number) => formatPlasticStrain(Math.min(Math.round(fraction * 1000) / 1000, 0.999));
 
 /** Two forces two degrees apart add up to within this of their magnitudes. */
 const SAME_DIRECTION_TOLERANCE = 1e-3;

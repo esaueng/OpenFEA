@@ -1,8 +1,9 @@
 import type { ResultSummary } from "@openfea/schema";
 import { describe, expect, test } from "vitest";
 import { nonlinearSummary } from "../newAnalysisFixtures";
+import type { AnalysisAnswer } from "./analysisAnswers";
 import type { ResultData } from "./resultSession";
-import { resultCases, resultQuantities } from "./resultView";
+import { judgedCases, resultCases, resultQuantities } from "./resultView";
 import { dynamicResults, staticResults } from "./testSupport";
 
 const labels = (summary: ResultSummary, fields = staticResults("run-1").fields) => resultQuantities(summary, fields, "von_mises").map(({ label }) => label);
@@ -51,6 +52,17 @@ describe("the load cases of a result", () => {
     // One whose stress outside the places left out is not known could be lower.
     const unknown = judged.map((item) => (item.variantId === "Both" ? { variantId: "Both", state: "open" as const } : item));
     expect(resultCases({ variants: all, variantRefs: all.map(({ id, name, kind }) => ({ id, name, kind })) } as unknown as Pick<ResultData, "variants" | "variantRefs">, 1, unknown).some(({ worst }) => worst)).toBe(false);
+  });
+
+  test("of a part that yields have what decides in place of a factor against yield", () => {
+    const judge = (answer: object, yields = true) => judgedCases(cases(), { kind: "no", checks: [], goals: [], figuresAreUnreal: false, ...answer } as unknown as AnalysisAnswer, yields);
+    const solved = [{ variantId: "Wind", found: "3 mm", value: 3, state: "missed" }, { variantId: "Dead", found: "1 mm", value: 1, state: "met" }];
+    const byMovement = judge({ goals: [{ key: "maxDisplacementMm", decides: true, cases: solved }] });
+    expect(byMovement.map(({ safetyFactor, found, worst, missed }) => [safetyFactor, found, worst, missed])).toEqual([[undefined, "1 mm", false, false], [undefined, "3 mm", true, true], [undefined, undefined, false, false], [undefined, undefined, false, false]]);
+    const gaveWay = judge({ figuresAreUnreal: true, limit: { place: { variantId: "Wind" } } });
+    expect(gaveWay.map(({ safetyFactor, missed }) => [safetyFactor, missed])).toEqual([[undefined, false], [undefined, true], [undefined, false], [undefined, false]]);
+    // Where nothing yields, the factor stays.
+    expect(judge({}, false)[1]!.safetyFactor).toBe("4");
   });
 
   test("are none for a single one", () => {

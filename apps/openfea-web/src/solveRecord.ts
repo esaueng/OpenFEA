@@ -3,6 +3,7 @@ import { bodyIdFromElementBlockName, bodyLabelForId, materialAssignmentForBody, 
 import { isModeShapeResultSummary, isStructuralResultSummary, isThermalResultSummary } from "@openfea/schema";
 import type { CustomMaterial, DisplayModel, ResultField, ResultSummary, RunVariantResult, SolveRecord, StressRegions, Study } from "@openfea/schema";
 import { moreLoaded, peakStressNode } from "./peakStressSite";
+import { worstSavedMoment } from "./resultFields";
 import { distancesOnSurface, locatePeakStress, mapStressRegions, regionPeaks, type StressRegionMap } from "./stressRegions";
 import { buildOpenFeaCoreModelForStudy } from "@openfea/core-adapter";
 import type { LocalSolveResult } from "./workers/performanceProtocol";
@@ -162,11 +163,13 @@ function stressRecord(
     : null;
   const nodalAverageAtPeak = peakIndex !== undefined ? finiteAtLeast(nodal?.values[peakIndex], 0) : undefined;
   const energyNormError = energyNormErrorOf(entries);
+  const worstMomentSeconds = worstSavedMoment(summary, fields);
   const elementStress = study.type === "static_stress" ? fields.find((field) => field.id === "stress-von-mises-element") : undefined;
   return {
     elementPeak: Math.abs(summary.maxStress),
     ...(nodalAverageAtPeak !== undefined ? { nodalAverageAtPeak } : {}),
     ...(energyNormError !== undefined ? { energyNormError } : {}),
+    ...(worstMomentSeconds !== undefined ? { worstMomentSeconds } : {}),
     ...(located ? {
       peakPointMm: located.pointMm,
       peakSite: located.site,

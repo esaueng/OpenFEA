@@ -27,8 +27,8 @@ test.each<[string, AskedRun, string, string, string, string | undefined]>([
   ["equations that are not solved", { ...HEAT, change: (summary) => { summary.solveRecord.equations.residual = 0.5; } }, "residual", "concern", "undecided", "Go to Mesh"],
   ["a movement of 7% of the part", { ...OVER_TIME, change: movesOfLength(0.07) }, "displacement_size", "open", "probably", undefined],
   ["a movement of 12% of the part", { ...OVER_TIME, change: movesOfLength(0.12) }, "displacement_size", "open", "undecided", undefined],
-  ["10 steps in one swing", { ...OVER_TIME, change: (summary) => { summary.transient.timeStep = 0.1 / 30.922767; } }, "time_step", "open", "probably", "Run with steps of 0.001617 s"],
-  ["4 steps in one swing", { ...OVER_TIME, change: (summary) => { summary.transient.timeStep = 0.25 / 30.922767; } }, "time_step", "open", "undecided", "Run with steps of 0.004042 s"],
+  ["10 steps in one swing", { ...OVER_TIME, change: (summary) => { summary.transient.timeStep = 0.1 / 30.922767; } }, "time_step", "open", "probably", "Run with steps of 0.0016 s"],
+  ["4 steps in one swing", { ...OVER_TIME, change: (summary) => { summary.transient.timeStep = 0.25 / 30.922767; } }, "time_step", "open", "undecided", "Run with steps of 0.0016 s"],
   ["contact that is only roughly settled", { ...YIELDING, other: "yieldMedium", change: (summary) => { summary.nonlinear.warning = "Contact forces are approximate."; } }, "contact_settled", "open", "probably", "Go to Connections"],
   ["natural frequencies that may be missing", { run: "harmonicFine", other: "harmonic", study: MEASURED, change: (summary) => { summary.frequencyResponse.warning = "Not every natural frequency was used."; } }, "range", "open", "probably", "Change the range"],
   ["a strength that is not known", { run: "buckling5", other: "buckling", goal: { minLoadFactor: 1 }, change: (summary) => { delete summary.reference.yieldLoadFactor; } }, "yield", "open", "probably", undefined]
@@ -40,6 +40,12 @@ test.each<[string, AskedRun, string, string, string, string | undefined]>([
   expect(reason.to).toBe(kind);
   expect(reason.buttons.map(({ label }) => label)).toEqual(button ? [button] : []);
 });
+
+const summaryAsAny = (run: AskedRun["run"]) => summaryOf(run) as Changeable;
+const timesTheFactor = (share: number) => (summary: Changeable) => {
+  summary.safetyFactor *= share;
+  for (const region of Object.values(summary.solveRecord.stress.regions) as Changeable[]) region.safetyFactor *= share;
+};
 
 function movesOfLength(share: number) {
   return (summary: Changeable) => {
@@ -81,11 +87,65 @@ describe("load over time", () => {
     expect(askRun({ ...OVER_TIME, change: almost }).buttons[0]!.label).toBe("Run to 10 s");
   });
 
+  describe.each(["ramp", "quasi_static"])("under a load that is full at the end (%s)", (loadProfile) => {
+    const ramped = (summary: Changeable) => { summary.transient.loadProfile = loadProfile; summary.transient.peakDisplacementTimeSeconds = summary.transient.endTime; };
+    const slowly = (summary: Changeable) => { summary.transient.endTime = 1; ramped(summary); };
+
+    test("the largest movement belongs at the end, so no longer run is asked for", () => {
+      const answer = askRun({ ...OVER_TIME, change: ramped });
+      expect(answer).toMatchObject({ kind: "yes", buttons: [] });
+      expect(check(answer, "late")).toEqual({ id: "late", state: "info", label: "After the end", value: "Not computed", detail: "The load is full at the end; what comes after is not computed." });
+    });
+
+    test("every run that is offered on the way leads to another word or another offer, and the last one settles it", () => {
+      const goal = { safetyFactor: 2, maxDisplacementMm: 30 };
+      let transient = { ...summaryAsAny("dynamic5").transient, timeStep: 0.005, outputInterval: 0.005 };
+      const told: string[] = [];
+      for (;;) {
+        const answer = askRun({ ...OVER_TIME, study: settings({}), goal, change: (summary) => { Object.assign(summary.transient, transient); ramped(summary); } });
+        told.push(said(answer));
+        const next = answer.buttons.find(({ action }) => action.id === "run_with_settings")?.action;
+        if (next?.id !== "run_with_settings") break;
+        expect(next.settings).not.toHaveProperty("endTime");
+        transient = { ...transient, ...next.settings };
+        expect(told.length).toBeLessThan(4);
+      }
+      expect(new Set(told).size).toBe(told.length);
+      expect(told.at(-1)).toMatch(/^Probably\./);
+    });
+
+    test("damping only counts by how far the part swings about the load", () => {
+      const asked = (maxDisplacementMm: number, change = slowly) => askRun({ ...OVER_TIME, study: settings({}), change, goal: { maxDisplacementMm } });
+      // Over 31 swings that is half a percent to either side.
+      expect(asked(10.924899 * 1.02)).toMatchObject({ kind: "yes" });
+      expect(check(asked(1000), "damping")).toMatchObject({ state: "info", detail: "The load comes on so slowly that the part hardly swings, so damping changes little." });
+      expect(asked(10.924899 * 1.009)).toMatchObject({ kind: "undecided" });
+      // Over three swings it is a twentieth.
+      expect(asked(10.924899 * 1.08, ramped)).toMatchObject({ kind: "undecided", line: "With less damping it could miss. The 2% is an assumption." });
+      expect(asked(1000, ramped)).toMatchObject({ kind: "probably", line: "The 2% damping is an assumption, and how far the part swings depends on it." });
+    });
+  });
+
+  test("a load that rises and falls once is another load over a longer time, so none is offered", () => {
+    const answer = askRun({ ...OVER_TIME, change: (summary) => { summary.transient.loadProfile = "half_sine"; summary.transient.peakDisplacementTimeSeconds = 0.1; } });
+    expect(answer).toMatchObject({ kind: "undecided", line: "The movement is still growing at the last moment, and what comes after is not computed.", buttons: [] });
+  });
+
+  test("a step that is far too long is told as such, and one press gives the one that follows a swing", () => {
+    const steps = (perSwing: number, loadProfile = "step") => (summary: Changeable) => { Object.assign(summary.transient, { timeStep: 1 / perSwing / 30.922767, loadProfile }); };
+    // Asked 2 and found 5.865 this once read "too close to the goal", and half the step came time after time.
+    const answer = askRun({ ...OVER_TIME, goal: { safetyFactor: 2 }, change: (summary) => { timesTheFactor(5.865 / 8.0184003)(summary); steps(3)(summary); }, result: worstAt(0.016) });
+    expect(answer).toMatchObject({ kind: "undecided", line: "With 3 steps in one swing the calculation can be off by more than what is left to the goal.", buttons: [{ label: "Run with steps of 0.0016 s" }] });
+    // Under a slow load there is hardly a swing to follow.
+    const slow = askRun({ ...OVER_TIME, goal: { maxDisplacementMm: 11.5 }, change: (summary) => { steps(3, "ramp")(summary); summary.transient.endTime = 1; } });
+    expect(slow).toMatchObject({ kind: "probably", buttons: [{ label: "Run with steps of 0.0016 s" }] });
+  });
+
   test("a goal within what the time step can be off by is undecided", () => {
     // 20.2 steps in one swing leave 2% of the 10.92 mm; the meshes leave 0.8%.
     const measured = (share: number) => askRun({ ...OVER_TIME, goal: { maxDisplacementMm: 10.924899 * share }, change: (summary) => { summary.transient.timeStep = 0.0016; } });
     expect([0.978, 0.982, 1.018, 1.022].map((share) => measured(share).kind)).toEqual(["no", "undecided", "undecided", "yes"]);
-    for (const share of [0.982, 1.018]) expect(measured(share)).toMatchObject({ line: "It is too close to the goal: a shorter time step could still change the word.", buttons: [{ action: { id: "run_with_settings", settings: { timeStep: 0.0008 } } }] });
+    for (const share of [0.982, 1.018]) expect(measured(share)).toMatchObject({ line: "It is too close to the goal: a shorter time step could still change the word.", buttons: [{ action: { id: "run_with_settings", settings: { timeStep: 0.0013 } } }] });
     // It goes with the square of the step.
     const half = askRun({ ...OVER_TIME, goal: { maxDisplacementMm: 10.924899 * 1.01 }, change: (summary) => { summary.transient.timeStep = 0.0008; } });
     expect(half.kind).toBe("yes");
@@ -108,7 +168,7 @@ describe("load over time", () => {
     });
     expect(at(0.59)).toMatchObject({ kind: "no", line: "That is the first swing after the load starts." });
     expect(at(0.75).kind).toBe("undecided");
-    expect(at(0.59, "ramp")).toMatchObject({ kind: "no", line: "It was 10.9 mm on the coarser mesh." });
+    expect(at(0.59, "ramp").line).not.toContain("first swing");
   });
 
   test("without damping the first swing goes further, and a later one further still", () => {
@@ -253,10 +313,17 @@ describe("frequency response", () => {
     expect(asked(0.08, first, 0.5)).toMatchObject({ kind: "no", line: "That is with 8% damping, which is assumed." });
   });
 
+  test("a damping that was entered is asked where it comes from, not for a number again", () => {
+    const own = (summary: any) => { summary.frequencyResponse.dampingRatio = 0.03; };
+    const damping = (change?: AskedRun["change"]) => askRun({ run: "harmonicFine", goal: { maxDisplacementMm: 1.3 }, change }).buttons[0];
+    expect(damping()).toMatchObject({ label: "Enter the damping", action: { key: "dampingRatio" } });
+    expect(damping(own)).toMatchObject({ label: "Go to that setting", action: { key: "dampingMeasured" } });
+  });
+
   test("with less damping the largest swing moves onto the natural frequency", () => {
     // Solved: 20% damping swings 0.12677 mm at 577.3 Hz, and 7.1% swings 0.3499 mm at 601.
     const answer = asked(0.2, 577.3 / 601.9 * first, 0.3169 / 0.12677);
-    expect(answer.line).toBe("It holds as long as the damping is above 7.9%. The 20% is an assumption.");
+    expect(answer.line).toBe("It holds as long as the damping is above 7.9%. If the 20% was measured on the part, tick that in Solver settings.");
   });
 
   test("the same holds for a part that yields", () => {

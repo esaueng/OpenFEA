@@ -1,6 +1,6 @@
 import { solverSurfaceMeshFromModel } from "@openfea/core";
 import { manufacturingProcessForId, normalizeManufacturingParameters, resolveMaterial } from "@openfea/materials";
-import { isModeShapeResultSummary, isStructuralResultSummary, isThermalResultSummary } from "@openfea/schema";
+import { isBucklingResultSummary, isModeShapeResultSummary, isStructuralResultSummary, isThermalResultSummary } from "@openfea/schema";
 import type { Project, ResultField, Study } from "@openfea/schema";
 import { printLayerOrientationForViewer } from "../appShellState";
 import { assignedFaceTintsForStudy } from "../assignedFaceTints";
@@ -15,10 +15,11 @@ import { automaticResultFieldRange, DEFAULT_RESULT_COLOR_SCALE_SETTING } from ".
 import { derivedStressFieldsForComponent, governingVariantIdForProbe, resolveResultProbe, selectActiveResultField, semanticResultFieldKey, type ResolvedResultProbe } from "../resultSelection";
 import { geometryProblems, studyDiagnostics } from "../runReadiness";
 import { resolvedDeformation } from "../resultDeformation";
+import { yieldsAnywhere } from "../resultAssessment";
 import { shouldBlockPreviewResultsForDisplayModel } from "../resultProvenance";
 import { rebaseSafetyFactorFields, rebaseSafetyFactorSummary, resolveSafetyFactorBasis, stressLimitOf } from "../safetyFactorBasis";
 import { sectionContours as sectionContoursFor } from "../sectionContours";
-import { displayModelForUnits, formatResultMetric, resultFieldForUnits, resultSummaryForUnits, type UnitSystem } from "../unitDisplay";
+import { displayModelForUnits, formatDisplayNumber, formatResultMetric, resultFieldForUnits, resultSummaryForUnits, type UnitSystem } from "../unitDisplay";
 import { workspaceNoticeFor } from "../workspaceNotice";
 import type { PrintLayerOrientation, ResultMode, ViewMode } from "../workspaceViewTypes";
 import { answerFor, type LeftOutWithin } from "./answer";
@@ -31,9 +32,9 @@ import { goalOf } from "./goals";
 import { entryOf, quantityAtArrow } from "./entryCommands";
 import { meshCheckOf } from "./meshCheck";
 import { knownNaturalFrequencies } from "./naturalFrequencies";
-import type { ResultData } from "./resultSession";
+import { caseSummaries, type ResultData } from "./resultSession";
 import { positionsOf } from "./positions";
-import { resultCases, resultQuantities, resultShapes, type ResultCase, type ResultQuantity, type ResultShape } from "./resultView";
+import { judgedCases, resultCases, resultQuantities, resultShapes, shapeQuantityLabel, type ResultCase, type ResultQuantity, type ResultShape } from "./resultView";
 import { outlineRows, type OutlineRow } from "./outline";
 import { createSelector } from "./store";
 import { studyToTakeOver } from "./studyCommands";
@@ -138,6 +139,16 @@ export function createWorkspaceSelectors() {
         ...(stressComponent === "von_mises" ? { stress: `${peak} ${formatResultMetric(summary.maxStress, summary.maxStressUnits)}` } : {}),
         displacement: `${peak} ${formatResultMetric(summary.maxDisplacement, summary.maxDisplacementUnits)}`
       };
+    }
+  );
+
+  /** The name of the shown shape, or the frequency that a frequency response is drawn at. */
+  const shownState = createSelector(
+    (state: WorkspaceState) => [resultData(state)?.summary],
+    (summary): { shape?: string; frequency?: string } => {
+      if (!summary) return {};
+      if (isModeShapeResultSummary(summary)) return { shape: shapeQuantityLabel(isBucklingResultSummary(summary)) };
+      return isStructuralResultSummary(summary) && summary.frequencyResponse ? { frequency: `at ${formatDisplayNumber(summary.frequencyResponse.peakFrequencyHz)} Hz, where it moves most` } : {};
     }
   );
 
@@ -284,8 +295,7 @@ export function createWorkspaceSelectors() {
     (data, factor, said) => {
       if (!data) return NO_CASES;
       if (!said || !isAnalysisAnswer(said)) return resultCases(data, factor, said?.cases);
-      const missed = new Set(said.goals.flatMap(({ cases: solved }) => solved.filter(({ state }) => state === "missed").map(({ variantId }) => variantId)));
-      return resultCases(data, factor).map((item) => (missed.has(item.id) ? { ...item, missed: true } : item));
+      return judgedCases(resultCases(data, factor), said, caseSummaries(data).some(({ summary }) => summary !== undefined && yieldsAnywhere(summary)));
     }
   );
   const shapes = createSelector(
@@ -430,9 +440,9 @@ export function createWorkspaceSelectors() {
   const reportDisabled = (state: WorkspaceState) => isSolverRunning(state) || state.mesh.convergence !== null || Boolean(resultsOutdatedBy(state));
   /** The strip shows the first two, or all when it asks for something. */
   const answerActions = createSelector(
-    (state: WorkspaceState) => [strip(state)?.actions, study(state), state.navigation, canRun(state), unitSystem(state), state.exports.report.busy, reportDisabled(state)],
-    (actions, active, { activeStep, openEntry }, runnable, units, busy, disabled) => (actions && active
-      ? answerButtons(actions, { study: active, activeStep, openEntry, canRun: runnable, unitSystem: units, report: { busy, disabled } })
+    (state: WorkspaceState) => [strip(state)?.actions, study(state), state.navigation, canRun(state), unitSystem(state), state.exports.report.busy, reportDisabled(state), resultFields(state).length > 0],
+    (actions, active, { activeStep, openEntry }, runnable, units, busy, disabled, hasPictures) => (actions && active
+      ? answerButtons(actions.filter(({ id }) => id !== "report" || hasPictures), { study: active, activeStep, openEntry, canRun: runnable, unitSystem: units, report: { busy, disabled } })
       : NO_BUTTONS)
   );
   /** The others, for the result panel, which has the open points and the report in places of their own. */
@@ -484,7 +494,7 @@ export function createWorkspaceSelectors() {
   return {
     project, displayModel, study, unitSystem, resultData, runId, resultFields, resultsOutdatedBy,
     displayModelForUi, selectedFace, workingFaceIds, workingFaces, additionalFaceIds,
-    safetyFactorBasis, basisSummary, basisFields, resultSummaryForUi, resultFieldsForUi, resultPeaks,
+    safetyFactorBasis, basisSummary, basisFields, resultSummaryForUi, resultFieldsForUi, resultPeaks, shownState,
     frameIndexes, visualFramePosition, visualOrdinalPosition, visibleFields, playbackCacheKey,
     activeResultSelection, resultDisplayEligible, canonicalField, colorScaleKey, colorScale, resolvedProbes, sectionContours, automaticDeformationFactor,
     viewMode, drawnView, quantities, cases, shapes, positions, bentShape, drawnBent, showsModes,
