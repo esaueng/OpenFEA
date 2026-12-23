@@ -59,10 +59,14 @@ describe("result legend", () => {
     expect(html).toContain("Line marks SF = 1: below it the part breaks");
   });
 
-  test("shows the deformation and the outdated notice it is given", () => {
-    const html = markup({ deformationLabel: "Deformation: x200 (exaggerated)", stale: true });
-    expect(html).toContain("Deformation: x200 (exaggerated)");
-    expect(html).toContain("Outdated: the study changed since this run.");
+  test("shows the deformation it is given", () => {
+    expect(markup({ deformationLabel: "Deformation: x200 (exaggerated)" })).toContain("Deformation: x200 (exaggerated)");
+  });
+
+  test("leaves out the values at the quarters where they would run into the ends", () => {
+    const quarters = (max: number) => markup({ resultFields: [{ ...stressField, values: [20, max], min: 20, max }] }).match(/legend-tick-quarter/g)?.length ?? 0;
+    expect(quarters(80)).toBe(2);
+    expect(quarters(16079.3)).toBe(0);
   });
 });
 

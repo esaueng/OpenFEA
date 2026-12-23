@@ -3,6 +3,7 @@ import { RESULT_FIELDS } from "@openfea/study-core";
 import { type ResolvedResultColorScale, SAFETY_FACTOR_FIXED_RANGE, SAFETY_FACTOR_LIMIT } from "../../../resultColorScale";
 import { formatDeformationFactor, type SurfaceDeformation } from "../../../resultDeformation";
 import { formatResultValue } from "../../../resultFields";
+import { resultQuantityLabel } from "../../../state/resultView";
 import { lengthForUnits, stressForUnits, type UnitSystem } from "../../../unitDisplay";
 import type { ResultMode, StressComponent } from "../../../workspaceViewTypes";
 
@@ -133,14 +134,7 @@ export function resultLegendKeyboardResize(
 export type SafetyFactorLegendBasis = { shortLabel: string; limitNote: string };
 
 export function resultLegendTitle(resultMode: ResultMode, stressComponent: StressComponent, safetyFactorBasis?: Pick<SafetyFactorLegendBasis, "shortLabel">): string {
-  if (resultMode === "stress") {
-    if (stressComponent === "principal_max") return "Principal stress σ₁";
-    if (stressComponent === "principal_min") return "Principal stress σ₃";
-    if (stressComponent === "max_shear") return "Maximum shear stress";
-    return "Von Mises stress";
-  }
-  if (resultMode === "mode_shape") return "Normalized mode shape";
-  const { label } = RESULT_FIELDS[resultMode];
+  const label = resultQuantityLabel(resultMode, stressComponent);
   return resultMode === "safety_factor" && safetyFactorBasis ? `${label} (${safetyFactorBasis.shortLabel})` : label;
 }
 
@@ -171,8 +165,8 @@ function isNodalResult(resultMode: ResultMode): boolean {
 
 /** The headline peak with where it was taken: element peaks are not averaged, so for those
  *  the number can exceed the contour's own maximum. */
-export function legendPeakText(peakLabel: string, resultMode: ResultMode): string {
-  return `${peakLabel} (${isNodalResult(resultMode) ? "nodal" : "element, unaveraged"})`;
+export function legendPeakText(peakLabel: string, resultMode: ResultMode, overLimit = false): string {
+  return `${peakLabel}${overLimit ? ", over the limit" : ""} (${isNodalResult(resultMode) ? "nodal" : "element, unaveraged"})`;
 }
 
 export const RESULT_LEGEND_MIN_WIDTH = 280;

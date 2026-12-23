@@ -5,7 +5,7 @@ import type { ThreeEvent } from "@react-three/fiber";
 import { useContext, useMemo } from "react";
 import * as THREE from "three";
 import type { SolverSurfaceMesh } from "../../../projectFile";
-import { resultColorForValue as colorForScaleValue } from "../../../resultColorScale";
+import { RESULT_ABOVE_RANGE_COLOR, resultColorForValue as colorForScaleValue } from "../../../resultColorScale";
 import { formatResultValue } from "../../../resultFields";
 import { barycentricPoint, type ResolvedResultProbe, resolveResultProbe, type ResultProbeAnchor, type ResultProbePin } from "../../../resultSelection";
 import { solverSurfaceResultFields } from "../../../solverSurfaceFields";
@@ -189,18 +189,20 @@ export function resultPeakCalloutPoint({
 
 export function ResultPeakCallout({
   label,
+  overLimit,
   ...placement
-}: Parameters<typeof resultPeakCalloutPoint>[0] & { label?: string }) {
+}: Parameters<typeof resultPeakCalloutPoint>[0] & { label?: string; overLimit: boolean }) {
   const point = label ? resultPeakCalloutPoint(placement) : null;
   if (!point) return null;
+  const color = overLimit ? RESULT_ABOVE_RANGE_COLOR : undefined;
   // The legend carries the same text for assistive technology; this is its on-model pointer.
   // It stays under the legend, whose controls it would cover on a narrow screen.
   return (
     <SectionCulled anchor={point}>
       <Html position={point} zIndexRange={[1, 0]} pointerEvents="none">
         <span className="result-peak-callout" aria-hidden="true">
-          <span className="result-peak-callout-dot" />
-          <span className="result-peak-callout-label">{label}</span>
+          <span className="result-peak-callout-dot" style={{ background: color }} />
+          <span className="result-peak-callout-label" style={{ borderColor: color }}>{label}{overLimit ? <><br />over the limit</> : null}</span>
         </span>
       </Html>
     </SectionCulled>

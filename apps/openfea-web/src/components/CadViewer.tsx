@@ -264,6 +264,7 @@ export function CadViewer(props: CadViewerProps) {
                 surfaceMesh={props.surfaceMesh}
                 location={resultPeakLocationForMode(props.resultPeakLocations, props.resultMode, stressComponent)}
                 label={props.resultPeaks?.[props.resultMode]}
+                overLimit={Boolean(props.colorScaleControl?.overLimit)}
                 footprint={solverSurfaceFootprint}
                 displacementField={solverSurfaceResult.displacementField}
                 vectorScale={deformation.vectorScale}
@@ -375,11 +376,11 @@ export function CadViewer(props: CadViewerProps) {
           surfaceMesh={props.surfaceMesh}
           deformationLabel={legendDeformationLabel(deformation, props.resultMode, props.stressExaggeration)}
           peakLabel={props.resultPeaks?.[props.resultMode]}
-          stale={props.resultsStale}
           safetyFactorBasis={props.safetyFactorBasis}
           scaleControls={props.colorScaleControl && props.onColorScaleChange && props.onScaleEnd ? {
             control: props.colorScaleControl,
             busy: props.captureBusy === true,
+            singleKeys: props.singleKeys === true,
             onColorScaleChange: props.onColorScaleChange,
             onScaleEnd: props.onScaleEnd
           } : undefined}

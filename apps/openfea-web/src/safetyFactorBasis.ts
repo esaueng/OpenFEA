@@ -210,22 +210,26 @@ export interface StressLimit {
   /** "Yield strength". */
   name: string;
   pascals: number;
+  /** Whether the highest element value is over it. */
+  exceeded: boolean;
 }
 
 /** The project can have another material now than the one the run was solved with. */
 const LIMIT_TOLERANCE = 0.01;
 
 /**
- * The von Mises stress at which the shown safety factor is 1: where the color
- * scale can end. `summary` is re-based to `basis`. None where the bodies differ
- * in strength, or where the run was solved with another strength.
+ * The von Mises stress at which the shown safety factor is 1, where the color
+ * scale can end, or why there is none. `summary` is re-based to `basis`.
  */
-export function stressLimitOf(summary: ResultSummary | null, basis: ResolvedSafetyFactorBasis): StressLimit | null {
+export function stressLimitOf(summary: ResultSummary | null, basis: ResolvedSafetyFactorBasis): StressLimit | { missing: string } | null {
+  if (!summary || !isStructuralResultSummary(summary)) return null;
   const pascals = basis.strengthPascals ?? basis.yieldPascals;
-  if (!summary || !isStructuralResultSummary(summary) || pascals === undefined || !isUsableFactor(pascals)) return null;
-  const solvedWith = Number(summary.safetyFactor) * pressureToPascals(summary.maxStress, summary.maxStressUnits);
-  if (!(Math.abs(solvedWith - pascals) <= LIMIT_TOLERANCE * pascals)) return null;
-  return { name: basis.options.find((option) => option.strength === basis.strength)!.label, pascals };
+  if (pascals === undefined || !isUsableFactor(pascals)) return { missing: "no single strength is known for the whole part" };
+  const safetyFactor = Number(summary.safetyFactor);
+  if (!(safetyFactor > 0)) return { missing: "this result has no safety factor" };
+  const solvedWith = safetyFactor * pressureToPascals(summary.maxStress, summary.maxStressUnits);
+  if (!(Math.abs(solvedWith - pascals) <= LIMIT_TOLERANCE * pascals)) return { missing: "the run was solved with another strength" };
+  return { name: basis.options.find((option) => option.strength === basis.strength)!.label, pascals, exceeded: safetyFactor < 1 };
 }
 
 /** What a safety factor below 1 exceeds on each basis, for sentences. */

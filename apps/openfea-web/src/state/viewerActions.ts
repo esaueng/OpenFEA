@@ -10,7 +10,7 @@ import type { WorkspaceRuntime } from "./runtime";
 import { patchSlice, withMessage, type DraftState, type ViewerState } from "./workspaceState";
 
 /** Fields a control sets directly, with nothing else to keep in step. */
-type ViewerSettings = Partial<Pick<ViewerState, "viewMode" | "projectionMode" | "resultMode" | "stressComponent" | "sectionPlane" | "stressExaggeration" | "deformationScaleMode" | "showElementEdges" | "showWorstMeshElements" | "highlightedBodyId" | "renderBounds">>;
+type ViewerSettings = Partial<Pick<ViewerState, "viewMode" | "projectionMode" | "resultMode" | "stressComponent" | "sectionPlane" | "stressExaggeration" | "deformationScaleMode" | "showWorstMeshElements" | "highlightedBodyId" | "renderBounds">>;
 
 export function createViewerActions({ store, select }: WorkspaceRuntime) {
   return {
@@ -69,7 +69,7 @@ export function createViewerActions({ store, select }: WorkspaceRuntime) {
         const key = select.colorScaleKey(state);
         const setting = key ? colorScaleSettings[key] : undefined;
         return patchSlice(state, "viewer", {
-          ...(select.colorScale(state).control?.limitLabel ? { scaleToLimit: end === "limit" } : {}),
+          ...(select.colorScale(state).control?.limit ? { scaleToLimit: end === "limit" } : {}),
           ...(key && setting ? { colorScaleSettings: { ...colorScaleSettings, [key]: { rangeMode: "auto", bands: setting.bands } } } : {})
         });
       });

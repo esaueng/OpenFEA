@@ -2247,7 +2247,7 @@ img {
   min-height: 1.15em;
   margin-top: calc(2px * var(--analysis-legend-scale, 1));
   color: var(--color-text-muted);
-  font-size: calc(var(--fs-mini) * var(--analysis-legend-scale, 1));
+  font-size: calc(var(--fs-sm) * max(1, var(--analysis-legend-scale, 1)));
   line-height: 1.15;
 }
 
@@ -2300,6 +2300,7 @@ img {
 
 .analysis-legend .legend-unit {
   flex: none;
+  margin-right: auto;
   color: var(--color-text-muted);
 }
 
@@ -5261,15 +5262,6 @@ button:disabled,
     padding: 0 var(--sp-25);
   }
 
-  /* The base rule pairs min-width: 280px with max-width: calc(100% - 24px). At 375px the
-     viewer is 297px wide, so the max computes to 273px and the min wins — the card renders
-     at 280px, 94% of the viewer it is supposed to be annotating, wider than its own safety
-     valve. Dropping the floor here lets the clamp actually clamp. The base 280px stays
-     (appCss.test.ts pins it, and resultLegendContentScale's JS defaults are keyed to it). */
-  .analysis-legend {
-    min-width: 0;
-  }
-
   /* Two-up leaves ~130px per column here, which splits a value from its unit across
      two lines. One column, full width, keeps each figure on one line. */
   .result-headline {
@@ -5399,36 +5391,8 @@ button:disabled,
     min-height: var(--control-h-touch);
   }
 
-  /* The legend covered ~35% of a 312x490 viewer. The reading (field, bar, ticks, peak)
-     stays; the mesh-count line goes. */
-  .analysis-legend .legend-meta {
-    display: none;
-  }
-
-  /* The scale is the last row here; keep its top value off the resize grip. */
-  .analysis-legend {
-    min-height: 0;
-    padding-bottom: var(--sp-5);
-  }
-
-  /* The legend and the view cube covered much of a 390px viewer. The legend starts
-     smaller (its content scales with the same variable a resize sets) and the basis
-     line goes; a user resize still overrides both inline. */
-  .analysis-legend {
-    --analysis-legend-scale: 0.82;
-    width: min(250px, calc(100% - 24px));
-  }
-
-  .analysis-legend .legend-basis {
-    display: none;
-  }
-
   /* The peak is marked on the part and heads the panel below. */
   .status-groups > .status-summary {
-    display: none;
-  }
-
-  .analysis-legend .legend-peak {
     display: none;
   }
 }
@@ -6104,17 +6068,6 @@ button:disabled,
 .legend-peak {
   display: block;
   margin-top: var(--sp-1);
-  color: var(--color-warning);
-  font-size: var(--fs-xs);
-}
-
-/* 2026-09 review D4: outdated results stay viewable, and say so. */
-.legend-stale {
-  display: block;
-  margin-bottom: var(--sp-1);
-  padding: 2px var(--sp-1);
-  border-radius: var(--radius-sm);
-  background: color-mix(in srgb, var(--color-warning) 18%, transparent);
   color: var(--color-warning);
   font-size: var(--fs-xs);
 }

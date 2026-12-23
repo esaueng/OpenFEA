@@ -59,9 +59,9 @@ describe("legend scale", () => {
     expect(resultLegendTitle("temperature", "principal_max")).toBe("Temperature");
     expect(resultLegendTitle("heat_flux", "principal_max")).toBe("Heat flux");
     // Sentence case everywhere; uppercase is reserved for CSS-transformed eyebrows.
-    expect(resultLegendTitle("stress", "von_mises")).toBe("Von Mises stress");
-    expect(resultLegendTitle("stress", "principal_max")).toBe("Principal stress σ₁");
-    expect(resultLegendTitle("stress", "max_shear")).toBe("Maximum shear stress");
+    expect(resultLegendTitle("stress", "von_mises")).toBe("Stress, von Mises");
+    expect(resultLegendTitle("stress", "principal_max")).toBe("Stress, σ₁");
+    expect(resultLegendTitle("stress", "max_shear")).toBe("Stress, max shear");
     expect(resultLegendTitle("safety_factor", "von_mises")).toBe("Safety factor");
   });
 
@@ -69,7 +69,7 @@ describe("legend scale", () => {
     expect(resultLegendTitle("safety_factor", "von_mises", { shortLabel: "yield, von Mises" })).toBe("Safety factor (yield, von Mises)");
     expect(resultLegendTitle("safety_factor", "von_mises", { shortLabel: "ultimate, von Mises" })).toBe("Safety factor (ultimate, von Mises)");
     // Other modes are not qualified by the basis.
-    expect(resultLegendTitle("stress", "von_mises", { shortLabel: "yield, von Mises" })).toBe("Von Mises stress");
+    expect(resultLegendTitle("stress", "von_mises", { shortLabel: "yield, von Mises" })).toBe("Stress, von Mises");
   });
 });
 

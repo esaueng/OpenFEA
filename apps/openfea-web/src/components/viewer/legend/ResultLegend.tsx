@@ -1,17 +1,21 @@
 import type { MeshSummary, ResultField } from "@openfea/schema";
 import { type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, useContext, useId, useRef, useState } from "react";
+import { useMediaQuery } from "../../../hooks/useMediaQuery";
 import type { SolverSurfaceMesh } from "../../../projectFile";
 import { outOfRangeKey, resultScaleCssGradient, SAFETY_FACTOR_LIMIT, safetyFactorLimitPosition } from "../../../resultColorScale";
 import { isSolverSurfaceNodeField } from "../../../resultDeformation";
-import type { ResultColorScaleControl } from "../../../state/colorScale";
+import { formatResultValue } from "../../../resultFields";
 import type { UnitSystem } from "../../../unitDisplay";
 import type { ResultMode } from "../../../workspaceViewTypes";
+import { VIEWER_COMPACT_QUERY } from "../gizmo/viewCubeLayout";
 import { ResultColorScaleContext, StressComponentContext } from "../viewerContexts";
 import { legendMeshStats, legendPeakText, legendTickExponent, legendTickMultiplier, RESULT_LEGEND_MIN_HEIGHT, RESULT_LEGEND_MIN_WIDTH, RESULT_LEGEND_NO_VALUE, RESULT_LEGEND_VIEWPORT_INSET, resultColorScaleForField, resultLegendBasis, resultLegendContentScale, resultLegendFallbackUnit, resultLegendKeyboardResize, resultLegendRange, resultLegendResizeDimensions, type ResultLegendResizeDrag, type ResultLegendSize, type ResultLegendTick, resultLegendTicks, resultLegendTitle, type SafetyFactorLegendBasis, selectedResultField } from "./legendMath";
-import { type LegendScaleActions, LegendScaleControls, type ScaleEnd, ScaleEndField } from "./LegendScaleControls";
+import { type LegendScaleProps, type ScaleEnd, ScaleEndChoice, ScaleEndField, ScaleMenu } from "./LegendScaleControls";
 
 const RANGE_KEY_STYLE: CSSProperties = { display: "flex", flexWrap: "wrap", gap: "2px 12px" };
 const RANGE_SWATCH_STYLE: CSSProperties = { display: "inline-block", width: "1.4em", height: "0.7em", marginRight: "0.4em", borderRadius: 2 };
+/** Above this many characters the values at the quarters run into the ends. */
+const ROOMY_TICK_LENGTH = 7;
 
 export function ResultLegend({
   resultMode,
@@ -21,7 +25,6 @@ export function ResultLegend({
   surfaceMesh,
   deformationLabel,
   peakLabel,
-  stale = false,
   safetyFactorBasis,
   scaleControls
 }: {
@@ -32,13 +35,14 @@ export function ResultLegend({
   surfaceMesh?: SolverSurfaceMesh;
   deformationLabel?: string | null;
   peakLabel?: string;
-  stale?: boolean;
   safetyFactorBasis?: SafetyFactorLegendBasis;
   /** Lets the ends and the colors of the scale be changed. */
-  scaleControls?: LegendScaleActions & { control: ResultColorScaleControl; busy: boolean };
+  scaleControls?: Omit<LegendScaleProps, "fixedScale">;
 }) {
   const stressComponent = useContext(StressComponentContext);
   const contextColorScale = useContext(ResultColorScaleContext);
+  // On a narrow screen the scale is a band above the part, which it would cover otherwise.
+  const flat = useMediaQuery(VIEWER_COMPACT_QUERY);
   const legendRef = useRef<HTMLDivElement | null>(null);
   const resizeDragRef = useRef<ResultLegendResizeDrag | null>(null);
   const [legendSize, setLegendSize] = useState<ResultLegendSize | null>(null);
@@ -60,10 +64,14 @@ export function ResultLegend({
   const legendBasis = field ? resultLegendBasis(Boolean(surfaceField), field, resultMode) : null;
   const meshStats = legendMeshStats(meshSummary);
   const rangeKey = legendRange ? outOfRangeKey(colorScale) : { below: null, above: null };
+  const control = scaleControls?.control;
+  const endsAtLimit = control?.range === "limit";
+  const overLimit = control?.overLimit;
   const legendStyle = legendSize
     ? ({
         "--analysis-legend-scale": resultLegendContentScale(legendSize),
         height: `${legendSize.height}px`,
+        minHeight: "min-content",
         width: `${legendSize.width}px`
       } as CSSProperties & { "--analysis-legend-scale": number })
     : undefined;
@@ -111,12 +119,12 @@ export function ResultLegend({
     resizeDragRef.current = null;
     if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
   };
-  const endsAtLimit = scaleControls?.control.range === "limit";
+  const crowded = ticks?.some(({ label }) => label.length > ROOMY_TICK_LENGTH);
   const tick = ({ label, position, minor }: ResultLegendTick, end: ScaleEnd | null) => (scaleControls && end ? (
-    <button key={end} type="button" className={`legend-end ${end}`} aria-label={`${end === "lowest" ? "Lowest" : "Highest"} value of the scale: ${label}`} title="Click to type another value" disabled={scaleControls.busy} onClick={() => setEditedEnd(end)}>{label}</button>
+    <button key={end} type="button" className={`legend-end ${end}`} aria-label={`${end === "lowest" ? "Lowest" : "Highest"} value of the scale: ${formatResultValue(end === "lowest" ? scaleControls.control.displayMin : scaleControls.control.displayMax)} ${unit}`.trim()} title="Click to type another value" disabled={scaleControls.busy} onClick={() => setEditedEnd(end)}>{label}</button>
   ) : <span key={position} className={minor ? "legend-tick-quarter" : undefined} style={{ left: `${position * 100}%` }}>{label}</span>);
   function resetResultLegendSize(event: ReactMouseEvent<HTMLDivElement>) {
-    if ((event.target as Element).closest(".legend-values, .legend-end-field, .legend-choice")) return;
+    if ((event.target as Element).closest(".legend-values, .legend-choice, .legend-menu")) return;
     event.stopPropagation();
     resizeDragRef.current = null;
     setLegendSize(null);
@@ -150,6 +158,56 @@ export function ResultLegend({
     setLegendSize(next);
   };
 
+  const unitText = `${tickMultiplier ? `${tickMultiplier} ` : ""}${unit || "ratio"}`;
+  const scaleProps = scaleControls && { ...scaleControls, fixedScale: resultMode === "safety_factor" };
+  const deformationNote = deformationLabel ? <span className="legend-deformation-note">{deformationLabel}</span> : null;
+  const scale = (
+    <>
+      <div className="legend-scale" style={{ background: resultScaleCssGradient(colorScale) }}>
+        {ticks ? ticks.slice(1, -1).map((tick) => <i key={tick.position} className="legend-tick-mark" style={{ left: `${tick.position * 100}%` }} aria-hidden="true" />) : null}
+        {safetyLimit !== null ? <i className="legend-limit-mark" style={{ left: `${safetyLimit * 100}%` }} aria-hidden="true" /> : null}
+      </div>
+      {ticks ? (
+        <div className="legend-values" role="group" aria-label="Scale values from minimum to maximum">
+          {ticks.map((value, index) => (value.minor && crowded ? null : tick(value, index === 0 ? "lowest" : index === ticks.length - 1 ? "highest" : null)))}
+          {scaleControls && editedEnd ? <ScaleEndField key={editedEnd} end={editedEnd} control={scaleControls.control} unitSystem={unitSystem} onColorScaleChange={scaleControls.onColorScaleChange} onClose={() => setEditedEnd(null)} /> : null}
+        </div>
+      ) : (
+        <div className="legend-values legend-values-empty" role="group" aria-label="No result range">
+          <span>{RESULT_LEGEND_NO_VALUE}</span>
+        </div>
+      )}
+    </>
+  );
+  const showBelow = rangeKey.below && !endsAtLimit;
+  const showAbove = rangeKey.above && (!endsAtLimit || overLimit);
+  const keys = (
+    <>
+      {showBelow || showAbove ? (
+        <span className="legend-basis" style={RANGE_KEY_STYLE}>
+          {showBelow ? <span><i aria-hidden="true" style={{ ...RANGE_SWATCH_STYLE, background: rangeKey.below! }} />Below {ticks?.[0]?.label}</span> : null}
+          {showAbove ? <span><i aria-hidden="true" style={{ ...RANGE_SWATCH_STYLE, background: rangeKey.above! }} />{overLimit === "peak" && !flat ? "Over the limit, only the peak" : overLimit ? "Over the limit" : `Above ${ticks?.at(-1)?.label}`}</span> : null}
+        </span>
+      ) : null}
+      {safetyLimit !== null ? <span className="legend-limit-note"><i aria-hidden="true" />Line marks SF = {SAFETY_FACTOR_LIMIT}: {safetyFactorBasis?.limitNote ?? "below it the part yields"}</span> : null}
+    </>
+  );
+
+  if (flat) {
+    return (
+      <div className="legend-band">
+        <div className="legend-words">
+          <span className="legend-unit">{unitText}</span>
+          {deformationNote}
+          {keys}
+          {control?.limitMissing ? <span className="legend-basis">No limit shown: {control.limitMissing}.</span> : null}
+          {endsAtLimit ? <span className="legend-limit-name">{control?.limit?.label}</span> : null}
+        </div>
+        {scale}
+        {scaleProps ? <ScaleMenu {...scaleProps} withEnds /> : null}
+      </div>
+    );
+  }
   return (
     <div
       ref={legendRef}
@@ -173,38 +231,19 @@ export function ResultLegend({
         onLostPointerCapture={handleResizePointerEnd}
       />
       <span id={legendResizeHelpId} className="legend-resize-help">Arrow keys resize the legend, Shift for larger steps; Home restores the default size.</span>
-      {stale && <span className="legend-stale">Outdated: the study changed since this run. Re-run to update.</span>}
       {/* The field leads. Mesh counts used to be the bold first two lines, above a plain
           "Type:" that named what the colours meant. */}
       <div className="legend-heading">
         <strong className="legend-title">{title}</strong>
-        <span className="legend-unit">{tickMultiplier ? `${tickMultiplier} ` : ""}{unit || "ratio"}</span>
+        <span className="legend-unit">{unitText}</span>
+        {scaleProps ? <ScaleMenu {...scaleProps} withEnds={false} /> : null}
       </div>
-      {deformationLabel && <span className="legend-deformation-note">{deformationLabel}</span>}
-      <div className="legend-scale" style={{ background: resultScaleCssGradient(colorScale) }}>
-        {ticks ? ticks.slice(1, -1).map((tick) => <i key={tick.position} className="legend-tick-mark" style={{ left: `${tick.position * 100}%` }} aria-hidden="true" />) : null}
-        {safetyLimit !== null ? <i className="legend-limit-mark" style={{ left: `${safetyLimit * 100}%` }} aria-hidden="true" /> : null}
-      </div>
-      {ticks ? (
-        <div className="legend-values" role="group" aria-label="Scale values from minimum to maximum">
-          {ticks.map((value, index) => tick(value, index === 0 ? "lowest" : index === ticks.length - 1 ? "highest" : null))}
-          {scaleControls && editedEnd ? <ScaleEndField key={editedEnd} end={editedEnd} control={scaleControls.control} unitSystem={unitSystem} onColorScaleChange={scaleControls.onColorScaleChange} onClose={() => setEditedEnd(null)} /> : null}
-        </div>
-      ) : (
-        <div className="legend-values legend-values-empty" role="group" aria-label="No result range">
-          <span>{RESULT_LEGEND_NO_VALUE}</span>
-        </div>
-      )}
-      {scaleControls ? <LegendScaleControls {...scaleControls} fixedScale={resultMode === "safety_factor"} /> : null}
-      {rangeKey.below || rangeKey.above ? (
-        <span className="legend-basis" style={RANGE_KEY_STYLE}>
-          {rangeKey.below && !endsAtLimit ? <span><i aria-hidden="true" style={{ ...RANGE_SWATCH_STYLE, background: rangeKey.below }} />Below {ticks?.[0]?.label}</span> : null}
-          {rangeKey.above ? <span><i aria-hidden="true" style={{ ...RANGE_SWATCH_STYLE, background: rangeKey.above }} />{endsAtLimit ? "Over the limit" : `Above ${ticks?.at(-1)?.label}`}</span> : null}
-        </span>
-      ) : null}
-      {safetyLimit !== null ? <span className="legend-limit-note"><i aria-hidden="true" />Line marks SF = {SAFETY_FACTOR_LIMIT}: {safetyFactorBasis?.limitNote ?? "below it the part yields"}</span> : null}
-      {legendBasis ? <span className="legend-basis">{legendBasis}</span> : null}
-      {peakLabel && <span className="legend-peak">{legendPeakText(peakLabel, resultMode)}</span>}
+      {deformationNote}
+      {scale}
+      {scaleProps ? <ScaleEndChoice {...scaleProps} /> : null}
+      {keys}
+      {legendBasis ? <span className="legend-basis">{legendBasis}{overLimit === "peak" ? ", none over the limit" : ""}</span> : null}
+      {peakLabel && <span className="legend-peak">{legendPeakText(peakLabel, resultMode, Boolean(overLimit))}</span>}
       <span className="legend-meta">{meshStats.nodes} nodes · {meshStats.elements} elements</span>
     </div>
   );

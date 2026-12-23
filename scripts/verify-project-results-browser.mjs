@@ -196,10 +196,10 @@ async function run() {
   for (const [id, stress, displacement] of [['Side', '20', '0.4'], ['Down', '10', '0.1'], ['Side', '20', '0.4']]) {
     await waitFor(`the tab of ${id}`, () => clickText('.result-bar-cases button', id));
     await waitFor(`case ${id}`, () => evaluate(cdp, `document.querySelector('.result-bar-cases [aria-pressed="true"]')?.textContent.startsWith('${id}')`));
-    for (const [quantity, title, highest] of [['Displacement', 'Displacement', displacement], ['Stress, von Mises', 'Von Mises stress', stress]]) {
+    for (const [quantity, highest] of [['Displacement', displacement], ['Stress, von Mises', stress]]) {
       await waitFor('the menu of quantities', () => clickText('.result-bar > .result-bar-menu', ''));
       await waitFor(`the entry ${quantity}`, () => clickText('.popup-menu button', quantity));
-      await scaleEndsAt(title, highest);
+      await scaleEndsAt(quantity, highest);
     }
   }
   console.log('Result bar: the color scale follows the load case and the quantity.');

@@ -158,8 +158,8 @@ describe("app CSS", () => {
     expect(legendScale).toMatch(/height:\s*calc\(10px\s*\*\s*var\(--analysis-legend-scale,\s*1\)\)/);
     expect(legendScale).not.toMatch(/background:/);
     expect(css).not.toContain(".analysis-legend.safety-scale");
-    // Tick values sit at the legend's base size: at 0.9x they rendered below 10px.
-    expect(cssRule(".legend-values")).toMatch(/font-size:\s*calc\(var\(--fs-mini\)\s*\*\s*var\(--analysis-legend-scale,\s*1\)\)/);
+    // The values can be pressed and typed: they grow with the legend and never fall below the 12px step.
+    expect(cssRule(".legend-values")).toMatch(/font-size:\s*calc\(var\(--fs-sm\)\s*\*\s*max\(1,\s*var\(--analysis-legend-scale,\s*1\)\)\)/);
   });
 
   test("styles workspace keyboard shortcut hints", () => {

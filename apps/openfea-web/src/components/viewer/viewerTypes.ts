@@ -70,6 +70,8 @@ export interface CadViewerProps extends Partial<LegendScaleActions> {
   safetyFactorBasis?: SafetyFactorLegendBasis;
   /** What the scale of the shown result can end at, and what it ends at now. */
   colorScaleControl?: ResultColorScaleControl;
+  /** Whether keys without Ctrl are on, for the hints. */
+  singleKeys?: boolean;
   /** Where the solver located those peaks on the result surface mesh, when it did. */
   resultPeakLocations?: Partial<Record<"stress" | "displacement", ResultPeakLocation>>;
   resultPlaybackBufferCache?: PackedPreparedPlaybackCache | null;
@@ -94,10 +96,10 @@ export interface CadViewerProps extends Partial<LegendScaleActions> {
   onResultRenderBoundsChange?: (bounds: ResultRenderBounds | null) => void;
   onViewerInteractionChange?: (interacting: boolean) => void;
   onRegisterCapture?: (capture: (() => Promise<string>) | null) => void;
-}
-
   /** The scene holds what this view shows, so a capture has it. */
   onViewReady?: (viewMode: ViewMode) => void;
+}
+
 export type ModelSelectionHit = { face: DisplayFace; point: [number, number, number]; payloadObject?: PayloadObjectSelection; snapResult?: SnapResult | null };
 export type ModelPickHandlers = {
   onPointerMove?: (event: ThreeEvent<PointerEvent>) => void;

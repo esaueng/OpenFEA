@@ -69,6 +69,30 @@ describe("the command list", () => {
     expect(command("scale-end").unavailable).toBe("The colors already span this result");
     expect(command("report").unavailable).toBeUndefined();
   });
+
+  test("a result command shows a hidden result, so its effect is seen", async () => {
+    const { command, store, study, workspace } = await opened();
+    store.update((state) => ({ ...state, results: resultSessionReducer({}, { type: "completed", studyId: study().id, runId: "run-1", bundle: staticResults("run-1"), inputsSignature: "a", currentSignature: "a", elapsedMs: 1 }) }));
+    workspace.selection.goToStep("results");
+    for (const id of ["deformed", "result-mesh", "show:displacement"]) {
+      command("hide-result").run();
+      expect(store.getState().viewer.viewMode).toBe("model");
+      command(id).run();
+      expect(store.getState().viewer.viewMode, id).toBe("results");
+    }
+    expect(store.getState().viewer).toMatchObject({ showDeformed: true, showElementEdges: true, resultMode: "displacement" });
+  });
+
+  test("offers the way back to the fixed scale of the safety factor only from typed ends", async () => {
+    const { commands, command, store, study, workspace } = await opened();
+    store.update((state) => ({ ...state, results: resultSessionReducer({}, { type: "completed", studyId: study().id, runId: "run-1", bundle: staticResults("run-1"), inputsSignature: "a", currentSignature: "a", elapsedMs: 1 }) }));
+    command("show:safety_factor").run();
+    expect(commands().some(({ id }) => id === "scale-end")).toBe(false);
+    workspace.viewer.setColorScale({ rangeMode: "manual", bands: "continuous", manualMin: 0, manualMax: 3 });
+    expect(command("scale-end").label).toBe("Use the fixed scale");
+    command("scale-end").run();
+    expect(commands().some(({ id }) => id === "scale-end")).toBe(false);
+  });
 });
 
 describe("searching", () => {

@@ -230,21 +230,27 @@ describe("the stress limit of a result", () => {
   };
 
   test("is the strength the safety factor divides by", () => {
-    expect(limit(legacyStudy())).toEqual({ name: "Yield strength", pascals: 250e6 });
-    expect(limit(withBasis(legacyStudy(), { strength: "ultimate" }))).toEqual({ name: "Ultimate strength", pascals: 400e6 });
-    expect(limit(withBasis(legacyStudy(), { strength: "allowable", allowableStress: 100e6 }))).toEqual({ name: "Allowable stress", pascals: 100e6 });
+    expect(limit(legacyStudy())).toEqual({ name: "Yield strength", pascals: 250e6, exceeded: false });
+    expect(limit(withBasis(legacyStudy(), { strength: "ultimate" }))).toEqual({ name: "Ultimate strength", pascals: 400e6, exceeded: false });
+    expect(limit(withBasis(legacyStudy(), { strength: "allowable", allowableStress: 100e6 }))).toMatchObject({ name: "Allowable stress", pascals: 100e6 });
   });
 
-  test("is unknown for a run that was solved with another strength or has no safety factor", () => {
-    expect(limit(withMaterial(legacyStudy(), "mat-aluminum-6061"))).toBeNull();
-    expect(limit(legacyStudy(), { ...summary, safetyFactor: 0 })).toBeNull();
+  test("is exceeded where the safety factor is below 1", () => {
+    const factor = Number(summary.safetyFactor);
+    const twice = { ...summary, maxStress: summary.maxStress * 2 * factor, safetyFactor: 0.5 };
+    expect(limit(legacyStudy(), twice)).toMatchObject({ pascals: 250e6, exceeded: true });
+  });
+
+  test("is missing, with the reason, for a run that was solved with another strength or has no safety factor", () => {
+    expect(limit(withMaterial(legacyStudy(), "mat-aluminum-6061"))).toEqual({ missing: "the run was solved with another strength" });
+    expect(limit(legacyStudy(), { ...summary, safetyFactor: 0 })).toEqual({ missing: "this result has no safety factor" });
     expect(stressLimitOf(null, resolveSafetyFactorBasis({ study: legacyStudy(), customMaterials: [SHOP_STEEL], unitSystem: "SI" }))).toBeNull();
   });
 
-  test("is unknown where the bodies differ in strength", () => {
+  test("is missing where the bodies differ in strength", () => {
     const study = legacyStudy();
     const second = { ...study.materialAssignments[0]!, id: "second", materialId: "mat-aluminum-6061" };
-    expect(limit({ ...study, materialAssignments: [...study.materialAssignments, second] })).toBeNull();
+    expect(limit({ ...study, materialAssignments: [...study.materialAssignments, second] })).toEqual({ missing: "no single strength is known for the whole part" });
   });
 });
 

@@ -169,35 +169,42 @@ function additionCommands({ selection, viewer }: Workspace, study: Study): Works
   ];
 }
 
-/** What the bar over the part does. Their keys act while a result is on the part. */
+/** What the bar over the part does. Their keys act while a result is on the part. Each brings a hidden result back, so that its effect is seen. */
 export function resultViewCommands({ runs, select, selection, viewer }: Pick<Workspace, "runs" | "select" | "selection" | "viewer">, state: WorkspaceState): WorkspaceCommand[] {
   if (!select.resultFields(state).length) return [];
-  const { stressComponent, showDeformed, showElementEdges, viewMode } = state.viewer;
+  const { resultMode, showDeformed, showElementEdges, viewMode } = state.viewer;
   const unavailable = state.exports.capturing ? REPORT_CAPTURE_BUSY_TITLE : undefined;
-  const command = ({ run, ...rest }: Omit<WorkspaceCommand, "group">): WorkspaceCommand => ({ group: "Results", unavailable, ...rest, run: () => { if (selection.goToStep("results")) run(); } });
-  const quantities = select.quantities(state);
-  const stresses = quantities.filter(({ resultMode }) => resultMode === "stress");
-  const stress = stresses.find((quantity) => quantity.stressComponent === stressComponent) ?? stresses[0];
+  const command = ({ run, ...rest }: Omit<WorkspaceCommand, "group">): WorkspaceCommand => ({
+    group: "Results",
+    unavailable,
+    ...rest,
+    run: () => {
+      if (!selection.goToStep("results")) return;
+      viewer.setViewer({ viewMode: "results" });
+      run();
+    }
+  });
   const cases = select.cases(state);
   const active = cases.findIndex(({ id }) => id === select.resultData(state)?.activeVariantId);
   const caseBeside = (id: string, label: string, shortcut: string, target: ResultCase | undefined, end: string) =>
     command({ id, label, shortcut, keywords: "combination envelope", unavailable: unavailable ?? (target ? undefined : end), run: () => { if (target) void runs.showVariant(target.id); } });
   const { control } = select.colorScale(state);
-  const toLimit = Boolean(control?.limitLabel) && control?.range !== "limit";
+  const toLimit = Boolean(control?.limit) && control?.range !== "limit";
   const scaleSettled = !toLimit && control?.range === "result" ? "The colors already span this result" : undefined;
-  const hidden = viewMode !== "results";
+  const fixedScale = resultMode === "safety_factor";
+  const hidden = !select.resultOnPart(state) || viewMode !== "results";
   return [
-    ...quantities.map((quantity) => {
-      const { id, label, resultMode } = quantity;
-      return command({ id: `show:${id}`, label: `Show ${label.charAt(0).toLowerCase()}${label.slice(1)}`, keywords: "plot contour field", shortcut: quantity === stress ? "1" : resultMode === "displacement" ? "2" : undefined, run: () => viewer.showQuantity(quantity) });
+    ...select.quantities(state).map((quantity) => {
+      const { id, label, shortcut } = quantity;
+      return command({ id: `show:${id}`, label: `Show ${label.charAt(0).toLowerCase()}${label.slice(1)}`, keywords: "plot contour field", shortcut, run: () => viewer.showQuantity(quantity) });
     }),
     ...(cases.length ? [
       caseBeside("previous-case", "Previous load case", ",", cases[active - 1], "This is the first load case"),
       caseBeside("next-case", "Next load case", ".", cases[active + 1], "This is the last load case")
     ] : []),
     ...(select.bentShape(state) === "available" ? [command({ id: "deformed", label: showDeformed ? "Hide the bent shape" : "Show the bent shape", keywords: "deformed deformation displacement", shortcut: "B", run: viewer.toggleDeformed })] : []),
-    command({ id: "result-mesh", label: showElementEdges ? "Hide the mesh on the result" : "Show the mesh on the result", keywords: "element edges wireframe", shortcut: "E", run: () => viewer.setViewer({ showElementEdges: !showElementEdges }) }),
-    command({ id: "scale-end", label: toLimit ? "Color up to the limit of the material" : "Color the range of this result", keywords: "scale legend strength yield", shortcut: "R", unavailable: unavailable ?? scaleSettled, run: () => viewer.setScaleEnd(toLimit ? "limit" : "result") }),
+    command({ id: "result-mesh", label: showElementEdges ? "Hide the mesh on the result" : "Show the mesh on the result", keywords: "element edges wireframe", shortcut: "E", run: viewer.toggleElementEdges }),
+    ...(fixedScale && scaleSettled ? [] : [command({ id: "scale-end", label: toLimit ? "Color up to the limit of the material" : fixedScale ? "Use the fixed scale" : "Color the range of this result", keywords: "scale legend strength yield", shortcut: "R", unavailable: unavailable ?? scaleSettled, run: () => viewer.setScaleEnd(toLimit ? "limit" : "result") })]),
     command({ id: "hide-result", label: hidden ? "Show the result" : "Hide the result", keywords: "plain part", run: () => viewer.setViewer({ viewMode: hidden ? "results" : "model" }) })
   ];
 }
