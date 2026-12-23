@@ -1,10 +1,10 @@
-import { isStructuralResultSummary } from "@openfea/schema";
-import type { ResultField, ResultSummary } from "@openfea/schema";
+import { isBucklingResultSummary, isStructuralResultSummary } from "@openfea/schema";
+import type { BucklingResultSummary, ModalResultSummary, ResultField, ResultSummary } from "@openfea/schema";
 import { RESULT_FIELDS } from "@openfea/study-core";
 import { resultModesForSummary } from "../resultModes";
 import { availableStressComponents } from "../resultSelection";
 import { rebaseSafetyFactorSummary } from "../safetyFactorBasis";
-import { formatResultNumber } from "../unitDisplay";
+import { formatDisplayNumber, formatResultNumber } from "../unitDisplay";
 import type { ResultMode, StressComponent } from "../workspaceViewTypes";
 import type { JudgedCase } from "./answer";
 import type { ResultData } from "./resultSession";
@@ -35,13 +35,15 @@ export function resultQuantityLabel(resultMode: ResultMode, stressComponent: Str
   return resultMode === "stress" ? `${label}, ${STRESS_MEASURES[stressComponent].label}` : label;
 }
 
+export const shapeQuantityLabel = (isBuckling: boolean) => (isBuckling ? "Buckling shape" : "Vibration shape");
+
 /** `chosen` is the stress measure that key 1 shows, where the result has it. */
 export function resultQuantities(summary: ResultSummary, fields: ResultField[], chosen: StressComponent): ResultQuantity[] {
   return resultModesForSummary(summary).flatMap((resultMode): ResultQuantity[] => {
     if (resultMode !== "stress") {
       return [{
         id: resultMode,
-        label: resultQuantityLabel(resultMode, chosen),
+        label: resultMode === "mode_shape" ? shapeQuantityLabel(isBucklingResultSummary(summary)) : resultQuantityLabel(resultMode, chosen),
         resultMode,
         ...(resultMode === "safety_factor" ? { detail: "Red below 1, orange and yellow up to 2, blue from 2" } : {}),
         ...(resultMode === "displacement" ? { shortcut: "2" } : {})
@@ -69,6 +71,24 @@ export interface ResultCase {
   worst: boolean;
   /** Whether it misses the goal. */
   missed: boolean;
+}
+
+/** A shape the part vibrates or buckles in. */
+export interface ResultShape {
+  modeIndex: number;
+  /** Counted from 1. */
+  number: number;
+  /** Its frequency, or how many times the load may be. */
+  figure: string;
+  /** Whether it misses the goal. */
+  missed: boolean;
+}
+
+export function resultShapes(summary: BucklingResultSummary | ModalResultSummary, missed: ReadonlySet<number>): ResultShape[] {
+  const figures = isBucklingResultSummary(summary)
+    ? summary.modes.map(({ modeIndex, loadFactor }) => ({ modeIndex, figure: `${formatResultNumber(loadFactor)}×` }))
+    : summary.modes.map(({ modeIndex, frequencyHz }) => ({ modeIndex, figure: `${formatDisplayNumber(frequencyHz)} Hz` }));
+  return figures.map((shape, index) => ({ ...shape, number: index + 1, missed: missed.has(index + 1) }));
 }
 
 /** `basisFactor` re-bases the stored safety factors to the study's choice. */

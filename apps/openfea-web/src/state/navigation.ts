@@ -7,11 +7,12 @@ import { entryOf, STEP_OF } from "./entryCommands";
 import type { EntryKind } from "./outline";
 import { EMPTY_SELECTION, patchSlice, studyOf, type PlainView, type SelectionState, type WorkspaceState } from "./workspaceState";
 
-/** Shows the part or its mesh in every section of a study; null shows the result again, or the part while there is none. */
+/** Shows the part or its mesh in every section of a study; null shows the result again, or the part while there is none. Nothing plays behind them. */
 export function withPlainView(state: WorkspaceState, view: PlainView | null, studyId = state.document.activeStudyId): WorkspaceState {
   if (!studyId || (state.viewer.plainViews[studyId] ?? null) === view) return state;
   const { [studyId]: _left, ...others } = state.viewer.plainViews;
-  return patchSlice(state, "viewer", { plainViews: view ? { ...others, [studyId]: view } : others });
+  const still = view && state.playback.playing ? patchSlice(state, "playback", { playing: false }) : state;
+  return patchSlice(still, "viewer", { plainViews: view ? { ...others, [studyId]: view } : others });
 }
 
 /** Leaves the current step, or the entry open in it. A face picked for one step is not a target for the next; faces marked by their name are, for a support or load. */

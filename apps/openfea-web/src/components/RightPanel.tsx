@@ -12,7 +12,6 @@ import { OpenEditsContext } from "./panels/useOpenEdit";
 
 export type { RightPanelProps, SolverSettingsPatch } from "./panels/RightPanelProps";
 export { dynamicSettingConstraintMessage, editableNumberCommitValue } from "./panels/RunPanel";
-export { playbackPeakMarkerPercent } from "./panels/ResultsPanels";
 export { rangeProgressPercent } from "./panels/results/ResultPanelParts";
 
 export function RightPanel(props: RightPanelProps) {

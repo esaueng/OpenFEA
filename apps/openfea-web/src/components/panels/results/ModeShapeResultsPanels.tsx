@@ -1,27 +1,19 @@
-import type { CSSProperties } from "react";
-import { Pause, Play } from "lucide-react";
 import type { BucklingResultSummary, ModalResultSummary } from "@openfea/schema";
 import { MODAL_DIRECTIONS, PROJECTED_PARTICIPATION_NOTE, cumulativeParticipation, formatMassPercent, formatModalMass, formatModalMassTriple } from "../../../modalMassParticipation";
-import { formatLoadFactor, scaledLoads } from "../../../resultAssessment";
-import { dynamicPlaybackFrames } from "../../../resultFields";
-import { frameIndexForRoundedPlaybackOrdinal, playbackOrdinalForSolverFramePosition } from "../../../resultPlaybackTimeline";
+import { scaledLoads } from "../../../resultAssessment";
 import { lowEffectiveMassDirections } from "../../../resultQuality";
-import { REPORT_CAPTURE_BUSY_TITLE } from "../../../state/resultView";
 import { formatDisplayNumber, formatResultMetric, formatResultNumber } from "../../../unitDisplay";
 import { Collapsible, Info, SectionTitle } from "../PanelChrome";
 import type { RightPanelProps } from "../RightPanelProps";
-import { ResultPart, RunDetails, rangeProgressPercent } from "./ResultPanelParts";
+import { ResultPart, RunDetails } from "./ResultPanelParts";
 
 export function ModalFigures({
   project,
   study,
   displayModel,
   resultSummary,
-  resultControlsBusy = false,
   resultsOutdated = false,
-  selectedModeIndex = resultSummary.modes[0]?.modeIndex ?? 1,
-  onSelectedModeIndexChange,
-  ...shared
+  selectedModeIndex = resultSummary.modes[0]?.modeIndex ?? 1
 }: RightPanelProps & { resultSummary: ModalResultSummary }) {
   const activeMode = resultSummary.modes.find((mode) => mode.modeIndex === selectedModeIndex) ?? resultSummary.modes[0];
   const participation = resultSummary.massParticipation;
@@ -33,32 +25,13 @@ export function ModalFigures({
         {resultSummary.modes[0] && <Info label="First natural frequency" value={`${formatDisplayNumber(resultSummary.modes[0].frequencyHz)} Hz`} />}
         <Info label="Converged modes" value={`${resultSummary.convergedModeCount} / ${resultSummary.requestedModeCount}`} />
       </ResultPart>
-      <ResultPart title="Modes" helpId="modalModes">
-        <div className="modal-mode-table" role="group" aria-label="Converged modes" aria-busy={resultControlsBusy || undefined} title={resultControlsBusy ? REPORT_CAPTURE_BUSY_TITLE : undefined}>
-          {resultSummary.modes.map((mode) => (
-            <button
-              key={mode.modeIndex}
-              type="button"
-              aria-pressed={mode.modeIndex === selectedModeIndex}
-              aria-label={`Mode ${mode.modeIndex}, ${formatDisplayNumber(mode.frequencyHz)} Hz`}
-              className="secondary mode-option"
-              disabled={resultControlsBusy}
-              onClick={() => onSelectedModeIndexChange?.(mode.modeIndex)}
-            >
-              <strong>{`Mode ${mode.modeIndex}`}</strong>
-              <span>{`${formatDisplayNumber(mode.frequencyHz)} Hz`}</span>
-            </button>
-          ))}
-        </div>
-      </ResultPart>
-      <ModeShapePlayback {...shared} />
       <div className="result-folds">
         {participation && participation.modes.length > 0 && (
-          <Collapsible title="Effective mass" subtitle={lowMassDirections.length ? `Low in ${lowMassDirections.join(", ")}` : "How much of the part each mode moves"} helpId="modalMassParticipation">
+          <Collapsible title="Effective mass" subtitle={lowMassDirections.length ? `Low in ${lowMassDirections.join(", ")}` : "How much of the part each shape moves"} helpId="modalMassParticipation">
             <table className="modal-participation-table" aria-label="Effective mass participation">
               <thead>
                 <tr>
-                  <th scope="col">Mode</th>
+                  <th scope="col">Shape</th>
                   {MODAL_DIRECTIONS.map((direction) => <th key={direction} scope="col">{direction}</th>)}
                 </tr>
               </thead>
@@ -86,7 +59,7 @@ export function ModalFigures({
         <RunDetails summary={resultSummary} study={study} displayModel={displayModel}>
           {activeMode && (
             <>
-              <SectionTitle>{`Mode ${activeMode.modeIndex}`}</SectionTitle>
+              <SectionTitle>{`Shape ${activeMode.modeIndex}`}</SectionTitle>
               <Info label="Eigenvalue" value={activeMode.eigenvalue.toExponential(3)} />
               <Info label="Scaled residual" value={activeMode.scaledResidual.toExponential(2)} />
               {participation && activeParticipation && (
@@ -103,15 +76,10 @@ export function ModalFigures({
 
 /** Load factors and shapes of a buckling study, over the static solution they multiply. */
 export function BucklingFigures({
-  project,
   study,
   displayModel,
   resultSummary,
-  resultControlsBusy = false,
-  resultsOutdated = false,
-  selectedModeIndex = resultSummary.modes[0]?.modeIndex ?? 1,
-  onSelectedModeIndexChange,
-  ...shared
+  resultsOutdated = false
 }: RightPanelProps & { resultSummary: BucklingResultSummary }) {
   const { modes, reference } = resultSummary;
   return (
@@ -123,86 +91,9 @@ export function BucklingFigures({
         <Info label="Max displacement under the applied load" value={formatResultMetric(reference.maxDisplacement, reference.maxDisplacementUnits)} />
         <p className="muted">{`A load factor multiplies ${scaledLoads(study)} at the same time.`}</p>
       </ResultPart>
-      <ResultPart title="Buckling modes">
-        <div className="modal-mode-table" role="group" aria-label="Buckling modes" aria-busy={resultControlsBusy || undefined} title={resultControlsBusy ? REPORT_CAPTURE_BUSY_TITLE : undefined}>
-          {modes.map((mode) => (
-            <button
-              key={mode.modeIndex}
-              type="button"
-              aria-pressed={mode.modeIndex === selectedModeIndex}
-              aria-label={`Mode ${mode.modeIndex}, load factor ${formatResultNumber(mode.loadFactor)}`}
-              className="secondary mode-option"
-              disabled={resultControlsBusy}
-              onClick={() => onSelectedModeIndexChange?.(mode.modeIndex)}
-            >
-              <strong>{`Mode ${mode.modeIndex}`}</strong>
-              <span>{formatLoadFactor(mode.loadFactor)}</span>
-            </button>
-          ))}
-        </div>
-      </ResultPart>
-      <ModeShapePlayback {...shared} />
       <div className="result-folds">
         <RunDetails summary={resultSummary} study={study} displayModel={displayModel} />
       </div>
-    </>
-  );
-}
-
-type ModeShapePlaybackProps = Pick<RightPanelProps, "resultFields" | "resultFrameIndex" | "resultFramePosition" | "resultFrameOrdinalPosition" | "resultPlaybackPlaying" | "resultPlaybackFps" | "resultPlaybackReverseLoop" | "resultPlaybackCacheLabel" | "onResultFrameChange" | "onResultPlaybackToggle" | "onResultPlaybackFpsChange" | "onResultPlaybackReverseLoopChange">;
-
-/** Phase and speed of a mode shape that is drawn moving. */
-function ModeShapePlayback({
-  resultFields = [],
-  resultFrameIndex = 0,
-  resultFramePosition = resultFrameIndex,
-  resultFrameOrdinalPosition,
-  resultPlaybackPlaying = false,
-  resultPlaybackFps = 12,
-  resultPlaybackReverseLoop = false,
-  resultPlaybackCacheLabel = "",
-  onResultFrameChange,
-  onResultPlaybackToggle,
-  onResultPlaybackFpsChange,
-  onResultPlaybackReverseLoopChange
-}: ModeShapePlaybackProps) {
-  const frames = dynamicPlaybackFrames(resultFields);
-  const frameIndexes = frames.map((frame) => frame.frameIndex);
-  const activeFramePosition = resultPlaybackPlaying ? resultFramePosition : resultFrameIndex;
-  const sliderPosition = resultPlaybackPlaying && typeof resultFrameOrdinalPosition === "number"
-    ? resultFrameOrdinalPosition
-    : playbackOrdinalForSolverFramePosition(frameIndexes, activeFramePosition);
-  const phaseDegrees = frames.length ? ((activeFramePosition / frames.length) * 360 + 360) % 360 : 0;
-  return (
-    <>
-      {frames.length > 1 && (
-        <ResultPart title="Phase" helpId="modePhase">
-          <label className="field range-field">
-            <span className="range-label"><span>Phase</span><strong>{`${phaseDegrees.toFixed(0)}°`}</strong></span>
-            <input
-              className="playback-time-range"
-              type="range"
-              aria-label="Mode phase"
-              min="0"
-              max={Math.max(frames.length - 1, 0)}
-              step={resultPlaybackPlaying ? "0.01" : "1"}
-              value={sliderPosition}
-              onChange={(event) => onResultFrameChange?.(frameIndexForRoundedPlaybackOrdinal(frameIndexes, Number(event.currentTarget.value)))}
-            />
-          </label>
-          <label className="field range-field">
-            <span className="range-label"><span>Animation speed</span><strong>{Math.round(resultPlaybackFps)} fps</strong></span>
-            <input type="range" min="1" max="30" step="1" value={resultPlaybackFps} style={{ "--range-progress": `${rangeProgressPercent(resultPlaybackFps, 1, 30)}%` } as CSSProperties} onChange={(event) => onResultPlaybackFpsChange?.(Number(event.currentTarget.value))} />
-          </label>
-          <label className="toggle playback-loop-toggle">
-            <input type="checkbox" checked={resultPlaybackReverseLoop} onChange={(event) => onResultPlaybackReverseLoopChange?.(event.currentTarget.checked)} />
-            <span>Reverse loop</span>
-          </label>
-          <button className="secondary wide" type="button" onClick={onResultPlaybackToggle}>{resultPlaybackPlaying ? <Pause size={16} /> : <Play size={16} />}{resultPlaybackPlaying ? "Pause" : "Play"}</button>
-          {resultPlaybackCacheLabel && <small className="playback-cache-status">{resultPlaybackCacheLabel}</small>}
-        </ResultPart>
-      )}
-      <p className="panel-copy">Amplitude and phase are visualization-only. Normalized mode shapes are not physical displacements.</p>
     </>
   );
 }

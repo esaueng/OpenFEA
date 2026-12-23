@@ -7,10 +7,11 @@ import { formatResultValue } from "../../../resultFields";
 import type { UnitSystem } from "../../../unitDisplay";
 import type { ResultMode } from "../../../workspaceViewTypes";
 import type { OpenPointId } from "../../../state/answer";
+import { shapeQuantityLabel } from "../../../state/resultView";
 import { notJudgedText } from "../results/notJudged";
 import { PART_COLOR, SCENE_COLORS } from "../sceneColors";
 import { ResultColorScaleContext, StressComponentContext } from "../viewerContexts";
-import { legendMeshStats, legendPeakText, legendTickExponent, legendTickMultiplier, RESULT_LEGEND_MIN_HEIGHT, RESULT_LEGEND_MIN_WIDTH, RESULT_LEGEND_NO_VALUE, RESULT_LEGEND_VIEWPORT_INSET, resultColorScaleForField, resultLegendBasis, resultLegendContentScale, resultLegendFallbackUnit, resultLegendKeyboardResize, resultLegendRange, resultLegendResizeDimensions, type ResultLegendResizeDrag, type ResultLegendSize, type ResultLegendTick, resultLegendTicks, resultLegendTitle, type SafetyFactorLegendBasis, selectedResultField } from "./legendMath";
+import { legendMeshStats, legendPeakText, legendTickExponent, legendTickMultiplier, NORMALIZED, RESULT_LEGEND_MIN_HEIGHT, RESULT_LEGEND_MIN_WIDTH, RESULT_LEGEND_NO_VALUE, RESULT_LEGEND_VIEWPORT_INSET, resultColorScaleForField, resultLegendBasis, resultLegendContentScale, resultLegendFallbackUnit, resultLegendKeyboardResize, resultLegendRange, resultLegendResizeDimensions, type ResultLegendResizeDrag, type ResultLegendSize, type ResultLegendTick, resultLegendTicks, resultLegendTitle, type SafetyFactorLegendBasis, selectedResultField } from "./legendMath";
 import { type LegendScaleProps, type ScaleEnd, ScaleEndChoice, ScaleEndField, ScaleMenu } from "./LegendScaleControls";
 
 const RANGE_KEY_STYLE: CSSProperties = { display: "flex", flexWrap: "wrap", gap: "2px 12px" };
@@ -55,12 +56,13 @@ export function ResultLegend({
   const [legendSize, setLegendSize] = useState<ResultLegendSize | null>(null);
   const [editedEnd, setEditedEnd] = useState<ScaleEnd | null>(null);
   const legendResizeHelpId = useId();
-  const title = resultLegendTitle(resultMode, stressComponent, safetyFactorBasis);
   // Prefer the field actually rendered on the solver surface mesh so the legend
   // range matches the contours; fall back to the face/sample field otherwise.
   const surfaceField = surfaceMesh ? resultFields.find((candidate) => isSolverSurfaceNodeField(candidate, surfaceMesh, resultMode)) : undefined;
   const field = surfaceField ?? selectedResultField(resultFields, resultMode);
   const unit = field?.units ?? resultLegendFallbackUnit(resultMode, unitSystem);
+  const isShape = resultMode === "mode_shape";
+  const title = isShape ? shapeQuantityLabel(field?.loadFactor !== undefined) : resultLegendTitle(resultMode, stressComponent, safetyFactorBasis);
   const colorScale = contextColorScale ?? resultColorScaleForField(field, resultMode);
   const legendRange = resultLegendRange(field, colorScale);
   const ticks = legendRange ? resultLegendTicks({ type: colorScale.type, ...legendRange }) : null;
@@ -165,7 +167,7 @@ export function ResultLegend({
     setLegendSize(next);
   };
 
-  const unitText = `${tickMultiplier ? `${tickMultiplier} ` : ""}${unit || "ratio"}`;
+  const unitText = `${tickMultiplier ? `${tickMultiplier} ` : ""}${unit === NORMALIZED ? "share of the largest" : unit || "ratio"}`;
   const scaleProps = scaleControls && { ...scaleControls, fixedScale: resultMode === "safety_factor" };
   const deformationNote = deformationLabel ? <span className="legend-deformation-note">{deformationLabel}</span> : null;
   const scale = (
@@ -190,6 +192,7 @@ export function ResultLegend({
   const showAbove = rangeKey.above && (!endsAtLimit || overLimit);
   const keys = (
     <>
+      {isShape ? <span className="legend-basis">{flat ? "Shape only, no size" : "Only the shape is known, not how far it moves."}</span> : null}
       {notJudged.length ? <span className="legend-basis"><i className="legend-hatch" style={HATCH_STYLE} aria-hidden="true" />{flat ? "Not judged" : notJudgedText(notJudged)}</span> : null}
       {showBelow || showAbove ? (
         <span className="legend-basis" style={RANGE_KEY_STYLE}>

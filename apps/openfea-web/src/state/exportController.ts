@@ -351,7 +351,7 @@ export function createExportController(runtime: WorkspaceRuntime, services: Expo
         const state = store.getState();
         const { scale, control } = select.colorScale(state);
         return {
-          showDeformed: state.viewer.showDeformed,
+          showDeformed: select.drawnBent(state),
           emphasis: state.viewer.stressExaggeration,
           deformationScaleMode: state.viewer.deformationScaleMode,
           colorScale: scale,

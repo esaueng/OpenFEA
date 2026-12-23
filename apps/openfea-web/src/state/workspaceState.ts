@@ -385,7 +385,7 @@ export function settleWorkspace(previous: WorkspaceState, next: WorkspaceState):
     state = { ...state, viewer: { ...state.viewer, probes: [], probeLimitReached: false } };
   }
   if (state.navigation.activeStep === "results" && state.notices.readyRunId) state = { ...state, notices: { ...state.notices, readyRunId: null } };
-  if (state.navigation.activeStep !== "results" && state.playback.playing) state = { ...state, playback: { ...state.playback, playing: false } };
+  if (state.navigation.activeStep !== previous.navigation.activeStep && previous.playback.playing && state.playback.playing) state = { ...state, playback: { ...state.playback, playing: false } };
   return state;
 }
 

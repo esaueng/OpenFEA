@@ -118,7 +118,6 @@ export interface RightPanelProps {
   onSampleModelChange?: (sample: SampleModelId) => void;
   onSampleAnalysisTypeChange?: (analysisType: SampleAnalysisType) => void;
   onShowMesh: (show: boolean) => void;
-  onSelectedModeIndexChange?: (modeIndex: number) => void;
   onToggleDimensions: () => void;
   onSectionPlaneChange?: (state: SectionPlaneState) => void;
   /** `bodyId` scopes the assignment to one body of a multi-body model; omitted means the whole model. */
@@ -160,25 +159,12 @@ export interface RightPanelProps {
   resultsPending?: boolean;
   /** Where the part resonates, when a loaded result knows; the solver settings size steps and sweeps by it. */
   naturalFrequencies?: NaturalFrequencies | null;
-  /** True while report figures are captured through the viewer; the mode lists hold (2026-09 review D15). */
-  resultControlsBusy?: boolean;
   /** True when the study changed after the shown results were computed; the verdict and headline read as outdated. */
   resultsOutdated?: boolean;
   /** Which run the figures are of, where that is not the one the user expects. */
   resultsNote?: string;
   /** Where fields register what the study does not have yet, so that it is stored before anything else happens. */
   openEdits?: Pick<OpenEdits, "register" | "leave">;
-  resultFrameIndex?: number;
-  resultFramePosition?: number;
-  resultFrameOrdinalPosition?: number;
-  onResultFrameChange?: (frameIndex: number) => void;
-  resultPlaybackPlaying?: boolean;
-  resultPlaybackFps?: number;
-  resultPlaybackReverseLoop?: boolean;
-  resultPlaybackCacheLabel?: string;
-  onResultPlaybackToggle?: () => void;
-  onResultPlaybackFpsChange?: (fps: number) => void;
-  onResultPlaybackReverseLoopChange?: (enabled: boolean) => void;
   onStepSelect: (step: StepId) => void;
   /** Opens a table of the sheet under the part. */
   onOpenSheet?: (tab: SheetTab) => void;

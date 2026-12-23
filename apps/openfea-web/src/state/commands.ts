@@ -222,7 +222,7 @@ export function resultViewCommands({ runs, select, viewer }: Pick<Workspace, "ru
       return command({ id: `show:${id}`, label: `Show ${label.charAt(0).toLowerCase()}${label.slice(1)}`, keywords: "plot contour field", shortcut, run: () => viewer.showQuantity(quantity) });
     }),
     ...caseCommands,
-    ...(select.bentShape(state) === "available" ? [command({ id: "deformed", label: showDeformed ? "Hide the bent shape" : "Show the bent shape", keywords: "deformed deformation displacement", shortcut: "B", run: viewer.toggleDeformed })] : []),
+    ...(select.bentShape(state) === "available" && !select.showsModes(state) ? [command({ id: "deformed", label: showDeformed ? "Hide the bent shape" : "Show the bent shape", keywords: "deformed deformation displacement", shortcut: "B", run: viewer.toggleDeformed })] : []),
     command({ id: "result-mesh", label: showElementEdges ? "Hide the mesh on the result" : "Show the mesh on the result", keywords: "element edges wireframe", shortcut: "E", run: viewer.toggleElementEdges }),
     ...(fixedScale && scaleSettled ? [] : [command({ id: "scale-end", label: toLimit ? `Color up to the ${control!.limit!.name.toLowerCase()}` : fixedScale ? "Use the fixed scale" : "Color the range of this result", keywords: "scale legend strength yield goal limit", shortcut: "R", unavailable: unavailable ?? scaleSettled, run: () => viewer.setScaleEnd(toLimit ? "limit" : "result") })]),
     command({ id: "plain-part", label: shown ? "Show the part without its result" : "Show the result", keywords: "hide plain", run: () => viewer.setPlainView(shown ? "model" : null) })
@@ -238,7 +238,7 @@ function resultCommands(workspace: Workspace, state: WorkspaceState): WorkspaceC
   };
   const outdated = select.resultsOutdatedBy(state) ? "The results are outdated. Run the simulation again" : undefined;
   return [
-    ...(select.frameIndexes(state).length > 1 ? [{ id: "play", label: state.playback.playing ? "Pause animation" : "Play animation", group: "Results", run: show(playback.toggle) } as const] : []),
+    ...(select.positions(state) ? [{ id: "play", label: state.playback.playing ? "Pause animation" : "Play animation", group: "Results", run: playback.toggle } as const] : []),
     { id: "report", label: "Download report (PDF)", group: "Results", keywords: "export document", unavailable: outdated, run: () => doAnswerAction(workspace, { id: "report" }) },
     { id: "export-png", label: "Export picture (PNG)", group: "Results", keywords: "image screenshot", run: show(() => void exports.exportPng()) },
     { id: "export-csv", label: "Export values (CSV)", group: "Results", keywords: "data table spreadsheet excel", run: show(() => void exports.exportData("csv")) }

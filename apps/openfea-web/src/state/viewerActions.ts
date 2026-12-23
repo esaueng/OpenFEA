@@ -61,7 +61,7 @@ export function createViewerActions({ store, select }: WorkspaceRuntime) {
     },
 
     selectMode(modeIndex: number): void {
-      store.update((state) => patchSlice(patchSlice(state, "viewer", { modeIndex }), "playback", { frameIndex: 0, framePosition: 0, playing: false }));
+      store.update((state) => patchSlice(patchSlice(withPlainView(state, null), "viewer", { modeIndex }), "playback", { frameIndex: 0, framePosition: 0, playing: false }));
     },
 
     /** The setting as shown, in the project's display units. */

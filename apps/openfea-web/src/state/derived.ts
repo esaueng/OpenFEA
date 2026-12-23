@@ -32,7 +32,8 @@ import { entryOf, quantityAtArrow } from "./entryCommands";
 import { meshCheckOf } from "./meshCheck";
 import { knownNaturalFrequencies } from "./naturalFrequencies";
 import type { ResultData } from "./resultSession";
-import { resultCases, resultQuantities, type ResultCase, type ResultQuantity } from "./resultView";
+import { positionsOf } from "./positions";
+import { resultCases, resultQuantities, resultShapes, type ResultCase, type ResultQuantity, type ResultShape } from "./resultView";
 import { outlineRows, type OutlineRow } from "./outline";
 import { createSelector } from "./store";
 import { studyToTakeOver } from "./studyCommands";
@@ -47,6 +48,8 @@ const NO_PROBLEMS: string[] = [];
 const NO_GAPS: Gap[] = [];
 const NO_QUANTITIES: ResultQuantity[] = [];
 const NO_CASES: ResultCase[] = [];
+const NO_SHAPES: ResultShape[] = [];
+const NO_PROBES: ResolvedResultProbe[] = [];
 const NO_BUTTONS: AnswerButton[] = [];
 
 type MeshArtifacts = { actualCoreModel?: { model?: Parameters<typeof solverSurfaceMeshFromModel>[0] } } | undefined;
@@ -217,6 +220,7 @@ export function createWorkspaceSelectors() {
   const resolvedProbes = createSelector(
     (state: WorkspaceState) => [state.viewer.probes, activeResultSelection(state).scalarField, resultData(state)?.surfaceMesh, resultData(state)?.variants, resultData(state)?.activeVariantId, resultData(state)?.variantRefs, state.viewer.resultMode, state.viewer.stressComponent],
     (probes, scalarField, surfaceMesh, variants, activeVariantId, variantRefs, resultMode, stressComponent): ResolvedResultProbe[] => {
+      if (!probes.length) return NO_PROBES;
       const envelope = variants?.find((variant) => variant.id === activeVariantId && variant.kind === "envelope");
       // An envelope records which case governs the von Mises stress and the displacement, nothing else.
       const governingMode = resultMode === "displacement" || (resultMode === "stress" && stressComponent === "von_mises") ? resultMode : null;
@@ -267,10 +271,8 @@ export function createWorkspaceSelectors() {
     return said !== null && isAnalysisAnswer(said) && said.figuresAreUnreal;
   };
   /** Once a study has a result its part shows it in every section. A result without a surface has nothing to draw there: only Results says so. */
-  const viewMode = (state: WorkspaceState): ViewMode => {
-    const drawn = resultFields(state).length > 0 && !figuresAreUnreal(state) && (state.navigation.activeStep === "results" || resultData(state)?.surfaceMesh !== undefined);
-    return state.viewer.plainViews[state.document.activeStudyId ?? ""] ?? (drawn ? "results" : "model");
-  };
+  const canDrawResult = (state: WorkspaceState) => resultFields(state).length > 0 && !figuresAreUnreal(state) && (state.navigation.activeStep === "results" || resultData(state)?.surfaceMesh !== undefined);
+  const viewMode = (state: WorkspaceState): ViewMode => state.viewer.plainViews[state.document.activeStudyId ?? ""] ?? (canDrawResult(state) ? "results" : "model");
   /** What the view draws: for the pictures of an export the result or the set-up, whatever the user looks at. */
   const drawnView = (state: WorkspaceState): ViewMode => state.viewer.captureViewMode ?? viewMode(state);
   const quantities = createSelector(
@@ -286,6 +288,22 @@ export function createWorkspaceSelectors() {
       return resultCases(data, factor).map((item) => (missed.has(item.id) ? { ...item, missed: true } : item));
     }
   );
+  const shapes = createSelector(
+    (state: WorkspaceState) => [resultData(state)?.summary, answer(state)],
+    (summary, said) => {
+      if (!summary || !isModeShapeResultSummary(summary)) return NO_SHAPES;
+      const readings = said && isAnalysisAnswer(said) ? said.goals.flatMap((goal) => goal.readings) : [];
+      return resultShapes(summary, new Set(readings.flatMap(({ state, shape }) => (state === "missed" && shape ? [shape] : []))));
+    }
+  );
+  const resultPositions = createSelector(
+    (state: WorkspaceState) => [resultSummaryForUi(state), resultFieldsForUi(state)],
+    (summary, fields) => (summary ? positionsOf(summary, fields) : null)
+  );
+  /** What the play row goes through; null where the view has one position or no result. */
+  const positions = (state: WorkspaceState) => (resultPositions(state) && canDrawResult(state) ? resultPositions(state) : null);
+  /** A shape says nothing unless it is drawn bent. */
+  const drawnBent = (state: WorkspaceState) => state.viewer.showDeformed || showsModes(state);
   /** Whether the part can be drawn as it moves; null where nothing moves. A preview does not say how a complex part moves. */
   const bentShape = createSelector(
     (state: WorkspaceState) => [displayModel(state), resultData(state)?.summary ?? null, resultFields(state), study(state)],
@@ -469,7 +487,7 @@ export function createWorkspaceSelectors() {
     safetyFactorBasis, basisSummary, basisFields, resultSummaryForUi, resultFieldsForUi, resultPeaks,
     frameIndexes, visualFramePosition, visualOrdinalPosition, visibleFields, playbackCacheKey,
     activeResultSelection, resultDisplayEligible, canonicalField, colorScaleKey, colorScale, resolvedProbes, sectionContours, automaticDeformationFactor,
-    viewMode, drawnView, quantities, cases, bentShape, showsModes,
+    viewMode, drawnView, quantities, cases, shapes, positions, bentShape, drawnBent, showsModes,
     modelBodyIds, gaps, movement, takeOver, answer, staticAnswer, awaitsRule, figuresAreUnreal, meshCheck, notJudgedWithin, outline, openRow, naturalFrequencies, canRun, canUndo, canRedo, runError, meshError, runProgress, notice, strip, answerActions, panelActions, reportDisabled,
     assignedFaceTints, loadMarkers, resultLoadMarkers, holeWallPicking, boxedEntry, supportMarkers, printLayerOrientation, meshPreviewSurface
   };

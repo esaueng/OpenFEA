@@ -94,12 +94,6 @@ function renderRun(study: Study, displayModel: DisplayModel, overrides: Partial<
       onAssignMaterial={vi.fn()}
       onGenerateMesh={vi.fn()}
       onCancelMesh={vi.fn()}
-      resultPlaybackPlaying={false}
-      resultPlaybackFps={12}
-      resultPlaybackReverseLoop={false}
-      onResultPlaybackToggle={vi.fn()}
-      onResultPlaybackFpsChange={vi.fn()}
-      onResultPlaybackReverseLoopChange={vi.fn()}
       onStepSelect={vi.fn()}
       {...overrides}
     />

@@ -5,11 +5,6 @@ import { formatPercent } from "./meshConvergenceAnalysis";
 import { canShowReverseLoadCapacity } from "./resultProvenance";
 import { formatResultNumber } from "./unitDisplay";
 
-/** "4.2 x applied load": the factor multiplies everything `scaledLoads` names. */
-export function formatLoadFactor(loadFactor: number): string {
-  return `${formatResultNumber(loadFactor)}× applied load`;
-}
-
 /**
  * The strength verdict of a structural result. A part that yields sits at its
  * yield stress however much load is left, so for it the factor of safety no
