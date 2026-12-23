@@ -226,7 +226,7 @@ function UserResultProbeMarker({ reading, point, index }: { reading: ResolvedRes
         <sphereGeometry args={[0.04, 18, 18]} />
         <meshBasicMaterial color={markerColor} depthTest={false} toneMapped={false} />
       </mesh>
-      <SceneLabel label={label} position={labelPosition} tone="probe" />
+      <SceneLabel label={label} position={labelPosition} />
     </group>
   );
 }

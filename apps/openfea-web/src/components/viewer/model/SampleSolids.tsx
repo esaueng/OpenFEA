@@ -19,7 +19,8 @@ export function SampleSolid({
   displayModel,
   pickHandlers,
   enableHoleWallPicking,
-  activePayloadObjectId,
+  highlightedObjectId,
+  highlightColor,
   selectedFaceId,
   additionalSelectedFaceIds,
   assignedFaceTints,
@@ -30,7 +31,8 @@ export function SampleSolid({
   displayModel?: DisplayModel;
   pickHandlers?: ModelPickHandlers;
   enableHoleWallPicking?: boolean;
-  activePayloadObjectId?: string;
+  highlightedObjectId?: string;
+  highlightColor: string;
   selectedFaceId?: string | null;
   additionalSelectedFaceIds?: readonly string[];
   assignedFaceTints?: ViewerFaceTint[];
@@ -44,7 +46,8 @@ export function SampleSolid({
         displayModel={displayModel}
         pickHandlers={pickHandlers}
         enableHoleWallPicking={enableHoleWallPicking}
-        activePayloadObjectId={activePayloadObjectId}
+        highlightedObjectId={highlightedObjectId}
+        highlightColor={highlightColor}
         selectedFaceId={selectedFaceId}
         additionalSelectedFaceIds={additionalSelectedFaceIds}
         assignedFaceTints={assignedFaceTints}

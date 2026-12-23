@@ -81,7 +81,7 @@ export function createFaceHighlightMesh(geometry: THREE.BufferGeometry, kind: "p
   const material = new THREE.MeshBasicMaterial({
     color: kind === "load" ? colors.load : colors.text,
     transparent: true,
-    opacity: kind === "load" ? 0.42 : 0.74,
+    opacity: kind === "load" ? 0.42 : kind === "picked" ? 0.6 : 0.74,
     depthWrite: false,
     side: THREE.DoubleSide,
     polygonOffset: true,
@@ -89,13 +89,17 @@ export function createFaceHighlightMesh(geometry: THREE.BufferGeometry, kind: "p
     polygonOffsetUnits: -2,
     toneMapped: false
   });
+  const mesh = new THREE.Mesh(geometry, material);
   if (kind === "support") {
+    // In CSS pixels: the view is drawn coarser while it turns, and the lines must not jump.
+    const pixelRatio = { value: 1 };
     material.onBeforeCompile = (shader) => {
-      shader.fragmentShader = shader.fragmentShader.replace("#include <color_fragment>", "if (mod(gl_FragCoord.x + gl_FragCoord.y, 9.0) > 2.0) discard;\n#include <color_fragment>");
+      shader.uniforms.pixelRatio = pixelRatio;
+      shader.fragmentShader = `uniform float pixelRatio;\n${shader.fragmentShader}`.replace("#include <color_fragment>", "if (mod(gl_FragCoord.x + gl_FragCoord.y, 9.0 * pixelRatio) > 2.0 * pixelRatio) discard;\n#include <color_fragment>");
     };
     material.customProgramCacheKey = () => "openfea-hatch";
+    mesh.onBeforeRender = (renderer) => { pixelRatio.value = renderer.getPixelRatio(); };
   }
-  const mesh = new THREE.Mesh(geometry, material);
   mesh.renderOrder = 6;
   mesh.userData.openfeaFaceHighlight = true;
   // The highlight overlay must never swallow raycasts meant for the model.

@@ -140,6 +140,7 @@ describe("design token contrast", () => {
       expect(SCENE_COLORS[theme]).toEqual({
         ground: token(theme, "--color-viewport-bg"),
         text: token(theme, "--color-text"),
+        muted: token(theme, "--color-text-muted"),
         load: token(theme, "--color-load"),
         warning: token(theme, "--color-warning")
       });

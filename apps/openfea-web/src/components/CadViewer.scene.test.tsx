@@ -1,7 +1,7 @@
 import type { ResultField } from "@openfea/schema";
 import { bracketDisplayModel } from "@openfea/samples";
 import type { CanvasProps } from "@react-three/fiber";
-import { Children, type ComponentProps, isValidElement, type ReactElement, type ReactNode } from "react";
+import { Children, type ComponentProps, isValidElement, type ReactElement, type ReactNode, useContext } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import * as THREE from "three";
 import { afterEach, describe, expect, test, vi } from "vitest";
@@ -11,14 +11,17 @@ import { CadViewer } from "./CadViewer";
 import { BoundsCameraReset } from "./viewer/camera/CameraControllers";
 import { ResultSurfaceMesh } from "./viewer/results/ResultSurfaceMesh";
 import { OpenSectionLabel, SectionClippingController } from "./viewer/section/sectionClipping";
+import { SCENE_COLORS } from "./viewer/sceneColors";
 import { mountScene, type TestScene } from "./viewer/sceneTestHarness";
+import { SceneThemeContext } from "./viewer/viewerContexts";
 
-const canvas = vi.hoisted(() => ({ children: undefined as unknown, onPointerMissed: undefined as ((event: MouseEvent) => void) | undefined }));
+const canvas = vi.hoisted(() => ({ children: undefined as unknown, onPointerMissed: undefined as ((event: MouseEvent) => void) | undefined, theme: "" }));
 vi.mock("@react-three/fiber", async (original) => ({
   ...(await original<typeof import("@react-three/fiber")>()),
   Canvas: (props: CanvasProps) => {
     canvas.children = props.children;
     canvas.onPointerMissed = props.onPointerMissed;
+    canvas.theme = useContext(SceneThemeContext);
     return null;
   }
 }));
@@ -133,6 +136,33 @@ describe("viewer scene", () => {
     };
     expect(shown(cut)).toEqual([true, true]);
     expect(shown({ ...cut, captureBusy: true })).toEqual([false, false]);
+  });
+
+  test("draws the figures of a report for white paper, whatever theme is open", () => {
+    const theme = (props: Partial<Props>) => {
+      void sceneFor(props);
+      return canvas.theme;
+    };
+    expect(theme({ themeMode: "dark" })).toBe("dark");
+    expect(theme({ themeMode: "dark", captureBusy: true })).toBe("light");
+  });
+
+  test("paints a body in the colour of loads only while it is picked as one", async () => {
+    const facet = "facet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 1 0 0\nvertex 0 1 0\nendloop\nendfacet\n";
+    const uploaded: Props["displayModel"] = {
+      id: "display-uploaded", name: "Bar", bodyCount: 1, faces: [],
+      visualMesh: { format: "stl", filename: "bar.stl", contentBase64: btoa(`solid bar\n${facet}endsolid bar\n`) }
+    };
+    const bodyColor = async (props: Partial<Props>) => {
+      const node = sceneFor({ displayModel: uploaded, ...props });
+      if (scene) await scene.render(node);
+      else scene = await mountScene(node);
+      const body = scene.state.scene.getObjectsByProperty("type", "Mesh").find((object) => object.userData.openfeaObjectId === "uploaded-stl-object") as THREE.Mesh;
+      return `#${(body.material as THREE.MeshStandardMaterial).color.getHexString()}`;
+    };
+    expect(await bodyColor({ activeStep: "material", highlightedBodyId: "uploaded-stl-object" })).toBe(SCENE_COLORS.dark.muted);
+    const payload = { id: "uploaded-stl-object", label: "Bar", center: [0, 0, 0] as [number, number, number] };
+    expect(await bodyColor({ activeStep: "loads", payloadObjectSelectionMode: true, selectedPayloadObject: payload })).toBe(SCENE_COLORS.dark.load);
   });
 
   test("picks the clicked face in every section that asks for one, and in no other", async () => {

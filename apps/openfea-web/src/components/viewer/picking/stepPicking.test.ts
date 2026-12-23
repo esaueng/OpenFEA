@@ -32,3 +32,14 @@ test.each(["dark", "light"] as const)("a picked face, a held face and a loaded f
   const ray = new THREE.Raycaster(new THREE.Vector3(0.5, 0.2, 5), new THREE.Vector3(0, 0, -1));
   expect(ray.intersectObject(picked, true)).toEqual([]);
 });
+
+test("the hatch of a held face keeps its spacing on screen when the view changes its resolution", () => {
+  const held = createFaceHighlightMesh(new THREE.PlaneGeometry(1, 1), "support", "dark");
+  const shader = { uniforms: {} as Record<string, THREE.IUniform>, fragmentShader: "#include <color_fragment>" };
+  (held.material as THREE.Material).onBeforeCompile(shader as unknown as THREE.WebGLProgramParametersWithUniforms, {} as THREE.WebGLRenderer);
+  expect(shader.fragmentShader).toMatch(/9\.0 \* pixelRatio\) > 2\.0 \* pixelRatio/);
+  for (const ratio of [2, 1.25]) {
+    held.onBeforeRender({ getPixelRatio: () => ratio } as THREE.WebGLRenderer, ...([] as unknown as [THREE.Scene, THREE.Camera, THREE.BufferGeometry, THREE.Material, THREE.Group]));
+    expect(shader.uniforms.pixelRatio?.value).toBe(ratio);
+  }
+});

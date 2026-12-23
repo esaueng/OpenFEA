@@ -10,7 +10,7 @@ import { stepPreviewFromBase64 } from "../../../stepPreview";
 import { createStepFaceHighlightMesh, stepFacesApi, warmStepFaceRegistry } from "../picking/stepPicking";
 import { highlightedSelectionFaceIds } from "../selection";
 import { PART_COLOR, PART_EDGE_COLOR } from "../sceneColors";
-import { SceneThemeContext, useSceneColors } from "../viewerContexts";
+import { SceneThemeContext } from "../viewerContexts";
 import type { ModelPickHandlers, ViewerFaceTint } from "../viewerTypes";
 import { base64ToArrayBuffer, disposeObjectTree, uploadedStlGeometryFromBase64, volumeM3FromThreeGeometry } from "./threeGeometry";
 
@@ -18,7 +18,8 @@ export function UploadedSolid({
   displayModel,
   pickHandlers,
   enableHoleWallPicking,
-  activePayloadObjectId,
+  highlightedObjectId,
+  highlightColor,
   selectedFaceId,
   additionalSelectedFaceIds,
   assignedFaceTints,
@@ -28,7 +29,8 @@ export function UploadedSolid({
   displayModel?: DisplayModel;
   pickHandlers?: ModelPickHandlers;
   enableHoleWallPicking?: boolean;
-  activePayloadObjectId?: string;
+  highlightedObjectId?: string;
+  highlightColor: string;
   selectedFaceId?: string | null;
   additionalSelectedFaceIds?: readonly string[];
   assignedFaceTints?: ViewerFaceTint[];
@@ -41,7 +43,8 @@ export function UploadedSolid({
         displayModel={displayModel}
         pickHandlers={pickHandlers}
         enableHoleWallPicking={enableHoleWallPicking}
-        activePayloadObjectId={activePayloadObjectId}
+        highlightedObjectId={highlightedObjectId}
+        highlightColor={highlightColor}
         selectedFaceId={selectedFaceId}
         additionalSelectedFaceIds={additionalSelectedFaceIds}
         assignedFaceTints={assignedFaceTints}
@@ -51,15 +54,16 @@ export function UploadedSolid({
     );
   }
   if (!displayModel?.visualMesh) return <UnsupportedUploadedModelNotice filename={displayModel?.name ?? "Uploaded model"} />;
-  if (displayModel.visualMesh.format === "obj") return <UploadedObjModel displayModel={displayModel} pickHandlers={pickHandlers} activePayloadObjectId={activePayloadObjectId} />;
-  return <UploadedStlModel displayModel={displayModel} pickHandlers={pickHandlers} activePayloadObjectId={activePayloadObjectId} />;
+  if (displayModel.visualMesh.format === "obj") return <UploadedObjModel displayModel={displayModel} pickHandlers={pickHandlers} highlightedObjectId={highlightedObjectId} highlightColor={highlightColor} />;
+  return <UploadedStlModel displayModel={displayModel} pickHandlers={pickHandlers} highlightedObjectId={highlightedObjectId} highlightColor={highlightColor} />;
 }
 
 function UploadedNativeCadModel({
   displayModel,
   pickHandlers,
   enableHoleWallPicking,
-  activePayloadObjectId,
+  highlightedObjectId,
+  highlightColor,
   selectedFaceId,
   additionalSelectedFaceIds,
   assignedFaceTints,
@@ -69,7 +73,8 @@ function UploadedNativeCadModel({
   displayModel: DisplayModel;
   pickHandlers?: ModelPickHandlers;
   enableHoleWallPicking?: boolean;
-  activePayloadObjectId?: string;
+  highlightedObjectId?: string;
+  highlightColor: string;
   selectedFaceId?: string | null;
   additionalSelectedFaceIds?: readonly string[];
   assignedFaceTints?: ViewerFaceTint[];
@@ -78,7 +83,6 @@ function UploadedNativeCadModel({
 }) {
   const filename = displayModel.nativeCad?.filename ?? displayModel.name;
   const themeMode = useContext(SceneThemeContext);
-  const { load: payloadColor } = useSceneColors();
   const [preview, setPreview] = useState<{ status: "loading" | "ready" | "error"; object?: THREE.Group; message?: string }>({ status: "loading" });
   const [stepRegistryVersion, setStepRegistryVersion] = useState(0);
 
@@ -157,8 +161,8 @@ function UploadedNativeCadModel({
   }, [displayModel.nativeCad?.contentBase64, onMeasureDisplayModelDimensions, onUploadedPreviewBounds]);
 
   useEffect(() => {
-    if (preview.object) highlightPayloadObjectMeshes(preview.object, activePayloadObjectId, payloadColor);
-  }, [activePayloadObjectId, payloadColor, preview.object]);
+    if (preview.object) highlightPayloadObjectMeshes(preview.object, highlightedObjectId, highlightColor);
+  }, [highlightedObjectId, highlightColor, preview.object]);
 
   const previewObject = preview.object;
   useEffect(() => {
@@ -216,9 +220,8 @@ function StepHoleWallPickTarget({ disk }: { disk: import("../../../stepFaces").S
   );
 }
 
-function UploadedStlModel({ displayModel, pickHandlers, activePayloadObjectId }: { displayModel: DisplayModel; pickHandlers?: ModelPickHandlers; activePayloadObjectId?: string }) {
+function UploadedStlModel({ displayModel, pickHandlers, highlightedObjectId, highlightColor }: { displayModel: DisplayModel; pickHandlers?: ModelPickHandlers; highlightedObjectId?: string; highlightColor: string }) {
   const meshRef = useRef<THREE.Mesh | null>(null);
-  const { load: payloadColor } = useSceneColors();
   const geometry = useMemo(() => {
     const nextGeometry = uploadedStlGeometryFromBase64(displayModel.visualMesh?.contentBase64 ?? "");
     if (!nextGeometry) return null;
@@ -228,8 +231,8 @@ function UploadedStlModel({ displayModel, pickHandlers, activePayloadObjectId }:
   }, [displayModel.visualMesh?.contentBase64]);
 
   useEffect(() => {
-    if (meshRef.current) highlightPayloadObjectMeshes(meshRef.current, activePayloadObjectId, payloadColor);
-  }, [activePayloadObjectId, payloadColor]);
+    if (meshRef.current) highlightPayloadObjectMeshes(meshRef.current, highlightedObjectId, highlightColor);
+  }, [highlightedObjectId, highlightColor]);
 
   useEffect(() => {
     if (!geometry) return undefined;
@@ -246,8 +249,7 @@ function UploadedStlModel({ displayModel, pickHandlers, activePayloadObjectId }:
   );
 }
 
-function UploadedObjModel({ displayModel, pickHandlers, activePayloadObjectId }: { displayModel: DisplayModel; pickHandlers?: ModelPickHandlers; activePayloadObjectId?: string }) {
-  const { load: payloadColor } = useSceneColors();
+function UploadedObjModel({ displayModel, pickHandlers, highlightedObjectId, highlightColor }: { displayModel: DisplayModel; pickHandlers?: ModelPickHandlers; highlightedObjectId?: string; highlightColor: string }) {
   const object = useMemo(() => {
     let parsed: THREE.Group;
     try {
@@ -290,8 +292,8 @@ function UploadedObjModel({ displayModel, pickHandlers, activePayloadObjectId }:
   }, [displayModel.visualMesh?.contentBase64]);
 
   useEffect(() => {
-    if (object) highlightPayloadObjectMeshes(object, activePayloadObjectId, payloadColor);
-  }, [activePayloadObjectId, object, payloadColor]);
+    if (object) highlightPayloadObjectMeshes(object, highlightedObjectId, highlightColor);
+  }, [highlightedObjectId, object, highlightColor]);
 
   useEffect(() => {
     if (!object) return undefined;

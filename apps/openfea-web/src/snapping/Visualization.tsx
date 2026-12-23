@@ -1,7 +1,7 @@
 import { Billboard } from "@react-three/drei";
 import { SceneLabelText } from "../components/SceneLabelText";
 import * as THREE from "three";
-import { MarkLine, MarkRing } from "../components/viewer/annotations/marks";
+import { ignoreRays, MarkLine, MarkRing } from "../components/viewer/annotations/marks";
 import { useSceneColors } from "../components/viewer/viewerContexts";
 import type { HoveredEntity, SnapMeasurement, SnapResult, Vec3 } from "./types";
 
@@ -18,10 +18,6 @@ export function isSnapOverlayObject(object: THREE.Object3D | null | undefined) {
     current = current.parent;
   }
   return false;
-}
-
-export function disableSnapOverlayRaycast(_raycaster?: THREE.Raycaster, _intersections?: THREE.Intersection[]) {
-  // Snap helpers are visual affordances only; model geometry must remain the pick target.
 }
 
 export function SnapVisualization({ result, mode }: { result: SnapResult | null; mode: "loads" | "supports" }) {
@@ -126,7 +122,7 @@ function EdgeDistanceGuide({ measurement, normal }: { measurement: SnapMeasureme
           outlineColor={ground}
           outlineOpacity={1}
           outlineWidth={ruler.outlineWidth}
-          raycast={disableSnapOverlayRaycast}
+          raycast={ignoreRays}
         >
           {ruler.label}
         </SceneLabelText>

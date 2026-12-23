@@ -1,12 +1,12 @@
 import type { DisplayFace } from "@openfea/schema";
 import { Billboard, Line } from "@react-three/drei";
 import { useFrame } from "@react-three/fiber";
-import { useContext, useRef } from "react";
+import { useRef } from "react";
 import * as THREE from "three";
 import { stepFaceLabelForUnits } from "../../../stepFaceLabels";
 import type { UnitSystem } from "../../../unitDisplay";
 import { SceneLabelText } from "../../SceneLabelText";
-import { SceneThemeContext, useSceneColors } from "../viewerContexts";
+import { useSceneColors } from "../viewerContexts";
 
 /**
  * A face name as the viewer shows it, in the project's units. STEP face labels
@@ -42,16 +42,12 @@ export function SceneLabel({
 }: {
   label: string;
   position: [number, number, number];
-  /** A load is written in its arrow's colour. A probe sits on a result colour and takes a stronger halo. */
-  tone?: "load" | "probe";
+  /** A load is written in its arrow's colour. */
+  tone?: "load";
   scale?: number;
 }) {
   const labelWidth = Math.max(1.02, label.length * 0.098);
-  const themeMode = useContext(SceneThemeContext);
   const colors = useSceneColors();
-  // On the light ground a 70%-opaque pale halo all but vanished, which left the thin dark
-  // glyphs looking ghosted ("FS 1"). Light labels take a full, slightly wider halo.
-  const solidHalo = tone === "probe" || themeMode === "light";
   const sizedRef = useRef<THREE.Group>(null);
   useFrame(({ camera, size }) => {
     const group = sizedRef.current;
@@ -76,8 +72,8 @@ export function SceneLabel({
           letterSpacing={0.01}
           maxWidth={(labelWidth - 0.16) * scale}
           outlineColor={colors.ground}
-          outlineOpacity={solidHalo ? 1 : 0.7}
-          outlineWidth={(tone === "probe" ? 0.02 : themeMode === "light" ? 0.016 : 0.011) * scale}
+          // Solid and wide: the label can lie on a picked face or a result, too close in tone to the letters.
+          outlineWidth={0.02 * scale}
         >
           {label}
         </SceneLabelText>
@@ -93,10 +89,4 @@ export function BoundaryLabelLeader({ anchor, labelPosition, color, scale = 1 }:
   const labelVector = new THREE.Vector3(...labelPosition);
   const leaderEnd = labelVector.clone().add(anchorVector.clone().sub(labelVector).normalize().multiplyScalar(0.2 * scale));
   return <Line points={[anchor, leaderEnd.toArray()]} color={color} transparent opacity={0.42} lineWidth={1} />;
-}
-
-export function rotationForNormal(normal: [number, number, number]): [number, number, number] {
-  if (Math.abs(normal[0]) > 0.5) return [0, Math.PI / 2, 0];
-  if (Math.abs(normal[1]) > 0.5) return [Math.PI / 2, 0, 0];
-  return [0, 0, 0];
 }

@@ -3,7 +3,9 @@ import * as THREE from "three";
 import { useSceneColors } from "../viewerContexts";
 
 const RIM = 0.01;
-const ignoreRays = () => undefined;
+
+/** A mark is only seen. The part behind it stays what a click picks. */
+export const ignoreRays = () => undefined;
 
 interface MarkStyle {
   tone?: "load" | "text";

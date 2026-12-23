@@ -1,11 +1,12 @@
 import { describe, expect, test } from "vitest";
 import * as THREE from "three";
+import { ignoreRays } from "../components/viewer/annotations/marks";
 import { inferConstraintSuggestion } from "./constraintInference";
 import { queryHoveredEntity } from "./geometryQuery";
 import { generateSnapCandidates } from "./snapGenerator";
 import { getSnapSuggestion, smoothSnapPoint } from "./snapController";
 import { selectBestSnapCandidate } from "./snapScoring";
-import { SNAP_INDICATOR, SNAP_PREVIEW_ARROW, disableSnapOverlayRaycast, isSnapOverlayObject, snapConstructionGuides, snapMeasurementGuides, snapMeasurementRuler, snapOverlayUserData } from "./Visualization";
+import { SNAP_INDICATOR, SNAP_PREVIEW_ARROW, isSnapOverlayObject, snapConstructionGuides, snapMeasurementGuides, snapMeasurementRuler, snapOverlayUserData } from "./Visualization";
 import type { CursorRay, HoveredEntity, SnapCandidate } from "./types";
 
 function rayToward(point: [number, number, number]): CursorRay {
@@ -194,10 +195,11 @@ describe("constraint inference and controller", () => {
 
 describe("snap visualization guides", () => {
   test("keeps snap overlays out of pointer picking", () => {
-    const intersections: unknown[] = [];
-
-    expect(disableSnapOverlayRaycast(undefined, intersections as never[])).toBeUndefined();
-    expect(intersections).toHaveLength(0);
+    const mark = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial());
+    const ray = new THREE.Raycaster(new THREE.Vector3(0.2, 0.1, 1), new THREE.Vector3(0, 0, -1));
+    expect(ray.intersectObject(mark)).toHaveLength(1);
+    mark.raycast = ignoreRays;
+    expect(ray.intersectObject(mark)).toHaveLength(0);
   });
 
   test("marks snap overlay descendants for placement click fallback", () => {

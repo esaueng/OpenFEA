@@ -18,6 +18,7 @@ import { payloadHighlightObjectId, payloadObjectFromEvent } from "./picking/payl
 import { pointForPlacementSnap, snapResultFromEvent } from "./picking/snapToModel";
 import { hasLiveStepFaceRegistry, stepFaceHitFromEvent, uploadedFaceHitFromEvent } from "./picking/stepPicking";
 import { isPickClick, type PickIntent, pickIntentForModifiers, shouldCreateUploadedFacePlaceholder } from "./selection";
+import { useSceneColors } from "./viewerContexts";
 import type { CadViewerProps, ModelPickHandlers, ModelSelectionHit } from "./viewerTypes";
 
 type ModelSceneProps = Pick<CadViewerProps,
@@ -77,8 +78,8 @@ export function ModelScene({
   const canPickFaces = !isResultView && takesPickedFaces(activeStep, displayModel);
   // Only a support or load has a place on its face to snap to.
   const placementMode = activeStep === "loads" || activeStep === "supports";
-  const activePayloadObjectId = payloadHighlightObjectId(payloadObjectSelectionMode, selectedPayloadObject ?? hoveredHit?.payloadObject ?? null)
-    ?? highlightedBodyId ?? undefined;
+  const colors = useSceneColors();
+  const payloadObjectId = payloadHighlightObjectId(payloadObjectSelectionMode, selectedPayloadObject ?? hoveredHit?.payloadObject ?? null);
   const markerScale = useMemo(() => (
     boundaryMarkerScale(modelKind === "uploaded" && uploadedPreviewBounds ? uploadedPreviewBounds : dimensionBoundsForDisplayModel(displayModel))
   ), [displayModel, modelKind, uploadedPreviewBounds]);
@@ -185,7 +186,9 @@ export function ModelScene({
             displayModel={displayModel}
             pickHandlers={canPickFaces ? pickHandlers : undefined}
             enableHoleWallPicking={holeWallPicking}
-            activePayloadObjectId={activePayloadObjectId}
+            highlightedObjectId={payloadObjectId ?? highlightedBodyId ?? undefined}
+            // The full text colour would hide the shape of a whole body.
+            highlightColor={payloadObjectId ? colors.load : colors.muted}
             selectedFaceId={selectedFaceId}
             additionalSelectedFaceIds={additionalSelectedFaceIds}
             assignedFaceTints={assignedFaceTints}

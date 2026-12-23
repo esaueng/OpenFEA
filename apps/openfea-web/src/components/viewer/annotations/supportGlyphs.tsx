@@ -5,7 +5,7 @@ import type { SampleModelKind } from "../../../modelSelection";
 import type { ViewerSupportMarker } from "../../../workspaceViewTypes";
 import { useSceneColors } from "../viewerContexts";
 import { MarkRing } from "./marks";
-import { BoundaryLabelLeader, rotationForNormal, SceneLabel } from "./sceneLabels";
+import { BoundaryLabelLeader, SceneLabel } from "./sceneLabels";
 
 /** Supports drew at the load arrows' scale but are flat bursts, so they read as specks
  *  next to the arrows (both themes). A modest bump on the supports alone. */
@@ -37,55 +37,21 @@ export function supportGlyphAnchor(kind: SampleModelKind, marker: ViewerSupportM
   return new THREE.Vector3(...supportMarkerAnchor(kind, marker, face)).add(new THREE.Vector3(...face.normal).normalize().multiplyScalar(0.04 * scale));
 }
 
-export type HoleSupportGlyphGeometry = {
-  center: [number, number, number];
+export interface HoleSupportRings {
   axis: [number, number, number];
-  shaftRadius: number;
-  shaftLength: number;
-  collarRadius: number;
-  collarThickness: number;
-  negativeEnd: [number, number, number];
-  positiveEnd: [number, number, number];
-};
+  /** Wider than the hole, so the hole stays in sight. */
+  innerRadius: number;
+  /** Just above the part at each end of the hole, the end against the axis first. */
+  ends: [[number, number, number], [number, number, number]];
+}
 
-/** Geometry for a bolt-like support marker that passes through a STEP hole. */
-export function holeSupportGlyphGeometry(face: DisplayFace, scale = 1): HoleSupportGlyphGeometry | null {
-  const holeRadius = face.surfaceRadius;
-  const holeLength = face.surfaceLength;
-  if (
-    face.surfaceType !== "cylindrical" ||
-    !face.interiorSurface ||
-    !face.surfaceAxis ||
-    typeof holeRadius !== "number" ||
-    typeof holeLength !== "number" ||
-    !Number.isFinite(holeRadius) ||
-    !Number.isFinite(holeLength) ||
-    !(holeRadius > 1e-9) ||
-    !(holeLength > 1e-9)
-  ) return null;
-
-  const axisVector = new THREE.Vector3(...face.surfaceAxis);
-  if (!(axisVector.lengthSq() > 1e-18)) return null;
-  axisVector.normalize();
-  const markerScale = Number.isFinite(scale) && scale > 1e-9 ? scale : 1;
-  const shaftRadius = holeRadius * 0.52;
-  const axialOverhang = Math.max(holeRadius * 1.15, 0.08 * markerScale);
-  const shaftLength = holeLength + axialOverhang * 2;
-  const collarRadius = holeRadius * 0.82;
-  const collarThickness = Math.max(holeRadius * 0.18, 0.018 * markerScale);
-  const center = new THREE.Vector3(...face.center);
-  const halfShaft = axisVector.clone().multiplyScalar(shaftLength / 2);
-
-  return {
-    center: [...face.center],
-    axis: axisVector.toArray() as [number, number, number],
-    shaftRadius,
-    shaftLength,
-    collarRadius,
-    collarThickness,
-    negativeEnd: center.clone().sub(halfShaft).toArray() as [number, number, number],
-    positiveEnd: center.clone().add(halfShaft).toArray() as [number, number, number]
-  };
+/** Where the rings of a held STEP hole go: around it, at both of its ends. */
+export function holeSupportRings(face: DisplayFace, scale = 1): HoleSupportRings | null {
+  const { surfaceRadius: radius = 0, surfaceLength: length = 0 } = face;
+  if (face.surfaceType !== "cylindrical" || !face.interiorSurface || !face.surfaceAxis || !(radius > 0 && length > 0)) return null;
+  const axis = new THREE.Vector3(...face.surfaceAxis).normalize();
+  const end = (side: 1 | -1) => new THREE.Vector3(...face.center).addScaledVector(axis, side * (length / 2 + 0.02 * scale)).toArray();
+  return { axis: axis.toArray(), innerRadius: radius + 0.02 * scale, ends: [end(-1), end(1)] };
 }
 
 export function SupportGlyph({ kind, marker, face, labelPosition, scale = 1 }: { kind: SampleModelKind; marker: ViewerSupportMarker; face: DisplayFace; labelPosition?: [number, number, number]; scale?: number }) {
@@ -108,31 +74,16 @@ export function SupportGlyph({ kind, marker, face, labelPosition, scale = 1 }: {
     );
   }
 
-  const holeGeometry = holeSupportGlyphGeometry(face, scale);
-  if (holeGeometry) {
-    const axis = new THREE.Vector3(...holeGeometry.axis);
-    const quaternion = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), axis);
-    const endOffset = (holeGeometry.shaftLength - holeGeometry.collarThickness) / 2;
-    const center = new THREE.Vector3(...holeGeometry.center);
-    const negativeCollar = center.clone().addScaledVector(axis, -endOffset).toArray() as [number, number, number];
-    const positiveCollar = center.clone().addScaledVector(axis, endOffset).toArray() as [number, number, number];
-    const position = labelPosition ?? center.clone()
-      .addScaledVector(axis, holeGeometry.shaftLength / 2 + 0.16 * scale)
-      .add(new THREE.Vector3(0, 0.12 * scale, 0))
-      .toArray() as [number, number, number];
+  const hole = holeSupportRings(face, scale);
+  if (hole) {
+    const axis = new THREE.Vector3(...hole.axis);
+    const position = labelPosition ?? new THREE.Vector3(...hole.ends[1]).addScaledVector(axis, 0.32 * scale).add(new THREE.Vector3(0, 0.14 * scale, 0)).toArray();
+    const labelSide = new THREE.Vector3(...position).sub(new THREE.Vector3(...face.center)).dot(axis);
     return (
-      <group renderOrder={24}>
-        <mesh position={holeGeometry.center} quaternion={quaternion}>
-          <cylinderGeometry args={[holeGeometry.shaftRadius, holeGeometry.shaftRadius, holeGeometry.shaftLength, 32]} />
-          <meshStandardMaterial color={color} emissive={color} emissiveIntensity={0.28} metalness={0.72} roughness={0.24} depthTest={false} depthWrite={false} transparent opacity={0.94} />
-        </mesh>
-        {[negativeCollar, positiveCollar].map((collarPosition, index) => (
-          <mesh key={`${marker.id}-hole-collar-${index}`} position={collarPosition} quaternion={quaternion}>
-            <cylinderGeometry args={[holeGeometry.collarRadius, holeGeometry.collarRadius, holeGeometry.collarThickness, 32]} />
-            <meshStandardMaterial color={color} emissive={color} emissiveIntensity={0.35} metalness={0.62} roughness={0.3} depthTest={false} depthWrite={false} />
-          </mesh>
-        ))}
-        <BoundaryLabelLeader anchor={holeGeometry.positiveEnd} labelPosition={position} color={color} scale={scale} />
+      <group>
+        <SupportSign position={hole.ends[0]} normal={axis.clone().negate()} innerRadius={hole.innerRadius / scale} scale={scale} />
+        <SupportSign position={hole.ends[1]} normal={axis} innerRadius={hole.innerRadius / scale} scale={scale} />
+        <BoundaryLabelLeader anchor={hole.ends[labelSide < 0 ? 0 : 1]} labelPosition={position} color={color} scale={scale} />
         <SceneLabel label={supportLabel(marker)} position={position} scale={scale} />
       </group>
     );
@@ -143,22 +94,9 @@ export function SupportGlyph({ kind, marker, face, labelPosition, scale = 1 }: {
   const position = labelPosition ?? anchor.clone().add(normal.clone().multiplyScalar(0.32 * scale)).add(new THREE.Vector3(0, 0.14 * scale, 0)).toArray() as [number, number, number];
   return (
     <group>
-      <group position={anchor.toArray()} rotation={rotationForNormal(face.normal)} scale={scale}>
-        <MarkRing inner={0.088} outer={0.108} depthTest />
-        <MarkRing inner={0} outer={0.026} depthTest />
-      </group>
-      <SupportBurstAt position={anchor.toArray()} normal={normal} scale={scale} />
+      <SupportSign position={anchor.toArray()} normal={normal} innerRadius={0.088} dot scale={scale} />
       <BoundaryLabelLeader anchor={anchor.toArray()} labelPosition={position} color={color} scale={scale} />
       <SceneLabel label={supportLabel(marker)} position={position} scale={scale} />
-    </group>
-  );
-}
-
-function SupportBurstAt({ position, normal, scale = 1 }: { position: [number, number, number]; normal: THREE.Vector3; scale?: number }) {
-  const quaternion = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), normal.clone().normalize());
-  return (
-    <group position={position} quaternion={quaternion}>
-      <SupportBurst radius={0.11 * scale} scale={scale} />
     </group>
   );
 }
@@ -167,26 +105,27 @@ function supportLabel(marker: ViewerSupportMarker) {
   return marker.displayLabel;
 }
 
-function SupportBurst({ radius, scale = 1 }: { radius: number; scale?: number }) {
+/** A ring with four teeth that point away from it. */
+function SupportSign({ position, normal, innerRadius, dot = false, scale }: { position: [number, number, number]; normal: THREE.Vector3; innerRadius: number; dot?: boolean; scale: number }) {
   const { ground, text } = useSceneColors();
+  const quaternion = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), normal);
+  const reach = innerRadius + 0.121;
   return (
-    <group>
-      {[0, Math.PI / 2, Math.PI, Math.PI * 1.5].map((angle) => {
-        const x = Math.cos(angle) * radius * 1.9;
-        const y = Math.sin(angle) * radius * 1.9;
-        return (
-          <group key={angle} position={[x, y, 0.03 * scale]} rotation={[0, 0, angle - Math.PI / 2]} scale={scale}>
-            <mesh>
-              <coneGeometry args={[0.03, 0.09, 3]} />
-              <meshBasicMaterial color={text} toneMapped={false} />
-            </mesh>
-            <mesh>
-              <coneGeometry args={[0.05, 0.13, 3]} />
-              <meshBasicMaterial color={ground} side={THREE.BackSide} toneMapped={false} />
-            </mesh>
-          </group>
-        );
-      })}
+    <group position={position} quaternion={quaternion} scale={scale}>
+      <MarkRing inner={innerRadius} outer={innerRadius + 0.02} depthTest />
+      {dot && <MarkRing inner={0} outer={0.026} depthTest />}
+      {[0, Math.PI / 2, Math.PI, Math.PI * 1.5].map((angle) => (
+        <group key={angle} position={[Math.cos(angle) * reach, Math.sin(angle) * reach, 0.03]} rotation={[0, 0, angle - Math.PI / 2]}>
+          <mesh>
+            <coneGeometry args={[0.03, 0.09, 3]} />
+            <meshBasicMaterial color={text} toneMapped={false} />
+          </mesh>
+          <mesh>
+            <coneGeometry args={[0.05, 0.13, 3]} />
+            <meshBasicMaterial color={ground} side={THREE.BackSide} toneMapped={false} />
+          </mesh>
+        </group>
+      ))}
     </group>
   );
 }
