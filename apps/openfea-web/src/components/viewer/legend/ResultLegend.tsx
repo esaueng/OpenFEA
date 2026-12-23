@@ -1,13 +1,11 @@
 import type { MeshSummary, ResultField } from "@openfea/schema";
 import { type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, useContext, useId, useRef, useState } from "react";
-import { useMediaQuery } from "../../../hooks/useMediaQuery";
 import type { SolverSurfaceMesh } from "../../../projectFile";
 import { outOfRangeKey, resultScaleCssGradient, SAFETY_FACTOR_LIMIT, safetyFactorLimitPosition } from "../../../resultColorScale";
 import { isSolverSurfaceNodeField } from "../../../resultDeformation";
 import { formatResultValue } from "../../../resultFields";
 import type { UnitSystem } from "../../../unitDisplay";
 import type { ResultMode } from "../../../workspaceViewTypes";
-import { VIEWER_COMPACT_QUERY } from "../gizmo/viewCubeLayout";
 import type { OpenPointId } from "../../../state/answer";
 import { notJudgedText } from "../results/notJudged";
 import { PART_COLOR, SCENE_COLORS } from "../sceneColors";
@@ -23,6 +21,7 @@ const HATCH_STYLE: CSSProperties = { background: `repeating-linear-gradient(135d
 const ROOMY_TICK_LENGTH = 7;
 
 export function ResultLegend({
+  flat = false,
   resultMode,
   resultFields,
   unitSystem,
@@ -34,6 +33,8 @@ export function ResultLegend({
   notJudged = [],
   scaleControls
 }: {
+  /** In a small view the scale is a band above the part, which it would cover otherwise. */
+  flat?: boolean;
   resultMode: ResultMode;
   resultFields: ResultField[];
   unitSystem: UnitSystem;
@@ -49,8 +50,6 @@ export function ResultLegend({
 }) {
   const stressComponent = useContext(StressComponentContext);
   const contextColorScale = useContext(ResultColorScaleContext);
-  // On a narrow screen the scale is a band above the part, which it would cover otherwise.
-  const flat = useMediaQuery(VIEWER_COMPACT_QUERY);
   const legendRef = useRef<HTMLDivElement | null>(null);
   const resizeDragRef = useRef<ResultLegendResizeDrag | null>(null);
   const [legendSize, setLegendSize] = useState<ResultLegendSize | null>(null);

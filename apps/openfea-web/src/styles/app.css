@@ -3610,25 +3610,6 @@ button:disabled,
 }
 
 @media (max-width: 640px) {
-  /* A phone's viewer has no line to spare between the part and the toolbar. */
-  .viewer-orbit-hint {
-    display: none;
-  }
-
-  /* The viewer toolbar drops its words and keeps each name as an accessible label. */
-  .viewer-toolbar-label {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip: rect(0 0 0 0);
-    white-space: nowrap;
-  }
-
-  .viewer-toolbar button {
-    padding: 0 var(--sp-25);
-  }
-
   .storage-recovery-card {
     top: calc(var(--topbar-h) + var(--sp-2));
     right: var(--sp-2);

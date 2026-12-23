@@ -21,7 +21,7 @@ import { CaptureBridge } from "./viewer/capture/reportCapture";
 import { FaceCard, FaceCardAnchor } from "./viewer/FaceCard";
 import { faceNames, faceNameText, nextFace } from "./viewer/faceNames";
 import { CleanAxisGizmo } from "./viewer/gizmo/ViewCube";
-import { VIEWER_COMPACT_QUERY, VIEWER_GIZMO_ALIGNMENT, VIEWER_GIZMO_COMPACT_MARGIN, VIEWER_GIZMO_COMPACT_SCALE, VIEWER_GIZMO_MARGIN, VIEWER_GIZMO_SCALE } from "./viewer/gizmo/viewCubeLayout";
+import { VIEWER_COMPACT_HEIGHT, VIEWER_COMPACT_QUERY, VIEWER_GIZMO_ALIGNMENT, VIEWER_GIZMO_COMPACT_MARGIN, VIEWER_GIZMO_COMPACT_SCALE, VIEWER_GIZMO_MARGIN, VIEWER_GIZMO_SCALE } from "./viewer/gizmo/viewCubeLayout";
 import { legendDeformationLabel, resultColorScaleForField, selectedResultField } from "./viewer/legend/legendMath";
 import { ResultLegend } from "./viewer/legend/ResultLegend";
 import { boundaryMarkerScale, dimensionBoundsForDisplayModel, modelKindForDisplayModel, resultRenderBoundsForBox, solverSurfaceDisplayBoundsForDisplayModel } from "./viewer/model/displayModelBounds";
@@ -77,7 +77,8 @@ export function CadViewer(props: CadViewerProps) {
   const [viewerInteracting, setViewerInteracting] = useState(false);
   const prefersReducedMotion = useMediaQuery(REDUCED_MOTION_QUERY);
   const coarsePointer = useMediaQuery(COARSE_POINTER_QUERY);
-  const compactViewer = useMediaQuery(VIEWER_COMPACT_QUERY);
+  const [shell, isLow] = useIsLow();
+  const compactViewer = useMediaQuery(VIEWER_COMPACT_QUERY) || isLow;
   // The orbit hint teaches the three gestures once, then stays gone (per browser).
   const [orbitHintDismissed, setOrbitHintDismissed] = useState(() => {
     try { return window.localStorage.getItem(ORBIT_HINT_STORAGE_KEY) === "1"; } catch { return false; }
@@ -258,7 +259,8 @@ export function CadViewer(props: CadViewerProps) {
       <StressComponentContext.Provider value={stressComponent}>
       <SectionPlaneContext.Provider value={sectionClipPlane}>
     <section
-      className={`viewer-shell ${effectiveViewMode === "results" ? "results-view" : ""}`}
+      ref={shell}
+      className={`viewer-shell${effectiveViewMode === "results" ? " results-view" : ""}${compactViewer ? " compact" : ""}`}
       aria-busy={props.importingModelFilename ? true : undefined}
       aria-label="3D CAD viewer"
       onPointerDown={orbitHintDismissed ? undefined : dismissOrbitHint}
@@ -484,6 +486,7 @@ export function CadViewer(props: CadViewerProps) {
       />
       {effectiveViewMode === "results" && (
         <ResultLegend
+          flat={compactViewer}
           resultMode={props.resultMode}
           resultFields={resultFields}
           unitSystem={props.unitSystem}
@@ -508,4 +511,15 @@ export function CadViewer(props: CadViewerProps) {
       </SceneThemeContext.Provider>
     </ResultColorScaleContext.Provider>
   );
+}
+
+function useIsLow() {
+  const ref = useRef<HTMLElement>(null);
+  const [isLow, setLow] = useState(false);
+  useEffect(() => {
+    const observer = new ResizeObserver(([entry]) => setLow(entry!.contentRect.height < VIEWER_COMPACT_HEIGHT));
+    observer.observe(ref.current!);
+    return () => observer.disconnect();
+  }, []);
+  return [ref, isLow] as const;
 }

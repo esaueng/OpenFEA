@@ -15,14 +15,14 @@ afterEach(() => {
 const field: ResultField = { id: "s", runId: "run", type: "stress", component: "von_mises", location: "face", values: [0, 40], min: 0, max: 40, units: "MPa" };
 const automatic: ResultColorScaleControl = { setting: { rangeMode: "auto", bands: "continuous" }, range: "result", limit: { name: "Yield strength", label: "Yield strength 276 MPa" }, limitMissing: null, overLimit: null, displayMin: 0, displayMax: 40, units: "MPa" };
 
-function show(control: Partial<ResultColorScaleControl> = {}, { busy = false, singleKeys = true, resultMode = "stress" as "stress" | "safety_factor", peakLabel = undefined as string | undefined } = {}) {
+function show(control: Partial<ResultColorScaleControl> = {}, { busy = false, flat = false, singleKeys = true, resultMode = "stress" as "stress" | "safety_factor", peakLabel = undefined as string | undefined } = {}) {
   const onColorScaleChange = vi.fn();
   const onScaleEnd = vi.fn();
   const current = { ...automatic, ...control };
   const scale = resolveResultColorScale({ type: resultMode, automaticRange: { min: 0, max: 40 }, limit: current.range === "limit" ? 276 : undefined, setting: current.setting });
   render(
     <ResultColorScaleContext.Provider value={scale}>
-      <ResultLegend resultMode={resultMode} resultFields={[{ ...field, type: resultMode }]} unitSystem="SI" peakLabel={peakLabel} scaleControls={{ control: current, busy, singleKeys, onColorScaleChange, onScaleEnd }} />
+      <ResultLegend flat={flat} resultMode={resultMode} resultFields={[{ ...field, type: resultMode }]} unitSystem="SI" peakLabel={peakLabel} scaleControls={{ control: current, busy, singleKeys, onColorScaleChange, onScaleEnd }} />
     </ResultColorScaleContext.Provider>
   );
   return { onColorScaleChange, onScaleEnd };
@@ -147,12 +147,9 @@ test("an end of a small range is named by its value and unit, not by the digits 
   expect(button("Highest value of the scale: 0.0021 mm").textContent).toBe("2.1");
 });
 
-describe("on a narrow screen", () => {
-  const narrow = () => vi.stubGlobal("matchMedia", (query: string) => ({ matches: query.includes("max-width"), addEventListener: vi.fn(), removeEventListener: vi.fn() }));
-
+describe("in a small view", () => {
   test("the scale is a band without title, counts or grip, and its menu has the ends too", () => {
-    narrow();
-    const { onScaleEnd } = show({ range: "limit", displayMax: 276, overLimit: "peak" }, { peakLabel: "Peak 317.7 MPa" });
+    const { onScaleEnd } = show({ range: "limit", displayMax: 276, overLimit: "peak" }, { flat: true, peakLabel: "Peak 317.7 MPa" });
     expect(document.querySelector(".analysis-legend")).toBeNull();
     expect(document.querySelector(".legend-band .legend-words")!.textContent).toBe("MPaOver the limitYield strength 276 MPa");
     expect(screen.queryByRole("button", { name: "Resize results legend" })).toBeNull();
@@ -163,11 +160,10 @@ describe("on a narrow screen", () => {
   });
 
   test("the fixed scale of the safety factor has a menu only to leave typed ends", () => {
-    narrow();
-    show({ limit: null }, { resultMode: "safety_factor" });
+    show({ limit: null }, { flat: true, resultMode: "safety_factor" });
     expect(screen.queryByRole("button", { name: "Colors of the scale" })).toBeNull();
     cleanup();
-    show({ limit: null, range: "typed" }, { resultMode: "safety_factor" });
+    show({ limit: null, range: "typed" }, { flat: true, resultMode: "safety_factor" });
     fireEvent.click(button("Colors of the scale"));
     expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Back to the fixed scale"]);
   });
