@@ -30,10 +30,12 @@ export function decidingMarks({ summary, surfaceMesh }: ResultData, answer: Answ
 }
 
 /** Whether the value is the highest of the load case, which has its own place: that of the element, not of its region. */
-function isPeak(quantity: Deciding["quantity"], { region }: Deciding["place"], { maxStress, solveRecord }: StructuralResultSummary): boolean {
+function isPeak(quantity: Deciding["quantity"], { region, pointMm }: Deciding["place"], { maxStress, solveRecord }: StructuralResultSummary): boolean {
   if (quantity === "movement") return true;
-  const own = region && solveRecord?.stress?.regions?.[region]?.stress;
-  return own === undefined || own >= Math.abs(maxStress) * (1 - 1e-9);
+  const own = region && solveRecord?.stress?.regions?.[region];
+  if (!own) return true;
+  // Judged from another distance, the highest stress of the rest is somewhere else.
+  return own.stress >= Math.abs(maxStress) * (1 - 1e-9) && own.pointMm.every((value, axis) => value === pointMm?.[axis]);
 }
 
 function nodeAt(pointMm: [number, number, number], surfaceMesh: SolverSurfaceMesh): ResultPeakLocation | undefined {

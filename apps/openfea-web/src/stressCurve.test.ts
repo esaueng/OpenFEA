@@ -50,10 +50,27 @@ describe("the rest of the part beyond chosen distances", () => {
     expect(restAt({ corner: 8, held_edge: 8 })).toBe(25);
   });
 
+  test("the highest stress of the rest counts at the place that leaves it out, not nowhere", () => {
+    // A hole 6 mm from the corner carries more than the corner does, and is far from the held edge.
+    const hole = { stress: 120, safetyFactor: 2, pointMm: [6, 0, 0] as [number, number, number] };
+    const beside: StressRegions = { corner: { ...place([[0, 120], [8, 25]]), stress: 100 }, held_edge: { ...place([[0, 120], [8, 120]]), stress: 80 }, rest: hole };
+    expect(regionsBeyond(beside, { corner: 8 })).toMatchObject({ corner: { ...hole, bandMm: 4, curve: beside.corner!.curve }, held_edge: { stress: 80 }, rest: { stress: 25 } });
+    expect(regionsBeyond(beside, { corner: 8, held_edge: 8 })).toMatchObject({ corner: hole, held_edge: { stress: 80 }, rest: { stress: 25 } });
+    // Still judged, it belongs to neither.
+    expect(regionsBeyond(beside, { corner: 7, held_edge: 8 })).toMatchObject({ corner: { stress: 100 }, held_edge: { stress: 80 }, rest: { stress: 120 } });
+    expect(regionsBeyond(beside, { corner: 2, held_edge: 8 })).toMatchObject({ corner: { stress: 100 }, rest: { stress: 120 } });
+  });
+
   test("the lower safety factor counts, not the higher stress", () => {
     const strong = place([[0, 100, 2], [2, 90, 3]]);
     const weak = place([[0, 50, 1.5], [2, 20, 2.5]]);
     expect(restAt({ corner: 2, held_edge: 2 }, { corner: strong, held_edge: weak })).toBe(20);
+  });
+
+  test("where no element lies beyond the usual distance, none is judged farther out", () => {
+    const small: StressRegions = { corner: place([[0, 100], [2, 70]]) };
+    expect(regionsBeyond(small, { corner: 4 })).toBe(small);
+    expect(restAt({ corner: 2 }, small)).toBe(70);
   });
 
   test("a result without the values cannot tell", () => {

@@ -685,6 +685,16 @@ describe("the distance from which the stress is judged", () => {
     expect(atHole.reasons.join()).not.toContain("too large");
   });
 
+  test("farther out nothing is hidden: a shortfall that is left out keeps the answer open", () => {
+    // The corner has ample room, a hole 6 mm from it misses the goal.
+    const hole: StressRegions = { corner: { ...curved([[0, 150], [8, 5]]), ...at(10) }, rest: at(150) };
+    expect(down(withCurves(hole))).toMatchObject({ kind: "no" });
+    const answer = down(withCurves(hole), [], from({ corner: 8 }));
+    expect(answer).toMatchObject({ kind: "undecided", openPoints: [{ blocks: true, stress: "150 MPa", safetyFactor: "1.84", place: { pointMm: [150, 2, 3] } }] });
+    expect(answer.openPoints[0]!.note).toContain("On this mesh the highest stress left out is 150 MPa, a safety factor of 1.84.");
+    expect(answer).not.toHaveProperty("loadMultiplier");
+  });
+
   test("at zero the corner itself is a finding, with the warning that finer meshes raise it", () => {
     const answer = onCorner(from({ corner: 0 }));
     expect(answer).toMatchObject({ kind: "no", sentence: "Safety factor 1.15, asked 2.", openPoints: [], goals: [{ place: { region: "corner" } }] });

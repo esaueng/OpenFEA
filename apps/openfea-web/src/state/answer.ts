@@ -274,6 +274,7 @@ export function answerFor({ project, study, displayModel, result }: AnswerInput)
   const isSameSetup = acceptedPoint !== undefined && acceptedPoint.setupFingerprint === setupFingerprint(project, study, displayModel);
   const openPoints = open.map(({ id, text, judgedFrom }): OpenPoint => {
     const found = worstOf(cases, [id])!;
+    const isOfPlace = found.peak.stress === worstOf(solved, [id])!.peak.stress;
     const usualMm = found.peak.curve?.usualMm ?? found.peak.bandMm ?? 0;
     const acceptedMm = acceptedPoint?.judgedFromMm ?? usualMm;
     const isAccepted = isSameSetup && (judgedFrom?.mm ?? usualMm) <= acceptedMm;
@@ -286,7 +287,7 @@ export function answerFor({ project, study, displayModel, result }: AnswerInput)
       note: reason && isAccepted
         ? `You accepted ${PLACE_NAMES[id]}: ${reason}`
         : blocks || asked === undefined
-          ? `${text} On this mesh it is ${stressText(found)}${forCase(found.solved.name)}, a safety factor of ${factorText(own)}.`
+          ? `${text} On this mesh ${isOfPlace ? "it is" : "the highest stress left out is"} ${stressText(found)}${forCase(found.solved.name)}, a safety factor of ${factorText(own)}.`
           : `Stress at ${PLACE_NAMES[id]} has no settled value, but with at least ${AMPLE_ROOM} times the asked safety factor it does not stand in the way.`,
       stress: stressText(found),
       safetyFactor: factorText(own),

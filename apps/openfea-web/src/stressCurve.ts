@@ -1,4 +1,4 @@
-import type { AcceptedPoint, JudgedFromMm, MeshConvergenceRecord, StressCurve } from "@openfea/schema";
+import type { AcceptedPoint, JudgedFromMm, MeshConvergenceRecord, StressCurve, StressRegion } from "@openfea/schema";
 import { CONVERGED_WITHIN, inconclusiveAdvice } from "./meshConvergenceAnalysis";
 import { moreLoaded } from "./peakStressSite";
 
@@ -11,29 +11,44 @@ export function stressBeyond({ steps }: StressCurve, distanceMm: number): Step {
   return steps.findLast(({ fromMm }) => fromMm <= distanceMm * (1 + 1e-9)) ?? steps[0]!;
 }
 
+interface Peak {
+  stress: number;
+  safetyFactor?: number;
+  curve?: StressCurve;
+}
+
+const isWorse = (one: Peak, other: Peak) => moreLoaded(other, one) === one;
+
 /**
  * The regions of a mesh with the rest of the part starting at the given
  * distances. The places named are the ones left out; any other keeps the
  * distance of the solve. Undefined where the solve did not keep the values.
  */
-export function regionsBeyond<Regions extends Partial<Record<OpenRegion, { curve?: StressCurve }>>>(regions: Regions, judgedFromMm: JudgedFromMm): Regions | undefined {
+export function regionsBeyond<Regions extends Partial<Record<StressRegion, Peak>>>(regions: Regions, judgedFromMm: JudgedFromMm): Regions | undefined {
   const moved = (["corner", "held_edge"] as const).flatMap((region) => {
     const [peak, fromMm] = [regions[region], judgedFromMm[region]];
-    return peak && fromMm !== undefined ? [{ curve: peak.curve, fromMm }] : [];
+    return peak && fromMm !== undefined ? [{ region, curve: peak.curve, fromMm }] : [];
   });
   if (!moved.length) return regions;
-  const read: Array<{ isNearer: boolean; peak: Step }> = [];
-  for (const { curve, fromMm } of moved) {
+  const read: Array<{ region: OpenRegion; isNearer: boolean; peak: Step }> = [];
+  for (const { region, curve, fromMm } of moved) {
     if (!curve) return undefined;
-    read.push({ isNearer: fromMm < curve.usualMm, peak: stressBeyond(curve, fromMm) });
+    read.push({ region, isNearer: fromMm < curve.usualMm, peak: stressBeyond(curve, fromMm) });
   }
   // Each curve leaves out the usual band of the other place. Nearer than usual that has to
   // come back in, so the worse counts. Farther out each holds more than is judged, so the lesser does.
   const nearer = read.filter(({ isNearer }) => isNearer).map(({ peak }) => peak);
+  const { rest: usualRest } = regions;
+  // Without an element beyond the usual distance there is none farther out.
+  if (!nearer.length && !usualRest) return regions;
   const rest = nearer.length
     ? nearer.reduce((left, right) => moreLoaded(left, right)!)
     : read.map(({ peak }) => peak).reduce((left, right) => (moreLoaded(left, right) === left ? right : left));
-  return { ...regions, rest };
+  // Farther out the highest stress of the rest can come to lie in what is left out, and then counts there.
+  const leftOut = usualRest && isWorse(usualRest, rest)
+    ? read.flatMap(({ region, peak }) => (isWorse(usualRest, peak) && isWorse(usualRest, regions[region]!) ? [[region, { ...regions[region], ...usualRest }]] : []))
+    : [];
+  return { ...regions, ...Object.fromEntries(leftOut), rest };
 }
 
 /** In shares of the usual distance. About as far as the wall is thick; what the meshes differ by beyond is not from this place. */
