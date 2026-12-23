@@ -70,9 +70,11 @@ export function faceCardContent(workspace: FaceWorkspace, state: WorkspaceState)
     }
   });
   const usual = state.drafts.nextType ?? { supports: constraintTypes[0], loads: loadTypes[0], mesh: "local_size" }[activeStep as string];
-  // Elsewhere, Enter answers what the strip asks.
+  // Elsewhere, Enter answers what the strip asks. So it does after an entry was made here, which stays where it was put.
   const asked = { support: constraintTypes[0], load: loadTypes[0] }[select.gaps(state)[0]?.missing as string];
-  const main = first ?? offered.find(({ id }) => id === (usual ?? asked));
+  const isJustMade = state.navigation.openEntry !== null && state.navigation.openEntry.id === state.drafts.madeEntryId;
+  const answer = isJustMade ? offered.find(({ id }) => id === asked) : undefined;
+  const main = answer ?? first ?? offered.find(({ id }) => id === (usual ?? asked));
   const isOnCard = ({ id }: FaceAction) => id in ON_CARD || id === main?.id;
   return {
     faces,
@@ -80,7 +82,7 @@ export function faceCardContent(workspace: FaceWorkspace, state: WorkspaceState)
       const members = new Set(selectionFaceIds(study, id));
       return members.size === faceIds.length && faceIds.every((faceId) => members.has(faceId));
     }) ?? null,
-    actions: [...(first ? [first] : []), ...offered.filter(isOnCard)],
+    actions: [...(answer ? [answer] : []), ...(first ? [first] : []), ...offered.filter((item) => isOnCard(item) && item !== answer)],
     others: offered.filter((item) => !isOnCard(item)),
     main,
     entries

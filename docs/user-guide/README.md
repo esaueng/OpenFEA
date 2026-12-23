@@ -175,7 +175,8 @@ result.
   STEP part **Finer mesh here** opens the local size. Enter does the filled one.
 - **Here:** lists the supports and loads the face already has. Click one to open
   it. While one is open, the card begins with **Move … here**: a click only picks
-  the face, and this button moves the load or support to it. Of an entry on
+  the face, and this button moves the load or support to it. Right after you made
+  one, Enter goes on with what the answer strip asks for instead. Of an entry on
   several faces it moves the first, and the card says how many stay.
 - **Behind it:** lists the faces a straight line through your click meets
   further back. Point at one to see it through the part, click it to pick it.

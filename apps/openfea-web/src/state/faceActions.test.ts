@@ -75,6 +75,19 @@ describe("the card of a face", () => {
     expect(card().main?.label).toBe("Hold");
   });
 
+  test("goes on with what the strip asks next after a support was made, and moves it only when asked to", async () => {
+    const { card, pick, entries, study, selection } = await picked(["face-web-front"], { step: "supports" });
+    entries.remove({ kind: "load", id: study().loads[0]!.id });
+    card().main!.run();
+    pick("face-load-top");
+    expect(card().main?.label).toBe("Force");
+    expect(labels(card().actions)).toEqual(["Force", "Move FS 2 here", "Hold", "Pressure"]);
+    // One that was opened to be changed is moved.
+    selection.openEntry("support", study().constraints[0]!.id);
+    pick("face-load-top");
+    expect(card().main?.label).toBe("Move FS 1 here");
+  });
+
   test("in Results reads the value at the click", async () => {
     const { pick, card, state } = await picked([], { step: "results" });
     pick("face-web-front", { probe: { kind: "surface", surfaceMeshRef: "surface", nodes: [0, 1, 2], weights: [1, 0, 0] } as never });
