@@ -22,6 +22,9 @@ export function positionsOf(summary: ResultSummary, fields: ResultField[]): Posi
   return { kind: "moments", frameIndexes, seconds, largest: largestMovement(summary, fields, seconds) };
 }
 
+/** The position that is shown. While it plays that is the one passed last. */
+export const positionShown = ({ frameIndexes }: Positions, ordinal: number) => Math.min(frameIndexes.length - 1, Math.floor(ordinal));
+
 /** The position nearest to a time. */
 export function positionAt(seconds: readonly number[], time: number): number {
   return seconds.reduce((nearest, moment, index) => (Math.abs(moment - time) < Math.abs(seconds[nearest]! - time) ? index : nearest), 0);

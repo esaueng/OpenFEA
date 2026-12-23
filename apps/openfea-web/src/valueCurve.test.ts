@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { nearestCurvePoint, responseAtModes, responseCurve } from "./frequencyResponseCurve";
+import { nearestCurvePoint, responseAtModes, responseCurve, valueCurve } from "./valueCurve";
 import { frequencyResponse } from "./newAnalysisFixtures";
 
 describe("frequency response curve", () => {
@@ -42,5 +42,25 @@ describe("frequency response curve", () => {
     const [weak, strong] = responseAtModes({ frequenciesHz: [98, 100, 101, 103, 104], displacementAmplitudes: [2, 4, 6, 10, 5], modeFrequenciesHz: [100, 102] });
     expect(weak).toEqual({ frequencyHz: 100, amplitude: 4 });
     expect(strong).toEqual({ frequencyHz: 102, amplitude: 8 });
+  });
+});
+
+describe("a value over time", () => {
+  const seconds = [0, 1, 2, 3];
+  const asked = (value: number) => valueCurve(seconds, [0, 4, 2, 3], { asked: value });
+
+  test("leaves room for what is asked, but not where that would press the curve flat", () => {
+    expect(asked(6)).toMatchObject({ asked: expect.closeTo(6 / 6.48), points: { 1: { y: expect.closeTo(4 / 6.48) } } });
+    expect(asked(2).asked).toBeCloseTo(2 / 4.32);
+    expect(asked(40).asked).toBeUndefined();
+    expect(asked(40).points).toEqual(asked(2).points);
+  });
+
+  test("starts below zero where the values do, and ends where they stop to matter", () => {
+    const pressed = valueCurve(seconds, [0, -4, -2, -3]);
+    expect(pressed.points.map(({ y }) => y)).toEqual([1, expect.closeTo(1 - 4 / 4.32), expect.closeTo(1 - 2 / 4.32), expect.closeTo(1 - 3 / 4.32)]);
+    const factor = valueCurve(seconds, [Infinity, 8, 3, 6], { top: 12 });
+    expect(factor.points[0]!.y).toBeCloseTo(12 / 12.96);
+    expect(factor.logarithmic).toBe(false);
   });
 });

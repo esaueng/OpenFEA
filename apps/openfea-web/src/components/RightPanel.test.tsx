@@ -7,7 +7,7 @@ import type { DisplayModel, Load, Project, ResultField, ResultProvenance, Result
 import { dynamicSettingConstraintMessage, editableNumberCommitValue, RightPanel, rangeProgressPercent } from "./RightPanel";
 import type { EntryActions } from "../state/entryActions";
 import type { StepId } from "../state/steps";
-import { bucklingSummary, harmonicSummary, nonlinearSummary } from "../newAnalysisFixtures";
+import { bucklingSummary, nonlinearSummary } from "../newAnalysisFixtures";
 import { exportMenuFocusIndex, resultExportMenuItems } from "./panels/results/ResultExportMenu";
 import { WorkspaceNoticeBanner } from "./panels/PanelChrome";
 import type { WorkspaceNotice } from "../workspaceNotice";
@@ -572,7 +572,7 @@ describe("RightPanel payload mass controls", () => {
     expect(markup).not.toContain("Effective mass");
   });
 
-  test("renders per-direction effective mass with a cumulative row in kilograms", () => {
+  test("judges the mass that the shapes move, whose table is in the sheet", () => {
     const modalStudy: Study = { ...study, name: "Modal Analysis", type: "modal_analysis", solverSettings: { modeCount: 2 } };
     const modalSummary: ResultSummary = {
       analysisType: "modal_analysis",
@@ -596,17 +596,10 @@ describe("RightPanel payload mass controls", () => {
       }
     };
     const markup = renderPanel("results", { study: modalStudy, resultSummary: modalSummary, resultFields: [], selectedModeIndex: 1 });
-    expect(markup).toContain('aria-label="Effective mass participation"');
-    expect(markup).toContain("Cumulative");
-    expect(markup).toContain("61.0%");
-    expect(markup).toContain("60.9%");
     expect(markup).toContain("Mass the shapes move");
     expect(markup).toContain("A later frequency response along X, Y and Z needs more shapes.");
     expect(markup).toContain("First natural frequency");
-    // Solver tonnes (mm-N-s-MPa) display as kilograms.
-    expect(markup).toContain("Percent of total mass 10.8 kg");
-    expect(markup).toContain("0 kg / 0 kg / 6.588 kg");
-    expect(markup).toContain("projected linear Tet4 model");
+    expect(markup).not.toContain("<table");
   });
 
   test("renders thermal results as the final workflow step with readable metrics", () => {
@@ -1970,15 +1963,9 @@ describe("results of the newer analyses", () => {
     expect(heated).toContain("A load factor multiplies every load (for a temperature, its difference from the stress-free temperature) at the same time.");
   });
 
-  test("a frequency response shows its curve with a keyboard-readable value", () => {
-    const html = results("harmonic_response", harmonicSummary);
-    expect(html).toContain('role="slider"');
-    expect(html).toMatch(/aria-valuetext="[^"]+ at 120.Hz"/);
-    expect(html).toContain("Outside the sweep");
-  });
-
-  test("a nonlinear static result shows contact and yielding", () => {
+  test("a nonlinear static result shows its yielding, and leaves the contacts to their table", () => {
     const html = results("static_stress", nonlinearSummary);
-    for (const label of ["Highest pressure", "Yielded elements"]) expect(html).toContain(label);
+    expect(html).toContain("Yielded elements");
+    expect(html).not.toContain("Highest pressure");
   });
 });

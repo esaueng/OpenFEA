@@ -96,7 +96,7 @@ export function createWorkspace({ opened = null, storage = createProjectStorage(
 
   function openSheet(tab: WorkspaceState["sheet"]["tab"]): void {
     if (store.getState().sheet.tab === tab) return;
-    edits.leave(() => store.update((state) => patchSlice(state, "sheet", { tab })), IN_SHEET);
+    edits.leave(() => store.update((state) => patchSlice(state, "sheet", { tab, isChosen: true })), IN_SHEET);
   }
 
   return {

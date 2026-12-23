@@ -320,6 +320,7 @@ export function createWorkspaceSelectors() {
       return resultShapes(summary, new Set(readings.flatMap(({ state, shape }) => (state === "missed" && shape ? [shape] : []))));
     }
   );
+  /** All that the last result can be shown at, also while something else is on the part. */
   const resultPositions = createSelector(
     (state: WorkspaceState) => [resultSummaryForUi(state), resultFieldsForUi(state)],
     (summary, fields) => (summary ? positionsOf(summary, fields) : null)
@@ -538,7 +539,7 @@ export function createWorkspaceSelectors() {
     safetyFactorBasis, basisSummary, basisFields, resultSummaryForUi, resultFieldsForUi, resultPeaks, shownState,
     frameIndexes, visualFramePosition, visualOrdinalPosition, visibleFields, playbackCacheKey,
     activeResultSelection, resultDisplayEligible, canonicalField, colorScaleKey, colorScale, pins, resolvedProbes, sectionContours, automaticDeformationFactor,
-    viewMode, drawnView, quantities, cases, shownCase, newLoadCase, caseResults, shapes, positions, bentShape, drawnBent, showsModes,
+    viewMode, drawnView, quantities, cases, shownCase, newLoadCase, caseResults, shapes, positions, resultPositions, bentShape, drawnBent, showsModes,
     modelBodyIds, gaps, movement, takeOver, answer, staticAnswer, awaitsRule, figuresAreUnreal, meshCheck, notJudgedWithin, outline, openRow, naturalFrequencies, canRun, canUndo, canRedo, runError, meshError, runProgress, notice, strip, answerActions, panelActions, reportDisabled,
     assignedFaceTints, loadMarkers, caseLoadMarkers, resultLoadMarkers, holeWallPicking, boxedEntry, supportMarkers, printLayerOrientation, meshPreviewSurface
   };

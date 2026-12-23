@@ -1,0 +1,208 @@
+/* The table that an analysis has of its own, and what two meshes say of it. */
+
+.analysis-tab {
+  height: 100%;
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+}
+
+.analysis-note {
+  margin: 0;
+  padding: var(--sp-2) 50px var(--sp-2) var(--sp-3);
+  color: var(--color-text-muted);
+  border-bottom: var(--border-thin);
+  font-size: var(--fs-sm);
+}
+
+.curve-and-numbers,
+.numbers-and-text {
+  min-height: 0;
+  flex: 1;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
+}
+
+.curve-and-numbers {
+  grid-template-columns: minmax(0, 1fr) minmax(300px, 42%);
+}
+
+.numbers-and-text {
+  grid-template-columns: minmax(0, 1fr) 270px;
+}
+
+.curve-and-numbers > .segmented {
+  display: none;
+}
+
+/* The way out of the sheet stands at the top right. */
+.numbers {
+  min-width: 0;
+  min-height: 0;
+  flex: 1;
+  margin-right: 50px;
+  padding-bottom: var(--sp-2);
+  overflow: auto;
+}
+
+.numbers-and-text > .numbers {
+  margin-right: var(--sp-3);
+}
+
+.numbers > :not(table) {
+  margin: var(--sp-2) 0 0 var(--sp-3);
+}
+
+.numbers > p,
+.numbers-and-text > .muted {
+  max-width: 75ch;
+  font-size: var(--fs-sm);
+}
+
+.numbers-and-text > .muted {
+  padding: 0 50px var(--sp-2) var(--sp-3);
+  overflow: auto;
+}
+
+.numbers :is(th, td):first-child {
+  position: sticky;
+  z-index: 1;
+  left: 0;
+  padding-left: var(--sp-3);
+  background: var(--color-surface);
+}
+
+.numbers thead th {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  background: var(--color-surface);
+}
+
+.numbers thead th:first-child {
+  z-index: 2;
+}
+
+.choice-table :is(tbody, tfoot) :is(th, td) {
+  padding-block: 3px;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+.choice-table .text-button {
+  min-width: 24px;
+}
+
+.choice-table tr:has([aria-pressed="true"]) > * {
+  background: var(--color-selected);
+}
+
+.choice-table [data-fixed] {
+  color: var(--color-text-muted);
+}
+
+.choice-table .missed {
+  color: var(--color-error);
+}
+
+.choice-table .asked,
+.pin-head,
+.pins-note {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  white-space: nowrap;
+}
+
+.pins-note {
+  gap: var(--sp-3);
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+}
+
+.value-curve {
+  min-width: 0;
+  margin: 0;
+}
+
+.curve-and-numbers > .value-curve {
+  padding: var(--sp-2) var(--sp-3);
+  overflow: hidden auto;
+}
+
+.value-curve [role="slider"] {
+  cursor: crosshair;
+  touch-action: pan-y;
+}
+
+.curve-dot {
+  pointer-events: none;
+}
+
+.curve-asked line {
+  stroke: var(--color-text);
+  stroke-width: 1.5;
+  stroke-dasharray: 6 4;
+}
+
+.value-curve .curve-asked text {
+  fill: var(--color-text);
+  paint-order: stroke;
+  stroke: var(--color-surface);
+  stroke-width: 4px;
+}
+
+.curve-band {
+  fill: var(--color-warning-tint);
+  stroke: var(--color-warning);
+  stroke-width: 1;
+}
+
+.curve-tick {
+  stroke: var(--color-text);
+  stroke-width: 2;
+}
+
+.curve-tick[data-shown] {
+  stroke-width: 5;
+}
+
+@container (max-width: 640px) {
+  .curve-and-numbers,
+  .numbers-and-text {
+    grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
+  }
+
+  .curve-and-numbers > .segmented {
+    display: grid;
+    margin: var(--sp-2) 50px 0 var(--sp-3);
+  }
+
+  .curve-and-numbers[data-shown="curve"] > .numbers,
+  .curve-and-numbers[data-shown="numbers"] > .value-curve {
+    display: none;
+  }
+
+  .curve-and-numbers > .numbers {
+    margin-right: 0;
+  }
+
+  .numbers-and-text > .numbers {
+    margin-right: 50px;
+  }
+
+  /* It stays in view sideways, so a long name leaves room for the numbers. */
+  .choice-table tbody th > * {
+    width: max-content;
+    max-width: 45cqi;
+    white-space: normal;
+  }
+}
+
+@media (max-width: 640px), (pointer: coarse) {
+  :is(.analysis-tab, .numbers) button,
+  .sheet-table.choice-table th > .text-button {
+    min-width: var(--control-h-touch);
+    min-height: var(--control-h-touch);
+  }
+}

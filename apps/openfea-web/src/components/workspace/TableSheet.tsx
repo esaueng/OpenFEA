@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type RefObject } from "react";
 import { X } from "lucide-react";
-import type { Study } from "@openfea/schema";
+import { isModeShapeResultSummary, isThermalResultSummary, type Study } from "@openfea/schema";
 import { loadColumns } from "@openfea/study-core";
 import { ONE_COLUMN_QUERY, useMediaQuery } from "../../hooks/useMediaQuery";
 import { runRecordsOf } from "../../runHistory";
@@ -22,6 +22,14 @@ type Count = { value: number; of: string } | null;
 
 /** Shown behind the name of a tab. */
 const COUNTS: Record<Exclude<SheetTab, "comparison">, (state: WorkspaceState, select: Workspace["select"]) => Count> = {
+  analysis: (state, select) => {
+    const summary = select.figuresAreUnreal(state) ? null : select.resultData(state)?.summary;
+    if (!summary || isThermalResultSummary(summary)) return null;
+    if (isModeShapeResultSummary(summary)) return counted(summary.modes.length, "shape", "shapes");
+    if (summary.frequencyResponse) return counted(summary.frequencyResponse.modeFrequenciesHz.length, "natural frequency", "natural frequencies");
+    const positions = select.resultPositions(state);
+    return positions ? counted(positions.frameIndexes.length, "moment", "moments") : counted(summary.nonlinear?.contacts?.length, "contact", "contacts");
+  },
   loads_and_cases: (state, select) => {
     const study = select.study(state);
     const count = study ? loadColumns(study).length : 0;
@@ -82,15 +90,15 @@ function close(tab: SheetTab, openSheet: Workspace["openSheet"]): void {
 export function TableSheet({ study }: { study: Study | null }) {
   const workspace = useWorkspace();
   const { edits, openSheet } = workspace;
-  const { tab: openTab, height } = useWorkspaceState((state) => state.sheet);
+  const { tab: openTab, height, isChosen } = useWorkspaceState((state) => state.sheet);
   const isComparing = useWorkspaceState((state) => state.comparison !== null);
   const tab = sheetTabsFor(study, isComparing).find(({ id }) => id === openTab);
   useCloseForPanel();
   const ref = useRef<HTMLElement>(null);
-  // Opened from anywhere but its own tab, the keyboard goes on in it.
+  // Opened from anywhere but its own tab, the keyboard goes on in it. One that opened by itself takes no keyboard.
   useEffect(() => {
-    if (tab && !document.activeElement?.closest(".sheet-tabs, .sheet")) ref.current?.focus();
-  }, [tab]);
+    if (tab && isChosen && !document.activeElement?.closest(".sheet-tabs, .sheet")) ref.current?.focus();
+  }, [tab, isChosen]);
   const sheetEdits = useMemo((): typeof edits => ({ ...edits, register: (edit) => edits.register({ ...edit, inSheet: true }) }), [edits]);
   if (!tab) return null;
   return (

@@ -226,12 +226,14 @@ export interface StorageState {
   saveFailed: boolean;
 }
 
-export type SheetTab = "comparison" | "loads_and_cases" | "mesh_check" | "runs" | "element_shapes" | "log";
+export type SheetTab = "comparison" | "analysis" | "loads_and_cases" | "mesh_check" | "runs" | "element_shapes" | "log";
 
 /** The sheet with the tables under the part. Kept while the page is open, never in the file. */
 export interface SheetState {
   tab: SheetTab | null;
   height: number;
+  /** Whether a person has opened or closed a table. From then on none opens by itself. */
+  isChosen: boolean;
 }
 
 export interface PreferenceState {
@@ -339,7 +341,7 @@ export function initialWorkspaceState(seed: WorkspaceSeed = {}): WorkspaceState 
     notices: slice({ importError: null, failed: null, openNote: null, startError: null, readyRunId: null, dismissedKey: null }, seed.notices),
     storage: slice({ preference: null, recoveryNeeded: false, backupBusy: false, saveFailed: false }, seed.storage),
     preferences: slice({ themeMode: "dark", singleKeyShortcuts: true, outlineDocked: true }, seed.preferences),
-    sheet: slice({ tab: null, height: 320 }, seed.sheet),
+    sheet: slice({ tab: null, height: 320, isChosen: false }, seed.sheet),
     comparison: null,
     popover: null
   };

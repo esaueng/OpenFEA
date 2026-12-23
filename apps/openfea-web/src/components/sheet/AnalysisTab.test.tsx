@@ -1,0 +1,233 @@
+// @vitest-environment happy-dom
+// The table of each analysis, over the results of real runs, beside the bar and the play row that show the same.
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, describe, expect, test } from "vitest";
+import type { ResultField, ResultSummary, Study } from "@openfea/schema";
+import { nonlinearDetails, nonlinearSummary } from "../../newAnalysisFixtures";
+import type { LocalResultBundle } from "../../projectFile";
+import { createRunRecord, withRunRecord } from "../../runHistory";
+import { analysisAnswerFor } from "../../state/analysisAnswers";
+import { recordOf, setupOf, summaryOf, type AskedRun } from "../../state/analysisAnswers.testSupport";
+import { openDocument } from "../../state/projectDocument";
+import { resultSessionReducer } from "../../state/resultSession";
+import { runInputsSignature } from "../../state/runInputs";
+import { computedResults, dynamicResults } from "../../state/testSupport";
+import { createWorkspace, WorkspaceContext } from "../../state/workspace";
+import { patchSlice, type SheetTab, type WorkspaceState } from "../../state/workspaceState";
+import { PlayRow } from "../workspace/PlayRow";
+import { ResultBar } from "../workspace/ResultBar";
+import { TableSheet } from "../workspace/TableSheet";
+
+afterEach(cleanup);
+
+type Shown = AskedRun & { fields?: ResultField[]; summary?: ResultSummary; tab?: SheetTab; isOutdated?: boolean };
+
+/** A study whose last run is this one, with its sheet open. */
+async function show({ fields = [], tab = "analysis", isOutdated = false, ...asked }: Shown) {
+  const { project: empty, study, displayModel } = setupOf(asked);
+  const summary = asked.summary ?? summaryOf(asked.run, asked.change);
+  const bundle: LocalResultBundle = { ...computedResults("run-now"), summary, fields };
+  const before = asked.other ? withRunRecord(empty, recordOf(asked.other, { project: empty, study: { ...study, meshSettings: { ...study.meshSettings, preset: "coarse" } } as Study, displayModel })) : empty;
+  const record = createRunRecord({ runId: "run-now", project: before, study, displayModel, bundle });
+  const project = record ? withRunRecord(before, record) : before;
+  const workspace = createWorkspace();
+  const { store } = workspace;
+  const signature = runInputsSignature(project, study, displayModel);
+  store.update((state): WorkspaceState => ({
+    ...state,
+    document: openDocument(project, displayModel),
+    navigation: { homeRequested: false, activeStep: "results", openEntry: null },
+    answerRule: { judge: analysisAnswerFor, failed: false },
+    sheet: { ...state.sheet, tab },
+    results: resultSessionReducer({}, { type: "completed", studyId: study.id, runId: "run-now", bundle, inputsSignature: isOutdated ? "before the change" : signature, currentSignature: signature, elapsedMs: 1 })
+  }));
+  store.update((state) => patchSlice(state, "viewer", { resultMode: fields[0]?.type ?? "stress", modeIndex: 1 }));
+  render(<WorkspaceContext value={workspace}><ResultBar /><PlayRow /><TableSheet study={study} /></WorkspaceContext>);
+  await waitFor(() => expect(document.querySelector(".sheet-body")!.textContent).not.toBe(""));
+  return { ...workspace, state: () => store.getState() };
+}
+
+const table = (name: string) => screen.getByRole<HTMLTableElement>("table", { name });
+/** The text of each row, its cells apart. */
+const rowsOf = (name: string) => [...table(name).rows].map((row) => [...row.cells].map(({ textContent }) => textContent).join(" | "));
+const row = (name: string) => within(screen.getByRole("region")).getByRole<HTMLButtonElement>("button", { name });
+const shownRow = () => screen.getByRole("region").querySelector('table [aria-pressed="true"]')?.textContent;
+const curve = () => within(screen.getByRole("region")).getByRole("slider");
+const reading = () => curve().getAttribute("aria-valuetext");
+
+/** As the solvers write them: the number of the shape is all that a field knows of it. */
+const shapeFields = (count: number) => Array.from({ length: count }, (_, index) => ({ ...computedResults("run-now").fields[0]!, id: `shape-${index + 1}`, type: "mode_shape", component: undefined, modeIndex: index + 1, values: [0, 0.5, 1], min: 0, max: 1, units: "", vectors: [[0, 0, 0], [0, 0.5, 0], [0, 1, 0]] }) as unknown as ResultField);
+
+describe("buckling shapes", () => {
+  test("stand in the order of the load, with where the material yields, what the load is then and what is asked", async () => {
+    await show({ run: "buckling5", goal: { minLoadFactor: 3 }, fields: shapeFields(3), change: (summary) => { summary.reference.yieldLoadFactor = 20; } });
+    expect(rowsOf("Buckling shapes")).toEqual([
+      "Shape | Buckles at | L1 is then | What it means | Asked 3",
+      expect.stringMatching(/^Shape 1 \| 2\.778× \| 11,110 N \| Comes first, so it counts \| Not reached$/),
+      expect.stringMatching(/^Shape 2 \| 11\.\d+× \| 44,\d+ N \| Only if shape 1 is held back \| –$/),
+      "Material yields | 20× | 80,000 N | Factors past this do not hold | –",
+      expect.stringMatching(/^Shape 3 \| 24\.\d+× \| .* \| After the material yields \| –$/)
+    ]);
+  });
+
+  test("a row, the bar and the part show one shape, and the arrows go on from it", async () => {
+    const { state } = await show({ run: "buckling5", fields: shapeFields(3) });
+    const inBar = () => document.querySelector('.result-bar [aria-label^="Shape"][aria-pressed="true"]')?.getAttribute("aria-label");
+    expect([shownRow(), inBar()]).toEqual(["Shape 1", expect.stringMatching(/^Shape 1,/)]);
+    row("Shape 2").focus();
+    fireEvent.click(row("Shape 2"));
+    expect([state().viewer.modeIndex, shownRow(), inBar()]).toEqual([2, "Shape 2", expect.stringMatching(/^Shape 2,/)]);
+    fireEvent.keyDown(row("Shape 2"), { key: "ArrowDown" });
+    expect([state().viewer.modeIndex, document.activeElement?.textContent]).toEqual([3, "Shape 3"]);
+    fireEvent.click(document.querySelector('.result-bar [aria-label^="Shape 1,"]')!);
+    expect(shownRow()).toBe("Shape 1");
+    expect([...table("Buckling shapes").querySelectorAll("button")].map(({ tabIndex }) => tabIndex)).toEqual([0, -1, -1]);
+  });
+
+  test("of a run before a change hold nothing against the load and the goal of now", async () => {
+    await show({ run: "buckling5", fields: shapeFields(3), isOutdated: true });
+    expect(rowsOf("Buckling shapes")[0]).toBe("Shape | Buckles at | What it means");
+    expect(screen.getByRole("region").textContent).toContain("These are the figures of the run before the change.");
+  });
+});
+
+describe("natural frequencies", () => {
+  test("say how far they lie from the band and what share of the mass free to move they move", async () => {
+    await show({ run: "modal5", goal: { clearBandHz: [45, 65] }, fields: shapeFields(6) });
+    const [head, first, second, ...others] = rowsOf("Natural frequencies");
+    expect(head).toBe("Shape | FrequencyHz | Away from the bandHz | How it moves | Mass along X | Mass along Y | Mass along Z");
+    expect(first).toMatch(/^Shape 1 \| 30\.92 \| 14\.1 \| Sways along [XYZ]/);
+    expect(second).toMatch(/^Shape 2 \| 61\.47 \| Inside \|/);
+    expect(others.at(-1)).toMatch(/^Together \|.*Of 0\.1905 kg free to move \| 87% \| 81% \| <0\.1%$/);
+    expect(screen.getByRole("img", { name: /Keep free: 45 to 65 Hz/ })).toBeTruthy();
+  });
+
+  test("say when the mass is that of a simpler model", async () => {
+    await show({ run: "modal5", fields: shapeFields(6), change: (summary) => { summary.massParticipation.computedOnProjectedModel = true; } });
+    expect(screen.getByRole("region").textContent).toContain("projected linear Tet4 model");
+  });
+
+  test("without a record of the mass have only what is known", async () => {
+    await show({ run: "modal5", fields: shapeFields(6), change: (summary) => { delete summary.massParticipation; } });
+    expect(rowsOf("Natural frequencies").slice(0, 2)).toEqual(["Shape | FrequencyHz", "Shape 1 | 30.92"]);
+  });
+});
+
+describe("frequencies", () => {
+  test("start at the peak, read any other by key, and go back to it when they are left", async () => {
+    await show({ run: "harmonicFine", goal: { maxDisplacementMm: 1 } });
+    expect(reading()).toMatch(/^Peak 1\.24\d* mm at 600\.\d Hz$/);
+    expect(curve().textContent).toContain("Asked: at most 1 mm");
+    fireEvent.keyDown(curve(), { key: "End" });
+    expect(reading()).toMatch(/ at 4,500 Hz$/);
+    expect(screen.getByRole("figure").textContent).toContain(reading());
+    fireEvent.keyDown(curve(), { key: "ArrowLeft" });
+    expect(reading()).toMatch(/^Peak/);
+    fireEvent.keyDown(curve(), { key: "Home" });
+    expect(reading()).toMatch(/ at 0 Hz$/);
+    fireEvent.blur(curve());
+    expect(reading()).toMatch(/^Peak/);
+    expect(rowsOf("Movement at the natural frequencies")).toEqual(expect.arrayContaining([expect.stringMatching(/^60\d[\d.]* \| 1\.2\d*$/), expect.stringMatching(/\| Outside the range$/)]));
+  });
+
+  test("go back to the peak when a new sweep has fewer points than the one being read", async () => {
+    // The chart read a point that was no longer there, and the whole app stopped.
+    const { store } = await show({ run: "harmonicFine" });
+    fireEvent.keyDown(curve(), { key: "End" });
+    act(() => store.update((state) => {
+      const [id, session] = Object.entries(state.results)[0]!;
+      const summary = structuredClone(session.data!.summary) as ReturnType<typeof JSON.parse>;
+      for (const list of ["frequenciesHz", "displacementAmplitudes"]) summary.frequencyResponse[list].pop();
+      return { ...state, results: { ...state.results, [id]: { ...session, data: { ...session.data!, summary } } } };
+    }));
+    expect(reading()).toMatch(/^Peak/);
+  });
+});
+
+/** Four saved moments. The solver counts them in twos, and nothing is loaded at the first. */
+function moments(): ResultField[] {
+  const field = (type: ResultField["type"], position: number, value: number, location: "node" | "element" = "node") => ({ id: `${type}-${location}-${position}`, runId: "run-now", type, location, ...(location === "node" ? { surfaceMeshRef: "surface", values: [0, value / 2, value] } : { values: [value] }), ...(type === "stress" ? { component: "von_mises" } : {}), min: 0, max: 9, units: { stress: "MPa", displacement: "mm" }[type as string] ?? "ratio", frameIndex: position * 2, timeSeconds: position * 0.004 }) as ResultField;
+  return [0, 2, 9, 4].flatMap((size, position) => [field("displacement", position, size), field("stress", position, size), field("stress", position, size * 1.5, "element"), field("safety_factor", position, size ? 40 / size : 0, "element"), field("safety_factor", position, size ? 40 / size : 10_000)]);
+}
+
+describe("over time", () => {
+  const overTime = (patch: Partial<Shown> = {}) => show({ run: "dynamic5", fields: moments(), summary: { ...dynamicResults("run-now").summary, provenance: computedResults("run-now").summary.provenance } as ResultSummary, goal: { maxDisplacementMm: 10, safetyFactor: 2 }, ...patch });
+  const slider = () => within(screen.getByRole("toolbar", { name: "Moments of the run" })).getByRole("slider");
+
+  test("has every saved moment as a row and a dot, and what is asked as a line", async () => {
+    await overTime();
+    expect(rowsOf("Saved moments")).toEqual(["Moments | Movementmm | StressMPa", "0 | 0 | 0", "0.004 | 2 | 3", "0.008 | 9 | 13.5", "0.012 | 4 | 6"]);
+    expect(curve().querySelectorAll(".curve-dot")).toHaveLength(4);
+    expect(curve().getAttribute("aria-label")).toBe("Largest movement");
+    expect(curve().textContent).toContain("Asked: at most 10 mm");
+  });
+
+  test("row, curve, play row and part show one moment, whichever is used", async () => {
+    const { state, playback } = await overTime();
+    act(() => playback.showFrame(0));
+    fireEvent.click(row("0.008"));
+    expect([state().playback.frameIndex, reading(), slider().getAttribute("aria-valuetext")]).toEqual([4, "9 mm at 0.008 s", "0.008 s, 3 of 4"]);
+    fireEvent.keyDown(curve(), { key: "ArrowRight" });
+    expect([state().playback.frameIndex, shownRow(), slider().getAttribute("aria-valuetext")]).toEqual([6, "0.012", "0.012 s, 4 of 4"]);
+    slider().focus();
+    fireEvent.keyDown(slider(), { key: "Home" });
+    expect([shownRow(), reading()]).toEqual(["0", "0 mm at 0 s"]);
+    act(playback.toggle);
+    fireEvent.keyDown(curve(), { key: "End" });
+    expect(state().playback).toMatchObject({ playing: false, frameIndex: 6 });
+  });
+
+  test("follows the quantity on the part, and a moment without stress has no safety factor", async () => {
+    const { viewer } = await overTime();
+    act(() => viewer.showQuantity({ resultMode: "safety_factor" }));
+    expect(rowsOf("Saved moments")).toEqual(["Moments | Movementmm | StressMPa | Lowest safety factor", "0 | 0 | 0 | –", "0.004 | 2 | 3 | 20", "0.008 | 9 | 13.5 | 4.444", "0.012 | 4 | 6 | 10"]);
+    expect(curve().textContent).toContain("Asked: at least 2");
+    expect(document.querySelector(".curve-lines path")!.getAttribute("d")).not.toContain("NaN");
+  });
+
+  test("a pinned point has a column, which goes with it", async () => {
+    const { viewer, state } = await overTime();
+    act(() => viewer.addProbe({ kind: "surface", surfaceMeshId: "surface", triangle: [0, 1, 2], barycentric: [0, 1, 0] }));
+    act(() => viewer.addProbe({ kind: "surface", surfaceMeshId: "surface", triangle: [0, 1, 2], barycentric: [0, 0, 1] }));
+    expect(rowsOf("Saved moments")[0]).toBe("Moments | Movementmm | StressMPa | P1mm | P2mm");
+    expect(rowsOf("Saved moments")[3]).toBe("0.008 | 9 | 13.5 | 4.5 | 9");
+    fireEvent.click(row("Remove P1"));
+    expect(state().viewer.probes).toHaveLength(1);
+    fireEvent.click(row("Clear all"));
+    expect(rowsOf("Saved moments")[0]).toBe("Moments | Movementmm | StressMPa");
+  });
+});
+
+describe("contacts", () => {
+  const separable = (study: Study) => ({ ...study, contacts: [{ id: "contact-1", type: "contact", separation: true, primarySelectionRef: study.namedSelections[1]!.id, secondarySelectionRef: study.namedSelections[2]!.id }] }) as unknown as Study;
+  const contactsOf = (patch: object = {}) => {
+    // The first is the whole body.
+    const [, one, other] = setupOf({ run: "yieldFine" }).study.namedSelections;
+    return { ...nonlinearSummary, safetyFactor: 3, nonlinear: { ...nonlinearDetails, plasticity: undefined, contacts: [{ ...nonlinearDetails.contacts![0]!, source: one!.id, target: other!.id, ...patch }] } } as ResultSummary;
+  };
+
+  test("say what they carry and how they touch, and a row marks both sides on the part until it is chosen again", async () => {
+    const { state, select } = await show({ run: "yieldFine", study: separable, summary: contactsOf({ normalForce: [0, -400, 0], frictionForce: [30, 40, 0] }), fields: computedResults("run-now").fields });
+    const [head, first] = rowsOf("Contacts");
+    expect(head).toBe("Contact | PushesN | SidewaysN | Touching | Highest pressureMPa, not judged | Largest gapmm | Sliding");
+    expect(first).toMatch(/^.+ on .+ \| 400 \| 50 \| 25% \| 42 \| 0\.05 \| 20%$/);
+    const [button] = within(table("Contacts")).getAllByRole("button");
+    fireEvent.click(button!);
+    expect(button!.getAttribute("aria-pressed")).toBe("true");
+    expect(select.workingFaceIds(state())).toEqual(["face-base-left", "face-load-top"]);
+    fireEvent.click(button!);
+    expect(button!.getAttribute("aria-pressed")).toBe("false");
+  });
+
+  test("of a result that kept one force only name it so, and leave out what is not known", async () => {
+    await show({ run: "yieldFine", study: separable, summary: contactsOf({ slidingFraction: undefined }), fields: computedResults("run-now").fields });
+    expect(rowsOf("Contacts")[0]).toBe("Contact | ForceN | Touching | Highest pressureMPa, not judged | Largest gapmm");
+    expect(rowsOf("Contacts")[1]).toMatch(/ \| 480 \| 25% \|/);
+  });
+});
+
+test("before the first run each table says what comes there", async () => {
+  const { store } = await show({ run: "buckling5" });
+  act(() => store.update((state) => ({ ...state, results: {} })));
+  expect(screen.getByRole("region").textContent).toBe("Run the study. What it finds stands here under buckling shapes.");
+});

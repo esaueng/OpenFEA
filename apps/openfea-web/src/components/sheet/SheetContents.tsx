@@ -5,12 +5,14 @@ import { compareParts } from "../../state/comparison";
 import { shallowEqual } from "../../state/store";
 import { sessionOf, type SheetTab, type WorkspaceState } from "../../state/workspaceState";
 import { useWorkspace, useWorkspaceState } from "../../state/workspace";
+import { AnalysisTab } from "./AnalysisTab";
 import { ElementShapesTab } from "./ElementShapesTab";
 import { LoadCasesTab } from "./LoadCasesTab";
 import { LogTab } from "./LogTab";
 import { MeshCheckTab } from "./MeshCheckTab";
 import { RunsTab } from "./RunsTab";
 import "../../styles/sheet-tables.css";
+import "../../styles/analysis-tabs.css";
 
 /** What a tab of the sheet shows. Only the log is about no study. */
 export const SheetContents = memo(function SheetContents({ tab, study }: { tab: SheetTab; study: Study | null }) {
@@ -22,8 +24,8 @@ export const SheetContents = memo(function SheetContents({ tab, study }: { tab: 
   if (tab === "loads_and_cases") return <LoadCasesTab key={study.id} study={study} />;
   if (tab === "runs") return <RunsOfStudy key={study.id} study={study} />;
   if (tab === "element_shapes") return <ElementShapesTab study={study} />;
-  if (study.type === "static_stress") return <MeshCheckTab key={study.id} study={study} />;
-  return <p className="sheet-empty">Finer meshes can be compared for static stress studies only. For this study, make the mesh finer and run again: the runs stand side by side under Runs.</p>;
+  if (tab === "analysis") return <AnalysisTab key={study.id} study={study} />;
+  return <MeshCheckTab key={study.id} study={study} />;
 });
 
 function RunsOfStudy({ study }: { study: Study }) {

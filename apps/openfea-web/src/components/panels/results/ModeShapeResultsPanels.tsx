@@ -1,14 +1,11 @@
 import type { BucklingResultSummary, ModalResultSummary } from "@openfea/schema";
-import { MODAL_DIRECTIONS, PROJECTED_PARTICIPATION_NOTE, cumulativeParticipation, formatMassPercent, formatModalMass, formatModalMassTriple } from "../../../modalMassParticipation";
 import { scaledLoads } from "../../../resultAssessment";
-import { lowEffectiveMassDirections } from "../../../resultQuality";
 import { formatDisplayNumber, formatResultMetric, formatResultNumber } from "../../../unitDisplay";
-import { Collapsible, Info, SectionTitle } from "../PanelChrome";
+import { Info, SectionTitle } from "../PanelChrome";
 import type { RightPanelProps } from "../RightPanelProps";
 import { ResultPart, RunDetails } from "./ResultPanelParts";
 
 export function ModalFigures({
-  project,
   study,
   displayModel,
   resultSummary,
@@ -16,9 +13,6 @@ export function ModalFigures({
   selectedModeIndex = resultSummary.modes[0]?.modeIndex ?? 1
 }: RightPanelProps & { resultSummary: ModalResultSummary }) {
   const activeMode = resultSummary.modes.find((mode) => mode.modeIndex === selectedModeIndex) ?? resultSummary.modes[0];
-  const participation = resultSummary.massParticipation;
-  const activeParticipation = participation?.modes.find((mode) => mode.modeIndex === activeMode?.modeIndex);
-  const lowMassDirections = participation?.modes.length ? lowEffectiveMassDirections(participation) : [];
   return (
     <>
       <ResultPart title="Figures" outdated={resultsOutdated}>
@@ -26,45 +20,12 @@ export function ModalFigures({
         <Info label="Shapes found" value={`${resultSummary.convergedModeCount} / ${resultSummary.requestedModeCount}`} />
       </ResultPart>
       <div className="result-folds">
-        {participation && participation.modes.length > 0 && (
-          <Collapsible title="Effective mass" subtitle={lowMassDirections.length ? `Low in ${lowMassDirections.join(", ")}` : "How much of the part each shape moves"} helpId="modalMassParticipation">
-            <table className="modal-participation-table" aria-label="Effective mass participation">
-              <thead>
-                <tr>
-                  <th scope="col">Shape</th>
-                  {MODAL_DIRECTIONS.map((direction) => <th key={direction} scope="col">{direction}</th>)}
-                </tr>
-              </thead>
-              <tbody>
-                {participation.modes.map((mode) => (
-                  <tr key={mode.modeIndex} aria-current={mode.modeIndex === activeMode?.modeIndex ? "true" : undefined}>
-                    <th scope="row">{mode.modeIndex}</th>
-                    {mode.effectiveMassRatio.map((ratio, direction) => <td key={MODAL_DIRECTIONS[direction]}>{formatMassPercent(ratio)}</td>)}
-                  </tr>
-                ))}
-              </tbody>
-              <tfoot>
-                <tr>
-                  <th scope="row">Cumulative</th>
-                  {cumulativeParticipation(participation).map((ratio, direction) => <td key={MODAL_DIRECTIONS[direction]}>{formatMassPercent(ratio)}</td>)}
-                </tr>
-              </tfoot>
-            </table>
-            <p className="modal-participation-note">
-              {`Percent of total mass ${formatModalMass(participation.totalMass, participation.massUnits, project.unitSystem)}. Unconstrained mass X / Y / Z: ${formatModalMassTriple(participation.unconstrainedMass, participation.massUnits, project.unitSystem)}.`}
-              {participation.computedOnProjectedModel ? ` ${PROJECTED_PARTICIPATION_NOTE}` : ""}
-            </p>
-          </Collapsible>
-        )}
         <RunDetails summary={resultSummary} study={study} displayModel={displayModel}>
           {activeMode && (
             <>
               <SectionTitle>{`Shape ${activeMode.modeIndex}`}</SectionTitle>
               <Info label="Eigenvalue" value={activeMode.eigenvalue.toExponential(3)} />
               <Info label="Scaled residual" value={activeMode.scaledResidual.toExponential(2)} />
-              {participation && activeParticipation && (
-                <Info label="Effective mass X / Y / Z" value={formatModalMassTriple(activeParticipation.effectiveMass, participation.massUnits, project.unitSystem)} />
-              )}
               <Info label="Shape units" value="normalized" />
             </>
           )}

@@ -7,7 +7,8 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { bucklingSummary } from "../newAnalysisFixtures";
 import type { LocalResultBundle } from "../projectFile";
 import { summaryOf } from "./analysisAnswers.testSupport";
-import { doAnswerAction } from "./answerActions";
+import { ONE_COLUMN_QUERY } from "../hooks/useMediaQuery";
+import { doAnswerAction, showShape } from "./answerActions";
 import { goalOf } from "./goals";
 import { openDocument } from "./projectDocument";
 import { resultSessionReducer } from "./resultSession";
@@ -107,6 +108,56 @@ describe("a run of another analysis", () => {
     await ruleLoaded(workspace);
     expect(strip()).toMatchObject({ word: "Undecided", sentence: "No buckling shape was found." });
     expect(buttonsOf(workspace)).not.toContain("Download report");
+  });
+});
+
+describe("the table of an analysis", () => {
+  const sheet = ({ store }: Workspace) => store.getState().sheet;
+
+  test("opens by itself with the first run, and after that stays as it was left", async () => {
+    const { workspace, run } = await opened(["modal_analysis"], () => shapes(3));
+    expect(sheet(workspace).tab).toBeNull();
+    await run();
+    await vi.waitFor(() => expect(sheet(workspace)).toMatchObject({ tab: "analysis", isChosen: false }));
+    workspace.openSheet(null);
+    await run();
+    await ruleLoaded(workspace);
+    expect(sheet(workspace).tab).toBeNull();
+  });
+
+  test("leaves another table that is open", async () => {
+    const { workspace, run } = await opened(["modal_analysis"], () => shapes(3));
+    workspace.openSheet("log");
+    await run();
+    await ruleLoaded(workspace);
+    expect(sheet(workspace).tab).toBe("log");
+  });
+
+  test("does not open in one column, where it would hide the panel, nor where the analysis has none", async () => {
+    vi.spyOn(window, "matchMedia").mockImplementation((query) => ({ matches: query === ONE_COLUMN_QUERY, media: query, addEventListener: () => undefined, removeEventListener: () => undefined }) as unknown as MediaQueryList);
+    const narrow = await opened(["modal_analysis"], () => shapes(3));
+    await narrow.run();
+    await ruleLoaded(narrow.workspace);
+    expect(narrow.now().viewer.opensOnGoal).toBe(false);
+    expect(sheet(narrow.workspace).tab).toBeNull();
+    vi.restoreAllMocks();
+    const still = await opened(["static_stress"], () => computedResults("run"));
+    await still.run();
+    await vi.waitFor(() => expect(still.now().viewer.opensOnGoal).toBe(false));
+    expect(sheet(still.workspace).tab).toBeNull();
+  });
+
+  test("a row leaves the comparison and stays open", async () => {
+    const { workspace, run, now } = await opened(["modal_analysis"], () => shapes(3));
+    await run();
+    await run();
+    workspace.comparison.open();
+    await vi.waitFor(() => expect(now().comparison).not.toBeNull());
+    expect(now().comparison!.shown.pictured).toEqual([{ mode: "mode_shape", label: "Vibration shape" }]);
+    workspace.openSheet("analysis");
+    expect(now().comparison).not.toBeNull();
+    showShape(workspace, 2);
+    expect([now().comparison, now().viewer.modeIndex, sheet(workspace).tab]).toEqual([null, 2, "analysis"]);
   });
 });
 

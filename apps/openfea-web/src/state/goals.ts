@@ -46,7 +46,8 @@ export const goalOf = (study: Study): StudyGoal => (study.type !== "unsupported"
 
 export const isStartingGoal = (study: Study) => study.type !== "unsupported" && !study.goal && STARTING_GOALS[study.type] !== undefined;
 
-function valueText(value: number, kind: UnitKind, unitSystem: UnitSystem): string {
+/** A stored value as it is read. */
+export function valueText(value: number, kind: UnitKind, unitSystem: UnitSystem): string {
   const { symbol } = displayUnit(kind, unitSystem);
   return `${formatDisplayNumber(toDisplayUnit(value, kind, unitSystem))}${symbol && symbol !== "%" ? " " : ""}${symbol}`;
 }

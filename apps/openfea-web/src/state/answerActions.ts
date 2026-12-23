@@ -197,6 +197,26 @@ function leaveComparison(store: Workspace["store"]): void {
   store.update((state) => (state.comparison ? patchSlice(withMessage(withoutComparison(state), "The comparison is closed."), "sheet", state.sheet) : state));
 }
 
+/** Shows a shape on the part. */
+export function showShape({ store, viewer }: Pick<Workspace, "store" | "viewer">, modeIndex: number): void {
+  leaveComparison(store);
+  viewer.selectMode(modeIndex);
+}
+
+/** Shows a moment of a load over time, or of the swing of a shape, and stops there. */
+export function showFrame({ store, viewer, playback }: Pick<Workspace, "store" | "viewer" | "playback">, frameIndex: number): void {
+  leaveComparison(store);
+  viewer.setPlainView(null);
+  playback.pause();
+  playback.showFrame(frameIndex);
+}
+
+/** Marks the two sides of a contact on the part, or nothing any more. */
+export function showContact({ store, selection }: Pick<Workspace, "store" | "selection">, sides: readonly string[]): void {
+  leaveComparison(store);
+  selection.markSurfaces(sides);
+}
+
 const STRESS: Pick<ResultQuantity, "resultMode" | "stressComponent"> = { resultMode: "stress", stressComponent: "von_mises" };
 
 /** Shows a load case on the part: its result, or its loads on the plain part while the last run did not solve it. */

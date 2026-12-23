@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { stressBeyond } from "../../stressCurve";
 import { formatDisplayNumber, formatLength, formatStress, lengthForUnits, stressForUnits, type UnitSystem } from "../../unitDisplay";
 import { spreadLabels, ticksUpTo, type StressLine } from "./stressLines";
+import { useWidth } from "./useWidth";
 
 const HEIGHT = 200;
 const [TOP, BOTTOM, LEFT, LABEL_GAP] = [16, 34, 46, 15];
@@ -158,16 +159,3 @@ export function StressCurveChart({ lines, endMm, line, placeName, unitSystem }: 
 }
 
 const formatNumber = (value: number) => Number(value.toPrecision(4));
-
-function useWidth() {
-  const ref = useRef<HTMLElement>(null);
-  const [width, setWidth] = useState(560);
-  useEffect(() => {
-    const element = ref.current;
-    if (!element || typeof ResizeObserver === "undefined") return undefined;
-    const observer = new ResizeObserver(([entry]) => setWidth(Math.max(260, Math.floor(entry!.contentRect.width))));
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, []);
-  return [ref, width] as const;
-}

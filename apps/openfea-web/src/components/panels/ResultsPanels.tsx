@@ -6,7 +6,7 @@ import type { ResultField, ResultSummary, StructuralResultSummary, Study } from 
 import { STUDY_TYPES } from "@openfea/study-core";
 
 import { formatResultMetric, formatResultNumber, hasResultUnit, legacyResultWarningForProvenance } from "../../unitDisplay";
-import { loadMultiplier, reactionIsAppliedLoad, scaledLoads, yieldsAnywhere } from "../../resultAssessment";
+import { formatPlasticStrain, loadMultiplier, reactionIsAppliedLoad, scaledLoads, yieldsAnywhere } from "../../resultAssessment";
 import { structuralHeadlineLabels } from "../../resultHeadlineLabels";
 import { PREVIEW_GEOMETRY_WARNING, shouldBlockPreviewResultsForDisplayModel } from "../../resultProvenance";
 import { YIELD_SAFETY_FACTOR_BASIS, safetyFactorLimitPhrase } from "../../safetyFactorBasis";
@@ -19,9 +19,7 @@ import { Callout, Collapsible, Info, Panel, SectionTitle, formatProbeReading, fo
 import { SafetyFactorBasisControl } from "./SafetyFactorBasisControl";
 import { BeforeRun } from "./results/BeforeRun";
 import { GoalFindings } from "./results/GoalFindings";
-import { FrequencyResponseChart } from "./results/FrequencyResponseChart";
 import { BucklingFigures, ModalFigures } from "./results/ModeShapeResultsPanels";
-import { NonlinearResultDetails } from "./results/NonlinearResultDetails";
 import { ResultActions, ResultPart, ResultTier, RunDetails } from "./results/ResultPanelParts";
 import { ResultTrust } from "./results/ResultTrust";
 import { ThermalFigures } from "./results/ThermalResultsPanel";
@@ -120,13 +118,8 @@ function StructuralFigures(props: StructuralProps) {
       {blockPreviewResults && <p className="panel-warning">{PREVIEW_GEOMETRY_WARNING}</p>}
       {legacyResultWarning && <p className="panel-warning">{legacyResultWarning}</p>}
       {unitsMissing && <p className="panel-warning">Unit missing</p>}
-      {resultSummary.frequencyResponse && (
-        <ResultPart title="Frequency response">
-          <FrequencyResponseChart response={resultSummary.frequencyResponse} />
-          <p className="panel-copy">{`The model shows the amplitudes at ${formatResultMetric(resultSummary.frequencyResponse.peakFrequencyHz, "Hz")}, where the part moves most. Stress from steady loads, and fatigue, are not included.`}</p>
-        </ResultPart>
-      )}
-      {(resultProbes.length > 0 || resultProbeLimitReached) && (
+      {/* Those of a load over time stand in its table, with a value for every moment. */}
+      {(resultSummary.transient?.frameCount ?? 0) < 2 && (resultProbes.length > 0 || resultProbeLimitReached) && (
         <section className="result-part result-probe-list" aria-label="Pinned result probes">
           <div className="result-probe-list-header">
             <SectionTitle helpId="pinnedProbes">Pinned probes</SectionTitle>
@@ -150,7 +143,12 @@ function StructuralFigures(props: StructuralProps) {
           )}
         </section>
       )}
-      {resultSummary.nonlinear && <NonlinearResultDetails nonlinear={resultSummary.nonlinear} unitSystem={project.unitSystem} surfaceName={(surface) => contactSurfaceName(study, surface)} />}
+      {resultSummary.nonlinear?.plasticity && (
+        <ResultPart title="Yielding">
+          <Info label="Largest permanent strain" value={formatPlasticStrain(resultSummary.nonlinear.plasticity.maxPlasticStrain)} />
+          <Info label="Yielded elements" value={`${resultSummary.nonlinear.plasticity.yieldedElements.toLocaleString()} of ${resultSummary.nonlinear.plasticity.elementCount.toLocaleString()}`} />
+        </ResultPart>
+      )}
       <div className="result-folds">
         {/* Beside the goal where a study can ask for one. */}
         {!STUDY_TYPES[study.type].goals.includes("safetyFactor") && (
@@ -169,9 +167,4 @@ function resultContractHasMissingUnits(summary: StructuralResultSummary, fields:
     !hasResultUnit(summary.maxDisplacementUnits) ||
     !hasResultUnit(summary.reactionForceUnits) ||
     fields.some((field) => !hasResultUnit(field.units));
-}
-
-/** The name the study gives a contact surface. */
-function contactSurfaceName(study: Study, surface: string): string {
-  return study.namedSelections.find((selection) => selection.id === surface)?.name ?? surface;
 }
