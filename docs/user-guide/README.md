@@ -91,6 +91,10 @@ name says how many meshes, runs, poor elements or lines it holds. The rest of
 the row says what is going on. **Log** keeps those messages; it can be copied
 and cleared.
 
+**The Project menu** opens from the project's name in the top bar. There you
+rename the project, start, open or save one, and choose its storage, the units
+and the theme. On a phone Redo is there too.
+
 **Search** (Ctrl K, ⌘K on macOS) finds every command, section, load and support
 by name.
 
@@ -771,8 +775,8 @@ allow it. A project that no longer fits says **Not saved in this browser**. Then
   96 MiB is saved without the values inside the material or, if that is not
   enough, without results, and OpenFEA says so.
 - **Storage** in the project menu offers an encrypted recovery copy, and the
-  project's name in the top bar says **Choose storage** then. It is encrypted
-  in the browser, and only the encrypted data is uploaded; the key stays with
+  project's name in the top bar says **Choose storage** if you have not chosen
+  yet. The copy is encrypted in the browser, and only the encrypted data is uploaded; the key stays with
   you. Copies expire after 30 days and are used only when the browser's own copy
   is gone. All users share a daily limit (10 GiB per UTC day by default); when it
   is reached, copies are possible again after 00:00 UTC.
