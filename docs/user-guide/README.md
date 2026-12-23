@@ -211,7 +211,7 @@ needs at least one of the two.
   opposite ones squeeze the hole instead of cancelling.
 - Half of a symmetric part may carry a bearing load along its symmetry plane.
   Give it half the force and put a symmetry support on the plane. The pressure
-  also pushes away from the plane. **Result quality** and the report say how
+  also pushes away from the plane. **Can it be trusted?** and the report say how
   much.
 - A remote force is placed in the project's length unit along the global axes,
   measured from the origin of the CAD file, or from the lowest corner of a
@@ -363,7 +363,7 @@ combinations:
 | **Yes** | Every goal is met, the forces balance, the equations are solved, finer meshes agree, and no place is open |
 | **Probably** | Every goal is met on this mesh and nothing speaks against it, but one thing is not shown yet. The strip names it and offers it, for example **Check with finer meshes** |
 | **No** | A goal is missed. The strip names the value and the load case |
-| **Undecided** | The goal is met elsewhere, but one place has no settled stress |
+| **Undecided** | The goal is met elsewhere, but one place has no settled stress, or the mesh is too coarse to tell |
 
 Two places can stay open. Stress at a **sharp inside corner** grows without
 limit with finer meshes, so its value says nothing about the real part. Stress at
