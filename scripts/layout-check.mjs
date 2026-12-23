@@ -80,7 +80,8 @@ function measure({ layer, minTarget, known }) {
     let at = find();
     let hasScrolled = false;
     if (!at.isWhole || !target.contains(at.top)) {
-      target.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
+      // A cell knows how much of its table stays in view over it.
+      (target.closest("th, td") ?? target).scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
       at = find();
       // A script can scroll what a hand cannot.
       if (withParents(control).some((parent) => style(parent).overflow === "hidden" && (parent.scrollTop || parent.scrollLeft))) at.isWhole = false;
@@ -364,8 +365,14 @@ export async function checkLayout({ cdp, callInPage, waitFor, restore }) {
   await shown(".view-label");
   await check("result");
   const place = (nth) => () => pressed(`.phone-places button:nth-child(${nth})`);
+  const openTable = async () => {
+    await place(3)();
+    // The table loads after its sheet, and opens at the case on the part. Its texts are compared where nothing is under the names.
+    await shown(".sheet .cases-table");
+    await callInPage(cdp, () => document.querySelector(".sheet-body").scrollTo(0, 0));
+  };
   await check("outline", { layer: ".outline-dock", sizes: ["phone"], open: place(1), close: ".phone-places button:nth-child(2)" });
-  await check("table", { layer: ".sheet", sizes: ["lying phone"], open: place(3), close: ".phone-places button:nth-child(2)" });
+  await check("table", { layer: ".sheet", sizes: ["lying phone", "phone", "small phone"], open: openTable, close: ".phone-places button:nth-child(2)" });
   await check("export menu", { layer: ".export-menu-popover", open: () => pressed(".export-menu-trigger"), close: ".export-menu-trigger" });
 
   await cdp.send("Emulation.clearDeviceMetricsOverride");
