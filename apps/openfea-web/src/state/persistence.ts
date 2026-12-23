@@ -10,7 +10,7 @@ import { projectRecordOf } from "./projectRecord";
 import type { OpenedProject, ProjectSlot, ProjectStorage, SaveOutcome } from "./projectStorage";
 import { errorMessage, say, type WorkspaceRuntime } from "./runtime";
 import { shallowEqual, watch } from "./store";
-import { patchSlice, type WorkspaceState } from "./workspaceState";
+import { isSolverRunning, patchSlice, type WorkspaceState } from "./workspaceState";
 
 const SAVE_DELAY_MS = 800;
 /** Continuous editing still saves this often. */
@@ -295,7 +295,13 @@ export function createPersistence(runtime: WorkspaceRuntime, storage: ProjectSto
           if (!first) scheduleSave();
           first = false;
         }, shallowEqual),
-        watch(store, (state) => state.preferences.themeMode, writePointer)
+        watch(store, (state) => state.preferences.themeMode, writePointer),
+        // After the watch above, which notes that what a run leaves is unsaved.
+        watch(store, reloadLosesWork, (losesWork) => {
+          if (!losesWork) return;
+          const allowUpdates = holdUpdates();
+          return () => void flush().then(allowUpdates);
+        })
       ];
       const journal = () => {
         edits.commitUsable();
@@ -316,6 +322,13 @@ export function createPersistence(runtime: WorkspaceRuntime, storage: ProjectSto
       };
     }
   };
+}
+
+/** A calculation that is going on, or what the browser could not keep. */
+function reloadLosesWork(state: WorkspaceState): boolean {
+  const { mesh, results, storage } = state;
+  return isSolverRunning(state) || mesh.active !== null || mesh.convergence !== null || storage.saveFailed
+    || Object.values(results).some(({ data, unstored, outdatedBy }) => Boolean(data && unstored && !outdatedBy));
 }
 
 /**

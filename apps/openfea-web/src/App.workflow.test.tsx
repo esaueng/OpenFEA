@@ -243,9 +243,9 @@ describe("a project this browser cannot store", () => {
     };
     defaultWorkspaceServices.getResults = async (runId) => staticResults(runId);
     await openSample();
+    vi.spyOn(indexedDB, "open").mockImplementation(() => { throw new Error("Browser storage is full."); });
     await generateMesh();
     await startRun();
-    vi.spyOn(indexedDB, "open").mockImplementation(() => { throw new Error("Browser storage is full."); });
     fireEvent.click(screen.getByRole("button", { name: "Back to start menu" }));
     newProject();
     fireEvent.click(within(await screen.findByRole("dialog", { name: "Save this project first?" })).getByRole("button", { name: "Save to file" }));

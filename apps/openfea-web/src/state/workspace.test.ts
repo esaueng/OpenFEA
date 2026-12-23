@@ -26,7 +26,10 @@ beforeEach(() => {
   sessionStorage.clear();
 });
 
-afterEach(closePage);
+afterEach(async () => {
+  await closePage();
+  vi.unstubAllGlobals();
+});
 
 async function closePage() {
   for (const { workspace, stop } of running.splice(0)) {
@@ -72,6 +75,23 @@ async function solve(workspace: Workspace, solver: ReturnType<typeof fakeSolver>
   await saveLocalRunResults(runId, staticResults(runId, maxStress));
   await solver.emit({ type: "complete", elapsedMs: 1200 });
   await vi.waitFor(() => expect(sessionFor(workspace)?.data?.summary).toMatchObject({ maxStress }));
+}
+
+/** Results that did not fit into the browser's storage. */
+function notStored(runId: string): LocalResultBundle {
+  const bundle = staticResults(runId);
+  return { ...bundle, summary: { ...bundle.summary, diagnostics: [{ id: "local-results-persistence", severity: "warning", source: "local_job", message: "", suggestedActions: [] }] } as LocalResultBundle["summary"] };
+}
+
+/** The locks this page holds, by name. */
+function heldLocks(): string[] {
+  const held: string[] = [];
+  vi.stubGlobal("navigator", { locks: { request: async (name: string, _options: object, work: () => Promise<void>) => {
+    held.push(name);
+    await work();
+    held.splice(held.indexOf(name), 1);
+  } } });
+  return held;
 }
 
 const names = async () => (await shelf.list()).map((entry) => entry.name);
@@ -426,18 +446,62 @@ describe("starting a project from a part", () => {
   });
 
   test("a new version does not reload the page before the project is stored", async () => {
-    const held: string[] = [];
-    vi.stubGlobal("navigator", { locks: { request: async (name: string, _options: object, work: () => Promise<void>) => {
-      held.push(name);
-      await work();
-      held.splice(held.indexOf(name), 1);
-    } } });
+    const held = heldLocks();
     const { workspace } = start({ storage: createProjectStorage({ locks: null }) });
     await create(workspace);
     expect(held).toEqual(["openfea.hold-update"]);
     await workspace.persistence.flush();
     await vi.waitFor(() => expect(held).toEqual([]));
-    vi.unstubAllGlobals();
+  });
+});
+
+describe("a new version waits with its reload", () => {
+  async function savedSample(options: WorkspaceOptions = {}) {
+    const held = heldLocks();
+    const context = start({ storage: createProjectStorage({ locks: null }), ...options });
+    await context.workspace.projects.loadSample();
+    await context.workspace.persistence.flush();
+    await vi.waitFor(() => expect(held).toEqual([]));
+    return { ...context, held };
+  }
+
+  test("until a mesh and a run are done and saved", async () => {
+    // A reload ended a run that had been going for an hour, because the project itself was saved.
+    let finishMesh = () => undefined as void;
+    const generateMesh = async (_id: string, _preset: string, study: Study) => {
+      await new Promise<void>((resolve) => { finishMesh = resolve; });
+      return { study: withGeneratedMesh(study), message: "Mesh generated." };
+    };
+    const { workspace, solver, held } = await savedSample({ services: { generateMesh: generateMesh as never } });
+    const meshing = workspace.meshes.generate();
+    await vi.waitFor(() => expect(held).toEqual(["openfea.hold-update"]));
+    finishMesh();
+    await meshing;
+    await vi.waitFor(() => expect(held).toEqual([]));
+
+    await workspace.runs.start();
+    await workspace.persistence.flush();
+    expect(held).toEqual(["openfea.hold-update"]);
+    await saveLocalRunResults("run-local-1", staticResults("run-local-1", 3));
+    await solver.emit({ type: "complete", elapsedMs: 1200 });
+    await vi.waitFor(() => expect(held).toEqual([]));
+    // Without waiting for the usual delay of a save.
+    expect((await shelf.list())[0]!.resultKeys).toEqual(["run-local-1"]);
+  });
+
+  test("while results are held by this page only", async () => {
+    const { workspace, solver, held } = await savedSample({
+      services: { getResults: async (runId) => notStored(runId) },
+      recovery: { requestPersistentStorage: async () => false }
+    });
+    await workspace.meshes.generate();
+    await workspace.runs.start();
+    await solver.emit({ type: "complete", elapsedMs: 1200 });
+    await workspace.persistence.flush();
+    expect(sessionFor(workspace)?.data).toBeTruthy();
+    expect(held).toEqual(["openfea.hold-update"]);
+    workspace.documents.removeLoad(activeStudyOf(workspace).loads[0]!.id);
+    await vi.waitFor(() => expect(held).toEqual([]));
   });
 });
 
@@ -1010,10 +1074,6 @@ describe("when the browser cannot store the project", () => {
 
     describe("nor over results that only this page holds", () => {
       async function solvedWithoutStorage() {
-        const notStored = (runId: string): LocalResultBundle => {
-          const bundle = staticResults(runId);
-          return { ...bundle, summary: { ...bundle.summary, diagnostics: [{ id: "local-results-persistence", severity: "warning", source: "local_job", message: "", suggestedActions: [] }] } as LocalResultBundle["summary"] };
-        };
         const context = start({ services: { getResults: async (runId) => notStored(runId) }, recovery: { requestPersistentStorage: async () => false } });
         await context.workspace.projects.loadSample();
         await context.workspace.meshes.generate();
