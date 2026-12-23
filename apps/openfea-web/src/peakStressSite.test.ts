@@ -240,7 +240,8 @@ describe("stress regions", () => {
       for (const [region, own, other] of [["corner", toCorner, toHeldEdge], ["held_edge", toHeldEdge, toCorner]] as const) {
         const { usualMm, meshMm, steps } = regions[region]!.curve!;
         expect(usualMm).toBe(1.2);
-        expect(meshMm).toBeCloseTo(Math.min(1.2, elementSize), 9);
+        // The next of the distances above the size of the highest element, 0.63 mm, which counts 1.5 times at the thinner sides of the held face.
+        expect(meshMm).toBe(cell === 1 ? 1.2 : region === "corner" ? 0.71 : 1);
         for (const distance of [0, 0.01, 0.13, 0.5, 1, 1.1, 1.2, 1.6, 2, 3.2, 5, 5.6]) {
           // An element in both bands is the corner's. One that lies exactly as far away is beyond, except from the usual distance.
           const isOther = (element: number) => other[element]! <= 1.2 && (region === "held_edge" || own[element]! > 1.2);

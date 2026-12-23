@@ -858,7 +858,7 @@ const StressRegionPeakSchema = z.object({
  */
 const StressCurveSchema = z.object({
   usualMm: z.number().positive(),
-  /** The size of the element with the highest stress of the place, at most `usualMm`. Nearer than this the mesh does not tell, so its stress stays that of the place itself. */
+  /** The first step above the size of the element with the highest stress of the place, at most `usualMm`. Nearer than this the mesh does not tell, so the stress stays that of the place itself. */
   meshMm: z.number().nonnegative(),
   steps: z.array(StressRegionPeakSchema.extend({ fromMm: z.number().nonnegative() })).min(1).max(64)
 });

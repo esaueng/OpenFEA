@@ -79,6 +79,8 @@ interface ElementDistances {
   fromMm: readonly number[];
   /** With how many of the first of these distances each element is still judged. None for one in the band of the other kind. */
   judgedSteps: Uint8Array;
+  /** The first of these distances that an element at the edge is small enough to show. */
+  shownFromMm: (element: number) => number;
 }
 
 /** Splits a part into what lies at its sharp inside corners, at the edges of its clamped faces, and the rest. */
@@ -148,6 +150,7 @@ function distancesFrom(region: OpenRegion, model: OpenFEAModelJson, map: Pick<St
   const far: NearestEdge = { share: 2 * FARTHEST_STEP, edge: edges[0]! };
   const ofNode: Array<NearestEdge | undefined> = [];
   const nearestTo = (node: number) => ofNode[node] ??= nearestEdge(at(node), tree, far);
+  const nearestOf = (corners: readonly number[]) => corners.reduce((nearest, corner) => (isNearer(nearestTo(corner), nearest) ? nearestTo(corner) : nearest), far);
   const judgedSteps = new Uint8Array(map.edgeOfElement.length);
   let element = 0;
   for (const { connectivity, type } of model.elementBlocks) {
@@ -155,18 +158,19 @@ function distancesFrom(region: OpenRegion, model: OpenFEAModelJson, map: Pick<St
       const own = regionOfElement(map, element);
       if (own !== region && own !== "rest") continue;
       const corners = connectivity.slice(start, start + 4);
-      let { share, edge } = far;
-      for (const corner of corners) {
-        const node = nearestTo(corner);
-        if (isNearer(node, { share, edge })) ({ share, edge } = node);
-      }
+      const { share, edge } = nearestOf(corners);
       // Closer than its own size an element beside the edge does not tell, so it stays in.
       const resolved = share < 1 ? Math.max(share, shareResolved(corners, edge, at)) : share;
       const isBeyond = (distance: number) => distance === 0 || (distance === usualMm ? own === "rest" : resolved * usualMm >= distance * (1 - 1e-9));
       judgedSteps[element] = fromMm.findLastIndex(isBeyond) + 1;
     }
   }
-  return { [region]: { usualMm, fromMm, judgedSteps } };
+  const shownFromMm = (element: number) => {
+    const corners = nodesOfElement(model, element).slice(0, 4);
+    const sizeMm = usualMm * shareResolved(corners, nearestOf(corners).edge, at);
+    return Math.min(usualMm, fromMm.find((distance) => distance * (1 - 1e-9) > sizeMm)!);
+  };
+  return { [region]: { usualMm, fromMm, judgedSteps, shownFromMm } };
 }
 
 /** The size of an element by its corners, in shares of the band of an edge beside it and never more than one. */
@@ -271,15 +275,13 @@ export function regionPeaks(model: OpenFEAModelJson, map: StressRegionMap, resul
   const curveOf = (region: OpenRegion) => {
     const distances = map.distances[region];
     if (!distances) return {};
-    const { usualMm, fromMm, judgedSteps } = distances;
+    const { usualMm, fromMm, judgedSteps, shownFromMm } = distances;
     // The worst element of each group that drops out at the same distance.
     const worstUpTo: Array<number | undefined> = fromMm.map(() => undefined);
     judgedSteps.forEach((steps, element) => {
       const last = worstUpTo[steps - 1];
       if (steps && (last === undefined || demand(element) > demand(last))) worstUpTo[steps - 1] = element;
     });
-    const highest = worst[region]!;
-    const meshMm = usualMm * shareResolved(nodesOfElement(model, highest), map.edges[map.edgeOfElement[highest]!]!, nodeReader(model));
     const steps: Array<ReturnType<typeof peakAt> & { fromMm: number }> = [];
     let judged: number | undefined;
     for (let step = fromMm.length - 1; step >= 0; step -= 1) {
@@ -290,7 +292,7 @@ export function regionPeaks(model: OpenFEAModelJson, map: StressRegionMap, resul
         judged = candidate;
       }
     }
-    return { curve: { usualMm, meshMm, steps: [{ fromMm: 0, ...peakAt(judged!) }, ...steps] } };
+    return { curve: { usualMm, meshMm: shownFromMm(worst[region]!), steps: [{ fromMm: 0, ...peakAt(judged!) }, ...steps] } };
   };
   const openPeak = (region: OpenRegion) => {
     const element = worst[region];
