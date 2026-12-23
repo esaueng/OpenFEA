@@ -2074,7 +2074,7 @@ img {
 }
 
 .analysis-legend .legend-deformation-note {
-  color: var(--color-warning);
+  color: var(--color-text);
   font-weight: var(--fw-semibold);
 }
 
@@ -2310,10 +2310,8 @@ img {
   border-radius: var(--card-radius);
 }
 
-/* .panel-warning's amber clears AA on the panel's own surface but only reaches 3.67:1 on
-   this card's darker one, and --color-error is 4.37:1 there — also short. Severity is
-   already carried by the rail and the icon, so the message itself takes normal ink, which
-   is what a multi-line solver error wants to be read in anyway. */
+/* The rail and the icon carry the severity; a solver error of several lines is read in
+   normal ink. */
 .mesh-failure .panel-warning {
   margin: 0;
   color: var(--color-text);
@@ -4150,11 +4148,7 @@ button:disabled,
   stroke-width: 1;
 }
 
-.convergence-chart .chart-displacement {
-  stroke: var(--color-text);
-  fill: var(--color-surface-2);
-}
-
+.convergence-chart .chart-displacement,
 .convergence-chart .chart-stress {
   stroke: var(--color-text);
   fill: var(--color-surface-2);
@@ -5786,10 +5780,6 @@ button:disabled,
   white-space: nowrap;
 }
 
-.result-tier-chip.computed {
-  border-color: var(--color-success);
-}
-
 .result-tier-chip.approximation,
 .result-tier-chip.historical,
 .result-tier-chip.unknown {
@@ -6047,7 +6037,7 @@ button:disabled,
 .legend-peak {
   display: block;
   margin-top: var(--sp-1);
-  color: var(--color-warning);
+  color: var(--color-text);
   font-size: var(--fs-xs);
 }
 
@@ -6078,7 +6068,7 @@ button:disabled,
   width: 10px;
   height: 10px;
   box-sizing: border-box;
-  background: var(--color-warning);
+  background: var(--color-text);
   border: 2px solid var(--color-viewport-bg);
   border-radius: 50%;
 }
@@ -6093,7 +6083,7 @@ button:disabled,
   font-size: var(--fs-xs);
   white-space: nowrap;
   background: color-mix(in srgb, var(--color-surface) 92%, transparent);
-  border: 1px solid var(--color-warning);
+  border: var(--border-strong);
   border-radius: var(--radius-sm);
 }
 
