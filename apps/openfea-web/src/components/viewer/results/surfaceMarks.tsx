@@ -9,8 +9,8 @@ import { SectionCulled } from "../../sectionView";
 import { ignoreRays } from "../annotations/marks";
 import { LabelPlace } from "../annotations/sceneLabels";
 import { useSceneColors } from "../viewerContexts";
-import { faceRim } from "./faceRim";
 import type { ResultSurfaceMesh } from "./ResultSurfaceMesh";
+import { faceRim, type SolvedFaces } from "./solvedFaces";
 
 /** Marks on a result follow the shape as it is drawn. They read it before each frame, so playback needs no render of React. */
 type Follow = (mesh: ResultSurfaceMesh) => void;
@@ -72,27 +72,31 @@ const HERE: [number, number, number] = [0, 0, 0];
 interface RimPoint { from: number; to: number; share: number; offset: THREE.Vector3 }
 
 /** Hatching along the rim of the faces a support holds. The faces stay free, for the result on them. Drawn in the coordinates of the surface. */
-export function HeldRim({ marker, faces, surface, surfaceMesh, displayToSurface, scale }: {
+export function HeldRim({ marker, faces, solved, surface, surfaceMesh, displayToSurface, scale, compact }: {
   marker: ViewerSupportMarker;
   faces: readonly DisplayFace[];
+  /** Null while the faces of the part are not known: then there is only the label. */
+  solved: SolvedFaces | null;
   surface: RefObject<ResultSurfaceMesh | null>;
   surfaceMesh: SolverSurfaceMesh;
   displayToSurface: THREE.Matrix4;
   scale: number;
+  /** The view is small: fewer and thinner ticks, or they would cover a small face. */
+  compact: boolean;
 }) {
   const { ground, text } = useSceneColors();
   const lines = useRef<Array<ComponentRef<typeof Line> | null>>([]);
   const ends = useRef<THREE.Group>(null);
   const { hatching, labelled, fallback } = useMemo(() => {
     const held = faces.filter(({ id }) => marker.faceIds.includes(id));
-    const marks = held.map((face) => rimMarks(surfaceMesh, face, displayToSurface, scale));
+    const marks = solved ? held.map((face) => rimMarks(surfaceMesh, solved, face, displayToSurface, scale, compact ? 2 : 1)) : [];
     const ticks = marks.flatMap((mark) => mark.ticks);
     return {
       hatching: marks.flatMap((mark) => mark.hatching),
       labelled: ticks.filter((_, index) => index % Math.ceil(ticks.length / LABEL_ENDS) === 0),
       fallback: held[0] && new THREE.Vector3(...held[0].center).applyMatrix4(displayToSurface)
     };
-  }, [displayToSurface, faces, marker.faceIds, scale, surfaceMesh]);
+  }, [compact, displayToSurface, faces, marker.faceIds, scale, solved, surfaceMesh]);
   const rest = useMemo(() => hatching.map((point) => placeOf(point, surfaceMesh)), [hatching, surfaceMesh]);
 
   const follow = useMemo(() => {
@@ -119,7 +123,7 @@ export function HeldRim({ marker, faces, surface, surfaceMesh, displayToSurface,
   if (!hatching.length) return fallback ? <LabelPlace position={fallback.toArray()} label={label} /> : null;
   return (
     <group userData={{ openfeaSectionClippable: true }}>
-      {[{ color: ground, lineWidth: 3.5 }, { color: text, lineWidth: 1.5 }].map((style, index) => (
+      {[{ color: ground, lineWidth: compact ? 2 : 3.5 }, { color: text, lineWidth: compact ? 1 : 1.5 }].map((style, index) => (
         <Line key={index} ref={(line) => { lines.current[index] = line; }} segments points={rest} {...style} transparent depthWrite={false} renderOrder={20 + index} frustumCulled={false} raycast={ignoreRays} />
       ))}
       <group ref={ends}>
@@ -144,18 +148,18 @@ function placeOf({ from, to, share, offset }: RimPoint, { nodes }: SolverSurface
 }
 
 /** The rim as pairs of line ends: its edges, and ticks that slant away from the part. */
-export function rimMarks(surfaceMesh: SolverSurfaceMesh, face: DisplayFace, displayToSurface: THREE.Matrix4, scale: number): { hatching: RimPoint[]; ticks: RimPoint[] } {
+function rimMarks(surfaceMesh: SolverSurfaceMesh, solved: SolvedFaces, face: DisplayFace, displayToSurface: THREE.Matrix4, scale: number, apart: number): { hatching: RimPoint[]; ticks: RimPoint[] } {
   const unit = displayToSurface.getMaxScaleOnAxis();
   const tick = Math.min(TICK_LENGTH * scale, face.interiorSurface && face.surfaceRadius ? face.surfaceRadius * 0.4 : Infinity) * unit;
   const hatching: RimPoint[] = [];
   const ticks: RimPoint[] = [];
-  for (const run of faceRim(surfaceMesh, face, displayToSurface)) {
+  for (const run of faceRim(solved.facetsOf(face.id))) {
     const edges = run.map((edge) => {
       const along = new THREE.Vector3(...surfaceMesh.nodes[edge.to]!).sub(new THREE.Vector3(...surfaceMesh.nodes[edge.from]!));
       return { ...edge, length: along.length(), along: along.normalize() };
     });
     const total = edges.reduce((sum, { length }) => sum + length, 0);
-    const spacing = total / Math.max(1, Math.round(total / (TICK_SPACING * scale * unit)));
+    const spacing = total / Math.max(1, Math.round(total / (TICK_SPACING * apart * scale * unit)));
     let next = spacing / 2;
     for (const { from, to, out, length, along } of edges) {
       const lift = out.clone().multiplyScalar(LIFT * scale * unit);

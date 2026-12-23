@@ -11,6 +11,7 @@ import { solverSurfaceResultFields } from "../solverSurfaceFields";
 import { takesPickedFaces } from "../state/steps";
 import { createStore } from "../state/store";
 import { DEFAULT_SECTION_PLANE, type ViewMode } from "../workspaceViewTypes";
+import { useStepFaceRegistry } from "./panels/useStepFaceRegistry";
 import { SectionCap, SectionPlaneContext } from "./sectionView";
 import { ModelDimensionOverlay, shouldShowDimensionOverlay } from "./viewer/annotations/dimensions";
 import { type LabelView, NO_LABELS, ViewLabels, ViewLabelTracker } from "./viewer/annotations/ViewLabels";
@@ -31,6 +32,7 @@ import { MeshPreviewSurface } from "./viewer/results/MeshPreviewSurface";
 import type { ResultSurfaceMesh } from "./viewer/results/ResultSurfaceMesh";
 import { SolverSurfaceResult } from "./viewer/results/SolverSurfaceResult";
 import { solverSurfaceDisplayFootprint } from "./viewer/results/surfaceFootprint";
+import { partFaces, solvedFaces } from "./viewer/results/solvedFaces";
 import { HeldRim, SurfaceFollower } from "./viewer/results/surfaceMarks";
 import { VolumeSectionCap } from "./viewer/results/VolumeSectionCap";
 import { ResultPeakCallout, resultPeakLocationForMode, SurfaceResultProbeMarkers } from "./viewer/results/surfaceProbes";
@@ -132,11 +134,12 @@ export function CadViewer(props: CadViewerProps) {
   );
   // Solver surfaces are in metres, far smaller than the unit-scale display model, so the
   // surface is scaled and centred into the display model's bounds.
+  const solvedSurface = solverSurfaceResult ? props.surfaceMesh : undefined;
   const solverSurfaceFootprint = useMemo(() => {
-    if (!solverSurfaceResult || !props.surfaceMesh) return null;
+    if (!solvedSurface) return null;
     const displayBounds = solverSurfaceDisplayBoundsForDisplayModel(props.displayModel, uploadedPreviewBounds);
-    return solverSurfaceDisplayFootprint(props.surfaceMesh, displayBounds, baseModelRotation);
-  }, [baseModelRotation, props.displayModel, props.surfaceMesh, solverSurfaceResult, uploadedPreviewBounds]);
+    return solverSurfaceDisplayFootprint(solvedSurface, displayBounds, baseModelRotation);
+  }, [baseModelRotation, props.displayModel, solvedSurface, uploadedPreviewBounds]);
   // A structured-grid mesh leaves no preview artifact, but once solved its surface is known.
   const meshViewSurface = effectiveViewMode === "mesh" ? props.meshPreviewSurface ?? (props.resultsStale ? undefined : props.surfaceMesh) : undefined;
   const meshViewFootprint = useMemo(() => {
@@ -156,6 +159,11 @@ export function CadViewer(props: CadViewerProps) {
     return new THREE.Matrix4().compose(new THREE.Vector3(...position), new THREE.Quaternion(), new THREE.Vector3(scale, scale, scale)).invert()
       .multiply(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(...baseModelRotation)));
   }, [baseModelRotation, solverSurfaceFootprint]);
+  const stepFaces = useStepFaceRegistry(props.displayModel);
+  const facesOnSurface = useMemo(() => {
+    const faces = solvedSurface && partFaces(modelKindForDisplayModel(props.displayModel), stepFaces);
+    return faces ? solvedFaces(solvedSurface, faces, displayToSurface) : null;
+  }, [displayToSurface, props.displayModel, solvedSurface, stepFaces]);
   const deformation = useMemo(() => surfaceDeformation({
     surfaceMesh: props.surfaceMesh ?? NO_SURFACE,
     displacementField: solverSurfaceResult?.displacementField,
@@ -256,7 +264,7 @@ export function CadViewer(props: CadViewerProps) {
                   surface={resultSurface}
                 />
                 {props.supportMarkers.map((marker) => (
-                  <HeldRim key={marker.id} marker={marker} faces={props.displayModel.faces} surface={resultSurface} surfaceMesh={props.surfaceMesh!} displayToSurface={displayToSurface} scale={markerScale} />
+                  <HeldRim key={marker.id} marker={marker} faces={props.displayModel.faces} solved={facesOnSurface} surface={resultSurface} surfaceMesh={props.surfaceMesh!} displayToSurface={displayToSurface} scale={markerScale} compact={compactViewer} />
                 ))}
                 {props.resultVolumeField && (
                   <VolumeSectionCap field={props.resultVolumeField} vectorScale={deformation.vectorScale} colorScale={resultColorScale} meshToWorld={surfaceToWorld} />
@@ -310,7 +318,7 @@ export function CadViewer(props: CadViewerProps) {
                 supportMarkers={props.supportMarkers}
                 onMeasureDisplayModelDimensions={props.onMeasureDisplayModelDimensions}
                 printLayerOrientation={props.printLayerOrientation}
-                result={effectiveViewMode === "results" && solverSurfaceResult ? { surface: resultSurface, displayToSurface } : null}
+                result={effectiveViewMode === "results" && solverSurfaceResult ? { surface: resultSurface, solved: facesOnSurface, displayToSurface } : null}
                 bodyHidden={Boolean(meshViewSurface)}
                 bounds={displayBounds}
                 markerScale={markerScale}
