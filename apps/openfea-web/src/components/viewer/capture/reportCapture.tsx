@@ -116,7 +116,7 @@ export function opaqueContentCropRect(
 /** Room beside the drawn part for its labels, in the pixels of the labels. */
 const LABEL_MARGIN = { x: 250, y: 70 };
 /** A picture is this many of those pixels high at most: a report makes it small, and its labels have to stay readable. */
-const PICTURE_HEIGHT = 420;
+const PICTURE_HEIGHT = 360;
 
 // Best-effort crop of the just-rendered frame, with the labels of the view beside the part.
 // The labels are no part of the WebGL scene. Returns null whenever the canvas
