@@ -1,5 +1,6 @@
-import { useRef, useState, type MouseEvent } from "react";
+import { useId, useRef, useState, type MouseEvent } from "react";
 import { MoreHorizontal } from "lucide-react";
+import { isSupportedStudyType } from "@openfea/schema/analysisTypes";
 import type { LibraryEntry } from "../lib/projectLibrary";
 import type { RecentProjectEntry } from "../recentProjects";
 import { sampleAnalysisOptionFor } from "./sampleAnalysisOptions";
@@ -13,6 +14,8 @@ interface ProjectTableProps {
   projects: readonly LibraryEntry[];
   /** Files opened before this browser kept its own projects. Opening one stores it. */
   files: readonly RecentProjectEntry[];
+  /** Whether this browser can store them. */
+  keepsProjects: boolean;
   onOpen: (id: string) => void;
   onRename: (id: string, name: string) => void;
   onDelete: (id: string) => void;
@@ -21,13 +24,13 @@ interface ProjectTableProps {
 }
 
 /** Every project this browser knows, the one saved last first. */
-export function ProjectTable({ projects, files, onOpen, onRename, onDelete, onOpenFile, onForgetFile }: ProjectTableProps) {
+export function ProjectTable({ projects, files, keepsProjects, onOpen, onRename, onDelete, onOpenFile, onForgetFile }: ProjectTableProps) {
   const [showsAll, setShowsAll] = useState(false);
   const rows = [
     ...projects.map((project) => ({ at: project.savedAt, row: <ProjectRow key={project.id} project={project} onOpen={onOpen} onRename={onRename} onDelete={onDelete} /> })),
     ...files.map((entry) => ({ at: entry.lastOpenedAt, row: <FileRow key={entry.id} entry={entry} onOpenFile={onOpenFile} onForgetFile={onForgetFile} /> }))
   ].sort((left, right) => right.at - left.at).map(({ row }) => row);
-  if (!rows.length) return <p className="start-note">Projects you start or open are kept in this browser and listed here.</p>;
+  if (!rows.length) return <p className="start-note">{keepsProjects ? "Projects you start or open are kept in this browser and listed here." : "This browser does not keep projects. Save them to a file."}</p>;
   return (
     <>
       <table className="project-table">
@@ -45,9 +48,11 @@ export function ProjectTable({ projects, files, onOpen, onRename, onDelete, onOp
   );
 }
 
-function ProjectRow({ project: { id, name, openStudy, savedAt }, onOpen, onRename, onDelete }: { project: LibraryEntry } & Pick<ProjectTableProps, "onOpen" | "onRename" | "onDelete">) {
+function ProjectRow({ project: { id, name, openStudy: study, savedAt }, onOpen, onRename, onDelete }: { project: LibraryEntry } & Pick<ProjectTableProps, "onOpen" | "onRename" | "onDelete">) {
   const [editing, setEditing] = useState<"rename" | "delete" | null>(null);
   const menuRef = useRef<HTMLTableCellElement>(null);
+  // A newer version may have saved an analysis that this one does not know.
+  const openStudy = isSupportedStudyType(study?.type) ? study : undefined;
   const answer = openStudy?.answer;
 
   function done() {
@@ -58,7 +63,7 @@ function ProjectRow({ project: { id, name, openStudy, savedAt }, onOpen, onRenam
   return (
     <tr onClick={editing ? undefined : openedByRow(() => onOpen(id))}>
       {editing ? (
-        <td key="form" colSpan={4}>
+        <td key="form" colSpan={4} onKeyDown={(event) => { if (event.key === "Escape") done(); }}>
           {editing === "rename"
             ? <RenameProject name={name} onCancel={done} onRename={(next) => { done(); onRename(id, next); }} />
             : <DeleteProject name={name} onCancel={done} onDelete={() => { done(); onDelete(id); }} />}
@@ -100,8 +105,11 @@ function FileRow({ entry, onOpenFile, onForgetFile }: { entry: RecentProjectEntr
 
 /** A click anywhere in the row opens it; its buttons do that, or their own thing, themselves. */
 function openedByRow(open: () => void) {
-  return ({ target }: MouseEvent) => {
-    if (!(target as Element).closest("button")) open();
+  return ({ target, currentTarget }: MouseEvent) => {
+    // A click in the menu of the row arrives here too, although the menu is not inside the row.
+    const isInRow = currentTarget.contains(target as Node) && !(target as Element).closest("button");
+    const selectsText = window.getSelection()?.isCollapsed === false;
+    if (isInRow && !selectsText) open();
   };
 }
 
@@ -113,32 +121,43 @@ function DeleteProject({ name, onDelete, onCancel }: { name: string; onDelete: (
   return (
     <div className="project-form" role="group" aria-label={`Delete ${name}`}>
       <p><strong>Delete {name}?</strong> Its setup and results are removed from this browser. This cannot be undone.</p>
-      <button className="secondary" type="button" onClick={onDelete}>Delete</button>
-      <button className="secondary" type="button" autoFocus onClick={onCancel}>Keep</button>
+      <span>
+        <button className="secondary" type="button" onClick={onDelete}>Delete</button>
+        <button className="secondary" type="button" autoFocus onClick={onCancel}>Keep</button>
+      </span>
     </div>
   );
 }
 
 function RenameProject({ name, onRename, onCancel }: { name: string; onRename: (name: string) => void; onCancel: () => void }) {
   const [draft, setDraft] = useState(name);
+  const [needsName, setNeedsName] = useState(false);
+  const errorId = useId();
   return (
     <form
       className="project-form"
       onSubmit={(event) => {
         event.preventDefault();
         if (draft.trim()) onRename(draft);
+        else setNeedsName(true);
       }}
     >
       <input
         aria-label="Project name"
         value={draft}
         autoFocus
-        required
-        onChange={(event) => setDraft(event.currentTarget.value)}
-        onKeyDown={(event) => { if (event.key === "Escape") onCancel(); }}
+        aria-invalid={needsName || undefined}
+        aria-describedby={needsName ? errorId : undefined}
+        onChange={(event) => {
+          setDraft(event.currentTarget.value);
+          setNeedsName(false);
+        }}
       />
-      <button className="secondary" type="submit">Save name</button>
-      <button className="secondary" type="button" onClick={onCancel}>Cancel</button>
+      <span>
+        <button className="secondary" type="submit">Save name</button>
+        <button className="secondary" type="button" onClick={onCancel}>Cancel</button>
+      </span>
+      {needsName ? <p className="field-error" id={errorId} role="alert">Type a name.</p> : null}
     </form>
   );
 }

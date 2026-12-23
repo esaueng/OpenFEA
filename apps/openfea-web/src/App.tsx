@@ -1,7 +1,7 @@
 import { trackUsage } from "./analytics";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { hasAutosavedWorkspace, readAutosavedThemeMode, rememberThemeMode } from "./autosaveStorage";
-import { StartScreen } from "./components/StartScreen";
+import { NEW_START, StartScreen } from "./components/StartScreen";
 import type { SupportedStudyType } from "@openfea/schema";
 import type { SampleAnalysisType, SampleModelId } from "./lib/api";
 import { WorkspaceRestoringShell } from "./components/WorkspaceRestoringShell";
@@ -44,6 +44,7 @@ function WorkspaceRoute() {
   const [themeMode, setThemeMode] = useState<ThemeMode>(readAutosavedThemeMode);
   // While the workspace chunk loads, the last thing asked for is what it opens with.
   const [initialAction, setInitialAction] = useState<WorkspaceInitialAction | null>(null);
+  const [startInput, setStartInput] = useState(NEW_START);
 
   const startScreen = (
     <div className={`theme-scope theme-${themeMode}`}>
@@ -53,7 +54,9 @@ function WorkspaceRoute() {
           rememberThemeMode(next);
           setThemeMode(next);
         }}
-        reading={initialAction?.type === "createProject" ? initialAction.file.name : null}
+        input={startInput}
+        onInputChange={setStartInput}
+        reading={initialAction && "file" in initialAction ? { kind: initialAction.type === "createProject" ? "part" : "project", name: initialAction.file.name } : null}
         opening={initialAction !== null}
         onCreateProject={(file, analysisTypes) => setInitialAction({ type: "createProject", file, analysisTypes })}
         onLoadSample={(sample, analysisType) => setInitialAction({ type: "loadSample", sample, analysisType })}
@@ -67,7 +70,7 @@ function WorkspaceRoute() {
 
   return (
     <Suspense fallback={initialAction ? startScreen : <WorkspaceRestoringShell themeMode={themeMode} />}>
-      <WorkspaceApp initialAction={initialAction} />
+      <WorkspaceApp initialAction={initialAction} startInput={startInput} />
     </Suspense>
   );
 }

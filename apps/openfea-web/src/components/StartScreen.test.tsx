@@ -1,20 +1,30 @@
 // @vitest-environment happy-dom
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi, type MockInstance } from "vitest";
 import { advanceOfflineReadiness, resetOfflineReadinessForTests } from "../lib/offlineStatus";
+import { UPDATE_HOLD_LOCK } from "../lib/updateHold";
 import { SAMPLE_ANALYSIS_OPTIONS } from "./sampleAnalysisOptions";
-import { StartScreen } from "./StartScreen";
+import { NEW_START, StartScreen } from "./StartScreen";
 
 afterEach(() => {
   cleanup();
   resetOfflineReadinessForTests();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
-function start(patch: Partial<Parameters<typeof StartScreen>[0]> = {}) {
+type StartScreenProps = Parameters<typeof StartScreen>[0];
+
+function Page(props: Omit<StartScreenProps, "input" | "onInputChange">) {
+  const [input, setInput] = useState(NEW_START);
+  return <StartScreen {...props} input={input} onInputChange={setInput} />;
+}
+
+function start(patch: Partial<StartScreenProps> = {}) {
   const actions = { onThemeModeChange: vi.fn(), onLoadSample: vi.fn(), onCreateProject: vi.fn(), onOpenProject: vi.fn(), onOpenStored: vi.fn() };
   const page = (next: typeof patch) => (
-    <StartScreen
+    <Page
       themeMode="dark"
       {...actions}
       library={{ list: () => Promise.resolve([]), rename: () => Promise.resolve(), remove: () => Promise.resolve() }}
@@ -31,6 +41,8 @@ const projectFile = new File(["{}"], "arm.openfea.json");
 const question = (name: RegExp) => screen.getByRole<HTMLInputElement>("checkbox", { name });
 const drop = (...files: File[]) => fireEvent.drop(screen.getByRole("contentinfo"), { dataTransfer: { types: ["Files"], files } });
 const alertText = () => screen.getByRole("alert").textContent;
+const reading = { kind: "part", name: "Arm.STEP" } as const;
+const openProject = (onContinue = vi.fn()) => ({ name: "Bracket Demo", note: "This project is still open.", isUnsaved: false, onContinue });
 
 describe("the part", () => {
   test("starts a project with a study for each ticked question, in the order of the list", () => {
@@ -92,11 +104,80 @@ describe("the part", () => {
   test("says what is being read, and a later failure takes the place of an earlier word", () => {
     const { update } = start();
     drop(new File(["x"], "notes.txt"));
-    update({ reading: "Arm.STEP", opening: true });
-    expect(screen.getByText("Reading Arm.STEP…").getAttribute("role")).toBe("status");
+    update({ opening: true });
     expect(screen.getByText("Opening the workspace…").getAttribute("role")).toBe("status");
+    update({ reading, opening: true });
+    expect(screen.getByText("Reading Arm.STEP…").getAttribute("role")).toBe("status");
+    update({ reading: { kind: "project", name: "arm.openfea.json" } });
+    expect(screen.getByText("Reading arm.openfea.json…").closest("section")).toBe(screen.getByRole("region", { name: "Your projects" }));
     update({ error: "The STEP file contains invalid geometry." });
     expect(alertText()).toBe("The STEP file contains invalid geometry.");
+  });
+
+  test("what went wrong can be closed, and goes when something else is asked for", () => {
+    start();
+    const problem = () => screen.queryByRole("alert");
+    drop(new File(["x"], "notes.txt"));
+    fireEvent.click(screen.getByRole("button", { name: "Close this message" }));
+    expect(problem()).toBeNull();
+    drop(new File(["x"], "notes.txt"));
+    fireEvent.click(screen.getByRole("button", { name: "Beam, Static stress" }));
+    expect(problem()).toBeNull();
+  });
+
+  test("says that choosing it opens the project, with the questions ticked in step 2", () => {
+    start();
+    expect(screen.getByText("It opens at once with the questions ticked in step 2.")).toBeTruthy();
+  });
+
+  // The browser would leave the app to show the file, and take the open project with it.
+  test("a file dropped beside the page, on a question that is open, is refused", () => {
+    const { onCreateProject } = start();
+    const outside = (type: "dragOver" | "drop", types: string[]) => fireEvent[type](document.body, { dataTransfer: { types, files: [part] } });
+    expect(outside("dragOver", ["Files"])).toBe(false);
+    expect(outside("drop", ["Files"])).toBe(false);
+    expect(outside("dragOver", ["text/plain"])).toBe(true);
+    expect(onCreateProject).not.toHaveBeenCalled();
+    cleanup();
+    expect(outside("drop", ["Files"])).toBe(true);
+  });
+});
+
+describe("a new version of the app, which reloads the page", () => {
+  /** Whether the page asks for the lock that the service worker waits for. */
+  function heldLocks() {
+    const held = new Set<Promise<void>>();
+    vi.stubGlobal("navigator", { ...navigator, locks: {
+      request: async (name: string, options: LockOptions, work: () => Promise<void>) => {
+        expect([name, options]).toEqual([UPDATE_HOLD_LOCK, { mode: "shared" }]);
+        const lock = work();
+        held.add(lock);
+        await lock;
+        held.delete(lock);
+      }
+    } });
+    return held;
+  }
+
+  test("does not wait for a page nobody has touched", () => {
+    const held = heldLocks();
+    start();
+    expect(held.size).toBe(0);
+  });
+
+  test("waits while the page is in use, until it is left", async () => {
+    const held = heldLocks();
+    start();
+    fireEvent.pointerDown(question(/How warm/));
+    expect(held.size).toBe(1);
+    cleanup();
+    await vi.waitFor(() => expect(held.size).toBe(0));
+  });
+
+  test("waits while a part is read", () => {
+    const held = heldLocks();
+    start({ reading });
+    expect(held.size).toBe(1);
   });
 });
 
@@ -122,6 +203,14 @@ describe("the questions", () => {
     expect(question(/Does it hold/).checked).toBe(false);
     expect(screen.queryByText(/stays ticked/)).toBeNull();
   });
+
+  test("cannot be changed while a part is read, which opens with the ones ticked before", () => {
+    const { update } = start();
+    update({ reading });
+    expect(question(/slender part/).disabled).toBe(true);
+    update({ reading: { kind: "project", name: "arm.openfea.json" } });
+    expect(question(/slender part/).disabled).toBe(false);
+  });
 });
 
 describe("the samples", () => {
@@ -146,12 +235,19 @@ describe("the samples", () => {
 describe("the project that is still open", () => {
   test("comes first and takes the one filled button", () => {
     const onContinue = vi.fn();
-    start({ continueProject: { name: "Bracket Demo", onContinue } });
+    start({ continueProject: openProject(onContinue) });
     const [first] = within(screen.getByRole("main")).getAllByRole("button");
     expect(first!.textContent).toBe("Continue Bracket Demo");
     expect(document.querySelectorAll(".primary")).toHaveLength(1);
     fireEvent.click(first!);
     expect(onContinue).toHaveBeenCalledOnce();
+  });
+
+  test("says what it does, and that this browser could not save it", () => {
+    const { update } = start({ continueProject: { ...openProject(), note: "Its simulation is running." } });
+    expect(screen.getByText("Its simulation is running.").getAttribute("role")).toBe("status");
+    update({ continueProject: { ...openProject(), isUnsaved: true } });
+    expect(screen.getByText(/^This project is still open\. This browser could not save it\./)).toBeTruthy();
   });
 });
 
@@ -186,7 +282,7 @@ describe("the keys", () => {
 
   test("Enter goes on with a project that is still open, and a key held down from the page before does nothing", () => {
     const onContinue = vi.fn();
-    start({ continueProject: { name: "Bracket", onContinue } });
+    start({ continueProject: openProject(onContinue) });
     press("Enter", { repeat: true });
     expect(onContinue).not.toHaveBeenCalled();
     press("Enter");
@@ -196,7 +292,7 @@ describe("the keys", () => {
   // WCAG 2.1.4: a single key must not act on someone who is using a control.
   test("do nothing while a control has the focus", () => {
     const onContinue = vi.fn();
-    start({ continueProject: { name: "Bracket", onContinue } });
+    start({ continueProject: openProject(onContinue) });
     screen.getByRole("button", { name: "Choose a STEP file" }).focus();
     for (const key of ["n", "o", "Enter"]) press(key);
     expect(chooser).not.toHaveBeenCalled();

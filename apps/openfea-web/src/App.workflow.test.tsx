@@ -160,6 +160,39 @@ describe("opening the workspace", () => {
     fireEvent.change(screen.getByLabelText("Part file"), { target: { files: [new File(["not a project"], "broken.json")] } });
     expect((await screen.findByRole("alert")).textContent).toBeTruthy();
   });
+
+  test("the start page keeps what was ticked and typed when the first file does not open", async () => {
+    // The page is mounted anew while the workspace loads: only the first question was ticked again.
+    render(<App />);
+    const question = (name: RegExp) => screen.getByRole<HTMLInputElement>("checkbox", { name });
+    fireEvent.click(question(/At which frequencies/));
+    fireEvent.click(question(/Does it hold/));
+    fireEvent.click(screen.getByRole("button", { name: "Build a simple part from sizes" }));
+    fireEvent.change(await screen.findByLabelText("Part type"), { target: { value: "ring" } });
+    fireEvent.change(screen.getByLabelText(/^Ring outer diameter/), { target: { value: "77" } });
+    fireEvent.change(screen.getByLabelText("Part file"), { target: { files: [new File([], "empty.json")] } });
+    expect((await screen.findByRole("alert")).textContent).toBe("empty.json is empty.");
+    expect([question(/Does it hold/).checked, question(/At which frequencies/).checked]).toEqual([false, true]);
+    expect((await screen.findByLabelText<HTMLInputElement>(/^Ring outer diameter/)).value).toBe("77");
+    newProject();
+    await screen.findByRole("region", { name: "3D view" });
+    expect(item("Modal Analysis").getAttribute("aria-expanded")).toBe("true");
+  });
+
+  test("the start page follows a run of the project that is still open", async () => {
+    // Its row went on saying "Not run yet".
+    await openSample();
+    await generateMesh();
+    await startRun();
+    fireEvent.click(screen.getByRole("button", { name: "Back to start menu" }));
+    expect(screen.getByText("Its simulation is running.")).toBeTruthy();
+    const row = async () => (await screen.findByRole("button", { name: "Bracket Demo" })).closest("tr")!.textContent;
+    expect(await row()).toContain("Not run yet");
+    await saveLocalRunResults("run-local-1", staticResults("run-local-1"));
+    await act(async () => { await solver.emit({ type: "complete", message: "Simulation complete.", elapsedMs: 900 }); });
+    await screen.findByText("Its simulation is done.");
+    await waitFor(async () => expect(await row()).toContain("Safety factor"));
+  });
 });
 
 describe("a project this browser cannot store", () => {

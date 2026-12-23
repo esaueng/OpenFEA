@@ -5,7 +5,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import type { LibraryEntry } from "../lib/projectLibrary";
 import type { ProjectShelf } from "../lib/projectShelf";
 import type { RecentProjectEntry } from "../recentProjects";
-import { StartScreen } from "./StartScreen";
+import { NEW_START, StartScreen } from "./StartScreen";
 
 afterEach(cleanup);
 
@@ -20,10 +20,10 @@ function shelfOf(...entries: LibraryEntry[]): ProjectShelf {
   };
 }
 
-function startScreen(library: ProjectShelf, files: RecentProjectEntry[] = []) {
+function startScreen(library: ProjectShelf, files: RecentProjectEntry[] = [], continueProject?: Parameters<typeof StartScreen>[0]["continueProject"]) {
   const handlers = { onThemeModeChange: vi.fn(), onLoadSample: vi.fn(), onCreateProject: vi.fn(), onOpenProject: vi.fn(), onOpenStored: vi.fn() };
   const remove = vi.fn(async () => undefined);
-  render(<StartScreen themeMode="dark" {...handlers} library={library} files={{ list: async () => files, remove }} />);
+  render(<StartScreen themeMode="dark" input={NEW_START} onInputChange={vi.fn()} {...handlers} library={library} files={{ list: async () => files, remove }} continueProject={continueProject} />);
   return { ...handlers, remove };
 }
 
@@ -54,6 +54,18 @@ describe("Your projects", () => {
     expect(screen.getByText("No").className).toBe("bad");
   });
 
+  // The whole page was replaced by an error, every time it was opened.
+  test("a project whose analysis this version does not know is listed like one without an answer", async () => {
+    const { onOpenStored } = startScreen(shelfOf(
+      entry("a", "From a newer version", { savedAt: 2, openStudy: { type: "fatigue", answer: { word: "Lasts", tone: "plain" } } as never }),
+      entry("b", "Shaft", { savedAt: 1 })
+    ));
+    await screen.findByRole("table");
+    expect(rows().map(cells)).toEqual([["From a newer version", "–Not known", "–Not known"], ["Shaft", "–Not known", "–Not known"]]);
+    fireEvent.click(screen.getByRole("button", { name: "Shaft" }));
+    expect(onOpenStored).toHaveBeenCalledExactlyOnceWith("b");
+  });
+
   test("opens by its name or anywhere in its row, but not by its menu", async () => {
     const { onOpenStored } = startScreen(shelfOf(entry("a", "Lift arm")));
     fireEvent.click(await screen.findByRole("button", { name: "Lift arm" }));
@@ -63,6 +75,20 @@ describe("Your projects", () => {
     await choose("Lift arm", "Rename");
     fireEvent.click(screen.getByRole("textbox", { name: "Project name" }));
     expect(onOpenStored).toHaveBeenCalledTimes(2);
+  });
+
+  // The menu is drawn outside the row, but React hands its clicks on to the row.
+  test("does not open by the edge of its menu, nor when text in the row is selected", async () => {
+    const { onOpenStored } = startScreen(shelfOf(entry("a", "Lift arm")));
+    fireEvent.click(await screen.findByRole("button", { name: "More for Lift arm" }));
+    fireEvent.click(screen.getByRole("menu"));
+    const cell = rows()[0]!.querySelectorAll("td")[1]!;
+    window.getSelection()!.selectAllChildren(cell);
+    fireEvent.click(cell);
+    expect(onOpenStored).not.toHaveBeenCalled();
+    window.getSelection()!.removeAllRanges();
+    fireEvent.click(cell);
+    expect(onOpenStored).toHaveBeenCalledOnce();
   });
 
   test("shows six at first and the rest on request", async () => {
@@ -80,6 +106,21 @@ describe("Your projects", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save name" }));
     expect(await screen.findByRole("button", { name: "Crane arm" })).toBeTruthy();
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "More for Crane arm" }));
+  });
+
+  test("asks for a name when it is left blank, and Escape leaves either form", async () => {
+    startScreen(shelfOf(entry("a", "Lift arm")));
+    await choose("Lift arm", "Rename");
+    const field = screen.getByRole("textbox", { name: "Project name" });
+    fireEvent.change(field, { target: { value: "  " } });
+    fireEvent.click(screen.getByRole("button", { name: "Save name" }));
+    expect(screen.getByRole("alert").textContent).toBe("Type a name.");
+    expect(field.getAttribute("aria-describedby")).toBe(screen.getByRole("alert").id);
+    fireEvent.keyDown(field, { key: "Escape" });
+    await choose("Lift arm", "Delete");
+    fireEvent.keyDown(screen.getByRole("button", { name: "Keep" }), { key: "Escape" });
+    expect(screen.queryByText(/cannot be undone/)).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "More for Lift arm" }));
   });
 
   test("deletes only after the question, which starts on the safe answer", async () => {
@@ -105,9 +146,24 @@ describe("Your projects", () => {
     await waitFor(() => expect(remove).toHaveBeenCalledWith("f"));
   });
 
+  test("an older file that is gone says so, whatever was wrong before", async () => {
+    startScreen(shelfOf(), [{ id: "f", filename: "old.openfea", projectName: "Old", lastOpenedAt: 1, handle: { name: "old.openfea", getFile: async () => { throw new DOMException("gone", "NotFoundError"); }, queryPermission: async () => "granted" } }]);
+    const old = await screen.findByRole("button", { name: "Old" });
+    fireEvent.drop(screen.getByRole("contentinfo"), { dataTransfer: { types: ["Files"], files: [new File(["x"], "a.txt")] } });
+    expect(screen.getByRole("alert").textContent).toContain("a.txt");
+    fireEvent.click(old);
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("old.openfea"));
+  });
+
   test("says why when the stored projects cannot be read", async () => {
     startScreen({ ...shelfOf(), list: async () => { throw new Error("blocked"); } });
     expect((await screen.findByRole("alert")).textContent).toBe("The projects stored in this browser could not be read.");
+    expect(screen.getByText("This browser does not keep projects. Save them to a file.")).toBeTruthy();
+  });
+
+  test("promises nothing while this browser cannot save the open project", async () => {
+    startScreen(shelfOf(), [], { name: "Lift arm", note: "This project is still open.", isUnsaved: true, onContinue: vi.fn() });
+    expect(await screen.findByText("This browser does not keep projects. Save them to a file.")).toBeTruthy();
   });
 
   test("is one line while there are none", async () => {

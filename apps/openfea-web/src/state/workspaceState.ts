@@ -157,8 +157,8 @@ export interface NoticeState {
 
 export interface ImportState {
   active: { id: number; filename: string } | null;
-  /** The file a new project is made from, while it is read on the start page. */
-  startingFrom: string | null;
+  /** The file that is being read on the start page: a part for a new project, or a project. */
+  startingFrom: { kind: "part" | "project"; name: string } | null;
   repairing: boolean;
   /** A change that waits for confirmation because work would be lost. */
   pendingReplacement: PendingReplacement | null;

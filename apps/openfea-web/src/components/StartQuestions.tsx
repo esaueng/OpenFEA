@@ -6,11 +6,13 @@ import { SAMPLE_ANALYSIS_OPTIONS } from "./sampleAnalysisOptions";
 interface StartQuestionsProps {
   /** The ticked ones, in the order of the list. */
   value: readonly SupportedStudyType[];
+  /** A part is being read, which opens with the ones that were ticked when it was chosen. */
+  disabled: boolean;
   onChange: (value: SupportedStudyType[]) => void;
 }
 
 /** What the part is asked. One question stays ticked, because a project is made of its studies. */
-export function StartQuestions({ value, onChange }: StartQuestionsProps) {
+export function StartQuestions({ value, disabled, onChange }: StartQuestionsProps) {
   const [keptLast, setKeptLast] = useState(false);
 
   function toggle(type: SupportedStudyType) {
@@ -28,7 +30,7 @@ export function StartQuestions({ value, onChange }: StartQuestionsProps) {
       <div className="start-question-list" role="group" aria-labelledby="start-questions-title" aria-describedby="start-questions-note">
         {SAMPLE_ANALYSIS_OPTIONS.map(({ id, name, question }) => (
           <label key={id}>
-            <input type="checkbox" checked={value.includes(id)} onChange={() => toggle(id)} />
+            <input type="checkbox" checked={value.includes(id)} disabled={disabled} onChange={() => toggle(id)} />
             <AnalysisDrawing type={id} />
             <span>
               {question}

@@ -3,22 +3,29 @@
   height: 100%;
   display: flex;
   flex-direction: column;
-  overflow: hidden auto;
   color: var(--color-text);
   background: var(--color-bg);
 }
 
+/* Only this part scrolls, so that nothing that takes the focus ends up under the bar.
+   Positioned, or the hidden file inputs would make the document scroll as well. */
+.start-scroll {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden auto;
+  scroll-padding: var(--sp-2);
+}
+
 .start-bar {
-  position: sticky;
-  top: 0;
-  z-index: 1;
   flex: none;
   height: 40px;
   display: flex;
   align-items: center;
   gap: var(--sp-2);
   padding: 0 var(--sp-3);
-  background: var(--color-bg);
   border-bottom: var(--border-thin);
 }
 
@@ -43,31 +50,40 @@
 
 /* Under the bar, so that it is seen wherever the page is scrolled to. */
 .start-problem {
-  position: sticky;
-  top: 40px;
-  z-index: 1;
   flex: none;
-  margin: 0;
-  padding: var(--sp-2) max(var(--sp-4), calc((100% - 1160px) / 2));
+  display: flex;
+  gap: var(--sp-2);
+  padding: var(--sp-1) max(var(--sp-3), calc((100% - 1160px) / 2));
   color: var(--color-text);
   background: var(--color-error-tint);
   border-bottom: 1px solid var(--color-error);
+}
+
+.start-problem p {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  align-self: center;
   overflow-wrap: anywhere;
 }
 
-.start-page > main,
+.start-problem .icon-button {
+  flex: none;
+}
+
+.start-scroll > main,
 .start-footer {
   width: min(1160px, 100% - 48px);
   margin: 0 auto;
 }
 
-.start-page > main {
+.start-scroll > main {
   flex: 1 0 auto;
   padding: var(--sp-6) 0;
 }
 
 /* It only holds the focus so that the keys named on its buttons work; it is not a control. */
-.start-page > main:focus {
+.start-scroll > main:focus {
   outline: none;
 }
 
@@ -84,7 +100,7 @@
   font-weight: var(--fw-semibold);
 }
 
-.start-page > main > section {
+.start-scroll > main > section {
   margin-top: 44px;
 }
 
@@ -109,7 +125,7 @@
   margin-bottom: var(--sp-2);
 }
 
-.start-heading > .text-button + p,
+.start-heading > p + p,
 #start-samples-title + p {
   margin-left: auto;
 }
@@ -179,7 +195,7 @@
   border-bottom: var(--border-thin);
 }
 
-.start-question-list label:hover {
+.start-question-list label:not(:has(:disabled)):hover {
   background: var(--color-surface-hover);
 }
 
@@ -299,6 +315,15 @@
   margin: 0;
 }
 
+.project-form > span {
+  display: flex;
+  gap: var(--sp-2);
+}
+
+.project-form .field-error {
+  flex-basis: 100%;
+}
+
 .project-form input {
   flex: 0 1 320px;
   min-width: 0;
@@ -400,36 +425,6 @@
     grid-template-columns: minmax(0, 1fr);
     gap: var(--sp-5);
   }
-}
-
-@media (max-width: 640px) {
-  .start-page > main,
-  .start-footer {
-    width: calc(100% - 28px);
-  }
-
-  .start-page > main {
-    padding-top: var(--sp-4);
-  }
-
-  .start-page h1 {
-    margin-bottom: var(--sp-4);
-    font-size: 21px;
-  }
-
-  .start-page > main > section {
-    margin-top: var(--sp-6);
-  }
-
-  .start-question-list label {
-    min-height: 46px;
-    padding-inline: 0;
-  }
-
-  /* The question says it in plain words already. */
-  .start-question-list label > small {
-    display: none;
-  }
 
   .project-table thead {
     display: none;
@@ -454,12 +449,43 @@
   }
 }
 
+@media (max-width: 640px) {
+  .start-scroll > main,
+  .start-footer {
+    width: calc(100% - 28px);
+  }
+
+  .start-scroll > main {
+    padding-top: var(--sp-4);
+  }
+
+  .start-page h1 {
+    margin-bottom: var(--sp-4);
+    font-size: 21px;
+  }
+
+  .start-scroll > main > section {
+    margin-top: var(--sp-6);
+  }
+
+  .start-question-list label {
+    min-height: 46px;
+    padding-inline: 0;
+  }
+
+  /* The question says it in plain words already. */
+  .start-question-list label > small {
+    display: none;
+  }
+}
+
 @media (pointer: coarse) {
   .start-footer a,
   .project-table th button {
     min-width: var(--control-h-touch);
   }
 
+  .start-page :is(select, input:not([type="checkbox"], [type="file"])),
   .start-page .text-button,
   .start-page .primary,
   .start-page .secondary,
@@ -468,7 +494,6 @@
     min-height: var(--control-h-touch);
   }
 
-  .project-table .icon-button,
   .start-bar .icon-button {
     height: var(--control-h-touch);
   }

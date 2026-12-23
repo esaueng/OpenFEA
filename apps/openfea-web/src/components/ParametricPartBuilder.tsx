@@ -11,8 +11,17 @@ import {
 import { formatLength, type UnitSystem } from "../unitDisplay";
 import { QuantityField } from "./panels/QuantityField";
 
+/** The part type that is chosen, and the sizes of each. */
+export interface PartDraft {
+  partId: ParametricPartId;
+  valuesByPart: Record<ParametricPartId, Record<string, number>>;
+}
+
 interface ParametricPartBuilderProps {
   unitSystem: UnitSystem;
+  /** What an earlier builder was left with. */
+  draftAtFirst?: PartDraft;
+  onDraftChange?: (draft: PartDraft) => void;
   /** Receives the generated STEP file so it imports through the normal upload path. */
   onCreatePart: (file: File) => void;
 }
@@ -23,22 +32,26 @@ interface ParametricPartBuilderProps {
  * faces, so it imports as a smooth, dimension-editable body here and in
  * external CAD tools (Shapr3D, Fusion, FreeCAD) instead of a faceted mesh.
  */
-export function ParametricPartBuilder({ unitSystem, onCreatePart }: ParametricPartBuilderProps) {
-  const [partId, setPartId] = useState<ParametricPartId>("coat-hook");
-  const [valuesByPart, setValuesByPart] = useState<Record<ParametricPartId, Record<string, number>>>(() => ({
-    "coat-hook": defaultPartParameters("coat-hook"),
-    cylinder: defaultPartParameters("cylinder"),
-    ring: defaultPartParameters("ring"),
-    plate: defaultPartParameters("plate")
-  }));
+export function ParametricPartBuilder({ unitSystem, draftAtFirst, onDraftChange, onCreatePart }: ParametricPartBuilderProps) {
+  const [draft, setDraft] = useState<PartDraft>(() => draftAtFirst ?? {
+    partId: "coat-hook",
+    valuesByPart: {
+      "coat-hook": defaultPartParameters("coat-hook"),
+      cylinder: defaultPartParameters("cylinder"),
+      ring: defaultPartParameters("ring"),
+      plate: defaultPartParameters("plate")
+    }
+  });
+  const { partId, valuesByPart } = draft;
 
   const part = parametricPartFor(partId);
   const values = valuesByPart[partId];
   const problems = useMemo(() => validatePartParameters(partId, values, (mm) => formatLength(mm, "mm", unitSystem)), [partId, unitSystem, values]);
   const isValid = problems.length === 0;
 
-  function setValue(key: string, nextValue: number) {
-    setValuesByPart((current) => ({ ...current, [partId]: { ...current[partId], [key]: nextValue } }));
+  function change(next: PartDraft) {
+    setDraft(next);
+    onDraftChange?.(next);
   }
 
   function buildFile(): File | null {
@@ -67,7 +80,7 @@ export function ParametricPartBuilder({ unitSystem, onCreatePart }: ParametricPa
     <div className="parametric-part-builder">
       <label className="field">
         <span>Part type</span>
-        <select value={partId} onChange={(event) => setPartId(event.currentTarget.value as ParametricPartId)}>
+        <select value={partId} onChange={(event) => change({ ...draft, partId: event.currentTarget.value as ParametricPartId })}>
           {PARAMETRIC_PARTS.map((option) => (
             <option key={option.id} value={option.id}>
               {option.label}
@@ -84,7 +97,7 @@ export function ParametricPartBuilder({ unitSystem, onCreatePart }: ParametricPa
               kind="length"
               value={values[parameter.key] ?? parameter.defaultMm}
               unitSystem={unitSystem}
-              onChange={(nextValue) => setValue(parameter.key, nextValue)}
+              onChange={(nextValue) => change({ ...draft, valuesByPart: { ...valuesByPart, [partId]: { ...values, [parameter.key]: nextValue } } })}
             />
           </div>
         ))}

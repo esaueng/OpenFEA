@@ -234,7 +234,11 @@ describe("app CSS", () => {
     // With `min-height: 100%` it would grow with its content and never scroll.
     expect(page).toMatch(/\n\s*height:\s*100%/);
     expect(page).not.toMatch(/min-height/);
-    expect(page).toMatch(/overflow:\s*hidden auto/);
+    const scrolled = baseRule(".start-scroll", startCss);
+    expect(scrolled).toMatch(/min-height:\s*0/);
+    expect(scrolled).toMatch(/overflow:\s*hidden auto/);
+    // A bar that lies over the scrolled part hides what the keyboard reaches under it.
+    expect(startCss).not.toMatch(/position:\s*sticky/);
   });
 
   test("puts the part, the questions and the lists of the start page in one column on a phone", () => {

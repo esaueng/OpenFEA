@@ -20,7 +20,7 @@ import { errorMessage, isAbortError, say, type WorkspaceRuntime } from "./runtim
 import type { WorkspaceServices } from "./services";
 import { watch } from "./store";
 import { newStudy } from "./studyCommands";
-import { EMPTY_SELECTION, IDLE_MESH, initialWorkspaceState, patchSlice, withMessage, type PendingReplacement, type WorkspaceState } from "./workspaceState";
+import { EMPTY_SELECTION, IDLE_MESH, initialWorkspaceState, patchSlice, withMessage, type ImportState, type PendingReplacement, type WorkspaceState } from "./workspaceState";
 
 /** Long enough to read, so a small file does not flash the import card. */
 const MIN_IMPORT_INDICATOR_MS = 500;
@@ -54,17 +54,19 @@ export function createProjectActions(runtime: WorkspaceRuntime, services: Projec
    * the project before it finishes, so late work never overwrites newer work.
    * What a run or the mesher writes into the project meanwhile goes with it.
    */
-  async function replace<Loaded>(load: (signal: AbortSignal, isCurrent: () => boolean) => Promise<Loaded>, show: (loaded: Loaded) => void, startingFrom: string | null = null): Promise<ReplacementOutcome> {
+  async function replace<Loaded>(load: (signal: AbortSignal, isCurrent: () => boolean) => Promise<Loaded>, show: (loaded: Loaded) => void, startingFrom: ImportState["startingFrom"] = null): Promise<ReplacementOutcome> {
     current?.abort();
     store.update((state) => patchSlice(patchSlice(state, "notices", { startError: null }), "imports", { startingFrom }));
     const controller = new AbortController();
     current = controller;
     const edits = (state: WorkspaceState) => state.document.undo;
     const source = edits(store.getState());
-    const isCurrent = () => current === controller && !controller.signal.aborted && edits(store.getState()) === source;
+    /** Without a project there is nothing to overwrite: the open one was deleted meanwhile. */
+    const isUnedited = (state: WorkspaceState) => !state.document.project || edits(state) === source;
+    const isCurrent = () => current === controller && !controller.signal.aborted && isUnedited(store.getState());
     const dropped = () => (current === controller && store.getState().document.project ? "edited" : "overtaken");
-    const stopWatching = watch(store, edits, (latest) => {
-      if (latest !== source) controller.abort();
+    const stopWatching = watch(store, edits, () => {
+      if (!isUnedited(store.getState())) controller.abort();
     });
     try {
       const loaded = await load(controller.signal, isCurrent);
@@ -149,16 +151,22 @@ export function createProjectActions(runtime: WorkspaceRuntime, services: Projec
   /** The studies are made before the part is read, which then goes into each of them. */
   async function createFrom(file: File, analysisTypes: readonly SupportedStudyType[]): Promise<void> {
     trackDetail("feature_category", "create");
+    // Reading the part takes the same worker, where it would wait for them until it runs out of time.
+    const { run, mesh } = store.getState();
+    const task = run.active ? "simulation" : mesh.active ? "mesh generation" : mesh.convergence ? "mesh check" : null;
+    runs.abandon();
+    meshes.abandon(`Mesh generation stopped: ${file.name} is being read.`);
+    if (run.active) say(runtime, `The simulation was stopped: ${file.name} is being read.`);
     try {
       const outcome = await replace(async (signal, isCurrent) => {
         const { project: blank, displayModel } = await services.createProject();
         const project = analysisTypes.reduce((next, type) => ({ ...next, studies: [...next.studies, newStudy(type, next, displayModel)] }), blank);
         return services.uploadModel(project.id, file, project, { signal, isCurrent });
-      }, (response) => show(response, { replaces: "new project", step: "model" }), file.name);
+      }, (response) => show(response, { replaces: "new project", step: "model" }), { kind: "part", name: file.name });
       if (outcome === "edited") failToOpen(notOpened(file.name));
     } catch (error) {
       trackDetail("error_import");
-      failToOpen(errorMessage(error, `Could not open ${file.name}.`));
+      failToOpen(`${errorMessage(error, `Could not open ${file.name}.`)}${task ? ` The ${task} of the open project was stopped.` : ""}`);
     }
   }
 
@@ -168,7 +176,7 @@ export function createProjectActions(runtime: WorkspaceRuntime, services: Projec
       const outcome = await replace(() => services.importLocalProject(file), (response) => {
         show(response, { replaces: "new project" });
         persistence.noteFile(store.getState());
-      });
+      }, { kind: "project", name: file.name });
       if (outcome === "edited") failToOpen(notOpened(file.name));
     } catch (error) {
       trackDetail("error_import");
@@ -297,10 +305,15 @@ export function createProjectActions(runtime: WorkspaceRuntime, services: Projec
     pendingReplacement?.proceed();
   }
 
+  /** Whether what is being read is another model for the open project. */
+  function readsForOpenProject(): boolean {
+    const { active, repairing } = store.getState().imports;
+    return active !== null || repairing;
+  }
+
   /** Back to the open project. Another one that is still being read does not replace it; a model that is read for it does. */
   function returnToWorkspace(): void {
-    const { active, repairing } = store.getState().imports;
-    if (!active && !repairing) {
+    if (!readsForOpenProject()) {
       current?.abort();
       endReplacement();
     }
@@ -370,15 +383,15 @@ export function createProjectActions(runtime: WorkspaceRuntime, services: Projec
       if (outcome) say(runtime, outcome.message);
     },
 
-    /** Closes the open project and deletes it from the library. */
+    /** Closes the open project and deletes it from the library. Another one that is being read still opens. */
     async deleteOpenProject(): Promise<void> {
-      current?.abort();
+      if (readsForOpenProject()) current?.abort();
       runs.abandon();
       meshes.abandon("The project was deleted.");
       const removed = persistence.discardProject();
       store.update((state) => {
         const empty = initialWorkspaceState();
-        return { ...empty, viewer: { ...empty.viewer, fitSignal: state.viewer.fitSignal, viewAxisSignal: state.viewer.viewAxisSignal }, storage: { ...state.storage, recoveryNeeded: false }, preferences: state.preferences };
+        return { ...empty, viewer: { ...empty.viewer, fitSignal: state.viewer.fitSignal, viewAxisSignal: state.viewer.viewAxisSignal }, imports: { ...empty.imports, startingFrom: state.imports.startingFrom }, storage: { ...state.storage, recoveryNeeded: false }, preferences: state.preferences };
       });
       await removed;
     },

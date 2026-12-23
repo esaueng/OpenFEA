@@ -3258,9 +3258,10 @@ button:disabled,
   margin: 0 0 var(--sp-3);
 }
 
+/* Two beside each other where a number and its unit have room. */
 .parametric-part-fields {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(130px, 100%), 1fr));
   gap: var(--sp-2);
 }
 
@@ -3285,7 +3286,7 @@ button:disabled,
   gap: var(--sp-15);
   margin: var(--sp-2) 0 0;
   color: var(--color-text-subtle);
-  font-size: var(--fs-mini);
+  font-size: var(--fs-sm);
 }
 
 .parametric-part-note svg {

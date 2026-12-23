@@ -359,12 +359,56 @@ describe("starting a project from a part", () => {
     await workspace.projects.loadSample();
     workspace.projects.showStart();
     const creating = create(workspace);
-    await vi.waitFor(() => expect(imports(workspace).startingFrom).toBe("New part.stl"));
+    await vi.waitFor(() => expect(imports(workspace).startingFrom).toEqual({ kind: "part", name: "New part.stl" }));
     workspace.projects.returnToWorkspace();
     expect(imports(workspace).startingFrom).toBeNull();
     answer();
     await creating;
     expect(project(workspace).name).toBe("Bracket Demo");
+  });
+
+  test("opens although the project that was open is deleted meanwhile", async () => {
+    // The part was dropped without a word.
+    let answer = () => undefined as void;
+    const { workspace } = start({ services: { uploadModel: (async (...args: Parameters<typeof defaultWorkspaceServices.uploadModel>) => {
+      await new Promise<void>((resolve) => { answer = resolve; });
+      return defaultWorkspaceServices.uploadModel(...args);
+    }) as never } });
+    await workspace.projects.loadSample();
+    workspace.projects.showStart();
+    const creating = create(workspace);
+    await vi.waitFor(() => expect(imports(workspace).startingFrom).not.toBeNull());
+    await workspace.library.remove(workspace.persistence.openProjectId()!);
+    expect(imports(workspace).startingFrom).toMatchObject({ name: "New part.stl" });
+    answer();
+    await creating;
+    expect(project(workspace).name).toBe("New part");
+    await workspace.persistence.flush();
+    expect(await names()).toEqual(["New part"]);
+  });
+
+  test("does not wait behind a mesh or a run of the open project, and says that it was stopped", async () => {
+    // The part waited for the mesh until it ran out of time, and then took it down.
+    const abort = Object.assign(new Error("stopped"), { name: "AbortError" });
+    let stopMesh = () => undefined as void;
+    const { workspace, solver } = start({ services: {
+      generateMesh: (() => new Promise((_, reject) => { stopMesh = () => reject(abort); })) as never,
+      cancelMeshing: () => stopMesh()
+    } });
+    const failure = async () => {
+      workspace.projects.showStart();
+      await workspace.projects.create(new File([], "empty.stl"), ["static_stress"]);
+      return workspace.store.getState().notices.startError;
+    };
+    await workspace.projects.loadSample();
+    void workspace.meshes.generate();
+    expect(await failure()).toBe("empty.stl is empty. The mesh generation of the open project was stopped.");
+    expect(workspace.store.getState().mesh.active).toBeNull();
+    workspace.store.update((state) => ({ ...state, document: { ...state.document, project: { ...state.document.project!, studies: state.document.project!.studies.map((study) => withGeneratedMesh(study)) } } }));
+    await workspace.runs.start();
+    expect(await failure()).toBe("empty.stl is empty. The simulation of the open project was stopped.");
+    expect(solver.cancelled).toEqual(["run-local-1"]);
+    expect(await failure()).toBe("empty.stl is empty.");
   });
 
   test("a folder or a file that is too large is refused by its name", async () => {

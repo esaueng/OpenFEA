@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState, type MouseEvent } from "react";
-import type { DisplayModel, Project, Study, SupportedStudyType } from "@openfea/schema";
+import type { DisplayModel, Project, Study } from "@openfea/schema";
 import type { WorkspaceInitialAction } from "./App";
 import { shouldShowStartScreen } from "./appShellState";
 import { readAutosavedThemeMode } from "./autosaveStorage";
 import { BottomPanel, studySummaryLine } from "./components/BottomPanel";
-import { StartScreen } from "./components/StartScreen";
+import { NEW_START, StartScreen, type StartInput } from "./components/StartScreen";
 import { InspectorPane } from "./components/workspace/InspectorPane";
 import { OutlinePane } from "./components/workspace/OutlinePane";
 import { FirstStudyScreen } from "./components/workspace/StudyTypePicker";
@@ -21,14 +21,16 @@ import { isSolverRunning, patchSlice, studyOf, withMessage, type WorkspaceState 
 interface WorkspaceAppProps {
   /** What the start screen was asked for. Without it the last open project is restored. */
   initialAction?: WorkspaceInitialAction | null;
+  /** What was ticked and typed there, for the case that it does not open. */
+  startInput?: StartInput;
 }
 
-export function WorkspaceApp({ initialAction = null }: WorkspaceAppProps) {
+export function WorkspaceApp({ initialAction = null, startInput = NEW_START }: WorkspaceAppProps) {
   const workspace = useOpenedWorkspace(initialAction);
   if (!workspace) return <WorkspaceRestoringShell themeMode={readAutosavedThemeMode()} />;
   return (
     <WorkspaceContext value={workspace}>
-      <WorkspaceScreen initialAction={initialAction} />
+      <WorkspaceScreen startInput={startInput} />
     </WorkspaceContext>
   );
 }
@@ -76,7 +78,7 @@ function runInitialAction({ projects }: Workspace, action: WorkspaceInitialActio
   }
 }
 
-function WorkspaceScreen({ initialAction }: Pick<WorkspaceAppProps, "initialAction">) {
+function WorkspaceScreen({ startInput }: { startInput: StartInput }) {
   const { select } = useWorkspace();
   const project = useWorkspaceState((state) => state.document.project);
   const displayModel = useWorkspaceState((state) => state.document.displayModel);
@@ -87,36 +89,53 @@ function WorkspaceScreen({ initialAction }: Pick<WorkspaceAppProps, "initialActi
     hasProject: Boolean(state.document.project),
     hasDisplayModel: Boolean(state.document.displayModel)
   }));
-  if (showStart || !project || !displayModel || !viewerModel) return <WorkspaceStart questionsAtFirst={initialAction?.type === "createProject" ? initialAction.analysisTypes : undefined} />;
+  if (showStart || !project || !displayModel || !viewerModel) return <WorkspaceStart inputAtFirst={startInput} />;
   return study ? <StudyWorkspace project={project} displayModel={displayModel} viewerModel={viewerModel} study={study} /> : <NoStudyWorkspace project={project} />;
 }
 
-function WorkspaceStart({ questionsAtFirst }: { questionsAtFirst?: readonly SupportedStudyType[] }) {
+function WorkspaceStart({ inputAtFirst }: { inputAtFirst: StartInput }) {
   const { projects, library, setTheme } = useWorkspace();
   const themeMode = useWorkspaceState((state) => state.preferences.themeMode);
   const error = useWorkspaceState((state) => state.notices.startError);
   const reading = useWorkspaceState((state) => state.imports.startingFrom);
   // "Back to start" keeps the project open, and this is the way back to it.
   const openProjectName = useWorkspaceState((state) => (state.document.displayModel ? state.document.project?.name : undefined));
+  const isUnsaved = useWorkspaceState((state) => state.storage.saveFailed);
+  const results = useWorkspaceState((state) => state.results);
+  const note = useOpenProjectNote();
+  const [input, setInput] = useState(openProjectName === undefined ? inputAtFirst : NEW_START);
   return (
     // display: contents scope, so the start screen takes the chosen theme's tokens too.
     <div className={`theme-scope theme-${themeMode}`}>
       <StartScreen
         themeMode={themeMode}
         onThemeModeChange={setTheme}
-        questionsAtFirst={openProjectName === undefined ? questionsAtFirst : undefined}
+        input={input}
+        onInputChange={setInput}
         reading={reading}
         onCreateProject={(file, analysisTypes) => void projects.create(file, analysisTypes)}
         onLoadSample={(sample, analysisType) => void projects.loadSample(sample, analysisType)}
         onOpenProject={(file) => void projects.openFile(file)}
         onOpenStored={(id) => void projects.openStored(id)}
         library={library}
+        libraryVersion={results}
         error={error}
-        continueProject={openProjectName === undefined ? undefined : { name: openProjectName, onContinue: projects.returnToWorkspace }}
+        continueProject={openProjectName === undefined ? undefined : { name: openProjectName, note, isUnsaved, onContinue: projects.returnToWorkspace }}
       />
       <ReplacementQuestion />
     </div>
   );
+}
+
+/** What the open project does meanwhile. */
+function useOpenProjectNote(): string {
+  const running = useWorkspaceState(isSolverRunning);
+  const failed = useWorkspaceState((state) => state.run.failure !== null);
+  const results = useWorkspaceState((state) => state.results);
+  const [atFirst] = useState({ running, results });
+  if (running) return "Its simulation is running.";
+  if (atFirst.running && failed) return "Its simulation failed.";
+  return atFirst.running && results !== atFirst.results ? "Its simulation is done." : "This project is still open.";
 }
 
 /** A project whose studies were all deleted, or that was saved without one. */
