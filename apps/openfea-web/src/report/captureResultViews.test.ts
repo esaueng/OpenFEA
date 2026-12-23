@@ -3,7 +3,8 @@ import type { ResultField } from "@openfea/schema";
 import type { SolverSurfaceMesh } from "../projectFile";
 import type { ResultMode, StressComponent, ViewMode } from "../workspaceViewTypes";
 import { resolveResultColorScale } from "../resultColorScale";
-import { captureResultViews, createCaptureQueue, peakResultField } from "./captureResultViews";
+import { createCaptureQueue } from "./captureQueue";
+import { captureResultViews, peakResultField } from "./captureResultViews";
 
 const staticFields = [
   { id: "stress", runId: "run", type: "stress", location: "node", values: [1], min: 1, max: 1, units: "MPa" },

@@ -1,7 +1,8 @@
 import { isBucklingResultSummary, isModalResultSummary, isStructuralResultSummary } from "@openfea/schema";
 import type { DisplayModel, Project, ResultField, ResultSummary, Study } from "@openfea/schema";
 import { trackDetail, trackUsage } from "../analytics";
-import { createCaptureQueue, nextAnimationFrame, type ResultViewCaptures } from "../report/captureResultViews";
+import { createCaptureQueue, nextAnimationFrame } from "../report/captureQueue";
+import type { ResultViewCaptures } from "../report/captureResultViews";
 import { pngDataUrlToBlob, suggestedResultPngFilename } from "../report/resultPngExport";
 import type { SelectedResultExportFormat, SelectedResultExportInput, SelectedResultState } from "../report/selectedResultExport";
 import { resultTierChip } from "../resultProvenance";

@@ -4,6 +4,7 @@ import type { ResolvedResultColorScale } from "../resultColorScale";
 import { resolvedDeformation, type DeformationScaleMode, type ResolvedDeformation } from "../resultDeformation";
 import type { ResultData } from "../state/resultSession";
 import type { ResultMode, StressComponent, ViewMode } from "../workspaceViewTypes";
+import { nextAnimationFrame } from "./captureQueue";
 
 export interface ResultViewCaptures {
   /** Only in projects saved while report images were stored with the run. */
@@ -47,21 +48,6 @@ export interface FigureSettings {
   deformationScaleMode?: DeformationScaleMode;
   colorScale: ResolvedResultColorScale;
   limitName?: string;
-}
-
-export interface CaptureQueue {
-  enqueue: <T>(task: () => T | Promise<T>) => Promise<T>;
-}
-
-export function createCaptureQueue(): CaptureQueue {
-  let tail: Promise<void> = Promise.resolve();
-  return {
-    enqueue: <T>(task: () => T | Promise<T>) => {
-      const result = tail.then(task, task);
-      tail = result.then(() => undefined, () => undefined);
-      return result;
-    }
-  };
 }
 
 export interface CaptureResultViewsOptions {
@@ -337,8 +323,4 @@ function assertCurrent(options: Pick<CaptureResultViewsOptions, "getViewMode" | 
 
 function staleResultsError(): Error {
   return new Error("Results changed while the report figures were being captured. Generate the report again from the current results.");
-}
-
-export function nextAnimationFrame(): Promise<void> {
-  return new Promise((resolve) => requestAnimationFrame(() => resolve()));
 }
