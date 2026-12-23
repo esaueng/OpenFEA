@@ -1185,6 +1185,22 @@ export const MeshSummarySchema = z.object({
  */
 export const SIGNIFICANT_RELATIVE_RESIDUAL = 1e-6;
 
+const PlasticStrainPeakSchema = z.object({
+  strain: finiteNumber.nonnegative(),
+  /** In the solver frame, in millimetres. */
+  pointMm: Vec3Schema
+});
+
+/** The largest equivalent plastic strain of a result by where it is, as `StressRegions` tells the places apart. */
+const PlasticStrainRegionsSchema = z.object({
+  corner: PlasticStrainPeakSchema.optional(),
+  held_edge: PlasticStrainPeakSchema.optional(),
+  rest: PlasticStrainPeakSchema.optional(),
+  /** That of the rest after each load step, in the order of `nonlinear.loadStepHistory`. Absent in an envelope. */
+  restSteps: z.array(finiteNumber.nonnegative()).optional()
+});
+export type PlasticStrainRegions = z.infer<typeof PlasticStrainRegionsSchema>;
+
 /**
  * What the solve itself recorded, kept with its result so labels, checks and
  * the report never have to be re-derived from an editable study. Every field is
@@ -1228,8 +1244,8 @@ export const SolveRecordSchema = z.object({
   }).optional(),
   /** The body with the lowest safety factor and its material, where the bodies differ in strength. */
   governingBody: z.object({ body: z.string().max(256), material: z.string().max(256) }).optional(),
-  /** Which of the places in `stress.regions` the largest plastic strain is in, where a material yields. */
-  largestStrainRegion: z.enum(["corner", "held_edge", "rest"]).optional().catch(undefined),
+  /** Where a material can yield. */
+  plasticStrain: PlasticStrainRegionsSchema.optional().catch(undefined),
   /** First natural frequency the transient solver used to set its damping. */
   fundamentalFrequencyHz: z.number().positive().optional()
 });
@@ -1279,9 +1295,7 @@ export const NonlinearSummarySchema = z.object({
   plasticity: z.object({
     maxPlasticStrain: finiteNumber.nonnegative(),
     yieldedElements: z.number().int().nonnegative(),
-    elementCount: z.number().int().nonnegative(),
-    /** Where the largest plastic strain is: the solver volume element, and the point in the solver frame in millimetres. */
-    maxPlasticStrainAt: z.object({ elementIndex: z.number().int().nonnegative(), pointMm: Vec3Schema }).optional().catch(undefined)
+    elementCount: z.number().int().nonnegative()
   }).optional(),
   /** Every solved load step in the order of the load, displacements in mm; the last one is the state shown. Absent in an envelope. */
   loadStepHistory: z.array(z.object({

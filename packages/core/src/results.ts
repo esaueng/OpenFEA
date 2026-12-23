@@ -149,8 +149,6 @@ export type CorePlasticitySummary = {
   maxPlasticStrain: number;
   yieldedElements: number;
   elementCount: number;
-  /** Where the largest plastic strain is: solver volume element, and the point in the solver frame in mm. Absent where nothing yields. */
-  maxPlasticStrainAt?: { elementIndex: number; pointMm: [number, number, number] };
 };
 
 /** What contact that opens and slides, and materials that yield, did to a static solution. */
@@ -179,12 +177,15 @@ export type CoreResultPeakLocations = {
   displacement?: CoreResultPeakLocation;
 };
 
-/** Of a run over time: the highest von Mises stress of each solver volume element over every time step, in MPa, and what follows from it. */
+/** What a run passes on of each solver volume element. */
 export type CoreElementPeaks = {
-  vonMises: number[];
+  /** Of a run over time: the highest von Mises stress over every time step, in MPa, and what follows from it. */
+  vonMises?: number[];
   /** Absent without a yield strength; 0 for an element without stress or strength. */
   safetyFactor?: number[];
-  timeSeconds: number[];
+  timeSeconds?: number[];
+  /** Where a material yields: the largest equivalent plastic strain after each load step, in the order of `loadStepHistory`. */
+  plasticStrain?: ArrayLike<number>[];
 };
 
 export type CoreStructuralSolveSummary = {
@@ -358,7 +359,7 @@ type CoreSolveResultBase = {
 export type CoreStructuralSolveResult = CoreSolveResultBase & {
   analysisType?: "static_stress" | "dynamic_structural" | "harmonic_response";
   summary: CoreStructuralSolveSummary;
-  /** For telling places apart after a run over time. Too large to keep with a saved result. */
+  /** For telling places apart. Too large to keep with a saved result. */
   elementPeaks?: CoreElementPeaks;
 };
 

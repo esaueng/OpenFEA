@@ -159,12 +159,8 @@ describe("nonlinear results", () => {
     expect(loadStepHistory!.at(-1)).toEqual({ loadFraction: nonlinear!.loadFraction, maxDisplacement: result.summary.maxDisplacement, maxPlasticStrain: nonlinear!.plasticity!.maxPlasticStrain });
     const inMetresToo = ok(solveCoreNonlinear(inMetres(model), { loadSteps: 4 })).result.summary.nonlinear!;
     inMetresToo.loadStepHistory!.forEach(({ maxDisplacement }, step) => expect(maxDisplacement / loadStepHistory![step]!.maxDisplacement).toBeCloseTo(1, 3));
-    // Where the strain is largest is in mm too, inside the bar of 100 by 10 by 6.
-    for (const { plasticity } of [nonlinear!, inMetresToo]) {
-      const { pointMm } = plasticity!.maxPlasticStrainAt!;
-      expect(pointMm.every((value, axis) => value > 0 && value < [100, 10, 6][axis]!)).toBe(true);
-      expect(Math.max(...pointMm)).toBeGreaterThan(1);
-    }
+    // The strain of every element goes with it, for each of those states.
+    expect(result.elementPeaks!.plasticStrain!.map((strains) => Math.max(...Array.from(strains)))).toEqual(loadStepHistory!.map(({ maxPlasticStrain }) => maxPlasticStrain));
     // The bar has one element across its section, so its solid mesh holds the surface values and no larger one.
     const inside = result.volume!.states[0]!.fields.find((field) => field.type === "plastic_strain")!;
     expect(Math.max(...inside.values)).toBe(Math.fround(plasticStrain.max));

@@ -140,11 +140,11 @@ export function nonlinearCoreResultFromSolve(
     }
   }
   const length = lengthToMmScale(model);
-  const strainAt = nonlinear.plasticity?.maxPlasticStrainAt;
   return {
     ...base,
     fields,
     ...(volume ? { volume } : {}),
+    ...(result.elementPlasticStrain ? { elementPeaks: { plasticStrain: result.elementPlasticStrain } } : {}),
     provenance,
     diagnostics: [
       ...base.diagnostics.map((entry) => isCoreSolveDiagnostics(entry) ? { ...entry, solverMethod: provenance.solver } : entry),
@@ -174,8 +174,7 @@ export function nonlinearCoreResultFromSolve(
           plasticity: {
             maxPlasticStrain: nonlinear.plasticity.maxPlasticStrain,
             yieldedElements: nonlinear.plasticity.yieldedElements,
-            elementCount: model.counts.elements,
-            ...(strainAt ? { maxPlasticStrainAt: { elementIndex: strainAt.elementIndex, pointMm: strainAt.point.map((value) => value * length) as [number, number, number] } } : {})
+            elementCount: model.counts.elements
           }
         } : {}),
         loadStepHistory: nonlinear.loadSteps.map(({ loadFraction, maxDisplacement, maxPlasticStrain }) => ({

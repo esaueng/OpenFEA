@@ -68,7 +68,7 @@ describe("a bar pulled past yield", () => {
     });
   });
 
-  test("says where the largest strain is", () => {
+  test("passes on the largest strain in every element, after every load step", () => {
     // A bar that gets thinner towards its end is strained most there: 280 MPa on the first section, 320 on the last.
     const length = 40;
     const mesh = structuredTetMesh({ divisions: [8, 1, 1], order: "Tet10", map: (u, v, w) => [length * u, 10 * v * (1 - u / 8), 10 * w] });
@@ -82,18 +82,27 @@ describe("a bar pulled past yield", () => {
       loads: [{ name: "pull", type: "surfaceForce", surfaceSet: "u1", totalForce: [280 * 100, 0, 0] }]
     }), hardening);
     const { result, diagnostics } = solved(model, { loadSteps: 4 });
-    const { maxPlasticStrain, maxPlasticStrainAt } = diagnostics.nonlinear.plasticity!;
-    const { elementIndex, point } = maxPlasticStrainAt!;
-    // The outer points of the elements at the end lie 13.8% of an element from it.
-    expect(point[0]).toBeGreaterThan(length - 0.14 * (length / 8));
+    const { maxPlasticStrain, yieldedElements } = diagnostics.nonlinear.plasticity!;
+    const steps = result.elementPlasticStrain!;
+    expect(steps.map((strains) => Math.max(...strains))).toEqual(diagnostics.nonlinear.loadSteps.map(({ maxPlasticStrain: strain }) => strain));
+    const last = steps.at(-1)!;
+    expect(last).toHaveLength(mesh.connectivity.length / 10);
+    expect(last.filter((strain) => strain > 0)).toHaveLength(yieldedElements);
     // By hand 0.6% on the first section and 3% on the last; a point inside an element reads a little less.
     expect(maxPlasticStrain).toBeGreaterThan(0.025);
     expect(maxPlasticStrain).toBeLessThan(0.03);
     // The second way: the averaged strain is highest at a node of that element.
+    const elementIndex = last.indexOf(maxPlasticStrain);
     const nodes = mesh.connectivity.slice(elementIndex * 10, elementIndex * 10 + 10);
+    expect(Math.max(...nodes.map((node) => mesh.coordinates[node * 3]!))).toBeCloseTo(length, 9);
     const highest = result.plasticStrain!.indexOf(Math.max(...result.plasticStrain!));
     expect(nodes).toContain(highest);
-    expect(solved(pulled(200)).diagnostics.nonlinear.plasticity).not.toHaveProperty("maxPlasticStrainAt");
+    // The elements are counted through all blocks.
+    const [block] = model.elementBlocks;
+    const half = block!.connectivity.length / 2;
+    const inTwo = { ...model, elementBlocks: [{ ...block!, connectivity: block!.connectivity.slice(0, half) }, { ...block!, name: "outer", connectivity: block!.connectivity.slice(half) }] };
+    solved(inTwo, { loadSteps: 4 }).result.elementPlasticStrain!.at(-1)!.forEach((strain, element) => expect(strain).toBeCloseTo(last[element]!, 9));
+    expect(solved(pulled(200)).result.elementPlasticStrain!.flatMap((strains) => [...strains]).every((strain) => strain === 0)).toBe(true);
   });
 
   test("gives way at the strength of the material", () => {
@@ -132,15 +141,6 @@ describe("a bar pulled past yield", () => {
   });
 });
 
-test("no stress exceeds the strength of a bent bar without hardening", () => {
-  const strength = 276;
-  const size = 24;
-  const bar = barModel({ size: [180, size, size], cells: [12, 2, 2] });
-  // The plastic hinge of a square section carries strength × size³ / 4.
-  const collapse = (strength * size ** 3) / 4 / 180;
-  const model = withHardening({
-    ...bar,
-    boundaryConditions: [{ name: "clamp", type: "fixed", nodeSet: "leftNodes", components: ["x", "y", "z"] }],
 test("every load step of a part that gives way is a state in balance", () => {
   const bar = barModel({ size: [100, 10, 10], cells: [10, 2, 2] });
   const { diagnostics } = solved(withHardening({
@@ -158,6 +158,15 @@ test("every load step of a part that gives way is a state in balance", () => {
   });
 });
 
+test("no stress exceeds the strength of a bent bar without hardening", () => {
+  const strength = 276;
+  const size = 24;
+  const bar = barModel({ size: [180, size, size], cells: [12, 2, 2] });
+  // The plastic hinge of a square section carries strength × size³ / 4.
+  const collapse = (strength * size ** 3) / 4 / 180;
+  const model = withHardening({
+    ...bar,
+    boundaryConditions: [{ name: "clamp", type: "fixed", nodeSet: "leftNodes", components: ["x", "y", "z"] }],
     loads: [{ name: "tip", type: "surfaceForce", surfaceSet: "right", totalForce: [0, 0, -1.3 * collapse] }]
   }, [[0, strength]]);
   const { result, diagnostics } = solved(model);

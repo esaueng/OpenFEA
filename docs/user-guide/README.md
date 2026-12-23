@@ -634,11 +634,12 @@ answered from their own checks:
   a usual other damping would change the word. Their stress is judged like that
   of a static study: a miss only at a sharp corner or the edge of a support is
   **Undecided**, a miss of the rest is a **No**.
-- **Load over time** results of earlier versions looked at the stress of the
-  saved moments only, so they stay **Probably** at best. Run them again.
+- **Load over time** results of earlier versions that did not save every step
+  stay **Probably** at best. Run them again.
 - **Permanent strain** at a sharp corner or the edge of a support grows with
-  every finer mesh and stays **Undecided**. Elsewhere it is judged. When it
-  passes the limit, the strip says between which shares of the load.
+  every finer mesh, so a miss only there stays **Undecided**. A miss of the
+  rest is a **No**, also where the corner has more. When it passes the limit,
+  the strip says between which shares of the load.
 - **A part that gives way** before the full load is a **No** with the share it
   carries at the latest. It is then shown without colours, and the panel, the
   report and the exports leave its figures out, because past that load they are
@@ -664,7 +665,7 @@ scaled from the result, so confirm it with a run.
 | Buckling | The load factor of each shape. The lowest decides: at 3 the part buckles under three times your loads, below 1 before they are reached. Of a temperature it multiplies the difference from the stress-free temperature. Real parts are never perfectly straight and buckle earlier |
 | Vibration | Frequencies, shapes and how much of the mass each shape moves. The size of a shape has no physical meaning |
 | Frequency response | Amplitude against frequency, with the peaks marked, and the stress and displacement at the frequency where the part moves most |
-| Load over time | The saved moments, with velocity and acceleration, and the largest force at the supports over all steps |
+| Load over time | The saved moments, with velocity and acceleration, and the largest force at the supports over all steps. A support that is moved from the first moment on has no largest one, because setting off at once takes a force without a limit. The force of the last moment is shown instead |
 | Heat | Temperature, heat flow, and how well heat in and heat out balance |
 
 If a run with contact cannot carry the full load, the result is the last state

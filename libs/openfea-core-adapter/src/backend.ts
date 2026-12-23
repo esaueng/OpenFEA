@@ -34,7 +34,7 @@ export type BackendLocalSolveResult = {
   volumeMesh?: ResultVolumeMesh;
   volumeStates?: ResultVolumeState[];
   diagnostics?: unknown[];
-  elementPeaks?: CoreElementPeaks;
+  elementPeaks?: Record<string, CoreElementPeaks>;
   artifacts?: Record<string, unknown>;
 };
 

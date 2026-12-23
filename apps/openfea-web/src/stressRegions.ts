@@ -1,5 +1,5 @@
 import { extractBoundarySurfaceFacets, type BoundaryConditionJson, type OpenFEAModelJson, type SolverSurfaceMesh } from "@openfea/core";
-import type { SolveRecord, StressRegion, StressRegions } from "@openfea/schema";
+import type { PlasticStrainRegions, SolveRecord, StressRegion, StressRegions } from "@openfea/schema";
 import { CURVE_REACH, mostLoadedSurfaceNode, nodesOfElement, nodesPerElement, solverLengthToMm } from "./peakStressSite";
 
 type Vec3 = [number, number, number];
@@ -211,7 +211,7 @@ export function locatePeakStress(
   };
 }
 
-export function regionOfElement({ edges, edgeOfElement }: Pick<StressRegionMap, "edges" | "edgeOfElement">, element: number): StressRegion {
+function regionOfElement({ edges, edgeOfElement }: Pick<StressRegionMap, "edges" | "edgeOfElement">, element: number): StressRegion {
   return edges[edgeOfElement[element]!]?.region ?? "rest";
 }
 
@@ -307,8 +307,23 @@ export function regionPeaks(model: OpenFEAModelJson, map: StressRegionMap, resul
   return { ...openPeak("corner"), ...openPeak("held_edge"), ...(worst.rest !== undefined ? { rest: peakAt(worst.rest) } : {}) };
 }
 
+/** The largest permanent strain in each region, from that of every element after each load step. */
+export function strainPeaks(model: OpenFEAModelJson, map: StressRegionMap, steps: ReadonlyArray<ArrayLike<number>>, surface: Pick<ElementResults, "surfaceMesh" | "averaged">): PlasticStrainRegions {
+  const last = steps.at(-1)!;
+  const worst: Partial<Record<StressRegion, number>> = {};
+  const restSteps = steps.map(() => 0);
+  map.edgeOfElement.forEach((_, element) => {
+    const region = regionOfElement(map, element);
+    const sofar = worst[region];
+    if (sofar === undefined || last[element]! > last[sofar]!) worst[region] = element;
+    if (region === "rest") steps.forEach((strains, step) => { restSteps[step] = Math.max(restSteps[step]!, strains[element]!); });
+  });
+  const peaks = Object.entries(worst).map(([region, element]) => [region, { strain: last[element]!, pointMm: placeOfElement(model, element, surface) }]);
+  return { ...Object.fromEntries(peaks), restSteps };
+}
+
 /** The most loaded node of the element on the surface of the part, or its middle where it is inside. */
-function placeOfElement(model: OpenFEAModelJson, element: number, { surfaceMesh, averaged }: ElementResults): Vec3 {
+function placeOfElement(model: OpenFEAModelJson, element: number, { surfaceMesh, averaged }: Pick<ElementResults, "surfaceMesh" | "averaged">): Vec3 {
   const nodes = nodesOfElement(model, element);
   const onSurface = surfaceMesh && averaged ? mostLoadedSurfaceNode(nodes, surfaceMesh, averaged) : undefined;
   if (surfaceMesh && onSurface !== undefined) return scaled(surfaceMesh.nodes[onSurface]!, solverLengthToMm(model));

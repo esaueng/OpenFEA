@@ -151,6 +151,6 @@ describe("stress followed over every step", () => {
     expect(lowest(few.result).timeSeconds).not.toBe(few.diagnostics.peakStressTimeSeconds);
     expect(few.diagnostics.minSafetyFactor! / all.diagnostics.minSafetyFactor!).toBeCloseTo(1, 9);
     expect(few.diagnostics.maxVonMisesStress / all.diagnostics.maxVonMisesStress).toBeCloseTo(1, 9);
-    expect(few.result.elementPeaks!.safetyFactor.reduce((least, value) => Math.min(least, value)) / all.diagnostics.minSafetyFactor!).toBeCloseTo(1, 9);
+    expect(few.result.elementPeaks!.safetyFactor!.reduce((least, value) => Math.min(least, value)) / all.diagnostics.minSafetyFactor!).toBeCloseTo(1, 9);
   });
 });

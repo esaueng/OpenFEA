@@ -60,8 +60,8 @@ export type LocalSolveResult = {
   volumeStates?: ResultVolumeState[];
   /** Solver diagnostics entries (core-solve-diagnostics, phase diagnostics, ...). */
   diagnostics?: unknown[];
-  /** Of a run over time: the highest stress of each element over every time step, for whoever tells places apart. Not to be saved. */
-  elementPeaks?: CoreElementPeaks;
+  /** By variant: what the solve passes on of each element, for whoever tells places apart. Not to be saved. */
+  elementPeaks?: Record<string, CoreElementPeaks>;
   artifacts?: Record<string, unknown> & {
     meshConnectivity?: {
       connectedComponents: number;
@@ -85,7 +85,7 @@ export function trySolveOpenFeaCoreStudy({ study, sourceStudies = [], runId, dis
   hooks?: SolverHooks;
   /** Numerical kernel to solve with, for example one with helper threads. */
   kernel?: CpuSolverOptions["kernel"];
-  onVariantComplete?: (variant: RunVariantResult, result: Pick<LocalSolveResult, "surfaceMesh" | "diagnostics" | "elementPeaks">) => void;
+  onVariantComplete?: (variant: RunVariantResult, result: Pick<CoreStructuralSolveResult, "surfaceMesh" | "diagnostics" | "elementPeaks">) => void;
 }): OpenFeaCoreSolveOutcome {
   const eligibility = openFeaCoreEligibility(study, displayModel, undefined, customMaterials);
   if (!eligibility.ok) return eligibility;
@@ -158,6 +158,7 @@ export function trySolveOpenFeaCoreStudy({ study, sourceStudies = [], runId, dis
           surfaceMesh: results[0]?.surfaceMesh,
           ...volumeOf(results[0]?.volume, active),
           diagnostics: results.flatMap(({ diagnostics }) => diagnostics),
+          ...elementPeaksOf(results.map((result, index) => [variants[index]!.id, result])),
           artifacts: {
             ...(results[0]?.artifacts ?? {}),
             ...(coreBuild.meshConnectivity ? { meshConnectivity: coreBuild.meshConnectivity } : {}),
@@ -213,7 +214,7 @@ export function trySolveOpenFeaCoreStudy({ study, sourceStudies = [], runId, dis
           surfaceMesh: firstCore.surfaceMesh,
           ...volumeOf(firstCore.volume, active),
           diagnostics: firstCore.diagnostics,
-          elementPeaks: firstCore.elementPeaks,
+          ...elementPeaksOf([[active.id, firstCore]]),
           artifacts: {
             ...(firstCore.artifacts ?? {}),
             ...(coreBuild.meshConnectivity ? { meshConnectivity: coreBuild.meshConnectivity } : {}),
@@ -257,6 +258,11 @@ export function trySolveOpenFeaCoreStudy({ study, sourceStudies = [], runId, dis
 
 function solveFailure(error: { code: string; message: string }, prefix = "OpenFEA Core solve failed"): { ok: false; code: string; reason: string } {
   return { ok: false, code: error.code, reason: error.code === "cancelled" ? "OpenFEA Core solve cancelled." : `${prefix}: ${error.message}` };
+}
+
+function elementPeaksOf(results: ReadonlyArray<[variantId: string, result: CoreStructuralSolveResult]>): Pick<LocalSolveResult, "elementPeaks"> {
+  const known = results.flatMap(([id, { elementPeaks }]) => (elementPeaks ? [[id, elementPeaks] as const] : []));
+  return known.length ? { elementPeaks: Object.fromEntries(known) } : {};
 }
 
 /** The solid mesh that all variants share, with the values of the one shown first. */
@@ -378,7 +384,7 @@ export async function trySolveOpenFeaCoreStudyAutomatic(args: {
   hooks?: SolverHooks;
   /** Numerical kernel to solve with, for example one with helper threads. */
   kernel?: CpuSolverOptions["kernel"];
-  onVariantComplete?: (variant: RunVariantResult, result: Pick<LocalSolveResult, "surfaceMesh" | "diagnostics" | "elementPeaks">) => void;
+  onVariantComplete?: (variant: RunVariantResult, result: Pick<CoreStructuralSolveResult, "surfaceMesh" | "diagnostics" | "elementPeaks">) => void;
 }): Promise<OpenFeaCoreSolveOutcome> {
   const { study, runId, displayModel, customMaterials = [], hooks, onVariantComplete } = args;
   if (study.type !== "static_stress" || !WEBGPU_TET4_AUTOMATIC_ENABLED) return trySolveOpenFeaCoreStudy(args);

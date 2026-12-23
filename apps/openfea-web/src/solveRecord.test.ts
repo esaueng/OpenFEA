@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { ResultSummarySchema, isStructuralResultSummary, type Study } from "@openfea/schema";
+import { ResultSummarySchema, isStructuralResultSummary, type RunVariantResult, type StructuralResultSummary, type Study } from "@openfea/schema";
 import { createLocalSampleProject } from "./localProjectFactory";
 import { createSolveRecorder } from "./solveRecord";
 import { mapStressRegions } from "./stressRegions";
@@ -13,10 +13,13 @@ const timing = { solvedAt: "2026-07-14T12:00:00.000Z", solveMs: 1234 };
 async function solvedSample(analysisType: Parameters<typeof createLocalSampleProject>[1], patch: (study: Study) => Study = (study) => study) {
   const { project, displayModel } = await createLocalSampleProject("cantilever", analysisType);
   const study = patch({ ...project.studies[0]!, meshSettings: { preset: "coarse", status: "complete", meshRef: "mesh" } } as Study);
-  const outcome = trySolveOpenFeaCoreStudy({ study, runId: "run", displayModel });
+  const recorder = createSolveRecorder({ study, displayModel });
+  // Load cases over time come one by one.
+  const cases: RunVariantResult[] = [];
+  const outcome = trySolveOpenFeaCoreStudy({ study, runId: "run", displayModel, onVariantComplete: (variant, solved) => { cases.push(recorder.variant(variant, solved)); } });
   if (!outcome.ok) throw new Error(outcome.reason);
-  const result = outcome.result as unknown as LocalSolveResult;
-  return { result: createSolveRecorder({ study, displayModel }).result(result, timing), bare: result, study, displayModel };
+  const result = outcome.result as unknown as LocalSolveResult & Pick<typeof outcome.result, "elementPeaks">;
+  return { result: recorder.result(result, timing), bare: result, cases, study, displayModel };
 }
 
 describe("solve record", () => {
@@ -131,6 +134,63 @@ describe("solve record", () => {
     // Nothing of what was only needed for this is kept.
     expect(few).not.toHaveProperty("elementPeaks");
     expect(ResultSummarySchema.parse(few.summary).solveRecord).toEqual(few.summary.solveRecord);
+  });
+
+  test("over time every load case has its own regions and moments", { timeout: 60000 }, async () => {
+    const heavier = 1.5;
+    const { result, cases } = await solvedSample("dynamic_structural", (study) => {
+      const [load] = study.loads;
+      const side = { ...load!, id: "side", parameters: { ...load!.parameters, value: heavier * Number(load!.parameters.value) } };
+      return {
+        ...study, loads: [load!, side],
+        loadCases: [{ id: "light", name: "Light", enabled: true, loadIds: [load!.id] }, { id: "heavy", name: "Heavy", enabled: true, loadIds: ["side"] }],
+        solverSettings: { ...study.solverSettings, loadProfile: "step", endTime: 0.004, timeStep: 0.0001, outputInterval: 0.002, dampingRatio: 0.02 }
+      } as Study;
+    });
+    const [light, heavy] = cases.map(({ summary }) => summary.solveRecord!.stress!.regions!);
+    for (const region of ["held_edge", "rest"] as const) {
+      expect(heavy![region]!.stress / light![region]!.stress).toBeCloseTo(heavier, 6);
+      expect(light![region]!.timeSeconds).toBeGreaterThan(0);
+      expect(heavy![region]!.timeSeconds).toBe(light![region]!.timeSeconds);
+    }
+    expect(result.summary.solveRecord!.stress!.regions).toEqual(light);
+  });
+
+  test("a part that yields records the largest permanent strain of each region, and of the rest after each load step", { timeout: 60000 }, async () => {
+    const { result, bare, study, displayModel } = await solvedSample("static_stress", (study) => {
+      const [load] = study.loads;
+      const scaled = (id: string, value: number) => ({ ...load!, id, parameters: { ...load!.parameters, value } });
+      return {
+        ...study, loads: [scaled("much", 5400), scaled("little", 5000)],
+        loadCases: [{ id: "much", name: "Much", enabled: true, loadIds: ["much"] }, { id: "little", name: "Little", enabled: true, loadIds: ["little"] }],
+        solverSettings: { ...study.solverSettings, yielding: true, loadSteps: 4 }
+      } as Study;
+    });
+    const { edgeOfElement } = mapStressRegions(buildOpenFeaCoreModelForStudy(study, displayModel).model);
+    const cases = result.variants!.filter(({ kind }) => kind === "case");
+    for (const { id, summary } of cases) {
+      const { plasticStrain } = summary.solveRecord!;
+      const steps = bare.elementPeaks![id]!.plasticStrain!;
+      const largest = (strains: ArrayLike<number>, isIn: (edge: number) => boolean) => Math.max(...Array.from(strains).filter((_, element) => isIn(edgeOfElement[element]!)));
+      expect(plasticStrain!.held_edge!.strain).toBe(largest(steps.at(-1)!, (edge) => edge >= 0));
+      expect(plasticStrain!.restSteps).toEqual(steps.map((strains) => largest(strains, (edge) => edge < 0)));
+      expect(plasticStrain!.rest!.strain).toBe(plasticStrain!.restSteps!.at(-1));
+      expect(plasticStrain!.corner).toBeUndefined();
+      expect(plasticStrain!.held_edge!.strain).toBeGreaterThan(plasticStrain!.rest!.strain);
+      expect(plasticStrain!.rest!.strain).toBeGreaterThan(0);
+      const { nonlinear } = summary as StructuralResultSummary;
+      expect(plasticStrain!.restSteps).toHaveLength(nonlinear!.loadStepHistory!.length);
+      expect(nonlinear!.plasticity!.maxPlasticStrain).toBe(Math.max(plasticStrain!.held_edge!.strain, plasticStrain!.rest!.strain));
+      // The root is at the end that is held.
+      expect(plasticStrain!.held_edge!.pointMm[0]).toBeLessThanOrEqual(12 + 1e-9);
+      // What the stress says of the regions is that of the state shown, as before.
+      expect(summary.solveRecord!.stress!.regions!.rest).not.toHaveProperty("timeSeconds");
+    }
+    const envelope = result.variants!.find(({ kind }) => kind === "envelope")!.summary.solveRecord!.plasticStrain!;
+    const { restSteps: _restSteps, ...much } = cases[0]!.summary.solveRecord!.plasticStrain!;
+    expect(envelope).toEqual({ ...much, corner: undefined });
+    expect(result).not.toHaveProperty("elementPeaks");
+    expect(ResultSummarySchema.parse(cases[0]!.summary).solveRecord).toEqual(cases[0]!.summary.solveRecord);
   });
 
   test("a frequency response records the highest stress of each region at its largest swing", { timeout: 60000 }, async () => {

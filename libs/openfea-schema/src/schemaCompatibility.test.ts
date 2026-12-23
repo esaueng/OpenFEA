@@ -158,21 +158,21 @@ test("what a run says of every step is kept, and an unreadable part costs only i
     }
   };
   expect(StructuralResultSummarySchema.parse(older)).toEqual(older);
-  const changed = (transient: object, nonlinear: object, contact: object, plasticity: object) => ({
+  const changed = (transient: object, nonlinear: object, contact: object) => ({
     ...older,
     transient: { ...older.transient, ...transient },
-    nonlinear: { ...older.nonlinear, ...nonlinear, contacts: [{ ...older.nonlinear.contacts[0]!, ...contact }], plasticity: { ...older.nonlinear.plasticity, ...plasticity } }
+    nonlinear: { ...older.nonlinear, ...nonlinear, contacts: [{ ...older.nonlinear.contacts[0]!, ...contact }] }
   });
   const newer = changed(
     { peakStressTimeSeconds: 0.4, peakReactionForce: 12, peakReactionTimeSeconds: 0.3 },
     { loadStepHistory: [{ loadFraction: 0.5, maxDisplacement: 0.4 }, { loadFraction: 1, maxDisplacement: 1, maxPlasticStrain: 0.01 }] },
-    { normalForce: [0, 0, 40], frictionForce: [3, 0, 0] },
-    { maxPlasticStrainAt: { elementIndex: 4, pointMm: [1, 2, 3] } }
+    { normalForce: [0, 0, 40], frictionForce: [3, 0, 0] }
   );
   expect(StructuralResultSummarySchema.parse(newer)).toEqual(newer);
-  const unreadable = changed({ peakStressTimeSeconds: "late", peakReactionForce: -1 }, { loadStepHistory: [{ loadFraction: 0 }] }, { normalForce: [1], frictionForce: "none" }, { maxPlasticStrainAt: { elementIndex: -1 } });
+  const unreadable = changed({ peakStressTimeSeconds: "late", peakReactionForce: -1 }, { loadStepHistory: [{ loadFraction: 0 }] }, { normalForce: [1], frictionForce: "none" });
   expect(StructuralResultSummarySchema.parse(unreadable)).toEqual(older);
   const solve = { version: 1, mesh: { elementType: "Tet10", nodes: 10, elements: 1, totalDofs: 30, freeDofs: 12 }, equations: {} };
-  expect(SolveRecordSchema.parse({ ...solve, largestStrainRegion: "held_edge" })).toEqual({ ...solve, largestStrainRegion: "held_edge" });
-  expect(SolveRecordSchema.parse({ ...solve, largestStrainRegion: "middle" })).toEqual(solve);
+  const plasticStrain = { held_edge: { strain: 0.02, pointMm: [0, 1, 2] }, rest: { strain: 0.004, pointMm: [3, 4, 5] }, restSteps: [0, 0.004] };
+  expect(SolveRecordSchema.parse({ ...solve, plasticStrain })).toEqual({ ...solve, plasticStrain });
+  expect(SolveRecordSchema.parse({ ...solve, plasticStrain: { rest: { strain: -1, pointMm: [3, 4, 5] } } })).toEqual(solve);
 });

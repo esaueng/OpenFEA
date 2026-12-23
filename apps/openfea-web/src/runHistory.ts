@@ -1,5 +1,5 @@
 import { classifyResultProvenance, isBucklingResultSummary, isModalResultSummary, isStructuralResultSummary, isThermalResultSummary, RUN_HISTORY_LIMIT } from "@openfea/schema";
-import type { DisplayModel, Project, ResultFieldType, ResultSummary, RunHistoryRecord, SolveRecord, Study } from "@openfea/schema";
+import type { DisplayModel, Project, ResultFieldType, ResultSummary, RunHistoryRecord, SolveRecord, StructuralResultSummary, Study } from "@openfea/schema";
 import type { LocalResultBundle } from "./projectFile";
 import { describeRunSetup, runSetupChanges } from "./runSetup";
 import { yieldsAnywhere } from "./resultAssessment";
@@ -29,10 +29,12 @@ const RUN_FIGURES = {
   heat_flux: { label: "Max heat flux", field: "heat_flux" }
 } satisfies Record<string, RunFigureDefinition>;
 
-/** Kept to compare one mesh with another, and not a column of the table. */
-type ComparedFigureId = "coldest" | "plastic_strain" | "yield_load_factor";
+/** Kept to compare one mesh with another, and not a column of the table. The rest is the part away from corners and support edges. */
+export type ComparedFigureId = "coldest" | "plastic_strain" | "rest_plastic_strain" | "rest_safety_factor" | "yield_load_factor";
 
 export type RunFigureId = keyof typeof RUN_FIGURES;
+
+const restFactorOf = ({ solveRecord }: StructuralResultSummary) => solveRecord?.stress?.regions?.rest?.safetyFactor;
 
 export function runFigures(summary: ResultSummary): RunFigure[] {
   const figure = (id: RunFigureId | ComparedFigureId, value: number | undefined, units = ""): RunFigure[] =>
@@ -50,8 +52,10 @@ export function runFigures(summary: ResultSummary): RunFigure[] {
     ...figure("stress", summary.maxStress, summary.maxStressUnits),
     ...figure("displacement", summary.maxDisplacement, summary.maxDisplacementUnits),
     ...figure("safety_factor", summary.safetyFactor > 0 && !yieldsAnywhere(summary) ? summary.safetyFactor : undefined),
+    ...figure("rest_safety_factor", (summary.transient || summary.nonlinear) && !yieldsAnywhere(summary) ? restFactorOf(summary) : undefined),
     ...figure("resonance", summary.frequencyResponse?.peakFrequencyHz, "Hz"),
-    ...figure("plastic_strain", summary.nonlinear?.plasticity?.maxPlasticStrain)
+    ...figure("plastic_strain", summary.nonlinear?.plasticity?.maxPlasticStrain),
+    ...figure("rest_plastic_strain", summary.solveRecord?.plasticStrain?.rest?.strain)
   ];
 }
 
@@ -95,7 +99,9 @@ function summaryOfRun(bundle: LocalResultBundle): { summary: ResultSummary; case
   const cases = (bundle.variantRefs ?? []).flatMap(({ summary }) => (summary && isStructuralResultSummary(summary) ? [summary] : []));
   if (cases.length > 1 && cases.length === bundle.variantRefs!.length) {
     const highest = (key: "maxStress" | "maxDisplacement") => Math.max(...cases.map((summary) => summary[key]));
-    const summary = { ...cases[0]!, maxStress: highest("maxStress"), maxDisplacement: highest("maxDisplacement"), safetyFactor: Math.min(...cases.map(({ safetyFactor }) => safetyFactor)) };
+    // Also with the lowest factor of the rest of the part, which is in its record.
+    const base = cases.reduce((lowest, summary) => ((restFactorOf(summary) ?? Infinity) < (restFactorOf(lowest) ?? Infinity) ? summary : lowest));
+    const summary = { ...base, maxStress: highest("maxStress"), maxDisplacement: highest("maxDisplacement"), safetyFactor: Math.min(...cases.map(({ safetyFactor }) => safetyFactor)) };
     return { summary, caseName: ENVELOPE_NAME };
   }
   const shown = (bundle.variantRefs?.length ?? variants.length) > 1
