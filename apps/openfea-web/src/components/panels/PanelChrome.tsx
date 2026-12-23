@@ -106,8 +106,7 @@ export function SettingHelpTrigger({ helpId }: { helpId: SettingHelpId }) {
   const closeTimerRef = useRef(0);
 
   /* WCAG 1.4.13 Hoverable: the panel portals ~8px from the trigger, so moving the pointer
-     toward it left the trigger and closed the tooltip before it could be reached — and
-     .field-tooltip's `pointer-events: none` meant it could not be hovered anyway. The
+     toward it left the trigger and closed the tooltip before it could be reached. The
      grace period spans the gap; the portaled node cancels it on enter. */
   const cancelClose = () => window.clearTimeout(closeTimerRef.current);
   const closeSoon = () => {
@@ -184,7 +183,7 @@ export function SettingHelpTrigger({ helpId }: { helpId: SettingHelpId }) {
           <span
             ref={tooltipRef}
             id={tooltipId}
-            className="field-tooltip field-tooltip--floating"
+            className="field-tooltip"
             role="tooltip"
             style={tooltipStyle}
             onMouseEnter={cancelClose}

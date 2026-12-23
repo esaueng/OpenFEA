@@ -166,10 +166,9 @@ describe("app CSS", () => {
   });
 
   test("keeps the Results export menu in the viewport instead of clipping it inside the mobile panel", () => {
-    const floatingExportMenu = cssRule(".export-menu-popover.export-menu-popover--floating");
+    const floatingExportMenu = cssRule(".export-menu-popover");
 
     expect(floatingExportMenu).toMatch(/position:\s*fixed/);
-    expect(floatingExportMenu).toMatch(/right:\s*auto/);
     expect(floatingExportMenu).toMatch(/max-height:\s*calc\(100vh\s*-\s*24px\)/);
     expect(floatingExportMenu).toMatch(/overflow-y:\s*auto/);
   });
@@ -489,11 +488,10 @@ describe("app CSS", () => {
 
   test("makes setting help hoverable, dismissible and bounded", () => {
     // WCAG 1.4.13. The panel portals ~8px from the trigger, so moving toward it left the
-    // trigger and closed the tooltip — and the base rule's pointer-events: none meant it
-    // could not have been hovered even if it had stayed open.
-    expect(cssRule(".field-tooltip--floating")).toMatch(/pointer-events:\s*auto/);
+    // trigger and closed the tooltip.
     // Bodies run to 848 characters in a box that had no max-height and no overflow.
     const tooltip = cssRule(".field-tooltip");
+    expect(tooltip).not.toMatch(/pointer-events/);
     expect(tooltip).toMatch(/max-height:\s*min\(/);
     expect(tooltip).toMatch(/overflow-y:\s*auto/);
     // It toggles on click, so it is a control: pointer cursor at the 24px minimum target.

@@ -199,10 +199,6 @@
   background: var(--color-surface-hover);
 }
 
-.start-question-list input {
-  margin: 0;
-}
-
 .start-question-list label:has(:checked) > span {
   font-weight: var(--fw-semibold);
 }

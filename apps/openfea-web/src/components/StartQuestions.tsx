@@ -22,7 +22,7 @@ export function StartQuestions({ value, disabled, onChange }: StartQuestionsProp
   }
 
   return (
-    <section className="start-questions" aria-labelledby="start-questions-title">
+    <section aria-labelledby="start-questions-title">
       <div className="start-heading">
         <h2 id="start-questions-title">2. Your questions</h2>
         <p id="start-questions-note">Pick one or more. Each becomes a study of this part.</p>

@@ -100,7 +100,7 @@ export function MaterialLibraryModal({
   if (!open) return null;
   return (
     <div className="workflow-modal-backdrop" role="presentation">
-      <section ref={dialogRef} className="workflow-modal material-library-dialog" role="dialog" aria-modal="true" aria-labelledby="material-library-title">
+      <section ref={dialogRef} className="workflow-modal" role="dialog" aria-modal="true" aria-labelledby="material-library-title">
         <header className="workflow-modal-header">
           <h2 id="material-library-title">Material library</h2>
           <button className="icon-button" type="button" onClick={onClose} aria-label="Close material library">

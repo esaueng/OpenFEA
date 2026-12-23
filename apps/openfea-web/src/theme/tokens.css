@@ -87,7 +87,6 @@
   --lh-loose: 1.7;
 
   --ls-eyebrow: 0.14em;
-  --ls-tagline: 0.2em;
 
   /* ── Spacing scale (4-based) ──────────────────────────────
      --sp-15 and --sp-25 are the half-steps the stylesheet had already been writing
@@ -154,7 +153,6 @@
   /* ── Motion ───────────────────────────────────────────── */
   --dur-fast: 100ms;
   --dur-base: 200ms;
-  --dur-slow: 500ms;
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
 
@@ -249,10 +247,6 @@ button {
   border: none;
   cursor: pointer;
   padding: 0;
-}
-
-button:disabled {
-  cursor: not-allowed;
 }
 
 /* Hover and press states snapped: 10 transitions in the whole stylesheet, none on
@@ -368,14 +362,4 @@ input[type="radio"] {
   background: var(--color-border-strong);
   background-clip: padding-box;
   border: 2px solid transparent;
-}
-
-/* ─────────────────────────────────────────────────────────────
-   Utility: mono
-   Use sparingly — prefer the <code> element or component props.
-   ───────────────────────────────────────────────────────────── */
-
-.mono {
-  font-family: var(--font-mono);
-  font-feature-settings: "zero" 1;
 }

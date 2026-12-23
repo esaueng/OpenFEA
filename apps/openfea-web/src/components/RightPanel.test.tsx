@@ -1593,7 +1593,7 @@ describe("RightPanel payload mass controls", () => {
   });
 
   test("ports the open export menu to viewport coordinates so panel overflow cannot clip mobile actions", () => {
-    expect(rightPanelSource).toContain('className="export-menu-popover export-menu-popover--floating"');
+    expect(rightPanelSource).toContain('className="export-menu-popover"');
     expect(rightPanelSource).toContain("getViewportTooltipPosition({");
     expect(rightPanelSource).toContain("setMenuStyle({ top: position.top, left: position.left, width: menuWidth });");
     expect(rightPanelSource).toContain("!menuRef.current?.contains(target)");
