@@ -140,6 +140,7 @@ export function nonlinearCoreResultFromSolve(
     }
   }
   const length = lengthToMmScale(model);
+  const strainAt = nonlinear.plasticity?.maxPlasticStrainAt;
   return {
     ...base,
     fields,
@@ -160,6 +161,8 @@ export function nonlinearCoreResultFromSolve(
             source: pair.source,
             target: pair.target,
             force: pair.force,
+            normalForce: pair.normalForce,
+            ...(pair.frictionForce ? { frictionForce: pair.frictionForce } : {}),
             areaInContact: pair.areaInContact * length ** 2,
             totalArea: pair.totalArea * length ** 2,
             maximumPressure: pair.maximumPressure * stressToMpaScale(model),
@@ -171,9 +174,15 @@ export function nonlinearCoreResultFromSolve(
           plasticity: {
             maxPlasticStrain: nonlinear.plasticity.maxPlasticStrain,
             yieldedElements: nonlinear.plasticity.yieldedElements,
-            elementCount: model.counts.elements
+            elementCount: model.counts.elements,
+            ...(strainAt ? { maxPlasticStrainAt: { elementIndex: strainAt.elementIndex, pointMm: strainAt.point.map((value) => value * length) as [number, number, number] } } : {})
           }
         } : {}),
+        loadStepHistory: nonlinear.loadSteps.map(({ loadFraction, maxDisplacement, maxPlasticStrain }) => ({
+          loadFraction,
+          maxDisplacement: maxDisplacement * length,
+          ...(maxPlasticStrain !== undefined ? { maxPlasticStrain } : {})
+        })),
         ...(nonlinear.warning ? { warning: nonlinear.warning } : {})
       }
     }
@@ -546,10 +555,19 @@ export function dynamicCoreResultFromSolve(
         peakDisplacement: displayMaxDisplacement,
         peakDisplacementTimeSeconds: peakDisplacementTime(result),
         peakVelocity: diagnostics.peakVelocity * displacementScale,
-        peakAcceleration: diagnostics.peakAcceleration * displacementScale
+        peakAcceleration: diagnostics.peakAcceleration * displacementScale,
+        ...(diagnostics.peakStressTimeSeconds !== undefined ? { peakStressTimeSeconds: diagnostics.peakStressTimeSeconds } : {}),
+        ...(diagnostics.peakSupportForce !== undefined ? { peakReactionForce: diagnostics.peakSupportForce, peakReactionTimeSeconds: diagnostics.peakSupportForceTimeSeconds } : {})
       }
     },
     fields,
+    ...(result.elementPeaks ? {
+      elementPeaks: {
+        vonMises: scaleValues(result.elementPeaks.vonMises, stressScale),
+        ...(surfaceYield ? { safetyFactor: Array.from(result.elementPeaks.safetyFactor) } : {}),
+        timeSeconds: Array.from(result.elementPeaks.timeSeconds)
+      }
+    } : {}),
     surfaceMesh,
     ...transientVolume(model, result.frames, peakFrame?.frame, diagnostics.visualizationSmoothing),
     diagnostics: [

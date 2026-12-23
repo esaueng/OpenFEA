@@ -6,6 +6,9 @@ export type ContactPairResult = {
   target: string;
   /** Force the target puts on the source. */
   force: [number, number, number];
+  /** Its two parts: what the contact pressure pushes, and what friction holds along the surface; the latter absent without friction. */
+  normalForce: [number, number, number];
+  frictionForce?: [number, number, number];
   areaInContact: number;
   totalArea: number;
   maximumPressure: number;
@@ -279,13 +282,14 @@ export class ContactForces {
       source: pair.source,
       target: pair.target,
       force: [0, 0, 0],
+      normalForce: [0, 0, 0],
       areaInContact: 0,
       totalArea: 0,
       maximumPressure: 0,
       maximumPenetration: 0,
       maximumGap: 0,
       initialAdjustment: points.largestAdjustment[index],
-      ...(pair.friction ? { slidingFraction: 0 } : {})
+      ...(pair.friction ? { frictionForce: [0, 0, 0], slidingFraction: 0 } : {})
     }));
     const contactPressure = new Float64Array(this.nodeCount);
     for (let point = 0; point < points.count; point += 1) {
@@ -297,7 +301,11 @@ export class ContactForces {
       result.totalArea += area;
       result.maximumGap = Math.max(result.maximumGap, gap);
       for (let axis = 0; axis < 3; axis += 1) {
-        result.force[axis] += area * (pressure * points.normal[offset + axis] + this.shear[offset + axis]);
+        const pushed = area * pressure * points.normal[offset + axis];
+        const held = area * this.shear[offset + axis];
+        result.normalForce[axis] += pushed;
+        if (result.frictionForce) result.frictionForce[axis] += held;
+        result.force[axis] += pushed + held;
       }
       if (pressure > 0) {
         result.areaInContact += area;

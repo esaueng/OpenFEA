@@ -3,6 +3,7 @@ import type { Kernel, SolidOperators, SparseFactor } from "@openfea/kernel";
 import { separableContacts } from "./connections";
 import { ContactForces, type ContactPairResult } from "./contact";
 import { findContactPoints, modelDiagonal, type ContactPair } from "./contact-geometry";
+import { TET10_GAUSS_POINTS, TET10_NODE_COUNT } from "./element-tet10";
 import { drivesFreeMotion } from "./free-motion";
 import { hasVanishingPivot, nodesOfFreeDofs, sharedKernel } from "./linear-system";
 import { DEFAULT_LOAD_STEPS } from "./limits";
@@ -53,7 +54,7 @@ export type NonlinearDiagnostics = {
   /** Unbalanced force relative to the largest nodal force. In a part that moves almost without stress it is relative to a larger force, which rounding errors still resolve. */
   relativeResidual: number;
   contact?: { formulation: "mortar-augmented-lagrangian"; augmentations: number; pairs: ContactPairResult[] };
-  plasticity?: { model: "von-mises-isotropic-hardening"; maxPlasticStrain: number; yieldedElements: number };
+  plasticity?: { model: "von-mises-isotropic-hardening"; maxPlasticStrain: number; yieldedElements: number; maxPlasticStrainAt?: { elementIndex: number; point: [number, number, number] } };
   warning?: string;
 };
 
@@ -424,6 +425,7 @@ class NonlinearProblem {
         plasticity: {
           model: "von-mises-isotropic-hardening",
           maxPlasticStrain: largest(plastic.equivalent),
+          ...largestStrainAt(model, plastic.equivalent),
           // Yielding is solved on Tet10 alone, which has four points.
           yieldedElements: plastic.equivalent.reduce((count, _, point, all) => count + (point % 4 === 0 && all.subarray(point, point + 4).some((value) => value > 0) ? 1 : 0), 0)
         }
@@ -450,6 +452,20 @@ function dot(left: Float64Array, right: Float64Array): number {
 
 function largest(values: Float64Array): number {
   return values.reduce((most, value) => Math.max(most, Math.abs(value)), 0);
+}
+
+/** The element and point with the largest plastic strain; none where nothing yields. Values are four per Tet10 element, at its Gauss points. */
+function largestStrainAt(model: NormalizedOpenFEAModel, equivalent: Float64Array): Pick<NonNullable<NonlinearDiagnostics["plasticity"]>, "maxPlasticStrainAt"> {
+  let highest = 0;
+  equivalent.forEach((value, point) => { if (value > equivalent[highest]) highest = point; });
+  if (!(equivalent[highest] > 0)) return {};
+  const elementIndex = Math.floor(highest / 4);
+  let first = 0;
+  const block = model.elementBlocks.find(({ connectivity }) => elementIndex < (first += connectivity.length / TET10_NODE_COUNT))!;
+  const offset = block.connectivity.length - (first - elementIndex) * TET10_NODE_COUNT;
+  const weights = TET10_GAUSS_POINTS[highest % 4];
+  const point = [0, 1, 2].map((axis) => weights.reduce((sum, weight, corner) => sum + weight * model.nodes.coordinates[block.connectivity[offset + corner] * 3 + axis], 0));
+  return { maxPlasticStrainAt: { elementIndex, point: point as [number, number, number] } };
 }
 
 function largestLength(vectors: Float64Array): number {

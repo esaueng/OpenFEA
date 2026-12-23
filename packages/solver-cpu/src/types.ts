@@ -271,6 +271,8 @@ export type DynamicResultField = {
 export type DynamicTet4CpuResult = {
   staticResult: StaticLinearTet4CpuResult;
   frames: DynamicTet4CpuFrame[];
+  /** The highest von Mises stress of each element over every step, not only the frames, and when it was reached. */
+  elementPeaks?: { vonMises: Float64Array; safetyFactor: Float64Array; timeSeconds: Float64Array };
   coreResult?: CoreStructuralSolveResult;
 };
 
@@ -303,6 +305,11 @@ export type DynamicTet4CpuDiagnostics = Omit<CpuSolverDiagnostics, "reactionBala
   peakStress: number;
   peakVelocity: number;
   peakAcceleration: number;
+  /** When the highest stress of all steps occurs. Only a solver that looks at every step says so. */
+  peakStressTimeSeconds?: number;
+  /** Largest total force of the supports over every step, and when it occurs. */
+  peakSupportForce?: number;
+  peakSupportForceTimeSeconds?: number;
   minSafetyFactor?: number;
   convergence: {
     frameIndex: number;

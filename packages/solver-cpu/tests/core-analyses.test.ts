@@ -18,7 +18,7 @@ function inMetres(model: OpenFEAModelJson): OpenFEAModelJson {
   return {
     ...model,
     nodes: { coordinates: Array.from(model.nodes.coordinates, (value) => value / 1000) },
-    materials: model.materials.map((material) => ({ ...material, youngModulus: material.youngModulus * 1e6, yieldStrength: material.yieldStrength! * 1e6, density: material.density! * 1e12 })),
+    materials: model.materials.map((material) => ({ ...material, youngModulus: material.youngModulus * 1e6, yieldStrength: material.yieldStrength! * 1e6, density: material.density! * 1e12, ...(material.hardening ? { hardening: material.hardening.map(([strain, stress]) => [strain, stress * 1e6] as [number, number]) } : {}) })),
     coordinateSystem: { solverUnits: "m-N-s-Pa", renderCoordinateSpace: "solver" }
   };
 }
@@ -129,6 +129,8 @@ describe("nonlinear results", () => {
       expect(pair.areaInContact).toBeCloseTo(100, 4);
       expect(pair.maximumPressure).toBeCloseTo(50, 0);
       expect(pair.slidingFraction).toBe(0);
+      expect(Math.abs(pair.normalForce![0])).toBeCloseTo(5_000, 1);
+      expect(Math.hypot(...pair.frictionForce!)).toBeLessThan(1);
       const pressure = result.fields.find((field) => field.type === "contact_pressure")!;
       expect(pressure).toMatchObject({ id: "contact-pressure-surface", units: "MPa", min: 0 });
       expect(pressure.max).toBeCloseTo(50, 0);
@@ -151,6 +153,18 @@ describe("nonlinear results", () => {
     expect(nonlinear!.plasticity!.yieldedElements).toBeGreaterThan(0);
     const plasticStrain = result.fields.find((field) => field.type === "plastic_strain")!;
     expect(plasticStrain.max).toBeGreaterThan(0);
+    // One entry for each state in balance, in mm, and the last is the state shown.
+    const { loadStepHistory } = nonlinear!;
+    expect(loadStepHistory).toHaveLength(nonlinear!.loadSteps);
+    expect(loadStepHistory!.at(-1)).toEqual({ loadFraction: nonlinear!.loadFraction, maxDisplacement: result.summary.maxDisplacement, maxPlasticStrain: nonlinear!.plasticity!.maxPlasticStrain });
+    const inMetresToo = ok(solveCoreNonlinear(inMetres(model), { loadSteps: 4 })).result.summary.nonlinear!;
+    inMetresToo.loadStepHistory!.forEach(({ maxDisplacement }, step) => expect(maxDisplacement / loadStepHistory![step]!.maxDisplacement).toBeCloseTo(1, 3));
+    // Where the strain is largest is in mm too, inside the bar of 100 by 10 by 6.
+    for (const { plasticity } of [nonlinear!, inMetresToo]) {
+      const { pointMm } = plasticity!.maxPlasticStrainAt!;
+      expect(pointMm.every((value, axis) => value > 0 && value < [100, 10, 6][axis]!)).toBe(true);
+      expect(Math.max(...pointMm)).toBeGreaterThan(1);
+    }
     // The bar has one element across its section, so its solid mesh holds the surface values and no larger one.
     const inside = result.volume!.states[0]!.fields.find((field) => field.type === "plastic_strain")!;
     expect(Math.max(...inside.values)).toBe(Math.fround(plasticStrain.max));

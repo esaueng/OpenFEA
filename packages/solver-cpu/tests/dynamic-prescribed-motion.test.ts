@@ -50,6 +50,19 @@ function movingBaseTet(): OpenFEAModelJson {
 }
 
 describe("dynamic analysis with a prescribed displacement", () => {
+  test("the largest support force counts what the moving supports carry along", () => {
+    const model = movingBaseTet();
+    const sparse = solveDynamicLinearTetMDOF(model, SOLVER);
+    const every = solveDynamicLinearTetMDOF({ ...model, steps: [{ ...model.steps[0]!, outputInterval: 1e-4 } as OpenFEAModelJson["steps"][number]] }, SOLVER);
+    if (!sparse.ok || !every.ok) throw new Error("solve");
+    // The second way: the reactions that the stiffness gives at every step.
+    const forces = every.result.frames.map(({ reactionForce, timeSeconds }) => ({ timeSeconds, force: Math.abs(reactionForce![2]! + reactionForce![5]! + reactionForce![8]!) }));
+    const largest = forces.reduce((most, entry) => (entry.force > most.force ? entry : most));
+    expect(largest.force).toBeGreaterThan(0);
+    expect(sparse.diagnostics.peakSupportForce! / largest.force).toBeCloseTo(1, 6);
+    expect(sparse.diagnostics.peakSupportForceTimeSeconds).toBe(largest.timeSeconds);
+  });
+
   test.each(["ramp", "quasi_static"] as const)("a slow %s ends at the static answer", (loadProfile) => {
     const model = settlingBar();
     const staticSolve = solveStaticLinearTet(model, SOLVER);

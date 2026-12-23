@@ -73,6 +73,8 @@ Supported dynamic load profiles:
 
 Choose `timeStep` small enough to resolve the fastest meaningful response change. Choose `outputInterval` for result and animation frame cadence; it is normalized to be greater than or equal to `timeStep`.
 
+The largest displacement, the highest stress of every element, the lowest safety factor and the largest support force are taken from every step, whatever `outputInterval` is, and the moments of the first three are stored as frames. The tests in `packages/solver-cpu/tests/stress-history.test.ts` compare them with a run that stores every step.
+
 ## Structural Load Cases And Combinations
 
 Every structural load must belong to exactly one stored load case. The app shows cases and combinations alike as load cases: columns of factors by load (`loadColumns.ts` in `libs/openfea-study-core`). Validation, the free-motion rule, the answer and the mesh check judge those columns, by the sum of their factored loads. A column that is on may not turn a bearing load or a bolt preload round, because the one only pushes and the other only clamps. A load that no column has is allowed; no run solves it, and the answer names it as a gap. Case ids must be unique, case load references must exist, and static combination factors must be finite and reference cases directly. Supports are structurally shared at the study level; Core also rejects any hand-built multi-step model whose case steps do not carry identical boundary-condition lists. Dynamic combinations and envelopes are not supported.
