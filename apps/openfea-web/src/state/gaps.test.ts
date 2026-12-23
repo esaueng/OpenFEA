@@ -36,7 +36,7 @@ const gapsFor = (study: Study, more: Partial<Parameters<typeof gapsOf>[0]> = {},
 const blank = { ...readyStaticStudy, materialAssignments: [], constraints: [], loads: [] } as Study;
 const [load] = readyStaticStudy.loads;
 const withLoadValue = (value: unknown) => ({ ...readyStaticStudy, loads: [{ ...load!, parameters: { ...load!.parameters, value } }] }) as Study;
-const movement = { isRefused: true, title: "The part can slide along X.", detail: "Nothing holds it there, so a run has no single answer.", short: "Free along X", step: "supports" as const, bodies: [], supportsThatHold: null };
+const movement = { isRefused: true, title: "The part can slide along X.", detail: "Nothing holds it there, so a run has no single answer.", short: "Free along X", step: "supports" as const, bodies: [], hold: null };
 
 describe("what is asked for", () => {
   test("nothing, when the study is complete", () => {
@@ -145,10 +145,12 @@ describe("the run gate", () => {
     expect(gapsFor(modal).map(({ step }) => step)).toEqual(["run"]);
   });
 
-  test("a dynamic study with free motion needs no support, but still needs a valid time range", () => {
+  test("a dynamic study needs a support, also with free motion enabled, and a valid time range", () => {
     const solverSettings = { allowFreeMotion: true, startTime: 0, endTime: 0.1, timeStep: 0.005, outputInterval: 0.01, dampingRatio: 0 };
-    const base = { ...readyStaticStudy, type: "dynamic_structural", constraints: [], solverSettings } as unknown as Study;
+    const base = { ...readyStaticStudy, type: "dynamic_structural", solverSettings } as unknown as Study;
     expect(gapsFor(base)).toEqual([]);
+    // The solver refuses a run that nothing holds.
+    expect(gapsFor({ ...base, constraints: [] }).map(({ step }) => step)).toEqual(["supports"]);
     expect(gapsFor({ ...base, solverSettings: { ...solverSettings, endTime: -1 } } as Study).map(({ step }) => step)).toContain("run");
   });
 

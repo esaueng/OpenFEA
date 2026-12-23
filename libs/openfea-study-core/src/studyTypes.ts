@@ -266,7 +266,7 @@ export function validateDynamicStructuralStudy(study: Study, customMaterials: re
     ...loadDiagnostics(study, rules),
     ...(study.loads.length ? [] : [missingDiagnostic("load", "validation-load", "Choose where force, pressure, or payload weight is applied.")]),
     ...loadCaseDiagnostics(study, rules.usesLoadCombinations),
-    ...(study.constraints.length || settings.allowFreeMotion === true ? [] : [missingDiagnostic("support", "validation-dynamic-support", "Add at least one support or enable free motion for the dynamic run.")]),
+    ...(study.constraints.length ? [] : [missingDiagnostic("support", "validation-dynamic-support", "Add at least one support for the dynamic run.")]),
     ...supportDiagnostics(study, rules),
     ...elasticRestraintDiagnostics(study),
     ...openingContactDiagnostics(study, rules),
