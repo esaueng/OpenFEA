@@ -3,7 +3,7 @@ import { bodyIdFromElementBlockName, bodyLabelForId, materialAssignmentForBody, 
 import { isModeShapeResultSummary, isStructuralResultSummary, isThermalResultSummary } from "@openfea/schema";
 import type { CustomMaterial, DisplayModel, ResultField, ResultSummary, RunVariantResult, SolveRecord, StressRegions, Study } from "@openfea/schema";
 import { moreLoaded, peakStressNode } from "./peakStressSite";
-import { locatePeakStress, mapStressRegions, regionPeaks, type StressRegionMap } from "./stressRegions";
+import { distancesOnSurface, locatePeakStress, mapStressRegions, regionPeaks, type StressRegionMap } from "./stressRegions";
 import { buildOpenFeaCoreModelForStudy } from "@openfea/core-adapter";
 import type { LocalSolveResult } from "./workers/performanceProtocol";
 
@@ -45,6 +45,7 @@ export function createSolveRecorder(input: SolveRecordInput): SolveRecorder {
       const shared = { ...context(result.surfaceMesh, result.diagnostics), timing };
       return {
         ...result,
+        ...(input.study.type === "static_stress" && shared.surfaceMesh ? { surfaceMesh: { ...shared.surfaceMesh, distancesMm: distancesOnSurface(shared.surfaceMesh, modelOf(), shared.regions()) } } : {}),
         summary: stampSummary(result.summary, result.fields, shared),
         ...(result.variants ? { variants: withEnvelopeOfCases(result.variants.map((variant) => stampVariant(variant, shared))) } : {})
       };

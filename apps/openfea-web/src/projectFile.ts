@@ -10,6 +10,8 @@ export interface SolverSurfaceMesh {
   source?: string;
   nodeMap?: number[];
   volumeNodeCount?: number;
+  /** How far each node is from the places whose stress belongs to the mesh, on the scale of the stress curves. Absent in results of earlier versions. */
+  distancesMm?: { corner?: number[]; held_edge?: number[] };
 }
 
 export interface EmbeddedModelFile {

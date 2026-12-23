@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import { ResultSummarySchema, isStructuralResultSummary, type Study } from "@openfea/schema";
 import { createLocalSampleProject } from "./localProjectFactory";
 import { createSolveRecorder } from "./solveRecord";
+import type { SolverSurfaceMesh } from "./projectFile";
 import { trySolveOpenFeaCoreStudy } from "@openfea/core-adapter/solve";
 import type { LocalSolveResult } from "./workers/performanceProtocol";
 
@@ -35,6 +36,12 @@ describe("solve record", () => {
     expect(result.variants?.every((variant) => variant.summary.solveRecord)).toBe(true);
     expect(ResultSummarySchema.parse(summary).solveRecord).toEqual(record);
     expect(bare.summary.solveRecord).toBeUndefined();
+    // Each surface node knows how far it is from the clamped root, for the hatching on the part.
+    const surface = result.surfaceMesh as SolverSurfaceMesh;
+    expect(surface.distancesMm!.corner).toBeUndefined();
+    expect(surface.distancesMm!.held_edge).toHaveLength(surface.nodes.length);
+    expect(Math.min(...surface.distancesMm!.held_edge!)).toBe(0);
+    expect(JSON.stringify(bare.surfaceMesh)).not.toContain("distancesMm");
   });
 
   test("every static case records the highest stress of each region, and the envelope the worst case of each", async () => {

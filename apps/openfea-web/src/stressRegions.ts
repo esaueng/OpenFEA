@@ -105,22 +105,13 @@ function distanceSteps(usualMm: number): number[] {
   return steps.sort((left, right) => left - right);
 }
 
-const surfaceDistances = new WeakMap<object, ReturnType<typeof measureSurface>>();
-
 /**
  * How far each node of a solved surface is from the nearest sharp inside corner
  * and held edge, in millimetres, on the scale of the stress curves: what lies
  * within `usualMm` of it is what the solve left out of the rest. A kind of edge
- * the part does not have is absent. The model is only asked for once per surface.
+ * the part does not have is absent.
  */
-export function distancesOnSurface(surfaceMesh: Pick<SolverSurfaceMesh, "nodeMap">, modelOf: () => OpenFEAModelJson): Partial<Record<OpenRegion, Float64Array>> {
-  let found = surfaceDistances.get(surfaceMesh);
-  if (!found) surfaceDistances.set(surfaceMesh, (found = measureSurface(surfaceMesh, modelOf())));
-  return found;
-}
-
-function measureSurface({ nodeMap }: Pick<SolverSurfaceMesh, "nodeMap">, model: OpenFEAModelJson): Partial<Record<OpenRegion, Float64Array>> {
-  const edges = openEdges(model, directionsHeld(model));
+export function distancesOnSurface({ nodeMap }: Pick<SolverSurfaceMesh, "nodeMap">, model: OpenFEAModelJson, { edges }: Pick<StressRegionMap, "edges">): Partial<Record<OpenRegion, number[]>> {
   // The nodes of the model, because a surface may be stated in the frame of the display.
   const at = nodeReader(model);
   const distancesTo = (region: OpenRegion) => {
@@ -128,7 +119,7 @@ function measureSurface({ nodeMap }: Pick<SolverSurfaceMesh, "nodeMap">, model: 
     const usualMm = usualDistanceMm(own, model);
     if (!usualMm) return {};
     const tree = edgeTree(own);
-    return { [region]: Float64Array.from(nodeMap, (node) => nearestEdge(at(node), tree).share * usualMm) };
+    return { [region]: nodeMap.map((node) => Number((nearestEdge(at(node), tree).share * usualMm).toPrecision(4))) };
   };
   return { ...distancesTo("corner"), ...distancesTo("held_edge") };
 }

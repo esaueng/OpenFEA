@@ -24,11 +24,11 @@ import {
 } from "@openfea/schema";
 import { STUDY_STEPS } from "@openfea/study-core";
 import { refreshSampleGeometry } from "./sampleGeometryMigration";
-import { buildLocalProjectFile, type EmbeddedModelFile, type LocalProjectFile, type LocalResultBundle, type StudyResultBundle } from "./projectFile";
+import { buildLocalProjectFile, type EmbeddedModelFile, type LocalProjectFile, type LocalResultBundle, type SolverSurfaceMesh, type StudyResultBundle } from "./projectFile";
 import { withReadVolume } from "./resultVolumeFile";
 import { LOAD_DIRECTION_LABELS, type LoadApplicationPoint, type LoadDirectionChoice, type LoadType } from "./loadPreview";
 import { AUTOSAVE_STORAGE_KEY, AUTOSAVE_UI_STORAGE_KEY, getBrowserStorage, readStorageItem } from "./autosaveStorage";
-import type { WorkspaceLogEntry } from "./components/BottomPanel";
+import type { WorkspaceLogEntry } from "./runLog";
 import type { StepId } from "./state/steps";
 import type { SampleAnalysisType, SampleModelId } from "./lib/api";
 import type { PayloadObjectSelection, ProjectionMode, ResultMode, StressComponent, ThemeMode } from "./workspaceViewTypes";
@@ -449,6 +449,15 @@ function parseSolverMeshSummary(value: unknown): LocalResultBundle["solverMeshSu
   };
 }
 
+function parseSurfaceDistances(value: unknown, nodes: number): { distancesMm?: SolverSurfaceMesh["distancesMm"] } {
+  if (!isRecord(value)) return {};
+  const kept = (["corner", "held_edge"] as const).flatMap((place) => {
+    const distances = value[place];
+    return Array.isArray(distances) && distances.length === nodes && distances.every((distance) => typeof distance === "number" && distance >= 0) ? [[place, distances]] : [];
+  });
+  return kept.length ? { distancesMm: Object.fromEntries(kept) } : {};
+}
+
 function parseSolverSurfaceMesh(value: unknown): LocalResultBundle["surfaceMesh"] | undefined {
   if (!isRecord(value)) return undefined;
   if (typeof value.id !== "string") return undefined;
@@ -484,7 +493,8 @@ function parseSolverSurfaceMesh(value: unknown): LocalResultBundle["surfaceMesh"
       : undefined,
     volumeNodeCount: typeof volumeNodeCount === "number"
       ? volumeNodeCount
-      : undefined
+      : undefined,
+    ...parseSurfaceDistances(value.distancesMm, nodes.length)
   };
 }
 
