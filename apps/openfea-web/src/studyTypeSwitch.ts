@@ -23,7 +23,7 @@ export function boundariesFor(source: Study, target: SupportedStudyType): { boun
   const usable = loadsFor(source, target);
   const keepsCombinations = usesLoadCombinations && usable.length === source.loads.length;
   const { cases, combinations, changed } = keepsCombinations ? { cases: source.loadCases ?? [], combinations: source.loadCombinations ?? [], changed: [] } : eachLoadOnce(source);
-  const combined = new Set((source.loadCombinations ?? []).filter(({ enabled }) => enabled).flatMap(({ factors }) => factors.map(({ caseId }) => caseId)));
+  const combined = new Set((source.loadCombinations ?? []).filter(({ enabled }) => enabled).flatMap(({ factors }) => factors.filter(({ factor }) => factor !== 0).map(({ caseId }) => caseId)));
   const isSolved = ({ id, enabled }: LoadCase) => enabled || combined.has(id);
   const unused = usesLoadCases ? [] : loadsInNoColumn(source);
   // Without load cases every load acts, so those of a case that is switched off would join in.
