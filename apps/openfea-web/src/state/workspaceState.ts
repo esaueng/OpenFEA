@@ -455,16 +455,23 @@ function settleResultView(state: WorkspaceState): WorkspaceState {
 function settleSelection(previous: WorkspaceState, state: WorkspaceState, study: Study | null, previousStudy: Study | null): WorkspaceState {
   let { selection } = state;
   const entryCount = (item: Study | null) => (item?.constraints.length ?? 0) + (item?.loads.length ?? 0);
+  const added = study?.id === previousStudy?.id && entryCount(study) > entryCount(previousStudy);
   const { activeStep } = state.navigation;
   // A bearing load acts on its hole as a whole. Half of one, left behind by an Add, would be refused in the form.
   const wholeHole = activeStep === "loads" && LOAD_DEFINITIONS[state.drafts.loadType].acrossCylinder;
   // An Add used the additional faces. The rest of a hole goes once the type changes.
-  const listSpent = (!wholeHole && study?.id === previousStudy?.id && entryCount(study) > entryCount(previousStudy))
+  const listSpent = (!wholeHole && added)
     || (!wholeHole && LOAD_DEFINITIONS[previous.drafts.loadType].acrossCylinder && study !== null && carriesBearingLoad(study, selection));
   if (listSpent && (selection.extraRefs.length || selection.namedSelectionId)) selection = { ...selection, extraRefs: [], namedSelectionId: null };
   if (state.drafts.loadType !== "gravity" && selection.payloadObject) selection = { ...selection, payloadObject: null };
-  if (state.document.project !== previous.document.project && selection.card) selection = { ...selection, card: null };
+  if (selection.card && !fitsCard(previous, state, added)) selection = { ...selection, card: null };
   return selection === state.selection ? state : { ...state, selection };
+}
+
+/** The card stays until something is added on its faces, or its face or the result under it is gone. */
+function fitsCard(previous: WorkspaceState, state: WorkspaceState, added: boolean): boolean {
+  const { card, primaryFaceId } = state.selection;
+  return !added && Boolean(state.document.displayModel?.faces.some(({ id }) => id === primaryFaceId)) && !(card?.probe && probeTopology(state) !== probeTopology(previous));
 }
 
 /** Whether the picked faces are those of bearing loads the study has already. */

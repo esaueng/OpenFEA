@@ -7,7 +7,7 @@ import { hasDynamicPlaybackFrames, resultModesForSummary } from "../resultFields
 import { createRunRecord, withRunRecord } from "../runHistory";
 import { resolveSolverBackend } from "@openfea/core-adapter";
 import { describeRunFailure } from "../runFailure";
-import { withPlainView } from "./navigation";
+import { navigateToStep, withPlainView } from "./navigation";
 import { amendProject, replaceStudy, studyById } from "./projectDocument";
 import { firstModeIndex, isUnstoredRun, resultsCameWithFile, resultSessionReducer, type ResultData } from "./resultSession";
 import { meshInputsSignature, runInputsSignature } from "./runInputs";
@@ -265,7 +265,7 @@ function completeRun(state: WorkspaceState, { runId, inputs, bundle, elapsedMs, 
     viewer: { ...finished.viewer, ...resultViewAfterRun(data) },
     playback: { ...finished.playback, frameIndex: 0, framePosition: 0, ordinalPosition: 0, playing: false }
   };
-  if (!stay || state.navigation.activeStep === "results") return patchSlice(shown, "navigation", { activeStep: "results" });
+  if (!stay || state.navigation.activeStep === "results") return navigateToStep(shown, "results");
   return withMessage(patchSlice(shown, "notices", { readyRunId: runId }), "Go to Results to see the finished run.");
 }
 

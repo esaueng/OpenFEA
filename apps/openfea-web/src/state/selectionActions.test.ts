@@ -42,7 +42,7 @@ describe("picking a face", () => {
     expect(select.workingFaceIds(store.getState())).toEqual(["face-load-top"]);
   });
 
-  test("opens its card, which acts on every picked face; any other change of the picks or the project closes it", async () => {
+  test("opens its card, which acts on every picked face, and stays until something is added there or its face is gone", async () => {
     const { store, selection, selected, select, face, documents } = await workspace("model");
     const card = { at: [1, 2, 3] as [number, number, number], behind: ["face-base-bottom"] };
     selection.pickFace(face("face-web-front"), undefined, undefined, { intent: "replace", card });
@@ -53,7 +53,19 @@ describe("picking a face", () => {
     expect(select.workingFaceIds(store.getState())).toEqual(["face-web-front", "face-load-top"]);
     expect(selected().card).toBe(again);
     documents.renameStudy(activeStudyOf({ store }).id, "Other name");
+    selection.createNamedSelection("Lid");
+    documents.undo();
+    expect(selected().card).toBe(again);
+    documents.addLoad("pressure", 1, "selection-web-face", "Opposite normal");
+    expect(selected()).toMatchObject({ primaryFaceId: "face-web-front", card: null });
+    selection.pickFace(face("face-web-front"), undefined, undefined, { intent: "replace", card });
+    store.update((state) => patchSlice(state, "document", { displayModel: { ...state.document.displayModel!, faces: state.document.displayModel!.faces.slice(0, 2) } }));
     expect(selected().card).toBeNull();
+  });
+
+  test("again with Ctrl or Cmd lets go of it, and closes its card", async () => {
+    const { selection, selected, face } = await workspace("model");
+    const card = { at: [1, 2, 3] as [number, number, number], behind: [] };
     selection.pickFace(face("face-web-front"), undefined, undefined, { intent: "replace", card });
     selection.pickFace(face("face-web-front"), undefined, undefined, { intent: "toggle", card });
     expect(selected()).toMatchObject({ primaryFaceId: null, card: null });
@@ -67,7 +79,7 @@ describe("picking a face", () => {
     const before = selected();
     toggle();
     expect(selected()).toBe(before);
-    expect(logOf({ store })[0]).toMatch(/^Faces cannot be added to the selection while a load is edited\./);
+    expect(logOf({ store })[0]).toBe("Faces cannot be added to the selection while a load is edited. Click a face and choose Move L1 here, or close the form to select several.");
     selection.closeEntry();
     toggle();
     expect(selected().primaryFaceId).toBe("face-web-front");
@@ -186,6 +198,15 @@ describe("joining two bodies", () => {
     selection.pickFace(face("face-load-top"));
     expect(pair()).toEqual([refOf("face-web-front"), refOf("face-load-top")]);
     expect(select.workingFaceIds(store.getState())).toEqual(["face-web-front", "face-load-top"]);
+  });
+
+  test("a face that is held from its card meanwhile leaves the chosen side chosen and marked", async () => {
+    const { store, select, selection, documents, face, pair, refOf } = await assembly();
+    selection.pickFace(face("face-web-front"));
+    selection.pickFace(face("face-load-top"), undefined, undefined, { intent: "replace", card: { at: [0, 0, 0], behind: [] } });
+    documents.holdFaces([face("face-load-top")]);
+    expect(pair()).toEqual([refOf("face-web-front"), null]);
+    expect(select.workingFaceIds(store.getState())).toEqual(["face-web-front"]);
   });
 
   test("both sides are free again once the picks are cleared", async () => {

@@ -111,6 +111,18 @@ describe("the other actions", () => {
     expect(state().selection).toMatchObject({ payloadObject, loadPoint: [1, 2, 3] });
   });
 
+  test("a key does nothing to the faces chosen for a connection, but to a face with its card open", async () => {
+    const { store, selection, state, study, press, pick } = await picked([]);
+    store.update((current) => patchSlice(patchSlice(current, "viewer", { modelBodies: [1, 2].map((number) => ({ id: `body-${number}`, label: `Body ${number}`, meshIndex: number - 1, faceIds: new Set<string>() })) }), "navigation", { activeStep: "connections" }));
+    const before = study().constraints.length;
+    selection.pickFace(state().document.displayModel!.faces.find(({ id }) => id === "face-load-top")!);
+    expect(state().selection.primaryFaceId).toBe("face-load-top");
+    expect(press("s")).toBe(false);
+    pick("face-web-front");
+    expect(press("s")).toBe(true);
+    expect(study().constraints).toHaveLength(before + 1);
+  });
+
   test("a key does nothing without a picked face, or to the faces of the entry that is open", async () => {
     expect((await picked([])).press("s")).toBe(false);
     const { selection, press, study } = await picked([]);

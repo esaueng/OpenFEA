@@ -94,10 +94,11 @@ export function runFaceAction(workspace: Pick<Workspace, "store">, { unavailable
   else run();
 }
 
-/** False when the key does nothing to the picked faces. The faces of the entry that is open were not picked for something new. */
+/** False when the key does nothing to the picked faces. Without a card, those of the entry that is open or of a connection were not picked for something new. */
 export function runFaceKey(workspace: FaceWorkspace, key: string): boolean {
   const state = workspace.store.getState();
-  if (state.navigation.openEntry && !state.selection.card) return false;
+  const { activeStep, openEntry } = state.navigation;
+  if ((openEntry || activeStep === "connections") && !state.selection.card) return false;
   const action = faceCardContent(workspace, state)?.actions.find((item) => item.key?.toLowerCase() === key);
   if (action) runFaceAction(workspace, action);
   return Boolean(action);
@@ -121,8 +122,8 @@ function facesOfEntry(study: Study, kind: EntryKind, id: string): string[] {
 /** Puts the entry that is open for editing on the picked face, unless it acts there or has no place on a face. */
 function moveAction({ edits, select, selection }: FaceWorkspace, state: WorkspaceState, study: Study, faceIds: readonly string[]): FaceAction | undefined {
   const { openEntry } = state.navigation;
-  const row = openEntry && select.outline(state).find(({ target }) => target.kind === openEntry.kind && target.entryId === openEntry.id);
-  if (!row) return undefined;
+  const row = select.openRow(state);
+  if (!openEntry || !row) return undefined;
   const ownFaces = facesOfEntry(study, openEntry.kind, openEntry.id);
   const entry = (openEntry.kind === "support" ? study.constraints : study.loads).find(({ id }) => id === openEntry.id);
   if (!entry || !ownFaces.length || entry.type === "gravity" || ownFaces.includes(faceIds[0]!)) return undefined;

@@ -28,11 +28,13 @@ export function navigateToEntry(state: WorkspaceState, study: Study, kind: Entry
   return { ...opened, navigation: { ...opened.navigation, openEntry: { kind, id } }, selection: selectionOfRefs(study, selectionRefsFor(entry)) };
 }
 
-/** Only the faces of the entry that is open stay marked. */
+/** Only the faces of the entry that is open stay marked, or those chosen for a connection. */
 export function withoutPicks(state: WorkspaceState): WorkspaceState {
   const { openEntry } = state.navigation;
   const study = studyOf(state);
-  return openEntry && study ? navigateToEntry(state, study, openEntry.kind, openEntry.id) : { ...state, selection: EMPTY_SELECTION };
+  if (openEntry && study) return navigateToEntry(state, study, openEntry.kind, openEntry.id);
+  const chosen = state.drafts.connectionPair.filter((ref): ref is string => ref !== null);
+  return { ...state, selection: study && chosen.length ? selectionOfRefs(study, chosen) : EMPTY_SELECTION };
 }
 
 /** Marks every face the refs stand for. */

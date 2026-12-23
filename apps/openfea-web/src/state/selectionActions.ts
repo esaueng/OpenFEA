@@ -63,7 +63,7 @@ export function createSelectionActions(runtime: WorkspaceRuntime, documentAction
         if (intent === "replace" || isPayloadPick || !study) return patchSelection(pickedFace(state, face, point, payloadObject, isPayloadPick), { card });
         if (openEntry) {
           const entry = STUDY_TYPES[study.type].terms[openEntry.kind];
-          return withMessage(state, `Faces cannot be added to the selection while a ${entry} is edited. Click one by itself to move the ${entry} there, or close the form to select several.`);
+          return withMessage(state, `Faces cannot be added to the selection while a ${entry} is edited. Click a face and choose Move ${runtime.select.openRow(state)?.label ?? "it"} here, or close the form to select several.`);
         }
         const toggled = toggledFace(state, face, point);
         return patchSelection(toggled, { card: toggled.selection.primaryFaceId ? card : null });
@@ -149,10 +149,7 @@ export function createSelectionActions(runtime: WorkspaceRuntime, documentAction
   };
 
   function editNamedSelections(label: string, namedSelections: Study["namedSelections"], message: string): void {
-    const { card } = store.getState().selection;
     documentActions.editStudy(label, (study) => ({ study: patchedStudy(study, { namedSelections }), message }));
-    // The faces are as they were, and their card shows the name.
-    store.update((state) => patchSlice(state, "selection", { card }));
   }
 }
 
