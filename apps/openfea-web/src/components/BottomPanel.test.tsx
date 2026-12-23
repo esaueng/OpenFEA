@@ -187,7 +187,6 @@ describe("BottomPanel", () => {
     expect(WORKSPACE_SHORTCUT_GUIDE).toEqual([
       { keys: ["Ctrl/Cmd", "K"], label: "Search commands" },
       { keys: ["Ctrl/Cmd", "Enter"], label: "Run simulation" },
-      { keys: ["N"], label: "Next section" },
       { keys: ["H"], label: "Fit view / home view" },
       { keys: ["S"], label: "Picked face: hold it, or set its temperature" },
       { keys: ["F"], label: "Picked face: add a force or a heat flux" },
@@ -213,8 +212,8 @@ describe("BottomPanel", () => {
 
     expect(html).toContain('class="shortcut-guide"');
     expect(html).toContain("Keyboard shortcuts");
-    expect(html).toContain("<kbd>N</kbd>");
-    expect(html).toContain("Next section");
+    expect(html).toContain("<kbd>H</kbd>");
+    expect(html).toContain("Fit view / home view");
     expect(html).toContain("<kbd>Ctrl/Cmd</kbd>");
     expect(html).toContain("Save project");
   });

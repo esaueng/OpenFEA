@@ -1,6 +1,6 @@
 import { pressureActionForLoad, type PressureAction, type PressureFacet } from "@openfea/core-adapter";
 import { elasticSupportStiffness, fixedSupportComponents, SUPPORT_COMPONENTS, type Constraint, type DisplayFace, type DisplayModel, type Load, type SupportComponent } from "@openfea/schema";
-import { LOAD_DEFINITIONS } from "@openfea/study-core";
+import { LOAD_DEFINITIONS, missingQuantity } from "@openfea/study-core";
 import { displayUnit, MM_PER_INCH, NEWTONS_PER_LBF, toDisplayUnit, type UnitKind } from "@openfea/units";
 import { bearingPeakPressureMpa } from "./bearingFaces";
 import { directionChoiceForVector, directionChoiceText, faceNormalIsUsable, storedLoadDirectionVector } from "./loadPreview";
@@ -50,7 +50,7 @@ export function pressureDirectionText(load: LoadEntry, faces: readonly DisplayFa
   return `in the fixed direction ${fixedDirectionText(action.direction, displayModel)}`;
 }
 
-export function fixedDirectionText(direction: readonly [number, number, number], displayModel: DisplayModel): string {
+function fixedDirectionText(direction: readonly [number, number, number], displayModel: DisplayModel): string {
   return directionChoiceText(directionChoiceForVector(direction, displayModel));
 }
 
@@ -72,7 +72,7 @@ export function loadEffect(load: LoadEntry, faces: readonly DisplayFace[], unitS
     if (kind === "heat_generation") return `Total heat ${shown(total, "heat_rate")} in ${formatVolume(bodyVolumeMm3, "mm^3", unitSystem)}.`;
     return null;
   }
-  if (load.type === "bolt_preload") return `Pulls the two faces together with ${shown(value, "force")} on each.`;
+  if (load.type === "bolt_preload") return load.parameters.secondarySelectionRef ? `Pulls the two faces together with ${shown(value, "force")} on each.` : null;
 
   const areaMm2 = facesAreaMm2(faces);
   if (areaMm2 === undefined) return null;
@@ -90,19 +90,24 @@ export function loadEffect(load: LoadEntry, faces: readonly DisplayFace[], unitS
     case "heat_flux":
       return `Total heat ${shown(Math.abs(value) * areaMm2 * 1e-6, "heat_rate")} ${value > 0 ? "into" : "out of"} the part over ${over}.`;
     case "pressure": {
-      const total = shown(value * areaMm2 / 1000, "force");
-      if (pressureActionOnFaces(load, faces).kind === "traction") return `Total force ${total} over ${over}.`;
-      const net = netAreaMm2(faces);
-      if (net === undefined) return `Adds up to ${total} over ${over}. The net force is smaller, because the face is curved.`;
-      if (net > areaMm2 * 0.999) return `Total force ${total} over ${over}.`;
-      const why = faces.length > 1 ? "the faces point different ways" : "the face is curved";
-      return net < areaMm2 * 0.001
-        ? `Adds up to ${total} over ${over}. The net force is zero, because opposite sides cancel.`
-        : `Net force ${shown(value * net / 1000, "force")} over ${over}, because ${why}.`;
+      const { newtons, kind: sum } = pressureForce(load, value, faces)!;
+      const force = `${shown(newtons, "force")} over ${over}`;
+      if (sum === "total") return `Total force ${force}.`;
+      if (sum === "net") return `Net force ${force}, because ${faces.length > 1 ? "the faces point different ways" : "the face is curved"}.`;
+      return `Adds up to ${force}. The net force is ${sum === "cancels" ? "zero, because opposite sides cancel" : "smaller, because the face is curved"}.`;
     }
     default:
       return null;
   }
+}
+
+/** What a pressure comes to: the net force where it is known and not the total. Null without the area of its faces. */
+export function pressureForce(load: LoadEntry, valueKpa: number, faces: readonly DisplayFace[]): { newtons: number; kind: "total" | "net" | "cancels" | "curved" } | null {
+  const area = facesAreaMm2(faces);
+  if (area === undefined) return null;
+  const net = pressureActionOnFaces(load, faces).kind === "traction" ? area : netAreaMm2(faces);
+  const kind = net === undefined ? "curved" : net > area * 0.999 ? "total" : net < area * 0.001 ? "cancels" : "net";
+  return { newtons: valueKpa * (kind === "net" ? net! : area) / 1000, kind };
 }
 
 /**
@@ -127,14 +132,15 @@ export function supportEffect(support: Pick<Constraint, "type" | "parameters">, 
     case "prescribed_displacement": {
       const component = SUPPORT_COMPONENTS.find((candidate) => candidate === support.parameters.component);
       if (!component) return null;
-      return Number(support.parameters.value) === 0 ? heldText([component]) : `Sets ${component.toUpperCase()}. ${freeText([component])}`;
+      if (typeof support.parameters.value !== "number") return null;
+      return support.parameters.value === 0 ? heldText([component]) : `Sets ${component.toUpperCase()}. ${freeText([component])}`;
     }
     case "symmetry": {
       const check = symmetryCheckForFaces(facesInGlobalAxes(faces, displayModel));
       return check?.ok ? heldText([check.component]) : null;
     }
     case "elastic_support": {
-      if (area === undefined) return null;
+      if (area === undefined || missingQuantity(support)) return null;
       const { normal, tangential } = elasticSupportStiffness(support);
       const spring = (modulus: number) => springText(modulus * area * 1e-9, unitSystem);
       return `Over ${formatArea(area, "mm^2", unitSystem)}: ${spring(normal)} square to the face, ${spring(tangential)} along it.`;

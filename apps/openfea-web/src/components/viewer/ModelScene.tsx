@@ -9,7 +9,7 @@ import type { SnapResult } from "../../snapping/types";
 import { SnapVisualization } from "../../snapping/Visualization";
 import type { StepFaceRegistry } from "../../stepFaces";
 import { isPointCutAwayBySection, SectionCulled, SectionPlaneContext } from "../sectionView";
-import { LoadGlyph, loadMarkerAnchor, PickedLoadLocationMarker } from "./annotations/loadGlyphs";
+import { LoadGlyph, loadMarkerAnchor } from "./annotations/loadGlyphs";
 import { MarkButton } from "./annotations/marks";
 import { PrintLayerOverlay } from "./annotations/printLayers";
 import { SUPPORT_GLYPH_EMPHASIS, SupportGlyph } from "./annotations/supportGlyphs";
@@ -220,7 +220,7 @@ export function ModelScene({
     onSelectFace(face, point, payloadObject, {
       intent: !menu ? pickIntentForModifiers(event.nativeEvent) : pickedFaceIds.includes(face.id) ? "keep" : "replace",
       // A side of a connection is chosen by the click itself.
-      card: menu || activeStep !== "connections" ? { at, behind, probe, payloadObject } : null
+      card: menu || activeStep !== "connections" ? { at, behind, probe } : null
     });
   }
 
@@ -295,10 +295,11 @@ export function ModelScene({
       {placementMode && snapResult && carried("snap", snapResult.rawSnapPoint, <SnapVisualization result={snapResult} mode={activeStep === "supports" ? "supports" : "loads"} />)}
       {loads.map(({ marker, face }) => {
         const anchor = loadMarkerAnchor(marker, face);
-        const glyph = marker.preview
-          ? <PickedLoadLocationMarker marker={marker} face={face} scale={markerScale} />
-          : <MarkButton onOpen={() => onOpenEntry("load", marker.id)}><LoadGlyph marker={marker} face={face} scale={markerScale} /></MarkButton>;
-        return carried(marker.id, anchor, <SectionCulled key={marker.id} anchor={anchor}>{glyph}</SectionCulled>);
+        return carried(marker.id, anchor, (
+          <SectionCulled key={marker.id} anchor={anchor}>
+            <MarkButton onOpen={() => onOpenEntry("load", marker.id)}><LoadGlyph marker={marker} face={face} scale={markerScale} /></MarkButton>
+          </SectionCulled>
+        ));
       })}
       {/* On a result the rim of the held faces is marked instead, see HeldRim. */}
       {!result && supportMarkers.map((marker) => {

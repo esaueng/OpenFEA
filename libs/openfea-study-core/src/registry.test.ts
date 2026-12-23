@@ -2,15 +2,18 @@ import { describe, expect, it } from "vitest";
 import { CONSTRAINT_TYPES, DynamicSolverSettingsSchema, LOAD_TYPES, ModalSolverSettingsSchema, STUDY_ANALYSIS_TYPES, StudySchema, type Study } from "@openfea/schema";
 import { UNIT_KINDS } from "@openfea/units";
 import {
+  boundaryDefinition,
   CONSTRAINT_DEFINITIONS,
   createConstraint,
   createLoad,
   createStudy,
   LOAD_DEFINITIONS,
   MATERIAL_PROPERTIES,
+  missingQuantity,
   RESULT_FIELDS,
   STUDY_TYPES,
-  validateStudy
+  validateStudy,
+  type BoundaryDefinition
 } from "./index";
 
 const selections: Study["namedSelections"] = [
@@ -63,12 +66,43 @@ describe("support and load registries", () => {
     expect(CONSTRAINT_DEFINITIONS.prescribed_temperature.labelPrefix).toBe("T");
   });
 
+  it("never guesses a size: a new entry has only the values that are right without asking", () => {
+    const given = (definition: BoundaryDefinition) => definition.quantities.filter(({ defaultValue }) => defaultValue !== undefined).map(({ key, defaultValue }) => [key, defaultValue]);
+    const all = [...Object.entries(CONSTRAINT_DEFINITIONS), ...Object.entries(LOAD_DEFINITIONS)].map(([type, definition]) => [type, given(definition)] as const);
+    expect(all.filter(([, values]) => values.length)).toEqual([
+      ["prescribed_displacement", [["value", 0]]],
+      ["convection", [["ambientTemperature", 20]]],
+      ["temperature", [["referenceTemperature", 20]]]
+    ]);
+  });
+
+  it("names the missing size once, and leaves it out of every description", () => {
+    for (const type of STUDY_ANALYSIS_TYPES) {
+      const { constraintTypes, loadTypes } = STUDY_TYPES[type];
+      const entries = [
+        ...constraintTypes.map((constraintType) => createConstraint(constraintType, { id: "entry", selectionRef: "face-a", label: "E1" })),
+        ...loadTypes.map((loadType) => createLoad(loadType, { id: "entry", selectionRef: LOAD_DEFINITIONS[loadType].selection === "body" ? "body" : "face-a", label: "E1", parameters: { remotePoint: [0, 0, 1], secondarySelectionRef: "face-b" } }))
+      ].filter((entry) => missingQuantity(entry));
+      for (const entry of entries) {
+        const isLoad = entry.type in LOAD_DEFINITIONS;
+        const problems = validateStudy({ ...readyStudy(type), constraints: isLoad ? [] : [entry], loads: isLoad ? [entry] : [], loadCases: undefined } as unknown as Study);
+        const about = problems.filter(({ entryId }) => entryId === "entry");
+        expect(about.map(({ missing }) => missing), `${type} ${entry.type}`).toEqual(["size"]);
+        // What a missing size would lead to is not a second problem.
+        expect(problems.map(({ id }) => id).filter((id) => /thermal-load|elastic/.test(id)), `${type} ${entry.type}`).toEqual([]);
+        const text = boundaryDefinition(entry.type).describe(entry, { unitSystem: "SI", formatNumber: String });
+        expect(text, entry.type).toContain("--");
+        expect(text, entry.type).not.toMatch(/NaN|undefined/);
+      }
+    }
+  });
+
   it("describes entries in the project's units", () => {
     const context = (unitSystem: "SI" | "US") => ({ unitSystem, formatNumber: (value: number) => String(Number(value.toPrecision(4))) });
     const boundary = createConstraint("prescribed_temperature", { id: "t", selectionRef: "face-a", parameters: { value: 100 } });
     expect(CONSTRAINT_DEFINITIONS.prescribed_temperature.describe(boundary, context("SI"))).toBe("Fixed temperature (100\u00a0°C)");
     expect(CONSTRAINT_DEFINITIONS.prescribed_temperature.describe(boundary, context("US"))).toBe("Fixed temperature (212\u00a0°F)");
-    const flux = createLoad("heat_flux", { id: "q", selectionRef: "face-a" });
+    const flux = createLoad("heat_flux", { id: "q", selectionRef: "face-a", parameters: { value: 10_000 } });
     expect(LOAD_DEFINITIONS.heat_flux.describe(flux, context("SI"))).toBe("Heat flux 10000\u00a0W/m²");
     expect(LOAD_DEFINITIONS.heat_flux.describe(flux, context("US"))).toBe("Heat flux 3170\u00a0BTU/(h·ft²)");
   });
@@ -92,7 +126,7 @@ describe("validateStudy by study type", () => {
     const ready = {
       ...readyStudy("static_stress"),
       constraints: [createConstraint("fixed", { id: "fs", selectionRef: "face-a" })],
-      loads: [createLoad("force", { id: "l", selectionRef: "face-b" })],
+      loads: [createLoad("force", { id: "l", selectionRef: "face-b", parameters: { value: 500 } })],
       loadCases: undefined
     } as unknown as Study;
     expect(validateStudy(ready)).toEqual([]);
@@ -106,7 +140,7 @@ describe("validateStudy by study type", () => {
     const study = {
       ...readyStudy("static_stress"),
       constraints: [createConstraint("fixed", { id: "fs", selectionRef: "face-a" })],
-      loads: [createLoad("force", { id: "l", selectionRef: "face-b" })],
+      loads: [createLoad("force", { id: "l", selectionRef: "face-b", parameters: { value: 500 } })],
       loadCases: undefined
     } as unknown as Study;
     const withUnknown = StudySchema.parse({
@@ -136,7 +170,7 @@ describe("validateStudy by study type", () => {
     // One temperature, or two equal ones, moves no heat.
     expect(ids(thermal([20]))).toEqual(["validation-thermal-load"]);
     expect(ids(thermal([20, 20]))).toEqual(["validation-thermal-load"]);
-    expect(validateStudy(thermal([20], [createLoad("heat_flux", { id: "q", selectionRef: "face-b" })]))).toEqual([]);
+    expect(validateStudy(thermal([20], [createLoad("heat_flux", { id: "q", selectionRef: "face-b", parameters: { value: 10_000 } })]))).toEqual([]);
   });
 
   it("rejects a boundary temperature below absolute zero", () => {

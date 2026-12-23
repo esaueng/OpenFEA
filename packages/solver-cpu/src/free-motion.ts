@@ -1,4 +1,4 @@
-import { facetQuadrature, type NormalizedOpenFEAModel } from "@openfea/core";
+import { facetQuadrature, RigidResistance, type NormalizedOpenFEAModel, type RigidPart, type RigidTerm } from "@openfea/core";
 import type { ContactPoints } from "./contact-geometry";
 import { activeElasticSupports } from "./elastic-support";
 import type { CpuSolverError } from "./types";
@@ -46,9 +46,6 @@ const LARGEST_TOLERANCE = 0.01;
 /** Six unknowns per part; beyond this the search would cost more than the solve. */
 const MAX_PARTS = 200;
 
-/** One resisted displacement as a sum over rigid motions: `values[k]` times unknown `first + k` of a part. */
-type Term = { part: number; point: ArrayLike<number>; factor: number };
-
 export function findFreeMotions(
   model: NormalizedOpenFEAModel,
   constraints: Map<number, number>,
@@ -58,31 +55,11 @@ export function findFreeMotions(
   const coordinates = model.nodes.coordinates;
   const { partOf, parts } = findParts(model);
   if (parts.length > MAX_PARTS) return [];
-  const size = parts.length * 6;
-  const resistance = new Float64Array(size * size);
-  const row = new Float64Array(size);
-
-  /** Adds the resistance to the displacement along `direction` summed over `terms`. */
-  const resist = (terms: Term[], direction: ArrayLike<number>, weight: number): void => {
-    const touched = [...new Set(terms.map(({ part }) => part))];
-    for (const part of touched) row.fill(0, part * 6, part * 6 + 6);
-    for (const { part, point, factor } of terms) {
-      const { center, radius } = parts[part];
-      const arm = [0, 1, 2].map((axis) => (point[axis] - center[axis]) / radius);
-      for (let axis = 0; axis < 3; axis += 1) {
-        const [next, last] = [(axis + 1) % 3, (axis + 2) % 3];
-        row[part * 6 + axis] += factor * direction[axis];
-        row[part * 6 + 3 + axis] += factor * (arm[next] * direction[last] - arm[last] * direction[next]);
-      }
-    }
-    const unknowns = touched.flatMap((part) => Array.from({ length: 6 }, (_, k) => part * 6 + k));
-    for (const i of unknowns) for (const j of unknowns) resistance[i * size + j] += weight * row[i] * row[j];
-  };
-
+  const resistance = new RigidResistance(parts);
   const supportWeight = 1 / SUPPORT_TOLERANCE ** 2;
   for (const dof of constraints.keys()) {
     const node = Math.floor(dof / 3);
-    if (partOf[node] >= 0) resist([{ part: partOf[node], point: positionOf(coordinates, node), factor: 1 }], AXES[dof % 3], supportWeight);
+    if (partOf[node] >= 0) resistance.resist([{ part: partOf[node], point: positionOf(coordinates, node), factor: 1 }], AXES[dof % 3], supportWeight);
   }
   const supports = activeElasticSupports(model, boundaryConditionNames);
   if (supports.length) {
@@ -93,8 +70,8 @@ export function findFreeMotions(
       for (const { shape, normal } of facetQuadrature(coordinates, nodes)) {
         const point = [0, 1, 2].map((axis) => shape.reduce((sum, share, local) => sum + share * coordinates[nodes[local] * 3 + axis], 0));
         const terms = [{ part: partOf[nodes[0]], point, factor: 1 }];
-        if (support.tangentialStiffness > 0) for (const axis of AXES) resist(terms, axis, supportWeight);
-        else resist(terms, normal, supportWeight);
+        if (support.tangentialStiffness > 0) for (const axis of AXES) resistance.resist(terms, axis, supportWeight);
+        else resistance.resist(terms, normal, supportWeight);
       }
     }
   }
@@ -114,12 +91,12 @@ export function findFreeMotions(
       const pair = points.pair[point];
       const terms = sidesOf(points, point, partOf, coordinates);
       const weight = points.area[point] / (area[pair] * tolerance[pair] ** 2);
-      if (holdsSliding(pair)) for (const axis of AXES) resist(terms, axis, weight);
-      else resist(terms, points.normal.subarray(point * 3, point * 3 + 3), weight);
+      if (holdsSliding(pair)) for (const axis of AXES) resistance.resist(terms, axis, weight);
+      else resistance.resist(terms, points.normal.subarray(point * 3, point * 3 + 3), weight);
     }
   }
 
-  const displacements = unresisted(resistance, size).map((motion) => {
+  const displacements = resistance.freeMotions().map((motion) => {
     const displacement = new Float64Array(coordinates.length);
     let largest = 0;
     for (let node = 0; node < partOf.length; node += 1) {
@@ -190,10 +167,8 @@ export function drivesFreeMotion(motions: readonly FreeMotion[], forces: Float64
 
 const AXES = [[1, 0, 0], [0, 1, 0], [0, 0, 1]] as const;
 
-type Part = { center: number[]; radius: number };
-
 /** Pieces of the mesh that share no node, with their middle and their typical distance from it. */
-function findParts(model: NormalizedOpenFEAModel): { partOf: Int32Array; parts: Part[] } {
+function findParts(model: NormalizedOpenFEAModel): { partOf: Int32Array; parts: RigidPart[] } {
   const leader = Int32Array.from({ length: model.counts.nodes }, (_, node) => node);
   const leaderOf = (node: number): number => {
     while (leader[node] !== node) node = leader[node] = leader[leader[node]];
@@ -210,7 +185,7 @@ function findParts(model: NormalizedOpenFEAModel): { partOf: Int32Array; parts: 
   }
   const coordinates = model.nodes.coordinates;
   const partLedBy = new Map<number, number>();
-  const parts: Part[] = [];
+  const parts: Array<{ center: number[]; radius: number }> = [];
   const counts: number[] = [];
   for (let node = 0; node < partOf.length; node += 1) {
     if (partOf[node] < 0) continue;
@@ -236,7 +211,7 @@ function positionOf(coordinates: ArrayLike<number>, node: number): number[] {
 }
 
 /** The averaged position of a constraint on each of the parts it joins. */
-function sidesOf(points: ContactPoints, point: number, partOf: Int32Array, coordinates: ArrayLike<number>): Term[] {
+function sidesOf(points: ContactPoints, point: number, partOf: Int32Array, coordinates: ArrayLike<number>): RigidTerm[] {
   const sides = new Map<number, { factor: number; moment: number[] }>();
   points.nodes[point].forEach((node, local) => {
     const weight = points.weights[point][local];
@@ -248,38 +223,4 @@ function sidesOf(points: ContactPoints, point: number, partOf: Int32Array, coord
   // Both surfaces on one part leave no relative rigid motion.
   if (sides.size < 2) return [];
   return [...sides].map(([part, { factor, moment }]) => ({ part, factor, point: moment.map((value) => value / factor) }));
-}
-
-/** Vectors on which a positive semidefinite matrix stays below 1, by Cholesky with diagonal pivoting. */
-function unresisted(matrix: Float64Array, size: number): Float64Array[] {
-  const order = Array.from({ length: size }, (_, index) => index);
-  const rows: Float64Array[] = [];
-  const left = Float64Array.from(order, (index) => matrix[index * size + index]);
-  let rank = 0;
-  for (; rank < size; rank += 1) {
-    let best = rank;
-    for (let index = rank + 1; index < size; index += 1) if (left[order[index]] > left[order[best]]) best = index;
-    if (left[order[best]] <= 1) break;
-    [order[rank], order[best]] = [order[best], order[rank]];
-    const pivot = order[rank];
-    const scale = Math.sqrt(left[pivot]);
-    const factor = new Float64Array(size);
-    for (const index of order.slice(rank)) {
-      let value = matrix[pivot * size + index];
-      for (const earlier of rows) value -= earlier[pivot] * earlier[index];
-      factor[index] = index === pivot ? scale : value / scale;
-      left[index] -= factor[index] ** 2;
-    }
-    rows.push(factor);
-  }
-  return order.slice(rank).map((free) => {
-    const vector = new Float64Array(size);
-    vector[free] = 1;
-    for (let step = rank - 1; step >= 0; step -= 1) {
-      let value = -rows[step][free];
-      for (let later = step + 1; later < rank; later += 1) value -= rows[step][order[later]] * vector[order[later]];
-      vector[order[step]] = value / rows[step][order[step]];
-    }
-    return vector;
-  });
 }

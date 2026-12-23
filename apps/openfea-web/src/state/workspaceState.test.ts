@@ -1,11 +1,12 @@
 import { describe, expect, test } from "vitest";
 import { commitProject, replaceStudy } from "./projectDocument";
 import { createDocumentActions } from "./documentActions";
+import { createEntryActions } from "./entryActions";
 import { projectRecordOf } from "./projectRecord";
 import { resultSessionReducer } from "./resultSession";
 import { runInputsSignature } from "./runInputs";
 import { activeStudyOf, dynamicResults, logOf, runtimeFor, sampleWorkspace, sessionFor, staticResults } from "./testSupport";
-import { NEW_LOAD, patchSlice, studyOf, type WorkspaceState } from "./workspaceState";
+import { patchSlice, studyOf, type WorkspaceState } from "./workspaceState";
 
 /** The workspace with a finished run of the open study. */
 function solved(state: WorkspaceState, bundle = staticResults("run-1")): WorkspaceState {
@@ -22,7 +23,8 @@ function solved(state: WorkspaceState, bundle = staticResults("run-1")): Workspa
 async function solvedRuntime() {
   const runtime = runtimeFor(await sampleWorkspace());
   runtime.store.update((state) => solved(state));
-  return { ...runtime, documents: createDocumentActions(runtime) };
+  const documents = createDocumentActions(runtime);
+  return { ...runtime, documents, entries: createEntryActions(runtime, documents) };
 }
 
 describe("results stay when the study changes", () => {
@@ -30,8 +32,8 @@ describe("results stay when the study changes", () => {
     // Solver settings and an assigned custom material used to delete the
     // results; every other edit kept them.
     const edits: Array<(documents: Awaited<ReturnType<typeof solvedRuntime>>["documents"], runtime: Awaited<ReturnType<typeof solvedRuntime>>) => void> = [
-      (documents, runtime) => documents.updateLoad({ ...activeStudyOf(runtime).loads[0]!, parameters: { ...activeStudyOf(runtime).loads[0]!.parameters, value: 250 } }),
-      (documents, runtime) => documents.removeSupport(activeStudyOf(runtime).constraints[0]!.id),
+      (_documents, runtime) => runtime.entries.setQuantity({ kind: "load", id: activeStudyOf(runtime).loads[0]!.id }, "value", 250),
+      (_documents, runtime) => runtime.entries.remove({ kind: "support", id: activeStudyOf(runtime).constraints[0]!.id }),
       (documents) => documents.assignMaterial("mat-steel"),
       (documents) => documents.updateSolverSettings({ smallDisplacement: false } as never),
       (documents) => documents.setMeshSizing({ preset: "medium", targetSizeMm: 4 }),
@@ -129,95 +131,57 @@ describe("what holds between the parts of the workspace", () => {
     expect(runtime.store.getState().playback.playing).toBe(false);
   });
 
-  test("an added entry spends the list of additional faces", async () => {
-    const runtime = runtimeFor(await sampleWorkspace("static_stress", { navigation: { activeStep: "supports" } }));
-    runtime.store.update((state) => patchSlice(state, "selection", { primaryFaceId: "face-web-front", extraRefs: ["selection-base-face"] }));
-    createDocumentActions(runtime).addSupport("selection-web-face", undefined, { selectionRefs: ["selection-base-face"] });
-    expect(activeStudyOf(runtime).constraints.at(-1)?.selectionRefs).toEqual(["selection-base-face"]);
-    expect(runtime.store.getState().selection).toMatchObject({ primaryFaceId: "face-web-front", extraRefs: [] });
-  });
-
-  test.each([["bearing_load", ["selection-base-face"]], ["force", []]] as const)("after a %s was added the other faces of its hole stay picked: %j", async (loadType, extraRefs) => {
-    const runtime = runtimeFor(await sampleWorkspace("static_stress", { navigation: { activeStep: "loads" } }));
-    const documents = createDocumentActions(runtime);
-    runtime.store.update((state) => patchSlice(patchSlice(state, "drafts", { loadType }), "selection", { primaryFaceId: "face-web-front", extraRefs: ["selection-base-face"] }));
-    documents.addLoad(loadType, 500, "selection-web-face", "-Z", { selectionRefs: ["selection-base-face"] });
-    expect(activeStudyOf(runtime).loads.at(-1)?.selectionRefs).toEqual(["selection-base-face"]);
-    expect(runtime.store.getState().selection.extraRefs).toEqual(extraRefs);
-    runtime.store.update((state) => patchSlice(state, "navigation", { activeStep: "supports" }));
-    expect(runtime.store.getState().selection.extraRefs).toEqual([]);
-  });
-
-  test.each<[string, Partial<WorkspaceState["drafts"]>[]]>([
-    ["at once", [{ loadType: "force" }]],
-    ["after another value was typed for one more", [{ loadValue: 700 }, { loadType: "force" }]],
-    ["by a command", [{ ...NEW_LOAD, loadType: "pressure", loadValue: 100 }]]
-  ])("the rest of a hole that has its bearing load is not taken over by a load of another type, chosen %s", async (_name, changes) => {
-    const runtime = runtimeFor(await sampleWorkspace("static_stress", { navigation: { activeStep: "loads" }, drafts: { loadType: "bearing_load" } }));
-    runtime.store.update((state) => patchSlice(state, "selection", { primaryFaceId: "face-web-front", extraRefs: ["selection-base-face"] }));
-    createDocumentActions(runtime).addLoad("bearing_load", 500, "selection-web-face", "-Z", { selectionRefs: ["selection-base-face"] });
-    for (const change of changes) {
-      expect(runtime.store.getState().selection.extraRefs).toEqual(["selection-base-face"]);
-      runtime.store.update((state) => patchSlice(state, "drafts", change));
+  describe("a support or load that was just made", () => {
+    async function placing(activeStep: "supports" | "loads", faces: Partial<WorkspaceState["selection"]> = { primaryFaceId: "face-web-front", extraRefs: ["selection-base-face"] }) {
+      const runtime = runtimeFor(await sampleWorkspace("static_stress", { navigation: { activeStep }, selection: faces }));
+      return { ...runtime, entries: createEntryActions(runtime, createDocumentActions(runtime)), documents: createDocumentActions(runtime), state: () => runtime.store.getState(), study: () => activeStudyOf(runtime) };
     }
-    expect(runtime.store.getState().selection).toMatchObject({ primaryFaceId: "face-web-front", extraRefs: [] });
+
+    test("has all the picked faces, and leaves none picked once its form is left", async () => {
+      const { entries, state, study } = await placing("supports");
+      entries.add("fixed");
+      const support = study().constraints.at(-1)!;
+      expect(support.selectionRefs).toEqual(["selection-base-face"]);
+      expect(state().selection).toMatchObject({ primaryFaceId: "face-web-front", extraRefs: ["selection-base-face"] });
+      entries.escape({ kind: "support", id: support.id });
+      expect(state().selection).toMatchObject({ primaryFaceId: null, extraRefs: [] });
+    });
+
+    test.each(["bearing_load", "pressure"] as const)("keeps its faces to itself when a %s is asked for after it", async (type) => {
+      const { entries, state, study } = await placing("loads");
+      entries.add("force");
+      const { length } = study().loads;
+      entries.add(type);
+      // The next load waits for a face of its own.
+      expect(study().loads).toHaveLength(length);
+      expect(state().drafts.nextType).toBe(type);
+      expect(state().navigation.openEntry).toBeNull();
+      expect(state().selection).toMatchObject({ primaryFaceId: null, extraRefs: [] });
+    });
   });
 
-  test("faces ticked for a load stay ticked on the way through the list of types, past the bearing load", async () => {
-    const runtime = runtimeFor(await sampleWorkspace("static_stress", { navigation: { activeStep: "loads" }, selection: { primaryFaceId: "face-web-front", extraRefs: ["selection-base-face"] } }));
-    for (const loadType of ["pressure", "bearing_load", "surface_traction"] as const) runtime.store.update((state) => patchSlice(state, "drafts", { loadType }));
-    expect(runtime.store.getState().selection.extraRefs).toEqual(["selection-base-face"]);
-  });
-
-  describe("the settings of a load", () => {
-    const remote = { loadType: "remote_force", loadValue: 2000, loadDirection: "+X" } as const;
-    async function inLoads() {
+  describe("the type asked for next", () => {
+    async function asked() {
       const runtime = runtimeFor(await sampleWorkspace("static_stress", { navigation: { activeStep: "loads" } }));
-      const { store } = runtime;
       const documents = createDocumentActions(runtime);
-      return {
-        store,
-        documents,
-        study: () => activeStudyOf(runtime),
-        set: (draft: Partial<WorkspaceState["drafts"]>) => store.update((state) => patchSlice(state, "drafts", draft)),
-        add: () => expect(documents.addLoad(remote.loadType, remote.loadValue, "selection-web-face", remote.loadDirection)).toBeTruthy(),
-        open: (activeStep: "loads" | "mesh") => store.update((state) => patchSlice(state, "navigation", { activeStep })),
-        stored: () => projectRecordOf(store.getState())!.ui
-      };
+      createEntryActions(runtime, documents).add("remote_force");
+      return { ...runtime, documents, next: () => runtime.store.getState().drafts.nextType };
     }
 
-    test("stay in the form for one more load beside it, and are gone once the form is left", async () => {
-      const { store, set, add, open, stored } = await inLoads();
-      set(remote);
-      add();
-      expect(store.getState().drafts).toMatchObject(remote);
-      // Nor does the project open with them the next time.
-      expect(stored()).toMatchObject({ draftLoadType: "force", draftLoadValue: 500, draftLoadDirection: "-Z" });
-      open("mesh");
-      open("loads");
-      expect(store.getState().drafts).toMatchObject(NEW_LOAD);
+    test("ends with its section, and is not opened with the project the next time", async () => {
+      const { store, next } = await asked();
+      expect(next()).toBe("remote_force");
+      expect(JSON.stringify(projectRecordOf(store.getState())!.ui)).not.toContain("remote_force");
+      store.update((state) => patchSlice(state, "navigation", { activeStep: "mesh" }));
+      store.update((state) => patchSlice(state, "navigation", { activeStep: "loads" }));
+      expect(next()).toBeNull();
     });
 
-    test("are gone in another study too", async () => {
-      const { store, documents, study, set, add } = await inLoads();
-      set(remote);
-      add();
-      documents.duplicateStudy(study().id);
+    test("is gone in another study too", async () => {
+      const { store, documents, next } = await asked();
+      documents.duplicateStudy(activeStudyOf({ store }).id);
       expect(store.getState().navigation.activeStep).toBe("loads");
-      expect(store.getState().drafts).toMatchObject(NEW_LOAD);
-    });
-
-    test("are kept while the load was not added, also when the form was used for one before", async () => {
-      const { store, set, add, open, stored } = await inLoads();
-      set(remote);
-      open("mesh");
-      expect(store.getState().drafts).toMatchObject(remote);
-      open("loads");
-      add();
-      set({ loadValue: 700 });
-      open("mesh");
-      expect(store.getState().drafts).toMatchObject({ ...remote, loadValue: 700 });
-      expect(stored()).toMatchObject({ draftLoadType: "remote_force", draftLoadValue: 700 });
+      expect(next()).toBeNull();
     });
   });
 
@@ -233,7 +197,7 @@ describe("messages", () => {
     const runtime = runtimeFor(await sampleWorkspace());
     const documents = createDocumentActions(runtime);
     documents.renameProject("One");
-    documents.removeSupport(activeStudyOf(runtime).constraints[0]!.id);
+    createEntryActions(runtime, documents).remove({ kind: "support", id: activeStudyOf(runtime).constraints[0]!.id });
     const { logs, status } = runtime.store.getState().messages;
     expect(logs[0]!.message).toBe(status);
     expect(logs[0]!.at).toBeGreaterThanOrEqual(logs[1]!.at);

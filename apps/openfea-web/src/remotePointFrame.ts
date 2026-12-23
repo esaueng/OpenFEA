@@ -8,7 +8,7 @@ import { displayModelUsesUprightSolverFrame, displayPointToSolverFrame, type Dis
 
 type Point = [number, number, number];
 
-export type RemotePointFrame = {
+type RemotePointFrame = {
   /** From the stored point to millimetres in the global axes. */
   toMm: (point: Point) => Point;
   fromMm: (pointMm: Point) => Point;

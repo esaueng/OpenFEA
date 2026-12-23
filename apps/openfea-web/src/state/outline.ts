@@ -1,5 +1,5 @@
 import type { Constraint, CustomMaterial, DisplayModel, Load, Project, Study, StudyGoal } from "@openfea/schema";
-import { CONNECTION_DEFINITIONS, CONNECTION_TYPES, CONSTRAINT_DEFINITIONS, LOAD_DEFINITIONS, STUDY_TYPES, type StudyDiagnostic, type StudyTerms } from "@openfea/study-core";
+import { CONNECTION_DEFINITIONS, CONNECTION_TYPES, CONSTRAINT_DEFINITIONS, LOAD_DEFINITIONS, missingQuantity, STUDY_TYPES, type StudyDiagnostic, type StudyTerms } from "@openfea/study-core";
 import { materialCatalog } from "@openfea/materials";
 import { sampleOptionFor } from "../components/sampleOptions";
 import type { SampleModelId } from "../lib/api";
@@ -213,14 +213,19 @@ export function goalText({ safetyFactor, maxDisplacementMm }: StudyGoal, unitSys
 
 function entryRows(kind: EntryKind, study: Study, unitSystem: UnitSystem, diagnostics: readonly StudyDiagnostic[]): OutlineRow[] {
   const context = { unitSystem, formatNumber: formatDisplayNumber };
-  const row = (entry: Constraint | Load, name: string, value: string): OutlineRow => ({
-    id: `${kind}:${entry.id}`,
-    level: 3,
-    label: name,
-    detail: value,
-    ...problemStatus(diagnostics.filter((item) => item.entryId === entry.id).map((item) => item.message), "none"),
-    target: { kind, entryId: entry.id }
-  });
+  const row = (entry: Constraint | Load, name: string, value: string): OutlineRow => {
+    const problems = diagnostics.filter((item) => item.entryId === entry.id);
+    const missing = problems.length > 0 && problems.every((item) => item.missing) ? missingQuantity(entry) : undefined;
+    return {
+      id: `${kind}:${entry.id}`,
+      level: 3,
+      label: name,
+      detail: missing ? `Type the ${missing.label.toLowerCase()}` : value,
+      ...problemStatus(problems.map((item) => item.message), "none"),
+      ...(missing ? { status: "todo" } : {}),
+      target: { kind, entryId: entry.id }
+    };
+  };
   if (kind === "support") {
     const labels = supportDisplayLabels(study.constraints);
     return study.constraints.map((support) => row(support, labels.get(support.id) ?? support.id, CONSTRAINT_DEFINITIONS[support.type].describe(support, context)));
@@ -230,7 +235,7 @@ function entryRows(kind: EntryKind, study: Study, unitSystem: UnitSystem, diagno
 }
 
 /** Its magnitude in the unit new loads have, which its description takes for granted; older files hold several. */
-function inStoredUnit(load: Load): Load {
+export function inStoredUnit(load: Load): Load {
   const { value, units } = load.parameters;
   return typeof value === "number" ? { ...load, parameters: { ...load.parameters, value: storedLoadValue(value, units) } } : load;
 }
@@ -244,20 +249,6 @@ export function firstMissing(rows: readonly OutlineRow[], study: Study): { step:
   if (!step) return null;
   const { status, note } = sectionRow(rows, step)!;
   return { step, phrase: missingPhrase(step, status, STUDY_TYPES[study.type].terms), ...(status === "problem" && note ? { problem: note } : {}), others: unmet.length - 1 };
-}
-
-export interface NextSection {
-  step: StepId;
-  label: string;
-}
-
-/** The section after the open one, which the inspector's footer offers. Results come once there are some. */
-export function nextSection(rows: readonly OutlineRow[], study: Study, activeStep: StepId): NextSection | null {
-  const steps = STUDY_TYPES[study.type].steps;
-  const step = steps.slice(steps.indexOf(activeStep) + 1).find((candidate) => sectionRow(rows, candidate));
-  const row = step && sectionRow(rows, step);
-  if (!row || (step === "results" && ["none", "busy"].includes(row.status))) return null;
-  return { step, label: row.label.toLowerCase() };
 }
 
 function sectionRow(rows: readonly OutlineRow[], step: StepId): OutlineRow | undefined {

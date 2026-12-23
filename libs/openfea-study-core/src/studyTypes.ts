@@ -4,6 +4,7 @@ import { STEPS_WITHOUT_GOAL, STUDY_STEPS, type StudyStep } from "./studySteps";
 import { STUDY_TYPE_LABELS } from "./studyTypeLabels";
 import {
   diagnostic,
+  missingDiagnostic,
   drivenByImposedMotion,
   dynamicSettingsDiagnostics,
   elasticRestraintDiagnostics,
@@ -229,10 +230,10 @@ export function validateStaticStressStudy(study: Study, customMaterials: readonl
   const rules = STUDY_TYPES.static_stress;
   return [
     ...materialDiagnostics(study, rules, customMaterials, context),
-    ...(study.constraints.length ? [] : [diagnostic("supports", "validation-support", "Choose where the part is held fixed.")]),
+    ...(study.constraints.length ? [] : [missingDiagnostic("support", "validation-support", "Choose where the part is held fixed.")]),
     ...supportDiagnostics(study, rules),
     ...elasticRestraintDiagnostics(study),
-    ...(study.loads.length || drivenByImposedMotion(study) ? [] : [diagnostic("loads", "validation-load", "Choose where force, pressure, or payload weight is applied.")]),
+    ...(study.loads.length || drivenByImposedMotion(study) ? [] : [missingDiagnostic("load", "validation-load", "Choose where force, pressure, or payload weight is applied.")]),
     ...loadCaseDiagnostics(study, rules.usesLoadCombinations),
     ...loadDiagnostics(study, rules),
     ...yieldingDiagnostics(study)
@@ -245,9 +246,9 @@ export function validateDynamicStructuralStudy(study: Study, customMaterials: re
   return [
     ...materialDiagnostics(study, rules, customMaterials, context),
     ...loadDiagnostics(study, rules),
-    ...(study.loads.length ? [] : [diagnostic("loads", "validation-load", "Choose where force, pressure, or payload weight is applied.")]),
+    ...(study.loads.length ? [] : [missingDiagnostic("load", "validation-load", "Choose where force, pressure, or payload weight is applied.")]),
     ...loadCaseDiagnostics(study, rules.usesLoadCombinations),
-    ...(study.constraints.length || settings.allowFreeMotion === true ? [] : [diagnostic("supports", "validation-dynamic-support", "Add at least one support or enable free motion for the dynamic run.")]),
+    ...(study.constraints.length || settings.allowFreeMotion === true ? [] : [missingDiagnostic("support", "validation-dynamic-support", "Add at least one support or enable free motion for the dynamic run.")]),
     ...supportDiagnostics(study, rules),
     ...elasticRestraintDiagnostics(study),
     ...openingContactDiagnostics(study, rules),
@@ -259,7 +260,7 @@ export function validateModalStudy(study: Study, customMaterials: readonly Custo
   const rules = STUDY_TYPES.modal_analysis;
   return [
     ...materialDiagnostics(study, rules, customMaterials, context),
-    ...(study.constraints.length ? [] : [diagnostic("supports", "validation-modal-support", "Add at least one support for modal analysis.")]),
+    ...(study.constraints.length ? [] : [missingDiagnostic("support", "validation-modal-support", "Add at least one support for modal analysis.")]),
     ...supportDiagnostics(study, rules),
     ...elasticRestraintDiagnostics(study),
     ...openingContactDiagnostics(study, rules),
@@ -271,10 +272,10 @@ export function validateBucklingStudy(study: Study, customMaterials: readonly Cu
   const rules = STUDY_TYPES.linear_buckling;
   return [
     ...materialDiagnostics(study, rules, customMaterials, context),
-    ...(study.constraints.length ? [] : [diagnostic("supports", "validation-support", "Choose where the part is held fixed.")]),
+    ...(study.constraints.length ? [] : [missingDiagnostic("support", "validation-support", "Choose where the part is held fixed.")]),
     ...supportDiagnostics(study, rules),
     ...elasticRestraintDiagnostics(study),
-    ...(study.loads.length || drivenByImposedMotion(study) ? [] : [diagnostic("loads", "validation-load", "Choose the load that could buckle the part.")]),
+    ...(study.loads.length || drivenByImposedMotion(study) ? [] : [missingDiagnostic("load", "validation-load", "Choose the load that could buckle the part.")]),
     ...loadDiagnostics(study, rules),
     ...openingContactDiagnostics(study, rules),
     ...modeCountDiagnostics((study.solverSettings as BucklingSolverSettings).modeCount, "validation-buckling-mode-count", "Buckling")
@@ -285,12 +286,12 @@ export function validateHarmonicStudy(study: Study, customMaterials: readonly Cu
   const rules = STUDY_TYPES.harmonic_response;
   return [
     ...materialDiagnostics(study, rules, customMaterials, context),
-    ...(study.constraints.length ? [] : [diagnostic("supports", "validation-support", "Choose where the part is held fixed.")]),
+    ...(study.constraints.length ? [] : [missingDiagnostic("support", "validation-support", "Choose where the part is held fixed.")]),
     ...supportDiagnostics(study, rules),
     ...elasticRestraintDiagnostics(study),
     // A steady imposed displacement has no frequency.
     ...(drivenByImposedMotion(study) ? [diagnostic("supports", "validation-harmonic-imposed-motion", "A prescribed displacement other than zero does not apply to a frequency response study. Set it to zero or remove it.")] : []),
-    ...(study.loads.length ? [] : [diagnostic("loads", "validation-load", "Choose the load that repeats, such as an unbalanced motor or a shaking force.")]),
+    ...(study.loads.length ? [] : [missingDiagnostic("load", "validation-load", "Choose the load that repeats, such as an unbalanced motor or a shaking force.")]),
     ...loadDiagnostics(study, rules),
     ...openingContactDiagnostics(study, rules),
     ...harmonicSettingsDiagnostics(study.solverSettings as HarmonicSolverSettings)
@@ -304,9 +305,9 @@ export function validateSteadyStateThermalStudy(study: Study, customMaterials: r
   const held = study.constraints.some((constraint) => constraint.type === "prescribed_temperature" || constraint.type === "convection");
   return [
     ...materialDiagnostics(study, rules, customMaterials, context),
-    ...(held ? [] : [diagnostic("supports", "validation-thermal-support", "Fix the temperature of at least one face, or let one exchange heat by convection.")]),
+    ...(held ? [] : [missingDiagnostic("support", "validation-thermal-support", "Fix the temperature of at least one face, or let one exchange heat by convection.")]),
     ...supportDiagnostics(study, rules),
-    ...(hasHeatFlowDriver(study) ? [] : [diagnostic("loads", "validation-thermal-load", "Add a heat load, or two different temperatures so heat flows between them.")]),
+    ...(hasHeatFlowDriver(study) ? [] : [missingDiagnostic("load", "validation-thermal-load", "Add a heat load, or two different temperatures so heat flows between them.")]),
     ...loadDiagnostics(study, rules)
   ];
 }

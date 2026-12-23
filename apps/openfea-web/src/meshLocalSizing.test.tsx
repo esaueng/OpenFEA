@@ -45,9 +45,6 @@ const UI = {
   resultFrameIndex: 0,
   resultPlaybackFps: 12,
   resultPlaybackReverseLoop: false,
-  draftLoadType: "force",
-  draftLoadValue: 500,
-  draftLoadDirection: "-Z",
   sampleModel: "cantilever",
   sampleAnalysisType: "static_stress",
   activeRunId: "",
@@ -235,26 +232,26 @@ describe("Mesh panel local sizing controls", () => {
         meshPlan={null}
         disabled={false}
         onChange={() => undefined}
+        asked={false}
+        onAskTaken={() => undefined}
       />
     );
     expect(html).toContain("Local sizing");
     expect(html).toContain("Local size for +X face");
-    expect(html).toMatch(/value="0\.1"\/><span[^>]*>in<\/span>/);
+    expect(html).toMatch(/value="0\.1"[^>]*\/><span[^>]*>in<\/span>/);
     expect(html).toContain('aria-label="Remove local size from +X face"');
-    expect(html).toContain("Update selected face");
+    expect(html).toContain("Finer mesh on +X face");
     expect(html).toContain("Verified on the plate-with-hole Kt benchmark");
   });
 
   test("asks for a face selection when none is picked, and hides for non-STEP models", () => {
     const html = renderToStaticMarkup(
-      <MeshLocalSizingSection study={studyWith()} displayModel={stepDisplayModel} selectedFace={null} unitSystem="SI" meshPlan={null} disabled={false} onChange={() => undefined} />
+      <MeshLocalSizingSection study={studyWith()} displayModel={stepDisplayModel} selectedFace={null} unitSystem="SI" meshPlan={null} disabled={false} onChange={() => undefined} asked={false} onAskTaken={() => undefined} />
     );
-    expect(html).toContain("Add to selected face");
-    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>.*Add to selected face/);
-    expect(html).toContain("No face picked. Click one on the part.");
-    expect(html).toMatch(/Local size<span class="input-with-unit"><input[^>]*><span[^>]*>mm<\/span>/);
+    expect(html).toContain("Click a face on the part to give it a size of its own.");
+    expect(html).not.toContain("Finer mesh on");
     const nonStep = renderToStaticMarkup(
-      <MeshLocalSizingSection study={studyWith()} displayModel={bracketDisplayModel} selectedFace={null} unitSystem="SI" meshPlan={null} disabled={false} onChange={() => undefined} />
+      <MeshLocalSizingSection study={studyWith()} displayModel={bracketDisplayModel} selectedFace={null} unitSystem="SI" meshPlan={null} disabled={false} onChange={() => undefined} asked={false} onAskTaken={() => undefined} />
     );
     expect(nonStep).toBe("");
   });

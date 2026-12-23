@@ -2,16 +2,14 @@
    Shared contracts live in ./RightPanelProps; panels never import each other. */
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { AlertTriangle, Anchor, ArrowRight, Check, ChevronDown, CircleHelp, X } from "lucide-react";
+import { AlertTriangle, Check, ChevronDown, CircleHelp, X } from "lucide-react";
 import { finiteExtrema } from "@openfea/core";
 
-import type { DynamicSolverSettings, LoadCase, Material, MeshQuality, ResultField, StructuralResultSummary, Study } from "@openfea/schema";
-import { LOAD_DEFINITIONS } from "@openfea/study-core";
+import type { Material, MeshQuality, ResultField, StructuralResultSummary, Study } from "@openfea/schema";
 
 import type { WorkspaceNotice } from "../../workspaceNotice";
 
 import type { StepId } from "../../state/steps";
-import { directionChoiceText, type LoadDirectionChoice, type LoadDirectionLabel, type LoadType } from "../../loadPreview";
 
 import { type ResolvedResultProbe } from "../../resultSelection";
 
@@ -20,7 +18,6 @@ import { SETTING_HELP, type SettingHelpId, type SettingHelpVisual } from "../../
 
 import { getViewportTooltipPosition } from "../../tooltipPosition";
 import { displayUnitText, forceForUnits, formatDisplayNumber, type UnitSystem } from "../../unitDisplay";
-import type { NextSection } from "../../state/outline";
 
 export const useIsomorphicLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
 
@@ -35,7 +32,6 @@ export function themedPortalRoot(anchor: Element | null): Element {
   return anchor?.closest(".app-shell") ?? document.body;
 }
 
-import { faceSelectionForFace } from "../../namedSelections";
 export function WorkspaceNoticeBanner({ notice, activeStep, onDismiss, onGoToStep }: { notice: WorkspaceNotice; activeStep: StepId; onDismiss?: () => void; onGoToStep?: (step: StepId) => void }) {
   const showStepLink = Boolean(notice.step && notice.step !== activeStep && onGoToStep);
   return (
@@ -55,11 +51,6 @@ export function WorkspaceNoticeBanner({ notice, activeStep, onDismiss, onGoToSte
   );
 }
 
-/** The face's own per-face selection; a managed named selection that contains the face is not it (plan 036 R1.2). */
-export function selectionForFace(study: Study, faceId: string) {
-  return faceSelectionForFace(study, faceId);
-}
-
 export function selectionLabelForPanel(study: Study, selectionRef: string): string {
   return study.namedSelections.find((selection) => selection.id === selectionRef)?.name ?? selectionRef;
 }
@@ -69,7 +60,7 @@ export function selectionLabelForPanel(study: Study, selectionRef: string): stri
  * A panel without a question (Results, where the verdict is the answer) keeps its
  * title as the heading.
  */
-export function Panel({ title, helper, aside, children }: { title: string; helper?: string; aside?: ReactNode; children: ReactNode }) {
+export function Panel({ title, helper, aside, children }: { title: ReactNode; helper?: string; aside?: ReactNode; children: ReactNode }) {
   return (
     <div className="panel-section">
       <div className="panel-header">
@@ -92,33 +83,6 @@ export function meshPresetDescription(preset: MeshQuality) {
 export function formatProbeReading(probe: ResolvedResultProbe): string {
   const value = Number.isFinite(probe.value) ? formatDisplayNumber(probe.value) : "Unavailable";
   return `${value}${probe.units ? ` ${probe.units}` : ""}`;
-}
-
-export function sameLoadDirection(stored: unknown, draft: readonly number[]): boolean {
-  if (!Array.isArray(stored) || stored.length !== 3 || !stored.every((value) => Number.isFinite(value))) return false;
-  const norm = (vector: readonly number[]) => Math.hypot(vector[0] ?? 0, vector[1] ?? 0, vector[2] ?? 0) || 1;
-  const dot = ((stored[0] as number) * (draft[0] ?? 0) + (stored[1] as number) * (draft[1] ?? 0) + (stored[2] as number) * (draft[2] ?? 0)) / (norm(stored as number[]) * norm(draft));
-  return dot > 0.999;
-}
-
-export function structuralLoadCasesForPanel(study: Extract<Study, { type: "static_stress" | "dynamic_structural" }>): LoadCase[] {
-  return study.loadCases?.length
-    ? study.loadCases
-    : [{ id: "case-default", name: "Default", enabled: true, loadIds: study.loads.map((load) => load.id) }];
-}
-
-/** The way to the next section, at the foot of the panel. Results puts its own actions here instead. */
-export function PanelFooter({ next, onNext, slotRef }: { next: NextSection | null; onNext: () => void; slotRef?: (element: HTMLDivElement | null) => void }) {
-  if (slotRef) return <div className="panel-footer" ref={slotRef} />;
-  if (!next) return null;
-  return (
-    <div className="panel-footer">
-      <button className="secondary panel-next" type="button" onClick={onNext}>
-        <span>Next: {next.label}</span>
-        <ArrowRight size={16} aria-hidden="true" />
-      </button>
-    </div>
-  );
 }
 
 export function HelpLabel({ children, helpId }: { children: ReactNode; helpId: SettingHelpId }) {
@@ -284,29 +248,8 @@ export function Collapsible({ title, subtitle, helpId, defaultOpen = false, chil
   );
 }
 
-export function PlacementReadout({ selectedRef, label: labelOverride, fallbackLabel, detail, helpId }: { selectedRef: ReturnType<typeof selectionForFace> | undefined; /** Display form of the selection's label (e.g. in project units); wins over the stored one. */ label?: string; fallbackLabel?: string; detail?: string; helpId?: SettingHelpId }) {
-  const label = labelOverride ?? selectedRef?.geometryRefs[0]?.label ?? fallbackLabel;
-  const chip = (
-    <div className={label ? "placement-chip ready" : "placement-chip"}>
-      {label ? `Selected ${label}${detail ? ` · ${detail}` : ""}` : "No face picked. Click one on the part."}
-    </div>
-  );
-  if (!helpId) return chip;
-  // The placement help used to render as a lone (?) on its own row above the chip.
-  return (
-    <div className="field placement-field">
-      <HelpLabel helpId={helpId}>Placement</HelpLabel>
-      {chip}
-    </div>
-  );
-}
-
 export function materialForId(materialId: string, materials: readonly Material[]): Material | undefined {
   return materials.find((material) => material.id === materialId);
-}
-
-export function SupportIcon() {
-  return <Anchor size={18} strokeWidth={1.8} aria-hidden="true" />;
 }
 
 export function formatDimension(value: number) {
@@ -363,27 +306,4 @@ export function formatNumber(value: number) {
 export function formatSeconds(value: number) {
   if (!Number.isFinite(value)) return "--";
   return `${value.toLocaleString(undefined, { maximumFractionDigits: 6 })} s`;
-}
-
-export function loadTypeLabel(type: LoadType) {
-  return LOAD_DEFINITIONS[type].label;
-}
-
-export function defaultValueForLoadType(type: LoadType) {
-  return LOAD_DEFINITIONS[type].quantities[0]?.defaultValue ?? 0;
-}
-
-/** "Normal" is the face's outward normal, so "Opposite normal" pushes into the face. */
-export function directionOptionLabel(direction: LoadDirectionLabel) {
-  if (direction === "Normal") return "Out of face";
-  if (direction === "Opposite normal") return "Into face";
-  return `Global ${direction}`;
-}
-
-/** The same direction as a phrase for a load's summary line. */
-export function directionPhrase(direction: LoadDirectionChoice) {
-  if (direction === "Normal") return "out of the face";
-  if (direction === "Opposite normal") return "into the face";
-  if (typeof direction !== "string") return `along ${directionChoiceText(direction)}`;
-  return `along global ${direction}`;
 }

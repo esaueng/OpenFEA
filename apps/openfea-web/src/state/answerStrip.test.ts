@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { phaseText } from "./answerStrip";
 import { createDocumentActions } from "./documentActions";
+import { createEntryActions } from "./entryActions";
 import { resultSessionReducer } from "./resultSession";
 import { runInputsSignature } from "./runInputs";
 import { computedResults, dynamicResults, runtimeFor, sampleWorkspace, staticResults } from "./testSupport";
@@ -20,14 +21,15 @@ async function open(type: StudyType = "static_stress", bundle?: ReturnType<typeo
   }
   const studyId = studyOf(store.getState())!.id;
   const strip = () => select.strip(store.getState())!;
-  return { store, studyId, strip, buttons: () => select.answerActions(store.getState()).map(({ label }) => label), rest: () => select.panelActions(store.getState()).map(({ label }) => label), documents: createDocumentActions(runtime) };
+  const documents = createDocumentActions(runtime);
+  return { store, studyId, strip, buttons: () => select.answerActions(store.getState()).map(({ label }) => label), rest: () => select.panelActions(store.getState()).map(({ label }) => label), documents, entries: createEntryActions(runtime, documents) };
 }
 
 describe("before there are results", () => {
   test("names the first thing that is missing and goes there", async () => {
-    const { store, strip, buttons, documents } = await open();
-    for (const { id } of [...studyOf(store.getState())!.constraints]) documents.removeSupport(id);
-    for (const { id } of [...studyOf(store.getState())!.loads]) documents.removeLoad(id);
+    const { store, strip, buttons, entries } = await open();
+    for (const { id } of [...studyOf(store.getState())!.constraints]) entries.remove({ kind: "support", id });
+    for (const { id } of [...studyOf(store.getState())!.loads]) entries.remove({ kind: "load", id });
     expect(strip()).toMatchObject({ sign: "missing", word: "Not ready to run", reason: "1 more to complete." });
     expect(strip().sentence).toMatch(/support/i);
     expect(buttons()).toEqual(["Go to Supports"]);
@@ -36,7 +38,7 @@ describe("before there are results", () => {
   test("says what is wrong with an entry that holds the run back", async () => {
     const { store, strip, documents } = await open();
     const [load] = studyOf(store.getState())!.loads;
-    documents.updateLoad({ ...load!, parameters: { ...load!.parameters, value: -1 } });
+    documents.editStudy("Edit", (study) => ({ study: { ...study, loads: [{ ...load!, parameters: { ...load!.parameters, value: -1 } }] }, message: "Edited." }));
     expect(strip().sentence).toMatch(/^Check the loads\.$/);
     expect(strip().reason).toContain("positive finite magnitude");
   });
@@ -124,8 +126,8 @@ describe("after a run", () => {
   });
 
   test("an edit that leaves something missing says that first, and that the part still shows the last run", async () => {
-    const { store, strip, documents } = await open("static_stress", computedResults("run-1"));
-    for (const { id } of [...studyOf(store.getState())!.loads]) documents.removeLoad(id);
+    const { store, strip, entries } = await open("static_stress", computedResults("run-1"));
+    for (const { id } of [...studyOf(store.getState())!.loads]) entries.remove({ kind: "load", id });
     expect(strip()).toMatchObject({ sign: "missing", reason: "The part still shows the last run." });
   });
 
@@ -137,9 +139,9 @@ describe("after a run", () => {
   });
 
   test("an outdated result of an analysis without a goal says so in the same words", async () => {
-    const { store, strip, documents } = await open("dynamic_structural", dynamicResults("run-1"));
-    documents.updateLoad({ ...studyOf(store.getState())!.loads[0]!, parameters: { ...studyOf(store.getState())!.loads[0]!.parameters, value: 750 } });
-    expect(strip()).toEqual({ sign: "outdated", word: "Outdated", sentence: "L1 changed. The part still shows the last run.", actions: [{ id: "run_again" }] });
+    const { store, strip, entries } = await open("dynamic_structural", dynamicResults("run-1"));
+    entries.setQuantity({ kind: "load", id: studyOf(store.getState())!.loads[0]!.id }, "value", 750);
+    expect(strip()).toEqual({ sign: "outdated", word: "Outdated", sentence: "L1 force set to 750 N. The part still shows the last run.", actions: [{ id: "run_again" }] });
   });
 
   test("an estimate never answers yes or no", async () => {

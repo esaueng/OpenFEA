@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { DisplayFace, DisplayModel, Load } from "@openfea/schema";
-import { loadEffect, pressureActionOnFaces, pressureDirectionText, supportEffect } from "./boundaryEffects";
+import { loadEffect, pressureActionOnFaces, pressureDirectionText, pressureForce, supportEffect } from "./boundaryEffects";
 import { directionForLoadType, directionVectorFor } from "./loadPreview";
 
 const face = (patch: Partial<DisplayFace> = {}): DisplayFace => ({ id: "face", label: "Face", color: "#fff", center: [0, 0, 0], normal: [0, 0, 1], stressValue: 0, area: 1000, surfaceType: "planar", ...patch });
@@ -33,6 +33,20 @@ describe("load effects", () => {
 
   test("a curved face with a chosen direction in place of its mean normal promises no net force", () => {
     expect(loadEffect(pressure(100), [face({ surfaceType: "cylindrical" })], "SI")).toBe("Adds up to 100 N over 1,000 mm². The net force is smaller, because the face is curved.");
+  });
+
+  test("a pressure comes to its net force only where that is known and not the total", () => {
+    const of = (...faces: DisplayFace[]) => { const { newtons, kind } = pressureForce(pressure(100), 100, faces)!; return [kind, Math.round(newtons * 100) / 100]; };
+    expect(of(top)).toEqual(["total", 100]);
+    expect(of(halfCylinder)).toEqual(["net", 63.66]);
+    expect(of(bore)).toEqual(["cancels", 100]);
+    expect(of(face({ surfaceType: "cylindrical" }))).toEqual(["curved", 100]);
+    expect(pressureForce(pressure(100), 100, [face({ area: undefined })])).toBeNull();
+  });
+
+  test("a bolt preload pulls nothing together before it has its opposing face", () => {
+    expect(loadEffect(load("bolt_preload", 100, "N"), [top], "SI")).toBeNull();
+    expect(loadEffect(load("bolt_preload", 100, "N", { secondarySelectionRef: "s" }), [top], "SI")).toBe("Pulls the two faces together with 100 N on each.");
   });
 
   test("a force gives the average pressure, and a traction the total force", () => {

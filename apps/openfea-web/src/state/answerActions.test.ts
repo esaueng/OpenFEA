@@ -125,6 +125,16 @@ describe("a finer mesh as the next step", () => {
     expect(solver.calls).toHaveLength(1);
   });
 
+  test("changes nothing while a field shows what cannot be used", async () => {
+    workspace.edits.register({ commit: vi.fn(), problem: "The force is not a number." });
+    const before = workspace.store.getState().document;
+    doAnswerAction(workspace, { id: "use_finer_mesh" });
+    await settled();
+    expect(workspace.store.getState().document).toBe(before);
+    expect(workspace.store.getState().messages.status).toBe("Correct what is typed first. The force is not a number.");
+    expect(solver.calls).toHaveLength(0);
+  });
+
   test("changes nothing while a run cannot start, and opens the mesh", async () => {
     workspace.store.update((state) => patchSlice(state, "mesh", { convergence: { studyId: activeStudyOf(workspace).id, progress: "Solving." } }));
     const before = workspace.store.getState().document;

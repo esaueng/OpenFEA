@@ -13,7 +13,6 @@ import {
   shouldCreateUploadedFacePlaceholder,
   stepFaceIdFromPickObject,
   stepPreviewMeshIndexFor,
-  toggleAdditionalRef,
   VIEWER_CLICK_DRAG_THRESHOLD_PX,
   workingSelectionFaceIds,
   type FaceSelectionLookup,
@@ -173,14 +172,6 @@ describe("working face selection", () => {
     expect(pick(bound, "A", "replace").selection).toEqual({ primaryFaceId: "A", extraRefs: [], namedSelectionId: null });
     expect(pick(bound, "C", "toggle").selection.namedSelectionId).toBeNull();
     expect(pick(bound, "C", "replace").selection.namedSelectionId).toBeNull();
-    expect(toggleAdditionalRef(bound, "sel-D").namedSelectionId).toBeNull();
-  });
-
-  test("the checklist toggles the same additional refs as Ctrl-click", () => {
-    const state = toggleAdditionalRef(toggleAdditionalRef(EMPTY_WORKING_SELECTION, "sel-B"), "sel-C");
-    expect(state.extraRefs).toEqual(["sel-B", "sel-C"]);
-    expect(pick({ ...state, primaryFaceId: "A" }, "C", "toggle").selection.extraRefs).toEqual(["sel-B"]);
-    expect(toggleAdditionalRef(state, "sel-B").extraRefs).toEqual(["sel-C"]);
   });
 
   test("expands refs to faces without duplicates and highlights every selected face", () => {

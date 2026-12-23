@@ -1,6 +1,5 @@
 import { describe, expect, test } from "vitest";
-import type { Study } from "@openfea/schema";
-import type { LoadType } from "../loadPreview";
+import type { Study, SupportedLoadType } from "@openfea/schema";
 import type { ViewerLoadMarker } from "../workspaceViewTypes";
 import { createDocumentActions } from "./documentActions";
 import { resultSessionReducer } from "./resultSession";
@@ -106,10 +105,12 @@ describe("what the viewer and the panels are given", () => {
   });
 
   test("a click on the rim of a hole picks its wall for the load whose form is open, not for the type of the next one", async () => {
-    const { select, state, store } = await solved();
-    const picks = (step: "supports" | "loads", loadType: LoadType, editedType?: LoadType) => {
+    const { select, state, store, documents } = await solved();
+    const picks = (step: "supports" | "loads", nextType: SupportedLoadType, openType?: SupportedLoadType) => {
       const [load] = activeStudyOf({ store }).loads;
-      store.update((current) => ({ ...patchSlice(current, "navigation", { activeStep: step }), drafts: { ...current.drafts, loadType, loadEdit: editedType ? { ...load!, type: editedType } : null } }));
+      if (openType) documents.editStudy("Edit", (study) => ({ study: { ...study, loads: [{ ...load!, type: openType }] } as Study, message: "Edited." }));
+      const openEntry = openType ? { kind: "load" as const, id: load!.id } : null;
+      store.update((current) => patchSlice(patchSlice(current, "navigation", { activeStep: step, openEntry }), "drafts", { nextType }));
       return select.holeWallPicking(state());
     };
     expect(picks("supports", "force")).toBe(true);

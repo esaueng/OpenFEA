@@ -8,8 +8,8 @@
 //   imports), and a `faceset:v1:` fingerprint that lists each face's own
 //   fingerprint in `geometryRefs` order.
 // - The per-face selections the app creates for every face
-//   (`selection-<faceId>`) are unchanged; they remain the "Additional faces"
-//   options and the target of single-face picks.
+//   (`selection-<faceId>`) are unchanged; they are what a support or load
+//   refers to for each face that was picked by itself.
 // - A support or load reuses a named selection by naming its id as
 //   `selectionRef`. Every consumer that already unions `selectionRef` +
 //   `selectionRefs` over all `geometryRefs` (adapter, tints, report) acts on

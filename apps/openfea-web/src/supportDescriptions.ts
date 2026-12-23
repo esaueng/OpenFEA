@@ -40,7 +40,7 @@ export function fixedSupportParameters(parameters: Record<string, unknown>, comp
   return ordered.length < SUPPORT_COMPONENTS.length ? { ...rest, components: ordered } : rest;
 }
 
-export type SymmetryFaceCheck =
+type SymmetryFaceCheck =
   | { ok: true; component: SupportComponent }
   | { ok: false; message: string };
 
@@ -88,11 +88,6 @@ export function displayFacesForEntry(study: Pick<Study, "namedSelections">, disp
   });
   // Selections can overlap; the solver still loads each face once.
   return [...new Set(faceIds)].flatMap((id) => displayModel.faces.filter((face) => face.id === id));
-}
-
-/** The faces an entry would act on with `face` as its first one, beside its additional selections. */
-export function displayFacesWithFirst(study: Pick<Study, "namedSelections">, displayModel: Pick<DisplayModel, "faces">, face: DisplayFace, selectionRefs: string[] = []): DisplayFace[] {
-  return [face, ...displayFacesForEntry(study, displayModel, { selectionRef: "", selectionRefs }).filter(({ id }) => id !== face.id)];
 }
 
 /**

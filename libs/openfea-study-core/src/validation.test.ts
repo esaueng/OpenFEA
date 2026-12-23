@@ -65,6 +65,16 @@ describe("validateStaticStressStudy", () => {
     ]);
   });
 
+  it("says what is missing, and tells a load without a size from one with a wrong size", () => {
+    const load = (id: string, parameters: Record<string, unknown>) => ({ id, type: "force" as const, selectionRef: "face", parameters: { direction: [0, -1, 0], units: "N", ...parameters }, status: "complete" as const });
+    const problems = (study: Study) => validateStudy(study).map(({ message, step, entryId, missing }) => ({ message, step, entryId, missing }));
+    expect(problems({ ...readyStudy, loads: [load("no-size", {}), load("wrong-size", { value: -1 })] })).toEqual([
+      { message: "Load no-size has no force yet.", step: "loads", entryId: "no-size", missing: "size" },
+      { message: "Load wrong-size needs a positive finite magnitude.", step: "loads", entryId: "wrong-size", missing: undefined }
+    ]);
+    expect(problems({ ...readyStudy, materialAssignments: [], constraints: [], loads: [] }).map(({ step, missing }) => [step, missing])).toEqual([["material", "material"], ["supports", "support"], ["loads", "load"]]);
+  });
+
   it("requires each load to belong to exactly one structurally shared load case", () => {
     const study: Study = {
       ...readyStudy,
@@ -175,6 +185,8 @@ describe("validateStaticStressStudy", () => {
     };
 
     expect(validateStaticStressStudy(advanced)).toEqual([]);
+    const alone: Study = { ...advanced, loads: [{ id: "preload", type: "bolt_preload", selectionRef: "face", parameters: { value: 10, direction: [1, 0, 0] }, status: "complete" }] };
+    expect(validateStaticStressStudy(alone).map((diagnostic) => diagnostic.message)).toEqual(["Load preload has no opposing face yet."]);
     const dynamic = {
       ...advanced,
       name: "Dynamic",
