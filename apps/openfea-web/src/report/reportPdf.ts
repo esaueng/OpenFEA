@@ -19,8 +19,9 @@ const UNAVAILABLE_HEIGHT = 20;
 const PICTURE_MIN_HEIGHT = 60;
 const PICTURE_MAX_HEIGHT = 82;
 /** Tables up to this height stay on one page. */
-const SHORT_TABLE = 50;
+const SHORT_TABLE = 60;
 const HEADING_HEIGHT = 9;
+const SUBHEADING_HEIGHT = 6;
 /** Plot area of a curve, the room its value labels take on the left and its frequency labels below. */
 const CHART_HEIGHT = 52;
 const CHART_LABEL_WIDTH = 14;
@@ -123,7 +124,7 @@ class PdfReport {
     for (const figure of figures.slice(1)) this.figure(figure);
     for (const chart of charts) this.chart(chart);
     if (loadCapacity.length) this.subsection("Load capacity (reverse check)", keyValues(loadCapacity, loadCapacityNote));
-    for (const { title, table } of analysisTables) this.subsection(title, table);
+    for (const { title, table } of analysisTables) this.subsection(title, table, { columns: table.headers.length === 6 ? [0.31, 0.14, 0.12, 0.17, 0.15, 0.11] : undefined });
     if (naturalFrequencies) this.subsection("Natural frequencies", naturalFrequencies);
     if (massParticipation) this.subsection("Modal mass participation", massParticipation);
   }
@@ -133,8 +134,9 @@ class PdfReport {
     const picture = { ...boundaryFigure, caption: `${boundaryFigure.title}. ${boundaryFigure.caption}` };
     const height = this.captionHeight(picture) + pictureHeight(picture.png, this.contentWidth, PICTURE_MIN_HEIGHT);
     // Without room for the picture, the tables fill the page and it follows them.
-    const isPictureFirst = this.fits(HEADING_HEIGHT + height) || !this.fits(HEADING_HEIGHT + SHORT_TABLE);
-    this.heading("How it is held and loaded", isPictureFirst ? height : SHORT_TABLE);
+    const tableHeight = this.keepTogether(this.createTable(supports)) + SUBHEADING_HEIGHT;
+    const isPictureFirst = this.fits(HEADING_HEIGHT + height) || !this.fits(HEADING_HEIGHT + tableHeight);
+    this.heading("How it is held and loaded", isPictureFirst ? height : tableHeight);
     if (isPictureFirst) this.figure(picture);
     this.subsection("Supports", supports);
     this.subsection("Loads", loads);
@@ -212,7 +214,7 @@ class PdfReport {
   }
 
   private subsection(title: string, table: ReportTable, options?: TableOptions): void {
-    this.ensureSpace(this.keepTogether(this.createTable(table, options)) + 6);
+    this.ensureSpace(this.keepTogether(this.createTable(table, options)) + SUBHEADING_HEIGHT);
     this.text(title, REPORT_LAYOUT.margin, this.y + 3, REPORT_TYPE.body, REPORT_THEME.ink, "bold");
     this.y += 4.5;
     this.table(table, options);
@@ -226,11 +228,11 @@ class PdfReport {
     this.y += 6.5;
   }
 
-  /** What of a table has to stay on one page: all of a short one, or its head and first row. */
+  /** What of a table has to stay on one page: all of a short one, or its head and first rows. */
   private keepTogether({ head, body, foot }: ReturnType<typeof __createTable>): number {
     const height = (rows: ReadonlyArray<{ height: number }>) => rows.reduce((sum, row) => sum + row.height, 0);
     const whole = height([...head, ...body, ...foot]);
-    return whole <= SHORT_TABLE ? whole : height([...head, ...body.slice(0, 1)]);
+    return whole <= SHORT_TABLE ? whole : height([...head, ...body.slice(0, 3)]);
   }
 
   private createTable({ headers, rows, emptyMessage, mainRow, footnote }: ReportTable, { columns, stateColumn }: TableOptions = {}) {

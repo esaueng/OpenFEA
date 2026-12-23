@@ -61,6 +61,7 @@ import {
   geometryFilesTable,
   geometryRows,
   humanize,
+  selectionLabel,
   loadTable,
   manufacturingTable,
   materialTable,
@@ -208,7 +209,7 @@ function structuralReportData(input: BuildReportDataInput, summary: StructuralRe
     ...(summary.frequencyResponse ? { charts: [frequencyResponseChart(summary.frequencyResponse)] } : {}),
     analysisTables: [
       ...(summary.frequencyResponse ? [frequencyResponseTable(summary.frequencyResponse)] : []),
-      ...(summary.nonlinear ? nonlinearTables(summary.nonlinear, input.unitSystem) : [])
+      ...(summary.nonlinear ? nonlinearTables(summary.nonlinear, input.study, input.unitSystem) : [])
     ],
     results: [
       ...(shownCase ? [shownCase] : []),
@@ -267,7 +268,7 @@ function frequencyResponseTable(response: FrequencyResponseSummary): ReportAnaly
 }
 
 /** Contact forces and yielding of a nonlinear static result, whose quantities are stored in N, mm and MPa. */
-function nonlinearTables({ loadSteps, loadFraction, contacts, plasticity }: NonlinearSummary, unitSystem: UnitSystem): ReportAnalysisTable[] {
+function nonlinearTables({ loadSteps, loadFraction, contacts, plasticity }: NonlinearSummary, study: Study, unitSystem: UnitSystem): ReportAnalysisTable[] {
   const inUnits = ({ value, units }: { value: number; units: string }) => formatResultMetric(value, units);
   const tables: ReportAnalysisTable[] = [{
     title: "Nonlinear solution",
@@ -289,7 +290,7 @@ function nonlinearTables({ loadSteps, loadFraction, contacts, plasticity }: Nonl
       table: {
         headers: ["Pair", "Force", "Area touching", "Highest pressure", "Largest gap", "Sliding"],
         rows: contacts.map((contact) => [
-          `${humanize(contact.source)} on ${humanize(contact.target)}`,
+          `${selectionLabel(study, contact.source)} on ${selectionLabel(study, contact.target)}`,
           inUnits(forceForUnits(Math.hypot(...contact.force), "N", unitSystem)),
           contact.totalArea > 0 ? formatPercent(contact.areaInContact / contact.totalArea) : MISSING,
           inUnits(stressForUnits(contact.maximumPressure, "MPa", unitSystem)),
@@ -471,7 +472,7 @@ function computedLine(mesh: readonly ReportRow[], solver: readonly ReportRow[], 
     elementType && lowerFirst(elementType),
     // The label of any other result stands under the sentence.
     classifyResultProvenance(summary.provenance) === "production_fea" ? valueOf(solver, "Solver") : solverVersion(summary) !== MISSING && `solver version ${solverVersion(summary)}`,
-    solvedOn && `computed on ${solvedOn}`
+    solvedOn && `computed on ${solvedOn.replace(" ", "\u00a0")}`
   ].filter(Boolean).join(" · ");
 }
 
@@ -674,8 +675,7 @@ function transientRows(summary: StructuralResultSummary): ReportRow[] {
   if (!transient) return [];
   return [
     { label: "Frames", value: String(transient.frameCount) },
-    // Already converted with maxDisplacementUnits by resultSummaryForUnits (it has no unit of its own).
-    { label: "Peak displacement", value: `${formatResultMetric(transient.peakDisplacement, summary.maxDisplacementUnits)} at ${formatSeconds(transient.peakDisplacementTimeSeconds)}` }
+    { label: "Time of the peak displacement", value: formatSeconds(transient.peakDisplacementTimeSeconds) }
   ];
 }
 

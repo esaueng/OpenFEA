@@ -258,7 +258,7 @@ describe("buildReportData", () => {
     expect(solver["Solved on"]).toMatch(/^2026-07-\d\d \d\d:\d\d$/);
     expect(solver["Solver method"]).toBe("Linear static");
     expect(data.resultQuality.rows.find(([label]) => label === "Solver residual")?.[1]).toBe("7.0e-11");
-    expect(data.computed).toMatch(/^557 nodes · 1,605 elements · linear tetrahedra \(Tet4\) · OpenFEA Core Local \(in-browser\), version 0\.2\.0 · computed on 2026-07-\d\d \d\d:\d\d$/);
+    expect(data.computed).toMatch(/^557 nodes · 1,605 elements · linear tetrahedra \(Tet4\) · OpenFEA Core Local \(in-browser\), version 0\.2\.0 · computed on 2026-07-\d\d\s\d\d:\d\d$/);
     expect(data.results).toContainEqual({ label: "Averaged stress at the same node", value: "120 MPa" });
     expect(data.results).toContainEqual({ label: "Peak stress location (solver axes)", value: "X 12.5, Y 17, Z 8 mm" });
     // A record replaces the mesh saved with the study, which may have been regenerated since.
@@ -683,13 +683,10 @@ describe("buildReportData", () => {
     expect(data.keyResults.at(-1)?.label).toBe("Reaction force, final frame");
     expect(data.loadCapacity.map((row) => row.label).join()).not.toContain("applied load");
     expect(data.transientResults).toContainEqual({ label: "Frames", value: "11" });
-    expect(data.transientResults).toContainEqual({ label: "Peak displacement", value: "0.184 mm at 0.08 s" });
-    // US report: the peak shares maxDisplacementUnits, so it converts with it.
+    expect(data.transientResults).toContainEqual({ label: "Time of the peak displacement", value: "0.08 s" });
     const us = report({ study: dynamicStudy, resultSummary: dynamicSummary, resultFields: dynamicFields, unitSystem: "US" });
-    const peak = us.transientResults.find((row) => row.label === "Peak displacement")?.value ?? "";
-    expect(peak).toMatch(/ in at 0\.08 s$/);
-    expect(peak).not.toContain("0.184");
-    expect(us.keyResults.find((row) => row.label === "Peak displacement over time")?.value).toBe(peak.replace(" at 0.08 s", ""));
+    expect(data.keyResults).toContainEqual({ label: "Peak displacement over time", value: "0.184 mm" });
+    expect(us.keyResults).toContainEqual({ label: "Peak displacement over time", value: "0.007244 in" });
     expect(data.figures[0]!.legend.max).toBe("142 MPa");
     expect(data.figures[0]!.caption).toContain("Automatically selected peak von Mises stress frame (frame 2 of 3, 0.0400 s)");
     expect(data.figures[1]!.caption).toContain("Automatically selected peak displacement magnitude frame (frame 3 of 3, 0.0800 s)");
@@ -1077,12 +1074,13 @@ describe("report sections of the newer analyses", () => {
   });
 
   test("a nonlinear static result states contact and yielding, and does not scale its load", () => {
-    const data = report({ study: base, resultSummary: nonlinearSummary });
+    const pin = { ...base.namedSelections[0]!, id: "selection-pin", name: "Pin surface" };
+    const data = report({ study: { ...base, namedSelections: [...base.namedSelections, pin] }, resultSummary: nonlinearSummary });
     expect(data.statement.word).toMatch(/^(Probably|Undecided|No)$/);
     expect(data.statement.sentence).toMatch(/^Safety factor /);
     const [solution, contact] = data.analysisTables!;
     expect(solution!.table.rows).toEqual([["Load carried", "100%"], ["Load steps", "8"], ["Largest plastic strain", "1.2%"], ["Yielded elements", "14 of 9,000"]]);
-    expect(contact!.table.rows[0]!.slice(1)).toEqual(["480 N", "25%", "42 MPa", "0.05 mm", "20%"]);
+    expect(contact!.table.rows[0]).toEqual(["Pin surface on selection-bore", "480 N", "25%", "42 MPa", "0.05 mm", "20%"]);
     expect(rows(data).some((row) => /allowable|capacity/i.test(row) && /\d N/.test(row))).toBe(false);
   });
 });

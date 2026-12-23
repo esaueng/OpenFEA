@@ -213,7 +213,7 @@ function assignmentProcess(material: Material, parameters: Record<string, unknow
   return processId ? manufacturingProcessForId(processId) : undefined;
 }
 
-function selectionLabel(study: Study, selectionRef: string): string {
+export function selectionLabel(study: Study, selectionRef: string): string {
   return study.namedSelections.find((selection) => selection.id === selectionRef)?.name ?? selectionRef ?? MISSING;
 }
 
