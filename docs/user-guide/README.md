@@ -535,7 +535,9 @@ differ only in the mesh. Run the study, change the mesh and run it again, or pre
 button there: it names the mesh that is worth trying next. The table then has both
 runs side by side, with each natural frequency or load factor, the largest movement or
 the temperatures, and how much each changed. Runs that are far apart ask for a third,
-finer one. The answer above the part uses the same comparison.
+finer one. Two meshes of nearly the same size show nothing about each other: the button
+then names an element size that differs enough. The answer above the part uses the same
+comparison.
 
 ### Solver settings
 
@@ -751,23 +753,24 @@ At the view you also find:
 ### The table of the analysis
 
 Most analyses have a table of their own, the first in the row of
-[tables](#the-workspace) at the bottom. It opens by itself after the first run of a
-study. After that it stays open or closed as you leave it, and on a phone it
-stays closed until you open it.
+[tables](#the-workspace) at the bottom. It opens by itself after the first run,
+unless you have opened or closed a table before, and is then as high as what is in it.
+After that it stays as you leave it. On a phone it stays closed until you open it.
 
 | Table | Has |
 | - | - |
 | **Buckling shapes** | At how many times the load each shape buckles, the load then, and where the material yields between them. Shapes after that line do not count: the material gives way first |
 | **Natural frequencies** | Each frequency, how far it is from the band you want to keep free, how the part moves and what share of the mass moves along X, Y and Z |
 | **Frequencies** | The largest movement at each frequency as a curve, with the goal as a dashed line and the natural frequencies beside it |
-| **Over time** | A curve of the quantity on the part, with a dot for each saved moment, and the moments beside it. Every point you pin on the part has a column |
+| **Over time** | A curve of the quantity on the part, with a dot for each saved moment, and the moments beside it. Every point you pin on the part has a column. A stress that is kept on the surface only is marked as averaged there |
 | **Contacts** | For static stress with contacts that can open: what each carries, how much of it touches, the highest pressure, the largest gap and how much slides |
 
 Click a shape or a moment, or go through them with the arrow keys, and the part
 shows it. The bar and the row under the part follow, and the table follows them.
-Point at a curve or use the arrow keys on it to read it. A contact marks its two
-faces on the part. While you [compare](#compare-two-runs-or-load-cases) two runs, a shape or
-a moment takes you back to the open result.
+Point at the curve of the frequencies to read it, press on the one over time to go to
+a moment, or use the arrow keys on either. A contact marks its two faces on the part.
+While you [compare](#compare-two-runs-or-load-cases) two runs, a shape or a moment
+takes you back to the open result.
 
 In a narrow window **Curve** and **Numbers** take turns.
 
