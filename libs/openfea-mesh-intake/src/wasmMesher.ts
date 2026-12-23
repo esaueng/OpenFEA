@@ -1135,7 +1135,7 @@ async function inspectStepGeometrySession(
         surfaceMeshValid: false,
         repairable: false,
         issue: "import_failed",
-        message: `STEP geometry could not be imported: ${messageOf(error)}`
+        message: `This STEP file could not be read. It may be damaged; export it again. (${messageOf(error)})`
       } };
     }
 
