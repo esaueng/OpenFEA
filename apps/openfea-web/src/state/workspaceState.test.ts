@@ -148,6 +148,27 @@ describe("what holds between the parts of the workspace", () => {
     expect(runtime.store.getState().selection.extraRefs).toEqual([]);
   });
 
+  test.each<[string, Partial<WorkspaceState["drafts"]>[]]>([
+    ["at once", [{ loadType: "force" }]],
+    ["after another value was typed for one more", [{ loadValue: 700 }, { loadType: "force" }]],
+    ["by a command", [{ ...NEW_LOAD, loadType: "pressure", loadValue: 100 }]]
+  ])("the rest of a hole that has its bearing load is not taken over by a load of another type, chosen %s", async (_name, changes) => {
+    const runtime = runtimeFor(await sampleWorkspace("static_stress", { navigation: { activeStep: "loads" }, drafts: { loadType: "bearing_load" } }));
+    runtime.store.update((state) => patchSlice(state, "selection", { primaryFaceId: "face-web-front", extraRefs: ["selection-base-face"] }));
+    createDocumentActions(runtime).addLoad("bearing_load", 500, "selection-web-face", "-Z", { selectionRefs: ["selection-base-face"] });
+    for (const change of changes) {
+      expect(runtime.store.getState().selection.extraRefs).toEqual(["selection-base-face"]);
+      runtime.store.update((state) => patchSlice(state, "drafts", change));
+    }
+    expect(runtime.store.getState().selection).toMatchObject({ primaryFaceId: "face-web-front", extraRefs: [] });
+  });
+
+  test("faces ticked for a load stay ticked on the way through the list of types, past the bearing load", async () => {
+    const runtime = runtimeFor(await sampleWorkspace("static_stress", { navigation: { activeStep: "loads" }, selection: { primaryFaceId: "face-web-front", extraRefs: ["selection-base-face"] } }));
+    for (const loadType of ["pressure", "bearing_load", "surface_traction"] as const) runtime.store.update((state) => patchSlice(state, "drafts", { loadType }));
+    expect(runtime.store.getState().selection.extraRefs).toEqual(["selection-base-face"]);
+  });
+
   describe("the settings of a load", () => {
     const remote = { loadType: "remote_force", loadValue: 2000, loadDirection: "+X" } as const;
     async function inLoads() {
