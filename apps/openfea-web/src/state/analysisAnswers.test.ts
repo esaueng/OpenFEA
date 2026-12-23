@@ -1,3 +1,4 @@
+import { structuredBlockGrid } from "@openfea/core-adapter";
 import { STUDY_TYPES } from "@openfea/study-core";
 import type { ResultField, RunVariantResult, Study, StudyGoal } from "@openfea/schema";
 import { describe, expect, test } from "vitest";
@@ -356,10 +357,21 @@ describe("another mesh of the same setup", () => {
     ["another study", [{ ...other, studyId: "study-other" }]],
     ["a record of an earlier version", [{ ...other, setupFingerprint: undefined }, { ...other, runId: "run-older", mesh: { nodes: 10, elements: 100 } }]],
     ["other elements", [{ ...other, mesh: { ...other.mesh!, elementType: "Tet4" } }]],
-    ["almost the same size", [{ ...other, mesh: { ...other.mesh!, elements: 6_000 } }]],
     ["the same run once more", [recordOf("modal5", setup, "run-before")]]
   ])("is not %s", (_name, records) => {
     expect(answerWith(...records)).toMatchObject({ kind: "probably", line: "It was solved on one mesh only." });
+  });
+
+  test("is not one of almost the same size, and then the next run takes a size that differs", () => {
+    const alike = [{ ...other, mesh: { ...other.mesh!, elements: 6_000 } }];
+    expect(answerWith(...alike)).toMatchObject({ kind: "probably", line: "The meshes of its runs are nearly the same size, so they show nothing about each other." });
+    // The cells of the column are longer along it, and a size from their longest side came out coarser, or alike once more.
+    const medium = onPreset("medium");
+    const { buttons } = analysisAnswerFor({ ...medium, project: [...alike, now].reduce(withRunRecord, setup.project), result: { runId: "run-now", summary, fields: [], variants: [], variantRefs: [], activeVariantId: "", outdatedBy: null } })!;
+    expect(buttons).toEqual([{ action: { id: "run_on_mesh", preset: "medium", targetSizeMm: expect.any(Number) }, label: expect.stringMatching(/^Run with [\d.]+ mm elements$/) }]);
+    const { action } = buttons[0]!;
+    const elements = (meshSettings: Parameters<typeof structuredBlockGrid>[1]) => structuredBlockGrid(setup.displayModel, meshSettings).elements;
+    expect(elements(action as { preset: "medium"; targetSizeMm: number })).toBeGreaterThan(1.1 ** 3 * elements({ preset: "medium" }));
   });
 
   test("is not a record from a project file, which can be run again", () => {

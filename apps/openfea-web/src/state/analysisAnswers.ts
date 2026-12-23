@@ -1,3 +1,4 @@
+import { geometrySourceForStudy, structuredBlockGrid } from "@openfea/core-adapter";
 import { classifyResultProvenance, isStructuralResultSummary } from "@openfea/schema";
 import type { DisplayModel, Project, ResultSummary, RunHistoryRecord, RunVariantRef, Study, StudyGoal } from "@openfea/schema";
 import { formatPercent } from "../meshConvergenceAnalysis";
@@ -369,14 +370,28 @@ function notCompared({ record, refused }: ReturnType<typeof secondMesh>): string
   if (refused === "this") return "This mesh has too many poorly shaped elements to compare it with another.";
   if (refused === "other") return "The other mesh has too many poorly shaped elements to compare with.";
   if (refused === "file") return "The run on the other mesh came with a project file. Run it again to compare.";
+  if (refused === "alike") return "The meshes of its runs are nearly the same size, so they show nothing about each other.";
   return "It was solved on one mesh only.";
 }
 
-/** Solves the mesh of a run from a file again, where its record names a preset; else the next finer one. */
-function otherMeshButton({ fromFile }: ReturnType<typeof secondMesh>, run: SolvedRun): AnalysisButton {
+/** Solves the mesh of a run from a file again, where its record names a preset; else the next finer one, by its size where the presets come out alike. */
+function otherMeshButton({ fromFile, refused }: ReturnType<typeof secondMesh>, run: SolvedRun): AnalysisButton {
+  const sizeMm = refused === "alike" ? elementSizeMm(run) : undefined;
+  if (sizeMm !== undefined) {
+    const finer = finerMeshSizing({ preset: run.study.meshSettings.preset, targetSizeMm: sizeMm })!;
+    return { action: { id: "run_on_mesh", ...finer }, label: finerMeshLabel(finer, run.unitSystem) };
+  }
   const name = fromFile?.setup.find(({ key }) => key === "mesh")?.parts[0];
   const preset = MESH_PRESETS.find((candidate) => candidate === name);
   return preset ? { action: { id: "run_on_mesh", preset }, label: finerMeshLabel({ preset }, run.unitSystem) } : finerMeshButton(run);
+}
+
+/** The cells of a plain block can be longer one way, and the mean of their sides says how fine it is. */
+function elementSizeMm({ summary, study, displayModel }: SolvedRun): number | undefined {
+  if (geometrySourceForStudy(study, displayModel)?.kind !== "structured_block") return summary.solveRecord?.mesh.elementSizeMm;
+  const { x, y, z, units } = displayModel.dimensions!;
+  const [along, across, up] = structuredBlockGrid(displayModel, study.meshSettings).divisions;
+  return Math.cbrt((x * y * z) / (along * across * up)) * (units === "m" ? 1000 : 1);
 }
 
 /* ---- The list of checks ---- */

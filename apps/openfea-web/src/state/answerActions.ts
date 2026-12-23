@@ -145,7 +145,7 @@ function act(workspace: ActionWorkspace, action: StripAction): void {
       const finer = finerMeshSizing(studyOf(state)!.meshSettings, action.beyondCheck);
       return finer && select.canRun(state) ? runWith(() => documents.setMeshSizing(finer)) : open("mesh");
     }
-    case "run_on_mesh": return runWith(() => documents.setMeshSizing({ preset: action.preset }));
+    case "run_on_mesh": return runWith(() => documents.setMeshSizing({ preset: action.preset, targetSizeMm: action.targetSizeMm }));
     case "run_with_settings": return runWith(() => documents.updateSolverSettings(action.settings));
     case "edit_setting": return openField("run", `input[name="${action.key}"]`);
     case "edit_support": return entries.open({ kind: "support", id: action.entryId }, true);

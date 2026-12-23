@@ -50,7 +50,7 @@ export type CheckState = "ok" | "info" | "assumed" | "open" | "concern";
 export type AnalysisAction =
   | AnswerAction
   | { id: "run_with_settings"; settings: SolverSettingsPatch }
-  | { id: "run_on_mesh"; preset: MeshQuality }
+  | { id: "run_on_mesh"; preset: MeshQuality; targetSizeMm?: number }
   | { id: "edit_setting"; key: SolverSettingKey | "dampingMeasured" }
   | { id: "edit_support"; entryId: string }
   | { id: "judge_by_movement" | "set_goal" }

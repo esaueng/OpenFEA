@@ -17,7 +17,7 @@ export interface MeshSizing {
 const FINER_SIZE_RATIO = 0.7;
 
 /** The next finer mesh, or null past the finest preset, where only a typed or local size goes further. A preset that a check with finer meshes solves shows nothing new after it. */
-export function finerMeshSizing({ preset, targetSizeMm }: Study["meshSettings"], beyondCheck = false): MeshSizing | null {
+export function finerMeshSizing({ preset, targetSizeMm }: MeshSizing | Study["meshSettings"], beyondCheck = false): MeshSizing | null {
   if (targetSizeMm !== undefined) return { preset, targetSizeMm: Number((FINER_SIZE_RATIO * targetSizeMm).toPrecision(2)) };
   const last = Math.max(MESH_PRESETS.indexOf(preset), beyondCheck ? MESH_PRESETS.indexOf("fine") : 0);
   const finer = MESH_PRESETS[last + 1];
