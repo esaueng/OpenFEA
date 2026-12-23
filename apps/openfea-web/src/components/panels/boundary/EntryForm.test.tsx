@@ -624,6 +624,17 @@ describe("a support", () => {
     expect(screen.queryByRole("group", { name: "Held directions" })).toBeNull();
   });
 
+  test("Enter goes on to the stiffness that is still missing, and stays when none is", () => {
+    openSupport(["FS 1", "elastic_support", { units: "N/m^3" }]);
+    field("Normal stiffness").focus();
+    type("Normal stiffness", "5");
+    fireEvent.keyDown(field("Normal stiffness"), { key: "Enter" });
+    expect(document.activeElement).toBe(field("Tangential stiffness"));
+    type("Tangential stiffness", "2");
+    fireEvent.keyDown(field("Tangential stiffness"), { key: "Enter" });
+    expect(document.activeElement).toBe(field("Tangential stiffness"));
+  });
+
   test("an elastic one has both stiffnesses in the project's unit and says what it approximates", () => {
     const app = openSupport(["FS 1", "elastic_support", { normalStiffness: 5e7, tangentialStiffness: 2.5e7, units: "N/m^3" }]);
     expect([field("Normal stiffness").value, field("Tangential stiffness").value]).toEqual(["0.05", "0.025"]);

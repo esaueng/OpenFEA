@@ -98,7 +98,7 @@ function missingGaps(study: Study, missing: StudyGap, found: readonly StudyDiagn
     case "face": return found.map(({ entryId }) => {
       const { ref, name, step } = entryPlace(study, entryId!);
       const task = `Choose the face ${name} pulls against`;
-      return { id: `face:${entryId}`, missing, task, taskOfEntry: OPPOSING_FACE_TASK, question: `${task}.`, detail: `Open ${name} and Ctrl/Cmd-click that face, or choose it in the form.`, step, entry: ref };
+      return { id: `face:${entryId}`, missing, task, taskOfEntry: OPPOSING_FACE_TASK, question: `${task}.`, detail: `Ctrl/Cmd-click that face while ${name} is open, or choose it in the form.`, step, entry: ref };
     });
   }
 }
