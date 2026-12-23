@@ -599,6 +599,26 @@ const StructuralResultSettingsSchema = z.object({
   safetyFactorBasis: SafetyFactorBasisSchema.optional().catch(undefined)
 });
 
+/**
+ * What a static study asks of the part. A quantity that is absent is not asked
+ * for, so an empty goal asks for nothing. The safety factor is on the study's
+ * `safetyFactorBasis`.
+ */
+export const StudyGoalSchema = z.object({
+  safetyFactor: z.number().positive().optional(),
+  maxDisplacementMm: z.number().positive().optional()
+});
+
+/**
+ * The one open point the user accepts, and why. It holds for the setup with
+ * this fingerprint: every input of a run but the mesh.
+ */
+export const AcceptedPointSchema = z.object({
+  point: z.enum(["corner", "held_edge"]),
+  reason: z.string().trim().min(1).max(500),
+  setupFingerprint: z.string().max(64)
+});
+
 const StructuralVariantSchema = z.object({
   loadCases: z.array(LoadCaseSchema).min(1).max(MAX_LOAD_CASES).optional(),
   loadCombinations: z.array(LoadCombinationSchema).max(MAX_LOAD_COMBINATIONS).optional()
@@ -606,6 +626,9 @@ const StructuralVariantSchema = z.object({
 
 const StaticStudyBaseSchema = StudyBaseSchema.merge(StructuralVariantSchema).merge(StructuralResultSettingsSchema).extend({
   type: z.literal("static_stress"),
+  /** Absent in every project saved before it existed; the app then asks for its starting goal and says so. */
+  goal: StudyGoalSchema.optional().catch(undefined),
+  acceptedPoint: AcceptedPointSchema.optional().catch(undefined),
   solverSettings: StaticSolverSettingsSchema
 });
 export const StaticStudySchema = StaticStudyBaseSchema.superRefine((study, context) => validateStructuralVariants(study, context, true));
@@ -800,6 +823,35 @@ function validateStructuralVariants(
   }
 }
 
+const StressRegionPeakSchema = z.object({
+  /** Highest unaveraged von Mises stress of an element, in the stress units of the summary or rung that holds it. */
+  stress: z.number().nonnegative(),
+  /** Yield strength over that stress. Absent where one of them is unknown or zero. */
+  safetyFactor: z.number().positive().optional(),
+  /** In the solver frame, in millimetres. */
+  pointMm: Vec3Schema
+});
+
+const OpenRegionPeakSchema = StressRegionPeakSchema.extend({
+  /** How far from the corner or edge the rest of the part starts, in millimetres. */
+  bandMm: z.number().nonnegative(),
+  /** The elements here are larger than the wall is thick, so the rest of the part beside them may be stressed higher than it reads. */
+  meshTooCoarse: z.boolean().optional()
+});
+
+/**
+ * The highest stress of a static result by where it is: at a sharp inside
+ * corner and at the edge of a clamped face it belongs to the mesh, in the rest
+ * of the part it settles as the mesh is refined. A region the part does not
+ * have is absent. Where bodies differ in strength, the element with the lowest
+ * safety factor stands for its region.
+ */
+export const StressRegionsSchema = z.object({
+  corner: OpenRegionPeakSchema.optional(),
+  held_edge: OpenRegionPeakSchema.optional(),
+  rest: StressRegionPeakSchema.optional()
+});
+
 export const MeshConvergenceRungSchema = z.object({
   requestedPreset: z.enum(["coarse", "medium", "fine"]),
   status: z.enum(["complete", "failed", "skipped"]),
@@ -817,6 +869,8 @@ export const MeshConvergenceRungSchema = z.object({
   elementType: z.enum(["Tet4", "Tet10"]).optional(),
   /** Where the stress peak sits, for telling a converging peak from a singular corner. */
   peakStressSite: z.enum(["support_edge", "inside_corner", "elsewhere"]).optional(),
+  /** Absent in records of earlier versions, which then have only the highest stress of the whole part. */
+  regions: StressRegionsSchema.optional().catch(undefined),
   /** Why the optional probe has no value on this rung; the rung itself is still complete. */
   probeSkipReason: z.string().optional(),
   skipReason: z.string().optional()
@@ -1086,7 +1140,8 @@ export const SolveRecordSchema = z.object({
     energyNormError: z.number().nonnegative().optional(),
     peakPointMm: Vec3Schema.optional(),
     peakSite: z.enum(["support_edge", "inside_corner", "elsewhere"]).optional(),
-    distanceToSupportMm: z.number().nonnegative().optional()
+    distanceToSupportMm: z.number().nonnegative().optional(),
+    regions: StressRegionsSchema.optional()
   }).optional(),
   /** The body with the lowest safety factor and its material, where the bodies differ in strength. */
   governingBody: z.object({ body: z.string().max(256), material: z.string().max(256) }).optional(),
@@ -1402,6 +1457,8 @@ export type RunVariantResult = Omit<z.infer<typeof RunVariantResultSchema>, "sum
   volumeStates?: ResultVolumeState[];
 };
 export type RunVariantRef = z.infer<typeof RunVariantRefSchema>;
+export type StressRegions = z.infer<typeof StressRegionsSchema>;
+export type StressRegion = keyof StressRegions;
 export type MeshConvergenceRung = z.infer<typeof MeshConvergenceRungSchema>;
 export type MeshConvergenceRecord = z.infer<typeof MeshConvergenceRecordSchema>;
 export type RunSetupItem = z.infer<typeof RunSetupItemSchema>;
@@ -1414,6 +1471,8 @@ export type RunEvent = z.infer<typeof RunEventSchema>;
 export type FailureAssessment = NonNullable<StructuralResultSummary["failureAssessment"]>;
 export type SafetyFactorStrength = z.infer<typeof SafetyFactorStrengthSchema>;
 export type SafetyFactorBasis = z.infer<typeof SafetyFactorBasisSchema>;
+export type StudyGoal = z.infer<typeof StudyGoalSchema>;
+export type AcceptedPoint = z.infer<typeof AcceptedPointSchema>;
 
 export type RunTimingEstimate = Pick<RunEvent, "elapsedMs" | "estimatedDurationMs" | "estimatedRemainingMs">;
 
