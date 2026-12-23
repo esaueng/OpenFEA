@@ -37,7 +37,7 @@ export interface FinishedRun extends RunInputs {
   bundle: LocalResultBundle;
 }
 
-export function createRunController(runtime: WorkspaceRuntime, services: RunServices, hooks: { onResultsNotStored?: () => void; onFinished?: (run: FinishedRun) => void } = {}) {
+export function createRunController(runtime: WorkspaceRuntime, services: RunServices, hooks: { onResultsNotStored?: () => void; onFinished?: (run: FinishedRun, before: WorkspaceState) => void } = {}) {
   const { store, select, edits } = runtime;
   let subscription: RunSubscription | null = null;
   // Each start, stop or project change takes a new number; work holding an old one is ignored.
@@ -179,8 +179,9 @@ export function createRunController(runtime: WorkspaceRuntime, services: RunServ
     }
     // An open table stays beside the results, except in one column.
     const stay = edits.any(matchesMedia(ONE_COLUMN_QUERY) ? ALL_FIELDS : OUTSIDE_SHEET) || asksForNumber(store.getState());
+    const before = store.getState();
     store.update((state) => completeRun(state, { runId, inputs, bundle, elapsedMs: timing?.elapsedMs ?? null, stay }));
-    hooks.onFinished?.({ ...inputs, runId, bundle });
+    hooks.onFinished?.({ ...inputs, runId, bundle }, before);
     if (isUnstoredRun(bundle)) {
       trackDetail("error_storage");
       say(runtime, "These results are too large for this browser's storage. They are lost when you close this page or open another project. Save the project to a file to keep them.");
@@ -278,7 +279,7 @@ function completeRun(state: WorkspaceState, { runId, inputs, bundle, elapsedMs, 
     elapsedMs
   });
   const record = createRunRecord({ runId, project: inputs.project, study: inputs.study, displayModel: inputs.displayModel, bundle });
-  const document = record ? { ...state.document, project: withRunRecord(project, record) } : state.document;
+  const document = record ? { ...state.document, project: withRunRecord(withCopyKey(project, study.id, state.results[study.id]), record) } : state.document;
   const finished = withPlainView({ ...state, document, results, run: IDLE_RUN }, null, study.id);
   if (study.id !== activeStudyId) return withMessage(finished, `Results for ${study.name} are ready.`);
   const data = results[study.id]?.data ?? null;
@@ -289,6 +290,12 @@ function completeRun(state: WorkspaceState, { runId, inputs, bundle, elapsedMs, 
   };
   if (!stay || state.navigation.activeStep === "results") return navigateToStep(shown, "results");
   return withMessage(patchSlice(shown, "notices", { readyRunId: runId }), "Go to Results to see the finished run.");
+}
+
+/** The results of a file go when a run replaces them, and leave a light copy under the key they were stored by. */
+function withCopyKey(project: Project, studyId: string, replaced: WorkspaceState["results"][string] | undefined): Project {
+  if (!replaced?.data || !resultsCameWithFile(replaced)) return project;
+  return { ...project, runHistory: project.runHistory?.map((record) => (record.studyId === studyId && record.runId === replaced.runId && record.importedFromFile ? { ...record, keptAs: replaced.storedAs } : record)) };
 }
 
 /** A finished run opens on the result its analysis is about. */

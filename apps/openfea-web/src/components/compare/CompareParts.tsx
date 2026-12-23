@@ -2,7 +2,6 @@ import { ChevronDown, Ellipsis } from "lucide-react";
 import { ONE_COLUMN_QUERY, useMediaQuery } from "../../hooks/useMediaQuery";
 import { comparableStudies, runHistoryTable, runName, runRecordsOf } from "../../runHistory";
 import { otherSide, type ComparedSideId, type ComparisonState } from "../../state/comparison";
-import type { ComparisonLimit } from "../../state/compare";
 import { studyById } from "../../state/projectDocument";
 import type { ShownComparison } from "../../state/readComparison";
 import { useWorkspace, useWorkspaceState } from "../../state/workspace";
@@ -20,13 +19,16 @@ export { comparedView, originOf, placesLeftOut, placesOf } from "./comparedView"
 // Only there while something is compared.
 const useComparison = () => useWorkspaceState((state) => state.comparison)!;
 
-/** What is said of the shown quantity: the comparison itself, what was changed, and what to beware of. */
-function wordsOf({ comparison: { refused, quantities, relation, changes, limits }, mode }: ShownComparison): { sentence: string; relation: string; limits: ComparisonLimit[] } {
+/** The strip has room for as many changes. The table has all. */
+const CHANGES_IN_STRIP = 2;
+
+/** What is said of the shown quantity: the comparison itself, what was changed, and what to beware of most. */
+function wordsOf({ comparison: { refused, quantities, relation, changes, limits }, mode }: ShownComparison): { sentence: string; relation: string; limit?: string } {
   const quantity = quantities.find((item) => item.mode === mode) ?? quantities[0];
   return {
     sentence: refused ?? quantity?.sentence ?? "The two have no figure in common.",
-    relation: [relation, changes.join("; ")].filter(Boolean).join(" ") + (changes.length ? "." : ""),
-    limits: limits.filter(({ about }) => !about || (quantity && about.includes(quantity.id)))
+    relation: [relation, changes.slice(0, CHANGES_IN_STRIP).join("; ")].filter(Boolean).join(" ") + (changes.length > CHANGES_IN_STRIP ? ` and ${changes.length - CHANGES_IN_STRIP} more.` : changes.length ? "." : ""),
+    limit: limits.find(({ about }) => !about || (quantity && about.includes(quantity.id)))?.text
   };
 }
 
@@ -36,13 +38,12 @@ export function CompareStrip() {
   const { shown } = useComparison();
   const isTableOpen = useWorkspaceState((state) => state.sheet.tab === "comparison");
   const isOneColumn = useMediaQuery(ONE_COLUMN_QUERY);
-  const { sentence, relation, limits } = wordsOf(shown);
-  const reason = displayUnitText([relation, limits[0]?.text].filter(Boolean).join(" "));
+  const { sentence, relation, limit } = wordsOf(shown);
   return (
     <section className="answer-strip comparing" aria-label="Comparison">
       <div className="answer-text">
         <p className="answer-sentence" role="status" aria-atomic="true">{displayUnitText(sentence)}</p>
-        {reason ? <p className="answer-reason" title={reason}>{reason}</p> : null}
+        {[relation, limit].map((text, index) => (text ? <p key={index} className="answer-reason" title={displayUnitText(text)}>{displayUnitText(text)}</p> : null))}
       </div>
       <div className="answer-actions">
         {/* In one column the table is open from the start, and has its own way to close. */}
@@ -65,10 +66,10 @@ export function CompareBar() {
   const showDeformed = useWorkspaceState((state) => state.viewer.showDeformed);
   const showElementEdges = useWorkspaceState((state) => state.viewer.showElementEdges);
   const isPhone = useMediaQuery(VIEWER_COMPACT_QUERY);
-  const { shown, alone, left } = comparison;
+  const { shown, alone } = comparison;
   const { cases, pictured, mode } = shown;
-  const { ref, step, keepFocus } = useFittingStep(SHORT, JSON.stringify([shown.left.runName, shown.right.runName, mode, cases, left.caseId, isPhone]));
-  const activeCase = cases.find((pair) => pair.left === left.caseId);
+  const { ref, step, keepFocus } = useFittingStep(SHORT, JSON.stringify([shown.left.runName, shown.right.runName, mode, cases, shown.left.caseId, shown.right.caseId, isPhone]));
+  const activeCase = cases.find((pair) => pair.left === shown.left.caseId);
   const quantity = pictured.find((item) => item.mode === mode)?.label ?? "No picture";
   const next = shown[otherSide(alone)].name;
   const key = (letter: string) => (singleKeys ? letter : undefined);
@@ -83,7 +84,7 @@ export function CompareBar() {
   ];
   const sideMenu = (side: ComparedSideId) => {
     const { runName: name, cases: own } = shown[side];
-    const ownCase = own.length > 1 && !cases.length ? own.find(({ id }) => id === comparison[side].caseId)?.name : undefined;
+    const ownCase = own.length > 1 && cases.length < 2 ? own.find(({ id }) => id === shown[side].caseId)?.name : undefined;
     const label = [name, ownCase].filter(Boolean).join(", ");
     return (
       <MenuButton className="result-bar-menu" label={`${side === "left" ? "First" : "Second"}: ${label}`} menuLabel={`Compare ${side === "left" ? "from" : "with"}`} items={() => sideItems(store.getState(), side, actions.choose)}>
@@ -157,8 +158,8 @@ function sideItems(state: WorkspaceState, side: ComparedSideId, choose: (side: C
       label: name,
       detail: `Load case of ${shown[side].runName}`,
       role: "menuitemradio",
-      checked: id === chosen.caseId,
-      unavailable: other.runId === chosen.runId && other.caseId === id ? "It is the other side already" : undefined,
+      checked: id === shown[side].caseId,
+      unavailable: other.runId === chosen.runId && shown[otherSide(side)].caseId === id ? "It is the other side already" : undefined,
       run: () => choose(side, { ...chosen, caseId: id })
     })) : []),
     ...runHistoryTable(project, study.id).rows.map(({ runId, setupChanges }) => item(study.id, runId, setupChanges === null ? "First run" : setupChanges.join("; ") || "Same setup as the run before")),

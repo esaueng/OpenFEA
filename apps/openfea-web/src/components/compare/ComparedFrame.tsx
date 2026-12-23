@@ -34,11 +34,12 @@ export function ComparedFrame({ compared, isNarrow, copy, labels, themeMode }: {
 }
 
 function PictureHead({ compared: { shown }, side }: { compared: ComparedView; side: ComparedSideId }) {
-  const { name, figures, under, picture } = shown[side];
+  const { name, caseName, own, figures, under, picture } = shown[side];
   const { timeSeconds } = picture ?? {};
   return (
     <p id={pictureTextId(side)} className="compared-head">
       <strong>{name}</strong>{" "}
+      {[caseName, own].map((text, index) => (text ? <span key={index} className="compared-own">{displayUnitText(text)}{" "}</span> : null))}
       <span>
         {figures.map(({ id, text }, index) => (
           <span key={id}>{index ? ", " : ""}{displayUnitText(text)}{id === "safety_factor" && under ? <em> {under}</em> : null}</span>

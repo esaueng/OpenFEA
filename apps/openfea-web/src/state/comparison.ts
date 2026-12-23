@@ -3,6 +3,7 @@ import { matchesMedia, ONE_COLUMN_QUERY } from "../hooks/useMediaQuery";
 import { resultTierChip } from "../resultProvenance";
 import { comparableStudies, runName, runRecordsOf } from "../runHistory";
 import type { ResultMode } from "../workspaceViewTypes";
+import type { JudgedCase } from "./answer";
 import type { WorkspaceCommand } from "./commands";
 import { IN_SHEET } from "./openEdits";
 import type { createComparisonReader, ShownComparison } from "./readComparison";
@@ -17,7 +18,7 @@ export type ComparedSideId = "left" | "right";
 export interface ComparedChoice {
   studyId: string;
   runId: string;
-  /** Without it, the case that the other side has, or else the envelope. */
+  /** What was asked for. Without it, or where the run does not have it, `shown` has the case that both have, or else the envelope. */
   caseId?: string;
 }
 
@@ -30,11 +31,14 @@ export interface ComparisonState extends ComparedPair {
   /** The side that has the whole view, or null for both. */
   alone: ComparedSideId | null;
   shown: ShownComparison;
-  tabBefore: SheetTab | null;
+  /** What Close brings back beside the result. */
+  before: { tab: SheetTab | null } & Pick<WorkspaceState["viewer"], "showDeformed" | "showElementEdges">;
 }
 
-/** What Compare sets side by side while nothing is chosen, or why there is nothing. */
-export function offeredPair(state: WorkspaceState): (ComparedPair & { otherName: string }) | { unavailable: string } {
+type OfferedPair = ComparedPair & { otherName: string };
+
+/** What Compare sets side by side while nothing is chosen, or why there is nothing. `judged` has the load cases of the answer. */
+export function offeredPair(state: WorkspaceState, judged?: readonly JudgedCase[]): OfferedPair | { unavailable: string } {
   const { project } = state.document;
   const study = studyOf(state);
   const session = sessionOf(state);
@@ -53,22 +57,40 @@ export function offeredPair(state: WorkspaceState): (ComparedPair & { otherName:
     const choice = { studyId: study.id, runId: other.runId };
     return { ...(isLast ? { left: choice, right: shown } : { left: shown, right: choice }), otherName: runName(project, choice, study.id) };
   }
-  const cases = data.variantRefs.filter(({ kind }) => kind !== "envelope");
-  const stressOf = (id: string) => {
-    const summary = data.variants.find((variant) => variant.id === id)?.summary;
-    return summary && isStructuralResultSummary(summary) ? summary.maxStress : 0;
-  };
-  const [worst] = cases.filter(({ id }) => id !== data.activeVariantId).sort((one, next) => stressOf(next.id) - stressOf(one.id));
-  if (worst) return { left: shown, right: { ...shown, caseId: worst.id }, otherName: worst.name };
+  const cases = offeredCases(state, judged);
+  if (cases) return cases;
   const [latest] = comparableStudies(project, study).flatMap(({ id }) => runRecordsOf(project, id).at(-1)!).sort((one, next) => next.finishedAt.localeCompare(one.finishedAt));
   if (latest) return { left: latest, right: shown, otherName: runName(project, latest, study.id) };
   return { unavailable: "There is nothing to compare with yet. Change something and run again" };
 }
 
+/** The shown load case and the worst other one of the same run, or null where there is no other. */
+export function offeredCases(state: WorkspaceState, judged: readonly JudgedCase[] = []): OfferedPair | null {
+  const session = sessionOf(state);
+  if (!session?.data) return null;
+  const { variantRefs, variants, activeVariantId } = session.data;
+  const others = variantRefs.filter(({ id, kind }) => kind !== "envelope" && id !== activeVariantId);
+  const factors = new Map(judged.map(({ variantId, safetyFactor }) => [variantId, safetyFactor]));
+  // Without a factor for each, the highest stress of the whole part has to tell.
+  const isJudged = others.every(({ id }) => factors.get(id) !== undefined);
+  const stressOf = (id: string) => {
+    const summary = variants.find((variant) => variant.id === id)?.summary;
+    return summary && isStructuralResultSummary(summary) ? summary.maxStress : 0;
+  };
+  const badness = ({ id }: { id: string }) => (isJudged ? 1 / factors.get(id)! : stressOf(id));
+  const [worst] = others.sort((one, next) => badness(next) - badness(one));
+  const shown = { studyId: state.document.activeStudyId!, runId: session.runId };
+  return worst ? { left: { ...shown, caseId: activeVariantId }, right: { ...shown, caseId: worst.id }, otherName: worst.name } : null;
+}
+
+/** Reading that takes longer than this is said. */
+const SLOW_MS = 300;
+const READING = "Reading what is compared…";
+
 export type ComparisonActions = ReturnType<typeof createComparisonActions>;
 
 export function createComparisonActions(runtime: WorkspaceRuntime) {
-  const { store, edits } = runtime;
+  const { store, select, edits } = runtime;
   let latest = 0;
   /** What was asked for last, for as long as it is read. */
   let wanted: { pair: ComparedPair; mode: ResultMode } | null = null;
@@ -79,6 +101,7 @@ export function createComparisonActions(runtime: WorkspaceRuntime) {
     const request = ++latest;
     const asked = store.getState();
     wanted = { pair, mode };
+    const slow = asked.comparison ? undefined : window.setTimeout(() => { if (request === latest) say(runtime, READING); }, SLOW_MS);
     try {
       const [{ createComparisonReader }] = await Promise.all([import("./readComparison"), loadCompareParts()]);
       reader ??= createComparisonReader();
@@ -86,8 +109,8 @@ export function createComparisonActions(runtime: WorkspaceRuntime) {
       if (request !== latest) return;
       wanted = null;
       const now = store.getState();
-      if (now.navigation !== asked.navigation || now.document.activeStudyId !== asked.document.activeStudyId || now.run.active !== asked.run.active || (asked.comparison !== null) !== (now.comparison !== null)) return;
-      if (!read) return say(runtime, "One of the two runs is no longer in the project.");
+      if (now.navigation !== asked.navigation || now.document.activeStudyId !== asked.document.activeStudyId || now.run.active !== asked.run.active) return now.messages.status === READING ? say(runtime, "Nothing is compared.") : undefined;
+      if ("impossible" in read) return store.update((state) => withMessage(withoutComparison(state), read.impossible));
       if (now.comparison) return store.update((state) => ({ ...withNames(state, read.shown), comparison: { ...state.comparison!, ...read } }));
       edits.leave(() => store.update((state) => enter(state, read)), IN_SHEET);
       focusIfLost(".answer-strip.comparing button");
@@ -95,6 +118,8 @@ export function createComparisonActions(runtime: WorkspaceRuntime) {
       if (request !== latest) return;
       wanted = null;
       say(runtime, errorMessage(error, "The two could not be compared."));
+    } finally {
+      window.clearTimeout(slow);
     }
   }
 
@@ -104,10 +129,22 @@ export function createComparisonActions(runtime: WorkspaceRuntime) {
     if (comparison) void show({ left: comparison.left, right: comparison.right, ...wanted?.pair, ...patch }, mode ?? wanted?.mode ?? comparison.shown.mode);
   };
 
-  function close(): void {
+  /** Also drops what is still read. */
+  function forget(): void {
     latest += 1;
     [reader, wanted] = [null, null];
-    if (!store.getState().comparison) return;
+  }
+
+  /** Stops reading what was asked for but is not shown yet. Returns whether there was something. */
+  function cancel(): boolean {
+    if (!wanted || store.getState().comparison) return false;
+    forget();
+    say(runtime, "Nothing is compared.");
+    return true;
+  }
+
+  function close(): void {
+    if (cancel() || !store.getState().comparison) return;
     edits.leave(() => store.update((state) => withMessage(withoutComparison(state), "The comparison is closed.")), IN_SHEET);
     focusIfLost(".result-bar [aria-keyshortcuts='C']");
   }
@@ -116,12 +153,14 @@ export function createComparisonActions(runtime: WorkspaceRuntime) {
     /** Without a pair, the shown run and the one before it. */
     open(pair?: ComparedPair): void {
       const state = store.getState();
-      const offered = pair ?? offeredPair(state);
+      if (!pair && cancel()) return;
+      const offered = pair ?? offeredPair(state, select.answer(state)?.cases);
       if ("unavailable" in offered) say(runtime, `${offered.unavailable}.`);
       else void show({ left: offered.left, right: offered.right }, state.comparison?.shown.mode ?? state.viewer.resultMode);
     },
 
     close,
+    cancel,
 
     choose: (side: ComparedSideId, choice: ComparedChoice) => change({ [side]: choice }),
 
@@ -138,28 +177,34 @@ export function createComparisonActions(runtime: WorkspaceRuntime) {
       store.update((state) => (state.comparison ? { ...state, comparison: { ...state.comparison, alone } } : state));
     },
 
-    /** Reads the two again when the project they are judged by changes. */
+    /** Reads the two again when the project they are judged by changes, and lets go of them when the comparison ends by itself. */
     start(): () => void {
       let project = store.getState().document.project;
-      return watch(store, (state) => state.document.project, (current) => {
+      const stopReading = watch(store, (state) => state.document.project, (current) => {
         if (current !== project) change({});
         project = current;
       });
+      const stopKeeping = watch(store, (state) => state.comparison !== null, (isOpen) => { if (!isOpen) forget(); });
+      return () => {
+        stopReading();
+        stopKeeping();
+      };
     }
   };
 }
 
-/** Says which two it is, where they are not the ones that were there. */
-function withNames(state: WorkspaceState, { left, right }: ShownComparison): WorkspaceState {
+/** Says which two it is, where they are not the ones that were there, and why the load case is another one than was asked for. */
+function withNames(state: WorkspaceState, { left, right, otherCase }: ShownComparison): WorkspaceState {
   const before = state.comparison?.shown;
-  return before?.left.name === left.name && before.right.name === right.name ? state : withMessage(state, `${left.name} and ${right.name} stand side by side.`);
+  const isSame = before?.left.name === left.name && before.right.name === right.name && before.otherCase === otherCase;
+  return isSame ? state : withMessage(state, [`Comparing ${left.name} and ${right.name}.`, otherCase].filter(Boolean).join(" "));
 }
 
 function enter(state: WorkspaceState, read: ComparedPair & { shown: ShownComparison }): WorkspaceState {
-  const { sheet: { tab } } = state;
+  const { sheet: { tab }, viewer: { showDeformed, showElementEdges } } = state;
   return {
     ...patchSlice(patchSlice(withNames(state, read.shown), "sheet", { tab: matchesMedia(ONE_COLUMN_QUERY) ? "comparison" : null }), "playback", { playing: false }),
-    comparison: { ...read, alone: null, tabBefore: tab }
+    comparison: { ...read, alone: null, before: { tab, showDeformed, showElementEdges } }
   };
 }
 
@@ -184,9 +229,9 @@ export const otherSide = (side: ComparedSideId | null): ComparedSideId => (side 
 /** What can be done to a comparison, in the place of the commands of a result. */
 export function comparisonCommands({ comparison: actions, viewer, exports }: Pick<Workspace, "comparison" | "viewer" | "exports">, { comparison, viewer: { showDeformed, showElementEdges } }: WorkspaceState): WorkspaceCommand[] {
   if (!comparison) return [];
-  const { shown, left, alone } = comparison;
+  const { shown, alone } = comparison;
   const command = (item: Omit<WorkspaceCommand, "group">): WorkspaceCommand => ({ group: "Results", ...item });
-  const place = shown.cases.findIndex((pair) => pair.left === left.caseId);
+  const place = shown.cases.findIndex((pair) => pair.left === shown.left.caseId);
   const caseBeside = (id: string, label: string, shortcut: string, step: number) => {
     const target = shown.cases[place + step];
     return command({ id, label, shortcut, unavailable: target ? undefined : "There is no other load case that both have", run: () => { if (target) actions.chooseCase(target); } });

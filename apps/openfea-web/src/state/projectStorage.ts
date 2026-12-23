@@ -6,7 +6,7 @@ import { projectJournalKey } from "../lib/projectShelf";
 import { withPictureRoom } from "../lib/runCopyStore";
 import { meshSettingsWithoutMesh } from "../meshLocalSizing";
 import type { LocalResultBundle } from "../projectFile";
-import { ownRunIds } from "../runHistory";
+import { copyKeysOf } from "../runHistory";
 import { withProjectName } from "./projectDocument";
 import { PartRegistry } from "./projectParts";
 import { parseProjectRecord, recordFromAutosave, type ProjectRecord } from "./projectRecord";
@@ -173,7 +173,7 @@ export function createProjectStorage({
         studyCount: record.project.studies.length,
         openStudy,
         resultKeys: Object.values(record.results).map((ref) => ref.storedAs ?? ref.runId),
-        runIds: ownRunIds(record),
+        runIds: copyKeysOf(record),
         untouched
       },
       setup,

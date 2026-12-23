@@ -11,7 +11,7 @@ import { runMeshOperation } from "../workers/meshOperations";
 import type { MeshWorkerPayloads } from "../workers/meshProtocol";
 import { compareRuns, sharedCases, type ComparedRun } from "./compare";
 import { comparePictures } from "./comparePictures";
-import { readRun, type ReadRun } from "./comparedRuns";
+import { readRun, runsOnRecord, type ReadRun } from "./comparedRuns";
 import { activeStudyOf } from "./testSupport";
 import { createWorkspace, type Workspace } from "./workspace";
 
@@ -234,6 +234,18 @@ describe("what is left of a run", () => {
     expect(after.run.judging!.displayModel).toEqual(before.run.judging!.displayModel);
     expect(after.run.cases).toEqual(before.run.cases);
     expect(await after.pictureOf(after.run.cases[0]!.id)).not.toBeNull();
+  });
+
+  test("is what the list of the runs shows, with the change that a comparison of the two gives", async () => {
+    const { workspace, first, second } = await setUp();
+    const { id } = activeStudyOf(workspace);
+    const comparison = compared({ left: await read(workspace, first, "Run 1"), right: await read(workspace, second, "Run 2") });
+    const { judged, pictured } = await runsOnRecord(workspace.store.getState(), id);
+    expect(judged.get(second)!.changes).toEqual(Object.fromEntries(comparison.quantities.map(({ id: figure, change }) => [figure, change])));
+    expect(judged.get(first)!.changes).toBeUndefined();
+    expect([...pictured]).toEqual([first, second]);
+    await deleteRunCopies([first]);
+    expect([...(await runsOnRecord(workspace.store.getState(), id)).pictured]).toEqual([second]);
   });
 
   test("is judged as the study asks now while it has the setup of the run", async () => {

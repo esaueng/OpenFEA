@@ -197,7 +197,7 @@ export function ResultLegend({
       {showBelow || showAbove ? (
         <span className="legend-basis" style={RANGE_KEY_STYLE}>
           {showBelow ? <span><i aria-hidden="true" style={{ ...RANGE_SWATCH_STYLE, background: rangeKey.below! }} />Below {ticks?.[0]?.label}</span> : null}
-          {showAbove ? <span><i aria-hidden="true" style={{ ...RANGE_SWATCH_STYLE, background: rangeKey.above! }} />{overLimit === "peak" && !flat ? "Over the limit, only the peak" : overLimit ? "Over the limit" : `Above ${ticks?.at(-1)?.label}`}</span> : null}
+          {showAbove ? <span><i aria-hidden="true" style={{ ...RANGE_SWATCH_STYLE, background: rangeKey.above! }} />{overLimit === "peak" && !flat ? "Over the limit, only the peak" : overLimit ? "Over the limit" : `Above ${ticks?.at(-1)?.label}${origin ? ", not judged" : ""}`}</span> : null}
         </span>
       ) : null}
       {safetyLimit !== null ? <span className="legend-limit-note"><i aria-hidden="true" />Line marks SF = {SAFETY_FACTOR_LIMIT}: {safetyFactorBasis?.limitNote ?? "below it the part yields"}</span> : null}

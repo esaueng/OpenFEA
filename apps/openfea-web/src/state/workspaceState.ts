@@ -24,7 +24,7 @@ import { entryOf, kindOfType, STEP_OF, type EntryRef, type EntryType } from "./e
 import { resultSessionReducer, type ResultSession, type ResultSessions } from "./resultSession";
 import { runInputsSignature } from "./runInputs";
 import { shownStep, type StepId } from "./steps";
-import { createStore, type Store } from "./store";
+import { createStore, shallowEqual, type Store } from "./store";
 
 export const WORKSPACE_LOG_LIMIT = 100;
 
@@ -392,17 +392,28 @@ function settleComparison(previous: WorkspaceState, state: WorkspaceState): Work
   const { left, right } = state.comparison!;
   const isThere = ({ studyId, runId }: typeof left) => Boolean(studyById(state.document.project, studyId)) && (state.results[studyId]?.runId === runId || state.document.project?.runHistory?.some((record) => record.runId === runId));
   const isBusy = ({ run, mesh }: WorkspaceState) => Boolean(run.active || mesh.active || mesh.convergence);
+  const [study, before] = [studyOf(state), studyOf(previous)];
   const note = !isThere(left) || !isThere(right)
     ? "The comparison is closed: one of its runs is no longer in the project."
     : isBusy(state) && !isBusy(previous) ? "The comparison is closed: a calculation started."
+    // The message says what was edited, or undone.
+    : study && study.id === before?.id && isSetupChanged(before, study) ? `${state.messages === previous.messages ? "The setup changed." : state.messages.status} The comparison is closed.`
     : state.navigation !== previous.navigation || state.document.activeStudyId !== previous.document.activeStudyId || state.exports.capturing ? "The comparison is closed."
     : null;
   return note ? withMessage(withoutComparison(state), note) : state;
 }
 
-/** Back to the result that was shown before. */
+/** Whether anything but its name differs in a study. */
+function isSetupChanged(before: Study, after: Study): boolean {
+  const setupOf = ({ name: _name, runs: _runs, validation: _validation, ...setup }: Study) => setup;
+  return !shallowEqual(setupOf(before), setupOf(after));
+}
+
+/** Back to the result as it was shown before. */
 export function withoutComparison(state: WorkspaceState): WorkspaceState {
-  return state.comparison ? patchSlice({ ...state, comparison: null }, "sheet", { tab: state.comparison.tabBefore }) : state;
+  if (!state.comparison) return state;
+  const { tab, ...drawn } = state.comparison.before;
+  return patchSlice(patchSlice({ ...state, comparison: null }, "viewer", drawn), "sheet", { tab });
 }
 
 /** Whoever goes on with a part takes its size for right. */

@@ -10,15 +10,19 @@ interface RunsTabProps {
   shownRunId?: string;
   /** The runs of which the figures that the answer judges are known. */
   judged?: ReadonlyMap<string, JudgedFigures>;
+  /** The runs that still have a picture, once that is known. */
+  pictured?: ReadonlySet<string>;
   /** The two that stand side by side now. */
   compared?: readonly string[];
   /** Sets two runs side by side, the older one first. */
   onCompare: (older: string, newer: string) => void;
+  /** Puts a run in the place of the second of the two, where neither is one of this study. */
+  onReplace: (runId: string) => void;
   onStopComparing: () => void;
 }
 
 /** The figures of this study's finished runs, with what changed from one to the next. Two that are ticked are compared. */
-export function RunsTab({ project, study, shownRunId, judged, compared, onCompare, onStopComparing }: RunsTabProps) {
+export function RunsTab({ project, study, shownRunId, judged, pictured, compared, onCompare, onReplace, onStopComparing }: RunsTabProps) {
   const [chosen, setChosen] = useState<readonly string[] | null>(null);
   const table = runHistoryTable(project, study.id, judged);
   if (!table.rows.length) return <p className="sheet-empty">No finished run yet. Each run leaves its figures here, with what changed since the one before it.</p>;
@@ -32,8 +36,11 @@ export function RunsTab({ project, study, shownRunId, judged, compared, onCompar
       if (compared) onStopComparing();
       return;
     }
-    // A third one takes the place of the older of two.
-    const pair = table.rows.map((row) => row.runId).filter((id) => id === runId || id === ticked.at(-1));
+    // A third one takes the place of the older of two. One of them can be a run of another study.
+    const runIds = table.rows.map((row) => row.runId);
+    const partner = ticked.findLast((id) => runIds.includes(id));
+    if (compared && !partner) return onReplace(runId);
+    const pair = runIds.filter((id) => id === runId || id === partner);
     setChosen(pair.length === 2 ? null : pair);
     if (pair.length === 2) onCompare(pair[1]!, pair[0]!);
   }
@@ -52,7 +59,7 @@ export function RunsTab({ project, study, shownRunId, judged, compared, onCompar
         </thead>
         <tbody>
           {table.rows.map((row) => (
-            <RunRow key={row.runId} row={row} name={runName(project, { studyId: study.id, runId: row.runId }, study.id)} shown={row.runId === shownRunId} ticked={isComparable ? ticked.includes(row.runId) : null} onTick={() => tick(row.runId)} />
+            <RunRow key={row.runId} row={row} name={runName(project, { studyId: study.id, runId: row.runId }, study.id)} shown={row.runId === shownRunId} withoutPicture={pictured?.has(row.runId) === false} ticked={isComparable ? ticked.includes(row.runId) : null} onTick={() => tick(row.runId)} />
           ))}
         </tbody>
       </table>
@@ -66,8 +73,8 @@ export function RunsTab({ project, study, shownRunId, judged, compared, onCompar
   );
 }
 
-function RunRow({ row, name, shown, ticked, onTick }: { row: RunHistoryRow; name: string; shown: boolean; ticked: boolean | null; onTick: () => void }) {
-  const about = [formatRunTime(row.finishedAt), ...(shown ? ["shown on the part"] : []), ...(row.fromFile ? ["from file"] : [])];
+function RunRow({ row, name, shown, withoutPicture, ticked, onTick }: { row: RunHistoryRow; name: string; shown: boolean; withoutPicture: boolean; ticked: boolean | null; onTick: () => void }) {
+  const about = [formatRunTime(row.finishedAt), ...(shown ? ["shown on the part"] : []), ...(row.fromFile ? ["from file"] : []), ...(withoutPicture ? ["no picture"] : [])];
   return (
     <tr aria-current={shown || undefined}>
       <th scope="row">{name}<small>{about.join(" · ")}</small></th>
@@ -89,6 +96,7 @@ function runNotes(row: RunHistoryRow): string[] {
   return [
     ...(row.setupChanges === null ? ["First run"] : row.setupChanges.length ? row.setupChanges : ["Same setup as the run before"]),
     ...(row.caseName ? [`Figures of ${row.caseName}`] : []),
+    ...(row.strength ? [`Safety factor against ${row.strength}`] : []),
     ...(row.loadFraction !== undefined ? [`The part gave way at ${formatPercent(row.loadFraction)} of the load, and the figures are from the last state that held`] : [])
   ];
 }

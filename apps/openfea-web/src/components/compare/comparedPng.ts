@@ -1,4 +1,4 @@
-import { resultColorForValue } from "../../resultColorScale";
+import { outOfRangeKey, resultColorForValue } from "../../resultColorScale";
 import { formatResultValue } from "../../resultFields";
 import type { ShownComparison } from "../../state/readComparison";
 import { displayUnitText } from "../../unitDisplay";
@@ -20,9 +20,9 @@ export async function comparedPng(shown: ShownComparison, pictures: ReadonlyArra
   const context = canvas.getContext("2d")!;
   const { fontFamily } = getComputedStyle(document.body);
   const font = (size: number, weight = 400) => { context.font = `${weight} ${size}px ${fontFamily}`; };
-  const sides = [shown.left, shown.right].map(({ name, figures, under, noPicture }, index) => {
+  const sides = [shown.left, shown.right].map(({ name, caseName, own, figures, under, noPicture }, index) => {
     const image = images[index];
-    const words = [figures.map(({ id, text: figure }) => (id === "safety_factor" && under ? `${figure} ${under}` : figure)).join(", "), image ? "" : noPicture ?? ""].map(displayUnitText);
+    const words = [[caseName, own, ...figures.map(({ id, text: figure }) => (id === "safety_factor" && under ? `${figure} ${under}` : figure))].filter(Boolean).join(", "), image ? "" : noPicture ?? ""].map(displayUnitText);
     font(24);
     const width = image ? image.width * PICTURE_HEIGHT / image.height : 0;
     return { name, words, image, width, panel: Math.ceil(Math.max(MIN_PANEL, width, ...words.map((line) => context.measureText(line).width))) };
@@ -57,7 +57,14 @@ export async function comparedPng(shown: ShownComparison, pictures: ReadonlyArra
     context.fillRect(EDGE + x, top, 1, 20);
   }
   for (const { position, label } of resultLegendTicks(scale)) write(label, EDGE + position * SCALE_WIDTH, top + 48, 20, { align: position === 0 ? "left" : position === 1 ? "right" : "center" });
-  write(`${originOf(shown)}. ${mode === "stress" && scale.markOutOfRange ? `Above ${formatResultValue(scale.max)} it is not judged.` : ""}`.trim(), EDGE + SCALE_WIDTH + EDGE, top + 18, 22, { color: muted });
+  const beside = 2 * EDGE + SCALE_WIDTH;
+  write(originOf(shown), beside, top + 18, 22, { color: muted });
+  const { above } = outOfRangeKey(scale);
+  if (above) {
+    context.fillStyle = above;
+    context.fillRect(beside, top + 34, 28, 14);
+    write(`Above ${formatResultValue(scale.max)}, not judged`, beside + 40, top + 48, 22, { color: muted });
+  }
   return canvas.toDataURL("image/png");
 }
 

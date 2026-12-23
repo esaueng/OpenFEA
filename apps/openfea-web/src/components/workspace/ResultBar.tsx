@@ -5,7 +5,7 @@ import type { NumberLimits } from "@openfea/study-core";
 import { useFocusTrap } from "../../hooks/useFocusTrap";
 import { formatDeformationFactor, isDeformationFactor, type DeformationScaleMode } from "../../resultDeformation";
 import { PREVIEW_GEOMETRY_WARNING } from "../../resultProvenance";
-import { compareParts, offeredPair } from "../../state/comparison";
+import { compareParts, offeredCases, offeredPair } from "../../state/comparison";
 import { REPORT_CAPTURE_BUSY_TITLE, type ResultCase } from "../../state/resultView";
 import { shallowEqual } from "../../state/store";
 import { useWorkspace, useWorkspaceState, type Workspace } from "../../state/workspace";
@@ -82,7 +82,13 @@ function ResultControls() {
     role: "menuitemradio",
     checked: item === activeCase,
     run: () => showCase(item.id)
-  }));
+  })).concat(otherCaseItem());
+  // A phone has no Ctrl-click, and in the menu there is no case to press long.
+  const otherCaseItem = (): PopupMenuItem[] => {
+    const state = workspace.store.getState();
+    const pair = colored && !cannotCompare ? offeredCases(state, workspace.select.answer(state)?.cases) : null;
+    return pair ? [{ id: "compare", label: `Compare with ${pair.otherName}`, detail: "Both side by side", run: () => comparison.open(pair) }] : [];
+  };
   const viewItems = (): PopupMenuItem[] => [
     ...(bentShape ? [{ id: "bent", label: "Bent shape", role: "menuitemcheckbox", checked: bent, shortcut: key("B"), unavailable: bentShape === "blocked" ? PREVIEW_GEOMETRY_WARNING : undefined, run: viewer.toggleDeformed } as const] : []),
     ...(bent ? [{ id: "scale", label: "Scale of the bent shape", detail: scaleLabel, run: () => setScaleOpen(true) }] : []),
@@ -116,8 +122,9 @@ function ResultControls() {
             {inBar.map((item) => {
               const words = [item.name, caseWords(item)].filter(Boolean).join(": ");
               return (
-                <button key={item.id} className={item.missed ? "missed" : undefined} type="button" aria-pressed={item === activeCase} aria-label={words} title={item === activeCase ? words : `${words}. Ctrl-click compares it with the shown case`} disabled={busy} onClick={(event) => (event.ctrlKey || event.metaKey ? compareCase(item.id) : showCase(item.id))} onContextMenu={(event) => {
+                <button key={item.id} className={item.missed ? "missed" : undefined} type="button" aria-pressed={item === activeCase} aria-label={words} title={item === activeCase ? words : `${words}. Ctrl-click compares it with the shown case`} disabled={busy} onClick={(event) => ((event.ctrlKey || event.metaKey) && item !== activeCase ? compareCase(item.id) : showCase(item.id))} onContextMenu={(event) => {
                   // A long press, and Ctrl-click on a Mac.
+                  if (item === activeCase) return;
                   event.preventDefault();
                   compareCase(item.id);
                 }}>
@@ -160,7 +167,7 @@ function ResultControls() {
 
 function barData({ select }: Workspace) {
   return (state: WorkspaceState) => ({
-    ...compareOffer(state),
+    ...compareOffer(state, select),
     quantities: select.quantities(state),
     cases: select.cases(state),
     activeCaseId: select.resultData(state)?.activeVariantId,
@@ -176,8 +183,8 @@ function barData({ select }: Workspace) {
   });
 }
 
-function compareOffer(state: WorkspaceState): { compareWith?: string; cannotCompare?: string } {
-  const offered = offeredPair(state);
+function compareOffer(state: WorkspaceState, select: Workspace["select"]): { compareWith?: string; cannotCompare?: string } {
+  const offered = offeredPair(state, select.answer(state)?.cases);
   return "otherName" in offered ? { compareWith: offered.otherName } : { cannotCompare: offered.unavailable };
 }
 

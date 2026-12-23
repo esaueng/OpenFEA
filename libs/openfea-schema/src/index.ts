@@ -1077,7 +1077,9 @@ export const RunHistoryRecordSchema = z.object({
   /** Covers everything the solver read, also what `setup` has no words for. */
   setupDigest: shortText,
   /** Set when a project file is opened, whatever the file says: the record is then the file's own claim. */
-  importedFromFile: z.boolean().optional()
+  importedFromFile: z.boolean().optional(),
+  /** The key of the light copy that this browser made of such a run. Taken out when a file is opened, which could name any. */
+  keptAs: boundedId.optional()
 });
 /** Runs kept for each study. */
 export const RUN_HISTORY_LIMIT = 20;

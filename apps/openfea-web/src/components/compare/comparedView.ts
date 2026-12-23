@@ -97,7 +97,7 @@ export const placesLeftOut = ({ left, right }: ShownComparison) => [...new Set([
 
 /** Both sides are computed. One can have come with a file, which cannot be proven. A marked stress can be above its average at the node. */
 export function originOf({ left, right, mode }: ShownComparison): string {
-  const isFromFile = [left, right].some(({ picture }) => picture && classifyResultProvenance(picture.data.summary.provenance) === "imported_file");
+  const isFromFile = [left, right].some(({ fromFile, picture }) => fromFile || (picture && classifyResultProvenance(picture.data.summary.provenance) === "imported_file"));
   const values = [...(isFromFile ? [] : ["computed"]), ...(mode === "stress" ? ["averaged at the nodes"] : []), "one scale for both"].join(", ");
   return `${values.charAt(0).toUpperCase()}${values.slice(1)}`;
 }

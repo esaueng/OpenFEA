@@ -60,9 +60,14 @@ export function createWorkspace({ opened = null, storage = createProjectStorage(
   const runs = createRunController(runtime, services, {
     onResultsNotStored: () => void recovery.offer(),
     // The figures of a run stay in the history of the project, whether or not its copy can be kept.
-    onFinished: (run) => {
+    onFinished: (run, before) => {
       const { document } = store.getState();
-      void import("./keepRunCopy").then(({ keepRunCopy }) => keepRunCopy(run, document, services.getRunVariant)).catch(() => undefined);
+      const replaced = before.results[run.study.id];
+      void import("./keepRunCopy").then(async ({ keepReplacedCopy, keepRunCopy }) => {
+        // The older one first, so that it is also the first to go when room is needed.
+        if (replaced) await keepReplacedCopy(replaced, before.document, run.study.id, document, services.getRunVariant).catch(() => undefined);
+        await keepRunCopy(run, document, services.getRunVariant);
+      }).catch(() => undefined);
     }
   });
   const meshes = createMeshController(runtime, services);
@@ -178,6 +183,7 @@ export function createWorkspace({ opened = null, storage = createProjectStorage(
           },
           escape() {
             if (store.getState().comparison) comparison.close();
+            else if (comparison.cancel()) return;
             else if (!selection.escape()) openSheet(null);
           }
         })

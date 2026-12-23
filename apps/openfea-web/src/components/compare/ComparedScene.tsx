@@ -57,13 +57,15 @@ export function ComparedScene({ compared, own, copy, labels, pictures, controlsR
     if (other.current) other.current.visible = side !== ownSide;
   }, [own, ownSide]);
   const within = useCallback(<Result,>(side: ComparedSideId, work: () => Result): Result => {
+    // The one from before a change can still be called after it, so it puts back what it found.
+    const groups = [own.current, other.current].flatMap((group) => (group ? [{ group, visible: group.visible }] : []));
     show(side);
     try {
       return work();
     } finally {
-      show(inScene);
+      for (const { group, visible } of groups) group.visible = visible;
     }
-  }, [inScene, show]);
+  }, [own, show]);
   const withinRight = useCallback(<Result,>(work: () => Result) => within("right", work), [within]);
 
   useLayoutEffect(() => {
@@ -161,8 +163,11 @@ function useCameraOfHalves(controlsRef: RefObject<ViewerOrbitControls | null>): 
     const zoom = before instanceof THREE.OrthographicCamera ? before.zoom : null;
     return () => {
       const { camera: now, invalidate: draw } = latest.current;
-      if (zoom !== null && now instanceof THREE.OrthographicCamera) now.zoom = zoom;
       applyViewerCameraPose(now, controlsRef.current, pose);
+      if (zoom !== null && now instanceof THREE.OrthographicCamera) {
+        now.zoom = zoom;
+        now.updateProjectionMatrix();
+      }
       draw();
     };
   }, [controlsRef]);

@@ -1,12 +1,26 @@
 import { classifyResultProvenance, isStructuralResultSummary } from "@openfea/schema";
 import type { RunVariantResult } from "@openfea/schema";
-import { saveRunCopy, type RunPicture } from "../lib/runCopyStore";
+import { loadRunCopy, saveRunCopy, type RunPicture } from "../lib/runCopyStore";
 import { createRunCopy, packCasePicture, packSurface, pictureBytes, type PackedCasePicture, type RunCopyCase } from "../runCopy";
-import { ownRunIds } from "../runHistory";
+import { copyKeysOf } from "../runHistory";
 import type { DocumentState } from "./projectDocument";
+import { resultBundleForSession, resultsCameWithFile, type ResultSession } from "./resultSession";
 import type { FinishedRun } from "./runController";
+import { solvedSetup } from "./solvedSetup";
 
 type LoadCaseResult = Pick<RunVariantResult, "summary" | "fields">;
+
+/**
+ * Keeps a light copy of results that a new run takes the place of, where none was made of them:
+ * they came with a file, or from an earlier version. `before` is the project they were shown in.
+ */
+export async function keepReplacedCopy(session: ResultSession, before: DocumentState, studyId: string, document: Parameters<typeof keepRunCopy>[1], loadCase: Parameters<typeof keepRunCopy>[2]): Promise<void> {
+  const bundle = resultBundleForSession(session);
+  const setup = solvedSetup(before, studyId, session);
+  if (!bundle || !setup) return;
+  if (resultsCameWithFile(session)) return keepRunCopy({ ...setup, runId: session.storedAs!, bundle: { ...bundle, variantRefs: bundle.variants } }, document, loadCase);
+  if (!(await loadRunCopy(session.runId))) await keepRunCopy({ ...setup, runId: session.runId, bundle }, document, loadCase);
+}
 
 /**
  * Keeps a light copy of a run that just finished. `document` is the project it is now part of.
@@ -14,7 +28,7 @@ type LoadCaseResult = Pick<RunVariantResult, "summary" | "fields">;
  * their pictures are held: each of them can have hundreds of megabytes of fields.
  */
 export async function keepRunCopy({ runId, bundle, ...inputs }: FinishedRun, document: Pick<DocumentState, "project" | "undo" | "redo">, loadCase: (runId: string, caseId: string) => Promise<LoadCaseResult>): Promise<void> {
-  if (!document.project || classifyResultProvenance(bundle.summary.provenance) !== "production_fea") return;
+  if (!document.project || !["production_fea", "imported_file"].includes(classifyResultProvenance(bundle.summary.provenance))) return;
   const { variants = [], variantRefs = variants, surfaceMesh } = bundle;
   const cases: RunCopyCase[] = [];
   const loadedPictures = new Map<string, PackedCasePicture | null>();
@@ -36,7 +50,7 @@ export async function keepRunCopy({ runId, bundle, ...inputs }: FinishedRun, doc
     }
   }
 
-  await saveRunCopy(createRunCopy({ ...inputs, runId }, cases, bundle.solverMeshSummary), pictures(), ownRunIds(document));
+  await saveRunCopy(createRunCopy({ ...inputs, runId }, cases, bundle.solverMeshSummary), pictures(), copyKeysOf(document));
 }
 
 /** What a comparison opens on comes first, for a run whose pictures do not all fit. */

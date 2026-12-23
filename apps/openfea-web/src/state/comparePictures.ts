@@ -34,8 +34,11 @@ export interface ComparedPicture {
 export function comparePictures(mode: ResultMode, left: ComparedSide & { data: ResultData | null }, right: ComparedSide & { data: ResultData | null }, unitSystem: UnitSystem): ComparedPictures {
   const sides = onOneFooting(left, right).map((side) => drawnSide(mode, side, unitSystem));
   const drawn = sides.flatMap((side) => (side ? [side] : []));
-  const isCut = drawn.some(({ top, field }) => field && top < field.max);
-  const highest = Math.max(...drawn.map(({ top }) => top));
+  // The highest stress of an element is above its average at the nodes, so where a place is left out the scale goes up to that one:
+  // everything beyond it is not judged.
+  const leavesOut = mode === "stress" && drawn.some(({ picture }) => picture.notJudgedWithin);
+  const highest = Math.max(...drawn.map(({ picture, field, judged }) => (leavesOut && judged !== undefined ? (picture.notJudgedWithin ? judged : Math.max(judged, field?.max ?? 0)) : field?.max ?? 0)));
+  const isCut = leavesOut && drawn.some(({ field }) => field && field.max > highest);
   const lowest = Math.min(...drawn.map(({ field }) => field?.min ?? 0));
   return {
     scale: resolveResultColorScale({
@@ -43,7 +46,7 @@ export function comparePictures(mode: ResultMode, left: ComparedSide & { data: R
       ...(mode === "stress" ? { component: "von_mises" } : {}),
       automaticRange: drawn.length && highest > lowest ? { min: lowest, max: highest } : { min: 0, max: 1 },
       // What is left out can go beyond the scale, and is marked there.
-      ...(mode === "stress" && isCut ? { limit: highest } : {})
+      ...(isCut ? { limit: highest } : {})
     }),
     displacementPeak: Math.max(0, ...drawn.flatMap(({ picture }) => picture.fields.filter(({ type }) => type === "displacement" || type === "mode_shape").map(({ max }) => max))),
     left: sides[0]?.picture ?? null,
@@ -51,7 +54,7 @@ export function comparePictures(mode: ResultMode, left: ComparedSide & { data: R
   };
 }
 
-function drawnSide(mode: ResultMode, { run, caseId, data }: ComparedSide & { data: ResultData | null }, unitSystem: UnitSystem): { picture: ComparedPicture; field?: ResultField; top: number } | null {
+function drawnSide(mode: ResultMode, { run, caseId, data }: ComparedSide & { data: ResultData | null }, unitSystem: UnitSystem): { picture: ComparedPicture; field?: ResultField; judged?: number } | null {
   if (!data?.surfaceMesh) return null;
   const solved = run.cases.find(({ id }) => id === caseId) ?? run.cases[0]!;
   const basis = run.judging?.basis;
@@ -78,7 +81,7 @@ function drawnSide(mode: ResultMode, { run, caseId, data }: ComparedSide & { dat
       ...(leftOut.length ? { notJudgedWithin: Object.fromEntries(leftOut) } : {})
     },
     ...(field ? { field } : {}),
-    top: mode === "stress" && leftOut.length && judged ? Math.min(judged.value, field?.max ?? Infinity) : field?.max ?? 0
+    ...(judged ? { judged: judged.value } : {})
   };
 }
 

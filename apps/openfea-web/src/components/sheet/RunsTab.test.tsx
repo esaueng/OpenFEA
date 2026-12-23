@@ -11,7 +11,7 @@ import { RunsTab } from "./RunsTab";
 const { project, displayModel, study } = await sampleProject();
 const withRun = (target: Project, runId: string, maxStress: number, nextStudy: Study = study) =>
   withRunRecord(target, createRunRecord({ runId, project: target, study: nextStudy, displayModel, bundle: computedResults(runId, maxStress) })!);
-const show = (target: Project, props: Partial<ComponentProps<typeof RunsTab>> = {}) => <RunsTab project={target} study={study} onCompare={vi.fn()} onStopComparing={vi.fn()} {...props} />;
+const show = (target: Project, props: Partial<ComponentProps<typeof RunsTab>> = {}) => <RunsTab project={target} study={study} onCompare={vi.fn()} onReplace={vi.fn()} onStopComparing={vi.fn()} {...props} />;
 const render = (target: Project, shownRunId?: string, judged?: ReadonlyMap<string, JudgedFigures>) => renderToStaticMarkup(show(target, { shownRunId, judged }));
 
 afterEach(cleanup);
@@ -57,7 +57,7 @@ describe("the runs of a study", () => {
   test("show what the answer judges, and say where only the whole part is known", () => {
     const twice = withRun(withRun(project, "run-1", 100), "run-2", 82);
     const figures = [{ id: "stress", value: 40, units: "MPa" }, { id: "safety_factor", value: 6.9, units: "" }];
-    const html = render(twice, "run-2", new Map([["run-2", { figures, rule: "corner" }]]));
+    const html = render(twice, "run-2", new Map([["run-2", { figures, strength: "yield" }]]));
     expect(html).toContain("Peak stress, judged<small>MPa</small>");
     const [latest, first] = rows(html);
     expect(latest).toContain('<td class="is-number">40</td>');
@@ -85,6 +85,27 @@ describe("the runs of a study", () => {
     expect([1, 2, 3].map((run) => box(run).checked)).toEqual([true, true, false]);
     fireEvent.click(box(1));
     expect(onStopComparing).toHaveBeenCalledTimes(1);
+  });
+
+  test("take a new tick in the place of the other two, where those are runs of other studies", () => {
+    const onReplace = vi.fn();
+    const onCompare = vi.fn();
+    const twice = withRun(withRun(project, "run-1", 100), "run-2", 82);
+    const page = renderInPage(show(twice, { shownRunId: "run-2", compared: ["run-elsewhere", "run-2"], onCompare, onReplace }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Compare Run 1" }));
+    expect(onCompare).toHaveBeenLastCalledWith("run-1", "run-2");
+    page.rerender(show(twice, { shownRunId: "run-2", compared: ["run-2", "run-elsewhere"], onCompare, onReplace }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Compare Run 1" }));
+    expect(onCompare).toHaveBeenCalledTimes(2);
+    page.rerender(show(twice, { shownRunId: "run-2", compared: ["run-elsewhere", "run-other"], onCompare, onReplace }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Compare Run 1" }));
+    expect(onReplace).toHaveBeenLastCalledWith("run-1");
+  });
+
+  test("say which has no picture any more", () => {
+    const twice = withRun(withRun(project, "run-1", 100), "run-2", 82);
+    expect(rows(renderToStaticMarkup(show(twice, { pictured: new Set(["run-2"]) }))).map((row) => row.includes("no picture"))).toEqual([false, true]);
+    expect(render(twice)).not.toContain("no picture");
   });
 
   test("have no tick where there is only one", () => {

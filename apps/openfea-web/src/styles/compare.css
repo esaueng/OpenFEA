@@ -27,7 +27,7 @@
   }
 }
 
-/* The table has all of it. */
+/* The table has all of it. What to beware of keeps its own lines. */
 .answer-strip.comparing .answer-reason {
   display: -webkit-box;
   overflow: hidden;
@@ -87,6 +87,11 @@
   color: var(--color-text);
   font-size: var(--fs-base);
   font-weight: var(--fw-semibold);
+}
+
+.compared-own {
+  margin-right: var(--sp-1);
+  color: var(--color-text);
 }
 
 .compared-head em {
@@ -212,4 +217,14 @@
   .compare-table > .sheet-table {
     width: calc(100% - 40px);
   }
+
+  .compare-table > .sheet-table thead th {
+    white-space: normal;
+  }
+}
+
+/* The names of the two are at the top, where a notice stands otherwise. */
+.workspace.comparing .workspace-notice {
+  top: auto;
+  bottom: var(--sp-3);
 }

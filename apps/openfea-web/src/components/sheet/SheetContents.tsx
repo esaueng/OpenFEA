@@ -1,9 +1,9 @@
-import { memo, useEffect, useState } from "react";
+import { memo, useEffect, useMemo, useState } from "react";
 import type { Study } from "@openfea/schema";
-import type { JudgedFigures } from "../../runHistory";
-import { judgedFiguresOf } from "../../state/comparedRuns";
+import { runsOnRecord, type RunsOnRecord } from "../../state/comparedRuns";
 import { compareParts } from "../../state/comparison";
-import { sessionOf, type SheetTab } from "../../state/workspaceState";
+import { shallowEqual } from "../../state/store";
+import { sessionOf, type SheetTab, type WorkspaceState } from "../../state/workspaceState";
 import { useWorkspace, useWorkspaceState } from "../../state/workspace";
 import { ElementShapesTab } from "./ElementShapesTab";
 import { LogTab } from "./LogTab";
@@ -25,27 +25,36 @@ export const SheetContents = memo(function SheetContents({ tab, study }: { tab: 
 });
 
 function RunsOfStudy({ study }: { study: Study }) {
-  const { store, comparison: { open, close } } = useWorkspace();
+  const { store, comparison: { open, close, choose } } = useWorkspace();
   const project = useWorkspaceState((state) => state.document.project)!;
-  const results = useWorkspaceState((state) => state.results);
+  const readFrom = useWorkspaceState(useMemo(() => (state: WorkspaceState) => runsReadFrom(state, study.id), [study.id]), shallowEqual);
   const shownRunId = useWorkspaceState((state) => sessionOf(state)?.runId);
   const comparison = useWorkspaceState((state) => state.comparison);
-  const [judged, setJudged] = useState<ReadonlyMap<string, JudgedFigures>>();
+  const [onRecord, setOnRecord] = useState<RunsOnRecord>();
   useEffect(() => {
     let isLatest = true;
     // Without them the figures of the whole part stay, which every run keeps.
-    void judgedFiguresOf(store.getState(), study.id).then((figures) => { if (isLatest) setJudged(figures); }, () => undefined);
+    void runsOnRecord(store.getState(), study.id).then((read) => { if (isLatest) setOnRecord(read); }, () => undefined);
     return () => { isLatest = false; };
-  }, [project, results, store, study.id]);
+  }, [readFrom, store, study.id]);
   return (
     <RunsTab
       project={project}
       study={study}
       shownRunId={shownRunId}
-      judged={judged}
+      judged={onRecord?.judged}
+      pictured={onRecord?.pictured}
       compared={comparison ? [comparison.left.runId, comparison.right.runId] : undefined}
       onCompare={(older, newer) => open({ left: { studyId: study.id, runId: older }, right: { studyId: study.id, runId: newer } })}
+      onReplace={(runId) => choose("right", { studyId: study.id, runId })}
       onStopComparing={close}
     />
   );
+}
+
+/** What the figures of the runs are judged by. A name that is typed is none of it. */
+function runsReadFrom({ document: { project, displayModel }, results }: WorkspaceState, studyId: string) {
+  const { runHistory, convergenceRecords, customMaterials, unitSystem, studies } = project!;
+  const { name: _name, runs: _runs, ...setup } = studies.find(({ id }) => id === studyId) ?? {} as Study;
+  return { ...setup, runHistory, convergenceRecords, customMaterials, unitSystem, displayModel, session: results[studyId] };
 }

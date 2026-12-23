@@ -1,12 +1,13 @@
 import type { Project } from "@openfea/schema";
-import { loadRunCopy, loadRunPicture } from "../lib/runCopyStore";
+import { keptRuns, loadRunCopy, loadRunPicture } from "../lib/runCopyStore";
 import { createRunCopy, packCasePicture, packSurface, resultDataOfPicture, type RunCopy } from "../runCopy";
-import { runRecordsOf, type JudgedFigures } from "../runHistory";
+import { copyKeyOf, runRecordsOf, strengthText, type JudgedFigures } from "../runHistory";
 import { describeRunSetup } from "../runSetup";
-import { comparedRun, comparedRunOfRecord, type ComparedRun, type RunJudging } from "./compare";
+import { comparedRun, comparedRunOfRecord, compareRuns, type ComparedRun, type RunJudging } from "./compare";
 import { studyById } from "./projectDocument";
 import type { ResultData, ResultSession } from "./resultSession";
 import { setupFingerprint } from "./runInputs";
+import { solvedSetup } from "./solvedSetup";
 import type { WorkspaceState } from "./workspaceState";
 
 export interface ReadRun {
@@ -25,32 +26,49 @@ export async function readRun({ document, results }: Pick<WorkspaceState, "docum
   if (!project || !displayModel || !study) return null;
   const record = runRecordsOf(project, studyId).find((item) => item.runId === runId);
   const session = results[studyId]?.runId === runId ? results[studyId] : undefined;
-  // A file can name any run, so a copy that is stored here is not taken for the one of the file.
-  const stored = record && !record.importedFromFile ? await loadRunCopy(runId).catch(() => null) : null;
-  const copy = stored?.copy ?? copyOfShown(session, runId, { project, study, displayModel });
+  const key = record && copyKeyOf(record);
+  const stored = key ? await loadRunCopy(key).catch(() => null) : null;
+  const solved = session && solvedSetup(document, studyId, session);
+  const copy = stored?.copy ?? (session && solved ? copyOfShown(session, { ...solved, runId }) : null);
   const pictureOf = async (caseId: string): Promise<ResultData | null> => {
     const shown = copy && session && pictureOfShown(session, caseId, copy);
-    if (shown || !copy || !stored?.picturedCases.includes(caseId)) return shown || null;
-    const kept = await loadRunPicture(runId, caseId).catch(() => null);
+    if (shown || !copy || !key || !stored?.picturedCases.includes(caseId)) return shown || null;
+    const kept = await loadRunPicture(key, caseId).catch(() => null);
     return kept && resultDataOfPicture(copy, copy.cases.find(({ id }) => id === caseId)!, kept.surface, kept.picture);
   };
   if (!copy) return record ? { run: comparedRunOfRecord(name, study.type, record), pictureOf } : null;
   const current = { project, study, displayModel, setupFingerprint: setupFingerprint(project, study, displayModel) };
   // A run of the setup the study still has is judged as the study asks now, an earlier one as it asked then.
   const judging = copy.setupFingerprint === current.setupFingerprint ? current : judgingOf(copy, project);
-  return { run: comparedRun({ runId, name, cases: copy.cases, judging, record, setup: record ?? describeRunSetup(current) }), pictureOf };
+  return { run: comparedRun({ runId, name, cases: copy.cases, judging, record, setup: record ?? describeRunSetup(solved ?? current) }), pictureOf };
 }
 
-/** What each run of a study is judged by. A run of which that is not known any more is left out. */
-export async function judgedFiguresOf(state: Pick<WorkspaceState, "document" | "results">, studyId: string): Promise<Map<string, JudgedFigures>> {
-  const { project } = state.document;
-  const read = await Promise.all((project ? runRecordsOf(project, studyId) : []).map(async ({ runId, caseName }) => ({ caseName, run: (await readRun(state, { studyId, runId }, ""))?.run })));
-  return new Map(read.flatMap(({ caseName, run }) => {
-    const figures = (run?.cases.find(({ kind }) => kind === "envelope") ?? run?.cases.find(({ name }) => name === caseName) ?? run?.cases[0])?.figures;
-    if (!run?.answer || !figures?.some(({ id }) => id === "stress")) return [];
-    const rule = JSON.stringify([run.answer.openPoints.map(({ id, leftOutWithin }) => [id, leftOutWithin?.mm]), run.judging?.basis.shortLabel]);
-    return [[run.runId, { figures, rule }] as const];
+export interface RunsOnRecord {
+  /** What the answer to each run judges. A run of which that is not known any more is left out. */
+  judged: Map<string, JudgedFigures>;
+  /** The runs that still have a picture. */
+  pictured: Set<string>;
+}
+
+/** What is left of the runs of a study beside their figures in the history. */
+export async function runsOnRecord(state: Pick<WorkspaceState, "document" | "results">, studyId: string): Promise<RunsOnRecord> {
+  const { document: { project }, results } = state;
+  const records = project ? runRecordsOf(project, studyId) : [];
+  const kept = await keptRuns().catch(() => null);
+  const read = await Promise.all(records.map(async ({ runId, caseName }) => {
+    const run = (await readRun(state, { studyId, runId }, ""))?.run;
+    const shown = run?.cases.find(({ kind }) => kind === "envelope") ?? run?.cases.find(({ name }) => name === caseName) ?? run?.cases[0];
+    return run?.answer && shown?.figures.some(({ id }) => id === "stress") ? { run, caseId: shown.id, figures: shown.figures } : null;
   }));
+  return {
+    judged: new Map(read.flatMap((side, index) => {
+      if (!side) return [];
+      const before = read[index - 1];
+      const changes = before && Object.fromEntries(compareRuns(before, side, project!.unitSystem).quantities.map(({ id, change }) => [id, change]));
+      return [[side.run.runId, { figures: side.figures, strength: strengthText(side.run.judging?.basis), ...(changes ? { changes } : {}) }] as const];
+    })),
+    pictured: new Set(records.filter((record) => results[studyId]?.runId === record.runId || kept?.get(copyKeyOf(record) ?? "")?.hasPicture).map(({ runId }) => runId))
+  };
 }
 
 /** Checks with finer meshes are made after a run, and say themselves which setup they hold for. */
@@ -58,12 +76,12 @@ function judgingOf({ study, displayModel, setupFingerprint: fingerprint, project
   return { study, displayModel, setupFingerprint: fingerprint, project: { ...solved, convergenceRecords, unitSystem } };
 }
 
-/** For results that came with a file, or that an earlier version solved. What an edited study was solved with is not known. */
-function copyOfShown(session: ResultSession | undefined, runId: string, inputs: Omit<Parameters<typeof createRunCopy>[0], "runId">): RunCopy | null {
-  if (!session?.data || session.outdatedBy) return null;
-  const { variants, summary, solverMeshSummary } = session.data;
+/** For results that came with a file, or that an earlier version solved. */
+function copyOfShown({ data }: ResultSession, solved: Parameters<typeof createRunCopy>[0]): RunCopy | null {
+  if (!data) return null;
+  const { variants, summary, solverMeshSummary } = data;
   const cases = variants.length ? variants.map(({ id, name, kind, caseId, combinationId, summary: ofCase }) => ({ id, name, kind, caseId, combinationId, summary: ofCase })) : [{ id: "", name: "", summary }];
-  return createRunCopy({ ...inputs, runId }, cases, solverMeshSummary ?? undefined);
+  return createRunCopy(solved, cases, solverMeshSummary ?? undefined);
 }
 
 function pictureOfShown({ data }: ResultSession, caseId: string, copy: RunCopy): ResultData | null {
