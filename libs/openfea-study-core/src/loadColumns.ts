@@ -67,7 +67,8 @@ export function storedColumns(loads: readonly Pick<Load, "id" | "parameters">[],
   const count = plainColumns(loads, columns);
   const cases = columns.slice(0, count).map(({ factors, ...column }): LoadCase => ({ ...column, loadIds: [...factors.keys()] }));
   const placed = new Set(cases.flatMap(({ loadIds }) => loadIds));
-  const holders = loads.filter(({ id }) => !placed.has(id)).map((load): LoadCase => ({ id: holderId(load.id), name: boundaryEntryName(load).slice(0, 128), enabled: false, loadIds: [load.id] }));
+  // Earlier versions show these by name.
+  const holders = loads.flatMap((load, index): LoadCase[] => (placed.has(load.id) ? [] : [{ id: holderId(load.id), name: boundaryEntryName({ ...load, id: `L${index + 1}` }).slice(0, 128), enabled: false, loadIds: [load.id] }]));
   const loadCases = [...cases, ...holders];
   return {
     loadCases,
