@@ -185,7 +185,8 @@ export function CadViewer(props: CadViewerProps) {
   const [walkedFaceId, setWalkedFaceId] = useState<string | null>(null);
   const shownFaceId = pointedFaceId ?? walkedFaceId;
   const { faceCard } = props;
-  const asksForFace = (props.activeStep === "supports" || props.activeStep === "loads" || props.activeStep === "connections") && !props.captureBusy && !props.resultPlaybackPlaying;
+  const adding = faceCard?.adding === true;
+  const asksForFace = (adding || props.activeStep === "supports" || props.activeStep === "loads" || props.activeStep === "connections") && !props.captureBusy && !props.resultPlaybackPlaying;
   const hiddenFaces = asksForFace ? hiddenFaceIds.flatMap((faceId) => faces.find(({ id }) => id === faceId) ?? []) : [];
   const walked = faces.findIndex(({ id }) => id === walkedFaceId);
   // Only a support or load has a place on its face to snap to. A view that turns under the pointer needs no search for it.
@@ -201,6 +202,10 @@ export function CadViewer(props: CadViewerProps) {
     if (!withKeyboard) focusView();
     props.onSelectFace(face, face.center, undefined, { intent, card: props.activeStep === "connections" ? null : place });
   };
+  const endAdding = (withKeyboard: boolean) => {
+    setCardTakesFocus(withKeyboard);
+    props.onFacesAdded?.();
+  };
   const handleViewKey = (event: KeyboardEvent<HTMLElement>) => {
     if (event.altKey || event.ctrlKey || event.metaKey) return;
     const next = nextFace(event.key, faces, walkedFaceId ?? props.selectedFaceId);
@@ -210,6 +215,8 @@ export function CadViewer(props: CadViewerProps) {
     } else if (event.key === "Enter" && walked >= 0) {
       setWalkedFaceId(null);
       pickFace(faces[walked]!, { withKeyboard: true, intent: pickedFaceIds.includes(faces[walked]!.id) ? "keep" : "replace" });
+    } else if (event.key === "Enter" && adding) {
+      endAdding(true);
     } else if (event.key === "Enter") {
       card.current?.querySelector<HTMLElement>(".primary")?.click();
     } else if (event.key === " " && walked >= 0) {
@@ -269,7 +276,7 @@ export function CadViewer(props: CadViewerProps) {
       aria-label="3D CAD viewer"
       onPointerDown={orbitHintDismissed ? undefined : dismissOrbitHint}
     >
-      <Canvas ref={canvas} className="viewer-canvas" tabIndex={0} role="application" aria-label="The part. The arrow keys walk through its faces, Enter picks one." onKeyDown={handleViewKey} onBlur={() => setWalkedFaceId(null)} frameloop="demand" dpr={viewerDpr} gl={VIEWER_GL_OPTIONS} camera={{ position: [4.8, 4.8, 4.8], up: ISO_CAMERA_UP.toArray(), fov: DEFAULT_CAMERA_FOV }} onCreated={({ gl }) => { gl.localClippingEnabled = true; watchWebGlContextLoss(gl); }} onPointerMissed={(event) => { if (isEmptyClick(event)) props.onViewerMiss(); }}>
+      <Canvas ref={canvas} className="viewer-canvas" tabIndex={0} role="application" aria-label="The part. The arrow keys walk through its faces, Enter picks one." onKeyDown={handleViewKey} onBlur={() => setWalkedFaceId(null)} frameloop="demand" dpr={viewerDpr} gl={VIEWER_GL_OPTIONS} camera={{ position: [4.8, 4.8, 4.8], up: ISO_CAMERA_UP.toArray(), fov: DEFAULT_CAMERA_FOV }} onCreated={({ gl }) => { gl.localClippingEnabled = true; watchWebGlContextLoss(gl); }} onPointerMissed={(event) => { if (isEmptyClick(event) && !adding) props.onViewerMiss(); }}>
         <SceneFirstFrameSignal onPainted={handleScenePainted} />
         <ProjectionCameraController projectionMode={projectionMode} controlsRef={controlsRef} />
         <SectionClippingController state={sectionPlane} bounds={sectionBounds} />
@@ -388,6 +395,7 @@ export function CadViewer(props: CadViewerProps) {
                 }}
                 onOpenEntry={props.onOpenEntry}
                 // The values of a moving result change under the pointer.
+                addingFaces={adding}
                 onAddResultProbe={props.resultPlaybackPlaying ? undefined : props.onAddResultProbe}
                 loadMarkers={props.loadMarkers}
                 supportMarkers={props.supportMarkers}
@@ -404,7 +412,7 @@ export function CadViewer(props: CadViewerProps) {
                 markerScale={markerScale}
                 onUploadedPreviewBounds={setUploadedPreviewBounds}
                 cardAt={faceCard?.at}
-                cardAnchor={faceCard && <FaceCardAnchor at={faceCard.at} element={card} compact={compactViewer} isPhone={isPhone} />}
+                cardAnchor={faceCard && !adding && <FaceCardAnchor at={faceCard.at} element={card} compact={compactViewer} isPhone={isPhone} />}
               />
               {props.freeBodies?.map((body, index) => <FreeMotion key={index} id={String(index)} body={body} />)}
               {showDimensionOverlay && <ModelDimensionOverlay displayModel={props.displayModel} uploadedPreviewBounds={uploadedPreviewBounds} />}
@@ -463,8 +471,8 @@ export function CadViewer(props: CadViewerProps) {
         </div>
       ) : null}
       <p className={walked >= 0 ? "face-strip" : "visually-hidden"} role="status">{walked >= 0 ? `Face ${walked + 1} of ${faces.length}: ${faceNameText(nameOf(faces[walked]!))}` : null}</p>
-      {hiddenFaces.length && walked < 0 ? <HiddenFaces faces={hiddenFaces} pickedFaceIds={pickedFaceIds} nameOf={nameOf} onPoint={setPointedFaceId} onPick={(face, event) => pickFace(face, { withKeyboard: event.detail === 0, intent: pickIntentForModifiers(event) })} /> : null}
-      {faceCard ? (
+      {(adding || hiddenFaces.length) && walked < 0 ? <HiddenFaces faces={hiddenFaces} pickedFaceIds={pickedFaceIds} nameOf={nameOf} onPoint={setPointedFaceId} onPick={(face, event) => pickFace(face, { withKeyboard: event.detail === 0, intent: pickIntentForModifiers(event) })} onDone={adding ? (event) => endAdding(event.detail === 0) : undefined} /> : null}
+      {faceCard && !adding ? (
         <FaceCard
           // Another place is another card.
           key={JSON.stringify([faceCard.at, faceCard.behind])}

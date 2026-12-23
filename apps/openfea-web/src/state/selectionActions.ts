@@ -69,20 +69,25 @@ export function createSelectionActions(runtime: WorkspaceRuntime, documentAction
      * Select, then act: a pick only chooses the face, and its card or a panel acts on it.
      * With Ctrl or Cmd it is added to the open entry, or taken off it.
      * While joining bodies, a pick without a card chooses one side of the connection.
+     * While faces are added to the picked ones, every pick adds one or takes it away.
      */
     pickFace(face: DisplayFace, point?: Point, payloadObject?: PayloadObjectSelection, { intent, card = null }: FacePick = { intent: "replace" }): void {
-      const { openEntry } = store.getState().navigation;
-      if (intent === "toggle" && openEntry) {
+      const { navigation: { openEntry }, selection: { card: openCard } } = store.getState();
+      const adding = openCard?.adding === true;
+      if (intent === "toggle" && openEntry && !adding) {
         store.update((state) => withDisplayFace(state, face));
         entries.toggleFace(openEntry, face);
         return;
       }
       store.update((state) => {
-        if (state.navigation.activeStep === "connections" && !card) return pickedConnectionFace(state, face);
-        if (intent === "keep") return patchSelection(state, { card });
-        if (intent === "replace" || !studyOf(state)) return patchSelection(pickedFace(state, face, point, payloadObject), { card });
+        if (!adding) {
+          if (state.navigation.activeStep === "connections" && !card) return pickedConnectionFace(state, face);
+          if (intent === "keep") return patchSelection(state, { card });
+          if (intent === "replace" || !studyOf(state)) return patchSelection(pickedFace(state, face, point, payloadObject), { card });
+        }
         const toggled = toggledFace(state, face, point);
-        return patchSelection(toggled, { card: toggled.selection.primaryFaceId ? card : null });
+        const place = adding ? { at: card?.at ?? face.center, behind: [], adding } : card;
+        return patchSelection(toggled, { card: toggled.selection.primaryFaceId ? place : null });
       });
       connectPair();
     },
@@ -109,8 +114,19 @@ export function createSelectionActions(runtime: WorkspaceRuntime, documentAction
       store.update(withoutPicks);
     },
 
+    /** The arrow keys walk on from the card. While faces are added it stays. */
     closeCard(): void {
-      store.update((state) => (state.selection.card ? patchSelection(state, {}) : state));
+      store.update((state) => (state.selection.card && !state.selection.card.adding ? patchSelection(state, {}) : state));
+    },
+
+    /** Lets the next picks add faces, until the card is asked for again. */
+    collectFaces(adding: boolean): void {
+      store.update((state) => {
+        const { card } = state.selection;
+        if (!card) return state;
+        const next = patchSelection(state, { card: { at: card.at, behind: [], adding } });
+        return adding ? withMessage(next, "Pick the other faces, then Done.") : next;
+      });
     },
 
     createNamedSelection(name: string): string | null {

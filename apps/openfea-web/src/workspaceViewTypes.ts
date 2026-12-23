@@ -72,6 +72,8 @@ export interface FaceCardPlace {
   behind: readonly string[];
   /** The same place on the result, when its value can be read there. */
   probe?: ResultProbeAnchor;
+  /** The next picked faces join these, or leave them. The card waits until they are all picked. */
+  adding?: boolean;
 }
 
 export interface ViewerSupportMarker {

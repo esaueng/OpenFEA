@@ -68,6 +68,14 @@ export function FaceCard({ place, element, nameOf, takesFocus, isPhone, onLeave,
   const moreBehind = behind.slice(inRow);
   const keys = state.preferences.singleKeyShortcuts;
   const menu = [
+    {
+      id: "faces",
+      label: "Add faces",
+      run: () => {
+        selection.collectFaces(true);
+        onLeave();
+      }
+    },
     ...others,
     { id: "name", label: named ? "Rename…" : faces.length > 1 ? "Name these faces…" : "Name this face…", run: () => setNaming(true) }
   ];

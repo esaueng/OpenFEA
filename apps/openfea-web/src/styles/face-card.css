@@ -174,7 +174,14 @@
   white-space: nowrap;
 }
 
-.face-strip > * {
+.face-strip > [role="group"] {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+}
+
+.face-strip > *,
+.face-strip > [role="group"] > * {
   flex: none;
 }
 

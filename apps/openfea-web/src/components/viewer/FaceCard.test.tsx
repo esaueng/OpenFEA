@@ -108,6 +108,14 @@ describe("the card of a face", () => {
     expect(store.getState().navigation.openEntry?.kind).toBe("load");
   });
 
+  test("its menu lets the next picks add faces, with the keyboard in the view", async () => {
+    const { store, onLeave } = await show(["face-web-front"]);
+    fireEvent.click(button("More for this face"));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Add faces" }));
+    expect(store.getState().selection.card).toEqual({ at: [1, 2, 3], behind: [], adding: true });
+    expect(onLeave).toHaveBeenCalled();
+  });
+
   test("gives the faces a name of their own, and says why one is refused", async () => {
     const { study } = await show(["face-web-front"]);
     const rename = (from: string, to: string) => {
@@ -186,4 +194,18 @@ test("the faces that are not in sight are told apart by their size only where th
   expect(onPoint).toHaveBeenLastCalledWith(second!.id);
   fireEvent.click(buttons[1]!);
   expect(onPick.mock.lastCall![0]).toMatchObject({ id: second!.id });
+});
+
+test("while faces are added their number is shown, with the button that ends it", async () => {
+  const { document: { displayModel } } = await sampleWorkspace();
+  const onDone = vi.fn();
+  const strip = (pickedFaceIds: string[], faces: DisplayFace[] = []) => <HiddenFaces faces={faces} pickedFaceIds={pickedFaceIds} nameOf={nameOf} onPoint={vi.fn()} onPick={vi.fn()} onDone={onDone} />;
+  const { rerender } = render(strip(["a"]));
+  expect(screen.getByText("1 face. Pick the others.")).toBeTruthy();
+  expect(screen.queryByRole("group")).toBeNull();
+  rerender(strip(["a", "b", "c"], displayModel!.faces.slice(0, 1)));
+  expect(screen.getByText("3 faces")).toBeTruthy();
+  expect(screen.getByRole("group", { name: "Faces that are not in sight" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Done" }));
+  expect(onDone).toHaveBeenCalledOnce();
 });

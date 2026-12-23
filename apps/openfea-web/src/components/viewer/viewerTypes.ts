@@ -40,6 +40,8 @@ export interface CadViewerProps extends Partial<LegendScaleActions> {
   /** Where the card of the picked faces stands. */
   faceCard?: FaceCardPlace | null;
   onCloseFaceCard?: () => void;
+  /** The faces that were added are all: their card opens. */
+  onFacesAdded?: () => void;
   /** The open support or load, when its number is typed at its arrow. */
   boxedEntry?: EntryRef | null;
   /** The form of a support or load is open: the pointer places nothing new. */

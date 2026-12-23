@@ -92,6 +92,48 @@ describe("picking a face", () => {
     expect(select.workingFaceIds(store.getState())).toEqual(["face-load-top", "face-web-front"]);
   });
 
+  test("while faces are added every pick adds one or takes it away, also with an entry open, until its card is asked for", async () => {
+    const { store, selection, selected, select, face } = await workspace("loads");
+    const before = activeStudyOf({ store }).loads;
+    selection.openEntry("load", before[0]!.id);
+    const at = (x: number) => ({ at: [x, 0, 0] as [number, number, number], behind: ["face-base-bottom"] });
+    selection.pickFace(face("face-web-front"), undefined, undefined, { intent: "replace", card: at(1) });
+    selection.collectFaces(true);
+    selection.pickFace(face("face-upright-left"), undefined, undefined, { intent: "replace", card: at(2) });
+    selection.pickFace(face("face-base-end"), undefined, undefined, { intent: "toggle", card: at(3) });
+    selection.pickFace(face("face-upright-left"), undefined, undefined, { intent: "keep", card: at(4) });
+    // The arrow keys walk on to the next face.
+    selection.closeCard();
+    expect(select.workingFaceIds(store.getState())).toEqual(["face-web-front", "face-base-end"]);
+    expect(selected().card).toEqual({ at: [4, 0, 0], behind: [], adding: true });
+    expect(activeStudyOf({ store }).loads).toBe(before);
+    selection.collectFaces(false);
+    expect(selected().card).toEqual({ at: [4, 0, 0], behind: [], adding: false });
+    expect(select.workingFaceIds(store.getState())).toHaveLength(2);
+    selection.closeCard();
+    expect(selected().card).toBeNull();
+    expect(store.getState().document.undo).toHaveLength(0);
+  });
+
+  test("the adding of faces ends with Escape, with the last face, and with another section", async () => {
+    const { store, selection, selected, face } = await workspace();
+    const start = () => {
+      selection.pickFace(face("face-web-front"), undefined, undefined, { intent: "replace", card: { at: [0, 0, 0], behind: [] } });
+      selection.collectFaces(true);
+      expect(selected().card?.adding).toBe(true);
+    };
+    start();
+    selection.escape();
+    expect(selected()).toEqual(EMPTY_SELECTION);
+    start();
+    selection.pickFace(face("face-web-front"));
+    expect(selected()).toMatchObject({ primaryFaceId: null, card: null });
+    start();
+    selection.goToStep("material");
+    expect(selected().card).toBeNull();
+    expect(store.getState().navigation.activeStep).toBe("material");
+  });
+
   test("on the Loads step remembers where it was picked", async () => {
     const { selection, selected, face } = await workspace("loads");
     selection.pickFace(face("face-load-top"), [1, 2, 3]);

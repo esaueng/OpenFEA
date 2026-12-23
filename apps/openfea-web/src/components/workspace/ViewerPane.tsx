@@ -116,6 +116,7 @@ function viewerHandlers({ viewer, selection, playback, exports }: Workspace) {
     onViewerMiss: selection.clearPicks,
     onSelectFace: selection.pickFace,
     onCloseFaceCard: selection.closeCard,
+    onFacesAdded: () => selection.collectFaces(false),
     onOpenEntry: selection.openEntry,
     onAddResultProbe: viewer.addProbe,
     onFitView: viewer.fitDefaultView,

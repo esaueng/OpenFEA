@@ -193,6 +193,8 @@ result.
   several faces **Move … here** moves the first, and the card says how many stay.
 - **Behind it:** lists the faces a straight line through your click meets
   further back. Point at one to see it through the part, click it to pick it.
+- **Add faces** under **⋯** is for several faces without a key, as on a phone. Each
+  next click or tap adds a face or takes it away. **Done** opens the card of them all.
 - **Name this face…** under **⋯** keeps the face, or all picked faces, under a
   name. The names are listed in [Geometry](#geometry).
 
@@ -379,8 +381,8 @@ one that has no load yet. Static studies can also combine cases with
 signed factors.
 
 **Several faces.** Pick them with Ctrl-click (⌘-click on macOS) before you choose
-the type, or add them in the form. A name keeps a set of faces so that several
-supports and loads can use it.
+the type, or with **Add faces** in the menu of the card, or add them in the form.
+A name keeps a set of faces so that several supports and loads can use it.
 
 ### Connections
 

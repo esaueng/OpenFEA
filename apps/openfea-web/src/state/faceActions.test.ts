@@ -246,6 +246,24 @@ describe("while an entry is open", () => {
     expect(labels(card().actions)).toEqual(["Hold", "Force", "Pressure"]);
   });
 
+  test("adds the picked faces to it that it does not act on yet, as one undo step", async () => {
+    const { selection, pick, card, state, study } = await picked([], { step: "loads" });
+    const load = study().loads[0]!;
+    selection.openEntry("load", load.id);
+    pick("face-web-front");
+    selection.collectFaces(true);
+    pick("face-load-top");
+    pick("face-base-bottom");
+    selection.collectFaces(false);
+    // Several faces are no place to move it to.
+    expect(labels(card().extras)).toEqual(["Add to L1"]);
+    card().main!.run();
+    expect(selectionRefsFor(study().loads[0]!).flatMap((ref) => selectionFaceIds(study(), ref))).toEqual(["face-load-top", "face-web-front", "face-base-bottom"]);
+    expect(state().document.undo).toHaveLength(1);
+    expect(state().navigation.openEntry?.id).toBe(load.id);
+    expect(state().selection.card).toBeNull();
+  });
+
   test("says why a face cannot be added, and offers it only for one that takes several", async () => {
     const { selection, pick, card, study, entries } = await picked(["face-web-front"]);
     card().actions[0]!.run();

@@ -464,6 +464,21 @@ describe("viewer scene", () => {
       }
     });
 
+    test("while faces are added a click in Results picks the face too, and one beside the part keeps them", async () => {
+      const faces = BLOCK_SAMPLE_FACES.cantilever;
+      const [onSelectFace, onAddResultProbe, onViewerMiss] = [vi.fn(), vi.fn(), vi.fn()];
+      scene = await mountScene(sceneFor({ ...results, displayModel: { ...cantileverDisplayModel, faces }, onSelectFace, onAddResultProbe, onViewerMiss, faceCard: { at: [0, 0, 0], behind: [], adding: true } }));
+      scene.state.set({ onPointerMissed: canvas.onPointerMissed });
+      await scene.frame();
+      const point = new THREE.Vector3(...faces.find(({ normal }) => normal[1] === 1)!.center).applyMatrix4(modelToViewerMatrix(cantileverDisplayModel));
+      scene.state.camera.lookAt(point);
+      await scene.click(point);
+      expect(onSelectFace).toHaveBeenCalledOnce();
+      await scene.click(point.clone().add(new THREE.Vector3(0, 4, 0)));
+      expect(onAddResultProbe).not.toHaveBeenCalled();
+      expect(onViewerMiss).not.toHaveBeenCalled();
+    });
+
     test("a result without its part has no faces to pick, and is read in Results as ever", async () => {
       const [onSelectFace, onAddResultProbe] = [vi.fn(), vi.fn()];
       const imported = { ...cantileverDisplayModel, id: "display-blank", faces: [] };
