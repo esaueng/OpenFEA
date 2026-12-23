@@ -2,6 +2,7 @@ import type { ThreeEvent } from "@react-three/fiber";
 import { type ReactNode, type RefObject, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { PAYLOAD_FACE_ID } from "../../blockSampleGeometry";
+import { COARSE_POINTER_QUERY, matchesMedia } from "../../hooks/useMediaQuery";
 import { modelToViewerMatrix, viewerPointToModelSpace } from "../../modelOrientation";
 import { faceForModelHit } from "../../modelSelection";
 import type { SolverSurfaceMesh } from "../../projectFile";
@@ -81,6 +82,11 @@ type ModelSceneProps = Pick<CadViewerProps,
   cardAt?: readonly [number, number, number];
   cardAnchor?: ReactNode;
 };
+
+/** Not every browser says of a click what made it. */
+function isTouch(event: MouseEvent): boolean {
+  return "pointerType" in event ? event.pointerType === "touch" : matchesMedia(COARSE_POINTER_QUERY);
+}
 
 const PAYLOAD_PICKED: FaceMark[] = [{ faceIds: [PAYLOAD_FACE_ID], kind: "picked" }];
 
@@ -206,20 +212,21 @@ export function ModelScene({
     return surface && event.object === surface ? surfaceProbeAnchorFromEvent(event, result.surfaceMesh, surface.drawnGeometry()) : null;
   }
 
-  function pick(event: ThreeEvent<MouseEvent>, menu: boolean) {
+  function pick(event: ThreeEvent<MouseEvent>, asksForCard: boolean) {
     // R3F calls this for any object hit at both pointer-down and pointer-up regardless of
     // travel, so a drag that starts and ends on the same face would pick it.
     if (!isPickClick(event.delta)) return;
     const inResults = activeStep === "results" && result !== null && !addingFaces;
     const probe = (inResults && onAddResultProbe && valueAt(event)) || undefined;
-    if (inResults && !menu) {
-      if (!probe) return;
+    // A finger covers what it touches, so on a result it gets the card, which offers the reading.
+    const menu = asksForCard || (inResults && isTouch(event.nativeEvent));
+    const hit = inResults && !menu ? null : hitFromEvent(event, true);
+    if (!hit) {
+      if (!inResults || asksForCard || !probe) return;
       event.stopPropagation();
       onAddResultProbe?.(probe);
       return;
     }
-    const hit = hitFromEvent(event, true);
-    if (!hit) return;
     event.stopPropagation();
     const { face, point, payloadObject, at } = hit;
     const behind = [...new Set(facesAlong(event))].filter((faceId): faceId is string => faceId !== undefined && faceId !== face.id);

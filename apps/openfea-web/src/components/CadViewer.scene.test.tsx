@@ -464,6 +464,27 @@ describe("viewer scene", () => {
       }
     });
 
+    test("a tap in Results opens the card with the reading in it; where no face is, it reads the value", async () => {
+      const faces = BLOCK_SAMPLE_FACES.cantilever;
+      const [onSelectFace, onAddResultProbe] = [vi.fn<Props["onSelectFace"]>(), vi.fn()];
+      scene = await mountScene(sceneFor({ ...results, displayModel: { ...cantileverDisplayModel, faces }, onSelectFace, onAddResultProbe }));
+      await scene.frame();
+      const point = new THREE.Vector3(...faces.find(({ normal }) => normal[1] === 1)!.center).applyMatrix4(modelToViewerMatrix(cantileverDisplayModel));
+      scene.state.camera.lookAt(point);
+      await scene.click(point, { pointerType: "touch" });
+      expect(onAddResultProbe).not.toHaveBeenCalled();
+      expect(onSelectFace.mock.calls[0]![3]!.card!.probe).toBeTruthy();
+      await scene.click(point, { pointerType: "mouse" });
+      expect(onAddResultProbe).toHaveBeenCalledTimes(1);
+      await scene.render(sceneFor({ ...results, displayModel: { ...cantileverDisplayModel, id: "display-blank", faces: [] }, onSelectFace, onAddResultProbe }));
+      await scene.frame();
+      const middle = worldBounds(isResult).getCenter(new THREE.Vector3());
+      scene.state.camera.lookAt(middle);
+      await scene.click(middle, { pointerType: "touch" });
+      expect(onAddResultProbe).toHaveBeenCalledTimes(2);
+      expect(onSelectFace).toHaveBeenCalledTimes(1);
+    });
+
     test("while faces are added a click in Results picks the face too, and one beside the part keeps them", async () => {
       const faces = BLOCK_SAMPLE_FACES.cantilever;
       const [onSelectFace, onAddResultProbe, onViewerMiss] = [vi.fn(), vi.fn(), vi.fn()];

@@ -26,7 +26,7 @@ export interface TestScene {
   /** Runs one frame, with every `useFrame` callback. */
   frame(): Promise<void>;
   /** Clicks where the camera sees a point of the scene, with button 2 for a right click. */
-  click(point: THREE.Vector3, modifiers?: { ctrlKey?: boolean; button?: 2 }): Promise<void>;
+  click(point: THREE.Vector3, modifiers?: { ctrlKey?: boolean; button?: 2; pointerType?: "mouse" | "touch" }): Promise<void>;
   /** Moves the pointer there, and returns the cursor it then has. */
   pointAt(point: THREE.Vector3): Promise<string>;
   unmount(): Promise<void>;
