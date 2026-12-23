@@ -33,7 +33,7 @@ const damping = (settings: object) => (study: Study) => ({ ...study, solverSetti
 const momentsWith = (lowest: number, worst: number) => [0, 0.005, worst, 0.03].map((timeSeconds) => ({ id: `sf-${timeSeconds}`, runId: "run-now", type: "safety_factor", location: "element", units: "", values: [], min: timeSeconds === worst ? lowest : timeSeconds && 12, max: 99, timeSeconds }) as ResultField);
 const overTime = (goal: StudyGoal): AskedRun => ({ ...OVER_TIME, goal, result: { fields: momentsWith(8.0184003, 0.016) } });
 
-const AT_YIELD_PLACE = "Where it yields is not kept, so a static study shows the place.";
+const AT_YIELD_PLACE = "Where it yields is not kept, so a static stress study shows the place.";
 const PERFECT = "This is for a perfect shape. Real parts buckle earlier; thin curved shells much earlier.";
 const WARMED = "This is after it has warmed up fully. How long that takes is not computed.";
 

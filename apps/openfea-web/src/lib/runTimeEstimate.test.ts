@@ -68,7 +68,7 @@ describe("solve-time estimate", () => {
   });
 
   test.each([
-    ["thermal", { analysis: "thermal" }, "Thermal runs have not been timed"],
+    ["thermal", { analysis: "thermal" }, "Heat runs have not been timed"],
     ["an unknown shape", { part: null }, "The size of the part is unknown"],
     ["a frequency range", { analysis: "modal" }, "depends on the frequency range"],
     ["a model near the memory limit", { nodes: 110_000 }, "may need more memory than the browser has"]

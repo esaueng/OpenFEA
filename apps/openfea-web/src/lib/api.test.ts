@@ -824,7 +824,7 @@ describe("api", () => {
 
     expect((response.run as { solverBackend?: string }).solverBackend).toBe("opencae-core-mdof-tet");
     expect(response.message).toContain("OpenFEA Core Local simulation running");
-    expect(seen.map((event) => event.message).join(" ")).toContain("OpenFEA Core dynamic");
+    expect(seen.map((event) => event.message).join(" ")).toContain("OpenFEA Core simulation complete.");
     if (!isStructuralResultSummary(results.summary)) throw new Error("Expected dynamic structural results.");
     expect(results.summary.transient?.frameCount).toBe(21);
     expect(results.fields.some((field) => field.type === "stress" && field.frameIndex === 20)).toBe(true);
@@ -884,11 +884,11 @@ describe("api", () => {
     await vi.waitFor(() => expect(seen.some((event) => event.type === "complete")).toBe(true), { timeout: 45000 });
     source.close();
 
-    const writeEvents = seen.filter((event) => event.message.includes("Writing dynamic result frames"));
+    const writeEvents = seen.filter((event) => event.message.includes("Writing result frames"));
     expect(writeEvents.length).toBeGreaterThan(1);
     // Real frame counter from the solver's frames-phase hook (21 output frames
     // at endTime 0.1 s / 0.005 s output interval).
-    expect(writeEvents.at(-1)?.message).toMatch(/Writing dynamic result frames 21 \/ \d+\./);
+    expect(writeEvents.at(-1)?.message).toMatch(/Writing result frames 21 \/ \d+\./);
     // Frame progress lives in the 30-90% band; postprocess owns 90-100%.
     expect(writeEvents.every((event) => (event.progress ?? 0) <= 90)).toBe(true);
     expect(Math.max(...writeEvents.map((event) => event.progress ?? 0))).toBeGreaterThanOrEqual(80);

@@ -18,7 +18,7 @@ export const SYMMETRY_SUPPORT_TOLERANCE_NOTE =
   `The face must be flat, with its normal within ${SUPPORT_GEOMETRY_POLICY.symmetryAxisToleranceDegrees}° of the global X, Y or Z axis.`;
 
 export const SYMMETRY_MODAL_NOTE =
-  "In a modal study a symmetry plane keeps only the modes that are symmetric about it.";
+  "In a vibration study a symmetry plane keeps only the modes that are symmetric about it.";
 
 export const ELASTIC_SUPPORT_DEVELOPMENT_NOTE =
   "Elastic supports are new: they match hand calculations, but no automated browser test covers them yet.";

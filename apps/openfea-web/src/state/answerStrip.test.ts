@@ -65,11 +65,11 @@ describe("while something is being worked out", () => {
     documents.duplicateStudy(studyId);
     expect(store.getState().document.activeStudyId).not.toBe(studyId);
     store.update((state) => patchSlice(state, "run", { active: { studyId, runId: "run-2" } as never, progress: 5, phase: "" }));
-    expect(strip().sentence).toBe("Static Stress: Starting simulation.");
+    expect(strip().sentence).toBe("Static stress: Starting simulation.");
     store.update((state) => patchSlice(patchSlice(state, "run", { active: null }), "mesh", { convergence: { studyId, progress: "Mesh 2 of 3: solving." } }));
-    expect(strip().sentence).toBe("Static Stress: Mesh 2 of 3: solving.");
+    expect(strip().sentence).toBe("Static stress: Mesh 2 of 3: solving.");
     store.update((state) => patchSlice(state, "mesh", { convergence: null, active: { studyId, progress: { phase: "mesh3d", phaseIndex: 4, phaseCount: 8, message: "Meshing the volume." } } }));
-    expect(strip().sentence).toBe("Static Stress: Meshing the volume.");
+    expect(strip().sentence).toBe("Static stress: Meshing the volume.");
   });
 
   test("the mesher says its phase without the attempt it is at", async () => {

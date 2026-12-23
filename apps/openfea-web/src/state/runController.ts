@@ -169,7 +169,7 @@ export function createRunController(runtime: WorkspaceRuntime, services: RunServ
     if (run !== generation) return;
     generation += 1;
     if (inputs.study.type === "dynamic_structural" && (!isStructuralResultSummary(bundle.summary) || !hasDynamicPlaybackFrames(bundle.summary, bundle.fields))) {
-      fail(studyId, "Dynamic results did not include animation frames.");
+      fail(studyId, "The results over time did not include animation frames.");
       return;
     }
     // An open table stays beside the results, except in one column.

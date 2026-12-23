@@ -14,7 +14,7 @@ export const SheetContents = memo(function SheetContents({ tab, study }: { tab: 
   if (tab === "runs") return <RunsOfStudy key={study.id} study={study} />;
   if (tab === "element_shapes") return <ElementShapesTab study={study} />;
   if (study.type === "static_stress") return <MeshCheckTab key={study.id} study={study} />;
-  return <p className="sheet-empty">Finer meshes can be compared for static studies only. For this study, make the mesh finer and run again: the runs stand side by side under Runs.</p>;
+  return <p className="sheet-empty">Finer meshes can be compared for static stress studies only. For this study, make the mesh finer and run again: the runs stand side by side under Runs.</p>;
 });
 
 function RunsOfStudy({ study }: { study: Study }) {

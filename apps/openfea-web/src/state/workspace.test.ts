@@ -350,7 +350,7 @@ describe("starting a project from a part", () => {
     await workspace.projects.create(new File(["solid a\nendsolid a"], "Arm.stl"), ["static_stress", "modal_analysis", "steady_state_thermal"]);
     const { document, navigation } = workspace.store.getState();
     expect(document.project).toMatchObject({ name: "Arm", geometryFiles: [{ filename: "Arm.stl" }] });
-    expect(document.project!.studies.map(({ name, type }) => [name, type])).toEqual([["Static Stress", "static_stress"], ["Modal Analysis", "modal_analysis"], ["Steady-State Thermal", "steady_state_thermal"]]);
+    expect(document.project!.studies.map(({ name, type }) => [name, type])).toEqual([["Static stress", "static_stress"], ["Vibration", "modal_analysis"], ["Heat", "steady_state_thermal"]]);
     // Each is about the part, as if it had been added to it.
     for (const study of document.project!.studies) expect(study).toMatchObject({ geometryScope: [{ label: "Arm body" }], constraints: [], loads: [] });
     expect(document.activeStudyId).toBe(document.project!.studies[0]!.id);
@@ -730,7 +730,7 @@ describe("a project file", () => {
     workspace.entries.remove({ kind: "load", id: activeStudyOf(workspace).loads[0]!.id });
     await workspace.projects.saveToFile();
     expect(await savedFile(saved[1]!.blob)).not.toHaveProperty("results");
-    expect(logOf(workspace)[0]).toBe("Project saved to local disk. The results of Static Stress are not in the file because they are outdated. Run the simulation again, then save again to include them.");
+    expect(logOf(workspace)[0]).toBe("Project saved to local disk. The results of Static stress are not in the file because they are outdated. Run the simulation again, then save again to include them.");
   });
 
   test("a form that is still open goes into the file, and what cannot be stored stays out and is said", async () => {
@@ -762,7 +762,7 @@ describe("a project file", () => {
     const file = await savedFile(saved[0]!.blob);
     expect(file).not.toHaveProperty("results");
     expect(file.studyResults).toHaveLength(1);
-    expect(logOf(reloaded)[0]).toBe("Project saved to local disk. The results of Static Stress are not in the file because they could not be read from this browser. Run the simulation again, then save again to include them.");
+    expect(logOf(reloaded)[0]).toBe("Project saved to local disk. The results of Static stress are not in the file because they could not be read from this browser. Run the simulation again, then save again to include them.");
   });
 
   test("results that came with a file survive a reload", async () => {
@@ -1036,7 +1036,7 @@ describe("when the browser cannot store the project", () => {
       await create(workspace);
       await workspace.projects.savePendingFirst();
       expect(saved).toHaveLength(1);
-      expect(pending(workspace)).toMatchObject({ unsavedProject: "Unsaved", incompleteFile: expect.stringContaining("The results of Static Stress are not in the file because they are outdated.") });
+      expect(pending(workspace)).toMatchObject({ unsavedProject: "Unsaved", incompleteFile: expect.stringContaining("The results of Static stress are not in the file because they are outdated.") });
       expect(project(workspace).name).toBe("Unsaved");
       workspace.projects.confirmPending();
       await vi.waitFor(() => expect(project(workspace).name).toBe("New part"));
@@ -1087,7 +1087,7 @@ describe("when the browser cannot store the project", () => {
         const { workspace, saved } = await solvedWithoutStorage();
         expect(logOf(workspace)).toContain("These results are too large for this browser's storage. They are lost when you close this page or open another project. Save the project to a file to keep them.");
         await create(workspace);
-        expect(pending(workspace)).toMatchObject({ unsavedProject: "Bracket Demo", unsaved: "the results of Static Stress" });
+        expect(pending(workspace)).toMatchObject({ unsavedProject: "Bracket Demo", unsaved: "the results of Static stress" });
         expect(await names()).toEqual(["Bracket Demo"]);
         await workspace.projects.savePendingFirst();
         expect(JSON.parse(await saved[0]!.blob.text())).toHaveProperty("results");

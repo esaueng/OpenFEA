@@ -24,8 +24,8 @@ describe("analysis types are studies of their own", () => {
     const original = activeStudyOf(runtime);
     documents.createStudyFromActive("steady_state_thermal");
     expect(studies()[0]).toBe(original);
-    expect(activeStudyOf(runtime)).toMatchObject({ type: "steady_state_thermal", name: "Steady-State Thermal", constraints: [], loads: [] });
-    expect(logOf(runtime)[0]).toBe("Steady-State Thermal study added from Static Stress. Supports and loads were not copied because they do not apply to this analysis.");
+    expect(activeStudyOf(runtime)).toMatchObject({ type: "steady_state_thermal", name: "Heat", constraints: [], loads: [] });
+    expect(logOf(runtime)[0]).toBe("Heat study added from Static stress. Supports and loads were not copied because they do not apply to this analysis.");
   });
 
   test("a second study of a type gets a name of its own", async () => {
@@ -33,7 +33,7 @@ describe("analysis types are studies of their own", () => {
     documents.createStudyFromActive("modal_analysis");
     documents.activateStudy(studies()[0]!.id);
     documents.createStudyFromActive("modal_analysis");
-    expect(studies().map((study) => study.name)).toEqual(["Static Stress", "Modal Analysis", "Modal Analysis 2"]);
+    expect(studies().map((study) => study.name)).toEqual(["Static stress", "Vibration", "Vibration 2"]);
   });
 });
 
@@ -43,7 +43,7 @@ describe("study actions", () => {
     const [source] = studies();
     documents.duplicateStudy(source!.id);
     const copy = activeStudyOf(runtime);
-    expect(copy).toMatchObject({ name: "Static Stress copy", constraints: source!.constraints, loads: source!.loads });
+    expect(copy).toMatchObject({ name: "Static stress copy", constraints: source!.constraints, loads: source!.loads });
     entries.remove({ kind: "load", id: copy.loads[0]!.id });
     expect(studies()[0]).toBe(source);
   });
@@ -51,7 +51,7 @@ describe("study actions", () => {
   test("an added study is empty and opens where its setup starts", async () => {
     const { documents, store, ...rest } = await workspace();
     documents.createStudy("static_stress");
-    expect(activeStudyOf({ store })).toMatchObject({ name: "Static Stress 2", constraints: [], loads: [], materialAssignments: [] });
+    expect(activeStudyOf({ store })).toMatchObject({ name: "Static stress 2", constraints: [], loads: [], materialAssignments: [] });
     expect(store.getState().navigation.activeStep).toBe("material");
     expect(rest.studies()).toHaveLength(2);
   });
@@ -62,7 +62,7 @@ describe("study actions", () => {
     store.update((state) => patchSlice(state, "run", { active: { studyId: study!.id, runId: "run-1" } }));
     documents.deleteStudy(study!.id);
     expect(studies()).toHaveLength(1);
-    expect(logOf({ store })[0]).toBe("Stop the running work on Static Stress before deleting it.");
+    expect(logOf({ store })[0]).toBe("Stop the running work on Static stress before deleting it.");
   });
 
   test("undo brings a deleted study back and names what it undid", async () => {

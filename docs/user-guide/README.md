@@ -20,10 +20,11 @@ The start page asks what you want to know about your part.
 - **Your part**: choose a STEP file, or drop it anywhere on the page. **Build a
   simple part from sizes** makes a plate, a ring, a cylinder or a coat hook
   instead.
-- **Your questions**: tick one or more before you choose the part, which opens at
-  once. Each becomes a study of it, and the first one opens. The studies are separate: supports and
-  loads set in one do not appear in the others. Parts that slide or lift off,
-  and material that yields, are settings of a static study.
+- **Your questions**: tick one or more before you choose the part, which opens
+  at once. Each becomes a study of it, and the first one opens. The studies are
+  separate: supports and loads set in one do not appear in the others. Parts
+  that slide or lift off, and material that yields, are settings of a static
+  stress study.
 - **Samples** opens a part that is already set up. Press **Run simulation** to
   solve it. Each sample says what it teaches.
 - **Open a project file** loads a saved `.openfea.json` file with its geometry
@@ -101,7 +102,7 @@ by name.
 | Ctrl/⌘ S | Save the project to a file |
 | Ctrl/⌘ Z, Shift Ctrl/⌘ Z | Undo, redo |
 | H | Fit the part in the view |
-| S, F, P | Hold the picked faces, or put a force or a pressure on them. In a thermal study S is a temperature and F a heat flux |
+| S, F, P | Hold the picked faces, or put a force or a pressure on them. In a heat study S is a temperature and F a heat flux |
 | Arrow keys, Enter | In the view: go through the faces, pick one, then do the filled action of its card |
 | 1, 2 | On a result: show stress, displacement |
 | , and . | On a result: load case before and after |
@@ -129,14 +130,17 @@ A project holds any number of studies of the same part. **New study** in the
 outline adds one from the open study and copies what applies: supports and loads
 that the other analysis cannot use are not copied, and OpenFEA says so.
 
-| Analysis | It answers | Needs |
-| - | - | - |
-| Static | Stress and deflection under steady loads | Supports or springs, loads, yield strength |
-| Buckling | How many times larger the loads can grow before a slender part buckles | Supports, loads |
-| Modal | Natural frequencies and mode shapes | Density. Loads play no part |
-| Frequency response | How strongly the part vibrates under a repeating load, at each frequency | Density, loads, a damping ratio |
-| Dynamic | Motion and stress over time | Density, loads, a time range |
-| Thermal | Temperature and heat flow once the part has settled | Conductivity, and a fixed temperature or convection |
+| Analysis | Also called | It answers | Needs |
+| - | - | - | - |
+| Static stress | Static structural | Stress and deflection under steady loads | Supports or springs, loads, yield strength |
+| Buckling | Linear eigenvalue buckling | How many times larger the loads can grow before a slender part buckles | Supports, loads |
+| Vibration | Modal analysis | Natural frequencies and mode shapes | Density. Loads play no part |
+| Frequency response | Harmonic response | How strongly the part vibrates under a repeating load, at each frequency | Density, loads, a damping ratio |
+| Load over time | Transient dynamic | Motion and stress over time | Density, loads, a time range |
+| Heat | Steady-state thermal | Temperature and heat flow once the part has settled | Conductivity, and a fixed temperature or convection |
+
+The second name stands beside the first in the list of analyses, and the search
+finds an analysis by either. A study keeps the name it was given.
 
 All analyses assume small deformations and one-way coupling. What is not
 covered: large displacements and rotations, impact, fatigue, shells and beams,
@@ -155,7 +159,7 @@ The answer strip asks for one thing at a time and has the button that answers it
 2. **What is it made of?** Four usual materials, or **All materials**. A click
    gives the material to every body that has none. If another study of the part
    has a material, that one comes first, such as **Aluminum 6061, as in Static
-   Stress**.
+   stress**.
 3. **What holds it?** and **What pushes or pulls on it?** Click that face. If
    another study of the part has supports and loads already, **Take over from …**
    copies those this analysis can use, with the connections if this study has
@@ -286,13 +290,13 @@ A support says in its form which directions it holds.
 | Elastic | Rests the face on springs, given as stiffness per area. Each spring acts on its own and pulls as well as pushes, so the part cannot lift off |
 
 - On a symmetry plane, cut the part and apply the matching share of the load. A
-  modal or buckling study then finds only the symmetric modes.
+  vibration or buckling study then finds only the symmetric modes.
 - An elastic support with a normal and a tangential stiffness can hold a part on
   its own. With only one of them it needs another support.
 - Symmetry, single-direction and elastic supports are marked as new until an
   automated browser run covers them.
 
-In a thermal study this section is called **Temperatures**. A **Temperature**
+In a heat study this section is called **Temperatures**. A **Temperature**
 keeps a face at a set value. **Convection** exchanges heat with air or water:
 enter the heat transfer coefficient and the temperature of the fluid. A study
 needs at least one of the two.
@@ -322,14 +326,14 @@ because something is free to move. Then the strip says so in general words.
 | - | - |
 | Force | A total, spread over the face. Where you click only places the arrow |
 | Pressure | Force per area at right angles to the face everywhere, also on a curved one: into the face, or out of it (suction) |
-| Bearing load | A pin or hub that presses on one side of a round hole or pin. The pressure is highest where the force points and fades to zero a quarter turn away. Static, dynamic and buckling studies |
+| Bearing load | A pin or hub that presses on one side of a round hole or pin. The pressure is highest where the force points and fades to zero a quarter turn away. Static stress, load over time and buckling studies |
 | Surface traction | Force per area in one fixed direction |
 | Body force | Force per volume over a whole body |
 | Remote force | A force at a point away from the face. The solver applies the equal force and moment to the face; nothing rigid connects the two |
 | Payload mass | The weight of something resting on the part, typed or computed from an object and its material. Its inertia is not included in vibration studies |
-| Bolt preload | Two equal and opposite forces that pull two faces together. The joint cannot open or slip, and the bolt has no stiffness. Static and buckling studies only |
-| Temperature | Heats or cools the whole body against a stress-free temperature, or takes the temperatures of a thermal study in the same project. Static and buckling studies only |
-| Heat flux, heat generation | Heat through a face, or made inside a body. Thermal studies only; a negative value takes heat out |
+| Bolt preload | Two equal and opposite forces that pull two faces together. The joint cannot open or slip, and the bolt has no stiffness. Static stress and buckling studies only |
+| Temperature | Heats or cools the whole body against a stress-free temperature, or takes the temperatures of a heat study in the same project. Static stress and buckling studies only |
+| Heat flux, heat generation | Heat through a face, or made inside a body. Heat studies only; a negative value takes heat out |
 
 - The form and every row say what the solver does with the value: a pressure
   shows the total force it makes, a force shows its average pressure.
@@ -368,11 +372,11 @@ because something is free to move. Then the strip says so in general words.
   angles to its face. It still solves as it did, as a traction, and its row says
   so. Choosing a side in its form makes it an ordinary pressure.
 
-**Load cases.** A static or dynamic study starts with one enabled **Default**
-case. Add cases, rename or disable them, and give each load to one case: its form
-has the choice once there are several. A new load goes to the first case, or to
-one that has no load yet. Static studies can also combine cases with
-signed factors.
+**Load cases.** A static stress or load over time study starts with one enabled
+**Default** case. Add cases, rename or disable them, and give each load to one
+case: its form has the choice once there are several. A new load goes to the
+first case, or to one that has no load yet. Static stress studies can also
+combine cases with signed factors.
 
 **Several faces.** Pick them with Ctrl-click (⌘-click on macOS) before you choose
 the type, or add them in the form. A name keeps a set of faces so that several
@@ -394,9 +398,10 @@ every body needs one.
 - To connect two faces yourself, choose the type and click one face and then the
   other, or take them from the lists under **Choose**. The second one connects
   them.
-- In a static study, **Can open** under a contact lets the faces separate, and
-  you can add friction. The study is then nonlinear. Each body must be held on
-  its own or be pressed together by the loads. Sliding is taken to be small.
+- In a static stress study, **Can open** under a contact lets the faces
+  separate, and you can add friction. The study is then nonlinear. Each body
+  must be held on its own or be pressed together by the loads. Sliding is taken
+  to be small.
 - Ties and contacts are held by very stiff springs, so a tiny gap or overlap
   remains.
 - Faces that touch in the CAD model touch in the mesh too, also where a pin and
@@ -405,7 +410,7 @@ every body needs one.
 - Contact has no friction unless you give it some, so a pin can slide along or
   turn in its hole. If the load drives that motion, the run stops and says so.
   Otherwise the part is held where it is and the result notes it.
-- In a thermal study both pass heat as if the bodies were one. No contact
+- In a heat study both pass heat as if the bodies were one. No contact
   resistance is added.
 
 If a run stops because a body can move freely, the message names what is loose
@@ -441,7 +446,7 @@ The elements can be shown while the mesh is in this browser, not in a project
 opened from a file; run it again then. An element that is folded over is the
 exception to the limits: the solver rejects it, and the mesh needs another size.
 
-**Mesh check** (static studies) solves one load case on the coarse, medium and
+**Mesh check** (for static stress) solves one load case on the coarse, medium and
 fine presets: press **Check with finer meshes** there or under **Mesh**. The
 table has what each mesh found, and what changes from mesh to mesh.
 
@@ -493,21 +498,22 @@ A run on a still finer mesh counts as one more mesh of the check.
 
 The defaults suit most studies. What can be changed:
 
-- **Static:** **Material can yield** stops the stress at the yield strength
-  without hardening, so real parts usually deform less than calculated. **Load
-  steps** sets in how many parts the load is applied when the study is nonlinear.
-- **Buckling and modal:** the number of modes, 1 to 30.
+- **Static stress:** **Material can yield** stops the stress at the yield
+  strength without hardening, so real parts usually deform less than calculated.
+  **Load steps** sets in how many parts the load is applied when the study is
+  nonlinear.
+- **Buckling and vibration:** the number of modes, 1 to 30.
 - **Frequency response:** the frequency range, the number of points and the
-  damping ratio, which sets how high the peaks are. If a modal study of the same
-  setup has been solved, its frequencies are offered to set the range.
-- **Dynamic:** start and end time, time step (down to a microsecond), how often a
-  frame is stored, the load's course over time, and damping. The moments of
-  largest deformation are stored as well, so a longer output interval saves
+  damping ratio, which sets how high the peaks are. If a vibration study of the
+  same setup has been solved, its frequencies are offered to set the range.
+- **Load over time:** start and end time, time step (down to a microsecond), how
+  often a frame is stored, the load's course over time, and damping. The moments
+  of largest deformation are stored as well, so a longer output interval saves
   memory without losing peaks. When the frames of a run do not fit in memory,
   fewer are stored; the run is not cut short.
 - **This damping was measured on the part** says that the damping ratio of a
-  frequency response or dynamic study is no guess. Until then an answer that
-  hangs on it calls it an assumption. No run changes with it.
+  frequency response or load over time study is no guess. Until then an answer
+  that hangs on it calls it an assumption. No run changes with it.
 
 A nonlinear study takes longer, solves every case and combination on its own,
 and its results cannot be scaled: twice the load no longer gives twice the
@@ -520,12 +526,12 @@ what the last run found and whether that meets it:
 
 | Analysis | What you can ask | A study starts with |
 | - | - | - |
-| Static | **Safety factor**, the least you accept anywhere, and **Largest movement**. With **Material can yield** also **Permanent strain** | Safety factor 2 |
+| Static stress | **Safety factor**, the least you accept anywhere, and **Largest movement**. With **Material can yield** also **Permanent strain** | Safety factor 2 |
 | Buckling | **Times the load before it buckles** | 3, because real parts buckle earlier than the perfect shape that is computed |
-| Modal | **Lowest natural frequency**, and **No natural frequency between** two frequencies, such as those of a motor | Nothing |
+| Vibration | **Lowest natural frequency**, and **No natural frequency between** two frequencies, such as those of a motor | Nothing |
 | Frequency response | **Largest movement** at any frequency of the range | Nothing |
-| Dynamic | **Safety factor** and **Largest movement** at any saved moment | Safety factor 2 |
-| Thermal | **Warmest place** and **Coldest place** | Nothing |
+| Load over time | **Safety factor** and **Largest movement** at any saved moment | Safety factor 2 |
+| Heat | **Warmest place** and **Coldest place** | Nothing |
 
 An empty field asks for nothing. **Measured against**, below a safety factor, is
 the strength it divides: see [safety factor](#safety-factor).
@@ -560,11 +566,11 @@ The strip answers the goal, over all load cases and combinations:
 
 With nothing asked, the strip gives the figures without a word in front.
 
-In a static study two places can stay open. Stress at a **sharp inside corner**
-grows without limit with finer meshes, so its value says nothing about the real
-part. Stress at the **edge of a held face** can do the same. The stress near an
-open place is left out, the answer says how much room the rest has, and the
-panel offers:
+In a static stress study two places can stay open. Stress at a **sharp inside
+corner** grows without limit with finer meshes, so its value says nothing about
+the real part. Stress at the **edge of a held face** can do the same. The stress
+near an open place is left out, the answer says how much room the rest has, and
+the panel offers:
 
 - **See how far it reaches** opens the [mesh check](#mesh), with the stress
   by distance from the place.
@@ -578,20 +584,20 @@ panel offers:
 With ten times the safety factor you ask for, an open place no longer stands in
 the way. An estimate or a preview says **about** how much, never yes or no.
 
-The other analyses, and a static run in which the material yields, are answered
-from their own checks:
+The other analyses, and a static stress run in which the material yields, are
+answered from their own checks:
 
 - Two runs of the same setup on different meshes are compared by themselves. The
   strip offers the finer mesh while the value is too close to the goal to tell.
 - **Buckling** is computed for a perfect shape. When the material yields first,
   the part does not reach the buckling load, and the strip says so.
-- **Frequency response and dynamic** depend on the damping, and say when a usual
-  other damping would change the word.
+- **Frequency response and load over time** depend on the damping, and say when
+  a usual other damping would change the word.
 - **A part that gives way** before the full load is a **No** with the share it
   carries at the latest. It is then shown without colours, and the panel, the
   report and the exports leave its figures out, because past that load they are
   those of no real state.
-- **Thermal** results saved before the heat through the air was kept stay
+- **Heat** results saved before the heat through the air was kept stay
   **Probably** at best where that heat counts. Run them again.
 
 In the panel, the table under **Goal** has what is asked against what was found,
@@ -608,12 +614,12 @@ scaled from the result, so confirm it with a run.
 
 | Analysis | Shows |
 | - | - |
-| Static | Stress (von Mises, principal and tensor components), displacement, safety factor. Contact pressure and plastic strain where they apply |
+| Static stress | Stress (von Mises, principal and tensor components), displacement, safety factor. Contact pressure and plastic strain where they apply |
 | Buckling | The load factor of each mode. The lowest decides: at 3 the part buckles under three times your loads, below 1 before they are reached. Of a temperature it multiplies the difference from the stress-free temperature. Real parts are never perfectly straight and buckle earlier |
-| Modal | Frequencies, mode shapes and how much of the mass each mode moves. The size of a mode shape has no physical meaning |
+| Vibration | Frequencies, mode shapes and how much of the mass each mode moves. The size of a mode shape has no physical meaning |
 | Frequency response | Amplitude against frequency, with the peaks marked, and the stress and displacement at the frequency you choose |
-| Dynamic | Frames over time, opened at the highest stress, with velocity and acceleration |
-| Thermal | Temperature, heat flow, and how well heat in and heat out balance |
+| Load over time | Frames over time, opened at the highest stress, with velocity and acceleration |
+| Heat | Temperature, heat flow, and how well heat in and heat out balance |
 
 If a run with contact cannot carry the full load, the result is the last state
 that was in balance. The panel says how much of the load that is.
@@ -691,8 +697,8 @@ half of a symmetric part under a bearing load, it says what. The word in the
 strip rests on this list: a check that keeps it from **Yes** stands in it as
 open, with a button where a new run or setting helps. **Assumed** marks what no
 run can show, such as a perfect shape or a damping that was not measured, and
-**Good to know** what does not touch the goal. Dynamic runs add the steps in one
-swing; modal runs add the share of the mass the shapes move.
+**Good to know** what does not touch the goal. Runs of a load over time add the
+steps in one swing; vibration runs add the share of the mass the shapes move.
 
 A finer mesh does not help a peak at a support edge or a sharp inside corner:
 model the real fillet, or judge the part by the stress a few elements away.
@@ -705,10 +711,10 @@ the reference, the tolerance and the measured error.
 
 The safety factor is a strength divided by the highest von Mises stress in any
 element. **Measured against** chooses the strength: the yield strength (the
-default), the ultimate strength, or an allowable stress you type. Static and
-dynamic studies have it under **Goal**, a frequency response in its results.
-Changing it rescales the
-stored result and never solves again. Every report and export names the basis.
+default), the ultimate strength, or an allowable stress you type. Static stress
+and load over time studies have it under **Goal**, a frequency response in its
+results. Changing it rescales the stored result and never solves again. Every
+report and export names the basis.
 
 - No library material lists an ultimate strength, so that choice needs a
   material of your own that has one.
@@ -771,7 +777,7 @@ the reason when it does not fit; it is never solved in part.
 
 The solver keeps its working data in memory. How much it needs depends on the
 shape of the part as well as on the number of unknowns (degrees of freedom, DOF:
-three per node, one in a thermal study). With the 4.3 GB a browser gives it, a
+three per node, one in a heat study). With the 4.3 GB a browser gives it, a
 solid block fits up to about 300,000 DOF and a slender bar up to the overall
 limit of 500,000. On a computer with less than 8 GB of memory both limits are
 lower; Firefox and Safari do not say how much there is, so OpenFEA cannot adapt
@@ -779,9 +785,10 @@ to it there.
 
 **Fine** and **Ultra** meshes stay inside what the part allows. If a small
 element size asks for more, OpenFEA says how much memory the model needs and how
-much there is. A static study with one load case and a thermal study are then
-solved by a slower, iterative method, with a warning. Other studies are refused.
-Use a coarser mesh, or small elements only where they matter (local sizes).
+much there is. A static stress study with one load case and a heat study are
+then solved by a slower, iterative method, with a warning. Other studies are
+refused. Use a coarser mesh, or small elements only where they matter (local
+sizes).
 
 **Solver settings** shows an estimated range for the solve time. The
 [solve ladder](../validation/solve-ladder.md) lists what was measured.

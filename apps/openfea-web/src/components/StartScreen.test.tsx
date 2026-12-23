@@ -220,10 +220,10 @@ describe("the samples", () => {
     expect(rows.map((row) => row.getAttribute("aria-label"))).toEqual([
       "Bracket, Static stress", "Beam, Static stress", "Cantilever, Static stress",
       "Column, Buckling",
-      "Bracket, Modal", "Cantilever, Modal",
+      "Bracket, Vibration", "Cantilever, Vibration",
       "Cantilever, Frequency response", "Bracket, Frequency response",
-      "Column, Dynamic", "Cantilever, Dynamic",
-      "Bracket, Thermal", "Cantilever, Thermal"
+      "Column, Load over time", "Cantilever, Load over time",
+      "Bracket, Heat", "Cantilever, Heat"
     ]);
     fireEvent.click(rows[1]!);
     fireEvent.click(rows[3]!);

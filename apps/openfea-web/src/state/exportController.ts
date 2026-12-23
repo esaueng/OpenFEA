@@ -393,7 +393,7 @@ export function createExportController(runtime: WorkspaceRuntime, services: Expo
 export function selectedStateForExport(summary: ResultSummary, fields: readonly ResultField[], modeIndex: number, frameIndex: number): SelectedResultState {
   if (isModalResultSummary(summary)) {
     const mode = summary.modes.find((candidate) => candidate.modeIndex === modeIndex) ?? summary.modes[0];
-    if (!mode) throw new Error("The selected modal result has no converged mode to export.");
+    if (!mode) throw new Error("The selected vibration result has no converged mode to export.");
     return { kind: "modal_mode", modeIndex: mode.modeIndex, frequencyHz: mode.frequencyHz };
   }
   if (isBucklingResultSummary(summary)) {

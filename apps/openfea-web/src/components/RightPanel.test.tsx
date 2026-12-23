@@ -753,7 +753,7 @@ describe("RightPanel payload mass controls", () => {
     const samples = [...html.matchAll(/<button type="button" aria-label="(\w+), ([\w ]+)" aria-describedby/g)].map(([, part, analysis]) => `${part} ${analysis}`);
     expect(samples).toHaveLength(12);
     // Each part only with the analyses it teaches something about.
-    expect(samples.filter((sample) => sample.endsWith("Dynamic"))).toEqual(["Column Dynamic", "Cantilever Dynamic"]);
+    expect(samples.filter((sample) => sample.endsWith("Load over time"))).toEqual(["Column Load over time", "Cantilever Load over time"]);
   });
 
   test("renders dynamic run settings only for dynamic structural studies", () => {

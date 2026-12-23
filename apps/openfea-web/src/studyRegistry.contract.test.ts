@@ -197,7 +197,7 @@ describe.each(STUDY_ANALYSIS_TYPES)("study type %s", (type) => {
   });
 
   test("has a complete set of labels, steps, properties and results", () => {
-    expectText({ label: definition.label, fullLabel: definition.fullLabel, description: definition.description, studyPhrase: definition.studyPhrase });
+    expectText({ label: definition.label, term: definition.term, description: definition.description, studyPhrase: definition.studyPhrase });
     const { askSupport, askLoad, ...terms } = definition.terms;
     for (const texts of [terms, askSupport, askLoad]) expectText({ ...texts });
     expectText({ solver: definition.solver!.label, method: definition.solver!.method.replaceAll("_", " ") });
@@ -214,7 +214,7 @@ describe.each(STUDY_ANALYSIS_TYPES)("study type %s", (type) => {
 });
 
 test("study types are told apart by every name they are shown with", () => {
-  for (const key of ["label", "fullLabel", "description"] as const) {
+  for (const key of ["label", "term", "description"] as const) {
     const names = STUDY_ANALYSIS_TYPES.map((type) => STUDY_TYPES[type][key]);
     expect(new Set(names).size, key).toBe(names.length);
   }

@@ -125,7 +125,7 @@ export function buildReportData(input: BuildReportDataInput): ReportData {
 
 const BLACK_AND_WHITE_NOTE = "Printed in black and white, high and low values look alike, so go by the numbers.";
 
-type AnalysisReportData = Pick<ReportData, "title" | "keyResults" | "figures" | "results">
+type AnalysisReportData = Pick<ReportData, "keyResults" | "figures" | "results">
   & Partial<Pick<ReportData, "loadCapacity" | "loadCapacityNote" | "transientResults" | "naturalFrequencies" | "massParticipation" | "charts" | "analysisTables" | "footerDisclaimer">>;
 
 /** Everything a report states the same way for every analysis. */
@@ -144,6 +144,7 @@ function sharedReportData(input: BuildReportDataInput, summary: ResultSummary, f
   const solver = solverRows(input, summary);
   return {
     pageFormat: unitSystem === "US" ? "letter" : "a4",
+    title: `${STUDY_TYPES[studyTypeOfResult(summary)].label} report`,
     filename: suggestedReportFilename(project.name, input.generatedAt),
     reportDate: localIsoDate(input.generatedAt),
     projectName: project.name,
@@ -205,14 +206,12 @@ function structuralReportData(input: BuildReportDataInput, summary: StructuralRe
     { label: `${labels.safetyFactor}${everywhere}`, value: formatResultNumber(summary.safetyFactor) },
     { label: labels.reactionForce, value: formatResultMetric(summary.reactionForce, summary.reactionForceUnits) }
   ];
-  const title = STRUCTURAL_REPORT_TITLES[studyTypeOfResult(summary) as keyof typeof STRUCTURAL_REPORT_TITLES] ?? "Static stress simulation report";
   if (hasUnrealFigures(answer)) {
     // Past the load it carries the other numbers are those of no state the part can be in.
     const carried = answer.checks.filter(({ id }) => id === "load_carried").map(({ label, value }) => ({ label, value }));
-    return { title, keyResults: carried, ...(caseName ? { keyResultsOf: `Figures of ${caseName}` } : {}), figures: [], results: [...(shownCase ? [shownCase] : []), ...carried, { label: "Load steps", value: String(summary.nonlinear!.loadSteps) }] };
+    return { keyResults: carried, ...(caseName ? { keyResultsOf: `Figures of ${caseName}` } : {}), figures: [], results: [...(shownCase ? [shownCase] : []), ...carried, { label: "Load steps", value: String(summary.nonlinear!.loadSteps) }] };
   }
   return {
-    title,
     keyResults,
     ...(caseName ? { keyResultsOf: `Figures of ${caseName}` } : {}),
     figures: decidingOf(answer)?.quantity === "movement" ? [displacement, stress] : [stress, displacement],
@@ -255,11 +254,6 @@ function shownStateText(summary: StructuralResultSummary): string {
   if (gaveWay(summary)) return ` at ${formatPercent(summary.nonlinear!.loadFraction)} of the load`;
   return summary.frequencyResponse ? `, amplitudes at ${formatFrequency(summary.frequencyResponse.peakFrequencyHz)}` : "";
 }
-
-const STRUCTURAL_REPORT_TITLES = {
-  dynamic_structural: "Dynamic structural simulation report",
-  harmonic_response: "Frequency response simulation report"
-};
 
 function frequencyResponseChart(response: FrequencyResponseSummary): ReportChart {
   const curve = responseCurve(response);
@@ -330,7 +324,6 @@ function bucklingReportData(input: BuildReportDataInput, summary: BucklingResult
   const shownMode = summary.modes.find((mode) => mode.modeIndex === shown?.modeIndex);
   const stressAtBuckling = first && reference.maxStress * first.loadFactor;
   return {
-    title: "Linear buckling report",
     keyResults: [
       { label: "Lowest buckling load factor", value: first ? formatResultNumber(first.loadFactor) : MISSING },
       { label: "Load factor at yield", value: reference.yieldLoadFactor === undefined ? MISSING : formatResultNumber(reference.yieldLoadFactor) },
@@ -397,7 +390,6 @@ function modalReportData(input: BuildReportDataInput, summary: ModalResultSummar
   const shown = fields.find((field) => field.id === input.captures.displacement?.fieldId) ?? fields.find((field) => field.type === "mode_shape");
   const shownMode = summary.modes.find((mode) => mode.modeIndex === shown?.modeIndex);
   return {
-    title: "Modal analysis report",
     keyResults: [
       { label: "First natural frequency", value: firstMode ? formatFrequency(firstMode.frequencyHz) : MISSING },
       { label: "Highest frequency found", value: lastMode ? formatFrequency(lastMode.frequencyHz) : MISSING },
@@ -426,7 +418,6 @@ function thermalReportData(input: BuildReportDataInput, summary: ThermalResultSu
   const boundary = boundaryHeatReadout(summary);
   const balance = { label: "Heat balance error", value: formatPercent(summary.energyBalanceRelativeError) };
   return {
-    title: "Steady-state thermal simulation report",
     keyResults: [
       { label: "Minimum temperature", value: formatResultMetric(summary.minTemperature, summary.temperatureUnits) },
       { label: "Maximum temperature", value: formatResultMetric(summary.maxTemperature, summary.temperatureUnits) },
@@ -643,7 +634,7 @@ function solverRows(input: BuildReportDataInput, summary: ResultSummary): Report
   const { provenance, solveRecord } = summary;
   const solveMs = solveRecord?.solveMs ?? input.runTiming?.elapsedMs;
   const rows: ReportRow[] = [
-    { label: "Analysis type", value: sentenceCase(STUDY_TYPES[study.type].fullLabel) },
+    { label: "Analysis type", value: `${STUDY_TYPES[study.type].label} (${lowerFirst(STUDY_TYPES[study.type].term)})` },
     { label: "Assumptions", value: analysisAssumptions(study.type, summary) },
     { label: "Solver", value: [formatResultProvenanceLabel(provenance), solverVersion(summary)].filter((part) => part !== MISSING).join(", version ") },
     { label: "Solver method", value: solverMethodLabel(solverMethodForResult(summary, study)) },
@@ -999,7 +990,3 @@ function formatDuration(elapsedMs: number): string {
   return `${minutes}m ${seconds}s`;
 }
 
-/** "Steady-State Thermal" as running text: "Steady-state thermal". */
-function sentenceCase(value: string): string {
-  return capitalize(value.toLowerCase());
-}

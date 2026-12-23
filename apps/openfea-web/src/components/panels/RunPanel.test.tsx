@@ -128,7 +128,7 @@ describe("Solver settings: time estimate", () => {
 
   test("says why the range is wider for an analysis that was not timed", () => {
     const html = renderRun(meshedStudy("steady_state_thermal", 80_000, 2), blockModel);
-    expect(html).toContain("The range is wider here: Thermal runs have not been timed");
+    expect(html).toContain("The range is wider here: Heat runs have not been timed");
   });
 
   test("names the nonlinear method and gives no time for it", () => {

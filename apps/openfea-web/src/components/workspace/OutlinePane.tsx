@@ -272,7 +272,7 @@ function RenameField({ studyId, name, onDone }: { studyId: string; name: string;
   );
 }
 
-/** Where the user is, in words: "Static study · Loads". */
+/** Where the user is, in words: "Static stress · Loads". */
 export function currentPlace({ select }: Workspace): (state: WorkspaceState) => string {
   return (state) => {
     const study = select.study(state);

@@ -690,7 +690,7 @@ describe("buildReportData", () => {
       }
     });
 
-    expect(data.title).toBe("Dynamic structural simulation report");
+    expect(data.title).toBe("Load over time report");
     expect(data.solver).toContainEqual({ label: "Time step", value: "0.005 s" });
     expect(data.keyResults[0]).toEqual({ label: "Peak von Mises stress over time", value: "142 MPa" });
     expect(data.keyResults.at(-1)?.label).toBe("Reaction force, final frame");
@@ -1099,7 +1099,7 @@ describe("report sections of the newer analyses", () => {
   test("buckling reports load factors, the solution they multiply and what the method leaves out", () => {
     const study: Study = { ...base, type: "linear_buckling", solverSettings: { modeCount: 2 } };
     const data = report({ study, resultSummary: bucklingSummary, resultFields: [], captures: {} });
-    expect(data.title).toBe("Linear buckling report");
+    expect(data.title).toBe("Buckling report");
     expect(data.statement.reasons[0]).toContain("yields at 3.5 times the load");
     expect(data.statement).toMatchObject({ word: "Undecided", sentence: "Buckles at 4.2 times the load, asked 3." });
     expect(rows(data)).toEqual(expect.arrayContaining([
@@ -1116,7 +1116,7 @@ describe("report sections of the newer analyses", () => {
   test("a frequency response is drawn, tabulated at its resonances and gives no load capacity", () => {
     const study: Study = { ...base, type: "harmonic_response", solverSettings: { minimumFrequency: 0, maximumFrequency: 600, dampingRatio: 0.02, frequencyCount: 120 } };
     const data = report({ study, resultSummary: harmonicSummary });
-    expect(data.title).toBe("Frequency response simulation report");
+    expect(data.title).toBe("Frequency response report");
     expect(data.charts).toHaveLength(1);
     expect(data.charts![0]!.peakLabel).toContain("at 120 Hz");
     expect(data.analysisTables?.[0]?.table.rows.at(-1)).toEqual(["900 Hz", "Outside the sweep"]);

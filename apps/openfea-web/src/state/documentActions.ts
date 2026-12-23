@@ -250,7 +250,7 @@ export function createDocumentActions(runtime: WorkspaceRuntime) {
         const { project } = state.document;
         const from = activeStudy(state.document);
         if (!project || !from) return state;
-        const study = deriveStudyForType(from, type, { id: newStudyId(), name: uniqueStudyName(project, STUDY_TYPES[type].fullLabel) });
+        const study = deriveStudyForType(from, type, { id: newStudyId(), name: uniqueStudyName(project, STUDY_TYPES[type].label) });
         const remesh = studyHasGeneratedMesh(from) && !studyHasGeneratedMesh(study);
         return withMessage(
           { ...state, document: addStudyToDocument(state.document, study, "Add study") },

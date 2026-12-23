@@ -1,6 +1,7 @@
-import { STUDY_ANALYSIS_TYPES, type Study } from "@openfea/schema";
+import { STUDY_ANALYSIS_TYPES, type Study, type StudyType } from "@openfea/schema";
 import { boundaryDefinition, STUDY_TYPES } from "@openfea/study-core";
 import { FEEDBACK_URL, GUIDE_URL } from "../links";
+import { lowerFirst } from "../textCase";
 import { doAnswerAction } from "./answerActions";
 import { meshGaps, type Gap } from "./gaps";
 import type { EntryKind, OutlineRow } from "./outline";
@@ -36,6 +37,17 @@ const SECTION_KEYWORDS: Record<StepId, string> = {
   run: "yield yielding plastic nonlinear load steps time step damping modes frequency range",
   goal: "safety factor allowable requirement limit deflection yield ultimate strength acceptance criteria target",
   results: "stress displacement safety factor probe peak report"
+};
+
+/** Beside the name and the term of an analysis, what else it is called. */
+const ANALYSIS_KEYWORDS: Record<StudyType, string> = {
+  static_stress: "strength linear nonlinear deflection",
+  linear_buckling: "stability critical load factor column",
+  modal_analysis: "natural frequency frequencies eigenvalue eigenfrequency modes resonance",
+  harmonic_response: "forced vibration resonance sweep frf",
+  dynamic_structural: "transient structural dynamics shock impulse time history",
+  steady_state_thermal: "temperature conduction convection heat transfer steady state",
+  unsupported: ""
 };
 
 const DESTRUCTIVE = ["remove", "delete"];
@@ -80,8 +92,15 @@ function studyCommands(workspace: Workspace, state: WorkspaceState, study: Study
   return [
     runCommand(workspace, state),
     meshCommand(workspace, state),
-    ...others.map((item): WorkspaceCommand => ({ id: `open-study:${item.id}`, label: `Open study: ${item.name}`, group: "Study", keywords: `switch ${STUDY_TYPES[item.type].label}`, run: () => workspace.documents.activateStudy(item.id) })),
-    { id: "new-study", label: "New study…", group: "Study", keywords: `add analysis ${STUDY_ANALYSIS_TYPES.map((type) => STUDY_TYPES[type].label).join(" ")}`, run: () => workspace.openPopover("newStudy") },
+    ...others.map((item): WorkspaceCommand => ({ id: `open-study:${item.id}`, label: `Open study: ${item.name}`, group: "Study", keywords: `switch ${STUDY_TYPES[item.type].label} ${STUDY_TYPES[item.type].term} ${ANALYSIS_KEYWORDS[item.type]}`, run: () => workspace.documents.activateStudy(item.id) })),
+    { id: "new-study", label: "New study…", group: "Study", keywords: "add analysis fea finite element", run: () => workspace.openPopover("newStudy") },
+    ...STUDY_ANALYSIS_TYPES.map((type): WorkspaceCommand => ({
+      id: `new-study:${type}`,
+      label: `New study: ${STUDY_TYPES[type].label} (${lowerFirst(STUDY_TYPES[type].term)})`,
+      group: "Study",
+      keywords: `add analysis ${ANALYSIS_KEYWORDS[type]}`,
+      run: () => (type === study.type ? workspace.documents.duplicateStudy(study.id) : workspace.documents.createStudyFromActive(type))
+    })),
     ...singleStudyCommands(workspace, state, study)
   ];
 }

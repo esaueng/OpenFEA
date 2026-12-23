@@ -98,7 +98,7 @@ describe("temperature loads", () => {
 
   test("names the load whose thermal study is gone, and the thermal study that cannot be solved", () => {
     const outcome = trySolveOpenFeaCoreStudy({ study: heated({ sourceStudyId: "thermal" }), displayModel: part, runId: "run" });
-    expect(outcome).toMatchObject({ ok: false, reason: expect.stringMatching(/^Load L1: the thermal study .* no longer exists/) });
+    expect(outcome).toMatchObject({ ok: false, reason: expect.stringMatching(/^Load L1: the heat study .* no longer exists/) });
     const unheld = { ...thermal(20, 120), constraints: [] };
     expect(trySolveOpenFeaCoreStudy({ study: heated({ sourceStudyId: "thermal" }), sourceStudies: [unheld], displayModel: part, runId: "run" }))
       .toMatchObject({ ok: false, reason: expect.stringMatching(/^Load L1: Heating cannot be solved/) });

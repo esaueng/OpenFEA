@@ -549,7 +549,7 @@ describe("temperatures", () => {
     const app = open(heated());
     expect([field("Temperature").value, field("Stress-free temperature").value]).toEqual(["80", "20"]);
     expect(screen.queryByLabelText("Direction")).toBeNull();
-    expect(screen.getByText("Add a thermal study to this project to use the temperatures it finds.")).toBeTruthy();
+    expect(screen.getByText("Add a heat study to this project to use the temperatures it finds.")).toBeTruthy();
     // Freezing is a temperature, not a missing number.
     enter("Temperature", "0");
     expect(parameters(app).value).toBe(0);

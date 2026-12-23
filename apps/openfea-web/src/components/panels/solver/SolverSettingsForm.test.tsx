@@ -105,7 +105,7 @@ describe("frequency response", () => {
 
   test("offers a modal study while they are unknown", () => {
     const { onOpenStudyOfType } = form(studyOf("harmonic_response", sweep));
-    fireEvent.click(screen.getByRole("button", { name: "Add a modal study" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add a vibration study" }));
     expect(onOpenStudyOfType).toHaveBeenCalledWith("modal_analysis");
   });
 });

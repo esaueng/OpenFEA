@@ -310,7 +310,7 @@ function loadOnMesh(
       return { name: `bearingLoad${index}`, type: "bearingLoad", surfaceSet: surfaceSet.name, totalForce };
     }
     case "bolt_preload":
-      if (study.type !== "static_stress" && study.type !== "linear_buckling") throw new Error("Equivalent bolt preload is supported for static and buckling studies only.");
+      if (study.type !== "static_stress" && study.type !== "linear_buckling") throw new Error("Equivalent bolt preload is supported for static stress and buckling studies only.");
       return {
         name: `equivalentBoltPreload${index}`,
         type: "equivalentBoltPreload",

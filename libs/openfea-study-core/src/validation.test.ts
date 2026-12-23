@@ -483,11 +483,11 @@ describe("validateStaticStressStudy", () => {
     expect(validateStudy(dynamicStudy).map((item) => item.message)).toEqual([
       "Choose what the part is made of.",
       "Choose where force, pressure, or payload weight is applied.",
-      "Add at least one support for the dynamic run.",
-      "Dynamic end time must be greater than start time.",
-      "Dynamic time step must be greater than zero.",
-      "Dynamic output interval must be greater than zero and no smaller than the time step.",
-      "Dynamic damping ratio cannot be negative."
+      "Add at least one support for a load over time.",
+      "The end time must be greater than start time.",
+      "The time step must be greater than zero.",
+      "The output interval must be greater than zero and no smaller than the time step.",
+      "The damping ratio cannot be negative."
     ]);
   });
 
@@ -509,7 +509,7 @@ describe("validateStaticStressStudy", () => {
     const loads: Study["loads"] = [{ id: "pin", type: "bearing_load", selectionRef: "face", parameters: { value: 500, direction: [0, -1, 0] }, status: "complete" }];
     for (const type of ["harmonic_response", "steady_state_thermal"] as const) {
       const messages = validateStudy({ ...readyStudy, type, solverSettings: STUDY_TYPES[type].defaultSettings(), loads } as Study).map((item) => item.message);
-      expect(messages).toContain("Load pin is a bearing load, which can only push. It applies to static, dynamic and buckling studies only.");
+      expect(messages).toContain("Load pin is a bearing load, which can only push. It applies to static stress, load over time and buckling studies only.");
     }
     expect(validateStudy({ ...readyStudy, loads })).toEqual([]);
   });
@@ -531,7 +531,7 @@ describe("validateStaticStressStudy", () => {
       }
     };
 
-    expect(validateStudy(dynamicStudy).map((item) => item.message)).toContain("Dynamic load combinations are not supported.");
+    expect(validateStudy(dynamicStudy).map((item) => item.message)).toContain("A load over time study cannot combine load cases.");
   });
 
   it("rejects dynamic time settings that request an excessive number of integration steps", () => {
@@ -551,7 +551,7 @@ describe("validateStaticStressStudy", () => {
     };
 
     expect(validateStudy(dynamicStudy).map((item) => item.message)).toEqual([
-      "Dynamic run would need more than 2,000,000 integration steps. Increase the time step or shorten the time range."
+      "This run would need more than 2,000,000 integration steps. Increase the time step or shorten the time range."
     ]);
   });
 

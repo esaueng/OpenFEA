@@ -171,10 +171,10 @@ describe("opening the workspace", () => {
     await screen.findByRole("button", { name: "Bracket, Static stress" });
     fireEvent.change(screen.getByLabelText("Part file"), { target: { files: [new File([JSON.stringify(file)], "empty.json")] } });
     const add = await screen.findByRole("button", { name: "Add study" });
-    fireEvent.click(screen.getByRole("radio", { name: /^Modal/ }));
+    fireEvent.click(screen.getByRole("radio", { name: /^Vibration/ }));
     fireEvent.click(add);
     await screen.findByRole("region", { name: "3D view" });
-    expect(item("Modal Analysis").getAttribute("aria-expanded")).toBe("true");
+    expect(item("Vibration").getAttribute("aria-expanded")).toBe("true");
     expect(openItem()).toBe("Material");
   });
 
@@ -200,7 +200,7 @@ describe("opening the workspace", () => {
     expect((await screen.findByLabelText<HTMLInputElement>(/^Ring outer diameter/)).value).toBe("77");
     newProject();
     await screen.findByRole("region", { name: "3D view" });
-    expect(item("Modal Analysis").getAttribute("aria-expanded")).toBe("true");
+    expect(item("Vibration").getAttribute("aria-expanded")).toBe("true");
   });
 
   test("the start page follows a run of the project that is still open", async () => {
@@ -428,7 +428,7 @@ describe("the picked faces", () => {
 describe("running", () => {
   test("a question is answered in the strip, which goes on to the next with the keyboard still in it", async () => {
     await openSample();
-    addStudy(/^Modal/, { copy: false });
+    addStudy(/^Vibration/, { copy: false });
     const status = strip().getByRole("status");
     const steel = strip().getByRole("button", { name: "Steel" });
     steel.focus();
@@ -597,7 +597,7 @@ describe("what is typed in a form", () => {
     ["its own section in the outline", () => goTo("Loads"), "Loads"],
     ["another entry in the outline", () => goTo("FS 1"), "FS 1"],
     ["a command for a new entry", () => runFromSearch("add pressure"), "Loads"],
-    ["a copy of the study", () => choose("Static Stress", "Duplicate"), "Loads"]
+    ["a copy of the study", () => choose("Static stress", "Duplicate"), "Loads"]
   ];
 
   test.each(waysOut)("is stored on leaving by %s, as one undo step", async (way, leave, opened) => {
@@ -701,7 +701,7 @@ describe("what is typed in a form", () => {
 
   test("a material is stored for the study once it is chosen, and leaving Material chooses none", async () => {
     await openSample();
-    addStudy(/^Modal/, { copy: false });
+    addStudy(/^Vibration/, { copy: false });
     goTo("Material");
     goTo("Mesh");
     expect(item("Material").getAttribute("aria-label")).toContain("Choose a material");
@@ -754,13 +754,13 @@ describe("what is typed in a form", () => {
   });
 
   describe("in a copy of a study, whose entries have the same ids,", () => {
-    const [original, copy] = ["Static Stress(?! copy)", "Static Stress copy"];
+    const [original, copy] = ["Static stress(?! copy)", "Static stress copy"];
     /** What the outline says about the open study. */
     const setup = () => outline().getAllByRole("treeitem").filter((row) => row.getAttribute("aria-level") !== "1").map((row) => row.getAttribute("aria-label"));
     /** Opens the copy of a study that was changed since, and returns the setup of that study. */
     async function openCopy() {
       await openSample();
-      choose("Static Stress", "Duplicate");
+      choose("Static stress", "Duplicate");
       goTo(original);
       goTo("Loads");
       act(() => viewerProps().onSelectFace(face("face-web-front")));
@@ -1055,11 +1055,11 @@ describe("results after an edit", () => {
 describe("studies", () => {
   test("another analysis is another study, and the first keeps its setup and results", async () => {
     await solveSample();
-    addStudy(/^Steady-State Thermal/);
-    expect(item("Steady-State Thermal").getAttribute("aria-expanded")).toBe("true");
-    expect(item("Static Stress").getAttribute("aria-label")).toContain("Results current");
+    addStudy(/^Heat/);
+    expect(item("Heat(?! loads)").getAttribute("aria-expanded")).toBe("true");
+    expect(item("Static stress").getAttribute("aria-label")).toContain("Results current");
     expect(viewerProps().resultsEligible).toBe(false);
-    goTo("Static Stress");
+    goTo("Static stress");
     goTo("Results");
     expect(viewerProps()).toMatchObject({ resultsEligible: true });
     expect(isOutdated()).toBe(false);
@@ -1067,7 +1067,7 @@ describe("studies", () => {
 
   test("are renamed in place, duplicated and deleted from their menu", async () => {
     await openSample();
-    choose("Static Stress", "Rename");
+    choose("Static stress", "Rename");
     const field = () => screen.getByRole("textbox", { name: "Study name" });
     fireEvent.change(field(), { target: { value: " " } });
     fireEvent.keyDown(field(), { key: "Enter" });
@@ -1083,9 +1083,9 @@ describe("studies", () => {
 
   test("an empty study starts at its material and says what it lacks", async () => {
     await openSample();
-    addStudy(/^Modal/, { copy: false });
+    addStudy(/^Vibration/, { copy: false });
     expect(openItem()).toBe("Material");
-    expect(item("Modal Analysis").getAttribute("aria-label")).toContain("2 missing");
+    expect(item("Vibration").getAttribute("aria-label")).toContain("2 missing");
     // Its place is open already, so the strip has no button that goes there.
     expect(strip().getByRole("status").textContent).toBe("What is it made of?");
     expect(strip().queryByRole("button", { name: "All materials" })).toBeNull();

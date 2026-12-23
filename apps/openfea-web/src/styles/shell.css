@@ -410,8 +410,15 @@
 }
 
 .study-type-option strong,
-.study-type-option small {
+.study-type-option > span > small {
   display: block;
+}
+
+.study-type-option strong small {
+  margin-left: var(--sp-1);
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-regular);
 }
 
 .study-type-option strong {
@@ -420,7 +427,7 @@
   font-weight: var(--fw-medium);
 }
 
-.study-type-option small,
+.study-type-option > span > small,
 .study-type-copy small {
   margin-top: 2px;
   color: var(--color-text-muted);

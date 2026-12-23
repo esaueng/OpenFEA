@@ -295,7 +295,7 @@ function temperaturesFromThermalStudies(
     if (sourceId === undefined || nodalTemperatures.has(sourceId)) continue;
     const source = sourceStudies.find((candidate) => candidate.id === sourceId);
     if (source?.type !== "steady_state_thermal") {
-      return { ok: false, reason: `${loadLabel(study, load)}: the thermal study it takes its temperatures from no longer exists. Choose another one or enter a temperature.` };
+      return { ok: false, reason: `${loadLabel(study, load)}: the heat study it takes its temperatures from no longer exists. Choose another one or enter a temperature.` };
     }
     const onThisMesh: Study = { ...source, meshSettings: study.meshSettings };
     const eligibility = openFeaCoreEligibility(onThisMesh, displayModel, undefined, customMaterials);

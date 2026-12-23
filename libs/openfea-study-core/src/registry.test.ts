@@ -186,7 +186,7 @@ describe("validateStudy by study type", () => {
     const study = { ...thermal([20, 80]), materialAssignments: [{ id: "assign", materialId: custom.id, selectionRef: "body", status: "complete" as const }] } as Study;
     const [diagnostic] = validateStudy(study, [custom]);
     expect(diagnostic).toMatchObject({ id: "validation-material-property-assign-thermalConductivity" });
-    expect(diagnostic!.message).toBe("Shop alloy has no thermal conductivity, which a thermal study needs. Add it to the material or choose another.");
+    expect(diagnostic!.message).toBe("Shop alloy has no thermal conductivity, which a heat study needs. Add it to the material or choose another.");
     expect(validateStudy(study, [{ ...custom, thermalConductivity: 150 }])).toEqual([]);
   });
 

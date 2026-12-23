@@ -30,7 +30,7 @@ describe("the outline", () => {
     const { rows } = await outlined();
     expect(shape(rows())).toEqual([
       [1, "Geometry", "Bracket sample", "done"],
-      [1, "Static Stress", undefined, "none"],
+      [1, "Static stress", undefined, "none"],
       [2, "Material", "Aluminum 6061", "done"],
       [2, "Supports", undefined, "done"],
       [3, "FS 1", "Fixed support (X, Y, Z)", "none"],

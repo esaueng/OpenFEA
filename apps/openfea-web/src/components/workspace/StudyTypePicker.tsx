@@ -63,13 +63,13 @@ function StudyTypeForm({ source, onDone }: { source: Study | null; onDone?: () =
         <legend className="visually-hidden">Analysis type</legend>
         {STUDY_ANALYSIS_TYPES.map((candidate) => {
           const Icon = TYPE_ICONS[candidate];
-          const { fullLabel, description } = STUDY_TYPES[candidate];
+          const { label, term, description } = STUDY_TYPES[candidate];
           return (
             <label key={candidate} className="study-type-option" onDoubleClick={add}>
               <input type="radio" name={name} value={candidate} checked={type === candidate} data-initial-focus={type === candidate || undefined} onChange={() => setType(candidate)} />
               <Icon size={20} aria-hidden="true" />
               <span>
-                <strong>{fullLabel}</strong>
+                <strong>{label} <small>{term}</small></strong>
                 <small>{description}</small>
               </span>
             </label>
