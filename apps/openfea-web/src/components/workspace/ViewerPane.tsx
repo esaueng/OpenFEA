@@ -61,7 +61,7 @@ function viewerData({ select, playback: player }: Workspace) {
       selectedPayloadObject: selection.payloadObject,
       faceCard: exports.capturing ? null : selection.card,
       highlightedBodyId: navigation.activeStep === "material" ? viewer.highlightedBodyId : null,
-      viewMode: viewer.captureViewMode ?? select.viewMode(state),
+      viewMode: select.drawnView(state),
       resultsEligible: select.resultDisplayEligible(state),
       resultMode: viewer.resultMode,
       stressComponent: viewer.stressComponent,
@@ -69,7 +69,7 @@ function viewerData({ select, playback: player }: Workspace) {
       resultPlaybackPlaying: playback.playing,
       // The boundary figure hides the dimension overlay: its lines and labels
       // sit outside the model and would make the report camera zoom far out.
-      showDimensions: viewer.captureViewMode ? false : viewer.showDimensions,
+      showDimensions: viewer.captureViewMode === "model" ? false : viewer.showDimensions,
       stressExaggeration: viewer.stressExaggeration,
       deformationScaleMode: viewer.deformationScaleMode,
       showElementEdges: viewer.showElementEdges,
@@ -99,7 +99,7 @@ function viewerData({ select, playback: player }: Workspace) {
       viewAxis: viewer.viewAxis,
       viewAxisSignal: viewer.viewAxisSignal,
       // The loads of the shown case. Where loads are set up, and in the report's figure of the set-up, all of them.
-      loadMarkers: data?.fields.length && navigation.activeStep !== "loads" && !viewer.captureViewMode ? select.resultLoadMarkers(state) : select.loadMarkers(state),
+      loadMarkers: data?.fields.length && navigation.activeStep !== "loads" && viewer.captureViewMode !== "model" ? select.resultLoadMarkers(state) : select.loadMarkers(state),
       supportMarkers: select.supportMarkers(state),
       printLayerOrientation: select.printLayerOrientation(state)
     } satisfies Partial<ViewerProps>;

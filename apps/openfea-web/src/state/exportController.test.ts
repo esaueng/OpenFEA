@@ -67,7 +67,7 @@ describe("exports", () => {
       let frames = 0;
       vi.stubGlobal("requestAnimationFrame", (callback: () => void) => {
         frames += 1;
-        if (follows && frames === 5) exports.viewReady(inScene = select.viewMode(store.getState()));
+        if (follows && frames === 5) exports.viewReady(inScene = select.drawnView(store.getState()));
         setTimeout(callback);
       });
       const taken: string[] = [];
@@ -75,10 +75,10 @@ describe("exports", () => {
       return { ...context, taken };
     }
 
-    test("a PNG shows the result again and waits until it is in the scene", async () => {
+    test("a PNG shows the result for as long as it takes, once it is in the scene", async () => {
       const { store, select, exports, saved, taken } = await hidden();
       await exports.exportPng();
-      expect(select.viewMode(store.getState())).toBe("results");
+      expect([select.viewMode(store.getState()), select.drawnView(store.getState())]).toEqual(["model", "model"]);
       expect(store.getState().exports.png.error).toBeNull();
       expect(taken).toEqual(["results"]);
       expect(saved).toHaveLength(1);
@@ -88,10 +88,12 @@ describe("exports", () => {
     test("so does a report", async () => {
       const { store, select, exports, services } = await hidden();
       let viewMode: string | undefined;
-      services.captureResultViews.mockImplementation(async () => { viewMode = select.viewMode(store.getState()); return {}; });
+      services.captureResultViews.mockImplementation(async () => { viewMode = select.drawnView(store.getState()); return {}; });
       await exports.generateReport();
       expect(store.getState().exports.report.error).toBeNull();
       expect(viewMode).toBe("results");
+      expect(Object.values(store.getState().viewer.plainViews)).toEqual(["model"]);
+      expect(select.drawnView(store.getState())).toBe("model");
       vi.unstubAllGlobals();
     });
 
