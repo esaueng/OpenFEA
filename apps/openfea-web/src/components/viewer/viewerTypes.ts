@@ -9,7 +9,7 @@ import type { PackedPreparedPlaybackCache } from "../../resultPlaybackCache";
 import type { ResultProbeAnchor, ResultProbePin } from "../../resultSelection";
 import type { SnapResult } from "../../snapping/types";
 import type { UnitSystem } from "../../unitDisplay";
-import type { PayloadObjectSelection, PrintLayerOrientation, ProjectionMode, ResultMode, ResultPlaybackFrameController, SectionPlaneState, StressComponent, ThemeMode, ViewerLoadMarker, ViewerSupportMarker, ViewMode } from "../../workspaceViewTypes";
+import type { PayloadObjectSelection, PrintLayerOrientation, ProjectionMode, ResultMark, ResultMode, ResultPlaybackFrameController, SectionPlaneState, StressComponent, ThemeMode, ViewerLoadMarker, ViewerSupportMarker, ViewMode } from "../../workspaceViewTypes";
 import type { ResultColorScaleControl } from "../../state/colorScale";
 import type { StepId } from "../../state/steps";
 import type { LegendScaleActions } from "./legend/LegendScaleControls";
@@ -74,6 +74,8 @@ export interface CadViewerProps extends Partial<LegendScaleActions> {
   singleKeys?: boolean;
   /** Where the solver located those peaks on the result surface mesh, when it did. */
   resultPeakLocations?: Partial<Record<"stress" | "displacement", ResultPeakLocation>>;
+  /** What a report figure marks beside the peak, or in its place where both are the same. */
+  resultMark?: ResultMark | null;
   resultPlaybackBufferCache?: PackedPreparedPlaybackCache | null;
   resultPlaybackFrameController?: ResultPlaybackFrameController;
   meshSummary?: MeshSummary;

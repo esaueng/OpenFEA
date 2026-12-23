@@ -1,6 +1,6 @@
 import type { ResultProvenanceTier } from "@openfea/schema";
 import type { ResponseCurve } from "../frequencyResponseCurve";
-import type { ConditionalAssessment } from "../resultQuality";
+import type { Strip } from "../state/answerStrip";
 
 /** Printed where the study or the result does not hold the value. */
 export const MISSING = "--";
@@ -15,6 +15,20 @@ export interface ReportTable {
   rows: string[][];
   emptyMessage?: string;
   footnote?: string;
+  /** The row the report is about. */
+  mainRow?: number;
+}
+
+/** What the report says first, in the words of the strip above the part. */
+export interface ReportStatement extends Pick<Strip, "sign" | "word" | "sentence"> {
+  reasons: string[];
+}
+
+/** A place whose stress has no settled value, and what became of it. */
+export interface ReportPoint {
+  title: string;
+  state: string;
+  notes: string[];
 }
 
 export interface ReportLegend {
@@ -60,22 +74,23 @@ export interface ReportBoundaryFigure {
 export interface ReportData {
   pageFormat: "a4" | "letter";
   filename: string;
-  generatedAtIso: string;
   reportDate: string;
   title: string;
   projectName: string;
   studyName: string;
-  /** Cover context line: model, material and load. */
-  coverContext: string;
-  unitSystemLabel: string;
   provenanceTier: ResultProvenanceTier;
   provenanceLabel: string;
-  coverMeta: ReportRow[];
+  statement: ReportStatement;
+  /** What was asked against what was found; null for an analysis without a goal, or with nothing asked. */
+  goals: ReportTable | null;
+  points: ReportPoint[];
+  /** Mesh, solver and time of the solve in one line. */
+  computed: string;
+  /** Every load case and combination of the run; null for a single one. */
+  cases: ReportTable | null;
   keyResults: ReportRow[];
   /** The load case they belong to, where there are several. */
   keyResultsOf?: string;
-  /** The one-line verdict, conditional on the result quality below. */
-  failureAssessment: ConditionalAssessment;
   geometry: ReportRow[];
   geometryFiles: ReportTable;
   materials: ReportTable;
@@ -84,13 +99,16 @@ export interface ReportData {
   loads: ReportTable;
   boundaryFigure: ReportBoundaryFigure;
   mesh: ReportRow[];
-  meshConvergence: ReportTable | null;
+  /** One for a load case, and one for each case of a combination that has been checked. */
+  meshConvergence: ReportAnalysisTable[];
   /** Element-quality block (plan 036 R2.1); null when the mesh carries no quality summary. */
   meshQuality: ReportRow[] | null;
   solver: ReportRow[];
-  /** Primary figure first: it is also the one on the cover. */
+  /** The one that shows the answer comes first. */
   figures: ReportFigure[];
   results: ReportRow[];
+  /** What the checks below come to. */
+  trust: string;
   resultQuality: ReportTable;
   loadCapacity: ReportRow[];
   /** The reverse-check caveat, naming the safety-factor basis it scales against. */

@@ -1,10 +1,16 @@
 import type { PackedPreparedPlaybackCache } from "./resultPlaybackCache";
 import type { ResultFieldType } from "@openfea/schema/analysisTypes";
-import type { Load } from "@openfea/schema";
+import type { Load, ResultPeakLocation } from "@openfea/schema";
 export type { StressComponent } from "@openfea/schema";
 
 export type ViewMode = "model" | "mesh" | "results";
 export type ResultMode = ResultFieldType;
+/** A place on the part that a picture of one result names. */
+export interface ResultMark {
+  resultMode: ResultMode;
+  label: string;
+  location: ResultPeakLocation;
+}
 export type ThemeMode = "dark" | "light";
 export type ProjectionMode = "perspective" | "orthographic";
 export type PrintLayerOrientation = "x" | "y" | "z";

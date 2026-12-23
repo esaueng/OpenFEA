@@ -4,11 +4,13 @@ import { trackDetail, trackUsage } from "../analytics";
 import { createCaptureQueue, nextAnimationFrame, type ResultViewCaptures } from "../report/captureResultViews";
 import { pngDataUrlToBlob, suggestedResultPngFilename } from "../report/resultPngExport";
 import type { SelectedResultExportFormat, SelectedResultExportInput, SelectedResultState } from "../report/selectedResultExport";
-import { rebaseSafetyFactorSummary } from "../safetyFactorBasis";
+import { resultTierChip } from "../resultProvenance";
+import { rebaseSafetyFactorFields, rebaseSafetyFactorSummary } from "../safetyFactorBasis";
 import { buildOpenFeaCoreModelForStudy } from "@openfea/core-adapter";
-import type { ViewMode } from "../workspaceViewTypes";
+import type { ResultMark, ViewMode } from "../workspaceViewTypes";
+import { resultStatement } from "./answerStrip";
 import type { PlaybackController } from "./playbackController";
-import type { ResultData, ResultSession } from "./resultSession";
+import { resultsCameWithFile, type ResultData, type ResultSession } from "./resultSession";
 import { errorMessage, say, type WorkspaceRuntime } from "./runtime";
 import type { WorkspaceServices } from "./services";
 import { watch } from "./store";
@@ -23,7 +25,7 @@ const exportTools = () => import("./exportTools");
 
 export type ExportController = ReturnType<typeof createExportController>;
 
-type ExportServices = Pick<WorkspaceServices, "captureResultViews" | "prepareBlobSaveToDisk">;
+type ExportServices = Pick<WorkspaceServices, "captureResultViews" | "getRunVariant" | "prepareBlobSaveToDisk">;
 type ViewerCapture = () => Promise<string>;
 type ReportInput = Parameters<typeof import("../report/reportData").buildReportData>[0];
 
@@ -63,14 +65,21 @@ export function createExportController(runtime: WorkspaceRuntime, services: Expo
       patchExport(kind, { error: STALE_RESULTS_EXPORT_MESSAGE });
       return null;
     }
+    const chip = resultTierChip(session.data.summary.provenance);
+    if (kind === "report" && chip.tone === "approximation") {
+      patchExport(kind, { error: `${chip.label}: no report is made of this result. Run the simulation first.` });
+      return null;
+    }
     return { project, study, displayModel, session, data: session.data };
   }
 
-  /** Whether the viewer still draws these results. */
-  function isOnScreen({ study, session, data }: ShownResult): boolean {
+  /** Whether the viewer still draws the results of this run. */
+  function isOpenRun({ study, session }: ShownResult): boolean {
     const state = store.getState();
-    return state.document.activeStudyId === study.id && sessionOf(state)?.runId === session.runId && sessionOf(state)?.data?.summary === data.summary;
+    return state.document.activeStudyId === study.id && sessionOf(state)?.runId === session.runId;
   }
+
+  const isOnScreen = (shown: ShownResult) => isOpenRun(shown) && sessionOf(store.getState())?.data?.summary === shown.data.summary;
 
   /** Brings a hidden result back: its pictures are taken from the view. */
   function showResult(): void {
@@ -232,16 +241,21 @@ export function createExportController(runtime: WorkspaceRuntime, services: Expo
       showResult();
       const generatedAt = new Date();
       await runExport("report", true, false, "Could not generate the simulation report.", async () => {
-        const { buildReportData, suggestedReportFilename } = await exportTools();
+        const { buildReportData, decidingData, decidingMark, suggestedReportFilename } = await exportTools();
         const suggestedName = suggestedReportFilename(shown.project.name, generatedAt);
         const target = await services.prepareBlobSaveToDisk(suggestedName, { description: "PDF report", accept: { "application/pdf": [".pdf"] } });
         if (target === "cancelled") return null;
-        const captures = await captureFigures(shown);
-        const reportData = buildReportData(reportInput(shown, state, captures, generatedAt));
+        const answer = select.answer(state);
+        const reported = { ...shown, data: decidingData(shown.data, answer) };
+        const cases = await casesOf(shown);
+        const mark = decidingMark(reported.data, answer);
+        const captures = await captureFigures(shown, reported.data, mark);
+        const reportData = buildReportData({ ...reportInput(reported, state, captures, generatedAt), cases, openCase: shownCaseOf(shown), openMode: state.viewer.modeIndex, mark });
         const { renderReportPdf } = await import("../report/reportPdf");
         await target.save(await renderReportPdf(reportData));
         return `Exported ${suggestedName}.`;
       });
+      if (isOpenRun(shown) && store.getState().viewer.viewMode === "results") store.update((current) => patchSlice(current, "viewer", { viewMode: state.viewer.viewMode }));
     },
 
     /** Loads the export code once there are results to export. */
@@ -251,19 +265,37 @@ export function createExportController(runtime: WorkspaceRuntime, services: Expo
     }
   };
 
-  /** What the report and the offline viewer state about the shown result. */
-  function reportInput({ project, study, displayModel, session, data }: ShownResult, state: WorkspaceState, captures: ResultViewCaptures, generatedAt: Date): ReportInput {
+  /** The load cases of the run with their values. One that can no longer be read has none. */
+  async function casesOf({ session, data }: ShownResult): Promise<NonNullable<ReportInput["cases"]>> {
+    const cases: Array<NonNullable<ReportInput["cases"]>[number]> = [];
+    for (const reference of data.variantRefs) {
+      const held = data.variants.find(({ id }) => id === reference.id);
+      const variant = held || resultsCameWithFile(session) ? held : await services.getRunVariant(session.runId, reference.id).catch(() => undefined);
+      cases.push({ ...reference, ...(variant ? { summary: variant.summary } : {}) });
+    }
+    return cases;
+  }
+
+  function shownCaseOf({ data }: ShownResult) {
+    return data.variantRefs.find((variant) => variant.id === data.activeVariantId);
+  }
+
+  /** What the report and the offline viewer state about a result. */
+  function reportInput(shown: ShownResult, state: WorkspaceState, captures: ResultViewCaptures, generatedAt: Date): ReportInput {
+    const { project, study, displayModel, session, data } = shown;
     const safetyFactorBasis = select.safetyFactorBasis(state);
+    const answer = select.answer(state);
     return {
       project,
       study,
       displayModel,
       bodyIds: select.modelBodyIds(state),
       resultSummary: rebaseSafetyFactorSummary(data.summary, safetyFactorBasis.factor),
-      resultFields: select.basisFields(state),
-      variant: data.variantRefs.find((variant) => variant.id === data.activeVariantId),
+      resultFields: rebaseSafetyFactorFields(data.fields, safetyFactorBasis.factor, safetyFactorBasis.strengthPascals),
+      variant: shownCaseOf(shown),
       safetyFactorBasis,
-      answer: select.answer(state),
+      answer,
+      statement: resultStatement({ project, study, displayModel, session, summary: select.resultSummaryForUi(state), basis: safetyFactorBasis, answer }),
       solverMeshSummary: data.solverMeshSummary,
       runTiming: session.elapsedMs === null ? null : { elapsedMs: session.elapsedMs },
       unitSystem: select.unitSystem(state),
@@ -277,13 +309,13 @@ export function createExportController(runtime: WorkspaceRuntime, services: Expo
     return state.playback.playing ? nearestFrameIndex(select.frameIndexes(state), select.visualFramePosition(state)) : state.playback.frameIndex;
   }
 
-  /** The figures a report shows, photographed from the current results. The view returns to what the user had. */
-  async function captureFigures(shown: ShownResult): Promise<ResultViewCaptures> {
-    const { study, displayModel, data } = shown;
+  /** The figures a report shows, photographed from the load case it is about. The view returns to what the user had. */
+  async function captureFigures(shown: ShownResult, data: ResultData, mark: ResultMark | null): Promise<ResultViewCaptures> {
+    const { study, displayModel, session: { runId } } = shown;
     const setViewer = (patch: Partial<WorkspaceState["viewer"]>) => store.update((state) => patchSlice(state, "viewer", patch));
     // Set in its turn: a PNG export still ahead in the queue shows the view as the user has it, section cut included.
     const inReportView = <T>(photograph: () => Promise<T>) => captureQueue.enqueue(async () => {
-      store.update((state) => patchSlice(state, "exports", { capturing: true }));
+      store.update((state) => patchSlice(state, "exports", { capturing: true, mark }));
       if (viewerCapture) await resultInScene();
       return photograph();
     });
@@ -309,11 +341,19 @@ export function createExportController(runtime: WorkspaceRuntime, services: Expo
             ...(control?.limit && control.range === "limit" ? { limitName: control.limit.name } : {})
           };
         },
+        loadCase: {
+          wanted: data,
+          get: () => store.getState().results[study.id]?.data ?? null,
+          set: (next) => store.update((state) => {
+            const session = state.results[study.id];
+            return next && session?.runId === runId ? { ...state, results: { ...state.results, [study.id]: { ...session, activeVariantId: next.activeVariantId, data: next } } } : state;
+          })
+        },
         resultFields: data.fields,
         surfaceMesh: data.surfaceMesh,
-        modeIndex: store.getState().viewer.modeIndex,
+        openMode: { get: () => store.getState().viewer.modeIndex, set: (modeIndex) => setViewer({ modeIndex }) },
         capture: viewerCapture,
-        isCurrent: () => isOnScreen(shown),
+        isCurrent: () => isOpenRun(shown),
         setCaptureViewMode: (captureViewMode) => setViewer({ captureViewMode }),
         getCaptureViewMode: () => store.getState().viewer.captureViewMode,
         captureBoundaryView: study.constraints.length + study.loads.length > 0,
@@ -322,7 +362,7 @@ export function createExportController(runtime: WorkspaceRuntime, services: Expo
         ...(displayModel.nativeCad ? { waitForBoundaryViewReady } : {})
       }));
     } finally {
-      store.update((state) => patchSlice(patchSlice(state, "exports", { capturing: false }), "viewer", { captureViewMode: null }));
+      store.update((state) => patchSlice(patchSlice(state, "exports", { capturing: false, mark: null }), "viewer", { captureViewMode: null }));
     }
   }
 

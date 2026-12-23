@@ -653,7 +653,7 @@ function movementMm({ maxDisplacement, maxDisplacementUnits }: Pick<StructuralRe
   return units === "m" ? value * 1000 : value;
 }
 
-function factorText(factor: number | undefined): string {
+export function factorText(factor: number | undefined): string {
   return factor === Number.POSITIVE_INFINITY ? "without limit" : formatResultNumber(factor);
 }
 

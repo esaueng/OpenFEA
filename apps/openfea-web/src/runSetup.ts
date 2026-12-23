@@ -1,5 +1,5 @@
 import { bodyLabelForId, manufacturingProcessForId, normalizeManufacturingParameters, resolveMaterial } from "@openfea/materials";
-import type { DisplayModel, Load, LoadCase, Project, RunHistoryRecord, RunSetupItem, Study } from "@openfea/schema";
+import type { DisplayModel, Load, LoadCase, LoadCombination, Project, RunHistoryRecord, RunSetupItem, Study } from "@openfea/schema";
 import { LOAD_DEFINITIONS, loadProfileLabel, selectionRefsFor, STUDY_TYPES } from "@openfea/study-core";
 import { storedDirectionText, unitsForLoadType } from "./loadPreview";
 import { manufacturingSettingsLabel } from "./manufacturingText";
@@ -145,13 +145,12 @@ function loadCaseTexts(study: Study): SetupText[] {
   const [first] = cases;
   const allLoadsTogether = cases.length === 1 && combinations.length === 0 && first!.enabled && study.loads.every((load) => first!.loadIds.includes(load.id));
   if (allLoadsTogether) return [];
-  const caseName = (id: string) => cases.find((loadCase) => loadCase.id === id)?.name ?? id;
   return [
     ...cases.map((loadCase) => wordsOnly(`case:${loadCase.id}`, `Load case "${loadCase.name}"`, [loadCaseLoads(study, loadCase), loadCase.enabled ? "" : "not solved"])),
     ...combinations.map((combination) => wordsOnly(
       `combination:${combination.id}`,
       `Combination "${combination.name}"`,
-      [combination.factors.map(({ caseId, factor }) => `${factor} × ${caseName(caseId)}`).join(" + "), combination.enabled ? "" : "not solved"]
+      [combinedCases(cases, combination), combination.enabled ? "" : "not solved"]
     ))
   ];
 }
@@ -161,7 +160,11 @@ function wordsOnly(key: string, label: string, parts: string[]): SetupText {
   return { key, label, parts, source: parts };
 }
 
-function loadCaseLoads(study: Study, { loadIds }: LoadCase): string {
+export function combinedCases(cases: readonly LoadCase[], { factors }: LoadCombination): string {
+  return factors.map(({ caseId, factor }) => `${factor} × ${cases.find(({ id }) => id === caseId)?.name ?? caseId}`).join(" + ");
+}
+
+export function loadCaseLoads(study: Study, { loadIds }: LoadCase): string {
   const labels = study.loads.flatMap((load, index) => loadIds.includes(load.id) ? [storedEntryLabel(load) ?? `L${index + 1}`] : []);
   return labels.join(", ") || "no loads";
 }

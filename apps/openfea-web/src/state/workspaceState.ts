@@ -16,7 +16,7 @@ import type { DeformationScaleMode } from "../resultDeformation";
 import { compatibleResultModeForSummary, openingResultFrameIndex } from "../resultFields";
 import type { PreparedPlaybackFrameCache } from "../resultPlaybackCache";
 import { availableStressComponents, resultProbeTopologySignature, type ResultProbePin } from "../resultSelection";
-import { DEFAULT_SECTION_PLANE, type PayloadObjectSelection, type PrintLayerOrientation, type ProjectionMode, type ResultMode, type SectionPlaneState, type StressComponent, type ThemeMode, type ViewMode } from "../workspaceViewTypes";
+import { DEFAULT_SECTION_PLANE, type PayloadObjectSelection, type PrintLayerOrientation, type ProjectionMode, type ResultMark, type ResultMode, type SectionPlaneState, type StressComponent, type ThemeMode, type ViewMode } from "../workspaceViewTypes";
 import { activeStudy, EMPTY_DOCUMENT, studyById, type DocumentState } from "./projectDocument";
 import type { NewEntry } from "./openEdits";
 import type { EntryKind } from "./outline";
@@ -132,6 +132,8 @@ export interface MeshState {
 export interface ExportState {
   /** Report figures are being captured through the viewer. */
   capturing: boolean;
+  /** What those figures mark on the part. */
+  mark: ResultMark | null;
   report: { busy: boolean; error: string | null };
   png: { busy: boolean; error: string | null };
   html: { busy: boolean; error: string | null };
@@ -274,6 +276,7 @@ export function initialWorkspaceState(seed: WorkspaceSeed = {}): WorkspaceState 
     mesh: slice(IDLE_MESH, seed.mesh),
     exports: slice({
       capturing: false,
+      mark: null,
       report: { busy: false, error: null },
       png: { busy: false, error: null },
       html: { busy: false, error: null },

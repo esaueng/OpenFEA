@@ -5,7 +5,9 @@ import { bracketDemoProject, bracketDisplayModel } from "@openfea/samples";
 import type { ResultField, StructuralResultSummary, Study } from "@openfea/schema";
 import { buildReportData } from "./report/reportData";
 import { buildResultViewerHtml, resultViewerPayloadFromHtml, suggestedResultHtmlFilename } from "./resultViewerHtml";
-import { answerFor } from "./state/answer";
+import { YIELD_SAFETY_FACTOR_BASIS } from "./safetyFactorBasis";
+import { answerFor, type Answer } from "./state/answer";
+import { resultStatement } from "./state/answerStrip";
 import { resultRampFloatStops, SAFETY_FACTOR_SCALE_MAX, safetyFactorColor, STRESS_RAMP, stressRampFloatStops } from "./resultColorScale";
 
 const summary: StructuralResultSummary = {
@@ -35,6 +37,10 @@ const fields: ResultField[] = [
 
 const answer = answerFor({ project: bracketDemoProject, study: bracketDemoProject.studies[0]!, displayModel: bracketDisplayModel, result: { summary, variants: [], outdatedBy: null } });
 
+/** What the strip says of the same result. */
+const said = (judged: Answer | null, of: StructuralResultSummary = summary) =>
+  resultStatement({ project: bracketDemoProject, study: bracketDemoProject.studies[0]!, displayModel: bracketDisplayModel, session: null, summary: of, basis: YIELD_SAFETY_FACTOR_BASIS, answer: judged });
+
 const surfaceMesh = { id: "surface", nodes: [[0, 0, 0], [1, 0, 0], [0, 1, 0]] as Array<[number, number, number]>, triangles: [[0, 1, 2]] as Array<[number, number, number]>, coordinateSpace: "model-mm" };
 
 function viewerHtml(overrides: Partial<Parameters<typeof buildResultViewerHtml>[0]> = {}): string {
@@ -49,7 +55,7 @@ function viewerHtml(overrides: Partial<Parameters<typeof buildResultViewerHtml>[
     fields,
     surfaceMesh,
     unitSystem,
-    statement: buildReportData({ project, study, displayModel: bracketDisplayModel, answer, resultSummary: summary, resultFields: fields, solverMeshSummary: null, runTiming: null, unitSystem, captures: {}, generatedAt: new Date("2026-07-14T12:00:00.000Z") }),
+    statement: buildReportData({ project, study, displayModel: bracketDisplayModel, answer, statement: said(answer), resultSummary: summary, resultFields: fields, solverMeshSummary: null, runTiming: null, unitSystem, captures: {}, generatedAt: new Date("2026-07-14T12:00:00.000Z") }),
     exportedAt: "2026-07-14T12:00:00.000Z",
     ...overrides
   });
@@ -105,13 +111,15 @@ describe("self-contained result viewer", () => {
 
   test("states the answer of a static study in the words of the app and the report", () => {
     const { word, sentence } = answer!;
-    expect(resultViewerPayloadFromHtml(viewerHtml())!.statement.verdict.title).toBe(`${word}. ${sentence}`);
+    const { verdict } = resultViewerPayloadFromHtml(viewerHtml())!.statement;
+    expect(verdict.title).toBe(`${word}. ${sentence}`);
+    expect(verdict.status).toBe(said(answer).sign);
   });
 
   test("names the load case its figures belong to", () => {
     const [study] = bracketDemoProject.studies;
     const cases = { ...study!, loadCases: [{ id: "down", name: "Down", enabled: true, loadIds: [] }, { id: "side", name: "Side", enabled: true, loadIds: [] }] } as Study;
-    const statement = buildReportData({ project: bracketDemoProject, study: cases, displayModel: bracketDisplayModel, answer, resultSummary: summary, resultFields: fields, variant: { name: "Down", kind: "case", caseId: "down" }, solverMeshSummary: null, runTiming: null, unitSystem: "SI", captures: {}, generatedAt: new Date() });
+    const statement = buildReportData({ project: bracketDemoProject, study: cases, displayModel: bracketDisplayModel, answer, statement: said(answer), resultSummary: summary, resultFields: fields, variant: { id: "case:down", name: "Down", kind: "case", caseId: "down" }, solverMeshSummary: null, runTiming: null, unitSystem: "SI", captures: {}, generatedAt: new Date() });
     const html = viewerHtml({ statement });
     expect(resultViewerPayloadFromHtml(html)!.statement.headlineOf).toBe("Figures of Down");
     expect(resultViewerPayloadFromHtml(viewerHtml())!.statement.headlineOf).toBeUndefined();
@@ -120,10 +128,11 @@ describe("self-contained result viewer", () => {
 
   test("states the same labels, verdict and checks as the report", () => {
     const dynamic = { ...summary, transient: { analysisType: "dynamic_structural" as const, integrationMethod: "newmark_average_acceleration" as const, startTime: 0, endTime: 0.1, timeStep: 0.005, outputInterval: 0.005, dampingRatio: 0.02, frameCount: 21, peakDisplacementTimeSeconds: 0.1, peakDisplacement: 0.184 } };
-    const statement = buildReportData({ project: bracketDemoProject, study: bracketDemoProject.studies[0]!, displayModel: bracketDisplayModel, answer: null, resultSummary: dynamic, resultFields: fields, solverMeshSummary: null, runTiming: null, unitSystem: "SI", captures: {}, generatedAt: new Date() });
+    const statement = buildReportData({ project: bracketDemoProject, study: bracketDemoProject.studies[0]!, displayModel: bracketDisplayModel, answer: null, statement: said(null, dynamic), resultSummary: dynamic, resultFields: fields, solverMeshSummary: null, runTiming: null, unitSystem: "SI", captures: {}, generatedAt: new Date() });
     const payload = resultViewerPayloadFromHtml(viewerHtml({ summary: dynamic, statement }))!;
     expect(payload.statement.headline.map(({ label }) => label)).toEqual(["Peak von Mises stress over time", "Peak displacement over time", expect.stringMatching(/^Min safety factor over time/), "Reaction force, final frame"]);
-    expect(payload.statement.verdict).toEqual({ status: statement.failureAssessment.status, title: statement.failureAssessment.title, message: statement.failureAssessment.message });
+    const { word, sentence } = said(null, dynamic);
+    expect(payload.statement.verdict).toEqual({ title: `${word}. ${sentence}`, message: statement.statement.reasons.join(" ") });
     expect(payload.statement.quality).toHaveLength(statement.resultQuality.rows.length);
   });
 

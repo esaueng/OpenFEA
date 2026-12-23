@@ -2,6 +2,7 @@ import type { ResultField } from "@openfea/schema";
 import type { SolverSurfaceMesh } from "../projectFile";
 import type { ResolvedResultColorScale } from "../resultColorScale";
 import { resolvedDeformation, type DeformationScaleMode, type ResolvedDeformation } from "../resultDeformation";
+import type { ResultData } from "../state/resultSession";
 import type { ResultMode, StressComponent, ViewMode } from "../workspaceViewTypes";
 
 export interface ResultViewCaptures {
@@ -74,10 +75,12 @@ export interface CaptureResultViewsOptions {
   getPlaybackPlaying: () => boolean;
   setPlaybackPlaying: (playing: boolean) => void;
   getFigureSettings?: () => FigureSettings;
+  /** The load case of the figures, which need not be the one on screen. `resultFields` are its fields. */
+  loadCase?: { wanted: ResultData; get: () => ResultData | null; set: (data: ResultData | null) => void };
   resultFields: ResultField[];
   surfaceMesh?: SolverSurfaceMesh;
-  /** The mode a modal result shows; its shape is captured at full amplitude. */
-  modeIndex?: number;
+  /** The mode shape that is open. The figure shows the lowest one, which the answer is about, at full amplitude. */
+  openMode?: { get: () => number; set: (modeIndex: number) => void };
   capture: (() => string | Promise<string>) | null;
   isCurrent: () => boolean;
   waitForAnimationFrame?: () => Promise<void>;
@@ -154,7 +157,7 @@ class BorrowedSetting<T> {
 
 /**
  * Photographs the figures a report needs, on request, and leaves the viewer as it
- * was: the result shown, the stress measure, the frame and playback all return.
+ * was: the load case, the result shown, the stress measure, the frame and playback all return.
  */
 export async function captureResultViews(options: CaptureResultViewsOptions): Promise<ResultViewCaptures> {
   if (options.getViewMode() !== "results") {
@@ -174,7 +177,10 @@ export async function captureResultViews(options: CaptureResultViewsOptions): Pr
   const resultMode = new BorrowedSetting(options.getResultMode, options.setResultMode);
   const { getStressComponent, setStressComponent } = options;
   const stressComponent = getStressComponent && setStressComponent ? new BorrowedSetting(getStressComponent, setStressComponent) : null;
-  const borrowed: ReadonlyArray<BorrowedSetting<never>> = [frameIndex, resultMode, ...(stressComponent ? [stressComponent] : []), playback] as unknown as BorrowedSetting<never>[];
+  const openMode = options.openMode && new BorrowedSetting(options.openMode.get, options.openMode.set);
+  const loadCase = options.loadCase && new BorrowedSetting(options.loadCase.get, options.loadCase.set);
+  const settings: Array<Pick<BorrowedSetting<unknown>, "state" | "restore">> = [frameIndex, resultMode, ...(stressComponent ? [stressComponent] : []), ...(openMode ? [openMode] : []), playback];
+  const borrowed = [...settings, ...(loadCase ? [loadCase] : [])];
 
   const assertOwned = () => {
     assertCurrent(options);
@@ -203,10 +209,11 @@ export async function captureResultViews(options: CaptureResultViewsOptions): Pr
   try {
     assertCurrent(options);
     if (availableCaptures.length) playback.borrow(false);
+    loadCase?.borrow(options.loadCase!.wanted);
     for (const { mode, slot } of availableCaptures) {
       assertCurrent(options);
       const shown = mode === "mode_shape"
-        ? options.resultFields.find((field) => field.type === mode && (options.modeIndex === undefined || field.modeIndex === options.modeIndex))
+        ? lowestMode(options.resultFields)
         : peakResultField(options.resultFields, mode, options.surfaceMesh?.id);
       if (!shown) continue;
       resultMode.borrow(mode);
@@ -214,8 +221,10 @@ export async function captureResultViews(options: CaptureResultViewsOptions): Pr
         if (stressComponent) stressComponent.borrow("von_mises");
         else setStressComponent?.("von_mises");
       }
-      if (mode === "mode_shape") frameIndex.borrow(MODE_SHAPE_FULL_AMPLITUDE_FRAME);
-      else if (shown.frameIndex !== undefined) frameIndex.borrow(shown.frameIndex);
+      if (mode === "mode_shape") {
+        if (shown.modeIndex !== undefined) openMode?.borrow(shown.modeIndex);
+        frameIndex.borrow(MODE_SHAPE_FULL_AMPLITUDE_FRAME);
+      } else if (shown.frameIndex !== undefined) frameIndex.borrow(shown.frameIndex);
       const png = await photograph();
       const view = figureView(options, mode);
       captures[slot] = {
@@ -230,9 +239,11 @@ export async function captureResultViews(options: CaptureResultViewsOptions): Pr
     if (captureBoundary) captures.boundary = await captureBoundaryView(options, waitForFrame, assertOwned);
     return captures;
   } finally {
+    // It belongs to the run, not to the view: another study or step can be open by now.
+    loadCase?.restore();
     // A capture may span user input or a new run, whose settings are not ours to change.
     if (options.isCurrent() && options.getViewMode() === "results") {
-      for (const setting of borrowed) setting.restore();
+      for (const setting of settings) setting.restore();
     }
   }
 }
@@ -277,6 +288,10 @@ async function captureBoundaryView(options: CaptureResultViewsOptions, waitForFr
   } finally {
     options.setCaptureViewMode!(null);
   }
+}
+
+function lowestMode(fields: ResultField[]): ResultField | undefined {
+  return fields.filter(({ type }) => type === "mode_shape").sort((a, b) => (a.modeIndex ?? 0) - (b.modeIndex ?? 0))[0];
 }
 
 export function peakResultField(fields: ResultField[], mode: "stress" | "displacement" | "temperature" | "heat_flux", surfaceMeshRef?: string): ResultField | undefined {

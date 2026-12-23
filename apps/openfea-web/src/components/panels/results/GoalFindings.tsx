@@ -30,7 +30,7 @@ export function GoalFindings({ answer, onStepSelect, onShowPlace, onAcceptPoint,
           </table>
         ) : <SectionTitle>Goal</SectionTitle>}
         {children}
-        {reasonsOf(answer).map((reason) => <p className="muted" key={reason}>{displayUnitText(reason)}</p>)}
+        {reasonsOf(answer).filter((reason) => reason !== answer.meshes?.detail).map((reason) => <p className="muted" key={reason}>{displayUnitText(reason)}</p>)}
         <button className="text-button" type="button" onClick={() => onStepSelect("goal")}>{answer.isStartingGoal ? "Set your own goal" : "Change the goal"}</button>
       </section>
       {openPoints.map((point) => (

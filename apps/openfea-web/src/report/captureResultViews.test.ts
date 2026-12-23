@@ -223,7 +223,7 @@ describe("captureResultViews", () => {
     expect((await capture(false)).displacement?.view?.deformation).toBeNull();
   });
 
-  test("captures the selected mode shape at full amplitude and returns to the phase on screen", async () => {
+  test("captures the lowest mode shape at full amplitude and returns to the mode and phase on screen", async () => {
     const modeShape = (modeIndex: number): ResultField => ({
       id: `mode-${modeIndex}`, runId: "run-modal", type: "mode_shape", location: "node", surfaceMeshRef: "surface",
       values: [1, 1], vectors: [[1, 0, 0], [0, 1, 0]], min: 0, max: 1, units: "normalized",
@@ -232,18 +232,19 @@ describe("captureResultViews", () => {
     let mode: ResultMode = "mode_shape";
     let frameIndex = 6;
     let playing = true;
+    let openMode = 2;
     const result = await captureResultViews({
       getViewMode: () => "results",
       getResultMode: () => mode, setResultMode: (next) => { mode = next; },
       getResultFrameIndex: () => frameIndex, setResultFrameIndex: (next) => { frameIndex = next; },
       getPlaybackPlaying: () => playing, setPlaybackPlaying: (next) => { playing = next; },
       getFigureSettings: () => ({ showDeformed: true, emphasis: 1.8, colorScale: resolveResultColorScale({ type: mode, automaticRange: { min: 0, max: 1 } }) }),
-      resultFields: [modeShape(1), modeShape(2)], surfaceMesh, modeIndex: 2,
-      capture: () => `${mode}-${frameIndex}-${playing}`, isCurrent: () => true, waitForAnimationFrame: async () => undefined
+      resultFields: [modeShape(2), modeShape(1)], surfaceMesh, openMode: { get: () => openMode, set: (next) => { openMode = next; } },
+      capture: () => `${mode}-${openMode}-${frameIndex}-${playing}`, isCurrent: () => true, waitForAnimationFrame: async () => undefined
     });
 
-    expect(result.displacement).toMatchObject({ png: "mode_shape-0-false", fieldId: "mode-2", selection: "static", view: { deformation: { kind: "mode_shape", factor: 1.8 } } });
-    expect({ mode, frameIndex, playing }).toEqual({ mode: "mode_shape", frameIndex: 6, playing: true });
+    expect(result.displacement).toMatchObject({ png: "mode_shape-1-0-false", fieldId: "mode-1", selection: "static", view: { deformation: { kind: "mode_shape", factor: 1.8 } } });
+    expect({ mode, openMode, frameIndex, playing }).toEqual({ mode: "mode_shape", openMode: 2, frameIndex: 6, playing: true });
   });
 
   test.each(["mode", "frame", "component", "playback"] as const)("rejects a peak figure when the user changes its %s before capture", async (changed) => {

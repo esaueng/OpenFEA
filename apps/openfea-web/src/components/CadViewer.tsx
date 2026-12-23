@@ -164,6 +164,12 @@ export function CadViewer(props: CadViewerProps) {
     const faces = solvedSurface && partFaces(modelKindForDisplayModel(props.displayModel), stepFaces);
     return faces ? solvedFaces(solvedSurface, faces, displayToSurface) : null;
   }, [displayToSurface, props.displayModel, solvedSurface, stepFaces]);
+  const peakLocation = resultPeakLocationForMode(props.resultPeakLocations, props.resultMode, stressComponent);
+  const mark = props.resultMark?.resultMode === props.resultMode ? props.resultMark : null;
+  const peakCallouts = [
+    { id: "peak", location: peakLocation, label: mark?.location.surfaceNodeIndex === peakLocation?.surfaceNodeIndex ? undefined : props.resultPeaks?.[props.resultMode] },
+    ...(mark ? [{ id: "mark", location: mark.location, label: mark.label }] : [])
+  ];
   const deformation = useMemo(() => surfaceDeformation({
     surfaceMesh: props.surfaceMesh ?? NO_SURFACE,
     displacementField: solverSurfaceResult?.displacementField,
@@ -283,17 +289,17 @@ export function CadViewer(props: CadViewerProps) {
                 playbackController={props.resultPlaybackFrameController}
               />
             )}
-            {effectiveViewMode === "results" && solverSurfaceResult && props.surfaceMesh && !props.resultPlaybackPlaying && (
+            {effectiveViewMode === "results" && solverSurfaceResult && props.surfaceMesh && !props.resultPlaybackPlaying && peakCallouts.map((callout) => (
               <ResultPeakCallout
-                surfaceMesh={props.surfaceMesh}
-                location={resultPeakLocationForMode(props.resultPeakLocations, props.resultMode, stressComponent)}
-                label={props.resultPeaks?.[props.resultMode]}
-                overLimit={Boolean(props.colorScaleControl?.overLimit)}
+                key={callout.id}
+                {...callout}
+                surfaceMesh={props.surfaceMesh!}
+                overLimit={callout.id === "peak" && Boolean(props.colorScaleControl?.overLimit)}
                 footprint={solverSurfaceFootprint}
                 displacementField={solverSurfaceResult.displacementField}
                 vectorScale={deformation.vectorScale}
               />
-            )}
+            ))}
             <group rotation={baseModelRotation}>
               {effectiveViewMode === "results" && solverSurfaceResult && (
                 <group userData={{ openfeaSectionClippable: true }}>

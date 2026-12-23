@@ -23,5 +23,5 @@ export const pointDetails = ({ leftOutWithin, lapsedReason }: OpenPoint): string
   ...(lapsedReason ? [`You accepted it for a setup that has changed since: ${lapsedReason}`] : [])
 ];
 
-/** The reasons that neither the open points nor the checks of the result repeat. */
-export const reasonsOf = ({ reasons, meshes, openPoints }: Answer) => reasons.filter((reason) => reason !== meshes?.detail && !openPoints.some(({ note }) => note.startsWith(reason)));
+/** The reasons that the open points do not repeat. */
+export const reasonsOf = ({ reasons, openPoints }: Answer) => reasons.filter((reason) => !openPoints.some(({ note }) => note.startsWith(reason)));

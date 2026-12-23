@@ -5,7 +5,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import { responseCurve } from "../frequencyResponseCurve";
 import { frequencyResponse } from "../newAnalysisFixtures";
 import type { ReportChart, ReportData } from "./reportTypes";
-import { boundaryFrameHeight, renderReportPdf } from "./reportPdf";
+import { pictureHeight, renderReportPdf } from "./reportPdf";
 
 const ONE_PIXEL_PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4XmOQz7/wHwAEbQJe8AlDgQAAAABJRU5ErkJggg==";
 
@@ -23,7 +23,7 @@ afterEach(() => {
 });
 
 describe("renderReportPdf", () => {
-  test("renders a multi-page PDF and tolerates font/logo fetch failure", async () => {
+  test("renders a multi-page PDF and tolerates a font fetch failure", async () => {
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline fixture")));
     const blob = await renderReportPdf(fixtureReport());
     const bytes = new Uint8Array(await blob.arrayBuffer());
@@ -36,15 +36,13 @@ describe("renderReportPdf", () => {
 
   // Visual QA: `REPORT_PDF_QA_OUTPUT=<path>.pdf npx vitest run src/report/reportPdf.test.ts`
   // writes the fixture with the real IBM Plex fonts and a representative 1600x900 capture,
-  // plus a `-nonproduction.pdf` variant (preview callout, failing verdict, wrapped KPIs).
+  // plus a `-variant.pdf` with a benchmark label, a missed goal and a response curve.
   test.skipIf(!process.env.REPORT_PDF_QA_OUTPUT)("writes QA PDFs with real fonts and a representative capture", async () => {
     const qaOutput = process.env.REPORT_PDF_QA_OUTPUT!;
     vi.resetModules(); // the font promise is module-cached; the offline tests above cached null
     vi.stubGlobal("fetch", vi.fn(async (url: string) => {
       const name = String(url).split("?")[0]!.split("/").pop()!;
-      const path = name === "openfea-logo.png" ? resolve(__dirname, "../../public", name) : resolve(__dirname, "fonts", name);
-      const bytes = readFileSync(path);
-      return new Response(bytes);
+      return new Response(readFileSync(resolve(__dirname, "fonts", name)));
     }));
     const { renderReportPdf: render } = await import("./reportPdf");
     const capture = syntheticStressCapture(1600, 900);
@@ -57,21 +55,20 @@ describe("renderReportPdf", () => {
 
     const variant = fixtureReport();
     variant.figures[0]!.png = capture;
-    variant.provenanceTier = "core_preview";
-    variant.provenanceLabel = "OpenFEA Core preview (coarse mesh, not production FEA)";
-    variant.failureAssessment = { status: "fail", title: "Exceeds allowable limit", message: "The reported factor of safety is below 1.0, so the part is expected to yield under this load case. Reduce the load or stiffen the section and re-run." };
+    variant.provenanceTier = "analytical_benchmark";
+    variant.provenanceLabel = "Analytical benchmark";
+    variant.statement = { sign: "missed", word: "No", sentence: "Safety factor 0.8, asked 2.", reasons: ["Highest stress 345 MPa, 138 MPa allowed."] };
     variant.charts = [responseChart];
-    variant.keyResults = [...variant.keyResults, { label: "Peak displacement", value: "0.0072 in" }];
-    writeFileSync(qaOutput.replace(/\.pdf$/, "") + "-nonproduction.pdf", new Uint8Array(await (await render(variant)).arrayBuffer()));
+    writeFileSync(qaOutput.replace(/\.pdf$/, "") + "-variant.pdf", new Uint8Array(await (await render(variant)).arrayBuffer()));
   });
 
   test("draws a response curve with its peak named, on the page of its caption", async () => {
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline fixture")));
     const pages = await placedText(await renderReportPdf({ ...fixtureReport(), charts: [responseChart] }));
-    const page = pages.find((entries) => entries.some(({ text }) => text === "Frequency response"))!;
+    const page = pages.find((entries) => entries.some(({ text }) => text === "0.505 mm at 120 Hz"))!;
     const at = (start: string) => page.find(({ text }) => text.startsWith(start))!;
-    // PDF y runs up the page: title, peak, frequency labels, caption.
-    const heights = [at("Frequency response"), at("0.505 mm at 120 Hz"), at("600"), at("Largest displacement amplitude")].map(({ y }) => y);
+    // PDF y runs up the page: value axis, peak, frequency labels, caption.
+    const heights = [at("Displacement amplitude (mm)"), at("0.505 mm at 120 Hz"), at("600"), at("Figure 3. Frequency response. Largest displacement amplitude")].map(({ y }) => y);
     expect(heights).toEqual([...heights].sort((a, b) => b - a));
   });
 
@@ -109,37 +106,72 @@ describe("renderReportPdf", () => {
     expect(typed.filter((text) => text === "Max" || text === "Min")).toEqual([]);
   });
 
-  test("sets a wrapped headline label clear of the value under it", async () => {
+  test("answers on the first page: sentence, goal, points, picture and how it was computed, in this order", async () => {
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline fixture")));
-    const cover = (await placedText(await renderReportPdf(fixtureReport())))[0]!;
-    const label = cover.filter(({ text }) => /^(MIN SAFETY FACTOR|\(YIELD|MISES\))/.test(text));
-    const value = cover.find(({ text }) => text === "1.8")!;
-    expect(label.length).toBeGreaterThan(1);
-    // PDF y runs up the page. 14 pt digits stand about 10 pt above their baseline.
-    for (const line of label) expect(line.y - value.y).toBeGreaterThan(10);
-    // Every value sits on one line, however many lines its label took.
-    expect(new Set(["142 MPa", "0.184 mm", "1.8", "500 N"].map((text) => cover.find((entry) => entry.text === text)!.y)).size).toBe(1);
+    const data = fixtureReport();
+    const [page] = await placedText(await renderReportPdf(data));
+    const order = ["Cantilever Fixture", "Undecided. Safety factor 1.8 away", "The check with finer meshes", "Asked", "Safety factor, at least 2", "This is the starting goal.", "Sharp inside corner: open", "Stress at a sharp inside corner", "Figure 1. Von Mises stress", "42,381 nodes"];
+    const heights = order.map((start) => page!.find(({ text }) => text.startsWith(start))?.y);
+    expect(heights).not.toContain(undefined);
+    expect(heights).toEqual([...(heights as number[])].sort((a, b) => b - a));
+    // The word of the state stands in the table, so it does not hang on its color.
+    expect(page!.map(({ text }) => text)).toContain("Open");
   });
 
-  test("names the load case of the headline figures above them, clear of their labels", async () => {
+  test("says what it is in the fields of the file, and names no person", async () => {
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline fixture")));
-    const cover = (await placedText(await renderReportPdf({ ...fixtureReport(), keyResultsOf: "Figures of Down" })))[0]!;
-    const of = cover.find(({ text }) => text === "Figures of Down");
-    const label = cover.find(({ text }) => text === "REACTION FORCE");
-    expect(of!.y - label!.y).toBeGreaterThan(8);
+    const source = Buffer.from(await (await renderReportPdf(fixtureReport())).arrayBuffer()).toString("latin1");
+    expect(source).toContain("/Title (Cantilever Fixture, Dynamic Structural)");
+    expect(source).toContain("/Author (OpenFEA)");
+    expect(source).toContain("/Lang (en)");
+  });
+
+  test("prints no text smaller than 8 pt, in four sizes", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline fixture")));
+    const pages = await placedText(await renderReportPdf({ ...fixtureReport(), charts: [responseChart] }));
+    expect([...new Set(pages.flat().map(({ size }) => size))].sort((a, b) => a - b)).toEqual([8, 9, 11, 16]);
+  });
+
+  test("starts a section where the last one ends, on four pages for a usual report", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline fixture")));
+    const data = fixtureReport();
+    const capture = syntheticStressCapture(160, 90);
+    for (const figure of [...data.figures, data.boundaryFigure]) figure.png = capture;
+    const pages = await placedText(await renderReportPdf(data));
+    expect(pages.length).toBeLessThanOrEqual(4);
+    // Above the footer, which starts 17 mm from the edge.
+    for (const page of pages.slice(0, -1)) expect(Math.min(...page.map(({ y }) => y).filter((y) => y > 48))).toBeLessThan(842 * 0.4);
+  });
+
+  test("repeats the head of a long table on its next page and keeps its note with the last row", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline fixture")));
+    for (const count of [60, 61, 62, 63, 64]) {
+      const data = fixtureReport();
+      data.naturalFrequencies = { headers: ["Mode", "Natural frequency", "Relative residual"], rows: Array.from({ length: count }, (_, index) => [`Mode ${index + 1}`, `${index} Hz`, "1.0e-9"]), footnote: "The note of the table." };
+      const pages = await placedText(await renderReportPdf(data));
+      const has = (page: typeof pages[number], wanted: RegExp) => page.some(({ text }) => wanted.test(text));
+      const withRows = pages.filter((page) => has(page, /^Mode \d+$/));
+      expect(withRows.length).toBeGreaterThan(1);
+      expect(withRows.every((page) => has(page, /^Relative residual$/))).toBe(true);
+      expect(has(withRows.at(-1)!, /^The note of the table\.$/)).toBe(true);
+    }
   });
 
   test("keeps a heading and all rows of a short table on one page", async () => {
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline fixture")));
+    const usedPages = new Set<number>();
     for (let extra = 0; extra < 24; extra += 3) {
       const data = fixtureReport();
       data.results = Array.from({ length: 4 + extra }, (_, index) => ({ label: `Result ${index}`, value: `${index}` }));
       data.naturalFrequencies = { headers: ["Mode", "Natural frequency", "Relative residual"], rows: Array.from({ length: 6 }, (_, index) => [`Mode ${index + 1}`, `${index} Hz`, "1.0e-9"]) };
       const pages = await placedText(await renderReportPdf(data));
       const pageOf = (text: string) => pages.findIndex((page) => page.some((entry) => entry.text === text));
-      expect(pageOf("Mode 6")).toBeGreaterThan(0);
+      expect(pageOf("Mode 6")).toBeGreaterThanOrEqual(0);
+      usedPages.add(pageOf("Mode 6"));
       expect([pageOf("Natural frequencies"), pageOf("Mode 1")]).toEqual([pageOf("Mode 6"), pageOf("Mode 6")]);
     }
+    // The table moved over the foot of a page on the way.
+    expect(usedPages.size).toBeGreaterThan(1);
   });
 
   test("renders an empty-data report with explicit unavailable values", async () => {
@@ -162,44 +194,31 @@ describe("renderReportPdf", () => {
     await expect(renderReportPdf(empty)).resolves.toBeInstanceOf(Blob);
   });
 
-  test("renders the cover with non-production callout, wrapped KPIs and a failing verdict", async () => {
+  test.each(["Analytical benchmark", "OpenFEA Core Local (according to a project file, not confirmed by a new run)"])("states on the first page that a result is: %s", async (provenanceLabel) => {
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline fixture")));
-    const data = fixtureReport();
-    data.provenanceTier = "core_preview";
-    data.provenanceLabel = "Preview estimate";
-    data.failureAssessment = { status: "fail", title: "Exceeds allowable limit", message: "The reported factor of safety is below 1.0, so the part is expected to yield under this load case. Reduce the load or stiffen the section and re-run." };
-    data.keyResults = [...data.keyResults, { label: "Extra", value: "Unit missing" }];
-    const text = new TextDecoder("latin1").decode(new Uint8Array(await (await renderReportPdf(data)).arrayBuffer()));
-    expect(text).toContain("%PDF");
+    const firstPage = async (data: ReportData) => (await placedText(await renderReportPdf(data)))[0]!.map(({ text }) => text);
+    expect(await firstPage({ ...fixtureReport(), provenanceTier: provenanceLabel === "Analytical benchmark" ? "analytical_benchmark" : "imported_file", provenanceLabel })).toContain(provenanceLabel);
+    expect(await firstPage({ ...fixtureReport(), provenanceLabel: "Label of a computed result" })).not.toContain("Label of a computed result");
   });
 });
 
-describe("boundaryFrameHeight", () => {
-  const CONTENT_WIDTH = 174; // A4 at REPORT_LAYOUT.margin 18
-  const MAX_HEIGHT = 108;
-
-  test("sizes the frame so a content-cropped capture spans the content width", () => {
-    // Aspect of a real cropped boundary capture (1797x1038): tall enough to be
-    // capped, so the image fills the full width of the page.
-    expect(boundaryFrameHeight(pngFixture(1797, 1038), CONTENT_WIDTH, MAX_HEIGHT)).toBe(96);
-    // A squarer capture would want more height than the page can spare.
-    expect(boundaryFrameHeight(pngFixture(1000, 900), CONTENT_WIDTH, MAX_HEIGHT)).toBe(96);
-    // A wide, flat capture gets a short frame instead of empty page.
-    expect(boundaryFrameHeight(pngFixture(3000, 500), CONTENT_WIDTH, MAX_HEIGHT)).toBe(45);
-    // A moderately wide capture is driven by its own aspect, not the cap.
-    expect(boundaryFrameHeight(pngFixture(2000, 800), CONTENT_WIDTH, MAX_HEIGHT)).toBe(68);
+describe("pictureHeight", () => {
+  test("spans the width with a flat picture, and stops at the height that is left", () => {
+    expect(pictureHeight(pngFixture(3000, 500), 174, 108)).toBeCloseTo(29);
+    expect(pictureHeight(pngFixture(2000, 800), 174, 108)).toBeCloseTo(69.6);
+    expect(pictureHeight(pngFixture(1000, 900), 174, 108)).toBe(108);
   });
 
-  test("falls back to a fixed ratio when no capture is available", () => {
-    expect(boundaryFrameHeight(undefined, CONTENT_WIDTH, MAX_HEIGHT)).toBe(96);
+  test("keeps little room for a picture that is missing", () => {
+    expect(pictureHeight(undefined, 174, 108)).toBe(20);
   });
 });
 
-/** Every string on each page with its baseline position in points. */
-async function placedText(blob: Blob): Promise<Array<Array<{ text: string; x: number; y: number }>>> {
+/** Every string on each page with its size and its baseline position in points. */
+async function placedText(blob: Blob): Promise<Array<Array<{ text: string; x: number; y: number; size: number }>>> {
   const bytes = Buffer.from(await blob.arrayBuffer());
   const source = bytes.toString("latin1");
-  const pages: Array<Array<{ text: string; x: number; y: number }>> = [];
+  const pages: Array<Array<{ text: string; x: number; y: number; size: number }>> = [];
   for (const match of source.matchAll(/stream\r?\n/g)) {
     if (source.slice(match.index - 3, match.index) === "end") continue;
     const start = match.index + match[0].length;
@@ -209,11 +228,12 @@ async function placedText(blob: Blob): Promise<Array<Array<{ text: string; x: nu
     } catch {
       continue;
     }
-    const placed: Array<{ text: string; x: number; y: number }> = [];
+    const placed: Array<{ text: string; x: number; y: number; size: number }> = [];
     for (const block of content.matchAll(/BT\n([\s\S]*?)\nET/g)) {
       const [, x, y] = block[1]!.match(/(-?[\d.]+) (-?[\d.]+) Td/) ?? [];
       const text = [...block[1]!.matchAll(/\(((?:\\.|[^\\)])*)\) Tj/g)].map((entry) => entry[1]!.replace(/\\(.)/g, "$1")).join(" ");
-      if (x && y && text) placed.push({ text, x: Number(x), y: Number(y) });
+      const [, size] = block[1]!.match(/\/F\d+ ([\d.]+) Tf/) ?? [];
+      if (x && y && text) placed.push({ text, x: Number(x), y: Number(y), size: Number(size) });
     }
     if (placed.length) pages.push(placed);
   }
@@ -280,27 +300,23 @@ function fixtureReport(): ReportData {
   return {
     pageFormat: "a4",
     filename: "OpenFEA-Report_fixture_2026-07-10.pdf",
-    generatedAtIso: "2026-07-10T12:00:00.000Z",
     reportDate: "2026-07-10",
-    title: "Dynamic Structural Simulation Report",
+    title: "Dynamic structural simulation report",
     projectName: "Cantilever Fixture",
     studyName: "Dynamic Structural",
-    coverContext: "Cantilever · Aluminum 6061 · 500 N force",
-    unitSystemLabel: "SI (mm, N, MPa)",
     provenanceTier: "production_fea",
     provenanceLabel: "OpenFEA Core Local (in-browser)",
-    coverMeta: [
-      { label: "Solver", value: "OpenFEA Core Local (in-browser)" },
-      { label: "Version", value: "0.2.0" },
-      { label: "Method", value: "Linear transient, Newmark average acceleration" }
-    ],
+    statement: { sign: "undecided", word: "Undecided", sentence: "Safety factor 1.8 away from the sharp corner, asked 2.", reasons: ["The check with finer meshes was made for another setup."] },
+    goals: { headers: ["Asked", "Found", "Where", "Result"], rows: [["Safety factor, at least 2", "1.8", "Away from the sharp inside corner. Marked in figure 1", "Open"]], footnote: "This is the starting goal. The study has none of its own." },
+    points: [{ title: "Sharp inside corner", state: "Open", notes: ["Stress at a sharp inside corner grows without limit with finer meshes."] }],
+    computed: "42,381 nodes · 26,944 elements · quadratic tetrahedra (Tet10) · OpenFEA Core Local (in-browser), version 0.2.0 · computed on 2026-07-10 11:58",
+    cases: null,
     keyResults: [
       { label: "Max von Mises stress", value: "142 MPa" },
       { label: "Max displacement", value: "0.184 mm" },
       { label: "Min safety factor over time (yield, von Mises)", value: "1.8" },
       { label: "Reaction force", value: "500 N" }
     ],
-    failureAssessment: { status: "conditional", title: "Unlikely to yield, if the open checks hold", message: "The factor of safety is above 1.0. Still to check: mesh convergence and peak location." },
     geometry: [{ label: "Source", value: "Sample model: Cantilever (procedural)" }],
     geometryFiles: { headers: ["File", "Format", "Size"], rows: [["cantilever.step", "STEP", "12.0 KB"]] },
     materials: { headers: ["Material / target", "Young's modulus", "Poisson ratio", "Density", "Yield strength"], rows: [["Aluminum 6061 / Body", "68,900 MPa", "0.33", "2,700 kg/m^3", "276 MPa"]] },
@@ -311,10 +327,10 @@ function fixtureReport(): ReportData {
       title: "Boundary conditions on model",
       png: ONE_PIXEL_PNG,
       unavailableLabel: "The 3D view did not provide this image.",
-      caption: "Undeformed model. Labels match the Supports and Loads tables below. Arrows show the direction of each load."
+      caption: "Undeformed model. Labels match the Supports and Loads tables. Arrows show the direction of each load."
     },
     mesh: [{ label: "Nodes", value: "42,381" }, { label: "Elements", value: "26,944" }, { label: "Element type", value: "Tet10" }],
-    meshConvergence: null,
+    meshConvergence: [],
     meshQuality: [
       { label: "Elements checked", value: "26,944 Tet10 elements" },
       { label: "Scaled Jacobian: worst, worst 5%, median", value: "0.214 / 0.512 / 0.803 (0 elements < 0.2)" },
@@ -326,6 +342,7 @@ function fixtureReport(): ReportData {
       { title: "Von Mises stress", png: ONE_PIXEL_PNG, unavailableLabel: "The 3D view did not provide this image.", legend: { min: "0 MPa", max: "142 MPa", colors: ["#0759d6", "#22c55e", "#ef4444"] }, caption: "Von Mises stress (MPa). Automatically selected peak von Mises stress frame (frame 17 of 21, 0.0800 s). Deformed shape, ×2,150 exaggeration (display only)." },
       { title: "Displacement magnitude", png: ONE_PIXEL_PNG, unavailableLabel: "The 3D view did not provide this image.", legend: { min: "0 mm", max: "0.184 mm", colors: ["#440154", "#21918c", "#fde725"] }, caption: "Displacement magnitude (mm). Automatically selected peak displacement magnitude frame (frame 21 of 21, 0.1000 s). Deformed shape, ×2,150 exaggeration (display only)." }
     ],
+    trust: "1 item to check",
     resultQuality: {
       headers: ["Check", "Value", "Status", "What it means"],
       rows: [
