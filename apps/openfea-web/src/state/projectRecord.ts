@@ -6,7 +6,7 @@ import { refreshSampleGeometry } from "../sampleGeometryMigration";
 import { HISTORY_LIMIT, resolveActiveStudyId, studyById, type HistoryEntry } from "./projectDocument";
 import { resultSessionReducer, sessionRef, type ResultSessionRef, type ResultSessions } from "./resultSession";
 import { runInputsSignature } from "./runInputs";
-import { initialWorkspaceState, sessionOf, withMessage, type WorkspaceState } from "./workspaceState";
+import { initialWorkspaceState, NEW_LOAD, sessionOf, withMessage, type WorkspaceState } from "./workspaceState";
 
 /** A project as the library stores it: everything but the result fields, which are stored per run. */
 export interface ProjectRecord {
@@ -43,6 +43,7 @@ export function projectRecordOf(state: WorkspaceState, savedAt = new Date().toIS
 export function workspaceUiSnapshot(state: WorkspaceState): WorkspaceUiSnapshot {
   const { navigation, selection, viewer, preferences, playback, drafts, messages } = state;
   const session = sessionOf(state);
+  const newLoad = drafts.loadAdded ? NEW_LOAD : drafts;
   return {
     activeStep: navigation.activeStep,
     homeRequested: navigation.homeRequested,
@@ -65,9 +66,9 @@ export function workspaceUiSnapshot(state: WorkspaceState): WorkspaceUiSnapshot 
     resultFrameIndex: playback.frameIndex,
     resultPlaybackFps: playback.fps,
     resultPlaybackReverseLoop: playback.reverseLoop,
-    draftLoadType: drafts.loadType,
-    draftLoadValue: drafts.loadValue,
-    draftLoadDirection: drafts.loadDirection,
+    draftLoadType: newLoad.loadType,
+    draftLoadValue: newLoad.loadValue,
+    draftLoadDirection: newLoad.loadDirection,
     sampleModel: drafts.sampleModel,
     sampleAnalysisType: drafts.sampleAnalysisType,
     activeRunId: session?.runId ?? "",

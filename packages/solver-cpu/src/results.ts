@@ -1178,7 +1178,7 @@ function addLoadNodes(model: NormalizedOpenFEAModel, load: LoadJson, nodeIds: Se
     addNodeSetNodes(model, load.nodeSet, nodeIds);
     return;
   }
-  if (load.type === "surfaceForce" || load.type === "pressure" || load.type === "surfaceTraction" || load.type === "remoteForce") {
+  if (load.type === "surfaceForce" || load.type === "pressure" || load.type === "surfaceTraction" || load.type === "remoteForce" || load.type === "bearingLoad") {
     addSurfaceSetNodes(model, load.surfaceSet, nodeIds);
     return;
   }

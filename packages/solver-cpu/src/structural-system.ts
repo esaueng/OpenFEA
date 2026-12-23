@@ -17,7 +17,8 @@ import {
   collectConstraints,
   collectElementCoordinates,
   elementNodeCountForBlock,
-  enumerateFreeDofs
+  enumerateFreeDofs,
+  hasAdvancedLoadPrimitives
 } from "./solver";
 import { reduceCsrSystem, type CsrMatrix } from "./sparse";
 import type { CpuSolverError, ElasticSupportDiagnostics, SolverHooks } from "./types";
@@ -119,17 +120,6 @@ export function prepareStructuralSystem(
       constraints: constraints.values
     }
   };
-}
-
-/** Legacy result bundles omit assembly detail; expose it only for the new primitives that require balance diagnostics. */
-export function hasAdvancedLoadPrimitives(model: NormalizedOpenFEAModel, loadNames: string[]): boolean {
-  const selected = new Set(loadNames);
-  return model.loads.some((load) => selected.has(load.name) && (
-    load.type === "surfaceTraction"
-    || load.type === "bodyForceDensity"
-    || load.type === "remoteForce"
-    || load.type === "equivalentBoltPreload"
-  ));
 }
 
 export function assembleLumpedMass(model: NormalizedOpenFEAModel, analysisLabel: "Dynamic" | "Modal" = "Dynamic"):

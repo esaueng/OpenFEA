@@ -1,10 +1,10 @@
 import type { Constraint, CustomMaterial, DisplayModel, Load, Project, Study } from "@openfea/schema";
-import { CONNECTION_DEFINITIONS, CONNECTION_TYPES, CONSTRAINT_DEFINITIONS, LOAD_DEFINITIONS, STUDY_TYPES, validateStudy, type StudyDiagnostic, type StudyTerms } from "@openfea/study-core";
+import { CONNECTION_DEFINITIONS, CONNECTION_TYPES, CONSTRAINT_DEFINITIONS, LOAD_DEFINITIONS, STUDY_TYPES, type StudyDiagnostic, type StudyTerms } from "@openfea/study-core";
 import { materialCatalog } from "@openfea/materials";
 import { sampleOptionFor } from "../components/sampleOptions";
 import type { SampleModelId } from "../lib/api";
 import { isSampleProject } from "../modelPanelState";
-import { studyHasGeneratedMesh } from "../runReadiness";
+import { studyDiagnostics, studyHasGeneratedMesh } from "../runReadiness";
 import { loadDisplayLabels, supportDisplayLabels } from "../supportLabels";
 import { formatDisplayNumber, type UnitSystem } from "../unitDisplay";
 import { resultsCameWithFile, type ResultSession, type ResultSessions } from "./resultSession";
@@ -96,7 +96,7 @@ function studyRow({ results, running, meshing }: OutlineInput, study: Study, sec
 
 function studySections(input: OutlineInput, study: Study): Array<{ row: SectionRow; entries: OutlineRow[] }> {
   const { terms } = STUDY_TYPES[study.type];
-  const diagnostics = validateStudy(study, input.project.customMaterials, { bodyIds: input.bodyIds });
+  const diagnostics = studyDiagnostics(study, input.project.customMaterials, { bodyIds: input.bodyIds, displayModel: input.displayModel });
   const messages = (step: StepId) => diagnostics.filter((item) => item.step === step).map((item) => item.message);
   const setup = (step: "supports" | "loads", kind: EntryKind, noun: string, entries: ReadonlyArray<Constraint | Load>) => {
     const rows = entryRows(kind, study, input.unitSystem, diagnostics);

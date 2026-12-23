@@ -1,6 +1,6 @@
 import type { DisplayFace, DisplayModel, Load, LoadCase, Study, SupportedLoadType } from "@openfea/schema";
 import { createLoad, LOAD_DEFINITIONS, STUDY_TYPES } from "@openfea/study-core";
-import { directionForLoadType, directionVectorForLabel, type LoadDirectionLabel, type PayloadLoadMetadata, type PayloadObjectSelection } from "../loadPreview";
+import { directionForLoadType, directionParametersFor, type LoadDirectionChoice, type PayloadLoadMetadata, type PayloadObjectSelection } from "../loadPreview";
 import { namedSelectionAssignmentTarget } from "../namedSelections";
 import { nextLoadLabel } from "../supportLabels";
 import { additionalSelectionRefs, patchedStudy, selectionPatchForFace, type StudyEdit } from "./studyEdit";
@@ -10,7 +10,7 @@ export interface AddLoadInput {
   value: number;
   /** The face selection the panel placed the load on. */
   selectionRef: string | undefined;
-  direction: LoadDirectionLabel;
+  direction: LoadDirectionChoice;
   metadata?: PayloadLoadMetadata;
   boundNamedSelectionId?: string | null;
   /** The viewer's working pick. */
@@ -47,7 +47,7 @@ export function addLoadToStudy(study: Study, input: AddLoadInput): StudyEdit | n
     : (({ selection, namedSelections }) => ({ selectionRef: selection.id, namedSelections }))(selectionPatchForFace(study, face));
   const applicationPoint = payloadObject?.center ?? input.selectedLoadPoint ?? (pickedSelection ? null : face?.center ?? null);
   const extraRefs = additionalSelectionRefs(placement.selectionRef, pickedExtraRefs);
-  const direction = directionForLoadType(type, input.direction);
+  const direction = directionForLoadType(type, input.direction, directionFace, displayModel);
   const load = createLoad(type, {
     id: `load-${crypto.randomUUID()}`,
     selectionRef: placement.selectionRef,
@@ -55,7 +55,7 @@ export function addLoadToStudy(study: Study, input: AddLoadInput): StudyEdit | n
     label: nextLoadLabel(study.loads),
     parameters: {
       value: input.value,
-      ...(controls.includes("direction") ? { direction: directionVectorForLabel(direction, directionFace, displayModel), directionMode: direction } : {}),
+      ...(controls.includes("direction") ? directionParametersFor(direction, directionFace, displayModel) : {}),
       ...(applicationPoint ? { applicationPoint } : {}),
       ...(payloadObject ? { payloadObject } : {}),
       // Only these types have entries of their own beside the value and the direction.
@@ -92,6 +92,16 @@ export function loadMovedToFace(study: Study, load: Load, face: DisplayFace): { 
   const { selection, namedSelections } = selectionPatchForFace(study, face);
   const parameters = load.parameters.applicationPoint === undefined ? load.parameters : { ...load.parameters, applicationPoint: face.center };
   return { load: { ...load, selectionRef: selection.id, parameters }, namedSelections };
+}
+
+/**
+ * A load on a hole or pin, with `addedRefs` for more faces of it. When it moves
+ * to another one, the faces it had stay behind: a bearing load cannot act on both.
+ */
+export function loadOnHoleFaces(load: Load, moves: boolean, addedRefs: readonly string[]): Load {
+  const { selectionRefs, ...onFirstFace } = load;
+  const refs = [...(moves ? [] : selectionRefs ?? []), ...addedRefs];
+  return refs.length ? { ...load, selectionRefs: refs } : onFirstFace;
 }
 
 export function removeLoadFromStudy(study: Study, loadId: string): StudyEdit {

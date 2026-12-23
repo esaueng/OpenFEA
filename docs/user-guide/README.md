@@ -40,6 +40,12 @@ the right. A row that needs something says so, and so do the rows above it.
 Clicking a load or support opens it for editing and marks its faces in the
 model.
 
+An edit is saved by **Save** or Enter, and also when you go on to something
+else: another row, another study, **Next** or a run. It is one undo step. While
+its form is still open, Undo takes the edit back first, and Redo waits until you
+cancel it. A value that cannot be used keeps its form open and says why.
+**Cancel** gives the edit up.
+
 - Right-click a row, or use its ⋯ button, for what you can do with it.
 - Arrow keys walk through the outline, Enter opens, F2 renames a study, Delete
   removes.
@@ -57,12 +63,13 @@ by name.
 | Ctrl/⌘ Z, Shift Ctrl/⌘ Z | Undo, redo |
 | H | Fit the part in the view |
 | N, B | Next section, section before |
+| Esc | Clear the picked faces |
 
-Single-key shortcuts can be turned off under **Keyboard shortcuts** in the
+H, N and B can be turned off under **Keyboard shortcuts** in the
 Project menu.
 
-**Typed units.** Every quantity field takes a number in the unit beside it, or a
-number with another unit, such as `5 kN`, `2 in`, `150 psi`, `70 GPa` or
+**Typed units.** Every number field takes a number in the unit beside it, or a
+number with another unit, such as `5 kN`, `2 in`, `150 psi`, `70 GPa`, `5 ms` or
 `40 °F`. The unit box shows the converted value while you type. A unit of
 another kind, an unknown unit, or a number that can be read in two ways (`1,500`
 may be 1500 or 1.5) is refused with a message, and nothing is saved. Case
@@ -111,6 +118,8 @@ pointed out.
 
 Pick a material from the library. A 3D-printing material also has print
 settings; layer orientation changes the effective properties the solver uses.
+The material shown before you pick one is a suggestion: it is assigned by
+**Apply material & process** or by choosing it in the library.
 
 - **Duplicate & edit** makes a material for this project only. Ultimate
   strength, thermal conductivity and thermal expansion are optional: leave a
@@ -121,6 +130,8 @@ settings; layer orientation changes the effective properties the solver uses.
   Hovering a row marks that body in the model. A body without its own material
   uses the material of the part. Bodies with different materials stay separate
   volumes, and the safety factor uses the strength of each.
+  A material chosen for one body waits there, marked "Not applied", while you
+  look at another. **Apply**, a run or going on to another section assigns it.
 - Thermal expansion is not set for PLA, PLA+, PETG, CF nylon and the tough and
   standard resins, because published values differ too much. Enter a measured
   value to use them with a temperature load.
@@ -155,6 +166,7 @@ needs at least one of the two.
 | - | - |
 | Force | A total, spread over the face. Where you click only places the arrow |
 | Pressure | Force per area at right angles to the face everywhere, also on a curved one: into the face, or out of it (suction) |
+| Bearing load | A pin or hub that presses on one side of a round hole or pin. The pressure is highest where the force points and fades to zero a quarter turn away. Static, dynamic and buckling studies |
 | Surface traction | Force per area in one fixed direction |
 | Body force | Force per volume over a whole body |
 | Remote force | A force at a point away from the face. The solver applies the equal force and moment to the face; nothing rigid connects the two |
@@ -165,6 +177,35 @@ needs at least one of the two.
 
 - The form and every row say what the solver does with the value: a pressure
   shows the total force it makes, a force shows its average pressure.
+- After you add a load, the form keeps its type and size for one more like it. It
+  starts again from a force of 500 N once you leave the section or the study,
+  unless a face was already picked for the next one: OpenFEA then says that this
+  load was not added, and the form keeps its type, size and direction. Pick the
+  face again and check the other fields.
+- A direction is a side of the face, a global axis, or any direction you give as
+  X, Y and Z along the global axes. Its length does not matter, so an editor shows
+  the largest of the three as 1. When you move the load to another face, a side
+  of the face turns with it, and an axis or a direction you typed stays.
+- A bearing load has to point across the axis of its hole or pin. The form
+  offers only directions that do, and can turn one you typed to the nearest of
+  them. Many CAD programs split a hole into two halves; the form finds the other
+  half and adds it with one click, also when you edit a load. A load along the
+  split needs both halves. When you move the load to another hole, it leaves all
+  faces of the first one. A hole further along the same axis counts as another
+  hole; choose it under **Additional faces** if one pin runs through both. The
+  shape of the pressure is assumed: for a tight fit, a loose pin or friction,
+  model the pin and use contact instead. Beside a keyway or in an open seat the
+  pressure turns a little, so that it adds up to exactly the force you gave. The
+  highest pressure in the form is an estimate that takes the hole to be equally
+  long all around. In a tapered plate or a cross hole in a shaft it can be 10 to
+  25% off; the solver uses the real shape.
+- Give each hole one bearing load per load case, with the combined force of the
+  pin as its size and direction. Two bearing loads on one hole act as two pins:
+  opposite ones squeeze the hole instead of cancelling.
+- Half of a symmetric part may carry a bearing load along its symmetry plane.
+  Give it half the force and put a symmetry support on the plane. The pressure
+  also pushes away from the plane. **Result quality** and the report say how
+  much.
 - A remote force is placed in the project's length unit along the global axes,
   measured from the origin of the CAD file, or from the lowest corner of a
   sample.
@@ -178,10 +219,13 @@ asks for it once there are several. Static studies can also combine cases with
 signed factors.
 
 **Several faces.** Click a face, then Ctrl-click (⌘-click on macOS) others to
-add or remove them. From the keyboard, Tab to the face list at the top left of
-the model, turn on **Add to selection**, and press Enter on each face. **Named
-selections…** keeps a set of faces under a name so that several supports and
-loads can use it.
+add or remove them. This is for a new support or load; while one is edited, a
+click moves it to that face. Esc or a click on empty space clears them. While
+**Section** cuts the part open, a click reaches only what is still to be seen;
+the cut itself is no face. From the keyboard, Tab to the face list at the top
+left of the model, turn on **Add to selection**, and press Enter on each face.
+**Named selections…** keeps a set of faces under a name so that several supports
+and loads can use it.
 
 ### Connections
 
@@ -196,6 +240,8 @@ every body needs one.
 | Fused | The bodies are joined into one before meshing. They must share one material |
 
 - **Add wherever bodies touch** finds the touching faces and connects each pair.
+- To connect two faces yourself, click them in the model or choose them in the
+  form.
 - In a static study, **Can open** under a contact lets the faces separate, and
   you can add friction. The study is then nonlinear. Each body must be held on
   its own or be pressed together by the loads. Sliding is taken to be small.
@@ -229,7 +275,7 @@ to choose how fine the mesh is.
 - Changing the preset or the size discards the old mesh. Undo brings it back.
 
 **Local sizing** (STEP parts) gives one face a finer mesh that grows back to the
-overall size away from it. Pick a face, type a size of at least 0.05 mm, and
+overall size away from it. Click a face, type a size of at least 0.05 mm, and
 choose **Add to selected face**. Sizes belong to the CAD face; if a new version
 of the part changed that face, the mesh warns you and leaves it at the overall
 size. Edges cannot be sized.
@@ -311,7 +357,7 @@ was in balance. The panel says how much of the load that is.
   so it stays below the peak in the headline. A hatched cut has no result to
   show: while an animation plays, for older results, and for very large runs
   that keep only their peak frame.
-- **Probes.** Click the part to read a value.
+- **Probes.** Click the part to read a value, on its surface and not on a cut.
 - **Several load cases** add a list of cases, combinations and an **Envelope**:
   the highest stress at each node over all of them, and the case it came from.
 
@@ -324,12 +370,14 @@ at the stress peak, mesh convergence, and whether the peak sits at a support
 edge or a sharp inside corner, where the theory has no finite stress. It also
 compares the largest displacement with the size of the part: every solve assumes
 small displacements, so past 5% of the longest side take the numbers as
-approximate, and past 10% do not rely on them. Dynamic
-runs add time steps per period; modal runs add the share of the mass the modes
-cover. The safety-factor statement is withdrawn while one of these is a concern.
-When a finer mesh would help, a button under the list makes one and solves
-again. It does not help a peak at a support edge or a sharp inside corner: model
-the real fillet, or judge the part by the stress a few elements away.
+approximate, and past 10% do not rely on them. When the solver had to assume
+something about a load, such as half of a symmetric part under a bearing load,
+it says what. Dynamic runs add time steps per period; modal runs add the share
+of the mass the modes cover. The safety-factor statement is withdrawn while one
+of these is a concern. When a finer mesh would help, a button under the list
+makes one and solves again. It does not help a peak at a support edge or a sharp
+inside corner: model the real fillet, or judge the part by the stress a few
+elements away.
 
 **Compare the solver with known answers** in the Project menu lists published
 and closed-form cases. **Run live** solves one of them on your computer and shows

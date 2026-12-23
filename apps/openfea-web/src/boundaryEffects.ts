@@ -2,7 +2,8 @@ import { pressureActionForLoad, type PressureAction, type PressureFacet } from "
 import { elasticSupportStiffness, fixedSupportComponents, SUPPORT_COMPONENTS, type Constraint, type DisplayFace, type DisplayModel, type Load, type SupportComponent } from "@openfea/schema";
 import { LOAD_DEFINITIONS } from "@openfea/study-core";
 import { displayUnit, MM_PER_INCH, NEWTONS_PER_LBF, toDisplayUnit, type UnitKind } from "@openfea/units";
-import { directionLabelForVector, faceNormalIsUsable, storedLoadDirectionVector } from "./loadPreview";
+import { bearingPeakPressureMpa } from "./bearingFaces";
+import { directionChoiceForVector, directionChoiceText, faceNormalIsUsable, storedLoadDirectionVector } from "./loadPreview";
 import { facesInGlobalAxes, supportInGlobalAxes, symmetryCheckForFaces } from "./supportDescriptions";
 import { formatArea, formatDisplayNumber, formatVolume, storedLoadValue, type UnitSystem } from "./unitDisplay";
 
@@ -50,8 +51,7 @@ export function pressureDirectionText(load: LoadEntry, faces: readonly DisplayFa
 }
 
 export function fixedDirectionText(direction: readonly [number, number, number], displayModel: DisplayModel): string {
-  const label = directionLabelForVector(direction, displayModel);
-  return label === "Normal" ? `(${direction.map((component) => Number(component.toFixed(2))).join(", ")})` : label;
+  return directionChoiceText(directionChoiceForVector(direction, displayModel));
 }
 
 export function facesAreaMm2(faces: readonly Pick<DisplayFace, "area">[]): number | undefined {
@@ -59,7 +59,7 @@ export function facesAreaMm2(faces: readonly Pick<DisplayFace, "area">[]): numbe
   return faces.reduce((total, face) => total + face.area!, 0);
 }
 
-export function loadEffect(load: LoadEntry, faces: readonly DisplayFace[], unitSystem: UnitSystem, bodyVolumeMm3?: number): string | null {
+export function loadEffect(load: LoadEntry, faces: readonly DisplayFace[], unitSystem: UnitSystem, bodyVolumeMm3?: number, partFaces?: readonly DisplayFace[]): string | null {
   const value = storedLoadValue(Number(load.parameters.value), load.parameters.units);
   if (!Number.isFinite(value) || value === 0) return null;
   const shown = (stored: number, kind: UnitKind) => `${formatDisplayNumber(toDisplayUnit(stored, kind, unitSystem))} ${displayUnit(kind, unitSystem).symbol}`;
@@ -78,6 +78,11 @@ export function loadEffect(load: LoadEntry, faces: readonly DisplayFace[], unitS
   if (areaMm2 === undefined) return null;
   const over = formatArea(areaMm2, "mm^2", unitSystem);
   switch (load.type) {
+    case "bearing_load": {
+      const direction = storedLoadDirectionVector(load);
+      const peak = direction && bearingPeakPressureMpa(faces, direction, value, partFaces);
+      return peak ? `Pressure up to ${shown(peak * 1000, "pressure")} in line with the load, fading to zero at its sides.` : null;
+    }
     case "force":
       return `Spread over ${over}, ${shown(value / areaMm2 * 1000, "pressure")} on average.`;
     case "surface_traction":

@@ -31,7 +31,7 @@ import {
   type Study
 } from "@openfea/schema";
 import { structuralDofBudget } from "@openfea/solve-pipeline/limits";
-import { STUDY_TYPES, inferGlobalCriticalPrintAxis, outputIntervalFor } from "@openfea/study-core";
+import { STUDY_TYPES, inferGlobalCriticalPrintAxis, outputIntervalFor, reversedBearingLoads } from "@openfea/study-core";
 import type { SelectionMappingDiagnostic } from "./faceMapping";
 import { dimensionMeters, displayModelUsesUprightSolverFrame, vector3, type DisplayFrameTransform } from "./frames";
 import { displayFaceSurfaceSets, loadActs, studyConditionsOnMesh, type PayloadContact } from "./studyConditions";
@@ -231,6 +231,7 @@ export function openFeaCoreEligibility(
   if (study.type === "dynamic_structural" || study.type === "harmonic_response") {
     if (study.loads.some((load) => load.type === "bolt_preload")) return { ok: false, reason: "Equivalent bolt preload is supported for static and buckling studies only." };
     if (study.loads.some((load) => load.type === "temperature")) return { ok: false, reason: "A temperature load is steady, so it applies to static and buckling studies only." };
+    if (study.type === "harmonic_response" && study.loads.some((load) => load.type === "bearing_load")) return { ok: false, reason: "A bearing load can only push, so it cannot swing in a frequency response study. Use a force instead." };
   }
   if (study.loads.some((load) => load.type === "temperature") && assignedMaterials.some(({ material }) => material.thermalExpansionCoefficient === undefined)) {
     return { ok: false, reason: "A temperature load needs a material with a thermal expansion coefficient." };
@@ -241,6 +242,8 @@ export function openFeaCoreEligibility(
   const drivenByImposedMotion = study.loads.length === 0 &&
     study.constraints.some((constraint) => constraint.type === "prescribed_displacement" && Number(constraint.parameters.value) !== 0);
   if (!study.loads.length && !drivenByImposedMotion) return { ok: false, reason: "OpenFEA Core requires at least one load." };
+  const reversed = reversedBearingLoads(study)[0];
+  if (reversed) return { ok: false, reason: reversed.message };
   const combinations = structuralLoadCombinations(study).filter((combination) => combination.enabled);
   const requiredCaseIds = new Set([
     ...structuralLoadCases(study).filter((loadCase) => loadCase.enabled).map((loadCase) => loadCase.id),

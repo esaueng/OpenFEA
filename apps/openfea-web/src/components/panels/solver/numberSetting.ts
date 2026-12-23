@@ -1,10 +1,19 @@
 import type { NumberLimit, NumberLimits } from "@openfea/study-core";
+import { typedNumber } from "../../../state/typedNumber";
 
-/** The typed text as a number, or null when a setting with these limits cannot take it. */
-export function acceptedNumber(text: string, limits: NumberLimits, integer = false): number | null {
-  const value = text.trim() ? Number(text) : Number.NaN;
-  if (!Number.isFinite(value) || (integer && !Number.isInteger(value))) return null;
-  return brokenLimit(value, limits) ? null : value;
+/** The typed text as a number in the setting's unit, or null when a setting with these limits cannot take it. */
+export function acceptedNumber(text: string, limits: NumberLimits, integer = false, unit?: string): number | null {
+  const typed = typedNumber(text, unit);
+  if (!typed.ok || (integer && !Number.isInteger(typed.value))) return null;
+  return brokenLimit(typed.value, limits) ? null : typed.value;
+}
+
+/** One press of an arrow key, which goes no further than the limits. */
+export function steppedNumber(value: number, step: number, limits: NumberLimits): number {
+  const next = Number((value + step).toPrecision(12));
+  const broken = brokenLimit(next, limits);
+  if (!broken) return next;
+  return broken.exclusive ? value : broken.value;
 }
 
 function brokenLimit(value: number, { lower, upper }: NumberLimits): NumberLimit | undefined {
@@ -13,9 +22,11 @@ function brokenLimit(value: number, { lower, upper }: NumberLimits): NumberLimit
   return undefined;
 }
 
-/** What to enter instead of a refused text: the range, and why the limit it broke is there. */
+/** What to enter instead of a refused text: why it cannot be read, or the range and why the limit it broke is there. */
 export function refusedNumberMessage(text: string, limits: NumberLimits, unit?: string, integer = false): string {
-  const because = text.trim() ? brokenLimit(Number(text), limits)?.because : undefined;
+  const typed = typedNumber(text, unit);
+  if (!typed.ok && !typed.empty) return typed.error;
+  const because = typed.ok ? brokenLimit(typed.value, limits)?.because : undefined;
   return [limitsMessage(limits, unit, integer), because].filter(Boolean).join(" ");
 }
 

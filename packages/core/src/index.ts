@@ -48,6 +48,7 @@ export type {
   SurfaceHeatFluxLoadJson,
   SurfaceSetJson,
   RemoteForceLoadJson,
+  BearingLoadJson,
   Tet10ElementBlockJson,
   Tet4ElementBlockJson,
   VolumetricHeatGenerationLoadJson,
@@ -126,6 +127,8 @@ export {
 } from "./mesh";
 export type { FacetIntegration } from "./facet-integration";
 export { facetQuadrature, integrateFacet } from "./facet-integration";
+export type { BearingCylinder, BearingLoadProblem, BearingPressure, BearingWallPiece } from "./bearing-load";
+export { BEARING_LOAD_POLICY, bearingAmplitude } from "./bearing-load";
 export type {
   LoadAssemblyDiagnostics,
   LoadAssemblyError,
@@ -148,7 +151,8 @@ export type {
 } from "./validation";
 export {
   assembleNodalLoadVector,
-  assembleNodalLoadVectorWithDiagnostics
+  assembleNodalLoadVectorWithDiagnostics,
+  bearingPressureOnModel
 } from "./loads";
 export type {
   CoreBucklingModeSummary,

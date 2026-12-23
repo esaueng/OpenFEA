@@ -1,9 +1,11 @@
 import type { DisplayFace, Study } from "@openfea/schema";
+import { LOAD_DEFINITIONS, STUDY_TYPES } from "@openfea/study-core";
+import { bearingAxis, isApartFromCylinder } from "../bearingFaces";
 import type { NamedSelectionManagerActions } from "../components/panels/NamedSelectionsDialog";
 import { EMPTY_CONNECTION_PAIR, pickConnectionFace, type ConnectionPair } from "../connections";
 import { applyFacePick, selectionCountLabel, toggleAdditionalRef, workingSelectionFaceIds, type PickIntent } from "../components/viewer/selection";
 import { createNamedFaceSelection, deleteNamedSelection, faceSelectionForFace, faceSelectionLookup, managedNamedSelections, namedSelectionFacesFor, renameNamedSelection, selectionFaceIds, workingSelectionForNamedSelection } from "../namedSelections";
-import { nextSelectedPayloadObject, shouldClearPayloadSelectionOnViewerMiss } from "../payloadSelection";
+import { nextSelectedPayloadObject } from "../payloadSelection";
 import { stepFaceRecordForId } from "../stepFaces";
 import type { PayloadObjectSelection } from "../workspaceViewTypes";
 import type { DocumentActions } from "./documentActions";
@@ -20,20 +22,27 @@ type Point = [number, number, number];
 export type SelectionActions = ReturnType<typeof createSelectionActions>;
 
 export function createSelectionActions(runtime: WorkspaceRuntime, documentActions: Pick<DocumentActions, "editStudy">) {
-  const { store } = runtime;
+  const { store, edits } = runtime;
 
   return {
-    goToStep(step: StepId): void {
-      if (step !== store.getState().navigation.activeStep) trackStep(step);
-      store.update((state) => navigateToStep(state, step));
+    /** False when an open edit has to be corrected first. */
+    goToStep(step: StepId): boolean {
+      const { activeStep, openEntry } = store.getState().navigation;
+      if (step === activeStep && !openEntry && !edits.editorOpen()) return true;
+      return edits.finishStep(() => {
+        if (step !== activeStep) trackStep(step);
+        store.update((state) => navigateToStep(state, step));
+      });
     },
 
     /** Opens the editor of a support or load, and marks the faces it acts on. */
     openEntry(kind: EntryKind, id: string): void {
-      store.update((state) => {
+      const { openEntry } = store.getState().navigation;
+      if (openEntry?.kind === kind && openEntry.id === id) return;
+      edits.finishStep(() => store.update((state) => {
         const study = studyOf(state);
         return study ? navigateToEntry(state, study, kind, id) : state;
-      });
+      }));
     },
 
     closeEntry(): void {
@@ -42,18 +51,20 @@ export function createSelectionActions(runtime: WorkspaceRuntime, documentAction
 
     /**
      * Select, then act: a pick only chooses the face, and the panel's Add button
-     * commits it. Ctrl/Cmd-click adds or removes a face while placing supports or loads.
+     * commits it. Ctrl/Cmd-click adds or removes a face while placing new supports or loads.
      * While joining bodies, every pick chooses one side of the connection.
      */
     pickFace(face: DisplayFace, point?: Point, payloadObject?: PayloadObjectSelection, pick?: { intent: PickIntent }): void {
       store.update((state) => {
-        const { activeStep } = state.navigation;
+        const { activeStep, openEntry } = state.navigation;
         if (activeStep === "connections") return pickedConnectionFace(state, face);
         const placing = activeStep === "supports" || activeStep === "loads";
         const isPayloadPick = activeStep === "loads" && state.drafts.loadType === "gravity";
-        return pick?.intent === "toggle" && placing && !isPayloadPick && studyOf(state)
-          ? toggledFace(state, face, point)
-          : pickedFace(state, face, point, payloadObject, isPayloadPick);
+        const study = studyOf(state);
+        if (pick?.intent !== "toggle" || !placing || isPayloadPick || !study) return pickedFace(state, face, point, payloadObject, isPayloadPick);
+        if (!openEntry && !edits.editorOpen()) return toggledFace(state, face, point);
+        const entry = STUDY_TYPES[study.type].terms[activeStep === "supports" ? "support" : "load"];
+        return withMessage(state, `Faces cannot be added to the selection while a ${entry} is edited. Pick one by itself to move the ${entry} there, or close the form to select several.`);
       });
     },
 
@@ -65,11 +76,19 @@ export function createSelectionActions(runtime: WorkspaceRuntime, documentAction
       store.update((state) => patchSelection(state, toggleAdditionalRef(state.selection, selectionRef)));
     },
 
-    /** A click on empty space. Only a payload pick is cleared by it. */
-    missViewer(): void {
-      store.update((state) => (shouldClearPayloadSelectionOnViewerMiss({ activeStep: state.navigation.activeStep, draftLoadType: state.drafts.loadType })
-        ? patchSlice(state, "selection", { payloadObject: null, loadPoint: null })
-        : state));
+    /** Escape, or a click on empty space. What the open editor acts on stays marked. */
+    clearPicks(): void {
+      store.update((state) => {
+        const { navigation: { openEntry }, selection, drafts } = state;
+        const study = studyOf(state);
+        if (openEntry && study) {
+          const back = navigateToEntry(state, study, openEntry.kind, openEntry.id);
+          const { primaryFaceId, extraRefs } = back.selection;
+          return primaryFaceId !== selection.primaryFaceId || extraRefs.length !== selection.extraRefs.length ? withMessage(back, "Selection cleared.") : back;
+        }
+        const picked = selection.primaryFaceId || selection.extraRefs.length || selection.payloadObject || drafts.connectionPair !== EMPTY_CONNECTION_PAIR;
+        return picked ? withMessage(withConnectionPair(state, EMPTY_CONNECTION_PAIR), "Selection cleared.") : state;
+      });
     },
 
     createNamedSelection(name: string): string | null {
@@ -146,12 +165,24 @@ function pickedFace(state: WorkspaceState, face: DisplayFace, point: Point | und
   const working = study ? applyFacePick(state.selection, face.id, "replace", faceSelectionLookup(study)).selection : state.selection;
   const picked = patchSelection(withDisplayFace(state, face), {
     primaryFaceId: face.id,
-    extraRefs: working.extraRefs,
+    extraRefs: startsAnotherBearingLoad(state, face) ? [] : working.extraRefs,
     namedSelectionId: working.namedSelectionId,
     payloadObject: nextSelectedPayloadObject({ activeStep, draftLoadType: state.drafts.loadType, current: state.selection.payloadObject, payloadObject }),
     loadPoint: activeStep !== "loads" ? null : (isPayloadPick ? payloadObject?.center ?? state.selection.payloadObject?.center : undefined) ?? point ?? face.center
   });
   return withMessage(picked, `${face.label} selected.`);
+}
+
+/** A bearing load acts on one hole or pin, so a pick on another one leaves the rest of the first behind. */
+function startsAnotherBearingLoad(state: WorkspaceState, face: DisplayFace): boolean {
+  const study = studyOf(state);
+  const { selection, drafts: { loadEdit, loadType } } = state;
+  if (!study || state.navigation.activeStep !== "loads" || !LOAD_DEFINITIONS[loadEdit?.type ?? loadType].acrossCylinder) return false;
+  const chosenIds = workingSelectionFaceIds(selection, faceSelectionLookup(study));
+  const chosen = (state.document.displayModel?.faces ?? []).filter(({ id }) => chosenIds.includes(id));
+  // One pin may run through several holes on one axis: those ticked before the first pick stay.
+  if (!selection.primaryFaceId && bearingAxis([...chosen, face])) return false;
+  return isApartFromCylinder(chosen, face);
 }
 
 function withConnectionPair(state: WorkspaceState, pair: ConnectionPair): WorkspaceState {

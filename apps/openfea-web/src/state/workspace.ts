@@ -135,8 +135,8 @@ export function createWorkspace({ opened = null, storage = createProjectStorage(
           undo: documents.undo,
           redo: documents.redo,
           fitView: viewer.fitDefaultView,
-          finishStep: edits.finishStep,
-          goToStep: selection.goToStep
+          goToStep: selection.goToStep,
+          clearPicks: selection.clearPicks
         })
       ];
       return () => stops.reverse().forEach((stop) => stop());

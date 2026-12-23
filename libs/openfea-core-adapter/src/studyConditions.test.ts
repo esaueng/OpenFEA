@@ -1,7 +1,8 @@
 import { describe, expect, test } from "vitest";
 import type { CoreSolveDiagnostics, OpenFEAModelJson, SurfaceFacetJson } from "@openfea/core";
 import { StudySchema, type Constraint, type DisplayModel, type Load, type Study } from "@openfea/schema";
-import { buildOpenFeaCoreModelForStudy, mapStudySelections, payloadContactKey } from "./index";
+import { STUDY_TYPES } from "@openfea/study-core";
+import { buildOpenFeaCoreModelForStudy, mapStudySelections, openFeaCoreEligibility, payloadContactKey } from "./index";
 import { solveCoreStatic } from "@openfea/solver-cpu";
 import { trySolveOpenFeaCoreStudy } from "./solve";
 
@@ -243,6 +244,81 @@ describe("pressure loads", () => {
     const warned = Object.fromEntries(result.variants!.map((variant) => [variant.id, (variant.summary.diagnostics ?? []).map((entry) => entry.message)]));
     const message = expect.stringMatching(/^Load L1: this pressure has a fixed direction \(\+X\) that is not normal to its faces/);
     expect(warned).toEqual({ "case:a": [message], "case:b": [], "combination:c": [message], envelope: [message] });
+  });
+});
+
+describe("bearing loads", () => {
+  /** The block bent into a half ring in the xz plane: its bottom becomes the bore, its top the rim, its ends the cut. */
+  function halfRingMesh() {
+    const mesh = meshFixture();
+    const coordinates = [...mesh.nodes.coordinates];
+    for (let node = 0; node < coordinates.length; node += 3) {
+      const [angle, radius] = [Math.PI * coordinates[node]! / LENGTH, 0.01 + coordinates[node + 2]!];
+      coordinates[node] = radius * Math.cos(angle);
+      coordinates[node + 2] = -radius * Math.sin(angle);
+    }
+    // The stored normals are the block's; the mesh itself says where each facet faces.
+    return { ...mesh, nodes: { coordinates }, surfaceFacets: mesh.surfaceFacets.map(({ normal: _normal, area: _area, center: _center, ...facet }) => facet) };
+  }
+  const pin = (parameters: Record<string, unknown>, face: FaceName = "bottom") => load("bearing_load", face, { value: 1000, units: "N", direction: [1, 0, 0], label: "L1", ...parameters });
+  const ringStudy = (loads: Load[], overrides: Parameters<typeof study>[0] = {}) => study({
+    constraints: [support("top"), support("left", { type: "symmetry" }), support("right", { type: "symmetry" })],
+    loads,
+    meshSettings: meshSettings(halfRingMesh()),
+    ...overrides
+  });
+
+  test("passes the total force on, and says how much a one-sided face adds sideways", () => {
+    const input = ringStudy([pin({})]);
+    expect(build(input).model.loads[0]).toEqual({ name: "bearingLoad0", type: "bearingLoad", surfaceSet: "selection-bottom", totalForce: [1000, 0, 0] });
+
+    const outcome = trySolveOpenFeaCoreStudy({ study: input, runId: "run", displayModel: uploadedModel });
+    if (!outcome.ok) throw new Error(outcome.reason);
+    // The mesh is linear, so the sideways share is only close to 2/π = 64%.
+    expect((outcome.result.summary as { reactionForce: number }).reactionForce).toBeCloseTo(1000 * Math.hypot(1, 2 / Math.PI), -1);
+    expect(outcome.result.summary.diagnostics!.map(({ message }) => message)).toEqual([expect.stringMatching(/^Load L1: the part ends at the plane through the axis and the load, so it was taken for half of a symmetric part\. The pressure also pushes sideways with 6[34]% of the force/)]);
+  });
+
+  test("the envelope repeats that note, because its numbers include the sideways force", () => {
+    const input = StudySchema.parse({
+      ...ringStudy([pin({}), load("force", "top", { value: 10, direction: [0, 0, -1] }, { id: "other" })]),
+      loadCases: [
+        { id: "a", name: "Pin", enabled: true, loadIds: ["load-bearing_load"] },
+        { id: "b", name: "Other", enabled: true, loadIds: ["other"] }
+      ]
+    });
+    const outcome = trySolveOpenFeaCoreStudy({ study: input, runId: "run", displayModel: uploadedModel });
+    if (!outcome.ok) throw new Error(outcome.reason);
+    const notes = Object.fromEntries(outcome.result.variants!.map(({ id, summary }) => [id, (summary.diagnostics ?? []).map((entry) => entry.id)]));
+    expect(notes).toEqual({ "case:a": ["one-sided-bearing"], "case:b": [], envelope: ["one-sided-bearing"] });
+  });
+
+  test("a load towards the middle of the half ring is balanced and needs no note", () => {
+    const outcome = trySolveOpenFeaCoreStudy({ study: ringStudy([pin({ direction: [0, 0, -1] })]), runId: "run", displayModel: uploadedModel });
+    if (!outcome.ok) throw new Error(outcome.reason);
+    expect((outcome.result.summary as { reactionForce: number }).reactionForce).toBeCloseTo(1000, 3);
+    expect(outcome.result.summary.diagnostics ?? []).toEqual([]);
+  });
+
+  test.each([
+    ["along the hole", pin({ direction: [0, 1, 0] }), /^Load L1 must point across the axis of the hole or pin/],
+    ["away from the face", pin({ direction: [0, 0, 1] }), /^Load L1 points away from the face/],
+    ["that lifts out of the face", pin({ direction: [Math.cos(0.5), 0, Math.sin(0.5)] }), /^Load L1 presses on one side of its direction only, so it would push the part sideways as well\. Select every face of the hole or pin, or turn the load towards the middle of the face\.$/],
+    ["on a flat face", pin({}, "left"), /^Load L1 must act on one round hole or one round pin/]
+  ])("refuses one %s by its label", (_name, entry, message) => {
+    expect(() => build(ringStudy([entry]))).toThrow(message);
+  });
+
+  test("never pulls: not in a frequency response, not with a negative combination factor", () => {
+    const combined = (factor: number) => StudySchema.parse({
+      ...ringStudy([pin({})]),
+      loadCases: [{ id: "a", name: "Pin", enabled: true, loadIds: ["load-bearing_load"] }],
+      loadCombinations: [{ id: "c", name: "Reversed", enabled: true, factors: [{ caseId: "a", factor }] }]
+    });
+    expect(openFeaCoreEligibility(combined(1.5), uploadedModel)).toEqual({ ok: true });
+    expect(openFeaCoreEligibility(combined(-1), uploadedModel)).toEqual({ ok: false, reason: expect.stringContaining("Combination Reversed reverses load case Pin, but its bearing load L1 can only push.") });
+    const swinging = StudySchema.parse({ ...ringStudy([pin({})]), type: "harmonic_response", solverSettings: STUDY_TYPES.harmonic_response.defaultSettings() });
+    expect(openFeaCoreEligibility(swinging, uploadedModel)).toEqual({ ok: false, reason: expect.stringContaining("can only push") });
   });
 });
 

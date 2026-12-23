@@ -11,8 +11,8 @@ import { readinessForStudy } from "../../runReadiness";
 import { assignedFaceTintsForStudy, LOAD_FACE_TINT, SUPPORT_FACE_TINT } from "../../assignedFaceTints";
 import { stepFaceLabelForUnits } from "../../stepFaceLabels";
 import { areaForUnits, formatArea, temperatureForUnits } from "../../unitDisplay";
-import { directionVectorForLabel } from "../../loadPreview";
-import { additionalFacesReducer, duplicateFeedback, justAddedAfterChange, LoadEditForm, loadDirectionDescription, multiFaceLoadNote, storedLoadDirectionLabel, SupportEditForm } from "./SupportsLoadsPanels";
+import { directionVectorFor } from "../../loadPreview";
+import { additionalFacesReducer, duplicateFeedback, justAddedAfterChange, LoadEditForm, loadDirectionDescription, multiFaceLoadNote, storedLoadDirection, SupportEditForm } from "./SupportsLoadsPanels";
 
 // An imperial (US) project on an imported STEP part. Face labels carry the
 // importer's mm² area suffix, exactly as stepFaces.ts writes and saves them.
@@ -386,7 +386,7 @@ describe("load rows and the add flow agree with the form that created them (live
     geometryRefs: [{ bodyId: "body-bracket", entityType: "face", entityId: topFace.id, label: topFace.label }],
     fingerprint: topFace.id
   };
-  const minusZ = directionVectorForLabel("-Z", topFace, bracketDisplayModel);
+  const minusZ = directionVectorFor("-Z", topFace, bracketDisplayModel);
   // What Add creates from the default "Along axis / Global -Z" form: the -Z vector,
   // the chosen mode, and the picked point where the arrow is drawn.
   const added: Load = { id: "load-2", type: "force", selectionRef: topSelection.id, parameters: { label: "L2", value: 500, units: "N", direction: minusZ, directionMode: "-Z", applicationPoint: topFace.center }, status: "complete" };
@@ -401,12 +401,12 @@ describe("load rows and the add flow agree with the form that created them (live
     expect(html).toContain(`${topFace.label} · along global -Z (into the face)`);
     expect(html).toContain(`${topFace.label} · into the face (along global -Z)`);
     expect(html).not.toContain("point load");
-    expect(storedLoadDirectionLabel(added, bracketDisplayModel, topFace)).toBe("-Z");
+    expect(storedLoadDirection(added, bracketDisplayModel, topFace)).toBe("-Z");
     expect(loadDirectionDescription(added, bracketDisplayModel, topFace)).toBe("along global -Z (into the face)");
     // The edit form opens on the stored label; a stale mode never overrides the vector.
-    expect(storedLoadDirectionLabel(legacy, bracketDisplayModel, topFace)).toBe("Opposite normal");
+    expect(storedLoadDirection(legacy, bracketDisplayModel, topFace)).toBe("Opposite normal");
     const stale: Load = { ...added, parameters: { ...added.parameters, directionMode: "+X" } };
-    expect(storedLoadDirectionLabel(stale, bracketDisplayModel, topFace)).toBe("Opposite normal");
+    expect(storedLoadDirection(stale, bracketDisplayModel, topFace)).toBe("Opposite normal");
   });
 
   test("right after Add the still-selected face reads as added, not as a duplicate; a genuine duplicate is still refused", () => {

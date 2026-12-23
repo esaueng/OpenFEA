@@ -2,7 +2,7 @@ import type { DisplayModel } from "@openfea/schema";
 import type { ThreeEvent } from "@react-three/fiber";
 import * as THREE from "three";
 import { viewerNormalToModelSpace, viewerPointToModelSpace } from "../../../modelOrientation";
-import { resolveStepPickFaceId } from "../selection";
+import { resolveStepPickFaceId, stepFaceIdFromPickObject, stepPreviewMeshIndexFor } from "../selection";
 import type { ModelSelectionHit } from "../viewerTypes";
 
 // --- STEP B-rep face picking (plan A-M3, gated behind VITE_WASM_MESHING) ---
@@ -56,6 +56,24 @@ export function stepFaceHitFromEvent(
     ?? registry.displayFaces.find((candidate) => candidate.id === faceId);
   if (!face) return null;
   return { face, point };
+}
+
+/**
+ * The target over the opening of a hole lies in front of all there is in the
+ * hole. Where the wall of a hole is seen through it, that wall was hit.
+ */
+export function eventThroughHoleOpening(
+  event: ThreeEvent<PointerEvent> | ThreeEvent<MouseEvent>,
+  displayModel: DisplayModel
+): ThreeEvent<PointerEvent> | ThreeEvent<MouseEvent> {
+  const api = stepFacesApi;
+  const registry = api?.peekStepFaceRegistryForBase64(displayModel.nativeCad?.contentBase64 ?? "");
+  if (!api || !registry || !stepFaceIdFromPickObject(event.object)) return event;
+  // An edge line is hit up to a millimetre beside it, in front of the face that is seen there, and has no triangle.
+  const seen = event.intersections.find(({ object, faceIndex }) => typeof faceIndex === "number" && stepPreviewMeshIndexFor(object) !== null);
+  if (!seen) return event;
+  const faceId = api.stepFaceIdForMeshTriangle(registry, stepPreviewMeshIndexFor(seen.object)!, seen.faceIndex!);
+  return faceId && api.stepFaceRecordForId(registry, faceId)?.cylinder?.interior ? { ...event, ...seen } : event;
 }
 
 export function hasLiveStepFaceRegistry(displayModel: DisplayModel): boolean {

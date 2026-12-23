@@ -24,6 +24,7 @@ export const WORKSPACE_SHORTCUT_GUIDE: Array<{ keys: string[]; label: string }> 
   { keys: ["N"], label: "Next section" },
   { keys: ["B"], label: "Previous section" },
   { keys: ["H"], label: "Fit view / home view" },
+  { keys: ["Esc"], label: "Clear the picked faces" },
   { keys: ["Ctrl/Cmd", "S"], label: "Save project" },
   { keys: ["Ctrl/Cmd", "Z"], label: "Undo" },
   { keys: ["Shift", "Ctrl/Cmd", "Z"], label: "Redo" }

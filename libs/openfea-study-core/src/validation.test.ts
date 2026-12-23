@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { DisplayModel, Study } from "@openfea/schema";
-import { globalBuildAxisToModelAxis, inferCriticalPrintAxis, modelAxisToGlobalBuildAxis, validateStaticStressStudy, validateStudy } from "./index";
+import { STUDY_TYPES, globalBuildAxisToModelAxis, inferCriticalPrintAxis, modelAxisToGlobalBuildAxis, validateStaticStressStudy, validateStudy } from "./index";
 
 describe("validateStaticStressStudy", () => {
   const readyStudy: Study = {
@@ -477,6 +477,29 @@ describe("validateStaticStressStudy", () => {
       "Dynamic output interval must be greater than zero and no smaller than the time step.",
       "Dynamic damping ratio cannot be negative."
     ]);
+  });
+
+  it("rejects an enabled combination that turns a bearing load into a pull", () => {
+    const messages = (factor: number, enabled = true) => validateStudy({
+      ...readyStudy,
+      loads: [{ id: "pin", type: "bearing_load", selectionRef: "face", parameters: { value: 500, direction: [0, -1, 0], label: "BL" }, status: "complete" }],
+      loadCases: [{ id: "a", name: "Pin load", enabled: true, loadIds: ["pin"] }],
+      loadCombinations: [{ id: "c", name: "Reversed", enabled, factors: [{ caseId: "a", factor }] }]
+    }).map((item) => item.message);
+
+    expect(messages(1.5)).toEqual([]);
+    expect(messages(0)).toEqual([]);
+    expect(messages(-1, false)).toEqual([]);
+    expect(messages(-1)).toEqual([expect.stringMatching(/^Combination Reversed reverses load case Pin load, but its bearing load BL can only push\./)]);
+  });
+
+  it("rejects a bearing load in a study whose loads swing or heat", () => {
+    const loads: Study["loads"] = [{ id: "pin", type: "bearing_load", selectionRef: "face", parameters: { value: 500, direction: [0, -1, 0] }, status: "complete" }];
+    for (const type of ["harmonic_response", "steady_state_thermal"] as const) {
+      const messages = validateStudy({ ...readyStudy, type, solverSettings: STUDY_TYPES[type].defaultSettings(), loads } as Study).map((item) => item.message);
+      expect(messages).toContain("Load pin is a bearing load, which can only push. It applies to static, dynamic and buckling studies only.");
+    }
+    expect(validateStudy({ ...readyStudy, loads })).toEqual([]);
   });
 
   it("rejects combinations on dynamic studies", () => {

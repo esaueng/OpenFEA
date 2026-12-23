@@ -8,6 +8,7 @@ import { baseModelRotationRadians, modelRotationRadians } from "../modelOrientat
 import { shouldBlockPreviewResultsForDisplayModel } from "../resultProvenance";
 import { surfaceDeformation } from "../resultDeformation";
 import { solverSurfaceResultFields } from "../solverSurfaceFields";
+import { takesPickedFaces } from "../state/steps";
 import { DEFAULT_SECTION_PLANE, type ViewMode } from "../workspaceViewTypes";
 import { SectionCap, SectionPlaneContext } from "./sectionView";
 import { ModelDimensionOverlay, shouldShowDimensionOverlay } from "./viewer/annotations/dimensions";
@@ -23,6 +24,7 @@ import { ResultLegend } from "./viewer/legend/ResultLegend";
 import { dimensionBoundsForDisplayModel, modelKindForDisplayModel, resultRenderBoundsForBox, solverSurfaceDisplayBoundsForDisplayModel } from "./viewer/model/displayModelBounds";
 import { SolverSurfacePayloadMass } from "./viewer/model/SampleSolids";
 import { ModelScene } from "./viewer/ModelScene";
+import { isEmptyClick } from "./viewer/selection";
 import { MeshPreviewSurface } from "./viewer/results/MeshPreviewSurface";
 import { SolverSurfaceResult } from "./viewer/results/SolverSurfaceResult";
 import { solverSurfaceDisplayFootprint } from "./viewer/results/surfaceFootprint";
@@ -175,7 +177,7 @@ export function CadViewer(props: CadViewerProps) {
       aria-label="3D CAD viewer"
       onPointerDown={orbitHintDismissed ? undefined : dismissOrbitHint}
     >
-      <Canvas frameloop="demand" dpr={viewerDpr} gl={VIEWER_GL_OPTIONS} camera={{ position: [4.8, 4.8, 4.8], up: ISO_CAMERA_UP.toArray(), fov: DEFAULT_CAMERA_FOV }} onCreated={({ gl }) => { gl.localClippingEnabled = true; watchWebGlContextLoss(gl); }} onPointerMissed={props.onViewerMiss}>
+      <Canvas frameloop="demand" dpr={viewerDpr} gl={VIEWER_GL_OPTIONS} camera={{ position: [4.8, 4.8, 4.8], up: ISO_CAMERA_UP.toArray(), fov: DEFAULT_CAMERA_FOV }} onCreated={({ gl }) => { gl.localClippingEnabled = true; watchWebGlContextLoss(gl); }} onPointerMissed={(event) => { if (isEmptyClick(event)) props.onViewerMiss(); }}>
         <SceneFirstFrameSignal onPainted={handleScenePainted} />
         <ProjectionCameraController projectionMode={projectionMode} controlsRef={controlsRef} />
         <SectionClippingController state={sectionPlane} bounds={sectionBounds} />
@@ -278,6 +280,7 @@ export function CadViewer(props: CadViewerProps) {
                 additionalSelectedFaceIds={props.additionalSelectedFaceIds}
                 assignedFaceTints={props.assignedFaceTints}
                 payloadObjectSelectionMode={props.payloadObjectSelectionMode}
+                holeWallPicking={props.holeWallPicking}
                 selectedPayloadObject={props.selectedPayloadObject}
                 highlightedBodyId={props.highlightedBodyId}
                 onSelectFace={props.onSelectFace}
@@ -344,7 +347,7 @@ export function CadViewer(props: CadViewerProps) {
         selectedFaceId={props.selectedFaceId}
         additionalSelectedFaceIds={props.additionalSelectedFaceIds}
         formatFaceLabel={(face) => (face.label ? viewerFaceLabel(face, props.unitSystem) : face.id)}
-        showSelectionChip={props.activeStep === "supports" || props.activeStep === "loads" || props.activeStep === "connections"}
+        showSelectionChip={takesPickedFaces(props.activeStep, props.displayModel)}
         onSelectFace={(face, intent) => props.onSelectFace(face, face.center, undefined, { intent })}
       />
       {!orbitHintDismissed ? (

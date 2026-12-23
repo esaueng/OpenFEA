@@ -63,7 +63,9 @@ export interface StudyTypeDefinition<K extends StudyType> extends StudyEntryRule
 const STRUCTURAL_TERMS: StudyTerms = { support: "support", supports: "supports", load: "load", loads: "loads", supportsTitle: "Supports", loadsTitle: "Loads" };
 const THERMAL_TERMS: StudyTerms = { support: "thermal boundary", supports: "thermal boundaries", load: "heat load", loads: "heat loads", supportsTitle: "Temperatures", loadsTitle: "Heat loads" };
 
-const STRUCTURAL_LOADS = ["force", "pressure", "surface_traction", "volume_force", "remote_force", "gravity"] as const;
+const STRUCTURAL_LOADS = ["force", "pressure", "bearing_load", "surface_traction", "volume_force", "remote_force", "gravity"] as const;
+/** A load that swings pulls half of the time, which a bearing load cannot do. */
+const SWINGING_LOADS = STRUCTURAL_LOADS.filter((type) => type !== "bearing_load");
 
 export const STUDY_TYPES: { [K in StudyType]: StudyTypeDefinition<K> } = {
   static_stress: {
@@ -115,7 +117,7 @@ export const STUDY_TYPES: { [K in StudyType]: StudyTypeDefinition<K> } = {
     usesLoadCombinations: false,
     constraintTypes: ["fixed", "symmetry", "elastic_support"],
     carriedConstraintTypes: ["prescribed_displacement"],
-    loadTypes: STRUCTURAL_LOADS,
+    loadTypes: SWINGING_LOADS,
     requiredMaterialProperties: ["youngsModulus", "poissonRatio", "density", "yieldStrength"],
     terms: STRUCTURAL_TERMS,
     resultFields: ["displacement", "stress", "safety_factor"],

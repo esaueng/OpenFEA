@@ -7,11 +7,12 @@ import { Gauge, Plus, ScanLine, Thermometer, Weight, X } from "lucide-react";
 
 import { massKgForPayloadMaterial, payloadMaterialForId, payloadMaterials, type PayloadMaterialCategory } from "@openfea/materials";
 
-import { assertNever, isSupportedConstraintType, isSupportedLoadType, SUPPORT_COMPONENTS, type Constraint, type DisplayFace, type DisplayModel, type Load, type LoadCase, type LoadCombination, type Project, type Study, type SupportComponent, type SupportedConstraintType, type SupportedLoadType } from "@openfea/schema";
+import { assertNever, isSupportedConstraintType, isSupportedLoadType, SUPPORT_COMPONENTS, type Constraint, type DisplayFace, type DisplayModel, type Load, type LoadCase, type LoadCombination, type NamedSelection, type Project, type Study, type SupportComponent, type SupportedConstraintType, type SupportedLoadType } from "@openfea/schema";
 import { CONSTRAINT_DEFINITIONS, LOAD_DEFINITIONS, parameterProblems, selectionRefsFor, STUDY_TYPES, type BoundaryControl, type BoundaryDefinition } from "@openfea/study-core";
 
-import { createViewerLoadMarkers, directionForLoadType, directionLabelForLoad, directionLabelForVector, directionVectorForLabel, equivalentForceForLoad, LOAD_DIRECTION_LABELS, loadMagnitudeError, loadMarkerOrdinalLabel, payloadObjectForLoad, storedLoadDirectionVector, unitsForLoadType, type LoadApplicationPoint, type LoadDirectionLabel, type LoadType, type PayloadLoadMetadata, type PayloadMassMode } from "../../loadPreview";
+import { axisCrossesFace, componentsForFields, createViewerLoadMarkers, directionChoiceForVector, directionForLoadType, directionLabelForVector, directionParametersFor, directionVectorFor, equivalentForceForLoad, LOAD_DIRECTION_LABELS, loadMagnitudeError, loadMarkerOrdinalLabel, payloadObjectForLoad, storedLoadDirectionVector, typedLoadDirection, unitsForLoadType, type LoadApplicationPoint, type LoadDirection, type LoadDirectionChoice, type LoadDirectionLabel, type LoadType, type PayloadLoadMetadata, type PayloadMassMode } from "../../loadPreview";
 import { type PayloadObjectSelection } from "../../workspaceViewTypes";
+import { NEW_LOAD } from "../../state/workspaceState";
 
 import { supportBlocking } from "../../supportEntries";
 import { nextSupportLabel, storedEntryLabel, supportDisplayLabels } from "../../supportLabels";
@@ -19,6 +20,7 @@ import { displayFacesForEntry, displayFacesWithFirst, facesInGlobalAxes, ELASTIC
 
 import { formatDensity, formatDisplayNumber, formatMass, formatVolume, loadValueForUnits, storedLoadValue, type UnitSystem } from "../../unitDisplay";
 import { stepFaceLabelForUnits } from "../../stepFaceLabels";
+import { bearingAxis, bearingProblem, nearestDirectionAcross, otherFacesOfCylinder, runsAlongAxis } from "../../bearingFaces";
 import { facesAreaMm2, fixedDirectionText, loadEffect, pressureActionOnFaces, pressureDirectionText, supportEffect } from "../../boundaryEffects";
 import { sampleSolidVolumeMm3 } from "../../modelPanelState";
 import { handleRadioGroupKeyDown, radioTabIndex } from "../radioGroupKeyboard";
@@ -27,12 +29,13 @@ import type { RightPanelProps } from "./RightPanelProps";
 import { WorkingSelectionBar } from "./NamedSelectionsDialog";
 import { isManagedNamedSelection, selectionFaceIds } from "../../namedSelections";
 import { selectionDisplayName } from "../../selectionLabels";
-import { loadMovedToFace } from "../../state/loadCommands";
+import { loadMovedToFace, loadOnHoleFaces } from "../../state/loadCommands";
 import { QuantityField } from "./QuantityField";
 import { RemotePointField, remotePointProblem } from "./RemotePointField";
+import { EffectLine, EntryPlacement, useEntryMove, useOpenEntry } from "./BoundaryFields";
+import { DirectionField, typedDirectionProblem, type FaceSides } from "./DirectionField";
+import { focusRowOfClosedForm, useEntryForm, useNewEntryEdit } from "./useOpenEdit";
 import { SettingNumberField } from "./solver/SettingNumberField";
-import { DirectionField, EffectLine, EntryPlacement, useEntryMove, useOpenEntry } from "./BoundaryFields";
-import { useNewEntryEdit, useOpenEdit } from "./useOpenEdit";
 import { noopDraftPayloadPreviewChange } from "./RightPanelProps";
 import { Panel, sameLoadDirection, structuralLoadCasesForPanel } from "./PanelChrome";
 import { Callout, Collapsible, HelpLabel, Info, PlacementReadout, SectionTitle, SupportIcon, defaultValueForLoadType, directionPhrase, formatEquivalentForce, loadTypeLabel, selectionForFace } from "./PanelChrome";
@@ -332,8 +335,11 @@ export function FixedComponentsField({ components, onChange }: { components: rea
  */
 function AdditionalFacesPicker({ options, selectedRefs, note, onToggle }: { options: ReadonlyArray<{ id: string; name: string }>; selectedRefs: readonly string[]; note?: string | null; onToggle: (ref: string) => void }) {
   const selectedCount = options.filter((option) => selectedRefs.includes(option.id)).length;
+  // Stays open once it was: closing with the last tick would hide the box that has the focus.
+  const [opened, setOpened] = useState(false);
+  if (selectedCount > 0 && !opened) setOpened(true);
   return (
-    <Collapsible title="Additional faces" subtitle={selectedCount ? `${selectedCount} selected` : "Optional"} defaultOpen={selectedCount > 0}>
+    <Collapsible title="Additional faces" subtitle={selectedCount ? `${selectedCount} selected` : "Optional"} defaultOpen={opened}>
       <div className="face-picker-list" role="group" aria-label="Additional faces">
         {options.map((selection) => (
           <label className="face-picker-row" key={selection.id}>
@@ -485,21 +491,23 @@ function sameDirection(left: readonly number[], right: readonly number[]): boole
 }
 
 /**
- * The direction the user chose for a load: its stored directionMode when that
- * still matches the stored vector, else the label derived from the vector
- * (legacy loads carry no mode). Deriving alone named an Add made with
- * "Along axis -Z" as "into the face" whenever -Z was also the face's inward
- * normal, contradicting the form that created it.
+ * The direction the user chose for a load: the components that were typed, or
+ * its stored directionMode when that still matches the stored vector, else the
+ * label derived from the vector (legacy loads carry no mode). Deriving alone
+ * named an Add made with "Along axis -Z" as "into the face" whenever -Z was also
+ * the face's inward normal, contradicting the form that created it.
  */
-export function storedLoadDirectionLabel(load: Load, displayModel: DisplayModel, face?: DisplayFace): LoadDirectionLabel {
+export function storedLoadDirection(load: Load, displayModel: DisplayModel, face?: DisplayFace): LoadDirectionChoice {
+  const typed = typedLoadDirection(load, displayModel);
+  if (typed) return typed;
   const mode = load.parameters.directionMode;
   const vector = load.parameters.direction;
-  const derived = directionLabelForLoad(load, displayModel, face);
+  const derived = directionChoiceForVector(vector, displayModel, face);
   if (!isLoadDirectionLabel(mode)) return derived;
   if (!Array.isArray(vector) || vector.length !== 3 || !vector.every((component) => typeof component === "number")) return mode;
   if ((mode === "Normal" || mode === "Opposite normal") && !face) return mode;
   const expectedFace: DisplayFace = face ?? { id: "direction-check", label: "", color: "#fff", center: [0, 0, 0], normal: [0, 0, 1], stressValue: 0 };
-  return sameDirection(directionVectorForLabel(mode, expectedFace, displayModel), vector as number[]) ? mode : derived;
+  return sameDirection(directionVectorFor(mode, expectedFace, displayModel), vector as number[]) ? mode : derived;
 }
 
 /**
@@ -508,12 +516,13 @@ export function storedLoadDirectionLabel(load: Load, displayModel: DisplayModel,
  * follows in brackets, so "along global -Z" and "into the face" never disagree.
  */
 export function loadDirectionDescription(load: Load, displayModel: DisplayModel, face?: DisplayFace): string {
-  const primary = storedLoadDirectionLabel(load, displayModel, face);
+  const primary = storedLoadDirection(load, displayModel, face);
+  if (typeof primary !== "string") return directionPhrase(primary);
   const faceRelative = face ? directionLabelForVector(load.parameters.direction, displayModel, face) : undefined;
   const axis = directionLabelForVector(load.parameters.direction, displayModel);
   const alternative = AXIS_DIRECTION_LABELS.includes(primary)
     ? faceRelative === "Normal" || faceRelative === "Opposite normal" ? faceRelative : undefined
-    : AXIS_DIRECTION_LABELS.includes(axis) ? axis : undefined;
+    : axis && AXIS_DIRECTION_LABELS.includes(axis) ? axis : undefined;
   return alternative && alternative !== primary ? `${directionPhrase(primary)} (${directionPhrase(alternative)})` : directionPhrase(primary);
 }
 
@@ -565,17 +574,64 @@ function EntryRow({ name, icon, title, detail, effect, editing, triggerRef, onEd
 }
 
 /** Holds the place of an effect that needs a face area and a value. */
-function pendingLoadEffect(type: LoadType, faces: readonly DisplayFace[]): string | null {
-  const results: Partial<Record<LoadType, string>> = { force: "average pressure", pressure: "total force", surface_traction: "total force", heat_flux: "total heat" };
+function pendingLoadEffect({ type, parameters }: LoadEntry, faces: readonly DisplayFace[]): string | null {
+  // The value is there, so it is the face or the direction that gives no pressure.
+  if (type === "bearing_load" && Number(parameters.value) > 0 && facesAreaMm2(faces) !== undefined) return null;
+  const results: Partial<Record<LoadType, string>> = { force: "average pressure", bearing_load: "highest pressure", pressure: "total force", surface_traction: "total force", heat_flux: "total heat" };
   const result = results[type];
   return result ? pendingEffect(result, faces) : null;
 }
 
 /** Only a pressure can follow a closed bore; any other load needs one direction. */
-function noFaceDirectionError(alongFaceNormal: boolean, direction: readonly number[] | undefined): string | null {
-  return !alongFaceNormal && direction && Math.hypot(...direction) === 0
+function directionProblem({ alongFaceNormal, acrossCylinder, controls }: BoundaryDefinition, choice: LoadDirectionChoice | null, direction: LoadDirection | undefined, faces: readonly DisplayFace[], partFaces: readonly DisplayFace[]): string | null {
+  if (alongFaceNormal || !controls.includes("direction")) return null;
+  // Text that is no number gives no direction to check, so this comes first.
+  const typed = typedDirectionProblem(choice);
+  if (typed) return typed;
+  if (!direction) return null;
+  if (acrossCylinder) return bearingProblem(faces, direction, partFaces);
+  return Math.hypot(...direction) === 0
     ? "The sides of this face point different ways and cancel out, so it has no single direction. Choose Along axis."
     : null;
+}
+
+/** The wrong place for a load, which no direction can put right. */
+function needsOtherFaces({ acrossCylinder }: BoundaryDefinition, faces: readonly DisplayFace[]): boolean {
+  return acrossCylinder === true && bearingAxis(faces) === null;
+}
+
+function faceSidesFor({ alongFaceNormal, acrossCylinder }: BoundaryDefinition): FaceSides {
+  return alongFaceNormal ? "only" : acrossCylinder ? "none" : "offered";
+}
+
+/** Offers the direction across a leaning hole or pin that is nearest to the one that was given. */
+function NearestDirectionButton({ faces, direction, displayModel, onChange }: { faces: readonly DisplayFace[]; direction: LoadDirection | undefined; displayModel: DisplayModel; onChange: (direction: LoadDirectionChoice) => void }) {
+  const axis = bearingAxis(faces);
+  const nearest = axis && direction && runsAlongAxis(direction, axis) ? nearestDirectionAcross(direction, axis) : null;
+  if (!nearest) return null;
+  return <button className="text-button" type="button" onClick={() => onChange(choiceForForm(directionChoiceForVector(nearest, displayModel)))}>Use the nearest direction across the axis</button>;
+}
+
+/** The selections that complete the hole or pin of a bearing load. */
+function restOfHole(definition: BoundaryDefinition, study: Study, displayModel: DisplayModel, faces: readonly DisplayFace[]): NamedSelection[] {
+  const missingIds = new Set(definition.acrossCylinder ? otherFacesOfCylinder(faces, displayModel.faces).map(({ id }) => id) : []);
+  return additionalFaceOptions(study).filter(({ geometryRefs }) => geometryRefs.some(({ entityId }) => missingIds.has(entityId)));
+}
+
+function restOfHoleText(count: number): string {
+  return `${count === 1 ? "Another face belongs" : `${count} other faces belong`} to the same hole or pin.`;
+}
+
+/** Offers the rest of a split hole or pin. With `added` the button takes it away again, so the keyboard keeps its place. */
+function RestOfHoleOffer({ count, added = false, onToggle }: { count: number; added?: boolean; onToggle: () => void }) {
+  if (!count) return null;
+  const them = count === 1 ? "it" : "them";
+  return (
+    <p className="field-note">
+      <span role="status">{added ? `Saving adds the ${count === 1 ? "other face" : `${count} other faces`} of this hole or pin.` : restOfHoleText(count)}</span>{" "}
+      <button className="text-button" type="button" onClick={onToggle}>{added ? `Leave ${them} out` : `Add ${them}`}</button>
+    </p>
+  );
 }
 
 type LoadEntry = Pick<Load, "type" | "parameters">;
@@ -623,7 +679,7 @@ export function LoadsPanel({
   const quantity = definition.quantities[0];
   const directed = definition.controls.includes("direction");
   const alongFaceNormal = definition.alongFaceNormal === true;
-  const direction = directionForLoadType(loadType ?? "unsupported", draftLoadDirection);
+  const direction = directionForLoadType(loadType ?? "unsupported", draftLoadDirection, selectedFace, displayModel);
   const needsRemotePoint = definition.controls.includes("remote_point");
   const needsOpposingFace = definition.controls.includes("opposing_face");
   const actsOnBody = definition.selection === "body";
@@ -658,13 +714,15 @@ export function LoadsPanel({
   const magnitudeError = loadMagnitudeError(effectiveDraftValue, loadType ?? "unsupported");
   const extrasErrors = loadExtrasErrors(definition, effectiveDraftValue, extras);
   const draftFaces = selectedFace && !carriesPayload && !actsOnBody ? displayFacesWithFirst(study, displayModel, selectedFace, extraLoadRefsForAdd) : [];
-  const directionVector = directed && selectedFace ? directionVectorForLabel(direction, selectedFace, displayModel) : undefined;
-  const directionError = noFaceDirectionError(alongFaceNormal, directionVector);
+  const missingFaces = restOfHole(definition, study, displayModel, draftFaces);
+  const directionParameters = directed && selectedFace ? directionParametersFor(direction, selectedFace, displayModel) : undefined;
+  const directionVector = directionParameters?.direction;
+  const directionError = directionProblem(definition, direction, directionVector, draftFaces, displayModel.faces);
   const draftLoad: Pick<Load, "type" | "parameters"> = {
     type: loadType ?? "unsupported",
-    parameters: { value: effectiveDraftValue, units, ...(directionVector ? { direction: directionVector, directionMode: direction } : {}) }
+    parameters: { value: effectiveDraftValue, units, ...directionParameters }
   };
-  const draftEffect = loadEffect(draftLoad, draftFaces, unitSystem, sampleSolidVolumeMm3(displayModel.coreCloudGeometry)) ?? pendingLoadEffect(draftLoad.type, draftFaces);
+  const draftEffect = loadEffect(draftLoad, draftFaces, unitSystem, sampleSolidVolumeMm3(displayModel.coreCloudGeometry), displayModel.faces) ?? pendingLoadEffect(draftLoad, draftFaces);
   const hasDraftPlacement = carriesPayload
     ? Boolean(selectedPayloadObject) && canAddPayloadMass
     : actsOnBody ? Boolean(bodySelection) : Boolean(selectedFace) && (!needsOpposingFace || Boolean(secondarySelectionRef));
@@ -693,7 +751,7 @@ export function LoadsPanel({
   // silently doubled the applied force (2026-09 review D2). Refuse the exact
   // duplicate and point at the edit form instead.
   const duplicateLoad = placementSelection
-    ? loadsOfTargetCase.find((load) => load.selectionRef === placementSelection.id && load.type === loadType
+    ? loadsOfTargetCase.find((load) => (load.selectionRef === placementSelection.id || load.selectionRef === namedSelectionManager?.boundSelectionId) && load.type === loadType
         && (!directionVector || (alongFaceNormal ? samePressureSide(load, draftLoad, draftFaces) : sameLoadDirection(load.parameters.direction, directionVector)))
         && Number(load.parameters.value) === effectiveDraftValue)
     : undefined;
@@ -702,7 +760,7 @@ export function LoadsPanel({
     ? `A ${definition.noun} of ${formatDisplayNumber(displayDraftLoad.value)} ${displayDraftLoad.units} is already applied to ${placementSelection?.name ?? "this face"}. Edit it to change the magnitude.`
     : null;
   const justAddedNotice = feedback === "just_added"
-    ? `Added to ${placementSelection ? selectionDisplayName(study, displayModel, placementSelection.id, unitSystem) : "this face"}. Pick another face, or change the magnitude${directed ? " or direction" : ""}, to add another load.`
+    ? `Added to ${placementSelection ? selectionDisplayName(study, displayModel, placementSelection.id, unitSystem) : "this face"}. Pick another face, or change the magnitude${directed ? " or direction" : ""}, to add another ${definition.noun}.`
     : null;
   const formError = (needsRemotePoint ? remotePointProblem(remotePoint) : null) ?? directionError ?? duplicateLoadError;
   const draftAddError = magnitudeError ?? Object.values(extrasErrors)[0] ?? formError;
@@ -720,7 +778,8 @@ export function LoadsPanel({
     if (!loadType || loadType === draftLoadType) return;
     onDraftLoadTypeChange(loadType);
     onDraftLoadValueChange(defaultValueForLoadType(loadType));
-  }, [draftLoadType, loadType, onDraftLoadTypeChange, onDraftLoadValueChange]);
+    onDraftLoadDirectionChange(NEW_LOAD.loadDirection);
+  }, [draftLoadType, loadType, onDraftLoadDirectionChange, onDraftLoadTypeChange, onDraftLoadValueChange]);
   useEffect(() => {
     onDraftPayloadPreviewChange(
       carriesPayload
@@ -815,10 +874,12 @@ export function LoadsPanel({
       ) : quantity ? (
         <LoadQuantityFields definition={definition} value={effectiveDraftValue} extras={extras} thermalStudies={thermalStudies} unitSystem={unitSystem} error={magnitudeError} extrasErrors={extrasErrors} onValueChange={onDraftLoadValueChange} onExtrasChange={(next) => setExtraDrafts((current) => ({ ...current, [loadType]: next }))} />
       ) : null}
-      {directed && <DirectionField alongFaceNormal={alongFaceNormal} value={direction} invalid={directionError !== null} onChange={onDraftLoadDirectionChange} />}
+      {directed && <DirectionField faceSides={faceSidesFor(definition)} value={direction} invalid={directionError !== null && !needsOtherFaces(definition, draftFaces)} isAxisUsable={(axis) => !definition.acrossCylinder || axisCrossesFace(axis, selectedFace, displayModel)} onChange={onDraftLoadDirectionChange} />}
+      {definition.acrossCylinder && <NearestDirectionButton faces={draftFaces} direction={directionVector} displayModel={displayModel} onChange={onDraftLoadDirectionChange} />}
       <EffectLine text={draftEffect} />
       {needsRemotePoint && <RemotePointField point={remotePoint} displayModel={displayModel} unitSystem={unitSystem} onChange={(point) => setTypedRemotePoint({ point, pick: selectedLoadPoint })} />}
       {needsOpposingFace && <OpposingFaceField value={secondarySelectionRef} options={secondaryFaceOptions} onChange={setSecondarySelectionRef} />}
+      <RestOfHoleOffer count={missingFaces.length} onToggle={() => missingFaces.forEach(({ id }) => toggleExtraLoadRef(id))} />
       {definition.caution && <Callout>{definition.caution}</Callout>}
       {faceOptions.length > 0 && (
         <AdditionalFacesPicker
@@ -1045,7 +1106,7 @@ function LoadEditorList({ thermalStudies, editingId, onEditingIdChange, study, d
 
   function finishEditing(loadId: string) {
     onEditingIdChange(null);
-    window.requestAnimationFrame(() => loadItemRefs.current.get(loadId)?.focus());
+    focusRowOfClosedForm(() => loadItemRefs.current.get(loadId));
   }
 
   return (
@@ -1073,18 +1134,20 @@ function LoadEditorList({ thermalStudies, editingId, onEditingIdChange, study, d
           : definition.controls.includes("remote_point") ? " · via remote point" : "";
         const direction = definition.alongFaceNormal
           ? ` · ${pressureDirectionText(load, faces, displayModel)}`
-          : definition.controls.includes("direction") ? ` · ${loadDirectionDescription(load, displayModel, selectedFace)}` : "";
+          : definition.controls.includes("direction") ? ` · ${loadDirectionDescription(load, displayModel, definition.acrossCylinder ? undefined : selectedFace)}` : "";
+        const bearingWarning = definition.acrossCylinder ? bearingProblem(faces, storedLoadDirectionVector(load), displayModel.faces) : null;
+        const missingFaceCount = restOfHole(definition, study, displayModel, faces).length;
         const equivalentForce = load.type === "gravity" ? ` · ${formatEquivalentForce(equivalentForceForLoad(load), unitSystem)} weight` : "";
         const loadLabel = loadLabelsById.get(load.id) ?? storedEntryLabel(load) ?? `L${index + 1}`;
         const loadCaseId = loadCases.find((loadCase) => loadCase.loadIds.includes(load.id))?.id ?? loadCases[0]?.id ?? "";
         return (
           <EntryRow
             key={load.id}
-            name={`${loadLabel} ${definition.noun}${supported ? " load" : ""}`}
+            name={`${loadLabel} ${definition.noun}${supported && !definition.noun.endsWith("load") ? " load" : ""}`}
             icon={<span className={`item-icon load-type-icon ${load.type}`}><LoadTypeIcon type={load.type} /></span>}
             title={`${loadLabel} · ${supported && definition.quantities.length === 1 ? `${loadTypeLabel(load.type)} · ${formatDisplayNumber(displayLoad.value)} ${displayLoad.units}` : definition.describe(load, { unitSystem, formatNumber: formatDisplayNumber })}`}
             detail={supported ? `${placement}${pointLabel}${direction}${equivalentForce}` : UNSUPPORTED_ENTRY_NOTE}
-            effect={supported ? loadEffect(load, faces, unitSystem, sampleSolidVolumeMm3(displayModel.coreCloudGeometry)) : null}
+            effect={supported ? loadEffect(load, faces, unitSystem, sampleSolidVolumeMm3(displayModel.coreCloudGeometry), displayModel.faces) : null}
             editing={editing}
             triggerRef={(node) => {
               if (node) loadItemRefs.current.set(load.id, node);
@@ -1103,6 +1166,8 @@ function LoadEditorList({ thermalStudies, editingId, onEditingIdChange, study, d
           >
             <EntryFaceList names={faceNames} note={definition.multiFaceNote?.row} />
             {fixedPressureDirection && !editing ? <p className="entry-warning">This direction is fixed and not square to the face, so the solver applies it as a traction. Edit it to press into the face.</p> : null}
+            {bearingWarning && !editing ? <p className="entry-warning">{bearingWarning}</p> : null}
+            {missingFaceCount && !editing ? <p className="entry-effect">{restOfHoleText(missingFaceCount)} Edit the load to add {missingFaceCount === 1 ? "it" : "them"}.</p> : null}
             {editing ? (
               <LoadEditForm
                 // Undo while the form is open shows what the load is now.
@@ -1156,7 +1221,7 @@ export function LoadEditForm({ load, study, thermalStudies = [], displayModel, u
   const selectedFace = selectedRef?.geometryRefs[0];
   const selectedDisplayFace = displayModel.faces.find((face) => face.id === selectedFace?.entityId);
   // Null keeps what is stored, which may be a direction no choice describes.
-  const [chosenDirection, setChosenDirection] = useState<LoadDirectionLabel | null>(null);
+  const [chosenDirection, setChosenDirection] = useState<LoadDirectionChoice | null>(null);
   const [payloadMaterialId, setPayloadMaterialId] = useState(String(load.parameters.payloadMaterialId ?? "payload-steel"));
   const [payloadMassMode, setPayloadMassMode] = useState<PayloadMassMode>(load.parameters.payloadMassMode === "manual" ? "manual" : "material");
   const [remotePoint, setRemotePoint] = useState<LoadApplicationPoint>(() => finiteVector3(load.parameters.remotePoint) ?? selectedDisplayFace?.center ?? ORIGIN);
@@ -1186,37 +1251,50 @@ export function LoadEditForm({ load, study, thermalStudies = [], displayModel, u
     normal: [0, 1, 0],
     stressValue: 0
   }), [selectedDisplayFace, selectedFace?.entityId, selectedFace?.label, targetFace]);
-  const faces = useMemo(() => targetFace
-    ? displayFacesWithFirst(study, displayModel, targetFace, load.selectionRefs)
-    : displayFacesForEntry(study, displayModel, load), [displayModel, load, study, targetFace]);
+  // The face whose hole was completed: that choice is not about the hole of another face.
+  const [completedFaceId, setCompletedFaceId] = useState<string | null>(null);
+  const completesHole = completedFaceId === directionFace.id;
+  const { placedLoad, faces, missingFaces } = useMemo(() => {
+    const facesOf = ({ selectionRef, selectionRefs }: Load) => targetFace
+      ? displayFacesWithFirst(study, displayModel, targetFace, selectionRefs)
+      : displayFacesForEntry(study, displayModel, { selectionRef, selectionRefs });
+    if (!definition.acrossCylinder) return { placedLoad: load, faces: facesOf(load), missingFaces: [] };
+    const onHole = (addedRefs: string[]) => loadOnHoleFaces(load, targetFace !== undefined, addedRefs);
+    const missingFaces = restOfHole(definition, study, displayModel, facesOf(onHole([])));
+    const placedLoad = onHole(completesHole ? missingFaces.map(({ id }) => id) : []);
+    return { placedLoad, faces: facesOf(placedLoad), missingFaces };
+  }, [completesHole, definition, displayModel, load, study, targetFace]);
   const directionParameters = useMemo(() => {
     const stored = editedLoadDirection(load, study, displayModel, selectedDisplayFace);
     if (type === load.type && chosenDirection === null && (!targetFace || !stored.followsFace)) {
       const { direction, directionMode } = load.parameters;
       return { direction, ...(directionMode === undefined ? {} : { directionMode }) };
     }
-    const label = directionForLoadType(type, chosenDirection ?? stored.label);
-    return { direction: directionVectorForLabel(label, directionFace, displayModel), directionMode: label };
+    return directionParametersFor(directionForLoadType(type, chosenDirection ?? stored.choice, directionFace, displayModel), directionFace, displayModel);
   }, [chosenDirection, directionFace, displayModel, load, selectedDisplayFace, study, targetFace, type]);
   const previewLoad = useMemo<Load>(() => ({
-    ...load,
+    ...placedLoad,
     type,
     parameters: {
-      ...(type === load.type ? withoutLoadExtras(load.parameters) : parametersForNewLoadType(load.parameters)),
+      ...(type === load.type ? withoutEditedParameters(load) : parametersForNewLoadType(load.parameters)),
       ...extras,
       value: editedValue,
       units: unitsForLoadType(type),
       ...(directed ? directionParameters : {}),
       ...metadata
     }
-  }), [directed, directionParameters, editedValue, extras, load, metadata, type]);
+  }), [directed, directionParameters, editedValue, extras, load, metadata, placedLoad, type]);
   const pressureAction = alongFaceNormal ? pressureActionOnFaces(previewLoad, faces) : null;
-  const shownDirection = !pressureAction
-    ? storedLoadDirectionLabel(previewLoad, displayModel, directionFace)
+  const shownDirection: LoadDirectionChoice | null = !pressureAction
+    // Components show as typed, not at the length they are stored at.
+    ? Array.isArray(chosenDirection) ? chosenDirection : choiceForForm(storedLoadDirection(previewLoad, displayModel, definition.acrossCylinder ? undefined : directionFace))
     : pressureAction.kind === "traction" ? null : pressureAction.sense > 0 ? "Opposite normal" : "Normal";
+  // Rounded for the fields: storing them would change a load that nobody changed.
+  const [openedComponents] = useState(() => Array.isArray(shownDirection) ? String(shownDirection) : null);
   const magnitudeError = loadMagnitudeError(editedValue, type);
   const extrasErrors = loadExtrasErrors(definition, editedValue, extras);
-  const directionError = noFaceDirectionError(alongFaceNormal, directed ? storedLoadDirectionVector(previewLoad) : undefined);
+  const directionVector = directed ? storedLoadDirectionVector(previewLoad) : undefined;
+  const directionError = directionProblem(definition, shownDirection, directionVector, faces, displayModel.faces);
   const opposingFaceError = needsOpposingFace && (!secondarySelectionRef || secondarySelectionRef === load.selectionRef)
     ? "Choose a different opposing face."
     : null;
@@ -1237,10 +1315,10 @@ export function LoadEditForm({ load, study, thermalStudies = [], displayModel, u
 
   const save = () => onSave(previewLoad, targetFace);
   const [openedLoad] = useState(previewLoad);
-  const form = useOpenEdit<HTMLDivElement>(targetFace || !sameEntry(previewLoad, openedLoad) ? { commit: save, problem: saveBlockedBy } : null);
+  const form = useEntryForm({ changed: Boolean(targetFace) || !sameEntry(previewLoad, openedLoad), problem: saveBlockedBy, save, close: onCancel });
 
   return (
-    <div className="edit-form" role="group" aria-label={accessibleName} ref={form}>
+    <div className="edit-form" role="group" aria-label={accessibleName} {...form}>
       {isSupportedLoadType(type) && (
         <TypeField
           helpId="loadType"
@@ -1273,15 +1351,17 @@ export function LoadEditForm({ load, study, thermalStudies = [], displayModel, u
       ) : quantity ? (
         <LoadQuantityFields definition={definition} value={value} extras={extras} thermalStudies={thermalStudies} unitSystem={unitSystem} error={magnitudeError} extrasErrors={extrasErrors} onValueChange={setValue} onExtrasChange={setExtras} />
       ) : null}
-      {directed && <DirectionField alongFaceNormal={alongFaceNormal} value={shownDirection} invalid={directionError !== null} onChange={setChosenDirection} />}
+      {directed && <DirectionField faceSides={faceSidesFor(definition)} value={shownDirection} invalid={directionError !== null && !needsOtherFaces(definition, faces)} isAxisUsable={(axis) => !definition.acrossCylinder || axisCrossesFace(axis, directionFace, displayModel)} onChange={(choice) => setChosenDirection(String(choice) === openedComponents ? null : choice)} />}
+      {definition.acrossCylinder && <NearestDirectionButton faces={faces} direction={directionVector} displayModel={displayModel} onChange={setChosenDirection} />}
       {pressureAction?.kind === "traction" && (
         <Callout>This pressure keeps the fixed direction {fixedDirectionText(pressureAction.direction, displayModel)}, which is not square to its face. The solver applies it as a traction in that direction. Choose a side above to make it act square to the face.</Callout>
       )}
-      <EffectLine text={loadEffect(previewLoad, faces, unitSystem, sampleSolidVolumeMm3(displayModel.coreCloudGeometry)) ?? pendingLoadEffect(type, faces)} />
+      <EffectLine text={loadEffect(previewLoad, faces, unitSystem, sampleSolidVolumeMm3(displayModel.coreCloudGeometry), displayModel.faces) ?? pendingLoadEffect(previewLoad, faces)} />
       {needsRemotePoint && <RemotePointField point={remotePoint} displayModel={displayModel} unitSystem={unitSystem} onChange={setRemotePoint} />}
       {needsOpposingFace && <OpposingFaceField value={secondarySelectionRef} options={secondaryFaceOptions} invalid={opposingFaceError !== null} onChange={changeOpposingFace} />}
       {definition.caution && <Callout>{definition.caution}</Callout>}
-      <EntryPlacement selection={selectedRef} label={selectedRef ? selectionDisplayName(study, displayModel, selectedRef.id, unitSystem) : undefined} otherPlaces={load.selectionRefs?.length} move={canMove ? move : null} unitSystem={unitSystem} />
+      <EntryPlacement selection={selectedRef} label={selectedRef ? selectionDisplayName(study, displayModel, selectedRef.id, unitSystem) : undefined} otherPlaces={definition.acrossCylinder ? 0 : load.selectionRefs?.length} move={canMove ? move : null} unitSystem={unitSystem} />
+      <RestOfHoleOffer count={missingFaces.length} added={completesHole} onToggle={() => setCompletedFaceId(completesHole ? null : directionFace.id)} />
       {formError && <p className="field-error" role="alert">{formError}</p>}
       <div className="edit-actions">
         <button
@@ -1304,16 +1384,20 @@ function sameEntry(left: Load | Constraint, right: Load | Constraint): boolean {
   return JSON.stringify(left) === JSON.stringify(right);
 }
 
-/** The label of a load's stored direction, and whether that direction moves with the face. */
-function editedLoadDirection(load: Load, study: Study, displayModel: DisplayModel, face: DisplayFace | undefined): { label: LoadDirectionLabel; followsFace: boolean } {
+function choiceForForm(choice: LoadDirectionChoice): LoadDirectionChoice {
+  return typeof choice === "string" ? choice : componentsForFields(choice);
+}
+
+/** A load's stored direction, and whether that direction moves with the face. */
+function editedLoadDirection(load: Load, study: Study, displayModel: DisplayModel, face: DisplayFace | undefined): { choice: LoadDirectionChoice; followsFace: boolean } {
   if (!LOAD_DEFINITIONS[load.type].alongFaceNormal) {
-    const label = storedLoadDirectionLabel(load, displayModel, face);
-    return { label, followsFace: label === "Normal" || label === "Opposite normal" };
+    const choice = storedLoadDirection(load, displayModel, LOAD_DEFINITIONS[load.type].acrossCylinder ? undefined : face);
+    return { choice, followsFace: choice === "Normal" || choice === "Opposite normal" };
   }
   const action = pressureActionOnFaces(load, displayFacesForEntry(study, displayModel, load));
   return action.kind === "traction"
-    ? { label: storedLoadDirectionLabel(load, displayModel, face), followsFace: false }
-    : { label: action.sense > 0 ? "Opposite normal" : "Normal", followsFace: true };
+    ? { choice: storedLoadDirection(load, displayModel, face), followsFace: false }
+    : { choice: action.sense > 0 ? "Opposite normal" : "Normal", followsFace: true };
 }
 
 /** What a load asks for besides its magnitude: more quantities, and where temperatures come from. */
@@ -1330,8 +1414,10 @@ function storedLoadExtras({ referenceTemperature, sourceStudyId }: EntryParamete
   };
 }
 
-function withoutLoadExtras({ referenceTemperature: _reference, sourceStudyId: _source, ...parameters }: EntryParameters): EntryParameters {
-  return parameters;
+/** Optional parameters the form writes again; one it leaves out must not stay behind. */
+function withoutEditedParameters({ type, parameters }: Load): EntryParameters {
+  const { referenceTemperature: _reference, sourceStudyId: _source, directionMode, ...kept } = parameters;
+  return LOAD_DEFINITIONS[type].controls.includes("direction") || directionMode === undefined ? kept : { ...kept, directionMode };
 }
 
 function loadExtrasErrors(definition: BoundaryDefinition, value: number, extras: LoadExtras): Record<string, string> {
@@ -1419,7 +1505,7 @@ function SupportEditorList({ editingId, onEditingIdChange, study, displayModel, 
 
   function finishEditing(supportId: string) {
     onEditingIdChange(null);
-    window.requestAnimationFrame(() => editButtonRefs.current.get(supportId)?.focus());
+    focusRowOfClosedForm(() => editButtonRefs.current.get(supportId));
   }
 
   return (
@@ -1510,9 +1596,9 @@ export function SupportEditForm({ support, study, displayModel, unitSystem, reta
   const editedSupport: Constraint = { ...support, type, parameters: savedParameters() };
   const save = () => onSave(editedSupport, targetFace);
   const [openedSupport] = useState(editedSupport);
-  const form = useOpenEdit<HTMLDivElement>(targetFace || !sameEntry(editedSupport, openedSupport) ? { commit: save, problem: error } : null);
+  const form = useEntryForm({ changed: Boolean(targetFace) || !sameEntry(editedSupport, openedSupport), problem: error, save, close: onCancel });
   return (
-    <div className="edit-form" ref={form}>
+    <div className="edit-form" {...form}>
       {isSupportedConstraintType(type) && isSupportedConstraintType(support.type) && (
         <>
           <TypeField helpId="supportType" label={supportTypeLabel(study)} value={type} options={offered.includes(support.type) ? offered : [support.type, ...offered]} definitions={CONSTRAINT_DEFINITIONS} onChange={changeType} />

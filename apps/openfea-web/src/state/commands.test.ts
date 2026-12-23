@@ -43,11 +43,13 @@ describe("the command list", () => {
   });
 
   test("adding a load opens the Loads section with that type chosen and its usual value", async () => {
-    const { command, store } = await opened();
+    const { command, store, workspace } = await opened();
+    workspace.viewer.setDraft({ loadType: "remote_force", loadValue: 3, loadDirection: "+X" });
     command("add-load:pressure").run();
     expect(store.getState().navigation.activeStep).toBe("loads");
     expect(store.getState().drafts.loadType).toBe("pressure");
-    expect(store.getState().drafts.loadValue).toBeGreaterThan(0);
+    expect(store.getState().drafts.loadValue).toBeGreaterThan(3);
+    expect(store.getState().drafts.loadDirection).toBe("-Z");
   });
 
   test("offers only what the analysis can use", async () => {

@@ -6,6 +6,7 @@ import {
   EMPTY_WORKING_SELECTION,
   highlightedSelectionFaceIds,
   isPickClick,
+  isEmptyClick,
   pickIntentForModifiers,
   resolveStepPickFaceId,
   selectionChipText,
@@ -51,6 +52,12 @@ describe("pick intent", () => {
     // Shift+drag pans the camera and Alt disables snapping; neither selects.
     expect(pickIntentForModifiers({ shiftKey: true } as never)).toBe("replace");
     expect(pickIntentForModifiers({ altKey: true } as never)).toBe("replace");
+  });
+
+  test("only a plain click beside the part lets go of the picked faces", () => {
+    expect(isEmptyClick({ type: "click" })).toBe(true);
+    expect(isEmptyClick({ type: "contextmenu" })).toBe(false);
+    expect(isEmptyClick({ type: "click", metaKey: true })).toBe(false);
   });
 });
 

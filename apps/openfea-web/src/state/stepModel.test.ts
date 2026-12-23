@@ -51,6 +51,30 @@ describe("watchStepModel", () => {
     stop();
   });
 
+  test("a part of a hole gets the axis that earlier versions did not save, and a part without one is read once", async () => {
+    const { project, displayModel } = await sampleProject();
+    const [flat, curved] = [{ ...exactFaces[0]!, surfaceType: "planar" as const }, { ...exactFaces[1]!, surfaceType: "curved" as const }];
+    const half = { ...curved, surfaceAxis: [0, 0, 1] as [number, number, number], surfaceRadius: 0.2, surfaceLength: 1, interiorSurface: true };
+    const opened = async (displayFaces: DisplayModel["faces"]) => {
+      const model = { ...displayModel, faces: [flat, curved], nativeCad: { format: "step", filename: "part.step", contentBase64: "U1RFUA==" } } as DisplayModel;
+      const runtime = runtimeFor(initialWorkspaceState({ document: openDocument({ ...project, studies: [] }, model) }));
+      let reads = 0;
+      const stop = watchStepModel(runtime, async () => {
+        reads += 1;
+        return { ...registry, displayFaces };
+      });
+      await settled();
+      const readsOnOpening = reads;
+      createDocumentActions(runtime).renameProject("Edited");
+      await settled();
+      stop();
+      return { faces: runtime.store.getState().document.displayModel?.faces, unchanged: runtime.store.getState().document.displayModel === model, readsOnEdit: reads - readsOnOpening };
+    };
+    expect(await opened([flat, half])).toEqual({ faces: [flat, half], unchanged: false, readsOnEdit: 0 });
+    // A cone or a fillet.
+    expect(await opened([flat, { ...curved }])).toEqual({ faces: [flat, curved], unchanged: true, readsOnEdit: 0 });
+  });
+
   test("a file whose faces cannot be read leaves the project as it is", async () => {
     const { project, displayModel } = await legacyProject();
     const runtime = runtimeFor(initialWorkspaceState({ document: openDocument(project, displayModel) }));

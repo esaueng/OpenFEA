@@ -229,6 +229,7 @@ export type LoadJson =
   | SurfaceTractionLoadJson
   | BodyForceDensityLoadJson
   | RemoteForceLoadJson
+  | BearingLoadJson
   | EquivalentBoltPreloadLoadJson
   | TemperatureLoadJson
   | SurfaceHeatFluxLoadJson
@@ -296,6 +297,21 @@ export type RemoteForceLoadJson = {
   surfaceSet: string;
   totalForce: [number, number, number];
   remotePoint: [number, number, number];
+};
+
+/**
+ * A pin pressing on one side of a round hole, or a hub on a round pin: a
+ * pressure p₀ cos θ on the loaded half of one cylinder, with `totalForce` as
+ * its resultant. The force must point across the axis of the cylinder. The
+ * pressure only pushes, so a negative multiple of this load means nothing. The
+ * harmonic solver refuses it, because its loads swing; nothing checks the load
+ * factors given to the nonlinear solver or used to combine results.
+ */
+export type BearingLoadJson = {
+  name: string;
+  type: "bearingLoad";
+  surfaceSet: string;
+  totalForce: [number, number, number];
 };
 
 /** Static bonded-linear preload approximation without contact or fastener stiffness. */

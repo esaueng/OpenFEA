@@ -523,6 +523,10 @@ describe("app persistence", () => {
     expect(parseAutosavedWorkspacePayload(JSON.stringify(snapshot))?.ui.selectedLoadPoint).toBeNull();
     expect(parseAutosavedWorkspacePayload(JSON.stringify(snapshot))?.ui.selectedPayloadObject).toBeNull();
     expect(parseAutosavedWorkspacePayload(JSON.stringify(snapshot))?.ui.draftLoadDirection).toBe("Opposite normal");
+    const withDirection = (draftLoadDirection: unknown) => parseAutosavedWorkspacePayload(JSON.stringify({ ...snapshot, ui: { ...snapshot.ui, draftLoadDirection } }))?.ui.draftLoadDirection;
+    expect(withDirection([1, 0, -1])).toEqual([1, 0, -1]);
+    // A component that was still empty is saved as null.
+    expect(withDirection([1, Number.NaN, -1])).toBe("-Z");
     expect(parseAutosavedWorkspacePayload("{bad json")).toBeNull();
     expect(parseAutosavedWorkspacePayload(JSON.stringify({ ...snapshot, version: 99 }))).toBeNull();
   });

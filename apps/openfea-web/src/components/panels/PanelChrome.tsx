@@ -11,7 +11,7 @@ import { LOAD_DEFINITIONS } from "@openfea/study-core";
 import type { WorkspaceNotice } from "../../workspaceNotice";
 
 import type { StepId } from "../../state/steps";
-import { type LoadDirectionLabel, type LoadType } from "../../loadPreview";
+import { directionChoiceText, type LoadDirectionChoice, type LoadDirectionLabel, type LoadType } from "../../loadPreview";
 
 import { type ResolvedResultProbe } from "../../resultSelection";
 
@@ -415,9 +415,10 @@ export function directionOptionLabel(direction: LoadDirectionLabel) {
 }
 
 /** The same direction as a phrase for a load's summary line. */
-export function directionPhrase(direction: LoadDirectionLabel) {
+export function directionPhrase(direction: LoadDirectionChoice) {
   if (direction === "Normal") return "out of the face";
   if (direction === "Opposite normal") return "into the face";
+  if (typeof direction !== "string") return `along ${directionChoiceText(direction)}`;
   return `along global ${direction}`;
 }
 

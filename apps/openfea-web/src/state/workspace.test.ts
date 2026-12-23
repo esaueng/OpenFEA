@@ -118,6 +118,16 @@ describe("reloading the page", () => {
     expect(project(reloaded).name).toBe("Last second");
   });
 
+  test("keeps what was typed in an editor that was open", async () => {
+    const { workspace } = start();
+    await workspace.projects.loadSample();
+    const load = activeStudyOf(workspace).loads[0]!;
+    workspace.edits.register({ commit: () => workspace.documents.updateLoad({ ...load, parameters: { ...load.parameters, value: 750 } }) });
+    window.dispatchEvent(new Event("pagehide"));
+    const { workspace: reloaded } = await reload();
+    expect(activeStudyOf(reloaded).loads[0]!.parameters.value).toBe(750);
+  });
+
   test("moves the project of an earlier version into the library, results included", async () => {
     localStorage.setItem(AUTOSAVE_STORAGE_KEY, legacyAutosave(sample.project, sample.displayModel, { results: staticResults("run-old", 7) }));
     const { workspace } = await reload();

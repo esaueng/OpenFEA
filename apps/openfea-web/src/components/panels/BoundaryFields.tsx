@@ -1,64 +1,11 @@
 /* Fields shared by the add and edit forms of supports and loads. */
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import type { DisplayFace, NamedSelection } from "@openfea/schema";
-import { LOAD_DIRECTION_LABELS, type LoadDirectionLabel } from "../../loadPreview";
 import { stepFaceLabelForUnits } from "../../stepFaceLabels";
 import type { UnitSystem } from "../../unitDisplay";
-import { handleRadioGroupKeyDown, radioTabIndex } from "../radioGroupKeyboard";
-import { directionOptionLabel, HelpLabel, PlacementReadout } from "./PanelChrome";
+import { PlacementReadout } from "./PanelChrome";
+import { OpenEditsContext } from "./useOpenEdit";
 import "../../styles/forms.css";
-
-const AXIS_DIRECTIONS = LOAD_DIRECTION_LABELS.filter((label) => label !== "Normal" && label !== "Opposite normal");
-
-type DirectionChoice = { id: string; label: string; title: string; direction: LoadDirectionLabel };
-
-/**
- * These are display labels only: the stored directionMode values ("Opposite
- * normal", "Normal", ±X/±Y/±Z) are unchanged. "Normal" is the face's outward
- * normal, so "Opposite normal" is the one that pushes into the face.
- */
-const INTO: DirectionChoice = { id: "into", label: "Into face", title: "Pushes into the selected face (opposite its outward normal)", direction: "Opposite normal" };
-const OUT: DirectionChoice = { id: "out", label: "Out of face", title: "Pulls away from the selected face (along its outward normal)", direction: "Normal" };
-const PRESSURE_CHOICES: readonly DirectionChoice[] = [{ ...INTO, label: "Into the face" }, { ...OUT, label: "Out of the face (suction)" }];
-
-/**
- * A pressure is either into or out of the face; other loads may also follow a
- * global axis. `value` is null for an older pressure that keeps a fixed
- * direction, which matches neither choice.
- */
-export function DirectionField({ alongFaceNormal, value, invalid, onChange }: { alongFaceNormal: boolean; value: LoadDirectionLabel | null; invalid: boolean; onChange: (direction: LoadDirectionLabel) => void }) {
-  const axis = AXIS_DIRECTIONS.find((label) => label === value);
-  const choices = alongFaceNormal
-    ? PRESSURE_CHOICES
-    : [INTO, OUT, { id: "axis", label: "Along axis", title: "Acts along a global axis", direction: axis ?? "-Z" as const }];
-  const chosen = choices.find((choice) => choice.direction === value);
-  return (
-    <div className="field direction-field">
-      <HelpLabel helpId="loadDirection">Direction</HelpLabel>
-      <div className={`segmented direction-choice${alongFaceNormal ? " pressure-direction" : ""}`} aria-invalid={invalid || undefined} role="radiogroup" aria-label="Direction" onKeyDown={handleRadioGroupKeyDown}>
-        {choices.map((choice, index) => (
-          <button
-            key={choice.id}
-            type="button"
-            role="radio"
-            aria-checked={choice === chosen}
-            tabIndex={radioTabIndex(chosen ? choice === chosen : index === 0)}
-            className={choice === chosen ? "active" : ""}
-            title={choice.title}
-            onClick={() => { if (choice !== chosen) onChange(choice.direction); }}
-          >
-            {choice.label}
-          </button>
-        ))}
-      </div>
-      {axis && !alongFaceNormal ? (
-        <select aria-label="Axis direction" value={axis} onChange={(event) => onChange(event.currentTarget.value as LoadDirectionLabel)}>
-          {AXIS_DIRECTIONS.map((option) => <option key={option} value={option}>{directionOptionLabel(option)}</option>)}
-        </select>
-      ) : null}
-    </div>
-  );
-}
 
 /** What the solver does with the entry. The line keeps its height, so picking a face does not move the form. */
 export function EffectLine({ text }: { text: string | null }) {
@@ -108,9 +55,11 @@ export function EntryPlacement({ selection, label, otherPlaces = 0, move, unitSy
 /**
  * Which entry's editor is open. The study outline opens one by setting
  * `openEntryId`; `onEntryClosed` reports every close that did not come from
- * there: Save, Cancel, removal, or another entry opened in the panel.
+ * there: Save, Cancel, removal, or another entry opened in the panel. The
+ * editor that is open is stored before another one takes its place.
  */
 export function useOpenEntry(entries: ReadonlyArray<{ id: string }>, openEntryId: string | null | undefined, onEntryClosed: (() => void) | undefined): [string | null, (entryId: string | null) => void] {
+  const edits = useContext(OpenEditsContext);
   const requestedId = openEntryId ?? null;
   const [editingId, setEditingId] = useState(requestedId);
   const [lastRequestedId, setLastRequestedId] = useState(requestedId);
@@ -120,11 +69,15 @@ export function useOpenEntry(entries: ReadonlyArray<{ id: string }>, openEntryId
     if (requestedId !== null || editingId === lastRequestedId) setEditingId(requestedId);
   }
   const openId = entries.some((entry) => entry.id === editingId) ? editingId : null;
+  // The workspace knows only of an editor it opened itself, not of one opened from its row.
+  useEffect(() => (openId === null ? undefined : edits?.registerEditor(() => setEditingId(null))), [edits, openId]);
   const previous = useRef({ openId, requestedId });
   useEffect(() => {
     const before = previous.current;
     previous.current = { openId, requestedId };
     if (before.openId !== null && before.openId !== openId && before.requestedId === requestedId) onEntryClosed?.();
   }, [onEntryClosed, openId, requestedId]);
-  return [openId, setEditingId];
+  return [openId, (entryId) => {
+    if (entryId === null || openId === null || entryId === openId || edits?.commit() !== false) setEditingId(entryId);
+  }];
 }

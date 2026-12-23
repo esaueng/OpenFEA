@@ -1,6 +1,6 @@
 import type { Constraint, CustomMaterial, DisplayFace, Load, LoadCase, LoadCombination, MeshConnection, MeshLocalSize, Project, SafetyFactorBasis, Study, SupportedLoadType, SupportedStudyType } from "@openfea/schema";
 import { STUDY_TYPES, type ConnectionType } from "@openfea/study-core";
-import type { LoadDirectionLabel, PayloadLoadMetadata } from "../loadPreview";
+import type { LoadDirectionChoice, PayloadLoadMetadata } from "../loadPreview";
 import { createLocalStudy } from "../localProjectFactory";
 import { meshSettingsWithoutMesh } from "../meshLocalSizing";
 import { resetDisplayModelOrientation } from "../modelOrientation";
@@ -17,7 +17,7 @@ import { setMeshSizingInStudy, type MeshSizing } from "./meshCommands";
 import { openStep, withDefaultView } from "./navigation";
 import { activeStudy, commitProject, redoDocument, replaceStudy, studyById, undoDocument } from "./projectDocument";
 import { meshInputsSignature } from "./runInputs";
-import { stateOf, type WorkspaceRuntime } from "./runtime";
+import { say, stateOf, type WorkspaceRuntime } from "./runtime";
 import { updateSolverSettingsInStudy, type SolverSettingsPatch } from "./solverSettings";
 import { stepRegistryOf } from "./stepRegistry";
 import { addStudyToDocument, deleteStudyFromDocument, deriveStudyForType, duplicateOfStudy, newStudyId, renameStudyInDocument, studyNameError, uniqueStudyName } from "./studyCommands";
@@ -29,7 +29,7 @@ export type DocumentActions = ReturnType<typeof createDocumentActions>;
 
 /** Every edit of the open project. Each is one labelled undo step. */
 export function createDocumentActions(runtime: WorkspaceRuntime) {
-  const { store } = runtime;
+  const { store, edits } = runtime;
 
   function editStudy(label: string, edit: (study: Study, state: WorkspaceState) => StudyEdit | { rejected: string } | null, after?: (state: WorkspaceState) => WorkspaceState): void {
     store.update((state) => {
@@ -64,22 +64,23 @@ export function createDocumentActions(runtime: WorkspaceRuntime) {
   }
 
   function createStudy(type: SupportedStudyType): void {
-    store.update((state) => {
+    edits.finishStep(() => store.update((state) => {
       const { project, displayModel } = state.document;
       if (!project || !displayModel) return state;
       const id = newStudyId();
       const study = { ...createLocalStudy(type, project, displayModel, id), name: uniqueStudyName(project, STUDY_TYPES[type].fullLabel) };
       const next = { ...state, document: addStudyToDocument(state.document, study, "Add study") };
       return withMessage(openStep(next, displayModel.bodyCount > 0 ? "material" : "model"), `${study.name} study added.`);
-    });
+    }));
   }
 
   function activateStudy(studyId: string): void {
-    store.update((state) => {
+    if (studyId === store.getState().document.activeStudyId) return;
+    edits.finishStep(() => store.update((state) => {
       const study = studyById(state.document.project, studyId);
-      if (!study || study.id === state.document.activeStudyId) return state;
+      if (!study) return state;
       return withMessage(patchSlice(state, "document", { activeStudyId: study.id }), `${study.name} opened.`);
-    });
+    }));
   }
 
   return {
@@ -137,7 +138,7 @@ export function createDocumentActions(runtime: WorkspaceRuntime) {
     },
 
     /** Returns the id of the new load, if one was added. */
-    addLoad(type: SupportedLoadType, value: number, selectionRef: string | undefined, direction: LoadDirectionLabel, metadata?: PayloadLoadMetadata): string | undefined {
+    addLoad(type: SupportedLoadType, value: number, selectionRef: string | undefined, direction: LoadDirectionChoice, metadata?: PayloadLoadMetadata): string | undefined {
       let addedId: string | undefined;
       editBoundary(
         "Add load",
@@ -157,7 +158,7 @@ export function createDocumentActions(runtime: WorkspaceRuntime) {
           addedId = added?.study.loads.at(-1)?.id;
           return added;
         },
-        (state) => patchSlice(state, "selection", { loadPoint: null, ...(type === "gravity" ? { payloadObject: null } : {}) })
+        (state) => patchSlice(patchSlice(state, "selection", { loadPoint: null, ...(type === "gravity" ? { payloadObject: null } : {}) }), "drafts", { loadAdded: true })
       );
       return addedId;
     },
@@ -210,7 +211,7 @@ export function createDocumentActions(runtime: WorkspaceRuntime) {
 
     /** Adds a study set up from the active one, which keeps its setup and results. */
     createStudyFromActive(type: SupportedStudyType): void {
-      store.update((state) => {
+      edits.finishStep(() => store.update((state) => {
         const { project } = state.document;
         const from = activeStudy(state.document);
         if (!project || !from) return state;
@@ -221,19 +222,19 @@ export function createDocumentActions(runtime: WorkspaceRuntime) {
           { ...state, document: addStudyToDocument(state.document, study, "Add study") },
           `${study.name} study added from ${from.name}.${dropped ? ` ${dropped.charAt(0).toUpperCase()}${dropped.slice(1)} were not copied because they do not apply to this analysis.` : ""}${remesh ? " The next run builds a new mesh." : ""}`
         );
-      });
+      }));
     },
 
     activateStudy,
 
     duplicateStudy(studyId: string): void {
-      store.update((state) => {
+      edits.finishStep(() => store.update((state) => {
         const { project } = state.document;
         const source = studyById(project, studyId);
         if (!project || !source) return state;
         const copy = duplicateOfStudy(project, source, newStudyId());
         return withMessage({ ...state, document: addStudyToDocument(state.document, copy, "Duplicate study") }, `${source.name} duplicated as ${copy.name}.`);
-      });
+      }));
     },
 
     /** Returns why the name was refused, or null once the study is renamed. */
@@ -250,14 +251,15 @@ export function createDocumentActions(runtime: WorkspaceRuntime) {
     },
 
     deleteStudy(studyId: string): void {
-      store.update((state) => {
-        const study = studyById(state.document.project, studyId);
-        if (!study) return state;
-        if (state.run.active?.studyId === studyId || state.mesh.active?.studyId === studyId || state.mesh.convergence?.studyId === studyId) {
-          return withMessage(state, `Stop the running work on ${study.name} before deleting it.`);
-        }
-        return withMessage({ ...state, document: deleteStudyFromDocument(state.document, studyId) }, `${study.name} deleted. Undo brings it back with its results.`);
-      });
+      const { document, run, mesh } = store.getState();
+      const study = studyById(document.project, studyId);
+      if (!study) return;
+      if (run.active?.studyId === studyId || mesh.active?.studyId === studyId || mesh.convergence?.studyId === studyId) {
+        return say(runtime, `Stop the running work on ${study.name} before deleting it.`);
+      }
+      // Undo then brings back what the open form held too.
+      if (studyId === document.activeStudyId) edits.commitUsable();
+      store.update((state) => withMessage({ ...state, document: deleteStudyFromDocument(state.document, studyId) }, `${study.name} deleted. Undo brings it back with its results.`));
     },
 
     undo(): void {
@@ -277,12 +279,18 @@ export function createDocumentActions(runtime: WorkspaceRuntime) {
     }
   };
 
+  /** An edit that is still open is the latest change. Undo takes it back first, and storing it would leave nothing to redo. */
   function stepHistory(direction: "undo" | "redo"): void {
-    store.update((state) => {
-      if (isSolverRunning(state) || state.mesh.convergence) return state;
-      if (!state.document[direction].length) return state;
-      const document = direction === "undo" ? undoDocument(state.document) : redoDocument(state.document);
-      return withMessage({ ...state, document }, document.lastChange);
+    const state = store.getState();
+    if (isSolverRunning(state) || state.mesh.convergence) return;
+    if (direction === "redo" && state.document.redo.length && edits.changing()) {
+      return say(runtime, "Cancel the open edit first. Saving it would leave nothing to redo.");
+    }
+    if (direction === "undo" && !edits.commit()) return;
+    store.update((current) => {
+      if (!current.document[direction].length) return current;
+      const document = direction === "undo" ? undoDocument(current.document) : redoDocument(current.document);
+      return withMessage({ ...current, document }, document.lastChange);
     });
   }
 }

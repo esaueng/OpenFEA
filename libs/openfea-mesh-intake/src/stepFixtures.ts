@@ -323,6 +323,26 @@ export async function generatePinInBlockStep(clearanceMm = 0): Promise<string> {
 }
 
 /**
+ * 80x40x10 mm plate with a 16 mm bore along Z at (25, 20), whose wall is split
+ * into two half faces as many CAD systems export it, and a 10 mm bore through
+ * (58, 20, 5) that leans 20 degrees from Z towards +X.
+ */
+export async function generateSplitBorePlateStep(): Promise<string> {
+  return withOccSession((gmsh) => {
+    const { occ } = gmsh.model;
+    const plate = occ.addBox(0, 0, 0, 80, 40, 10);
+    for (const turn of [0, Math.PI]) {
+      const half = occ.addCylinder(25, 20, -1, 0, 0, 12, 8, -1, Math.PI);
+      occ.rotate([3, half], 25, 20, 0, 0, 0, 1, turn);
+      occ.cut([3, plate], [3, half]);
+    }
+    const [x, z] = [Math.sin(Math.PI / 9), Math.cos(Math.PI / 9)];
+    occ.cut([3, plate], [3, occ.addCylinder(58 - 10 * x, 20, 5 - 10 * z, 20 * x, 0, 20 * z, 5)]);
+    occ.synchronize();
+  });
+}
+
+/**
  * Two 10 mm thick triangular wedges that make up one 40x40 mm square. Both
  * have the same bounding box and the same volume; only their centroids differ.
  */

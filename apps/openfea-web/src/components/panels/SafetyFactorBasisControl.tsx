@@ -3,7 +3,9 @@ import { useEffect, useState } from "react";
 import type { SafetyFactorBasis, SafetyFactorStrength } from "@openfea/schema";
 
 import type { ResolvedSafetyFactorBasis } from "../../safetyFactorBasis";
+import { typedNumber } from "../../state/typedNumber";
 import { projectStressUnit, stressPascalsFromProjectUnits, stressPascalsToProjectUnits, type UnitSystem } from "../../unitDisplay";
+import { NumberInput } from "./NumberInput";
 
 /**
  * Safety-factor basis (plan 036 R3.4): yield (default), ultimate, or a user
@@ -24,8 +26,9 @@ export function SafetyFactorBasisControl({ basis, unitSystem, onChange }: {
     setDraftAllowable(allowableDraftText(stored.allowableStress, unitSystem));
   }, [stored.strength, stored.allowableStress, unitSystem]);
 
-  const parsedAllowable = draftAllowable.trim() ? Number(draftAllowable) : Number.NaN;
-  const allowableValid = Number.isFinite(parsedAllowable) && parsedAllowable > 0;
+  const typedAllowable = typedNumber(draftAllowable, unit, unitSystem);
+  const parsedAllowable = typedAllowable.ok ? typedAllowable.value : Number.NaN;
+  const allowableValid = parsedAllowable > 0;
   const unavailable = basis.options.filter((option) => !option.available && option.reason);
 
   function selectStrength(strength: SafetyFactorStrength) {
@@ -66,24 +69,22 @@ export function SafetyFactorBasisControl({ basis, unitSystem, onChange }: {
       {draftStrength === "allowable" && (
         <label className="field">
           <span>Allowable stress</span>
-          <span className="input-with-unit">
-            <input
-              aria-label="Allowable stress"
-              type="number"
-              min="0"
-              step="any"
-              value={draftAllowable}
-              onChange={(event) => setDraftAllowable(event.currentTarget.value)}
-              onBlur={commitAllowable}
-              onKeyDown={(event) => {
-                if (event.key === "Enter") commitAllowable();
-              }}
-            />
-            <span>{unit}</span>
-          </span>
+          <NumberInput
+            aria-label="Allowable stress"
+            text={draftAllowable}
+            onText={setDraftAllowable}
+            unit={unit}
+            unitSystem={unitSystem}
+            limits={{ lower: { value: 0, exclusive: true } }}
+            step={1}
+            onBlur={commitAllowable}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") commitAllowable();
+            }}
+          />
         </label>
       )}
-      {draftStrength === "allowable" && !allowableValid && <p className="panel-warning" role="alert">Enter a positive allowable stress in {unit}.</p>}
+      {draftStrength === "allowable" && !allowableValid && <p className="panel-warning" role="alert">{typedAllowable.ok || typedAllowable.empty ? `Enter a positive allowable stress in ${unit}.` : typedAllowable.error}</p>}
       {basis.fallbackReason && <p className="panel-warning" role="status">{basis.fallbackReason}</p>}
       {unavailable.map((option) => (
         <small key={option.strength} className="safety-basis-unavailable">{`${option.label}: ${option.reason}`}</small>
@@ -95,7 +96,7 @@ export function SafetyFactorBasisControl({ basis, unitSystem, onChange }: {
 
 function allowableDraftText(allowablePa: number | undefined, unitSystem: UnitSystem): string {
   if (!(typeof allowablePa === "number" && Number.isFinite(allowablePa) && allowablePa > 0)) return "";
-  // Plain digits for the number input (no locale grouping); six significant figures
+  // Plain digits (no locale grouping); six significant figures
   // keep a typed 36 ksi from echoing back as 35.9999999.
   return String(Number(stressPascalsToProjectUnits(allowablePa, unitSystem).toPrecision(6)));
 }

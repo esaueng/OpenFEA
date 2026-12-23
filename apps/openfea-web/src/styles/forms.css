@@ -5,6 +5,15 @@
   background: var(--color-accent-dim);
 }
 
+/* Where two boxes share a row, a converted value beside the text would cover it. */
+:is(.result-scale-range-inputs, .parametric-part-fields) .input-with-unit:has(.quantity-converted) {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+:is(.result-scale-range-inputs, .parametric-part-fields) .input-with-unit > .quantity-converted {
+  white-space: normal;
+}
+
 .field:has(+ .field-error) {
   margin-bottom: var(--sp-15);
 }
@@ -15,6 +24,10 @@
 
 .edit-form .field-error {
   margin: 0;
+}
+
+.combination-factor > .field-error {
+  grid-column: 1 / -1;
 }
 
 /* The longer pressure label needs more than half of the row. */

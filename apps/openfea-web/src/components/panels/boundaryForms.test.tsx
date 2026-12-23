@@ -4,7 +4,7 @@ import { useState } from "react";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { StudySchema, type Constraint, type DisplayFace, type DisplayModel, type Load, type Project, type Study } from "@openfea/schema";
-import type { LoadDirectionLabel, LoadType } from "../../loadPreview";
+import type { LoadDirectionChoice, LoadType } from "../../loadPreview";
 import { createOpenEdits } from "../../state/openEdits";
 import { sampleProject } from "../../state/testSupport";
 import { createWorkspaceStore } from "../../state/workspaceState";
@@ -53,7 +53,7 @@ function props(overrides: Partial<RightPanelProps>): RightPanelProps {
 function Loads(overrides: Partial<RightPanelProps>) {
   const [type, setType] = useState<LoadType>(overrides.draftLoadType ?? "pressure");
   const [value, setValue] = useState(overrides.draftLoadValue ?? 100);
-  const [direction, setDirection] = useState<LoadDirectionLabel>(overrides.draftLoadDirection ?? "-Z");
+  const [direction, setDirection] = useState<LoadDirectionChoice>(overrides.draftLoadDirection ?? "-Z");
   return <LoadsPanel {...props({ ...overrides, draftLoadType: type, draftLoadValue: value, draftLoadDirection: direction, onDraftLoadTypeChange: setType, onDraftLoadValueChange: setValue, onDraftLoadDirectionChange: setDirection })} />;
 }
 
@@ -124,6 +124,324 @@ describe("adding a pressure", () => {
     fireEvent.change(screen.getByRole("textbox", { name: /Magnitude|Pressure/ }), { target: { value: "5 kN" } });
     expect(screen.getAllByRole("alert").map((alert) => alert.textContent)).toEqual(["kN measures force, which does not fit here. Use kPa or psi."]);
     expect(button("Add load").disabled).toBe(true);
+  });
+});
+
+describe("a direction in X, Y and Z", () => {
+  const component = (axis: string) => screen.getByRole<HTMLInputElement>("textbox", { name: axis });
+  const type = (axis: string, text: string) => fireEvent.change(component(axis), { target: { value: text } });
+  const slanted = load("L1", "force", { value: 500, units: "N", direction: [Math.SQRT1_2, 0, -Math.SQRT1_2] });
+
+  test("starts from the chosen axis and goes to the new load as typed", () => {
+    const onAddLoad = vi.fn();
+    render(<Loads selectedFace={top} draftLoadType="force" draftLoadValue={500} onAddLoad={onAddLoad} />);
+    expect(screen.queryByRole("group", { name: "Direction components" })).toBeNull();
+    fireEvent.change(screen.getByLabelText("Axis direction"), { target: { value: "typed" } });
+    expect(["X", "Y", "Z"].map((axis) => component(axis).value)).toEqual(["0", "0", "-1"]);
+    expect(checked("Along axis")).toBe("true");
+    type("X", "1");
+    fireEvent.click(button("Add load"));
+    expect(onAddLoad).toHaveBeenLastCalledWith("force", 500, "s-top", [1, 0, -1], {});
+  });
+
+  test("is refused while it is no direction", () => {
+    render(<Loads selectedFace={top} draftLoadType="force" draftLoadDirection={[0, 0, -1]} />);
+    type("Z", "0");
+    expect(screen.getByText("X, Y and Z cannot all be zero.")).toBeTruthy();
+    expect(["X", "Y", "Z"].map((axis) => component(axis).getAttribute("aria-invalid"))).toEqual(["true", "true", "true"]);
+    expect(button("Add load").disabled).toBe(true);
+    type("Z", "");
+    expect(screen.getByText("Enter X, Y and Z for the direction.")).toBeTruthy();
+    expect(component("Z").getAttribute("aria-invalid")).toBe("true");
+    expect(component("X").getAttribute("aria-invalid")).toBeNull();
+    type("Z", "2");
+    expect(button("Add load").disabled).toBe(false);
+  });
+
+  test("keeps what was typed while the user looks at another choice", () => {
+    render(<Loads selectedFace={top} draftLoadType="force" draftLoadDirection={[0.3, 0.4, -0.5]} />);
+    fireEvent.click(radio("Into face"));
+    fireEvent.click(radio("Along axis"));
+    fireEvent.change(screen.getByLabelText("Axis direction"), { target: { value: "typed" } });
+    expect(["X", "Y", "Z"].map((axis) => component(axis).value)).toEqual(["0.3", "0.4", "-0.5"]);
+  });
+
+  test("stays as it is when it matches the face and the load moves to another one", () => {
+    const down = load("L1", "force", { value: 500, units: "N", direction: [0, 0, -1] });
+    const onUpdateLoad = vi.fn();
+    const panel = (parameters: Record<string, unknown>, selectedFace: DisplayFace | null) => <Loads study={studyWith({ loads: [{ ...down, parameters: { ...down.parameters, ...parameters } }] })} selectedFace={selectedFace} openEntryId="L1" onUpdateLoad={onUpdateLoad} />;
+    const { rerender, unmount } = render(panel({ directionMode: "XYZ" }, null));
+    expect(screen.getByText("Top face · along (0, 0, -1)")).toBeTruthy();
+    const form = within(screen.getByRole("group", { name: "L1 load editor" }));
+    expect(["X", "Y", "Z"].map((axis) => form.getByRole<HTMLInputElement>("textbox", { name: axis }).value)).toEqual(["0", "0", "-1"]);
+    rerender(panel({ directionMode: "XYZ" }, side));
+    fireEvent.click(form.getByRole("button", { name: "Save" }));
+    expect(onUpdateLoad.mock.lastCall?.[0].parameters).toMatchObject({ direction: [0, 0, -1], directionMode: "XYZ" });
+    expect(onUpdateLoad.mock.lastCall?.[1]).toBe(side);
+    unmount();
+    // Without a stored choice, as in the samples, the load still follows its face.
+    const older = render(panel({}, null));
+    older.rerender(panel({}, side));
+    fireEvent.click(button("Save"));
+    expect(onUpdateLoad.mock.lastCall?.[0].parameters).toMatchObject({ direction: [-1, 0, 0], directionMode: "Opposite normal" });
+  });
+
+  test("a stored load shows its components, not a side of the face, and keeps them when only the value changes", () => {
+    const onUpdateLoad = vi.fn();
+    render(<Loads study={studyWith({ loads: [slanted] })} onUpdateLoad={onUpdateLoad} />);
+    expect(screen.getByText("Top face · along (0.71, 0, -0.71)")).toBeTruthy();
+    fireEvent.click(button("Edit L1 force load"));
+    const form = within(screen.getByRole("group", { name: "L1 load editor" }));
+    expect(["X", "Y", "Z"].map((axis) => form.getByRole<HTMLInputElement>("textbox", { name: axis }).value)).toEqual(["1", "0", "-1"]);
+    fireEvent.change(form.getByRole("textbox", { name: "Force" }), { target: { value: "700" } });
+    fireEvent.click(button("Save"));
+    expect(onUpdateLoad.mock.lastCall?.[0].parameters).toEqual({ ...slanted.parameters, value: 700 });
+  });
+
+  test("a stored load is as it was once its components read as they did", () => {
+    // The fields round to 4 digits, which is a little beside 3, 0, -7.
+    const onPreviewLoadEdit = vi.fn();
+    const stored = load("L1", "force", { value: 500, units: "N", direction: [3 / Math.hypot(3, 7), 0, -7 / Math.hypot(3, 7)], directionMode: "XYZ" });
+    render(<Loads study={studyWith({ loads: [stored] })} openEntryId="L1" onPreviewLoadEdit={onPreviewLoadEdit} />);
+    const form = within(screen.getByRole("group", { name: "L1 load editor" }));
+    const x = () => form.getByRole<HTMLInputElement>("textbox", { name: "X" });
+    const axis = screen.getByLabelText("Axis direction", { selector: ".edit-form select" });
+    const previewed = () => onPreviewLoadEdit.mock.lastCall![0].parameters.direction;
+    expect(x().value).toBe("0.4286");
+    fireEvent.change(axis, { target: { value: "+X" } });
+    expect(previewed()).toEqual([1, 0, 0]);
+    fireEvent.change(axis, { target: { value: "typed" } });
+    expect(x().value).toBe("0.4286");
+    expect(previewed()).toEqual(stored.parameters.direction);
+    fireEvent.change(x(), { target: { value: "9" } });
+    expect(previewed()).not.toEqual(stored.parameters.direction);
+    fireEvent.change(x(), { target: { value: "0.4286" } });
+    expect(previewed()).toEqual(stored.parameters.direction);
+  });
+
+  test("an edited component is stored at length 1, as a direction that was typed", () => {
+    const onUpdateLoad = vi.fn();
+    render(<Loads study={studyWith({ loads: [load("L1", "force", { value: 500, units: "N", direction: [0, 0, -1], directionMode: "-Z" })] })} onUpdateLoad={onUpdateLoad} />);
+    fireEvent.click(button("Edit L1 force load"));
+    fireEvent.change(screen.getByLabelText("Axis direction", { selector: ".edit-form select" }), { target: { value: "typed" } });
+    const form = within(screen.getByRole("group", { name: "L1 load editor" }));
+    fireEvent.change(form.getByRole("textbox", { name: "Y" }), { target: { value: "1" } });
+    expect(form.getByRole<HTMLInputElement>("textbox", { name: "Y" }).value).toBe("1");
+    fireEvent.click(button("Save"));
+    const { direction, directionMode } = onUpdateLoad.mock.lastCall![0].parameters;
+    expect(direction[0]).toBe(0);
+    expect(direction[1]).toBeCloseTo(Math.SQRT1_2, 12);
+    expect(direction[2]).toBeCloseTo(-Math.SQRT1_2, 12);
+    expect(directionMode).toBe("XYZ");
+  });
+
+  test("an edited load is not saved while a component is no number", () => {
+    const onUpdateLoad = vi.fn();
+    render(<Loads study={studyWith({ loads: [slanted] })} onUpdateLoad={onUpdateLoad} />);
+    fireEvent.click(button("Edit L1 force load"));
+    const form = within(screen.getByRole("group", { name: "L1 load editor" }));
+    const x = form.getByRole<HTMLInputElement>("textbox", { name: "X" });
+    for (const text of ["", "2 mm"]) {
+      fireEvent.change(x, { target: { value: text } });
+      expect(form.getByText("Enter X, Y and Z for the direction.")).toBeTruthy();
+      expect(button("Save").disabled).toBe(true);
+    }
+    fireEvent.change(screen.getByLabelText("Load type", { selector: ".edit-form select" }), { target: { value: "pressure" } });
+    expect(form.queryByText("Enter X, Y and Z for the direction.")).toBeNull();
+    fireEvent.change(screen.getByLabelText("Load type", { selector: ".edit-form select" }), { target: { value: "force" } });
+    fireEvent.change(form.getByRole("textbox", { name: "X" }), { target: { value: "2" } });
+    fireEvent.click(button("Save"));
+    expect(onUpdateLoad).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("a bearing load", () => {
+  // A bore of radius 5 mm along Z, split into two halves, beside a flat face.
+  const half = (id: string, side: 1 | -1) => face(id, `Hole ${id}`, [-side * 2 / Math.PI, 0, 0], {
+    surfaceType: "curved", center: [side * 2 / Math.PI, 0, 0], surfaceAxis: [0, 0, 1], surfaceRadius: 1, surfaceLength: 4, interiorSurface: true, area: 100 * Math.PI
+  });
+  const [right, left] = [half("right", 1), half("left", -1)];
+  const holed: DisplayModel = { ...displayModel, faces: [top, right, left] };
+  const holedStudy = (loads: Load[] = [], faces = holed.faces) => ({
+    ...studyWith({ loads }),
+    namedSelections: faces.map(({ id, label }) => ({ id: `s-${id}`, name: label, entityType: "face" as const, geometryRefs: [{ bodyId: "body", entityType: "face" as const, entityId: id, label }], fingerprint: id }))
+  });
+  const Bearing = (overrides: Partial<RightPanelProps>) => <Loads displayModel={holed} study={holedStudy()} draftLoadType="bearing_load" draftLoadValue={1000} {...overrides} />;
+  const axis = () => screen.getByLabelText("Axis direction");
+  const axisOptions = () => within(axis()).getAllByRole<HTMLOptionElement>("option");
+
+  test("needs a hole or a pin", () => {
+    render(<Bearing selectedFace={top} />);
+    expect(screen.getByRole("alert").textContent).toBe("A bearing load needs a round hole or a round pin. Pick the inside of a hole or the outside of a pin.");
+    expect(button("Add load").disabled).toBe(true);
+  });
+
+  test("on a face that is no hole does not call its typed direction wrong, in both forms", () => {
+    const wrong = () => screen.queryAllByRole("textbox", { name: /^[XYZ]$/ }).filter((component) => component.getAttribute("aria-invalid"));
+    const { unmount } = render(<Bearing selectedFace={top} draftLoadDirection={[1, 0, 0]} />);
+    expect(screen.getByRole("alert").textContent).toMatch(/needs a round hole or a round pin/);
+    expect(wrong()).toEqual([]);
+    fireEvent.change(screen.getByRole("textbox", { name: "X" }), { target: { value: "" } });
+    expect(wrong()).toHaveLength(1);
+    unmount();
+    const typed = load("L1", "bearing_load", { value: 1000, units: "N", direction: [1, 0, 0], directionMode: "XYZ" }, "s-right");
+    const panel = (selectedFace: DisplayFace | null) => <Bearing study={holedStudy([typed])} selectedFace={selectedFace} openEntryId="L1" />;
+    const { rerender } = render(panel(null));
+    rerender(panel(top));
+    expect(within(screen.getByRole("group", { name: "L1 load editor" })).getByRole("alert").textContent).toMatch(/needs a round hole or a round pin/);
+    expect(wrong()).toEqual([]);
+  });
+
+  test("starts across the hole, whatever direction was left over, and offers no axis along it", () => {
+    const onAddLoad = vi.fn();
+    render(<Bearing selectedFace={right} onAddLoad={onAddLoad} />);
+    expect(screen.queryByRole("radio", { name: "Into face" })).toBeNull();
+    expect(axisOptions().find((option) => option.selected)?.value).toBe("-Y");
+    expect(axisOptions().filter((option) => option.disabled).map((option) => option.value)).toEqual(["+Z", "-Z"]);
+    fireEvent.change(axis(), { target: { value: "+X" } });
+    fireEvent.click(button("Add load"));
+    expect(onAddLoad).toHaveBeenLastCalledWith("bearing_load", 1000, "s-right", "+X", {});
+  });
+
+  test("adds the other half of a split hole with one click, and shows the highest pressure", () => {
+    const onAddLoad = vi.fn();
+    render(<Bearing selectedFace={right} draftLoadDirection="-Y" onAddLoad={onAddLoad} />);
+    fireEvent.click(button("Add it"));
+    expect(screen.queryByRole("button", { name: "Add it" })).toBeNull();
+    // 2F/πrL with r·L = 100 mm².
+    expect(screen.getByText("Pressure up to 6,366.2 kPa in line with the load, fading to zero at its sides.")).toBeTruthy();
+    fireEvent.click(button("Add load (2 faces)"));
+    expect(onAddLoad).toHaveBeenLastCalledWith("bearing_load", 1000, "s-right", "-Y", { selectionRefs: ["s-left"] });
+  });
+
+  test("on a hole that is a named selection is not added twice", () => {
+    const study = holedStudy([acrossSplit]);
+    const named = { ...study.namedSelections[1]!, id: "bore-a", name: "Bore A", geometryRefs: study.namedSelections.slice(1).flatMap(({ geometryRefs }) => geometryRefs) };
+    render(<Bearing study={{ ...study, namedSelections: [...study.namedSelections, named], loads: [{ ...acrossSplit, selectionRef: "bore-a" }] }} selectedFace={right} additionalSelectionRefs={["s-left"]} onToggleAdditionalSelectionRef={vi.fn()} draftLoadDirection="+X" namedSelectionManager={{ selectedFaceNames: [], boundSelectionId: "bore-a", onCreate: vi.fn(), onRename: vi.fn(), onDelete: vi.fn(), onUse: vi.fn() }} />);
+    expect(screen.getByRole("alert").textContent).toMatch(/is already applied/);
+    expect(button("Add load (2 faces)").disabled).toBe(true);
+  });
+
+  test("refuses a direction away from the face", () => {
+    render(<Bearing selectedFace={right} draftLoadDirection="-X" />);
+    expect(screen.getByRole("alert").textContent).toMatch(/points away from this side of the hole or pin/);
+    fireEvent.change(axis(), { target: { value: "+X" } });
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  test("turns a slanted direction square to the hole on request", () => {
+    render(<Bearing selectedFace={right} draftLoadDirection={[3, 1, 1]} />);
+    expect(screen.getByRole("alert").textContent).toMatch(/has to point across its axis/);
+    fireEvent.click(button("Use the nearest direction across the axis"));
+    expect(["X", "Y", "Z"].map((name) => screen.getByRole<HTMLInputElement>("textbox", { name }).value)).toEqual(["1", "0.3333", "0"]);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByRole("button", { name: /nearest direction/ })).toBeNull();
+  });
+
+  test("a stored one names its problem, and an edited type gets a direction it can use", () => {
+    const along = load("L1", "bearing_load", { value: 1000, units: "N", direction: [0, 0, -1], directionMode: "-Z" }, "s-right");
+    const { unmount } = render(<Bearing study={holedStudy([along])} />);
+    expect(screen.getByText(/has to point across its axis/)).toBeTruthy();
+    expect(button("Edit L1 bearing load")).toBeTruthy();
+    unmount();
+    const onUpdateLoad = vi.fn();
+    render(<Bearing study={holedStudy([{ ...along, type: "force" }])} onUpdateLoad={onUpdateLoad} />);
+    fireEvent.click(button("Edit L1 force load"));
+    const form = within(screen.getByRole("group", { name: "L1 load editor" }));
+    fireEvent.change(form.getByRole("combobox", { name: /Load type/ }), { target: { value: "bearing_load" } });
+    // This direction runs along the split, so it needs both halves.
+    expect(form.getByRole("alert").textContent).toMatch(/Add the other faces of the hole or pin/);
+    fireEvent.click(button("Add it"));
+    fireEvent.click(button("Save"));
+    expect(onUpdateLoad.mock.lastCall?.[0]).toMatchObject({ type: "bearing_load", selectionRefs: ["s-left"], parameters: { value: 1000, direction: [0, -1, 0], directionMode: "-Y" } });
+  });
+
+  const acrossSplit = load("L1", "bearing_load", { value: 1000, units: "N", direction: [1, 0, 0], directionMode: "+X", applicationPoint: right.center }, "s-right");
+
+  test("a stored one on half of a hole says so, and its editor adds the other half", () => {
+    const onUpdateLoad = vi.fn();
+    const onPreviewLoadEdit = vi.fn();
+    render(<Bearing study={holedStudy([acrossSplit])} onUpdateLoad={onUpdateLoad} onPreviewLoadEdit={onPreviewLoadEdit} />);
+    expect(screen.getByText("Another face belongs to the same hole or pin. Edit the load to add it.")).toBeTruthy();
+    fireEvent.click(button("Edit L1 bearing load"));
+    const form = within(screen.getByRole("group", { name: "L1 load editor" }));
+    // Nothing changes until it is asked for.
+    expect(onPreviewLoadEdit.mock.lastCall?.[0]).toEqual(acrossSplit);
+    fireEvent.click(form.getByRole("button", { name: "Add it" }));
+    expect(form.getByText("Saving adds the other face of this hole or pin.")).toBeTruthy();
+    expect(onPreviewLoadEdit.mock.lastCall?.[0]).toEqual({ ...acrossSplit, selectionRefs: ["s-left"] });
+    fireEvent.click(form.getByRole("button", { name: "Leave it out" }));
+    expect(onPreviewLoadEdit.mock.lastCall?.[0]).toEqual(acrossSplit);
+    fireEvent.click(form.getByRole("button", { name: "Add it" }));
+    fireEvent.click(form.getByRole("button", { name: "Save" }));
+    expect(onUpdateLoad).toHaveBeenLastCalledWith({ ...acrossSplit, selectionRefs: ["s-left"] }, undefined);
+    cleanup();
+    render(<Bearing study={holedStudy([{ ...acrossSplit, selectionRefs: ["s-left"] }])} />);
+    expect(screen.queryByText(/belongs to the same hole or pin/)).toBeNull();
+  });
+
+  test("along the split of a hole asks for the other half before the run", () => {
+    render(<Bearing selectedFace={right} draftLoadDirection="-Y" />);
+    expect(screen.getByRole("alert").textContent).toMatch(/presses on one side of its direction only.*Add the other faces of the hole or pin/);
+    expect(button("Add load").disabled).toBe(true);
+    // The value is not what is missing.
+    expect(screen.queryByText(/Pressure up to|Enter a value/)).toBeNull();
+    fireEvent.click(button("Add it"));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(button("Add load (2 faces)").disabled).toBe(false);
+    cleanup();
+    render(<Bearing study={holedStudy([{ ...acrossSplit, parameters: { ...acrossSplit.parameters, direction: [0, 1, 0] } }])} />);
+    expect(screen.getByText(/presses on one side of its direction only/)).toBeTruthy();
+    expect(screen.queryByText(/Pressure up to/)).toBeNull();
+  });
+
+  test("on both halves of a hole moves to another hole as a whole", () => {
+    const next = [half("next right", 1), half("next left", -1)].map((item): DisplayFace => ({ ...item, center: [item.center[0] + 10, 0, 0] }));
+    const part = { ...holed, faces: [...holed.faces, ...next] };
+    const both = { ...acrossSplit, selectionRefs: ["s-left"] };
+    const onUpdateLoad = vi.fn();
+    const onPreviewLoadEdit = vi.fn();
+    const panel = (selectedFace: DisplayFace | null) => <Bearing displayModel={part} study={holedStudy([both], part.faces)} selectedFace={selectedFace} openEntryId="L1" onUpdateLoad={onUpdateLoad} onPreviewLoadEdit={onPreviewLoadEdit} />;
+    const { rerender } = render(panel(null));
+    const form = within(screen.getByRole("group", { name: "L1 load editor" }));
+    expect(form.queryByRole("button", { name: "Add it" })).toBeNull();
+    rerender(panel(next[0]!));
+    expect(form.getByText("Selected Hole next right (moves here when saved)")).toBeTruthy();
+    expect(form.queryByRole("alert")).toBeNull();
+    expect(onPreviewLoadEdit.mock.lastCall?.[0]).toMatchObject({ selectionRef: "s-next right", parameters: { applicationPoint: next[0]!.center } });
+    expect(onPreviewLoadEdit.mock.lastCall?.[0]).not.toHaveProperty("selectionRefs");
+    fireEvent.click(form.getByRole("button", { name: "Add it" }));
+    expect(onPreviewLoadEdit.mock.lastCall?.[0]).toMatchObject({ selectionRef: "s-next right", selectionRefs: ["s-next left"] });
+    fireEvent.click(form.getByRole("button", { name: "Save" }));
+    expect(onUpdateLoad.mock.lastCall?.[0].selectionRefs).toEqual(["s-next left"]);
+    expect(onUpdateLoad.mock.lastCall?.[1]).toBe(next[0]);
+  });
+
+  test("a face added for another hole is given up with the move to it", () => {
+    const next = [half("next right", 1), half("next left", -1)].map((item): DisplayFace => ({ ...item, center: [item.center[0] + 10, 0, 0] }));
+    const part = { ...holed, faces: [...holed.faces, ...next] };
+    const onPreviewLoadEdit = vi.fn();
+    const panel = (selectedFace: DisplayFace | null) => <Bearing displayModel={part} study={holedStudy([acrossSplit], part.faces)} selectedFace={selectedFace} openEntryId="L1" onPreviewLoadEdit={onPreviewLoadEdit} />;
+    const { rerender } = render(panel(null));
+    rerender(panel(next[0]!));
+    fireEvent.click(button("Add it"));
+    expect(onPreviewLoadEdit.mock.lastCall?.[0]).toMatchObject({ selectionRef: "s-next right", selectionRefs: ["s-next left"] });
+    // Escape leaves no face picked; a click on the load's own hole gives the move up too.
+    for (const picked of [null, right]) {
+      rerender(panel(picked));
+      expect(button("Add it")).toBeTruthy();
+      expect(onPreviewLoadEdit.mock.lastCall?.[0]).toEqual(acrossSplit);
+    }
+    fireEvent.click(button("Add it"));
+    expect(onPreviewLoadEdit.mock.lastCall?.[0]).toEqual({ ...acrossSplit, selectionRefs: ["s-left"] });
+  });
+
+  test("on a face whose axis is not known does not ask for the value it has", () => {
+    const { surfaceAxis: _axis, surfaceRadius: _radius, surfaceLength: _length, ...older } = right;
+    render(<Bearing displayModel={{ ...holed, faces: [top, older] }} selectedFace={older} />);
+    expect(screen.queryByText(/Enter a value/)).toBeNull();
+    fireEvent.change(screen.getByRole("textbox", { name: "Force" }), { target: { value: "" } });
+    expect(screen.getByText("Enter a value to see the highest pressure.")).toBeTruthy();
   });
 });
 
@@ -453,10 +771,9 @@ describe("the factors of a load combination", () => {
 
   test("a minus sign typed first is not replaced by a zero", () => {
     const { stored, factor } = show();
-    // A number field reports "-" as no value until a digit follows. It was stored as 0 and the
-    // field rewritten to "0", so the digits typed next became a positive factor.
+    // It was stored as 0 and the field rewritten to "0", so the digits typed next became a positive factor.
     fireEvent.change(factor, { target: { value: "-" } });
-    expect(factor.value).toBe("");
+    expect(factor.value).toBe("-");
     expect(stored).not.toHaveBeenCalled();
     fireEvent.change(factor, { target: { value: "-1.5" } });
     fireEvent.blur(factor);

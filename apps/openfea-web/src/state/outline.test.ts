@@ -1,6 +1,7 @@
 import type { Study } from "@openfea/schema";
 import { describe, expect, test } from "vitest";
 import { newConnection } from "../connections";
+import { studyDiagnostics } from "../runReadiness";
 import { createDocumentActions } from "./documentActions";
 import { nextSection, outlineRows, type OutlineRow } from "./outline";
 import { resultSessionReducer } from "./resultSession";
@@ -68,6 +69,22 @@ describe("the outline", () => {
     expect(row(`load:${study().loads[0]!.id}`).status).toBe("none");
     expect(row("step:loads").status).toBe("problem");
     expect(rows().find((item) => item.target.kind === "study")).toMatchObject({ status: "problem", note: "1 to complete" });
+  });
+
+  test("marks a bearing load that its face cannot take, before a run stops on it", async () => {
+    const { row, edit, study, store, select } = await outlined();
+    const [load] = study().loads;
+    const missing = () => select.missingRunItems(store.getState());
+    expect(missing()).toEqual([]);
+    edit(({ loads }) => ({ loads: [{ ...loads[0]!, type: "bearing_load", parameters: { ...loads[0]!.parameters, label: "L1" } }] }));
+    const note = "Bearing load L1: A bearing load needs a round hole or a round pin. Pick the inside of a hole or the outside of a pin.";
+    expect(row(`load:${load!.id}`)).toMatchObject({ status: "problem", note });
+    expect(row("step:loads")).toMatchObject({ status: "problem", note });
+    expect(select.readiness(store.getState()).find(({ label }) => label === "Load added")).toMatchObject({ done: false, blockers: [note] });
+    expect(missing()).toEqual(["Load added"]);
+    expect(select.canRun(store.getState())).toBe(false);
+    // A study that takes no loads is not held up by one it does not use.
+    expect(studyDiagnostics({ ...study(), type: "modal_analysis" } as Study, [], { displayModel: store.getState().document.displayModel }).filter(({ id }) => id.startsWith("bearing-load"))).toEqual([]);
   });
 
   test("a mesh that is not there yet is not something to complete: the run builds it", async () => {

@@ -57,6 +57,8 @@ export type StepFaceRecord = {
     /** True when the face normals point toward the cylinder axis (a hole wall). */
     interior: boolean;
   };
+  /** Present for a `curved` face that is part of a cylinder: half of a split hole, or a rounded edge. */
+  partialCylinder?: StepFaceRecord["cylinder"];
   /** Quantized area/centroid/normal digest; survives re-tessellation. */
   fingerprint: string;
 };
@@ -91,6 +93,8 @@ const PLANAR_NORMAL_DOT_TOLERANCE = 1e-6;
 const CYLINDER_NORMAL_AXIS_TOLERANCE = 1e-3;
 const CYLINDER_RADIUS_RELATIVE_TOLERANCE = 0.02;
 const CYLINDER_MIN_NORMAL_VARIATION = 0.05;
+/** Largest distance of a corner from the circle of a split hole or a rounded side, relative to its radius. */
+const PARTIAL_CYLINDER_TOLERANCE = 0.01;
 const HOLE_WALL_PICK_RADIUS_FACTOR = 0.82;
 const HOLE_CAP_NORMAL_ALIGNMENT_MIN = 0.95;
 const HOLE_CAP_AREA_RELATIVE_TOLERANCE = 0.25;
@@ -636,6 +640,7 @@ function faceRecordForRange(
     avgNormal,
     surfaceType: surface.surfaceType,
     ...(surface.cylinder ? { cylinder: surface.cylinder } : {}),
+    ...(surface.partialCylinder ? { partialCylinder: surface.partialCylinder } : {}),
     fingerprint: stepFaceFingerprint(area, centroid, avgNormal)
   };
 }
@@ -647,7 +652,7 @@ function classifyStepSurface(
   triangleNormals: [number, number, number][],
   triangleCenters: [number, number, number][],
   triangleAreas: number[]
-): Pick<StepFaceRecord, "surfaceType" | "cylinder"> {
+): Pick<StepFaceRecord, "surfaceType" | "cylinder" | "partialCylinder"> {
   const reference = triangleNormals[0];
   if (!reference) return { surfaceType: "curved" };
 
@@ -701,7 +706,9 @@ function classifyStepSurface(
     !(length > GEOMETRY_EPSILON) ||
     radiusSpread / radius > CYLINDER_RADIUS_RELATIVE_TOLERANCE
   ) {
-    return { surfaceType: "curved" };
+    // The centroid is on the axis only when the face goes all the way round.
+    const part = fitPartialCylinder(mesh, range, centroid, axis, triangleNormals, triangleCenters);
+    return { surfaceType: "curved", ...(part && length > GEOMETRY_EPSILON ? { partialCylinder: { axis, length, ...part } } : {}) };
   }
 
   let radialNormalAgreement = 0;
@@ -720,6 +727,50 @@ function classifyStepSurface(
     surfaceType: "cylindrical",
     cylinder: { axis, radius, length, interior }
   };
+}
+
+/** Half of a split hole, or a rounded side: the circle through its corners, seen along the axis. */
+function fitPartialCylinder(
+  mesh: StepFaceRegistryMesh,
+  range: { first: number; last: number },
+  origin: [number, number, number],
+  axis: [number, number, number],
+  triangleNormals: [number, number, number][],
+  triangleCenters: [number, number, number][]
+): { radius: number; interior: boolean } | undefined {
+  // Every normal is across the axis here.
+  const first = triangleNormals[0]!;
+  const second = cross3(axis, first);
+  const flat = (point: [number, number, number]): [number, number] => {
+    const relative = subtract3(point, origin);
+    return [dot3(relative, first), dot3(relative, second)];
+  };
+  const points: [number, number][] = [];
+  for (let triangle = range.first; triangle <= range.last; triangle += 1) {
+    for (let corner = 0; corner < 3; corner += 1) points.push(flat(trianglePoint(mesh, triangle, corner)));
+  }
+  // Least squares for x² + y² = 2ax + 2by + c. The means are taken out, which leaves two unknowns.
+  const mean = (values: number[]) => values.reduce((total, value) => total + value, 0) / values.length;
+  const [mx, my] = [mean(points.map(([x]) => x)), mean(points.map(([, y]) => y))];
+  let [xx, xy, yy, xs, ys] = [0, 0, 0, 0, 0];
+  for (const [px, py] of points) {
+    const [x, y] = [px - mx, py - my];
+    const square = x * x + y * y;
+    xx += x * x; xy += x * y; yy += y * y; xs += x * square; ys += y * square;
+  }
+  const determinant = xx * yy - xy * xy;
+  if (!(determinant > 1e-12 * (xx + yy) ** 2)) return undefined;
+  const center: [number, number] = [mx + (xs * yy - ys * xy) / (2 * determinant), my + (ys * xx - xs * xy) / (2 * determinant)];
+  const distances = points.map(([x, y]) => Math.hypot(x - center[0], y - center[1]));
+  const radius = mean(distances);
+  if (!(radius > GEOMETRY_EPSILON) || distances.some((distance) => Math.abs(distance - radius) > PARTIAL_CYLINDER_TOLERANCE * radius)) return undefined;
+  const outward = triangleNormals.map((normal, index) => {
+    const [x, y] = flat(triangleCenters[index]!);
+    return (dot3(normal, first) * (x - center[0]) + dot3(normal, second) * (y - center[1])) / Math.hypot(x - center[0], y - center[1]);
+  });
+  // An S-shaped side is hollow in one part and round in the other.
+  if (outward.every((value) => value > 0.9)) return { radius, interior: false };
+  return outward.every((value) => value < -0.9) ? { radius, interior: true } : undefined;
 }
 
 function dot3(left: [number, number, number], right: [number, number, number]): number {
@@ -767,11 +818,12 @@ function displayFaceForRecord(face: StepFaceRecord, scale: number, offset: [numb
     area: face.area,
     surfaceType: face.surfaceType
   };
-  if (face.cylinder) {
-    displayFace.surfaceAxis = [...face.cylinder.axis];
-    displayFace.surfaceRadius = face.cylinder.radius * scale;
-    displayFace.surfaceLength = face.cylinder.length * scale;
-    displayFace.interiorSurface = face.cylinder.interior;
+  const cylinder = face.cylinder ?? face.partialCylinder;
+  if (cylinder) {
+    displayFace.surfaceAxis = [...cylinder.axis];
+    displayFace.surfaceRadius = cylinder.radius * scale;
+    displayFace.surfaceLength = cylinder.length * scale;
+    displayFace.interiorSurface = cylinder.interior;
   }
   return displayFace;
 }

@@ -1,7 +1,10 @@
-import { STUDY_TYPES, validateStudy, type StudyStep, type StudyTerms, type StudyValidationContext } from "@openfea/study-core";
+import { boundaryEntryName, diagnostic, LOAD_DEFINITIONS, STUDY_TYPES, validateStudy, type StudyDiagnostic, type StudyStep, type StudyTerms, type StudyValidationContext } from "@openfea/study-core";
 import type { CustomMaterial, DisplayModel, Project, Study } from "@openfea/schema";
+import { bearingProblem } from "./bearingFaces";
 import { isPreviewOnlyGeometry, PREVIEW_ONLY_GEOMETRY_NOTICE } from "./geometryFormats";
+import { storedLoadDirectionVector } from "./loadPreview";
 import { stepGeometryMetadataForProject, stepGeometryNeedsRepair } from "./stepGeometryState";
+import { displayFacesForEntry } from "./supportDescriptions";
 
 export interface RunReadinessItem {
   /** Stable row key (the stepper maps rows to steps by it); not always the copy shown. */
@@ -54,7 +57,8 @@ export function studyHasGeneratedMesh(study: Pick<Study, "meshSettings">): boole
  * - @openfea/schema (zod Study/Project shape): rejects malformed payloads at
  *   parse time; never emits readiness diagnostics.
  * - @openfea/study-core validateStudy (domain readiness): every problem a user
- *   can fix before the run, shown in the rows below.
+ *   can fix before the run, shown in the rows below. `studyDiagnostics` adds the
+ *   ones that need the faces of the part, which a study does not hold.
  * - @openfea/core validateModelJson (Core-model validity) + adapter
  *   openFeaCoreEligibility/buildOpenFeaCoreModelForStudy (routing): their
  *   throws surface at run time via the run-error path, not readiness. Every
@@ -74,6 +78,21 @@ type ReadinessRow = (typeof READINESS_ROWS)[number];
 
 const ROW_FOR_STEP: Partial<Record<StudyStep, ReadinessRow>> = Object.fromEntries(READINESS_ROWS.map((row) => [row.step, row]));
 
+export interface PartContext extends StudyValidationContext {
+  displayModel?: DisplayModel | null;
+}
+
+/** The problems of a study, with those that only the faces of the part show. */
+export function studyDiagnostics(study: Study, customMaterials: readonly CustomMaterial[] = [], { displayModel, ...context }: PartContext = {}): StudyDiagnostic[] {
+  const partFaces = displayModel?.faces ?? [];
+  return [...validateStudy(study, customMaterials, context), ...study.loads.flatMap((load) => {
+    // Any other load of this kind is refused for its study already.
+    if (!LOAD_DEFINITIONS[load.type].acrossCylinder || !STUDY_TYPES[study.type].loadTypes.some((type) => type === load.type)) return [];
+    const problem = bearingProblem(displayFacesForEntry(study, displayModel ?? undefined, load), storedLoadDirectionVector(load), partFaces);
+    return problem ? [diagnostic("loads", `bearing-load-face-${load.id}`, `Bearing load ${boundaryEntryName(load)}: ${problem}`, load.id)] : [];
+  })];
+}
+
 /**
  * The Run gate, derived from the domain validator rather than from a parallel
  * set of presence checks.
@@ -83,10 +102,10 @@ const ROW_FOR_STEP: Partial<Record<StudyStep, ReadinessRow>> = Object.fromEntrie
  * knew the rule; nothing called it. Deriving readiness from its diagnostics is
  * what keeps the two from drifting apart again.
  */
-export function readinessForStudy(study: Study | null, customMaterials: readonly CustomMaterial[] = [], context: StudyValidationContext = {}): RunReadinessItem[] {
+export function readinessForStudy(study: Study | null, customMaterials: readonly CustomMaterial[] = [], context: PartContext = {}): RunReadinessItem[] {
   if (!study) return READINESS_ROWS.filter((row) => row.step !== "run" && row.step !== "connections").map((row) => ({ label: row.label, done: false, blockers: [] }));
 
-  const diagnostics = validateStudy(study, customMaterials, context);
+  const diagnostics = studyDiagnostics(study, customMaterials, context);
   if (study.type === "unsupported") {
     return [{ label: "Study valid", displayLabel: "Analysis type supported", done: false, blockers: diagnostics.map((item) => item.message) }];
   }

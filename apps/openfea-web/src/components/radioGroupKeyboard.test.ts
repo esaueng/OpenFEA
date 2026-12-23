@@ -81,9 +81,9 @@ describe("radio group keyboard", () => {
     const material = readFileSync(resolve(__dirname, "panels/MaterialPanel.tsx"), "utf8");
     expect(material).toContain('role="radiogroup" aria-label="Manufacturing process" onKeyDown={handleRadioGroupKeyDown}');
     expect(material).toMatch(/role="radio"\s+aria-checked=\{active\}\s+tabIndex=\{radioTabIndex\(active\)\}/);
-    const boundaryFields = readFileSync(resolve(__dirname, "panels/BoundaryFields.tsx"), "utf8");
-    expect(boundaryFields).toContain('role="radiogroup" aria-label="Direction" onKeyDown={handleRadioGroupKeyDown}');
+    const directionField = readFileSync(resolve(__dirname, "panels/DirectionField.tsx"), "utf8");
+    expect(directionField).toContain('role="radiogroup" aria-label="Direction" onKeyDown={handleRadioGroupKeyDown}');
     // Without a match the first option takes the focus, so the group stays reachable.
-    expect(boundaryFields).toMatch(/role="radio"\s+aria-checked=\{choice === chosen\}\s+tabIndex=\{radioTabIndex\(chosen \? choice === chosen : index === 0\)\}/);
+    expect(directionField).toMatch(/role="radio"\s+aria-checked=\{option === chosen\}\s+tabIndex=\{radioTabIndex\(chosen \? option === chosen : index === 0\)\}/);
   });
 });

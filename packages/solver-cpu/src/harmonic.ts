@@ -95,6 +95,10 @@ export function solveHarmonicResponse(input: CpuSolverInput, request: HarmonicRe
   const normalized = getNormalizedModel(input);
   if (!normalized.ok) return normalized;
   const { model } = normalized;
+  const pushing = model.loads.find((load) => load.type === "bearingLoad" && request.loads.includes(load.name));
+  if (pushing) {
+    return failure("unsupported-model", `Harmonic analysis does not support bearing loads: ${pushing.name} can only push, and a load that swings pulls half of the time.`);
+  }
   const dofs = structuralDofCount(model);
   const limitError = structuralDofLimitError(dofs, boundedStructuralMaxDofs(options.maxDofs));
   if (limitError) return { ok: false, error: limitError };

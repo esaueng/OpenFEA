@@ -1,8 +1,8 @@
-import { createContext, useContext, useRef, useState, type RefObject } from "react";
+import { createContext, useContext, useRef, useState, type KeyboardEvent, type RefObject } from "react";
 import type { NewEntry, OpenEdit, OpenEdits } from "../../state/openEdits";
 import { useIsomorphicLayoutEffect } from "./RightPanelProps";
 
-export const OpenEditsContext = createContext<Pick<OpenEdits, "register"> | null>(null);
+export const OpenEditsContext = createContext<Pick<OpenEdits, "register" | "registerEditor" | "check" | "commit"> | null>(null);
 
 /** Of a radio group, only the option that Tab reaches. */
 const CONTROL = 'input, select, button:not([tabindex="-1"])';
@@ -32,6 +32,32 @@ export function useOpenEdit<Form extends HTMLElement = HTMLElement>(edit: OpenEd
     });
   });
   return form;
+}
+
+/**
+ * The form of an entry that exists. Enter in one of its fields saves it as its
+ * Save button does, or says why it cannot be saved. Spread the result on the form.
+ */
+export function useEntryForm({ changed, problem, save, close }: { changed: boolean; problem: string | null | undefined; save: () => void; close: () => void }): { ref: RefObject<HTMLDivElement | null>; onKeyDown: (event: KeyboardEvent<HTMLDivElement>) => void } {
+  const edits = useContext(OpenEditsContext);
+  const ref = useOpenEdit<HTMLDivElement>(changed ? { commit: save, problem } : null);
+  return {
+    ref,
+    onKeyDown(event) {
+      if (event.key !== "Enter" || event.nativeEvent.isComposing || !(event.target instanceof HTMLInputElement)) return;
+      event.preventDefault();
+      if (!changed) close();
+      else if (edits) edits.commit();
+      else if (!problem) save();
+    }
+  };
+}
+
+/** Once a form is closed its row takes the focus, unless the user has gone on to something outside the form. */
+export function focusRowOfClosedForm(row: () => HTMLElement | undefined): void {
+  const focused = document.activeElement;
+  if (focused && focused !== document.body && !focused.closest(".edit-form")) return;
+  window.requestAnimationFrame(() => row()?.focus());
 }
 
 /**

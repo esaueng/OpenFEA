@@ -37,7 +37,7 @@ type ProjectContent = ReturnType<typeof projectContent>;
  * are made; what the page closes on top of that goes to the journal.
  */
 export function createPersistence(runtime: WorkspaceRuntime, storage: ProjectStorage, shelf: ProjectShelf, hooks: { onSaveFailed: () => void } = { onSaveFailed: () => undefined }) {
-  const { store } = runtime;
+  const { store, edits } = runtime;
   let open: OpenSlot | null = null;
   let unsaved = false;
   /** Saves of the open project that are not finished; the browser drops them when the page closes. */
@@ -237,6 +237,8 @@ export function createPersistence(runtime: WorkspaceRuntime, storage: ProjectSto
      * as it is now; a sample or new project nobody touched is dropped instead.
      */
     leaveProject(): Promise<void> {
+      // A form that was filled in while the next project was still being read.
+      edits.commitUsable();
       const target = open;
       if (!target) return Promise.resolve();
       if (isUntouched(target, store.getState())) {
@@ -289,6 +291,7 @@ export function createPersistence(runtime: WorkspaceRuntime, storage: ProjectSto
         watch(store, (state) => state.preferences.themeMode, writePointer)
       ];
       const journal = () => {
+        edits.commitUsable();
         const state = store.getState();
         const record = open && (unsaved || pendingSaves) ? projectRecordOf(state) : null;
         if (record && open) storage.writeJournal(open.slot, record, isChanged(open, state));

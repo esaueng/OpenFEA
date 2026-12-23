@@ -30,7 +30,7 @@ import {
 import { STUDY_TYPES } from "@openfea/study-core";
 import { loadLabel } from "./entryLabels";
 import { type Vec3 } from "./frames";
-import { PRESSURE_AS_TRACTION_DIAGNOSTIC_ID, thermalSourceOf } from "./studyConditions";
+import { LOAD_DIAGNOSTIC_IDS, thermalSourceOf } from "./studyConditions";
 import { type OpenFeaCoreSolveOutcome } from "./backend";
 import {
   buildOpenFeaCoreModelForStudy,
@@ -649,7 +649,7 @@ export function staticEnvelopeVariant(variants: RunVariantResult[], runId: strin
       provenance: structuralSummaries[0]?.provenance,
       ...(nonlinear ? { nonlinear } : {}),
       diagnostics: [...new Map(structuralSummaries.flatMap((summary) => (summary.diagnostics ?? [])
-        .filter((diagnostic) => diagnostic.id === "partial-convergence" || diagnostic.id === PRESSURE_AS_TRACTION_DIAGNOSTIC_ID)
+        .filter((diagnostic) => diagnostic.id === "partial-convergence" || LOAD_DIAGNOSTIC_IDS.has(diagnostic.id))
         .map((diagnostic) => [diagnostic.message, diagnostic] as const))).values()],
       ...(governingPeak ? { peakLocations: { ...peakLocations.peakLocations, stress: governingPeak } } : peakLocations)
     },

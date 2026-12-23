@@ -24,6 +24,8 @@ export interface CadViewerProps {
   additionalSelectedFaceIds?: readonly string[];
   assignedFaceTints?: ViewerFaceTint[];
   payloadObjectSelectionMode: boolean;
+  /** A click in the mouth of a hole picks its wall, as supports and bearing loads need. */
+  holeWallPicking?: boolean;
   selectedPayloadObject: PayloadObjectSelection | null;
   /** STEP body (`step-object-<n>`) to highlight, e.g. while its material row is hovered. */
   highlightedBodyId?: string | null;

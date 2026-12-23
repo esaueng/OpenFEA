@@ -1,6 +1,6 @@
-import { ProjectSchema, type Study } from "@openfea/schema";
+import { ProjectSchema, type Load, type Study } from "@openfea/schema";
 import { describe, expect, test } from "vitest";
-import { addLoadToStudy, removeLoadFromStudy, updateLoadInStudy, type AddLoadInput } from "./loadCommands";
+import { addLoadToStudy, loadOnHoleFaces, removeLoadFromStudy, updateLoadInStudy, type AddLoadInput } from "./loadCommands";
 import { assignMaterialInStudy } from "./materialCommands";
 import { setMeshSizingInStudy } from "./meshCommands";
 import { updateSolverSettingsInStudy } from "./solverSettings";
@@ -159,6 +159,15 @@ describe("loads", () => {
     const load = { ...study.loads[0]!, selectionRefs: ["selection-base-face"] };
     const { study: next } = updateLoadInStudy({ ...study, loads: [load] }, load, face("face-web-front"));
     expect(next.loads[0]).toEqual({ ...load, selectionRef: "selection-web-face" });
+  });
+
+  test("a bearing load gains faces of its hole, and leaves the faces of the old one behind when it moves", () => {
+    const { selectionRefs: _refs, ...onOneFace } = study.loads[0]!;
+    const load = { ...onOneFace, type: "bearing_load", selectionRefs: ["left"] } as Load;
+    expect(loadOnHoleFaces(load, false, [])).toEqual(load);
+    expect(loadOnHoleFaces(load, false, ["third"]).selectionRefs).toEqual(["left", "third"]);
+    expect(loadOnHoleFaces(load, true, ["next"]).selectionRefs).toEqual(["next"]);
+    expect(loadOnHoleFaces(load, true, [])).not.toHaveProperty("selectionRefs");
   });
 });
 

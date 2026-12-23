@@ -36,6 +36,11 @@ export function pickIntentForModifiers(modifiers: PickModifiers | null | undefin
   return modifiers?.ctrlKey || modifiers?.metaKey ? "toggle" : "replace";
 }
 
+/** A plain click beside the part. A Ctrl-click that misses keeps the faces picked so far. */
+export function isEmptyClick(event: PickModifiers & { type: string }): boolean {
+  return event.type === "click" && pickIntentForModifiers(event) === "replace";
+}
+
 /** Walk through R3F's picked object ancestry to resolve an invisible hole-opening target. */
 export function stepFaceIdFromPickObject(object: Object3D): string | null {
   let current: Object3D | null = object;

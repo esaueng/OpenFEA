@@ -43,10 +43,20 @@ export function useKeepFocus(rootRef: RefObject<HTMLElement | null>, mainRef: Re
     if (isLost()) mainRef.current?.focus({ preventScroll: true });
     document.addEventListener("focusin", remember);
     document.addEventListener("pointerdown", release);
-    const observer = new MutationObserver(restore);
+    // Between two controls the focus is on the page for a moment. Taking it back
+    // then would hold a keyboard user where they are, as at a help mark whose
+    // text goes away when it is left. In the next frame the focus has arrived.
+    let frame = 0;
+    const observer = new MutationObserver(() => {
+      frame ||= window.requestAnimationFrame(() => {
+        frame = 0;
+        restore();
+      });
+    });
     observer.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ["disabled"] });
     return () => {
       observer.disconnect();
+      window.cancelAnimationFrame(frame);
       document.removeEventListener("focusin", remember);
       document.removeEventListener("pointerdown", release);
     };

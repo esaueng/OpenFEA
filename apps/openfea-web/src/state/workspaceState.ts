@@ -1,13 +1,15 @@
 import type { Load, ResultRenderBounds, RunTimingEstimate, Study } from "@openfea/schema";
+import { LOAD_DEFINITIONS, selectionRefsFor } from "@openfea/study-core";
 import type { WorkspaceLogEntry } from "../components/BottomPanel";
-import type { WorkingFaceSelection } from "../components/viewer/selection";
+import { workingSelectionFaceIds, type WorkingFaceSelection } from "../components/viewer/selection";
 import type { CloudBackupPreference } from "../cloudBackup";
 import { EMPTY_CONNECTION_PAIR, type ConnectionPair } from "../connections";
 import type { SampleAnalysisType, SampleModelId } from "../lib/api";
 import type { WasmMeshPhaseProgress } from "../lib/wasmMeshing";
-import type { LoadDirectionLabel, LoadType, PayloadLoadMetadata } from "../loadPreview";
+import type { LoadDirectionChoice, LoadType, PayloadLoadMetadata } from "../loadPreview";
 import type { ModelBody } from "../modelBodies";
 import type { RotationAxis } from "../modelOrientation";
+import { faceSelectionLookup, selectionFaceIds } from "../namedSelections";
 import type { SelectedResultExportFormat } from "../report/selectedResultExport";
 import type { ResultColorScaleSettings } from "../resultColorScale";
 import type { DeformationScaleMode } from "../resultDeformation";
@@ -41,7 +43,9 @@ export interface SelectionState extends WorkingFaceSelection {
 export interface DraftState {
   loadType: LoadType;
   loadValue: number;
-  loadDirection: LoadDirectionLabel;
+  loadDirection: LoadDirectionChoice;
+  /** The load set up here was added, so these settings belong to the study and are no unfinished work. */
+  loadAdded: boolean;
   /** Prescribed temperature in °C. */
   supportTemperature: number;
   payloadPreview: { value: number; metadata: PayloadLoadMetadata } | null;
@@ -210,6 +214,8 @@ export interface WorkspaceState {
   popover: "project" | "outline" | "commands" | "newStudy" | "shortcuts" | "storage" | "gallery" | null;
 }
 
+/** What the form for a new load starts with. */
+export const NEW_LOAD: Pick<DraftState, "loadType" | "loadValue" | "loadDirection" | "loadAdded"> = { loadType: "force", loadValue: 500, loadDirection: "-Z", loadAdded: false };
 export const EMPTY_SELECTION: SelectionState = { primaryFaceId: null, extraRefs: [], namedSelectionId: null, loadPoint: null, payloadObject: null };
 export const IDLE_RUN: RunState = { active: null, progress: 0, phase: "", timing: null, failure: null, leftOut: null };
 export const IDLE_MESH: MeshState = { active: null, failure: null, convergence: null };
@@ -223,9 +229,7 @@ export function initialWorkspaceState(seed: WorkspaceSeed = {}): WorkspaceState 
     navigation: slice({ homeRequested: true, activeStep: "model", openEntry: null }, seed.navigation),
     selection: slice(EMPTY_SELECTION, seed.selection),
     drafts: slice({
-      loadType: "force",
-      loadValue: 500,
-      loadDirection: "-Z",
+      ...NEW_LOAD,
       supportTemperature: 20,
       payloadPreview: null,
       connectionPair: EMPTY_CONNECTION_PAIR,
@@ -322,6 +326,7 @@ export function settleWorkspace(previous: WorkspaceState, next: WorkspaceState):
   if (state.navigation.openEntry) state = settleOpenEntry(state, study);
   if (state.selection !== EMPTY_SELECTION) state = settleSelection(previous, state, study, previousStudy);
   if (state.navigation.activeStep !== "loads" && state.drafts.loadEdit) state = { ...state, drafts: { ...state.drafts, loadEdit: null } };
+  if (state.drafts.loadAdded) state = settleAddedLoad(previous, state, switchedStudy);
   if (state.viewer.probes.length && probeTopology(state) !== probeTopology(previous)) {
     state = { ...state, viewer: { ...state.viewer, probes: [], probeLimitReached: false } };
   }
@@ -362,6 +367,18 @@ function settleResultCurrency(state: WorkspaceState): WorkspaceState {
   return { ...state, results, messages: { ...state.messages, logs } };
 }
 
+/**
+ * After a load was added the form keeps its settings for one more like it. Once
+ * the form is left it starts anew, or the next load would take a type and value
+ * that nobody chose for it.
+ */
+function settleAddedLoad(previous: WorkspaceState, state: WorkspaceState, switchedStudy: boolean): WorkspaceState {
+  const [was, is] = [previous.drafts, state.drafts];
+  if (switchedStudy || state.navigation.activeStep !== "loads") return { ...state, drafts: { ...is, ...NEW_LOAD } };
+  const changed = is.loadType !== was.loadType || is.loadValue !== was.loadValue || is.loadDirection !== was.loadDirection;
+  return changed ? { ...state, drafts: { ...is, loadAdded: false } } : state;
+}
+
 /** Not every study has loads, and only an assembly has connections. */
 function settleStep(state: WorkspaceState, study: Study): WorkspaceState {
   const activeStep = shownStep(state.navigation.activeStep, study, state.viewer.modelBodies.length);
@@ -380,6 +397,8 @@ function settleConnectionPair(state: WorkspaceState, study: Study | null, previo
 function settleStudySwitch(state: WorkspaceState): WorkspaceState {
   return {
     ...state,
+    // A copied study has entries with the same ids.
+    navigation: { ...state.navigation, openEntry: null },
     selection: EMPTY_SELECTION,
     viewer: { ...state.viewer, showWorstMeshElements: false, highlightedBodyId: null, captureViewMode: null },
     playback: { ...state.playback, frameIndex: 0, framePosition: 0, ordinalPosition: 0, playing: false }
@@ -419,12 +438,23 @@ function settleResultView(state: WorkspaceState): WorkspaceState {
 function settleSelection(previous: WorkspaceState, state: WorkspaceState, study: Study | null, previousStudy: Study | null): WorkspaceState {
   let { selection } = state;
   const entryCount = (item: Study | null) => (item?.constraints.length ?? 0) + (item?.loads.length ?? 0);
-  // An Add used the additional faces, and another step starts its own list.
-  const listSpent = (state.navigation.activeStep !== previous.navigation.activeStep && !state.navigation.openEntry)
-    || (study?.id === previousStudy?.id && entryCount(study) > entryCount(previousStudy));
+  const { activeStep } = state.navigation;
+  // A bearing load acts on its hole as a whole. Half of one, left behind by an Add, would be refused in the form.
+  const wholeHole = activeStep === "loads" && LOAD_DEFINITIONS[state.drafts.loadType].acrossCylinder;
+  // An Add used the additional faces, and another step starts its own list. The rest of a hole goes once the type changes.
+  const listSpent = (activeStep !== previous.navigation.activeStep && !state.navigation.openEntry)
+    || (!wholeHole && study?.id === previousStudy?.id && entryCount(study) > entryCount(previousStudy))
+    || (!wholeHole && LOAD_DEFINITIONS[previous.drafts.loadType].acrossCylinder && study !== null && carriesBearingLoad(study, selection));
   if (listSpent && (selection.extraRefs.length || selection.namedSelectionId)) selection = { ...selection, extraRefs: [], namedSelectionId: null };
   if (state.drafts.loadType !== "gravity" && selection.payloadObject) selection = { ...selection, payloadObject: null };
   return selection === state.selection ? state : { ...state, selection };
+}
+
+/** Whether the picked faces are those of bearing loads the study has already. */
+function carriesBearingLoad(study: Study, selection: SelectionState): boolean {
+  const loadedRefs = study.loads.filter(({ type }) => LOAD_DEFINITIONS[type].acrossCylinder).flatMap(selectionRefsFor);
+  const loadedIds = new Set(loadedRefs.flatMap((ref) => selectionFaceIds(study, ref)));
+  return workingSelectionFaceIds(selection, faceSelectionLookup(study)).every((faceId) => loadedIds.has(faceId));
 }
 
 /** Probes resolve by index into one run's surface mesh, so they cannot outlive it. */

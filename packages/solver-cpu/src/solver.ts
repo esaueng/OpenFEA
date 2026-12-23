@@ -155,12 +155,14 @@ export function solveStaticLinearTet4Cpu(
   }
 }
 
-function hasAdvancedLoadPrimitives(model: NormalizedOpenFEAModel, loadNames: string[]): boolean {
+/** Legacy result bundles omit assembly detail; expose it only for the new primitives that require balance diagnostics. */
+export function hasAdvancedLoadPrimitives(model: NormalizedOpenFEAModel, loadNames: string[]): boolean {
   const selected = new Set(loadNames);
   return model.loads.some((load) => selected.has(load.name) && (
     load.type === "surfaceTraction"
     || load.type === "bodyForceDensity"
     || load.type === "remoteForce"
+    || load.type === "bearingLoad"
     || load.type === "equivalentBoltPreload"
   ));
 }

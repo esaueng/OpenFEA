@@ -241,7 +241,7 @@ export const SETTING_HELP: Record<SettingHelpId, SettingHelp> = {
   },
   loadType: {
     title: "Load type",
-    body: "Force is a total, shared over the face by area. Pressure and surface traction are force per area. Payload mass is the weight of a carried object. Body force is force per volume. Remote force acts at a point away from the face. Bolt preload clamps two faces together. Thermal studies use heat flux through a face and heat generation inside a body.",
+    body: "Force is a total, shared over the face by area. Pressure and surface traction are force per area. Payload mass is the weight of a carried object. Body force is force per volume. A bearing load is a pin that presses on one side of a round hole. Remote force acts at a point away from the face. Bolt preload clamps two faces together. Thermal studies use heat flux through a face and heat generation inside a body.",
     visual: "load"
   },
   loadMagnitude: {
@@ -251,7 +251,7 @@ export const SETTING_HELP: Record<SettingHelpId, SettingHelp> = {
   },
   loadDirection: {
     title: "Direction",
-    body: "Into face pushes on the face and Out of face pulls on it. Along axis follows a global axis: with Z up, -Z is down. A pressure is always square to the face, so it only goes into or out of it.",
+    body: "Into face pushes on the face and Out of face pulls on it. Along axis follows a global axis, where -Z is down with Z up, or any direction you give as X, Y and Z. A pressure is always square to the face, so it only goes into or out of it.",
     visual: "axis"
   },
   loadCases: {

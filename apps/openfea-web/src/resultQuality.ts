@@ -1,3 +1,4 @@
+import { LOAD_DIAGNOSTIC_IDS } from "@openfea/core-adapter";
 import { SIGNIFICANT_RELATIVE_RESIDUAL, classifyResultProvenance, isBucklingResultSummary, isModalResultSummary, isModeShapeResultSummary, isStructuralResultSummary, isThermalResultSummary } from "@openfea/schema";
 import type { DisplayModel, FailureAssessment, FrequencyResponseSummary, MeshConvergenceRecord, ModalMassParticipation, NonlinearSummary, Project, ResultSummary, RunVariantRef, SolveRecord, StructuralResultSummary, Study } from "@openfea/schema";
 import { drivenByImposedMotion } from "@openfea/study-core";
@@ -12,7 +13,7 @@ export type QualityStatus = "pass" | "check" | "concern";
 export type QualityRemedy = "finer_mesh" | "convergence_check";
 
 export interface QualityLine {
-  id: "source" | "record" | "mesh" | "shape" | "equilibrium" | "residual" | "displacement_size" | "stress_jump" | "energy_error" | "convergence" | "peak_location" | "time_step" | "modes" | "effective_mass" | "load_carried" | "contact" | "contact_settled" | "peak_in_sweep";
+  id: "source" | "record" | "mesh" | "shape" | "equilibrium" | "residual" | "displacement_size" | "stress_jump" | "energy_error" | "convergence" | "peak_location" | "time_step" | "modes" | "effective_mass" | "load_applied" | "load_carried" | "contact" | "contact_settled" | "peak_in_sweep";
   label: string;
   value: string;
   status: QualityStatus;
@@ -74,6 +75,7 @@ export function assessResultQuality(input: ResultQualityInput): ResultQuality {
     ...(isModeShapeResultSummary(summary) ? [modesLine(summary.requestedModeCount, summary.convergedModeCount)] : []),
     ...(isModalResultSummary(summary) && summary.massParticipation?.modes.length ? [effectiveMassLine(summary.massParticipation)] : []),
     ...displacementSizeLines(input),
+    ...loadNoteLines(summary),
     ...(isStructuralResultSummary(summary) && summary.nonlinear ? nonlinearLines(summary.nonlinear) : []),
     ...(isStructuralResultSummary(summary) && summary.frequencyResponse ? [sweepLine(summary.frequencyResponse)] : []),
     convergenceLine(input)
@@ -313,6 +315,14 @@ function displacementSizeLines({ summary, displayModel, study }: ResultQualityIn
       concern: "The part moves too far for equations written for the undeformed shape, so the result does not show where it ends up. Check the size and unit of the loads, the material and the supports."
     }[status] + (travels && status !== "pass" ? " Movement of the part as a whole counts here too, but does no harm to the result unless the part turns." : "")
   }];
+}
+
+/** What the solver assumed about a load, such as half of a symmetric part under a bearing load. */
+function loadNoteLines({ diagnostics = [] }: ResultSummary): QualityLine[] {
+  const notes = [...new Set(diagnostics.filter(({ id }) => LOAD_DIAGNOSTIC_IDS.has(id)).map(({ message }) => message))];
+  return notes.length
+    ? [{ id: "load_applied", label: "How the loads were applied", value: notes.length === 1 ? "1 note" : `${notes.length} notes`, status: "check", detail: notes.join(" ") }]
+    : [];
 }
 
 function modesLine(requested: number, converged: number): QualityLine {

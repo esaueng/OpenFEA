@@ -1,7 +1,7 @@
 import { bodyLabelForId, manufacturingProcessForId, normalizeManufacturingParameters, resolveMaterial } from "@openfea/materials";
 import type { DisplayModel, Load, LoadCase, Project, RunHistoryRecord, RunSetupItem, Study } from "@openfea/schema";
 import { LOAD_DEFINITIONS, loadProfileLabel, selectionRefsFor, STUDY_TYPES } from "@openfea/study-core";
-import { directionLabelForLoad, unitsForLoadType } from "./loadPreview";
+import { storedDirectionText, unitsForLoadType } from "./loadPreview";
 import { manufacturingSettingsLabel } from "./manufacturingText";
 import { geometryInputs, inputsDigest, runInputsSignature, thermalStudiesRead } from "./state/runInputs";
 import { displayFacesForEntry, supportDescription } from "./supportDescriptions";
@@ -106,13 +106,13 @@ function loadTexts(inputs: RunSetupInputs, unitSystem: UnitSystem): SetupText[] 
   const thermalStudies = thermalStudiesRead(project, study);
   return study.loads.map((load, index) => {
     const thermalStudy = thermalStudies.find((candidate) => candidate.id === load.parameters.sourceStudyId);
-    const face = displayFacesForEntry(study, displayModel, load)[0];
+    const face = LOAD_DEFINITIONS[load.type].acrossCylinder ? undefined : displayFacesForEntry(study, displayModel, load)[0];
     return {
       key: `load:${load.id}`,
       label: storedEntryLabel(load) ?? `L${index + 1}`,
       parts: [
         loadText(load, unitSystem),
-        LOAD_DEFINITIONS[load.type].controls.includes("direction") ? directionText(directionLabelForLoad(load, displayModel, face)) : "",
+        LOAD_DEFINITIONS[load.type].controls.includes("direction") ? directionText(storedDirectionText(load, displayModel, face)) : "",
         thermalStudy ? thermalStudy.name : selectionNames(study, load)
       ],
       source: {

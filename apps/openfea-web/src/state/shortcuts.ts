@@ -9,10 +9,15 @@ export interface ShortcutActions {
   undo: () => void;
   redo: () => void;
   fitView: () => void;
-  /** Stores what is open in a form, and names a new entry that is left behind; false when an edit cannot be used as it is. */
-  finishStep: () => boolean;
   goToStep: (step: StepId) => void;
+  clearPicks: () => void;
 }
+
+/** Boxes and sliders, which have no use for Escape or Undo of their own, as a field with text has. */
+const WITHOUT_TEXT = ':is([type="checkbox"], [type="radio"], [type="range"])';
+
+/** What Escape closes first. */
+const CLOSED_BY_ESCAPE = '[role="dialog"], [role="menu"], [role="tooltip"]';
 
 /** Listens for the workspace's keys. Every key acts on the state at the moment it is pressed. */
 export function listenForShortcuts({ store }: WorkspaceRuntime, actions: ShortcutActions, target: Window = window): () => void {
@@ -21,23 +26,30 @@ export function listenForShortcuts({ store }: WorkspaceRuntime, actions: Shortcu
     if (!state.document.project || !state.document.displayModel) return;
     const key = event.key.toLowerCase();
     const editing = isEditableShortcutTarget(event.target as HTMLElement | null);
+    const inDialog = target.document.querySelector('[role="dialog"]') !== null;
+    const hasOwnUndo = editing && !(event.target as HTMLElement).matches(`select, ${WITHOUT_TEXT}`);
     if (event.metaKey || event.ctrlKey) {
       // Saving works even while typing, so the request is never silently dropped.
       if (key === "s") {
         event.preventDefault();
         actions.saveToFile();
-      } else if (key === "k" && !state.navigation.homeRequested && !target.document.querySelector('[role="dialog"]')) {
+      } else if (key === "k" && !state.navigation.homeRequested && !inDialog) {
         event.preventDefault();
         actions.openCommands();
-      } else if (!editing && !state.navigation.homeRequested && (key === "z" || (key === "y" && event.ctrlKey))) {
+      } else if (!hasOwnUndo && !state.navigation.homeRequested && !inDialog && (key === "z" || (key === "y" && event.ctrlKey))) {
         event.preventDefault();
         if (key === "y" || event.shiftKey) actions.redo();
         else actions.undo();
       }
       return;
     }
+    if (key === "escape") {
+      const needsKey = editing && !(event.target as HTMLElement).matches(WITHOUT_TEXT);
+      if (!needsKey && !state.navigation.homeRequested && !state.popover && !target.document.querySelector(CLOSED_BY_ESCAPE)) actions.clearPicks();
+      return;
+    }
     // Single keys can be switched off (WCAG 2.1.4) and never reach behind a dialog.
-    if (event.altKey || editing || state.navigation.homeRequested || !state.preferences.singleKeyShortcuts || target.document.querySelector('[role="dialog"]')) return;
+    if (event.altKey || editing || state.navigation.homeRequested || !state.preferences.singleKeyShortcuts || inDialog) return;
     if (key === "h") {
       event.preventDefault();
       actions.fitView();
@@ -47,8 +59,6 @@ export function listenForShortcuts({ store }: WorkspaceRuntime, actions: Shortcu
     const step = study && stepForShortcut(key, state.navigation.activeStep, visibleSteps(study, state.viewer.modelBodies.length));
     if (!step) return;
     event.preventDefault();
-    // N does what the Next button does; B only leaves, as a click in the outline does.
-    if (key === "n" && !actions.finishStep()) return;
     actions.goToStep(step);
   }
   target.addEventListener("keydown", handle);

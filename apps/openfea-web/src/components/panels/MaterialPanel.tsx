@@ -1,6 +1,6 @@
 /* Step panel extracted from RightPanel.tsx: file move only, no behavior change.
    Shared contracts live in ./RightPanelProps; panels never import each other. */
-import { useEffect, useMemo, useState } from "react";
+import { useContext, useEffect, useMemo, useState } from "react";
 
 import { AlertTriangle, Atom, Check, ChevronRight, Factory, Layers3, Wrench } from "lucide-react";
 
@@ -8,7 +8,7 @@ import { compatibleManufacturingProcessesFor, defaultManufacturingParametersFor,
 
 import type { Study } from "@openfea/schema";
 
-import { inferGlobalCriticalPrintAxis, MATERIAL_PROPERTIES, STUDY_TYPES, type MaterialProperty } from "@openfea/study-core";
+import { inferGlobalCriticalPrintAxis, MATERIAL_PROPERTIES, STUDY_TYPES, type MaterialProperty, type NumberLimits } from "@openfea/study-core";
 
 import { displayUnitText, formatDensity, formatMaterialProperty, formatMaterialStress } from "../../unitDisplay";
 
@@ -16,14 +16,18 @@ import { MaterialLibraryModal } from "../SimulationWorkflow";
 import { handleRadioGroupKeyDown, radioTabIndex } from "../radioGroupKeyboard";
 
 import type { RightPanelProps } from "./RightPanelProps";
-import { useOpenEdit } from "./useOpenEdit";
+import { OpenEditsContext, useOpenEdit } from "./useOpenEdit";
 import { Panel } from "./PanelChrome";
+import { SettingNumberField } from "./solver/SettingNumberField";
 import { EMPTY_PARAMETERS } from "./RightPanelProps";
 import { Callout, HelpLabel, Info, SectionTitle, materialForId } from "./PanelChrome";
 
 /** What the card shows: the properties each kind of analysis reads, then the ones that help choose. */
 const THERMAL_CARD: readonly MaterialProperty[] = ["thermalConductivity", "density", "thermalExpansionCoefficient"];
 const STRUCTURAL_CARD: readonly MaterialProperty[] = ["youngsModulus", "density", "yieldStrength", "poissonRatio", "thermalExpansionCoefficient"];
+
+const INFILL_LIMITS: NumberLimits = { lower: { value: 1 }, upper: { value: 100 } };
+const WALL_LIMITS: NumberLimits = { lower: { value: 1 }, upper: { value: 12 } };
 
 type MaterialAssignment = Study["materialAssignments"][number];
 
@@ -46,9 +50,11 @@ export function MaterialPanel({ project, displayModel, study, onAssignMaterial, 
   const multiBody = modelBodies.length > 1;
   const [activeBodyId, setActiveBodyId] = useState<string | undefined>(undefined);
   const [hoveredBodyId, setHoveredBodyId] = useState<string | null>(null);
+  const edits = useContext(OpenEditsContext);
+  // A number of this body that cannot be read keeps the panel here.
   useEffect(() => {
-    if (selectedBodyId && modelBodies.some((body) => body.id === selectedBodyId)) setActiveBodyId(selectedBodyId);
-  }, [modelBodies, selectedBodyId]);
+    if (selectedBodyId && modelBodies.some((body) => body.id === selectedBodyId) && edits?.check() !== false) setActiveBodyId(selectedBodyId);
+  }, [edits, modelBodies, selectedBodyId]);
   const activeBody = multiBody ? modelBodies.find((body) => body.id === activeBodyId) ?? modelBodies[0] : undefined;
   const currentAssignment = activeBody ? materialAssignmentForBody(study.materialAssignments, activeBody.id) : study.materialAssignments[0];
   const inheritsModelMaterial = Boolean(activeBody && currentAssignment && !currentAssignment.bodyId);
@@ -118,12 +124,14 @@ export function MaterialPanel({ project, displayModel, study, onAssignMaterial, 
         ? `Not applied yet · assigned material “${currentAssignment.materialId}” is unknown`
         : "Not applied yet · no material assigned";
 
-  // Leaving without Apply used to be silent and only surfaced at Run as
-  // "Material assigned" (2026-09 review F3).
-  const unapplied = [...openChoices.filter((item) => item.bodyId !== choice.bodyId), choice].filter((item) => !isApplied(item, materials));
-  useOpenEdit(unapplied.length ? { commit: () => apply(unapplied) } : null);
+  // A choice is kept without Apply, but nothing is assigned that nobody chose: what the panel shows before is only a suggestion.
+  const unapplied = openChoices.filter((item) => !isApplied(item, materials));
+  useOpenEdit(unapplied.length ? { commit: () => assign(unapplied) } : null);
 
-  function apply(chosen: readonly MaterialChoice[]) {
+  /** While a number below cannot be read, the parameters still hold the last one that could, or the digits before a wrong unit. */
+  const numbersRead = () => edits?.check() !== false;
+
+  function assign(chosen: readonly MaterialChoice[]) {
     setChoices(openChoices.filter((item) => !chosen.includes(item)));
     for (const { materialId, parameters, bodyId } of chosen) {
       onAssignMaterial(materialId, manufacturingParametersForAssignment(materialForId(materialId, materials)!, parameters), bodyId ? { bodyId } : undefined);
@@ -154,16 +162,21 @@ export function MaterialPanel({ project, displayModel, study, onAssignMaterial, 
     });
   }
 
+  function openBody(bodyId: string): boolean {
+    if (bodyId !== activeBody?.id && !numbersRead()) return false;
+    setActiveBodyId(bodyId);
+    return true;
+  }
+
   function handleBodyMaterialPick(bodyId: string, materialId: string) {
     const material = materialForId(materialId, materials);
-    if (!material) return;
+    if (!material || !openBody(bodyId)) return;
     const existing = study.materialAssignments.find((assignment) => assignment.bodyId === bodyId);
     const previousProcessId = existing?.materialId === materialId ? undefined : normalizeManufacturingParameters(material, existing?.parameters ?? {}).manufacturingProcessId;
     const processId = previousProcessId && isManufacturingProcessCompatible(material, previousProcessId) ? previousProcessId : defaultManufacturingProcessIdFor(material);
     const parameters = existing?.materialId === materialId
       ? normalizeManufacturingParameters(material, existing.parameters ?? {})
       : defaultManufacturingParametersFor(material, processId);
-    setActiveBodyId(bodyId);
     setChoices(openChoices.filter((item) => item.bodyId !== bodyId));
     onAssignMaterial(materialId, manufacturingParametersForAssignment(material, parameters), { bodyId });
   }
@@ -202,7 +215,7 @@ export function MaterialPanel({ project, displayModel, study, onAssignMaterial, 
                     type="button"
                     aria-pressed={active}
                     aria-label={`Edit ${body.label} material. Current: ${summary}${waitingText ? `. ${waitingText}` : ""}`}
-                    onClick={() => setActiveBodyId(body.id)}
+                    onClick={() => openBody(body.id)}
                     onFocus={() => setHoveredBodyId(body.id)}
                     onBlur={() => setHoveredBodyId(null)}
                   >
@@ -279,32 +292,8 @@ export function MaterialPanel({ project, displayModel, study, onAssignMaterial, 
             <div className={`print-settings-grid ${selectedProcess.settingsKind === "fdm" ? "" : "build-direction-only"}`}>
               {selectedProcess.settingsKind === "fdm" ? (
                 <>
-                  <label className="field">
-                    <HelpLabel helpId="infillDensity">Infill density</HelpLabel>
-                    <span className="input-with-unit">
-                      <input
-                        type="number"
-                        min="1"
-                        max="100"
-                        value={manufacturingParameters.infillDensity ?? 100}
-                        onChange={(event) => updateManufacturingParameters({ infillDensity: Number(event.currentTarget.value) })}
-                      />
-                      <span>%</span>
-                    </span>
-                  </label>
-                  <label className="field">
-                    <HelpLabel helpId="wallCount">Wall count</HelpLabel>
-                    <span className="input-with-unit">
-                      <input
-                        type="number"
-                        min="1"
-                        max="12"
-                        value={manufacturingParameters.wallCount ?? 1}
-                        onChange={(event) => updateManufacturingParameters({ wallCount: Number(event.currentTarget.value) })}
-                      />
-                      <span>walls</span>
-                    </span>
-                  </label>
+                  <SettingNumberField key={`infill-${activeBody?.id}`} label="Infill density" helpId="infillDensity" unit="%" live value={manufacturingParameters.infillDensity ?? 100} limits={INFILL_LIMITS} step={1} onCommit={(infillDensity) => updateManufacturingParameters({ infillDensity })} />
+                  <SettingNumberField key={`walls-${activeBody?.id}`} label="Wall count" helpId="wallCount" unit="walls" integer live value={manufacturingParameters.wallCount ?? 1} limits={WALL_LIMITS} step={1} onCommit={(wallCount) => updateManufacturingParameters({ wallCount })} />
                 </>
               ) : null}
               <label className="field">
@@ -346,12 +335,13 @@ export function MaterialPanel({ project, displayModel, study, onAssignMaterial, 
       )}
 
       {!selectionMatchesAssignment && (
-        <button className="primary wide material-apply-button" type="button" onClick={() => apply([choice])}>
+        <button className="primary wide material-apply-button" type="button" onClick={() => { if (numbersRead()) assign([choice]); }}>
           {choice.bodyId ? <>Apply to {activeBody!.label}</> : <>Apply material &amp; process</>}
         </button>
       )}
       {multiBody && study.materialAssignments.some((assignment) => assignment.bodyId) ? (
         <button className="secondary wide material-apply-all-button" type="button" onClick={() => {
+          if (!numbersRead()) return;
           setChoices([]);
           onAssignMaterial(selectedMaterialId, manufacturingParametersForAssignment(selectedMaterial, manufacturingParameters));
         }}>

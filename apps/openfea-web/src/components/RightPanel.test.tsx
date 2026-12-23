@@ -472,7 +472,7 @@ describe("RightPanel payload mass controls", () => {
 
     const typed = renderPanel("results", { showDeformed: true, deformationScaleMode: { factor: 250 } });
     expect(typed).toMatch(pressed("Factor"));
-    expect(typed).toMatch(/Times the real movement<\/span><span class="input-with-unit"><input type="number"[^>]*value="250"/);
+    expect(typed).toMatch(/Times the real movement<\/span><span class="input-with-unit"><input[^>]* role="spinbutton"[^>]*value="250"/);
 
     expect(renderPanel("results", { showDeformed: false })).not.toContain('aria-label="Deformation scale"');
   });
@@ -679,7 +679,7 @@ describe("RightPanel payload mass controls", () => {
     const modalStudy: Study = { ...study, name: "Modal Analysis", type: "modal_analysis", solverSettings: { modeCount: 6 } };
     const markup = renderPanel("run", { study: modalStudy });
     expect(markup).toContain("Number of modes");
-    expect(markup).toMatch(/type="number"[^>]*min="1" max="30"[^>]*value="6"/);
+    expect(markup).toMatch(/role="spinbutton"[^>]*aria-valuemin="1" aria-valuemax="30"[^>]*value="6"/);
     expect(markup).not.toContain("Load added");
     expect(markup).toContain("<span>Method</span><strong>Block shift-invert eigensolver</strong>");
   });
@@ -2305,10 +2305,10 @@ describe("RightPanel payload mass controls", () => {
 test("hides the add-load workflow while editing and restores load-row focus", () => {
   expect(rightPanelSource).toContain('<div hidden={editingLoadId !== null} {...newLoad}>');
   expect(rightPanelSource).toContain('role="group" aria-label={accessibleName}');
-  expect(rightPanelSource).toContain("window.requestAnimationFrame(() => loadItemRefs.current.get(loadId)?.focus())");
+  expect(rightPanelSource).toContain("focusRowOfClosedForm(() => loadItemRefs.current.get(loadId))");
   // Cancelling the support form used to unmount it with nothing to focus, so
   // focus fell to <body> instead of returning to Edit support.
-  expect(rightPanelSource).toContain("window.requestAnimationFrame(() => editButtonRefs.current.get(supportId)?.focus())");
+  expect(rightPanelSource).toContain("focusRowOfClosedForm(() => editButtonRefs.current.get(supportId))");
   expect(rightPanelSource).toContain('aria-pressed={viewMode === "mesh"}');
   expect(rightPanelSource).toContain("aria-pressed={resultMode === mode}");
 });

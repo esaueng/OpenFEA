@@ -140,6 +140,14 @@ describe("autosave", () => {
     expect(storage.writeJournal).not.toHaveBeenCalled();
   });
 
+  test("a form filled in while the next project was read is stored in the one that is left", async () => {
+    const { documents, edits, persistence, saves } = await workspace();
+    edits.register({ commit: () => documents.renameProject("Typed late") });
+    await persistence.leaveProject();
+    expect(saves.map((record) => record.project.name)).toEqual(["Typed late"]);
+    expect(edits.any()).toBe(false);
+  });
+
   test("goes on after a project could not be deleted", async () => {
     const { shelf, persistence, documents, saves } = await workspace();
     shelf.remove.mockRejectedValueOnce(new Error("Browser storage is unavailable."));

@@ -10,7 +10,7 @@ const bodyTemperature: readonly QuantityInput[] = [
   { key: "referenceTemperature", label: "Stress-free temperature", kind: "temperature", defaultValue: 20, signed: true }
 ];
 
-type LoadShape = Pick<BoundaryDefinition, "label" | "help" | "caution" | "alongFaceNormal" | "multiFace" | "multiFaceNote" | "restriction"> & {
+type LoadShape = Pick<BoundaryDefinition, "label" | "help" | "caution" | "alongFaceNormal" | "acrossCylinder" | "multiFace" | "multiFaceNote" | "restriction"> & {
   storedUnits: string;
   quantity: Omit<QuantityInput, "key">;
   selection?: "face" | "body";
@@ -96,6 +96,20 @@ export const LOAD_DEFINITIONS: Record<LoadType, BoundaryDefinition> = {
     multiFaceNote: {
       row: "force and moment shared over the combined area",
       form: (faceCount) => `The remote force and its moment are distributed over the combined area of all ${faceCount} faces.`
+    }
+  }),
+  bearing_load: loadDefinition("bearing_load", "structural", {
+    label: "Bearing load",
+    help: "A pin pressing on one side of a round hole, or a hub on a round pin.",
+    caution: "The pressure is highest where the force points and fades to zero a quarter turn away. That shape is assumed: the pin's own stiffness, its clearance and friction are left out.",
+    acrossCylinder: true,
+    storedUnits: "N",
+    quantity: { label: "Force", kind: "force", defaultValue: 500 },
+    restriction: { id: "push-only", message: (name) => `Load ${name} is a bearing load, which can only push. It applies to static, dynamic and buckling studies only.` },
+    multiFace: "shared",
+    multiFaceNote: {
+      row: "one hole or pin, total force shared",
+      form: (faceCount) => `The ${faceCount} faces must belong to one hole or one pin. Together they take the total force.`
     }
   }),
   bolt_preload: loadDefinition("bolt_preload", "structural", {

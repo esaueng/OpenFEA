@@ -79,15 +79,16 @@ function runInitialAction({ projects }: Workspace, action: WorkspaceInitialActio
 function WorkspaceScreen() {
   const { select } = useWorkspace();
   const project = useWorkspaceState((state) => state.document.project);
-  const displayModel = useWorkspaceState(select.displayModelForUi);
+  const displayModel = useWorkspaceState((state) => state.document.displayModel);
+  const viewerModel = useWorkspaceState(select.displayModelForUi);
   const study = useWorkspaceState(studyOf);
   const showStart = useWorkspaceState((state) => shouldShowStartScreen({
     homeRequested: state.navigation.homeRequested,
     hasProject: Boolean(state.document.project),
     hasDisplayModel: Boolean(state.document.displayModel)
   }));
-  if (showStart || !project || !displayModel) return <WorkspaceStart />;
-  return study ? <StudyWorkspace project={project} displayModel={displayModel} study={study} /> : <NoStudyWorkspace project={project} />;
+  if (showStart || !project || !displayModel || !viewerModel) return <WorkspaceStart />;
+  return study ? <StudyWorkspace project={project} displayModel={displayModel} viewerModel={viewerModel} study={study} /> : <NoStudyWorkspace project={project} />;
 }
 
 function WorkspaceStart() {
@@ -127,7 +128,8 @@ function NoStudyWorkspace({ project }: { project: Project }) {
   );
 }
 
-function StudyWorkspace({ project, displayModel, study }: { project: Project; displayModel: DisplayModel; study: Study }) {
+/** The viewer shows the part's size in the project's unit; the panels calculate with the size as it is stored. */
+function StudyWorkspace({ project, displayModel, viewerModel, study }: { project: Project; displayModel: DisplayModel; viewerModel: DisplayModel; study: Study }) {
   const themeMode = useWorkspaceState((state) => state.preferences.themeMode);
   const narrow = useMediaQuery(OUTLINE_DRAWER_QUERY);
   const outlineDocked = useWorkspaceState((state) => state.preferences.outlineDocked) && !narrow;
@@ -148,7 +150,7 @@ function StudyWorkspace({ project, displayModel, study }: { project: Project; di
       <main ref={mainRef} className={outlineDocked ? "workspace with-outline" : "workspace"} id="workspace-main" tabIndex={-1}>
         <h1 className="visually-hidden">{project.name ? `OpenFEA: ${project.name}` : "OpenFEA workspace"}</h1>
         {outlineDocked ? <aside className="outline-dock" id="workspace-outline" aria-label="Project outline"><OutlinePane /></aside> : null}
-        <ViewerPane displayModel={displayModel} study={study} />
+        <ViewerPane displayModel={viewerModel} study={study} />
         <InspectorPane project={project} displayModel={displayModel} study={study} />
       </main>
       <StatusBar study={study} />

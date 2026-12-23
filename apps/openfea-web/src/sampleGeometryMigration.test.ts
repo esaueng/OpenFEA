@@ -1,5 +1,6 @@
 import type { DisplayModel, NamedSelection } from "@openfea/schema";
 import { describe, expect, test } from "vitest";
+import { bearingProblem } from "./bearingFaces";
 import { createLocalSampleProject, openLocalProjectPayload } from "./localProjectFactory";
 import { BEAM_LOAD_AREA_NOTE, refreshSampleGeometry } from "./sampleGeometryMigration";
 
@@ -44,6 +45,14 @@ describe("a saved Beam Demo", () => {
 test.each(["cantilever", "column"] as const)("a saved %s is left alone", async (sample) => {
   const { project, displayModel } = await createLocalSampleProject(sample);
   expect(refreshSampleGeometry(project, displayModel).correction).toBeNull();
+});
+
+test.each(["bracket", "plate", "cantilever", "column"] as const)("only the holes of the %s take a bearing load, also in a project saved before there was one", async (sample) => {
+  const { project, displayModel } = await createLocalSampleProject(sample);
+  const saved = { ...displayModel, faces: displayModel.faces.map(({ surfaceType: _type, ...face }) => face) };
+  const { faces } = refreshSampleGeometry(project, saved).displayModel!;
+  const taken = faces.filter((face) => bearingProblem([face], undefined) === null).map(({ label }) => label);
+  expect(taken).toEqual(sample === "bracket" ? ["Upright through hole", "Base hole 1", "Base hole 2"] : []);
 });
 
 test("a sample saved with other faces gets the ones it is drawn with, and keeps its setup", async () => {

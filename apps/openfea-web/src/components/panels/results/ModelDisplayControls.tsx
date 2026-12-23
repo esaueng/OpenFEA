@@ -1,8 +1,11 @@
-import { useState } from "react";
+import type { NumberLimits } from "@openfea/study-core";
 import { isDeformationFactor, type DeformationScaleMode } from "../../../resultDeformation";
 import { HelpLabel } from "../PanelChrome";
 import type { RightPanelProps } from "../RightPanelProps";
+import { SettingNumberField } from "../solver/SettingNumberField";
 import "../../../styles/results.css";
+
+const FACTOR_LIMITS: NumberLimits = { lower: { value: 0, exclusive: true, because: "The view keeps the last valid factor." } };
 
 /** Used until the run's own automatic factor is known. */
 const STARTING_FACTOR = 10;
@@ -24,18 +27,9 @@ export function DeformedShapeControls({ showDeformed, disabled, deformationScale
 
 function DeformationScale({ mode, automaticFactor, onChange }: { mode: DeformationScaleMode; automaticFactor: number | null; onChange?: (mode: DeformationScaleMode) => void }) {
   const choice = typeof mode === "object" ? "factor" : mode;
-  const [draft, setDraft] = useState(() => (typeof mode === "object" ? String(mode.factor) : ""));
-  const draftValid = isDeformationFactor(Number(draft));
 
   function chooseFactor() {
-    const factor = isDeformationFactor(automaticFactor) ? Number(automaticFactor.toPrecision(2)) : STARTING_FACTOR;
-    setDraft(String(factor));
-    onChange?.({ factor });
-  }
-
-  function editFactor(text: string) {
-    setDraft(text);
-    if (isDeformationFactor(Number(text))) onChange?.({ factor: Number(text) });
+    onChange?.({ factor: isDeformationFactor(automaticFactor) ? Number(automaticFactor.toPrecision(2)) : STARTING_FACTOR });
   }
 
   return (
@@ -45,15 +39,8 @@ function DeformationScale({ mode, automaticFactor, onChange }: { mode: Deformati
         <ScaleChoice label="True scale" active={choice === "true_scale"} onSelect={() => onChange?.("true_scale")} />
         <ScaleChoice label="Factor" active={choice === "factor"} onSelect={chooseFactor} />
       </div>
-      {choice === "factor" && (
-        <label className="field">
-          <span>Times the real movement</span>
-          <span className="input-with-unit">
-            <input type="number" min="0" step="any" value={draft} aria-invalid={!draftValid || undefined} onChange={(event) => editFactor(event.currentTarget.value)} />
-            <span>×</span>
-          </span>
-          {!draftValid && <span className="field-error" role="alert">Enter a number above 0. The view keeps the last valid factor.</span>}
-        </label>
+      {typeof mode === "object" && (
+        <SettingNumberField label="Times the real movement" unit="×" live viewOnly value={mode.factor} limits={FACTOR_LIMITS} step={1} onCommit={(factor = STARTING_FACTOR) => onChange?.({ factor })} />
       )}
       {choice === "fit" && <p className="panel-copy">Enlarged until the shape is easy to see. The view shows by how much.</p>}
       {choice === "true_scale" && <p className="panel-copy">Drawn as far as it really moves, which is often too little to see.</p>}
