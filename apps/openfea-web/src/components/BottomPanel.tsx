@@ -77,7 +77,7 @@ export function BottomPanel({ status, logs, solverStatus, studySummary, onClearL
   }
   const liveStatus = liveStatusMessage(status, solverStatus, solveOutcome);
   // "Ready" says only that nothing is going on. What the study still lacks stands in the outline.
-  const tone = solverStatus === "Running" ? "running" : displayStatus === "Solve failed" ? "error" : displayStatus === "Needs attention" || displayStatus === "Results outdated" ? "warning" : "ready";
+  const tone = solverStatus === "Running" || solverStatus === "Meshing" ? "running" : displayStatus === "Solve failed" ? "error" : displayStatus === "Needs attention" || displayStatus === "Results outdated" ? "warning" : "ready";
   const formattedLogs = logs.map(formatLogEntry);
   // 43 guides is more than anyone scans. Filter across title and body so a user who knows
   // roughly what they are looking for can get to it.
@@ -379,6 +379,7 @@ export function statusForDisplay(status: string, solverStatus: string) {
   if (normalized.includes("openfea core") && /(error|fail|failed|unavailable|not configured|not enabled|not ready)/.test(normalized)) return "Solve failed";
   if (/(could not|failed)/.test(normalized)) return "Needs attention";
   if (solverStatus === "Running") return "Simulating";
+  if (solverStatus === "Meshing") return "Meshing";
   if (solverStatus === "Outdated") return "Results outdated";
   // Keyed off the solver, not the words in the message: any status containing "complete"
   // used to light the pill green, including "Mesh-convergence study complete" (which
@@ -400,12 +401,13 @@ export function solveOutcomeAnnouncement(previousSolverStatus: string, solverSta
 
 /**
  * The text of the status bar's live region: the latest message, held at one line
- * while a solve runs (progress messages arrive every tick and would flood a screen
- * reader), and prefixed with the solve outcome while the message that was current
- * when the solve ended is still the latest one.
+ * while a solve or the mesher runs (the answer strip reads their phases out), and
+ * prefixed with the solve outcome while the message that was current when the
+ * solve ended is still the latest one.
  */
 export function liveStatusMessage(status: string, solverStatus: string, solveOutcome: { text: string; status: string } | null): string {
   if (solverStatus === "Running") return "Simulation running.";
+  if (solverStatus === "Meshing") return "Generating the mesh.";
   if (solveOutcome && solveOutcome.status === status) return status ? `${solveOutcome.text} ${status}` : solveOutcome.text;
   return status;
 }

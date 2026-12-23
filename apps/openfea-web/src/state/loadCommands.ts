@@ -2,7 +2,7 @@ import type { DisplayFace, DisplayModel, Load, LoadCase, Study, SupportedLoadTyp
 import { createLoad, LOAD_DEFINITIONS, STUDY_TYPES } from "@openfea/study-core";
 import { directionForLoadType, directionParametersFor, type LoadDirectionChoice, type PayloadLoadMetadata, type PayloadObjectSelection } from "../loadPreview";
 import { namedSelectionAssignmentTarget } from "../namedSelections";
-import { nextLoadLabel } from "../supportLabels";
+import { loadDisplayLabels, nextLoadLabel } from "../supportLabels";
 import { additionalSelectionRefs, patchedStudy, selectionPatchForFace, type StudyEdit } from "./studyEdit";
 
 export interface AddLoadInput {
@@ -83,7 +83,7 @@ export function updateLoadInStudy(study: Study, load: Load, targetFace?: Display
       ...(moved ? { namedSelections: moved.namedSelections } : {}),
       loads: study.loads.map((item) => (item.id === load.id ? moved?.load ?? load : item))
     }),
-    message: targetFace ? `Load moved to ${targetFace.label}.` : "Load updated."
+    message: targetFace ? `Load moved to ${targetFace.label}.` : `${loadDisplayLabels(study.loads).get(load.id)} changed.`
   };
 }
 
@@ -110,7 +110,7 @@ export function removeLoadFromStudy(study: Study, loadId: string): StudyEdit {
       loads: study.loads.filter((item) => item.id !== loadId),
       ...loadCasesPatch(study, (loadCases) => loadCases.map((loadCase) => ({ ...loadCase, loadIds: loadCase.loadIds.filter((id) => id !== loadId) })))
     }),
-    message: "Load removed."
+    message: `${loadDisplayLabels(study.loads).get(loadId)} removed.`
   };
 }
 

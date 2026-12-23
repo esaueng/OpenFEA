@@ -5,7 +5,7 @@ import { studyById } from "./projectDocument";
 import { errorMessage, type WorkspaceRuntime } from "./runtime";
 import type { WorkspaceServices } from "./services";
 import { shallowEqual, watch } from "./store";
-import { patchSlice, sessionOf, withMessage, type WorkspaceState } from "./workspaceState";
+import { sessionOf, withMessage, type WorkspaceState } from "./workspaceState";
 
 export interface ResultSources {
   getResults: WorkspaceServices["getResults"];
@@ -63,7 +63,7 @@ export function createResultLoader({ store }: WorkspaceRuntime, sources: ResultS
         }).catch((error: unknown) => {
           if (cancelled) return;
           const message = errorMessage(error, "Could not read the stored simulation results.");
-          store.update((state) => withMessage(patchSlice(state, "run", { failure: { studyId, title: "The stored results could not be opened", message } }), message));
+          store.update((state) => withMessage({ ...state, results: resultSessionReducer(state.results, { type: "readFailed", studyId, runId, message }) }, message));
         });
         return () => {
           // A finished run or another project replaced these results. Leaving

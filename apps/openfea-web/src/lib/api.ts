@@ -162,7 +162,7 @@ function handleLocalSolveProgress(record: LocalRunRecord, progress: SolveProgres
   let estimatedRemainingMs: number | undefined;
   if (progress.phase === "assemble") {
     percent = 30 * fraction;
-    message = `Assembling OpenFEA Core stiffness matrix (${progress.completed.toLocaleString()} / ${progress.total.toLocaleString()} elements).`;
+    message = `Preparing the equations (${progress.completed.toLocaleString()} / ${progress.total.toLocaleString()} elements).`;
   } else if (progress.phase === "frames") {
     percent = 30 + 60 * fraction;
     message = `Writing dynamic result frames ${progress.completed.toLocaleString()} / ${progress.total.toLocaleString()}.`;
@@ -174,16 +174,16 @@ function handleLocalSolveProgress(record: LocalRunRecord, progress: SolveProgres
     }
   } else if (progress.phase === "recover") {
     percent = 85 + 5 * fraction;
-    message = "Recovering OpenFEA Core element stresses.";
+    message = "Calculating the stresses.";
   } else {
     percent = 30 + 55 * fraction;
     message = progress.iteration !== undefined
-      ? `Solving OpenFEA Core sparse system (CG iteration ${progress.iteration.toLocaleString()}${
+      ? `Solving the equations (CG iteration ${progress.iteration.toLocaleString()}${
           progress.relativeResidual !== undefined && Number.isFinite(progress.relativeResidual)
             ? `, residual ${progress.relativeResidual.toExponential(1)}`
             : ""
         }).`
-      : "Solving OpenFEA Core sparse system.";
+      : "Solving the equations.";
   }
   emitLocalRunEvent(record, {
     type: "progress",
@@ -884,7 +884,7 @@ function runSimulationLocally(study: Study, displayModel?: DisplayModel, options
     const { result } = await handle.completion;
     await Promise.all(variantWrites);
     if (record.status !== "running") return;
-    emitLocalRunEvent(record, { type: "progress", progress: 92, message: "Writing OpenFEA Core result fields." });
+    emitLocalRunEvent(record, { type: "progress", progress: 92, message: "Writing the results." });
     let stampedResults: ResultsResponse = {
       ...withFieldRunIds(runId, result as ResultsResponse),
       owner: { projectId: solveStudy.projectId, studyId: solveStudy.id }
@@ -951,7 +951,7 @@ function runSimulationLocally(study: Study, displayModel?: DisplayModel, options
 /**
  * Mesh-first leg of a local run (A-M4): reuses the mesh step's
  * generateWasmMeshForStudy (single meshing code path), streaming its real
- * phase reports ("Meshing volume...", ...) into the run event stream within
+ * phase reports ("Meshing the volume.", ...) into the run event stream within
  * the 0-20% progress window, and returns the study carrying the stored
  * artifact. Throws (failing the run honestly) when meshing cannot produce a
  * volume mesh — a run never falls back to estimates.

@@ -31,6 +31,7 @@
 .answer-sentence {
   color: var(--color-text);
   font-size: var(--fs-xl);
+  text-wrap: pretty;
   font-weight: var(--fw-medium);
   line-height: var(--lh-tight);
   font-variant-numeric: tabular-nums;
@@ -132,7 +133,8 @@
     font-size: var(--fs-lg);
   }
 
-  .answer-strip:not([data-sign="problem"], [data-sign="missing"]) .answer-reason:not(.is-progress) {
+  /* The result panel leaves out what the answer still asks for. */
+  .answer-strip:not([data-sign="problem"], [data-sign="missing"], [data-sign="probable"]) .answer-reason:not(.is-progress) {
     display: none;
   }
 
