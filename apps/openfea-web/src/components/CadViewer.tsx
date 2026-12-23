@@ -144,7 +144,7 @@ export function CadViewer(props: CadViewerProps) {
     return solverSurfaceDisplayFootprint(solvedSurface, displayBounds, baseModelRotation);
   }, [baseModelRotation, props.displayModel, solvedSurface, uploadedPreviewBounds]);
   // A structured-grid mesh leaves no preview artifact, but once solved its surface is known.
-  const meshViewSurface = effectiveViewMode === "mesh" ? props.meshPreviewSurface ?? (props.resultsStale ? undefined : props.surfaceMesh) : undefined;
+  const meshViewSurface = effectiveViewMode === "mesh" ? props.meshPreviewSurface ?? props.surfaceMesh : undefined;
   const meshViewFootprint = useMemo(() => {
     if (!meshViewSurface) return null;
     const displayBounds = solverSurfaceDisplayBoundsForDisplayModel(props.displayModel, uploadedPreviewBounds);
@@ -182,6 +182,8 @@ export function CadViewer(props: CadViewerProps) {
   const asksForFace = (props.activeStep === "supports" || props.activeStep === "loads" || props.activeStep === "connections") && !props.captureBusy && !props.resultPlaybackPlaying;
   const hiddenFaces = asksForFace ? hiddenFaceIds.flatMap((faceId) => faces.find(({ id }) => id === faceId) ?? []) : [];
   const walked = faces.findIndex(({ id }) => id === walkedFaceId);
+  // Only a support or load has a place on its face to snap to. A view that turns under the pointer needs no search for it.
+  const followsPointer = (props.activeStep === "supports" || props.activeStep === "loads") && !viewerInteracting;
   const { faceCard } = props;
   const card = useRef<HTMLDivElement>(null);
   const [cardTakesFocus, setCardTakesFocus] = useState(false);
@@ -317,7 +319,7 @@ export function CadViewer(props: CadViewerProps) {
                   playbackCache={props.resultPlaybackBufferCache}
                   surface={resultSurface}
                   handlers={surfaceHandlers}
-                  followsPointer={props.activeStep === "supports" || props.activeStep === "loads"}
+                  followsPointer={followsPointer}
                   solved={facesOnSurface}
                   marks={marks}
                   through={through}
@@ -358,6 +360,7 @@ export function CadViewer(props: CadViewerProps) {
               <ModelScene
                 displayModel={props.displayModel}
                 activeStep={props.activeStep}
+                followsPointer={followsPointer}
                 payloadObjectSelectionMode={props.payloadObjectSelectionMode}
                 holeWallPicking={props.holeWallPicking}
                 selectedPayloadObject={props.selectedPayloadObject}

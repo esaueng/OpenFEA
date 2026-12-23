@@ -81,6 +81,7 @@ const strip = () => within(screen.getByRole("region", { name: "Answer" }));
 const runButton = () => strip().getByRole<HTMLButtonElement>("button", { name: /^Run (simulation|again)$/ });
 const face = (id: string): DisplayFace => sample.displayModel.faces.find((item) => item.id === id)!;
 const statusBar = () => document.querySelector("footer")!.textContent;
+const isOutdated = () => item("Results").classList.contains("outdated");
 
 async function generateMesh() {
   goTo("Mesh");
@@ -153,7 +154,7 @@ describe("opening the workspace", () => {
     expect(screen.getByRole("status").textContent).toContain("Restoring your workspace");
     await waitFor(() => expect(viewerProps()?.resultsEligible).toBe(true));
     expect(openItem()).toBe("Results");
-    expect(viewerProps().resultsStale).toBe(false);
+    expect(isOutdated()).toBe(false);
   });
 
   test("a project without a study asks for the analysis type and then starts its setup", async () => {
@@ -440,7 +441,8 @@ describe("running", () => {
 
   test("a finished run opens Results with the fields it computed", async () => {
     await solveSample();
-    expect(viewerProps()).toMatchObject({ viewMode: "results", resultsEligible: true, resultsStale: false });
+    expect(viewerProps()).toMatchObject({ viewMode: "results", resultsEligible: true });
+    expect(isOutdated()).toBe(false);
     expect(viewerProps().surfaceMesh?.id).toBe("surface");
   });
 
@@ -490,7 +492,7 @@ describe("an edit that is still open in its form", () => {
     await finishRun();
     fireEvent.click(screen.getByRole("button", { name: "Undo last change" }));
     expect(screen.getByRole<HTMLButtonElement>("button", { name: "Undo last change" }).disabled).toBe(true);
-    expect(viewerProps().resultsStale).toBe(true);
+    expect(isOutdated()).toBe(true);
   });
 
   test("is solved too when the run is started from the command search", async () => {
@@ -854,7 +856,7 @@ describe("an edit that is still open in its form", () => {
     expect(notice.parentElement!.textContent).toContain("An edit is saved when you go to Results and makes them outdated");
     fireEvent.click(within(notice.parentElement!).getByRole("button", { name: "Go to Results" }));
     expect(openItem()).toBe("Results");
-    expect(viewerProps().resultsStale).toBe(true);
+    expect(isOutdated()).toBe(true);
     expect(item("L1").textContent).toMatch(/2,500\sN/);
     goTo("Loads");
     expect(screen.queryByText("Results are ready")).toBeNull();
@@ -1221,7 +1223,7 @@ describe("the next step of the answer", () => {
     fireEvent.click(strip().getByRole("button", { name: "Check with finer meshes" }));
     await waitFor(() => expect(checks).toHaveLength(1));
     expect(strip().getByRole("status").textContent).toBe("Checking with finer meshes. Mesh 1 of 3: meshing.");
-    expect(viewerProps().resultsStale).toBe(false);
+    expect(isOutdated()).toBe(false);
     fireEvent.click(strip().getByRole("button", { name: "Stop" }));
     expect(checks[0]!.signal.aborted).toBe(true);
     await waitFor(() => expect(strip().getByRole("button", { name: "Check with finer meshes" })).toBeTruthy());
@@ -1250,13 +1252,15 @@ describe("results after an edit", () => {
     await solveSample();
     removeLoad();
     goTo("Results");
-    expect(viewerProps()).toMatchObject({ resultsEligible: true, resultsStale: true });
+    expect(viewerProps()).toMatchObject({ resultsEligible: true });
+    expect(isOutdated()).toBe(true);
     expect(statusBar()).toContain("Results outdated");
     expect(strip().getByText(/The part still shows the last run\./)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Undo last change" }));
-    expect(viewerProps().resultsStale).toBe(false);
+    expect(isOutdated()).toBe(false);
     fireEvent.click(screen.getByRole("button", { name: "Redo last change" }));
-    expect(viewerProps()).toMatchObject({ resultsEligible: true, resultsStale: true });
+    expect(viewerProps()).toMatchObject({ resultsEligible: true });
+    expect(isOutdated()).toBe(true);
   });
 });
 
@@ -1269,7 +1273,8 @@ describe("studies", () => {
     expect(viewerProps().resultsEligible).toBe(false);
     goTo("Static Stress");
     goTo("Results");
-    expect(viewerProps()).toMatchObject({ resultsEligible: true, resultsStale: false });
+    expect(viewerProps()).toMatchObject({ resultsEligible: true });
+    expect(isOutdated()).toBe(false);
   });
 
   test("are renamed in place, duplicated and deleted from their menu", async () => {

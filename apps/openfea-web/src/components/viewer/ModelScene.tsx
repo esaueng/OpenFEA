@@ -70,6 +70,8 @@ type ModelSceneProps = Pick<CadViewerProps,
   pickedFaceIds: readonly string[];
   bounds: THREE.Box3 | null;
   markerScale: number;
+  /** Shows where a click would snap to. */
+  followsPointer: boolean;
   onUploadedPreviewBounds: (bounds: THREE.Box3) => void;
   /** Where the card of the picked faces stands. */
   cardAt?: readonly [number, number, number];
@@ -102,6 +104,7 @@ export function ModelScene({
   pickedFaceIds,
   bounds,
   markerScale,
+  followsPointer,
   onUploadedPreviewBounds,
   cardAt,
   cardAnchor
@@ -222,7 +225,7 @@ export function ModelScene({
   }
 
   const pickHandlers: ModelPickHandlers = {
-    ...(placementMode ? {
+    ...(followsPointer ? {
       onPointerMove: (event) => {
         const hit = hitFromEvent(event, false);
         setHoveredHit(hit);

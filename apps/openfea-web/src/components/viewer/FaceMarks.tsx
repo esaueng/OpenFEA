@@ -1,4 +1,5 @@
-import { useContext, useEffect, useMemo } from "react";
+import { useThree } from "@react-three/fiber";
+import { useContext, useLayoutEffect, useRef } from "react";
 import * as THREE from "three";
 import type { ThemeMode } from "../../workspaceViewTypes";
 import { ignoreRays } from "./annotations/marks";
@@ -48,12 +49,22 @@ export function shapesOnResult({ buffers, uniforms }: ResultSurfaceMesh, solved:
 /** Fills the given faces, or those of them that the shape has. */
 export function FaceMarks({ marks, shapeOf }: { marks: readonly FaceMark[]; shapeOf: FaceShapes }) {
   const themeMode = useContext(SceneThemeContext);
-  const drawn = useMemo(() => marks.flatMap(({ faceIds, kind }) => {
-    const shape = shapeOf(faceIds);
-    return shape ? [createFaceMark(shape, kind, themeMode)] : [];
-  }), [marks, shapeOf, themeMode]);
-  useEffect(() => () => drawn.forEach(disposeFaceMark), [drawn]);
-  return drawn.map((mark) => <primitive key={mark.uuid} object={mark} />);
+  const invalidate = useThree((state) => state.invalidate);
+  const group = useRef<THREE.Group>(null);
+  useLayoutEffect(() => {
+    const drawn = marks.flatMap(({ faceIds, kind }) => {
+      const shape = shapeOf(faceIds);
+      return shape ? [createFaceMark(shape, kind, themeMode)] : [];
+    });
+    const { current } = group;
+    if (drawn.length) current!.add(...drawn);
+    invalidate();
+    return () => {
+      current!.remove(...drawn);
+      drawn.forEach(disposeFaceMark);
+    };
+  }, [invalidate, marks, shapeOf, themeMode]);
+  return <group ref={group} />;
 }
 
 /**

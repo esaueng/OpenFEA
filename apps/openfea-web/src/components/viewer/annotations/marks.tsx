@@ -1,5 +1,5 @@
 import { Line } from "@react-three/drei";
-import { useThree } from "@react-three/fiber";
+import { getRootState, type ThreeEvent, useThree } from "@react-three/fiber";
 import { type ReactNode, useEffect } from "react";
 import * as THREE from "three";
 import { isPickClick } from "../selection";
@@ -13,8 +13,17 @@ export const ignoreRays = () => undefined;
 /** The marks of a load or support, which open it. What lies behind them is not picked. */
 export function MarkButton({ onOpen, children }: { onOpen: () => void; children: ReactNode }) {
   const canvas = useThree((state) => state.gl.domElement);
-  const point = (cursor: string) => { canvas.style.cursor = cursor; };
-  useEffect(() => () => point(""), []);
+  const raycaster = useThree((state) => state.raycaster);
+  const interaction = useThree((state) => state.internal.interaction);
+  useEffect(() => () => { canvas.style.cursor = ""; }, [canvas]);
+
+  /** The part can lie in front of the mark, and is then what a click picks. The view cube has a raycaster of its own. */
+  function isFirst(mark: THREE.Object3D): boolean {
+    let object: THREE.Object3D | null | undefined = raycaster.intersectObjects(interaction.filter((each) => getRootState(each)?.raycaster === raycaster))[0]?.object;
+    while (object && object !== mark) object = object.parent;
+    return Boolean(object);
+  }
+
   return (
     <group
       onClick={(event) => {
@@ -22,11 +31,11 @@ export function MarkButton({ onOpen, children }: { onOpen: () => void; children:
         event.stopPropagation();
         onOpen();
       }}
-      onPointerOver={(event) => {
+      onPointerMove={(event: ThreeEvent<PointerEvent>) => {
         event.stopPropagation();
-        point("pointer");
+        if (!event.nativeEvent.buttons) canvas.style.cursor = isFirst(event.eventObject) ? "pointer" : "";
       }}
-      onPointerOut={() => point("")}
+      onPointerOut={() => { canvas.style.cursor = ""; }}
     >
       {children}
     </group>

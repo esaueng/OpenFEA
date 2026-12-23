@@ -7,6 +7,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import * as THREE from "three";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { BEAM_PAYLOAD, BLOCK_SAMPLE_DIMENSIONS, BLOCK_SAMPLE_FACES, PAYLOAD_FACE_ID } from "../blockSampleGeometry";
+import { BRACKET_DISPLAY_FACES } from "../bracketDisplayGeometry";
 import { modelToViewerMatrix } from "../modelOrientation";
 import type { SolverSurfaceMesh } from "../projectFile";
 import { peekStepFaceRegistryForBase64 } from "../stepFaces";
@@ -216,15 +217,17 @@ describe("viewer scene", () => {
     const face = (id: string) => bracketDisplayModel.faces.find((item) => item.id === id)!;
     const [loaded, held] = [face("face-load-top"), face("face-web-front")];
     scene = await mountScene(sceneFor({
-      activeStep: "supports", onSelectFace, onOpenEntry,
+      activeStep: "supports", displayModel: { ...bracketDisplayModel, faces: BRACKET_DISPLAY_FACES }, onSelectFace, onOpenEntry,
       loadMarkers: [{ id: "load-1", faceId: loaded.id, type: "force", value: 500, units: "N", direction: [0, -1, 0], directionLabel: "-Z", labelIndex: 0, stackIndex: 0 }],
       supportMarkers: [{ id: "support-1", faceId: held.id, faceIds: [held.id], type: "fixed", displayLabel: "FS 1", label: held.label, stackIndex: 0 }]
     }));
     await scene.frame();
+    let cursor = "";
     const clicked = async (point: THREE.Vector3, from: THREE.Vector3) => {
       onOpenEntry.mockClear();
       scene!.state.camera.position.copy(from);
       scene!.state.camera.lookAt(point);
+      cursor = await scene!.pointAt(point);
       await scene!.click(point);
       return onOpenEntry.mock.calls;
     };
@@ -232,9 +235,15 @@ describe("viewer scene", () => {
     // The label of an arrow stands at its tail.
     const arrow = place("load:load-1").add(new THREE.Vector3(0, 0, -0.1));
     expect(await clicked(arrow, arrow.clone().add(new THREE.Vector3(5, 0, 0.5)))).toEqual([["load", "load-1"]]);
+    expect(cursor).toBe("pointer");
     const mark = place("support:support-1");
     expect(await clicked(mark, mark.clone().addScaledVector(new THREE.Vector3(...held.normal).transformDirection(modelToViewerMatrix(bracketDisplayModel)), 5))).toEqual([["support", "support-1"]]);
+    expect(cursor).toBe("pointer");
     expect(onSelectFace).not.toHaveBeenCalled();
+    // Below the part the arrow is behind it: the click picks a face, and the pointer promises nothing else.
+    expect(await clicked(arrow, arrow.clone().add(new THREE.Vector3(0.1, 0.1, -5)))).toEqual([]);
+    expect(cursor).toBe("");
+    expect(onSelectFace).toHaveBeenCalledTimes(1);
   });
 
   test("a click on empty space is a miss; one on the part, or one that would add a face, is not", async () => {
@@ -369,6 +378,27 @@ describe("viewer scene", () => {
       expect(placeOf("support:b").distanceTo(straight.support)).toBeLessThan(1e-6);
     });
 
+    test("the pointer shows a mark that a click would open, not one behind the part", async () => {
+      const [onSelectFace, onOpenEntry] = [vi.fn(), vi.fn()];
+      const faces = BLOCK_SAMPLE_FACES.cantilever;
+      const end = faces.find(({ normal }) => normal[0] === -1)!;
+      scene = await mountScene(sceneFor({ ...onResult, displayModel: { ...cantileverDisplayModel, faces }, supportMarkers: [{ ...supportMarkers[0]!, faceId: end.id, faceIds: [end.id] }], activeStep: "loads", onSelectFace, onOpenEntry }));
+      await scene.frame();
+      // The ticks stand on the rim of the held end and point away from the bar.
+      const mark = placeOf("support:b");
+      const up = Math.sign(mark.z - worldBounds(isResult).getCenter(new THREE.Vector3()).z);
+      mark.x -= 0.03;
+      for (const [from, cursor] of [[new THREE.Vector3(1, 0.1, 5 * up), "pointer"], [new THREE.Vector3(5, 0.1, -3 * up), ""]] as const) {
+        onOpenEntry.mockClear();
+        scene.state.camera.position.copy(mark).add(from);
+        scene.state.camera.lookAt(mark);
+        expect(await scene.pointAt(mark)).toBe(cursor);
+        await scene.click(mark);
+        expect(onOpenEntry).toHaveBeenCalledTimes(cursor ? 1 : 0);
+        expect(onSelectFace).toHaveBeenCalledTimes(cursor ? 0 : 1);
+      }
+    });
+
     test("a click picks the same face as on the plain part, also where the part is bent", async () => {
       const faces = BLOCK_SAMPLE_FACES.cantilever;
       const onSelectFace = vi.fn<Props["onSelectFace"]>();
@@ -468,10 +498,13 @@ describe("viewer scene", () => {
     });
   });
 
-  test("shows the element mesh in place of the solid in the mesh view", async () => {
+  test.each<[string, Partial<Props>]>([
+    ["the generated mesh", { activeStep: "mesh", meshPreviewSurface: surfaceMesh }],
+    ["the solved mesh, where no other was generated since", { activeStep: "results", surfaceMesh, resultFields }]
+  ])("shows %s in place of the solid in the mesh view", async (_name, props) => {
     scene = await mountScene(sceneFor({ displayModel: cantileverDisplayModel }));
     const part = worldBounds(isDrawn);
-    await scene.render(sceneFor({ displayModel: cantileverDisplayModel, activeStep: "mesh", viewMode: "mesh", meshPreviewSurface: surfaceMesh }));
+    await scene.render(sceneFor({ displayModel: cantileverDisplayModel, viewMode: "mesh", ...props }));
     await scene.frame();
 
     const drawn: THREE.Object3D[] = [];
