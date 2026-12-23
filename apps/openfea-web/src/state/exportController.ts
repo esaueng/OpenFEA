@@ -3,7 +3,7 @@ import type { DisplayModel, Project, ResultField, ResultSummary, Study } from "@
 import { trackDetail, trackUsage } from "../analytics";
 import { createCaptureQueue, nextAnimationFrame } from "../report/captureQueue";
 import type { ResultViewCaptures } from "../report/captureResultViews";
-import { pngDataUrlToBlob, suggestedResultPngFilename } from "../report/resultPngExport";
+import { pngDataUrlToBlob, suggestedComparisonPngFilename, suggestedResultPngFilename } from "../report/resultPngExport";
 import type { SelectedResultExportFormat, SelectedResultExportInput, SelectedResultState } from "../report/selectedResultExport";
 import { resultTierChip } from "../resultProvenance";
 import { rebaseSafetyFactorFields, rebaseSafetyFactorSummary } from "../safetyFactorBasis";
@@ -12,6 +12,7 @@ import type { ResultMark, ViewMode } from "../workspaceViewTypes";
 import { resultStatement } from "./answerStrip";
 import type { PlaybackController } from "./playbackController";
 import { withPlainView } from "./navigation";
+import type { ShownComparison } from "./readComparison";
 import { resultsCameWithFile, type ResultData, type ResultSession } from "./resultSession";
 import { errorMessage, say, type WorkspaceRuntime } from "./runtime";
 import type { WorkspaceServices } from "./services";
@@ -139,6 +140,22 @@ export function createExportController(runtime: WorkspaceRuntime, services: Expo
     }
   }
 
+  /** Both pictures of a comparison with their names and the one scale, as the viewer puts them together. */
+  async function exportComparedPng(projectName: string, { mode, left, right }: ShownComparison): Promise<void> {
+    if (!left.picture && !right.picture) return patchExport("png", { error: "Neither of the two has a picture any more." });
+    const name = suggestedComparisonPngFilename({ projectName, resultMode: mode, names: [left.name, right.name] });
+    await runExport("png", true, false, "Could not export the comparison.", async () => {
+      const target = await services.prepareBlobSaveToDisk(name, { description: "PNG image of the comparison", accept: { "image/png": [".png"] } });
+      if (target === "cancelled") return null;
+      const png = await photographResult(async () => {
+        if (!viewerCapture || !store.getState().comparison) throw new Error("The comparison was closed before the image was taken.");
+        return viewerCapture();
+      });
+      await target.save(pngDataUrlToBlob(png));
+      return `Exported ${name}.`;
+    });
+  }
+
   return {
     /** The viewer offers its canvas once it can draw, and withdraws it with null. */
     registerViewerCapture(capture: ViewerCapture | null): void {
@@ -161,6 +178,7 @@ export function createExportController(runtime: WorkspaceRuntime, services: Expo
 
     async exportPng(): Promise<void> {
       const before = store.getState();
+      if (before.comparison) return exportComparedPng(before.document.project!.name, before.comparison.shown);
       const missingMessage = "Open a rendered result field before exporting a PNG.";
       if (!select.activeResultSelection(before).scalarField || select.viewMode(withPlainView(before, null)) !== "results") return patchExport("png", { error: missingMessage });
       const shown = exportable("png", missingMessage);

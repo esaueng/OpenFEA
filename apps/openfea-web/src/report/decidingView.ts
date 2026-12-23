@@ -51,7 +51,8 @@ function isPeak(quantity: Deciding["quantity"], { region, pointMm }: Deciding["p
   return own.stress >= Math.abs(maxStress) * (1 - 1e-9) && own.pointMm.every((value, axis) => value === pointMm?.[axis]);
 }
 
-function nodeAt(pointMm: [number, number, number], surfaceMesh: SolverSurfaceMesh): ResultPeakLocation | undefined {
+/** The node of the solved surface that is closest to a point of the solver's frame. */
+export function nodeAt(pointMm: [number, number, number], surfaceMesh: SolverSurfaceMesh): ResultPeakLocation | undefined {
   const nearest = nearestSurfacePoint(pointMm, surfaceMesh, surfaceMesh.coordinateSpace === "solver" ? 1000 : 1);
   if (!nearest) return undefined;
   const { surfaceMeshId, triangle, barycentric } = nearest;

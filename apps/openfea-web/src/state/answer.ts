@@ -206,7 +206,7 @@ const PLACE_NAMES: Record<StressRegion, string> = { corner: "the sharp corner", 
 
 const EARLIER_VERSION = "This result was saved by an earlier version, ";
 const REST_NOT_KEPT = `${EARLIER_VERSION}which did not keep the highest stress of the rest of the part.`;
-const YIELDS = "The material yields before this load, so the part moves more than calculated.";
+export const YIELDS = "The material yields before this load, so the part moves more than calculated.";
 const MOVES_RELATIVELY = "Nothing holds the part in some direction, so how far it moves is not known.";
 
 export const CAME_WITH_FILE = "This result came with a project file. Run it again to confirm it.";
@@ -583,12 +583,18 @@ function solvedCases(
       loadIds: [...columns.find(({ id }) => id === caseId)?.factors.keys() ?? []],
       summary: ofCase,
       movementMm: movementMm(ofCase),
-      regions: regions ?? { [peakSite === "inside_corner" ? "corner" : peakSite === "support_edge" ? "held_edge" : "rest"]: peakOf(ofCase) },
+      regions: regionsOf(ofCase),
       known: regions ? "regions" : peakSite ? "site" : "peak",
       quality: qualityOf(ofCase),
       check: caseId === undefined ? { gap: { rank: MESH_RANK, text: NOT_CHECKED } } : meshCheckOf({ project, study, displayModel, caseId }, ofCase)
     }];
   });
+}
+
+/** The highest stress in each region. An earlier version kept only one, and where that is. */
+export function regionsOf(summary: StructuralResultSummary): SolvedRegions {
+  const { regions, peakSite } = summary.solveRecord?.stress ?? {};
+  return regions ?? { [peakSite === "inside_corner" ? "corner" : peakSite === "support_edge" ? "held_edge" : "rest"]: peakOf(summary) };
 }
 
 /** The highest stress of a result whose regions are not known. */
@@ -599,7 +605,7 @@ function peakOf({ maxStress, safetyFactor, solveRecord }: StructuralResultSummar
 const MESH_RANK = 3;
 const NOT_CHECKED = "It has not been checked yet how much the result changes with finer meshes.";
 
-function meshCheckOf(setup: ConvergenceSetup & { project: AnswerInput["project"] }, summary: StructuralResultSummary): MeshCheck {
+export function meshCheckOf(setup: ConvergenceSetup & { project: AnswerInput["project"] }, summary: StructuralResultSummary): MeshCheck {
   const action: AnswerAction = { id: "check_finer_meshes", caseId: setup.caseId };
   const found = convergenceRecordForCase(setup);
   if (!found) return { gap: { rank: MESH_RANK, text: NOT_CHECKED, action } };

@@ -3,6 +3,8 @@ import { flushSync } from "react-dom";
 import { ChevronDown, X } from "lucide-react";
 import { formatDeformationFactor } from "../../resultDeformation";
 import { PREVIEW_GEOMETRY_WARNING } from "../../resultProvenance";
+import { caseVerdicts } from "../../state/answerRule";
+import { compareParts, offeredCases, offeredPair } from "../../state/comparison";
 import { REPORT_CAPTURE_BUSY_TITLE, type ResultCase, type ResultShape } from "../../state/resultView";
 import { shallowEqual } from "../../state/store";
 import { useWorkspace, useWorkspaceState, type Workspace } from "../../state/workspace";
@@ -14,7 +16,11 @@ import "../../styles/results.css";
 /** The bar over the part of a study with a result. It says what the colors show, for which load case and how. */
 export function ResultBar() {
   const { select } = useWorkspace();
-  return useWorkspaceState((state) => select.resultFields(state).length > 0) ? <ResultControls /> : null;
+  const hasResult = useWorkspaceState((state) => select.resultFields(state).length > 0);
+  const isComparing = useWorkspaceState((state) => state.comparison !== null);
+  if (!isComparing) return hasResult ? <ResultControls /> : null;
+  const { CompareBar } = compareParts();
+  return <CompareBar />;
 }
 
 /** What gives way in a narrow bar, one step after the other. From the last one on, each step takes a load case out of the bar. Of shapes the first step leaves the number, the second makes one menu. */
@@ -27,8 +33,8 @@ const SHAPES_IN_BAR = 6;
 
 function ResultControls() {
   const workspace = useWorkspace();
-  const { runs, viewer } = workspace;
-  const { quantities, cases, activeCaseId, unsolvedCase, shapes, modeIndex, bentShape, drawnBent, drawnFactor, resultMode, stressComponent, showElementEdges, viewMode, busy, singleKeys } = useWorkspaceState(useMemo(() => barData(workspace), [workspace]), shallowEqual);
+  const { runs, viewer, comparison } = workspace;
+  const { quantities, cases, activeCaseId, unsolvedCase, shapes, modeIndex, bentShape, drawnBent, drawnFactor, resultMode, stressComponent, showElementEdges, viewMode, busy, singleKeys, compareWith, cannotCompare } = useWorkspaceState(useMemo(() => barData(workspace), [workspace]), shallowEqual);
   const [scaleOpen, setScaleOpen] = useState(false);
 
   const quantity = quantities.find((item) => item.resultMode === resultMode && (item.stressComponent ?? stressComponent) === stressComponent) ?? quantities[0];
@@ -40,11 +46,16 @@ function ResultControls() {
   const scaleLabel = `${activeShape ? "Drawn " : ""}${drawnFactor === null ? "Scale" : `× ${formatDeformationFactor(drawnFactor)}`}`;
   const scaleName = activeShape ? "How far the shape is drawn" : "Scale of the bent shape";
   const lastStep = VIEW_MENU + Math.max(0, cases.length - 1);
-  const { ref, step, keepFocus } = useFittingStep(lastStep, JSON.stringify([shown, cases, activeCaseId, unsolvedCase, shapes, modeIndex, bent && scaleLabel]));
+  const { ref, step, keepFocus } = useFittingStep(lastStep, JSON.stringify([shown, cases, activeCaseId, unsolvedCase, shapes, modeIndex, bent && scaleLabel, compareWith]));
   const { inBar, inMenu } = placedCases(cases, activeCase, cases.length - Math.max(0, step - VIEW_MENU));
   // The scale of the bent shape can outlast the button that opened it.
   useEffect(() => { if (!scaleOpen) keepFocus.restore(); }, [keepFocus, scaleOpen]);
 
+  const compareCase = (id: string) => {
+    const { document: { activeStudyId: studyId }, results } = workspace.store.getState();
+    const { runId } = results[studyId!]!;
+    comparison.open({ left: { studyId: studyId!, runId, caseId: activeCaseId }, right: { studyId: studyId!, runId, caseId: id } });
+  };
   const showCase = (id: string) => {
     viewer.setPlainView(null);
     void runs.showVariant(id);
@@ -73,11 +84,18 @@ function ResultControls() {
     role: "menuitemradio",
     checked: item === activeCase,
     run: () => showCase(item.id)
-  }));
+  })).concat(otherCaseItem());
+  // A phone has no Ctrl-click, and in the menu there is no case to press long.
+  const otherCaseItem = (): PopupMenuItem[] => {
+    const state = workspace.store.getState();
+    const pair = colored && !cannotCompare ? offeredCases(state, caseVerdicts(workspace.select.answer(state))) : null;
+    return pair ? [{ id: "compare", label: `Compare with ${pair.otherName}`, detail: "Both side by side", run: () => comparison.open(pair) }] : [];
+  };
   const viewItems = (): PopupMenuItem[] => [
     ...(bentShape && !activeShape ? [{ id: "bent", label: "Bent shape", role: "menuitemcheckbox", checked: bent, shortcut: key("B"), unavailable: bentShape === "blocked" ? PREVIEW_GEOMETRY_WARNING : undefined, run: viewer.toggleDeformed } as const] : []),
     ...(bent ? [{ id: "scale", label: scaleName, detail: scaleLabel, run: () => setScaleOpen(true) }] : []),
-    { id: "mesh", label: "Mesh", role: "menuitemcheckbox", checked: showElementEdges, shortcut: key("E"), run: viewer.toggleElementEdges }
+    { id: "mesh", label: "Mesh", role: "menuitemcheckbox", checked: showElementEdges, shortcut: key("E"), run: viewer.toggleElementEdges },
+    { id: "compare", label: "Compare", detail: compareWith && `With ${compareWith}`, shortcut: key("C"), unavailable: cannotCompare, run: () => comparison.open() }
   ];
   const caseMenu = () => {
     // Without a tab beside it, the button stands for the shown case. With one, the worst has a tab too.
@@ -107,7 +125,12 @@ function ResultControls() {
             {inBar.map((item) => {
               const words = [item.name, caseWords(item)].filter(Boolean).join(": ");
               return (
-                <button key={item.id} className={item.missed ? "missed" : undefined} type="button" aria-pressed={item === activeCase} aria-label={words} title={words} disabled={busy} onClick={() => showCase(item.id)}>
+                <button key={item.id} className={item.missed ? "missed" : undefined} type="button" aria-pressed={item === activeCase} aria-label={words} title={item === activeCase ? words : `${words}. Ctrl-click compares it with the shown case`} disabled={busy} onClick={(event) => ((event.ctrlKey || event.metaKey) && item !== activeCase ? compareCase(item.id) : showCase(item.id))} onContextMenu={(event) => {
+                  // A long press, and Ctrl-click on a Mac.
+                  if (item === activeCase) return;
+                  event.preventDefault();
+                  compareCase(item.id);
+                }}>
                   {item.missed ? <X size={13} aria-hidden="true" /> : null}
                   <CaseName name={item.name} />
                   {figures(item) ? <small>{figures(item)}</small> : null}
@@ -120,7 +143,7 @@ function ResultControls() {
         {activeShape ? <Shapes shapes={shapes} active={activeShape} inMenu={shapes.length > SHAPES_IN_BAR || step >= TWO_FIGURES} short={step >= SHORT_NAMES} disabled={busy} /> : null}
         {colored ? <div className="result-bar-end" role="group" aria-label="How the part is drawn">
           {step >= VIEW_MENU ? (
-            <MenuButton className="result-bar-menu" label={activeShape ? "View: scale, mesh" : "View: bent shape, mesh"} menuLabel="View" items={viewItems} disabled={busy}>
+            <MenuButton className="result-bar-menu" label={activeShape ? "View: scale, mesh, compare" : "View: bent shape, mesh, compare"} menuLabel="View" items={viewItems} disabled={busy}>
               <span>View</span>
               <ChevronDown size={14} aria-hidden="true" />
             </MenuButton>
@@ -136,6 +159,7 @@ function ResultControls() {
                 </button>
               ) : null}
               <button type="button" aria-pressed={showElementEdges} aria-keyshortcuts={key("E")} title={titled("Draw the edges of the elements over the colors", "E")} disabled={busy} onClick={viewer.toggleElementEdges}>Mesh</button>
+              <button type="button" aria-disabled={cannotCompare ? true : undefined} aria-keyshortcuts={key("C")} title={cannotCompare ?? titled("Two runs or load cases side by side", "C")} disabled={busy} onClick={() => comparison.open()}>{compareWith && step < SHORT_NAMES ? `Compare with ${compareWith}` : "Compare"}</button>
             </>
           )}
         </div> : null}
@@ -180,6 +204,7 @@ function Shapes({ shapes, active, inMenu, short, disabled }: { shapes: readonly 
 
 function barData({ select }: Workspace) {
   return (state: WorkspaceState) => ({
+    ...compareOffer(state, select),
     quantities: select.quantities(state),
     cases: select.cases(state),
     activeCaseId: select.resultData(state)?.activeVariantId,
@@ -197,6 +222,11 @@ function barData({ select }: Workspace) {
     drawnBent: select.drawnBent(state),
     showElementEdges: state.viewer.showElementEdges
   });
+}
+
+function compareOffer(state: WorkspaceState, select: Workspace["select"]): { compareWith?: string; cannotCompare?: string } {
+  const offered = offeredPair(state, caseVerdicts(select.answer(state)));
+  return "otherName" in offered ? { compareWith: offered.otherName } : { cannotCompare: offered.unavailable };
 }
 
 /** What the bent shape is multiplied by; null while it is not known. */
@@ -232,7 +262,7 @@ function placedCases(cases: readonly ResultCase[], active: ResultCase | undefine
 }
 
 /** How many steps the bar has to give way, found by trying one after the other before it is painted. */
-function useFittingStep(last: number, content: string) {
+export function useFittingStep(last: number, content: string) {
   const ref = useRef<HTMLDivElement>(null);
   const [fit, setFit] = useState({ content, step: 0 });
   const [keepFocus] = useState(focusKeeper);

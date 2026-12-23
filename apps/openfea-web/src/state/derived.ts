@@ -338,8 +338,8 @@ export function createWorkspaceSelectors() {
       ? caseResultsFor({ project: current, study: active, displayModel: model, data: session.data, outdatedBy: session.outdatedBy, answer: said, basisFactor, cases: shownCases })
       : null)
   );
-  /** What the play row goes through; null where the view has one position or no result. */
-  const positions = (state: WorkspaceState) => (resultPositions(state) && canDrawResult(state) ? resultPositions(state) : null);
+  /** What the play row goes through; null where the view has one position or no result. A comparison has two still pictures. */
+  const positions = (state: WorkspaceState) => (!state.comparison && resultPositions(state) && canDrawResult(state) ? resultPositions(state) : null);
   /** A shape says nothing unless it is drawn bent. */
   const drawnBent = (state: WorkspaceState) => state.viewer.showDeformed || showsModes(state);
   /** Whether the part can be drawn as it moves; null where nothing moves. A preview does not say how a complex part moves. */
@@ -420,9 +420,9 @@ export function createWorkspaceSelectors() {
   /** The same for the part, which is hatched there where it shows the stress or the safety factor. */
   const notJudgedWithin = (state: WorkspaceState) => (state.viewer.resultMode === "stress" || state.viewer.resultMode === "safety_factor" ? leftOutWithin(state) : undefined);
   const outline = createSelector(
-    (state: WorkspaceState) => [project(state), displayModel(state), state.document.activeStudyId, modelBodyIds(state), unitSystem(state), state.results, runningStudy(state), meshingStudy(state), state.run.failure, state.mesh.failure, answers(state), partProblems(state), movements(state)],
-    (current, model, activeStudyId, bodyIds, units, results, running, meshing, runFailure, meshFailure, currentAnswers, problems, found) => (current && model
-      ? outlineRows({ project: current, displayModel: model, activeStudyId, bodyIds, geometryProblems: problems, movements: found, unitSystem: units, results, running, meshing, runFailure, meshFailure, answers: currentAnswers })
+    (state: WorkspaceState) => [project(state), displayModel(state), state.document.activeStudyId, modelBodyIds(state), unitSystem(state), state.results, runningStudy(state), meshingStudy(state), state.run.failure, state.mesh.failure, answers(state), partProblems(state), movements(state), state.comparison !== null],
+    (current, model, activeStudyId, bodyIds, units, results, running, meshing, runFailure, meshFailure, currentAnswers, problems, found, isComparing) => (current && model
+      ? outlineRows({ project: current, displayModel: model, activeStudyId, bodyIds, geometryProblems: problems, movements: found, unitSystem: units, results, running, meshing, runFailure, meshFailure, answers: currentAnswers, isComparing })
       : NO_ROWS)
   );
   /** The support or load whose form is open. */

@@ -3,7 +3,7 @@ import { ProjectSchema, RUN_HISTORY_LIMIT } from "@openfea/schema";
 import type { Project, ResultSummary, RunHistoryRecord, RunVariantResult, Study } from "@openfea/schema";
 import { openLocalProjectPayload } from "./localProjectFactory";
 import { buildLocalProjectFile } from "./projectFile";
-import { comparableStudies, createRunRecord, runFigures, runHistoryRow, runHistoryTable, runRecordsOf, withRunRecord } from "./runHistory";
+import { comparableStudies, createRunRecord, runFigures, runHistoryTable, runName, runRecordsOf, withRunNumbers, withRunRecord } from "./runHistory";
 import { computedResults, sampleProject } from "./state/testSupport";
 
 const { project, displayModel, study } = await sampleProject();
@@ -129,9 +129,10 @@ describe("the table", () => {
   });
 
   test("says which runs came with a project file, whatever the file says about them", () => {
-    const saved = withRecords(recordOf("run-1", 100), recordOf("run-2", 82, { patch: { importedFromFile: false } }));
+    const saved = withRecords(recordOf("run-1", 100), recordOf("run-2", 82, { patch: { importedFromFile: false, keptAs: "run-of-someone" } }));
     const opened = openLocalProjectPayload(JSON.parse(JSON.stringify(buildLocalProjectFile(saved, displayModel)))).project;
     const { rows } = runHistoryTable(withRunRecord(opened, recordOf("run-3", 82)), study.id);
+    expect(opened.runHistory![1]).not.toHaveProperty("keptAs");
     expect(rows.map((row) => [row.runId, row.fromFile])).toEqual([["run-3", undefined], ["run-2", true], ["run-1", true]]);
   });
 
@@ -142,14 +143,77 @@ describe("the table", () => {
     expect(row!.cells.map((cell) => cell!.change)).toEqual([null, null, null]);
   });
 
-  test("puts another study's latest run beside this one's", () => {
-    const other = { ...study, id: "study-other", name: "Steel", loads: [{ ...study.loads[0]!, parameters: { ...study.loads[0]!.parameters, value: 2000 } }] } as Study;
+  test("takes the judged figures where they are known, with the change that their comparison gives", () => {
+    const judged = (stress: number, stressChange?: string | null, strength = "yield") => ({ strength, ...(stressChange === undefined ? {} : { changes: { stress: stressChange, displacement: "+100%" } }), figures: [{ id: "stress", value: stress, units: "MPa" }, { id: "displacement", value: 0.02, units: "mm" }] });
+    const { columns, rows } = runHistoryTable(history, study.id, new Map([["run-3", judged(30, "−25%")], ["run-2", judged(40)]]));
+    expect(columns.map(({ label }) => label)).toEqual(["Peak stress, judged", "Peak displacement"]);
+    expect(rows.map(({ cells }) => cells[0])).toEqual([
+      { value: "30", change: "−25%" },
+      { value: "40", change: null },
+      { value: "100", change: null, wholePart: true }
+    ]);
+    expect(rows[1]!.cells[1]!.change).toBe("+100%");
+    const [latest] = runHistoryTable(history, study.id, new Map([["run-3", judged(30, null)], ["run-2", judged(40)]])).rows;
+    expect(latest!.cells[0]!.change).toBeNull();
+    expect(rows.map(({ strength }) => strength)).toEqual([undefined, undefined, undefined]);
+    const { rows: apart } = runHistoryTable(history, study.id, new Map([["run-3", judged(30, null, "allowable 100 MPa")], ["run-2", judged(40)]]));
+    expect(apart.map(({ strength }) => strength)).toEqual(["allowable 100 MPa", "yield", "yield"]);
+  });
+});
+
+describe("the studies whose runs can stand beside this one's", () => {
+  test("have a run of the same analysis", () => {
+    const other = { ...study, id: "study-other", name: "Steel" } as Study;
     const modal = { ...study, id: "study-modal", type: "modal_analysis" } as unknown as Study;
     const both = { ...withRecords(recordOf("run-1", 100), recordOf("run-other", 200, { nextStudy: other }), recordOf("run-modal", 1, { nextStudy: modal })), studies: [study, other, modal, { ...study, id: "never-run" } as Study] };
     expect(comparableStudies(both, study).map((candidate) => candidate.id)).toEqual(["study-other"]);
-    const { columns } = runHistoryTable(both, study.id);
-    const row = runHistoryRow(runRecordsOf(both, other.id)[0]!, runRecordsOf(both, study.id)[0], columns, "SI");
-    expect(row.cells[0]).toEqual({ value: "200", change: "+100%" });
-    expect(row.setupChanges).toEqual(["L1: Force 1,000 N → Force 2,000 N"]);
+  });
+});
+
+describe("the number of a run", () => {
+  const other = { ...study, id: "study-other", name: "Steel" } as Study;
+  const numbers = (target: Project) => target.runHistory!.map(({ runId, number }) => [runId, number]);
+
+  const renumbered = (state: Project) => withRunNumbers([state])[0]!;
+
+  test("is counted in its study", () => {
+    const current = withRecords(recordOf("run-1", 1), recordOf("other-1", 1, { nextStudy: other }), recordOf("run-2", 1));
+    expect(numbers(current)).toEqual([["run-1", 1], ["other-1", 1], ["run-2", 2]]);
+    expect(runName(current, { studyId: study.id, runId: "run-2" }, study.id)).toBe("Run 2");
+    expect(runName({ ...current, studies: [study, other] }, { studyId: other.id, runId: "other-1" }, study.id)).toBe("Run 1 of Steel");
+  });
+
+  test("stays when the oldest runs go", () => {
+    let current = project;
+    for (let run = 1; run <= RUN_HISTORY_LIMIT + 3; run += 1) current = withRunRecord(current, recordOf(`run-${run}`, run));
+    expect([numbers(current)[0], numbers(current).at(-1)]).toEqual([["run-4", 4], [`run-${RUN_HISTORY_LIMIT + 3}`, RUN_HISTORY_LIMIT + 3]]);
+    expect(numbers(renumbered(current))).toEqual(numbers(current));
+  });
+
+  test("is given by the order to runs of an earlier version, and never twice", () => {
+    const old = { ...project, runHistory: [recordOf("run-a", 1), recordOf("run-b", 1)] };
+    expect(numbers(renumbered(old))).toEqual([["run-a", 1], ["run-b", 2]]);
+    const twice = { ...project, runHistory: [recordOf("run-a", 1, { patch: { number: 4 } }), recordOf("run-b", 1, { patch: { number: 4 } }), recordOf("run-c", 1)] };
+    expect(numbers(renumbered(twice))).toEqual([["run-a", 4], ["run-b", 5], ["run-c", 6]]);
+    expect(renumbered(project)).toBe(project);
+  });
+
+  test("is the same in every state that undo has, also where the oldest run is gone from the latest", () => {
+    const [first, second, third] = ["run-a", "run-b", "run-c"].map((runId) => recordOf(runId, 1));
+    const before = { ...project, runHistory: [first!, second!] };
+    const after = { ...project, runHistory: [second!, third!] };
+    expect(withRunNumbers([before, after]).map(numbers)).toEqual([[["run-a", 1], ["run-b", 2]], [["run-b", 2], ["run-c", 3]]]);
+  });
+
+  test("goes on by one, also after a number that a file made up", () => {
+    const made = renumbered({ ...project, runHistory: [recordOf("run-a", 1, { patch: { number: Number.MAX_SAFE_INTEGER } })] });
+    expect(numbers(withRunRecord(withRunRecord(made, recordOf("run-b", 1)), recordOf("run-c", 1)))).toEqual([["run-a", 1], ["run-b", 2], ["run-c", 3]]);
+  });
+
+  test("is kept by the project file, and a file without it opens", () => {
+    const saved = withRecords(recordOf("run-1", 60));
+    expect(ProjectSchema.parse(JSON.parse(JSON.stringify(saved))).runHistory![0]!.number).toBe(1);
+    const { number: _number, ...old } = saved.runHistory![0]!;
+    expect(ProjectSchema.parse({ ...project, runHistory: [old] }).runHistory).toEqual([old]);
   });
 });

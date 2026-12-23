@@ -1,6 +1,6 @@
 import type { Project, Study } from "@openfea/schema";
 import { describe, expect, test } from "vitest";
-import { meshInputsSignature, runInputsSignature, setupFingerprint } from "./runInputs";
+import { meshInputsSignature, runInputsSignature, setupFingerprint, withoutFileContents } from "./runInputs";
 import { sampleProject } from "./testSupport";
 
 const { project, displayModel, study } = await sampleProject();
@@ -121,5 +121,32 @@ describe("meshInputsSignature", () => {
     // Connected bodies are all meshed, and the parts that are no STEP file have one body.
     expect(meshInputs(patched({ contacts: [contact], loads: [carried(5, "step-object-1")] }))).toBe(meshInputs(patched({ contacts: [contact], loads: [] })));
     expect(meshInputs(patched({ loads: [carried(5, "payload-display-plate")] }))).toBe(meshInputs(patched({ loads: [] })));
+  });
+});
+
+describe("without the contents of its files", () => {
+  const source = (content: string) => ({ format: "step", filename: "part.step", contentBase64: content });
+  const withFile = (content: string) => ({
+    project: { ...project, geometryFiles: [{ ...project.geometryFiles[0]!, metadata: { embeddedModel: source(content), coreCloudGeometry: source(content) } }] } as Project,
+    displayModel: { ...displayModel, nativeCad: source(content) } as unknown as typeof displayModel
+  });
+
+  test("a model keeps its signature and its fingerprint", () => {
+    const { project: whole, displayModel: model } = withFile("c29saWQ=");
+    const light = withoutFileContents(whole, model);
+    expect(JSON.stringify(light)).not.toContain("c29saWQ=");
+    const lightProject = { ...whole, geometryFiles: light.geometryFiles };
+    expect(runInputsSignature(lightProject, study, light.displayModel)).toBe(runInputsSignature(whole, study, model));
+    expect(setupFingerprint(lightProject, study, light.displayModel)).toBe(setupFingerprint(whole, study, model));
+    expect(meshInputsSignature(lightProject, study)).toBe(meshInputsSignature(whole, study));
+  });
+
+  test("another file is still another model", () => {
+    const [one, other] = ["c29saWQ=", "b3RoZXI="].map((content) => {
+      const { project: whole, displayModel: model } = withFile(content);
+      const light = withoutFileContents(whole, model);
+      return setupFingerprint({ ...whole, geometryFiles: light.geometryFiles }, study, light.displayModel);
+    });
+    expect(one).not.toBe(other);
   });
 });

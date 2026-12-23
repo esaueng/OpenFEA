@@ -8,7 +8,7 @@ import { resultSessionReducer } from "../../state/resultSession";
 import { runInputsSignature } from "../../state/runInputs";
 import { dynamicResults, sampleProject, staticResults } from "../../state/testSupport";
 import { createWorkspace, WorkspaceContext } from "../../state/workspace";
-import { patchSlice, studyOf } from "../../state/workspaceState";
+import { patchSlice, studyOf, type WorkspaceState } from "../../state/workspaceState";
 import { PlayRow } from "./PlayRow";
 import { ResultBar } from "./ResultBar";
 
@@ -99,6 +99,12 @@ describe("the moments of a load over time", () => {
     fireEvent.click(button("Speed, 24 pictures a second"));
     fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Back and forth" }));
     expect(state().playback).toMatchObject({ fps: 24, reverseLoop: true });
+  });
+
+  test("are out of the way while two results are compared as still pictures", async () => {
+    const { select, state } = await show(overTime());
+    expect(select.positions(state())).not.toBeNull();
+    expect(select.positions({ ...state(), comparison: {} as NonNullable<WorkspaceState["comparison"]> })).toBeNull();
   });
 
   test("while playing the row says which saved moment was reached", async () => {

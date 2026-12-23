@@ -2,7 +2,8 @@ import type { ResultSummary, Study, SupportedStudyType } from "@openfea/schema";
 import { describe, expect, test, vi } from "vitest";
 import { resultStatement } from "./answerStrip";
 import { askRun, setupOf, summaryOf, type AskedRun } from "./analysisAnswers.testSupport";
-import { loadAnswerRule } from "./answerRule";
+import type { AnalysisAnswer } from "./analysisAnswers";
+import { caseVerdicts, loadAnswerRule } from "./answerRule";
 import { openDocument } from "./projectDocument";
 import { patchSlice, type WorkspaceState } from "./workspaceState";
 import { resultSessionReducer } from "./resultSession";
@@ -117,4 +118,17 @@ describe("one word everywhere", () => {
     expect(select.figuresAreUnreal(state)).toBe(true);
     expect(select.viewMode(state)).toBe("model");
   });
+});
+
+test("of each load case the goals of the other analyses say how safe it is, and which one decides", () => {
+  const goal = (key: string, variantId: string, decides: boolean, cases: Array<{ variantId: string; value: number }>) => ({ key, decides, place: { variantId }, cases });
+  const said = (goals: unknown[]) => caseVerdicts({ goals, figuresAreUnreal: false } as unknown as AnalysisAnswer);
+  const movement = [{ variantId: "down", value: 0.4 }, { variantId: "side", value: 0.2 }];
+  const factors = [{ variantId: "down", value: 3 }, { variantId: "side", value: 1.5 }];
+  expect(said([goal("maxDisplacementMm", "down", true, movement), goal("safetyFactor", "side", false, factors)])).toEqual([
+    { variantId: "down", decides: true, safetyFactor: 3 },
+    { variantId: "side", decides: false, safetyFactor: 1.5 }
+  ]);
+  expect(said([goal("maxDisplacementMm", "down", true, movement)])).toEqual([{ variantId: "down", decides: true }, { variantId: "side", decides: false }]);
+  expect(caseVerdicts(null)).toEqual([]);
 });

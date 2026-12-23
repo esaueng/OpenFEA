@@ -227,7 +227,7 @@ export const SETTING_HELP: Record<SettingHelpId, SettingHelp> = {
   },
   runHistory: {
     title: "Runs",
-    body: "Each finished run leaves its main figures, its mesh size and its setup in the project, for the last 20 runs of a study. Every run is compared with the one before it: how much each figure changed, and which settings differ. The colored fields are kept for the latest run only, so an earlier one cannot be shown on the model. Runs marked “from file” came with a project file, which can be changed outside OpenFEA. The mesh changes results too: when both the setup and the mesh changed, part of the difference can come from the mesh.",
+    body: "Each finished run leaves its main figures, its mesh size and its setup in the project, for the last 20 runs of a study. Every run is compared with the one before it: how much each figure changed, and which settings differ. Tick two of them to see both side by side on one scale. The latest runs keep their pictures in this browser; an older one keeps its figures only. Peak stress and safety factor are the ones that the answer judges, away from sharp corners and held edges; where that is not known, “whole part” stands with the figure. Runs marked “from file” came with a project file, which can be changed outside OpenFEA. The mesh changes results too: when both the setup and the mesh changed, part of the difference can come from the mesh.",
     visual: "results"
   },
   goalSafetyFactor: {

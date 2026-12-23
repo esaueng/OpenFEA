@@ -6,6 +6,7 @@ import type { ThemeMode } from "../workspaceViewTypes";
 import { loadAnswerRule } from "./answerRule";
 import { resultViewCommands } from "./commands";
 import { createWorkspaceSelectors } from "./derived";
+import { comparisonCommands, createComparisonActions } from "./comparison";
 import { createDocumentActions } from "./documentActions";
 import { createEntryActions } from "./entryActions";
 import { createExportController } from "./exportController";
@@ -58,10 +59,23 @@ export function createWorkspace({ opened = null, storage = createProjectStorage(
   const viewer = createViewerActions(runtime);
   const recovery = createStorageRecovery(runtime, { ...defaultRecoveryServices, ...replacedRecovery });
   const persistence = createPersistence(runtime, storage, shelf, { onSaveFailed: () => void recovery.offer() });
-  const runs = createRunController(runtime, services, { onResultsNotStored: () => void recovery.offer() });
+  const runs = createRunController(runtime, services, {
+    onResultsNotStored: () => void recovery.offer(),
+    // The figures of a run stay in the history of the project, whether or not its copy can be kept.
+    onFinished: (run, before) => {
+      const { document } = store.getState();
+      const replaced = before.results[run.study.id];
+      void import("./keepRunCopy").then(async ({ keepReplacedCopy, keepRunCopy }) => {
+        // The older one first, so that it is also the first to go when room is needed.
+        if (replaced) await keepReplacedCopy(replaced, before.document, run.study.id, document, services.getRunVariant).catch(() => undefined);
+        await keepRunCopy(run, document, services.getRunVariant);
+      }).catch(() => undefined);
+    }
+  });
   const meshes = createMeshController(runtime, services);
   const playback = createPlaybackController(runtime, services, clock);
   const exports = createExportController(runtime, services, playback);
+  const comparison = createComparisonActions(runtime);
   const results = createResultLoader(runtime, { getResults: services.getResults, loadStored: storage.loadResults, restoreBackup: restoreEncryptedCloudBackup }, runs.showVariant);
   const projects = createProjectActions(runtime, services, { runs, meshes, persistence, storage, results });
   if (opened) persistence.adopt(opened);
@@ -99,6 +113,7 @@ export function createWorkspace({ opened = null, storage = createProjectStorage(
     meshes,
     playback,
     exports,
+    comparison,
     results,
     projects,
     library,
@@ -151,6 +166,7 @@ export function createWorkspace({ opened = null, storage = createProjectStorage(
         loadAnswerRule(runtime),
         watchOpeningView(runtime),
         results.start(),
+        comparison.start(),
         playback.start(),
         exports.start(),
         listenForShortcuts(runtime, {
@@ -160,15 +176,19 @@ export function createWorkspace({ opened = null, storage = createProjectStorage(
           undo: documents.undo,
           redo: documents.redo,
           fitView: viewer.fitDefaultView,
-          usePickedFaces: (key) => runFaceKey({ store, select, edits, entries, selection, viewer }, key),
+          // The picks wait behind a comparison.
+          usePickedFaces: (key) => !store.getState().comparison && runFaceKey({ store, select, edits, entries, selection, viewer }, key),
           changeResultView(key) {
             const state = store.getState();
-            const command = resultViewCommands({ runs, select, viewer }, state).find(({ shortcut }) => shortcut?.toLowerCase() === key);
+            const commands = state.comparison ? comparisonCommands({ comparison, viewer, exports }, state) : resultViewCommands({ runs, select, viewer, comparison }, state);
+            const command = commands.find(({ shortcut }) => shortcut?.toLowerCase() === key);
             if (command && !command.unavailable) command.run();
             return Boolean(command);
           },
           escape() {
-            if (!selection.escape()) openSheet(null);
+            if (store.getState().comparison) comparison.close();
+            else if (comparison.cancel()) return;
+            else if (!selection.escape()) openSheet(null);
           }
         })
       ];

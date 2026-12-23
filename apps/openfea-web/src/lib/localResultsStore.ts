@@ -12,6 +12,7 @@
 import { packNumericArrays, unpackNumericArrays } from "./numericPacking";
 import { withoutVolume, type VolumeHolder } from "../resultVolume";
 import { createProjectLibrary } from "./projectLibrary";
+import { withPictureRoom } from "./runCopyStore";
 
 const DB_NAME = "opencae-local-results";
 const DB_VERSION = 2;
@@ -42,13 +43,13 @@ export function isLocalResultsStoreAvailable(): boolean {
   return typeof indexedDB !== "undefined";
 }
 
-/** Without room for everything, the values inside the part go first: a new run brings them back. */
+/** Without room for everything, pictures of earlier runs go first, then the values inside the part: a new run brings them back. */
 async function withoutVolumeOnFailure(content: object, save: (content: object) => Promise<void>): Promise<void> {
   try {
-    await save(content);
+    await withPictureRoom(() => save(content));
   } catch (error) {
     if (!("volumeMesh" in content || "volumeStates" in content)) throw error;
-    await save(withoutVolume(content as VolumeHolder));
+    await withPictureRoom(() => save(withoutVolume(content as VolumeHolder)));
   }
 }
 
@@ -246,7 +247,7 @@ function runStoreTransaction(db: IDBDatabase, storeName: string, mode: IDBTransa
 
 function requestError(error: DOMException | null, action: "open" | "read" | "write"): Error {
   if (error?.name === "QuotaExceededError") {
-    return new Error("Browser storage quota exceeded; local results were not persisted for reload.");
+    return new Error("Browser storage quota exceeded; local results were not persisted for reload.", { cause: error });
   }
   return new Error(`Browser storage ${action} failed${error?.message ? `: ${error.message}` : "."}`);
 }

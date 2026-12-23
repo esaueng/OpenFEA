@@ -96,7 +96,8 @@ describe("load cases", () => {
     const { workspace } = await show(threeCases());
     expect(cases().map((tab) => tab.textContent)).toEqual(["Down92", "Side4 worst", "Wind46", "All cases · envelope"]);
     expect(cases().map((tab) => tab.getAttribute("aria-pressed"))).toEqual(["true", "false", "false", "false"]);
-    expect([cases()[1]!.title, cases()[1]!.getAttribute("aria-label")]).toEqual(["Side: Safety factor 4, the worst", "Side: Safety factor 4, the worst"]);
+    expect(cases()[1]!.getAttribute("aria-label")).toBe("Side: Safety factor 4, the worst");
+    expect(cases()[1]!.title).toBe("Side: Safety factor 4, the worst. Ctrl-click compares it with the shown case");
     await act(async () => { fireEvent.click(cases()[2]!); });
     expect(workspace.select.resultData(workspace.store.getState())!.activeVariantId).toBe("wind");
     expect(cases()[2]!.getAttribute("aria-pressed")).toBe("true");
@@ -114,12 +115,12 @@ describe("load cases", () => {
     expect(bar().queryByRole("group", { name: "Load case" })).toBeNull();
   });
 
-  // Eight buttons at most: the quantity, four cases, bent, its scale and mesh.
+  // Nine buttons at most: the quantity, four cases, bent, its scale, mesh and compare.
   test.each([
-    [970, "whole names", ["Down92", "Side4 worst", "Wind46", "All cases · envelope"], false],
-    [890, "every figure", ["Down92", "Side4 worst", "Wind46", "All cases · envelope"], false],
-    [860, "the figures of the shown one and the worst", ["Down92", "Side4 worst", "Wind", "All cases · envelope"], false],
-    [800, "the switches", ["Down", "Sideworst", "Wind", "All cases · envelope"], false],
+    [1070, "whole names", ["Down92", "Side4 worst", "Wind46", "All cases · envelope"], false],
+    [990, "every figure", ["Down92", "Side4 worst", "Wind46", "All cases · envelope"], false],
+    [960, "the figures of the shown one and the worst", ["Down92", "Side4 worst", "Wind", "All cases · envelope"], false],
+    [900, "the switches", ["Down", "Sideworst", "Wind", "All cases · envelope"], false],
     [600, "all cases", ["Down", "Sideworst", "Wind", "All cases · envelope"], true],
     [500, "the shown one and the worst", ["Down", "Sideworst", "+2"], true],
     [300, "the shown one", ["Downnot the worst"], true]
@@ -127,7 +128,7 @@ describe("load cases", () => {
     roomFor(room);
     await show(threeCases(), { showDeformed: true });
     expect(cases().map((tab) => tab.textContent)).toEqual(words);
-    expect(screen.getByRole("group", { name: "What the part shows" }).classList.contains("short")).toBe(room < 970);
+    expect(screen.getByRole("group", { name: "What the part shows" }).classList.contains("short")).toBe(room < 1070);
     expect(Boolean(bar().queryByRole("button", { name: /^View/ }))).toBe(switchesInMenu);
     if (words.length === 4) return;
     fireEvent.click(cases().at(-1)!);
@@ -345,7 +346,7 @@ describe("shapes", () => {
   });
 
   test("leave their frequencies first in a narrow bar, then share one menu", async () => {
-    roomFor(740);
+    roomFor(840);
     await show(shapesOf([1, 2, 3, 4]), { resultMode: "mode_shape" });
     expect(shapes().map((item) => item.textContent)).toEqual(["11 Hz", "2", "3", "4"]);
     cleanup();
@@ -371,7 +372,7 @@ test("everything is held while the figures of a report are captured", async () =
   const { store } = await show(threeCases(), { showDeformed: true });
   act(() => store.update((state) => patchSlice(state, "exports", { capturing: true })));
   const buttons = bar().getAllByRole<HTMLButtonElement>("button");
-  expect(buttons).toHaveLength(8);
+  expect(buttons).toHaveLength(9);
   expect(buttons.every((item) => item.disabled)).toBe(true);
 });
 

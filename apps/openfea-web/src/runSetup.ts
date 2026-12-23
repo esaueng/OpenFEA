@@ -18,7 +18,7 @@ interface RunSetupInputs {
   displayModel: DisplayModel;
 }
 
-type RunSetup = Pick<RunHistoryRecord, "studyId" | "setup" | "setupDigest">;
+export type RunSetup = Pick<RunHistoryRecord, "studyId" | "setup" | "setupDigest">;
 
 type SetupText = Pick<RunSetupItem, "key" | "label" | "parts"> & { source: unknown };
 
@@ -247,7 +247,16 @@ function selectionName(study: Study, ref: string): string {
 }
 
 /** What a run's setup did differently from an earlier one, in plain words. */
-export function runSetupChanges(before: RunSetup, after: RunSetup, unitSystem: UnitSystem): string[] {
+export const runSetupChanges = (...compared: Parameters<typeof setupChangesBetween>) => setupChangesBetween(...compared).map(({ text }) => text);
+
+/** One thing that differs, and what each setup has of it, where there are words for that. */
+export interface SetupChange {
+  text: string;
+  before?: string;
+  after?: string;
+}
+
+export function setupChangesBetween(before: RunSetup, after: RunSetup, unitSystem: UnitSystem): SetupChange[] {
   const remaining = withLoadsNamed(before.setup);
   const take = (match: (item: RunSetupItem) => boolean) => {
     const index = remaining.findIndex(match);
@@ -258,17 +267,17 @@ export function runSetupChanges(before: RunSetup, after: RunSetup, unitSystem: U
   const changes = later.flatMap((item, index) => {
     // Studies set up separately give the same support or load another id.
     const earlier = byKey[index] ?? take((candidate) => candidate.label === item.label);
-    if (!earlier) return [withDetail(`${item.label} added`, item, unitSystem)];
+    if (!earlier) return [{ text: withDetail(`${item.label} added`, item, unitSystem), before: `without ${item.label}`, after: `with ${item.label}` }];
     const change = itemChange(earlier, item, unitSystem);
     return change ? [change] : [];
   });
-  const removed = remaining.map((item) => withDetail(`${item.label} removed`, item, unitSystem));
+  const removed = remaining.map((item) => ({ text: withDetail(`${item.label} removed`, item, unitSystem), before: `with ${item.label}`, after: `without ${item.label}` }));
   const listed = [...changes, ...removed];
   // The digest covers entry ids, which differ between studies whatever they hold.
   if (listed.length || before.setupDigest === after.setupDigest || before.studyId !== after.studyId) return listed;
   // It covers the names of load cases and how they are stored too, which change no result.
   if (loadCasesAsRecorded(before) !== loadCasesAsRecorded(after)) return listed;
-  return ["A setting that is not listed here changed"];
+  return [{ text: "A setting that is not listed here changed" }];
 }
 
 const loadCasesAsRecorded = ({ setup }: RunSetup) => JSON.stringify(setup.filter(({ key }) => /^(case|combination):/u.test(key)).map(({ key, label, parts }) => [key, label, ...parts]));
@@ -291,15 +300,18 @@ function withLoadsNamed(setup: readonly RunSetupItem[]): RunSetupItem[] {
   });
 }
 
-function itemChange(before: RunSetupItem, after: RunSetupItem, unitSystem: UnitSystem): string | null {
+function itemChange(before: RunSetupItem, after: RunSetupItem, unitSystem: UnitSystem): SetupChange | null {
   const earlier = partsFor(before, unitSystem);
   const later = partsFor(after, unitSystem);
   const changed = later.map((_part, index) => index).filter((index) => later[index] !== earlier[index]);
   if (changed.length) {
     const words = (parts: readonly string[]) => changed.map((index) => parts[index]).filter(Boolean).join(", ") || "none";
-    return `${after.label}: ${words(earlier)} → ${words(later)}`;
+    // A part and a material are known by their names alone.
+    const label = ["Geometry", "Material"].includes(after.label) ? "" : `${after.label} `;
+    const own = (parts: readonly string[]) => `${label}${parts[changed[0]!] || "none"}`;
+    return { text: `${after.label}: ${words(earlier)} → ${words(later)}`, before: own(earlier), after: own(later) };
   }
-  return before.digest === after.digest ? null : `${after.label} changed`;
+  return before.digest === after.digest ? null : { text: `${after.label} changed` };
 }
 
 function partsFor(item: RunSetupItem, unitSystem: UnitSystem): readonly string[] {

@@ -19,6 +19,10 @@ export function suggestedResultPngFilename(input: ResultPngFilenameInput): strin
   return `${project}_${field}_${metadata}.png`;
 }
 
+export function suggestedComparisonPngFilename({ projectName, resultMode, names }: { projectName: string; resultMode: ResultMode; names: readonly string[] }): string {
+  return `${filenameToken(projectName) || "openfea-project"}_${resultFieldFilenameToken(resultMode)}_${names.map(filenameToken).join("-and-")}.png`;
+}
+
 function resultFieldFilenameToken(resultMode: ResultMode, stressComponent?: StressComponent): string {
   if (resultMode !== "stress") return resultMode.replaceAll("_", "-");
   if (stressComponent === "principal_max") return "stress-sigma1";

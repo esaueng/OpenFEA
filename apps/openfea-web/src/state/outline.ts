@@ -62,6 +62,8 @@ export interface OutlineInput {
   meshFailure: { studyId: string; message: string } | null;
   /** What each study says of its goal. */
   answers: ReadonlyMap<string, StudyAnswer>;
+  /** Two results stand in the place of the one of the open study. */
+  isComparing?: boolean;
 }
 
 type SectionRow = OutlineRow & { level: 2 };
@@ -193,7 +195,8 @@ function solverDetail(study: Study): string | undefined {
   }
 }
 
-function resultsRow({ results, running, runFailure, answers }: OutlineInput, study: Study): SectionRow {
+function resultsRow({ results, running, runFailure, answers, isComparing }: OutlineInput, study: Study): SectionRow {
+  if (isComparing) return section(study, "results", { status: "current" }, "Comparing");
   const session: ResultSession | undefined = results[study.id];
   if (running?.studyId === study.id) return section(study, "results", { status: "busy", note: "Running" }, "Solving…");
   if (runFailure?.studyId === study.id) return section(study, "results", { status: "problem", note: runFailure.message }, "Run failed");

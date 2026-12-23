@@ -1,6 +1,7 @@
 import { AlertTriangle, Check, ChevronDown, Clock, Contrast, EqualApproximately, X, type LucideIcon } from "lucide-react";
 import { doAnswerAction, HOLD_TOO, type StripAction } from "../../state/answerActions";
 import { closingAction, type StripSign } from "../../state/answerStrip";
+import { compareParts } from "../../state/comparison";
 import { useWorkspace, useWorkspaceState } from "../../state/workspace";
 import { displayUnitText } from "../../unitDisplay";
 import { MenuButton } from "../ui/PopupMenu";
@@ -10,6 +11,13 @@ const SIGN_ICONS: Partial<Record<StripSign, LucideIcon>> = { met: Check, probabl
 
 /** The answer of the open study, or the way to one, above the part and the panel. It never scrolls away. */
 export function AnswerStrip() {
+  const isComparing = useWorkspaceState((state) => state.comparison !== null);
+  if (!isComparing) return <StudyAnswer />;
+  const { CompareStrip } = compareParts();
+  return <CompareStrip />;
+}
+
+function StudyAnswer() {
   const workspace = useWorkspace();
   const strip = useWorkspaceState(workspace.select.strip);
   const buttons = useWorkspaceState(workspace.select.answerActions);

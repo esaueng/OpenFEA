@@ -1,7 +1,7 @@
 import { isStructuralResultSummary } from "@openfea/schema";
 import type { Study } from "@openfea/schema";
 import type { AnalysisAnswer, analysisAnswerFor } from "./analysisAnswers";
-import type { Answer } from "./answer";
+import type { Answer, JudgedCase } from "./answer";
 import type { ResultSession } from "./resultSession";
 import type { WorkspaceRuntime } from "./runtime";
 import { watch } from "./store";
@@ -16,6 +16,20 @@ export const isAnalysisAnswer = (answer: StudyAnswer): answer is AnalysisAnswer 
 
 /** The answer of a plain static study, with the points it leaves open. */
 export const staticAnswerOf = (answer: StudyAnswer | null): Answer | null => (answer && !isAnalysisAnswer(answer) ? answer : null);
+
+/** What an answer says of each of several load cases: how safe it is, and whether the answer hangs on it. */
+export type CaseVerdict = Pick<JudgedCase, "variantId" | "safetyFactor" | "decides">;
+
+export function caseVerdicts(answer: StudyAnswer | null): readonly CaseVerdict[] {
+  if (!answer || !isAnalysisAnswer(answer)) return answer?.cases ?? [];
+  const decidingId = answer.goals.find(({ decides }) => decides)?.place.variantId;
+  const factors = answer.goals.find(({ key }) => key === "safetyFactor")?.cases ?? [];
+  const ids = new Set(answer.goals.flatMap(({ cases }) => cases.map(({ variantId }) => variantId)));
+  return [...ids].map((variantId) => {
+    const safetyFactor = factors.find((item) => item.variantId === variantId)?.value;
+    return { variantId, decides: variantId === decidingId, ...(safetyFactor !== undefined ? { safetyFactor } : {}) };
+  });
+}
 
 /** Whether the rule of the other analyses judges this result, so that nothing can be said before it is there. */
 export function judgedByRule(study: Study, session: Pick<ResultSession, "data"> | null | undefined): boolean {
