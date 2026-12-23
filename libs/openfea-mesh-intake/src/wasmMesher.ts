@@ -1125,7 +1125,7 @@ async function inspectStepGeometrySession(
     try {
       gmsh.model.occ.importShapes("/inspect.step", false);
       gmsh.model.occ.synchronize();
-    } catch (error) {
+    } catch {
       return { inspection: {
         status: "invalid",
         volumeCount: 0,
@@ -1135,7 +1135,7 @@ async function inspectStepGeometrySession(
         surfaceMeshValid: false,
         repairable: false,
         issue: "import_failed",
-        message: `This STEP file could not be read. It may be damaged; export it again. (${messageOf(error)})`
+        message: "This STEP file could not be read. It may be damaged; export it again."
       } };
     }
 

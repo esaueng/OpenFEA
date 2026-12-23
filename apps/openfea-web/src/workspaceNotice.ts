@@ -8,7 +8,6 @@ export interface WorkspaceNotice {
   key: string;
   tone: WorkspaceNoticeTone;
   title: string;
-  /** One sentence. The log has the whole text. */
   message: string;
   /** Section that can resolve the notice; rendered as a "Go to …" link. */
   step?: StepId;
@@ -28,12 +27,7 @@ export interface WorkspaceNoticeInputs {
 
 export function workspaceNoticeFor(inputs: WorkspaceNoticeInputs): WorkspaceNotice | null {
   const notice = rawNoticeFor(inputs);
-  if (!notice || notice.key === inputs.dismissedKey) return null;
-  return { ...notice, message: firstSentence(notice.message) };
-}
-
-function firstSentence(text: string): string {
-  return /^.*?[.!?](?=\s+\p{Lu}|$)/su.exec(text)?.[0] ?? text;
+  return notice?.key === inputs.dismissedKey ? null : notice;
 }
 
 function rawNoticeFor({ importError, failed, storageWarning, readyRunId }: WorkspaceNoticeInputs): WorkspaceNotice | null {

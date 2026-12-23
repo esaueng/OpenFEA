@@ -864,7 +864,7 @@ describe("replacing the model", () => {
     await create(workspace);
     const before = project(workspace);
     workspace.projects.uploadModel(upload());
-    await vi.waitFor(() => expect(workspace.store.getState().notices.importError).toBe("This STL file is empty. The current model, study, and results were kept."));
+    await vi.waitFor(() => expect(workspace.store.getState().notices.importError).toBe("This STL file is empty. Your project is unchanged."));
     expect(project(workspace)).toBe(before);
   });
 });
@@ -928,7 +928,7 @@ describe("a confirmed import", () => {
   test("that fails says that it stopped the run", async () => {
     const { workspace, refuse } = await importing((opened) => opened.runs.start());
     refuse(new Error("This STL file is empty."));
-    await vi.waitFor(() => expect(importError(workspace)).toBe("This STL file is empty. The current model, study, and results were kept. The simulation that was running was stopped."));
+    await vi.waitFor(() => expect(importError(workspace)).toBe("This STL file is empty. Your project is unchanged. The simulation that was running was stopped."));
   });
 });
 

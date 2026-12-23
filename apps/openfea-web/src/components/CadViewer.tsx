@@ -536,7 +536,8 @@ function useIsLow() {
   const [isLow, setLow] = useState(false);
   useEffect(() => {
     const observer = new ResizeObserver(([entry]) => setLow(entry!.contentRect.height < VIEWER_COMPACT_HEIGHT));
-    observer.observe(ref.current!);
+    // Not the view itself: a low view gets the notice as a row under it, which must not keep it low.
+    observer.observe(ref.current!.parentElement!);
     return () => observer.disconnect();
   }, []);
   return [ref, isLow] as const;

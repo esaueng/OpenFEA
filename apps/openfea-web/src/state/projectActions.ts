@@ -233,7 +233,7 @@ export function createProjectActions(runtime: WorkspaceRuntime, services: Projec
       if (outcome === "overtaken") say(runtime, `${file.name} was not loaded because its project was closed or given another model.`);
     } catch (error) {
       trackDetail("error_import");
-      fail(errorMessage(error, "Could not read the model."), " The current model, study, and results were kept.");
+      fail(errorMessage(error, "Could not read the model."), " Your project is unchanged.");
     } finally {
       setTimeout(() => {
         store.update((state) => (state.imports.active?.id === id ? patchSlice(state, "imports", { active: null }) : state));

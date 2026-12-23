@@ -2683,7 +2683,8 @@ button:disabled,
   }
 
   .workspace {
-    grid-template-rows: auto minmax(270px, 42vh) minmax(0, 1fr);
+    --phone-view-h: max(270px, 42vh);
+    grid-template-rows: auto var(--phone-view-h) minmax(0, 1fr);
     min-height: 0;
   }
 
