@@ -5,7 +5,7 @@
 - [Choose an analysis](#choose-an-analysis)
 - [Set up a study](#set-up-a-study): [geometry](#geometry), [material](#material), [supports](#supports), [loads](#loads), [connections](#connections), [mesh](#mesh), [solver settings](#solver-settings), [goal](#goal)
 - [Run](#run)
-- [Results](#results): [the answer](#the-answer), [how far to trust them](#how-far-to-trust-them), [safety factor](#safety-factor), [run history](#run-history)
+- [Results](#results): [the answer](#the-answer), [how far to trust them](#how-far-to-trust-them), [safety factor](#safety-factor), [runs](#runs)
 - [Reports and exports](#reports-and-exports)
 - [Size limits](#size-limits)
 - [Where projects are kept](#where-projects-are-kept)
@@ -30,8 +30,7 @@ The start page asks what you want to know about your part.
   and results. The results are labeled **From project file**, because a file can
   be changed outside OpenFEA. Run the study again to confirm them. The same goes
   for the mesh-convergence checks in the file: until you run a check again, it
-  stays an open item. The runs it brings are marked **from file** in the run
-  history.
+  stays an open item. The runs it brings are marked **from file** under **Runs**.
 
 Every project you open or create is a project of its own. Earlier ones stay
 under **Your projects**, with the question of the study that was open last and
@@ -71,6 +70,14 @@ cancel it. A value that cannot be used keeps its form open and says why.
   top of the outline to the bottom. The answer strip names what is missing.
 - On narrow screens the outline opens as a drawer.
 
+**The tables** open from the row of tabs at the bottom, above that row and under
+the part: [Mesh check](#mesh), [Runs](#runs), [Element shapes](#mesh)
+and **Log**. A second click or Esc closes one. Drag its upper edge, or move the
+edge with the arrow keys, for more or less room. On a phone the table takes the
+place of the panel. The number behind a name says how many meshes, runs, poor
+elements or lines it holds. The rest of the row says what is going on. **Log**
+keeps those messages; it can be copied and cleared.
+
 **Search** (Ctrl K, ⌘K on macOS) finds every command, section, load and support
 by name.
 
@@ -89,10 +96,10 @@ by name.
 | B | On a result: bent shape on or off |
 | E | On a result: mesh on or off |
 | R | On a result: end the colour scale at the limit or at this result |
-| Esc | Clear the picked faces |
+| Esc | Clear the picked faces, or close the table under the part |
 
-The keys without Ctrl can be turned off under **Keyboard shortcuts** in the
-Project menu; the hints for them then go too. They do nothing while you type in
+**Keyboard shortcuts** in the Project menu, or in the search, lists these keys.
+The keys without Ctrl can be turned off there; the hints for them then go too. They do nothing while you type in
 a field. The keys for a result work in every section of a study that has one, and
 bring it back where you look at the plain part or its mesh.
 
@@ -342,14 +349,38 @@ of at least 0.05 mm, and choose **Add to selected face**. Sizes belong to the
 CAD face; if a new version of the part changed that face, the mesh warns you and
 leaves it at the overall size. Edges cannot be sized.
 
-**Element quality** lists the worst, worst-5% and median values of four shape
-measures with a warning count for each. **Show worst elements** marks the 20
-worst in the mesh view. The numbers are for review and never block a run.
+**Element shapes** shows how many elements have which value of a shape measure,
+with the warning limit as a line. Four measures can be chosen in the table under
+it, which has the worst, worst-5% and median values and how many elements are
+past the limit. Click a bar to see its elements on the part, or **Show worst
+elements** for the 20 worst. The limits are for review and never block a run.
+The elements can be shown while the mesh is in this browser, not in a project
+opened from a file; make the mesh again then.
 
-**Mesh convergence** (static studies) solves one load case on the coarse, medium
-and fine presets and follows the largest displacement and stress, and the
-displacement at a point if you give one. For each it says whether the value
-still depends on the mesh and estimates where it is heading. A displacement
+**Mesh check** (static studies) solves one load case on the coarse, medium and
+fine presets: press **Check with finer meshes** there or under **Mesh**. The
+table has what each mesh found, and what changes from mesh to mesh.
+
+A part with a sharp inside corner or an edge of a held face gets a chart of the
+stress around it, with one line for each mesh. A line gives the highest stress
+that lies at least so far from the place. Near it every finer mesh shows a
+higher stress. Farther away the lines come together, and the text beside the
+chart says from which distance on. The run judges the stress from the marked
+distance on, usually 0.4 of the wall behind the corner. Drag that line, move it
+with the arrow keys or type a distance to judge from elsewhere. It is saved in
+the study and can be undone. The answer says from where it judges, and goes by
+the highest stress beyond. Where the wall is thinner, the band around that part
+of the corner is narrower in the same proportion.
+
+The part shows the same band **hatched** over its stress and safety factor, with
+the label **Not judged, sharp corner**, also in pictures and reports. It follows
+the line while you drag it. The cut face of a section is not hatched. A result
+of an earlier version has neither the chart nor the hatching until you run the
+study again.
+
+For the whole part the check follows the largest movement and stress, and the
+movement at a point if you give one. For each it says whether the value
+still depends on the mesh and estimates where it is heading. A movement
 counts as settled within 2% of that estimate, a stress within 5%. A stress peak
 at a support edge or a sharp inside corner cannot settle, and the check says so.
 When the three meshes are too alike to judge, as on a part with engraved text,
@@ -426,6 +457,8 @@ limit with finer meshes, so its value says nothing about the real part. Stress a
 the **edge of a held face** can do the same. The stress near an open place is
 left out, the answer says how much room the rest has, and the panel offers:
 
+- **See how far it reaches** opens the [mesh check](#mesh), with the stress
+  by distance from the place.
 - **Use a part with fillets**, with the radius the real part has. This is the
   way to a clear answer.
 - **Accept…** with your reason, when you know that the place does not matter.
@@ -525,7 +558,8 @@ opens to what it means and what to do about it: element type and count, badly
 shaped elements, balance of forces or heat, the solver's residual, how much
 neighbouring elements disagree at the stress peak, and finer meshes. Once finer
 meshes agree, the checks that only estimate what the mesh misses count as
-passed. The checks that passed are folded away. It also compares the largest
+passed. The checks that passed are folded away. The rows for the mesh, finer
+meshes and element shapes lead to their tables. It also compares the largest
 displacement with the size of the part: every solve assumes small displacements,
 so past 5% of the longest side take the numbers as approximate, and past 10% do
 not rely on them. When the solver had to assume something about a load, such as
@@ -556,14 +590,15 @@ stored result and never solves again. Every report and export names the basis.
   The result then names the body with the lowest factor, which need not be the
   one with the highest stress.
 
-### Run history
+### Runs
 
-The last 20 finished runs of a study are listed with their mesh size and main
-figures, the change against the run before, and what changed in the setup, for
-example `Mesh: medium → fine` or `L1: Force 500 N → Force 800 N`. **Compare with
-another study** adds the latest run of another study of the same type. Only the
-latest run can be shown on the model; earlier ones keep their figures. The
-history is saved in the project file, and undo does not remove it.
+**Runs** at the bottom lists the last 20 finished runs of a study, one row each:
+when it ran, what changed in the setup, for example `Mesh: medium → fine` or
+`L1: Force 500 N → Force 800 N`, its main figures with the change against the
+run before, and its number of nodes. The run on the part is marked. **Compare
+with another study** adds the latest run of another study of the same type. Only
+the latest run can be shown on the part; earlier ones keep their figures. The
+list is saved in the project file, and undo does not remove it.
 
 ## Reports and exports
 
