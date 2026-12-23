@@ -21,7 +21,7 @@ export const STARTING_GOAL: StudyGoal = Object.freeze({ safetyFactor: 2 });
 export const goalOf = (study: Study): StudyGoal => (study.type === "static_stress" && study.goal) || STARTING_GOAL;
 
 /** With this many times the asked factor, a stress that keeps rising with the mesh cannot take the margin away. */
-const AMPLE_ROOM = 10;
+export const AMPLE_ROOM = 10;
 
 /** `figures` is a result nobody asks anything of, and `about` one that is no solve of this part. */
 export type AnswerKind = "not_run" | "outdated" | "about" | "figures" | "yes" | "probably" | "undecided" | "no";
@@ -665,7 +665,7 @@ function placeOf({ variantId, name }: SolvedCase, found?: Found): AnswerPlace {
   };
 }
 
-function movementMm({ maxDisplacement, maxDisplacementUnits }: Pick<StructuralResultSummary, "maxDisplacement" | "maxDisplacementUnits">): number {
+export function movementMm({ maxDisplacement, maxDisplacementUnits }: Pick<StructuralResultSummary, "maxDisplacement" | "maxDisplacementUnits">): number {
   const { value, units } = lengthForUnits(maxDisplacement, maxDisplacementUnits, "SI");
   return units === "m" ? value * 1000 : value;
 }
@@ -674,6 +674,6 @@ export function factorText(factor: number | undefined): string {
   return factor === Number.POSITIVE_INFINITY ? "without limit" : formatResultNumber(factor);
 }
 
-function forCase(name: string | undefined): string {
+export function forCase(name: string | undefined): string {
   return name ? ` for ${name}` : "";
 }
