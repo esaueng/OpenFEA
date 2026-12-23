@@ -32,7 +32,12 @@ export interface StudyDiagnostic extends Diagnostic {
   step: StudyStep;
   /** The support or load with the problem; absent when the problem is not in one entry. */
   entryId?: string;
+  /** What has not been given yet. Absent for something that is wrong. */
+  missing?: StudyGap;
 }
+
+/** A study needs these in this order. The size is that of the entry the diagnostic names. */
+export type StudyGap = "material" | "support" | "load" | "size";
 
 export function diagnostic(step: StudyStep, id: string, message: string, entryId?: string): StudyDiagnostic {
   return { id, severity: "warning", source: "validation", message, suggestedActions: [], step, ...(entryId ? { entryId } : {}) };
@@ -43,7 +48,11 @@ export function unsupportedStudyDiagnostic(study: { type: string; unsupportedTyp
   return diagnostic("model", "validation-unsupported-study", `This study was made by a newer version of OpenFEA (${type}). It is kept and saved, but cannot be solved here.`);
 }
 
-const STEP_OF_GROUP = { support: "supports", load: "loads" } as const;
+const STEP_OF_GROUP = { material: "material", support: "supports", load: "loads" } as const;
+
+export function missingDiagnostic(missing: Exclude<StudyGap, "size">, id: string, message: string): StudyDiagnostic {
+  return { ...diagnostic(STEP_OF_GROUP[missing], id, message), missing };
+}
 
 function unsupportedEntryDiagnostic(group: "support" | "load", entry: Constraint | Load): StudyDiagnostic {
   const type = entry.unsupportedType ? ` (${entry.unsupportedType})` : "";
@@ -52,7 +61,7 @@ function unsupportedEntryDiagnostic(group: "support" | "load", entry: Constraint
 }
 
 export function materialDiagnostics(study: Study, rules: StudyEntryRules, customMaterials: readonly CustomMaterial[], context: StudyValidationContext): StudyDiagnostic[] {
-  if (study.materialAssignments.length === 0) return [diagnostic("material", "validation-material", "Choose what the part is made of.")];
+  if (study.materialAssignments.length === 0) return [missingDiagnostic("material", "validation-material", "Choose what the part is made of.")];
   return [
     ...materialProcessDiagnostics(study, rules, customMaterials),
     ...bodyMaterialDiagnostics(study, context)
@@ -96,7 +105,11 @@ function entryDiagnostics(group: "support" | "load", entry: Constraint | Load, d
     diagnostics.push(diagnostic(STEP_OF_GROUP[group], `validation-${group}-selection-${entry.id}`, `${noun} ${name} must reference a ${definition.selection} selection.`, entry.id));
   }
   for (const problem of parameterProblems(definition, entry.parameters)) {
-    diagnostics.push(diagnostic(STEP_OF_GROUP[group], `validation-${group}-${problem.id}-${entry.id}`, problem.message(name), entry.id));
+    const absent = definition.quantities.find(({ key }) => key === problem.key && entry.parameters[key] === undefined);
+    diagnostics.push({
+      ...diagnostic(STEP_OF_GROUP[group], `validation-${group}-${problem.id}-${entry.id}`, absent ? `${noun} ${name} has no ${absent.label.toLowerCase()} yet.` : problem.message(name), entry.id),
+      ...(absent ? { missing: "size" as const } : {})
+    });
   }
   return diagnostics;
 }
@@ -265,7 +278,7 @@ function bodyMaterialDiagnostics(study: Study, context: StudyValidationContext):
   if (!hasPerBodyMaterialAssignments(study.materialAssignments)) return [];
   return (context.bodyIds ?? [])
     .filter((bodyId) => !materialAssignmentForBody(study.materialAssignments, bodyId))
-    .map((bodyId) => diagnostic("material", `validation-material-body-${bodyId}`, `Choose what ${bodyLabelForId(bodyId)} is made of.`));
+    .map((bodyId) => missingDiagnostic("material", `validation-material-body-${bodyId}`, `Choose what ${bodyLabelForId(bodyId)} is made of.`));
 }
 
 function materialProcessDiagnostics(study: Study, rules: StudyEntryRules, customMaterials: readonly CustomMaterial[]): StudyDiagnostic[] {
