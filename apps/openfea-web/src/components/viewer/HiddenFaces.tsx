@@ -42,8 +42,10 @@ export function HiddenFacesTracker({ part, displayModel, onFound }: { part: Part
 }
 
 /** The faces that cannot be clicked from here, and while faces are added to the picked ones, how many there are. */
-export function HiddenFaces({ faces, pickedFaceIds, nameOf, onPoint, onPick, onDone }: {
+export function HiddenFaces({ faces, walkedText, pickedFaceIds, nameOf, onPoint, onPick, onDone }: {
   faces: readonly DisplayFace[];
+  /** The face that the arrow keys have reached. */
+  walkedText: string | null;
   pickedFaceIds: readonly string[];
   nameOf: (face: DisplayFace) => FaceName;
   onPoint: (faceId: string | null) => void;
@@ -57,7 +59,8 @@ export function HiddenFaces({ faces, pickedFaceIds, nameOf, onPoint, onPick, onD
     <div className="face-strip">
       {onDone ? (
         <>
-          <strong>{pickedFaceIds.length === 1 ? "1 face. Pick the others." : `${pickedFaceIds.length} faces`}</strong>
+          {walkedText ? <span aria-hidden="true">{walkedText}.</span> : null}
+          <strong>{pickedFaceIds.length === 1 ? `1 face${walkedText ? "" : ". Pick the others."}` : `${pickedFaceIds.length} faces`}</strong>
           <button type="button" onClick={onDone}>Done</button>
         </>
       ) : null}

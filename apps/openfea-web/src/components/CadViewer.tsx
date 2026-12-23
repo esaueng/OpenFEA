@@ -189,6 +189,7 @@ export function CadViewer(props: CadViewerProps) {
   const asksForFace = (adding || props.activeStep === "supports" || props.activeStep === "loads" || props.activeStep === "connections") && !props.captureBusy && !props.resultPlaybackPlaying;
   const hiddenFaces = asksForFace ? hiddenFaceIds.flatMap((faceId) => faces.find(({ id }) => id === faceId) ?? []) : [];
   const walked = faces.findIndex(({ id }) => id === walkedFaceId);
+  const walkedText = walked < 0 ? null : `Face ${walked + 1} of ${faces.length}: ${faceNameText(nameOf(faces[walked]!))}${adding ? `, ${pickedFaceIds.includes(faces[walked]!.id) ? "picked" : "not picked"}` : ""}`;
   // Only a support or load has a place on its face to snap to. A view that turns under the pointer needs no search for it.
   const followsPointer = (props.activeStep === "supports" || props.activeStep === "loads") && !viewerInteracting;
   const card = useRef<HTMLDivElement>(null);
@@ -470,8 +471,8 @@ export function CadViewer(props: CadViewerProps) {
           <span>{MISSING_RESULT_SURFACE_NOTE}</span>
         </div>
       ) : null}
-      <p className={walked >= 0 ? "face-strip" : "visually-hidden"} role="status">{walked >= 0 ? `Face ${walked + 1} of ${faces.length}: ${faceNameText(nameOf(faces[walked]!))}` : null}</p>
-      {(adding || hiddenFaces.length) && walked < 0 ? <HiddenFaces faces={hiddenFaces} pickedFaceIds={pickedFaceIds} nameOf={nameOf} onPoint={setPointedFaceId} onPick={(face, event) => pickFace(face, { withKeyboard: event.detail === 0, intent: pickIntentForModifiers(event) })} onDone={adding ? (event) => endAdding(event.detail === 0) : undefined} /> : null}
+      <p className={walkedText && !adding ? "face-strip" : "visually-hidden"} role="status">{walkedText}</p>
+      {adding || (hiddenFaces.length && !walkedText) ? <HiddenFaces faces={walkedText ? [] : hiddenFaces} walkedText={walkedText} pickedFaceIds={pickedFaceIds} nameOf={nameOf} onPoint={setPointedFaceId} onPick={(face, event) => pickFace(face, { withKeyboard: event.detail === 0, intent: pickIntentForModifiers(event) })} onDone={adding ? (event) => endAdding(event.detail === 0) : undefined} /> : null}
       {faceCard && !adding ? (
         <FaceCard
           // Another place is another card.

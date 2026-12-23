@@ -85,7 +85,7 @@ export function FaceCard({ place, element, nameOf, takesFocus, isPhone, onLeave,
     <div ref={element} className="face-card" role="group" aria-label={`Actions for ${faceNameText(title)}`} onMouseDown={keepFocus}>
       <div className="face-card-actions">
         <p title={faces.map((face) => nameOf(face).label).join(", ")}>
-          <strong>{title.name}</strong>
+          <strong className={named || faces.length === 1 ? undefined : "face-count"}>{title.name}</strong>
           {title.size ? <span>{title.size}</span> : null}
         </p>
         <div className="face-card-buttons">
@@ -113,7 +113,7 @@ export function FaceCard({ place, element, nameOf, takesFocus, isPhone, onLeave,
           {behind.slice(0, inRow).map(({ face, deeper }) => (
             <FaceButton key={face.id} face={face} sized={!isPhone || nameOf(face).name === own.name} nameOf={nameOf} onPoint={onPoint} onPick={(event) => onPickBehind(face, { at: place.at, behind: deeper }, event.detail === 0)} />
           ))}
-          {moreBehind.length ? <MenuButton label={`${moreBehind.length} more behind it`} items={() => moreBehind.map(({ face, deeper }) => ({ id: face.id, label: faceNameText(nameOf(face)), run: () => onPickBehind(face, { at: place.at, behind: deeper }, false) }))}>+{moreBehind.length}</MenuButton> : null}
+          {moreBehind.length ? <MenuButton label={`${moreBehind.length} more behind it`} items={() => moreBehind.map(({ face, deeper }) => ({ id: face.id, label: faceNameText(nameOf(face)), run: (withKeyboard) => onPickBehind(face, { at: place.at, behind: deeper }, withKeyboard) }))}>+{moreBehind.length}</MenuButton> : null}
         </div>
       ) : null}
     </div>

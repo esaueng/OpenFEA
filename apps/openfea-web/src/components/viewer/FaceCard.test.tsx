@@ -98,8 +98,13 @@ describe("the card of a face", () => {
     const behind = within(card().getByRole("group", { name: "Behind it" }));
     expect(behind.getAllByRole("button").map(({ textContent }) => textContent)).toEqual([face("face-web-front").label, "+2"]);
     fireEvent.click(behind.getByRole("button", { name: "2 more behind it" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: `${face("face-base-left").label}, 60 × 40 mm` }));
+    const third = { name: `${face("face-base-left").label}, 60 × 40 mm` };
+    fireEvent.click(screen.getByRole("menuitem", third), { detail: 1 });
     expect(onPickBehind).toHaveBeenLastCalledWith(face("face-base-left"), { at: place.at, behind: ["face-base-end"] }, false);
+    // Chosen with a key, so the keyboard goes on in the new card.
+    fireEvent.click(behind.getByRole("button", { name: "2 more behind it" }));
+    fireEvent.click(screen.getByRole("menuitem", third));
+    expect(onPickBehind).toHaveBeenLastCalledWith(face("face-base-left"), { at: place.at, behind: ["face-base-end"] }, true);
     documents.editStudy("Add a pressure", (current) => ({ study: patchedStudy(current, { loads: [...current.loads, { id: "load-2", type: "pressure" as const, selectionRef: "selection-load-face", parameters: { value: 2, units: "kPa" }, status: "complete" as const }] }), message: "" }));
     selection.pickFace(face("face-load-top"), undefined, undefined, { intent: "replace", card: place });
     const here = within(await screen.findByRole("group", { name: "Already here" }));
@@ -187,7 +192,7 @@ test("the faces that are not in sight are told apart by their size only where th
   const { document: { displayModel } } = await sampleWorkspace();
   const [first, second, third] = displayModel!.faces;
   const [onPoint, onPick] = [vi.fn(), vi.fn()];
-  render(<HiddenFaces faces={[first!, { ...second!, label: first!.label }, third!]} pickedFaceIds={[third!.id]} nameOf={nameOf} onPoint={onPoint} onPick={onPick} />);
+  render(<HiddenFaces walkedText={null} faces={[first!, { ...second!, label: first!.label }, third!]} pickedFaceIds={[third!.id]} nameOf={nameOf} onPoint={onPoint} onPick={onPick} />);
   const buttons = within(screen.getByRole("group", { name: "Faces that are not in sight" })).getAllByRole("button");
   expect(buttons.map((item) => [item.textContent, item.getAttribute("aria-pressed")])).toEqual([[`${first!.label}, 60 × 40 mm`, "false"], [`${first!.label}, 60 × 40 mm`, "false"], [third!.label, "true"]]);
   fireEvent.pointerEnter(buttons[1]!);
@@ -199,7 +204,7 @@ test("the faces that are not in sight are told apart by their size only where th
 test("while faces are added their number is shown, with the button that ends it", async () => {
   const { document: { displayModel } } = await sampleWorkspace();
   const onDone = vi.fn();
-  const strip = (pickedFaceIds: string[], faces: DisplayFace[] = []) => <HiddenFaces faces={faces} pickedFaceIds={pickedFaceIds} nameOf={nameOf} onPoint={vi.fn()} onPick={vi.fn()} onDone={onDone} />;
+  const strip = (pickedFaceIds: string[], faces: DisplayFace[] = []) => <HiddenFaces walkedText={null} faces={faces} pickedFaceIds={pickedFaceIds} nameOf={nameOf} onPoint={vi.fn()} onPick={vi.fn()} onDone={onDone} />;
   const { rerender } = render(strip(["a"]));
   expect(screen.getByText("1 face. Pick the others.")).toBeTruthy();
   expect(screen.queryByRole("group")).toBeNull();

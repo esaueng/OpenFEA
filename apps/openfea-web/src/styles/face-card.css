@@ -122,6 +122,10 @@
   outline-offset: -2px;
 }
 
+.face-card button.primary:focus-visible {
+  outline-color: var(--color-on-action);
+}
+
 .face-card kbd {
   min-width: 16px;
   padding: 0 3px;
@@ -227,6 +231,18 @@
     flex-basis: min-content;
     flex-wrap: wrap;
     gap: 0 var(--sp-2);
+  }
+
+  /* The label of the card has the whole name. */
+  .face-card-actions > p > strong {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+  }
+
+  .face-card .face-count {
+    white-space: nowrap;
   }
 
   /* A long name wraps before its button leaves the card. */

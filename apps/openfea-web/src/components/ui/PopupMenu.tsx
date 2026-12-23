@@ -14,7 +14,7 @@ export interface PopupMenuItem {
   /** Why it cannot be chosen now. */
   unavailable?: string;
   destructive?: boolean;
-  run: () => void;
+  run: (withKeyboard: boolean) => void;
 }
 
 interface PopupMenuProps {
@@ -80,10 +80,10 @@ export function PopupMenu({ label, items, at, anchor, onClose }: PopupMenuProps)
             className={item.destructive ? "destructive" : undefined}
             aria-disabled={item.unavailable ? true : undefined}
             title={item.unavailable}
-            onClick={() => {
+            onClick={(event) => {
               if (item.unavailable) return;
               onClose();
-              item.run();
+              item.run(event.detail === 0);
             }}
           >
             {item.role ? <Check className="popup-menu-check" size={14} aria-hidden="true" /> : null}
