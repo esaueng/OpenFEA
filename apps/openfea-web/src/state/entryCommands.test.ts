@@ -1,7 +1,8 @@
 import { ProjectSchema, type DisplayFace, type Load, type Study, type StudyAnalysisType } from "@openfea/schema";
-import { boundaryDefinition, missingQuantity, STUDY_TYPES } from "@openfea/study-core";
+import { boundaryDefinition, loadColumns, missingQuantity, STUDY_TYPES } from "@openfea/study-core";
 import { describe, expect, test } from "vitest";
 import { addEntryToStudy, addFacesToEntry, changeEntryType, entryName, entryOf, entryTypeOptions, moveEntryToFace, moveLoadToCase, quantityAtArrow, removeEntryFromStudy, setDisplacementComponent, setEntryQuantity, setHeldComponents, setLoadDirection, setOpposingFace, setPayloadMass, toggleEntryFace, type EntryPlace, type EntryRef, type EntryType } from "./entryCommands";
+import { setLoadFactor } from "./loadTable";
 import { deriveStudyForType } from "./studyCommands";
 import { sampleProject } from "./testSupport";
 
@@ -85,6 +86,18 @@ describe("a new support or load", () => {
     const sizes = ({ study: { loadCases } }: { study: Study }) => loadCases!.map(({ loadIds }) => loadIds.length);
     expect(sizes(added("force", on(web), cases(["load-force"], [])))).toEqual([1, 1]);
     expect(sizes(added("force", on(web), cases([], [])))).toEqual([1, 0]);
+  });
+
+  test("in a table with factors a load joins and leaves its load case the same way", () => {
+    const first = study.loads[0]!.id;
+    const factored = done(setLoadFactor(study, study.loadCases![0]!.id, first, 2)).study;
+    const { study: next, ref } = added("pressure", on(web), factored);
+    const factors = (of: Study) => loadColumns(of).map((column) => [...column.factors]);
+    expect(factors(next)).toEqual([[[first, 2], [ref.id, 1]]]);
+    expect(ProjectSchema.safeParse({ ...project, studies: [next] }).success).toBe(true);
+    const { study: left } = done(removeEntryFromStudy(next, { kind: "load", id: first }));
+    expect(factors(left)).toEqual([[[ref.id, 1]]]);
+    expect(left.loadCases!.map(({ loadIds }) => loadIds)).toEqual([[ref.id]]);
   });
 
   test("a load on a face the study has no selection for keeps the additional faces", () => {

@@ -1,6 +1,6 @@
 import { massKgForPayloadMaterial } from "@openfea/materials";
-import type { Constraint, DisplayFace, DisplayModel, Load, LoadCase, Study, SupportComponent, SupportedConstraintType, SupportedLoadType } from "@openfea/schema";
-import { boundaryDefinition, createLoad, LOAD_DEFINITIONS, missingQuantity, STUDY_TYPES, type QuantityInput } from "@openfea/study-core";
+import type { Constraint, DisplayFace, DisplayModel, Load, Study, SupportComponent, SupportedConstraintType, SupportedLoadType } from "@openfea/schema";
+import { boundaryDefinition, createLoad, LOAD_DEFINITIONS, loadColumns, missingQuantity, STUDY_TYPES, type QuantityInput } from "@openfea/study-core";
 import { toDisplayUnit, displayUnit } from "@openfea/units";
 import { bearingAxis, bearingProblem } from "../bearingFaces";
 import { directionPhrase, directionProblem, loadDirectionOnFaces } from "../loadDirection";
@@ -10,16 +10,14 @@ import { displayFacesForEntry, facesInGlobalAxes, fixedSupportParameters, symmet
 import { newSupport, supportOnFaces } from "../supportEntries";
 import { loadDisplayLabels, nextLoadLabel, supportDisplayLabels } from "../supportLabels";
 import { formatDisplayNumber, storedLoadValue, type UnitSystem } from "../unitDisplay";
+import { columnForNewLoad, withNewLoad, withoutLoad } from "./loadTable";
 import type { EntryKind } from "./outline";
-import { additionalSelectionRefs, facesThatStay, patchedStudy, selectionPatchForFace, type StudyEdit } from "./studyEdit";
+import { additionalSelectionRefs, facesThatStay, patchedStudy, selectionPatchForFace, type Edit, type StudyEdit } from "./studyEdit";
 
 /** A support or a load. One is made and changed like the other. */
 export type Entry = Constraint | Load;
 export type EntryType = SupportedConstraintType | SupportedLoadType;
 export interface EntryRef { kind: EntryKind; id: string }
-
-/** A changed study, why it cannot be changed, or null when nothing changes. */
-type Edit = StudyEdit | { rejected: string } | null;
 
 export const DEFAULT_PAYLOAD_MATERIAL = "payload-steel";
 
@@ -79,10 +77,10 @@ export function addEntryToStudy(study: Study, type: EntryType, place: EntryPlace
   const { controls, multiFace, noun, selection } = boundaryDefinition(type);
   const { payloadObject } = place;
   const faces = selection === "body" ? [] : type === "gravity" ? [place.faces[0] ?? faceForPayloadObject(payloadObject!)] : multiFace ? place.faces : place.faces.slice(0, 1);
-  const targetCase = "loadCases" in study ? study.loadCases?.find(({ enabled, loadIds }) => enabled && !loadIds.length) ?? study.loadCases?.[0] : undefined;
+  const targetColumn = columnForNewLoad(study);
   // Its size, or for a carried object its weight, would count twice.
   const there = (kind === "support" ? study.constraints : study.loads).find((entry) => entry.type === type && (type === "gravity"
-    ? payloadObjectForLoad(entry as Load)?.id === payloadObject?.id && (!targetCase || targetCase.loadIds.includes(entry.id))
+    ? payloadObjectForLoad(entry as Load)?.id === payloadObject?.id && targetColumn.factors.has(entry.id)
     : missingQuantity(entry) && sameFaces(facesOf(study, entry), faces)));
   if (there) return { opens: there.id };
   const body = selection === "body" ? study.namedSelections.find(({ entityType }) => entityType === "body") : undefined;
@@ -122,12 +120,9 @@ export function addEntryToStudy(study: Study, type: EntryType, place: EntryPlace
       ...(opposing ? { secondarySelectionRef: faceSelectionForFace(placed, opposing.id)!.id } : {})
     }
   });
-  return {
-    study: patchedStudy(withFaces, {
-      loads: [...study.loads, load],
-      // A load goes to a case that waits for its first one.
-      ...loadCasesPatch(study, (loadCases) => loadCases.map((loadCase) => (loadCase === (targetCase ?? loadCases[0]) ? { ...loadCase, loadIds: [...loadCase.loadIds, load.id] } : loadCase)))
-    }),
+  const loaded = withNewLoad(withFaces, load);
+  return "rejected" in loaded ? loaded : {
+    study: loaded,
     message: `${label} ${noun} added${faces.length > 1 ? ` on ${faces.length} faces` : ""}.`,
     id: load.id
   };
@@ -332,32 +327,18 @@ export function removeEntryFromStudy(study: Study, ref: EntryRef): Edit {
   if (!entryOf(study, ref)) return null;
   const message = `${entryName(study, ref)} removed.`;
   if (ref.kind === "support") return { study: patchedStudy(study, { constraints: study.constraints.filter(({ id }) => id !== ref.id) }), message };
-  return {
-    study: patchedStudy(study, {
-      loads: study.loads.filter(({ id }) => id !== ref.id),
-      ...loadCasesPatch(study, (loadCases) => loadCases.map((loadCase) => ({ ...loadCase, loadIds: loadCase.loadIds.filter((id) => id !== ref.id) })))
-    }),
-    message
-  };
+  return { study: withoutLoad(study, ref.id), message };
 }
 
-/** A load is in exactly one load case. */
+/** From one stored load case to another. */
 export function moveLoadToCase(study: Study, loadId: string, caseId: string): Edit {
-  const target = "loadCases" in study ? study.loadCases?.find(({ id }) => id === caseId) : undefined;
+  const loadCases = study.loadCases ?? [];
+  const target = loadCases.find(({ id }) => id === caseId);
   if (!target || target.loadIds.includes(loadId)) return null;
   return {
-    study: patchedStudy(study, loadCasesPatch(study, (loadCases) => loadCases.map((loadCase) => ({ ...loadCase, loadIds: [...loadCase.loadIds.filter((id) => id !== loadId), ...(loadCase === target ? [loadId] : [])] })))),
+    study: patchedStudy(study, { loadCases: loadCases.map((loadCase) => ({ ...loadCase, loadIds: [...loadCase.loadIds.filter((id) => id !== loadId), ...(loadCase === target ? [loadId] : [])] })) }),
     message: `${entryName(study, { kind: "load", id: loadId })} moved to ${target.name}.`
   };
-}
-
-/** A study with load cases keeps every load in exactly one of them. */
-function loadCasesPatch(study: Study, update: (loadCases: LoadCase[]) => LoadCase[]): { loadCases?: LoadCase[] } {
-  if (!STUDY_TYPES[study.type].usesLoadCases) return {};
-  const loadCases = study.loadCases?.length
-    ? study.loadCases
-    : [{ id: "case-default", name: "Default", enabled: true, loadIds: study.loads.map((load) => load.id) }];
-  return { loadCases: update(loadCases) };
 }
 
 /** The face that stands for a carried object which was picked as a whole. */
@@ -381,16 +362,17 @@ function sameFaces(left: readonly string[], right: readonly DisplayFace[]): bool
   return ids.size === right.length && right.every(({ id }) => ids.has(id));
 }
 
-/** Another load that puts the same on the same faces in the same case, so that all of it counts twice. */
+/** Another load that puts the same on the same faces in the same load cases, so that all of it counts twice. */
 export function sameLoadAs(study: Study, load: Load): Load | undefined {
   if (missingQuantity(load)) return undefined;
-  const caseOf = ({ id }: Load) => ("loadCases" in study ? study.loadCases?.find(({ loadIds }) => loadIds.includes(id)) : undefined);
+  const columns = loadColumns(study);
+  const actsWith = (other: Load) => columns.some(({ factors }) => factors.has(load.id)) && columns.every(({ factors }) => factors.has(other.id) === factors.has(load.id));
   const said = (other: Load) => {
     // How the direction was chosen and where the arrow stands change nothing about it.
     const { label: _label, directionMode: _mode, applicationPoint: _point, units: _units, value: _value, ...parameters } = other.parameters;
     return JSON.stringify([other.type, facesOf(study, other).sort(), storedQuantity(other, "value"), Object.entries(parameters).sort(([left], [right]) => left.localeCompare(right))]);
   };
-  return study.loads.find((other) => other.id !== load.id && other.type === load.type && caseOf(other) === caseOf(load) && said(other) === said(load));
+  return study.loads.find((other) => other.id !== load.id && other.type === load.type && actsWith(other) && said(other) === said(load));
 }
 
 function withSelections({ selectionRefs: _before, ...entry }: Entry, [selectionRef = "", ...others]: readonly string[]): Entry {

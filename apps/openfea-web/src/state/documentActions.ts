@@ -9,6 +9,7 @@ import { boundariesFor } from "../studyTypeSwitch";
 import type { UnitSystem } from "../unitDisplay";
 import { connectTouchingFacesInStudy } from "./connectionCommands";
 import { deleteCustomMaterialFromProject, saveCustomMaterialInProject } from "./customMaterials";
+import { addLoadColumn, duplicateLoadColumn, removeLoadColumn, renameLoadColumn, setLoadFactor, switchLoadColumn } from "./loadTable";
 import { assignMaterialInStudy, giveMaterialInStudy, takeMaterialsFrom } from "./materialCommands";
 import { setMeshSizingInStudy, type MeshSizing } from "./meshCommands";
 import { withDefaultView, withoutPicks } from "./navigation";
@@ -196,6 +197,16 @@ export function createDocumentActions(runtime: WorkspaceRuntime) {
 
     setLoadCases(loadCases: LoadCase[], loadCombinations: LoadCombination[]): void {
       editStudy("Edit load cases", (study) => ({ study: patchedStudy(study, { loadCases, loadCombinations }), message: "Load cases updated." }));
+    },
+
+    /** The table of loads by load cases. Each returns why it was refused, or null. */
+    loadTable: {
+      setFactor: (columnId: string, loadId: string, factor: number) => editStudy("Change load factor", (study) => setLoadFactor(study, columnId, loadId, factor)),
+      add: () => editStudy("Add load case", addLoadColumn),
+      duplicate: (columnId: string) => editStudy("Duplicate load case", (study) => duplicateLoadColumn(study, columnId)),
+      remove: (columnId: string) => editStudy("Delete load case", (study) => removeLoadColumn(study, columnId)),
+      rename: (columnId: string, name: string) => editStudy("Rename load case", (study) => renameLoadColumn(study, columnId, name)),
+      setEnabled: (columnId: string, enabled: boolean) => editStudy("Switch load case", (study) => switchLoadColumn(study, columnId, enabled))
     },
 
     setConnections(contacts: MeshConnection[]): void {

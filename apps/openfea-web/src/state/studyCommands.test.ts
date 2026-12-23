@@ -1,4 +1,5 @@
 import { ProjectSchema, STUDY_ANALYSIS_TYPES, type LoadCombination, type Study, type SupportedStudyType } from "@openfea/schema";
+import { storedColumns } from "@openfea/study-core";
 import { describe, expect, test } from "vitest";
 import { newConnection } from "../connections";
 import { selectionFaceIds } from "../namedSelections";
@@ -85,6 +86,34 @@ describe("supports and loads of another study", () => {
     const { study: buckling, message } = taken(with3({ loadCases: [loadCase("Lift", [force!.id]), loadCase("Push", ["push"], false), loadCase("Heat", ["load-heat"])] }), "linear_buckling");
     expect(buckling.loads.map(({ id }) => id)).toEqual([force!.id, "load-heat"]);
     expect(message).toBe(`Supports and loads taken over from ${study.name}. The loads of Push were not copied because that load case is switched off. The 2 load cases act together here.`);
+  });
+
+  describe("from a table with factors", () => {
+    const loads = ["dead", "live", "wind", "spare"].map((id) => ({ ...force!, id, parameters: { ...force!.parameters, label: id } }));
+    const factors = (row: Record<string, number>) => new Map(Object.entries(row));
+    const table = { ...study, loads, ...storedColumns(loads, [
+      { id: "a", name: "Use", enabled: true, factors: factors({ dead: 1.35, live: 1.5 }) },
+      { id: "b", name: "Storm", enabled: true, factors: factors({ dead: 1, wind: 1 }) },
+      { id: "c", name: "Lift", enabled: false, factors: factors({ live: 1 }) }
+    ]) } as Study;
+
+    test("an analysis with load cases takes each load once and in full, and says which load cases that changes", () => {
+      const { study: dynamic, message } = taken(table, "dynamic_structural");
+      expect(dynamic.loadCases!.filter(({ enabled }) => enabled)).toEqual([{ id: "a", name: "Use", enabled: true, loadIds: ["dead", "live"] }, { id: "b", name: "Storm", enabled: true, loadIds: ["wind"] }]);
+      expect(dynamic.loadCombinations).toEqual([]);
+      expect(studyDiagnostics(dynamic)).toEqual([]);
+      expect(message).toBe(`Supports and loads taken over from ${study.name}. Lift was not copied because this analysis has no combinations. Use and Storm are not the same here, because this analysis takes each load once and in full.`);
+    });
+
+    test("an analysis that joins all loads leaves out what no load case has", () => {
+      const { study: buckling, message } = taken(table, "linear_buckling");
+      expect(buckling.loads.map(({ id }) => id)).toEqual(["dead", "live", "wind"]);
+      expect(message).toContain("spare was not copied because no load case has it. The 2 load cases act together here.");
+    });
+
+    test("another static study takes the table as it is", () => {
+      expect(taken(table, "static_stress").study).toMatchObject({ loadCases: table.loadCases, loadCombinations: table.loadCombinations });
+    });
   });
 
   test("connections come along where there are none, with the faces they need and no others", () => {

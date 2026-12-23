@@ -8,6 +8,9 @@ export interface StudyEdit {
   message: string;
 }
 
+/** A changed study, why it cannot be changed, or null when nothing changes. */
+export type Edit = StudyEdit | { rejected: string } | null;
+
 export function patchedStudy(study: Study, patch: Partial<Study>): Study {
   return { ...study, ...patch } as Study;
 }

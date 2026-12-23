@@ -233,7 +233,8 @@ describe("loads and supports that decide which bodies are meshed", () => {
         loads: [
           load("payload", "gravity", motor, { value: 5, units: "kg", payloadObject: { id: payloadId, label: "Motor", center: motor.center } }),
           load("push", "force", tray, { value: 100, units: "N" })
-        ]
+        ],
+        loadCases: [{ id: "all", name: "All", enabled: true, loadIds: ["payload", "push"] }]
       } as Study;
       return patchSlice(state, "document", { project: { ...project!, studies: [study] }, displayModel: { ...displayModel!, faces: registry.displayFaces } });
     });
