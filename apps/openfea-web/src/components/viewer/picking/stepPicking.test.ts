@@ -37,8 +37,11 @@ test("a click over the opening of a hole hits the wall that is seen through it, 
   target.userData.openfeaStepFaceId = "step-face-1";
   const part = new THREE.Mesh();
   part.userData.openfeaObjectId = "step-object-1";
+  // Beside an edge of the part its line is hit first, which has no triangle.
+  const edge = new THREE.LineSegments();
+  part.add(edge);
   const hitThrough = (faceIndex?: number) => {
-    const intersections = [{ object: target, faceIndex: 5 }, ...(faceIndex === undefined ? [] : [{ object: part, faceIndex }])];
+    const intersections = [{ object: target, faceIndex: 5 }, { object: edge, faceIndex: null }, ...(faceIndex === undefined ? [] : [{ object: part, faceIndex }])];
     const event = { ...intersections[0], intersections } as unknown as ThreeEvent<MouseEvent>;
     const { object, faceIndex: triangle } = eventThroughHoleOpening(event, { nativeCad: { contentBase64: "AA==" } } as DisplayModel);
     return object === part ? triangle : "target";

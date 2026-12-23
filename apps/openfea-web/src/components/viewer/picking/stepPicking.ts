@@ -69,9 +69,10 @@ export function eventThroughHoleOpening(
   const api = stepFacesApi;
   const registry = api?.peekStepFaceRegistryForBase64(displayModel.nativeCad?.contentBase64 ?? "");
   if (!api || !registry || !stepFaceIdFromPickObject(event.object)) return event;
-  const seen = event.intersections.find(({ object }) => stepPreviewMeshIndexFor(object) !== null);
-  if (typeof seen?.faceIndex !== "number") return event;
-  const faceId = api.stepFaceIdForMeshTriangle(registry, stepPreviewMeshIndexFor(seen.object)!, seen.faceIndex);
+  // An edge line is hit up to a millimetre beside it, in front of the face that is seen there, and has no triangle.
+  const seen = event.intersections.find(({ object, faceIndex }) => typeof faceIndex === "number" && stepPreviewMeshIndexFor(object) !== null);
+  if (!seen) return event;
+  const faceId = api.stepFaceIdForMeshTriangle(registry, stepPreviewMeshIndexFor(seen.object)!, seen.faceIndex!);
   return faceId && api.stepFaceRecordForId(registry, faceId)?.cylinder?.interior ? { ...event, ...seen } : event;
 }
 

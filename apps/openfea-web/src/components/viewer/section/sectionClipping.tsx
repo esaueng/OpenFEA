@@ -5,6 +5,7 @@ import type { SectionPlaneState } from "../../../workspaceViewTypes";
 import { hasSectionClippableAncestor, isClosedTriangleMesh, isPointCutAwayBySection } from "../../sectionView";
 import { SceneLabel } from "../annotations/sceneLabels";
 import { boundaryMarkerScale } from "../model/displayModelBounds";
+import { stepFaceIdFromPickObject } from "../selection";
 
 type SectionClippingMaterialState = {
   clippingPlanes: THREE.Plane[] | null;
@@ -12,7 +13,7 @@ type SectionClippingMaterialState = {
 };
 
 /** What the objects were like before the section, to put it back. */
-type Unclipped = { materials: Map<THREE.Material, SectionClippingMaterialState>; raycasts: Map<THREE.Mesh, THREE.Mesh["raycast"]> };
+type Unclipped = { materials: Map<THREE.Material, SectionClippingMaterialState>; raycasts: Map<THREE.Object3D, THREE.Object3D["raycast"]> };
 
 const unclipped = (): Unclipped => ({ materials: new Map(), raycasts: new Map() });
 
@@ -46,10 +47,10 @@ function applySectionClipping(
 ) {
   root.traverse((object) => {
     if (!hasSectionClippableAncestor(object)) return;
-    const mesh = object as THREE.Mesh;
-    if (mesh.isMesh && !raycasts.has(mesh)) {
-      raycasts.set(mesh, mesh.raycast);
-      mesh.raycast = raycastOfSection(mesh, plane);
+    const { isMesh, isLine } = object as THREE.Object3D & { isMesh?: boolean; isLine?: boolean };
+    if ((isMesh || isLine) && !raycasts.has(object)) {
+      raycasts.set(object, object.raycast);
+      object.raycast = isMesh ? raycastOfSection(object as THREE.Mesh, plane) : raycastOfKeptEdges(object, plane);
     }
     const materialValue = (object as THREE.Mesh | THREE.LineSegments).material;
     const materials = Array.isArray(materialValue) ? materialValue : materialValue ? [materialValue] : [];
@@ -76,8 +77,26 @@ function restoreSectionClipping({ materials, raycasts }: Unclipped) {
     material.needsUpdate = true;
   }
   materials.clear();
-  for (const [mesh, raycast] of raycasts) mesh.raycast = raycast;
+  for (const [object, raycast] of raycasts) object.raycast = raycast;
   raycasts.clear();
+}
+
+/** An edge is picked as the face beside it. */
+function raycastOfKeptEdges(edges: THREE.Object3D, plane: THREE.Plane): THREE.Object3D["raycast"] {
+  const { raycast } = edges;
+  return (raycaster, hits) => {
+    const found: THREE.Intersection[] = [];
+    raycast.call(edges, raycaster, found);
+    hits.push(...found.filter(({ point }) => !isPointCutAwayBySection(plane, point)));
+  };
+}
+
+/** Whether this is the invisible target over the opening of a hole, and the section cuts that hole open. */
+function isCutOpening(mesh: THREE.Mesh, plane: THREE.Plane): boolean {
+  if (!stepFaceIdFromPickObject(mesh)) return false;
+  const { position } = mesh.geometry.attributes;
+  const rim = Array.from({ length: position!.count }, (_, index) => new THREE.Vector3().fromBufferAttribute(position!, index).applyMatrix4(mesh.matrixWorld));
+  return rim.some((point) => isPointCutAwayBySection(plane, point));
 }
 
 const BOTH_SIDES = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
@@ -95,6 +114,7 @@ function raycastOfSection(mesh: THREE.Mesh, plane: THREE.Plane): THREE.Mesh["ray
     mesh.material = BOTH_SIDES;
     raycast.call(mesh, raycaster, found);
     mesh.material = material;
+    if (found.length && isCutOpening(mesh, plane)) return;
     const kept = found.filter(({ point }) => !isPointCutAwayBySection(plane, point)).sort((left, right) => left.distance - right.distance);
     const fromInside = ({ face }: THREE.Intersection) => Boolean(face && face.normal.clone().transformDirection(mesh.matrixWorld).dot(ray.direction) > 0);
     // A ray that first leaves the solid on the kept side entered it on the other, so it went through the cut face.
