@@ -555,12 +555,18 @@ function solvedCases(
       ...(caseId !== undefined ? { caseId } : {}),
       summary: ofCase,
       movementMm: movementMm(ofCase),
-      regions: regions ?? { [peakSite === "inside_corner" ? "corner" : peakSite === "support_edge" ? "held_edge" : "rest"]: peakOf(ofCase) },
+      regions: regionsOf(ofCase),
       known: regions ? "regions" : peakSite ? "site" : "peak",
       quality: qualityOf(ofCase),
       check: caseId === undefined ? {} : meshCheckOf({ project, study, displayModel, caseId }, ofCase)
     }];
   });
+}
+
+/** The highest stress in each region. An earlier version kept only one, and where that is. */
+export function regionsOf(summary: StructuralResultSummary): SolvedRegions {
+  const { regions, peakSite } = summary.solveRecord?.stress ?? {};
+  return regions ?? { [peakSite === "inside_corner" ? "corner" : peakSite === "support_edge" ? "held_edge" : "rest"]: peakOf(summary) };
 }
 
 /** The highest stress of a result whose regions are not known. */
@@ -570,7 +576,7 @@ function peakOf({ maxStress, safetyFactor, solveRecord }: StructuralResultSummar
 
 const MESH_RANK = 3;
 
-function meshCheckOf(setup: ConvergenceSetup & { project: AnswerInput["project"] }, summary: StructuralResultSummary): MeshCheck {
+export function meshCheckOf(setup: ConvergenceSetup & { project: AnswerInput["project"] }, summary: StructuralResultSummary): MeshCheck {
   const action: AnswerAction = { id: "check_finer_meshes", caseId: setup.caseId };
   const found = convergenceRecordForCase(setup);
   if (!found) return { gap: { rank: MESH_RANK, text: "It has not been checked yet how much the result changes with finer meshes.", action } };

@@ -18,7 +18,7 @@ interface RunSetupInputs {
   displayModel: DisplayModel;
 }
 
-type RunSetup = Pick<RunHistoryRecord, "studyId" | "setup" | "setupDigest">;
+export type RunSetup = Pick<RunHistoryRecord, "studyId" | "setup" | "setupDigest">;
 
 type SetupText = Pick<RunSetupItem, "key" | "label" | "parts"> & { source: unknown };
 
