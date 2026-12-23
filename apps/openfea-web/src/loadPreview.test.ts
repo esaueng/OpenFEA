@@ -462,10 +462,10 @@ describe("load preview helpers", () => {
     expect(createViewerLoadMarkers({ study: { ...study, loads: [savedLoad] } as unknown as Study, loadPreviews: [] })[0]).not.toHaveProperty("edited");
   });
 
-  test("draws no arrow while a typed direction cannot be read, and points an older load without one down", () => {
+  test("draws no arrow while a typed direction cannot be read or has no length, and points an older load without one down", () => {
     const down: Load = { id: "load-1", type: "force", selectionRef: "selection-side", parameters: { value: 500, units: "N" }, status: "complete" };
     const markersFor = (parameters: Load["parameters"]) => createViewerLoadMarkers({ study: { ...study, loads: [down] } as unknown as Study, loadPreviews: [{ ...down, parameters: { ...down.parameters, ...parameters } }] });
-    expect(markersFor({ direction: [0, Number.NaN, 0], directionMode: "XYZ" })).toEqual([]);
+    for (const x of [Number.NaN, 0]) expect(markersFor({ direction: [x, 0, 0], directionMode: "XYZ" })).toEqual([]);
     expect(markersFor({})).toMatchObject([{ direction: [0, 0, -1], directionLabel: "-Z" }]);
   });
 

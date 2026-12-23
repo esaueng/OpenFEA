@@ -270,6 +270,17 @@ describe("setting up a study", () => {
     }
   });
 
+  test("Ctrl+Z in a box of a dialog does not change the project behind it", async () => {
+    await openSample();
+    removeLoad();
+    fireEvent.click(screen.getByRole("button", { name: "New study" }));
+    fireEvent.keyDown(screen.getByRole("checkbox", { name: /^Copy the setup/ }), { key: "z", ctrlKey: true });
+    expect(outline().queryAllByRole("treeitem", { name: /^L\d/ })).toHaveLength(0);
+    fireEvent.click(screen.getByRole("button", { name: "Close new study" }));
+    fireEvent.keyDown(document.body, { key: "z", ctrlKey: true });
+    expect(outline().queryAllByRole("treeitem", { name: /^L\d/ })).toHaveLength(1);
+  });
+
   test("the size of the part limits the mesh in inches as it does in millimetres", async () => {
     await openSample();
     fireEvent.click(screen.getByRole("button", { name: "Project" }));
@@ -650,6 +661,21 @@ describe("an edit that is still open in its form", () => {
     expect(solvedLoad()).toBe(1000);
   });
 
+  test("is what Undo takes back first, not the load it is made to", async () => {
+    await openSample();
+    goTo("Loads");
+    act(() => viewerProps().onSelectFace(face("face-web-front")));
+    fireEvent.click(screen.getByRole("button", { name: "Add load" }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit L2 force load" }));
+    type(field("Force"), "900");
+    const list = within(screen.getByRole("group", { name: "L2 load editor" })).getByRole("combobox", { name: "Load type" });
+    fireEvent.keyDown(list, { key: "z", ctrlKey: true });
+    expect(statusBar()).toContain("Undid: Edit load.");
+    expect(item("L2").textContent).toMatch(/500\sN/);
+    fireEvent.click(screen.getByRole("button", { name: "Redo last change" }));
+    expect(item("L2").textContent).toMatch(/900\sN/);
+  });
+
   describe("in a copy of a study, whose entries have the same ids,", () => {
     const [original, copy] = ["Static Stress(?! copy)", "Static Stress copy"];
     const click = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
@@ -694,7 +720,7 @@ describe("an edit that is still open in its form", () => {
       expect(setup()).toEqual(setupOfOriginal);
     });
 
-    test.each(forms)("%s is stored in its own study when Redo would lead to the other one", async (_form, edit) => {
+    test.each(forms)("%s holds Redo back, which would lead to the other study, and is stored in its own", async (_form, edit) => {
       await openCopy();
       goTo(original);
       click("Undo last change");
@@ -703,9 +729,13 @@ describe("an edit that is still open in its form", () => {
       const before = setup();
       edit();
       click("Redo last change");
-      expect(setup()).not.toEqual(before);
+      expect(statusBar()).toContain("Cancel the open edit first. Saving it would leave nothing to redo.");
+      expect(screen.getByRole<HTMLButtonElement>("button", { name: "Redo last change" }).disabled).toBe(false);
+      expect([setup(), screen.queryAllByRole("button", { name: "Save" }).length]).toEqual([before, 1]);
       goTo(original);
       expect(setup()).toEqual(setupOfOriginal);
+      goTo(copy);
+      expect(setup()).not.toEqual(before);
     });
 
     test.each(forms)("%s goes with its study when that is deleted, and comes back with it", async (_form, edit) => {
@@ -781,7 +811,8 @@ describe("an edit that is still open in its form", () => {
     const runId = "run-local-1";
     await saveLocalRunResults(runId, staticResults(runId, 3));
     await act(async () => { await solver.emit({ type: "complete", message: "Simulation complete.", elapsedMs: 900 }); });
-    await screen.findByText("Results are ready");
+    const notice = await screen.findByText("Results are ready");
+    expect(notice.parentElement!.textContent).toContain("Something new stays out until you add it.");
     expect(openItem()).toBe("Supports");
     expect(screen.getByRole<HTMLInputElement>("combobox", { name: "Support type" }).value).toBe("prescribed_displacement");
 
@@ -883,6 +914,27 @@ describe("a new entry that is still being set up", () => {
     newLoad();
     leave();
     expect(statusBar()).toContain("The new load was not added. To include it, go back and add it.");
+  });
+
+  test("does not hide what opened, and what of the study was not copied to it", async () => {
+    await openSample();
+    newLoad();
+    addStudy(/^Modal/);
+    expect(statusBar()).toContain("go back and add it. Modal Analysis study added from Static Stress. Loads were not copied because they do not apply to this analysis.");
+  });
+
+  test("is not asked for again after Undo, which has more to say", async () => {
+    await openSample();
+    addStudy(/^Linear Buckling/);
+    newLoad();
+    fireEvent.click(screen.getByRole("button", { name: "Add load" }));
+    for (const undone of ["Undid: Add load.", "Undid: Add study."]) {
+      fireEvent.click(screen.getByRole("button", { name: "Undo last change" }));
+      expect(statusBar()).toContain(undone);
+    }
+    expect(statusBar()).not.toContain("was not added");
+    goTo("Loads");
+    expect(screen.getByRole<HTMLInputElement>("textbox", { name: "Force" }).value).toBe("500");
   });
 
   test("leaves no direction behind for a load of another type", async () => {

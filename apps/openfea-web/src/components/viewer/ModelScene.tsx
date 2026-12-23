@@ -100,7 +100,11 @@ export function ModelScene({
   }, [displayModel.faces, selectedFaceId, selectedHit?.face.id]);
 
   function hitFromEvent(pickEvent: ThreeEvent<PointerEvent> | ThreeEvent<MouseEvent>, allowExactFallback: boolean): ModelSelectionHit | null {
-    if (!canPickFaces || isSectionCutHit(pickEvent)) return null;
+    if (!canPickFaces) return null;
+    if (isSectionCutHit(pickEvent)) {
+      pickEvent.stopPropagation();
+      return null;
+    }
     const event = eventThroughHoleOpening(pickEvent, displayModel);
     if (modelKind === "uploaded") {
       // Real B-rep face picking for STEP imports (A-M3); ad-hoc point/normal
@@ -145,7 +149,6 @@ export function ModelScene({
 
   const pickHandlers: ModelPickHandlers = {
     onPointerMove: (event) => {
-      if (isSectionCutHit(event)) event.stopPropagation();
       const hit = hitFromEvent(event, false);
       setHoveredHit(hit);
       setSnapResult(hit?.snapResult ?? null);
@@ -159,7 +162,6 @@ export function ModelScene({
       // pointer-up regardless of travel, so an orbit drag that starts and ends
       // on the same face would place a support. Treat travel as a drag.
       if (!isPickClick(event.delta)) return;
-      if (isSectionCutHit(event)) event.stopPropagation();
       const hit = hitFromEvent(event, true);
       if (!hit) return;
       event.stopPropagation();

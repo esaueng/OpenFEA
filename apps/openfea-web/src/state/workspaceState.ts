@@ -1,7 +1,7 @@
 import type { Load, ResultRenderBounds, RunTimingEstimate, Study } from "@openfea/schema";
-import { LOAD_DEFINITIONS } from "@openfea/study-core";
+import { LOAD_DEFINITIONS, selectionRefsFor } from "@openfea/study-core";
 import type { WorkspaceLogEntry } from "../components/BottomPanel";
-import type { WorkingFaceSelection } from "../components/viewer/selection";
+import { workingSelectionFaceIds, type WorkingFaceSelection } from "../components/viewer/selection";
 import type { CloudBackupPreference } from "../cloudBackup";
 import { EMPTY_CONNECTION_PAIR, type ConnectionPair } from "../connections";
 import type { SampleAnalysisType, SampleModelId } from "../lib/api";
@@ -9,6 +9,7 @@ import type { WasmMeshPhaseProgress } from "../lib/wasmMeshing";
 import type { LoadDirectionChoice, LoadType, PayloadLoadMetadata } from "../loadPreview";
 import type { ModelBody } from "../modelBodies";
 import type { RotationAxis } from "../modelOrientation";
+import { faceSelectionLookup, selectionFaceIds } from "../namedSelections";
 import type { SelectedResultExportFormat } from "../report/selectedResultExport";
 import type { ResultColorScaleSettings } from "../resultColorScale";
 import type { DeformationScaleMode } from "../resultDeformation";
@@ -443,12 +444,20 @@ function settleSelection(previous: WorkspaceState, state: WorkspaceState, study:
   const { activeStep } = state.navigation;
   // A bearing load acts on its hole as a whole. Half of one, left behind by an Add, would be refused in the form.
   const wholeHole = activeStep === "loads" && LOAD_DEFINITIONS[state.drafts.loadType].acrossCylinder;
-  // An Add used the additional faces, and another step starts its own list.
+  // An Add used the additional faces, and another step starts its own list. The rest of a hole goes once the type changes.
   const listSpent = (activeStep !== previous.navigation.activeStep && !state.navigation.openEntry)
-    || (!wholeHole && study?.id === previousStudy?.id && entryCount(study) > entryCount(previousStudy));
+    || (!wholeHole && study?.id === previousStudy?.id && entryCount(study) > entryCount(previousStudy))
+    || (!wholeHole && LOAD_DEFINITIONS[previous.drafts.loadType].acrossCylinder && study !== null && carriesBearingLoad(study, selection));
   if (listSpent && (selection.extraRefs.length || selection.namedSelectionId)) selection = { ...selection, extraRefs: [], namedSelectionId: null };
   if (state.drafts.loadType !== "gravity" && selection.payloadObject) selection = { ...selection, payloadObject: null };
   return selection === state.selection ? state : { ...state, selection };
+}
+
+/** Whether the picked faces are those of bearing loads the study has already. */
+function carriesBearingLoad(study: Study, selection: SelectionState): boolean {
+  const loadedRefs = study.loads.filter(({ type }) => LOAD_DEFINITIONS[type].acrossCylinder).flatMap(selectionRefsFor);
+  const loadedIds = new Set(loadedRefs.flatMap((ref) => selectionFaceIds(study, ref)));
+  return workingSelectionFaceIds(selection, faceSelectionLookup(study)).every((faceId) => loadedIds.has(faceId));
 }
 
 /** Probes resolve by index into one run's surface mesh, so they cannot outlive it. */

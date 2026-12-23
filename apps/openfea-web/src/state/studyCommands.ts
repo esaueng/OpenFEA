@@ -1,7 +1,9 @@
 import type { Project, Study, SupportedStudyType } from "@openfea/schema";
 import { createStudy, STUDY_TYPES } from "@openfea/study-core";
+import { meshSettingsWithoutMesh } from "../meshLocalSizing";
 import { loadsFor, supportsFor } from "../studyTypeSwitch";
 import { commitProject, type DocumentState } from "./projectDocument";
+import { meshInputsSignature } from "./runInputs";
 
 export const MAX_STUDY_NAME_LENGTH = 80;
 
@@ -34,9 +36,11 @@ export function normalizedStudyName(name: string): string {
 
 /**
  * A study of another analysis type set up from an existing one. Geometry,
- * materials, named selections, connections and the mesh carry over, and so do
- * the supports and loads the other type can use. The solver backend and
- * simulation level survive; other solver settings start at the type's defaults.
+ * materials, named selections, connections and the mesh sizes carry over, and
+ * so do the supports and loads the other type can use. The mesh itself comes
+ * along while it fits: without some of the loads or supports, other bodies can
+ * be meshed. The solver backend and simulation level survive; other solver
+ * settings start at the type's defaults.
  */
 export function deriveStudyForType(source: Study, type: SupportedStudyType, { id, name }: { id: string; name: string }): Study {
   const { usesLoadCases, usesLoadCombinations, physics } = STUDY_TYPES[type];
@@ -48,7 +52,7 @@ export function deriveStudyForType(source: Study, type: SupportedStudyType, { id
     ? source.loadCases.map((loadCase) => ({ ...loadCase, loadIds: loadCase.loadIds.filter((loadId) => loadIds.has(loadId)) }))
     : [{ id: "case-default", name: "Default", enabled: true, loadIds: [...loadIds] }];
   const safetyFactorBasis = physics === "structural" && "safetyFactorBasis" in source && source.safetyFactorBasis ? { safetyFactorBasis: source.safetyFactorBasis } : {};
-  return {
+  const derived = {
     ...created,
     ...safetyFactorBasis,
     materialAssignments: source.materialAssignments,
@@ -59,6 +63,11 @@ export function deriveStudyForType(source: Study, type: SupportedStudyType, { id
     ...(usesLoadCases ? { loadCases, loadCombinations: usesLoadCombinations && loads.length === source.loads.length ? source.loadCombinations ?? [] : [] } : {}),
     solverSettings: { ...created.solverSettings, ...(backend ? { backend } : {}), ...(fidelity ? { fidelity } : {}) }
   } as Study;
+  // Both studies are of the same model, so only what they ask of it can differ.
+  const sameModel = { geometryFiles: [] };
+  return meshInputsSignature(sameModel, derived) === meshInputsSignature(sameModel, source)
+    ? derived
+    : { ...derived, meshSettings: meshSettingsWithoutMesh(source.meshSettings) };
 }
 
 export function duplicateOfStudy(project: Pick<Project, "studies">, source: Study, id: string): Study {

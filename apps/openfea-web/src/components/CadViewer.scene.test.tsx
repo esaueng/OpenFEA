@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import type { ResultField } from "@openfea/schema";
 import { bracketDisplayModel } from "@openfea/samples";
 import type { CanvasProps } from "@react-three/fiber";
@@ -7,8 +8,11 @@ import * as THREE from "three";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { modelToViewerMatrix } from "../modelOrientation";
 import type { SolverSurfaceMesh } from "../projectFile";
+import { peekStepFaceRegistryForBase64 } from "../stepFaces";
+import { stepPreviewFromBase64 } from "../stepPreview";
 import { CadViewer } from "./CadViewer";
 import { BoundsCameraReset } from "./viewer/camera/CameraControllers";
+import { warmStepFaceRegistry } from "./viewer/picking/stepPicking";
 import { ResultSurfaceMesh } from "./viewer/results/ResultSurfaceMesh";
 import { OpenSectionLabel, SectionClippingController } from "./viewer/section/sectionClipping";
 import { SCENE_COLORS } from "./viewer/sceneColors";
@@ -28,6 +32,8 @@ vi.mock("@react-three/fiber", async (original) => ({
 // Glyph layout runs in a web worker, and the view cube draws in its own overlay scene.
 vi.mock("./SceneLabelText", () => ({ SceneLabelText: () => null }));
 vi.mock("./viewer/gizmo/ViewCube", () => ({ CleanAxisGizmo: () => null }));
+vi.mock("./viewer/Html", () => ({ Html: () => null }));
+vi.mock("occt-import-js/dist/occt-import-js.wasm?url", async () => ({ default: (await import("node:module")).createRequire(import.meta.url).resolve("occt-import-js/dist/occt-import-js.wasm") }));
 
 type Props = ComponentProps<typeof CadViewer>;
 const noop = () => {};
@@ -229,6 +235,54 @@ describe("viewer scene", () => {
     for (const point of [throughCutFace, throughCutAway]) expect(await clicked(point, false)).toEqual({ picked: ["face-base-bottom"], missed: 0 });
     expect(await clicked(throughCutFace, true)).toEqual({ picked: [], missed: 0 });
     expect(await clicked(throughCutAway, true)).toEqual({ picked: [], missed: 1 });
+  });
+
+  test("a click on a STEP part with a hole hits what is seen, with and without a section", async () => {
+    // A block of 60 × 40 × 20 mm, drawn 2.4 × 1.6 × 0.8 around the origin, with a bore of 12 mm along Z.
+    const contentBase64 = readFileSync(new URL("../../../../libs/openfea-mesh-intake/fixtures/box-with-bore.step", import.meta.url)).toString("base64");
+    await Promise.all([warmStepFaceRegistry(contentBase64), stepPreviewFromBase64(contentBase64, "#fff")]);
+    const { faces, displayFaces } = peekStepFaceRegistryForBase64(contentBase64)!;
+    const bore = faces.find(({ cylinder }) => cylinder?.interior)!;
+    // Its opening lies over the one of the bore, as that of a counterbore does.
+    const counterbore = { ...bore, faceId: "step-face-counterbore", cylinder: { ...bore.cylinder!, length: 22 } };
+    faces.push(counterbore);
+    const displayModel: Props["displayModel"] = {
+      id: "display-uploaded", name: "Block", bodyCount: 1, nativeCad: { format: "step", filename: "block.step", contentBase64 },
+      faces: [...displayFaces, { ...displayFaces.find(({ id }) => id === bore.faceId)!, id: counterbore.faceId }]
+    };
+    const [onSelectFace, onViewerMiss] = [vi.fn<Props["onSelectFace"]>(), vi.fn()];
+    type Point = [number, number, number];
+    const clicked = async (point: Point, from: Point, section: Partial<Props["sectionPlane"]> = {}) => {
+      onSelectFace.mockClear();
+      onViewerMiss.mockClear();
+      const node = sceneFor({ displayModel, activeStep: "supports", holeWallPicking: true, onSelectFace, onViewerMiss, sectionPlane: { ...base.sectionPlane, ...section } });
+      if (scene) await scene.render(node);
+      else scene = await mountScene(node);
+      await vi.waitFor(() => expect(worldBounds(isDrawn).isEmpty()).toBe(false));
+      await scene.frame();
+      scene.state.set({ onPointerMissed: canvas.onPointerMissed });
+      scene.state.camera.position.set(...from);
+      scene.state.camera.lookAt(...point);
+      await scene.click(new THREE.Vector3(...point));
+      return onSelectFace.mock.calls[0]?.[0].id ?? (onViewerMiss.mock.calls.length ? "miss" : "nothing");
+    };
+    const top = "step-face-2";
+    const home: Point = [4.8, 4.8, 4.8];
+    const alongY = { enabled: true, axis: "y" } as const;
+
+    // The wall of the bore through the opening of the counterbore, also where the ray passes the edge between them.
+    for (const z of [0.1, 0.32]) expect(await clicked([0, -0.24, z], [0, 1.5, 5]), `wall at ${z}`).toBe(bore.faceId);
+    // Nothing of the part is seen straight through a hole: its opening stands for it while it is whole.
+    const throughBore: [Point, Point] = [[0, -0.05, 0.4], [0, 0.3, 5]];
+    expect(await clicked(...throughBore)).toBe(counterbore.faceId);
+    expect(await clicked(...throughBore, alongY)).toBe("miss");
+    // An edge of the half that is cut away, with nothing behind it.
+    expect(await clicked([0.9, 0.8, 0.4], home)).toBe(top);
+    expect(await clicked([0.9, 0.8, 0.4], home, alongY)).toBe("miss");
+    // The cut face, also right beside the top of the block, and one that hides the openings of a bore that is whole.
+    expect(await clicked([0.6, 0, 0.38], home, alongY)).toBe("nothing");
+    expect(await clicked([0, 0, -0.4], [-4.8, 0, 3], { enabled: true, offset: 0.25, flipped: true })).toBe("nothing");
+    expect(await clicked([0, -0.24, 0], home, alongY)).toBe(bore.faceId);
   });
 
   test("shows the element mesh in place of the solid in the mesh view", async () => {

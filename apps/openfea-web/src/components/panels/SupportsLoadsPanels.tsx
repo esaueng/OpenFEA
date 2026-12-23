@@ -1077,8 +1077,8 @@ function LoadCasesEditor({ studyType, loadCases, loadCombinations, onChange }: {
                   value={factor.factor}
                   limits={{}}
                   step={0.1}
-                  onCommit={(next = 0) => updateCombination(combination.id, {
-                    factors: combination.factors.map((candidate) => candidate.caseId === factor.caseId ? { ...candidate, factor: next } : candidate)
+                  onCommit={(value) => updateCombination(combination.id, {
+                    factors: combination.factors.map((candidate) => candidate.caseId === factor.caseId ? { ...candidate, factor: value ?? candidate.factor } : candidate)
                   })}
                 />
               ))}

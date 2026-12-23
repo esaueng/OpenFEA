@@ -3971,6 +3971,10 @@ button:disabled,
   font-size: var(--fs-xs);
 }
 
+.combination-factor > .field-error {
+  grid-column: 1 / -1;
+}
+
 .load-case-assignment {
   grid-column: 2;
   display: flex;
