@@ -345,7 +345,7 @@ describe("starting a project from a part", () => {
     workspace.projects.showStart();
     await workspace.projects.create(new File([], "empty.stl"), ["static_stress"]);
     expect(project(workspace)).toBe(before);
-    expect(workspace.store.getState().notices.startError).toContain("CAD and mesh uploads must be between 1 byte");
+    expect(workspace.store.getState().notices.startError).toBe("empty.stl is empty.");
     expect(workspace.store.getState().navigation.homeRequested).toBe(true);
     expect(imports(workspace).startingFrom).toBeNull();
   });
@@ -365,6 +365,20 @@ describe("starting a project from a part", () => {
     answer();
     await creating;
     expect(project(workspace).name).toBe("Bracket Demo");
+  });
+
+  test("a folder or a file that is too large is refused by its name", async () => {
+    const { workspace } = start();
+    const refusal = async (file: File) => {
+      await workspace.projects[file.name.endsWith("json") ? "openFile" : "create"](file, ["static_stress"]);
+      return workspace.store.getState().notices.startError;
+    };
+    const large = Object.defineProperty(new File(["x"], "big.step"), "size", { value: 32 * 1024 * 1024 + 1 });
+    expect(await refusal(large)).toBe("big.step has 32.1 MiB. A file of this kind can have up to 32 MiB.");
+    const gone = async () => { throw new DOMException("A requested file or directory could not be found.", "NotFoundError"); };
+    for (const name of ["folder.step", "folder.json"]) {
+      expect(await refusal(Object.assign(new File(["x"], name), { arrayBuffer: gone, text: gone }))).toBe(`${name} could not be read. Is it a folder, or was it moved?`);
+    }
   });
 
   test("a new version does not reload the page before the project is stored", async () => {

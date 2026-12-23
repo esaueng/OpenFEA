@@ -233,10 +233,8 @@ export async function createProject(): Promise<SampleProjectResponse> {
 }
 
 export async function importLocalProject(file: File): Promise<SampleProjectResponse> {
-  if (file.size > MAX_LOCAL_PROJECT_FILE_BYTES) {
-    throw new Error("The selected OpenFEA project exceeds the 96 MiB local import limit.");
-  }
-  const text = await file.text();
+  assertFileSize(file, MAX_LOCAL_PROJECT_FILE_BYTES);
+  const text = await contentOf(file, () => file.text());
   let payload: unknown;
   try {
     payload = JSON.parse(text);
@@ -267,10 +265,7 @@ async function uploadModelWithGeometry(
   if (!isSupportedGeometryExtension(extension)) {
     throw new Error(`Unsupported geometry format. Supported uploads: ${SUPPORTED_GEOMETRY_FORMAT_LABEL}.`);
   }
-  const uploadLimit = extension === "stl" || extension === "obj" ? MAX_VISUAL_MESH_BYTES : MAX_EMBEDDED_MODEL_BYTES;
-  if (file.size <= 0 || file.size > uploadLimit) {
-    throw new Error(`CAD and mesh uploads must be between 1 byte and ${uploadLimit / (1024 * 1024)} MiB for this format.`);
-  }
+  assertFileSize(file, extension === "stl" || extension === "obj" ? MAX_VISUAL_MESH_BYTES : MAX_EMBEDDED_MODEL_BYTES);
   const contentBase64 = await fileToBase64(file);
   assertCurrentModelMutation(mutationOptions);
   const embeddedModel: EmbeddedModelFile = {
@@ -1078,8 +1073,23 @@ function debugResultsEnabled(): boolean {
   return typeof window !== "undefined" && new URLSearchParams(window.location.search).get("debugResults") === "1";
 }
 
+function assertFileSize({ name, size }: File, limit: number): void {
+  if (!size) throw new Error(`${name} is empty.`);
+  const mebibytes = (bytes: number) => Math.ceil(bytes / 1024 / 1024 * 10) / 10;
+  if (size > limit) throw new Error(`${name} has ${mebibytes(size)} MiB. A file of this kind can have up to ${mebibytes(limit)} MiB.`);
+}
+
+/** A folder can be dropped like a file, and the browser says nothing useful when it is read. */
+async function contentOf<Content>({ name }: File, read: () => Promise<Content>): Promise<Content> {
+  try {
+    return await read();
+  } catch {
+    throw new Error(`${name} could not be read. Is it a folder, or was it moved?`);
+  }
+}
+
 async function fileToBase64(file: File): Promise<string> {
-  const bytes = new Uint8Array(await file.arrayBuffer());
+  const bytes = new Uint8Array(await contentOf(file, () => file.arrayBuffer()));
   let binary = "";
   const chunkSize = 0x8000;
   for (let index = 0; index < bytes.length; index += chunkSize) {
