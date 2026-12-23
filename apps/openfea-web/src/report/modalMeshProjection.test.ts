@@ -97,6 +97,7 @@ function reportDiagnostics(study: Study, resultSummary: ResultSummary, resultFie
     displayModel: bracketDisplayModel,
     resultSummary,
     answer: null,
+    statement: { actions: [] },
     resultFields,
     solverMeshSummary: null,
     runTiming: null,

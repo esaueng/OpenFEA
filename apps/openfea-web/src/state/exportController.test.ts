@@ -1,13 +1,16 @@
 import { describe, expect, test, vi } from "vitest";
 import { createDocumentActions } from "./documentActions";
-import { harmonicSummary } from "../newAnalysisFixtures";
+import { bucklingSummary, harmonicSummary, nonlinearSummary } from "../newAnalysisFixtures";
+import type { ResultSummary, StudyAnalysisType } from "@openfea/schema";
+import type { LocalResultBundle } from "../projectFile";
+import { captureResultViews } from "../report/captureResultViews";
 import { selectedCanonicalResultFields, selectedResultExportFilename } from "../report/selectedResultExport";
 import { createExportController, STALE_RESULTS_EXPORT_MESSAGE, nearestFrameIndex, selectedStateForExport } from "./exportController";
 import { buildReportData } from "./exportTools";
 import { withPlainView } from "./navigation";
 import { resultSessionReducer } from "./resultSession";
 import { runInputsSignature } from "./runInputs";
-import { activeStudyOf, dynamicResults, logOf, runtimeFor, sampleWorkspace, settled, staticResults } from "./testSupport";
+import { activeStudyOf, computedResults, dynamicResults, logOf, runtimeFor, sampleWorkspace, settled, staticResults } from "./testSupport";
 import { patchSlice, studyOf } from "./workspaceState";
 
 vi.mock("./exportTools", async (importOriginal) => {
@@ -15,18 +18,19 @@ vi.mock("./exportTools", async (importOriginal) => {
   return { ...tools, buildReportData: vi.fn(tools.buildReportData) };
 });
 
-const PNG = `data:image/png;base64,${btoa("png")}`;
+const PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4XmOQz7/wHwAEbQJe8AlDgQAAAABJRU5ErkJggg==";
 
-async function workspace({ dynamic = false } = {}) {
-  const opened = await sampleWorkspace(dynamic ? "dynamic_structural" : "static_stress", { navigation: { activeStep: "results" } });
+async function workspace({ dynamic = false, type = dynamic ? "dynamic_structural" : "static_stress", bundle = dynamic ? dynamicResults("run-1") : staticResults("run-1") }: { dynamic?: boolean; type?: StudyAnalysisType; bundle?: LocalResultBundle } = {}) {
+  const opened = await sampleWorkspace(type, { navigation: { activeStep: "results" } });
   const study = studyOf(opened)!;
   const signature = runInputsSignature(opened.document.project!, study, opened.document.displayModel);
   const session = { runId: "run-1", elapsedMs: 900, inputsSignature: signature, outdatedBy: null };
   const referenced = resultSessionReducer({}, { type: "referenced", studyId: study.id, session, currentSignature: signature });
-  const runtime = runtimeFor({ ...opened, results: resultSessionReducer(referenced, { type: "loaded", studyId: study.id, runId: "run-1", bundle: dynamic ? dynamicResults("run-1") : staticResults("run-1") }) });
+  const runtime = runtimeFor({ ...opened, results: resultSessionReducer(referenced, { type: "loaded", studyId: study.id, runId: "run-1", bundle }) });
   const saved: Array<{ name: string; blob: Blob }> = [];
   const services = {
     captureResultViews: vi.fn(async () => ({})),
+    getRunVariant: vi.fn(async () => { throw new Error("not stored"); }),
     prepareBlobSaveToDisk: vi.fn(async (name: string) => ({ save: async (blob: Blob) => { saved.push({ name, blob }); } }))
   };
   const playback = { showFrame: vi.fn(), setPlaying: vi.fn((playing: boolean) => runtime.store.update((state) => patchSlice(state, "playback", { playing }))) };
@@ -238,6 +242,116 @@ describe("the report", () => {
     await exports.generateReport();
     expect(select.safetyFactorBasis(store.getState()).strength).toBe("allowable");
     expect(vi.mocked(buildReportData).mock.lastCall?.[0]).toMatchObject({ safetyFactorBasis: { strength: "yield", factor: 1 }, resultSummary: { safetyFactor: 92 } });
+  });
+
+  describe("with another load case open than the one that decides", () => {
+    /** Three times the stress decides in "Side", and the user looks at "Down". */
+    async function twoCases() {
+      const variantOf = (id: string, maxStress: number) => ({ ...computedResults("run-1", maxStress), id, name: id, kind: "case" as const, caseId: id });
+      const variants = [variantOf("Down", 50), variantOf("Side", 150)];
+      const variantRefs = variants.map(({ id, name, kind, caseId }) => ({ id, name, kind, caseId }));
+      const context = await workspace({ bundle: { ...computedResults("run-1", 50), variants, variantRefs, activeVariantId: "Down" } as never });
+      const { store, services, select } = context;
+      store.update((state) => patchSlice(state, "viewer", { resultMode: "displacement", stressComponent: "principal_max" }));
+      vi.stubGlobal("requestAnimationFrame", (callback: () => void) => setTimeout(callback));
+      services.captureResultViews.mockImplementation(captureResultViews as never);
+      const view = () => {
+        const { viewer: { resultMode, stressComponent, captureViewMode }, exports: { marks, capturing } } = store.getState();
+        return { variant: Object.values(store.getState().results)[0]!.data!.activeVariantId, resultMode, stressComponent, viewMode: select.viewMode(store.getState()), captureViewMode, marks, capturing };
+      };
+      return { ...context, view, before: view() };
+    }
+
+    test("photographs the deciding one, says so, and gives the view back", async () => {
+      const { store, exports, view, before } = await twoCases();
+      const drawn: Array<ReturnType<typeof view>> = [];
+      exports.registerViewerCapture(async () => { drawn.push(view()); return PNG; });
+      await exports.generateReport();
+      expect(store.getState().exports.report.error).toBeNull();
+      expect(drawn.map(({ variant, resultMode, captureViewMode }) => [variant, captureViewMode === "model" ? "model" : resultMode])).toEqual([["Side", "stress"], ["Side", "displacement"], ["Side", "model"]]);
+      expect(view()).toEqual(before);
+      const input = vi.mocked(buildReportData).mock.lastCall![0];
+      expect(input).toMatchObject({ variant: { id: "Side" }, openCase: { id: "Down" }, resultSummary: { maxStress: 150 } });
+      expect(input.cases!.map(({ id, summary }) => [id, summary && "maxStress" in summary && summary.maxStress])).toEqual([["Down", 50], ["Side", 150]]);
+      vi.unstubAllGlobals();
+    });
+
+    test("gives the view back when a picture fails", async () => {
+      const { store, exports, view, before } = await twoCases();
+      let pictures = 0;
+      exports.registerViewerCapture(async () => {
+        pictures += 1;
+        if (pictures === 2) throw new Error("The graphics card gave up.");
+        return PNG;
+      });
+      await exports.generateReport();
+      expect(store.getState().exports.report.error).toBe("The graphics card gave up.");
+      expect(view()).toEqual(before);
+      vi.unstubAllGlobals();
+    });
+
+    test("leaves the case alone that the user opens meanwhile", async () => {
+      const { store, exports, view } = await twoCases();
+      exports.registerViewerCapture(async () => {
+        store.update((state) => withPlainView(state, "model"));
+        return PNG;
+      });
+      await exports.generateReport();
+      expect(store.getState().exports.report.error).not.toBeNull();
+      // The run shows the case it had, in the view the user went to.
+      expect(view()).toMatchObject({ variant: "Down", viewMode: "model" });
+      vi.unstubAllGlobals();
+    });
+
+    test("a case that can no longer be read has no values", async () => {
+      const { store, exports } = await twoCases();
+      exports.registerViewerCapture(async () => PNG);
+      const [studyId] = Object.keys(store.getState().results);
+      store.update((state) => {
+        const session = state.results[studyId!]!;
+        return { ...state, results: { ...state.results, [studyId!]: { ...session, data: { ...session.data!, variantRefs: [...session.data!.variantRefs, { id: "Lost", name: "Lost", kind: "case" as const, caseId: "Lost" }] } } } };
+      });
+      await exports.generateReport();
+      expect(vi.mocked(buildReportData).mock.lastCall![0].cases!.at(-1)).toEqual({ id: "Lost", name: "Lost", kind: "case", caseId: "Lost" });
+      vi.unstubAllGlobals();
+    });
+  });
+
+  test.each<[string, Record<string, unknown>]>([
+    ["Estimate, not FEA", { kind: "local_estimate" }],
+    ["Preview (coarse proxy)", { meshSource: "display_bounds_proxy" }]
+  ])("is not made of a result with the label %s, and says what to do", async (label, only) => {
+    const { summary, ...bundle } = computedResults("run-1");
+    const { store, exports, services } = await workspace({ bundle: { ...bundle, summary: { ...summary, provenance: { ...summary.provenance, ...only } } } as never });
+    await exports.generateReport();
+    expect(store.getState().exports.report).toEqual({ busy: false, error: `${label}: no report is made of this result. Run the simulation first.` });
+    expect(services.prepareBlobSaveToDisk).not.toHaveBeenCalled();
+  });
+
+  const { summary: computed, ...bundle } = computedResults("run-1", 60);
+  const { provenance } = computed;
+  const solvedWith = (regions: object, preset = "fine") => ({ ...computed, solveRecord: { version: 1, mesh: { elementType: "Tet10", nodes: 900, elements: 500, totalDofs: 2700, freeDofs: 2600, preset }, equations: {}, stress: { elementPeak: 60, regions } } });
+  const at = (stress: number) => ({ stress, safetyFactor: 276 / stress, pointMm: [0, 0, 0] });
+  test.each<[string, StudyAnalysisType, object, string | undefined]>([
+    ["a goal that is probably met", "static_stress", solvedWith({ rest: at(60) }), "probable"],
+    ["a goal that is missed", "static_stress", { ...solvedWith({ rest: at(200) }), maxStress: 200, safetyFactor: 1.38 }, "missed"],
+    ["an open point", "static_stress", solvedWith({ corner: { ...at(60), bandMm: 5 }, rest: at(40) }), "undecided"],
+    ["contact and yielding", "static_stress", nonlinearSummary, "undecided"],
+    ["results of a file", "static_stress", { ...computed, provenance: { ...provenance, importedFromFile: true } }, "probable"],
+    ["a benchmark", "static_stress", { ...computed, provenance: { ...provenance, kind: "analytical_benchmark" } }, undefined],
+    ["a dynamic run", "dynamic_structural", dynamicResults("run-1").summary, undefined],
+    ["a frequency response", "harmonic_response", harmonicSummary, undefined],
+    ["natural frequencies", "modal_analysis", { analysisType: "modal_analysis", requestedModeCount: 1, convergedModeCount: 1, modes: [{ modeIndex: 1, frequencyHz: 60, eigenvalue: 142_122, scaledResidual: 1e-9, fieldId: "mode-1" }], provenance }, undefined],
+    ["buckling", "linear_buckling", bucklingSummary, undefined],
+    ["temperatures", "steady_state_thermal", { analysisType: "steady_state_thermal", minTemperature: 20, maxTemperature: 24, temperatureUnits: "°C", maxHeatFlux: 10, heatFluxUnits: "W/m^2", appliedHeat: 8, generatedHeat: 0, reactionHeat: -8, heatRateUnits: "W", energyBalanceRelativeError: 0, provenance }, undefined]
+  ])("says of %s what the strip above the part says, letter for letter", async (_name, type, summary, sign) => {
+    const { store, select, exports } = await workspace({ type, bundle: { ...bundle, summary: summary as ResultSummary } });
+    const strip = select.strip(store.getState())!;
+    await exports.generateReport();
+    expect(store.getState().exports.report.error).toBeNull();
+    const { statement } = vi.mocked(buildReportData).mock.results.at(-1)!.value as ReturnType<typeof buildReportData>;
+    expect(statement).toMatchObject({ sign: strip.sign, word: strip.word, sentence: strip.sentence });
+    expect(strip.sign).toBe(sign);
   });
 
   test("tells the capture when another study or run has taken the view, and gives the view back", async () => {

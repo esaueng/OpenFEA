@@ -52,7 +52,7 @@ const STOP: StripAction[] = [{ id: "stop" }];
 
 /** The one line about the open study: what is going on, what is missing, or what the last run says. */
 export function answerStrip(input: StripInput): Strip {
-  const { session, answer, missing } = input;
+  const { session, missing } = input;
   const beforeAnswer = workInProgress(input) ?? failureStrip(input);
   if (beforeAnswer) return beforeAnswer;
   // Results that are not read yet say nothing any more once the study has changed.
@@ -64,10 +64,18 @@ export function answerStrip(input: StripInput): Strip {
   const isShown = Boolean(session?.data);
   if (missing.length && (!isShown || session?.outdatedBy)) return missingStrip(input, isShown);
   if (!isShown) return readyStrip(input);
-  if (!answer) return analysisStrip(input);
-  const { kind, word, sentence, reasons, next } = answer;
+  return resultStatement(input);
+}
+
+/** What the shown result says. The strip, the report and the offline viewer all state it from here. */
+export function resultStatement(input: Omit<StripInput, "rows" | "missing" | "run" | "mesh">): Strip {
+  if (!input.answer) return analysisStatement(input);
+  const { kind, word, sentence, reasons, next } = input.answer;
   return { sign: SIGNS[kind], word: kind === "figures" ? undefined : word, sentence, reason: reasons[0], actions: next };
 }
+
+/** Word and sentence in one line, where the two do not stand apart. */
+export const statementText = ({ word, sentence }: Pick<Strip, "word" | "sentence">) => [word && `${word}.`, sentence].filter(Boolean).join(" ");
 
 function workInProgress({ project, study, run, mesh }: StripInput): Strip | null {
   const { studyId } = run.active ?? mesh.convergence ?? mesh.active ?? {};
@@ -128,7 +136,7 @@ function goalReason({ goal, isStartingGoal }: Answer, unitSystem: UnitSystem): s
 }
 
 /** What the analyses without a goal say. */
-function analysisStrip(input: StripInput): Strip {
+function analysisStatement(input: Parameters<typeof resultStatement>[0]): Strip {
   const { summary, session } = input;
   if (session?.outdatedBy) return { sign: "outdated", word: "Outdated", sentence: outdatedSentence(session.outdatedBy), actions: [{ id: "run_again" }] };
   if (!summary) return { sentence: "This result has no figures.", actions: [{ id: "run_again" }] };
@@ -140,11 +148,11 @@ function analysisStrip(input: StripInput): Strip {
     word: chip.tone === "computed" ? undefined : chip.label,
     sentence: `${variant ? `${variant.name}: ` : ""}${title}.`,
     reason: message,
-    actions: [{ id: "report" }, { id: "use_finer_mesh" }]
+    actions: chip.tone === "approximation" ? [{ id: "run" }] : [{ id: "report" }, { id: "use_finer_mesh" }]
   };
 }
 
-function analysisAnswer({ project, study, displayModel, basis }: StripInput, summary: ResultSummary): { title: string; message: string } {
+function analysisAnswer({ project, study, displayModel, basis }: Parameters<typeof resultStatement>[0], summary: ResultSummary): { title: string; message: string } {
   if (isModalResultSummary(summary)) {
     const { modes: [first], convergedModeCount, requestedModeCount } = summary;
     return { title: first ? `First natural frequency ${formatResultMetric(first.frequencyHz, "Hz")}` : "No natural frequency found", message: `${convergedModeCount} of ${requestedModeCount} requested modes converged.` };

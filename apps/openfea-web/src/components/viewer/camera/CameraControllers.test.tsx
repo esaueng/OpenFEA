@@ -12,13 +12,13 @@ afterEach(async () => {
   scene = undefined;
 });
 
-function Viewport({ contentFitKey = "part-a", signal = 0, viewAxis = null as "x" | "y" | "z" | null, viewAxisSignal = 0, size = 1, playing = false }) {
+function Viewport({ contentFitKey = "part-a", signal = 0, viewAxis = null as "x" | "y" | "z" | null, viewAxisSignal = 0, size = 1, playing = false, isCapturing = false }) {
   const controls = useRef<ViewerOrbitControls | null>(null);
   return (
     <Bounds margin={1.2}>
       <mesh><boxGeometry args={[size, size, size]} /></mesh>
       {playing ? <group name="playback" /> : null}
-      <BoundsCameraReset contentFitKey={contentFitKey} signal={signal} viewAxis={viewAxis} viewAxisSignal={viewAxisSignal} controlsRef={controls} />
+      <BoundsCameraReset contentFitKey={contentFitKey} signal={signal} viewAxis={viewAxis} viewAxisSignal={viewAxisSignal} controlsRef={controls} isCapturing={isCapturing} />
     </Bounds>
   );
 }
@@ -39,6 +39,18 @@ describe("camera framing", () => {
 
     await scene.render(<Viewport signal={1} />);
     expect(cameraPosition().distanceTo(chosen)).toBeGreaterThan(1);
+  });
+
+  test("leaves the view alone while a report takes its pictures, and after them", async () => {
+    scene = await mountScene(<Viewport />);
+    scene.state.camera.position.set(1, -9, 2);
+    const chosen = cameraPosition();
+    // The part of an opened project loads for the picture of its supports.
+    await scene.render(<Viewport isCapturing />);
+    await scene.render(<Viewport isCapturing contentFitKey="part-a, measured" />);
+    await scene.render(<Viewport contentFitKey="part-a, measured" />);
+    await scene.frame();
+    expect(cameraPosition()).toEqual(chosen);
   });
 
   test("frames a new part", async () => {

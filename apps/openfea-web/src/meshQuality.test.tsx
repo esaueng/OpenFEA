@@ -128,6 +128,7 @@ describe("mesh quality display", () => {
       displayModel: bracketDisplayModel,
       resultSummary: { maxStress: 1, maxStressUnits: "MPa", maxDisplacement: 1, maxDisplacementUnits: "mm", safetyFactor: 2, reactionForce: 1, reactionForceUnits: "N" } satisfies ResultSummary,
       answer: null,
+      statement: { actions: [] },
       resultFields: [],
       solverMeshSummary: null,
       runTiming: null,
@@ -138,9 +139,9 @@ describe("mesh quality display", () => {
     const study = bracketDemoProject.studies[0]!;
     expect(buildReportData({ ...base, study }).meshQuality).toBeNull();
     const withQuality = buildReportData({ ...base, study: { ...study, meshSettings: { ...study.meshSettings, summary: { ...summary, qualityMetrics: QUALITY } } } });
-    expect(withQuality.meshQuality?.[0]).toEqual({ label: "Elements checked", value: "3 Tet4 elements" });
-    expect(withQuality.meshQuality).toEqual(expect.arrayContaining(meshQualityReportRows(QUALITY)));
-    expect(withQuality.meshQuality?.at(-1)?.value).toContain("do not block solving");
+    expect(withQuality.meshQuality).toEqual(meshQualityReportRows(QUALITY));
+    // Its last row has the number of elements checked.
+    expect(withQuality.meshQuality?.at(-1)?.value).toMatch(/ of 3 .*do not block solving/);
   });
 });
 

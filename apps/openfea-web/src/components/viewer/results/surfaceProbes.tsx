@@ -189,15 +189,16 @@ export function resultPeakCalloutPoint({
 }
 
 export function ResultPeakCallout({
+  id = "peak",
   label,
   overLimit,
   ...placement
-}: Parameters<typeof resultPeakCalloutPoint>[0] & { label?: string; overLimit: boolean }) {
+}: Parameters<typeof resultPeakCalloutPoint>[0] & { id?: string; label?: string; overLimit: boolean }) {
   const point = label ? resultPeakCalloutPoint(placement) : null;
   if (!point) return null;
   return (
     <SectionCulled anchor={point}>
-      <LabelPlace position={point} label={{ id: "peak", text: overLimit ? `${label} over the limit` : label, tone: overLimit ? "over" : undefined, peak: true }} />
+      <LabelPlace position={point} label={{ id, text: overLimit ? `${label} over the limit` : label, tone: overLimit ? "over" : undefined, peak: true }} />
     </SectionCulled>
   );
 }

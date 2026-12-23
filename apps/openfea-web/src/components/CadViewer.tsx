@@ -222,6 +222,12 @@ export function CadViewer(props: CadViewerProps) {
     const faceIds = (stepFaces?.faces ?? []).filter(({ meshIndex }) => `step-object-${meshIndex + 1}` === highlightedObjectId).map(({ faceId }) => faceId);
     return [{ faceIds, kind: "through" }];
   }, [highlightedObjectId, meshViewSurface, resultShown, shownFaceId, stepFaces]);
+  const peakLocation = resultPeakLocationForMode(props.resultPeakLocations, props.resultMode, stressComponent);
+  const resultMarks = (props.resultMarks ?? []).filter(({ resultMode }) => resultMode === props.resultMode);
+  const peakCallouts = [
+    { id: "peak", location: peakLocation, label: resultMarks.some(({ location }) => location.surfaceNodeIndex === peakLocation?.surfaceNodeIndex) ? undefined : props.resultPeaks?.[props.resultMode] },
+    ...resultMarks.map(({ label, location }) => ({ id: label, location, label }))
+  ];
   const deformation = useMemo(() => surfaceDeformation({
     surfaceMesh: props.surfaceMesh ?? NO_SURFACE,
     displacementField: solverSurfaceResult?.displacementField,
@@ -345,17 +351,17 @@ export function CadViewer(props: CadViewerProps) {
                 clickPins={props.activeStep === "results"}
               />
             )}
-            {effectiveViewMode === "results" && solverSurfaceResult && props.surfaceMesh && !props.resultPlaybackPlaying && (
+            {effectiveViewMode === "results" && solverSurfaceResult && props.surfaceMesh && !props.resultPlaybackPlaying && peakCallouts.map((callout) => (
               <ResultPeakCallout
-                surfaceMesh={props.surfaceMesh}
-                location={resultPeakLocationForMode(props.resultPeakLocations, props.resultMode, stressComponent)}
-                label={props.resultPeaks?.[props.resultMode]}
-                overLimit={Boolean(props.colorScaleControl?.overLimit)}
+                key={callout.id}
+                {...callout}
+                surfaceMesh={props.surfaceMesh!}
+                overLimit={callout.id === "peak" && Boolean(props.colorScaleControl?.overLimit)}
                 footprint={solverSurfaceFootprint}
                 displacementField={solverSurfaceResult.displacementField}
                 vectorScale={deformation.vectorScale}
               />
-            )}
+            ))}
             <group rotation={baseModelRotation}>
               <ModelScene
                 displayModel={props.displayModel}
@@ -392,7 +398,7 @@ export function CadViewer(props: CadViewerProps) {
               {showDimensionOverlay && <ModelDimensionOverlay displayModel={props.displayModel} uploadedPreviewBounds={uploadedPreviewBounds} />}
             </group>
           </group>
-          <BoundsCameraReset contentFitKey={viewerContentFitKey(props.displayModel, uploadedPreviewBounds)} signal={props.fitSignal} viewAxis={props.viewAxis} viewAxisSignal={props.viewAxisSignal} controlsRef={controlsRef} />
+          <BoundsCameraReset contentFitKey={viewerContentFitKey(props.displayModel, uploadedPreviewBounds)} signal={props.fitSignal} viewAxis={props.viewAxis} viewAxisSignal={props.viewAxisSignal} controlsRef={controlsRef} isCapturing={props.captureBusy} />
           <GizmoCameraReset view={gizmoViewRequest.view} signal={gizmoViewRequest.signal} controlsRef={controlsRef} />
         </Bounds>
         {sectionPlane.enabled && sectionBounds ? <OpenSectionLabel bounds={sectionBounds} state={sectionPlane} /> : null}

@@ -52,6 +52,20 @@ describe("the report", () => {
     doAnswerAction(workspace, { id: "report" });
     expect(workspace.store.getState().navigation.activeStep).toBe("results");
     expect(generateReport).toHaveBeenCalledOnce();
+    // Its pictures are taken, so the section that was open comes back.
+    await settled();
+    expect(workspace.store.getState().navigation.activeStep).toBe("goal");
+  });
+
+  test("stays in the results with what went wrong", async () => {
+    const workspace = createWorkspace({ services: fakeSolver().services });
+    const ready = await sampleWorkspace("static_stress", { navigation: { activeStep: "goal" } });
+    workspace.store.update(() => ready);
+    // There is no result yet.
+    doAnswerAction(workspace, { id: "report" });
+    await settled();
+    expect(workspace.store.getState().exports.report.error).not.toBeNull();
+    expect(workspace.store.getState().navigation.activeStep).toBe("results");
   });
 });
 

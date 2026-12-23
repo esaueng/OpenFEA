@@ -2254,7 +2254,7 @@ describe("run readiness, tier labels and result capture locks", () => {
     const accepted = panel({ blocks: false, acceptedReason: "Real radius 3 mm.", note: "You accepted the sharp corner: Real radius 3 mm." });
     expect(accepted).toContain("You accepted the sharp corner: Real radius 3");
     expect(accepted).toContain("Take it back");
-    expect(panel({ lapsedReason: "Real radius 3 mm." })).toContain("You accepted it for a setup that has changed since: Real radius 3 mm.");
+    expect(panel({ lapsedReason: "Real radius 3 mm." })).toContain("It was accepted for a setup that has changed since: Real radius 3 mm.");
   });
 
   test("answers whether the result can be trusted: a line that sums up, the open checks, and the passed ones folded", () => {

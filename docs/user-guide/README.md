@@ -568,11 +568,30 @@ history is saved in the project file, and undo does not remove it.
 ## Reports and exports
 
 - **Download report** in the answer strip, or **PDF report** under **Export**,
-  builds a PDF with the answer, the goal, the open places and the reasons you
-  accepted them for, the setup, mesh, solver record, figures, result checks and
-  the mesh-convergence check of the load case. The figures show the whole part
-  with the loads and supports of that case, even while **Section** cuts it open
-  on screen.
+  builds a PDF, usually of three or four pages, on A4 or, in a project with US
+  units, on Letter paper.
+  - Page one answers: the sentence of the strip in the same words, what you asked
+    against what was found, the open places and the reasons you accepted them
+    for, and one picture of the load case that decides, with the place marked.
+    While the answer is undecided, it is the case and the place that keep it
+    open, and a second mark names the stress that is held against the goal.
+    Turn the part before you make the report: the picture is taken from where
+    you look at it.
+  - With several load cases a table compares all of them. Where you have another
+    case open than the one in the figures, the caption says so. A case whose
+    results are no longer stored has no values. A dynamic study has no goal, so
+    its figures show the case you have open, and page one names the one with the
+    lowest safety factor.
+  - The pages after it hold the results, how the part is held and loaded, part
+    and material, the checks with finer meshes of all load cases in one table,
+    **Can it be trusted?** as in the panel, and how it was computed.
+  - The figures show the whole part, even while **Section** cuts it open on
+    screen. For natural frequencies and buckling they show the lowest mode.
+    Printed in black and white, high and low values look alike, so go by the
+    numbers beside the marks.
+  - No report is made of an estimate, a preview or a result that no longer
+    matches the setup. Run the simulation first. Results from a file and
+    benchmarks keep their label under the answer.
 - **Offline HTML** is one file with the solved surface and its values that a
   colleague can open without OpenFEA.
 - **CSV and VTU** hold the raw values of the state you are looking at (one case,

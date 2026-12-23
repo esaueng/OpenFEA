@@ -1,5 +1,6 @@
 import { STUDY_ANALYSIS_TYPES, type Study } from "@openfea/schema";
 import { LOAD_DEFINITIONS, STUDY_TYPES } from "@openfea/study-core";
+import { doAnswerAction } from "./answerActions";
 import type { EntryKind, OutlineRow } from "./outline";
 import { REPORT_CAPTURE_BUSY_TITLE, type ResultCase } from "./resultView";
 import type { StepId } from "./steps";
@@ -210,13 +211,14 @@ export function resultViewCommands({ runs, select, viewer }: Pick<Workspace, "ru
   ];
 }
 
-function resultCommands({ exports, playback, select, selection }: Workspace, state: WorkspaceState): WorkspaceCommand[] {
+function resultCommands(workspace: Workspace, state: WorkspaceState): WorkspaceCommand[] {
+  const { exports, playback, select, selection } = workspace;
   if (!select.resultData(state)) return [];
   const show = (act: () => void) => () => { if (selection.goToStep("results")) act(); };
   const outdated = select.resultsOutdatedBy(state) ? "The results are outdated. Run the simulation again" : undefined;
   return [
     ...(select.frameIndexes(state).length > 1 ? [{ id: "play", label: state.playback.playing ? "Pause animation" : "Play animation", group: "Results", run: show(playback.toggle) } as const] : []),
-    { id: "report", label: "Download report (PDF)", group: "Results", keywords: "export document", unavailable: outdated, run: show(() => void exports.generateReport()) },
+    { id: "report", label: "Download report (PDF)", group: "Results", keywords: "export document", unavailable: outdated, run: () => doAnswerAction(workspace, { id: "report" }) },
     { id: "export-png", label: "Export picture (PNG)", group: "Results", keywords: "image screenshot", run: show(() => void exports.exportPng()) },
     { id: "export-csv", label: "Export values (CSV)", group: "Results", keywords: "data table spreadsheet excel", run: show(() => void exports.exportData("csv")) }
   ];
