@@ -1157,4 +1157,15 @@ describe("report sections of the newer analyses", () => {
     expect(data.goals!.rows).toEqual([["Largest movement, at most 2 mm", "Gives way", "--", "Missed"]]);
     expect(data.loadCapacity).toEqual([]);
   });
+
+  test("the table of load cases has no figures of the one that gives way", () => {
+    const asked = { run: "yield20000", goal: { maxDisplacementMm: 2 } } as const;
+    const { study, displayModel } = setupOf(asked);
+    const cases = (["yieldFine", "yield20000"] as const).map((run) => ({ id: run, name: run, kind: "case" as const, summary: summaryOf(run) as StructuralResultSummary }));
+    const data = report({ study, displayModel, answer: askRun(asked), resultSummary: cases[1]!.summary, variant: cases[1], cases });
+    const [light, heavy] = data.cases!.rows;
+    // The one that carries its load yields too, so a factor against yield says nothing.
+    expect([light![2], light![4]]).toEqual(["--", expect.stringMatching(/ mm$/)]);
+    expect(heavy!.slice(2, 5)).toEqual(["--", "--", "--"]);
+  });
 });

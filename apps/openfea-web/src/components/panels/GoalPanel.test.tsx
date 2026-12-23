@@ -124,6 +124,11 @@ test("holds the figures of an outdated run against no goal", () => {
   expect(found(showOther({ run: "buckling5", other: "buckling", solved: true, outdatedBy: "Load updated." }))).toEqual([]);
 });
 
+test("shows no figure of a part that gives way beside its goal, only that it is missed", () => {
+  const container = showOther({ run: "yield20000", goal: { maxDisplacementMm: 2 }, solved: true });
+  expect(found(container)).toEqual(["Found Gives wayMissed"]);
+});
+
 test("stores the two ends of a band together, and says which one is missing or wrong", () => {
   showOther({ run: "modal", goal: { minFrequencyHz: 40 } });
   type(field("Lower end"), "45");

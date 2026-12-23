@@ -49,6 +49,13 @@ describe("a new run", () => {
     expect(now().playback).toMatchObject({ frameIndex: 1, playing: false });
   });
 
+  test("shows the stress where the safety factor decides", async () => {
+    const { now, judge, store } = await finished(isComputed(dynamicResults("run-1")), { safetyFactor: 2 });
+    store.update((state) => patchSlice(state, "viewer", { resultMode: "displacement" }));
+    judge();
+    expect(now().viewer).toMatchObject({ resultMode: "stress", opensOnGoal: false });
+  });
+
   test("reads the load case that decides where only another one is in memory", async () => {
     const bundle = isComputed(dynamicResults("run-1"));
     const [down, side] = ["down", "side"].map((id) => ({ id, name: id, kind: "case" as const, summary: bundle.summary, fields: bundle.fields })) as [RunVariantResult, RunVariantResult];
