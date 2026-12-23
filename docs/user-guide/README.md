@@ -84,17 +84,17 @@ by name.
 | N | Next section |
 | S, F, P | Hold the picked faces, or put a force or a pressure on them. In a thermal study S is a temperature and F a heat flux |
 | Arrow keys, Enter | In the view: go through the faces, pick one, then do the filled action of its card |
-| 1, 2 | Results: show stress, displacement |
-| , and . | Results: load case before and after |
-| B | Results: bent shape on or off |
-| E | Results: mesh on or off |
-| R | Results: end the colour scale at the limit or at this result |
+| 1, 2 | On a result: show stress, displacement |
+| , and . | On a result: load case before and after |
+| B | On a result: bent shape on or off |
+| E | On a result: mesh on or off |
+| R | On a result: end the colour scale at the limit or at this result |
 | Esc | Clear the picked faces |
 
 The keys without Ctrl can be turned off under **Keyboard shortcuts** in the
 Project menu; the hints for them then go too. They do nothing while you type in
-a field. A key for results brings the result back where you look at the plain
-part or its mesh.
+a field. The keys for a result work in every section of a study that has one, and
+bring it back where you look at the plain part or its mesh.
 
 **Typed units.** Every number field takes a number in the unit beside it, or a
 number with another unit, such as `5 kN`, `2 in`, `150 psi`, `70 GPa`, `5 ms` or
@@ -128,7 +128,9 @@ hardening, creep, and properties that change with temperature.
 ### Pick a face
 
 Click a face, in any section and also on a result. A card opens beside the click.
-It names the face and its size and has what you can do there:
+It names the face and its size and has what you can do there. In **Results** and
+**Connections** a click has a use of its own, see below; there a right click or a
+long press opens the card.
 
 - **Hold** fixes the face at once. **Force**, **Pressure** and the types under
   **⋯** open their form for this face with the cursor in its size. A thermal
@@ -136,7 +138,8 @@ It names the face and its size and has what you can do there:
   STEP part **Finer mesh here** opens the local size. Enter does the filled one.
 - **Here:** lists the supports and loads the face already has. Click one to open
   it. While one is open, the card begins with **Move … here**: a click only picks
-  the face, and this button moves the load or support to it.
+  the face, and this button moves the load or support to it. Of an entry on
+  several faces it moves the first, and the card says how many stay.
 - **Behind it:** lists the faces a straight line through your click meets
   further back. Point at one to see it through the part, click it to pick it.
 - **Name this face…** under **⋯** keeps the face, or all picked faces, under a
@@ -147,9 +150,10 @@ Escape or a click on empty space clears them. A drag turns the view, Shift and a
 drag moves it, and neither picks. While **Section** cuts the part open, a click
 reaches only what is still to be seen; the cut itself is no face.
 
-**In Results** a click reads the value there. A right click, or a long press on a
-touch screen, opens the card in every section. In Results it also has **Read the
-value here**. A result that came without its part has no faces to pick.
+**In Results** a click reads the value there. The card that a right click opens
+also has **Read the value here**. A result that came without its part has no
+faces to pick. **In Connections** a click chooses the first and then the second
+of the two faces to join.
 
 **Not in sight:** at the edge of the view names the largest faces that are
 turned away from you while you set up supports, loads or connections. They work
@@ -572,6 +576,8 @@ history is saved in the project file, and undo does not remove it.
   Vector** with a factor of 1 is the true shape. Values that exist only on the surface are `NaN` inside the part. A
   file that would need more than 128 MB of memory is refused, not shortened.
 - **PNG** is a picture of the view, with its loads, supports and labels.
+  Like the figures of a report it shows the result, also while you look at
+  **Part** or **Mesh**, and leaves that choice as it is.
 
 ## Size limits
 

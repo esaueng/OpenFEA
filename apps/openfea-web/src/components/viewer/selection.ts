@@ -153,7 +153,7 @@ export type FacePickOutcome = "primary" | "added" | "removed" | "unchanged" | "u
 export type FacePickResult = { selection: WorkingFaceSelection; outcome: FacePickOutcome };
 
 /**
- * Apply one viewer (or keyboard face-button) pick.
+ * Apply one pick in the view, by pointer or keyboard.
  *
  * - `replace` picks the face alone. Only faces ticked in the panel before the
  *   first pick stay; the face itself leaves them.

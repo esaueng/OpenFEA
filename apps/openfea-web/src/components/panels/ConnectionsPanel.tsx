@@ -65,7 +65,7 @@ export function ConnectionsPanel({ project, study, displayModel, modelBodies = [
         <label className="field" key={label}>
           {label}
           <select value={connectionPair[side] ?? ""} onChange={(event) => onConnectionPairChange?.(withSide(connectionPair, side, event.currentTarget.value || null))}>
-            <option value="">Pick a face in the model</option>
+            <option value="">Not chosen</option>
             <FaceOptions study={study} bodies={modelBodies} nameOf={nameOf} />
           </select>
         </label>
