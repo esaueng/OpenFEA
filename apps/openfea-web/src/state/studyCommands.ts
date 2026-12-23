@@ -1,10 +1,13 @@
-import type { DisplayModel, Project, Study, SupportedStudyType } from "@openfea/schema";
+import type { Constraint, DisplayModel, Load, Project, Study, SupportedStudyType } from "@openfea/schema";
 import { createStudy, STUDY_TYPES } from "@openfea/study-core";
 import { createLocalStudy } from "../localProjectFactory";
 import { meshSettingsWithoutMesh } from "../meshLocalSizing";
-import { loadsFor, supportsFor } from "../studyTypeSwitch";
+import { selectionFaceIds } from "../namedSelections";
+import { boundariesFor } from "../studyTypeSwitch";
+import { capitalize, joinWords } from "../textCase";
 import { commitProject, type DocumentState } from "./projectDocument";
 import { meshInputsSignature } from "./runInputs";
+import type { StudyEdit } from "./studyEdit";
 
 export const MAX_STUDY_NAME_LENGTH = 80;
 
@@ -61,7 +64,7 @@ export function deriveStudyForType(source: Study, type: SupportedStudyType, { id
     materialAssignments: source.materialAssignments,
     contacts: source.contacts,
     meshSettings: source.meshSettings,
-    ...boundariesFor(source, type),
+    ...boundariesFor(source, type).boundaries,
     solverSettings: { ...created.solverSettings, ...(backend ? { backend } : {}), ...(fidelity ? { fidelity } : {}) }
   } as Study;
   // Both studies are of the same model, so only what they ask of it can differ.
@@ -71,36 +74,49 @@ export function deriveStudyForType(source: Study, type: SupportedStudyType, { id
     : { ...derived, meshSettings: meshSettingsWithoutMesh(source.meshSettings) };
 }
 
-/** The supports, loads and load cases of a study that an analysis of `type` can use. */
-function boundariesFor(source: Study, type: SupportedStudyType) {
-  const { usesLoadCases, usesLoadCombinations } = STUDY_TYPES[type];
-  const loads = loadsFor(source, type);
-  const loadIds = new Set(loads.map((load) => load.id));
-  const loadCases = source.loadCases?.length
-    ? source.loadCases.map((loadCase) => ({ ...loadCase, loadIds: loadCase.loadIds.filter((loadId) => loadIds.has(loadId)) }))
-    : [{ id: "case-default", name: "Default", enabled: true, loadIds: [...loadIds] }];
-  return {
-    constraints: supportsFor(source, type),
-    loads,
-    ...(usesLoadCases ? { loadCases, loadCombinations: usesLoadCombinations && loads.length === source.loads.length ? source.loadCombinations ?? [] : [] } : {})
-  };
-}
-
-/** Whose supports and loads a study without any could take over: the first that has some this analysis can use. */
+/** Whose supports and loads a study without any could take over: rather a study that has both. */
 export function studyToTakeOver({ studies }: Pick<Project, "studies">, study: Study): Study | null {
   const { type } = study;
   if (type === "unsupported" || study.constraints.length || study.loads.length) return null;
-  return studies.find((other) => other !== study && (supportsFor(other, type).length || loadsFor(other, type).length)) ?? null;
+  const offered = studies.filter((other) => other !== study).map((other) => {
+    const { constraints, loads } = boundariesFor(other, type).boundaries;
+    return { other, constraints: constraints.length, loads: loads.length };
+  });
+  return (offered.find(({ constraints, loads }) => constraints && loads) ?? offered.find(({ constraints, loads }) => constraints || loads))?.other ?? null;
 }
 
-/** A study with the supports, loads and load cases of another one of the same part. */
-export function withBoundariesOf(study: Study, source: Study, type: SupportedStudyType): Study {
-  const known = new Set(source.namedSelections.map(({ id }) => id));
+/** A study with the supports, loads and load cases of another one of the same part, and with its connections where it has none. */
+export function withBoundariesOf(study: Study, source: Study, type: SupportedStudyType): StudyEdit {
+  const { boundaries, notes } = boundariesFor(source, type);
+  const contacts = study.contacts.length ? [] : source.contacts;
+  const namedSelections = [...study.namedSelections];
+  const taken = new Map<string, string>();
+  /** The selection of the same faces in this study. */
+  const own = (ref: string): string => {
+    const selection = source.namedSelections.find(({ id }) => id === ref);
+    if (!selection || taken.has(ref)) return taken.get(ref) ?? ref;
+    const same = namedSelections.find(({ id }) => id === ref);
+    const facesOf = (owner: Pick<Study, "namedSelections">) => String(selectionFaceIds(owner, ref).toSorted());
+    const id = same && facesOf(study) !== facesOf(source) ? `selection-${crypto.randomUUID()}` : ref;
+    if (!same || id !== ref) namedSelections.push({ ...selection, id });
+    taken.set(ref, id);
+    return id;
+  };
+  const moved = <Entry extends Constraint | Load>(entry: Entry): Entry => ({
+    ...entry,
+    selectionRef: own(entry.selectionRef),
+    ...(entry.selectionRefs ? { selectionRefs: entry.selectionRefs.map(own) } : {}),
+    ...(typeof entry.parameters.secondarySelectionRef === "string" ? { parameters: { ...entry.parameters, secondarySelectionRef: own(entry.parameters.secondarySelectionRef) } } : {})
+  });
+  const constraints = boundaries.constraints.map(moved);
+  const loads = boundaries.loads.map(moved);
+  const joined = contacts.map((contact) => ({ ...contact, source: own(contact.source), target: own(contact.target) }));
+  const { terms } = STUDY_TYPES[type];
+  const parts = [...(constraints.length ? [terms.supports] : []), ...(loads.length ? [terms.loads] : []), ...(joined.length ? ["connections"] : [])];
   return {
-    ...study,
-    namedSelections: [...study.namedSelections.filter(({ id }) => !known.has(id)), ...source.namedSelections],
-    ...boundariesFor(source, type)
-  } as Study;
+    study: { ...study, ...boundaries, constraints, loads, namedSelections, ...(joined.length ? { contacts: joined } : {}) } as Study,
+    message: [`${capitalize(joinWords(parts))} taken over from ${source.name}.`, ...notes].join(" ")
+  };
 }
 
 export function duplicateOfStudy(project: Pick<Project, "studies">, source: Study, id: string): Study {

@@ -1,5 +1,6 @@
 import type { Constraint } from "@openfea/schema";
 import { describe, expect, test } from "vitest";
+import { selectionFaceIds } from "../namedSelections";
 import { setupFindings } from "../setupFindings";
 import { closingAction } from "./answerStrip";
 import { createDocumentActions } from "./documentActions";
@@ -145,7 +146,7 @@ describe("what closes a gap with one click", () => {
     const steps = store.getState().document.undo.length;
     documents.takeOver(source.id);
     expect(study()).toMatchObject({ constraints: source.constraints, loads: source.loads, loadCases: source.loadCases });
-    expect(study().namedSelections).toEqual(expect.arrayContaining(source.namedSelections));
+    for (const { selectionRef } of [...source.constraints, ...source.loads]) expect(selectionFaceIds(study(), selectionRef)).toEqual(selectionFaceIds(source, selectionRef));
     expect(store.getState().document.undo).toHaveLength(steps + 1);
     expect(select.gaps(store.getState())).toEqual([]);
     // Each study keeps its own.
@@ -155,7 +156,7 @@ describe("what closes a gap with one click", () => {
     documents.createStudy("modal_analysis");
     documents.takeOver(source.id);
     expect(study().loads).toEqual([]);
-    expect(logOf({ store })[0]).toBe(`Supports and loads taken over from ${source.name}. Loads were not copied because they do not apply to this analysis.`);
+    expect(logOf({ store })[0]).toBe(`Supports taken over from ${source.name}. Loads were not copied because they do not apply to this analysis.`);
     documents.createStudy("steady_state_thermal");
     expect(select.takeOver(store.getState())).toBeNull();
   });

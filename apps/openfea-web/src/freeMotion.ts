@@ -11,6 +11,7 @@ import { across, cross, dot, isFlat, minus, partShape, type FaceShape, type Vec3
 import type { StepFaceRegistry } from "./stepFaces";
 import { displayFacesForEntry, facesInGlobalAxes, fixedSupportParameters, isPartialFixedSupport, swapComponentFrame, symmetryCheckForFaces } from "./supportDescriptions";
 import { newSupport } from "./supportEntries";
+import { capitalize, joinWords } from "./textCase";
 
 /**
  * How a part can still move as a whole under its supports and connections, and
@@ -81,11 +82,11 @@ export function freeMotionText({ outcome, bodies, isWholePart }: FreeMotion, typ
     const ways = waysOf(movements);
     movers.set(ways, isWholePart ? ["the part"] : [...(movers.get(ways) ?? []), ...ids.map(bodyLabel)]);
   }
-  const title = [...movers].map(([ways, names]) => (ways ? `${capitalized(listed(names))} can ${ways}.` : `Nothing holds ${listed(names)}.`)).join(" ");
+  const title = [...movers].map(([ways, names]) => (ways ? `${capitalize(joinWords(names))} can ${ways}.` : `Nothing holds ${joinWords(names)}.`)).join(" ");
   const [joint, meaning] = meaningOf(outcome, type);
   const names = isWholePart ? [] : bodies.flatMap(({ ids }) => ids).map(bodyLabel);
-  const short = names.length > 1 ? `${names.length} bodies can move` : capitalized([...names, shortWaysOf(bodies[0]!.movements)].join(" "));
-  if ([...movers.keys()].every((ways) => !ways)) return { title, detail: `${capitalized(meaning)}.`, short };
+  const short = names.length > 1 ? `${names.length} bodies can move` : capitalize([...names, shortWaysOf(bodies[0]!.movements)].join(" "));
+  if ([...movers.keys()].every((ways) => !ways)) return { title, detail: `${capitalize(meaning)}.`, short };
   return { title, detail: `Nothing holds ${names.length > 1 ? "them" : "it"} there, ${joint} ${meaning}.`, short };
 }
 
@@ -97,7 +98,7 @@ export function movementText(movements: readonly FreeMovement[]): string {
 
 /** Such as "slide along X and turn about Z". Empty for a body that can move in every way. */
 function waysOf(movements: readonly FreeMovement[]): string {
-  return movements.length === 6 ? "" : listed(phrasesOf(movements, "slide along", "turn about"));
+  return movements.length === 6 ? "" : joinWords(phrasesOf(movements, "slide along", "turn about"));
 }
 
 /** Such as "free along X", without the turns that come with it. */
@@ -108,7 +109,7 @@ function shortWaysOf(movements: readonly FreeMovement[]): string {
 function phrasesOf(movements: readonly FreeMovement[], slide: string, turn: string): string[] {
   return ([["slide", slide], ["turn", turn]] as const).flatMap(([kind, verb]) => {
     const names = movements.filter((movement) => movement.kind === kind).map(nameOf);
-    return names.length ? [`${verb} ${listed([...new Set(names)])}`] : [];
+    return names.length ? [`${verb} ${joinWords([...new Set(names)])}`] : [];
   });
 }
 
@@ -121,14 +122,6 @@ function meaningOf(outcome: "refused" | "accepted", type: Study["type"]): [joint
 function nameOf({ kind, along }: FreeMovement): string {
   if (along === "hole") return "the hole axis";
   return along ? along.toUpperCase() : kind === "slide" ? "the direction shown" : "the axis shown";
-}
-
-function capitalized(text: string): string {
-  return text.charAt(0).toUpperCase() + text.slice(1);
-}
-
-function listed(items: readonly string[]): string {
-  return items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
 }
 
 /** Motion at a support, relative to that of the body, which the solver may or may not take for none: its own limit is 1e-4, spread over the nodes of a face. */

@@ -7,9 +7,8 @@ import { resetDisplayModelOrientation } from "../modelOrientation";
 import { faceSelectionForFace } from "../namedSelections";
 import { studyHasGeneratedMesh } from "../runReadiness";
 import { isStructuralStudy } from "../safetyFactorBasis";
-import { notCopied } from "../studyTypeSwitch";
+import { boundariesFor } from "../studyTypeSwitch";
 import type { SupportOptions } from "../supportEntries";
-import { capitalize } from "../textCase";
 import type { UnitSystem } from "../unitDisplay";
 import { connectTouchingFacesInStudy } from "./connectionCommands";
 import { deleteCustomMaterialFromProject, saveCustomMaterialInProject } from "./customMaterials";
@@ -153,11 +152,11 @@ export function createDocumentActions(runtime: WorkspaceRuntime) {
       editStudy("Assign material", (study, state) => giveMaterialInStudy(study, materialId, runtime.select.modelBodyIds(state)));
     },
 
-    /** Uses the supports, loads and load cases of another study of this part. */
+    /** Uses the supports, loads, load cases and connections of another study of this part. */
     takeOver(studyId: string): void {
-      edits.finishStep(() => editBoundary("Take over supports and loads", (study, state) => {
+      edits.finishStep(() => editBoundary("Take over setup", (study, state) => {
         const source = studyById(state.document.project, studyId);
-        return source && study.type !== "unsupported" ? { study: withBoundariesOf(study, source, study.type), message: `Supports and loads taken over from ${source.name}.${notCopiedText(source, study.type)}` } : null;
+        return source && study.type !== "unsupported" ? withBoundariesOf(study, source, study.type) : null;
       }));
     },
 
@@ -277,7 +276,7 @@ export function createDocumentActions(runtime: WorkspaceRuntime) {
         const remesh = studyHasGeneratedMesh(from) && !studyHasGeneratedMesh(study);
         return withMessage(
           { ...state, document: addStudyToDocument(state.document, study, "Add study") },
-          `${study.name} study added from ${from.name}.${notCopiedText(from, type)}${remesh ? " The next run builds a new mesh." : ""}`
+          [`${study.name} study added from ${from.name}.`, ...boundariesFor(from, type).notes, ...(remesh ? ["The next run builds a new mesh."] : [])].join(" ")
         );
       }));
     },
@@ -350,9 +349,4 @@ export function createDocumentActions(runtime: WorkspaceRuntime) {
       return withMessage({ ...current, document }, document.lastChange);
     });
   }
-}
-
-function notCopiedText(source: Study, type: SupportedStudyType): string {
-  const dropped = notCopied(source, type);
-  return dropped ? ` ${capitalize(dropped)} were not copied because they do not apply to this analysis.` : "";
 }
