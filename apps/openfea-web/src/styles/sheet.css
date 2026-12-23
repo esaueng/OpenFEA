@@ -216,6 +216,11 @@
 }
 
 @media (max-width: 640px) {
+  /* As much as is left under a long answer and the play row. */
+  .sheet {
+    min-height: 180px;
+  }
+
   /* What is going on stands over the tabs, which scroll sideways where they do not fit. */
   .sheet-row {
     grid-template-columns: minmax(0, 1fr);
