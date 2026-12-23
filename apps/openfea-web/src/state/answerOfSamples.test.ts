@@ -6,7 +6,7 @@ import { coreMeshStatisticsForStudy } from "@openfea/core-adapter";
 import type { MeshConvergenceRecord, MeshQuality, Study } from "@openfea/schema";
 import { generateMesh, loadSampleProject, type SampleModelId } from "../lib/api";
 import { runStaticMeshConvergence } from "../meshConvergence";
-import { analyzeRegionStress, lastMeshesAgree } from "../meshConvergenceAnalysis";
+import { analyzeRegionStress } from "../meshConvergenceAnalysis";
 import { runMeshOperation } from "../workers/meshOperations";
 import type { MeshWorkerPayloads } from "../workers/meshProtocol";
 import { solveRecorded } from "../workers/recordedSolve";
@@ -64,13 +64,15 @@ describe("the answer to a solved sample", { timeout: 120_000 }, () => {
     const result = await bracket.run("medium");
     const onOneMesh = bracket.answer(result);
     expect(onOneMesh).toMatchObject({ kind: "undecided", goals: [{ met: true, place: { region: "rest" } }], openPoints: [{ id: "corner", blocks: true }] });
-    expect(onOneMesh.sentence).toMatch(/^Safety factor 9\.\d+ away from the sharp corner, asked 2\.$/);
+    expect(onOneMesh.sentence).toMatch(/^Safety factor 7\.\d+ away from the sharp corner, asked 2\.$/);
 
-    // Finer meshes settle the rest of the part and not the corner.
+    // Between the corner and the hole behind it 6 mm of wall are left. The last mesh changes the stress there by 7%, that at the corner by more.
     const record = await bracket.check();
-    expect(lastMeshesAgree(analyzeRegionStress(record, ["rest"])!)).toBe(true);
+    const { lastChange } = analyzeRegionStress(record, ["rest"])!;
+    expect(lastChange).toBeGreaterThan(0.05);
+    expect(lastChange).toBeLessThan(0.1);
     expect(analyzeRegionStress(record, ["corner"])!.lastChange).toBeGreaterThan(0.1);
     expect(bracket.answer(result, [record])).toMatchObject({ kind: "undecided", openPoints: [{ id: "corner", blocks: true }] });
-    expect(bracket.answer(result, [record], bracket.accepting("The casting has a fillet there"))).toMatchObject({ kind: "yes", openPoints: [{ blocks: false, acceptedReason: "The casting has a fillet there" }] });
+    expect(bracket.answer(result, [record], bracket.accepting("The casting has a fillet there"))).toMatchObject({ kind: "probably", next: [{ id: "use_finer_mesh" }, { id: "report" }], openPoints: [{ blocks: false, acceptedReason: "The casting has a fillet there" }] });
   });
 });

@@ -8,8 +8,10 @@ type OpenRegion = Exclude<StressRegion, "rest">;
 /*
  * At a sharp inside corner and at the edge of a clamped face linear elasticity
  * has no finite stress, so the value there belongs to the mesh. The band kept
- * apart around them belongs to the part: 0.4 of the wall thickness, the distance
- * from a weld toe at which the hot-spot method reads the stress of the part.
+ * apart around them belongs to the part: 0.4 of the thinner wall behind the two
+ * faces that meet there, the distance from a weld toe at which the hot-spot
+ * method reads the stress of the part. A low step disturbs the stress no farther
+ * than about its own height, so the band is never wider than either face.
  */
 const BAND_OF_WALL = 0.4;
 
@@ -23,8 +25,15 @@ const SHARP_TURN_DEGREES = 20;
  */
 const SHARP_FACET_TURN_DEGREES = 50;
 
+/**
+ * A face held in one direction meets a free one without a singularity at up to
+ * a right angle, like a symmetry plane. Where the free face turns less than that
+ * from it, as around a pad on a flat face, its edge is one.
+ */
+const WIDE_TURN_DEGREES = 90 - SHARP_TURN_DEGREES;
+
 /** Enough to find the thin end of a line where two faces meet. */
-const THICKNESS_READINGS_PER_LINE = 16;
+const READINGS_PER_LINE = 16;
 
 /** A piece of a sharp inside corner or of the edge of a clamped face: one element edge. Lengths are in model units. */
 interface OpenEdge {
@@ -33,12 +42,22 @@ interface OpenEdge {
   line: string;
   start: Vec3;
   end: Vec3;
-  /** From the edge into the material, at the same distance from both faces. */
-  inward: Vec3;
+  /** The two faces, and where a body rests on another the face it rests on. */
+  sides: readonly [FaceAtEdge, FaceAtEdge, FaceAtEdge?];
   elementSize: number;
   bandWidth: number;
   /** The elements here are larger than the wall is thick, so the band is wider than it should be. */
   tooCoarse: boolean;
+}
+
+interface FaceAtEdge {
+  /** The middle of the edge, on this face. */
+  middle: Vec3;
+  /** The surface sets of the face; empty where the model names none. */
+  face: string;
+  normal: Vec3;
+  /** In the face, straight away from the edge. */
+  away: Vec3;
 }
 
 export interface StressRegionMap {
@@ -195,7 +214,7 @@ function openEdges(model: OpenFEAModelJson, heldDirections: Uint8Array): OpenEdg
   const at = nodeReader(model);
   const normals = outwardNormals(corners, at);
   const faces = facesOfFacets(facets, model.surfaceSets ?? []);
-  const isHeld = corners.map(([a, b, c]) => isClamped(heldDirections[a]! & heldDirections[b]! & heldDirections[c]!));
+  const held = facets.map(({ nodes }) => nodes.reduce((directions, node) => directions & heldDirections[node]!, 7));
 
   const shared = sharedEdges(corners, heldDirections.length).map((edge) => ({
     ...edge,
@@ -209,6 +228,9 @@ function openEdges(model: OpenFEAModelJson, heldDirections: Uint8Array): OpenEdg
     curving[b] = Math.max(curving[b]!, turn);
   }
 
+  const { wallAt, reachAt, distanceTo } = sectionReader(corners, normals, faces, at);
+  const opposite = joinedFacets(model, facets);
+
   const edges: OpenEdge[] = [];
   for (const { a, b, left, right, turn } of shared) {
     const [besideLeft, besideRight] = [left, right].map((facet) => corners[facet]!.find((node) => node !== a && node !== b)!) as [number, number];
@@ -217,21 +239,40 @@ function openEdges(model: OpenFEAModelJson, heldDirections: Uint8Array): OpenEdg
       : turn - (curving[besideLeft]! + curving[besideRight]!) / 2 > SHARP_TURN_DEGREES;
     const [start, end] = [at(a), at(b)];
     // Material folds towards the other facet's outward side only at an inside corner.
-    const isInsideCorner = isSharp && dot(normals[left]!, subtract(at(besideRight), start)) > 0;
-    if (!isInsideCorner && isHeld[left] === isHeld[right]) continue;
-    const opening = 1 + dot(normals[left]!, normals[right]!);
+    const foldsInward = dot(normals[left]!, subtract(at(besideRight), start)) > 0;
+    const isHeldEdge = isClamped(held[left]!) !== isClamped(held[right]!)
+      || (!held[left] !== !held[right] && (foldsInward || turn < WIDE_TURN_DEGREES));
+    if (!isSharp && !isHeldEdge) continue;
+    const elementSize = (meanSide(corners[left]!, at) + meanSide(corners[right]!, at)) / 2;
+    const middle = start.map((value, axis) => (value + end[axis]!) / 2) as Vec3;
+    const sideAt = (facet: number, beside: number): FaceAtEdge => {
+      const across = cross(normals[facet]!, subtract(end, start));
+      const length = Math.hypot(...across) * Math.sign(dot(across, subtract(at(beside), start)));
+      return { middle, face: faces[facet]!, normal: normals[facet]!, away: scaled(across, 1 / length) };
+    };
+    const sides = [sideAt(left, besideLeft), sideAt(right, besideRight)] as const;
+    // Two bodies held or pressed together make a corner where one ends on a face of the other.
+    const restsOn = (side: number): FaceAtEdge | undefined => {
+      const others = opposite.get([left, right][side]!);
+      if (!isSharp || foldsInward || !others || others.has([right, left][side]!)) return undefined;
+      const { normal, away } = sides[side]!;
+      const gap = distanceTo(middle, scaled(away, -1), normal, others, 1e-3 * elementSize);
+      return gap <= elementSize ? { middle: middle.map((value, axis) => value + gap * normal[axis]!) as Vec3, face: "", normal: scaled(normal, -1), away: scaled(away, -1) } : undefined;
+    };
+    const below = restsOn(0) ?? restsOn(1);
+    const isInsideCorner = (isSharp && foldsInward) || below !== undefined;
+    if (!isInsideCorner && !isHeldEdge) continue;
     edges.push({
       region: isInsideCorner ? "corner" : "held_edge",
       line: faces[left] === "" || faces[right] === "" ? `${a}:${b}` : [faces[left], faces[right]].sort().join("|"),
       start,
       end,
-      inward: normals[left]!.map((value, axis) => -(value + normals[right]![axis]!) / opening) as Vec3,
-      elementSize: (meanSide(corners[left]!, at) + meanSide(corners[right]!, at)) / 2,
+      sides: [...sides, below],
+      elementSize,
       bandWidth: 0,
       tooCoarse: true
     });
   }
-  const thicknessAt = wallThickness(corners, at);
   const lines = new Map<string, OpenEdge[]>();
   for (const edge of edges) {
     const key = `${edge.region} ${edge.line}`;
@@ -240,13 +281,30 @@ function openEdges(model: OpenFEAModelJson, heldDirections: Uint8Array): OpenEdg
     else lines.set(key, [edge]);
   }
   for (const line of lines.values()) {
-    const wall = thinEndOf(line, thicknessAt);
+    const wall = thinEndOf(line, wallAt) ?? 0;
+    const bandWidth = Math.min(BAND_OF_WALL * wall, thinEndOf(line, reachAt) ?? Number.POSITIVE_INFINITY);
     for (const edge of line) {
-      edge.bandWidth = BAND_OF_WALL * wall;
+      edge.bandWidth = bandWidth;
       edge.tooCoarse = edge.elementSize > wall;
     }
   }
   return edges;
+}
+
+/** For each facet of a tie or contact the facets it is joined to. */
+function joinedFacets({ meshConnections = [], surfaceSets = [] }: OpenFEAModelJson, facets: ReadonlyArray<{ id: number }>): Map<number, Set<number>> {
+  const joined = new Map<number, Set<number>>();
+  if (!meshConnections.length) return joined;
+  const indexOf = new Map(facets.map(({ id }, index) => [id, index]));
+  const facetsOf = (name: string) => surfaceSets.find((set) => set.name === name)?.facets.flatMap((id) => indexOf.get(id) ?? []) ?? [];
+  for (const { source, target } of meshConnections) {
+    const sides = [facetsOf(source), facetsOf(target)] as const;
+    for (const [own, others] of [sides, [sides[1], sides[0]]] as const) {
+      const set = new Set(others);
+      for (const facet of own) joined.set(facet, joined.has(facet) ? new Set([...joined.get(facet)!, ...others]) : set);
+    }
+  }
+  return joined;
 }
 
 /** Every edge that two facets share. */
@@ -279,44 +337,130 @@ function facesOfFacets(facets: ReadonlyArray<{ id: number }>, sets: NonNullable<
   return faces;
 }
 
-/** The wall at the thin end of a line, by the lower quartile of its readings: a ray can miss the wall beside a vertex. */
-function thinEndOf(line: readonly OpenEdge[], thicknessAt: (edge: OpenEdge) => number): number {
-  const step = Math.max(1, line.length / THICKNESS_READINGS_PER_LINE);
+/** The section at the thin end of a line, by the lower quartile of its readings: a ray can miss the far side beside a vertex. */
+function thinEndOf(line: readonly OpenEdge[], readingAt: (edge: OpenEdge) => number): number | undefined {
+  const step = Math.max(1, line.length / READINGS_PER_LINE);
   const readings: number[] = [];
-  for (let position = 0; position < line.length; position += step) readings.push(thicknessAt(line[Math.floor(position)]!));
+  for (let position = 0; position < line.length; position += step) readings.push(readingAt(line[Math.floor(position)]!));
   const found = readings.filter(Number.isFinite).sort((left, right) => left - right);
-  return found[Math.floor(found.length / 4)] ?? 0;
+  return found[Math.floor(found.length / 4)];
 }
 
-/** Looks from an edge straight through the material: the distance of the far side from the faces that meet at the edge. */
-function wallThickness(corners: readonly Vec3[], at: (node: number) => Vec3): (edge: OpenEdge) => number {
+const FACET_GROUPS_PER_SIDE = 16;
+
+/** Facets that lie close together and the box around them, so that a ray skips most of a large part. */
+function facetGroups(triangles: Float64Array): Array<{ facets: number[]; low: Vec3; high: Vec3 }> {
+  const origins = triangles.filter((_, index) => index % 9 < 3);
+  const grid = cellsOver(origins, FACET_GROUPS_PER_SIDE);
+  const groups = new Map<number, { facets: number[]; low: Vec3; high: Vec3 }>();
+  for (let facet = 0; facet * 9 < triangles.length; facet += 1) {
+    const [x, y, z] = [triangles[facet * 9]!, triangles[facet * 9 + 1]!, triangles[facet * 9 + 2]!];
+    const key = grid.key(grid.along(x, 0), grid.along(y, 1), grid.along(z, 2));
+    let group = groups.get(key);
+    if (!group) groups.set(key, (group = { facets: [], low: [Infinity, Infinity, Infinity], high: [-Infinity, -Infinity, -Infinity] }));
+    group.facets.push(facet);
+    for (let axis = 0; axis < 3; axis += 1) {
+      const from = triangles[facet * 9 + axis]!;
+      const [second, third] = [triangles[facet * 9 + 3 + axis]!, triangles[facet * 9 + 6 + axis]!];
+      group.low[axis] = Math.min(group.low[axis]!, from + Math.min(0, second, third));
+      group.high[axis] = Math.max(group.high[axis]!, from + Math.max(0, second, third));
+    }
+  }
+  return [...groups.values()];
+}
+
+function rayMeetsBox(origin: Vec3, direction: Vec3, low: Vec3, high: Vec3, within: number): boolean {
+  let near = 0;
+  let far = within;
+  for (let axis = 0; axis < 3; axis += 1) {
+    const toLow = (low[axis]! - origin[axis]!) / direction[axis]!;
+    const toHigh = (high[axis]! - origin[axis]!) / direction[axis]!;
+    near = Math.max(near, Math.min(toLow, toHigh));
+    far = Math.min(far, Math.max(toLow, toHigh));
+  }
+  // A ray that runs in a side of the box gives no number there, and does meet it. The slack covers a facet flat on that side.
+  return !(near > far * (1 + 1e-9) + 1e-9 * (high[0] - low[0] + high[1] - low[1] + high[2] - low[2]));
+}
+
+const ON_EDGE: Vec3 = [0, 0, 0];
+const UNDER_FACE = [Math.PI / 8, Math.PI / 4, (3 * Math.PI) / 8];
+
+/** Looks from an edge through the material: how thick it is behind the two faces that meet there, and how far they reach. */
+function sectionReader(corners: readonly Vec3[], normals: readonly Vec3[], faces: readonly string[], at: (node: number) => Vec3) {
   const triangles = new Float64Array(corners.length * 9);
   corners.forEach(([a, b, c], index) => {
     const origin = at(a);
     triangles.set([...origin, ...subtract(at(b), origin), ...subtract(at(c), origin)], index * 9);
   });
-  return ({ start, end, inward }) => {
-    const [dx, dy, dz] = inward;
-    const [ox, oy, oz] = [(start[0] + end[0]) / 2, (start[1] + end[1]) / 2, (start[2] + end[2]) / 2];
-    // The facets at the edge itself are hit where the ray starts.
-    const nearest = 1e-3 * Math.hypot(...subtract(end, start));
-    let thickness = Number.POSITIVE_INFINITY;
-    // Möller-Trumbore intersection, written out because it runs for every facet of the part.
-    for (let i = 0; i < triangles.length; i += 9) {
-      const e1x = triangles[i + 3]!, e1y = triangles[i + 4]!, e1z = triangles[i + 5]!;
-      const e2x = triangles[i + 6]!, e2y = triangles[i + 7]!, e2z = triangles[i + 8]!;
-      const px = dy * e2z - dz * e2y, py = dz * e2x - dx * e2z, pz = dx * e2y - dy * e2x;
-      const inverse = 1 / (e1x * px + e1y * py + e1z * pz);
-      const sx = ox - triangles[i]!, sy = oy - triangles[i + 1]!, sz = oz - triangles[i + 2]!;
-      const u = (sx * px + sy * py + sz * pz) * inverse;
-      if (!(u >= -1e-9 && u <= 1 + 1e-9)) continue;
-      const qx = sy * e1z - sz * e1y, qy = sz * e1x - sx * e1z, qz = sx * e1y - sy * e1x;
-      const v = (dx * qx + dy * qy + dz * qz) * inverse;
-      if (!(v >= -1e-9 && u + v <= 1 + 1e-9)) continue;
-      const distance = (e2x * qx + e2y * qy + e2z * qz) * inverse;
-      if (distance > nearest && distance < thickness) thickness = distance;
+  const groups = facetGroups(triangles);
+  /** The first facet along a ray that is in the way, if any, and how far it is. */
+  const firstAlong = (origin: Vec3, direction: Vec3, nearest: number, isInTheWay: (facet: number) => boolean): { distance: number; facet: number } => {
+    const [ox, oy, oz] = origin;
+    const [dx, dy, dz] = direction;
+    let distance = Number.POSITIVE_INFINITY;
+    let first = -1;
+    for (const { facets, low, high } of groups) {
+      if (!rayMeetsBox(origin, direction, low, high, distance)) continue;
+      for (const facet of facets) {
+        // Möller-Trumbore intersection, written out because it runs for very many facets.
+        const i = facet * 9;
+        const e1x = triangles[i + 3]!, e1y = triangles[i + 4]!, e1z = triangles[i + 5]!;
+        const e2x = triangles[i + 6]!, e2y = triangles[i + 7]!, e2z = triangles[i + 8]!;
+        const px = dy * e2z - dz * e2y, py = dz * e2x - dx * e2z, pz = dx * e2y - dy * e2x;
+        const inverse = 1 / (e1x * px + e1y * py + e1z * pz);
+        const sx = ox - triangles[i]!, sy = oy - triangles[i + 1]!, sz = oz - triangles[i + 2]!;
+        const u = (sx * px + sy * py + sz * pz) * inverse;
+        if (!(u >= -1e-9 && u <= 1 + 1e-9)) continue;
+        const qx = sy * e1z - sz * e1y, qy = sz * e1x - sx * e1z, qz = sx * e1y - sy * e1x;
+        const v = (dx * qx + dy * qy + dz * qz) * inverse;
+        if (!(v >= -1e-9 && u + v <= 1 + 1e-9)) continue;
+        const found = (e2x * qx + e2y * qy + e2z * qz) * inverse;
+        if (found > nearest && found < distance && isInTheWay(facet)) [distance, first] = [found, facet];
+      }
     }
-    return thickness;
+    return { distance, facet: first };
+  };
+  /** Looks from the middle of an edge, or from just beside it so that the ray does not run along a facet. */
+  const lookFrom = (middle: Vec3, step: number, towards: Vec3, direction: Vec3, isInTheWay: (facet: number) => boolean = () => true) =>
+    firstAlong(middle.map((value, axis) => value + step * towards[axis]!) as Vec3, direction, step, isInTheWay);
+  const stepAt = ({ start, end }: OpenEdge) => 1e-3 * Math.hypot(...subtract(end, start));
+  /** Where a face ends. A curved face turns out of the ray's way, which is not its end; without names nothing tells the two apart. */
+  const endOf = (side: FaceAtEdge | undefined, step: number) => (side?.face
+    ? lookFrom(side.middle, step, scaled(side.normal, -1), side.away, (facet) => faces[facet] !== side.face)
+    : { distance: Number.POSITIVE_INFINITY, facet: -1 });
+  return {
+    wallAt: (edge: OpenEdge) => {
+      const [left, right] = edge.sides;
+      const step = stepAt(edge);
+      // Between the straight looks behind the two faces, where a hole nearby ends the wall as its far side does. The depth counts, not the slant.
+      const between = (share: number) => {
+        const slanted = left.normal.map((value, axis) => (share - 1) * value - share * right.normal[axis]!) as Vec3;
+        return lookFrom(left.middle, step, ON_EDGE, scaled(slanted, -1 / Math.min(dot(slanted, left.normal), dot(slanted, right.normal)))).distance;
+      };
+      // The face beside it runs along the ray, and leans into it where it is curved. The far side of a wall lies across it.
+      const behind = ({ middle, normal, away }: FaceAtEdge) => lookFrom(middle, step, away, scaled(normal, -1), (facet) => Math.abs(dot(normals[facet]!, normal)) > 0.5).distance;
+      // Close under a face that folds inward, for a hole beside the corner. What ends the face itself is no wall.
+      const under = (side: FaceAtEdge) => {
+        const end = endOf(side, step).facet;
+        if (end < 0) return [];
+        return UNDER_FACE.map((angle) => lookFrom(side.middle, step, ON_EDGE, side.away.map((value, axis) => Math.cos(angle) * value - Math.sin(angle) * side.normal[axis]!) as Vec3))
+          .flatMap(({ distance, facet }) => (facet < 0 || faces[facet] === faces[end] || faces[facet] === side.face ? [] : [distance]));
+      };
+      const foldsInward = dot(right.away, left.normal) > 0;
+      // Straight behind the faces of an edge sharper than a right angle there is no material.
+      if (!foldsInward && dot(right.away, left.away) > 0.1) return between(0.5);
+      return Math.min(
+        ...edge.sides.map((side) => (side ? behind(side) : Number.POSITIVE_INFINITY)),
+        between(0.25), between(0.5), between(0.75),
+        ...(foldsInward ? [...under(left), ...under(right)] : [])
+      );
+    },
+    reachAt: (edge: OpenEdge) => Math.min(...edge.sides.map((side) => endOf(side, stepAt(edge)).distance)),
+    /** From a point just beside `middle` straight to the nearest of some facets, which may lie on it. */
+    distanceTo: (middle: Vec3, towards: Vec3, direction: Vec3, targets: ReadonlySet<number>, step: number) => {
+      const from = middle.map((value, axis) => value + step * (towards[axis]! - 2 * direction[axis]!)) as Vec3;
+      return firstAlong(from, direction, step, (facet) => targets.has(facet)).distance - 2 * step;
+    }
   };
 }
 
@@ -351,18 +495,25 @@ function edgesOfElements(model: OpenFEAModelJson, edges: readonly OpenEdge[]): I
   return Int32Array.from(edgeOfElement);
 }
 
-const CELLS_PER_SIDE = 64;
+/** A grid over points given as x, y, z after each other: the cell of a value along an axis, and one number for three of them. */
+function cellsOver(points: ArrayLike<number>, perSide: number) {
+  const origin: Vec3 = [Infinity, Infinity, Infinity];
+  let far = -Infinity;
+  for (let index = 0; index < points.length; index += 1) origin[index % 3] = Math.min(origin[index % 3]!, points[index]!);
+  for (let index = 0; index < points.length; index += 1) far = Math.max(far, points[index]! - origin[index % 3]!);
+  return {
+    along: (value: number, axis: number) => Math.min(perSide - 1, Math.max(0, Math.floor(((value - origin[axis]!) / far) * perSide))),
+    key: (x: number, y: number, z: number) => (x * perSide + y) * perSide + z
+  };
+}
+
+const NODE_CELLS_PER_SIDE = 64;
 
 /** Sorts the nodes into a grid over the part, so that each edge only looks at the ones around it. */
 function nodesByCell(model: OpenFEAModelJson): (low: Vec3, high: Vec3) => Generator<number> {
   const { coordinates } = model.nodes;
-  const origin: Vec3 = [Infinity, Infinity, Infinity];
-  let far = -Infinity;
-  for (let index = 0; index < coordinates.length; index += 1) origin[index % 3] = Math.min(origin[index % 3]!, coordinates[index]!);
-  for (let index = 0; index < coordinates.length; index += 1) far = Math.max(far, coordinates[index]! - origin[index % 3]!);
-  const cellAt = (value: number, axis: number) => Math.min(CELLS_PER_SIDE - 1, Math.max(0, Math.floor(((value - origin[axis]!) / far) * CELLS_PER_SIDE)));
+  const { along: cellAt, key: keyOf } = cellsOver(coordinates, NODE_CELLS_PER_SIDE);
   const cells = new Map<number, number[]>();
-  const keyOf = (x: number, y: number, z: number) => (x * CELLS_PER_SIDE + y) * CELLS_PER_SIDE + z;
   for (let node = 0; node * 3 < coordinates.length; node += 1) {
     const key = keyOf(cellAt(coordinates[node * 3]!, 0), cellAt(coordinates[node * 3 + 1]!, 1), cellAt(coordinates[node * 3 + 2]!, 2));
     const cell = cells.get(key);

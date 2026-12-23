@@ -104,25 +104,30 @@ The estimate is labelled as an estimate everywhere, never as a solved result. Th
 
 Every static result, and every rung of a convergence study, records the highest unaveraged element stress of three regions: `corner` (sharp inside corners), `held_edge` (edges of clamped faces) and `rest`. Linear elasticity has no finite stress at the first two, so only the third settles. `apps/openfea-web/src/stressRegions.ts` draws the line:
 
-- An inside corner is sharp where two named faces of the part turn by more than 20 degrees beyond what their own faceting explains, or, where the model names no faces, where two facets turn by more than 50. A face counts as clamped when it is held in two or more directions.
-- The band around them is 0.4 of the wall thickness, the distance from a weld toe at which the hot-spot method reads the stress of the part. The wall is measured from the line where the two faces meet, straight into the material, and one width holds for the whole line. It is a property of the part: the same on every mesh of a flat-walled part, and 8.3 to 9.5 mm over four meshes of the round shaft below. An element belongs to the band when one of its corners lies in it.
+- An inside corner is sharp where two named faces of the part turn by more than 20 degrees beyond what their own faceting explains, or, where the model names no faces, where two facets turn by more than 50. Where bodies are tied or pressed together, the edge at which one ends on a face of the other is such a corner too.
+- A face held in two or more directions counts as clamped, and all of its edge is a held edge. A face held in one direction meets a free one without a singularity at a right angle, like a symmetry plane, so its edge only counts where the free face turns less than 70 degrees from it or folds inward, as around a pad on a flat face.
+- The band around them is 0.4 of the wall thickness, the distance from a weld toe at which the hot-spot method reads the stress of the part. The wall is the thinner one of those behind the two faces that meet there, looking straight into the material and between those looks, and a hole beside the corner ends it as its far side does. The band is never wider than either face, because a low step disturbs the stress no farther than about its own height. One width holds for the whole line. It is a property of the part: the same on every mesh of a flat-walled part, 5.0 to 5.2 mm over four meshes of the round shaft below, and 2.4 to 2.8 mm where the round hole of the bracket is the far side. An element belongs to the band when one of its corners lies in it.
 - Where the elements at a line are larger than its wall is thick, the band reaches further than it should. The record says so (`meshTooCoarse`) when the elements it takes from the rest carry more than the rest does.
 
-Highest stress in MPa at the coarse, medium and fine presets, with the change from medium to fine. All parts are aluminum in quadratic tetrahedra:
+Highest stress in MPa at the coarse, medium and fine presets, with the change from medium to fine. All parts are aluminum in quadratic tetrahedra, and "!" marks a mesh too coarse for the wall:
 
-| Part (band in mm) | Corner | Held edge | Rest |
+| Part (corner band, held band in mm) | Corner | Held edge | Rest |
 | --- | --- | --- | --- |
-| Bracket sample (7.2) | 46.6, 52.9, 62.6 (15%) | 10.9, 10.7, 11.2 | 27.0, 29.8, 29.0 (2.8%) |
-| L section, 10 mm plates (4) | 43.0 (marked too coarse), 43.6, 59.2 (26%) | 45.5, 45.8, 49.3 | 40.4, 39.6, 39.7 (0.3%) |
-| Shaft shoulder, 30 to 20 mm (8.3 to 9.5) | 79.2, 81.5, 92.8 (12%) | 47.2, 50.8, 50.2 | 62.4, 64.6, 62.5 (3.3%) |
-| Stepped flat bar, 25 MPa nominal (12) | 40.0, 46.0, 55.7 (17%) | 15.5, 18.4, 21.6 | 25.3, 25.4, 25.2 (0.6%) |
-| Clamped bar, 60 MPa by beam theory at the clamp (4 to 8) | none | 65.4, 66.7, 67.5 | 54.2, 55.8, 55.2 (1.0%) |
-| Cantilever sample (9.6) | none | 45.1, 47.2, 48.4 | 37.2, 36.2, 36.5 (0.9%) |
-| Plate held by two bolt holes (3.2) | none | 44.3, 50.5, 50.3 | 31.1, 29.9, 30.8 (3.0%) |
-| L section with a 4 mm fillet (4 to 24) | none | 39.6, 46.3, 48.1 | 63.6, 65.5, 64.9 (0.8%) |
-| Milled pocket, 5 mm walls (2) | 95.9 (marked too coarse), 83.7, 95.3 (12%) | 72.7, 102.9, 114.0 | 71.6, 82.3, 86.9 (5.3%) |
+| Bracket sample (2.4 to 4.8, 4 to 7.2) | 46.6!, 52.9!, 62.6 (15%) | 10.9, 10.7, 11.2 | 27.0, 37.4, 40.4 (7.4%) |
+| L section, 10 mm plates (4, 4 to 24) | 43.0!, 43.6, 59.2 (26%) | 45.5, 45.8, 49.3 | 40.4, 39.6, 39.7 (0.3%) |
+| Shaft shoulder, 30 to 20 mm (5.0 to 5.2, 12) | 79.2, 81.5, 92.8 (12%) | 47.2, 50.8, 50.2 | 71.4, 69.2, 67.9 (1.9%) |
+| Stepped flat bar, 25 MPa nominal (8, 4 to 16) | 40.0, 46.0, 55.7 (17%) | 15.5, 18.4, 21.6 | 25.4, 25.4, 25.8 (1.6%) |
+| Clamped bar, 60 MPa by beam theory at the clamp (4 to 8) | none | 65.4, 66.7, 67.5 | 54.2, 55.8, 55.2 (1.1%) |
+| Cantilever sample (9.6) | none | 45.1, 47.2, 48.4 | 37.2, 36.2, 36.5 (0.8%) |
+| Plate held by two bolt holes (3.2) | none | 44.3, 50.5, 50.3 | 31.1, 29.9, 30.8 (2.9%) |
+| L section with a 4 mm fillet (4 to 24) | none | 39.6, 46.3, 48.1 | 63.6, 65.5, 64.9 (0.9%) |
+| Milled pocket, 5 mm walls (2, 2 to 2.4) | 95.9!, 83.7, 95.3 (12%) | 72.7!, 102.9, 114.0 | 71.6, 82.3, 86.9 (5.3%) |
+| 2 mm rib on a 30 mm plate, 279 MPa by beam theory at its root (0.8, 12) | 201.4!, 235.3!, 245.1! | 4.0, 4.8, 5.5 | 117.7, 171.3, 185.0 (7.4%) |
+| Flat L, 6 mm hole 10 mm from the corner (4.3, 2.4 to 16) | 158.9, 191.2, 203.5 (6.0%) | 76.9, 77.3, 81.8 | 191.7, 210.9, 208.2 (1.3%) |
+| Block on a pad held in one direction (8) | none | 30.5, 40.3, 52.0 (22%) | 17.0, 17.5, 17.6 (0.6%) |
+| L of two tied 10 mm plates (4, 4 to 8) | 57.6, 62.4, 67.2 (7.2%) | 52.9, 51.5, 53.4 | 54.1, 56.7, 48.3 (17%) |
 
-A fourth mesh (`ultra`) moved the rest of six parts by at most 1.1%, the fillet's by 3.0%, the plate's by 4.3% and the bracket's by 9.5%, from 29.0 to 32.0 MPa. On the three presets the bracket's rest is highest on the outer face, 18 to 20 mm from the corner; on `ultra` it is highest 9 mm from the corner, just outside the band. So the last two presets agreeing within 5% bounds the error of the rest loosely, not strictly. `apps/openfea-web/src/state/answerOfSamples.test.ts` repeats the bracket and the cantilever up to `fine`.
+The last four are the hard ones: the bending of a thin rib or the edge of a hole must not count as the corner, nor the edge of a pad or of a tie as the rest. A fourth mesh (`ultra`) of the first nine moved the rest of six by at most 1.1%, the bracket's by 1.5%, the fillet's by 3.0% and the plate's by 4.3%. So the last two presets agreeing within 5% bounds the error of the rest loosely, not strictly. `apps/openfea-web/src/state/answerOfSamples.test.ts` repeats the bracket and the cantilever up to `fine`.
 
 ## Local Mesh Sizing
 

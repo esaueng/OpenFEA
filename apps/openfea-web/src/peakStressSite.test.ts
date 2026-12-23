@@ -148,17 +148,69 @@ describe("stress regions", () => {
     expect(rest).toMatchObject({ stress: stress[inRest], safetyFactor: safetyFactor[inRest] });
   });
 
+  const withFaces = (model: OpenFEAModelJson, nameOf: (normal: Vec3, middle: Vec3) => string) => {
+    const facets = extractBoundarySurfaceFacets(model);
+    const names = facets.map(({ normal, center }) => nameOf(normal as Vec3, center as Vec3));
+    const surfaceSets = [...new Set(names)].map((name) => ({ name, facets: facets.filter((_, index) => names[index] === name).map(({ id }) => id) }));
+    return { ...model, surfaceFacets: facets, surfaceSets } as OpenFEAModelJson;
+  };
+  const planeOf = (normal: Vec3, middle: Vec3) => `${normal}:${normal.map((value, axis) => value * middle[axis]!)}`;
+  const evenly = (model: OpenFEAModelJson) => middles(model).map(() => 1);
+
   test("only two different faces of the part meet in a corner", () => {
-    const facesOf = (nameOf: (normal: Vec3, middle: Vec3) => string) => {
-      const model = lOf(1);
-      const facets = extractBoundarySurfaceFacets(model);
-      const names = facets.map(({ normal, center }) => nameOf(normal as Vec3, center as Vec3));
-      const surfaceSets = [...new Set(names)].map((name) => ({ name, facets: facets.filter((_, index) => names[index] === name).map(({ id }) => id) }));
-      return { ...model, surfaceFacets: facets, surfaceSets } as OpenFEAModelJson;
-    };
     const hasCorner = (model: OpenFEAModelJson) => regionPeaks(model, mapStressRegions(model), { stress: stressIn(model) }).corner !== undefined;
-    expect(hasCorner(facesOf((normal, middle) => `${normal}:${normal.map((value, axis) => value * middle[axis]!)}`))).toBe(true);
+    expect(hasCorner(withFaces(lOf(1), planeOf))).toBe(true);
     // A bore in coarse facets turns as sharply, but it is one face.
-    expect(hasCorner(facesOf(() => "bore"))).toBe(false);
+    expect(hasCorner(withFaces(lOf(1), () => "bore"))).toBe(false);
+  });
+
+  test("the band follows the thinner of two walls and stays within a low step", () => {
+    const bandOn = (model: OpenFEAModelJson) => regionPeaks(model, mapStressRegions(model), { stress: evenly(model) }).corner!.bandMm;
+    const atBottom = (_x: number, _y: number, z: number) => z === 0;
+    // A rib 2 mm thick on a block 10 mm thick.
+    const rib = voxelModel([12, 2, 16], (x, _y, z) => z < 10 || (x >= 5 && x < 7), atBottom);
+    expect(bandOn(rib)).toBeCloseTo(0.8, 9);
+    expect(bandOn(withFaces(rib, planeOf))).toBeCloseTo(0.8, 9);
+    // A step 1 mm high on that block, where 0.4 of the wall would be 4 mm.
+    expect(bandOn(withFaces(voxelModel([24, 2, 11], (x, _y, z) => z < 10 || x < 12, atBottom), planeOf))).toBeCloseTo(1, 9);
+  });
+
+  test("a hole beside a corner ends the wall there, so that the band leaves the stress of the hole in the rest", () => {
+    const isHole = (x: number, z: number) => x >= 10 && x < 12 && z >= 4 && z < 7;
+    const bandAtCorner = (isFilled: (x: number, y: number, z: number) => boolean) =>
+      mapStressRegions(withFaces(voxelModel([16, 2, 16], isFilled, () => false), planeOf)).edges.find(({ start }) => start[0] === 8 && start[2] === 8)!.bandWidth;
+    expect(bandAtCorner(isL(8))).toBeCloseTo(3.2, 9);
+    // The first look under the face goes down at 22.5 degrees and meets the top of the hole 1 mm lower.
+    expect(bandAtCorner((x, y, z) => isL(8)(x, y, z) && !isHole(x, z))).toBeCloseTo(0.4 / Math.sin(Math.PI / 8), 9);
+  });
+
+  test("a pad held in one direction has an edge on a flat face, a whole face held so has none", () => {
+    const heldEdge = (held: (x: number, y: number, z: number) => boolean) => {
+      const model = voxelModel([12, 2, 4], () => true, held, ["z"]);
+      return regionPeaks(model, mapStressRegions(model), { stress: evenly(model) }).held_edge;
+    };
+    expect(heldEdge((x, _y, z) => z === 0 && x >= 4 && x <= 8)).toMatchObject({ bandMm: expect.closeTo(1.6, 9) });
+    expect(heldEdge((_x, _y, z) => z === 0)).toBeUndefined();
+  });
+
+  test("two joined bodies make a corner where one ends on a face of the other", () => {
+    const [base, post] = [[8, 2, 3], [4, 2, 6]].map((cells) => voxelModel(cells as Vec3, () => true, () => false)) as [OpenFEAModelJson, OpenFEAModelJson];
+    const baseNodes = base.nodes.coordinates.length / 3;
+    // The post stands on the base, flush with its left end.
+    const bodies = {
+      ...base,
+      nodes: { coordinates: [...Array.from(base.nodes.coordinates), ...Array.from(post.nodes.coordinates, (value, index) => (index % 3 === 2 ? value + 3 : value))] },
+      elementBlocks: [...base.elementBlocks, { ...post.elementBlocks[0]!, name: "post", connectivity: post.elementBlocks[0]!.connectivity.map((node) => node + baseNodes) }]
+    } as OpenFEAModelJson;
+    const named = withFaces(bodies, planeOf);
+    const [top, bottom] = ["0,0,1:0,0,3", "0,0,-1:0,0,-3"];
+    expect(named.surfaceSets!.map(({ name }) => name)).toEqual(expect.arrayContaining([top, bottom]));
+    expect(mapStressRegions(named).edges).toHaveLength(0);
+    for (const type of ["tie", "contact"] as const) {
+      const { edges } = mapStressRegions({ ...named, meshConnections: [{ type, source: top!, target: bottom! }] });
+      expect(edges.map(({ region, start, end }) => [region, start[0], end[0], start[2]])).toEqual([["corner", 4, 4, 3], ["corner", 4, 4, 3]]);
+      // 0.4 of the base, which is thinner than the post.
+      expect(edges[0]!.bandWidth).toBeCloseTo(1.2, 9);
+    }
   });
 });
