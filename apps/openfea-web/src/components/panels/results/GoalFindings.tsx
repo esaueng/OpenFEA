@@ -1,25 +1,17 @@
 import { Check, Contrast, X, type LucideIcon } from "lucide-react";
 import { useRef, useState, type FormEvent, type ReactNode } from "react";
-import type { StressRegion } from "@openfea/schema";
-import type { Answer, GoalResult, GoalState, OpenPoint, OpenPointId } from "../../../state/answer";
+import type { Answer, GoalResult, GoalState, OpenPoint } from "../../../state/answer";
 import { ACCEPT_FORM_ID } from "../../../state/answerActions";
+import { GOAL_STATE_WORDS, POINT_TITLES, goalText, placeText, pointDetails, pointStateText, reasonsOf } from "../../../state/answerWords";
 import { displayUnitText } from "../../../unitDisplay";
 import { SectionTitle } from "../PanelChrome";
 import type { RightPanelProps } from "../RightPanelProps";
 
-const STATES: Record<GoalState, { icon: LucideIcon; word: string }> = {
-  met: { icon: Check, word: "Met" },
-  missed: { icon: X, word: "Missed" },
-  open: { icon: Contrast, word: "Open" }
-};
-
-const POINT_TITLES: Record<OpenPointId, string> = { corner: "Sharp inside corner", held_edge: "Edge of the held face" };
-const PLACES: Record<StressRegion, string> = { corner: "At the inside corner", held_edge: "At the edge of the held face", rest: "" };
+const STATE_ICONS: Record<GoalState, LucideIcon> = { met: Check, missed: X, open: Contrast };
 
 /** What the goal asks against what the run found, and the places that stand between the two. `children` follow the table. */
 export function GoalFindings({ answer, onStepSelect, onShowPlace, onAcceptPoint, onWithdrawAcceptance, children }: { answer: Answer; children?: ReactNode } & Pick<RightPanelProps, "onStepSelect" | "onShowPlace" | "onAcceptPoint" | "onWithdrawAcceptance">) {
-  const { goals, openPoints, meshes } = answer;
-  const reasons = answer.reasons.filter((reason) => reason !== meshes?.detail && !openPoints.some(({ note }) => note.startsWith(reason)));
+  const { goals, openPoints } = answer;
   return (
     <>
       <section className="result-part goal-findings" aria-label="Goal">
@@ -38,7 +30,7 @@ export function GoalFindings({ answer, onStepSelect, onShowPlace, onAcceptPoint,
           </table>
         ) : <SectionTitle>Goal</SectionTitle>}
         {children}
-        {reasons.map((reason) => <p className="muted" key={reason}>{displayUnitText(reason)}</p>)}
+        {reasonsOf(answer).map((reason) => <p className="muted" key={reason}>{displayUnitText(reason)}</p>)}
         <button className="text-button" type="button" onClick={() => onStepSelect("goal")}>{answer.isStartingGoal ? "Set your own goal" : "Change the goal"}</button>
       </section>
       {openPoints.map((point) => (
@@ -46,7 +38,7 @@ export function GoalFindings({ answer, onStepSelect, onShowPlace, onAcceptPoint,
           key={point.id}
           point={point}
           decides={point.blocks && answer.kind === "undecided"}
-          state={point.acceptedReason ? "Accepted" : point.blocks ? "Open" : goals.length ? "Not in the way" : "Left out"}
+          state={pointStateText(point, answer)}
           canAccept={answer.next.some((action) => action.id === "accept" && action.point === point.id)}
           onReplacePart={() => onStepSelect("model")}
           onAccept={(reason) => onAcceptPoint?.(point.id, reason)}
@@ -58,26 +50,25 @@ export function GoalFindings({ answer, onStepSelect, onShowPlace, onAcceptPoint,
 }
 
 function GoalRow({ goal, answer, onShowPlace }: { goal: GoalResult; answer: Answer } & Pick<RightPanelProps, "onShowPlace">) {
-  const { quantity, asked, found, state, place } = goal;
-  const { icon: Icon, word } = STATES[state];
-  const leftOut = answer.openPoints.map(({ id }) => POINT_TITLES[id].toLowerCase()).join(" and ");
-  const where = place.region === "rest" && leftOut ? `Away from the ${leftOut}` : place.region ? PLACES[place.region] : "";
+  const { found, state, place } = goal;
+  const Icon = STATE_ICONS[state];
+  const where = placeText(place, answer.openPoints);
   const inCase = place.caseName ? `${where ? "in" : "In"} ${place.caseName}` : "";
   return (
     <tr data-state={state}>
       <th scope="row">
-        {quantity === "safety_factor" ? "Safety factor, at least" : "Movement, at most"} {displayUnitText(asked)}
+        {displayUnitText(goalText(goal))}
         {where || inCase ? <small>{[where, inCase].filter(Boolean).join(", ")}</small> : null}
         {place.pointMm ? <button className="text-button" type="button" onClick={() => onShowPlace?.(place)}>Show where</button> : null}
       </th>
       <td>{displayUnitText(found)}</td>
-      <td><Icon size={15} aria-hidden="true" />{word}</td>
+      <td><Icon size={15} aria-hidden="true" />{GOAL_STATE_WORDS[state]}</td>
     </tr>
   );
 }
 
 function OpenPointBlock({ point, decides, state, canAccept, onReplacePart, onAccept, onWithdraw }: { point: OpenPoint; decides: boolean; state: string; canAccept: boolean; onReplacePart: () => void; onAccept: (reason: string) => void; onWithdraw: () => void }) {
-  const { id, note, blocks, leftOutWithin, acceptedReason, lapsedReason } = point;
+  const { id, note, blocks, acceptedReason, lapsedReason } = point;
   const ref = useRef<HTMLElement>(null);
   const [isBlank, setBlank] = useState(false);
   /** The control that was pressed goes, so the focus moves on to the one that undoes it. */
@@ -97,8 +88,7 @@ function OpenPointBlock({ point, decides, state, canAccept, onReplacePart, onAcc
         <span data-status={decides ? "check" : undefined}>{state}</span>
       </div>
       <p>{displayUnitText(note)}</p>
-      {leftOutWithin ? <p className="muted">Stress within {displayUnitText(leftOutWithin)} of it is left out.</p> : null}
-      {lapsedReason ? <p className="muted">You accepted it for a setup that has changed since: {lapsedReason}</p> : null}
+      {pointDetails(point).map((detail) => <p className="muted" key={detail}>{displayUnitText(detail)}</p>)}
       <div className="open-point-actions">
         {blocks && id === "corner" ? <button className="text-button" type="button" onClick={onReplacePart}>Use a part with fillets</button> : null}
         {acceptedReason ? <button className="text-button take-back" type="button" onClick={() => { onWithdraw(); moveFocus(); }}>Take it back</button> : null}

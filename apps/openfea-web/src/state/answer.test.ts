@@ -516,8 +516,8 @@ describe("without a yes or no", () => {
     expect(ask({ result })).toMatchObject({ kind: "outdated", word: "Outdated", sentence: "Load updated. The part still shows the last run.", next: [{ id: "run_again" }] });
     // Its load cases keep their figures, and miss nothing any more.
     const two = resultOf(variant("down", { stress: { rest: 300 } }), variant("side", { stress: { rest: 40 } }));
-    expect(ask({ result: two })!.cases.map(({ missed }) => missed)).toEqual([true, false]);
-    expect(ask({ result: { ...two!, outdatedBy: "Load updated." } })!.cases).toEqual([{ variantId: "case:down", safetyFactor: 0.92, missed: false }, { variantId: "case:side", safetyFactor: 6.9, missed: false }]);
+    expect(ask({ result: two })!.cases.map(({ state }) => state)).toEqual(["missed", "met"]);
+    expect(ask({ result: { ...two!, outdatedBy: "Load updated." } })!.cases).toEqual([{ variantId: "case:down", safetyFactor: 0.92, state: "open" }, { variantId: "case:side", safetyFactor: 6.9, state: "open" }]);
   });
 
   test.each<[string, Partial<ResultProvenance>, string]>([
@@ -531,6 +531,40 @@ describe("without a yes or no", () => {
   test("no run yet, and another analysis", () => {
     expect(ask({ result: null })).toMatchObject({ kind: "not_run", next: [{ id: "run" }] });
     expect(answerFor({ project: projectWith(), study: { ...baseStudy, type: "modal_analysis" } as unknown as Study, displayModel, result: null })).toBeNull();
+  });
+});
+
+describe("what the answer hangs on", () => {
+  test("is the missed goal, or else the one with the least room, in its worst load case", () => {
+    const study = studyWith({ goal: { safetyFactor: 3, maxDisplacementMm: 0.1 } });
+    const decides = (stress: number, movement: number) => ask({ result: resultOf(variant("down", { stress: { rest: stress }, movement: 0.02 }), variant("side", { stress: { rest: 40 }, movement })), study }).decides;
+    expect(decides(60, 0.04)).toEqual({ quantity: "safety_factor", value: "60 MPa, safety factor 4.6", place: { variantId: "case:down", caseName: "Down", region: "rest", pointMm: [1, 2, 3] } });
+    expect(decides(60, 0.08)).toEqual({ quantity: "movement", value: "0.08 mm", place: { variantId: "case:side", caseName: "Side" } });
+    expect(decides(100, 0.09)).toMatchObject({ quantity: "safety_factor", place: { caseName: "Down" } });
+    // Missed by both, and by the movement more.
+    expect(decides(100, 0.2)).toMatchObject({ quantity: "movement", value: "0.2 mm" });
+  });
+
+  test("is the stress away from a corner that is left out, and the corner itself where no more is known", () => {
+    expect(down({ stress: { corner: 150, rest: 60 } }).decides).toMatchObject({ value: "60 MPa, safety factor 4.6", place: { region: "rest" } });
+    const unknown = down({ stress: { corner: 150 } }).decides!;
+    expect(unknown).toMatchObject({ quantity: "safety_factor", place: { region: "corner" } });
+    expect(unknown.value).toBeUndefined();
+  });
+
+  test("is the load case the sentence names, where the part gives way or is not in balance", () => {
+    const nonlinear = { loadFraction: 0.6, loadSteps: 8, plasticity: { maxPlasticStrain: 0.05, yieldedElements: 40, elementCount: 90 } } as StructuralResultSummary["nonlinear"];
+    const gaveWay = ask({ result: resultOf(variant("down", { stress: { rest: 60 } }), variant("side", { stress: { rest: 40 }, summary: { nonlinear } })) });
+    expect(gaveWay).toMatchObject({ sentence: "Gives way before the full load for Side.", decides: { place: { caseName: "Side" } } });
+    expect(gaveWay.cases.map(({ state }) => state)).toEqual(["open", "missed"]);
+    const unbalanced = ask({ result: resultOf(variant("down", { stress: { rest: 60 } }), variant("side", { stress: { rest: 40 }, record: { equations: { residual: 6e-11, residualKind: "relative_residual", equilibriumError: 0.2 } } })) });
+    expect(unbalanced).toMatchObject({ sentence: "The forces are not in balance for Side.", decides: { place: { caseName: "Side" } } });
+  });
+
+  test("leaves a load case open while a corner stands in its way, also beside one that misses the goal", () => {
+    const states = (corner?: number) => ask({ result: resultOf(variant("down", { stress: { rest: 200 } }), variant("side", { stress: { ...(corner ? { corner } : {}), rest: 40 } })) }).cases.map(({ state }) => state);
+    expect(states()).toEqual(["missed", "met"]);
+    expect(states(160)).toEqual(["missed", "open"]);
   });
 });
 
@@ -556,7 +590,7 @@ describe("results of earlier versions", () => {
       expect(answer).toMatchObject({ kind: "undecided", sentence: "The highest stress is at the sharp corner for Both, where it has no settled value.", goals: [], next: [{ id: "run_again" }, ...(study === baseStudy ? [{ id: "use_part_with_fillets" }, { id: "accept" }] : []), { id: "report" }] });
       expect(answer.reasons[0]).toBe("This result was saved by an earlier version, which did not keep the highest stress of the rest of the part.");
       expect(answer.loadMultiplier).toBeUndefined();
-      expect(answer.cases).toEqual([{ variantId: "case:down", missed: false }, { variantId: "case:side", safetyFactor: 18.4, missed: false }, { variantId: "combination:both", missed: false }]);
+      expect(answer.cases).toEqual([{ variantId: "case:down", state: "open" }, { variantId: "case:side", safetyFactor: 18.4, state: "open" }, { variantId: "combination:both", state: "open" }]);
     }
     const figures = ask({ result, study: studyWith({ goal: {} }) });
     expect(figures).toMatchObject({ kind: "figures", sentence: "Moves 0.05 mm for Down.", next: [{ id: "run_again" }, { id: "report" }] });
