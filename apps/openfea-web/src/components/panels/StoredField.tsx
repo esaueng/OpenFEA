@@ -129,6 +129,10 @@ export function StoredQuantityField({ name, label = name, kind, value, unitSyste
     reported.current = typedValue;
     onTyped?.(typedValue);
   });
+  const reportTo = useRef(onTyped);
+  useEffect(() => { reportTo.current = onTyped; });
+  // A field that goes away takes its text with it.
+  useEffect(() => () => reportTo.current?.(null), []);
   useEffect(() => {
     if (!takesCursor) return;
     const input = field.group.ref.current?.querySelector("input");

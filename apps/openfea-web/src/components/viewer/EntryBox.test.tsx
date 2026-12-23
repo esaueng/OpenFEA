@@ -43,6 +43,8 @@ describe("the box at the arrow", () => {
     };
     enter("1 N/mm3");
     expect(document.activeElement).toBe(number("ES 1 tangential stiffness"));
+    // What was typed belonged to the number before.
+    expect(box()!.textContent).toContain("Type the tangential stiffness");
     enter("2 N/mm3");
     expect(app.study().constraints[0]!.parameters).toMatchObject({ normalStiffness: 1e9, tangentialStiffness: 2e9 });
   });
