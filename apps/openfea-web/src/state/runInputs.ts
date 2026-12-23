@@ -15,7 +15,7 @@ export function runInputsSignature(project: Pick<Project, "customMaterials" | "g
   const cached = signatureCache.get(study);
   const thermalStudies = thermalStudiesRead(project, study);
   if (cached && thermalStudies.length === cached.thermalStudies.length && thermalStudies.every((thermal, index) => thermal === cached.thermalStudies[index]) && cached.customMaterials === project.customMaterials && cached.geometryFiles === project.geometryFiles && cached.coreCloudGeometry === displayModel?.coreCloudGeometry) return cached.signature;
-  const signature = solveInputs(project, study, displayModel, loadInputs);
+  const signature = solveInputs(project, withoutCaseNames(study), displayModel, loadInputs);
   signatureCache.set(study, { signature, thermalStudies, customMaterials: project.customMaterials, geometryFiles: project.geometryFiles, coreCloudGeometry: displayModel?.coreCloudGeometry });
   return signature;
 }
@@ -57,6 +57,11 @@ function solveInputs(project: Parameters<typeof runInputsSignature>[0], study: S
  */
 export function setupFingerprint(project: Pick<Project, "customMaterials" | "geometryFiles" | "studies">, study: Study, displayModel?: Pick<DisplayModel, "coreCloudGeometry"> | null): string {
   return inputsDigest(solveInputs(project, { ...study, meshSettings: { preset: "coarse", status: "not_started" } }, displayModel, withoutLabel));
+}
+
+/** Digest of what a run solved, for its record. Records of earlier runs are compared with it, so it goes on reading the names of load cases too. */
+export function solvedInputsDigest(project: Parameters<typeof runInputsSignature>[0], study: Study, displayModel?: Parameters<typeof runInputsSignature>[2]): string {
+  return inputsDigest(solveInputs(project, study, displayModel, loadInputs));
 }
 
 /** Everything the mesher reads from the project, as one comparable string: a mesh fits its study while this stays the same. */
@@ -113,6 +118,13 @@ function withoutLabel<Entry extends { parameters: Record<string, unknown> }>(ent
   const { label: _label, ...parameters } = entry.parameters;
   return { ...entry, parameters };
 }
+
+/** The results of a load case follow its name (`casesNamed`). */
+const withoutCaseNames = (study: Study): Study => ({
+  ...study,
+  loadCases: study.loadCases?.map((loadCase) => ({ ...loadCase, name: "" })),
+  loadCombinations: study.loadCombinations?.map((combination) => ({ ...combination, name: "" }))
+}) as Study;
 
 /** How a direction was chosen reaches the solver only for a pressure, as the side of its face. */
 function loadInputs(load: Load): Load {

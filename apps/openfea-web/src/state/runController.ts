@@ -236,7 +236,7 @@ export function createRunController(runtime: WorkspaceRuntime, services: RunServ
             notices: { ...current.notices, failed: null },
             playback: { ...current.playback, frameIndex: 0, framePosition: 0, ordinalPosition: 0, playing: false }
           };
-          return withMessage(next, `Showing ${variant.name}.`);
+          return withMessage(next, `Showing ${session.data!.variantRefs.find(({ id }) => id === variantId)?.name ?? variant.name}.`);
         });
       } catch (error) {
         if (request !== variantGeneration) return;

@@ -3,7 +3,7 @@ import type { DisplayModel, Load, LoadCombination, Project, RunHistoryRecord, Ru
 import { holdsOneLoad, LOAD_DEFINITIONS, loadColumns, loadProfileLabel, selectionRefsFor, STUDY_TYPES, type LoadColumn } from "@openfea/study-core";
 import { storedDirectionText, unitsForLoadType } from "./loadPreview";
 import { manufacturingSettingsLabel } from "./manufacturingText";
-import { geometryInputs, inputsDigest, runInputsSignature, thermalStudiesRead } from "./state/runInputs";
+import { geometryInputs, inputsDigest, solvedInputsDigest, thermalStudiesRead } from "./state/runInputs";
 import { displayFacesForEntry, supportDescription } from "./supportDescriptions";
 import { loadDisplayLabels, storedEntryLabel, supportDisplayLabels } from "./supportLabels";
 import { formatDisplayNumber, formatLength, loadValueForUnits, type UnitSystem } from "./unitDisplay";
@@ -43,7 +43,7 @@ export function describeRunSetup(inputs: RunSetupInputs): RunSetup {
 /** Everything the solver reads except the finished mesh, which a run may build anew from the same settings. */
 function setupDigest({ project, study, displayModel }: RunSetupInputs): string {
   const { meshRef: _meshRef, summary: _summary, ...meshSettings } = study.meshSettings;
-  return inputsDigest(runInputsSignature(project, { ...study, meshSettings }, displayModel));
+  return solvedInputsDigest(project, { ...study, meshSettings }, displayModel);
 }
 
 function shorten(text: string): string {

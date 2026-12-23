@@ -29,6 +29,7 @@ describe("runInputsSignature", () => {
     ["the study's name", { name: "Renamed" }],
     ["an entry's label", { loads: [{ ...study.loads[0]!, parameters: { ...study.loads[0]!.parameters, label: "L9" } }] }],
     ["the safety factor basis", { safetyFactorBasis: { strength: "ultimate" } } as Partial<Study>],
+    ["the name of a load case", { loadCases: study.loadCases!.map((loadCase) => ({ ...loadCase, name: "Renamed" })) }],
     ["the goal", { goal: { safetyFactor: 3, maxDisplacementMm: 0.1 } } as Partial<Study>],
     ["an accepted point", { acceptedPoint: { point: "corner", reason: "Filleted", setupFingerprint: "1:a" } } as Partial<Study>],
     ["a selection nothing uses", { namedSelections: study.namedSelections.filter((selection) => selection.id !== "selection-face-rib-side") }],

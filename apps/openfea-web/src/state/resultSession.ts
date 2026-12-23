@@ -1,5 +1,6 @@
 import { isModeShapeResultSummary } from "@openfea/schema";
-import type { ResultField, ResultSummary, ResultVolumeMesh, ResultVolumeState, RunVariantRef, RunVariantResult } from "@openfea/schema";
+import type { ResultField, ResultSummary, ResultVolumeMesh, ResultVolumeState, RunVariantRef, RunVariantResult, Study } from "@openfea/schema";
+import { columnOfResult, loadColumns } from "@openfea/study-core";
 import type { LocalResultBundle, SolverSurfaceMesh } from "../projectFile";
 import { solverMeshSummaryFromResults, withDerivedSurfaceSafetyFactorFields, type SolverMeshSummary } from "../resultFields";
 
@@ -66,6 +67,7 @@ export type ResultSessionAction =
   /** The project changed: each study's results are current exactly while its inputs match the run's. */
   | { type: "inputsChanged"; signatures: Readonly<Record<string, string>>; reason: string }
   | { type: "variantShown"; studyId: string; runId: string; variant: RunVariantResult }
+  | { type: "casesNamed"; studies: readonly Study[] }
   | { type: "discarded"; studyId: string }
   | { type: "reset" };
 
@@ -118,6 +120,15 @@ export function resultSessionReducer(sessions: ResultSessions, action: ResultSes
         const { variant } = action;
         return { ...session, activeVariantId: variant.id, data: dataOfVariant(session.data, variant) };
       });
+    case "casesNamed": {
+      let next = sessions;
+      for (const study of action.studies) {
+        const session = sessions[study.id];
+        const data = session?.data && withCaseNames(session.data, study);
+        if (session && data && data !== session.data) next = { ...next, [study.id]: { ...session, data } };
+      }
+      return next;
+    }
     case "discarded": {
       if (!sessions[action.studyId]) return sessions;
       const { [action.studyId]: _discarded, ...rest } = sessions;
@@ -126,6 +137,20 @@ export function resultSessionReducer(sessions: ResultSessions, action: ResultSes
     case "reset":
       return Object.keys(sessions).length ? {} : sessions;
   }
+}
+
+/** One that the study no longer has keeps the name it was solved under. */
+function withCaseNames(data: ResultData, study: Study): ResultData {
+  // A damaged project file can hold anything here.
+  if (!Array.isArray(data.variantRefs) || !Array.isArray(data.variants)) return data;
+  const columns = loadColumns(study);
+  const named = <Variant extends RunVariantRef>(variant: Variant): Variant => {
+    const name = columnOfResult(columns, variant)?.name;
+    return name === undefined || name === variant.name ? variant : { ...variant, name };
+  };
+  const [variantRefs, variants] = [data.variantRefs.map(named), data.variants.map(named)];
+  const isSame = variantRefs.every((variant, index) => variant === data.variantRefs[index]) && variants.every((variant, index) => variant === data.variants[index]);
+  return isSame ? data : { ...data, variantRefs, variants };
 }
 
 /** The same run with another of its load cases shown. */
