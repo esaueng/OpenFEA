@@ -2,16 +2,15 @@ import type { DisplayModel } from "@openfea/schema";
 import type { ReactNode } from "react";
 import * as THREE from "three";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { BEAM_PAYLOAD, BLOCK_SAMPLE_BOXES, PAYLOAD_FACE_ID } from "../../../blockSampleGeometry";
+import { BEAM_PAYLOAD, BLOCK_SAMPLE_BOXES } from "../../../blockSampleGeometry";
+import { layoutLabels } from "../../../calloutLabelLayout";
 import { createLocalSampleProject } from "../../../localProjectFactory";
 import { modelToViewerMatrix } from "../../../modelOrientation";
 import type { Vec3 } from "../../../snapping/types";
-import { boundaryMarkerScale, dimensionBoundsForDisplayModel } from "../model/displayModelBounds";
-import { createBeamPayloadGeometry } from "../model/sampleGeometry";
+import { createBeamPayloadGeometry, createBlockGeometry } from "../model/sampleGeometry";
 import { mountScene, type TestScene } from "../sceneTestHarness";
-import { boundaryLabelKey, boundaryLabelLayout } from "./boundaryLabels";
 import { ModelDimensionOverlay } from "./dimensions";
-import { SUPPORT_GLYPH_EMPHASIS } from "./supportGlyphs";
+import { drawnOutline, LabelPlace, labelsOf, labelsOnScreen } from "./sceneLabels";
 
 // Keeps the text and drops the glyphs, whose layout needs a document.
 vi.mock("../../SceneLabelText", () => ({
@@ -28,8 +27,13 @@ afterEach(async () => {
 });
 
 /** The drawn extent of each dimension line without and with its text, and the size the text gives, by the letter it starts with. */
-async function dimensionLines(displayModel: DisplayModel) {
-  scene = await mountScene(<ModelDimensionOverlay displayModel={displayModel} uploadedPreviewBounds={null} />);
+async function dimensionLines(displayModel: DisplayModel, beside?: ReactNode) {
+  scene = await mountScene(
+    <group matrix={modelToViewerMatrix(displayModel)} matrixAutoUpdate={false}>
+      <ModelDimensionOverlay displayModel={displayModel} uploadedPreviewBounds={null} />
+      {beside}
+    </group>
+  );
   const lines = new Map<string, { extent: THREE.Box3; withText: THREE.Box3; length: number; size: number }>();
   scene.state.scene.traverse((object) => {
     const label = object.userData.label as string | undefined;
@@ -85,9 +89,17 @@ describe("dimension overlay lines", () => {
     ["Z", [0, 0, 1], [-1, 0, 0]]
   ])("keeps the lines of the Beam Demo clear of the payload and of the other labels in the %s view", async (_view, from, up) => {
     const { displayModel } = await createLocalSampleProject("plate");
-    const lines = await dimensionLines(displayModel);
+    const lines = await dimensionLines(displayModel, (
+      <>
+        <mesh geometry={createBlockGeometry("plate")} />
+        <mesh geometry={createBeamPayloadGeometry()} />
+        <LabelPlace position={BEAM_PAYLOAD.center} label={{ id: "load", name: "L1", text: "end payload mass" }} />
+        <LabelPlace position={displayModel.faces.find(({ id }) => id === "face-base-left")!.center} label={{ id: "support", name: "FS 1" }} />
+      </>
+    ));
     const toWorld = modelToViewerMatrix(displayModel);
-    const camera = new THREE.PerspectiveCamera();
+    const viewport = { width: 1000, height: 800 };
+    const camera = new THREE.PerspectiveCamera(50, viewport.width / viewport.height);
     // A little nearer than the view that fits the part, where perspective spreads the payload over more of its surroundings.
     camera.position.set(...from).setLength(6);
     camera.up.set(...up);
@@ -96,30 +108,20 @@ describe("dimension overlay lines", () => {
 
     const payload = createBeamPayloadGeometry().applyMatrix4(toWorld);
     payload.computeBoundingBox();
-    const scale = boundaryMarkerScale(dimensionBoundsForDisplayModel(displayModel));
-    const layout = boundaryLabelLayout(
-      displayModel,
-      [{ id: "load", faceId: PAYLOAD_FACE_ID, type: "gravity", value: 1, units: "kg", direction: [0, -1, 0], directionLabel: "-Z", labelIndex: 0, stackIndex: 0, payloadObject: { id: "payload", label: "end payload mass", center: BEAM_PAYLOAD.center } }],
-      [{ id: "support", faceId: "face-base-left", type: "fixed", displayLabel: "FS 1", label: "Fixed end face", stackIndex: 0 }]
-    );
-    const labels = [["L1 end payload mass", boundaryLabelKey("load", "load"), scale], ["FS 1", boundaryLabelKey("support", "support"), scale * SUPPORT_GLYPH_EMPHASIS]] as const;
-    // In camera space, at a distance of 1.
-    const onScreen = (point: THREE.Vector3) => {
-      const { x, y, z } = point.clone().applyMatrix4(camera.matrixWorldInverse);
-      return new THREE.Vector2(x, y).divideScalar(-z);
-    };
+    const drawn = scene!.state.scene;
+    const labels = layoutLabels(labelsOnScreen(labelsOf(drawn), new Map(), camera, viewport), { ...viewport, outline: drawnOutline(drawn, camera, viewport), obstacles: [] });
+    expect(labels.map(({ id }) => id).sort()).toEqual(["load", "support"]);
 
     for (const [letter, { withText }] of lines) {
       for (let step = 0; step <= 100; step += 1) {
         const point = withText.min.clone().lerp(withText.max, step / 100).applyMatrix4(toWorld);
         const hit = new THREE.Ray(camera.position, point.clone().sub(camera.position).normalize()).intersectBox(payload.boundingBox!, new THREE.Vector3());
         expect(hit, `${letter} line at ${step}%, against the payload`).toBeNull();
-        const seen = onScreen(point);
-        for (const [text, key, labelScale] of labels) {
-          const middle = new THREE.Vector3(...layout.get(key)!).applyMatrix4(toWorld);
-          const height = (0.12 * labelScale) / middle.clone().applyMatrix4(camera.matrixWorldInverse).negate().z;
-          const label = new THREE.Box2().setFromCenterAndSize(onScreen(middle), new THREE.Vector2(text.length * GLYPH_WIDTH * height, height));
-          expect(label.containsPoint(seen), `${letter} line at ${step}%, against "${text}"`).toBe(false);
+        const seen = point.project(camera);
+        const [x, y] = [(seen.x + 1) / 2 * viewport.width, (1 - seen.y) / 2 * viewport.height];
+        for (const label of labels) {
+          const covered = x > label.x && x < label.x + label.width && y > label.y && y < label.y + label.height;
+          expect(covered, `${letter} line at ${step}%, against "${label.label.name}"`).toBe(false);
         }
       }
     }

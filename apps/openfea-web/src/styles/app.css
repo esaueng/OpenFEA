@@ -5338,41 +5338,6 @@ button:disabled,
   font-size: var(--fs-xs);
 }
 
-/* Plan 035: the located peak, pointed at on the model. The dot sits on the solver
-   surface node; the label carries the same text as the legend's peak line. */
-.result-peak-callout {
-  position: relative;
-  display: block;
-  pointer-events: none;
-  user-select: none;
-}
-
-.result-peak-callout-dot {
-  position: absolute;
-  left: -5px;
-  top: -5px;
-  width: 10px;
-  height: 10px;
-  box-sizing: border-box;
-  background: var(--color-text);
-  border: 2px solid var(--color-viewport-bg);
-  border-radius: 50%;
-}
-
-.result-peak-callout-label {
-  position: absolute;
-  left: 10px;
-  bottom: 8px;
-  padding: var(--sp-1) var(--sp-2);
-  color: var(--color-text);
-  font-family: var(--font-mono);
-  font-size: var(--fs-xs);
-  white-space: nowrap;
-  background: color-mix(in srgb, var(--color-surface) 92%, transparent);
-  border: var(--border-strong);
-  border-radius: var(--radius-sm);
-}
-
 /* Element-quality summary in the Mesh panel (plan 036 R2.1). */
 .mesh-quality-card {
   display: grid;

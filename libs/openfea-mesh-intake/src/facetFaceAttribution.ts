@@ -139,11 +139,8 @@ export function attributeFacetsToStepFaces(
   tessellation: StepAttributionTessellation,
   options: AttributeFacetsOptions = {}
 ): FacetAttributionReport {
-  const soup = triangleSoupInMeters(tessellation);
-  const grid = buildTriangleGrid(soup);
-  const normalAgreementMin = options.normalAgreementMin ?? 0.6;
+  const faceAt = createFaceFinder(tessellation, options);
   const maxSamplesPerSet = options.maxSamplesPerSet ?? 48;
-  const maxDistance = options.maxDistance ?? soup.bboxDiagonal * 0.05;
   const minimumAgreement = options.minimumAgreement ?? 0.6;
 
   const facetById = new Map(artifact.surfaceFacets.map((facet) => [facet.id, facet]));
@@ -157,8 +154,7 @@ export function attributeFacetsToStepFaces(
     const samples = sampleEvenly(facets, maxSamplesPerSet).flatMap((facet) => facetSamples(artifact.nodes.coordinates, facet, facets.length));
     const votes = new Map<string, number>();
     for (const sample of samples) {
-      const triangle = nearestTriangle(soup, grid, sample, maxDistance, normalAgreementMin);
-      const faceId = triangle === null ? undefined : tessellation.faceIds[tessellation.triangleFaceIndex[triangle]!];
+      const faceId = faceAt(sample);
       if (!faceId) continue;
       votes.set(faceId, (votes.get(faceId) ?? 0) + 1);
     }
@@ -193,6 +189,20 @@ export function attributeFacetsToStepFaces(
 }
 
 type FacetSample = { point: [number, number, number]; normal: [number, number, number] };
+
+/** Finds the face nearest to a point of the surface that faces the same way, in the scaled units of the tessellation. */
+export function createFaceFinder(
+  tessellation: StepAttributionTessellation,
+  options: Pick<AttributeFacetsOptions, "normalAgreementMin" | "maxDistance"> = {}
+): (sample: FacetSample) => string | undefined {
+  const soup = triangleSoupInMeters(tessellation);
+  const grid = buildTriangleGrid(soup);
+  const maxDistance = options.maxDistance ?? soup.bboxDiagonal * 0.05;
+  return (sample) => {
+    const triangle = nearestTriangle(soup, grid, sample, maxDistance, options.normalAgreementMin ?? 0.6);
+    return triangle === null ? undefined : tessellation.faceIds[tessellation.triangleFaceIndex[triangle]!];
+  };
+}
 
 /** Facet sets smaller than this take several samples per facet, so two triangles still give a real vote. */
 const MULTI_SAMPLE_FACET_COUNT = 12;

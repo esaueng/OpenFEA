@@ -1,6 +1,6 @@
 import type { ResultField } from "@openfea/schema";
 import { useThree } from "@react-three/fiber";
-import { useContext, useEffect, useLayoutEffect, useMemo } from "react";
+import { type RefObject, useContext, useEffect, useLayoutEffect, useMemo } from "react";
 import type { SolverSurfaceMesh } from "../../../projectFile";
 import type { SurfaceDeformation } from "../../../resultDeformation";
 import type { PackedPreparedPlaybackCache } from "../../../resultPlaybackCache";
@@ -9,6 +9,7 @@ import type { ResultMode, ResultPlaybackFrameController } from "../../../workspa
 import { resultColorScaleForField } from "../legend/legendMath";
 import { ResultColorScaleContext, StressComponentContext, useSceneColors } from "../viewerContexts";
 import { applyResultColorScale } from "./resultMaterials";
+import type { ResultSurfaceMesh } from "./ResultSurfaceMesh";
 import { packedSurfaceScalarSlot, ResultSurfaceView } from "./resultSurfaceView";
 import { surfaceProbeAnchorFromEvent } from "./surfaceProbes";
 
@@ -29,7 +30,8 @@ export function SolverSurfaceResult({
   resultPlaybackPlaying,
   playbackController,
   playbackCache,
-  onAddResultProbe
+  onAddResultProbe,
+  surface
 }: {
   surfaceMesh: SolverSurfaceMesh;
   scalarField: ResultField;
@@ -43,6 +45,8 @@ export function SolverSurfaceResult({
   playbackController?: ResultPlaybackFrameController;
   playbackCache?: PackedPreparedPlaybackCache | null;
   onAddResultProbe?: (anchor: ResultProbeAnchor) => void;
+  /** Hands out the drawn surface, for the marks that follow it. */
+  surface?: RefObject<ResultSurfaceMesh | null>;
 }) {
   const invalidate = useThree((state) => state.invalidate);
   const stressComponent = useContext(StressComponentContext);
@@ -98,6 +102,7 @@ export function SolverSurfaceResult({
         </lineSegments>
       )}
       <primitive
+        ref={surface}
         object={view.mesh}
         userData={{ openfeaSectionCapSupplied: sectionCapSupplied }}
         onClick={(event: Parameters<typeof surfaceProbeAnchorFromEvent>[0]) => {

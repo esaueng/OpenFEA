@@ -1,0 +1,183 @@
+import { addAfterEffect, useFrame, useThree } from "@react-three/fiber";
+import { Fragment, type RefObject, useEffect, useRef, useState } from "react";
+import * as THREE from "three";
+import { convexOutline, isRunOver, layoutLabels, type ScreenBox, type ScreenPoint } from "../../../calloutLabelLayout";
+import { type Store, useStore } from "../../../state/store";
+import type { ThemeMode } from "../../../workspaceViewTypes";
+import { orbitTurn, type OrbitTurn, type ViewerOrbitControls } from "../camera/cameraPoses";
+import { viewCubeBox } from "../gizmo/viewCubeLayout";
+import { SCENE_COLORS } from "../sceneColors";
+import { drawnOutline, isHidden, labelColor, labelRuns, labelsOf, labelsOnScreen, type LabelSight, labelTitle, leaderOf, type PlacedSceneLabel, sightOf } from "./sceneLabels";
+
+export interface LabelView {
+  /** Where the canvas stands in the viewer. */
+  frame: ScreenBox;
+  labels: PlacedSceneLabel[];
+  /** Turns the view until the place of a label is in sight. */
+  turnTo?: (id: string) => void;
+}
+export const NO_LABELS: LabelView = { frame: { x: 0, y: 0, width: 0, height: 0 }, labels: [] };
+
+const WIDEST_LABEL = 250;
+/** How often the labels are asked whether the part hides their place while something moves. After one such time without a move the view rests. */
+const LOOK_MS = 200;
+const TURN_MS = 420;
+
+/** Lays the labels out after each frame in which the camera or the scene has changed. */
+export function ViewLabelTracker({ store, compact, playing, interacting, reducedMotion, controlsRef }: {
+  store: Store<LabelView>;
+  compact: boolean;
+  /** While the part moves by itself the labels stand still where it does not reach them, and only their lines follow. */
+  playing: boolean;
+  /** Someone is turning the view, which ends a turn it makes by itself. */
+  interacting: boolean;
+  reducedMotion: boolean;
+  controlsRef: RefObject<ViewerOrbitControls | null>;
+}) {
+  const { camera, gl, invalidate, scene } = useThree();
+  const turn = useRef<OrbitTurn & { start: number | null } | null>(null);
+
+  useEffect(() => {
+    let sight: LabelSight = new Map();
+    let inputs = "";
+    let view = "";
+    let shown = "";
+    /** Where the part has been since it began to play. */
+    let swept: ScreenPoint[] = [];
+    let state: "moved" | "still" | "settled" = "settled";
+    let timer: number | undefined;
+    const canvas = gl.domElement;
+    const shell = canvas.closest<HTMLElement>(".viewer-shell");
+
+    const update = (motion: "turning" | "resting") => {
+      const found = labelsOf(scene);
+      if ([...found.keys()].some((id) => !sight.has(id))) sight = sightOf(found, scene, camera, sight);
+      const bounds = canvas.getBoundingClientRect();
+      const viewport = { width: bounds.width, height: bounds.height };
+      const labels = labelsOnScreen(found, sight, camera, viewport, Math.min(WIDEST_LABEL, viewport.width * 0.6));
+      const obstacles = [...(shell ? obstaclesIn(shell, bounds) : []), viewCubeBox(viewport, compact)];
+      // Rounded, because the controls let the camera drift by less than anyone sees.
+      const cameraPose = [...camera.matrixWorld.elements, ...camera.projectionMatrix.elements].map((value) => Number(value.toFixed(6)));
+      const nextView = JSON.stringify([cameraPose, obstacles]);
+      const nextShown = JSON.stringify(labels.map(({ id, behind }) => [id, behind]));
+      const outline = drawnOutline(scene, camera, viewport);
+      const nextInputs = JSON.stringify([nextView, outline.map(({ x, y }) => [Math.round(x), Math.round(y)]), labels]);
+      if (nextInputs === inputs && motion === "turning") return;
+      const { labels: before } = store.getState();
+      const still = playing && nextView === view;
+      swept = still ? convexOutline([...swept, ...outline]) : outline;
+      const placed = still && nextShown === shown && !before.some((label) => isRunOver(label, swept))
+        ? before.map((label) => ({ ...label, ...labels.find(({ id }) => id === label.id)! }))
+        : layoutLabels(labels, { ...viewport, outline: swept, obstacles }, before, motion);
+      const origin = shell?.getBoundingClientRect() ?? bounds;
+      store.update((current) => ({ ...current, labels: placed, frame: { x: bounds.left - origin.left, y: bounds.top - origin.top, ...viewport } }));
+      [inputs, view, shown, state] = [nextInputs, nextView, nextShown, motion === "turning" ? "moved" : "settled"];
+    };
+
+    const look = () => {
+      timer = undefined;
+      const seen = sightOf(labelsOf(scene), scene, camera, sight);
+      const changed = [...seen].some(([id, { end, behind }]) => sight.get(id)?.end !== end || sight.get(id)?.behind !== behind);
+      sight = seen;
+      if (state === "still") update("resting");
+      else if (changed) update("turning");
+      if (state === "settled") return;
+      state = "still";
+      timer = window.setTimeout(look, LOOK_MS);
+    };
+
+    const afterFrame = () => {
+      update("turning");
+      timer ??= window.setTimeout(look, LOOK_MS);
+    };
+
+    const turnTo = (id: string) => {
+      const controls = controlsRef.current;
+      const end = labelsOf(scene).get(id)?.ends[0];
+      if (!controls || !end) return;
+      const place = end.getWorldPosition(new THREE.Vector3());
+      turn.current = { ...orbitTurn(camera, controls.target, (eye) => !isHidden(place, eye, scene)), start: null };
+      invalidate();
+    };
+    store.update((state) => ({ ...state, turnTo }));
+    const unsubscribe = addAfterEffect(afterFrame);
+    invalidate();
+    return () => {
+      window.clearTimeout(timer);
+      unsubscribe();
+    };
+  }, [camera, compact, controlsRef, gl, invalidate, playing, scene, store]);
+
+  useEffect(() => {
+    if (interacting) turn.current = null;
+  }, [interacting]);
+
+  useFrame(({ clock }) => {
+    const controls = controlsRef.current;
+    if (!turn.current || !controls) return;
+    turn.current.start ??= clock.elapsedTime;
+    const progress = reducedMotion ? 1 : Math.min(1, (clock.elapsedTime - turn.current.start) * 1000 / TURN_MS);
+    turn.current.apply(camera, controls, progress);
+    if (progress === 1) turn.current = null;
+    invalidate();
+  });
+  return null;
+}
+
+/** What stands over the canvas in the viewer, apart from notes that cover all of it. */
+function obstaclesIn(shell: HTMLElement, canvas: DOMRect): ScreenBox[] {
+  return [...shell.children].flatMap((element) => {
+    // The list of faces for the keyboard is transparent until it has the focus.
+    if (element.classList.contains("view-labels") || element.querySelector("canvas") || getComputedStyle(element).opacity === "0") return [];
+    const { left, top, width, height } = element.getBoundingClientRect();
+    return width * height > 0 && width * height < canvas.width * canvas.height / 2
+      ? [{ x: left - canvas.left, y: top - canvas.top, width, height }]
+      : [];
+  });
+}
+
+export function ViewLabels({ store, themeMode }: { store: Store<LabelView>; themeMode: ThemeMode }) {
+  const { frame, labels, turnTo } = useStore(store, (view) => view);
+  // A label that was pressed stays a button while it has the focus, also when it is in sight again.
+  const [pressed, setPressed] = useState<string | null>(null);
+  const colors = SCENE_COLORS[themeMode];
+  const { x: left, y: top, width, height } = frame;
+  return (
+    <div className="view-labels" style={{ left, top, width, height }} role="group" aria-label="Labels on the part">
+      <svg width={width} height={height} aria-hidden="true">
+        {labels.map((label) => {
+          const [start, end] = leaderOf(label);
+          const line = { x1: start.x, y1: start.y, x2: end.x, y2: end.y };
+          const ring = label.label.peak && { cx: label.place.x, cy: label.place.y, r: 5, strokeDasharray: label.behind ? "3 3" : undefined };
+          return [colors.ground, labelColor(label.label, colors)].map((stroke, over) => (
+            <g key={`${label.id}${over}`} stroke={stroke} strokeWidth={over ? 1.25 : 3.5} fill="none">
+              <line {...line} />
+              {ring && <circle {...ring} />}
+            </g>
+          ));
+        })}
+      </svg>
+      {labels.map(({ id, label, behind, title, x, y, width: labelled, height: tall }) => {
+        const box = { transform: `translate(${Math.round(x)}px, ${Math.round(y)}px)`, width: labelled, height: tall, borderColor: labelColor(label, colors) };
+        // The space is for whoever hears or copies the text; on screen there is a gap.
+        const text = labelRuns(label, behind).map((run) => (
+          <Fragment key={run.part}>{" "}<span className={`view-label-${run.part}`} style={run.part === "name" ? { color: labelColor(label, colors) } : undefined}>{run.text}</span></Fragment>
+        ));
+        if (!behind && pressed !== id) return <span key={id} className="view-label" style={box} title={title}>{text}</span>;
+        return (
+          <button
+            key={id}
+            type="button"
+            className="view-label"
+            style={box}
+            title={behind ? `${title ?? labelTitle(label)}. It is on the far side: press to turn the part to it` : title}
+            onClick={() => { setPressed(id); turnTo?.(id); }}
+            onBlur={() => setPressed(null)}
+          >
+            {text}
+          </button>
+        );
+      })}
+    </div>
+  );
+}

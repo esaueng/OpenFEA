@@ -1,9 +1,12 @@
 import { describe, expect, test } from "vitest";
+import type { Study } from "@openfea/schema";
 import type { LoadType } from "../loadPreview";
+import type { ViewerLoadMarker } from "../workspaceViewTypes";
 import { createDocumentActions } from "./documentActions";
 import { resultSessionReducer } from "./resultSession";
 import { runInputsSignature } from "./runInputs";
 import { activeStudyOf, dynamicResults, runtimeFor, sampleWorkspace, staticResults } from "./testSupport";
+import { resultLoadMarkersFor } from "./viewerMarkers";
 import { patchSlice, studyOf } from "./workspaceState";
 
 async function solved(type: "static_stress" | "dynamic_structural" = "static_stress") {
@@ -116,11 +119,34 @@ describe("what the viewer and the panels are given", () => {
     expect(picks("loads", "bearing_load", "force")).toBe(false);
   });
 
+  test("the loads on a result are those of the case it shows, with their factors in a combination", async () => {
+    const { select, state } = await solved();
+    const marker = (id: string): ViewerLoadMarker => ({ ...select.loadMarkers(state())[0]!, id });
+    const markers = ["down", "side", "wind", "off"].map(marker);
+    const study = {
+      ...studyOf(state())!,
+      loadCases: [
+        { id: "case-down", name: "Down", enabled: true, loadIds: ["down"] },
+        { id: "case-side", name: "Side", enabled: true, loadIds: ["side"] },
+        { id: "case-wind", name: "Wind", enabled: false, loadIds: ["wind"] },
+        { id: "case-off", name: "Off", enabled: false, loadIds: ["off"] }
+      ],
+      loadCombinations: [{ id: "both", name: "1.35 Down + 1.5 Wind", enabled: true, factors: [{ caseId: "case-down", factor: 1.35 }, { caseId: "case-wind", factor: 1.5 }, { caseId: "case-side", factor: 0 }] }]
+    } as Study;
+    const shown = (variant: Parameters<typeof resultLoadMarkersFor>[2], of: Study = study) => resultLoadMarkersFor(markers, of, variant).map(({ id, factor }) => [id, factor]);
+
+    expect(shown({ id: "v1", name: "Side", kind: "case", caseId: "case-side" })).toEqual([["side", 1]]);
+    expect(shown({ id: "v2", name: "Both", kind: "combination", combinationId: "both" })).toEqual([["down", 1.35], ["wind", 1.5]]);
+    // The envelope covers what was solved: a case that is switched off counts only through a combination.
+    expect(shown({ id: "v3", name: "Envelope", kind: "envelope" })).toEqual([["down", 1], ["side", 1], ["wind", 1]]);
+    expect(shown(undefined, { ...study, loadCases: undefined, loadCombinations: undefined } as Study)).toEqual([["down", 1], ["side", 1], ["wind", 1], ["off", 1]]);
+  });
+
   test("a value nobody changed keeps its identity, so nothing renders again for it", async () => {
     const { select, state, store } = await solved();
-    const before = [select.visibleFields(state()), select.loadMarkers(state()), select.assignedFaceTints(state()), select.readiness(state())];
+    const before = [select.visibleFields(state()), select.loadMarkers(state()), select.resultLoadMarkers(state()), select.assignedFaceTints(state()), select.readiness(state())];
     store.update((current) => patchSlice(current, "run", { progress: 50 }));
-    const after = [select.visibleFields(state()), select.loadMarkers(state()), select.assignedFaceTints(state()), select.readiness(state())];
+    const after = [select.visibleFields(state()), select.loadMarkers(state()), select.resultLoadMarkers(state()), select.assignedFaceTints(state()), select.readiness(state())];
     before.forEach((value, index) => expect(after[index]).toBe(value));
     expect(activeStudyOf({ store }).loads.length).toBe(select.loadMarkers(state()).length);
   });

@@ -99,7 +99,8 @@ function viewerData({ select, playback: player }: Workspace) {
       fitSignal: viewer.fitSignal,
       viewAxis: viewer.viewAxis,
       viewAxisSignal: viewer.viewAxisSignal,
-      loadMarkers: select.loadMarkers(state),
+      // The report's figure of the set-up shows every load, also when it is taken from the results.
+      loadMarkers: navigation.activeStep === "results" && !viewer.captureViewMode ? select.resultLoadMarkers(state) : select.loadMarkers(state),
       supportMarkers: select.supportMarkers(state),
       printLayerOrientation: select.printLayerOrientation(state)
     } satisfies Partial<ViewerProps>;

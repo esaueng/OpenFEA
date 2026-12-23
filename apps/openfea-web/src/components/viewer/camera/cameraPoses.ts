@@ -306,3 +306,32 @@ export function cameraDistanceForBounds(
   }, Math.max(halfExtents.y / verticalTan, halfExtents.x / horizontalTan));
   return fitDistance * margin;
 }
+
+export interface OrbitTurn { apply: (camera: THREE.Camera, controls: ViewerOrbitControls, progress: number) => void }
+
+const TURN_STEP = Math.PI / 9;
+const TURN_DIRECTIONS = [-3, -2, -1, 0, 1, 2, 3].flatMap((up) => Array.from({ length: 18 }, (_, round) => (
+  new THREE.Vector3().setFromSphericalCoords(1, Math.PI / 2 - up * TURN_STEP, round * TURN_STEP).applyEuler(new THREE.Euler(Math.PI / 2, 0, 0))
+)));
+
+/** The smallest turn about the target after which something is seen, and a little further so that it is not seen edge-on. */
+export function orbitTurn(camera: THREE.Camera, target: THREE.Vector3, isSeenFrom: (eye: THREE.Vector3) => boolean): OrbitTurn {
+  const distance = camera.position.distanceTo(target);
+  const now = camera.position.clone().sub(target).normalize();
+  const eye = (direction: THREE.Vector3) => target.clone().addScaledVector(direction, distance);
+  const seen = [...TURN_DIRECTIONS].sort((a, b) => b.dot(now) - a.dot(now)).find((direction) => isSeenFrom(eye(direction))) ?? now;
+  const beyond = seen.clone().applyAxisAngle(now.clone().cross(seen).normalize(), TURN_STEP);
+  const end = Math.abs(beyond.z) < 0.95 && isSeenFrom(eye(beyond)) ? beyond : seen;
+  const from = camera.quaternion.clone();
+  const to = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(end, new THREE.Vector3(), WORLD_UP));
+  return {
+    apply(turned, controls, progress) {
+      const orientation = from.clone().slerp(to, THREE.MathUtils.smoothstep(progress, 0, 1));
+      applyViewerCameraPose(turned, controls, {
+        position: eye(new THREE.Vector3(0, 0, 1).applyQuaternion(orientation)),
+        target,
+        up: new THREE.Vector3(0, 1, 0).applyQuaternion(orientation)
+      });
+    }
+  };
+}

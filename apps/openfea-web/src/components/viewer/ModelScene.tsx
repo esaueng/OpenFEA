@@ -1,21 +1,25 @@
 import type { ThreeEvent } from "@react-three/fiber";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import type * as THREE from "three";
+import { PAYLOAD_FACE_ID } from "../../blockSampleGeometry";
 import { viewerPointToModelSpace } from "../../modelOrientation";
 import { faceForModelHit } from "../../modelSelection";
 import type { SnapResult } from "../../snapping/types";
 import { isSnapOverlayObject, SnapVisualization } from "../../snapping/Visualization";
 import { takesPickedFaces } from "../../state/steps";
 import { SectionCulled } from "../sectionView";
-import { boundaryLabelKey, boundaryLabelLayout } from "./annotations/boundaryLabels";
 import { LoadGlyph, loadMarkerAnchor, PickedLoadLocationMarker } from "./annotations/loadGlyphs";
 import { PrintLayerOverlay } from "./annotations/printLayers";
 import { SUPPORT_GLYPH_EMPHASIS, SupportGlyph } from "./annotations/supportGlyphs";
-import { boundaryMarkerScale, dimensionBoundsForDisplayModel, modelKindForDisplayModel } from "./model/displayModelBounds";
+import { modelKindForDisplayModel } from "./model/displayModelBounds";
+import { BEAM_UNDER_PAYLOAD } from "./model/sampleGeometry";
 import { SampleSolid } from "./model/SampleSolids";
 import { SolidBodyVisibility } from "./model/SolidBodyVisibility";
 import { payloadHighlightObjectId, payloadObjectFromEvent } from "./picking/payloadPicking";
 import { pointForPlacementSnap, snapResultFromEvent } from "./picking/snapToModel";
+import type { ResultSurfaceMesh } from "./results/ResultSurfaceMesh";
+import type { SolvedFaces } from "./results/solvedFaces";
+import { SurfaceFollower } from "./results/surfaceMarks";
 import { eventThroughHoleOpening, hasLiveStepFaceRegistry, stepFaceHitFromEvent, uploadedFaceHitFromEvent } from "./picking/stepPicking";
 import { isSectionCutHit } from "./section/sectionClipping";
 import { isPickClick, type PickIntent, pickIntentForModifiers, shouldCreateUploadedFacePlaceholder } from "./selection";
@@ -39,11 +43,12 @@ type ModelSceneProps = Pick<CadViewerProps,
   | "onMeasureDisplayModelDimensions"
   | "printLayerOrientation"
 > & {
-  /** The solver surface is on screen and takes the place of the display solid. */
-  resultSurfaceShown: boolean;
+  /** The solver surface while it is on screen in place of the display solid, the faces found on it, and the way into its coordinates. */
+  result: { surface: RefObject<ResultSurfaceMesh | null>; solved: SolvedFaces | null; displayToSurface: THREE.Matrix4 } | null;
   /** The element mesh is on screen in place of the display solid, which stays pickable. */
   bodyHidden: boolean;
-  uploadedPreviewBounds: THREE.Box3 | null;
+  bounds: THREE.Box3 | null;
+  markerScale: number;
   onUploadedPreviewBounds: (bounds: THREE.Box3) => void;
 };
 
@@ -64,9 +69,10 @@ export function ModelScene({
   supportMarkers,
   onMeasureDisplayModelDimensions,
   printLayerOrientation,
-  resultSurfaceShown,
+  result,
   bodyHidden,
-  uploadedPreviewBounds,
+  bounds,
+  markerScale,
   onUploadedPreviewBounds
 }: ModelSceneProps) {
   const [hoveredHit, setHoveredHit] = useState<ModelSelectionHit | null>(null);
@@ -75,19 +81,22 @@ export function ModelScene({
   const bodyRef = useRef<THREE.Group>(null);
   const modelKind = modelKindForDisplayModel(displayModel);
   const isResultView = viewMode === "results";
-  const showBoundaryMarkers = !isResultView;
   const canPickFaces = !isResultView && takesPickedFaces(activeStep, displayModel);
   // Only a support or load has a place on its face to snap to.
   const placementMode = activeStep === "loads" || activeStep === "supports";
+  const { solved = null, displayToSurface } = result ?? {};
+  const loads = useMemo(() => loadMarkers.flatMap((marker) => {
+    const face = displayModel.faces.find((item) => item.id === marker.faceId);
+    if (!face) return [];
+    // The payload block of the beam sample is not on the solved surface: its load stands on the beam below.
+    if (displayToSurface && modelKind === "plate" && face.id === PAYLOAD_FACE_ID) return [{ marker, face: { ...face, center: BEAM_UNDER_PAYLOAD } }];
+    // The place of a load on a hole or pin comes from its axis, and a remote force or a mass has one of its own.
+    if (!solved || face.surfaceAxis || marker.type === "remote_force" || marker.type === "gravity") return [{ marker, face }];
+    const place = solved.freePoint(face.id, marker.point ?? face.center, 0.1 * markerScale);
+    return [marker.point ? { marker: { ...marker, point: place }, face } : { marker, face: { ...face, center: place } }];
+  }), [displayModel.faces, displayToSurface, loadMarkers, markerScale, modelKind, solved]);
   const colors = useSceneColors();
   const payloadObjectId = payloadHighlightObjectId(payloadObjectSelectionMode, selectedPayloadObject ?? hoveredHit?.payloadObject ?? null);
-  const markerScale = useMemo(() => (
-    boundaryMarkerScale(modelKind === "uploaded" && uploadedPreviewBounds ? uploadedPreviewBounds : dimensionBoundsForDisplayModel(displayModel))
-  ), [displayModel, modelKind, uploadedPreviewBounds]);
-  const boundaryLabelPositions = useMemo(
-    () => boundaryLabelLayout(displayModel, showBoundaryMarkers ? loadMarkers : [], showBoundaryMarkers ? supportMarkers : []),
-    [displayModel, loadMarkers, showBoundaryMarkers, supportMarkers]
-  );
 
   useEffect(() => {
     if (!selectedFaceId) {
@@ -184,7 +193,7 @@ export function ModelScene({
   };
   return (
     <group {...(isResultView ? {} : overlayFallbackPickHandlers)}>
-      {!resultSurfaceShown && (
+      {!result && (
         <group ref={bodyRef} userData={{ openfeaSectionClippable: true }}>
           <SolidBodyVisibility root={bodyRef} hidden={bodyHidden} />
           <SampleSolid
@@ -205,26 +214,24 @@ export function ModelScene({
       )}
       {printLayerOrientation && !isResultView && (
         <PrintLayerOverlay
-          bounds={modelKind === "uploaded" && uploadedPreviewBounds ? uploadedPreviewBounds : dimensionBoundsForDisplayModel(displayModel)}
+          bounds={bounds}
           orientation={printLayerOrientation}
           displayModel={displayModel}
         />
       )}
       {placementMode && !isResultView && <SnapVisualization result={snapResult} mode={activeStep === "supports" ? "supports" : "loads"} />}
-      {showBoundaryMarkers && loadMarkers.map((marker) => {
-        const face = displayModel.faces.find((item) => item.id === marker.faceId);
-        if (!face) return null;
-        return (
-          <SectionCulled key={marker.id} anchor={loadMarkerAnchor(marker, face)}>
-            {marker.preview
-              ? <PickedLoadLocationMarker marker={marker} face={face} scale={markerScale} />
-              : <LoadGlyph marker={marker} face={face} labelPosition={boundaryLabelPositions.get(boundaryLabelKey("load", marker.id))} scale={markerScale} />}
-          </SectionCulled>
-        );
+      {loads.map(({ marker, face }) => {
+        const anchor = loadMarkerAnchor(marker, face);
+        const glyph = marker.preview
+          ? <PickedLoadLocationMarker marker={marker} face={face} scale={markerScale} />
+          : <LoadGlyph marker={marker} face={face} scale={markerScale} />;
+        const culled = <SectionCulled key={marker.id} anchor={anchor}>{glyph}</SectionCulled>;
+        return result ? <SurfaceFollower key={marker.id} surface={result.surface} displayToSurface={result.displayToSurface} at={anchor}>{culled}</SurfaceFollower> : culled;
       })}
-      {showBoundaryMarkers && supportMarkers.map((marker) => {
+      {/* On a result the rim of the held faces is marked instead, see HeldRim. */}
+      {!result && supportMarkers.map((marker) => {
         const face = displayModel.faces.find((item) => item.id === marker.faceId);
-        return face ? <SectionCulled key={marker.id} anchor={face.center}><SupportGlyph kind={modelKind} marker={marker} face={face} labelPosition={boundaryLabelPositions.get(boundaryLabelKey("support", marker.id))} scale={markerScale * SUPPORT_GLYPH_EMPHASIS} /></SectionCulled> : null;
+        return face ? <SectionCulled key={marker.id} anchor={face.center}><SupportGlyph kind={modelKind} marker={marker} face={face} scale={markerScale * SUPPORT_GLYPH_EMPHASIS} /></SectionCulled> : null;
       })}
     </group>
   );

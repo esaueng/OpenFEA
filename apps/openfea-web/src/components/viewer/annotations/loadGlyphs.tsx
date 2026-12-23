@@ -1,14 +1,13 @@
 import type { DisplayFace } from "@openfea/schema";
 import { LOAD_DEFINITIONS } from "@openfea/study-core";
-import { Billboard, Line } from "@react-three/drei";
+import { Billboard } from "@react-three/drei";
 import * as THREE from "three";
 import { pointOnAxis } from "../../../bearingFaces";
-import { payloadMassLabelOffset } from "../../../calloutLabelLayout";
 import { faceNormalIsUsable, loadMarkerViewportPresentation } from "../../../loadPreview";
 import type { ViewerLoadMarker } from "../../../workspaceViewTypes";
 import { useSceneColors } from "../viewerContexts";
 import { MarkLine, MarkRing } from "./marks";
-import { BoundaryLabelLeader, SceneLabel } from "./sceneLabels";
+import { LabelPlace } from "./sceneLabels";
 
 export function loadMarkerAnchor(marker: ViewerLoadMarker, face: DisplayFace): [number, number, number] {
   return marker.point ?? marker.payloadObject?.center ?? face.center;
@@ -64,97 +63,37 @@ export function bearingLoadArrow(marker: ViewerLoadMarker, face: DisplayFace, sc
   }
   const outward = length && picked < 0 ? axis.clone().negate() : axis;
   const mouth = center.addScaledVector(outward, (length ?? 0) / 2 + 0.08 * scale);
-  const end = mouth.addScaledVector(direction, Math.max(radius, ARROW_LENGTH * scale));
+  // On a result it ends at the wall, where the stress beyond it is what counts.
+  const end = mouth.addScaledVector(direction, marker.factor === undefined ? Math.max(radius, ARROW_LENGTH * scale) : radius);
   return { start: end.clone().sub(arrow), end, outward };
 }
 
 /** The way the arrow of a load points, unless it is a bearing load. A pressure all round a hole or pin has no single direction, so it has no arrow. */
 export function loadArrowDirection(marker: ViewerLoadMarker, face: DisplayFace): THREE.Vector3 {
   if (LOAD_DEFINITIONS[marker.type].alongFaceNormal && (face.surfaceType === "cylindrical" || !faceNormalIsUsable(face))) return new THREE.Vector3();
-  return marker.directionLabel === "Normal" ? new THREE.Vector3(...face.normal).normalize() : markerDirectionInModelSpace(marker);
+  const direction = marker.directionLabel === "Normal" ? new THREE.Vector3(...face.normal).normalize() : markerDirectionInModelSpace(marker);
+  // A combination with a negative factor turns the load round.
+  return (marker.factor ?? 1) < 0 ? direction.negate() : direction;
 }
 
 function markerDirectionInModelSpace(marker: ViewerLoadMarker) {
   return new THREE.Vector3(...marker.direction).normalize();
 }
 
-function labelLaneOffset(index: number) {
-  const safeIndex = Number.isFinite(index) && index >= 0 ? Math.floor(index) : 0;
-  const lane = (safeIndex % 3) - 1;
-  const row = Math.floor(safeIndex / 3);
-  return { lane, row };
-}
-
-export function LoadGlyph({ marker, face, labelPosition, scale = 1 }: { marker: ViewerLoadMarker; face: DisplayFace; labelPosition?: [number, number, number]; scale?: number }) {
-  const presentation = loadMarkerViewportPresentation(marker);
-  const { load: markerColor } = useSceneColors();
-
+export function LoadGlyph({ marker, face, scale = 1 }: { marker: ViewerLoadMarker; face: DisplayFace; scale?: number }) {
+  const { name, text, showArrow, showRing } = loadMarkerViewportPresentation(marker);
   const bearing = bearingLoadArrow(marker, face, scale);
   const normal = bearing?.outward ?? holeMouth(marker, face)?.outward ?? new THREE.Vector3(...face.normal).normalize();
   const center = new THREE.Vector3(...loadMarkerAnchor(marker, face));
-  const tangent = new THREE.Vector3().crossVectors(normal, new THREE.Vector3(0, 1, 0));
-  if (tangent.lengthSq() < 0.001) tangent.set(1, 0, 0);
-  tangent.normalize();
-  const arrowDirection = loadArrowDirection(marker, face);
-  const { start, end } = bearing ?? arrowPointsOutsideSurface(loadGlyphSurfacePoint(marker, face, scale), normal, arrowDirection, ARROW_LENGTH * scale, 0.12 * scale);
-  const payloadOffset = payloadMassLabelOffset(marker.labelIndex);
-  const massLabelPosition = labelPosition ? new THREE.Vector3(...labelPosition) : center
-    .clone()
-    .add(tangent.clone().multiplyScalar(payloadOffset.tangent * scale))
-    .add(normal.clone().multiplyScalar(0.24 * scale))
-    .add(new THREE.Vector3(0, payloadOffset.lift * scale, 0));
-  const forceLabelPosition = labelPosition ? new THREE.Vector3(...labelPosition) : loadGlyphLabelPosition(marker, face, start, normal, arrowDirection, scale);
-  const glyphAnchor = presentation.showArrow ? end.toArray() as [number, number, number] : center.toArray() as [number, number, number];
-
+  const { start, end } = bearing ?? arrowPointsOutsideSurface(loadGlyphSurfacePoint(marker, face, scale), normal, loadArrowDirection(marker, face), ARROW_LENGTH * scale, 0.12 * scale);
   return (
     <group>
-      {presentation.showArrow && <ArrowGlyph start={start} end={end} edited={marker.edited} scale={scale} />}
-      {presentation.showLeader && (
-        <PayloadMassLeader
-          anchor={center}
-          labelPosition={massLabelPosition}
-          color={markerColor}
-          scale={scale}
-        />
-      )}
-      {marker.edited && !presentation.showArrow && <AnchorRing anchor={center} inner={0.1} outer={0.13} scale={scale} />}
-      {labelPosition && <BoundaryLabelLeader anchor={glyphAnchor} labelPosition={labelPosition} color={markerColor} scale={scale} />}
-      <SceneLabel
-        label={presentation.label}
-        position={(presentation.showArrow ? forceLabelPosition : massLabelPosition).toArray()}
-        tone="load"
-        scale={scale}
-      />
+      {showArrow && <ArrowGlyph start={start} end={end} edited={marker.edited} scale={scale} />}
+      {showRing && <AnchorRing anchor={center} inner={0.045} outer={0.072} scale={scale} />}
+      {marker.edited && !showArrow && <AnchorRing anchor={center} inner={0.1} outer={0.13} scale={scale} />}
+      <LabelPlace position={(showArrow ? start : center).toArray()} label={{ id: `load:${marker.id}`, name, text, tone: "load", inside: showRing }} />
     </group>
   );
-}
-
-export function loadGlyphLabelPosition(
-  marker: ViewerLoadMarker,
-  face: DisplayFace,
-  arrowStart?: THREE.Vector3,
-  faceNormal?: THREE.Vector3,
-  arrowDirection?: THREE.Vector3,
-  scale = 1
-) {
-  const normal = faceNormal?.clone().normalize() ?? new THREE.Vector3(...face.normal).normalize();
-  const direction = arrowDirection?.clone().normalize() ?? markerDirectionInModelSpace(marker);
-  const start = arrowStart?.clone() ?? arrowPointsOutsideSurface(
-    loadGlyphSurfacePoint(marker, face, scale),
-    normal,
-    marker.directionLabel === "Normal" ? normal : direction,
-    ARROW_LENGTH * scale,
-    0.12 * scale
-  ).start;
-  const side = new THREE.Vector3().crossVectors(direction, normal);
-  if (side.lengthSq() < 0.001) side.crossVectors(direction, new THREE.Vector3(0, 1, 0));
-  if (side.lengthSq() < 0.001) side.set(1, 0, 0);
-  side.normalize();
-  const { lane, row } = labelLaneOffset(marker.labelIndex);
-  return start
-    .add(direction.clone().multiplyScalar(-0.18 * scale))
-    .add(normal.clone().multiplyScalar((0.1 + row * 0.08) * scale))
-    .add(side.multiplyScalar(lane * 0.22 * scale));
 }
 
 export function PickedLoadLocationMarker({ marker, face, scale = 1 }: { marker: ViewerLoadMarker; face: DisplayFace; scale?: number }) {
@@ -170,16 +109,6 @@ export function PickedLoadLocationMarker({ marker, face, scale = 1 }: { marker: 
         ))}
       </group>
     </Billboard>
-  );
-}
-
-function PayloadMassLeader({ anchor, labelPosition, color, scale = 1 }: { anchor: THREE.Vector3; labelPosition: THREE.Vector3; color: string; scale?: number }) {
-  const labelAnchor = labelPosition.clone().add(anchor.clone().sub(labelPosition).normalize().multiplyScalar(0.16 * scale));
-  return (
-    <group>
-      <Line points={[anchor.toArray(), labelAnchor.toArray()]} color={color} transparent opacity={0.82} lineWidth={1.4} />
-      <AnchorRing anchor={anchor} inner={0.045} outer={0.072} scale={scale} />
-    </group>
   );
 }
 

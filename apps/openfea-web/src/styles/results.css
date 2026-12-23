@@ -461,3 +461,75 @@
   color: var(--color-text-muted);
   line-height: var(--lh-normal);
 }
+
+/* ---- Labels of the 3D view ---- */
+
+/* Beside the canvas and under the scale, the toolbar and the notes. */
+.view-labels {
+  position: absolute;
+  z-index: 1;
+  overflow: hidden;
+  pointer-events: none;
+  user-select: none;
+}
+
+.view-label {
+  position: absolute;
+  top: 0;
+  left: 0;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px;
+  color: var(--color-text);
+  background: color-mix(in srgb, var(--color-viewport-bg) 90%, transparent);
+  border: 1px solid;
+  border-radius: var(--radius-md);
+  font: var(--fw-regular) var(--fs-sm) var(--font-ui);
+  white-space: nowrap;
+}
+
+/* The full text of a shortened label is in its title, which touch cannot read: there a drag on the label turns the view. */
+@media (hover: hover) {
+  .view-label[title] {
+    pointer-events: auto;
+  }
+}
+
+/* A label whose place is on the far side. */
+button.view-label {
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+button.view-label:hover {
+  background: var(--color-surface);
+}
+
+button.view-label::after {
+  content: "";
+  position: absolute;
+  inset: -2px;
+}
+
+@media (pointer: coarse) {
+  button.view-label::after {
+    inset: -10px;
+  }
+}
+
+.view-label-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.view-label-name {
+  flex: none;
+  font-weight: var(--fw-semibold);
+}
+
+.view-label-note {
+  flex: none;
+  color: var(--color-text-muted);
+}

@@ -255,8 +255,8 @@ function figureView(options: CaptureResultViewsOptions, mode: CaptureMode): Capt
   };
 }
 
-// The boundary markers (supports + loads) only render outside the results
-// view, so temporarily override the viewer without changing the user's view.
+// The figure of the set-up shows the part without a result, so temporarily
+// override the viewer without changing the user's view.
 async function captureBoundaryView(options: CaptureResultViewsOptions, waitForFrame: () => Promise<void>, assertOwned: () => void): Promise<CapturedBoundaryView> {
   assertOwned();
   options.setCaptureViewMode!("model");

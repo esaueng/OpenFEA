@@ -93,7 +93,7 @@ describe("app CSS", () => {
   });
 
   test("lets the panels over the view follow the theme through their tokens", () => {
-    for (const selector of [".analysis-legend", ".model-notice", ".result-peak-callout-label"]) {
+    for (const selector of [".analysis-legend", ".model-notice"]) {
       expect(cssRule(selector), selector).toMatch(/background:\s*color-mix\(in srgb, var\(--color-surface\) \d+%, transparent\)/);
     }
     // A colour that differs between the themes is a token, never a rule for one theme.

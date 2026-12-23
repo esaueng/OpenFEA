@@ -5,6 +5,7 @@ import { BRACKET_DISPLAY } from "../../../bracketDisplayGeometry";
 export const BEAM_PAYLOAD_OBJECT_ID = "payload-display-plate";
 export const BEAM_PAYLOAD_LABEL = "end payload mass";
 export const BEAM_PAYLOAD_CENTER = BEAM_PAYLOAD.center;
+export const BEAM_UNDER_PAYLOAD: [number, number, number] = [BEAM_PAYLOAD.center[0], BEAM_PAYLOAD.center[1] - BEAM_PAYLOAD.height / 2, BEAM_PAYLOAD.center[2]];
 export const BEAM_PAYLOAD_VOLUME_M3 = BEAM_PAYLOAD.volumeM3;
 const BRACKET_HOLE_SEGMENTS = 64;
 type Point2 = [number, number];

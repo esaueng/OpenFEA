@@ -1,17 +1,15 @@
 import type { ResultField, ResultPeakLocation } from "@openfea/schema";
-import { Line } from "@react-three/drei";
-import { Html } from "../Html";
 import type { ThreeEvent } from "@react-three/fiber";
 import { useContext, useMemo } from "react";
 import * as THREE from "three";
 import type { SolverSurfaceMesh } from "../../../projectFile";
-import { RESULT_ABOVE_RANGE_COLOR, resultColorForValue as colorForScaleValue } from "../../../resultColorScale";
+import { resultColorForValue as colorForScaleValue } from "../../../resultColorScale";
 import { formatResultValue } from "../../../resultFields";
 import { barycentricPoint, type ResolvedResultProbe, resolveResultProbe, type ResultProbeAnchor, type ResultProbePin } from "../../../resultSelection";
 import { solverSurfaceResultFields } from "../../../solverSurfaceFields";
 import type { ResultMode, ResultPlaybackFrameController, StressComponent } from "../../../workspaceViewTypes";
 import { SectionCulled } from "../../sectionView";
-import { SceneLabel } from "../annotations/sceneLabels";
+import { LabelPlace } from "../annotations/sceneLabels";
 import { ResultColorScaleContext, useSceneColors } from "../viewerContexts";
 import type { CadViewerProps } from "../viewerTypes";
 import { usePlaybackProbeFields } from "./playbackProbeFields";
@@ -194,17 +192,9 @@ export function ResultPeakCallout({
 }: Parameters<typeof resultPeakCalloutPoint>[0] & { label?: string; overLimit: boolean }) {
   const point = label ? resultPeakCalloutPoint(placement) : null;
   if (!point) return null;
-  const color = overLimit ? RESULT_ABOVE_RANGE_COLOR : undefined;
-  // The legend carries the same text for assistive technology; this is its on-model pointer.
-  // It stays under the legend, whose controls it would cover on a narrow screen.
   return (
     <SectionCulled anchor={point}>
-      <Html position={point} zIndexRange={[1, 0]} pointerEvents="none">
-        <span className="result-peak-callout" aria-hidden="true">
-          <span className="result-peak-callout-dot" style={{ background: color }} />
-          <span className="result-peak-callout-label" style={{ borderColor: color }}>{label}{overLimit ? <><br />over the limit</> : null}</span>
-        </span>
-      </Html>
+      <LabelPlace position={point} label={{ id: "peak", text: overLimit ? `${label} over the limit` : label, tone: overLimit ? "over" : undefined, peak: true }} />
     </SectionCulled>
   );
 }
@@ -213,14 +203,11 @@ function UserResultProbeMarker({ reading, point, index }: { reading: ResolvedRes
   const resultColorScale = useContext(ResultColorScaleContext);
   const { text: ring } = useSceneColors();
   const markerColor = resultColorScale ? colorForScaleValue(reading.value, resultColorScale) : ring;
-  const label = `P${index + 1}: ${formatResultValue(reading.value)}${reading.units ? ` ${reading.units}` : ""}`;
-  const labelPosition = [point[0] + 0.18, point[1] + 0.18, point[2] + 0.22] as [number, number, number];
-  // The marker, leader and label were all drawn in the contour colour under them, so a
-  // probe on a yellow or green region had no visible dot (measured 1.2:1). The core keeps
-  // the value colour; a neutral ring and leader carry the contrast.
+  const text = `${formatResultValue(reading.value)}${reading.units ? ` ${reading.units}` : ""}`;
+  // In the contour colour alone a probe on a yellow or green region had no visible dot
+  // (measured 1.2:1). The core keeps the value colour; a neutral ring carries the contrast.
   return (
     <group>
-      <Line points={[point, labelPosition]} color={ring} transparent opacity={0.85} lineWidth={1.25} depthTest={false} />
       <mesh position={point} renderOrder={51} onClick={(event) => event.stopPropagation()}>
         <sphereGeometry args={[0.058, 18, 18]} />
         <meshBasicMaterial color={ring} depthTest={false} toneMapped={false} />
@@ -229,7 +216,7 @@ function UserResultProbeMarker({ reading, point, index }: { reading: ResolvedRes
         <sphereGeometry args={[0.04, 18, 18]} />
         <meshBasicMaterial color={markerColor} depthTest={false} toneMapped={false} />
       </mesh>
-      <SceneLabel label={label} position={labelPosition} />
+      <LabelPlace position={point} label={{ id: `probe:${reading.id}`, name: `P${index + 1}`, text }} />
     </group>
   );
 }

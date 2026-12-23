@@ -73,13 +73,6 @@ export function solverSurfaceDisplayBoundsForDisplayModel(displayModel: DisplayM
   return dimensionBoundsForDisplayModel(displayModel);
 }
 
-export function boxToLabelBounds(bounds: THREE.Box3) {
-  return {
-    min: bounds.min.toArray() as [number, number, number],
-    max: bounds.max.toArray() as [number, number, number]
-  };
-}
-
 export function resultRenderBoundsForBox(bounds: THREE.Box3): ResultRenderBounds {
   return {
     min: bounds.min.toArray() as [number, number, number],

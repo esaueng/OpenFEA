@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { describe, expect, test } from "vitest";
-import { cameraDistanceForBounds, cameraForProjection, cameraVerticalSpanAtTarget, cameraViewForAxis, defaultHomeViewTarget, fitOrthographicCamera, orthographicVerticalSpanForBounds, panCamera, resizeProjectionCamera, viewerCameraResetPose } from "./cameraPoses";
+import { cameraDistanceForBounds, cameraForProjection, cameraVerticalSpanAtTarget, cameraViewForAxis, defaultHomeViewTarget, fitOrthographicCamera, orbitTurn, orthographicVerticalSpanForBounds, panCamera, resizeProjectionCamera, viewerCameraResetPose } from "./cameraPoses";
 
 function expectVectorCloseTo(actual: THREE.Vector3, expected: number[]) {
   expect(actual.x).toBeCloseTo(expected[0] ?? 0);
@@ -150,5 +150,26 @@ describe("camera poses", () => {
     expectVectorCloseTo(pose.up, expectedUp.toArray());
     expect(pose.target.toArray()).toEqual(center.toArray());
     expect(pose.position.distanceTo(pose.target)).toBeCloseTo(cameraDistanceForBounds(bounds, expectedDirection, expectedUp, 42, 1, 1.28));
+  });
+});
+
+describe("a turn to what is hidden", () => {
+  test("keeps the target and the distance, goes no further than it has to, and ends where the place is seen", () => {
+    const target = new THREE.Vector3(1, 0, 0);
+    const camera = new THREE.PerspectiveCamera(45, 1);
+    camera.up.set(0, 0, 1);
+    camera.position.set(1, 10, 1);
+    camera.lookAt(target);
+    const controls = { target: target.clone(), update: () => {} } as unknown as Parameters<ReturnType<typeof orbitTurn>["apply"]>[1];
+    const seenFrom = (eye: THREE.Vector3) => eye.x > 6;
+    const turn = orbitTurn(camera, target, seenFrom);
+
+    turn.apply(camera, controls, 0);
+    expectVectorCloseTo(camera.position, [1, 10, 1]);
+    turn.apply(camera, controls, 1);
+    expect(seenFrom(camera.position)).toBe(true);
+    expect(camera.position.distanceTo(target)).toBeCloseTo(Math.hypot(10, 1));
+    expect(camera.position.y).toBeGreaterThan(0);
+    expect(controls.target.toArray()).toEqual(target.toArray());
   });
 });

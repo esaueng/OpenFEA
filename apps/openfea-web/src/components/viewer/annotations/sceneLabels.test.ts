@@ -1,9 +1,7 @@
-import type { DisplayFace } from "@openfea/schema";
 import * as THREE from "three";
 import { describe, expect, test } from "vitest";
-import { formatStepFaceAreaMm2 } from "../../../stepFaceLabels";
 import { SCENE_COLORS } from "../sceneColors";
-import { pixelsPerSceneUnit, readableLabelScale, viewerFaceLabel } from "./sceneLabels";
+import { drawnOutline, labelsOf, labelsOnScreen, paintLabels, type SceneLabel, sightOf } from "./sceneLabels";
 
 /** WCAG contrast ratio of two hex colours. */
 function contrast(a: string, b: string): number {
@@ -16,7 +14,7 @@ function contrast(a: string, b: string): number {
 }
 
 describe("scene label colours", () => {
-  // Labels are drawn into the canvas, where no DOM contrast check can reach them.
+  // They are also drawn into pictures, where no DOM contrast check can reach them.
   test.each(["dark", "light"] as const)("read on the ground of the view in the %s theme", (themeMode) => {
     const { ground, load, text } = SCENE_COLORS[themeMode];
     expect(contrast(text, ground)).toBeGreaterThan(7);
@@ -24,34 +22,79 @@ describe("scene label colours", () => {
   });
 });
 
-describe("scene label size", () => {
-  test("stays as drawn where it can be read and grows where it cannot", () => {
-    expect(readableLabelScale(0.12, 200)).toBe(1);
-    expect(0.12 * 40 * readableLabelScale(0.12, 40)).toBeCloseTo(11, 9);
-    expect(readableLabelScale(0.12, 0)).toBe(1);
+const viewport = { width: 800, height: 600 };
+
+/** A cube of side 2 seen from +Z, with the places of labels around it. */
+function cubeWith(places: Array<{ at: [number, number, number]; label: SceneLabel }>) {
+  const scene = new THREE.Scene();
+  const part = new THREE.Group();
+  part.userData.openfeaSectionClippable = true;
+  part.add(new THREE.Mesh(new THREE.BoxGeometry(2, 2, 2), new THREE.MeshBasicMaterial()));
+  scene.add(part);
+  for (const { at, label } of places) {
+    const place = new THREE.Object3D();
+    place.position.set(...at);
+    place.userData.openfeaLabel = label;
+    scene.add(place);
+  }
+  const camera = new THREE.PerspectiveCamera(45, viewport.width / viewport.height, 0.1, 100);
+  camera.position.set(0, 0, 10);
+  scene.updateMatrixWorld(true);
+  camera.updateMatrixWorld(true);
+  const shown = () => {
+    const labels = labelsOf(scene);
+    return labelsOnScreen(labels, sightOf(labels, scene, camera), camera, viewport);
+  };
+  return { scene, camera, shown };
+}
+
+describe("the place of a label", () => {
+  test("is where the camera sees it, and behind when the part hides it", () => {
+    const { shown } = cubeWith([
+      { at: [0, 0, 1], label: { id: "front", text: "Front" } },
+      { at: [0, 0, -1], label: { id: "back", text: "Back" } },
+      { at: [0, 0, 0], label: { id: "payload", text: "Inside", inside: true } },
+      { at: [0, 40, 0], label: { id: "outside", text: "Outside the picture" } }
+    ]);
+    expect(shown().map(({ id, behind, place }) => [id, behind, Math.round(place.x), Math.round(place.y)])).toEqual([["front", false, 400, 300], ["back", true, 400, 300], ["payload", false, 400, 300]]);
   });
 
-  test("is measured the same way in both projections", () => {
-    // Four units fill a 400 px high view at a distance of 2 with a 90 degree lens.
-    expect(pixelsPerSceneUnit(new THREE.PerspectiveCamera(90, 1), 2, 400)).toBeCloseTo(100, 9);
-    expect(pixelsPerSceneUnit(new THREE.OrthographicCamera(-2, 2, 2, -2), 2, 400)).toBeCloseTo(100, 9);
+  test("is the end that is in sight when a label has several, and that end as long as it can be seen", () => {
+    const label = { id: "support", name: "FS 1" };
+    const { scene, camera, shown } = cubeWith([{ at: [0, 0, -1], label }, { at: [0.5, 0, 1], label }, { at: [-0.5, 0, 1], label }]);
+    expect(shown()).toHaveLength(1);
+    expect(shown()[0]!.behind).toBe(false);
+    expect(sightOf(labelsOf(scene), scene, camera, new Map([["support", { end: 2, behind: false }]])).get("support")!.end).toBe(2);
+    expect(sightOf(labelsOf(scene), scene, camera, new Map([["support", { end: 0, behind: true }]])).get("support")!.end).not.toBe(0);
+  });
+
+  test("keeps only its name in a crowded view, with the whole text in the title", () => {
+    const loads = (count: number) => Array.from({ length: count }, (_, index) => ({ at: [0, 0, 1] as [number, number, number], label: { id: `load:${index}`, name: `L${index + 1}`, text: "1,000 N" } }));
+    expect(cubeWith(loads(8)).shown()[0]).toMatchObject({ label: { text: "1,000 N" }, title: undefined });
+    expect(cubeWith(loads(60)).shown()[0]).toMatchObject({ label: { name: "L1", text: undefined }, title: "L1 1,000 N" });
+  });
+
+  test("has the outline of all that is drawn to stay clear of", () => {
+    const { scene, camera } = cubeWith([]);
+    const reach = () => Math.max(...drawnOutline(scene, camera, viewport).map(({ x }) => x));
+    const part = reach();
+    const arrow = new THREE.Mesh(new THREE.BoxGeometry(1, 0.1, 0.1), new THREE.MeshBasicMaterial());
+    arrow.position.x = 2;
+    scene.add(arrow);
+    scene.updateMatrixWorld(true);
+    expect(reach()).toBeGreaterThan(part);
+    arrow.userData.openfeaCaptureExclude = true;
+    expect(reach()).toBe(part);
   });
 });
 
-describe("face labels", () => {
-  // One square inch in STEP model space, with the label the STEP importer stores for it.
-  const area = 645.16;
-  const face: DisplayFace = {
-    id: "step-face-1", label: `+Z planar face F1 (${formatStepFaceAreaMm2(area)})`, color: "#4da3ff", center: [0, 0, 1], normal: [0, 0, 1], stressValue: 0, area
-  };
-
-  test("state the area in the project's units", () => {
-    expect(viewerFaceLabel(face, "US")).toBe("+Z planar face F1 (1 in²)");
-    expect(viewerFaceLabel(face, "SI")).toBe(face.label);
-  });
-
-  test("without a measured area are shown as stored", () => {
-    expect(viewerFaceLabel({ ...face, area: undefined }, "US")).toBe(face.label);
-    expect(viewerFaceLabel({ ...face, label: "Top face" }, "US")).toBe("Top face");
-  });
+test("a picture gets the texts the view shows", () => {
+  const written: string[] = [];
+  const context = new Proxy({} as Record<string, unknown>, {
+    get: (target, key: string) => target[key] ?? (key === "measureText" ? () => ({ width: 10 }) : key === "fillText" ? (text: string) => written.push(text) : () => {}),
+    set: (target, key: string, value) => { target[key] = value; return true; }
+  }) as unknown as CanvasRenderingContext2D;
+  const box = { x: 0, y: 0, width: 90, height: 22, side: "left" as const, shift: 0, lineStart: { x: 90, y: 11 }, place: { x: 120, y: 11 } };
+  paintLabels(context, [{ ...box, id: "load:a", label: { id: "load:a", name: "L1", text: "1,000 N × 1.35", tone: "load" }, behind: true }], SCENE_COLORS.light);
+  expect(written).toEqual(["L1", "1,000 N × 1.35", "behind"]);
 });
