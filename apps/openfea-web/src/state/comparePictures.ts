@@ -7,7 +7,7 @@ import { rebaseSafetyFactorFields } from "../safetyFactorBasis";
 import { resultFieldForUnits, type UnitSystem } from "../unitDisplay";
 import type { ResultMark, ResultMode } from "../workspaceViewTypes";
 import type { LeftOutWithin } from "./answer";
-import { figureOfMode, valueText, type ComparedSide } from "./compare";
+import { figureOfMode, onOneFooting, valueText, type ComparedSide } from "./compare";
 import type { ResultData } from "./resultSession";
 
 export interface ComparedPictures {
@@ -32,7 +32,7 @@ export interface ComparedPicture {
 
 /** The pictures of two sides, as `readRun` gives them, on one scale. A side whose picture is no longer kept is null. */
 export function comparePictures(mode: ResultMode, left: ComparedSide & { data: ResultData | null }, right: ComparedSide & { data: ResultData | null }, unitSystem: UnitSystem): ComparedPictures {
-  const sides = [left, right].map((side) => drawnSide(mode, side, unitSystem));
+  const sides = onOneFooting(left, right).map((side) => drawnSide(mode, side, unitSystem));
   const drawn = sides.flatMap((side) => (side ? [side] : []));
   const isCut = drawn.some(({ top, field }) => field && top < field.max);
   const highest = Math.max(...drawn.map(({ top }) => top));

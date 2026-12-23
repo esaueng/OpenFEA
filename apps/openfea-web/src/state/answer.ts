@@ -200,7 +200,7 @@ const PLACE_NAMES: Record<StressRegion, string> = { corner: "the sharp corner", 
 
 const EARLIER_VERSION = "This result was saved by an earlier version, ";
 const REST_NOT_KEPT = `${EARLIER_VERSION}which did not keep the highest stress of the rest of the part.`;
-const YIELDS = "The material yields before this load, so the part moves more than calculated.";
+export const YIELDS = "The material yields before this load, so the part moves more than calculated.";
 const MOVES_RELATIVELY = "Nothing holds the part in some direction, so how far it moves is not known.";
 
 export const outdatedSentence = (outdatedBy: string) => `${outdatedBy} The part still shows the last run.`;

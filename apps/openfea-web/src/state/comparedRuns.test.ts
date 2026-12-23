@@ -157,7 +157,7 @@ describe("two runs of each analysis", () => {
   test("shaking: each at its own worst frequency", async () => {
     const comparison = compared(await runTwice(await open("cantilever", "harmonic_response"), scaled(2)));
     expect(sentenceOf(comparison, "stress")).toMatch(/^Run 2 is stressed 2 times as high as Run 1: /);
-    expect(sentenceOf(comparison, "resonance")).toMatch(/^Run 1 and Run 2 are at their worst at the same frequency: /);
+    expect(sentenceOf(comparison, "resonance")).toMatch(/^Run 1 and Run 2 are at their worst at the same frequency on this mesh: /);
   });
 });
 
@@ -183,10 +183,10 @@ describe("load cases and combinations", () => {
     expect(sentenceOf(compared({ left, right }, both), "displacement")).toMatch(/^Run 2 moves 3 times as far as Run 1: /);
     // Three times the load misses the goal at the held edge, whose stress is left out from then on.
     const ofAll = compared({ left, right }, envelope);
-    expect(sentenceOf(ofAll, "stress")).toMatch(/^Run 2 is stressed 2\.3 times as high as Run 1 on this mesh, as each is judged: /);
+    expect(sentenceOf(ofAll, "stress")).toMatch(/^Run 1 and Run 2 are not judged by the same stress: [\d.]+ against 217\.1 MPa\. With the same left out in both, Run 2 is stressed 3 times as high as Run 1: 217\.1 against [\d.]+ MPa\.$/);
+    expect(ofAll.quantities.map(({ change }) => change)).toEqual([null, "+200%", null]);
     expect(ofAll.limits.map(({ text }) => text)).toEqual([
-      expect.stringMatching(/^Run 2 leaves the stress at the edge of its held face out within [\d.]+ mm, Run 1 judges it\.$/),
-      expect.stringMatching(/^With the same left out in both: Run 2 is stressed 3 times as high as Run 1: 217\.1 against [\d.]+ MPa\.$/),
+      expect.stringMatching(/^Run 2 leaves the stress at the edge of its held face out within [\d.]+ mm, Run 1 counts it in\.$/),
       expect.stringContaining("the stress of Run 1 and Run 2 has not been checked")
     ]);
     expect((await left.pictureOf(less))!.fields.some(({ type }) => type === "displacement")).toBe(true);
@@ -213,7 +213,10 @@ describe("what is left of a run", () => {
     // Of the run before that one the history has the figures.
     const figures = await read(workspace, first, "Run 1");
     expect(await figures.pictureOf(figures.run.cases[0]!.id)).toBeNull();
-    const comparison = compareRuns({ run: figures.run, caseId: "" }, { run: shown.run, caseId: shown.run.cases[0]!.id }, "SI");
+    const [shared] = sharedCases(figures.run, shown.run);
+    const comparison = compareRuns({ run: figures.run, caseId: shared!.left }, { run: shown.run, caseId: shared!.right }, "SI");
+    // Both by the highest stress of the whole part, whatever the answer to the second leaves out.
+    expect(sentenceOf(comparison, "stress")).toMatch(/^Run 2 is stressed 2 times as high as Run 1 on this mesh: /);
     expect(sentenceOf(comparison, "displacement")).toMatch(/^Run 2 moves 2 times as far as Run 1 on this mesh: /);
     expect(comparison.changes[0]).toBe("L1: Force 500 N → Force 1,000 N");
     expect(comparison.limits.map(({ id }) => id)).toContain("only_figures");

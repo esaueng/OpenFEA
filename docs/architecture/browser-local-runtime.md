@@ -35,12 +35,14 @@ Pictures are in single precision, about seven digits. Every figure in words come
 Pictures are the first to go when room is needed:
 
 - The pictures of one project may take 64 MiB. Beyond that the oldest go. A run whose own cases do not fit keeps the envelope and the cases with the highest stress.
-- When the browser refuses a write for lack of room, the oldest pictures of any project go, 32 MiB at a time, before a saved project or full results lose anything. A picture never takes room from those two.
+- When the browser refuses a write for lack of room, the oldest pictures of any project go before a saved project or full results lose anything. It starts with 32 MiB and frees twice as much each time that is not enough. A picture never takes room from those two.
 - The figures of a run stay when its picture goes.
 
-A copy stays while a project in the library lists its run (`runIds` of the library entry) and goes with the last one that does. Copies that no project lists are removed after a day, and none are removed while the library cannot be read. Without storage, as in some private windows, a comparison has the open results and the figures in the project's run history.
+A copy stays while a project in the library lists its run (`runIds` of the library entry) and goes with the last one that does. That includes the runs of a deleted study which undo can still bring back. Copies that no project lists are removed after a day, and none are removed while the library cannot be read. An earlier version of the app saves a project without this list, so copies from before such a save stay as well. Without storage, as in some private windows, a comparison has the open results and the figures in the project's run history.
 
 Copies are neither in project files nor in encrypted backups. A project opened from a file offers a comparison of the results in the file with their picture, and of its other runs by the figures in `runHistory`.
+
+The history knows only the highest values of the whole part. Where one side of a comparison has no more than that, both are taken by those values, so a sharp corner that the answer leaves out counts in both.
 
 ## Retained Worker route
 

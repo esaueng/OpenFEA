@@ -1,4 +1,4 @@
-import { classifyResultProvenance, isStructuralResultSummary } from "@openfea/schema";
+import { classifyResultProvenance, isStructuralResultSummary, isThermalResultSummary } from "@openfea/schema";
 import type { DisplayModel, ResultSummary, RunHistoryRecord, RunVariantRef, Study } from "@openfea/schema";
 import { solvedLoadCaseId } from "../meshConvergence";
 import { analyzeConvergence, analyzeRegionStress, formatPercent, type ConvergenceAnalysis } from "../meshConvergenceAnalysis";
@@ -6,10 +6,11 @@ import { resultTierChip } from "../resultProvenance";
 import { isMovementRelative } from "../resultHeadlineLabels";
 import { definitionOf, figureChange, figureForUnits, runFigures, SAME_WITHIN, type RunFigure, type RunFigureId } from "../runHistory";
 import { runSetupChanges, type RunSetup } from "../runSetup";
-import { resolveSafetyFactorBasis, type ResolvedSafetyFactorBasis } from "../safetyFactorBasis";
+import { assessResultQuality, type QualityLine } from "../resultQuality";
+import { resolveSafetyFactorBasis, YIELD_SAFETY_FACTOR_BASIS, type ResolvedSafetyFactorBasis } from "../safetyFactorBasis";
 import { formatLength, formatResultMetric, formatResultNumber, lengthForUnits, stressForUnits, type UnitSystem } from "../unitDisplay";
 import type { ResultMode } from "../workspaceViewTypes";
-import { answerFor, goalOf, judgedPeakOf, meshCheckOf, regionsOf, type Answer, type AnswerInput, type OpenPointId } from "./answer";
+import { answerFor, goalOf, judgedPeakOf, meshCheckOf, regionsOf, YIELDS, type Answer, type AnswerInput, type OpenPointId } from "./answer";
 
 /** One load case, combination or envelope of a run. A run without them has one with an empty id. */
 export interface ComparedCase {
@@ -82,7 +83,7 @@ export interface ComparedQuantity {
 }
 
 export interface ComparisonLimit {
-  id: "refused_change" | "left_out" | "goals" | "mesh" | "geometry" | "only_figures" | "from_file" | "worst_frequency";
+  id: "refused_change" | "doubtful" | "left_out" | "goals" | "mesh" | "geometry" | "only_figures" | "from_file" | "worst_frequency" | "coldest";
   text: string;
   /** Absent where it is about all of them. */
   about?: readonly RunFigureId[];
@@ -92,8 +93,8 @@ export interface ComparisonLimit {
 const ALIKE_WITHIN = 1.05;
 /** A mesh that can change a value by less than this is not worth a word. */
 const NOTABLE_ROOM = 0.001;
-/** Beyond this a ratio says no more than that one side has next to nothing. */
-const HARDLY = 1000;
+/** Beyond this a ratio says no more than the two values do. */
+const LARGEST_RATIO = 1000;
 
 const STRESSES: readonly RunFigureId[] = ["stress", "safety_factor"];
 const PLACE_NAMES: Record<OpenPointId, { own: string; both: string }> = {
@@ -107,19 +108,21 @@ interface FigureWords {
   times: (times: string) => string;
   alike: string;
   same: string;
-  /** For the value that is there when the other one is zero, and for the side without one. */
-  lone?: { has: string; none: string; neither: string };
+  /** For values too far apart for a ratio: "Run 1 first vibrates at 120 Hz, Run 2 at 0 Hz." */
+  each: { is: string; and: string };
+  /** For a side where a zero is nothing at all, and for two of them. */
+  zero?: { one: string; both: string };
 }
 
 const WORDS: Record<RunFigureId, FigureWords> = {
-  stress: { mode: "stress", times: (times) => `is stressed ${times} as high as`, alike: "is stressed about as high as", same: "are stressed the same", lone: { has: "is stressed up to", none: "not at all", neither: "Neither is stressed" } },
-  displacement: { mode: "displacement", times: (times) => `moves ${times} as far as`, alike: "moves about as far as", same: "move the same distance", lone: { has: "moves", none: "not at all", neither: "Neither moves" } },
-  safety_factor: { mode: "safety_factor", times: (times) => `has ${times} the safety factor of`, alike: "has about the same safety factor as", same: "have the same safety factor" },
-  resonance: { times: (times) => `is at its worst at ${times} the frequency of`, alike: "is at its worst at about the same frequency as", same: "are at their worst at the same frequency" },
-  frequency: { mode: "mode_shape", times: (times) => `first vibrates at ${times} the frequency of`, alike: "first vibrates at about the same frequency as", same: "first vibrate at the same frequency" },
-  load_factor: { mode: "mode_shape", times: (times) => `has ${times} the buckling load factor of`, alike: "has about the same buckling load factor as", same: "have the same buckling load factor" },
-  temperature: { mode: "temperature", times: () => "", alike: "gets about as hot as", same: "get equally hot" },
-  heat_flux: { times: (times) => `has ${times} the highest heat flux of`, alike: "has about the same highest heat flux as", same: "have the same highest heat flux", lone: { has: "has a heat flux of up to", none: "none", neither: "Neither has a heat flux" } }
+  stress: { mode: "stress", times: (times) => `is stressed ${times} as high as`, alike: "is stressed about as high as", same: "are stressed the same", each: { is: "is stressed up to", and: "up to" }, zero: { one: "not at all", both: "Neither is stressed" } },
+  displacement: { mode: "displacement", times: (times) => `moves ${times} as far as`, alike: "moves about as far as", same: "move the same distance", each: { is: "moves", and: "" }, zero: { one: "not at all", both: "Neither moves" } },
+  safety_factor: { mode: "safety_factor", times: (times) => `has ${times} the safety factor of`, alike: "has about the same safety factor as", same: "have the same safety factor", each: { is: "has a safety factor of", and: "of" } },
+  resonance: { times: (times) => `is at its worst at ${times} the frequency of`, alike: "is at its worst at about the same frequency as", same: "are at their worst at the same frequency", each: { is: "is at its worst at", and: "at" } },
+  frequency: { mode: "mode_shape", times: (times) => `first vibrates at ${times} the frequency of`, alike: "first vibrates at about the same frequency as", same: "first vibrate at the same frequency", each: { is: "first vibrates at", and: "at" } },
+  load_factor: { mode: "mode_shape", times: (times) => `has ${times} the buckling load factor of`, alike: "has about the same buckling load factor as", same: "have the same buckling load factor", each: { is: "has a buckling load factor of", and: "of" } },
+  temperature: { mode: "temperature", times: () => "", alike: "gets about as hot as", same: "get equally hot", each: { is: "gets up to", and: "up to" } },
+  heat_flux: { times: (times) => `has ${times} the highest heat flux of`, alike: "has about the same highest heat flux as", same: "have the same highest heat flux", each: { is: "has a heat flux of up to", and: "of up to" }, zero: { one: "none", both: "Neither has a heat flux" } }
 };
 
 /** The figure that a picture is about, or none. */
@@ -146,7 +149,7 @@ export function comparedRun({ runId, name, cases, judging, record, setup = recor
     cases: cases.map((item): ComparedCase => {
       const { summary } = item;
       if (!answer || !isStructuralResultSummary(summary)) {
-        const pointMm = isStructuralResultSummary(summary) ? summary.solveRecord?.stress?.peakPointMm : undefined;
+        const pointMm = highestPointOf(summary);
         return { ...item, figures: rebased(runFigures(summary), basis.factor), ...(pointMm ? { pointMm } : {}) };
       }
       const judged = judgedPeakIn(item.kind === "envelope" ? decidingCase(cases, answer)?.summary : summary, answer.openPoints);
@@ -186,22 +189,52 @@ function decidingCase<Case extends Pick<ComparedCase, "id" | "kind">>(cases: rea
   return solved.length === 1 ? solved[0] : solved.find(({ id }) => id === judgedStress?.place.variantId);
 }
 
-/** The cases two runs share: of one study the same case, of two studies the one with the same name. */
+/**
+ * The cases two runs share: of one study the same case, of two studies the one with the same name.
+ * The history has one case of a run: its envelope by name, or without a name the only one there was.
+ */
 export function sharedCases(left: ComparedRun, right: ComparedRun): Array<{ name: string; left: string; right: string }> {
   const isSameStudy = left.setup !== undefined && left.setup.studyId === right.setup?.studyId;
+  const isShared = (item: ComparedCase, other: ComparedCase) => {
+    if (!item.kind || !other.kind) return item.name === other.name || (left.cases.length === 1 && right.cases.length === 1 && [item, other].some(({ kind, name }) => !kind && !name));
+    return item.kind === other.kind && (item.kind === "envelope" || (isSameStudy ? item.id === other.id : item.name === other.name));
+  };
   return left.cases.flatMap((item) => {
-    const match = right.cases.find((other) => item.kind === other.kind && (item.kind === "envelope" || (isSameStudy ? item.id === other.id : item.name === other.name)));
-    return match ? [{ name: match.name, left: item.id, right: match.id }] : [];
+    const match = right.cases.find((other) => isShared(item, other));
+    return match ? [{ name: match.name || item.name, left: item.id, right: match.id }] : [];
   });
 }
 
+/** The highest stress away from a sharp corner or a held edge, which a result of an earlier version does not always tell. */
+const isJudgedStressUnknown = ({ run, caseId }: ComparedSide) =>
+  run.answer !== null && !run.cases.find(({ id }) => id === caseId)?.figures.some(({ id }) => id === "stress");
+
+/**
+ * Of a run of the history only the highest values of the whole part are known, so a run that is
+ * set against one is taken by the same: with the stress its answer leaves out, and against yield.
+ */
+export function onOneFooting<Side extends ComparedSide>(left: Side, right: Side): [Side, Side] {
+  if ([left, right].every((side) => side.run.judging && !isJudgedStressUnknown(side))) return [left, right];
+  const wholePart = ({ judging, ...run }: ComparedRun): ComparedRun => ({
+    ...run,
+    answer: null,
+    ...(judging ? { judging: { ...judging, basis: YIELD_SAFETY_FACTOR_BASIS } } : {}),
+    cases: run.cases.map((item) => (item.summary ? { ...item, figures: runFigures(item.summary), pointMm: highestPointOf(item.summary) } : item))
+  });
+  return [{ ...left, run: wholePart(left.run) }, { ...right, run: wholePart(right.run) }];
+}
+
+const highestPointOf = (summary: ResultSummary) => (isStructuralResultSummary(summary) ? summary.solveRecord?.stress?.peakPointMm : undefined);
+
 export function compareRuns(left: ComparedSide, right: ComparedSide, unitSystem: UnitSystem): Comparison {
-  const sides = named(left, right);
+  const sides = named(...onOneFooting(left, right));
   const refused = whyRefused(sides);
   if (refused) return { refused, quantities: [], relation: "", changes: [], limits: [] };
   const rooms = meshRooms(sides);
+  const otherRooms: MeshRooms = isSameMesh(sides) && isSameQuestion(sides, unitSystem) ? [0, 0] : [undefined, undefined];
   const loadShares = sides.map(loadFractionOf);
-  const gaveWay = loadShares[0] === loadShares[1] ? undefined : `${sides.flatMap(({ name }, index) => (loadShares[index] === undefined ? [] : [`${name} gave way at ${formatPercent(loadShares[index]!)} of its load`])).join(", ")}, so the figures are not those of the same load.`;
+  const isApart = isJudgedApart(sides, unitSystem);
+  const gaveWay = loadShares[0] === loadShares[1] ? undefined : `${sides.flatMap(({ name }, index) => (loadShares[index] === undefined ? [] : [`${name} gave way at ${loadShares[index]} of its load`])).join(", ")}, so the figures are not those of the full load.`;
   const relative = sides.filter(({ solved }) => solved.summary && isStructuralResultSummary(solved.summary) && isMovementRelative(solved.summary));
   const bases = sides.map(({ run }) => run.judging?.basis.shortLabel);
   const refusals: ComparisonLimit[] = [
@@ -213,22 +246,26 @@ export function compareRuns(left: ComparedSide, right: ComparedSide, unitSystem:
     const figures = sides.map(({ solved }) => solved.figures.find((figure) => figure.id === id));
     if (!figures[0] || !figures[1]) return [];
     const refusal = refusals.find(({ about }) => !about || about.includes(id));
-    return [comparedQuantity(id, sides, [figures[0], figures[1]], refusal?.text, STRESSES.includes(id) ? rooms.peak_stress : id === "displacement" ? rooms.displacement : [undefined, undefined], STRESSES.includes(id) && !isJudgedAlike(sides, unitSystem), unitSystem)];
+    const quantity = comparedQuantity(id, sides, [figures[0], figures[1]], refusal?.text, STRESSES.includes(id) ? rooms.peak_stress : id === "displacement" ? rooms.displacement : otherRooms, unitSystem);
+    if (refusal || !isApart || !STRESSES.includes(id)) return [quantity];
+    // A ratio of two stresses that are not taken by the same rule would mislead.
+    const sentence = [`${sides[0].name} and ${sides[1].name} are not judged by the same stress: ${valuesText(figureForUnits(figures[0], unitSystem), figureForUnits(figures[1], unitSystem))}.`, ...(id === "stress" ? sameLeftOut(sides, unitSystem) : [])].join(" ");
+    return [{ ...quantity, change: null, sentence }];
   });
-  const isStressCompared = quantities.some(({ id }) => id === "stress") && !refusals.some(({ about }) => !about);
   const isStructural = quantities.some(({ id }) => id === "stress" || id === "displacement");
   return {
     quantities,
     ...changesBetween(sides, unitSystem),
     limits: [
       ...refusals,
+      ...doubts(sides, loadShares[0], unitSystem),
       ...leftOutLimits(sides, unitSystem),
-      ...(isStressCompared ? sameLeftOut(sides, unitSystem) : []),
       ...worstFrequencyLimit(sides),
-      ...meshLimits(sides, rooms, isStructural),
+      ...coldestLimit(sides, unitSystem),
+      ...meshLimits(sides, rooms, isStructural, unitSystem),
       ...geometryLimit(sides),
       ...goalLimit(sides, unitSystem),
-      ...sourceLimits(sides, isStructural)
+      ...sourceLimits(sides, isStructural, sides.filter((_, index) => isJudgedStressUnknown([left, right][index]!)))
     ]
   };
 }
@@ -259,25 +296,57 @@ function whyRefused(sides: Sides): string | undefined {
   return other ? `Only computed results can be compared, and ${other.name} is marked “${resultTierChip(other.solved.summary!.provenance).label}”.` : undefined;
 }
 
-function loadFractionOf({ run, solved }: NamedSide): number | undefined {
+/** The share of its load at which the part gave way, as text. */
+function loadFractionOf({ run, solved }: NamedSide): string | undefined {
   const fractions = (solved.kind === "envelope" ? run.cases : [solved]).flatMap(({ summary }) => (summary && isStructuralResultSummary(summary) ? summary.nonlinear?.loadFraction ?? [] : []));
   const lowest = run.judging ? Math.min(1, ...fractions) : run.record?.loadFraction ?? 1;
-  return lowest < 1 ? lowest : undefined;
+  return lowest < 1 ? formatPercent(lowest) : undefined;
 }
 
-function comparedQuantity(id: RunFigureId, sides: Sides, figures: [RunFigure, RunFigure], refusal: string | undefined, rooms: MeshRooms, isJudgedApart: boolean, unitSystem: UnitSystem): ComparedQuantity {
+/** Measurements that can take the meaning from every figure of a run. */
+const DOUBTFUL: ReadonlySet<QualityLine["id"]> = new Set(["equilibrium", "residual", "displacement_size", "time_step"]);
+
+/** What is wrong with the figures of a side themselves. `gaveWayAt` is the share of the load where both gave way at the same. */
+function doubts(sides: Sides, gaveWayAt: string | undefined, unitSystem: UnitSystem): ComparisonLimit[] {
+  const gaveWay = gaveWayAt !== undefined && loadFractionOf(sides[1]) === gaveWayAt ? [`Both gave way at ${gaveWayAt} of their load, and these are the figures at that share.`] : [];
+  const [left, right] = sides.map(({ run: { judging, cases }, solved }): string[] => {
+    if (!judging) return [];
+    const { project, study, displayModel } = judging;
+    const summaries = (solved.kind === "envelope" ? cases.filter(({ kind }) => kind !== "envelope") : [solved]).flatMap(({ summary }) => summary ?? []);
+    return [...new Set(summaries.flatMap((summary) => {
+      const own = answerFor({ project, study, displayModel, result: { summary, variants: [], outdatedBy: null } });
+      const { lines } = assessResultQuality({ summary, study, displayModel, unitSystem });
+      const isSweepTooShort = ({ id, status }: QualityLine) => id === "peak_in_sweep" && status !== "pass";
+      return [
+        ...[own?.sentence, ...(own?.reasons ?? [])].filter((text) => text === YIELDS),
+        ...lines.filter((line) => (line.status === "concern" && DOUBTFUL.has(line.id)) || isSweepTooShort(line)).map(({ detail }) => detail)
+      ];
+    }))] as string[];
+  }) as [string[], string[]];
+  const own = [...new Set([...left, ...right])].map((text) => `${listed(sides.filter((_, index) => [left, right][index]!.includes(text)))}: ${text}`);
+  return [...gaveWay, ...own].map((text) => ({ id: "doubtful", text }));
+}
+
+function comparedQuantity(id: RunFigureId, sides: Sides, figures: [RunFigure, RunFigure], refusal: string | undefined, rooms: MeshRooms, unitSystem: UnitSystem): ComparedQuantity {
   const [left, right] = figures.map((figure) => figureForUnits(figure, unitSystem)) as [Value, Value];
   const { label, change } = definitionOf(id);
   const { mode } = WORDS[id];
   return {
     id,
-    label: STRESSES.includes(id) && sides.every(({ run }) => run.answer) ? `${label}, judged` : label,
+    label: `${id === "safety_factor" ? factorLabel(sides) : label}${STRESSES.includes(id) && sides.every(({ run }) => run.answer) ? ", judged" : ""}`,
     ...(mode ? { mode } : {}),
     left: valueText(left),
     right: valueText(right),
-    change: refusal ? null : figureChange(left.value, right.value, change),
-    sentence: sentenceOf(id, { ...sides[0], ...left, room: rooms[0] }, { ...sides[1], ...right, room: rooms[1] }, refusal, isJudgedApart)
+    // A percentage of next to nothing, or of nearly all, says no more than the values.
+    change: refusal || (id !== "temperature" && Math.max(left.value / right.value, right.value / left.value) > LARGEST_RATIO) ? null : figureChange(left.value, right.value, change),
+    sentence: sentenceOf(id, { ...sides[0], ...left, room: rooms[0] }, { ...sides[1], ...right, room: rooms[1] }, refusal)
   };
+}
+
+/** Against which strength, where that is one for both. */
+function factorLabel(sides: Sides): string {
+  const [left, right] = sides.map(({ run }) => run.judging?.basis.strength ?? "yield");
+  return left === right ? `Safety factor, ${left}` : "Safety factor";
 }
 
 interface Value {
@@ -289,30 +358,30 @@ type Valued = NamedSide & Value & { room: MeshRoom };
 
 export const valueText = ({ value, units }: Value) => (units ? formatResultMetric(value, units) : formatResultNumber(value));
 
-function sentenceOf(id: RunFigureId, left: Valued, right: Valued, refusal?: string, isJudgedApart = false): string {
+const valuesText = (one: Value, other: Value) => (formatResultNumber(one.value) === formatResultNumber(other.value) ? `both ${valueText(one)}` : `${formatResultNumber(one.value)} against ${valueText(other)}`);
+
+function sentenceOf(id: RunFigureId, left: Valued, right: Valued, refusal?: string): string {
   const words = WORDS[id];
   const [high, low] = left.value >= right.value ? [left, right] : [right, left];
-  const against = `${formatResultNumber(high.value)} against ${valueText(low)}`;
-  if (refusal) return `${high.name} and ${low.name} cannot be compared here: ${against}. ${refusal}`;
-  const asJudged = isJudgedApart ? ", as each is judged" : "";
-  if (high.value === low.value || figureChange(low.value, high.value, undefined) === "same") {
-    return high.value === 0 && words.lone ? `${words.lone.neither}.` : `${left.name} and ${right.name} ${words.same}${asJudged}: ${valueText(high)}.`;
-  }
   const readsTheSame = formatResultNumber(high.value) === formatResultNumber(low.value);
-  const values = readsTheSame ? `both ${valueText(high)}` : against;
+  const values = valuesText(high, low);
+  if (refusal) return `${high.name} and ${low.name} cannot be compared here: ${values}. ${refusal}`;
   const isMeasured = Number.isFinite(high.room) && Number.isFinite(low.room);
   const onThese = isMeasured ? "" : isSameMesh([left, right]) ? " on this mesh" : " on these meshes";
-  if (isMeasured && high.value * (1 - high.room!) <= low.value * (1 + low.room!)) return `${high.name} and ${low.name} differ by less than their meshes can tell${asJudged}: ${values}.`;
+  if (high.value === low.value || figureChange(low.value, high.value, undefined) === "same") {
+    return high.value === 0 && words.zero ? `${words.zero.both}.` : `${left.name} and ${right.name} ${words.same}${onThese}: ${valueText(high)}.`;
+  }
+  if (isMeasured && high.value * (1 - high.room!) <= low.value * (1 + low.room!)) return `${high.name} and ${low.name} differ by less than their meshes can tell: ${values}.`;
   // Degrees start anywhere, so only their difference says something.
   if (id === "temperature") {
     return readsTheSame ? `${high.name} ${words.alike} ${low.name}: ${values}.` : `${high.name} gets ${valueText({ value: high.value - low.value, units: high.units })} hotter than ${low.name}${onThese}: ${values}.`;
   }
   const ratio = high.value / low.value;
-  if (low.value <= 0 || ratio > HARDLY) {
-    if (!words.lone) return `${high.name} has ${valueText(high)}, ${low.name} ${valueText(low)}.`;
-    return `${high.name} ${words.lone.has} ${valueText(high)}, ${low.name} ${low.value > 0 ? `hardly: ${valueText(low)}` : words.lone.none}.`;
+  if (!(ratio > 0 && ratio <= LARGEST_RATIO)) {
+    const other = low.value === 0 && words.zero ? words.zero.one : `${words.each.and} ${valueText(low)}`.trimStart();
+    return `${high.name} ${words.each.is} ${valueText(high)}, ${low.name} ${other}.`;
   }
-  return `${high.name} ${ratio < ALIKE_WITHIN ? words.alike : words.times(timesText(ratio))} ${low.name}${onThese}${asJudged}: ${values}.`;
+  return `${high.name} ${ratio < ALIKE_WITHIN ? words.alike : words.times(timesText(ratio))} ${low.name}${onThese}: ${values}.`;
 }
 
 function timesText(ratio: number): string {
@@ -320,12 +389,17 @@ function timesText(ratio: number): string {
 }
 
 /** What the changes from left to right are, and how to introduce them. */
-function changesBetween([left, right]: Sides, unitSystem: UnitSystem): Pick<Comparison, "relation" | "changes"> {
+function changesBetween(sides: Sides, unitSystem: UnitSystem): Pick<Comparison, "relation" | "changes"> {
+  const [left, right] = sides;
   if (left.run.runId === right.run.runId) return { relation: `Two cases of ${left.run.name}.`, changes: [] };
   if (!left.run.setup || !right.run.setup) return { relation: "What was changed between them is not known.", changes: [] };
   const changes = runSetupChanges(left.run.setup, right.run.setup, unitSystem);
-  return { relation: changes.length ? `Changed from ${left.run.name} to ${right.run.name}:` : "Nothing was changed between them.", changes };
+  const isOneCase = isSameCase(sides);
+  if (!changes.length) return { relation: isOneCase ? "Nothing was changed between them." : "Nothing but the load case differs between them.", changes };
+  return { relation: `Changed from ${left.run.name} to ${right.run.name}${isOneCase ? "" : ", besides the load case"}:`, changes };
 }
+
+const isSameCase = ([left, right]: Sides) => sharedCases(left.run, right.run).some((pair) => pair.left === left.solved.id && pair.right === right.solved.id);
 
 function geometryLimit([left, right]: Sides): ComparisonLimit[] {
   return isSamePart(left.run, right.run) === false ? [{ id: "geometry", text: `${left.run.name} and ${right.run.name} are runs of different parts, or of different versions of one.` }] : [];
@@ -337,11 +411,12 @@ function isSamePart(left: ComparedRun, right: ComparedRun): boolean | undefined 
   return one === undefined || other === undefined ? undefined : one === other;
 }
 
-function sourceLimits(sides: Sides, isStructural: boolean): ComparisonLimit[] {
+function sourceLimits(sides: Sides, isStructural: boolean, unjudged: readonly NamedSide[]): ComparisonLimit[] {
   const isFromFile = ({ run, solved }: NamedSide) => run.record?.importedFromFile || classifyResultProvenance(solved.summary?.provenance) === "imported_file";
   const [bare, fromFile] = [sides.filter(({ run }) => !run.judging), sides.filter(isFromFile)];
   return [
-    ...(bare.length ? [{ id: "only_figures" as const, text: `Of ${listed(bare)} only the highest values are kept.${isStructural ? " The stress is that of the whole part, a sharp corner included." : ""}` }] : []),
+    ...(bare.length ? [{ id: "only_figures" as const, text: `Of ${listed(bare)} only the highest values are kept${isStructural ? ", so the stress is that of the whole part in both, a sharp corner included" : ""}.` }] : []),
+    ...(unjudged.length ? [{ id: "only_figures" as const, about: STRESSES, text: `The stress of ${listed(unjudged)} away from its sharp corner or held edge is not known, so the stress is that of the whole part in both.` }] : []),
     ...(fromFile.length ? [{ id: "from_file" as const, text: `The figures of ${listed(fromFile)} came with a project file.` }] : [])
   ];
 }
@@ -371,6 +446,10 @@ function isJudgedAlike(sides: Sides, unitSystem: UnitSystem): boolean {
   });
 }
 
+/** Whether the two are judged by stresses that say nothing about each other. The same place on one mesh always does. */
+const isJudgedApart = (sides: Sides, unitSystem: UnitSystem) =>
+  !isJudgedAlike(sides, unitSystem) && !(isSameMesh(sides) && isSamePoint(sides[0].solved.pointMm, sides[1].solved.pointMm));
+
 /** Where the stress of each side is held against its goal, as far as the two differ in it. */
 function leftOutLimits(sides: Sides, unitSystem: UnitSystem): ComparisonLimit[] {
   return PLACES.flatMap((place) => {
@@ -381,16 +460,15 @@ function leftOutLimits(sides: Sides, unitSystem: UnitSystem): ComparisonLimit[] 
     const within = (mm: number | undefined) => withinText(mm, unitSystem);
     if (other.how === "left_out") {
       if (within(out.mm) === within(other.mm)) return [];
-      return [{ id: "left_out" as const, about: STRESSES, text: `The two are judged from different distances: the stress at ${placeName.both} is left out${within(left.mm) || " as far as an earlier version did"} in ${left.side.name} and${within(right.mm) || " as far as an earlier version did"} in ${right.side.name}.` }];
+      return [{ id: "left_out" as const, about: STRESSES, text: `The two are judged from different distances: ${left.side.name} leaves the stress at ${placeName.both} out${within(left.mm) || " as far as an earlier version did"}, ${right.side.name}${within(right.mm) || " as far as an earlier version did"}.` }];
     }
-    const rest = { judged: "judges it", absent: "has none", unknown: "does not say whether it has one" }[other.how];
+    const rest = { judged: "counts it in", absent: "has none", unknown: "does not say whether it has one" }[other.how];
     return [{ id: "left_out" as const, about: STRESSES, text: `${out.side.name} leaves the stress at ${placeName.own} out${within(out.mm)}, ${other.side.name} ${rest}.` }];
   });
 }
 
-/** What the two would say with the same places left out in both, where they are judged apart and their results tell it. */
-function sameLeftOut(sides: Sides, unitSystem: UnitSystem): ComparisonLimit[] {
-  if (isJudgedAlike(sides, unitSystem)) return [];
+/** What the two say with the same places left out in both, where their results tell it. */
+function sameLeftOut(sides: Sides, unitSystem: UnitSystem): string[] {
   const points = PLACES.flatMap((id) => {
     const out = sides.map((side) => howJudged(side, id)).filter(({ how }) => how === "left_out");
     const distances = out.flatMap(({ mm }) => mm ?? []);
@@ -407,7 +485,7 @@ function sameLeftOut(sides: Sides, unitSystem: UnitSystem): ComparisonLimit[] {
   if (!values[0] || !values[1]) return [];
   // The rooms are those of the stresses the answers judge, which are not these.
   const room = isSameMesh(sides) && isSamePoint(values[0].pointMm, values[1].pointMm) ? 0 : undefined;
-  return [{ id: "left_out", about: STRESSES, text: `With the same left out in both: ${sentenceOf("stress", { ...sides[0], ...values[0], room }, { ...sides[1], ...values[1], room })}` }];
+  return [`With the same left out in both, ${sentenceOf("stress", { ...sides[0], ...values[0], room }, { ...sides[1], ...values[1], room })}`];
 }
 
 interface HowJudged {
@@ -427,6 +505,18 @@ function worstFrequencyLimit(sides: Sides): ComparisonLimit[] {
   const [left, right] = sides.map(({ solved }) => solved.figures.find(({ id }) => id === "resonance")?.value);
   if (left === undefined || right === undefined || Math.abs(left - right) <= SAME_WITHIN * left) return [];
   return [{ id: "worst_frequency", about: ["stress", "displacement", "safety_factor"], text: "Each is taken at its own worst frequency." }];
+}
+
+/** Where a part is cooled, the highest temperature can be one that is held and tell nothing. */
+function coldestLimit(sides: Sides, unitSystem: UnitSystem): ComparisonLimit[] {
+  const [left, right] = sides.map(({ name, solved: { summary } }) => {
+    if (!summary || !isThermalResultSummary(summary)) return undefined;
+    const inUnits = (value: number) => figureForUnits({ id: "temperature", value, units: summary.temperatureUnits }, unitSystem);
+    return { name, highest: inUnits(summary.maxTemperature).value, lowest: inUnits(summary.minTemperature) };
+  });
+  if (!left || !right || Math.abs(left.lowest.value - right.lowest.value) <= Math.abs(left.highest - right.highest)) return [];
+  const [colder, other] = left.lowest.value < right.lowest.value ? [left, right] : [right, left];
+  return [{ id: "coldest", about: ["temperature"], text: `They differ more where they are coldest: ${valueText(colder.lowest)} in ${colder.name} and ${valueText(other.lowest)} in ${other.name}.` }];
 }
 
 /**
@@ -457,6 +547,12 @@ function isSameMesh([{ run: left }, { run: right }]: Sides): boolean {
 }
 
 const meshOf = ({ record, cases }: ComparedRun): { nodes: number; elements: number } | undefined => record?.mesh ?? cases[0]!.summary?.solveRecord?.mesh;
+
+/** Whether nothing but the mesh can make a difference. */
+function isSameQuestion(sides: Sides, unitSystem: UnitSystem): boolean {
+  const [left, right] = sides.map(({ run }) => run.judging?.setupFingerprint);
+  return left !== undefined && left === right && isSameCase(sides) && isJudgedAlike(sides, unitSystem);
+}
 
 /** By the check with finer meshes. Only a load case of a static analysis has one. */
 function meshRoomOf({ run: { answer, judging, cases }, solved }: NamedSide, quantity: SettledQuantity): MeshRoom {
@@ -489,10 +585,9 @@ function valueInMetric({ figures }: ComparedCase, quantity: SettledQuantity): nu
   return figure && (quantity === "displacement" ? lengthForUnits : stressForUnits)(figure.value, figure.units, "SI").value;
 }
 
-function meshLimits(sides: Sides, rooms: Record<SettledQuantity, MeshRooms>, isStructural: boolean): ComparisonLimit[] {
+function meshLimits(sides: Sides, rooms: Record<SettledQuantity, MeshRooms>, isStructural: boolean, unitSystem: UnitSystem): ComparisonLimit[] {
   const isOneMesh = isSameMesh(sides);
-  const [left, right] = sides.map(({ run }) => run.judging?.setupFingerprint);
-  if (!isOneMesh && left !== undefined && left === right) return [{ id: "mesh", text: "Only the mesh was changed, so all of the difference comes from it." }];
+  if (isSameQuestion(sides, unitSystem)) return isOneMesh ? [] : [{ id: "mesh", text: "Only the mesh differs, so all of the difference comes from it." }];
   const limitsOf = (quantity: SettledQuantity, name: string, about?: readonly RunFigureId[]): ComparisonLimit[] => {
     const those = (isOne: (room: MeshRoom) => boolean) => sides.filter((_, index) => isOne(rooms[quantity][index]));
     const rising = those((room) => room === Infinity);

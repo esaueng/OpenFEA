@@ -94,7 +94,8 @@ describe("the sentence", () => {
     [56.1, 56.11, "Run 1 and Run 2 are stressed the same: 56.11 MPa."],
     [50, 56, "Run 2 is stressed 1.12 times as high as Run 1: 56 against 50 MPa."],
     [1, 146, "Run 2 is stressed 146 times as high as Run 1: 146 against 1 MPa."],
-    [0.0001, 146, "Run 2 is stressed up to 146 MPa, Run 1 hardly: 0.0001 MPa."],
+    [37, 41000, "Run 2 is stressed up to 41,000 MPa, Run 1 up to 37 MPa."],
+    [0.0001, 146, "Run 2 is stressed up to 146 MPa, Run 1 up to 0.0001 MPa."],
     [0, 146, "Run 2 is stressed up to 146 MPa, Run 1 not at all."],
     [0, 0, "Neither is stressed."]
   ])("for %d against %d MPa", (left, right, expected) => {
@@ -134,17 +135,21 @@ describe("other analyses", () => {
     expect(sentence(comparison, "heat_flux")).toBe("Run 2 has 2 times the highest heat flux of Run 1 on this mesh: 800,000 against 400,000 W/m².");
     expect(sentence(compared("steady_state_thermal", thermal(40), thermal(80), "US"), "temperature")).toBe("Run 2 gets 72 °F hotter than Run 1 on this mesh: 176 against 104 °F.");
     expect(sentence(compared("steady_state_thermal", thermal(-10), thermal(5)), "temperature")).toBe("Run 2 gets 15 °C hotter than Run 1 on this mesh: 5 against -10 °C.");
-    expect(sentence(compared("steady_state_thermal", thermal(0), thermal(0)), "temperature")).toBe("Run 1 and Run 2 get equally hot: 0 °C.");
+    expect(sentence(compared("steady_state_thermal", thermal(0), thermal(0)), "temperature")).toBe("Run 1 and Run 2 get equally hot on this mesh: 0 °C.");
   });
 
   test("frequencies and buckling factors", () => {
     expect(sentence(compared("modal_analysis", modal(120), modal(92)), "frequency")).toBe("Run 1 first vibrates at 1.3 times the frequency of Run 2 on this mesh: 120 against 92 Hz.");
-    expect(sentence(compared("modal_analysis", modal(120), modal(0)), "frequency")).toBe("Run 1 has 120 Hz, Run 2 0 Hz.");
+    expect(sentence(compared("modal_analysis", modal(120), modal(0)), "frequency")).toBe("Run 1 first vibrates at 120 Hz, Run 2 at 0 Hz.");
     expect(sentence(compared("linear_buckling", buckling(3), buckling(4.2)), "load_factor")).toBe("Run 2 has 1.4 times the buckling load factor of Run 1 on this mesh: 4.2 against 3.");
+    const far = compared("linear_buckling", buckling(3), buckling(6e6));
+    expect(sentence(far, "load_factor")).toBe("Run 2 has a buckling load factor of 6,000,000, Run 1 of 3.");
+    // Not "−100%" the other way round.
+    expect(far.quantities[0]!.change).toBeNull();
   });
 
   test("a frequency response says that each is at its own worst frequency", () => {
-    const shaken = (peakFrequencyHz: number) => structural({ summary: { frequencyResponse: { peakFrequencyHz } as never } });
+    const shaken = (peakFrequencyHz: number) => structural({ summary: { frequencyResponse: { peakFrequencyHz, modeFrequenciesHz: [] } as never } });
     const comparison = compared("harmonic_response", shaken(100), shaken(150));
     expect(sentence(comparison, "resonance")).toBe("Run 2 is at its worst at 1.5 times the frequency of Run 1 on this mesh: 150 against 100 Hz.");
     expect(texts(comparison)).toContain("Each is taken at its own worst frequency.");
@@ -220,7 +225,44 @@ describe("what the meshes leave open", () => {
   test("all of the difference comes from the mesh where nothing else was changed", () => {
     const comparison = compare(run(1, structural(), { fingerprint: "same" }), run(2, structural({ stress: { rest: 60 }, nodes: 9000 }), { fingerprint: "same" }));
     expect(sentence(comparison)).toContain("on these meshes");
-    expect(texts(comparison)).toEqual(["Only the mesh was changed, so all of the difference comes from it."]);
+    expect(texts(comparison)).toEqual(["Only the mesh differs, so all of the difference comes from it."]);
+  });
+
+  test("nothing is left open where a run was only repeated", () => {
+    const again = (number: number, maxTemperature: number) => run(number, { analysisType: "steady_state_thermal", maxTemperature, minTemperature: 20, temperatureUnits: "°C", maxHeatFlux: 1, heatFluxUnits: "W/mm^2", provenance: FROM_SOLVER } as unknown as ResultSummary, { study: { ...study, type: "steady_state_thermal" } as Study, fingerprint: "same", record: { mesh: { nodes: 9, elements: 9 } } });
+    const comparison = compare(again(1, 40), again(2, 40));
+    expect(sentence(comparison, "temperature")).toBe("Run 1 and Run 2 get equally hot: 40 °C.");
+    expect(comparison).toMatchObject({ relation: "Nothing was changed between them.", limits: [] });
+  });
+
+  test("another load case is not the same question on another mesh", () => {
+    const both = (number: number, nodes: number) => run(number, undefined, { fingerprint: "same", cases: [{ id: "a", name: "Wind", kind: "case", summary: structural({ nodes }) }, { id: "b", name: "Snow", kind: "case", summary: structural({ nodes, stress: { rest: 90 } }) }] });
+    const comparison = compare(both(1, 5000), both(2, 9000), "SI", ["a", "b"]);
+    expect(comparison.relation).toBe("Nothing but the load case differs between them.");
+    expect(texts(comparison)).toEqual([expect.stringContaining("has not been checked")]);
+    expect(texts(compare(both(1, 5000), both(2, 9000), "SI", ["a", "a"]))).toEqual(["Only the mesh differs, so all of the difference comes from it."]);
+  });
+});
+
+describe("what is wrong with the figures themselves", () => {
+  test("a material that yields before the load, and a part that moves too far", () => {
+    const comparison = compare(run(1), run(2, structural({ stress: { rest: 400 }, movement: 30 })));
+    expect(texts(comparison)).toEqual([
+      "Run 2: The material yields before this load, so the part moves more than calculated.",
+      expect.stringMatching(/^Run 2: The part moves too far for equations written for the undeformed shape/)
+    ]);
+    expect(texts(compare(run(1, structural({ stress: { rest: 300 } })), run(2, structural({ stress: { rest: 400 } }))))).toEqual(["Run 1 and Run 2: The material yields before this load, so the part moves more than calculated."]);
+  });
+
+  test("is also said where only a movement is asked for", () => {
+    const asksMovement = { ...study, goal: { maxDisplacementMm: 1 } } as Study;
+    expect(texts(compare(run(1, structural(), { study: asksMovement }), run(2, structural({ stress: { rest: 400 } }), { study: asksMovement })))[0]).toMatch(/^Run 2: The material yields/);
+  });
+
+  test("a part that is cooled is as hot as where it is held", () => {
+    const cooled = (number: number, minTemperature: number) => run(number, { analysisType: "steady_state_thermal", maxTemperature: 20, minTemperature, temperatureUnits: "°C", maxHeatFlux: 1, heatFluxUnits: "W/mm^2", provenance: FROM_SOLVER } as unknown as ResultSummary, { study: { ...study, type: "steady_state_thermal" } as Study });
+    const comparison = compare(cooled(1, -10), cooled(2, 5));
+    expect(comparison.limits[0]).toEqual({ id: "coldest", about: ["temperature"], text: "They differ more where they are coldest: -10 °C in Run 1 and 5 °C in Run 2." });
   });
 });
 
@@ -239,12 +281,24 @@ describe("what the stress is judged by", () => {
     const summary = structural({ stress: { corner: 200, rest: 56.1 } });
     Object.assign(summary.solveRecord!.stress!.regions!.corner!, { curve: { ...curve, steps: [{ fromMm: 0, stress: 200, safetyFactor: 1.38, pointMm: [1, 2, 3] }] } });
     const comparison = compare(run(1, structural({ stress: { corner: 200, rest: 56.1 } })), run(2, summary, { study: judgesIt }));
-    expect(texts(comparison)).toContain("Run 1 leaves the stress at its sharp corner out within 4 mm, Run 2 judges it.");
+    expect(texts(comparison)).toContain("Run 1 leaves the stress at its sharp corner out within 4 mm, Run 2 counts it in.");
   });
 
   test("different distances", () => {
-    const comparison = compare(run(1, structural({ stress: { corner: 200, rest: 60 }, bandMm: 2 })), run(2, structural({ stress: { corner: 200, rest: 50 }, bandMm: 5 })));
-    expect(texts(comparison)).toEqual(["The two are judged from different distances: the stress at the sharp corner is left out within 2 mm in Run 1 and within 5 mm in Run 2."]);
+    const far = structural({ stress: { corner: 200, rest: 50 }, bandMm: 5 });
+    const near = structural({ stress: { corner: 200, rest: 60 }, bandMm: 2 });
+    const distances = "The two are judged from different distances: Run 1 leaves the stress at the sharp corner out within 2 mm, Run 2 within 5 mm.";
+    const samePoint = compare(run(1, near), run(2, far));
+    expect(sentence(samePoint)).toBe("Run 1 is stressed 1.2 times as high as Run 2: 60 against 50 MPa.");
+    expect(texts(samePoint)).toEqual([distances]);
+
+    // Elsewhere, a ratio would only tell of the distances.
+    far.solveRecord!.stress!.regions!.rest!.pointMm = [40, 2, 3];
+    const comparison = compare(run(1, near), run(2, far));
+    expect(sentence(comparison)).toBe("Run 1 and Run 2 are not judged by the same stress: 60 against 50 MPa.");
+    expect(sentence(comparison, "safety_factor")).toBe("Run 1 and Run 2 are not judged by the same stress: 4.6 against 5.52.");
+    expect(comparison.quantities.map(({ change }) => change)).toEqual([null, "same", null]);
+    expect(texts(comparison)).toContain(distances);
   });
 
   test("different goals", () => {
@@ -254,6 +308,7 @@ describe("what the stress is judged by", () => {
 
   test("safety factors against different strengths are not set against each other", () => {
     const comparison = compare(run(1), run(2, structural({ stress: { rest: 60 } }), { study: { ...study, safetyFactorBasis: { strength: "allowable", allowableStress: 100e6 } } as Study }));
+    expect(comparison.quantities.at(-1)!.label).toBe("Safety factor, judged");
     expect(sentence(comparison, "safety_factor")).toMatch(/^Run 1 and Run 2 cannot be compared here: .* The safety factor is taken against another strength in each: yield, von Mises in Run 1 and allowable 100 MPa, von Mises in Run 2\.$/);
     expect(comparison.quantities.find(({ id }) => id === "safety_factor")!.change).toBeNull();
     expect(sentence(comparison)).toContain("1.2 times");
@@ -278,8 +333,12 @@ describe("what cannot be compared", () => {
   test("a run that gave way before its full load", () => {
     const gaveWay = structural({ stress: { rest: 270 }, summary: { nonlinear: { loadFraction: 0.62 } as never } });
     const comparison = compare(run(1), run(2, gaveWay));
-    expect(sentence(comparison)).toBe("Run 2 and Run 1 cannot be compared here: 270 against 50 MPa. Run 2 gave way at 62% of its load, so the figures are not those of the same load.");
+    expect(sentence(comparison)).toBe("Run 2 and Run 1 cannot be compared here: 270 against 50 MPa. Run 2 gave way at 62% of its load, so the figures are not those of the full load.");
     expect(comparison.quantities.every(({ change }) => change === null)).toBe(true);
+    // At the same share they can be compared, for what they are.
+    const both = compare(run(1, gaveWay), run(2, gaveWay));
+    expect(sentence(both)).toBe("Run 1 and Run 2 are stressed the same: 270 MPa.");
+    expect(texts(both)).toEqual(["Both gave way at 62% of their load, and these are the figures at that share."]);
   });
 });
 
@@ -294,7 +353,7 @@ describe("what was changed", () => {
   test("another part", () => {
     const comparison = compare(run(1), run(2, structural(), { record: { setupDigest: "other", setup: [{ key: "geometry", label: "Geometry", parts: ["fillet.step"], digest: "fillet" }] } }));
     // Even with as many nodes it is another mesh.
-    expect(sentence(comparison)).toBe("Run 1 and Run 2 are stressed the same: 50 MPa.");
+    expect(sentence(comparison)).toBe("Run 1 and Run 2 are stressed the same on these meshes: 50 MPa.");
     expect(texts(comparison)).toContain("Run 1 and Run 2 are runs of different parts, or of different versions of one.");
     expect(texts(comparison)[0]).toContain("has not been checked");
   });
@@ -338,18 +397,43 @@ describe("load cases", () => {
 });
 
 describe("a run of which only the figures are left", () => {
+  const WHOLE_PART = "Of Run 1 only the highest values are kept, so the stress is that of the whole part in both, a sharp corner included.";
   const record = recordOf("run-1", { mesh: { nodes: 5000, elements: 5000 }, figures: [{ id: "stress", value: 300, units: "MPa" }, { id: "displacement", value: 0.05, units: "mm" }] });
 
   test("still gives the sentence and the table, and says what they are", () => {
     const comparison = compare(comparedRunOfRecord("Run 1", "static_stress", record), run(2, structural({ stress: { rest: 100 } })));
     expect(sentence(comparison)).toBe("Run 1 is stressed 3 times as high as Run 2 on this mesh: 300 against 100 MPa.");
     expect(comparison.quantities.map(({ id, label }) => [id, label])).toEqual([["stress", "Peak stress"], ["displacement", "Peak displacement"]]);
-    expect(texts(comparison)).toEqual([expect.stringContaining("has not been checked"), "Of Run 1 only the highest values are kept. The stress is that of the whole part, a sharp corner included."]);
+    expect(texts(comparison)).toEqual([expect.stringContaining("has not been checked"), WHOLE_PART]);
   });
 
-  test("does not know whether it has the corner that the other one leaves out", () => {
-    const comparison = compare(comparedRunOfRecord("Run 1", "static_stress", record), run(2, structural({ stress: { corner: 300, rest: 100 } })));
-    expect(texts(comparison)[0]).toBe("Run 2 leaves the stress at its sharp corner out within 4 mm, Run 1 does not say whether it has one.");
+  test("is held against the whole part of the other one, whose answer leaves its corner out", () => {
+    const allowable = { ...study, safetyFactorBasis: { strength: "allowable", allowableStress: 100e6 } } as Study;
+    const comparison = compare(comparedRunOfRecord("Run 1", "static_stress", { ...record, figures: [...record.figures, { id: "safety_factor", value: YIELD / 300, units: "" }] }), run(2, structural({ stress: { corner: 600, rest: 100 } }), { study: allowable }));
+    expect(sentence(comparison)).toBe("Run 2 is stressed 2 times as high as Run 1 on this mesh: 600 against 300 MPa.");
+    expect(sentence(comparison, "safety_factor")).toBe("Run 1 has 2 times the safety factor of Run 2 on this mesh: 0.92 against 0.46.");
+    expect(comparison.quantities.map(({ label }) => label)).toEqual(["Peak stress", "Peak displacement", "Safety factor, yield"]);
+    expect(texts(comparison)).toEqual([expect.stringContaining("has not been checked"), WHOLE_PART]);
+  });
+
+  test("is no different where an earlier version kept a stress at a corner and no other", () => {
+    const earlier = structural({ stress: { corner: 300 } });
+    earlier.solveRecord!.stress = { elementPeak: 300, peakSite: "inside_corner" } as never;
+    const comparison = compare(run(1, earlier), run(2, structural({ stress: { corner: 600, rest: 100 } })));
+    expect(sentence(comparison)).toBe("Run 2 is stressed 2 times as high as Run 1 on this mesh: 600 against 300 MPa.");
+    expect(texts(comparison)).toContain("The stress of Run 1 away from its sharp corner or held edge is not known, so the stress is that of the whole part in both.");
+  });
+
+  test("is compared by the one case it has, which is the envelope of several", () => {
+    const only = run(2, undefined, { cases: [{ id: "case:down", name: "Down", kind: "case", caseId: "down", summary: structural() }] });
+    const several = run(3, undefined, { cases: [...only.cases.map((item) => ({ ...item, summary: item.summary! })), { id: "envelope", name: "Envelope", kind: "envelope", summary: structural() }] });
+    const ofOne = comparedRunOfRecord("Run 1", "static_stress", record);
+    const ofSeveral = comparedRunOfRecord("Run 1", "static_stress", { ...record, caseName: "Envelope" });
+    expect(sharedCases(ofOne, only)).toEqual([{ name: "Down", left: "", right: "case:down" }]);
+    expect(sharedCases(several, ofSeveral)).toEqual([{ name: "Envelope", left: "envelope", right: "" }]);
+    expect(sharedCases(ofOne, several)).toEqual([]);
+    expect(sharedCases(ofSeveral, only)).toEqual([]);
+    expect(sharedCases(ofSeveral, ofSeveral)).toHaveLength(1);
   });
 
   test("or that came with a file", () => {
