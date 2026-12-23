@@ -54,7 +54,7 @@ describe("viewer shell", () => {
     const results = { activeStep: "results", viewMode: "results" } as const;
     expect(markup({ ...results, resultsEligible: true })).toContain('class="analysis-legend"');
     expect(markup({ ...results, resultsEligible: false })).not.toContain('class="analysis-legend"');
-    expect(markup({ ...results, activeStep: "loads", resultsEligible: true })).not.toContain('class="analysis-legend"');
+    expect(markup({ ...results, activeStep: "loads", resultsEligible: true })).toContain('class="analysis-legend"');
   });
 
   test("says why a run without its surface shows no contours", () => {

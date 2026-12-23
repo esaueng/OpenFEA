@@ -59,9 +59,13 @@ export interface DraftState {
   sampleAnalysisType: SampleAnalysisType;
 }
 
+/** The part without a result: as it is, or cut into its elements. */
+export type PlainView = Exclude<ViewMode, "results">;
+
 export interface ViewerState {
-  viewMode: ViewMode;
-  /** Overrides `viewMode` while report figures are captured. */
+  /** What the user looks at instead of the result, by study id. Without a choice a study shows its result. */
+  plainViews: Readonly<Record<string, PlainView>>;
+  /** Overrides what is shown while report figures are captured. */
   captureViewMode: ViewMode | null;
   projectionMode: ProjectionMode;
   resultMode: ResultMode;
@@ -246,7 +250,7 @@ export function initialWorkspaceState(seed: WorkspaceSeed = {}): WorkspaceState 
       sampleAnalysisType: "static_stress"
     }, seed.drafts),
     viewer: slice({
-      viewMode: "model",
+      plainViews: {},
       captureViewMode: null,
       projectionMode: "perspective",
       resultMode: "stress",

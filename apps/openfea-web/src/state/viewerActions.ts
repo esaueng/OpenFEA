@@ -4,13 +4,13 @@ import type { ResultColorScaleSetting } from "../resultColorScale";
 import { appendResultProbe, MAX_RESULT_PROBES, type ResultProbeAnchor } from "../resultSelection";
 import type { RotationAxis } from "../modelOrientation";
 import { colorScaleSettingFromDisplay } from "./colorScale";
-import { withDefaultView } from "./navigation";
+import { withDefaultView, withPlainView } from "./navigation";
 import type { ResultQuantity } from "./resultView";
 import type { WorkspaceRuntime } from "./runtime";
-import { patchSlice, withMessage, type DraftState, type ViewerState } from "./workspaceState";
+import { patchSlice, withMessage, type DraftState, type PlainView, type ViewerState } from "./workspaceState";
 
 /** Fields a control sets directly, with nothing else to keep in step. */
-type ViewerSettings = Partial<Pick<ViewerState, "viewMode" | "projectionMode" | "resultMode" | "stressComponent" | "sectionPlane" | "stressExaggeration" | "deformationScaleMode" | "showWorstMeshElements" | "highlightedBodyId" | "renderBounds">>;
+type ViewerSettings = Partial<Pick<ViewerState, "projectionMode" | "resultMode" | "stressComponent" | "sectionPlane" | "stressExaggeration" | "deformationScaleMode" | "showWorstMeshElements" | "highlightedBodyId" | "renderBounds">>;
 
 export function createViewerActions({ store, select }: WorkspaceRuntime) {
   return {
@@ -22,9 +22,14 @@ export function createViewerActions({ store, select }: WorkspaceRuntime) {
       store.update((state) => patchSlice(state, "drafts", patch));
     },
 
+    /** Holds in every section of the open study until its next run; null shows the result again. */
+    setPlainView(view: PlainView | null): void {
+      store.update((state) => withPlainView(state, view));
+    },
+
     /** A stress measure stays chosen while another quantity is shown. */
     showQuantity({ resultMode, stressComponent }: ResultQuantity): void {
-      store.update((state) => patchSlice(state, "viewer", { viewMode: "results", resultMode, ...(stressComponent ? { stressComponent } : {}) }));
+      store.update((state) => patchSlice(withPlainView(state, null), "viewer", { resultMode, ...(stressComponent ? { stressComponent } : {}) }));
     },
 
     toggleDeformed(): void {

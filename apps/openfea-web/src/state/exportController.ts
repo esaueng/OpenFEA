@@ -8,6 +8,7 @@ import { rebaseSafetyFactorSummary } from "../safetyFactorBasis";
 import { buildOpenFeaCoreModelForStudy } from "@openfea/core-adapter";
 import type { ViewMode } from "../workspaceViewTypes";
 import type { PlaybackController } from "./playbackController";
+import { withPlainView } from "./navigation";
 import type { ResultData, ResultSession } from "./resultSession";
 import { errorMessage, say, type WorkspaceRuntime } from "./runtime";
 import type { WorkspaceServices } from "./services";
@@ -41,6 +42,8 @@ export function createExportController(runtime: WorkspaceRuntime, services: Expo
   const captureQueue = createCaptureQueue();
   let viewerCapture: ViewerCapture | null = null;
   let viewInScene: ViewMode | null = null;
+  /** The STEP part the viewer has read. It keeps it behind a result. */
+  let partInViewer: string | undefined;
   let boundaryViewWaiters: Array<() => void> = [];
 
   type ExportKind = "report" | "png" | "html" | "data";
@@ -74,12 +77,12 @@ export function createExportController(runtime: WorkspaceRuntime, services: Expo
 
   /** Brings a hidden result back: its pictures are taken from the view. */
   function showResult(): void {
-    store.update((state) => (select.resultOnPart(state) ? patchSlice(state, "viewer", { viewMode: "results" }) : state));
+    store.update((state) => withPlainView(state, null));
   }
 
   /** The scene follows the store some frames later. A picture taken before shows the part alone. */
   async function resultInScene(): Promise<void> {
-    for (let frame = 0; viewInScene !== "results" && store.getState().viewer.viewMode === "results"; frame += 1) {
+    for (let frame = 0; viewInScene !== "results" && select.viewMode(store.getState()) === "results"; frame += 1) {
       if (frame === MAX_FRAMES_TO_SHOW_RESULT) throw new Error("The 3D view did not switch to the result. Wait for it to respond, then export again.");
       await nextAnimationFrame();
     }
@@ -108,6 +111,7 @@ export function createExportController(runtime: WorkspaceRuntime, services: Expo
     /** The viewer offers its canvas once it can draw, and withdraws it with null. */
     registerViewerCapture(capture: ViewerCapture | null): void {
       viewerCapture = capture;
+      if (!capture) partInViewer = undefined;
     },
 
     /** The scene of the viewer holds what this view shows. */
@@ -115,8 +119,9 @@ export function createExportController(runtime: WorkspaceRuntime, services: Expo
       viewInScene = viewMode;
     },
 
-    /** The viewer has drawn the model itself, so a boundary-conditions figure can be taken. */
+    /** The viewer can draw the part itself, so a boundary-conditions figure can be taken. */
     modelViewReady(): void {
+      partInViewer = store.getState().document.displayModel?.nativeCad?.contentBase64;
       const waiters = boundaryViewWaiters;
       boundaryViewWaiters = [];
       waiters.forEach((resolve) => resolve());
@@ -126,7 +131,7 @@ export function createExportController(runtime: WorkspaceRuntime, services: Expo
       showResult();
       const before = store.getState();
       const missingMessage = "Open a rendered result field before exporting a PNG.";
-      if (!select.activeResultSelection(before).scalarField || before.viewer.viewMode !== "results") return patchExport("png", { error: missingMessage });
+      if (!select.activeResultSelection(before).scalarField || select.viewMode(before) !== "results") return patchExport("png", { error: missingMessage });
       const shown = exportable("png", missingMessage);
       if (!shown) return;
       const nameOfView = () => {
@@ -150,7 +155,7 @@ export function createExportController(runtime: WorkspaceRuntime, services: Expo
             await nextAnimationFrame();
             await nextAnimationFrame();
           }
-          const isView = isOnScreen(shown) && store.getState().viewer.viewMode === "results" && nameOfView() === suggestedName;
+          const isView = isOnScreen(shown) && select.viewMode(store.getState()) === "results" && nameOfView() === suggestedName;
           const png = isView ? await viewerCapture() : null;
           // The scene can still have been on its way to another view.
           if (!png || viewInScene !== "results") throw new Error("The 3D view changed before the image was taken. Export it again.");
@@ -289,7 +294,7 @@ export function createExportController(runtime: WorkspaceRuntime, services: Expo
     });
     try {
       return await inReportView(() => services.captureResultViews({
-        getViewMode: () => store.getState().viewer.viewMode,
+        getViewMode: () => select.viewMode(store.getState()),
         getResultMode: () => store.getState().viewer.resultMode,
         setResultMode: (resultMode) => setViewer({ resultMode }),
         getStressComponent: () => store.getState().viewer.stressComponent,
@@ -317,9 +322,8 @@ export function createExportController(runtime: WorkspaceRuntime, services: Expo
         setCaptureViewMode: (captureViewMode) => setViewer({ captureViewMode }),
         getCaptureViewMode: () => store.getState().viewer.captureViewMode,
         captureBoundaryView: study.constraints.length + study.loads.length > 0,
-        // A STEP model is tessellated again when the viewer leaves the results
-        // view, so the figure waits for it, for a limited time.
-        ...(displayModel.nativeCad ? { waitForBoundaryViewReady } : {})
+        // The viewer may still be reading a STEP part, so the figure waits for it, for a limited time.
+        ...(displayModel.nativeCad && displayModel.nativeCad.contentBase64 !== partInViewer ? { waitForBoundaryViewReady } : {})
       }));
     } finally {
       store.update((state) => patchSlice(patchSlice(state, "exports", { capturing: false }), "viewer", { captureViewMode: null }));

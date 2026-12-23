@@ -76,17 +76,9 @@
   max-width: 150px;
 }
 
-.result-bar-name,
 .result-bar > .result-bar-menu {
   color: var(--color-text);
   font-weight: var(--fw-medium);
-}
-
-.result-bar-name {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sp-1);
-  padding: 0 var(--sp-2);
 }
 
 .result-bar-cases,

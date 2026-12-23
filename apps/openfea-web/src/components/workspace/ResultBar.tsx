@@ -14,10 +14,10 @@ import { SettingNumberField } from "../panels/solver/SettingNumberField";
 import { MenuButton, type PopupMenuItem } from "../ui/PopupMenu";
 import "../../styles/results.css";
 
-/** The bar over the part, while it can show a result. It says what the colors show, for which load case and how. */
+/** The bar over the part of a study with a result. It says what the colors show, for which load case and how. */
 export function ResultBar() {
   const { select } = useWorkspace();
-  return useWorkspaceState(select.resultOnPart) ? <ResultControls /> : null;
+  return useWorkspaceState((state) => select.resultFields(state).length > 0) ? <ResultControls /> : null;
 }
 
 /** What gives way in a narrow bar, one step after the other. From the last one on, each step takes a load case out of the bar. */
@@ -29,37 +29,42 @@ const VIEW_MENU = 4;
 function ResultControls() {
   const workspace = useWorkspace();
   const { runs, viewer } = workspace;
-  const { quantities, cases, activeCaseId, bentShape, drawnFactor, resultMode, stressComponent, showDeformed, showElementEdges, hidden, busy, singleKeys } = useWorkspaceState(useMemo(() => barData(workspace), [workspace]), shallowEqual);
+  const { quantities, cases, activeCaseId, bentShape, drawnFactor, resultMode, stressComponent, showDeformed, showElementEdges, viewMode, busy, singleKeys } = useWorkspaceState(useMemo(() => barData(workspace), [workspace]), shallowEqual);
   const [scaleOpen, setScaleOpen] = useState(false);
 
-  const shown = quantities.find((quantity) => quantity.resultMode === resultMode && (quantity.stressComponent ?? stressComponent) === stressComponent) ?? quantities[0];
+  const quantity = quantities.find((item) => item.resultMode === resultMode && (item.stressComponent ?? stressComponent) === stressComponent) ?? quantities[0];
+  const colored = viewMode === "results";
+  const shown = colored && quantity ? quantity.label : viewMode === "mesh" ? "Mesh" : "Part";
   const activeCase = cases.find(({ id }) => id === activeCaseId) ?? cases[0];
   const bent = bentShape === "available" && showDeformed;
   const scaleLabel = drawnFactor === null ? "Scale" : `× ${formatDeformationFactor(drawnFactor)}`;
   const lastStep = VIEW_MENU + Math.max(0, cases.length - 1);
-  const { ref, step, keepFocus } = useFittingStep(lastStep, JSON.stringify([shown?.id, cases, activeCaseId, bent && scaleLabel, hidden]));
+  const { ref, step, keepFocus } = useFittingStep(lastStep, JSON.stringify([shown, cases, activeCaseId, bent && scaleLabel]));
   const { inBar, inMenu } = placedCases(cases, activeCase, cases.length - Math.max(0, step - VIEW_MENU));
   // The scale of the bent shape can outlast the button that opened it.
   useEffect(() => { if (!scaleOpen) keepFocus.restore(); }, [keepFocus, scaleOpen]);
 
-  const showResult = (viewMode: "results" | "model") => viewer.setViewer({ viewMode });
   const showCase = (id: string) => {
-    showResult("results");
+    viewer.setPlainView(null);
     void runs.showVariant(id);
   };
   const key = (letter: string) => (singleKeys ? letter : undefined);
   const titled = (title: string, letter: string) => (singleKeys ? `${title} (${letter})` : title);
   const figures = (item: ResultCase) => [step < TWO_FIGURES || (step < NO_FIGURES && (item === activeCase || item.worst)) ? item.safetyFactor : null, item.worst ? "worst" : null].filter(Boolean).join(" ");
 
-  const quantityItems = () => quantities.map((quantity): PopupMenuItem => ({
-    id: quantity.id,
-    label: quantity.label,
-    detail: quantity.detail,
-    role: "menuitemradio",
-    checked: quantity === shown,
-    shortcut: quantity.shortcut && key(quantity.shortcut),
-    run: () => viewer.showQuantity(quantity)
-  }));
+  const shownItems = (): PopupMenuItem[] => [
+    ...quantities.map((item): PopupMenuItem => ({
+      id: item.id,
+      label: item.label,
+      detail: item.detail,
+      role: "menuitemradio",
+      checked: colored && item === quantity,
+      shortcut: item.shortcut && key(item.shortcut),
+      run: () => viewer.showQuantity(item)
+    })),
+    { id: "part", label: "Part", detail: "Without its result", role: "menuitemradio", checked: viewMode === "model", run: () => viewer.setPlainView("model") },
+    { id: "mesh", label: "Mesh", detail: "Without its result", role: "menuitemradio", checked: viewMode === "mesh", run: () => viewer.setPlainView("mesh") }
+  ];
   const caseItems = () => inMenu.map((item): PopupMenuItem => ({
     id: item.id,
     label: item.name,
@@ -71,8 +76,7 @@ function ResultControls() {
   const viewItems = (): PopupMenuItem[] => [
     ...(bentShape ? [{ id: "bent", label: "Bent shape", role: "menuitemcheckbox", checked: bent, shortcut: key("B"), unavailable: bentShape === "blocked" ? PREVIEW_GEOMETRY_WARNING : undefined, run: viewer.toggleDeformed } as const] : []),
     ...(bent ? [{ id: "scale", label: "Scale of the bent shape", detail: scaleLabel, run: () => setScaleOpen(true) }] : []),
-    { id: "mesh", label: "Mesh", role: "menuitemcheckbox", checked: showElementEdges, shortcut: key("E"), run: viewer.toggleElementEdges },
-    { id: "hide", label: "Hide the result", run: () => showResult("model") }
+    { id: "mesh", label: "Mesh", role: "menuitemcheckbox", checked: showElementEdges, shortcut: key("E"), run: viewer.toggleElementEdges }
   ];
   const caseMenu = () => {
     // Without a tab beside it, the button stands for the shown case. With one, the worst has a tab too.
@@ -92,12 +96,10 @@ function ResultControls() {
   return (
     <>
       <div className={["result-bar", step >= SHORT_NAMES ? "short" : "", step === lastStep ? "tight" : ""].filter(Boolean).join(" ")} ref={ref} role="group" aria-label="What the part shows" aria-busy={busy || undefined} title={busy ? REPORT_CAPTURE_BUSY_TITLE : undefined} onFocus={keepFocus.remember} onClickCapture={keepFocus.remember} onBlur={keepFocus.forget}>
-        {hidden || quantities.length < 2 || !shown ? <span className="result-bar-name">{hidden ? "Result hidden" : shown?.label}</span> : (
-          <MenuButton className="result-bar-menu" label={`Colors show: ${shown.label}`} menuLabel="Colors show" items={quantityItems} disabled={busy}>
-            <span>{shown.label}</span>
-            <ChevronDown size={14} aria-hidden="true" />
-          </MenuButton>
-        )}
+        <MenuButton className="result-bar-menu" label={`Colors show: ${shown}`} menuLabel="Colors show" items={shownItems} disabled={busy}>
+          <span>{shown}</span>
+          <ChevronDown size={14} aria-hidden="true" />
+        </MenuButton>
         {activeCase ? (
           <div className="result-bar-cases" role="group" aria-label="Load case">
             {inBar.map((item) => {
@@ -113,9 +115,9 @@ function ResultControls() {
             {inMenu.length ? caseMenu() : null}
           </div>
         ) : null}
-        <div className="result-bar-end" role="group" aria-label="How the part is drawn">
-          {hidden ? <button type="button" disabled={busy} onClick={() => showResult("results")}>Show the result</button> : step >= VIEW_MENU ? (
-            <MenuButton className="result-bar-menu" label="View: bent shape, mesh, hide" menuLabel="View" items={viewItems} disabled={busy}>
+        {colored ? <div className="result-bar-end" role="group" aria-label="How the part is drawn">
+          {step >= VIEW_MENU ? (
+            <MenuButton className="result-bar-menu" label="View: bent shape, mesh" menuLabel="View" items={viewItems} disabled={busy}>
               <span>View</span>
               <ChevronDown size={14} aria-hidden="true" />
             </MenuButton>
@@ -131,10 +133,9 @@ function ResultControls() {
                 </button>
               ) : null}
               <button type="button" aria-pressed={showElementEdges} aria-keyshortcuts={key("E")} title={titled("Draw the edges of the elements over the colors", "E")} disabled={busy} onClick={viewer.toggleElementEdges}>Mesh</button>
-              <button type="button" title="Show the part without its result" disabled={busy} onClick={() => showResult("model")}>Hide</button>
             </>
           )}
-        </div>
+        </div> : null}
       </div>
       {scaleOpen && bent ? <BentScale onClose={() => setScaleOpen(false)} /> : null}
     </>
@@ -147,7 +148,7 @@ function barData({ select }: Workspace) {
     cases: select.cases(state),
     activeCaseId: select.resultData(state)?.activeVariantId,
     bentShape: select.bentShape(state),
-    hidden: state.viewer.viewMode !== "results",
+    viewMode: select.viewMode(state),
     busy: state.exports.capturing,
     singleKeys: state.preferences.singleKeyShortcuts,
     drawnFactor: drawnFactorOf(state, select),

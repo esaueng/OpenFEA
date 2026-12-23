@@ -4,6 +4,7 @@ import { harmonicSummary } from "../newAnalysisFixtures";
 import { selectedCanonicalResultFields, selectedResultExportFilename } from "../report/selectedResultExport";
 import { createExportController, STALE_RESULTS_EXPORT_MESSAGE, nearestFrameIndex, selectedStateForExport } from "./exportController";
 import { buildReportData } from "./exportTools";
+import { withPlainView } from "./navigation";
 import { resultSessionReducer } from "./resultSession";
 import { runInputsSignature } from "./runInputs";
 import { activeStudyOf, dynamicResults, logOf, runtimeFor, sampleWorkspace, settled, staticResults } from "./testSupport";
@@ -17,7 +18,7 @@ vi.mock("./exportTools", async (importOriginal) => {
 const PNG = `data:image/png;base64,${btoa("png")}`;
 
 async function workspace({ dynamic = false } = {}) {
-  const opened = await sampleWorkspace(dynamic ? "dynamic_structural" : "static_stress", { navigation: { activeStep: "results" }, viewer: { viewMode: "results" } });
+  const opened = await sampleWorkspace(dynamic ? "dynamic_structural" : "static_stress", { navigation: { activeStep: "results" } });
   const study = studyOf(opened)!;
   const signature = runInputsSignature(opened.document.project!, study, opened.document.displayModel);
   const session = { runId: "run-1", elapsedMs: 900, inputsSignature: signature, outdatedBy: null };
@@ -55,18 +56,18 @@ describe("exports", () => {
     expect(store.getState().exports.png).toEqual({ busy: false, error: null });
   });
 
-  describe("while the result is hidden", () => {
+  describe("while the part is shown without its result", () => {
     /** The view follows the store some frames later, as the 3D scene does. */
     async function hidden(follows = true) {
       const context = await workspace();
-      const { store, exports } = context;
-      store.update((state) => patchSlice(state, "viewer", { viewMode: "model" }));
+      const { store, exports, select } = context;
+      store.update((state) => withPlainView(state, "model"));
       exports.viewReady("model");
       let inScene = "model";
       let frames = 0;
       vi.stubGlobal("requestAnimationFrame", (callback: () => void) => {
         frames += 1;
-        if (follows && frames === 5) exports.viewReady(inScene = store.getState().viewer.viewMode);
+        if (follows && frames === 5) exports.viewReady(inScene = select.viewMode(store.getState()));
         setTimeout(callback);
       });
       const taken: string[] = [];
@@ -75,9 +76,9 @@ describe("exports", () => {
     }
 
     test("a PNG shows the result again and waits until it is in the scene", async () => {
-      const { store, exports, saved, taken } = await hidden();
+      const { store, select, exports, saved, taken } = await hidden();
       await exports.exportPng();
-      expect(store.getState().viewer.viewMode).toBe("results");
+      expect(select.viewMode(store.getState())).toBe("results");
       expect(store.getState().exports.png.error).toBeNull();
       expect(taken).toEqual(["results"]);
       expect(saved).toHaveLength(1);
@@ -85,9 +86,9 @@ describe("exports", () => {
     });
 
     test("so does a report", async () => {
-      const { store, exports, services } = await hidden();
+      const { store, select, exports, services } = await hidden();
       let viewMode: string | undefined;
-      services.captureResultViews.mockImplementation(async () => { viewMode = store.getState().viewer.viewMode; return {}; });
+      services.captureResultViews.mockImplementation(async () => { viewMode = select.viewMode(store.getState()); return {}; });
       await exports.generateReport();
       expect(store.getState().exports.report.error).toBeNull();
       expect(viewMode).toBe("results");
@@ -151,7 +152,7 @@ describe("exports", () => {
     test.each<[string, Parameters<typeof exporting>[0]]>([
       ["another result", ({ store }) => store.update((state) => patchSlice(state, "viewer", { resultMode: "displacement" }))],
       ["another frame", ({ store }) => store.update((state) => patchSlice(state, "playback", { frameIndex: 3, framePosition: 3 }))],
-      ["the model", ({ store }) => store.update((state) => patchSlice(state, "viewer", { viewMode: "model" }))],
+      ["the model", ({ store }) => store.update((state) => withPlainView(state, "model"))],
       ["a new run", ({ store }) => {
         const studyId = activeStudyOf({ store }).id;
         store.update((state) => ({ ...state, results: resultSessionReducer(state.results, { type: "completed", studyId, runId: "run-2", bundle: dynamicResults("run-2"), inputsSignature: "A", currentSignature: "A", elapsedMs: 1 }) }));

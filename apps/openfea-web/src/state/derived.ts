@@ -20,7 +20,7 @@ import { rebaseSafetyFactorFields, rebaseSafetyFactorSummary, resolveSafetyFacto
 import { sectionContours as sectionContoursFor } from "../sectionContours";
 import { displayModelForUnits, formatResultMetric, resultFieldForUnits, resultSummaryForUnits, type UnitSystem } from "../unitDisplay";
 import { workspaceNoticeFor } from "../workspaceNotice";
-import type { PrintLayerOrientation, ResultMode } from "../workspaceViewTypes";
+import type { PrintLayerOrientation, ResultMode, ViewMode } from "../workspaceViewTypes";
 import { answerFor, goalOf } from "./answer";
 import { answerButtons, type AnswerButton } from "./answerActions";
 import { answerStrip } from "./answerStrip";
@@ -249,8 +249,11 @@ export function createWorkspaceSelectors() {
     }
   );
 
-  /** Whether the open step shows a result, or could: it can be hidden. */
-  const resultOnPart = (state: WorkspaceState) => state.navigation.activeStep === "results" && resultFields(state).length > 0;
+  /** Once a study has a result its part shows it in every section. A result without a surface has nothing to draw there: only Results says so. */
+  const viewMode = (state: WorkspaceState): ViewMode => {
+    const drawn = resultFields(state).length > 0 && (state.navigation.activeStep === "results" || resultData(state)?.surfaceMesh !== undefined);
+    return state.viewer.plainViews[state.document.activeStudyId ?? ""] ?? (drawn ? "results" : "model");
+  };
   const quantities = createSelector(
     (state: WorkspaceState) => [resultData(state)?.summary ?? null, resultFields(state), state.viewer.stressComponent],
     (summary, fields, stressComponent) => (summary ? resultQuantities(summary, fields, stressComponent) : NO_QUANTITIES)
@@ -390,7 +393,7 @@ export function createWorkspaceSelectors() {
     safetyFactorBasis, basisSummary, basisFields, resultSummaryForUi, resultFieldsForUi, resultPeaks,
     frameIndexes, visualFramePosition, visualOrdinalPosition, visibleFields, playbackCacheKey,
     activeResultSelection, resultDisplayEligible, canonicalField, colorScaleKey, colorScale, resolvedProbes, sectionContours, automaticDeformationFactor,
-    resultOnPart, quantities, cases, bentShape, showsModes,
+    viewMode, quantities, cases, bentShape, showsModes,
     modelBodyIds, readiness, answer, outline, next, missingRunItems, naturalFrequencies, canRun, canUndo, canRedo, runError, meshError, runProgress, notice, strip, answerActions, panelActions, reportDisabled,
     assignedFaceTints, loadMarkers, resultLoadMarkers, holeWallPicking, supportMarkers, printLayerOrientation, meshPreviewSurface
   };

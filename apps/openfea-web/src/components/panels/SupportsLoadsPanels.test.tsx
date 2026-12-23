@@ -72,7 +72,7 @@ function renderPanel(activeStep: StepId, overrides: Partial<Parameters<typeof Ri
       displayModel={displayModel}
       study={study}
       selectedFace={null}
-      viewMode="model"
+      meshShown={false}
       showDimensions={false}
       resultSummary={resultSummary}
       runProgress={0}
@@ -90,7 +90,7 @@ function renderPanel(activeStep: StepId, overrides: Partial<Parameters<typeof Ri
       onUploadModel={vi.fn()}
       onSampleModelChange={vi.fn()}
       onSampleAnalysisTypeChange={vi.fn()}
-      onViewModeChange={vi.fn()}
+      onShowMesh={vi.fn()}
       onToggleDimensions={vi.fn()}
       onAssignMaterial={vi.fn()}
       onAddSupport={vi.fn()}

@@ -37,7 +37,6 @@ const UI = {
   selectedFaceId: null,
   selectedLoadPoint: null,
   selectedPayloadObject: null,
-  viewMode: "model",
   themeMode: "dark",
   resultMode: "stress",
   showDeformed: false,

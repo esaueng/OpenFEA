@@ -84,7 +84,7 @@ export interface CadViewerProps extends Partial<LegendScaleActions> {
   /** View toolbar actions (plan 035, increment 3). */
   onFitView?: () => void;
   onToggleDimensions?: () => void;
-  onViewModeChange?: (mode: ViewMode) => void;
+  onShowMesh?: (show: boolean) => void;
   onSectionPlaneChange?: (plane: SectionPlaneState) => void;
   fitSignal: number;
   viewAxis: RotationAxis | null;

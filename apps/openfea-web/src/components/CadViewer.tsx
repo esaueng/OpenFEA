@@ -99,9 +99,7 @@ export function CadViewer(props: CadViewerProps) {
       window.clearTimeout(expiry);
     };
   }, [scenePainted]);
-  const effectiveViewMode: ViewMode = props.activeStep === "results"
-    ? props.viewMode === "results" && props.resultsEligible ? "results" : "model"
-    : props.viewMode === "mesh" ? "mesh" : "model";
+  const effectiveViewMode: ViewMode = props.viewMode === "results" && !props.resultsEligible ? "model" : props.viewMode;
   const suppressPlaybackOverlays = props.resultPlaybackPlaying;
   const showDimensionOverlay = shouldShowDimensionOverlay(props.showDimensions, effectiveViewMode) && !suppressPlaybackOverlays;
   const viewerDpr = props.resultPlaybackPlaying || viewerInteracting ? VIEWER_ACTIVE_DPR_RANGE : VIEWER_IDLE_DPR_RANGE;
@@ -390,12 +388,12 @@ export function CadViewer(props: CadViewerProps) {
         showDimensions={props.showDimensions}
         sectionPlane={props.sectionPlane}
         sectionNote={effectiveViewMode === "results" ? props.sectionNote : undefined}
-        meshShown={props.activeStep === "results" ? null : props.viewMode === "mesh"}
+        meshShown={props.resultFields.length ? null : props.viewMode === "mesh"}
         onCameraView={(view) => setGizmoViewRequest((request) => ({ view: view === "iso" ? VIEWER_ISOMETRIC_GIZMO_VIEW : view, signal: request.signal + 1 }))}
         onProjectionModeChange={props.onProjectionModeChange}
         onFitView={props.onFitView}
         onToggleDimensions={props.onToggleDimensions}
-        onToggleMesh={() => props.onViewModeChange?.(props.viewMode === "mesh" ? "model" : "mesh")}
+        onToggleMesh={() => props.onShowMesh?.(props.viewMode !== "mesh")}
         onSectionPlaneChange={props.onSectionPlaneChange}
       />
       {effectiveViewMode === "results" && (

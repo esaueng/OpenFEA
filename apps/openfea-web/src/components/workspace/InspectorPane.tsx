@@ -46,7 +46,7 @@ function panelData({ select }: Workspace): (state: WorkspaceState) => Omit<Panel
       openEntryId: navigation.openEntry?.id ?? null,
       next: select.next(state),
       selectedFace: select.selectedFace(state),
-      viewMode: viewer.viewMode,
+      meshShown: select.viewMode(state) === "mesh",
       selectedModeIndex: viewer.modeIndex,
       showDimensions: viewer.showDimensions,
       sectionPlane: viewer.sectionPlane,
@@ -147,7 +147,7 @@ function panelHandlers(workspace: Workspace): Omit<PanelHandlers, "onSampleModel
 
     onFitView: viewer.fitDefaultView,
     onRotateModel: viewer.viewAlong,
-    onViewModeChange: (viewMode) => viewer.setViewer({ viewMode }),
+    onShowMesh: (show) => viewer.setPlainView(show ? "mesh" : null),
     onSectionPlaneChange: (sectionPlane) => viewer.setViewer({ sectionPlane }),
     onHighlightBody: (highlightedBodyId) => viewer.setViewer({ highlightedBodyId }),
     onShowWorstMeshElementsChange: (showWorstMeshElements) => viewer.setViewer({ showWorstMeshElements }),

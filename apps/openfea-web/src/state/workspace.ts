@@ -141,7 +141,7 @@ export function createWorkspace({ opened = null, storage = createProjectStorage(
           goToStep: selection.goToStep,
           changeResultView(key) {
             const state = store.getState();
-            const command = select.resultOnPart(state) ? resultViewCommands({ runs, select, selection, viewer }, state).find(({ shortcut }) => shortcut?.toLowerCase() === key) : undefined;
+            const command = resultViewCommands({ runs, select, viewer }, state).find(({ shortcut }) => shortcut?.toLowerCase() === key);
             if (command && !command.unavailable) command.run();
             return Boolean(command);
           },

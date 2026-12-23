@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import { newConnection } from "../connections";
 import { faceSelectionForFace } from "../namedSelections";
 import { createDocumentActions } from "./documentActions";
+import { withPlainView } from "./navigation";
 import { createSelectionActions } from "./selectionActions";
 import { activeStudyOf, logOf, runtimeFor, sampleWorkspace, sessionFor, staticResults } from "./testSupport";
 import { resultSessionReducer } from "./resultSession";
@@ -195,17 +196,30 @@ describe("joining two bodies", () => {
 });
 
 describe("steps", () => {
-  test("another step starts without a selection and shows its own view", async () => {
-    const { store, selection, selected, face } = await workspace();
+  test("another step starts without a selection", async () => {
+    const { selection, selected, face } = await workspace();
     selection.pickFace(face("face-web-front"));
     selection.goToStep("results");
     expect(selected().primaryFaceId).toBeNull();
-    expect(store.getState().viewer.viewMode).toBe("results");
-    selection.goToStep("loads");
-    expect(store.getState().viewer.viewMode).toBe("model");
-    store.update((state) => patchSlice(state, "viewer", { viewMode: "mesh" }));
+  });
+
+  test("every step shows the result, until the user looks at the part or its mesh instead", async () => {
+    const { store, select, selection, documents } = await workspace();
+    const { id } = activeStudyOf({ store });
+    const shown = () => select.viewMode(store.getState());
+    expect(shown()).toBe("model");
+    store.update((state) => ({ ...state, results: resultSessionReducer({}, { type: "completed", studyId: id, runId: "run-1", bundle: staticResults("run-1"), inputsSignature: "a", currentSignature: "a", elapsedMs: 1 }) }));
+    const inEverySection = (["model", "loads", "results"] as const).map((step) => [selection.goToStep(step), shown()]);
+    expect(inEverySection).toEqual([[true, "results"], [true, "results"], [true, "results"]]);
+    store.update((state) => withPlainView(state, "mesh"));
     selection.goToStep("supports");
-    expect(store.getState().viewer.viewMode).toBe("mesh");
+    expect(shown()).toBe("mesh");
+    documents.duplicateStudy(id);
+    expect(shown()).toBe("model");
+    documents.activateStudy(id);
+    expect(shown()).toBe("mesh");
+    store.update((state) => withPlainView(state, null));
+    expect(shown()).toBe("results");
   });
 });
 

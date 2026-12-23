@@ -171,18 +171,17 @@ function additionCommands({ selection, viewer }: Workspace, study: Study): Works
   ];
 }
 
-/** What the bar over the part does. Their keys act while a result is on the part. Each brings a hidden result back, so that its effect is seen. */
-export function resultViewCommands({ runs, select, selection, viewer }: Pick<Workspace, "runs" | "select" | "selection" | "viewer">, state: WorkspaceState): WorkspaceCommand[] {
+/** What the bar over the part does. Each brings the result back on the part, so that its effect is seen. */
+export function resultViewCommands({ runs, select, viewer }: Pick<Workspace, "runs" | "select" | "viewer">, state: WorkspaceState): WorkspaceCommand[] {
   if (!select.resultFields(state).length) return [];
-  const { resultMode, showDeformed, showElementEdges, viewMode } = state.viewer;
+  const { resultMode, showDeformed, showElementEdges } = state.viewer;
   const unavailable = state.exports.capturing ? REPORT_CAPTURE_BUSY_TITLE : undefined;
   const command = ({ run, ...rest }: Omit<WorkspaceCommand, "group">): WorkspaceCommand => ({
     group: "Results",
     unavailable,
     ...rest,
     run: () => {
-      if (!selection.goToStep("results")) return;
-      viewer.setViewer({ viewMode: "results" });
+      viewer.setPlainView(null);
       run();
     }
   });
@@ -194,7 +193,7 @@ export function resultViewCommands({ runs, select, selection, viewer }: Pick<Wor
   const toLimit = Boolean(control?.limit) && control?.range !== "limit";
   const scaleSettled = !toLimit && control?.range === "result" ? "The colors already span this result" : undefined;
   const fixedScale = resultMode === "safety_factor";
-  const hidden = !select.resultOnPart(state) || viewMode !== "results";
+  const shown = select.viewMode(state) === "results";
   return [
     ...select.quantities(state).map((quantity) => {
       const { id, label, shortcut } = quantity;
@@ -207,7 +206,7 @@ export function resultViewCommands({ runs, select, selection, viewer }: Pick<Wor
     ...(select.bentShape(state) === "available" ? [command({ id: "deformed", label: showDeformed ? "Hide the bent shape" : "Show the bent shape", keywords: "deformed deformation displacement", shortcut: "B", run: viewer.toggleDeformed })] : []),
     command({ id: "result-mesh", label: showElementEdges ? "Hide the mesh on the result" : "Show the mesh on the result", keywords: "element edges wireframe", shortcut: "E", run: viewer.toggleElementEdges }),
     ...(fixedScale && scaleSettled ? [] : [command({ id: "scale-end", label: toLimit ? `Color up to the ${control!.limit!.name.toLowerCase()}` : fixedScale ? "Use the fixed scale" : "Color the range of this result", keywords: "scale legend strength yield goal limit", shortcut: "R", unavailable: unavailable ?? scaleSettled, run: () => viewer.setScaleEnd(toLimit ? "limit" : "result") })]),
-    command({ id: "hide-result", label: hidden ? "Show the result" : "Hide the result", keywords: "plain part", run: () => viewer.setViewer({ viewMode: hidden ? "results" : "model" }) })
+    command({ id: "plain-part", label: shown ? "Show the part without its result" : "Show the result", keywords: "hide plain", run: () => viewer.setPlainView(shown ? "model" : null) })
   ];
 }
 
@@ -224,13 +223,14 @@ function resultCommands({ exports, playback, select, selection }: Workspace, sta
 }
 
 function viewCommands({ select, viewer }: Workspace, state: WorkspaceState): WorkspaceCommand[] {
-  const { showDimensions, projectionMode, sectionPlane, viewMode } = state.viewer;
+  const { showDimensions, projectionMode, sectionPlane } = state.viewer;
+  const meshShown = select.viewMode(state) === "mesh";
   return [
     { id: "fit", label: "Fit the part in the view", group: "View", keywords: "home reset zoom isometric", shortcut: "H", run: viewer.fitDefaultView },
     ...(["x", "y", "z"] as const).map((axis): WorkspaceCommand => ({ id: `view:${axis}`, label: `Look along ${axis.toUpperCase()}`, group: "View", keywords: "front side top camera", run: () => viewer.viewAlong(axis) })),
     { id: "projection", label: projectionMode === "perspective" ? "Use parallel projection" : "Use perspective", group: "View", keywords: "orthographic camera", run: () => viewer.setViewer({ projectionMode: projectionMode === "perspective" ? "orthographic" : "perspective" }) },
     { id: "section", label: sectionPlane.enabled ? "Remove the section cut" : "Cut the part open", group: "View", keywords: "section plane inside clip", run: () => viewer.setViewer({ sectionPlane: { ...sectionPlane, enabled: !sectionPlane.enabled } }) },
-    ...(select.resultOnPart(state) ? [] : [{ id: "mesh-view", label: viewMode === "mesh" ? "Hide the mesh" : "Show the mesh", group: "View", keywords: "elements wireframe", run: () => viewer.setViewer({ viewMode: viewMode === "mesh" ? "model" : "mesh" }) } as const]),
+    { id: "mesh-view", label: meshShown ? "Hide the mesh" : "Show the mesh", group: "View", keywords: "elements wireframe", run: () => viewer.setPlainView(meshShown ? null : "mesh") },
     { id: "dimensions", label: showDimensions ? "Hide dimensions" : "Show dimensions", group: "View", keywords: "size measure", run: viewer.toggleDimensions }
   ];
 }

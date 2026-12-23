@@ -14,7 +14,7 @@ import { deleteCustomMaterialFromProject, saveCustomMaterialInProject } from "./
 import { addLoadToStudy, removeLoadFromStudy, updateLoadInStudy } from "./loadCommands";
 import { assignMaterialInStudy } from "./materialCommands";
 import { setMeshSizingInStudy, type MeshSizing } from "./meshCommands";
-import { openStep, withDefaultView } from "./navigation";
+import { withDefaultView } from "./navigation";
 import { activeStudy, commitProject, redoDocument, replaceStudy, studyById, undoDocument } from "./projectDocument";
 import { meshInputsSignature, setupFingerprint } from "./runInputs";
 import { say, stateOf, type WorkspaceRuntime } from "./runtime";
@@ -69,7 +69,7 @@ export function createDocumentActions(runtime: WorkspaceRuntime) {
       if (!project || !displayModel) return state;
       const study = newStudy(type, project, displayModel);
       const next = { ...state, document: addStudyToDocument(state.document, study, "Add study") };
-      return withMessage(openStep(next, displayModel.bodyCount > 0 ? "material" : "model"), `${study.name} study added.`);
+      return withMessage(patchSlice(next, "navigation", { activeStep: displayModel.bodyCount > 0 ? "material" : "model" }), `${study.name} study added.`);
     }));
   }
 

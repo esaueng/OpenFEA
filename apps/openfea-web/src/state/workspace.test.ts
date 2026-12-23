@@ -1404,7 +1404,7 @@ describe("shortcuts", () => {
     input.remove();
   });
 
-  test("single keys change how a result is shown, and only while it is on the part", async () => {
+  test("single keys change how a result is shown, in every section of a study that has one", async () => {
     const { workspace, solver } = start();
     await workspace.projects.loadSample();
     await solve(workspace, solver);
@@ -1431,12 +1431,16 @@ describe("shortcuts", () => {
     workspace.toggleSingleKeyShortcuts();
     press("e");
     workspace.toggleSingleKeyShortcuts();
+    expect(viewer().showElementEdges).toBe(true);
     workspace.selection.goToStep("loads");
     press("e");
-    expect(viewer().showElementEdges).toBe(true);
+    expect(viewer().showElementEdges).toBe(false);
     // B used to go back one section.
     press("b");
     expect(workspace.store.getState().navigation.activeStep).toBe("loads");
+    workspace.store.update((state) => ({ ...state, results: {} }));
+    press("e");
+    expect(viewer().showElementEdges).toBe(false);
   });
 
   test("the comma and the full stop walk the load cases of a result", async () => {

@@ -14,7 +14,7 @@ import type { StepId } from "../../state/steps";
 import type { NextSection } from "../../state/outline";
 import type { SupportOptions } from "../../supportEntries";
 import { type LoadApplicationPoint, type LoadDirectionChoice, type LoadType, type PayloadLoadMetadata } from "../../loadPreview";
-import { type PayloadObjectSelection, type SectionPlaneState, type ViewMode } from "../../workspaceViewTypes";
+import { type PayloadObjectSelection, type SectionPlaneState } from "../../workspaceViewTypes";
 import { type ResolvedResultProbe } from "../../resultSelection";
 import { type SampleAnalysisType, type SampleModelId } from "../../lib/api";
 import type { WasmMeshPhaseProgress } from "../../lib/wasmMeshing";
@@ -38,7 +38,7 @@ export interface RightPanelProps {
   displayModel: DisplayModel;
   study: Study;
   selectedFace: DisplayFace | null;
-  viewMode: ViewMode;
+  meshShown: boolean;
   selectedModeIndex?: number;
   showDimensions: boolean;
   sectionPlane?: SectionPlaneState;
@@ -118,7 +118,7 @@ export interface RightPanelProps {
   isRepairingModel?: boolean;
   onSampleModelChange?: (sample: SampleModelId) => void;
   onSampleAnalysisTypeChange?: (analysisType: SampleAnalysisType) => void;
-  onViewModeChange: (mode: ViewMode) => void;
+  onShowMesh: (show: boolean) => void;
   onSelectedModeIndexChange?: (modeIndex: number) => void;
   onToggleDimensions: () => void;
   onSectionPlaneChange?: (state: SectionPlaneState) => void;

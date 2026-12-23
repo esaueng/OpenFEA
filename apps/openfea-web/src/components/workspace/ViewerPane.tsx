@@ -60,7 +60,7 @@ function viewerData({ select, playback: player }: Workspace) {
       holeWallPicking: select.holeWallPicking(state),
       selectedPayloadObject: selection.payloadObject,
       highlightedBodyId: navigation.activeStep === "material" ? viewer.highlightedBodyId : null,
-      viewMode: viewer.captureViewMode ?? viewer.viewMode,
+      viewMode: viewer.captureViewMode ?? select.viewMode(state),
       resultsEligible: select.resultDisplayEligible(state),
       resultMode: viewer.resultMode,
       stressComponent: viewer.stressComponent,
@@ -97,8 +97,8 @@ function viewerData({ select, playback: player }: Workspace) {
       fitSignal: viewer.fitSignal,
       viewAxis: viewer.viewAxis,
       viewAxisSignal: viewer.viewAxisSignal,
-      // The report's figure of the set-up shows every load, also when it is taken from the results.
-      loadMarkers: navigation.activeStep === "results" && !viewer.captureViewMode ? select.resultLoadMarkers(state) : select.loadMarkers(state),
+      // The loads of the shown case. Where loads are set up, and in the report's figure of the set-up, all of them.
+      loadMarkers: data?.fields.length && navigation.activeStep !== "loads" && !viewer.captureViewMode ? select.resultLoadMarkers(state) : select.loadMarkers(state),
       supportMarkers: select.supportMarkers(state),
       printLayerOrientation: select.printLayerOrientation(state)
     } satisfies Partial<ViewerProps>;
@@ -114,7 +114,7 @@ function viewerHandlers({ viewer, selection, playback, exports }: Workspace) {
     onToggleDimensions: viewer.toggleDimensions,
     onColorScaleChange: viewer.setColorScale,
     onScaleEnd: viewer.setScaleEnd,
-    onViewModeChange: (viewMode) => viewer.setViewer({ viewMode }),
+    onShowMesh: (show) => viewer.setPlainView(show ? "mesh" : null),
     onSectionPlaneChange: (sectionPlane) => viewer.setViewer({ sectionPlane }),
     onProjectionModeChange: (projectionMode) => viewer.setViewer({ projectionMode }),
     onMeasureDisplayModelDimensions: (dimensions) => {

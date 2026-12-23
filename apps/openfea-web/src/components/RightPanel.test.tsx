@@ -114,7 +114,7 @@ function renderPanel(activeStep: StepId, overrides: Partial<Parameters<typeof Ri
       displayModel={displayModel}
       study={study}
       selectedFace={null}
-      viewMode="model"
+      meshShown={false}
       showDimensions={false}
       resultSummary={resultSummary}
       runProgress={0}
@@ -132,7 +132,7 @@ function renderPanel(activeStep: StepId, overrides: Partial<Parameters<typeof Ri
       onUploadModel={vi.fn()}
       onSampleModelChange={vi.fn()}
       onSampleAnalysisTypeChange={vi.fn()}
-      onViewModeChange={vi.fn()}
+      onShowMesh={vi.fn()}
       onToggleDimensions={vi.fn()}
       onAssignMaterial={vi.fn()}
       onAddSupport={vi.fn()}
@@ -1479,7 +1479,7 @@ describe("RightPanel payload mass controls", () => {
           displayModel={displayModel}
           study={study}
           selectedFace={displayModel.faces[0] ?? null}
-          viewMode="model"
+          meshShown={false}
           showDimensions={false}
           resultSummary={resultSummary}
           runProgress={0}
@@ -1495,7 +1495,7 @@ describe("RightPanel payload mass controls", () => {
           onLoadSample={vi.fn()}
           onUploadModel={vi.fn()}
           onSampleModelChange={vi.fn()}
-          onViewModeChange={vi.fn()}
+          onShowMesh={vi.fn()}
           onToggleDimensions={vi.fn()}
           onAssignMaterial={vi.fn()}
           onAddSupport={vi.fn()}
@@ -1547,7 +1547,7 @@ describe("RightPanel payload mass controls", () => {
           }]
         }}
         selectedFace={displayModel.faces[0] ?? null}
-        viewMode="model"
+        meshShown={false}
         showDimensions={false}
         resultSummary={resultSummary}
         runProgress={0}
@@ -1563,7 +1563,7 @@ describe("RightPanel payload mass controls", () => {
         onLoadSample={vi.fn()}
         onUploadModel={vi.fn()}
         onSampleModelChange={vi.fn()}
-        onViewModeChange={vi.fn()}
+        onShowMesh={vi.fn()}
         onToggleDimensions={vi.fn()}
         onAssignMaterial={vi.fn()}
         onAddSupport={vi.fn()}
@@ -1612,7 +1612,7 @@ describe("RightPanel payload mass controls", () => {
           }]
         }}
         selectedFace={displayModel.faces[0] ?? null}
-        viewMode="model"
+        meshShown={false}
         showDimensions={false}
         resultSummary={resultSummary}
         runProgress={0}
@@ -1628,7 +1628,7 @@ describe("RightPanel payload mass controls", () => {
         onLoadSample={vi.fn()}
         onUploadModel={vi.fn()}
         onSampleModelChange={vi.fn()}
-        onViewModeChange={vi.fn()}
+        onShowMesh={vi.fn()}
         onToggleDimensions={vi.fn()}
         onAssignMaterial={vi.fn()}
         onAddSupport={vi.fn()}
@@ -2086,7 +2086,7 @@ test("hides the add-load workflow while editing and restores load-row focus", ()
   // Cancelling the support form used to unmount it with nothing to focus, so
   // focus fell to <body> instead of returning to Edit support.
   expect(rightPanelSource).toContain("focusRowOfClosedForm(() => editButtonRefs.current.get(supportId))");
-  expect(rightPanelSource).toContain('aria-pressed={viewMode === "mesh"}');
+  expect(rightPanelSource).toContain('aria-pressed={meshShown}');
 });
 
 describe("2026-09 interaction review stage 0 guards", () => {
@@ -2205,8 +2205,8 @@ describe("mesh step shows the size it asks for and the mesh it made (2026-09 rev
       ...study,
       meshSettings: { preset: "medium", status: "complete", summary: { nodes: 1030, elements: 489, warnings: [], source: "wasm_gmsh", artifacts: { actualCoreModel: { model: {} } } } as Study["meshSettings"]["summary"] }
     };
-    expect(renderPanel("mesh", { study: meshed, onViewModeChange: vi.fn() })).toContain("Show mesh in viewer");
-    expect(renderPanel("mesh", { study: meshed, viewMode: "mesh", onViewModeChange: vi.fn() })).toMatch(/class="secondary wide mesh-view-toggle" aria-pressed="true">.*?Hide mesh/);
+    expect(renderPanel("mesh", { study: meshed, onShowMesh: vi.fn() })).toContain("Show mesh in viewer");
+    expect(renderPanel("mesh", { study: meshed, meshShown: true, onShowMesh: vi.fn() })).toMatch(/class="secondary wide mesh-view-toggle" aria-pressed="true">.*?Hide mesh/);
     const estimated: Study = { ...study, meshSettings: { preset: "medium", status: "complete", summary: { nodes: 10, elements: 4, warnings: [] } } };
     expect(renderPanel("mesh", { study: estimated })).not.toContain("Show mesh in viewer");
   });

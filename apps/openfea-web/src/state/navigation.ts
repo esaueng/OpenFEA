@@ -4,20 +4,20 @@ import type { StepId } from "./steps";
 import { trackUsage } from "../analytics";
 import { selectionFaceIds, workingSelectionForNamedSelection } from "../namedSelections";
 import type { EntryKind } from "./outline";
-import { EMPTY_SELECTION, patchSlice, type SelectionState, type WorkspaceState } from "./workspaceState";
+import { EMPTY_SELECTION, patchSlice, type PlainView, type SelectionState, type WorkspaceState } from "./workspaceState";
 
-/** Opens a step and the view that belongs to it. */
-export function openStep(state: WorkspaceState, step: StepId): WorkspaceState {
-  const viewMode = step === "results" ? "results" : step !== "model" && state.viewer.viewMode === "results" ? "model" : state.viewer.viewMode;
-  if (step === state.navigation.activeStep && viewMode === state.viewer.viewMode) return state;
-  return patchSlice(patchSlice(state, "navigation", { activeStep: step }), "viewer", { viewMode });
+/** Shows the part or its mesh in every section of a study; null shows the result again, or the part while there is none. */
+export function withPlainView(state: WorkspaceState, view: PlainView | null, studyId = state.document.activeStudyId): WorkspaceState {
+  if (!studyId || (state.viewer.plainViews[studyId] ?? null) === view) return state;
+  const { [studyId]: _left, ...others } = state.viewer.plainViews;
+  return patchSlice(state, "viewer", { plainViews: view ? { ...others, [studyId]: view } : others });
 }
 
 /** Leaves the current step, or the entry open in it. A face picked for one step is not a target for the next. */
 export function navigateToStep(state: WorkspaceState, step: StepId): WorkspaceState {
   const { activeStep, openEntry } = state.navigation;
   if (step === activeStep && !openEntry) return state;
-  return openStep({ ...state, navigation: { ...state.navigation, openEntry: null }, selection: EMPTY_SELECTION }, step);
+  return { ...state, navigation: { ...state.navigation, activeStep: step, openEntry: null }, selection: EMPTY_SELECTION };
 }
 
 /** Opens the editor of a support or load and marks its faces in the viewer. */

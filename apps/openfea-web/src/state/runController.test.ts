@@ -29,7 +29,7 @@ describe("a run", () => {
     await solver.emit({ type: "complete", message: "Simulation complete.", elapsedMs: 4200 });
     expect(store.getState().run.active).toBeNull();
     expect(store.getState().navigation.activeStep).toBe("results");
-    expect(store.getState().viewer.viewMode).toBe("results");
+    expect(select.viewMode(store.getState())).toBe("results");
     // The measured time is kept, so a report can state it.
     expect(sessionFor({ store })).toMatchObject({ runId: "run-local-1", elapsedMs: 4200, outdatedBy: null });
     expect(solver.isListening()).toBe(false);
