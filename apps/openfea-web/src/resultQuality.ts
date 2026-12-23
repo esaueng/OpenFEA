@@ -1,17 +1,17 @@
 import { LOAD_DIAGNOSTIC_IDS } from "@openfea/core-adapter";
 import { SIGNIFICANT_RELATIVE_RESIDUAL, classifyResultProvenance, isBucklingResultSummary, isModalResultSummary, isModeShapeResultSummary, isStructuralResultSummary, isThermalResultSummary } from "@openfea/schema";
-import type { DisplayModel, FailureAssessment, FrequencyResponseSummary, ModalMassParticipation, NonlinearSummary, ResultSummary, SolveRecord, StructuralResultSummary, Study } from "@openfea/schema";
+import type { DisplayModel, FrequencyResponseSummary, ModalMassParticipation, NonlinearSummary, ResultSummary, SolveRecord, StructuralResultSummary, Study } from "@openfea/schema";
 import { drivenByImposedMotion } from "@openfea/study-core";
 import { formatPercent } from "./meshConvergenceAnalysis";
 import { MODAL_DIRECTIONS, cumulativeParticipation } from "./modalMassParticipation";
-import { resultTierChip } from "./resultProvenance";
-import { joinWords, lowerFirst } from "./textCase";
+import { INVALID_REACTION_WARNING, hasInvalidReactionForce, hasUnavailableReactionDiagnostic, resultTierChip } from "./resultProvenance";
+import { joinWords } from "./textCase";
 import { formatResultMetric, formatResultNumber, lengthForUnits, type UnitSystem } from "./unitDisplay";
 
 export type QualityStatus = "pass" | "check" | "concern";
 
 export interface QualityLine {
-  id: "source" | "record" | "mesh" | "shape" | "equilibrium" | "residual" | "displacement_size" | "stress_jump" | "energy_error" | "convergence" | "peak_location" | "time_step" | "modes" | "effective_mass" | "load_applied" | "load_carried" | "contact" | "contact_settled" | "peak_in_sweep";
+  id: "source" | "record" | "mesh" | "shape" | "equilibrium" | "residual" | "displacement_size" | "stress_jump" | "energy_error" | "convergence" | "peak_location" | "time_step" | "modes" | "effective_mass" | "load_applied" | "load_carried" | "contact" | "contact_settled" | "peak_in_sweep" | "partly_solved" | "reaction";
   label: string;
   value: string;
   status: QualityStatus;
@@ -33,8 +33,6 @@ export interface ResultQualityInput {
   /** What finer meshes say of a static study, which only its answer knows. */
   meshes?: QualityLine;
 }
-
-export const QUALITY_STATUS_LABEL: Record<QualityStatus, string> = { pass: "Pass", check: "Check", concern: "Concern" };
 
 /** Upper limits for pass and check; anything above the second is a concern. */
 export const LIMITS = {
@@ -63,7 +61,7 @@ export function assessResultQuality(input: ResultQualityInput): ResultQuality {
     return { id: "source", label: "Result source", value: chip.label, status, detail: chip.description };
   };
   // Mesh and solver checks say nothing about a result that is not a solve of this part.
-  if (tier !== "production_fea" && tier !== "imported_file") return finish([sourceLine("concern")]);
+  if (tier !== "production_fea" && tier !== "imported_file") return finish([sourceLine("concern"), ...warningLines(summary, input.study)]);
   const record = summary.solveRecord;
   const lines = [
     ...(tier === "imported_file" ? [sourceLine("check")] : []),
@@ -72,6 +70,7 @@ export function assessResultQuality(input: ResultQualityInput): ResultQuality {
     ...(isModalResultSummary(summary) && summary.massParticipation?.modes.length ? [effectiveMassLine(summary.massParticipation)] : []),
     ...displacementSizeLines(input),
     ...loadNoteLines(summary),
+    ...warningLines(summary, input.study),
     ...(isStructuralResultSummary(summary) && summary.nonlinear ? nonlinearLines(summary.nonlinear) : []),
     ...(isStructuralResultSummary(summary) && summary.frequencyResponse ? [sweepLine(summary.frequencyResponse)] : []),
     ...(input.study.type === "static_stress" ? (input.meshes ? [input.meshes] : []) : [notCompared(summary)])
@@ -96,6 +95,14 @@ function finish(lines: QualityLine[]): ResultQuality {
     ? "All checks passed"
     : [concerns ? count(concerns, "concern") : "", checks ? `${count(checks, "item")} to check` : ""].filter(Boolean).join(", ");
   return { status, headline, lines };
+}
+
+/** What the solve warned of, apart from what its record measures. */
+function warningLines(summary: ResultSummary, study: Study): QualityLine[] {
+  return [
+    ...(summary.diagnostics ?? []).filter(({ id }) => id === "partial-convergence").map(({ message }): QualityLine => ({ id: "partly_solved", label: "Solution found", value: "Only partly", status: "check", detail: message })),
+    ...(hasInvalidReactionForce(summary, study) || hasUnavailableReactionDiagnostic(summary) ? [{ id: "reaction", label: "Force at the supports", value: "Not known", status: "check", detail: INVALID_REACTION_WARNING } satisfies QualityLine] : [])
+  ];
 }
 
 function missingRecordLine(): QualityLine {
@@ -426,38 +433,6 @@ function notCompared(summary: ResultSummary): QualityLine {
       ? "Buckling factors change with the mesh, usually falling as it is refined. Solve again with a finer mesh and compare before relying on them."
       : `Peak ${isThermalResultSummary(summary) ? "heat flux" : "stress"} changes with the mesh. Solve again with a finer mesh and compare before relying on it.`;
   return { id: "convergence", label: "Mesh convergence", value: "Not checked", status: "check", detail: consequence };
-}
-
-export interface ConditionalAssessment {
-  /** `conditional`: the margin is there, but only if open checks hold. */
-  status: FailureAssessment["status"] | "conditional";
-  title: string;
-  message: string;
-}
-
-/**
- * The safety-factor statement, qualified by the result it rests on. A margin is
- * never stated outright while a check that could remove it is open; a shortfall
- * stays a shortfall, because the open checks are not a reason to dismiss it.
- */
-export function conditionalAssessment(assessment: FailureAssessment, quality: ResultQuality): ConditionalAssessment {
-  if (assessment.status === "unknown" || quality.status === "pass") return assessment;
-  const list = openCheckNames(quality);
-  const source = quality.lines.find((line) => line.id === "source");
-  if (source?.status === "concern") {
-    return { ...assessment, status: assessment.status === "pass" ? "warning" : assessment.status, title: "Safety factor not reliable", message: `${assessment.message} ${source.detail}` };
-  }
-  if (assessment.status !== "pass") {
-    return { ...assessment, message: `${assessment.message} The stress behind it is not settled yet. Still to check: ${list}.` };
-  }
-  return quality.status === "concern"
-    ? { status: "warning", title: "Safety factor not reliable yet", message: `${assessment.message} That stress cannot be relied on until this is resolved: ${list}.` }
-    : { status: "conditional", title: `${assessment.title}, if the open checks hold`, message: `${assessment.message} Still to check: ${list}.` };
-}
-
-/** The checks behind the quality status, worst first: every concern, or else every open check. */
-export function openCheckNames(quality: ResultQuality): string {
-  return joinWords(quality.lines.filter((line) => line.status === quality.status).map((line) => lowerFirst(line.label)));
 }
 
 function grade(value: number, [pass, check]: readonly [number, number]): QualityStatus {

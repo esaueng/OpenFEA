@@ -1,20 +1,18 @@
 import type { CSSProperties } from "react";
-import { AlertTriangle, Pause, Play } from "lucide-react";
+import { Pause, Play } from "lucide-react";
 import type { BucklingResultSummary, ModalResultSummary } from "@openfea/schema";
 import { MODAL_DIRECTIONS, PROJECTED_PARTICIPATION_NOTE, cumulativeParticipation, formatMassPercent, formatModalMass, formatModalMassTriple } from "../../../modalMassParticipation";
-import { BUCKLING_LIMIT_NOTE, assessBuckling, formatLoadFactor, scaledLoads } from "../../../resultAssessment";
+import { formatLoadFactor, scaledLoads } from "../../../resultAssessment";
 import { dynamicPlaybackFrames } from "../../../resultFields";
 import { frameIndexForRoundedPlaybackOrdinal, playbackOrdinalForSolverFramePosition } from "../../../resultPlaybackTimeline";
-import { solverMethodLabel } from "../../../resultProvenance";
-import { assessResultQuality, conditionalAssessment, lowEffectiveMassDirections } from "../../../resultQuality";
+import { lowEffectiveMassDirections } from "../../../resultQuality";
 import { REPORT_CAPTURE_BUSY_TITLE } from "../../../state/resultView";
-import { formatDisplayNumber, formatResultMetric, formatResultNumber, solverMethodForResult, solverRunnerLabelForResult } from "../../../unitDisplay";
-import { Collapsible, Info, Panel, SectionTitle } from "../PanelChrome";
+import { formatDisplayNumber, formatResultMetric, formatResultNumber } from "../../../unitDisplay";
+import { Collapsible, Info, SectionTitle } from "../PanelChrome";
 import type { RightPanelProps } from "../RightPanelProps";
-import { AssessmentText, ResultActions, ResultPart, ResultTier, rangeProgressPercent, resultSourceLabelForPanel } from "./ResultPanelParts";
-import { ResultTrust } from "./ResultTrust";
+import { ResultPart, RunDetails, rangeProgressPercent } from "./ResultPanelParts";
 
-export function ModalResultsPanelContent({
+export function ModalFigures({
   project,
   study,
   displayModel,
@@ -23,19 +21,14 @@ export function ModalResultsPanelContent({
   resultsOutdated = false,
   selectedModeIndex = resultSummary.modes[0]?.modeIndex ?? 1,
   onSelectedModeIndexChange,
-  onOpenSheet,
   ...shared
 }: RightPanelProps & { resultSummary: ModalResultSummary }) {
   const activeMode = resultSummary.modes.find((mode) => mode.modeIndex === selectedModeIndex) ?? resultSummary.modes[0];
   const participation = resultSummary.massParticipation;
   const activeParticipation = participation?.modes.find((mode) => mode.modeIndex === activeMode?.modeIndex);
-  const resultProvenance = resultSummary.provenance;
-  const quality = assessResultQuality({ summary: resultSummary, study, displayModel, unitSystem: project.unitSystem });
   const lowMassDirections = participation?.modes.length ? lowEffectiveMassDirections(participation) : [];
   return (
-    <Panel title="Results" aside={<ResultTier summary={resultSummary} />}>
-      {resultSummary.warning && <p className="panel-warning" role="status"><AlertTriangle size={16} />{resultSummary.warning}</p>}
-      <ResultTrust quality={quality} onOpenSheet={onOpenSheet} />
+    <>
       <ResultPart title="Figures" outdated={resultsOutdated}>
         {resultSummary.modes[0] && <Info label="First natural frequency" value={`${formatDisplayNumber(resultSummary.modes[0].frequencyHz)} Hz`} />}
         <Info label="Converged modes" value={`${resultSummary.convergedModeCount} / ${resultSummary.requestedModeCount}`} />
@@ -84,22 +77,13 @@ export function ModalResultsPanelContent({
                 </tr>
               </tfoot>
             </table>
-            {lowMassDirections.length > 0 && (
-              <p className="panel-warning" role="status">
-                <AlertTriangle size={16} />
-                {`These modes carry less than 90% of the mass free to move in ${lowMassDirections.join(", ")}. Request more modes before using them for a response in ${lowMassDirections.length === 1 ? "that direction" : "those directions"}.`}
-              </p>
-            )}
             <p className="modal-participation-note">
               {`Percent of total mass ${formatModalMass(participation.totalMass, participation.massUnits, project.unitSystem)}. Unconstrained mass X / Y / Z: ${formatModalMassTriple(participation.unconstrainedMass, participation.massUnits, project.unitSystem)}.`}
               {participation.computedOnProjectedModel ? ` ${PROJECTED_PARTICIPATION_NOTE}` : ""}
             </p>
           </Collapsible>
         )}
-        <Collapsible title="Run details" subtitle={solverMethodLabel(solverMethodForResult(resultSummary, study))}>
-          <Info label="Solver method" value={solverMethodLabel(solverMethodForResult(resultSummary, study))} />
-          <Info label="Result source" value={resultSourceLabelForPanel(resultSummary)} />
-          <Info label="Runner" value={solverRunnerLabelForResult(resultProvenance)} />
+        <RunDetails summary={resultSummary} study={study} displayModel={displayModel}>
           {activeMode && (
             <>
               <SectionTitle>{`Mode ${activeMode.modeIndex}`}</SectionTitle>
@@ -111,15 +95,14 @@ export function ModalResultsPanelContent({
               <Info label="Shape units" value="normalized" />
             </>
           )}
-        </Collapsible>
+        </RunDetails>
       </div>
-      <ResultActions {...shared} scope="mode" />
-    </Panel>
+    </>
   );
 }
 
 /** Load factors and shapes of a buckling study, over the static solution they multiply. */
-export function BucklingResultsPanelContent({
+export function BucklingFigures({
   project,
   study,
   displayModel,
@@ -128,22 +111,17 @@ export function BucklingResultsPanelContent({
   resultsOutdated = false,
   selectedModeIndex = resultSummary.modes[0]?.modeIndex ?? 1,
   onSelectedModeIndexChange,
-  onOpenSheet,
   ...shared
 }: RightPanelProps & { resultSummary: BucklingResultSummary }) {
   const { modes, reference } = resultSummary;
-  const quality = assessResultQuality({ summary: resultSummary, study, displayModel, unitSystem: project.unitSystem });
   return (
-    <Panel title="Results" aside={<ResultTier summary={resultSummary} />}>
-      {resultSummary.warning && <p className="panel-warning" role="status"><AlertTriangle size={16} />{resultSummary.warning}</p>}
-      <AssessmentText assessment={conditionalAssessment(assessBuckling(resultSummary), quality)} />
-      <ResultTrust quality={quality} onOpenSheet={onOpenSheet} />
+    <>
       <ResultPart title="Figures" outdated={resultsOutdated}>
         {modes[0] && <Info label="Lowest buckling load factor" value={formatResultNumber(modes[0].loadFactor)} />}
         {reference.yieldLoadFactor !== undefined && <Info label="Load factor at yield" value={formatResultNumber(reference.yieldLoadFactor)} />}
         <Info label="Max stress under the applied load" value={formatResultMetric(reference.maxStress, reference.maxStressUnits)} />
         <Info label="Max displacement under the applied load" value={formatResultMetric(reference.maxDisplacement, reference.maxDisplacementUnits)} />
-        <p className="muted">{`A load factor multiplies ${scaledLoads(study)} at the same time. ${BUCKLING_LIMIT_NOTE}`}</p>
+        <p className="muted">{`A load factor multiplies ${scaledLoads(study)} at the same time.`}</p>
       </ResultPart>
       <ResultPart title="Buckling modes">
         <div className="modal-mode-table" role="group" aria-label="Buckling modes" aria-busy={resultControlsBusy || undefined} title={resultControlsBusy ? REPORT_CAPTURE_BUSY_TITLE : undefined}>
@@ -165,13 +143,9 @@ export function BucklingResultsPanelContent({
       </ResultPart>
       <ModeShapePlayback {...shared} />
       <div className="result-folds">
-        <Collapsible title="Run details" subtitle={solverMethodLabel(solverMethodForResult(resultSummary, study))}>
-          <Info label="Solver method" value={solverMethodLabel(solverMethodForResult(resultSummary, study))} />
-          <Info label="Result source" value={resultSourceLabelForPanel(resultSummary)} />
-        </Collapsible>
+        <RunDetails summary={resultSummary} study={study} displayModel={displayModel} />
       </div>
-      <ResultActions {...shared} scope="mode" />
-    </Panel>
+    </>
   );
 }
 

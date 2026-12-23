@@ -11,6 +11,7 @@ import { resolveSafetyFactorBasis } from "../safetyFactorBasis";
 import { regionsBeyond } from "../stressCurve";
 import { capitalize } from "../textCase";
 import { formatLength, formatResultNumber, formatStress, lengthForUnits, stressForUnits } from "../unitDisplay";
+import { goalOf, isStartingGoal } from "./goals";
 import type { ResultData } from "./resultSession";
 import { setupFingerprint } from "./runInputs";
 import type { StepId } from "./steps";
@@ -19,11 +20,6 @@ export type OpenPointId = AcceptedPoint["point"];
 
 /** Millimetres, for each place whose stress is left out. */
 export type LeftOutWithin = Partial<Record<OpenPointId, number>>;
-
-/** What a study asks for until its user says otherwise. */
-export const STARTING_GOAL: StudyGoal = Object.freeze({ safetyFactor: 2 });
-
-export const goalOf = (study: Study): StudyGoal => (study.type === "static_stress" && study.goal) || STARTING_GOAL;
 
 /** With this many times the asked factor, a stress that keeps rising with the mesh cannot take the margin away. */
 export const AMPLE_ROOM = 10;
@@ -246,7 +242,7 @@ export function answerFor({ project, study, displayModel, result }: AnswerInput)
   const { unitSystem } = project;
   const goal = goalOf(study);
   const answer = (kind: AnswerKind, word: string, sentence: string, rest: Partial<Answer>): Answer => ({
-    kind, word, sentence, reasons: [], goal, isStartingGoal: !study.goal, goals: [], openPoints: [], cases: [], next: [], ...rest
+    kind, word, sentence, reasons: [], goal, isStartingGoal: isStartingGoal(study), goals: [], openPoints: [], cases: [], next: [], ...rest
   });
   if (!result) return answer("not_run", "Not run yet", "", { next: [{ id: "run" }] });
   if (result.outdatedBy) {

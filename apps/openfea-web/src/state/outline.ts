@@ -1,4 +1,4 @@
-import type { Constraint, CustomMaterial, DisplayModel, Load, Project, Study, StudyGoal } from "@openfea/schema";
+import type { Constraint, CustomMaterial, DisplayModel, Load, Project, Study } from "@openfea/schema";
 import { CONNECTION_DEFINITIONS, CONNECTION_TYPES, CONSTRAINT_DEFINITIONS, LOAD_DEFINITIONS, STUDY_TYPES } from "@openfea/study-core";
 import { materialCatalog } from "@openfea/materials";
 import { sampleOptionFor } from "../components/sampleOptions";
@@ -9,9 +9,12 @@ import type { MovementNote } from "../setupFindings";
 import { supportInGlobalAxes } from "../supportDescriptions";
 import { loadDisplayLabels, supportDisplayLabels } from "../supportLabels";
 import { capitalize } from "../textCase";
-import { formatDisplayNumber, formatLength, storedLoadValue, type UnitSystem } from "../unitDisplay";
-import { goalOf, type Answer, type AnswerKind } from "./answer";
+import { formatDisplayNumber, storedLoadValue, type UnitSystem } from "../unitDisplay";
+import type { AnswerKind } from "./answer";
+import type { AnalysisAnswer } from "./analysisAnswers";
+import { isAnalysisAnswer, type StudyAnswer } from "./answerRule";
 import { gapsOf, type Gap } from "./gaps";
+import { goalOf, goalText } from "./goals";
 import { resultsCameWithFile, type ResultSession, type ResultSessions } from "./resultSession";
 import { stepLabel, visibleSteps, type StepId } from "./steps";
 
@@ -55,8 +58,8 @@ export interface OutlineInput {
   meshing: { studyId: string } | null;
   runFailure: { studyId: string; message: string } | null;
   meshFailure: { studyId: string; message: string } | null;
-  /** What each static study says of its goal. */
-  answers: ReadonlyMap<string, Answer>;
+  /** What each study says of its goal. */
+  answers: ReadonlyMap<string, StudyAnswer>;
 }
 
 type SectionRow = OutlineRow & { level: 2 };
@@ -98,8 +101,9 @@ function studyRow({ activeStudyId, movements, results, running, meshing, answers
     if (meshing?.studyId === study.id) return ["busy", "Meshing"];
     if (gaps.length) return [statusOf(gaps), `${gaps.length} missing`];
     if (session?.outdatedBy) return ["outdated", "Results outdated"];
-    const goal = goalState(answers.get(study.id));
-    if (session && goal) return [goal.status, `Goal ${goal.note.toLowerCase()}${resultsCameWithFile(session) ? ", from file" : ""}`];
+    const answer = answers.get(study.id);
+    const said = goalState(answer);
+    if (session && answer && said) return [said.status, `${goalDecides(answer) ? `Goal ${said.note.toLowerCase()}` : `Answer: ${answer.word.toLowerCase()}`}${resultsCameWithFile(session) ? ", from file" : ""}`];
     if (session) return ["current", resultsCameWithFile(session) ? "Results from file" : "Results current"];
     return ["none", study.id === activeStudyId || movements?.has(study.id) ? "Ready to run" : "Not run yet"];
   })();
@@ -109,7 +113,7 @@ function studyRow({ activeStudyId, movements, results, running, meshing, answers
 }
 
 function studySections(input: OutlineInput, study: Study, gaps: readonly Gap[]): Section[] {
-  const { unitSystem, project } = input;
+  const { project } = input;
   const movement = input.movements?.get(study.id);
   const row = (step: StepId, otherwise: OutlineStatus, detail?: string): SectionRow => {
     const [first, ...others] = gaps.filter((gap) => gap.step === step);
@@ -208,19 +212,21 @@ const GOAL_STATES: Partial<Record<AnswerKind, { status: OutlineStatus; note: str
   no: { status: "missed", note: "Missed" }
 };
 
-const goalState = (answer: Answer | undefined) => answer && GOAL_STATES[answer.kind];
+const goalState = (answer: StudyAnswer | undefined) => answer && GOAL_STATES[answer.kind];
+
+/** A part that yields, buckles or gives way has its word whatever is asked. */
+const goalDecides = (answer: StudyAnswer) => !isAnalysisAnswer(answer) || answer.goals.some(({ decides }) => decides);
 
 function goalRow({ answers, unitSystem }: OutlineInput, study: Study): SectionRow {
   const asked = goalText(goalOf(study), unitSystem, true);
-  return section(study, "goal", goalState(answers.get(study.id)) ?? { status: "none", note: asked ? "Open" : "The results give figures only." }, asked ?? "Nothing asked");
+  const answer = answers.get(study.id);
+  const state = !answer || goalDecides(answer) ? goalState(answer) : asked && isAnalysisAnswer(answer) ? stateOfGoals(answer) : undefined;
+  return section(study, "goal", state ?? { status: "none", note: asked ? "Open" : "The results give figures only." }, asked ?? "Nothing asked");
 }
 
-/** What is asked, as a value; null when nothing is. `short` fits both in a row of the outline. */
-export function goalText({ safetyFactor, maxDisplacementMm }: StudyGoal, unitSystem: UnitSystem, short = false): string | null {
-  const factor = safetyFactor === undefined ? null : formatDisplayNumber(safetyFactor);
-  const movement = maxDisplacementMm === undefined ? null : formatLength(maxDisplacementMm, "mm", unitSystem);
-  if (factor && movement) return short ? `Factor ${factor}, ${movement}` : `Safety factor ${factor}, movement ${movement}`;
-  return factor ? `Safety factor ${factor}` : movement && `Movement ${movement}`;
+function stateOfGoals({ kind, goals }: AnalysisAnswer) {
+  if (!GOAL_STATES[kind]) return undefined;
+  return GOAL_STATES[goals.some(({ state }) => state === "missed") ? "no" : goals.some(({ state }) => state === "open") ? "undecided" : "yes"];
 }
 
 function entryRows(kind: EntryKind, study: Study, { unitSystem, displayModel }: OutlineInput, gaps: readonly Gap[]): OutlineRow[] {

@@ -211,6 +211,17 @@ describe("the goal of the other studies", () => {
     expect(goalOfActive()).toEqual(goal);
   });
 
+  test("a strain that was asked while the material could yield does not stand in the way of the other goals", async () => {
+    const { documents, ...runtime } = await workspace();
+    documents.updateSolverSettings({ yielding: true });
+    documents.setGoal({ maxPlasticStrain: 0.02 });
+    documents.updateSolverSettings({ yielding: false });
+    documents.setGoal({ maxPlasticStrain: 0.02, safetyFactor: 3 });
+    expect(activeStudyOf(runtime)).toMatchObject({ goal: { maxPlasticStrain: 0.02, safetyFactor: 3 } });
+    documents.setGoal({ maxPlasticStrain: 0.03, safetyFactor: 3 });
+    expect(activeStudyOf(runtime)).toMatchObject({ goal: { maxPlasticStrain: 0.02 } });
+  });
+
   test.each<[SupportedStudyType, StudyGoal, string]>([
     ["modal_analysis", { clearBandHz: [55, 45] }, "The band needs two frequencies, the lower one first."],
     ["steady_state_thermal", { maxTemperatureC: -300 }, "A temperature goal has to be above absolute zero."],

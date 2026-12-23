@@ -64,11 +64,6 @@
   color: var(--color-error);
 }
 
-.result-assessment {
-  margin: 0 0 var(--gap-block);
-  line-height: var(--lh-normal);
-}
-
 /* ---- Before a run ---- */
 
 .before-run ul {
@@ -308,7 +303,7 @@
   color: var(--color-success);
 }
 
-.result-trust [data-status="check"] summary > svg:first-child {
+.result-trust :is([data-status="check"], [data-status="assumed"]) summary > svg:first-child {
   color: var(--color-warning);
 }
 

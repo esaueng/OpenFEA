@@ -342,7 +342,7 @@ describe("the report", () => {
     ["a dynamic run", "dynamic_structural", dynamicResults("run-1").summary, undefined],
     ["a frequency response", "harmonic_response", harmonicSummary, undefined],
     ["natural frequencies", "modal_analysis", { analysisType: "modal_analysis", requestedModeCount: 1, convergedModeCount: 1, modes: [{ modeIndex: 1, frequencyHz: 60, eigenvalue: 142_122, scaledResidual: 1e-9, fieldId: "mode-1" }], provenance }, undefined],
-    ["buckling", "linear_buckling", bucklingSummary, undefined],
+    ["buckling", "linear_buckling", bucklingSummary, "undecided"],
     ["temperatures", "steady_state_thermal", { analysisType: "steady_state_thermal", minTemperature: 20, maxTemperature: 24, temperatureUnits: "°C", maxHeatFlux: 10, heatFluxUnits: "W/m^2", appliedHeat: 8, generatedHeat: 0, reactionHeat: -8, heatRateUnits: "W", energyBalanceRelativeError: 0, provenance }, undefined]
   ])("says of %s what the strip above the part says, letter for letter", async (_name, type, summary, sign) => {
     const { store, select, exports } = await workspace({ type, bundle: { ...bundle, summary: summary as ResultSummary } });

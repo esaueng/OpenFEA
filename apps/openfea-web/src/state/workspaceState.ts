@@ -19,6 +19,7 @@ import { availableStressComponents, resultProbeTopologySignature, type ResultPro
 import { DEFAULT_SECTION_PLANE, type FaceCardPlace, type PayloadObjectSelection, type PrintLayerOrientation, type ProjectionMode, type ResultMark, type ResultMode, type SectionPlaneState, type StressComponent, type ThemeMode, type ViewMode } from "../workspaceViewTypes";
 import { activeStudy, EMPTY_DOCUMENT, studyById, type DocumentState } from "./projectDocument";
 import type { OpenPointId } from "./answer";
+import type { AnswerRule } from "./answerRule";
 import { entryOf, kindOfType, STEP_OF, type EntryRef, type EntryType } from "./entryCommands";
 import { resultSessionReducer, type ResultSession, type ResultSessions } from "./resultSession";
 import { runInputsSignature } from "./runInputs";
@@ -138,6 +139,8 @@ export interface RunState {
   phase: string;
   timing: RunTimingEstimate | null;
   failure: StudyFailure | null;
+  /** The study whose run was stopped, until it is changed or run again. */
+  stoppedStudyId: string | null;
 }
 
 export interface MeshState {
@@ -239,6 +242,8 @@ export interface WorkspaceState {
   results: ResultSessions;
   playback: PlaybackState;
   run: RunState;
+  /** Judges every analysis but the plain static one; null until it is loaded. */
+  answerRule: { judge: AnswerRule | null; failed: boolean };
   mesh: MeshState;
   setup: SetupState;
   exports: ExportState;
@@ -253,7 +258,7 @@ export interface WorkspaceState {
 }
 
 export const EMPTY_SELECTION: SelectionState = { primaryFaceId: null, extraRefs: [], namedSelectionId: null, loadPoint: null, payloadObject: null, card: null };
-export const IDLE_RUN: RunState = { active: null, progress: 0, phase: "", timing: null, failure: null };
+export const IDLE_RUN: RunState = { active: null, progress: 0, phase: "", timing: null, failure: null, stoppedStudyId: null };
 export const IDLE_MESH: MeshState = { active: null, failure: null, convergence: null };
 
 export type WorkspaceSeed = { [Slice in keyof WorkspaceState]?: Partial<WorkspaceState[Slice]> | null };
@@ -304,6 +309,7 @@ export function initialWorkspaceState(seed: WorkspaceSeed = {}): WorkspaceState 
     results: (seed.results as ResultSessions | undefined) ?? {},
     playback: slice({ frameIndex: 0, framePosition: 0, ordinalPosition: 0, playing: false, fps: 12, reverseLoop: false, cache: { status: "idle" } }, seed.playback),
     run: slice(IDLE_RUN, seed.run),
+    answerRule: slice({ judge: null, failed: false }, seed.answerRule),
     mesh: slice(IDLE_MESH, seed.mesh),
     setup: slice({ isChecking: false, findings: null, known: [] }, seed.setup),
     exports: slice({
@@ -388,7 +394,7 @@ function isSetUp({ document: { project } }: WorkspaceState): boolean {
   return !project || project.studies.some(({ materialAssignments, constraints, loads }) => materialAssignments.length || constraints.length || loads.length);
 }
 
-/** Why a run or mesh failed is about the study as it was. An edit may have put it right. */
+/** Why a run or mesh failed is about the study as it was. An edit may have put it right. A stopped run is over with the edit too. */
 function settleFailures(previous: WorkspaceState, state: WorkspaceState): WorkspaceState {
   const [before, now] = [previous.document.project, state.document.project];
   if (before === now) return state;
@@ -396,7 +402,10 @@ function settleFailures(previous: WorkspaceState, state: WorkspaceState): Worksp
     const { failure } = is;
     return failure && failure === was.failure && studyById(before, failure.studyId) !== studyById(now, failure.studyId) ? { ...is, failure: null } : is;
   };
-  const [run, mesh] = [settled(previous.run, state.run), settled(previous.mesh, state.mesh)];
+  const mesh = settled(previous.mesh, state.mesh);
+  const { stoppedStudyId } = state.run;
+  const settledRun = settled(previous.run, state.run);
+  const run = stoppedStudyId && studyById(before, stoppedStudyId) !== studyById(now, stoppedStudyId) ? { ...settledRun, stoppedStudyId: null } : settledRun;
   return run === state.run && mesh === state.mesh ? state : { ...state, run, mesh };
 }
 

@@ -173,7 +173,7 @@ describe("heat and the air", () => {
 
   test("a result that does not keep it is no yes", () => {
     const answer = asked({ change: (summary) => { delete summary.convectedHeat; } });
-    expect(answer).toMatchObject({ kind: "probably", line: "How much heat passes through the air is not kept. It depends on the 20 W/(m²·K) that were typed in." });
+    expect(answer).toMatchObject({ kind: "probably", line: "This result was saved before the heat through the air was kept, so a new run can tell how much it counts. It depends on the 20 W/(m²·K) that were typed in.", buttons: expect.arrayContaining([{ action: { id: "run_again" }, label: "Run again" }]) });
   });
 
   test("counts from a tenth of the heat on", () => {
@@ -359,7 +359,7 @@ describe("what a goal tells the screens", () => {
     expect(goals.map(({ label, decides }) => [label, decides])).toEqual([["Safety factor", false], ["Largest movement", true]]);
     expect(goals[1]).toMatchObject({ value: 10.924899, timeSeconds: 0.016, meshes: [{ nodes: 5915, value: 10.896841 }, { nodes: 13195, value: 10.924899 }], cases: [] });
     expect(askRun({ run: "harmonicFine", goal: { maxDisplacementMm: 1 } }).goals[0]!.frequencyHz).toBeCloseTo(600.8, 1);
-    expect(askRun({ run: "buckling5" }).goals[0]).toMatchObject({ label: "Buckling load", shape: 1, meshes: [] });
+    expect(askRun({ run: "buckling5" }).goals[0]).toMatchObject({ label: "Times the load before it buckles", shape: 1, meshes: [] });
   });
 
   test("each shape against the band", () => {

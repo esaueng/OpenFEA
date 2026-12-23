@@ -41,7 +41,7 @@ type ProjectContent = ReturnType<typeof projectContent>;
  * are made; what the page closes on top of that goes to the journal.
  */
 export function createPersistence(runtime: WorkspaceRuntime, storage: ProjectStorage, shelf: ProjectShelf, hooks: { onSaveFailed: () => void } = { onSaveFailed: () => undefined }) {
-  const { store, edits } = runtime;
+  const { store, edits, select } = runtime;
   let open: OpenSlot | null = null;
   let unsaved = false;
   /** Saves of the open project that are not finished; the browser drops them when the page closes. */
@@ -95,7 +95,7 @@ export function createPersistence(runtime: WorkspaceRuntime, storage: ProjectSto
     const changed = isChanged(target, state);
     try {
       // The project goes first: results that do not fit must not keep the setup from being saved.
-      const outcome = await saveProject(target, state, () => storage.save(target.slot, record, isUntouched(target, state), changed, libraryStudyOf(state)));
+      const outcome = await saveProject(target, state, () => storage.save(target.slot, record, isUntouched(target, state), changed, libraryStudyOf(state, select.answer)));
       if (typeof outcome === "object") continueWithCopy(target, record.project.name, outcome.copy);
       target.stored = projectContent(state);
       target.allowUpdates();

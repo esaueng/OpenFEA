@@ -4,7 +4,8 @@ import { describe, expect, test } from "vitest";
 import { withRunRecord } from "../runHistory";
 import { analysisAnswerFor, type AnalysisAnswer } from "./analysisAnswers";
 import { askRun, recordOf, said, setupOf, summaryOf, type AskedRun, type Changeable } from "./analysisAnswers.testSupport";
-import { definitionFor, type GoalKey } from "./analysisDefinitions";
+import { definitionFor } from "./analysisDefinitions";
+import type { GoalKey } from "./goals";
 
 const BUCKLING = { run: "buckling5", other: "buckling" } as const;
 const VIBRATION = { run: "modal5", other: "modal" } as const;
@@ -379,7 +380,7 @@ describe("whose result it is", () => {
     [{ kind: "analytical_benchmark", solver: "analytical" }, "Analytical benchmark"]
   ])("$kind keeps its own label and gets no word", (origin, label) => {
     const answer = askRun({ run: "buckling5", goal: { minLoadFactor: 1 }, change: (summary) => { summary.provenance = { solverVersion: "0.1.0", meshSource: "actual_volume_mesh", resultSource: "computed", units: "mm-N-s-MPa", ...origin }; } });
-    expect(answer).toMatchObject({ kind: "about", word: label, sentence: "Buckles at 2.778 times the load.", goals: [{ label: "Buckling load", found: "Not judged", asked: "1", state: "open" }] });
+    expect(answer).toMatchObject({ kind: "about", word: label, sentence: "Buckles at 2.778 times the load.", goals: [{ label: "Times the load before it buckles", found: "Not judged", asked: "1", state: "open" }] });
     expect(answer.goals[0]).not.toHaveProperty("value");
   });
 

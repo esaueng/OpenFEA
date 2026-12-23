@@ -47,7 +47,7 @@ describe("the outline", () => {
   test("follows the analysis type: a modal study has no loads, and a thermal one has heat", async () => {
     const { documents, rows } = await outlined();
     documents.createStudyFromActive("modal_analysis");
-    expect(rows().filter((row) => row.level === 2).map((row) => row.label)).toEqual(["Material", "Supports", "Mesh", "Solver settings", "Results"]);
+    expect(rows().filter((row) => row.level === 2).map((row) => row.label)).toEqual(["Material", "Supports", "Mesh", "Solver settings", "Goal", "Results"]);
     documents.createStudy("steady_state_thermal");
     const thermal = rows().filter((row) => row.level === 2).map((row) => row.label);
     expect(thermal[1]).toMatch(/thermal|temperature/i);

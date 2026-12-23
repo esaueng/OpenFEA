@@ -19,7 +19,8 @@ import { type SectionPlaneState } from "../../workspaceViewTypes";
 import { type ResolvedResultProbe } from "../../resultSelection";
 import { type SampleAnalysisType, type SampleModelId } from "../../lib/api";
 import type { WasmMeshPhaseProgress } from "../../lib/wasmMeshing";
-import type { Answer, AnswerPlace, OpenPointId } from "../../state/answer";
+import type { AnswerPlace, OpenPointId } from "../../state/answer";
+import type { StudyAnswer } from "../../state/answerRule";
 import type { AnswerButton } from "../../state/answerActions";
 import type { MeshCheck } from "../../state/meshCheck";
 import type { Gap } from "../../state/gaps";
@@ -47,8 +48,8 @@ export interface RightPanelProps {
   safetyFactorBasis?: ResolvedSafetyFactorBasis;
   /** Stores a new basis on the study; results re-base without a re-run. */
   onSafetyFactorBasisChange?: (basis: SafetyFactorBasis) => void;
-  /** What the last run says of the goal of a static stress study; null for the other analyses. */
-  answer?: Answer | null;
+  /** What the last run says of the goal. */
+  answer?: StudyAnswer | null;
   /** What the answer offers and the strip has no room for. */
   answerActions?: readonly AnswerButton[];
   /** What keeps the study from running, and what the faces of the part say about its setup. */
@@ -163,6 +164,8 @@ export interface RightPanelProps {
   resultControlsBusy?: boolean;
   /** True when the study changed after the shown results were computed; the verdict and headline read as outdated. */
   resultsOutdated?: boolean;
+  /** Which run the figures are of, where that is not the one the user expects. */
+  resultsNote?: string;
   /** Where fields register what the study does not have yet, so that it is stored before anything else happens. */
   openEdits?: Pick<OpenEdits, "register" | "leave">;
   resultFrameIndex?: number;

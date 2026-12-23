@@ -3,6 +3,7 @@ import { readAutosavedThemeMode } from "../autosaveStorage";
 import { readCloudBackupPreference, restoreEncryptedCloudBackup } from "../cloudBackup";
 import { createProjectShelf, type ProjectShelf } from "../lib/projectShelf";
 import type { ThemeMode } from "../workspaceViewTypes";
+import { loadAnswerRule } from "./answerRule";
 import { resultViewCommands } from "./commands";
 import { createWorkspaceSelectors } from "./derived";
 import { createDocumentActions } from "./documentActions";
@@ -146,6 +147,7 @@ export function createWorkspace({ opened = null, storage = createProjectStorage(
         persistence.start(),
         watchStepModel(runtime),
         watchSetup(runtime),
+        loadAnswerRule(runtime),
         results.start(),
         playback.start(),
         exports.start(),

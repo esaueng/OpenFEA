@@ -5,7 +5,6 @@ import { bracketDemoProject, bracketDisplayModel } from "@openfea/samples";
 import type { ResultField, StructuralResultSummary, Study } from "@openfea/schema";
 import { buildReportData } from "./report/reportData";
 import { buildResultViewerHtml, resultViewerPayloadFromHtml, suggestedResultHtmlFilename } from "./resultViewerHtml";
-import { YIELD_SAFETY_FACTOR_BASIS } from "./safetyFactorBasis";
 import { answerFor, type Answer } from "./state/answer";
 import { resultStatement } from "./state/answerStrip";
 import { resultRampFloatStops, SAFETY_FACTOR_SCALE_MAX, safetyFactorColor, STRESS_RAMP, stressRampFloatStops } from "./resultColorScale";
@@ -38,8 +37,7 @@ const fields: ResultField[] = [
 const answer = answerFor({ project: bracketDemoProject, study: bracketDemoProject.studies[0]!, displayModel: bracketDisplayModel, result: { summary, variants: [], outdatedBy: null } });
 
 /** What the strip says of the same result. */
-const said = (judged: Answer | null, of: StructuralResultSummary = summary) =>
-  resultStatement({ project: bracketDemoProject, study: bracketDemoProject.studies[0]!, displayModel: bracketDisplayModel, session: null, summary: of, basis: YIELD_SAFETY_FACTOR_BASIS, answer: judged });
+const said = (judged: Answer | null) => resultStatement({ answer: judged });
 
 const surfaceMesh = { id: "surface", nodes: [[0, 0, 0], [1, 0, 0], [0, 1, 0]] as Array<[number, number, number]>, triangles: [[0, 1, 2]] as Array<[number, number, number]>, coordinateSpace: "model-mm" };
 
@@ -128,11 +126,11 @@ describe("self-contained result viewer", () => {
 
   test("states the same labels, verdict and checks as the report", () => {
     const dynamic = { ...summary, transient: { analysisType: "dynamic_structural" as const, integrationMethod: "newmark_average_acceleration" as const, startTime: 0, endTime: 0.1, timeStep: 0.005, outputInterval: 0.005, dampingRatio: 0.02, frameCount: 21, peakDisplacementTimeSeconds: 0.1, peakDisplacement: 0.184 } };
-    const statement = buildReportData({ project: bracketDemoProject, study: bracketDemoProject.studies[0]!, displayModel: bracketDisplayModel, answer: null, statement: said(null, dynamic), resultSummary: dynamic, resultFields: fields, solverMeshSummary: null, runTiming: null, unitSystem: "SI", captures: {}, generatedAt: new Date() });
+    const statement = buildReportData({ project: bracketDemoProject, study: bracketDemoProject.studies[0]!, displayModel: bracketDisplayModel, answer: null, statement: said(null), resultSummary: dynamic, resultFields: fields, solverMeshSummary: null, runTiming: null, unitSystem: "SI", captures: {}, generatedAt: new Date() });
     const payload = resultViewerPayloadFromHtml(viewerHtml({ summary: dynamic, statement }))!;
     expect(payload.statement.headline.map(({ label }) => label)).toEqual(["Peak von Mises stress over time", "Peak displacement over time", expect.stringMatching(/^Min safety factor over time/), "Reaction force, final frame"]);
-    const { word, sentence } = said(null, dynamic);
-    expect(payload.statement.verdict).toEqual({ title: `${word}. ${sentence}`, message: statement.statement.reasons.join(" ") });
+    const { sentence } = said(null);
+    expect(payload.statement.verdict).toEqual({ title: sentence, message: statement.statement.reasons.join(" ") });
     expect(payload.statement.quality).toHaveLength(statement.resultQuality.rows.length);
   });
 

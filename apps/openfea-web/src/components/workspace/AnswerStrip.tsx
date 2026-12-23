@@ -13,7 +13,7 @@ export function AnswerStrip() {
   const workspace = useWorkspace();
   const strip = useWorkspaceState(workspace.select.strip);
   const buttons = useWorkspaceState(workspace.select.answerActions);
-  const hasOpenPlace = useWorkspaceState((state) => Boolean(workspace.select.answer(state)?.openPoints.some(({ blocks }) => blocks)));
+  const hasOpenPlace = useWorkspaceState((state) => Boolean(workspace.select.staticAnswer(state)?.openPoints.some(({ blocks }) => blocks)));
   if (!strip) return null;
   const { sign, word, sentence, reason, progress, actions, gaps } = strip;
   const Icon = sign && SIGN_ICONS[sign];

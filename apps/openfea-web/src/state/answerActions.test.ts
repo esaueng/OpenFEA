@@ -167,6 +167,75 @@ describe("the place of a goal", () => {
   });
 });
 
+describe("what the answer of another analysis offers", () => {
+  const ofModal = async () => {
+    const solver = fakeSolver();
+    const workspace = createWorkspace({ services: solver.services });
+    const ready = await sampleWorkspace("modal_analysis", { navigation: { activeStep: "results" } });
+    workspace.store.update(() => ready);
+    return { workspace, solver };
+  };
+  /** The panel, with one field that answers to a selector. */
+  const fieldAt = (wanted: string) => {
+    const input = { focus: vi.fn(), select: vi.fn() };
+    vi.stubGlobal("document", { querySelector: (selector: string) => (selector === wanted ? input : null) });
+    return input;
+  };
+
+  test("a run with other settings is stored as one step, and solved", async () => {
+    const { workspace, solver } = await ofModal();
+    const before = activeStudyOf(workspace).solverSettings;
+    doAnswerAction(workspace, { id: "run_with_settings", settings: { modeCount: 9 }, label: "Find 9 shapes" });
+    await settled();
+    expect(activeStudyOf(workspace).solverSettings).toEqual({ ...before, modeCount: 9 });
+    expect(solver.calls).toHaveLength(1);
+    await workspace.runs.stop();
+    workspace.documents.undo();
+    expect(activeStudyOf(workspace).solverSettings).toEqual(before);
+  });
+
+  test("a run on a named mesh is stored and solved", async () => {
+    const { workspace, solver } = await ofModal();
+    doAnswerAction(workspace, { id: "run_on_mesh", preset: "ultra" });
+    await settled();
+    expect(activeStudyOf(workspace).meshSettings.preset).toBe("ultra");
+    expect(solver.calls).toHaveLength(1);
+  });
+
+  test("a setting, a goal and the goal for the movement open with the cursor in their field", async () => {
+    const { workspace } = await ofModal();
+    const setting = fieldAt('.side-panel input[name="modeCount"]');
+    doAnswerAction(workspace, { id: "edit_setting", key: "modeCount" });
+    expect(workspace.store.getState().navigation.activeStep).toBe("run");
+    expect(setting.select).toHaveBeenCalledOnce();
+    const goal = fieldAt(".side-panel [data-goal] input");
+    doAnswerAction(workspace, { id: "set_goal" });
+    expect(workspace.store.getState().navigation.activeStep).toBe("goal");
+    expect(goal.focus).toHaveBeenCalledOnce();
+    const movement = fieldAt('.side-panel [data-goal="maxDisplacementMm"] input');
+    doAnswerAction(workspace, { id: "judge_by_movement" });
+    expect(movement.focus).toHaveBeenCalledOnce();
+  });
+
+  test("a support opens its form", async () => {
+    const { workspace } = await ofModal();
+    const [support] = activeStudyOf(workspace).constraints;
+    doAnswerAction(workspace, { id: "edit_support", entryId: support!.id });
+    expect(workspace.store.getState().navigation).toMatchObject({ activeStep: "supports", openEntry: { kind: "support", id: support!.id } });
+  });
+
+  test("none of them starts or changes anything over a text that cannot be used", async () => {
+    const { workspace, solver } = await ofModal();
+    workspace.edits.register({ commit: vi.fn(), problem: "The force is not a number." });
+    const before = workspace.store.getState().document;
+    doAnswerAction(workspace, { id: "run_with_settings", settings: { modeCount: 9 } });
+    doAnswerAction(workspace, { id: "run_on_mesh", preset: "ultra" });
+    await settled();
+    expect(workspace.store.getState().document).toBe(before);
+    expect(solver.calls).toHaveLength(0);
+  });
+});
+
 describe("a finer mesh as the next step", () => {
   let workspace: Workspace;
   let solver: ReturnType<typeof fakeSolver>;

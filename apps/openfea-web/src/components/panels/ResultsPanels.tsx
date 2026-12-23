@@ -1,22 +1,23 @@
-/* The Results panel of static, dynamic and frequency-response studies, and the choice of
-   panel for the others. Each analysis has its own file in ./results. */
+/* The Results panel of every analysis: the goal, the checks, then what each analysis has of its own. Those are in ./results. */
 import type { CSSProperties } from "react";
-import { AlertTriangle, ChevronLeft, ChevronRight, Pause, Play, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Pause, Play, X } from "lucide-react";
 
-import { isBucklingResultSummary, isModalResultSummary, isThermalResultSummary } from "@openfea/schema";
-import type { ResultField, StructuralResultSummary, Study } from "@openfea/schema";
+import { isBucklingResultSummary, isModalResultSummary, isModeShapeResultSummary, isStructuralResultSummary, isThermalResultSummary } from "@openfea/schema";
+import type { ResultField, ResultSummary, StructuralResultSummary, Study } from "@openfea/schema";
+import { STUDY_TYPES } from "@openfea/study-core";
 
-import { formatDisplayNumber, formatMeshSourceLabel, formatResultMetric, formatResultNumber, hasResultUnit, legacyResultWarningForProvenance, solverMethodForResult, solverRunnerLabelForResult } from "../../unitDisplay";
-import { assessStructuralResult, loadMultiplier, reactionIsAppliedLoad, scaledLoads } from "../../resultAssessment";
+import { formatDisplayNumber, formatResultMetric, formatResultNumber, hasResultUnit, legacyResultWarningForProvenance } from "../../unitDisplay";
+import { loadMultiplier, reactionIsAppliedLoad, scaledLoads } from "../../resultAssessment";
 import { dynamicPlaybackFrames } from "../../resultFields";
 import { structuralHeadlineLabels } from "../../resultHeadlineLabels";
-import { assessResultQuality, conditionalAssessment } from "../../resultQuality";
-import { INVALID_REACTION_WARNING, PREVIEW_GEOMETRY_WARNING, hasInvalidReactionForce, hasUnavailableReactionDiagnostic, shouldBlockPreviewResultsForDisplayModel, solverMethodLabel } from "../../resultProvenance";
+import { PREVIEW_GEOMETRY_WARNING, shouldBlockPreviewResultsForDisplayModel } from "../../resultProvenance";
 import {
   frameIndexForRoundedPlaybackOrdinal,
   playbackOrdinalForSolverFramePosition
 } from "../../resultPlaybackTimeline";
-import { YIELD_SAFETY_FACTOR_BASIS, safetyFactorLimitPhrase, type ResolvedSafetyFactorBasis } from "../../safetyFactorBasis";
+import { YIELD_SAFETY_FACTOR_BASIS, safetyFactorLimitPhrase } from "../../safetyFactorBasis";
+import { isAnalysisAnswer, staticAnswerOf } from "../../state/answerRule";
+import { trustOf } from "../../state/trust";
 import { capitalize } from "../../textCase";
 
 import type { RightPanelProps } from "./RightPanelProps";
@@ -25,42 +26,68 @@ import { SafetyFactorBasisControl } from "./SafetyFactorBasisControl";
 import { BeforeRun } from "./results/BeforeRun";
 import { GoalFindings } from "./results/GoalFindings";
 import { FrequencyResponseChart } from "./results/FrequencyResponseChart";
-import { BucklingResultsPanelContent, ModalResultsPanelContent } from "./results/ModeShapeResultsPanels";
+import { BucklingFigures, ModalFigures } from "./results/ModeShapeResultsPanels";
 import { NonlinearResultDetails } from "./results/NonlinearResultDetails";
-import { AssessmentText, PartialConvergenceWarnings, ResultActions, ResultPart, ResultTier, rangeProgressPercent, resultSourceLabelForPanel } from "./results/ResultPanelParts";
+import { ResultActions, ResultPart, ResultTier, RunDetails, rangeProgressPercent } from "./results/ResultPanelParts";
 import { ResultTrust } from "./results/ResultTrust";
-import { ThermalResultsPanelContent } from "./results/ThermalResultsPanel";
+import { ThermalFigures } from "./results/ThermalResultsPanel";
 
 export function ResultsPanel(props: RightPanelProps) {
-  if (!props.resultSummary) {
+  const { resultSummary, resultsNote, answer = null, answerActions, study, displayModel, project, onAnswerAction, onOpenSheet } = props;
+  if (!resultSummary) {
     return (
       <Panel title="Results">
         {props.resultsPending
           ? <Callout>The simulation is running. Its results open here when it is done.</Callout>
-          : <BeforeRun study={props.study} unitSystem={props.project.unitSystem} gaps={props.gaps ?? []} setup={props.setup ?? { isChecking: false, findings: null }} onAnswerAction={props.onAnswerAction} />}
+          : <BeforeRun study={study} unitSystem={project.unitSystem} gaps={props.gaps ?? []} setup={props.setup ?? { isChecking: false, findings: null }} onAnswerAction={onAnswerAction} />}
       </Panel>
     );
   }
-  if (isModalResultSummary(props.resultSummary)) {
-    return <ModalResultsPanelContent {...props} resultSummary={props.resultSummary} />;
-  }
-  if (isBucklingResultSummary(props.resultSummary)) {
-    return <BucklingResultsPanelContent {...props} resultSummary={props.resultSummary} />;
-  }
-  if (isThermalResultSummary(props.resultSummary)) {
-    return <ThermalResultsPanelContent {...props} resultSummary={props.resultSummary} />;
-  }
-  return <ResultsPanelContent {...props} resultSummary={props.resultSummary} />;
+  const trust = trustOf({ summary: resultSummary, study, displayModel, unitSystem: project.unitSystem, answer });
+  // What was found is held against a goal only while it is about the study as it is.
+  const isHeld = answer !== null && answer.kind !== "outdated" && answer.kind !== "about";
+  return (
+    <Panel title="Results" aside={<ResultTier summary={resultSummary} />}>
+      {resultsNote ? <p className="muted">{resultsNote}</p> : null}
+      {isHeld && <GoalFindings {...props} answer={answer}>{study.type === "static_stress" && isStructuralResultSummary(resultSummary) ? <LoadCapacity {...props} resultSummary={resultSummary} /> : null}</GoalFindings>}
+      <ResultTrust trust={trust} buttons={answerActions} onAction={onAnswerAction} onOpenSheet={onOpenSheet} />
+      {answer && isAnalysisAnswer(answer) && answer.figuresAreUnreal
+        ? <div className="result-folds"><RunDetails summary={resultSummary} study={study} displayModel={displayModel} /></div>
+        : <Figures {...props} resultSummary={resultSummary} />}
+      <ResultActions {...props} scope={isModeShapeResultSummary(resultSummary) ? "mode" : "state"} />
+    </Panel>
+  );
 }
 
-export function ResultsPanelContent(props: RightPanelProps & { resultSummary: StructuralResultSummary }) {
+function Figures(props: RightPanelProps & { resultSummary: ResultSummary }) {
+  const { resultSummary } = props;
+  if (isModalResultSummary(resultSummary)) return <ModalFigures {...props} resultSummary={resultSummary} />;
+  if (isBucklingResultSummary(resultSummary)) return <BucklingFigures {...props} resultSummary={resultSummary} />;
+  if (isThermalResultSummary(resultSummary)) return <ThermalFigures {...props} resultSummary={resultSummary} />;
+  return <StructuralFigures {...props} resultSummary={resultSummary} />;
+}
+
+type StructuralProps = RightPanelProps & { resultSummary: StructuralResultSummary };
+
+/** How much larger the loads may be, where stress is in proportion to them. */
+function LoadCapacity({ resultSummary, displayModel, resultFields = [], resultVariants = [], study, answer = null, safetyFactorBasis = YIELD_SAFETY_FACTOR_BASIS }: StructuralProps) {
+  if (resultContractHasMissingUnits(resultSummary, resultFields)) return null;
+  const multiplier = loadMultiplier({ summary: resultSummary, displayModel, fields: resultFields, study, answer: staticAnswerOf(answer) });
+  if (multiplier === null) return null;
+  const isStatic = study.type === "static_stress";
+  return (
+    <>
+      <Info label={isStatic ? "Load multiplier to the goal" : "Load multiplier to the limit"} value={`${formatResultNumber(multiplier)}×${reactionIsAppliedLoad(resultSummary) && resultVariants.length < 2 ? `, ${formatResultMetric(multiplier * resultSummary.reactionForce, resultSummary.reactionForceUnits)}` : ""}`} />
+      <p className="muted">{`${capitalize(scaledLoads(study))} times this just ${isStatic ? "meets the goal" : `reaches ${safetyFactorLimitPhrase(safetyFactorBasis.strength)}`}. It is scaled from this result, so confirm it with a run.`}</p>
+    </>
+  );
+}
+
+function StructuralFigures(props: StructuralProps) {
   const {
     project,
     displayModel,
     answer = null,
-    answerActions = [],
-    onOpenSheet,
-    onAnswerAction,
     // Callers re-base the summary and fields to the study's basis before they get here;
     // without one (older embeddings, tests) the solver's yield basis is what they hold.
     safetyFactorBasis = YIELD_SAFETY_FACTOR_BASIS,
@@ -88,12 +115,10 @@ export function ResultsPanelContent(props: RightPanelProps & { resultSummary: St
     onClearResultProbes
   } = props;
   const activeVariant = resultVariants.find((variant) => variant.id === activeResultVariantId);
-  const quality = assessResultQuality({ summary: resultSummary, study, displayModel, unitSystem: project.unitSystem, meshes: answer?.meshes });
-  const isStatic = study.type === "static_stress";
+  const staticAnswer = staticAnswerOf(answer);
+  const everywhere = staticAnswer?.openPoints.length ? ", everywhere" : "";
   const blockPreviewResults = shouldBlockPreviewResultsForDisplayModel(displayModel, resultSummary, resultFields, study);
-  const reactionForceInvalid = hasInvalidReactionForce(resultSummary, study) || hasUnavailableReactionDiagnostic(resultSummary);
   const unitsMissing = resultContractHasMissingUnits(resultSummary, resultFields);
-  const multiplier = unitsMissing ? null : loadMultiplier({ summary: resultSummary, displayModel, fields: resultFields, study, answer });
   const frames = dynamicPlaybackFrames(resultFields);
   const hasPlayback = frames.length > 1;
   const activeFrame = frames.find((frame) => frame.frameIndex === resultFrameIndex) ?? frames[0];
@@ -109,34 +134,21 @@ export function ResultsPanelContent(props: RightPanelProps & { resultSummary: St
   const headlineLabels = structuralHeadlineLabels(resultSummary, safetyFactorBasis.shortLabel, activeVariant?.kind);
   const peakMarkerPercent = peakDisplacement && hasPlayback ? playbackPeakMarkerPercent(frames, peakDisplacement.timeSeconds) : null;
   const peakMarkerLabel = peakDisplacement ? `Peak displacement at ${peakDisplacement.timeSeconds.toFixed(4)} s` : "";
-  const resultProvenance = resultSummary.provenance;
-  const legacyResultWarning = legacyResultWarningForProvenance(resultProvenance);
-  const loadCapacity = multiplier === null ? null : (
-    <>
-      <Info label={isStatic ? "Load multiplier to the goal" : "Load multiplier to the limit"} value={`${formatResultNumber(multiplier)}×${reactionIsAppliedLoad(resultSummary) && resultVariants.length < 2 ? `, ${formatResultMetric(multiplier * resultSummary.reactionForce, resultSummary.reactionForceUnits)}` : ""}`} />
-      <p className="muted">{`${capitalize(scaledLoads(study))} times this just ${isStatic ? "meets the goal" : `reaches ${safetyFactorLimitPhrase(safetyFactorBasis.strength)}`}. It is scaled from this result, so confirm it with a run.`}</p>
-    </>
-  );
+  const legacyResultWarning = legacyResultWarningForProvenance(resultSummary.provenance);
 
   return (
-    <Panel title="Results" aside={<ResultTier summary={resultSummary} />}>
-      <PartialConvergenceWarnings summary={resultSummary} />
-      {answer?.meshes && <GoalFindings {...props} answer={answer}>{loadCapacity}</GoalFindings>}
-      {!isStatic && <AssessmentText assessment={conditionalAssessment(assessStructuralResult(resultSummary, safetyFactorBasis.strength), quality)} />}
-      <ResultTrust quality={quality} buttons={answerActions} onAction={onAnswerAction} onOpenSheet={onOpenSheet} />
+    <>
       <ResultPart title={activeVariant && resultVariants.length > 1 ? `Figures of ${activeVariant.name}` : "Figures"} outdated={resultsOutdated}>
-        <Info label={answer?.openPoints.length ? `${headlineLabels.stress}, everywhere` : headlineLabels.stress} value={formatResultMetric(resultSummary.maxStress, resultSummary.maxStressUnits)} />
+        <Info label={`${headlineLabels.stress}${everywhere}`} value={formatResultMetric(resultSummary.maxStress, resultSummary.maxStressUnits)} />
         <Info label={headlineLabels.displacement} value={formatResultMetric(resultSummary.maxDisplacement, resultSummary.maxDisplacementUnits)} />
         {/* A goal above has the one that leaves out what has no settled value. */}
-        {!answer?.goals.some(({ quantity }) => quantity === "safety_factor") && <Info label={answer?.openPoints.length ? `${headlineLabels.safetyFactor}, everywhere` : headlineLabels.safetyFactor} value={formatResultNumber(resultSummary.safetyFactor)} />}
+        {!staticAnswer?.goals.some(({ quantity }) => quantity === "safety_factor") && <Info label={`${headlineLabels.safetyFactor}${everywhere}`} value={formatResultNumber(resultSummary.safetyFactor)} />}
         <Info label={headlineLabels.reactionForce} value={formatResultMetric(resultSummary.reactionForce, resultSummary.reactionForceUnits)} />
-        {!isStatic && loadCapacity}
+        {study.type !== "static_stress" && <LoadCapacity {...props} />}
       </ResultPart>
       {blockPreviewResults && <p className="panel-warning">{PREVIEW_GEOMETRY_WARNING}</p>}
       {legacyResultWarning && <p className="panel-warning">{legacyResultWarning}</p>}
-      {reactionForceInvalid && <p className="panel-warning">{INVALID_REACTION_WARNING}</p>}
       {unitsMissing && <p className="panel-warning">Unit missing</p>}
-      {resultSummary.frequencyResponse?.warning && <p className="panel-warning" role="status"><AlertTriangle size={16} />{resultSummary.frequencyResponse.warning}</p>}
       {resultSummary.frequencyResponse && (
         <ResultPart title="Frequency response">
           <FrequencyResponseChart response={resultSummary.frequencyResponse} />
@@ -233,20 +245,15 @@ export function ResultsPanelContent(props: RightPanelProps & { resultSummary: St
       )}
       {resultSummary.nonlinear && <NonlinearResultDetails nonlinear={resultSummary.nonlinear} unitSystem={project.unitSystem} surfaceName={(surface) => contactSurfaceName(study, surface)} />}
       <div className="result-folds">
-        {!isStatic && (
+        {/* Beside the goal where a study can ask for one. */}
+        {!STUDY_TYPES[study.type].goals.includes("safetyFactor") && (
           <Collapsible title="Safety factor" subtitle={safetyFactorBasis.shortLabel}>
             <SafetyFactorBasisControl basis={safetyFactorBasis} unitSystem={project.unitSystem} onChange={onSafetyFactorBasisChange} />
           </Collapsible>
         )}
-        <Collapsible title="Run details" subtitle={solverMethodLabel(solverMethodForResult(resultSummary, study))}>
-          <Info label="Result source" value={resultSourceLabelForPanel(resultSummary)} />
-          <Info label="Mesh source" value={formatMeshSourceLabel(resultProvenance?.meshSource, displayModel)} />
-          <Info label="Solver method" value={solverMethodLabel(solverMethodForResult(resultSummary, study))} />
-          <Info label="Runner" value={solverRunnerLabelForResult(resultProvenance)} />
-        </Collapsible>
+        <RunDetails summary={resultSummary} study={study} displayModel={displayModel} />
       </div>
-      <ResultActions {...props} />
-    </Panel>
+    </>
   );
 }
 

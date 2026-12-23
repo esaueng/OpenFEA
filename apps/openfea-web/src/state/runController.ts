@@ -147,7 +147,7 @@ export function createRunController(runtime: WorkspaceRuntime, services: RunServ
     if (event.type === "cancelled" || event.type === "error") {
       detach();
       if (event.type === "error") fail(studyId, event.message || "Simulation run failed.", event.code);
-      else store.update((state) => ({ ...state, run: IDLE_RUN }));
+      else store.update((state) => ({ ...state, run: { ...IDLE_RUN, stoppedStudyId: studyId } }));
       return;
     }
     if (event.type !== "complete") return;
@@ -192,7 +192,7 @@ export function createRunController(runtime: WorkspaceRuntime, services: RunServ
       const { active } = store.getState().run;
       if (!active) return;
       detach();
-      store.update((state) => ({ ...state, run: IDLE_RUN, playback: { ...state.playback, playing: false } }));
+      store.update((state) => ({ ...state, run: { ...IDLE_RUN, stoppedStudyId: active.studyId }, playback: { ...state.playback, playing: false } }));
       if (!active.runId) {
         say(runtime, "Simulation stopped.");
         return;

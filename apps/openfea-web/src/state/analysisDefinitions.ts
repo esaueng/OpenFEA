@@ -4,11 +4,12 @@ import { BROWSER_SOLVE_LIMITS, shortestOutputInterval, transientFrameBudget } fr
 import { STUDY_TYPE_LABELS, type SolverSettingKey } from "@openfea/study-core";
 import { displayUnit, toDisplayUnit } from "@openfea/units";
 import { CONVERGED_WITHIN, formatPercent } from "../meshConvergenceAnalysis";
-import { BUCKLING_FACTOR_TARGET, formatPlasticStrain as percent } from "../resultAssessment";
+import { formatPlasticStrain as percent } from "../resultAssessment";
 import { STEPS_PER_PERIOD, lowEffectiveMassDirections, movesAsWhole, type QualityLine } from "../resultQuality";
 import { capitalize, joinWords, lowerFirst } from "../textCase";
 import { formatLength, formatResultMetric, formatResultNumber, formatStress, temperatureForUnits, type UnitSystem } from "../unitDisplay";
-import { AMPLE_ROOM, CAME_WITH_FILE, NOTHING_LOADED, STARTING_GOAL, factorText, forCase, movementMm, type AnswerAction, type AnswerPlace } from "./answer";
+import { AMPLE_ROOM, CAME_WITH_FILE, NOTHING_LOADED, factorText, forCase, movementMm, type AnswerAction, type AnswerPlace } from "./answer";
+import type { GoalKey } from "./goals";
 import type { SolverSettingsPatch } from "./solverSettings";
 
 /*
@@ -41,7 +42,6 @@ const NO_HEAT_W = 1e-6;
 /** Two natural frequencies closer than this share are one place of the range. */
 const SAME_FREQUENCY = 0.01;
 
-export type GoalKey = keyof StudyGoal;
 /** From the best word for a goal to the worst. */
 export type Verdict = "yes" | "probably" | "undecided" | "no";
 /** `assumed` is typed in or taken for granted, so no run can settle it. A `concern` means that the solve itself failed. */
@@ -139,9 +139,6 @@ export interface GoalMoment {
 
 /** One thing an analysis can be asked. Values are in the units of the stored goal. */
 interface GoalDefinition<Summary extends ResultSummary> {
-  /** What the row of the goal is called. */
-  label: string;
-  sense: "at_least" | "at_most" | "outside";
   /** Share of the value that two meshes may differ by. */
   tolerance: number;
   /** One value, or several of which none may miss. */
@@ -177,8 +174,6 @@ export interface HardLimit {
 interface AnalysisDefinition<Summary extends ResultSummary = ResultSummary> {
   /** Whether a result is one of this analysis. */
   reads(summary: ResultSummary, study: Study): boolean;
-  /** Asked for until the study stores a goal of its own. */
-  startingGoal: StudyGoal;
   goals: Partial<Record<GoalKey, GoalDefinition<Summary>>>;
   hardLimit?(run: SolvedRun<Summary>): HardLimit | null;
   /** The checks of this analysis. The shared ones follow, except those with the same id. */
@@ -244,6 +239,7 @@ const QUALITY_CHECKS: Partial<Record<QualityLine["id"], { label?: string; touche
   source: { lowers: () => whenMet("probably", CAME_WITH_FILE, RUN_AGAIN) },
   record: { lowers: () => whenMet("probably", undefined, RUN_AGAIN) },
   equilibrium: { lowers: () => whenMet("probably", undefined, FAILED_SOLVE.equilibrium) },
+  partly_solved: { lowers: () => whenMet("probably") },
   residual: { label: "Remainder in the equations", lowers: () => whenMet("probably", undefined, FAILED_SOLVE.residual) },
   displacement_size: {
     label: "Size of the movement",
@@ -317,11 +313,8 @@ const yieldsFirst = (run: SolvedRun<BucklingResultSummary>) => {
 
 const buckling: AnalysisDefinition<BucklingResultSummary> = {
   reads: isBucklingResultSummary,
-  startingGoal: { minLoadFactor: BUCKLING_FACTOR_TARGET },
   goals: {
     minLoadFactor: {
-      label: "Buckling load",
-      sense: "at_least",
       tolerance: CONVERGED_WITHIN.displacement,
       moment: () => ({ shape: 1 }),
       values: ({ summary }) => summary.modes.slice(0, 1).map(({ loadFactor }) => loadFactor),
@@ -378,11 +371,8 @@ export const distanceFromBand = (frequency: number, [from, to]: readonly [number
 
 const vibration: AnalysisDefinition<ModalResultSummary> = {
   reads: isModalResultSummary,
-  startingGoal: {},
   goals: {
     minFrequencyHz: {
-      label: "Lowest natural frequency",
-      sense: "at_least",
       tolerance: CONVERGED_WITHIN.displacement,
       moment: () => ({ shape: 1 }),
       values: (run) => frequenciesOf(run).slice(0, 1),
@@ -391,8 +381,6 @@ const vibration: AnalysisDefinition<ModalResultSummary> = {
       say: ({ found, asked }) => `Lowest natural frequency ${found}, asked at least ${asked}.`
     },
     clearBandHz: {
-      label: "Free of natural frequencies",
-      sense: "outside",
       tolerance: CONVERGED_WITHIN.displacement,
       moment: (run, value) => ({ shape: frequenciesOf(run).indexOf(value) + 1 }),
       values: frequenciesOf,
@@ -512,8 +500,6 @@ function placeCheck(run: SolvedRun<StructuralResultSummary>, metThere: Lowering[
 }
 
 const movementGoal = (say: GoalDefinition<StructuralResultSummary>["say"], moment?: GoalDefinition<StructuralResultSummary>["moment"]): GoalDefinition<StructuralResultSummary> => ({
-  label: "Largest movement",
-  sense: "at_most",
   tolerance: CONVERGED_WITHIN.displacement,
   values: ({ summary }) => [movementMm(summary)],
   recorded: (record) => figureOf(record, "displacement", (maxDisplacement, maxDisplacementUnits) => movementMm({ maxDisplacement, maxDisplacementUnits })),
@@ -586,7 +572,6 @@ function dampingCannotHelp(run: SolvedRun<StructuralResultSummary>, share: numbe
 
 const frequencyResponse: AnalysisDefinition<StructuralResultSummary> = {
   reads: (summary) => isStructuralResultSummary(summary) && summary.frequencyResponse !== undefined,
-  startingGoal: {},
   goals: {
     maxDisplacementMm: movementGoal(({ found, asked }, run) => `Moves ${found} at ${hertz(responseOf(run).peakFrequencyHz)}, asked at most ${asked}.`, (run) => ({ frequencyHz: responseOf(run).peakFrequencyHz }))
   },
@@ -764,11 +749,8 @@ function timeStepCheck({ startTime, endTime, timeStep, frequency }: Motion, { st
 
 const loadOverTime: AnalysisDefinition<StructuralResultSummary> = {
   reads: (summary) => isStructuralResultSummary(summary) && summary.transient !== undefined,
-  startingGoal: STARTING_GOAL,
   goals: {
     safetyFactor: {
-      label: "Safety factor",
-      sense: "at_least",
       tolerance: CONVERGED_WITHIN.peak_stress,
       values: ({ summary, factorBasis }) => known(yieldFactorOf(summary) * factorBasis),
       recorded: recordedFactor,
@@ -875,12 +857,9 @@ const yielding: AnalysisDefinition<StructuralResultSummary> = {
     const { loadFraction = 1, plasticity } = (isStructuralResultSummary(summary) && summary.nonlinear) || {};
     return plasticity !== undefined && (plasticity.yieldedElements > 0 || loadFraction < 1 || (study.type === "static_stress" && study.goal?.maxPlasticStrain !== undefined));
   },
-  startingGoal: STARTING_GOAL,
   goals: {
     maxDisplacementMm: movementGoal(({ found, asked }, { caseName }) => `Carries the whole load${forCase(caseName)} and moves ${found}, asked at most ${asked}.`),
     maxPlasticStrain: {
-      label: "Permanent strain",
-      sense: "at_most",
       tolerance: CONVERGED_WITHIN.peak_stress,
       values: (run) => [plasticityOf(run).maxPlasticStrain],
       recorded: (record) => figureOf(record, "plastic_strain"),
@@ -891,8 +870,6 @@ const yielding: AnalysisDefinition<StructuralResultSummary> = {
         : `Carries the whole load${forCase(run.caseName)}, with ${found} permanent strain, asked at most ${asked}.`)
     },
     safetyFactor: {
-      label: "Safety factor",
-      sense: "at_least",
       tolerance: CONVERGED_WITHIN.peak_stress,
       // At the yield strength the stress stops rising, so its factor measures nothing any more.
       values: (run) => (plasticityOf(run).yields ? [0] : known(yieldFactorOf(run.summary) * run.factorBasis)),
@@ -1039,11 +1016,8 @@ const WARMED_UP = "This is after it has warmed up fully.";
 
 const heat: AnalysisDefinition<ThermalResultSummary> = {
   reads: isThermalResultSummary,
-  startingGoal: {},
   goals: {
     maxTemperatureC: {
-      label: "Warmest place",
-      sense: "at_most",
       tolerance: CONVERGED_WITHIN.displacement,
       values: (run) => [hottest(run)],
       isExact: (run) => hasNoHeatFlow(run) || heldThatDecides(run, "maxTemperatureC") !== undefined,
@@ -1053,8 +1027,6 @@ const heat: AnalysisDefinition<ThermalResultSummary> = {
       say: ({ found, asked }) => `Warmest place ${found}, asked at most ${asked}.`
     },
     minTemperatureC: {
-      label: "Coldest place",
-      sense: "at_least",
       tolerance: CONVERGED_WITHIN.displacement,
       values: (run) => [coldest(run)],
       isExact: (run) => hasNoHeatFlow(run) || heldThatDecides(run, "minTemperatureC") !== undefined,
@@ -1072,10 +1044,10 @@ const heat: AnalysisDefinition<ThermalResultSummary> = {
       const used = fluid && formatResultNumber(inShownUnits(fluid.coefficient, unitSystem));
       const typed = used && `${used} ${coefficientUnit(unitSystem)}`;
       const amount = share === undefined
-        ? "How much heat passes through the air is not kept."
+        ? "This result was saved before the heat through the air was kept, so a new run can tell how much it counts."
         : `${share > ALL_HEAT ? "All" : capitalize(formatPercent(share))} of the heat ${leaves ? "leaves to" : comes ? "comes from" : "passes through"} the air.`;
       const note = `${amount} ${share === undefined ? "It" : "How much"} depends on ${typed ? `the ${typed} that ${used === "1" ? "was" : "were"} typed in` : "the values that were typed in"}.`;
-      const change = entryId === undefined ? {} : { button: { action: { id: "edit_support", entryId }, label: "Change the value" } satisfies AnalysisButton };
+      const change = share === undefined ? { button: RUN_AGAIN } : entryId === undefined ? {} : { button: { action: { id: "edit_support", entryId }, label: "Change the value" } satisfies AnalysisButton };
       const counts = !hasNoFlow && (share === undefined || share >= AIR_COUNTS_FROM);
       return {
         id: "air", state: counts ? "assumed" : "info", label: "Heat to the air", value: typed ? `${typed}, typed in` : "Typed in", detail: note, ...change,
@@ -1087,7 +1059,7 @@ const heat: AnalysisDefinition<ThermalResultSummary> = {
           const text = needed !== undefined
             ? `It holds as long as the air takes at least about ${formatResultNumber(turningValue(inShownUnits(needed, unitSystem), inShownUnits(fluid!.coefficient, unitSystem), 3))} ${coefficientUnit(unitSystem)}. ${typedIn(used!)}`
             : key === "minTemperatureC" && leaves ? `${note} A higher value would cool the coldest place further.` : note;
-          return { to: "probably", text };
+          return { to: "probably", text, ...(share === undefined ? { buttons: [RUN_AGAIN] } : {}) };
         }
       };
     };
@@ -1129,6 +1101,3 @@ export function definitionFor(study: Study, summary: ResultSummary): AnalysisDef
   const definition = ANALYSES[study.type];
   return definition?.reads(summary, study) ? definition : null;
 }
-
-/** What a study asks for, by its own goal or by the one it starts with. */
-export const analysisGoalOf = (study: Study): StudyGoal => (study.type !== "unsupported" && study.goal) || ANALYSES[study.type]?.startingGoal || {};

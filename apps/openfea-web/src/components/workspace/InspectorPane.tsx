@@ -40,6 +40,7 @@ function panelData({ select }: Workspace): (state: WorkspaceState) => Omit<Panel
       resultSummary: eligible ? select.resultSummaryForUi(state) : null,
       resultFields: eligible ? select.resultFieldsForUi(state) : NO_FIELDS,
       resultsOutdated: outdated,
+      resultsNote: olderRunNote(state, outdated),
       resultControlsBusy: exports.capturing,
       answer: select.answer(state),
       answerActions: select.panelActions(state),
@@ -90,6 +91,12 @@ function panelData({ select }: Workspace): (state: WorkspaceState) => Omit<Panel
       resultPlaybackCacheLabel: playbackCacheLabel(playback.cache)
     };
   };
+}
+
+function olderRunNote({ run, document: { activeStudyId } }: WorkspaceState, isOutdated: boolean): string | undefined {
+  if (run.active && run.active.studyId === activeStudyId) return "These are the figures of the run before. The new ones replace them when it is done.";
+  if (run.stoppedStudyId && run.stoppedStudyId === activeStudyId) return "These are the figures of the run before the stopped one.";
+  return isOutdated ? "These are the figures of the run before the change." : undefined;
 }
 
 const NO_FIELDS: NonNullable<RightPanelProps["resultFields"]> = [];

@@ -1,21 +1,14 @@
 import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { AlertTriangle } from "lucide-react";
-import type { ResultSummary } from "@openfea/schema";
-import { resultTierChip } from "../../../resultProvenance";
-import type { ConditionalAssessment } from "../../../resultQuality";
+import type { DisplayModel, ResultSummary, Study } from "@openfea/schema";
+import { resultTierChip, solverMethodLabel } from "../../../resultProvenance";
 import type { SettingHelpId } from "../../../settingHelp";
-import { formatResultProvenanceLabel } from "../../../unitDisplay";
-import { SectionTitle } from "../PanelChrome";
+import { formatMeshSourceLabel, formatResultProvenanceLabel, solverMethodForResult, solverRunnerLabelForResult } from "../../../unitDisplay";
+import { Collapsible, Info, SectionTitle } from "../PanelChrome";
 import type { RightPanelProps } from "../RightPanelProps";
 import { ResultExportMenu, resultExportMenuItems, type ResultExportMenuSource } from "./ResultExportMenu";
 import "../../../styles/result-panel.css";
-
-export function PartialConvergenceWarnings({ summary }: { summary: ResultSummary }) {
-  return summary.diagnostics?.filter((diagnostic) => diagnostic.id === "partial-convergence").map((diagnostic) => (
-    <p key={diagnostic.message} className="panel-warning" role="status"><AlertTriangle size={16} />{diagnostic.message}</p>
-  ));
-}
 
 type ResultActionsProps = ResultExportMenuSource & Pick<RightPanelProps, "footerSlot" | "reportError" | "pngExportError" | "htmlExportError" | "dataExportError">;
 
@@ -30,11 +23,6 @@ export function ResultActions({ footerSlot, scope = "state", reportError, pngExp
     </>
   );
   return footerSlot ? createPortal(<div className="result-actions-footer">{actions}</div>, footerSlot) : actions;
-}
-
-/** What an analysis without a goal says of its result. */
-export function AssessmentText({ assessment: { title, message } }: { assessment: ConditionalAssessment }) {
-  return <p className="result-assessment"><strong>{title}.</strong> {message}</p>;
 }
 
 /** Where the numbers come from; the checks of the result say what that is good for. */
@@ -53,7 +41,21 @@ export function ResultPart({ title, helpId, outdated = false, children }: { titl
   );
 }
 
-export function resultSourceLabelForPanel(resultSummary: ResultSummary): string {
+/** How the figures were made. `children` are what one analysis has besides. */
+export function RunDetails({ summary, study, displayModel, children }: { summary: ResultSummary; study: Study; displayModel: DisplayModel; children?: ReactNode }) {
+  const method = solverMethodLabel(solverMethodForResult(summary, study));
+  return (
+    <Collapsible title="Run details" subtitle={method}>
+      <Info label="Result source" value={resultSourceLabel(summary)} />
+      <Info label="Mesh source" value={formatMeshSourceLabel(summary.provenance?.meshSource, displayModel)} />
+      <Info label="Solver method" value={method} />
+      <Info label="Runner" value={solverRunnerLabelForResult(summary.provenance)} />
+      {children}
+    </Collapsible>
+  );
+}
+
+function resultSourceLabel(resultSummary: ResultSummary): string {
   const label = formatResultProvenanceLabel(resultSummary.provenance);
   // Thermal provenance reads "OpenFEA Core Local" without the suffix; both are the
   // in-browser solver and read the same way the Run panel names it.

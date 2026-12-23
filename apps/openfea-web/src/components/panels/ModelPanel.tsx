@@ -7,6 +7,7 @@ import { dimensionValuesForDisplayModel, sizeLabel, unusualSizeWarning } from ".
 import { formatModelOrientation, getModelOrientation } from "../../modelOrientation";
 import { massGramsForVolume, sampleSolidVolumeMm3, isSampleProject } from "../../modelPanelState";
 import { stepGeometryMetadataForProject } from "../../stepGeometryState";
+import { isAnalysisAnswer, type StudyAnswer } from "../../state/answerRule";
 import { formatMass, formatVolume } from "../../unitDisplay";
 import { ParametricPartBuilder } from "../ParametricPartBuilder";
 import { SampleRows } from "../SampleRows";
@@ -15,6 +16,11 @@ import { Callout, Collapsible, HelpLabel, Info, Panel, SectionTitle, materialFor
 import type { RightPanelProps } from "./RightPanelProps";
 import { NamedFaces } from "./NamedFaces";
 import { useOpenEdit } from "./useOpenEdit";
+
+/** Whether a sharp corner stands between the study and its answer. */
+const offersFillets = (answer: StudyAnswer) => (isAnalysisAnswer(answer)
+  ? answer.buttons.some(({ action }) => action.id === "use_part_with_fillets")
+  : answer.openPoints.some(({ id, blocks }) => id === "corner" && blocks));
 
 /** The part itself: what was loaded, how big it is, and how to replace it. Samples and built parts come after. */
 export function ModelPanel({ project, displayModel, study, sampleModel, sampleAnalysisType = "static_stress", onRotateModel, onResetModelOrientation, onLoadSample, onUploadModel, onRepairModel, isRepairingModel = false, modelBodies = [], answer, pickedNameId, onPickNamedSelection, onRenameNamedSelection, onDeleteNamedSelection }: RightPanelProps) {
@@ -74,7 +80,7 @@ export function ModelPanel({ project, displayModel, study, sampleModel, sampleAn
         <Upload size={16} />
         {hasPart ? "Replace part" : "Upload part"}
       </button>
-      {answer?.openPoints.some(({ id, blocks }) => id === "corner" && blocks) && <Callout>For fillets at the sharp corner, add them in your CAD program and load its STEP file here. Supports and loads have to be placed again.</Callout>}
+      {answer && offersFillets(answer) && <Callout>For fillets at the sharp corner, add them in your CAD program and load its STEP file here. Supports and loads have to be placed again.</Callout>}
       {!hasPart && <Callout>Reads {SUPPORTED_GEOMETRY_FORMAT_LABEL} files. {STL_PREVIEW_SCOPE_NOTE}</Callout>}
 
       {hasPart && <OrientationControls displayModel={displayModel} onRotateModel={onRotateModel} onResetModelOrientation={onResetModelOrientation} />}

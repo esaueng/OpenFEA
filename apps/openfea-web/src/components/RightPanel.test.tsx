@@ -12,6 +12,7 @@ import { exportMenuFocusIndex, resultExportMenuItems } from "./panels/results/Re
 import { WorkspaceNoticeBanner } from "./panels/PanelChrome";
 import type { WorkspaceNotice } from "../workspaceNotice";
 import { answerFor } from "../state/answer";
+import { studyAnswerOf } from "../state/testSupport";
 import { StudySchema } from "@openfea/schema";
 import { SUPPORTED_GEOMETRY_FORMAT_LABEL } from "../geometryFormats";
 import type { StepGeometryMetadata } from "../lib/api";
@@ -113,7 +114,7 @@ function renderPanel(activeStep: StepId, overrides: Partial<Parameters<typeof Ri
   return renderToStaticMarkup(
     <RightPanel
       activeStep={activeStep}
-      answer={shown.resultSummary && answerFor({ ...shown, result: { summary: shown.resultSummary, variants: [], outdatedBy: shown.resultsOutdated ? "Load updated." : null } })}
+      answer={shown.resultSummary && studyAnswerOf({ ...shown, result: { summary: shown.resultSummary, runId: "run", fields: [], variants: [], variantRefs: [], activeVariantId: "", outdatedBy: shown.resultsOutdated ? "Load updated." : null } })}
       project={project}
       displayModel={displayModel}
       study={study}
@@ -188,14 +189,13 @@ function uploadedStepProject(status: StepGeometryMetadata["status"], message?: s
   };
 }
 
-test("shows a partial convergence warning alongside structural results", () => {
+test("lists a solve that converged only in part under what can be trusted", () => {
   const message = "Static sparse CG partially converged.";
   const html = renderPanel("results", { resultSummary: {
     ...resultSummary,
     diagnostics: [{ id: "partial-convergence", severity: "warning", source: "solver", message, suggestedActions: [] }]
   } });
-  expect(html).toContain(message);
-  expect(html).toContain('class="panel-warning" role="status"');
+  expect(html).toMatch(new RegExp(`Solution found.*Only partly.*${message}`));
 });
 
 describe("RightPanel advanced loads", () => {
@@ -594,6 +594,7 @@ describe("RightPanel payload mass controls", () => {
       analysisType: "modal_analysis",
       requestedModeCount: 2,
       convergedModeCount: 2,
+      provenance: { kind: "opencae_core_fea", solver: "opencae-core-modal", solverVersion: "0.1.4", meshSource: "actual_volume_mesh", resultSource: "computed", units: "mm-N-s-MPa" },
       modes: [
         { modeIndex: 1, frequencyHz: 59.66, eigenvalue: 140_520, scaledResidual: 3e-7, fieldId: "mode-1" },
         { modeIndex: 2, frequencyHz: 96.76, eigenvalue: 369_610, scaledResidual: 4e-7, fieldId: "mode-2" }
@@ -615,7 +616,8 @@ describe("RightPanel payload mass controls", () => {
     expect(markup).toContain("Cumulative");
     expect(markup).toContain("61.0%");
     expect(markup).toContain("60.9%");
-    expect(markup).toContain("These modes carry less than 90% of the mass free to move in X, Y, Z.");
+    expect(markup).toContain("Mass the shapes move");
+    expect(markup).toContain("A later frequency response along X, Y and Z needs more shapes.");
     expect(markup).toContain("First natural frequency");
     // Solver tonnes (mm-N-s-MPa) display as kilograms.
     expect(markup).toContain("Percent of total mass 10.8 kg");
@@ -2127,15 +2129,23 @@ describe("safety factor basis in the panels (plan 036 R3.4)", () => {
     provenance: { kind: "opencae_core_fea", solver: "opencae-core-sparse-tet", meshSource: "actual_volume_mesh", resultSource: "computed", units: "mm-N-s-MPa" }
   };
   const dynamicStudy = StudySchema.parse({ ...study, ...inMaterial, type: "dynamic_structural", solverSettings: {} });
+  const overTime: ResultSummary = {
+    ...solved,
+    transient: { analysisType: "dynamic_structural", integrationMethod: "newmark_average_acceleration", startTime: 0, endTime: 0.1, timeStep: 0.005, outputInterval: 0.005, dampingRatio: 0.02, frameCount: 21, peakDisplacementTimeSeconds: 0.1, peakDisplacement: 0.184 }
+  };
+  const answerOverTime = (asked: Study) => studyAnswerOf({ project, displayModel, study: asked, result: { summary: overTime, runId: "run", fields: [], variants: [], variantRefs: [], activeVariantId: "", outdatedBy: null } });
 
   test("states the yield basis in the figures and explains why ultimate is unavailable", () => {
     const basis = resolveSafetyFactorBasis({ study: dynamicStudy, unitSystem: "SI" });
-    const html = renderPanel("results", { study: dynamicStudy, resultSummary: solved, safetyFactorBasis: basis, onSafetyFactorBasisChange: vi.fn() });
-    expect(html).toContain("Min safety factor (yield, von Mises)");
-    expect(html).toContain("Unlikely to yield");
-    expect(html).toContain("Safety factor basis");
-    expect(html).toMatch(/<option value="ultimate" disabled="">Ultimate strength \(unavailable\)<\/option>/);
-    expect(html).toContain("Aluminum 6061 has no ultimate strength on file");
+    const html = renderPanel("results", { study: dynamicStudy, resultSummary: overTime, safetyFactorBasis: basis, onSafetyFactorBasisChange: vi.fn() });
+    expect(html).toContain("(yield, von Mises)");
+    expect(html).toMatch(/Safety factor, at least 2<.*<td>1\.8<\/td>/);
+    // It is chosen where the factor is asked for.
+    expect(html).not.toContain("Safety factor basis");
+    const goal = renderPanel("goal", { study: dynamicStudy, resultSummary: overTime, safetyFactorBasis: basis, onSafetyFactorBasisChange: vi.fn() });
+    expect(goal).toContain("Safety factor basis");
+    expect(goal).toMatch(/<option value="ultimate" disabled="">Ultimate strength \(unavailable\)<\/option>/);
+    expect(goal).toContain("Aluminum 6061 has no ultimate strength on file");
   });
 
   test("a static study chooses it beside its goal, and its answer is on that basis", () => {
@@ -2150,26 +2160,28 @@ describe("safety factor basis in the panels (plan 036 R3.4)", () => {
     expect(html).not.toContain("Safety factor basis");
   });
 
-  test("an allowable basis shows its value in the project stress unit and re-words the assessment", () => {
+  test("an allowable basis shows its value in the project stress unit, and the goal is held against it", () => {
     for (const unitSystem of ["SI", "US"] as const) {
       const allowableStudy = { ...dynamicStudy, safetyFactorBasis: { strength: "allowable" as const, allowableStress: 138e6 } } as Study;
       const basis = resolveSafetyFactorBasis({ study: allowableStudy, unitSystem });
-      const html = renderPanel("results", {
+      const shown = {
         project: { ...project, unitSystem },
         study: allowableStudy,
-        resultSummary: rebaseSafetyFactorSummary(solved, basis.factor),
+        answer: answerOverTime(allowableStudy),
+        resultSummary: rebaseSafetyFactorSummary(overTime, basis.factor),
         safetyFactorBasis: basis,
         onSafetyFactorBasisChange: vi.fn()
-      });
-      expect(html).toContain("Exceeds allowable stress");
-      expect(html).toContain(unitSystem === "SI" ? "Min safety factor (allowable 138 MPa, von Mises)" : "Min safety factor (allowable 20.02 ksi, von Mises)");
-      expect(html).toMatch(unitSystem === "SI" ? /value="138"[^>]*\/><span[^>]*>MPa<\/span>/ : /value="20.0152"[^>]*\/><span[^>]*>ksi<\/span>/);
+      };
+      const html = renderPanel("results", shown);
+      expect(html).toMatch(/Safety factor, at least 2<.*<td>0\.9<\/td>/);
+      expect(html).toContain(unitSystem === "SI" ? "(allowable 138 MPa, von Mises)" : "(allowable 20.02 ksi, von Mises)");
+      expect(renderPanel("goal", shown)).toMatch(unitSystem === "SI" ? /value="138"[^>]*\/><span[^>]*>MPa<\/span>/ : /value="20.0152"[^>]*\/><span[^>]*>ksi<\/span>/);
     }
   });
 
   test("without a basis (older embeddings) the panel keeps the solver's yield wording", () => {
-    const html = renderPanel("results", { study: dynamicStudy, resultSummary: solved });
-    expect(html).toContain("Unlikely to yield");
+    const html = renderPanel("results", { study: dynamicStudy, resultSummary: overTime });
+    expect(html).toContain("(yield, von Mises)");
     expect(html).not.toContain("Divide by");
   });
 });
@@ -2182,7 +2194,7 @@ describe("results of the newer analyses", () => {
     const html = results("linear_buckling", bucklingSummary);
     expect(html).toContain("Lowest buckling load factor");
     expect(html).toContain('aria-label="Mode 2, load factor 9.6"');
-    expect(html).toContain("real parts buckle at a lower load");
+    expect(html).toContain("so it buckles earlier");
     expect(html).not.toContain("Safety factor");
     expect(html).not.toMatch(/\bHz\b/);
     expect(html).toContain("A load factor multiplies every load at the same time.");

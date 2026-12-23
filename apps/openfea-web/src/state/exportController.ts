@@ -76,6 +76,14 @@ export function createExportController(runtime: WorkspaceRuntime, services: Expo
       patchExport(kind, { error: `${chip.label}: no report is made of this result. Run the simulation first.` });
       return null;
     }
+    if (select.awaitsRule(state)) {
+      patchExport(kind, { error: "The answer of this result is not there yet. Try again in a moment." });
+      return null;
+    }
+    if (kind !== "report" && select.figuresAreUnreal(state)) {
+      patchExport(kind, { error: "This run did not carry the whole load, so its figures are those of no real state and are not exported. The report says how far it got." });
+      return null;
+    }
     return { project, study, displayModel, session, data: session.data, view: select.viewMode(state) };
   }
 
@@ -311,7 +319,7 @@ export function createExportController(runtime: WorkspaceRuntime, services: Expo
       variant: shownCaseOf(shown),
       safetyFactorBasis,
       answer,
-      statement: resultStatement({ project, study, displayModel, session, summary: select.resultSummaryForUi(state), basis: safetyFactorBasis, answer }),
+      statement: resultStatement({ answer }),
       solverMeshSummary: data.solverMeshSummary,
       runTiming: session.elapsedMs === null ? null : { elapsedMs: session.elapsedMs },
       unitSystem: select.unitSystem(state),

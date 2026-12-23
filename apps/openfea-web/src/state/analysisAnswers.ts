@@ -7,10 +7,11 @@ import { runRecordsOf } from "../runHistory";
 import { resolveSafetyFactorBasis } from "../safetyFactorBasis";
 import { formatResultNumber } from "../unitDisplay";
 import {
-  analysisGoalOf, definitionFor, distanceFromBand, roundedUp, sharedChecks,
-  type AnalysisButton, type AnalysisCheck, type CheckState, type DefinedCheck, type GoalKey, type GoalMoment, type HardLimit, type HeldValue, type SolvedRun, type SpokenGoal, type Verdict
+  definitionFor, distanceFromBand, roundedUp, sharedChecks,
+  type AnalysisButton, type AnalysisCheck, type CheckState, type DefinedCheck, type GoalMoment, type HardLimit, type HeldValue, type SolvedRun, type SpokenGoal, type Verdict
 } from "./analysisDefinitions";
 import { forCase, type AnswerKind, type AnswerPlace, type GoalState } from "./answer";
+import { GOALS, goalOf, isStartingGoal, type GoalKey } from "./goals";
 import { MESH_PRESETS, finerMeshLabel, finerMeshSizing } from "./meshCommands";
 import { meshRoom, secondMesh } from "./meshRoom";
 import type { ResultData } from "./resultSession";
@@ -96,9 +97,9 @@ const CHECK_STATES: readonly CheckState[] = ["concern", "open", "assumed", "info
  */
 export function analysisAnswerFor(input: AnalysisAnswerInput): AnalysisAnswer | null {
   const { study, result } = input;
-  const goal = analysisGoalOf(study);
+  const goal = goalOf(study);
   const answer = (kind: AnswerKind, word: string, rest: Partial<AnalysisAnswer>): AnalysisAnswer => ({
-    kind, word, sentence: "", line: "", reasons: [], buttons: [], goal, isStartingGoal: study.type !== "unsupported" && !study.goal, goals: [], figuresAreUnreal: false, checks: [], ...rest
+    kind, word, sentence: "", line: "", reasons: [], buttons: [], goal, isStartingGoal: isStartingGoal(study), goals: [], figuresAreUnreal: false, checks: [], ...rest
   });
   if (!result) return study.type === "static_stress" || study.type === "unsupported" ? null : answer("not_run", "Not run yet", { buttons: [{ action: { id: "run" }, label: "Run simulation" }] });
   const definition = definitionFor(study, result.summary);
@@ -107,6 +108,7 @@ export function analysisAnswerFor(input: AnalysisAnswerInput): AnalysisAnswer | 
   const runs = solvedRuns(input, goal);
   const tier = classifyResultProvenance(result.summary.provenance);
   if (tier !== "production_fea" && tier !== "imported_file") {
+    if (result.outdatedBy) return answer("outdated", "Outdated", { sentence: result.outdatedBy, buttons: [{ action: { id: "run_again" }, label: "Run again" }] });
     const chip = resultTierChip(result.summary.provenance);
     return answer("about", chip.label, { sentence: definition.plain(runs[0]!)[0], line: chip.description, reasons: [chip.description], goals: askedOf(definition, goal).map((key) => unjudged(definition, key, runs[0]!)), buttons: [{ action: { id: "run" }, label: "Run simulation" }] });
   }
@@ -159,7 +161,7 @@ function askedText(definition: AnalysisDefinition, key: GoalKey, { goal, unitSys
 
 /** A goal that these figures cannot be held against. */
 const unjudged = (definition: AnalysisDefinition, key: GoalKey, run: SolvedRun): AnalysisGoal => ({
-  key, label: definition.goals[key]!.label, found: "Not judged", asked: askedText(definition, key, run), state: "open", verdict: "undecided", decides: false, place: {}, reasons: [], readings: [], meshes: [], cases: []
+  key, label: GOALS[key].label, found: "Not judged", asked: askedText(definition, key, run), state: "open", verdict: "undecided", decides: false, place: {}, reasons: [], readings: [], meshes: [], cases: []
 });
 
 function judge(definition: AnalysisDefinition, runs: readonly SolvedRun[], compare: Comparison, unopened: readonly DefinedCheck[]): Judged {
@@ -247,7 +249,8 @@ const casesOf = (solved: readonly JudgedGoal[]): AnalysisGoal["cases"] => (solve
 
 /** The first one, if several do as badly. */
 function worstRunFor(definition: AnalysisDefinition, key: GoalKey, runs: readonly SolvedRun[]): SolvedRun {
-  const { sense, values } = definition.goals[key]!;
+  const { values } = definition.goals[key]!;
+  const { sense } = GOALS[key];
   const slack = (run: SolvedRun) => Math.min(...values(run).map((value) => slackOf(sense, value, run.goal[key]!)));
   return runs.reduce((worst, run) => (slack(run) < slack(worst) ? run : worst));
 }
@@ -278,7 +281,8 @@ function readingsOf(definition: AnalysisDefinition, key: GoalKey, run: SolvedRun
 }
 
 function judgeGoal(definition: AnalysisDefinition, key: GoalKey, { run, checks, concern }: JudgedRun, comparison: ReturnType<typeof secondMesh>, isWorstCase: boolean): JudgedGoal {
-  const { label, sense, text, values, place, moment, instead, isExact, isUnsettled } = definition.goals[key]!;
+  const { text, values, place, moment, instead, isExact, isUnsettled } = definition.goals[key]!;
+  const { label, sense } = GOALS[key];
   const { record } = comparison;
   const limit = run.goal[key]!;
   const asked = askedText(definition, key, run);

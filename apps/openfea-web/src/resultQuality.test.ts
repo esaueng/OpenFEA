@@ -1,8 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { LOAD_DIAGNOSTIC_IDS } from "@openfea/core-adapter";
-import { assessResultFailure } from "@openfea/schema";
 import type { ModalResultSummary, ResultProvenance, SolveRecord, StructuralResultSummary, Study, ThermalResultSummary } from "@openfea/schema";
-import { assessResultQuality, conditionalAssessment, lowEffectiveMassDirections, type QualityLine, type ResultQuality, type ResultQualityInput, openCheckNames } from "./resultQuality";
+import { assessResultQuality, lowEffectiveMassDirections, type QualityLine, type ResultQuality, type ResultQualityInput } from "./resultQuality";
 
 const provenance: ResultProvenance = { kind: "opencae_core_fea", solver: "opencae-core-sparse-tet", meshSource: "actual_volume_mesh", resultSource: "computed", units: "mm-N-s-MPa" };
 
@@ -121,7 +120,7 @@ describe("result quality", () => {
       expect(line(quality, "stress_jump")).toMatchObject({ status: "check", detail: expect.stringContaining("A finer mesh does not settle that here") });
       // The place is the concern, so that is what the headline names.
       expect(line(quality, "peak_location").status).toBe("concern");
-      expect(openCheckNames(quality)).toBe("peak stress location");
+      expect(quality.lines.filter(({ status }) => status === "concern").map(({ id }) => id)).toEqual(["peak_location"]);
     }
   });
 
@@ -150,7 +149,7 @@ describe("result quality", () => {
     expect(lineOf([first!])).toMatchObject({ label: "How the loads were applied", value: "1 note", status: "check", detail: "L1: note." });
     // Two cases with the same load say the same.
     expect(lineOf([first!, second!, first!])).toMatchObject({ value: "2 notes", detail: "L1: note. L2: note." });
-    expect(openCheckNames(assess(structural({ diagnostics: [first!] }), settled))).toBe("how the loads were applied");
+    expect(assess(structural({ diagnostics: [first!] }), settled).lines.filter(({ status }) => status !== "pass").map(({ id }) => id)).toEqual(["load_applied"]);
   });
 
   test("a time step longer than a twentieth of the first period is called out", () => {
@@ -233,43 +232,5 @@ describe("result quality", () => {
     expect(quality.lines.map((entry) => entry.id)).toEqual(["record", "convergence"]);
     expect(quality.status).toBe("check");
     expect(old.status).toBe("pass");
-  });
-});
-
-describe("conditional safety-factor statement", () => {
-  const passing = assessResultFailure({ safetyFactor: 6.9, maxStress: 40, maxStressUnits: "MPa" });
-  const failing = assessResultFailure({ safetyFactor: 0.8, maxStress: 340, maxStressUnits: "MPa" });
-  const unbalanced = structural({}, { ...solveRecord, equations: { ...solveRecord.equations, equilibriumError: 0.05 } });
-
-  test("is unqualified only when every check passed", () => {
-    expect(conditionalAssessment(passing, assess(structural(), settled))).toEqual(passing);
-  });
-
-  test("names the open checks it depends on", () => {
-    expect(conditionalAssessment(passing, assess(structural()))).toEqual({
-      status: "conditional",
-      title: "Unlikely to yield, if the open checks hold",
-      message: `${passing.message} Still to check: finer meshes.`
-    });
-  });
-
-  test("is withdrawn when the stress behind it is not settled", () => {
-    expect(conditionalAssessment(passing, assess(unbalanced, settled))).toMatchObject({ status: "warning", title: "Safety factor not reliable yet", message: expect.stringContaining("force balance error") });
-  });
-
-  test("does not offer a margin from a result that is not a solve of this part", () => {
-    const preview = assess(structural({ provenance: { ...provenance, meshSource: "structured_block_proxy" } }));
-    expect(conditionalAssessment(passing, preview)).toMatchObject({ status: "warning", title: "Safety factor not reliable", message: expect.stringContaining("orientation only") });
-  });
-
-  test("keeps the margin of a result from a project file, on the condition that a new run confirms it", () => {
-    const imported = assess(structural({ provenance: { ...provenance, importedFromFile: true } }), settled);
-    expect(conditionalAssessment(passing, imported)).toEqual({ status: "conditional", title: "Unlikely to yield, if the open checks hold", message: `${passing.message} Still to check: result source.` });
-  });
-
-  test("never softens a shortfall", () => {
-    const verdict = conditionalAssessment(failing, assess(unbalanced, settled));
-    expect(verdict).toMatchObject({ status: "fail", title: "Likely to fail" });
-    expect(verdict.message).toContain("not settled yet");
   });
 });

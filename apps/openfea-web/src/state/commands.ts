@@ -190,15 +190,19 @@ export function resultViewCommands({ runs, select, viewer }: Pick<Workspace, "ru
   const scaleSettled = !toLimit && control?.range === "result" ? "The colors already span this result" : undefined;
   const fixedScale = resultMode === "safety_factor";
   const shown = select.viewMode(state) === "results";
+  const quantities = select.quantities(state);
+  const caseCommands = cases.length ? [
+    caseBeside("previous-case", "Previous load case", ",", cases[active - 1], "This is the first load case"),
+    caseBeside("next-case", "Next load case", ".", cases[active + 1], "This is the last load case")
+  ] : [];
+  // A part that gives way has a result, but no colors that mean anything.
+  if (!quantities.length) return caseCommands;
   return [
-    ...select.quantities(state).map((quantity) => {
+    ...quantities.map((quantity) => {
       const { id, label, shortcut } = quantity;
       return command({ id: `show:${id}`, label: `Show ${label.charAt(0).toLowerCase()}${label.slice(1)}`, keywords: "plot contour field", shortcut, run: () => viewer.showQuantity(quantity) });
     }),
-    ...(cases.length ? [
-      caseBeside("previous-case", "Previous load case", ",", cases[active - 1], "This is the first load case"),
-      caseBeside("next-case", "Next load case", ".", cases[active + 1], "This is the last load case")
-    ] : []),
+    ...caseCommands,
     ...(select.bentShape(state) === "available" ? [command({ id: "deformed", label: showDeformed ? "Hide the bent shape" : "Show the bent shape", keywords: "deformed deformation displacement", shortcut: "B", run: viewer.toggleDeformed })] : []),
     command({ id: "result-mesh", label: showElementEdges ? "Hide the mesh on the result" : "Show the mesh on the result", keywords: "element edges wireframe", shortcut: "E", run: viewer.toggleElementEdges }),
     ...(fixedScale && scaleSettled ? [] : [command({ id: "scale-end", label: toLimit ? `Color up to the ${control!.limit!.name.toLowerCase()}` : fixedScale ? "Use the fixed scale" : "Color the range of this result", keywords: "scale legend strength yield goal limit", shortcut: "R", unavailable: unavailable ?? scaleSettled, run: () => viewer.setScaleEnd(toLimit ? "limit" : "result") })]),
