@@ -2669,14 +2669,6 @@ input {
   background: var(--color-surface-hover);
 }
 
-.text-button.danger-text {
-  color: var(--color-error);
-}
-
-.text-button.danger-text:hover {
-  background: var(--color-error-tint);
-}
-
 button:disabled,
 .outline-action[aria-disabled="true"] {
   cursor: not-allowed;

@@ -177,7 +177,7 @@
 
 .sheet-close {
   position: absolute;
-  z-index: 1;
+  z-index: 4;
   top: var(--sp-2);
   right: var(--sp-2);
   background: var(--color-surface);

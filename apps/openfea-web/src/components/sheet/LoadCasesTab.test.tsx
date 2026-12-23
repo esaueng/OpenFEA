@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 import type { ResultSummary, RunVariantResult, Study } from "@openfea/schema";
-import { loadColumns } from "@openfea/study-core";
+import { loadColumns, storedColumns } from "@openfea/study-core";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { openDocument } from "../../state/projectDocument";
 import { runInputsSignature } from "../../state/runInputs";
 import { computedResults, sampleProject } from "../../state/testSupport";
@@ -198,9 +198,30 @@ describe("by keyboard", () => {
     act(() => cell("case:wind").focus());
     press("Delete");
     expect(app.columns().map(([name]) => name)).toEqual(["Down"]);
+    expect(focused()).toBe("case:down");
     act(() => app.documents.undo());
     expect(app.columns().map(([name]) => name)).toEqual(["Down", "Storm"]);
   });
+});
+
+test("the button for the menu of a load case has a name, and the head beside it does not announce one", () => {
+  const app = show(withCases);
+  fireEvent.click(screen.getByRole("button", { name: "Add a load case" }));
+  type("Storm");
+  expect(cell("case:wind").hasAttribute("aria-haspopup")).toBe(false);
+  const menu = screen.getByRole("button", { name: "Actions for Wind" });
+  expect([menu.getAttribute("aria-haspopup"), menu.tabIndex]).toEqual(["menu", -1]);
+  fireEvent.click(menu);
+  fireEvent.click(screen.getByRole("menuitem", { name: /^Delete Wind/ }));
+  expect(app.columns().map(([name]) => name)).toEqual(["Down", "Storm"]);
+  expect(focused()).toBe(`case:${loadColumns(app.study())[1]!.id}`);
+});
+
+test("the factor of a temperature says what it makes of it", () => {
+  const hot = { ...first!, id: "hot", type: "temperature", parameters: { value: 80, referenceTemperature: 20, units: "°C", label: "L3" } };
+  show({ ...withCases, loads: [...withCases.loads, hot], ...storedColumns([...withCases.loads, hot] as never, [{ id: "down", name: "Down", enabled: true, factors: new Map([["l1", 1], ["hot", 2]]) }, { id: "wind", name: "Wind", enabled: true, factors: new Map([["l2", 1], ["hot", 1]]) }]) } as unknown as Study);
+  expect(cell("factor|down|hot").textContent).toBe("× 2: 140 °C, 2 times the difference from 20 °C");
+  expect(cell("factor|wind|hot").textContent).toBe("× 1");
 });
 
 test("the menu of a load case duplicates it, and its name shows it on the part", () => {
@@ -272,6 +293,45 @@ describe("after a run", () => {
     act(() => void app.documents.loadTable.rename("wind", "Storm"));
     expect(app.select.cases(app.store.getState()).map(({ name }) => name)).toEqual(["Down", "Storm"]);
     expect(sessionOf(app.store.getState())?.outdatedBy).toBeFalsy();
+  });
+
+  test("undo of a new load case, and its deletion, bring the result back on the part", () => {
+    const app = show(asked, solved);
+    const viewMode = () => app.select.viewMode(app.store.getState());
+    act(() => app.store.update((state) => ({ ...state, navigation: { ...state.navigation, activeStep: "results" } })));
+    expect(viewMode()).toBe("results");
+    for (const takeBack of [() => app.documents.undo(), () => void app.documents.loadTable.remove(loadColumns(app.study()).at(-1)!.id)]) {
+      fireEvent.click(screen.getByRole("button", { name: "Add a load case" }));
+      expect(viewMode()).toBe("model");
+      act(takeBack);
+      expect(app.store.getState().viewer.shownCaseId).toBeNull();
+      expect(viewMode()).toBe("results");
+    }
+  });
+
+  test("the result of a load case that is gone stands under no other", () => {
+    const app = show(asked, solved.slice(1));
+    act(() => void app.documents.loadTable.remove("wind"));
+    expect(app.columns().map(([name]) => name)).toEqual(["Down"]);
+    expect(grid().textContent).not.toContain("0.2");
+  });
+
+  test("what loads that cancel leave at the supports is none", () => {
+    show(asked, [solved[0]!, { ...solved[1]!, summary: { ...solved[1]!.summary, reactionForce: 3e-8 } as Partial<ResultSummary> }]);
+    expect([figure("reaction", "down"), figure("reaction", "wind")]).toEqual(["1,000", "0"]);
+  });
+
+  test("what a key, a shown load case or a run leads to is brought into view", () => {
+    const seen: string[] = [];
+    vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(function (this: Element) { seen.push(this.querySelector<HTMLElement>("[data-cell]")!.dataset.cell!); });
+    const app = show(asked, solved);
+    act(() => cell("factor|wind|l1").focus());
+    press("ArrowLeft");
+    expect(seen.splice(0).at(-1)).toBe("factor|down|l1");
+    fireEvent.click(cell("case:wind"));
+    act(() => app.store.update((state) => ({ ...state, results: { [app.study().id]: { ...sessionOf(state)!, runId: "next" } } })));
+    expect(seen.at(-1)).toBe("figure:reaction:wind");
+    vi.restoreAllMocks();
   });
 
   test("a click on a figure shows its quantity in its case", async () => {

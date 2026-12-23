@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from "react";
 import { flushSync } from "react-dom";
 import { Ellipsis, Plus, X } from "lucide-react";
 import type { Load, Study } from "@openfea/schema";
@@ -9,8 +9,9 @@ import type { CaseFigure, CaseResultRow } from "../../state/caseResults";
 import { entryName, quantityAtArrow, quantityProblem, storedQuantity } from "../../state/entryCommands";
 import { isOnePlainCase, loadTableRules, setLoadFactor } from "../../state/loadTable";
 import { useWorkspace, useWorkspaceState } from "../../state/workspace";
+import { sessionOf } from "../../state/workspaceState";
 import { formatDisplayNumber } from "../../unitDisplay";
-import { entryLines, entryTitle, type EntryContext } from "../panels/boundary/entryText";
+import { entryLines, entryTitle, temperatureTimes, type EntryContext } from "../panels/boundary/entryText";
 import { StoredQuantityField } from "../panels/StoredField";
 import { PopupMenu, type PopupMenuItem } from "../ui/PopupMenu";
 import { RenameField } from "../ui/RenameField";
@@ -24,7 +25,9 @@ export function LoadCasesTab({ study }: { study: Study }) {
   const unitSystem = useWorkspaceState(select.unitSystem);
   const shownId = useWorkspaceState((state) => select.shownCase(state)?.id);
   const results = useWorkspaceState(select.caseResults);
+  const runId = useWorkspaceState((state) => sessionOf(state)?.runId);
   const table = useRef<HTMLTableElement>(null);
+  const isWide = useIsWide(table);
   /** The cell that has a field in it: a size, a factor or the name of a load case. */
   const [editing, setEditing] = useState<string | null>(null);
   const [refused, setRefused] = useState<string | null>(null);
@@ -35,10 +38,20 @@ export function LoadCasesTab({ study }: { study: Study }) {
   const context: EntryContext = { study, displayModel, unitSystem };
   const focusNext = useRef<string | null>(null);
   useLayoutEffect(() => {
-    if (focusNext.current && !editing) table.current!.querySelector<HTMLElement>(`[data-cell="${CSS.escape(focusNext.current)}"]`)?.focus();
+    if (focusNext.current && !editing) focusCell(cellOf(focusNext.current) ?? cellOf("add")!);
     focusNext.current = null;
     keepOneTabStop(table.current!);
   });
+  useLayoutEffect(() => { bringIntoView(cellOf(`case:${shownId}`)); }, [shownId]);
+  const lastRun = useRef(runId);
+  useLayoutEffect(() => {
+    if (runId !== lastRun.current) bringIntoView(cellOf(`figure:reaction:${results?.worstId ?? shownId}`));
+    lastRun.current = runId;
+  }, [results, runId, shownId]);
+
+  function cellOf(name: string): HTMLElement | null {
+    return table.current!.querySelector(`[data-cell="${CSS.escape(name)}"]`);
+  }
 
   /** A text elsewhere that cannot be used is put right first. */
   function edit(cell: string): void {
@@ -57,12 +70,20 @@ export function LoadCasesTab({ study }: { study: Study }) {
     setRefused(id ? null : workspace.store.getState().messages.status);
   }
 
+  /** The focus goes on to the load case beside it. */
+  function remove(id: string): void {
+    const index = columns.findIndex((column) => column.id === id);
+    const reason = documents.loadTable.remove(id);
+    if (reason === null) focusNext.current = `case:${(columns[index + 1] ?? columns[index - 1])!.id}`;
+    setRefused(reason);
+  }
+
   function menuItems({ id, name, enabled }: LoadColumn): PopupMenuItem[] {
     return [
       { id: "rename", label: "Rename", shortcut: "F2", run: () => edit(`name:${id}`) },
       ...(takesFactors ? [{ id: "duplicate", label: "Duplicate", run: () => addCase(id) }] : []),
       { id: "switch", label: enabled ? "Switch off" : "Switch on", detail: enabled ? "It stays in the table and is left out of runs" : "The next run solves it", run: () => setRefused(documents.loadTable.setEnabled(id, !enabled)) },
-      { id: "delete", label: `Delete ${name}`, shortcut: "Delete", destructive: true, unavailable: columns.length === 1 ? "A study needs at least one load case" : undefined, run: () => setRefused(documents.loadTable.remove(id)) }
+      { id: "delete", label: `Delete ${name}`, shortcut: "Delete", destructive: true, unavailable: columns.length === 1 ? "A study needs at least one load case" : undefined, run: () => remove(id) }
     ];
   }
 
@@ -73,7 +94,7 @@ export function LoadCasesTab({ study }: { study: Study }) {
     const next = cellBeside(table.current!, cell, event);
     if (next) {
       event.preventDefault();
-      next.focus();
+      focusCell(next);
       return;
     }
     if (event.ctrlKey || event.metaKey) return;
@@ -105,6 +126,8 @@ export function LoadCasesTab({ study }: { study: Study }) {
   }
 
   function openMenu(column: LoadColumn, anchor: Element, at?: { x: number; y: number }): void {
+    // The menu gives the focus back to where it was.
+    cellOf(`case:${column.id}`)!.focus();
     const { left, bottom } = anchor.getBoundingClientRect();
     setMenu({ column, anchor, at: at ?? { x: left, y: bottom } });
   }
@@ -114,7 +137,7 @@ export function LoadCasesTab({ study }: { study: Study }) {
   return (
     <div className="cases-tab">
       {refused ? <p className="field-error" role="alert">{refused}</p> : null}
-      <table ref={table} role="grid" className={isPlain ? "sheet-table cases-table is-plain" : "sheet-table cases-table"} aria-label="Loads and cases" onKeyDown={handleKeyDown} onFocus={({ target, currentTarget }) => { if (target.dataset.cell) keepOneTabStop(currentTarget, target); }}>
+      <table ref={table} role="grid" className={isPlain ? "sheet-table cases-table is-plain" : isWide ? "sheet-table cases-table is-wide" : "sheet-table cases-table"} aria-label="Loads and cases" onKeyDown={handleKeyDown} onFocus={({ target, currentTarget }) => { if (target.dataset.cell) keepOneTabStop(currentTarget, target); }}>
         <thead>
           <tr>
             <th scope="col" colSpan={2}><span data-cell="head:load">Load</span></th>
@@ -150,17 +173,17 @@ export function LoadCasesTab({ study }: { study: Study }) {
               })}
             </tr>
           ))}
-          {study.loads.length ? null : <tr><td colSpan={3 + (isPlain ? 0 : columns.length)}><span data-cell="empty">No loads yet. Click a face on the part, then choose what acts on it.</span></td></tr>}
+          {study.loads.length ? null : <tr><td colSpan={4 + (isPlain ? 0 : columns.length)}><span data-cell="empty">No loads yet. Click a face on the part, then choose what acts on it.</span></td></tr>}
         </tbody>
         {results ? (
           <tbody className={results.isOutdated ? "cases-results is-outdated" : "cases-results"}>
-            {results.notes.map(({ word, text }) => <tr key={word}><td colSpan={3 + (isPlain ? 0 : columns.length)}><span data-cell={`note:${word}`}><strong>{word}.</strong> {text}</span></td></tr>)}
+            {results.notes.map(({ word, text }) => <tr key={word}><td colSpan={4 + (isPlain ? 0 : columns.length)}><span data-cell={`note:${word}`}><strong>{word}.</strong> {text}</span></td></tr>)}
             {results.rows.map((row) => (
               <tr key={row.id}>
                 <th scope="row" colSpan={2}><span data-cell={`row:${row.id}`}>{row.label}<small>{row.note}</small></span></th>
                 {isPlain
                   ? <td><Figure row={row} columnId={columns[0]!.id} figure={row.figures.get(columns[0]!.id)} note={row.note} /></td>
-                  : <td className="cases-place"><span data-cell={`goal:${row.id}`}>{row.note}</span></td>}
+                  : <td className="cases-place"><span data-cell={`goal:${row.id}`}><span>{row.note}</span></span></td>}
                 {isPlain ? null : columns.map(({ id }) => <td key={id} className={cellClass(id)}><Figure row={row} columnId={id} figure={row.figures.get(id)} /></td>)}
               </tr>
             ))}
@@ -172,6 +195,30 @@ export function LoadCasesTab({ study }: { study: Study }) {
   );
 }
 
+/** Whether the table is scrolled sideways, so that a column can be out of view. */
+function useIsWide(table: RefObject<HTMLTableElement | null>): boolean {
+  const [isWide, setWide] = useState(false);
+  useLayoutEffect(() => {
+    if (typeof ResizeObserver === "undefined") return undefined;
+    const { current } = table;
+    const observer = new ResizeObserver(() => setWide(current!.offsetWidth > current!.parentElement!.clientWidth));
+    observer.observe(current!);
+    observer.observe(current!.parentElement!);
+    return () => observer.disconnect();
+  }, [table]);
+  return isWide;
+}
+
+/** The focus alone leaves a cell under the names that stay in view. */
+function focusCell(cell: HTMLElement): void {
+  cell.focus({ preventScroll: true });
+  bringIntoView(cell);
+}
+
+function bringIntoView(cell: HTMLElement | null): void {
+  cell?.closest("th, td")!.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+}
+
 /** An empty cell, which a screen reader reads as words. */
 const Nothing = ({ says }: { says: string }) => <><span aria-hidden="true">–</span><span className="visually-hidden">{says}</span></>;
 
@@ -179,11 +226,11 @@ function CaseHead({ column, isShown, isWorst, onShow, onMenu }: { column: LoadCo
   const words = [isWorst && "worst", !column.enabled && "off", !column.factors.size && "no loads"].filter(Boolean).join(", ");
   return (
     <div className="case-head">
-      <button type="button" data-cell={`case:${column.id}`} aria-pressed={isShown} aria-haspopup="menu" aria-keyshortcuts="F2 Delete Shift+F10" title={`Show ${column.name} on the part`} onClick={onShow} onContextMenu={(event: MouseEvent) => { event.preventDefault(); onMenu(event.currentTarget, { x: event.clientX, y: event.clientY }); }}>
+      <button type="button" data-cell={`case:${column.id}`} aria-pressed={isShown} aria-keyshortcuts="F2 Delete Shift+F10" title={`Show ${column.name} on the part`} onClick={onShow} onContextMenu={(event: MouseEvent) => { event.preventDefault(); onMenu(event.currentTarget, { x: event.clientX, y: event.clientY }); }}>
         <span>{column.name}</span>
         {words ? <small>{words}</small> : null}
       </button>
-      <button className="case-menu" type="button" tabIndex={-1} aria-hidden="true" title={`Rename, duplicate, switch off or delete ${column.name}`} onClick={(event) => onMenu(event.currentTarget)}><Ellipsis size={15} /></button>
+      <button className="case-menu" type="button" tabIndex={-1} aria-label={`Actions for ${column.name}`} aria-haspopup="menu" title={`Rename, duplicate, switch off or delete ${column.name}`} onClick={(event) => onMenu(event.currentTarget)}><Ellipsis size={15} aria-hidden="true" /></button>
     </div>
   );
 }
@@ -234,7 +281,16 @@ function SizeCell({ load, context, isEdited, onEdit, onClose }: { load: Load; co
 }
 
 function FactorCell({ cell, study, column, load, factor, isEdited, onEdit, onClose, onStore }: { cell: string; study: Study; column: LoadColumn; load: Load; factor: number; onStore: (factor: number) => void } & EditedCell) {
-  if (!isEdited) return <button type="button" data-cell={cell} data-typed="" title="Click or type to change the factor" onClick={() => onEdit(cell)}>{factor ? `× ${formatDisplayNumber(factor)}` : <Nothing says="not in this case" />}</button>;
+  const { select } = useWorkspace();
+  const temperature = temperatureTimes(load, factor, useWorkspaceState(select.unitSystem));
+  if (!isEdited) {
+    return (
+      <button type="button" data-cell={cell} data-typed="" title={temperature ?? "Click or type to change the factor"} onClick={() => onEdit(cell)}>
+        {factor ? `× ${formatDisplayNumber(factor)}` : <Nothing says="not in this case" />}
+        {temperature ? <span className="visually-hidden">: {temperature}</span> : null}
+      </button>
+    );
+  }
   return (
     <CellField onClose={() => onClose(cell)}>
       {(onTyped) => (

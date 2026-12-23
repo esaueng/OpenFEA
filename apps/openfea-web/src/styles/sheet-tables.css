@@ -133,8 +133,7 @@
   --size-w: 96px;
 
   width: auto;
-  min-width: calc(100% - 44px);
-  margin-right: 44px;
+  min-width: 100%;
   /* Collapsed borders do not move with a cell that stays in view. */
   border-collapse: separate;
   border-spacing: 0;
@@ -145,12 +144,35 @@
   padding: 1px var(--sp-15);
   background: var(--color-surface);
   vertical-align: middle;
+  /* A cell that is brought into view is not left under the head, the names or the way out. */
+  scroll-margin: 44px 44px 0 calc(var(--name-w) + var(--size-w));
+}
+
+.cases-table thead th {
+  scroll-margin-top: 0;
+}
+
+.cases-table tr > :is(:first-child, .cases-size) {
+  scroll-margin-left: 0;
 }
 
 .cases-table thead th {
   position: sticky;
   z-index: 2;
   top: 0;
+}
+
+/* Under the way out of the sheet, which stands at its top right. */
+.cases-table thead tr::after {
+  position: sticky;
+  z-index: 3;
+  top: 0;
+  right: 0;
+  display: table-cell;
+  width: 44px;
+  min-width: 44px;
+  content: "";
+  background: var(--color-surface);
 }
 
 .cases-table tr > :first-child {
@@ -186,7 +208,7 @@
 .cases-table [colspan]:not([colspan="2"]) > [data-cell] {
   position: sticky;
   left: var(--sp-2);
-  max-width: min(760px, 100cqi - var(--sp-4));
+  max-width: min(760px, 100cqi - 44px - var(--sp-4));
   white-space: normal;
 }
 
@@ -224,8 +246,6 @@
   padding: 3px var(--sp-1);
   border-radius: var(--radius-sm);
   text-align: inherit;
-  /* A cell that is reached by key is not left under the head or the names. */
-  scroll-margin: 44px 0 0 calc(var(--name-w) + var(--size-w) + var(--sp-2));
 }
 
 .cases-table button[data-cell] {
@@ -326,6 +346,7 @@
 }
 
 .cases-results .missed {
+  display: inline-block;
   margin-right: 3px;
   color: var(--color-error);
   vertical-align: -2px;
@@ -333,6 +354,16 @@
 
 .cases-results th small {
   display: none;
+  white-space: normal;
+}
+
+/* Units and goals stand under the names once their own column can be out of view. */
+.cases-table.is-wide .cases-results th small {
+  display: block;
+}
+
+.cases-table.is-wide [data-cell^="goal"] > span {
+  visibility: hidden;
 }
 
 .cell-field {
@@ -379,6 +410,15 @@
 
   .cases-table:not(.is-plain) .cases-results th small {
     display: block;
+  }
+
+  /* More load cases fit when only the shown one has its menu. */
+  .case-head {
+    min-width: 60px;
+  }
+
+  .case-head > [aria-pressed="false"] + .case-menu {
+    display: none;
   }
 }
 
