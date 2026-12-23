@@ -1,6 +1,7 @@
 import type { DisplayModel, Load, Project, Study } from "@openfea/schema";
 import { payloadContactKey, thermalSourceOf } from "@openfea/core-adapter";
 import { hasPerBodyMaterialAssignments } from "@openfea/materials";
+import { selectionRefsFor } from "@openfea/study-core";
 import { stepMeshIndexFromObjectId } from "../stepFaces";
 
 /**
@@ -62,8 +63,8 @@ export function meshInputsSignature(project: Pick<Project, "geometryFiles">, stu
     meshOrder,
     connections: study.contacts.map(({ type, source, target }) => [type, source, target]),
     bodiesHaveOwnMaterial: hasPerBodyMaterialAssignments(study.materialAssignments),
-    carried: carriesBodies ? study.loads.map((load) => [load.id, load.type, load.selectionRef, payloadContactKey(load)]) : undefined,
-    supported: carriesBodies ? study.constraints.map((constraint) => constraint.selectionRef) : undefined,
+    carried: carriesBodies ? study.loads.map((load) => [load.id, load.type, selectionRefsFor(load), payloadContactKey(load)]) : undefined,
+    supported: carriesBodies ? study.constraints.flatMap(selectionRefsFor) : undefined,
     selections: selectionInputs(study, [...connectionRefs(study), ...(carriesBodies ? boundaryRefs(study) : [])])
   });
 }

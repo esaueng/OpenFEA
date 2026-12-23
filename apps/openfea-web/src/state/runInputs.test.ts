@@ -89,6 +89,10 @@ describe("meshInputsSignature", () => {
     ].map(meshInputs);
     expect(new Set(signatures).size).toBe(signatures.length);
     expect(meshInputs(patched({ loads: [carried(9, "step-object-1")] }))).toBe(signatures[6]);
+    // Every face of an entry counts, not only its first.
+    const both = <Entry extends { selectionRefs?: string[] }>(entry: Entry) => ({ ...entry, selectionRefs: ["selection-web-face"] });
+    expect(meshInputs(patched({ loads: [carried(5, "step-object-1")], constraints: study.constraints.map(both) }))).not.toBe(signatures[6]);
+    expect(meshInputs(patched({ loads: [both(carried(5, "step-object-1"))] }))).not.toBe(signatures[6]);
   });
 
   test("does not change with a payload that leaves no body out of the mesh", () => {

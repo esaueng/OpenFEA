@@ -59,6 +59,20 @@ describe("STEP structural body planning", () => {
     expect(planStepStructuralBodies(study, registry)).toBeNull();
   });
 
+  it("counts every face of a load or support, not only its first", () => {
+    // A second face on another body left that body out of the mesh, and the load without a place.
+    const registry = buildStepFaceRegistry([
+      oneFaceBody([[-2, -2, 0], [2, -2, 0], [0, 2, 0]], [0, 0, -1]),
+      oneFaceBody([[-0.5, -0.5, 1], [0.5, -0.5, 1], [0, 0.5, 1]], [0, 0, 2]),
+      oneFaceBody([[4.5, -0.5, 1], [5.5, -0.5, 1], [5, 0.5, 1]], [5, 0, 2])
+    ]);
+    const study = payloadStudy();
+    study.namedSelections.push(faceSelection("selection-third", "step-face-2"));
+    expect(planStepStructuralBodies(study, registry)?.structuralMeshIndices).toEqual([0]);
+    study.constraints[0]!.selectionRefs = ["selection-third"];
+    expect(planStepStructuralBodies(study, registry)).toBeNull();
+  });
+
   it("resolves pairwise Boolean fuse selections to only their connected STEP bodies", () => {
     const registry = buildStepFaceRegistry([
       oneFaceBody([[0, 0, 0], [2, 0, 0], [0, 2, 0]], [0, 0, 1]),
