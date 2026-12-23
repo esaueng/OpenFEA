@@ -71,13 +71,6 @@ describe("a run", () => {
     expect(logOf({ store })[0]).toBe("The check with finer meshes is still running. Stop it first.");
   });
 
-  test("ends the note that the mesh of a file was not restored: the run makes it", async () => {
-    const { store, runs } = await workspace();
-    store.update((state) => patchSlice(state, "notices", { openNote: "The saved mesh was not restored." }));
-    await runs.start();
-    expect(store.getState().notices.openNote).toBeNull();
-  });
-
   test("waits for the viewer to have measured the model", async () => {
     const { store, runs, solver, select } = await workspace();
     store.update((state) => patchSlice(state, "document", { displayModel: { ...state.document.displayModel!, dimensions: undefined } }));
@@ -369,7 +362,7 @@ describe("a load case that is not held with the results", () => {
   }
 
   test("is not taken from a run of this browser when the results came with a project file", async () => {
-    expect(await chooseSide("file-1")).toEqual({ shown: "down", error: "The project file does not hold the results of this load case. Run the simulation to see them.", failure: null });
+    expect(await chooseSide("file-1")).toEqual({ shown: "down", error: "The project file does not hold the results of this load case, so run the simulation to see them.", failure: null });
   });
 
   test("is read from the run when the results were only moved from an earlier version's autosave", async () => {

@@ -18,6 +18,7 @@ import { SETTING_HELP, type SettingHelpId, type SettingHelpVisual } from "../../
 
 import { getViewportTooltipPosition } from "../../tooltipPosition";
 import { displayUnitText, forceForUnits, formatDisplayNumber, type UnitSystem } from "../../unitDisplay";
+import "../../styles/notice.css";
 
 export const useIsomorphicLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
 
@@ -37,16 +38,13 @@ export function WorkspaceNoticeBanner({ notice, activeStep, onDismiss, onGoToSte
   return (
     <div className={`workspace-notice ${notice.tone}`} role={notice.tone === "error" ? "alert" : "status"}>
       {notice.tone === "success" ? <Check size={16} aria-hidden="true" /> : <AlertTriangle size={16} aria-hidden="true" />}
-      <div className="workspace-notice-body">
-        <strong>{notice.title}</strong>
-        <p>{notice.message}</p>
-        {showStepLink && (
-          <button type="button" className="text-button" onClick={() => notice.step && onGoToStep?.(notice.step)}>
-            Go to {notice.stepLabel ?? notice.step}
-          </button>
-        )}
-      </div>
-      {onDismiss && <button type="button" className="remove-glyph" aria-label="Dismiss notice" onClick={onDismiss}><X size={16} /></button>}
+      <p><strong>{notice.title}</strong>. {notice.message}</p>
+      {showStepLink && (
+        <button type="button" className="text-button" onClick={() => notice.step && onGoToStep?.(notice.step)}>
+          Go to {notice.stepLabel ?? notice.step}
+        </button>
+      )}
+      {onDismiss && <button type="button" className="remove-glyph" aria-label="Dismiss notice" onClick={onDismiss}><X size={16} aria-hidden="true" /></button>}
     </div>
   );
 }

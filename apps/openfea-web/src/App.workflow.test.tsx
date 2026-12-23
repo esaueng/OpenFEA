@@ -861,8 +861,8 @@ describe("what is typed in a form", () => {
     expect(field("Force").value).toBe("2500");
     expect(openItem()).toBe("L1");
     expect(statusBar()).toContain("Results are ready. Go to Results to see the finished run.");
-    expect(notice.parentElement!.textContent).toContain("You were typing, so they were not opened over your work. They do not include what you change now.");
-    fireEvent.click(within(notice.parentElement!).getByRole("button", { name: "Go to Results" }));
+    expect(notice.parentElement!.textContent).toBe("Results are ready. You were typing, so they were not opened over your work.");
+    fireEvent.click(within(notice.closest<HTMLElement>(".workspace-notice")!).getByRole("button", { name: "Go to Results" }));
     expect(openItem()).toBe("Results");
     expect(isOutdated()).toBe(true);
     expect(item("L1").textContent).toMatch(/2,500\sN/);

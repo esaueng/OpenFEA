@@ -164,8 +164,6 @@ export interface MessageState {
 
 export interface NoticeState {
   importError: string | null;
-  /** A consequence of opening a file that needs an action, such as a mesh that was not restored. */
-  openNote: string | null;
   /** Why the last project picked on the start screen did not open. */
   startError: string | null;
   /** Why the picked load case is not shown, or the check with finer meshes did not finish. */
@@ -316,7 +314,7 @@ export function initialWorkspaceState(seed: WorkspaceSeed = {}): WorkspaceState 
     }, seed.exports),
     imports: slice({ active: null, startingFrom: null, repairing: false, sizeQuestion: null, drawsSize: true, pendingReplacement: null }, seed.imports),
     messages: slice({ status: "Ready", logs: [{ message: "Ready | Local Mode", at: Date.now() }] }, seed.messages),
-    notices: slice({ importError: null, failed: null, openNote: null, startError: null, readyRunId: null, dismissedKey: null }, seed.notices),
+    notices: slice({ importError: null, failed: null, startError: null, readyRunId: null, dismissedKey: null }, seed.notices),
     storage: slice({ preference: null, recoveryNeeded: false, backupBusy: false, saveFailed: false }, seed.storage),
     preferences: slice({ themeMode: "dark", singleKeyShortcuts: true, outlineDocked: true }, seed.preferences),
     sheet: slice({ tab: null, height: 320 }, seed.sheet),

@@ -24,7 +24,7 @@ export function ViewerPane({ displayModel, study }: { displayModel: DisplayModel
   const data = useWorkspaceState(selectData, shallowEqual);
   const handlers = useMemo(() => viewerHandlers(workspace), [workspace]);
   return (
-    // The notice floats over the viewer's top-right corner rather than heading the
+    // The notice floats over the lower edge of the view rather than heading the
     // side panel, so showing or dismissing it never shifts the panel's controls.
     <div className="viewer-pane">
       <ResultBar />

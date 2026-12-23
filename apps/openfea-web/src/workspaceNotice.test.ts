@@ -5,22 +5,23 @@ const quiet = { solverRunning: false, dismissedKey: null };
 
 describe("workspaceNoticeFor", () => {
   test("shows a rejected import without mislabeling the retained simulation as failed", () => {
-    const message = "Invalid STEP geometry. The current model, study, and results were kept.";
+    const message = "Invalid STEP geometry in part.step. The current model, study, and results were kept.";
     const notice = workspaceNoticeFor({ ...quiet, importError: message });
-    expect(notice).toMatchObject({ tone: "error", title: "Model import failed", step: "model", message });
+    expect(notice).toMatchObject({ tone: "error", title: "Model import failed", step: "model", message: "Invalid STEP geometry in part.step." });
     expect(workspaceNoticeFor({ ...quiet, importError: message, dismissedKey: notice!.key })).toBeNull();
   });
   test("is silent when nothing needs attention", () => {
     expect(workspaceNoticeFor(quiet)).toBeNull();
   });
 
-  test("announces a file-open consequence and points at the Mesh step", () => {
-    const notice = workspaceNoticeFor({ ...quiet, openNote: "The saved mesh was not restored." });
-    expect(notice).toMatchObject({ tone: "warning", title: "Opened from file", step: "mesh" });
+  test("is one sentence, whatever the reason is", () => {
+    const message = (text: string) => workspaceNoticeFor({ ...quiet, failed: { title: "Load case not shown", message: text } })!.message;
+    expect(message("Wind has 1.5 mm elements in part.step. Run it again. Then look.")).toBe("Wind has 1.5 mm elements in part.step.");
+    expect(message("Wind cannot be read")).toBe("Wind cannot be read");
   });
 
-  test("says why a load case is not shown, above the note of an opened file", () => {
-    const notice = workspaceNoticeFor({ ...quiet, openNote: "x", failed: { title: "Load case not shown", message: "The stored fields of Wind cannot be read." } });
+  test("says why a load case is not shown, before what this browser could not keep", () => {
+    const notice = workspaceNoticeFor({ ...quiet, storageWarning: "x", failed: { title: "Load case not shown", message: "The stored fields of Wind cannot be read." } });
     expect(notice).toMatchObject({ tone: "error", title: "Load case not shown", message: "The stored fields of Wind cannot be read." });
   });
 

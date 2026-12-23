@@ -17,6 +17,7 @@ const rightPanel = [
 ].map((relative) => readFileSync(resolve(__dirname, "../components", relative), "utf8")).join("\n");
 const sheetCss = readFileSync(resolve(__dirname, "sheet.css"), "utf8");
 const dialogsCss = readFileSync(resolve(__dirname, "dialogs.css"), "utf8");
+const noticeCss = readFileSync(resolve(__dirname, "notice.css"), "utf8");
 const storageCss = readFileSync(resolve(__dirname, "storage.css"), "utf8");
 const keysCss = readFileSync(resolve(__dirname, "keys-dialog.css"), "utf8");
 
@@ -42,10 +43,13 @@ function resolvedControlPx(rule: string, property: "min-height" | "height" | "wi
 
 describe("app CSS", () => {
   test("floats the workspace notice over the viewer without taking layout space", () => {
-    const notice = baseRule(".workspace-notice");
+    const notice = baseRule(".workspace-notice", noticeCss);
     expect(notice).toMatch(/position:\s*absolute;/);
-    expect(notice).toMatch(/top:\s*var\(--sp-3\);/);
-    expect(notice).toMatch(/right:\s*var\(--sp-3\);/);
+    // Above the toolbar, and beside the view cube: 112px from the edge to its middle, 80px to its corner.
+    expect(notice).toMatch(/bottom:\s*calc\(var\(--sp-4\) \+ var\(--control-h-xl\) \+ var\(--sp-2\)\);/);
+    expect(notice).toMatch(/max-width:\s*calc\(100% - 192px - 2 \* var\(--sp-3\)\);/);
+    // Under a small view, or beside the section card, it has a row of its own.
+    expect(baseRule(".workspace-notice:has(~ .viewer-shell.compact, ~ .viewer-shell > .viewer-section-card)", noticeCss)).toMatch(/position:\s*static;/);
     expect(notice).not.toMatch(/margin:/);
     // It sits over the model, so its fill must be opaque.
     expect(notice).not.toMatch(/background:[^;]*transparent\)/);

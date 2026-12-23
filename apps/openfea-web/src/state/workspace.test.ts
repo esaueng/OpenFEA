@@ -765,6 +765,16 @@ describe("a project file", () => {
     expect(logOf(reloaded)[0]).toBe("Project saved to local disk. The results of Static Stress are not in the file because they could not be read from this browser. Run the simulation again, then save again to include them.");
   });
 
+  test("a mesh that is not taken from a file is in the log, not in a notice over the view", async () => {
+    const { workspace } = start();
+    const [first, ...others] = sample.project.studies;
+    const mesh = { preset: "medium", status: "complete", summary: { nodes: 1, elements: 1, warnings: [], artifacts: { actualCoreModel: { model: {} } } } };
+    const file = buildLocalProjectFile({ ...sample.project, studies: [{ ...first!, meshSettings: mesh } as Study, ...others] }, sample.displayModel);
+    await workspace.projects.openFile(new File([JSON.stringify(file)], "meshed.json"));
+    expect(logOf(workspace)[0]).toContain("The saved mesh was not restored");
+    expect(workspace.select.notice(workspace.store.getState())).toBeNull();
+  });
+
   test("results that came with a file survive a reload", async () => {
     const { workspace } = start();
     const file = buildLocalProjectFile(sample.project, sample.displayModel, undefined, staticResults("run-elsewhere", 6));

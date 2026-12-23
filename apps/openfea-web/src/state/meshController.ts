@@ -30,7 +30,7 @@ export function createMeshController(runtime: WorkspaceRuntime, services: MeshSe
       const study = studyOf(state);
       if (!project || !study || state.mesh.active) return;
       if (isSolverRunning(state)) return fail(study.id, "Wait for the running simulation to finish before generating a mesh.");
-      store.update((current) => patchSlice(patchSlice(current, "mesh", { failure: null }), "notices", { openNote: null }));
+      store.update((current) => patchSlice(current, "mesh", { failure: null }));
       // The mesh stage builds the whole solver model, so it needs the same
       // setup a run does. Say what is missing instead of letting it fail.
       const missing = meshGaps(select.gaps(state));
