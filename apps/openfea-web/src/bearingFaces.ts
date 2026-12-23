@@ -47,9 +47,13 @@ export function otherFacesOfCylinder(faces: readonly DisplayFace[], partFaces: r
     && open.some((chosen) => sameCylinder(chosen, axis, face) === true && overlapAlongAxis(chosen, face, axis)));
 }
 
-/** True when these faces are one hole or pin and this face is not part of it. */
+/** True when this face is part of another hole or pin than each of these, also when that lies further along the same axis. */
 export function isApartFromCylinder(faces: readonly DisplayFace[], face: DisplayFace): boolean {
-  return Boolean(bearingAxis(faces)) && bearingAxis([...faces, face]) === null;
+  return faces.length > 0 && faces.every((chosen) => {
+    if (chosen.id === face.id) return false;
+    const axis = bearingAxis([chosen, face]);
+    return axis === null || Boolean(axis && chosen.surfaceLength && face.surfaceLength && !overlapAlongAxis(chosen, face, axis));
+  });
 }
 
 /** Touching ends are no overlap. */

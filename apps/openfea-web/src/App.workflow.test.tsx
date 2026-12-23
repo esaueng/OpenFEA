@@ -253,6 +253,23 @@ describe("setting up a study", () => {
     expect(screen.getByRole("button", { name: "Undo last change" }).title).toBe("Undo: Remove load");
   });
 
+  test("Ctrl+Z takes a change back from a list or a box too, but not from a field with text, which has its own", async () => {
+    await openSample();
+    const undoFrom = (target: Element) => fireEvent.keyDown(target, { key: "z", ctrlKey: true });
+    const loads = () => outline().queryAllByRole("treeitem", { name: /^L\d/ }).length;
+    goTo("Loads");
+    for (const [target, left] of [
+      [() => screen.getByRole("textbox", { name: /^Force/ }), 0],
+      [() => screen.getByRole("combobox", { name: "Load type" }), 1],
+      [() => screen.getAllByRole("checkbox", { hidden: true })[0]!, 1]
+    ] as const) {
+      if (loads() === 1) removeLoad();
+      expect(loads()).toBe(0);
+      undoFrom(target());
+      expect(loads()).toBe(left);
+    }
+  });
+
   test("the size of the part limits the mesh in inches as it does in millimetres", async () => {
     await openSample();
     fireEvent.click(screen.getByRole("button", { name: "Project" }));
@@ -281,6 +298,21 @@ describe("the picked faces", () => {
       clear();
       expect(picked()).toBeNull();
       expect(statusBar()).toContain("Selection cleared.");
+    }
+  });
+
+  test("leave the list of additional faces open when the last tick in it goes", async () => {
+    await openSample();
+    goTo("Loads");
+    const box = () => screen.getAllByRole<HTMLInputElement>("checkbox", { hidden: true }).find((item) => item.closest('[aria-label="Additional faces"]'))!;
+    const list = () => box().closest("details")!;
+    pick();
+    expect(list().open).toBe(false);
+    for (const untick of [() => fireEvent.click(box()), () => escape(box())]) {
+      fireEvent.click(box());
+      expect([box().checked, list().open]).toEqual([true, true]);
+      untick();
+      expect([box().checked, list().open]).toEqual([false, true]);
     }
   });
 
@@ -367,10 +399,10 @@ describe("an edit that is still open in its form", () => {
   const solvedStudy = () => solver.calls.at(-1)!.study;
   const solvedLoad = () => solvedStudy().loads[0]!.parameters.value;
   const next = () => fireEvent.click(screen.getByRole("button", { name: /^Next:/ }));
-  function runFromSearch() {
+  function runFromSearch(command = "run simulation") {
     fireEvent.keyDown(document.body, { key: "k", ctrlKey: true });
     const search = screen.getByRole("combobox", { name: "Search commands" });
-    fireEvent.change(search, { target: { value: "run simulation" } });
+    fireEvent.change(search, { target: { value: command } });
     fireEvent.keyDown(search, { key: "Enter" });
   }
   function typeLoad(value: string) {
@@ -466,6 +498,20 @@ describe("an edit that is still open in its form", () => {
     expect(editor(/^L2 load editor/)).toBeTruthy();
     expect(field("Force").value).toBe("abc");
     expect(statusBar()).toContain("Correct the open edit first.");
+  });
+
+  test("is stored when a command asks for a new entry, also from an editor opened in its row", async () => {
+    await openSample();
+    const save = () => screen.queryByRole("button", { name: "Save" });
+    for (const [section, row, command] of [["Loads", "Edit L1 force load", "add a pressure"], ["Supports", "Edit FS 1 fixed support", "add a support"]] as const) {
+      goTo(section);
+      fireEvent.click(screen.getByRole("button", { name: row }));
+      if (section === "Loads") type(field("Force"), "2500");
+      expect(save()).toBeTruthy();
+      runFromSearch(command);
+      expect(save()).toBeNull();
+    }
+    expect(item("L1").textContent).toMatch(/2,500\sN/);
   });
 
   test("is saved by Enter, and by Save, and the row it belongs to takes the focus", async () => {
@@ -604,6 +650,95 @@ describe("an edit that is still open in its form", () => {
     expect(solvedLoad()).toBe(1000);
   });
 
+  describe("in a copy of a study, whose entries have the same ids,", () => {
+    const [original, copy] = ["Static Stress(?! copy)", "Static Stress copy"];
+    const click = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+    /** What the outline says about the open study. */
+    const setup = () => outline().getAllByRole("treeitem").filter((row) => row.getAttribute("aria-level") !== "1").map((row) => row.getAttribute("aria-label"));
+    /** Opens the copy of a study that was changed since, and returns the setup of that study. */
+    async function openCopy() {
+      await openSample();
+      choose("Static Stress", "Duplicate");
+      goTo(original);
+      goTo("Loads");
+      act(() => viewerProps().onSelectFace(face("face-web-front")));
+      click("Add load");
+      const setupOfOriginal = setup();
+      goTo(copy);
+      return setupOfOriginal;
+    }
+    const forms: Array<[string, () => void]> = [
+      ["a load opened in the outline", () => typeLoad("7777")],
+      ["a load opened in its row", () => {
+        goTo("Loads");
+        click("Edit L1 force load");
+        type(field("Force"), "7777");
+      }],
+      ["a support", () => {
+        goTo("FS 1");
+        fireEvent.click(screen.getByRole("radio", { name: "Chosen components" }));
+        fireEvent.click(screen.getByRole("checkbox", { name: "X" }));
+      }]
+    ];
+
+    test.each(forms)("%s is what Undo takes back before it leads to the other study", async (_form, edit) => {
+      const setupOfOriginal = await openCopy();
+      const before = setup();
+      edit();
+      click("Undo last change");
+      expect(statusBar()).toContain("Undid: Edit");
+      expect(setup()).toEqual(before);
+      click("Redo last change");
+      expect(setup()).not.toEqual(before);
+      goTo(original);
+      expect(setup()).toEqual(setupOfOriginal);
+    });
+
+    test.each(forms)("%s is stored in its own study when Redo would lead to the other one", async (_form, edit) => {
+      await openCopy();
+      goTo(original);
+      click("Undo last change");
+      const setupOfOriginal = setup();
+      goTo(copy);
+      const before = setup();
+      edit();
+      click("Redo last change");
+      expect(setup()).not.toEqual(before);
+      goTo(original);
+      expect(setup()).toEqual(setupOfOriginal);
+    });
+
+    test.each(forms)("%s goes with its study when that is deleted, and comes back with it", async (_form, edit) => {
+      const setupOfOriginal = await openCopy();
+      const before = setup();
+      edit();
+      choose(copy, "Delete");
+      expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
+      goTo("Mesh");
+      expect(setup()).toEqual(setupOfOriginal);
+      click("Undo last change");
+      expect(statusBar()).toContain("Undid: Delete study.");
+      expect(setup()).not.toEqual(before);
+    });
+
+    test("a mesh size or a setting that cannot be used is not shown for the other study", async () => {
+      await openCopy();
+      goTo("Mesh");
+      type(field("Element size"), "-3");
+      choose(copy, "Delete");
+      expect(field("Element size").value).not.toBe("-3");
+      click("Undo last change");
+      goTo("Solver settings");
+      fireEvent.click(screen.getByRole("checkbox", { name: "Material can yield" }));
+      goTo(original);
+      fireEvent.click(screen.getByRole("checkbox", { name: "Material can yield" }));
+      goTo(copy);
+      type(number("Load steps"), "abc");
+      choose(copy, "Delete");
+      expect(number("Load steps").value).not.toBe("abc");
+    });
+  });
+
   test("a setting the solver cannot take holds the run back until it is corrected", async () => {
     await openSample();
     goTo("Mesh");
@@ -629,8 +764,11 @@ describe("an edit that is still open in its form", () => {
     expect(field("Force").value).toBe("2500");
     expect(openItem()).toBe("L1");
     expect(statusBar()).toContain("Results are ready. Go to Results to see the finished run.");
+    expect(notice.parentElement!.textContent).toContain("An edit is saved when you go to Results and makes them outdated");
     fireEvent.click(within(notice.parentElement!).getByRole("button", { name: "Go to Results" }));
     expect(openItem()).toBe("Results");
+    expect(viewerProps().resultsStale).toBe(true);
+    expect(item("L1").textContent).toMatch(/2,500\sN/);
     goTo("Loads");
     expect(screen.queryByText("Results are ready")).toBeNull();
   });
@@ -721,6 +859,43 @@ describe("a new entry that is still being set up", () => {
       fireEvent.click(screen.getByRole("button", { name: /^Next:/ }));
       expect(statusBar()).not.toContain("was not added");
     }
+  });
+
+  test("is there as it was when the user goes back for it, also after another one was added", async () => {
+    await openSample();
+    newLoad();
+    fireEvent.click(screen.getByRole("button", { name: "Add load" }));
+    act(() => viewerProps().onSelectFace(face("face-base-left")));
+    goTo("Mesh");
+    expect(statusBar()).toContain("The new load was not added. To include it, go back and add it.");
+    goTo("Loads");
+    expect(screen.getByRole<HTMLInputElement>("textbox", { name: "Force" }).value).toBe("9000");
+  });
+
+  test.each<[string, () => void]>([
+    ["a copy of the study", () => choose("Static Stress(?! copy)", "Duplicate")],
+    ["a new study", () => addStudy(/^Modal/)],
+    ["another study", () => goTo("Static Stress copy")]
+  ])("is named on leaving for %s, after which the message is not replaced", async (_name, leave) => {
+    await openSample();
+    choose("Static Stress", "Duplicate");
+    goTo("Static Stress(?! copy)");
+    newLoad();
+    leave();
+    expect(statusBar()).toContain("The new load was not added. To include it, go back and add it.");
+  });
+
+  test("leaves no direction behind for a load of another type", async () => {
+    await openSample();
+    addStudy(/^Steady-State Thermal/, { copy: false });
+    goTo("Static Stress");
+    newLoad();
+    fireEvent.change(screen.getByRole("combobox", { name: "Axis direction" }), { target: { value: "+X" } });
+    // A thermal study takes no force, so its form starts with a heat load.
+    goTo("Steady-State Thermal");
+    goTo("Static Stress");
+    expect(screen.getByRole<HTMLInputElement>("textbox", { name: "Force" }).value).toBe("500");
+    expect(screen.getByRole<HTMLInputElement>("combobox", { name: "Axis direction" }).value).toBe("-Z");
   });
 
   describe("with two load cases", () => {

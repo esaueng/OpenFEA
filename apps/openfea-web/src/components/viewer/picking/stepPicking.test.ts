@@ -1,8 +1,23 @@
+import type { DisplayModel } from "@openfea/schema";
+import type { ThreeEvent } from "@react-three/fiber";
 import * as THREE from "three";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import type { StepFaceRecord, StepFaceRegistry } from "../../../stepFaces";
 import { SCENE_COLORS } from "../sceneColors";
-import { createFaceHighlightMesh, createStepFaceHighlightMesh } from "./stepPicking";
+import { createFaceHighlightMesh, createStepFaceHighlightMesh, eventThroughHoleOpening, warmStepFaceRegistry } from "./stepPicking";
+
+// A counterbore wall, its step, and the wall of the bore below it, with one triangle each.
+vi.mock("../../../stepFaces", async (original) => {
+  const registry = {
+    meshes: [{}],
+    faces: [
+      { faceId: "step-face-1", meshIndex: 0, triangleRange: [0, 0], cylinder: { interior: true } },
+      { faceId: "step-face-2", meshIndex: 0, triangleRange: [1, 1] },
+      { faceId: "step-face-3", meshIndex: 0, triangleRange: [2, 2], cylinder: { interior: true } }
+    ]
+  };
+  return { ...(await original<typeof import("../../../stepFaces")>()), stepFaceRegistryFromBase64: async () => registry, peekStepFaceRegistryForBase64: () => registry };
+});
 
 const colorOf = (object: THREE.Object3D) => `#${((object as THREE.Mesh).material as THREE.MeshBasicMaterial).color.getHexString()}`;
 
@@ -42,4 +57,19 @@ test("the hatch of a held face keeps its spacing on screen when the view changes
     held.onBeforeRender({ getPixelRatio: () => ratio } as THREE.WebGLRenderer, ...([] as unknown as [THREE.Scene, THREE.Camera, THREE.BufferGeometry, THREE.Material, THREE.Group]));
     expect(shader.uniforms.pixelRatio?.value).toBe(ratio);
   }
+});
+
+test("a click over the opening of a hole hits the wall that is seen through it, or else the target over the opening", async () => {
+  await warmStepFaceRegistry("AA==");
+  const target = new THREE.Mesh();
+  target.userData.openfeaStepFaceId = "step-face-1";
+  const part = new THREE.Mesh();
+  part.userData.openfeaObjectId = "step-object-1";
+  const hitThrough = (faceIndex?: number) => {
+    const intersections = [{ object: target, faceIndex: 5 }, ...(faceIndex === undefined ? [] : [{ object: part, faceIndex }])];
+    const event = { ...intersections[0], intersections } as unknown as ThreeEvent<MouseEvent>;
+    const { object, faceIndex: triangle } = eventThroughHoleOpening(event, { nativeCad: { contentBase64: "AA==" } } as DisplayModel);
+    return object === part ? triangle : "target";
+  };
+  expect([0, 1, 2, undefined].map(hitThrough)).toEqual([0, "target", 2, "target"]);
 });

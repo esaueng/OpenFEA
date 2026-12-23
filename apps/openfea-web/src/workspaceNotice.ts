@@ -94,7 +94,7 @@ function rawNoticeFor({ importError, meshError, meshing, runError, runErrorStep,
       key: `ready:${readyRunId}`,
       tone: "success",
       title: "Results are ready",
-      message: "They do not include what is still open in a form. Save or add it before you go to Results, or it is discarded.",
+      message: "They do not include what is still open in a form. An edit is saved when you go to Results and makes them outdated, so cancel it first if you want to keep them.",
       step: "results",
       stepLabel: "Results"
     };

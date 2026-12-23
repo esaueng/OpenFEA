@@ -210,6 +210,27 @@ describe("viewer scene", () => {
     expect(onViewerMiss).toHaveBeenCalledTimes(1);
   });
 
+  test("a click in a section hits what is seen: no face that is cut away or behind the cut face, and beside both it is a miss", async () => {
+    const [onSelectFace, onViewerMiss] = [vi.fn<Props["onSelectFace"]>(), vi.fn()];
+    const clicked = async (point: THREE.Vector3, enabled: boolean) => {
+      onSelectFace.mockClear();
+      onViewerMiss.mockClear();
+      const node = sceneFor({ activeStep: "supports", onSelectFace, onViewerMiss, sectionPlane: { ...base.sectionPlane, enabled } });
+      if (scene) await scene.render(node);
+      else scene = await mountScene(node);
+      scene.state.set({ onPointerMissed: canvas.onPointerMissed });
+      await scene.frame();
+      scene.state.camera.lookAt(point);
+      await scene.click(point);
+      return { picked: onSelectFace.mock.calls.map(([face]) => face.id), missed: onViewerMiss.mock.calls.length };
+    };
+    // Both points are seen through the base of the bracket; the cut is at X = 0.4.
+    const [throughCutFace, throughCutAway] = [new THREE.Vector3(0.3, 0, -0.2), new THREE.Vector3(1, 0, 0.3)];
+    for (const point of [throughCutFace, throughCutAway]) expect(await clicked(point, false)).toEqual({ picked: ["face-base-bottom"], missed: 0 });
+    expect(await clicked(throughCutFace, true)).toEqual({ picked: [], missed: 0 });
+    expect(await clicked(throughCutAway, true)).toEqual({ picked: [], missed: 1 });
+  });
+
   test("shows the element mesh in place of the solid in the mesh view", async () => {
     scene = await mountScene(sceneFor({ displayModel: cantileverDisplayModel }));
     const part = worldBounds(isDrawn);

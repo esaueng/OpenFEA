@@ -137,6 +137,17 @@ describe("what holds between the parts of the workspace", () => {
     expect(runtime.store.getState().selection).toMatchObject({ primaryFaceId: "face-web-front", extraRefs: [] });
   });
 
+  test.each([["bearing_load", ["selection-base-face"]], ["force", []]] as const)("after a %s was added the other faces of its hole stay picked: %j", async (loadType, extraRefs) => {
+    const runtime = runtimeFor(await sampleWorkspace("static_stress", { navigation: { activeStep: "loads" } }));
+    const documents = createDocumentActions(runtime);
+    runtime.store.update((state) => patchSlice(patchSlice(state, "drafts", { loadType }), "selection", { primaryFaceId: "face-web-front", extraRefs: ["selection-base-face"] }));
+    documents.addLoad(loadType, 500, "selection-web-face", "-Z", { selectionRefs: ["selection-base-face"] });
+    expect(activeStudyOf(runtime).loads.at(-1)?.selectionRefs).toEqual(["selection-base-face"]);
+    expect(runtime.store.getState().selection.extraRefs).toEqual(extraRefs);
+    runtime.store.update((state) => patchSlice(state, "navigation", { activeStep: "supports" }));
+    expect(runtime.store.getState().selection.extraRefs).toEqual([]);
+  });
+
   describe("the settings of a load", () => {
     const remote = { loadType: "remote_force", loadValue: 2000, loadDirection: "+X" } as const;
     async function inLoads() {

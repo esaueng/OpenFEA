@@ -41,9 +41,9 @@ Clicking a load or support opens it for editing and marks its faces in the
 model.
 
 An edit is saved by **Save** or Enter, and also when you go on to something
-else: another row, another study, **Next** or a run. It is one undo step. A
-value that cannot be used keeps its form open and says why. **Cancel** gives the
-edit up.
+else: another row, another study, **Next** or a run. It is one undo step, and
+Undo takes it back before it leads to another study. A value that cannot be used
+keeps its form open and says why. **Cancel** gives the edit up.
 
 - Right-click a row, or use its ⋯ button, for what you can do with it.
 - Arrow keys walk through the outline, Enter opens, F2 renames a study, Delete
@@ -181,7 +181,9 @@ needs at least one of the two.
 - The form and every row say what the solver does with the value: a pressure
   shows the total force it makes, a force shows its average pressure.
 - After you add a load, the form keeps its type and size for one more like it. It
-  starts again from a force of 500 N once you leave the section or the study.
+  starts again from a force of 500 N once you leave the section or the study,
+  unless a face was already picked for the next one: OpenFEA then says that this
+  load was not added, and the form keeps what you entered.
 - A direction is a side of the face, a global axis, or any direction you give as
   X, Y and Z along the global axes. Its length does not matter, so an editor shows
   the largest of the three as 1. When you move the load to another face, a side
@@ -219,10 +221,13 @@ asks for it once there are several. Static studies can also combine cases with
 signed factors.
 
 **Several faces.** Click a face, then Ctrl-click (⌘-click on macOS) others to
-add or remove them. Esc or a click on empty space clears them. From the
-keyboard, Tab to the face list at the top left of the model, turn on **Add to
-selection**, and press Enter on each face. **Named selections…** keeps a set of
-faces under a name so that several supports and loads can use it.
+add or remove them. This is for a new support or load; while one is edited, a
+click moves it to that face. Esc or a click on empty space clears them. While
+**Section** cuts the part open, a click reaches only what is still to be seen;
+the cut itself is no face. From the keyboard, Tab to the face list at the top
+left of the model, turn on **Add to selection**, and press Enter on each face.
+**Named selections…** keeps a set of faces under a name so that several supports
+and loads can use it.
 
 ### Connections
 
@@ -382,7 +387,7 @@ At the view you also find:
   so it stays below the peak in the headline. A hatched cut has no result to
   show: while an animation plays, for older results, and for very large runs
   that keep only their peak frame.
-- **Probes.** Click the part to read a value.
+- **Probes.** Click the part to read a value, on its surface and not on a cut.
 
 ### How far to trust them
 

@@ -198,6 +198,27 @@ describe("a direction in X, Y and Z", () => {
     expect(onUpdateLoad.mock.lastCall?.[0].parameters).toEqual({ ...slanted.parameters, value: 700 });
   });
 
+  test("a stored load is as it was once its components read as they did", () => {
+    // The fields round to 4 digits, which is a little beside 3, 0, -7.
+    const onPreviewLoadEdit = vi.fn();
+    const stored = load("L1", "force", { value: 500, units: "N", direction: [3 / Math.hypot(3, 7), 0, -7 / Math.hypot(3, 7)], directionMode: "XYZ" });
+    render(<Loads study={studyWith({ loads: [stored] })} openEntryId="L1" onPreviewLoadEdit={onPreviewLoadEdit} />);
+    const form = within(screen.getByRole("group", { name: "L1 load editor" }));
+    const x = () => form.getByRole<HTMLInputElement>("textbox", { name: "X" });
+    const axis = screen.getByLabelText("Axis direction", { selector: ".edit-form select" });
+    const previewed = () => onPreviewLoadEdit.mock.lastCall![0].parameters.direction;
+    expect(x().value).toBe("0.4286");
+    fireEvent.change(axis, { target: { value: "+X" } });
+    expect(previewed()).toEqual([1, 0, 0]);
+    fireEvent.change(axis, { target: { value: "typed" } });
+    expect(x().value).toBe("0.4286");
+    expect(previewed()).toEqual(stored.parameters.direction);
+    fireEvent.change(x(), { target: { value: "9" } });
+    expect(previewed()).not.toEqual(stored.parameters.direction);
+    fireEvent.change(x(), { target: { value: "0.4286" } });
+    expect(previewed()).toEqual(stored.parameters.direction);
+  });
+
   test("an edited component is stored at length 1, as a direction that was typed", () => {
     const onUpdateLoad = vi.fn();
     render(<Loads study={studyWith({ loads: [load("L1", "force", { value: 500, units: "N", direction: [0, 0, -1], directionMode: "-Z" })] })} onUpdateLoad={onUpdateLoad} />);
@@ -255,6 +276,22 @@ describe("a bearing load", () => {
     expect(button("Add load").disabled).toBe(true);
   });
 
+  test("on a face that is no hole does not call its typed direction wrong, in both forms", () => {
+    const wrong = () => screen.queryAllByRole("textbox", { name: /^[XYZ]$/ }).filter((component) => component.getAttribute("aria-invalid"));
+    const { unmount } = render(<Bearing selectedFace={top} draftLoadDirection={[1, 0, 0]} />);
+    expect(screen.getByRole("alert").textContent).toMatch(/needs a round hole or a round pin/);
+    expect(wrong()).toEqual([]);
+    fireEvent.change(screen.getByRole("textbox", { name: "X" }), { target: { value: "" } });
+    expect(wrong()).toHaveLength(1);
+    unmount();
+    const typed = load("L1", "bearing_load", { value: 1000, units: "N", direction: [1, 0, 0], directionMode: "XYZ" }, "s-right");
+    const panel = (selectedFace: DisplayFace | null) => <Bearing study={holedStudy([typed])} selectedFace={selectedFace} openEntryId="L1" />;
+    const { rerender } = render(panel(null));
+    rerender(panel(top));
+    expect(within(screen.getByRole("group", { name: "L1 load editor" })).getByRole("alert").textContent).toMatch(/needs a round hole or a round pin/);
+    expect(wrong()).toEqual([]);
+  });
+
   test("starts across the hole, whatever direction was left over, and offers no axis along it", () => {
     const onAddLoad = vi.fn();
     render(<Bearing selectedFace={right} onAddLoad={onAddLoad} />);
@@ -275,6 +312,14 @@ describe("a bearing load", () => {
     expect(screen.getByText("Pressure up to 6,366.2 kPa in line with the load, fading to zero at its sides.")).toBeTruthy();
     fireEvent.click(button("Add load (2 faces)"));
     expect(onAddLoad).toHaveBeenLastCalledWith("bearing_load", 1000, "s-right", "-Y", { selectionRefs: ["s-left"] });
+  });
+
+  test("on a hole that is a named selection is not added twice", () => {
+    const study = holedStudy([acrossSplit]);
+    const named = { ...study.namedSelections[1]!, id: "bore-a", name: "Bore A", geometryRefs: study.namedSelections.slice(1).flatMap(({ geometryRefs }) => geometryRefs) };
+    render(<Bearing study={{ ...study, namedSelections: [...study.namedSelections, named], loads: [{ ...acrossSplit, selectionRef: "bore-a" }] }} selectedFace={right} additionalSelectionRefs={["s-left"]} onToggleAdditionalSelectionRef={vi.fn()} draftLoadDirection="+X" namedSelectionManager={{ selectedFaceNames: [], boundSelectionId: "bore-a", onCreate: vi.fn(), onRename: vi.fn(), onDelete: vi.fn(), onUse: vi.fn() }} />);
+    expect(screen.getByRole("alert").textContent).toMatch(/is already applied/);
+    expect(button("Add load (2 faces)").disabled).toBe(true);
   });
 
   test("refuses a direction away from the face", () => {
@@ -370,6 +415,25 @@ describe("a bearing load", () => {
     fireEvent.click(form.getByRole("button", { name: "Save" }));
     expect(onUpdateLoad.mock.lastCall?.[0].selectionRefs).toEqual(["s-next left"]);
     expect(onUpdateLoad.mock.lastCall?.[1]).toBe(next[0]);
+  });
+
+  test("a face added for another hole is given up with the move to it", () => {
+    const next = [half("next right", 1), half("next left", -1)].map((item): DisplayFace => ({ ...item, center: [item.center[0] + 10, 0, 0] }));
+    const part = { ...holed, faces: [...holed.faces, ...next] };
+    const onPreviewLoadEdit = vi.fn();
+    const panel = (selectedFace: DisplayFace | null) => <Bearing displayModel={part} study={holedStudy([acrossSplit], part.faces)} selectedFace={selectedFace} openEntryId="L1" onPreviewLoadEdit={onPreviewLoadEdit} />;
+    const { rerender } = render(panel(null));
+    rerender(panel(next[0]!));
+    fireEvent.click(button("Add it"));
+    expect(onPreviewLoadEdit.mock.lastCall?.[0]).toMatchObject({ selectionRef: "s-next right", selectionRefs: ["s-next left"] });
+    // Escape leaves no face picked; a click on the load's own hole gives the move up too.
+    for (const picked of [null, right]) {
+      rerender(panel(picked));
+      expect(button("Add it")).toBeTruthy();
+      expect(onPreviewLoadEdit.mock.lastCall?.[0]).toEqual(acrossSplit);
+    }
+    fireEvent.click(button("Add it"));
+    expect(onPreviewLoadEdit.mock.lastCall?.[0]).toEqual({ ...acrossSplit, selectionRefs: ["s-left"] });
   });
 
   test("on a face whose axis is not known does not ask for the value it has", () => {
