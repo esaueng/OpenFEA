@@ -5,10 +5,11 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 import * as intake from "@openfea/mesh-intake";
 import { generateBoxWithBoreStep } from "@openfea/mesh-intake";
 import { generateDiagonalWedgesStep, generateSmallBossStep, generateStripOnPlateStep } from "../../../../libs/openfea-mesh-intake/src/stepFixtures";
-import { buildOpenFeaCoreModelForStudy } from "@openfea/core-adapter";
+import { buildOpenFeaCoreModelForStudy, hasActualCoreVolumeMesh } from "@openfea/core-adapter";
 import { trySolveOpenFeaCoreStudy } from "@openfea/core-adapter/solve";
 import { isStructuralResultSummary, StudySchema, type DisplayModel, type Load, type Study } from "@openfea/schema";
 import { generateWasmMeshForStudy } from "../lib/wasmMeshing";
+import { deriveStudyForType } from "../state/studyCommands";
 import { readStepFileForDisplay } from "../stepDisplayTessellation";
 import { stepBodyShapeForMesh, stepFaceRegistryFromBase64, type StepFaceRecord, type StepFaceRegistry } from "../stepFaces";
 import { runMeshOperation } from "./meshOperations";
@@ -76,6 +77,29 @@ describe("a load added after meshing", { timeout: 240_000 }, () => {
     expect(loaded.reduce((total, facet) => total + facet.area! * 1e6, 0)).toBeCloseTo(16, 6);
     for (const facet of loaded) expect(facet.center![0]).toBeCloseTo(0.054, 9);
   });
+});
+
+describe("a modal study made from a static one that carries a body", { timeout: 240_000 }, () => {
+  it("is not solved on the mesh without that body, but on one with it", async () => {
+    const part = await stepPart(await generateStripOnPlateStep());
+    const strip = faceAt(part, [0, 0, 1], [undefined, undefined, 20]);
+    const payload = { id: "payload", type: "gravity", selectionRef: strip.faceId, parameters: { value: 5, units: "kg", direction: [0, 0, -1], payloadObject: { id: `step-object-${strip.meshIndex + 1}`, label: "Strip", center: [50, 20, 15] } }, status: "complete" };
+    const source = await mesh(part, study(part, faceAt(part, [-1, 0, 0], [0, undefined, undefined]), [payload]), 10);
+    expect(heightMm(source)).toBeCloseTo(10, 6);
+
+    const modal = deriveStudyForType(source, "modal_analysis", { id: "study-2", name: "Modal" });
+    // A run builds a mesh only for a study that has none.
+    expect(hasActualCoreVolumeMesh(modal, part.displayModel)).toBe(false);
+    expect(heightMm(await mesh(part, modal, 10))).toBeCloseTo(20, 6);
+
+    // The same loads and supports leave the same body out, so this one starts with a mesh.
+    expect(deriveStudyForType(source, "dynamic_structural", { id: "study-3", name: "Dynamic" }).meshSettings).toBe(source.meshSettings);
+  });
+
+  function heightMm(meshed: Study): number {
+    const { model } = (meshed.meshSettings.summary!.artifacts as { actualCoreModel: { model: { nodes: { coordinates: number[] } } } }).actualCoreModel;
+    return 1000 * Math.max(...model.nodes.coordinates.filter((_value, index) => index % 3 === 2));
+  }
 });
 
 describe("materials of bodies with the same bounding box", { timeout: 240_000 }, () => {

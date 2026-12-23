@@ -89,7 +89,9 @@ export function resultRenderBoundsForBox(bounds: THREE.Box3): ResultRenderBounds
 }
 
 export function faceSnapAxesForDisplayModel(displayModel: DisplayModel, face: DisplayFace): FaceSnapAxis[] {
-  const bounds = dimensionBoundsForDisplayModel(displayModel);
+  // The body that the stored sizes describe. A payload that rests on it is not
+  // part of it: a load picked there acts on the body, so it is measured there too.
+  const bounds = solverSurfaceDisplayBoundsForDisplayModel(displayModel, null);
   // As stored, along the axes the part is drawn in: Y up for a sample, Z up for
   // an upload. Only what the user reads swaps Y and Z of a sample.
   const { dimensions } = displayModel;

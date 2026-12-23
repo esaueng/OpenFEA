@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { describe, expect, test } from "vitest";
 import type { OcctMesh } from "occt-import-js";
+import { BLOCK_SAMPLE_BOXES, PAYLOAD_FACE_ID } from "../../../blockSampleGeometry";
 import { createLocalSampleProject } from "../../../localProjectFactory";
 import { buildStepFaceRegistry, stepRegistryDimensions } from "../../../stepFaces";
 import { dimensionBoundsForDisplayModel, faceSnapAxesForDisplayModel, solverSurfaceDisplayBoundsForDisplayModel } from "./displayModelBounds";
@@ -102,6 +103,25 @@ describe("display model bounds", () => {
       const face = displayModel.faces.find((candidate) => candidate.id === id)!;
       const axis = face.normal.findIndex((value) => value !== 0);
       expect(face.center[axis]).toBeCloseTo((face.normal[axis]! > 0 ? body.max : body.min).getComponent(axis), 3);
+    }
+  });
+
+  test("measures the beam of the Beam Demo from its own edges, on its faces and on the payload that rests on it", async () => {
+    const { displayModel } = await createLocalSampleProject("plate");
+    // The sizes are those of the beam: 160 mm is 3.8 units long. The payload block is wider, higher and not part of it.
+    const { size, centerY } = BLOCK_SAMPLE_BOXES.plate;
+    const beam = new THREE.Box3().setFromCenterAndSize(new THREE.Vector3(0, centerY, 0), new THREE.Vector3(...size));
+
+    expect(displayModel.faces.map((face) => face.id)).toContain(PAYLOAD_FACE_ID);
+    for (const face of displayModel.faces) {
+      const axes = faceSnapAxesForDisplayModel(displayModel, face);
+      expect(axes, face.id).toHaveLength(2);
+      for (const axis of axes) {
+        const along = axis.direction.indexOf(1);
+        expect(axis.unitsPerWorld, `${face.id} axis ${along}`).toBeCloseTo(160 / 3.8);
+        expect(axis.minPoint[along], `${face.id} axis ${along}`).toBeCloseTo(beam.min.getComponent(along));
+        expect(axis.maxPoint[along], `${face.id} axis ${along}`).toBeCloseTo(beam.max.getComponent(along));
+      }
     }
   });
 });
