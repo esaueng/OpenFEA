@@ -385,9 +385,9 @@ At the view you also find:
 - **Loads and supports.** An arrow shows each load of the case you see, in a
   combination with its factor, such as **L1 1,000 N × 1.35**. The envelope shows
   the loads of every case it covers, without factors. Loads of a case that is
-  switched off are left out. Hatching runs along the edge of what is held, so the
-  colours on the held face stay in sight. In **Bent** the marks move with the
-  part.
+  switched off are left out. On an **outdated** result the arrows show the loads
+  as they are now. Hatching runs along the edge of what is held, so the colours
+  on the held face stay in sight. In **Bent** the marks move with the part.
 - **Labels** of loads, supports, the peak and probes stand beside the part, with
   a line to their place, or above it where there is no room. **behind** says that
   the part hides the place: click the label and the view turns to it. In a small
