@@ -3,11 +3,7 @@ import type { StepId } from "./state/steps";
 
 export type WorkspaceNoticeTone = "error" | "warning" | "success";
 
-/**
- * The one workspace-wide notice (2026-09 review D7). Before it, a failed mesh
- * rendered only on the Mesh panel, a failed run only on the Run panel, and a
- * study edit that cleared results left one line in the collapsed log drawer.
- */
+/** The one notice over the view. What is wrong with the study itself is in the answer strip. */
 export interface WorkspaceNotice {
   /** Stable identity so a dismissal survives re-renders but not a new event. */
   key: string;
@@ -17,30 +13,15 @@ export interface WorkspaceNotice {
   /** Section that can resolve the notice; rendered as a "Go to …" link. */
   step?: StepId;
   stepLabel?: string;
-  /** Running again resolves it; rendered as a "Run again" button. */
-  rerun?: boolean;
 }
 
 export interface WorkspaceNoticeInputs {
   importError?: string | null;
-  meshError: string | null;
-  meshing: boolean;
-  runError: string | null;
-  /** The section where the failed run can be put right; the solver settings when it is not known. */
-  runErrorStep?: { step: StepId; stepLabel: string } | null;
+  /** Why the load case that was picked is not shown. */
+  caseError?: string | null;
   solverRunning: boolean;
   /** What was still being set up when the active run started. */
   leftOut?: NewEntry | null;
-  /** The edit message that cleared the last results, e.g. `Load updated.` */
-  resultsOutdatedBy: string | null;
-  /**
-   * Monotonic event counter for staleness edits. Dismissals are keyed on
-   * (message, sequence): repeating the same edit after a dismiss produces a
-   * new key so the banner re-appears instead of staying suppressed.
-   */
-  resultsOutdatedSequence?: number;
-  /** Whether the study is complete enough to run. The run builds a missing mesh itself. */
-  canRun: boolean;
   /** A consequence of opening a file the user must act on, e.g. a mesh that was not restored. */
   openNote?: string | null;
   /** What this browser could not keep, so the user can save a file before closing the page. */
@@ -56,15 +37,12 @@ export function workspaceNoticeFor(inputs: WorkspaceNoticeInputs): WorkspaceNoti
   return notice;
 }
 
-function rawNoticeFor({ importError, meshError, meshing, runError, runErrorStep, solverRunning, leftOut, resultsOutdatedBy, resultsOutdatedSequence, canRun, openNote, storageWarning, readyRunId }: WorkspaceNoticeInputs): WorkspaceNotice | null {
+function rawNoticeFor({ importError, caseError, solverRunning, leftOut, openNote, storageWarning, readyRunId }: WorkspaceNoticeInputs): WorkspaceNotice | null {
   if (importError) {
     return { key: `import:${importError}`, tone: "error", title: "Model import failed", message: importError, step: "model", stepLabel: "Geometry" };
   }
-  if (meshError && !meshing) {
-    return { key: `mesh:${meshError}`, tone: "error", title: "Mesh generation failed", message: meshError, step: "mesh", stepLabel: "Mesh" };
-  }
-  if (runError && !solverRunning) {
-    return { key: `run:${runError}`, tone: "error", title: "Simulation did not complete", message: runError, ...(runErrorStep ?? { step: "run", stepLabel: "Solver settings" }) };
+  if (caseError) {
+    return { key: `case:${caseError}`, tone: "error", title: "Load case not shown", message: caseError };
   }
   if (leftOut && solverRunning) {
     return {
@@ -79,15 +57,6 @@ function rawNoticeFor({ importError, meshError, meshing, runError, runErrorStep,
   }
   if (openNote) {
     return { key: `open:${openNote}`, tone: "warning", title: "Opened from file", message: openNote, step: "mesh", stepLabel: "Mesh" };
-  }
-  if (resultsOutdatedBy) {
-    return {
-      key: `outdated:${resultsOutdatedSequence ?? 0}:${resultsOutdatedBy}`,
-      tone: "warning",
-      title: "Results outdated",
-      message: `${resultsOutdatedBy.replace(/\.?$/, ".")} The results shown are from before this change and cannot be reported or exported.`,
-      rerun: canRun
-    };
   }
   if (readyRunId) {
     return {

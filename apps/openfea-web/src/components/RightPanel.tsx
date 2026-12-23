@@ -33,7 +33,7 @@ export function RightPanel(props: RightPanelProps) {
           {props.activeStep === "goal" && <GoalPanel {...props} />}
         </Fragment>
         {props.activeStep === "results" && <ResultsPanel {...props} footerSlot={footerSlot} />}
-        <PanelFooter next={next} ready={props.canRunSimulation} onNext={() => { if (next) onStepSelect(next.step); }} slotRef={props.activeStep === "results" ? setFooterSlot : undefined} />
+        <PanelFooter next={next} onNext={() => { if (next) onStepSelect(next.step); }} slotRef={props.activeStep === "results" ? setFooterSlot : undefined} />
       </aside>
     </OpenEditsContext>
   );

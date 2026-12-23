@@ -6,6 +6,7 @@
 }
 
 .outline-dock {
+  grid-row: 1 / -1;
   min-width: 0;
   min-height: 0;
   background: var(--color-surface);
@@ -171,7 +172,7 @@
   color: var(--color-text-subtle);
 }
 
-.outline-row.done .outline-row-status {
+.outline-row:is(.done, .probable) .outline-row-status {
   color: var(--color-success);
 }
 
@@ -180,6 +181,10 @@
 .outline-row.undecided .outline-row-status,
 .outline-row.outdated .outline-row-status {
   color: var(--color-warning);
+}
+
+.outline-row.missed .outline-row-status {
+  color: var(--color-error);
 }
 
 .outline-row.busy .outline-row-status {
@@ -347,20 +352,6 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.panel-ready {
-  min-height: var(--control-h-touch);
-  display: flex;
-  align-items: center;
-  gap: var(--sp-2);
-  margin: 0;
-  color: var(--color-text-muted);
-  font-size: var(--fs-sm);
-}
-
-.panel-ready svg {
-  color: var(--color-success);
 }
 
 /* ---- Study picker ---- */

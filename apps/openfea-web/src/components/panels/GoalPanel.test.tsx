@@ -18,7 +18,7 @@ afterEach(cleanup);
 
 async function show(goal?: StudyGoal, unitSystem: "SI" | "US" = "SI") {
   const { project, displayModel, study } = await sampleProject();
-  const props = { activeStep: "goal", project: { ...project, unitSystem }, displayModel, study: { ...study, ...(goal ? { goal } : {}) }, openEdits: edits, missingRunItems: [], runReadiness: [], onGoalChange: (next: StudyGoal) => stored.push(next) } as unknown as RightPanelProps;
+  const props = { activeStep: "goal", project: { ...project, unitSystem }, displayModel, study: { ...study, ...(goal ? { goal } : {}) }, openEdits: edits, onGoalChange: (next: StudyGoal) => stored.push(next) } as unknown as RightPanelProps;
   render(<RightPanel {...props} />);
 }
 

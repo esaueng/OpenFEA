@@ -3,7 +3,6 @@ import { describe, expect, test, vi } from "vitest";
 import type { DisplayModel, Project, ResultSummary, Study } from "@openfea/schema";
 import { StudySchema } from "@openfea/schema";
 import { RightPanel } from "../RightPanel";
-import { readinessForStudy } from "../../runReadiness";
 
 // Run-panel behaviour of the pre-run solve-time estimate and its non-blocking
 // warnings (plan 036 Release A). Same render harness as RightPanel.test.tsx.
@@ -66,7 +65,6 @@ function renderRun(study: Study, displayModel: DisplayModel, overrides: Partial<
       showDimensions={false}
       resultSummary={resultSummary}
       runProgress={0}
-      runTiming={null}
       sampleModel="bracket"
       sampleAnalysisType="static_stress"
       draftLoadType="force"
@@ -96,8 +94,6 @@ function renderRun(study: Study, displayModel: DisplayModel, overrides: Partial<
       onRemoveLoad={vi.fn()}
       onGenerateMesh={vi.fn()}
       onCancelMesh={vi.fn()}
-      canRunSimulation={true}
-      missingRunItems={[]}
       resultPlaybackPlaying={false}
       resultPlaybackFps={12}
       resultPlaybackReverseLoop={false}
@@ -105,7 +101,6 @@ function renderRun(study: Study, displayModel: DisplayModel, overrides: Partial<
       onResultPlaybackFpsChange={vi.fn()}
       onResultPlaybackReverseLoopChange={vi.fn()}
       onStepSelect={vi.fn()}
-      runReadiness={readinessForStudy(study)}
       {...overrides}
     />
   );
@@ -167,11 +162,5 @@ describe("Solver settings: warnings", () => {
   test("omits the Tet4 note for Tet10 and for dynamic studies", () => {
     expect(renderRun(meshedStudy("static_stress", 2_000, 2), slenderModel)).not.toContain("tet4-bending-locking");
     expect(renderRun(meshedStudy("dynamic_structural", 2_000, 1), slenderModel)).not.toContain("tet4-bending-locking");
-  });
-
-  test("shows why the last run failed until the next one starts", () => {
-    const study = meshedStudy("static_stress", 10_000, 2);
-    expect(renderRun(study, blockModel, { runError: "The part is not held." })).toMatch(/role="alert">.*The last run failed\. The part is not held\./);
-    expect(renderRun(study, blockModel, { runError: "The part is not held.", canCancelSimulation: true })).not.toContain("The last run failed");
   });
 });

@@ -7,7 +7,6 @@ import { meshArtifacts } from "../../state/derived";
 import { shallowEqual } from "../../state/store";
 import { useWorkspace, useWorkspaceState, type Workspace } from "../../state/workspace";
 import { studyOf, type WorkspaceState } from "../../state/workspaceState";
-import { SolveProgressOverlay } from "../SolveProgressOverlay";
 import { WorkspaceNoticeBanner } from "../panels/PanelChrome";
 import { ResultBar } from "./ResultBar";
 
@@ -18,7 +17,7 @@ const WorstElementsOverlay = lazy(() => import("../viewer/WorstElementsOverlay")
 
 type ViewerProps = Parameters<typeof CadViewer>[0];
 
-/** The 3D view with the notice and the solve progress that float over it. */
+/** The 3D view with the notice that floats over it. */
 export function ViewerPane({ displayModel, study }: { displayModel: DisplayModel; study: Study }) {
   const workspace = useWorkspace();
   const selectData = useMemo(() => viewerData(workspace), [workspace]);
@@ -31,7 +30,6 @@ export function ViewerPane({ displayModel, study }: { displayModel: DisplayModel
       <ResultBar />
       <div className="viewer-column">
         <WorkspaceNoticeOverlay />
-        <SolveOverlay />
         <Suspense fallback={(
           <section className="viewer-shell viewer-loading" aria-label="3D CAD viewer loading">
             <div className="viewer-import-card" role="status" aria-live="polite">
@@ -145,14 +143,8 @@ function useWorstElementsOverlay(study: Study): ReactNode {
 }
 
 function WorkspaceNoticeOverlay() {
-  const { select, dismissNotice, selection, runs } = useWorkspace();
+  const { select, dismissNotice, selection } = useWorkspace();
   const notice = useWorkspaceState(select.notice);
   const activeStep = useWorkspaceState((state) => state.navigation.activeStep);
-  return notice ? <WorkspaceNoticeBanner notice={notice} activeStep={activeStep} onDismiss={() => dismissNotice(notice.key)} onGoToStep={selection.goToStep} onRerun={() => void runs.start()} /> : null;
-}
-
-function SolveOverlay() {
-  const { runs } = useWorkspace();
-  const run = useWorkspaceState((state) => state.run);
-  return run.active ? <SolveProgressOverlay progress={run.progress} phase={run.phase} estimatedRemainingMs={run.timing?.estimatedRemainingMs} onStop={() => void runs.stop()} /> : null;
+  return notice ? <WorkspaceNoticeBanner notice={notice} activeStep={activeStep} onDismiss={() => dismissNotice(notice.key)} onGoToStep={selection.goToStep} /> : null;
 }

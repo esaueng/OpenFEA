@@ -128,6 +128,7 @@ describe("mesh quality display", () => {
       project: bracketDemoProject,
       displayModel: bracketDisplayModel,
       resultSummary: { maxStress: 1, maxStressUnits: "MPa", maxDisplacement: 1, maxDisplacementUnits: "mm", safetyFactor: 2, reactionForce: 1, reactionForceUnits: "N" } satisfies ResultSummary,
+      answer: null,
       resultFields: [],
       solverMeshSummary: null,
       runTiming: null,

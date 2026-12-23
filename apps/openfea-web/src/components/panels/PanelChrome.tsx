@@ -36,7 +36,7 @@ export function themedPortalRoot(anchor: Element | null): Element {
 }
 
 import { faceSelectionForFace } from "../../namedSelections";
-export function WorkspaceNoticeBanner({ notice, activeStep, onDismiss, onGoToStep, onRerun }: { notice: WorkspaceNotice; activeStep: StepId; onDismiss?: () => void; onGoToStep?: (step: StepId) => void; onRerun?: () => void }) {
+export function WorkspaceNoticeBanner({ notice, activeStep, onDismiss, onGoToStep }: { notice: WorkspaceNotice; activeStep: StepId; onDismiss?: () => void; onGoToStep?: (step: StepId) => void }) {
   const showStepLink = Boolean(notice.step && notice.step !== activeStep && onGoToStep);
   return (
     <div className={`workspace-notice ${notice.tone}`} role={notice.tone === "error" ? "alert" : "status"}>
@@ -44,7 +44,6 @@ export function WorkspaceNoticeBanner({ notice, activeStep, onDismiss, onGoToSte
       <div className="workspace-notice-body">
         <strong>{notice.title}</strong>
         <p>{notice.message}</p>
-        {notice.rerun && onRerun && <button type="button" className="text-button" onClick={onRerun}>Run again</button>}
         {showStepLink && (
           <button type="button" className="text-button" onClick={() => notice.step && onGoToStep?.(notice.step)}>
             Go to {notice.stepLabel ?? notice.step}
@@ -70,12 +69,13 @@ export function selectionLabelForPanel(study: Study, selectionRef: string): stri
  * A panel without a question (Results, where the verdict is the answer) keeps its
  * title as the heading.
  */
-export function Panel({ title, helper, children }: { title: string; helper: string; children: ReactNode }) {
+export function Panel({ title, helper, aside, children }: { title: string; helper?: string; aside?: ReactNode; children: ReactNode }) {
   return (
     <div className="panel-section">
       <div className="panel-header">
         <h2>{title}</h2>
-        <p className="helper">{helper}</p>
+        {aside}
+        {helper ? <p className="helper">{helper}</p> : null}
       </div>
       <div className="panel-body">{children}</div>
     </div>
@@ -107,20 +107,18 @@ export function structuralLoadCasesForPanel(study: Extract<Study, { type: "stati
     : [{ id: "case-default", name: "Default", enabled: true, loadIds: study.loads.map((load) => load.id) }];
 }
 
-/** What to do next, at the foot of the panel. Results puts its own actions here instead. */
-export function PanelFooter({ next, ready, onNext, slotRef }: { next: NextSection | null; ready: boolean; onNext: () => void; slotRef?: (element: HTMLDivElement | null) => void }) {
+/** The way to the next section, at the foot of the panel. Results puts its own actions here instead. */
+export function PanelFooter({ next, onNext, slotRef }: { next: NextSection | null; onNext: () => void; slotRef?: (element: HTMLDivElement | null) => void }) {
   if (slotRef) return <div className="panel-footer" ref={slotRef} />;
-  if (next) {
-    return (
-      <div className="panel-footer">
-        <button className={next.missing ? "secondary panel-next missing" : "secondary panel-next"} type="button" onClick={onNext}>
-          <span>Next: {next.label}</span>
-          <ArrowRight size={16} aria-hidden="true" />
-        </button>
-      </div>
-    );
-  }
-  return ready ? <div className="panel-footer"><p className="panel-ready"><Check size={15} aria-hidden="true" />Ready to run</p></div> : null;
+  if (!next) return null;
+  return (
+    <div className="panel-footer">
+      <button className="secondary panel-next" type="button" onClick={onNext}>
+        <span>Next: {next.label}</span>
+        <ArrowRight size={16} aria-hidden="true" />
+      </button>
+    </div>
+  );
 }
 
 export function HelpLabel({ children, helpId }: { children: ReactNode; helpId: SettingHelpId }) {
@@ -252,33 +250,6 @@ export function Info({ label, value }: { label: string; value: string }) {
   return <div className="info-row"><span>{label}</span><strong>{displayUnitText(value)}</strong></div>;
 }
 
-/** Splits "0.001433 mm" into its number and a trailing unit, so the unit can be set smaller. */
-export function splitHeadlineValue(value: string): { number: string; unit: string | null } {
-  const match = /^(.*\d\S*)\s+([^\d\s]\S*)$/.exec(value);
-  return match ? { number: match[1]!, unit: match[2]! } : { number: value, unit: null };
-}
-
-/* The one display level in the app. --fs-xl was defined in tokens.css and used nowhere,
-   so the largest type in the workspace was 16px and the number a user ran the solve for
-   rendered at the same size and weight as the solver-runner string. Every result panel
-   states its headline figures through this, so the answer reads as the answer. */
-export function Headline({ items }: { items: Array<{ label: string; value: string }> }) {
-  return (
-    <div className="result-headline">
-      {items.map((item) => {
-        // At 22px mono the unit made "0.001433 mm" wrap in a half-width column.
-        const { number, unit } = splitHeadlineValue(displayUnitText(item.value));
-        return (
-          <div className="result-headline-item" key={item.label}>
-            <span>{item.label}</span>
-            <strong aria-label={displayUnitText(item.value)}>{number}{unit && <small className="result-headline-unit">{unit}</small>}</strong>
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
 export function SectionTitle({ children, helpId }: { children: ReactNode; helpId?: SettingHelpId }) {
   return <h3 className="section-title">{helpId ? <HelpLabel helpId={helpId}>{children}</HelpLabel> : children}</h3>;
 }
@@ -340,11 +311,6 @@ export function SupportIcon() {
 
 export function formatDimension(value: number) {
   return Number.isInteger(value) ? value.toLocaleString() : value.toLocaleString(undefined, { maximumFractionDigits: 2 });
-}
-
-export function formatLoadCapacity(value: number) {
-  if (!Number.isFinite(value)) return "--";
-  return value.toLocaleString(undefined, { maximumFractionDigits: value >= 100 ? 0 : 2 });
 }
 
 export function formatEquivalentForce(valueNewtons: number, unitSystem: UnitSystem) {

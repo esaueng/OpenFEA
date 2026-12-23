@@ -41,7 +41,7 @@ describe("exports", () => {
     await exports.exportPng();
     await exports.exportHtml();
     await exports.exportData("csv");
-    await exports.generateReport({} as never);
+    await exports.generateReport();
     const { png, html, data, report } = store.getState().exports;
     expect([png.error, html.error, data.error, report.error]).toEqual(Array.from({ length: 4 }, () => STALE_RESULTS_EXPORT_MESSAGE));
     expect(services.prepareBlobSaveToDisk).not.toHaveBeenCalled();
@@ -221,7 +221,7 @@ describe("the report", () => {
     }) as never);
     store.update((state) => patchSlice(state, "viewer", { scaleToLimit: true }));
     await exports.generateReport();
-    expect(settings).toEqual([expect.objectContaining({ limitName: "Yield strength", colorScale: expect.objectContaining({ max: 276 }) }), expect.not.objectContaining({ limitName: expect.anything() })]);
+    expect(settings).toEqual([expect.objectContaining({ limitName: "Goal", colorScale: expect.objectContaining({ max: 138 }) }), expect.not.objectContaining({ limitName: expect.anything() })]);
   });
 
   test("states the safety factor as it was asked for, also when another strength is chosen while it is made", async () => {

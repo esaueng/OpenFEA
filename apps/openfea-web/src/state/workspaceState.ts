@@ -105,6 +105,8 @@ export interface PlaybackState {
 
 export interface StudyFailure {
   studyId: string;
+  /** What failed, when it is not the run or the mesh itself. */
+  title?: string;
   message: string;
   /** The section where it can be put right. */
   step?: StepId;
@@ -129,7 +131,6 @@ export interface MeshState {
 }
 
 export interface ExportState {
-  /** Counts viewers that became able to render a figure. */
   /** Report figures are being captured through the viewer. */
   capturing: boolean;
   report: { busy: boolean; error: string | null };
@@ -149,6 +150,8 @@ export interface NoticeState {
   openNote: string | null;
   /** Why the last project picked on the start screen did not open. */
   startError: string | null;
+  /** Why the last load case picked in the result bar is not shown. */
+  caseError: string | null;
   /** A run that finished while a form was in use, until its results are opened. */
   readyRunId: string | null;
   dismissedKey: string | null;
@@ -277,7 +280,7 @@ export function initialWorkspaceState(seed: WorkspaceSeed = {}): WorkspaceState 
     }, seed.exports),
     imports: slice({ active: null, repairing: false, pendingReplacement: null }, seed.imports),
     messages: slice({ status: "Ready", logs: [{ message: "Ready | Local Mode", at: Date.now() }] }, seed.messages),
-    notices: slice({ importError: null, openNote: null, startError: null, readyRunId: null, dismissedKey: null }, seed.notices),
+    notices: slice({ importError: null, caseError: null, openNote: null, startError: null, readyRunId: null, dismissedKey: null }, seed.notices),
     storage: slice({ preference: null, recoveryNeeded: false, backupBusy: false, saveFailed: false }, seed.storage),
     preferences: slice({ themeMode: "dark", singleKeyShortcuts: true, outlineDocked: true }, seed.preferences),
     popover: null

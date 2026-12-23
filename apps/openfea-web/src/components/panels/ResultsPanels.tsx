@@ -1,18 +1,17 @@
 /* The Results panel of static, dynamic and frequency-response studies, and the choice of
    panel for the others. Each analysis has its own file in ./results. */
-import { useState, type CSSProperties } from "react";
-import { AlertTriangle, ChevronLeft, ChevronRight, FileDown, Pause, Play, X } from "lucide-react";
+import type { CSSProperties } from "react";
+import { AlertTriangle, ChevronLeft, ChevronRight, Pause, Play, X } from "lucide-react";
 
-import { estimateAllowableLoadForSafetyFactor, isBucklingResultSummary, isModalResultSummary, isThermalResultSummary } from "@openfea/schema";
+import { isBucklingResultSummary, isModalResultSummary, isThermalResultSummary } from "@openfea/schema";
 import type { ResultField, StructuralResultSummary, Study } from "@openfea/schema";
-import type { NumberLimits } from "@openfea/study-core";
 
 import { formatDisplayNumber, formatMeshSourceLabel, formatResultMetric, formatResultNumber, hasResultUnit, legacyResultWarningForProvenance, solverMethodForResult, solverRunnerLabelForResult } from "../../unitDisplay";
-import { assessStructuralResult, reactionIsAppliedLoad, scaledLoads } from "../../resultAssessment";
+import { assessStructuralResult, loadMultiplier, reactionIsAppliedLoad, scaledLoads } from "../../resultAssessment";
 import { dynamicPlaybackFrames } from "../../resultFields";
 import { structuralHeadlineLabels } from "../../resultHeadlineLabels";
 import { assessResultQuality, conditionalAssessment } from "../../resultQuality";
-import { INVALID_REACTION_WARNING, PREVIEW_GEOMETRY_WARNING, canShowReverseLoadCapacity, hasInvalidReactionForce, hasUnavailableReactionDiagnostic, shouldBlockPreviewResultsForDisplayModel, solverMethodLabel } from "../../resultProvenance";
+import { INVALID_REACTION_WARNING, PREVIEW_GEOMETRY_WARNING, hasInvalidReactionForce, hasUnavailableReactionDiagnostic, shouldBlockPreviewResultsForDisplayModel, solverMethodLabel } from "../../resultProvenance";
 import {
   frameIndexForRoundedPlaybackOrdinal,
   playbackOrdinalForSolverFramePosition
@@ -20,27 +19,22 @@ import {
 import { YIELD_SAFETY_FACTOR_BASIS, safetyFactorLimitPhrase, type ResolvedSafetyFactorBasis } from "../../safetyFactorBasis";
 
 import type { RightPanelProps } from "./RightPanelProps";
-import { Callout, Collapsible, Headline, Info, Panel, SectionTitle, formatLoadCapacity, formatProbeReading, interpolatedFrameTimeSeconds, peakDisplacementFrame } from "./PanelChrome";
-import { ResultQualityCard } from "./ResultQualityCard";
+import { Callout, Collapsible, Info, capitalize, Panel, SectionTitle, formatProbeReading, interpolatedFrameTimeSeconds, peakDisplacementFrame } from "./PanelChrome";
 import { SafetyFactorBasisControl } from "./SafetyFactorBasisControl";
+import { GoalFindings } from "./results/GoalFindings";
 import { FrequencyResponseChart } from "./results/FrequencyResponseChart";
 import { BucklingResultsPanelContent, ModalResultsPanelContent } from "./results/ModeShapeResultsPanels";
 import { NonlinearResultDetails } from "./results/NonlinearResultDetails";
-import { ResultExportMenu, resultExportMenuItems } from "./results/ResultExportMenu";
-import { AssessmentCard, PartialConvergenceWarnings, ResultActionsSlot, ResultAnswer, ResultCaseLine, ResultTierBadge, rangeProgressPercent, resultSourceLabelForPanel } from "./results/ResultPanelParts";
+import { AssessmentText, PartialConvergenceWarnings, ResultActions, ResultPart, ResultTier, rangeProgressPercent, resultSourceLabelForPanel } from "./results/ResultPanelParts";
+import { ResultTrust } from "./results/ResultTrust";
 import { RunHistory } from "./results/RunHistory";
 import { ThermalResultsPanelContent } from "./results/ThermalResultsPanel";
-import { SettingNumberField } from "./solver/SettingNumberField";
-
-const ABOVE_ZERO: NumberLimits = { lower: { value: 0, exclusive: true } };
 
 export function ResultsPanel(props: RightPanelProps) {
   if (!props.resultSummary) {
     return (
-      <Panel title="Results" helper="View stress and displacement directly on the 3D model.">
-        {props.runError
-          ? <p className="panel-warning" role="alert"><AlertTriangle size={16} aria-hidden="true" />The last run failed. {props.runError}</p>
-          : <Callout>{props.resultsPending ? "The simulation is running. Its results open here when it is done." : "Run a simulation to see results."}</Callout>}
+      <Panel title="Results">
+        <Callout>{props.resultsPending ? "The simulation is running. Its results open here when it is done." : "Run a simulation to see results."}</Callout>
       </Panel>
     );
   }
@@ -56,65 +50,46 @@ export function ResultsPanel(props: RightPanelProps) {
   return <ResultsPanelContent {...props} resultSummary={props.resultSummary} />;
 }
 
-export function ResultsPanelContent({
-  footerSlot,
-  project,
-  displayModel,
-  safetyFactorBasis: safetyFactorBasisProp,
-  onSafetyFactorBasisChange,
-  resultsOutdated = false,
-  resultSummary,
-  resultFields = [],
-  resultVariants = [],
-  activeResultVariantId = resultVariants[0]?.id ?? "",
-  resultCases = [],
-  resultProbes = [],
-  resultProbeLimitReached = false,
-  study,
-  resultFrameIndex = 0,
-  resultFramePosition = resultFrameIndex,
-  resultFrameOrdinalPosition,
-  resultPlaybackPlaying = false,
-  resultPlaybackFps = 12,
-  resultPlaybackReverseLoop = false,
-  resultPlaybackCacheLabel = "",
-  onResultFrameChange,
-  onResultPlaybackToggle,
-  onResultPlaybackFpsChange,
-  onResultPlaybackReverseLoopChange,
-  onRemoveResultProbe,
-  onClearResultProbes,
-  onGenerateReport,
-  onExportResultPng,
-  onExportResultHtml,
-  onExportResultData,
-  onSaveProject,
-  canRunSimulation,
-  onQualityRemedy,
-  reportBusy = false,
-  reportError,
-  reportDisabled = false,
-  pngExportBusy = false,
-  pngExportError,
-  htmlExportBusy = false,
-  htmlExportError,
-  dataExportBusy = null,
-  dataExportError
-}: RightPanelProps & { resultSummary: StructuralResultSummary }) {
-  const [targetSafetyFactor, setTargetSafetyFactor] = useState(1.5);
-  // Callers re-base the summary and fields to the study's basis before they get here;
-  // without one (older embeddings, tests) the solver's yield basis is what they hold.
-  const safetyFactorBasis: ResolvedSafetyFactorBasis = safetyFactorBasisProp ?? YIELD_SAFETY_FACTOR_BASIS;
+export function ResultsPanelContent(props: RightPanelProps & { resultSummary: StructuralResultSummary }) {
+  const {
+    project,
+    displayModel,
+    answer = null,
+    answerActions = [],
+    onAnswerAction,
+    // Callers re-base the summary and fields to the study's basis before they get here;
+    // without one (older embeddings, tests) the solver's yield basis is what they hold.
+    safetyFactorBasis = YIELD_SAFETY_FACTOR_BASIS,
+    onSafetyFactorBasisChange,
+    resultsOutdated = false,
+    resultSummary,
+    resultFields = [],
+    resultVariants = [],
+    activeResultVariantId = resultVariants[0]?.id ?? "",
+    resultProbes = [],
+    resultProbeLimitReached = false,
+    study,
+    resultFrameIndex = 0,
+    resultFramePosition = resultFrameIndex,
+    resultFrameOrdinalPosition,
+    resultPlaybackPlaying = false,
+    resultPlaybackFps = 12,
+    resultPlaybackReverseLoop = false,
+    resultPlaybackCacheLabel = "",
+    onResultFrameChange,
+    onResultPlaybackToggle,
+    onResultPlaybackFpsChange,
+    onResultPlaybackReverseLoopChange,
+    onRemoveResultProbe,
+    onClearResultProbes
+  } = props;
   const activeVariant = resultVariants.find((variant) => variant.id === activeResultVariantId);
-  const quality = assessResultQuality({ summary: resultSummary, project, study, displayModel, variant: activeVariant, unitSystem: project.unitSystem });
-  const assessment = conditionalAssessment(assessStructuralResult(resultSummary, safetyFactorBasis.strength), quality);
-  const loadCapacity = estimateAllowableLoadForSafetyFactor(resultSummary, targetSafetyFactor);
-  const loadCapacityAtOne = estimateAllowableLoadForSafetyFactor(resultSummary, 1);
+  const quality = assessResultQuality({ summary: resultSummary, study, displayModel, unitSystem: project.unitSystem, meshes: answer?.meshes });
+  const isStatic = study.type === "static_stress";
   const blockPreviewResults = shouldBlockPreviewResultsForDisplayModel(displayModel, resultSummary, resultFields, study);
   const reactionForceInvalid = hasInvalidReactionForce(resultSummary, study) || hasUnavailableReactionDiagnostic(resultSummary);
-  const resultContractInvalid = resultContractHasMissingUnits(resultSummary, resultFields);
-  const unitMissingDiagnostic = resultContractInvalid ? "Unit missing" : null;
-  const canEstimateLoad = !resultContractInvalid && loadCapacity.status === "available" && canShowReverseLoadCapacity(resultSummary, displayModel, resultFields, study);
+  const unitsMissing = resultContractHasMissingUnits(resultSummary, resultFields);
+  const multiplier = unitsMissing ? null : loadMultiplier({ summary: resultSummary, displayModel, fields: resultFields, study, goals: isStatic ? answer?.goals ?? [] : undefined });
   const frames = dynamicPlaybackFrames(resultFields);
   const hasPlayback = frames.length > 1;
   const activeFrame = frames.find((frame) => frame.frameIndex === resultFrameIndex) ?? frames[0];
@@ -132,43 +107,40 @@ export function ResultsPanelContent({
   const peakMarkerLabel = peakDisplacement ? `Peak displacement at ${peakDisplacement.timeSeconds.toFixed(4)} s` : "";
   const resultProvenance = resultSummary.provenance;
   const legacyResultWarning = legacyResultWarningForProvenance(resultProvenance);
-
-  const exportMenuItems = resultExportMenuItems({ onExportResultPng, onExportResultHtml, onExportResultData, onSaveProject, pngExportBusy, htmlExportBusy, dataExportBusy, reportDisabled }, "state");
+  const loadCapacity = multiplier === null ? null : (
+    <>
+      <Info label={isStatic ? "Load multiplier to the goal" : "Load multiplier to the limit"} value={`${formatResultNumber(multiplier)}×${reactionIsAppliedLoad(resultSummary) && resultVariants.length < 2 ? `, ${formatResultMetric(multiplier * resultSummary.reactionForce, resultSummary.reactionForceUnits)}` : ""}`} />
+      <p className="muted">{`${capitalize(scaledLoads(study))} times this just ${isStatic ? "meets the goal" : `reaches ${safetyFactorLimitPhrase(safetyFactorBasis.strength)}`}. It is scaled from this result, so confirm it with a run.`}</p>
+    </>
+  );
 
   return (
-    <Panel title="Results" helper="View stress and displacement directly on the 3D model.">
+    <Panel title="Results" aside={<ResultTier summary={resultSummary} />}>
       <PartialConvergenceWarnings summary={resultSummary} />
-      <ResultAnswer outdated={resultsOutdated}>
-      {/* The verdict below reads the same for every tier; the chip says which tier it is. */}
-      <ResultTierBadge summary={resultSummary} />
-      <ResultCaseLine cases={resultCases} activeId={activeResultVariantId} />
-      <AssessmentCard assessment={assessment} />
-      <Headline items={[
-        { label: headlineLabels.stress, value: formatResultMetric(resultSummary.maxStress, resultSummary.maxStressUnits) },
-        { label: headlineLabels.displacement, value: formatResultMetric(resultSummary.maxDisplacement, resultSummary.maxDisplacementUnits) },
-        { label: headlineLabels.safetyFactor, value: formatResultNumber(resultSummary.safetyFactor) },
-        { label: headlineLabels.reactionForce, value: formatResultMetric(resultSummary.reactionForce, resultSummary.reactionForceUnits) }
-      ]} />
-      <ResultQualityCard quality={quality} study={study} unitSystem={project.unitSystem} canRun={canRunSimulation} onRemedy={resultsOutdated ? undefined : onQualityRemedy} />
-      </ResultAnswer>
-      {/* Where the numbers came from, one line under them. The full run details fold away
-          below; preview, estimate and legacy results keep their warnings in view. */}
-      <p className="result-provenance">{resultSourceLabelForPanel(resultSummary)} · {formatMeshSourceLabel(resultProvenance?.meshSource, displayModel)}</p>
+      {answer?.meshes && <GoalFindings {...props} answer={answer}>{loadCapacity}</GoalFindings>}
+      {!isStatic && <AssessmentText assessment={conditionalAssessment(assessStructuralResult(resultSummary, safetyFactorBasis.strength), quality)} />}
+      <ResultTrust quality={quality} buttons={answerActions} onAction={onAnswerAction} />
+      <ResultPart title={activeVariant && resultVariants.length > 1 ? `Figures of ${activeVariant.name}` : "Figures"} outdated={resultsOutdated}>
+        <Info label={answer?.openPoints.length ? `${headlineLabels.stress}, everywhere` : headlineLabels.stress} value={formatResultMetric(resultSummary.maxStress, resultSummary.maxStressUnits)} />
+        <Info label={headlineLabels.displacement} value={formatResultMetric(resultSummary.maxDisplacement, resultSummary.maxDisplacementUnits)} />
+        {/* The goal above has the one of a static study, which leaves out what has no settled value. */}
+        {!isStatic && <Info label={headlineLabels.safetyFactor} value={formatResultNumber(resultSummary.safetyFactor)} />}
+        <Info label={headlineLabels.reactionForce} value={formatResultMetric(resultSummary.reactionForce, resultSummary.reactionForceUnits)} />
+        {!isStatic && loadCapacity}
+      </ResultPart>
       {blockPreviewResults && <p className="panel-warning">{PREVIEW_GEOMETRY_WARNING}</p>}
       {legacyResultWarning && <p className="panel-warning">{legacyResultWarning}</p>}
       {reactionForceInvalid && <p className="panel-warning">{INVALID_REACTION_WARNING}</p>}
-      {unitMissingDiagnostic && <p className="panel-warning">{unitMissingDiagnostic}</p>}
+      {unitsMissing && <p className="panel-warning">Unit missing</p>}
       {resultSummary.frequencyResponse?.warning && <p className="panel-warning" role="status"><AlertTriangle size={16} />{resultSummary.frequencyResponse.warning}</p>}
       {resultSummary.frequencyResponse && (
-        <>
-          <SectionTitle>Frequency response</SectionTitle>
+        <ResultPart title="Frequency response">
           <FrequencyResponseChart response={resultSummary.frequencyResponse} />
           <p className="panel-copy">{`The model shows the amplitudes at ${formatResultMetric(resultSummary.frequencyResponse.peakFrequencyHz, "Hz")}, where the part moves most. Stress from steady loads, and fatigue, are not included.`}</p>
-        </>
+        </ResultPart>
       )}
       {hasPlayback && (
-        <div className="dynamic-playback">
-          <SectionTitle helpId="resultFrame">Frame</SectionTitle>
+        <ResultPart title="Frame" helpId="resultFrame">
           <label className="field range-field">
             <span className="range-label"><span>Current time</span><strong>{`${activeTimeSeconds.toFixed(4)} s · Frame ${currentFrameNumber} / ${frames.length}`}</strong></span>
             <span
@@ -230,10 +202,10 @@ export function ResultsPanelContent({
           </div>
           {resultPlaybackCacheLabel && <small className="playback-cache-status">{resultPlaybackCacheLabel}</small>}
           <Info label="Peak displacement" value={peakDisplacement ? `${formatDisplayNumber(peakDisplacement.value)} ${peakDisplacement.units} at ${peakDisplacement.timeSeconds.toFixed(4)} s` : "Unavailable"} />
-        </div>
+        </ResultPart>
       )}
       {(resultProbes.length > 0 || resultProbeLimitReached) && (
-        <section className="result-probe-list" aria-label="Pinned result probes">
+        <section className="result-part result-probe-list" aria-label="Pinned result probes">
           <div className="result-probe-list-header">
             <SectionTitle helpId="pinnedProbes">Pinned probes</SectionTitle>
             {resultProbes.length > 0 && onClearResultProbes && <button className="text-button" type="button" onClick={onClearResultProbes}>Clear all</button>}
@@ -256,61 +228,21 @@ export function ResultsPanelContent({
         </section>
       )}
       {resultSummary.nonlinear && <NonlinearResultDetails nonlinear={resultSummary.nonlinear} unitSystem={project.unitSystem} surfaceName={(surface) => contactSurfaceName(study, surface)} />}
-      <RunHistory key={study.id} project={project} study={study} />
-      {(safetyFactorBasisProp || canEstimateLoad) && (
-        <Collapsible title="Safety factor" subtitle={safetyFactorBasis.description} helpId="safetyFactorBasis">
-          {safetyFactorBasisProp && <SafetyFactorBasisControl basis={safetyFactorBasisProp} unitSystem={project.unitSystem} onChange={onSafetyFactorBasisChange} />}
-          {canEstimateLoad && (
-            <>
-              <SectionTitle helpId="targetSafetyFactor">Load for a target safety factor</SectionTitle>
-              {/* The linearity caveat used to appear only in the PDF (2026-09 review F9). */}
-              <p className="muted">{`Linear scaling of this result against ${safetyFactorLimitPhrase(safetyFactorBasis.strength)}. Verify with a run at the target load.`}</p>
-              <div className="load-capacity-tool">
-                <SettingNumberField label="Target factor of safety" unit="FoS" live viewOnly value={targetSafetyFactor} limits={ABOVE_ZERO} step={0.1} onCommit={(next = 1.5) => setTargetSafetyFactor(next)} />
-                {!reactionIsAppliedLoad(resultSummary) ? (
-                  <div className="capacity-readout">
-                    <span>Load multiplier</span>
-                    <strong>{`${formatLoadCapacity(loadCapacity.loadScale)}x`}</strong>
-                    <small>{`Multiply ${scaledLoads(study)} by this factor to reach the target.`}</small>
-                    <small>{`At 1.0 FoS · ${formatLoadCapacity(loadCapacityAtOne.loadScale)}x`}</small>
-                  </div>
-                ) : (
-                  <div className="capacity-readout">
-                    <span>Max total load</span>
-                    <strong>{`${formatLoadCapacity(loadCapacity.allowableLoad)} ${loadCapacity.loadUnits}`}</strong>
-                    <small>{`Current ${formatLoadCapacity(loadCapacity.currentLoad)} ${loadCapacity.loadUnits} · ${formatLoadCapacity(loadCapacity.loadScale)}x`}</small>
-                    <small>{`Max force at 1.0 FoS · ${formatLoadCapacity(loadCapacityAtOne.allowableLoad)} ${loadCapacityAtOne.loadUnits}`}</small>
-                  </div>
-                )}
-              </div>
-            </>
-          )}
+      <div className="result-folds">
+        {!isStatic && (
+          <Collapsible title="Safety factor" subtitle={safetyFactorBasis.shortLabel}>
+            <SafetyFactorBasisControl basis={safetyFactorBasis} unitSystem={project.unitSystem} onChange={onSafetyFactorBasisChange} />
+          </Collapsible>
+        )}
+        <RunHistory key={study.id} project={project} study={study} />
+        <Collapsible title="Run details" subtitle={solverMethodLabel(solverMethodForResult(resultSummary, study))}>
+          <Info label="Result source" value={resultSourceLabelForPanel(resultSummary)} />
+          <Info label="Mesh source" value={formatMeshSourceLabel(resultProvenance?.meshSource, displayModel)} />
+          <Info label="Solver method" value={solverMethodLabel(solverMethodForResult(resultSummary, study))} />
+          <Info label="Runner" value={solverRunnerLabelForResult(resultProvenance)} />
         </Collapsible>
-      )}
-      <Collapsible title="Run details" subtitle={solverMethodLabel(solverMethodForResult(resultSummary, study))}>
-      <div className="summary-box">
-        <Info label="Result source" value={resultSourceLabelForPanel(resultSummary)} />
-        <Info label="Mesh source" value={formatMeshSourceLabel(resultProvenance?.meshSource, displayModel)} />
-        <Info label="Solver method" value={solverMethodLabel(solverMethodForResult(resultSummary, study))} />
-        <Info label="Runner" value={solverRunnerLabelForResult(resultProvenance)} />
       </div>
-      </Collapsible>
-      <ResultActionsSlot slot={footerSlot}>
-      {(onGenerateReport || exportMenuItems.length > 0) && (
-        <div className="result-actions">
-          {onGenerateReport && (
-            <button className="primary wide" type="button" disabled={reportBusy || reportDisabled} onClick={() => void onGenerateReport({ targetSafetyFactor })}>
-              <FileDown size={18} />{reportBusy ? "Generating…" : "Download report"}
-            </button>
-          )}
-          <ResultExportMenu items={exportMenuItems} />
-        </div>
-      )}
-      {reportError && <p className="panel-warning" role="alert"><AlertTriangle size={16} />{reportError}</p>}
-      {pngExportError && <p className="panel-warning" role="alert"><AlertTriangle size={16} />{pngExportError}</p>}
-      {htmlExportError && <p className="panel-warning" role="alert"><AlertTriangle size={16} />{htmlExportError}</p>}
-      {dataExportError && <p className="panel-warning" role="alert"><AlertTriangle size={16} />{dataExportError}</p>}
-      </ResultActionsSlot>
+      <ResultActions {...props} />
     </Panel>
   );
 }

@@ -1,6 +1,5 @@
 import {
   classifyResultProvenance,
-  estimateAllowableLoadForSafetyFactor,
   isBucklingResultSummary,
   isModalResultSummary,
   isModeShapeResultSummary,
@@ -11,18 +10,17 @@ import {
 import type { BucklingResultSummary, DisplayModel, FrequencyResponseSummary, ModalMassParticipation, ModalResultSummary, NonlinearSummary, Project, ResultField, ResultSummary, RunTimingEstimate, RunVariantRef, StructuralResultSummary, Study, ThermalResultSummary } from "@openfea/schema";
 import { STUDY_TYPES, inferGlobalCriticalPrintAxis, loadProfileLabel } from "@openfea/study-core";
 import { responseAtModes, responseCurve } from "../frequencyResponseCurve";
-import { CHECK_FROM_FILE_NOTE, convergenceRecordForCase, solvedLoadCaseId } from "../meshConvergence";
-import { EXTRAPOLATION_NOTE, analyzeConvergence, convergenceHeadline, describeConvergence, formatPercent, inconclusiveAdvice, statedEstimate } from "../meshConvergenceAnalysis";
+import { convergenceRecordForCase, solvedLoadCaseId } from "../meshConvergence";
+import { EXTRAPOLATION_NOTE, analyzeConvergence, formatConvergenceValue, formatPercent, statedEstimate } from "../meshConvergenceAnalysis";
 import { meshQualityElementLabel, meshQualityReportRows } from "../meshQualityDisplay";
 import { MODAL_DIRECTIONS, PROJECTED_PARTICIPATION_NOTE, cumulativeParticipation, formatMassPercent, formatModalMass, formatModalMassTriple } from "../modalMassParticipation";
 import { outOfRangeSide, resultColorForValue, type ResolvedResultColorScale } from "../resultColorScale";
 import { formatDeformationFactor } from "../resultDeformation";
-import { BUCKLING_LIMIT_NOTE, assessBuckling, assessStructuralResult, formatPlasticStrain, reactionIsAppliedLoad, scaledLoads } from "../resultAssessment";
+import { BUCKLING_LIMIT_NOTE, assessBuckling, assessStructuralResult, formatPlasticStrain, loadMultiplier, reactionIsAppliedLoad, scaledLoads } from "../resultAssessment";
 import { boundaryHeatReadout, structuralHeadlineLabels } from "../resultHeadlineLabels";
 import {
   INVALID_REACTION_WARNING,
   PREVIEW_GEOMETRY_WARNING,
-  canShowReverseLoadCapacity,
   hasInvalidReactionForce,
   hasUnavailableReactionDiagnostic,
   shouldBlockPreviewResultsForDisplayModel,
@@ -32,6 +30,8 @@ import { QUALITY_STATUS_LABEL, assessResultQuality, conditionalAssessment, eleme
 import { fieldWithOwnValueRange, formatResultValue, type SolverMeshSummary } from "../resultFields";
 import { TET4_BENDING_LOCKING_NOTE, tet4BendingLockingApplies } from "../runAdvisories";
 import { YIELD_SAFETY_FACTOR_BASIS, safetyFactorLimitPhrase, type ResolvedSafetyFactorBasis } from "../safetyFactorBasis";
+import type { Answer, AnswerKind } from "../state/answer";
+import { goalText } from "../state/outline";
 import { boundingBoxAspectRatio, elementOrderForStudy, estimateAnalysisForStudy, type EstimateElementOrder } from "../lib/runTimeEstimate";
 import {
   displayModelForUnits,
@@ -82,8 +82,8 @@ export interface BuildReportDataInput {
   generatedAt: Date;
   /** Body ids of a multi-body model; per-body studies then get one material row per body. */
   bodyIds?: readonly string[];
-  /** Reverse-check target from the results panel; defaults to 1.5 like the panel. */
-  targetSafetyFactor?: number;
+  /** What the run says of the goal; null for an analysis without one. */
+  answer: Answer | null;
   /**
    * What `resultSummary.safetyFactor` divides by (plan 036 R3.4). The caller
    * passes the summary already re-based to it; absent means the solver's yield basis.
@@ -92,18 +92,16 @@ export interface BuildReportDataInput {
 }
 
 const FOOTER_DISCLAIMER = "Development-grade analysis. Not a substitute for professional engineering review.";
-const DEFAULT_TARGET_SAFETY_FACTOR = 1.5;
 
 export function buildReportData(input: BuildReportDataInput): ReportData {
   const summary = resultSummaryForUnits(input.resultSummary, input.unitSystem);
   const fields = input.resultFields.map((field) => resultFieldForUnits(field, input.unitSystem));
   const quality = assessResultQuality({
     summary: input.resultSummary,
-    project: input.project,
     study: input.study,
     displayModel: input.displayModel,
-    variant: input.variant,
-    unitSystem: input.unitSystem
+    unitSystem: input.unitSystem,
+    meshes: input.answer?.meshes
   });
   const shared = sharedReportData(input, summary, fields, quality);
   if (isModalResultSummary(summary)) return { ...shared, ...modalReportData(input, summary, fields, quality) };
@@ -168,11 +166,14 @@ function sharedReportData(input: BuildReportDataInput, summary: ResultSummary, f
 function structuralReportData(input: BuildReportDataInput, summary: StructuralResultSummary, fields: ResultField[], quality: ResultQuality): AnalysisReportData {
   const basis = input.safetyFactorBasis ?? YIELD_SAFETY_FACTOR_BASIS;
   const labels = structuralHeadlineLabels(summary, basis.shortLabel, input.variant?.kind);
-  const assessment = conditionalAssessment(assessStructuralResult(summary, basis.strength), quality);
+  const { answer } = input;
+  const assessment = answer ? answerAssessment(answer) : conditionalAssessment(assessStructuralResult(summary, basis.strength), quality);
+  // The answer leaves these places out, the highest and lowest values do not.
+  const everywhere = answer?.openPoints.length ? ", everywhere" : "";
   const keyResults: ReportRow[] = [
-    { label: labels.stress.replace("stress", "von Mises stress"), value: formatResultMetric(summary.maxStress, summary.maxStressUnits) },
+    { label: `${labels.stress.replace("stress", "von Mises stress")}${everywhere}`, value: formatResultMetric(summary.maxStress, summary.maxStressUnits) },
     { label: labels.displacement, value: formatResultMetric(summary.maxDisplacement, summary.maxDisplacementUnits) },
-    { label: labels.safetyFactor, value: formatResultNumber(summary.safetyFactor) },
+    { label: `${labels.safetyFactor}${everywhere}`, value: formatResultNumber(summary.safetyFactor) },
     { label: labels.reactionForce, value: formatResultMetric(summary.reactionForce, summary.reactionForceUnits) }
   ];
   return {
@@ -198,12 +199,12 @@ function structuralReportData(input: BuildReportDataInput, summary: StructuralRe
         { label: "Not included", value: "Stress from steady loads, and fatigue" }
       ] : []),
       { label: "Safety factor basis", value: basis.description },
-      { label: "Failure check", value: assessment.title },
+      ...(answer ? goalRows(answer, input.unitSystem) : [{ label: "Failure check", value: assessment.title }]),
       ...peakStressRows(input)
     ],
     loadCapacity: loadCapacityRows(input, summary, fields),
     loadCapacityNote: [
-      `Estimated by linearly scaling the current result against ${safetyFactorLimitPhrase(basis.strength)}; verify with a run at the target load.`,
+      `Estimated by linearly scaling the current result ${answer ? "to the goal" : `against ${safetyFactorLimitPhrase(basis.strength)}`}; verify with a run at that load.`,
       quality.status === "concern" ? "The safety factor behind this estimate is not reliable yet: see Result quality." : ""
     ].filter(Boolean).join(" "),
     transientResults: transientRows(summary)
@@ -410,6 +411,24 @@ function thermalReportData(input: BuildReportDataInput, summary: ThermalResultSu
   };
 }
 
+const ANSWER_STATUS: Partial<Record<AnswerKind, ConditionalAssessment["status"]>> = { yes: "pass", probably: "conditional", figures: "conditional", no: "fail" };
+
+function answerAssessment({ kind, word, sentence, reasons }: Answer): ConditionalAssessment {
+  return { status: ANSWER_STATUS[kind] ?? "warning", title: `${word}. ${sentence}`, message: reasons.join(" ") };
+}
+
+/** What was asked, what was found, and the places that stand between the two. */
+function goalRows({ goal, isStartingGoal, goals, openPoints }: Answer, unitSystem: UnitSystem): ReportRow[] {
+  return [
+    { label: "Goal", value: `${goalText(goal, unitSystem) ?? "Nothing asked"}${isStartingGoal ? " (the starting goal)" : ""}` },
+    ...goals.map(({ quantity, found, asked, met }) => ({
+      label: `Against the goal: ${quantity === "movement" ? "movement" : `safety factor${openPoints.length ? ", open points left out" : ""}`}`,
+      value: `${found}, asked ${quantity === "movement" ? "at most" : "at least"} ${asked}: ${met ? "met" : "missed"}`
+    })),
+    ...openPoints.map(({ note, acceptedReason }) => ({ label: acceptedReason ? "Accepted point" : "Open point", value: note }))
+  ];
+}
+
 /** A verdict that stands only as far as the quality checks do. */
 function qualifiedAssessment(title: string, message: string, quality: ResultQuality): ConditionalAssessment {
   switch (quality.status) {
@@ -553,28 +572,19 @@ function analysisAssumptions(type: Study["type"], summary: ResultSummary): strin
 // Mirrors the results panel's Reverse Check gating: only report a load
 // capacity when the reaction force is trustworthy and units are intact.
 function loadCapacityRows(input: BuildReportDataInput, summary: StructuralResultSummary, fields: ResultField[]): ReportRow[] {
-  const target = Number.isFinite(input.targetSafetyFactor) && input.targetSafetyFactor! > 0
-    ? input.targetSafetyFactor!
-    : DEFAULT_TARGET_SAFETY_FACTOR;
-  const atTarget = estimateAllowableLoadForSafetyFactor(summary, target);
-  const atLimit = estimateAllowableLoadForSafetyFactor(summary, 1);
-  if (hasMissingUnits(summary, fields) || atTarget.status !== "available" || !input.displayModel || !canShowReverseLoadCapacity(summary, input.displayModel, fields, input.study)) {
-    return [];
-  }
-  const limitLabel = `at FoS 1.0, ${(input.safetyFactorBasis ?? YIELD_SAFETY_FACTOR_BASIS).shortLabel}`;
-  if (!reactionIsAppliedLoad(summary)) {
-    const loads = scaledLoads(input.study);
-    return [
-      { label: `Load multiplier ${limitLabel}`, value: `${formatResultNumber(atLimit.loadScale)}x ${loads}` },
-      { label: "Target factor of safety", value: formatResultNumber(target) },
-      { label: "Load multiplier at target FoS", value: `${formatResultNumber(atTarget.loadScale)}x ${loads}` }
-    ];
-  }
+  const { answer, displayModel, study } = input;
+  if (hasMissingUnits(summary, fields) || !displayModel) return [];
+  const multiplier = loadMultiplier({ summary, displayModel, fields, study, goals: answer?.goals });
+  if (multiplier === null) return [];
+  const limit = answer ? "to the goal" : `to FoS 1.0, ${(input.safetyFactorBasis ?? YIELD_SAFETY_FACTOR_BASIS).shortLabel}`;
+  // The goal is held against the worst case, whose load is not always the shown one.
+  const isShownLoad = reactionIsAppliedLoad(summary) && !answer?.cases.length;
   return [
-    { label: "Current applied load", value: formatResultMetric(atTarget.currentLoad, atTarget.loadUnits) },
-    { label: `Max theoretical load (${limitLabel})`, value: formatResultMetric(roundedEstimate(atLimit.allowableLoad), atLimit.loadUnits) },
-    { label: "Target factor of safety", value: formatResultNumber(target) },
-    { label: "Max load at target FoS", value: `${formatResultMetric(roundedEstimate(atTarget.allowableLoad), atTarget.loadUnits)} (${formatResultNumber(atTarget.loadScale)}x current)` }
+    { label: `Load multiplier ${limit}`, value: `${formatResultNumber(multiplier)}x ${scaledLoads(study)}` },
+    ...(isShownLoad ? [
+      { label: "Current applied load", value: formatResultMetric(summary.reactionForce, summary.reactionForceUnits) },
+      { label: "Applied load at that multiplier", value: formatResultMetric(roundedEstimate(multiplier * summary.reactionForce), summary.reactionForceUnits) }
+    ] : [])
   ];
 }
 
@@ -800,14 +810,17 @@ function massParticipationTable(summary: ModalResultSummary, participation: Moda
 }
 
 /** The convergence ladder that covers the solved case, or else its newest one, with what it shows. Null when none has run, and for a combination or envelope, which no ladder covers. */
-function meshConvergenceTable({ project, study, displayModel, variant, unitSystem }: BuildReportDataInput): ReportTable | null {
+function meshConvergenceTable({ project, study, displayModel, variant, unitSystem, answer }: BuildReportDataInput): ReportTable | null {
   if (study.type !== "static_stress") return null;
   const caseId = solvedLoadCaseId(study, variant);
   const found = caseId === undefined ? null : convergenceRecordForCase({ project, study, caseId, displayModel });
   if (!found) return null;
   const { record, current } = found;
   const { displacement, peak_stress: stress } = analyzeConvergence(record);
-  const finest = record.rungs.findLast((rung) => rung.status === "complete");
+  const estimates = [displacement, stress].flatMap((analysis) => {
+    const estimate = statedEstimate(analysis);
+    return estimate === undefined ? [] : [`${analysis.label} is heading to ${formatConvergenceValue(analysis, estimate, unitSystem)}.`];
+  });
   // Four digits: the meshes often differ by less than a readout elsewhere would show.
   const value = (stored: number | undefined, units: string | undefined, convert: typeof lengthForUnits) => {
     if (stored === undefined || units === undefined) return MISSING;
@@ -825,12 +838,9 @@ function meshConvergenceTable({ project, study, displayModel, variant, unitSyste
       rung.status === "complete" ? "Solved" : `${humanize(rung.status)}${rung.skipReason ? `: ${rung.skipReason}` : ""}`
     ]),
     footnote: [
-      `${convergenceHeadline(record)}.`,
-      !current ? "This check was made for another setup or by an earlier version, so it does not cover this result." : record.importedFromFile ? CHECK_FROM_FILE_NOTE : "",
-      describeConvergence(displacement, unitSystem),
-      describeConvergence(stress, unitSystem, finest?.peakStressSite),
-      inconclusiveAdvice(record)?.message ?? "",
-      statedEstimate(displacement) !== undefined || statedEstimate(stress) !== undefined ? EXTRAPOLATION_NOTE : ""
+      current ? answer?.meshes?.detail : "This check was made for another setup or by an earlier version, so it does not cover this result.",
+      ...estimates,
+      estimates.length ? EXTRAPOLATION_NOTE : ""
     ].filter(Boolean).join(" ")
   };
 }

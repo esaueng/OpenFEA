@@ -5,6 +5,7 @@ import { shouldShowStartScreen } from "./appShellState";
 import { readAutosavedThemeMode } from "./autosaveStorage";
 import { BottomPanel, studySummaryLine } from "./components/BottomPanel";
 import { StartScreen } from "./components/StartScreen";
+import { AnswerStrip } from "./components/workspace/AnswerStrip";
 import { InspectorPane } from "./components/workspace/InspectorPane";
 import { OutlinePane } from "./components/workspace/OutlinePane";
 import { FirstStudyScreen } from "./components/workspace/StudyTypePicker";
@@ -150,6 +151,7 @@ function StudyWorkspace({ project, displayModel, viewerModel, study }: { project
       <main ref={mainRef} className={outlineDocked ? "workspace with-outline" : "workspace"} id="workspace-main" tabIndex={-1}>
         <h1 className="visually-hidden">{project.name ? `OpenFEA: ${project.name}` : "OpenFEA workspace"}</h1>
         {outlineDocked ? <aside className="outline-dock" id="workspace-outline" aria-label="Project outline"><OutlinePane /></aside> : null}
+        <AnswerStrip />
         <ViewerPane displayModel={viewerModel} study={study} />
         <InspectorPane project={project} displayModel={displayModel} study={study} />
       </main>

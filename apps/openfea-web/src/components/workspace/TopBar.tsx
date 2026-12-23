@@ -1,11 +1,10 @@
-import { useMemo, type CSSProperties } from "react";
+import { useMemo } from "react";
 import { CloudUpload, HardDrive, PanelLeft, RotateCcw, Search, X } from "lucide-react";
 import type { Project } from "@openfea/schema";
 import type { CloudBackupPreference } from "../../cloudBackup";
 import { useFocusTrap } from "../../hooks/useFocusTrap";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { useWorkspace, useWorkspaceState } from "../../state/workspace";
-import { isSolverRunning } from "../../state/workspaceState";
 import { KeyboardShortcutGuide } from "../BottomPanel";
 import { OpenFeaLogoMark } from "../OpenFeaLogoMark";
 import { ProjectMenu } from "../ProjectMenu";
@@ -70,7 +69,6 @@ export function TopBar({ project, hasStudy }: { project: Project; hasStudy: bool
         />
       </div>
       <StorageButton open={popover === "storage"} onToggle={() => togglePopover("storage")} />
-      {hasStudy ? <RunButton /> : null}
     </header>
   );
 }
@@ -147,46 +145,4 @@ function storageStatus(preference: CloudBackupPreference | null): { label: strin
     case "local": return { label: "Local only", spoken: "local only" };
     case null: return { label: "Storage", spoken: "choose storage" };
   }
-}
-
-function RunButton() {
-  const { runs, select } = useWorkspace();
-  const running = useWorkspaceState(isSolverRunning);
-  const progress = useWorkspaceState((state) => Math.round(Math.max(0, Math.min(100, state.run.progress))));
-  const canRun = useWorkspaceState(select.canRun);
-  const missing = useWorkspaceState((state) => select.missingRunItems(state).join(", "));
-  // With a current result on screen its report is the main action, not the same run again.
-  const resultCurrent = useWorkspaceState((state) => select.resultDisplayEligible(state) && !select.resultsOutdatedBy(state));
-  if (running) {
-    return (
-      <button
-        className="primary topbar-action running"
-        type="button"
-        onClick={() => void runs.stop()}
-        title="Stop the running simulation"
-        aria-label={`Stop simulation: ${progress}% complete`}
-        aria-busy="true"
-        style={{ "--run-progress": `${progress}%` } as CSSProperties}
-      >
-        <span aria-hidden="true">■</span><span className="topbar-action-label">Stop {progress}%</span>
-      </button>
-    );
-  }
-  return (
-    <>
-      <button
-        className={`${resultCurrent ? "secondary" : "primary"} topbar-action`}
-        type="button"
-        onClick={() => void runs.start()}
-        disabled={!canRun}
-        title={missing ? `Complete before running: ${missing}` : "Run simulation"}
-        aria-label="Run simulation"
-        // Assistive tech does not reliably read `title` once aria-label names the button.
-        aria-describedby={missing ? "topbar-run-blocked-reason" : undefined}
-      >
-        <span aria-hidden="true">▶</span><span className="topbar-action-label">Run simulation</span>
-      </button>
-      {missing ? <span className="visually-hidden" id="topbar-run-blocked-reason">{`Run is blocked. Complete before running: ${missing}.`}</span> : null}
-    </>
-  );
 }

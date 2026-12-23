@@ -24,6 +24,7 @@ const STATUS_ICONS: Record<OutlineStatus, { icon: LucideIcon; words: string } | 
   done: { icon: Check, words: "complete" },
   todo: { icon: Circle, words: "to do" },
   problem: { icon: AlertTriangle, words: "needs attention" },
+  probable: { icon: Contrast, words: "probably met" },
   missed: { icon: X, words: "missed" },
   undecided: { icon: Contrast, words: "undecided" },
   outdated: { icon: Clock, words: "outdated" },

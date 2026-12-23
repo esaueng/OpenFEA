@@ -1,11 +1,15 @@
-import { createPortal } from "react-dom";
-import { AlertTriangle, ShieldCheck, ShieldQuestion } from "lucide-react";
 import type { ReactNode } from "react";
+import { createPortal } from "react-dom";
+import { AlertTriangle } from "lucide-react";
 import type { ResultSummary } from "@openfea/schema";
 import { resultTierChip } from "../../../resultProvenance";
 import type { ConditionalAssessment } from "../../../resultQuality";
-import type { ResultCase } from "../../../state/resultView";
+import type { SettingHelpId } from "../../../settingHelp";
 import { formatResultProvenanceLabel } from "../../../unitDisplay";
+import { SectionTitle } from "../PanelChrome";
+import type { RightPanelProps } from "../RightPanelProps";
+import { ResultExportMenu, resultExportMenuItems, type ResultExportMenuSource } from "./ResultExportMenu";
+import "../../../styles/result-panel.css";
 
 export function PartialConvergenceWarnings({ summary }: { summary: ResultSummary }) {
   return summary.diagnostics?.filter((diagnostic) => diagnostic.id === "partial-convergence").map((diagnostic) => (
@@ -13,81 +17,39 @@ export function PartialConvergenceWarnings({ summary }: { summary: ResultSummary
   ));
 }
 
-/**
- * On screen, Results puts its report and export actions in the panel footer, where the
- * other steps keep Continue; in server-rendered markup (and before the footer mounts)
- * they stay inline at the end of the panel, so nothing is ever lost.
- */
-export function ResultActionsSlot({ slot, children }: { slot?: HTMLElement | null; children: ReactNode }) {
-  return slot ? createPortal(<div className="result-actions-footer">{children}</div>, slot) : <>{children}</>;
-}
+type ResultActionsProps = ResultExportMenuSource & Pick<RightPanelProps, "footerSlot" | "reportError" | "pngExportError" | "htmlExportError" | "dataExportError">;
 
-const ASSESSMENT_ICON: Record<ConditionalAssessment["status"], typeof ShieldCheck> = {
-  pass: ShieldCheck,
-  conditional: ShieldQuestion,
-  warning: AlertTriangle,
-  fail: AlertTriangle,
-  unknown: AlertTriangle
-};
-
-/** Which load case the verdict and the numbers below it belong to. */
-export function ResultCaseLine({ cases, activeId }: { cases: readonly ResultCase[]; activeId: string }) {
-  const active = cases.find(({ id }) => id === activeId);
-  if (!active) return null;
-  const worst = cases.find((item) => item.worst);
-  return (
-    <p className="result-case">
-      Load case: <strong>{active.name}</strong>{active === worst ? ", the worst" : null}.{worst && active !== worst ? ` Worst: ${worst.name}, safety factor ${worst.safetyFactor}.` : null}
-    </p>
+/** The downloads, in the panel's footer once it is mounted. */
+export function ResultActions({ footerSlot, scope = "state", reportError, pngExportError, htmlExportError, dataExportError, ...source }: ResultActionsProps & { scope?: "state" | "mode" }) {
+  const actions = (
+    <>
+      <ResultExportMenu items={resultExportMenuItems(source, scope)} />
+      {[reportError, pngExportError, htmlExportError, dataExportError].filter(Boolean).map((error) => (
+        <p key={error} className="panel-warning" role="alert"><AlertTriangle size={16} />{error}</p>
+      ))}
+    </>
   );
+  return footerSlot ? createPortal(<div className="result-actions-footer">{actions}</div>, footerSlot) : actions;
 }
 
-/** The verdict in one box: icon, statement and what it rests on. */
-export function AssessmentCard({ assessment }: { assessment: ConditionalAssessment }) {
-  const Icon = ASSESSMENT_ICON[assessment.status];
-  return (
-    <div className={`failure-assessment ${assessment.status}`}>
-      <span className="assessment-icon"><Icon size={26} strokeWidth={1.8} aria-hidden="true" /></span>
-      <span>
-        <strong>{assessment.title}</strong>
-        <small>{assessment.message}</small>
-      </span>
-    </div>
-  );
+/** What an analysis without a goal says of its result. */
+export function AssessmentText({ assessment: { title, message } }: { assessment: ConditionalAssessment }) {
+  return <p className="result-assessment"><strong>{title}.</strong> {message}</p>;
 }
 
-/**
- * The verdict, tier and headline numbers. When the study changed after the run, a
- * green "Unlikely to yield" card used to stay exactly as confident as a current one
- * (only the banner and legend said otherwise); it now reads as outdated in place.
- */
-export function ResultAnswer({ outdated, children }: { outdated: boolean; children: ReactNode }) {
-  return (
-    <div className={outdated ? "result-answer outdated" : "result-answer"}>
-      {outdated && (
-        <p className="result-outdated-label">
-          <AlertTriangle size={14} aria-hidden="true" />
-          <strong>Outdated</strong>
-          <span>The study changed after this run. Re-run to update these values.</span>
-        </p>
-      )}
-      {children}
-    </div>
-  );
-}
-
-/**
- * The visible provenance tier, beside the verdict and headline it qualifies. A
- * preview or estimate used to share the computed result's verdict card with only
- * a muted source line below it to tell them apart.
- */
-export function ResultTierBadge({ summary }: { summary: ResultSummary }) {
+/** Where the numbers come from; the checks of the result say what that is good for. */
+export function ResultTier({ summary }: { summary: ResultSummary }) {
   const chip = resultTierChip(summary.provenance);
+  return <span className={`result-tier-chip ${chip.tone}`} title={chip.description}>{chip.label}</span>;
+}
+
+/** One part of a result panel, with a line above it. */
+export function ResultPart({ title, helpId, outdated = false, children }: { title: string; helpId?: SettingHelpId; outdated?: boolean; children: ReactNode }) {
   return (
-    <p className="result-tier">
-      <span className={`result-tier-chip ${chip.tone}`}>{chip.label}</span>
-      {chip.tone !== "computed" && <span className="result-tier-note">{chip.description}</span>}
-    </p>
+    <section className={outdated ? "result-part outdated" : "result-part"} aria-label={title}>
+      <SectionTitle helpId={helpId}>{title}</SectionTitle>
+      {children}
+    </section>
   );
 }
 

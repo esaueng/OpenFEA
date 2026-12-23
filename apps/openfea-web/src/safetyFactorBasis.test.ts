@@ -235,6 +235,13 @@ describe("the stress limit of a result", () => {
     expect(limit(withBasis(legacyStudy(), { strength: "allowable", allowableStress: 100e6 }))).toMatchObject({ name: "Allowable stress", pascals: 100e6 });
   });
 
+  test("is the goal, the strength divided by the factor that is asked, where there is one", () => {
+    const basis = resolveSafetyFactorBasis({ study: legacyStudy(), customMaterials: [SHOP_STEEL], unitSystem: "SI" });
+    const factor = Number(summary.safetyFactor);
+    expect(stressLimitOf(summary, basis, factor / 2)).toMatchObject({ name: "Goal", pascals: 250e6 / (factor / 2), exceeded: false });
+    expect(stressLimitOf(summary, basis, factor * 2)).toMatchObject({ name: "Goal", exceeded: true });
+  });
+
   test("is exceeded where the safety factor is below 1", () => {
     const factor = Number(summary.safetyFactor);
     const twice = { ...summary, maxStress: summary.maxStress * 2 * factor, safetyFactor: 0.5 };

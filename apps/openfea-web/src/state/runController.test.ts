@@ -77,7 +77,7 @@ describe("a run", () => {
     const { store, runs, solver, select } = await workspace();
     await runs.start();
     await solver.emit({ type: "error", message: "The stiffness matrix is singular.", code: "singular-system" });
-    expect(select.notice(store.getState())).toMatchObject({ title: "Simulation did not complete", step: "supports", stepLabel: "Supports", message: expect.stringContaining("free to move") });
+    expect(select.strip(store.getState())).toMatchObject({ sign: "problem", word: "The run failed", reason: expect.stringContaining("free to move"), actions: [{ id: "go_to", step: "supports" }, { id: "run_again" }] });
     // The log keeps the solver's own words.
     expect(logOf({ store })[0]).toBe("The stiffness matrix is singular.");
   });
@@ -316,15 +316,15 @@ describe("a load case that is not held with the results", () => {
     });
     solver.services.getRunVariant = async (_runId, id) => loadCase(id);
     await runs.showVariant("side");
-    return { shown: sessionFor({ store })?.data?.activeVariantId, error: select.runError(store.getState()) };
+    return { shown: sessionFor({ store })?.data?.activeVariantId, error: select.notice(store.getState())?.message ?? null, failure: select.runError(store.getState()) };
   }
 
   test("is not taken from a run of this browser when the results came with a project file", async () => {
-    expect(await chooseSide("file-1")).toEqual({ shown: "down", error: "The project file does not hold the results of this load case. Run the simulation to see them." });
+    expect(await chooseSide("file-1")).toEqual({ shown: "down", error: "The project file does not hold the results of this load case. Run the simulation to see them.", failure: null });
   });
 
   test("is read from the run when the results were only moved from an earlier version's autosave", async () => {
-    expect(await chooseSide("autosave-2026-01-01:study")).toEqual({ shown: "side", error: null });
+    expect(await chooseSide("autosave-2026-01-01:study")).toEqual({ shown: "side", error: null, failure: null });
   });
 });
 

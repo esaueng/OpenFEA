@@ -99,6 +99,12 @@ describe("yes", () => {
     const answer = down({ stress: { rest: 60 } }, [check("down", [SETTLED], ["rest"])]);
     expect(answer).toMatchObject({ kind: "yes", word: "Yes", sentence: "Safety factor 4.6, asked 2.", next: [{ id: "report" }], openPoints: [], isStartingGoal: true, goal: { safetyFactor: 2 } });
     expect(answer.reasons).toEqual(["Highest stress 60 MPa, 138 MPa allowed."]);
+    expect(answer.meshes).toMatchObject({ value: "Agree", status: "pass" });
+  });
+
+  test("names the body with the lowest factor where the bodies differ in strength", () => {
+    const answer = down({ stress: { rest: 60 }, record: { governingBody: { body: "Arm", material: "Steel" } } }, [check("down", [SETTLED], ["rest"])]);
+    expect(answer.reasons.at(-1)).toBe("The lowest safety factor of the whole part is in Arm (Steel).");
   });
 
   test("holds for every goal and names the worst case of each", () => {
@@ -198,9 +204,26 @@ describe("no", () => {
     expect(answer.reasons[0]).toContain("The part carries 62% of the applied load.");
   });
 
+  test("a part that yields says how much of it does", () => {
+    const nonlinear = { loadFraction: 1, loadSteps: 8, plasticity: { maxPlasticStrain: 0.012, yieldedElements: 14, elementCount: 9000 } } as StructuralResultSummary["nonlinear"];
+    const answer = down({ stress: { rest: YIELD }, summary: { nonlinear } });
+    expect(answer).toMatchObject({ kind: "no", sentence: "Safety factor 1, asked 2." });
+    expect(answer.reasons.at(-1)).toBe("14 of 9,000 elements yield, with plastic strain up to 1.2%. The part keeps a permanent set there.");
+  });
+
   test("is measured against the strength the study chose", () => {
     const study = studyWith({ safetyFactorBasis: { strength: "allowable", allowableStress: 100e6 } });
     expect(down({ stress: { rest: 60 } }, [], study)).toMatchObject({ kind: "no", sentence: "Safety factor 1.667, asked 2." });
+  });
+});
+
+describe("what finer meshes say, for the checks of the result", () => {
+  test.each<[string, Answer, string, string]>([
+    ["not compared", down({ stress: { rest: 60 } }), "Not compared", "Only one mesh has been solved"],
+    ["still open", down({ stress: { rest: 66 } }, [check("down", [[50, 60, 66]], ["rest"])]), "Still open", "Stress still changes with the mesh, by 9.1%"],
+    ["also where another doubt comes first", down({ stress: { corner: 110, rest: 62 } }), "Not compared", "Only one mesh has been solved"]
+  ])("%s", (_name, answer, value, detail) => {
+    expect(answer.meshes).toMatchObject({ id: "convergence", value, status: "check", detail: expect.stringContaining(detail) });
   });
 });
 
@@ -209,7 +232,7 @@ describe("undecided", () => {
     const answer = down({ stress: { corner: 110, rest: 62 } });
     expect(answer).toMatchObject({ kind: "undecided", word: "Undecided", sentence: "Safety factor 4.452 away from the sharp corner, asked 2." });
     expect(answer.openPoints).toEqual([{ id: "corner", note: expect.stringContaining("grows without limit"), stress: "110 MPa", safetyFactor: "2.509", leftOutWithin: "4 mm", place: { region: "corner", pointMm: [1, 2, 3] }, blocks: true }]);
-    expect(answer.reasons[1]).toBe("It misses the goal only above 2.226 times the highest stress of the rest.");
+    expect(answer.reasons[1]).toBe("The sharp corner would miss the goal only above 2.226 times the highest stress of the rest.");
     expect(answer.next).toEqual([{ id: "use_part_with_fillets" }, { id: "accept", point: "corner" }, { id: "check_finer_meshes", caseId: "down" }, { id: "report" }]);
   });
 
@@ -387,6 +410,10 @@ describe("without a yes or no", () => {
   test("an outdated result says what changed", () => {
     const result = { ...resultOf(variant("down", { stress: { rest: 300 } }))!, outdatedBy: "Load updated." };
     expect(ask({ result })).toMatchObject({ kind: "outdated", word: "Outdated", sentence: "Load updated. The part still shows the last run.", next: [{ id: "run_again" }] });
+    // Its load cases keep their figures, and miss nothing any more.
+    const two = resultOf(variant("down", { stress: { rest: 300 } }), variant("side", { stress: { rest: 40 } }));
+    expect(ask({ result: two })!.cases.map(({ missed }) => missed)).toEqual([true, false]);
+    expect(ask({ result: { ...two!, outdatedBy: "Load updated." } })!.cases).toEqual([{ variantId: "case:down", safetyFactor: 0.92, missed: false }, { variantId: "case:side", safetyFactor: 6.9, missed: false }]);
   });
 
   test.each<[string, Partial<ResultProvenance>, string]>([

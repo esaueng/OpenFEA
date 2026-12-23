@@ -2,18 +2,16 @@
    Panels import from here; they never import each other. */
 import { useEffect, useLayoutEffect } from "react";
 
-import type { Constraint, CustomMaterial, DisplayFace, DisplayModel, Load, LoadCase, LoadCombination, MeshConnection, MeshLocalSize, Project, ResultField, ResultSummary, RunTimingEstimate, RunVariantRef, SafetyFactorBasis, Study, StudyGoal, SupportedLoadType, SupportedStudyType } from "@openfea/schema";
+import type { Constraint, CustomMaterial, DisplayFace, DisplayModel, Load, LoadCase, LoadCombination, MeshConnection, MeshLocalSize, Project, ResultField, ResultSummary, RunVariantRef, SafetyFactorBasis, Study, StudyGoal, SupportedLoadType, SupportedStudyType } from "@openfea/schema";
 import type { ResolvedSafetyFactorBasis } from "../../safetyFactorBasis";
 
 import type { ConnectionType } from "@openfea/study-core";
 import type { ConnectionPair } from "../../connections";
 import type { ModelBody } from "../../modelBodies";
-import type { RunReadinessItem } from "../../runReadiness";
 
 import type { OpenEdits } from "../../state/openEdits";
 import type { StepId } from "../../state/steps";
 import type { NextSection } from "../../state/outline";
-import type { ResultCase } from "../../state/resultView";
 import type { SupportOptions } from "../../supportEntries";
 import { type LoadApplicationPoint, type LoadDirectionChoice, type LoadType, type PayloadLoadMetadata } from "../../loadPreview";
 import { type PayloadObjectSelection, type SectionPlaneState, type ViewMode } from "../../workspaceViewTypes";
@@ -21,8 +19,8 @@ import { type ResolvedResultProbe } from "../../resultSelection";
 import { type SampleAnalysisType, type SampleModelId } from "../../lib/api";
 import type { WasmMeshPhaseProgress } from "../../lib/wasmMeshing";
 import { type ConvergenceProbe } from "../../meshConvergence";
-import type { QualityRemedy } from "../../resultQuality";
 import type { Answer, OpenPointId } from "../../state/answer";
+import type { AnswerButton } from "../../state/answerActions";
 import type { MeshSizing } from "../../state/meshCommands";
 import type { NamedSelectionManagerActions } from "./NamedSelectionsDialog";
 import type { NaturalFrequencies } from "../../state/naturalFrequencies";
@@ -52,6 +50,9 @@ export interface RightPanelProps {
   onSafetyFactorBasisChange?: (basis: SafetyFactorBasis) => void;
   /** What the last run says of the goal of a static stress study; null for the other analyses. */
   answer?: Answer | null;
+  /** What the answer offers and the strip has no room for. */
+  answerActions?: readonly AnswerButton[];
+  onAnswerAction?: (action: AnswerButton["action"]) => void;
   onGoalChange?: (goal: StudyGoal) => void;
   onAcceptPoint?: (point: OpenPointId, reason: string) => void;
   onWithdrawAcceptance?: () => void;
@@ -62,14 +63,11 @@ export interface RightPanelProps {
   resultVariants?: RunVariantRef[];
   activeResultVariantId?: string;
   /** Empty while the result has only one. */
-  resultCases?: ResultCase[];
   runProgress: number;
-  runError?: string | null;
   meshError?: string | null;
-  runTiming?: RunTimingEstimate | null;
   /** Wall time of the run that produced the current results, once it is no longer an estimate. */
   solveElapsedMs?: number | null;
-  onGenerateReport?: (options?: { targetSafetyFactor?: number }) => Promise<void>;
+  onGenerateReport?: () => Promise<void>;
   /** Set by RightPanel on the last step: where Results puts its report and export actions. */
   footerSlot?: HTMLElement | null;
   onExportResultPng?: () => Promise<void>;
@@ -154,8 +152,6 @@ export interface RightPanelProps {
   onGenerateMesh: () => void;
   /** Sets the preset or a typed element size of the study (a mesh made at another size is discarded). */
   onMeshSizingChange?: (sizing: MeshSizing) => void;
-  /** Does what an open line of the result-quality card asks for. */
-  onQualityRemedy?: (remedy: QualityRemedy) => void;
   onConnectionsChange?: (connections: MeshConnection[]) => void;
   onConnectTouchingFaces?: (type: ConnectionType) => void;
   connectionPair?: ConnectionPair;
@@ -177,9 +173,6 @@ export interface RightPanelProps {
   canCancelSimulation?: boolean;
   /** A run of this study is on; a run of another study would not open its results here. */
   resultsPending?: boolean;
-  canRunSimulation: boolean;
-  missingRunItems: string[];
-  runReadiness: RunReadinessItem[];
   /** Where the part resonates, when a loaded result knows; the solver settings size steps and sweeps by it. */
   naturalFrequencies?: NaturalFrequencies | null;
   /** True while report figures are captured through the viewer; the mode lists hold (2026-09 review D15). */

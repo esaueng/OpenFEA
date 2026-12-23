@@ -4,9 +4,9 @@ import { join, resolve } from "node:path";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import { resolveSafetyFactorBasis } from "../../safetyFactorBasis";
-import { computedResults, sampleProject } from "../../state/testSupport";
+import { sampleProject } from "../../state/testSupport";
+import { GoalPanel } from "./GoalPanel";
 import { MaterialPanel } from "./MaterialPanel";
-import { ResultsPanel } from "./ResultsPanels";
 import type { RightPanelProps } from "./RightPanelProps";
 import { SafetyFactorBasisControl } from "./SafetyFactorBasisControl";
 import { LoadsPanel } from "./SupportsLoadsPanels";
@@ -14,7 +14,6 @@ import { LoadsPanel } from "./SupportsLoadsPanels";
 afterEach(cleanup);
 
 const { project, displayModel, study } = await sampleProject();
-const { summary, fields } = computedResults("run-1", 40);
 const panelProps = (overrides: Partial<RightPanelProps>) => ({ project, displayModel, study, selectedFace: null, ...overrides }) as RightPanelProps;
 /** Also in a section that is folded away. */
 const number = (name: string | RegExp) => screen.getByRole<HTMLInputElement>("spinbutton", { name, hidden: true });
@@ -71,14 +70,18 @@ test("an allowable stress is converted from the unit that was typed", () => {
   expect(onChange.mock.calls[0]![0].allowableStress / 1e6).toBeCloseTo(137.895, 3);
 });
 
-test("the target safety factor says what it cannot read, and does not turn into 1.5", () => {
-  render(<ResultsPanel {...panelProps({ resultSummary: summary, resultFields: fields })} />);
-  const capacity = () => document.querySelector(".capacity-readout strong")!.textContent;
-  enter(/^Target factor of safety/, "3");
-  const atThree = capacity();
-  enter(/^Target factor of safety/, "4 N");
-  expect(screen.getByRole("alert", { hidden: true }).textContent).toContain("N measures force");
-  expect(capacity()).toBe(atThree);
-  enter(/^Target factor of safety/, "1.5");
-  expect(capacity()).not.toBe(atThree);
+test("the goal says what it cannot read, and does not turn into another one", () => {
+  const onGoalChange = vi.fn();
+  render(<GoalPanel {...panelProps({ onGoalChange })} />);
+  const goal = (name: RegExp) => screen.getByRole<HTMLInputElement>("textbox", { name });
+  const enterGoal = (name: RegExp, text: string) => {
+    fireEvent.change(goal(name), { target: { value: text } });
+    fireEvent.blur(goal(name));
+  };
+  enterGoal(/^Safety factor/, "4 N");
+  expect(screen.getByRole("alert").textContent).toContain("N measures force");
+  enterGoal(/^Safety factor/, "1.5");
+  enterGoal(/^Largest movement/, "3 MPa");
+  expect(screen.getByRole("alert").textContent).toContain("MPa measures pressure");
+  expect(onGoalChange.mock.calls).toEqual([[{ safetyFactor: 1.5 }]]);
 });

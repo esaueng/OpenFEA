@@ -89,6 +89,7 @@ function runCommand({ runs, select }: Workspace, state: WorkspaceState): Workspa
     label: "Run simulation",
     group: "Study",
     keywords: "solve calculate start",
+    shortcut: "Ctrl/Cmd Enter",
     unavailable: select.canRun(state) ? undefined : missing.length ? `Still to do: ${missing.join(", ")}` : "Another calculation is running",
     run: () => void runs.start()
   };
@@ -205,7 +206,7 @@ export function resultViewCommands({ runs, select, selection, viewer }: Pick<Wor
     ] : []),
     ...(select.bentShape(state) === "available" ? [command({ id: "deformed", label: showDeformed ? "Hide the bent shape" : "Show the bent shape", keywords: "deformed deformation displacement", shortcut: "B", run: viewer.toggleDeformed })] : []),
     command({ id: "result-mesh", label: showElementEdges ? "Hide the mesh on the result" : "Show the mesh on the result", keywords: "element edges wireframe", shortcut: "E", run: viewer.toggleElementEdges }),
-    ...(fixedScale && scaleSettled ? [] : [command({ id: "scale-end", label: toLimit ? "Color up to the limit of the material" : fixedScale ? "Use the fixed scale" : "Color the range of this result", keywords: "scale legend strength yield", shortcut: "R", unavailable: unavailable ?? scaleSettled, run: () => viewer.setScaleEnd(toLimit ? "limit" : "result") })]),
+    ...(fixedScale && scaleSettled ? [] : [command({ id: "scale-end", label: toLimit ? `Color up to the ${control!.limit!.name.toLowerCase()}` : fixedScale ? "Use the fixed scale" : "Color the range of this result", keywords: "scale legend strength yield goal limit", shortcut: "R", unavailable: unavailable ?? scaleSettled, run: () => viewer.setScaleEnd(toLimit ? "limit" : "result") })]),
     command({ id: "hide-result", label: hidden ? "Show the result" : "Hide the result", keywords: "plain part", run: () => viewer.setViewer({ viewMode: hidden ? "results" : "model" }) })
   ];
 }

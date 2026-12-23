@@ -1,7 +1,8 @@
 import { assessResultFailure } from "@openfea/schema";
-import type { BucklingResultSummary, FailureAssessment, SafetyFactorStrength, StructuralResultSummary, Study } from "@openfea/schema";
+import type { BucklingResultSummary, DisplayModel, FailureAssessment, ResultField, SafetyFactorStrength, StructuralResultSummary, Study } from "@openfea/schema";
 import { drivenByImposedMotion } from "@openfea/study-core";
 import { formatPercent } from "./meshConvergenceAnalysis";
+import { canShowReverseLoadCapacity } from "./resultProvenance";
 import { formatResultNumber } from "./unitDisplay";
 
 /**
@@ -84,6 +85,25 @@ const SAME_DIRECTION_TOLERANCE = 1e-3;
 export function reactionIsAppliedLoad({ reactionForce, loadSummary, transient, frequencyResponse }: Pick<StructuralResultSummary, "reactionForce" | "loadSummary" | "transient" | "frequencyResponse">): boolean {
   const applied = loadSummary?.appliedLoadMagnitude;
   return applied !== undefined && !transient && !frequencyResponse && Math.abs(reactionForce - applied) <= applied * SAME_DIRECTION_TOLERANCE;
+}
+
+/**
+ * How many times larger the loads can be until the first goal is only just met,
+ * or without goals until the strength is reached. Null where stress is not in
+ * proportion to them.
+ */
+export function loadMultiplier({ summary, displayModel, fields, study, goals }: {
+  summary: StructuralResultSummary;
+  displayModel: DisplayModel;
+  fields: ResultField[];
+  study: Study;
+  goals?: ReadonlyArray<{ quantity: "safety_factor" | "movement"; value: number; limit: number }>;
+}): number | null {
+  if (!canShowReverseLoadCapacity(summary, displayModel, fields, study)) return null;
+  const multiplier = goals
+    ? Math.min(...goals.map(({ quantity, value, limit }) => (quantity === "safety_factor" ? value / limit : limit / value)))
+    : Number(summary.safetyFactor);
+  return Number.isFinite(multiplier) && multiplier > 0 ? multiplier : null;
 }
 
 /**

@@ -132,6 +132,7 @@ export function createWorkspace({ opened = null, storage = createProjectStorage(
         exports.start(),
         listenForShortcuts(runtime, {
           openCommands: () => store.update((state) => ({ ...state, popover: "commands" })),
+          run: () => void runs.start(),
           saveToFile: () => void projects.saveToFile(),
           undo: documents.undo,
           redo: documents.redo,

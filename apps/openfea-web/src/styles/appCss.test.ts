@@ -5,6 +5,7 @@ import { STRESS_RAMP } from "../resultColorScale";
 
 const css = readFileSync(resolve(__dirname, "app.css"), "utf8").replace(/\r\n/g, "\n");
 const shellCss = readFileSync(resolve(__dirname, "shell.css"), "utf8");
+const answerCss = readFileSync(resolve(__dirname, "answer.css"), "utf8");
 const formsCss = readFileSync(resolve(__dirname, "forms.css"), "utf8");
 const tokens = readFileSync(resolve(__dirname, "../theme/tokens.css"), "utf8");
 const viewerPane = readFileSync(resolve(__dirname, "../components/workspace/ViewerPane.tsx"), "utf8");
@@ -459,19 +460,12 @@ describe("app CSS", () => {
     expect(tokens).not.toMatch(/\bstrong,?\s*b?\s*\{[^}]*font-weight/);
   });
 
-  test("gives result figures the one display level in the app", () => {
-    // --fs-xl was defined and used zero times, so the largest type in the workspace was
-    // 16px and the number a user ran the solve for rendered at the same size and weight as
-    // the solver-runner string beside it.
-    const headline = cssRule(".result-headline-item strong");
-    expect(headline).toMatch(/font-size:\s*var\(--fs-xl\)/);
-    expect(headline).toMatch(/font-family:\s*var\(--font-mono\)/);
-    expect(headline).toMatch(/overflow-wrap:\s*anywhere/);
-
-    // Two-up, and one column in the narrow tier: at ~130px a value splits from its unit.
-    expect(cssRule(".result-headline")).toMatch(/grid-template-columns:\s*repeat\(2/);
-    const narrowTier = css.match(/@media \(max-width: 640px\) \{(?<body>[\s\S]*?)\n\}/)?.groups?.body ?? "";
-    expect(narrowTier).toMatch(/\.result-headline \{[^}]*grid-template-columns:\s*minmax\(0, 1fr\)/);
+  test("gives the answer the one display level in the workspace", () => {
+    // --fs-xl was defined and used zero times, so what a user ran the solve for
+    // had the size and weight of the text beside it.
+    expect(baseRule(".answer-sentence", answerCss)).toMatch(/font-size:\s*var\(--fs-xl\)/);
+    expect(baseRule(".answer-sentence", answerCss)).not.toMatch(/overflow|nowrap/);
+    expect(answerCss).toMatch(/\.answer-reason \{[^}]*font-size:\s*var\(--fs-base\)/);
   });
 
   test("sizes every control from the control-height tier", () => {
@@ -479,7 +473,7 @@ describe("app CSS", () => {
     // so neighbouring controls drifted: the top bar alone ran 24, 28, 32 and 34px.
     const controls: Array<[string, "min-height" | "height" | "width"]> = [
       [".brand-button", "min-height"], [".breadcrumb-button", "min-height"], [".breadcrumb-input", "min-height"],
-      [".icon-button", "height"], [".icon-button", "width"], [".topbar-action", "min-height"],
+      [".icon-button", "height"], [".icon-button", "width"],
       [".storage-status-button", "min-height"], [".storage-recovery-close", "height"], [".shortcut-popover-close", "height"],
       [".tooltip-trigger", "height"], [".segmented button", "min-height"], [".text-button", "min-height"],
       [".remove-glyph", "height"], [".status-tabs button", "min-height"], [".status-link", "min-height"],
@@ -655,7 +649,6 @@ describe("app CSS", () => {
     for (const selector of [".panel-section h2", ".section-title", ".editable-list h3"]) {
       expect(eyebrowGroup, selector).not.toContain(selector);
     }
-    expect(baseRule(".result-headline-item span")).not.toMatch(/text-transform/);
 
     // The next step is the panel's way on and gets the touch-size floor.
     expect(shellRule(".panel-next")).toMatch(/min-height:\s*var\(--control-h-touch\);/);

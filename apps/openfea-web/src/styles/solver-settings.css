@@ -1,52 +1,3 @@
-.run-ready,
-.run-blockers > li {
-  display: grid;
-  grid-template-columns: 16px minmax(0, 1fr);
-  column-gap: var(--sp-2);
-  align-items: start;
-}
-
-.run-ready {
-  margin: 0 0 var(--gap-block);
-  color: var(--color-text-muted);
-  font-size: var(--fs-sm);
-  line-height: var(--lh-snug);
-}
-
-.run-ready:not(:has(> svg)) {
-  display: block;
-}
-
-.run-ready > svg {
-  color: var(--color-success);
-}
-
-.run-blockers {
-  display: grid;
-  gap: var(--sp-3);
-  margin: 0 0 var(--gap-block);
-  padding: 0;
-  list-style: none;
-}
-
-.run-blockers svg {
-  margin-top: 1px;
-  color: var(--color-warning);
-}
-
-.run-blockers li > div {
-  display: grid;
-  gap: 2px;
-  min-width: 0;
-}
-
-.run-blockers p {
-  margin: 0;
-  font-size: var(--fs-md);
-  line-height: var(--lh-snug);
-  overflow-wrap: anywhere;
-}
-
 .solver-switch {
   display: flex;
   align-items: center;
@@ -89,7 +40,6 @@
   padding-left: 1.2em;
 }
 
-.run-blockers .text-button,
 .solver-note > .text-button {
   justify-self: start;
   padding: 0;

@@ -207,7 +207,7 @@ function fallbackReason(option: SafetyFactorBasisOption): string {
 }
 
 export interface StressLimit {
-  /** "Yield strength". */
+  /** "Goal", or "Yield strength" where no safety factor is asked. */
   name: string;
   pascals: number;
   /** Whether the highest element value is over it. */
@@ -218,10 +218,11 @@ export interface StressLimit {
 const LIMIT_TOLERANCE = 0.01;
 
 /**
- * The von Mises stress at which the shown safety factor is 1, where the color
- * scale can end, or why there is none. `summary` is re-based to `basis`.
+ * The von Mises stress the asked safety factor allows, or without one the
+ * strength itself, where the color scale can end, or why there is none.
+ * `summary` is re-based to `basis`.
  */
-export function stressLimitOf(summary: ResultSummary | null, basis: ResolvedSafetyFactorBasis): StressLimit | { missing: string } | null {
+export function stressLimitOf(summary: ResultSummary | null, basis: ResolvedSafetyFactorBasis, asked?: number): StressLimit | { missing: string } | null {
   if (!summary || !isStructuralResultSummary(summary)) return null;
   const pascals = basis.strengthPascals ?? basis.yieldPascals;
   if (pascals === undefined || !isUsableFactor(pascals)) return { missing: "no single strength is known for the whole part" };
@@ -229,7 +230,8 @@ export function stressLimitOf(summary: ResultSummary | null, basis: ResolvedSafe
   if (!(safetyFactor > 0)) return { missing: "this result has no safety factor" };
   const solvedWith = safetyFactor * pressureToPascals(summary.maxStress, summary.maxStressUnits);
   if (!(Math.abs(solvedWith - pascals) <= LIMIT_TOLERANCE * pascals)) return { missing: "the run was solved with another strength" };
-  return { name: basis.options.find((option) => option.strength === basis.strength)!.label, pascals, exceeded: safetyFactor < 1 };
+  const name = asked === undefined ? basis.options.find((option) => option.strength === basis.strength)!.label : "Goal";
+  return { name, pascals: pascals / (asked ?? 1), exceeded: safetyFactor < (asked ?? 1) };
 }
 
 /** What a safety factor below 1 exceeds on each basis, for sentences. */

@@ -92,7 +92,7 @@ export function createMeshController(runtime: WorkspaceRuntime, services: MeshSe
       convergenceAbort = abort;
       const setProgress = (progress: string) => store.update((current) => (current.mesh.convergence ? patchSlice(current, "mesh", { convergence: { studyId: study.id, progress } }) : current));
       store.update((current) => withMessage(
-        patchSlice(current, "mesh", { convergence: { studyId: study.id, progress: "Preparing coarse convergence mesh." } }),
+        patchSlice(current, "mesh", { convergence: { studyId: study.id, progress: "Mesh 1 of 3: meshing." } }),
         "Starting static mesh-convergence study (coarse → medium → fine)."
       ));
       try {

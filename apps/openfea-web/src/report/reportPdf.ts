@@ -195,8 +195,10 @@ class PdfReport {
     const padX = 4;
     const textX = REPORT_LAYOUT.margin + padX + 4;
     const lineHeight = 4.4;
-    const lines = this.splitText(assessment.message, this.contentWidth - (textX - REPORT_LAYOUT.margin) - padX, REPORT_TYPE.body);
-    const height = 7 + (1 + lines.length) * lineHeight;
+    const textWidth = this.contentWidth - (textX - REPORT_LAYOUT.margin) - padX;
+    const title = this.splitText(assessment.title, textWidth, REPORT_TYPE.body, "bold");
+    const lines = this.splitText(assessment.message, textWidth, REPORT_TYPE.body);
+    const height = 7 + (title.length + lines.length) * lineHeight;
     const top = this.y;
 
     this.doc.setFillColor(fill);
@@ -205,8 +207,8 @@ class PdfReport {
     this.doc.rect(REPORT_LAYOUT.margin, top, 1.2, height, "F");
     const baseline = top + 3.5 + lineHeight * 0.8;
     this.doc.circle(REPORT_LAYOUT.margin + padX + 1.2, baseline - 1.2, 1.1, "F");
-    this.text(assessment.title, textX, baseline, REPORT_TYPE.body, REPORT_THEME.ink, "bold");
-    this.text(lines, textX, baseline + lineHeight, REPORT_TYPE.body, REPORT_THEME.ink);
+    this.text(title, textX, baseline, REPORT_TYPE.body, REPORT_THEME.ink, "bold");
+    this.text(lines, textX, baseline + title.length * lineHeight, REPORT_TYPE.body, REPORT_THEME.ink);
     this.y = top + height + 6;
   }
 

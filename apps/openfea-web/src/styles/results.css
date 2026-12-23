@@ -82,16 +82,11 @@
   font-weight: var(--fw-medium);
 }
 
-.result-bar-name,
-.result-bar-outdated {
+.result-bar-name {
   display: inline-flex;
   align-items: center;
   gap: var(--sp-1);
   padding: 0 var(--sp-2);
-}
-
-.result-bar-outdated {
-  color: var(--color-warning);
 }
 
 .result-bar-cases,
@@ -123,6 +118,11 @@
   font-variant-numeric: tabular-nums;
 }
 
+.result-bar-cases .missed,
+.result-bar-cases .missed small {
+  color: var(--color-error);
+}
+
 /* "× 200" with its arrow. */
 .result-bar-room {
   width: 66px;
@@ -144,14 +144,6 @@
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-
-.result-bar.tight > .result-bar-outdated > span {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
 }
 
 .bent-scale {
@@ -383,19 +375,6 @@
   display: flex;
   align-items: center;
   gap: var(--sp-1);
-}
-
-/* ---- Results panel ---- */
-
-.result-case {
-  margin: 0 0 var(--sp-3);
-  color: var(--color-text-muted);
-  font-size: var(--fs-sm);
-}
-
-.result-case strong {
-  color: var(--color-text);
-  font-weight: var(--fw-medium);
 }
 
 .viewer-section-note {

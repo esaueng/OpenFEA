@@ -4,7 +4,7 @@ import { newConnection } from "../connections";
 import { studyDiagnostics } from "../runReadiness";
 import type { Answer } from "./answer";
 import { createDocumentActions } from "./documentActions";
-import { nextSection, outlineRows, type OutlineRow } from "./outline";
+import { firstMissing, nextSection, outlineRows, type OutlineRow } from "./outline";
 import { resultSessionReducer } from "./resultSession";
 import { createSelectionActions } from "./selectionActions";
 import { runInputsSignature } from "./runInputs";
@@ -142,23 +142,36 @@ describe("connections in the outline", () => {
 });
 
 describe("what to do next", () => {
-  test("is the first thing the study lacks, wherever the user is, and else the next section", async () => {
+  test("is the first thing the study lacks, wherever the user is", async () => {
+    const { rows, edit, study } = await outlined();
+    const first = () => firstMissing(rows(), study());
+    const { constraints, loads } = study();
+    expect(first()).toBeNull();
+    edit(() => ({ loads: [] }));
+    expect(first()).toEqual({ step: "loads", phrase: "add a load", others: 0 });
+    edit(() => ({ constraints: [] }));
+    expect(first()).toEqual({ step: "supports", phrase: "add a support", others: 1 });
+    // What is there but wrong says why.
+    edit(() => ({ constraints, loads: loads.map((load) => ({ ...load, parameters: { ...load.parameters, value: -1 } })) }));
+    expect(first()).toMatchObject({ step: "loads", phrase: "check the loads", problem: expect.stringContaining("positive finite magnitude") });
+  });
+
+  test("the sections follow each other in the order of the outline", async () => {
     const { rows, edit, study } = await outlined();
     const next = (step: Parameters<typeof nextSection>[2]) => nextSection(rows(), study(), step);
-    expect(next("model")).toEqual({ step: "material", label: "material", missing: false });
+    expect(next("model")).toEqual({ step: "material", label: "material" });
+    // Also past one that lacks something, which the answer strip says.
     edit(() => ({ loads: [] }));
-    expect(next("model")).toEqual({ step: "loads", label: "add a load", missing: true });
-    expect(next("mesh")).toEqual({ step: "loads", label: "add a load", missing: true });
-    // The open section says for itself what it lacks.
-    expect(next("loads")).toEqual({ step: "mesh", label: "mesh", missing: false });
+    expect(next("model")).toEqual({ step: "material", label: "material" });
+    expect(next("loads")).toEqual({ step: "mesh", label: "mesh" });
   });
 
   test("ends at the goal until there are results to see", async () => {
     const { rows, study, store } = await outlined();
-    expect(nextSection(rows(), study(), "run")).toEqual({ step: "goal", label: "goal", missing: false });
+    expect(nextSection(rows(), study(), "run")).toEqual({ step: "goal", label: "goal" });
     expect(nextSection(rows(), study(), "goal")).toBeNull();
     store.update((state) => ({ ...state, results: resultSessionReducer({}, { type: "completed", studyId: study().id, runId: "run-1", bundle: staticResults("run-1"), inputsSignature: "a", currentSignature: "a", elapsedMs: 1 }) }));
-    expect(nextSection(rows(), study(), "goal")).toEqual({ step: "results", label: "results", missing: false });
+    expect(nextSection(rows(), study(), "goal")).toEqual({ step: "results", label: "results" });
   });
 });
 
@@ -167,9 +180,9 @@ describe("the goal of a static study", () => {
     const { row, documents } = await outlined();
     const shown = () => shape([row("step:goal")])[0];
     documents.setGoal({ safetyFactor: 1.5, maxDisplacementMm: 0.254 });
-    expect(shown()).toEqual([2, "Goal", "Safety factor 1.5, 0.254 mm", "none"]);
+    expect(shown()).toEqual([2, "Goal", "Factor 1.5, 0.254 mm", "none"]);
     documents.setUnitSystem("US");
-    expect(shown()).toEqual([2, "Goal", "Safety factor 1.5, 0.01 in", "none"]);
+    expect(shown()).toEqual([2, "Goal", "Factor 1.5, 0.01 in", "none"]);
     documents.setGoal({ maxDisplacementMm: 0.254 });
     expect(shown()![2]).toBe("Movement 0.01 in");
     documents.setGoal({});
@@ -183,7 +196,7 @@ describe("the goal of a static study", () => {
     const goal = (kind: Answer["kind"]) => answered(kind).find(({ id }) => id === "step:goal")!;
     expect((["not_run", "outdated", "about"] as const).map((kind) => goal(kind).note)).toEqual(["Open", "Open", "Open"]);
     expect(goal("yes")).toMatchObject({ status: "done", note: "Met" });
-    expect(goal("probably")).toMatchObject({ status: "done", note: "Probably met" });
+    expect(goal("probably")).toMatchObject({ status: "probable", note: "Probably met" });
     expect(goal("undecided")).toMatchObject({ status: "undecided", note: "Undecided" });
     expect(goal("no")).toMatchObject({ status: "missed", note: "Missed" });
     expect(answered("no")[1]!.note).toBe(rows()[1]!.note);

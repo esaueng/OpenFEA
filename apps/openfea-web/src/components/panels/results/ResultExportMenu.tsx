@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { Boxes, ChevronDown, FileCode2, FileDown, FileImage, FolderDown, Table2 } from "lucide-react";
+import { Boxes, ChevronDown, FileCode2, FileDown, FileImage, FileText, FolderDown, Table2 } from "lucide-react";
 import { useFocusTrap } from "../../../hooks/useFocusTrap";
 import { getViewportTooltipPosition } from "../../../tooltipPosition";
 import { themedPortalRoot } from "../PanelChrome";
@@ -18,24 +18,25 @@ type ResultExportItem = {
   run: () => void;
 };
 
-/**
- * Collapses the result download actions into one "Export" trigger plus a
- * popover menu so the Results panel keeps a single primary action ("Generate
- * report") instead of a column of five equally weighted buttons. While an
- * export is running the trigger itself carries that item's busy label, so the
- * state stays visible without reopening the menu.
- */
-export type ResultExportMenuSource = Pick<RightPanelProps, "onExportResultPng" | "onExportResultHtml" | "onExportResultData" | "onSaveProject" | "pngExportBusy" | "htmlExportBusy" | "dataExportBusy" | "reportDisabled">;
+export type ResultExportMenuSource = Pick<RightPanelProps, "onGenerateReport" | "onExportResultPng" | "onExportResultHtml" | "onExportResultData" | "onSaveProject" | "reportBusy" | "pngExportBusy" | "htmlExportBusy" | "dataExportBusy" | "reportDisabled">;
 
 /**
- * The secondary result downloads, shared by every analysis type. Thermal used to
- * stack five identical buttons and modal two, beside static's single primary
- * action plus menu. `scope` names what the data exports contain.
+ * Every download of a result, behind one button that carries the name of the one
+ * at work. `scope` names what the data exports contain.
  */
 export function resultExportMenuItems(source: ResultExportMenuSource, scope: "state" | "mode"): ResultExportItem[] {
-  const { onExportResultPng, onExportResultHtml, onExportResultData, onSaveProject, pngExportBusy = false, htmlExportBusy = false, dataExportBusy = null, reportDisabled = false } = source;
+  const { onGenerateReport, onExportResultPng, onExportResultHtml, onExportResultData, onSaveProject, reportBusy = false, pngExportBusy = false, htmlExportBusy = false, dataExportBusy = null, reportDisabled = false } = source;
   const scopeLabel = scope === "mode" ? "Selected-mode" : "Selected-state";
   return [
+    ...(onGenerateReport ? [{
+      id: "report",
+      label: "PDF report",
+      busyLabel: "Generating report…",
+      busy: reportBusy,
+      disabled: reportDisabled,
+      icon: <FileText size={16} />,
+      run: () => void onGenerateReport()
+    }] : []),
     ...(onExportResultPng && scope === "state" ? [{
       id: "png",
       label: "PNG image",

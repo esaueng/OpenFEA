@@ -27,7 +27,7 @@ export type AnswerKind = "not_run" | "outdated" | "about" | "figures" | "yes" | 
 
 export type AnswerAction =
   | { id: "run" | "run_again" | "use_finer_mesh" | "use_part_with_fillets" | "report" }
-  | { id: "check_finer_meshes"; caseId?: string }
+  | { id: "check_finer_meshes"; caseId: string }
   | { id: "accept"; point: OpenPointId }
   | { id: "go_to"; step: StepId };
 
@@ -169,7 +169,11 @@ export function answerFor({ project, study, displayModel, result }: AnswerInput)
     kind, word, sentence, reasons: [], goal, isStartingGoal: !study.goal, goals: [], openPoints: [], cases: [], next: [], ...rest
   });
   if (!result) return answer("not_run", "Not run yet", "", { next: [{ id: "run" }] });
-  if (result.outdatedBy) return answer("outdated", "Outdated", `${result.outdatedBy} The part still shows the last run.`, { next: [{ id: "run_again" }] });
+  if (result.outdatedBy) {
+    // The load case tabs keep the factors of the last run, held against nothing any more.
+    const lastCases = answerFor({ project, study, displayModel, result: { ...result, outdatedBy: null } })?.cases ?? [];
+    return answer("outdated", "Outdated", `${result.outdatedBy} The part still shows the last run.`, { cases: lastCases.map((item) => ({ ...item, missed: false })), next: [{ id: "run_again" }] });
+  }
   if (!isStructuralResultSummary(result.summary)) return null;
 
   const basis = resolveSafetyFactorBasis({ study, customMaterials: project.customMaterials, displayModel, unitSystem });
@@ -185,7 +189,7 @@ export function answerFor({ project, study, displayModel, result }: AnswerInput)
     return answer("about", chip.label, `Safety factor about ${factor}. Moves about ${lengthText(movementMm(result.summary))}.`, { reasons: [chip.description], next: [{ id: "run" }] });
   }
 
-  const cases = solvedCases({ project, study, displayModel }, result, (summary, variant) => assessResultQuality({ summary, project, study, displayModel, variant, unitSystem }).lines);
+  const cases = solvedCases({ project, study, displayModel }, result, (summary) => assessResultQuality({ summary, study, displayModel, unitSystem }).lines);
   const asked = goal.safetyFactor;
   const limitMm = goal.maxDisplacementMm;
   const judgesStress = asked !== undefined || limitMm === undefined;
@@ -211,7 +215,7 @@ export function answerFor({ project, study, displayModel, result }: AnswerInput)
       note: reason && isAccepted
         ? `You accepted ${POINT_NAMES[id]}: ${reason}`
         : blocks || asked === undefined
-          ? `${text} On this mesh it is ${stressText(found)}, a safety factor of ${factorText(own)}.`
+          ? `${text} On this mesh it is ${stressText(found)}${inCase(found.solved.name)}, a safety factor of ${factorText(own)}.`
           : `Stress at ${POINT_NAMES[id]} has no settled value, but with at least ${AMPLE_ROOM} times the asked safety factor it does not stand in the way.`,
       stress: stressText(found),
       safetyFactor: factorText(own),
@@ -232,8 +236,12 @@ export function answerFor({ project, study, displayModel, result }: AnswerInput)
     ? `Safety factor ${found}${away}${inCase(place.caseName)}, asked ${limit}.`
     : `Moves ${found}${inCase(place.caseName)}, allowed ${limit}.`);
   const accepted = openPoints.filter((point) => point.acceptedReason);
+  const governing = strength?.solved.summary.solveRecord?.governingBody;
+  const yielding = cases.find(({ summary: { nonlinear } }) => nonlinear?.loadFraction === 1 && nonlinear.plasticity?.yieldedElements);
   const notes = [
     ...(asked === undefined ? [] : openPoints.filter((point) => !point.blocks).map(({ note }) => note)),
+    ...(yielding ? [assessStructuralResult(yielding.summary, basis.strength).message] : []),
+    ...(governing ? [`The lowest safety factor of the whole part is in ${governing.body} (${governing.material}).`] : []),
     ...(basis.fallbackReason ? [basis.fallbackReason] : [])
   ];
   const highest = strength && asked !== undefined && factor !== undefined && Number.isFinite(factor)
@@ -335,15 +343,15 @@ export function answerFor({ project, study, displayModel, result }: AnswerInput)
       ...disputes,
       ...blocking.map(({ note }) => note),
       ...(restUnknown && isEarlier ? ["This result was saved by an earlier version, which did not keep the highest stress of the rest of the part."] : []),
-      ...(isCoarse || (restUnknown && !isEarlier) ? ["The elements there are larger than the wall is thick, so the stress beside it can be higher than it reads."] : []),
+      ...(isCoarse || (restUnknown && !isEarlier) ? [`The elements at ${POINT_NAMES[open[0]!.id]} are larger than the wall is thick, so the stress beside it can be higher than it reads.`] : []),
       ...(linear ? [linear.detail] : []),
-      ...(factor !== undefined && Number.isFinite(factor) && factor >= asked! && blocking.length ? [`It misses the goal only above ${formatResultNumber(factor / asked!)} times the highest stress of the rest.`] : [])
+      ...(factor !== undefined && Number.isFinite(factor) && factor >= asked! && blocking.length ? [`${upperFirst(blocking.map(({ id }) => POINT_NAMES[id]).join(" and "))} would miss the goal only above ${formatResultNumber(factor / asked!)} times the highest stress of the rest.`] : [])
     ], [
       ...(restUnknown && isEarlier ? [{ id: "run_again" as const }] : needsFinerMesh ? [{ id: "use_finer_mesh" as const }] : []),
       ...(blocking.some(({ id }) => id === "corner") ? [{ id: "use_part_with_fillets" as const }] : []),
       ...(linear ? [{ id: "go_to" as const, step: "mesh" as const }] : []),
       ...(canAccept ? [{ id: "accept" as const, point: blocking[0]!.id }] : []),
-      ...(unchecked && !isEarlier ? [{ id: "check_finer_meshes" as const, caseId: unchecked.caseId }] : []),
+      ...(unchecked?.caseId !== undefined && !isEarlier ? [{ id: "check_finer_meshes" as const, caseId: unchecked.caseId }] : []),
       { id: "report" }
     ]);
   }
@@ -361,7 +369,7 @@ export function answerFor({ project, study, displayModel, result }: AnswerInput)
 function solvedCases(
   { project, study, displayModel }: Omit<ConvergenceSetup, "caseId"> & { project: AnswerInput["project"] },
   { summary, variants }: Pick<ResultData, "summary" | "variants">,
-  qualityOf: (summary: StructuralResultSummary, variant?: RunVariantRef) => QualityLine[]
+  qualityOf: (summary: StructuralResultSummary) => QualityLine[]
 ): SolvedCase[] {
   // The envelope only repeats the extremes of the cases.
   const solved = variants.filter((variant) => variant.kind !== "envelope");
@@ -377,7 +385,7 @@ function solvedCases(
       movementMm: movementMm(ofCase),
       regions: regions ?? { [peakSite === "inside_corner" ? "corner" : peakSite === "support_edge" ? "held_edge" : "rest"]: peakOf(ofCase) },
       known: regions ? "regions" : peakSite ? "site" : "peak",
-      quality: qualityOf(ofCase, variant),
+      quality: qualityOf(ofCase),
       check: caseId === undefined ? {} : meshCheckOf({ project, study, displayModel, caseId })
     }];
   });
@@ -409,7 +417,7 @@ function openPointsOf(cases: readonly SolvedCase[], misses: (peak: Peak) => bool
   const rise = Math.max(0, ...cases.map(({ check }) => (check.record ? riseAtHeldEdge(check.record, cornerSettles ? ["corner", "rest"] : ["rest"]) : 0)));
   const points: Array<{ id: OpenPointId; text: string }> = [];
   if (worstOf(cases, ["corner"]) && !cornerSettles) {
-    points.push({ id: "corner", text: "Stress at a perfectly sharp inside corner grows without limit as the mesh is refined, so it has no value to judge." });
+    points.push({ id: "corner", text: "Stress at a sharp inside corner grows without limit with finer meshes." });
   }
   if (heldEdge && rise > 0) {
     points.push({ id: "held_edge", text: `Stress at the edge of the held face still rises with finer meshes, by ${formatPercent(rise)} in the last step.` });
@@ -563,6 +571,8 @@ function movementMm({ maxDisplacement, maxDisplacementUnits }: Pick<StructuralRe
 function factorText(factor: number | undefined): string {
   return factor === Number.POSITIVE_INFINITY ? "without limit" : formatResultNumber(factor);
 }
+
+const upperFirst = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 function inCase(name: string | undefined): string {
   return name ? ` in ${name}` : "";

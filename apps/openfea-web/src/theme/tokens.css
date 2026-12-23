@@ -67,7 +67,7 @@
   --fs-base: 13px;
   --fs-md: 14px;
   --fs-lg: 16px;
-  --fs-xl: 22px;
+  --fs-xl: 18px;
   --fs-display: 38px;
 
   /* Panel type tier. The side panel is read more than it is operated, so it runs one
@@ -167,9 +167,10 @@
      stacking context and is not an app layer. */
   --z-base: 0;
   --z-viewer-overlay: 2;
-  /* The sticky top bar at narrow widths: above the sticky step strip (bare 1), so
-     the strip cannot paint over the bar's popovers; below every modal layer. */
-  --z-sticky-topbar: 3;
+  /* The sticky answer strip and top bar at narrow widths: the strip above the view,
+     the bar above both, so that nothing covers its popovers; below every modal layer. */
+  --z-sticky-strip: 3;
+  --z-sticky-topbar: 4;
   --z-log-drawer: 5;
   --z-viewer-import-overlay: 20;
   --z-popover-backdrop: 25;

@@ -1,16 +1,13 @@
 import { LOAD_DIAGNOSTIC_IDS } from "@openfea/core-adapter";
 import { SIGNIFICANT_RELATIVE_RESIDUAL, classifyResultProvenance, isBucklingResultSummary, isModalResultSummary, isModeShapeResultSummary, isStructuralResultSummary, isThermalResultSummary } from "@openfea/schema";
-import type { DisplayModel, FailureAssessment, FrequencyResponseSummary, MeshConvergenceRecord, ModalMassParticipation, NonlinearSummary, Project, ResultSummary, RunVariantRef, SolveRecord, StructuralResultSummary, Study } from "@openfea/schema";
+import type { DisplayModel, FailureAssessment, FrequencyResponseSummary, ModalMassParticipation, NonlinearSummary, ResultSummary, SolveRecord, StructuralResultSummary, Study } from "@openfea/schema";
 import { drivenByImposedMotion } from "@openfea/study-core";
-import { CHECK_FROM_FILE_NOTE, convergenceRecordForCase, solvedLoadCaseId, type ConvergenceSetup } from "./meshConvergence";
-import { CONVERGED_WITHIN, analyzeConvergence, convergenceHeadline, formatPercent, inconclusiveAdvice, type ConvergenceAnalysis } from "./meshConvergenceAnalysis";
+import { formatPercent } from "./meshConvergenceAnalysis";
 import { MODAL_DIRECTIONS, cumulativeParticipation } from "./modalMassParticipation";
 import { resultTierChip } from "./resultProvenance";
-import { formatResultMetric, formatResultNumber, lengthForUnits, stressForUnits, type UnitSystem } from "./unitDisplay";
+import { formatResultMetric, formatResultNumber, lengthForUnits, type UnitSystem } from "./unitDisplay";
 
 export type QualityStatus = "pass" | "check" | "concern";
-
-export type QualityRemedy = "finer_mesh" | "convergence_check";
 
 export interface QualityLine {
   id: "source" | "record" | "mesh" | "shape" | "equilibrium" | "residual" | "displacement_size" | "stress_jump" | "energy_error" | "convergence" | "peak_location" | "time_step" | "modes" | "effective_mass" | "load_applied" | "load_carried" | "contact" | "contact_settled" | "peak_in_sweep";
@@ -19,8 +16,6 @@ export interface QualityLine {
   status: QualityStatus;
   /** What the value means and, when it is not a pass, what to do about it. */
   detail: string;
-  /** What the result card can do about an open line in one step. */
-  remedy?: QualityRemedy;
 }
 
 export interface ResultQuality {
@@ -31,11 +26,11 @@ export interface ResultQuality {
 
 export interface ResultQualityInput {
   summary: ResultSummary;
-  project: ConvergenceSetup["project"] & Pick<Project, "convergenceRecords">;
   study: Study;
   displayModel: Pick<DisplayModel, "coreCloudGeometry" | "dimensions"> | null | undefined;
-  variant?: Pick<RunVariantRef, "kind" | "caseId">;
   unitSystem: UnitSystem;
+  /** What finer meshes say of a static study, which only its answer knows. */
+  meshes?: QualityLine;
 }
 
 export const QUALITY_STATUS_LABEL: Record<QualityStatus, string> = { pass: "Pass", check: "Check", concern: "Concern" };
@@ -78,7 +73,7 @@ export function assessResultQuality(input: ResultQualityInput): ResultQuality {
     ...loadNoteLines(summary),
     ...(isStructuralResultSummary(summary) && summary.nonlinear ? nonlinearLines(summary.nonlinear) : []),
     ...(isStructuralResultSummary(summary) && summary.frequencyResponse ? [sweepLine(summary.frequencyResponse)] : []),
-    convergenceLine(input)
+    ...(input.study.type === "static_stress" ? (input.meshes ? [input.meshes] : []) : [notCompared(summary)])
   ]);
 }
 
@@ -109,7 +104,11 @@ function recordLines(record: SolveRecord, summary: ResultSummary, study: Study, 
       const timeStep = timeStepLine(summary.transient, record.fundamentalFrequencyHz, profile);
       if (timeStep) lines.push(timeStep);
     }
-    if (record.stress) lines.push(...stressLines(record.stress, unitSystem));
+    if (record.stress) {
+      lines.push(...stressLines(record.stress));
+      // The answer of a static study says where its stress has no settled value.
+      if (record.stress.peakSite && study.type !== "static_stress") lines.push(peakLocationLine(record.stress, unitSystem));
+    }
   }
   return lines;
 }
@@ -150,7 +149,7 @@ function meshLine(mesh: SolveRecord["mesh"], affected: MeshAffects): QualityLine
     case "Tet10":
       return { id: "mesh", label: "Elements", value, status: "pass", detail: affected.quadraticElements };
     case "Tet4":
-      return { id: "mesh", label: "Elements", value, status: "check", detail: `${affected.linearElements} Refine the mesh and compare.`, remedy: "finer_mesh" };
+      return { id: "mesh", label: "Elements", value, status: "check", detail: `${affected.linearElements} Refine the mesh and compare.` };
     case "mixed":
       return { id: "mesh", label: "Elements", value, status: "check", detail: "Linear and quadratic elements are mixed. Read results away from where they meet." };
   }
@@ -243,16 +242,18 @@ function formatDurationSeconds(seconds: number): string {
   return seconds < 0.01 ? `${formatResultNumber(seconds * 1000)} ms` : `${formatResultNumber(seconds)} s`;
 }
 
-function stressLines(stress: NonNullable<SolveRecord["stress"]>, unitSystem: UnitSystem): QualityLine[] {
+function stressJump({ nodalAverageAtPeak, elementPeak }: NonNullable<SolveRecord["stress"]>): number | undefined {
+  return nodalAverageAtPeak === undefined || !(elementPeak > 0) ? undefined : Math.abs(elementPeak - nodalAverageAtPeak) / elementPeak;
+}
+
+function stressLines(stress: NonNullable<SolveRecord["stress"]>): QualityLine[] {
   const lines: QualityLine[] = [];
-  const settles = stress.peakSite === undefined || stress.peakSite === "elsewhere";
-  let locationStatus: QualityStatus = "check";
-  if (stress.nodalAverageAtPeak !== undefined && stress.elementPeak > 0) {
-    const jump = Math.abs(stress.elementPeak - stress.nodalAverageAtPeak) / stress.elementPeak;
+  const jump = stressJump(stress);
+  if (jump !== undefined) {
+    const settles = stress.peakSite === undefined || stress.peakSite === "elsewhere";
     const measured = grade(jump, LIMITS.stressJump);
     // Where stress has no finite value, the place is what is wrong, not the mesh.
     const status = settles || measured === "pass" ? measured : "check";
-    if (measured === "concern") locationStatus = "concern";
     lines.push({
       id: "stress_jump",
       label: "Stress jump at the peak",
@@ -262,8 +263,7 @@ function stressLines(stress: NonNullable<SolveRecord["stress"]>, unitSystem: Uni
         ? "Neighbouring elements agree on the peak stress."
         : settles
           ? "Neighbouring elements disagree on the peak stress, so the mesh is too coarse there to pin it down. Refine around the peak."
-          : "Neighbouring elements disagree on the peak stress. A finer mesh does not settle that here, because the peak sits where stress grows without limit: see Peak stress location.",
-      ...(status !== "pass" && settles ? { remedy: "finer_mesh" } : {})
+          : "Neighbouring elements disagree on the peak stress. A finer mesh does not settle that here, because the peak sits at a sharp corner or at the edge of a support, where stress grows without limit."
     });
   }
   if (stress.energyNormError !== undefined) {
@@ -273,23 +273,22 @@ function stressLines(stress: NonNullable<SolveRecord["stress"]>, unitSystem: Uni
       label: "Estimated mesh error (energy norm)",
       value: formatPercent(stress.energyNormError),
       status,
-      detail: status === "pass" ? "The mesh captures the overall stress field." : "The mesh misses part of the stress field. Use a finer mesh.",
-      ...(status === "pass" ? {} : { remedy: "finer_mesh" })
+      detail: status === "pass" ? "The mesh captures the overall stress field." : "The mesh misses part of the stress field. Use a finer mesh."
     });
   }
-  if (stress.peakSite) lines.push(peakLocationLine(stress.peakSite, locationStatus, stress.distanceToSupportMm, unitSystem));
   return lines;
 }
 
-function peakLocationLine(site: NonNullable<NonNullable<SolveRecord["stress"]>["peakSite"]>, status: QualityStatus, distanceMm: number | undefined, unitSystem: UnitSystem): QualityLine {
-  const distance = distanceMm === undefined ? null : lengthForUnits(distanceMm, "mm", unitSystem);
+function peakLocationLine(stress: NonNullable<SolveRecord["stress"]>, unitSystem: UnitSystem): QualityLine {
+  const distance = stress.distanceToSupportMm === undefined ? null : lengthForUnits(stress.distanceToSupportMm, "mm", unitSystem);
   const label = "Peak stress location";
-  switch (site) {
+  const status = grade(stressJump(stress) ?? 0, LIMITS.stressJump) === "concern" ? "concern" : "check";
+  switch (stress.peakSite) {
     case "support_edge":
       return { id: "peak_location", label, value: "Edge of a support", status, detail: "A rigid support makes the stress at its edge grow without limit as the mesh is refined. Judge the part by the stress a few elements away, or model the real support stiffness." };
     case "inside_corner":
       return { id: "peak_location", label, value: "Sharp inside corner", status, detail: "Stress at a perfectly sharp inside corner grows without limit as the mesh is refined. Model the real fillet radius, or judge the part by the stress a few elements away." };
-    case "elsewhere":
+    default:
       return { id: "peak_location", label, value: distance ? `${formatResultMetric(distance.value, distance.units)} from the nearest support` : "Away from sharp corners", status: "pass", detail: "Not at a support edge or a sharp inside corner, so it can settle as the mesh is refined." };
   }
 }
@@ -406,77 +405,13 @@ function effectiveMassLine(participation: ModalMassParticipation): QualityLine {
   };
 }
 
-const CONVERGENCE_LINE = { id: "convergence", label: "Mesh convergence" } as const;
-
-function convergenceLine({ summary, project, study, displayModel, variant }: ResultQualityInput): QualityLine {
-  const base = CONVERGENCE_LINE;
-  if (study.type !== "static_stress" || !isStructuralResultSummary(summary)) {
-    return { ...base, value: "Not checked", status: "check", detail: convergenceUnchecked(summary), remedy: "finer_mesh" };
-  }
-  if (variant?.kind === "combination") {
-    return { ...base, value: "Not checked for this combination", status: "check", detail: "A mesh convergence check covers one load case and says nothing about a combination. Check the load cases it adds up under Mesh.", remedy: "convergence_check" };
-  }
-  if (variant?.kind === "envelope") {
-    return { ...base, value: "Not checked for the envelope", status: "check", detail: "A mesh convergence check covers one load case and says nothing about the envelope. Check the load cases behind it under Mesh.", remedy: "convergence_check" };
-  }
-  const caseId = solvedLoadCaseId(study, variant);
-  const found = caseId === undefined ? null : convergenceRecordForCase({ project, study, caseId, displayModel });
-  if (!found) return { ...base, value: "Not checked", status: "check", detail: "One mesh cannot show its own error. Run Mesh convergence under Mesh.", remedy: "convergence_check" };
-  if (!found.current) return { ...base, value: "Out of date", status: "check", detail: "The convergence check was made for another setup. Run it again under Mesh.", remedy: "convergence_check" };
-  const line = ladderLine(found.record, summary);
-  if (!found.record.importedFromFile) return line;
-  // What a file vouches for is still to be confirmed; what it warns of stays a warning.
-  return { ...line, status: line.status === "pass" ? "check" : line.status, detail: `${line.detail} ${CHECK_FROM_FILE_NOTE}`, remedy: line.remedy ?? "convergence_check" };
-}
-
-/** What a ladder that solved this setup says about the values of this run. */
-function ladderLine(record: MeshConvergenceRecord, summary: StructuralResultSummary): QualityLine {
-  const base = CONVERGENCE_LINE;
-  const { displacement, peak_stress: stress } = analyzeConvergence(record);
-  const value = convergenceHeadline(record);
-  if (displacement.verdict === "inconclusive") {
-    const advice = inconclusiveAdvice(record);
-    return { ...base, value, status: "check", detail: advice?.message ?? "The convergence check could not judge the displacement. Its reason is under Mesh.", remedy: advice?.remedy ?? "convergence_check" };
-  }
-  if (displacement.verdict !== "converged") return { ...base, value, status: "concern", detail: "Displacement still changes with the mesh, so stress does too. Use a finer mesh.", remedy: "finer_mesh" };
-  // The ladder judges its own fine mesh; this run's mesh may be coarser.
-  const displacementGap = distanceFromConverged(displacement, lengthForUnits(summary.maxDisplacement, summary.maxDisplacementUnits, "SI").value);
-  const displacementUse = displacementGap > CONVERGED_WITHIN.displacement
-    ? `This run's displacement is ${formatPercent(displacementGap)} from the value finer meshes reach, so run with the fine preset before using it.`
-    : "Displacement can be used.";
-  switch (stress.verdict) {
-    case "singular_suspected": return { ...base, value, status: "concern", detail: `Peak stress keeps rising with every refinement, so its value, and any safety factor from it, is set by the mesh. ${displacementUse}` };
-    case "not_converged":
-    case "inconclusive": return { ...base, value, status: "concern", detail: `${displacementUse} Peak stress still changes with the mesh. Refine around the peak.`, remedy: "finer_mesh" };
-    case "converged": {
-      const stressGap = distanceFromConverged(stress, stressForUnits(summary.maxStress, summary.maxStressUnits, "SI").value);
-      const gaps = [
-        ...(displacementGap > CONVERGED_WITHIN.displacement ? [`displacement is ${formatPercent(displacementGap)}`] : []),
-        ...(stressGap > CONVERGED_WITHIN.peak_stress ? [`peak stress is ${formatPercent(stressGap)}`] : [])
-      ];
-      return gaps.length
-        ? { ...base, value, status: "check", detail: `The part converges on a finer mesh, but this run's ${joinWords(gaps)} from that value. Run with the fine preset.`, remedy: "finer_mesh" }
-        : {
-          ...base, value, status: "pass",
-          detail: displacement.uneven || stress.uneven
-            ? `The last refinement changed displacement by ${formatPercent(displacement.lastChange ?? 0)} and peak stress by ${formatPercent(stress.lastChange ?? 0)}, which passes the check. The trend is too uneven to say how much error is left.`
-            : "Displacement and peak stress no longer depend on the mesh."
-        };
-    }
-  }
-}
-
-/** How far a run's own value is from the mesh-independent one, relative to it. */
-function distanceFromConverged({ extrapolated, values }: ConvergenceAnalysis, value: number): number {
-  const target = extrapolated ?? values.at(-1)!;
-  return Math.abs(value - target) / Math.abs(target);
-}
-
-function convergenceUnchecked(summary: ResultSummary): string {
-  if (isModalResultSummary(summary)) return "Frequencies change with the mesh, usually falling as it is refined. Solve again with a finer mesh and compare before relying on them.";
-  if (isBucklingResultSummary(summary)) return "Buckling factors change with the mesh, usually falling as it is refined. Solve again with a finer mesh and compare before relying on them.";
-  if (isThermalResultSummary(summary)) return "Peak heat flux changes with the mesh. Solve again with a finer mesh and compare before relying on it.";
-  return "Peak stress changes with the mesh. Solve again with a finer mesh and compare before relying on it.";
+function notCompared(summary: ResultSummary): QualityLine {
+  const consequence = isModalResultSummary(summary)
+    ? "Frequencies change with the mesh, usually falling as it is refined. Solve again with a finer mesh and compare before relying on them."
+    : isBucklingResultSummary(summary)
+      ? "Buckling factors change with the mesh, usually falling as it is refined. Solve again with a finer mesh and compare before relying on them."
+      : `Peak ${isThermalResultSummary(summary) ? "heat flux" : "stress"} changes with the mesh. Solve again with a finer mesh and compare before relying on it.`;
+  return { id: "convergence", label: "Mesh convergence", value: "Not checked", status: "check", detail: consequence };
 }
 
 export interface ConditionalAssessment {

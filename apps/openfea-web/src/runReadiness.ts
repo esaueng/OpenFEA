@@ -151,14 +151,3 @@ export function geometryBlockers(project: Pick<Project, "geometryFiles"> | null,
     ...(isPreviewOnlyGeometry(displayModel) ? [blocker(MESHABLE_GEOMETRY_ROW, PREVIEW_ONLY_GEOMETRY_NOTICE)] : [])
   ];
 }
-
-/**
- * The section that resolves an unmet readiness row, so a blocker can link to
- * it. Rows the solver settings resolve themselves, and problems of the study
- * as a whole, return null.
- */
-export function readinessItemStep(label: string): StudyStep | null {
-  if (label === CLOSED_SOLID_ROW || label === MESHABLE_GEOMETRY_ROW) return "model";
-  const row = READINESS_ROWS.find((candidate) => candidate.label === label);
-  return row && row.step !== "run" ? row.step : null;
-}

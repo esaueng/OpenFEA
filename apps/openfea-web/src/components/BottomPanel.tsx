@@ -20,6 +20,7 @@ interface BottomPanelProps {
 
 export const WORKSPACE_SHORTCUT_GUIDE: Array<{ keys: string[]; label: string }> = [
   { keys: ["Ctrl/Cmd", "K"], label: "Search commands" },
+  { keys: ["Ctrl/Cmd", "Enter"], label: "Run simulation" },
   { keys: ["N"], label: "Next section" },
   { keys: ["H"], label: "Fit view / home view" },
   { keys: ["1"], label: "Results: show stress" },
