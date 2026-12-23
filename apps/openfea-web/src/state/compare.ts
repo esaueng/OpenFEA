@@ -249,15 +249,16 @@ export function compareRuns(left: ComparedSide, right: ComparedSide, unitSystem:
     ...(relative.length ? [{ id: "refused_change" as const, text: `Nothing holds the part in some direction in ${listed(relative)}, so how far it moves there is not known.`, about: ["displacement" as const] }] : []),
     ...(bases[0] && bases[1] && bases[0] !== bases[1] ? [{ id: "refused_change" as const, text: `The safety factor is taken against another strength in each: ${bases[0]} in ${sides[0].name} and ${bases[1]} in ${sides[1].name}.`, about: ["safety_factor" as const] }] : [])
   ];
+  const inCase = sharedCaseText(sides);
   const quantities = (Object.keys(WORDS) as RunFigureId[]).flatMap((id): ComparedQuantity[] => {
     const figures = sides.map(({ solved }) => solved.figures.find((figure) => figure.id === id));
     if (!figures[0] || !figures[1]) return [];
     const refusal = refusals.find(({ about }) => !about || about.includes(id));
     const quantity = comparedQuantity(id, sides, [figures[0], figures[1]], refusal?.text, STRESSES.includes(id) ? rooms.peak_stress : id === "displacement" ? rooms.displacement : otherRooms, unitSystem);
-    if (refusal || !isApart || !STRESSES.includes(id)) return [quantity];
+    if (refusal || !isApart || !STRESSES.includes(id)) return [{ ...quantity, sentence: `${inCase}${quantity.sentence}` }];
     // A ratio of two stresses that are not taken by the same rule would mislead.
     const sentence = [`${sides[0].name} and ${sides[1].name} are not judged by the same stress: ${valuesText(figureForUnits(figures[0], unitSystem), figureForUnits(figures[1], unitSystem))}.`, ...(id === "stress" ? sameLeftOutText(sides, unitSystem) : [])].join(" ");
-    return [{ ...quantity, change: null, sentence }];
+    return [{ ...quantity, change: null, sentence: `${inCase}${sentence}` }];
   });
   const isStructural = quantities.some(({ id }) => id === "stress" || id === "displacement");
   return {
@@ -293,6 +294,14 @@ function named(...sides: [ComparedSide, ComparedSide]): Sides {
   const isSameCase = left!.solved.name === right!.solved.name || (left!.run.cases.length === 1 && right!.run.cases.length === 1);
   const nameOf = ({ run, solved }: typeof left & object) => (isSameRun ? solved.name : isSameCase || !solved.name ? run.name : `${run.name} (${solved.name})`);
   return [{ ...left!, name: nameOf(left!) }, { ...right!, name: nameOf(right!) }];
+}
+
+/** Goes in front of a sentence that holds for one of several load cases of both runs, where another case can differ more. */
+function sharedCaseText(sides: Sides): string {
+  const [left, right] = sides;
+  if (left.run.runId === right.run.runId || Math.max(left.run.cases.length, right.run.cases.length) < 2 || !isSameCase(sides)) return "";
+  if (left.solved.kind === "envelope") return "Over all load cases, ";
+  return left.solved.name && left.solved.name === right.solved.name ? `For ${left.solved.name}, ` : "";
 }
 
 /** What the sentences call the two. */
@@ -404,7 +413,9 @@ function changesBetween(sides: Sides, unitSystem: UnitSystem): Pick<Comparison, 
   if (!left.run.setup || !right.run.setup) return { relation: "What was changed between them is not known.", changes: [] };
   const found = setupChangesBetween(left.run.setup, right.run.setup, unitSystem);
   const changes = found.map(({ text }) => text);
-  const { before, after } = found[0] ?? {};
+  // The pictures are not those of another load case that was changed.
+  const others = sides.flatMap(({ run, solved }) => (solved.kind === "envelope" ? [] : run.cases.filter(({ name }) => name && name !== solved.name).map(({ name }) => `Load case "${name}"`)));
+  const { before, after } = found.find(({ text }) => !others.some((label) => text.startsWith(label))) ?? {};
   const isOneCase = isSameCase(sides);
   if (!changes.length) return { relation: isOneCase ? "Nothing was changed between them." : "Nothing but the load case differs between them.", changes };
   return { relation: `Changed from ${left.run.name} to ${right.run.name}${isOneCase ? "" : ", besides the load case"}:`, changes, ...(before && after ? { own: { left: before, right: after } } : {}) };

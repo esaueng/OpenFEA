@@ -165,6 +165,25 @@ describe("two runs of each analysis", () => {
 });
 
 describe("load cases and combinations", () => {
+  test("a change of another load case is told, but is not what the pictures are of", async () => {
+    const workspace = await open("cantilever", "static_stress");
+    const [load] = activeStudyOf(workspace).loads;
+    const withFactor = (factor: number) => (study: Study) => ({
+      ...study,
+      loads: [load!, { ...load!, id: "side" }],
+      loadCases: [{ id: "down", name: "Down", enabled: true, loadIds: [load!.id] }, { id: "load:side", name: "L2", enabled: false, loadIds: ["side"] }],
+      loadCombinations: [{ id: "gust", name: "Gust", enabled: true, factors: [{ caseId: "load:side", factor }] }]
+    }) as Study;
+    edit(workspace, withFactor(0.5));
+    const { left, right } = await runTwice(workspace, withFactor(0.8));
+    const [down, gust] = left.run.cases.map(({ id }) => id) as [string, string];
+    const ofDown = compared({ left, right }, down);
+    expect(sentenceOf(ofDown, "stress")).toMatch(/^For Down, Run 1 and Run 2 are stressed the same: /);
+    expect(ofDown.changes).toEqual([expect.stringMatching(/^Load case "Gust": /)]);
+    expect(ofDown.own).toBeUndefined();
+    expect(compared({ left, right }, gust).own).toBeDefined();
+  });
+
   test("are kept one by one and compared within a run and between runs", async () => {
     const workspace = await open("cantilever", "static_stress");
     const [load] = activeStudyOf(workspace).loads;
@@ -184,10 +203,10 @@ describe("load cases and combinations", () => {
     expect(within.relation).toBe("Two cases of Run 1.");
     // 500 N and twice 250 N push the same way.
     expect(figuresOf(left.run, 2).displacement! / figuresOf(left.run, 0).displacement!).toBeCloseTo(2, 6);
-    expect(sentenceOf(compared({ left, right }, both), "displacement")).toMatch(/^Run 2 moves 3 times as far as Run 1: /);
+    expect(sentenceOf(compared({ left, right }, both), "displacement")).toMatch(/^For Both, Run 2 moves 3 times as far as Run 1: /);
     // Three times the load misses the goal at the held edge, whose stress is left out from then on.
     const ofAll = compared({ left, right }, envelope);
-    expect(sentenceOf(ofAll, "stress")).toMatch(/^Run 1 and Run 2 are not judged by the same stress: [\d.]+ against 217\.1 MPa\. With the same left out in both, Run 2 is stressed 3 times as high as Run 1: 217\.1 against [\d.]+ MPa\.$/);
+    expect(sentenceOf(ofAll, "stress")).toMatch(/^Over all load cases, Run 1 and Run 2 are not judged by the same stress: [\d.]+ against 217\.1 MPa\. With the same left out in both, Run 2 is stressed 3 times as high as Run 1: 217\.1 against [\d.]+ MPa\.$/);
     expect(ofAll.quantities.map(({ change }) => change)).toEqual([null, "+200%", null]);
     expect(ofAll.limits.map(({ text }) => text)).toEqual([
       expect.stringMatching(/^Run 2 leaves the stress at the edge of its held face out within [\d.]+ mm, Run 1 counts it in\.$/),

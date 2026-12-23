@@ -417,11 +417,15 @@ describe("load cases", () => {
       { id: "displacement", value: 0.2, units: "mm" },
       { id: "safety_factor", value: YIELD / 130, units: "" }
     ]);
-    expect(sentence(compare(loaded(1), loaded(2, 2), "SI", ["envelope", "envelope"]))).toBe("Run 2 is stressed 2 times as high as Run 1: 260 against 130 MPa.");
+    expect(sentence(compare(loaded(1), loaded(2, 2), "SI", ["envelope", "envelope"]))).toBe("Over all load cases, Run 2 is stressed 2 times as high as Run 1: 260 against 130 MPa.");
   });
 
   test("of two runs are named where they differ", () => {
     expect(sentence(compare(loaded(1), loaded(2), "SI", ["case:a", "combination:k"]))).toBe("Run 2 (Both) is stressed 3.3 times as high as Run 1 (Wind): 130 against 40 MPa.");
+  });
+
+  test("of both runs are named, because another one can differ more", () => {
+    expect(sentence(compare(loaded(1), loaded(2, 3), "SI", ["case:a", "case:a"]))).toBe("For Wind, Run 2 is stressed 3 times as high as Run 1: 120 against 40 MPa.");
   });
 
   test("that both runs have", () => {
