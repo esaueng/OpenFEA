@@ -13,6 +13,11 @@
 // pickIntentForModifiers, applyFacePick), saved as a named selection, reused by
 // a support and a load, and toggled off again. Both LODs must produce the same
 // two B-rep identities and the same persisted named selection.
+//
+// Other ways to pick: the wall and the top are clicked on a bent result over a
+// surface of its own, and the bottom is reached as the face behind the top and
+// as the one that is not in sight. Each gives the face a plain click gives.
+import type { ThreeEvent } from "@react-three/fiber";
 import * as THREE from "three";
 import type { Study } from "@openfea/schema";
 import { buildParametricPartStep } from "@openfea/step";
@@ -26,8 +31,13 @@ import {
   type StepFaceRegistry
 } from "../stepFaces";
 import { applyFacePick, EMPTY_WORKING_SELECTION, pickIntentForModifiers, resolveStepPickFaceId, workingSelectionFaceIds, type StepPickApi } from "../components/viewer/selection";
+import { facesOnLine, facesTurnedAway } from "../components/viewer/picking/partSight";
+import { eventOnPart } from "../components/viewer/picking/pickOnResult";
+import { ResultSurfaceView } from "../components/viewer/results/resultSurfaceView";
+import { partFaces, solvedFaces } from "../components/viewer/results/solvedFaces";
 import { createNamedFaceSelection, faceSelectionLookup, namedSelectionFacesFor, parseFaceSetFingerprint } from "../namedSelections";
 import { assignedFaceTintsForStudy } from "../assignedFaceTints";
+import type { SolverSurfaceMesh } from "../projectFile";
 import { getOcctImporter, stepPreviewFromBase64 } from "../stepPreview";
 import {
   readStepFileForDisplay,
@@ -55,12 +65,23 @@ type MultiPickProof = {
   afterToggleOff: string[];
 };
 
+/** The faces picked in another way than by a click on the plain part, each beside the face such a click gives. */
+type OtherPicksProof = {
+  wallOnResult: PickedFace;
+  topOnResult: PickedFace;
+  behindTop: PickedFace;
+  behindTopOnResult: PickedFace;
+  notInSight: PickedFace;
+};
+
 type LodProof = {
   triangleCount: number;
   edgeSegmentCount: number;
   wall: PickedFace;
   top: PickedFace;
+  bottom: PickedFace;
   multiPick: MultiPickProof;
+  otherPicks: OtherPicksProof;
 };
 
 export type StepSelectionScaleProof = {
@@ -132,6 +153,11 @@ export async function runStepSelectionProof(): Promise<StepSelectionProofResult>
       for (const [lod, multiPick] of [["detailed", proof.detailed.multiPick], ["balanced", proof.balanced.multiPick]] as const) {
         requireMultiPick(multiPick, wall, top, `${diameterMm} mm ${lod}`);
       }
+      requireCondition(JSON.stringify(proof.detailed.bottom) === JSON.stringify(proof.balanced.bottom), `${diameterMm} mm bottom face differed between display LODs`);
+      for (const { otherPicks, wall: wallPick, top: topPick, bottom } of [proof.detailed, proof.balanced]) {
+        const expected: OtherPicksProof = { wallOnResult: wallPick, topOnResult: topPick, behindTop: bottom, behindTopOnResult: bottom, notInSight: bottom };
+        requireCondition(JSON.stringify(otherPicks) === JSON.stringify(expected), `${diameterMm} mm other picks gave ${JSON.stringify(otherPicks)}, expected ${JSON.stringify(expected)}`);
+      }
       requireCondition(
         JSON.stringify(proof.detailed.multiPick) === JSON.stringify(proof.balanced.multiPick),
         `${diameterMm} mm multi-pick named selection differed between display LODs`
@@ -157,6 +183,8 @@ type InspectedLod = {
   edgeSegmentCount: number;
   wallPick: PickedFace;
   topPick: PickedFace;
+  bottomPick: PickedFace;
+  otherPicks: OtherPicksProof;
 };
 
 async function inspectLod(
@@ -180,7 +208,9 @@ async function inspectLod(
       triangleCount: previewTriangleCount(preview.object),
       edgeSegmentCount: previewEdgeSegmentCount(preview.object),
       wallPick: raycastFace(preview.object, registry, new THREE.Vector3(4, 0.17, 0.13), new THREE.Vector3(-1, 0, 0)),
-      topPick: raycastFace(preview.object, registry, new THREE.Vector3(0.23, 0.17, 4), new THREE.Vector3(0, 0, -1))
+      topPick: raycastFace(preview.object, registry, new THREE.Vector3(0.23, 0.17, 4), new THREE.Vector3(0, 0, -1)),
+      bottomPick: raycastFace(preview.object, registry, new THREE.Vector3(0.23, 0.17, -4), new THREE.Vector3(0, 0, 1)),
+      otherPicks: pickInOtherWays(preview.object, registry)
     };
   } finally {
     disposeObjectTree(preview.object);
@@ -200,8 +230,71 @@ function pickedLodProof(
     edgeSegmentCount: inspected.edgeSegmentCount,
     wall: inspected.wallPick,
     top: inspected.topPick,
-    multiPick: multiPickProof(inspected, study)
+    bottom: inspected.bottomPick,
+    multiPick: multiPickProof(inspected, study),
+    otherPicks: inspected.otherPicks
   };
+}
+
+/** The solver works in metres, and its surface has nodes of its own. */
+const SOLVED_SIDES = 40;
+
+/** Picks on a result that leans over by a tenth of its height, behind the top, and from where the bottom is not in sight. */
+function pickInOtherWays(preview: THREE.Group, registry: StepFaceRegistry): OtherPicksProof {
+  const part = partFaces("uploaded", registry)!;
+  const picked = (faceId: string | undefined): PickedFace => {
+    const record = faceId ? stepFaceRecordForId(registry, faceId) : undefined;
+    requireCondition(record, `another way to pick gave ${faceId ?? "no face"}`);
+    return { faceId: record.faceId, fingerprint: record.fingerprint };
+  };
+
+  const size = new THREE.Box3().setFromObject(preview).getSize(new THREE.Vector3());
+  const { scale } = registry.normalization;
+  const surfaceToDisplay = new THREE.Matrix4().makeScale(1000 * scale, 1000 * scale, 1000 * scale);
+  const displayToSurface = surfaceToDisplay.clone().invert();
+  const cylinder = new THREE.CylinderGeometry(size.x / 2, size.x / 2, size.z, SOLVED_SIDES, 4).rotateX(Math.PI / 2).applyMatrix4(displayToSurface);
+  const positions = cylinder.getAttribute("position");
+  const nodes = Array.from({ length: positions.count }, (_, node): [number, number, number] => [positions.getX(node), positions.getY(node), positions.getZ(node)]);
+  const corners = Array.from(cylinder.index!.array);
+  const surfaceMesh: SolverSurfaceMesh = {
+    id: "solved", nodes, triangles: Array.from({ length: corners.length / 3 }, (_, triangle) => corners.slice(3 * triangle, 3 * triangle + 3) as [number, number, number]),
+    nodeMap: nodes.map((_, node) => node), coordinateSpace: "solver"
+  };
+  const view = new ResultSurfaceView(surfaceMesh);
+  const field = { runId: "run", location: "node" as const, surfaceMeshRef: surfaceMesh.id, values: nodes.map(() => 0), min: 0, max: 0, units: "m" };
+  view.setDeformationScale(1);
+  view.showFields({ ...field, id: "stress", type: "stress" }, { ...field, id: "displacement", type: "displacement", vectors: nodes.map(([, , z]) => [0.1 * z, 0, 0]) });
+  view.mesh.applyMatrix4(surfaceToDisplay);
+  view.mesh.updateMatrixWorld(true);
+  const solved = solvedFaces(surfaceMesh, part, displayToSurface);
+
+  const along = (from: [number, number, number], way: [number, number, number]) => {
+    const raycaster = new THREE.Raycaster(new THREE.Vector3(...from), new THREE.Vector3(...way));
+    return { ray: raycaster.ray, intersections: raycaster.intersectObject(view.mesh) };
+  };
+  const clickResult = (from: [number, number, number], way: [number, number, number]) => {
+    const { ray, intersections } = along(from, way);
+    const event = { ...intersections[0], ray, intersections } as unknown as ThreeEvent<MouseEvent>;
+    const hit = eventOnPart(event, view.mesh, preview);
+    return picked((hit && resolveStepPickFaceId(STEP_PICK_API, registry, { object: hit.object, faceIndex: hit.faceIndex }, { preferHoleWall: false, allowExactFallback: false })) ?? undefined);
+  };
+  try {
+    // The top has moved to where the part without load has none.
+    const beside = size.x / 2 + 0.03 * size.z;
+    const down = along([0.23, 0.17, 4], [0, 0, -1]);
+    const [, behindTop] = facesOnLine(part, down.ray, () => true);
+    const [, behindTopOnResult] = [...new Set(down.intersections.map(({ faceIndex }) => solved.faceOf(faceIndex!)))];
+    return {
+      wallOnResult: clickResult([4, 0.17, 0.13], [-1, 0, 0]),
+      topOnResult: clickResult([beside, 0, 4], [0, 0, -1]),
+      behindTop: picked(behindTop),
+      behindTopOnResult: picked(behindTopOnResult),
+      notInSight: picked(facesTurnedAway(part, new THREE.Vector4(4, 4, 4, 1))[0])
+    };
+  } finally {
+    view.dispose();
+    cylinder.dispose();
+  }
 }
 
 /**
@@ -415,7 +508,8 @@ function renderProofResult(result: StepSelectionProofResult): void {
   const summary = result.scales.map((scale) => (
     `${scale.diameterMm} mm · support ${scale.supportFaceId} · load ${scale.loadFaceId} · ` +
     `triangles ${scale.detailed.triangleCount} detailed / ${scale.balanced.triangleCount} playback · ` +
-    `multi-pick ${scale.detailed.multiPick.faceIds.join(" + ")} (detailed) / ${scale.balanced.multiPick.faceIds.join(" + ")} (playback)`
+    `multi-pick ${scale.detailed.multiPick.faceIds.join(" + ")} (detailed) / ${scale.balanced.multiPick.faceIds.join(" + ")} (playback) · ` +
+    `bottom ${scale.detailed.otherPicks.behindTop.faceId} behind the top, ${scale.detailed.otherPicks.notInSight.faceId} not in sight`
   ));
   proof.textContent = [
     `STEP selection LOD proof: ${result.ok ? "PASS" : "FAIL"}`,
