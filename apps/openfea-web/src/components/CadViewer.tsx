@@ -211,7 +211,7 @@ export function CadViewer(props: CadViewerProps) {
           viewAxis={props.viewAxis}
           viewAxisSignal={props.viewAxisSignal}
         />
-        <CaptureBridge register={props.onRegisterCapture} />
+        <CaptureBridge register={props.onRegisterCapture} viewMode={effectiveViewMode} onViewReady={props.onViewReady} />
         <color attach="background" args={[viewportBackground]} />
         <ambientLight intensity={lights.ambient} />
         <directionalLight position={lights.position} intensity={lights.directional} />

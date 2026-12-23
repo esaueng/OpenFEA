@@ -29,7 +29,9 @@ async function workspace({ dynamic = false } = {}) {
     prepareBlobSaveToDisk: vi.fn(async (name: string) => ({ save: async (blob: Blob) => { saved.push({ name, blob }); } }))
   };
   const playback = { showFrame: vi.fn(), setPlaying: vi.fn((playing: boolean) => runtime.store.update((state) => patchSlice(state, "playback", { playing }))) };
-  return { ...runtime, services, saved, documents: createDocumentActions(runtime), exports: createExportController(runtime, services as never, playback) };
+  const exports = createExportController(runtime, services as never, playback);
+  exports.viewReady("results");
+  return { ...runtime, services, saved, documents: createDocumentActions(runtime), exports };
 }
 
 describe("exports", () => {
@@ -51,6 +53,63 @@ describe("exports", () => {
     await exports.exportPng();
     expect(saved.map((file) => file.name)).toEqual([expect.stringMatching(/stress.*\.png$/)]);
     expect(store.getState().exports.png).toEqual({ busy: false, error: null });
+  });
+
+  describe("while the result is hidden", () => {
+    /** The view follows the store some frames later, as the 3D scene does. */
+    async function hidden(follows = true) {
+      const context = await workspace();
+      const { store, exports } = context;
+      store.update((state) => patchSlice(state, "viewer", { viewMode: "model" }));
+      exports.viewReady("model");
+      let inScene = "model";
+      let frames = 0;
+      vi.stubGlobal("requestAnimationFrame", (callback: () => void) => {
+        frames += 1;
+        if (follows && frames === 5) exports.viewReady(inScene = store.getState().viewer.viewMode);
+        setTimeout(callback);
+      });
+      const taken: string[] = [];
+      exports.registerViewerCapture(async () => { taken.push(inScene); return PNG; });
+      return { ...context, taken };
+    }
+
+    test("a PNG shows the result again and waits until it is in the scene", async () => {
+      const { store, exports, saved, taken } = await hidden();
+      await exports.exportPng();
+      expect(store.getState().viewer.viewMode).toBe("results");
+      expect(store.getState().exports.png.error).toBeNull();
+      expect(taken).toEqual(["results"]);
+      expect(saved).toHaveLength(1);
+      vi.unstubAllGlobals();
+    });
+
+    test("so does a report", async () => {
+      const { store, exports, services } = await hidden();
+      let viewMode: string | undefined;
+      services.captureResultViews.mockImplementation(async () => { viewMode = store.getState().viewer.viewMode; return {}; });
+      await exports.generateReport();
+      expect(store.getState().exports.report.error).toBeNull();
+      expect(viewMode).toBe("results");
+      vi.unstubAllGlobals();
+    });
+
+    test("a scene that was still on its way to the part gives no picture", async () => {
+      const { store, exports, saved } = await workspace();
+      exports.registerViewerCapture(async () => { exports.viewReady("model"); return PNG; });
+      await exports.exportPng();
+      expect(saved).toEqual([]);
+      expect(store.getState().exports.png.error).toBe("The 3D view changed before the image was taken. Export it again.");
+    });
+
+    test("a view that does not follow gives no picture of the bare part", async () => {
+      const { store, exports, saved, taken } = await hidden(false);
+      await exports.exportPng();
+      expect(taken).toEqual([]);
+      expect(saved).toEqual([]);
+      expect(store.getState().exports.png.error).toContain("did not switch to the result");
+      vi.unstubAllGlobals();
+    });
   });
 
   test("without a drawn view the export fails with what to do", async () => {

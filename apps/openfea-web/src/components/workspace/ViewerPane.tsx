@@ -123,7 +123,8 @@ function viewerHandlers({ viewer, selection, playback, exports }: Workspace) {
     },
     onResultRenderBoundsChange: (renderBounds) => viewer.setViewer({ renderBounds }),
     onViewerInteractionChange: playback.setViewerInteracting,
-    onRegisterCapture: exports.registerViewerCapture
+    onRegisterCapture: exports.registerViewerCapture,
+    onViewReady: exports.viewReady
   } satisfies Partial<ViewerProps>;
 }
 

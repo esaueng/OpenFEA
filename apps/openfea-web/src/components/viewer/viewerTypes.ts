@@ -96,6 +96,8 @@ export interface CadViewerProps extends Partial<LegendScaleActions> {
   onRegisterCapture?: (capture: (() => Promise<string>) | null) => void;
 }
 
+  /** The scene holds what this view shows, so a capture has it. */
+  onViewReady?: (viewMode: ViewMode) => void;
 export type ModelSelectionHit = { face: DisplayFace; point: [number, number, number]; payloadObject?: PayloadObjectSelection; snapResult?: SnapResult | null };
 export type ModelPickHandlers = {
   onPointerMove?: (event: ThreeEvent<PointerEvent>) => void;

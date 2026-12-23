@@ -1,6 +1,7 @@
 import { addAfterEffect, useThree } from "@react-three/fiber";
-import { useEffect } from "react";
+import { useEffect, useLayoutEffect } from "react";
 import * as THREE from "three";
+import type { ViewMode } from "../../../workspaceViewTypes";
 import { CAMERA_EPSILON, cameraDistanceForBounds, fitOrthographicCamera, ISO_CAMERA_DIRECTION, ISO_CAMERA_UP } from "../camera/cameraPoses";
 
 // Report figures land on a white PDF page, so captures re-render on white with a
@@ -8,8 +9,14 @@ import { CAMERA_EPSILON, cameraDistanceForBounds, fitOrthographicCamera, ISO_CAM
 export const REPORT_CAPTURE_BACKGROUND = "#ffffff";
 export const REPORT_CAPTURE_FIT_MARGIN = 1.12;
 
-export function CaptureBridge({ register }: { register?: (capture: (() => Promise<string>) | null) => void }) {
+export function CaptureBridge({ register, viewMode, onViewReady }: {
+  register?: (capture: (() => Promise<string>) | null) => void;
+  viewMode: ViewMode;
+  onViewReady?: (viewMode: ViewMode) => void;
+}) {
   const { camera, gl, invalidate, scene } = useThree();
+  // Runs once the scene of this view is built, which can be frames after the store changed.
+  useLayoutEffect(() => { onViewReady?.(viewMode); }, [onViewReady, viewMode]);
   useEffect(() => {
     if (!register) return undefined;
     // This Canvas renders on demand. Reading it immediately after a React state

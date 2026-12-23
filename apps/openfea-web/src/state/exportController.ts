@@ -6,6 +6,7 @@ import { pngDataUrlToBlob, suggestedResultPngFilename } from "../report/resultPn
 import type { SelectedResultExportFormat, SelectedResultExportInput, SelectedResultState } from "../report/selectedResultExport";
 import { rebaseSafetyFactorSummary } from "../safetyFactorBasis";
 import { buildOpenFeaCoreModelForStudy } from "@openfea/core-adapter";
+import type { ViewMode } from "../workspaceViewTypes";
 import type { PlaybackController } from "./playbackController";
 import type { ResultData, ResultSession } from "./resultSession";
 import { errorMessage, say, type WorkspaceRuntime } from "./runtime";
@@ -17,6 +18,7 @@ import { isSolverRunning, patchSlice, sessionOf, studyOf, type ExportState, type
 export const STALE_RESULTS_EXPORT_MESSAGE = "These results are outdated: the study changed since the last run. Re-run the simulation before generating a report or export.";
 const LARGE_VIEWER_BYTES = 50 * 1024 * 1024;
 const BOUNDARY_VIEW_TIMEOUT_MS = 10_000;
+const MAX_FRAMES_TO_SHOW_RESULT = 120;
 const exportTools = () => import("./exportTools");
 
 export type ExportController = ReturnType<typeof createExportController>;
@@ -38,6 +40,7 @@ export function createExportController(runtime: WorkspaceRuntime, services: Expo
   // Report figures and PNG exports read the same canvas, one at a time.
   const captureQueue = createCaptureQueue();
   let viewerCapture: ViewerCapture | null = null;
+  let viewInScene: ViewMode | null = null;
   let boundaryViewWaiters: Array<() => void> = [];
 
   type ExportKind = "report" | "png" | "html" | "data";
@@ -69,6 +72,19 @@ export function createExportController(runtime: WorkspaceRuntime, services: Expo
     return state.document.activeStudyId === study.id && sessionOf(state)?.runId === session.runId && sessionOf(state)?.data?.summary === data.summary;
   }
 
+  /** Brings a hidden result back: its pictures are taken from the view. */
+  function showResult(): void {
+    store.update((state) => (select.resultOnPart(state) ? patchSlice(state, "viewer", { viewMode: "results" }) : state));
+  }
+
+  /** The scene follows the store some frames later. A picture taken before shows the part alone. */
+  async function resultInScene(): Promise<void> {
+    for (let frame = 0; viewInScene !== "results" && store.getState().viewer.viewMode === "results"; frame += 1) {
+      if (frame === MAX_FRAMES_TO_SHOW_RESULT) throw new Error("The 3D view did not switch to the result. Wait for it to respond, then export again.");
+      await nextAnimationFrame();
+    }
+  }
+
   /** The export's busy flag, failure text and usage events around `work`, which returns the message for a saved file. */
   async function runExport<Kind extends ExportKind>(kind: Kind, busy: ExportState[Kind]["busy"], idle: ExportState[Kind]["busy"], failureMessage: string, work: () => Promise<string | null>): Promise<void> {
     patchExport(kind, { busy, error: null } as Partial<ExportState[Kind]>);
@@ -94,6 +110,11 @@ export function createExportController(runtime: WorkspaceRuntime, services: Expo
       viewerCapture = capture;
     },
 
+    /** The scene of the viewer holds what this view shows. */
+    viewReady(viewMode: ViewMode): void {
+      viewInScene = viewMode;
+    },
+
     /** The viewer has drawn the model itself, so a boundary-conditions figure can be taken. */
     modelViewReady(): void {
       const waiters = boundaryViewWaiters;
@@ -102,6 +123,7 @@ export function createExportController(runtime: WorkspaceRuntime, services: Expo
     },
 
     async exportPng(): Promise<void> {
+      showResult();
       const before = store.getState();
       const missingMessage = "Open a rendered result field before exporting a PNG.";
       if (!select.activeResultSelection(before).scalarField || before.viewer.viewMode !== "results") return patchExport("png", { error: missingMessage });
@@ -122,15 +144,17 @@ export function createExportController(runtime: WorkspaceRuntime, services: Expo
         if (target === "cancelled") return null;
         const png = await captureQueue.enqueue(async () => {
           if (!viewerCapture) throw new Error("The 3D result view is still loading. Wait for it to appear, then export again.");
+          await resultInScene();
           if (playing) {
             // One frame commits the paused scene, the next has it drawn.
             await nextAnimationFrame();
             await nextAnimationFrame();
           }
-          if (!isOnScreen(shown) || store.getState().viewer.viewMode !== "results" || nameOfView() !== suggestedName) {
-            throw new Error("The 3D view changed before the image was taken. Export it again.");
-          }
-          return viewerCapture();
+          const isView = isOnScreen(shown) && store.getState().viewer.viewMode === "results" && nameOfView() === suggestedName;
+          const png = isView ? await viewerCapture() : null;
+          // The scene can still have been on its way to another view.
+          if (!png || viewInScene !== "results") throw new Error("The 3D view changed before the image was taken. Export it again.");
+          return png;
         });
         await target.save(pngDataUrlToBlob(png));
         return `Exported ${suggestedName}.`;
@@ -205,6 +229,7 @@ export function createExportController(runtime: WorkspaceRuntime, services: Expo
       if (isSolverRunning(state)) return patchExport("report", { error: "Wait for the active solve to finish before generating a report." });
       const shown = exportable("report", "Run a simulation before generating a report.");
       if (!shown) return;
+      showResult();
       const generatedAt = new Date();
       await runExport("report", true, false, "Could not generate the simulation report.", async () => {
         const { buildReportData, suggestedReportFilename } = await exportTools();
@@ -256,8 +281,9 @@ export function createExportController(runtime: WorkspaceRuntime, services: Expo
     const { study, displayModel, data } = shown;
     const setViewer = (patch: Partial<WorkspaceState["viewer"]>) => store.update((state) => patchSlice(state, "viewer", patch));
     // Set in its turn: a PNG export still ahead in the queue shows the view as the user has it, section cut included.
-    const inReportView = <T>(photograph: () => Promise<T>) => captureQueue.enqueue(() => {
+    const inReportView = <T>(photograph: () => Promise<T>) => captureQueue.enqueue(async () => {
       store.update((state) => patchSlice(state, "exports", { capturing: true }));
+      if (viewerCapture) await resultInScene();
       return photograph();
     });
     try {

@@ -109,6 +109,14 @@ describe("viewer scene", () => {
     expect(worldBounds((object) => isDrawn(object) && !isResult(object)).isEmpty()).toBe(true);
   });
 
+  test("tells that a view is ready once its scene is built, which is what a picture waits for", async () => {
+    const drawnWhenReady: Array<[string, boolean]> = [];
+    const onViewReady = (viewMode: string) => drawnWhenReady.push([viewMode, scene ? !worldBounds(isResult).isEmpty() : false]);
+    scene = await mountScene(sceneFor({ displayModel: cantileverDisplayModel, onViewReady }));
+    await scene.render(sceneFor({ ...results, onViewReady }));
+    expect(drawnWhenReady).toEqual([["model", false], ["results", true]]);
+  });
+
   test("asks for a new view only when the part changes or the user does", () => {
     const fitRequest = (props: Partial<Props>) => {
       const { contentFitKey, signal, viewAxisSignal } = findElement(sceneFor({ displayModel: cantileverDisplayModel, ...props }), BoundsCameraReset)!.props;
