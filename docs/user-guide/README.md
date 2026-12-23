@@ -220,14 +220,16 @@ face from the list under **Choose a face**. Supports and loads work the same way
   several. **Remove** is in the **⋯** menu.
 - A size is never filled in for you. Until you type it, the arrow is dashed, the
   outline asks for it and the study does not run. Escape in the empty field takes
-  the new support or load back.
+  the new support or load back, as long as you changed nothing else about it.
 - While its form is open, a box with the same size and direction stands at its
-  arrow. Beside it you read what the size means, such as **about 153 kg**.
+  arrow. Beside it you read what the size means, such as **about 153 kg**. On a
+  phone it stands below the part, in place of the view buttons.
 - To add a face, Ctrl-click it (⌘-click on macOS) or use **Add a face**. The same
   click or the × at its name takes it off; one face has to stay. A plain click
   opens the card of the face, with **Move … here**.
 - Another **Type** keeps the size only where the number means the same. A force
-  becomes a remote force with its size; as a pressure it asks for a new one.
+  becomes a remote force with its size; as a pressure it asks for a new one. A
+  type that acts on one face takes the other faces off, and says so.
 
 A support says in its form which directions it holds.
 
@@ -267,6 +269,8 @@ needs at least one of the two.
 
 - The form and every row say what the solver does with the value: a pressure
   shows the total force it makes, a force shows its average pressure.
+- Two loads that are the same, on the same faces and in the same load case, both
+  count. The form and the list say so.
 - A payload mass asks for the body the part carries: click it. A body force, a
   temperature and heat generation act on the whole part.
 - A direction is a side of the face, a global axis, or any direction you give as
