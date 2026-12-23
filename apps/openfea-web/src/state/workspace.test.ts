@@ -847,7 +847,7 @@ describe("a project file", () => {
     await workspace.persistence.flush();
     const { workspace: reloaded, solver } = await reload();
     expect(studyNote(reloaded)).toBe("Results from file");
-    expect(project(reloaded).runHistory).toEqual([{ ...runRecord, importedFromFile: true }]);
+    expect(project(reloaded).runHistory).toEqual([{ ...runRecord, number: 1, importedFromFile: true }]);
     await vi.waitFor(() => expect(sessionFor(reloaded)?.data?.summary.provenance).toMatchObject({ kind: "opencae_core_fea", importedFromFile: true }));
     await solve(reloaded, solver, 5);
     expect(studyNote(reloaded)).toBe("Results current");

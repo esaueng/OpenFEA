@@ -84,12 +84,28 @@ export function withRunRecord(project: Project, record: RunHistoryRecord): Proje
 /** Keeps the newest records of each study. `records` run from oldest to newest. */
 export function withRunHistory(project: Project, records: readonly RunHistoryRecord[]): Project {
   const kept = new Map<string, number>();
-  const newestFirst = [...records].reverse().filter(({ studyId }) => {
+  const newestFirst = numbered(records).reverse().filter(({ studyId }) => {
     const count = (kept.get(studyId) ?? 0) + 1;
     kept.set(studyId, count);
     return count <= RUN_HISTORY_LIMIT;
   });
   return { ...project, runHistory: newestFirst.reverse() };
+}
+
+/** Runs of an earlier version have no number, and get one by their order when they are read. */
+export function withRunNumbers(project: Project): Project {
+  return project.runHistory?.length ? { ...project, runHistory: numbered(project.runHistory) } : project;
+}
+
+/** A number is never given twice in a study, also when a file does. */
+function numbered(records: readonly RunHistoryRecord[]): RunHistoryRecord[] {
+  const last = new Map<string, number>();
+  return records.map((record) => {
+    const next = (last.get(record.studyId) ?? 0) + 1;
+    const number = Math.max(next, record.number ?? next);
+    last.set(record.studyId, number);
+    return number === record.number ? record : { ...record, number };
+  });
 }
 
 /**

@@ -2,6 +2,7 @@ import { projectForStorage, safeParseLocalProject } from "@openfea/schema";
 import type { DisplayModel, Project } from "@openfea/schema";
 import { parseDisplayModel, parseUiSnapshot, type AutosavedWorkspace, type WorkspaceUiSnapshot } from "../appPersistence";
 import { resultBundlesByStudy, type LocalResultBundle } from "../projectFile";
+import { withRunNumbers } from "../runHistory";
 import { refreshSampleGeometry } from "../sampleGeometryMigration";
 import { HISTORY_LIMIT, resolveActiveStudyId, studyById, type HistoryEntry } from "./projectDocument";
 import { resultSessionReducer, sessionRef, type ResultSessionRef, type ResultSessions } from "./resultSession";
@@ -162,10 +163,10 @@ export function restoredWorkspaceState(record: ProjectRecord, bundles: Record<st
   const { ui } = record;
   const refreshed = refreshSampleGeometry(record.project, record.displayModel);
   const { project, correction } = refreshed;
-  const refreshHistory = (entries: readonly HistoryEntry[]) => entries.map((entry) => ({ ...entry, project: refreshSampleGeometry(entry.project).project }));
+  const refreshHistory = (entries: readonly HistoryEntry[]) => entries.map((entry) => ({ ...entry, project: withRunNumbers(refreshSampleGeometry(entry.project).project) }));
   const displayModel = refreshed.displayModel ?? record.displayModel;
   const state = initialWorkspaceState({
-    document: { project, displayModel, activeStudyId: record.activeStudyId, undo: refreshHistory(record.undo), redo: refreshHistory(record.redo), lastChange: "" },
+    document: { project: withRunNumbers(project), displayModel, activeStudyId: record.activeStudyId, undo: refreshHistory(record.undo), redo: refreshHistory(record.redo), lastChange: "" },
     navigation: { homeRequested: ui.homeRequested, activeStep: ui.activeStep, openEntry: null },
     selection: { primaryFaceId: ui.selectedFaceId, loadPoint: ui.selectedLoadPoint, payloadObject: ui.selectedPayloadObject },
     drafts: { sampleModel: ui.sampleModel, sampleAnalysisType: ui.sampleAnalysisType },

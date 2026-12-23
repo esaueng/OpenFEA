@@ -1,5 +1,5 @@
 import type { DisplayModel, Project, Study } from "@openfea/schema";
-import { withRunHistory } from "../runHistory";
+import { withRunHistory, withRunNumbers } from "../runHistory";
 import { studyHasGeneratedMesh } from "../runReadiness";
 import { meshInputsSignature } from "./runInputs";
 
@@ -30,7 +30,7 @@ export interface DocumentState {
 export const EMPTY_DOCUMENT: DocumentState = { project: null, displayModel: null, activeStudyId: null, undo: [], redo: [], lastChange: "" };
 
 export function openDocument(project: Project, displayModel: DisplayModel, activeStudyId?: string | null): DocumentState {
-  return { project, displayModel, activeStudyId: resolveActiveStudyId(project, activeStudyId), undo: [], redo: [], lastChange: "" };
+  return { project: withRunNumbers(project), displayModel, activeStudyId: resolveActiveStudyId(project, activeStudyId), undo: [], redo: [], lastChange: "" };
 }
 
 /** The requested study when the project has it, otherwise its first study. */

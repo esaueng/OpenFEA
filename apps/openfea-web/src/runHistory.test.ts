@@ -3,7 +3,7 @@ import { ProjectSchema, RUN_HISTORY_LIMIT } from "@openfea/schema";
 import type { Project, ResultSummary, RunHistoryRecord, RunVariantResult, Study } from "@openfea/schema";
 import { openLocalProjectPayload } from "./localProjectFactory";
 import { buildLocalProjectFile } from "./projectFile";
-import { comparableStudies, createRunRecord, runFigures, runHistoryRow, runHistoryTable, runRecordsOf, withRunRecord } from "./runHistory";
+import { comparableStudies, createRunRecord, runFigures, runHistoryRow, runHistoryTable, runRecordsOf, withRunNumbers, withRunRecord } from "./runHistory";
 import { computedResults, sampleProject } from "./state/testSupport";
 
 const { project, displayModel, study } = await sampleProject();
@@ -126,5 +126,37 @@ describe("the table", () => {
     const row = runHistoryRow(runRecordsOf(both, other.id)[0]!, runRecordsOf(both, study.id)[0], columns, "SI");
     expect(row.cells[0]).toEqual({ value: "200", change: "+100%" });
     expect(row.setupChanges).toEqual(["L1: Force 1,000 N → Force 2,000 N"]);
+  });
+});
+
+describe("the number of a run", () => {
+  const other = { ...study, id: "study-other", name: "Steel" } as Study;
+  const numbers = (target: Project) => target.runHistory!.map(({ runId, number }) => [runId, number]);
+
+  test("is counted in its study", () => {
+    const current = withRecords(recordOf("run-1", 1), recordOf("other-1", 1, { nextStudy: other }), recordOf("run-2", 1));
+    expect(numbers(current)).toEqual([["run-1", 1], ["other-1", 1], ["run-2", 2]]);
+  });
+
+  test("stays when the oldest runs go", () => {
+    let current = project;
+    for (let run = 1; run <= RUN_HISTORY_LIMIT + 3; run += 1) current = withRunRecord(current, recordOf(`run-${run}`, run));
+    expect([numbers(current)[0], numbers(current).at(-1)]).toEqual([["run-4", 4], [`run-${RUN_HISTORY_LIMIT + 3}`, RUN_HISTORY_LIMIT + 3]]);
+    expect(numbers(withRunNumbers(current))).toEqual(numbers(current));
+  });
+
+  test("is given by the order to runs of an earlier version, and never twice", () => {
+    const old = { ...project, runHistory: [recordOf("run-a", 1), recordOf("run-b", 1)] };
+    expect(numbers(withRunNumbers(old))).toEqual([["run-a", 1], ["run-b", 2]]);
+    const twice = { ...project, runHistory: [recordOf("run-a", 1, { patch: { number: 4 } }), recordOf("run-b", 1, { patch: { number: 4 } }), recordOf("run-c", 1)] };
+    expect(numbers(withRunNumbers(twice))).toEqual([["run-a", 4], ["run-b", 5], ["run-c", 6]]);
+    expect(withRunNumbers(project)).toBe(project);
+  });
+
+  test("is kept by the project file, and a file without it opens", () => {
+    const saved = withRecords(recordOf("run-1", 60));
+    expect(ProjectSchema.parse(JSON.parse(JSON.stringify(saved))).runHistory![0]!.number).toBe(1);
+    const { number: _number, ...old } = saved.runHistory![0]!;
+    expect(ProjectSchema.parse({ ...project, runHistory: [old] }).runHistory).toEqual([old]);
   });
 });

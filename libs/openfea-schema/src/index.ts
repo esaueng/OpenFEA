@@ -1064,6 +1064,8 @@ export const RunHistoryRecordSchema = z.object({
   version: z.literal(1),
   runId: boundedId,
   studyId: boundedId,
+  /** Its place among all runs of the study, from 1, which its name is made of. Absent in files of earlier versions. */
+  number: z.number().int().positive().optional(),
   finishedAt: shortText,
   /** The load case, combination or envelope that the figures belong to, when the run solved several. */
   caseName: shortText.optional(),
