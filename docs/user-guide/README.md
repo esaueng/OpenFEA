@@ -170,7 +170,8 @@ goes away when its gap is closed. **2 missing** beside the question lists all th
 is still to do. Choose one to go there; a row that says **Hold it there too**
 does it at once. **Results** shows the same list before a run, with the loads,
 what holds the part and the mesh the run will use. The loads of one load case are
-added up as arrows, so equal loads from opposite sides cancel out.
+added up as arrows, each times its factor, so equal loads from opposite sides
+cancel out.
 
 ### Pick a face
 
@@ -469,9 +470,8 @@ until you run the study again.
 
 The table is about the load case or combination that the part shows, and for the
 envelope about the one with the highest stress that is judged. Another can be
-chosen there. A combination has only the line of its own run. After a change of
-the setup the meshes of the last check stay in the table, but are no longer
-compared with the run until you check again.
+chosen there. After a change of the setup the meshes of the last check stay in
+the table, but are no longer compared with the run until you check again.
 
 For the whole part the check follows the largest movement and stress, and the
 movement at a point if you give one. For each it says whether the value
@@ -481,9 +481,9 @@ at a support edge or a sharp inside corner cannot settle, and the check says so.
 When the three meshes are too alike to judge, as on a part with engraved text,
 it says so and what to do instead.
 It uses the presets without your typed or local sizes, and does not change the
-study's mesh or results. The check counts for that load case only, not for a
-combination or the envelope, and it is out of date once anything but the mesh
-changes: a load, a support, a material and its properties, the geometry, a
+study's mesh or results. The check counts for that load case or combination only,
+and it is out of date once anything but the mesh changes: a load or its factor, a
+support, a material and its properties, the geometry, a
 connection or a solver setting. The [answer](#the-answer) goes by the last two
 meshes: they agree when the largest movement differs by no more than 2% and the
 stress it judges by no more than 5%, and the run is that close to the finest one.
@@ -506,9 +506,9 @@ The defaults suit most studies. What can be changed:
   memory without losing peaks. When the frames of a run do not fit in memory,
   fewer are stored; the run is not cut short.
 
-A nonlinear study takes longer, solves every case and combination on its own,
-and its results cannot be scaled: twice the load no longer gives twice the
-result.
+A nonlinear study takes longer, and its results cannot be scaled: twice the load
+no longer gives twice the result. A combination is always solved with its own
+loads times their factors, never added up from other results.
 
 ### Goal
 
@@ -544,7 +544,7 @@ combinations:
 | Answer | Means |
 | - | - |
 | **Yes** | Every goal is met, the forces balance, the equations are solved, finer meshes agree, and no place is open |
-| **Probably** | Every goal is met on this mesh and nothing speaks against it, but one thing is not shown yet. The strip names it and offers it, for example **Check with finer meshes** |
+| **Probably** | Every goal is met on this mesh and nothing speaks against it, but one thing is not shown yet. The strip names it and offers it, for example **Check with finer meshes**, or a load that is in no load case and was not solved |
 | **No** | A goal is missed. The strip names the value and the load case |
 | **Undecided** | The run cannot tell: one place has no settled stress, the mesh is too coarse, the forces do not balance, or an earlier version saved the result |
 
