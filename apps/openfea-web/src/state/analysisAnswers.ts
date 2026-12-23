@@ -8,10 +8,10 @@ import { resolveSafetyFactorBasis } from "../safetyFactorBasis";
 import { formatResultNumber } from "../unitDisplay";
 import {
   analysisGoalOf, definitionFor, distanceFromBand, roundedUp, sharedChecks,
-  type AnalysisButton, type AnalysisCheck, type CheckState, type DefinedCheck, type GoalKey, type HardLimit, type HeldValue, type SolvedRun, type SpokenGoal, type Verdict
+  type AnalysisButton, type AnalysisCheck, type CheckState, type DefinedCheck, type GoalKey, type GoalMoment, type HardLimit, type HeldValue, type SolvedRun, type SpokenGoal, type Verdict
 } from "./analysisDefinitions";
 import { forCase, type AnswerKind, type AnswerPlace, type GoalState } from "./answer";
-import { finerMeshLabel, finerMeshSizing } from "./meshCommands";
+import { MESH_PRESETS, finerMeshLabel, finerMeshSizing } from "./meshCommands";
 import { meshRoom, secondMesh } from "./meshRoom";
 import type { ResultData } from "./resultSession";
 import { setupFingerprint } from "./runInputs";
@@ -26,16 +26,32 @@ export interface GoalReason {
   buttons: readonly AnalysisButton[];
 }
 
-/** One thing that is asked, at the load case that does worst by it. */
-export interface AnalysisGoal {
+/** One value that is held against a goal: of a band every natural frequency, of any other goal the only one. */
+export interface GoalReading extends GoalMoment {
+  value: number;
+  state: GoalState;
+  /** How far it lies on the good side of what is asked; below zero on the bad one. */
+  distance: number;
+}
+
+/** One thing that is asked, at the load case that does worst by it. Values are in the units of the stored goal. */
+export interface AnalysisGoal extends GoalMoment {
   key: GoalKey;
-  /** In the units of the stored goal; absent where the run has none. */
+  label: string;
+  /** Absent where the run has none that means anything. */
   value?: number;
   found: string;
   asked: string;
   state: GoalState;
   verdict: Verdict;
+  /** Whether this goal makes the word of the answer. */
+  decides: boolean;
   place: AnswerPlace;
+  readings: GoalReading[];
+  /** The deciding value on both meshes, the coarser one first; empty where there is one mesh only. */
+  meshes: Array<{ nodes: number; value: number }>;
+  /** What each load case gives, the worst first; empty where there is only one. */
+  cases: Array<{ variantId: string; caseName: string; value?: number; found: string; state: GoalState }>;
   /** What made the word comes first. A miss that nothing can turn has none. */
   reasons: GoalReason[];
 }
@@ -55,6 +71,8 @@ export interface AnalysisAnswer {
   /** The study stores no goal, so the starting one applies. */
   isStartingGoal: boolean;
   goals: AnalysisGoal[];
+  /** The figures are those of no state the part can be in, so none is shown. */
+  figuresAreUnreal: boolean;
   /** The lines of "Can it be trusted?". One that lowers a goal is never settled. */
   checks: AnalysisCheck[];
 }
@@ -80,7 +98,7 @@ export function analysisAnswerFor(input: AnalysisAnswerInput): AnalysisAnswer | 
   const { study, result } = input;
   const goal = analysisGoalOf(study);
   const answer = (kind: AnswerKind, word: string, rest: Partial<AnalysisAnswer>): AnalysisAnswer => ({
-    kind, word, sentence: "", line: "", reasons: [], buttons: [], goal, isStartingGoal: study.type !== "unsupported" && !study.goal, goals: [], checks: [], ...rest
+    kind, word, sentence: "", line: "", reasons: [], buttons: [], goal, isStartingGoal: study.type !== "unsupported" && !study.goal, goals: [], figuresAreUnreal: false, checks: [], ...rest
   });
   if (!result) return study.type === "static_stress" || study.type === "unsupported" ? null : answer("not_run", "Not run yet", { buttons: [{ action: { id: "run" }, label: "Run simulation" }] });
   const definition = definitionFor(study, result.summary);
@@ -90,7 +108,7 @@ export function analysisAnswerFor(input: AnalysisAnswerInput): AnalysisAnswer | 
   const tier = classifyResultProvenance(result.summary.provenance);
   if (tier !== "production_fea" && tier !== "imported_file") {
     const chip = resultTierChip(result.summary.provenance);
-    return answer("about", chip.label, { sentence: definition.plain(runs[0]!)[0], line: chip.description, reasons: [chip.description], buttons: [{ action: { id: "run" }, label: "Run simulation" }] });
+    return answer("about", chip.label, { sentence: definition.plain(runs[0]!)[0], line: chip.description, reasons: [chip.description], goals: askedOf(definition, goal).map((key) => unjudged(definition, key, runs[0]!)), buttons: [{ action: { id: "run" }, label: "Run simulation" }] });
   }
   const judged = judge(definition, runs, comparisonFor(input), unopenedCases(result));
   if (!result.outdatedBy) return answer(judged.kind, judged.word, judged);
@@ -98,14 +116,19 @@ export function analysisAnswerFor(input: AnalysisAnswerInput): AnalysisAnswer | 
     sentence: result.outdatedBy,
     line: `Before the change: ${[judged.word && `${judged.word}.`, judged.sentence].filter(Boolean).join(" ")}`,
     buttons: [{ action: { id: "run_again" }, label: "Run again" }],
-    goals: judged.goals.map((item) => ({ ...item, state: "open", reasons: [] })),
+    figuresAreUnreal: judged.figuresAreUnreal,
+    goals: judged.goals.map((item) => ({
+      ...item, state: "open", reasons: [],
+      readings: item.readings.map((reading) => ({ ...reading, state: "open" })),
+      cases: item.cases.map((solved) => ({ ...solved, state: "open" }))
+    })),
     checks: judged.checks
   });
 }
 
 /* ---- The rule ---- */
 
-type Judged = Pick<AnalysisAnswer, "kind" | "word" | "sentence" | "line" | "reasons" | "buttons" | "goals" | "checks">;
+type Judged = Pick<AnalysisAnswer, "kind" | "word" | "sentence" | "line" | "reasons" | "buttons" | "goals" | "figuresAreUnreal" | "checks">;
 
 interface JudgedRun {
   run: SolvedRun;
@@ -116,40 +139,63 @@ interface JudgedRun {
 /** The run of another mesh a case can be compared with. */
 type Comparison = (run: SolvedRun, isWorstCase: boolean) => ReturnType<typeof secondMesh>;
 
-interface JudgedGoal extends AnalysisGoal {
+interface JudgedGoal extends Omit<AnalysisGoal, "decides" | "cases"> {
   run: SolvedRun;
   met: boolean;
   spoken: SpokenGoal;
-  /** The largest difference between the two meshes, where there are two. */
-  change?: number;
+  /** The value that decides, where it is compared with the one of another mesh. */
+  compared?: Reading;
+  /** What the other mesh says of a miss. */
+  otherMesh: string;
 }
+
+const askedOf = (definition: AnalysisDefinition, goal: StudyGoal) => (Object.keys(definition.goals) as GoalKey[]).filter((key) => goal[key] !== undefined);
+
+function askedText(definition: AnalysisDefinition, key: GoalKey, { goal, unitSystem }: SolvedRun): string {
+  const limit = goal[key]!;
+  const { text } = definition.goals[key]!;
+  return typeof limit === "number" ? text(limit, unitSystem) : `${formatResultNumber(limit[0])} and ${text(limit[1], unitSystem)}`;
+}
+
+/** A goal that these figures cannot be held against. */
+const unjudged = (definition: AnalysisDefinition, key: GoalKey, run: SolvedRun): AnalysisGoal => ({
+  key, label: definition.goals[key]!.label, found: "Not judged", asked: askedText(definition, key, run), state: "open", verdict: "undecided", decides: false, place: {}, reasons: [], readings: [], meshes: [], cases: []
+});
 
 function judge(definition: AnalysisDefinition, runs: readonly SolvedRun[], compare: Comparison, unopened: readonly DefinedCheck[]): Judged {
   const cases = runs.map((run): JudgedRun => {
     const own = definition.checks(run);
-    const checks = [...own, ...sharedChecks(run).filter(({ id }) => own.every((check) => check.id !== id)), ...unopened];
+    const checks = [...own, ...sharedChecks(run, definition.hardLimit?.(run)?.isUnreal).filter(({ id }) => own.every((check) => check.id !== id)), ...unopened];
     return { run, checks, concern: checks.find(({ state }) => state === "concern") };
   });
-  const keys = (Object.keys(definition.goals) as GoalKey[]).filter((key) => runs[0]!.goal[key] !== undefined);
+  const keys = askedOf(definition, runs[0]!.goal);
   const stop = cases.flatMap(({ run, concern }) => {
     const limit = definition.hardLimit?.(run);
     return limit ? [{ ...limit, concern }] : [];
   }).sort((left, right) => RANK[right.kind] - RANK[left.kind])[0];
   // Every case is asked, and the one that does worst answers.
-  const inAllCases = stop?.isUnreal ? [] : keys.map((key) => {
+  const figuresAreUnreal = stop?.isUnreal === true;
+  const inAllCases = figuresAreUnreal ? [] : keys.map((key) => {
     const worst = worstRunFor(definition, key, runs);
     const worstFirst = [...cases].sort((left, right) => Number(right.run === worst) - Number(left.run === worst));
     return worstFirst.map((solved) => judgeGoal(definition, key, solved, compare(solved.run, solved.run === worst), solved.run === worst)).sort(byWeight);
   });
   const goals = inAllCases.map(([first]) => first!);
-  const checks = [meshCheck(definition, keys, runs, compare, inAllCases.flat()), ...mergedChecks(cases, inAllCases.flat())];
-  const result = { goals: goals.map(({ run: _run, met: _met, spoken: _spoken, change: _change, ...item }) => item), checks };
   const [top] = [...goals].sort(byWeight);
-
   // What the numbers miss for certain is missed, whatever cannot be told about the limit.
-  if (stop && !(stop.kind === "undecided" && top?.verdict === "no")) return { ...result, ...stoppedBy(stop) };
+  const stops = stop !== undefined && !(stop.kind === "undecided" && top?.verdict === "no");
+  const result = {
+    figuresAreUnreal,
+    goals: figuresAreUnreal ? keys.map((key) => unjudged(definition, key, runs[0]!)) : inAllCases.map((solved): AnalysisGoal => {
+      const { run: _run, met: _met, spoken: _spoken, compared: _compared, otherMesh: _otherMesh, ...item } = solved[0]!;
+      return { ...item, decides: solved[0] === top && !stops, cases: casesOf(solved) };
+    }),
+    checks: [meshCheck(definition, runs[0]!, compare, goals, keys.length > 0 || figuresAreUnreal), ...mergedChecks(cases, inAllCases.flat())]
+  };
+
+  if (stops) return { ...result, ...stoppedBy(stop!) };
   if (!top) {
-    const [sentence, line] = definition.plain(runs[0]!);
+    const [sentence, line] = definition.plain(runs[0]!, runs);
     const concern = cases.find((solved) => solved.concern)?.concern;
     return {
       ...result, kind: "figures", word: "", sentence, line: concern?.detail ?? line, reasons: concern ? [concern.detail] : [],
@@ -159,8 +205,8 @@ function judge(definition: AnalysisDefinition, runs: readonly SolvedRun[], compa
   const kind = top.verdict;
   const said = kind === "yes" ? goals : [top];
   const reasons = [...top.reasons, ...goals.flatMap((item) => (item === top ? [] : item.reasons))].sort((left, right) => RANK[right.to] - RANK[left.to]);
-  const changes = goals.flatMap(({ change }) => (change === undefined ? [] : [change]));
-  const line = top.reasons[0]?.text ?? said.map((item) => definition.line(item.run, item.spoken)).find(Boolean);
+  const changes = goals.flatMap(({ run, key, compared }) => (compared && !definition.goals[key]!.isUnsettled?.(run) ? [compared.change!] : []));
+  const line = top.reasons[0]?.text ?? said.map((item) => definition.line(item.run, item.spoken)).find(Boolean) ?? (kind === "no" ? top.otherMesh : "");
   return {
     ...result,
     kind,
@@ -175,7 +221,7 @@ function judge(definition: AnalysisDefinition, runs: readonly SolvedRun[], compa
 
 const byWeight = (left: JudgedGoal, right: JudgedGoal) => RANK[right.verdict] - RANK[left.verdict] || Number(left.met) - Number(right.met);
 
-function stoppedBy({ kind, sentence, line, button, concern }: HardLimit & { concern?: DefinedCheck }): Omit<Judged, "goals" | "checks"> {
+function stoppedBy({ kind, sentence, line, button, concern }: HardLimit & { concern?: DefinedCheck }): Pick<Judged, "kind" | "word" | "sentence" | "line" | "reasons" | "buttons"> {
   // A solve that failed says little about why the part does.
   const second = concern?.detail ?? line;
   return { kind, word: WORDS[kind], sentence, line: second, reasons: kind === "no" ? [] : [second], buttons: [concern?.button ?? button].flatMap((item) => item ?? []) };
@@ -194,6 +240,10 @@ function slackOf(sense: "at_least" | "at_most" | "outside", value: number, limit
   if (typeof limit !== "number") return distanceFromBand(value, limit);
   return sense === "at_least" ? value - limit : limit - value;
 }
+
+const casesOf = (solved: readonly JudgedGoal[]): AnalysisGoal["cases"] => (solved.length < 2 ? [] : solved.map(({ run, value, found, state }) => ({
+  variantId: run.variantId!, caseName: run.caseName!, ...(value === undefined ? {} : { value }), found, state
+})));
 
 /** The first one, if several do as badly. */
 function worstRunFor(definition: AnalysisDefinition, key: GoalKey, runs: readonly SolvedRun[]): SolvedRun {
@@ -222,35 +272,42 @@ function readingsOf(definition: AnalysisDefinition, key: GoalKey, run: SolvedRun
     const scale = Math.abs(goal.scale?.(run) ?? value);
     const other = others?.[index];
     if (other === undefined) return { value, room: goal.tolerance * scale, settles: false };
-    const room = meshRoom({ value, mesh: run.summary.solveRecord!.mesh }, { value: other, mesh: record!.mesh! }, goal.order);
+    const room = meshRoom({ value, mesh: run.summary.solveRecord!.mesh }, { value: other, mesh: record!.mesh! });
     return { value, other, change: value === other ? 0 : scale ? Math.abs(value - other) / scale : 1, room, settles: room <= goal.tolerance * scale };
   });
 }
 
-function judgeGoal(definition: AnalysisDefinition, key: GoalKey, { run, checks, concern }: JudgedRun, { record, refused }: ReturnType<typeof secondMesh>, isWorstCase: boolean): JudgedGoal {
-  const { sense, text, values, place, isUnsettled } = definition.goals[key]!;
+function judgeGoal(definition: AnalysisDefinition, key: GoalKey, { run, checks, concern }: JudgedRun, comparison: ReturnType<typeof secondMesh>, isWorstCase: boolean): JudgedGoal {
+  const { label, sense, text, values, place, moment, instead, isExact, isUnsettled } = definition.goals[key]!;
+  const { record } = comparison;
   const limit = run.goal[key]!;
-  const asked = typeof limit === "number" ? text(limit, run.unitSystem) : `${formatResultNumber(limit[0])} and ${text(limit[1], run.unitSystem)}`;
+  const asked = askedText(definition, key, run);
+  const standsFor = instead?.(run) ?? null;
   // A better case has more room for the mesh than the worst one, which speaks for it.
-  const readings = isWorstCase ? readingsOf(definition, key, run, record) : null;
+  const readings = isWorstCase && !isExact?.(run) ? readingsOf(definition, key, run, record) : null;
   const weighed = (readings ?? values(run).map((value): Reading => ({ value, room: 0, settles: true }))).map((reading) => {
     const slack = slackOf(sense, reading.value, limit);
     const met = typeof limit === "number" ? slack >= 0 : slack > 0;
     return { ...reading, slack, met, turns: met ? slack < reading.room : -slack <= reading.room };
   });
   // Of several values the one that decides: the first sure miss, then what a finer mesh could turn, then the nearest.
-  const [deciding] = weighed.sort((left, right) => Number(left.met) - Number(right.met) || (left.met ? Number(right.turns) - Number(left.turns) : Number(left.turns) - Number(right.turns)) || (left.met ? left.slack - right.slack : 0));
+  const [deciding] = [...weighed].sort((left, right) => Number(left.met) - Number(right.met) || (left.met ? Number(right.turns) - Number(left.turns) : Number(left.turns) - Number(right.turns)) || (left.met ? left.slack - right.slack : 0));
   // Of a solve that failed nothing else is worth saying.
   const reasons: GoalReason[] = [];
   if (concern) reasons.push({ checkId: concern.id, to: "undecided", text: concern.detail, buttons: concern.button ? [concern.button] : [] });
+  const isFiner = record !== undefined && record.mesh!.elements > run.summary.solveRecord!.mesh.elements;
   const finish = (met: boolean, value: number, found: string): JudgedGoal => {
     const verdict = met ? reasons.reduce<Verdict>((worst, { to }) => (RANK[to] > RANK[worst] ? to : worst), "yes") : reasons.some(({ to }) => to === "undecided") ? "undecided" : "no";
-    const changes = weighed.flatMap(({ change }) => change ?? []);
+    const state = verdict === "yes" || (verdict === "probably" && met) ? "met" : verdict === "no" ? "missed" : "open";
+    const hasValue = !Number.isNaN(value) && standsFor === null;
+    const compared = hasValue && deciding?.other !== undefined ? deciding : undefined;
     return {
-      key, run, met, found, asked, verdict,
-      ...(Number.isNaN(value) ? {} : { value }),
-      ...(changes.length && !isUnsettled?.(run) ? { change: Math.max(...changes) } : {}),
-      state: verdict === "yes" || (verdict === "probably" && met) ? "met" : verdict === "no" ? "missed" : "open",
+      key, label, run, met, found, asked, verdict, state,
+      ...(hasValue ? { value, ...moment?.(run, value) } : {}),
+      ...(compared ? { compared } : {}),
+      readings: hasValue ? weighed.map((reading) => ({ value: reading.value, ...moment?.(run, reading.value), state: state === "open" || reading.turns ? "open" : reading.met ? "met" : "missed", distance: reading.slack })) : [],
+      meshes: compared ? [{ nodes: run.summary.solveRecord!.mesh.nodes, value }, { nodes: record!.mesh!.nodes, value: compared.other! }].sort((left, right) => left.nodes - right.nodes) : [],
+      otherMesh: compared ? `It was ${text(compared.other!, run.unitSystem)} on the ${isFiner ? "finer" : "coarser"} mesh.` : notCompared(comparison),
       place: place?.(run) ?? (run.variantId ? { variantId: run.variantId, caseName: run.caseName } : {}),
       spoken: { key, value, found, asked, verdict },
       reasons: verdict === "no" ? [] : reasons.sort((left, right) => RANK[right.to] - RANK[left.to] || Number(right.buttons.length > 0) - Number(left.buttons.length > 0))
@@ -261,26 +318,23 @@ function judgeGoal(definition: AnalysisDefinition, key: GoalKey, { run, checks, 
     return finish(false, Number.NaN, "none");
   }
 
-  const { value, other, met, turns, change } = deciding;
-  const settles = weighed.every((reading) => reading.settles);
+  const { value, other, met, turns, change, settles } = deciding;
   const meshDecides = readings !== null && !concern && !isUnsettled?.(run);
   const held: HeldValue = {
     key, value, met, limit: typeof limit === "number" ? limit : limit[1], agrees: readings !== null && settles,
-    ...(other !== undefined ? { other: { value: other, isFiner: record!.mesh!.elements > run.summary.solveRecord!.mesh.elements } } : {})
+    ...(other !== undefined ? { other: { value: other, isFiner } } : {})
   };
   const isCompared = change !== undefined;
-  const byMesh = (to: GoalReason["to"], words: string) => reasons.push({ checkId: "meshes", to, text: words, buttons: [finerMeshButton(run)] });
+  const byMesh = (to: GoalReason["to"], words: string) => reasons.push({ checkId: "meshes", to, text: words, buttons: [otherMeshButton(comparison, run)] });
   if (meshDecides && turns) byMesh("undecided", isCompared ? "It is too close to the goal: a finer mesh could still change the word." : "It is too close to the goal to tell on one mesh.");
   for (const { id, detail, button, touches, lowers } of concern ? [] : checks) {
     const lowering = !touches || touches.includes(key) ? lowers?.(held) : null;
     if (lowering) reasons.push({ checkId: id, to: lowering.to, text: lowering.text ?? detail, buttons: lowering.buttons ?? (button ? [button] : []) });
   }
   if (meshDecides && met && !settles) {
-    byMesh("probably", isCompared
-      ? `It still changes by ${formatPercent(change)} from mesh to mesh.`
-      : refused === "this" ? "This mesh has too many poorly shaped elements to compare it with another." : refused ? "The other mesh has too many poorly shaped elements to compare with." : "It was solved on one mesh only.");
+    byMesh("probably", isCompared ? `It still changes by ${formatPercent(change)} from mesh to mesh.` : notCompared(comparison));
   }
-  const found = text(value, run.unitSystem);
+  const found = standsFor ?? text(value, run.unitSystem);
   // Rounding must not make a shortfall read as met.
   return finish(met, value, !met && found === asked ? `just ${sense === "at_least" ? "under" : "over"} ${asked}` : found);
 }
@@ -290,32 +344,47 @@ function finerMeshButton({ study: { meshSettings }, unitSystem }: SolvedRun): An
   return { action: finer ? { id: "use_finer_mesh" } : { id: "go_to", step: "mesh" }, label: finerMeshLabel(finer, unitSystem) };
 }
 
+/** Why there is no value of another mesh. */
+function notCompared({ record, refused }: ReturnType<typeof secondMesh>): string {
+  if (record) return "The run on the other mesh has no value to compare with this one.";
+  if (refused === "this") return "This mesh has too many poorly shaped elements to compare it with another.";
+  if (refused === "other") return "The other mesh has too many poorly shaped elements to compare with.";
+  if (refused === "file") return "The run on the other mesh came with a project file. Run it again to compare.";
+  return "It was solved on one mesh only.";
+}
+
+/** Solves the mesh of a run from a file again, where its record names a preset; else the next finer one. */
+function otherMeshButton({ fromFile }: ReturnType<typeof secondMesh>, run: SolvedRun): AnalysisButton {
+  const name = fromFile?.setup.find(({ key }) => key === "mesh")?.parts[0];
+  const preset = MESH_PRESETS.find((candidate) => candidate === name);
+  return preset ? { action: { id: "run_on_mesh", preset }, label: finerMeshLabel({ preset }, run.unitSystem) } : finerMeshButton(run);
+}
+
 /* ---- The list of checks ---- */
 
 /** What another mesh says of what is asked, or of everything the analysis finds while nothing is. */
-function meshCheck(definition: AnalysisDefinition, asked: readonly GoalKey[], runs: readonly SolvedRun[], compare: Comparison, judged: readonly JudgedGoal[]): AnalysisCheck {
+function meshCheck(definition: AnalysisDefinition, first: SolvedRun, compare: Comparison, asked: readonly JudgedGoal[], isAsked: boolean): AnalysisCheck {
+  const lowers = asked.some(({ reasons }) => reasons.some(({ checkId }) => checkId === "meshes"));
+  const compared = isAsked
+    ? asked.flatMap(({ run, compared: reading }) => (reading ? [{ run, reading }] : []))
+    : (Object.keys(definition.goals) as GoalKey[]).filter((key) => !definition.goals[key]!.isUnsettled?.(first)).flatMap((key) => (readingsOf(definition, key, first, compare(first, true).record) ?? []).flatMap((reading) => (reading.other === undefined ? [] : [{ run: first, reading }])));
+  const run = compared[0]?.run ?? asked.find(({ reasons }) => reasons.some(({ checkId }) => checkId === "meshes"))?.run ?? first;
+  const comparison = compare(run, true);
   const base = { id: "meshes", label: "Finer mesh" };
-  const lowers = judged.some(({ reasons }) => reasons.some(({ checkId }) => checkId === "meshes"));
-  const keys = asked.length ? asked : (Object.keys(definition.goals) as GoalKey[]);
-  const compared = keys.flatMap((key) => {
-    const run = asked.length ? worstRunFor(definition, key, runs) : runs[0]!;
-    if (definition.goals[key]!.isUnsettled?.(run)) return [];
-    const { record } = compare(run, true);
-    const readings = readingsOf(definition, key, run, record);
-    return record && readings?.every(({ change }) => change !== undefined) ? [{ readings, run, record }] : [];
-  });
-  const [first] = compared;
-  if (!first) return { ...base, state: lowers || !asked.length ? "open" : "info", value: "Not compared", detail: "Two runs that differ only in the mesh are compared by themselves.", button: finerMeshButton(runs[0]!) };
-  const readings = compared.flatMap((item) => item.readings);
-  const change = Math.max(...readings.map((reading) => reading.change!));
-  const settles = readings.every((reading) => reading.settles);
-  const nodes = [first.record.mesh!.nodes, first.run.summary.solveRecord!.mesh.nodes].sort((left, right) => left - right).map((count) => count.toLocaleString());
+  if (asked.length && asked.every(({ key, run: solved }) => definition.goals[key]!.isExact?.(solved))) return { ...base, state: "ok", value: "Not needed", detail: "What is asked for follows from the temperatures that were typed in, whatever the mesh." };
+  if (!compared.length) {
+    const detail = comparison.refused ? notCompared(comparison) : "Two runs that differ only in the mesh are compared by themselves.";
+    return { ...base, state: lowers || !isAsked ? "open" : "info", value: "Not compared", detail, button: otherMeshButton(comparison, run) };
+  }
+  const change = Math.max(...compared.map(({ reading }) => reading.change!));
+  const settles = compared.every(({ reading }) => reading.settles);
+  const nodes = [comparison.record!.mesh!.nodes, run.summary.solveRecord!.mesh.nodes].sort((left, right) => left - right).map((count) => count.toLocaleString());
   return {
     ...base,
     state: lowers || !settles ? "open" : "ok",
     value: settles ? (change < 0.001 ? "Agrees" : `Agrees within ${within(change)}`) : `Changes by ${formatPercent(change)}`,
     detail: `Runs on ${nodes[0]} and ${nodes[1]} nodes with the same setup. What is asked for ${settles ? "hardly changes" : "still changes with a finer mesh"}.`,
-    ...(settles && !lowers ? {} : { button: finerMeshButton(first.run) })
+    ...(settles && !lowers ? {} : { button: finerMeshButton(run) })
   };
 }
 

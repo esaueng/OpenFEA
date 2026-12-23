@@ -41,7 +41,7 @@ const CASES: Array<[AskedRun, string]> = [
   [{ ...BUCKLING, goal: { minLoadFactor: 3 } }, `No. Buckles at 2.778 times the load, asked 3. | ${PERFECT}`],
   [{ ...BUCKLING, goal: { minLoadFactor: 2.5 } }, "Undecided. Buckles at 2.778 times the load, asked 2.5. | The material yields at 20.13 times the load. Buckling and yielding together can let go at 2.44 times."],
   [{ ...BUCKLING, goal: { minLoadFactor: 2.4 } }, `Probably. Buckles at 2.778 times the load, asked 2.4. | ${PERFECT}`],
-  [{ ...BUCKLING, goal: { minLoadFactor: 2.77 } }, "Undecided. Buckles at 2.778 times the load, asked 2.77. | The material yields at 20.13 times the load. Buckling and yielding together can let go at 2.44 times."],
+  [{ ...BUCKLING, goal: { minLoadFactor: 2.77 } }, "Undecided. Buckles at 2.778 times the load, asked 2.77. | It is too close to the goal: a finer mesh could still change the word. [Run with 3.5 mm elements]"],
   [{ run: "buckling5", goal: { minLoadFactor: 2.4 } }, "Probably. Buckles at 2.778 times the load, asked 2.4. | It was solved on one mesh only. [Run with 3.5 mm elements]"],
   [{ ...BUCKLING, goal: {} }, `Buckles at 2.778 times the load. | ${PERFECT}`],
   [{ run: "buckling2000" }, "Probably. Buckles at 5.563 times the load, asked 3. | It was solved on one mesh only. [Run with 3.5 mm elements]"],
@@ -53,11 +53,11 @@ const CASES: Array<[AskedRun, string]> = [
   [{ run: "buckling", change: buckles(5, 1.8), goal: {} }, "Buckles at 5 times the load. | The material yields before that, at 1.8 times the load."],
   [{ run: "buckling5", change: buckles(12, 8) }, "Probably. Buckles at 12 times the load, asked 3. | It was solved on one mesh only. [Run with 3.5 mm elements]"],
 
-  [{ ...VIBRATION, goal: { clearBandHz: [45, 55] } }, "Yes. No natural frequency between 45 and 55 Hz. | The nearest is 61.47 Hz, 6.47 Hz away. Two meshes agree within 0.16%."],
+  [{ ...VIBRATION, goal: { clearBandHz: [45, 55] } }, "Yes. No natural frequency between 45 and 55 Hz. | The nearest is 61.47 Hz, 6.47 Hz away. Two meshes agree within 0.14%."],
   [{ ...VIBRATION, goal: { clearBandHz: [30, 32] } }, "No. A natural frequency at 30.92 Hz lies between 30 and 32 Hz. | Shape 1. Something that shakes the part in this band can make it ring."],
   [{ ...VIBRATION, goal: { clearBandHz: [500, 600] } }, "No. A natural frequency at 515.4 Hz lies between 500 and 600 Hz. | Shape 5 moves almost none of the mass as a whole: shaking the support hardly stirs it, a force on the part still can."],
   [{ ...VIBRATION, goal: { clearBandHz: [540, 600] } }, "Undecided. None found between 540 and 600 Hz so far. | The 6 shapes found end at 531.2 Hz. One further up can still lie in the band. [Run with 12 shapes]"],
-  [{ ...VIBRATION, goal: { clearBandHz: [61.6, 70] } }, "Yes. No natural frequency between 61.6 and 70 Hz. | The nearest is 61.47 Hz, 0.128 Hz away. Two meshes agree within 0.16%."],
+  [{ ...VIBRATION, goal: { clearBandHz: [61.6, 70] } }, "Undecided. The nearest natural frequency is 61.47 Hz, asked none between 61.6 and 70 Hz. | It is too close to the goal: a finer mesh could still change the word. [Run with 3.5 mm elements]"],
   [{ ...VIBRATION, goal: { clearBandHz: [0, 30] } }, "Yes. No natural frequency between 0 and 30 Hz. | The nearest is 30.92 Hz, 0.923 Hz away. Two meshes agree within 0.16%."],
   [{ ...VIBRATION, goal: { minFrequencyHz: 50 } }, "No. Lowest natural frequency 30.92 Hz, asked at least 50 Hz. | To raise it, stiffen the part where shape 1 moves."],
   [{ ...VIBRATION, goal: { minFrequencyHz: 30.9 } }, "Undecided. Lowest natural frequency 30.92 Hz, asked at least 30.9 Hz. | It is too close to the goal: a finer mesh could still change the word. [Run with 3.5 mm elements]"],
@@ -79,15 +79,15 @@ const CASES: Array<[AskedRun, string]> = [
   [{ run: "harmonicFine", goal: { maxDisplacementMm: 20 }, change: (summary) => { summary.frequencyResponse.peakFrequencyHz = 4500; } }, "Undecided. Moves 1.242 mm at 4,500 Hz, asked at most 20 mm. | The largest swing sits at the end of the range. It can be larger beyond it. [Widen the range / Enter the damping]"],
 
   [overTime({ safetyFactor: 2, maxDisplacementMm: 12 }), "Probably. Safety factor 8.018 at the worst saved moment, 0.016 s, asked 2. | Stress is looked at in 22 saved moments only. Between them it can be higher. [Save every 0.003 s and run]"],
-  [overTime({ maxDisplacementMm: 12 }), "Yes. Moves 10.92 mm at 0.016 s, asked at most 12 mm. | It holds even without any damping. Two meshes agree within 0.26%."],
-  [overTime({ maxDisplacementMm: 11 }), "Undecided. Moves 10.92 mm at 0.016 s, asked at most 11 mm. | It holds as long as the damping is above 1.6%. The 2% is an assumption. [Enter the damping]"],
-  [overTime({ maxDisplacementMm: 10.8 }), "Undecided. Moves 10.92 mm at 0.016 s, asked at most 10.8 mm. | With 2.8% damping or more it would hold. The 2% is an assumption. [Enter the damping]"],
+  [overTime({ maxDisplacementMm: 12 }), "Probably. Moves 10.92 mm at 0.016 s, asked at most 12 mm. | The 2% damping is an assumption, and later swings depend on it. [Enter the damping]"],
+  [overTime({ maxDisplacementMm: 11 }), "Undecided. Moves 10.92 mm at 0.016 s, asked at most 11 mm. | It is too close to the goal: a finer mesh could still change the word. [Run with 3.5 mm elements / Enter the damping]"],
+  [overTime({ maxDisplacementMm: 10.8 }), "Undecided. Moves 10.92 mm at 0.016 s, asked at most 10.8 mm. | Damping can change this. The 2% is an assumption. [Enter the damping]"],
   [overTime({ maxDisplacementMm: 10 }), "No. Moves 10.92 mm at 0.016 s, asked at most 10 mm. | That is the first swing after the load starts."],
-  [overTime({ safetyFactor: 7.5 }), "Undecided. Safety factor 8.018 at the worst saved moment, 0.016 s, asked 7.5. | Stress is looked at in 22 saved moments only. Between them it can be higher. [Save every 0.003 s and run]"],
+  [overTime({ safetyFactor: 7.5 }), "Undecided. Safety factor 8.018 at the worst saved moment, 0.016 s, asked 7.5. | Stress is looked at in 22 saved moments only. Between them it can be higher. [Save every 0.003 s and run / Enter the damping]"],
   [overTime({ safetyFactor: 9 }), "Undecided. Safety factor 8.018 at the worst saved moment, 0.016 s, asked 9. | Only the edge of the support misses it, and what that edge reads grows with every finer mesh. The rest has 10.33. [Show where]"],
   [overTime({ safetyFactor: 12 }), "No. Safety factor 8.018 at the worst saved moment, 0.016 s, asked 12. | That is the first swing after the load starts."],
   [overTime({}), "Moves up to 10.92 mm, at 0.016 s. | Stress up to 8.106 MPa and safety factor 8.018 at the worst saved moment."],
-  [{ run: "dynamic5All", other: "dynamicAll", result: { fields: momentsWith(7.9626341, 0.018) } }, "Probably. Safety factor 7.963 at the worst saved moment, 0.018 s, asked 2. | It still changes by 5.3% from mesh to mesh. [Run with 3.5 mm elements]"],
+  [{ run: "dynamic5All", other: "dynamicAll", result: { fields: momentsWith(7.9626341, 0.018) } }, "Probably. Safety factor 7.963 at the worst saved moment, 0.018 s, asked 2. | The 2% damping is an assumption, and later swings depend on it. [Enter the damping]"],
   [{ run: "dynamic5", goal: { maxDisplacementMm: 20 }, change: (summary) => { summary.transient.peakDisplacementTimeSeconds = 0.1; } }, "Undecided. Moves 10.92 mm at 0.1 s, asked at most 20 mm. | The movement is still growing at the last moment. [Run to 0.2 s / Run with 3.5 mm elements]"],
   [{ run: "dynamic5", goal: {}, change: timesTheLoad(9) }, "Undecided. The material yields at the edge of the support. | What that edge reads grows with every finer mesh. The rest of the part holds. [Show where]"],
   [{ run: "dynamic5", goal: {}, change: timesTheLoad(12) }, "No. The material yields under this load, at 0.861 of it. | This is away from the edge of the support, at the worst saved moment."],
@@ -118,9 +118,9 @@ const CASES: Array<[AskedRun, string]> = [
   [{ ...HEAT, goal: { minTemperatureC: 25 } }, `No. Coldest place 20 °C, asked at least 25 °C. | ${WARMED}`],
   [HEAT, "From 20 °C to 72.3 °C. | This is after it has warmed up fully."],
   [{ run: "heatFine", goal: { maxTemperatureC: 80 } }, "Probably. Warmest place 72.3 °C, asked at most 80 °C. | It was solved on one mesh only. [Run with the ultra mesh]"],
-  [{ run: "heatAir10", goal: { maxTemperatureC: 110 }, study: toAir(10) }, "No. Warmest place 185.7 °C, asked at most 110 °C. | It would take 19.4 W/(m²·K) to the air. 10 were typed in."],
-  [{ run: "heatAir20", goal: { maxTemperatureC: 110 }, study: toAir(20) }, "Probably. Warmest place 106.2 °C, asked at most 110 °C. | It holds as long as the air takes at least 19.1 W/(m²·K). 20 were typed in. [Change the value]"],
-  [{ run: "heatAir20", goal: { maxTemperatureC: 28 }, study: toAir(20) }, "No. Warmest place 106.2 °C, asked at most 28 °C. | No air flow alone would be enough."]
+  [{ run: "heatAir10", goal: { maxTemperatureC: 110 }, study: toAir(10) }, "No. Warmest place 185.7 °C, asked at most 110 °C. | It would take about 19.4 W/(m²·K) to the air. 10 were typed in."],
+  [{ run: "heatAir20", goal: { maxTemperatureC: 110 }, study: toAir(20) }, "Probably. Warmest place 106.2 °C, asked at most 110 °C. | It holds as long as the air takes at least about 19.1 W/(m²·K). 20 were typed in. [Change the value]"],
+  [{ run: "heatAir20", goal: { maxTemperatureC: 28 }, study: toAir(20) }, `No. Warmest place 106.2 °C, asked at most 28 °C. | ${WARMED}`]
 ];
 
 const describeCase = ({ run, other, goal, change }: AskedRun) => `${run}${other ? " and another mesh" : ""}${change ? ", changed" : ""}, asked ${goal ? JSON.stringify(goal) : "as at the start"}`;
@@ -192,7 +192,7 @@ describe("a looser goal never gives a worse word", () => {
 /** Lines that are open without a say in any goal: what they tell makes the mesh doubtful, which other meshes settle, or belongs to nothing that is asked. */
 const ONLY_TELL = new Set(["shape", "mesh", "stress_jump", "energy_error", "others", "meshes", "load_applied", "contact"]);
 /** What a line with a say in one kind of goal bears on. */
-const BEARS_ON: Record<string, readonly GoalKey[]> = { between: ["safetyFactor"], spot: ["maxPlasticStrain"], stretch: ["maxDisplacementMm"], displacement_size: ["maxDisplacementMm", "safetyFactor"], peak_location: ["safetyFactor"], yields: ["safetyFactor"], air: ["maxTemperatureC"], radiation: ["minTemperatureC"] };
+const BEARS_ON: Record<string, readonly GoalKey[]> = { between: ["safetyFactor"], spot: ["maxPlasticStrain"], stretch: ["maxDisplacementMm"], displacement_size: ["maxDisplacementMm", "safetyFactor"], peak_location: ["safetyFactor"], yields: ["safetyFactor"], air: ["maxTemperatureC", "minTemperatureC"], radiation: ["minTemperatureC"] };
 
 /** What the word and the list have to agree on. */
 function expectOneStory(answer: AnalysisAnswer, story: string) {
@@ -216,6 +216,26 @@ test("a check that lowers a word is in the list as not settled, and every open o
   for (const { asked, key, around } of SUBJECTS) {
     for (const limit of limitsAround(around, random).slice(0, 12)) expectOneStory(askRun({ ...asked, goal: { [key]: limit } }), `${asked.run} ${key} ${limit}`);
   }
+});
+
+/** What is said of a part whose movement is not real. */
+const GAVE_WAY: AskedRun[] = [
+  { run: "yield20000", goal: { maxDisplacementMm: 2 } },
+  { run: "yield18500", goal: { maxPlasticStrain: 0.01 } },
+  { run: "yield18500", other: "yieldFine", goal: {} },
+  { run: "yieldFine", goal: { maxDisplacementMm: 2, safetyFactor: 2 }, change: (summary) => { summary.nonlinear.loadFraction = 0.4; summary.nonlinear.plasticity.maxPlasticStrain = 0.002; } }
+];
+
+test.each(GAVE_WAY)("$run that did not carry the whole load shows no figure of it", (asked) => {
+  const answer = askRun(asked);
+  const share = /([\d.]+%) of/.exec(answer.sentence)![1];
+  expect(answer).toMatchObject({ figuresAreUnreal: true, checks: expect.arrayContaining([expect.objectContaining({ id: "load_carried", state: "open", value: share })]) });
+  const ids = answer.checks.map(({ id }) => id);
+  for (const id of ["displacement_size", "stress_jump", "energy_error", "peak_location", "spot", "stretch", "yields"]) expect(ids).not.toContain(id);
+  expect(answer.checks[0]).toMatchObject({ id: "meshes", value: "Not compared" });
+  expect(answer.goals.map(({ key }) => key).sort()).toEqual(Object.keys(asked.goal!).sort());
+  for (const goal of answer.goals) expect(goal).toMatchObject({ found: "Not judged", state: "open", readings: [] });
+  expect(askRun({ ...asked, result: { outdatedBy: "The load changed." } }).figuresAreUnreal).toBe(true);
 });
 
 test("every analysis can be asked what its study can store", () => {
@@ -301,12 +321,22 @@ describe("another mesh of the same setup", () => {
     ["a changed setup", [recordOf("modal", { ...setup, study: heavier })]],
     ["another study", [{ ...other, studyId: "study-other" }]],
     ["a record of an earlier version", [{ ...other, setupFingerprint: undefined }, { ...other, runId: "run-older", mesh: { nodes: 10, elements: 100 } }]],
-    ["a record from a project file", [{ ...other, importedFromFile: true }]],
     ["other elements", [{ ...other, mesh: { ...other.mesh!, elementType: "Tet4" } }]],
     ["almost the same size", [{ ...other, mesh: { ...other.mesh!, elements: 6_000 } }]],
     ["the same run once more", [recordOf("modal5", setup, "run-before")]]
   ])("is not %s", (_name, records) => {
     expect(answerWith(...records)).toMatchObject({ kind: "probably", line: "It was solved on one mesh only." });
+  });
+
+  test("is not a record from a project file, which can be run again", () => {
+    expect(answerWith({ ...other, importedFromFile: true })).toMatchObject({
+      kind: "probably", line: "The run on the other mesh came with a project file. Run it again to compare.",
+      buttons: [{ action: { id: "run_on_mesh", preset: "coarse" }, label: "Run with the coarse mesh" }]
+    });
+    // A typed size is not read back from its text.
+    expect(answerWith({ ...recordOf("modal", setup), importedFromFile: true }).buttons).toEqual([{ action: { id: "use_finer_mesh" }, label: "Run with 3.5 mm elements" }]);
+    // One of this computer that is too poorly shaped is the nearer reason.
+    expect(answerWith({ ...other, importedFromFile: true }, { ...other, runId: "run-poor", mesh: { ...other.mesh!, flaggedElements: 400 } }).line).toBe("The other mesh has too many poorly shaped elements to compare with.");
   });
 
   test("shows nothing while too many of its elements are poorly shaped", () => {
@@ -349,7 +379,8 @@ describe("whose result it is", () => {
     [{ kind: "analytical_benchmark", solver: "analytical" }, "Analytical benchmark"]
   ])("$kind keeps its own label and gets no word", (origin, label) => {
     const answer = askRun({ run: "buckling5", goal: { minLoadFactor: 1 }, change: (summary) => { summary.provenance = { solverVersion: "0.1.0", meshSource: "actual_volume_mesh", resultSource: "computed", units: "mm-N-s-MPa", ...origin }; } });
-    expect(answer).toMatchObject({ kind: "about", word: label, sentence: "Buckles at 2.778 times the load.", goals: [] });
+    expect(answer).toMatchObject({ kind: "about", word: label, sentence: "Buckles at 2.778 times the load.", goals: [{ label: "Buckling load", found: "Not judged", asked: "1", state: "open" }] });
+    expect(answer.goals[0]).not.toHaveProperty("value");
   });
 
   test("a result from a project file is confirmed by a run only", () => {
@@ -397,26 +428,26 @@ describe("damping", () => {
     const later = (summary: Changeable) => { summary.transient.peakDisplacementTimeSeconds = 0.08; };
     expect(askRun({ ...OVER_TIME, change: later, goal: { maxDisplacementMm: 12 } })).toMatchObject({ kind: "undecided", line: "With less damping it could miss. The 2% is an assumption." });
     expect(askRun({ ...OVER_TIME, change: later, goal: { maxDisplacementMm: 100 } }).kind).toBe("probably");
-    expect(askRun({ ...OVER_TIME, change: later, goal: { maxDisplacementMm: 10 } })).toMatchObject({ kind: "undecided", line: "With more damping it could hold. The 2% is an assumption." });
+    expect(askRun({ ...OVER_TIME, change: later, goal: { maxDisplacementMm: 10 } })).toMatchObject({ kind: "undecided", line: "Damping can change this. The 2% is an assumption." });
     expect(askRun({ ...OVER_TIME, change: later, goal: { maxDisplacementMm: 1 } }).kind).toBe("no");
   });
 
   test("is judged for the strength by its own worst moment", () => {
     const late = { fields: momentsWith(8.0184003, 0.08) };
     expect(askRun({ ...OVER_TIME, goal: { safetyFactor: 10.4 }, result: late }).kind).toBe("undecided");
-    expect(askRun({ ...OVER_TIME, goal: { maxDisplacementMm: 12 }, result: late }).line).toMatch(/^It holds even without any damping\./);
+    expect(askRun({ ...OVER_TIME, goal: { maxDisplacementMm: 12 }, result: late }).kind).toBe("probably");
   });
 
   test("can turn a part that only just yields, unless it was measured", () => {
     const justYields: AskedRun = { run: "dynamic5", goal: {}, change: timesTheLoad(10.5) };
-    expect(said(askRun(justYields))).toBe("Undecided. The material yields under this load, at 0.984 of it. | With more damping it could hold. The 2% is an assumption. [Enter the damping]");
+    expect(said(askRun(justYields))).toBe("Undecided. The material yields under this load, at 0.984 of it. | Damping can change this. The 2% is an assumption. [Enter the damping]");
     expect(askRun({ ...justYields, study: damping({ dampingRatio: 0.02, dampingMeasured: true }) }).kind).toBe("no");
   });
 });
 
 test("stress at a support edge or a corner is no yes until there is ample room", () => {
   const everyMoment = (summary: Changeable) => { summary.transient.outputInterval = 0.001; };
-  const asked = (safetyFactor: number) => askRun({ ...OVER_TIME, change: everyMoment, goal: { safetyFactor }, result: { fields: momentsWith(8.0184003, 0.016) } });
+  const asked = (safetyFactor: number) => askRun({ ...OVER_TIME, change: everyMoment, study: damping({ dampingRatio: 0.02, dampingMeasured: true }), goal: { safetyFactor }, result: { fields: momentsWith(8.0184003, 0.016) } });
   expect(asked(2)).toMatchObject({ kind: "probably", line: "The highest stress sits at the edge of the support. What that edge reads grows with every finer mesh." });
   expect(asked(0.5).kind).toBe("yes");
 });
@@ -479,7 +510,7 @@ describe("in US units", () => {
   test.each<[AskedRun, string]>([
     [{ ...YIELDING, project: us, goal: { maxDisplacementMm: 2.54 } }, "Probably. Carries the whole load and moves 0.04455 in, asked at most 0.1 in. | It still changes by 3.7% from mesh to mesh. [Run with the ultra mesh]"],
     [{ ...HEAT, project: us, goal: { maxTemperatureC: 80 } }, `Yes. Warmest place 162.1 °F, asked at most 176 °F. | ${WARMED} Two meshes agree within 0.58%.`],
-    [{ run: "heatAir20", project: us, study: toAir(20), goal: { maxTemperatureC: 110 } }, "Probably. Warmest place 223.2 °F, asked at most 230 °F. | It holds as long as the air takes at least 3.36 BTU/(h·ft²·°F). 3.522 were typed in. [Change the value]"]
+    [{ run: "heatAir20", project: us, study: toAir(20), goal: { maxTemperatureC: 110 } }, "Probably. Warmest place 223.2 °F, asked at most 230 °F. | It holds as long as the air takes at least about 3.36 BTU/(h·ft²·°F). 3.522 were typed in. [Change the value]"]
   ])("%#", (asked, sentence) => {
     expect(said(askRun(asked))).toBe(sentence);
   });
