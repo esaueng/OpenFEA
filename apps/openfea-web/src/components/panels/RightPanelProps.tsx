@@ -3,7 +3,6 @@
 import { useEffect, useLayoutEffect } from "react";
 
 import type { Constraint, CustomMaterial, DisplayFace, DisplayModel, Load, LoadCase, LoadCombination, MeshConnection, MeshLocalSize, Project, ResultField, ResultSummary, RunTimingEstimate, RunVariantRef, SafetyFactorBasis, Study, SupportedLoadType, SupportedStudyType } from "@openfea/schema";
-import type { DeformationScaleMode } from "../../resultDeformation";
 import type { ResolvedSafetyFactorBasis } from "../../safetyFactorBasis";
 
 import type { ConnectionType } from "@openfea/study-core";
@@ -14,9 +13,10 @@ import type { RunReadinessItem } from "../../runReadiness";
 import type { OpenEdits } from "../../state/openEdits";
 import type { StepId } from "../../state/steps";
 import type { NextSection } from "../../state/outline";
+import type { ResultCase } from "../../state/resultView";
 import type { SupportOptions } from "../../supportEntries";
 import { type LoadApplicationPoint, type LoadDirectionChoice, type LoadType, type PayloadLoadMetadata } from "../../loadPreview";
-import { type PayloadObjectSelection, type ResultMode, type SectionPlaneState, type StressComponent, type ViewMode } from "../../workspaceViewTypes";
+import { type PayloadObjectSelection, type SectionPlaneState, type ViewMode } from "../../workspaceViewTypes";
 import { type ResolvedResultProbe } from "../../resultSelection";
 import { type SampleAnalysisType, type SampleModelId } from "../../lib/api";
 import type { WasmMeshPhaseProgress } from "../../lib/wasmMeshing";
@@ -28,8 +28,6 @@ import type { NaturalFrequencies } from "../../state/naturalFrequencies";
 import type { SolverSettingsPatch } from "../../state/solverSettings";
 
 import { type RotationAxis } from "../../modelOrientation";
-
-import { type ResolvedResultColorScale, type ResultColorScaleSetting } from "../../resultColorScale";
 
 export const useIsomorphicLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
 
@@ -57,6 +55,8 @@ export interface RightPanelProps {
   onClearResultProbes?: () => void;
   resultVariants?: RunVariantRef[];
   activeResultVariantId?: string;
+  /** Empty while the result has only one. */
+  resultCases?: ResultCase[];
   runProgress: number;
   runError?: string | null;
   meshError?: string | null;

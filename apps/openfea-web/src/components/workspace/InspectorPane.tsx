@@ -57,6 +57,7 @@ function panelData({ select }: Workspace): (state: WorkspaceState) => Omit<Panel
       safetyFactorBasis: isStructuralStudy(studyOf(state)) ? select.safetyFactorBasis(state) : undefined,
       resultVariants: data?.variantRefs,
       activeResultVariantId: data?.activeVariantId,
+      resultCases: select.cases(state),
       resultProbes: select.resolvedProbes(state),
       resultProbeLimitReached: viewer.probeLimitReached,
       runProgress: select.runProgress(state),
@@ -110,7 +111,7 @@ function panelData({ select }: Workspace): (state: WorkspaceState) => Omit<Panel
 const NO_FIELDS: NonNullable<RightPanelProps["resultFields"]> = [];
 
 function panelHandlers(workspace: Workspace): Omit<PanelHandlers, "onSampleModelChange" | "onSampleAnalysisTypeChange"> {
-  const { documents, selection, viewer, runs, meshes, playback, exports, projects } = workspace;
+  const { documents, selection, viewer, meshes, playback, exports, projects } = workspace;
   return {
     onStepSelect: selection.goToStep,
     onEntryClosed: selection.closeEntry,

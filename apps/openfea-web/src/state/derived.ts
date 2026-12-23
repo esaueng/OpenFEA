@@ -243,8 +243,8 @@ export function createWorkspaceSelectors() {
   /** Whether the open step shows a result, or could: it can be hidden. */
   const resultOnPart = (state: WorkspaceState) => state.navigation.activeStep === "results" && resultFields(state).length > 0;
   const quantities = createSelector(
-    (state: WorkspaceState) => [resultData(state)?.summary ?? null, resultFields(state)],
-    (summary, fields) => (summary ? resultQuantities(summary, fields) : NO_QUANTITIES)
+    (state: WorkspaceState) => [resultData(state)?.summary ?? null, resultFields(state), state.viewer.stressComponent],
+    (summary, fields, stressComponent) => (summary ? resultQuantities(summary, fields, stressComponent) : NO_QUANTITIES)
   );
   const cases = createSelector(
     (state: WorkspaceState) => [resultData(state), safetyFactorBasis(state).factor],

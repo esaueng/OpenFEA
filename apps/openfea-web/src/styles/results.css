@@ -17,7 +17,7 @@
   height: var(--control-h-lg);
   display: flex;
   align-items: stretch;
-  gap: var(--sp-3);
+  gap: var(--sp-2);
   padding: 0 var(--sp-2);
   overflow: hidden;
   color: var(--color-text-muted);
@@ -28,7 +28,8 @@
 }
 
 .result-bar > *,
-.result-bar button {
+.result-bar button,
+.result-bar svg {
   flex: none;
 }
 
@@ -56,10 +57,23 @@
   opacity: 0.6;
 }
 
-.result-bar button > span {
-  max-width: 180px;
+.result-bar .result-bar-case {
+  display: flex;
+  white-space: pre;
+}
+
+.result-bar-case > :first-child {
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.result-bar-case > :last-child {
+  flex: none;
+}
+
+/* The shown case keeps its whole name for longer. */
+.result-bar.short button[aria-pressed="false"] > .result-bar-case {
+  max-width: 150px;
 }
 
 .result-bar-name,
@@ -99,17 +113,19 @@
   background: var(--color-accent-dim);
 }
 
+.result-bar-cases > .result-bar-menu:only-child {
+  color: var(--color-text);
+}
+
 .result-bar small {
+  color: var(--color-text-muted);
   font-size: var(--fs-xs);
   font-variant-numeric: tabular-nums;
 }
 
-.result-bar .result-bar-worst {
-  padding: 0 var(--sp-1);
-  color: var(--color-warning);
-  border: 1px solid currentColor;
-  border-radius: var(--radius-sm);
-  font-size: var(--fs-mini);
+/* "× 200" with its arrow. */
+.result-bar-room {
+  width: 66px;
 }
 
 /* Everything that can move has moved: names give way last. */
@@ -118,6 +134,16 @@
 .result-bar.tight > .result-bar-cases > .result-bar-menu {
   flex: 0 1 auto;
   min-width: 0;
+}
+
+.result-bar.tight > .result-bar-cases {
+  flex-shrink: 4;
+}
+
+.result-bar.tight button > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .result-bar.tight > .result-bar-outdated > span {
@@ -361,6 +387,17 @@
 
 .run-history td > small {
   display: block;
+.result-case {
+  margin: 0 0 var(--sp-3);
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+}
+
+.result-case strong {
+  color: var(--color-text);
+  font-weight: var(--fw-medium);
+}
+
 }
 
 .run-history ul {

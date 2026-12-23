@@ -31,6 +31,10 @@ export function createViewerActions({ store, select }: WorkspaceRuntime) {
       store.update((state) => patchSlice(state, "viewer", { showDeformed: !state.viewer.showDeformed }));
     },
 
+    toggleElementEdges(): void {
+      store.update((state) => patchSlice(state, "viewer", { showElementEdges: !state.viewer.showElementEdges }));
+    },
+
     toggleDimensions(): void {
       store.update((state) => patchSlice(state, "viewer", { showDimensions: !state.viewer.showDimensions }));
     },

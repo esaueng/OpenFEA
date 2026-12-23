@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Check } from "lucide-react";
 
@@ -94,6 +94,28 @@ export function PopupMenu({ label, items, at, anchor, onClose }: PopupMenuProps)
       </div>
     </>,
     anchor.closest(".app-shell") ?? document.body
+  );
+}
+
+/** A button with a menu below it. */
+export function MenuButton({ label, title = label, menuLabel = label, items, className, disabled, children }: {
+  label: string;
+  title?: string;
+  menuLabel?: string;
+  items: () => readonly PopupMenuItem[];
+  className?: string;
+  disabled?: boolean;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState<Pick<PopupMenuProps, "at" | "anchor"> | null>(null);
+  return (
+    <>
+      <button type="button" className={className} aria-label={label} aria-haspopup="menu" aria-expanded={open !== null} title={title} disabled={disabled} onClick={({ currentTarget }) => {
+        const { left, bottom } = currentTarget.getBoundingClientRect();
+        setOpen({ at: { x: left, y: bottom }, anchor: currentTarget });
+      }}>{children}</button>
+      {open ? <PopupMenu label={menuLabel} items={items()} {...open} onClose={() => setOpen(null)} /> : null}
+    </>
   );
 }
 

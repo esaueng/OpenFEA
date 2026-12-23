@@ -40,11 +40,12 @@ const bar = () => within(screen.getByRole("group", { name: "What the part shows"
 const button = (name: string | RegExp) => bar().getByRole<HTMLButtonElement>("button", { name });
 const cases = () => within(bar().getByRole("group", { name: "Load case" })).getAllByRole<HTMLButtonElement>("button");
 
-/** Gives the bar this much room, where each of its buttons needs 100 and each figure 30. */
+/** Gives the bar this much room, where each of its buttons needs 100, each whole name of a case 20 and each figure 30. */
 function roomFor(width: number) {
   vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(width);
   vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockImplementation(function (this: HTMLElement) {
-    return 100 * this.querySelectorAll("button").length + 30 * this.querySelectorAll("small:not(.result-bar-worst)").length;
+    const figures = [...this.querySelectorAll("small")].filter((item) => /\d/.test(item.textContent!)).length;
+    return 100 * this.querySelectorAll("button").length + 30 * figures + (this.classList.contains("short") ? 0 : 20 * this.querySelectorAll(".result-bar-case").length);
   });
 }
 
@@ -75,9 +76,9 @@ describe("what the colors show", () => {
 describe("load cases", () => {
   test("are tabs with their safety factor, the lowest marked as the worst", async () => {
     const { workspace } = await show(threeCases());
-    expect(cases().map((tab) => tab.textContent)).toEqual(["Down92", "Side4worst", "Wind46", "All cases · envelope4"]);
+    expect(cases().map((tab) => tab.textContent)).toEqual(["Down92", "Side4 worst", "Wind46", "All cases · envelope"]);
     expect(cases().map((tab) => tab.getAttribute("aria-pressed"))).toEqual(["true", "false", "false", "false"]);
-    expect(cases()[1]!.title).toBe("Side: Safety factor 4, the worst");
+    expect([cases()[1]!.title, cases()[1]!.getAttribute("aria-label")]).toEqual(["Side: Safety factor 4, the worst", "Side: Safety factor 4, the worst"]);
     await act(async () => { fireEvent.click(cases()[2]!); });
     expect(workspace.select.resultData(workspace.store.getState())!.activeVariantId).toBe("wind");
     expect(cases()[2]!.getAttribute("aria-pressed")).toBe("true");
@@ -90,20 +91,101 @@ describe("load cases", () => {
 
   // Nine buttons at most: the quantity, four cases, bent, its scale, mesh and hide.
   test.each([
-    [1020, ["Down92", "Side4worst", "Wind46", "All cases · envelope4"], false],
-    [900, ["Down", "Sideworst", "Wind", "All cases · envelope"], false],
-    [600, ["Down", "Sideworst", "Wind", "All cases · envelope"], true],
-    [500, ["Down", "All cases · envelope", "+2"], true],
-    [300, ["All cases · envelope"], true]
-  ])("give way in a bar of %i, and the shown one always stands in it", async (room, words, switchesInMenu) => {
+    [1070, "whole names", ["Down92", "Side4 worst", "Wind46", "All cases · envelope"], false],
+    [990, "every figure", ["Down92", "Side4 worst", "Wind46", "All cases · envelope"], false],
+    [960, "the figures of the shown one and the worst", ["Down92", "Side4 worst", "Wind", "All cases · envelope"], false],
+    [900, "the switches", ["Down", "Sideworst", "Wind", "All cases · envelope"], false],
+    [600, "all cases", ["Down", "Sideworst", "Wind", "All cases · envelope"], true],
+    [500, "the shown one and the worst", ["Down", "Sideworst", "+2"], true],
+    [300, "the shown one", ["Downnot the worst"], true]
+  ])("give way in a bar of %i, which keeps %s", async (room, _kept, words, switchesInMenu) => {
     roomFor(room);
-    await show({ ...threeCases(), activeVariantId: "all" }, { showDeformed: true });
+    await show(threeCases(), { showDeformed: true });
     expect(cases().map((tab) => tab.textContent)).toEqual(words);
+    expect(screen.getByRole("group", { name: "What the part shows" }).classList.contains("short")).toBe(room < 1070);
     expect(Boolean(bar().queryByRole("button", { name: /^View/ }))).toBe(switchesInMenu);
     if (words.length === 4) return;
     fireEvent.click(cases().at(-1)!);
     expect(screen.getAllByRole("menuitemradio")).toHaveLength(words.length === 1 ? 4 : 2);
   });
+
+  test("where only the shown one fits, its button says how it compares", async () => {
+    roomFor(300);
+    await show(threeCases());
+    expect(button("Load case: Down, not the worst").getAttribute("aria-haspopup")).toBe("menu");
+    fireEvent.click(button(/^Load case/));
+    await act(async () => { fireEvent.click(screen.getByRole("menuitemradio", { name: /^Side/ })); });
+    expect(button("Load case: Side, the worst").textContent).toBe("Sidethe worst");
+  });
+
+  test("keep the end of a name they shorten: it is what tells them apart", async () => {
+    const bundle = threeCases();
+    const names = ["Operating load, valve closed, hot", "Operating load, valve open, cold"];
+    const renamed = <T extends { name: string }>(items: readonly T[]) => items.map((item, index) => ({ ...item, name: names[index] ?? item.name }));
+    await show({ ...bundle, variants: renamed(bundle.variants!), variantRefs: renamed(bundle.variantRefs!) } as LocalResultBundle);
+    expect(cases().slice(0, 2).map((tab) => tab.querySelector(".result-bar-case")!.lastElementChild!.textContent)).toEqual([" closed, hot", " open, cold"]);
+    expect(cases()[0]!.getAttribute("aria-label")).toContain(names[0]);
+  });
+
+  test("stay while the result is hidden, and one of them brings it back", async () => {
+    const { workspace, viewer } = await show(threeCases());
+    fireEvent.click(button("Hide"));
+    expect(cases()).toHaveLength(4);
+    expect(bar().getByText("Result hidden")).toBeTruthy();
+    await act(async () => { fireEvent.click(cases()[1]!); });
+    expect(viewer().viewMode).toBe("results");
+    expect(workspace.select.resultData(workspace.store.getState())!.activeVariantId).toBe("side");
+  });
+});
+
+describe("the focus", () => {
+  test("goes back to the menu of the load cases after a choice made the bar fit anew", async () => {
+    roomFor(500);
+    await show(threeCases());
+    button("2 more load cases").focus();
+    fireEvent.click(button("2 more load cases"));
+    await act(async () => { fireEvent.click(screen.getByRole("menuitemradio", { name: /^Wind/ })); });
+    expect(cases().map((tab) => tab.textContent)).toEqual(["Sideworst", "Wind", "+2"]);
+    expect(document.activeElement).toBe(button("Wind: Safety factor 46"));
+  });
+
+  test("stays at the end of the bar after Bent and after the scale of the bent shape", async () => {
+    roomFor(350);
+    const { viewer } = await show();
+    button(/^View/).focus();
+    fireEvent.click(button(/^View/));
+    fireEvent.click(screen.getByRole("menuitemcheckbox", { name: /^Bent shape/ }));
+    expect(viewer().showDeformed).toBe(true);
+    expect(document.activeElement).toBe(button(/^View/));
+
+    fireEvent.click(button(/^View/));
+    fireEvent.click(screen.getByRole("menuitem", { name: /^Scale of the bent shape/ }));
+    const dialog = within(screen.getByRole("dialog"));
+    fireEvent.click(dialog.getByRole("button", { name: "True scale" }));
+    fireEvent.keyDown(dialog.getByRole("button", { name: "True scale" }), { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(button(/^View/));
+  });
+
+  test("is not taken from elsewhere when the bar fits anew", async () => {
+    const { workspace } = await show(threeCases());
+    button("Bent").focus();
+    const elsewhere = document.body.appendChild(document.createElement("input"));
+    elsewhere.focus();
+    act(() => workspace.documents.removeLoad(studyOf(workspace.store.getState())!.loads[0]!.id));
+    expect(document.activeElement).toBe(elsewhere);
+    elsewhere.remove();
+  });
+});
+
+test("keys are named only while single keys are on", async () => {
+  const { store } = await show();
+  const hints = () => [button("Bent").title, button("Bent").getAttribute("aria-keyshortcuts"), button("Mesh").title];
+  expect(hints()).toEqual(["Draw the part as it moves (B)", "B", "Draw the edges of the elements over the colors (E)"]);
+  act(() => store.update((state) => patchSlice(state, "preferences", { singleKeyShortcuts: false })));
+  expect(hints()).toEqual(["Draw the part as it moves", null, "Draw the edges of the elements over the colors"]);
+  fireEvent.click(button(/^Colors show/));
+  expect(document.querySelector(".popup-menu kbd")).toBeNull();
 });
 
 describe("how the part is drawn", () => {

@@ -12,6 +12,7 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
   const listRef = useRef<HTMLUListElement>(null);
   // Listed once: what can be done must not change under the cursor while choosing.
   const [commands] = useState(() => workspaceCommands(workspace, workspace.store.getState()));
+  const { singleKeyShortcuts } = workspace.store.getState().preferences;
   const [query, setQuery] = useState("");
   const matches = useMemo(() => searchCommands(commands, query), [commands, query]);
   const [index, setIndex] = useState(0);
@@ -75,7 +76,7 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
                 {command.label}
                 {command.unavailable ? <small>{command.unavailable}.</small> : null}
               </span>
-              {command.shortcut ? <kbd>{command.shortcut}</kbd> : <span className="command-palette-group">{command.group}</span>}
+              {command.shortcut && (singleKeyShortcuts || command.shortcut.length > 1) ? <kbd>{command.shortcut}</kbd> : <span className="command-palette-group">{command.group}</span>}
             </li>
           ))}
         </ul>

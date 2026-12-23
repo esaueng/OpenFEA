@@ -5,7 +5,7 @@ import type { ResultData } from "./resultSession";
 import { resultCases, resultQuantities } from "./resultView";
 import { dynamicResults, staticResults } from "./testSupport";
 
-const labels = (summary: ResultSummary, fields = staticResults("run-1").fields) => resultQuantities(summary, fields).map(({ label }) => label);
+const labels = (summary: ResultSummary, fields = staticResults("run-1").fields) => resultQuantities(summary, fields, "von_mises").map(({ label }) => label);
 
 describe("what the colors can show", () => {
   test("follows the analysis, by the names of the results", () => {
@@ -15,6 +15,14 @@ describe("what the colors can show", () => {
     expect(labels({ analysisType: "steady_state_thermal", minTemperature: 20, maxTemperature: 25 } as ResultSummary, [])).toEqual(["Temperature", "Heat flux"]);
     expect(labels({ analysisType: "modal_analysis", modes: [] } as unknown as ResultSummary, [])).toEqual(["Mode shape"]);
   });
+
+  test("has a key for the chosen stress measure, or the first where the result does not have it", () => {
+    const { summary, fields } = staticResults("run-1");
+    const tensor = fields.map((field) => (field.type === "stress" ? { ...field, tensorValues: Array.from({ length: 6 * field.values.length }, () => 1) } : field));
+    const keys = (shown: typeof fields) => Object.fromEntries(resultQuantities(summary, shown, "max_shear").flatMap(({ id, shortcut }) => (shortcut ? [[shortcut, id]] : [])));
+    expect(keys(tensor)).toEqual({ 1: "stress:max_shear", 2: "displacement" });
+    expect(keys(fields)).toEqual({ 1: "stress:von_mises", 2: "displacement" });
+  });
 });
 
 describe("the load cases of a result", () => {
@@ -23,7 +31,7 @@ describe("the load cases of a result", () => {
   const cases = (held = all, factor = 1) => resultCases({ variants: held, variantRefs: all.map(({ id, name, kind }) => ({ id, name, kind })) } as unknown as Pick<ResultData, "variants" | "variantRefs">, factor);
 
   test("have their safety factor on the chosen basis, and one is the worst", () => {
-    expect(cases().map(({ safetyFactor, worst }) => [safetyFactor, worst])).toEqual([["92", false], ["4", true], ["46", false], ["4", false]]);
+    expect(cases().map(({ safetyFactor, worst }) => [safetyFactor, worst])).toEqual([["92", false], ["4", true], ["46", false], [undefined, false]]);
     expect(cases(all, 0.5)[1]!.safetyFactor).toBe("2");
     // The kind is only added when the name does not already say it.
     expect(cases().at(-1)!.name).toBe("Envelope");

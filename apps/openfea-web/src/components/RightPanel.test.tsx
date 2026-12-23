@@ -245,6 +245,15 @@ describe("RightPanel advanced loads", () => {
     expect(html).toContain("An approximation: it only pulls the two faces together.");
   });
 });
+test("the results say which load case they belong to, and which one is the worst", () => {
+  const resultCases = [{ id: "down", name: "Down", safetyFactor: "5.213", worst: false }, { id: "side", name: "Side", safetyFactor: "3.915", worst: true }];
+  const line = (activeResultVariantId: string, cases = resultCases) => renderPanel("results", { activeResultVariantId, resultCases: cases }).match(/<p class="result-case">(.*?)<\/p>/)?.[1]?.replace(/<[^>]+>/g, "");
+  expect(line("down")).toBe("Load case: Down. Worst: Side, safety factor 3.915.");
+  expect(line("side")).toBe("Load case: Side, the worst.");
+  expect(line("down", [{ ...resultCases[0]!, worst: false }, { ...resultCases[1]!, worst: false }])).toBe("Load case: Down.");
+  expect(line("down", [])).toBeUndefined();
+});
+
 describe("RightPanel result probes", () => {
   test("lists raw engineering readings with removal, clear, and cap feedback", () => {
     const html = renderPanel("results", {

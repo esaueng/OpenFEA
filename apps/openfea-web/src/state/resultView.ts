@@ -18,6 +18,8 @@ export interface ResultQuantity {
   detail?: string;
   resultMode: ResultMode;
   stressComponent?: StressComponent;
+  /** The key that shows it. */
+  shortcut?: "1" | "2";
 }
 
 const STRESS_MEASURES: Record<StressComponent, { label: string; detail: string }> = {
@@ -27,14 +29,33 @@ const STRESS_MEASURES: Record<StressComponent, { label: string; detail: string }
   max_shear: { label: "max shear", detail: "Half of σ₁ minus σ₃" }
 };
 
-export function resultQuantities(summary: ResultSummary, fields: ResultField[]): ResultQuantity[] {
+export function resultQuantityLabel(resultMode: ResultMode, stressComponent: StressComponent): string {
+  const { label } = RESULT_FIELDS[resultMode];
+  return resultMode === "stress" ? `${label}, ${STRESS_MEASURES[stressComponent].label}` : label;
+}
+
+/** `chosen` is the stress measure that key 1 shows, where the result has it. */
+export function resultQuantities(summary: ResultSummary, fields: ResultField[], chosen: StressComponent): ResultQuantity[] {
   return resultModesForSummary(summary).flatMap((resultMode): ResultQuantity[] => {
-    const { label } = RESULT_FIELDS[resultMode];
-    if (resultMode !== "stress") return [{ id: resultMode, label, resultMode, ...(resultMode === "safety_factor" ? { detail: "Red below 1, orange and yellow up to 2, blue from 2" } : {}) }];
-    return availableStressComponents(fields).map((stressComponent) => {
-      const measure = STRESS_MEASURES[stressComponent];
-      return { id: `${resultMode}:${stressComponent}`, label: `${label}, ${measure.label}`, detail: measure.detail, resultMode, stressComponent };
-    });
+    if (resultMode !== "stress") {
+      return [{
+        id: resultMode,
+        label: resultQuantityLabel(resultMode, chosen),
+        resultMode,
+        ...(resultMode === "safety_factor" ? { detail: "Red below 1, orange and yellow up to 2, blue from 2" } : {}),
+        ...(resultMode === "displacement" ? { shortcut: "2" } : {})
+      }];
+    }
+    const measures = availableStressComponents(fields);
+    const first = measures.includes(chosen) ? chosen : measures[0];
+    return measures.map((stressComponent) => ({
+      id: `${resultMode}:${stressComponent}`,
+      label: resultQuantityLabel(resultMode, stressComponent),
+      detail: STRESS_MEASURES[stressComponent].detail,
+      resultMode,
+      stressComponent,
+      ...(stressComponent === first ? { shortcut: "1" } : {})
+    }));
   });
 }
 
@@ -42,7 +63,7 @@ export function resultQuantities(summary: ResultSummary, fields: ResultField[]):
 export interface ResultCase {
   id: string;
   name: string;
-  /** Missing where the case is not in memory or has no safety factor. */
+  /** Missing where the case is not in memory or has no safety factor, and for an envelope, which repeats the worst. */
   safetyFactor?: string;
   worst: boolean;
 }
@@ -56,14 +77,14 @@ export function resultCases({ variants, variantRefs }: Pick<ResultData, "variant
     const factor = summary && isStructuralResultSummary(summary) && summary.safetyFactor > 0 ? summary.safetyFactor : Number.POSITIVE_INFINITY;
     return { id, name: kind === "envelope" && !/envelope/i.test(name) ? `${name} · envelope` : name, isEnvelope: kind === "envelope", held: Boolean(held), factor };
   });
-  // The envelope repeats the lowest factor of the others. A case that is not in memory could be lower still.
+  // A case that is not in memory could be lower still.
   const compared = cases.filter(({ isEnvelope }) => !isEnvelope);
   const lowest = compared.every(({ held }) => held) ? Math.min(...compared.map(({ factor }) => factor)) : Number.POSITIVE_INFINITY;
   const worst = compared.find(({ factor }) => Number.isFinite(factor) && factor === lowest);
-  return cases.map(({ id, name, factor }) => ({
+  return cases.map(({ id, name, factor, isEnvelope }) => ({
     id,
     name,
-    ...(Number.isFinite(factor) ? { safetyFactor: formatResultNumber(factor) } : {}),
+    ...(Number.isFinite(factor) && !isEnvelope ? { safetyFactor: formatResultNumber(factor) } : {}),
     worst: id === worst?.id
   }));
 }

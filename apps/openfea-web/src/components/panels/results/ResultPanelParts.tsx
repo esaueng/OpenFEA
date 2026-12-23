@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import type { ResultSummary } from "@openfea/schema";
 import { resultTierChip } from "../../../resultProvenance";
 import type { ConditionalAssessment } from "../../../resultQuality";
+import type { ResultCase } from "../../../state/resultView";
 import { formatResultProvenanceLabel } from "../../../unitDisplay";
 
 export function PartialConvergenceWarnings({ summary }: { summary: ResultSummary }) {
@@ -28,6 +29,18 @@ const ASSESSMENT_ICON: Record<ConditionalAssessment["status"], typeof ShieldChec
   fail: AlertTriangle,
   unknown: AlertTriangle
 };
+
+/** Which load case the verdict and the numbers below it belong to. */
+export function ResultCaseLine({ cases, activeId }: { cases: readonly ResultCase[]; activeId: string }) {
+  const active = cases.find(({ id }) => id === activeId);
+  if (!active) return null;
+  const worst = cases.find((item) => item.worst);
+  return (
+    <p className="result-case">
+      Load case: <strong>{active.name}</strong>{active === worst ? ", the worst" : null}.{worst && active !== worst ? ` Worst: ${worst.name}, safety factor ${worst.safetyFactor}.` : null}
+    </p>
+  );
+}
 
 /** The verdict in one box: icon, statement and what it rests on. */
 export function AssessmentCard({ assessment }: { assessment: ConditionalAssessment }) {

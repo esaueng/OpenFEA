@@ -27,7 +27,7 @@ import { FrequencyResponseChart } from "./results/FrequencyResponseChart";
 import { BucklingResultsPanelContent, ModalResultsPanelContent } from "./results/ModeShapeResultsPanels";
 import { NonlinearResultDetails } from "./results/NonlinearResultDetails";
 import { ResultExportMenu, resultExportMenuItems } from "./results/ResultExportMenu";
-import { AssessmentCard, PartialConvergenceWarnings, ResultActionsSlot, ResultAnswer, ResultTierBadge, rangeProgressPercent, resultSourceLabelForPanel } from "./results/ResultPanelParts";
+import { AssessmentCard, PartialConvergenceWarnings, ResultActionsSlot, ResultAnswer, ResultCaseLine, ResultTierBadge, rangeProgressPercent, resultSourceLabelForPanel } from "./results/ResultPanelParts";
 import { RunHistory } from "./results/RunHistory";
 import { ThermalResultsPanelContent } from "./results/ThermalResultsPanel";
 import { SettingNumberField } from "./solver/SettingNumberField";
@@ -67,6 +67,7 @@ export function ResultsPanelContent({
   resultFields = [],
   resultVariants = [],
   activeResultVariantId = resultVariants[0]?.id ?? "",
+  resultCases = [],
   resultProbes = [],
   resultProbeLimitReached = false,
   study,
@@ -140,6 +141,7 @@ export function ResultsPanelContent({
       <ResultAnswer outdated={resultsOutdated}>
       {/* The verdict below reads the same for every tier; the chip says which tier it is. */}
       <ResultTierBadge summary={resultSummary} />
+      <ResultCaseLine cases={resultCases} activeId={activeResultVariantId} />
       <AssessmentCard assessment={assessment} />
       <Headline items={[
         { label: headlineLabels.stress, value: formatResultMetric(resultSummary.maxStress, resultSummary.maxStressUnits) },

@@ -1,6 +1,6 @@
-import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FocusEvent, type SyntheticEvent } from "react";
 import { flushSync } from "react-dom";
-import { ChevronDown, Clock, Eye, EyeOff } from "lucide-react";
+import { ChevronDown, Clock } from "lucide-react";
 import type { NumberLimits } from "@openfea/study-core";
 import { useFocusTrap } from "../../hooks/useFocusTrap";
 import { formatDeformationFactor, isDeformationFactor, type DeformationScaleMode } from "../../resultDeformation";
@@ -11,7 +11,7 @@ import { useWorkspace, useWorkspaceState, type Workspace } from "../../state/wor
 import type { WorkspaceState } from "../../state/workspaceState";
 import { rangeProgressPercent } from "../panels/results/ResultPanelParts";
 import { SettingNumberField } from "../panels/solver/SettingNumberField";
-import { PopupMenu, type PopupMenuItem } from "../ui/PopupMenu";
+import { MenuButton, type PopupMenuItem } from "../ui/PopupMenu";
 import "../../styles/results.css";
 
 /** The bar over the part, while it can show a result. It says what the colors show, for which load case and how. */
@@ -20,121 +20,123 @@ export function ResultBar() {
   return useWorkspaceState(select.resultOnPart) ? <ResultControls /> : null;
 }
 
-type OpenMenu = "quantity" | "case" | "view";
+/** What gives way in a narrow bar, one step after the other. From the last one on, each step takes a load case out of the bar. */
+const SHORT_NAMES = 1;
+const TWO_FIGURES = 2;
+const NO_FIGURES = 3;
+const VIEW_MENU = 4;
 
 function ResultControls() {
   const workspace = useWorkspace();
   const { runs, viewer } = workspace;
-  const { quantities, cases, activeCaseId, bentShape, drawnFactor, resultMode, stressComponent, showDeformed, showElementEdges, hidden, busy, outdatedBy } = useWorkspaceState(useMemo(() => barData(workspace), [workspace]), shallowEqual);
-  const [menu, setMenu] = useState<{ kind: OpenMenu; at: { x: number; y: number }; anchor: Element } | null>(null);
+  const { quantities, cases, activeCaseId, bentShape, drawnFactor, resultMode, stressComponent, showDeformed, showElementEdges, hidden, busy, outdated, singleKeys } = useWorkspaceState(useMemo(() => barData(workspace), [workspace]), shallowEqual);
   const [scaleOpen, setScaleOpen] = useState(false);
 
   const shown = quantities.find((quantity) => quantity.resultMode === resultMode && (quantity.stressComponent ?? stressComponent) === stressComponent) ?? quantities[0];
   const activeCase = cases.find(({ id }) => id === activeCaseId) ?? cases[0];
   const bent = bentShape === "available" && showDeformed;
   const scaleLabel = drawnFactor === null ? "Scale" : `× ${formatDeformationFactor(drawnFactor)}`;
-  const lastStep = 2 + Math.max(0, cases.length - 1);
-  const { ref, step } = useFittingStep(lastStep, JSON.stringify([shown?.id, cases, activeCaseId, bent && scaleLabel, hidden, outdatedBy]));
-  const { inBar, inMenu } = placedCases(cases, activeCase, cases.length - Math.max(0, step - 2));
-  const switchesInMenu = step >= 2;
+  const lastStep = VIEW_MENU + Math.max(0, cases.length - 1);
+  const { ref, step, keepFocus } = useFittingStep(lastStep, JSON.stringify([shown?.id, cases, activeCaseId, bent && scaleLabel, hidden, outdated]));
+  const { inBar, inMenu } = placedCases(cases, activeCase, cases.length - Math.max(0, step - VIEW_MENU));
+  // The scale of the bent shape can outlast the button that opened it.
+  useEffect(() => { if (!scaleOpen) keepFocus.restore(); }, [keepFocus, scaleOpen]);
 
-  const setHidden = (hide: boolean) => {
-    flushSync(() => viewer.setViewer({ viewMode: hide ? "model" : "results" }));
-    // The control used is gone. The one that undoes it stands last in the bar.
-    ref.current?.querySelector<HTMLElement>(".result-bar-end > :last-child")?.focus();
+  const showResult = (viewMode: "results" | "model") => viewer.setViewer({ viewMode });
+  const showCase = (id: string) => {
+    showResult("results");
+    void runs.showVariant(id);
   };
-  const toggleMesh = () => viewer.setViewer({ showElementEdges: !showElementEdges });
-  const caseItem = (item: ResultCase): PopupMenuItem => ({
+  const key = (letter: string) => (singleKeys ? letter : undefined);
+  const titled = (title: string, letter: string) => (singleKeys ? `${title} (${letter})` : title);
+  const figures = (item: ResultCase) => [step < TWO_FIGURES || (step < NO_FIGURES && (item === activeCase || item.worst)) ? item.safetyFactor : null, item.worst ? "worst" : null].filter(Boolean).join(" ");
+
+  const quantityItems = () => quantities.map((quantity): PopupMenuItem => ({
+    id: quantity.id,
+    label: quantity.label,
+    detail: quantity.detail,
+    role: "menuitemradio",
+    checked: quantity === shown,
+    shortcut: quantity.shortcut && key(quantity.shortcut),
+    run: () => viewer.showQuantity(quantity)
+  }));
+  const caseItems = () => inMenu.map((item): PopupMenuItem => ({
     id: item.id,
     label: item.name,
     detail: caseWords(item),
     role: "menuitemradio",
     checked: item === activeCase,
-    run: () => void runs.showVariant(item.id)
-  });
-  const items: Record<OpenMenu, () => PopupMenuItem[]> = {
-    quantity: () => quantities.map((quantity) => ({
-      id: quantity.id,
-      label: quantity.label,
-      detail: quantity.detail,
-      role: "menuitemradio",
-      checked: quantity === shown,
-      shortcut: quantity.resultMode === "displacement" ? "2" : quantity.stressComponent === stressComponent ? "1" : undefined,
-      run: () => viewer.showQuantity(quantity)
-    })),
-    case: () => inMenu.map(caseItem),
-    view: () => [
-      ...(bentShape ? [{ id: "bent", label: "Bent shape", role: "menuitemcheckbox", checked: bent, shortcut: "B", unavailable: bentShape === "blocked" ? PREVIEW_GEOMETRY_WARNING : undefined, run: viewer.toggleDeformed } as const] : []),
-      ...(bent ? [{ id: "scale", label: "Scale of the bent shape", detail: scaleLabel, run: () => setScaleOpen(true) }] : []),
-      { id: "mesh", label: "Mesh", role: "menuitemcheckbox", checked: showElementEdges, shortcut: "E", run: toggleMesh },
-      { id: "hide", label: "Hide the result", run: () => setHidden(true) }
-    ]
+    run: () => showCase(item.id)
+  }));
+  const viewItems = (): PopupMenuItem[] => [
+    ...(bentShape ? [{ id: "bent", label: "Bent shape", role: "menuitemcheckbox", checked: bent, shortcut: key("B"), unavailable: bentShape === "blocked" ? PREVIEW_GEOMETRY_WARNING : undefined, run: viewer.toggleDeformed } as const] : []),
+    ...(bent ? [{ id: "scale", label: "Scale of the bent shape", detail: scaleLabel, run: () => setScaleOpen(true) }] : []),
+    { id: "mesh", label: "Mesh", role: "menuitemcheckbox", checked: showElementEdges, shortcut: key("E"), run: viewer.toggleElementEdges },
+    { id: "hide", label: "Hide the result", run: () => showResult("model") }
+  ];
+  const caseMenu = () => {
+    // Without a tab beside it, the button stands for the shown case. With one, the worst has a tab too.
+    const alone = !inBar.length;
+    const note = alone ? worstNote(cases, activeCase!) : null;
+    const label = alone ? `Load case: ${activeCase!.name}` : `${inMenu.length} more load cases`;
+    return (
+      <MenuButton className="result-bar-menu" label={note ? `${label}, ${note}` : label} menuLabel="Load case" items={caseItems} disabled={busy}>
+        {alone ? <CaseName name={activeCase!.name} /> : <span>+{inMenu.length}</span>}
+        {note ? <small>{note}</small> : null}
+        <ChevronDown size={14} aria-hidden="true" />
+      </MenuButton>
+    );
   };
-  const menuButton = (kind: OpenMenu, label: string, content: ReactNode) => (
-    <button
-      type="button"
-      className="result-bar-menu"
-      aria-label={label}
-      aria-haspopup="menu"
-      aria-expanded={menu?.kind === kind}
-      title={label}
-      disabled={busy}
-      onClick={(event: MouseEvent<HTMLButtonElement>) => {
-        const { left, bottom } = event.currentTarget.getBoundingClientRect();
-        setMenu({ kind, at: { x: left, y: bottom }, anchor: event.currentTarget });
-      }}
-    >
-      <span>{content}</span>
-      <ChevronDown size={14} aria-hidden="true" />
-    </button>
-  );
 
   return (
-    <div className={step === lastStep ? "result-bar tight" : "result-bar"} ref={ref} role="group" aria-label="What the part shows" aria-busy={busy || undefined} title={busy ? REPORT_CAPTURE_BUSY_TITLE : undefined}>
-      {hidden ? (
-        <span className="result-bar-name">Result hidden</span>
-      ) : (
-        <>
-          {quantities.length > 1 && shown ? menuButton("quantity", `Colors show: ${shown.label}`, shown.label) : <span className="result-bar-name">{shown?.label}</span>}
-          {activeCase ? (
-            <div className="result-bar-cases" role="group" aria-label="Load case">
-              {inBar.map((item) => (
-                <button key={item.id} type="button" aria-pressed={item === activeCase} title={[item.name, caseWords(item)].filter(Boolean).join(": ")} disabled={busy} onClick={() => void runs.showVariant(item.id)}>
-                  <span>{item.name}</span>
-                  {step < 1 && item.safetyFactor ? <small>{item.safetyFactor}</small> : null}
-                  {item.worst ? <small className="result-bar-worst">worst</small> : null}
-                </button>
-              ))}
-              {inMenu.length ? menuButton("case", inBar.length ? `${inMenu.length} more load cases` : `Load case: ${activeCase.name}`, inBar.length ? `+${inMenu.length}` : activeCase.name) : null}
-            </div>
-          ) : null}
-          {outdatedBy ? <span className="result-bar-outdated" title={outdatedBy}><Clock size={14} aria-hidden="true" /><span>Outdated</span></span> : null}
-        </>
-      )}
-      <div className="result-bar-end" role="group" aria-label="How the part is drawn">
-        {!hidden && switchesInMenu ? menuButton("view", "View: bent shape, mesh, hide", "View") : (
-          <>
-            {hidden ? null : (
-              <>
-                {bentShape ? <button type="button" aria-pressed={bent} aria-keyshortcuts="B" title={bentShape === "blocked" ? PREVIEW_GEOMETRY_WARNING : "Draw the part as it moves (B)"} disabled={busy || bentShape === "blocked"} onClick={viewer.toggleDeformed}>Bent</button> : null}
-                {bent ? (
-                  <button type="button" className="result-bar-menu" aria-label={`Scale of the bent shape: ${scaleLabel}`} aria-haspopup="dialog" aria-expanded={scaleOpen} title="Scale of the bent shape" disabled={busy} onClick={() => setScaleOpen(true)}>
-                    <span>{scaleLabel}</span>
-                    <ChevronDown size={14} aria-hidden="true" />
-                  </button>
-                ) : null}
-                <button type="button" aria-pressed={showElementEdges} aria-keyshortcuts="E" title="Draw the edges of the elements over the colors (E)" disabled={busy} onClick={toggleMesh}>Mesh</button>
-              </>
-            )}
-            <button type="button" title={hidden ? undefined : "Show the part without its result"} disabled={busy} onClick={() => setHidden(!hidden)}>
-              {hidden ? <><Eye size={14} aria-hidden="true" />Show the result</> : <><EyeOff size={14} aria-hidden="true" />Hide</>}
-            </button>
-          </>
+    <>
+      <div className={["result-bar", step >= SHORT_NAMES ? "short" : "", step === lastStep ? "tight" : ""].filter(Boolean).join(" ")} ref={ref} role="group" aria-label="What the part shows" aria-busy={busy || undefined} title={busy ? REPORT_CAPTURE_BUSY_TITLE : undefined} onFocus={keepFocus.remember} onClickCapture={keepFocus.remember} onBlur={keepFocus.forget}>
+        {hidden || quantities.length < 2 || !shown ? <span className="result-bar-name">{hidden ? "Result hidden" : shown?.label}</span> : (
+          <MenuButton className="result-bar-menu" label={`Colors show: ${shown.label}`} menuLabel="Colors show" items={quantityItems} disabled={busy}>
+            <span>{shown.label}</span>
+            <ChevronDown size={14} aria-hidden="true" />
+          </MenuButton>
         )}
+        {activeCase ? (
+          <div className="result-bar-cases" role="group" aria-label="Load case">
+            {inBar.map((item) => {
+              const words = [item.name, caseWords(item)].filter(Boolean).join(": ");
+              return (
+                <button key={item.id} type="button" aria-pressed={item === activeCase} aria-label={words} title={words} disabled={busy} onClick={() => showCase(item.id)}>
+                  <CaseName name={item.name} />
+                  {figures(item) ? <small>{figures(item)}</small> : null}
+                </button>
+              );
+            })}
+            {inMenu.length ? caseMenu() : null}
+          </div>
+        ) : null}
+        {outdated ? <span className="result-bar-outdated" title="The study changed since this run. Run the simulation again to update."><Clock size={14} aria-hidden="true" /><span>Outdated</span></span> : null}
+        <div className="result-bar-end" role="group" aria-label="How the part is drawn">
+          {hidden ? <button type="button" disabled={busy} onClick={() => showResult("results")}>Show the result</button> : step >= VIEW_MENU ? (
+            <MenuButton className="result-bar-menu" label="View: bent shape, mesh, hide" menuLabel="View" items={viewItems} disabled={busy}>
+              <span>View</span>
+              <ChevronDown size={14} aria-hidden="true" />
+            </MenuButton>
+          ) : (
+            <>
+              {/* Room for the scale, so that Bent does not fold the switches away when it is pressed. */}
+              {bentShape === "available" && !bent ? <span className="result-bar-room" /> : null}
+              {bentShape ? <button type="button" aria-pressed={bent} aria-keyshortcuts={key("B")} title={bentShape === "blocked" ? PREVIEW_GEOMETRY_WARNING : titled("Draw the part as it moves", "B")} disabled={busy || bentShape === "blocked"} onClick={viewer.toggleDeformed}>Bent</button> : null}
+              {bent ? (
+                <button type="button" className="result-bar-menu" aria-label={`Scale of the bent shape: ${scaleLabel}`} aria-haspopup="dialog" aria-expanded={scaleOpen} title="Scale of the bent shape" disabled={busy} onClick={() => setScaleOpen(true)}>
+                  <span>{scaleLabel}</span>
+                  <ChevronDown size={14} aria-hidden="true" />
+                </button>
+              ) : null}
+              <button type="button" aria-pressed={showElementEdges} aria-keyshortcuts={key("E")} title={titled("Draw the edges of the elements over the colors", "E")} disabled={busy} onClick={viewer.toggleElementEdges}>Mesh</button>
+              <button type="button" title="Show the part without its result" disabled={busy} onClick={() => showResult("model")}>Hide</button>
+            </>
+          )}
+        </div>
       </div>
-      {menu ? <PopupMenu label={menu.kind === "quantity" ? "Colors show" : menu.kind === "case" ? "Load case" : "View"} items={items[menu.kind]()} at={menu.at} anchor={menu.anchor} onClose={() => setMenu(null)} /> : null}
       {scaleOpen && bent ? <BentScale onClose={() => setScaleOpen(false)} /> : null}
-    </div>
+    </>
   );
 }
 
@@ -146,7 +148,8 @@ function barData({ select }: Workspace) {
     bentShape: select.bentShape(state),
     hidden: state.viewer.viewMode !== "results",
     busy: state.exports.capturing,
-    outdatedBy: select.resultsOutdatedBy(state),
+    outdated: Boolean(select.resultsOutdatedBy(state)),
+    singleKeys: state.preferences.singleKeyShortcuts,
     drawnFactor: drawnFactorOf(state, select),
     resultMode: state.viewer.resultMode,
     stressComponent: state.viewer.stressComponent,
@@ -167,19 +170,31 @@ function caseWords({ safetyFactor, worst }: ResultCase): string | undefined {
   return safetyFactor && `Safety factor ${safetyFactor}${worst ? ", the worst" : ""}`;
 }
 
-/** The first cases stand in the bar, and the active one always does. With room for one, all are in the menu. */
+function worstNote(cases: readonly ResultCase[], { worst }: ResultCase): string | null {
+  if (worst) return "the worst";
+  return cases.some((item) => item.worst) ? "not the worst" : null;
+}
+
+/** Names of cases often differ only at their end, so what does not fit is left out before it. */
+function CaseName({ name }: { name: string }) {
+  const end = name.match(/\s.{1,12}$/)?.[0] ?? name.slice(-6);
+  return <span className="result-bar-case"><span>{name.slice(0, -end.length)}</span><span>{end}</span></span>;
+}
+
+/** The shown case and the worst one stand in the bar before the others. With room for one, all are in the menu. */
 function placedCases(cases: readonly ResultCase[], active: ResultCase | undefined, room: number): { inBar: readonly ResultCase[]; inMenu: readonly ResultCase[] } {
-  if (room >= cases.length || !active) return { inBar: cases, inMenu: [] };
+  if (room >= cases.length) return { inBar: cases, inMenu: [] };
   if (room < 2) return { inBar: [], inMenu: cases };
-  const first = cases.slice(0, room);
-  const inBar = first.includes(active) ? first : [...first.slice(0, -1), active];
-  return { inBar, inMenu: cases.filter((item) => !inBar.includes(item)) };
+  const rank = (item: ResultCase) => (item === active ? 0 : item.worst ? 1 : 2);
+  const first = new Set([...cases].sort((left, right) => rank(left) - rank(right)).slice(0, room));
+  return { inBar: cases.filter((item) => first.has(item)), inMenu: cases.filter((item) => !first.has(item)) };
 }
 
 /** How many steps the bar has to give way, found by trying one after the other before it is painted. */
-function useFittingStep(last: number, content: string): { ref: RefObject<HTMLDivElement | null>; step: number } {
+function useFittingStep(last: number, content: string) {
   const ref = useRef<HTMLDivElement>(null);
   const [fit, setFit] = useState({ content, step: 0 });
+  const [keepFocus] = useState(focusKeeper);
   const step = fit.content === content ? Math.min(fit.step, last) : 0;
   useLayoutEffect(() => {
     if (typeof ResizeObserver === "undefined") return undefined;
@@ -190,8 +205,29 @@ function useFittingStep(last: number, content: string): { ref: RefObject<HTMLDiv
   useLayoutEffect(() => {
     const bar = ref.current!;
     if (step < last && bar.scrollWidth > bar.clientWidth) setFit({ content, step: step + 1 });
-  }, [fit, step, last, content]);
-  return { ref, step };
+    else keepFocus.restore();
+  }, [fit, step, last, content, keepFocus]);
+  return { ref, step, keepFocus };
+}
+
+/** Each fitting makes tabs and switches anew, or moves them into a menu. The focus then stays in the group it was in. */
+function focusKeeper() {
+  let place: { control: Element; group: HTMLElement | null } | null = null;
+  return {
+    /** Of a click too: not every browser focuses the button it presses. */
+    remember({ currentTarget, target }: SyntheticEvent): void {
+      // A menu is a child of its button for React, but not in the page.
+      if (target instanceof Element && currentTarget.contains(target)) place = { control: target, group: target.closest<HTMLElement>(".result-bar-cases, .result-bar-end") };
+    },
+    forget({ currentTarget, target, relatedTarget }: FocusEvent): void {
+      if (!relatedTarget && currentTarget.contains(target)) place = null;
+    },
+    restore(): void {
+      if (!place || place.control.isConnected || (document.activeElement && document.activeElement !== document.body)) return;
+      const { group } = place;
+      (group?.querySelector<HTMLElement>('[aria-pressed="true"]') ?? group?.querySelector("button"))?.focus();
+    }
+  };
 }
 
 const FACTOR_LIMITS: NumberLimits = { lower: { value: 0, exclusive: true, because: "The view keeps the last valid factor." } };
