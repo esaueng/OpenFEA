@@ -36,8 +36,8 @@ export interface StudyDiagnostic extends Diagnostic {
   missing?: StudyGap;
 }
 
-/** A study needs these in this order. The size is that of the entry the diagnostic names. */
-export type StudyGap = "material" | "support" | "load" | "size";
+/** What a study needs. The size and the face are those of the entry the diagnostic names. */
+export type StudyGap = "material" | "support" | "load" | "size" | "face";
 
 export function diagnostic(step: StudyStep, id: string, message: string, entryId?: string): StudyDiagnostic {
   return { id, severity: "warning", source: "validation", message, suggestedActions: [], step, ...(entryId ? { entryId } : {}) };
@@ -50,7 +50,7 @@ export function unsupportedStudyDiagnostic(study: { type: string; unsupportedTyp
 
 const STEP_OF_GROUP = { material: "material", support: "supports", load: "loads" } as const;
 
-export function missingDiagnostic(missing: Exclude<StudyGap, "size">, id: string, message: string): StudyDiagnostic {
+export function missingDiagnostic(missing: keyof typeof STEP_OF_GROUP, id: string, message: string): StudyDiagnostic {
   return { ...diagnostic(STEP_OF_GROUP[missing], id, message), missing };
 }
 
@@ -107,10 +107,11 @@ function entryDiagnostics(group: "support" | "load", entry: Constraint | Load, d
   for (const problem of parameterProblems(definition, entry.parameters)) {
     const isAbsent = entry.parameters[problem.key] === undefined;
     const quantity = isAbsent ? definition.quantities.find(({ key }) => key === problem.key) : undefined;
-    const lacks = isAbsent && problem.key === "secondarySelectionRef" ? "opposing face" : quantity?.label.toLowerCase();
+    const lacksFace = isAbsent && problem.key === "secondarySelectionRef";
+    const lacks = lacksFace ? "opposing face" : quantity?.label.toLowerCase();
     diagnostics.push({
       ...diagnostic(STEP_OF_GROUP[group], `validation-${group}-${problem.id}-${entry.id}`, lacks ? `${noun} ${name} has no ${lacks} yet.` : problem.message(name), entry.id),
-      ...(quantity ? { missing: "size" as const } : {})
+      ...(quantity && missingQuantity(entry) ? { missing: "size" as const } : lacksFace ? { missing: "face" as const } : {})
     });
   }
   return diagnostics;
@@ -209,6 +210,7 @@ export function loadCaseDiagnostics(study: Study, usesLoadCombinations: boolean)
   const diagnostics: StudyDiagnostic[] = [];
   const caseIds = new Set<string>();
   const assignmentCounts = new Map(study.loads.map((load) => [load.id, 0]));
+  const nameOf = (loadId: string) => boundaryEntryName(study.loads.find(({ id }) => id === loadId)!);
   for (const loadCase of loadCases) {
     if (caseIds.has(loadCase.id)) diagnostics.push(diagnostic("loads", `validation-load-case-duplicate-${loadCase.id}`, `Load case ID ${loadCase.id} is duplicated.`));
     caseIds.add(loadCase.id);
@@ -222,8 +224,8 @@ export function loadCaseDiagnostics(study: Study, usesLoadCombinations: boolean)
     }
   }
   for (const [loadId, count] of assignmentCounts) {
-    if (count === 0) diagnostics.push(diagnostic("loads", `validation-load-case-unassigned-${loadId}`, `Load ${loadId} must belong to exactly one load case.`));
-    if (count > 1) diagnostics.push(diagnostic("loads", `validation-load-case-repeated-${loadId}`, `Load ${loadId} belongs to more than one load case.`));
+    if (count === 0) diagnostics.push(diagnostic("loads", `validation-load-case-unassigned-${loadId}`, `Load ${nameOf(loadId)} must belong to exactly one load case.`));
+    if (count > 1) diagnostics.push(diagnostic("loads", `validation-load-case-repeated-${loadId}`, `Load ${nameOf(loadId)} belongs to more than one load case.`));
   }
   if (study.loads.length > 0 && !loadCases.some((loadCase) => loadCase.enabled && loadCase.loadIds.length > 0)) {
     diagnostics.push(diagnostic("loads", "validation-load-case-enabled", "Enable at least one non-empty load case."));

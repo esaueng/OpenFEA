@@ -2,11 +2,12 @@ import { STUDY_ANALYSIS_TYPES, type Study } from "@openfea/schema";
 import { boundaryDefinition, STUDY_TYPES } from "@openfea/study-core";
 import { FEEDBACK_URL, GUIDE_URL } from "../links";
 import { doAnswerAction } from "./answerActions";
+import { meshGaps, type Gap } from "./gaps";
 import type { EntryKind, OutlineRow } from "./outline";
 import { REPORT_CAPTURE_BUSY_TITLE, type ResultCase } from "./resultView";
 import { sheetTabsFor } from "./sheetTabs";
 import type { StepId } from "./steps";
-import { isSolverRunning, studyOf, type WorkspaceState } from "./workspaceState";
+import { dimensionsShown, isSolverRunning, studyOf, type WorkspaceState } from "./workspaceState";
 import type { Workspace } from "./workspace";
 
 export type CommandGroup = "Study" | "Go to" | "Add" | "View" | "Results" | "Project";
@@ -85,29 +86,31 @@ function studyCommands(workspace: Workspace, state: WorkspaceState, study: Study
   ];
 }
 
+const stillToDo = (gaps: readonly Gap[]) => `Still to do: ${gaps.map(({ task }) => task).join(", ")}`;
+
 function runCommand({ runs, select }: Workspace, state: WorkspaceState): WorkspaceCommand {
   if (isSolverRunning(state)) return { id: "stop", label: "Stop simulation", group: "Study", keywords: "cancel", run: () => void runs.stop() };
-  const missing = select.missingRunItems(state);
+  const missing = select.gaps(state);
   return {
     id: "run",
     label: "Run simulation",
     group: "Study",
     keywords: "solve calculate start",
     shortcut: "Ctrl/Cmd Enter",
-    unavailable: select.canRun(state) ? undefined : missing.length ? `Still to do: ${missing.join(", ")}` : "Another calculation is running",
+    unavailable: select.canRun(state) ? undefined : missing.length ? stillToDo(missing) : "Another calculation is running",
     run: () => void runs.start()
   };
 }
 
 function meshCommand({ meshes, select }: Workspace, state: WorkspaceState): WorkspaceCommand {
   const busy = isSolverRunning(state) || state.mesh.active || state.mesh.convergence;
-  const blocked = select.readiness(state).some((item) => !item.done && item.blockers.length);
+  const missing = meshGaps(select.gaps(state));
   return {
     id: "mesh",
     label: "Generate mesh",
     group: "Study",
     keywords: "elements nodes remesh",
-    unavailable: busy ? "Another calculation is running" : blocked ? "Complete the material, supports and loads first" : undefined,
+    unavailable: busy ? "Another calculation is running" : missing.length ? stillToDo(missing) : undefined,
     run: () => void meshes.generate()
   };
 }
@@ -220,7 +223,7 @@ function resultCommands(workspace: Workspace, state: WorkspaceState): WorkspaceC
 }
 
 function viewCommands({ select, viewer }: Workspace, state: WorkspaceState): WorkspaceCommand[] {
-  const { showDimensions, projectionMode, sectionPlane } = state.viewer;
+  const { projectionMode, sectionPlane } = state.viewer;
   const meshShown = select.viewMode(state) === "mesh";
   return [
     { id: "fit", label: "Fit the part in the view", group: "View", keywords: "home reset zoom isometric", shortcut: "H", run: viewer.fitDefaultView },
@@ -228,7 +231,7 @@ function viewCommands({ select, viewer }: Workspace, state: WorkspaceState): Wor
     { id: "projection", label: projectionMode === "perspective" ? "Use parallel projection" : "Use perspective", group: "View", keywords: "orthographic camera", run: () => viewer.setViewer({ projectionMode: projectionMode === "perspective" ? "orthographic" : "perspective" }) },
     { id: "section", label: sectionPlane.enabled ? "Remove the section cut" : "Cut the part open", group: "View", keywords: "section plane inside clip", run: () => viewer.setViewer({ sectionPlane: { ...sectionPlane, enabled: !sectionPlane.enabled } }) },
     { id: "mesh-view", label: meshShown ? "Hide the mesh" : "Show the mesh", group: "View", keywords: "elements wireframe", run: () => viewer.setPlainView(meshShown ? null : "mesh") },
-    { id: "dimensions", label: showDimensions ? "Hide dimensions" : "Show dimensions", group: "View", keywords: "size measure", run: viewer.toggleDimensions }
+    { id: "dimensions", label: dimensionsShown(state) ? "Hide dimensions" : "Show dimensions", group: "View", keywords: "size measure", run: viewer.toggleDimensions }
   ];
 }
 

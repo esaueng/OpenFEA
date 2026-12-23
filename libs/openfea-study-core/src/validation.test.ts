@@ -483,7 +483,7 @@ describe("validateStaticStressStudy", () => {
     expect(validateStudy(dynamicStudy).map((item) => item.message)).toEqual([
       "Choose what the part is made of.",
       "Choose where force, pressure, or payload weight is applied.",
-      "Add at least one support or enable free motion for the dynamic run.",
+      "Add at least one support for the dynamic run.",
       "Dynamic end time must be greater than start time.",
       "Dynamic time step must be greater than zero.",
       "Dynamic output interval must be greater than zero and no smaller than the time step.",
@@ -555,7 +555,7 @@ describe("validateStaticStressStudy", () => {
     ]);
   });
 
-  it("allows support-free dynamic runs only when free motion is explicitly enabled", () => {
+  it("asks for a support in a dynamic run also with free motion enabled, as the solver does", () => {
     const dynamicStudy: Study = {
       ...readyStudy,
       name: "Dynamic",
@@ -573,7 +573,8 @@ describe("validateStaticStressStudy", () => {
       }
     };
 
-    expect(validateStudy(dynamicStudy)).toEqual([]);
+    expect(validateStudy(dynamicStudy).map(({ id }) => id)).toEqual(["validation-dynamic-support"]);
+    expect(validateStudy({ ...dynamicStudy, constraints: readyStudy.constraints })).toEqual([]);
   });
 });
 

@@ -5,7 +5,7 @@ import { drivenByImposedMotion } from "@openfea/study-core";
 import { formatPercent } from "./meshConvergenceAnalysis";
 import { MODAL_DIRECTIONS, cumulativeParticipation } from "./modalMassParticipation";
 import { resultTierChip } from "./resultProvenance";
-import { lowerFirst } from "./textCase";
+import { joinWords, lowerFirst } from "./textCase";
 import { formatResultMetric, formatResultNumber, lengthForUnits, type UnitSystem } from "./unitDisplay";
 
 export type QualityStatus = "pass" | "check" | "concern";
@@ -458,8 +458,4 @@ export function openCheckNames(quality: ResultQuality): string {
 
 function grade(value: number, [pass, check]: readonly [number, number]): QualityStatus {
   return value <= pass ? "pass" : value <= check ? "check" : "concern";
-}
-
-function joinWords(words: readonly string[]): string {
-  return words.length <= 1 ? words.join("") : `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`;
 }

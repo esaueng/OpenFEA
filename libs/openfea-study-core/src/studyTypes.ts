@@ -32,6 +32,16 @@ export interface StudyTerms {
   /** Headings of the two setup steps. */
   supportsTitle: string;
   loadsTitle: string;
+  /** How the app asks for the first support and the first load. */
+  askSupport: SetupQuestion;
+  askLoad: SetupQuestion;
+}
+
+export interface SetupQuestion {
+  question: string;
+  hint: string;
+  /** What to do, for a row of a list. */
+  task: string;
 }
 
 type StudyOf<K extends StudyType> = Extract<Study, { type: K }>;
@@ -61,8 +71,16 @@ export interface StudyTypeDefinition<K extends StudyType> extends StudyEntryRule
   solver: { method: string; label: string; id: string } | null;
 }
 
-const STRUCTURAL_TERMS: StudyTerms = { support: "support", supports: "supports", load: "load", loads: "loads", supportsTitle: "Supports", loadsTitle: "Loads" };
-const THERMAL_TERMS: StudyTerms = { support: "thermal boundary", supports: "thermal boundaries", load: "heat load", loads: "heat loads", supportsTitle: "Temperatures", loadsTitle: "Heat loads" };
+const STRUCTURAL_TERMS: StudyTerms = {
+  support: "support", supports: "supports", load: "load", loads: "loads", supportsTitle: "Supports", loadsTitle: "Loads",
+  askSupport: { question: "What holds it? Click that face.", hint: "Where it is bolted, welded or resting on something.", task: "Hold the part" },
+  askLoad: { question: "What pushes or pulls on it? Click that face.", hint: "Add a force or a pressure. More can follow.", task: "Add a load" }
+};
+const THERMAL_TERMS: StudyTerms = {
+  support: "thermal boundary", supports: "thermal boundaries", load: "heat load", loads: "heat loads", supportsTitle: "Temperatures", loadsTitle: "Heat loads",
+  askSupport: { question: "Where does the heat go out? Click that face.", hint: "A face that is kept at a temperature, or that air or water cools.", task: "Add a temperature" },
+  askLoad: { question: "Where does the heat go in? Click that face.", hint: "Such as a heater or a chip. A second, different temperature also makes heat flow.", task: "Add a heat load" }
+};
 
 const STRUCTURAL_LOADS = ["force", "pressure", "bearing_load", "surface_traction", "volume_force", "remote_force", "gravity"] as const;
 /** A load that swings pulls half of the time, which a bearing load cannot do. */
@@ -100,7 +118,7 @@ export const STUDY_TYPES: { [K in StudyType]: StudyTypeDefinition<K> } = {
     constraintTypes: ["fixed", "prescribed_displacement", "symmetry", "elastic_support"],
     loadTypes: [...STRUCTURAL_LOADS, "bolt_preload", "temperature"],
     requiredMaterialProperties: ["youngsModulus", "poissonRatio"],
-    terms: STRUCTURAL_TERMS,
+    terms: { ...STRUCTURAL_TERMS, askLoad: { ...STRUCTURAL_TERMS.askLoad, hint: "The load that could make the part buckle." } },
     resultFields: ["mode_shape"],
     defaultSettings: () => ({ modeCount: 3 }),
     validate: validateBucklingStudy,
@@ -120,7 +138,7 @@ export const STUDY_TYPES: { [K in StudyType]: StudyTypeDefinition<K> } = {
     carriedConstraintTypes: ["prescribed_displacement"],
     loadTypes: SWINGING_LOADS,
     requiredMaterialProperties: ["youngsModulus", "poissonRatio", "density", "yieldStrength"],
-    terms: STRUCTURAL_TERMS,
+    terms: { ...STRUCTURAL_TERMS, askLoad: { ...STRUCTURAL_TERMS.askLoad, hint: "The load that repeats, such as a motor out of balance." } },
     resultFields: ["displacement", "stress", "safety_factor"],
     defaultSettings: () => ({ minimumFrequency: 0, maximumFrequency: 2_000, dampingRatio: 0.02, frequencyCount: 120 }),
     validate: validateHarmonicStudy,
@@ -248,7 +266,7 @@ export function validateDynamicStructuralStudy(study: Study, customMaterials: re
     ...loadDiagnostics(study, rules),
     ...(study.loads.length ? [] : [missingDiagnostic("load", "validation-load", "Choose where force, pressure, or payload weight is applied.")]),
     ...loadCaseDiagnostics(study, rules.usesLoadCombinations),
-    ...(study.constraints.length || settings.allowFreeMotion === true ? [] : [missingDiagnostic("support", "validation-dynamic-support", "Add at least one support or enable free motion for the dynamic run.")]),
+    ...(study.constraints.length ? [] : [missingDiagnostic("support", "validation-dynamic-support", "Add at least one support for the dynamic run.")]),
     ...supportDiagnostics(study, rules),
     ...elasticRestraintDiagnostics(study),
     ...openingContactDiagnostics(study, rules),

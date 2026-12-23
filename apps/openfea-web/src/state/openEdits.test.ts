@@ -190,3 +190,39 @@ describe("a field in the sheet under the part", () => {
     vi.unstubAllGlobals();
   });
 });
+
+describe("one click that answers what the strip asks", () => {
+  const CLICKS: Array<[string, (open: Editing, source: string) => void]> = [
+    ["Hold it there too", ({ documents }) => documents.holdThePart()],
+    ["a usual material", ({ documents }) => documents.giveMaterial("mat-steel")],
+    ["the material of another study", ({ documents }, source) => documents.takeMaterial(source)],
+    ["the supports and loads of another study", ({ documents }, source) => documents.takeOver(source)]
+  ];
+  /** Free along X, without a material, and beside a study that has all of it. */
+  async function lacking(...typed: Parameters<typeof editing>) {
+    const open = await editing(...typed);
+    const source = structuredClone(open.study);
+    open.store.update((state) => ({
+      ...patchSlice(state, "setup", { findings: { isHeld: false, totalForce: null, movement: { isRefused: true, title: "", detail: "", short: "", step: "supports", bodies: [], hold: { constraints: open.study.constraints, does: "FS 1 also holds X" } } } }),
+      document: { ...state.document, project: { ...state.document.project!, studies: [{ ...open.study, materialAssignments: [], constraints: [{ ...open.study.constraints[0]!, parameters: { components: ["y", "z"] } }] } as never, { ...source, id: "source" }] } }
+    }));
+    return open;
+  }
+
+  test.each(CLICKS)("%s waits for a text that cannot be used", async (_name, click) => {
+    const open = await lacking(-1, "Type a force, such as 1.5 kN.");
+    const before = open.state().document;
+    click(open, "source");
+    expect(open.state().document).toBe(before);
+    expect(logOf(open)[0]).toBe("Correct what is typed first. Type a force, such as 1.5 kN.");
+  });
+
+  test.each(CLICKS)("%s stores what is typed first, and is one undo step after it", async (_name, click) => {
+    const open = await lacking();
+    click(open, "source");
+    const { undo } = open.state().document;
+    expect(undo).toHaveLength(2);
+    expect(undo[0]!.label).toBe("Edit load");
+    expect(undo[1]!.project.studies[0]!.loads[0]!.parameters.value).toBe(2500);
+  });
+});

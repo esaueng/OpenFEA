@@ -45,6 +45,26 @@ test("the page takes the focus when a whole part of it goes away", async () => {
   await waitFor(() => expect(focused()).toBe(screen.getByRole("main")));
 });
 
+test("a button of the answer strip that goes is followed by the next one there, not by one further down", async () => {
+  function Strip({ asks }: { asks: boolean }) {
+    const root = useRef<HTMLDivElement>(null);
+    const main = useRef<HTMLElement>(null);
+    useKeepFocus(root, main);
+    return (
+      <div ref={root}>
+        <main ref={main} tabIndex={-1}>
+          <section className="answer-strip">{asks ? <><button type="button">2 missing</button><button type="button">Take over</button></> : <button type="button">Run</button>}</section>
+          <button type="button">Fit</button>
+        </main>
+      </div>
+    );
+  }
+  const { rerender } = render(<Strip asks />);
+  button("Take over").focus();
+  rerender(<Strip asks={false} />);
+  await waitFor(() => expect(focused()).toBe(button("Run")));
+});
+
 test("a button that was switched off while it worked has the focus again afterwards", async () => {
   const { rerender } = render(<Page />);
   button("Generate mesh").focus();

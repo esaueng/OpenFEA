@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { ArrowLeft, MoreHorizontal } from "lucide-react";
 import type { Constraint, Load, Project, SupportComponent } from "@openfea/schema";
 import { SUPPORT_COMPONENTS } from "@openfea/schema";
@@ -38,6 +38,7 @@ export function EntryForm({ entry, entryRef, project, context, entries, takesCur
   const [typed, setTyped] = useState<{ key: string; value: number | undefined } | null>(null);
   const [refused, setRefused] = useState<{ reason: string; entry: Entry } | null>(null);
   const onResult = (reason: string | null) => setRefused(reason === null ? null : { reason, entry });
+  const form = useRef<HTMLDivElement>(null);
   const definition = boundaryDefinition(entry.type);
   const name = entryName(study, entryRef);
   const load = entryRef.kind === "load" ? entry as Load : null;
@@ -59,7 +60,12 @@ export function EntryForm({ entry, entryRef, project, context, entries, takesCur
       unitSystem={unitSystem}
       example={quantity.example[unitSystem]}
       check={(value) => quantityProblem(entry, name, quantity.key, value)}
-      onStore={(value) => value !== undefined && onResult(entries.setQuantity(entryRef, quantity.key, value))}
+      onStore={(value) => {
+        if (value === undefined) return;
+        onResult(entries.setQuantity(entryRef, quantity.key, value));
+        // After Enter the cursor goes on to the next number, if one is missing.
+        if (form.current?.contains(document.activeElement) && missingQuantity(withTyped(entry, quantity.key, value))) entries.open(entryRef, true);
+      }}
       onTyped={(value) => setTyped(value === null ? null : { key: quantity.key, value })}
       takesCursor={takesCursor && quantity === asked}
       onCursorTaken={onCursorTaken}
@@ -93,6 +99,7 @@ export function EntryForm({ entry, entryRef, project, context, entries, takesCur
 
   return (
     <div
+      ref={form}
       className="entry-form"
       role="group"
       aria-label={`${name} ${entryTitle(entry.type)}`}

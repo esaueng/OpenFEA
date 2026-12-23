@@ -72,7 +72,8 @@ export function ViewLabelTracker({ store, compact, playing, interacting, reduced
       const cameraPose = [...camera.matrixWorld.elements, ...camera.projectionMatrix.elements].map((value) => Number(value.toFixed(6)));
       const nextView = JSON.stringify([cameraPose, obstacles]);
       const nextShown = JSON.stringify(all.map(({ id, behind }) => [id, behind]));
-      const outline = drawnOutline(scene, camera, viewport);
+      const arrows = arrowsOnScreen(scene, camera, viewport);
+      const outline = convexOutline([...drawnOutline(scene, camera, viewport), ...arrows]);
       const nextInputs = JSON.stringify([nextView, outline.map(({ x, y }) => [Math.round(x), Math.round(y)]), all, boxId, boxSize]);
       if (nextInputs === inputs && motion === "turning") return;
       const { labels: labelsBefore, box: boxBefore } = store.getState();
@@ -100,7 +101,7 @@ export function ViewLabelTracker({ store, compact, playing, interacting, reduced
         if (!end) return null;
         return placeBox(
           { place: boxed?.place ?? placeOnScreen(end, camera, viewport) ?? { x: viewport.width / 2, y: 0 }, ...boxSize },
-          { ...viewport, outline: swept, obstacles, marks: [...arrowsOnScreen(scene, camera, viewport), ...all.map(({ place }) => place)], places: labels.map(({ place }) => place) },
+          { ...viewport, outline: swept, obstacles, marks: [...arrows, ...all.map(({ place }) => place)], places: labels.map(({ place }) => place) },
           boxBefore?.id === boxId ? { x: boxBefore.x - frame.x, y: boxBefore.y - frame.y } : undefined,
           motion
         );

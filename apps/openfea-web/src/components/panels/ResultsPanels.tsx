@@ -22,6 +22,7 @@ import { capitalize } from "../../textCase";
 import type { RightPanelProps } from "./RightPanelProps";
 import { Callout, Collapsible, Info, Panel, SectionTitle, formatProbeReading, interpolatedFrameTimeSeconds, peakDisplacementFrame } from "./PanelChrome";
 import { SafetyFactorBasisControl } from "./SafetyFactorBasisControl";
+import { BeforeRun } from "./results/BeforeRun";
 import { GoalFindings } from "./results/GoalFindings";
 import { FrequencyResponseChart } from "./results/FrequencyResponseChart";
 import { BucklingResultsPanelContent, ModalResultsPanelContent } from "./results/ModeShapeResultsPanels";
@@ -34,7 +35,9 @@ export function ResultsPanel(props: RightPanelProps) {
   if (!props.resultSummary) {
     return (
       <Panel title="Results">
-        <Callout>{props.resultsPending ? "The simulation is running. Its results open here when it is done." : "Run a simulation to see results."}</Callout>
+        {props.resultsPending
+          ? <Callout>The simulation is running. Its results open here when it is done.</Callout>
+          : <BeforeRun study={props.study} unitSystem={props.project.unitSystem} gaps={props.gaps ?? []} setup={props.setup ?? { isChecking: false, findings: null }} onAnswerAction={props.onAnswerAction} />}
       </Panel>
     );
   }

@@ -189,7 +189,7 @@ describe("viewer scene", () => {
     expect(await bodyColor({ activeStep: "loads", payloadObjectSelectionMode: true, selectedPayloadObject: payload })).toBe(SCENE_COLORS.dark.load);
   });
 
-  test("picks the clicked face in every section but Results, where only a right click does", async () => {
+  test("picks the clicked face in every section, also in Results while there is none", async () => {
     const top = bracketDisplayModel.faces.find((face) => face.id === "face-load-top")!;
     const onSelectFace = vi.fn<Props["onSelectFace"]>();
     const picks = async (props: Partial<Props>, button?: 2) => {
@@ -203,13 +203,12 @@ describe("viewer scene", () => {
       await scene.click(target, { button });
       return onSelectFace.mock.calls.map(([face, , , pick]) => [face.id, pick?.card !== null]);
     };
-    for (const activeStep of ["model", "material", "supports", "loads", "mesh", "run", "goal"] as const) expect(await picks({ activeStep }), activeStep).toEqual([[top.id, true]]);
+    for (const activeStep of ["model", "material", "supports", "loads", "mesh", "run", "goal", "results"] as const) expect(await picks({ activeStep }), activeStep).toEqual([[top.id, true]]);
     // The element mesh covers the solid.
     expect(await picks({ activeStep: "mesh", viewMode: "mesh", meshPreviewSurface: surfaceMesh })).toEqual([[top.id, true]]);
     // A side of a connection is chosen by the click itself.
     expect(await picks({ activeStep: "connections" })).toEqual([[top.id, false]]);
-    expect(await picks({ activeStep: "results" })).toEqual([]);
-    for (const activeStep of ["connections", "results"] as const) expect(await picks({ activeStep }, 2), activeStep).toEqual([[top.id, true]]);
+    expect(await picks({ activeStep: "connections" }, 2)).toEqual([[top.id, true]]);
   });
 
   test("a click on an arrow or a support mark opens its load or support, not the face behind it", async () => {

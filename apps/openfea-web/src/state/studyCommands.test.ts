@@ -1,7 +1,10 @@
 import { ProjectSchema, STUDY_ANALYSIS_TYPES, type LoadCombination, type Study, type SupportedStudyType } from "@openfea/schema";
 import { describe, expect, test } from "vitest";
+import { newConnection } from "../connections";
+import { selectionFaceIds } from "../namedSelections";
+import { studyDiagnostics } from "../runReadiness";
 import { openDocument, undoDocument } from "./projectDocument";
-import { addStudyToDocument, deleteStudyFromDocument, deriveStudyForType, duplicateOfStudy, renameStudyInDocument, studyNameError, uniqueStudyName } from "./studyCommands";
+import { addStudyToDocument, deleteStudyFromDocument, deriveStudyForType, duplicateOfStudy, newStudy, renameStudyInDocument, studyNameError, studyToTakeOver, uniqueStudyName, withBoundariesOf } from "./studyCommands";
 import { sampleProject } from "./testSupport";
 
 const { project, displayModel, study } = await sampleProject();
@@ -50,6 +53,61 @@ describe("deriveStudyForType", () => {
     const solved = { ...study, runs: [{ id: "run-1", studyId: study.id, status: "complete", jobId: "job-1", solverBackend: "local", solverVersion: "1", diagnostics: [] }] } as Study;
     expect(derived(solved, "modal_analysis").runs).toEqual([]);
     expect(duplicateOfStudy(project, solved, "copy").runs).toEqual([]);
+  });
+});
+
+describe("supports and loads of another study", () => {
+  const [force] = study.loads;
+  const heat = { ...force!, id: "load-heat", type: "temperature", parameters: { value: 80, referenceTemperature: 20, units: "°C" } } as Study["loads"][number];
+  const loadCase = (id: string, loadIds: string[], enabled = true) => ({ id, name: id, enabled, loadIds });
+  const both = (...caseIds: string[]) => ({ id: "both", name: "Both", enabled: true, factors: caseIds.map((caseId) => ({ caseId, factor: 1.5 })) }) as LoadCombination;
+  const with3 = (patch: Partial<Study>) => ({ ...study, loads: [force!, { ...force!, id: "push" }, heat], loadCases: [loadCase("Lift", [force!.id]), loadCase("Push", ["push"]), loadCase("Heat", ["load-heat"])], ...patch }) as Study;
+  const empty = (type: SupportedStudyType) => ({ ...newStudy(type, project, displayModel), materialAssignments: study.materialAssignments });
+  const taken = (source: Study, type: SupportedStudyType) => withBoundariesOf(empty(type), source, type);
+
+  test("a load case whose loads stay behind does not come along empty", () => {
+    const { study: dynamic, message } = taken(with3({}), "dynamic_structural");
+    expect(dynamic.loadCases).toMatchObject([{ name: "Lift", loadIds: [force!.id] }, { name: "Push", loadIds: ["push"] }]);
+    expect(studyDiagnostics(dynamic)).toEqual([]);
+    expect(message).toBe(`Supports and loads taken over from ${study.name}. Some of the loads were not copied because they do not apply to this analysis.`);
+  });
+
+  test("a load case that only a combination solved is solved by itself where there are no combinations", () => {
+    const source = with3({ loads: [force!, { ...force!, id: "push" }], loadCases: [loadCase("Lift", [force!.id], false), loadCase("Push", ["push"], false)], loadCombinations: [both("Lift", "Push")] });
+    const { study: dynamic, message } = taken(source, "dynamic_structural");
+    expect(dynamic).toMatchObject({ loadCases: [{ enabled: true }, { enabled: true }], loadCombinations: [] });
+    expect(studyDiagnostics(dynamic)).toEqual([]);
+    expect(message).toContain("Both was not copied because this analysis has no combinations.");
+    expect(taken(source, "static_stress").study).toMatchObject({ loadCases: source.loadCases, loadCombinations: source.loadCombinations });
+  });
+
+  test("where all loads act together, it says so, and leaves out those that were switched off", () => {
+    const { study: buckling, message } = taken(with3({ loadCases: [loadCase("Lift", [force!.id]), loadCase("Push", ["push"], false), loadCase("Heat", ["load-heat"])] }), "linear_buckling");
+    expect(buckling.loads.map(({ id }) => id)).toEqual([force!.id, "load-heat"]);
+    expect(message).toBe(`Supports and loads taken over from ${study.name}. The loads of Push were not copied because that load case is switched off. The 2 load cases act together here.`);
+  });
+
+  test("connections come along where there are none, with the faces they need and no others", () => {
+    const face = (id: string, faceId: string) => ({ id, name: id, entityType: "face", geometryRefs: [{ bodyId: "b", entityType: "face", entityId: faceId, label: faceId }], fingerprint: faceId }) as Study["namedSelections"][number];
+    const [support] = study.constraints;
+    const source = { ...study, constraints: [{ ...support!, selectionRef: "held" }], loads: [], namedSelections: [face("held", "face-1"), face("one", "face-2"), face("other", "face-3"), face("unused", "face-4")], contacts: [newConnection("tie", "one", "other")] } as Study;
+    // Here the same name stands for another face.
+    const target = { ...empty("static_stress"), namedSelections: [face("held", "face-9"), face("one", "face-2")] } as Study;
+    const { study: next, message } = withBoundariesOf(target, source, "static_stress");
+    expect(message).toBe(`Supports and connections taken over from ${study.name}.`);
+    expect(selectionFaceIds(next, next.constraints[0]!.selectionRef)).toEqual(["face-1"]);
+    expect(selectionFaceIds(next, "held")).toEqual(["face-9"]);
+    expect(next.contacts).toEqual(source.contacts);
+    expect(next.namedSelections.map(({ id }) => id)).toEqual(["held", "one", next.constraints[0]!.selectionRef, "other"]);
+    const own = { ...target, contacts: [newConnection("fuse", "held", "one")] } as Study;
+    expect(withBoundariesOf(own, source, "static_stress").study.contacts).toBe(own.contacts);
+  });
+
+  test("come from a study that has both, before one that has only some", () => {
+    const [heldOnly, complete, bare] = [{ ...study, id: "held", loads: [] }, { ...study, id: "complete" }, empty("static_stress")] as [Study, Study, Study];
+    expect(studyToTakeOver({ studies: [bare, heldOnly, complete] }, bare)).toBe(complete);
+    expect(studyToTakeOver({ studies: [bare, heldOnly] }, bare)).toBe(heldOnly);
+    expect(studyToTakeOver({ studies: [bare, heldOnly] }, heldOnly)).toBeNull();
   });
 });
 

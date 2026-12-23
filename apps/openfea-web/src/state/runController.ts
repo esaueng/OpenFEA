@@ -10,11 +10,10 @@ import { resultModesForSummary } from "../resultModes";
 import { createRunRecord, withRunRecord } from "../runHistory";
 import { resolveSolverBackend } from "@openfea/core-adapter";
 import { describeRunFailure } from "../runFailure";
-import { capitalize } from "../textCase";
 import { entryOf } from "./entryCommands";
+import { missingText } from "./gaps";
 import { navigateToStep, withPlainView } from "./navigation";
 import { ALL_FIELDS, OUTSIDE_SHEET } from "./openEdits";
-import { firstMissing } from "./outline";
 import { amendProject, replaceStudy, studyById } from "./projectDocument";
 import { firstModeIndex, isUnstoredRun, resultsCameWithFile, resultSessionReducer, type ResultData } from "./resultSession";
 import { meshInputsSignature, runInputsSignature } from "./runInputs";
@@ -56,11 +55,10 @@ export function createRunController(runtime: WorkspaceRuntime, services: RunServ
     });
   }
 
-  function whyNotReady(state: WorkspaceState, study: Study): string {
-    const missing = select.missingRunItems(state);
-    if (!missing.length) return state.mesh.convergence ? "The check with finer meshes is still running. Stop it first." : "Simulation is already running.";
-    const first = firstMissing(select.outline(state), study);
-    return first ? `${capitalize(first.phrase)} before you run the simulation.` : `Complete before running: ${missing.join(", ")}.`;
+  function whyNotReady(state: WorkspaceState): string {
+    const gaps = select.gaps(state);
+    if (!gaps.length) return state.mesh.convergence ? "The check with finer meshes is still running. Stop it first." : "Simulation is already running.";
+    return `Missing before it can run: ${missingText(gaps)}`;
   }
 
   async function start(): Promise<void> {
@@ -69,7 +67,7 @@ export function createRunController(runtime: WorkspaceRuntime, services: RunServ
     const { project, displayModel } = state.document;
     const study = studyOf(state);
     if (!project || !displayModel || !study) return;
-    if (!select.canRun(state)) return say(runtime, whyNotReady(state, study));
+    if (!select.canRun(state)) return say(runtime, whyNotReady(state));
     // Solver eligibility reads the display dimensions, which the viewer
     // measures after its first frame.
     if (!displayModel.dimensions) {

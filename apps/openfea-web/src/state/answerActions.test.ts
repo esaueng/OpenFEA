@@ -18,10 +18,10 @@ const labels = (actions: StripAction[], patch: Partial<AnswerButtonContext> = {}
   answerButtons(actions, { study, activeStep: "results", canRun: true, unitSystem: "SI", report: { busy: false, disabled: false }, ...patch }).map(({ label, disabled }) => (disabled ? `(${label})` : label));
 
 describe("the buttons of an answer", () => {
-  test("say what they do, and hold back what can not start", () => {
+  test("say what they do, and leave out what can not start", () => {
     const actions: StripAction[] = [{ id: "run" }, { id: "check_finer_meshes", caseId: "down" }, { id: "accept", point: "corner" }, { id: "report" }];
     expect(labels(actions)).toEqual(["Run simulation", "Check with finer meshes", "Accept…", "Download report"]);
-    expect(labels(actions, { canRun: false, report: { busy: true, disabled: false } })).toEqual(["(Run simulation)", "(Check with finer meshes)", "Accept…", "(Generating…)"]);
+    expect(labels(actions, { canRun: false, report: { busy: true, disabled: false } })).toEqual(["Accept…", "(Generating…)"]);
   });
 
   test("leave out what leads to where the user already is", () => {
@@ -40,6 +40,26 @@ describe("the buttons of an answer", () => {
     // The check has solved the fine mesh already.
     expect(labels([{ id: "use_finer_mesh", beyondCheck: true }])).toEqual(["Run with the ultra mesh"]);
     expect(labels([{ id: "use_finer_mesh" }], { canRun: false, activeStep: "mesh" })).toEqual([]);
+  });
+});
+
+describe("a load or support that lacks something", () => {
+  const number = { id: "open_entry", entry: { kind: "load", id: study.loads[0]!.id }, lacksFace: false } as const;
+
+  test("is opened by its name, and not offered while it is open", () => {
+    expect(labels([number])).toEqual(["Open L1"]);
+    expect(labels([number], { openEntry: number.entry })).toEqual([]);
+  });
+
+  test("gets the cursor in its number, also from the list while it is open already", async () => {
+    const workspace = createWorkspace({ services: fakeSolver().services });
+    const ready = await sampleWorkspace();
+    workspace.store.update(() => ready);
+    doAnswerAction(workspace, number);
+    expect(workspace.store.getState()).toMatchObject({ navigation: { activeStep: "loads", openEntry: number.entry }, drafts: { cursor: "form" } });
+    workspace.viewer.setDraft({ cursor: null });
+    doAnswerAction(workspace, number);
+    expect(workspace.store.getState().drafts.cursor).toBe("form");
   });
 });
 

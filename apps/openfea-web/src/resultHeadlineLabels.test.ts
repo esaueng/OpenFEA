@@ -50,6 +50,10 @@ describe("structural headline labels", () => {
     expect(structuralHeadlineLabels({}, undefined, "case").stress).toBe("Max stress");
   });
 
+  test("a part that nothing holds in some direction has only a relative displacement", () => {
+    expect(structuralHeadlineLabels({ diagnostics: [{ id: "unconstrained-motion", severity: "warning", source: "solver", message: "", suggestedActions: [] }] }).displacement).toBe("Max displacement, relative only");
+  });
+
   test("boundary heat states its direction instead of a signed reaction", () => {
     expect(boundaryHeatReadout({ reactionHeat: -6.12 })).toEqual({ label: "Heat out at fixed temperatures", value: 6.12 });
     expect(boundaryHeatReadout({ reactionHeat: 3 })).toEqual({ label: "Heat in at fixed temperatures", value: 3 });

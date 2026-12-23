@@ -1,14 +1,17 @@
 import type { Constraint, CustomMaterial, DisplayModel, Load, Project, Study, StudyGoal } from "@openfea/schema";
-import { CONNECTION_DEFINITIONS, CONNECTION_TYPES, CONSTRAINT_DEFINITIONS, LOAD_DEFINITIONS, missingQuantity, STUDY_TYPES, type StudyDiagnostic, type StudyTerms } from "@openfea/study-core";
+import { CONNECTION_DEFINITIONS, CONNECTION_TYPES, CONSTRAINT_DEFINITIONS, LOAD_DEFINITIONS, STUDY_TYPES } from "@openfea/study-core";
 import { materialCatalog } from "@openfea/materials";
 import { sampleOptionFor } from "../components/sampleOptions";
 import type { SampleModelId } from "../lib/api";
 import { isSampleProject } from "../modelPanelState";
 import { studyDiagnostics, studyHasGeneratedMesh } from "../runReadiness";
+import type { MovementNote } from "../setupFindings";
+import { supportInGlobalAxes } from "../supportDescriptions";
 import { loadDisplayLabels, supportDisplayLabels } from "../supportLabels";
 import { capitalize } from "../textCase";
 import { formatDisplayNumber, formatLength, storedLoadValue, type UnitSystem } from "../unitDisplay";
 import { goalOf, type Answer, type AnswerKind } from "./answer";
+import { gapsOf, type Gap } from "./gaps";
 import { resultsCameWithFile, type ResultSession, type ResultSessions } from "./resultSession";
 import { stepLabel, visibleSteps, type StepId } from "./steps";
 
@@ -44,6 +47,8 @@ export interface OutlineInput {
   bodyIds?: string[];
   /** Why the part cannot be meshed as it is. */
   geometryProblems?: readonly string[];
+  /** How the part can still move in each study, where that was looked at. */
+  movements?: ReadonlyMap<string, MovementNote | null>;
   unitSystem: UnitSystem;
   results: ResultSessions;
   running: { studyId: string } | null;
@@ -55,13 +60,16 @@ export interface OutlineInput {
 }
 
 type SectionRow = OutlineRow & { level: 2 };
+interface Section { row: SectionRow; entries: OutlineRow[] }
 
 /** The project as rows: its geometry, then each study. Only the open study shows what it holds. */
 export function outlineRows(input: OutlineInput): OutlineRow[] {
   return [geometryRow(input), ...input.project.studies.flatMap((study) => {
-    const sections = studySections(input, study);
-    const row = studyRow(input, study, sections);
-    return study.id === input.activeStudyId ? [row, ...sections.flatMap((section) => [section.row, ...section.entries])] : [row];
+    const isOpen = study.id === input.activeStudyId;
+    const diagnostics = studyDiagnostics(study, input.project.customMaterials, { bodyIds: input.bodyIds, displayModel: input.displayModel });
+    const gaps = gapsOf({ study, displayModel: input.displayModel, diagnostics, geometryProblems: input.geometryProblems, movement: input.movements?.get(study.id) });
+    const row = studyRow(input, study, gaps);
+    return isOpen ? [row, ...studySections(input, study, gaps).flatMap((section) => [section.row, ...section.entries])] : [row];
   })];
 }
 
@@ -78,52 +86,61 @@ function geometryRow({ displayModel, bodyIds, geometryProblems = [], project }: 
     level: 1,
     label: "Geometry",
     detail: present ? [name, bodies].filter(Boolean).join(" · ") : undefined,
-    ...(present ? problemStatus(geometryProblems, "done") : { status: "todo", note: "Add a part to analyze." }),
+    ...(present ? problemStatus(geometryProblems, "done") : { status: "todo", note: "Add a part." }),
     target: { kind: "step", step: "model" }
   };
 }
 
-function studyRow({ results, running, meshing, answers }: OutlineInput, study: Study, sections: Array<{ row: SectionRow }>): OutlineRow {
+function studyRow({ activeStudyId, movements, results, running, meshing, answers }: OutlineInput, study: Study, gaps: readonly Gap[]): OutlineRow {
   const session = results[study.id];
-  const open = sections.filter(({ row }) => row.status === "todo" || row.status === "problem").length;
   const [status, note] = ((): [OutlineStatus, string] => {
     if (running?.studyId === study.id) return ["busy", "Running"];
     if (meshing?.studyId === study.id) return ["busy", "Meshing"];
-    if (open) return [sections.some(({ row }) => row.status === "problem") ? "problem" : "todo", `${open} to complete`];
+    if (gaps.length) return [statusOf(gaps), `${gaps.length} missing`];
     if (session?.outdatedBy) return ["outdated", "Results outdated"];
     const goal = goalState(answers.get(study.id));
     if (session && goal) return [goal.status, `Goal ${goal.note.toLowerCase()}${resultsCameWithFile(session) ? ", from file" : ""}`];
     if (session) return ["current", resultsCameWithFile(session) ? "Results from file" : "Results current"];
-    return ["none", "Ready to run"];
+    return ["none", study.id === activeStudyId || movements?.has(study.id) ? "Ready to run" : "Not run yet"];
   })();
   const { label } = STUDY_TYPES[study.type];
   const typed = study.name.toLowerCase().includes(label.toLowerCase()) ? undefined : label;
   return { id: `study:${study.id}`, level: 1, label: study.name, detail: typed, status, note, target: { kind: "study", studyId: study.id } };
 }
 
-function studySections(input: OutlineInput, study: Study): Array<{ row: SectionRow; entries: OutlineRow[] }> {
-  const { terms } = STUDY_TYPES[study.type];
-  const diagnostics = studyDiagnostics(study, input.project.customMaterials, { bodyIds: input.bodyIds, displayModel: input.displayModel });
-  const messages = (step: StepId) => diagnostics.filter((item) => item.step === step).map((item) => item.message);
-  const setup = (step: "supports" | "loads", kind: EntryKind, noun: string, entries: ReadonlyArray<Constraint | Load>) => {
-    const rows = entryRows(kind, study, input.unitSystem, diagnostics);
-    return { row: section(study, step, setupStatus(messages(step), entries.length), entries.length ? undefined : `Add a ${noun}`), entries: rows };
+function studySections(input: OutlineInput, study: Study, gaps: readonly Gap[]): Section[] {
+  const { unitSystem, project } = input;
+  const movement = input.movements?.get(study.id);
+  const row = (step: StepId, otherwise: OutlineStatus, detail?: string): SectionRow => {
+    const [first, ...others] = gaps.filter((gap) => gap.step === step);
+    if (first) {
+      const state = stateOf([first, ...others]);
+      // What is still to do there comes before what is there.
+      return section(study, step, state, first.missing === "hold" ? movement?.short : first.missing ? first.task : detail);
+    }
+    return movement?.step === step ? section(study, step, { status: "none", note: `${movement.title} ${movement.detail}` }, movement.short) : section(study, step, { status: otherwise }, detail);
   };
-  const builders: Record<StepId, () => { row: SectionRow; entries: OutlineRow[] } | null> = {
+  const builders: Record<StepId, () => Section | null> = {
     model: () => null,
-    material: () => ({ row: section(study, "material", setupStatus(messages("material"), study.materialAssignments.length), materialDetail(study, input.project.customMaterials)), entries: [] }),
-    supports: () => setup("supports", "support", terms.support, study.constraints),
-    loads: () => setup("loads", "load", terms.load, study.loads),
-    connections: () => ({ row: section(study, "connections", problemStatus(messages("connections"), study.contacts.length ? "done" : "none"), connectionsDetail(study)), entries: [] }),
+    material: () => ({ row: row("material", "done", materialDetail(study, project.customMaterials)), entries: [] }),
+    supports: () => ({ row: row("supports", study.constraints.length ? "done" : "none"), entries: entryRows("support", study, input, gaps) }),
+    loads: () => ({ row: row("loads", study.loads.length ? "done" : "none"), entries: entryRows("load", study, input, gaps) }),
+    connections: () => ({ row: row("connections", study.contacts.length ? "done" : "none", connectionsDetail(study)), entries: [] }),
     mesh: () => ({ row: meshRow(input, study), entries: [] }),
-    run: () => ({ row: section(study, "run", problemStatus([...messages("run"), ...messages("model")], "none"), solverDetail(study)), entries: [] }),
+    run: () => ({ row: row("run", "none", solverDetail(study)), entries: [] }),
     goal: () => ({ row: goalRow(input, study), entries: [] }),
     results: () => ({ row: resultsRow(input, study), entries: [] })
   };
   return visibleSteps(study, input.bodyIds?.length ?? 1).flatMap((step) => builders[step]() ?? []);
 }
 
+/** Only what was not given yet is still to do; the rest is wrong. */
+const statusOf = (gaps: readonly Gap[]): OutlineStatus => (gaps.every(({ missing }) => missing) ? "todo" : "problem");
+
 type RowState = Pick<OutlineRow, "status" | "note">;
+
+/** The row itself says what the first is, and the note names the others. */
+const stateOf = (gaps: readonly Gap[]): RowState => ({ status: statusOf(gaps), note: gaps.map(({ missing, question, detail }, index) => (index && missing ? `${question} ${detail}` : detail)).join(" ") });
 
 function section(study: Study, step: StepId, state: RowState, detail?: string): SectionRow {
   return { id: `step:${step}`, level: 2, label: stepLabel(step, study), detail, ...state, target: { kind: "step", step } };
@@ -133,15 +150,10 @@ function problemStatus(messages: readonly string[], otherwise: OutlineStatus): R
   return messages.length ? { status: "problem", note: messages.join(" ") } : { status: otherwise };
 }
 
-function setupStatus(messages: readonly string[], count: number): RowState {
-  if (!messages.length) return { status: count ? "done" : "none" };
-  return { status: count ? "problem" : "todo", note: messages.join(" ") };
-}
-
 function materialDetail(study: Study, customMaterials: readonly CustomMaterial[] = []): string | undefined {
   const catalog = materialCatalog(customMaterials);
   const names = new Set(study.materialAssignments.map(({ materialId }) => catalog.find((material) => material.id === materialId)?.name ?? materialId));
-  return names.size > 1 ? `${names.size} materials` : [...names][0] ?? "Choose a material";
+  return names.size > 1 ? `${names.size} materials` : [...names][0];
 }
 
 function connectionsDetail({ contacts }: Study): string {
@@ -211,24 +223,16 @@ export function goalText({ safetyFactor, maxDisplacementMm }: StudyGoal, unitSys
   return factor ? `Safety factor ${factor}` : movement && `Movement ${movement}`;
 }
 
-function entryRows(kind: EntryKind, study: Study, unitSystem: UnitSystem, diagnostics: readonly StudyDiagnostic[]): OutlineRow[] {
+function entryRows(kind: EntryKind, study: Study, { unitSystem, displayModel }: OutlineInput, gaps: readonly Gap[]): OutlineRow[] {
   const context = { unitSystem, formatNumber: formatDisplayNumber };
   const row = (entry: Constraint | Load, name: string, value: string): OutlineRow => {
-    const problems = diagnostics.filter((item) => item.entryId === entry.id);
-    const missing = problems.length > 0 && problems.every((item) => item.missing) ? missingQuantity(entry) : undefined;
-    return {
-      id: `${kind}:${entry.id}`,
-      level: 3,
-      label: name,
-      detail: missing ? `Type the ${missing.label.toLowerCase()}` : value,
-      ...problemStatus(problems.map((item) => item.message), "none"),
-      ...(missing ? { status: "todo" } : {}),
-      target: { kind, entryId: entry.id }
-    };
+    const found = gaps.filter((gap) => gap.entry?.id === entry.id);
+    const state: RowState = found.length ? stateOf(found) : { status: "none" };
+    return { id: `${kind}:${entry.id}`, level: 3, label: name, detail: found[0]?.taskOfEntry ?? value, ...state, target: { kind, entryId: entry.id } };
   };
   if (kind === "support") {
     const labels = supportDisplayLabels(study.constraints);
-    return study.constraints.map((support) => row(support, labels.get(support.id) ?? support.id, CONSTRAINT_DEFINITIONS[support.type].describe(support, context)));
+    return study.constraints.map((support) => row(support, labels.get(support.id) ?? support.id, CONSTRAINT_DEFINITIONS[support.type].describe(supportInGlobalAxes(support, displayModel), context)));
   }
   const labels = loadDisplayLabels(study.loads);
   return study.loads.map((load) => row(load, labels.get(load.id) ?? load.id, LOAD_DEFINITIONS[load.type].describe(inStoredUnit(load), context)));
@@ -238,32 +242,4 @@ function entryRows(kind: EntryKind, study: Study, unitSystem: UnitSystem, diagno
 export function inStoredUnit(load: Load): Load {
   const { value, units } = load.parameters;
   return typeof value === "number" ? { ...load, parameters: { ...load.parameters, value: storedLoadValue(value, units) } } : load;
-}
-
-const SETUP_ORDER: readonly StepId[] = ["model", "material", "supports", "loads", "connections", "mesh", "run"];
-
-/** The first thing the study still lacks, in the order it is set up. */
-export function firstMissing(rows: readonly OutlineRow[], study: Study): { step: StepId; phrase: string; problem?: string; others: number } | null {
-  const unmet = SETUP_ORDER.filter((step) => ["todo", "problem"].includes(sectionRow(rows, step)?.status ?? "none"));
-  const [step] = unmet;
-  if (!step) return null;
-  const { status, note } = sectionRow(rows, step)!;
-  return { step, phrase: missingPhrase(step, status, STUDY_TYPES[study.type].terms), ...(status === "problem" && note ? { problem: note } : {}), others: unmet.length - 1 };
-}
-
-function sectionRow(rows: readonly OutlineRow[], step: StepId): OutlineRow | undefined {
-  return rows.find(({ target }) => target.kind === "step" && target.step === step);
-}
-
-function missingPhrase(step: StepId, status: OutlineStatus, terms: StudyTerms): string {
-  const adding = status === "todo";
-  switch (step) {
-    case "model": return adding ? "add a part" : "check the part";
-    case "material": return adding ? "choose a material" : "check the material";
-    case "supports": return adding ? `add a ${terms.support}` : `check the ${terms.supports}`;
-    case "loads": return adding ? `add a ${terms.load}` : `check the ${terms.loads}`;
-    case "connections": return "check the connections";
-    case "mesh": return "check the mesh";
-    default: return "check the solver settings";
-  }
 }

@@ -1,11 +1,12 @@
-import { AlertTriangle, Check, Circle, Clock, Contrast, EqualApproximately, X, type LucideIcon } from "lucide-react";
-import { doAnswerAction } from "../../state/answerActions";
-import type { StripSign } from "../../state/answerStrip";
+import { AlertTriangle, Check, ChevronDown, Clock, Contrast, EqualApproximately, X, type LucideIcon } from "lucide-react";
+import { doAnswerAction, HOLD_TOO, type StripAction } from "../../state/answerActions";
+import { closingAction, type StripSign } from "../../state/answerStrip";
 import { useWorkspace, useWorkspaceState } from "../../state/workspace";
 import { displayUnitText } from "../../unitDisplay";
+import { MenuButton } from "../ui/PopupMenu";
 import "../../styles/answer.css";
 
-const SIGN_ICONS: Record<StripSign, LucideIcon> = { met: Check, probable: EqualApproximately, undecided: Contrast, missed: X, problem: AlertTriangle, missing: Circle, outdated: Clock };
+const SIGN_ICONS: Partial<Record<StripSign, LucideIcon>> = { met: Check, probable: EqualApproximately, undecided: Contrast, missed: X, problem: AlertTriangle, outdated: Clock };
 
 /** The answer of the open study, or the way to one, above the part and the panel. It never scrolls away. */
 export function AnswerStrip() {
@@ -14,17 +15,39 @@ export function AnswerStrip() {
   const buttons = useWorkspaceState(workspace.select.answerActions);
   const hasOpenPlace = useWorkspaceState((state) => Boolean(workspace.select.answer(state)?.openPoints.some(({ blocks }) => blocks)));
   if (!strip) return null;
-  const { sign, word, sentence, reason, progress } = strip;
+  const { sign, word, sentence, reason, progress, actions, gaps } = strip;
   const Icon = sign && SIGN_ICONS[sign];
+  const isQuestion = sign === "question";
+  const shown = isQuestion ? buttons : buttons.slice(0, 2);
+  const main = isQuestion ? actions[0] : buttons[0]?.action;
+  // Of several materials none is the one to choose.
+  const isMain = (action: StripAction) => action === main && action.id !== "stop" && action.id !== "give_material";
+  const act = (action: StripAction) => doAnswerAction(workspace, action);
   return (
     <section className="answer-strip" data-sign={sign} aria-label="Answer">
       <div className="answer-text">
-        {/* Only what is new to hear: the numbers of a running solve change with every step. */}
-        <p className="answer-sentence" role="status" aria-atomic="true">
-          {word ? <strong>{Icon ? <Icon size={18} aria-hidden="true" /> : null}{word}.</strong> : null}
-          {word && sentence ? " " : null}
-          {sentence ? <span>{displayUnitText(sentence)}</span> : null}
-        </p>
+        <div className="answer-line">
+          {/* Only what is new to hear: the numbers of a running solve change with every step. */}
+          <p className="answer-sentence" role="status" aria-atomic="true">
+            {word ? <strong>{Icon ? <Icon size={18} aria-hidden="true" /> : null}{word}.</strong> : null}
+            {word && sentence ? " " : null}
+            {sentence ? <span>{displayUnitText(sentence)}</span> : null}
+          </p>
+          {gaps ? (
+            <MenuButton
+              className="answer-gaps"
+              label={`${gaps.length} missing`}
+              title="Show all that is missing"
+              menuLabel="Missing before it can run"
+              items={() => gaps.map((gap) => {
+                const action = closingAction(gap, workspace.store.getState().setup);
+                return { id: gap.id, label: gap.task, detail: action.id === "hold_too" ? HOLD_TOO : gap.missing ? undefined : gap.detail, run: () => act(action) };
+              })}
+            >
+              {gaps.length} missing<ChevronDown size={14} aria-hidden="true" />
+            </MenuButton>
+          ) : null}
+        </div>
         {progress ? <p className="answer-reason is-progress">{progress.text}</p> : null}
         {reason ? (
           <div className="answer-why">
@@ -35,15 +58,15 @@ export function AnswerStrip() {
       </div>
       {buttons.length ? (
         <div className="answer-actions">
-          {/* The main one is at the end, where it stays when there is no other. */}
-          {buttons.slice(0, 2).reverse().map(({ action, label, disabled }) => (
+          {/* The main one is at the end, where it stays when there is no other. Materials are read as a list. */}
+          {(shown.some(({ action }) => action.id === "give_material") ? shown : [...shown].reverse()).map(({ action, label, disabled }) => (
             <button
-              key={action.id}
-              className={action === buttons[0]!.action && action.id !== "stop" ? "primary" : "secondary"}
+              key={label}
+              className={isMain(action) ? "primary" : "secondary"}
               type="button"
               disabled={disabled}
-              title={action.id === "run" || action.id === "run_again" ? `${label} (Ctrl/Cmd Enter)` : undefined}
-              onClick={() => doAnswerAction(workspace, action)}
+              title={action.id === "run" || action.id === "run_again" ? `${label} (Ctrl/Cmd Enter)` : action.id === "hold_too" ? action.does : undefined}
+              onClick={() => act(action)}
             >
               {label}
             </button>

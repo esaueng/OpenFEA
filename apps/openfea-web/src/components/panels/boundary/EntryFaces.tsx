@@ -48,14 +48,14 @@ export function EntryFaces({ entry, entryRef, name, context, rest, entries, onRe
         <span className="field-note">{multiFace ? "Or Ctrl/Cmd-click a face on the part." : "Or click a face on the part."}</span>
       </div>
       {controls.includes("opposing_face") ? (
-        <>
+        <div className="opposing-face">
           <SectionTitle>Opposing face</SectionTitle>
           {opposing ? <ul className="face-chips"><li><span>{faceText(opposing, unitSystem)}</span></li></ul> : null}
           <div className="entry-face-actions">
             <FaceMenu label={opposing ? "Choose another opposing face" : "Choose the opposing face"} context={context} except={[...faceIds, ...(opposing ? [opposing.id] : [])]} onFace={(face) => onResult(entries.setOpposingFace(entryRef, face))} />
             <span className="field-note">Or Ctrl/Cmd-click it on the part.</span>
           </div>
-        </>
+        </div>
       ) : null}
       {multiFaceNote && faces.length > 1 ? <p className="field-note">{multiFaceNote.form(faces.length)}</p> : null}
       {rest.length ? (

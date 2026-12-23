@@ -11,6 +11,8 @@ import { across, cross, dot, isFlat, minus, partShape, type FaceShape, type Vec3
 import type { StepFaceRegistry } from "./stepFaces";
 import { displayFacesForEntry, facesInGlobalAxes, fixedSupportParameters, isPartialFixedSupport, swapComponentFrame, symmetryCheckForFaces } from "./supportDescriptions";
 import { newSupport } from "./supportEntries";
+import { supportDisplayLabels } from "./supportLabels";
+import { capitalize, joinWords } from "./textCase";
 
 /**
  * How a part can still move as a whole under its supports and connections, and
@@ -25,8 +27,8 @@ export interface FreeMotion {
    * ahead, and in a static study its displacements are only relative.
    */
   outcome: "held" | "refused" | "accepted";
-  /** The bodies that can move. Several ids when the mesh makes them one. Directions and points are in the frame of the display model. */
-  bodies: Array<{ ids: string[]; movements: FreeMovement[] }>;
+  /** The bodies that can move. Several ids when the mesh makes them one. Everything in space is in the frame of the display model. */
+  bodies: Array<{ ids: string[]; movements: FreeMovement[]; center: Vec3; radius: number }>;
   /** Every body can move in the same ways. */
   isWholePart: boolean;
   /** The smallest addition to a support that holds the part. */
@@ -60,6 +62,13 @@ function isLoadOnMesh(study: Study, load: Load, { indexOf, shape, plan }: Assemb
   });
 }
 
+/** What this addition does, such as "FS 1 also holds X". */
+export function holdText({ constraints }: Pick<Study, "constraints">, { supportId, components }: Hold): string {
+  const label = supportDisplayLabels(constraints).get(supportId);
+  const axes = joinWords(components.map((component) => component.toUpperCase()));
+  return constraints.find(({ id }) => id === supportId)?.type === "fixed" ? `${label} also holds ${axes}` : `The face of ${label} is also held along ${axes}`;
+}
+
 /** The supports with this addition, for the study to take in one step. */
 export function constraintsWithHold({ constraints }: Pick<Study, "constraints">, displayModel: DisplayModel, { supportId, components }: Hold): Constraint[] {
   const support = constraints.find(({ id }) => id === supportId);
@@ -73,28 +82,46 @@ export function constraintsWithHold({ constraints }: Pick<Study, "constraints">,
   ], constraints);
 }
 
-/** The movements in plain words, and what they mean for a run of this analysis. Null when nothing can move. */
-export function freeMotionText({ outcome, bodies, isWholePart }: FreeMotion, type: Study["type"], bodyLabel: (bodyId: string) => string = bodyLabelForId): { title: string; detail: string } | null {
+/** The movements in plain words, what they mean for a run of this analysis, and both in a few words for a row of a list. Null when nothing can move. */
+export function freeMotionText({ outcome, bodies, isWholePart }: FreeMotion, type: Study["type"], bodyLabel: (bodyId: string) => string = bodyLabelForId): { title: string; detail: string; short: string } | null {
   if (outcome === "held") return null;
   const movers = new Map<string, string[]>();
   for (const { ids, movements } of bodies) {
     const ways = waysOf(movements);
     movers.set(ways, isWholePart ? ["the part"] : [...(movers.get(ways) ?? []), ...ids.map(bodyLabel)]);
   }
-  const title = [...movers].map(([ways, names]) => (ways ? `${capitalized(listed(names))} can ${ways}.` : `Nothing holds ${listed(names)}.`)).join(" ");
+  const title = [...movers].map(([ways, names]) => (ways ? `${capitalize(joinWords(names))} can ${ways}.` : `Nothing holds ${joinWords(names)}.`)).join(" ");
   const [joint, meaning] = meaningOf(outcome, type);
-  if ([...movers.keys()].every((ways) => !ways)) return { title, detail: `${capitalized(meaning)}.` };
-  const isOne = isWholePart || bodies.flatMap(({ ids }) => ids).length === 1;
-  return { title, detail: `Nothing holds ${isOne ? "it" : "them"} there, ${joint} ${meaning}.` };
+  const names = isWholePart ? [] : bodies.flatMap(({ ids }) => ids).map(bodyLabel);
+  const ways = shortWaysOf(bodies[0]!.movements);
+  const short = names.length > 1 ? `${names.length} bodies can move` : names.length ? `${names[0]}: ${ways}` : capitalize(ways);
+  if ([...movers.keys()].every((ways) => !ways)) return { title, detail: `${capitalize(meaning)}.`, short };
+  return { title, detail: `Nothing holds ${names.length > 1 ? "them" : "it"} there, ${joint} ${meaning}.`, short };
+}
+
+/** What the arrows at a body mean. */
+export function movementText(movements: readonly FreeMovement[]): string {
+  return movements.length === 6 ? "Nothing holds it" : capitalize(phrasesOf(movements, "slides along", "turns about").join(", "));
 }
 
 /** Such as "slide along X and turn about Z". Empty for a body that can move in every way. */
 function waysOf(movements: readonly FreeMovement[]): string {
-  if (movements.length === 6) return "";
-  return listed((["slide along", "turn about"] as const).flatMap((verb) => {
-    const names = movements.filter(({ kind }) => verb.startsWith(kind)).map(nameOf);
-    return names.length ? [`${verb} ${listed([...new Set(names)])}`] : [];
-  }));
+  return movements.length === 6 ? "" : joinWords(phrasesOf(movements, "slide along", "turn about"));
+}
+
+/** Such as "X, Y free", without the turns that come with it. */
+function shortWaysOf(movements: readonly FreeMovement[]): string {
+  if (movements.length === 6) return "not held";
+  const slides = movements.filter(({ kind }) => kind === "slide");
+  if (!slides.length) return "can turn";
+  return slides.every(({ along }) => along) ? `${slides.map(nameOf).join(", ")} free` : "can slide";
+}
+
+function phrasesOf(movements: readonly FreeMovement[], slide: string, turn: string): string[] {
+  return ([["slide", slide], ["turn", turn]] as const).flatMap(([kind, verb]) => {
+    const names = movements.filter((movement) => movement.kind === kind).map(nameOf);
+    return names.length ? [`${verb} ${joinWords([...new Set(names)])}`] : [];
+  });
 }
 
 function meaningOf(outcome: "refused" | "accepted", type: Study["type"]): [joint: string, meaning: string] {
@@ -104,16 +131,8 @@ function meaningOf(outcome: "refused" | "accepted", type: Study["type"]): [joint
 }
 
 function nameOf({ kind, along }: FreeMovement): string {
-  if (along === "hole") return "the hole axis";
+  if (along === "hole") return "the hole";
   return along ? along.toUpperCase() : kind === "slide" ? "the direction shown" : "the axis shown";
-}
-
-function capitalized(text: string): string {
-  return text.charAt(0).toUpperCase() + text.slice(1);
-}
-
-function listed(items: readonly string[]): string {
-  return items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
 }
 
 /** Motion at a support, relative to that of the body, which the solver may or may not take for none: its own limit is 1e-4, spread over the nodes of a face. */
@@ -295,6 +314,8 @@ function movementsByBody({ bodies, parts, joints, shape }: Assembly, motions: re
     if (!movements.length) continue;
     moving.push({
       ids: body.flatMap((one) => shape.bodyId(one) ?? []),
+      center: shape.toDisplay([...parts[index]!.center as Vec3]),
+      radius: parts[index]!.radius,
       movements: movements.map((movement) => ({
         ...movement,
         direction: shape.toDisplay(movement.direction),

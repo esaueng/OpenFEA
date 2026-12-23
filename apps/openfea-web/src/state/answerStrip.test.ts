@@ -30,8 +30,8 @@ describe("before there are results", () => {
     const { store, strip, buttons, entries } = await open();
     for (const { id } of [...studyOf(store.getState())!.constraints]) entries.remove({ kind: "support", id });
     for (const { id } of [...studyOf(store.getState())!.loads]) entries.remove({ kind: "load", id });
-    expect(strip()).toMatchObject({ sign: "missing", word: "Not ready to run", reason: "1 more to complete." });
-    expect(strip().sentence).toMatch(/support/i);
+    expect(strip()).toMatchObject({ sign: "question", sentence: "What holds it? Click that face.", reason: "Where it is bolted, welded or resting on something." });
+    expect(strip().gaps).toHaveLength(2);
     expect(buttons()).toEqual(["Go to Supports"]);
   });
 
@@ -39,7 +39,7 @@ describe("before there are results", () => {
     const { store, strip, documents } = await open();
     const [load] = studyOf(store.getState())!.loads;
     documents.editStudy("Edit", (study) => ({ study: { ...study, loads: [{ ...load!, parameters: { ...load!.parameters, value: -1 } }] }, message: "Edited." }));
-    expect(strip().sentence).toMatch(/^Check the loads\.$/);
+    expect(strip().sentence).toMatch(/^Check L1\.$/);
     expect(strip().reason).toContain("positive finite magnitude");
   });
 
@@ -128,7 +128,7 @@ describe("after a run", () => {
   test("an edit that leaves something missing says that first, and that the part still shows the last run", async () => {
     const { store, strip, entries } = await open("static_stress", computedResults("run-1"));
     for (const { id } of [...studyOf(store.getState())!.loads]) entries.remove({ kind: "load", id });
-    expect(strip()).toMatchObject({ sign: "missing", reason: "The part still shows the last run." });
+    expect(strip()).toMatchObject({ sign: "question", sentence: expect.stringMatching(/^What pushes/), reason: expect.stringMatching(/ The part still shows the last run\.$/) });
   });
 
   test("a static study says its answer, and offers what the strip has no room for in the panel", async () => {

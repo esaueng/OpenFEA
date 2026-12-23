@@ -84,6 +84,10 @@ export function createProjectActions(runtime: WorkspaceRuntime, services: Projec
     }
   }
 
+  function askSize(): void {
+    store.update((state) => patchSlice(state, "imports", { sizeQuestion: "asked", drawsSize: true }));
+  }
+
   function endReplacement(): void {
     current = null;
     store.update((state) => patchSlice(state, "imports", { startingFrom: null }));
@@ -164,12 +168,14 @@ export function createProjectActions(runtime: WorkspaceRuntime, services: Projec
     runs.abandon();
     meshes.abandon(`Mesh generation stopped: ${file.name} is being read.`);
     if (run.active) say(runtime, `The simulation was stopped: ${file.name} is being read.`);
+    const isForeign = isStepOfAnotherProgram(file);
     try {
       const outcome = await replace(async (signal, isCurrent) => {
         const { project: blank, displayModel } = await services.createProject();
         const project = analysisTypes.reduce((next, type) => ({ ...next, studies: [...next.studies, newStudy(type, next, displayModel)] }), blank);
         return services.uploadModel(project.id, file, project, { signal, isCurrent });
       }, (response) => show(response, { replaces: "new project", step: "model" }), { kind: "part", name: file.name });
+      if (outcome === "shown" && await isForeign) askSize();
       if (outcome === "edited") failToOpen(notOpened(file.name));
     } catch (error) {
       trackDetail("error_import");
@@ -219,8 +225,10 @@ export function createProjectActions(runtime: WorkspaceRuntime, services: Projec
     ));
     const stopped = run.active ? " The simulation that was running was stopped." : "";
     const fail = (message: string, kept = "") => store.update((state) => withMessage(patchSlice(state, "notices", { importError: `${message}${kept}${stopped}` }), message));
+    const isForeign = isStepOfAnotherProgram(file);
     try {
       const outcome = await replace((signal, isCurrent) => services.uploadModel(project.id, file, project, { signal, isCurrent }), (response) => show(response, { replaces: "geometry" }));
+      if (outcome === "shown" && await isForeign) askSize();
       if (outcome === "edited") fail(`${file.name} was not loaded because the project was edited while the file was being read. Import the file again.`);
       if (outcome === "overtaken") say(runtime, `${file.name} was not loaded because its project was closed or given another model.`);
     } catch (error) {
@@ -412,6 +420,11 @@ export function createProjectActions(runtime: WorkspaceRuntime, services: Projec
   };
 }
 
+/** Such a file may have been written in the wrong unit. The parts that are built here were not. */
+async function isStepOfAnotherProgram(file: File): Promise<boolean> {
+  return /\.ste?p$/iu.test(file.name.trim()) && !(await file.slice(0, 2000).text()).includes("OpenFEA STEP writer");
+}
+
 /** The workspace as it opens on a project that was just created, read from a file or given another model. */
 function workspaceForProject(state: WorkspaceState, response: SampleProjectResponse, replaces: Replacement, step?: StepId): WorkspaceState {
   const { project, displayModel } = response;
@@ -434,6 +447,7 @@ function workspaceForProject(state: WorkspaceState, response: SampleProjectRespo
     viewer: { ...state.viewer, plainViews: {}, captureViewMode: null, renderBounds: null, sectionPlane: fresh.viewer.sectionPlane, probes: [], probeLimitReached: false, judgeLine: null, markedElements: null, highlightedBodyId: null, modeIndex: firstModeIndex(data) },
     playback: { ...fresh.playback, fps: state.playback.fps, reverseLoop: state.playback.reverseLoop },
     mesh: IDLE_MESH,
+    imports: { ...state.imports, sizeQuestion: null },
     notices: { ...fresh.notices, openNote: response.notice ?? null },
     storage: { ...state.storage, recoveryNeeded: false }
   });
