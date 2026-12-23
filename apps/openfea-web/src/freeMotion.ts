@@ -25,8 +25,8 @@ export interface FreeMotion {
    * ahead, and in a static study its displacements are only relative.
    */
   outcome: "held" | "refused" | "accepted";
-  /** The bodies that can move. Several ids when the mesh makes them one. Directions and points are in the frame of the display model. */
-  bodies: Array<{ ids: string[]; movements: FreeMovement[] }>;
+  /** The bodies that can move. Several ids when the mesh makes them one. Everything in space is in the frame of the display model. */
+  bodies: Array<{ ids: string[]; movements: FreeMovement[]; center: Vec3; radius: number }>;
   /** Every body can move in the same ways. */
   isWholePart: boolean;
   /** The smallest addition to a support that holds the part. */
@@ -73,8 +73,8 @@ export function constraintsWithHold({ constraints }: Pick<Study, "constraints">,
   ], constraints);
 }
 
-/** The movements in plain words, and what they mean for a run of this analysis. Null when nothing can move. */
-export function freeMotionText({ outcome, bodies, isWholePart }: FreeMotion, type: Study["type"], bodyLabel: (bodyId: string) => string = bodyLabelForId): { title: string; detail: string } | null {
+/** The movements in plain words, what they mean for a run of this analysis, and both in a few words for a row of a list. Null when nothing can move. */
+export function freeMotionText({ outcome, bodies, isWholePart }: FreeMotion, type: Study["type"], bodyLabel: (bodyId: string) => string = bodyLabelForId): { title: string; detail: string; short: string } | null {
   if (outcome === "held") return null;
   const movers = new Map<string, string[]>();
   for (const { ids, movements } of bodies) {
@@ -83,18 +83,33 @@ export function freeMotionText({ outcome, bodies, isWholePart }: FreeMotion, typ
   }
   const title = [...movers].map(([ways, names]) => (ways ? `${capitalized(listed(names))} can ${ways}.` : `Nothing holds ${listed(names)}.`)).join(" ");
   const [joint, meaning] = meaningOf(outcome, type);
-  if ([...movers.keys()].every((ways) => !ways)) return { title, detail: `${capitalized(meaning)}.` };
-  const isOne = isWholePart || bodies.flatMap(({ ids }) => ids).length === 1;
-  return { title, detail: `Nothing holds ${isOne ? "it" : "them"} there, ${joint} ${meaning}.` };
+  const names = isWholePart ? [] : bodies.flatMap(({ ids }) => ids).map(bodyLabel);
+  const short = names.length > 1 ? `${names.length} bodies can move` : capitalized([...names, shortWaysOf(bodies[0]!.movements)].join(" "));
+  if ([...movers.keys()].every((ways) => !ways)) return { title, detail: `${capitalized(meaning)}.`, short };
+  return { title, detail: `Nothing holds ${names.length > 1 ? "them" : "it"} there, ${joint} ${meaning}.`, short };
+}
+
+/** What the arrows at a body mean. */
+export function movementText(movements: readonly FreeMovement[]): string {
+  const ways = waysOf(movements);
+  return ways ? `Can ${ways}` : "Nothing holds it";
 }
 
 /** Such as "slide along X and turn about Z". Empty for a body that can move in every way. */
 function waysOf(movements: readonly FreeMovement[]): string {
-  if (movements.length === 6) return "";
-  return listed((["slide along", "turn about"] as const).flatMap((verb) => {
-    const names = movements.filter(({ kind }) => verb.startsWith(kind)).map(nameOf);
+  return movements.length === 6 ? "" : listed(phrasesOf(movements, "slide along", "turn about"));
+}
+
+/** Such as "free along X", without the turns that come with it. */
+function shortWaysOf(movements: readonly FreeMovement[]): string {
+  return movements.length === 6 ? "not held" : `free ${phrasesOf(movements, "along", "about")[0]}`;
+}
+
+function phrasesOf(movements: readonly FreeMovement[], slide: string, turn: string): string[] {
+  return ([["slide", slide], ["turn", turn]] as const).flatMap(([kind, verb]) => {
+    const names = movements.filter((movement) => movement.kind === kind).map(nameOf);
     return names.length ? [`${verb} ${listed([...new Set(names)])}`] : [];
-  }));
+  });
 }
 
 function meaningOf(outcome: "refused" | "accepted", type: Study["type"]): [joint: string, meaning: string] {
@@ -294,6 +309,8 @@ function movementsByBody({ bodies, parts, joints, shape }: Assembly, motions: re
     if (!movements.length) continue;
     moving.push({
       ids: body.flatMap((one) => shape.bodyId(one) ?? []),
+      center: shape.toDisplay([...parts[index]!.center as Vec3]),
+      radius: parts[index]!.radius,
       movements: movements.map((movement) => ({
         ...movement,
         direction: shape.toDisplay(movement.direction),

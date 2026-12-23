@@ -54,6 +54,7 @@ describe("in words", () => {
     expect(words(pin, setup)).toBe("Body 2 can slide along Z and turn about the hole axis. Nothing holds it there, so a run has no single answer.");
     const [body] = motion(pin, studyOf(pin, setup))!.bodies;
     expect(body!.ids).toEqual(["step-object-2"]);
+    expect(freeMotionText(motion(pin, studyOf(pin, setup))!, "static_stress")!.short).toBe("Body 2 free along Z");
     expect(body!.movements.map(({ kind, along }) => [kind, along])).toEqual([["slide", "z"], ["turn", "hole"]]);
     const { scale, offset } = pin.registry!.normalization;
     const [x, y] = body!.movements[1]!.point!;
