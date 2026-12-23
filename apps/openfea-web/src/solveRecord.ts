@@ -1,8 +1,9 @@
 import { computeTetMeshQuality, type OpenFEAModelJson, type SolverSurfaceMesh } from "@openfea/core";
 import { bodyIdFromElementBlockName, bodyLabelForId, materialAssignmentForBody, resolveMaterial } from "@openfea/materials";
 import { isModeShapeResultSummary, isStructuralResultSummary, isThermalResultSummary } from "@openfea/schema";
-import type { CustomMaterial, DisplayModel, ResultField, ResultSummary, RunVariantResult, SolveRecord, Study } from "@openfea/schema";
-import { locatePeakStress, peakStressNode } from "./peakStressSite";
+import type { CustomMaterial, DisplayModel, ResultField, ResultSummary, RunVariantResult, SolveRecord, StressRegions, Study } from "@openfea/schema";
+import { moreLoaded, peakStressNode } from "./peakStressSite";
+import { locatePeakStress, mapStressRegions, regionPeaks, type StressRegionMap } from "./stressRegions";
 import { buildOpenFeaCoreModelForStudy } from "@openfea/core-adapter";
 import type { LocalSolveResult } from "./workers/performanceProtocol";
 
@@ -28,8 +29,11 @@ export interface SolveRecorder {
  */
 export function createSolveRecorder(input: SolveRecordInput): SolveRecorder {
   let model: OpenFEAModelJson | undefined;
+  let regions: StressRegionMap | undefined;
+  const modelOf = () => model ??= buildOpenFeaCoreModelForStudy(input.study, input.displayModel, input.customMaterials).model;
   const context = (surfaceMesh: unknown, diagnostics: readonly unknown[] | undefined): RecordContext => ({
-    model: model ??= buildOpenFeaCoreModelForStudy(input.study, input.displayModel, input.customMaterials).model,
+    model: modelOf(),
+    regions: () => regions ??= mapStressRegions(modelOf()),
     surfaceMesh: surfaceMesh as SolverSurfaceMesh | undefined,
     entries: (diagnostics ?? []).filter((entry): entry is SolverEntry => Boolean(entry) && typeof entry === "object"),
     study: input.study,
@@ -42,7 +46,7 @@ export function createSolveRecorder(input: SolveRecordInput): SolveRecorder {
       return {
         ...result,
         summary: stampSummary(result.summary, result.fields, shared),
-        ...(result.variants ? { variants: withEnvelopeBody(result.variants.map((variant) => stampVariant(variant, shared))) } : {})
+        ...(result.variants ? { variants: withEnvelopeOfCases(result.variants.map((variant) => stampVariant(variant, shared))) } : {})
       };
     }
   };
@@ -50,6 +54,7 @@ export function createSolveRecorder(input: SolveRecordInput): SolveRecorder {
 
 type RecordContext = {
   model: OpenFEAModelJson;
+  regions: () => StressRegionMap;
   surfaceMesh?: SolverSurfaceMesh;
   entries: SolverEntry[];
   study: Study;
@@ -141,7 +146,7 @@ function equationRecord(summary: ResultSummary, entries: readonly SolverEntry[])
 function stressRecord(
   summary: Extract<ResultSummary, { maxStress: number }>,
   fields: readonly ResultField[],
-  { model, surfaceMesh, entries }: RecordContext
+  { model, regions, surfaceMesh, entries, study }: RecordContext
 ): SolveRecord["stress"] {
   // Transient peaks are over time, so the surface field to compare with is the
   // frame that reaches the highest recovered stress.
@@ -151,9 +156,12 @@ function stressRecord(
   // A solver that reports peak locations omits one that is inside the part. One
   // that never reports them gets the node with the highest recovered stress.
   const peakIndex = summary.peakLocations ? peakStressNode(model, surfaceMesh, summary.peakLocations.stress, nodal?.values) : indexOfLargest(nodal?.values);
-  const located = surfaceMesh && peakIndex !== undefined ? locatePeakStress(model, surfaceMesh, peakIndex) : null;
+  const located = surfaceMesh && peakIndex !== undefined
+    ? locatePeakStress(model, regions(), surfaceMesh, { surfaceNodeIndex: peakIndex, elementIndex: summary.peakLocations?.stress?.elementIndex })
+    : null;
   const nodalAverageAtPeak = peakIndex !== undefined ? finiteAtLeast(nodal?.values[peakIndex], 0) : undefined;
   const energyNormError = energyNormErrorOf(entries);
+  const elementStress = study.type === "static_stress" ? fields.find((field) => field.id === "stress-von-mises-element") : undefined;
   return {
     elementPeak: Math.abs(summary.maxStress),
     ...(nodalAverageAtPeak !== undefined ? { nodalAverageAtPeak } : {}),
@@ -162,6 +170,14 @@ function stressRecord(
       peakPointMm: located.pointMm,
       peakSite: located.site,
       ...(located.distanceToSupportMm !== undefined ? { distanceToSupportMm: located.distanceToSupportMm } : {})
+    } : {}),
+    ...(elementStress ? {
+      regions: regionPeaks(model, regions(), {
+        stress: elementStress.values,
+        safetyFactor: fields.find((field) => field.type === "safety_factor" && field.location === "element")?.values,
+        surfaceMesh,
+        averaged: nodal?.values
+      })
     } : {})
   };
 }
@@ -189,16 +205,26 @@ function governingBody(fields: readonly ResultField[], { model, study, customMat
   return bodyId && assignment ? { body: bodyLabelForId(bodyId), material: resolveMaterial(assignment.materialId, customMaterials).name } : undefined;
 }
 
-/** The envelope has no element values of its own; its safety factor is the lowest of its cases. */
-function withEnvelopeBody(variants: RunVariantResult[]): RunVariantResult[] {
+/** The envelope has no element values of its own: each of its extremes is the one of the case that sets it. */
+function withEnvelopeOfCases(variants: RunVariantResult[]): RunVariantResult[] {
   const factorOf = ({ summary }: RunVariantResult) => isStructuralResultSummary(summary) && summary.safetyFactor > 0 ? summary.safetyFactor : Number.POSITIVE_INFINITY;
   const cases = variants.filter((variant) => variant.kind !== "envelope");
   const governing = cases.reduce<RunVariantResult | undefined>((worst, variant) => !worst || factorOf(variant) < factorOf(worst) ? variant : worst, undefined);
   const body = governing?.summary.solveRecord?.governingBody;
-  if (!body) return variants;
-  return variants.map((variant) => variant.kind === "envelope"
-    ? { ...variant, summary: { ...variant.summary, solveRecord: { ...variant.summary.solveRecord!, governingBody: body } } }
-    : variant);
+  const regions = cases.reduce<StressRegions | undefined>((worst, { summary }) => {
+    const next = summary.solveRecord?.stress?.regions;
+    return next && {
+      corner: moreLoaded(worst?.corner, next.corner),
+      held_edge: moreLoaded(worst?.held_edge, next.held_edge),
+      rest: moreLoaded(worst?.rest, next.rest)
+    };
+  }, undefined);
+  return variants.map((variant) => {
+    const record = variant.summary.solveRecord;
+    if (variant.kind !== "envelope" || !record) return variant;
+    const solveRecord = { ...record, ...(record.stress && regions ? { stress: { ...record.stress, regions } } : {}), ...(body ? { governingBody: body } : {}) };
+    return { ...variant, summary: { ...variant.summary, solveRecord } };
+  });
 }
 
 /**
