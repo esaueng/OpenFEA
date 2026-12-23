@@ -360,6 +360,11 @@ describe("undecided", () => {
     const answer = down({ stress: { corner: 110, rest: 60 }, tooCoarse: true }, [], accept("corner"));
     expect(answer).toMatchObject({ kind: "undecided", next: [{ id: "use_finer_mesh" }, { id: "check_finer_meshes", caseId: "down" }, { id: "report" }] });
     expect(answer.reasons[0]).toContain("larger than the wall is thick");
+    // Where the finest mesh of a check is too coarse as well, the next one goes past it.
+    const coarse = check("down", [[90, 100, 110], [58, 59, 60]], ["corner", "rest"]);
+    const rungs = coarse.rungs.map((rung) => ({ ...rung, regions: regionsOf({ corner: 110, rest: 60 }, true) }));
+    expect(down({ stress: { corner: 110, rest: 60 }, tooCoarse: true }, [{ ...coarse, rungs }], accept("corner")).next[0]).toEqual({ id: "use_finer_mesh", beyondCheck: true });
+    expect(answer.next[0]).toEqual({ id: "use_finer_mesh" });
     // What is missed on a coarse mesh is missed on a finer one too.
     expect(down({ stress: { corner: 200, rest: 160 }, tooCoarse: true }).kind).toBe("no");
     // The finest mesh of the check shows that wall, and meets the goal as well.
@@ -565,8 +570,8 @@ describe("without a yes or no", () => {
     const two = resultOf(variant("down", { stress: { rest: 300 } }), variant("side", { stress: { rest: 40 } }));
     expect(ask({ result: two })!.cases.map(({ state }) => state)).toEqual(["missed", "met"]);
     expect(ask({ result: { ...two!, outdatedBy: "Load updated." } })!.cases).toEqual([
-      { variantId: "case:down", stress: "300 MPa", safetyFactor: 0.92, state: "open", movementMm: 0.05, goals: {}, place: { variantId: "case:down", caseName: "Down", region: "rest", pointMm: [1, 2, 3] } },
-      { variantId: "case:side", stress: "40 MPa", safetyFactor: 6.9, state: "open", movementMm: 0.05, goals: {}, place: { variantId: "case:side", caseName: "Side", region: "rest", pointMm: [1, 2, 3] } }
+      { variantId: "case:down", stress: "300 MPa", safetyFactor: 0.92, state: "open", decides: true, movementMm: 0.05, goals: {}, place: { variantId: "case:down", caseName: "Down", region: "rest", pointMm: [1, 2, 3] } },
+      { variantId: "case:side", stress: "40 MPa", safetyFactor: 6.9, state: "open", decides: false, movementMm: 0.05, goals: {}, place: { variantId: "case:side", caseName: "Side", region: "rest", pointMm: [1, 2, 3] } }
     ]);
   });
 
@@ -663,9 +668,9 @@ describe("results of earlier versions", () => {
       expect(answer.reasons[0]).toBe("This result was saved by an earlier version, which did not keep the highest stress of the rest of the part.");
       expect(answer.loadMultiplier).toBeUndefined();
       expect(answer.cases).toEqual([
-        { variantId: "case:down", state: "open", movementMm: 0.05, goals: {}, place: { variantId: "case:down", caseName: "Down" } },
-        { variantId: "case:side", stress: "15 MPa", safetyFactor: 18.4, state: "open", movementMm: 0.05, goals: {}, place: { variantId: "case:side", caseName: "Side", region: "rest" } },
-        { variantId: "combination:both", state: "open", movementMm: 0.05, goals: {}, place: { variantId: "combination:both", caseName: "Both" } }
+        { variantId: "case:down", state: "open", decides: false, movementMm: 0.05, goals: {}, place: { variantId: "case:down", caseName: "Down" } },
+        { variantId: "case:side", stress: "15 MPa", safetyFactor: 18.4, state: "open", decides: false, movementMm: 0.05, goals: {}, place: { variantId: "case:side", caseName: "Side", region: "rest" } },
+        { variantId: "combination:both", state: "open", decides: true, movementMm: 0.05, goals: {}, place: { variantId: "combination:both", caseName: "Both" } }
       ]);
     }
     const figures = ask({ result, study: studyWith({ goal: {} }) });

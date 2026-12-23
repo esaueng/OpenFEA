@@ -29,17 +29,17 @@ const VIEW_MENU = 4;
 function ResultControls() {
   const workspace = useWorkspace();
   const { runs, viewer } = workspace;
-  const { quantities, cases, activeCaseId, bentShape, drawnFactor, resultMode, stressComponent, showDeformed, showElementEdges, viewMode, busy, singleKeys } = useWorkspaceState(useMemo(() => barData(workspace), [workspace]), shallowEqual);
+  const { quantities, cases, activeCaseId, unsolvedCase, bentShape, drawnFactor, resultMode, stressComponent, showDeformed, showElementEdges, viewMode, busy, singleKeys } = useWorkspaceState(useMemo(() => barData(workspace), [workspace]), shallowEqual);
   const [scaleOpen, setScaleOpen] = useState(false);
 
   const quantity = quantities.find((item) => item.resultMode === resultMode && (item.stressComponent ?? stressComponent) === stressComponent) ?? quantities[0];
   const colored = viewMode === "results";
   const shown = colored && quantity ? quantity.label : viewMode === "mesh" ? "Mesh" : "Part";
-  const activeCase = cases.find(({ id }) => id === activeCaseId) ?? cases[0];
+  const activeCase = unsolvedCase === undefined ? cases.find(({ id }) => id === activeCaseId) ?? cases[0] : undefined;
   const bent = bentShape === "available" && showDeformed;
   const scaleLabel = drawnFactor === null ? "Scale" : `× ${formatDeformationFactor(drawnFactor)}`;
   const lastStep = VIEW_MENU + Math.max(0, cases.length - 1);
-  const { ref, step, keepFocus } = useFittingStep(lastStep, JSON.stringify([shown, cases, activeCaseId, bent && scaleLabel]));
+  const { ref, step, keepFocus } = useFittingStep(lastStep, JSON.stringify([shown, cases, activeCaseId, unsolvedCase, bent && scaleLabel]));
   const { inBar, inMenu } = placedCases(cases, activeCase, cases.length - Math.max(0, step - VIEW_MENU));
   // The scale of the bent shape can outlast the button that opened it.
   useEffect(() => { if (!scaleOpen) keepFocus.restore(); }, [keepFocus, scaleOpen]);
@@ -81,12 +81,13 @@ function ResultControls() {
   const caseMenu = () => {
     // Without a tab beside it, the button stands for the shown case. With one, the worst has a tab too.
     const alone = !inBar.length;
-    const note = alone ? worstNote(cases, activeCase!) : null;
-    const label = alone ? [`Load case: ${activeCase!.name}`, note, activeCase!.missed && "misses the goal"].filter(Boolean).join(", ") : `${inMenu.length} more load cases`;
+    const note = !alone ? null : activeCase ? worstNote(cases, activeCase) : "not solved";
+    const name = activeCase?.name ?? unsolvedCase!;
+    const label = alone ? [`Load case: ${name}`, note, activeCase?.missed && "misses the goal"].filter(Boolean).join(", ") : `${inMenu.length} more load cases`;
     return (
       <MenuButton className="result-bar-menu" label={label} menuLabel="Load case" items={caseItems} disabled={busy}>
-        {alone && activeCase!.missed ? <X className="missed" size={13} aria-hidden="true" /> : null}
-        {alone ? <CaseName name={activeCase!.name} /> : <span>+{inMenu.length}</span>}
+        {alone && activeCase?.missed ? <X className="missed" size={13} aria-hidden="true" /> : null}
+        {alone ? <CaseName name={name} /> : <span>+{inMenu.length}</span>}
         {note ? <small>{note}</small> : null}
         <ChevronDown size={14} aria-hidden="true" />
       </MenuButton>
@@ -100,7 +101,7 @@ function ResultControls() {
           <span>{shown}</span>
           <ChevronDown size={14} aria-hidden="true" />
         </MenuButton>
-        {activeCase ? (
+        {cases.length ? (
           <div className="result-bar-cases" role="group" aria-label="Load case">
             {inBar.map((item) => {
               const words = [item.name, caseWords(item)].filter(Boolean).join(": ");
@@ -147,6 +148,8 @@ function barData({ select }: Workspace) {
     quantities: select.quantities(state),
     cases: select.cases(state),
     activeCaseId: select.resultData(state)?.activeVariantId,
+    /** Its loads stand on the plain part, since the last run has no result for it. */
+    unsolvedCase: state.viewer.shownCaseId === null ? undefined : select.shownCase(state)?.name,
     bentShape: select.bentShape(state),
     viewMode: select.viewMode(state),
     busy: state.exports.capturing,

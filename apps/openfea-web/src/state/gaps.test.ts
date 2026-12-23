@@ -2,6 +2,7 @@ import { StudySchema, type DisplayModel, type Study } from "@openfea/schema";
 import { validateStudy } from "@openfea/study-core";
 import { describe, expect, test } from "vitest";
 import { studyDiagnostics } from "../runReadiness";
+import { closingAction } from "./answerStrip";
 import { gapsOf, meshGaps, missingText } from "./gaps";
 
 const readyStaticStudy: Study = {
@@ -110,6 +111,16 @@ describe("the run gate", () => {
     expect(gapsFor(study)).toMatchObject([{ step: "supports", detail: expect.stringContaining("cannot hold the part") }]);
   });
 
+  test("each load case without loads is a gap of its own, closed in the table", () => {
+    const [load] = readyStaticStudy.loads;
+    const study = { ...readyStaticStudy, loadCases: [{ id: "one", name: "One", enabled: true, loadIds: [load!.id] }, { id: "storm", name: "Storm", enabled: true, loadIds: [] }, { id: "lift", name: "Lift", enabled: true, loadIds: [] }, { id: "off", name: "Off", enabled: false, loadIds: [] }] } as unknown as Study;
+    expect(gapsFor(study)).toMatchObject([
+      { task: "Give Storm a load or switch it off", question: "Storm has no loads.", step: "loads", caseId: "storm" },
+      { task: "Give Lift a load or switch it off", caseId: "lift" }
+    ]);
+    expect(closingAction(gapsFor(study)[0]!, { known: [], failed: null } as never)).toEqual({ id: "show_case", caseId: "storm" });
+  });
+
   test("a study of an unknown type has one gap", () => {
     expect(gapsFor(StudySchema.parse({ ...readyStaticStudy, type: "fatigue_v9" }))).toHaveLength(1);
   });
@@ -152,7 +163,7 @@ describe("the run gate", () => {
       expect(new Set(gapsFor(study).map(({ step }) => step))).toEqual(new Set(found.map(({ step }) => step)));
     }
     const said = gapsFor(broken[1]!).map(({ detail }) => detail).join(" ");
-    for (const { message } of studyDiagnostics(broken[1]!)) expect(said).toContain(message);
+    for (const { message, missing } of studyDiagnostics(broken[1]!)) if (!missing) expect(said).toContain(message);
   });
 
   test("modal analysis asks for no load and gates on mode count", () => {

@@ -1,5 +1,5 @@
 import type { DisplayModel, Study } from "@openfea/schema";
-import { missingQuantity, STUDY_TYPES, type QuantityInput, type StudyDiagnostic, type StudyGap } from "@openfea/study-core";
+import { loadColumns, missingQuantity, STUDY_TYPES, type QuantityInput, type StudyDiagnostic, type StudyGap } from "@openfea/study-core";
 import { studyDiagnostics } from "../runReadiness";
 import type { MovementNote } from "../setupFindings";
 import { lowerFirst } from "../textCase";
@@ -21,6 +21,8 @@ export interface Gap {
   /** Where it is closed. */
   step: StepId;
   entry?: EntryRef;
+  /** The load case it is about, which the table of loads and cases shows. */
+  caseId?: string;
 }
 
 interface GapInput {
@@ -37,7 +39,7 @@ interface GapInput {
 export const numberTask = ({ label }: Pick<QuantityInput, "label">) => `Type the ${lowerFirst(label)}`;
 export const OPPOSING_FACE_TASK = "Choose the face it pulls against";
 
-const ASKED_IN_ORDER: readonly StudyGap[] = ["material", "support", "load", "size", "face"];
+const ASKED_IN_ORDER: readonly StudyGap[] = ["material", "support", "load", "case_loads", "size", "face"];
 const SETUP_ORDER: readonly StepId[] = ["material", "supports", "loads", "connections", "mesh", "run"];
 
 /** All that keeps the study from running, in the order the app asks for it. */
@@ -46,7 +48,7 @@ export function gapsOf({ study, displayModel, diagnostics, geometryProblems = []
   const missing = ASKED_IN_ORDER.flatMap((kind) => missingGaps(study, kind, diagnostics.filter((item) => item.missing === kind)))
     .sort((left, right) => SETUP_ORDER.indexOf(left.step) - SETUP_ORDER.indexOf(right.step));
   // An empty load case is no second gap while there is no load at all.
-  const isEmpty = (step: StepId) => missing.some((gap) => gap.step === step && !gap.entry);
+  const isEmpty = (step: StepId) => missing.some((gap) => gap.step === step && !gap.entry && !gap.caseId);
   const gaps = [
     ...partGaps(displayModel, geometryProblems),
     ...missing,
@@ -89,6 +91,10 @@ function missingGaps(study: Study, missing: StudyGap, found: readonly StudyDiagn
       const { question, hint, task } = missing === "support" ? terms.askSupport : terms.askLoad;
       return [{ id: missing, missing, task, question, detail: hint, step: missing === "support" ? "supports" : "loads" }];
     }
+    case "case_loads": return found.map(({ caseId }) => {
+      const { name } = loadColumns(study).find(({ id }) => id === caseId)!;
+      return { id: `case:${caseId}`, missing, task: `Give ${name} a load or switch it off`, question: `${name} has no loads.`, detail: "Give it a factor in the table or switch it off.", step: "loads", caseId };
+    });
     case "size": return [...new Set(found.map(({ entryId }) => entryId!))].map((id) => {
       const { ref, name, step } = entryPlace(study, id);
       const quantity = missingQuantity(entryOf(study, ref)!)!;

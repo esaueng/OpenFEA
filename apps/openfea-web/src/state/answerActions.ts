@@ -22,6 +22,7 @@ export type StripAction =
   | { id: "take_material"; study: Study; label: string }
   | { id: "take_over"; study: Study }
   | { id: "open_entry"; entry: EntryRef; lacksFace: boolean }
+  | { id: "show_case"; caseId: string }
   | { id: "hold_too"; does: string };
 
 export interface AnswerButton {
@@ -87,11 +88,12 @@ function buttonText(action: StripAction, step: StepId | null, { study, unitSyste
     case "all_materials": return { label: "All materials" };
     case "take_over": return { label: `Take over from ${action.study.name}` };
     case "open_entry": return { label: `Open ${entryName(study, action.entry)}` };
+    case "show_case": return { label: "Show it in the table" };
     case "hold_too": return { label: HOLD_TOO };
   }
 }
 
-type ActionWorkspace = Pick<Workspace, "store" | "select" | "edits" | "documents" | "entries" | "selection" | "runs" | "meshes" | "exports" | "openSheet">;
+type ActionWorkspace = Pick<Workspace, "store" | "select" | "edits" | "documents" | "entries" | "selection" | "runs" | "meshes" | "exports" | "viewer" | "openSheet">;
 
 const focusNext = (selector: string) => void requestAnimationFrame(() => document.querySelector<HTMLElement>(selector)?.focus());
 
@@ -105,7 +107,8 @@ export function doAnswerAction(workspace: ActionWorkspace, action: StripAction):
   });
 }
 
-function act({ store, select, edits, documents, entries, selection, runs, meshes, exports, openSheet }: ActionWorkspace, action: StripAction): void {
+function act(workspace: ActionWorkspace, action: StripAction): void {
+  const { store, select, edits, documents, entries, selection, runs, meshes, exports, openSheet } = workspace;
   const state = store.getState();
   // The button that was pressed goes, so the keyboard follows to what it opened in the panel.
   const open = (step: StepId, takeKeyboard = () => document.querySelector<HTMLElement>(".side-panel h2")?.focus()) => {
@@ -142,6 +145,9 @@ function act({ store, select, edits, documents, entries, selection, runs, meshes
     case "open_entry":
       entries.open(action.entry, !action.lacksFace);
       return action.lacksFace ? focusNext(".opposing-face button") : undefined;
+    case "show_case":
+      openSheet("loads_and_cases");
+      return showLoadCase(workspace, action.caseId);
     case "hold_too": return documents.holdThePart();
     case "check_finer_meshes": return void meshes.runConvergence(action.caseId);
     case "accept": return open("results", openAcceptForm);
@@ -193,9 +199,9 @@ export async function showPlace({ store, runs, viewer }: Pick<Workspace, "store"
   const nearest = nearestSurfacePoint(pointMm, data.surfaceMesh, data.surfaceMesh.coordinateSpace === "solver" ? 1000 : 1);
   if (!nearest) return;
   const { surfaceMeshId, triangle, barycentric } = nearest;
-  const isPinned = store.getState().viewer.probes.some(({ anchor }) => anchor.kind === "surface" && anchor.surfaceMeshId === surfaceMeshId && String([anchor.triangle, anchor.barycentric]) === String([triangle, barycentric]));
-  if (!isPinned) viewer.addProbe({ kind: "surface", surfaceMeshId, triangle, barycentric });
-  store.update((state) => withMessage(state, "Pinned. Pins read the averaged stress, below the highest value."));
+  const isPinned = store.getState().viewer.probes.some(({ judgedAtMm }) => String(judgedAtMm) === String(pointMm));
+  if (!isPinned) viewer.addProbe({ kind: "surface", surfaceMeshId, triangle, barycentric }, pointMm);
+  store.update((state) => withMessage(state, "Pinned with the judged value. The colors there are averaged and can show less stress."));
 }
 
 export const ACCEPT_FORM_ID = "accept-point";

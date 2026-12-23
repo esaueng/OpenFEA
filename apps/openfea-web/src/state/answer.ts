@@ -104,6 +104,8 @@ export interface JudgedCase {
   state: GoalState;
   /** The state of each goal by itself. */
   goals: Partial<Record<GoalResult["quantity"], GoalState>>;
+  /** Whether the answer hangs on this one of several. */
+  decides: boolean;
 }
 
 /** A value an answer rests on, and where it is. */
@@ -401,7 +403,7 @@ export function answerFor({ project, study, displayModel, result }: AnswerInput)
     if (first?.quantity === "movement" || !(strength ?? hidden)) return movementOf(movement);
     return judgedStress ?? { quantity: "safety_factor", place: placeOf(hidden!.solved, hidden) };
   };
-  const judged = (kind: AnswerKind, word: string, sentence: string, rest: Partial<Answer>, stateOf: StateOf = () => "open") => answer(kind, word, sentence, {
+  const judged = (kind: AnswerKind, word: string, sentence: string, rest: Partial<Answer>, stateOf: StateOf = () => "open", decides = rest.decides ?? decidingOf(stateOf)) => answer(kind, word, sentence, {
     goals: goals.map((item) => ({ ...item, state: stateOf(item) })),
     openPoints,
     cases: cases.map((solved): JudgedCase => {
@@ -418,11 +420,12 @@ export function answerFor({ project, study, displayModel, result }: AnswerInput)
         place: placeOf(solved, found),
         movementMm: solved.movementMm,
         state: gaveWayIn(solved) || states.includes("missed") ? "missed" : states.length && states.every((state) => state === "met") ? "met" : "open",
-        goals: Object.fromEntries(goals.map(({ quantity }, index) => [quantity, states[index]]))
+        goals: Object.fromEntries(goals.map(({ quantity }, index) => [quantity, states[index]])),
+        decides: solved.variantId !== undefined && solved.variantId === decides.place.variantId
       };
     }),
     ...(endless.length ? { judgedAtPlace: endless } : {}),
-    decides: decidingOf(stateOf),
+    decides,
     ...(judgedStress ? { judgedStress } : {}),
     ...(kind !== "undecided" && canScale ? { loadMultiplier: multiplier } : {}),
     meshes: {
@@ -480,7 +483,8 @@ export function answerFor({ project, study, displayModel, result }: AnswerInput)
   const blocking = openPoints.filter(({ blocks }) => blocks);
   const isCoarseAt = (id: OpenPointId, { regions }: Reading) => regions[id]?.meshTooCoarse === true && !hasRoom(factorOf(regions[id]));
   // Where the finest mesh of the check shows the wall, that one has been held against the goal as well.
-  const isCoarse = asked !== undefined && cases.some((solved) => open.some(({ id }) => isCoarseAt(id, solved) && isCoarseAt(id, finestOf.get(solved) ?? solved)));
+  const coarse = asked === undefined ? [] : cases.filter((solved) => open.some(({ id }) => isCoarseAt(id, solved) && isCoarseAt(id, finestOf.get(solved) ?? solved)));
+  const isCoarse = coarse.length > 0;
   const restUnknown = asked !== undefined && !strength;
   const hasRoomThroughout = goals.every(({ quantity, value, limit }) => (quantity === "movement" ? limit >= AMPLE_ROOM * value : hasRoom(value)));
   // Linear elements read low by more than a coarse mesh of quadratic ones does, so meeting the goal on them shows little.
@@ -524,7 +528,7 @@ export function answerFor({ project, study, displayModel, result }: AnswerInput)
     const canAccept = blocking.length === 1 && !accepted.length;
     const isEarlier = cases.some(({ known }) => known !== "regions");
     const needsFinerMesh = isCoarse || restUnknown || settling.length > 0 || (linear !== undefined && !unchecked);
-    const beyondCheck = !isCoarse && !restUnknown && settling.some(({ isRising }) => isRising);
+    const beyondCheck = isCoarse ? coarse.some((solved) => finestOf.get(solved)) : !restUnknown && settling.some(({ isRising }) => isRising);
     const unsettled = blocking[0] ? worstOf(cases, [blocking[0].id]) : restUnknown ? hidden : undefined;
     // The first reason stands beside the first button, so it is the one for it.
     return undecided(restUnknown ? `The highest stress is at ${PLACE_NAMES[hidden!.region]}${forCase(hidden!.solved.name)}, where it has no settled value.` : sentence, [

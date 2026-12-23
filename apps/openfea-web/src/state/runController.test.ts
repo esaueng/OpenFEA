@@ -46,6 +46,36 @@ describe("a run", () => {
     expect(store.getState().selection).toEqual(EMPTY_SELECTION);
   });
 
+  describe("of several load cases", () => {
+    const refs = [["case:down", "Down", "case", 60], ["case:side", "Side", "case", 100], ["envelope", "Envelope", "envelope", 100]] as const;
+    async function solve(before?: (app: Awaited<ReturnType<typeof workspace>>) => void) {
+      const bundle = computedResults("run-local-1");
+      const variants = refs.map(([id, name, kind, maxStress]) => ({ id, name, kind, ...(kind === "case" ? { caseId: id.slice(5) } : {}), fields: bundle.fields, summary: { ...bundle.summary, maxStress, safetyFactor: 276 / maxStress } }));
+      const app = await workspace({ results: () => ({ ...bundle, variants, variantRefs: variants.map(({ fields: _fields, summary: _summary, ...ref }) => ref), activeVariantId: "case:down" }) as never });
+      const [first] = activeStudyOf(app).loads;
+      app.store.update((state) => ({ ...state, document: { ...state.document, project: { ...state.document.project!, studies: state.document.project!.studies.map((study) => ({ ...study, loads: [{ ...first!, id: "a" }, { ...first!, id: "b" }], loadCases: [{ id: "down", name: "Down", enabled: true, loadIds: ["a"] }, { id: "side", name: "Side", enabled: true, loadIds: ["b"] }], loadCombinations: [] }) as never) } } }));
+      const run = async () => {
+        await app.runs.start();
+        await app.solver.emit({ type: "complete", message: "Simulation complete." });
+        return sessionFor(app)?.data?.activeVariantId;
+      };
+      if (!before) return run();
+      await run();
+      before(app);
+      return run();
+    }
+
+    test("shows the worst one", async () => {
+      expect(await solve()).toBe("case:side");
+    });
+
+    test("shows the one that was looked at before", async () => {
+      expect(await solve((app) => void app.runs.showVariant("case:down"))).toBe("case:down");
+      expect(await solve((app) => void app.runs.showVariant("envelope"))).toBe("envelope");
+      expect(await solve((app) => app.store.update((state) => patchSlice(state, "viewer", { shownCaseId: "down" })))).toBe("case:down");
+    });
+  });
+
   test.each([["closes a card that offers a value of the last one", { kind: "surface" }], ["leaves another card open", undefined]])("that ends in Results %s", async (_name, probe) => {
     const { store, runs, solver } = await workspace();
     store.update((state) => patchSlice(patchSlice(state, "navigation", { activeStep: "results" }), "selection", { primaryFaceId: "face-load-top", card: { at: [0, 0, 0], behind: [], probe: probe as never } }));
@@ -65,7 +95,7 @@ describe("a run", () => {
 
   test("says that the check with finer meshes is what it waits for", async () => {
     const { store, runs, solver } = await workspace();
-    store.update((state) => patchSlice(state, "mesh", { convergence: { studyId: activeStudyOf({ store }).id, progress: "Mesh 2 of 3: solving." } }));
+    store.update((state) => patchSlice(state, "mesh", { convergence: { studyId: activeStudyOf({ store }).id, caseId: "case-default", progress: "Mesh 2 of 3: solving." } }));
     await runs.start();
     expect(solver.calls).toHaveLength(0);
     expect(logOf({ store })[0]).toBe("The check with finer meshes is still running. Stop it first.");

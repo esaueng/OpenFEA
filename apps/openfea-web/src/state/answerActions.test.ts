@@ -161,10 +161,33 @@ describe("the place of a goal", () => {
     expect(sessionFor(workspace)!.data!.activeVariantId).toBe("side");
     const { resultMode, stressComponent, probes } = workspace.store.getState().viewer;
     expect({ viewMode: workspace.select.viewMode(workspace.store.getState()), resultMode, stressComponent }).toEqual({ viewMode: "results", resultMode: "stress", stressComponent: "von_mises" });
-    expect(workspace.store.getState().messages.status).toMatch(/^Pinned\./);
+    expect(workspace.store.getState().messages.status).toMatch(/^Pinned with the judged value\./);
     // The surface is in metres.
     expect(probes.map(({ anchor }) => anchor)).toEqual([{ kind: "surface", surfaceMeshId: "surface", triangle: [0, 1, 2], barycentric: [0.5, 0.25, 0.25] }]);
   });
+});
+
+test("the pin of a figure says that figure while the part shows it, and what the surface shows else", async () => {
+  const workspace = createWorkspace({ services: fakeSolver().services });
+  const ready = await sampleWorkspace();
+  const cases = [{ id: "down", name: "Down", enabled: true, loadIds: ready.document.project!.studies[0]!.loads.map(({ id }) => id) }, { id: "side", name: "Side", enabled: true, loadIds: [] }];
+  const bundle = computedResults("run");
+  const variants = ["down", "side"].map((id, index) => ({
+    ...bundle, id: `case:${id}`, name: id, kind: "case" as const, caseId: id,
+    summary: { ...bundle.summary, solveRecord: { version: 1, mesh: { elementType: "Tet10", nodes: 9, elements: 9, totalDofs: 27, freeDofs: 20 }, equations: { residual: 0, residualKind: "relative_residual", equilibriumError: 0 }, stress: { elementPeak: 60, regions: { rest: { stress: 60 + 9 * index, safetyFactor: 276 / (60 + 9 * index), pointMm: [250, 250, 5] } } } } }
+  }));
+  const project = { ...ready.document.project!, studies: ready.document.project!.studies.map((item) => ({ ...item, loadCases: cases })) } as never;
+  workspace.store.update(() => ({ ...ready, document: { ...ready.document, project } }));
+  const { study } = { study: activeStudyOf(workspace) };
+  workspace.store.update((state) => ({ ...state, results: resultSessionReducer({}, { type: "completed", studyId: study.id, runId: "run", bundle: { ...bundle, variants, variantRefs: variants.map(({ id, name, kind, caseId }) => ({ id, name, kind, caseId })), activeVariantId: "case:down" } as never, inputsSignature: "s", currentSignature: "s", elapsedMs: null }) }));
+  const { figures } = workspace.select.caseResults(workspace.store.getState())!.rows.find(({ id }) => id === "stress")!;
+  const judged = () => workspace.select.pins(workspace.store.getState()).map((pin) => pin.judged);
+  await showPlace(workspace, figures.get("side")!.place!);
+  expect(judged()).toEqual(["Judged 69 MPa"]);
+  workspace.viewer.setViewer({ resultMode: "safety_factor" });
+  expect(judged()).toEqual(["Safety factor 4"]);
+  workspace.viewer.setViewer({ resultMode: "displacement" });
+  expect(judged()).toEqual([undefined]);
 });
 
 describe("a finer mesh as the next step", () => {
@@ -202,7 +225,7 @@ describe("a finer mesh as the next step", () => {
   });
 
   test("changes nothing while a run cannot start, and opens the mesh", async () => {
-    workspace.store.update((state) => patchSlice(state, "mesh", { convergence: { studyId: activeStudyOf(workspace).id, progress: "Solving." } }));
+    workspace.store.update((state) => patchSlice(state, "mesh", { convergence: { studyId: activeStudyOf(workspace).id, caseId: "case-default", progress: "Solving." } }));
     const before = workspace.store.getState().document;
     doAnswerAction(workspace, { id: "use_finer_mesh" });
     await settled();

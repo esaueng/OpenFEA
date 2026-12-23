@@ -66,13 +66,14 @@ export interface ResultCase {
   name: string;
   /** Missing where the case is not in memory or has no safety factor, and for an envelope, which repeats the worst. */
   safetyFactor?: string;
+  /** The one that decides, or without a goal the one with the lowest safety factor. */
   worst: boolean;
   /** Whether it misses the goal. */
   missed: boolean;
 }
 
 /** `basisFactor` re-bases the stored safety factors to the study's choice. */
-export function resultCases({ variants, variantRefs }: Pick<ResultData, "variants" | "variantRefs">, basisFactor: number, judged: ReadonlyArray<Pick<JudgedCase, "variantId" | "safetyFactor" | "state">> = []): ResultCase[] {
+export function resultCases({ variants, variantRefs }: Pick<ResultData, "variants" | "variantRefs">, basisFactor: number, judged: ReadonlyArray<Pick<JudgedCase, "variantId" | "safetyFactor" | "state" | "decides">> = []): ResultCase[] {
   if (variantRefs.length < 2) return [];
   const cases = variantRefs.map(({ id, name, kind }) => {
     const held = variants.find((variant) => variant.id === id);
@@ -84,15 +85,16 @@ export function resultCases({ variants, variantRefs }: Pick<ResultData, "variant
     const isKnown = Boolean(held) && !(answered && answered.safetyFactor === undefined);
     return { id, missed: answered?.state === "missed", name: kind === "envelope" && !/envelope/i.test(name) ? `${name} · envelope` : name, isEnvelope: kind === "envelope", isKnown, factor };
   });
-  // A case whose factor is not known, or that is not in memory, could be lower still.
+  // The one the answer hangs on need not have the lowest factor. Without an answer, one that is not known could be lower still.
   const compared = cases.filter(({ isEnvelope }) => !isEnvelope);
+  const decidingId = compared.every(({ id }) => variants.some((variant) => variant.id === id)) ? judged.find(({ decides }) => decides)?.variantId : undefined;
   const lowest = compared.every(({ isKnown }) => isKnown) ? Math.min(...compared.map(({ factor }) => factor)) : Number.POSITIVE_INFINITY;
-  const worst = compared.find(({ factor }) => Number.isFinite(factor) && factor === lowest);
+  const worstId = decidingId ?? compared.find(({ factor }) => Number.isFinite(factor) && factor === lowest)?.id;
   return cases.map(({ id, name, factor, isEnvelope, missed }) => ({
     id,
     name,
     ...(Number.isFinite(factor) && !isEnvelope ? { safetyFactor: formatResultNumber(factor) } : {}),
-    worst: id === worst?.id,
+    worst: id === worstId,
     missed
   }));
 }

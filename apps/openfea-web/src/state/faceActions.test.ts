@@ -53,7 +53,7 @@ describe("the card of a face", () => {
     }));
     pick("step-face-1");
     const finer = () => card().others.find(({ label }) => label === "Finer mesh here")!;
-    store.update((state) => patchSlice(state, "mesh", { convergence: { studyId: "s", progress: "Solving." } }));
+    store.update((state) => patchSlice(state, "mesh", { convergence: { studyId: "s", caseId: "case-default", progress: "Solving." } }));
     expect(finer().unavailable).toBe("The part is being meshed. Wait until that has ended, or stop it.");
     store.update((state) => patchSlice(state, "mesh", { convergence: null }));
     expect(finer().unavailable).toBeUndefined();

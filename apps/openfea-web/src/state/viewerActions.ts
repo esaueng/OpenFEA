@@ -1,7 +1,7 @@
 import type { DisplayModel } from "@openfea/schema";
 import type { ModelBody } from "../modelBodies";
 import type { ResultColorScaleSetting } from "../resultColorScale";
-import { appendResultProbe, MAX_RESULT_PROBES, type ResultProbeAnchor } from "../resultSelection";
+import { appendResultProbe, MAX_RESULT_PROBES, type ResultProbeAnchor, type ResultProbePin } from "../resultSelection";
 import type { RotationAxis } from "../modelOrientation";
 import { colorScaleSettingFromDisplay } from "./colorScale";
 import { withDefaultView, withPlainView } from "./navigation";
@@ -88,13 +88,13 @@ export function createViewerActions({ store, select }: WorkspaceRuntime) {
       });
     },
 
-    addProbe(anchor: ResultProbeAnchor): void {
+    addProbe(anchor: ResultProbeAnchor, judgedAtMm?: ResultProbePin["judgedAtMm"]): void {
       store.update((state) => {
         if (state.playback.playing) return state;
         if (state.viewer.probes.length >= MAX_RESULT_PROBES) {
           return withMessage(patchSlice(state, "viewer", { probeLimitReached: true }), `Probe limit reached (${MAX_RESULT_PROBES}). Remove a pin before adding another.`);
         }
-        const { pins, limitReached } = appendResultProbe([...state.viewer.probes], anchor, `probe-${crypto.randomUUID()}`);
+        const { pins, limitReached } = appendResultProbe([...state.viewer.probes], anchor, `probe-${crypto.randomUUID()}`, judgedAtMm);
         return patchSlice(state, "viewer", { probes: pins, probeLimitReached: limitReached });
       });
     },

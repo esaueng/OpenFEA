@@ -4,7 +4,7 @@ import { columnOfResult, loadColumns, solvedColumns } from "@openfea/study-core"
 import { isMovementRelative, structuralHeadlineLabels } from "../resultHeadlineLabels";
 import { resultTierChip } from "../resultProvenance";
 import { formatDisplayNumber, formatResultNumber, formatStress, forceForUnits, lengthForUnits, stressForUnits } from "../unitDisplay";
-import { answerFor, factorText, goalResult, judgedPlaceText, movementMm, outdatedSentence, type Answer, type AnswerPlace, type GoalResult } from "./answer";
+import { answerFor, factorText, goalResult, judgedPlaceText, movementMm, type Answer, type AnswerPlace, type GoalResult } from "./answer";
 import type { ResultData } from "./resultSession";
 import type { ResultCase, ResultQuantity } from "./resultView";
 
@@ -20,6 +20,7 @@ export interface CaseFigure {
 export interface CaseResultRow {
   id: "safety_factor" | "stress" | "movement" | "reaction";
   label: string;
+  unit?: string;
   /** Its unit, where it is judged and what is asked. */
   note: string;
   /** What the part shows for it. */
@@ -49,14 +50,18 @@ interface CaseResultsInput {
   cases: readonly ResultCase[];
 }
 
+/** What is left of loads that cancel, in proportion to the forces of the study, comes from rounding in the solver. */
+const ROUNDING = 1e-6;
+
 export function caseResultsFor({ project, study, displayModel, data, outdatedBy, answer, basisFactor, cases }: CaseResultsInput): CaseResults | null {
   const { unitSystem } = project;
   const columns = loadColumns(study);
   const variants = data.variants.filter(({ kind }) => kind !== "envelope");
   const solved = (variants.length ? variants : [{ summary: data.summary }]).flatMap((variant) => {
     const reference: RunVariantRef | undefined = "id" in variant ? variant : undefined;
-    // A run of one load case may not name it.
-    const column = (reference && columnOfResult(columns, reference)) ?? (data.variantRefs.length < 2 ? solvedColumns(study)[0] ?? columns[0] : undefined);
+    // A run of one load case may not name it. One that is named and gone has no column.
+    const isNamed = data.variantRefs.length > 1 || reference?.caseId !== undefined || reference?.combinationId !== undefined;
+    const column = (reference && columnOfResult(columns, reference)) ?? (isNamed ? undefined : solvedColumns(study)[0] ?? columns[0]);
     return column && isStructuralResultSummary(variant.summary) ? [{ columnId: column.id, variantId: reference?.id, summary: variant.summary }] : [];
   });
   const [first] = solved;
@@ -83,10 +88,11 @@ export function caseResultsFor({ project, study, displayModel, data, outdatedBy,
   const headlines = structuralHeadlineLabels(first.summary);
   const labels = first.summary.transient
     ? { safety_factor: headlines.safetyFactor, stress: headlines.stress, movement: headlines.displacement, reaction: headlines.reactionForce }
-    : { safety_factor: "Safety factor", stress: said ? "Highest judged stress" : headlines.stress, movement: "Largest movement", reaction: "Force at the supports" };
+    : { safety_factor: "Safety factor", stress: said?.cases.length ? "Highest judged stress" : headlines.stress, movement: "Largest movement", reaction: "Force at the supports" };
   const away = said ? judgedPlaceText(said.openPoints) : "";
   const { safetyFactor: askedFactor, maxDisplacementMm } = said?.goal ?? {};
   const note = (...parts: Array<string | false | undefined>) => parts.filter(Boolean).join(", ");
+  const largestForce = Math.max(...solved.map(({ summary: { reactionForce, loadSummary } }) => Math.max(reactionForce, loadSummary?.appliedLoadMagnitude ?? 0)));
   const factorOf = ({ safetyFactor }: StructuralResultSummary) => (safetyFactor > 0 ? safetyFactor * basisFactor : undefined);
   const rows: CaseResultRow[] = [
     {
@@ -103,6 +109,7 @@ export function caseResultsFor({ project, study, displayModel, data, outdatedBy,
     {
       id: "stress",
       label: labels.stress,
+      unit: stressUnit,
       note: note(stressUnit, away),
       quantity: { resultMode: "stress", stressComponent: "von_mises" },
       figures: figures((item) => {
@@ -122,7 +129,7 @@ export function caseResultsFor({ project, study, displayModel, data, outdatedBy,
       id: "reaction",
       label: labels.reaction,
       note: forceForUnits(0, reactionForceUnits, unitSystem).units,
-      figures: figures(({ summary }) => ({ text: formatDisplayNumber(forceForUnits(summary.reactionForce, summary.reactionForceUnits, unitSystem).value) }))
+      figures: figures(({ summary: { reactionForce, reactionForceUnits: units } }) => ({ text: formatDisplayNumber(forceForUnits(reactionForce > ROUNDING * largestForce ? reactionForce : 0, units, unitSystem).value) }))
     }
   ];
   const chip = resultTierChip(first.summary.provenance);
@@ -133,7 +140,7 @@ export function caseResultsFor({ project, study, displayModel, data, outdatedBy,
     ...(worstId ? { worstId } : {}),
     isOutdated: outdatedBy !== null,
     notes: [
-      ...(outdatedBy ? [{ word: "Outdated", text: outdatedSentence(outdatedBy) }] : []),
+      ...(outdatedBy ? [{ word: "Outdated", text: `${outdatedBy} These are the values of the last run.` }] : []),
       ...(chip.tone === "computed" ? [] : [{ word: chip.label, text: chip.description }])
     ]
   };

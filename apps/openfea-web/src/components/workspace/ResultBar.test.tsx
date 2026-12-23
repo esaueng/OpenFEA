@@ -1,8 +1,10 @@
 // @vitest-environment happy-dom
+import { loadColumns } from "@openfea/study-core";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import type { StructuralResultSummary, Study, StudyGoal } from "@openfea/schema";
 import type { LocalResultBundle } from "../../projectFile";
+import { showLoadCase } from "../../state/answerActions";
 import { openDocument } from "../../state/projectDocument";
 import { resultSessionReducer } from "../../state/resultSession";
 import { runInputsSignature } from "../../state/runInputs";
@@ -163,6 +165,33 @@ describe("load cases", () => {
     await act(async () => { fireEvent.click(cases()[1]!); });
     expect(viewMode()).toBe("results");
     expect(workspace.select.resultData(workspace.store.getState())!.activeVariantId).toBe("side");
+  });
+});
+
+describe("a load case that the last run did not solve", () => {
+  const shown = async () => {
+    const { workspace, store, viewMode } = await show(threeCases());
+    act(() => {
+      workspace.documents.loadTable.add();
+      showLoadCase(workspace, loadColumns(studyOf(store.getState())!).at(-1)!.id);
+    });
+    return viewMode;
+  };
+
+  test("leaves the tabs of the others up", async () => {
+    const viewMode = await shown();
+    expect(viewMode()).toBe("model");
+    expect(cases().map((tab) => tab.getAttribute("aria-pressed"))).toEqual(["false", "false", "false", "false"]);
+    await act(async () => { fireEvent.click(cases()[0]!); });
+    expect(cases()[0]!.getAttribute("aria-pressed")).toBe("true");
+  });
+
+  test("is named where there is one button for all", async () => {
+    roomFor(300);
+    await shown();
+    expect(button("Load case: Case 2, not solved").textContent).toBe("Case 2not solved");
+    fireEvent.click(button(/^Load case/));
+    expect(screen.getAllByRole("menuitemradio").some((item) => item.getAttribute("aria-checked") === "true")).toBe(false);
   });
 });
 

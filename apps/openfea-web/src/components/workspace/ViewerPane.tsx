@@ -83,7 +83,7 @@ function viewerData({ select, playback: player }: Workspace) {
       colorScaleControl: select.colorScale(state).control,
       singleKeys: state.preferences.singleKeyShortcuts,
       sectionPlane: viewer.sectionPlane,
-      resultProbes: viewer.probes as ViewerProps["resultProbes"],
+      resultProbes: select.pins(state),
       surfaceMesh: data?.surfaceMesh,
       meshPreviewSurface: select.meshPreviewSurface(state),
       captureBusy: exports.capturing,

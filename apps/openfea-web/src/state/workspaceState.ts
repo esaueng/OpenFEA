@@ -1,5 +1,5 @@
 import type { DisplayModel, ResultRenderBounds, RunTimingEstimate, Study } from "@openfea/schema";
-import type { ConnectionType } from "@openfea/study-core";
+import { loadColumns, type ConnectionType } from "@openfea/study-core";
 import type { WorkspaceLogEntry } from "../runLog";
 import type { WorkingFaceSelection } from "../components/viewer/selection";
 import type { CloudBackupPreference } from "../cloudBackup";
@@ -145,7 +145,7 @@ export interface RunState {
 export interface MeshState {
   active: { studyId: string; progress: WasmMeshPhaseProgress } | null;
   failure: StudyFailure | null;
-  convergence: { studyId: string; progress: string } | null;
+  convergence: { studyId: string; caseId: string; progress: string } | null;
 }
 
 export interface ExportState {
@@ -375,6 +375,7 @@ export function settleWorkspace(previous: WorkspaceState, next: WorkspaceState):
   if (switchedStudy || sessionOf(state)?.data !== sessionOf(previous)?.data) state = settleOpeningFrame(settleResultView(state));
   // The elements are known by their place in the mesh.
   if (state.viewer.markedElements && study?.meshSettings.summary !== previousStudy?.meshSettings.summary) state = { ...state, viewer: { ...state.viewer, markedElements: null } };
+  if (state.viewer.shownCaseId !== null && study !== previousStudy) state = settleShownCase(state, study);
   if (state.navigation.openEntry) state = settleOpenEntry(state, study);
   state = settleCard(previous, state, study, previousStudy);
   state = settleEntryDrafts(state, switchedStudy);
@@ -468,6 +469,13 @@ function settleStudySwitch(state: WorkspaceState): WorkspaceState {
     viewer: { ...state.viewer, shownCaseId: null, judgeLine: null, markedElements: null, highlightedBodyId: null, captureViewMode: null },
     playback: { ...state.playback, frameIndex: 0, framePosition: 0, ordinalPosition: 0, playing: false }
   };
+}
+
+/** A load case that is gone no longer takes the place of the result. */
+function settleShownCase(state: WorkspaceState, study: Study | null): WorkspaceState {
+  if (study && loadColumns(study).some(({ id }) => id === state.viewer.shownCaseId)) return state;
+  const { [state.document.activeStudyId ?? ""]: _plain, ...plainViews } = state.viewer.plainViews;
+  return { ...state, viewer: { ...state.viewer, shownCaseId: null, plainViews } };
 }
 
 /** An editor cannot outlive its entry, or its step. */

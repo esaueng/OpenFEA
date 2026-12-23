@@ -124,7 +124,7 @@ export function MeshCheckTab({ study }: { study: StaticStudy }) {
         {!check && !places.length && (run || !record) ? <p><strong>{run ? "One mesh cannot tell how close its result is." : "No check yet."}</strong></p> : null}
         {check && !place ? <p><strong>{`${convergenceHeadline(check)}.`}</strong></p> : null}
         {run && !places.length && answer?.openPoints.length ? <p>{`This result was saved by an earlier version, which did not keep the stress by its distance from ${answer.openPoints.map(({ id }) => NAMES_IN_TEXT[id]).join(" and ")}. Run it again to see how far that reaches.`}</p> : null}
-        {place ? <PlaceReading place={place} study={study} check={check} run={run} lines={lines} isLeftOut={openPoint !== undefined} isMovable={judge !== undefined} blocks={openPoint?.blocks ?? false} unitSystem={unitSystem} /> : null}
+        {place ? <PlaceReading place={place} study={study} check={check} finer={answer?.next.find((action) => action.id === "use_finer_mesh") ?? BEYOND_CHECK} run={run} lines={lines} isLeftOut={openPoint !== undefined} isMovable={judge !== undefined} blocks={openPoint?.blocks ?? false} unitSystem={unitSystem} /> : null}
         {check ? null : checkRun}
         {judge && place && run ? (
           <>
@@ -168,13 +168,15 @@ function JudgedStress({ place, mm, run, openPoints, basisFactor, unitSystem }: {
   );
 }
 
-const USE_FINER_MESH: StripAction = { id: "use_finer_mesh", beyondCheck: true };
+const BEYOND_CHECK: Extract<StripAction, { id: "use_finer_mesh" }> = { id: "use_finer_mesh", beyondCheck: true };
 
 /** What the meshes say of the stress near a place, in words. */
-function PlaceReading({ place, study, check, run, lines, isLeftOut, isMovable, blocks, unitSystem }: {
+function PlaceReading({ place, study, check, finer, run, lines, isLeftOut, isMovable, blocks, unitSystem }: {
   place: OpenPointId;
   study: StaticStudy;
   check?: MeshConvergenceRecord;
+  /** The mesh to run next where the meshes do not agree. */
+  finer: typeof BEYOND_CHECK;
   run?: StructuralResultSummary;
   lines: readonly StressLine[];
   /** Whether the answer leaves the stress there out, and whether that can be chosen. */
@@ -208,12 +210,12 @@ function PlaceReading({ place, study, check, run, lines, isLeftOut, isMovable, b
   if (obstacle) return <><p><strong>The meshes cannot be compared.</strong></p><p>{obstacle}</p></>;
   const agreeFrom = meshesAgreeFromMm(compared, place);
   if (agreeFrom === undefined) {
-    const [finer] = answerButtons([USE_FINER_MESH], { study, activeStep, canRun, unitSystem, report: { busy: false, disabled: false } });
+    const [button] = answerButtons([finer], { study, activeStep, canRun, unitSystem, report: { busy: false, disabled: false } });
     return (
       <>
         <p><strong>{`The two finest meshes do not agree yet, not even away from ${name}.`}</strong></p>
-        <p>{why}Farther away they agree once the elements are small enough. Run the study with a finer mesh: its result goes on where this check ended.</p>
-        {finer ? <button className="secondary" type="button" disabled={finer.disabled} onClick={() => doAnswerAction(workspace, finer.action)}>{finer.label}</button> : null}
+        <p>{why}Farther away they agree once the elements are small enough. {`Run the study with a finer mesh${finer.beyondCheck ? ": its result goes on where this check ended" : ""}.`}</p>
+        {button ? <button className="secondary" type="button" disabled={button.disabled} onClick={() => doAnswerAction(workspace, button.action)}>{button.label}</button> : null}
       </>
     );
   }

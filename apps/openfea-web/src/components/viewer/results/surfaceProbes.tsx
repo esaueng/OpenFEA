@@ -207,7 +207,7 @@ function UserResultProbeMarker({ reading, point, index, clickPins }: { reading: 
   const resultColorScale = useContext(ResultColorScaleContext);
   const { text: ring } = useSceneColors();
   const markerColor = resultColorScale ? colorForScaleValue(reading.value, resultColorScale) : ring;
-  const text = `${formatResultValue(reading.value)}${reading.units ? ` ${reading.units}` : ""}`;
+  const text = reading.judged ?? `${formatResultValue(reading.value)}${reading.units ? ` ${reading.units}` : ""}`;
   // In the contour colour alone a probe on a yellow or green region had no visible dot
   // (measured 1.2:1). The core keeps the value colour; a neutral ring carries the contrast.
   return (

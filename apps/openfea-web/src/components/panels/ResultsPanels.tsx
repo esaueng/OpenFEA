@@ -221,7 +221,8 @@ export function ResultsPanelContent(props: RightPanelProps & { resultSummary: St
                 <li key={probe.id}>
                   <span>
                     <strong>{`P${index + 1}`}</strong>
-                    <small>{formatProbeReading(probe)}</small>
+                    {probe.judged && <small>{probe.judged}</small>}
+                    <small>{probe.judged ? `${formatProbeReading(probe)} in the colors, averaged over the elements around it` : formatProbeReading(probe)}</small>
                     {probe.governingVariantName && <small>{`Governed near probe by ${probe.governingVariantName}`}</small>}
                   </span>
                   {onRemoveResultProbe && <button className="icon-button" type="button" aria-label={`Remove probe ${index + 1}`} onClick={() => onRemoveResultProbe(probe.id)}><X size={14} /></button>}

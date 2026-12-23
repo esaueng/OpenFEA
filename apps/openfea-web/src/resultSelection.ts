@@ -21,6 +21,10 @@ export type ResultProbeAnchor =
 export interface ResultProbePin {
   id: string;
   anchor: ResultProbeAnchor;
+  /** Where the answer judged a value, in the solver frame. The pin was set for that one. */
+  judgedAtMm?: readonly [number, number, number];
+  /** That value, such as "Safety factor 4.75", while the part shows it. */
+  judged?: string;
 }
 
 export interface ResolvedResultProbe {
@@ -29,6 +33,7 @@ export interface ResolvedResultProbe {
   point: [number, number, number];
   value: number;
   units: string;
+  judged?: string;
   governingVariantName?: string;
 }
 
@@ -53,10 +58,11 @@ export function resultProbeTopologySignature(
 export function appendResultProbe(
   pins: ResultProbePin[],
   anchor: ResultProbeAnchor,
-  id: string
+  id: string,
+  judgedAtMm?: ResultProbePin["judgedAtMm"]
 ): { pins: ResultProbePin[]; limitReached: boolean } {
   if (pins.length >= MAX_RESULT_PROBES) return { pins, limitReached: true };
-  return { pins: [...pins, { id, anchor }], limitReached: false };
+  return { pins: [...pins, { id, anchor, ...(judgedAtMm ? { judgedAtMm } : {}) }], limitReached: false };
 }
 
 export interface ActiveResultFieldSelection {
@@ -196,7 +202,7 @@ export function resolveResultProbe(
     const point = barycentricPoint(surfaceMesh.nodes, pin.anchor.triangle, pin.anchor.barycentric);
     const value = surfaceValue(scalarField, pin.anchor.triangle, pin.anchor.barycentric);
     if (!point || !Number.isFinite(value)) return null;
-    return { id: pin.id, anchor: pin.anchor, point, value, units: scalarField.units };
+    return { id: pin.id, anchor: pin.anchor, point, value, units: scalarField.units, ...(pin.judged ? { judged: pin.judged } : {}) };
   }
   const samples = scalarField.samples;
   if (!samples?.length) return null;

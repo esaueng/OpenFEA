@@ -44,12 +44,21 @@ describe("the load cases of a result", () => {
   });
 
   test("take their safety factor, and whether they miss the goal, from the answer", () => {
-    const judged = [{ variantId: "Dead", safetyFactor: 92, state: "met" as const }, { variantId: "Wind", safetyFactor: 1.2, state: "missed" as const }, { variantId: "Both", safetyFactor: 46, state: "met" as const }];
+    const judged = [{ variantId: "Dead", safetyFactor: 92, state: "met" as const, decides: false }, { variantId: "Wind", safetyFactor: 1.2, state: "missed" as const, decides: false }, { variantId: "Both", safetyFactor: 46, state: "met" as const, decides: false }];
     const shown = resultCases({ variants: all, variantRefs: all.map(({ id, name, kind }) => ({ id, name, kind })) } as unknown as Pick<ResultData, "variants" | "variantRefs">, 1, judged);
     expect(shown.map(({ safetyFactor, missed }) => [safetyFactor, missed])).toEqual([["92", false], ["1.2", true], ["46", false], [undefined, false]]);
     // One whose stress outside the places left out is not known could be lower.
-    const unknown = judged.map((item) => (item.variantId === "Both" ? { variantId: "Both", state: "open" as const } : item));
+    const unknown = judged.map((item) => (item.variantId === "Both" ? { variantId: "Both", state: "open" as const, decides: false } : item));
     expect(resultCases({ variants: all, variantRefs: all.map(({ id, name, kind }) => ({ id, name, kind })) } as unknown as Pick<ResultData, "variants" | "variantRefs">, 1, unknown).some(({ worst }) => worst)).toBe(false);
+  });
+
+  test("the worst is the one the answer hangs on, also where that is no matter of its safety factor", () => {
+    const judged = ["Dead", "Wind", "Both"].map((variantId) => ({ variantId, safetyFactor: variantId === "Wind" ? 4 : 46, state: "met" as const, decides: variantId === "Dead" }));
+    const refs = all.map(({ id, name, kind }) => ({ id, name, kind }));
+    const worst = (variants: typeof all) => resultCases({ variants, variantRefs: refs } as unknown as Pick<ResultData, "variants" | "variantRefs">, 1, judged).find((item) => item.worst)?.id;
+    expect(worst(all)).toBe("Dead");
+    // One that is not in memory was not judged, so it could decide.
+    expect(worst(all.filter(({ id }) => id !== "Both"))).toBeUndefined();
   });
 
   test("are none for a single one", () => {

@@ -33,12 +33,14 @@ export interface StudyDiagnostic extends Diagnostic {
   step: StudyStep;
   /** The support or load with the problem; absent when the problem is not in one entry. */
   entryId?: string;
+  /** The load case with the problem. */
+  caseId?: string;
   /** What has not been given yet. Absent for something that is wrong. */
   missing?: StudyGap;
 }
 
-/** What a study needs. The size and the face are those of the entry the diagnostic names. */
-export type StudyGap = "material" | "support" | "load" | "size" | "face";
+/** What a study needs. The size and the face are those of the entry the diagnostic names, and the loads those of its load case. */
+export type StudyGap = "material" | "support" | "load" | "size" | "face" | "case_loads";
 
 export function diagnostic(step: StudyStep, id: string, message: string, entryId?: string): StudyDiagnostic {
   return { id, severity: "warning", source: "validation", message, suggestedActions: [], step, ...(entryId ? { entryId } : {}) };
@@ -237,9 +239,12 @@ export function loadCaseDiagnostics(study: Study, { usesLoadCombinations, studyP
   // flag it once the study has loads, so a fresh Default case is not double-reported.
   if (study.loads.length > 0) {
     const enabled = loadColumns(study).filter((column) => column.enabled);
-    const empty = enabled.filter(({ factors }) => !factors.size);
-    if (empty.length === enabled.length) diagnostics.push(diagnostic("loads", "validation-load-case-enabled", "Enable at least one non-empty load case."));
-    diagnostics.push(...empty.map(({ id, name }) => diagnostic("loads", `validation-load-case-empty-${id}`, `Load case ${name} is enabled but has no loads. Add a load to it or disable it.`)));
+    if (!enabled.length) diagnostics.push(diagnostic("loads", "validation-load-case-enabled", "Switch on a load case that has loads."));
+    diagnostics.push(...enabled.filter(({ factors }) => !factors.size).map(({ id, name }): StudyDiagnostic => ({
+      ...diagnostic("loads", `validation-load-case-empty-${id}`, `${name} has no loads. Add one or switch it off.`),
+      caseId: id,
+      missing: "case_loads"
+    })));
   }
   for (const combination of combinations) {
     for (const factor of combination.factors) {

@@ -1,6 +1,6 @@
 import { isModeShapeResultSummary, isStructuralResultSummary } from "@openfea/schema";
 import type { DisplayModel, Project, RunEvent, RunTimingEstimate, Study } from "@openfea/schema";
-import { missingQuantity } from "@openfea/study-core";
+import { columnOfResult, loadColumns, missingQuantity } from "@openfea/study-core";
 import { durationBucket, isAnalyticsEnabled, trackDetail, trackUsage } from "../analytics";
 import type { RunSubscription } from "../lib/api";
 import type { LocalResultBundle } from "../projectFile";
@@ -174,7 +174,7 @@ export function createRunController(runtime: WorkspaceRuntime, services: RunServ
     }
     // An open table stays beside the results, except in one column.
     const stay = edits.any(matchesMedia(ONE_COLUMN_QUERY) ? ALL_FIELDS : OUTSIDE_SHEET) || asksForNumber(store.getState());
-    store.update((state) => completeRun(state, { runId, inputs, bundle, elapsedMs: timing?.elapsedMs ?? null, stay }));
+    store.update((state) => completeRun(state, { runId, inputs, bundle, elapsedMs: timing?.elapsedMs ?? null, stay }, select));
     if (isUnstoredRun(bundle)) {
       trackDetail("error_storage");
       say(runtime, "These results are too large for this browser's storage. They are lost when you close this page or open another project. Save the project to a file to keep them.");
@@ -256,7 +256,7 @@ function asksForNumber(state: WorkspaceState): boolean {
 }
 
 /** With `stay`, a form is in use in the open step, so the results are only announced. */
-function completeRun(state: WorkspaceState, { runId, inputs, bundle, elapsedMs, stay }: { runId: string; inputs: RunInputs; bundle: LocalResultBundle; elapsedMs: number | null; stay: boolean }): WorkspaceState {
+function completeRun(state: WorkspaceState, { runId, inputs, bundle, elapsedMs, stay }: { runId: string; inputs: RunInputs; bundle: LocalResultBundle; elapsedMs: number | null; stay: boolean }, select: WorkspaceRuntime["select"]): WorkspaceState {
   const { project, displayModel, activeStudyId } = state.document;
   const study = studyById(project, inputs.study.id);
   if (!project || !study || study.type !== inputs.study.type) {
@@ -276,13 +276,25 @@ function completeRun(state: WorkspaceState, { runId, inputs, bundle, elapsedMs, 
   const finished = withPlainView({ ...state, document, results, run: IDLE_RUN }, null, study.id);
   if (study.id !== activeStudyId) return withMessage(finished, `Results for ${study.name} are ready.`);
   const data = results[study.id]?.data ?? null;
+  const shownId = data && (variantLookedAt(state, study, data) ?? select.cases(finished).find(({ worst }) => worst)?.id);
+  const shownVariant = data && shownId !== data.activeVariantId ? data.variants.find(({ id }) => id === shownId) : undefined;
   const shown: WorkspaceState = {
     ...finished,
+    ...(shownVariant ? { results: resultSessionReducer(results, { type: "variantShown", studyId: study.id, runId, variant: shownVariant }) } : {}),
     viewer: { ...finished.viewer, ...resultViewAfterRun(data) },
     playback: { ...finished.playback, frameIndex: 0, framePosition: 0, ordinalPosition: 0, playing: false }
   };
   if (!stay || state.navigation.activeStep === "results") return navigateToStep(shown, "results");
   return withMessage(patchSlice(shown, "notices", { readyRunId: runId }), "Go to Results to see the finished run.");
+}
+
+/** The result of the load case, or the envelope, that the part showed before the run. */
+function variantLookedAt(state: WorkspaceState, study: Study, { variantRefs }: ResultData): string | undefined {
+  const before = sessionOf(state)?.data;
+  const last = before?.variantRefs.find(({ id }) => id === before.activeVariantId);
+  const columns = loadColumns(study);
+  const columnId = state.viewer.shownCaseId ?? (last && columnOfResult(columns, last)?.id);
+  return variantRefs.find((variant) => (columnId === undefined ? last?.kind === "envelope" && variant.kind === "envelope" : columnOfResult(columns, variant)?.id === columnId))?.id;
 }
 
 /** A finished run opens on the result its analysis is about. */

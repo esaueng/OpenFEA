@@ -13,7 +13,7 @@ import { structuralHeadlineLabels } from "../resultHeadlineLabels";
 import type { MovementNote } from "../setupFindings";
 import { playbackOrdinalForSolverFramePosition } from "../resultPlaybackTimeline";
 import { automaticResultFieldRange, DEFAULT_RESULT_COLOR_SCALE_SETTING } from "../resultColorScale";
-import { derivedStressFieldsForComponent, governingVariantIdForProbe, resolveResultProbe, selectActiveResultField, semanticResultFieldKey, type ResolvedResultProbe } from "../resultSelection";
+import { derivedStressFieldsForComponent, governingVariantIdForProbe, resolveResultProbe, selectActiveResultField, semanticResultFieldKey, type ResolvedResultProbe, type ResultProbePin } from "../resultSelection";
 import { geometryProblems, studyDiagnostics } from "../runReadiness";
 import { resolvedDeformation } from "../resultDeformation";
 import { shouldBlockPreviewResultsForDisplayModel } from "../resultProvenance";
@@ -215,8 +215,19 @@ export function createWorkspaceSelectors() {
     (field, automaticRange, setting, limit, scaleToLimit, displayUnits, units, resultMode, stressComponent) => resultColorScaleFor({ field, automaticRange, setting, limit, scaleToLimit, displayUnits, unitSystem: units, resultMode, stressComponent })
   );
 
+  /** The pins, each with the value it was set for while the part shows that one. */
+  const pins = createSelector(
+    (state: WorkspaceState) => [state.viewer.probes, caseResults(state), resultData(state)?.activeVariantId, state.viewer.resultMode, state.viewer.stressComponent],
+    (probes, results, variantId, resultMode, stressComponent): ResultProbePin[] => {
+      const row = results?.rows.find(({ quantity }) => quantity?.resultMode === resultMode && (quantity.stressComponent ?? stressComponent) === stressComponent);
+      const shown = [...(row?.figures.values() ?? [])].find(({ place }) => place && place.variantId === variantId);
+      return probes.map((pin) => (row && shown?.text && pin.judgedAtMm && String(pin.judgedAtMm) === String(shown.place?.pointMm)
+        ? { ...pin, judged: `${row.id === "stress" ? "Judged" : row.label} ${shown.text}${row.unit ? ` ${row.unit}` : ""}` }
+        : pin));
+    }
+  );
   const resolvedProbes = createSelector(
-    (state: WorkspaceState) => [state.viewer.probes, activeResultSelection(state).scalarField, resultData(state)?.surfaceMesh, resultData(state)?.variants, resultData(state)?.activeVariantId, resultData(state)?.variantRefs, state.viewer.resultMode, state.viewer.stressComponent],
+    (state: WorkspaceState) => [pins(state), activeResultSelection(state).scalarField, resultData(state)?.surfaceMesh, resultData(state)?.variants, resultData(state)?.activeVariantId, resultData(state)?.variantRefs, state.viewer.resultMode, state.viewer.stressComponent],
     (probes, scalarField, surfaceMesh, variants, activeVariantId, variantRefs, resultMode, stressComponent): ResolvedResultProbe[] => {
       const envelope = variants?.find((variant) => variant.id === activeVariantId && variant.kind === "envelope");
       // An envelope records which case governs the von Mises stress and the displacement, nothing else.
@@ -410,9 +421,9 @@ export function createWorkspaceSelectors() {
   );
   /** What the strip over the view says of the open study, and what it offers. */
   const strip = createSelector(
-    (state: WorkspaceState) => [project(state), study(state), displayModel(state), gaps(state), state.imports.sizeQuestion, state.setup, takeOver(state), state.run, state.mesh, sessionOf(state), resultSummaryForUi(state), safetyFactorBasis(state), answer(state)],
-    (current, active, model, found, sizeQuestion, setup, takesOver, run, mesh, session, summary, basis, currentAnswer) => (current && active && model
-      ? answerStrip({ project: current, study: active, displayModel: model, gaps: found, sizeQuestion, setup, takeOver: takesOver, run, mesh, session, summary, basis, answer: currentAnswer })
+    (state: WorkspaceState) => [project(state), study(state), displayModel(state), gaps(state), state.imports.sizeQuestion, state.setup, takeOver(state), state.run, state.mesh, sessionOf(state), resultSummaryForUi(state), safetyFactorBasis(state), answer(state), viewMode(state) === "results"],
+    (current, active, model, found, sizeQuestion, setup, takesOver, run, mesh, session, summary, basis, currentAnswer, isOnResult) => (current && active && model
+      ? answerStrip({ project: current, study: active, displayModel: model, gaps: found, sizeQuestion, setup, takeOver: takesOver, run, mesh, session, summary, basis, answer: currentAnswer, isOnResult })
       : null)
   );
   const reportDisabled = (state: WorkspaceState) => isSolverRunning(state) || state.mesh.convergence !== null || Boolean(resultsOutdatedBy(state));
@@ -479,7 +490,7 @@ export function createWorkspaceSelectors() {
     displayModelForUi, selectedFace, workingFaceIds, workingFaces, additionalFaceIds,
     safetyFactorBasis, basisSummary, basisFields, resultSummaryForUi, resultFieldsForUi, resultPeaks,
     frameIndexes, visualFramePosition, visualOrdinalPosition, visibleFields, playbackCacheKey,
-    activeResultSelection, resultDisplayEligible, canonicalField, colorScaleKey, colorScale, resolvedProbes, sectionContours, automaticDeformationFactor,
+    activeResultSelection, resultDisplayEligible, canonicalField, colorScaleKey, colorScale, pins, resolvedProbes, sectionContours, automaticDeformationFactor,
     viewMode, drawnView, quantities, cases, shownCase, newLoadCase, caseResults, bentShape, showsModes,
     modelBodyIds, gaps, movement, takeOver, answer, meshCheck, notJudgedWithin, outline, openRow, naturalFrequencies, canRun, canUndo, canRedo, runError, meshError, runProgress, notice, strip, answerActions, panelActions, reportDisabled,
     assignedFaceTints, loadMarkers, caseLoadMarkers, resultLoadMarkers, holeWallPicking, boxedEntry, supportMarkers, printLayerOrientation, meshPreviewSurface

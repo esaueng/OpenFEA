@@ -36,7 +36,7 @@ const rungsOf = ({ withCorner = true } = {}): MeshConvergenceRung[] => MESHES.ma
   ...(withCorner ? { regions: regionsOf(values) } : {})
 }));
 
-async function show({ record, variants = false, solved = true, withCorner = true, unitSystem = "SI" }: { record?: Partial<MeshConvergenceRecord>; /** Two load cases, their sum with more stress, and the envelope. */ variants?: boolean; solved?: boolean; withCorner?: boolean; unitSystem?: UnitSystem } = {}) {
+async function show({ record, variants = false, solved = true, withCorner = true, knowsRest = true, unitSystem = "SI" }: { record?: Partial<MeshConvergenceRecord>; /** Two load cases, their sum with more stress, and the envelope. */ variants?: boolean; solved?: boolean; withCorner?: boolean; /** Whether the mesh of the run is fine enough to tell the rest from the corner. */ knowsRest?: boolean; unitSystem?: UnitSystem } = {}) {
   const sample = await sampleProject();
   const { loadCases: [first] = [], ...rest } = sample.study as StaticStudy;
   const study: StaticStudy = {
@@ -62,7 +62,7 @@ async function show({ record, variants = false, solved = true, withCorner = true
     const bundle = computedResults("run-1", 110);
     const summaryOf = (values: readonly [number, number, number]) => ({
       ...bundle.summary,
-      solveRecord: { version: 1, mesh: { elementType: "Tet10", nodes: 2300, elements: 1150, totalDofs: 6900, freeDofs: 6825 }, equations: { residual: 0, residualKind: "relative_residual", equilibriumError: 0 }, stress: { elementPeak: 110, peakSite: withCorner ? "inside_corner" : "elsewhere", regions: withCorner ? regionsOf(values) : { rest: { stress: 110, safetyFactor: 2.5, pointMm: [0, 0, 0] } } } }
+      solveRecord: { version: 1, mesh: { elementType: "Tet10", nodes: 2300, elements: 1150, totalDofs: 6900, freeDofs: 6825 }, equations: { residual: 0, residualKind: "relative_residual", equilibriumError: 0 }, stress: { elementPeak: 110, peakSite: withCorner ? "inside_corner" : "elsewhere", regions: withCorner ? { corner: regionsOf(values).corner!, ...(knowsRest ? { rest: regionsOf(values).rest! } : {}) } : { rest: { stress: 110, safetyFactor: 2.5, pointMm: [0, 0, 0] } } } }
     } as StructuralResultSummary);
     const summary = summaryOf(RUN);
     const solvedCases: RunVariantResult[] = variants ? [
@@ -78,7 +78,7 @@ async function show({ record, variants = false, solved = true, withCorner = true
   const cancelConvergence = vi.spyOn(meshes, "cancelConvergence");
   const Tab = () => <MeshCheckTab study={useWorkspaceState(studyOf) as StaticStudy} />;
   const { unmount } = render(<WorkspaceContext value={workspace}><OpenEditsContext value={sheetEdits}><Tab /></OpenEditsContext></WorkspaceContext>);
-  return { store, edits, documents: workspace.documents, runs: workspace.runs, unmount, notJudged: () => select.notJudgedWithin(store.getState()), caseId, runConvergence, cancelConvergence, answer: () => select.answer(store.getState())!, judged: () => studyOf(store.getState()) as StaticStudy };
+  return { workspace, store, edits, documents: workspace.documents, runs: workspace.runs, unmount, notJudged: () => select.notJudgedWithin(store.getState()), caseId, runConvergence, cancelConvergence, answer: () => select.answer(store.getState())!, judged: () => studyOf(store.getState()) as StaticStudy };
 }
 
 const line = () => screen.getByRole("slider", { name: "Judge the stress from" });
@@ -106,6 +106,19 @@ describe("around a sharp corner", () => {
     expect(text()).toContain("Give the part its real fillets to know the stress there, or accept the corner if it does not matter.");
     expect(screen.getByRole("button", { name: "Use a part with fillets" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Accept the corner…" })).toBeTruthy();
+  });
+
+  test.each([
+    ["past the check where stress still rises", true],
+    ["on from the run where that one is too coarse to tell the rest from the corner", false]
+  ])("a finer mesh goes %s, as the strip offers it", async (_name, goesOn) => {
+    const rungs = rungsOf().map((rung) => ({ ...rung, ...(rung.requestedPreset === "fine" ? { regions: regionsOf([240, 130, 100]), rawElementPeakVonMises: 240 } : {}) }));
+    const { answer, workspace } = await show({ record: { rungs }, knowsRest: goesOn });
+    expect(text()).toContain("do not agree yet");
+    expect(answer().next.find(({ id }) => id === "use_finer_mesh")).toEqual({ id: "use_finer_mesh", ...(goesOn ? { beyondCheck: true } : {}) });
+    expect(text()!.includes("goes on where this check ended")).toBe(goesOn);
+    const [offered] = workspace.select.answerActions(workspace.store.getState()).filter(({ action }) => action.id === "use_finer_mesh");
+    expect(screen.getByRole("button", { name: /^Run with/ }).textContent).toBe(offered!.label);
   });
 
   test("the line follows the arrow keys and is stored once, when the key is let go", async () => {

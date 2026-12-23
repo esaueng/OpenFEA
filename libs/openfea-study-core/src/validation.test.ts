@@ -88,7 +88,7 @@ describe("validateStaticStressStudy", () => {
     expect(validateStaticStressStudy(study).map((item) => item.message)).toEqual(expect.arrayContaining([
       "Load case Case A references unknown load missing.",
       "Load force belongs to more than one load case.",
-      "Enable at least one non-empty load case.",
+      "Bad combo has no loads. Add one or switch it off.",
       "Load case Bad combo is made of a load case that does not exist (missing-case)."
     ]));
   });
@@ -149,7 +149,7 @@ describe("validateStaticStressStudy", () => {
     };
 
     expect(validateStaticStressStudy(study).map((item) => item.message)).toEqual([
-      "Load case Case 2 is enabled but has no loads. Add a load to it or disable it."
+      "Case 2 has no loads. Add one or switch it off."
     ]);
     // A disabled empty case is fine, and so is an empty Default case before any load exists.
     expect(validateStaticStressStudy({ ...study, loadCases: [study.loadCases![0]!, { ...study.loadCases![1]!, enabled: false }] })).toEqual([]);
@@ -164,8 +164,8 @@ describe("validateStaticStressStudy", () => {
     const messages = (enabled: boolean, factor: number) => validateStudy({ ...study, loadCombinations: [{ ...study.loadCombinations![0]!, enabled, factors: [{ caseId: "load:force", factor }] }] }).map((item) => item.message);
 
     expect(messages(true, 1.5)).toEqual([]);
-    expect(messages(false, 1.5)).toEqual(["Enable at least one non-empty load case."]);
-    expect(messages(true, 0)).toEqual(["Enable at least one non-empty load case.", "Load case Storm is enabled but has no loads. Add a load to it or disable it."]);
+    expect(messages(false, 1.5)).toEqual(["Switch on a load case that has loads."]);
+    expect(messages(true, 0)).toEqual(["Storm has no loads. Add one or switch it off."]);
   });
 
   it("rejects a zero-length load direction", () => {
@@ -513,7 +513,7 @@ describe("validateStaticStressStudy", () => {
     }).map((item) => item.message);
 
     expect(messages(1.5)).toEqual([]);
-    expect(messages(0)).toEqual(["Load case Reversed is enabled but has no loads. Add a load to it or disable it."]);
+    expect(messages(0)).toEqual(["Reversed has no loads. Add one or switch it off."]);
     expect(messages(-1, false)).toEqual([]);
     expect(messages(-1)).toEqual([expect.stringMatching(/^Load case Reversed multiplies bearing load BL by a negative factor, but it can only push\./)]);
   });

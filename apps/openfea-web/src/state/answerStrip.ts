@@ -1,6 +1,8 @@
 import { isBucklingResultSummary, isModalResultSummary, isThermalResultSummary } from "@openfea/schema";
 import type { DisplayModel, Project, ResultSummary, Study } from "@openfea/schema";
 import { resolveMaterial } from "@openfea/materials";
+import { solvedColumns } from "@openfea/study-core";
+import { convergenceRecordForCase } from "../meshConvergence";
 import { formatPercent } from "../meshConvergenceAnalysis";
 import { formatSolveTimeRange, solveTimeEstimateForStudy } from "../lib/runTimeEstimate";
 import { assessBuckling, assessStructuralResult } from "../resultAssessment";
@@ -53,6 +55,8 @@ export interface StripInput {
   summary: ResultSummary | null;
   basis: ResolvedSafetyFactorBasis;
   answer: Answer | null;
+  /** Whether the part shows its result, and not only itself. */
+  isOnResult: boolean;
 }
 
 const SIGNS: Partial<Record<AnswerKind, StripSign>> = { yes: "met", probably: "probable", undecided: "undecided", no: "missed", outdated: "outdated" };
@@ -73,7 +77,8 @@ export function answerStrip(input: StripInput): Strip {
   const isShown = Boolean(session?.data);
   if (gaps.length && (!isShown || session?.outdatedBy)) return gapStrip(input, isShown);
   if (!isShown) return readyStrip(input);
-  return resultStatement(input);
+  const statement = resultStatement(input);
+  return session?.outdatedBy && !input.isOnResult ? { ...statement, sentence: session.outdatedBy } : statement;
 }
 
 /** What the shown result says. The strip, the report and the offline viewer all state it from here. */
@@ -86,7 +91,7 @@ export function resultStatement(input: Pick<StripInput, "project" | "study" | "d
 /** Word and sentence in one line, where the two do not stand apart. */
 export const statementText = ({ word, sentence }: Pick<Strip, "word" | "sentence">) => [word && `${word}.`, sentence].filter(Boolean).join(" ");
 
-function workInProgress({ project, study, run, mesh }: StripInput): Strip | null {
+function workInProgress({ project, study, displayModel, run, mesh }: StripInput): Strip | null {
   const { studyId } = run.active ?? mesh.convergence ?? mesh.active ?? {};
   const elsewhere = studyId === undefined || studyId === study.id ? "" : `${studyById(project, studyId)?.name}: `;
   if (run.active) {
@@ -98,12 +103,24 @@ function workInProgress({ project, study, run, mesh }: StripInput): Strip | null
       actions: STOP
     };
   }
-  if (mesh.convergence) return { word: "Checking with finer meshes", sentence: `${elsewhere}${mesh.convergence.progress}`, reason: "One load case is solved on a coarse, a medium and a fine mesh. The results stay as they are.", actions: STOP };
+  if (mesh.convergence) return { word: "Checking with finer meshes", sentence: `${elsewhere}${mesh.convergence.progress}`, reason: checkedCaseText(project, displayModel, mesh.convergence), actions: STOP };
   if (mesh.active) {
     const { message, phaseIndex, phaseCount } = mesh.active.progress;
     return { word: "Meshing", sentence: `${elsewhere}${phaseText(message)}`, progress: { text: `Step ${phaseIndex + 1} of ${phaseCount}`, share: (phaseIndex + 1) / phaseCount }, actions: STOP };
   }
   return null;
+}
+
+/** Which load case is checked, and how many the check leaves open. */
+function checkedCaseText(project: Project, displayModel: DisplayModel, { studyId, caseId }: NonNullable<MeshState["convergence"]>): string {
+  const study = studyById(project, studyId);
+  const columns = study?.type === "static_stress" ? solvedColumns(study) : [];
+  const checked = columns.length > 1 ? columns.find(({ id }) => id === caseId) : undefined;
+  const open = checked && study?.type === "static_stress" ? columns.filter(({ id }) => id !== caseId && !convergenceRecordForCase({ project, study, caseId: id, displayModel })?.current).length : 0;
+  return [
+    `${checked?.name ?? "The part"} is solved on a coarse, a medium and a fine mesh. The results stay as they are.`,
+    ...(open ? [open > 1 ? `${open} more load cases are not checked yet.` : "1 more load case is not checked yet."] : [])
+  ].join(" ");
 }
 
 function failureStrip({ study, run, mesh, gaps }: StripInput): Strip | null {
@@ -135,7 +152,7 @@ function sizeStrip({ sizeQuestion, displayModel, project }: StripInput): Strip |
 function gapStrip(input: StripInput, isShown: boolean): Strip {
   const { gaps } = input;
   const { question, detail } = gaps[0]!;
-  return { sign: "question", sentence: question, reason: isShown ? `${detail} The part still shows the last run.` : detail, actions: closingActions(gaps[0]!, input), gaps };
+  return { sign: "question", sentence: question, reason: isShown && input.isOnResult ? `${detail} The part still shows the last run.` : detail, actions: closingActions(gaps[0]!, input), gaps };
 }
 
 function closingActions(gap: Gap, { study, project, takeOver, setup }: StripInput): StripAction[] {
@@ -158,9 +175,10 @@ function materialActions(study: Study, { studies, customMaterials }: Project): S
 }
 
 /** The one click that closes a gap, or leads to where it is closed. */
-export function closingAction({ missing, entry, step }: Gap, { findings }: Pick<SetupState, "findings">): StripAction {
+export function closingAction({ missing, entry, caseId, step }: Gap, { findings }: Pick<SetupState, "findings">): StripAction {
   const hold = missing === "hold" && findings?.movement?.hold;
   if (hold) return { id: "hold_too", does: hold.does };
+  if (caseId !== undefined) return { id: "show_case", caseId };
   return entry ? { id: "open_entry", entry, lacksFace: missing === "face" } : { id: "go_to", step };
 }
 

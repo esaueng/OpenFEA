@@ -1,3 +1,4 @@
+import { loadColumns } from "@openfea/study-core";
 import { describe, expect, test } from "vitest";
 import { phaseText } from "./answerStrip";
 import { createDocumentActions } from "./documentActions";
@@ -66,7 +67,7 @@ describe("while something is being worked out", () => {
     expect(store.getState().document.activeStudyId).not.toBe(studyId);
     store.update((state) => patchSlice(state, "run", { active: { studyId, runId: "run-2" } as never, progress: 5, phase: "" }));
     expect(strip().sentence).toBe("Static Stress: Starting simulation.");
-    store.update((state) => patchSlice(patchSlice(state, "run", { active: null }), "mesh", { convergence: { studyId, progress: "Mesh 2 of 3: solving." } }));
+    store.update((state) => patchSlice(patchSlice(state, "run", { active: null }), "mesh", { convergence: { studyId, caseId: "case-default", progress: "Mesh 2 of 3: solving." } }));
     expect(strip().sentence).toBe("Static Stress: Mesh 2 of 3: solving.");
     store.update((state) => patchSlice(state, "mesh", { convergence: null, active: { studyId, progress: { phase: "mesh3d", phaseIndex: 4, phaseCount: 8, message: "Meshing the volume." } } }));
     expect(strip().sentence).toBe("Static Stress: Meshing the volume.");
@@ -80,9 +81,20 @@ describe("while something is being worked out", () => {
 
   test("the check with finer meshes says which mesh it is at", async () => {
     const { store, studyId, strip, buttons } = await open("static_stress", staticResults("run-1"));
-    store.update((state) => patchSlice(state, "mesh", { convergence: { studyId, progress: "Mesh 2 of 3: solving." } }));
+    store.update((state) => patchSlice(state, "mesh", { convergence: { studyId, caseId: "case-default", progress: "Mesh 2 of 3: solving." } }));
     expect(strip()).toMatchObject({ word: "Checking with finer meshes", sentence: "Mesh 2 of 3: solving." });
     expect(buttons()).toEqual(["Stop"]);
+  });
+
+  test("the check with finer meshes names its load case, and how many are still open", async () => {
+    const { store, studyId, strip, documents } = await open();
+    const check = (caseId: string) => store.update((state) => patchSlice(state, "mesh", { convergence: { studyId, caseId, progress: "Solving the fine mesh." } }));
+    const [column] = loadColumns(studyOf(store.getState())!);
+    check(column!.id);
+    expect(strip().reason).toMatch(/^The part is solved on a coarse, a medium and a fine mesh\. The results stay as they are\.$/);
+    documents.loadTable.duplicate(column!.id);
+    documents.loadTable.duplicate(column!.id);
+    expect(strip().reason).toBe(`${column!.name} is solved on a coarse, a medium and a fine mesh. The results stay as they are. 2 more load cases are not checked yet.`);
   });
 
   test("the phase has no counters, so a screen reader hears each phase once", () => {
@@ -118,11 +130,15 @@ describe("after a run", () => {
   });
 
   test("an edit makes the result outdated and says which one", async () => {
-    const { strip, buttons, documents } = await open("static_stress", computedResults("run-1"));
+    const { store, studyId, strip, buttons, documents } = await open("static_stress", computedResults("run-1"));
     documents.setMeshSizing({ preset: "coarse" });
     expect(strip()).toMatchObject({ sign: "outdated", word: "Outdated" });
     expect(strip().sentence).toMatch(/The part still shows the last run\.$/);
     expect(buttons()).toEqual(["Run again"]);
+    // It does not where the part is shown without its result, as for a load case that is not solved yet.
+    store.update((state) => patchSlice(state, "viewer", { plainViews: { [studyId]: "model" } }));
+    expect(strip().word).toBe("Outdated");
+    expect(strip().sentence).not.toContain("still shows");
   });
 
   test("an edit that leaves something missing says that first, and that the part still shows the last run", async () => {

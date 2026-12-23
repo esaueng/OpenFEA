@@ -90,9 +90,9 @@ export function createMeshController(runtime: WorkspaceRuntime, services: MeshSe
       if (!project || !displayModel || study?.type !== "static_stress" || state.mesh.convergence || isSolverRunning(state)) return;
       const abort = new AbortController();
       convergenceAbort = abort;
-      const setProgress = (progress: string) => store.update((current) => (current.mesh.convergence ? patchSlice(current, "mesh", { convergence: { studyId: study.id, progress } }) : current));
+      const setProgress = (progress: string) => store.update((current) => (current.mesh.convergence ? patchSlice(current, "mesh", { convergence: { ...current.mesh.convergence, progress } }) : current));
       store.update((current) => withMessage(
-        patchSlice(patchSlice(current, "notices", { failed: null }), "mesh", { convergence: { studyId: study.id, progress: "Mesh 1 of 3: meshing." } }),
+        patchSlice(patchSlice(current, "notices", { failed: null }), "mesh", { convergence: { studyId: study.id, caseId, progress: "Mesh 1 of 3: meshing." } }),
         "Checking with finer meshes: coarse, medium, then fine."
       ));
       try {
