@@ -286,6 +286,12 @@ function named(...sides: [ComparedSide, ComparedSide]): Sides {
   return [{ ...left!, name: nameOf(left!) }, { ...right!, name: nameOf(right!) }];
 }
 
+/** What the sentences call the two. */
+export function sideNames(left: ComparedSide, right: ComparedSide): [string, string] {
+  const sides = named(left, right);
+  return [sides[0].name, sides[1].name];
+}
+
 const listed = (sides: readonly NamedSide[]) => sides.map(({ name }) => name).join(" and ");
 
 function whyRefused(sides: Sides): string | undefined {

@@ -108,6 +108,13 @@ function numbered(records: readonly RunHistoryRecord[]): RunHistoryRecord[] {
   });
 }
 
+/** The name of a run everywhere: "Run 3", or "Run 3 of Steel" beside another study. */
+export function runName(project: Pick<Project, "studies" | "runHistory">, { studyId, runId }: { studyId: string; runId: string }, openStudyId: string | null): string {
+  const number = runRecordsOf(project, studyId).find((record) => record.runId === runId)?.number;
+  const name = number === undefined ? "This run" : `Run ${number}`;
+  return studyId === openStudyId ? name : `${name} of ${project.studies.find(({ id }) => id === studyId)?.name}`;
+}
+
 /**
  * The runs this browser made, with those that undo brings back with their study.
  * A file can name any run, so the ones it lists are only its claim.
@@ -135,8 +142,8 @@ export interface RunHistoryRow {
   loadFraction?: number;
   /** The figures came with a project file. */
   fromFile?: boolean;
-  /** One cell for each column; null where the run has no such figure. */
-  cells: Array<{ value: string; change: string | null } | null>;
+  /** One cell for each column; null where the run has no such figure. `wholePart` where the others are judged. */
+  cells: Array<{ value: string; change: string | null; wholePart?: boolean } | null>;
   /** What the setup did differently from the run it is compared with; null when there is none. */
   setupChanges: string[] | null;
 }
@@ -147,27 +154,26 @@ export interface RunHistoryTable {
   rows: RunHistoryRow[];
 }
 
-export function runHistoryTable(project: Pick<Project, "runHistory" | "unitSystem">, studyId: string): RunHistoryTable {
+/** The figures of a run as its answer judges them, and by which rule. Only what is judged by the same one can be compared. */
+export interface JudgedFigures {
+  figures: RunFigure[];
+  rule: string;
+}
+
+/** What an answer can judge without a sharp corner or a held edge. */
+export const JUDGED_FIGURES: readonly string[] = ["stress", "safety_factor"] satisfies RunFigureId[];
+
+/** `judged` has the runs whose judged figures are known, by run id. */
+export function runHistoryTable(project: Pick<Project, "runHistory" | "unitSystem">, studyId: string, judged: ReadonlyMap<string, JudgedFigures> = new Map()): RunHistoryTable {
   const records = runRecordsOf(project, studyId);
-  const columns = runHistoryColumns(records.at(-1), project.unitSystem);
-  return {
-    columns,
-    rows: records.map((record, index) => runHistoryRow(record, records[index - 1], columns, project.unitSystem)).reverse()
-  };
-}
-
-function runHistoryColumns(record: RunHistoryRecord | undefined, unitSystem: UnitSystem): RunHistoryColumn[] {
-  return Object.keys(RUN_FIGURES).flatMap((id) => {
-    const figure = record?.figures.find((candidate) => candidate.id === id);
-    return figure ? [{ id, label: definitionOf(id).label, units: figureForUnits(figure, unitSystem).units }] : [];
+  const figuresOf = (record: RunHistoryRecord | undefined) => (record && judged.get(record.runId)?.figures) ?? record?.figures ?? [];
+  const isJudged = ({ id }: Pick<RunFigure, "id">) => JUDGED_FIGURES.includes(id) && records.some(({ runId }) => judged.has(runId));
+  const columns = Object.keys(RUN_FIGURES).flatMap((id): RunHistoryColumn[] => {
+    const figure = figuresOf(records.at(-1)).find((candidate) => candidate.id === id);
+    if (!figure) return [];
+    return [{ id, label: isJudged(figure) ? `${id === "safety_factor" ? "Safety factor" : definitionOf(id).label}, judged` : definitionOf(id).label, units: figureForUnits(figure, project.unitSystem).units }];
   });
-}
-
-/** `reference` is the run its figures and setup are compared with. */
-export function runHistoryRow(record: RunHistoryRecord, reference: RunHistoryRecord | undefined, columns: readonly RunHistoryColumn[], unitSystem: UnitSystem): RunHistoryRow {
-  // A part that gave way has its figures at a share of the load, which is not the same question.
-  const comparable = reference && reference.loadFraction === record.loadFraction ? reference : undefined;
-  return {
+  const rowOf = (record: RunHistoryRecord, earlier: RunHistoryRecord | undefined): RunHistoryRow => ({
     runId: record.runId,
     finishedAt: record.finishedAt,
     ...(record.mesh ? { nodes: record.mesh.nodes } : {}),
@@ -175,17 +181,20 @@ export function runHistoryRow(record: RunHistoryRecord, reference: RunHistoryRec
     ...(record.loadFraction !== undefined ? { loadFraction: record.loadFraction } : {}),
     ...(record.importedFromFile ? { fromFile: true } : {}),
     cells: columns.map(({ id }) => {
-      const figure = record.figures.find((candidate) => candidate.id === id);
-      const earlier = comparable?.figures.find((candidate) => candidate.id === id);
-      if (!figure) return null;
-      const { value } = figureForUnits(figure, unitSystem);
+      const [before, after] = [earlier, record].map((item) => figuresOf(item).find((candidate) => candidate.id === id));
+      if (!after) return null;
+      const { value } = figureForUnits(after, project.unitSystem);
+      // A part that gave way has its figures at a share of the load, which is not the same question.
+      const isAlike = earlier && earlier.loadFraction === record.loadFraction && (!JUDGED_FIGURES.includes(id) || judged.get(earlier.runId)?.rule === judged.get(record.runId)?.rule);
       return {
         value: formatResultNumber(value),
-        change: earlier ? figureChange(figureForUnits(earlier, unitSystem).value, value, definitionOf(id).change) : null
+        change: before && isAlike ? figureChange(figureForUnits(before, project.unitSystem).value, value, definitionOf(id).change) : null,
+        ...(isJudged(after) && !judged.has(record.runId) ? { wholePart: true } : {})
       };
     }),
-    setupChanges: reference ? runSetupChanges(reference, record, unitSystem) : null
-  };
+    setupChanges: earlier ? runSetupChanges(earlier, record, project.unitSystem) : null
+  });
+  return { columns, rows: records.map((record, index) => rowOf(record, records[index - 1])).reverse() };
 }
 
 export function definitionOf(id: string): RunFigureDefinition {

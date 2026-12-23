@@ -31,6 +31,7 @@ export function ResultLegend({
   peakLabel,
   safetyFactorBasis,
   notJudged = [],
+  origin,
   scaleControls
 }: {
   /** In a small view the scale is a band above the part, which it would cover otherwise. */
@@ -45,6 +46,8 @@ export function ResultLegend({
   safetyFactorBasis?: SafetyFactorLegendBasis;
   /** The places whose hatching the part shows. */
   notJudged?: readonly OpenPointId[];
+  /** Stands in the place of the mesh and the peak where the scale is that of several results. */
+  origin?: string;
   /** Lets the ends and the colors of the scale be changed. */
   scaleControls?: Omit<LegendScaleProps, "fixedScale">;
 }) {
@@ -186,7 +189,7 @@ export function ResultLegend({
       )}
     </>
   );
-  const showBelow = rangeKey.below && !endsAtLimit;
+  const showBelow = rangeKey.below && !endsAtLimit && !origin;
   const showAbove = rangeKey.above && (!endsAtLimit || overLimit);
   const keys = (
     <>
@@ -208,6 +211,7 @@ export function ResultLegend({
           <span className="legend-unit">{unitText}</span>
           {deformationNote}
           {keys}
+          {origin ? <span className="legend-limit-name">{origin}</span> : null}
           {control?.limitMissing ? <span className="legend-basis">No limit shown: {control.limitMissing}.</span> : null}
           {endsAtLimit ? <span className="legend-limit-name">{control?.limit?.label}</span> : null}
         </div>
@@ -250,9 +254,10 @@ export function ResultLegend({
       {scale}
       {scaleProps ? <ScaleEndChoice {...scaleProps} /> : null}
       {keys}
-      {legendBasis ? <span className="legend-basis">{legendBasis}{overLimit === "peak" ? ", none over the limit" : ""}</span> : null}
+      {origin ? <span className="legend-basis">{origin}</span> : null}
+      {legendBasis && !origin ? <span className="legend-basis">{legendBasis}{overLimit === "peak" ? ", none over the limit" : ""}</span> : null}
       {peakLabel && <span className="legend-peak">{legendPeakText(peakLabel, resultMode, Boolean(overLimit))}</span>}
-      <span className="legend-meta">{meshStats.nodes} nodes · {meshStats.elements} elements</span>
+      {origin ? null : <span className="legend-meta">{meshStats.nodes} nodes · {meshStats.elements} elements</span>}
     </div>
   );
 }

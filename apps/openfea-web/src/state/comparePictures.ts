@@ -23,7 +23,7 @@ export interface ComparedPictures {
 export interface ComparedPicture {
   data: ResultData;
   fields: ResultField[];
-  /** The highest judged value, the lowest for a safety factor. */
+  /** The highest judged value, the lowest for a safety factor. A mode shape has a frequency or a factor, and no place of it. */
   mark?: ResultMark;
   notJudgedWithin?: LeftOutWithin;
   /** The moment it shows of a run over time, which is the one of the highest stress. */
@@ -74,7 +74,7 @@ function drawnSide(mode: ResultMode, { run, caseId, data }: ComparedSide & { dat
       data,
       fields,
       ...(field?.timeSeconds === undefined ? {} : { timeSeconds: field.timeSeconds }),
-      ...(judged && location && isDrawn ? { mark: { resultMode: mode, label: valueText(judged), location } } : {}),
+      ...(judged && location && isDrawn && mode !== "mode_shape" ? { mark: { resultMode: mode, label: `${mode === "safety_factor" ? "Lowest" : "Highest"} ${valueText(judged)}`, location } } : {}),
       ...(leftOut.length ? { notJudgedWithin: Object.fromEntries(leftOut) } : {})
     },
     ...(field ? { field } : {}),

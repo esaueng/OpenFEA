@@ -1,0 +1,211 @@
+import { ChevronDown, Ellipsis } from "lucide-react";
+import { ONE_COLUMN_QUERY, useMediaQuery } from "../../hooks/useMediaQuery";
+import { comparableStudies, runHistoryTable, runName, runRecordsOf } from "../../runHistory";
+import { otherSide, type ComparedSideId, type ComparisonState } from "../../state/comparison";
+import type { ComparisonLimit } from "../../state/compare";
+import { studyById } from "../../state/projectDocument";
+import type { ShownComparison } from "../../state/readComparison";
+import { useWorkspace, useWorkspaceState } from "../../state/workspace";
+import { studyOf, type WorkspaceState } from "../../state/workspaceState";
+import { displayUnitText } from "../../unitDisplay";
+import { MenuButton, type PopupMenuItem } from "../ui/PopupMenu";
+import { VIEWER_COMPACT_QUERY } from "../viewer/gizmo/viewCubeLayout";
+import { useFittingStep } from "../workspace/ResultBar";
+import "../../styles/compare.css";
+
+export { ComparedFrame, pictureTextId } from "./ComparedFrame";
+export { ComparedScene } from "./ComparedScene";
+export { comparedView, originOf, placesLeftOut, placesOf } from "./comparedView";
+
+// Only there while something is compared.
+const useComparison = () => useWorkspaceState((state) => state.comparison)!;
+
+/** What is said of the shown quantity: the comparison itself, what was changed, and what to beware of. */
+function wordsOf({ comparison: { refused, quantities, relation, changes, limits }, mode }: ShownComparison): { sentence: string; relation: string; limits: ComparisonLimit[] } {
+  const quantity = quantities.find((item) => item.mode === mode) ?? quantities[0];
+  return {
+    sentence: refused ?? quantity?.sentence ?? "The two have no figure in common.",
+    relation: [relation, changes.join("; ")].filter(Boolean).join(" ") + (changes.length ? "." : ""),
+    limits: limits.filter(({ about }) => !about || (quantity && about.includes(quantity.id)))
+  };
+}
+
+/** In the place of the answer. It says how the two differ, and never whether either of them holds. */
+export function CompareStrip() {
+  const { comparison: actions, openSheet } = useWorkspace();
+  const { shown } = useComparison();
+  const isTableOpen = useWorkspaceState((state) => state.sheet.tab === "comparison");
+  const isOneColumn = useMediaQuery(ONE_COLUMN_QUERY);
+  const { sentence, relation, limits } = wordsOf(shown);
+  const reason = displayUnitText([relation, limits[0]?.text].filter(Boolean).join(" "));
+  return (
+    <section className="answer-strip comparing" aria-label="Comparison">
+      <div className="answer-text">
+        <p className="answer-sentence" role="status" aria-atomic="true">{displayUnitText(sentence)}</p>
+        {reason ? <p className="answer-reason" title={reason}>{reason}</p> : null}
+      </div>
+      <div className="answer-actions">
+        {/* In one column the table is open from the start, and has its own way to close. */}
+        {isTableOpen && isOneColumn ? null : <button className="secondary" type="button" aria-expanded={isTableOpen} aria-controls={isTableOpen ? "table-sheet" : undefined} onClick={() => openSheet(isTableOpen ? null : "comparison")}>Table</button>}
+        <button className="secondary" type="button" title="Back to the result (Esc)" onClick={actions.close}>Close <kbd aria-hidden="true">Esc</kbd></button>
+      </div>
+    </section>
+  );
+}
+
+/** What gives way in a narrow bar, one step after the other. */
+const CASE_MENU = 1;
+const SHORT = 2;
+
+/** What is compared, and how it is shown. */
+export function CompareBar() {
+  const { comparison: actions, viewer, exports, store } = useWorkspace();
+  const comparison = useComparison();
+  const singleKeys = useWorkspaceState((state) => state.preferences.singleKeyShortcuts);
+  const showDeformed = useWorkspaceState((state) => state.viewer.showDeformed);
+  const showElementEdges = useWorkspaceState((state) => state.viewer.showElementEdges);
+  const isPhone = useMediaQuery(VIEWER_COMPACT_QUERY);
+  const { shown, alone, left } = comparison;
+  const { cases, pictured, mode } = shown;
+  const { ref, step, keepFocus } = useFittingStep(SHORT, JSON.stringify([shown.left.runName, shown.right.runName, mode, cases, left.caseId, isPhone]));
+  const activeCase = cases.find((pair) => pair.left === left.caseId);
+  const quantity = pictured.find((item) => item.mode === mode)?.label ?? "No picture";
+  const next = shown[otherSide(alone)].name;
+  const key = (letter: string) => (singleKeys ? letter : undefined);
+  const titled = (title: string, letter: string) => (singleKeys ? `${title} (${letter})` : title);
+
+  const quantities = () => pictured.map((item): PopupMenuItem => ({ id: item.mode, label: item.label, role: "menuitemradio", checked: item.mode === mode, run: () => actions.showQuantity(item.mode) }));
+  const caseItems = () => cases.map((pair): PopupMenuItem => ({ id: pair.left, label: pair.name, role: "menuitemradio", checked: pair === activeCase, run: () => actions.chooseCase(pair) }));
+  const viewItems = (): PopupMenuItem[] => [
+    { id: "bent", label: "Bent shape", role: "menuitemcheckbox", checked: showDeformed, shortcut: key("B"), run: viewer.toggleDeformed },
+    { id: "mesh", label: "Mesh", role: "menuitemcheckbox", checked: showElementEdges, shortcut: key("E"), run: viewer.toggleElementEdges },
+    { id: "png", label: "Export picture (PNG)", detail: "Both, with their names and the scale", run: () => void exports.exportPng() }
+  ];
+  const sideMenu = (side: ComparedSideId) => {
+    const { runName: name, cases: own } = shown[side];
+    const ownCase = own.length > 1 && !cases.length ? own.find(({ id }) => id === comparison[side].caseId)?.name : undefined;
+    const label = [name, ownCase].filter(Boolean).join(", ");
+    return (
+      <MenuButton className="result-bar-menu" label={`${side === "left" ? "First" : "Second"}: ${label}`} menuLabel={`Compare ${side === "left" ? "from" : "with"}`} items={() => sideItems(store.getState(), side, actions.choose)}>
+        <span>{ownCase && name === shown[otherSide(side)].runName ? ownCase : label}</span>
+        <ChevronDown size={14} aria-hidden="true" />
+      </MenuButton>
+    );
+  };
+
+  return (
+    <div className={["result-bar comparing", step === SHORT ? "tight" : ""].filter(Boolean).join(" ")} ref={ref} role="group" aria-label="What is compared" onFocus={keepFocus.remember} onClickCapture={keepFocus.remember} onBlur={keepFocus.forget}>
+      <MenuButton className="result-bar-menu" label={`Colors show: ${quantity}`} menuLabel="Colors show" items={quantities} disabled={!pictured.length}>
+        <span>{step === SHORT ? quantity.split(",")[0] : quantity}</span>
+        <ChevronDown size={14} aria-hidden="true" />
+      </MenuButton>
+      {cases.length > 1 ? (
+        <div className="result-bar-cases" role="group" aria-label="Load case of both">
+          {step < CASE_MENU ? cases.map((pair) => (
+            <button key={pair.left} type="button" aria-pressed={pair === activeCase} onClick={() => actions.chooseCase(pair)}>{pair.name}</button>
+          )) : (
+            <MenuButton className="result-bar-menu" label={`Load case of both: ${activeCase?.name ?? "different ones"}`} menuLabel="Load case of both" items={caseItems}>
+              <span>{activeCase?.name ?? "Load case"}</span>
+              <ChevronDown size={14} aria-hidden="true" />
+            </MenuButton>
+          )}
+        </div>
+      ) : null}
+      <div className="result-bar-end" role="group" aria-label="What stands side by side">
+        {isPhone ? (
+          <>
+            {sideMenu(alone ?? "left")}
+            <button type="button" onClick={() => actions.showAlone(otherSide(alone))}>Show {next}</button>
+          </>
+        ) : (
+          <>
+            {sideMenu("left")}
+            <span className="compare-and">and</span>
+            {sideMenu("right")}
+            <button type="button" aria-pressed={alone === null} title="Both at once" onClick={() => actions.showAlone(null)}>Side by side</button>
+            <button type="button" aria-label={`Flip to ${next}`} aria-keyshortcuts={key("X")} title={titled(`One at a time, at the same place. Next is ${next}`, "X")} onClick={() => actions.showAlone(otherSide(alone))}>Flip{singleKeys ? <kbd aria-hidden="true">X</kbd> : null}</button>
+          </>
+        )}
+        <MenuButton className="result-bar-menu" label="View: bent shape, mesh, picture" menuLabel="View" items={viewItems}>
+          {isPhone ? <Ellipsis size={16} aria-hidden="true" /> : <><span>View</span><ChevronDown size={14} aria-hidden="true" /></>}
+        </MenuButton>
+      </div>
+    </div>
+  );
+}
+
+/** The runs of the study, newest first, and the latest one of each study like it. Where the two have no load case in common, each has its own. */
+function sideItems(state: WorkspaceState, side: ComparedSideId, choose: (side: ComparedSideId, choice: ComparisonState["left"]) => void): PopupMenuItem[] {
+  const project = state.document.project!;
+  const study = studyOf(state)!;
+  const { shown, ...sides } = state.comparison!;
+  const chosen = sides[side];
+  const other = sides[otherSide(side)];
+  const own = shown[side].cases;
+  const item = (studyId: string, runId: string, detail: string): PopupMenuItem => ({
+    id: runId,
+    label: runName(project, { studyId, runId }, study.id),
+    detail,
+    role: "menuitemradio",
+    checked: runId === chosen.runId,
+    unavailable: runId === other.runId && runId !== chosen.runId && shown[otherSide(side)].cases.length < 2 ? "It is the other side already" : undefined,
+    run: () => choose(side, { studyId, runId })
+  });
+  return [
+    ...(own.length > 1 && !shown.cases.length ? own.map(({ id, name }): PopupMenuItem => ({
+      id: `case:${id}`,
+      label: name,
+      detail: `Load case of ${shown[side].runName}`,
+      role: "menuitemradio",
+      checked: id === chosen.caseId,
+      unavailable: other.runId === chosen.runId && other.caseId === id ? "It is the other side already" : undefined,
+      run: () => choose(side, { ...chosen, caseId: id })
+    })) : []),
+    ...runHistoryTable(project, study.id).rows.map(({ runId, setupChanges }) => item(study.id, runId, setupChanges === null ? "First run" : setupChanges.join("; ") || "Same setup as the run before")),
+    ...comparableStudies(project, study).map(({ id }) => item(id, runRecordsOf(project, id).at(-1)!.runId, `The latest run of ${studyById(project, id)!.name}`))
+  ];
+}
+
+/** All of the comparison in words and figures. */
+export function CompareTable() {
+  const { shown } = useComparison();
+  const { left, right, comparison: { refused, quantities, relation, changes, limits } } = shown;
+  return (
+    <div className="compare-table">
+      {refused ? <p>{refused}</p> : (
+        <table className="sheet-table" aria-label={`${left.name} and ${right.name}`}>
+          <thead>
+            <tr>
+              <th scope="col">Figure</th>
+              <th scope="col" className="is-number">{left.name}</th>
+              <th scope="col" className="is-number">{right.name}</th>
+              <th scope="col" className="is-number">Change</th>
+            </tr>
+          </thead>
+          <tbody>
+            {quantities.map((quantity) => (
+              <tr key={quantity.id}>
+                <th scope="row">{quantity.label}</th>
+                <td className="is-number">{displayUnitText(quantity.left)}</td>
+                <td className="is-number">{displayUnitText(quantity.right)}</td>
+                <td className="is-number">{quantity.change ?? <><span aria-hidden="true">--</span><span className="visually-hidden">Not comparable</span></>}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {relation || changes.length ? (
+        <section>
+          <h3>What was changed</h3>
+          {changes.length ? <ul>{changes.map((change) => <li key={change}>{displayUnitText(change)}</li>)}</ul> : <p>{relation}</p>}
+        </section>
+      ) : null}
+      {limits.length ? (
+        <section>
+          <h3>What to keep in mind</h3>
+          <ul>{limits.map(({ text }) => <li key={text}>{displayUnitText(text)}</li>)}</ul>
+        </section>
+      ) : null}
+    </div>
+  );
+}

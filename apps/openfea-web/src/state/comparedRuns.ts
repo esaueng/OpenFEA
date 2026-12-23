@@ -1,7 +1,7 @@
 import type { Project } from "@openfea/schema";
 import { loadRunCopy, loadRunPicture } from "../lib/runCopyStore";
 import { createRunCopy, packCasePicture, packSurface, resultDataOfPicture, type RunCopy } from "../runCopy";
-import { runRecordsOf } from "../runHistory";
+import { runRecordsOf, type JudgedFigures } from "../runHistory";
 import { describeRunSetup } from "../runSetup";
 import { comparedRun, comparedRunOfRecord, type ComparedRun, type RunJudging } from "./compare";
 import { studyById } from "./projectDocument";
@@ -41,6 +41,18 @@ export async function readRun({ document, results }: Pick<WorkspaceState, "docum
   return { run: comparedRun({ runId, name, cases: copy.cases, judging, record, setup: record ?? describeRunSetup(current) }), pictureOf };
 }
 
+/** What each run of a study is judged by. A run of which that is not known any more is left out. */
+export async function judgedFiguresOf(state: Pick<WorkspaceState, "document" | "results">, studyId: string): Promise<Map<string, JudgedFigures>> {
+  const { project } = state.document;
+  const read = await Promise.all((project ? runRecordsOf(project, studyId) : []).map(async ({ runId, caseName }) => ({ caseName, run: (await readRun(state, { studyId, runId }, ""))?.run })));
+  return new Map(read.flatMap(({ caseName, run }) => {
+    const figures = (run?.cases.find(({ kind }) => kind === "envelope") ?? run?.cases.find(({ name }) => name === caseName) ?? run?.cases[0])?.figures;
+    if (!run?.answer || !figures?.some(({ id }) => id === "stress")) return [];
+    const rule = JSON.stringify([run.answer.openPoints.map(({ id, leftOutWithin }) => [id, leftOutWithin?.mm]), run.judging?.basis.shortLabel]);
+    return [[run.runId, { figures, rule }] as const];
+  }));
+}
+
 /** Checks with finer meshes are made after a run, and say themselves which setup they hold for. */
 function judgingOf({ study, displayModel, setupFingerprint: fingerprint, project: solved }: RunCopy, { convergenceRecords, unitSystem }: Project): RunJudging {
   return { study, displayModel, setupFingerprint: fingerprint, project: { ...solved, convergenceRecords, unitSystem } };
@@ -58,5 +70,6 @@ function pictureOfShown({ data }: ResultSession, caseId: string, copy: RunCopy):
   const solved = data?.variants.find(({ id }) => id === caseId) ?? (caseId === "" ? data : undefined);
   const summary = copy.cases.find(({ id }) => id === caseId);
   const picture = data?.surfaceMesh && solved && packCasePicture(solved, data.surfaceMesh);
-  return picture && summary ? resultDataOfPicture(copy, summary, packSurface(data.surfaceMesh!), picture) : null;
+  // On the surface that is on screen already, so that the view keeps it.
+  return picture && summary ? { ...resultDataOfPicture(copy, summary, packSurface(data.surfaceMesh!), picture), surfaceMesh: data.surfaceMesh } : null;
 }

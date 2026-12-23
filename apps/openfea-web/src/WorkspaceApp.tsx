@@ -160,6 +160,7 @@ function StudyWorkspace({ project, displayModel, viewerModel, study }: { project
   const themeMode = useWorkspaceState((state) => state.preferences.themeMode);
   const narrow = useMediaQuery(OUTLINE_DRAWER_QUERY);
   const outlineDocked = useWorkspaceState((state) => state.preferences.outlineDocked) && !narrow;
+  const isComparing = useWorkspaceState((state) => state.comparison !== null);
   const mainRef = useRef<HTMLElement>(null);
   const shellRef = useRef<HTMLDivElement>(null);
   useKeepFocus(shellRef, mainRef);
@@ -174,7 +175,7 @@ function StudyWorkspace({ project, displayModel, viewerModel, study }: { project
     <div ref={shellRef} className={`app-shell theme-${themeMode}`}>
       <a className="skip-link" href="#workspace-main" onClick={skipToMain}>Skip to main content</a>
       <TopBar project={project} hasStudy />
-      <main ref={mainRef} className={outlineDocked ? "workspace with-outline" : "workspace"} id="workspace-main" tabIndex={-1}>
+      <main ref={mainRef} className={["workspace", outlineDocked ? "with-outline" : "", isComparing ? "comparing" : ""].filter(Boolean).join(" ")} id="workspace-main" tabIndex={-1}>
         <h1 className="visually-hidden">{project.name ? `OpenFEA: ${project.name}` : "OpenFEA workspace"}</h1>
         {outlineDocked ? <aside className="outline-dock" id="workspace-outline" aria-label="Project outline"><OutlinePane /></aside> : null}
         <AnswerStrip />

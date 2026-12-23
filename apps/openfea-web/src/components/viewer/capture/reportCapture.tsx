@@ -1,5 +1,5 @@
 import { addAfterEffect, useThree } from "@react-three/fiber";
-import { useEffect, useLayoutEffect } from "react";
+import { type RefObject, useEffect, useLayoutEffect } from "react";
 import * as THREE from "three";
 import { layoutLabels } from "../../../calloutLabelLayout";
 import type { ViewMode } from "../../../workspaceViewTypes";
@@ -14,10 +14,17 @@ import { SCENE_COLORS } from "../sceneColors";
 export const REPORT_CAPTURE_BACKGROUND = "#ffffff";
 export const REPORT_CAPTURE_FIT_MARGIN = 1.12;
 
-export function CaptureBridge({ register, viewMode, onViewReady }: {
+/** Takes several pictures of the scene for one image. */
+export interface PictureSet {
+  photograph: (take: () => string) => Array<string | null>;
+  compose: (pictures: Array<string | null>) => Promise<string>;
+}
+
+export function CaptureBridge({ register, viewMode, onViewReady, pictures }: {
   register?: (capture: (() => Promise<string>) | null) => void;
   viewMode: ViewMode;
   onViewReady?: (viewMode: ViewMode) => void;
+  pictures?: RefObject<PictureSet | null>;
 }) {
   const { camera, gl, invalidate, scene } = useThree();
   // Runs once the scene of this view is built, which can be frames after the store changed.
@@ -31,8 +38,10 @@ export function CaptureBridge({ register, viewMode, onViewReady }: {
     const controller = createRenderedFrameCaptureController({
       invalidate,
       readPixels: () => {
+        const take = () => renderReportCapture(gl, scene, camera);
+        const set = pictures?.current;
         try {
-          return renderReportCapture(gl, scene, camera);
+          return set ? { set, pictures: set.photograph(take) } : take();
         } finally {
           // The report pass repaints the live frame itself, but overlay passes
           // (view gizmo) render outside it — schedule a full frame to redraw them.
@@ -41,12 +50,15 @@ export function CaptureBridge({ register, viewMode, onViewReady }: {
       },
       subscribeAfterRender: addAfterEffect
     });
-    register(controller.capture);
+    register(async () => {
+      const taken = await controller.capture();
+      return typeof taken === "string" ? taken : taken.set.compose(taken.pictures);
+    });
     return () => {
       register(null);
       controller.dispose();
     };
-  }, [camera, gl, invalidate, register, scene]);
+  }, [camera, gl, invalidate, pictures, register, scene]);
   return null;
 }
 
@@ -316,21 +328,21 @@ export function reportCaptureBounds(root: THREE.Object3D): THREE.Box3 | null {
   return hasContent ? bounds : null;
 }
 
-export interface RenderedFrameCaptureController {
-  capture: () => Promise<string>;
+export interface RenderedFrameCaptureController<Pixels> {
+  capture: () => Promise<Pixels>;
   dispose: () => void;
 }
 
-export function createRenderedFrameCaptureController({
+export function createRenderedFrameCaptureController<Pixels>({
   invalidate,
   readPixels,
   subscribeAfterRender
 }: {
   invalidate: () => void;
-  readPixels: () => string;
+  readPixels: () => Pixels;
   subscribeAfterRender: (callback: () => void) => () => void;
-}): RenderedFrameCaptureController {
-  let pending: { resolve: (png: string) => void; reject: (error: Error) => void } | null = null;
+}): RenderedFrameCaptureController<Pixels> {
+  let pending: { resolve: (pixels: Pixels) => void; reject: (error: Error) => void } | null = null;
   const unsubscribe = subscribeAfterRender(() => {
     if (!pending) return;
     const request = pending;
@@ -345,7 +357,7 @@ export function createRenderedFrameCaptureController({
   return {
     capture: () => {
       if (pending) return Promise.reject(new Error("A result frame capture is already in progress."));
-      return new Promise<string>((resolve, reject) => {
+      return new Promise((resolve, reject) => {
         pending = { resolve, reject };
         invalidate();
       });

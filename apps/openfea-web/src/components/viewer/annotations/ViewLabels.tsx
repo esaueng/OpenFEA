@@ -26,8 +26,10 @@ const WIDEST_LABEL = 250;
 const LOOK_MS = 200;
 const TURN_MS = 420;
 
+const asItIs = <Result,>(work: () => Result) => work();
+
 /** Lays the labels out after each frame in which the camera or the scene has changed. */
-export function ViewLabelTracker({ store, compact, playing, interacting, reducedMotion, controlsRef, box, boxFixed }: {
+export function ViewLabelTracker({ store, compact, playing, interacting, reducedMotion, controlsRef, box, boxFixed, pane, within = asItIs }: {
   store: Store<LabelView>;
   compact: boolean;
   /** While the part moves by itself the labels stand still where it does not reach them, and only their lines follow. */
@@ -40,6 +42,9 @@ export function ViewLabelTracker({ store, compact, playing, interacting, reduced
   box: RefObject<HTMLElement | null>;
   /** On a phone the box has a fixed place, and its label stays. */
   boxFixed: boolean;
+  /** Another canvas that shows a picture of this scene, which is there `within` a call only. */
+  pane?: HTMLCanvasElement;
+  within?: <Result>(work: () => Result) => Result;
 }) {
   const { camera, gl, invalidate, scene } = useThree();
   const turn = useRef<OrbitTurn & { start: number | null } | null>(null);
@@ -53,7 +58,7 @@ export function ViewLabelTracker({ store, compact, playing, interacting, reduced
     let swept: ScreenPoint[] = [];
     let state: "moved" | "still" | "settled" = "settled";
     let timer: number | undefined;
-    const canvas = gl.domElement;
+    const canvas = pane ?? gl.domElement;
     const shell = canvas.closest<HTMLElement>(".viewer-shell");
 
     const update = (motion: "turning" | "resting") => {
@@ -67,7 +72,7 @@ export function ViewLabelTracker({ store, compact, playing, interacting, reduced
       const all = labelsOnScreen(found, sight, camera, viewport, Math.min(WIDEST_LABEL, viewport.width * 0.6));
       const boxed = all.find(({ id }) => id === boxId);
       const labels = all.filter((label) => label !== boxed);
-      const obstacles = [...(shell ? obstaclesIn(shell, bounds, floating) : []), viewCubeBox(viewport, compact)];
+      const obstacles = [...(shell ? obstaclesIn(shell, bounds, floating) : []), ...(pane ? [] : [viewCubeBox(viewport, compact)])];
       // Rounded, because the controls let the camera drift by less than anyone sees.
       const cameraPose = [...camera.matrixWorld.elements, ...camera.projectionMatrix.elements].map((value) => Number(value.toFixed(6)));
       const nextView = JSON.stringify([cameraPose, obstacles]);
@@ -109,7 +114,7 @@ export function ViewLabelTracker({ store, compact, playing, interacting, reduced
       [inputs, view, shown, state] = [nextInputs, nextView, nextShown, motion === "turning" ? "moved" : "settled"];
     };
 
-    const look = () => {
+    const look = () => within(() => {
       timer = undefined;
       const seen = sightOf(labelsOf(scene), scene, camera, sight);
       const changed = [...seen].some(([id, { end, behind }]) => sight.get(id)?.end !== end || sight.get(id)?.behind !== behind);
@@ -119,10 +124,10 @@ export function ViewLabelTracker({ store, compact, playing, interacting, reduced
       if (state === "settled") return;
       state = "still";
       timer = window.setTimeout(look, LOOK_MS);
-    };
+    });
 
     const afterFrame = () => {
-      update("turning");
+      within(() => update("turning"));
       timer ??= window.setTimeout(look, LOOK_MS);
     };
 
@@ -131,7 +136,7 @@ export function ViewLabelTracker({ store, compact, playing, interacting, reduced
       const end = labelsOf(scene).get(id)?.ends[0];
       if (!controls || !end) return;
       const place = end.getWorldPosition(new THREE.Vector3());
-      turn.current = { ...orbitTurn(camera, controls.target, (eye) => !isHidden(place, eye, scene)), start: null };
+      turn.current = { ...within(() => orbitTurn(camera, controls.target, (eye) => !isHidden(place, eye, scene))), start: null };
       invalidate();
     };
     store.update((state) => ({ ...state, turnTo }));
@@ -141,7 +146,7 @@ export function ViewLabelTracker({ store, compact, playing, interacting, reduced
       window.clearTimeout(timer);
       unsubscribe();
     };
-  }, [box, boxFixed, camera, compact, controlsRef, gl, invalidate, playing, scene, store]);
+  }, [box, boxFixed, camera, compact, controlsRef, gl, invalidate, pane, playing, scene, store, within]);
 
   useEffect(() => {
     if (interacting) turn.current = null;

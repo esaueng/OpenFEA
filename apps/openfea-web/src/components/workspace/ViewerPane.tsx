@@ -4,6 +4,7 @@ import type { DisplayModel, Study } from "@openfea/schema";
 import { elementOverlayGeometry } from "../../meshQualityOverlay";
 import { isStructuralStudy } from "../../safetyFactorBasis";
 import { meshArtifacts } from "../../state/derived";
+import { compareParts } from "../../state/comparison";
 import { shallowEqual } from "../../state/store";
 import { useWorkspace, useWorkspaceState, type Workspace } from "../../state/workspace";
 import { dimensionsShown, studyOf, type WorkspaceState } from "../../state/workspaceState";
@@ -23,6 +24,7 @@ export function ViewerPane({ displayModel, study }: { displayModel: DisplayModel
   const selectData = useMemo(() => viewerData(workspace), [workspace]);
   const data = useWorkspaceState(selectData, shallowEqual);
   const handlers = useMemo(() => viewerHandlers(workspace), [workspace]);
+  const compared = useWorkspaceState((state) => (state.comparison ? compareParts().comparedView(state) : null));
   return (
     // The notice floats over the viewer's top-right corner rather than heading the
     // side panel, so showing or dismissing it never shifts the panel's controls.
@@ -39,7 +41,7 @@ export function ViewerPane({ displayModel, study }: { displayModel: DisplayModel
             </div>
           </section>
         )}>
-          <CadViewer {...data} {...handlers} displayModel={displayModel} meshSummary={data.meshSummary ?? study.meshSettings.summary} meshPreviewOverlay={useMarkedElementsOverlay(study)} />
+          <CadViewer {...data} {...handlers} displayModel={displayModel} meshSummary={data.meshSummary ?? study.meshSettings.summary} meshPreviewOverlay={useMarkedElementsOverlay(study)} {...compared} />
         </Suspense>
       </div>
     </div>

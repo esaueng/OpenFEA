@@ -13,6 +13,8 @@ interface ViewerToolbarProps {
   sectionNote?: string;
   /** Null hides the mesh toggle: with a result on the part the bar above it has one. */
   meshShown: boolean | null;
+  /** Leaves out what draws into the part or cuts it. */
+  viewOnly?: boolean;
   onCameraView: (view: CameraView) => void;
   onProjectionModeChange?: (mode: ProjectionMode) => void;
   onFitView?: () => void;
@@ -137,17 +139,17 @@ export function ViewerToolbar(props: ViewerToolbarProps) {
             </div>
           ) : null}
         </div>
-        <button type="button" aria-pressed={section.enabled} onClick={() => props.onSectionPlaneChange?.({ ...section, enabled: !section.enabled })}>
+        {props.viewOnly ? null : <button type="button" aria-pressed={section.enabled} onClick={() => props.onSectionPlaneChange?.({ ...section, enabled: !section.enabled })}>
           <ScanLine size={15} aria-hidden="true" /><span className="viewer-toolbar-label">Section</span>
-        </button>
+        </button>}
         {props.meshShown !== null ? (
           <button type="button" aria-pressed={props.meshShown} onClick={props.onToggleMesh}>
             <Grid3x3 size={15} aria-hidden="true" /><span className="viewer-toolbar-label">Mesh</span>
           </button>
         ) : null}
-        <button type="button" aria-pressed={props.showDimensions} onClick={props.onToggleDimensions}>
+        {props.viewOnly ? null : <button type="button" aria-pressed={props.showDimensions} onClick={props.onToggleDimensions}>
           <Ruler size={15} aria-hidden="true" /><span className="viewer-toolbar-label">Dimensions</span>
-        </button>
+        </button>}
       </div>
     </>
   );

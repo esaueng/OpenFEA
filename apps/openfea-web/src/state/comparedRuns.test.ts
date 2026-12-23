@@ -105,7 +105,7 @@ describe("two runs of each analysis", () => {
     // The surface has the stress averaged at its nodes, the figure is the highest of an element.
     expect(pictures.scale.max).toBe(Math.max(...[pictures.left!, pictures.right!].map(({ fields }) => fields.find(({ type }) => type === "stress")!.max)));
     const { mark } = pictures.right!;
-    expect(comparison.quantities[0]!.right).toBe(mark!.label);
+    expect(mark!.label).toBe(`Highest ${comparison.quantities[0]!.right}`);
     // The place is on the surface, next to where the solver found the value.
     const node = pictures.right!.data.surfaceMesh!.nodes[mark!.location.surfaceNodeIndex!]!;
     const place = runs.right.run.cases[0]!.pointMm!;
@@ -124,7 +124,10 @@ describe("two runs of each analysis", () => {
     const [caseId] = [runs.left.run.cases[0]!.id];
     const data = await runs.left.pictureOf(caseId);
     expect(data!.fields.map(({ type, modeIndex }) => [type, modeIndex])).toEqual([["mode_shape", expect.any(Number)]]);
-    expect(comparePictures("mode_shape", { ...runs.left, caseId, data }, { ...runs.right, caseId, data: await runs.right.pictureOf(caseId) }, "SI").right!.fields).toHaveLength(1);
+    const { fields, mark } = comparePictures("mode_shape", { ...runs.left, caseId, data }, { ...runs.right, caseId, data: await runs.right.pictureOf(caseId) }, "SI").right!;
+    expect(fields).toHaveLength(1);
+    // A frequency is of the whole part.
+    expect(mark).toBeUndefined();
   });
 
   test("buckling: half the load is twice the factor", async () => {

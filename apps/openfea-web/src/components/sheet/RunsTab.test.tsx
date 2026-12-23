@@ -1,14 +1,20 @@
+// @vitest-environment happy-dom
+import { cleanup, fireEvent, render as renderInPage, screen } from "@testing-library/react";
+import type { ComponentProps } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import type { Project, Study } from "@openfea/schema";
-import { createRunRecord, withRunRecord } from "../../runHistory";
+import { createRunRecord, withRunRecord, type JudgedFigures } from "../../runHistory";
 import { computedResults, sampleProject } from "../../state/testSupport";
 import { RunsTab } from "./RunsTab";
 
 const { project, displayModel, study } = await sampleProject();
 const withRun = (target: Project, runId: string, maxStress: number, nextStudy: Study = study) =>
   withRunRecord(target, createRunRecord({ runId, project: target, study: nextStudy, displayModel, bundle: computedResults(runId, maxStress) })!);
-const render = (target: Project, shownRunId?: string) => renderToStaticMarkup(<RunsTab project={target} study={study} shownRunId={shownRunId} />);
+const show = (target: Project, props: Partial<ComponentProps<typeof RunsTab>> = {}) => <RunsTab project={target} study={study} onCompare={vi.fn()} onStopComparing={vi.fn()} {...props} />;
+const render = (target: Project, shownRunId?: string, judged?: ReadonlyMap<string, JudgedFigures>) => renderToStaticMarkup(show(target, { shownRunId, judged }));
+
+afterEach(cleanup);
 
 const rows = (html: string) => html.slice(html.indexOf("<tbody>")).split("<tr").slice(1);
 
@@ -27,7 +33,7 @@ describe("the runs of a study", () => {
     expect(latest).toContain('<td class="is-number">82<small>−18%</small></td>');
     expect(latest).toContain(`<p>Mesh: ${study.meshSettings.preset} → ultra</p>`);
     expect(first).toContain("<p>First run</p>");
-    expect(html).toContain("Only the latest run can be shown on the part.");
+    expect(rows(html).map((row) => /<th scope="row">([^<]+)/.exec(row)![1])).toEqual(["Run 2", "Run 1"]);
   });
 
   test("mark the one the part shows", () => {
@@ -48,10 +54,40 @@ describe("the runs of a study", () => {
     expect(rows(render(many))).toHaveLength(7);
   });
 
-  test("can be compared only with a study that has runs of the same analysis", () => {
-    const other = { ...study, id: "study-other", name: "Steel version" } as Study;
-    const once = withRun({ ...project, studies: [study, other] }, "run-1", 100);
-    expect(render(once)).not.toContain("Compare with another study");
-    expect(render(withRun(once, "run-2", 50, other))).toContain("<option value=\"study-other\">Steel version</option>");
+  test("show what the answer judges, and say where only the whole part is known", () => {
+    const twice = withRun(withRun(project, "run-1", 100), "run-2", 82);
+    const figures = [{ id: "stress", value: 40, units: "MPa" }, { id: "safety_factor", value: 6.9, units: "" }];
+    const html = render(twice, "run-2", new Map([["run-2", { figures, rule: "corner" }]]));
+    expect(html).toContain("Peak stress, judged<small>MPa</small>");
+    const [latest, first] = rows(html);
+    expect(latest).toContain('<td class="is-number">40</td>');
+    expect(first).toContain('<td class="is-number">100<small>whole part</small></td>');
+    expect(html).toContain("the stress away from a sharp corner or held edge is not known any more");
+    expect(render(twice, "run-2")).not.toContain("whole part");
+  });
+
+  test("are compared by a tick at two of them, the older one first", () => {
+    const three = withRun(withRun(withRun(project, "run-1", 100), "run-2", 82), "run-3", 60);
+    const [onCompare, onStopComparing] = [vi.fn(), vi.fn()];
+    const page = renderInPage(show(three, { shownRunId: "run-3", onCompare, onStopComparing }));
+    const box = (run: number) => screen.getByRole<HTMLInputElement>("checkbox", { name: `Compare Run ${run}` });
+    expect([1, 2, 3].map((run) => box(run).checked)).toEqual([false, false, true]);
+    fireEvent.click(box(1));
+    expect(onCompare).toHaveBeenLastCalledWith("run-1", "run-3");
+
+    fireEvent.click(box(3));
+    fireEvent.click(box(2));
+    expect(onCompare).toHaveBeenCalledTimes(1);
+    fireEvent.click(box(1));
+    expect(onCompare).toHaveBeenLastCalledWith("run-1", "run-2");
+
+    page.rerender(show(three, { shownRunId: "run-3", compared: ["run-1", "run-2"], onCompare, onStopComparing }));
+    expect([1, 2, 3].map((run) => box(run).checked)).toEqual([true, true, false]);
+    fireEvent.click(box(1));
+    expect(onStopComparing).toHaveBeenCalledTimes(1);
+  });
+
+  test("have no tick where there is only one", () => {
+    expect(render(withRun(project, "run-1", 100), "run-1")).not.toContain("checkbox");
   });
 });

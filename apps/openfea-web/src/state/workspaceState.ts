@@ -19,6 +19,7 @@ import { availableStressComponents, resultProbeTopologySignature, type ResultPro
 import { DEFAULT_SECTION_PLANE, type FaceCardPlace, type PayloadObjectSelection, type PrintLayerOrientation, type ProjectionMode, type ResultMark, type ResultMode, type SectionPlaneState, type StressComponent, type ThemeMode, type ViewMode } from "../workspaceViewTypes";
 import { activeStudy, EMPTY_DOCUMENT, studyById, type DocumentState } from "./projectDocument";
 import type { OpenPointId } from "./answer";
+import type { ComparisonState } from "./comparison";
 import { entryOf, kindOfType, STEP_OF, type EntryRef, type EntryType } from "./entryCommands";
 import { resultSessionReducer, type ResultSession, type ResultSessions } from "./resultSession";
 import { runInputsSignature } from "./runInputs";
@@ -214,7 +215,7 @@ export interface StorageState {
   saveFailed: boolean;
 }
 
-export type SheetTab = "mesh_check" | "runs" | "element_shapes" | "log";
+export type SheetTab = "comparison" | "mesh_check" | "runs" | "element_shapes" | "log";
 
 /** The sheet with the tables under the part. Kept while the page is open, never in the file. */
 export interface SheetState {
@@ -248,6 +249,8 @@ export interface WorkspaceState {
   storage: StorageState;
   preferences: PreferenceState;
   sheet: SheetState;
+  /** Two runs or load cases side by side, in the place of the result. */
+  comparison: ComparisonState | null;
   /** What is open over the workspace. One value, so two can never be open together. */
   popover: "project" | "outline" | "commands" | "newStudy" | "shortcuts" | "storage" | "gallery" | null;
 }
@@ -320,6 +323,7 @@ export function initialWorkspaceState(seed: WorkspaceSeed = {}): WorkspaceState 
     storage: slice({ preference: null, recoveryNeeded: false, backupBusy: false, saveFailed: false }, seed.storage),
     preferences: slice({ themeMode: "dark", singleKeyShortcuts: true, outlineDocked: true }, seed.preferences),
     sheet: slice({ tab: null, height: 320 }, seed.sheet),
+    comparison: null,
     popover: null
   };
 }
@@ -380,7 +384,25 @@ export function settleWorkspace(previous: WorkspaceState, next: WorkspaceState):
   }
   if (state.navigation.activeStep === "results" && state.notices.readyRunId) state = { ...state, notices: { ...state.notices, readyRunId: null } };
   if (state.navigation.activeStep !== "results" && state.playback.playing) state = { ...state, playback: { ...state.playback, playing: false } };
-  return state;
+  return previous.comparison && state.comparison ? settleComparison(previous, state) : state;
+}
+
+/** A comparison ends with what it is about, and when the user goes on with the study. */
+function settleComparison(previous: WorkspaceState, state: WorkspaceState): WorkspaceState {
+  const { left, right } = state.comparison!;
+  const isThere = ({ studyId, runId }: typeof left) => Boolean(studyById(state.document.project, studyId)) && (state.results[studyId]?.runId === runId || state.document.project?.runHistory?.some((record) => record.runId === runId));
+  const isBusy = ({ run, mesh }: WorkspaceState) => Boolean(run.active || mesh.active || mesh.convergence);
+  const note = !isThere(left) || !isThere(right)
+    ? "The comparison is closed: one of its runs is no longer in the project."
+    : isBusy(state) && !isBusy(previous) ? "The comparison is closed: a calculation started."
+    : state.navigation !== previous.navigation || state.document.activeStudyId !== previous.document.activeStudyId || state.exports.capturing ? "The comparison is closed."
+    : null;
+  return note ? withMessage(withoutComparison(state), note) : state;
+}
+
+/** Back to the result that was shown before. */
+export function withoutComparison(state: WorkspaceState): WorkspaceState {
+  return state.comparison ? patchSlice({ ...state, comparison: null }, "sheet", { tab: state.comparison.tabBefore }) : state;
 }
 
 /** Whoever goes on with a part takes its size for right. */

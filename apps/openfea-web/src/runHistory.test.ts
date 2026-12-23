@@ -3,7 +3,7 @@ import { ProjectSchema, RUN_HISTORY_LIMIT } from "@openfea/schema";
 import type { Project, ResultSummary, RunHistoryRecord, RunVariantResult, Study } from "@openfea/schema";
 import { openLocalProjectPayload } from "./localProjectFactory";
 import { buildLocalProjectFile } from "./projectFile";
-import { comparableStudies, createRunRecord, runFigures, runHistoryRow, runHistoryTable, runRecordsOf, withRunNumbers, withRunRecord } from "./runHistory";
+import { comparableStudies, createRunRecord, runFigures, runHistoryTable, runName, runRecordsOf, withRunNumbers, withRunRecord } from "./runHistory";
 import { computedResults, sampleProject } from "./state/testSupport";
 
 const { project, displayModel, study } = await sampleProject();
@@ -117,15 +117,27 @@ describe("the table", () => {
     expect(row!.cells.map((cell) => cell!.change)).toEqual([null, null, null]);
   });
 
-  test("puts another study's latest run beside this one's", () => {
-    const other = { ...study, id: "study-other", name: "Steel", loads: [{ ...study.loads[0]!, parameters: { ...study.loads[0]!.parameters, value: 2000 } }] } as Study;
+  test("takes the judged figures where they are known, and compares only what is judged alike", () => {
+    const judged = (stress: number, rule: string) => ({ rule, figures: [{ id: "stress", value: stress, units: "MPa" }, { id: "displacement", value: 0.02, units: "mm" }] });
+    const { columns, rows } = runHistoryTable(history, study.id, new Map([["run-3", judged(30, "corner")], ["run-2", judged(40, "corner")]]));
+    expect(columns.map(({ label }) => label)).toEqual(["Peak stress, judged", "Peak displacement"]);
+    expect(rows.map(({ cells }) => cells[0])).toEqual([
+      { value: "30", change: "−25%" },
+      { value: "40", change: null },
+      { value: "100", change: null, wholePart: true }
+    ]);
+    expect(rows[1]!.cells[1]!.change).toBe("+100%");
+    const [latest] = runHistoryTable(history, study.id, new Map([["run-3", judged(30, "corner")], ["run-2", judged(40, "held edge")]])).rows;
+    expect(latest!.cells[0]!.change).toBeNull();
+  });
+});
+
+describe("the studies whose runs can stand beside this one's", () => {
+  test("have a run of the same analysis", () => {
+    const other = { ...study, id: "study-other", name: "Steel" } as Study;
     const modal = { ...study, id: "study-modal", type: "modal_analysis" } as unknown as Study;
     const both = { ...withRecords(recordOf("run-1", 100), recordOf("run-other", 200, { nextStudy: other }), recordOf("run-modal", 1, { nextStudy: modal })), studies: [study, other, modal, { ...study, id: "never-run" } as Study] };
     expect(comparableStudies(both, study).map((candidate) => candidate.id)).toEqual(["study-other"]);
-    const { columns } = runHistoryTable(both, study.id);
-    const row = runHistoryRow(runRecordsOf(both, other.id)[0]!, runRecordsOf(both, study.id)[0], columns, "SI");
-    expect(row.cells[0]).toEqual({ value: "200", change: "+100%" });
-    expect(row.setupChanges).toEqual(["L1: Force 1,000 N → Force 2,000 N"]);
   });
 });
 
@@ -136,6 +148,8 @@ describe("the number of a run", () => {
   test("is counted in its study", () => {
     const current = withRecords(recordOf("run-1", 1), recordOf("other-1", 1, { nextStudy: other }), recordOf("run-2", 1));
     expect(numbers(current)).toEqual([["run-1", 1], ["other-1", 1], ["run-2", 2]]);
+    expect(runName(current, { studyId: study.id, runId: "run-2" }, study.id)).toBe("Run 2");
+    expect(runName({ ...current, studies: [study, other] }, { studyId: other.id, runId: "other-1" }, study.id)).toBe("Run 1 of Steel");
   });
 
   test("stays when the oldest runs go", () => {

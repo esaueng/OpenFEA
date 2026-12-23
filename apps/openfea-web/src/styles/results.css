@@ -52,7 +52,7 @@
   outline-offset: -2px;
 }
 
-.result-bar button:disabled {
+.result-bar button:is(:disabled, [aria-disabled="true"]) {
   cursor: not-allowed;
   opacity: 0.6;
 }
