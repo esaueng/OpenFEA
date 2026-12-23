@@ -42,7 +42,7 @@ export const TET4_BENDING_LOCKING_NOTE =
 /** What shortens a run most, by what its time goes into. */
 const SHORTER_RUN: Record<EstimateAnalysis, string> = {
   static: "try a coarser mesh",
-  modal: "try a coarser mesh or fewer modes",
+  modal: "try a coarser mesh or fewer shapes",
   dynamic: "try a coarser mesh, an earlier end time or a longer output interval",
   thermal: "try a coarser mesh"
 };

@@ -26,7 +26,7 @@ export type ResultExportMenuSource = Pick<RightPanelProps, "onGenerateReport" | 
  */
 export function resultExportMenuItems(source: ResultExportMenuSource, scope: "state" | "mode"): ResultExportItem[] {
   const { onGenerateReport, onExportResultPng, onExportResultHtml, onExportResultData, onSaveProject, reportBusy = false, pngExportBusy = false, htmlExportBusy = false, dataExportBusy = null, reportDisabled = false } = source;
-  const scopeLabel = scope === "mode" ? "Selected-mode" : "Selected-state";
+  const scopeLabel = scope === "mode" ? "Selected-shape" : "Selected-state";
   return [
     ...(onGenerateReport ? [{
       id: "report",

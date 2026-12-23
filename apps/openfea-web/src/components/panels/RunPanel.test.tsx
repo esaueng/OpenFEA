@@ -137,7 +137,7 @@ describe("Solver settings: warnings", () => {
     const study = meshedStudy("modal_analysis", 90_000, 2);
     const html = renderRun({ ...study, solverSettings: { ...study.solverSettings, modeCount: 30 } } as Study, blockModel);
     expect(html).toContain('class="panel-warning run-advisory" data-advisory="long-run"');
-    expect(html).toMatch(/This run is estimated to take about \d+–\d+ min\. For a first look, try a coarser mesh or fewer modes\./);
+    expect(html).toMatch(/This run is estimated to take about \d+–\d+ min\. For a first look, try a coarser mesh or fewer shapes\./);
   });
 
   test.each([["compact", blockModel], ["slender", slenderModel]])("shows no warning for an ordinary static study of a %s part", (_name, model) => {

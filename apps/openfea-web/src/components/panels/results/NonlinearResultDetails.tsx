@@ -13,7 +13,7 @@ export function NonlinearResultDetails({ nonlinear, unitSystem, surfaceName }: {
     <>
       {plasticity && (
         <ResultPart title="Yielding">
-          <Info label="Largest plastic strain" value={formatPlasticStrain(plasticity.maxPlasticStrain)} />
+          <Info label="Largest permanent strain" value={formatPlasticStrain(plasticity.maxPlasticStrain)} />
           <Info label="Yielded elements" value={`${plasticity.yieldedElements.toLocaleString()} of ${plasticity.elementCount.toLocaleString()}`} />
         </ResultPart>
       )}

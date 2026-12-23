@@ -191,7 +191,7 @@ const hertz = (value: number) => `${formatDisplayNumber(value)} Hz`;
 const SOLVER_SETTINGS: Record<string, { label: string; text: (value: never) => string; whenAbsent?: string }> = {
   yielding: { label: "Yielding", text: (value: boolean) => (value ? "on" : "off"), whenAbsent: "off" },
   loadSteps: { label: "Load steps", text: String, whenAbsent: "automatic" },
-  modeCount: { label: "Modes", text: String },
+  modeCount: { label: "Shapes", text: String },
   minimumFrequency: { label: "Lowest frequency", text: hertz },
   maximumFrequency: { label: "Highest frequency", text: hertz },
   frequencyCount: { label: "Frequencies in the sweep", text: String },

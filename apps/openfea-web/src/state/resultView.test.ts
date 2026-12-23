@@ -11,7 +11,7 @@ describe("what the colors can show", () => {
   test("follows the analysis, by the names of the results", () => {
     expect(labels(staticResults("run-1").summary)).toEqual(["Stress, von Mises", "Displacement", "Safety factor"]);
     expect(labels(dynamicResults("run-1").summary)).toEqual(["Stress, von Mises", "Displacement", "Safety factor", "Velocity", "Acceleration"]);
-    expect(labels(nonlinearSummary)).toEqual(expect.arrayContaining(["Contact pressure", "Plastic strain"]));
+    expect(labels(nonlinearSummary)).toEqual(expect.arrayContaining(["Contact pressure", "Permanent strain"]));
     expect(labels({ analysisType: "steady_state_thermal", minTemperature: 20, maxTemperature: 25 } as ResultSummary, [])).toEqual(["Temperature", "Heat flux"]);
     expect(labels({ analysisType: "modal_analysis", modes: [] } as unknown as ResultSummary, [])).toEqual(["Vibration shape"]);
     expect(labels({ analysisType: "linear_buckling", modes: [] } as unknown as ResultSummary, [])).toEqual(["Buckling shape"]);

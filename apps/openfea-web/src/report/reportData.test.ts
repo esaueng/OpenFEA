@@ -1131,7 +1131,7 @@ describe("report sections of the newer analyses", () => {
     expect(data.statement.word).toMatch(/^(Probably|Undecided|No)$/);
     expect(data.statement.sentence).toBe("The material yields under this load, asked a safety factor of 2.");
     const [solution, contact] = data.analysisTables!;
-    expect(solution!.table.rows).toEqual([["Load steps", "8"], ["Largest plastic strain", "1.2%"], ["Yielded elements", "14 of 9,000"]]);
+    expect(solution!.table.rows).toEqual([["Load steps", "8"], ["Largest permanent strain", "1.2%"], ["Yielded elements", "14 of 9,000"]]);
     expect(data.results).toContainEqual({ label: "Load carried", value: "100%" });
     expect(contact!.table.rows[0]).toEqual(["Pin surface on selection-bore", "480 N", "25%", "42 MPa", "0.05 mm", "20%"]);
     expect(rows(data).some((row) => /allowable|capacity/i.test(row) && /\d N/.test(row))).toBe(false);

@@ -291,7 +291,7 @@ A support says in its form which directions it holds.
 | Elastic | Rests the face on springs, given as stiffness per area. Each spring acts on its own and pulls as well as pushes, so the part cannot lift off |
 
 - On a symmetry plane, cut the part and apply the matching share of the load. A
-  vibration or buckling study then finds only the symmetric modes.
+  vibration or buckling study then finds only the symmetric shapes.
 - An elastic support with a normal and a tangential stiffness can hold a part on
   its own. With only one of them it needs another support.
 - Symmetry, single-direction and elastic supports are marked as new until an
@@ -503,7 +503,7 @@ The defaults suit most studies. What can be changed:
   strength without hardening, so real parts usually deform less than calculated.
   **Load steps** sets in how many parts the load is applied when the study is
   nonlinear.
-- **Buckling and vibration:** the number of modes, 1 to 30.
+- **Buckling and vibration:** the number of shapes, 1 to 30.
 - **Frequency response:** the frequency range, the number of points and the
   damping ratio, which sets how high the peaks are. If a vibration study of the
   same setup has been solved, its frequencies are offered to set the range.
@@ -531,7 +531,7 @@ what the last run found and whether that meets it:
 | Buckling | **Times the load before it buckles** | 3, because real parts buckle earlier than the perfect shape that is computed |
 | Vibration | **Lowest natural frequency**, and **No natural frequency between** two frequencies, such as those of a motor | Nothing |
 | Frequency response | **Largest movement** at any frequency of the range | Nothing |
-| Load over time | **Safety factor** and **Largest movement** at any saved moment | Safety factor 2 |
+| Load over time | **Safety factor** at any saved moment, and **Largest movement** at any time of the run | Safety factor 2 |
 | Heat | **Warmest place** and **Coldest place** | Nothing |
 
 An empty field asks for nothing. **Measured against**, below a safety factor, is
@@ -615,10 +615,10 @@ scaled from the result, so confirm it with a run.
 
 | Analysis | Shows |
 | - | - |
-| Static stress | Stress (von Mises, principal and tensor components), displacement, safety factor. Contact pressure and plastic strain where they apply |
+| Static stress | Stress (von Mises, principal and tensor components), displacement, safety factor. Contact pressure and permanent strain where they apply |
 | Buckling | The load factor of each shape. The lowest decides: at 3 the part buckles under three times your loads, below 1 before they are reached. Of a temperature it multiplies the difference from the stress-free temperature. Real parts are never perfectly straight and buckle earlier |
 | Vibration | Frequencies, shapes and how much of the mass each shape moves. The size of a shape has no physical meaning |
-| Frequency response | Amplitude against frequency, with the peaks marked, and the stress and displacement at the frequency you choose |
+| Frequency response | Amplitude against frequency, with the peaks marked, and the stress and displacement at the frequency where the part moves most |
 | Load over time | The saved moments, with velocity and acceleration |
 | Heat | Temperature, heat flow, and how well heat in and heat out balance |
 

@@ -292,7 +292,7 @@ function nonlinearTables({ loadSteps, contacts, plasticity }: NonlinearSummary, 
       rows: [
         ["Load steps", String(loadSteps)],
         ...(plasticity ? [
-          ["Largest plastic strain", formatPlasticStrain(plasticity.maxPlasticStrain)],
+          ["Largest permanent strain", formatPlasticStrain(plasticity.maxPlasticStrain)],
           ["Yielded elements", `${plasticity.yieldedElements.toLocaleString()} of ${plasticity.elementCount.toLocaleString()}`]
         ] : [])
       ]

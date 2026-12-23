@@ -24,7 +24,7 @@ export const RESULT_FIELDS: Record<ResultFieldType, ResultFieldDefinition> = {
   displacement: { label: "Displacement", kind: "length", ramp: "motion", governing: "max", computedAt: "node", envelope: "max" },
   safety_factor: { label: "Safety factor", kind: "ratio", ramp: "safety", governing: "min", computedAt: "element", envelope: "min" },
   contact_pressure: { label: "Contact pressure", kind: "stress", ramp: "stress", governing: "max", computedAt: "node", envelope: "max" },
-  plastic_strain: { label: "Plastic strain", kind: "strain", ramp: "stress", governing: "max", computedAt: "element", envelope: "max" },
+  plastic_strain: { label: "Permanent strain", kind: "strain", ramp: "stress", governing: "max", computedAt: "element", envelope: "max" },
   velocity: { label: "Velocity", kind: "velocity", ramp: "motion", governing: "max", computedAt: "node", envelope: "none" },
   acceleration: { label: "Acceleration", kind: "acceleration", ramp: "motion", governing: "max", computedAt: "node", envelope: "none" },
   mode_shape: { label: "Mode shape", kind: "ratio", ramp: "stress", governing: "max", computedAt: "node", envelope: "none" },
