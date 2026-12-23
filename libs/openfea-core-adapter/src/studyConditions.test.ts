@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import type { CoreSolveDiagnostics, OpenFEAModelJson, SurfaceFacetJson } from "@openfea/core";
 import { StudySchema, type Constraint, type DisplayModel, type Load, type Study } from "@openfea/schema";
-import { STUDY_TYPES } from "@openfea/study-core";
+import { boundaryDefinition, LOAD_DEFINITIONS, STUDY_TYPES } from "@openfea/study-core";
 import { buildOpenFeaCoreModelForStudy, mapStudySelections, openFeaCoreEligibility, payloadContactKey } from "./index";
 import { solveCoreStatic } from "@openfea/solver-cpu";
 import { trySolveOpenFeaCoreStudy } from "./solve";
@@ -346,6 +346,26 @@ describe("incomplete entries", () => {
     const withSupport = (extra: Partial<Constraint>) => () => build(study({ constraints: [support("left"), support("right", extra)], meshSettings: meshSettings(mesh) }));
     expect(withSupport({ type: "prescribed_displacement", parameters: { component: "x" } })).toThrow(/^Support PD 1: enter a number for the displacement/);
     expect(withSupport({ type: "prescribed_displacement", parameters: { value: 1 } })).toThrow(/^Support PD 1: choose the direction/);
+  });
+
+  test("never solves a support or load whose number is not typed yet", () => {
+    const place = { direction: [0, 0, 1], component: "x", remotePoint: [0, 0, 0], secondarySelectionRef: "selection-bottom" };
+    const missing = (["static_stress", "steady_state_thermal"] as const).flatMap((type) => [...STUDY_TYPES[type].constraintTypes, ...STUDY_TYPES[type].loadTypes].flatMap((entryType) =>
+      boundaryDefinition(entryType).quantities.map(({ key }) => [type, entryType, key] as const)));
+    expect(missing.length).toBeGreaterThan(15);
+    for (const [type, entryType, key] of missing) {
+      const typed = Object.fromEntries(boundaryDefinition(entryType).quantities.map((quantity) => [quantity.key, 5]));
+      const { [key]: _missing, ...parameters } = { ...place, ...typed };
+      const isLoad = entryType in LOAD_DEFINITIONS;
+      const thermal = type === "steady_state_thermal";
+      const input = study({
+        type,
+        constraints: [thermal ? support("left", { type: "prescribed_temperature", parameters: { value: 1 } }) : support("left"), ...(isLoad ? [] : [support("top", { type: entryType as Constraint["type"], parameters })])],
+        loads: [thermal ? load("heat_flux", "right", { value: 1 }, { id: "ok" }) : load("force", "right", { value: 1, direction: [0, 0, -1] }, { id: "ok" }), ...(isLoad ? [load(entryType as Load["type"], "top", parameters)] : [])],
+        meshSettings: meshSettings(mesh)
+      });
+      expect(() => build(input), `${entryType} ${key}`).toThrow(/^(Load|Support) .*(enter a number|stiffness)/);
+    }
   });
 
   test("rejects a study without supports or without loads instead of inventing them", () => {
