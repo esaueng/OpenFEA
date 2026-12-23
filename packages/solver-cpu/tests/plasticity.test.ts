@@ -141,6 +141,23 @@ test("no stress exceeds the strength of a bent bar without hardening", () => {
   const model = withHardening({
     ...bar,
     boundaryConditions: [{ name: "clamp", type: "fixed", nodeSet: "leftNodes", components: ["x", "y", "z"] }],
+test("every load step of a part that gives way is a state in balance", () => {
+  const bar = barModel({ size: [100, 10, 10], cells: [10, 2, 2] });
+  const { diagnostics } = solved(withHardening({
+    ...bar,
+    boundaryConditions: [{ name: "clamp", type: "fixed", nodeSet: "leftNodes", components: ["x", "y", "z"] }],
+    loads: [{ name: "tip", type: "surfaceForce", surfaceSet: "right", totalForce: [0, 0, -900] }]
+  }, [[0, 250]]));
+  const { loadSteps, loadFraction } = diagnostics.nonlinear;
+  expect(loadFraction).toBeLessThan(1);
+  expect(loadSteps.at(-1)!.loadFraction).toBe(loadFraction);
+  // More load always moves it further, and past the collapse much further. A step that takes over the state before it is none.
+  loadSteps.slice(1).forEach(({ maxDisplacement, iterations }, step) => {
+    expect(maxDisplacement).toBeGreaterThan(loadSteps[step]!.maxDisplacement * 1.001);
+    expect(iterations).toBeGreaterThan(0);
+  });
+});
+
     loads: [{ name: "tip", type: "surfaceForce", surfaceSet: "right", totalForce: [0, 0, -1.3 * collapse] }]
   }, [[0, strength]]);
   const { result, diagnostics } = solved(model);

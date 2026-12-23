@@ -51,7 +51,7 @@ export type NonlinearDiagnostics = {
   /** Share of the full load the model carries; below 1 the part gave way. */
   loadFraction: number;
   iterations: number;
-  /** Unbalanced force relative to the largest nodal force. In a part that moves almost without stress it is relative to a larger force, which rounding errors still resolve. */
+  /** Unbalanced force relative to the largest nodal force, of the stress that is left where the material yields. In a part that moves almost without stress it is relative to a larger force, which rounding errors still resolve. */
   relativeResidual: number;
   contact?: { formulation: "mortar-augmented-lagrangian"; augmentations: number; pairs: ContactPairResult[] };
   plasticity?: { model: "von-mises-isotropic-hardening"; maxPlasticStrain: number; yieldedElements: number; maxPlasticStrainAt?: { elementIndex: number; point: [number, number, number] } };
@@ -294,12 +294,15 @@ class NonlinearProblem {
     const { forces, temperatureChange } = this.applied;
     for (let step = 0; step < MAX_NEWTON_STEPS; step += 1) {
       const internal = csrMatVec(stiffness, this.displacement);
-      const correction = this.correction = this.correctionAt(this.displacement);
+      const { contact, relieved } = this.correctionAt(this.displacement);
       const residual = new Float64Array(free.length);
       let scale = this.roundingForce() / FORCE_TOLERANCE;
       free.forEach((dof, index) => {
-        residual[index] = forces[dof] - internal[dof] + correction[dof];
-        scale = Math.max(scale, Math.abs(forces[dof]), Math.abs(correction[dof]), Math.abs(internal[dof]));
+        const push = contact?.[dof] ?? 0;
+        // Past yield both terms grow with the strain and only their difference is a force in the part.
+        const carried = internal[dof] - (relieved?.[dof] ?? 0);
+        residual[index] = forces[dof] + push - carried;
+        scale = Math.max(scale, Math.abs(forces[dof]), Math.abs(push), Math.abs(carried));
       });
       this.relativeResidual = scale > 0 ? Math.sqrt(dot(residual, residual)) / (scale * Math.sqrt(free.length)) : 0;
       // The first step also has to find out which touching points stay closed.
@@ -333,12 +336,12 @@ class NonlinearProblem {
     return hasVanishingPivot(this.factor.factorize(matrix.values));
   }
 
-  /** Forces of contact and of the stress that yielding relieves. */
-  private correctionAt(displacement: Float64Array): Float64Array {
+  /** Forces of contact and of the stress that yielding relieves, kept together as `correction`. */
+  private correctionAt(displacement: Float64Array): { contact?: Float64Array; relieved?: Float64Array } {
     const contact = this.contact?.forces(displacement);
     const relieved = this.yielding?.solid.plasticUpdate(displacement, this.applied.temperatureChange);
-    if (contact && relieved) return contact.map((force, dof) => force + relieved[dof]);
-    return contact ?? relieved ?? new Float64Array(displacement.length);
+    this.correction = contact && relieved ? contact.map((force, dof) => force + relieved[dof]) : contact ?? relieved ?? new Float64Array(displacement.length);
+    return { contact, relieved };
   }
 
   private direction(residual: Float64Array, softening: ReturnType<Yielding["softening"]> | undefined): { solution: Float64Array } | CpuSolverError {
